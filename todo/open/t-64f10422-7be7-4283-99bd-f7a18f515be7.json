@@ -9,6 +9,7 @@
   "notes": [
     "or RWX segments in the link, and the PHY module about macro attributes",
     "(2026-09-07 build logs). Harmless today; worth a look before a",
-    "warning-clean build is ever wanted."
+    "warning-clean build is ever wanted.",
+    "2026-12-16: the interrupt-cell warnings are fixed (87c9289), checked with dtc and not on hardware. The executable-stack, RWX segment and PHY macro warnings remain."
   ]
 }
