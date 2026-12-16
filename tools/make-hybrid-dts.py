@@ -136,5 +136,19 @@ if "\t\tiommus = <0x22>;\n" not in vop:
     raise SystemExit("vop iommus = <0x22> not found: the no-iommu graft would be lost")
 text = text[:a] + vop.replace("\t\tiommus = <0x22>;\n", "", 1) + text[b:]
 
+# 8. The stock tree gives three nodes a fourth, zero interrupt cell under a GIC
+# whose #interrupt-cells is 3, and dtc warns "interrupts_property ... expected
+# multiple of 12". The kernel reads only cells 0-2 for interrupt 0 and finds no
+# room for an interrupt 1, so dropping the stray zero changes nothing it sees.
+for header, cells in ((r"^\tiep@10108000 \{", "0x00 0x30 0x04"),
+                      (r"^\tiommu@10108800 \{", "0x00 0x30 0x04"),
+                      (r"^\twatchdog@2004c000 \{", "0x00 0x22 0x04")):
+    a, b = node(text, header)
+    irq = text[a:b]
+    stray = f"\t\tinterrupts = <{cells} 0x00>;\n"
+    if stray not in irq:
+        raise SystemExit(f"{header}: '{stray.strip()}' not found: the interrupt-cell graft would be lost")
+    text = text[:a] + irq.replace(stray, f"\t\tinterrupts = <{cells}>;\n", 1) + text[b:]
+
 open(dst, "w").write(text)
 print(f"wrote {dst}")
