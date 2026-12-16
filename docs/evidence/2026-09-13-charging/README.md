@@ -118,11 +118,25 @@ No service or policy was implemented or installed in this task.
   live reporting, immediate/repeated writes, preservation of live VLIM, current
   table boundaries, errors, mutex release and unplug expiry after quick return.
   It also checks the patch's volatile declaration. It is not a kernel test.
-- No kernel build: source inspection, patch application and the userspace
+- No kernel build was done on 2026-09-13: source inspection, patch application and the userspace
   experiment suffice to establish the fault and review this correction.
   Compilation of the complete driver/MFD, IRQ concurrency and the corrected
   sysfs behavior on a running kernel remain unverified. Qualifying those needs
   a later kernel build and authorised boot, then cable/power-cycle tests.
+- 2026-10-29, kernel build: `git am` of the nineteen patches (0001-0019)
+  onto `28924df2a` in a `--shared` scratch clone of the VM's
+  `/work/linux-mainline` (that tree untouched), with its `.config` plus
+  `olddefconfig` (`CONFIG_CHARGER_RK816=y`), then `make -j7 W=1 zImage
+  modules rockchip/rk3126-taq102.dtb` with the Buildroot GCC 14.3 cross
+  compiler: exit 0 in 15m23s. `drivers/mfd/rk8xx-core.o`,
+  `drivers/mfd/rk8xx-i2c.o` and `drivers/power/supply/rk816_charger.o`
+  compiled with no W=1 warnings; the build's warnings are all in unrelated
+  files (`arm_v7_pmu.c`, `bios32.c`, `synaptics.c`, `elantech.c`,
+  `pci-dra7xx.c`). zImage 10331472 bytes, sha256 `be1a8474...abace17`; DTB
+  28600 bytes, sha256 `c22214eb...9b683`. `checkpatch --strict` of 0008:
+  0 errors, 0 warnings, 0 checks. The scratch tree was deleted afterwards
+  and no build log, `.config` or full hash was kept. Live IRQ and sysfs behaviour
+  still needs an authorised boot of an image with this kernel.
 - The desk host suite was not run: it does not cover the kernel. Its supplied
   baseline is 39 passed, zero failed unsandboxed; the unrelated intentionally
   failing geometry audit was preserved.
