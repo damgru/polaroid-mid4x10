@@ -1,0 +1,633 @@
+diff --git a/docs/evidence/2026-11-02-regulators/dtbs-check-28924df2a.txt b/docs/evidence/2026-11-02-regulators/dtbs-check-28924df2a.txt
+new file mode 100644
+index 0000000..13278ea
+--- /dev/null
++++ b/docs/evidence/2026-11-02-regulators/dtbs-check-28924df2a.txt
+@@ -0,0 +1,15 @@
++# Board DTB with the RK816 regulators, built on the project's kernel base
++# Date: 2026-11-02. Base: torvalds/linux 28924df2a08f440c73991b83028032c901de2ae4 (v7.3-rc2 era, the base kernel/mainline/README.md names),
++# fetched depth 1 into a throwaway debian:trixie container (the taq102 OrbStack VM is absent on this Mac),
++# then 'git am kernel/mainline/00*.patch' (0001-0019, all applied), and the in-tree DTS cmp'd identical to kernel/mainline/rk3126-taq102.dts.
++# Toolchain: Debian gcc-arm-linux-gnueabihf, dtschema from pip. Commands, ARCH=arm CROSS_COMPILE=arm-linux-gnueabihf-:
++#   make multi_v7_defconfig
++#   make rockchip/rk3126-taq102.dtb W=1          -> exit 0, no output (dtc W=1 warnings: none); DTB 30425 bytes
++#   make CHECK_DTBS=y rockchip/rk3126-taq102.dtb  -> output below, only the panel-lvds part number,
++#     the same single failure README.md records for the pre-regulator DTB. No regulator, pmic or gpu schema errors.
++# Decompiled: gpu has operating-points-v2 and mali-supply = vdd_logic (dcdc2, 1250000-1250000 uV); OPPs 200/300/400/480 MHz.
++
++arch/arm/boot/dts/rockchip/rk3126-taq102.dtb: panel (panel-lvds): compatible:0: 'panel-lvds' is not one of ['admatec,9904379', 'ampire,amp19201200b5tzqw-t03', 'auo,b101ew05', 'auo,g084sn05', 'chunghwa,claa070wp03xg', 'edt,etml0700z8dha', 'edt,etml0700z9ndha', 'hannstar,hsd101pww2', 'hydis,hv070wx2-1e0', 'jenson,bl-jt60050-01a', 'optologic,scx1001511ggc49', 'riverdi,rvt101hvlnwc00', 'riverdi,rvt70hslnwca0', 'samsung,ltn070nl01', 'samsung,ltn101al03', 'tbs,a711-panel', 'winstar,wf70a8syjhlnga']
++	from schema $id: http://devicetree.org/schemas/display/panel/panel-lvds.yaml
++arch/arm/boot/dts/rockchip/rk3126-taq102.dtb: panel (panel-lvds): compatible: ['panel-lvds'] is too short
++	from schema $id: http://devicetree.org/schemas/display/panel/panel-lvds.yaml
+diff --git a/kernel/mainline/0017-ARM-dts-rk3126-taq102-add-the-Denver-TAQ-102.patch b/kernel/mainline/0017-ARM-dts-rk3126-taq102-add-the-Denver-TAQ-102.patch
+index 8784591..2bf2da0 100644
+--- a/kernel/mainline/0017-ARM-dts-rk3126-taq102-add-the-Denver-TAQ-102.patch
++++ b/kernel/mainline/0017-ARM-dts-rk3126-taq102-add-the-Denver-TAQ-102.patch
+@@ -24,22 +24,26 @@ series describe, it carries:
+ - the touch controller's real geometry: silead.c reports the GSL3673's own
+   1664x896 grid with X running right to left, measured corner by corner,
+   where the vendor's closed gsl_alg_id library had rescaled to 1024x600;
+-- the Mali-400 enabled, and its OPP table removed: with no mali-supply
+-  described, lima's devfreq drove the clock alone from 148.5 MHz to 480 MHz
+-  and the GPU hung 73 s into the first run. At the bootloader's 148.5 MHz
+-  it
+-  draws at the panel's rate. The table comes back with the RK816
+-  regulators.
++- the RK816 regulators, transcribed from the vendor tree with three
++  exceptions: DCDC1's maximum is the 1.45 V the part can reach rather than
++  the vendor's 1.5 V; DCDC3 carries no initial mode, which mainline cannot
++  set on a switch and which would fail the whole regulator probe; and
++  vdd_logic is pinned at 1.25 V, the floor the vendor DMC holds it at and
++  which no mainline driver holds;
++- the Mali-400 enabled with vdd_logic as mali-supply. Without a supply,
++  lima's devfreq drove the clock alone from 148.5 MHz to 480 MHz and the
++  GPU hung 73 s into the first run, so earlier builds of this file deleted
++  rk3128.dtsi's OPP table; it is back now that the rail is described.
+ 
+ Signed-off-by: Cristian Deluxe <info@busirocket.com>
+ ---
+- arch/arm/boot/dts/rockchip/rk3126-taq102.dts | 465 ++++++++++++++++++++++++++++++++++++++++
+- 1 file changed, 455 insertions(+)
++ arch/arm/boot/dts/rockchip/rk3126-taq102.dts | 637 ++++++++++++++++++++++++++++++++++++++++
++ 1 file changed, 637 insertions(+)
+  create mode 100644 arch/arm/boot/dts/rockchip/rk3126-taq102.dtsdiff --git a/arch/arm/boot/dts/rockchip/rk3126-taq102.dts b/arch/arm/boot/dts/rockchip/rk3126-taq102.dts
+ new file mode 100644
+ --- /dev/null
+ +++ b/arch/arm/boot/dts/rockchip/rk3126-taq102.dts
+-@@ -0,0 +1,465 @@
++@@ -0,0 +1,637 @@
+ +// SPDX-License-Identifier: (GPL-2.0+ OR MIT)
+ +/*
+ + * Denver TAQ-102 on mainline: RK3126C, 1 GB, LVDS 1024x600, GSL3673 touch.
+@@ -151,23 +155,26 @@ new file mode 100644
+ +	};
+ +
+ +	/*
+-+	 * The touch controller's two rails. Nothing on this board switches
+-+	 * them: they are up before the kernel starts, the vendor node
+-+	 * describes no supply at all, and the RK816 that really feeds them
+-+	 * has no node in this file yet. They exist because silead.c takes
+-+	 * both with a plain devm_regulator_bulk_get() and refuses to probe
+-+	 * without them. Replace them with the real RK816 outputs when a PMIC
+-+	 * node lands here.
+++	 * The battery-side rail that feeds the RK816. The vendor DTB prints its
+++	 * voltage as the strings "", "=\t", which are the bytes 00 3d 09 00:
+++	 * 0x003d0900, 4000000 uV.
+ +	 */
+-+	vcc_io: regulator-vcc-io {
+++	vcc_sys: regulator-vcc-sys {
+ +		compatible = "regulator-fixed";
+-+		regulator-name = "vcc_io";
+-+		regulator-min-microvolt = <3300000>;
+-+		regulator-max-microvolt = <3300000>;
+++		regulator-name = "vcc_sys";
+++		regulator-min-microvolt = <4000000>;
+++		regulator-max-microvolt = <4000000>;
+ +		regulator-always-on;
+-+		regulator-boot-on;
+ +	};
+ +
+++	/*
+++	 * The touch controller's analog rail. The vendor node describes no
+++	 * supply at all, and which RK816 LDO really feeds the GSL3673 is not
+++	 * known, so this stays a placeholder that is up before the kernel
+++	 * starts. It exists because silead.c takes avdd and vddio with a plain
+++	 * devm_regulator_bulk_get() and refuses to probe without them; vddio is
+++	 * the RK816's real vcc_io below.
+++	 */
+ +	vcc_tp: regulator-vcc-tp {
+ +		compatible = "regulator-fixed";
+ +		regulator-name = "vcc_tp";
+@@ -340,11 +347,8 @@ new file mode 100644
+ + * Checked against the decompiled vendor DTB, where the same node reads
+ + * interrupts = <0x02 0x08>.
+ + *
+-+ * The regulators are deliberately not described. Nothing here needs them,
+-+ * and transcribing a rail constraint wrong is how a board stops booting;
+-+ * the vendor's DCDC and LDO constraints are a separate change with its own
+-+ * risk. "rockchip,system-power-controller" is left off for the same reason:
+-+ * it changes what happens on poweroff.
+++ * "rockchip,system-power-controller" is left off: it changes what happens
+++ * on poweroff, which is a separate change with its own risk.
+ + */
+ +&i2c2 {
+ +	status = "okay";
+@@ -363,6 +367,179 @@ new file mode 100644
+ +		extcon = <&usb2phy>;
+ +		wakeup-source;
+ +
+++		vcc1-supply = <&vcc_sys>;
+++		vcc2-supply = <&vcc_sys>;
+++		vcc3-supply = <&vcc_sys>;
+++		vcc4-supply = <&vcc_sys>;
+++		vcc5-supply = <&vcc_io>;
+++		vcc6-supply = <&vcc_sys>;
+++
+++		/*
+++		 * The vendor tree's DCDC_REG1..4 and LDO_REG1..6, which mainline
+++		 * calls dcdc1..4 and ldo1..6. Names, voltages, ramp delay, modes and
+++		 * suspend states are the vendor's, with three exceptions, each
+++		 * marked where it is made. Every rail stays always-on, as in the
+++		 * vendor tree, so regulator_init_complete() turns none of them off.
+++		 * The boost and the OTG switch have no node in the vendor tree and
+++		 * get none here, so the regulator core leaves them alone.
+++		 *
+++		 * Every rail with both a minimum and a maximum is clamped into that
+++		 * range when it registers. For the fixed rails that is the vendor's
+++		 * own value, which the stock kernel applied the same way.
+++		 */
+++		regulators {
+++			/*
+++			 * The vendor's maximum is 1.5 V; the RK816's DCDC1/2 range ends
+++			 * at 1.45 V before it jumps to 1.8 V, so 1.45 V is the real top.
+++			 * No consumer yet: cpu0's cpu-supply belongs with cpufreq-dt,
+++			 * and this rail keeps whatever the loader set.
+++			 */
+++			vdd_arm: dcdc1 {
+++				regulator-name = "vdd_arm";
+++				regulator-min-microvolt = <750000>;
+++				regulator-max-microvolt = <1450000>;
+++				regulator-ramp-delay = <6001>;
+++				regulator-initial-mode = <1>;
+++				regulator-always-on;
+++				regulator-boot-on;
+++
+++				regulator-state-mem {
+++					regulator-off-in-suspend;
+++					regulator-suspend-microvolt = <900000>;
+++				};
+++			};
+++
+++			/*
+++			 * Pinned at 1.25 V where the vendor allows 0.75..1.5 V. The
+++			 * Mali is not this rail's only consumer on the vendor kernel:
+++			 * its DMC node takes vdd_logic as center-supply with every DDR
+++			 * OPP, 200 to 456 MHz, at 1.25 V, so the stock kernel never
+++			 * lets the rail below 1.25 V. Mainline has no RK3128 DMC
+++			 * driver to hold that floor, and the GPU's 200 MHz OPP alone
+++			 * would take the rail to 975 mV under a DDR controller still
+++			 * running where the loader set it. 1.25 V is also the GPU's
+++			 * 480 MHz OPP, so every OPP in rk3128.dtsi's table is met: the
+++			 * OPP core accepts a fixed rail whose current voltage lies in
+++			 * each OPP's range, and lima's devfreq only moves the clock.
+++			 */
+++			vdd_logic: dcdc2 {
+++				regulator-name = "vdd_logic";
+++				regulator-min-microvolt = <1250000>;
+++				regulator-max-microvolt = <1250000>;
+++				regulator-ramp-delay = <6001>;
+++				regulator-initial-mode = <1>;
+++				regulator-always-on;
+++				regulator-boot-on;
+++
+++				regulator-state-mem {
+++					regulator-on-in-suspend;
+++					regulator-suspend-microvolt = <1000000>;
+++				};
+++			};
+++
+++			/*
+++			 * No regulator-initial-mode, although the vendor sets one:
+++			 * mainline drives DCDC3 with rk808_switch_ops, which has no
+++			 * set_mode, and set_machine_constraints() fails a regulator
+++			 * with an initial mode and no set_mode -- which would fail the
+++			 * whole RK816 regulator probe, vdd_logic with it.
+++			 */
+++			vcc_ddr: dcdc3 {
+++				regulator-name = "vcc_ddr";
+++				regulator-always-on;
+++				regulator-boot-on;
+++			};
+++
+++			vcc_io: dcdc4 {
+++				regulator-name = "vcc_io";
+++				regulator-min-microvolt = <3300000>;
+++				regulator-max-microvolt = <3300000>;
+++				regulator-initial-mode = <1>;
+++				regulator-always-on;
+++				regulator-boot-on;
+++
+++				regulator-state-mem {
+++					regulator-on-in-suspend;
+++					regulator-suspend-microvolt = <3000000>;
+++				};
+++			};
+++
+++			vcc28_cif: ldo1 {
+++				regulator-name = "vcc28_cif";
+++				regulator-min-microvolt = <2800000>;
+++				regulator-max-microvolt = <2800000>;
+++				regulator-always-on;
+++				regulator-boot-on;
+++
+++				regulator-state-mem {
+++					regulator-off-in-suspend;
+++				};
+++			};
+++
+++			vcc18_cif: ldo2 {
+++				regulator-name = "vcc18_cif";
+++				regulator-min-microvolt = <1800000>;
+++				regulator-max-microvolt = <1800000>;
+++				regulator-always-on;
+++				regulator-boot-on;
+++
+++				regulator-state-mem {
+++					regulator-off-in-suspend;
+++				};
+++			};
+++
+++			vdd_11: ldo3 {
+++				regulator-name = "vdd_11";
+++				regulator-min-microvolt = <1100000>;
+++				regulator-max-microvolt = <1100000>;
+++				regulator-always-on;
+++				regulator-boot-on;
+++
+++				regulator-state-mem {
+++					regulator-on-in-suspend;
+++					regulator-suspend-microvolt = <1100000>;
+++				};
+++			};
+++
+++			vcc_ldo4: ldo4 {
+++				regulator-name = "ldo4";
+++				regulator-min-microvolt = <3300000>;
+++				regulator-max-microvolt = <3300000>;
+++				regulator-always-on;
+++				regulator-boot-on;
+++
+++				regulator-state-mem {
+++					regulator-off-in-suspend;
+++				};
+++			};
+++
+++			vcc_ldo5: ldo5 {
+++				regulator-name = "ldo5";
+++				regulator-min-microvolt = <3300000>;
+++				regulator-max-microvolt = <3300000>;
+++				regulator-always-on;
+++				regulator-boot-on;
+++
+++				regulator-state-mem {
+++					regulator-on-in-suspend;
+++					regulator-suspend-microvolt = <3000000>;
+++				};
+++			};
+++
+++			vcc_ldo6: ldo6 {
+++				regulator-name = "ldo6";
+++				regulator-min-microvolt = <3300000>;
+++				regulator-max-microvolt = <3300000>;
+++				regulator-always-on;
+++				regulator-boot-on;
+++
+++				regulator-state-mem {
+++					regulator-off-in-suspend;
+++					regulator-suspend-microvolt = <3300000>;
+++				};
+++			};
+++		};
+++
+ +		charger {
+ +			monitored-battery = <&battery>;
+ +			rockchip,resistor-sense-micro-ohms = <20000>;
+@@ -488,22 +665,21 @@ new file mode 100644
+ +
+ +/*
+ + * The Mali-400 MP2, for lima. rk3128.dtsi leaves it disabled; clocks,
+-+ * reset, OPPs and RK3128_PD_GPU all come from there. The vendor tree also
+-+ * hands it vdd_logic as mali-supply; that regulator is not described on
+-+ * mainline yet, and lima treats the supply as optional.
+++ * reset, OPPs and RK3128_PD_GPU all come from there.
+++ *
+++ * The OPP table is rk3128.dtsi's, and it is the vendor's to the microvolt:
+++ * 200/300/400/480 MHz at 975/1050/1150/1250 mV, the tablet's own opp-table
+++ * at phandle 0x19 in kernel/rk3126-taq102-hybrid.dts. What v66 lacked was
+++ * the supply: with none described, lima ran simple_ondemand over the table
+++ * with the clock alone, and on 2026-09-09 that gave 150 transitions in the
+++ * first minute, then a pp0 job timeout at 87 s and a GPU that no reset
+++ * brings back. v67 to v97 deleted the table and stayed at the bootloader's
+++ * 148.5 MHz. Here the table stays and vdd_logic, pinned at the 1.25 V that
+++ * the 480 MHz OPP needs, is mali-supply, as in the vendor tree.
+ + */
+ +&gpu {
+++	mali-supply = <&vdd_logic>;
+ +	status = "okay";
+-+	/*
+-+	 * No devfreq. rk3128.dtsi gives the GPU an OPP table up to 480 MHz, and
+-+	 * with no mali-supply described lima runs simple_ondemand over it with
+-+	 * the clock alone: measured 2026-09-09 on v66, 150 transitions in the
+-+	 * first minute, then a pp0 job timeout at 87 s and a GPU that no reset
+-+	 * brings back. Without the table lima keeps the clock the bootloader
+-+	 * left, 148.5 MHz, which draws the cube at full rate. Restore the table
+-+	 * once the RK816 regulators exist here and vdd_logic is its supply.
+-+	 */
+-+	/delete-property/ operating-points-v2;
+ +};
+ -- 
+ 2.51.0
+diff --git a/kernel/mainline/FINDINGS.md b/kernel/mainline/FINDINGS.md
+index 9f42ae0..8215e3d 100644
+--- a/kernel/mainline/FINDINGS.md
++++ b/kernel/mainline/FINDINGS.md
+@@ -192,6 +192,14 @@ the bootloader's 148.5 MHz, there is no devfreq device, and the cube draws
+ Evidence: `docs/evidence/2026-09-09-cube/v66-gpu-hang-devfreq-480mhz.txt` and
+ `v67-console-no-devfreq.log`. The OPP table comes back with the regulators.
+ 
++The board DTS now describes the RK816 regulators and hands lima `vdd_logic`
++as `mali-supply`, with the OPP table restored (2026-11-02). It builds on `28924df2a` with the
++whole series and passes `dtbs_check` bar the known `panel-lvds` part number;
++it is not yet booted.
++`vdd_logic` is pinned at 1.25 V: the vendor DMC takes it as `center-supply`
++with every DDR OPP at 1.25 V, so the stock kernel never lets it lower, and
++mainline has no RK3128 DMC driver to hold that floor.
++
+ ### Touch: the reset write is NAKed and works anyway (v68)
+ 
+ `silead_ts 2-0040: Silead chip ID: 0x50910000` then `Registers clear error -6`
+@@ -323,10 +331,10 @@ empty -- capture raw with `cat` and decode afterwards.
+   `lima.ko`, `drm_shmem_helper.ko` and `phy-rockchip-inno-dsidphy.ko` copied
+   from the kernel build into `rootfs-v55` plus `taq102-cube`. The Buildroot
+   mainline image should get them from the kernel's `modules_install`.
+-- Describe the RK816 regulators in the board DTS, give lima `vdd_logic` as
+-  `mali-supply`, and only then restore the GPU OPP table: devfreq without a
+-  regulator hung the Mali at 480 MHz (v66). 148.5 MHz draws the cube at the
+-  panel rate, so this is not urgent.
++- (in the DTS 2026-11-02, not yet booted) Describe the RK816 regulators in
++  the board DTS, give lima `vdd_logic` as `mali-supply`, and only then
++  restore the GPU OPP table: devfreq without a regulator hung the Mali at
++  480 MHz (v66). 148.5 MHz draws the cube at the panel rate.
+ - `modetest` cannot create a dumb buffer (-EINVAL). Moot for glcube, which
+   allocates through GBM and lima; still worth understanding.
+ - Touch: probes since v68 (patch 0012). Events not yet seen; the interrupt
+diff --git a/kernel/mainline/rk3126-taq102.dts b/kernel/mainline/rk3126-taq102.dts
+index 31c3a2d..5da2f64 100644
+--- a/kernel/mainline/rk3126-taq102.dts
++++ b/kernel/mainline/rk3126-taq102.dts
+@@ -109,23 +109,26 @@
+ 	};
+ 
+ 	/*
+-	 * The touch controller's two rails. Nothing on this board switches
+-	 * them: they are up before the kernel starts, the vendor node
+-	 * describes no supply at all, and the RK816 that really feeds them
+-	 * has no node in this file yet. They exist because silead.c takes
+-	 * both with a plain devm_regulator_bulk_get() and refuses to probe
+-	 * without them. Replace them with the real RK816 outputs when a PMIC
+-	 * node lands here.
++	 * The battery-side rail that feeds the RK816. The vendor DTB prints its
++	 * voltage as the strings "", "=\t", which are the bytes 00 3d 09 00:
++	 * 0x003d0900, 4000000 uV.
+ 	 */
+-	vcc_io: regulator-vcc-io {
++	vcc_sys: regulator-vcc-sys {
+ 		compatible = "regulator-fixed";
+-		regulator-name = "vcc_io";
+-		regulator-min-microvolt = <3300000>;
+-		regulator-max-microvolt = <3300000>;
++		regulator-name = "vcc_sys";
++		regulator-min-microvolt = <4000000>;
++		regulator-max-microvolt = <4000000>;
+ 		regulator-always-on;
+-		regulator-boot-on;
+ 	};
+ 
++	/*
++	 * The touch controller's analog rail. The vendor node describes no
++	 * supply at all, and which RK816 LDO really feeds the GSL3673 is not
++	 * known, so this stays a placeholder that is up before the kernel
++	 * starts. It exists because silead.c takes avdd and vddio with a plain
++	 * devm_regulator_bulk_get() and refuses to probe without them; vddio is
++	 * the RK816's real vcc_io below.
++	 */
+ 	vcc_tp: regulator-vcc-tp {
+ 		compatible = "regulator-fixed";
+ 		regulator-name = "vcc_tp";
+@@ -298,11 +301,8 @@
+  * Checked against the decompiled vendor DTB, where the same node reads
+  * interrupts = <0x02 0x08>.
+  *
+- * The regulators are deliberately not described. Nothing here needs them,
+- * and transcribing a rail constraint wrong is how a board stops booting;
+- * the vendor's DCDC and LDO constraints are a separate change with its own
+- * risk. "rockchip,system-power-controller" is left off for the same reason:
+- * it changes what happens on poweroff.
++ * "rockchip,system-power-controller" is left off: it changes what happens
++ * on poweroff, which is a separate change with its own risk.
+  */
+ &i2c2 {
+ 	status = "okay";
+@@ -321,6 +321,179 @@
+ 		extcon = <&usb2phy>;
+ 		wakeup-source;
+ 
++		vcc1-supply = <&vcc_sys>;
++		vcc2-supply = <&vcc_sys>;
++		vcc3-supply = <&vcc_sys>;
++		vcc4-supply = <&vcc_sys>;
++		vcc5-supply = <&vcc_io>;
++		vcc6-supply = <&vcc_sys>;
++
++		/*
++		 * The vendor tree's DCDC_REG1..4 and LDO_REG1..6, which mainline
++		 * calls dcdc1..4 and ldo1..6. Names, voltages, ramp delay, modes and
++		 * suspend states are the vendor's, with three exceptions, each
++		 * marked where it is made. Every rail stays always-on, as in the
++		 * vendor tree, so regulator_init_complete() turns none of them off.
++		 * The boost and the OTG switch have no node in the vendor tree and
++		 * get none here, so the regulator core leaves them alone.
++		 *
++		 * Every rail with both a minimum and a maximum is clamped into that
++		 * range when it registers. For the fixed rails that is the vendor's
++		 * own value, which the stock kernel applied the same way.
++		 */
++		regulators {
++			/*
++			 * The vendor's maximum is 1.5 V; the RK816's DCDC1/2 range ends
++			 * at 1.45 V before it jumps to 1.8 V, so 1.45 V is the real top.
++			 * No consumer yet: cpu0's cpu-supply belongs with cpufreq-dt,
++			 * and this rail keeps whatever the loader set.
++			 */
++			vdd_arm: dcdc1 {
++				regulator-name = "vdd_arm";
++				regulator-min-microvolt = <750000>;
++				regulator-max-microvolt = <1450000>;
++				regulator-ramp-delay = <6001>;
++				regulator-initial-mode = <1>;
++				regulator-always-on;
++				regulator-boot-on;
++
++				regulator-state-mem {
++					regulator-off-in-suspend;
++					regulator-suspend-microvolt = <900000>;
++				};
++			};
++
++			/*
++			 * Pinned at 1.25 V where the vendor allows 0.75..1.5 V. The
++			 * Mali is not this rail's only consumer on the vendor kernel:
++			 * its DMC node takes vdd_logic as center-supply with every DDR
++			 * OPP, 200 to 456 MHz, at 1.25 V, so the stock kernel never
++			 * lets the rail below 1.25 V. Mainline has no RK3128 DMC
++			 * driver to hold that floor, and the GPU's 200 MHz OPP alone
++			 * would take the rail to 975 mV under a DDR controller still
++			 * running where the loader set it. 1.25 V is also the GPU's
++			 * 480 MHz OPP, so every OPP in rk3128.dtsi's table is met: the
++			 * OPP core accepts a fixed rail whose current voltage lies in
++			 * each OPP's range, and lima's devfreq only moves the clock.
++			 */
++			vdd_logic: dcdc2 {
++				regulator-name = "vdd_logic";
++				regulator-min-microvolt = <1250000>;
++				regulator-max-microvolt = <1250000>;
++				regulator-ramp-delay = <6001>;
++				regulator-initial-mode = <1>;
++				regulator-always-on;
++				regulator-boot-on;
++
++				regulator-state-mem {
++					regulator-on-in-suspend;
++					regulator-suspend-microvolt = <1000000>;
++				};
++			};
++
++			/*
++			 * No regulator-initial-mode, although the vendor sets one:
++			 * mainline drives DCDC3 with rk808_switch_ops, which has no
++			 * set_mode, and set_machine_constraints() fails a regulator
++			 * with an initial mode and no set_mode -- which would fail the
++			 * whole RK816 regulator probe, vdd_logic with it.
++			 */
++			vcc_ddr: dcdc3 {
++				regulator-name = "vcc_ddr";
++				regulator-always-on;
++				regulator-boot-on;
++			};
++
++			vcc_io: dcdc4 {
++				regulator-name = "vcc_io";
++				regulator-min-microvolt = <3300000>;
++				regulator-max-microvolt = <3300000>;
++				regulator-initial-mode = <1>;
++				regulator-always-on;
++				regulator-boot-on;
++
++				regulator-state-mem {
++					regulator-on-in-suspend;
++					regulator-suspend-microvolt = <3000000>;
++				};
++			};
++
++			vcc28_cif: ldo1 {
++				regulator-name = "vcc28_cif";
++				regulator-min-microvolt = <2800000>;
++				regulator-max-microvolt = <2800000>;
++				regulator-always-on;
++				regulator-boot-on;
++
++				regulator-state-mem {
++					regulator-off-in-suspend;
++				};
++			};
++
++			vcc18_cif: ldo2 {
++				regulator-name = "vcc18_cif";
++				regulator-min-microvolt = <1800000>;
++				regulator-max-microvolt = <1800000>;
++				regulator-always-on;
++				regulator-boot-on;
++
++				regulator-state-mem {
++					regulator-off-in-suspend;
++				};
++			};
++
++			vdd_11: ldo3 {
++				regulator-name = "vdd_11";
++				regulator-min-microvolt = <1100000>;
++				regulator-max-microvolt = <1100000>;
++				regulator-always-on;
++				regulator-boot-on;
++
++				regulator-state-mem {
++					regulator-on-in-suspend;
++					regulator-suspend-microvolt = <1100000>;
++				};
++			};
++
++			vcc_ldo4: ldo4 {
++				regulator-name = "ldo4";
++				regulator-min-microvolt = <3300000>;
++				regulator-max-microvolt = <3300000>;
++				regulator-always-on;
++				regulator-boot-on;
++
++				regulator-state-mem {
++					regulator-off-in-suspend;
++				};
++			};
++
++			vcc_ldo5: ldo5 {
++				regulator-name = "ldo5";
++				regulator-min-microvolt = <3300000>;
++				regulator-max-microvolt = <3300000>;
++				regulator-always-on;
++				regulator-boot-on;
++
++				regulator-state-mem {
++					regulator-on-in-suspend;
++					regulator-suspend-microvolt = <3000000>;
++				};
++			};
++
++			vcc_ldo6: ldo6 {
++				regulator-name = "ldo6";
++				regulator-min-microvolt = <3300000>;
++				regulator-max-microvolt = <3300000>;
++				regulator-always-on;
++				regulator-boot-on;
++
++				regulator-state-mem {
++					regulator-off-in-suspend;
++					regulator-suspend-microvolt = <3300000>;
++				};
++			};
++		};
++
+ 		charger {
+ 			monitored-battery = <&battery>;
+ 			rockchip,resistor-sense-micro-ohms = <20000>;
+@@ -446,20 +619,19 @@
+ 
+ /*
+  * The Mali-400 MP2, for lima. rk3128.dtsi leaves it disabled; clocks,
+- * reset, OPPs and RK3128_PD_GPU all come from there. The vendor tree also
+- * hands it vdd_logic as mali-supply; that regulator is not described on
+- * mainline yet, and lima treats the supply as optional.
++ * reset, OPPs and RK3128_PD_GPU all come from there.
++ *
++ * The OPP table is rk3128.dtsi's, and it is the vendor's to the microvolt:
++ * 200/300/400/480 MHz at 975/1050/1150/1250 mV, the tablet's own opp-table
++ * at phandle 0x19 in kernel/rk3126-taq102-hybrid.dts. What v66 lacked was
++ * the supply: with none described, lima ran simple_ondemand over the table
++ * with the clock alone, and on 2026-09-09 that gave 150 transitions in the
++ * first minute, then a pp0 job timeout at 87 s and a GPU that no reset
++ * brings back. v67 to v97 deleted the table and stayed at the bootloader's
++ * 148.5 MHz. Here the table stays and vdd_logic, pinned at the 1.25 V that
++ * the 480 MHz OPP needs, is mali-supply, as in the vendor tree.
+  */
+ &gpu {
++	mali-supply = <&vdd_logic>;
+ 	status = "okay";
+-	/*
+-	 * No devfreq. rk3128.dtsi gives the GPU an OPP table up to 480 MHz, and
+-	 * with no mali-supply described lima runs simple_ondemand over it with
+-	 * the clock alone: measured 2026-09-09 on v66, 150 transitions in the
+-	 * first minute, then a pp0 job timeout at 87 s and a GPU that no reset
+-	 * brings back. Without the table lima keeps the clock the bootloader
+-	 * left, 148.5 MHz, which draws the cube at full rate. Restore the table
+-	 * once the RK816 regulators exist here and vdd_logic is its supply.
+-	 */
+-	/delete-property/ operating-points-v2;
+ };

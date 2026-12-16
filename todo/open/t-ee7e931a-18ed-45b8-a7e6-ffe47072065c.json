@@ -12,6 +12,7 @@
     "Mali hung at 480 MHz after 73 s, unrecoverable by lima's reset (2026-09-09);",
     "v67 deletes the table and runs at the bootloader's 148.5 MHz, which draws",
     "the cube at the panel's rate. Vendor figures for the pairing are in",
-    "`kernel/rk3126-taq102-hybrid.dts` (gpu opp table, phandle 0x19)."
+    "`kernel/rk3126-taq102-hybrid.dts` (gpu opp table, phandle 0x19).",
+    "2026-12-16, owner: the untested branch is kept as kernel/mainline/experimental/rk816-regulators.patch. It needs a hardware session with a recovery path; the README beside it has the order of steps."
   ]
 }
