@@ -12,6 +12,7 @@
     "Buildroot rootfs next to `taq102-cube` (now `br2-external/package/taq102-cube`).",
     "The mainline defconfig should take them from the kernel's `modules_install`,",
     "and `taq102_mainline_defconfig` should build the kernel from",
-    "`kernel/mainline/` in the first place."
+    "`kernel/mainline/` in the first place.",
+    "2026-12-16: branch bot/705954b1 revision (aef30e3b90) retired unmerged; it is in ~/Backups/git-archive-2026-12-16/taq102.bundle. It packages the modules (keep-mainline-modules.sh, with a regression test) but builds from patch 0017, whose embedded DTS lacks the PSCI and GPU changes of rk3126-taq102.dts. Before landing: sync 0017 or install the current DTS, resolve module dependencies in the loader, and do one full Buildroot build that checks DTB, zImage, module release and ramdisk."
   ]
 }

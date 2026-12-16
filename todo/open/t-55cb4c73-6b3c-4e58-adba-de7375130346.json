@@ -9,6 +9,7 @@
   "notes": [
     "`rtw8723d_phy_cck_pd_set`: dynamic CCK packet-detection thresholds, which",
     "help 11b reception in noise. A feature this chip could have rather than a",
-    "defect; it needs 8703b's own threshold tables, not a copy of the sibling's."
+    "defect; it needs 8703b's own threshold tables, not a copy of the sibling's.",
+    "2026-12-16: patches 0020 and 0021 are in kernel/mainline/experimental with the model test (404992 steps, 9 mutations caught, rerun today) and the KUnit harness (last run 2026-11-10). Not applied and never run on a tablet. Next: repeat the ext_lna grep on the vendor tree f016d717, build an image with 0018 to 0021, associate, and watch register 0xa0a."
   ]
 }
