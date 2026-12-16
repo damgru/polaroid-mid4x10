@@ -1,0 +1,57 @@
+
+Value of CONFIG_PHY_ROCKCHIP_INNO_USB2 is redefined by fragment ./arch/arm/configs/taq102.config:
+Previous value: # CONFIG_PHY_ROCKCHIP_INNO_USB2 is not set
+New value: CONFIG_PHY_ROCKCHIP_INNO_USB2=y
+
+Value of CONFIG_PHY_ROCKCHIP_INNO_DSIDPHY is redefined by fragment ./arch/arm/configs/taq102.config:
+Previous value: # CONFIG_PHY_ROCKCHIP_INNO_DSIDPHY is not set
+New value: CONFIG_PHY_ROCKCHIP_INNO_DSIDPHY=m
+
+Value of CONFIG_CMA_SIZE_MBYTES is redefined by fragment ./arch/arm/configs/taq102.config:
+Previous value: CONFIG_CMA_SIZE_MBYTES=64
+New value: CONFIG_CMA_SIZE_MBYTES=24
+
+#
+# merged configuration written to .config (needs make)
+#
+.config:11230:warning: override: reassigning to symbol U_SERIAL_CONSOLE
+#
+# configuration written to .config
+#
+  CC      scripts/mod/empty.o
+  CC      scripts/mod/devicetable-offsets.s
+  MKELF   scripts/mod/elfconfig.h
+  HOSTCC  scripts/mod/modpost.o
+  HOSTCC  scripts/mod/file2alias.o
+  HOSTCC  scripts/mod/sumversion.o
+  HOSTCC  scripts/mod/symsearch.o
+  HOSTLD  scripts/mod/modpost
+  CC      kernel/bounds.s
+  CC      arch/arm/kernel/asm-offsets.s
+  CC      kernel/sched/rq-offsets.s
+  CALL    scripts/checksyscalls.sh
+  CC      drivers/net/wireless/realtek/rtw88/main.o
+  CC      drivers/net/wireless/realtek/rtw88/mac80211.o
+  CC      drivers/net/wireless/realtek/rtw88/util.o
+  CC      drivers/net/wireless/realtek/rtw88/debug.o
+  CC      drivers/net/wireless/realtek/rtw88/tx.o
+  CC      drivers/net/wireless/realtek/rtw88/rx.o
+  CC      drivers/net/wireless/realtek/rtw88/mac.o
+  CC      drivers/net/wireless/realtek/rtw88/phy.o
+  CC      drivers/net/wireless/realtek/rtw88/coex.o
+  CC      drivers/net/wireless/realtek/rtw88/efuse.o
+  CC      drivers/net/wireless/realtek/rtw88/fw.o
+  CC      drivers/net/wireless/realtek/rtw88/ps.o
+  CC      drivers/net/wireless/realtek/rtw88/sec.o
+  CC      drivers/net/wireless/realtek/rtw88/bf.o
+  CC      drivers/net/wireless/realtek/rtw88/sar.o
+  CC      drivers/net/wireless/realtek/rtw88/regd.o
+  CC      drivers/net/wireless/realtek/rtw88/wow.o
+  CC      drivers/net/wireless/realtek/rtw88/led.o
+  CC      drivers/net/wireless/realtek/rtw88/rtw8723x.o
+  CC      drivers/net/wireless/realtek/rtw88/rtw8703b.o
+  CC      drivers/net/wireless/realtek/rtw88/rtw8703b_tables.o
+  CC      drivers/net/wireless/realtek/rtw88/rtw8723cs.o
+  CC      drivers/net/wireless/realtek/rtw88/sdio.o
+  AR      drivers/net/wireless/realtek/rtw88/built-in.a
+arm-linux-gnueabihf-gcc (Debian 14.2.0-19) 14.2.0

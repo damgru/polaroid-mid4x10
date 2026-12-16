@@ -1,0 +1,20 @@
+# rockchip-linux/kernel d7db16868d31f76d758503be042afa377fa00e28
+# drivers/net/wireless/rockchip_wlan/rtl8723cs
+
+$ git grep -n ExternalLNA_2G
+hal/hal_dm.c:129:		if (pHalData->ExternalLNA_2G != 0) {
+hal/hal_mp.c:959:	u8		eLNA_2g = pHalData->ExternalLNA_2G;
+include/hal_data.h:502:	u8	ExternalLNA_2G;
+
+$ git grep -n "ODM_CMNINFO_EXT_LNA\|[>.]ext_lna"
+hal/hal_dm.c:131:			odm_cmn_info_init(pDM_Odm, ODM_CMNINFO_EXT_LNA, 1);
+hal/phydm/phydm.c:1472:	case	ODM_CMNINFO_EXT_LNA:
+hal/phydm/phydm.c:1474:			p_dm_odm->ext_lna = (u8)value;
+hal/phydm/phydm.h:315:	ODM_CMNINFO_EXT_LNA,
+hal/phydm/phydm_dig.c:997:		if ((p_dm_odm->support_ic_type & (ODM_RTL8192E)) && (p_dm_odm->ext_lna))
+hal/phydm/phydm_dig.c:1807:	if (p_dm_odm->ext_lna)
+
+$ git grep -n "LNA_TYPE_GAIN_SEL_8703B\|LNA_TYPE_2G_8703BU"
+include/hal_pg.h:401:#define	EEPROM_2G_LNA_TYPE_GAIN_SEL_8703B	0xBD
+include/hal_pg.h:402:#define	EEPROM_5G_LNA_TYPE_GAIN_SEL_8703B	0xBF
+include/hal_pg.h:421:#define EEPROM_LNA_TYPE_2G_8703BU                       0xBD

@@ -1,0 +1,112 @@
+From bf2e42999cd561515ad42db18caf9316ff8250ca Mon Sep 17 00:00:00 2001
+From: Cristian Deluxe <me@cristiandeluxe.dev>
+Date: Tue, 10 Nov 2026 15:12:52 +0000
+Subject: [PATCH 21/21] wifi: rtw88: 8703b: set the CCK packet detection
+ threshold
+
+RTL8703B has no CS ratio register, so the 8723d implementation does not
+apply: the vendor driver only writes one byte to REG_CCK_PD_TH. Implement
+the station policy of the vendor's odm_cck_packet_detection_thresh(),
+which writes 0x40, 0x83 or 0xcd depending on RSSI, association and the
+CCK false alarm average, and restarts the average on every write.
+
+The BB table loads 0x83, so record level 1 after rtw_phy_init() instead
+of level 0. Start the average at zero as the vendor driver does.
+
+The vendor function also returns early on an external LNA, but rtl8723cs
+never assigns the ExternalLNA_2G flag behind that test, so the branch is
+unreachable on this chip and efuse->ext_lna_2g is not read here.
+
+Signed-off-by: Cristian Deluxe <me@cristiandeluxe.dev>
+---
+ drivers/net/wireless/realtek/rtw88/rtw8703b.c | 60 ++++++++++++++++---
+ 1 file changed, 53 insertions(+), 7 deletions(-)
+
+diff --git a/drivers/net/wireless/realtek/rtw88/rtw8703b.c b/drivers/net/wireless/realtek/rtw88/rtw8703b.c
+index 622286299..bcad6aae1 100644
+--- a/drivers/net/wireless/realtek/rtw88/rtw8703b.c
++++ b/drivers/net/wireless/realtek/rtw88/rtw8703b.c
+@@ -675,6 +675,11 @@ static void rtw8703b_phy_set_param(struct rtw_dev *rtwdev)
+ 	rtw_write16(rtwdev, REG_ATIMWND, 0x2);
+ 
+ 	rtw_phy_init(rtwdev);
++	/* The BB table leaves REG_CCK_PD_TH at 0x83, and the vendor
++	 * driver's false alarm average starts at zero.
++	 */
++	rtwdev->dm_info.cck_pd_lv[RTW_CHANNEL_WIDTH_20][RF_PATH_A] = CCK_PD_LV1;
++	rtwdev->dm_info.cck_fa_avg = 0;
+ 
+ 	if (rtw_read32_mask(rtwdev, REG_BB_AMP, BIT_MASK_RX_LNA) != 0) {
+ 		rtwdev->dm_info.rx_cck_agc_report_type = 1;
+@@ -1860,6 +1865,52 @@ static const struct coex_tdma_para tdma_sant_8703b[] = {
+ 	{ {0x61, 0x08, 0x03, 0x11, 0x11} },
+ };
+ 
++/* The station policy of the vendor driver's
++ * odm_cck_packet_detection_thresh(). CCK_PD_LV_MAX keeps the current level.
++ * That function skips an external LNA, but the vendor rtl8723cs driver never
++ * assigns the flag it tests, so efuse->ext_lna_2g is deliberately not read.
++ */
++static u8 rtw8703b_cck_pd_lv(struct rtw_dev *rtwdev)
++{
++	const struct rtw_dm_info *dm_info = &rtwdev->dm_info;
++	u32 cck_fa_avg = dm_info->cck_fa_avg;
++	u8 rssi = dm_info->min_rssi;
++
++	if (!rtw_is_assoc(rtwdev)) {
++		if (cck_fa_avg > 1024)
++			return CCK_PD_LV1;
++		if (cck_fa_avg < 512)
++			return CCK_PD_LV0;
++		return CCK_PD_LV_MAX;
++	}
++
++	if (rssi > 35)
++		return CCK_PD_LV2;
++	if (rssi > 20) {
++		if (cck_fa_avg > 480)
++			return CCK_PD_LV2;
++		if (cck_fa_avg < 256)
++			return CCK_PD_LV1;
++		return CCK_PD_LV_MAX;
++	}
++	if (rssi > 7)
++		return CCK_PD_LV1;
++	return CCK_PD_LV0;
++}
++
++static void rtw8703b_phy_cck_pd_set(struct rtw_dev *rtwdev, u8 new_lvl)
++{
++	static const u8 pd[] = { 0x40, 0x83, 0xcd };
++	struct rtw_dm_info *dm_info = &rtwdev->dm_info;
++
++	if (dm_info->cck_pd_lv[RTW_CHANNEL_WIDTH_20][RF_PATH_A] == new_lvl)
++		return;
++
++	dm_info->cck_fa_avg = CCK_FA_AVG_RESET;
++	dm_info->cck_pd_lv[RTW_CHANNEL_WIDTH_20][RF_PATH_A] = new_lvl;
++	rtw_write8(rtwdev, REG_CCK_PD_TH, pd[new_lvl]);
++}
++
+ static const struct rtw_chip_ops rtw8703b_ops = {
+ 	.power_on		= rtw_power_on,
+ 	.power_off		= rtw_power_off,
+@@ -1881,13 +1932,8 @@ static const struct rtw_chip_ops rtw8703b_ops = {
+ 	.false_alarm_statistics	= rtw8723x_false_alarm_statistics,
+ 	.phy_calibration	= rtw8703b_phy_calibration,
+ 	.dpk_track		= NULL,
+-	/* 8723d uses REG_CSRATIO to set dm_info.cck_pd_default, which
+-	 * is used in its cck_pd_set function. According to comments
+-	 * in the vendor driver code it doesn't exist in this chip
+-	 * generation, only 0xa0a ("ODM_CCK_PD_THRESH", which is only
+-	 * *written* to).
+-	 */
+-	.cck_pd_set		= NULL,
++	.cck_pd_lv		= rtw8703b_cck_pd_lv,
++	.cck_pd_set		= rtw8703b_phy_cck_pd_set,
+ 	.pwr_track		= rtw8703b_pwr_track,
+ 	.config_bfee		= NULL,
+ 	.set_gid_table		= NULL,
+-- 
+2.47.3
+

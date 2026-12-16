@@ -444,3 +444,9 @@ failures**, so a normal greylisting looks like abuse to it. And exim writes
 `=>` for the first recipient of a delivery and `->` for the rest, so a watcher
 counting only `=>` concludes that half the recipients never received it, which
 is how the first watcher decided a delivered cover letter had failed.
+
+## CCK packet detection for the RTL8703B
+
+Two patches that give the 8703b the vendor's dynamic CCK threshold are written
+and tested without a tablet. They are in `experimental/`, outside the series,
+until one associates with them.

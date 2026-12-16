@@ -1,0 +1,49 @@
+From 395c8bd21b930a60285352aacc4cc72c8479c423 Mon Sep 17 00:00:00 2001
+From: Cristian Deluxe <me@cristiandeluxe.dev>
+Date: Tue, 10 Nov 2026 15:12:52 +0000
+Subject: [PATCH 20/21] wifi: rtw88: let a chip choose its CCK packet detection
+ level
+
+rtw_phy_cck_pd() calls the chip's cck_pd_set() only when the shared
+selection returns a level, so a chip whose vendor driver follows a
+different policy cannot move when the shared code would keep the current
+level.
+
+Add an optional cck_pd_lv() operation that replaces the shared selection.
+Chips that do not set it behave as before.
+
+Signed-off-by: Cristian Deluxe <me@cristiandeluxe.dev>
+---
+ drivers/net/wireless/realtek/rtw88/main.h | 1 +
+ drivers/net/wireless/realtek/rtw88/phy.c  | 3 +++
+ 2 files changed, 4 insertions(+)
+
+diff --git a/drivers/net/wireless/realtek/rtw88/main.h b/drivers/net/wireless/realtek/rtw88/main.h
+index c6e981ba7..5c8676165 100644
+--- a/drivers/net/wireless/realtek/rtw88/main.h
++++ b/drivers/net/wireless/realtek/rtw88/main.h
+@@ -888,6 +888,7 @@ struct rtw_chip_ops {
+ 	void (*false_alarm_statistics)(struct rtw_dev *rtwdev);
+ 	void (*phy_calibration)(struct rtw_dev *rtwdev);
+ 	void (*dpk_track)(struct rtw_dev *rtwdev);
++	u8 (*cck_pd_lv)(struct rtw_dev *rtwdev);
+ 	void (*cck_pd_set)(struct rtw_dev *rtwdev, u8 level);
+ 	void (*pwr_track)(struct rtw_dev *rtwdev);
+ 	void (*config_bfee)(struct rtw_dev *rtwdev, struct rtw_vif *vif,
+diff --git a/drivers/net/wireless/realtek/rtw88/phy.c b/drivers/net/wireless/realtek/rtw88/phy.c
+index e2ac5c6fd..4f538af61 100644
+--- a/drivers/net/wireless/realtek/rtw88/phy.c
++++ b/drivers/net/wireless/realtek/rtw88/phy.c
+@@ -775,6 +775,9 @@ static u8 rtw_phy_cck_pd_lv_link(struct rtw_dev *rtwdev)
+ 
+ static u8 rtw_phy_cck_pd_lv(struct rtw_dev *rtwdev)
+ {
++	if (rtwdev->chip->ops->cck_pd_lv)
++		return rtwdev->chip->ops->cck_pd_lv(rtwdev);
++
+ 	if (!rtw_is_assoc(rtwdev))
+ 		return rtw_phy_cck_pd_lv_unlink(rtwdev);
+ 	else
+-- 
+2.47.3
+

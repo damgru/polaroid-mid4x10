@@ -1,0 +1,39 @@
+[15:27:44] Configuring KUnit Kernel ...
+Generating .config ...
+Populating config with:
+$ make ARCH=arm O=/work/out olddefconfig CROSS_COMPILE=arm-linux-gnueabihf-
+[15:27:46] Building KUnit Kernel ...
+Populating config with:
+$ make ARCH=arm O=/work/out olddefconfig CROSS_COMPILE=arm-linux-gnueabihf-
+Building with:
+$ make all compile_commands.json scripts_gdb ARCH=arm O=/work/out --jobs=16 CROSS_COMPILE=arm-linux-gnueabihf-
+/work/linux/drivers/net/wireless/realtek/rtw88/phy.c:2704:6: warning: no previous prototype for ‘rtw_phy_cck_pd_kunit’ [-Wmissing-prototypes]
+ 2704 | void rtw_phy_cck_pd_kunit(struct rtw_dev *rtwdev)
+      |      ^~~~~~~~~~~~~~~~~~~~
+
+[15:28:12] Starting KUnit Kernel (1/1)...
+[15:28:12] ============================================================
+Running tests with:
+$ qemu-system-arm -nodefaults -m 1024 -kernel /work/out/arch/arm/boot/zImage -append 'kunit.enable=1 console=ttyAMA0 kunit_shutdown=reboot' -no-reboot -nographic -accel kvm -accel hvf -accel tcg -serial stdio -machine virt
+[15:28:13] ============= refcount_interrupt (4 subtests) ==============
+[15:28:13] [PASSED] test_single_irq_change
+[15:28:13] [PASSED] test_nested_irq_change
+[15:28:13] [PASSED] test_multiple_irq_change
+[15:28:13] [PASSED] test_irq_save
+[15:28:13] =============== [PASSED] refcount_interrupt ================
+[15:28:13] =============== rtw8703b_cck_pd (4 subtests) ===============
+[15:28:13] [PASSED] power_on_state
+[15:28:13] [PASSED] policy_through_chip_ops
+[15:28:13] [PASSED] external_lna_changes_nothing
+[15:28:13] [PASSED] interface_restart
+[15:28:13] ================= [PASSED] rtw8703b_cck_pd =================
+[15:28:13] ============================================================
+[15:28:13] Testing complete. Ran 8 tests: passed: 8
+[15:28:13] Elapsed time: 28.798s total, 2.057s configuring, 26.414s building, 0.302s running
+
+caught by external_lna_changes_nothing: skip the policy on the external LNA flag
+caught by policy_through_chip_ops: phy.c ignores the cck_pd_lv hook
+caught by policy_through_chip_ops: 8703b does not register cck_pd_lv
+caught by interface_restart: phy_set_param leaves level 0 recorded
+caught by interface_restart: phy_set_param leaves the average reset
+ok: KUnit passes on the patched driver; 5 mutations caught
