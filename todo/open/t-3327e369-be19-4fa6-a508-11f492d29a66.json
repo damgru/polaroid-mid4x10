@@ -10,6 +10,7 @@
     "2026-10-19 after 22 days up, mostly the desk's `desk: N flips so far` line",
     "every ten seconds. A `grep` over it pegged the tablet (load 15) and outlived",
     "the ssh timeout. Next: rotate or cap it in the launcher (keep the last few",
-    "MB), and decide whether an unchanged flips line needs repeating."
+    "MB), and decide whether an unchanged flips line needs repeating.",
+    "2026-12-16: taq102-logcap keeps the log and its archive under 4 MiB each and trims an oversized one at boot; tested on the Mac and under BusyBox. Open: ship it in the next image."
   ]
 }

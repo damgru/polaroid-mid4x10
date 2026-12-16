@@ -8,6 +8,7 @@
   "priority": "untriaged",
   "notes": [
     "the ACM console open (seen when the Mac rebooted). Harmless; a report for",
-    "the gadget list some day."
+    "the gadget list some day.",
+    "2026-12-16: docs/research/u_serial-gs_close-warning-report.md is an unsent draft. The only trace is a tablet-initiated shutdown on a tainted kernel. Open: reproduce on a clean boot and read line 703 of that tree."
   ]
 }

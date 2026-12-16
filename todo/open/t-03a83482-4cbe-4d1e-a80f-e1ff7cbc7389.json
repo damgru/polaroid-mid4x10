@@ -10,6 +10,7 @@
     "running, so it saves the backlight's ~300 mA and nothing else. I",
     "asked for the current behaviour to be fixed first and for suspend to be",
     "investigated afterwards; whether RK3126 suspend works at all on mainline is",
-    "unknown, and a failed attempt can hang the boot."
+    "unknown, and a failed attempt can hang the boot.",
+    "2026-12-16: docs/research/2026-11-03-suspend-to-ram.md says mainline offers only suspend-to-idle here, from the sources. Firmware support for SYSTEM_SUSPEND is unknown. Open: the RTC wake test on the tablet, once loader mode is known to work."
   ]
 }

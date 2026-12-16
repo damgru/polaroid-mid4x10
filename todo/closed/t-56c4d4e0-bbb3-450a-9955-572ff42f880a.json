@@ -2,12 +2,17 @@
   "tadu": 2,
   "id": "t-56c4d4e0-bbb3-450a-9955-572ff42f880a",
   "title": "The charging bolt is a 5-by-7 bitmap scaled up, so it is the one blocky",
-  "state": "pending",
+  "state": "done",
   "category": "bugs",
   "type": "untriaged",
   "priority": "untriaged",
   "notes": [
     "shape left in a bar that is otherwise smooth. Only visible while charging",
     "and only at close range; a small vector path would settle it."
+  ],
+  "closed": "2026-12-16",
+  "result": "The charging bolt is a 5-by-7 bitmap scaled up, so it is the one blocky",
+  "evidence": [
+    "src/statusbar.c draws the bolt as a six-point polygon, and tests/control-centre/statusbar_bolt_test.c now fails if it goes back to a scaled bitmap (21 host tests pass)."
   ]
 }

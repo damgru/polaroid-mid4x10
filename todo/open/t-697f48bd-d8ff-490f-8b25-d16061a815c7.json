@@ -10,6 +10,7 @@
     "device` at uptime 51602, 64162, ~65830) lined up with three QLC+ launches on",
     "the Mac, whose DMX USB plugin walks every USB device with libusb. A fourth",
     "launch at 66900, watched on purpose, reset nothing. So it is a correlation",
-    "from three points, not a mechanism; keep it in mind, do not build on it."
+    "from three points, not a mechanism; keep it in mind, do not build on it.",
+    "2026-12-16: panel-trap now logs dwc2 and gadget messages once each, under the kernel's own time, and says when the buffer may have wrapped. Open: install it on the tablet and compare with the next QLC+ launch."
   ]
 }

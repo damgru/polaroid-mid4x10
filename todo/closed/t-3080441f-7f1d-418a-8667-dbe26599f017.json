@@ -2,7 +2,7 @@
   "tadu": 2,
   "id": "t-3080441f-7f1d-418a-8667-dbe26599f017",
   "title": "The XY pad's range disagrees between the two sources: the workspace's",
-  "state": "pending",
+  "state": "done",
   "category": "dmx-desk-phase-a",
   "type": "untriaged",
   "priority": "untriaged",
@@ -13,5 +13,10 @@
     "window the engine clamps to. Settle it in experiment 1 by sending the",
     "extremes and reading the resulting DMX, before the desk maps a finger onto",
     "either."
+  ],
+  "closed": "2026-12-16",
+  "result": "The XY pad's range disagrees between the two sources: the workspace's",
+  "evidence": [
+    "There is no disagreement: the workspace stores the window in <Window>, /vc.json reports it, and QLC+ clamps to it. Both measured tables are in docs/evidence/2026-11-05-xypad-range."
   ]
 }

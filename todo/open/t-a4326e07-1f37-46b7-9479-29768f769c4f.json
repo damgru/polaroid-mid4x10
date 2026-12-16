@@ -8,6 +8,7 @@
   "priority": "untriaged",
   "notes": [
     "unassociated interface: it went in after the link had already been",
-    "recovered. Check it the next time the chip comes up without associating."
+    "recovered. Check it the next time the chip comes up without associating.",
+    "2026-12-16: the parser is host-tested on the measured NO-CARRIER row, the -99 and -100 dBm edge and a missing table. Open: see zero bars on the vendor interface."
   ]
 }

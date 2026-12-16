@@ -14,6 +14,7 @@
     "the override. The board's DCP limit is not an automatic unknown-port fallback.",
     "Evidence: `docs/evidence/2026-09-10-charging/README.md`, review section,",
     "`c6aaef3`. Next: trace BC1.2 detection with known SDP and DCP sources before",
-    "attributing the all-zero state to a hardware signal."
+    "attributing the all-zero state to a hardware signal.",
+    "2026-12-16: docs/evidence/2026-10-29-usb2phy-chgdet/README.md lists the hypotheses from the source and how to switch on the driver's trace. Open: run it on the tablet with a known SDP and a known DCP."
   ]
 }
