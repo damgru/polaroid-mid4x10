@@ -14,6 +14,7 @@
     "forces immediate masked writes, uses live PMIC presence, and expires the",
     "override in the unplug IRQ. Patch application and the userspace callback",
     "regression passed; complete kernel compilation and live IRQ/sysfs tests",
-    "remain unverified. Evidence: `docs/evidence/2026-09-13-charging/README.md`."
+    "remain unverified. Evidence: `docs/evidence/2026-09-13-charging/README.md`.",
+    "2026-10-29: the complete kernel with patches 0001-0019 compiled with no warnings in the RK816 files; recorded in docs/evidence/2026-09-13-charging/README.md. Only the live IRQ and sysfs tests on a tablet remain."
   ]
 }
