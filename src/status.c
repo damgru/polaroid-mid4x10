@@ -70,23 +70,14 @@ void status_power_read_at(struct status *st, const char *root, int64_t read_ms) 
     st->read_ms = read_ms;
 }
 
-// Address from the interface, level and link quality from
-// /proc/net/wireless, which prints "0000  100.  -37.  -256." -- integers
-// each followed by a dot; %f would swallow "100." whole.
-static void read_wifi(struct status *st) {
+// Level and link quality from the wireless table, /proc/net/wireless on the
+// tablet, which prints "0000  100.  -37.  -256." -- integers each followed by
+// a dot; %f would swallow "100." whole. The path is a parameter so the host
+// test can feed it the rows the tablet was measured to print.
+void status_wifi_read_from(struct status *st, const char *wireless_path) {
     int64_t started = loop_trace(NULL, 0);
-    struct ifreq ifr = { 0 };
-    int s = socket(AF_INET, SOCK_DGRAM, 0);
-    strncpy(ifr.ifr_name, "wlan0", IFNAMSIZ - 1);
-    if (s >= 0 && ioctl(s, SIOCGIFADDR, &ifr) == 0)
-        snprintf(st->addr, sizeof st->addr, "%s", inet_ntoa(((struct sockaddr_in *)&ifr.ifr_addr)->sin_addr));
-    else
-        snprintf(st->addr, sizeof st->addr, "NO WIFI YET");
-    if (s >= 0) close(s);
-
-    started = loop_trace("wifi-address-ioctl", started);
     st->have_wifi = 0;
-    FILE *f = fopen("/proc/net/wireless", "r");
+    FILE *f = fopen(wireless_path, "r");
     if (!f) { loop_trace("proc-net-wireless", started); return; }
     char line[256];
     while (fgets(line, sizeof line, f)) {
@@ -105,6 +96,21 @@ static void read_wifi(struct status *st) {
     }
     fclose(f);
     loop_trace("proc-net-wireless", started);
+}
+
+// Address from the interface, then the link from the kernel's table.
+static void read_wifi(struct status *st) {
+    int64_t started = loop_trace(NULL, 0);
+    struct ifreq ifr = { 0 };
+    int s = socket(AF_INET, SOCK_DGRAM, 0);
+    strncpy(ifr.ifr_name, "wlan0", IFNAMSIZ - 1);
+    if (s >= 0 && ioctl(s, SIOCGIFADDR, &ifr) == 0)
+        snprintf(st->addr, sizeof st->addr, "%s", inet_ntoa(((struct sockaddr_in *)&ifr.ifr_addr)->sin_addr));
+    else
+        snprintf(st->addr, sizeof st->addr, "NO WIFI YET");
+    if (s >= 0) close(s);
+    loop_trace("wifi-address-ioctl", started);
+    status_wifi_read_from(st, "/proc/net/wireless");
 }
 
 void status_read(struct status *st) {

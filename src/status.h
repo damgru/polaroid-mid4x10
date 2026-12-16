@@ -19,6 +19,8 @@ struct status {
 
 void status_read(struct status *st);
 void status_power_read_at(struct status *st, const char *root, int64_t read_ms);
+// Parses a /proc/net/wireless table; a row whose level no radio could produce is no link.
+void status_wifi_read_from(struct status *st, const char *wireless_path);
 // iOS lights three bars from about -55 dBm, two to about -70, one below.
 int status_wifi_bars(const struct status *st);
 
