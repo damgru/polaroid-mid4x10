@@ -194,7 +194,9 @@ The overlay installs `/usr/bin/dmxdesk`, `/usr/bin/taq102-desk`, the updated
 saved-MAC fix), `/usr/share/dmxdesk/vibra.desk.json` and a `VERSION` line with the
 workspace SHA256, the dmxdesk checkout's HEAD, dirty state and map-file SHA256. The launcher
 waits for `silead_ts` and `rk805 pwrkey` by name; the master remains in
-`/data/desk.conf`, and output remains in `/data/log/taq102-app.log`.
+`/data/desk.conf`, and output remains in `/data/log/taq102-app.log`, which
+`/usr/bin/taq102-logcap` (also in the overlay) rotates to `taq102-app.log.1` at
+4 MiB, so at most 8 MiB of the newest output stays on `/data`.
 
 This is the v89 recipe; use unused output filenames for another build. The
 `second-v88-logo-palette` file was extracted from v88's Android boot header.
@@ -489,6 +491,8 @@ boot test drives the launchers with local fakes:
 ```sh
 tools/test-control-centre-host.sh  # needs stb_truetype.h; STB_DIR to point at it
 python3 tests/boot/desk_boot_test.py
+python3 tests/boot/logcap_test.py
+python3 tests/diag/panel_trap_kmsg_test.py
 ```
 
 The desk's own tests live with it, in spectalive/dmxdesk.

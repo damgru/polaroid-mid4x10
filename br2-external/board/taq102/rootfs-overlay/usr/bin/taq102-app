@@ -96,7 +96,8 @@ release_console
 n=0
 while [ $n -lt $LIMIT ]; do
     log "starting $APP (attempt $((n + 1)))"
-    "$APP" >> "$LOG" 2>&1
+    # taq102-logcap keeps the log to a few MB; see its header.
+    "$APP" 2>&1 | /usr/bin/taq102-logcap "$LOG"
     n=$((n + 1))
     # Once the desk exhausts its budget, keep the cube for this boot. The
     # cube retains its own bounded retry budget and never switches back.

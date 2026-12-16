@@ -1,0 +1,62 @@
+#!/bin/sh
+#
+# Usage: taq102-logcap <log> [max-bytes]
+#
+# Append standard input to <log> and keep it bounded: when the next write
+# would take <log> past max-bytes (4 MiB by default), <log> becomes <log>.1,
+# replacing the previous one, and a fresh <log> starts. Neither file passes
+# max-bytes, and together they hold the most recent output.
+#
+# Unbounded, /data/log/taq102-app.log reached 143,431,240 bytes after 22 days
+# up (2026-10-19), mostly the desk's "flips so far" line every ten seconds, and
+# a grep over it pegged the tablet at load 15. The desk runs for weeks in one
+# process, so rotating only when the launcher starts it would not bound it.
+#
+# The size is counted in the shell rather than asked of the filesystem, so a
+# line costs no extra process. ${#line} counts characters, which are bytes in
+# the C locale.
+LC_ALL=C
+export LC_ALL
+
+LOG=${1:?usage: taq102-logcap <log> [max-bytes]}
+MAX=${2:-4194304}
+# A line longer than this is written in pieces, so one endless line cannot
+# pass the cap either.
+CHUNK=4096
+[ "$CHUNK" -le "$MAX" ] || CHUNK=$MAX
+
+bytes() { if [ -f "$1" ]; then wc -c < "$1"; else echo 0; fi; }
+
+# Either file may be oversized from before this cap existed: keep its end. If
+# there is no room even for that, emptying it is what frees the room.
+for file in "$LOG" "$LOG.1"; do
+    if [ "$(bytes "$file")" -gt "$MAX" ]; then
+        tail -c "$MAX" "$file" > "$LOG.new" 2>/dev/null && mv -f "$LOG.new" "$file" || : > "$file"
+        rm -f "$LOG.new"
+    fi
+done
+size=$(bytes "$LOG")
+
+while IFS= read -r -n "$CHUNK" line || [ -n "$line" ]; do
+    # A full chunk is the start or middle of a longer line, so its newline is
+    # still to come. (After a line of exactly CHUNK bytes an empty one reads
+    # back, which writes that newline.)
+    ending='\n'
+    len=$((${#line} + 1))
+    if [ "${#line}" -eq "$CHUNK" ]; then
+        ending=
+        len=$CHUNK
+    fi
+    if [ $((size + len)) -gt "$MAX" ] && [ "$size" -gt 0 ]; then
+        mv -f "$LOG" "$LOG.1" 2>/dev/null || : > "$LOG"
+        size=$(bytes "$LOG")
+    fi
+    # With a log that cannot be moved, emptied or written, drop the output
+    # and keep reading: the application must never block or die on its log.
+    [ $((size + len)) -le "$MAX" ] || continue
+    if printf "%s$ending" "$line" 2>/dev/null >> "$LOG"; then
+        size=$((size + len))
+    else
+        size=$(bytes "$LOG")
+    fi
+done

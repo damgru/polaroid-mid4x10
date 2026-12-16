@@ -317,10 +317,14 @@ class DeviceTest:
             self.ssh_run(f'mv /tmp/taq102-test.conf {self.remote}/test-settings.conf')
         else:
             self.ssh_run('cat > /tmp/taq102-test.conf', self.test_settings)
-        log_bytes = int(self.text('wc -c < /data/log/taq102-app.log'))
+        # taq102-logcap may trim or rotate the log as the launcher starts, so
+        # what the launcher wrote is found by a marker, not by an offset.
+        marker = f'restore-marker {self.remote}'
+        self.ssh_run(f'echo {shlex.quote(marker)} >> /data/log/taq102-app.log')
         self.ssh_run('setsid /usr/bin/taq102-app >/tmp/taq102-supervisor-launch.log 2>&1 < /dev/null &')
         time.sleep(8)
-        log = self.text(f'tail -c +{log_bytes + 1} /data/log/taq102-app.log')
+        log = self.text('cat /data/log/taq102-app.log.1 /data/log/taq102-app.log 2>/dev/null'
+                        f' | awk -v marker={shlex.quote(marker)} \'seen; $0 == marker {{ seen = 1 }}\'')
         (self.out / 'supervisor-final.log').write_text(log)
         processes = self.text('ps')
         (self.out / 'processes-final.log').write_text(processes)
