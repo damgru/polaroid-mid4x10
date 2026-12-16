@@ -21,6 +21,7 @@
     "for a script but may show the label in their photos. Otherwise the case. MAINTAINERS is done: the charger",
     "has an entry in 0008 and the DTS is covered by the Rockchip glob. The genpd",
     "deadlock goes as a bug report with",
-    "`docs/evidence/2026-09-08-mainline/genpd-deadlock-stack.txt`."
+    "`docs/evidence/2026-09-08-mainline/genpd-deadlock-stack.txt`.",
+    "An unfinished change for this exists (11 files changed, 113 insertions(+), 105 deletions(-), 2026-11-13): branch bot/32cb135f-send-upstream-the-series-was-rev, commit 4940c38a41, kept in the owner's 2026-12-16 git archive as mini/taq102.bundle; conflicts in 1 file(s) on 2026-12-17. Prepared the upstream posting without sending anything. 0011 applies alone to base 28924df2a. 0012 does not: it needs 0009 and 0010 because upstream silead.c has no gsl3673 id, so the touchscreen submission becomes the three patches 0009+0010+0012, and 0010's message has to be rewritten for upstream first (repo paths, 'Route:', about 25 lines over 75 columns). Commit fe09a99 had re-wrapped the commit messages in the patch files; 15 patches whose code matches the VM's taq102-series branch were regenerated from it, and 0008 and 0017 still have damaged messages because the repo has newer code for them. 0012's message was re-wrapped. kernel/mainline/README.md now has the recipients from get_maintainer.pl and the sending procedure. Checks run in the VM through a temporary git index, leaving its tree unchanged: all 17 patches apply in order; 0011 applies alone and 0009+0010+0012 apply together; checkpatch --strict is clean for 0009 and 0012, gives one quoted-log warning for 0011 and long-line warnings for 0010; tadu doctor passes. The TODO item is [~] with what remains. Commit 4940c38."
   ]
 }
