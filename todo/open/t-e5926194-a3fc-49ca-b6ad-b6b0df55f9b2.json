@@ -9,6 +9,7 @@
   "notes": [
     "Vibra map. The current 17 bursts are master-bounded; latched states and",
     "picks deliberately run until changed or stopped. Next: extend the show's existing generator checks whenever a new action type is",
-    "proposed, proving its stop/timeout and disconnect behaviour at the master."
+    "proposed, proving its stop/timeout and disconnect behaviour at the master.",
+    "Finding from the unattended run of 2026-11-16, recorded here on 2026-12-16 because its branch was never merged; check it against the current code: No new action type is proposed and the generator checks (`checks/rule_desk_bursts.py`) live in the DMX-Fixtures `qlctool` checkout, outside this repository, so there was nothing to extend here. Stays open until a new action type arrives."
   ]
 }

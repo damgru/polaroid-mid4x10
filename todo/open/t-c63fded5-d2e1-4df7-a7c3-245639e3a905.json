@@ -13,6 +13,7 @@
     "`src/wpa_ctrl.c`, `src/wpa_ctrl_close.c`, and",
     "`docs/evidence/`.",
     "Smallest next step: make event attachment asynchronous so an unresponsive",
-    "daemon cannot delay touch startup; send DETACH without waiting at exit."
+    "daemon cannot delay touch startup; send DETACH without waiting at exit.",
+    "Finding from the unattended run of 2026-11-16, recorded here on 2026-12-16 because its branch was never merged; check it against the current code: Blocked (2026-11-16): `src/wpa_ctrl.c` and `src/wpa_ctrl_close.c` are not in this repository; the desk source is spectalive/dmxdesk (pinned v0.1.11). The fix goes there, then a tagged release and a `DMXDESK_VERSION` bump here."
   ]
 }

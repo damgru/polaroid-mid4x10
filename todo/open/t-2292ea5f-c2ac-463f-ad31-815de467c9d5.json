@@ -12,6 +12,7 @@
     "The local hold model can express cooldowns, but a master-side burst bound",
     "alone does not impose a minimum interval between bursts. Next: confirm the",
     "duration and enforcement point at the rig, then test retriggering and",
-    "reconnects with the rig; keep the master-side duration bound."
+    "reconnects with the rig; keep the master-side duration bound.",
+    "Finding from the unattended run of 2026-11-14, recorded here on 2026-12-16 because its branch was never merged; check it against the current code: Blocked 2026-11-14: no cooldown duration or enforcement point (desk, master, or both) is recorded in TODO.md, TODO_LOG.md, docs or the journal, and a reviewer's 2026-11-04 proposal of 30 s from release, enforced by the master and mirrored by the desk, was never approved. The code to change is outside this repository: the desk registration is in spectalive/dmxdesk and the 5 s burst bound is `BURST_MS` in qlctool's `qlctool/placement.py`. Unblock: the owner picks the duration and enforcement point; then pass it as the fog bursts' `cooldown_ms` in dmxdesk (its hold model already enforces cooldown from release and is tested), add the master-side interval in qlctool, release dmxdesk and bump `DMXDESK_VERSION` in `br2-external/package/dmxdesk/dmxdesk.mk`."
   ]
 }

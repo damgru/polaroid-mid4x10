@@ -12,6 +12,7 @@
     "workspace. Matching widget ids cannot prove matching channel outputs or",
     "dependencies. Next: define an authoritative loaded-workspace identity from",
     "the master and reject a mismatched map before enabling controls; add a",
-    "same-ids/different-workspace regression once that source is established."
+    "same-ids/different-workspace regression once that source is established.",
+    "Finding from the unattended run of 2026-11-15, recorded here on 2026-12-16 because its branch was never merged; check it against the current code: The show - 2026-11-15: the code is no longer here. `showmap.c` and the `/vc.json` check (`qlc_session.c`, `vcjson.h`) live in spectalive/dmxdesk `core/`; this repository only vendors the files in `src/dmxdesk-shared.txt`. The work and its regression belong in dmxdesk's TODO, plus qlctool or the master for the identity. - Blocked: stock QLC+ 5.2.2 offers no workspace identity. Its web API (`webaccess-qml.cpp`) has no file name or hash, `isProjectLoaded` returned false with the show running, and `/vc.json` lists widgets but not function contents or channels. Owner decision: where the identity comes from. The options are (a) qlctool stamps the `show.sha256` into a hidden VC label caption that the desk reads from `/vc.json` (works on stock QLC+, but proves only that the stamp matches, not the file); (b) the `v5.2.2-vibra.1` fork adds a `QLC+API|getWorkspaceHash` that hashes the loaded file; (c) the master serves the map itself, so the desk never holds a separate copy. (a) now, (b) later if the fork is kept. The planned desk without QLC+ (dmxdesk TODO, 2026-11-04) would make this item obsolete."
   ]
 }

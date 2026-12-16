@@ -7,6 +7,7 @@
   "type": "untriaged",
   "priority": "untriaged",
   "notes": [
-    "the tablet: one frame, off the drag path, so it stays."
+    "the tablet: one frame, off the drag path, so it stays.",
+    "Finding from the unattended run of 2026-11-16, recorded here on 2026-12-16 because its branch was never merged; check it against the current code: Accepted as designed: one full repaint of about 41 ms per page or bank change, a single frame off the drag path, so no change is needed."
   ]
 }

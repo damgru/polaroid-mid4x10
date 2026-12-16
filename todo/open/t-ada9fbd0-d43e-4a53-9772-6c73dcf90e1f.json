@@ -12,6 +12,7 @@
     "No source implements power-off; `src/reboot_target.c` only calls",
     "`reboot(RB_AUTOBOOT)`. Next: agree a voltage threshold and validation plan",
     "under show load at the rig, including transient sag and warning time.",
-    "Do not implement or test an unapproved shutdown path during a show."
+    "Do not implement or test an unapproved shutdown path during a show.",
+    "Finding from the unattended run of 2026-11-13, recorded here on 2026-12-16 because its branch was never merged; check it against the current code: Add voltage-based low-battery shutdown after a decision. - Blocked 2026-11-13 on the owner's threshold decision and on the tablet, which has not responded since v103. Proposal to approve or change: the vendor cut-off is 3450 mV (`power_off_thresd`, DT `voltage-min-design-microvolt`); `src/status.c` already reads `battery/voltage_now`. Warn on the status bar at 3.55 V; `sync` and `reboot(RB_POWER_OFF)` when `voltage_now` stays at or below 3.50 V for 30 s while not charging, so a sag under Wi-Fi or CPU bursts does not fire it. Validation at the rig, not during a show: log `voltage_now`, `current_now` and `capacity` every 5 s through a full discharge under desk load to measure sag and minutes between 3.55 V, 3.50 V and the hardware cut-out, and confirm first that `poweroff` actually cuts power on the v101 PSCI v0.1 image: the board DTS deliberately leaves `rockchip,system-power-controller` off the RK816, so nothing may provide `pm_power_off` and that DT change likely comes first."
   ]
 }

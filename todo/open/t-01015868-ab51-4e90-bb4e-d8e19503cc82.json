@@ -7,6 +7,7 @@
   "type": "untriaged",
   "priority": "untriaged",
   "notes": [
-    "blit through it instead of the CPU."
+    "blit through it instead of the CPU.",
+    "Finding from the unattended run of 2026-11-17, recorded here on 2026-12-16 because its branch was never merged; check it against the current code: `particles` could - Blocked 2026-11-17: on the mainline kernel there is no `/dev/rga`. That node was the vendor driver (kernel/rk3126-taq102-hybrid.dts only). Mainline has the V4L2 m2m driver (`VIDEO_ROCKCHIP_RGA`, a `/dev/videoN` node); neither `kernel/mainline/taq102-mainline.config` nor `rk3126-taq102.dts` enables it or has an `rga` node. - Smallest next step (needs the owner and the tablet, which is unresponsive after v103): add the rga DT node and the config option, flash, confirm the m2m node, then rewrite `blit_band` in `src/particles.c` around V4L2 with dmabuf import of the dumb buffer. Unverifiable host-side, so no code was written."
   ]
 }
