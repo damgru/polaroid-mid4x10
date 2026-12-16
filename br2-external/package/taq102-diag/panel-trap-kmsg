@@ -1,0 +1,27 @@
+#!/bin/sh
+# Print only the kernel messages that are new since the last call.
+#
+#   dmesg | panel-trap-kmsg <uptime> <cursor-file>
+#
+# The cursor file holds the kernel time of the last message seen; /dev/null
+# means show everything. Each message comes out as
+#   <kernel time> kmsg sampled=<uptime> <text>
+# When the last message seen is no longer in the buffer, the buffer may have
+# wrapped in between and dropped others: a kmsg-gap line says so. Messages
+# the kernel prints without a time are taken as part of the one before.
+up=$1
+cursor=$2
+last=$(cat "$cursor" 2>/dev/null)
+
+awk -v up="$up" -v last="${last:--1}" -v cursor="$cursor" '
+    match($0, /^(<[0-9]+>)?\[ *[0-9]+\.[0-9]+\]/) {
+        at = substr($0, 1, RLENGTH)
+        text = substr($0, RLENGTH + 2)
+        gsub(/^(<[0-9]+>)?\[ *|\]$/, "", at)
+        if (!started++ && last + 0 >= 0 && at + 0 > last + 0)
+            print at " kmsg-gap sampled=" up " nothing kept between " last " and " at
+    }
+    !match($0, /^(<[0-9]+>)?\[ *[0-9]+\.[0-9]+\]/) { text = $0 }
+    at != "" && at + 0 > last + 0 { print at " kmsg sampled=" up " " text; seen = at }
+    END { if (seen != "") print seen > cursor }
+'

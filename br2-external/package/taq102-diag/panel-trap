@@ -10,8 +10,13 @@
 #
 # Each record is one line per quantity, prefixed with the uptime, so `grep` on
 # a quantity gives its history and `awk` on a timestamp gives the snapshot.
+# Kernel messages (`kmsg`) are the exception: they carry the time they were
+# logged, and `sampled=` names the record that picked them up.
 # The log is capped at 4000 records (about three days); the oldest go first.
 log=/data/panel-trap.log
+# How far into the kernel log the last record got. In RAM, because kernel times
+# start again at every boot.
+cursor=/tmp/panel-trap.cursor
 cap=4000
 interval=60
 
@@ -76,18 +81,21 @@ record() {
     printf '%s vopirq %s\n' "$up" "$(awk '/1010e000.vop/ {print $2}' /proc/interrupts)"
     printf '%s wifi %s\n' "$up" \
         "$(awk '/wlan0/ {printf "rx=%s tx=%s", $2, $10}' /proc/net/dev)"
-    # Anything the kernel said in the last minute about the display or the PMIC.
-    dmesg 2>/dev/null | tail -20 | grep -iE 'vop|lvds|drm|rk816|regulator|underrun|iommu' |
-        sed "s/^/$up kmsg /"
+    # What the kernel has said since the previous record about the display, the
+    # PMIC or the USB gadget (`dwc2 ...: new device` is a reset), each line
+    # under the kernel's own time for it, so an event can be lined up with the
+    # readings around it. Being close in time is all this shows.
+    dmesg 2>/dev/null | panel-trap-kmsg "$up" "$1" |
+        grep -iE 'kmsg-gap|vop|lvds|drm|rk816|regulator|underrun|iommu|dwc2|gadget'
 }
 
 if [ "${1:-}" = once ]; then
-    record
+    record /dev/null
     exit 0
 fi
 
 while :; do
-    record >> "$log"
+    record "$cursor" >> "$log"
     lines=$(wc -l < "$log")
     if [ "$lines" -gt $((cap * 16)) ]; then
         tail -n $((cap * 16)) "$log" > "$log.tmp" && mv "$log.tmp" "$log"

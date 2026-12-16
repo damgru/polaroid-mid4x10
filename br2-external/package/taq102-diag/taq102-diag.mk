@@ -24,6 +24,7 @@ define TAQ102_DIAG_INSTALL_TARGET_CMDS
 		$(INSTALL) -D -m 0755 $(@D)/$(t) $(TARGET_DIR)/usr/bin/$(t)
 	)
 	$(INSTALL) -D -m 0755 $(BR2_EXTERNAL_TAQ102_PATH)/package/taq102-diag/panel-trap $(TARGET_DIR)/usr/bin/panel-trap
+	$(INSTALL) -D -m 0755 $(BR2_EXTERNAL_TAQ102_PATH)/package/taq102-diag/panel-trap-kmsg $(TARGET_DIR)/usr/bin/panel-trap-kmsg
 endef
 
 $(eval $(generic-package))
