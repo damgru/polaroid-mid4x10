@@ -481,7 +481,7 @@ def verify_reload(log, touch):
 
 
 def make_disk(tmp, product, policy, aosp, *, zram=False, sd=False, usb=False, services=None, sensors=None,
-              stream=False, touch=False, reload_modules=None, fuse=False, quota=False, art=None):
+              stream=False, touch=False, reload_modules=None, fuse=False, quota=False, art=None, apex_mounts=False):
     root = tmp / "root"
     root.mkdir()
     populate(root, product, policy, aosp, zram=zram, sd=sd)
@@ -520,7 +520,7 @@ on late-fs
         vendor_reload(root, reload_modules, touch)
     if art:
         from ram.art_smoke import enable_sd
-        enable_sd(root, aosp, *art)
+        enable_sd(root, aosp, *art, mounted=apex_mounts)
     disk = tmp / "system.raw"
     subprocess.run(["mkfs.ext4", "-q", "-b", "4096", "-L", "system", "-d", root,
                     "-E", "root_owner=0:0", disk, "160M" if art else "64M"], check=True)

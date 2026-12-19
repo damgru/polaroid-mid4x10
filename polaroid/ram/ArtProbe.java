@@ -1,8 +1,11 @@
+import java.io.BufferedReader;
 import java.io.DataInputStream;
 import java.io.File;
 import java.io.FileInputStream;
 import java.io.FileOutputStream;
+import java.io.FileReader;
 import java.util.Arrays;
+import java.util.TimeZone;
 import java.util.zip.CRC32;
 
 /** Standalone dex workload for a disposable ARM guest. */
@@ -15,6 +18,9 @@ public final class ArtProbe {
         System.out.println("VM " + vm + " CPU " + arch);
         if (!"Dalvik".equals(vm) || !"armv7l".equals(arch)) {
             throw new AssertionError("Unexpected VM or CPU");
+        }
+        if (args.length == 1 && "mounted".equals(args[0])) {
+            checkModules();
         }
         Thread worker = new Thread(() -> {
             byte[][] live = new byte[32][];
@@ -43,6 +49,44 @@ public final class ArtProbe {
         CRC32 crc = new CRC32();
         crc.update(result);
         System.out.println("ART ARM32 worker GC file CRC32 " + crc.getValue());
+    }
+
+    private static void checkModules() throws Exception {
+        for (String module : new String[] {"runtime", "i18n", "tzdata"}) {
+            boolean found = false;
+            try (BufferedReader input = new BufferedReader(new FileReader("/proc/self/mounts"))) {
+                String line;
+                while ((line = input.readLine()) != null) {
+                    if (line.startsWith("/dev/block/loop") &&
+                            line.contains(" /apex/com.android." + module + " ext4 ro,")) {
+                        found = true;
+                    }
+                }
+            }
+            if (!found) {
+                throw new AssertionError("Missing APEX payload " + module);
+            }
+        }
+        TimeZone zone = TimeZone.getTimeZone("Europe/Warsaw");
+        for (String library : new String[] {"runtime/bin/linker", "runtime/lib/bionic/libc.so",
+                "i18n/lib/libicuuc.so"}) {
+            boolean mapped = false;
+            try (BufferedReader input = new BufferedReader(new FileReader("/proc/self/maps"))) {
+                String line;
+                while ((line = input.readLine()) != null) {
+                    if (line.endsWith(" /apex/com.android." + library)) {
+                        mapped = true;
+                        break;
+                    }
+                }
+            }
+            if (!mapped) {
+                throw new AssertionError("Missing APEX mapping " + library);
+            }
+        }
+        if (zone.getOffset(1704067200000L) != 3600000 || zone.getOffset(1719792000000L) != 7200000) {
+            throw new AssertionError("Unexpected Warsaw offsets");
+        }
     }
 
     private static void checkFile(File file) throws Exception {

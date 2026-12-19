@@ -1349,3 +1349,32 @@ stock-aligned GPT, 4096 MiB external data, FUSE, quotas, USB FunctionFS,
 firmware reload, touch and the Binder Sensors client enabled. This
 exercises standalone ART under init. Framework zygote, installed apps
 and physical SD boot remain unverified.
+
+### Mounted runtime, ICU and time zone data
+
+Add `--apex-mounts` to the SD `--art` test. This uses the ARM runtime,
+i18n and tzdata APEX archives from the Android 17 checkout under
+`prebuilts/runtime/mainline`. The host extracts only each ext4 payload
+into the disposable disk and runs avbtool verification with the embedded
+key. The i18n descriptor specifies zero stored tree bytes. In that case
+avbtool compares the regenerated root digest with the signed descriptor
+without requiring a stored tree. This tests consistency, not key provenance.
+
+The guest's enforcing Android init mounts the three images read-only via
+loop devices in late-fs. The Java process checks its mount table and
+requires mappings of the runtime linker, libc and ICU from the APEX
+paths. It checks Europe/Warsaw offsets on 1 January and 1 July 2024.
+The host also requires three distinct read-only loop mounts before ART
+starts and rejects linker failures and segmentation faults.
+
+Mixing the prebuilt runtime linker with separate platform Bionic copies
+caused SIGSEGV in ART, Sensors and mkswap. The diagnostic disk now keeps
+the linker, libc, libm and both libdl variants together, with the original
+bootstrap binaries for early init. Its test linker configuration explicitly
+includes the runtime Bionic directory and permits the mounted ICU libraries.
+
+This path still uses the staged ART VM and boot jars. It exercises neither
+apexd package activation nor the complete generated linker namespaces.
+The minimal guest lacks apexd at shutdown, so its unmount-all command
+is unavailable. Loop mounts belong only to the disposable VM. No changes
+to device init, SELinux permissions or the live tablet are involved.

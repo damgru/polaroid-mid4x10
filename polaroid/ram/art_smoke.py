@@ -187,13 +187,15 @@ def verify(log, *, zygote=False):
         raise ValueError("ART or kernel failure")
 
 
-def enable_sd(root, aosp, product, d8):
+def enable_sd(root, aosp, product, d8, *, mounted=False):
     with tempfile.TemporaryDirectory() as tmp:
         files = runtime_files(aosp, product, d8, Path(tmp))
     paths = {"probe.jar": "system/framework/probe.jar",
              "linkerconfig/ld.config.txt": "system/etc/ld.config.txt",
              ART + "/bin/dalvikvm32": "system/bin/dalvikvm32"}
     for name, data in files.items():
+        if mounted and name.startswith((I18N + "/", TZDATA + "/")):
+            continue
         dest = root / paths.get(name, "system/framework/" + name if name.startswith("apex/") else name)
         dest.parent.mkdir(parents=True, exist_ok=True)
         if dest.exists():
@@ -202,11 +204,21 @@ def enable_sd(root, aosp, product, d8):
             continue
         dest.write_bytes(data)
         dest.chmod(0o755 if dest.name == "dalvikvm32" else 0o644)
+    if mounted:
+        from ram.apex_fixture import stage_mounts
+        config = root / "system/etc/ld.config.txt"
+        config.write_bytes(LINKER.replace(b"[art]", b"dir.art = /vendor/bin\n[art]").replace(
+            b"namespace.default.search.paths = /system/lib",
+            b"namespace.default.search.paths = /apex/com.android.runtime/lib/bionic:/system/lib\n"
+            b"namespace.default.permitted.paths = /apex/com.android.i18n/lib"))
+        stage_mounts(root / "system", aosp)
     for path in (root / "system").rglob("*"):
         if not path.is_symlink() and path.is_dir():
             path.chmod(0o755)
     rc = root / "system/etc/init/hw/init.rc"
     jars = ":".join(f"/system/framework/{ART}/javalib/{jar}.jar" for jar in BOOT)
+    base = "" if mounted else "/system/framework"
+    probe_args = " mounted" if mounted else ""
     rc.write_text(rc.read_text() + f"""
 on post-fs-data
     mkdir /data/local 0751 root root encryption=None
@@ -216,30 +228,35 @@ on post-fs-data
 on early-boot
     exec_start art-test
 
-service art-test /system/bin/dalvikvm32 -Xms8m -Xmx64m -Xusejit:true -Ximage:/nonexistent/boot.art -cp /system/framework/probe.jar ArtProbe
+service art-test /system/bin/dalvikvm32 -Xms8m -Xmx64m -Xusejit:true -Ximage:/nonexistent/boot.art -cp /system/framework/probe.jar ArtProbe{probe_args}
     user shell
     group shell
     seclabel u:r:shell:s0
     setenv ANDROID_ROOT /system
     setenv ANDROID_DATA /data
     setenv ANDROID_ART_ROOT /system/framework/{ART}
-    setenv ANDROID_I18N_ROOT /system/framework/{I18N}
-    setenv ANDROID_TZDATA_ROOT /system/framework/{TZDATA}
-    setenv ANDROID_RUNTIME_ROOT /system/framework/apex/com.android.runtime
+    setenv ANDROID_I18N_ROOT {base}/{I18N}
+    setenv ANDROID_TZDATA_ROOT {base}/{TZDATA}
+    setenv ANDROID_RUNTIME_ROOT {base}/apex/com.android.runtime
     setenv TMPDIR /data/local/tmp
-    setenv BOOTCLASSPATH {jars}:/system/framework/{I18N}/javalib/core-icu4j.jar
+    setenv BOOTCLASSPATH {jars}:{base}/{I18N}/javalib/core-icu4j.jar
     disabled
     oneshot
 """)
 
 
-def verify_sd(log):
+def verify_sd(log, *, mounted=False):
     starts = list(re.finditer(rb"SVC_EXEC service 'art-test' pid ([1-9][0-9]*) "
                               rb"\(uid 2000 gid 2000[+]0 context u:r:shell:s0\) started", log))
     if len(starts) != 1 or not re.search(
             rb"Service 'art-test' \(pid " + starts[0][1] + rb"\) exited with status 0 ",
             log[starts[0].end():]):
         raise ValueError("Expected one shell ART service and successful exit")
+    if mounted:
+        devices = re.findall(rb"EXT4-fs \(loop([0-9]+)\): mounted filesystem [^ ]+ ro ",
+                             log[:starts[0].start()])
+        if len(set(devices)) < 3 or re.search(rb"CANNOT LINK EXECUTABLE|received SIGSEGV", log):
+            raise ValueError("Missing read-only APEX mounts or failed runtime startup")
 
 
 if __name__ == "__main__":

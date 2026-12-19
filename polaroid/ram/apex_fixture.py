@@ -41,3 +41,43 @@ def prepare(aosp, tmp):
     if erofs.stat().st_size >= 65536:
         raise ValueError("EROFS test data did not compress")
     return [("runtime.apex", 0o100400, apex.read_bytes()), ("fixture.img", 0o100400, erofs.read_bytes())]
+
+
+def stage_mounts(system, aosp):
+    """Stage private ARM APEX payloads on a disposable Android system disk."""
+    directory = system / "etc/test-apex"
+    directory.mkdir()
+    commands = []
+    tool = [sys.executable, aosp / "external/avb/avbtool.py"]
+    for name in ("runtime", "i18n", "tzdata"):
+        module = "com.android." + name
+        package = aosp / "prebuilts/runtime/mainline" / name / "apex" / (module + "-arm.apex")
+        image = directory / (module + ".img")
+        with zipfile.ZipFile(package) as archive:
+            image.write_bytes(archive.read("apex_payload.img"))
+        info = subprocess.check_output([*tool, "info_image", "--image", image], text=True)
+        if not re.search(r"^ +Root Digest: +[a-f0-9]{64}$", info, re.M):
+            raise ValueError(f"Missing SHA-256 root digest for {module}")
+        # i18n omits the tree. avbtool still regenerates and checks the signed root digest.
+        flags = []
+        if name == "i18n" and re.search(r"^ +Tree Size: +0 bytes$", info, re.M):
+            flags.append("--accept_zeroed_hashtree")
+        subprocess.run([*tool, "verify_image", "--image", image, *flags], check=True,
+                       stdout=subprocess.PIPE)
+        commands.extend([f"    mkdir /apex/{module} 0755 root root",
+                         f"    mount ext4 loop@/system/etc/test-apex/{image.name} /apex/{module} ro nodev nosuid"])
+    # Keep the linker and Bionic from one APEX. Only bootstrap init uses
+    # the separate platform copies in /system/lib/bootstrap.
+    for module, directory, names in (
+        ("runtime", "lib/bionic", ("libc", "libm", "libdl", "libdl_android")),
+        ("i18n", "lib", ("libandroidicu", "libicu", "libicu_jni", "libicui18n", "libicuuc")),
+    ):
+        for name in names:
+            lib = system / "lib" / (name + ".so")
+            lib.unlink()
+            lib.symlink_to(f"/apex/com.android.{module}/{directory}/{lib.name}")
+    linker = system / "bin/linker"
+    linker.unlink()
+    linker.symlink_to("/apex/com.android.runtime/bin/linker")
+    rc = system / "etc/init/hw/init.rc"
+    rc.write_text("on late-fs\n" + "\n".join(commands) + "\n\n" + rc.read_text())

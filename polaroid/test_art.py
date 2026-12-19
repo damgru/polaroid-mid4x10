@@ -15,6 +15,17 @@ class ArtTest(unittest.TestCase):
             with self.assertRaises(ValueError):
                 verify_sd(malformed)
 
+    def test_mounted_runtime_requires_distinct_read_only_devices_before_art(self):
+        mounts = b"".join(f"EXT4-fs (loop{i}): mounted filesystem uuid ro without journal.\n".encode()
+                          for i in range(3))
+        art = (b"SVC_EXEC service 'art-test' pid 80 (uid 2000 gid 2000+0 context u:r:shell:s0) started; waiting...\n"
+               b"Service 'art-test' (pid 80) exited with status 0 waiting took 9.001 seconds\n")
+        verify_sd(mounts + art, mounted=True)
+        for bad in (mounts.replace(b"loop2", b"loop1") + art, mounts.replace(b" ro ", b" rw ") + art,
+                    art + mounts, mounts + art + b"received SIGSEGV", b"CANNOT LINK EXECUTABLE" + mounts + art):
+            with self.assertRaises(ValueError):
+                verify_sd(bad, mounted=True)
+
     def test_requirements(self):
         log = (b"VM Dalvik CPU armv7l\n"
                b"JIT added (kind=Osr) void ArtProbe.lambda$main$0()\n"

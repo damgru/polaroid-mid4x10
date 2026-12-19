@@ -1,0 +1,19 @@
+{
+  "tadu": 2,
+  "id": "t-f49d7274-cbc7-4cae-a7df-7a686b63a5a7",
+  "title": "Run Android init and ART from loop mounted ARM runtime i18n and tzdata APEX payloads",
+  "state": "done",
+  "category": "general",
+  "type": "task",
+  "priority": "high",
+  "created": "2026-12-19",
+  "started": "2026-12-19",
+  "assignees": [
+    "agent:codex"
+  ],
+  "closed": "2026-12-19",
+  "result": "Run Android init and ART from loop mounted ARM runtime i18n and tzdata APEX payloads",
+  "evidence": [
+    "Two 1 GiB four-core SD boots passed with read-only runtime, i18n and tzdata loop mounts. Java verified its linker, libc and ICU mappings and Warsaw offsets. 141 tests passed. Product apexd still untested."
+  ]
+}
