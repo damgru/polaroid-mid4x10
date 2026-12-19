@@ -4,6 +4,7 @@ from pathlib import Path
 import re
 import subprocess
 import unittest
+from xml.etree import ElementTree
 
 from check_radio import cells
 from ram.sd_card import BOARD
@@ -15,6 +16,15 @@ RC = (BOARD / "mid4x10-usb.rc").read_text()
 
 
 class UsbTest(unittest.TestCase):
+    def test_udc_monitor(self):
+        make = (BOARD / "polaroid_mid4x10.mk").read_text()
+        self.assertIn("DEVICE_PACKAGE_OVERLAYS += device/polaroid/mid4x10/overlay", make)
+        config = ElementTree.parse(BOARD / "overlay/frameworks/base/core/res/res/values/config.xml")
+        self.assertEqual(config.findtext("bool[@name='config_enableUdcSysfsUsbStateUpdate']"), "true")
+        contexts = (BOARD / "sepolicy/vendor/genfs_contexts").read_text().splitlines()
+        self.assertIn("genfscon sysfs /devices/platform/10180000.usb/udc/10180000.usb/state "
+                      "u:object_r:sysfs_udc:s0", contexts)
+
     def test_functionfs(self):
         self.assertIn("mid4x10-usb.rc:$(TARGET_COPY_OUT_SYSTEM)/etc/init/mid4x10-usb.rc",
                       (BOARD / "polaroid_mid4x10.mk").read_text())

@@ -78,6 +78,7 @@ def main():
     parser.add_argument("--input", type=Path, help="QEMU only: SD input build with simulated ADC and STK8312")
     parser.add_argument("--health-loop", action="store_true", help="test automatic HealthLoop updates with --health")
     parser.add_argument("--health", type=Path, help="AOSP Health AIDL V5 test directory for --power")
+    parser.add_argument("--usb-disconnect", action="store_true", help="use test-only DWC2 pull-up simulation")
     parser.add_argument("--usb", type=Path, help="QEMU only: USB build with dummy_hcd")
     parser.add_argument("--camera", action="store_true", help="test GC0329 V4L2 with --input")
     parser.add_argument("--power", action="store_true", help="test simulated AXP192 supplies with --input")
@@ -133,6 +134,8 @@ def main():
     sources = []
     if args.health_loop and not args.health:
         parser.error("--health-loop requires --health")
+    if args.usb_disconnect and not args.usb:
+        parser.error("--usb-disconnect requires --usb")
     if args.usb and (not args.product or not args.first_stage or args.input or args.radio):
         parser.error("--usb requires --product and --first-stage without input or radio probes")
     if args.camera:
@@ -211,6 +214,8 @@ def main():
                    "-fno-exceptions", "-fno-rtti", "-isystem", clang.parent.parent / "include/c++/v1",
                    *headers]
         if args.usb:
+            if args.usb_disconnect:
+                sources.append("-DUSB_DISCONNECT")
             from usb_descriptors import compile_descriptors
             sources.extend(["-DUSB_TEST", Path(__file__).with_name("usb_probe.c"),
                             compile_descriptors(args.aosp, cxx, tmp)])
@@ -255,6 +260,8 @@ def main():
             extra.append(("system/" + name, 0o100755, (tmp / Path(name).name).read_bytes()))
         if args.usb:
             module = args.usb / "drivers/usb/gadget/udc/dummy_hcd.ko"
+            if args.usb_disconnect:
+                module = args.usb / "usb-loopback/dummy_hcd.ko"
             extra.append((module.name, 0o100400, module.read_bytes()))
         if args.avc:
             import h264_frame
@@ -386,6 +393,13 @@ def main():
             markers.extend([b"ADC evdev keys and error release verified",
                             b"STK8312 signed XYZ and boottime samples verified"])
         if args.usb:
+            expected = [b"CONFIGURED"]
+            if args.usb_disconnect:
+                expected.append(b"DISCONNECTED")
+            states = re.findall(rb"^UDC (\w+)$", log, re.M)
+            if states != [b"DISCONNECTED"] + expected * 5:
+                raise SystemExit(f"Unexpected USB state events: {states}")
+            print("UDC events verified in all five modes:", *[s.decode() for s in expected])
             markers.append(b"FunctionFS ADB MTP PTP high-speed AIO round trips passed")
         if any((args.usb, args.input, args.radio_gpio, args.touch, args.display, args.video,
                 args.audio, args.network, args.bluetooth)):

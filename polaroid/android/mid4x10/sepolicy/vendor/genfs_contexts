@@ -1,2 +1,3 @@
 genfscon sysfs /devices/platform/2005a000.i2c/i2c-2/2-003d/iio:device u:object_r:vendor_mid4x10_accel:s0
 genfscon sysfs /devices/platform/power-monitor/power_supply u:object_r:sysfs_batteryinfo:s0
+genfscon sysfs /devices/platform/10180000.usb/udc/10180000.usb/state u:object_r:sysfs_udc:s0

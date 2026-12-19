@@ -46,3 +46,4 @@ $(call inherit-product,device/polaroid/mid4x10/health.mk)
 # Mainline FunctionFS gadget, paired with the --usb kernel profile.
 PRODUCT_COPY_FILES += \
     device/polaroid/mid4x10/mid4x10-usb.rc:$(TARGET_COPY_OUT_SYSTEM)/etc/init/mid4x10-usb.rc
+DEVICE_PACKAGE_OVERLAYS += device/polaroid/mid4x10/overlay

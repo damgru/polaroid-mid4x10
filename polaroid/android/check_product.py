@@ -87,7 +87,7 @@ def main():
         sys.path.insert(0, str(board.resolve().parents[1] / "ram"))
         import rtl_vq0
         rtl_vq0.pair(rtl)
-    for src in (*board.glob("sensors/*"), board / "sepolicy/vendor/sensors.te",
+    for src in (*board.glob("overlay/**/*.xml"), *board.glob("sensors/*"), board / "sepolicy/vendor/sensors.te",
                 board / "sepolicy/vendor/genfs_contexts", *board.glob("*.mk"), board / "fstab.mid4x10", board / "mid4x10-storage.rc",
                 board / "fstab.mid4x10.zram", board / "mid4x10-zram.rc",
                 board / "ueventd.rc", board / "sepolicy/vendor/bluetooth.te",

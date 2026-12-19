@@ -8,6 +8,7 @@
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
+#include <sys/epoll.h>
 #include <sys/ioctl.h>
 #include <sys/mount.h>
 #include <sys/stat.h>
@@ -86,6 +87,27 @@ static int transfer(int host, unsigned fn, unsigned ep, unsigned address)
     return !close(fd);
 }
 
+extern const char *gadget_state(const char *state);
+static int monitor, state_fd;
+
+static int await_state(const char *expected)
+{
+    // Match NativeGadgetMonitorThread. Notifications may coalesce during reset.
+    for (int i = 0; i < 10; ++i) {
+        struct epoll_event event;
+        CHECK(epoll_wait(monitor, &event, 1, 2000) == 1 && (event.events & EPOLLPRI));
+        char state[20] = {0};
+        CHECK(lseek(state_fd, 0, SEEK_SET) == 0);
+        CHECK(read(state_fd, state, sizeof(state) - 1) > 0);
+        const char *name = gadget_state(state);
+        if (name && !strcmp(name, expected)) {
+            dprintf(1, "UDC %s\n", name);
+            return 1;
+        }
+    }
+    return 0;
+}
+
 static int exercise(unsigned fn, unsigned adb, const char *pid, unsigned device)
 {
     char node[64];
@@ -102,6 +124,7 @@ static int exercise(unsigned fn, unsigned adb, const char *pid, unsigned device)
         host = open(node, O_RDWR);
     }
     CHECK(host >= 0 && ioctl(host, USBDEVFS_GET_SPEED, 0) == USB_SPEED_HIGH);
+    CHECK(await_state("CONFIGURED"));
     unsigned char config[256];
     struct usbdevfs_ctrltransfer get = {
         .bRequestType = USB_DIR_IN, .bRequest = USB_REQ_GET_DESCRIPTOR,
@@ -141,6 +164,9 @@ static int exercise(unsigned fn, unsigned adb, const char *pid, unsigned device)
     CHECK(index == 1 + adb && bulk == 2 && directions == 3);
     CHECK(!close(host));
     CHECK(put(G "/UDC", "\n"));
+#ifdef USB_DISCONNECT
+    CHECK(await_state("DISCONNECTED"));
+#endif
     CHECK(!unlink(B "/f1"));
     if (adb)
         CHECK(!unlink(B "/f2"));
@@ -154,6 +180,11 @@ int usb_ready(void)
     int fd = open("/dummy_hcd.ko", O_RDONLY);
     CHECK(fd >= 0 && !syscall(__NR_finit_module, fd, "", 0));
     close(fd);
+    state_fd = open("/sys/class/udc/dummy_udc.0/state", O_RDONLY);
+    monitor = epoll_create1(EPOLL_CLOEXEC);
+    struct epoll_event ev = {.events = EPOLLPRI, .data.fd = state_fd};
+    CHECK(state_fd >= 0 && monitor >= 0 && !epoll_ctl(monitor, EPOLL_CTL_ADD, state_fd, &ev));
+    CHECK(await_state("DISCONNECTED"));
     CHECK(!mkdir("/config", 0700));
     CHECK(!mount("none", "/config", "configfs", MS_NODEV | MS_NOSUID | MS_NOEXEC, NULL));
     CHECK(!mkdir(G, 0700) && !mkdir(B, 0700) && !mkdir(DEV, 0755));
@@ -165,6 +196,7 @@ int usb_ready(void)
     CHECK(exercise(1, 1, "0x0011", 4));
     CHECK(exercise(2, 0, "0x0002", 5));
     CHECK(exercise(2, 1, "0x0012", 6));
+    CHECK(!close(monitor) && !close(state_fd));
     CHECK(!syscall(__NR_io_destroy, ctx));
     for (int i = 0; i < 3; i++)
         close(controls[i]);

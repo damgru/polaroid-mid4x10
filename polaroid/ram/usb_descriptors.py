@@ -19,8 +19,18 @@ def compile_descriptors(aosp, cxx, tmp):
     media = (mtp / "MtpDescriptors.cpp").read_text()
     # Keep C++ initializers, including the OS descriptors and packing. No daemon,
     # transport or framework code is linked into this standalone test.
+    monitor = (aosp / "frameworks/base/services/core/jni/com_android_server_UsbDeviceManager.cpp").read_text()
+    mapping = between(monitor, 'if (!std::strcmp(state, "not attached', "if (mGadgetState.compare")
     src = tmp / "descriptors.cpp"
     src.write_text("""
+#include <cstring>
+#define ALOGE(...) ((void)0)
+extern "C" const char* gadget_state(const char *state) {
+    const char* gadgetState = nullptr;
+""" + mapping.replace("return;", "return nullptr;") + """
+    return gadgetState;
+}
+#undef ALOGE
 #include <stdint.h>
 #include <unistd.h>
 #include "MtpDescriptors.h"

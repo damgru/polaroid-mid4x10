@@ -996,3 +996,44 @@ superblock read, before the ext4 mount and HAL startup. Three immediate
 repeats with the same configuration passed. The cause of the isolated
 first-stage stall remains unknown. The harness keeps the timeout and
 reports individual failures without retrying.
+
+### USB cable state on mainline DWC2
+
+Android 17 UsbDeviceManager defaults to observing the legacy android_usb
+device. The board overlay enables config_enableUdcSysfsUsbStateUpdate
+so the native monitor uses EPOLLPRI on /sys/class/udc/<controller>/state.
+Copy the entire overlay directory when staging the device. The other
+two gates in this product are the enabled read-only flag
+android.hardware.usb.flags.enable_udc_sysfs_usb_state_update and genfs
+labels version 202604 (must exceed 202404). The platform labels the
+class, and the board labels the DWC2 state file behind the symlink
+as sysfs_udc for system_server. Verify that path on the first real boot.
+
+A separate AAPT2 link using the product's compiled resources, manifest
+and feature flags changed the boolean from false to true with the same
+resource ID. Check the actual rebuilt framework package after staging.
+
+```sh
+aapt2 dump resources "$PROD/system/framework/framework-res.apk" | grep -A1 bool/config_enableUdcSysfsUsbStateUpdate
+```
+
+The ARM FunctionFS test uses the state mapping extracted from the AOSP
+UsbDeviceManager JNI source. It checks the initial disconnected event
+and a configured notification for each of the five USB compositions.
+Linux 7.3.9 dummy_hcd omits the NOTATTACHED notification on pull-up
+removal. For the additional disconnect test, build a separate copy that
+emits the same state as dwc2_hsotg_disconnect. Never ship this module.
+
+```sh
+polaroid/kernel/build-usb-loopback.sh "$USB_BUILD"
+python3 -B polaroid/ram/bionic_smoke.py "$AOSP" "$USB_BUILD/arch/arm/boot/zImage" \
+    --first-stage --product "$PROD" --usb "$USB_BUILD" --usb-disconnect
+```
+
+Both modes passed. Substituting unmodified dummy_hcd for the second
+test failed at the first missing disconnect. The test exercises sysfs,
+epoll, state conversion and transfers inside QEMU. Android system_server,
+the physical cable, ADB authorization and desktop file transfers remain
+untested. The framework's legacy handler also attempts a one-time read
+of android_usb at startup and catches the missing-file exception. Check
+the initial UDC callback and reconnect broadcasts on the tablet.
