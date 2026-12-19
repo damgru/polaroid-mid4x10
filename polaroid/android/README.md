@@ -1216,11 +1216,14 @@ python3 -B polaroid/check_audio_boot.py stereo --reject-drops "$CONSOLE" "$OLDER
 
 The stricter check rejects the original positive sample. It looks for
 logged skips and short sink writes from the same HAL PID between the
-start of playback and the later of capture success and client completion.
+AAudio open and the later of capture success and player close. Logs
+without the close marker use the final AudioTrack write as the client
+endpoint.
 A clean log cannot prove uninterrupted playback for the entire second.
 With the no-skip HAL, the receiver detected both tones without read gaps.
 221 ms after that marker, before AudioTrack finished writing, the sink
-reported dropping 4096 frames. The stricter check failed. Keep the receiver
+reported dropping 4096 frames. Two further reports of 4096 frames each
+followed the final write before AAudio closed. The stricter check failed. Keep the receiver
 active through the final write to distinguish early closure from sink loss.
 
 For the longer A/B run, rebuild the receiver with the current

@@ -119,6 +119,8 @@ def check_stereo(console, logcat, *, reject_drops=False, sustained=False):
     pids = set()
     exits = {}
 
+    tag = b" I MID4X10Audio: "
+
     def service(name, uid):
         service = b"'mid4x10-audio-" + name + b"'"
         starts = re.findall(rb"init: \.\.\. started service " + service + rb" has pid ([1-9]\d*)\b", console)
@@ -127,7 +129,7 @@ def check_stereo(console, logcat, *, reject_drops=False, sustained=False):
         pids.add(pid)
         exits[name] = console.find(b"init: Service " + service + b" (pid " + pid + b") exited with status 0 ")
         require(exits[name] >= 0, "audio probe did not exit successfully")
-        return rb"^\S+ +\S+ +" + uid + b" +" + pid + b" +" + pid + rb" I MID4X10Audio: "
+        return rb"^\S+ +\S+ +" + uid + b" +" + pid + b" +" + pid + tag
 
     gate = service(b"wait", b"shell")
     capture = service(b"test", b"1003")
@@ -144,6 +146,7 @@ def check_stereo(console, logcat, *, reject_drops=False, sustained=False):
     event(gate, b"gate ready, handing off to ALSA verifier")
     event(capture, b"ALSA 0,1 ready")
     event(player, b"AAudio open AAUDIO_OK")
+    opened = offset
     event(player, b"writing AudioTrack 44100 Hz stereo")
     start = offset
     event(player, b"AudioTrack frames=44100")
@@ -163,7 +166,12 @@ def check_stereo(console, logcat, *, reject_drops=False, sustained=False):
         require(gaps == 0 and 20 <= best <= matched and 80 <= matched <= 100 and matched <= span <= 200,
                 "need 800 ms of stereo within two seconds, 200 ms continuous and no capture gaps")
     if reject_drops:
-        interval = logcat[start:max(written, offset)]
+        # Legacy readers may exit before the last HAL write. Include the
+        # player's close when available, preserving older filtered logs.
+        close = re.compile(player.removesuffix(b"I MID4X10Audio: ")
+                           + rb"[ID] AAudio *: AAudioStream_close\(s#\d+\) returned 0 -+\r?$",
+                           re.MULTILINE).search(logcat, written)
+        interval = logcat[opened:max(close.end() if close else written, offset)]
         loss = (rb"(?m)^\S+ +\S+ +1041 +" + hal + rb" +\d+ +[A-Z] +AHAL_.*"
                 rb"(?:skipping transfer|incomplete data sent, dropping|Error writing into ALSA"
                 rb"|Error while reading from the pipe|Error writing into the pipe)")
