@@ -1,0 +1,14 @@
+{
+  "tadu": 2,
+  "id": "t-d908de52-01c9-4931-b788-31c3f6681b84",
+  "title": "Prove Polaroid RAM boot and qualify Android kernel",
+  "state": "blocked",
+  "category": "general",
+  "type": "task",
+  "priority": "high",
+  "created": "2026-12-19",
+  "blocker": "Finish data recovery and verify a RAM-only boot path for this loader.",
+  "notes": [
+    "Blocked on validated nonpersistent boot method and completion of data recovery. Check power rails, binder and graphics before Android userspace."
+  ]
+}

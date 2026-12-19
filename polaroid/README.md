@@ -1,0 +1,86 @@
+# Polaroid MIDB147PCE51.112 Android bring-up
+
+Offline baseline, 2026-12-19. The only demonstrated Android here is stock
+5.1.1 on CE10_YK98VQ-RK3126-V2.1. Denver's boot scripts, DT, PMIC setup and
+partition offsets are unsafe assumptions for this board. Keep all private
+inputs and generated images outside this checkout.
+
+## Reproduce the baseline
+
+Use Python 3 and device-tree-compiler (dtc and fdtget) on Linux. From the
+repository root, pass the original extracted binary tree and local copies.
+
+```sh
+python3 -B -m unittest discover -s polaroid -v
+python3 polaroid/check_stock.py /private/MIDB147PCE51.dtb /private/boot.img /private/recovery.fixed
+```
+
+The check compares selected vendor properties, both embedded DTBs byte for
+byte against the reference, and the kernels and RSCE sections against each
+other. A recompiled DTS can preserve the profile while changing the bytes.
+It checks structure only. It cannot authenticate images, identify swapped
+ramdisks, validate compressed contents or prove bootability.
+
+Measured legacy ANDROID! header with 16384-byte pages. Kernel at 0x60408000
+(7175120 bytes), ramdisk at 0x62000000, second at 0x60f00000 (696832 bytes,
+RSCE containing rk-kernel.dtb and logo.bmp), tags at 0x60088000.
+The stock parameter table uses 512-byte sectors.
+
+| Partition | Starting sector | Capacity | Current gzip ramdisk | Maximum by partition alone |
+| --- | ---: | ---: | ---: | ---: |
+| boot | 0x14000 | 12 MiB | 1413868 B | 4685824 B |
+| recovery | 0x1a000 | 32 MiB | 2864840 B | 25657344 B |
+| system | 0x292000 | 1 GiB | — | — |
+
+The ceilings keep the current kernel and second section, with page rounding.
+Loader limits, reserved memory and any trailer still need verification.
+The stock LZO kernel reports Linux 3.10.0. No embedded IKCFG_ST was found.
+Both RK818 and AXP192 are marked enabled. Identify the actual power path
+before touching regulators. Samsung MAG4FA eMMC has unreliable reads.
+
+## Android target decision
+
+Start with a minimal 32-bit low-RAM Android 10 (API 29) feasibility build
+after Linux bring-up. This is an app compatibility milestone, not a supported
+daily-use release. Test a newer branch once the hardware works. There is
+no demonstrated upper version for this board.
+
+* [Chrome Help](https://support.google.com/chrome/answer/95346?co=GENIE.Platform%3DAndroid&hl=en)
+  specifies Android 10+. [YouTube Help](https://support.google.com/youtube/answer/3227660?co=GENIE.Platform%3DAndroid&hl=en)
+  lists 9+, but sampled ARMv7 packages for
+  [Chrome 156](https://www.apkmirror.com/apk/google-inc/chrome/google-chrome-156-0-8078-47-release/google-chrome-156-0-8078-47-10-android-apk-download/)
+  and [YouTube 21.38.130](https://www.apkmirror.com/apk/google-inc/youtube/youtube-21-38-130-release/youtube-21-38-130-3-android-apk-download/)
+  both require 10+. Recheck ABI, density, Play services and actual playback
+  on the resulting system. AOSP alone supplies neither these apps nor Play
+  certification. Test mobile web playback separately.
+* [Android 17 generic ARM](https://android.googlesource.com/platform/build/+/refs/tags/android-17.0.0_r1/target/board/generic/BoardConfig.mk)
+  still declares armv7-a-neon. The [17 CDD](https://source.android.com/docs/compatibility/17/android-17-cdd)
+  handheld 32-bit WSVGA threshold is 592 MB available to kernel and userspace
+  (7.6.1/H-2-1). Measure after carve-outs on this 1 GB board. These two
+  facts establish neither a working build nor compliance. A generic system
+  image cannot supply the missing board support and vendor interfaces.
+
+## Gates to first boot
+
+1. Finish data recovery. Establish a verified RAM-only loader path and a
+   rollback plan before device experiments. If unavailable, stop at host
+   tests. Preserve boot, recovery and partition table. Reproduce vendor
+   header ID and padding offline before changing the ramdisk.
+2. First Linux proof: stock kernel and RSCE, tiny static ARM initramfs,
+   console marker and memory report, no storage mounts or writes. Verify
+   console transport first. Compare a clean reboot into stock.
+3. Build a separate RK3126 DT for a maintained kernel using the Denver
+   LVDS work as reference. Verify IRQs, clocks and rails. Bring up the
+   1024x600 42 MHz panel and GSLX680 on I2C2 at 0x40 with matching firmware.
+   Check Binder ABI and devices, ashmem for Q, SELinux, seccomp, cgroups,
+   zram, graphics allocator and composer before Android init and SurfaceFlinger.
+   Measure system image size against 1 GiB. Prefer external test storage
+   if validated, avoiding repartitioning.
+4. Prioritize SDIO rtl8723bs_vq0 (AXP GPIO 3) and Bluetooth (AXP GPIO 4).
+   Identify UART, HCI firmware and calibration. Test reconnect, simultaneous
+   Wi-Fi transfer and BT audio, suspend and resume. Verify Chrome rendering,
+   YouTube playback at 360p then 480p, dropped frames, audio sync and
+   memory pressure. Check VPU decode before assuming higher resolutions.
+5. Test rk312x-codec speaker, headphone and mic loopback. Probe rear GC2145
+   and front GC0329 before camera HAL work. The tree describes candidates,
+   not successful probes. Check rotation, charging, battery and sleep.

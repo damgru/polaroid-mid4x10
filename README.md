@@ -1,3 +1,8 @@
+# Polaroid MIDB147PCE51.112
+
+[Android port status and offline validation](polaroid/README.md). No Polaroid image yet.
+The build and flash instructions below apply only to the Denver TAQ-102.
+
 # TAQ-102
 
 Turning a Denver TAQ-102 tablet — Rockchip RK3126C, 1 GB RAM, LVDS 1024×600 —

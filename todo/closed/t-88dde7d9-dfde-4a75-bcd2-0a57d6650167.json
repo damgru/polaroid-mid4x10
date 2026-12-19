@@ -1,0 +1,19 @@
+{
+  "tadu": 2,
+  "id": "t-88dde7d9-dfde-4a75-bcd2-0a57d6650167",
+  "title": "Validate Polaroid MIDB147PCE51 stock boot layout offline",
+  "state": "done",
+  "category": "general",
+  "type": "task",
+  "priority": "high",
+  "created": "2026-12-19",
+  "started": "2026-12-19",
+  "assignees": [
+    "agent:codex"
+  ],
+  "closed": "2026-12-19",
+  "result": "Validate Polaroid MIDB147PCE51 stock boot layout offline",
+  "evidence": [
+    "Both local images matched the reference DTB, kernel and RSCE. Four synthetic tests passed. Wrong Wi-Fi variant rejected."
+  ]
+}
