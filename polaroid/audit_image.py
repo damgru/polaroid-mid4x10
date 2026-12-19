@@ -1,0 +1,103 @@
+#!/usr/bin/env python3
+"""Read the built Android ext4 image without loop devices or a mounted filesystem."""
+import argparse
+import os
+from pathlib import Path
+import re
+import subprocess
+import tempfile
+import xml.etree.ElementTree as ET
+
+from android.check_product import BOARD, INSTALL
+from check_stock import require
+from image_boot import raw_system
+
+BASE_BINS = ("init", "bootstrap/linker", "apexd", "app_process32", "servicemanager",
+             "surfaceflinger", "vold", "installd", "netd", "audioserver")
+BASE_FILES = (
+    "etc/init/hw/init.rc", "etc/init/hw/init.zygote32.rc", "etc/selinux/plat_sepolicy.cil",
+    "vendor/etc/selinux/precompiled_sepolicy", "lib/bootstrap/libc.so",
+    "framework/framework.jar", "framework/services.jar",
+    "system_ext/priv-app/SystemUI/SystemUI.apk",
+    "system_ext/priv-app/Launcher3QuickStep/Launcher3QuickStep.apk",
+)
+HAL_BINS = ("android.hardware.sensors-service.mid4x10", "android.hardware.health-service.example",
+            "android.hardware.bluetooth-service.default", "wpa_supplicant",
+            "android.hardware.graphics.allocator-service.minigbm", "android.hardware.composer.hwc3-service.drm")
+DRIVERS = ("libgallium_dri", "egl/libEGL_mid4x10", "egl/libGLESv1_CM_mid4x10",
+           "egl/libGLESv2_mid4x10", "hw/gralloc.minigbm", "hw/mapper.minigbm")
+
+
+class Ext4:
+    def __init__(self, path):
+        self.path = path.resolve()
+
+    def read(self, command, path):
+        # Only internal, fixed Android paths are queried. debugfs reports missing
+        # files on stderr but can return success, so validate the result too.
+        require(re.fullmatch(r"/[a-zA-Z0-9_./-]+", path), "invalid image path")
+        return subprocess.check_output(["debugfs", "-R", f"{command} {path}", self.path],
+                                       stderr=subprocess.PIPE, env=dict(os.environ, LC_ALL="C"))
+
+    def regular(self, path, executable=False):
+        info = self.read("stat", path)
+        mode = re.search(rb"Type: regular\s+Mode:\s+([0-7]+)", info)
+        size = re.search(rb"\bSize:\s+(\d+)", info)
+        require(mode and size and int(size[1]), f"missing or empty regular file {path}")
+        require(not executable or int(mode[1], 8) & 0o111, f"not executable {path}")
+        return int(size[1])
+
+    def contents(self, path):
+        length = self.regular(path)
+        require(length <= 2**20, f"unexpected configuration size {path}")
+        data = self.read("cat", path)
+        require(len(data) == length, f"incomplete read {path}")
+        return data
+
+    def link(self, name, target):
+        info = self.read("stat", "/" + name)
+        require(f'Fast link dest: "{target}"'.encode() in info, f"wrong root link /{name}")
+
+    def apex(self, name):
+        base = "/system/apex/com.android." + name
+        paths = [base + ext for ext in (".apex", ".capex") if self.read("stat", base + ext)]
+        require(len(paths) == 1, f"expected one APEX or CAPEX for {name}")
+        self.regular(paths[0])
+
+
+def audit(fs, aosp=None):
+    fs.link("init", "/system/bin/init")
+    for name in ("vendor", "product", "system_ext"):
+        fs.link(name, "/system/" + name)
+    for name in BASE_BINS:
+        fs.regular("/system/bin/" + name, executable=True)
+    for name in BASE_FILES:
+        fs.regular("/system/" + name)
+    for name in ("runtime", "art", "i18n", "tzdata", "wifi", "bt", "tethering", "media", "media.swcodec"):
+        fs.apex(name)
+    print("Found ARM32 bootstrap, framework, Launcher3, SystemUI and core APEX files")
+    if aosp is None:
+        return
+    root = ET.fromstring(fs.contents("/system/vendor/etc/vintf/manifest.xml"))
+    require(root.tag == "manifest" and root.get("type") == "device" and root.get("target-level") == "202604"
+            and root.findtext("sepolicy/version") == "202604", "wrong vendor manifest or policy level")
+    for dest, src in INSTALL.items():
+        source = aosp / src
+        if src.startswith(BOARD + "/"):
+            source = Path(__file__).parent / "android/mid4x10" / src.removeprefix(BOARD + "/")
+        require(fs.contents("/" + dest) == source.read_bytes(), f"stale copy /{dest}")
+    for name in HAL_BINS:
+        fs.regular("/system/vendor/bin/hw/" + name, executable=True)
+    for name in DRIVERS:
+        fs.regular("/system/vendor/lib/" + name + ".so")
+    fs.regular("/system/vendor/apex/com.android.hardware.audio.apex")
+    print(f"Checked vendor manifest, {len(INSTALL)} board copies, HAL binaries, audio and graphics libraries")
+
+
+if __name__ == "__main__":
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("image", type=Path)
+    parser.add_argument("--aosp", type=Path, help="also check Polaroid files against the staged AOSP checkout")
+    args = parser.parse_args()
+    with tempfile.TemporaryDirectory() as work:
+        audit(Ext4(raw_system(args.image, Path(work))), args.aosp)

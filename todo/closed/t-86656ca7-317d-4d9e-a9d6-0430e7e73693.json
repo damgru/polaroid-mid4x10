@@ -1,0 +1,19 @@
+{
+  "tadu": 2,
+  "id": "t-86656ca7-317d-4d9e-a9d6-0430e7e73693",
+  "title": "Audit the actual ext4 Android system image for Polaroid init, vendor and framework dependencies",
+  "state": "done",
+  "category": "general",
+  "type": "task",
+  "priority": "high",
+  "created": "2026-12-19",
+  "started": "2026-12-19",
+  "assignees": [
+    "agent:codex"
+  ],
+  "closed": "2026-12-19",
+  "result": "Audit the actual ext4 Android system image for Polaroid init, vendor and framework dependencies",
+  "evidence": [
+    "Real 2 GiB AOSP 17 bootstrap passed sparse, ext4 and base file checks. Disposable ext4 exercises integrated copy, manifest and HAL checks and negative cases. 168 tests passed. Board image still pending."
+  ]
+}

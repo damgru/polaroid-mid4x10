@@ -1,0 +1,78 @@
+"""Use an unmounted disposable ext4 filesystem to check the image reader."""
+from pathlib import Path
+import shutil
+import subprocess
+import tempfile
+import unittest
+
+from audit_image import BASE_BINS, BASE_FILES, BOARD, DRIVERS, HAL_BINS, INSTALL, Ext4, audit
+from ram.sd_card import BOARD as BOARD_DIR
+
+
+@unittest.skipUnless(shutil.which("debugfs") and shutil.which("mke2fs"), "requires e2fsprogs")
+class ImageAuditTest(unittest.TestCase):
+    def setUp(self):
+        work = tempfile.TemporaryDirectory()
+        self.addCleanup(work.cleanup)
+        self.tmp = Path(work.name)
+        self.root = self.tmp / "root"
+        self.root.mkdir()
+        (self.root / "init").symlink_to("/system/bin/init")
+        for name in ("vendor", "product", "system_ext"):
+            (self.root / name).symlink_to("/system/" + name)
+        for name in BASE_BINS:
+            self.put("system/bin/" + name).chmod(0o755)
+        for name in BASE_FILES:
+            self.put("system/" + name)
+        for name in ("runtime", "art", "i18n", "tzdata", "wifi", "bt", "tethering", "media", "media.swcodec"):
+            self.put("system/apex/com.android." + name + (".capex" if name == "art" else ".apex"))
+
+    def put(self, path, data=b"fixture"):
+        file = self.root / path
+        file.parent.mkdir(parents=True, exist_ok=True)
+        file.write_bytes(data)
+        return file
+
+    def disk(self):
+        image = self.tmp / "system.raw"
+        subprocess.run(["mke2fs", "-q", "-F", "-t", "ext4", "-d", self.root, image, "16M"],
+                       check=True, stdout=subprocess.PIPE)
+        return Ext4(image)
+
+    def test_base_and_board(self):
+        fs = self.disk()
+        audit(fs)
+        with self.assertRaisesRegex(ValueError, "manifest.xml"):
+            audit(fs, self.tmp)
+        self.put("system/vendor/etc/vintf/manifest.xml",
+                 b'<manifest type="device" target-level="202604"><sepolicy><version>202604</version></sepolicy></manifest>')
+        for dest, src in INSTALL.items():
+            if src.startswith(BOARD + "/"):
+                data = (BOARD_DIR / src.removeprefix(BOARD + "/")).read_bytes()
+            else:
+                data = b"private synthetic input"
+                path = self.tmp / src
+                path.parent.mkdir(parents=True, exist_ok=True)
+                path.write_bytes(data)
+            self.put(dest, data)
+        for name in HAL_BINS:
+            self.put("system/vendor/bin/hw/" + name).chmod(0o755)
+        for name in DRIVERS:
+            self.put("system/vendor/lib/" + name + ".so")
+        self.put("system/vendor/apex/com.android.hardware.audio.apex")
+        audit(self.disk(), self.tmp)
+        self.put("system/etc/fstab.mid4x10", b"wrong")
+        with self.assertRaisesRegex(ValueError, "stale copy"):
+            audit(self.disk(), self.tmp)
+
+    def test_incomplete_or_ambiguous_boot(self):
+        self.put("system/apex/com.android.art.apex")
+        with self.assertRaisesRegex(ValueError, "one APEX"):
+            audit(self.disk())
+        (self.root / "system/bin/app_process32").chmod(0o644)
+        with self.assertRaisesRegex(ValueError, "not executable"):
+            audit(self.disk())
+        (self.root / "vendor").unlink()
+        (self.root / "vendor").symlink_to("/other")
+        with self.assertRaisesRegex(ValueError, "root link"):
+            audit(self.disk())

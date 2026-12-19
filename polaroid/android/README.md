@@ -1418,6 +1418,31 @@ The minimal guest lacks apexd at shutdown, so its unmount-all command
 is unavailable. Loop mounts belong only to the disposable VM. No changes
 to device init, SELinux permissions or the live tablet are involved.
 
+### Read the contents of the built image
+
+Use the trusted AOSP output, e2fsprogs and the host simg2img binary.
+Run the first command for the bootstrap build and the second for the
+integrated board build after staging the optional private inputs.
+
+```sh
+python3 -B polaroid/audit_image.py "$PROD/system.img"
+python3 -B polaroid/audit_image.py "$PROD/system.img" --aosp "$AOSP"
+```
+
+This checks the unmounted ext4 filesystem with read-only debugfs after
+the sparse and e2fsck preflight. It checks root links, executable modes,
+presence of the framework, SystemUI, Launcher3 and one package per listed
+APEX name. The second command also compares all 19 board copy destinations
+byte for byte against the fork and private inputs and checks the manifest
+level, HAL binaries, graphics libraries and audio APEX. These are packaging
+checks. They do not authenticate packages or demonstrate runtime behavior.
+
+The first ARM32 AOSP 17 bootstrap image passed the base audit. Its 2 GiB
+expanded filesystem fits the system slot exactly. The staged 27 CAPEX
+packages require 290381824 bytes just for decompressed APEX files. This
+build predates the board modules and lacks the second-stage fstab and
+device manifest. Keep it separate from integrated builds.
+
 ### Observe an existing Android system image on virtual SD
 
 After the space preflight, put AOSP's host `simg2img` on PATH for sparse
