@@ -127,3 +127,30 @@ It does not include an ADB daemon.
 5. Test rk312x-codec speaker, headphone and mic loopback. Probe rear GC2145
    and front GC0329 before camera HAL work. The tree describes candidates,
    not successful probes. Check rotation, charging, battery and sleep.
+
+## Recovery status and system copy audit
+
+The stock tablet rebooted during read-only diagnostics following repeated
+MMC command timeouts. Android subsequently reported boot complete. The
+new raw system capture stopped at 675282944 bytes. A separate local
+shared-storage copy is not a full userdata backup. No verified full
+restore image exists yet. Do not erase or overwrite eMMC.
+
+To inspect the known read-error pattern on a Linux host, pass a full
+2 GiB candidate followed by optional full images or captures beginning
+at byte zero of the same partition. The tool reports sector-aligned
+`!RR!` markers and exits 1 if any occur in the reference. It never writes
+to a copy or treats missing bytes as a match.
+
+```sh
+python3 -B polaroid/audit_system.py /private/candidate.img \
+  /private/system.img /private/mmcblk0p11.partial
+```
+
+The current candidate has 308 marked sectors across 75 filesystem blocks
+with no unmarked corresponding sector in the other copies. An offline
+debugfs check mapped affected blocks to 11 system files, including WebView
+and the on-screen keyboard. Other blocks could not be mapped to files.
+Neither matching lengths nor zero marker counts establish correctness.
+Preserve separate originals and verify integrity and board compatibility
+of any replacement firmware before considering restoration.

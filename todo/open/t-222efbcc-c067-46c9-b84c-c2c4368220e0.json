@@ -1,0 +1,15 @@
+{
+  "tadu": 2,
+  "id": "t-222efbcc-c067-46c9-b84c-c2c4368220e0",
+  "title": "Recover valid system and user backup before any eMMC writes",
+  "state": "blocked",
+  "category": "general",
+  "type": "task",
+  "priority": "high",
+  "created": "2026-12-19",
+  "started": "2026-12-19",
+  "assignees": [
+    "agent:codex"
+  ],
+  "blocker": "Repeated MMC command timeouts and 308 marked sectors across stock system copies. Need a verified matching firmware source and consistent userdata backup before destructive writes."
+}
