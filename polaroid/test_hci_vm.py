@@ -54,3 +54,21 @@ class HciVmTests(unittest.TestCase):
                     b"\n".join(reversed(LOG.splitlines()))):
             with self.subTest(log=log), self.assertRaises(ValueError):
                 check_hci_vm(CONSOLE, log)
+
+    def test_controller(self):
+        from check_hci_vm import LINUX_INIT
+        console = CONSOLE.split(b"servicemanager: Caller(pid=93")[0]
+        prefix = b"01-01 10:00:01 1002 93 93 I MID4X10VHCI: "
+        log = LOG.splitlines(keepends=True)[0] + prefix + b"controller 0 created for framework\n"
+        log += b"".join(prefix + b"command=%04x status=00 bytes=%d\n" % pair for pair in LINUX_INIT)
+        self.assertEqual(len(LINUX_INIT), 26)
+        check_hci_vm(console, log + prefix + b"command=0c03 status=00 bytes=7\n", controller=True)
+        for bad in (log.replace(b"1002 93", b"1002 71"), log.replace(b"status=00", b"status=01", 1),
+                    log.replace(b"bytes=255", b"bytes=254"), log.replace(b"0c12", b"1009"),
+                    log.replace(b"1003", b"1001", 1), log + b"MID4X10VHCI: FAIL", LOG):
+            with self.assertRaises(ValueError):
+                check_hci_vm(console, bad, controller=True)
+        with self.assertRaises(ValueError):
+            check_hci_vm(CONSOLE, log, controller=True)
+        with self.assertRaises(ValueError):
+            check_hci_vm(console, log)

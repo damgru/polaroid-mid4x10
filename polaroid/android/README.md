@@ -1353,6 +1353,18 @@ Use a single console boot and its UID-bearing threadtime logcat, including the H
 
 The prototype passed the remote AIDL service, HCI Reset and ACL echo checks through Linux VHCI. The standalone client exited successfully after 15 seconds. A separate boot with the rebuilt client repeated the reset and echo in about 31 seconds. The checker rejected an early snapshot that lacked the final callback evidence. Pairing, BLE, physical RF, RTL8723BS firmware and the framework Bluetooth stack remain outside this test.
 
+For a separate VM with framework Bluetooth enabled, build the persistent controller in a new directory.
+
+```sh
+python3 -B polaroid/android/build_hci_vm.py --controller --host-only
+python3 -B polaroid/android/build_hci_vm.py --controller "$AOSP" "$PRODUCT" "$OUT"
+python3 -B polaroid/check_hci_vm.py --controller "$CONSOLE" "$LOGCAT"
+```
+
+Use the same VM module, HAL, policy and destinations as above. Install the controller executable and matching rc together. Keep the product Bluetooth feature and install the product BLE XML from this output. Omit the probe's `mid4x10-vm-no-bluetooth.xml`. The two modes share a service name and cannot run together. This check covers the first 26 Linux HCI commands and their reply lengths for this kernel. Framework startup, scanning, pairing and physical RF need independent verification.
+
+The controller build passed all 26 initialization exchanges in an ARM VM. The default probe and the persistent controller both matched the binaries used in their respective guests byte for byte.
+
 ## Local Realtek inputs
 
 Optional for the initial build. For a private build, set VQ0_DIR to the

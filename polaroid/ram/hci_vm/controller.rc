@@ -1,0 +1,9 @@
+# QEMU only. Keep the synthetic controller alive for the lifetime of the VM.
+service vendor.mid4x10-vm-hci /vendor/bin/hw/mid4x10-vm-hci
+    user bluetooth
+    group bluetooth
+    disabled
+    oneshot
+
+on property:init.svc.vendor.bluetooth-default=running
+    start vendor.mid4x10-vm-hci
