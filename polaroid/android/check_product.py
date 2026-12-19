@@ -184,6 +184,8 @@ def main():
                 board / "fstab.mid4x10.zram", board / "mid4x10-zram.rc",
                 board / "ueventd.rc", board / "sepolicy/vendor/bluetooth.te", board / "sepolicy/vendor/firmware.te",
                 board / "sepolicy/vendor/graphics.te",
+                board / "sepolicy/vendor/audio.te",
+                board / "sepolicy/vendor/service_contexts",
                 board / "mid4x10-wifi.rc", board / "wpa_supplicant.conf", board / "mid4x10-usb.rc",
                 board / "manifest.xml", board / "audio_policy_configuration.xml", board / "sepolicy/vendor/file_contexts"):
         dest = root / "device/polaroid/mid4x10" / src.relative_to(board)

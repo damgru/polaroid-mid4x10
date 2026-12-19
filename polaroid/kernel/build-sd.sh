@@ -2,6 +2,7 @@
 # Standalone microSD build. No eMMC controller in the board tree.
 set -euo pipefail
 android=false
+vm=false
 usb=false
 camera=false
 inputs=false
@@ -11,8 +12,9 @@ codec=false
 iommu=false
 graphics=false
 case ${1:-} in
-    --android|--usb)
-        if [[ $1 == --android ]]; then android=true; fi
+    --android-vm|--android|--usb)
+        if [[ $1 != --usb ]]; then android=true; fi
+        if [[ $1 == --android-vm ]]; then vm=true; fi
         usb=true; camera=true; inputs=true; network=true; audio=true; shift ;;
     --camera)         camera=true; inputs=true; network=true; audio=true; shift ;;
     --input)          inputs=true; network=true; audio=true; shift ;;
@@ -26,7 +28,7 @@ if $audio; then codec=true; fi
 if $codec; then iommu=true; fi
 if $iommu; then graphics=true; fi
 if [[ $# != 2 ]]; then
-    echo "Usage: $0 [--graphics|--graphics-iommu|--video|--audio|--network|--input|--camera|--usb|--android] LINUX_SOURCE NEW_SD_OUTPUT_DIR" >&2
+    echo "Usage: $0 [--graphics|--graphics-iommu|--video|--audio|--network|--input|--camera|--usb|--android|--android-vm] LINUX_SOURCE NEW_SD_OUTPUT_DIR" >&2
     exit 2
 fi
 src=$(realpath "$1")
@@ -42,6 +44,13 @@ if $graphics && ! grep -Fq 'polaroid,midb147pce51' "$src/drivers/gpu/drm/rockchi
 fi
 if $iommu && ! grep -Fq "VOP_REG_SET(vop, output, axi_mmu_en, !!priv->domain)" "$src/drivers/gpu/drm/rockchip/rockchip_drm_vop.c"; then
     echo "Apply mid4x10-vop-mmu.patch to a separate display export" >&2
+    exit 1
+fi
+if $vm; then
+    git -C "$src" apply --reverse --check --unidiff-zero "$here/mid4x10-vkms-test.patch" ||
+        { echo "Use a separate Linux export with mid4x10-vkms-test.patch applied" >&2; exit 1; }
+elif grep -Fqs "MID4X10 VKMS" "$src/drivers/gpu/drm/vkms/vkms_composer.c"; then
+    echo "The instrumented VKMS source is for --android-vm only" >&2
     exit 1
 fi
 mkdir "$out"
@@ -98,6 +107,10 @@ if $android; then
         echo "Legacy kernel without mid4x10-slub.patch: netd socket storage unavailable" >&2
     fi
 fi
+if $vm; then
+    sed -i 's/^CONFIG_DRM_VKMS=m$/CONFIG_DRM_VKMS=y/' "$out/sd.config"
+    printf '%s\n' CONFIG_DETECT_HUNG_TASK=y CONFIG_DEFAULT_HUNG_TASK_TIMEOUT=35 >> "$out/sd.config"
+fi
 build=(make -s -C "$src" O="$out" ARCH=arm LLVM=1)
 "${build[@]}" KCONFIG_ALLCONFIG="$out/sd.config" allnoconfig
 if $android; then
@@ -131,7 +144,12 @@ if $graphics; then
     for node in gpu@10090000 display-subsystem panel backlight lvds; do
         [[ $(fdtget "$tree" "/$node" status) == disabled ]]
     done
-    test -s "$out/drivers/gpu/drm/vkms/vkms.ko"
+    if $vm; then
+        grep -qx CONFIG_DRM_VKMS=y "$out/.config"
+        grep -aFq 'MID4X10 VKMS' "$out/vmlinux"
+    else
+        test -s "$out/drivers/gpu/drm/vkms/vkms.ko"
+    fi
 fi
 if $iommu; then
     for node in vop@1010e000 iommu@1010e300 video-codec@10106000 iommu@10106800; do

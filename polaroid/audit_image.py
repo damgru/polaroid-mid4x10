@@ -130,6 +130,14 @@ def audit_device_contexts(fs):
                 f"missing or conflicting {path.decode().split('/')[-1]} label")
 
 
+def audit_mapper_context(fs):
+    contexts = fs.contents("/system/vendor/etc/selinux/vendor_service_contexts")
+    rules = [line.partition(b"#")[0].split() for line in contexts.splitlines()]
+    mapper = [rule for rule in rules if rule and rule[0] == b"mapper/minigbm"]
+    require(mapper == [[b"mapper/minigbm", b"u:object_r:hal_graphics_mapper_service:s0"]],
+            "missing or conflicting mapper/minigbm service label")
+
+
 def audit_odm(fs):
     contexts = Path(__file__).parent / "android/mid4x10/sepolicy/vendor/file_contexts"
     labels = {}
@@ -161,6 +169,7 @@ def audit(fs, aosp=None):
             and root.findtext("sepolicy/version") == "202604", "wrong vendor manifest or policy level")
     audit_odm(fs)
     audit_device_contexts(fs)
+    audit_mapper_context(fs)
     require(b"Type: directory" in fs.read("stat", "/metadata"), "missing /metadata mount point")
     require(fs.label("/metadata") == b"u:object_r:metadata_file:s0\0", "wrong /metadata label")
     for dest, src in INSTALL.items():

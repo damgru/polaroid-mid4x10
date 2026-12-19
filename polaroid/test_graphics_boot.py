@@ -19,6 +19,22 @@ class GraphicsBootTest(unittest.TestCase):
     def test_vintf_lookups(self):
         check_graphics_boot(LOG.replace(b"\n", b"\r\n"))
 
+    def test_changing_frames_after_surfaceflinger_lookup(self):
+        lookup = (b"servicemanager: Caller(pid=380,uid=1000,sid=u:r:surfaceflinger:s0) Found "
+                  b"android.hardware.graphics.composer3.IComposer/default in device VINTF manifest.\n")
+        first = b"[ 255.012345] MID4X10 VKMS 1024x600 planes=1 varied=1 crc=1234abcd\r\n"
+        second = first.replace(b"1234abcd", b"6789fedc")
+        check_graphics_boot(LOG + lookup + first + second, frames=True)
+        for sample in (first, second.replace(b"varied=1", b"varied=0"),
+                       second.replace(b"planes=1", b"planes=0"), second.replace(b"600", b"768"),
+                       second.replace(b"6789fedc", b"6789fedc0")):
+            with self.subTest(sample=sample), self.assertRaisesRegex(ValueError, "checksums"):
+                check_graphics_boot(LOG + lookup + first + sample, frames=True)
+        for data in (LOG + first + second + lookup, LOG + lookup.replace(b"380", b"384") + first + second,
+                     LOG + lookup + first + second + b"avc:  denied"):
+            with self.assertRaises(ValueError):
+                check_graphics_boot(data, frames=True)
+
     def test_wrong_service_or_environment(self):
         for token in (b"Initialized vkms", b"Loading SELinux", b"Caller(pid=370", b"uid=1000",
                       b"allocator_default", b"IComposer/default", b"IAllocator/default",

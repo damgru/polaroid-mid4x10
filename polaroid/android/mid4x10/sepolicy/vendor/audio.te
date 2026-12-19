@@ -1,0 +1,5 @@
+# The AIDL core and effects HALs create memfd-backed FMQs. On the
+# 202604 policy these use tmpfs file transitions, not memfd_class.
+type hal_audio_default_tmpfs, file_type;
+tmpfs_domain(hal_audio_default)
+allow audioserver hal_audio_default_tmpfs:file { getattr map read write };

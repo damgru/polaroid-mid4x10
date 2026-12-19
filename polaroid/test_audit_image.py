@@ -96,6 +96,13 @@ class ImageAuditTest(unittest.TestCase):
                 contexts.write_bytes(labels + f"/dev/dri/{node} u:object_r:device:s0\n".encode())
                 audit(self.disk(), self.tmp)
         contexts.write_bytes(labels)
+        mapper = self.put("system/vendor/etc/selinux/vendor_service_contexts", b"# missing mapper")
+        rule = (BOARD_DIR / "sepolicy/vendor/service_contexts").read_bytes()
+        for bad in (b"# missing mapper", rule + rule, b"mapper/minigbm u:object_r:default_android_service:s0"):
+            mapper.write_bytes(bad)
+            with self.assertRaisesRegex(ValueError, "mapper/minigbm"):
+                audit(self.disk(), self.tmp)
+        mapper.write_bytes(rule)
         with self.assertRaisesRegex(ValueError, "missing /metadata"):
             audit(self.disk(), self.tmp)
         (self.root / "metadata").mkdir()

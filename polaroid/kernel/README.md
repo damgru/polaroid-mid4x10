@@ -1034,3 +1034,40 @@ FUSE, USB, firmware, touch, sensors and ART passed. Linux reported four
 online CPUs, 1048576 KiB total, 204800 KiB HighMem and 24576 KiB CMA.
 The test requires the reservation in the kernel log. Physical secondary
 CPU startup, loader fixups, DDR stability and logo DMA remain untested.
+
+### Measuring virtual display output during Android startup
+
+Use a **separate disposable** Linux 7.3.9 export VM_SRC prepared like
+MMU_SRC for the full Android kernel above, including the BPF and SLUB
+changes. Keep the hardware export untouched. The test driver replaces
+the default VKMS mode list with the panel's 39.6 MHz, 1152×616 total
+timing and builds VKMS into the guest. The standard --android target
+retains its loadable module and rejects this instrumented source.
+
+```sh
+set -e
+(cd "$VM_SRC" && sha256sum -c - <<'SUMS'
+b119750236b4df79027491676b77febac164a1faa1e03add7332f167921deacb  drivers/gpu/drm/vkms/vkms_crtc.c
+3254b29d1bcb818943590d7d1bc3493c3b4eff1e2f30b78c9a0e851b23876913  drivers/gpu/drm/vkms/vkms_composer.c
+eb59b02ca1b6cc1a083b058682cc2a9c68775f37124caa94ae6a1e65df657314  drivers/gpu/drm/vkms/vkms_connector.c
+3f03f2d11a793ff4ef4d0b64262e69ce13a1d93bc365b7db33cc7761f07012a7  drivers/gpu/drm/vkms/vkms_drv.h
+SUMS
+)
+git -C "$VM_SRC" apply --unidiff-zero "$PWD/polaroid/kernel/mid4x10-vkms-test.patch"
+polaroid/kernel/build-sd.sh --android-vm "$VM_SRC" "$VM_BUILD"
+```
+
+Use VM_BUILD with the disposable VM image in [image_boot.py](../image_boot.py).
+Keep the console private. The diagnostic samples the first vblank of up
+to 16 active display states on a single virtual display. Leave the kernel
+CRC and writeback clients disabled. VKMS computes a CRC over all composed
+rows and records whether the RGB values vary within the frame. Sampling
+adds CPU work and affects timings. No pixel data is printed.
+
+The separate ARM Bionic render test with the patched VKMS module produced
+three nonuniform 1024×600 samples with two distinct CRCs. To check a full
+Android observation run `python3 -B polaroid/check_graphics_boot.py "$CONSOLE" --frames`.
+This requires two distinct nonuniform frame checksums after the graphics
+HAL lookups and SurfaceFlinger's IComposer lookup. A static image, missing
+samples or service restart cannot pass. Even a pass cannot establish
+the content of the frames, a working launcher or physical LVDS output.

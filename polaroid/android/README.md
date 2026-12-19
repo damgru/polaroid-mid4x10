@@ -605,6 +605,13 @@ allocator client with hal_client_domain, as in the AOSP Cuttlefish
 graphics policy. Check the generated vendor CIL for the composer in
 hal_graphics_allocator_client and repeat the enforcing guest test.
 
+After rebuilding with the allocator client attribute, the composer found
+IAllocator/default. Lookup of mapper/minigbm still targeted
+default_android_service and failed. Mapper 5 is a native passthrough HAL.
+Stage the vendor service_contexts mapping to hal_graphics_mapper_service
+alongside the library file label. The board image audit checks both the
+presence and uniqueness of that service name.
+
 Run `python3 -B polaroid/check_graphics_boot.py CONSOLE_LOG` against
 one complete observation from image_boot.py with VKMS built in. It
 matches the first service PIDs to UID 1000 and the two SELinux domains
@@ -775,6 +782,19 @@ different loopback subdevices and automatic recovery from buffer underruns.
 The longer playback buffer keeps data available during capture.
 
 ## Android audio routing
+
+The disposable Android image without the audio APEX lacked IModule/default
+and IFactory/default. The audio server crashed during startup. After adding
+the signed ARM32 vendor audio APEX and its four XML files, apexd mounted
+the package and servicemanager reported both interfaces for the core and
+effect services and their audioserver client. SELinux then denied writes
+to memfd:MessageQueue by hal_audio_default. The 202604 platform policy
+contains memfd_file rules but does not enable the memfd_class capability.
+On Linux 7.3.9 these allocations appeared as tmpfs:file. Stage audio.te
+with the vendor policy to give HAL-created queues their own tmpfs type
+and let audioserver map them. Check for queue denials and service restarts
+before attempting streaming. Service discovery alone cannot verify audio.
+
 
 The product selects the vendor APEX com.android.hardware.audio and the
 AOSP effects configuration. The core AIDL v4 manifest advertises default,

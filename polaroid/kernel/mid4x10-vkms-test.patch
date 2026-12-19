@@ -1,0 +1,69 @@
+--- a/drivers/gpu/drm/vkms/vkms_connector.c
++++ b/drivers/gpu/drm/vkms/vkms_connector.c
+@@ -47 +47,8 @@
+-	int count;
++	/* Disposable ARM VM only. Match the stock LCDC's measured clock. */
++	static const struct drm_display_mode panel = {
++		DRM_MODE("1024x600", DRM_MODE_TYPE_DRIVER | DRM_MODE_TYPE_PREFERRED,
++			 39600, 1024, 1042, 1052, 1152, 0,
++			 600, 606, 608, 616, 0,
++			 DRM_MODE_FLAG_NHSYNC | DRM_MODE_FLAG_NVSYNC)
++	};
++	struct drm_display_mode *mode = drm_mode_duplicate(connector->dev, &panel);
+@@ -49,5 +56,4 @@
+-	/* Use the default modes list from DRM */
+-	count = drm_add_modes_noedid(connector, XRES_MAX, YRES_MAX);
+-	drm_set_preferred_mode(connector, XRES_DEF, YRES_DEF);
+-
+-	return count;
++	if (!mode)
++		return 0;
++	drm_mode_probed_add(connector, mode);
++	return 1;
+--- a/drivers/gpu/drm/vkms/vkms_drv.h
++++ b/drivers/gpu/drm/vkms/vkms_drv.h
+@@ -180,0 +181 @@
++ * @sampled: First vblank of this atomic state was sampled in the test VM.
+@@ -194,0 +196 @@
++	bool sampled;
+--- a/drivers/gpu/drm/vkms/vkms_crtc.c
++++ b/drivers/gpu/drm/vkms/vkms_crtc.c
+@@ -19,0 +20,2 @@
++	static atomic_t samples = ATOMIC_INIT(16);
++	bool sample = false;
+@@ -29,0 +32,6 @@
++	/* Sample at most one vblank per active state in this one-display VM. */
++	if (ret && state && state->num_active_planes && !state->sampled &&
++	    !output->composer_enabled && atomic_dec_if_positive(&samples) >= 0) {
++		state->sampled = true;
++		sample = true;
++	}
+@@ -32 +40 @@
+-	if (state && output->composer_enabled) {
++	if (state && (output->composer_enabled || sample)) {
+--- a/drivers/gpu/drm/vkms/vkms_composer.c
++++ b/drivers/gpu/drm/vkms/vkms_composer.c
+@@ -486,0 +487,2 @@
++	struct pixel_argb_u16 first = {};
++	bool varied = false;
+@@ -506,0 +509,13 @@
++		if (crtc_state->sampled && !varied) {
++			if (!y)
++				first = output_buffer->pixels[0];
++			for (int x = 0; x < crtc_x_limit; x++) {
++				struct pixel_argb_u16 p = output_buffer->pixels[x];
++
++				if (p.r != first.r || p.g != first.g || p.b != first.b) {
++					varied = true;
++					break;
++				}
++			}
++		}
++
+@@ -511,0 +527,3 @@
++	if (crtc_state->sampled)
++		pr_info("MID4X10 VKMS %dx%d planes=%u varied=%d crc=%08x\n",
++			crtc_x_limit, crtc_y_limit, n_active_planes, varied, *crc32);
+@@ -663,0 +682,2 @@
++	if (crtc_state->sampled && !out->composer_enabled)
++		return;
