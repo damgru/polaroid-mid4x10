@@ -40,7 +40,9 @@ def build(aosp, mesa, product, out):
     attrs = [line.split()[1] for line in perms if "iio:device*" in line and
              line.startswith("/sys/") and line.split()[2:] == ["0600", "system", "system"]]
     attribute_flag = "-DSENSOR_ATTRS=" + ",".join(f'"{name}"' for name in attrs)
-    subprocess.run([*flags, "-DMID4X10_SENSOR_TEST", attribute_flag, "-shared", "-Wl,-soname," + name,
+    registry = aosp / "frameworks/native/libs/fakeservicemanager"
+    subprocess.run([*flags, "-DMID4X10_SENSOR_TEST", attribute_flag,
+                    "-isystem", registry / "include", registry / "FakeServiceManager.cpp", "-shared", "-Wl,-soname," + name,
                     here.parent / "ram/sensor_probe.cpp", *libs, product / "system/lib/libbinder.so",
                     "-o", out / name], check=True)
 

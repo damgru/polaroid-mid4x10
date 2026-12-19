@@ -730,9 +730,36 @@ into the AccelSensorJudge class extracted at runtime from the local AOSP
 WindowOrientationListener.java. The harness supplies Java stubs for the
 surrounding services and loads the default tilt limits from config.xml.
 It checks proposals 0, 1, 2 and 3 and two flat poses without a proposal.
-One early run timed out after the final pose. Three consecutive runs
-with flush diagnostics subsequently passed. Extended lifecycle testing
-remains open.
+
+### Sensor queue and lifecycle regression
+
+Two failures were isolated in the ARM guest.
+
+* A stalled framework reader filled the FMQ. A blocking write could wait
+  100 ms per sample while the service held the I/O mutex. Disabling the
+  sensor took 859 ms with a four-event queue and a 250 ms reader pause.
+  The service now publishes without blocking and retries on IIO polls.
+  It retains up to 64 pending entries, discards excess samples during a
+  longer stall and reserves one extra slot for flush metadata. Repeated
+  flushes at capacity share a count but produce separate completions.
+  Deactivation discards unpublished data before the next activation.
+* A separate intermittent hang occurred while the Binder thread was
+  reporting statistics. Guest stack samples resolved through the local
+  unstripped libbinder to BinderStatsPusher, defaultServiceManager and
+  WaitForProperty. The minimal guest has no servicemanager.ready property.
+  The test links the AOSP FakeServiceManager for incidental lookups such
+  as binder_stats_consumer. The HAL still runs across a process boundary
+  using a remote kernel Binder and two shared queues. The installed
+  service has no dependency on the test registry.
+
+The same --sensors command now runs 12 stalled-reader cycles per boot.
+It alternates disable and reactivation, three ordered flush completions
+and a replacement queue while active. Nine pauses last 250 ms and three
+last 850 ms. The longest flush test expects exactly four FMQ samples
+plus 64 pending samples before three completion records. It also checks
+that streaming resumes, disabled queues stay silent and reactivation
+starts with a fresh timestamp. The 500 ms command deadline is a guest
+regression threshold, not a physical latency measurement.
 
 The combined SELinux policy compiled and passed a separate virtual SD boot.
 The sensor test does not run Android's service manager, ueventd, enforcing

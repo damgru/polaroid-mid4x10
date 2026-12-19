@@ -7,6 +7,7 @@
 #include <binder/Parcel.h>
 #include <binder/ProcessState.h>
 #include <fmq/AidlMessageQueue.h>
+#include <fakeservicemanager/FakeServiceManager.h>
 #include <cmath>
 #include <grp.h>
 #include <signal.h>
@@ -62,6 +63,81 @@ class Registry final : public android::BBinder {
         return reply->writeStrongBinder(service);
     }
 };
+
+static int64_t nowMs() {
+    timespec ts{};
+    clock_gettime(CLOCK_BOOTTIME, &ts);
+    return int64_t(ts.tv_sec) * 1000 + ts.tv_nsec / 1000000;
+}
+
+// A foreground client may pause while a flush, disable or reconnect arrives.
+static bool stress(const std::shared_ptr<ISensors>& hal, int h, const std::shared_ptr<Callback>& cb) {
+    using P = Event::EventPayload;
+    for (int cycle = 0; cycle < 12; ++cycle) {
+        android::AidlMessageQueue<Event, SynchronizedReadWrite> queue(descriptor<Event>(4));
+        android::AidlMessageQueue<int32_t, SynchronizedReadWrite> wake(descriptor<int32_t>(4));
+        REQUIRE(hal->initialize(queue.dupeDesc(), wake.dupeDesc(), cb).isOk());
+        REQUIRE(hal->batch(h, 10000000, 0).isOk() && hal->activate(h, true).isOk());
+        for (int i = 0; i < 200 && queue.availableToWrite(); ++i) usleep(5000);
+        REQUIRE(!queue.availableToWrite());
+        // The last three cycles also fill the HAL's 64-entry pending buffer.
+        usleep(cycle < 9 ? 250000 : 850000);
+        int64_t start = nowMs();
+        dprintf(1, "Sensor stalled cycle %d full\n", cycle);
+        if (cycle % 3 == 0) {
+            REQUIRE(hal->activate(h, false).isOk());
+        } else if (cycle % 3 == 1) {
+            for (int i = 0; i < 3; ++i) REQUIRE(hal->flush(h).isOk());
+        } else {
+            android::AidlMessageQueue<Event, SynchronizedReadWrite> next(descriptor<Event>(8));
+            REQUIRE(hal->initialize(next.dupeDesc(), wake.dupeDesc(), cb).isOk());
+            REQUIRE(!hal->flush(h).isOk() && next.availableToRead() == 0);
+        }
+        auto elapsed = nowMs() - start;
+        dprintf(1, "Sensor stalled command %d: %lld ms\n", cycle, static_cast<long long>(elapsed));
+        REQUIRE(elapsed < 500);
+        Event event{};
+        if (cycle % 3 == 1) {
+            int markers = 0;
+            int samples = 0;
+            for (int i = 0; i < 96 && markers != 3; ++i) {
+                REQUIRE(queue.readBlocking(&event, 1, ISensors::EVENT_QUEUE_FLAG_BITS_EVENTS_READ,
+                                           ISensors::EVENT_QUEUE_FLAG_BITS_READ_AND_PROCESS, 1000000000));
+                if (event.sensorType == SensorType::META_DATA) {
+                    REQUIRE(event.payload.getTag() == P::Tag::meta &&
+                            event.payload.get<P::Tag::meta>().what ==
+                            P::MetaData::MetaDataEventType::META_DATA_FLUSH_COMPLETE);
+                    ++markers;
+                } else {
+                    REQUIRE(event.sensorType == SensorType::ACCELEROMETER);
+                    ++samples;
+                }
+            }
+            REQUIRE(markers == 3 && samples >= 4);
+            if (cycle == 10) REQUIRE(samples == 68);
+            // Returning from flush must not leave the producer stopped.
+            REQUIRE(queue.readBlocking(&event, 1, ISensors::EVENT_QUEUE_FLAG_BITS_EVENTS_READ,
+                                       ISensors::EVENT_QUEUE_FLAG_BITS_READ_AND_PROCESS, 1000000000));
+            REQUIRE(event.sensorType == SensorType::ACCELEROMETER);
+            REQUIRE(hal->activate(h, false).isOk());
+        }
+        REQUIRE(!hal->flush(h).isOk());
+        while (queue.read(&event, 1)) {}
+        usleep(40000);
+        REQUIRE(!queue.availableToRead() && !wake.availableToRead());
+        if (cycle % 3 == 0) {
+            // Reuse the descriptor without initialize. No previous epoch may leak.
+            int64_t epoch = nowMs() * 1000000;
+            REQUIRE(hal->activate(h, true).isOk());
+            REQUIRE(queue.readBlocking(&event, 1, ISensors::EVENT_QUEUE_FLAG_BITS_EVENTS_READ,
+                                       ISensors::EVENT_QUEUE_FLAG_BITS_READ_AND_PROCESS, 1000000000));
+            REQUIRE(event.sensorType == SensorType::ACCELEROMETER && event.timestamp >= epoch);
+            REQUIRE(hal->activate(h, false).isOk());
+        }
+    }
+    dprintf(1, "Sensor FMQ stalled reader passed 12 lifecycle cycles\n");
+    return true;
+}
 
 static bool test() {
     auto registry = ProcessState::self()->getContextObject(nullptr);
@@ -142,7 +218,7 @@ static bool test() {
         REQUIRE(wake.availableToRead() == 0);
         dprintf(1, "Sensor AIDL V3 FMQ verified at %d ms\n", period / 1000000);
     }
-    return true;
+    return stress(hal, h, cb);
 }
 
 extern "C" int sensor_ready() {
@@ -158,6 +234,12 @@ extern "C" int sensor_ready() {
     REQUIRE(pipe(ready) == 0);
     pid_t pid = fork();
     REQUIRE(pid >= 0);
+    // libbinder occasionally looks up binder_stats_consumer. This minimal
+    // guest never starts the property service or sets servicemanager.ready.
+    // Use AOSP's local test registry for incidental service lookups only.
+    // The tested HAL is still remote and reached via the kernel context object.
+    android::setDefaultServiceManager(android::sp<android::FakeServiceManager>::make());
+    REQUIRE(!android::defaultServiceManager()->checkService(android::String16("binder_stats_consumer")));
     if (!pid) {
         close(ready[0]);
         auto hal = mid4x10::makeSensors();

@@ -333,6 +333,11 @@ def main():
             markers.append(b"CMA DMA heap PRIME scanout complete")
         if args.sensors:
             from rotation import check_rotation
+            if b"Sensor FMQ stalled reader passed 12 lifecycle cycles" not in log:
+                raise SystemExit(f"Sensor lifecycle failure: {log[-900:]!r}")
+            for line in log.splitlines():
+                if line.startswith(b"Sensor stalled command"):
+                    print(line.decode())
             check_rotation(args.aosp, log)
             markers.extend([b"Sensor AIDL V3 FMQ verified at 20 ms", b"Sensor AIDL V3 FMQ verified at 40 ms"])
         if args.input:

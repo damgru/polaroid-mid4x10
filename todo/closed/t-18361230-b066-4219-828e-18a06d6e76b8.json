@@ -1,0 +1,19 @@
+{
+  "tadu": 2,
+  "id": "t-18361230-b066-4219-828e-18a06d6e76b8",
+  "title": "Stress repeated FMQ flush and deactivation on ARM after one QEMU timeout following the sixth simulated pose",
+  "state": "done",
+  "category": "general",
+  "type": "task",
+  "priority": "normal",
+  "created": "2026-12-19",
+  "started": "2026-12-19",
+  "assignees": [
+    "agent:codex"
+  ],
+  "closed": "2026-12-19",
+  "result": "Stress repeated FMQ flush and deactivation on ARM after one QEMU timeout following the sixth simulated pose",
+  "evidence": [
+    "99 tests passed. Eight 512 MiB ARM QEMU boots passed 96 stalled-reader cycles: disable 6-13 ms (previously 859 ms), triple flush 2-5 ms, reinitialize 6-20 ms. Each boot passed four rotations and two flat poses via AOSP AccelSensorJudge. Physical calibration remains separate."
+  ]
+}

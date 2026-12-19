@@ -7,6 +7,7 @@
 #include <algorithm>
 #include <atomic>
 #include <cerrno>
+#include <deque>
 #include <fcntl.h>
 #include <mutex>
 #include <poll.h>
@@ -52,6 +53,16 @@ class Motion final : public BnSensors {
     unique_fd dir, stream;
     std::unique_ptr<Queue<Event>> events;
     std::unique_ptr<Queue<int32_t>> wake;
+    using Flag = android::hardware::EventFlag;
+    struct ReleaseFlag {
+        void operator()(Flag* flag) const { Flag::deleteEventFlag(&flag); }
+    };
+    std::unique_ptr<Flag, ReleaseFlag> notification;
+    struct Pending {
+        Event event;
+        uint64_t count;
+    };
+    std::deque<Pending> pending;
     std::atomic<bool> running{false};
     std::thread worker;
     int64_t period = kTick, next = 0;
@@ -80,13 +91,37 @@ class Motion final : public BnSensors {
         return false;
     }
 
-    bool send(const Event& event) {
-        return events->writeBlocking(&event, 1, EVENT_QUEUE_FLAG_BITS_EVENTS_READ,
-                                     EVENT_QUEUE_FLAG_BITS_READ_AND_PROCESS, 100000000);
+    // Never wait for the framework while holding io. The next IIO poll
+    // retries queued events, including flush completions, in FIFO order.
+    void publish() {
+        size_t space = events->availableToWrite();
+        bool wrote = false;
+        while (space && !pending.empty()) {
+            auto& first = pending.front();
+            if (!events->write(&first.event, 1)) break;
+            if (--first.count == 0) pending.pop_front();
+            --space;
+            wrote = true;
+        }
+        if (wrote) notification->wake(EVENT_QUEUE_FLAG_BITS_READ_AND_PROCESS);
+    }
+
+    void queue(const Event& event) {
+        if (pending.size() >= 64) {
+            if (event.sensorType != SensorType::META_DATA) return;
+            // Keep at most one extra slot for completions even during a
+            // long stall. Consecutive markers still yield one event per flush.
+            if (pending.back().event.sensorType == SensorType::META_DATA) {
+                ++pending.back().count;
+                return;
+            }
+        }
+        pending.push_back({event, 1});
     }
 
     // One nonblocking read covers the entire 32-scan kernel buffer.
     bool drain() {
+        publish();
         Scan samples[32];
         ssize_t bytes = TEMP_FAILURE_RETRY(read(stream, samples, sizeof(samples)));
         if (bytes < 0) return errno == EAGAIN;
@@ -102,11 +137,11 @@ class Motion final : public BnSensors {
             event.sensorType = SensorType::ACCELEROMETER;
             event.timestamp = s.time;
             event.payload.set<Payload::Tag::vec3>(vector);
-            // A stalled framework can fill the FMQ. Keep streaming once it drains.
-            if (!send(event) && events->availableToWrite() != 0) return false;
+            queue(event);
             if (!next || s.time > next + period) next = s.time;
             next += period;
         }
+        publish();
         return true;
     }
 
@@ -114,9 +149,12 @@ class Motion final : public BnSensors {
         pollfd p{stream.get(), POLLIN, 0};
         while (running) {
             int n = TEMP_FAILURE_RETRY(poll(&p, 1, 50));
-            if (!n) continue;
             std::lock_guard lock(io);
             if (!running) break;
+            if (!n) {
+                publish();
+                continue;
+            }
             if (n < 0 || !(p.revents & POLLIN) || !drain()) {
                 running = false;
                 put(dir, "buffer/enable", "0");
@@ -129,6 +167,7 @@ class Motion final : public BnSensors {
         running = false;
         if (worker.joinable()) worker.join();
         if (dir >= 0 && stream >= 0) put(dir, "buffer/enable", "0");
+        pending.clear();
         stream.reset();
         dir.reset();
         next = 0;
@@ -142,12 +181,16 @@ class Motion final : public BnSensors {
                       const std::shared_ptr<ISensorsCallback>& callback) override {
         std::lock_guard lock(control);
         stop();
+        notification.reset();
         events.reset();
         wake.reset();
         if (!callback) return invalid();
         auto e = std::make_unique<Queue<Event>>(eventDesc, true);
         auto w = std::make_unique<Queue<int32_t>>(wakeDesc, true);
         if (!e->isValid() || !w->isValid() || !e->getEventFlagWord()) return invalid();
+        Flag* flag = nullptr;
+        if (Flag::createEventFlag(e->getEventFlagWord(), &flag) != 0) return failure();
+        notification.reset(flag);
         events = std::move(e);
         wake = std::move(w);  // Non-wakeup sensor, no wake lock handshake required.
         period = kTick;
@@ -205,7 +248,9 @@ class Motion final : public BnSensors {
         event.sensorType = SensorType::META_DATA;
         event.payload.set<Payload::Tag::meta>(
             Payload::MetaData{Payload::MetaData::MetaDataEventType::META_DATA_FLUSH_COMPLETE});
-        if (!drain() || !send(event)) return failure();
+        if (!drain()) return failure();
+        queue(event);
+        publish();
         return Status::ok();
     }
 
