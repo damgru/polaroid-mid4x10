@@ -22,16 +22,33 @@ def runtime_files(aosp, tmp):
             raise SystemExit(f"Cannot extract {source}")
 
 
+def bootstrap_files(product, tmp):
+    for relative in ("bin/bootstrap/linker", "lib/bootstrap/libc.so", "lib/bootstrap/libdl.so"):
+        src = product / "system" / relative
+        if not src.is_file() or src.is_symlink():
+            raise SystemExit(f"Missing regular product binary: {src}")
+        data = src.read_bytes()
+        if data[:6] != b"\x7fELF\x01\x01" or data[16:20] != b"\x03\x00\x28\x00":
+            raise SystemExit(f"Expected little-endian ARM32 ET_DYN: {src}")
+        (tmp / src.name).write_bytes(data)
+
+
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("aosp", type=Path)
     parser.add_argument("kernel", type=Path)
     parser.add_argument("--first-stage", action="store_true", help="check early Android mounts")
+    parser.add_argument("--product", type=Path, help="use PRODUCT_OUT bootstrap binaries")
     args = parser.parse_args()
     clang = args.aosp / "prebuilts/clang/host/linux-x86/clang-r584948/bin/clang"
     with tempfile.TemporaryDirectory() as directory:
         tmp = Path(directory)
-        runtime_files(args.aosp, tmp)
+        if args.product:
+            bootstrap_files(args.product, tmp)
+            print("Using product bootstrap runtime")
+        else:
+            runtime_files(args.aosp, tmp)
+            print("Using prebuilt runtime APEX")
         subprocess.run([clang, "--target=armv7a-linux-androideabi37", "-mcpu=cortex-a7",
                         "-mthumb", "-fPIE", "-pie", "-nostdlib", "-fuse-ld=lld",
                         "-Wl,--dynamic-linker=/system/bin/linker", "-Oz",

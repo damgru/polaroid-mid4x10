@@ -65,3 +65,38 @@ and restarts the guest. The verifier also requires both AOSP log messages
 before the marker. Running the receiver alone cannot pass this check.
 This stops before loading policy, running second stage or starting Android
 services. No recovery executable or physical storage is involved.
+
+## Local ARM32 build and runtime check
+
+The first successful android-17.0.0_r1 userspace build covered 9,680
+Ninja steps. On this shared Linux host we disabled incremental Soong
+analysis and limited the CPU set to eight available cores. In the local
+build/soong/ui/build/soong.go primaryBuilderInvocation, the isolated
+invocationEnv for soong_build had GOMEMLIMIT=16GiB, GOGC=45 and
+GOMAXPROCS=5. These host-only tuning values are optional. The memory
+limit is soft and peak usage exceeded 21 GiB. Keep OUT_DIR relative.
+
+After lunch in the AOSP tree run
+
+```sh
+export SOONG_INCREMENTAL_ANALYSIS=false
+m -j4 init_first_stage toybox-static linker init toybox
+file "$ANDROID_PRODUCT_OUT"/{ramdisk/init,system/bin/{init,bootstrap/linker,toybox}}
+```
+
+Check for ARM EABI5 and a static ramdisk init. From the fork root use
+the actual bootstrap linker, libc and libdl from this product with
+
+```sh
+python3 -B polaroid/ram/bionic_smoke.py --first-stage --product "$PROD" "$AOSP" "$PROBE_KERNEL"
+```
+
+This path requires regular ARM32 ELF binaries. It never falls back to
+the prebuilt runtime APEX. Both product Bionic and static init exited
+early on the previous kernel because arc4random needs madvise with
+MADV_WIPEONFORK. Enable CONFIG_ADVISE_SYSCALLS in the probe kernel.
+
+With that option enabled, the product bootstrap runtime passed on QEMU
+Cortex-A7 with 512 MiB. The same kernel at 1024 MiB ran the product's
+static Android 17 init through the recovery-mode handoff to the receiver.
+Both guests restarted cleanly. The tablet still runs stock Android.

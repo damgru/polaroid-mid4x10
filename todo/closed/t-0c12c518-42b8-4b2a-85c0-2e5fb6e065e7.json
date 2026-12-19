@@ -1,0 +1,19 @@
+{
+  "tadu": 2,
+  "id": "t-0c12c518-42b8-4b2a-85c0-2e5fb6e065e7",
+  "title": "Exercise AOSP first-stage recovery handoff under QEMU",
+  "state": "done",
+  "category": "general",
+  "type": "task",
+  "priority": "high",
+  "created": "2026-12-19",
+  "started": "2026-12-19",
+  "assignees": [
+    "agent:codex"
+  ],
+  "closed": "2026-12-19",
+  "result": "Exercise AOSP first-stage recovery handoff under QEMU",
+  "evidence": [
+    "AOSP 17 product ramdisk/init reached selinux_setup in QEMU at 1024 MiB after enabling madvise. ARM receiver confirmed PID 1 and correct argv. Product bootstrap runtime also passed at 512 MiB."
+  ]
+}
