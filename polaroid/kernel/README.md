@@ -663,10 +663,15 @@ both supplicant events and a matching request and reply across distinct
 interfaces. The station PHY moves into a second network namespace
 before association. Each namespace must see only its own WLAN interface.
 This prevents local delivery between two addresses on the same host.
-The test binds UDP sockets to the interfaces, assigns static addresses
-192.0.2.1/24 and 192.0.2.2/24, and checks both payloads, source addresses
-and port 3126. The test configuration stays outside the Android product.
-It does not cover the AIDL supplicant, encryption, DHCP or Internet access.
+The AP runs the product's unmodified /system/bin/dnsmasq on 192.0.2.1
+with DNS off. The station must start without an IPv4 address. A diagnostic
+C client shared with the eth0 test checks the server, OFFER, ACK, /24
+mask and one-hour lease before applying 192.0.2.2. The host checks all
+four DHCP events. A negative run offering 90 minutes failed before REQUEST.
+Finally the probe binds UDP sockets to the interfaces and checks both
+payloads, source addresses and port 3126. The test configuration stays
+outside the product. It does not cover Android NetworkStack, the AIDL
+supplicant, encryption or Internet access.
 
 ```sh
 polaroid/kernel/build-sd.sh --network "$MMU_SRC" "$NET_BUILD"

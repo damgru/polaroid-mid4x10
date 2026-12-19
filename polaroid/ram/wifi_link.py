@@ -22,6 +22,17 @@ def check_link(log):
                    b"PASS hwsim", b"Android child exited cleanly"):
         if marker not in (log.splitlines() if marker.startswith(b"IPv4 UDP") else log):
             raise ValueError(f"Missing guest confirmation: {marker.decode()}")
+    # Confirm the complete exchange on wlan0 plus both parsed client replies.
+    ap = b"dnsmasq-dhcp: DHCP"
+    previous = -1
+    for marker in (ap + b"DISCOVER(wlan0) ", ap + b"OFFER(wlan0) 192.0.2.2 ",
+                   ap + b"REQUEST(wlan0) 192.0.2.2 ", ap + b"ACK(wlan0) 192.0.2.2 "):
+        previous = log.find(marker, previous + 1)
+        if previous == -1:
+            raise ValueError(f"Missing DHCP event: {marker.decode()}")
+    for kind in (b"OFFER", b"ACK"):
+        if b"DHCP " + kind + b" 192.0.2.2 from 192.0.2.1 lease 3600s" not in log.splitlines():
+            raise ValueError("Unexpected DHCP lease")
     sent = re.findall(rb"RX verified station-to-access-point-(\d+) via (\d+)", log)
     received = re.findall(rb"RX verified access-point-to-station-(\d+) via (\d+)", log)
     # Interface numbers are scoped to a namespace and may coincide.
@@ -35,12 +46,13 @@ def run(product, kernel, work):
     files.append(("linkerconfig/ld.config.txt", 0o100644,
                   b"dir.probe = /system/bin\n[probe]\nnamespace.default.isolated = true\n"
                   b"namespace.default.search.paths = /system/lib\n"))
-    for name in ("libc", "libm", "libdl", "libnl", "libc++"):
+    for name in ("libc", "libm", "libdl", "libnl", "libc++", "libbase", "liblog", "libcutils"):
         lib = system / "lib"
         if name in ("libc", "libm", "libdl"):
             lib /= "bootstrap"
         files.append((f"system/lib/{name}.so", 0o100644, (lib / f"{name}.so").read_bytes()))
-    for name, path in (("probe", work / "probe"), ("wpa", work / "src/wpa_supplicant/wpa_supplicant"),
+    for name, path in (("dnsmasq", system / "bin/dnsmasq"), ("probe", work / "probe"),
+                       ("wpa", work / "src/wpa_supplicant/wpa_supplicant"),
                        ("linker", system / "bin/bootstrap/linker")):
         files.append(("system/bin/" + name, 0o100755, path.read_bytes()))
     for path in (kernel / "lib/crypto/libarc4.ko", kernel / "net/mac80211/mac80211.ko",
@@ -49,7 +61,7 @@ def run(product, kernel, work):
         files.append((path.name, 0o100400, path.read_bytes()))
     log = smoke(kernel / "arch/arm/boot/zImage", True, thumb=True, first_stage=True, extra=files)
     check_link(log)
-    print("Open Wi-Fi association and bidirectional frames and IPv4 UDP verified in QEMU.")
+    print("Open Wi-Fi association, DHCP lease and bidirectional frames and IPv4 UDP verified in QEMU.")
 
 
 if __name__ == "__main__":

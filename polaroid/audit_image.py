@@ -175,17 +175,32 @@ def audit_power(fs):
                       [b"class", b"hal"], [b"user", b"nobody"], [b"group", b"system"]],
             "unexpected Power HAL init service")
 
+    audit_service_manifest(fs, "power-default.xml", "android.hardware.power", "7", "IPower/default")
+
+
+def audit_service_manifest(fs, filename, name, version, instance):
     try:
-        root = ET.fromstring(fs.contents("/system/vendor/etc/vintf/manifest/power-default.xml"))
+        root = ET.fromstring(fs.contents("/system/vendor/etc/vintf/manifest/" + filename))
     except ET.ParseError as error:
-        raise ValueError("invalid Power HAL VINTF XML") from error
+        raise ValueError(f"invalid {name} VINTF XML") from error
     hals = root.findall("hal")
     require(root.tag == "manifest" and root.get("type") == "device" and len(hals) == 1
             and hals[0].get("format") == "aidl"
-            and [n.text for n in hals[0].findall("name")] == ["android.hardware.power"]
-            and [v.text for v in hals[0].findall("version")] == ["7"]
-            and [f.text for f in hals[0].findall("fqname")] == ["IPower/default"],
-            "expected AIDL V7 IPower/default in vendor manifest fragment")
+            and [n.text for n in hals[0].findall("name")] == [name]
+            and [v.text for v in hals[0].findall("version")] == [version]
+            and [f.text for f in hals[0].findall("fqname")] == [instance],
+            f"expected AIDL V{version} {instance} in vendor manifest fragment")
+
+
+def audit_supplicant(fs):
+    binary = "/system/vendor/bin/hw/wpa_supplicant"
+    require(fs.label(binary) == b"u:object_r:hal_wifi_supplicant_default_exec:s0\0",
+            "wrong Wi-Fi supplicant executable label")
+    audit_service_manifest(fs, "android.hardware.wifi.supplicant.xml",
+                           "android.hardware.wifi.supplicant", "5", "ISupplicant/default")
+    for library in ("android.hardware.wifi.supplicant-V5-ndk", "android.system.keystore2-V1-ndk",
+                    "libkeystore-engine-wifi-hidl", "libnl", "libssl", "libcrypto"):
+        fs.regular("/system/vendor/lib/" + library + ".so")
 
 
 def audit_odm(fs):
@@ -236,6 +251,7 @@ def audit(fs, aosp=None):
         fs.regular("/system/vendor/lib/" + name + ".so")
     fs.regular("/system/vendor/apex/com.android.hardware.audio.apex")
     audit_power(fs)
+    audit_supplicant(fs)
     print(f"Checked vendor manifest, {len(INSTALL)} board copies, HAL binaries, audio and graphics libraries")
 
 

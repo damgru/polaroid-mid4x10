@@ -16,6 +16,29 @@
 #include <sys/syscall.h>
 #include <unistd.h>
 
+#include <errno.h>
+#include <sys/wait.h>
+
+#define CHECK(test) do { if (!(test)) { \
+    dprintf(1, "Network failure line %d errno %d: %s\n", __LINE__, errno, #test); return 0; \
+} } while (0)
+
+#include "../dhcp.h"
+
+static pid_t start_server(void)
+{
+    pid_t pid = fork();
+    if (pid == 0) {
+        execl("/system/bin/dnsmasq", "dnsmasq", "--no-daemon", "--conf-file=",
+              "--port=0", "--no-resolv", "--no-hosts", "--interface=wlan0",
+              "--no-ping", "--dhcp-authoritative", "--dhcp-leasefile=/leases",
+              "--dhcp-range=192.0.2.2,192.0.2.2,255.255.255.0,1h", NULL);
+        perror("dnsmasq");
+        _exit(1);
+    }
+    return pid;
+}
+
 static int start(char *dev, char *cfg)
 {
     pid_t pid = fork();
@@ -91,10 +114,11 @@ static int udp(const char *dev, struct sockaddr_in *address, const char *ip)
     strlcpy(req.ifr_name, dev, IFNAMSIZ);
     int fd = socket(AF_INET, SOCK_DGRAM | SOCK_CLOEXEC, 0);
     address->sin_family = AF_INET;
-    address->sin_addr.s_addr = inet_addr(ip);
+    if (ip)
+        address->sin_addr.s_addr = inet_addr(ip);
     memcpy(&req.ifr_addr, address, sizeof(*address));
     if (fd < 0 || setsockopt(fd, SOL_SOCKET, SO_BINDTODEVICE, dev, strlen(dev) + 1) ||
-        ioctl(fd, SIOCSIFADDR, &req))
+        (ip && ioctl(fd, SIOCSIFADDR, &req)))
         return -1;
     struct sockaddr_in mask = {.sin_family = AF_INET, .sin_addr.s_addr = htonl(0xffffff00)};
     memcpy(&req.ifr_netmask, &mask, sizeof(mask));
@@ -177,18 +201,23 @@ int main(void)
     if (!ok)
         return 1;
     struct sockaddr_in ap_ip = {0}, sta_ip = {0};
-    int client = udp("wlan1", &sta_ip, "192.0.2.2");
-    if (client < 0 || setns(parent, CLONE_NEWNET)) {
-        perror("station IP");
-        return 1;
-    }
-    if (!if_nametoindex("wlan0") || if_nametoindex("wlan1"))
+    if (setns(parent, CLONE_NEWNET) || !if_nametoindex("wlan0") || if_nametoindex("wlan1"))
         return 1;
     int server = udp("wlan0", &ap_ip, "192.0.2.1");
-    if (server < 0) {
-        perror("AP IP");
+    if (server < 0)
         return 1;
-    }
+    pid_t daemon = start_server();
+    if (daemon < 0 || setns(child, CLONE_NEWNET))
+        return 1;
+    int fd = socket(AF_INET, SOCK_DGRAM | SOCK_CLOEXEC, 0);
+    struct ifreq before = {.ifr_name = "wlan1"};
+    if (fd < 0 || !ioctl(fd, SIOCGIFADDR, &before) || errno != EADDRNOTAVAIL ||
+        !dhcp(fd, "wlan1", &sta_ip.sin_addr))
+        return 1;
+    close(fd);
+    int client = udp("wlan1", &sta_ip, NULL);
+    if (client < 0 || waitpid(daemon, NULL, WNOHANG) != 0)
+        return 1;
     ok = datagram(client, server, sta_ip, ap_ip, "sta-to-ap") &&
          datagram(server, client, ap_ip, sta_ip, "ap-to-sta");
     puts(ok ? "PASS hwsim" : "FAIL hwsim");

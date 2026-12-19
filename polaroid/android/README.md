@@ -1822,7 +1822,9 @@ presence of the framework, SystemUI, Launcher3 and one package per listed
 APEX name. The second command also compares all 19 board copy destinations
 byte for byte against the fork and private inputs and checks the manifest
 level, HAL binaries, graphics libraries, audio APEX and seven ODM
-SELinux extended attributes. The --uncompressed check verifies the
+SELinux extended attributes. It also checks the supplicant executable
+label, AIDL v5 ISupplicant/default fragment and six required vendor
+libraries. The --uncompressed check verifies the
 apexd.config.compressed_apex setting and looks for leftover CAPEX files
 in system, product, system_ext, vendor and ODM APEX directories.
 Use `--variant vm` instead for the disposable image below. The variant
@@ -1842,6 +1844,13 @@ ARM32 audit, tablet variant check and uncompressed APEX inventory.
 Its expanded size was 2,147,483,648 bytes. The full board audit
 rejected the missing /dev/dri label. This image predates the graphics
 policy changes and IPower addition. Do not install it.
+
+An incremental build from 19f06e4 passed the individual IPower,
+supplicant, mapper, uncompressed APEX and tablet variant checks. It
+still installed a stale vendor_file_contexts without the /dev/dri rules.
+When staging files over an existing build, avoid preserving older source
+timestamps on changed policy inputs. Check the installed rules in the
+image even after the build passes all APEX policy tests.
 
 ### ARM32 first boot without CAPEX expansion
 

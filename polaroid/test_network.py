@@ -17,6 +17,12 @@ class WifiStationTest(unittest.TestCase):
                b"RX verified station-to-access-point-8 via 3\n"
                b"RX verified access-point-to-station-8 via 4\n"
                b"Separate network namespaces verified\n"
+               b"dnsmasq-dhcp: DHCPDISCOVER(wlan0) simulated\n"
+               b"dnsmasq-dhcp: DHCPOFFER(wlan0) 192.0.2.2 simulated\n"
+               b"DHCP OFFER 192.0.2.2 from 192.0.2.1 lease 3600s\n"
+               b"dnsmasq-dhcp: DHCPREQUEST(wlan0) 192.0.2.2 simulated\n"
+               b"dnsmasq-dhcp: DHCPACK(wlan0) 192.0.2.2 simulated\n"
+               b"DHCP ACK 192.0.2.2 from 192.0.2.1 lease 3600s\n"
                b"IPv4 UDP verified sta-to-ap from 192.0.2.2:3126\n"
                b"IPv4 UDP verified ap-to-sta from 192.0.2.1:3126\n"
                b"PASS hwsim\nAndroid child exited cleanly\n")

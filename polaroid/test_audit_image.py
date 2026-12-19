@@ -7,7 +7,7 @@ import unittest
 
 from audit_image import (
     BASE_BINS, BASE_FILES, BOARD, DRIVERS, HAL_BINS, INSTALL, Ext4, audit, audit_apex_storage,
-    audit_fstab, audit_power, audit_variant,
+    audit_fstab, audit_power, audit_supplicant, audit_variant,
 )
 from ram.sd_card import BOARD as BOARD_DIR
 
@@ -67,9 +67,12 @@ service vendor.power-default /vendor/bin/hw/android.hardware.power-service.examp
             subprocess.run(["debugfs", "-w", "-R",
                             f"ea_set -f label /{path.relative_to(self.root)} security.selinux", image],
                            cwd=self.tmp, check=True, capture_output=True)
-        if getattr(self, "power_label", None):
-            (self.tmp / "label").write_bytes(self.power_label)
-            path = "/system/vendor/bin/hw/android.hardware.power-service.example"
+        for attr, binary in (("power_label", "android.hardware.power-service.example"),
+                             ("wifi_label", "wpa_supplicant")):
+            if not getattr(self, attr, None):
+                continue
+            (self.tmp / "label").write_bytes(getattr(self, attr))
+            path = "/system/vendor/bin/hw/" + binary
             subprocess.run(["debugfs", "-w", "-R", f"ea_set -f label {path} security.selinux", image],
                            cwd=self.tmp, check=True, capture_output=True)
         if (self.root / "metadata").is_dir():
@@ -208,6 +211,20 @@ service vendor.power-default /vendor/bin/hw/android.hardware.power-service.examp
         with self.assertRaisesRegex(ValueError, "power-service.example"):
             audit(self.disk(), self.tmp)
         self.power_files()
+        with self.assertRaisesRegex(ValueError, "supplicant executable label"):
+            audit(self.disk(), self.tmp)
+        self.wifi_label = b"u:object_r:hal_wifi_supplicant_default_exec:s0\0"
+        manifest = self.put("system/vendor/etc/vintf/manifest/android.hardware.wifi.supplicant.xml", b"""
+<manifest type="device"><hal format="aidl"><name>android.hardware.wifi.supplicant</name>
+<version>4</version><fqname>ISupplicant/default</fqname></hal></manifest>""")
+        with self.assertRaisesRegex(ValueError, "ISupplicant"):
+            audit_supplicant(self.disk())
+        manifest.write_bytes(manifest.read_bytes().replace(b">4<", b">5<"))
+        with self.assertRaisesRegex(ValueError, "supplicant-V5"):
+            audit_supplicant(self.disk())
+        for library in ("android.hardware.wifi.supplicant-V5-ndk", "android.system.keystore2-V1-ndk",
+                        "libkeystore-engine-wifi-hidl", "libnl", "libssl", "libcrypto"):
+            self.put("system/vendor/lib/" + library + ".so")
         audit(self.disk(), self.tmp)
         self.put("system/etc/fstab.mid4x10", (BOARD_DIR / "fstab.mid4x10.vm").read_bytes())
         audit(self.disk(), self.tmp)
