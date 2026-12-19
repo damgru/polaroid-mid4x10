@@ -100,3 +100,43 @@ With that option enabled, the product bootstrap runtime passed on QEMU
 Cortex-A7 with 512 MiB. The same kernel at 1024 MiB ran the product's
 static Android 17 init through the recovery-mode handoff to the receiver.
 Both guests restarted cleanly. The tablet still runs stock Android.
+
+## Dynamic init and device discovery in QEMU
+
+For a deeper test, build the recovery policy and contexts in the same
+AOSP lunch environment. These are individual modules even when the
+product has TARGET_NO_RECOVERY. The test needs GNU readelf on PATH.
+
+```bash
+m -j4 init_first_stage init linker sepolicy.recovery \
+    {plat,system_ext,product,vendor,odm}_{file,property}_contexts.recovery
+```
+
+From the fork root run
+
+```sh
+python3 -B polaroid/ram/second_stage.py "$PROBE_KERNEL" "$PROD" "$AOSP"
+```
+
+The optional `--recovery DIR` selects a directory containing sepolicy
+and the ten context files in place of PRODUCT_OUT/recovery/root. For
+the initial run while systemimage was building, we generated those
+inputs separately with the product's recovery M4 definitions and the
+android-17.0.0_r1 libsepol, checkpolicy and secilc sources (policy
+version 30). The host distro's checkpolicy 3.9 rejected functionfs_seclabel.
+The standalone module command above remains to be verified.
+
+The temporary ramdisk uses both product init executables, bootstrap
+linker, their recursive ELF dependencies, AOSP recovery cgroups and
+ueventd configuration. The small test init.rc applies Android's nice
+limit before starting ueventd. The init action requires the real
+ro.cold_boot_done property before requesting a reboot via sys.powerctl.
+An empty recovery marker keeps the first stage on the diskless path.
+
+On QEMU Cortex-A7 with 1 GiB, the product loaded the recovery policy,
+entered second stage, set up cgroup v2, ran ueventd, reported coldboot
+completion and rebooted. This tests virtual device enumeration. The
+guest lacks a recovery fstab, partition properties and vendor scripts.
+The newer kernel reports classes and permissions unknown to the policy
+and denies them by default. This check covers neither normal Android
+boot nor the tablet's peripherals.

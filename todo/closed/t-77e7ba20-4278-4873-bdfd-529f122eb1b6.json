@@ -1,0 +1,19 @@
+{
+  "tadu": 2,
+  "id": "t-77e7ba20-4278-4873-bdfd-529f122eb1b6",
+  "title": "Run dynamic Android init and load product SELinux policy in QEMU",
+  "state": "done",
+  "category": "general",
+  "type": "task",
+  "priority": "high",
+  "created": "2026-12-19",
+  "started": "2026-12-19",
+  "assignees": [
+    "agent:codex"
+  ],
+  "closed": "2026-12-19",
+  "result": "Run dynamic Android init and load product SELinux policy in QEMU",
+  "evidence": [
+    "AOSP 17 static and dynamic product init ran in QEMU at 1 GiB. Recovery policy built separately with AOSP policy tools and product M4 definitions. Cgroup setup, ueventd coldboot property and sys.powerctl restart verified repeatedly. All 24 tests passed."
+  ]
+}
