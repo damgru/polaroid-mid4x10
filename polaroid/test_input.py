@@ -112,6 +112,23 @@ class MotionServiceTest(unittest.TestCase):
 
 class PowerMonitorTest(unittest.TestCase):
     @unittest.skipUnless(BOARD and STOCK, "set INPUT_DTB and STOCK_DTB")
+    def test_rtc(self):
+        rtc = "/i2c@20072000/rtc@51"
+        self.assertEqual(string(STOCK, rtc, "compatible"), "rtc,hym8563")
+        self.assertEqual(string(BOARD, rtc, "compatible"), "haoyu,hym8563")
+        self.assertEqual(cells(BOARD, rtc, "reg"), cells(STOCK, rtc, "reg"))
+        stock_bank = "/pinctrl@20008000/gpio3@20088000"
+        bank, pin, flags = cells(STOCK, rtc, "irq_gpio")
+        self.assertEqual([bank], cells(STOCK, stock_bank, "phandle"))
+        self.assertEqual(cells(BOARD, rtc, "interrupt-parent"),
+                         cells(BOARD, "/pinctrl/gpio@20088000", "phandle"))
+        self.assertEqual([pin, flags], [11, 2])
+        self.assertEqual(cells(BOARD, rtc, "interrupts"), [pin, 2])
+        self.assertEqual(cells(BOARD, rtc, "wakeup-source"), [])
+        self.assertEqual(cells(BOARD, rtc, "#clock-cells"), [0])
+        self.assertEqual(string(BOARD, rtc, "status"), "disabled")
+
+    @unittest.skipUnless(BOARD and STOCK, "set INPUT_DTB and STOCK_DTB")
     def test_pmic_and_curve(self):
         pmic = "/i2c@20072000/pmic@34"
         old = "/i2c@20072000/axp192@34/axp192-battery"

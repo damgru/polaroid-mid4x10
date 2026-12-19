@@ -75,3 +75,16 @@
 		reg = <0x3d>;
 	};
 };
+
+&i2c0 {
+	// Stock irq_gpio references GPIO3_B3. Confirm polarity before use.
+	rtc@51 {
+		compatible = "haoyu,hym8563";
+		reg = <0x51>;
+		interrupt-parent = <&gpio3>;
+		interrupts = <RK_PB3 IRQ_TYPE_EDGE_FALLING>;
+		#clock-cells = <0>;
+		wakeup-source;
+		status = "disabled";
+	};
+};

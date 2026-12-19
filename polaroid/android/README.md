@@ -810,3 +810,40 @@ or Java BatteryService. Verify automatic uevent delivery, suspend alarms,
 SELinux access and real gauge calibration on the tablet. Missing ADC data
 after removal can appear as 0% even with the battery present. Verify ADC
 availability before relying on Android low-battery shutdown.
+
+### Automatic power notifications and suspend in QEMU
+
+Use a fresh SD input build with RTC support, the simulation modules and
+the Health probe above. The host build needs the ARM static property
+serializer and parser from the Android init build. Run this as a separate
+guest from the explicit Binder update test.
+
+~~~sh
+python3 -B polaroid/ram/bionic_smoke.py "$AOSP" "$INPUT_BUILD/arch/arm/boot/zImage" \
+    --product "$PROD" --first-stage --input "$INPUT_BUILD" --power \
+    --health "$HEALTH_OUT" --health-loop
+~~~
+
+This test starts AOSP HalHealthLoop with the regular HealthLoop source
+and the stock filterPowerSupplyEvents socket filter. In the isolated
+guest, a helper mounts bpffs, loads and pins just this filter, initializes
+a minimal Bionic property area and signals bpf.progs_loaded. The helper
+passes the kmsg descriptor specified by the service rc. The guest keeps
+early kmsg lines to verify filter attachment. Registration uses the AOSP
+test service manager. Binder requests use the loop's polling descriptor.
+The service runs as UID 1000 with WAKE_ALARM and BLOCK_SUSPEND.
+
+After registration the client only changes the simulated power source.
+The monitor polls at five-second intervals. Each expected callback must
+arrive within eight seconds, before the shortest periodic refresh. The
+test checks the actual timerfd intervals in order (60, 600, 60 seconds)
+as power changes from AC plus USB to battery and back via USB.
+
+While discharging, the guest arms a separate five-second BOOTTIME_ALARM
+and requests Linux suspend-to-idle. It checks the kernel suspend success
+counter, a single additional rtc-pl031 interrupt and one timer expiration.
+The client then checks two more automatic transitions after resume. The
+older kernel without RTC support could set timer intervals while awake
+but failed the PL031 prerequisite. The test only runs with the QEMU
+simulation modules. It does not test the physical HYM8563, deep suspend,
+Android SystemSuspend, Java BatteryService or full-system BPF loading.

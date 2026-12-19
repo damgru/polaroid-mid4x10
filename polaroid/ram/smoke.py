@@ -64,12 +64,15 @@ def run_guest(kernel, payload, memory, cmdline="rdinit=/init", *, system_disk=No
 
 
 def smoke(kernel, require_binder, payload=None, memory=1024, thumb=False, extra=(), first_stage=False, network=False,
-          vendor_firmware=False):
+          vendor_firmware=False, health_loop=False):
     if payload is None:
         payload = build(thumb=thumb, extra=extra, first_stage=first_stage)
     if build(thumb=thumb, extra=extra, first_stage=first_stage) != payload:
         raise SystemExit("initramfs is not reproducible")
     cmdline = "rdinit=/init"
+    if health_loop:
+        # Preserve early HealthLoop diagnostics during the sysfs discovery burst.
+        cmdline += " printk.devkmsg=on"
     if vendor_firmware:
         cmdline += " firmware_class.path=/vendor/firmware"
     log = run_guest(kernel, payload, memory, cmdline, network=network)

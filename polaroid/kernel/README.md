@@ -785,3 +785,21 @@ charging, battery removal, disabled ADC, read failure and recovery.
 The simulated regmap counts attempted writes. The AOSP Health AIDL V5
 service is selected in the product and its sysfs paths are labelled for
 SELinux. This probe does not run Health or BatteryService.
+
+### Real-time clock and wake alarms
+
+The running Android 5.1.1 kernel identifies rtc0 as hym8563 on I2C0 at
+0x51. Its device wakeup attribute reads enabled. The stock interrupt
+list includes rtc_hym8563. The stock tree's irq_gpio points at GPIO3_B3.
+The new tree models this as a falling edge provisionally. The vendor
+GPIO flags alone do not prove the trigger type. Check the physical IRQ,
+pin mux and pull configuration before enabling the node. Linux 7.3.9
+rtc-hym8563 writes control registers during probe and clears pending
+alarms. The node stays disabled with its parent bus.
+
+The input profile includes the RTC class, device and sysfs interfaces,
+the HYM8563 driver and the PL031 driver for QEMU virt. Read the clock
+on boot when available. Automatic system-to-RTC synchronization is off.
+The physical driver advertises minute-resolution alarms. A five-second
+PL031 test is specific to the virtual machine. Test a longer alarm on
+the actual tablet after establishing a safe boot path.

@@ -126,6 +126,8 @@ if $network; then
 fi
 if $inputs; then
     test -s "$out/axp192/mid4x10_power.ko"
+    [[ $(fdtget "$tree" /i2c@20072000/rtc@51 status) == disabled ]]
+    if grep -q "^CONFIG_RTC_SYSTOHC=y" "$out/.config"; then exit 1; fi
     [[ $(fdtget "$tree" /power-monitor status) == disabled ]]
     for node in saradc@2006c000 i2c@2005a000; do
         [[ $(fdtget "$tree" "/$node" status) == okay ]]

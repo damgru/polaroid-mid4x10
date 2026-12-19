@@ -1,0 +1,19 @@
+{
+  "tadu": 2,
+  "id": "t-6cdb45b1-c055-47ea-b602-fd56370adec7",
+  "title": "Map the Polaroid HYM8563 RTC and exercise automatic HealthLoop events and alarm timers",
+  "state": "done",
+  "category": "general",
+  "type": "task",
+  "priority": "high",
+  "created": "2026-12-19",
+  "started": "2026-12-19",
+  "assignees": [
+    "agent:codex"
+  ],
+  "closed": "2026-12-19",
+  "result": "Map the Polaroid HYM8563 RTC and exercise automatic HealthLoop events and alarm timers",
+  "evidence": [
+    "Stock sysfs confirms hym8563 rtc0 at 0-0051 and device wake enabled. Added disabled RTC node and built both drivers. 102 tests passed. ARM QEMU ran Android 17 HalHealthLoop with the AOSP BPF filter, three automatic supply transitions, 60/600/60 timerfd intervals, one s2idle success and one PL031 alarm IRQ. The previous kernel failed the PL031 check. Packed virtual SD boot passed. No physical suspend attempted."
+  ]
+}

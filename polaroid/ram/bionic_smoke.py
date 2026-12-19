@@ -1,6 +1,7 @@
 #!/usr/bin/env python3
 """Exercise the local AOSP ARM runtime in QEMU. No runtime blobs are distributed."""
 import argparse
+import re
 from pathlib import Path
 import subprocess
 import sys
@@ -85,6 +86,7 @@ def main():
     parser.add_argument("--radio-gpio", action="store_true", help="test simulated AXP192 outputs")
     parser.add_argument("--sensors", type=Path, help="QEMU only: STK8312 AIDL service probe directory")
     parser.add_argument("--input", type=Path, help="QEMU only: SD input build with simulated ADC and STK8312")
+    parser.add_argument("--health-loop", action="store_true", help="test automatic HealthLoop updates with --health")
     parser.add_argument("--health", type=Path, help="AOSP Health AIDL V5 test directory for --power")
     parser.add_argument("--power", action="store_true", help="test simulated AXP192 supplies with --input")
     parser.add_argument("--touch", type=Path, help="QEMU only: verified private Silead table")
@@ -137,6 +139,8 @@ def main():
     if args.input and (not args.first_stage or args.radio):
         parser.error("--input requires --first-stage without radio probes")
     sources = []
+    if args.health_loop and not args.health:
+        parser.error("--health-loop requires --health")
     if args.power:
         if not args.input:
             parser.error("--power requires --input")
@@ -293,6 +297,8 @@ def main():
             modules = [] if args.dma_heap else [drm / "drm_shmem_helper.ko"]
             for module in [*modules, drm / "vkms/vkms.ko"]:
                 extra.append((module.name, 0o100400, module.read_bytes()))
+        if args.health_loop:
+            extra.append(("filter.bin", 0o100400, (args.health / "filter.bin").read_bytes()))
         if args.sensors or args.health:
             from mesa_files import dependencies, system_libraries
             extra.append(("system/lib/" + probe.name, 0o100755, probe.read_bytes()))
@@ -304,7 +310,8 @@ def main():
             module = args.input / "input-test/mid4x10_input_test.ko"
             extra.append((module.name, 0o100400, module.read_bytes()))
         log = smoke(args.kernel, True, memory=512, thumb=True, extra=extra,
-                    first_stage=args.first_stage, network=args.network, vendor_firmware=bool(args.vq0))
+                    first_stage=args.first_stage, network=args.network, vendor_firmware=bool(args.vq0),
+                    health_loop=args.health_loop)
         if b"WARNING: linker:" in log or b"linker: Warning:" in log:
             raise SystemExit(f"Linker warning: {log[-1200:]!r}")
         markers = [b"Bionic ARM child ready", b"Android child exited cleanly"]
@@ -355,7 +362,14 @@ def main():
             check_rotation(args.aosp, log)
             markers.extend([b"Sensor AIDL V3 FMQ verified at 20 ms", b"Sensor AIDL V3 FMQ verified at 40 ms"])
         if args.input:
-            if args.health:
+            if args.health_loop:
+                alarms = re.findall(rb"HealthLoop alarm ([0-9]+) seconds", log)
+                if alarms != [b"60", b"600", b"60"]:
+                    raise SystemExit(f"Unexpected HealthLoop alarm sequence {alarms}: {log[-1200:]!r}")
+                markers.extend([b"HealthLoop automatic power_supply transitions verified",
+                                b"HealthLoop alarm 60 seconds", b"HealthLoop alarm 600 seconds",
+                                b"HealthLoop BPF attached", b"PL031 alarm IRQ and s2idle resume verified"])
+            elif args.health:
                 markers.append(b"Health AIDL V5 remote battery and charger transitions verified")
             if args.power:
                 markers.append(b"AXP192 read-only power_supply verified")

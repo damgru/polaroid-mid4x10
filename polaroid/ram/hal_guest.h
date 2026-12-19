@@ -9,6 +9,9 @@
 #include <grp.h>
 #include <signal.h>
 #include <sys/stat.h>
+#include <sys/prctl.h>
+#include <linux/capability.h>
+#include <sys/syscall.h>
 #include <sys/wait.h>
 #include <unistd.h>
 using android::IPCThreadState;
@@ -38,7 +41,8 @@ static std::shared_ptr<Interface> remoteHal() {
 }
 
 template <typename Factory>
-static bool serve(Factory create, bool (*test)()) {
+static bool serve(Factory create, bool (*test)(),
+                  void (*loop)(decltype(create())) = nullptr, uint64_t capabilities = 0) {
     // Match system/core/rootdir/init.rc before opening Binder as AID_SYSTEM.
     REQUIRE(!chmod("/dev/binderfs", 0755) && !chmod("/dev/binderfs/binder", 0666));
     REQUIRE(!symlink("/dev/binderfs/binder", "/dev/binder"));
@@ -54,7 +58,15 @@ static bool serve(Factory create, bool (*test)()) {
     REQUIRE(!android::defaultServiceManager()->checkService(android::String16("binder_stats_consumer")));
     if (!pid) {
         close(ready[0]);
+        if (capabilities && prctl(PR_SET_KEEPCAPS, 1L, 0L, 0L, 0L)) _exit(4);
         if (setgroups(0, nullptr) || setgid(1000) || setuid(1000) || getuid() != 1000) _exit(4);
+        if (capabilities) {
+            __user_cap_header_struct header = {_LINUX_CAPABILITY_VERSION_3, 0};
+            __user_cap_data_struct caps[2] = {};
+            for (int i = 0; i < 2; ++i)
+                caps[i].effective = caps[i].permitted = capabilities >> (32 * i);
+            if (syscall(__NR_capset, &header, caps)) _exit(5);
+        }
         auto hal = create();
         auto binder = AIBinder_toPlatformBinder(hal->asBinder().get());
         auto ipc = IPCThreadState::self();
@@ -63,7 +75,8 @@ static bool serve(Factory create, bool (*test)()) {
         if (!ProcessState::self()->becomeContextManager() ||
             write(ready[1], "1", 1) != 1) _exit(2);
         close(ready[1]);
-        ipc->joinThreadPool();
+        if (loop) loop(hal);
+        else ipc->joinThreadPool();
         _exit(3);
     }
     close(ready[1]);
