@@ -1,0 +1,19 @@
+{
+  "tadu": 2,
+  "id": "t-001f0dad-3a9f-4b9c-a78a-dcb596c0310b",
+  "title": "Enable Android 17 APEX payload filesystems and verify loop and dm-verity mounts on ARMv7",
+  "state": "done",
+  "category": "general",
+  "type": "task",
+  "priority": "high",
+  "created": "2026-12-19",
+  "started": "2026-12-19",
+  "assignees": [
+    "agent:codex"
+  ],
+  "closed": "2026-12-19",
+  "result": "Enable Android 17 APEX payload filesystems and verify loop and dm-verity mounts on ARMv7",
+  "evidence": [
+    "Old ARM32 kernel rejected verity target. Linux 7.3.9 --usb rebuilt, four consecutive QEMU runs read 1200 verified runtime blocks, ARM linker and 64 KiB compressed EROFS pattern. 131 tests and enforcing 512 MiB SD init passed, 9977856 bytes used in boot slot."
+  ]
+}

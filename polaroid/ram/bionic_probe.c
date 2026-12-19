@@ -31,6 +31,11 @@ void _start(void)
     if (!network_ready())
         _exit(8);
 #endif
+#ifdef APEX_TEST
+    extern int apex_ready(void);
+    if (!apex_ready())
+        _exit(14);
+#endif
 #ifdef USB_TEST
     extern int usb_ready(void);
     if (!usb_ready())

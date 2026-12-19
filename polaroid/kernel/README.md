@@ -896,3 +896,25 @@ checks every byte, then disconnects before changing the composition.
 High-speed enumeration identifies the link mode, not measured throughput.
 The second probe exercises the board's init script and control endpoint
 mounts separately under SELinux. See the [product setup](../android/README.md#usb-device-mode).
+
+### ARM32 APEX filesystems
+
+Build a fresh SD kernel with the shared Android block configuration.
+Use the product bootstrap binaries and install `mkfs.erofs` with LZ4 support
+on the host. The helper uses the AOSP 17 checkout's avbtool and ARM runtime.
+
+```sh
+python3 -B polaroid/ram/bionic_smoke.py "$AOSP" \
+    "$USB_BUILD/arch/arm/boot/zImage" --first-stage --product "$PROD" --apex
+```
+
+The host verifies the runtime payload with its embedded AVB key and reads
+the SHA-256 hashtree parameters. The 512 MiB ARM guest uses LOOP_CONFIGURE
+at the original ZIP offset, creates a read-only dm-verity target and reads
+every data block through it. It mounts ext4 and checks the ARM32 linker
+header. A separate compressed EROFS fixture checks 64 KiB of patterned
+data through the same loop device after teardown. No host block device
+is opened. The earlier kernel rejected the verity table with unknown
+target type. This checks kernel prerequisites only. Android's trust policy,
+apexd activation, CAPEX decompression and fs-verity use by apps still need
+full-product tests.

@@ -78,6 +78,7 @@ def main():
     parser.add_argument("--input", type=Path, help="QEMU only: SD input build with simulated ADC and STK8312")
     parser.add_argument("--health-loop", action="store_true", help="test automatic HealthLoop updates with --health")
     parser.add_argument("--health", type=Path, help="AOSP Health AIDL V5 test directory for --power")
+    parser.add_argument("--apex", action="store_true", help="QEMU only: verify runtime APEX and EROFS")
     parser.add_argument("--usb-disconnect", action="store_true", help="use test-only DWC2 pull-up simulation")
     parser.add_argument("--usb", type=Path, help="QEMU only: USB build with dummy_hcd")
     parser.add_argument("--camera", action="store_true", help="test GC0329 V4L2 with --input")
@@ -156,7 +157,9 @@ def main():
             parser.error("--sensors requires --input in a dedicated guest")
         probe = args.sensors / "libmid4x10_sensor_probe.so"
         sources.extend(["-DSENSOR_TEST", probe])
-    if args.usb or args.input or args.radio or args.display or args.mesa or args.video or args.audio or args.network:
+    if args.apex and not (args.product and args.first_stage):
+        parser.error("--apex requires --first-stage and --product")
+    if args.apex or args.usb or args.input or args.radio or args.display or args.mesa or args.video or args.audio or args.network:
         if not args.product:
             parser.error("module tests require --product")
         libc = args.aosp / "bionic/libc"
@@ -202,6 +205,10 @@ def main():
     clang = args.aosp / "prebuilts/clang/host/linux-x86/clang-r584948/bin/clang"
     with tempfile.TemporaryDirectory() as directory:
         tmp = Path(directory)
+        if args.apex:
+            from apex_fixture import prepare
+            fixtures = prepare(args.aosp, tmp)
+            sources.extend(["-DAPEX_TEST", "-I", tmp, Path(__file__).with_name("apex_probe.c")])
         if args.product:
             bootstrap_files(args.product, tmp)
             print("Using product bootstrap runtime")
@@ -258,6 +265,8 @@ def main():
                                     gralloc=args.gralloc))
         for name in ("bin/probe", "bin/linker", "lib/libc.so", "lib/libdl.so"):
             extra.append(("system/" + name, 0o100755, (tmp / Path(name).name).read_bytes()))
+        if args.apex:
+            extra.extend(fixtures)
         if args.usb:
             module = args.usb / "drivers/usb/gadget/udc/dummy_hcd.ko"
             if args.usb_disconnect:
@@ -401,7 +410,9 @@ def main():
                 raise SystemExit(f"Unexpected USB state events: {states}")
             print("UDC events verified in all five modes:", *[s.decode() for s in expected])
             markers.append(b"FunctionFS ADB MTP PTP high-speed AIO round trips passed")
-        if any((args.usb, args.input, args.radio_gpio, args.touch, args.display, args.video,
+        if args.apex:
+            markers.append(b"Runtime APEX dm-verity ext4 and LZ4 EROFS verified")
+        if any((args.apex, args.usb, args.input, args.radio_gpio, args.touch, args.display, args.video,
                 args.audio, args.network, args.bluetooth)):
             if b"WARNING: CPU:" in log or b"BUG:" in log:
                 raise SystemExit(f"Kernel fault: {log[-1500:]!r}")
