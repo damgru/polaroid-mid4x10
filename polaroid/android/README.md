@@ -1419,3 +1419,44 @@ passed as raw ext4 and after conversion with Android 17 img2simg. The
 also passed at the entire 2 GiB slot size with img2simg -s. A forced
 two-second timeout preserved the partial console and returned failure.
 The full product system image is still pending.
+
+### SQLite and ART file locking on ext4
+
+Rebuild the SD kernel with `CONFIG_FILE_LOCKING=y`. Add the following
+options to the virtual SD test with `--art` and `--apex-mounts`.
+
+```sh
+--sqlite "$AOSP/out-mid4x10/soong/.intermediates" --reboot
+```
+
+The previous allnoconfig kernel omitted file locking. On 32-bit ARM,
+Linux include/linux/filelock.h returns EACCES from fcntl_setlk64 in that
+configuration. SQLite needs fcntl locks. ART's libartbase/base/scoped_flock.cc
+also uses the independent flock API.
+
+The probe uses the product's ARM32 libsqlite.so, linked with ICU. The
+older prebuilt i18n APEX in this checkout lacks ucol_setStrength_android.
+The SQLite test process therefore gets a dedicated linker configuration
+with the matching Soong ICU libraries. If the final libandroidicu.so
+is not available yet, the test links the Soong static implementation
+with the AOSP version script and the matching libicuuc and libicui18n
+in the temporary disk tree. This leaves the ART probe on its original
+mounted APEX and does not change the product library search paths.
+
+Two shell processes open separate connections in /data/local/tmp.
+While one updates 41 to 42 inside a transaction, the other must read 41
+and receive SQLITE_BUSY on BEGIN IMMEDIATE. The first process commits
+with synchronous=FULL and exits without closing SQLite. It also checks
+exclusive flock contention and release using independent descriptors.
+After shutdown the host checks the main file and WAL on a private copy.
+The first committed row must require WAL recovery. On restart SQLite
+must recover 42, pass integrity_check and checkpoint 43 to the main
+database before closing. These are isolated ext4 tests on virtual SD.
+
+The old kernel failed in sqlite3_prepare_v2 for PRAGMA journal_mode=WAL
+after resolving the ICU mismatch. The only change in the generated
+kernel config was FILE_LOCKING. With that change both boots passed on
+four virtual Cortex-A7 cores at 1 GiB, with SELinux enforcing, 4 GiB
+external data, FUSE, quotas, mounted runtime payloads, ART and the
+Sensors service. The packed diagnostic image occupied 10158080 of
+12582912 bytes. This does not test the original eMMC.

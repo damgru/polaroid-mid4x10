@@ -1,0 +1,10 @@
+{
+  "tadu": 2,
+  "id": "t-9366f4ce-0e97-4d2a-83aa-e4282ca1c83d",
+  "title": "Enable kernel hardening and Android process accounting on the full Polaroid profile",
+  "state": "pending",
+  "category": "general",
+  "type": "task",
+  "priority": "high",
+  "created": "2026-12-19"
+}

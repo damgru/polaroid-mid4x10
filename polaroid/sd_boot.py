@@ -178,6 +178,7 @@ def pack_card(args, tmp, system, modules):
 
 
 def boot(args, tmp):
+    require(not args.sqlite or args.art, "--sqlite needs --art")
     require(not args.apex_mounts or args.art, "--apex-mounts needs --art")
     require(not args.quota or args.fuse, "--quota needs --fuse")
     require(not args.sensor_stream or args.sensor_hal, "--sensor-stream needs --sensor-hal")
@@ -185,7 +186,7 @@ def boot(args, tmp):
     modules = system_disk.input_modules(args.build, stream=args.sensor_stream, touch=args.touch,
                                         radio=args.radio_firmware, check_radio=bool(args.radio_firmware))
     system = system_disk.make_disk(tmp, args.product, args.policy, args.aosp, sd=True, zram=True,
-                                   usb=args.usb, art=args.art, apex_mounts=args.apex_mounts,
+                                   usb=args.usb, sqlite=args.sqlite, art=args.art, apex_mounts=args.apex_mounts,
                                    fuse=args.fuse, quota=args.quota,
                                    services=args.servicemanager, sensors=args.sensor_hal,
                                    stream=args.sensor_stream, touch=bool(args.touch),
@@ -195,7 +196,7 @@ def boot(args, tmp):
 
     def inspect(original, guest):
         sd_card.verify_writes(original, guest, data_size=data_size, readback=second,
-                              fuse=args.fuse, art=bool(args.art))
+                              fuse=args.fuse, art=bool(args.art), sqlite=bool(args.sqlite))
         if args.reboot and not second:
             # Both paths belong to this temporary run. Preserve the verified first boot.
             guest.replace(original)
@@ -228,6 +229,9 @@ def verify_boot(args, log):
         if args.apex_mounts:
             print("Java checked three read-only APEX mounts, linker, Bionic, ICU and Warsaw time offsets")
         print("Android init ran ARM32 ART as shell and verified Java data on SD")
+    if args.sqlite:
+        system_disk.verify_sqlite(log)
+        print("SQLite WAL reader isolation, writer exclusion and flock passed")
     if args.fuse:
         system_disk.verify_fuse(log, args.quota)
         if args.quota:
@@ -270,6 +274,7 @@ if __name__ == "__main__":
     parser.add_argument("--sensor-stream", action="store_true", help="load QEMU input module and check FMQ")
     parser.add_argument("--sensor-hal", type=Path, help="directory produced by build_sensor_probe.py")
     parser.add_argument("--servicemanager", type=Path, help="product tree with platform servicemanager")
+    parser.add_argument("--sqlite", type=Path, help="Soong .intermediates directory with ARM SQLite and ICU")
     parser.add_argument("--apex-mounts", action="store_true", help="mount ARM runtime, i18n and tzdata for ART")
     parser.add_argument("--art", nargs=2, type=Path, metavar=("ROOT", "D8_JAR"))
     parser.add_argument("--quota", action="store_true", help="check ext4 accounting with --fuse")

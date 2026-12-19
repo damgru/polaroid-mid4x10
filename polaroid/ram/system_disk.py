@@ -259,6 +259,69 @@ def build_fuse(system, aosp):
     compile_probe(system, aosp, "mid4x10-fuse-client", "fuse_client.c")
 
 
+def enable_sqlite(system, aosp, obj):
+    from ram.mesa_files import dependencies
+    # The checkout's old prebuilt i18n APEX lacks ucol_setStrength_android.
+    # Limit current platform ICU to the SQLite process.
+    directory = system / "lib/sqlite"
+    directory.mkdir()
+    directory.chmod(0o755)
+    arch = "android_arm_armv7-a-neon_cortex-a7"
+    apex = arch + "_shared_apex10000"
+    icu = obj / "external/icu"
+    for source in (obj / "external/sqlite/dist/libsqlite" / (arch + "_shared") / "libsqlite.so",
+                   icu / "icu4c/source/common/libicuuc" / apex / "libicuuc.so",
+                   icu / "icu4c/source/i18n/libicui18n" / apex / "libicui18n.so"):
+        dependencies(source)
+        dest = directory / source.name
+        dest.write_bytes(source.read_bytes())
+        dest.chmod(0o644)
+    shim = icu / "libandroidicu/libandroidicu" / apex / "libandroidicu.so"
+    dest = directory / shim.name
+    if shim.exists():
+        dependencies(shim)
+        dest.write_bytes(shim.read_bytes())
+    else:
+        # The static implementation can precede the final shared APEX build.
+        archive = (icu / "libandroidicu/static_shim/libandroidicu_static" /
+                   (arch + "_static_apex10000_sabi") / "libandroidicu_static.a")
+        version = aosp / "external/icu/libandroidicu/libandroidicu.map.txt"
+        subprocess.run([aosp / "prebuilts/clang/host/linux-x86/clang-r584948/bin/clang++",
+                        "--target=armv7a-linux-androideabi37", "-nostdlib", "-shared", "-fuse-ld=lld",
+                        "-Wl,--soname,libandroidicu.so", f"-Wl,--version-script={version}",
+                        "-Wl,--no-undefined", "-Wl,--whole-archive", archive, "-Wl,--no-whole-archive",
+                        directory / "libicui18n.so", directory / "libicuuc.so",
+                        *(system / "lib" / (name + ".so") for name in ("libbase", "liblog", "libc++")),
+                        *(system / "lib/bootstrap" / (name + ".so") for name in ("libc", "libm", "libdl")),
+                        "-o", dest], check=True)
+        dependencies(dest)
+    dest.chmod(0o644)
+    config = system / "etc/ld.config.txt"
+    (system / "bin/sqlite").mkdir()
+    (system / "bin/sqlite").chmod(0o755)
+    paths = "/system/lib/sqlite:/system/lib"
+    if (system / "bin/linker").is_symlink():
+        paths = "/apex/com.android.runtime/lib/bionic:" + paths
+    config.write_text("dir.sqlite = /system/bin/sqlite\n" + config.read_text() +
+                      f"\n[sqlite]\nnamespace.default.isolated = true\nnamespace.default.search.paths = {paths}\n")
+    compile_probe(system, aosp, "sqlite/lock-test", "sqlite_probe.c",
+                  ["-I", aosp / "external/sqlite/dist/sqlite-default", directory / "libsqlite.so"])
+    rc = system / "etc/init/hw/init.rc"
+    rc.write_text(rc.read_text() + """
+on early-boot
+    exec u:r:shell:s0 shell shell -- /system/bin/sqlite/lock-test
+""")
+
+
+def verify_sqlite(log):
+    service = rb"exec [0-9]+ \(/system/bin/sqlite/lock-test\)"
+    start = re.search(rb"SVC_EXEC service '(" + service + rb")' pid ([0-9]+) "
+                      rb"\(uid 2000 gid 2000[+]0 context u:r:shell:s0\)", log)
+    if not start or (b"Service '" + start[1] + b"' (pid " + start[2] +
+                     b") exited with status 0 ") not in log[start.end():]:
+        raise ValueError("SQLite WAL or flock probe failed")
+
+
 def enable_fuse(root, aosp, quota):
     build_fuse(root / "system", aosp)
     for path in (root / "storage", root / "storage/emulated"):
@@ -481,7 +544,7 @@ def verify_reload(log, touch):
 
 
 def make_disk(tmp, product, policy, aosp, *, zram=False, sd=False, usb=False, services=None, sensors=None,
-              stream=False, touch=False, reload_modules=None, fuse=False, quota=False, art=None, apex_mounts=False):
+              stream=False, touch=False, reload_modules=None, fuse=False, quota=False, art=None, apex_mounts=False, sqlite=None):
     root = tmp / "root"
     root.mkdir()
     populate(root, product, policy, aosp, zram=zram, sd=sd)
@@ -521,6 +584,8 @@ on late-fs
     if art:
         from ram.art_smoke import enable_sd
         enable_sd(root, aosp, *art, mounted=apex_mounts)
+    if sqlite:
+        enable_sqlite(root / "system", aosp, sqlite)
     disk = tmp / "system.raw"
     subprocess.run(["mkfs.ext4", "-q", "-b", "4096", "-L", "system", "-d", root,
                     "-E", "root_owner=0:0", disk, "160M" if art else "64M"], check=True)
@@ -532,7 +597,7 @@ on late-fs
         if not re.fullmatch(r"/[a-zA-Z0-9._+/\-]*", path) or not re.fullmatch(
                 r"u:object_r:[a-zA-Z0-9_]+:s0", label):
             raise ValueError(f"Invalid image entry {path} {label}")
-        if art and path == "/system/bin/dalvikvm32":
+        if (art and path == "/system/bin/dalvikvm32") or (sqlite and path == "/system/bin/sqlite/lock-test"):
             label = "u:object_r:shell_exec:s0"
         # Run the test-only probes in the existing toolbox domain.
         if zram and path in ("/system/bin/mid4x10-swap-test", "/system/bin/mid4x10-usb-test"):

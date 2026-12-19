@@ -92,7 +92,7 @@ def make_card(tmp, system, *, layout=None, data_size=DATA_SIZE, quota=False):
     return card, str(UUID(table["partitions"][0]["uuid"]))
 
 
-def verify_writes(original, guest, *, data_size=DATA_SIZE, readback=False, fuse=False, art=False):
+def verify_writes(original, guest, *, data_size=DATA_SIZE, readback=False, fuse=False, art=False, sqlite=False):
     """Check the disposable copy after shutdown, without mounting any host filesystem."""
     table = json.loads(subprocess.check_output(["sfdisk", "--json", original]))["partitiontable"]
     data = table["partitions"][2]
@@ -143,3 +143,31 @@ def verify_writes(original, guest, *, data_size=DATA_SIZE, readback=False, fuse=
                 expected[0] ^= 0xff
             if actual != expected:
                 raise ValueError("Unexpected ART file after shutdown")
+        if sqlite:
+            def read_database(suffix):
+                return subprocess.check_output(["debugfs", "-R", "cat /local/tmp/mid4x10.db" + suffix, raw],
+                                               stderr=subprocess.PIPE)
+            verify_database(read_database(""), read_database("-wal"), readback)
+
+
+def verify_database(database, wal, readback):
+    import sqlite3
+    from contextlib import closing
+
+    if not database.startswith(b"SQLite format 3\0") or (not wal) != readback:
+        raise ValueError("Unexpected SQLite database or WAL state after shutdown")
+    with tempfile.TemporaryDirectory() as tmp:
+        path = Path(tmp) / "sample.db"
+        path.write_bytes(database)
+        if wal:
+            # Exclude stale values from an earlier checkpoint. The committed
+            # first-boot value must come from the WAL alone.
+            with closing(sqlite3.connect(path.as_uri() + "?immutable=1", uri=True)) as db:
+                if db.execute("SELECT name FROM sqlite_master WHERE name='sample'").fetchall():
+                    raise ValueError("SQLite fixture unexpectedly checkpointed")
+            (path.parent / "sample.db-wal").write_bytes(wal)
+        with closing(sqlite3.connect(path.as_uri() + "?mode=ro", uri=True)) as db:
+            if db.execute("PRAGMA integrity_check").fetchall() != [("ok",)]:
+                raise ValueError("SQLite integrity check failed")
+            if db.execute("SELECT value FROM sample").fetchall() != [(43 if readback else 42,)]:
+                raise ValueError("Wrong SQLite value after guest shutdown")
