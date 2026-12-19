@@ -1,0 +1,39 @@
+#!/usr/bin/env bash
+# Build outside the Linux source tree and the Polaroid checkout.
+set -euo pipefail
+if [[ $# != 2 ]]; then
+    echo "Usage: $0 LINUX_SOURCE OUTPUT_DIR" >&2
+    exit 2
+fi
+src=$(realpath "$1")
+here=$(dirname "$(realpath "$0")")
+mkdir -p "$2"
+out=$(realpath "$2")
+if [[ "$out/" == "$src/"* || "$out/" == "$(realpath "$here/../..")/"* ]]; then
+    echo 'Choose a separate output directory' >&2
+    exit 2
+fi
+build=(make -s -C "$src" O="$out" ARCH=arm LLVM=1)
+"${build[@]}" KCONFIG_ALLCONFIG="$here/probe.config" allnoconfig
+for option in ARCH_ROCKCHIP ARM_PATCH_PHYS_VIRT AUTO_ZRELADDR AEABI BINFMT_ELF \
+    RD_GZIP PROC_FS SERIAL_AMBA_PL011_CONSOLE SERIAL_8250_CONSOLE SERIAL_8250_DW \
+    PHY_ROCKCHIP_INNO_USB2 USB_DWC2_PERIPHERAL USB_G_SERIAL U_SERIAL_CONSOLE \
+    ANDROID_BINDER_IPC ANDROID_BINDERFS SECCOMP_FILTER; do
+    if ! grep -Fxq "CONFIG_$option=y" "$out/.config"; then
+        echo "Missing CONFIG_$option" >&2
+        exit 1
+    fi
+done
+if grep -Eq '^CONFIG_(BLOCK|MMC|SMP)=[ym]' "$out/.config"; then
+    echo 'Unexpected storage or SMP support in single-core probe' >&2
+    exit 1
+fi
+name=rk3126-midb147pce51-probe
+clang -E -nostdinc -I "$src/include" -I "$src/arch/arm/boot/dts/rockchip" \
+    -undef -D__DTS__ -x assembler-with-cpp "$here/$name.dts" |
+    dtc -I dts -O dtb -o "$out/$name.dtb" -
+for controller in 10214000 10218000 1021c000; do
+    [[ $(fdtget "$out/$name.dtb" "/mmc@$controller" status) == disabled ]]
+done
+"${build[@]}" -j"${JOBS:-4}" zImage
+python3 -B "$here/../ram/smoke.py" --require-binder "$out/arch/arm/boot/zImage"

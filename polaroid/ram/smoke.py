@@ -6,18 +6,22 @@ import re
 import subprocess
 import tempfile
 
-from build import build
+if __package__:
+    from .build import build
+else:
+    from build import build
 
 
-def smoke(kernel):
-    payload = build()
+def smoke(kernel, require_binder, payload=None, memory=1024):
+    if payload is None:
+        payload = build()
     if build() != payload:
         raise SystemExit("initramfs is not reproducible")
     with tempfile.TemporaryDirectory() as tmp:
         path = Path(tmp) / "initramfs.gz"
         path.write_bytes(payload)
         with subprocess.Popen([
-            "qemu-system-arm", "-M", "virt", "-cpu", "cortex-a7", "-m", "1024",
+            "qemu-system-arm", "-M", "virt", "-cpu", "cortex-a7", "-m", str(memory),
             "-nodefaults", "-nographic", "-serial", "stdio", "-no-reboot",
             "-kernel", kernel, "-initrd", path, "-append", "console=ttyAMA0 rdinit=/init"
         ], stdin=subprocess.DEVNULL, stdout=subprocess.PIPE,
@@ -35,9 +39,16 @@ def smoke(kernel):
     if not match or b"Kernel panic" in log:
         raise SystemExit(f"ARM boot failed: {log[-1024:]!r}")
     print(match[0].decode(), end="")
+    if require_binder:
+        marker = b"MIDB147PCE51: binderfs protocol 8 x3 ready"
+        if marker not in log.split(match[0], 1)[1]:
+            raise SystemExit(f"Binder probe failed: {log[-1024:]!r}")
+        print(marker.decode())
 
 
 if __name__ == "__main__":
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("kernel", type=Path)
-    smoke(parser.parse_args().kernel)
+    parser.add_argument("--require-binder", action="store_true")
+    args = parser.parse_args()
+    smoke(args.kernel, args.require_binder)

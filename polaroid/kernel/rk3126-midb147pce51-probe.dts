@@ -1,0 +1,53 @@
+// SPDX-License-Identifier: GPL-2.0+
+/dts-v1/;
+#include "rk3128.dtsi"
+
+/ {
+	model = "Polaroid MIDB147PCE51.112 RAM probe";
+	compatible = "polaroid,midb147pce51", "rockchip,rk3126";
+
+	/* Stock /proc/iomem reports 60000000-9fffffff as System RAM.
+	 * Limit this probe to the bottom half until scanout and firmware
+	 * reservations have been verified with this board's boot loader.
+	 */
+	memory@60000000 {
+		device_type = "memory";
+		reg = <0x60000000 0x20000000>;
+	};
+
+	chosen {
+		stdout-path = "serial2:115200n8";
+		bootargs = "console=ttyS2,115200 console=ttyGS0 rdinit=/init mem=512M clk_ignore_unused pd_ignore_unused";
+	};
+};
+
+/* Stock FIQ debugger owns serial2. No PSCI assumptions or secondary CPUs. */
+&uart2 {
+	status = "okay";
+};
+
+&usb2phy {
+	status = "okay";
+};
+
+&usb2phy_otg {
+	status = "okay";
+};
+
+&usb_otg {
+	dr_mode = "peripheral";
+	status = "okay";
+};
+
+/* Keep all storage paths off even when testing a different config. */
+&emmc {
+	status = "disabled";
+};
+
+&sdmmc {
+	status = "disabled";
+};
+
+&sdio {
+	status = "disabled";
+};

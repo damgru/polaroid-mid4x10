@@ -66,6 +66,10 @@ and HALs are still required. Stock Android 5.1.1 remains installed.
 
 ## RAM-only ARM probe
 
+See [the RK3126 kernel build and private packaging rehearsal](kernel/README.md)
+for the Linux 7.3.9 probe and Android Binder tests. The generic smoke
+test below also works with a kernel without Binder.
+
 Use Python 3, clang, lld and qemu-system-arm. Supply an ARMv7 zImage with
 QEMU virt, PL011 console and gzip initramfs support. The test used Debian
 13 armhf netboot vmlinuz (6.12.117+deb13-armmp), QEMU 10.2.1, Cortex-A7
@@ -78,7 +82,7 @@ python3 -B polaroid/ram/smoke.py /path/to/armhf/vmlinuz
 
 The test builds twice, compares bytes and boots the archive without a disk.
 The static init opens no block devices. It mounts proc, prints the kernel
-release and memory total to the console and waits. The test stops QEMU
+release and memory total, probes binderfs and waits. The test stops QEMU
 after 12 seconds and requires the PID1 ready marker. This archive alone
 is **not flashable**. No ADB daemon or automatic reboot is included.
 
@@ -88,7 +92,8 @@ is **not flashable**. No ADB daemon or automatic reboot is included.
   ttyFIQ0, fb0 1024x600 at 32 bpp with 4096-byte stride, gslX680 and
   gc0329 drivers bound, battery reporting charging. No rear camera binding
   confirmed. No new kernel, app, radio or media tests on hardware yet.
-* QEMU only: ARM PID 1 and proc succeeded, 1016760 KiB MemTotal.
+* QEMU only: ARM PID 1 and proc succeeded on Debian armmp. The custom
+  Linux 7.3.9 build also confirmed Binder protocol 8 on all three nodes.
 * Installation and restore remain unverified. Keep the original loader,
   recovery and private backups intact. Do not write the damaged system
   dump. Verify restored data and matching firmware before any flash.
@@ -97,8 +102,8 @@ is **not flashable**. No ADB daemon or automatic reboot is included.
 
 1. Finish data recovery. Establish a verified RAM-only loader path and a
    rollback plan before device experiments. If unavailable, stop at host
-   tests. Preserve boot, recovery and partition table. Reproduce vendor
-   header ID and padding offline before changing the ramdisk.
+   tests. Preserve boot, recovery and partition table. The vendor
+   header ID and padding have been reproduced offline.
 2. First Linux proof: stock kernel and RSCE, tiny static ARM initramfs,
    console marker and memory report, no storage mounts or writes. Verify
    console transport first. Compare a clean reboot into stock.

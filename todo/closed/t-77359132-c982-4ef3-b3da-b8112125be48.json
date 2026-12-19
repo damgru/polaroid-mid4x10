@@ -1,0 +1,19 @@
+{
+  "tadu": 2,
+  "id": "t-77359132-c982-4ef3-b3da-b8112125be48",
+  "title": "Build a Polaroid RK3126 kernel and DTB for Android 17 without storage writes",
+  "state": "done",
+  "category": "general",
+  "type": "task",
+  "priority": "high",
+  "created": "2026-12-19",
+  "started": "2026-12-19",
+  "assignees": [
+    "agent:codex"
+  ],
+  "closed": "2026-12-19",
+  "result": "Build a Polaroid RK3126 kernel and DTB for Android 17 without storage writes",
+  "evidence": [
+    "Linux v7.3.9 ARMv7 zImage, DTB with all MMC nodes disabled and CONFIG_BLOCK off. QEMU virt with 1024 MiB passed PID1 and Binder protocol 8 x3. Physical test outstanding separately."
+  ]
+}

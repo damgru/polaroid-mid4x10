@@ -1,0 +1,19 @@
+{
+  "tadu": 2,
+  "id": "t-d10af02e-6fcb-483c-9112-9ec635eecd4f",
+  "title": "Reproduce Rockchip boot images and pack the RAM probe locally",
+  "state": "done",
+  "category": "general",
+  "type": "task",
+  "priority": "high",
+  "created": "2026-12-19",
+  "started": "2026-12-19",
+  "assignees": [
+    "agent:codex"
+  ],
+  "closed": "2026-12-19",
+  "result": "Reproduce Rockchip boot images and pack the RAM probe locally",
+  "evidence": [
+    "Both stock images reproduced byte for byte. Private 2719744 byte image built twice identically, embedded kernel and initramfs passed QEMU 512 MiB Binder test. Seven unit tests pass."
+  ]
+}

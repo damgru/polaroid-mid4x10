@@ -8,21 +8,26 @@ from pathlib import Path
 import check_stock as stock
 
 
+def synthetic_layout():
+    tree = b"synthetic"
+    page = stock.PAGE
+    image = bytearray(page * 4)
+    struct.pack_into("<8s9I", image, 0, b"ANDROID!", 40, 0x60408000,
+                     2, 0x62000000, 2560, 0x60f00000, 0x60088000, page, 0)
+    image[2 * page:2 * page + 2] = b"\x1f\x8b"
+    base = 3 * page
+    struct.pack_into("<4s4x3BxI", image, base, b"RSCE", 1, 1, 1, 2)
+    for i, name in enumerate((b"rk-kernel.dtb", b"logo.bmp"), 1):
+        struct.pack_into("<4s256sII", image, base + 512 * i,
+                         b"ENTR", name, i + 2, len(tree))
+    start = base + 1536
+    image[start:start + len(tree)] = tree
+    return image, tree, base
+
+
 class LayoutTest(unittest.TestCase):
     def setUp(self):
-        self.tree = b"synthetic"
-        page = stock.PAGE
-        self.image = bytearray(page * 4)
-        struct.pack_into("<8s9I", self.image, 0, b"ANDROID!", 40, 0x60408000,
-                         2, 0x62000000, 2560, 0x60f00000, 0x60088000, page, 0)
-        self.image[2 * page:2 * page + 2] = b"\x1f\x8b"
-        self.base = 3 * page
-        struct.pack_into("<4s4x3BxI", self.image, self.base, b"RSCE", 1, 1, 1, 2)
-        for i, name in enumerate((b"rk-kernel.dtb", b"logo.bmp"), 1):
-            struct.pack_into("<4s256sII", self.image, self.base + 512 * i,
-                             b"ENTR", name, i + 2, len(self.tree))
-        start = self.base + 1536
-        self.image[start:start + len(self.tree)] = self.tree
+        self.image, self.tree, self.base = synthetic_layout()
 
     def test_exact_fit(self):
         result = stock.inspect(self.image, len(self.image), self.tree)
