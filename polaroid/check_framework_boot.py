@@ -57,7 +57,7 @@ def package_batch(log, result, main, count, vm_timings=False):
 
 
 def check_framework_boot(console, logcat, *, first_boot=False, complete_batch=False, vm_timings=False,
-                         wifi_services=False):
+                         wifi_services=False, start_apps=False):
     complete_batch = complete_batch or vm_timings
     first_boot = first_boot or complete_batch
     summary = None
@@ -122,6 +122,22 @@ def check_framework_boot(console, logcat, *, first_boot=False, complete_batch=Fa
         native = prefix + rb"1000 +" + server + rb" +[1-9]\d* I Nl80211Native: Initialization status: "
         states = re.findall(native + rb"(true|false)\r?$", logcat[offset:], re.MULTILINE)
         require(states and states[-1] == b"true", "missing successful native Wi-Fi initialization")
+    if start_apps:
+        require(b"synchronizeKernelRCU failed" not in logcat, "NetworkStats RCU synchronization failed")
+        for stage in (b"OnBootPhase_550", b"MakeConnectivityServiceReady", b"OnBootPhase_600",
+                      b"StartNetworkStack", b"startHomeOnAllDisplays", b"ActivityManagerStartApps",
+                      b"componentAlias"):
+            timing = re.compile(main + stage + rb" took to complete: \d+ms\b", re.MULTILINE).search(logcat, offset)
+            require(timing, f"missing ordered {stage.decode()} timing")
+            offset = timing.end()
+        worker = prefix + rb"1000 +" + server + rb" +[1-9]\d* I "
+        for name in (b"com.android.systemui", b"com.android.networkstack.process"):
+            start = re.search(worker + rb"am_proc_start: \[0,([1-9]\d*),\d+," + re.escape(name) + b",",
+                              logcat[fork.end():], re.MULTILINE)
+            require(start, f"missing {name.decode()} process start")
+            bound = worker + rb"am_proc_bound: \[0," + start[1] + b"," + re.escape(name) + rb"\]"
+            require(re.search(bound, logcat[fork.end() + start.end():], re.MULTILINE),
+                    f"missing matching {name.decode()} process binding")
     require(not re.search(rb"FATAL EXCEPTION IN SYSTEM PROCESS|system_server_crash|"
                           rb"Failed to create service com\.android\.server\.power\.hint\.HintManagerService|"
                           rb"Sending signal\. PID: " + server + rb" SIG: 9\b", logcat),
@@ -141,11 +157,14 @@ if __name__ == "__main__":
                         help="require a complete batch through phase 480 without logged VM data or metadata trim")
     parser.add_argument("--wifi-services", action="store_true",
                         help="also check WifiService registration and native nl80211 selection")
+    parser.add_argument("--start-apps", action="store_true",
+                        help="also check phase 600, SystemUI and NetworkStack bindings and home startup request")
     args = parser.parse_args()
     logcat = b"\n".join(read_local(path, 8 << 20) for path in args.logcat)
     stats = check_framework_boot(read_local(args.console, 64 << 20), logcat,
                                  first_boot=args.first_boot, complete_batch=args.complete_batch,
-                                 vm_timings=args.vm_timings, wifi_services=args.wifi_services)
+                                 vm_timings=args.vm_timings, wifi_services=args.wifi_services,
+                                 start_apps=args.start_apps)
     if stats:
         count, performed, duration = stats[:3]
         print(f"First boot: {count} packages, {performed} verified, {count - performed} skipped, "
@@ -155,6 +174,8 @@ if __name__ == "__main__":
               f"phase 480 {stats[5]} ms. No VM volume trim logged in the observed batch.")
     if args.wifi_services:
         print("WifiService registration, native nl80211 initialization and connectivity startup observed. Association unverified.")
+    if args.start_apps:
+        print("SystemUI and NetworkStack bound. ActivityManager returned from home startup. Focus unverified.")
     if args.first_boot:
         print("Display setup reached. ART verified at least one ARMv7 package during first boot.")
     print("SystemServer reached RoleManager after HintManager. Framework boot completion unverified.")

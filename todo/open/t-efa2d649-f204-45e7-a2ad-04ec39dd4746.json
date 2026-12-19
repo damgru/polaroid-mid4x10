@@ -1,0 +1,14 @@
+{
+  "tadu": 2,
+  "id": "t-efa2d649-f204-45e7-a2ad-04ec39dd4746",
+  "title": "Label Android IPower message queue memory for the Power HAL and its client",
+  "state": "in_progress",
+  "category": "general",
+  "type": "task",
+  "priority": "high",
+  "created": "2026-12-19",
+  "started": "2026-12-19",
+  "assignees": [
+    "agent:codex"
+  ]
+}

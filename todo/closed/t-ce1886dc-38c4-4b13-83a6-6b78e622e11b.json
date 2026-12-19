@@ -1,0 +1,19 @@
+{
+  "tadu": 2,
+  "id": "t-ce1886dc-38c4-4b13-83a6-6b78e622e11b",
+  "title": "Verify Android 17 app startup after phase 600 and NetworkStats initialization",
+  "state": "done",
+  "category": "general",
+  "type": "task",
+  "priority": "high",
+  "created": "2026-12-19",
+  "started": "2026-12-19",
+  "assignees": [
+    "agent:codex"
+  ],
+  "closed": "2026-12-19",
+  "result": "Verify Android 17 app startup after phase 600 and NetworkStats initialization",
+  "evidence": [
+    "One enforcing ARM guest with CONFIG_NET_KEY passed --vm-timings --wifi-services --start-apps, including 97 packages, phase 600, matching SystemUI and NetworkStack PIDs, completed ActivityManagerStartApps and componentAlias. Provision started. Launcher focus unverified."
+  ]
+}

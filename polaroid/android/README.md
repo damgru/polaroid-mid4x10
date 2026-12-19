@@ -1972,6 +1972,20 @@ map swap returned -97. The kernel README describes the PF_KEY regression
 test. Check for process restarts as well as Launcher focus before
 counting a successful boot.
 
+After enabling CONFIG_NET_KEY, the same ARM guest profile finished
+ActivityManagerStartApps and entered componentAlias without the RCU
+failure. SystemUI and NetworkStack bound, and ActivityManager forked
+com.android.provision for the first HOME request. Add `--start-apps`
+to check_framework_boot.py for the ordered main-thread timings and
+matching process bindings. Combine it with `--wifi-services --vm-timings`
+on this image. A HOME request may target first-time provisioning.
+Verify the actual launcher separately.
+
+Two later denials need separate investigation. The power HAL failed
+to resize its MessageQueue memfd (tmpfs) and a platform app's HWUI
+thread could not open card0 (graphics_device). Keep SELinux enforcing
+and check which clients need shared buffers and render nodes.
+
 For a VM-only Wi-Fi fixture, add --wifi-hwsim to image_boot.py with
 an --android-vm kernel. It can coexist with --audio-loopback. First-stage
 init must load ccm and the mac80211 dependencies before starting the

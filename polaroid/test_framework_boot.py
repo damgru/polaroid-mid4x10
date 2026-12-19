@@ -31,6 +31,26 @@ class FrameworkBootTest(unittest.TestCase):
             with self.assertRaises(ValueError):
                 check_framework_boot(CONSOLE, log)
 
+    def test_start_apps(self):
+        main = b"01-01 01:02:09.456 1000 680 680 V SystemServerTiming: "
+        worker = b"01-01 01:02:09.456 1000 680 731 I "
+        stages = (b"OnBootPhase_550", b"MakeConnectivityServiceReady", b"OnBootPhase_600",
+                  b"StartNetworkStack", b"startHomeOnAllDisplays", b"ActivityManagerStartApps",
+                  b"componentAlias")
+        lines = [main + name + b" took to complete: 2ms\n" for name in stages]
+        for pid, proc in ((b"1234", b"com.android.systemui"), (b"1461", b"com.android.networkstack.process")):
+            lines += [worker + b"am_proc_start: [0," + pid + b",1001," + proc + b",bound-service,{}]\n",
+                      worker + b"am_proc_bound: [0," + pid + b"," + proc + b"]\n"]
+        log = LOG + b"".join(lines)
+        check_framework_boot(CONSOLE, log, start_apps=True)
+        for line in lines:
+            with self.assertRaises(ValueError):
+                check_framework_boot(CONSOLE, log.replace(line, b""), start_apps=True)
+        for bad in (log.replace(b"1234,com", b"1235,com"), log + b"synchronizeKernelRCU failed: -97",
+                    log.replace(b"680 731", b"681 731"), LOG + b"".join(reversed(lines))):
+            with self.assertRaises(ValueError):
+                check_framework_boot(CONSOLE, bad, start_apps=True)
+
     def test_wifi_services(self):
         console = CONSOLE + CONSOLE.splitlines(keepends=True)[-1].replace(
             b"health.IHealth", b"wifi.supplicant.ISupplicant")
