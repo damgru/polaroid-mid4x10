@@ -30,6 +30,7 @@ EXPECTED = {
 NETWORK = {"com.android.bt", "android.hardware.bluetooth-service.default",
            "com.android.tethering", "com.android.wifi", "netd", "wpa_supplicant"}
 SENSORS = {"android.hardware.sensors-service.mid4x10"}
+HEALTH = {"android.hardware.health-service.example"}
 AUDIO = {"com.android.hardware.audio", "audio_effects_config.xml"}
 
 GRAPHICS = {
@@ -59,6 +60,8 @@ def check(output, *, graphics=False):
     if missing:
         raise SystemExit(f"Missing network modules: {sorted(missing)}")
     packages = set(values.get("PRODUCT_PACKAGES", "").split())
+    if not HEALTH <= packages:
+        raise SystemExit("Missing AOSP Health AIDL service")
     if not SENSORS <= packages or "com.android.hardware.sensors" in packages:
         raise SystemExit("Expected the board accelerometer service without the example sensors APEX")
     if graphics:

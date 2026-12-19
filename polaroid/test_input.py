@@ -108,3 +108,35 @@ class MotionServiceTest(unittest.TestCase):
                          {("/sys" + prefix + "*", attr, "0600", "system", "system") for attr in attrs})
         contexts = (board / "sepolicy/vendor/genfs_contexts").read_text()
         self.assertIn("genfscon sysfs " + prefix + " u:object_r:vendor_mid4x10_accel:s0", contexts)
+
+
+class PowerMonitorTest(unittest.TestCase):
+    @unittest.skipUnless(BOARD and STOCK, "set INPUT_DTB and STOCK_DTB")
+    def test_pmic_and_curve(self):
+        pmic = "/i2c@20072000/pmic@34"
+        old = "/i2c@20072000/axp192@34/axp192-battery"
+        self.assertEqual(string(BOARD, "/power-monitor", "compatible"), "polaroid,mid4x10-power")
+        self.assertEqual(cells(BOARD, "/power-monitor", "pmic"), cells(BOARD, pmic, "phandle"))
+        for node in ("/power-monitor", pmic, "/i2c@20072000"):
+            self.assertEqual(string(BOARD, node, "status"), "disabled")
+        driver = (Path(__file__).parent / "kernel/axp192/power.h").read_text()
+        for name, key in (("voltage", "init-ocv-vol-table"), ("percent", "init-ocv-reg-table")):
+            table = re.search(rf"{name}\[\] = {{([^}}]+)}}", driver).group(1)
+            self.assertEqual(list(map(int, re.findall(r"\d+", table))), cells(STOCK, old, key))
+
+    @unittest.skipUnless(PRODUCT, "set INPUT_PRODUCT to the AOSP mid4x10 product output")
+    def test_health_service(self):
+        from xml.etree import ElementTree
+        root = Path(PRODUCT).resolve().parents[3]
+        hal = root / "hardware/interfaces/health/aidl/default"
+        name = "android.hardware.health-service.example"
+        board = Path(__file__).parent / "android/mid4x10"
+        self.assertIn("device/polaroid/mid4x10/health.mk", (board / "polaroid_mid4x10.mk").read_text())
+        self.assertIn("PRODUCT_PACKAGES += " + name, (board / "health.mk").read_text())
+        self.assertIn(f'name: "{name}"', (hal / "Android.bp").read_text())
+        self.assertIn(f"service vendor.health-default /vendor/bin/hw/{name}", (hal / (name + ".rc")).read_text())
+        xml = ElementTree.parse(hal / (name + ".xml"))
+        self.assertEqual(xml.findtext("hal/version"), "5")
+        self.assertEqual(xml.findtext("hal/fqname"), "IHealth/default")
+        self.assertIn("genfscon sysfs /devices/platform/power-monitor/power_supply u:object_r:sysfs_batteryinfo:s0",
+                      (board / "sepolicy/vendor/genfs_contexts").read_text())

@@ -743,3 +743,45 @@ Device indices in the probe are specific to the isolated guest. The
 Android Sensors HAL must discover the device and trigger by name.
 Physical voltages, button presses, sensor calibration, wake and automatic
 rotation under Android 17 remain untested.
+
+### AXP192 battery and input monitor
+
+The SD input profile also builds `axp192/mid4x10_power.ko`. Its disabled
+`power-monitor` node points at the same AXP192 MFD as the radio outputs.
+The monitor only reads the existing regmap. It never sets charge current,
+voltage, ADC enables or power rails. The MFD has its own probe and IRQ
+handling. Keep I2C0, the PMIC and monitor disabled until that sequence
+has been reviewed on this board.
+
+The [AXP192 register manual](https://datasheet4u.com/pdf/966243/AXP192.pdf)
+defines presence and usable-input flags separately in REG00H, battery
+presence and active charging in REG01H, and ADC enables in REG82H. Battery
+voltage uses 12 bits at 0x78 and 1100 µV per count. Net current subtracts
+the 13-bit discharge reading at 0x7c from the 13-bit charge reading at
+0x7a and scales by 500 µA. Missing channels return ENODATA. An idle charger
+alone cannot prove a full battery. The monitor polls connection and charge
+state every five seconds while awake and sends power_supply changes.
+No physical wake-on-insertion or charging control has been validated.
+
+A stock Android 5.1.1 sample reported both AC and USB online, 4.127 V,
++434 mA and 88%. The board's 16-point open-circuit curve yields 97% at
+that terminal voltage. Load, charging and cell age affect the estimate.
+Record relaxed and loaded readings across a cycle before relying on it.
+Do not infer battery temperature from the PMIC die or convert the stock
+zero temperature report into a working thermal sensor.
+
+Build the simulation separately after the SD input build.
+
+~~~sh
+make -C "$MMU_SRC" O="$INPUT_BUILD" ARCH=arm LLVM=1 \
+    M="$PWD/polaroid/kernel/axp192" MO="$INPUT_BUILD/axp192" MID4X10_TEST=1 modules
+python3 -B polaroid/ram/bionic_smoke.py "$AOSP" "$INPUT_BUILD/arch/arm/boot/zImage" \
+    --product "$PROD" --first-stage --input "$INPUT_BUILD" --power
+~~~
+
+Only QEMU virt can start the simulated monitor. The ARM32 Bionic probe
+reads Linux power_supply sysfs files during charge, discharge, inactive
+charging, battery removal, disabled ADC, read failure and recovery.
+The simulated regmap counts attempted writes. The AOSP Health AIDL V5
+service is selected in the product and its sysfs paths are labelled for
+SELinux. This probe does not run Health or BatteryService.

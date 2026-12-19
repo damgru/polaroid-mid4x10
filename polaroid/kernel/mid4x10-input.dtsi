@@ -2,6 +2,12 @@
 #include <dt-bindings/input/input.h>
 
 / {
+	power-monitor {
+		compatible = "polaroid,mid4x10-power";
+		pmic = <&axp192>;
+		status = "disabled";
+	};
+
 	// Stock ADC reference. No regulator GPIO or PMIC programming.
 	adc_ref: regulator-adc-ref {
 		compatible = "regulator-fixed";

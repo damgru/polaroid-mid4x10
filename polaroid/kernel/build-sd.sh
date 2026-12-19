@@ -125,6 +125,8 @@ if $network; then
     test -s "$out/drivers/bluetooth/hci_vhci.ko"
 fi
 if $inputs; then
+    test -s "$out/axp192/mid4x10_power.ko"
+    [[ $(fdtget "$tree" /power-monitor status) == disabled ]]
     for node in saradc@2006c000 i2c@2005a000; do
         [[ $(fdtget "$tree" "/$node" status) == okay ]]
     done

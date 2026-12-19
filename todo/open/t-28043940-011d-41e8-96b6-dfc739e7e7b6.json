@@ -1,0 +1,17 @@
+{
+  "tadu": 2,
+  "id": "t-28043940-011d-41e8-96b6-dfc739e7e7b6",
+  "title": "Expose Polaroid AXP192 battery and input readings to Android 17 Health without changing charge settings",
+  "state": "in_progress",
+  "category": "general",
+  "type": "task",
+  "priority": "high",
+  "created": "2026-12-19",
+  "started": "2026-12-19",
+  "assignees": [
+    "agent:codex"
+  ],
+  "notes": [
+    "ARM QEMU and Linux 7.3.9 power_supply pass read-only charge, discharge, absent battery and fault cases. Health V5 product selected. Run BatteryMonitor and Health service, review MFD probe and ADC enables before hardware activation, then calibrate voltage estimate (97% vs stock 88% at 4127 mV under charge) and verify temperature, plug events, suspend and charging on the tablet."
+  ]
+}

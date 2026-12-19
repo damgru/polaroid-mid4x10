@@ -85,6 +85,7 @@ def main():
     parser.add_argument("--radio-gpio", action="store_true", help="test simulated AXP192 outputs")
     parser.add_argument("--sensors", type=Path, help="QEMU only: STK8312 AIDL service probe directory")
     parser.add_argument("--input", type=Path, help="QEMU only: SD input build with simulated ADC and STK8312")
+    parser.add_argument("--power", action="store_true", help="test simulated AXP192 supplies with --input")
     parser.add_argument("--touch", type=Path, help="QEMU only: verified private Silead table")
     parser.add_argument("--display", type=Path, help="QEMU only: VKMS with Polaroid display build")
     parser.add_argument("--dma-heap", action="store_true", help="use SD graphics build and PRIME buffers")
@@ -135,6 +136,10 @@ def main():
     if args.input and (not args.first_stage or args.radio):
         parser.error("--input requires --first-stage without radio probes")
     sources = []
+    if args.power:
+        if not args.input:
+            parser.error("--power requires --input")
+        sources.append("-DPOWER_TEST")
     if args.sensors:
         if not args.input or args.mesa or args.network or args.audio:
             parser.error("--sensors requires --input in a dedicated guest")
@@ -287,6 +292,9 @@ def main():
             extra.append(("system/lib/" + sensor.name, 0o100755, sensor.read_bytes()))
             extra.extend(system_libraries(args.product, dependencies(sensor), {"libc.so", "libdl.so"}))
         if args.input:
+            if args.power:
+                for name in ("mid4x10_power.ko", "mid4x10_power_test.ko"):
+                    extra.append((name, 0o100400, (args.input / "axp192" / name).read_bytes()))
             module = args.input / "input-test/mid4x10_input_test.ko"
             extra.append((module.name, 0o100400, module.read_bytes()))
         log = smoke(args.kernel, True, memory=512, thumb=True, extra=extra,
@@ -341,6 +349,8 @@ def main():
             check_rotation(args.aosp, log)
             markers.extend([b"Sensor AIDL V3 FMQ verified at 20 ms", b"Sensor AIDL V3 FMQ verified at 40 ms"])
         if args.input:
+            if args.power:
+                markers.append(b"AXP192 read-only power_supply verified")
             markers.extend([b"ADC evdev keys and error release verified",
                             b"STK8312 signed XYZ and boottime samples verified"])
         if any((args.input, args.radio_gpio, args.touch, args.display, args.video,

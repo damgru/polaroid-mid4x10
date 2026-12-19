@@ -107,10 +107,75 @@ static int motion(void)
     return 1;
 }
 
+#ifdef POWER_TEST
+#define PARAM "/sys/module/mid4x10_power_test/parameters/"
+#define PS "/sys/class/power_supply/"
+#define EXPECT(path, expected) CHECK(get(path, buf, sizeof(buf)) && !strcmp(buf, expected "\n"))
+
+static int missing(const char *path, int error)
+{
+    char buf[64];
+    int fd = open(path, O_RDONLY);
+    CHECK(fd >= 0);
+    CHECK(read(fd, buf, sizeof(buf)) == -1 && errno == error);
+    return !close(fd);
+}
+
+static int power(void)
+{
+    char buf[256];
+    const char *modules[] = {"/mid4x10_power.ko", "/mid4x10_power_test.ko"};
+    for (unsigned i = 0; i < 2; ++i) {
+        int fd = open(modules[i], O_RDONLY);
+        CHECK(fd >= 0 && !syscall(__NR_finit_module, fd, "", 0));
+        close(fd);
+    }
+    EXPECT(PS "battery/type", "Battery");
+    EXPECT(PS "usb/type", "USB");
+    EXPECT(PS "ac/type", "Mains");
+    EXPECT(PS "battery/technology", "Li-ion");
+    EXPECT(PS "battery/status", "Charging");
+    EXPECT(PS "battery/current_now", "434000");
+    EXPECT(PS "battery/voltage_now", "4127200");
+    EXPECT(PS "battery/capacity", "97");
+    EXPECT(PS "ac/online", "1");
+    EXPECT(PS "usb/online", "1");
+    CHECK(put(PARAM "scenario", "1"));
+    EXPECT(PS "battery/status", "Discharging");
+    EXPECT(PS "battery/current_now", "-511500");
+    EXPECT(PS "battery/voltage_now", "3696000");
+    EXPECT(PS "battery/capacity", "16");
+    EXPECT(PS "ac/online", "0");
+    EXPECT(PS "usb/online", "0");
+    CHECK(put(PARAM "scenario", "2"));
+    EXPECT(PS "battery/status", "Not charging");
+    EXPECT(PS "ac/present", "1");
+    EXPECT(PS "ac/online", "0");
+    EXPECT(PS "usb/online", "1");
+    CHECK(put(PARAM "scenario", "3"));
+    EXPECT(PS "battery/present", "0");
+    CHECK(missing(PS "battery/capacity", ENODATA));
+    CHECK(put(PARAM "scenario", "4"));
+    CHECK(missing(PS "battery/voltage_now", ENODATA));
+    CHECK(missing(PS "battery/current_now", ENODATA));
+    CHECK(put(PARAM "scenario", "5"));
+    CHECK(missing(PS "battery/voltage_now", EIO));
+    CHECK(put(PARAM "scenario", "0"));
+    EXPECT(PS "battery/present", "1");
+    EXPECT(PS "battery/voltage_now", "4127200");
+    EXPECT(PARAM "writes", "0");
+    dprintf(1, "AXP192 read-only power_supply verified\n");
+    return 1;
+}
+#endif
+
 int input_ready(void)
 {
     int fd = open("/mid4x10_input_test.ko", O_RDONLY);
     CHECK(fd >= 0 && !syscall(__NR_finit_module, fd, LADDER, 0));
     close(fd);
+#ifdef POWER_TEST
+    CHECK(power());
+#endif
     return buttons() && motion();
 }
