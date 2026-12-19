@@ -161,6 +161,63 @@ python3 -B polaroid/audit_system.py /private/candidate.img \
   /private/system.img /private/mmcblk0p11.partial
 ```
 
+### Physical RockUSB recovery checks
+
+On the original Android 5.1.1 build the bootloader reboot argument
+selected USB 2207:310d. The USB name database called it Mask ROM but
+rkdeveloptool list identified Loader, with bcdDevice 0100. Check the
+same physical USB port and a single Rockchip target. The device node
+requires read/write USB transactions even for a storage read. A local
+container with only that USB node, no network and no additional
+capabilities successfully ran the tool. ADB fastboot and this Loader
+are distinct modes.
+
+The installed utility is the Pine64 variant reporting version 1.0.0.
+Its read arguments are a logical sector index and a **byte count**.
+Other builds can count sectors instead. Do not copy commands between
+variants. The device test passed. The optional capability query failed
+and subsequent USB requests stalled. Resetting that USB connection alone
+restored communication. Avoid the capability query on this loader.
+No storage write, unlock or replacement loader was requested.
+
+The private samples are 4096 bytes each, named sample-N for decimal
+logical sector N. The full physical eMMC offset is N + 8192 sectors.
+Use only existing samples for repeat checks, especially the damaged
+blocks. Do not read those areas repeatedly on the running tablet.
+
+| Loader sector | Linux sector | Checked content |
+| ---: | ---: | --- |
+| 0 | 8192 | Active Rockchip parameter record and CRC |
+| 81920 | 90112 | Start of boot |
+| 106496 | 114688 | Start of recovery |
+| 606208 | 614400 | System ext4 superblock |
+| 1499816 | 1508008 | libmdnssd candidate range |
+| 1507720 | 1515912 | libpac candidate range |
+| 1540520 | 1548712 | AAC encoder candidate range |
+
+~~~sh
+python3 -B polaroid/check_loader.py "$LOADER_SAMPLES" "$REFERENCES" \
+    /private/final/system.incomplete
+~~~
+
+The three boot records matched their private captures. The system
+header matched outside mount time, mount count, last mount directory
+and lifetime KiB written. Both superblocks had EXT4_ERROR_FS set.
+The three library blocks each returned four marked sectors at the
+expected offsets. Their other halves matched. These are still
+provisional repairs. The checks cannot establish write reliability,
+automatic recovery after a failed flash or a working MaskROM path.
+
+The Loader reset command returned to USB 2207:0011 and stock ADB.
+This did not immediately restore a working Android session. Normal
+startup stalled on eMMC command timeouts (-110). The first failing
+read spanned Linux sectors 1245520 through 1246031, including the
+known unreadable WebView range 1245604 through 1245607. Further
+errors included sector 1551560 in the MPEG4 encoder and 4957400 in
+userdata. The latter is outside system. Do not treat ADB enumeration
+or an unchanged build fingerprint as evidence of a complete boot.
+Preserve the private archives and avoid bulk reads and eMMC flashing.
+
 ### Offline boot-region recovery
 
 Use only private, previously captured regular files. Keep the original

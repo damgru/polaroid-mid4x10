@@ -1,0 +1,17 @@
+{
+  "tadu": 2,
+  "id": "t-43c5f1bb-b591-47c1-8ad6-b1eacafdbdf1",
+  "title": "Verify Rockchip Loader entry, recovery offsets and normal return on the Polaroid",
+  "state": "in_progress",
+  "category": "general",
+  "type": "task",
+  "priority": "high",
+  "created": "2026-12-19",
+  "started": "2026-12-19",
+  "assignees": [
+    "agent:codex"
+  ],
+  "notes": [
+    "Loader tested, 7 x 4 KiB samples compared without writing. USB returned to stock ADB but eMMC requests timed out during Android startup, including sector 4957400 on userdata. Monitor normal boot before declaring recovery."
+  ]
+}
