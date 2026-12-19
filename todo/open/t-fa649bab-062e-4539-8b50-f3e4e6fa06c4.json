@@ -1,0 +1,14 @@
+{
+  "tadu": 2,
+  "id": "t-fa649bab-062e-4539-8b50-f3e4e6fa06c4",
+  "title": "Enable RK3126 clock and reset controller in ARM kernel",
+  "state": "in_progress",
+  "category": "general",
+  "type": "task",
+  "priority": "high",
+  "created": "2026-12-20",
+  "started": "2026-12-20",
+  "assignees": [
+    "agent:codex"
+  ]
+}

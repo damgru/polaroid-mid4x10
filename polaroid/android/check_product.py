@@ -122,10 +122,11 @@ def check(output, *, graphics=False, full=False, vm=False):
             raise SystemExit(f"{key}: expected {expected}, got {values.get(key)}")
     if values.get("PRODUCT_USE_DYNAMIC_PARTITIONS") not in ("", "false"):
         raise SystemExit("Unexpected dynamic partition configuration")
-    timeouts = [(source, prop) for source in PROP_VARS for prop in values.get(source, "").split()
-                if prop.partition("=")[0].rstrip("?") == "ro.hw_timeout_multiplier"]
-    if timeouts != ([("PRODUCT_SYSTEM_PROPERTIES", "ro.hw_timeout_multiplier=50")] if vm else []):
-        raise SystemExit("Expected ro.hw_timeout_multiplier=50 only on the VM system partition")
+    for name, value in (("ro.hw_timeout_multiplier", "50"), ("service.sf.prime_shader_cache", "0")):
+        settings = [(source, prop) for source in PROP_VARS for prop in values.get(source, "").split()
+                    if prop.partition("=")[0].rstrip("?") == name]
+        if settings != ([("PRODUCT_SYSTEM_PROPERTIES", f"{name}={value}")] if vm else []):
+            raise SystemExit(f"Expected {name}={value} only on the VM system partition")
     properties = values.get("PRODUCT_VENDOR_PROPERTIES", "").split()
     required = {"ro.zygote": "zygote32", "ro.config.low_ram": "true"}
     missing = AUDIO.difference(values.get("PRODUCT_PACKAGES", "").split())

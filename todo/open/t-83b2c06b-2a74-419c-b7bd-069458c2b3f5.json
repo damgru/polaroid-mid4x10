@@ -1,0 +1,14 @@
+{
+  "tadu": 2,
+  "id": "t-83b2c06b-2a74-419c-b7bd-069458c2b3f5",
+  "title": "Prevent Launcher3 OSEManager crash during home startup",
+  "state": "in_progress",
+  "category": "general",
+  "type": "task",
+  "priority": "high",
+  "created": "2026-12-20",
+  "started": "2026-12-20",
+  "assignees": [
+    "agent:codex"
+  ]
+}

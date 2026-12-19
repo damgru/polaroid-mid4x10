@@ -9,3 +9,6 @@ PRODUCT_PACKAGES_DEBUG += \
 
 # Match non-native Cuttlefish's wait budget for services such as netd.
 PRODUCT_SYSTEM_PROPERTIES += ro.hw_timeout_multiplier=50
+
+# Avoid blocking SystemUI on software shader compilation under ARM emulation.
+PRODUCT_SYSTEM_PROPERTIES += service.sf.prime_shader_cache=0

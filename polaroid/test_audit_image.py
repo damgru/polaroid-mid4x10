@@ -154,6 +154,9 @@ service vendor.power-default /vendor/bin/hw/android.hardware.power-service.examp
         with self.assertRaisesRegex(ValueError, "timeout"):
             audit_variant(self.disk(), "vm")
         prop.write_bytes(b"ro.hw_timeout_multiplier=50\n")
+        with self.assertRaisesRegex(ValueError, "shader cache"):
+            audit_variant(self.disk(), "vm")
+        prop.write_bytes(b"ro.hw_timeout_multiplier=50\nservice.sf.prime_shader_cache=0\n")
         with self.assertRaisesRegex(ValueError, "fstab.mid4x10"):
             audit_variant(self.disk(), "vm")
         fstab.write_bytes((BOARD_DIR / "fstab.mid4x10.vm").read_bytes())
@@ -167,6 +170,9 @@ service vendor.power-default /vendor/bin/hw/android.hardware.power-service.examp
         audit_variant(self.disk(), "vm")
         extra = self.put("system/product/etc/build.prop", b"ro.hw_timeout_multiplier=1\n")
         with self.assertRaisesRegex(ValueError, "timeout"):
+            audit_variant(self.disk(), "vm")
+        extra.write_bytes(b"service.sf.prime_shader_cache=0\n")
+        with self.assertRaisesRegex(ValueError, "shader cache"):
             audit_variant(self.disk(), "vm")
         extra.unlink()
         self.put("system/product/apex/com.android.hardware.gatekeeper.nonsecure.capex")

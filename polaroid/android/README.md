@@ -876,10 +876,14 @@ result does not rule out a similar wait.
 python3 -B polaroid/check_anr.py "$TRACE" --mesa "$MESA_VM_BUILD/mesa/src/gallium/targets/dri/libgallium_dri.so"
 ```
 
-Compare a VM with service.sf.prime_shader_cache=0 (as in Cuttlefish
-shared/graphics/device_vendor.mk) against normal eager priming. Check for
-SystemUI startup completion, animation exit, user unlock and launcher focus
-separately. Avoid increasing timeouts to hide ANRs.
+The VM sets service.sf.prime_shader_cache=0 as in Cuttlefish
+shared/graphics/device_vendor.mk. The tablet retains the platform default.
+With this setting on the private ARM image SystemUI received GPU priority
+12546 and completed StartServices in 258912 ms. The animation exited with
+status 0 and init handled sys.boot_completed=1. The strict graphics check
+still rejected card0 access denials. WindowManager reported no focused
+window and Launcher3 crashed in OSEManager while querying widget providers.
+Boot completion alone cannot establish that the launcher works.
 
 For Android 17 minigbm the original Mapper5 getReservedRegion collected
 the address and size but returned success without assigning the outputs.

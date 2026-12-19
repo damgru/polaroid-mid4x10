@@ -37,12 +37,15 @@ class ProductTest(unittest.TestCase):
     def test_reference_services_are_vm_debug_only(self):
         debug = " ".join(sorted(VM_HAL))
         values = dict(self.values, TARGET_PRODUCT=VM_PRODUCT, PRODUCT_PACKAGES_DEBUG=debug,
-                      PRODUCT_SYSTEM_PROPERTIES="ro.hw_timeout_multiplier=50")
+                      PRODUCT_SYSTEM_PROPERTIES="ro.hw_timeout_multiplier=50 service.sf.prime_shader_cache=0")
         data = "\n".join(f"{key}='{value}'" for key, value in values.items())
         check(data, vm=True)
         for replacement in ("", "ro.hw_timeout_multiplier=1", "ro.hw_timeout_multiplier?=50"):
             with self.assertRaisesRegex(SystemExit, "hw_timeout_multiplier"):
                 check(data.replace("ro.hw_timeout_multiplier=50", replacement), vm=True)
+        for replacement in ("", "service.sf.prime_shader_cache=1", "service.sf.prime_shader_cache?=0"):
+            with self.assertRaisesRegex(SystemExit, "prime_shader_cache"):
+                check(data.replace("service.sf.prime_shader_cache=0", replacement), vm=True)
         for module in VM_HAL:
             with self.assertRaises(SystemExit):
                 check(data.replace(module, ""), vm=True)
@@ -50,6 +53,11 @@ class ProductTest(unittest.TestCase):
                 self.verify(PRODUCT_PACKAGES_DEBUG=module)
             with self.assertRaises(SystemExit):
                 self.verify(PRODUCT_PACKAGES=self.values["PRODUCT_PACKAGES"] + " " + module)
+
+    def test_device_preserves_shader_cache_default(self):
+        for key in ("SYSTEM", "VENDOR", "PRODUCT", "ODM", "SYSTEM_EXT"):
+            with self.subTest(key=key), self.assertRaisesRegex(SystemExit, "prime_shader_cache"):
+                self.verify(**{f"PRODUCT_{key}_PROPERTIES": "service.sf.prime_shader_cache=0"})
 
     def test_device_preserves_default_timeouts(self):
         for key in ("SYSTEM", "VENDOR", "PRODUCT", "ODM", "SYSTEM_EXT"):
@@ -115,7 +123,7 @@ show:
         data = "\n".join(f"{key}='{value}'" for key, value in values.items())
         check(data, full=True)
         vm = dict(values, TARGET_PRODUCT=VM_PRODUCT, PRODUCT_PACKAGES_DEBUG=" ".join(VM_HAL),
-                  PRODUCT_SYSTEM_PROPERTIES="ro.hw_timeout_multiplier=50",
+                  PRODUCT_SYSTEM_PROPERTIES="ro.hw_timeout_multiplier=50 service.sf.prime_shader_cache=0",
                   BOARD_VENDOR_SEPOLICY_DIRS=values["BOARD_VENDOR_SEPOLICY_DIRS"] + " device/polaroid/mid4x10/sepolicy/vm",
                   SYSTEM_EXT_PRIVATE_SEPOLICY_DIRS="device/polaroid/mid4x10/sepolicy/vm_system_ext")
         tablet_rule = "fstab.mid4x10:system/etc/fstab.mid4x10"

@@ -92,6 +92,7 @@ def audit_variant(fs, variant):
     expected = {f"/system/vendor/apex/{name}.apex" for name in VM_HAL} if vm else set()
     found = set()
     timeouts = []
+    priming = []
     for root in ("/system", "/system/product", "/system/system_ext", "/system/vendor", "/system/vendor/odm"):
         for path in ("/build.prop", "/etc/build.prop"):
             props = root + path
@@ -101,6 +102,8 @@ def audit_variant(fs, variant):
                 key, sep, value = line.partition(b"=")
                 if sep and key.strip() == b"ro.hw_timeout_multiplier":
                     timeouts.append((props, value.strip()))
+                if sep and key.strip() == b"service.sf.prime_shader_cache":
+                    priming.append((props, value.strip()))
         directory = root + "/apex"
         entries = fs.read("ls -p", directory)
         if not entries:
@@ -117,6 +120,8 @@ def audit_variant(fs, variant):
                 found.add(path)
     require(found == expected, f"unexpected VM reference HALs for {variant}")
     require(timeouts == ([("/system/build.prop", b"50")] if vm else []), f"unexpected timeout setting for {variant}")
+    require(priming == ([("/system/build.prop", b"0")] if vm else []),
+            f"unexpected shader cache setting for {variant}")
     audit_fstab(fs, variant)
     if vm:
         rules = fs.contents("/system/vendor/etc/selinux/vendor_sepolicy.cil").splitlines()
