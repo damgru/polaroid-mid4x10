@@ -2554,3 +2554,27 @@ firmware reload and sensor streaming. The packed diagnostic image
 occupied 10354688 of 12582912 bytes. This checks local memory access
 and kernel counters. Full crash reporting and physical boot remain
 untested.
+
+
+### Verify ARM APEX APK preoptimization in the VM
+
+Use two fresh data volumes and matching Android 17 CP2A builds. Keep
+the system images, logs and derived files private. Supply only nonempty
+logcat segments from a single guest per group, oldest first.
+
+```sh
+python3 -B polaroid/check_preopt.py --before "$BASE_EARLY" "$BASE_LAST" --after "$OPT_LOG"
+python3 -B polaroid/check_framework_boot.py "$OPT_CONSOLE" "$OPT_LOG" --preopt
+```
+
+The comparison pins 21 code-bearing APKs from APEX modules, one resource
+APK and 75 system APKs. It checks matching package lists, ART selections,
+ARM verify settings and zero fresh dex2oat calls in the candidate. A
+SKIPPED line alone does not establish reuse. The default framework
+checker still requires actual verification for a first-boot batch.
+Use --preopt only with the matching 97-package VM profile.
+
+Two QEMU boots reported 534115 and 97005 ms for UpdatePackagesIfNeeded.
+The narrower ART interval from batch start to last result was 532.318
+and 96.395 seconds respectively. Host load varied and both guests logged
+RCU stalls. These are individual observations, not a whole-boot benchmark.

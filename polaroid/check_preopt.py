@@ -1,0 +1,187 @@
+#!/usr/bin/env python3
+"""Compare two ARMv7 first-boot logcat streams for this 21-APK VM profile."""
+import argparse
+import datetime
+import json
+from pathlib import Path
+import re
+import sys
+
+# Package -> full versioned APEX pathname. Pin identity independently of audit input.
+TARGETS = {
+    "android.ext.services": "/apex/com.android.extservices/priv-app/ExtServices-sminus@CP2A.260605.016/ExtServices-sminus.apk",
+    "com.android.adservices.api": "/apex/com.android.adservices/priv-app/AdServicesApk@CP2A.260605.016/AdServicesApk.apk",
+    "com.android.appsearch.apk": "/apex/com.android.appsearch/priv-app/com.android.appsearch.apk@CP2A.260605.016/com.android.appsearch.apk.apk",
+    "com.android.bluetooth": "/apex/com.android.bt/app/Bluetooth@CP2A.260605.016/Bluetooth.apk",
+    "com.android.connectivity.resources": "/apex/com.android.tethering/priv-app/ServiceConnectivityResources@CP2A.260605.016/ServiceConnectivityResources.apk",
+    "com.android.devicelockcontroller": "/apex/com.android.devicelock/priv-app/DeviceLockController@CP2A.260605.016/DeviceLockController.apk",
+    "com.android.federatedcompute.services": "/apex/com.android.ondevicepersonalization/app/FederatedCompute@CP2A.260605.016/FederatedCompute.apk",
+    "com.android.health.connect.backuprestore": "/apex/com.android.healthfitness/app/HealthConnectBackupRestore@CP2A.260605.016/HealthConnectBackupRestore.apk",
+    "com.android.healthconnect.controller": "/apex/com.android.healthfitness/priv-app/HealthConnectController@CP2A.260605.016/HealthConnectController.apk",
+    "com.android.hotspot2.osulogin": "/apex/com.android.wifi/app/OsuLogin@CP2A.260605.016/OsuLogin.apk",
+    "com.android.networkstack.tethering": "/apex/com.android.tethering/priv-app/TetheringNext@CP2A.260605.016/TetheringNext.apk",
+    "com.android.nfc": "/apex/com.android.nfcservices/priv-app/NfcNciApex@CP2A.260605.016/NfcNciApex.apk",
+    "com.android.ondevicepersonalization.services": "/apex/com.android.ondevicepersonalization/priv-app/OnDevicePersonalization@CP2A.260605.016/OnDevicePersonalization.apk",
+    "com.android.permissioncontroller": "/apex/com.android.permission/priv-app/PermissionController@CP2A.260605.016/PermissionController.apk",
+    "com.android.photopicker": "/apex/com.android.mediaprovider/priv-app/Photopicker@CP2A.260605.016/Photopicker.apk",
+    "com.android.providers.media.module": "/apex/com.android.mediaprovider/priv-app/MediaProvider@CP2A.260605.016/MediaProvider.apk",
+    "com.android.rkpdapp": "/apex/com.android.rkpd/priv-app/rkpdapp@CP2A.260605.016/rkpdapp.apk",
+    "com.android.safetycenter.resources": "/apex/com.android.permission/priv-app/SafetyCenterResources@CP2A.260605.016/SafetyCenterResources.apk",
+    "com.android.sdksandbox": "/apex/com.android.adservices/app/SdkSandbox@CP2A.260605.016/SdkSandbox.apk",
+    "com.android.server.telecomui": "/apex/com.android.telephonycore/priv-app/TelecomUi@CP2A.260605.016/TelecomUi.apk",
+    "com.android.webapp.service": "/apex/com.android.webapp/priv-app/WebAppService@CP2A.260605.016/WebAppService.apk",
+    "com.android.wifi.dialog": "/apex/com.android.wifi/app/WifiDialog@CP2A.260605.016/WifiDialog.apk",
+}
+NO_CODE = TARGETS.pop("com.android.safetycenter.resources")
+PATHS = set(TARGETS.values())
+PREFIX = "/system/framework/oat/arm/"
+LINE = re.compile(
+    r"^(?P<ts>\d\d-\d\d \d\d:\d\d:\d\d\.\d{3,6})\s+"
+    r"(?:\S+\s+)?(?P<pid>\d+)\s+\d+\s+[ID]\s+"
+    r"(?P<tag>PackageManager|ArtService|artd)\s*:\s+(?P<body>.*)$"
+)
+RESULT = re.compile(
+    r"Dexopt result: \[packageName = ([\w.]+)\] DexContainerFileDexoptResult\{"
+    r"dexContainerFile=([^,]+), primaryAbi=true, abi=armeabi-v7a, "
+    r"actualCompilerFilter=verify, status=(SKIPPED|PERFORMED), "
+    r"dex2oatWallTimeMillis=(\d+), dex2oatCpuTimeMillis=(\d+), "
+    r"sizeBytes=(\d+), sizeBeforeBytes=(\d+), extendedStatusFlags=\[([^\]]*)\]\}"
+)
+
+
+def encoded(path):
+    return path[1:].replace("/", "@") + "@classes"
+
+
+def selected(path):
+    return ("GetBestInfo: odex next to the dex file (" + PREFIX + encoded(path)
+            + ".odex) is kOatUpToDate with filter 'verify' executable 'false'")
+
+
+def check(ok, reason):
+    if not ok:
+        raise ValueError(reason)
+
+
+def audit(lines, candidate):
+    check(len(PATHS) == len(TARGETS) == 21, "invalid target table")
+    start = batch = last = None
+    results = {}
+    art_pid = None
+    proof_time = {}
+    seen = set()
+    started = set()
+    names = {path: name for name, path in TARGETS.items()}
+    codes = {encoded(path): path for path in PATHS}
+    wall = 0
+    for i, line in enumerate(lines, 1):
+        m = LINE.fullmatch(line.rstrip("\r\n"))
+        if not m:
+            continue
+        tag, body, pid = m.group("tag", "body", "pid")
+        reason = "line %d: " % i
+        if tag == "PackageManager" and body.startswith("Starting boot dexopt"):
+            check(start is None and body == "Starting boot dexopt for reason first-boot",
+                  reason + "not a single first boot")
+            start = m["ts"]
+            server = pid
+        elif tag == "ArtService" and body.startswith("Dexopting "):
+            check(start and not batch and pid == server and
+                  body == "Dexopting 97 packages with reason=first-boot",
+                  reason + "unexpected or repeated ART batch")
+            batch = m["ts"]
+        elif tag == "artd" and body.startswith("GetBestInfo: "):
+            if "apex@" not in body and "/apex/" not in body:
+                continue
+            if NO_CODE in body or encoded(NO_CODE) in body:
+                continue
+            target = next((p for code, p in codes.items() if code in body or p in body), None)
+            if not target:
+                continue
+            expected = selected(target) if candidate else (
+                "GetBestInfo: " + target + " has no usable artifacts")
+            check(batch and body == expected and target not in results,
+                  reason + "unexpected GetBestInfo for " + names[target])
+            art_pid = art_pid or pid
+            check(art_pid == pid and target not in seen and m["ts"] >= batch,
+                  reason + "mixed ART process, duplicate or stale GetBestInfo")
+            proof_time[target] = m["ts"]
+            seen.add(target)
+        elif tag == "artd" and body.startswith("Running dex2oat:"):
+            args = body.split()
+            paths = [arg.split("=", 1)[1] for arg in args if arg.startswith("--zip-location=")]
+            check(not candidate and len(paths) == 1 and paths[0] in seen - started
+                  and paths[0] not in results and "--compiler-filter=verify" in args
+                  and "--instruction-set=arm" in args and "--compilation-reason=first-boot" in args,
+                  reason + "unexpected dex2oat invocation")
+            check(art_pid == pid and proof_time[paths[0]] <= m["ts"],
+                  reason + "mixed ART process or stale dex2oat")
+            proof_time[paths[0]] = m["ts"]
+            started.add(paths[0])
+        elif tag == "ArtService" and body.startswith("Dexopt result:"):
+            row = RESULT.fullmatch(body)
+            check(batch and server == pid and row, reason + "invalid ART result or boot scope")
+            pkg, path, status, ms, cpu, size, before, flags = row.groups()
+            check(path not in results and pkg not in results.values(), reason + "duplicate result")
+            if path in PATHS:
+                check(pkg == names[path] and not flags and path in seen and proof_time[path] <= m["ts"],
+                      reason + "missing matching ART evidence for " + names[path])
+                if not candidate:
+                    check(path in started and status == "PERFORMED" and int(ms) > 0
+                          and int(size) > 0 and before == "0", reason + "missing fresh dexopt")
+                    wall += int(ms)
+            elif path == NO_CODE:
+                check(pkg == "com.android.safetycenter.resources"
+                      and flags == "EXTENDED_SKIPPED_NO_DEX_CODE", reason + "invalid resource APK")
+            else:
+                check(path.startswith("/system/") and not flags and pkg not in TARGETS,
+                      reason + "unexpected profile")
+            if candidate or path not in PATHS:
+                check(status == "SKIPPED" and ms == cpu == size == before == "0",
+                      reason + "not a zero-cost SKIPPED result")
+            results[path] = pkg
+            last = m["ts"]
+    check(batch and last, "first-boot batch missing")
+    check(seen == PATHS and PATHS <= results.keys() and NO_CODE in results
+          and len(results) == 97, "incomplete batch: %d/97 results, %d/21 ART paths" %
+          (len(results), len(seen)))
+    def stamp(v):
+        return datetime.datetime.strptime("2000-" + v, "%Y-%m-%d %H:%M:%S.%f")
+    elapsed = (stamp(last) - stamp(batch)).total_seconds()
+    check(stamp(start) <= stamp(batch) and 0 <= elapsed < 86400, "invalid timestamps")
+    return results, {"apk_performed": len(started), "apk_from_system": 21 if candidate else 0,
+                     "dex2oat_wall_sum_ms": wall, "batch_to_last_result_s": round(elapsed, 6)}
+
+
+def stream(files):
+    for path in files:
+        with path.open(encoding="utf-8", errors="replace") as data:
+            yield from data
+
+
+def main():
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("--before", nargs="+", required=True, type=Path, help="oldest first")
+    parser.add_argument("--after", nargs="+", type=Path, help="oldest first")
+    args = parser.parse_args()
+    try:
+        index, before = audit(stream(args.before), False)
+        report = {"result": "BASELINE_ONLY", "before": before}
+        if args.after:
+            other, after = audit(stream(args.after), True)
+            check(index == other, "package lists differ")
+            report.update(result="PASS", after=after,
+                          batch_seconds_difference=round(before["batch_to_last_result_s"]
+                                                    - after["batch_to_last_result_s"], 6))
+    except OSError:
+        print("FAIL: unable to read private log", file=sys.stderr)
+        return 1
+    except ValueError as error:
+        print("FAIL:", error, file=sys.stderr)
+        return 1
+    print(json.dumps(report, indent=2))
+    return 0
+
+
+if __name__ == "__main__":
+    sys.exit(main())

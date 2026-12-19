@@ -1,0 +1,14 @@
+{
+  "tadu": 2,
+  "id": "t-1b865431-e16c-4838-b5b8-82082bdf132e",
+  "title": "Preopt Android APEX APKs for ARM VM first boot and verify ART reuse",
+  "state": "in_progress",
+  "category": "general",
+  "type": "task",
+  "priority": "high",
+  "created": "2026-12-20",
+  "started": "2026-12-20",
+  "assignees": [
+    "agent:codex"
+  ]
+}

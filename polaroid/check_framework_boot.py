@@ -15,7 +15,7 @@ def service_pid(console, name):
     return starts[0]
 
 
-def package_batch(log, result, main, count, vm_timings=False):
+def package_batch(log, result, main, count, vm_timings=False, preopt=False):
     """Check all primary ARMv7 containers between ART start and framework handoff."""
     finish = re.search(main + rb"UpdatePackagesIfNeeded took to complete: (\d+)ms\b", log, re.MULTILINE)
     require(finish, "package update did not return")
@@ -38,7 +38,10 @@ def package_batch(log, result, main, count, vm_timings=False):
         files[path] = status
     require(len(packages) == count, "incomplete first-boot package list")
     performed = sum(b"PERFORMED" in files.values() for files in packages.values())
-    require(performed > 0, "no package verification performed in this batch")
+    if preopt:
+        require(performed == 0, "unexpected verification in preoptimized batch")
+    else:
+        require(performed > 0, "no package verification performed in this batch")
     after = log[finish.end():]
     for stage in (b"UpdateMetricsIfNeeded", b"PerformFstrimIfNeeded"):
         timing = re.search(main + stage + rb" took to complete: \d+ms\b", after, re.MULTILINE)
@@ -57,8 +60,8 @@ def package_batch(log, result, main, count, vm_timings=False):
 
 
 def check_framework_boot(console, logcat, *, first_boot=False, complete_batch=False, vm_timings=False,
-                         wifi_services=False, start_apps=False):
-    complete_batch = complete_batch or vm_timings
+                         wifi_services=False, start_apps=False, preopt=False):
+    complete_batch = complete_batch or vm_timings or preopt
     first_boot = first_boot or complete_batch
     summary = None
     require(console.count(b"Kernel command line:") == 1, "expected one boot")
@@ -99,13 +102,17 @@ def check_framework_boot(console, logcat, *, first_boot=False, complete_batch=Fa
         require(start, "missing first-boot dexopt batch")
         # ART reports per-container results on system_server worker threads.
         result = prefix + rb"1000 +" + server + rb" +[1-9]\d* I ArtService: Dexopt result: "
-        require(re.search(result + rb"\[packageName = [\w.]+\] DexContainerFileDexoptResult\{"
-                          rb"[^\n]*?, primaryAbi=true, abi=armeabi-v7a, actualCompilerFilter=verify, "
-                          rb"status=PERFORMED, dex2oatWallTimeMillis=[1-9]\d*,",
-                          logcat[offset + start.end():], re.MULTILINE),
-                "missing completed ARMv7 package verification")
+        if preopt:
+            from check_preopt import audit
+            audit(logcat.decode(errors="replace").splitlines(), candidate=True)
+        else:
+            require(re.search(result + rb"\[packageName = [\w.]+\] DexContainerFileDexoptResult\{"
+                              rb"[^\n]*?, primaryAbi=true, abi=armeabi-v7a, actualCompilerFilter=verify, "
+                              rb"status=PERFORMED, dex2oatWallTimeMillis=[1-9]\d*,",
+                              logcat[offset + start.end():], re.MULTILINE),
+                    "missing completed ARMv7 package verification")
         if complete_batch:
-            summary = package_batch(logcat[offset + start.end():], result, main, int(start[1]), vm_timings)
+            summary = package_batch(logcat[offset + start.end():], result, main, int(start[1]), vm_timings, preopt)
     if wifi_services:
         require(caller + b"android.hardware.wifi.supplicant.ISupplicant/default in device VINTF manifest." in console,
                 "missing supplicant manifest lookup by system_server")
@@ -155,6 +162,8 @@ if __name__ == "__main__":
                         help="also require all first-boot package results and subsequent framework timings")
     parser.add_argument("--vm-timings", action="store_true",
                         help="require a complete batch through phase 480 without logged VM data or metadata trim")
+    parser.add_argument("--preopt", action="store_true",
+                        help="require the 97-package VM profile with 21 matching preoptimized APEX APKs")
     parser.add_argument("--wifi-services", action="store_true",
                         help="also check WifiService registration and native nl80211 selection")
     parser.add_argument("--start-apps", action="store_true",
@@ -164,7 +173,7 @@ if __name__ == "__main__":
     stats = check_framework_boot(read_local(args.console, 64 << 20), logcat,
                                  first_boot=args.first_boot, complete_batch=args.complete_batch,
                                  vm_timings=args.vm_timings, wifi_services=args.wifi_services,
-                                 start_apps=args.start_apps)
+                                 start_apps=args.start_apps, preopt=args.preopt)
     if stats:
         count, performed, duration = stats[:3]
         print(f"First boot: {count} packages, {performed} verified, {count - performed} skipped, "
@@ -176,6 +185,8 @@ if __name__ == "__main__":
         print("WifiService registration, native nl80211 initialization and connectivity startup observed. Association unverified.")
     if args.start_apps:
         print("SystemUI and NetworkStack bound. ActivityManager returned from home startup. Focus unverified.")
-    if args.first_boot:
+    if args.preopt:
+        print("ART reused all 21 preoptimized ARM APEX APKs.")
+    elif args.first_boot:
         print("Display setup reached. ART verified at least one ARMv7 package during first boot.")
     print("SystemServer reached RoleManager after HintManager. Framework boot completion unverified.")

@@ -105,6 +105,14 @@ class FrameworkBootTest(unittest.TestCase):
 
         done = b"".join(main + b"V SystemServerTiming: " + name + b" took to complete: 42ms\n"
                         for name in (b"UpdatePackagesIfNeeded", b"UpdateMetricsIfNeeded", b"PerformFstrimIfNeeded"))
+        from test_preopt import fixture
+        rows = [line.replace("697", "680").replace("1019", "680") for line in fixture(True)]
+        optimized = log + ("\n".join(rows) + "\n").encode() + done
+        self.assertEqual(check_framework_boot(CONSOLE, optimized, preopt=True), (97, 0, 42))
+        with self.assertRaises(ValueError):
+            check_framework_boot(CONSOLE, optimized, complete_batch=True)
+        with self.assertRaises(ValueError):
+            check_framework_boot(CONSOLE, optimized.replace(b"kOatUpToDate", b"unusable"), preopt=True)
         second = result.replace(b"a.b]", b"c.d]").replace(b"Test.apk", b"Other.apk").replace(
             b"PERFORMED", b"SKIPPED").replace(b"Millis=5", b"Millis=0")
         whole = complete.replace(b"97 packages", b"2 packages") + second + done

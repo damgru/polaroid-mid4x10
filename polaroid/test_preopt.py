@@ -1,0 +1,103 @@
+"""Portable fixtures. No private log files required."""
+import unittest
+from check_preopt import audit, TARGETS, NO_CODE, PREFIX, encoded
+
+
+def fixture(candidate):
+    rows = []
+
+    def put(tag, body):
+        rows.append(f"12-19 22:24:15.{len(rows):06d}  1000  697  1019 I {tag:<8}: {body}")
+
+    put("PackageManager", "Starting boot dexopt for reason first-boot")
+    put("ArtService", "Dexopting 97 packages with reason=first-boot")
+    items = list(TARGETS.items()) + [("com.android.safetycenter.resources", NO_CODE)]
+    items += [(f"sample.app{i}", f"/system/app/Sample{i}/Sample{i}.apk") for i in range(75)]
+    for pkg, apk in items:
+        performed = not candidate and pkg in TARGETS
+        if performed:
+            put("artd", f"GetBestInfo: {apk} has no usable artifacts")
+            put("artd", f"Running dex2oat: dex2oat32 --zip-location={apk} --compiler-filter=verify "
+                "--instruction-set=arm --compilation-reason=first-boot")
+        elif pkg in TARGETS:
+            name = apk.removeprefix("/").replace("/", "@") + "@classes.odex"
+            put("artd", f"GetBestInfo: odex next to the dex file (/system/framework/oat/arm/{name})"
+                " is kOatUpToDate with filter 'verify' executable 'false'")
+        flags = "EXTENDED_SKIPPED_NO_DEX_CODE" if apk == NO_CODE else ""
+        status = "PERFORMED" if performed else "SKIPPED"
+        num = int(performed)
+        put("ArtService", f"Dexopt result: [packageName = {pkg}] DexContainerFileDexoptResult{{"
+            f"dexContainerFile={apk}, primaryAbi=true, abi=armeabi-v7a, actualCompilerFilter=verify, "
+            f"status={status}, dex2oatWallTimeMillis={num}, dex2oatCpuTimeMillis={num}, "
+            f"sizeBytes={num}, sizeBeforeBytes=0, extendedStatusFlags=[{flags}]}}")
+    return rows
+
+
+class AuditTests(unittest.TestCase):
+    def test_pair(self):
+        old, a = audit(fixture(False), False)
+        new, b = audit(fixture(True), True)
+        self.assertEqual(old, new)
+        self.assertEqual((a["apk_performed"], b["apk_from_system"]), (21, 21))
+
+    def test_partial_or_mixed(self):
+        for mode in (False, True):
+            rows = fixture(mode)
+            for bad in (rows[1:], rows[:-1], rows[:2]+rows[3:], rows+rows, rows+[rows[-1]],
+                        rows[:2]+list(reversed(rows[2:])), fixture(not mode)):
+                with self.assertRaises(ValueError):
+                    audit(bad, mode)
+
+    def test_spoofed_candidate(self):
+        orig = "\n".join(fixture(True))
+        for old, new in [
+            (PREFIX, "/data/dalvik-cache/arm/"), (PREFIX, PREFIX+"64/"),
+            ("kOatUpToDate", "kOatBootImageOutOfDate"),
+            ("filter 'verify'", "filter 'speed'"), ("'false'", "'true'"),
+            ("@classes.odex", "@classes.vdex"), ("CP2A.260605.016", "CP2A.260605.017"),
+            ("extendedStatusFlags=[]", "extendedStatusFlags=[EXTENDED_SKIPPED_NO_DEX_CODE]"),
+            ("status=SKIPPED", "status=PERFORMED"), ("dex2oatWallTimeMillis=0", "dex2oatWallTimeMillis=1"),
+            ("first-boot", "boot-after-ota"), ("abi=armeabi-v7a", "abi=arm64-v8a"),
+            ("primaryAbi=true", "primaryAbi=false"), ("packageName = ", "packageName = wrong."),
+            ("GetBestInfo:", "INFO:"), ("actualCompilerFilter=verify", "actualCompilerFilter=speed"),
+            ("artd    :", "app     :"), ("97 packages", "96 packages"),
+            ("'false'", "'false': mismatch"), ("GetBestInfo:", "Running dex2oat:"),
+        ]:
+            with self.subTest(old=old, new=new):
+                self.assertIn(old, orig)
+                with self.assertRaises(ValueError):
+                    audit(orig.replace(old, new, 1).splitlines(), True)
+
+    def test_wrong_target(self):
+        orig = fixture(True)
+        a, b = list(TARGETS.values())[:2]
+        with self.assertRaises(ValueError):
+            audit([r.replace(encoded(a), encoded(b)) for r in orig], True)
+
+    def test_baseline_requires_running(self):
+        orig = fixture(False)
+        with self.assertRaises(ValueError):
+            audit([r for r in orig if "Running dex2oat:" not in r], False)
+
+    def test_mixed_art_process(self):
+        for mode in (False, True):
+            rows = fixture(mode)
+            rows[2] = rows[2].replace("697", "777")
+            with self.assertRaises(ValueError):
+                audit(rows, mode)
+
+    def test_stale_evidence(self):
+        rows = fixture(True)
+        rows[2] = rows[2].replace("12-19", "12-18")
+        with self.assertRaises(ValueError):
+            audit(rows, True)
+
+    def test_candidate_rejects_recompilation(self):
+        orig = fixture(True)
+        orig.insert(3, fixture(False)[3])
+        with self.assertRaises(ValueError):
+            audit(orig, True)
+
+
+if __name__ == "__main__":
+    unittest.main()
