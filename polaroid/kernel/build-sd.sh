@@ -1,8 +1,13 @@
 #!/usr/bin/env bash
 # Standalone microSD build. No eMMC controller in the board tree.
 set -euo pipefail
+graphics=false
+if [[ ${1:-} == --graphics ]]; then
+    graphics=true
+    shift
+fi
 if [[ $# != 2 ]]; then
-    echo "Usage: $0 LINUX_SOURCE NEW_SD_OUTPUT_DIR" >&2
+    echo "Usage: $0 [--graphics] LINUX_SOURCE NEW_SD_OUTPUT_DIR" >&2
     exit 2
 fi
 src=$(realpath "$1")
@@ -12,9 +17,20 @@ if [[ "$out/" == "$src/"* || "$out/" == "$(realpath "$here/../..")/"* ]]; then
     echo "Use a separate SD build directory" >&2
     exit 1
 fi
+if $graphics && ! grep -Fq 'polaroid,midb147pce51' "$src/drivers/gpu/drm/rockchip/rockchip_lvds.c"; then
+    echo "Use the Linux export from build-display.sh" >&2
+    exit 1
+fi
 mkdir "$out"
 sed '/^# ARMv7 RAM-only/d; /^# CONFIG_\(MMC\|BLOCK\) is not set/d' "$here/probe.config" > "$out/sd.config"
 cat "$here"/{android-block,zram,sd}.config >> "$out/sd.config"
+targets=(zImage)
+cpp=()
+if $graphics; then
+    cat "$here"/{display,lima}.config >> "$out/sd.config"
+    targets+=(modules)
+    cpp+=(-DMID4X10_GRAPHICS)
+fi
 build=(make -s -C "$src" O="$out" ARCH=arm LLVM=1)
 "${build[@]}" KCONFIG_ALLCONFIG="$out/sd.config" allnoconfig
 while read -r line; do
@@ -25,9 +41,9 @@ if grep -Eq '^CONFIG_(ZRAM_WRITEBACK|VIRTIO_BLK)=[ym]' "$out/.config"; then
     echo "Unexpected disk backend" >&2
     exit 1
 fi
-"${build[@]}" -j"${JOBS:-3}" zImage
+"${build[@]}" -j"${JOBS:-3}" "${targets[@]}"
 name=rk3126-midb147pce51-sd
-clang -E -nostdinc -I "$src/include" -I "$src/arch/arm/boot/dts/rockchip" \
+clang -E -nostdinc "${cpp[@]}" -I "$src/include" -I "$src/arch/arm/boot/dts/rockchip" \
     -undef -D__DTS__ -x assembler-with-cpp "$here/$name.dts" |
     dtc -I dts -O dtb -o "$out/$name.dtb" -
 tree="$out/$name.dtb"
@@ -37,4 +53,10 @@ tree="$out/$name.dtb"
 if fdtget -p "$tree" /mmc@1021c000 >/dev/null 2>&1; then
     echo "Internal eMMC controller must be absent" >&2
     exit 1
+fi
+if $graphics; then
+    for node in gpu@10090000 display-subsystem panel backlight lvds; do
+        [[ $(fdtget "$tree" "/$node" status) == disabled ]]
+    done
+    test -s "$out/drivers/gpu/drm/vkms/vkms.ko"
 fi

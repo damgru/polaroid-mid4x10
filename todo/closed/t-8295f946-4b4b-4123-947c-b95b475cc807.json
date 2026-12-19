@@ -1,0 +1,19 @@
+{
+  "tadu": 2,
+  "id": "t-8295f946-4b4b-4123-947c-b95b475cc807",
+  "title": "Integrate Mali-400 Lima DRM and stock GPU operating points with the SD and display kernel",
+  "state": "done",
+  "category": "general",
+  "type": "task",
+  "priority": "high",
+  "created": "2026-12-19",
+  "started": "2026-12-19",
+  "assignees": [
+    "agent:codex"
+  ],
+  "closed": "2026-12-19",
+  "result": "Integrate Mali-400 Lima DRM and stock GPU operating points with the SD and display kernel",
+  "evidence": [
+    "Stock GLES, IRQs and frequencies read passively. Linux 7.3.9 Lima linked, 49 tests passed, default SD DTB unchanged. Android Bionic verified CMA allocation, DRM PRIME import and VKMS page flip in QEMU. Legacy SD payload 6520832 bytes passed 512 MiB data and zram tests. No physical GPU activation."
+  ]
+}

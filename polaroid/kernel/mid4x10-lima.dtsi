@@ -1,0 +1,22 @@
+// SPDX-License-Identifier: GPL-2.0+
+// Shared vdd_logic with DDR. No guessed regulator or live voltage changes.
+&gpu {
+	status = "disabled";
+};
+
+// Stock requests 300 MHz in the middle slot, but the live driver
+// reports 297 MHz. All three vendor OPPs request 1.2 V.
+&gpu_opp_table {
+	/delete-node/ opp-300000000;
+	/delete-node/ opp-480000000;
+	opp-200000000 {
+		opp-microvolt = <1200000>;
+	};
+	opp-297000000 {
+		opp-hz = /bits/ 64 <297000000>;
+		opp-microvolt = <1200000>;
+	};
+	opp-400000000 {
+		opp-microvolt = <1200000>;
+	};
+};

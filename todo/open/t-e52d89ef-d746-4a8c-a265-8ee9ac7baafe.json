@@ -1,0 +1,10 @@
+{
+  "tadu": 2,
+  "id": "t-e52d89ef-d746-4a8c-a265-8ee9ac7baafe",
+  "title": "Build Mesa Lima and kmsro EGL GLES drivers for Android 17 ARMv7",
+  "state": "pending",
+  "category": "general",
+  "type": "task",
+  "priority": "high",
+  "created": "2026-12-19"
+}

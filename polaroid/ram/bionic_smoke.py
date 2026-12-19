@@ -70,7 +70,10 @@ def main():
     parser.add_argument("--radio-gpio", action="store_true", help="test simulated AXP192 outputs")
     parser.add_argument("--touch", type=Path, help="QEMU only: verified private Silead table")
     parser.add_argument("--display", type=Path, help="QEMU only: VKMS with Polaroid display build")
+    parser.add_argument("--dma-heap", action="store_true", help="use SD graphics build and PRIME buffers")
     args = parser.parse_args()
+    if args.dma_heap and not args.display:
+        parser.error("--dma-heap requires --display")
     if args.display and (args.radio or not args.first_stage):
         parser.error("--display requires --first-stage and its own kernel without --radio")
     if args.touch:
@@ -93,7 +96,10 @@ def main():
         sources.extend(["-DRADIO_TEST", Path(__file__).with_name("radio_probe.c")])
     if args.display:
         sources.extend(["-DDISPLAY_TEST", Path(__file__).with_name("display_probe.c")])
-        sources.extend(display_flags(args.display / "rk3126-midb147pce51-display.dtb"))
+        variant = "sd" if args.dma_heap else "display"
+        sources.extend(display_flags(args.display / f"rk3126-midb147pce51-{variant}.dtb"))
+        if args.dma_heap:
+            sources.append("-DDMA_HEAP_TEST")
     if args.touch:
         sources.extend(["-DTOUCH_TEST", Path(__file__).with_name("touch_probe.c")])
     if args.radio_gpio:
@@ -131,8 +137,10 @@ def main():
             extra.extend((d, 0o40755, b"") for d in ("lib", "lib/firmware", "lib/firmware/silead"))
             extra.append(("lib/firmware/silead/" + extract_touch.NAME, 0o100400, table))
         if args.display:
-            drm = args.display / "build/drivers/gpu/drm"
-            for module in (drm / "drm_shmem_helper.ko", drm / "vkms/vkms.ko"):
+            build = args.display if args.dma_heap else args.display / "build"
+            drm = build / "drivers/gpu/drm"
+            modules = [] if args.dma_heap else [drm / "drm_shmem_helper.ko"]
+            for module in [*modules, drm / "vkms/vkms.ko"]:
                 extra.append((module.name, 0o100400, module.read_bytes()))
         log = smoke(args.kernel, True, memory=512, thumb=True, extra=extra,
                     first_stage=args.first_stage)
@@ -147,6 +155,8 @@ def main():
             markers.append(b"Silead simulated press and release via evdev")
         if args.display:
             markers.append(b"virtual KMS 1024x600 page flip complete")
+        if args.dma_heap:
+            markers.append(b"CMA DMA heap PRIME scanout complete")
         if args.radio_gpio or args.touch or args.display:
             if b"WARNING: CPU:" in log or b"BUG:" in log:
                 raise SystemExit(f"Kernel fault: {log[-1500:]!r}")

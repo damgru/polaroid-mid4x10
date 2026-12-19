@@ -57,9 +57,59 @@ static int framebuffer(int fd, uint32_t color, uint32_t *id)
     return 1;
 }
 
+#ifdef DMA_HEAP_TEST
+#include <linux/dma-buf.h>
+#include <linux/dma-heap.h>
+#include <stdio.h>
+
+// Import a userspace allocation, as opposed to a display-owned dumb buffer.
+static int shared_framebuffer(int fd, uint32_t *id)
+{
+    char dev[32] = {0};
+    unsigned maj, min;
+    int sys = open("/sys/class/dma_heap/default_cma_region/dev", O_RDONLY);
+    CHECK(sys >= 0 && read(sys, dev, sizeof(dev) - 1) > 0);
+    close(sys);
+    CHECK(sscanf(dev, "%u:%u", &maj, &min) == 2 && maj);
+    CHECK(mknod("/dev/heap", S_IFCHR | 0600, makedev(maj, min)) == 0);
+    int heap = open("/dev/heap", O_RDWR);
+    CHECK(heap >= 0);
+    struct dma_heap_allocation_data alloc = {
+        .len = PANEL_WIDTH * PANEL_HEIGHT * 4, .fd_flags = O_RDWR | O_CLOEXEC
+    };
+    CHECK(ioctl(heap, DMA_HEAP_IOCTL_ALLOC, &alloc) == 0);
+    close(heap);
+    volatile uint32_t *pixels = mmap(NULL, alloc.len, PROT_READ | PROT_WRITE,
+                                     MAP_SHARED, alloc.fd, 0);
+    CHECK(pixels != MAP_FAILED);
+    struct dma_buf_sync sync = {.flags = DMA_BUF_SYNC_START | DMA_BUF_SYNC_RW};
+    CHECK(ioctl(alloc.fd, DMA_BUF_IOCTL_SYNC, &sync) == 0);
+    for (unsigned i = 0; i < PANEL_WIDTH * PANEL_HEIGHT; ++i)
+        pixels[i] = 0x00ff00 ^ i;
+    for (unsigned i = 0; i < PANEL_WIDTH * PANEL_HEIGHT; ++i)
+        CHECK(pixels[i] == (0x00ff00 ^ i));
+    sync.flags = DMA_BUF_SYNC_END | DMA_BUF_SYNC_RW;
+    CHECK(ioctl(alloc.fd, DMA_BUF_IOCTL_SYNC, &sync) == 0);
+    CHECK(munmap((void *)pixels, alloc.len) == 0);
+    struct drm_prime_handle prime = {.fd = alloc.fd};
+    CHECK(ioctl(fd, DRM_IOCTL_PRIME_FD_TO_HANDLE, &prime) == 0);
+    close(alloc.fd);
+    struct drm_mode_fb_cmd fb = {
+        .width = PANEL_WIDTH, .height = PANEL_HEIGHT, .pitch = PANEL_WIDTH * 4,
+        .bpp = 32, .depth = 24, .handle = prime.handle
+    };
+    CHECK(ioctl(fd, DRM_IOCTL_MODE_ADDFB, &fb) == 0);
+    *id = fb.fb_id;
+    return 1;
+}
+#endif
+
 int display_ready(void)
 {
-    CHECK(load("/drm_shmem_helper.ko") && load("/vkms.ko"));
+#ifndef DMA_HEAP_TEST
+    CHECK(load("/drm_shmem_helper.ko"));
+#endif
+    CHECK(load("/vkms.ko"));
     CHECK(mknod("/dev/card0", S_IFCHR | 0600, makedev(226, 0)) == 0);
     int fd = open("/dev/card0", O_RDWR);
     CHECK(fd >= 0);
@@ -71,7 +121,12 @@ int display_ready(void)
     CHECK(ioctl(fd, DRM_IOCTL_MODE_GETRESOURCES, &res) == 0);
     CHECK(res.count_crtcs == 1 && res.count_connectors == 1);
     uint32_t first, second;
-    CHECK(framebuffer(fd, 0xff0000, &first) && framebuffer(fd, 0x00ff00, &second));
+    CHECK(framebuffer(fd, 0xff0000, &first));
+#ifdef DMA_HEAP_TEST
+    CHECK(shared_framebuffer(fd, &second));
+#else
+    CHECK(framebuffer(fd, 0x00ff00, &second));
+#endif
     struct drm_mode_crtc state = {
         .set_connectors_ptr = (uintptr_t)&connector, .count_connectors = 1,
         .crtc_id = crtc, .fb_id = first, .mode_valid = 1, .mode = panel
@@ -96,6 +151,10 @@ int display_ready(void)
     CHECK(result.mode.vsync_start == PANEL_VSTART && result.mode.vsync_end == PANEL_VEND);
     CHECK(result.mode.flags == panel.flags);
     close(fd);
+#ifdef DMA_HEAP_TEST
+    static const char dma[] = "MIDB147PCE51: CMA DMA heap PRIME scanout complete\n";
+    CHECK(write(1, dma, sizeof(dma) - 1) == sizeof(dma) - 1);
+#endif
     static const char ok[] = "MIDB147PCE51: virtual KMS 1024x600 page flip complete\n";
     return write(1, ok, sizeof(ok) - 1) == sizeof(ok) - 1;
 }

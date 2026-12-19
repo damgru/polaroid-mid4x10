@@ -422,3 +422,51 @@ polaroid/kernel/build-sd.sh "$LINUX" "$SD_BUILD"
 export SD_DTB="$SD_BUILD/rk3126-midb147pce51-sd.dtb"
 STOCK_DTB=/path/to/MIDB147PCE51.dtb python3 -B -m unittest discover -s polaroid -p test_sd_card.py
 ```
+
+## Combined SD, display and Mali-400 build
+
+The running tablet's SurfaceFlinger reports Mali-400 MP and OpenGL ES
+2.0. Linux 3.10 reports Mali GP on IRQ 35, shared MMUs on 36 and PP0
+and PP1 on 37. These match the six vendor SPI entries and the Linux
+RK3128 binding at 0x10090000. The vendor GPU uses the same vdd_logic
+domain as DDR. Its three OPPs request 1.2 V at 200, 300 and 400 MHz.
+The live driver lists 200, **297** and 400 MHz, with a 200 MHz clock
+observed at idle. The optional profile uses those achievable rates,
+removes the inherited 480 MHz entry and avoids the RK3128 undervoltage
+assumptions. The GPU stays disabled until the rail, resets and clock
+handoff are verified. No regulator is assigned by guesswork.
+
+Use the patched source export from the display build above. The default
+SD build continues to accept a clean Linux tree. Set GPU_BUILD to a fresh
+directory outside the source trees. Set STOCK_DTB to the private stock
+DTB and PRIVATE to the directory holding copies of boot and recovery.
+
+```sh
+polaroid/kernel/build-sd.sh --graphics "$DISPLAY_WORK/linux" "$GPU_BUILD"
+export GPU_DTB="$GPU_BUILD/rk3126-midb147pce51-sd.dtb"
+export SD_DTB="$GPU_DTB" STOCK_DTB
+python3 -B -m unittest discover -s polaroid -p test_gpu.py
+python3 -B -m unittest discover -s polaroid -p test_sd_card.py
+cmp "$DISPLAY_WORK/linux/include/uapi/drm/lima_drm.h" \
+    "$AOSP/external/mesa3d/include/drm-uapi/lima_drm.h"
+python3 -B polaroid/ram/bionic_smoke.py "$AOSP" "$GPU_BUILD/arch/arm/boot/zImage" \
+    --product "$PROD" --first-stage --display "$GPU_BUILD" --dma-heap
+python3 -B polaroid/sd_boot.py "$GPU_BUILD" "$PROD" "$AOSP" "$POLICY_DIR" \
+    "$STOCK_DTB" "$PRIVATE/boot.img" "$PRIVATE/recovery.fixed"
+```
+
+The VOP has no IOMMU reference in this tree. The Rockchip GEM import
+path in rockchip_gem_dma_map_sg requires a contiguous DMA address range.
+For that reason the QEMU Bionic test requests a 2,457,600-byte linear
+buffer from default_cma_region, synchronizes CPU access, fills and checks
+all 1024x600 pixels, imports via DRM PRIME and switches VKMS to that
+framebuffer. The kernel builds the shmem helper into the image alongside
+Lima. VKMS remains a test-only module. This test runs under the RAM
+probe, outside Android's graphics service and permission model.
+
+Android 17 r1 Mesa has the same Lima UAPI header as this kernel. Its
+Meson sources implement Lima and the kmsro path for separate display
+and render devices. The generated Android.bp files in external/mesa3d
+lack a Lima target. Building the userspace driver, connecting gralloc
+and the composer, and testing real render jobs and panel output remain
+necessary. The guest has no Mali hardware. Do not flash this build.
