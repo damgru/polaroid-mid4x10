@@ -1,0 +1,2 @@
+on late-fs
+    mount_all /system/etc/fstab.mid4x10 --late

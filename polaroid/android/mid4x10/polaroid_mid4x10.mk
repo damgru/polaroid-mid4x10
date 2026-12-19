@@ -15,3 +15,8 @@ PRODUCT_AAPT_PREF_CONFIG := mdpi
 PRODUCT_COPY_FILES += \
     device/polaroid/mid4x10/fstab.mid4x10.zram:$(TARGET_COPY_OUT_SYSTEM)/etc/fstab.mid4x10.zram \
     device/polaroid/mid4x10/mid4x10-zram.rc:$(TARGET_COPY_OUT_SYSTEM)/etc/init/mid4x10-zram.rc
+
+# External test media only. The legacy ramdisk is assembled separately.
+PRODUCT_COPY_FILES += \
+    device/polaroid/mid4x10/fstab.mid4x10:$(TARGET_COPY_OUT_SYSTEM)/etc/fstab.mid4x10 \
+    device/polaroid/mid4x10/mid4x10-storage.rc:$(TARGET_COPY_OUT_SYSTEM)/etc/init/mid4x10-storage.rc

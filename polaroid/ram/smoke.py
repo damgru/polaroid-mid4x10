@@ -3,6 +3,7 @@
 import argparse
 from pathlib import Path
 import re
+import shutil
 import subprocess
 import tempfile
 
@@ -12,20 +13,28 @@ else:
     from build import build
 
 
-def run_guest(kernel, payload, memory, cmdline="rdinit=/init", *, system_disk=None, cpus=1, sd=False):
+def run_guest(kernel, payload, memory, cmdline="rdinit=/init", *, system_disk=None, cpus=1, sd=False,
+              inspect_card=None):
     with tempfile.TemporaryDirectory() as tmp:
         path = Path(tmp) / "initramfs.gz"
         path.write_bytes(payload)
         drives = []
+        if inspect_card and not sd:
+            raise ValueError("Card inspection requires SD")
         if sd and system_disk is None:
             raise ValueError("Missing virtual SD card")
         if system_disk is not None:
             if not system_disk.is_file() or system_disk.is_symlink():
                 raise ValueError("Expected a regular virtual system disk")
-            filename = str(system_disk.resolve()).replace(",", ",,")
+            backend = system_disk
+            if inspect_card:
+                backend = Path(tmp) / "guest.raw"
+                shutil.copyfile(system_disk, backend)
+            filename = str(backend.resolve()).replace(",", ",,")
             if sd:
-                # The SD card model requires a writable backend. Keep writes in a disposable overlay.
-                drives = ["-drive", f"if=none,id=sys,format=raw,snapshot=on,file={filename}",
+                # SDHCI requires a writable backend. Only a disposable copy may retain writes.
+                overlay = "" if inspect_card else "snapshot=on,"
+                drives = ["-drive", f"if=none,id=sys,format=raw,{overlay}file={filename}",
                           "-device", "sdhci-pci", "-device", "sd-card,drive=sys"]
             else:
                 drives = ["-drive", f"if=none,id=sys,format=raw,readonly=on,file={filename}",
@@ -45,6 +54,8 @@ def run_guest(kernel, payload, memory, cmdline="rdinit=/init", *, system_disk=No
                 raise SystemExit(f"guest failed to restart: {log[-1024:]!r}")
             if proc.returncode:
                 raise SystemExit(f"unexpected QEMU exit {proc.returncode}: {log[-1024:]!r}")
+        if inspect_card:
+            inspect_card(system_disk, backend)
     log = log.replace(b"\r", b"")
     return log
 

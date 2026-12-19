@@ -65,7 +65,8 @@ def boot(args, tmp):
     zimage = tmp / "zImage"
     zimage.write_bytes(embedded)
     cmdline = cmdline.replace("console=ttyGS0 ", "") + " printk.devkmsg=on loglevel=8 panic=1"
-    log = run_guest(zimage, slot[start:start + size], 512, cmdline, system_disk=card, cpus=4, sd=True)
+    log = run_guest(zimage, slot[start:start + size], 512, cmdline, system_disk=card, cpus=4, sd=True,
+                    inspect_card=sd_card.verify_writes)
     system_disk.verify(log, sd=True, online=1)
     system_disk.verify_zram(log)
     print("Android SD mount, root switch, coldboot and zram passed on one virtual CPU at 512 MiB")

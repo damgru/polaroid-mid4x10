@@ -7,9 +7,9 @@ The static 2 GiB system budget includes vendor, product and system_ext.
 The actual size will be known only after a successful image build.
 
 The target is for compiling userspace. There is no integrated boot image,
-board HAL set or validated storage fstab yet. The device SELinux
-configuration currently covers only the swap device. The kernel probe
-intentionally lacks storage support. Do not flash this product.
+board HAL set or physical storage validation yet. Device SELinux labels
+cover swap and the experimental external data partition. The original
+RAM probe intentionally lacks storage support. Do not flash this product.
 
 ## Configure
 
@@ -31,7 +31,7 @@ source build/envsetup.sh
 lunch polaroid_mid4x10-aosp_current-userdebug
 ```
 
-The check compares the staged makefiles, swap configuration and device
+The check compares the staged makefiles, storage and swap configuration and device
 contexts with the fork and asks Soong for the expanded variables. It requires API 37, ARM32, Cortex-A7, ARMv7-A NEON,
 32-bit Zygote, low RAM, mdpi and the static partition layout. It does
 not verify the native toolchain, binaries or boot behavior.
@@ -258,6 +258,25 @@ resources locally. It reads back the legacy boot payload from the GPT
 file and runs its kernel and ramdisk with the board memory and CPU
 limits (512 MiB and one active core). Both tests exercised zram and
 checked 8 MiB of swapped data under enforcing SELinux.
+
+### Writable test data
+
+The board fstab is shared between the legacy test ramdisk and
+/system/etc. At late-fs the product's mid4x10-storage.rc mounts the
+third GPT partition by its board-specific name mid4x10-data. It has
+no format or repair flag and no fallback to the stock userdata name.
+The test uses a fresh 32 MiB ext4 filesystem and the standard Android
+userdata_block_device label. The minimal init script writes a marker
+in /data/system after mount. The guest must unmount /data cleanly
+during reboot. Host checks compare all bytes outside the data partition
+against the original card, run e2fsck -fn and read the marker with
+debugfs from the disposable copy. No host mount or loop device is used.
+
+This filesystem is unencrypted and only suitable for synthetic tests.
+It must not hold personal data. File-based encryption, KeyMint, vold,
+app storage, capacity sizing and operation on real media remain untested.
+The full system build in progress predates the storage and zram files.
+Restage the board directory before rebuilding to include both.
 
 QEMU supplies its own device tree, console and direct kernel loader.
 This tests minimal Android userspace on SDHCI. It does not exercise

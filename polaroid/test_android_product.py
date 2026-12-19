@@ -48,12 +48,17 @@ show:
         copies, policy = result.splitlines()
         prefix = "device/polaroid/mid4x10/"
         self.assertEqual(set(copies.split()), {
+            prefix + "fstab.mid4x10:system/etc/fstab.mid4x10",
+            prefix + "mid4x10-storage.rc:system/etc/init/mid4x10-storage.rc",
             prefix + "fstab.mid4x10.zram:system/etc/fstab.mid4x10.zram",
             prefix + "mid4x10-zram.rc:system/etc/init/mid4x10-zram.rc",
         })
         self.assertEqual(policy, prefix + "sepolicy/vendor")
         self.assertEqual((board / "sepolicy/vendor/file_contexts").read_text().split(),
-                         ["/dev/block/zram0", "u:object_r:swap_block_device:s0"])
+                         ["/dev/block/zram0", "u:object_r:swap_block_device:s0",
+                          "/dev/block/by-name/mid4x10-data", "u:object_r:userdata_block_device:s0"])
+        self.assertEqual((board / "mid4x10-storage.rc").read_text().split(),
+                         ["on", "late-fs", "mount_all", "/system/etc/fstab.mid4x10", "--late"])
         self.assertEqual((board / "fstab.mid4x10.zram").read_text().split(),
                          ["/dev/block/zram0", "none", "swap", "defaults",
                           "zramsize=536870912,swapprio=100"])

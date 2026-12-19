@@ -27,21 +27,25 @@ def first_stage(init, *, sd=False):
                    [("fstab.mid4x10" if sd else "fstab.virt", 0o100644, sd_card.FSTAB if sd else FSTAB)])
 
 
+def vendor_labels(root):
+    contexts = root / "vendor/etc/selinux/vendor_file_contexts"
+    mapping = (sd_card.BOARD / "sepolicy/vendor/file_contexts").read_bytes()
+    existing = [line.split() for line in contexts.read_bytes().splitlines()]
+    with contexts.open("ab") as output:
+        for line in mapping.splitlines():
+            definitions = [fields for fields in existing if fields[:1] == line.split()[:1]]
+            if definitions and definitions != [line.split()]:
+                raise ValueError("Conflicting board device contexts")
+            if not definitions:
+                output.write(b"\n" + line + b"\n")
+
+
 def enable_zram(root, product, aosp):
     board = Path(__file__).resolve().parents[1] / "android/mid4x10"
     system = root / "system"
     for name in ("etc/fstab.mid4x10.zram", "etc/init/mid4x10-zram.rc"):
         (system / name).write_bytes((board / Path(name).name).read_bytes())
         (system / name).chmod(0o644)
-    contexts = root / "vendor/etc/selinux/vendor_file_contexts"
-    mapping = (board / "sepolicy/vendor/file_contexts").read_bytes()
-    definitions = [line.split() for line in contexts.read_bytes().splitlines()
-                   if line.split()[:1] == [b"/dev/block/zram0"]]
-    if definitions and definitions != [mapping.split()]:
-        raise ValueError("Unexpected zram0 vendor context")
-    if not definitions:
-        with contexts.open("ab") as output:
-            output.write(b"\n" + mapping)
     # No APEX activation on this test disk. Use the product APEX linker with local Bionic libs.
     (system / "bin/linker").write_bytes((product / "apex/com.android.runtime/bin/linker").read_bytes())
     (system / "bin/linker").chmod(0o755)
@@ -104,8 +108,26 @@ def populate(root, product, policy, aosp, *, zram=False, sd=False):
     (root / "etc").symlink_to("system/etc")
     fstab = "fstab.mid4x10" if sd else "fstab.virt"
     (root / "system/etc" / fstab).write_bytes(sd_card.FSTAB if sd else FSTAB)
+    if sd or zram:
+        vendor_labels(root)
     if zram:
         enable_zram(root, product, aosp)
+    if sd:
+        storage = "mid4x10-storage.rc"
+        (root / "system/etc/init" / storage).write_bytes((sd_card.BOARD / storage).read_bytes())
+        (root / "system/etc/init" / storage).chmod(0o644)
+        rc = root / "system/etc/init/hw/init.rc"
+        event = "    trigger early-boot" if zram else "    setprop sys.powerctl reboot"
+        # Queue reboot in a separate action so it cannot preempt the mount.
+        next_action = event if zram else "    trigger sd-test-done\n\non sd-test-done\n" + event
+        rc.write_text(rc.read_text().replace(event, """    trigger late-fs
+    trigger post-fs-data
+""" + next_action) + """
+on post-fs-data
+    restorecon /data
+    mkdir /data/system 0775 system system encryption=None
+    write /data/system/mid4x10-test sd-ok
+""")
     # The host may have a restrictive umask. Keep the guest paths searchable.
     for path in [root, *root.rglob("*")]:
         if not path.is_symlink() and path.is_dir():
@@ -160,10 +182,16 @@ def verify_zram(log):
 def verify(log, *, sd=False, online=4):
     device = b"/dev/block/by-name/system" if sd else b"/dev/block/vda"
     mount = b"__mount(source=" + device + b",target=/system,type=ext4)=0: Success"
-    if sd and (b"mmcblk0: p1 p2" not in log or b"/dev/block/vda" in log
+    if sd and (b"mmcblk0: p1 p2 p3" not in log or b"/dev/block/vda" in log
                or not 0 <= log.find(b"found via partition UUID") < log.find(mount)
                or not re.search(rb"EXT4-fs \(mmcblk0p2\): mounted filesystem [^ ]+ ro ", log)):
         raise ValueError("Missing GPT SD partitions or unexpected virtio fallback")
+    if sd:
+        mounted = log.find(b"__mount(source=/dev/block/by-name/mid4x10-data,target=/data,type=ext4)=0: Success")
+        if not (0 <= log.find(b"MID4X10-coldboot-ready=true") < mounted <
+                log.find(b"processing action (post-fs-data)") <
+                log.find(b"Umounted /dev/block/mmcblk0p3:/data opts rw,seclabel,nosuid,nodev,noatime")):
+            raise ValueError("Missing late SD data mount or clean unmount")
     if mount not in log or log.find(mount) >= log.find(b"Switching root to '/system'"):
         raise ValueError(f"No successful system mount before switch_root: {log[-1500:]!r}")
     if not re.search(rb"smp: Brought up 1 node, " + str(online).encode() + rb" CPUs?\b", log):
@@ -192,13 +220,16 @@ if __name__ == "__main__":
             cmdline += " androidboot.boot_part_uuid="
             wrong = run_guest(args.kernel, payload, 1024, cmdline + str(uuid4()),
                               system_disk=disk, cpus=4, sd=True)
-            if (b"mmcblk0: p1 p2" not in wrong or
+            if (b"mmcblk0: p1 p2 p3" not in wrong or
                     b"boot partition not found after polling timeout" not in wrong or
                     b"Switching root" in wrong or b"target=/system" in wrong):
                 raise ValueError("Wrong boot UUID must stop init before mounting system")
             print("Android rejected an unrelated boot UUID before mounting system")
             cmdline += uuid
-        log = run_guest(args.kernel, payload, 1024, cmdline, system_disk=disk, cpus=4, sd=args.sd)
+        log = run_guest(args.kernel, payload, 1024, cmdline, system_disk=disk, cpus=4, sd=args.sd,
+                        inspect_card=sd_card.verify_writes if args.sd else None)
+        if args.sd:
+            print("Verified persistent data, clean ext4 and unchanged boot and system partitions")
         verify(log, sd=args.sd)
         if args.zram:
             verify_zram(log)

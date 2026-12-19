@@ -20,9 +20,10 @@ class SdCardTest(unittest.TestCase):
         self.assertNotIn("fstab.virt", parts)
         self.assertEqual(parts["fstab.mid4x10"].split(),
                          [b"/dev/block/by-name/system", b"/system", b"ext4", b"ro,noatime,noload",
-                          b"wait,first_stage_mount"])
+                          b"wait,first_stage_mount", b"/dev/block/by-name/mid4x10-data",
+                          b"/data", b"ext4", b"noatime,nosuid,nodev", b"wait,latemount"])
         with self.assertRaisesRegex(ValueError, "GPT SD"):
-            system_disk.verify(b"mmcblk0: p1 p2\n/dev/block/vda", sd=True)
+            system_disk.verify(b"mmcblk0: p1 p2 p3\n/dev/block/vda", sd=True)
 
     @unittest.skipUnless(shutil.which("sfdisk"), "requires sfdisk")
     def test_geometry_and_copy(self):
@@ -41,6 +42,27 @@ class SdCardTest(unittest.TestCase):
                 self.assertEqual(stream.read(source.stat().st_size), source.read_bytes())
             with self.assertRaises(FileExistsError):
                 sd_card.make_card(tmp, source)
+
+    @unittest.skipUnless(shutil.which("sfdisk"), "requires sfdisk")
+    def test_rejects_missing_marker_and_writes_outside_data(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            source = Path(tmp) / "system.raw"
+            source.write_bytes(bytes(4096))
+            card, _ = sd_card.make_card(tmp, source)
+            with self.assertRaisesRegex(ValueError, "did not persist"):
+                sd_card.verify_writes(card, card)
+            guest = Path(tmp) / "guest.raw"
+            shutil.copyfile(card, guest)
+            with guest.open("r+b") as stream:
+                stream.seek(-1, 2)
+                stream.write(b"X")
+            with self.assertRaisesRegex(ValueError, "beyond data"):
+                sd_card.verify_writes(card, guest)
+            with guest.open("r+b") as stream:
+                stream.seek(sd_card.SYSTEM_START)
+                stream.write(b"X")
+            with self.assertRaisesRegex(ValueError, "modified"):
+                sd_card.verify_writes(card, guest)
 
     def test_no_host_devices_or_indirect_writes(self):
         with tempfile.TemporaryDirectory() as tmp:

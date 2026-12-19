@@ -1,1 +1,2 @@
 /dev/block/zram0    u:object_r:swap_block_device:s0
+/dev/block/by-name/mid4x10-data    u:object_r:userdata_block_device:s0

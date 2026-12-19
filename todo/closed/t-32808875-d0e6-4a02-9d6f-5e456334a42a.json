@@ -1,0 +1,19 @@
+{
+  "tadu": 2,
+  "id": "t-32808875-d0e6-4a02-9d6f-5e456334a42a",
+  "title": "Mount isolated Android 17 userdata on external SD with board fstab",
+  "state": "done",
+  "category": "general",
+  "type": "task",
+  "priority": "high",
+  "created": "2026-12-19",
+  "started": "2026-12-19",
+  "assignees": [
+    "agent:codex"
+  ],
+  "closed": "2026-12-19",
+  "result": "Mount isolated Android 17 userdata on external SD with board fstab",
+  "evidence": [
+    "47 host tests passed. Android 17 ARM QEMU SD with and without zram, 4-core 1GiB and legacy payload at 512MiB one core verified persistent marker with debugfs, e2fsck -fn and byte comparison outside data. Virtio regression passed. Synthetic unencrypted volume only. Physical storage and full product integration pending."
+  ]
+}
