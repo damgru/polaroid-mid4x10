@@ -33,13 +33,30 @@ def bootstrap_files(product, tmp):
         (tmp / src.name).write_bytes(data)
 
 
+def radio_files(out):
+    for path in ("lib/crypto/libarc4.ko", "lib/crc/crc-ccitt.ko",
+                 "drivers/bluetooth/btrtl.ko", "drivers/bluetooth/hci_uart.ko",
+                 "drivers/staging/rtl8723bs/r8723bs.ko"):
+        module = out / path
+        yield module.name, 0o100400, module.read_bytes()
+
+
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("aosp", type=Path)
     parser.add_argument("kernel", type=Path)
     parser.add_argument("--first-stage", action="store_true", help="check early Android mounts")
     parser.add_argument("--product", type=Path, help="use PRODUCT_OUT bootstrap binaries")
+    parser.add_argument("--radio", type=Path, help="QEMU only: load radio modules from kernel output")
     args = parser.parse_args()
+    sources = []
+    if args.radio:
+        if not args.product:
+            parser.error("--radio requires --product")
+        libc = args.aosp / "bionic/libc"
+        sources = ["-DRADIO_TEST", "-nostdlibinc", "-isystem", libc / "include", "-isystem", libc / "kernel/uapi",
+                   "-isystem", libc / "kernel/uapi/asm-arm", "-isystem", libc / "kernel/android/uapi",
+                   Path(__file__).with_name("radio_probe.c")]
     clang = args.aosp / "prebuilts/clang/host/linux-x86/clang-r584948/bin/clang"
     with tempfile.TemporaryDirectory() as directory:
         tmp = Path(directory)
@@ -52,7 +69,7 @@ def main():
         subprocess.run([clang, "--target=armv7a-linux-androideabi37", "-mcpu=cortex-a7",
                         "-mthumb", "-fPIE", "-pie", "-nostdlib", "-fuse-ld=lld",
                         "-Wl,--dynamic-linker=/system/bin/linker", "-Oz",
-                        Path(__file__).with_name("bionic_probe.c"), tmp / "libc.so",
+                        Path(__file__).with_name("bionic_probe.c"), *sources, tmp / "libc.so",
                         "-o", tmp / "probe"], check=True)
         extra = [(d, 0o40755, b"") for d in ("system", "system/bin", "system/lib", "linkerconfig")]
         extra.append(("linkerconfig/ld.config.txt", 0o100644,
@@ -61,11 +78,16 @@ def main():
                       b"namespace.default.search.paths = /system/lib\n"))
         for name in ("bin/probe", "bin/linker", "lib/libc.so", "lib/libdl.so"):
             extra.append(("system/" + name, 0o100755, (tmp / Path(name).name).read_bytes()))
+        if args.radio:
+            extra.extend(radio_files(args.radio))
         log = smoke(args.kernel, True, memory=512, thumb=True, extra=extra,
                     first_stage=args.first_stage)
         if b"WARNING: linker:" in log or b"linker: Warning:" in log:
             raise SystemExit(f"Linker warning: {log[-1200:]!r}")
-        for marker in (b"Bionic ARM child ready", b"Android child exited cleanly"):
+        markers = [b"Bionic ARM child ready", b"Android child exited cleanly"]
+        if args.radio:
+            markers.append(b"RTL modules loaded, nl80211 and HCI ready")
+        for marker in markers:
             if marker not in log:
                 raise SystemExit(f"Missing {marker!r}: {log[-1200:]!r}")
             print(marker.decode())

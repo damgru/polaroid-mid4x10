@@ -1,0 +1,37 @@
+// SPDX-License-Identifier: GPL-2.0+
+#include "rk3126-midb147pce51-probe.dts"
+
+/ {
+	model = "Polaroid MIDB147PCE51.112 radio integration";
+};
+
+/*
+ * Stock mmc2:0001:1 is SDIO 024c:b723. Keep the host off until
+ * AXP192 GPIO3 and the SDIO I/O supply are accounted for.
+ */
+&sdio {
+	bus-width = <4>;
+	max-frequency = <37500000>;
+	cap-sd-highspeed;
+	cap-sdio-irq;
+	keep-power-in-suspend;
+	non-removable;
+	no-mmc;
+	no-sd;
+	pinctrl-names = "default";
+	pinctrl-0 = <&sdio_pwren &sdio_cmd &sdio_clk &sdio_bus4>;
+	status = "disabled";
+};
+
+/* Stock uses ttyS1 and GPIO1_B3 for RTS. BT enable is AXP192 GPIO4. */
+&uart1 {
+	pinctrl-0 = <&uart1_xfer &uart1_cts &uart1_rts>;
+	uart-has-rtscts;
+	status = "disabled";
+
+	bluetooth {
+		compatible = "realtek,rtl8723bs-bt";
+		max-speed = <1500000>;
+		status = "disabled";
+	};
+};

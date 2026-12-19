@@ -114,13 +114,14 @@ It does not include an ADB daemon.
    console transport first. Compare a clean reboot into stock.
 3. Build a separate RK3126 DT for a maintained kernel using the Denver
    LVDS work as reference. Verify IRQs, clocks and rails. Bring up the
-   1024x600 42 MHz panel and GSLX680 on I2C2 at 0x40 with matching firmware.
+   1024x600 panel at the observed 39.6 MHz and GSLX680 on I2C2 at 0x40 with matching firmware.
    Check Binder ABI and devices, memfd, SELinux, seccomp, cgroups,
    zram, graphics allocator and composer before Android init and SurfaceFlinger.
    Measure system image size against 2 GiB. Prefer external test storage
    if validated, avoiding repartitioning.
 4. Prioritize SDIO rtl8723bs_vq0 (AXP GPIO 3) and Bluetooth (AXP GPIO 4).
-   Identify UART, HCI firmware and calibration. Test reconnect, simultaneous
+   See the [radio build](kernel/README.md#polaroid-sdio-and-bluetooth) for the UART1 mapping.
+   Verify the VQ0 firmware and calibration. Test reconnect, simultaneous
    Wi-Fi transfer and BT audio, suspend and resume. Verify Chrome rendering,
    YouTube playback at 360p then 480p, dropped frames, audio sync and
    memory pressure. Check VPU decode before assuming higher resolutions.

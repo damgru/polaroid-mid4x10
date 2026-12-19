@@ -1,0 +1,85 @@
+#!/usr/bin/env python3
+"""Compare the radio DTB and local RTL8723BS UART configuration with the stock board."""
+import argparse
+from pathlib import Path
+import struct
+import subprocess
+
+from check_stock import check_board, read_local, require
+
+
+def check_uart(data):
+    # Linux drivers/bluetooth/btrtl.c, btrtl_get_uart_settings().
+    require(len(data) >= 6, "short Realtek config")
+    magic, size = struct.unpack_from("<IH", data)
+    require(magic == 0x8723ab55 and size == len(data) - 6, "invalid config header")
+    pos = 6
+    found = False
+    while pos < len(data):
+        require(pos + 3 <= len(data), "short config entry")
+        offset, length = struct.unpack_from("<HB", data, pos)
+        pos += 3
+        require(pos + length <= len(data), "truncated config payload")
+        if offset == 0x0c:
+            require(not found and length >= 13, "invalid UART settings")
+            speed, = struct.unpack_from("<I", data, pos)
+            require(speed in (0x04928002, 0x01128002), "expected 1500000 baud")
+            require(data[pos + 12] & 4, "hardware flow control disabled")
+            found = True
+        pos += length
+    require(found, "no UART entry")
+
+
+def cells(tree, node, key):
+    raw = subprocess.check_output(["fdtget", "-t", "u", tree, node, key])
+    return tuple(map(int, raw.split()))
+
+
+def check_pins(stock, radio):
+    check_board(read_local(stock, 1024 * 1024))
+    old = "/pinctrl@20008000/"
+    sdio = "/rksdmmc@10218000"
+    uart = "/serial@20064000"
+    bt = "/wireless-bluetooth"
+    require(cells(stock, bt, "uart_rts_gpios") ==
+            (*cells(stock, old + "gpio1@20080000", "phandle"), 11, 1), "unexpected RTS GPIO")
+    for node, prop in (("/wireless-wlan", "axp_gpio_level"), (bt, "axp_bt_gpio_level")):
+        require(cells(stock, node, prop) == (1,), "unexpected radio enable polarity")
+    for left, right in (("clock-frequency", "max-frequency"), ("bus-width", "bus-width")):
+        require(cells(stock, sdio, left) == cells(radio, "/mmc@10218000", right),
+                "SDIO parameters differ")
+    require(cells(radio, uart + "/bluetooth", "max-speed") == (1500000,), "BT speed mismatch")
+    for source, target, groups in (
+        (sdio, "/mmc@10218000", [("gpio0_sdio0/sdio0_" + x, "sdio/sdio-" + x)
+                                 for x in ("pwren", "cmd", "clk")] +
+         [("gpio0_sdio0/sdio0-bus-width4", "sdio/sdio-bus4")]),
+        (uart, uart, [("gpio1_uart1/uart1-" + x, "uart1/uart1-" + x)
+                      for x in ("xfer", "cts", "rts")]),
+    ):
+        old_refs = cells(stock, source, "pinctrl-0")
+        if source == uart:
+            old_refs += cells(stock, bt, "pinctrl-0")
+        new_refs = cells(radio, target, "pinctrl-0")
+        require(len(old_refs) == len(new_refs) == len(groups), "unexpected pin group count")
+        for (vendor, mainline), before, after in zip(groups, old_refs, new_refs):
+            vendor, mainline = old + vendor, "/pinctrl/" + mainline
+            require(cells(stock, vendor, "phandle") == (before,) and
+                    cells(radio, mainline, "phandle") == (after,), "wrong pin group reference")
+            values = cells(radio, mainline, "rockchip,pins")
+            require(len(values) % 4 == 0, "invalid mainline pins")
+            # Stock packs bank, A-D port, line and mux into four nibbles.
+            packed = [(bank << 12) | ((10 + pin // 8) << 8) | ((pin % 8) << 4) | mux
+                      for bank, pin, mux in zip(values[::4], values[1::4], values[2::4])]
+            require(sorted(packed) == sorted(cells(stock, vendor, "rockchip,pins")),
+                    f"pin mux mismatch at {mainline}")
+
+
+if __name__ == "__main__":
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("stock_dtb", type=Path)
+    parser.add_argument("radio_dtb", type=Path)
+    parser.add_argument("bt_config", type=Path)
+    args = parser.parse_args()
+    check_pins(args.stock_dtb, args.radio_dtb)
+    check_uart(read_local(args.bt_config, 65541))
+    print("SDIO and UART1 pin mux match, BT config requests 1500000 baud with flow control")

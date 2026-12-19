@@ -1,0 +1,19 @@
+{
+  "tadu": 2,
+  "id": "t-69f0757a-bad4-488f-9b9c-362b3afc229a",
+  "title": "Build and validate RTL8723BS SDIO and UART drivers for the Polaroid board",
+  "state": "done",
+  "category": "general",
+  "type": "task",
+  "priority": "high",
+  "created": "2026-12-19",
+  "started": "2026-12-19",
+  "assignees": [
+    "agent:codex"
+  ],
+  "closed": "2026-12-19",
+  "result": "Build and validate RTL8723BS SDIO and UART drivers for the Polaroid board",
+  "evidence": [
+    "Verified live 024c:b723, compared stock SDIO and UART1 pin mux with the compiled disabled DT, and decoded the private VQ0 UART settings. Linux 7.3.9 ARM modules loaded in QEMU and product Bionic resolved nl80211 and opened HCI. 30 tests passed. Physical association and pairing are pending board power support."
+  ]
+}

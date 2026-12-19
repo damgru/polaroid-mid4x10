@@ -198,3 +198,56 @@ labels. It excludes Rockchip, MMC and USB gadget support. Never package
 this kernel for the tablet. The RAM probe remains single-core and still
 rejects CONFIG_BLOCK. See the [Android test](../android/README.md) for
 the read-only virtual disk.
+
+## Polaroid SDIO and Bluetooth
+
+The live stock SDIO function reported 024c:b723, class 07 and
+rtl8723bs-vq0 under 10218000.rksdmmc. The stock DT sets four data lines,
+37.5 MHz, in-band SDIO interrupts and keep-power-in-suspend. The 1800 mV
+reference in the vendor tree is a hint. The boot log reports reference
+voltage control disabled. Measure the actual rail before switching it.
+
+The stock Realtek vendor library refers to ttyS1 and both generic and
+VQ0 firmware paths. The Bluetooth RTS phandle selects UART1 GPIO1_B3,
+matching the kernel's report of GPIO 43. The VQ0 config UART field
+requests 1,500,000 baud with hardware flow control after initial setup.
+The name ap6335 in the rfkill log alone cannot identify the chip.
+
+Build in a fresh directory with the probe toolchain and kmod (modinfo).
+Use the Android product from the [userspace build](../android/README.md)
+and pass the local vendor DTB and BT config from a private backup.
+
+```sh
+export RADIO="$lab/radio"
+polaroid/kernel/build-radio.sh "$LINUX" "$RADIO"
+export RADIO_DTB="$RADIO/rk3126-midb147pce51-radio.dtb"
+python3 -B polaroid/check_radio.py "$STOCK_DTB" "$RADIO_DTB" "$BT_CONFIG"
+python3 -B polaroid/ram/bionic_smoke.py "$AOSP" "$RADIO/arch/arm/boot/zImage" \
+    --product "$PROD" --first-stage --radio "$RADIO"
+```
+
+The radio build enables the MMC host and SDIO but rejects block storage.
+Its DTB leaves all three MMC controllers, UART1 and Bluetooth disabled.
+The pin check compares bank, line, mux, group references and SDIO limits.
+It cannot verify electrical pulls. Do not boot this as a storage kernel.
+The RAM probe and Denver build do not include this configuration.
+
+On Linux 7.3.9, the module aliases matched the SDIO ID and the Realtek
+H5 DT binding. In QEMU, the product Bionic child loaded libarc4, crc-ccitt,
+btrtl, hci_uart and r8723bs into the guest kernel. It resolved nl80211
+through generic netlink and opened an HCI socket. No module is loaded on
+the host. The guest has no radio. Firmware upload, association, pairing,
+Android HALs and coexistence are untested.
+
+The kernel drivers request rtlwifi/rtl8723bs_nic.bin and the two
+rtl_bt/rtl8723bs_{fw,config}.bin files. Verify board compatibility
+before deploying any firmware. Matching UART settings do not establish
+that generic calibration or firmware is suitable for the VQ0 variant.
+
+Stock enables Wi-Fi with AXP192 GPIO3 and Bluetooth with GPIO4. Linux
+7.3.9 drivers/mfd/axp20x.c has no GPIO child in axp192_cells. The
+[AXP192 datasheet, pages 45–46](https://datasheet4u.com/pdf/966243/AXP192.pdf#page=45)
+describes shared function control, open-drain outputs and alternate
+charger functions. Confirm pin modes, pulls and power sequencing and
+provide a GPIO driver before connecting the SDIO power sequence and H5
+enable line. No PMIC settings were written during these tests.

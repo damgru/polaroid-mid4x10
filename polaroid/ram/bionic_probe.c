@@ -5,6 +5,10 @@ extern unsigned long getauxval(unsigned long);
 extern int write(int, const void *, unsigned);
 extern void _exit(int) __attribute__((noreturn));
 
+#ifdef RADIO_TEST
+extern int radio_ready(void);
+#endif
+
 void _start(void)
 {
     static const char ok[] = "MIDB147PCE51: Bionic ARM child ready\n";
@@ -12,5 +16,10 @@ void _start(void)
     if (getpid() <= 1 || getppid() != 1 || !(getauxval(16) & (1UL << 12)) ||
         getauxval(6) != 4096)
         _exit(1);
+#ifdef RADIO_TEST
+    static const char radio[] = "MIDB147PCE51: RTL modules loaded, nl80211 and HCI ready\n";
+    if (!radio_ready() || write(1, radio, sizeof(radio) - 1) != sizeof(radio) - 1)
+        _exit(3);
+#endif
     _exit(write(1, ok, sizeof(ok) - 1) == sizeof(ok) - 1 ? 0 : 2);
 }
