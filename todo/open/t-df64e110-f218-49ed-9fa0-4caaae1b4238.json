@@ -1,0 +1,14 @@
+{
+  "tadu": 2,
+  "id": "t-df64e110-f218-49ed-9fa0-4caaae1b4238",
+  "title": "Enable VKMS render-node buffer imports for Android applications in QEMU",
+  "state": "in_progress",
+  "category": "general",
+  "type": "task",
+  "priority": "high",
+  "created": "2026-12-19",
+  "started": "2026-12-19",
+  "assignees": [
+    "agent:codex"
+  ]
+}

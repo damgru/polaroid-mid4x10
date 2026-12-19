@@ -7,7 +7,7 @@ import unittest
 
 from audit_image import (
     BASE_BINS, BASE_FILES, BOARD, DRIVERS, HAL_BINS, INSTALL, Ext4, audit, audit_apex_storage,
-    audit_fstab, audit_power, audit_supplicant, audit_variant,
+    audit_fstab, audit_power, audit_power_queue, audit_supplicant, audit_variant,
 )
 from ram.sd_card import BOARD as BOARD_DIR
 
@@ -80,6 +80,19 @@ service vendor.power-default /vendor/bin/hw/android.hardware.power-service.examp
             subprocess.run(["debugfs", "-w", "-R", "ea_set -f label /metadata security.selinux", image],
                            cwd=self.tmp, check=True, capture_output=True)
         return Ext4(image)
+
+    def test_power_queue_policy(self):
+        rules = b"""(type hal_power_default_tmpfs)
+(typetransition hal_power_default tmpfs_202604 file hal_power_default_tmpfs)
+(allow hal_power_default hal_power_default_tmpfs (file (read write getattr map)))
+(allow system_server_202604 hal_power_default_tmpfs (file (read write)))
+"""
+        policy = self.put("system/vendor/etc/selinux/vendor_sepolicy.cil", rules)
+        audit_power_queue(self.disk())
+        for line in rules.splitlines():
+            policy.write_bytes(rules.replace(line, b""))
+            with self.assertRaisesRegex(ValueError, "IPower queue"):
+                audit_power_queue(self.disk())
 
     def test_power_service(self):
         binary, lib, rc, xml = self.power_files()

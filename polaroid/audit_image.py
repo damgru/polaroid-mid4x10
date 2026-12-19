@@ -178,6 +178,17 @@ def audit_power(fs):
     audit_service_manifest(fs, "power-default.xml", "android.hardware.power", "7", "IPower/default")
 
 
+def audit_power_queue(fs):
+    rules = set(fs.contents("/system/vendor/etc/selinux/vendor_sepolicy.cil").splitlines())
+    expected = {
+        b"(type hal_power_default_tmpfs)",
+        b"(typetransition hal_power_default tmpfs_202604 file hal_power_default_tmpfs)",
+        b"(allow hal_power_default hal_power_default_tmpfs (file (read write getattr map)))",
+        b"(allow system_server_202604 hal_power_default_tmpfs (file (read write)))",
+    }
+    require(expected <= rules, "missing IPower queue policy in vendor CIL")
+
+
 def audit_service_manifest(fs, filename, name, version, instance):
     try:
         root = ET.fromstring(fs.contents("/system/vendor/etc/vintf/manifest/" + filename))
@@ -261,11 +272,14 @@ if __name__ == "__main__":
     parser.add_argument("--aosp", type=Path, help="also check Polaroid files against the staged AOSP checkout")
     parser.add_argument("--uncompressed", action="store_true", help="reject CAPEX and stale compression settings")
     parser.add_argument("--variant", choices=("tablet", "vm"), help="check reference HAL, fstab and timeout isolation")
+    parser.add_argument("--power-queue", action="store_true", help="check the IPower FMQ policy in vendor CIL")
     args = parser.parse_args()
     with tempfile.TemporaryDirectory() as work:
         fs = Ext4(raw_system(args.image, Path(work)))
         audit(fs, args.aosp)
         if args.variant:
             audit_variant(fs, args.variant)
+        if args.power_queue:
+            audit_power_queue(fs)
         if args.uncompressed:
             audit_apex_storage(fs)

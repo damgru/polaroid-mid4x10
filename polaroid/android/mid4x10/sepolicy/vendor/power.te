@@ -1,0 +1,6 @@
+# The example IPower HAL allocates a test FMQ on Linux tmpfs. Android 17
+# system_server receives its read/write fd over Binder, then rejects the
+# integrated event flag. No application needs to map this test queue.
+type hal_power_default_tmpfs, file_type;
+tmpfs_domain(hal_power_default)
+allow system_server hal_power_default_tmpfs:file { read write };

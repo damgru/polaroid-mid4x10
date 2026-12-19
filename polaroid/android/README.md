@@ -771,7 +771,19 @@ This AOSP implementation supplies AIDL IPower V7 with its own VINTF
 fragment and init service. In the new guest its process started and
 found IPower/default in the device manifest. The old power.default library cannot supply
 that Binder interface. The reference service does not tune RK3126 clocks,
-thermals or power consumption. To check a new VM boot, supply logcat
+thermals or power consumption.
+
+The first ActivityManagerStartApps run reached the example power HAL
+but ftruncate on memfd:MessageQueue failed with a tmpfs write denial.
+The vendor power.te file labels this HAL's own shared memory and lets
+system_server receive the read/write descriptor. It grants no generic
+tmpfs access. Add `--power-queue` to audit_image.py to check the installed
+vendor CIL. Both policy variants passed neverallow checks. The new VM
+image passed this check and the previous one failed it. Check the
+runtime separately. HintManagerService rejects the example queue's
+integrated event flag independently of SELinux.
+
+To check a new VM boot, supply logcat
 files with UID, PID and TID, oldest first, covering the entire startup.
 
 ```sh
@@ -1981,10 +1993,12 @@ matching process bindings. Combine it with `--wifi-services --vm-timings`
 on this image. A HOME request may target first-time provisioning.
 Verify the actual launcher separately.
 
-Two later denials need separate investigation. The power HAL failed
-to resize its MessageQueue memfd (tmpfs) and a platform app's HWUI
-thread could not open card0 (graphics_device). Keep SELinux enforcing
-and check which clients need shared buffers and render nodes.
+Provision disabled itself and Settings started FallbackHome while
+waiting for user unlock. HWUI could not open card0 (graphics_device).
+The mapper failed to import a 1024x600 buffer and RenderThread aborted
+after the activity launch event. This event alone cannot establish
+that a frame was displayed. The Bluetooth process also aborted in
+hci_backend_hidl.cc after failing to find an HCI service.
 
 For a VM-only Wi-Fi fixture, add --wifi-hwsim to image_boot.py with
 an --android-vm kernel. It can coexist with --audio-loopback. First-stage

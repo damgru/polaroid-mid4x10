@@ -1,6 +1,6 @@
 # Polaroid MIDB147PCE51.112 · Android 17
 
-**Stan na 19 grudnia 2026 · Android 17 rozpoczął pierwszą konfigurację w emulatorze ARM. Na tablecie działa fabryczny Android 5.1.1.**
+**Stan na 19 grudnia 2026 · Android 17 zakończył pierwszą konfigurację w emulatorze ARM, ale pulpit jeszcze się nie wyświetla. Na tablecie działa fabryczny Android 5.1.1.**
 
 Pracujemy nad portem AOSP 17 (API 37) dla Rockchipa RK3126, ARMv7, 1 GB RAM i ekranu 1024×600.
 Powstał próbny obraz systemu o rozmiarze 2 GiB. W tej kompilacji brakuje poprawnych etykiet SELinux dla grafiki. Obraz nie jest gotowy do instalacji.
@@ -13,7 +13,7 @@ Powstał próbny obraz systemu o rozmiarze 2 GiB. W tej kompilacji brakuje popra
 
 - [x] **1. Rozpoznać płytę.** Potwierdzono model, układ partycji i konfigurację sprzętu w fabrycznym systemie.
 - [x] **2. Uruchomić podstawy Androida 17 na ARMv7.** W QEMU wystartowały jądro, Android init, Binder i środowisko aplikacji ART.
-- [ ] **3. Uruchomić pulpit w QEMU.** Po poprawce jądra Android przeszedł etap, na którym błąd statystyk sieci zatrzymywał system. Połączył się z SystemUI i NetworkStack, zakończył uruchamianie aplikacji i wystartował proces pierwszej konfiguracji `Provision`. Czekamy na potwierdzenie widocznego pulpitu.
+- [ ] **3. Uruchomić pulpit w QEMU.** Po poprawce jądra Android przeszedł etap, na którym błąd statystyk sieci zatrzymywał system. Połączył się z SystemUI i NetworkStack, zakończył uruchamianie aplikacji i przeszedł z pierwszej konfiguracji do ekranu tymczasowego `FallbackHome`. Jego proces wielokrotnie przerywał pracę podczas rysowania.
 - [ ] **4. Uruchomić nowy system na fizycznej płycie.** W QEMU dekompresor jądra Androida zachował zewnętrzny opis płyty (DTB) i testowy ramdisk. Rzeczywisty adres DTB po relokacji przez bootloader pozostaje nieznany. Przy zawodnej pamięci eMMC potrzebna jest też sprawdzona metoda przywracania systemu.
 - [ ] **5. Potwierdzić samodzielny start do pulpitu.** Po pełnym wyłączeniu tablet ma uruchomić Androida 17 bez komputera i reagować na dotyk.
 
@@ -27,9 +27,9 @@ Każdy wynik dotyczy środowiska wskazanego w tabeli. **Żadna funkcja Androida 
 | --- | --- | --- |
 | Podstawy Androida 17 | 🟢 Działa w QEMU | ARM32, Binder, ART z JIT, montowanie APEX i start usług przy włączonym SELinux. |
 | Pamięć i pliki | 🟢 Działa w QEMU | Wirtualna microSD, trwałe dane po restarcie, SQLite, FUSE, limity dysku i zRAM. W dwóch próbach po wyłączeniu TRIM w emulatorze czas startu usługi blokady ekranu spadł z 256 do 5,8 s. |
-| Grafika i pulpit | 🟡 Częściowo | Po poprawce dostępu do katalogu podświetlenia test potwierdził zmieniające się klatki 1024×600 w QEMU bez odmów SELinux do tego momentu. Renderowanie jest programowe. Przy starcie aplikacji SELinux zablokował dostęp do `card0`. |
-| Głośniki, słuchawki i mikrofon | 🟡 Częściowo | AudioFlinger inicjalizuje wyjście 44,1 kHz i wejście mikrofonu. Pierwsza próba AAudio zakończyła się błędem. W kolejnym teście odbiornik ALSA otworzył urządzenie, ale przerwał odczyt przed odtworzeniem sygnału. |
-| Wi-Fi i Bluetooth | 🟡 Częściowo | W QEMU Android zarejestrował usługę Wi-Fi i uruchomił `nl80211`. W osobnym teście klient dostał adres przez DHCP i wymienił pakiety UDP z wirtualnym punktem dostępowym. Działa symulowany kontroler Bluetooth. Do sprawdzenia pozostają Internet przez Wi-Fi i parowanie na tablecie. |
+| Grafika i pulpit | 🟡 Częściowo | Po poprawce dostępu do katalogu podświetlenia test potwierdził zmieniające się klatki 1024×600 w QEMU bez odmów SELinux do tego momentu. Renderowanie jest programowe. Przy starcie aplikacji SELinux zablokował dostęp do `card0`. Import bufora nie powiódł się. Osobny test jądra potwierdził odczyt i zapis bufora przez `renderD128`. |
+| Głośniki, słuchawki i mikrofon | 🟡 Częściowo | AudioFlinger inicjalizuje wyjście 44,1 kHz i wejście mikrofonu. Po pierwszym błędzie AAudio w kolejnej próbie AudioTrack przyjął 44 100 ramek stereo. Odbiornik ALSA zakończył odczyt za wcześnie, by potwierdzić sygnał. |
+| Wi-Fi i Bluetooth | 🟡 Częściowo | W QEMU Android zarejestrował usługę Wi-Fi i uruchomił `nl80211`. W osobnym teście klient dostał adres przez DHCP i wymienił pakiety UDP z wirtualnym punktem dostępowym. Kontroler Bluetooth działa w osobnej symulacji. W pełnym rozruchu emulatora proces Bluetooth ulega awarii z powodu braku usługi HCI. Do sprawdzenia pozostają Internet przez Wi-Fi i parowanie na tablecie. |
 | Ekran i dotyk | 🟡 Częściowo | W osobnym teście zweryfikowano wszystkie 614 400 pikseli i symulację dotyku. Panel i kontroler dotyku na nowym jądrze czekają na próbę. |
 | Wideo | 🟡 Częściowo | Wirtualny sterownik obsłużył żądania H.264. Sprzętowe dekodowanie na RK3126 pozostaje do sprawdzenia. |
 | Aparaty | 🟡 Częściowo | Fabryczny system wykrywa przedni aparat. Odczyt identyfikatora tylnego nie powiódł się. Brak zdjęć z obu kamer pod Androidem 17. |
