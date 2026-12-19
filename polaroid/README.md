@@ -437,6 +437,49 @@ toolchain. The test requires all of the following and a clean exit.
 These checks exercise selected code paths only. They cannot establish
 byte identity with the original firmware or verify restoration on hardware.
 
+### Rehearsing stock partition recovery in QEMU
+
+Use a fresh virtual kernel directory and private copies of the final
+reconstructed system, boot-region captures, references and DTB from
+the preceding checks. Allow at least 5 GiB free next to the system file
+on a filesystem supporting sparse files. The temporary disk has a
+logical size of 30,777,344 sectors. There is no device or output argument.
+
+~~~sh
+polaroid/kernel/build-virt.sh --stock-compat "$LINUX" "$VIRT_STOCK"
+python3 -B polaroid/ram/stock_smoke.py "$AOSP" \
+    "$VIRT_STOCK/arch/arm/boot/zImage" /private/final/system.incomplete \
+    --rehearse "$CAPTURES" "$REFERENCES" "$STOCK_DTB"
+~~~
+
+The virtual kernel enables the legacy ARM helper page and command-line
+partitions for this test. The Android 17 product does not inherit these
+settings. The rehearsal rechecks the ID blocks, Rockchip parameters,
+U-Boot replicas and active payloads. It stages a temporary system copy
+and adjusts only the resize inode's low size field at byte 210436 from
+197189632 to 201396224. It checks inode placement, requires all 212
+remaining marked sectors to be in free blocks and runs read-only
+`e2fsck -fn`. No automatic repairs run on the input.
+
+The rehearsal writes and reads back the active RSCE, standalone kernel,
+boot, recovery and 2 GiB system in a disposable file at the physical
+offsets from the active parameter record. The loader, stale backup,
+userdata and other untested areas are absent. The guest sees a read-only
+virtio disk. Linux receives the validated partition map through
+`blkdevparts`. PID 1 starts a child which checks the virtual disk size,
+read-only flag, system geometry and userdata start. It mounts vda11
+at /system without journal replay and checks that opening build.prop
+for writing fails with EROFS. Only the test executable and PID 1 enter
+the ramdisk. The stock linker and libraries must load directly from ext4.
+
+On Linux 7.3.9 the read-only mount, DNS-SD, V8 proxy script, AAC encoder
+and guest reboot passed. A comparison with the second reconstruction
+confirmed the original input remained unchanged. This tests partition
+placement and selected Android 5.1.1 libraries. It does not exercise the
+Rockchip loader, boot the factory OS or establish a safe hardware restore.
+A consistent userdata backup and verified recovery route are still missing.
+Do not flash the rehearsal disk or the provisional system copy.
+
 ## External storage boot experiment
 
 The [microSD kernel](kernel/README.md) omits the eMMC controller and

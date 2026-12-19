@@ -29,12 +29,13 @@ def archive(init, extra=()):
     return gzip.compress(data, compresslevel=9, mtime=0)
 
 
-def build(thumb=False, extra=(), first_stage=False):
+def build(thumb=False, extra=(), first_stage=False, *, stock_disk=False):
     with tempfile.TemporaryDirectory() as tmp:
         binary = Path(tmp) / "init"
         subprocess.run(["clang", "--target=armv7a-linux-gnueabi",
                         *(["-mthumb", "-fomit-frame-pointer"] if thumb else ["-marm"]),
                         *(["-DFIRST_STAGE_TEST"] if first_stage else []),
+                        *(["-DSTOCK_DISK_TEST"] if stock_disk else []),
                         *(["-DANDROID_TEST"] if extra else []),
                         "-mfloat-abi=soft", "-ffreestanding", "-fno-stack-protector",
                         "-fno-pie", "-nostdlib", "-static", "-fuse-ld=lld",

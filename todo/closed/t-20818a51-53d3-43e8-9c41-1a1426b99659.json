@@ -1,0 +1,19 @@
+{
+  "tadu": 2,
+  "id": "t-20818a51-53d3-43e8-9c41-1a1426b99659",
+  "title": "Rehearse private stock system recovery with a read-only ARM ext4 mount and runtime checks",
+  "state": "done",
+  "category": "general",
+  "type": "task",
+  "priority": "high",
+  "created": "2026-12-19",
+  "started": "2026-12-19",
+  "assignees": [
+    "agent:codex"
+  ],
+  "closed": "2026-12-19",
+  "result": "Rehearse private stock system recovery with a read-only ARM ext4 mount and runtime checks",
+  "evidence": [
+    "Read back five stock payloads at active sector offsets on a disposable disk. Isolated Cortex-A7 guest mounted vda11 read-only, loaded the Android 5.1.1 linker from ext4 and passed DNS-SD, PAC V8 and AAC. Original input matched independent reconstruction. 150 tests passed. No hardware restore attempted."
+  ]
+}

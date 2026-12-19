@@ -1,4 +1,4 @@
-// Freestanding ARM EABI PID 1. No block devices, shell or network access.
+// Freestanding ARM EABI PID 1. Diskless by default.
 typedef unsigned long word;
 
 static long syscall5(word nr, word a, word b, word c, word d, word e)
@@ -81,6 +81,10 @@ static int binder_ready(void)
 #include "first_stage.h"
 #endif
 
+#ifdef STOCK_DISK_TEST
+#include "stock_mount.h"
+#endif
+
 void _start(void)
 {
     if (syscall5(20, 0, 0, 0, 0, 0) != 1)
@@ -109,7 +113,14 @@ void _start(void)
         say("MIDB147PCE51: device setup failed\n");
     long child = syscall5(2, 0, 0, 0, 0, 0); // fork
     if (child == 0) {
+#ifdef STOCK_DISK_TEST
+        if (!stock_mount())
+            syscall5(1, 126, 0, 0, 0, 0);
+        say("Stock system mounted read-only at sector 614400\n");
+        const char *args[] = {"/stock-test", 0};
+#else
         const char *args[] = {"/system/bin/probe", 0};
+#endif
         const char *env[] = {0};
         syscall5(11, (word)args[0], (word)args, (word)env, 0, 0);
         syscall5(1, 127, 0, 0, 0, 0);
