@@ -820,6 +820,9 @@ VM patch checks the file size and requests a read fence snapshot with
 DMA_BUF_IOCTL_EXPORT_SYNC_FILE instead. It closes the snapshot immediately.
 The acquire-fence wait and CPU synchronization are still required.
 This needs CONFIG_SYNC_FILE. No SELinux permission was added.
+The full guest then passed check_graphics_boot.py --frames with alternating
+1024×600 CRCs 4d83c0cf and f611db7a. These match the test animation.
+The first 16 VKMS samples can be exhausted before applications start.
 
 For Android 17 minigbm the original Mapper5 getReservedRegion collected
 the address and size but returned success without assigning the outputs.
@@ -1129,8 +1132,21 @@ A second run wrote the same 44,100 frames but detected no tone pair in
 4096-frame transfers. The AOSP example HAL's primary/StreamPrimary.cpp
 sets mSkipNextTransfer when the worker falls behind its frame clock.
 This reports the frame count to the client without transferring PCM on
-the next cycle. Test a build without this emulator workaround before
-attributing the missed audio to any single cause.
+the next cycle. The optional VM experiment removes that skip in both
+directions while preserving the class layout and the pacing sleeps.
+Apply only to an isolated hardware/interfaces checkout for the VM, rebuild
+com.android.hardware.audio and use the rebuilt vendor APEX in a fresh guest.
+
+```sh
+git -C "$AOSP/hardware/interfaces" apply --unidiff-zero --check "$PWD/polaroid/android/mid4x10-audio-transfer.patch"
+git -C "$AOSP/hardware/interfaces" apply --unidiff-zero "$PWD/polaroid/android/mid4x10-audio-transfer.patch"
+python3 -B polaroid/check_audio_boot.py stereo --reject-drops "$CONSOLE" "$OLDER_LOGCAT" "$LATEST_LOGCAT"
+```
+
+The stricter check rejects the original positive sample. It looks for
+logged skips and short sink writes from the same HAL PID between the
+start of playback and the later of capture success and client completion.
+A clean log cannot prove uninterrupted playback for the entire second.
 
 The product selects the vendor APEX com.android.hardware.audio and the
 AOSP effects configuration. The core AIDL v4 manifest advertises default,

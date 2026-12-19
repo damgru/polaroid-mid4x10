@@ -49,6 +49,10 @@ def boot_clip(path):
 
 
 def check_audio_boot(console, logcat, *, loopback=False):
+    _check_streams(console, logcat, loopback=loopback)
+
+
+def _check_streams(console, logcat, *, loopback):
     """Match the first primary stream setup; opening a stream does not transfer PCM."""
     console = console.replace(b"\r", b"")
     require(console.count(b"Kernel command line:") == 1, "expected one Android boot")
@@ -106,11 +110,12 @@ def check_audio_boot(console, logcat, *, loopback=False):
         tid, match = expect(server, rb"AudioFlinger: AudioFlinger's thread \S+ tid=(\d+) ready to run")
         require(tid == match[1] and tid not in threads, "invalid or repeated AudioFlinger thread")
         threads.add(tid)
+    return hal
 
 
-def check_stereo(console, logcat):
+def check_stereo(console, logcat, *, reject_drops=False):
     """Match independent AudioTrack and ALSA probes on the same loopback boot."""
-    check_audio_boot(console, logcat, loopback=True)
+    hal = _check_streams(console, logcat, loopback=True)
     pids = set()
 
     def service(name, uid):
@@ -140,9 +145,15 @@ def check_stereo(console, logcat):
     event(player, b"writing AudioTrack 44100 Hz stereo")
     start = offset
     event(player, b"AudioTrack frames=44100")
+    written = offset
     # Capture may finish while the client is still writing the rest of the second.
     offset = start
     event(capture, rb"PASS ALSA 0,1 stereo 1100/1700 Hz consecutive=5 gaps=\d+")
+    if reject_drops:
+        interval = logcat[start:max(written, offset)]
+        loss = (rb"(?m)^\S+ +\S+ +1041 +" + hal + rb" +\d+ +[A-Z] +AHAL_.*"
+                rb"(?:skipping transfer|incomplete data sent, dropping)")
+        require(not re.search(loss, interval), "audio HAL reported skipped or dropped frames")
 
 
 def check_clip_request(console, logcat):
@@ -169,13 +180,16 @@ if __name__ == "__main__":
     check.add_argument("--loopback", action="store_true", help="also require ALSA loopback in first-stage init")
     check.add_argument("--clip-request", action="store_true", help="require an audioplay request without player errors")
     stereo = modes.add_parser("stereo", help="require the shell AudioTrack probe and independent ALSA capture")
+    stereo.add_argument("--reject-drops", action="store_true",
+                        help="fail on logged HAL transfer loss during the probe")
     stereo.add_argument("console", type=Path)
     stereo.add_argument("logs", nargs="+", type=Path, help="logcat files from one guest, oldest first")
     args = parser.parse_args()
     if args.action == "clip":
         boot_clip(args.output)
     elif args.action == "stereo":
-        check_stereo(read_local(args.console, 64 << 20), b"\n".join(read_local(p, 8 << 20) for p in args.logs))
+        check_stereo(read_local(args.console, 64 << 20), b"\n".join(read_local(p, 8 << 20) for p in args.logs),
+                     reject_drops=args.reject_drops)
         print("Stereo signal verified on the virtual ALSA card. Physical playback untested.")
     else:
         console = read_local(args.console, 64 << 20)

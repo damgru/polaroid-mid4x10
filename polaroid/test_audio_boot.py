@@ -49,6 +49,16 @@ class AudioBootTest(unittest.TestCase):
 12-19 10:02:14 shell 446 446 I MID4X10Audio: AudioTrack frames=44100
 """
         check_stereo(console, log)
+        check_stereo(console, log, reject_drops=True)
+        for msg in (b"StreamPrimary: transfer: skipping transfer (4096 frames)",
+                    b"StreamAlsaMonoPipe: transfer: sink 0 incomplete data sent, dropping 42"):
+            warning = b"12-19 10:02:13 1041 111 777 W AHAL_" + msg + b"\n"
+            noisy = log.replace(b"12-19 10:02:14", warning + b"12-19 10:02:14")
+            check_stereo(console, noisy)
+            with self.assertRaisesRegex(ValueError, "dropped frames"):
+                check_stereo(console, noisy, reject_drops=True)
+            check_stereo(console, noisy.replace(warning, warning.replace(b"111", b"888")), reject_drops=True)
+            check_stereo(console, warning + log + warning, reject_drops=True)
         for before, after in ((b"445 445 I MID4X10Audio: PASS", b"446 446 I MID4X10Audio: PASS"),
                               (b"1100/1700", b"440/660"), (b"frames=44100", b"frames=4410"),
                               (b"consecutive=5", b"consecutive=4"), (b"shell", b"root")):
