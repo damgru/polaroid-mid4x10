@@ -13,7 +13,7 @@ Próbny obraz dla tabletu (2 GiB) przeszedł kontrolę systemu plików, składni
 
 - [x] **1. Rozpoznać płytę.** Potwierdzono model, układ partycji i konfigurację sprzętu w fabrycznym systemie.
 - [x] **2. Uruchomić podstawy Androida 17 na ARMv7.** W QEMU wystartowały jądro, Android init, Binder i środowisko aplikacji ART.
-- [ ] **3. Uruchomić pulpit w QEMU.** W trzech próbach Android zakończył animację i zgłosił `sys.boot_completed=1`. W dwóch z nich Launcher3 uległ awarii podczas pobierania listy widżetów. Do profilu Android Go dodaliśmy brakującą deklarację obsługi widżetów. Android odczytał deklarację podczas kolejnej próby. Etap wymaga widocznego pulpitu z aktywnym oknem.
+- [ ] **3. Uruchomić pulpit w QEMU.** W trzech próbach Android zakończył animację i zgłosił `sys.boot_completed=1`. W dwóch z nich Launcher3 uległ awarii podczas pobierania listy widżetów. Do profilu Android Go dodaliśmy brakującą deklarację obsługi widżetów. W kolejnej próbie Android uruchomił usługę widżetów w 275 ms. Etap wymaga widocznego pulpitu z aktywnym oknem.
 - [ ] **4. Uruchomić nowy system na fizycznej płycie.** W QEMU dekompresor jądra zachował opis płyty (DTB) i ramdisk w obu przewidywanych układach pamięci. Model wskazuje adres DTB `0x65600000` przy domyślnych ustawieniach bootloadera. Na tablecie trzeba go potwierdzić. Uzupełniliśmy konfiguracje jądra o sterownik zegarów i resetów Rockchipa. Przy zawodnej pamięci eMMC potrzebna jest też sprawdzona metoda przywracania systemu.
 - [ ] **5. Potwierdzić samodzielny start do pulpitu.** Po pełnym wyłączeniu tablet ma uruchomić Androida 17 bez komputera i reagować na dotyk.
 

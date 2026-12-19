@@ -1,0 +1,181 @@
+#!/usr/bin/env python3
+"""Check one Android 17 boot using threadtime/usec/uid logcat and one dumpsys window -a.
+
+Order logcat files oldest first. Supply a final dump from the same observation.
+Never print trace contents. Missing or contradictory evidence fails closed.
+"""
+import argparse
+from pathlib import Path
+import re
+
+from check_framework_boot import service_pid
+from check_stock import read_local, require
+
+
+UI = b"com.android.systemui"
+HOME = b"com.android.launcher3"
+CLASS = HOME + b".uioverrides.QuickstepLauncher"
+SHORT = HOME + b"/.uioverrides.QuickstepLauncher"
+STAMP = rb"^\d\d-\d\d \d\d:\d\d:\d\d\.\d+ +"
+PID = rb"[1-9]\d*"
+
+
+def fork(console, log):
+    require(console.count(b"Kernel command line:") == 1 and b"Kernel panic" not in console,
+            "expected one kernel boot")
+    zygote = service_pid(console, b"zygote")
+    starts = list(re.finditer(STAMP + rb"(?:root|0) +" + zygote + rb" +" + zygote
+                              + rb" I Zygote +: System server process ("
+                              + PID + rb") has been created\r?$", log, re.M))
+    require(len(starts) == 1 and starts[0][1] != zygote, "expected one system_server fork")
+    return starts[0][1], log[starts[0].end():]
+
+
+def check_widgets(log, server):
+    require(re.fullmatch(PID, server), "invalid system_server PID")
+    main = STAMP + rb"1000 +" + server + rb" +" + server + b" "
+    offset = 0
+    for marker in (rb"D SystemServerTiming: StartAppWidgetService",
+                   rb"I SystemServiceManager: Starting com\.android\.server\.appwidget\.AppWidgetService",
+                   rb"V SystemServerTiming: StartAppWidgetService took to complete: \d+ms"):
+        match = re.compile(main + marker + rb"\r?$", re.M).search(log, offset)
+        require(match, "AppWidgetService startup unconfirmed")
+        offset = match.end()
+    require(not re.search(rb"FATAL EXCEPTION IN SYSTEM PROCESS|system_server_crash|"
+                          rb"Failed to (?:create|start) service com\.android\.server\.appwidget\.",
+                          log), "framework startup failure")
+
+
+def check_processes(log, server):
+    require(re.fullmatch(PID, server), "invalid system_server PID")
+    system = STAMP + rb"1000 +" + server + rb" +\d+ I "
+    # ActivityManagerService.writeAmCrash passes PID first despite the logtags field names.
+    for package in (HOME, UI):
+        error = (rb"(?:am_crash *: \[\d+,0,|am_(?:crash|proc_died|anr) *: \[0,\d+,)"
+                 + re.escape(package) + rb"(?=,|\])")
+        require(not re.search(system + error, log, re.M), package.decode() + " crashed or stopped")
+    return system
+
+
+def check_windows(raw, ui, launcher, token, task):
+    windows = raw.replace(b"\r\n", b"\n")
+    require(not re.search(rb"DUMP TIMEOUT|Permission Denial|Permission denied", windows),
+            "window dump failed")
+
+    def section(title):
+        blocks = re.split(rb"^WINDOW MANAGER ", windows, flags=re.M)
+        found = [part for part in blocks if part.startswith(title + b" (dumpsys window ")]
+        require(len(found) == 1, "missing or repeated window dump section")
+        return found[0]
+
+    display = section(b"DISPLAY CONTENTS")
+    entries = section(b"WINDOWS")
+    require(re.findall(rb"^  Display: mDisplayId=(\d+)", display, re.M) == [b"0"],
+            "expected one primary display")
+    require(re.findall(rb"^  mSleeping=(\w+)", display, re.M) == [b"false"] and
+            re.findall(rb"^    mAwake=(\w+) mScreenOnEarly=(\w+) mScreenOnFully=(\w+)",
+                       display, re.M) == [(b"true",) * 3], "display asleep or not fully on")
+    require(re.findall(rb"^  mSystemBooted=(\w+) mDisplayEnabled=(\w+)$", entries, re.M)
+            == [(b"true", b"true")], "display not enabled")
+    activity = b"ActivityRecord{" + token + b" u0 " + SHORT + b" t" + task + b"}"
+    require(re.findall(rb"^  mFocusedApp=(.*)$", display, re.M) == [activity],
+            "focused activity changed")
+    blocks = re.split(rb"^  Window #\d+ ", entries, flags=re.M)[1:]
+    for package, title, process in ((UI, b"StatusBar", ui), (HOME, HOME + b"/" + CLASS, launcher)):
+        pid, uid = process[:2]
+        header = rb"(Window\{[a-f0-9]+ u0 " + re.escape(title) + rb"\}):\n"
+        found = [(m[1], block) for block in blocks if (m := re.match(header, block))]
+        require(len(found) == 1, "missing or ambiguous window for " + package.decode())
+        window, block = found[0]
+        if package == HOME:
+            require(re.findall(rb"^  mCurrentFocus=(.*)$", display, re.M) == [window],
+                    "QuickstepLauncher lacks focus")
+        task_field = b" taskId=" + task if package == HOME else b""
+        require(re.search(rb"^    mDisplayId=0" + task_field + rb" mSession=Session\{[a-f0-9]+ "
+                          + pid + rb":", block, re.M)
+                and re.search(rb"^    mOwnerUid=" + uid + rb" .* package=" + re.escape(package)
+                              + rb" ", block, re.M), "window owner or task changed")
+        for field, value in ((b"mHasSurface", b"true"), (b"Surface: shown", b"true"),
+                             (b"mDrawState", b"HAS_DRAWN"), (b"isOnScreen", b"true"),
+                             (b"isVisible", b"true")):
+            require(re.findall(rb"\b" + field + rb"=(\w+)", block) == [value],
+                    "unverified surface for " + package.decode())
+
+
+def check_launch(console, log, server, windows):
+    system = check_processes(log, server)
+    check_widgets(log, server)
+
+    def event(pattern, offset=0):
+        match = re.compile(system + pattern + rb"\r?$", re.M).search(log, offset)
+        require(match, "missing system_server event " + pattern.split(b":")[0].decode())
+        return match
+
+    require(re.search(rb"init: processing action \(sys\.boot_completed=1\) from "
+                      rb"\(/system/etc/init/hw/init\.rc:\d+\)\r?$", console, re.M),
+            "missing init sys.boot_completed trigger")
+    unlocked = event(rb"am_user_state_changed: \[0,3\]")
+    post = event(rb"UserController: Posting BOOT_COMPLETED user #0", unlocked.end())
+    event(rb"UserController: Finished processing BOOT_COMPLETED for u0", post.end())
+
+    def process(package):
+        name = re.escape(package)
+        starts = list(re.finditer(system + rb"am_proc_start: \[0,(" + PID + rb"),(\d+),"
+                                  + name + rb",[^,]*,[^\n]*\]\r?$", log, re.M))
+        require(len(starts) == 1, "expected one start of " + package.decode())
+        pid, uid = starts[0].groups()
+        bound = event(rb"am_proc_bound: \[0," + pid + b"," + name + rb"\]", starts[0].end())
+        owner = b"u0_a%d" % (int(uid) - 10000) if 10000 <= int(uid) < 10010 else uid
+        main = STAMP + owner + rb" +" + pid + rb" +" + pid + rb" I "
+        return pid, uid, main, bound.end()
+
+    ui, launcher = process(UI), process(HOME)
+    require(len({server, ui[0], launcher[0]}) == 3, "reused PID")
+    require(re.compile(ui[2] + rb"SystemUIService: Topological CoreStartables completed in "
+                       rb"[1-9]\d* iterations\r?$", re.M).search(log, ui[3]),
+            "missing SystemUIService startup")
+    restart = event(rb"wm_restart_activity: \[0,(\d+),(\d+)," + re.escape(SHORT) + rb"\]",
+                    unlocked.end())
+    token, task = restart.groups()
+    event(rb"wm_activity_launch_time: \[0," + token + b"," + re.escape(SHORT) + rb",\d+\]",
+          restart.end())
+    lifecycle = re.compile(launcher[2] + rb"wm_on_(resume|top_resumed_gained|top_resumed_lost|"
+                           rb"paused|stop|destroy)_called: \[" + token + b"," + re.escape(CLASS)
+                           + rb",[^\n]*\]\r?$", re.M)
+    states = list(lifecycle.finditer(log, max(launcher[3], restart.end())))
+    require(len(states) >= 2 and [s[1] for s in states[-2:]] == [b"resume", b"top_resumed_gained"],
+            "QuickstepLauncher did not retain top-resumed state")
+    later = log[states[-1].end():]
+    require(not re.search(system + rb"wm_set_resumed_activity: \[0,(?!"
+                          + re.escape(SHORT) + rb",)", later, re.M),
+            "different resumed activity")
+    require(not re.search(launcher[2] + rb"wm_on_top_resumed_gained_called: \[(?!"
+                          + token + b"," + re.escape(CLASS) + rb",)", later, re.M),
+            "different top-resumed activity")
+    require(not re.search(system + rb"(?:wm_(?:pause|stop|destroy)_activity: \[0," + token
+                          + rb",|screen_toggled: 0\b|wm_(?:restart|resume)_activity: \[0,)", later, re.M),
+            "activity changed or display went to sleep")
+    check_windows(windows, ui, launcher, token, task)
+
+
+if __name__ == "__main__":
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("console", type=Path)
+    parser.add_argument("logcat", nargs="+", type=Path)
+    mode = parser.add_mutually_exclusive_group(required=True)
+    mode.add_argument("--window", type=Path, help="final dumpsys window -a")
+    mode.add_argument("--widgets-only", action="store_true", help="check service startup only")
+    args = parser.parse_args()
+    try:
+        console = read_local(args.console, 64 << 20)
+        # Empty rotation slots contain no observations. Missing files must still fail.
+        traces = [read_local(p, 8 << 20) for p in args.logcat if not p.is_file() or p.stat().st_size]
+        server, log = fork(console, b"\n".join(traces))
+        if args.widgets_only:
+            check_widgets(log, server)
+            print("PASS AppWidgetService started. Launcher and boot completion unverified.")
+        else:
+            check_launch(console, log, server, read_local(args.window, 8 << 20))
+            print("PASS AppWidgetService, BOOT_COMPLETED, visible SystemUI and focused Launcher3.")
+    except (OSError, ValueError) as error:
+        parser.error(str(error) if isinstance(error, ValueError) else "cannot read logs")

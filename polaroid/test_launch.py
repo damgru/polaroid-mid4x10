@@ -1,0 +1,120 @@
+"""Synthetic Android 17 records, not evidence that a guest booted."""
+import unittest
+from check_launch import check_launch, check_widgets, fork
+
+CONSOLE = b"[ 1223.100000] init: processing action (sys.boot_completed=1) from (/system/etc/init/hw/init.rc:999)\r\n"
+LOG = b"""1000 680 680 D SystemServerTiming: StartAppWidgetService
+1000 680 680 I SystemServiceManager: Starting com.android.server.appwidget.AppWidgetService
+1000 680 680 V SystemServerTiming: StartAppWidgetService took to complete: 51ms
+1000 680 681 I am_proc_start: [0,701,10030,com.android.systemui,service,com.android.systemui/.SystemUIService]
+1000 680 682 I am_proc_bound: [0,701,com.android.systemui]
+10030 701 701 I SystemUIService: Topological CoreStartables completed in 5 iterations
+1000 680 681 I am_proc_start: [0,703,10044,com.android.launcher3,activity,com.android.launcher3/.uioverrides.QuickstepLauncher]
+1000 680 682 I am_proc_bound: [0,703,com.android.launcher3]
+1000 680 681 I am_user_state_changed: [0,3]
+1000 680 688 I wm_restart_activity: [0,143,3,com.android.launcher3/.uioverrides.QuickstepLauncher]
+10044 703 703 I wm_on_resume_called: [143,com.android.launcher3.uioverrides.QuickstepLauncher,RESUME_ACTIVITY,12]
+10044 703 703 I wm_on_top_resumed_gained_called: [143,com.android.launcher3.uioverrides.QuickstepLauncher,topStateChangedWhenResumed]
+1000 680 695 I wm_activity_launch_time: [0,143,com.android.launcher3/.uioverrides.QuickstepLauncher,1305]
+1000 680 696 I UserController: Posting BOOT_COMPLETED user #0
+1000 680 696 I UserController: Finished processing BOOT_COMPLETED for u0
+"""
+STAMP = b"12-19 20:57:26.942098  "
+LOG = b"".join(STAMP + row for row in LOG.splitlines(True))
+WINDOWS = b"""WINDOW MANAGER DISPLAY CONTENTS (dumpsys window displays)
+  Display: mDisplayId=0 (organized)
+  mSleeping=false mAllSleepTokens=[]
+  mFocusedApp=ActivityRecord{143 u0 com.android.launcher3/.uioverrides.QuickstepLauncher t3}
+  mCurrentFocus=Window{f7 u0 com.android.launcher3/com.android.launcher3.uioverrides.QuickstepLauncher}
+    mAwake=true mScreenOnEarly=true mScreenOnFully=true
+WINDOW MANAGER WINDOWS (dumpsys window windows)
+  Window #0 Window{7a u0 StatusBar}:
+    mDisplayId=0 mSession=Session{abc 701:u0a10030}
+    mOwnerUid=10030 showForAllUsers=true package=com.android.systemui appop=NONE
+    mHasSurface=true isReadyForDisplay()=true
+      Surface: shown=true      mDrawState=HAS_DRAWN
+    isOnScreen=true
+    isVisible=true
+  Window #1 Window{f7 u0 com.android.launcher3/com.android.launcher3.uioverrides.QuickstepLauncher}:
+    mDisplayId=0 taskId=3 mSession=Session{def 703:u0a10044}
+    mOwnerUid=10044 showForAllUsers=false package=com.android.launcher3 appop=NONE
+    mHasSurface=true isReadyForDisplay()=true
+      Surface: shown=true      mDrawState=HAS_DRAWN
+    isOnScreen=true
+    isVisible=true
+  mSystemBooted=true mDisplayEnabled=true
+"""
+
+
+class LaunchTests(unittest.TestCase):
+    def test_complete(self):
+        check_launch(CONSOLE, LOG, b"680", WINDOWS)
+
+    def test_fork_and_widgets(self):
+        console = (b"Kernel command line: test\n"
+                   b"init: ... started service 'zygote' has pid 329\n" + CONSOLE)
+        start = STAMP + b"root 329 329 I Zygote  : System server process 680 has been created\n"
+        server, log = fork(console, start + LOG)
+        check_widgets(log, server)
+        check_launch(console, log, server, WINDOWS)
+        with self.assertRaises(ValueError):
+            fork(console, start + start + LOG)
+        with self.assertRaises(ValueError):
+            fork(console, start.replace(b"329 329", b"330 330") + LOG)
+        with self.assertRaises(ValueError):
+            check_widgets(LOG.replace(b"680 680 D", b"680 681 D"), server)
+        with self.assertRaises(ValueError):
+            check_widgets(b"\n".join(reversed(LOG.splitlines())), server)
+
+    def test_missing_event(self):
+        for row in LOG.splitlines(True):
+            with self.subTest(row=row), self.assertRaises(ValueError):
+                check_launch(CONSOLE, LOG.replace(row, b""), b"680", WINDOWS)
+        with self.assertRaises(ValueError):
+            check_launch(b"", LOG, b"680", WINDOWS)
+
+    def test_unrelated_or_stale_log(self):
+        for old, new in [(b"for u0", b"for u0, package: other"), (b"for u0", b"for u10"),
+                         (b"680 695", b"681 695"), (b"701 701", b"701 702"),
+                         (b"143,3", b"144,3"), (b"703 703", b"704 704"),
+                         (b"QuickstepLauncher", b"OtherLauncher")]:
+            with self.subTest(old=old), self.assertRaises(ValueError):
+                check_launch(CONSOLE, LOG.replace(old, new), b"680", WINDOWS)
+        for extra in [b"1000 680 685 I am_proc_died: [0,701,com.android.systemui,0,1]",
+                      b"10044 703 703 I wm_on_top_resumed_lost_called: [143,com.android.launcher3.uioverrides.QuickstepLauncher,test]"]:
+            with self.subTest(extra=extra), self.assertRaises(ValueError):
+                check_launch(CONSOLE, LOG + STAMP + extra, b"680", WINDOWS)
+
+    def test_window_scope(self):
+        for field in [b"StatusBar", b"mCurrentFocus", b"mDisplayId=0", b"701:", b"703:", b"mOwnerUid=10044",
+                      b"mHasSurface=true", b"shown=true", b"HAS_DRAWN", b"isOnScreen=true", b"isVisible=true"]:
+            with self.subTest(field=field), self.assertRaises(ValueError):
+                check_launch(CONSOLE, LOG, b"680", WINDOWS.replace(field, b"MISSING", 1))
+
+    def test_crash_and_sleep(self):
+        for event in (b"am_crash: [703,0,com.android.launcher3,0,java.lang.NullPointerException]",
+                      b"am_crash: [701,0,com.android.systemui,0,Exception]",
+                      b"am_crash: [0,703,com.android.launcher3,0,Exception]",
+                      b"am_anr: [0,703,com.android.launcher3,0,timeout]",
+                      b"wm_pause_activity: [0,143,com.android.launcher3/.uioverrides.QuickstepLauncher,userLeaving=false,sleep]",
+                      b"wm_stop_activity: [0,143,com.android.launcher3/.uioverrides.QuickstepLauncher]",
+                      b"wm_set_resumed_activity: [0,other/.Home,reason]", b"screen_toggled: 0"):
+            with self.subTest(event=event), self.assertRaises(ValueError):
+                check_launch(CONSOLE, LOG + STAMP + b"1000 680 710 I " + event, b"680", WINDOWS)
+        check_launch(CONSOLE, LOG + STAMP + b"1000 680 710 I am_crash: [800,0,other,0]",
+                     b"680", WINDOWS)
+
+    def test_stale_focus(self):
+        for old, new in [(b"mSleeping=false", b"mSleeping=true"),
+                         (b"mScreenOnFully=true", b"mScreenOnFully=false"),
+                         (b"mAwake=true", b"mAwake=false"), (b"mDisplayEnabled=true", b"mDisplayEnabled=false"),
+                         (b"mCurrentFocus=Window{f7", b"mCurrentFocus=null\n  old=Window{f7"),
+                         (b"Window #1 Window{f7", b"Window #1 Window{b2"),
+                         (b"ActivityRecord{143", b"ActivityRecord{153"),
+                         (b"taskId=3", b"taskId=1"), (b"isVisible=true", b"isVisible=false")]:
+            with self.subTest(field=old), self.assertRaises(ValueError):
+                check_launch(CONSOLE, LOG, b"680", WINDOWS.replace(old, new))
+        for bad in (WINDOWS + WINDOWS, WINDOWS + b"DUMP TIMEOUT",
+                    WINDOWS.replace(b"  mFocusedApp=", b"  mCurrentFocus=null\n  mFocusedApp=")):
+            with self.assertRaises(ValueError):
+                check_launch(CONSOLE, LOG, b"680", bad)

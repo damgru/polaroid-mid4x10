@@ -915,6 +915,24 @@ other Go defaults. Check for StartAppWidgetService in system_server, then
 verify a focused, drawn QuickstepLauncher and absence of launcher crashes
 after unlocking user 0. The XML alone cannot prove those results.
 
+```sh
+python3 -B polaroid/check_launch.py "$CONSOLE" "$OLDER_LOGCAT" "$LATEST_LOGCAT" --widgets-only
+python3 -B polaroid/check_launch.py "$CONSOLE" "$OLDER_LOGCAT" "$LATEST_LOGCAT" --window "$WINDOW_DUMP"
+```
+
+Use one private guest with UID-bearing threadtime logs from the system
+server fork onward. Include every rotated segment, oldest first. Supply a
+single final `dumpsys window -a` from the same observation. The full check
+requires an unlocked user 0, finished BOOT_COMPLETED broadcast, bound
+processes, matching activity and task, a fully awake display and visible
+drawn windows for both StatusBar and the focused QuickstepLauncher.
+Missing evidence, a launcher crash or a sleeping display fails the check.
+
+Both earlier runs without the XML failed on launcher crashes. With the
+feature installed in a fresh VM, the same system_server main thread
+started AppWidgetService and finished the step in 275 ms. This passes
+the service-only check. Full launcher verification remains pending.
+
 For Android 17 minigbm the original Mapper5 getReservedRegion collected
 the address and size but returned success without assigning the outputs.
 The two-line mapper patch above fixes both assignments. Retest after
