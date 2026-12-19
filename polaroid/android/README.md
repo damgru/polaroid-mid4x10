@@ -259,17 +259,43 @@ check stops at BPF startup and cannot establish successful networking.
 python3 -B polaroid/check_art_boot.py "$CONSOLE" "$GUEST_DATA"
 ```
 
-On the disposable guest with board labels, zram activated at 39.29 s,
+For a first boot that should use the system's precompiled files, supply
+the matching unmounted raw ext4 system image. If the build is sparse,
+convert a private copy with simg2img. Use fresh VM data for each run.
+
+```sh
+python3 -B polaroid/check_art_boot.py "$CONSOLE" "$GUEST_DATA" --precompiled "$RAW_SYSTEM"
+```
+
+This mode requires the same odsign success and a complete odrefresh
+record. All three dex2oat results must be unused with zero elapsed time.
+It also checks the ART APEX version against cache-info, the GC property,
+system boot files and services.odex, and rejects local ARM replacements.
+On a blank data volume odrefresh can report trigger 1 solely because
+cache-info is missing. This check covers the decision to reuse files.
+It cannot prove that Zygote or SystemServer subsequently loaded them.
+
+On the earlier disposable guest with board labels, zram activated at 39.29 s,
 before the 44.63 s data mount. No dex2oat memory refusal or crash report
 remained. The first-boot checker correctly rejected the result because
 odsign recorded STATUS_PARTIAL_OK. Only boot_minimal.art, .oat and .vdex
 appeared in the ARM cache. odrefresh recorded trigger 1 (APEX version
 mismatch), primary compiler result 3 (timeout), and 140293 ms for the
 primary boot class path. The image enables userfaultfd GC, whereas this
-kernel lacks CONFIG_USERFAULTFD. ART checks that pairing in
+earlier kernel lacked CONFIG_USERFAULTFD. ART checks that pairing in
 art/odrefresh/odrefresh.cc before reusing precompiled files. The separate
 BPF failure still caused a restart. The strict console audit now also
 rejects service failure restarts and kernel allocation refusals.
+
+With the same diagnostic system on a new data volume and only
+CONFIG_USERFAULTFD changed in the ARM kernel configuration, odrefresh
+reached stage 60, status 1 and odsign recorded STATUS_ALL_OK. All three
+dex2oat timers were zero. There were no ARM replacements in the data
+cache. The wait for odsign.key.done dropped from 154584 to 16232 ms in
+these two QEMU runs. The unchanged networking component still exited
+with status 8 at 72.83 s and restarted the guest. The full console check
+rejected that boot as expected. These timings do not predict tablet
+performance.
 
 Build the virt kernel again with zram.config and use the normal boot
 test inputs above, including the product toybox, mkswap symlink and
@@ -1652,7 +1678,8 @@ snapshot writes. Use only a trusted local build.
 Use a new output directory and the same patched Linux sources as for
 the USB profile. The Android profile removes CONFIG_DEVTMPFS so the
 kernel does not create device nodes in parallel with Android ueventd.
-Keep --usb for standalone probes that mount devtmpfs themselves.
+It enables CONFIG_USERFAULTFD to match PRODUCT_ENABLE_UFFD_GC on both
+products. Keep --usb for standalone probes that mount devtmpfs themselves.
 
 ```sh
 export PATH="$AOSP/out-mid4x10/host/linux-x86/bin:$PATH"
@@ -1661,6 +1688,13 @@ python3 -B polaroid/image_boot.py "$ANDROID_SD_BUILD" "$PROD" \
     "$PRIVATE/MIDB147PCE51.dtb" "$PRIVATE/boot.img" "$PRIVATE/recovery.fixed" \
     "$PRIVATE/param2.bin" "$PRIVATE/guest-console.log" --metadata --bootconfig
 ```
+
+To inspect ART after a guest reboot, add `--save-data "$GUEST_DATA"`
+using a new path outside the repository. This runs on a private copy
+of the virtual card and exports only the 4 GiB guest data extent as a
+sparse file with mode 0600. Export follows normal QEMU exit, before
+the console checks, so a service failure reboot can still yield useful
+evidence. A timeout does not export a volume. Treat all output as private.
 
 By default the input is `$PROD/system.img`. Use `--image FILE` to test
 a different local image with the same ramdisk init. Sparse input must

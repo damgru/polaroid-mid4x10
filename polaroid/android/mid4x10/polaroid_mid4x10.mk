@@ -17,6 +17,9 @@ PRODUCT_AAPT_PREF_CONFIG := mdpi
 # Leave signed APEX packages on read-only system instead of expanding on SD.
 PRODUCT_COMPRESSED_APEX := false
 
+# Keep dexpreopt aligned with the Android SD kernel on 32-bit ARM.
+PRODUCT_ENABLE_UFFD_GC := true
+
 # Activate swap before boot completion, independently of the data partition.
 PRODUCT_COPY_FILES += \
     device/polaroid/mid4x10/fstab.mid4x10.zram:$(TARGET_COPY_OUT_SYSTEM)/etc/fstab.mid4x10.zram \

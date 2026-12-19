@@ -88,6 +88,7 @@ fi
 # Android init and ueventd populate /dev. Standalone probes use devtmpfs.
 if $android; then
     sed -i 's/^CONFIG_DEVTMPFS=y$/# CONFIG_DEVTMPFS is not set/' "$out/sd.config"
+    echo CONFIG_USERFAULTFD=y >> "$out/sd.config"
 fi
 build=(make -s -C "$src" O="$out" ARCH=arm LLVM=1)
 "${build[@]}" KCONFIG_ALLCONFIG="$out/sd.config" allnoconfig

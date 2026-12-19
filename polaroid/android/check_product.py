@@ -19,6 +19,7 @@ EXPECTED = {
     "TARGET_BUILD_VARIANT": "userdebug",
     "PRODUCT_CHARACTERISTICS": "tablet",
     "PRODUCT_COMPRESSED_APEX": "false",
+    "PRODUCT_ENABLE_UFFD_GC": "true",
     "BOARD_SYSTEMIMAGE_PARTITION_SIZE": "2147483648",
     "TARGET_COPY_OUT_VENDOR": "system/vendor",
     "TARGET_COPY_OUT_PRODUCT": "system/product",

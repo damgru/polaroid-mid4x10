@@ -1,0 +1,19 @@
+{
+  "tadu": 2,
+  "id": "t-229f1d82-5865-409d-bf11-aff24b4f738b",
+  "title": "Align precompiled ARM32 ART boot images with Linux userfaultfd and verify odrefresh on a fresh data volume",
+  "state": "done",
+  "category": "general",
+  "type": "task",
+  "priority": "high",
+  "created": "2026-12-19",
+  "started": "2026-12-19",
+  "assignees": [
+    "agent:codex"
+  ],
+  "closed": "2026-12-19",
+  "result": "Align precompiled ARM32 ART boot images with Linux userfaultfd and verify odrefresh on a fresh data volume",
+  "evidence": [
+    "Same Android 17 ARM system and fresh virtual data, CONFIG_USERFAULTFD only config delta. odrefresh 60/1, odsign STATUS_ALL_OK, zero dex2oat timers, no local ARM replacements. Both full AOSP product checks and 181 tests passed. Later BPF failure remains tracked separately."
+  ]
+}

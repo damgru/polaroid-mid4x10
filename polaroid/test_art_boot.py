@@ -32,3 +32,39 @@ class ArtBootTest(unittest.TestCase):
             check_artifacts(fs)
         with self.assertRaisesRegex(ValueError, "tombstones"):
             check_artifacts(fs)
+
+    def test_require_precompiled_art(self):
+        groups = ("primary_bcp", "secondary_bcp", "system_server")
+        results = "".join(f"<{group}_compilation_millis>0</{group}_compilation_millis>"
+                          f'<{group}_dex2oat_result status="5" exit-code="-1" signal="0"/>'
+                          for group in groups)
+        metrics = ("<odrefresh_metrics><odrefresh_metrics_version>4</odrefresh_metrics_version>"
+                   "<stage_reached>60</stage_reached><status>1</status>"
+                   f"<art_apex_version>37</art_apex_version>{results}</odrefresh_metrics>").encode()
+        cache = (b'<cacheInfo><artModuleInfo name="com.android.art" versionCode="37"/>'
+                 b'<systemProperties><item k="ro.dalvik.vm.enable_uffd_gc" v="true"/>'
+                 b'</systemProperties></cacheInfo>')
+
+        def check(report=metrics, info=cache, files=b"", sign=b"odsign_record 1"):
+            fs, system = Mock(), Mock()
+            fs.contents.side_effect = [sign, report, info]
+            fs.read.side_effect = [files, b"/12/040755/0/0/.//"]
+            check_artifacts(fs, system)
+            system.regular.assert_any_call("/system/framework/arm/boot.art")
+            system.regular.assert_any_call("/system/framework/oat/arm/services.odex")
+
+        check()
+        for bad in (metrics.replace(b">60<", b">30<"), metrics.replace(b">1<", b">4<"),
+                    metrics.replace(b">0<", b">5<"), metrics.replace(b">37<", b">38<")):
+            with self.assertRaises(ValueError):
+                check(report=bad)
+        for group in groups:
+            key = group.encode() + b'_dex2oat_result status="'
+            with self.assertRaises(ValueError):
+                check(report=metrics.replace(key + b"5", key + b"3"))
+        with self.assertRaises(ValueError):
+            check(info=cache.replace(b"true", b"false"))
+        with self.assertRaises(ValueError):
+            check(files=b"/10/100644/0/0/boot_minimal.oat/4096/")
+        with self.assertRaises(ValueError):
+            check(sign=b"odsign_record 2")

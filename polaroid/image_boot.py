@@ -8,9 +8,10 @@ import subprocess
 import tempfile
 
 from check_space import expanded_size
-from check_stock import require
+from check_stock import read_local, require
+from ram.sd_card import MIB, copy_sparse
 from ram.smoke import run_guest
-from sd_boot import pack_card, verify_full_ram, virtual_tree
+from sd_boot import pack_card, stock_layout, verify_full_ram, virtual_tree
 
 
 def raw_system(image, tmp):
@@ -95,8 +96,17 @@ def check_handoff(log):
 
 def private_log(path):
     require(not path.resolve().is_relative_to(Path(__file__).resolve().parents[1]),
-            "keep the VM console outside the repository")
+            "keep VM outputs outside the repository")
     return os.fdopen(os.open(path, os.O_CREAT | os.O_EXCL | os.O_RDWR, 0o600), "w+b")
+
+
+def save_data(guest, destination, offset, size):
+    require(guest.is_file() and not guest.is_symlink() and 0 < offset < offset + size <= guest.stat().st_size,
+            "invalid guest data extent")
+    with guest.open("rb") as source, private_log(destination) as output:
+        source.seek(offset)
+        output.truncate(size)
+        copy_sparse(source, output, size)
 
 
 def main():
@@ -106,6 +116,7 @@ def main():
     parser.add_argument("--bootconfig", action="store_true", help="discover the SD card via the initrd bootconfig")
     parser.add_argument("--metadata", action="store_true", help="add the dedicated 64 MiB external metadata volume")
     parser.add_argument("--image", type=Path, help="override PRODUCT/system.img")
+    parser.add_argument("--save-data", type=Path, help="save private guest /data on QEMU exit, before checks")
     parser.add_argument("--timeout", type=int, default=180, help="maximum guest runtime in seconds")
     parser.set_defaults(data_mib=4096, full_ram=True)
     args = parser.parse_args()
@@ -114,9 +125,18 @@ def main():
         tmp = Path(directory)
         raw = raw_system(args.image or args.product / "system.img", tmp)
         card, kernel, payload, cmdline = pack_card(args, tmp, raw, [])
+        inspect = None
+        if args.save_data:
+            # Trust only the original checked layout, never a guest-written partition table.
+            layout = stock_layout(read_local(args.stock_layout, 4096))
+
+            def inspect(original, guest):
+                save_data(guest, args.save_data, layout.data, args.data_mib * MIB)
+
         with private_log(args.log) as capture:
             log = run_guest(kernel, payload, 1024, cmdline, system_disk=card, cpus=4, sd=True,
-                            dtb=virtual_tree(tmp / "virt.dtb"), timeout=args.timeout, capture=capture)
+                            dtb=virtual_tree(tmp / "virt.dtb"), timeout=args.timeout, capture=capture,
+                            inspect_card=inspect)
         if args.bootconfig:
             require(b"Load bootconfig:" in log, "kernel did not load SD bootconfig")
         if args.metadata:

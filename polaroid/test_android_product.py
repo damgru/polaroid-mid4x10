@@ -18,6 +18,10 @@ class ProductTest(unittest.TestCase):
         with self.assertRaisesRegex(SystemExit, "PRODUCT_COMPRESSED_APEX"):
             self.verify(PRODUCT_COMPRESSED_APEX="true")
 
+    def test_reject_uffd_mismatch(self):
+        with self.assertRaisesRegex(SystemExit, "PRODUCT_ENABLE_UFFD_GC"):
+            self.verify(PRODUCT_ENABLE_UFFD_GC="false")
+
     def test_valid(self):
         self.verify()
 

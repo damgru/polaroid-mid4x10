@@ -6,7 +6,7 @@ import unittest
 from unittest.mock import patch
 
 from check_metadata_boot import verify_pair
-from image_boot import STAGES, check_handoff, check_metadata, private_log, raw_system
+from image_boot import STAGES, check_handoff, check_metadata, private_log, raw_system, save_data
 
 
 class ImageBootTest(unittest.TestCase):
@@ -29,6 +29,20 @@ class ImageBootTest(unittest.TestCase):
                 with self.assertRaises(ValueError):
                     raw_system(image, tmp)
             run.assert_not_called()
+
+    def test_save_only_guest_data(self):
+        with tempfile.TemporaryDirectory() as directory:
+            tmp = Path(directory)
+            disk, output = tmp / "guest", tmp / "data"
+            disk.write_bytes(b"system" + bytes(2**20) + b"test" + b"metadata")
+            save_data(disk, output, 6, 2**20 + 4)
+            self.assertEqual(output.read_bytes(), bytes(2**20) + b"test")
+            self.assertEqual(output.stat().st_mode & 0o777, 0o600)
+            with self.assertRaises(FileExistsError):
+                save_data(disk, output, 6, 4)
+            with self.assertRaises(ValueError):
+                save_data(disk, tmp / "bad", 6, disk.stat().st_size)
+            self.assertFalse((tmp / "bad").exists())
 
     def test_metadata_precedes_switch_root(self):
         log = (b"EXT4-fs (mmcblk0p4): mounted filesystem uuid r/w with ordered data mode.\n"
