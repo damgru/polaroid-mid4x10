@@ -1,0 +1,14 @@
+{
+  "tadu": 2,
+  "id": "t-4e868768-ce17-45c1-909e-0215ddafb599",
+  "title": "Configure Polaroid Android Wi-Fi station with AIDL supplicant",
+  "state": "in_progress",
+  "category": "general",
+  "type": "task",
+  "priority": "high",
+  "created": "2026-12-19",
+  "started": "2026-12-19",
+  "assignees": [
+    "agent:codex"
+  ]
+}

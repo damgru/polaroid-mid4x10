@@ -38,3 +38,4 @@ PRODUCT_VENDOR_PROPERTIES += \
 endif
 
 $(call inherit-product,device/polaroid/mid4x10/audio.mk)
+$(call inherit-product,device/polaroid/mid4x10/wifi.mk)

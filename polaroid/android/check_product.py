@@ -26,6 +26,7 @@ EXPECTED = {
 }
 
 
+NETWORK = {"com.android.tethering", "com.android.wifi", "netd", "wpa_supplicant"}
 AUDIO = {"com.android.hardware.audio", "audio_effects_config.xml"}
 
 GRAPHICS = {
@@ -51,6 +52,9 @@ def check(output, *, graphics=False):
     missing = AUDIO.difference(values.get("PRODUCT_PACKAGES", "").split())
     if missing:
         raise SystemExit(f"Missing audio modules: {sorted(missing)}")
+    missing = NETWORK.difference(values.get("PRODUCT_PACKAGES", "").split())
+    if missing:
+        raise SystemExit(f"Missing network modules: {sorted(missing)}")
     if graphics:
         required.update({"ro.hardware.egl": "mid4x10", "ro.hardware.gralloc": "minigbm",
                          "ro.opengles.version": "131072"})
@@ -71,6 +75,7 @@ def main():
     board = Path(__file__).with_name("mid4x10")
     for src in (*board.glob("*.mk"), board / "fstab.mid4x10", board / "mid4x10-storage.rc",
                 board / "fstab.mid4x10.zram", board / "mid4x10-zram.rc",
+                board / "mid4x10-wifi.rc", board / "wpa_supplicant.conf",
                 board / "audio_policy_configuration.xml", board / "sepolicy/vendor/file_contexts"):
         dest = root / "device/polaroid/mid4x10" / src.relative_to(board)
         if not dest.is_file() or dest.read_bytes() != src.read_bytes():
@@ -81,6 +86,14 @@ def main():
     subprocess.run(["git", "apply", "--reverse", "--check",
                     Path(__file__).resolve().with_name("mid4x10-wired.patch")],
                    cwd=root / "hardware/interfaces", check=True)
+    connectivity = root / "packages/modules/Connectivity"
+    header = board.parent / "Mid4x10Network.h"
+    staged = connectivity / "bpf/loader" / header.name
+    if not staged.is_file() or staged.read_bytes() != header.read_bytes():
+        raise SystemExit(f"Missing or different network header: {staged}")
+    subprocess.run(["git", "apply", "--reverse", "--check",
+                    Path(__file__).resolve().with_name("mid4x10-network.patch")],
+                   cwd=connectivity, check=True)
     env = dict(os.environ, TARGET_PRODUCT=EXPECTED["TARGET_PRODUCT"],
                TARGET_RELEASE="aosp_current", TARGET_BUILD_VARIANT="userdebug")
     output = subprocess.check_output(

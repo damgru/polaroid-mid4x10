@@ -1,18 +1,23 @@
 #!/usr/bin/env bash
 # Standalone microSD build. No eMMC controller in the board tree.
 set -euo pipefail
+network=false
 audio=false
 codec=false
 iommu=false
 graphics=false
 case ${1:-} in
-    --audio)          audio=true; codec=true; iommu=true; graphics=true; shift ;;
-    --video)          codec=true; iommu=true; graphics=true; shift ;;
-    --graphics-iommu) iommu=true; graphics=true; shift ;;
+    --network)        network=true; audio=true; shift ;;
+    --audio)          audio=true; shift ;;
+    --video)          codec=true; shift ;;
+    --graphics-iommu) iommu=true; shift ;;
     --graphics)       graphics=true; shift ;;
 esac
+if $audio; then codec=true; fi
+if $codec; then iommu=true; fi
+if $iommu; then graphics=true; fi
 if [[ $# != 2 ]]; then
-    echo "Usage: $0 [--graphics|--graphics-iommu|--video|--audio] LINUX_SOURCE NEW_SD_OUTPUT_DIR" >&2
+    echo "Usage: $0 [--graphics|--graphics-iommu|--video|--audio|--network] LINUX_SOURCE NEW_SD_OUTPUT_DIR" >&2
     exit 2
 fi
 src=$(realpath "$1")
@@ -50,6 +55,11 @@ fi
 if $audio; then
     cat "$here/audio.config" >> "$out/sd.config"
     cpp+=(-DMID4X10_AUDIO)
+fi
+if $network; then
+    # Merge radio dependencies without setting existing Kconfig symbols twice.
+    awk '!seen[$0]++' "$out/sd.config" "$here"/{radio,network}.config > "$out/combined.config"
+    mv "$out/combined.config" "$out/sd.config"
 fi
 build=(make -s -C "$src" O="$out" ARCH=arm LLVM=1)
 "${build[@]}" KCONFIG_ALLCONFIG="$out/sd.config" allnoconfig
@@ -95,4 +105,8 @@ if $audio; then
     for node in sound codec@20030000 i2s@10200000 i2s@10220000; do
         [[ $(fdtget "$tree" "/$node" status) == disabled ]]
     done
+fi
+if $network; then
+    test -s "$out/drivers/staging/rtl8723bs/r8723bs.ko"
+    test -s "$out/drivers/bluetooth/hci_uart.ko"
 fi

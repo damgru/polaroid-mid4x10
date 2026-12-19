@@ -19,3 +19,7 @@ TARGET_COPY_OUT_SYSTEM_EXT := system/system_ext
 TARGET_SCREEN_DENSITY := 160
 
 BOARD_VENDOR_SEPOLICY_DIRS += device/polaroid/mid4x10/sepolicy/vendor
+
+BOARD_WPA_SUPPLICANT_DRIVER := NL80211
+# mid4x10-wifi.rc owns the single AIDL service and data directories.
+WIFI_HIDL_UNIFIED_SUPPLICANT_SERVICE_RC_ENTRY := false

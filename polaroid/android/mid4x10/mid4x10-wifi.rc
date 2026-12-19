@@ -1,0 +1,14 @@
+on post-fs-data
+    mkdir /data/vendor/wifi 0770 wifi wifi
+    mkdir /data/vendor/wifi/wpa 0770 wifi wifi
+    mkdir /data/vendor/wifi/wpa/sockets 0770 wifi wifi
+
+service wpa_supplicant /vendor/bin/hw/wpa_supplicant -O/data/vendor/wifi/wpa/sockets -g@android:wpa_wlan0
+    class main
+    interface aidl android.hardware.wifi.supplicant.ISupplicant/default
+    user wifi
+    group wifi net_raw net_admin
+    capabilities NET_ADMIN NET_RAW
+    socket wpa_wlan0 dgram 660 wifi wifi
+    disabled
+    oneshot

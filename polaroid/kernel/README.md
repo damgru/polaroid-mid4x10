@@ -591,3 +591,37 @@ spk_use_axp=1, boot depop and a 1000 ms PA delay. Confirm PMIC wiring,
 muting order and headphone detection before assigning any amplifier GPIO.
 The new tree deliberately omits amplifier control. No codec module is
 installed in the SD boot image. See the [PCM test](../android/README.md#stereo-pcm).
+
+## Android networking
+
+Use the same patched Linux source as for audio and a new output directory.
+This profile adds radio modules, packet filtering, routing, cgroup BPF,
+IPv6, TUN and virtio-net. The SD device tree still omits eMMC and disables
+the SDIO and Bluetooth controllers. The probe loads modules in QEMU only.
+
+```sh
+polaroid/kernel/build-sd.sh --network "$MMU_SRC" "$NET_BUILD"
+python3 -B polaroid/ram/bionic_smoke.py "$AOSP" "$NET_BUILD/arch/arm/boot/zImage" \
+    --product "$PROD" --first-stage --network --radio "$NET_BUILD"
+```
+
+The ARMv7 probe mounts bpffs, exercises Android map access, checks JIT
+compilation and attaches, queries and detaches a cgroup egress program.
+It reads both iptables filter tables, tests TCP over IPv4 and IPv6 loopback
+and negotiates an IPv4 lease on an isolated QEMU LAN. It checks the reply
+against the offer and reads back the assigned address. Only --network adds
+the virtual NIC. No TAP or host forwarding is needed. The radio checks
+exercise nl80211 and HCI registration without physical hardware. See
+[Android integration](../android/README.md#connectivity-and-wi-fi-station).
+
+One known difference from system/netd/tests/kernel_test.cpp is
+CONFIG_BPF_UNPRIV_DEFAULT_OFF=y. The kernel starts with unprivileged BPF
+disabled. Android's root loader expects to change the sysctl at runtime.
+The privileged probe confirms neither that transition nor VTS compliance.
+
+With Linux 7.3.9 the network profile passed the combined virtual display,
+audio, video and IP probe, and a separate radio plus IP run. The temporary
+legacy slot used 9,289,728 of 12,582,912 bytes with the minimal first-stage
+ramdisk. QEMU booted the extracted payload at 512 MiB with one online CPU,
+switched root, completed coldboot and activated zram. This measurement
+excludes the Android system partition and does not verify the tablet loader.

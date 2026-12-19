@@ -1,0 +1,49 @@
+--- a/bpf/loader/NetBpfLoad.cpp
++++ b/bpf/loader/NetBpfLoad.cpp
+@@ -65,2 +65,3 @@
+ #include "BpfSyscallWrappers.h"
++#include "Mid4x10Network.h"
+ #include "bpf/BpfUtils.h"
+@@ -1588,5 +1589,12 @@
+
++    // Dedicated RK3126 development product. Keep all runtime checks and real object loading.
++    const bool mid4x10 = isUserdebug && isArm() && isKernel32Bit() && isUserspace32bit() &&
++            isKernelVersion(7, 3) && android_get_device_api_level() == 37 &&
++            GetProperty("ro.product.device", "") == "mid4x10" &&
++            GetProperty("ro.product.manufacturer", "") == "Polaroid";
++    if (mid4x10) ALOGW("Experimental MID4X10 ARMv7 networking");
++
+     // Technically already required by U, but only enforce on V+
+     // see also: //system/netd/tests/kernel_test.cpp TestKernel64Bit
+-    if (isAtLeastV && isKernel32Bit() && isAtLeastKernelVersion(5, 16)) {
++    if (!mid4x10 && isAtLeastV && isKernel32Bit() && isAtLeastKernelVersion(5, 16)) {
+         ALOGE("Android V+ platform with 32 bit kernel version >= 5.16.0 is unsupported");
+@@ -1595,3 +1603,3 @@
+
+-    if (isKernel32Bit() && isAtLeast25Q2) {
++    if (!mid4x10 && isKernel32Bit() && isAtLeast25Q2) {
+         ALOGE("Android 25Q2 requires 64 bit kernel.");
+@@ -1601,3 +1609,3 @@
+     // 6.6 is highest version supported by Android V, so this is effectively W+ (sdk=36+)
+-    if (isKernel32Bit() && isAtLeastKernelVersion(6, 7)) {
++    if (!mid4x10 && isKernel32Bit() && isAtLeastKernelVersion(6, 7)) {
+         ALOGE("Android platform with 32 bit kernel version >= 6.7.0 is unsupported");
+@@ -1667,3 +1675,3 @@
+      */
+-    if (isUserspace32bit() && isAtLeastKernelVersion(6, 2)) {
++    if (!mid4x10 && isUserspace32bit() && isAtLeastKernelVersion(6, 2)) {
+         // Stuff won't work reliably, but...
+@@ -1692,3 +1700,3 @@
+     // 6.13+ (implying 26Q2+) requires 64-bit userspace.
+-    if (isUserspace32bit() && isAtLeastKernelVersion(6, 13)) {
++    if (!mid4x10 && isUserspace32bit() && isAtLeastKernelVersion(6, 13)) {
+         // due to previous check only reachable on Arm && (<=T kernel uprev || TV || Wear)
+@@ -1830,3 +1838,8 @@
+     }
++
++    if (mid4x10 && !mid4x10MapsReady()) {
++        ALOGE("MID4X10 BPF map ABI check failed");
++        return 38;
++    }
+
+     auto start = steady_clock::now();

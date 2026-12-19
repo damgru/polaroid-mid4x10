@@ -21,6 +21,11 @@ void _start(void)
     if (!radio_ready() || write(1, radio, sizeof(radio) - 1) != sizeof(radio) - 1)
         _exit(3);
 #endif
+#ifdef NETWORK_TEST
+    extern int network_ready(void);
+    if (!network_ready())
+        _exit(8);
+#endif
 #ifdef AUDIO_TEST
     extern int audio_ready(void);
     if (!audio_ready())

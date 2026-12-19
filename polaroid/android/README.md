@@ -26,6 +26,11 @@ mkdir "$AOSP/device/polaroid/mid4x10" &&
 # Apply once in the dedicated Android 17 checkout.
 git -C "$AOSP/hardware/interfaces" apply --check "$PWD/polaroid/android/mid4x10-wired.patch" &&
     git -C "$AOSP/hardware/interfaces" apply "$PWD/polaroid/android/mid4x10-wired.patch"
+NET="$AOSP/packages/modules/Connectivity"
+git -C "$NET" apply --check "$PWD/polaroid/android/mid4x10-network.patch" &&
+    test ! -e "$NET/bpf/loader/Mid4x10Network.h" &&
+    git -C "$NET" apply "$PWD/polaroid/android/mid4x10-network.patch" &&
+    cp polaroid/android/Mid4x10Network.h "$NET/bpf/loader/"
 export OUT_DIR=out-mid4x10
 export SOONG_NINJA=ninja
 python3 -B polaroid/android/check_product.py "$AOSP"
@@ -35,7 +40,7 @@ lunch polaroid_mid4x10-aosp_current-userdebug
 ```
 
 The check compares staged makefiles, audio policy, storage, swap and device
-contexts with the fork, checks the wired patch and asks Soong for the expanded
+contexts plus Wi-Fi configuration with the fork, checks both patches and asks Soong for the expanded
 variables including the audio APEX and effects configuration. It requires API 37, ARM32, Cortex-A7, ARMv7-A NEON,
 32-bit Zygote, low RAM, mdpi and the static partition layout. It does
 not verify the native toolchain, binaries or boot behavior.
@@ -591,3 +596,41 @@ This expands the audio makefiles, checks AIDL registrations, validates
 the assembled XML against the Android 17 schema and builds the C++ reader
 with the AOSP xsdc tool. It verifies routes, PCM settings and volume-table
 inclusion without starting a second platform build.
+
+## Connectivity and Wi-Fi station
+
+The Android 17 [Connectivity loader](https://android.googlesource.com/platform/packages/modules/Connectivity/+/refs/tags/android-17.0.0_r1/bpf/loader/NetBpfLoad.cpp)
+rejects a 32-bit kernel and 32-bit processes on recent Linux versions.
+This is an experimental, unsupported configuration. The patch changes
+only those architecture decisions for Polaroid mid4x10 userdebug on ARM32
+Linux 7.3.x with device API 37. It leaves the non-LTS diagnostic, kernel
+feature checks and program loading in place. It also checks two distinct
+64-bit map entries before loading objects. Re-evaluate the patch on every
+kernel, platform or Tethering APEX update. A stock replacement APEX can
+restore the startup failure. This does not establish Android compatibility
+or Google app support.
+
+The patched NetBpfLoad.cpp compiled as an ARMv7 object using the product's
+APEX flags. The [kernel probe](../kernel/README.md#android-networking)
+exercises the shared map check with Bionic. The complete loader, SELinux
+permissions, pinned maps, netd, DNS, NetworkStack and data usage enforcement
+have not yet run together. Check the loader exit status, kernel BPF sysctls,
+actual cgroup attachments and netd logs on the assembled system. Mainline
+xt_quota is distinct from Android's xt_quota2. Check BandwidthController
+before relying on usage limits. Do not treat the QEMU test as an Internet test.
+
+The product uses the AOSP vendor wpa_supplicant binary and its AIDL v5
+manifest. A single on-demand init service creates no saved networks.
+post-fs-data prepares the wifi-owned sockets directory. The vendor template
+disables P2P. WifiNative can fall back to wlan0 without a vendor IWifi HAL.
+Only station mode is declared. Verify the source contract with
+
+```sh
+NETWORK_PRODUCT="$PROD" python3 -B -m unittest discover -s polaroid -p test_network.py
+```
+
+The SD tree keeps the physical radio off. Verify power sequencing, SDIO
+enumeration, legal firmware and regulatory data first. Then confirm wlan0,
+AIDL startup and scanning with SELinux enforcing. Test WPA2 association,
+DHCP, DNS, HTTPS, sleep and reconnect with Bluetooth audio active. Keep
+credentials, BSSIDs, packet captures and radio firmware out of the fork.

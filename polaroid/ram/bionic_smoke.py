@@ -66,6 +66,7 @@ def main():
     parser.add_argument("kernel", type=Path)
     parser.add_argument("--first-stage", action="store_true", help="check early Android mounts")
     parser.add_argument("--product", type=Path, help="use PRODUCT_OUT bootstrap binaries")
+    parser.add_argument("--network", action="store_true", help="Android network ABI and isolated QEMU DHCP")
     parser.add_argument("--radio", type=Path, help="QEMU only: load radio modules from kernel output")
     parser.add_argument("--radio-gpio", action="store_true", help="test simulated AXP192 outputs")
     parser.add_argument("--touch", type=Path, help="QEMU only: verified private Silead table")
@@ -80,6 +81,8 @@ def main():
     parser.add_argument("--video", type=Path, help="SD kernel build with Hantro and VISL test modules")
     parser.add_argument("--avc", type=Path, help="decode a generated frame with the AOSP libavc probe")
     args = parser.parse_args()
+    if args.network and not (args.product and args.first_stage):
+        parser.error("--network requires --product and --first-stage")
     if args.avc and not args.gralloc:
         parser.error("--avc requires --gralloc")
     if args.audio and (not args.product or not args.first_stage or args.radio):
@@ -110,12 +113,13 @@ def main():
     if args.radio_gpio and not args.radio:
         parser.error("--radio-gpio requires --radio")
     sources = []
-    if args.radio or args.display or args.mesa or args.video or args.audio:
+    if args.radio or args.display or args.mesa or args.video or args.audio or args.network:
         if not args.product:
             parser.error("module tests require --product")
         libc = args.aosp / "bionic/libc"
-        sources = ["-nostdlibinc", "-isystem", libc / "include", "-isystem", libc / "kernel/uapi",
+        headers = ["-nostdlibinc", "-isystem", libc / "include", "-isystem", libc / "kernel/uapi",
                    "-isystem", libc / "kernel/uapi/asm-arm", "-isystem", libc / "kernel/android/uapi"]
+        sources.extend(headers)
     if args.avc:
         avc = args.avc / "libmid4x10_avc_probe.so"
         sources.extend(["-DAVC_TEST", avc])
@@ -158,6 +162,16 @@ def main():
         else:
             runtime_files(args.aosp, tmp)
             print("Using prebuilt runtime APEX")
+        if args.network:
+            bpf = args.aosp / "packages/modules/Connectivity/bpf/syscall_wrappers/include"
+            cxx = clang.parent.parent / "include/c++/v1"
+            subprocess.run([clang, "--target=armv7a-linux-androideabi37", "-mcpu=cortex-a7",
+                            "-mthumb", "-fPIE", "-Oz", "-std=c++20", "-nostdinc++",
+                            "-fno-exceptions", "-fno-rtti", "-isystem", cxx,
+                            "-I", bpf, "-I", args.aosp / "system/libbase/include",
+                            *headers, "-c", Path(__file__).with_name("network_maps.cpp"),
+                            "-o", tmp / "maps.o"], check=True)
+            sources.extend(["-DNETWORK_TEST", Path(__file__).with_name("network_probe.c"), tmp / "maps.o"])
         if args.mesa or args.audio:
             sources.append(tmp / "libdl.so")
         subprocess.run([clang, "--target=armv7a-linux-androideabi37", "-mcpu=cortex-a7",
@@ -214,10 +228,12 @@ def main():
             for module in [*modules, drm / "vkms/vkms.ko"]:
                 extra.append((module.name, 0o100400, module.read_bytes()))
         log = smoke(args.kernel, True, memory=512, thumb=True, extra=extra,
-                    first_stage=args.first_stage)
+                    first_stage=args.first_stage, network=args.network)
         if b"WARNING: linker:" in log or b"linker: Warning:" in log:
             raise SystemExit(f"Linker warning: {log[-1200:]!r}")
         markers = [b"Bionic ARM child ready", b"Android child exited cleanly"]
+        if args.network:
+            markers.append(b"Android BPF maps, dual-stack TCP and isolated DHCP verified")
         if args.mesa:
             markers.append(b"Mesa EGL client and GLES1/GLES2 exports ready")
         if args.avc:
@@ -248,7 +264,7 @@ def main():
             markers.append(b"minigbm PRIME framebuffer active")
         if args.dma_heap:
             markers.append(b"CMA DMA heap PRIME scanout complete")
-        if args.radio_gpio or args.touch or args.display or args.video or args.audio:
+        if args.radio_gpio or args.touch or args.display or args.video or args.audio or args.network:
             if b"WARNING: CPU:" in log or b"BUG:" in log:
                 raise SystemExit(f"Kernel fault: {log[-1500:]!r}")
         for marker in markers:

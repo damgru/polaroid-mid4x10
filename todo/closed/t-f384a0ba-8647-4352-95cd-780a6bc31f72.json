@@ -1,0 +1,19 @@
+{
+  "tadu": 2,
+  "id": "t-f384a0ba-8647-4352-95cd-780a6bc31f72",
+  "title": "Enable Android 17 networking requirements and verify dual stack IP in ARM QEMU",
+  "state": "done",
+  "category": "general",
+  "type": "task",
+  "priority": "high",
+  "created": "2026-12-19",
+  "started": "2026-12-19",
+  "assignees": [
+    "agent:codex"
+  ],
+  "closed": "2026-12-19",
+  "result": "Enable Android 17 networking requirements and verify dual stack IP in ARM QEMU",
+  "evidence": [
+    "Linux 7.3.9 Cortex-A7 QEMU passed Bionic BPF maps, JIT cgroup attach/query/detach, iptables, TCP v4/v6 and DHCP with RTL modules and with combined multimedia probe. SD coldboot and zram passed. 79 tests passed. NetBpfLoad ARM object compiled, full service integration pending."
+  ]
+}

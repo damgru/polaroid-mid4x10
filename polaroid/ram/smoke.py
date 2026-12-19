@@ -14,7 +14,7 @@ else:
 
 
 def run_guest(kernel, payload, memory, cmdline="rdinit=/init", *, system_disk=None, cpus=1, sd=False,
-              inspect_card=None):
+              inspect_card=None, network=False):
     with tempfile.TemporaryDirectory() as tmp:
         path = Path(tmp) / "initramfs.gz"
         path.write_bytes(payload)
@@ -39,11 +39,14 @@ def run_guest(kernel, payload, memory, cmdline="rdinit=/init", *, system_disk=No
             else:
                 drives = ["-drive", f"if=none,id=sys,format=raw,readonly=on,file={filename}",
                           "-device", "virtio-blk-device,drive=sys"]
+        # No tap, forwarding or external connectivity. Only the QEMU DHCP server.
+        nic = ["-netdev", "user,id=lan,restrict=on,ipv6=off",
+               "-device", "virtio-net-device,netdev=lan"] if network else []
         with subprocess.Popen([
             "qemu-system-arm", "-M", "virt,highmem=off" if sd else "virt", "-cpu", "cortex-a7",
             "-smp", str(cpus), "-m", str(memory),
             "-nodefaults", "-nographic", "-serial", "stdio", "-no-reboot",
-            *drives, "-kernel", kernel, "-initrd", path, "-append", "console=ttyAMA0 " + cmdline
+            *drives, *nic, "-kernel", kernel, "-initrd", path, "-append", "console=ttyAMA0 " + cmdline
         ], stdin=subprocess.DEVNULL, stdout=subprocess.PIPE,
             stderr=subprocess.STDOUT) as proc:
             try:
@@ -60,12 +63,12 @@ def run_guest(kernel, payload, memory, cmdline="rdinit=/init", *, system_disk=No
     return log
 
 
-def smoke(kernel, require_binder, payload=None, memory=1024, thumb=False, extra=(), first_stage=False):
+def smoke(kernel, require_binder, payload=None, memory=1024, thumb=False, extra=(), first_stage=False, network=False):
     if payload is None:
         payload = build(thumb=thumb, extra=extra, first_stage=first_stage)
     if build(thumb=thumb, extra=extra, first_stage=first_stage) != payload:
         raise SystemExit("initramfs is not reproducible")
-    log = run_guest(kernel, payload, memory)
+    log = run_guest(kernel, payload, memory, network=network)
     match = re.search(rb"MIDB147PCE51: ARM init entered\n[^\n]+\n"
                       rb"MemTotal:\s+[1-9][0-9]+ kB\nMIDB147PCE51: PID1 ready\n", log)
     if not match or b"Kernel panic" in log:
