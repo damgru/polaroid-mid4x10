@@ -1249,10 +1249,17 @@ active through the final write to distinguish early closure from sink loss.
 For the longer A/B run, rebuild the receiver with the current
 build_audio_loopback.py. Add `--sustained --reject-drops` to the stereo
 check. The extended capture must outlive the sender and observe ten
-seconds after the last matching block. The test requires at least 80
+seconds after the last matching block. The test requires 80 to 100
 matching 10 ms blocks within two seconds, including 20 consecutive
 matches and zero reported read gaps. These thresholds do not guarantee
 bit-perfect playback. Old five-block logs still work in the default mode.
+
+With the no-skip HAL, the extended receiver counted 133 matches over
+180 blocks, including 27 consecutive matches, with zero reported gaps.
+The HAL logged no losses, but the sender supplied only 100 blocks. The
+duration check rejected this run. Identical tones cannot distinguish
+repeated samples from false matches. Use sequence markers before drawing
+conclusions about individual lost or duplicated blocks.
 
 For the second arm of that experiment, apply mid4x10-audio-sink.patch
 with the same --unidiff-zero procedure after mid4x10-audio-transfer.patch.

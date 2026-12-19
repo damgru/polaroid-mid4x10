@@ -104,6 +104,10 @@ class AudioBootTest(unittest.TestCase):
 12-19 10:02:24 1003 445 445 I MID4X10Audio: PASS ALSA 0,1 stereo 1100/1700 Hz consecutive=20 gaps=0
 """
         check_stereo(console, log, sustained=True, reject_drops=True)
+        excess = log.replace(b"matched=80 span=110", b"matched=133 span=180").replace(
+            b"consecutive=20", b"consecutive=27")
+        with self.assertRaisesRegex(ValueError, "133 matching blocks for 100 sent"):
+            check_stereo(console, excess, sustained=True, reject_drops=True)
         for old, new in ((b"matched=80", b"matched=79"), (b"span=110", b"span=70"),
                          (b"tail=1000", b"tail=5"), (b"consecutive=20", b"consecutive=19"),
                          (b"gaps=0", b"gaps=1"), (b"matched=80", b"matched=101")):

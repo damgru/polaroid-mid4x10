@@ -163,7 +163,8 @@ def check_stereo(console, logcat, *, reject_drops=False, sustained=False):
     best, gaps = map(int, result.groups())
     require(best >= 5, "short stereo signal")
     if sustained:
-        require(gaps == 0 and 20 <= best <= matched and 80 <= matched <= 100 and matched <= span <= 200,
+        require(matched <= 100, f"detected {matched} matching blocks for 100 sent")
+        require(gaps == 0 and 20 <= best <= matched and 80 <= matched <= span <= 200,
                 "need 800 ms of stereo within two seconds, 200 ms continuous and no capture gaps")
     if reject_drops:
         # Legacy readers may exit before the last HAL write. Include the

@@ -23,7 +23,10 @@ polaroid/kernel/check-rk312x.sh linked "$KERNEL_OUT"
 
 All six configuration checks (probe, display, radio, SD, SD input and
 Android SD) passed on Linux 7.3.9. The original Android kernel output
-failed the first check. These tests do not exercise physical clocks,
+failed the first check. The rebuilt storage-free probe linked all four
+required symbols. Its 2,610,440-byte zImage booted in QEMU with both ARM
+and Thumb init, three Binder devices on protocol 8 and guest restart.
+These tests do not exercise physical clocks,
 bootloader behavior or power sequencing.
 
 ## Rebuild on Linux
