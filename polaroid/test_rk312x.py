@@ -1,9 +1,15 @@
 """Offline checks for physical Rockchip kernel outputs."""
 
+import os
 from pathlib import Path
+import re
 import subprocess
 import tempfile
 import unittest
+
+
+from check_radio import cells
+from check_stock import check_board, read_local
 
 
 KERNEL = Path(__file__).with_name("kernel")
@@ -48,6 +54,63 @@ class Rk312xTest(unittest.TestCase):
             with self.subTest(symbol=symbol):
                 self.symbols.write_text("".join(rows).replace(symbol, symbol + "_unrelated"))
                 self.verify("linked", symbol)
+
+
+@unittest.skipUnless(os.getenv("PROBE_BUILD") and os.getenv("STOCK_DTB"),
+                     "requires the storage-free kernel output and original board DTB")
+class ProbeBoardTest(unittest.TestCase):
+    def setUp(self):
+        self.build = Path(os.environ["PROBE_BUILD"])
+        self.probe = self.build / "rk3126-midb147pce51-probe.dtb"
+        self.stock = Path(os.environ["STOCK_DTB"])
+        check_board(read_local(self.stock, 1 << 20))
+
+    def test_linked_peripherals_and_storage_exclusion(self):
+        subprocess.run([SCRIPT, "linked", self.build], check=True)
+        config = set((self.build / ".config").read_text().splitlines())
+        for option in ("BLOCK", "MTD", "MMC", "MODULES"):
+            self.assertIn(f"# CONFIG_{option} is not set", config)
+        for address in ("10214000", "10218000", "1021c000"):
+            self.assertEqual(subprocess.check_output(
+                ["fdtget", self.probe, "/mmc@" + address, "status"]).strip(), b"disabled")
+        symbols = {line.split()[-1] for line in (self.build / "System.map").read_text().splitlines()
+                   if re.search(" [tT] ", line)}
+        for name in ("gic_of_init", "arch_timer_of_init", "rk_timer_init", "of_fixed_clk_setup",
+                     "rockchip_pinctrl_probe", "rockchip_gpio_probe", "dw8250_probe",
+                     "serial8250_console_setup", "rockchip_usb2phy_probe", "dwc2_driver_probe",
+                     "acm_bind", "gserial_init", "gs_console_init"):
+            self.assertIn(name, symbols)
+
+    def test_clock_tree_and_stock_interrupts(self):
+        dt, stock = self.probe, self.stock
+        uart, usb = "/serial@20068000", "/usb@10180000"
+        phy = "/syscon@20008000/usb2phy@17c"
+        ctrl = "/clock-controller@20000000"
+        cru, = cells(dt, ctrl, "phandle")
+        self.assertEqual(cells(dt, ctrl, "clocks"), cells(dt, "/oscillator", "phandle"))
+        self.assertEqual(cells(dt, "/oscillator", "clock-frequency"), (24000000,))
+        self.assertEqual(cells(dt, "/", "interrupt-parent"),
+                         cells(dt, "/interrupt-controller@10139000", "phandle"))
+        for node, irq in ((usb, 10), (uart, 22), ("/timer@20044000", 28)):
+            self.assertEqual(cells(dt, node, "reg"), cells(stock, node, "reg"))
+            self.assertEqual(cells(dt, node, "interrupts"), (0, irq, 4))
+            self.assertEqual(cells(stock, node, "interrupts"), (0, irq, 4))
+        for key in ("reg-io-width", "reg-shift", "clock-frequency"):
+            self.assertEqual(cells(dt, uart, key), cells(stock, uart, key))
+        self.assertEqual(cells(dt, usb, "phys"), cells(dt, phy + "/otg-port", "phandle"))
+        self.assertEqual(cells(dt, phy + "/otg-port", "interrupts")[:3],
+                         cells(stock, "/dwc-control-usb@20008000", "interrupts"))
+        header = self.build / "source/include/dt-bindings/clock/rk3128-cru.h"
+        ids = {key: int(value) for key, value in re.findall(r"#define\s+(\w+)\s+(\d+)", header.read_text())}
+        clocks = {uart: ("SCLK_UART2", "PCLK_UART2"), usb: ("HCLK_OTG",),
+                  phy: ("SCLK_OTGPHY0",), "/pinctrl/gpio@20080000": ("PCLK_GPIO1",)}
+        for index in range(6):
+            clocks[f"/timer@{0x20044000 + 32 * index:x}"] = ("PCLK_TIMER", f"SCLK_TIMER{index}")
+        for node, names in clocks.items():
+            expected = tuple(cell for name in names for cell in (cru, ids[name]))
+            self.assertEqual(cells(dt, node, "clocks"), expected, node)
+        self.assertEqual(cells(dt, phy, "assigned-clock-parents"), cells(dt, phy, "phandle"))
+        self.assertEqual(cells(dt, phy, "assigned-clocks"), (cru, ids["SCLK_USB480M"]))
 
 
 if __name__ == "__main__":

@@ -29,6 +29,22 @@ and Thumb init, three Binder devices on protocol 8 and guest restart.
 These tests do not exercise physical clocks,
 bootloader behavior or power sequencing.
 
+With the original private DTB and the build output still linked to its
+Linux source tree, run the board-specific checks as well.
+
+```sh
+PROBE_BUILD="$KERNEL_OUT" STOCK_DTB="$PRIVATE_DTB" python3 -B -m unittest discover -s polaroid -p test_rk312x.py
+```
+
+These check built-in UART2, timer, pinctrl, USB gadget and PHY drivers,
+storage exclusion, oscillator frequency, clock references and selected
+register and interrupt mappings. The first PHY interrupt matches stock
+BVALID SPI 35. The additional PHY interrupts 51 and 52 and the reset
+state inherited from firmware remain unverified. The inherited SoC
+tree enables six timers while the Rockchip driver uses two. Extra timer
+definitions can produce warnings. The storage exclusions apply to Linux
+only and give no guarantee about earlier firmware access to eMMC.
+
 ## Rebuild on Linux
 
 Run from the fork root with git, clang/LLVM (tested with 21), lld, make,

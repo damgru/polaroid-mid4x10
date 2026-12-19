@@ -1457,7 +1457,10 @@ received the second reset callback. An intermediate capture passed
 BLE_ON and failed ON. Both later captures from the same boot passed ON,
 including the framework state broadcast. Of 58 commands, Linux issued
 the first 26. The controller returned unknown command for vendor opcode
-0xfd53. This did not prevent startup. No peer was paired and this test
+0xfd53. This did not prevent startup. A later SystemUI
+background task was denied a read of bluetooth_lea_prop. The HCI audit
+rejects Bluetooth-related denials, so the passing captures cover the
+startup interval only. No peer was paired and this test
 cannot establish radio, audio profile or physical firmware support.
 
 ## Local Realtek inputs
