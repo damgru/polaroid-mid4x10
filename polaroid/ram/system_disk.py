@@ -481,7 +481,7 @@ def verify_reload(log, touch):
 
 
 def make_disk(tmp, product, policy, aosp, *, zram=False, sd=False, usb=False, services=None, sensors=None,
-              stream=False, touch=False, reload_modules=None, fuse=False, quota=False):
+              stream=False, touch=False, reload_modules=None, fuse=False, quota=False, art=None):
     root = tmp / "root"
     root.mkdir()
     populate(root, product, policy, aosp, zram=zram, sd=sd)
@@ -518,9 +518,12 @@ on late-fs
 """)
     if reload_modules:
         vendor_reload(root, reload_modules, touch)
+    if art:
+        from ram.art_smoke import enable_sd
+        enable_sd(root, aosp, *art)
     disk = tmp / "system.raw"
     subprocess.run(["mkfs.ext4", "-q", "-b", "4096", "-L", "system", "-d", root,
-                    "-E", "root_owner=0:0", disk, "64M"], check=True)
+                    "-E", "root_owner=0:0", disk, "160M" if art else "64M"], check=True)
     names = ["/"] + sorted("/" + str(p.relative_to(root)) for p in root.rglob("*"))
     labels = subprocess.run(["matchpathcon", "-N", "-n", "-f", policy / "plat_file_contexts",
                              *names], text=True, capture_output=True, check=True).stdout.splitlines()
@@ -529,6 +532,8 @@ on late-fs
         if not re.fullmatch(r"/[a-zA-Z0-9._+/\-]*", path) or not re.fullmatch(
                 r"u:object_r:[a-zA-Z0-9_]+:s0", label):
             raise ValueError(f"Invalid image entry {path} {label}")
+        if art and path == "/system/bin/dalvikvm32":
+            label = "u:object_r:shell_exec:s0"
         # Run the test-only probes in the existing toolbox domain.
         if zram and path in ("/system/bin/mid4x10-swap-test", "/system/bin/mid4x10-usb-test"):
             label = "u:object_r:toolbox_exec:s0"

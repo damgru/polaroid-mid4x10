@@ -92,7 +92,7 @@ def zygote_library(aosp, obj, libs, tmp):
     return output.read_bytes()
 
 
-def payload(aosp, root, d8, tmp, zygote=None):
+def runtime_files(aosp, root, d8, tmp, zygote=None):
     java = aosp / "prebuilts/jdk/jdk21/linux-x86/bin"
     names = ["ArtProbe"]
     flags = []
@@ -107,15 +107,8 @@ def payload(aosp, root, d8, tmp, zygote=None):
     # This checkout's D8 supports min-api through 36. The VM comes from Android 17.
     subprocess.run([java / "java", "-cp", d8, "com.android.tools.r8.D8", "--min-api", "36",
                     "--output", tmp / "probe.jar", *(tmp / (name + ".class") for name in names)], check=True)
-    system = tmp / "system"
-    (system / "lib/bootstrap").mkdir(parents=True)
-    (system / "bin").mkdir()
     libs = dict(libraries(root))
-    (system / "lib/bootstrap/libc.so").write_bytes(libs["libc.so"].read_bytes())
-    compile_probe(system, aosp, "probe", "art_launch.c", ["-DZYGOTE_TEST"] if zygote else [])
     files = {
-        "system/bin/probe": (system / "bin/probe").read_bytes(),
-        "system/bin/linker": regular(root, "system/bin/bootstrap/linker").read_bytes(),
         "system/etc/public.libraries.txt": "".join(name + ".so\n" for name in PUBLIC).encode(),
         "linkerconfig/ld.config.txt": LINKER,
         "probe.jar": (tmp / "probe.jar").read_bytes(),
@@ -129,6 +122,18 @@ def payload(aosp, root, d8, tmp, zygote=None):
     icu, = (root / I18N / "etc/icu").glob("icudt*l.dat")
     files[str(icu.relative_to(root))] = regular(root, icu.relative_to(root)).read_bytes()
     files.update(("system/lib/" + name, path.read_bytes()) for name, path in libs.items())
+    return files
+
+
+def payload(aosp, root, d8, tmp, zygote=None):
+    files = runtime_files(aosp, root, d8, tmp, zygote)
+    files["system/bin/linker"] = regular(root, "system/bin/bootstrap/linker").read_bytes()
+    system = tmp / "system"
+    (system / "lib/bootstrap").mkdir(parents=True)
+    (system / "bin").mkdir()
+    (system / "lib/bootstrap/libc.so").write_bytes(files["system/lib/libc.so"])
+    compile_probe(system, aosp, "probe", "art_launch.c", ["-DZYGOTE_TEST"] if zygote else [])
+    files["system/bin/probe"] = (system / "bin/probe").read_bytes()
     dirs = {"data", "data/local", "data/local/tmp", "data/dalvik-cache", "data/dalvik-cache/arm",
             "system/framework", "apex/com.android.runtime", ART + "/lib", "tmp"}
     for name in files:
@@ -180,6 +185,61 @@ def verify(log, *, zygote=False):
             raise ValueError(f"Missing {marker!r}: {log[-1000:]!r}")
     if re.search(rb"MEMBARRIER_CMD_.*failed|Fatal signal|Kernel panic|WARNING: CPU:|Failed to setpriority", log):
         raise ValueError("ART or kernel failure")
+
+
+def enable_sd(root, aosp, product, d8):
+    with tempfile.TemporaryDirectory() as tmp:
+        files = runtime_files(aosp, product, d8, Path(tmp))
+    paths = {"probe.jar": "system/framework/probe.jar",
+             "linkerconfig/ld.config.txt": "system/etc/ld.config.txt",
+             ART + "/bin/dalvikvm32": "system/bin/dalvikvm32"}
+    for name, data in files.items():
+        dest = root / paths.get(name, "system/framework/" + name if name.startswith("apex/") else name)
+        dest.parent.mkdir(parents=True, exist_ok=True)
+        if dest.exists():
+            if dest.read_bytes() != data:
+                raise ValueError(f"Inconsistent ART dependency: {name}")
+            continue
+        dest.write_bytes(data)
+        dest.chmod(0o755 if dest.name == "dalvikvm32" else 0o644)
+    for path in (root / "system").rglob("*"):
+        if not path.is_symlink() and path.is_dir():
+            path.chmod(0o755)
+    rc = root / "system/etc/init/hw/init.rc"
+    jars = ":".join(f"/system/framework/{ART}/javalib/{jar}.jar" for jar in BOOT)
+    rc.write_text(rc.read_text() + f"""
+on post-fs-data
+    mkdir /data/local 0751 root root encryption=None
+    mkdir /data/local/tmp 0771 shell shell encryption=None
+    mkdir /data/dalvik-cache 0771 root root encryption=None
+
+on early-boot
+    exec_start art-test
+
+service art-test /system/bin/dalvikvm32 -Xms8m -Xmx64m -Xusejit:true -Ximage:/nonexistent/boot.art -cp /system/framework/probe.jar ArtProbe
+    user shell
+    group shell
+    seclabel u:r:shell:s0
+    setenv ANDROID_ROOT /system
+    setenv ANDROID_DATA /data
+    setenv ANDROID_ART_ROOT /system/framework/{ART}
+    setenv ANDROID_I18N_ROOT /system/framework/{I18N}
+    setenv ANDROID_TZDATA_ROOT /system/framework/{TZDATA}
+    setenv ANDROID_RUNTIME_ROOT /system/framework/apex/com.android.runtime
+    setenv TMPDIR /data/local/tmp
+    setenv BOOTCLASSPATH {jars}:/system/framework/{I18N}/javalib/core-icu4j.jar
+    disabled
+    oneshot
+""")
+
+
+def verify_sd(log):
+    starts = list(re.finditer(rb"SVC_EXEC service 'art-test' pid ([1-9][0-9]*) "
+                              rb"\(uid 2000 gid 2000[+]0 context u:r:shell:s0\) started", log))
+    if len(starts) != 1 or not re.search(
+            rb"Service 'art-test' \(pid " + starts[0][1] + rb"\) exited with status 0 ",
+            log[starts[0].end():]):
+        raise ValueError("Expected one shell ART service and successful exit")
 
 
 if __name__ == "__main__":

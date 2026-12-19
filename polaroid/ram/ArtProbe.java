@@ -31,10 +31,21 @@ public final class ArtProbe {
         worker.join();
         System.gc();
         File file = new File("/data/local/tmp/art-test.bin");
+        if (file.exists()) {
+            checkFile(file);
+            result[0] ^= (byte) 0xff;
+        }
         try (FileOutputStream stream = new FileOutputStream(file)) {
             stream.write(result);
             stream.getFD().sync();
         }
+        checkFile(file);
+        CRC32 crc = new CRC32();
+        crc.update(result);
+        System.out.println("ART ARM32 worker GC file CRC32 " + crc.getValue());
+    }
+
+    private static void checkFile(File file) throws Exception {
         byte[] copy = new byte[result.length];
         try (DataInputStream stream = new DataInputStream(new FileInputStream(file))) {
             stream.readFully(copy);
@@ -42,8 +53,5 @@ public final class ArtProbe {
                 throw new AssertionError("File mismatch");
             }
         }
-        CRC32 crc = new CRC32();
-        crc.update(copy);
-        System.out.println("ART ARM32 worker GC file CRC32 " + crc.getValue());
     }
 }

@@ -1,0 +1,19 @@
+{
+  "tadu": 2,
+  "id": "t-fb241173-8efc-4726-9f5b-505467bacc14",
+  "title": "Run Android 17 ART under enforcing init on SD",
+  "state": "done",
+  "category": "general",
+  "type": "task",
+  "priority": "high",
+  "created": "2026-12-19",
+  "started": "2026-12-19",
+  "assignees": [
+    "agent:codex"
+  ],
+  "closed": "2026-12-19",
+  "result": "Run Android 17 ART under enforcing init on SD",
+  "evidence": [
+    "Two stock-aligned 512 MiB QEMU SD boots passed with enforcing Android init, UID 2000 ART, matching Java data before and after restart, quota and FUSE. ARM32 zygote regression passed and 137 tests passed."
+  ]
+}

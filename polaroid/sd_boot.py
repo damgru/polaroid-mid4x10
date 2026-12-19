@@ -92,7 +92,7 @@ def boot(args, tmp):
     modules = system_disk.input_modules(args.build, stream=args.sensor_stream, touch=args.touch,
                                         radio=args.radio_firmware, check_radio=bool(args.radio_firmware))
     system = system_disk.make_disk(tmp, args.product, args.policy, args.aosp, sd=True, zram=True,
-                                   usb=args.usb, fuse=args.fuse, quota=args.quota,
+                                   usb=args.usb, art=args.art, fuse=args.fuse, quota=args.quota,
                                    services=args.servicemanager, sensors=args.sensor_hal,
                                    stream=args.sensor_stream, touch=bool(args.touch),
                                    reload_modules=modules if args.vendor_reload else None)
@@ -134,7 +134,8 @@ def boot(args, tmp):
     cmdline = cmdline.replace("console=ttyGS0 ", "") + " printk.devkmsg=on loglevel=8 panic=1"
 
     def inspect(original, guest):
-        sd_card.verify_writes(original, guest, data_size=data_size, readback=second, fuse=args.fuse)
+        sd_card.verify_writes(original, guest, data_size=data_size, readback=second,
+                              fuse=args.fuse, art=bool(args.art))
         if args.reboot and not second:
             # Both paths belong to this temporary run. Preserve the verified first boot.
             guest.replace(original)
@@ -151,6 +152,10 @@ def boot(args, tmp):
 
 def verify_boot(args, log):
     system_disk.verify(log, sd=True, online=1)
+    if args.art:
+        from ram.art_smoke import verify_sd
+        verify_sd(log)
+        print("Android init ran ARM32 ART as shell and verified Java data on SD")
     if args.fuse:
         system_disk.verify_fuse(log, args.quota)
         if args.quota:
@@ -191,6 +196,7 @@ if __name__ == "__main__":
     parser.add_argument("--sensor-stream", action="store_true", help="load QEMU input module and check FMQ")
     parser.add_argument("--sensor-hal", type=Path, help="directory produced by build_sensor_probe.py")
     parser.add_argument("--servicemanager", type=Path, help="product tree with platform servicemanager")
+    parser.add_argument("--art", nargs=2, type=Path, metavar=("ROOT", "D8_JAR"))
     parser.add_argument("--quota", action="store_true", help="check ext4 accounting with --fuse")
     parser.add_argument("--fuse", action="store_true", help="test emulated storage via AOSP libfuse")
     parser.add_argument("--usb", action="store_true", help="exercise the board USB init actions")

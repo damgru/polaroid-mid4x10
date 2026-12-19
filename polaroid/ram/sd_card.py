@@ -92,7 +92,7 @@ def make_card(tmp, system, *, layout=None, data_size=DATA_SIZE, quota=False):
     return card, str(UUID(table["partitions"][0]["uuid"]))
 
 
-def verify_writes(original, guest, *, data_size=DATA_SIZE, readback=False, fuse=False):
+def verify_writes(original, guest, *, data_size=DATA_SIZE, readback=False, fuse=False, art=False):
     """Check the disposable copy after shutdown, without mounting any host filesystem."""
     table = json.loads(subprocess.check_output(["sfdisk", "--json", original]))["partitiontable"]
     data = table["partitions"][2]
@@ -134,3 +134,12 @@ def verify_writes(original, guest, *, data_size=DATA_SIZE, readback=False, fuse=
                 expected[0] ^= 0xff
             if media != expected:
                 raise ValueError("Unexpected FUSE backing file after shutdown")
+        if art:
+            actual = subprocess.check_output(["debugfs", "-R", "cat /local/tmp/art-test.bin", raw],
+                                             stderr=subprocess.PIPE)
+            expected = bytearray(16384)
+            expected[::64] = bytes((2047 + i) % 256 for i in range(256))
+            if readback:
+                expected[0] ^= 0xff
+            if actual != expected:
+                raise ValueError("Unexpected ART file after shutdown")

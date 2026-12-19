@@ -1296,3 +1296,32 @@ The JNI helper is test-only. It does not launch app_process, Java
 ZygoteInit, the framework SystemServer or installed APKs. The RAM guest
 does not exercise Android SELinux app transitions, framework capability
 assignment or package data isolation. Test those on the full product.
+
+### ART under Android init on virtual SD
+
+Append these options to the packed QEMU SD test in `polaroid/sd_boot.py`
+using the same private staging tree as the RAM test.
+
+```sh
+--art "$ART_STAGE" "$AOSP/out-mid4x10/host/linux-x86/framework/d8.jar" --reboot
+```
+
+This grows the disposable ext4 system image to 160 MiB. The test uses
+the runtime linker already on the disk and rejects inconsistent shared
+libraries. The test disk has no apexd. Unpacked boot jars and ICU data
+live under /system/framework/apex, outside the protected package staging
+directory. Only the diagnostic copy of dalvikvm32 gets shell_exec.
+No product policy changes are required.
+
+On each boot, enforcing init runs the VM once in the shell domain as
+UID/GID 2000 after mounting data. Java syncs and reads back a 16 KiB
+worker result in /data/local/tmp. On the second boot Java first checks
+every previous byte and then inverts byte zero before writing. The host
+independently compares the entire file after each shutdown and checks
+the service identity, PID and clean exit.
+
+Both boots passed on one virtual Cortex-A7 with 512 MiB RAM, zram,
+stock-aligned GPT, 4096 MiB external data, FUSE, quotas, USB FunctionFS,
+firmware reload, touch and the Binder Sensors client enabled. This
+exercises standalone ART under init. Framework zygote, installed apps
+and physical SD boot remain unverified.

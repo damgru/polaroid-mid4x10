@@ -1,10 +1,20 @@
 """Require application OSR and correct Java output, not just VM startup."""
 import unittest
 
-from ram.art_smoke import verify
+from ram.art_smoke import verify, verify_sd
 
 
 class ArtTest(unittest.TestCase):
+    def test_sd_requires_one_successful_shell_service(self):
+        log = (b"SVC_EXEC service 'art-test' pid 73 (uid 2000 gid 2000+0 context u:r:shell:s0) started; waiting...\n"
+               b"Service 'art-test' (pid 73) exited with status 0 waiting took 7.889000 seconds\n")
+        verify_sd(log)
+        for malformed in (log + log, log.replace(b"(pid 73)", b"(pid 74)"),
+                          log.replace(b"uid 2000", b"uid 0"), log.replace(b"status 0", b"status 1"),
+                          log.replace(b"shell", b"init"), b""):
+            with self.assertRaises(ValueError):
+                verify_sd(malformed)
+
     def test_requirements(self):
         log = (b"VM Dalvik CPU armv7l\n"
                b"JIT added (kind=Osr) void ArtProbe.lambda$main$0()\n"
