@@ -12,6 +12,10 @@
 #include "rk3126-midb147pce51-probe.dts"
 #endif
 
+#ifdef MID4X10_NETWORK
+#include "mid4x10-radio.dtsi"
+#endif
+
 // No internal block device in this experimental board tree.
 /delete-node/ &emmc;
 

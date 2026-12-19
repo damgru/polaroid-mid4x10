@@ -66,6 +66,7 @@ def main():
     parser.add_argument("kernel", type=Path)
     parser.add_argument("--first-stage", action="store_true", help="check early Android mounts")
     parser.add_argument("--product", type=Path, help="use PRODUCT_OUT bootstrap binaries")
+    parser.add_argument("--bluetooth", action="store_true", help="Android H4 and Linux VHCI in QEMU")
     parser.add_argument("--network", action="store_true", help="Android network ABI and isolated QEMU DHCP")
     parser.add_argument("--radio", type=Path, help="QEMU only: load radio modules from kernel output")
     parser.add_argument("--radio-gpio", action="store_true", help="test simulated AXP192 outputs")
@@ -81,6 +82,8 @@ def main():
     parser.add_argument("--video", type=Path, help="SD kernel build with Hantro and VISL test modules")
     parser.add_argument("--avc", type=Path, help="decode a generated frame with the AOSP libavc probe")
     args = parser.parse_args()
+    if args.bluetooth and not (args.radio and args.first_stage and args.product):
+        parser.error("--bluetooth requires --product, --first-stage and --radio")
     if args.network and not (args.product and args.first_stage):
         parser.error("--network requires --product and --first-stage")
     if args.avc and not args.gralloc:
@@ -162,14 +165,27 @@ def main():
         else:
             runtime_files(args.aosp, tmp)
             print("Using prebuilt runtime APEX")
+        if args.bluetooth or args.network:
+            cxx = [clang, "--target=armv7a-linux-androideabi37", "-mcpu=cortex-a7",
+                   "-mthumb", "-fPIE", "-Oz", "-std=c++20", "-nostdinc++",
+                   "-fno-exceptions", "-fno-rtti", "-isystem", clang.parent.parent / "include/c++/v1",
+                   *headers]
+        if args.bluetooth:
+            bt = args.aosp / "hardware/interfaces/bluetooth"
+            hal = bt / "aidl/default"
+            libs = args.product / "system/lib"
+            bt_libs = [libs / "liblog.so", libs / "libc++.so", libs / "bootstrap/libm.so"]
+            sources.extend(["-DBLUETOOTH_TEST", *bt_libs])
+            for src in (hal / "net_bluetooth_mgmt.cpp", bt / "hci/hci_packetizer.cc",
+                        bt / "hci/h4_protocol.cc", Path(__file__).with_name("bluetooth_probe.cpp")):
+                obj = tmp / (src.stem + ".o")
+                subprocess.run([*cxx, "-I", hal, "-I", bt / "hci", "-I", args.aosp / "system/logging/liblog/include",
+                                "-c", src, "-o", obj], check=True)
+                sources.append(obj)
         if args.network:
             bpf = args.aosp / "packages/modules/Connectivity/bpf/syscall_wrappers/include"
-            cxx = clang.parent.parent / "include/c++/v1"
-            subprocess.run([clang, "--target=armv7a-linux-androideabi37", "-mcpu=cortex-a7",
-                            "-mthumb", "-fPIE", "-Oz", "-std=c++20", "-nostdinc++",
-                            "-fno-exceptions", "-fno-rtti", "-isystem", cxx,
-                            "-I", bpf, "-I", args.aosp / "system/libbase/include",
-                            *headers, "-c", Path(__file__).with_name("network_maps.cpp"),
+            subprocess.run([*cxx, "-I", bpf, "-I", args.aosp / "system/libbase/include",
+                            "-c", Path(__file__).with_name("network_maps.cpp"),
                             "-o", tmp / "maps.o"], check=True)
             sources.extend(["-DNETWORK_TEST", Path(__file__).with_name("network_probe.c"), tmp / "maps.o"])
         if args.mesa or args.audio:
@@ -210,6 +226,11 @@ def main():
                          "drivers/media/test-drivers/visl/visl.ko"):
                 module = args.video / path
                 extra.append((module.name, 0o100400, module.read_bytes()))
+        if args.bluetooth:
+            module = args.radio / "drivers/bluetooth/hci_vhci.ko"
+            extra.append((module.name, 0o100400, module.read_bytes()))
+            for lib in bt_libs:
+                extra.append(("system/lib/" + lib.name, 0o100755, lib.read_bytes()))
         if args.radio:
             extra.extend(radio_files(args.radio))
         if args.radio_gpio:
@@ -232,6 +253,8 @@ def main():
         if b"WARNING: linker:" in log or b"linker: Warning:" in log:
             raise SystemExit(f"Linker warning: {log[-1200:]!r}")
         markers = [b"Bionic ARM child ready", b"Android child exited cleanly"]
+        if args.bluetooth:
+            markers.append(b"Android HCI user channel H4 reset and ACL verified twice")
         if args.network:
             markers.append(b"Android BPF maps, dual-stack TCP and isolated DHCP verified")
         if args.mesa:
@@ -264,7 +287,7 @@ def main():
             markers.append(b"minigbm PRIME framebuffer active")
         if args.dma_heap:
             markers.append(b"CMA DMA heap PRIME scanout complete")
-        if args.radio_gpio or args.touch or args.display or args.video or args.audio or args.network:
+        if args.radio_gpio or args.touch or args.display or args.video or args.audio or args.network or args.bluetooth:
             if b"WARNING: CPU:" in log or b"BUG:" in log:
                 raise SystemExit(f"Kernel fault: {log[-1500:]!r}")
         for marker in markers:

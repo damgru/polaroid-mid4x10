@@ -7,3 +7,4 @@
 /(vendor|system/vendor)/lib/libminigbm_gralloc\.so    u:object_r:same_process_hal_file:s0
 /(vendor|system/vendor)/lib/libdrm\.so    u:object_r:same_process_hal_file:s0
 /(vendor|system/vendor)/lib/libgallium_dri\.so    u:object_r:same_process_hal_file:s0
+/dev/rfkill    u:object_r:vendor_mid4x10_rfkill_device:s0

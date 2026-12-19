@@ -26,7 +26,8 @@ EXPECTED = {
 }
 
 
-NETWORK = {"com.android.tethering", "com.android.wifi", "netd", "wpa_supplicant"}
+NETWORK = {"com.android.bt", "android.hardware.bluetooth-service.default",
+           "com.android.tethering", "com.android.wifi", "netd", "wpa_supplicant"}
 AUDIO = {"com.android.hardware.audio", "audio_effects_config.xml"}
 
 GRAPHICS = {
@@ -75,6 +76,7 @@ def main():
     board = Path(__file__).with_name("mid4x10")
     for src in (*board.glob("*.mk"), board / "fstab.mid4x10", board / "mid4x10-storage.rc",
                 board / "fstab.mid4x10.zram", board / "mid4x10-zram.rc",
+                board / "ueventd.rc", board / "sepolicy/vendor/bluetooth.te",
                 board / "mid4x10-wifi.rc", board / "wpa_supplicant.conf",
                 board / "audio_policy_configuration.xml", board / "sepolicy/vendor/file_contexts"):
         dest = root / "device/polaroid/mid4x10" / src.relative_to(board)

@@ -75,12 +75,19 @@ def check_pins(stock, radio):
 
 
 def check_power(stock, radio):
+    for node in ("/mmc@10214000", "/mmc@1021c000"):
+        status = subprocess.check_output(["fdtget", "-t", "s", radio, node, "status"])
+        require(status.strip() == b"disabled", f"unexpected active node {node}")
+    check_radio_power(stock, radio)
+
+
+def check_radio_power(stock, radio):
     bus = "/i2c@20072000"
     old = bus + "/axp192@34"
     pmic = bus + "/pmic@34"
     bt = "/serial@20064000/bluetooth"
     for node in (bus, pmic, "/radio-gpio", "/wlan-pwrseq", "/mmc@10218000",
-                 "/serial@20064000", bt, "/mmc@10214000", "/mmc@1021c000"):
+                 "/serial@20064000", bt):
         status = subprocess.check_output(["fdtget", "-t", "s", radio, node, "status"])
         require(status.strip() == b"disabled", f"unexpected active node {node}")
     require(cells(stock, old, "reg") == cells(radio, pmic, "reg") == (0x34,), "wrong PMIC")

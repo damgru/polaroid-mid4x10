@@ -1,0 +1,3 @@
+# NetBluetoothMgmt uses RFKILL_OP_CHANGE on the Bluetooth controller.
+type vendor_mid4x10_rfkill_device, dev_type;
+allow hal_bluetooth_default vendor_mid4x10_rfkill_device:chr_file { open read write };

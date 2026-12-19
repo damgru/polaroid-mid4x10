@@ -1,0 +1,19 @@
+{
+  "tadu": 2,
+  "id": "t-d7ffb1d8-acac-4865-b42f-0973f642cc2d",
+  "title": "Connect Android 17 Bluetooth AIDL to Linux HCI and test the user channel in ARM QEMU",
+  "state": "done",
+  "category": "general",
+  "type": "task",
+  "priority": "high",
+  "created": "2026-12-19",
+  "started": "2026-12-19",
+  "assignees": [
+    "agent:codex"
+  ],
+  "closed": "2026-12-19",
+  "result": "Connect Android 17 Bluetooth AIDL to Linux HCI and test the user channel in ARM QEMU",
+  "evidence": [
+    "Android 17 NetBluetoothMgmt and H4Protocol under UID 1002 with CAP_NET_ADMIN in Cortex-A7 QEMU passed two open/reset/ACL/close cycles, verified rfkill, concurrent IP probe, virtual SD coldboot with rebuilt monolithic policy, combined multimedia and 82 tests. Physical radio and Binder registration pending."
+  ]
+}

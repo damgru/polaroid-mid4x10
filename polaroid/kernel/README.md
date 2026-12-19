@@ -625,3 +625,28 @@ legacy slot used 9,289,728 of 12,582,912 bytes with the minimal first-stage
 ramdisk. QEMU booted the extracted payload at 512 MiB with one online CPU,
 switched root, completed coldboot and activated zram. This measurement
 excludes the Android system partition and does not verify the tablet loader.
+
+## Virtual Bluetooth controller
+
+The network SD profile includes the same disabled radio connections as
+the dedicated radio tree, with microSD active and eMMC absent. The
+Bluetooth UART is UART1 at 0x20064000. UART2 at 0x20068000 stays off to
+avoid the SD pin conflict. The packer rejects enabled radio nodes.
+CONFIG_UHID and generic HID support Android's input path. hci_vhci.ko is
+a QEMU-only test module. Do not install it in the Android product.
+
+```sh
+export NETWORK_DTB="$NET_BUILD/rk3126-midb147pce51-sd.dtb"
+STOCK_DTB="$STOCK_DTB" RADIO_DTB="$RADIO_DTB" PMIC_DTB="$RADIO_DTB" \
+    python3 -B -m unittest discover -s polaroid -p test_radio.py
+python3 -B polaroid/ram/bionic_smoke.py "$AOSP" "$NET_BUILD/arch/arm/boot/zImage" \
+    --product "$PROD" --first-stage --network --radio "$NET_BUILD" --bluetooth
+```
+
+The client runs as Android UID and GID 1002 with only CAP_NET_ADMIN.
+A separate process answers the Linux controller setup commands and echoes
+synthetic ACL packets. Twice in succession, the client discovers the virtual
+controller, opens the user channel, checks rfkill release, receives the HCI
+Reset completion and an exact ACL echo through the Android H4 parser, then
+closes and checks the soft block. No physical UART, firmware, RF traffic,
+pairing or Bluetooth audio is exercised. See [Bluetooth transport](../android/README.md#bluetooth-transport).

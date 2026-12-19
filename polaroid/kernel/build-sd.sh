@@ -57,6 +57,7 @@ if $audio; then
     cpp+=(-DMID4X10_AUDIO)
 fi
 if $network; then
+    cpp+=(-DMID4X10_NETWORK)
     # Merge radio dependencies without setting existing Kconfig symbols twice.
     awk '!seen[$0]++' "$out/sd.config" "$here"/{radio,network}.config > "$out/combined.config"
     mv "$out/combined.config" "$out/sd.config"
@@ -107,6 +108,13 @@ if $audio; then
     done
 fi
 if $network; then
+    "${build[@]}" M="$here/axp192" MO="$out/axp192" modules
+    test -s "$out/axp192/mid4x10_gpio.ko"
+    for node in radio-gpio wlan-pwrseq i2c@20072000 i2c@20072000/pmic@34 \
+                serial@20064000 serial@20064000/bluetooth; do
+        [[ $(fdtget "$tree" "/$node" status) == disabled ]]
+    done
     test -s "$out/drivers/staging/rtl8723bs/r8723bs.ko"
     test -s "$out/drivers/bluetooth/hci_uart.ko"
+    test -s "$out/drivers/bluetooth/hci_vhci.ko"
 fi

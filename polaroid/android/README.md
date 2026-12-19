@@ -634,3 +634,31 @@ enumeration, legal firmware and regulatory data first. Then confirm wlan0,
 AIDL startup and scanning with SELinux enforcing. Test WPA2 association,
 DHCP, DNS, HTTPS, sleep and reconnect with Bluetooth audio active. Keep
 credentials, BSSIDs, packet captures and radio firmware out of the fork.
+
+## Bluetooth transport
+
+The product selects com.android.bt through base_system and adds
+android.hardware.bluetooth-service.default for IBluetoothHci/default.
+The stack uses A2DP source, AVRCP target, GATT, HID host and object push.
+The existing audio APEX provides the Bluetooth audio provider. Hardware
+audio offload is unverified. ueventd assigns /dev/rfkill to bluetooth
+with mode 0600. The board policy labels this node separately and permits
+the default Bluetooth HAL to open, read and write it. The node multiplexes
+radio switches. Check that toggling Bluetooth leaves Wi-Fi connected.
+
+Linux owns the physical H5 UART through serdev. Android's NetBluetoothMgmt
+uses the management channel to locate hci0, then binds HCI_CHANNEL_USER.
+H4 framing here describes packets on that socket. Do not attach another
+userspace driver to ttyS1. The default HAL waits indefinitely for an HCI
+index. Confirm that firmware loading and registration finish before testing
+the Settings toggle. A missing controller can leave initialization pending.
+
+The [VHCI test](../kernel/README.md#virtual-bluetooth-controller) exercises
+the unmodified transport and packet parser from hardware/interfaces/bluetooth.
+The Android 17 H4Protocol::Send full-write path increments bytes_written
+but returns total_bytes minus unchanged remaining_bytes. The test verifies
+the actual callback payloads. The separate monolithic SELinux policy build
+includes bluetooth.te. The socket test runs in the early Bionic test guest
+without the Android service manager or enforcing HAL domain. The product
+still needs a full boot with SELinux enforcing, service registration, BR/EDR
+pairing, BLE discovery, file transfer, HID input and A2DP playback tests.

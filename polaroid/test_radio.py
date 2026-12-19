@@ -52,3 +52,26 @@ class RadioTest(unittest.TestCase):
                 subprocess.run(["fdtput", "-t", kind, tree, node, prop, *values], check=True)
                 with self.subTest(node=node), self.assertRaises(ValueError):
                     check_power(stock, tree)
+
+    @unittest.skipUnless(os.getenv("STOCK_DTB") and os.getenv("NETWORK_DTB"),
+                         "set STOCK_DTB and NETWORK_DTB for the SD network profile")
+    def test_sd_radio_isolation(self):
+        from check_radio import check_radio_power
+        from sd_boot import board_tree
+        from uuid import uuid4
+
+        stock = Path(os.environ["STOCK_DTB"])
+        tree = Path(os.environ["NETWORK_DTB"])
+        check_pins(stock, tree)
+        check_radio_power(stock, tree)
+        with tempfile.TemporaryDirectory() as tmp:
+            output = Path(tmp) / "packed.dtb"
+            identity = str(uuid4())
+            board_tree(tree, output, identity)
+            for node in ("/radio-gpio", "/wlan-pwrseq", "/i2c@20072000", "/i2c@20072000/pmic@34",
+                         "/serial@20064000", "/serial@20064000/bluetooth", "/mmc@10218000"):
+                changed = Path(tmp) / "active.dtb"
+                changed.write_bytes(tree.read_bytes())
+                subprocess.run(["fdtput", "-t", "s", changed, node, "status", "okay"], check=True)
+                with self.subTest(node=node), self.assertRaises(ValueError):
+                    board_tree(changed, output, identity)

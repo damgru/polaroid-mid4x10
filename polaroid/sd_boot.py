@@ -24,7 +24,12 @@ def board_tree(source, path, boot_uuid):
     require("mmc@1021c000" not in children and
             prop("/mmc@10214000", "status") == "okay" and
             prop("/mmc@10218000", "status") == "disabled" and
+            prop("/serial@20064000", "status") == "disabled" and
             prop("/serial@20068000", "status") == "disabled", "unsafe SD routing")
+    if "radio-gpio" in children or "wlan-pwrseq" in children:
+        for node in ("/radio-gpio", "/wlan-pwrseq", "/i2c@20072000", "/i2c@20072000/pmic@34",
+                     "/serial@20064000/bluetooth"):
+            require(prop(node, "status") == "disabled", "unverified radio path enabled")
     if "codec@20030000" in children or "sound" in children:
         for node in ("/sound", "/codec@20030000", "/i2s@10200000", "/i2s@10220000"):
             require(prop(node, "status") == "disabled", "unverified audio path enabled")

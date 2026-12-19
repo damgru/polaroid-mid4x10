@@ -55,3 +55,51 @@ show:
         self.assertEqual(feature.find("feature").get("name"), "android.hardware.wifi")
         native = root / "packages/modules/Wifi/service/java/com/android/server/wifi/WifiNative.java"
         self.assertIn('getString("wifi.interface", "wlan0")', native.read_text())
+
+
+class BluetoothTest(unittest.TestCase):
+    def test_linux_hci_service(self):
+        output = subprocess.check_output(
+            ["make", "--no-print-directory", "-s", "-f", "-"], cwd=BOARD, text=True,
+            input="""TARGET_COPY_OUT_VENDOR := system/vendor
+include bluetooth.mk
+show:
+\t@echo $(PRODUCT_PACKAGES)
+\t@echo $(PRODUCT_COPY_FILES)
+\t@echo $(PRODUCT_PRODUCT_PROPERTIES)
+""")
+        service, files, properties = output.splitlines()
+        self.assertEqual(service, "android.hardware.bluetooth-service.default")
+        self.assertEqual(set(files.split()), {
+            "device/polaroid/mid4x10/ueventd.rc:system/vendor/etc/ueventd.rc",
+            *(f"frameworks/native/data/etc/{feature}:system/vendor/etc/permissions/{feature}"
+              for feature in ("android.hardware.bluetooth.xml", "android.hardware.bluetooth_le.xml")),
+        })
+        self.assertEqual(set(properties.split()), {
+            "bluetooth.profile." + profile + ".enabled=true"
+            for profile in ("a2dp.source", "avrcp.target", "gatt", "hid.host", "opp")
+        })
+        self.assertEqual((BOARD / "ueventd.rc").read_text().split(),
+                         ["/dev/rfkill", "0600", "bluetooth", "bluetooth"])
+        self.assertIn("device/polaroid/mid4x10/bluetooth.mk",
+                      (BOARD / "polaroid_mid4x10.mk").read_text())
+
+    @unittest.skipUnless(PRODUCT, "set NETWORK_PRODUCT for the Android 17 service contract")
+    def test_android_bluetooth_registration(self):
+        root = Path(PRODUCT).resolve().parents[3]
+        hal = root / "hardware/interfaces/bluetooth/aidl/default"
+        manifest = ElementTree.parse(hal / "bluetooth-service-default.xml")
+        self.assertEqual(manifest.findtext("hal/fqname"), "IBluetoothHci/default")
+        rc = (hal / "bluetooth-service-default.rc").read_text()
+        self.assertIn("/vendor/bin/hw/android.hardware.bluetooth-service.default", rc)
+        self.assertIn("user bluetooth", rc)
+        self.assertIn("NET_ADMIN", rc)
+        self.assertIn("import /vendor/etc/ueventd.rc", (root / "system/core/rootdir/ueventd.rc").read_text())
+        contexts = (root / "system/sepolicy/private/property_contexts").read_text().splitlines()
+        for line in (BOARD / "bluetooth.mk").read_text().splitlines():
+            if line.strip().startswith("bluetooth.profile."):
+                key = line.strip().split("=")[0]
+                self.assertTrue(any(c.startswith(key + " ") and c.endswith("exact bool") for c in contexts), key)
+        for feature in ("android.hardware.bluetooth", "android.hardware.bluetooth_le"):
+            xml = ElementTree.parse(root / f"frameworks/native/data/etc/{feature}.xml")
+            self.assertEqual(xml.find("feature").get("name"), feature)

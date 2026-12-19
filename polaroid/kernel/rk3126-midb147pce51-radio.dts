@@ -3,64 +3,6 @@
 
 / {
 	model = "Polaroid MIDB147PCE51.112 radio integration";
-
-	radio_gpio: radio-gpio {
-		compatible = "polaroid,mid4x10-radio-gpio";
-		pmic = <&axp192>;
-		gpio-controller;
-		#gpio-cells = <2>;
-		status = "disabled";
-	};
-
-	wlan_pwrseq: wlan-pwrseq {
-		compatible = "mmc-pwrseq-simple";
-		/* Assert reset by pulling the active-high enable low. */
-		reset-gpios = <&radio_gpio 0 GPIO_ACTIVE_LOW>;
-		status = "disabled";
-	};
 };
 
-&i2c0 {
-	status = "disabled";
-
-	axp192: pmic@34 {
-		compatible = "x-powers,axp192";
-		reg = <0x34>;
-		interrupt-parent = <&gpio2>;
-		interrupts = <RK_PB1 IRQ_TYPE_LEVEL_LOW>;
-		status = "disabled";
-	};
-};
-
-/*
- * Stock mmc2:0001:1 is SDIO 024c:b723. Keep the host off until
- * AXP192 GPIO3 and the SDIO I/O supply are accounted for.
- */
-&sdio {
-	mmc-pwrseq = <&wlan_pwrseq>;
-	bus-width = <4>;
-	max-frequency = <37500000>;
-	cap-sd-highspeed;
-	cap-sdio-irq;
-	keep-power-in-suspend;
-	non-removable;
-	no-mmc;
-	no-sd;
-	pinctrl-names = "default";
-	pinctrl-0 = <&sdio_pwren &sdio_cmd &sdio_clk &sdio_bus4>;
-	status = "disabled";
-};
-
-/* Stock uses ttyS1 and GPIO1_B3 for RTS. BT enable is AXP192 GPIO4. */
-&uart1 {
-	pinctrl-0 = <&uart1_xfer &uart1_cts &uart1_rts>;
-	uart-has-rtscts;
-	status = "disabled";
-
-	bluetooth {
-		compatible = "realtek,rtl8723bs-bt";
-		enable-gpios = <&radio_gpio 1 GPIO_ACTIVE_HIGH>;
-		max-speed = <1500000>;
-		status = "disabled";
-	};
-};
+#include "mid4x10-radio.dtsi"

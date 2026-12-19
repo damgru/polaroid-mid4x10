@@ -39,3 +39,4 @@ endif
 
 $(call inherit-product,device/polaroid/mid4x10/audio.mk)
 $(call inherit-product,device/polaroid/mid4x10/wifi.mk)
+$(call inherit-product,device/polaroid/mid4x10/bluetooth.mk)
