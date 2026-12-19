@@ -48,7 +48,10 @@ def main():
     parser.add_argument("--first-stage", action="store_true", help="check early Android mounts")
     parser.add_argument("--product", type=Path, help="use PRODUCT_OUT bootstrap binaries")
     parser.add_argument("--radio", type=Path, help="QEMU only: load radio modules from kernel output")
+    parser.add_argument("--radio-gpio", action="store_true", help="test simulated AXP192 outputs")
     args = parser.parse_args()
+    if args.radio_gpio and not args.radio:
+        parser.error("--radio-gpio requires --radio")
     sources = []
     if args.radio:
         if not args.product:
@@ -57,6 +60,8 @@ def main():
         sources = ["-DRADIO_TEST", "-nostdlibinc", "-isystem", libc / "include", "-isystem", libc / "kernel/uapi",
                    "-isystem", libc / "kernel/uapi/asm-arm", "-isystem", libc / "kernel/android/uapi",
                    Path(__file__).with_name("radio_probe.c")]
+    if args.radio_gpio:
+        sources.append("-DRADIO_GPIO_TEST")
     clang = args.aosp / "prebuilts/clang/host/linux-x86/clang-r584948/bin/clang"
     with tempfile.TemporaryDirectory() as directory:
         tmp = Path(directory)
@@ -80,6 +85,9 @@ def main():
             extra.append(("system/" + name, 0o100755, (tmp / Path(name).name).read_bytes()))
         if args.radio:
             extra.extend(radio_files(args.radio))
+        if args.radio_gpio:
+            for name in ("mid4x10_gpio.ko", "mid4x10_gpio_test.ko"):
+                extra.append((name, 0o100400, (args.radio / "axp192" / name).read_bytes()))
         log = smoke(args.kernel, True, memory=512, thumb=True, extra=extra,
                     first_stage=args.first_stage)
         if b"WARNING: linker:" in log or b"linker: Warning:" in log:
@@ -87,6 +95,10 @@ def main():
         markers = [b"Bionic ARM child ready", b"Android child exited cleanly"]
         if args.radio:
             markers.append(b"RTL modules loaded, nl80211 and HCI ready")
+        if args.radio_gpio:
+            markers.append(b"MID4X10: simulated AXP192 GPIO tests passed")
+            if b"WARNING: CPU:" in log or b"BUG:" in log:
+                raise SystemExit(f"Kernel fault: {log[-1500:]!r}")
         for marker in markers:
             if marker not in log:
                 raise SystemExit(f"Missing {marker!r}: {log[-1200:]!r}")

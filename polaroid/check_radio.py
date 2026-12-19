@@ -74,12 +74,42 @@ def check_pins(stock, radio):
                     f"pin mux mismatch at {mainline}")
 
 
+def check_power(stock, radio):
+    bus = "/i2c@20072000"
+    old = bus + "/axp192@34"
+    pmic = bus + "/pmic@34"
+    bt = "/serial@20064000/bluetooth"
+    for node in (bus, pmic, "/radio-gpio", "/wlan-pwrseq", "/mmc@10218000",
+                 "/serial@20064000", bt, "/mmc@10214000", "/mmc@1021c000"):
+        status = subprocess.check_output(["fdtget", "-t", "s", radio, node, "status"])
+        require(status.strip() == b"disabled", f"unexpected active node {node}")
+    require(cells(stock, old, "reg") == cells(radio, pmic, "reg") == (0x34,), "wrong PMIC")
+    require(cells(radio, "/radio-gpio", "pmic") == cells(radio, pmic, "phandle"),
+            "wrong GPIO supplier")
+    old_parent, *irq = cells(stock, old + "/axp192-irq", "axp,irq-gpio")
+    require((old_parent,) == cells(stock, "/pinctrl@20008000/gpio2@20084000", "phandle")
+            and cells(radio, pmic, "interrupt-parent") ==
+            cells(radio, "/pinctrl/gpio@20084000", "phandle")
+            and tuple(irq) == cells(radio, pmic, "interrupts") == (9, 8), "wrong PMIC IRQ")
+    require(cells(radio, "/mmc@10218000", "mmc-pwrseq") ==
+            cells(radio, "/wlan-pwrseq", "phandle"), "wrong SDIO power sequence")
+    gpio, = cells(radio, "/radio-gpio", "phandle")
+    require(cells(radio, "/wlan-pwrseq", "reset-gpios") == (gpio, 0, 1),
+            "expected active-low WLAN reset on GPIO3")
+    require(cells(radio, bt, "enable-gpios") == (gpio, 1, 0),
+            "expected active-high Bluetooth enable on GPIO4")
+
+
 if __name__ == "__main__":
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("stock_dtb", type=Path)
     parser.add_argument("radio_dtb", type=Path)
     parser.add_argument("bt_config", type=Path)
+    parser.add_argument("--power", action="store_true", help="verify the disabled AXP192 wiring")
     args = parser.parse_args()
     check_pins(args.stock_dtb, args.radio_dtb)
+    if args.power:
+        check_power(args.stock_dtb, args.radio_dtb)
+        print("AXP192 interrupt and disabled radio power connections match")
     check_uart(read_local(args.bt_config, 65541))
     print("SDIO and UART1 pin mux match, BT config requests 1500000 baud with flow control")

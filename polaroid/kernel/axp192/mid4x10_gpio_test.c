@@ -1,0 +1,161 @@
+// SPDX-License-Identifier: GPL-2.0-only
+/* QEMU regression module. Never look up or access a physical I2C device. */
+#include <linux/gpio/consumer.h>
+#include <linux/gpio/machine.h>
+#include <linux/platform_device.h>
+
+#include "radio-gpio.h"
+
+struct fake_pmic {
+	unsigned int mode;
+	unsigned int state;
+	unsigned int writes;
+	unsigned int fail_read;
+	bool fail_write;
+};
+
+static int fake_read(void *ctx, unsigned int reg, unsigned int *val)
+{
+	struct fake_pmic *pmic = ctx;
+
+	if (reg == pmic->fail_read)
+		return -EIO;
+	if (reg == AXP192_GPIO4_3_CTRL)
+		*val = pmic->mode;
+	else if (reg == AXP192_GPIO4_3_STATE)
+		*val = pmic->state;
+	else
+		return -EINVAL;
+	return 0;
+}
+
+static int fake_write(void *ctx, unsigned int reg, unsigned int val)
+{
+	struct fake_pmic *pmic = ctx;
+
+	pmic->writes++;
+	if (reg != AXP192_GPIO4_3_STATE)
+		return -EINVAL;
+	if (pmic->fail_write)
+		return -EIO;
+	pmic->state = val;
+	return 0;
+}
+
+static bool fake_volatile(struct device *dev, unsigned int reg)
+{
+	return reg == AXP192_GPIO4_3_STATE;
+}
+
+static const struct regmap_config fake_config = {
+	.reg_bits = 8,
+	.val_bits = 8,
+	.max_register = AXP192_GPIO4_3_STATE,
+	.reg_read = fake_read,
+	.reg_write = fake_write,
+	.volatile_reg = fake_volatile,
+	.cache_type = REGCACHE_MAPLE,
+};
+
+static int exercise(struct fake_pmic *pmic, struct gpio_desc *wlan, struct gpio_desc *bt)
+{
+	unsigned int mode, state;
+
+	/* Wi-Fi reset asserted low, Bluetooth enable asserted high. */
+	for (state = 0; state < 256; state++) {
+		pmic->state = state;
+		if (gpiod_set_value_cansleep(wlan, 1) || pmic->state != (state & ~1U))
+			return -EINVAL;
+		if (gpiod_set_value_cansleep(bt, 1) || pmic->state != ((state & ~1U) | 2))
+			return -EINVAL;
+		if (gpiod_set_value_cansleep(wlan, 0) || pmic->state != (state | 3))
+			return -EINVAL;
+		if (gpiod_set_value_cansleep(bt, 0) || pmic->state != ((state | 1) & ~2U))
+			return -EINVAL;
+		if (gpiod_get_value_cansleep(wlan) || gpiod_get_value_cansleep(bt))
+			return -EINVAL;
+	}
+
+	for (mode = 0; mode < 256; mode++) {
+		if ((mode & 0x8f) == 0x85)
+			continue;
+		pmic->mode = mode;
+		pmic->writes = 0;
+		if (gpiod_set_value_cansleep(bt, 1) != -EPERM || pmic->writes)
+			return -EINVAL;
+	}
+	pmic->mode = 0x85;
+	pmic->fail_read = AXP192_GPIO4_3_CTRL;
+	if (gpiod_set_value_cansleep(bt, 1) != -EIO || pmic->writes)
+		return -EINVAL;
+	pmic->fail_read = AXP192_GPIO4_3_STATE;
+	if (gpiod_set_value_cansleep(bt, 1) != -EIO || pmic->writes)
+		return -EINVAL;
+	pmic->fail_read = 0;
+	pmic->fail_write = true;
+	if (gpiod_set_value_cansleep(bt, 1) != -EIO || pmic->writes != 1)
+		return -EINVAL;
+	return 0;
+}
+
+static int __init test_init(void)
+{
+	struct fake_pmic pmic = { .mode = 0x85 };
+	struct platform_device *pdev;
+	struct gpio_chip gc = {};
+	struct gpio_desc *wlan, *bt;
+	struct regmap *map;
+	unsigned int val;
+	int ret;
+
+	pdev = platform_device_register_simple("mid4x10-gpio-test", -1, NULL, 0);
+	if (IS_ERR(pdev))
+		return PTR_ERR(pdev);
+	map = regmap_init(&pdev->dev, NULL, &pmic, &fake_config);
+	if (IS_ERR(map)) {
+		ret = PTR_ERR(map);
+		goto out;
+	}
+	/* Prime the cache with a valid mode and then switch to charger mode. */
+	ret = regmap_read(map, AXP192_GPIO4_3_CTRL, &val);
+	if (ret)
+		goto release_map;
+	pmic.mode = 0;
+	if (radio_setup(&gc, &pdev->dev, map) != -EPERM || pmic.writes) {
+		ret = -EINVAL;
+		goto release_map;
+	}
+	pmic.mode = 0x85;
+	ret = radio_setup(&gc, &pdev->dev, map);
+	if (ret)
+		goto release_map;
+	ret = gpiochip_add_data(&gc, map);
+	if (ret)
+		goto release_map;
+	wlan = gpiochip_request_own_desc(&gc, 0, "wlan", GPIO_ACTIVE_LOW, GPIOD_OUT_HIGH);
+	if (IS_ERR(wlan)) {
+		ret = PTR_ERR(wlan);
+		goto remove_chip;
+	}
+	bt = gpiochip_request_own_desc(&gc, 1, "bt", GPIO_ACTIVE_HIGH, GPIOD_OUT_LOW);
+	if (IS_ERR(bt)) {
+		ret = PTR_ERR(bt);
+		goto free_wlan;
+	}
+	ret = exercise(&pmic, wlan, bt);
+	gpiochip_free_own_desc(bt);
+free_wlan:
+	gpiochip_free_own_desc(wlan);
+remove_chip:
+	gpiochip_remove(&gc);
+release_map:
+	regmap_exit(map);
+out:
+	platform_device_unregister(pdev);
+	if (!ret)
+		pr_info("MID4X10: simulated AXP192 GPIO tests passed\n");
+	return ret;
+}
+module_init(test_init);
+MODULE_LICENSE("GPL");
+MODULE_DESCRIPTION("MID4X10 simulated radio GPIO tests");

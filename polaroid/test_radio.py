@@ -2,9 +2,11 @@
 import os
 from pathlib import Path
 import struct
+import subprocess
+import tempfile
 import unittest
 
-from check_radio import check_pins, check_uart
+from check_radio import cells, check_pins, check_power, check_uart
 
 
 def config(body):
@@ -31,3 +33,22 @@ class RadioTest(unittest.TestCase):
                          "set STOCK_DTB and RADIO_DTB for board comparison")
     def test_radio_pins(self):
         check_pins(Path(os.environ["STOCK_DTB"]), Path(os.environ["RADIO_DTB"]))
+
+    @unittest.skipUnless(os.getenv("STOCK_DTB") and os.getenv("PMIC_DTB"),
+                         "set STOCK_DTB and PMIC_DTB for power connection tests")
+    def test_power_lines(self):
+        stock, source = Path(os.environ["STOCK_DTB"]), Path(os.environ["PMIC_DTB"])
+        check_power(stock, source)
+        gpio, = cells(source, "/radio-gpio", "phandle")
+        with tempfile.TemporaryDirectory() as tmp:
+            tree = Path(tmp) / "changed.dtb"
+            for node, prop, kind, values in (
+                ("/wlan-pwrseq", "reset-gpios", "u", [str(gpio), "1", "1"]),
+                ("/serial@20064000/bluetooth", "enable-gpios", "u", [str(gpio), "1", "1"]),
+                ("/i2c@20072000/pmic@34", "interrupts", "u", ["9", "2"]),
+                ("/radio-gpio", "status", "s", ["okay"]),
+            ):
+                tree.write_bytes(source.read_bytes())
+                subprocess.run(["fdtput", "-t", kind, tree, node, prop, *values], check=True)
+                with self.subTest(node=node), self.assertRaises(ValueError):
+                    check_power(stock, tree)

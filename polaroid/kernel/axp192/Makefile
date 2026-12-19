@@ -1,0 +1,5 @@
+# SPDX-License-Identifier: GPL-2.0-only
+obj-m := mid4x10_gpio.o
+ifeq ($(MID4X10_TEST),1)
+obj-m += mid4x10_gpio_test.o
+endif

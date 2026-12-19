@@ -248,6 +248,49 @@ Stock enables Wi-Fi with AXP192 GPIO3 and Bluetooth with GPIO4. Linux
 7.3.9 drivers/mfd/axp20x.c has no GPIO child in axp192_cells. The
 [AXP192 datasheet, pages 45–46](https://datasheet4u.com/pdf/966243/AXP192.pdf#page=45)
 describes shared function control, open-drain outputs and alternate
-charger functions. Confirm pin modes, pulls and power sequencing and
-provide a GPIO driver before connecting the SDIO power sequence and H5
-enable line. No PMIC settings were written during these tests.
+charger functions. The board-specific GPIO module below handles only the two radio lines.
+No PMIC settings were written during these tests.
+
+### AXP192 radio outputs
+
+The radio build also compiles two external ARM modules into
+`$RADIO/axp192`. The real mid4x10_gpio module uses the bound AXP192
+MFD driver's regmap at I2C address 0x34. Its local DT binding uses
+`compatible = "polaroid,mid4x10-radio-gpio"` and a `pmic` phandle.
+The GPIO offsets are local to this two-line provider.
+
+| Offset | Pin | Consumer | Logical assertion |
+| --- | --- | --- | --- |
+| 0 | GPIO3 | mmc-pwrseq-simple WLAN reset | Pull low to hold WLAN off |
+| 1 | GPIO4 | Realtek H5 Bluetooth enable | Release to external pull-up |
+
+The driver requires both outputs to be configured as open drain already
+(REG95H masked with 0x8f equals 0x85). It reads the hardware mode on
+probe and before each output update. It never sets the pin function.
+Updates use the shared regmap lock and change one output bit in REG96H.
+The get callback reports the latch. A released pin does not confirm
+the actual rail voltage. The mode check and output update are separate
+I2C operations and require exclusive ownership of the pin functions.
+
+The board DT keeps I2C0, PMIC, radio GPIOs, WLAN power sequence, SDIO,
+UART1 and Bluetooth disabled. Before enabling any of them verify the
+bootloader's pin setup, the interrupt line (stock GPIO2_B1), rail
+voltages, external pull-ups and power-on delays. If the bootloader
+leaves the PMIC in charger mode, the provider will refuse to bind.
+The stock kernel's final state alone cannot establish bootloader state.
+
+After building in a new directory, run the extended checks from the fork root.
+
+```sh
+python3 -B polaroid/check_radio.py "$STOCK_DTB" "$RADIO_DTB" "$BT_CONFIG" --power
+PMIC_DTB="$RADIO_DTB" python3 -B -m unittest discover -s polaroid -p test_radio.py
+python3 -B polaroid/ram/bionic_smoke.py "$AOSP" "$RADIO/arch/arm/boot/zImage" \
+    --product "$PROD" --first-stage --radio "$RADIO" --radio-gpio
+```
+
+The test module mid4x10_gpio_test exercises the same GPIO callbacks
+through Linux GPIO descriptors with an in-memory regmap. It tests both
+polarities, preservation of adjacent bits across all 256 initial bytes,
+unsafe modes including a stale cache, and simulated I/O failures. Keep
+the test module out of deployable images. QEMU does not exercise the
+physical PMIC binding, power rails or radio hardware.

@@ -1,0 +1,19 @@
+{
+  "tadu": 2,
+  "id": "t-84bc59cf-db69-49ad-a97d-d81757930a33",
+  "title": "Implement AXP192 GPIO3 and GPIO4 provider for the radio power sequence",
+  "state": "done",
+  "category": "general",
+  "type": "task",
+  "priority": "high",
+  "created": "2026-12-19",
+  "started": "2026-12-19",
+  "assignees": [
+    "agent:codex"
+  ],
+  "closed": "2026-12-19",
+  "result": "Implement AXP192 GPIO3 and GPIO4 provider for the radio power sequence",
+  "evidence": [
+    "Built the ARM32 driver and simulated regmap regression module with Linux 7.3.9. The product Bionic guest loaded both, checked guarded writes, active-low WLAN reset, active-high Bluetooth enable and injected I/O errors. 31 tests passed with both DTBs. Physical nodes remain disabled pending measurements."
+  ]
+}

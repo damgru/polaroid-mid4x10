@@ -8,6 +8,9 @@
 static int load_modules(void)
 {
     static const char *const paths[] = {
+#ifdef RADIO_GPIO_TEST
+        "/mid4x10_gpio.ko", "/mid4x10_gpio_test.ko",
+#endif
         "/libarc4.ko", "/crc-ccitt.ko", "/btrtl.ko", "/hci_uart.ko", "/r8723bs.ko"
     };
     for (unsigned i = 0; i < sizeof(paths) / sizeof(paths[0]); ++i) {

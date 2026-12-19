@@ -26,11 +26,14 @@ if grep -Eq '^CONFIG_(BLOCK|MMC_BLOCK)=[ym]' "$out/.config"; then
     exit 1
 fi
 "${build[@]}" -j"${JOBS:-3}" zImage modules
+"${build[@]}" M="$here/axp192" MO="$out/axp192" MID4X10_TEST=1 modules
+modinfo -F alias "$out/axp192/mid4x10_gpio.ko" | grep -Fx 'of:N*T*Cpolaroid,mid4x10-radio-gpio'
 name=rk3126-midb147pce51-radio
 clang -E -nostdinc -I "$src/include" -I "$src/arch/arm/boot/dts/rockchip" \
     -undef -D__DTS__ -x assembler-with-cpp "$here/$name.dts" |
     dtc -I dts -O dtb -o "$out/$name.dtb" -
-for node in mmc@10214000 mmc@10218000 mmc@1021c000 serial@20064000 serial@20064000/bluetooth; do
+for node in mmc@10214000 mmc@10218000 mmc@1021c000 serial@20064000 serial@20064000/bluetooth \
+    i2c@20072000 i2c@20072000/pmic@34 radio-gpio wlan-pwrseq; do
     [[ $(fdtget "$out/$name.dtb" "/$node" status) == disabled ]]
 done
 modinfo -F alias "$out/drivers/staging/rtl8723bs/r8723bs.ko" | grep -Fx 'sdio:c*v024CdB723*'
