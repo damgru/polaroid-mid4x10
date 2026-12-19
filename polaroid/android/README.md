@@ -438,3 +438,33 @@ This test links the client into the mapper library and shares the driver
 from the test gralloc HAL. Product Soong linkage, service discovery and
 exchange with the AIDL allocator across processes still require a system
 boot.
+
+### ARM allocator V3 over Binder
+
+Choose a new output path outside the source trees. This needs the
+product's host aidl tool, hardware.common V2 NDK headers, graphics.common
+V7 and the HIDL headers above. It generates allocator V3 bindings from
+the frozen AOSP definitions in the private output directory.
+
+```sh
+python3 -B polaroid/android/build_minigbm_probe.py "$AOSP" "$MESA_OUT" "$ALLOC_OUT" \
+    --gralloc-product "$PROD" --allocator
+python3 -B polaroid/ram/bionic_smoke.py "$AOSP" "$GPU_BUILD/arch/arm/boot/zImage" \
+    --product "$PROD" --first-stage --display "$GPU_BUILD" --dma-heap \
+    --mesa "$MESA_PACKAGE" --minigbm "$ALLOC_OUT" --gralloc --allocator
+```
+
+The allocator variant includes Mapper 5. In the 512 MiB QEMU guest a
+separate process runs minigbm's Allocator.cpp as the context object on
+the guest's private Binder device. The client requires a remote proxy,
+checks the interface version, hash and mapper suffix, queries support,
+then requests a 1024×600 RGBA buffer via allocate2. The producer exits
+before legacy gralloc writes the pattern. Mesa and Mapper 5 read the
+imported image and VKMS displays the shared buffer. The two NV12 tests
+still allocate locally.
+
+The guest uses a test entry point in place of production service
+registration. This exercises the kernel Binder transaction and descriptor
+transfer. Android init startup, servicemanager discovery, production
+linker namespaces, SELinux, composer and SurfaceFlinger remain unverified
+as a group. Never run this context manager on a live Android system.

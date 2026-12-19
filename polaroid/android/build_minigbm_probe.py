@@ -18,7 +18,28 @@ def core_sources(source):
     return [source / name for name in files]
 
 
-def gralloc(aosp, mesa, product, dest, includes, mapper5):
+def allocator_sources(aosp, obj, dest, headers):
+    interfaces = aosp / "hardware/interfaces"
+    frozen = interfaces / "graphics/allocator/aidl/aidl_api/android.hardware.graphics.allocator/3"
+    common = interfaces / "common/aidl/aidl_api/android.hardware.common/2"
+    graphics = interfaces / "graphics/common/aidl/aidl_api/android.hardware.graphics.common/7"
+    package = "android/hardware/graphics/allocator"
+    generated = dest / "generated"
+    generated.mkdir()
+    subprocess.run([obj.parents[1] / "host/linux-x86/bin/aidl", "--structured", "--lang=ndk",
+                    "--stability=vintf", "--version=3", "--min_sdk_version=29",
+                    "--hash=" + (frozen / ".hash").read_text().splitlines()[-1],
+                    "-I", frozen, "-I", common, "-I", graphics, "-o", generated, "-h", generated,
+                    *sorted((frozen / package).glob("*.aidl"))], check=True)
+    headers.extend([generated, interfaces / "common/support/include",
+                    obj / "hardware/interfaces/common/aidl/android.hardware.common-V2-ndk-source/gen/include",
+                    aosp / "frameworks/native/libs/binder/include"])
+    return [*sorted((generated / package).glob("*.cpp")), interfaces / "common/support/NativeHandle.cpp",
+            aosp / "external/minigbm/cros_gralloc/aidl/Allocator.cpp",
+            Path(__file__).resolve().parents[1] / "ram/allocator_probe.cpp"]
+
+
+def gralloc(aosp, mesa, product, dest, includes, mapper5, allocator):
     clang = aosp / "prebuilts/clang/host/linux-x86/clang-r584948"
     obj = product.parents[2] / "soong/.intermediates"
     source = aosp / "external/minigbm/cros_gralloc"
@@ -59,10 +80,15 @@ def gralloc(aosp, mesa, product, dest, includes, mapper5):
             "system/libfmq/base", "system/libhidl/transport/include", "system/core/libutils/include",
             "system/core/libutils/binder/include", "system/libhwbinder/include",
             "system/core/libsystem/include", "system/core/libprocessgroup/include")]
-        headers += [graphics / "allocator/aidl/android.hardware.graphics.allocator-V2-ndk-source/gen/include"]
+        syslib = product / "system/lib"
+        if allocator:
+            extra = allocator_sources(aosp, obj, dest, headers)
+            extra += [syslib / lib for lib in ("libbinder.so", "libbase.so", "android.hardware.common-V2-ndk.so")]
+        else:
+            headers.append(graphics / "allocator/aidl/android.hardware.graphics.allocator-V2-ndk-source/gen/include")
+            extra = [syslib / "android.hardware.graphics.allocator-V2-ndk.so"]
         for base in (graphics, obj / "system/libhidl/transport"):
             headers.extend(sorted(base.glob("*/*/*_genc++_headers/gen")))
-        syslib = product / "system/lib"
         name = "mapper.minigbm.so"
         subprocess.run([clang / "bin/clang++", "-std=c++20", "-nostdinc++",
                         "-isystem", clang / "android_libc++/platform/arm/include/c++/v1",
@@ -74,7 +100,7 @@ def gralloc(aosp, mesa, product, dest, includes, mapper5):
                         dest / "gralloc.minigbm.so", dest / "libmid4x10_minigbm_probe.so",
                         *[syslib / lib for lib in ("libgralloctypes.so", "libhidlbase.so",
                             "libutils.so", "libbinder_ndk.so", "android.hardware.graphics.mapper@4.0.so",
-                            "android.hardware.graphics.allocator-V2-ndk.so", common + ".so")],
+                            common + ".so")], *extra,
                         "-lcutils", "-llog", "-lsync", "-lnativewindow", "-o", dest / name], check=True)
 
     # Use the same u_gralloc archive linked into EGL, including automatic backend selection.
@@ -83,13 +109,14 @@ def gralloc(aosp, mesa, product, dest, includes, mapper5):
     name = "libmid4x10_gralloc_probe.so"
     subprocess.run([clang / "bin/clang", *flags, "-shared", "-Wl,--no-undefined",
                     "-Wl,-soname," + name, "-I", aosp / "external/mesa3d/src", source,
+                    *(["-DALLOCATOR_TEST"] if allocator else []),
                     *(["-DMAPPER5_TEST", dest / "mapper.minigbm.so"] if mapper5 else []),
                     util / "u_gralloc/lib_mesa_u_gralloc.a", util / "libmesa_util.a",
                     mesa / "deps/lib/libdrm.a", "-lhardware", "-lcutils", "-llog", "-lc++",
                     "-lm", "-lz", "-o", dest / name], check=True)
 
 
-def build(aosp, mesa, out, product=None, mapper5=False):
+def build(aosp, mesa, out, product=None, mapper5=False, allocator=False):
     source = aosp / "external/minigbm"
     clang = aosp / "prebuilts/clang/host/linux-x86/clang-r584948/bin/clang"
     libc = aosp / "bionic/libc"
@@ -112,7 +139,7 @@ def build(aosp, mesa, out, product=None, mapper5=False):
                         "-Wl,-soname," + name, *core_sources(source), mesa / "deps/lib/libdrm.a",
                         "-lcutils", "-llog", "-lsync", "-lm", "-o", Path(tmp) / name], check=True)
         if product:
-            gralloc(aosp, mesa, product.resolve(), Path(tmp), includes, mapper5)
+            gralloc(aosp, mesa, product.resolve(), Path(tmp), includes, mapper5, allocator)
         Path(tmp).rename(out)
 
 
@@ -122,7 +149,9 @@ if __name__ == "__main__":
         parser.add_argument(key, type=Path)
     parser.add_argument("--gralloc-product", type=Path)
     parser.add_argument("--mapper5", action="store_true")
+    parser.add_argument("--allocator", action="store_true", help="include the Binder allocator and Mapper 5")
     args = parser.parse_args()
+    args.mapper5 |= args.allocator
     if args.mapper5 and not args.gralloc_product:
-        parser.error("--mapper5 requires --gralloc-product")
-    build(args.aosp.resolve(), args.mesa.resolve(), args.out.resolve(), args.gralloc_product, args.mapper5)
+        parser.error("--mapper5 and --allocator require --gralloc-product")
+    build(args.aosp.resolve(), args.mesa.resolve(), args.out.resolve(), args.gralloc_product, args.mapper5, args.allocator)

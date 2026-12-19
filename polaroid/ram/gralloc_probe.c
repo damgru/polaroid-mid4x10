@@ -92,6 +92,15 @@ static int check_yuv(const gralloc_module_t *hal, alloc_device_t *allocator,
 
 int gralloc_export(int width, int height)
 {
+    const int usage = GRALLOC_USAGE_HW_RENDER | GRALLOC_USAGE_HW_COMPOSER |
+                      GRALLOC_USAGE_HW_TEXTURE | GRALLOC_USAGE_SW_WRITE_OFTEN |
+                      GRALLOC_USAGE_SW_READ_OFTEN;
+    int stride = 0;
+#ifdef ALLOCATOR_TEST
+    extern native_handle_t *allocate_remote(int, int, int, int *);
+    native_handle_t *handle = allocate_remote(width, height, usage, &stride);
+    CHECK(handle);
+#endif
     const hw_module_t *module = NULL;
     CHECK(hw_get_module(GRALLOC_HARDWARE_MODULE_ID, &module) == 0);
     CHECK(module && !strcmp(module->name, "CrOS Gralloc"));
@@ -106,12 +115,13 @@ int gralloc_export(int width, int height)
                     GRALLOC_USAGE_HW_CAMERA_WRITE) == 0);
     dprintf(1, "Mesa CrOS NV12 video and camera planes verified\n");
 
-    const int usage = GRALLOC_USAGE_HW_RENDER | GRALLOC_USAGE_HW_COMPOSER |
-                      GRALLOC_USAGE_HW_TEXTURE | GRALLOC_USAGE_SW_WRITE_OFTEN | GRALLOC_USAGE_SW_READ_OFTEN;
+#ifdef ALLOCATOR_TEST
+    CHECK(hal->registerBuffer(hal, handle) == 0);
+#else
     buffer_handle_t handle = NULL;
-    int stride = 0;
     CHECK(allocator->alloc(allocator, width, height, HAL_PIXEL_FORMAT_RGBA_8888,
                            usage, &handle, &stride) == 0);
+#endif
     CHECK(handle && stride == width);
     void *mapping = NULL;
     CHECK(hal->lock(hal, handle, GRALLOC_USAGE_SW_WRITE_OFTEN, 0, 0, width, height,
@@ -123,7 +133,12 @@ int gralloc_export(int width, int height)
     // Drop the producer record before importing the duplicated native handle.
     native_handle_t *consumer = native_handle_clone(handle);
     CHECK(consumer && consumer->data[0] != handle->data[0]);
+#ifdef ALLOCATOR_TEST
+    CHECK(hal->unregisterBuffer(hal, handle) == 0);
+    CHECK(native_handle_close(handle) == 0 && native_handle_delete(handle) == 0);
+#else
     CHECK(allocator->free(allocator, handle) == 0);
+#endif
     CHECK(hal->registerBuffer(hal, consumer) == 0);
     struct u_gralloc_buffer_handle input = {
         .handle = consumer, .hal_format = HAL_PIXEL_FORMAT_RGBA_8888, .pixel_stride = stride
