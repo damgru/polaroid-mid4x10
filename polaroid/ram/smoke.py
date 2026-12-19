@@ -12,10 +12,10 @@ else:
     from build import build
 
 
-def smoke(kernel, require_binder, payload=None, memory=1024, thumb=False, extra=()):
+def smoke(kernel, require_binder, payload=None, memory=1024, thumb=False, extra=(), first_stage=False):
     if payload is None:
-        payload = build(thumb=thumb, extra=extra)
-    if build(thumb=thumb, extra=extra) != payload:
+        payload = build(thumb=thumb, extra=extra, first_stage=first_stage)
+    if build(thumb=thumb, extra=extra, first_stage=first_stage) != payload:
         raise SystemExit("initramfs is not reproducible")
     with tempfile.TemporaryDirectory() as tmp:
         path = Path(tmp) / "initramfs.gz"
@@ -41,6 +41,14 @@ def smoke(kernel, require_binder, payload=None, memory=1024, thumb=False, extra=
         raise SystemExit(f"ARM boot failed: {log[-1024:]!r}")
     if b"MIDB147PCE51: requesting reboot" not in log or b"reboot: Restarting system" not in log:
         raise SystemExit(f"missing reboot confirmation: {log[-1024:]!r}")
+    if first_stage:
+        if b"MIDB147PCE51: early mounts ready" not in log:
+            raise SystemExit("Missing early mount confirmation")
+        policy = re.search(rb"SELinux policy format supported: ([1-9][0-9]*)\n", log)
+        controllers = re.search(rb"cgroup2 controllers: ([^\n]+)\n", log)
+        if not policy or not controllers or not {b"cpu", b"memory"} <= set(controllers[1].split()):
+            raise SystemExit(f"Missing SELinux or cgroup support: {log[-1024:]!r}")
+        print(policy[0].decode() + controllers[0].decode(), end="")
     print(match[0].decode(), end="")
     print("Guest initiated restart")
     if require_binder:

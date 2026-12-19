@@ -26,6 +26,7 @@ def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("aosp", type=Path)
     parser.add_argument("kernel", type=Path)
+    parser.add_argument("--first-stage", action="store_true", help="check early Android mounts")
     args = parser.parse_args()
     clang = args.aosp / "prebuilts/clang/host/linux-x86/clang-r584948/bin/clang"
     with tempfile.TemporaryDirectory() as directory:
@@ -43,7 +44,8 @@ def main():
                       b"namespace.default.search.paths = /system/lib\n"))
         for name in ("bin/probe", "bin/linker", "lib/libc.so", "lib/libdl.so"):
             extra.append(("system/" + name, 0o100755, (tmp / Path(name).name).read_bytes()))
-        log = smoke(args.kernel, True, memory=512, thumb=True, extra=extra)
+        log = smoke(args.kernel, True, memory=512, thumb=True, extra=extra,
+                    first_stage=args.first_stage)
         if b"WARNING: linker:" in log or b"linker: Warning:" in log:
             raise SystemExit(f"Linker warning: {log[-1200:]!r}")
         for marker in (b"Bionic ARM child ready", b"Android child exited cleanly"):

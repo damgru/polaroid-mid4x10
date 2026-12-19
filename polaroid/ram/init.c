@@ -77,26 +77,36 @@ static int binder_ready(void)
            protocol8("/dev/binderfs/vndbinder");
 }
 
+#ifdef FIRST_STAGE_TEST
+#include "first_stage.h"
+#endif
+
 void _start(void)
 {
     if (syscall5(20, 0, 0, 0, 0, 0) != 1)
         syscall5(1, 1, 0, 0, 0, 0); // refuse to run outside PID 1
 
+#ifdef FIRST_STAGE_TEST
+    int devices = first_stage_mounts();
+    say(devices ? "MIDB147PCE51: early mounts ready\n" : "MIDB147PCE51: early mounts failed\n");
+    say("MIDB147PCE51: ARM init entered\n");
+    int ready = devices && first_line("/proc/sys/kernel/osrelease") && first_line("/proc/meminfo");
+#else
     say("MIDB147PCE51: ARM init entered\n");
     int ready = syscall5(21, (word)"proc", (word)"/proc", (word)"proc", 14, 0) == 0 &&
                 first_line("/proc/sys/kernel/osrelease") && first_line("/proc/meminfo");
-    say(ready ? "MIDB147PCE51: PID1 ready\n" : "MIDB147PCE51: probe failed\n");
 
     int devices = syscall5(21, (word)"devtmpfs", (word)"/dev",
                            (word)"devtmpfs", 10, 0) == 0;
-
+#endif
+    say(ready ? "MIDB147PCE51: PID1 ready\n" : "MIDB147PCE51: probe failed\n");
     int binder = binder_ready();
     say(binder ? "MIDB147PCE51: binderfs protocol 8 x3 ready\n" :
                  "MIDB147PCE51: binderfs unavailable or incompatible\n");
 
 #ifdef ANDROID_TEST
     if (!devices)
-        say("MIDB147PCE51: devtmpfs unavailable\n");
+        say("MIDB147PCE51: device setup failed\n");
     long child = syscall5(2, 0, 0, 0, 0, 0); // fork
     if (child == 0) {
         const char *args[] = {"/system/bin/probe", 0};

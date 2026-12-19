@@ -134,3 +134,22 @@ No APEX binaries are included in the repository or the normal probe.
 This passed on QEMU virt with a Cortex-A7 and 512 MiB RAM. The APEX is
 a compatibility prebuilt. Success does not establish that the board's
 own Android 17 runtime has compiled or that the tablet has booted it.
+
+## Early Android mounts
+
+Run the optional first-stage prerequisites with the same dependencies.
+
+```sh
+python3 -B polaroid/ram/bionic_smoke.py --first-stage "$AOSP" "$lab/out/arch/arm/boot/zImage"
+```
+
+The test PID 1 follows the early mount sequence in Android 17
+system/core/init/first_stage_init.cpp. It builds /dev on tmpfs, mounts
+devpts, restricts proc with hidepid and AID_READPROC, and checks sysfs,
+selinuxfs and the temporary mount points. It additionally requires the
+CPU and memory controllers on cgroup v2. The earlier kernel failed at
+/sys/fs/selinux. Linux 7.3.9 with this configuration reported policy
+format 35 and both controllers in QEMU, then passed the Binder and
+Bionic checks. The probe loads no SELinux policy, mounts no partitions
+and does not run Android init. Networking support is a dependency of
+SELinux. The QEMU command supplies no network adapter.
