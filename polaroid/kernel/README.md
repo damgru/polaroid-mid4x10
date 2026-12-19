@@ -294,3 +294,37 @@ polarities, preservation of adjacent bits across all 256 initial bytes,
 unsafe modes including a stale cache, and simulated I/O failures. Keep
 the test module out of deployable images. QEMU does not exercise the
 physical PMIC binding, power rails or radio hardware.
+
+### Silead touch input
+
+On stock Android the gslX680 driver binds to I2C2 at 0x40. The vendor
+tree has `irp-gpio` on GPIO0_A2 with flag 4, both revert flags clear and
+no wake pin. The vendor log reports an invalid wake pin during setup.
+Verify the actual IRQ trigger, controller variant, supply wiring and
+coordinate ranges on hardware before enabling a board node. The
+vendor name alone does not select a mainline Silead compatible.
+
+The radio kernel includes evdev and builds the mainline Silead module.
+For local tests install lzop and fdtget. Use matching private stock images
+and a new directory outside the checkout. The extractor accepts only the
+known compressed kernel stream and table digest. It verifies all 148 pages
+and their register offsets before creating a mode 0600 file exclusively.
+Keep this file private. The simulator is excluded from the board DT.
+
+```sh
+touch_dir=$(mktemp -d)
+python3 -B polaroid/extract_touch.py "$STOCK_DTB" "$BOOT" "$RECOVERY" "$touch_dir"
+python3 -B polaroid/ram/bionic_smoke.py "$AOSP" "$RADIO/arch/arm/boot/zImage" \
+    --product "$PROD" --first-stage --radio "$RADIO" --radio-gpio \
+    --touch "$touch_dir/midb147pce51.fw"
+```
+
+The test module requires QEMU's linux,dummy-virt machine. It creates a
+virtual I2C adapter with a simulated gsl1680 client, counts the 4,884
+register writes in page order and supplies a synthetic ready response.
+The driver receives an interrupt for a press at (512, 300) and another
+for release. An ARMv7 client linked to the Android 17 product's Bionic
+checks tracking ID, coordinates, BTN_TOUCH and frame boundaries via
+evdev. This tests the kernel and userspace path. Firmware execution,
+panel calibration, multitouch accuracy, suspend and Android InputReader
+on the tablet remain untested.

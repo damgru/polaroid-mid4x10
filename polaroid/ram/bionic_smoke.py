@@ -3,6 +3,7 @@
 import argparse
 from pathlib import Path
 import subprocess
+import sys
 import tempfile
 import zipfile
 
@@ -49,7 +50,15 @@ def main():
     parser.add_argument("--product", type=Path, help="use PRODUCT_OUT bootstrap binaries")
     parser.add_argument("--radio", type=Path, help="QEMU only: load radio modules from kernel output")
     parser.add_argument("--radio-gpio", action="store_true", help="test simulated AXP192 outputs")
+    parser.add_argument("--touch", type=Path, help="QEMU only: verified private Silead table")
     args = parser.parse_args()
+    if args.touch:
+        if not (args.radio and args.first_stage):
+            parser.error("--touch requires --radio and --first-stage")
+        sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
+        import extract_touch
+        table = extract_touch.read_local(args.touch, 39072)
+        extract_touch.validate(table)
     if args.radio_gpio and not args.radio:
         parser.error("--radio-gpio requires --radio")
     sources = []
@@ -60,6 +69,8 @@ def main():
         sources = ["-DRADIO_TEST", "-nostdlibinc", "-isystem", libc / "include", "-isystem", libc / "kernel/uapi",
                    "-isystem", libc / "kernel/uapi/asm-arm", "-isystem", libc / "kernel/android/uapi",
                    Path(__file__).with_name("radio_probe.c")]
+    if args.touch:
+        sources.extend(["-DTOUCH_TEST", Path(__file__).with_name("touch_probe.c")])
     if args.radio_gpio:
         sources.append("-DRADIO_GPIO_TEST")
     clang = args.aosp / "prebuilts/clang/host/linux-x86/clang-r584948/bin/clang"
@@ -88,6 +99,12 @@ def main():
         if args.radio_gpio:
             for name in ("mid4x10_gpio.ko", "mid4x10_gpio_test.ko"):
                 extra.append((name, 0o100400, (args.radio / "axp192" / name).read_bytes()))
+        if args.touch:
+            for path in ("drivers/input/touchscreen/silead.ko", "touch-test/mid4x10_touch_test.ko"):
+                module = args.radio / path
+                extra.append((module.name, 0o100400, module.read_bytes()))
+            extra.extend((d, 0o40755, b"") for d in ("lib", "lib/firmware", "lib/firmware/silead"))
+            extra.append(("lib/firmware/silead/" + extract_touch.NAME, 0o100400, table))
         log = smoke(args.kernel, True, memory=512, thumb=True, extra=extra,
                     first_stage=args.first_stage)
         if b"WARNING: linker:" in log or b"linker: Warning:" in log:
@@ -97,6 +114,9 @@ def main():
             markers.append(b"RTL modules loaded, nl80211 and HCI ready")
         if args.radio_gpio:
             markers.append(b"MID4X10: simulated AXP192 GPIO tests passed")
+        if args.touch:
+            markers.append(b"Silead simulated press and release via evdev")
+        if args.radio_gpio or args.touch:
             if b"WARNING: CPU:" in log or b"BUG:" in log:
                 raise SystemExit(f"Kernel fault: {log[-1500:]!r}")
         for marker in markers:

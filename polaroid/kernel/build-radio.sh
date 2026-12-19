@@ -27,6 +27,7 @@ if grep -Eq '^CONFIG_(BLOCK|MMC_BLOCK)=[ym]' "$out/.config"; then
 fi
 "${build[@]}" -j"${JOBS:-3}" zImage modules
 "${build[@]}" M="$here/axp192" MO="$out/axp192" MID4X10_TEST=1 modules
+"${build[@]}" M="$here/touch-test" MO="$out/touch-test" modules
 modinfo -F alias "$out/axp192/mid4x10_gpio.ko" | grep -Fx 'of:N*T*Cpolaroid,mid4x10-radio-gpio'
 name=rk3126-midb147pce51-radio
 clang -E -nostdinc -I "$src/include" -I "$src/arch/arm/boot/dts/rockchip" \

@@ -99,6 +99,8 @@ It does not include an ADB daemon.
   0x10000000 is IOMMU-mapped. Do not treat it as a physical RAM address. No new kernel, app, radio or media tests on hardware yet.
 * QEMU only: ARM PID 1 and proc succeeded on Debian armmp. The custom
   Linux 7.3.9 build also confirmed Binder protocol 8 on all three nodes.
+* [Silead firmware and ARM input test](kernel/README.md#silead-touch-input)
+  uses a virtual I2C controller. Physical touch under the new kernel is pending.
 * Installation and restore remain unverified. Keep the original loader,
   recovery and private backups intact. Do not write the damaged system
   dump. Verify restored data and matching firmware before any flash.

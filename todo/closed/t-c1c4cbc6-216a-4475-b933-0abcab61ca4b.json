@@ -1,0 +1,19 @@
+{
+  "tadu": 2,
+  "id": "t-c1c4cbc6-216a-4475-b933-0abcab61ca4b",
+  "title": "Prepare Polaroid GSLX680 touchscreen input and firmware",
+  "state": "done",
+  "category": "general",
+  "type": "task",
+  "priority": "high",
+  "created": "2026-12-19",
+  "started": "2026-12-19",
+  "assignees": [
+    "agent:codex"
+  ],
+  "closed": "2026-12-19",
+  "result": "Prepare Polaroid GSLX680 touchscreen input and firmware",
+  "evidence": [
+    "Verified matching stock images and extracted 148 private Silead pages. Linux 7.3.9 ARM QEMU simulated I2C and IRQ, Android 17 Bionic evdev press and release passed twice, 34 unit tests passed. Physical panel pending."
+  ]
+}

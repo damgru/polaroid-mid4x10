@@ -8,6 +8,9 @@
 static int load_modules(void)
 {
     static const char *const paths[] = {
+#ifdef TOUCH_TEST
+        "/silead.ko", "/mid4x10_touch_test.ko",
+#endif
 #ifdef RADIO_GPIO_TEST
         "/mid4x10_gpio.ko", "/mid4x10_gpio_test.ko",
 #endif
@@ -64,5 +67,10 @@ int radio_ready(void)
     if (hci < 0)
         return 0;
     close(hci);
+#ifdef TOUCH_TEST
+    extern int touch_ready(void);
+    return touch_ready();
+#else
     return 1;
+#endif
 }
