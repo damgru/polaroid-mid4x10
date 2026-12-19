@@ -9,15 +9,36 @@ import unittest
 from uuid import UUID, uuid4
 
 from check_radio import cells
-from check_stock import BOOT
+from check_stock import BOOT, PAGE
 from ram import sd_card, system_disk
 from recover_boot_regions import rockchip_crc
-from sd_boot import board_tree, parameter_slots, stock_layout, verify_full_ram, verify_parameters
+from sd_boot import board_tree, mismatched_card, sd_bootconfig, parameter_slots, stock_layout, verify_full_ram, verify_parameters
 from test_recover_boot_regions import layout
 from test_ram_abi import files
 
 
 class SdCardTest(unittest.TestCase):
+    def test_bootconfig_footer(self):
+        uid = str(uuid4())
+        for size in (1, PAGE - 1, PAGE, PAGE + 3):
+            payload = b"x" * size
+            result = sd_bootconfig(payload, uid)
+            wrong, correct = mismatched_card(result)
+            self.assertEqual(correct, uid)
+            self.assertEqual(len(wrong), len(result))
+            self.assertNotIn(uid.encode(), wrong)
+            self.assertEqual(mismatched_card(wrong)[0], result)
+            self.assertEqual(len(result) % PAGE, 0)
+            length, checksum, magic = struct.unpack("<II12s", result[-20:])
+            self.assertEqual(magic, b"#BOOTCONFIG\n")
+            data = result[-20-length:-20]
+            self.assertEqual(sum(data), checksum)
+            self.assertEqual(data.rstrip(b"\0").decode().splitlines(),
+                             ['androidboot.hardware = "mid4x10"', f'androidboot.boot_part_uuid = "{uid}"'])
+            self.assertEqual(result[:-20-length].rstrip(b"\0"), payload)
+        with self.assertRaises(ValueError):
+            sd_bootconfig(b"x", uid + "\nandroidboot.hardware=other")
+
     def test_shell_probe_matches_identity_and_completion(self):
         name = "mid4x10-accounting"
         start = (b"SVC_EXEC service 'exec 5 (/system/bin/mid4x10-accounting)' pid 123 "

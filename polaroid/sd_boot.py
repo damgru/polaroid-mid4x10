@@ -6,6 +6,7 @@ from pathlib import Path
 import struct
 import subprocess
 import tempfile
+from uuid import UUID
 
 from check_radio import cells
 from check_stock import BOOT, PAGE, RECOVERY, align, check_board, read_local, require
@@ -130,7 +131,35 @@ def board_tree(source, path, boot_uuid, *, full_stock=None):
     return path.read_bytes(), cmdline
 
 
+def sd_bootconfig(payload, boot_uuid):
+    """Keep the Linux XBC footer at the legacy page boundary, even for rounded reads."""
+    require(str(UUID(boot_uuid)) == boot_uuid, "expected canonical boot partition UUID")
+    data = (f'androidboot.hardware = "mid4x10"\n'
+            f'androidboot.boot_part_uuid = "{boot_uuid}"\n').encode() + b"\0"
+    data += bytes(-len(data) % 4)
+    trailer = data + struct.pack("<II", len(data), sum(data)) + b"#BOOTCONFIG\n"
+    return payload + bytes(-(len(payload) + len(trailer)) % PAGE) + trailer
+
+
+def mismatched_card(payload):
+    """Use a different card ID in a valid XBC while the command line names the right card."""
+    length, checksum, magic = struct.unpack("<II12s", payload[-20:])
+    require(magic == b"#BOOTCONFIG\n" and 0 < length < PAGE, "unexpected XBC trailer")
+    data = payload[-20-length:-20]
+    require(sum(data) == checksum, "XBC checksum mismatch")
+    match = re.search(rb'androidboot.boot_part_uuid = "([0-9a-f-]{36})"', data)
+    require(match is not None, "missing boot partition UUID")
+    correct = UUID(match[1].decode())
+    other = UUID(int=correct.int ^ 1)
+    return sd_bootconfig(payload[:-20-length], str(other)), str(correct)
+
+
 def pack_card(args, tmp, system, modules):
+    use_config = getattr(args, "bootconfig", False)
+    if use_config:
+        settings = (args.build / ".config").read_text().splitlines()
+        require("CONFIG_BOOT_CONFIG=y" in settings and "CONFIG_BOOT_CONFIG_FORCE=y" in settings,
+                "rebuild the SD kernel with forced bootconfig support")
     selector = getattr(args, "selector", None)
     require(not selector or args.stock_layout, "--selector needs --stock-layout")
     stock = read_local(args.stock_dtb, BOOT)
@@ -151,6 +180,10 @@ def pack_card(args, tmp, system, modules):
     require(len(kernel) >= 48 and struct.unpack_from("<III", kernel, 36) ==
             (0x016f2818, 0, len(kernel)), "invalid zImage")
     payload = system_disk.first_stage((args.product / "ramdisk/init").read_bytes(), sd=True, extra=modules)
+    if use_config:
+        payload = sd_bootconfig(payload, uuid)
+        # Model firmware dropping both Android properties, keeping VM hardware options.
+        cmdline = " ".join(arg for arg in cmdline.split() if not arg.startswith("androidboot."))
     image = pack(kernel, payload, resource, BOOT)
     with card.open("r+b") as disk:
         if layout:
@@ -209,10 +242,23 @@ def boot(args, tmp):
             guest.replace(original)
 
     guest_dtb = virtual_tree(tmp / "virt.dtb") if args.full_ram else None
+    if args.bootconfig:
+        bad, correct = mismatched_card(payload)
+        wrong = run_guest(zimage, bad, 1024 if args.full_ram else 512,
+                          cmdline + " androidboot.boot_part_uuid=" + correct,
+                          system_disk=card, cpus=4, sd=True, dtb=guest_dtb)
+        require(b"Load bootconfig:" in wrong and b"mmcblk0: p1 p2 p3" in wrong and
+                b"boot partition not found after polling timeout" in wrong and
+                b"Switching root" not in wrong and b"target=/system" not in wrong,
+                "wrong XBC UUID must block mounting even with the correct command line UUID")
+        print("Android rejected mismatched bootconfig before mounting system")
     for second in ([False, True] if args.reboot else [False]):
         extra_args = " androidboot.mid4x10_readback=sd-next" if second else ""
         log = run_guest(zimage, payload, 1024 if args.full_ram else 512, cmdline + extra_args,
                         system_disk=card, cpus=4, sd=True, inspect_card=inspect, dtb=guest_dtb)
+        if args.bootconfig:
+            require(b"Load bootconfig:" in log, "kernel did not load SD bootconfig")
+            print("Verified bootconfig with no hardware or UUID on the kernel command line")
         verify_boot(args, log)
         print(f"Verified persistent marker and isolated writes on {args.data_mib} MiB external data")
         if second:
@@ -291,6 +337,7 @@ if __name__ == "__main__":
     parser.add_argument("--quota", action="store_true", help="check ext4 accounting with --fuse")
     parser.add_argument("--fuse", action="store_true", help="test emulated storage via AOSP libfuse")
     parser.add_argument("--usb", action="store_true", help="exercise the board USB init actions")
+    parser.add_argument("--bootconfig", action="store_true", help="discover the SD card via the initrd bootconfig")
     parser.add_argument("--selector", type=Path, help="emulate the recovered stock SD selector with --stock-layout")
     parser.add_argument("--stock-layout", type=Path, help="local 4096-byte PARM record for SDHC test")
     for name in ("build", "product", "aosp", "policy", "stock_dtb", "boot", "recovery"):

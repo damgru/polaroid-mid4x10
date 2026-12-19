@@ -87,6 +87,7 @@ def main():
     parser = argparse.ArgumentParser(description=__doc__)
     for name in ("build", "product", "stock_dtb", "boot", "recovery", "stock_layout", "log"):
         parser.add_argument(name, type=Path)
+    parser.add_argument("--bootconfig", action="store_true", help="discover the SD card via the initrd bootconfig")
     parser.add_argument("--image", type=Path, help="override PRODUCT/system.img")
     parser.add_argument("--timeout", type=int, default=180, help="maximum guest runtime in seconds")
     parser.set_defaults(data_mib=4096, full_ram=True)
@@ -99,6 +100,8 @@ def main():
         with private_log(args.log) as capture:
             log = run_guest(kernel, payload, 1024, cmdline, system_disk=card, cpus=4, sd=True,
                             dtb=virtual_tree(tmp / "virt.dtb"), timeout=args.timeout, capture=capture)
+        if args.bootconfig:
+            require(b"Load bootconfig:" in log, "kernel did not load SD bootconfig")
         check_handoff(log)
         print("Read-only SD handoff reached second-stage init and ueventd. Framework boot is unverified.")
 

@@ -1,0 +1,19 @@
+{
+  "tadu": 2,
+  "id": "t-60c4c56b-7435-4218-a30b-c4a1c1881a50",
+  "title": "Carry SD boot UUID in Linux bootconfig when the Rockchip loader replaces bootargs",
+  "state": "done",
+  "category": "general",
+  "type": "task",
+  "priority": "high",
+  "created": "2026-12-19",
+  "started": "2026-12-19",
+  "assignees": [
+    "agent:codex"
+  ],
+  "closed": "2026-12-19",
+  "result": "Carry SD boot UUID in Linux bootconfig when the Rockchip loader replaces bootargs",
+  "evidence": [
+    "Linux bootconfig -l read both fields. Wrong XBC UUID stopped Android 17 init before system mount even with correct cmdline UUID. Two QEMU boots passed with XBC only on 1 GiB ARM32 and 4 GiB external data. All 164 tests passed."
+  ]
+}

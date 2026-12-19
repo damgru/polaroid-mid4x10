@@ -357,6 +357,32 @@ detection, image acceptance and actual kernel handoff remain untested.
 The virtual card is not a standalone boot medium. Do not write it to
 a device or infer that the board can cold boot without working eMMC.
 
+### SD discovery with firmware-supplied boot arguments
+
+The Rockchip reference U-Boot implementation in
+`common/cmd_bootrk.c` sets bootargs after board-specific processing.
+The physical firmware's final command line for a custom kernel remains
+unknown. Rebuild the SD profile with `polaroid/kernel/build-sd.sh` and
+add `--bootconfig` to `sd_boot.py` or `image_boot.py` to test losing the
+two Android arguments. Leave the option out for older test kernels.
+
+The SD kernel processes XBC without requiring a bootconfig argument.
+The packer places zero padding after gzip and the Linux bootconfig
+footer at the end of the last 16 KiB ramdisk page. Both hardware and
+the generated boot partition UUID are in XBC. The board DT still has
+both, while the QEMU kernel command line omits them. Other kernel
+options are retained. The Linux host bootconfig tool read both fields.
+
+With this option the diagnostic harness first supplies a different
+UUID in a valid XBC alongside the correct command line UUID. Android
+17 init timed out looking for the boot partition before mounting system,
+as expected from GetBootPartUuid in system/fs/fs_mgr/libfstab/fstab.cpp.
+Using the actual packed ramdisk then passed two consecutive virtual boots
+with `--full-ram --stock-layout PARM --data-mib 4096 --reboot` and the
+private selector test. The complete diagnostic image used 10,354,688
+of 12,582,912 bytes. This tests early Android services on virtual SDHCI.
+It does not test the physical controller or the full framework.
+
 ### Recovering two stock apps on the host
 
 The original candidate has 308 marked sectors across 75 filesystem
