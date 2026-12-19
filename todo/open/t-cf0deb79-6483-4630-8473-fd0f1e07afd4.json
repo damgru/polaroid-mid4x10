@@ -1,0 +1,14 @@
+{
+  "tadu": 2,
+  "id": "t-cf0deb79-6483-4630-8473-fd0f1e07afd4",
+  "title": "Bring up RK3126 Android audio playback and capture",
+  "state": "in_progress",
+  "category": "general",
+  "type": "task",
+  "priority": "high",
+  "created": "2026-12-19",
+  "started": "2026-12-19",
+  "assignees": [
+    "agent:codex"
+  ]
+}

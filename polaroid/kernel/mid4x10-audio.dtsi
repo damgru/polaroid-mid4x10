@@ -1,0 +1,46 @@
+// SPDX-License-Identifier: GPL-2.0+
+// Stock HiFi DAI is on the internal I2S bus. Leave analog power off.
+/ {
+	mid4x10_codec: codec@20030000 {
+		compatible = "rockchip,rk3126-codec";
+		reg = <0x20030000 0x4000>;
+		clocks = <&cru PCLK_ACODEC>, <&cru SCLK_I2S1>;
+		clock-names = "g_pclk_acodec", "i2s_clk";
+		rk312x_for_mid = <1>;
+		is_rk3128 = <0>;
+		codec_hp_det = <0>;
+		gpio_debug = <0>;
+		spk-mute-delay = <200>;
+		hp-mute-delay = <100>;
+		spk_volume = <23>;
+		hp_volume = <23>;
+		capture_volume = <28>;
+		rockchip,grf = <&grf>;
+		#sound-dai-cells = <0>;
+		status = "disabled";
+	};
+
+	sound {
+		compatible = "simple-audio-card";
+		simple-audio-card,name = "MID4X10";
+		simple-audio-card,format = "i2s";
+		simple-audio-card,mclk-fs = <256>;
+		status = "disabled";
+
+		simple-audio-card,cpu {
+			sound-dai = <&i2s_2ch>;
+		};
+
+		simple-audio-card,codec {
+			sound-dai = <&mid4x10_codec>;
+		};
+	};
+};
+
+&i2s_8ch { status = "disabled"; };
+&i2s_2ch {
+	// The internal path needs no external I2S pin mux.
+	/delete-property/ pinctrl-names;
+	/delete-property/ pinctrl-0;
+	status = "disabled";
+};

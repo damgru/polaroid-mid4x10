@@ -76,11 +76,14 @@ def main():
     parser.add_argument("--gralloc", action="store_true", help="use the CrOS HAL and Mesa metadata reader")
     parser.add_argument("--allocator", action="store_true", help="require a remote AIDL V3 allocation")
     parser.add_argument("--atomic", action="store_true", help="test DRM atomic commits and fences")
+    parser.add_argument("--audio", type=Path, help="SD audio build with codec and ALSA loopback modules")
     parser.add_argument("--video", type=Path, help="SD kernel build with Hantro and VISL test modules")
     parser.add_argument("--avc", type=Path, help="decode a generated frame with the AOSP libavc probe")
     args = parser.parse_args()
     if args.avc and not args.gralloc:
         parser.error("--avc requires --gralloc")
+    if args.audio and (not args.product or not args.first_stage or args.radio):
+        parser.error("--audio requires --product and --first-stage without radio probes")
     if args.video and (not args.product or not args.first_stage or args.radio):
         parser.error("--video requires --product and --first-stage without radio probes")
     if args.atomic and not args.gralloc:
@@ -107,7 +110,7 @@ def main():
     if args.radio_gpio and not args.radio:
         parser.error("--radio-gpio requires --radio")
     sources = []
-    if args.radio or args.display or args.mesa or args.video:
+    if args.radio or args.display or args.mesa or args.video or args.audio:
         if not args.product:
             parser.error("module tests require --product")
         libc = args.aosp / "bionic/libc"
@@ -116,6 +119,11 @@ def main():
     if args.avc:
         avc = args.avc / "libmid4x10_avc_probe.so"
         sources.extend(["-DAVC_TEST", avc])
+    if args.audio:
+        tiny = args.aosp / "external/tinyalsa"
+        sources.extend(["-DAUDIO_TEST", Path(__file__).with_name("audio_probe.c"),
+                        "-I", tiny / "include", "-Wno-macro-redefined",
+                        tiny / "pcm.c", tiny / "pcm_hw.c", tiny / "pcm_plugin.c", tiny / "snd_utils.c"])
     if args.video:
         sources.extend(["-DVIDEO_TEST", Path(__file__).with_name("video_probe.c")])
     if args.mesa:
@@ -149,7 +157,7 @@ def main():
         else:
             runtime_files(args.aosp, tmp)
             print("Using prebuilt runtime APEX")
-        if args.mesa:
+        if args.mesa or args.audio:
             sources.append(tmp / "libdl.so")
         subprocess.run([clang, "--target=armv7a-linux-androideabi37", "-mcpu=cortex-a7",
                         "-mthumb", "-fPIE", "-pie", "-nostdlib", "-fuse-ld=lld",
@@ -175,6 +183,11 @@ def main():
             dependencies(avc)
             extra.append(("vendor/lib/" + avc.name, 0o100755, avc.read_bytes()))
             extra.append(("baseline.h264", 0o100400, h264_frame.headers() + h264_frame.idr()))
+        if args.audio:
+            for path in ("sound/core/snd-timer.ko", "sound/drivers/snd-aloop.ko",
+                         "mid4x10-codec/rk312x_codec.ko"):
+                module = args.audio / path
+                extra.append((module.name, 0o100400, module.read_bytes()))
         if args.video:
             import h264_frame
             extra.append(("idr.bin", 0o100400, h264_frame.idr()))
@@ -208,6 +221,8 @@ def main():
             markers.append(b"Mesa EGL client and GLES1/GLES2 exports ready")
         if args.avc:
             markers.append(b"AOSP libavc decoded 640x480 H264 to gralloc NV12")
+        if args.audio:
+            markers.append(b"tinyalsa stereo loopback verified at 44100 and 48000 Hz")
         if args.video:
             markers.append(b"VISL H264 request and NV12 DMA-BUF capture verified")
         if args.radio:
@@ -232,7 +247,7 @@ def main():
             markers.append(b"minigbm PRIME framebuffer active")
         if args.dma_heap:
             markers.append(b"CMA DMA heap PRIME scanout complete")
-        if args.radio_gpio or args.touch or args.display or args.video:
+        if args.radio_gpio or args.touch or args.display or args.video or args.audio:
             if b"WARNING: CPU:" in log or b"BUG:" in log:
                 raise SystemExit(f"Kernel fault: {log[-1500:]!r}")
         for marker in markers:

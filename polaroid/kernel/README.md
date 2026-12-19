@@ -554,3 +554,40 @@ selects between VPU mode 0 and a separate HEVC unit in mode 1 using
 bit 15 at offset 0x144. Do not assume the bootloader leaves it in VPU
 mode or that this driver supports that HEVC block. The test guest has
 no physical VPU. See the [Android video tests](../android/README.md#h264-on-armv7).
+
+## Internal RK3126 audio
+
+The `--audio` profile extends `--video` with ALSA, simple-card, Rockchip I²S
+and test modules. Use a fresh output directory and the same patched Linux
+source as for video. Put the two original files
+[`rk312x_codec.c`](https://github.com/rockchip-linux/kernel/blob/77168c8d5ab82399f65a80e9f807b50ba37cf483/sound/soc/codecs/rk312x_codec.c)
+and [`rk312x_codec.h`](https://github.com/rockchip-linux/kernel/blob/77168c8d5ab82399f65a80e9f807b50ba37cf483/sound/soc/codecs/rk312x_codec.h)
+in an external directory. The build verifies their hashes, applies the
+Linux 7.3.9 adaptation to a private copy and builds an external ARM module.
+
+```sh
+polaroid/kernel/build-sd.sh --audio "$MMU_SRC" "$AUDIO_BUILD"
+polaroid/kernel/build-codec.sh "$ROCKCHIP_CODECS_DIR" "$AUDIO_BUILD"
+export AUDIO_DTB="$AUDIO_BUILD/rk3126-midb147pce51-sd.dtb"
+STOCK_DTB="$STOCK_DTB" python3 -B -m unittest discover -s polaroid -p test_audio.py
+python3 -B polaroid/ram/bionic_smoke.py "$AOSP" "$AUDIO_BUILD/arch/arm/boot/zImage" \
+    --product "$PROD" --first-stage --audio "$AUDIO_BUILD"
+python3 -B polaroid/sd_boot.py "$AUDIO_BUILD" "$PROD" "$AOSP" "$POLICY_DIR" \
+    "$STOCK_DTB" "$PRIVATE/boot.img" "$PRIVATE/recovery.fixed"
+```
+
+The stock audio DAI references point to 0x10200000. On this tablet the
+running stock driver binds 0x10220000, the two-channel clock runs at
+11.2896 MHz and the eight-channel gate is idle. Use the internal stereo
+controller with SPI 19, PL330 requests 0/1 and no external pin mux.
+Card RK_RK312X exposes HiFi PCM 0 and voice PCM 1 in both directions.
+The experimental simple-card describes only HiFi with MCLK at 256 × Fs.
+
+Keep both I²S blocks, sound card and codec disabled. The SD packer checks
+all four. The QEMU module load checks symbol resolution only. Before
+hardware use, check GRF 0x140 bit 10, sample clocks at both rates, driver
+suspend and workqueue cleanup. Stock has GPIO 30 low for speaker control,
+spk_use_axp=1, boot depop and a 1000 ms PA delay. Confirm PMIC wiring,
+muting order and headphone detection before assigning any amplifier GPIO.
+The new tree deliberately omits amplifier control. No codec module is
+installed in the SD boot image. See the [PCM test](../android/README.md#stereo-pcm).

@@ -1,24 +1,18 @@
 #!/usr/bin/env bash
 # Standalone microSD build. No eMMC controller in the board tree.
 set -euo pipefail
-graphics=false
+audio=false
 codec=false
 iommu=false
-if [[ ${1:-} == --video ]]; then
-    codec=true
-    iommu=true
-    graphics=true
-    shift
-elif [[ ${1:-} == --graphics-iommu ]]; then
-    iommu=true
-    graphics=true
-    shift
-elif [[ ${1:-} == --graphics ]]; then
-    graphics=true
-    shift
-fi
+graphics=false
+case ${1:-} in
+    --audio)          audio=true; codec=true; iommu=true; graphics=true; shift ;;
+    --video)          codec=true; iommu=true; graphics=true; shift ;;
+    --graphics-iommu) iommu=true; graphics=true; shift ;;
+    --graphics)       graphics=true; shift ;;
+esac
 if [[ $# != 2 ]]; then
-    echo "Usage: $0 [--graphics|--graphics-iommu|--video] LINUX_SOURCE NEW_SD_OUTPUT_DIR" >&2
+    echo "Usage: $0 [--graphics|--graphics-iommu|--video|--audio] LINUX_SOURCE NEW_SD_OUTPUT_DIR" >&2
     exit 2
 fi
 src=$(realpath "$1")
@@ -52,6 +46,10 @@ if $iommu; then
 fi
 if $codec; then
     cat "$here/video.config" >> "$out/sd.config"
+fi
+if $audio; then
+    cat "$here/audio.config" >> "$out/sd.config"
+    cpp+=(-DMID4X10_AUDIO)
 fi
 build=(make -s -C "$src" O="$out" ARCH=arm LLVM=1)
 "${build[@]}" KCONFIG_ALLCONFIG="$out/sd.config" allnoconfig
@@ -91,4 +89,10 @@ fi
 if $codec; then
     test -s "$out/drivers/media/test-drivers/visl/visl.ko"
     test -s "$out/drivers/media/platform/verisilicon/hantro_drv.o"
+fi
+if $audio; then
+    test -s "$out/sound/drivers/snd-aloop.ko"
+    for node in sound codec@20030000 i2s@10200000 i2s@10220000; do
+        [[ $(fdtget "$tree" "/$node" status) == disabled ]]
+    done
 fi

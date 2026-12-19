@@ -21,25 +21,7 @@
 
 enum { WIDTH = 640, HEIGHT = 480 };
 
-static int load(const char *path)
-{
-    int fd = open(path, O_RDONLY);
-    CHECK(fd >= 0);
-    CHECK(syscall(__NR_finit_module, fd, "", 0) == 0);
-    close(fd);
-    return 1;
-}
-
-static int node(const char *path, const char *name)
-{
-    char text[32] = {0};
-    unsigned major, minor;
-    int fd = open(path, O_RDONLY);
-    CHECK(fd >= 0 && read(fd, text, sizeof(text) - 1) > 0);
-    close(fd);
-    CHECK(sscanf(text, "%u:%u", &major, &minor) == 2);
-    return mknod(name, S_IFCHR | 0600, makedev(major, minor)) == 0;
-}
+#include "guest_module.h"
 
 static int configure(int fd, unsigned type, unsigned format, unsigned memory, unsigned *size)
 {

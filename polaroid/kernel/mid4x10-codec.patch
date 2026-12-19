@@ -1,0 +1,101 @@
+--- a/rk312x_codec.c
++++ b/rk312x_codec.c
+@@ -22 +22 @@
+-#include <linux/of_gpio.h>
++#include <linux/gpio/consumer.h>
+@@ -25 +24,0 @@
+-#include <linux/rockchip/grf.h>
+@@ -31 +29,0 @@
+-#include <asm/dma.h>
+@@ -1234 +1232 @@
+-		if (snd_soc_component_get_bias_level(component) == SND_SOC_BIAS_OFF) {
++		if (snd_soc_dapm_get_bias_level(snd_soc_component_to_dapm(component)) == SND_SOC_BIAS_OFF) {
+@@ -1315 +1313 @@
+-	case SND_SOC_DAIFMT_CBS_CFS:
++	case SND_SOC_DAIFMT_CBC_CFC:
+@@ -1318 +1316 @@
+-	case SND_SOC_DAIFMT_CBM_CFM:
++	case SND_SOC_DAIFMT_CBP_CFP:
+@@ -1967 +1965 @@
+-		snd_soc_component_force_bias_level(component, SND_SOC_BIAS_OFF);
++		snd_soc_dapm_force_bias_level(snd_soc_component_to_dapm(component), SND_SOC_BIAS_OFF);
+@@ -2051 +2049 @@
+-		snd_soc_component_force_bias_level(component, SND_SOC_BIAS_STANDBY);
++		snd_soc_dapm_force_bias_level(snd_soc_component_to_dapm(component), SND_SOC_BIAS_STANDBY);
+@@ -2110,2 +2108,2 @@
+-		snd_soc_component_force_bias_level(component, SND_SOC_BIAS_OFF);
+-		snd_soc_component_force_bias_level(component, SND_SOC_BIAS_STANDBY);
++		snd_soc_dapm_force_bias_level(snd_soc_component_to_dapm(component), SND_SOC_BIAS_OFF);
++		snd_soc_dapm_force_bias_level(snd_soc_component_to_dapm(component), SND_SOC_BIAS_STANDBY);
+@@ -2148,2 +2146 @@
+-	snd_soc_component_force_bias_level(component, SND_SOC_BIAS_OFF);
+-	clk_prepare_enable(rk312x_codec->pclk);
++	snd_soc_dapm_force_bias_level(snd_soc_component_to_dapm(component), SND_SOC_BIAS_OFF);
+@@ -2249,0 +2247,5 @@
++static void rk312x_clear_priv(void *unused)
++{
++	rk312x_priv = NULL;
++}
++
+@@ -2256,0 +2259,4 @@
++	if (!of_machine_is_compatible("polaroid,midb147pce51") ||
++	    !of_device_is_available(rk312x_np) || rk312x_priv)
++		return -ENODEV;
++
+@@ -2263,0 +2270,3 @@
++	ret = devm_add_action_or_reset(&pdev->dev, rk312x_clear_priv, NULL);
++	if (ret)
++		return ret;
+@@ -2281 +2290,3 @@
+-	if (!IS_ERR_OR_NULL(rk312x->hp_ctl_gpio)) {
++	if (IS_ERR(rk312x->hp_ctl_gpio))
++		return PTR_ERR(rk312x->hp_ctl_gpio);
++	if (rk312x->hp_ctl_gpio) {
+@@ -2288 +2299,3 @@
+-	if (!IS_ERR_OR_NULL(rk312x->spk_ctl_gpio)) {
++	if (IS_ERR(rk312x->spk_ctl_gpio))
++		return PTR_ERR(rk312x->spk_ctl_gpio);
++	if (rk312x->spk_ctl_gpio) {
+@@ -2380,15 +2393,9 @@
+-	rk312x->pclk = devm_clk_get(&pdev->dev, "g_pclk_acodec");
+-	if (IS_ERR(rk312x->pclk)) {
+-		dev_err(&pdev->dev, "Unable to get acodec pclk\n");
+-		ret = -ENXIO;
+-		goto err__;
+-	}
+-	rk312x->mclk = devm_clk_get(&pdev->dev, "i2s_clk");
+-	if (IS_ERR(rk312x->mclk)) {
+-		dev_err(&pdev->dev, "Unable to get mclk\n");
+-		ret = -ENXIO;
+-		goto err__;
+-	}
+-
+-	clk_prepare_enable(rk312x->mclk);
+-	clk_set_rate(rk312x->mclk, 11289600);
++	rk312x->pclk = devm_clk_get_enabled(&pdev->dev, "g_pclk_acodec");
++	if (IS_ERR(rk312x->pclk))
++		return PTR_ERR(rk312x->pclk);
++	rk312x->mclk = devm_clk_get_enabled(&pdev->dev, "i2s_clk");
++	if (IS_ERR(rk312x->mclk))
++		return PTR_ERR(rk312x->mclk);
++	ret = clk_set_rate(rk312x->mclk, 11289600);
++	if (ret)
++		return ret;
+@@ -2398,12 +2404,0 @@
+-
+-err__:
+-	platform_set_drvdata(pdev, NULL);
+-	rk312x_priv = NULL;
+-	return ret;
+-}
+-
+-static int rk312x_platform_remove(struct platform_device *pdev)
+-{
+-	DBG("%s\n", __func__);
+-	rk312x_priv = NULL;
+-	return 0;
+@@ -2454 +2449 @@
+-	{ .compatible = "rockchip,rk3128-codec" },
++	{ .compatible = "rockchip,rk3126-codec" },
+@@ -2466 +2460,0 @@
+-	.remove = rk312x_platform_remove,

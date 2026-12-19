@@ -530,3 +530,24 @@ reference-picture management required by Hantro. Keep software playback
 available while implementing a stateless Codec2 path. These tests do
 not establish MediaCodec service operation, real-time performance,
 multi-frame playback, hardware acceleration or YouTube compatibility.
+
+## Stereo PCM
+
+The [audio build](../kernel/README.md#internal-rk3126-audio) runs the
+Android 17 tinyalsa PCM sources with the product linker and Bionic on
+ARMv7. The probe requires the ALSA Loopback card, plays signed 16-bit
+stereo on PCM 0 and records on PCM 1. At 44100 and 48000 Hz it verified
+1024 consecutive stereo frames byte for byte after initial silence.
+The combined graphics, video and audio probe also passed. The separate
+SD test used 6,914,048 of 12,582,912 boot bytes and completed coldboot
+and zram setup with one virtual CPU and 512 MiB.
+
+This test bypasses AudioFlinger and the AIDL HAL. Physical playback,
+headset switching and microphone capture remain untested. For the primary
+HAL, verify the HiFi device number before assigning CARD_0_DEV_0 in
+hardware/interfaces/audio/aidl/default/primary/StreamPrimary.cpp's address
+format. Keep ro.boot.audio.tinyalsa.simulate_input and
+ro.boot.audio.tinyalsa.ignore_output false. The physical HiFi port uses
+one device number for both directions. Implement the codec's Playback Path
+and Capture MIC Path controls and verify quiet transitions before speaker
+tests. Never ship snd-aloop as the primary sound card.
