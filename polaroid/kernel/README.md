@@ -5,6 +5,27 @@ block layer, MMC driver, Android framework, radio firmware or display
 driver. Keep it separate from installed boot and recovery. The USB gadget
 is a serial console only. It cannot provide an Android debug connection.
 
+## Physical clock and reset controller
+
+The previous minimal configurations enabled ARCH_ROCKCHIP but omitted
+COMMON_CLK_ROCKCHIP. QEMU virt could still boot because it does not depend
+on the tablet clock controller. Rebuild older probe, display, radio and
+physical SD kernels before board testing. These profiles now include
+rk312x.config. The build checks the three built-in options before compiling
+and verifies both RK312x clock initializers, soft resets and the restart
+notifier in the linked System.map. The VM-only profiles keep their prior
+configuration. The board still uses the RK3128-compatible clock layout.
+
+```sh
+polaroid/kernel/check-rk312x.sh config "$KERNEL_OUT"
+polaroid/kernel/check-rk312x.sh linked "$KERNEL_OUT"
+```
+
+All six configuration checks (probe, display, radio, SD, SD input and
+Android SD) passed on Linux 7.3.9. The original Android kernel output
+failed the first check. These tests do not exercise physical clocks,
+bootloader behavior or power sequencing.
+
 ## Rebuild on Linux
 
 Run from the fork root with git, clang/LLVM (tested with 21), lld, make,

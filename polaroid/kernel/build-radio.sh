@@ -14,9 +14,10 @@ if [[ "$out/" == "$src/"* || "$out/" == "$(realpath "$here/../..")/"* ]]; then
 fi
 mkdir "$out"
 sed '/^# CONFIG_MMC is not set/d' "$here/probe.config" > "$out/combined.config"
-cat "$here/radio.config" >> "$out/combined.config"
+cat "$here/rk312x.config" "$here/radio.config" >> "$out/combined.config"
 build=(make -s -C "$src" O="$out" ARCH=arm LLVM=1)
 "${build[@]}" KCONFIG_ALLCONFIG="$out/combined.config" allnoconfig
+"$here/check-rk312x.sh" config "$out"
 while read -r line; do
     [[ "$line" == CONFIG_* ]] || continue
     grep -Fxq "$line" "$out/.config" || { echo "Missing $line" >&2; exit 1; }
@@ -26,6 +27,7 @@ if grep -Eq '^CONFIG_(BLOCK|MMC_BLOCK)=[ym]' "$out/.config"; then
     exit 1
 fi
 "${build[@]}" -j"${JOBS:-3}" zImage modules
+"$here/check-rk312x.sh" linked "$out"
 "${build[@]}" M="$here/axp192" MO="$out/axp192" MID4X10_TEST=1 modules
 "${build[@]}" M="$here/touch-test" MO="$out/touch-test" modules
 modinfo -F alias "$out/axp192/mid4x10_gpio.ko" | grep -Fx 'of:N*T*Cpolaroid,mid4x10-radio-gpio'

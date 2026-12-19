@@ -19,7 +19,9 @@ if [[ "$out/" == "$src/"* || "$out/" == "$(realpath "$here/../..")/"* ]]; then
     exit 2
 fi
 build=(make -s -C "$src" O="$out" ARCH=arm LLVM=1)
-"${build[@]}" KCONFIG_ALLCONFIG="$here/probe.config" allnoconfig
+cat "$here/probe.config" "$here/rk312x.config" > "$out/combined.config"
+"${build[@]}" KCONFIG_ALLCONFIG="$out/combined.config" allnoconfig
+"$here/check-rk312x.sh" config "$out"
 if $stock; then
     "$src/scripts/config" --file "$out/.config" --enable KUSER_HELPERS
     "${build[@]}" olddefconfig
@@ -47,5 +49,6 @@ for controller in 10214000 10218000 1021c000; do
     [[ $(fdtget "$out/$name.dtb" "/mmc@$controller" status) == disabled ]]
 done
 "${build[@]}" -j"${JOBS:-4}" zImage
+"$here/check-rk312x.sh" linked "$out"
 python3 -B "$here/../ram/smoke.py" --require-binder "$out/arch/arm/boot/zImage"
 python3 -B "$here/../ram/smoke.py" --require-binder --thumb "$out/arch/arm/boot/zImage"

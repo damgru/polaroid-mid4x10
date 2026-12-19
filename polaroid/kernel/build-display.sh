@@ -21,9 +21,10 @@ for n in 0001 0002 0003 0004 0005 0006 0011 0013 0014; do
     git -C "$out/linux" apply "$root/kernel/mainline/$n"-*.patch
 done
 git -C "$out/linux" apply --unidiff-zero "$here/mid4x10-lvds.patch"
-cat "$here/probe.config" "$here/display.config" > "$out/combined.config"
+cat "$here/probe.config" "$here/rk312x.config" "$here/display.config" > "$out/combined.config"
 build=(make -s -C "$out/linux" O="$out/build" ARCH=arm LLVM=1)
 "${build[@]}" KCONFIG_ALLCONFIG="$out/combined.config" allnoconfig
+"$here/check-rk312x.sh" config "$out/build"
 while read -r line; do
     [[ "$line" == CONFIG_* ]] || continue
     grep -Fxq "$line" "$out/build/.config" || { echo "Missing $line" >&2; exit 1; }
@@ -33,6 +34,7 @@ if grep -Eq '^CONFIG_(BLOCK|MMC)=[ym]' "$out/build/.config"; then
     exit 1
 fi
 "${build[@]}" -j"${JOBS:-3}" zImage modules
+"$here/check-rk312x.sh" linked "$out/build"
 name=rk3126-midb147pce51-display
 clang -E -nostdinc -I "$out/linux/include" -I "$out/linux/arch/arm/boot/dts/rockchip" \
     -undef -D__DTS__ -x assembler-with-cpp "$here/$name.dts" |

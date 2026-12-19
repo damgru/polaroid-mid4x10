@@ -83,6 +83,8 @@ if $network; then
     mv "$out/combined.config" "$out/sd.config"
 fi
 if $inputs; then
+    # The VM input profile also needs reset controller support.
+    if $vm; then echo CONFIG_RESET_CONTROLLER=y >> "$out/sd.config"; fi
     cat "$here/input.config" >> "$out/sd.config"
     cpp+=(-DMID4X10_INPUT)
 fi
@@ -113,9 +115,12 @@ if $vm; then
     # Optional synthetic radios. No hardware image loads these modules.
     printf '%s\n' CONFIG_MAC80211=m CONFIG_MAC80211_RC_MINSTREL=y CONFIG_MAC80211_HWSIM=m >> "$out/sd.config"
     printf '%s\n' CONFIG_DETECT_HUNG_TASK=y CONFIG_DEFAULT_HUNG_TASK_TIMEOUT=35 >> "$out/sd.config"
+else
+    cat "$here/rk312x.config" >> "$out/sd.config"
 fi
 build=(make -s -C "$src" O="$out" ARCH=arm LLVM=1)
 "${build[@]}" KCONFIG_ALLCONFIG="$out/sd.config" allnoconfig
+if ! $vm; then "$here/check-rk312x.sh" config "$out"; fi
 if $android; then
     grep -qx '# CONFIG_DEVTMPFS is not set' "$out/.config"
     if grep -qx CONFIG_ARM_V7_SLUB_CMPXCHG64=y "$out/sd.config"; then
@@ -131,6 +136,7 @@ if grep -Eq '^CONFIG_(ZRAM_WRITEBACK|VIRTIO_BLK)=[ym]' "$out/.config"; then
     exit 1
 fi
 "${build[@]}" -j"${JOBS:-3}" "${targets[@]}"
+if ! $vm; then "$here/check-rk312x.sh" linked "$out"; fi
 name=rk3126-midb147pce51-sd
 clang -E -nostdinc "${cpp[@]}" -I "$src/include" -I "$src/arch/arm/boot/dts/rockchip" \
     -undef -D__DTS__ -x assembler-with-cpp "$here/$name.dts" |
