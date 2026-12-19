@@ -683,6 +683,15 @@ both this test and the original pbuffer test. This isolates DMA-BUF
 import from Skia's separate EGL_NATIVE_BUFFER_ANDROID path. Confirm
 that path with the full guest and check_graphics_boot.py --frames.
 
+A clean ARMv7 rebuild passed the four AOSP ELF checks, direct import
+and atomic scanout. In the integrated guest with the incremental EGL
+change, the first 500 seconds contained no SurfaceFlinger exit, but
+also no VKMS frame samples. Both the control and the patched guest
+logged `DRM/KMS master access required` and created a headless display.
+The patched guest additionally denied bootanim read/write access to
+card0. Trace ownership of the primary node before changing the allocator
+or composer. The existence of a logical display alone cannot show scanout.
+
 ### Stable Mapper 5 on ARMv7
 
 For an independent import after legacy gralloc unregisters the buffer,
