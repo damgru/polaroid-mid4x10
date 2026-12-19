@@ -1,7 +1,7 @@
 {
   "tadu": 2,
-  "id": "t-d3b37066-e4bd-4c43-a86c-93ccddcd4fdc",
-  "title": "Pass Android 17 netd1shot socket option self test on ARMv7",
+  "id": "t-cf54bd5a-173d-4bf3-ac08-0c86a9f3766a",
+  "title": "Enable Android 17 netd IPv4 and IPv6 StrictController iptables rules",
   "state": "in_progress",
   "category": "general",
   "type": "task",

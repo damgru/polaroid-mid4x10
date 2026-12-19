@@ -735,7 +735,7 @@ They inline the functions that the @funcs objects call via BPF pseudo-calls.
 ARM32 JIT in Linux 7.3.9 does not implement these calls. Other targets keep
 the AOSP selection. The [kernel probe](../kernel/README.md#android-networking)
 exercises the shared map check with Bionic and documents the required ARM
-counter patch. The complete loader, SELinux
+counter patch and [SLUB configuration](../kernel/README.md#socket-storage-for-android-17). The complete loader, SELinux
 permissions, pinned maps, netd, DNS, NetworkStack and data usage enforcement
 have not yet run together. Check the loader exit status, kernel BPF sysctls,
 actual cgroup attachments and netd logs on the assembled system. Mainline
@@ -1666,12 +1666,18 @@ and ext4 image. The guest used the VM-only security services.
   kernelWakelockDuration and dmabuf probes reported separate errors.
   The subsequent netd1shot aborted in BpfHandler getsockoptTest, so the
   network daemon did not start in this run.
+* With aligned SLUB updates, two clean-data guests passed the unchanged
+  netd1shot test and launched netd. One was a diagnostic variant with
+  logcat enabled. Both daemons subsequently exited with status 1.
+  The logcat trace showed failures installing StrictController rules in
+  iptables-restore and ip6tables-restore, triggering zygote restarts.
 
 Check these milestones independently on the private guest console.
 The default check requires an actual netd launch after the self-test.
 
 ```sh
 python3 -B polaroid/check_network_boot.py "$CONSOLE" --loader-only
+python3 -B polaroid/check_network_boot.py "$CONSOLE" --self-test-only
 python3 -B polaroid/check_network_boot.py "$CONSOLE"
 ```
 
@@ -1703,7 +1709,8 @@ directory with room for an expanded system, an 8 GiB sparse card and QEMU
 snapshot writes. Use only a trusted local build.
 
 Use a new output directory and the same patched Linux sources as for
-the USB profile, including the [counter patch](../kernel/README.md#android-networking). The Android profile removes CONFIG_DEVTMPFS so the
+the USB profile, including the [counter patch](../kernel/README.md#android-networking)
+and [SLUB patch](../kernel/README.md#socket-storage-for-android-17). The Android profile removes CONFIG_DEVTMPFS so the
 kernel does not create device nodes in parallel with Android ueventd.
 It enables CONFIG_USERFAULTFD to match PRODUCT_ENABLE_UFFD_GC on both
 products. Keep --usb for standalone probes that mount devtmpfs themselves.

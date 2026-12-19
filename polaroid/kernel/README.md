@@ -656,6 +656,36 @@ python3 -B polaroid/ram/bionic_smoke.py "$AOSP" "$COUNTER_BUILD/arch/arm/boot/zI
 The test module selects two disjoint groups in Linux lib/test_bpf.c by
 name. All eight upstream non-fetching word and doubleword addition cases
 passed with JIT in the ARMv7 VM. The module stays outside the product.
+
+### Socket storage for Android 17
+
+Use a separate Linux 7.3.9 source export with the counter patch applied
+above. Apply this additional patch before the full Android build.
+
+```sh
+git -C "$MMU_SRC" apply --check "$PWD/polaroid/kernel/mid4x10-slub.patch" &&
+    git -C "$MMU_SRC" apply "$PWD/polaroid/kernel/mid4x10-slub.patch"
+polaroid/kernel/build-sd.sh --android "$MMU_SRC" "$ANDROID_SD_BUILD"
+```
+
+The opt-in ARM configuration requires little-endian ARMv7-A SMP with
+AEABI and native 64-bit atomics. It advertises the existing LDREXD/STREXD
+implementation to SLUB and selects double-word alignment for struct page.
+Rebuild all modules against this exact kernel. The script selects the
+option only for --android. An older source export still builds with a
+warning for reproducing the earlier failure.
+
+On the earlier kernel, the compiled _kmalloc_nolock_noprof returned NULL
+for every nonzero allocation. Linux mm/slub.c requires double-word atomic
+updates or a debug cache for this path. Android 17 uses BPF socket-local
+storage in its socket creation hook. In a private instrumented VM, its
+first storage update returned -ENOMEM and the subsequent eight-byte
+SO_ANDROID_DROP_REASON query returned -EUNATCH. Android aborted in
+getsockoptTest before netd could start. The patch keeps the original
+socket test and kernel allocation checks.
+
+### Network probe coverage
+
 The ARMv7 probe mounts bpffs, exercises Android map access, checks JIT
 compilation and attaches, queries and detaches a cgroup egress program.
 It reads both iptables filter tables, tests TCP over IPv4 and IPv6 loopback

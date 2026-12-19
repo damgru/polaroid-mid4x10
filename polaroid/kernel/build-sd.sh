@@ -89,11 +89,22 @@ fi
 if $android; then
     sed -i 's/^CONFIG_DEVTMPFS=y$/# CONFIG_DEVTMPFS is not set/' "$out/sd.config"
     echo CONFIG_USERFAULTFD=y >> "$out/sd.config"
+    # Preserve the older source export for reproducing early-boot diagnostics.
+    if grep -qx 'config ARM_V7_SLUB_CMPXCHG64' "$src/arch/arm/Kconfig"; then
+        grep -Fqx '#define system_has_cmpxchg64() 1' "$src/arch/arm/include/asm/cmpxchg.h" ||
+            { echo "Incomplete ARMv7 SLUB patch" >&2; exit 1; }
+        echo CONFIG_ARM_V7_SLUB_CMPXCHG64=y >> "$out/sd.config"
+    else
+        echo "Legacy kernel without mid4x10-slub.patch: netd socket storage unavailable" >&2
+    fi
 fi
 build=(make -s -C "$src" O="$out" ARCH=arm LLVM=1)
 "${build[@]}" KCONFIG_ALLCONFIG="$out/sd.config" allnoconfig
 if $android; then
     grep -qx '# CONFIG_DEVTMPFS is not set' "$out/.config"
+    if grep -qx CONFIG_ARM_V7_SLUB_CMPXCHG64=y "$out/sd.config"; then
+        grep -qx CONFIG_HAVE_ALIGNED_STRUCT_PAGE=y "$out/.config"
+    fi
 fi
 while read -r line; do
     [[ "$line" == CONFIG_* ]] || continue

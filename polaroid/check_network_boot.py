@@ -6,7 +6,8 @@ import re
 from check_stock import read_local, require
 
 
-def check_network_boot(log, *, loader_only=False):
+def check_network_boot(log, *, loader_only=False, self_test_only=False):
+    require(not (loader_only and self_test_only), "choose a single checkpoint")
     log = log.replace(b"\r", b"")
     position = 0
 
@@ -40,6 +41,8 @@ def check_network_boot(log, *, loader_only=False):
     if not loader_only:
         probe = start(b"netd1shot")
         success(b"netd1shot", probe)
+        require(probe != loader, "service PID reused")
+    if not (loader_only or self_test_only):
         daemon = start(b"netd")
         require(len({loader, probe, daemon}) == 3, "service PID reused")
     for failure in (b"reboot,bpfloader-failed", b"reboot,netd1shot-fail", b"disabling mainline use of eBPF",
@@ -51,10 +54,15 @@ def check_network_boot(log, *, loader_only=False):
 if __name__ == "__main__":
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("console", type=Path)
-    parser.add_argument("--loader-only", action="store_true", help="stop checks at successful bpfloader exit")
+    mode = parser.add_mutually_exclusive_group()
+    mode.add_argument("--self-test-only", action="store_true", help="stop checks at successful netd1shot exit")
+    mode.add_argument("--loader-only", action="store_true", help="stop checks at successful bpfloader exit")
     args = parser.parse_args()
-    check_network_boot(read_local(args.console, 64 << 20), loader_only=args.loader_only)
+    check_network_boot(read_local(args.console, 64 << 20), loader_only=args.loader_only,
+                       self_test_only=args.self_test_only)
     if args.loader_only:
         print("Tethering objects and BPF publication passed. netd and other platform probes are unchecked.")
+    elif args.self_test_only:
+        print("BPF publication and netd1shot passed. Daemon launch and connectivity remain unchecked.")
     else:
         print("BPF publication and netd self-test passed. Daemon readiness and connectivity remain unverified.")

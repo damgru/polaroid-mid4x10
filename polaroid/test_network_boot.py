@@ -49,3 +49,13 @@ class NetworkBootTest(unittest.TestCase):
                     b"NetBpfLoad: MID4X10 BPF map ABI check failed\n" + LOG):
             with self.assertRaises(ValueError):
                 check_network_boot(bad)
+
+    def test_self_test_checkpoint_does_not_certify_daemon(self):
+        log = LOG + b"init: Service 'netd' (pid 354) exited with status 1\n" + LOG.splitlines(True)[-1]
+        check_network_boot(log, self_test_only=True)
+        with self.assertRaisesRegex(ValueError, "one netd start"):
+            check_network_boot(log)
+        for bad in (log.replace(b"352", b"344"), log.replace(b"pid 352)", b"pid 355)"),
+                    log.replace(b"pid 352) exited with status 0", b"pid 352) received SIGABRT")):
+            with self.assertRaises(ValueError):
+                check_network_boot(bad, self_test_only=True)

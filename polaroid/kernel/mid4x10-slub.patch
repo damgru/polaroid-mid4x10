@@ -1,0 +1,22 @@
+--- a/arch/arm/Kconfig
++++ b/arch/arm/Kconfig
+@@ -1767 +1767,10 @@
+ endmenu
++
++config ARM_V7_SLUB_CMPXCHG64
++	bool "Enable aligned double-word SLUB updates on ARMv7-A"
++	depends on CPU_V7 && !CPU_V6 && !CPU_V6K && !CPU_V7M && !GENERIC_ATOMIC64
++	depends on AEABI && SMP && !CPU_BIG_ENDIAN
++	select HAVE_ALIGNED_STRUCT_PAGE
++	help
++	  Use ARMv7-A LDREXD/STREXD for SLUB freelist updates. This enables
++	  kmalloc_nolock for BPF socket-local accounting on Cortex-A7.
+--- a/arch/arm/include/asm/cmpxchg.h
++++ b/arch/arm/include/asm/cmpxchg.h
+@@ -282,2 +282,6 @@
+
++#ifdef CONFIG_ARM_V7_SLUB_CMPXCHG64
++#define system_has_cmpxchg64() 1
++#endif
++
+ #endif	/* __LINUX_ARM_ARCH__ >= 6 */

@@ -1,0 +1,19 @@
+{
+  "tadu": 2,
+  "id": "t-d3b37066-e4bd-4c43-a86c-93ccddcd4fdc",
+  "title": "Pass Android 17 netd1shot socket option self test on ARMv7",
+  "state": "done",
+  "category": "general",
+  "type": "task",
+  "priority": "high",
+  "created": "2026-12-19",
+  "started": "2026-12-19",
+  "assignees": [
+    "agent:codex"
+  ],
+  "closed": "2026-12-19",
+  "result": "Pass Android 17 netd1shot socket option self test on ARMv7",
+  "evidence": [
+    "Two fresh ARMv7 Android 17 VM boots passed check_network_boot.py --self-test-only with aligned SLUB. The earlier unaligned build aborted in getsockoptTest. Subsequent daemon iptables failures tracked separately."
+  ]
+}
