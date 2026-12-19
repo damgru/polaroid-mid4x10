@@ -1,0 +1,19 @@
+{
+  "tadu": 2,
+  "id": "t-a3502d0c-60de-4ad9-9f6d-b652919ca065",
+  "title": "Publish a Polish Android 17 progress table on the Polaroid project homepage",
+  "state": "done",
+  "category": "general",
+  "type": "task",
+  "priority": "high",
+  "created": "2026-12-19",
+  "started": "2026-12-19",
+  "assignees": [
+    "agent:codex"
+  ],
+  "closed": "2026-12-19",
+  "result": "Publish a Polish Android 17 progress table on the Polaroid project homepage",
+  "evidence": [
+    "Rendered root Markdown into one table with 14 rows, 3 columns and 4 states. Checked 5 milestones, 3 documentation links and byte-identical Denver section against 66fdc32."
+  ]
+}

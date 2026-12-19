@@ -1,7 +1,50 @@
-# Polaroid MIDB147PCE51.112
+# Polaroid MIDB147PCE51.112 · Android 17
 
-[Android port status and offline validation](polaroid/README.md). No Polaroid image yet.
-The build and flash instructions below apply only to the Denver TAQ-102.
+**Stan na 19 grudnia 2026 · Android 17 uruchamia usługi w emulatorze ARM. Na tablecie działa fabryczny Android 5.1.1.**
+
+Pracujemy nad portem AOSP 17 (API 37) dla Rockchipa RK3126, ARMv7, 1 GB RAM i ekranu 1024×600.
+Nie ma jeszcze obrazu do instalacji na urządzeniu.
+
+<!-- Przy każdym nowym wyniku testu portu aktualizuj datę, etap i właściwy wiersz.
+     Odróżniaj QEMU, system fabryczny i Androida 17 na urządzeniu. -->
+## Postęp do pierwszego uruchomienia na tablecie
+
+**2 z 5 etapów zakończone.** Etapy mają różny zakres, więc licznik nie określa procentu wykonanej pracy.
+
+- [x] **1. Rozpoznać płytę.** Potwierdzono model, układ partycji i konfigurację sprzętu w fabrycznym systemie.
+- [x] **2. Uruchomić podstawy Androida 17 na ARMv7.** W QEMU wystartowały jądro, Android init, Binder i środowisko aplikacji ART.
+- [ ] **3. Uruchomić pulpit w QEMU.** Trwają testy usług grafiki i dźwięku. Czekamy na potwierdzenie pełnego rozruchu i działania pulpitu.
+- [ ] **4. Uruchomić nowy system na fizycznej płycie.** Najpierw trzeba potwierdzić bezpieczną drogę rozruchu oraz przywrócenia systemu przy zawodnej pamięci eMMC.
+- [ ] **5. Potwierdzić samodzielny start do pulpitu.** Po pełnym wyłączeniu tablet ma uruchomić Androida 17 bez komputera i reagować na dotyk.
+
+Po pierwszym rozruchu pozostaną testy wszystkich funkcji poniżej i stabilności w codziennym użyciu.
+
+## Co działa, a co wymaga pracy
+
+Każdy wynik dotyczy środowiska wskazanego w tabeli. **Żadna funkcja Androida 17 nie została jeszcze potwierdzona na fizycznym Polaroidzie.**
+
+| Obszar | Stan | Potwierdzony wynik i ograniczenie |
+| --- | --- | --- |
+| Podstawy Androida 17 | 🟢 Działa w QEMU | ARM32, Binder, ART z JIT, montowanie APEX i start usług przy włączonym SELinux. |
+| Pamięć i pliki | 🟢 Działa w QEMU | Wirtualna microSD, trwałe dane po restarcie, SQLite, FUSE, limity dysku i zRAM. |
+| Grafika i pulpit | 🔴 Błąd w QEMU | SurfaceFlinger uruchamia OpenGL ES 3.1 przez Mesa Softpipe. SELinux blokuje wyszukanie `mapper/minigbm`. Brak potwierdzenia pulpitu i akceleracji Mali. |
+| Głośniki, słuchawki i mikrofon | 🔴 Błąd w QEMU | Test przesyłania próbek w pętli przeszedł. Usługi audio startują, ale SELinux blokuje zapis do kolejek dźwięku. Trwa test poprawki. |
+| Wi-Fi i Bluetooth | 🟡 Częściowo | W QEMU potwierdzono start usługi sieciowej `netd` i komunikację z symulowanym kontrolerem Bluetooth. Brakuje połączenia z punktem Wi-Fi i parowania z urządzeniem. |
+| Ekran i dotyk | 🟡 Częściowo | Osobne testy w QEMU potwierdziły zmianę bufora 1024×600 i obsługę symulowanego dotyku. Panel i kontroler dotyku na nowym jądrze czekają na próbę. |
+| Wideo | 🟡 Częściowo | Wirtualny sterownik obsłużył żądania H.264. Sprzętowe dekodowanie na RK3126 pozostaje do sprawdzenia. |
+| Aparaty | 🟡 Częściowo | Fabryczny system wykrywa przedni aparat. Odczyt identyfikatora tylnego nie powiódł się. Brak zdjęć z obu kamer pod Androidem 17. |
+| USB i microSD | 🟡 Częściowo | W QEMU przeszły testy ADB, MTP i PTP. Rozruch z fizycznej karty jest niepotwierdzony. |
+| Bateria i zasilanie | 🟡 Częściowo | W QEMU przetestowano raportowanie stanu baterii i wybudzenie zegarem. Ładowanie, uśpienie i wybudzanie na płycie czekają na testy. |
+| Przyciski, czujniki i obrót | 🟡 Częściowo | Wirtualne wejścia i akcelerometr dostarczają zdarzenia. Do sprawdzenia są orientacja osi i obrót pulpitu na tablecie. |
+| Chrome i YouTube | ⚪ Nieprzetestowane | Potrzebne są testy aktualnych aplikacji, stron i odtwarzania filmów przez Wi-Fi na urządzeniu z 1 GB RAM. |
+| Magazyn kluczy Androida | 🟡 Częściowo | W QEMU działa testowy KeyMint. Brakuje sprawdzonej implementacji dla tabletu. Wariant testowy nie nadaje się do instalacji na urządzeniu. |
+| Pamięć wewnętrzna i odzyskiwanie | 🔴 Błąd na tablecie | eMMC zgłasza błędy odczytu i zapisu. Sprawdzono kopie danych, ale pełne odtworzenie fabrycznego systemu na urządzeniu pozostaje niepotwierdzone. |
+
+[Dokumentacja portu i odzyskiwania](polaroid/README.md) · [Budowanie i testy AOSP](polaroid/android/README.md) · [Jądro i sprzęt](polaroid/kernel/README.md)
+
+> **Uwaga.** Poniższe instrukcje Buildroot i flashowania dotyczą wyłącznie Denver TAQ-102. Nie używaj ich na Polaroidzie.
+
+---
 
 # TAQ-102
 
