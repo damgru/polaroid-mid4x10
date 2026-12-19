@@ -579,6 +579,13 @@ VINTF lookups. The card denial and allocator exit did not recur before
 the 450 s observation limit. The first netd process timed out waiting
 for iptables and Zygote restarted. No displayed frame was verified.
 
+Run `python3 -B polaroid/check_graphics_boot.py CONSOLE_LOG` against
+one complete observation from image_boot.py with VKMS built in. It
+matches the first service PIDs to UID 1000 and the two SELinux domains
+reported by servicemanager. A denial or a graphics service exit later in
+that log fails the check. A pass cannot establish ongoing availability,
+successful Binder registration, display composition or boot completion.
+
 ### ARM software rendering and scanout in QEMU
 
 Keep the normal Lima build in MESA_OUT. For the VM only, choose a fresh
