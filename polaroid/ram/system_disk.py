@@ -259,6 +259,21 @@ def build_fuse(system, aosp):
     compile_probe(system, aosp, "mid4x10-fuse-client", "fuse_client.c")
 
 
+def enable_accounting(system, aosp):
+    clang = aosp / "prebuilts/clang/host/linux-x86/clang-r584948"
+    compile_probe(system, aosp, "mid4x10-accounting", "accounting_probe.cpp", [
+        "-std=c++20", "-nostdinc++", "-fno-exceptions", "-fno-rtti",
+        "-I", clang / "android_libc++/platform/arm/include/c++/v1",
+        "-I", clang / "include/c++/v1",
+        "-I", aosp / "system/unwinding/libunwindstack/include",
+        system / "lib/libunwindstack.so", system / "lib/libc++.so"])
+    rc = system / "etc/init/hw/init.rc"
+    rc.write_text(rc.read_text() + """
+on early-boot
+    exec u:r:shell:s0 shell shell -- /system/bin/mid4x10-accounting
+""")
+
+
 def enable_sqlite(system, aosp, obj):
     from ram.mesa_files import dependencies
     # The checkout's old prebuilt i18n APEX lacks ucol_setStrength_android.
@@ -313,13 +328,17 @@ on early-boot
 """)
 
 
-def verify_sqlite(log):
-    service = rb"exec [0-9]+ \(/system/bin/sqlite/lock-test\)"
+def verify_shell_probe(log, name):
+    service = rb"exec [0-9]+ \(/system/bin/" + re.escape(name.encode()) + rb"\)"
     start = re.search(rb"SVC_EXEC service '(" + service + rb")' pid ([0-9]+) "
                       rb"\(uid 2000 gid 2000[+]0 context u:r:shell:s0\)", log)
     if not start or (b"Service '" + start[1] + b"' (pid " + start[2] +
                      b") exited with status 0 ") not in log[start.end():]:
-        raise ValueError("SQLite WAL or flock probe failed")
+        raise ValueError(f"Shell probe failed: {name}")
+
+
+def verify_sqlite(log):
+    verify_shell_probe(log, "sqlite/lock-test")
 
 
 def enable_fuse(root, aosp, quota):
@@ -544,7 +563,8 @@ def verify_reload(log, touch):
 
 
 def make_disk(tmp, product, policy, aosp, *, zram=False, sd=False, usb=False, services=None, sensors=None,
-              stream=False, touch=False, reload_modules=None, fuse=False, quota=False, art=None, apex_mounts=False, sqlite=None):
+              stream=False, touch=False, reload_modules=None, fuse=False, quota=False, art=None, apex_mounts=False,
+              sqlite=None, accounting=False):
     root = tmp / "root"
     root.mkdir()
     populate(root, product, policy, aosp, zram=zram, sd=sd)
@@ -584,6 +604,8 @@ on late-fs
     if art:
         from ram.art_smoke import enable_sd
         enable_sd(root, aosp, *art, mounted=apex_mounts)
+    if accounting:
+        enable_accounting(root / "system", aosp)
     if sqlite:
         enable_sqlite(root / "system", aosp, sqlite)
     disk = tmp / "system.raw"
@@ -598,6 +620,8 @@ on late-fs
                 r"u:object_r:[a-zA-Z0-9_]+:s0", label):
             raise ValueError(f"Invalid image entry {path} {label}")
         if (art and path == "/system/bin/dalvikvm32") or (sqlite and path == "/system/bin/sqlite/lock-test"):
+            label = "u:object_r:shell_exec:s0"
+        if accounting and path == "/system/bin/mid4x10-accounting":
             label = "u:object_r:shell_exec:s0"
         # Run the test-only probes in the existing toolbox domain.
         if zram and path in ("/system/bin/mid4x10-swap-test", "/system/bin/mid4x10-usb-test"):

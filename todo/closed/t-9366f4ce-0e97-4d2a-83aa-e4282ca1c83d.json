@@ -1,0 +1,19 @@
+{
+  "tadu": 2,
+  "id": "t-9366f4ce-0e97-4d2a-83aa-e4282ca1c83d",
+  "title": "Enable kernel hardening and Android process accounting on the full Polaroid profile",
+  "state": "done",
+  "category": "general",
+  "type": "task",
+  "priority": "high",
+  "created": "2026-12-19",
+  "started": "2026-12-19",
+  "assignees": [
+    "agent:codex"
+  ],
+  "closed": "2026-12-19",
+  "result": "Enable kernel hardening and Android process accounting on the full Polaroid profile",
+  "evidence": [
+    "Verified embedded config against final --usb profile and checked basic profile. Old kernel failed libunwindstack self-read at exit 37. Two enforcing 1 GiB ARM32 SD boots passed memory, schedstat and I/O checks plus ART, SQLite and sensor streaming. 147 tests passed."
+  ]
+}

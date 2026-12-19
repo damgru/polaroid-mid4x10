@@ -18,6 +18,22 @@ from test_ram_abi import files
 
 
 class SdCardTest(unittest.TestCase):
+    def test_shell_probe_matches_identity_and_completion(self):
+        name = "mid4x10-accounting"
+        start = (b"SVC_EXEC service 'exec 5 (/system/bin/mid4x10-accounting)' pid 123 "
+                 b"(uid 2000 gid 2000+0 context u:r:shell:s0) started\n")
+        end = (b"Service 'exec 5 (/system/bin/mid4x10-accounting)' (pid 123) "
+               b"exited with status 0 waiting\n")
+        system_disk.verify_shell_probe(start + end, name)
+        for log in (end + start, start + end.replace(b"123", b"124"),
+                    start + end.replace(b"exec 5", b"exec 6"),
+                    start + end.replace(b"status 0", b"status 37"),
+                    start.replace(b"uid 2000", b"uid 0") + end,
+                    start.replace(b"shell", b"init") + end,
+                    (start + end).replace(name.encode(), b"sqlite/lock-test")):
+            with self.subTest(log=log), self.assertRaises(ValueError):
+                system_disk.verify_shell_probe(log, name)
+
     def test_full_ram_log_checks(self):
         log = (b"OF: reserved mem: 0x7dc00000..0x7fbfffff (32768 KiB) nomap non-reusable boot-logo@7dc00000\n"
                b"Memory: 958960K/1048576K available (61524K reserved, 24576K cma-reserved, 204800K highmem)\n")

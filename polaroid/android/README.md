@@ -1460,3 +1460,31 @@ four virtual Cortex-A7 cores at 1 GiB, with SELinux enforcing, 4 GiB
 external data, FUSE, quotas, mounted runtime payloads, ART and the
 Sensors service. The packed diagnostic image occupied 10158080 of
 12582912 bytes. This does not test the original eMMC.
+
+### ARM32 kernel protections and process counters
+
+Rebuild the SD profile with `build-sd.sh --usb` and add `--accounting`
+to the `sd_boot.py --art ROOT D8_JAR` test above. The SD kernel enables
+strict kernel page permissions, guarded stacks, strong stack protection,
+fortified copies, hardened usercopy and randomized, hardened slab free
+lists. Module builds also require strict module page permissions. Check
+the actual image with the Linux source tree's `scripts/extract-ikconfig`
+and compare the result with the build directory's `.config`.
+
+The QEMU-only test runs in the shell domain as UID 2000. It uses
+Android 17 libunwindstack to copy an unaligned 8 KiB buffer across three
+pages of its own address space. The previous kernel lacked
+`CROSS_MEMORY_ATTACH` and failed at ReadFully in this test. The next
+checks compare wchar, syscw and write_bytes in /proc/self/io across
+a synchronized ext4 write and parse all three fields of
+/proc/self/schedstat. ProcessCpuTracker.getCpuDelayTimeForPid reads
+the second field, which may legitimately be zero. CPU runtime and
+schedule count must both be positive. The host checks the same init
+service and PID from start through successful exit.
+
+Both enforcing boots passed on four virtual Cortex-A7 cores at 1 GiB
+with ART, mounted APEX payloads, SQLite WAL recovery, FUSE, quotas,
+firmware reload and sensor streaming. The packed diagnostic image
+occupied 10354688 of 12582912 bytes. This checks local memory access
+and kernel counters. Full crash reporting and physical boot remain
+untested.

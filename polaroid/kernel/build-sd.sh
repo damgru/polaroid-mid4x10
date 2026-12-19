@@ -48,6 +48,7 @@ targets=(zImage)
 cpp=()
 if $graphics; then
     cat "$here"/{display,lima}.config >> "$out/sd.config"
+    echo CONFIG_STRICT_MODULE_RWX=y >> "$out/sd.config"
     targets+=(modules)
     cpp+=(-DMID4X10_GRAPHICS)
 fi

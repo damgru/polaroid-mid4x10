@@ -178,6 +178,7 @@ def pack_card(args, tmp, system, modules):
 
 
 def boot(args, tmp):
+    require(not args.accounting or args.art, "--accounting needs --art")
     require(not args.sqlite or args.art, "--sqlite needs --art")
     require(not args.apex_mounts or args.art, "--apex-mounts needs --art")
     require(not args.quota or args.fuse, "--quota needs --fuse")
@@ -187,7 +188,7 @@ def boot(args, tmp):
                                         radio=args.radio_firmware, check_radio=bool(args.radio_firmware))
     system = system_disk.make_disk(tmp, args.product, args.policy, args.aosp, sd=True, zram=True,
                                    usb=args.usb, sqlite=args.sqlite, art=args.art, apex_mounts=args.apex_mounts,
-                                   fuse=args.fuse, quota=args.quota,
+                                   fuse=args.fuse, quota=args.quota, accounting=args.accounting,
                                    services=args.servicemanager, sensors=args.sensor_hal,
                                    stream=args.sensor_stream, touch=bool(args.touch),
                                    reload_modules=modules if args.vendor_reload else None)
@@ -229,6 +230,9 @@ def verify_boot(args, log):
         if args.apex_mounts:
             print("Java checked three read-only APEX mounts, linker, Bionic, ICU and Warsaw time offsets")
         print("Android init ran ARM32 ART as shell and verified Java data on SD")
+    if args.accounting:
+        system_disk.verify_shell_probe(log, "mid4x10-accounting")
+        print("ARM libunwindstack self-read, ext4 write accounting and schedstat passed")
     if args.sqlite:
         system_disk.verify_sqlite(log)
         print("SQLite WAL reader isolation, writer exclusion and flock passed")
@@ -274,6 +278,7 @@ if __name__ == "__main__":
     parser.add_argument("--sensor-stream", action="store_true", help="load QEMU input module and check FMQ")
     parser.add_argument("--sensor-hal", type=Path, help="directory produced by build_sensor_probe.py")
     parser.add_argument("--servicemanager", type=Path, help="product tree with platform servicemanager")
+    parser.add_argument("--accounting", action="store_true", help="check unwinding and process stats with --art")
     parser.add_argument("--sqlite", type=Path, help="Soong .intermediates directory with ARM SQLite and ICU")
     parser.add_argument("--apex-mounts", action="store_true", help="mount ARM runtime, i18n and tzdata for ART")
     parser.add_argument("--art", nargs=2, type=Path, metavar=("ROOT", "D8_JAR"))
