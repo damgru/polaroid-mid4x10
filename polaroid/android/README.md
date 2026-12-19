@@ -842,7 +842,22 @@ SurfaceControl.getGPUContextPriority during SystemUIApplicationImpl.onCreate.
 The matching SurfaceFlinger Binder thread was waiting for the threaded
 RenderEngine. Its render worker was inside Mesa softpipe get_texel_2d_no_border
 (sp_tex_sample.c) according to the matching unstripped library.
-This snapshot establishes the wait chain, not the duration of a shader job.
+An independent boot showed the same synchronous transaction blocked
+in the same call chain, with RenderEngine sampled in exec_vector_binary
+(tgsi_exec.c). In the texture sampler case the outgoing Binder transaction
+was already 643 seconds old. These samples do not establish which render
+job caused the delay.
+
+Use a single private SystemUI ANR trace. The checker pairs outgoing and
+incoming Binder transactions and validates the three thread stacks.
+The optional unstripped library must match the ARM Build ID. Only the two
+observed symbol and source combinations are recognized. An inconclusive
+result does not rule out a similar wait.
+
+```sh
+python3 -B polaroid/check_anr.py "$TRACE" --mesa "$MESA_VM_BUILD/mesa/src/gallium/targets/dri/libgallium_dri.so"
+```
+
 Compare a VM with service.sf.prime_shader_cache=0 (as in Cuttlefish
 shared/graphics/device_vendor.mk) against normal eager priming. Check for
 SystemUI startup completion, animation exit, user unlock and launcher focus
