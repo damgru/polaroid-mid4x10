@@ -66,6 +66,34 @@ DTB is still unknown. A USB
 console failure may leave no output. Keep the stock firmware and a
 verified rollback route available. The private image is not an installer.
 
+### Stock unlock risk assessment
+
+A read-only check after the host restart confirmed an authorized ADB
+shell on the stock OS. The properties ro.oem_unlock_supported,
+ro.boot.flash.locked, ro.boot.verifiedbootstate and ro.frp.pst returned
+empty values. These provide no evidence of unlock eligibility on 5.1.1.
+Use the earlier Fastboot lock query as the observed state. In the
+[reference implementation](https://github.com/rockchip-linux/u-boot/blob/1ab854d6bb36a46c10ef93f36a8040145faceb25/common/cmd_fastboot.c#L834-L843)
+secure is simply the inverse of unlocked. These flags alone cannot
+establish hardware fuse state or SD image acceptance.
+
+The verified private U-Boot payload contains messages for pending OEM
+unlock confirmation, failed userdata erasure and recovery wipe. Strings
+alone cannot confirm which paths are reachable. The related Rockchip
+[confirmation handler](https://github.com/rockchip-linux/u-boot/blob/1ab854d6bb36a46c10ef93f36a8040145faceb25/common/cmd_fastboot.c#L1237-L1267)
+attempts to erase userdata before changing the lock flag, then requests
+a [second wipe in recovery](https://github.com/rockchip-linux/u-boot/blob/1ab854d6bb36a46c10ef93f36a8040145faceb25/board/rockchip/common/rkboot/fastboot.c#L342-L360).
+The [Android unlock specification](https://source.android.com/docs/core/architecture/bootloader/locking_unlocking)
+also calls for a reset. Exact OEM behavior on this 2015 build remains
+unconfirmed. Treat the operation as destructive even if it reports failure.
+
+With known eMMC write faults, partial erasure could leave the device
+locked and unable to start. Preserve the current boot path. Reassess
+before attempting an unlock only with a verified restore route, matching
+firmware, a reliable writable medium and evidence that the planned boot
+path requires it. The offline SD selection test stops before image
+authorization and cannot settle that question. No unlock request was sent.
+
 ## Observing a future temporary boot
 
 A related [Rockchip fastboot handler](https://github.com/rockchip-linux/u-boot/blob/1ab854d6bb36a46c10ef93f36a8040145faceb25/common/cmd_fastboot.c#L1322-L1362)
