@@ -104,6 +104,22 @@ class AudioBootTest(unittest.TestCase):
 12-19 10:02:24 1003 445 445 I MID4X10Audio: PASS ALSA 0,1 stereo 1100/1700 Hz consecutive=20 gaps=0
 """
         check_stereo(console, log, sustained=True, reject_drops=True)
+        receiver = b"12-19 10:02:24 1003 445 445 I MID4X10Audio: "
+        packets = [receiver + b"packet id=%d frame=%d\n" % (i, 60001 + i * 441) for i in range(100)]
+        stats = receiver + b"sequence unique=100 missing=0 repeats=0 ring4096=0 jumps=0 spacing=0\n"
+        marker = receiver + b"capture matched="
+        indexed = log.replace(marker, b"".join(packets) + stats + marker)
+        check_stereo(console, indexed, indexed=True)
+        for bad in (log, indexed.replace(packets[2], b""), indexed.replace(packets[3], packets[4]),
+                    indexed.replace(b"frame=60001", b"frame=60002"), indexed.replace(b"unique=100", b"unique=99"),
+                    indexed.replace(b"445 445 I MID4X10Audio: packet", b"445 444 I MID4X10Audio: packet")):
+            with self.assertRaises(ValueError):
+                check_stereo(console, bad, indexed=True)
+        repeat = receiver + b"packet id=99 frame=%d\n" % (60001 + 99 * 441 + 4096)
+        repeated = indexed.replace(stats, repeat + stats.replace(b"=0 ring4096=0 jumps=0 spacing=0",
+                                                                 b"=1 ring4096=1 jumps=1 spacing=1"))
+        with self.assertRaisesRegex(ValueError, "repeats=1 ring4096=1"):
+            check_stereo(console, repeated, indexed=True)
         excess = log.replace(b"matched=80 span=110", b"matched=133 span=180").replace(
             b"consecutive=20", b"consecutive=27")
         with self.assertRaisesRegex(ValueError, "133 matching blocks for 100 sent"):

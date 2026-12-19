@@ -113,7 +113,34 @@ def _check_streams(console, logcat, *, loopback):
     return hal
 
 
-def check_stereo(console, logcat, *, reject_drops=False, sustained=False):
+def check_sequence(logcat, capture):
+    """Use only the receiver main thread and independently count tagged blocks."""
+    packets = re.findall(capture + rb"packet id=(\d+) frame=(\d+)\r?$", logcat, re.MULTILINE)
+    entries = [(int(tag), int(frame)) for tag, frame in packets]
+    require(entries and all(0 <= tag < 100 and frame > 0 for tag, frame in entries),
+            "missing or invalid indexed audio packets")
+    last = {}
+    repeats = ring = jumps = spacing = 0
+    for index, (tag, frame) in enumerate(entries):
+        if tag in last:
+            repeats += 1
+            ring += frame - last[tag] == 4096
+        last[tag] = frame
+        if index:
+            previous, start = entries[index - 1]
+            require(frame > start, "non-increasing packet positions")
+            jumps += tag != previous + 1
+            spacing += frame - start != 441
+    stats = (len(last), 100 - len(last), repeats, ring, jumps, spacing)
+    summaries = re.findall(capture + rb"sequence unique=(\d+) missing=(\d+) repeats=(\d+) "
+                           rb"ring4096=(\d+) jumps=(\d+) spacing=(\d+)\r?$", logcat, re.MULTILINE)
+    require(len(summaries) == 1 and tuple(map(int, summaries[0])) == stats,
+            "incomplete or inconsistent sequence summary")
+    require(stats == (100, 0, 0, 0, 0, 0),
+            "indexed audio: unique=%d missing=%d repeats=%d ring4096=%d jumps=%d spacing=%d" % stats)
+
+
+def check_stereo(console, logcat, *, reject_drops=False, sustained=False, indexed=False):
     """Match independent AudioTrack and ALSA probes on the same loopback boot."""
     hal = _check_streams(console, logcat, loopback=True)
     pids = set()
@@ -153,9 +180,13 @@ def check_stereo(console, logcat, *, reject_drops=False, sustained=False):
     written = offset
     # Older captures closed after the first five blocks. Keep those usable
     # for signal detection but require the extended receiver for duration.
+    if indexed:
+        sustained = reject_drops = True
     if sustained:
         require(exits[b"play"] < exits[b"test"], "receiver exited before player")
         summary = event(capture, rb"capture matched=(\d+) span=(\d+) tail=1000")
+        if indexed:
+            check_sequence(logcat[start:summary.start()], capture)
         matched, span = map(int, summary.groups())
     else:
         offset = start
@@ -206,6 +237,8 @@ if __name__ == "__main__":
     stereo.add_argument("--reject-drops", action="store_true",
                         help="fail on logged HAL transfer loss during the probe")
     stereo.add_argument("--sustained", action="store_true", help="require extended capture and 800 ms of tone")
+    stereo.add_argument("--indexed", action="store_true",
+                        help="require 100 sequential blocks, sustained tones and no reported drops")
     stereo.add_argument("console", type=Path)
     stereo.add_argument("logs", nargs="+", type=Path, help="logcat files from one guest, oldest first")
     args = parser.parse_args()
@@ -213,7 +246,7 @@ if __name__ == "__main__":
         boot_clip(args.output)
     elif args.action == "stereo":
         check_stereo(read_local(args.console, 64 << 20), b"\n".join(read_local(p, 8 << 20) for p in args.logs),
-                     reject_drops=args.reject_drops, sustained=args.sustained)
+                     reject_drops=args.reject_drops, sustained=args.sustained, indexed=args.indexed)
         print("Stereo signal verified on the virtual ALSA card. Physical playback untested.")
     else:
         console = read_local(args.console, 64 << 20)

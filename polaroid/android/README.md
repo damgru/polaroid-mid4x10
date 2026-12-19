@@ -1261,6 +1261,29 @@ duration check rejected this run. Identical tones cannot distinguish
 repeated samples from false matches. Use sequence markers before drawing
 conclusions about individual lost or duplicated blocks.
 
+A second run with the partial-write retry patch reported 141 matches
+over 152 blocks, including 38 consecutive hits. The HAL reported an ALSA
+write error (-5) and dropped 4096 frames. Both probe processes exited
+successfully, but the strict stereo test failed.
+
+For a new disposable guest, build *both* endpoints with the optional
+sequence markers. Use the same rc and labels. Keep the existing default
+build for comparisons with the original tone pattern.
+
+```sh
+python3 -B polaroid/android/build_audio_loopback.py --indexed "$AOSP" "$PRODUCT" "$OUT"
+python3 -B polaroid/check_audio_boot.py stereo --indexed "$CONSOLE" "$OLDER_LOGCAT" "$LATEST_LOGCAT"
+```
+
+Each 441-frame block carries a seven-bit ID and its inverse over the
+two tone channels. The receiver checks the whole block and searches
+across ALSA read boundaries. The checker requires IDs 0 through 99
+exactly once in order, 441 frames apart, a consistent summary, sustained
+tones and no logged transfer loss. It counts repeats separated by 4096
+frames to help identify possible ring-buffer reuse. The host test covers
+all 441 alignments, a missing block, a simulated 4096-frame repeat and
+unmarked tones. No captured PCM is written to the log.
+
 For the second arm of that experiment, apply mid4x10-audio-sink.patch
 with the same --unidiff-zero procedure after mid4x10-audio-transfer.patch.
 Rebuild the entire VM audio implementation and APEX together because a

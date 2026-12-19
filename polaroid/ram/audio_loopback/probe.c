@@ -12,7 +12,7 @@ typedef struct AServiceManager_NotificationRegistration AServiceManager_Notifica
 #include <unistd.h>
 #include <sound/asound.h>
 #include <tinyalsa/asoundlib.h>
-#include "tone.h"
+#include "sequence.h"
 #define LOG(...) __android_log_print(ANDROID_LOG_INFO, "MID4X10Audio", __VA_ARGS__)
 #define CHECK(x)                                                                                   \
     do {                                                                                           \
@@ -67,8 +67,17 @@ int main(int argc, char **argv)
     CHECK(AAudioStream_requestStart(stream) == AAUDIO_OK);
     LOG("writing AudioTrack 44100 Hz stereo");
     int total = 0;
-    while (total < 100 * BLOCK_FRAMES) {
-        int count = AAudioStream_write(stream, pattern[total % BLOCK_FRAMES],
+#ifdef INDEXED_AUDIO
+    Frame block[BLOCK_FRAMES];
+#else
+    Frame *block = pattern;
+#endif
+    while (total < PACKETS * BLOCK_FRAMES) {
+#ifdef INDEXED_AUDIO
+        if (total % BLOCK_FRAMES == 0)
+            encode(block, total / BLOCK_FRAMES);
+#endif
+        int count = AAudioStream_write(stream, block + total % BLOCK_FRAMES,
                                        BLOCK_FRAMES - total % BLOCK_FRAMES, 5000000000LL);
         if (count <= 0)
             LOG("write failure %d after %d", count, total);
@@ -94,6 +103,9 @@ int main(void)
     prepare_tones();
     // snd-aloop connects playback on device 0 to capture on device 1.
     struct detector d = {0};
+#ifdef INDEXED_AUDIO
+    struct sequence seq = {0};
+#endif
     int16_t samples[BLOCK_FRAMES][2];
     for (int attempt = 1; attempt <= 40 && d.blocks < 18000; ++attempt) {
         if (attempt > 1)
@@ -123,16 +135,28 @@ int main(void)
             if (rc < 0 || x.result != BLOCK_FRAMES) {
                 int err = rc < 0 ? errno : 0;
                 observe(&d, 0, 0);
+#ifdef INDEXED_AUDIO
+                memset(seq.window, 0, sizeof seq.window);
+#endif
                 LOG("ALSA read attempt=%d blocks=%d rc=%d result=%ld errno=%d %s",
                     attempt, d.blocks, rc, (long)x.result, err, strerror(err));
                 break;
             }
+#ifdef INDEXED_AUDIO
+            scan(&seq, samples);
+#endif
             int matched = matches_tones(samples);
             if (!d.blocks) {
                 CHECK(!matched);
                 LOG("ALSA 0,1 ready");
             }
             if (observe(&d, 1, matched)) {
+#ifdef INDEXED_AUDIO
+                for (int i = 0; i < seq.unique + seq.repeated && i < 256; i++)
+                    LOG("packet id=%d frame=%d", seq.ids[i], seq.positions[i]);
+                LOG("sequence unique=%d missing=%d repeats=%d ring4096=%d jumps=%d spacing=%d",
+                    seq.unique, PACKETS - seq.unique, seq.repeated, seq.ring, seq.jumps, seq.spacing);
+#endif
                 LOG("capture matched=%d span=%d tail=%d", d.matched, d.last - d.first + 1, d.tail);
                 LOG("PASS ALSA 0,1 stereo 1100/1700 Hz consecutive=%d gaps=%d", d.best, d.gaps);
                 pcm_close(in);

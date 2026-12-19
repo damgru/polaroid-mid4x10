@@ -13,14 +13,14 @@ NAME = "mid4x10-audio-test"
 
 def host_tests():
     with tempfile.TemporaryDirectory() as directory:
-        for name in ("tone_test", "gate_test", "capture_test"):
+        for name in ("tone_test", "gate_test", "capture_test", "sequence_test"):
             binary = Path(directory) / name
             subprocess.run(["cc", "-std=c11", "-Wall", "-Wextra", "-Werror",
                             SOURCE / (name + ".c"), "-lm", "-o", binary], check=True)
             subprocess.run([binary], check=True)
 
 
-def build(aosp, product, out):
+def build(aosp, product, out, *, indexed=False):
     if any(out.is_relative_to(tree) for tree in (SOURCE.parents[2], aosp, product.parents[2])):
         raise ValueError("Choose a new directory outside the sources and product output")
     out.mkdir()
@@ -44,6 +44,8 @@ def build(aosp, product, out):
                     crt("crtbegin_dynamic"), SOURCE / "probe.c",
                     *[product / "system/lib" / (lib + ".so") for lib in libs],
                     crt("crtend_android")]
+    if indexed:
+        flags.append("-DINDEXED_AUDIO")
     subprocess.run([*flags, "-o", out / NAME], check=True)
     subprocess.run([*flags, "-DPLAYBACK", "-o", out / "mid4x10-audio-play"], check=True)
     shutil.copyfile(SOURCE / (NAME + ".rc"), out / (NAME + ".rc"))
@@ -52,6 +54,7 @@ def build(aosp, product, out):
 if __name__ == "__main__":
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--host-only", action="store_true", help="run native tests without an AOSP checkout")
+    parser.add_argument("--indexed", action="store_true", help="encode and measure 100 numbered stereo blocks")
     for key in ("aosp", "product", "out"):
         parser.add_argument(key, type=Path, nargs="?")
     args = parser.parse_args()
@@ -60,4 +63,4 @@ if __name__ == "__main__":
         parser.error("provide either --host-only or AOSP PRODUCT OUT")
     host_tests()
     if not args.host_only:
-        build(*(path.resolve() for path in paths))
+        build(*(path.resolve() for path in paths), indexed=args.indexed)
