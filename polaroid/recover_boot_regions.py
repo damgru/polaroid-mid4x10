@@ -57,15 +57,19 @@ def check_layout(param):
     require(len(tables) == 1, "expected one partition table")
     parts = tables[0].partition(b":")[2].split(b",")
     require(len(parts) == len(NAMES), "wrong partition count")
+    extents = {}
     for i, (name, part) in enumerate(zip(NAMES, parts)):
         match = re.fullmatch(rb"(0x[0-9a-fA-F]+|-)@(0x[0-9a-fA-F]+)\(([a-z0-9_]+)\)", part)
         require(match and match[3] == name, "wrong partition order")
-        require(int(match[2], 16) + FW_BASE == STARTS[i], "partition start mismatch")
+        start = int(match[2], 16) + FW_BASE
+        require(start == STARTS[i], "partition start mismatch")
         if name == b"userdata":
             require(match[1] == b"-", "userdata must occupy the remainder")
         else:
             require(match[1] != b"-" and int(match[1], 16) == STARTS[i+1] - STARTS[i],
                     "partition size mismatch")
+        extents[name] = (start * BLOCK, None if match[1] == b"-" else int(match[1], 16) * BLOCK)
+    return extents
 
 
 def check_prefix(prefix, parameter):

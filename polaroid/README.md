@@ -205,7 +205,9 @@ the captured ID block mode would select the update path. The reference
 [boot selection](https://github.com/rockchip-linux/u-boot/blob/1ab854d6bb36a46c10ef93f36a8040145faceb25/board/rockchip/common/rkboot/fastboot.c#L167-L177)
 then routes normal startup to recovery. This source is a comparison
 point, not a confirmed match to the 2015 tablet binary. The disposable
-GPT test card uses different offsets and QEMU supplies its kernel.
+GPT test card defaults to compact offsets. The optional
+[stock layout test](android/README.md#stock-layout-test) matches boot and
+system to the active table. QEMU still supplies the extracted kernel.
 Physical SD boot and stock loader media priority remain unverified.
 
 ### Recovering two stock apps on the host

@@ -1,0 +1,19 @@
+{
+  "tadu": 2,
+  "id": "t-64417785-ef12-419c-86e4-19922c33db70",
+  "title": "Align virtual GPT boot and system extents with the active Polaroid parameter map and verify automatic SD discovery",
+  "state": "done",
+  "category": "general",
+  "type": "task",
+  "priority": "high",
+  "created": "2026-12-19",
+  "started": "2026-12-19",
+  "assignees": [
+    "agent:codex"
+  ],
+  "closed": "2026-12-19",
+  "result": "Align virtual GPT boot and system extents with the active Polaroid parameter map and verify automatic SD discovery",
+  "evidence": [
+    "111 tests passed. Both compact GPT and 4 GiB SDHC using the active PARM passed Android 17 ARM QEMU root switch, coldboot, zram, data persistence and write isolation at 512 MiB. No physical SD boot."
+  ]
+}

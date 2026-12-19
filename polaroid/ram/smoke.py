@@ -3,7 +3,6 @@
 import argparse
 from pathlib import Path
 import re
-import shutil
 import subprocess
 import tempfile
 
@@ -29,7 +28,8 @@ def run_guest(kernel, payload, memory, cmdline="rdinit=/init", *, system_disk=No
             backend = system_disk
             if inspect_card:
                 backend = Path(tmp) / "guest.raw"
-                shutil.copyfile(system_disk, backend)
+                subprocess.run(["cp", "--sparse=always", "--reflink=auto", "--",
+                                system_disk, backend], check=True)
             filename = str(backend.resolve()).replace(",", ",,")
             if sd:
                 # SDHCI requires a writable backend. Only a disposable copy may retain writes.

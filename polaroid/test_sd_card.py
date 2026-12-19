@@ -2,6 +2,7 @@
 import os
 from pathlib import Path
 import shutil
+import struct
 import subprocess
 import tempfile
 import unittest
@@ -10,11 +11,56 @@ from uuid import UUID, uuid4
 from check_radio import cells
 from check_stock import BOOT
 from ram import sd_card, system_disk
-from sd_boot import board_tree
+from recover_boot_regions import rockchip_crc
+from sd_boot import board_tree, parameter_slots, stock_layout, verify_parameters
+from test_recover_boot_regions import layout
 from test_ram_abi import files
 
 
 class SdCardTest(unittest.TestCase):
+    def test_parameter_validation(self):
+        def record(data):
+            return (struct.pack("<4sI", b"PARM", len(data)) + data +
+                    struct.pack("<I", rockchip_crc(data))).ljust(4096, b"\0")
+
+        valid = record(layout())
+        for bad in (valid[:-1], valid[:8] + b"!" + valid[9:],
+                    record(layout().replace(b"@0x14000(boot)", b"@0x14001(boot)"))):
+            with self.assertRaises(ValueError):
+                stock_layout(bad)
+        with tempfile.TemporaryFile() as disk:
+            for offset in parameter_slots():
+                disk.seek(offset)
+                disk.write(valid)
+            self.assertEqual(len(parameter_slots()), 8)
+            self.assertEqual(verify_parameters(disk, valid), sd_card.Layout(
+                44 << 20, BOOT, 300 << 20, 2 << 30, 2412 << 20))
+            disk.seek(parameter_slots()[-1])
+            disk.write(b"!")
+            with self.assertRaisesRegex(ValueError, "readback"):
+                verify_parameters(disk, valid)
+            disk.seek(64 * sd_card.SECTOR)
+            disk.write(b"!")
+            with self.assertRaisesRegex(ValueError, "loader"):
+                verify_parameters(disk, valid)
+
+    @unittest.skipUnless(shutil.which("sfdisk"), "requires sfdisk")
+    def test_sparse_card(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            source = Path(tmp) / "system.raw"
+            source.write_bytes(b"test" * 1024)
+            with self.assertRaisesRegex(ValueError, "overlapping"):
+                sd_card.make_card(tmp, source, layout=sd_card.Layout(
+                    44 << 20, BOOT, 300 << 20, 2 << 30, 2300 << 20))
+            card, _ = sd_card.make_card(tmp, source, layout=sd_card.Layout(
+                44 << 20, BOOT, 300 << 20, 2 << 30, 2412 << 20))
+            self.assertEqual(card.stat().st_size, 4 << 30)
+            with card.open("rb") as disk:
+                disk.seek(300 << 20)
+                self.assertEqual(disk.read(4096), source.read_bytes())
+            with self.assertRaisesRegex(ValueError, "length"):
+                sd_card.verify_writes(card, source)
+
     def test_requires_named_partition_and_read_only_mount(self):
         parts = dict(files(system_disk.first_stage(b"init", sd=True)))
         self.assertNotIn("fstab.virt", parts)

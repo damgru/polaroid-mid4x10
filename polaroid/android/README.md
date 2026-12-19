@@ -268,6 +268,26 @@ file and runs its kernel and ramdisk with the board memory and CPU
 limits (512 MiB and one active core). Both tests exercised zram and
 checked 8 MiB of swapped data under enforcing SELinux.
 
+### Stock layout test
+
+Append `--stock-layout "$PRIVATE/param2.bin"` to the second command.
+Use the active 4096-byte PARM record from the private capture. The
+older table in backup fails validation. GNU cp preserves holes when
+making the writable guest copy of the temporary 4 GiB SDHC image.
+
+The test checks the Rockchip CRC and physical offsets, then compares
+the GPT readback with the decoded extents. Boot occupies 12 MiB at
+44 MiB and system reserves 2 GiB at 300 MiB for the small test
+filesystem. At 2412 MiB only the start matches userdata. The 32 MiB
+test volume stays isolated. All eight PARM copies must match and the
+loader area from sector 64 to 8191 must remain blank. The host reads
+the boot slot using the on-card record before launching QEMU.
+
+The ARM guest passed first-stage discovery, root switch, coldboot,
+zram and the data checks below. This tests early Android init with a
+minimal system. It does not exercise BootROM, U-Boot or the RK3126 SD
+controller. Never use this synthetic layout as a flash image.
+
 ### Writable test data
 
 The board fstab is shared between the legacy test ramdisk and

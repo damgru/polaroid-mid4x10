@@ -8,8 +8,32 @@ import tempfile
 
 from check_stock import BOOT, PAGE, RECOVERY, align, check_board, read_local, require
 from pack_probe import RESOURCE, pack, reproduce
+from recover_boot_regions import FW_BASE, STARTS, check_layout, checked_payload
 from ram import sd_card, system_disk
 from ram.smoke import run_guest
+
+
+def stock_layout(record):
+    require(len(record) == 4096, "expected one complete parameter record")
+    extents = check_layout(checked_payload(record, b"PARM"))
+    layout = sd_card.Layout(*extents[b"boot"], *extents[b"system"], extents[b"userdata"][0])
+    require(layout.boot_size == BOOT, "wrong boot slot size")
+    return layout
+
+
+def parameter_slots():
+    return range(FW_BASE * sd_card.SECTOR, STARTS[0] * sd_card.SECTOR, 1024 * sd_card.SECTOR)
+
+
+def verify_parameters(disk, record):
+    disk.seek(64 * sd_card.SECTOR)
+    length = (FW_BASE - 64) * sd_card.SECTOR
+    require(disk.read(length) == bytes(length), "unexpected loader in reserved area")
+    for offset in parameter_slots():
+        disk.seek(offset)
+        copy = disk.read(4096)
+        require(copy == record, "parameter readback mismatch")
+    return stock_layout(copy)
 
 
 def board_tree(source, path, boot_uuid):
@@ -30,6 +54,9 @@ def board_tree(source, path, boot_uuid):
         for node in ("/radio-gpio", "/wlan-pwrseq", "/i2c@20072000", "/i2c@20072000/pmic@34",
                      "/serial@20064000/bluetooth"):
             require(prop(node, "status") == "disabled", "unverified radio path enabled")
+    if "power-monitor" in children:
+        for node in ("/power-monitor", "/i2c@20072000/rtc@51"):
+            require(prop(node, "status") == "disabled", "unverified power path enabled")
     if "codec@20030000" in children or "sound" in children:
         for node in ("/sound", "/codec@20030000", "/i2s@10200000", "/i2s@10220000"):
             require(prop(node, "status") == "disabled", "unverified audio path enabled")
@@ -57,7 +84,10 @@ def boot(args, tmp):
     require(original == reproduce(read_local(args.recovery, RECOVERY), RECOVERY, stock),
             "stock kernel or resources differ")
     system = system_disk.make_disk(tmp, args.product, args.policy, args.aosp, sd=True, zram=True)
-    card, uuid = sd_card.make_card(tmp, system)
+    record = read_local(args.stock_layout, 4096) if args.stock_layout else None
+    layout = stock_layout(record) if record else None
+    card, uuid = sd_card.make_card(tmp, system, layout=layout)
+    offset = layout.boot if layout else sd_card.BOOT_START
     tree, cmdline = board_tree(args.build / "rk3126-midb147pce51-sd.dtb", tmp / "sd.dtb", uuid)
     entries = RESOURCE["read_entries"](original[1])
     resource = RESOURCE["write_image"](original[1], [("rk-kernel.dtb", tree), entries[1]])
@@ -67,9 +97,18 @@ def boot(args, tmp):
     payload = system_disk.first_stage((args.product / "ramdisk/init").read_bytes(), sd=True)
     image = pack(kernel, payload, resource, BOOT)
     with card.open("r+b") as disk:
-        disk.seek(sd_card.BOOT_START)
+        if layout:
+            for position in parameter_slots():
+                disk.seek(position)
+                disk.write(record)
+        disk.seek(offset)
         disk.write(image)
-        disk.seek(sd_card.BOOT_START)
+        if layout:
+            mapped = verify_parameters(disk, record)
+            require(mapped == layout, "GPT and legacy offsets disagree")
+            offset = mapped.boot
+            print("Verified eight PARM copies, blank loader area and stock-aligned GPT")
+        disk.seek(offset)
         slot = disk.read(BOOT)
     embedded, _ = reproduce(slot, BOOT, tree)
     start = PAGE + align(len(embedded))
@@ -89,6 +128,7 @@ def boot(args, tmp):
 
 if __name__ == "__main__":
     parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("--stock-layout", type=Path, help="local 4096-byte PARM record for SDHC test")
     for name in ("build", "product", "aosp", "policy", "stock_dtb", "boot", "recovery"):
         parser.add_argument(name, type=Path)
     with tempfile.TemporaryDirectory() as tmp:
