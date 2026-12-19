@@ -1,0 +1,9 @@
+service vendor.mid4x10-vm-hci /vendor/bin/hw/mid4x10-vm-hci
+    user bluetooth
+    group bluetooth
+    disabled
+    oneshot
+    timeout_period 210
+
+on property:init.svc.vendor.bluetooth-default=running
+    start vendor.mid4x10-vm-hci

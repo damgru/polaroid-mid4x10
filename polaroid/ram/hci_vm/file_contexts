@@ -1,0 +1,2 @@
+/dev/vhci    u:object_r:vendor_mid4x10_vhci_device:s0
+/(vendor|system/vendor)/bin/hw/mid4x10-vm-hci    u:object_r:vendor_mid4x10_hci_exec:s0

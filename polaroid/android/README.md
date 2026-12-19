@@ -1093,6 +1093,14 @@ swapped channels, mono, silence and the separate boot animation tones.
 This verifies a sample of the virtual output, not microphone recording
 or the board codec.
 
+A second run wrote the same 44,100 frames but detected no tone pair in
+18,000 complete blocks, with zero read gaps. Both runs logged skipped
+4096-frame transfers. The AOSP example HAL's primary/StreamPrimary.cpp
+sets mSkipNextTransfer when the worker falls behind its frame clock.
+This reports the frame count to the client without transferring PCM on
+the next cycle. Test a build without this emulator workaround before
+attributing the missed audio to any single cause.
+
 The product selects the vendor APEX com.android.hardware.audio and the
 AOSP effects configuration. The core AIDL v4 manifest advertises default,
 r_submix and bluetooth. Android 17 converts the XML primary module to
@@ -1221,6 +1229,25 @@ includes bluetooth.te. The socket test runs in the early Bionic test guest
 without the Android service manager or enforcing HAL domain. The product
 still needs a full boot with SELinux enforcing, service registration, BR/EDR
 pairing, BLE discovery, file transfer, HID input and A2DP playback tests.
+
+### Bluetooth HCI over Binder in QEMU
+
+Run from the fork root. Set `AOSP` to an Android 17 checkout and `PRODUCT` to its built ARMv7 mid4x10 product directory. Choose a new private `OUT` outside both trees.
+
+```sh
+python3 -B polaroid/android/build_hci_vm.py --host-only
+python3 -B -m unittest discover -s polaroid -p test_hci_vm.py
+python3 -B polaroid/android/build_hci_vm.py "$AOSP" "$PRODUCT" "$OUT"
+python3 -B polaroid/check_hci_vm.py "$CONSOLE" "$LOGCAT"
+```
+
+The host test sends HCI Reset and an ACL packet over a local packet socket. It also checks malformed lengths. The ARM build consumes the generated Bluetooth V1 NDK headers, vendor library and bionic objects from the existing product.
+
+Use only a disposable VM copy. Pass `--bluetooth-vhci` to image_boot.py for first-stage module loading. Keep the product's unmodified `android.hardware.bluetooth-service.default`, its VINTF fragment, init service and vendor libraries. Install the test client as `/vendor/bin/hw/mid4x10-vm-hci` with mode 0755, and its rc in `/vendor/etc/init`. Merge the fixture policy and file contexts when compiling the VM policy. Merge the two device rules into `/vendor/etc/ueventd.rc` without duplicating existing rules. The VM permission XML in `/vendor/etc/permissions` disables the framework Bluetooth feature so that the probe has exclusive use of the simulated controller. Keep these changes out of tablet images.
+
+Use a single console boot and its UID-bearing threadtime logcat, including the HAL start and client completion. The checker correlates both process IDs with UID 1002, SELinux domains, VINTF queries and a successful client exit. PIDs may repeat across boots, so retain the two files as a pair. It reports no raw log content.
+
+The prototype passed the remote AIDL service, HCI Reset and ACL echo checks through Linux VHCI. The standalone client exited successfully after 15 seconds. The checker rejected an early snapshot that lacked the final callback evidence. Pairing, BLE, physical RF, RTL8723BS firmware and the framework Bluetooth stack remain outside this test.
 
 ## Local Realtek inputs
 
