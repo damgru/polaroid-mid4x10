@@ -1,0 +1,19 @@
+{
+  "tadu": 2,
+  "id": "t-d88f0b4b-191e-4225-ba44-3924bb7dd1bd",
+  "title": "Rehearse private Android userdata restoration on disposable ext4 with SELinux labels",
+  "state": "done",
+  "category": "general",
+  "type": "task",
+  "priority": "high",
+  "created": "2026-12-19",
+  "started": "2026-12-19",
+  "assignees": [
+    "agent:codex"
+  ],
+  "closed": "2026-12-19",
+  "result": "Rehearse private Android userdata restoration on disposable ext4 with SELinux labels",
+  "evidence": [
+    "Two separate Cortex-A7 guests restored and compared all 833 entries on disposable ext4. Both e2fsck checks passed and wrong root label was rejected on a negative run. 155 tests passed. No tablet writes."
+  ]
+}

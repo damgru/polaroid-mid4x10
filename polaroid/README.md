@@ -515,8 +515,46 @@ python3 -B polaroid/check_userdata.py "$CAPTURES/logical/userdata-a.tar" \
 
 The copies are on one host. This is a repeatable live logical backup,
 without an atomic filesystem snapshot or a proven restore on the tablet.
-Do not erase userdata. Rehearse restoring ownership, labels, links and
-file contents to isolated ext4 before assessing any hardware restore.
+Do not erase userdata.
+
+### Rehearsing logical userdata restoration
+
+Use the trusted pair above, the Android 17 checkout and the virtual ARM
+kernel from the stock system rehearsal. The tool accepts no destination.
+Use a private temporary directory with about 512 MiB of free space.
+The guest ramdisk contains personal data and is discarded after the test.
+
+~~~sh
+python3 -B polaroid/rehearse_userdata.py "$AOSP" \
+    "$VIRT_STOCK/arch/arm/boot/zImage" "$CAPTURES"
+~~~
+
+On this host, direct tar import with mke2fs 1.47.2 left the data directory
+without its SELinux label. Instead the tool builds an ARM musl PID 1 and
+creates a fresh 256 MiB ext4 file. The first QEMU boot writes the contents
+of the first archive directly to the root of that filesystem, mounted at
+/data. The second boot uses a read-only virtio device with journal replay
+disabled. It compares all entries against the second archive. Both guests
+use a 512 MiB Cortex-A7 machine without networking. The mount forbids
+execution, setuid and device nodes. No restored code runs.
+
+The checks cover the contents of all 384 files, 352 directories, 97
+symbolic link targets, numeric owners and groups, modes, nanosecond
+modification times, SELinux labels and the binary restorecon attribute.
+The guests check stored labels before loading any Android policy. This
+tests preservation of metadata, not app access under a running framework.
+Creation and inode change times are not restored. Both unmounts and
+read-only e2fsck checks must succeed. The image is a filesystem test
+fixture with no physical partition map. Keep the two original archives.
+
+To include the full rehearsal and an intentionally incorrect label on
+the second boot in the test suite, use the following environment.
+
+~~~sh
+USERDATA_PRIVATE="$CAPTURES" RESTORE_AOSP="$AOSP" \
+    RESTORE_KERNEL="$VIRT_STOCK/arch/arm/boot/zImage" \
+    python3 -B -m unittest discover -s polaroid -p test_restore_data.py
+~~~
 
 ## External storage boot experiment
 

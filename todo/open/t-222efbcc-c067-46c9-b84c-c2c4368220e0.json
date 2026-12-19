@@ -11,7 +11,7 @@
   "assignees": [
     "agent:codex"
   ],
-  "blocker": "Two identical live logical userdata backups verified. Rehearse ownership, labels, links and content restoration on isolated ext4. Still need a verified hardware recovery route and independent validation of three provisional ELF ranges before destructive work. Avoid bulk eMMC reads.",
+  "blocker": "Two identical live logical userdata backups passed an isolated ext4 restore and second read-only ARM boot including labels, links, owners and contents. Hardware recovery route and independent validation of three provisional ELF ranges still missing. Avoid bulk eMMC reads and destructive writes.",
   "notes": [
     "A private U-Boot partition candidate now has four matching slots. Do not restore the incompatible backup parameter record or clone the eMMC prefix to microSD. Unresolved markers remain in resource tail, backup and kpanic. Consistent userdata and a verified restore path are still required."
   ]
