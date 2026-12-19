@@ -21,3 +21,6 @@
 /system/vendor/odm/etc/selinux/odm_seapp_contexts         u:object_r:seapp_contexts_file:s0
 /system/vendor/odm/etc/selinux/odm_sepolicy\.cil          u:object_r:sepolicy_file:s0
 /system/vendor/odm/etc/selinux/odm_service_contexts       u:object_r:vendor_service_contexts_file:s0
+/dev/dri/card0    u:object_r:graphics_device:s0
+/dev/dri/card1    u:object_r:graphics_device:s0
+/dev/dri/renderD128    u:object_r:gpu_device:s0

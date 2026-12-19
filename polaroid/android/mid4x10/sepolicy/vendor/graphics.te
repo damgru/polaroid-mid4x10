@@ -1,0 +1,2 @@
+# minigbm falls back to the primary DRM node for scanout buffers.
+allow hal_graphics_allocator_default graphics_device:chr_file { getattr open read write ioctl map };

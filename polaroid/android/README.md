@@ -554,6 +554,31 @@ These are synthetic patterns in a single process. This tests the legacy
 gralloc path used by Mesa. Binder transport, camera capture, video decoding
 and the physical Mali GPU need independent tests.
 
+### DRM access from Android services
+
+Stage both vendor file_contexts and graphics.te before building the
+system image. The ueventd rules supply the Unix device permissions.
+SELinux separately labels card0 and card1 as graphics_device for display
+control and renderD128 as gpu_device for rendering. The primary card
+order can depend on display and GPU probe order. Keep DRM control nodes
+and other minors outside these rules. The default allocator needs DRM
+buffer operations when minigbm falls back to a primary card on VKMS.
+This policy does not grant applications access to the primary card.
+
+In a VM with VKMS built into the kernel, a diagnostic system with
+the AOSP allocator and composer binaries, their VINTF fragments, Mesa
+and minigbm initially gave card0 the generic device label. SELinux
+denied read and write to hal_graphics_allocator_default, the allocator
+exited 1 and init restarted SurfaceFlinger. The installed-image check
+now rejects missing or conflicting literal DRM labels. Test the actual
+card order and allocator access again on RK3126 hardware.
+
+After rebuilding the policy and vendor contexts, both HAL processes
+reached their respective IComposer/default and IAllocator/default
+VINTF lookups. The card denial and allocator exit did not recur before
+the 450 s observation limit. The first netd process timed out waiting
+for iptables and Zygote restarted. No displayed frame was verified.
+
 ### ARM software rendering and scanout in QEMU
 
 Keep the normal Lima build in MESA_OUT. For the VM only, choose a fresh

@@ -66,7 +66,12 @@ class ImageAuditTest(unittest.TestCase):
                             b"/dev/block/zram0 u:object_r:ram_device:s0\n")
         with self.assertRaisesRegex(ValueError, "zram0 label"):
             audit(self.disk(), self.tmp)
-        contexts.write_bytes((BOARD_DIR / "sepolicy/vendor/file_contexts").read_bytes())
+        labels = (BOARD_DIR / "sepolicy/vendor/file_contexts").read_bytes()
+        for node in ("card0", "card1", "renderD128"):
+            with self.subTest(node=node), self.assertRaisesRegex(ValueError, node + " label"):
+                contexts.write_bytes(labels + f"/dev/dri/{node} u:object_r:device:s0\n".encode())
+                audit(self.disk(), self.tmp)
+        contexts.write_bytes(labels)
         with self.assertRaisesRegex(ValueError, "missing /metadata"):
             audit(self.disk(), self.tmp)
         (self.root / "metadata").mkdir()

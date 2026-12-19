@@ -55,6 +55,13 @@ class GraphicsTest(unittest.TestCase):
             contexts = Path(tmp) / "file_contexts"
             contexts.write_bytes(b"\n".join(p.read_bytes() for p in
                                  (policy / "plat_file_contexts", policy / "vendor_file_contexts", board)))
+            devices = ["card0", "card1", "renderD128", "controlD64", "card10", "renderD129"]
+            result = subprocess.run(["matchpathcon", "-N", "-n", "-f", contexts,
+                                     *("/dev/dri/" + node for node in devices)],
+                                    check=True, text=True, capture_output=True)
+            self.assertEqual(result.stdout.splitlines(),
+                             ["u:object_r:graphics_device:s0"] * 2 + ["u:object_r:gpu_device:s0"] +
+                             ["u:object_r:device:s0"] * 3)
             for root in ("/vendor/", "/system/vendor/"):
                 result = subprocess.run(["matchpathcon", "-N", "-n", "-f", contexts,
                                          *(root + path for path in expected)],
