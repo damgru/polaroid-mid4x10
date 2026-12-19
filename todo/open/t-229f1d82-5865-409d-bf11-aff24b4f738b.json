@@ -1,0 +1,14 @@
+{
+  "tadu": 2,
+  "id": "t-229f1d82-5865-409d-bf11-aff24b4f738b",
+  "title": "Align precompiled ARM32 ART boot images with Linux userfaultfd and verify odrefresh on a fresh data volume",
+  "state": "in_progress",
+  "category": "general",
+  "type": "task",
+  "priority": "high",
+  "created": "2026-12-19",
+  "started": "2026-12-19",
+  "assignees": [
+    "agent:codex"
+  ]
+}

@@ -62,6 +62,11 @@ class ImageAuditTest(unittest.TestCase):
             if line.startswith("/system/vendor/odm/etc/selinux/"):
                 path, label = line.split()
                 self.put(path[1:].replace(r"\.", "."), label.encode())
+        contexts = self.put("system/vendor/etc/selinux/vendor_file_contexts",
+                            b"/dev/block/zram0 u:object_r:ram_device:s0\n")
+        with self.assertRaisesRegex(ValueError, "zram0 label"):
+            audit(self.disk(), self.tmp)
+        contexts.write_bytes((BOARD_DIR / "sepolicy/vendor/file_contexts").read_bytes())
         with self.assertRaisesRegex(ValueError, "missing /metadata"):
             audit(self.disk(), self.tmp)
         (self.root / "metadata").mkdir()

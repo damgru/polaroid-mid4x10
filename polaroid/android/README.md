@@ -233,10 +233,43 @@ choosing the final setting.
 The product copies a swap-only fstab and an init action into system.
 Only /dev/block/zram0 receives the vendor swap_block_device label, as
 required by the existing init and toolbox rules. The action uses
-swapon_all at early-boot, with mmd.zram.enabled left at its default
-false. This provides swap before boot completion. Android 17 recommends
+swapon_all at post-fs, with mmd.zram.enabled left at its default
+false. This places zram after ueventd coldboot and before the late data
+mount, odsign and dex2oat32. Android 17 recommends
 mmd for later setup and logs a warning for the legacy command. Keep a
 single owner of zram setup if switching to mmd.
+
+The previous early-boot action ran too late for first-boot ART work.
+On a 1 GiB ARM32 guest, two dex2oat32 crash reports showed a failed
+region-space mapping with -Xmx512m. The copying collector reserves
+twice the capacity in art/runtime/gc/heap.cc. Linux 7.3.9 logged denied
+1074003968-byte reservations before swap was active. Its default heuristic
+in mm/util.c compares a request against RAM plus configured swap.
+The old diagnostic system also lacked the vendor zram0 label, so even
+the earlier action alone failed with mkswap denied on ram_device.
+The integrated image audit now checks the installed file contexts.
+
+For a fresh disposable 4 GiB test data partition saved after shutdown,
+check both the console and on-disk results. This diagnostic requires a
+new compilation with an explicit STATUS_ALL_OK record and ARM artifacts.
+A warm boot that reuses existing files may have no such record. The
+check stops at BPF startup and cannot establish successful networking.
+
+```sh
+python3 -B polaroid/check_art_boot.py "$CONSOLE" "$GUEST_DATA"
+```
+
+On the disposable guest with board labels, zram activated at 39.29 s,
+before the 44.63 s data mount. No dex2oat memory refusal or crash report
+remained. The first-boot checker correctly rejected the result because
+odsign recorded STATUS_PARTIAL_OK. Only boot_minimal.art, .oat and .vdex
+appeared in the ARM cache. odrefresh recorded trigger 1 (APEX version
+mismatch), primary compiler result 3 (timeout), and 140293 ms for the
+primary boot class path. The image enables userfaultfd GC, whereas this
+kernel lacks CONFIG_USERFAULTFD. ART checks that pairing in
+art/odrefresh/odrefresh.cc before reusing precompiled files. The separate
+BPF failure still caused a restart. The strict console audit now also
+rejects service failure restarts and kernel allocation refusals.
 
 Build the virt kernel again with zram.config and use the normal boot
 test inputs above, including the product toybox, mkswap symlink and
@@ -1407,7 +1440,8 @@ avbtool compares the regenerated root digest with the signed descriptor
 without requiring a stored tree. This tests consistency, not key provenance.
 
 The guest's enforcing Android init mounts the three images read-only via
-loop devices in late-fs. The Java process checks its mount table and
+loop devices in post-fs, before mkswap needs the runtime linker.
+The Java process checks its mount table and
 requires mappings of the runtime linker, libc and ICU from the APEX
 paths. It checks Europe/Warsaw offsets on 1 January and 1 July 2024.
 The host also requires three distinct read-only loop mounts before ART
@@ -1588,7 +1622,7 @@ In a longer diagnostic run, the older Tethering APEX still contained
 the upstream NetBpfLoad executable. On Linux 7.3.9 ARM32 it returned
 status 8, triggering reboot,bpfloader-failed. That image predates the
 network patch. Verify the rebuilt Tethering package at runtime. Also
-check dex2oat32 allocation failures before zram activation.
+see the zram results above for the separate ART failure.
 
 ### APEX bootstrap on the SD kernel
 

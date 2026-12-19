@@ -81,9 +81,15 @@ def check_handoff(log):
         pos = start + len(stage)
         if stage.startswith(b"EXT4-fs"):
             require(b" ro " in log[pos:].split(b"\n", 1)[0], "system was not read-only")
+    # Stopping vold during a requested reboot also emits reboot_on_failure.
+    before_shutdown = log.partition(b"Got shutdown_command 'reboot' Calling HandlePowerctlMessage()")[0]
+    require(b"has 'reboot_on_failure' option and failed" not in before_shutdown,
+            "guest service triggered a failure reboot")
     for error in (b"Kernel panic", b"InitFatalReboot", b"First stage mount skipped",
                   b"permissive=1", b"avc: denied", b"avc:  denied", b"CANNOT LINK EXECUTABLE",
-                  b"received SIGSEGV", b"received SIGABRT"):
+                  b"received SIGSEGV", b"received SIGABRT",
+                  b"reboot,bpfloader-failed",
+                  b"__vm_enough_memory:"):
         require(error not in log, f"guest error: {error.decode()}")
 
 

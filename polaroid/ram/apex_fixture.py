@@ -80,4 +80,5 @@ def stage_mounts(system, aosp):
     linker.unlink()
     linker.symlink_to("/apex/com.android.runtime/bin/linker")
     rc = system / "etc/init/hw/init.rc"
-    rc.write_text("on late-fs\n" + "\n".join(commands) + "\n\n" + rc.read_text())
+    # mkswap needs the runtime linker before the board post-fs action.
+    rc.write_text("on post-fs\n" + "\n".join(commands) + "\n\n" + rc.read_text())

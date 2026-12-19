@@ -179,7 +179,8 @@ def enable_zram(root, product, aosp):
     data = rc.read_text()
     if data.count(reboot) != 1:
         raise ValueError("Expected one coldboot reboot action")
-    rc.write_text(data.replace(reboot, """    trigger early-boot
+    rc.write_text(data.replace(reboot, """    trigger post-fs
+    trigger early-boot
     trigger mid4x10-test-done
 
 on mid4x10-test-done
@@ -510,7 +511,7 @@ def enable_sensor_hal(root, product, sensors, stream):
         (system / "lib" / lib).write_bytes(src.read_bytes())
         (system / "lib" / lib).chmod(0o644)
     rc = system / "etc/init/hw/init.rc"
-    rc.write_text(rc.read_text().replace("    trigger late-fs", "    trigger post-fs\n    trigger late-fs") + """
+    rc.write_text(rc.read_text() + """
 on early-boot
     start vendor.sensors-mid4x10
     exec - shell shell -- /system/bin/mid4x10-sensor-discovery""" + (" --stream" if stream else "") + "\n")
@@ -673,7 +674,7 @@ on late-fs
 def verify_zram(log):
     before = log.find(b"] MID4X10-coldboot-ready=true\n")
     after = log.find(b"Received sys.powerctl='reboot'")
-    action = log.find(b"processing action (early-boot) from (/system/etc/init/mid4x10-zram.rc:")
+    action = log.find(b"processing action (post-fs) from (/system/etc/init/mid4x10-zram.rc:")
     swaps = re.findall(rb"Adding [^\n]+ swap on [^\n]+", log)
     if (len(swaps) != 1 or not re.match(
             rb"Adding 524284k swap on /dev/block/zram0\.\s+Priority:100 ", swaps[0])

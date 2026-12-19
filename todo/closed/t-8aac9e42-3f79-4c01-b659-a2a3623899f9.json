@@ -1,0 +1,19 @@
+{
+  "tadu": 2,
+  "id": "t-8aac9e42-3f79-4c01-b659-a2a3623899f9",
+  "title": "Measure dex2oat startup memory demand and zram timing on the 1 GiB guest",
+  "state": "done",
+  "category": "general",
+  "type": "task",
+  "priority": "high",
+  "created": "2026-12-19",
+  "started": "2026-12-19",
+  "assignees": [
+    "agent:codex"
+  ],
+  "closed": "2026-12-19",
+  "result": "Measure dex2oat startup memory demand and zram timing on the 1 GiB guest",
+  "evidence": [
+    "Observed two ARM32 dex2oat region-space aborts with 512 MiB heap before swap. Post-fs zram and the board swap label eliminated both crashes, with no tombstones and a minimal boot image. Full compilation timed out and is tracked under ART image compatibility. Two enforcing combined diagnostic boots passed."
+  ]
+}

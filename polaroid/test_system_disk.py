@@ -37,14 +37,14 @@ class SwapTest(unittest.TestCase):
     def test_require_page_out_and_only_ram_backed_swap(self):
         swap = b"Adding 524284k swap on /dev/block/zram0.  Priority:100 extents:1\n"
         log = (b"] MID4X10-coldboot-ready=true\n"
-               b"processing action (early-boot) from (/system/etc/init/mid4x10-zram.rc:2)\n"
+               b"processing action (post-fs) from (/system/etc/init/mid4x10-zram.rc:2)\n"
                + swap + b"Service 'exec 1 (/system/bin/mid4x10-swap-test)' "
                b"(pid 66) exited with status 0 waiting took 1 seconds\n"
                b"Received sys.powerctl='reboot'")
         system_disk.verify_zram(log)
         for bad in (log.replace(b"zram0", b"mmcblk0"), log.replace(b"524284", b"65532"),
                     log.replace(b"status 0", b"status 16"), log.replace(swap, b""),
-                    log.replace(b"early-boot", b"boot"), log + swap.replace(b"zram0", b"vda")):
+                    log.replace(b"post-fs", b"early-boot"), log + swap.replace(b"zram0", b"vda")):
             with self.subTest(log=bad), self.assertRaises(ValueError):
                 system_disk.verify_zram(bad)
 

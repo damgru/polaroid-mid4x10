@@ -76,10 +76,17 @@ class ImageBootTest(unittest.TestCase):
         log = hardware + b"\n".join(s + (b"uuid ro without journal" if s.startswith(b"EXT4") else b"")
                                     for s in STAGES)
         check_handoff(log)
+        stop = b"Got shutdown_command 'reboot' Calling HandlePowerctlMessage()"
+        vold = b"Service vold has 'reboot_on_failure' option and failed"
+        check_handoff(log + stop + vold)
+        with self.assertRaises(ValueError):
+            check_handoff(log + vold + stop)
         for stage in STAGES:
             with self.assertRaises(ValueError):
                 check_handoff(log.replace(stage, b""))
         for bad in (log.replace(b" ro ", b" rw "), log + b"Kernel panic", log + b"avc:  denied",
-                    log + b"received SIGABRT", log.replace(STAGES[0], b"") + STAGES[0]):
+                    log + b"received SIGABRT", log + b"reboot,bpfloader-failed",
+                    log + b"Service bpfloader has 'reboot_on_failure' option and failed",
+                    log + b"__vm_enough_memory: pid: 347, comm: dex2oat32", log.replace(STAGES[0], b"") + STAGES[0]):
             with self.assertRaises(ValueError):
                 check_handoff(bad)

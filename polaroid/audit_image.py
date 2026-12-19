@@ -82,6 +82,14 @@ def audit_apex_storage(fs):
     print("Preinstalled APEX directories contain no CAPEX files")
 
 
+def audit_swap_context(fs):
+    contexts = fs.contents("/system/vendor/etc/selinux/vendor_file_contexts")
+    rules = [line.split() for line in contexts.splitlines()]
+    swap = [rule for rule in rules if rule and rule[0] == b"/dev/block/zram0"]
+    require(swap == [[b"/dev/block/zram0", b"u:object_r:swap_block_device:s0"]],
+            "missing or conflicting zram0 label")
+
+
 def audit_odm(fs):
     contexts = Path(__file__).parent / "android/mid4x10/sepolicy/vendor/file_contexts"
     labels = {}
@@ -112,6 +120,7 @@ def audit(fs, aosp=None):
     require(root.tag == "manifest" and root.get("type") == "device" and root.get("target-level") == "202604"
             and root.findtext("sepolicy/version") == "202604", "wrong vendor manifest or policy level")
     audit_odm(fs)
+    audit_swap_context(fs)
     require(b"Type: directory" in fs.read("stat", "/metadata"), "missing /metadata mount point")
     require(fs.label("/metadata") == b"u:object_r:metadata_file:s0\0", "wrong /metadata label")
     for dest, src in INSTALL.items():
