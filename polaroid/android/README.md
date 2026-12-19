@@ -1492,8 +1492,21 @@ APEXes only in its debug list. It labels the Gatekeeper shared-secret
 instance and permits keystore to use the Gatekeeper HAL in that variant.
 These services have no hardware isolation. Use synthetic data only and
 never deploy the guest image on the tablet. Product expansion and rejection
-of a user build have been checked. Activation and successful keystore
-startup still need runtime verification.
+of a user build have been checked. The ARM32 APEX subset passed the host
+verifier, linker configuration and APEX policy checks. A disposable
+bootstrap image with these two packages, the VM policy, corrected ODM
+labels, diagnostic logging and synchronous data writes reached
+post-fs-data on four virtual Cortex-A7 cores with 1 GiB RAM.
+
+Run `python3 -B polaroid/check_vm_keystore.py "$CONSOLE"` on the saved
+QEMU console. The checker correlates init PIDs with each service's
+VINTF lookup and requires the vdc keymaster earlyBootEnded process to
+exit with status 0. The earlier image without these HALs failed this
+check. The new guest passed and continued decompressing APEX packages.
+This narrow check does not validate SELinux cleanliness, hardware-backed
+keys, a full VM product build or framework boot. Keep the independent
+image_boot.py checks. The guest still logged access denials involving
+kdevtmpfs, tune2fs and serialno_prop.
 
 ### APEX bootstrap on the SD kernel
 

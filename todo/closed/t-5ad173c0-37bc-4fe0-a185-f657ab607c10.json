@@ -1,0 +1,19 @@
+{
+  "tadu": 2,
+  "id": "t-5ad173c0-37bc-4fe0-a185-f657ab607c10",
+  "title": "Diagnose Android 17 keystore2 abort during Polaroid post-fs-data and validate the VM security HAL set",
+  "state": "done",
+  "category": "general",
+  "type": "task",
+  "priority": "high",
+  "created": "2026-12-19",
+  "started": "2026-12-19",
+  "assignees": [
+    "agent:codex"
+  ],
+  "closed": "2026-12-19",
+  "result": "Diagnose Android 17 keystore2 abort during Polaroid post-fs-data and validate the VM security HAL set",
+  "evidence": [
+    "ARM32 debug VM APEX checks passed. Guest VINTF lookups match all three running services and vdc earlyBootEnded exits 0. check_vm_keystore.py rejects previous failing console and accepts the new one. No physical deployment."
+  ]
+}
