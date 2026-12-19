@@ -1,0 +1,86 @@
+#!/usr/bin/env python3
+"""Run the ARM decompressor under QEMU TCG, stopping before Linux executes."""
+import argparse
+from pathlib import Path
+import socket
+import struct
+import subprocess
+import tempfile
+import time
+
+from check_appended import check, handoff, symbols
+from check_stock import BOOT, read_local, require
+
+IMAGE = 0x60008000
+
+
+def request(sock, command):
+    # Minimal GDB remote protocol, hex data only, acknowledgements enabled.
+    packet = command.encode()
+    sock.sendall(b"$" + packet + b"#%02x" % (sum(packet) & 255))
+    require(sock.recv(1) == b"+" and sock.recv(1) == b"$", "GDB request failed")
+    reply = bytearray()
+    while b"#" not in reply or len(reply) < reply.index(b"#") + 3:
+        chunk = sock.recv(8192)
+        require(chunk and len(reply) < 8192, "truncated or oversized GDB response")
+        reply.extend(chunk)
+    data, checksum = bytes(reply).split(b"#", 1)
+    require(checksum == b"%02x" % (sum(data) & 255), "wrong GDB checksum")
+    sock.sendall(b"+")
+    return data
+
+
+def compare(sock, base, expected):
+    for offset in range(0, len(expected), 1024):
+        block = expected[offset:offset+1024]
+        actual = request(sock, f"m{base+offset:x},{len(block):x}")
+        require(actual == block.hex().encode(), f"memory differs at block {base+offset:#x}")
+
+
+def run(entry, payload, expected_r2, image, tree):
+    with tempfile.TemporaryDirectory() as tmp, socket.socket(socket.AF_UNIX) as sock:
+        (Path(tmp) / "probe").write_bytes(payload)
+        args = ["qemu-system-arm", "-M", "virt", "-cpu", "cortex-a7", "-accel", "tcg",
+                "-m", "1024", "-smp", "1", "-nodefaults", "-display", "none",
+                "-nic", "none", "-no-reboot", "-S", "-gdb", "unix:stop,server=on,wait=off",
+                "-device", f"loader,file=probe,force-raw=on,addr={entry:#x},cpu-num=0"]
+        with subprocess.Popen(args, cwd=tmp, stdin=subprocess.DEVNULL) as vm:
+            try:
+                sock.settimeout(30)
+                for _ in range(500):
+                    try:
+                        sock.connect(str(Path(tmp) / "stop"))
+                        break
+                    except (FileNotFoundError, ConnectionRefusedError):
+                        require(vm.poll() is None, "QEMU failed during start")
+                        time.sleep(0.01)
+                else:
+                    raise TimeoutError("no debugger socket")
+                before = struct.unpack_from("<16I", bytes.fromhex(request(sock, "g").decode()))
+                require(before[15] == entry and before[2] == 0, "unexpected initial PC or r2")
+                require(request(sock, f"Z1,{IMAGE:x},4") == b"OK", "cannot arm breakpoint")
+                require(request(sock, "c").startswith((b"T05", b"S05")), "no breakpoint stop")
+                regs = struct.unpack_from("<16I", bytes.fromhex(request(sock, "g").decode()))
+                require(regs[15] == IMAGE and regs[0] == 0 and regs[2] == expected_r2,
+                        f"unexpected handoff pc={regs[15]:#x} r0={regs[0]:#x} r2={regs[2]:#x}")
+                compare(sock, IMAGE, image)
+                compare(sock, regs[2], tree)
+                print(f"Stopped at pc={regs[15]:#x} r2={regs[2]:#x}, "
+                      f"matched {len(image)} Image and {len(tree)} DTB bytes")
+            finally:
+                vm.kill()
+
+
+if __name__ == "__main__":
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("build", type=Path)
+    parser.add_argument("archive", type=Path)
+    args = parser.parse_args()
+    tree = read_local(args.build / "rk3126-midb147pce51-probe.dtb", BOOT)
+    payload = check(args.build, read_local(args.archive, BOOT), tree)
+    boot = args.build / "arch/arm/boot"
+    syms = symbols(boot / "compressed/vmlinux")
+    image = read_local(boot / "Image", 0x2000000)
+    for entry in (0x60408000, 0x62000000):
+        run(entry, payload, handoff(entry, payload, syms, len(image)), image, tree)
+    print("Both decompressor paths verified. Firmware and physical boot remain untested.")

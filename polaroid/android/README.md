@@ -755,8 +755,11 @@ VKMS recorded 14 distinct nonuniform 1024×600 frames (including CRC32
 contents or confirming a launcher. The strict graphics check still
 failed. SELinux denied the composer a directory read
 when enumerating /sys/class/backlight. Label that directory separately
-and permit enumeration without granting brightness writes. Check the
-next boot for two distinct nonuniform frames and any denials.
+and permit enumeration without granting brightness writes. In a later
+guest with this label and the VM audio lookup rule, the strict
+`check_graphics_boot.py --frames` test passed. VKMS reported CRC32
+4d83c0cf and f611db7a after the SurfaceFlinger lookup with no SELinux
+denial through that observation. Both were from software rendering.
 
 In the integrated EGL guest, ZygoteInit completed and system_server
 finished StartPackageManagerService. BatteryService received a Health
@@ -780,6 +783,19 @@ system_server's IPower and IHealth lookups and ordered completion of
 package manager, battery, hint and role services. A failed constructor
 can still log a timing entry. Reaching RoleManager tests progress past
 the previous crash. Verify boot completion and the launcher separately.
+
+In the first diagnostic image with the reference service, the same
+system_server completed StartHintManager (65 ms), StartRoleManagerService
+(61 ms), input and window setup, and MakeDisplayReady. ART started its
+first-boot batch for 97 packages. Add `--first-boot` to the command above
+to require these additional milestones and a worker reporting at least
+one performed ARMv7 primary ABI verification. This requires fresh data.
+Skipped packages alone do not satisfy the check. The package count is
+specific to this image. The test does not require the entire batch to finish.
+
+The full image audit checks the Power executable label, V7 NDK library,
+init service and AIDL manifest fragment. The standalone power audit
+accepted the diagnostic image and rejected its predecessor without IPower.
 
 ### Stable Mapper 5 on ARMv7
 
@@ -960,7 +976,10 @@ In the first trial BootAnimation loaded the archive, found audio.wav and
 logged the play request, but the service manager denied the audio
 lookup and audioplay reported no player. The VM-only policy now permits
 looking up audio_service. That permission alone cannot make the service
-available earlier in the boot sequence.
+available earlier in the boot sequence. On the next trial the lookup
+denial disappeared. The primary ALSA loopback setup check passed, but
+audioplay explicitly skipped engine creation because the service was
+not ready. The clip request check correctly failed.
 
 The product selects the vendor APEX com.android.hardware.audio and the
 AOSP effects configuration. The core AIDL v4 manifest advertises default,

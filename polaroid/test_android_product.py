@@ -1,13 +1,17 @@
 import unittest
 
 from android.check_product import (
-    AUDIO, BOARD_FLAGS, EXPECTED, GRAPHICS, HEALTH, INSTALL, NETWORK, SENSORS, VM_HAL, VM_PRODUCT, check,
+    AUDIO, BOARD_FLAGS, EXPECTED, GRAPHICS, HEALTH, INSTALL, NETWORK, POWER_SERVICE, SENSORS,
+    VM_HAL, VM_PRODUCT, check,
 )
+
+
+REQUIRED = AUDIO | HEALTH | NETWORK | SENSORS | {POWER_SERVICE}
 
 
 class ProductTest(unittest.TestCase):
     def setUp(self):
-        self.values = dict(EXPECTED, PRODUCT_USE_DYNAMIC_PARTITIONS="", PRODUCT_PACKAGES=" ".join(AUDIO | HEALTH | NETWORK | SENSORS),
+        self.values = dict(EXPECTED, PRODUCT_USE_DYNAMIC_PARTITIONS="", PRODUCT_PACKAGES=" ".join(REQUIRED),
                            PRODUCT_VENDOR_PROPERTIES="ro.config.low_ram=true ro.zygote?=zygote32")
 
     def verify(self, **overrides):
@@ -26,9 +30,9 @@ class ProductTest(unittest.TestCase):
         self.verify()
 
     def test_required_hardware_modules(self):
-        for package in AUDIO | HEALTH | NETWORK | SENSORS:
+        for package in REQUIRED:
             with self.subTest(package=package), self.assertRaises(SystemExit):
-                self.verify(PRODUCT_PACKAGES=" ".join((AUDIO | HEALTH | NETWORK | SENSORS) - {package}))
+                self.verify(PRODUCT_PACKAGES=" ".join(REQUIRED - {package}))
 
     def test_reference_services_are_vm_debug_only(self):
         debug = " ".join(sorted(VM_HAL))
@@ -51,6 +55,17 @@ class ProductTest(unittest.TestCase):
         for key in ("SYSTEM", "VENDOR", "PRODUCT", "ODM", "SYSTEM_EXT"):
             with self.subTest(key=key), self.assertRaisesRegex(SystemExit, "hw_timeout_multiplier"):
                 self.verify(**{f"PRODUCT_{key}_PROPERTIES": "ro.hw_timeout_multiplier?=50"})
+
+    def test_reject_conflicting_power_providers(self):
+        packages = self.values["PRODUCT_PACKAGES"] + " power.default"
+        self.verify(PRODUCT_PACKAGES=packages)
+        for extra in (POWER_SERVICE, "com.android.hardware.power"):
+            with self.subTest(extra=extra), self.assertRaisesRegex(SystemExit, "AIDL Power"):
+                self.verify(PRODUCT_PACKAGES=packages + " " + extra)
+            with self.subTest(debug=extra), self.assertRaisesRegex(SystemExit, "AIDL Power"):
+                self.verify(PRODUCT_PACKAGES_DEBUG=extra)
+        with self.assertRaisesRegex(SystemExit, "AIDL Power"):
+            self.verify(PRODUCT_PACKAGES=packages.replace(POWER_SERVICE, ""), PRODUCT_PACKAGES_DEBUG=POWER_SERVICE)
 
     def test_one_power_provider_for_hint_manager(self):
         from pathlib import Path
@@ -80,7 +95,7 @@ show:
     def test_graphics_requires_all_packages_and_matching_properties(self):
         self.values["PRODUCT_VENDOR_PROPERTIES"] += (
             " ro.hardware.egl=mid4x10 ro.hardware.gralloc=minigbm ro.opengles.version=131072")
-        self.values["PRODUCT_PACKAGES"] = " ".join(sorted(AUDIO | HEALTH | NETWORK | SENSORS | GRAPHICS))
+        self.values["PRODUCT_PACKAGES"] = " ".join(sorted(REQUIRED | GRAPHICS))
         data = "\n".join(f"{key}='{value}'" for key, value in self.values.items())
         check(data, graphics=True)
         for token in (*GRAPHICS, "ro.hardware.gralloc=minigbm", "ro.hardware.egl=mid4x10",

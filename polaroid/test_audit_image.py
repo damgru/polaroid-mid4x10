@@ -5,7 +5,10 @@ import subprocess
 import tempfile
 import unittest
 
-from audit_image import BASE_BINS, BASE_FILES, BOARD, DRIVERS, HAL_BINS, INSTALL, Ext4, audit, audit_apex_storage, audit_variant
+from audit_image import (
+    BASE_BINS, BASE_FILES, BOARD, DRIVERS, HAL_BINS, INSTALL, Ext4, audit, audit_apex_storage,
+    audit_power, audit_variant,
+)
 from ram.sd_card import BOARD as BOARD_DIR
 
 
@@ -33,6 +36,27 @@ class ImageAuditTest(unittest.TestCase):
         file.write_bytes(data)
         return file
 
+    def power_files(self):
+        binary = self.put("system/vendor/bin/hw/android.hardware.power-service.example")
+        binary.chmod(0o755)
+        self.power_label = b"u:object_r:hal_power_default_exec:s0\0"
+        lib = self.put("system/vendor/lib/android.hardware.power-V7-ndk.so")
+        rc = self.put("system/vendor/etc/init/power-default.rc", b"""
+service vendor.power-default /vendor/bin/hw/android.hardware.power-service.example
+    class hal
+    user nobody
+    group system
+""")
+        xml = self.put("system/vendor/etc/vintf/manifest/power-default.xml", b"""
+<manifest version="1.0" type="device">
+    <hal format="aidl">
+        <name>android.hardware.power</name>
+        <version>7</version>
+        <fqname>IPower/default</fqname>
+    </hal>
+</manifest>""")
+        return binary, lib, rc, xml
+
     def disk(self):
         image = self.tmp / "system.raw"
         subprocess.run(["mke2fs", "-q", "-F", "-t", "ext4", "-d", self.root, image, "16M"],
@@ -43,11 +67,47 @@ class ImageAuditTest(unittest.TestCase):
             subprocess.run(["debugfs", "-w", "-R",
                             f"ea_set -f label /{path.relative_to(self.root)} security.selinux", image],
                            cwd=self.tmp, check=True, capture_output=True)
+        if getattr(self, "power_label", None):
+            (self.tmp / "label").write_bytes(self.power_label)
+            path = "/system/vendor/bin/hw/android.hardware.power-service.example"
+            subprocess.run(["debugfs", "-w", "-R", f"ea_set -f label {path} security.selinux", image],
+                           cwd=self.tmp, check=True, capture_output=True)
         if (self.root / "metadata").is_dir():
             (self.tmp / "label").write_bytes(b"u:object_r:metadata_file:s0\0")
             subprocess.run(["debugfs", "-w", "-R", "ea_set -f label /metadata security.selinux", image],
                            cwd=self.tmp, check=True, capture_output=True)
         return Ext4(image)
+
+    def test_power_service(self):
+        binary, lib, rc, xml = self.power_files()
+        audit_power(self.disk())
+        binary.chmod(0o644)
+        with self.assertRaisesRegex(ValueError, "not executable"):
+            audit_power(self.disk())
+        binary.chmod(0o755)
+        correct = self.power_label
+        for label in (None, b"u:object_r:vendor_file:s0\0"):
+            self.power_label = label
+            with self.assertRaisesRegex(ValueError, "Power HAL executable label"):
+                audit_power(self.disk())
+        self.power_label = correct
+        init, fragment = rc.read_bytes(), xml.read_bytes()
+        for bad in (init.replace(b"power-default", b"other"), init.replace(b"/vendor/bin/", b"/system/bin/"),
+                    init + b"    disabled\n", init.replace(b"class hal", b"class late_start")):
+            rc.write_bytes(bad)
+            with self.assertRaisesRegex(ValueError, "Power HAL init"):
+                audit_power(self.disk())
+        rc.write_bytes(init)
+        for old, new in ((b"device", b"framework"), (b"aidl", b"hidl"), (b"7", b"6"),
+                         (b"power", b"power.stats"), (b"IPower/default", b"IPower/other"),
+                         (b"</hal>", b"<fqname>IPower/default</fqname></hal>"), (b"</manifest>", b"")):
+            xml.write_bytes(fragment.replace(old, new))
+            with self.subTest(old=old), self.assertRaisesRegex(ValueError, "IPower|VINTF XML"):
+                audit_power(self.disk())
+        xml.write_bytes(fragment)
+        lib.unlink()
+        with self.assertRaisesRegex(ValueError, "power-V7-ndk"):
+            audit_power(self.disk())
 
     def test_variant_isolation(self):
         prop = self.put("system/build.prop", b"ro.build.version.sdk=37\n")
@@ -120,6 +180,9 @@ class ImageAuditTest(unittest.TestCase):
         for name in DRIVERS:
             self.put("system/vendor/lib/" + name + ".so")
         self.put("system/vendor/apex/com.android.hardware.audio.apex")
+        with self.assertRaisesRegex(ValueError, "power-service.example"):
+            audit(self.disk(), self.tmp)
+        self.power_files()
         audit(self.disk(), self.tmp)
         self.put("system/etc/fstab.mid4x10", b"wrong")
         with self.assertRaisesRegex(ValueError, "stale copy"):

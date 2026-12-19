@@ -33,6 +33,7 @@ NETWORK = {"com.android.bt", "android.hardware.bluetooth-service.default",
            "com.android.tethering", "com.android.wifi", "netd", "wpa_supplicant"}
 SENSORS = {"android.hardware.sensors-service.mid4x10"}
 HEALTH = {"android.hardware.health-service.example", "filterPowerSupplyEvents.o"}
+POWER_SERVICE = "android.hardware.power-service.example"
 AUDIO = {"com.android.hardware.audio", "audio_effects_config.xml"}
 
 GRAPHICS = {
@@ -126,12 +127,16 @@ def check(output, *, graphics=False, full=False, vm=False):
     missing = NETWORK.difference(values.get("PRODUCT_PACKAGES", "").split())
     if missing:
         raise SystemExit(f"Missing network modules: {sorted(missing)}")
-    packages = set(values.get("PRODUCT_PACKAGES", "").split())
+    declared = values.get("PRODUCT_PACKAGES", "").split()
+    packages = set(declared)
     debug = set(values.get("PRODUCT_PACKAGES_DEBUG", "").split())
     if packages & VM_HAL or debug & VM_HAL != (VM_HAL if vm else set()):
         raise SystemExit("VM reference HALs must be confined to the VM debug package list")
     if not HEALTH <= packages:
         raise SystemExit("Missing AOSP Health AIDL service or power supply filter")
+    if (declared.count(POWER_SERVICE) != 1 or POWER_SERVICE in debug
+            or "com.android.hardware.power" in packages | debug):
+        raise SystemExit("Expected one standalone AIDL Power service without the Power APEX")
     if not SENSORS <= packages or "com.android.hardware.sensors" in packages:
         raise SystemExit("Expected the board accelerometer service without the example sensors APEX")
     if full:

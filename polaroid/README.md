@@ -118,7 +118,7 @@ It does not include an ADB daemon.
 
 ## ARM boot memory check
 
-QEMU virt supplies its own device tree. On this board the tested Linux
+QEMU virt supplies its own device tree. The standard Linux
 7.3.9 profiles use an external DTB. They disable ATAGS and appended DTB
 support. Passing an RSCE container alone does not establish a valid
 DTB pointer in register r2. See arch/arm/boot/compressed/head.S and
@@ -143,6 +143,80 @@ builds the relocated decompressor and heap end at 0x60814a30 and
 this model. Neither that example nor a header address proves the actual
 handoff. Confirm loader relocation, r2, fixups, firmware reservations
 and the actual initramfs range before attempting a board boot.
+
+### Single-core RAM probe with an appended tree
+
+Work from the fork root. Keep the original probe build, kernel sources and
+firmware unchanged. Use a private directory on the same host as a completed
+Linux 7.3.9 probe build. The clone contains a source symlink.
+
+```sh
+set -eu
+umask 077
+lab=$(mktemp -d)
+export TMPDIR="$lab"
+out="$lab/appended"
+mkdir "$out"
+cp -a --reflink=auto "$PROBE_BUILD/." "$out/"
+python3 -B polaroid/ram/build.py "$lab/pid1.cpio.gz"
+gzip -cd "$lab/pid1.cpio.gz" >"$lab/pid1.cpio"
+"$LINUX/scripts/config" --file "$out/.config" --enable ARM_APPENDED_DTB \
+    --disable ARM_ATAG_DTB_COMPAT --set-str INITRAMFS_SOURCE "$lab/pid1.cpio" \
+    --enable INITRAMFS_COMPRESSION_NONE
+nice -n 18 make -s -C "$LINUX" O="$out" ARCH=arm LLVM=1 olddefconfig
+diff "$PROBE_BUILD/.config" "$out/.config" || test $? = 1
+nice -n 18 make -C "$LINUX" O="$out" ARCH=arm LLVM=1 -j2 zImage
+export APPENDED_BUILD="$out" PYTHONPATH="$PWD/polaroid"
+python3 -B "polaroid/check_appended.py" "$out" "$lab/pid1.cpio" \
+    "$out/rk3126-midb147pce51-probe.dtb"
+python3 -B -m unittest test_appended
+```
+
+The check models a DTB appended at _edata, with 32-byte end padding for
+the ARM backwards copy. It does not modify the kernel file or boot slot.
+The probe embeds its static initramfs because the appended DTB bypasses
+firmware changes to /chosen such as linux,initrd-start and linux,initrd-end.
+The in-memory experiment assumes the complete combined payload has been
+loaded. Whether firmware loads those extra bytes or supplies additional
+required reservations is unknown. A guest would require its own QEMU
+tree for a separate experiment, as the RK3126 tree describes real devices.
+Never use this as a general Android boot configuration or installation image.
+
+### Execute only the ARM decompressor
+
+The following QEMU check uses the Polaroid tree without asking Linux to
+initialize the board. It starts stopped, uses the generic raw loader with
+an explicit entry and an initially zero r2, and arms a GDB hardware
+breakpoint at the first instruction of the uncompressed Image before
+continuing. The guest has no disk or network and the debugger uses only a
+local Unix socket in a temporary private directory. The script compares
+the complete Image and tree at the breakpoint and terminates the guest
+without resuming. No physical firmware, USB or tablet boot is exercised.
+Use a short TMPDIR for the Unix socket. QEMU 10.2.1 passed both entries.
+
+```sh
+export APPENDED_QEMU_BUILD="$out" PYTHONPATH="$PWD/polaroid"
+python3 -B "polaroid/qemu_handoff.py" "$out" "$lab/pid1.cpio"
+python3 -B -m unittest test_qemu_handoff
+```
+
+The 2,589,776-byte zImage and 24,081-byte tree occupied 2,613,888
+bytes with tail padding. Both runs matched all 5,788,544 uncompressed
+Image bytes and all DTB bytes at PC 0x60008000.
+
+| Assumed zImage entry | Decompressor relocation | Observed r2 |
+| --- | --- | --- |
+| 0x60408000 (stock boot header) | +0x185b20 | 0x60805f70 |
+| 0x62000000 (alternate load address) | none | 0x62278450 |
+
+The alternate entry models a 32 MiB offset from RAM base. It occupies
+the stock header's ramdisk address and only works in this experiment
+because there is no separate ramdisk. Do not combine the two layouts.
+The Rockchip
+reference U-Boot revision 1ab854d can replace header addresses in
+`common/cmd_bootrk.c` and relocate the FDT in `common/image-fdt.c`.
+Neither entry has been measured on the tablet. Keep the existing boot
+packer restricted to its original external-tree format.
 
 ## Gates to first boot
 

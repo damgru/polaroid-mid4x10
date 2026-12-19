@@ -8,7 +8,7 @@ import subprocess
 import tempfile
 import xml.etree.ElementTree as ET
 
-from android.check_product import BOARD, INSTALL, VM_HAL
+from android.check_product import BOARD, INSTALL, POWER_SERVICE, VM_HAL
 from check_stock import require
 from image_boot import raw_system
 
@@ -138,6 +138,32 @@ def audit_mapper_context(fs):
             "missing or conflicting mapper/minigbm service label")
 
 
+def audit_power(fs):
+    """Check the standalone IPower service required by Android 17 HintManager."""
+    binary = "/system/vendor/bin/hw/" + POWER_SERVICE
+    fs.regular(binary, executable=True)
+    require(fs.label(binary) == b"u:object_r:hal_power_default_exec:s0\0", "wrong Power HAL executable label")
+    fs.regular("/system/vendor/lib/android.hardware.power-V7-ndk.so")
+
+    rc = fs.contents("/system/vendor/etc/init/power-default.rc")
+    lines = [line.split() for line in rc.splitlines() if line.strip() and not line.lstrip().startswith(b"#")]
+    require(lines == [[b"service", b"vendor.power-default", b"/vendor/bin/hw/" + POWER_SERVICE.encode()],
+                      [b"class", b"hal"], [b"user", b"nobody"], [b"group", b"system"]],
+            "unexpected Power HAL init service")
+
+    try:
+        root = ET.fromstring(fs.contents("/system/vendor/etc/vintf/manifest/power-default.xml"))
+    except ET.ParseError as error:
+        raise ValueError("invalid Power HAL VINTF XML") from error
+    hals = root.findall("hal")
+    require(root.tag == "manifest" and root.get("type") == "device" and len(hals) == 1
+            and hals[0].get("format") == "aidl"
+            and [n.text for n in hals[0].findall("name")] == ["android.hardware.power"]
+            and [v.text for v in hals[0].findall("version")] == ["7"]
+            and [f.text for f in hals[0].findall("fqname")] == ["IPower/default"],
+            "expected AIDL V7 IPower/default in vendor manifest fragment")
+
+
 def audit_odm(fs):
     contexts = Path(__file__).parent / "android/mid4x10/sepolicy/vendor/file_contexts"
     labels = {}
@@ -182,6 +208,7 @@ def audit(fs, aosp=None):
     for name in DRIVERS:
         fs.regular("/system/vendor/lib/" + name + ".so")
     fs.regular("/system/vendor/apex/com.android.hardware.audio.apex")
+    audit_power(fs)
     print(f"Checked vendor manifest, {len(INSTALL)} board copies, HAL binaries, audio and graphics libraries")
 
 

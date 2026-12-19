@@ -1,0 +1,19 @@
+{
+  "tadu": 2,
+  "id": "t-efc51ec9-9537-40a6-87c3-7794307dbfe0",
+  "title": "Verify IPower packaging and Android 17 startup through RoleManager",
+  "state": "done",
+  "category": "general",
+  "type": "task",
+  "priority": "high",
+  "created": "2026-12-19",
+  "started": "2026-12-19",
+  "assignees": [
+    "agent:codex"
+  ],
+  "closed": "2026-12-19",
+  "result": "Verify IPower packaging and Android 17 startup through RoleManager",
+  "evidence": [
+    "AOSP dumpvars passed for both variants. Standalone audit rejected image without IPower and passed its replacement. Enforcing ARM guest reached RoleManager and first-boot dexopt."
+  ]
+}

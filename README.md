@@ -13,8 +13,8 @@ Nie ma jeszcze obrazu do instalacji na urządzeniu.
 
 - [x] **1. Rozpoznać płytę.** Potwierdzono model, układ partycji i konfigurację sprzętu w fabrycznym systemie.
 - [x] **2. Uruchomić podstawy Androida 17 na ARMv7.** W QEMU wystartowały jądro, Android init, Binder i środowisko aplikacji ART.
-- [ ] **3. Uruchomić pulpit w QEMU.** Wystartowały Zygote, `system_server` i menedżer pakietów. Po awarii `HintManagerService` dodaliśmy usługę zasilania `IPower`. Usługa startuje, trwa test dalszego rozruchu.
-- [ ] **4. Uruchomić nowy system na fizycznej płycie.** Trzeba ustalić, gdzie bootloader umieszcza opis sprzętu (DTB), aby jądro go nie nadpisało. Przy zawodnej pamięci eMMC potrzebna jest też sprawdzona metoda przywracania systemu.
+- [ ] **3. Uruchomić pulpit w QEMU.** Po dodaniu `IPower` system przeszedł przez `HintManagerService`, uruchomił menedżery okien i wejścia oraz rozpoczął sprawdzanie 97 pakietów. Nie potwierdziliśmy jeszcze startu pulpitu.
+- [ ] **4. Uruchomić nowy system na fizycznej płycie.** W QEMU dekompresor zachował dołączony opis płyty (DTB) przy obu testowanych adresach. Trzeba sprawdzić, jak obraz ładuje fabryczny bootloader. Przy zawodnej pamięci eMMC potrzebna jest też sprawdzona metoda przywracania systemu.
 - [ ] **5. Potwierdzić samodzielny start do pulpitu.** Po pełnym wyłączeniu tablet ma uruchomić Androida 17 bez komputera i reagować na dotyk.
 
 Po pierwszym rozruchu pozostaną testy wszystkich funkcji poniżej i stabilności w codziennym użyciu.
@@ -27,14 +27,14 @@ Każdy wynik dotyczy środowiska wskazanego w tabeli. **Żadna funkcja Androida 
 | --- | --- | --- |
 | Podstawy Androida 17 | 🟢 Działa w QEMU | ARM32, Binder, ART z JIT, montowanie APEX i start usług przy włączonym SELinux. |
 | Pamięć i pliki | 🟢 Działa w QEMU | Wirtualna microSD, trwałe dane po restarcie, SQLite, FUSE, limity dysku i zRAM. |
-| Grafika i pulpit | 🟡 Częściowo | Po starcie procesu animacji Androida ekran VKMS wyświetlił 14 różnych niejednolitych klatek 1024×600. SELinux zablokował odczyt katalogu podświetlenia. Pulpit jeszcze nie wystartował. |
-| Głośniki, słuchawki i mikrofon | 🟡 Częściowo | AudioFlinger inicjalizuje wyjście 44,1 kHz i wejście mikrofonu. Animacja startowa odnalazła plik WAV, ale nie odtworzyła go. SELinux zablokował wyszukanie usługi audio. |
+| Grafika i pulpit | 🟡 Częściowo | Po poprawce dostępu do katalogu podświetlenia test potwierdził zmieniające się klatki 1024×600 w QEMU bez odmów SELinux do tego momentu. Renderowanie jest programowe. |
+| Głośniki, słuchawki i mikrofon | 🟡 Częściowo | AudioFlinger inicjalizuje wyjście 44,1 kHz i wejście mikrofonu. Po poprawce SELinux animacja nadal nie odtwarza pliku WAV, bo usługa audio nie jest jeszcze gotowa. |
 | Wi-Fi i Bluetooth | 🟡 Częściowo | W QEMU potwierdzono start usługi sieciowej `netd` i komunikację z symulowanym kontrolerem Bluetooth. Brakuje połączenia z punktem Wi-Fi i parowania z urządzeniem. |
 | Ekran i dotyk | 🟡 Częściowo | W osobnym teście zweryfikowano wszystkie 614 400 pikseli i symulację dotyku. Panel i kontroler dotyku na nowym jądrze czekają na próbę. |
 | Wideo | 🟡 Częściowo | Wirtualny sterownik obsłużył żądania H.264. Sprzętowe dekodowanie na RK3126 pozostaje do sprawdzenia. |
 | Aparaty | 🟡 Częściowo | Fabryczny system wykrywa przedni aparat. Odczyt identyfikatora tylnego nie powiódł się. Brak zdjęć z obu kamer pod Androidem 17. |
 | USB i microSD | 🟡 Częściowo | W QEMU przeszły testy ADB, MTP i PTP. Rozruch z fizycznej karty jest niepotwierdzony. |
-| Bateria i zasilanie | 🟡 Częściowo | W QEMU przetestowano raportowanie stanu baterii i wybudzenie zegarem. Ładowanie, uśpienie i wybudzanie na płycie czekają na testy. |
+| Bateria i zasilanie | 🟡 Częściowo | W QEMU działa testowa usługa `IPower`. Osobno sprawdzono raportowanie stanu baterii i wybudzenie zegarem. Ładowanie, uśpienie i wybudzanie na płycie czekają na testy. |
 | Przyciski, czujniki i obrót | 🟡 Częściowo | Wirtualne wejścia i akcelerometr dostarczają zdarzenia. Do sprawdzenia są orientacja osi i obrót pulpitu na tablecie. |
 | Chrome i YouTube | ⚪ Nieprzetestowane | Potrzebne są testy aktualnych aplikacji, stron i odtwarzania filmów przez Wi-Fi na urządzeniu z 1 GB RAM. |
 | Magazyn kluczy Androida | 🟡 Częściowo | W QEMU działa testowy KeyMint. Brakuje sprawdzonej implementacji dla tabletu. Wariant testowy nie nadaje się do instalacji na urządzeniu. |

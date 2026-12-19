@@ -1,0 +1,19 @@
+{
+  "tadu": 2,
+  "id": "t-e0c3c32c-e706-4d5a-a0e5-3797d2305439",
+  "title": "Test ARM appended DTB decompressor in QEMU at both candidate addresses",
+  "state": "done",
+  "category": "general",
+  "type": "task",
+  "priority": "high",
+  "created": "2026-12-19",
+  "started": "2026-12-19",
+  "assignees": [
+    "agent:codex"
+  ],
+  "closed": "2026-12-19",
+  "result": "Test ARM appended DTB decompressor in QEMU at both candidate addresses",
+  "evidence": [
+    "Cortex-A7 QEMU stopped before Linux at 0x60008000 twice. Both r2 addresses and every Image and DTB byte matched. No tablet boot."
+  ]
+}
