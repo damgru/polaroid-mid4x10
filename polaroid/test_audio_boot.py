@@ -1,6 +1,7 @@
 """Verify boot audio fixtures and distinguish routing from PCM playback."""
 import io
 from pathlib import Path
+import subprocess
 import tempfile
 import unittest
 import wave
@@ -35,6 +36,19 @@ LOG = b"""12-19 10:00:00 1041 111 111 D AHAL_Module: setMasterVolume: default: 1
 
 
 class AudioBootTest(unittest.TestCase):
+    def test_sink_retry(self):
+        root = Path(__file__).resolve().parent
+        patch = (root / "android/mid4x10-audio-sink.patch").read_text()
+        additions = "\n".join(line[1:] for line in patch.splitlines() if line.startswith("+"))
+        start = additions.index("namespace {")
+        end = additions.index("}  // namespace", start) + len("}  // namespace")
+        with tempfile.TemporaryDirectory() as tmp:
+            (Path(tmp) / "helper.cc").write_text(additions[start:end] + "\n")
+            binary = Path(tmp) / "test"
+            subprocess.run(["c++", "-std=c++17", "-Wall", "-Wextra", "-Werror", "-I", tmp,
+                            root / "ram/audio_loopback/sink_test.cpp", "-o", binary], check=True)
+            subprocess.run([binary], check=True, timeout=10)
+
     def test_stereo_requires_both_processes_and_distinct_signal(self):
         console = CONSOLE
         for pid, role in enumerate(("wait", "test", "play"), 444):
@@ -51,6 +65,9 @@ class AudioBootTest(unittest.TestCase):
         check_stereo(console, log)
         check_stereo(console, log, reject_drops=True)
         for msg in (b"StreamPrimary: transfer: skipping transfer (4096 frames)",
+                    b"StreamAlsaMonoPipe: Error writing into ALSA",
+                    b"StreamAlsaMonoPipe: Error while reading from the pipe",
+                    b"StreamAlsaMonoPipe: Error writing into the pipe",
                     b"StreamAlsaMonoPipe: transfer: sink 0 incomplete data sent, dropping 42"):
             warning = b"12-19 10:02:13 1041 111 777 W AHAL_" + msg + b"\n"
             noisy = log.replace(b"12-19 10:02:14", warning + b"12-19 10:02:14")
@@ -66,6 +83,37 @@ class AudioBootTest(unittest.TestCase):
                 check_stereo(console, log.replace(before, after))
         with self.assertRaises(ValueError):
             check_stereo(console.replace(b"status 0", b"status 1"), log)
+
+    def test_sustained(self):
+        console = CONSOLE
+        for pid, role in ((444, "wait"), (445, "test"), (446, "play")):
+            console += f"init: ... started service 'mid4x10-audio-{role}' has pid {pid}\n".encode()
+        for pid, role in ((444, "wait"), (446, "play"), (445, "test")):
+            console += f"init: Service 'mid4x10-audio-{role}' (pid {pid}) exited with status 0 oneshot\n".encode()
+        log = LOG + b"""
+12-19 10:02:00 shell 444 444 I MID4X10Audio: gate ready, handing off to ALSA verifier
+12-19 10:02:01 1003 445 445 I MID4X10Audio: ALSA 0,1 ready
+12-19 10:02:11 shell 446 446 I MID4X10Audio: AAudio open AAUDIO_OK
+12-19 10:02:12 shell 446 446 I MID4X10Audio: writing AudioTrack 44100 Hz stereo
+12-19 10:02:14 shell 446 446 I MID4X10Audio: AudioTrack frames=44100
+12-19 10:02:24 1003 445 445 I MID4X10Audio: capture matched=80 span=110 tail=1000
+12-19 10:02:24 1003 445 445 I MID4X10Audio: PASS ALSA 0,1 stereo 1100/1700 Hz consecutive=20 gaps=0
+"""
+        check_stereo(console, log, sustained=True, reject_drops=True)
+        for old, new in ((b"matched=80", b"matched=79"), (b"span=110", b"span=70"),
+                         (b"tail=1000", b"tail=5"), (b"consecutive=20", b"consecutive=19"),
+                         (b"gaps=0", b"gaps=1"), (b"matched=80", b"matched=101")):
+            with self.assertRaises(ValueError):
+                check_stereo(console, log.replace(old, new), sustained=True)
+        warning = b"12-19 10:02:15 1041 111 777 W AHAL_StreamAlsaMonoPipe: incomplete data sent, dropping 4096\n"
+        noisy = log.replace(b"12-19 10:02:24", warning + b"12-19 10:02:24", 1)
+        check_stereo(console, noisy, sustained=True)
+        with self.assertRaisesRegex(ValueError, "dropped frames"):
+            check_stereo(console, noisy, sustained=True, reject_drops=True)
+        lines = console.splitlines(keepends=True)
+        lines[-1], lines[-2] = lines[-2], lines[-1]
+        with self.assertRaisesRegex(ValueError, "exited before"):
+            check_stereo(b"".join(lines), log, sustained=True)
 
     def test_setup(self):
         check_audio_boot(CONSOLE, LOG, loopback=True)

@@ -1,0 +1,58 @@
+--- a/audio/aidl/default/alsa/StreamAlsaMonoPipe.cpp
++++ b/audio/aidl/default/alsa/StreamAlsaMonoPipe.cpp
+@@ -19,0 +20,3 @@
++#include <algorithm>
++#include <audio_utils/clock.h>
++
+@@ -27,0 +31,25 @@
++namespace {
++
++// Only the synchronous, single-output VM path may wait. MonoPipe itself must
++// stay nonblocking so a stalled PCM device cannot trap the command thread.
++template <class Sink, class Running, class Clock, class Sleep>
++ssize_t writeWithDeadline(Sink& sink, const void* buffer, size_t count, size_t frameSize,
++                          int64_t budgetNs, Running running, Clock nowNs, Sleep sleepUs) {
++    ssize_t written = sink.write(buffer, count);
++    if (written < 0 || static_cast<size_t>(written) >= count || budgetNs == 0) return written;
++    const int64_t deadline = nowNs() + budgetNs;
++    while (static_cast<size_t>(written) < count && running()) {
++        const int64_t leftUs = (deadline - nowNs()) / 1000;
++        if (leftUs <= 0) break;
++        sleepUs(std::min<int64_t>(1000, leftUs));
++        if (!running() || nowNs() >= deadline) break;
++        const auto* next = static_cast<const char*>(buffer) + written * frameSize;
++        const ssize_t n = sink.write(next, count - written);
++        if (n < 0) return n;
++        written += n;
++    }
++    return written;
++}
++
++}  // namespace
++
+@@ -96,0 +125 @@
++    mPcmWriteFailed = false;
+@@ -131 +160,12 @@
+-            ssize_t framesWritten = mSinks[i]->write(buffer, frameCount);
++            // Allow two stream buffers, capped at 200 ms. Preserve the AOSP
++            // behavior for asynchronous callbacks and multi-device fanout.
++            int64_t budgetNs = 0;
++            if (mSinks.size() == 1 && !getContext().getAsyncCallback() && mSampleRate > 0) {
++                budgetNs = std::min<int64_t>(
++                        200000000, 2000000000LL * static_cast<int64_t>(mBufferSizeFrames) / mSampleRate);
++            }
++            const ssize_t framesWritten = writeWithDeadline(
++                    *mSinks[i], buffer, frameCount, mFrameSizeBytes, budgetNs,
++                    [this] { return mIoThreadIsRunning && !mPcmWriteFailed; },
++                    [] { return ::android::uptimeNanos(); },
++                    [](int64_t us) { usleep(static_cast<useconds_t>(us)); });
+@@ -136 +176,2 @@
+-                             << framesLost << " frames";
++                             << framesLost << " frames, running=" << mIoThreadIsRunning.load()
++                             << ", pcmWriteFailed=" << mPcmWriteFailed.load();
+@@ -197,0 +239 @@
++            if (mSinks.size() == 1) mPcmWriteFailed = ret != 0;
+--- a/audio/aidl/default/include/core-impl/StreamAlsaMonoPipe.h
++++ b/audio/aidl/default/include/core-impl/StreamAlsaMonoPipe.h
+@@ -58,0 +59 @@
++    std::atomic<bool> mPcmWriteFailed = false;

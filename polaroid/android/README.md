@@ -1209,6 +1209,23 @@ With the no-skip HAL, the receiver detected both tones without read gaps.
 reported dropping 4096 frames. The stricter check failed. Keep the receiver
 active through the final write to distinguish early closure from sink loss.
 
+For the longer A/B run, rebuild the receiver with the current
+build_audio_loopback.py. Add `--sustained --reject-drops` to the stereo
+check. The extended capture must outlive the sender and observe ten
+seconds after the last matching block. The test requires at least 80
+matching 10 ms blocks within two seconds, including 20 consecutive
+matches and zero reported read gaps. These thresholds do not guarantee
+bit-perfect playback. Old five-block logs still work in the default mode.
+
+For the second arm of that experiment, apply mid4x10-audio-sink.patch
+with the same --unidiff-zero procedure after mid4x10-audio-transfer.patch.
+Rebuild the entire VM audio implementation and APEX together because a
+private atomic field changes the layout used by derived classes.
+Only synchronous, single-sink writes retry missing frames. The deadline
+is two buffer durations capped at 200 ms. The command thread still
+reports a drop on expiry. Host tests exercise partial writes, deadline,
+shutdown, async bypass and errors. A live VM comparison remains necessary.
+
 The product selects the vendor APEX com.android.hardware.audio and the
 AOSP effects configuration. The core AIDL v4 manifest advertises default,
 r_submix and bluetooth. Android 17 converts the XML primary module to

@@ -133,10 +133,13 @@ int main(void)
                 LOG("ALSA 0,1 ready");
             }
             if (observe(&d, 1, matched)) {
+                LOG("capture matched=%d span=%d tail=%d", d.matched, d.last - d.first + 1, d.tail);
                 LOG("PASS ALSA 0,1 stereo 1100/1700 Hz consecutive=%d gaps=%d", d.best, d.gaps);
                 pcm_close(in);
                 return 0;
             }
+            if (matched && d.matched == 1)
+                LOG("first stereo block");
             if (d.blocks % 3000 == 0)
                 LOG("waiting for signal, best=%d gaps=%d", d.best, d.gaps);
         }

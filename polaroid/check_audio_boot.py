@@ -113,10 +113,11 @@ def _check_streams(console, logcat, *, loopback):
     return hal
 
 
-def check_stereo(console, logcat, *, reject_drops=False):
+def check_stereo(console, logcat, *, reject_drops=False, sustained=False):
     """Match independent AudioTrack and ALSA probes on the same loopback boot."""
     hal = _check_streams(console, logcat, loopback=True)
     pids = set()
+    exits = {}
 
     def service(name, uid):
         service = b"'mid4x10-audio-" + name + b"'"
@@ -124,8 +125,8 @@ def check_stereo(console, logcat, *, reject_drops=False):
         require(len(starts) == 1 and starts[0] not in pids, "missing or repeated audio probe")
         pid = starts[0]
         pids.add(pid)
-        require(b"init: Service " + service + b" (pid " + pid + b") exited with status 0 " in console,
-                "audio probe did not exit successfully")
+        exits[name] = console.find(b"init: Service " + service + b" (pid " + pid + b") exited with status 0 ")
+        require(exits[name] >= 0, "audio probe did not exit successfully")
         return rb"^\S+ +\S+ +" + uid + b" +" + pid + b" +" + pid + rb" I MID4X10Audio: "
 
     gate = service(b"wait", b"shell")
@@ -138,6 +139,7 @@ def check_stereo(console, logcat, *, reject_drops=False):
         match = re.compile(prefix + message + rb"\r?$", re.MULTILINE).search(logcat, offset)
         require(match, "missing or misordered stereo probe event: " + message.decode())
         offset = match.end()
+        return match
 
     event(gate, b"gate ready, handing off to ALSA verifier")
     event(capture, b"ALSA 0,1 ready")
@@ -146,13 +148,25 @@ def check_stereo(console, logcat, *, reject_drops=False):
     start = offset
     event(player, b"AudioTrack frames=44100")
     written = offset
-    # Capture may finish while the client is still writing the rest of the second.
-    offset = start
-    event(capture, rb"PASS ALSA 0,1 stereo 1100/1700 Hz consecutive=5 gaps=\d+")
+    # Older captures closed after the first five blocks. Keep those usable
+    # for signal detection but require the extended receiver for duration.
+    if sustained:
+        require(exits[b"play"] < exits[b"test"], "receiver exited before player")
+        summary = event(capture, rb"capture matched=(\d+) span=(\d+) tail=1000")
+        matched, span = map(int, summary.groups())
+    else:
+        offset = start
+    result = event(capture, rb"PASS ALSA 0,1 stereo 1100/1700 Hz consecutive=(\d+) gaps=(\d+)")
+    best, gaps = map(int, result.groups())
+    require(best >= 5, "short stereo signal")
+    if sustained:
+        require(gaps == 0 and 20 <= best <= matched and 80 <= matched <= 100 and matched <= span <= 200,
+                "need 800 ms of stereo within two seconds, 200 ms continuous and no capture gaps")
     if reject_drops:
         interval = logcat[start:max(written, offset)]
         loss = (rb"(?m)^\S+ +\S+ +1041 +" + hal + rb" +\d+ +[A-Z] +AHAL_.*"
-                rb"(?:skipping transfer|incomplete data sent, dropping)")
+                rb"(?:skipping transfer|incomplete data sent, dropping|Error writing into ALSA"
+                rb"|Error while reading from the pipe|Error writing into the pipe)")
         require(not re.search(loss, interval), "audio HAL reported skipped or dropped frames")
 
 
@@ -182,6 +196,7 @@ if __name__ == "__main__":
     stereo = modes.add_parser("stereo", help="require the shell AudioTrack probe and independent ALSA capture")
     stereo.add_argument("--reject-drops", action="store_true",
                         help="fail on logged HAL transfer loss during the probe")
+    stereo.add_argument("--sustained", action="store_true", help="require extended capture and 800 ms of tone")
     stereo.add_argument("console", type=Path)
     stereo.add_argument("logs", nargs="+", type=Path, help="logcat files from one guest, oldest first")
     args = parser.parse_args()
@@ -189,7 +204,7 @@ if __name__ == "__main__":
         boot_clip(args.output)
     elif args.action == "stereo":
         check_stereo(read_local(args.console, 64 << 20), b"\n".join(read_local(p, 8 << 20) for p in args.logs),
-                     reject_drops=args.reject_drops)
+                     reject_drops=args.reject_drops, sustained=args.sustained)
         print("Stereo signal verified on the virtual ALSA card. Physical playback untested.")
     else:
         console = read_local(args.console, 64 << 20)
