@@ -59,8 +59,29 @@ def package_batch(log, result, main, count, vm_timings=False, preopt=False):
     return summary
 
 
+def check_webview(log, prefix):
+    """The child can finish after the parent socket has already timed out."""
+    require(not re.search(rb"WebViewZygote: Error connecting|[EW] WebViewZygoteInit:|"
+                          rb"FATAL EXCEPTION IN SYSTEM PROCESS", log),
+            "WebView child or parent failure")
+    children = list(re.finditer(prefix + rb"1053 +([1-9]\d*) +\1 I Zygote +: Process \1 created for webview_zygote\r?$",
+                                log, re.MULTILINE))
+    require(len(children) == 1, "expected one WebView child")
+    pid = children[0][1]
+    thread = prefix + b"1053 +" + pid + b" +" + pid + b" "
+    offset = children[0].end()
+    for event in (rb"I WebViewZygoteInit: Beginning application preload for com\.android\.webview",
+                  rb"D nativeloader: Load /system/product/app/webview/webview\.apk!/lib/armeabi-v7a/"
+                  rb"libwebviewchromium\.so .*: ok",
+                  rb"I WebViewZygoteInit: Application preload done"):
+        match = re.compile(thread + event + rb"\r?$", re.MULTILINE).search(log, offset)
+        require(match, "missing or misordered ARM WebView preload evidence")
+        offset = match.end()
+
+
 def check_framework_boot(console, logcat, *, first_boot=False, complete_batch=False, vm_timings=False,
-                         wifi_services=False, start_apps=False, preopt=False):
+                         wifi_services=False, start_apps=False, preopt=False, webview_preload=False):
+    start_apps = start_apps or webview_preload
     complete_batch = complete_batch or vm_timings or preopt
     first_boot = first_boot or complete_batch
     summary = None
@@ -129,6 +150,8 @@ def check_framework_boot(console, logcat, *, first_boot=False, complete_batch=Fa
         native = prefix + rb"1000 +" + server + rb" +[1-9]\d* I Nl80211Native: Initialization status: "
         states = re.findall(native + rb"(true|false)\r?$", logcat[offset:], re.MULTILINE)
         require(states and states[-1] == b"true", "missing successful native Wi-Fi initialization")
+    if webview_preload:
+        check_webview(logcat[fork.end():], prefix)
     if start_apps:
         require(b"synchronizeKernelRCU failed" not in logcat, "NetworkStats RCU synchronization failed")
         for stage in (b"OnBootPhase_550", b"MakeConnectivityServiceReady", b"OnBootPhase_600",
@@ -168,12 +191,14 @@ if __name__ == "__main__":
                         help="also check WifiService registration and native nl80211 selection")
     parser.add_argument("--start-apps", action="store_true",
                         help="also check phase 600, SystemUI and NetworkStack bindings and home startup request")
+    parser.add_argument("--webview-preload", action="store_true",
+                        help="also require app startup and a clean ARM WebView child preload")
     args = parser.parse_args()
     logcat = b"\n".join(read_local(path, 8 << 20) for path in args.logcat)
     stats = check_framework_boot(read_local(args.console, 64 << 20), logcat,
                                  first_boot=args.first_boot, complete_batch=args.complete_batch,
                                  vm_timings=args.vm_timings, wifi_services=args.wifi_services,
-                                 start_apps=args.start_apps, preopt=args.preopt)
+                                 start_apps=args.start_apps, preopt=args.preopt, webview_preload=args.webview_preload)
     if stats:
         count, performed, duration = stats[:3]
         print(f"First boot: {count} packages, {performed} verified, {count - performed} skipped, "
@@ -183,7 +208,9 @@ if __name__ == "__main__":
               f"phase 480 {stats[5]} ms. No VM volume trim logged in the observed batch.")
     if args.wifi_services:
         print("WifiService registration, native nl80211 initialization and connectivity startup observed. Association unverified.")
-    if args.start_apps:
+    if args.webview_preload:
+        print("ARM WebView preload observed. Page rendering unverified.")
+    if args.start_apps or args.webview_preload:
         print("SystemUI and NetworkStack bound. ActivityManager returned from home startup. Focus unverified.")
     if args.preopt:
         print("ART reused all 21 preoptimized ARM APEX APKs.")

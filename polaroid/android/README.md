@@ -1204,6 +1204,10 @@ The stricter check rejects the original positive sample. It looks for
 logged skips and short sink writes from the same HAL PID between the
 start of playback and the later of capture success and client completion.
 A clean log cannot prove uninterrupted playback for the entire second.
+With the no-skip HAL, the receiver detected both tones without read gaps.
+221 ms after that marker, before AudioTrack finished writing, the sink
+reported dropping 4096 frames. The stricter check failed. Keep the receiver
+active through the final write to distinguish early closure from sink loss.
 
 The product selects the vendor APEX com.android.hardware.audio and the
 AOSP effects configuration. The core AIDL v4 manifest advertises default,
@@ -2632,3 +2636,28 @@ Two QEMU boots reported 534115 and 97005 ms for UpdatePackagesIfNeeded.
 The narrower ART interval from batch start to last result was 532.318
 and 96.395 seconds respectively. Host load varied and both guests logged
 RCU stalls. These are individual observations, not a whole-boot benchmark.
+
+
+### Check the WebView child during application startup
+
+```sh
+python3 -B polaroid/check_framework_boot.py "$CONSOLE" "$OLDER_LOGCAT" "$LATEST_LOGCAT" --webview-preload
+```
+
+This includes --start-apps. The check requires a single WebView child,
+a successful native ARMv7 Chromium library load and the child completion
+message. A matching parent connection failure, a system_server crash or
+a second Zygote start invalidates the run. This does not load a web page.
+
+One guest completed preload in 8.02 seconds. Two more reached the
+15-second ZygoteProcess.preloadApp socket timeout. In one, the child
+logged completion after 15.43 seconds but the parent still received
+IOException (Try again). WebViewZygote cleared its child, then getProcess
+dereferenced null. Both system servers crashed and init restarted Zygote.
+The preoptimization comparison above measures the preceding ART batch only.
+
+For a disposable slow VM only, test `cmd activity set-app-zygote-preload-timeout 90000`
+as shell after activity registration and before WebView starts. Confirm
+the timeout change in system_server logs. This affects all child app
+zygote preloads in that process and is separate from ro.hw_timeout_multiplier.
+It does not fix the null dereference, and is not a tablet default.

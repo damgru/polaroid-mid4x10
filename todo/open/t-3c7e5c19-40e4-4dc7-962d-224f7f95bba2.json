@@ -1,0 +1,14 @@
+{
+  "tadu": 2,
+  "id": "t-3c7e5c19-40e4-4dc7-962d-224f7f95bba2",
+  "title": "Prevent Android system_server restart on WebView zygote preload timeout",
+  "state": "in_progress",
+  "category": "general",
+  "type": "task",
+  "priority": "high",
+  "created": "2026-12-20",
+  "started": "2026-12-20",
+  "assignees": [
+    "agent:codex"
+  ]
+}

@@ -43,6 +43,19 @@ class FrameworkBootTest(unittest.TestCase):
                       worker + b"am_proc_bound: [0," + pid + b"," + proc + b"]\n"]
         log = LOG + b"".join(lines)
         check_framework_boot(CONSOLE, log, start_apps=True)
+        child = b"01-01 01:02:09.456 1053 913 913 "
+        web = b"".join(child + msg + b"\n" for msg in (
+            b"I Zygote  : Process 913 created for webview_zygote",
+            b"I WebViewZygoteInit: Beginning application preload for com.android.webview",
+            b"D nativeloader: Load /system/product/app/webview/webview.apk!/lib/armeabi-v7a/libwebviewchromium.so test: ok",
+            b"I WebViewZygoteInit: Application preload done"))
+        check_framework_boot(CONSOLE, log + web, webview_preload=True)
+        for bad in (web + web, web.replace(b"913 913", b"913 914", 1),
+                    web.replace(b": ok", b": failed"), web.replace(b"armeabi-v7a", b"arm64-v8a"),
+                    web + b"E WebViewZygote: Error connecting to webview zygote",
+                    web.replace(b"Application preload done", b"not done")):
+            with self.assertRaises(ValueError):
+                check_framework_boot(CONSOLE, log + bad, webview_preload=True)
         for line in lines:
             with self.assertRaises(ValueError):
                 check_framework_boot(CONSOLE, log.replace(line, b""), start_apps=True)
