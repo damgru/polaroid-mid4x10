@@ -1,12 +1,30 @@
 #!/usr/bin/env python3
 """Build Android 17 ARMv7 Lima and kmsro outside the Soong tree."""
 import argparse
+import hashlib
+import shutil
 from pathlib import Path
 import subprocess
 
 
 def run(*args):
     subprocess.run(args, check=True)
+
+
+def mesa_source(aosp, out, *, vm_softpipe):
+    source = aosp / "external/mesa3d"
+    if not vm_softpipe:
+        return source
+    # VKMS has no render node. Keep this primary-node fallback out of tablet EGL.
+    target = Path("src/egl/drivers/dri2/platform_android.c")
+    digest = "192fa5b5c245b92834f0643b26d343a9c41795c0b296ce32e81d4baa3d7a6bee"
+    if hashlib.sha256((source / target).read_bytes()).hexdigest() != digest:
+        raise ValueError("Unexpected Mesa Android EGL source for the VKMS patch")
+    private = out / "mesa-source"
+    shutil.copytree(source, private, ignore=shutil.ignore_patterns(".git"), symlinks=True)
+    patch = Path(__file__).resolve().with_name("mid4x10-vkms-egl.patch")
+    run("git", "-C", private, "apply", "--unidiff-zero", patch)
+    return private
 
 
 def configure(aosp, product, out):
@@ -118,13 +136,14 @@ def main():
     if any(ch.isspace() or ord(ch) in (34, 39, 92) for path in (aosp, product, out) for ch in str(path)):
         parser.error("Use paths without whitespace, quotes or backslashes")
     out.mkdir()
+    mesa = mesa_source(aosp, out, vm_softpipe=args.vm_softpipe)
     config = configure(aosp, product, out)
     common = ["--cross-file", config, "--buildtype=minsize", "--wrap-mode=nodownload",
               "--libdir=lib", "-Dauto_features=disabled"]
     run("meson", "setup", out / "drm", aosp / "external/libdrm", *common,
         "--prefix", out / "deps", "-Ddefault_library=static", "-Dtests=false", "-Dudev=false")
     run("ninja", "-C", out / "drm", "-j3", "install")
-    run("meson", "setup", out / "mesa", aosp / "external/mesa3d", *common,
+    run("meson", "setup", out / "mesa", mesa, *common,
         "--prefix=/vendor", "-Dplatforms=android", "-Dplatform-sdk-version=37",
         f"-Dgallium-drivers={drivers}", "-Dvulkan-drivers=", "-Dopengl=false",
         "-Degl=enabled", "-Dgles1=enabled", "-Dgles2=enabled", "-Dglx=disabled",

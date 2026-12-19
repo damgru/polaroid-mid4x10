@@ -1,6 +1,11 @@
-// QEMU only. Read a GLES pbuffer into the exported linear minigbm RGBA buffer.
+// QEMU only. Verify GLES rendering into a linear minigbm RGBA buffer.
 #include <EGL/egl.h>
 #include <GLES2/gl2.h>
+#ifdef IMPORT_FRAME
+#include <EGL/eglext.h>
+#include <GLES2/gl2ext.h>
+#include <drm_fourcc.h>
+#endif
 #include <linux/dma-buf.h>
 #include <stdint.h>
 #include <stdio.h>
@@ -29,7 +34,9 @@ static GLuint compile(GLenum type, const char *source)
 int render_prime(int fd, int width, int height)
 {
     CHECK(width == 1024 && height == 600);
+#ifndef IMPORT_FRAME
     CHECK(setenv("MESA_ANDROID_NO_KMS_SWRAST", "true", 1) == 0);
+#endif
     EGLDisplay display = eglGetDisplay(EGL_DEFAULT_DISPLAY);
     CHECK(display != EGL_NO_DISPLAY);
     CHECK(eglInitialize(display, NULL, NULL));
@@ -50,6 +57,31 @@ int render_prime(int fd, int width, int height)
     CHECK(eglMakeCurrent(display, surface, surface, context));
     const char *renderer = (const char *)glGetString(GL_RENDERER);
     CHECK(renderer && strstr(renderer, "softpipe"));
+
+#ifdef IMPORT_FRAME
+    PFNEGLCREATEIMAGEKHRPROC create = (PFNEGLCREATEIMAGEKHRPROC)eglGetProcAddress("eglCreateImageKHR");
+    PFNEGLDESTROYIMAGEKHRPROC destroy = (PFNEGLDESTROYIMAGEKHRPROC)eglGetProcAddress("eglDestroyImageKHR");
+    PFNGLEGLIMAGETARGETTEXTURE2DOESPROC bind_image =
+        (PFNGLEGLIMAGETARGETTEXTURE2DOESPROC)eglGetProcAddress("glEGLImageTargetTexture2DOES");
+    CHECK(create && destroy && bind_image);
+    CHECK(strstr(eglQueryString(display, EGL_EXTENSIONS), "EGL_EXT_image_dma_buf_import"));
+    const EGLint attr[] = {
+        EGL_WIDTH, width, EGL_HEIGHT, height, EGL_LINUX_DRM_FOURCC_EXT, DRM_FORMAT_ABGR8888,
+        EGL_DMA_BUF_PLANE0_FD_EXT, fd, EGL_DMA_BUF_PLANE0_PITCH_EXT, width * 4,
+        EGL_DMA_BUF_PLANE0_OFFSET_EXT, 0, EGL_NONE
+    };
+    EGLImageKHR image = create(display, EGL_NO_CONTEXT, EGL_LINUX_DMA_BUF_EXT, NULL, attr);
+    CHECK(image != EGL_NO_IMAGE_KHR);
+    GLuint texture, framebuffer;
+    glGenTextures(1, &texture);
+    glBindTexture(GL_TEXTURE_2D, texture);
+    bind_image(GL_TEXTURE_2D, image);
+    CHECK(glGetError() == GL_NO_ERROR);
+    glGenFramebuffers(1, &framebuffer);
+    glBindFramebuffer(GL_FRAMEBUFFER, framebuffer);
+    glFramebufferTexture2D(GL_FRAMEBUFFER, GL_COLOR_ATTACHMENT0, GL_TEXTURE_2D, texture, 0);
+    CHECK(glCheckFramebufferStatus(GL_FRAMEBUFFER) == GL_FRAMEBUFFER_COMPLETE);
+#endif
 
     GLuint vertex = compile(GL_VERTEX_SHADER,
         "attribute vec2 p; void main(){ gl_Position=vec4(p,0.,1.); }");
@@ -76,14 +108,22 @@ int render_prime(int fd, int width, int height)
     CHECK(glGetError() == GL_NO_ERROR);
 
     size_t bytes = width * height * 4;
+    struct dma_buf_sync sync;
+#ifdef IMPORT_FRAME
+    glFinish();
+    glDeleteFramebuffers(1, &framebuffer);
+    glDeleteTextures(1, &texture);
+    CHECK(glGetError() == GL_NO_ERROR && destroy(display, image));
+#else
     void *write_map = mmap(NULL, bytes, PROT_READ | PROT_WRITE, MAP_SHARED, fd, 0);
     CHECK(write_map != MAP_FAILED);
-    struct dma_buf_sync sync = {.flags = DMA_BUF_SYNC_START | DMA_BUF_SYNC_WRITE};
+    sync.flags = DMA_BUF_SYNC_START | DMA_BUF_SYNC_WRITE;
     CHECK(ioctl(fd, DMA_BUF_IOCTL_SYNC, &sync) == 0);
     glReadPixels(0, 0, width, height, GL_RGBA, GL_UNSIGNED_BYTE, write_map);
     sync.flags = DMA_BUF_SYNC_END | DMA_BUF_SYNC_WRITE;
     CHECK(ioctl(fd, DMA_BUF_IOCTL_SYNC, &sync) == 0);
     CHECK(munmap(write_map, bytes) == 0 && glGetError() == GL_NO_ERROR);
+#endif
     glDeleteShader(vertex);
     glDeleteShader(fragment);
     glDeleteProgram(program);
@@ -108,6 +148,9 @@ int render_prime(int fd, int width, int height)
     CHECK(ioctl(fd, DMA_BUF_IOCTL_SYNC, &sync) == 0);
     CHECK(munmap(pixels, bytes) == 0);
     CHECK(!mismatches);
+#ifdef IMPORT_FRAME
+    dprintf(1, "DMA-BUF EGLImage framebuffer verified\n");
+#endif
     dprintf(1, "Softpipe GLES2 1024x600 RGBA frame verified\n");
     return 1;
 }

@@ -91,6 +91,7 @@ def main():
     parser.add_argument("--minigbm", type=Path, help="directory with the ARM minigbm test library")
     parser.add_argument("--gralloc", action="store_true", help="use the CrOS HAL and Mesa metadata reader")
     parser.add_argument("--allocator", action="store_true", help="require a remote AIDL V3 allocation")
+    parser.add_argument("--import-frame", action="store_true", help="render directly into a DMA-BUF EGLImage")
     parser.add_argument("--render", action="store_true", help="render a Mesa softpipe GLES2 frame to gralloc")
     parser.add_argument("--atomic", action="store_true", help="test DRM atomic commits and fences")
     parser.add_argument("--audio", type=Path, help="SD audio build with codec and ALSA loopback modules")
@@ -111,6 +112,8 @@ def main():
         parser.error("--audio requires --product and --first-stage without radio probes")
     if args.video and (not args.product or not args.first_stage or args.radio):
         parser.error("--video requires --product and --first-stage without radio probes")
+    if args.import_frame and not args.render:
+        parser.error("--import-frame requires --render")
     if args.render and not args.gralloc:
         parser.error("--render requires --gralloc")
     if args.atomic and not args.gralloc:
@@ -200,6 +203,8 @@ def main():
         mini = args.minigbm / "libmid4x10_minigbm_probe.so"
         sources.extend(["-DMINIGBM_TEST", "-I", args.aosp / "external/minigbm",
                         "-I", args.aosp / "external/libdrm/include/drm", mini])
+    if args.import_frame:
+        sources.append("-DIMPORT_FRAME")
     if args.render:
         sources.extend(["-DRENDER_TEST", Path(__file__).with_name("render_probe.c"),
                         "-I", args.aosp / "frameworks/native/opengl/include",
@@ -378,6 +383,8 @@ def main():
             markers.append(b"Silead simulated press and release via evdev")
         if args.display:
             markers.append(b"virtual KMS 1024x600 page flip complete")
+        if args.import_frame:
+            markers.append(b"DMA-BUF EGLImage framebuffer verified")
         if args.render:
             markers.append(b"Softpipe GLES2 1024x600 RGBA frame verified")
         if args.atomic:

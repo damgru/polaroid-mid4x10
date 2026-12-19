@@ -5,12 +5,42 @@ import subprocess
 import tempfile
 import unittest
 
-from android.build_mesa import check_drivers
+from android.build_mesa import check_drivers, mesa_source
 from android.package_mesa import module
 from ram.mesa_files import DRIVERS, dependencies
 
 
 class MesaTest(unittest.TestCase):
+    def test_vkms_fallback_is_vm_only(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            src = root / "external/mesa3d"
+            target = src / "src/egl/drivers/dri2/platform_android.c"
+            target.parent.mkdir(parents=True)
+            target.write_bytes(b"unknown EGL implementation")
+            self.assertEqual(mesa_source(root, root, vm_softpipe=False), src)
+            with self.assertRaisesRegex(ValueError, "Unexpected Mesa Android EGL"):
+                mesa_source(root, root, vm_softpipe=True)
+            self.assertFalse((root / "mesa-source").exists())
+
+    @unittest.skipUnless(os.getenv("MESA_AOSP"), "requires Android 17 Mesa source")
+    def test_vkms_patch_on_private_copy(self):
+        aosp = Path(os.environ["MESA_AOSP"])
+        path = Path("src/egl/drivers/dri2/platform_android.c")
+        original = aosp / "external/mesa3d" / path
+        before = original.read_bytes()
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            src = root / "external/mesa3d" / path
+            src.parent.mkdir(parents=True)
+            src.write_bytes(before)
+            private = mesa_source(root, root, vm_softpipe=True)
+            self.assertEqual(src.read_bytes(), before)
+            patched = (private / path).read_bytes()
+            self.assertIn(b'strcmp(version->name, "vkms") == 0', patched)
+            self.assertIn(b'dri2_setup_device(disp, vkms)', patched)
+            self.assertNotEqual(patched, before)
+
     @unittest.skipUnless(os.getenv("MESA_VM_BUILD") and os.getenv("MESA_DEVICE_BUILD"),
                          "requires both unstripped Mesa builds")
     def test_softpipe_is_opt_in(self):

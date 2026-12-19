@@ -616,7 +616,11 @@ With this mapping, both the composer and SurfaceFlinger found
 `mapper/minigbm` in the device manifest. SurfaceFlinger started bootanim
 and aborted before we observed changing VKMS frames. A later attempt
 also logged a bootanim getattr denial on /dev/dri/card0. The first abort
-preceded that denial, so its cause remains open.
+preceded that denial. RenderEngine aborted when Skia failed to create an
+EGL image for a writable 384×384 RGBA texture. The process had reported
+Softpipe and OpenGL ES 3.1, but Mesa could not open any DRM device.
+Granting only getattr on graphics_device to bootanim in a disposable
+control image reproduced the same RenderEngine abort without the denial.
 
 Run `python3 -B polaroid/check_graphics_boot.py CONSOLE_LOG` against
 one complete observation from image_boot.py with VKMS built in. It
@@ -636,7 +640,7 @@ with VKMS as a module.
 ```sh
 python3 -B polaroid/android/build_mesa.py --vm-softpipe "$AOSP" "$PROD" "$MESA_VM_BUILD"
 python3 -B polaroid/android/package_mesa.py "$AOSP" "$MESA_VM_BUILD"
-MESA_VM_BUILD="$MESA_VM_BUILD" MESA_DEVICE_BUILD="$MESA_OUT" \
+MESA_AOSP="$AOSP" MESA_VM_BUILD="$MESA_VM_BUILD" MESA_DEVICE_BUILD="$MESA_OUT" \
     MESA_PACKAGE="$MESA_VM_BUILD/mesa-package" python3 -B -m unittest discover -s polaroid -p test_mesa.py
 python3 -B polaroid/ram/bionic_smoke.py "$AOSP" "$GPU_BUILD/arch/arm/boot/zImage" \
     --product "$PROD" --first-stage --display "$GPU_BUILD" --dma-heap \
@@ -657,6 +661,27 @@ same virtual machine stopped at eglInitialize. Moving the shader
 boundary by a single row in a disposable build failed the pixel check.
 The probe uses the vendor EGL entry points directly. It does not
 exercise Android window surfaces, physical Mali rendering or the LCD.
+
+### Direct EGLImage import on VKMS
+
+The Android EGL device list skips DRM devices without a render node.
+VKMS only has a primary node. Pure Softpipe can draw a pbuffer but the
+unmodified guest failed the EGL_EXT_image_dma_buf_import check. For
+`--vm-softpipe`, build_mesa.py checks the Android EGL source digest and
+applies mid4x10-vkms-egl.patch to a private copy under the output directory.
+Keep the VM libraries separate from the tablet package. After normal
+device selection fails in software mode, this build checks the kernel
+driver name on /dev/dri/card0 and uses kms_swrast for VKMS. It reports
+a software EGL device. The explicit pure software setting still wins.
+
+Repeat the Bionic command above with `--import-frame --atomic`. It
+imports the minigbm RGBA buffer via EGL_LINUX_DMA_BUF_EXT, binds the
+EGLImage to a GLES texture and draws into a framebuffer backed by that
+texture. After glFinish the test checks all 614400 pixels via a new
+synchronized mapping, without glReadPixels. The patched guest passed
+both this test and the original pbuffer test. This isolates DMA-BUF
+import from Skia's separate EGL_NATIVE_BUFFER_ANDROID path. Confirm
+that path with the full guest and check_graphics_boot.py --frames.
 
 ### Stable Mapper 5 on ARMv7
 
@@ -804,8 +829,9 @@ before attempting streaming. Service discovery alone cannot verify audio.
 In the first 700 seconds of each boot, the enforcing console logged
 63 MessageQueue denials before the change and zero in each of two runs
 after it. All three logs contained IModule/default lookups. The graphics
-crash still triggered restarts of audioserver and the
-audio HAL. To provide a PCM endpoint for the next test, add
+crash still triggered restarts of audioserver and the audio HAL.
+AudioFlinger opened the speaker output at 44100 Hz and reported 4096
+frames for both the HAL and the normal sink buffer. To provide a PCM endpoint for the next test, add
 `--audio-loopback` to the QEMU `image_boot.py` command with a matching
 kernel build containing snd-timer.ko and snd-aloop.ko. Android first-stage
 init loaded the timer and then snd-aloop with index=0 and pcm_substreams=1

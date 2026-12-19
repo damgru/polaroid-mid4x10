@@ -27,8 +27,8 @@ Każdy wynik dotyczy środowiska wskazanego w tabeli. **Żadna funkcja Androida 
 | --- | --- | --- |
 | Podstawy Androida 17 | 🟢 Działa w QEMU | ARM32, Binder, ART z JIT, montowanie APEX i start usług przy włączonym SELinux. |
 | Pamięć i pliki | 🟢 Działa w QEMU | Wirtualna microSD, trwałe dane po restarcie, SQLite, FUSE, limity dysku i zRAM. |
-| Grafika i pulpit | 🔴 Błąd w QEMU | Kompozytor i SurfaceFlinger znajdują już `mapper/minigbm`. Po starcie procesu animacji SurfaceFlinger kończy pracę z błędem `SIGABRT`. Przyczyna pozostaje do ustalenia. |
-| Głośniki, słuchawki i mikrofon | 🟡 Częściowo | Przeszedł osobny test przesyłania próbek w pętli. Po poprawce SELinux w logach nie widać już odmów zapisu do kolejek audio. Android ładuje wirtualną kartę, ale odtwarzanie i nagrywanie przez system wymagają potwierdzenia. |
+| Grafika i pulpit | 🔴 Błąd w QEMU | SurfaceFlinger zatrzymuje się, gdy Skia próbuje utworzyć obraz EGL dla tekstury 384×384. Po poprawce Mesa osobny test renderowania bezpośrednio do współdzielonego bufora 1024×600 przeszedł. Trwa próba rozruchu. |
+| Głośniki, słuchawki i mikrofon | 🟡 Częściowo | AudioFlinger otwiera wyjście 44,1 kHz z buforem 4096 ramek. Android ładuje wirtualną kartę. Odtwarzanie i nagrywanie przez system wymagają potwierdzenia. |
 | Wi-Fi i Bluetooth | 🟡 Częściowo | W QEMU potwierdzono start usługi sieciowej `netd` i komunikację z symulowanym kontrolerem Bluetooth. Brakuje połączenia z punktem Wi-Fi i parowania z urządzeniem. |
 | Ekran i dotyk | 🟡 Częściowo | W osobnym teście wirtualny ekran 1024×600 pokazał dwie różne klatki. Działa też symulacja dotyku. Panel i kontroler dotyku na nowym jądrze czekają na próbę. |
 | Wideo | 🟡 Częściowo | Wirtualny sterownik obsłużył żądania H.264. Sprzętowe dekodowanie na RK3126 pozostaje do sprawdzenia. |
