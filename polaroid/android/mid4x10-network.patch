@@ -4,7 +4,17 @@
  #include "BpfSyscallWrappers.h"
 +#include "Mid4x10Network.h"
  #include "bpf/BpfUtils.h"
-@@ -1588,5 +1589,12 @@
+@@ -1350,6 +1351,7 @@
+
+-static bool loadAllObjects() {
++static bool loadAllObjects(bool mid4x10) {
+     // Enable on kernels that have the BPF CFI backports, see: b/488034908
+     // b/494690861: funcs may trigger Real-time Kernel Protection (RKP)
+-    bool funcs = isAtLeast26Q2 && isAtLeastKernelVersion(6, 6, 118);
++    // ARMv7 JIT has no BPF-to-BPF calls. Load the AOSP inline variants on MID4X10.
++    bool funcs = !mid4x10 && isAtLeast26Q2 && isAtLeastKernelVersion(6, 6, 118);
+
+@@ -1588,5 +1590,12 @@
 
 +    // Dedicated RK3126 development product. Keep all runtime checks and real object loading.
 +    const bool mid4x10 = isUserdebug && isArm() && isKernel32Bit() && isUserspace32bit() &&
@@ -18,32 +28,35 @@
 -    if (isAtLeastV && isKernel32Bit() && isAtLeastKernelVersion(5, 16)) {
 +    if (!mid4x10 && isAtLeastV && isKernel32Bit() && isAtLeastKernelVersion(5, 16)) {
          ALOGE("Android V+ platform with 32 bit kernel version >= 5.16.0 is unsupported");
-@@ -1595,3 +1603,3 @@
+@@ -1595,3 +1604,3 @@
 
 -    if (isKernel32Bit() && isAtLeast25Q2) {
 +    if (!mid4x10 && isKernel32Bit() && isAtLeast25Q2) {
          ALOGE("Android 25Q2 requires 64 bit kernel.");
-@@ -1601,3 +1609,3 @@
+@@ -1601,3 +1610,3 @@
      // 6.6 is highest version supported by Android V, so this is effectively W+ (sdk=36+)
 -    if (isKernel32Bit() && isAtLeastKernelVersion(6, 7)) {
 +    if (!mid4x10 && isKernel32Bit() && isAtLeastKernelVersion(6, 7)) {
          ALOGE("Android platform with 32 bit kernel version >= 6.7.0 is unsupported");
-@@ -1667,3 +1675,3 @@
+@@ -1667,3 +1676,3 @@
       */
 -    if (isUserspace32bit() && isAtLeastKernelVersion(6, 2)) {
 +    if (!mid4x10 && isUserspace32bit() && isAtLeastKernelVersion(6, 2)) {
          // Stuff won't work reliably, but...
-@@ -1692,3 +1700,3 @@
+@@ -1692,3 +1701,3 @@
      // 6.13+ (implying 26Q2+) requires 64-bit userspace.
 -    if (isUserspace32bit() && isAtLeastKernelVersion(6, 13)) {
 +    if (!mid4x10 && isUserspace32bit() && isAtLeastKernelVersion(6, 13)) {
          // due to previous check only reachable on Arm && (<=T kernel uprev || TV || Wear)
-@@ -1830,3 +1838,8 @@
-     }
-+
+@@ -1831,5 +1840,10 @@
+
 +    if (mid4x10 && !mid4x10MapsReady()) {
 +        ALOGE("MID4X10 BPF map ABI check failed");
 +        return 38;
 +    }
-
++
      auto start = steady_clock::now();
+     // Load all ELF objects, create programs and maps, and pin them
+-    if (!loadAllObjects()) {
++    if (!loadAllObjects(mid4x10)) {
+         ALOGE("=== CRITICAL FAILURE LOADING BPF PROGRAMS ===");

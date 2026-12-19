@@ -1,0 +1,44 @@
+--- a/arch/arm/net/bpf_jit_32.c
++++ b/arch/arm/net/bpf_jit_32.c
+@@ -1580,0 +1581,13 @@
++/* Android network counters use non-fetching BPF_ADD. Use the same
++ * atomic operations as the core interpreter, including 64-bit carry.
++ */
++static void jit_add32(u32 value, atomic_t *counter)
++{
++	atomic_add(value, counter);
++}
++
++static void jit_add64(u64 value, atomic64_t *counter)
++{
++	atomic64_add(value, counter);
++}
++
+@@ -1901 +1914,26 @@
+-		goto notyet;
++		if (imm != BPF_ADD || !IS_ENABLED(CONFIG_AEABI) ||
++		    IS_ENABLED(CONFIG_CPU_BIG_ENDIAN) || !IS_ENABLED(CONFIG_CPU_V7))
++			goto notyet;
++
++		/* Form the address before moving any argument. The base
++		 * and the addend can each occupy a caller-saved register.
++		 */
++		rn = arm_bpf_get_reg32(dst_lo, tmp[1], ctx);
++		emit_mov_i(tmp[0], (u32)(s32)off, ctx);
++		emit(ARM_ADD_R(tmp[0], rn, tmp[0]), ctx);
++		emit(ARM_PUSH(CALLER_MASK), ctx);
++		if (BPF_SIZE(code) == BPF_DW) {
++			rs = arm_bpf_get_reg64(src, tmp2, ctx);
++			emit(ARM_MOV_R(ARM_R0, rs[1]), ctx);
++			emit(ARM_MOV_R(ARM_R1, rs[0]), ctx);
++			emit(ARM_MOV_R(ARM_R2, tmp[0]), ctx);
++			emit_mov_i(ARM_IP, (u32)jit_add64, ctx);
++		} else {
++			rm = arm_bpf_get_reg32(src_lo, tmp2[1], ctx);
++			emit(ARM_MOV_R(ARM_R0, rm), ctx);
++			emit(ARM_MOV_R(ARM_R1, tmp[0]), ctx);
++			emit_mov_i(ARM_IP, (u32)jit_add32, ctx);
++		}
++		emit_blx_r(ARM_IP, ctx);
++		emit(ARM_POP(CALLER_MASK), ctx);
++		break;

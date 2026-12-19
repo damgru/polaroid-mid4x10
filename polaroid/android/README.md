@@ -722,7 +722,7 @@ inclusion without starting a second platform build.
 The Android 17 [Connectivity loader](https://android.googlesource.com/platform/packages/modules/Connectivity/+/refs/tags/android-17.0.0_r1/bpf/loader/NetBpfLoad.cpp)
 rejects a 32-bit kernel and 32-bit processes on recent Linux versions.
 This is an experimental, unsupported configuration. The patch changes
-only those architecture decisions for Polaroid mid4x10 userdebug on ARM32
+those architecture decisions for Polaroid mid4x10 userdebug on ARM32
 Linux 7.3.x with device API 37. It leaves the non-LTS diagnostic, kernel
 feature checks and program loading in place. It also checks two distinct
 64-bit map entries before loading objects. Re-evaluate the patch on every
@@ -730,9 +730,12 @@ kernel, platform or Tethering APEX update. A stock replacement APEX can
 restore the startup failure. This does not establish Android compatibility
 or Google app support.
 
-The patched NetBpfLoad.cpp compiled as an ARMv7 object using the product's
-APEX flags. The [kernel probe](../kernel/README.md#android-networking)
-exercises the shared map check with Bionic. The complete loader, SELinux
+The loader also selects the bundled dscpPolicy.o and netd.o on this product.
+They inline the functions that the @funcs objects call via BPF pseudo-calls.
+ARM32 JIT in Linux 7.3.9 does not implement these calls. Other targets keep
+the AOSP selection. The [kernel probe](../kernel/README.md#android-networking)
+exercises the shared map check with Bionic and documents the required ARM
+counter patch. The complete loader, SELinux
 permissions, pinned maps, netd, DNS, NetworkStack and data usage enforcement
 have not yet run together. Check the loader exit status, kernel BPF sysctls,
 actual cgroup attachments and netd logs on the assembled system. Mainline
@@ -1647,8 +1650,32 @@ new --android profile. This run ended before odsign and bpfloader.
 In a longer diagnostic run, the older Tethering APEX still contained
 the upstream NetBpfLoad executable. On Linux 7.3.9 ARM32 it returned
 status 8, triggering reboot,bpfloader-failed. That image predates the
-network patch. Verify the rebuilt Tethering package at runtime. Also
-see the zram results above for the separate ART failure.
+network patch. Subsequent runs on the same disposable system used an
+APEX built by the ARM product with its original signer and APEX public
+key. The host checked the package signature, AVB tree, SELinux label
+and ext4 image. The guest used the VM-only security services.
+
+* With the ARM product selection, map creation succeeded. The first
+  offload program hit unimplemented ARM JIT opcode c3 and exited 38.
+* With the ARM counter patch, offload, test and clatd loaded. The
+  dscpPolicy@funcs variant still failed with kernel error 524.
+* With inline AOSP dscpPolicy and netd objects, all five Tethering
+  objects loaded. NetBpfLoad published bpf.progs_loaded and bpfloader
+  exited 0. Kernel 7.3.9 still generated a non-LTS diagnostic and an
+  unsupported call message. UprobeStats, timeInState, fuseMedia,
+  kernelWakelockDuration and dmabuf probes reported separate errors.
+  The subsequent netd1shot aborted in BpfHandler getsockoptTest, so the
+  network daemon did not start in this run.
+
+Check these milestones independently on the private guest console.
+The default check requires an actual netd launch after the self-test.
+
+```sh
+python3 -B polaroid/check_network_boot.py "$CONSOLE" --loader-only
+python3 -B polaroid/check_network_boot.py "$CONSOLE"
+```
+
+These checks do not test Internet access, physical Wi-Fi or Bluetooth.
 
 ### APEX bootstrap on the SD kernel
 
@@ -1676,7 +1703,7 @@ directory with room for an expanded system, an 8 GiB sparse card and QEMU
 snapshot writes. Use only a trusted local build.
 
 Use a new output directory and the same patched Linux sources as for
-the USB profile. The Android profile removes CONFIG_DEVTMPFS so the
+the USB profile, including the [counter patch](../kernel/README.md#android-networking). The Android profile removes CONFIG_DEVTMPFS so the
 kernel does not create device nodes in parallel with Android ueventd.
 It enables CONFIG_USERFAULTFD to match PRODUCT_ENABLE_UFFD_GC on both
 products. Keep --usb for standalone probes that mount devtmpfs themselves.

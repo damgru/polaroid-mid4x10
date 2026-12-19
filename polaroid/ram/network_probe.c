@@ -1,6 +1,10 @@
 // QEMU only. No route to the host or internet is needed for these tests.
 #include <arpa/inet.h>
 #include <errno.h>
+#ifdef COUNTER_TEST
+#include <fcntl.h>
+#include <sys/syscall.h>
+#endif
 #include <linux/netfilter_ipv4/ip_tables.h>
 #include <linux/netfilter_ipv6/ip6_tables.h>
 #include <linux/sockios.h>
@@ -138,6 +142,12 @@ static int dhcp(int fd)
 int network_ready(void)
 {
     CHECK(mount("bpf", "/sys/fs/bpf", "bpf", MS_NOSUID | MS_NODEV | MS_NOEXEC, NULL) == 0);
+#ifdef COUNTER_TEST
+    int module = open("/counter_test.ko", O_RDONLY | O_CLOEXEC);
+    CHECK(module >= 0);
+    CHECK(syscall(__NR_finit_module, module, "test_suite=test_bpf", 0) == 0);
+    close(module);
+#endif
     CHECK(network_maps());
     CHECK(filters());
     int fd = socket(AF_INET, SOCK_DGRAM, 0);

@@ -1,0 +1,19 @@
+{
+  "tadu": 2,
+  "id": "t-606ed1ef-c235-4205-9acb-cb6f7c6cdf59",
+  "title": "Support Android 17 Tethering atomic accounting on ARMv7 eBPF JIT",
+  "state": "done",
+  "category": "general",
+  "type": "task",
+  "priority": "high",
+  "created": "2026-12-19",
+  "started": "2026-12-19",
+  "assignees": [
+    "agent:codex"
+  ],
+  "closed": "2026-12-19",
+  "result": "Support Android 17 Tethering atomic accounting on ARMv7 eBPF JIT",
+  "evidence": [
+    "Eight Linux 7.3.9 word and doubleword BPF_ADD tests passed with JIT, QEMU TCPv4/v6 and DHCP passed, Android 17 Tethering loaded offload.o with JIT always on."
+  ]
+}

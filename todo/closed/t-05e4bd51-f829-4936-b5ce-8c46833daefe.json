@@ -1,0 +1,19 @@
+{
+  "tadu": 2,
+  "id": "t-05e4bd51-f829-4936-b5ce-8c46833daefe",
+  "title": "Run product-built Tethering APEX with ARM32 NetBpfLoad after stock AOSP package exits 8 on Linux 7.3",
+  "state": "done",
+  "category": "general",
+  "type": "task",
+  "priority": "high",
+  "created": "2026-12-19",
+  "started": "2026-12-19",
+  "assignees": [
+    "agent:codex"
+  ],
+  "closed": "2026-12-19",
+  "result": "Run product-built Tethering APEX with ARM32 NetBpfLoad after stock AOSP package exits 8 on Linux 7.3",
+  "evidence": [
+    "Signed product APEX matched independent Ninja build byte-for-byte, host verifier and SELinux checks passed. Five Tethering objects loaded and bpfloader exited 0 in two Android 17 ARM32 boots. netd1shot getsockoptTest remains open separately."
+  ]
+}

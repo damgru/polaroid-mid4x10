@@ -633,6 +633,29 @@ python3 -B polaroid/ram/bionic_smoke.py "$AOSP" "$NET_BUILD/arch/arm/boot/zImage
     --product "$PROD" --first-stage --network --radio "$NET_BUILD"
 ```
 
+For the Android 17 Tethering APEX, apply the counter patch once to the
+separate Linux 7.3.9 source export before building either kernel. Stock
+ARM32 JIT rejects the non-fetching BPF_ADD used by offload.o. The patch
+uses Linux atomic_add and atomic64_add for little-endian ARMv7 EABI,
+preserves caller registers and leaves other atomic operations unsupported.
+Keep CONFIG_BPF_JIT_ALWAYS_ON enabled. The following test uses a new
+network kernel with devtmpfs and a disposable guest. The full Android
+kernel uses the same patch without the test module.
+
+```sh
+echo "db6a06715406e2277966729b0d65503763ac6ffc4b218dda621ac5046685c42b  $MMU_SRC/arch/arm/net/bpf_jit_32.c" | sha256sum -c - &&
+    git -C "$MMU_SRC" apply --unidiff-zero --check "$PWD/polaroid/kernel/mid4x10-bpf-add.patch" &&
+    git -C "$MMU_SRC" apply --unidiff-zero "$PWD/polaroid/kernel/mid4x10-bpf-add.patch"
+polaroid/kernel/build-sd.sh --network "$MMU_SRC" "$COUNTER_BUILD"
+polaroid/kernel/build-counter-test.sh "$COUNTER_BUILD"
+python3 -B polaroid/ram/bionic_smoke.py "$AOSP" "$COUNTER_BUILD/arch/arm/boot/zImage" \
+    --product "$PROD" --first-stage --network \
+    --counter-test "$COUNTER_BUILD/counter-test/counter_test.ko"
+```
+
+The test module selects two disjoint groups in Linux lib/test_bpf.c by
+name. All eight upstream non-fetching word and doubleword addition cases
+passed with JIT in the ARMv7 VM. The module stays outside the product.
 The ARMv7 probe mounts bpffs, exercises Android map access, checks JIT
 compilation and attaches, queries and detaches a cgroup egress program.
 It reads both iptables filter tables, tests TCP over IPv4 and IPv6 loopback

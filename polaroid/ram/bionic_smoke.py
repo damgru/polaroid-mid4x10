@@ -71,6 +71,7 @@ def main():
     parser.add_argument("--vq0", type=Path, help="private stock firmware directory for VHCI")
     parser.add_argument("--rom", type=int, choices=(0, 1), help="simulated VQ0 ROM revision")
     parser.add_argument("--bluetooth", action="store_true", help="Android H4 and Linux VHCI in QEMU")
+    parser.add_argument("--counter-test", type=Path, help="QEMU-only Linux counter_test.ko with --network")
     parser.add_argument("--network", action="store_true", help="Android network ABI and isolated QEMU DHCP")
     parser.add_argument("--radio", type=Path, help="QEMU only: load radio modules from kernel output")
     parser.add_argument("--radio-gpio", action="store_true", help="test simulated AXP192 outputs")
@@ -99,6 +100,8 @@ def main():
         parser.error("--vq0 and --rom must be used together with --bluetooth")
     if args.bluetooth and not (args.radio and args.first_stage and args.product):
         parser.error("--bluetooth requires --product, --first-stage and --radio")
+    if args.counter_test and not args.network:
+        parser.error("--counter-test requires --network")
     if args.network and not (args.product and args.first_stage):
         parser.error("--network requires --product and --first-stage")
     if args.avc and not args.gralloc:
@@ -240,6 +243,8 @@ def main():
                                 "-c", src, "-o", obj], check=True)
                 sources.append(obj)
         if args.network:
+            if args.counter_test:
+                sources.append("-DCOUNTER_TEST")
             bpf = args.aosp / "packages/modules/Connectivity/bpf/syscall_wrappers/include"
             subprocess.run([*cxx, "-I", bpf, "-I", args.aosp / "system/libbase/include",
                             "-c", Path(__file__).with_name("network_maps.cpp"),
@@ -265,6 +270,8 @@ def main():
                                     gralloc=args.gralloc))
         for name in ("bin/probe", "bin/linker", "lib/libc.so", "lib/libdl.so"):
             extra.append(("system/" + name, 0o100755, (tmp / Path(name).name).read_bytes()))
+        if args.counter_test:
+            extra.append(("counter_test.ko", 0o100400, args.counter_test.read_bytes()))
         if args.apex:
             extra.extend(fixtures)
         if args.usb:
@@ -344,6 +351,8 @@ def main():
             markers.append(f"VQ0 ROM {args.rom} firmware stream matched ({count} fragments)".encode())
         if args.bluetooth:
             markers.append(b"Android HCI user channel H4 reset and ACL verified twice")
+        if args.counter_test:
+            markers.append(b"Summary: 8 PASSED, 0 FAILED, [8/8 JIT'ed]")
         if args.network:
             markers.append(b"Android BPF maps, dual-stack TCP and isolated DHCP verified")
         if args.mesa:
