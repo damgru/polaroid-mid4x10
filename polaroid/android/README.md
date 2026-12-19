@@ -1442,6 +1442,24 @@ Use the same VM module, HAL, policy and destinations as above. Install the contr
 
 The controller build passed all 26 initialization exchanges in an ARM VM. The default probe and the persistent controller both matched the binaries used in their respective guests byte for byte.
 
+For a full Android boot use the same console and concatenate the private
+UID-bearing logcat segments in chronological order, starting before
+the system_server fork. Each option below includes the controller check.
+
+```sh
+python3 -B polaroid/check_hci_vm.py --android ble "$CONSOLE" "$LOGCAT"
+python3 -B polaroid/check_hci_vm.py --android on "$CONSOLE" "$LOGCAT"
+```
+
+In a guest with the persistent virtual controller the Bluetooth app
+bound AdapterService, initialized the default AIDL HCI service and
+received the second reset callback. An intermediate capture passed
+BLE_ON and failed ON. Both later captures from the same boot passed ON,
+including the framework state broadcast. Of 58 commands, Linux issued
+the first 26. The controller returned unknown command for vendor opcode
+0xfd53. This did not prevent startup. No peer was paired and this test
+cannot establish radio, audio profile or physical firmware support.
+
 ## Local Realtek inputs
 
 Optional for the initial build. For a private build, set VQ0_DIR to the

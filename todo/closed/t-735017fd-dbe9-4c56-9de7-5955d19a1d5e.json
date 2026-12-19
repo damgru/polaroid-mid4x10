@@ -1,0 +1,19 @@
+{
+  "tadu": 2,
+  "id": "t-735017fd-dbe9-4c56-9de7-5955d19a1d5e",
+  "title": "Run Android Bluetooth framework over a persistent virtual HCI controller",
+  "state": "done",
+  "category": "general",
+  "type": "task",
+  "priority": "high",
+  "created": "2026-12-19",
+  "started": "2026-12-19",
+  "assignees": [
+    "agent:codex"
+  ],
+  "closed": "2026-12-20",
+  "result": "Run Android Bluetooth framework over a persistent virtual HCI controller",
+  "evidence": [
+    "One ARM guest bound AdapterService and completed the second HCI reset. BLE_ON was verified independently before ON. Two subsequent snapshots from this guest passed both adapter and manager ON checks. Seven HCI tests passed. No pairing or hardware claim."
+  ]
+}

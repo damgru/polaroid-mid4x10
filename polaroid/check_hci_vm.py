@@ -25,7 +25,70 @@ LINUX_INIT = (
 )
 
 
-def check_hci_vm(console, logcat, *, controller=False):
+def check_android(console, logcat, server, client, target):
+    """Follow a single framework startup, distinct from the kernel's earlier reset."""
+    require(target in ("ble", "on"), "unknown adapter target")
+    require(not re.search(rb"FATAL EXCEPTION IN SYSTEM PROCESS|TIMEOUT_BIND: Impossible"
+                          rb"|am_(?:crash|proc_died|anr): [^\n]*,com\.android\.bluetooth,"
+                          rb"|BluetoothAdapterState: (?:BLE_)?TURNING_OFF : State entered"
+                          rb"|android\.hardware\.bluetooth\.service\.default: close\b", logcat),
+            "Bluetooth service failed or stopped")
+    systems = re.findall(rb"^\S+ +\S+ +(?:root|0) +\d+ +\d+ I Zygote +: System server process "
+                         rb"([1-9]\d*) has been created$", logcat, re.M)
+    require(len(systems) == 1, "expected one system server")
+    system = systems[0]
+    starts = re.findall(rb"^\S+ +\S+ +1000 +" + system + rb" +\d+ I am_proc_start: "
+                        rb"\[0,([1-9]\d*),1002,com\.android\.bluetooth,bound-service,"
+                        rb"\{com\.android\.bluetooth/com\.android\.bluetooth\.btservice\."
+                        rb"AdapterService\}\]$", logcat, re.M)
+    require(len(starts) == 1, "missing or repeated AdapterService process")
+    app = starts[0]
+    require(len({server, client, system, app}) == 4, "overlapping process identities")
+    lookup = (b"servicemanager: Caller(pid=" + app + b",uid=1002,sid=u:r:bluetooth:s0) Found "
+              + SERVICE + b" in device VINTF manifest.")
+    require(lookup in console, "missing Bluetooth app HAL lookup")
+    # Linux resets once, then the real Android stack issues its own reset.
+    resets = re.findall(rb"^\S+ +\S+ +1002 +" + client
+                        + rb" +\d+ I MID4X10VHCI: command=0c03 status=(\w+) bytes=7$", logcat, re.M)
+    require(resets == [b"00", b"00"], "missing or repeated HCI reset")
+
+    records = re.finditer(rb"^\S+ +\S+ +(\d+) +(\d+) +\d+ +([A-Z] [^\n]+)$", logcat, re.M)
+
+    def step(pid, text, label):
+        uid = b"1000" if pid == system else b"1002"
+        for row in records:
+            if row[1] == uid and row[2] == pid and row[3] == text:
+                return
+        raise ValueError("missing or out-of-order " + label)
+
+    step(system, b"I BluetoothSystemServer: BluetoothHciInstance: Service manager declared "
+         b"bluetooth hci instances: [default]", "Bluetooth HCI declaration")
+    step(system, b"I am_proc_start: [0," + app + b",1002,com.android.bluetooth,bound-service,"
+         b"{com.android.bluetooth/com.android.bluetooth.btservice.AdapterService}]", "app launch")
+    step(system, b"I am_proc_bound: [0," + app + b",com.android.bluetooth]", "app binding")
+    step(app, b"D BluetoothAdapterService: onBind()", "AdapterService binding")
+    step(app, b"D BluetoothAdapterService: init(instance=default)", "adapter initialization")
+    for marker in (b"initialize", b"opening hci interface 0", b"hci interface 0 ready",
+                   b"initialization complete"):
+        step(server, b"I " + TAG + marker, "AIDL initialization")
+    step(client, b"I MID4X10VHCI: command=0c03 status=00 bytes=7", "Android HCI reset")
+    require(any(row[1] == b"1002" and row[2] == app and re.fullmatch(
+        rb"I bluetooth: system/gd/hci/hci_layer\.cc:\d+ fail_if_reset_complete_not_success: "
+        rb"HciLayer::reset is completed", row[3]) for row in records), "missing HCI reset callback")
+    step(client, b"I MID4X10VHCI: command=1009 status=00 bytes=13", "controller address read")
+    state = b"D BluetoothSystemServer: BluetoothManagerService: broadcastIntentStateChange: action="
+    step(app, b"I BluetoothAdapterState: BLE_ON : State entered", "app BLE_ON")
+    step(system, state + b"BLE_STATE_CHANGED prevState=BLE_TURNING_ON newState=BLE_ON",
+         "framework BLE_ON")
+    if target == "on":
+        step(app, b"I BluetoothAdapterState: TURNING_ON : State entered", "app TURNING_ON")
+        step(app, b"I BluetoothAdapterState: ON : State entered", "app ON")
+        step(system, state + b"STATE_CHANGED prevState=TURNING_ON newState=ON", "framework ON")
+
+
+def check_hci_vm(console, logcat, *, controller=False, android=None):
+    controller = controller or android is not None
+    logcat = logcat.replace(b"\r\n", b"\n")
     console = console.replace(b"\r", b"")
     require(console.count(b"Kernel command line:") == 1, "expected exactly one kernel boot")
     failure = (rb"avc:\s+denied.*(?:bluetooth|mid4x10_hci|vhci|rfkill)|permissive=1|enforcing=0"
@@ -88,19 +151,27 @@ def check_hci_vm(console, logcat, *, controller=False):
             require(record[1] == b"1002" and record[3] == b"I", "unexpected HCI UID or priority")
             seen.append((record[2], record[4]))
     require(seen == expected, "missing, repeated, reordered or mismatched HCI records")
+    if android is not None:
+        check_android(console, logcat, server, client, android)
 
 
 if __name__ == "__main__":
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--controller", action="store_true", help="check Linux initialization only")
+    parser.add_argument("--android", choices=("ble", "on"),
+                        help="also check Android BLE_ON or ON, implies --controller")
     parser.add_argument("console", type=Path)
     parser.add_argument("logcat", type=Path)
     args = parser.parse_args()
     try:
-        check_hci_vm(read_local(args.console, 64 << 20), read_local(args.logcat, 64 << 20), controller=args.controller)
+        check_hci_vm(read_local(args.console, 64 << 20), read_local(args.logcat, 64 << 20),
+                     controller=args.controller, android=args.android)
     except (OSError, ValueError) as error:
         parser.error(str(error) if isinstance(error, ValueError) else "cannot read logs")
-    if args.controller:
+    if args.android:
+        state = "ON" if args.android == "on" else "BLE_ON"
+        print(f"PASS Android adapter {state} via QEMU VHCI. Pairing and hardware unverified.")
+    elif args.controller:
         print("PASS Linux VHCI initialization in QEMU (26 commands). Android stack unverified.")
     else:
         print("PASS remote AIDL HCI v1 reset and ACL echo via Linux VHCI in QEMU only")

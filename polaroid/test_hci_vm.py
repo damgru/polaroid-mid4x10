@@ -72,3 +72,68 @@ class HciVmTests(unittest.TestCase):
             check_hci_vm(CONSOLE, log, controller=True)
         with self.assertRaises(ValueError):
             check_hci_vm(console, log)
+
+
+def android_run():
+    from check_hci_vm import LINUX_INIT
+    console = CONSOLE.split(b"servicemanager: Caller(pid=93")[0]
+    console += (b"servicemanager: Caller(pid=95,uid=1002,sid=u:r:bluetooth:s0) Found "
+                b"android.hardware.bluetooth.IBluetoothHci/default in device VINTF manifest.\n")
+    prefix = b"01-01 10:00:01 "
+    vhci = prefix + b"1002 93 93 I MID4X10VHCI: "
+    log = LOG.splitlines(keepends=True)[0] + vhci + b"controller 0 created for framework\n"
+    log += b"".join(vhci + b"command=%04x status=00 bytes=%d\n" % pair for pair in LINUX_INIT)
+    manager = b"1000 94 99 D BluetoothSystemServer: BluetoothManagerService: "
+    log += b"".join(prefix + line + b"\n" for line in (
+        b"root 11 11 I Zygote  : System server process 94 has been created",
+        b"1000 94 99 I BluetoothSystemServer: BluetoothHciInstance: Service manager declared "
+        b"bluetooth hci instances: [default]",
+        b"1000 94 99 I am_proc_start: [0,95,1002,com.android.bluetooth,bound-service,"
+        b"{com.android.bluetooth/com.android.bluetooth.btservice.AdapterService}]",
+        b"1000 94 99 I am_proc_bound: [0,95,com.android.bluetooth]",
+        b"1002 95 95 D BluetoothAdapterService: onBind()",
+        b"1002 95 95 D BluetoothAdapterService: init(instance=default)",
+    ))
+    log += b"".join(LOG.splitlines(keepends=True)[3:7])
+    log += vhci + b"command=0c03 status=00 bytes=7\n"
+    log += prefix + (b"1002 95 96 I bluetooth: system/gd/hci/hci_layer.cc:90 "
+                     b"fail_if_reset_complete_not_success: HciLayer::reset is completed\n")
+    log += vhci + b"command=fd53 status=01 bytes=7\n"
+    log += vhci + b"command=1009 status=00 bytes=13\n"
+    log += prefix + b"1002 95 95 I BluetoothAdapterState: BLE_ON : State entered\n"
+    log += prefix + manager + (b"broadcastIntentStateChange: action=BLE_STATE_CHANGED "
+                               b"prevState=BLE_TURNING_ON newState=BLE_ON\n")
+    classic = prefix + b"1002 95 95 I BluetoothAdapterState: TURNING_ON : State entered\n"
+    classic += prefix + b"1002 95 95 I BluetoothAdapterState: ON : State entered\n"
+    classic += prefix + manager + (b"broadcastIntentStateChange: action=STATE_CHANGED "
+                                   b"prevState=TURNING_ON newState=ON\n")
+    return console, log, classic
+
+
+class AndroidHciTests(unittest.TestCase):
+    def test_adapter_states(self):
+        console, ble, classic = android_run()
+        check_hci_vm(console, ble, android="ble")
+        check_hci_vm(console, (ble + classic).replace(b"\n", b"\r\n"), android="on")
+        with self.assertRaises(ValueError):
+            check_hci_vm(console, ble, android="on")
+        with self.assertRaises(ValueError):
+            check_hci_vm(console.replace(b"pid=95", b"pid=96"), ble + classic, android="on")
+
+    def test_adapter_rejects_mismatched_captures(self):
+        console, ble, classic = android_run()
+        valid = ble + classic
+        for line in valid.splitlines(keepends=True):
+            if b"command=fd53" not in line:
+                with self.subTest(line=line), self.assertRaises(ValueError):
+                    check_hci_vm(console, valid.replace(line, b"", 1), android="on")
+        for bad in (valid.replace(b"1002 95", b"1002 96"),
+                    valid.replace(b"1000 94", b"1002 94"),
+                    valid.replace(b"1002 71 72", b"1002 93 72"),
+                    valid.replace(b"action=STATE_CHANGED", b"action=BLE_STATE_CHANGED"),
+                    classic + ble, valid + valid,
+                    valid + b"01-01 10:00:02 1002 93 93 I MID4X10VHCI: command=0c03 status=00 bytes=7\n",
+                    valid + b"am_proc_died: [0,95,com.android.bluetooth,123]\n",
+                    valid + b"BluetoothAdapterState: TURNING_OFF : State entered\n"):
+            with self.assertRaises(ValueError):
+                check_hci_vm(console, bad, android="on")
