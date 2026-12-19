@@ -1,0 +1,8 @@
+# Disposable QEMU guests only. These AOSP implementations lack an isolated TEE.
+$(call inherit-product,device/polaroid/mid4x10/polaroid_mid4x10.mk)
+
+PRODUCT_NAME := polaroid_mid4x10_vm
+PRODUCT_MODEL := MID4X10 QEMU test
+PRODUCT_PACKAGES_DEBUG += \
+    com.android.hardware.keymint.rust_nonsecure \
+    com.android.hardware.gatekeeper.nonsecure

@@ -1445,6 +1445,36 @@ packages require 290381824 bytes just for decompressed APEX files. This
 build predates the board modules and lacks the second-stage fstab and
 device manifest. Keep it separate from integrated builds.
 
+### Isolated VM product for keystore testing
+
+The physical product has no confirmed secure-world KeyMint implementation.
+In a disposable copy with the board fstab and manifest, init mounted the
+external data volume read-write. Keystore2 still aborted during post-fs-data.
+Guest logcat reported HARDWARE_TYPE_UNAVAILABLE while requesting the
+mandatory default KeyMint service. The Android 17 service constructor in
+system/security/keystore2/src/service.rs requires that connection.
+
+For disposable ARM virtual machines only, stage the entire device directory,
+including sepolicy/vm, and use a separate output directory. Both products
+share the device name and must not overwrite one another's artifacts.
+
+```sh
+export OUT_DIR=out-mid4x10-vm SOONG_NINJA=ninja
+python3 -B polaroid/android/check_product.py "$AOSP" --full --vm
+cd "$AOSP"
+source build/envsetup.sh
+lunch polaroid_mid4x10_vm-aosp_current-userdebug
+m -j4 systemimage
+```
+
+The VM variant requests AOSP's software reference KeyMint and Gatekeeper
+APEXes only in its debug list. It labels the Gatekeeper shared-secret
+instance and permits keystore to use the Gatekeeper HAL in that variant.
+These services have no hardware isolation. Use synthetic data only and
+never deploy the guest image on the tablet. Product expansion and rejection
+of a user build have been checked. Activation and successful keystore
+startup still need runtime verification.
+
 ### APEX bootstrap on the SD kernel
 
 On Linux 7.3 with CONFIG_BLK_DEV_WRITE_MOUNTED unset, holding a writable

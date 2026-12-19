@@ -1,7 +1,7 @@
 import unittest
 
 from android.check_product import (
-    AUDIO, BOARD_FLAGS, EXPECTED, GRAPHICS, HEALTH, INSTALL, NETWORK, SENSORS, check,
+    AUDIO, BOARD_FLAGS, EXPECTED, GRAPHICS, HEALTH, INSTALL, NETWORK, SENSORS, VM_HAL, VM_PRODUCT, check,
 )
 
 
@@ -21,6 +21,19 @@ class ProductTest(unittest.TestCase):
         for package in AUDIO | HEALTH | NETWORK | SENSORS:
             with self.subTest(package=package), self.assertRaises(SystemExit):
                 self.verify(PRODUCT_PACKAGES=" ".join((AUDIO | HEALTH | NETWORK | SENSORS) - {package}))
+
+    def test_reference_services_are_vm_debug_only(self):
+        debug = " ".join(sorted(VM_HAL))
+        values = dict(self.values, TARGET_PRODUCT=VM_PRODUCT, PRODUCT_PACKAGES_DEBUG=debug)
+        data = "\n".join(f"{key}='{value}'" for key, value in values.items())
+        check(data, vm=True)
+        for module in VM_HAL:
+            with self.assertRaises(SystemExit):
+                check(data.replace(module, ""), vm=True)
+            with self.assertRaises(SystemExit):
+                self.verify(PRODUCT_PACKAGES_DEBUG=module)
+            with self.assertRaises(SystemExit):
+                self.verify(PRODUCT_PACKAGES=self.values["PRODUCT_PACKAGES"] + " " + module)
 
     def test_no_example_sensors(self):
         with self.assertRaises(SystemExit):

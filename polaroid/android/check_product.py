@@ -42,6 +42,8 @@ GRAPHICS = {
 
 BOARD = "device/polaroid/mid4x10"
 PRIVATE = "vendor/polaroid/mid4x10"
+VM_PRODUCT = "polaroid_mid4x10_vm"
+VM_HAL = {"com.android.hardware.keymint.rust_nonsecure", "com.android.hardware.gatekeeper.nonsecure"}
 BOARD_FLAGS = {
     "DEVICE_MANIFEST_FILE": BOARD + "/manifest.xml",
     "BOARD_SEPOLICY_VERS": "202604",
@@ -68,8 +70,10 @@ INSTALL = {
 }
 
 
-def check_install(values):
+def check_install(values, vm=False):
     for key, expected in BOARD_FLAGS.items():
+        if vm and key == "BOARD_VENDOR_SEPOLICY_DIRS":
+            expected += " " + BOARD + "/sepolicy/vm"
         if values.get(key) != expected:
             raise SystemExit(f"Unexpected {key}: {values.get(key)}")
     copies = {}
@@ -89,13 +93,15 @@ def check_install(values):
 FULL_VARS = (*BOARD_FLAGS, "PRODUCT_COPY_FILES", "PRODUCT_PRODUCT_PROPERTIES")
 
 
-def check(output, *, graphics=False, full=False):
+def check(output, *, graphics=False, full=False, vm=False):
     values = {}
     for line in output.splitlines():
         key, sep, value = line.partition("=")
-        if sep and key in (*EXPECTED, *FULL_VARS, "PRODUCT_PACKAGES", "PRODUCT_VENDOR_PROPERTIES", "PRODUCT_USE_DYNAMIC_PARTITIONS"):
+        if sep and key in (*EXPECTED, *FULL_VARS, "PRODUCT_PACKAGES_DEBUG", "PRODUCT_PACKAGES", "PRODUCT_VENDOR_PROPERTIES", "PRODUCT_USE_DYNAMIC_PARTITIONS"):
             values[key] = " ".join(shlex.split(value))
     for key, expected in EXPECTED.items():
+        if vm and key == "TARGET_PRODUCT":
+            expected = VM_PRODUCT
         if values.get(key) != expected:
             raise SystemExit(f"{key}: expected {expected}, got {values.get(key)}")
     if values.get("PRODUCT_USE_DYNAMIC_PARTITIONS") not in ("", "false"):
@@ -109,12 +115,15 @@ def check(output, *, graphics=False, full=False):
     if missing:
         raise SystemExit(f"Missing network modules: {sorted(missing)}")
     packages = set(values.get("PRODUCT_PACKAGES", "").split())
+    debug = set(values.get("PRODUCT_PACKAGES_DEBUG", "").split())
+    if packages & VM_HAL or debug & VM_HAL != (VM_HAL if vm else set()):
+        raise SystemExit("VM reference HALs must be confined to the VM debug package list")
     if not HEALTH <= packages:
         raise SystemExit("Missing AOSP Health AIDL service or power supply filter")
     if not SENSORS <= packages or "com.android.hardware.sensors" in packages:
         raise SystemExit("Expected the board accelerometer service without the example sensors APEX")
     if full:
-        check_install(values)
+        check_install(values, vm)
     if graphics or full:
         required.update({"ro.hardware.egl": "mid4x10", "ro.hardware.gralloc": "minigbm",
                          "ro.opengles.version": "131072"})
@@ -143,6 +152,7 @@ def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("aosp", type=Path)
     parser.add_argument("--full", action="store_true", help="require Mesa, firmware and all device copy rules")
+    parser.add_argument("--vm", action="store_true", help="check the disposable QEMU userdebug product")
     args = parser.parse_args()
     root = args.aosp.resolve()
     board = Path(__file__).with_name("mid4x10")
@@ -156,7 +166,7 @@ def main():
         sys.path.insert(0, str(board.resolve().parents[1] / "ram"))
         import rtl_vq0
         rtl_vq0.pair(rtl)
-    for src in (*board.glob("overlay/**/*.xml"), *board.glob("sensors/*"), board / "sepolicy/vendor/sensors.te",
+    for src in (*board.glob("sepolicy/vm/*"), *board.glob("overlay/**/*.xml"), *board.glob("sensors/*"), board / "sepolicy/vendor/sensors.te",
                 board / "sepolicy/vendor/genfs_contexts", *board.glob("*.mk"), board / "fstab.mid4x10", board / "mid4x10-storage.rc",
                 board / "fstab.mid4x10.zram", board / "mid4x10-zram.rc",
                 board / "ueventd.rc", board / "sepolicy/vendor/bluetooth.te", board / "sepolicy/vendor/firmware.te",
@@ -167,7 +177,7 @@ def main():
             raise SystemExit(f"Missing or different product file: {dest}")
     variables = [*EXPECTED, "PRODUCT_VENDOR_PROPERTIES", "PRODUCT_USE_DYNAMIC_PARTITIONS"]
     graphics = (root / "device/polaroid/mid4x10/mesa/mesa.mk").is_file()
-    variables.append("PRODUCT_PACKAGES")
+    variables.extend(["PRODUCT_PACKAGES", "PRODUCT_PACKAGES_DEBUG"])
     if args.full:
         from ram.mesa_files import DRIVERS, dependencies
         mesa = root / BOARD / "mesa"
@@ -193,12 +203,12 @@ def main():
     subprocess.run(["git", "apply", "--reverse", "--check",
                     Path(__file__).resolve().with_name("mid4x10-network.patch")],
                    cwd=connectivity, check=True)
-    env = dict(os.environ, TARGET_PRODUCT=EXPECTED["TARGET_PRODUCT"],
+    env = dict(os.environ, TARGET_PRODUCT=VM_PRODUCT if args.vm else EXPECTED["TARGET_PRODUCT"],
                TARGET_RELEASE="aosp_current", TARGET_BUILD_VARIANT="userdebug")
     output = subprocess.check_output(
         ["build/soong/soong_ui.bash", "--dumpvars-mode", "--vars=" + " ".join(variables)],
         cwd=root, env=env, text=True)
-    check(output, graphics=graphics, full=args.full)
+    check(output, graphics=graphics, full=args.full, vm=args.vm)
     if args.full:
         print(f"Checked ARM32 Mesa, Bluetooth profiles and {len(INSTALL)} board file destinations")
     print("AOSP 17 API 37: Cortex-A7 ARMv7 NEON, 32-bit Zygote, low RAM, 160 dpi, 2 GiB system")
