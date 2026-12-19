@@ -30,7 +30,7 @@ sed -i '/^#ifdef ANDROID$/,+2c#include "android_drv.h"' src/src/drivers/driver_n
 sed -i '/^\s*\&bgscan_simple_ops,/d' src/wpa_supplicant/bgscan.c
 sed -i '/^_OBJS_VAR := OBJS$/i OBJS += bgscan.o ../src/drivers/driver_nl80211_intel.o ../src/drivers/driver_nl80211_brcm.o ../src/crypto/sha1-internal.o ../src/crypto/sha1-pbkdf2.o ../src/crypto/md5-internal.o ../src/crypto/aes-internal.o ../src/crypto/aes-internal-enc.o ../src/crypto/aes-internal-dec.o' src/wpa_supplicant/Makefile
 # Use the Android CRT and Bionic for both test programs.
-$CC $CFLAGS $LDFLAGS "$D/probe.c" $LIBS -o probe
+$CC $CFLAGS $LDFLAGS -I"$LIBNL_INC" "$D/probe.c" -lnl $LIBS -o probe
 export CFLAGS="$CFLAGS -DCONFIG_CRYPTO_INTERNAL -I$LIBNL_INC -I../src/common -I. -I../src/drivers"
 cd src/wpa_supplicant
 nice -n 15 make -j2 wpa_supplicant >../../build.log 2>&1 || { tail -24 ../../build.log; exit 1; }

@@ -660,7 +660,12 @@ wlan0 serves an open test network at 2412 MHz and wlan1 associates.
 The probe checks the peer MAC, receiving interface and matching payload
 in each direction using experimental EtherType 0x88b5. The host checks
 both supplicant events and a matching request and reply across distinct
-interfaces. The test configuration stays outside the Android product.
+interfaces. The station PHY moves into a second network namespace
+before association. Each namespace must see only its own WLAN interface.
+This prevents local delivery between two addresses on the same host.
+The test binds UDP sockets to the interfaces, assigns static addresses
+192.0.2.1/24 and 192.0.2.2/24, and checks both payloads, source addresses
+and port 3126. The test configuration stays outside the Android product.
 It does not cover the AIDL supplicant, encryption, DHCP or Internet access.
 
 ```sh

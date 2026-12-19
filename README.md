@@ -29,7 +29,7 @@ Każdy wynik dotyczy środowiska wskazanego w tabeli. **Żadna funkcja Androida 
 | Pamięć i pliki | 🟢 Działa w QEMU | Wirtualna microSD, trwałe dane po restarcie, SQLite, FUSE, limity dysku i zRAM. W dwóch próbach po wyłączeniu TRIM w emulatorze czas startu usługi blokady ekranu spadł z 256 do 5,8 s. |
 | Grafika i pulpit | 🟡 Częściowo | Po poprawce dostępu do katalogu podświetlenia test potwierdził zmieniające się klatki 1024×600 w QEMU bez odmów SELinux do tego momentu. Renderowanie jest programowe. |
 | Głośniki, słuchawki i mikrofon | 🟡 Częściowo | AudioFlinger inicjalizuje wyjście 44,1 kHz i wejście mikrofonu. Po rejestracji obu usług próba odtwarzania przez AAudio zakończyła się błędem `AAUDIO_ERROR_INVALID_STATE`. |
-| Wi-Fi i Bluetooth | 🟡 Częściowo | W QEMU testowy klient Wi-Fi połączył się z wirtualnym otwartym punktem dostępowym i przesłał ramki w obie strony. Działa komunikacja z symulowanym kontrolerem Bluetooth. Brakuje testów Internetu przez Wi-Fi i parowania na tablecie. |
+| Wi-Fi i Bluetooth | 🟡 Częściowo | W QEMU testowy klient Wi-Fi połączył się z wirtualnym otwartym punktem dostępowym i przesłał pakiety IPv4/UDP w obie strony przy statycznych adresach IP. Działa komunikacja z symulowanym kontrolerem Bluetooth. Brakuje testów DHCP i Internetu przez Wi-Fi i parowania na tablecie. |
 | Ekran i dotyk | 🟡 Częściowo | W osobnym teście zweryfikowano wszystkie 614 400 pikseli i symulację dotyku. Panel i kontroler dotyku na nowym jądrze czekają na próbę. |
 | Wideo | 🟡 Częściowo | Wirtualny sterownik obsłużył żądania H.264. Sprzętowe dekodowanie na RK3126 pozostaje do sprawdzenia. |
 | Aparaty | 🟡 Częściowo | Fabryczny system wykrywa przedni aparat. Odczyt identyfikatora tylnego nie powiódł się. Brak zdjęć z obu kamer pod Androidem 17. |

@@ -16,12 +16,16 @@ SOURCE = Path(__file__).resolve().with_name("wifi")
 
 def check_link(log):
     for marker in (b"wlan0: AP-ENABLED", b"wlan0: AP-STA-CONNECTED",
-                   b"wlan1: CTRL-EVENT-CONNECTED", b"PASS hwsim", b"Android child exited cleanly"):
-        if marker not in log:
+                   b"wlan1: CTRL-EVENT-CONNECTED", b"Separate network namespaces verified",
+                   b"IPv4 UDP verified sta-to-ap from 192.0.2.2:3126",
+                   b"IPv4 UDP verified ap-to-sta from 192.0.2.1:3126",
+                   b"PASS hwsim", b"Android child exited cleanly"):
+        if marker not in (log.splitlines() if marker.startswith(b"IPv4 UDP") else log):
             raise ValueError(f"Missing guest confirmation: {marker.decode()}")
     sent = re.findall(rb"RX verified station-to-access-point-(\d+) via (\d+)", log)
     received = re.findall(rb"RX verified access-point-to-station-(\d+) via (\d+)", log)
-    if not received or not any(seq == received[-1][0] and dev != received[-1][1] for seq, dev in sent):
+    # Interface numbers are scoped to a namespace and may coincide.
+    if not received or not any(seq == received[-1][0] for seq, _ in sent):
         raise ValueError("Missing matching payloads on distinct interfaces")
 
 
@@ -45,7 +49,7 @@ def run(product, kernel, work):
         files.append((path.name, 0o100400, path.read_bytes()))
     log = smoke(kernel / "arch/arm/boot/zImage", True, thumb=True, first_stage=True, extra=files)
     check_link(log)
-    print("Open Wi-Fi association and bidirectional layer 2 payloads verified in QEMU.")
+    print("Open Wi-Fi association and bidirectional frames and IPv4 UDP verified in QEMU.")
 
 
 if __name__ == "__main__":

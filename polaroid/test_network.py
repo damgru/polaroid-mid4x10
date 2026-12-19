@@ -16,12 +16,17 @@ class WifiStationTest(unittest.TestCase):
         log = (b"wlan0: AP-ENABLED\nwlan0: AP-STA-CONNECTED\nwlan1: CTRL-EVENT-CONNECTED\n"
                b"RX verified station-to-access-point-8 via 3\n"
                b"RX verified access-point-to-station-8 via 4\n"
+               b"Separate network namespaces verified\n"
+               b"IPv4 UDP verified sta-to-ap from 192.0.2.2:3126\n"
+               b"IPv4 UDP verified ap-to-sta from 192.0.2.1:3126\n"
                b"PASS hwsim\nAndroid child exited cleanly\n")
         check_link(log)
         for missing in log.splitlines():
             with self.assertRaises(ValueError):
                 check_link(log.replace(missing, b""))
-        for bad in (log.replace(b"via 3", b"via 4"), log.replace(b"point-8", b"point-7")):
+        check_link(log.replace(b"via 3", b"via 4"))
+        for bad in (log.replace(b"192.0.2.1", b"192.0.2.2"), log.replace(b":3126", b":31267"),
+                    log.replace(b"point-8", b"point-7")):
             with self.assertRaises(ValueError):
                 check_link(bad)
 
