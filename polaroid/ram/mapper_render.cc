@@ -1,4 +1,4 @@
-// QEMU-only Android ARM32 gralloc0 producer and unprivileged Mapper5 consumer.
+// QEMU-only AIDL-style metadata and unprivileged Mapper5 client.
 #include <android/hardware/graphics/mapper/IMapper.h>
 #include <hardware/gralloc.h>
 #include <dlfcn.h>
@@ -54,38 +54,39 @@ struct Packet {
     alignas(8) char raw[1024];
 };
 
-static void transfer(int sock, Packet& p, bool sending) {
+static void transfer(int sock, Packet& p, bool sending, int count) {
+    size_t bytes = count * sizeof(int);
     iovec iov{&p, sizeof(p)};
-    alignas(cmsghdr) char aux[CMSG_SPACE(sizeof(int))] = {};
+    alignas(cmsghdr) char aux[CMSG_SPACE(2 * sizeof(int))] = {};
     msghdr m{};
     m.msg_iov = &iov;
     m.msg_iovlen = 1;
     m.msg_control = aux;
-    m.msg_controllen = sizeof(aux);
+    m.msg_controllen = CMSG_SPACE(bytes);
     auto h = reinterpret_cast<native_handle_t*>(p.raw);
     if (sending) {
         cmsghdr* c = CMSG_FIRSTHDR(&m);
         c->cmsg_level = SOL_SOCKET;
         c->cmsg_type = SCM_RIGHTS;
-        c->cmsg_len = CMSG_LEN(sizeof(int));
-        memcpy(CMSG_DATA(c), h->data, sizeof(int));
+        c->cmsg_len = CMSG_LEN(bytes);
+        memcpy(CMSG_DATA(c), h->data, bytes);
         CHECK(sendmsg(sock, &m, 0) == sizeof(p));
     } else {
         CHECK(recvmsg(sock, &m, MSG_CMSG_CLOEXEC) == sizeof(p) &&
               !(m.msg_flags & (MSG_CTRUNC | MSG_TRUNC)));
         cmsghdr* c = CMSG_FIRSTHDR(&m);
         CHECK(c && c->cmsg_level == SOL_SOCKET && c->cmsg_type == SCM_RIGHTS &&
-              c->cmsg_len == CMSG_LEN(sizeof(int)));
-        CHECK(h->numFds == 1 && h->numInts > 0 && h->numInts < 200 &&
-              p.bytes == int(sizeof(native_handle_t)) + int(sizeof(int)) * (1 + h->numInts));
-        memcpy(h->data, CMSG_DATA(c), sizeof(int));
+              c->cmsg_len == CMSG_LEN(bytes));
+        CHECK(h->numFds == count && h->numInts > 0 && h->numInts < 200 &&
+              p.bytes == int(sizeof(native_handle_t)) + int(sizeof(int)) * (count + h->numInts));
+        memcpy(h->data, CMSG_DATA(c), bytes);
     }
 }
 
 // CPU-render a coordinate-dependent RGBA pattern. No EGL or SurfaceFlinger here.
 static uint32_t color(int x, int y) { return 0xff000000u | ((x * 237 + y * 1337) ^ 0x43ac2f); }
 
-static void client(int sock, bool control) {
+static void client(int sock, bool control, int count) {
     CHECK(setgroups(0, nullptr) == 0 && setgid(10064) == 0 && setuid(10064) == 0);
     CHECK(geteuid() == 10064 && !holds(0) && !holds(128));
     CHECK(open("/dev/dri/card0", O_RDWR) == -1 && errno == EACCES);
@@ -98,15 +99,34 @@ static void client(int sock, bool control) {
     auto& api = mapper->v5;
     for (int n = 0; n < 2; ++n) {
         Packet p{};
-        transfer(sock, p, false);
+        transfer(sock, p, false, count);
         CHECK(p.w == (n ? 1 : 1024) && p.h == (n ? 1 : 600) && p.stride >= p.w && p.stride <= 4096);
         auto h = reinterpret_cast<native_handle_t*>(p.raw);
         struct stat st{};
         CHECK(!fstat(h->data[0], &st) && st.st_size >= p.stride * p.h * 4);
         buffer_handle_t imported = nullptr;
+        if (count == 2) {
+            // A regular file is never a metadata DMA-BUF or memfd.
+            int saved = h->data[1];
+            h->data[1] = open("/system/bin/probe", O_RDONLY | O_CLOEXEC);
+            CHECK(h->data[1] >= 0 && api.importBuffer(h, &imported) != AIMAPPER_ERROR_NONE &&
+                  !imported);
+            close(h->data[1]);
+            h->data[1] = saved;
+        }
         CHECK(!api.importBuffer(h, &imported) && imported && imported != h &&
               imported->data[0] != h->data[0]);
         close(h->data[0]);
+        int region = 1;
+        if (count == 2) {
+            CHECK(imported->data[1] != h->data[1]);
+            close(h->data[1]);
+            using Check = int (*)(const AIMapperV5*, buffer_handle_t, int, int, int, bool);
+            auto check = reinterpret_cast<Check>(dlsym(load("metadata.so"), "check_metadata"));
+            CHECK(check);
+            region = check(&api, imported, p.w, p.h, p.stride, access("/heap", F_OK) == 0);
+            CHECK(region >= 0);
+        }
         CHECK(!holds(0) && holds(128));
         void* v = nullptr;
         CHECK(api.lock(imported, kCpu, {0, 0, p.w + 1, p.h}, -1, &v) == AIMAPPER_ERROR_BAD_VALUE);
@@ -135,7 +155,7 @@ static void client(int sock, bool control) {
         CHECK(!holds(0) && holds(128));
         dprintf(1, "VKMS Mapper5 uid=10064 card0=EACCES renderD128 %dx%d CPU pixels verified\n",
                 p.w, p.h);
-        CHECK(write(sock, "Y", 1) == 1);
+        CHECK(write(sock, region ? "Y" : "R", 1) == 1);
     }
     _exit(0);
 }
@@ -145,6 +165,15 @@ extern "C" void _start() {
     umask(0);
     CHECK(mknod("/dev/dri/card0", S_IFCHR | 0600, makedev(226, 0)) == 0);
     bool control = access("/control", F_OK) == 0;
+    int count = access("/metadata", F_OK) == 0 ? 2 : 1;
+    if (access("/heap", F_OK) == 0) {
+        CHECK(mkdir("/dev/dma_heap", 0755) == 0);
+        FILE* f = fopen("/sys/class/dma_heap/system/dev", "r");
+        unsigned a, b;
+        CHECK(f && fscanf(f, "%u:%u", &a, &b) == 2);
+        fclose(f);
+        CHECK(!mknod("/dev/dma_heap/system", S_IFCHR | 0444, makedev(a, b)));
+    }
     // The control predates allocator role detection. Only expose the render
     // node after its producer has opened card0. Client sees both in all runs.
     if (!control) CHECK(mknod("/dev/dri/renderD128", S_IFCHR | 0666, makedev(226, 128)) == 0);
@@ -154,7 +183,7 @@ extern "C" void _start() {
     CHECK(pid >= 0);
     if (!pid) {
         close(s[0]);
-        client(s[1], control);
+        client(s[1], control, count);
     }
     close(s[1]);
     setprogname("android.hardware.graphics.allocator-service.minigbm");
@@ -170,19 +199,32 @@ extern "C" void _start() {
         p.w = n ? 1 : 1024;
         p.h = n ? 1 : 600;
         buffer_handle_t h = nullptr;
-        CHECK(!alloc->alloc(alloc, p.w, p.h, HAL_PIXEL_FORMAT_RGBA_8888, n ? kCpu : kSurface, &h,
-                            &p.stride));
-        CHECK(h && h->numFds == 1 && h->numInts > 0 && h->numInts < 200);
-        p.bytes = sizeof(native_handle_t) + sizeof(int) * (h->numInts + 1);
+        if (count == 2) {
+            using Make = int (*)(int, int, int, buffer_handle_t*, int*);
+            auto make = reinterpret_cast<Make>(dlsym(load("metadata.so"), "make_handle"));
+            CHECK(make && !make(p.w, p.h, n ? kCpu : kSurface, &h, &p.stride));
+        } else {
+            CHECK(!alloc->alloc(alloc, p.w, p.h, HAL_PIXEL_FORMAT_RGBA_8888, n ? kCpu : kSurface,
+                                &h, &p.stride));
+        }
+        CHECK(h && h->numFds == count && h->numInts > 0 && h->numInts < 200);
+        p.bytes = sizeof(native_handle_t) + sizeof(int) * (h->numInts + count);
         memcpy(p.raw, h, p.bytes);
-        transfer(s[0], p, true);
+        transfer(s[0], p, true, count);
         char ok;
         CHECK(read(s[0], &ok, 1) == 1);
         if (control) {
             CHECK(ok == 'N' && !alloc->free(alloc, h));
             break;
         }
-        CHECK(ok == 'Y');
+        CHECK(ok == 'Y' || (count == 2 && ok == 'R'));
+        if (count == 2) {
+            using Confirm = int (*)(buffer_handle_t, int, bool);
+            auto confirm =
+                reinterpret_cast<Confirm>(dlsym(load("metadata.so"), "confirm_metadata"));
+            CHECK(confirm && !confirm(h, p.w, ok == 'Y'));
+            dprintf(1, "META producer verified SRGB %dx%d\n", p.w, p.h);
+        }
         void* v = nullptr;
         CHECK(!hal->lock(hal, h, kRead, 0, 0, p.w, p.h, &v) && v);
         auto pixels = static_cast<uint32_t*>(v);

@@ -784,6 +784,7 @@ base="$PWD/polaroid/android"
 gbm="$AOSP/external/minigbm"
 git -C "$gbm" apply --unidiff-zero --check "$base/mid4x10-vkms-render.patch"
 cp "$base"/vkms/vm_{import,sync}.h "$gbm/cros_gralloc/"
+git -C "$gbm" apply --unidiff-zero "$base/mid4x10-mapper-reserved.patch"
 git -C "$gbm" apply --unidiff-zero "$base/mid4x10-vkms-render.patch"
 ```
 
@@ -808,6 +809,36 @@ covers CPU mapping without Android SELinux, Binder, EGL or a separate
 metadata descriptor. Verify those in the full VM before claiming UI
 support. A boot animation alone is insufficient because its domain
 has broader access to display devices.
+
+The first render-node prototype let Settings complete six HWUI frames
+for FallbackHome, with distinct SwapBuffersCompleted timestamps.
+DisplayPresentTime stayed zero. Mesa still attempted to open card0 and
+received a denial before its software fallback. The later guarded
+import path tried fstatfs on the unlabeled DMA-BUF filesystem. SELinux
+denied getattr to SurfaceFlinger and RenderEngine aborted. The current
+VM patch checks the file size and requests a read fence snapshot with
+DMA_BUF_IOCTL_EXPORT_SYNC_FILE instead. It closes the snapshot immediately.
+The acquire-fence wait and CPU synchronization are still required.
+This needs CONFIG_SYNC_FILE. No SELinux permission was added.
+
+For Android 17 minigbm the original Mapper5 getReservedRegion collected
+the address and size but returned success without assigning the outputs.
+The two-line mapper patch above fixes both assignments. Retest after
+building the patched mapper library. Use a matching VM gralloc library.
+
+```sh
+python3 -B polaroid/ram/mapper_render.py --aosp "$AOSP" --product "$PRODUCT_OUT" \
+    --kernel "$VM_BUILD/arch/arm/boot/zImage" --metadata --require-reserved \
+    --driver "$PRODUCT_OUT/system/vendor/lib/libminigbm_gralloc.so" \
+    --mapper "$PRODUCT_OUT/system/vendor/lib/hw/mapper.minigbm.so"
+```
+
+The original mapper failed the strict reserved-region check. With the
+patch, both DMA heap and memfd metadata passed. The producer checked
+the client's sRGB update and all 64 bytes written for the 1×1 case.
+The 1024×600 buffer requested zero client bytes. The one-descriptor
+control still passed. These checks use the allocator descriptor directly
+and do not exercise Android Binder or display presentation.
 
 ### Power service startup
 

@@ -1,0 +1,5 @@
+--- a/cros_gralloc/mapper_stablec/Mapper.cpp
++++ b/cros_gralloc/mapper_stablec/Mapper.cpp
+@@ -777,0 +778,2 @@
++    *outReservedRegion = reservedRegionAddr;
++    *outReservedSize = reservedRegionSize;

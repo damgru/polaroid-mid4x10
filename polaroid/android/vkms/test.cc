@@ -1,11 +1,11 @@
-// Host harness. Synthesizes only the dma-buf filesystem type on a memfd.
+// Host harness. Mock fence export and CPU sync for a single test descriptor.
 #include <cstdint>
 #include <cstdio>
 #include <cassert>
 #include <sys/mman.h>
 #include <sys/stat.h>
-#include <sys/vfs.h>
-#include <linux/magic.h>
+#include <sys/ioctl.h>
+#include <linux/dma-buf.h>
 #include <drm/drm_fourcc.h>
 #include <unistd.h>
 #include <fcntl.h>
@@ -56,17 +56,17 @@ struct cros_gralloc_buffer {
     uint64_t get_total_size(){return h.total_size;}
 };
 static int fake_dma=-1;
-static int fs_for_test(int fd, struct statfs *buf) {
-    int rc=fstatfs(fd,buf);
-    if (!rc && fd==fake_dma) buf->f_type=DMA_BUF_MAGIC;
-    return rc;
+static int last_fence = -1;
+static int export_for_test(int fd, unsigned long op, dma_buf_export_sync_file *snapshot) {
+    assert(op == DMA_BUF_IOCTL_EXPORT_SYNC_FILE && snapshot->flags == DMA_BUF_SYNC_READ);
+    if (fd != fake_dma) return ioctl(fd, op, snapshot);
+    last_fence = snapshot->fd = dup(fd);
+    return last_fence < 0 ? -1 : 0;
 }
-#define fstatfs fs_for_test
+#define ioctl export_for_test
 #include "vm_import.h"
-#undef fstatfs
+#undef ioctl
 
-#include <sys/ioctl.h>
-#include <linux/dma-buf.h>
 #include <cstring>
 #include <vector>
 static std::vector<uint64_t> events;
@@ -130,6 +130,7 @@ int main() {
     assert(!vm_valid(&h));  // not a real dma-buf
     fake_dma=fd;
     assert(vm_valid(&h));
+    assert(last_fence >= 0 && fcntl(last_fence, F_GETFD) == -1 && errno == EBADF);
     cros_gralloc_buffer buffer{h};
     assert(vm_same_buffer(&buffer,&h));
     sync_test(buffer);

@@ -271,6 +271,12 @@ These estimates use stock geometry. The decompressor test supplies
 the smaller SD tree at the predicted addresses. The actual stack,
 active environment, tree fixups and register at handoff remain unknown.
 
+Repeating the four decompression tests with the later 18,963,888-byte
+Android board kernel also preserved the 29,407-byte tree and ramdisk.
+The board build uses NET_KEY, modular VKMS and no mac80211_hwsim.
+The Android ARM NetworkStats synchronization probe returned zero in
+QEMU with this kernel. The SD tree excludes the internal eMMC node.
+
 ## Gates to first boot
 
 1. Preserve the running system. Fastboot reports a locked device.

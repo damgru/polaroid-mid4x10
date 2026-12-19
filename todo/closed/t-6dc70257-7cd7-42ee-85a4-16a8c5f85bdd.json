@@ -1,0 +1,19 @@
+{
+  "tadu": 2,
+  "id": "t-6dc70257-7cd7-42ee-85a4-16a8c5f85bdd",
+  "title": "Return client-reserved memory and size through Android 17 minigbm Mapper5 and test the mapping on ARM",
+  "state": "done",
+  "category": "general",
+  "type": "task",
+  "priority": "high",
+  "created": "2026-12-19",
+  "started": "2026-12-19",
+  "assignees": [
+    "agent:codex"
+  ],
+  "closed": "2026-12-19",
+  "result": "Return client-reserved memory and size through Android 17 minigbm Mapper5 and test the mapping on ARM",
+  "evidence": [
+    "The stock ARM Mapper5 failed the strict check. Patched DMA heap and memfd cases returned the requested zero and 64 byte sizes. Producer verified all 64 bytes and sRGB metadata, one-FD control passed."
+  ]
+}

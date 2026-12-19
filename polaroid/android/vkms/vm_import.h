@@ -1,7 +1,7 @@
 // QEMU VKMS client. Validate linear imports and primary allocation bounds.
-#include <linux/magic.h>
+#include <linux/dma-buf.h>
+#include <sys/ioctl.h>
 #include <sys/stat.h>
-#include <sys/vfs.h>
 #include <unistd.h>
 #include <fcntl.h>
 #include <errno.h>
@@ -9,18 +9,30 @@
 
 static bool vm_fd_size(int fd, uint64_t expected, bool metadata)
 {
-    struct statfs fs = {};
     struct stat st = {};
-    if (fd < 0 || fstatfs(fd, &fs) || fstat(fd, &st) || st.st_size < 0)
+    if (fd < 0 || fstat(fd, &st) || st.st_size < 0 || uint64_t(st.st_size) < expected)
         return false;
-    if (fs.f_type == DMA_BUF_MAGIC) {
-        // Metadata heap allocations may include page padding.
-        return uint64_t(st.st_size) >= expected &&
-               (metadata || uint64_t(st.st_size) == expected);
-    }
-    // AOSP falls back to a memfd only for the reserved metadata region.
-    return metadata && fs.f_type == TMPFS_MAGIC && S_ISREG(st.st_mode) &&
-           fcntl(fd, F_GET_SEALS) >= 0 && uint64_t(st.st_size) == expected;
+    // AOSP may use a sealable memfd only for the reserved metadata region.
+    if (metadata && S_ISREG(st.st_mode) && uint64_t(st.st_size) == expected &&
+        fcntl(fd, F_GET_SEALS) >= 0)
+        return true;
+    if (!metadata && uint64_t(st.st_size) != expected)
+        return false;
+
+    // fstatfs needs access to the unlabeled DMA-BUF filesystem. Instead
+    // request a read fence snapshot on the supplied descriptor itself.
+    // Close it immediately. This does not replace the acquire-fence wait.
+    dma_buf_export_sync_file snapshot = {};
+    snapshot.flags = DMA_BUF_SYNC_READ;
+    snapshot.fd = -1;
+    int ret;
+    do {
+        ret = ioctl(fd, DMA_BUF_IOCTL_EXPORT_SYNC_FILE, &snapshot);
+    } while (ret < 0 && errno == EINTR);
+    if (ret != 0 || snapshot.fd < 0)
+        return false;
+    close(snapshot.fd);
+    return true;
 }
 
 static unsigned vm_pixel_size(uint32_t format)
