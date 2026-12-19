@@ -227,6 +227,30 @@ their saved SHA-256 checks again on the host. Keep those copies separate
 from any later captures. A failing eMMC cannot serve as a reliable
 installation or rollback target even if the stock UI starts again.
 
+#### Stock return after the journal abort
+
+After a further restart, ext4 replayed its journal and still reported
+filesystem errors. The Android 5.1.1 system server kept crashing with
+`Unable to find android system package`. The framework package entry
+was present in packages.xml. The owner profile in /data/system/users/0.xml
+was unreadable and userlist.xml contained no user. This distinguishes
+the observed failure from a missing framework APK.
+
+Only for this verified failure, the recovery sequence was to stop zygote,
+save both damaged files privately, compare both pre-failure captures,
+stage their two matching XML records next to the originals, verify bytes,
+mode 0600, system ownership and system_data_file labels, sync, rename
+each file and sync again. The pair of renames is not atomic. Both files
+matched on readback before restarting zygote. ADB was returned to shell.
+Do not synthesize a user or transplant records between devices.
+
+Stock reached sys.boot_completed=1 with the original build fingerprint,
+boot animation stopped and Launcher3 focused. A second observation
+confirmed the same system_server and launcher processes. This was an
+assisted recovery. No cold boot or durable eMMC repair is established.
+The host checker now verifies both owner records for this specific
+snapshot before the private restoration rehearsal.
+
 ### Offline boot-region recovery
 
 Use only private, previously captured regular files. Keep the original
@@ -321,7 +345,13 @@ and first 4096 bytes of system from the private disk file. All bytes
 matched, including the 8192-sector translation. Two subsequent QEMU
 boots passed on the same layout with 1 GiB RAM and 4 GiB external data.
 
-This establishes the priority **after U-Boot is running**. BootROM,
+The [RK3126 datasheet, §1.1.3](https://rockchip.fr/RK3126%20datasheet%20V1.0.pdf#page=8)
+lists SDMMC as a BootROM source. The [Rockchip storage guide, §4.3](https://blog.armsom.org/articles/099-rockchip-storage-application/)
+lists eMMC ahead of SD0 for RK3126(B). The exact ROM revision and
+fallback behavior on this board are unknown. If ROM accepts the eMMC
+loader and that loader stalls, ROM might never try the card.
+
+The selector test establishes priority **after U-Boot is running**. BootROM,
 DDR setup, early loader availability with failing eMMC, physical card
 detection, image acceptance and actual kernel handoff remain untested.
 The virtual card is not a standalone boot medium. Do not write it to

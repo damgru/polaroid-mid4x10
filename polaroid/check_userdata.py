@@ -9,6 +9,7 @@ from pathlib import Path
 import sqlite3
 import tarfile
 import tempfile
+import xml.etree.ElementTree as ET
 import zipfile
 
 from check_stock import require
@@ -37,6 +38,31 @@ def check_db(data, wal=None, journal=None):
             require(db.execute("PRAGMA integrity_check").fetchall() == [("ok",)], "SQLite integrity failure")
         finally:
             db.close()
+
+
+def check_owner(archive):
+    """The audited 5.1.1 snapshot has a single, fully initialized owner."""
+    def record(name):
+        try:
+            member = archive.getmember("data/system/users/" + name)
+            require(member.isreg() and 0 < member.size <= 4096, "invalid owner file")
+            require((member.uid, member.gid, member.mode) == (1000, 1000, 0o600),
+                    "wrong owner permissions")
+            require(member.pax_headers.get("SCHILY.xattr.security.selinux") ==
+                    "u:object_r:system_data_file:s0\0", "wrong owner label")
+            data = archive.extractfile(member).read()
+            require(b"<!DOCTYPE" not in data, "unexpected XML declaration")
+            return ET.fromstring(data.decode("utf-8"))
+        except (KeyError, ET.ParseError, UnicodeError) as exc:
+            raise ValueError("unreadable owner record") from exc
+
+    users = record("userlist.xml")
+    require(users.tag == "users" and [u.get("id") for u in users.findall("user")] == ["0"],
+            "expected one registered owner")
+    owner = record("0.xml")
+    require(owner.tag == "user" and owner.get("id") == "0" and owner.get("serialNumber") == "0"
+            and owner.get("flags") == "19" and owner.get("partial", "false") == "false",
+            "unexpected owner profile")
 
 
 def validate(archive):
@@ -93,11 +119,12 @@ def verify(first, second, media):
     require(hashes[0] == hashes[1], "capture mismatch")
     with tarfile.open(first, "r:") as archive:
         counts, actual = validate(archive)
+        check_owner(archive)
     expected = sorted(line.split()[0] for line in media.read_text().splitlines() if line.strip())
     require(len(expected) == 7 and expected == actual, "shared media mismatch")
     require(counts == Counter(files=384, directories=352, symlinks=97, databases=40, apks=4, bytes=61961820),
             "different inventory from the audited snapshot")
-    print("Matching logical archives, 40 SQLite integrity checks, four APK ZIP checks and seven media hashes passed")
+    print("Matching logical archives, owner records, 40 SQLite integrity checks, four APK ZIP checks and seven media hashes passed")
 
 
 if __name__ == "__main__":

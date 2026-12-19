@@ -2,7 +2,7 @@
   "tadu": 2,
   "id": "t-43c5f1bb-b591-47c1-8ad6-b1eacafdbdf1",
   "title": "Verify Rockchip Loader entry, recovery offsets and normal return on the Polaroid",
-  "state": "in_progress",
+  "state": "done",
   "category": "general",
   "type": "task",
   "priority": "high",
@@ -14,5 +14,10 @@
   "notes": [
     "Loader tested, 7 x 4 KiB samples compared without writing. USB returned to stock ADB but eMMC requests timed out during Android startup, including sector 4957400 on userdata. Monitor normal boot before declaring recovery.",
     "CMD25 timeout on userdata sector 4939776 followed by ext4 journal abort and data write errors. ADB remained available. Do not equate decrementing queue depth with successful writes. Both earlier PAX archives rechecked against saved hashes."
+  ],
+  "closed": "2026-12-19",
+  "result": "Verify Rockchip Loader entry, recovery offsets and normal return on the Polaroid",
+  "evidence": [
+    "Verified Loader sector mapping and return to stock 5.1.1. Unassisted startup failed after eMMC journal abort. Restored two owner XML records from verified private copies, boot_completed=1, same fingerprint and persistent Launcher3, ADB back to shell."
   ]
 }

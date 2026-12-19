@@ -1,0 +1,19 @@
+{
+  "tadu": 2,
+  "id": "t-539fba08-14ff-4c5f-944b-9ee7e8ab995c",
+  "title": "Check Android owner records in private Polaroid backups before restoration",
+  "state": "done",
+  "category": "general",
+  "type": "task",
+  "priority": "high",
+  "created": "2026-12-19",
+  "started": "2026-12-19",
+  "assignees": [
+    "agent:codex"
+  ],
+  "closed": "2026-12-19",
+  "result": "Check Android owner records in private Polaroid backups before restoration",
+  "evidence": [
+    "Four test_userdata cases passed including the actual private pair, damaged XML and missing user registration regressions."
+  ]
+}
