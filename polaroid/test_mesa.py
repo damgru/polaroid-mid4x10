@@ -42,7 +42,20 @@ class MesaTest(unittest.TestCase):
                 dest = root / "external/mesa3d" / rel
                 dest.parent.mkdir(parents=True)
                 dest.write_bytes((aosp / "external/mesa3d" / rel).read_bytes())
+            devices = Path("src/egl/main/egldevice.c")
+            target = root / "external/mesa3d" / devices
+            target.parent.mkdir(parents=True)
+            with self.assertRaisesRegex(ValueError, "Unexpected Mesa EGL device"):
+                mesa_source(root, root, vm_softpipe=True)
+            target.write_bytes((aosp / "external/mesa3d" / devices).read_bytes())
             private = mesa_source(root, root, vm_softpipe=True)
+            scan = (private / devices).read_bytes()
+            refresh = scan.index(b"_eglDeviceRefreshList(void)")
+            gate = scan.index(b"if (!vm_display_process())", refresh)
+            enumerate_drm = scan.index(b"drmGetDevices2(", refresh)
+            self.assertIn(b"return count;", scan[gate:enumerate_drm])
+            role = (private / "src/egl/main/vm_display.h").read_bytes()
+            self.assertIn(b"getegid() == 1003 && (uid == 1000 || uid == 1003)", role)
             self.assertIn(b"DRM_PRIME_CAP_IMPORT", (private / "src/gallium/frontends/dri/drisw.c").read_bytes())
             winsys = (private / "src/gallium/winsys/sw/dri/dri_sw_winsys.c").read_bytes()
             for guard in (b"DMA_BUF_IOCTL_SYNC", b"size > SIZE_MAX", b"fstat(dt->fd", b"whandle->offset"):
@@ -52,8 +65,7 @@ class MesaTest(unittest.TestCase):
             self.assertIn(b'strcmp(version->name, "vkms") == 0', patched)
             self.assertIn(b'dri2_setup_device(disp, vkms)', patched)
             self.assertIn(b'!drmIsMaster(fd) || drmDropMaster(fd) == 0', patched)
-            gate = patched.index(b'if (disp->Options.ForceSoftware && !vkms_display)')
-            self.assertIn(b'getegid() == 1003 && (uid == 1000 || uid == 1003)', patched[:gate])
+            gate = patched.index(b'if (disp->Options.ForceSoftware && !vm_display_process())')
             skip = patched.index(b'force_pure_swrast = true;', gate)
             normal = patched.index(b'device_opened = droid_open_device(', skip)
             fallback = patched.index(b'loader_open_device("/dev/dri/card0")', normal)

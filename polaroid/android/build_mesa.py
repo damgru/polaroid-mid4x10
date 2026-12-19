@@ -27,6 +27,10 @@ def mesa_source(aosp, out, *, vm_softpipe):
         file = source / "src/gallium" / path
         if not file.is_file() or hashlib.sha256(file.read_bytes()).hexdigest() != digest:
             raise ValueError("Unexpected Gallium source for the VM import patch")
+    devices = source / "src/egl/main/egldevice.c"
+    digest = "0551b751a7f2b47937a6f7b8e86f2d6cfcbbdf16dfda493b85bf1ee0ebf66d37"
+    if not devices.is_file() or hashlib.sha256(devices.read_bytes()).hexdigest() != digest:
+        raise ValueError("Unexpected Mesa EGL device enumeration source")
     private = out / "mesa-source"
     shutil.copytree(source, private, ignore=shutil.ignore_patterns(".git"), symlinks=True)
     for name in ("mid4x10-vkms-egl.patch", "mid4x10-swrast-import.patch"):

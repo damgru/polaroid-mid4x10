@@ -1,23 +1,17 @@
 --- a/src/egl/drivers/dri2/platform_android.c
 +++ b/src/egl/drivers/dri2/platform_android.c
 @@ -40,0 +41 @@
-+#include <unistd.h>
++#include "vm_display.h"
 @@ -1034 +1035,2 @@
 -      if (strcmp(dri2_dpy->driver_name, "vgem") == 0 ||
 +      if (strcmp(dri2_dpy->driver_name, "vkms") == 0 ||
 +          strcmp(dri2_dpy->driver_name, "vgem") == 0 ||
-@@ -1188,0 +1191,10 @@
-+   /* VM init uses primary AID_GRAPHICS for SurfaceFlinger (AID_SYSTEM)
-+    * and bootanim (AID_GRAPHICS). Standalone probes run as root. A
-+    * shared system UID alone does not identify a display process.
-+    */
-+   const uid_t uid = geteuid();
-+   const bool vkms_display = uid == 0 ||
-+      (getegid() == 1003 && (uid == 1000 || uid == 1003));
-+   if (disp->Options.ForceSoftware && !vkms_display)
+@@ -1188,0 +1191,3 @@
++   if (disp->Options.ForceSoftware && !vm_display_process())
 +      force_pure_swrast = true;
 +
-@@ -1191,0 +1204,20 @@
+@@ -1190,0 +1196,20 @@
++
 +   /* The VM has only a VKMS primary node, absent from EGL render devices. */
 +   bool vkms = false;
 +   if (!device_opened && disp->Options.ForceSoftware && !force_pure_swrast) {
@@ -37,7 +31,36 @@
 +         }
 +      }
 +   }
-+
-@@ -1215 +1247 @@
+@@ -1215 +1240 @@
 -   if (!dri2_dpy->pure_swrast && !dri2_setup_device(disp, false)) {
 +   if (!dri2_dpy->pure_swrast && !dri2_setup_device(disp, vkms)) {
+--- a/src/egl/main/egldevice.c
++++ b/src/egl/main/egldevice.c
+@@ -29,0 +30 @@
++#include "vm_display.h"
+@@ -437,0 +439,6 @@
++   /* libdrm stats every node, including card0, before Mesa filters
++    * for render nodes. VM applications use only the software device.
++    */
++   if (!vm_display_process())
++      return count;
++
+--- /dev/null
++++ b/src/egl/main/vm_display.h
+@@ -0,0 +1,16 @@
++#pragma once
++
++#include <stdbool.h>
++#include <unistd.h>
++
++static inline bool
++vm_display_process(void)
++{
++   /* VM init uses primary AID_GRAPHICS for SurfaceFlinger (AID_SYSTEM)
++    * and bootanim (AID_GRAPHICS). Standalone probes run as root. A
++    * shared system UID alone does not identify a display process.
++    */
++   const uid_t uid = geteuid();
++   return uid == 0 ||
++      (getegid() == 1003 && (uid == 1000 || uid == 1003));
++}

@@ -711,6 +711,16 @@ DMA-BUF import extension. In a separate VM, renderD128 accepted PRIME
 imports but denied CREATE_DUMB, MAP_DUMB and DESTROY_DUMB. These results
 do not establish that application windows reach the display.
 
+The first open restriction still produced RenderThread getattr denials
+in a full guest. Before selecting software rendering, eglInitialize calls
+_eglDeviceRefreshList and libdrm calls stat on each primary node.
+The VM patch now skips enumeration for the same non-display callers.
+An ARM test with wrapped stat calls saw one card0 lookup per non-display
+identity before the fix and zero after it. Both display identities kept
+their lookup and open, and all five identities imported an EGL image.
+A separate uninstrumented build passed ten 1024x600 native-window frames.
+Check a fresh full boot for any other sources of card0 denials.
+
 To test the application path, add `--native-window --import-frame --atomic`
 to the Bionic command above. This selects pure swrast even for root.
 The VM build also applies mid4x10-swrast-import.patch in its private Mesa
