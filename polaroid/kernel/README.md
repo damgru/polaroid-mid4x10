@@ -803,3 +803,66 @@ on boot when available. Automatic system-to-RTC synchronization is off.
 The physical driver advertises minute-resolution alarms. A five-second
 PL031 test is specific to the virtual machine. Test a longer alarm on
 the actual tablet after establishing a safe boot path.
+
+### Parallel cameras
+
+Stock Android 5.1.1 exposes **one** camera via media.camera, facing front,
+orientation zero, device version 0x100. Linux binds gc0329 at I2C0 address
+0x31 and reports rk312x-camera on video0. The boot log shows three failed
+GC2145 reset writes (0xfe = 0x50) followed by a failed ID read (0xf0).
+The second DT entry at 0x3c is a candidate. Check the physical module,
+its supply and PWDN sequence before inferring a missing sensor.
+No camera was opened to collect this evidence.
+
+Use the same isolated Linux 7.3.9 source export as for `--input`. Fetch
+the [sensor reference](https://github.com/rockchip-linux/kernel/blob/6c04d006ae881944d32c19e68b992d0bd5ab4fde/drivers/media/video/gc0329.c)
+and [CIF reference](https://github.com/rockchip-linux/kernel/blob/6c04d006ae881944d32c19e68b992d0bd5ab4fde/drivers/media/video/rk30_camera_pingpong.c)
+into a private directory. Keep both files, the extracted tuning table
+and compiled modules outside the repository. Preserve original line endings.
+
+```sh
+base=https://raw.githubusercontent.com/rockchip-linux/kernel/6c04d006ae881944d32c19e68b992d0bd5ab4fde/drivers/media/video
+curl -fsSL "$base/gc0329.c" -o "$PRIVATE/gc0329.c"
+curl -fsSL "$base/rk30_camera_pingpong.c" -o "$PRIVATE/rk30_camera_pingpong.c"
+polaroid/kernel/build-sd.sh --camera "$CAMERA_KERNEL" "$CAMERA_BUILD"
+polaroid/kernel/build-camera.sh "$PRIVATE/gc0329.c" "$CAMERA_BUILD"
+CAMERA_DTB="$CAMERA_BUILD/rk3126-midb147pce51-sd.dtb" \
+    STOCK_DTB="$PRIVATE/MIDB147PCE51.dtb" CAMERA_KERNEL="$CAMERA_KERNEL" \
+    LEGACY_CIF="$PRIVATE/rk30_camera_pingpong.c" \
+    python3 -B -m unittest discover -s polaroid -p test_camera.py
+python3 -B polaroid/ram/bionic_smoke.py "$AOSP" \
+    "$CAMERA_BUILD/arch/arm/boot/zImage" --first-stage --product "$PROD" \
+    --input "$CAMERA_BUILD" --camera
+```
+
+The build checks the sensor source SHA-256 before preprocessing the active
+192-write VGA table. The sensor requires an active-high powerdown line
+and a 24 MHz clock. Each stream start rechecks the ID before programming
+the sensor. The QEMU-only test module creates an I2C adapter, a clock
+and a GPIO. It checks V4L2 format negotiation to 640x480 YUYV, a wrong
+ID, an ID read failure, a mid-table failure and two stream start/stop
+cycles. All passed with the ARM Android 17 bootstrap runtime at 512 MiB.
+The same kernel passed the stock-layout virtual SD boot test with a
+9453568-byte legacy image in a 12582912-byte slot. The sensor modules
+were loaded separately in the QEMU probe. The expected writes use the same reference table. This tests
+transport and cleanup, not optical output or tuning quality.
+
+**Clock conflict.** The stock DT selects CIF output at CRU 0xb8 bit 7
+(CLKSEL_CON29) with a divider in bits 6:2. In Linux 7.3.9 the CIF output
+mux points at CLKSEL_CON13 bits 15:14, also used by uart12_src. UART1
+carries Bluetooth. The PLL parent name also lacks its leading s.
+`mid4x10-cif-clock.patch` corrects both in an isolated source export.
+Apply with `git apply --unidiff-zero` before building a separate kernel.
+The patched clock translation unit compiled for ARM. The default virtual
+test uses a simulated clock and leaves the shared Linux source unchanged.
+
+Both sensors and CIF remain disabled. The front endpoint uses the
+reference rising pixel clock and active-high syncs. All 15 DVP register
+offsets in the Linux PX30 table match the older RK312x ping-pong source.
+Linux does not match the experimental rk3126-cif compatible yet. Verify
+the pixel clock input mux (stock CRU 0xbc bit 7), pin routing, VIO power,
+reset and interrupt behavior before enabling DMA. The AXP powerdown
+selectors 1 and 2 have no GPIO provider here. The radio GPIO provider
+only covers 3 and 4. Require verified rails and mutual exclusion on the
+shared bus before adding a rear link. No physical capture or Android 17
+camera provider has been tested.

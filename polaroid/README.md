@@ -91,7 +91,8 @@ It does not include an ADB daemon.
 
 * Stock hardware, read-only ADB: Linux 3.10.0, NEON, 1022712 KiB MemTotal,
   ttyFIQ0, fb0 1024x600 at 32 bpp with 4096-byte stride, gslX680 and
-  gc0329 drivers bound, battery reporting charging. The stock kernel
+  gc0329 drivers bound, battery reporting charging. The camera service
+  lists one front device. See the [V4L2 sensor tests and clock conflict](kernel/README.md#parallel-cameras). The stock kernel
   failed to read the rear GC2145 chip ID. Confirm power sequencing and
   sensor identity before assuming rear camera support. Stock dmesg reports
   39.6 MHz LCD clock (56 fps) despite the requested 42 MHz, and reserves

@@ -1,0 +1,14 @@
+{
+  "tadu": 2,
+  "id": "t-b4889b39-f06c-4d9f-aec2-6fbec5499cb3",
+  "title": "Isolate the camera clock mux from UART1 Bluetooth and verify parallel CIF timings and camera power before enabling capture",
+  "state": "in_progress",
+  "category": "general",
+  "type": "task",
+  "priority": "high",
+  "created": "2026-12-19",
+  "started": "2026-12-19",
+  "assignees": [
+    "agent:codex"
+  ]
+}

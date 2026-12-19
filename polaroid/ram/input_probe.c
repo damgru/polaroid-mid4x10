@@ -177,5 +177,13 @@ int input_ready(void)
 #ifdef POWER_TEST
     CHECK(power());
 #endif
+#ifdef CAMERA_TEST
+    const char *modules[] = {"/mid4x10_gc0329.ko", "/mid4x10_camera_test.ko"};
+    for (unsigned i = 0; i < 2; i++) {
+        fd = open(modules[i], O_RDONLY);
+        CHECK(fd >= 0 && !syscall(__NR_finit_module, fd, "", 0));
+        close(fd);
+    }
+#endif
     return buttons() && motion();
 }

@@ -88,6 +88,7 @@ def main():
     parser.add_argument("--input", type=Path, help="QEMU only: SD input build with simulated ADC and STK8312")
     parser.add_argument("--health-loop", action="store_true", help="test automatic HealthLoop updates with --health")
     parser.add_argument("--health", type=Path, help="AOSP Health AIDL V5 test directory for --power")
+    parser.add_argument("--camera", action="store_true", help="test GC0329 V4L2 with --input")
     parser.add_argument("--power", action="store_true", help="test simulated AXP192 supplies with --input")
     parser.add_argument("--touch", type=Path, help="QEMU only: verified private Silead table")
     parser.add_argument("--display", type=Path, help="QEMU only: VKMS with Polaroid display build")
@@ -141,6 +142,10 @@ def main():
     sources = []
     if args.health_loop and not args.health:
         parser.error("--health-loop requires --health")
+    if args.camera:
+        if not args.input:
+            parser.error("--camera requires --input")
+        sources.append("-DCAMERA_TEST")
     if args.power:
         if not args.input:
             parser.error("--power requires --input")
@@ -307,6 +312,9 @@ def main():
             if args.power:
                 for name in ("mid4x10_power.ko", "mid4x10_power_test.ko"):
                     extra.append((name, 0o100400, (args.input / "axp192" / name).read_bytes()))
+            if args.camera:
+                for name in ("mid4x10_gc0329.ko", "mid4x10_camera_test.ko"):
+                    extra.append((name, 0o100400, (args.input / "camera" / name).read_bytes()))
             module = args.input / "input-test/mid4x10_input_test.ko"
             extra.append((module.name, 0o100400, module.read_bytes()))
         log = smoke(args.kernel, True, memory=512, thumb=True, extra=extra,
@@ -362,6 +370,8 @@ def main():
             check_rotation(args.aosp, log)
             markers.extend([b"Sensor AIDL V3 FMQ verified at 20 ms", b"Sensor AIDL V3 FMQ verified at 40 ms"])
         if args.input:
+            if args.camera:
+                markers.append(b"GC0329 VGA YUYV verified: ID, read/write faults, two restarts")
             if args.health_loop:
                 alarms = re.findall(rb"HealthLoop alarm ([0-9]+) seconds", log)
                 if alarms != [b"60", b"600", b"60"]:

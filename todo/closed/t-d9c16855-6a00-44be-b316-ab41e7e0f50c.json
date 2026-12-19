@@ -1,0 +1,19 @@
+{
+  "tadu": 2,
+  "id": "t-d9c16855-6a00-44be-b316-ab41e7e0f50c",
+  "title": "Identify physical CIF cameras and port the GC0329 parallel sensor to modern V4L2",
+  "state": "done",
+  "category": "general",
+  "type": "task",
+  "priority": "high",
+  "created": "2026-12-19",
+  "started": "2026-12-19",
+  "assignees": [
+    "agent:codex"
+  ],
+  "closed": "2026-12-19",
+  "result": "Identify physical CIF cameras and port the GC0329 parallel sensor to modern V4L2",
+  "evidence": [
+    "Stock reports one front GC0329 and a failed rear GC2145 ID. Linux 7.3.9 V4L2 sensor passed QEMU ARM32 Bionic VGA negotiation, wrong ID, failed read, partial write and two starts with virtual SMBus, clock and GPIO. 114 tests passed. Physical capture remains open separately."
+  ]
+}

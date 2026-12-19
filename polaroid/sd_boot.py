@@ -54,6 +54,9 @@ def board_tree(source, path, boot_uuid):
         for node in ("/radio-gpio", "/wlan-pwrseq", "/i2c@20072000", "/i2c@20072000/pmic@34",
                      "/serial@20064000/bluetooth"):
             require(prop(node, "status") == "disabled", "unverified radio path enabled")
+    if "video-capture@1010a000" in children:
+        for node in ("/video-capture@1010a000", "/i2c@20072000/camera@31", "/i2c@20072000/camera@3c"):
+            require(prop(node, "status") == "disabled", "unverified camera path enabled")
     if "power-monitor" in children:
         for node in ("/power-monitor", "/i2c@20072000/rtc@51"):
             require(prop(node, "status") == "disabled", "unverified power path enabled")

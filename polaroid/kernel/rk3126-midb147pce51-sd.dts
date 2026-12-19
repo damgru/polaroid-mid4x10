@@ -20,6 +20,10 @@
 #include "mid4x10-input.dtsi"
 #endif
 
+#ifdef MID4X10_CAMERA
+#include "mid4x10-camera.dtsi"
+#endif
+
 // No internal block device in this experimental board tree.
 /delete-node/ &emmc;
 

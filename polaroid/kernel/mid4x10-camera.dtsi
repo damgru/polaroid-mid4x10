@@ -1,0 +1,55 @@
+// SPDX-License-Identifier: GPL-2.0-only
+// Both sensors share the parallel port. Missing power and pinctrl
+// mappings deliberately prevent binding on the tablet.
+&i2c0 {
+	camera@31 {
+		compatible = "galaxycore,gc0329";
+		reg = <0x31>;
+		clocks = <&cru SCLK_CIF_OUT>;
+		orientation = <0>;
+		rotation = <0>;
+		status = "disabled";
+
+		port {
+			gc0329_out: endpoint {
+				remote-endpoint = <&cif_front>;
+				bus-width = <8>;
+				hsync-active = <1>;
+				vsync-active = <1>;
+				pclk-sample = <1>;
+			};
+		};
+	};
+
+	// Stock rear candidate only. No successful chip ID yet.
+	camera@3c {
+		compatible = "galaxycore,gc2145";
+		reg = <0x3c>;
+		clocks = <&cru SCLK_CIF_OUT>;
+		orientation = <1>;
+		rotation = <0>;
+		status = "disabled";
+	};
+};
+
+/ {
+	video-capture@1010a000 {
+		compatible = "rockchip,rk3126-cif";
+		reg = <0x1010a000 0x2000>;
+		interrupts = <GIC_SPI 8 IRQ_TYPE_LEVEL_HIGH>;
+		clocks = <&cru ACLK_CIF>, <&cru HCLK_CIF>;
+		clock-names = "aclk", "hclk";
+		resets = <&cru SRST_CIF0>;
+		status = "disabled";
+
+		port {
+			cif_front: endpoint {
+				remote-endpoint = <&gc0329_out>;
+				bus-width = <8>;
+				hsync-active = <1>;
+				vsync-active = <1>;
+				pclk-sample = <1>;
+			};
+		};
+	};
+};

@@ -1,0 +1,10 @@
+--- a/drivers/clk/rockchip/clk-rk3128.c
++++ b/drivers/clk/rockchip/clk-rk3128.c
+@@ -143 +143 @@
+-PNAME(mux_clk_cif_out_src_p)		= { "clk_cif_src", "xin24m" };
++PNAME(mux_clk_cif_out_src_p)		= { "sclk_cif_src", "xin24m" };
+@@ -346,2 +346,2 @@
+-	MUX(SCLK_CIF_OUT_SRC, "sclk_cif_out_src", mux_clk_cif_out_src_p, 0,
+-			RK2928_CLKSEL_CON(13), 14, 2, MFLAGS),
++	MUX(SCLK_CIF_OUT_SRC, "sclk_cif_out_src", mux_clk_cif_out_src_p, 0,
++			RK2928_CLKSEL_CON(29), 7, 1, MFLAGS),
