@@ -18,7 +18,50 @@ def core_sources(source):
     return [source / name for name in files]
 
 
-def build(aosp, mesa, out):
+def gralloc(aosp, mesa, product, dest, includes):
+    clang = aosp / "prebuilts/clang/host/linux-x86/clang-r584948"
+    obj = product.parents[2] / "soong/.intermediates"
+    source = aosp / "external/minigbm/cros_gralloc"
+    aidl = obj / "hardware/interfaces/graphics/common/aidl"
+    common = "android.hardware.graphics.common-V7-ndk"
+    headers = [aosp / path for path in (
+        "system/memory/libdmabufheap/include", "system/libbase/include",
+        "frameworks/native/libs/arect/include", "frameworks/native/libs/nativebase/include",
+        "frameworks/native/libs/nativewindow/include", "frameworks/native/libs/nativewindow/include-private",
+        "frameworks/native/libs/binder/ndk/include_cpp", "frameworks/native/libs/binder/ndk/include_ndk",
+        "frameworks/native/libs/binder/ndk/include_platform", "hardware/libhardware/include",
+        "hardware/libhardware/include_all", "external/minigbm")]
+    headers += [aidl / (common + "-source/gen/include"), source]
+    flags = ["--target=armv7a-linux-androideabi37", "-mcpu=cortex-a7", "-mthumb",
+             "--sysroot=" + str(mesa / "sysroot"), "-nostdlibinc", *includes,
+             "-D_FILE_OFFSET_BITS=64", "-D_GNU_SOURCE=1", "-DANDROID_API_LEVEL=37",
+             "-Oz", "-fPIC", "-fuse-ld=lld"]
+    flags += [flag for path in headers for flag in ("-isystem", path)]
+    variant = "android_arm_armv7-a-neon_cortex-a7_shared"
+    dma = obj / "system/memory/libdmabufheap/libdmabufheap" / variant / "libdmabufheap.so"
+    name = "gralloc.minigbm.so"
+    subprocess.run([clang / "bin/clang++", "-std=c++20", "-nostdinc++",
+                    "-isystem", clang / "android_libc++/platform/arm/include/c++/v1",
+                    "-isystem", clang / "include/c++/v1", *flags, "-shared",
+                    "-Wl,--no-undefined", "-Wl,-soname," + name,
+                    source / "cros_gralloc_driver.cc", source / "cros_gralloc_helpers.cc",
+                    source / "cros_gralloc_buffer.cc", source / "gralloc0/gralloc0.cc",
+                    dest / "libmid4x10_minigbm_probe.so", dma, aidl / common / variant / (common + ".so"),
+                    product / "system/lib/libbinder_ndk.so", "-lcutils", "-llog", "-lsync",
+                    "-lnativewindow", "-o", dest / name], check=True)
+
+    # Use the same u_gralloc archive linked into EGL, including automatic backend selection.
+    util = mesa / "mesa/src/util"
+    source = Path(__file__).resolve().parents[1] / "ram/gralloc_probe.c"
+    name = "libmid4x10_gralloc_probe.so"
+    subprocess.run([clang / "bin/clang", *flags, "-shared", "-Wl,--no-undefined",
+                    "-Wl,-soname," + name, "-I", aosp / "external/mesa3d/src", source,
+                    util / "u_gralloc/lib_mesa_u_gralloc.a", util / "libmesa_util.a",
+                    mesa / "deps/lib/libdrm.a", "-lhardware", "-lcutils", "-llog", "-lc++",
+                    "-lm", "-lz", "-o", dest / name], check=True)
+
+
+def build(aosp, mesa, out, product=None):
     source = aosp / "external/minigbm"
     clang = aosp / "prebuilts/clang/host/linux-x86/clang-r584948/bin/clang"
     libc = aosp / "bionic/libc"
@@ -40,6 +83,8 @@ def build(aosp, mesa, out):
                         "-Oz", "-fPIC", "-shared", "-fuse-ld=lld", "-Wl,--no-undefined",
                         "-Wl,-soname," + name, *core_sources(source), mesa / "deps/lib/libdrm.a",
                         "-lcutils", "-llog", "-lsync", "-lm", "-o", Path(tmp) / name], check=True)
+        if product:
+            gralloc(aosp, mesa, product.resolve(), Path(tmp), includes)
         Path(tmp).rename(out)
 
 
@@ -47,5 +92,6 @@ if __name__ == "__main__":
     parser = argparse.ArgumentParser(description=__doc__)
     for key in ("aosp", "mesa", "out"):
         parser.add_argument(key, type=Path)
+    parser.add_argument("--gralloc-product", type=Path)
     args = parser.parse_args()
-    build(args.aosp.resolve(), args.mesa.resolve(), args.out.resolve())
+    build(args.aosp.resolve(), args.mesa.resolve(), args.out.resolve(), args.gralloc_product)

@@ -8,6 +8,7 @@ from xml.etree import ElementTree
 
 from android.build_minigbm_probe import core_sources
 from android.check_product import GRAPHICS
+from ram.mesa_files import dependencies
 
 ALLOCATOR = "android.hardware.graphics.allocator-service.minigbm"
 COMPOSER = "android.hardware.composer.hwc3-service.drm"
@@ -59,3 +60,14 @@ class GraphicsTest(unittest.TestCase):
                                         check=True, text=True, capture_output=True)
                 self.assertEqual(result.stdout.splitlines(),
                                  [f"u:object_r:{label}:s0" for label in expected.values()])
+
+    @unittest.skipUnless(os.getenv("GRALLOC_OUT"), "requires ARM gralloc probe libraries")
+    def test_gralloc_runtime_loading(self):
+        out = Path(os.environ["GRALLOC_OUT"])
+        client = dependencies(out / "libmid4x10_gralloc_probe.so")
+        hal = dependencies(out / "gralloc.minigbm.so")
+        self.assertIn("libhardware.so", client)
+        self.assertNotIn("gralloc.minigbm.so", client)
+        self.assertNotIn("libmid4x10_minigbm_probe.so", client)
+        self.assertIn("libmid4x10_minigbm_probe.so", hal)
+        self.assertIn("libdmabufheap.so", hal)

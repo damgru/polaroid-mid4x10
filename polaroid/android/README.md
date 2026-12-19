@@ -382,6 +382,37 @@ confirmed the active framebuffer and flipped to a second CMA buffer.
 The guest also loaded the ARM Mesa client libraries. Host checks verified
 module availability, init service paths, VINTF fragment declarations
 and SELinux path matching. The virtual test uses a RAM harness with
-a custom linker namespace. AIDL calls, production policy, mapper
+a custom linker namespace. AIDL calls, production policy, Mapper 5
 metadata exchange, composer operation and SurfaceFlinger startup still
 need testing in the rebuilt system. Physical scanout remains unverified.
+
+### Mesa and Android buffer imports
+
+Use a fresh GRALLOC_OUT outside the checkout. This variant needs the AOSP
+graphics common V7 NDK headers and ARM shared libraries from the product
+build, plus Mesa's intermediate archives in MESA_OUT.
+
+```sh
+python3 -B polaroid/android/build_minigbm_probe.py "$AOSP" "$MESA_OUT" "$GRALLOC_OUT" \
+    --gralloc-product "$PROD"
+python3 -B polaroid/ram/bionic_smoke.py "$AOSP" "$GPU_BUILD/arch/arm/boot/zImage" \
+    --product "$PROD" --first-stage --display "$GPU_BUILD" --dma-heap \
+    --mesa "$MESA_PACKAGE" --minigbm "$GRALLOC_OUT" --gralloc
+GRALLOC_OUT="$GRALLOC_OUT" GRAPHICS_PRODUCT="$PROD" GRAPHICS_POLICY="$POLICY_DIR" \
+    python3 -B -m unittest discover -s polaroid -p test_graphics.py
+```
+
+The RAM guest has no property service. A guest-only gralloc.default.so
+symlink lets libhardware find gralloc.minigbm.so. Mesa's automatic
+selection must pick the CrOS backend. The test clones each native handle,
+frees the original allocation, registers the clone and checks Mesa's
+description against the actual pixels. Verified on virtual ARMv7:
+
+* 1024×600 RGBA, including PRIME import into VKMS after both handles close.
+* 854×480 flexible YUV with row padding and 640×480 implementation-defined
+  camera output, both linear NV12 with separate luma and interleaved CbCr
+  planes. Every visible byte is checked using the reported offsets and strides.
+
+These are synthetic patterns in a single process. This tests the legacy
+gralloc path used by Mesa. Binder transport, camera capture, video decoding
+and the physical Mali GPU need independent tests.

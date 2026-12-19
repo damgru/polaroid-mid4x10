@@ -26,7 +26,7 @@ def dependencies(path):
     return names
 
 
-def mesa_files(product, lib, minigbm=None):
+def mesa_files(product, lib, minigbm=None, *, gralloc=False):
     for directory in ("vendor", "vendor/lib", "vendor/lib/egl"):
         yield directory, 0o40755, b""
     pending = []
@@ -39,7 +39,18 @@ def mesa_files(product, lib, minigbm=None):
 
     if minigbm:
         pending.extend(dependencies(minigbm))
+        seen.add(minigbm.name)
         yield "vendor/lib/" + minigbm.name, 0o100755, minigbm.read_bytes()
+
+    if gralloc:
+        yield "vendor/lib/hw", 0o40755, b""
+        for name in ("hw/gralloc.minigbm.so", "libmid4x10_gralloc_probe.so"):
+            path = minigbm.parent / Path(name).name
+            pending.extend(dependencies(path))
+            seen.add(path.name)
+            yield "vendor/lib/" + name, 0o100755, path.read_bytes()
+        # This RAM test has no Android property service. Use libhardware's fallback.
+        yield "vendor/lib/hw/gralloc.default.so", 0o120777, b"gralloc.minigbm.so"
 
     candidates = {}
     root = product.resolve().parents[2] / "soong/.intermediates"

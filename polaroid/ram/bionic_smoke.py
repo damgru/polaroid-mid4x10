@@ -73,7 +73,10 @@ def main():
     parser.add_argument("--dma-heap", action="store_true", help="use SD graphics build and PRIME buffers")
     parser.add_argument("--mesa", type=Path, help="staged Mesa vendor/lib directory")
     parser.add_argument("--minigbm", type=Path, help="directory with the ARM minigbm test library")
+    parser.add_argument("--gralloc", action="store_true", help="use the CrOS HAL and Mesa metadata reader")
     args = parser.parse_args()
+    if args.gralloc and not args.minigbm:
+        parser.error("--gralloc requires --minigbm")
     if args.minigbm and not (args.dma_heap and args.mesa):
         parser.error("--minigbm requires --dma-heap and --mesa")
     if args.mesa and (args.radio or not args.first_stage or not args.product):
@@ -112,6 +115,8 @@ def main():
         mini = args.minigbm / "libmid4x10_minigbm_probe.so"
         sources.extend(["-DMINIGBM_TEST", "-I", args.aosp / "external/minigbm",
                         "-I", args.aosp / "external/libdrm/include/drm", mini])
+    if args.gralloc:
+        sources.extend(["-DGRALLOC_TEST", args.minigbm / "libmid4x10_gralloc_probe.so"])
     if args.touch:
         sources.extend(["-DTOUCH_TEST", Path(__file__).with_name("touch_probe.c")])
     if args.radio_gpio:
@@ -137,10 +142,12 @@ def main():
                       b"dir.probe = /system/bin\n[probe]\n"
                       b"namespace.default.isolated = true\n"
                       b"namespace.default.search.paths = /system/lib" +
-                      (b":/vendor/lib:/vendor/lib/egl" if args.mesa else b"") + b"\n"))
+                      (b":/vendor/lib:/vendor/lib/egl" if args.mesa else b"") +
+                      (b":/vendor/lib/hw" if args.gralloc else b"") + b"\n"))
         if args.mesa:
             from mesa_files import mesa_files
-            extra.extend(mesa_files(args.product, args.mesa, mini if args.minigbm else None))
+            extra.extend(mesa_files(args.product, args.mesa, mini if args.minigbm else None,
+                                    gralloc=args.gralloc))
         for name in ("bin/probe", "bin/linker", "lib/libc.so", "lib/libdl.so"):
             extra.append(("system/" + name, 0o100755, (tmp / Path(name).name).read_bytes()))
         if args.radio:
@@ -175,6 +182,9 @@ def main():
             markers.append(b"Silead simulated press and release via evdev")
         if args.display:
             markers.append(b"virtual KMS 1024x600 page flip complete")
+        if args.gralloc:
+            markers.append(b"Mesa CrOS NV12 video and camera planes verified")
+            markers.append(b"Mesa CrOS gralloc RGBA metadata verified")
         if args.minigbm:
             markers.append(b"minigbm PRIME framebuffer active")
         if args.dma_heap:

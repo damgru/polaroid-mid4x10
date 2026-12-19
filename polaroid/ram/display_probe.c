@@ -61,6 +61,28 @@ static int framebuffer(int fd, uint32_t color, uint32_t *id)
 #include <linux/dma-buf.h>
 #include <linux/dma-heap.h>
 #include <stdio.h>
+#ifdef GRALLOC_TEST
+#include <drm_fourcc.h>
+#endif
+
+static int import_frame(int fd, uint32_t handle, uint32_t *id)
+{
+#ifdef GRALLOC_TEST
+    struct drm_mode_fb_cmd2 fb = {
+        .width = PANEL_WIDTH, .height = PANEL_HEIGHT, .pixel_format = DRM_FORMAT_ABGR8888,
+        .handles = {handle}, .pitches = {PANEL_WIDTH * 4}
+    };
+    CHECK(ioctl(fd, DRM_IOCTL_MODE_ADDFB2, &fb) == 0);
+#else
+    struct drm_mode_fb_cmd fb = {
+        .width = PANEL_WIDTH, .height = PANEL_HEIGHT, .pitch = PANEL_WIDTH * 4,
+        .bpp = 32, .depth = 24, .handle = handle
+    };
+    CHECK(ioctl(fd, DRM_IOCTL_MODE_ADDFB, &fb) == 0);
+#endif
+    *id = fb.fb_id;
+    return 1;
+}
 
 // Import a userspace allocation, as opposed to a display-owned dumb buffer.
 static int shared_framebuffer(int fd, uint32_t *id)
@@ -85,22 +107,16 @@ static int shared_framebuffer(int fd, uint32_t *id)
     struct dma_buf_sync sync = {.flags = DMA_BUF_SYNC_START | DMA_BUF_SYNC_RW};
     CHECK(ioctl(alloc.fd, DMA_BUF_IOCTL_SYNC, &sync) == 0);
     for (unsigned i = 0; i < PANEL_WIDTH * PANEL_HEIGHT; ++i)
-        pixels[i] = 0x00ff00 ^ i;
+        pixels[i] = 0xff00ff00u ^ i;
     for (unsigned i = 0; i < PANEL_WIDTH * PANEL_HEIGHT; ++i)
-        CHECK(pixels[i] == (0x00ff00 ^ i));
+        CHECK(pixels[i] == (0xff00ff00u ^ i));
     sync.flags = DMA_BUF_SYNC_END | DMA_BUF_SYNC_RW;
     CHECK(ioctl(alloc.fd, DMA_BUF_IOCTL_SYNC, &sync) == 0);
     CHECK(munmap((void *)pixels, alloc.len) == 0);
     struct drm_prime_handle prime = {.fd = alloc.fd};
     CHECK(ioctl(fd, DRM_IOCTL_PRIME_FD_TO_HANDLE, &prime) == 0);
     close(alloc.fd);
-    struct drm_mode_fb_cmd fb = {
-        .width = PANEL_WIDTH, .height = PANEL_HEIGHT, .pitch = PANEL_WIDTH * 4,
-        .bpp = 32, .depth = 24, .handle = prime.handle
-    };
-    CHECK(ioctl(fd, DRM_IOCTL_MODE_ADDFB, &fb) == 0);
-    *id = fb.fb_id;
-    return 1;
+    return import_frame(fd, prime.handle, id);
 }
 #endif
 
@@ -111,6 +127,14 @@ static int shared_framebuffer(int fd, uint32_t *id)
 // The allocator and display controller have independent DRM file handles.
 static int minigbm_framebuffer(int display, uint32_t *id)
 {
+#ifdef GRALLOC_TEST
+    extern int gralloc_export(int, int);
+    CHECK(mkdir("/dev/dri", 0755) == 0);
+    CHECK(mknod("/dev/dri/card0", S_IFCHR | 0600, makedev(226, 0)) == 0);
+    uint32_t pitch = PANEL_WIDTH * 4;
+    struct drm_prime_handle prime = {.fd = gralloc_export(PANEL_WIDTH, PANEL_HEIGHT)};
+    CHECK(prime.fd >= 0 && ioctl(display, DRM_IOCTL_PRIME_FD_TO_HANDLE, &prime) == 0);
+#else
     int allocator = open("/dev/card0", O_RDWR | O_CLOEXEC);
     CHECK(allocator >= 0);
     struct driver *drv = drv_create(allocator, NULL);
@@ -127,32 +151,27 @@ static int minigbm_framebuffer(int display, uint32_t *id)
     volatile uint32_t *pixels = drv_bo_map(bo, &rect, BO_MAP_WRITE, &map, 0);
     CHECK(pixels != MAP_FAILED && map);
     for (unsigned i = 0; i < PANEL_WIDTH * PANEL_HEIGHT; ++i)
-        pixels[i] = 0xff0000 ^ i;
+        pixels[i] = 0xffff0000u ^ i;
     CHECK(drv_bo_unmap(bo, map) == 0);
     struct drm_prime_handle prime = {.fd = drv_bo_get_plane_fd(bo, 0)};
     CHECK(prime.fd >= 0 && ioctl(display, DRM_IOCTL_PRIME_FD_TO_HANDLE, &prime) == 0);
     drv_bo_destroy(bo);
     drv_destroy(drv);
     close(allocator);
+#endif
 
     // Check lifetime and contents after releasing the allocator's own reference.
-    pixels = mmap(NULL, pitch * PANEL_HEIGHT, PROT_READ, MAP_SHARED, prime.fd, 0);
-    CHECK(pixels != MAP_FAILED);
+    volatile uint32_t *readback = mmap(NULL, pitch * PANEL_HEIGHT, PROT_READ, MAP_SHARED, prime.fd, 0);
+    CHECK(readback != MAP_FAILED);
     struct dma_buf_sync sync = {.flags = DMA_BUF_SYNC_START | DMA_BUF_SYNC_READ};
     CHECK(ioctl(prime.fd, DMA_BUF_IOCTL_SYNC, &sync) == 0);
     for (unsigned i = 0; i < PANEL_WIDTH * PANEL_HEIGHT; ++i)
-        CHECK(pixels[i] == (0xff0000 ^ i));
+        CHECK(readback[i] == (0xffff0000u ^ i));
     sync.flags = DMA_BUF_SYNC_END | DMA_BUF_SYNC_READ;
     CHECK(ioctl(prime.fd, DMA_BUF_IOCTL_SYNC, &sync) == 0);
-    CHECK(munmap((void *)pixels, pitch * PANEL_HEIGHT) == 0);
+    CHECK(munmap((void *)readback, pitch * PANEL_HEIGHT) == 0);
     close(prime.fd);
-    struct drm_mode_fb_cmd fb = {
-        .width = PANEL_WIDTH, .height = PANEL_HEIGHT, .pitch = pitch,
-        .bpp = 32, .depth = 24, .handle = prime.handle
-    };
-    CHECK(ioctl(display, DRM_IOCTL_MODE_ADDFB, &fb) == 0);
-    *id = fb.fb_id;
-    return 1;
+    return import_frame(display, prime.handle, id);
 }
 #endif
 
