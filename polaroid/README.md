@@ -300,6 +300,53 @@ and the en-US rescoring model. The remaining 212 are in free space.
 A verified restore source and a consistent userdata backup are still
 required before destructive work.
 
+### Recovering the final five marked files
+
+Use the output of the preceding full recovery, including the GmsCore
+capture, resource repairs and library candidates. This optional step reads
+five **private reference files**. No external package is installed or run.
+The files are identified by their SHA-256 values in recover_references.py.
+Use only copies you may legally use for this device. Keep them outside
+the fork. These are comparison sources, not factory restore images.
+
+| Reference filename | Source revision and path |
+| --- | --- |
+| Music2.apk | [Slim GApps 16a59a2](https://github.com/dankoman30/slim_gapps/tree/16a59a25b79fedf626f4dbfa73389be3e7138bfa) `structure/system/app/Music2/Music2.apk` |
+| Velvet.apk | Same revision, `structure/system/priv-app/Velvet/Velvet.apk` |
+| rescoring_lm | Same revision, `structure/system/usr/srec/en-US/rescoring_lm` |
+| GmsCore.apk | [Slim GApps 2fe28eb](https://github.com/dankoman30/slim_gapps/tree/2fe28eb6d10c2e44fc1134aa47a6ece980a324c5) `structure/dynamic/PrebuiltGmsCore/arm/priv-app/PrebuiltGmsCore/PrebuiltGmsCore.apk` |
+| libwebviewchromium.so | [WebView 43.0.2357.121](https://github.com/Fusion-Rom/android_frameworks_webview/commit/3bd8c2d47faf5e261d0463dc36075afb79b8d283) `chromium/prebuilt/armeabi-v7a/libwebviewchromium.so` |
+
+```sh
+export REFERENCE_INPUT=/private/prior-recovery/system.incomplete
+export REFERENCE_DIR=/private/references
+python3 -B -m unittest discover -s polaroid -p test_recover_references.py
+python3 -B polaroid/recover_references.py "$REFERENCE_INPUT" "$REFERENCE_DIR" \
+    /private/new-reference-recovery "$AOSP/prebuilts/sdk/tools/linux/lib/apksigner.jar"
+```
+
+Only the 32 marked sectors in the seven remaining allocated blocks change.
+Both 2 KiB flanks must match before copying a range. Music2 and the speech
+model match their references in full after repair. GmsCore uses one range
+of compressed classes.dex. Velvet uses two image ranges. WebView uses a
+single range of shader strings. The donor WebView library differs elsewhere,
+so replacing it wholesale would invalidate the original signature.
+
+The repaired Music2 and GmsCore APKs passed apksigner for API 22. Velvet
+and WebViewGoogle list native libraries in their signed manifests that
+the OEM stored separately. Verification passed on disposable APK copies
+with these entries reattached. The output preserves the OEM layout.
+The speech model has no independent signature. Two runs produced identical
+images. All 132 APKs and JARs in app, priv-app and framework passed ZIP
+checks. The remaining 212 markers are in unallocated blocks.
+
+**Do not flash this copy.** Read-only e2fsck still reports the original
+resize inode 7 size mismatch. On a separate disposable copy, e2fsck
+corrected the size and a subsequent e2fsck -fn passed. The recovery script
+leaves filesystem metadata as found. File checks cannot certify the three
+provisional library repairs, the complete factory image, the bootloader
+restore path or a consistent userdata backup.
+
 ## External storage boot experiment
 
 The [microSD kernel](kernel/README.md) omits the eMMC controller and

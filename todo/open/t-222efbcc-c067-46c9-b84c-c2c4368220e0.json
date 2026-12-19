@@ -11,5 +11,5 @@
   "assignees": [
     "agent:codex"
   ],
-  "blocker": "Repeated MMC command timeouts and 308 marked sectors across stock system copies. Need a verified matching firmware source and consistent userdata backup before destructive writes."
+  "blocker": "No error markers remain in allocated system blocks after local reconstruction, but three ELF ranges lack independent factory checksums. Need a consistent userdata backup and verified restore path before destructive writes. Avoid bulk reads on unstable eMMC."
 }

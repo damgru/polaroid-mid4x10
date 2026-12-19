@@ -1,0 +1,19 @@
+{
+  "tadu": 2,
+  "id": "t-406d419c-2e24-4907-9e64-8c3a842fd1f2",
+  "title": "Restore exact signed Google APK entries from public reference packages without reading the eMMC",
+  "state": "done",
+  "category": "general",
+  "type": "task",
+  "priority": "high",
+  "created": "2026-12-19",
+  "started": "2026-12-19",
+  "assignees": [
+    "agent:codex"
+  ],
+  "closed": "2026-12-19",
+  "result": "Restore exact signed Google APK entries from public reference packages without reading the eMMC",
+  "evidence": [
+    "Recovered the final 32 marked allocated sectors from pinned local comparison inputs. API 22 signature checks including reattached OEM libraries, 132 ZIP checks, identical rerun, zero remaining marked allocated blocks and 92 tests passed. No device I/O."
+  ]
+}
