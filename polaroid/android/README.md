@@ -2104,7 +2104,7 @@ the sparse and e2fsck preflight. It checks root links, executable modes,
 presence of the framework, SystemUI, Launcher3 and one package per listed
 APEX name. The second command also compares all 19 board copy destinations
 byte for byte against the fork and private inputs and checks the manifest
-level, HAL binaries, graphics libraries, audio APEX and seven ODM
+level, HAL binaries, graphics libraries, audio APEX and nine ODM
 SELinux extended attributes. It also checks the supplicant executable
 label, AIDL v5 ISupplicant/default fragment and six required vendor
 libraries. The --uncompressed check verifies the
@@ -2202,6 +2202,16 @@ The platform labels cover /odm and /vendor/odm. The board file_contexts
 assigns those same types to the seven nested policy files in the static
 image. No additional read permissions are required. The audit checks
 the actual security.selinux attributes using debugfs.
+
+The logpersist denial for passwd in the ARM VM mapped to inode 3402 under
+/system/vendor/odm/etc, even though /system/vendor/etc/passwd was already
+correct. Both the VM and tablet images had empty passwd and group files
+under the nested ODM path labeled vendor_file. Two exact file rules give
+these files the platform type vendor_configs_file. Four small ext4 images
+built with the original and updated contexts passed 20 label checks.
+A private 2 GiB tablet image copy with only those two attributes corrected
+passed e2fsck and the image audit. A clean rebuild and VM boot still need
+verification.
 
 The original bootstrap labeled all seven files vendor_file. Init and vold
 both reported denied reads of odm_file_contexts. A disposable ext4 copy

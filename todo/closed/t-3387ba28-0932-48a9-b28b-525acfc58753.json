@@ -1,0 +1,19 @@
+{
+  "tadu": 2,
+  "id": "t-3387ba28-0932-48a9-b28b-525acfc58753",
+  "title": "Correct nested ODM passwd and group labels on Android ext4 images",
+  "state": "done",
+  "category": "general",
+  "type": "task",
+  "priority": "high",
+  "created": "2026-12-20",
+  "started": "2026-12-20",
+  "assignees": [
+    "agent:codex"
+  ],
+  "closed": "2026-12-20",
+  "result": "Correct nested ODM passwd and group labels on Android ext4 images",
+  "evidence": [
+    "20 SELinux label checks on four small ext4 images from VM and tablet contexts reproduced the old labels and verified both corrections. Seven audit tests and full audit of a private 2 GiB tablet image copy with only those two xattrs changed passed. Full rebuild and live VM pending."
+  ]
+}

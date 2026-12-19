@@ -222,6 +222,9 @@ def audit_odm(fs):
             path, label = line.split()
             labels[path.replace(r"\.", ".")] = label.encode() + b"\0"
     require(len(labels) == 7, "unexpected ODM policy inventory")
+    # Bionic reads both files through /odm/etc even when the generated files are empty.
+    for name in ("passwd", "group"):
+        labels["/system/vendor/odm/etc/" + name] = b"u:object_r:vendor_configs_file:s0\0"
     for path, expected in labels.items():
         actual = fs.label(path)
         require(actual == expected, f"wrong SELinux label on {path}")

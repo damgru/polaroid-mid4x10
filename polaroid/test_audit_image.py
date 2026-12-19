@@ -61,7 +61,10 @@ service vendor.power-default /vendor/bin/hw/android.hardware.power-service.examp
         image = self.tmp / "system.raw"
         subprocess.run(["mke2fs", "-q", "-F", "-t", "ext4", "-d", self.root, image, "16M"],
                        check=True, stdout=subprocess.PIPE)
-        for path in (self.root / "system/vendor/odm/etc/selinux").glob("odm_*"):
+        odm = self.root / "system/vendor/odm/etc"
+        for path in (*odm.glob("selinux/odm_*"), odm / "passwd", odm / "group"):
+            if not path.exists():
+                continue
             label = self.tmp / "label"
             label.write_bytes(path.read_bytes() + b"\0")
             subprocess.run(["debugfs", "-w", "-R",
@@ -183,6 +186,12 @@ service vendor.power-default /vendor/bin/hw/android.hardware.power-service.examp
             if line.startswith("/system/vendor/odm/etc/selinux/"):
                 path, label = line.split()
                 self.put(path[1:].replace(r"\.", "."), label.encode())
+        for name in ("passwd", "group"):
+            path = "/system/vendor/odm/etc/" + name
+            file = self.put(path[1:], b"u:object_r:vendor_file:s0")
+            with self.subTest(path=path), self.assertRaisesRegex(ValueError, "wrong SELinux label on " + path):
+                audit(self.disk(), self.tmp)
+            file.write_bytes(b"u:object_r:vendor_configs_file:s0")
         contexts = self.put("system/vendor/etc/selinux/vendor_file_contexts",
                             b"/dev/block/zram0 u:object_r:ram_device:s0\n")
         with self.assertRaisesRegex(ValueError, "zram0 label"):
