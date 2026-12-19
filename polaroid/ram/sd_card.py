@@ -39,7 +39,7 @@ def copy_sparse(source, dest, length):
         length -= count
 
 
-def make_card(tmp, system, *, layout=None, data_size=DATA_SIZE):
+def make_card(tmp, system, *, layout=None, data_size=DATA_SIZE, quota=False):
     """Leave a blank boot slot for device discovery. QEMU supplies the kernel."""
     if system.is_symlink() or not system.is_file():
         raise ValueError("Expected a regular raw test system image")
@@ -81,8 +81,10 @@ def make_card(tmp, system, *, layout=None, data_size=DATA_SIZE):
     # Format a new regular file, never a partition on the host.
     with tempfile.TemporaryDirectory(dir=tmp) as scratch:
         raw = Path(scratch) / "data.raw"
+        features = ["-O", "quota,project"] if quota else []
+        options = "root_owner=0:0" + (",quotatype=usrquota:grpquota:prjquota" if quota else "")
         subprocess.run(["mkfs.ext4", "-q", "-b", "4096", "-L", "mid4x10-data",
-                        "-E", "root_owner=0:0", raw, str(data_size // 4096)], check=True)
+                        *features, "-E", options, raw, str(data_size // 4096)], check=True)
         with card.open("r+b") as out, raw.open("rb") as source:
             out.seek(layout.data)
             copy_sparse(source, out, data_size)
@@ -90,7 +92,7 @@ def make_card(tmp, system, *, layout=None, data_size=DATA_SIZE):
     return card, str(UUID(table["partitions"][0]["uuid"]))
 
 
-def verify_writes(original, guest, *, data_size=DATA_SIZE, readback=False):
+def verify_writes(original, guest, *, data_size=DATA_SIZE, readback=False, fuse=False):
     """Check the disposable copy after shutdown, without mounting any host filesystem."""
     table = json.loads(subprocess.check_output(["sfdisk", "--json", original]))["partitiontable"]
     data = table["partitions"][2]
@@ -124,3 +126,11 @@ def verify_writes(original, guest, *, data_size=DATA_SIZE, readback=False):
                                            stderr=subprocess.PIPE)
         if previous != (b"sd-ok" if readback else b""):
             raise ValueError("Unexpected Android data from the previous boot")
+        if fuse:
+            media = subprocess.check_output(["debugfs", "-R", "cat /media/0/mid4x10.bin", raw],
+                                            stderr=subprocess.PIPE)
+            expected = bytearray((i * 13 + i // 256) & 255 for i in range(131101))
+            if readback:
+                expected[0] ^= 0xff
+            if media != expected:
+                raise ValueError("Unexpected FUSE backing file after shutdown")

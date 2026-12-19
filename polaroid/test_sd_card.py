@@ -91,6 +91,21 @@ class SdCardTest(unittest.TestCase):
             with self.assertRaisesRegex(ValueError, "Short image"):
                 sd_card.copy_sparse(source, dest, 1)
 
+    def test_fuse_requires_shell_client_and_both_successful_exits(self):
+        log = (b"SVC_EXEC service 'exec 3 (/system/bin/mid4x10-fuse-client)' pid 70 "
+               b"(uid 2000 gid 2000+0 context u:r:shell:s0) started; waiting...\n"
+               b"Service 'exec 3 (/system/bin/mid4x10-fuse-client)' (pid 70) exited with status 0 waiting\n"
+               b"Service 'mid4x10-fuse' (pid 68) exited with status 0 oneshot\n")
+        system_disk.verify_fuse(log)
+        with self.assertRaisesRegex(ValueError, "quota"):
+            system_disk.verify_fuse(log, quota=True)
+        quota = b"Service 'exec 4 (/system/bin/mid4x10-quota-test)' (pid 71) exited with status 0 waiting"
+        system_disk.verify_fuse(log + quota, quota=True)
+        for bad in (log.replace(b"uid 2000", b"uid 0"), log.replace(b"shell:s0", b"init:s0"),
+                    log.replace(b"0 oneshot", b"1 oneshot"), log.replace(b"0 waiting", b"1 waiting")):
+            with self.assertRaises(ValueError):
+                system_disk.verify_fuse(bad)
+
     def test_requires_named_partition_and_read_only_mount(self):
         parts = dict(files(system_disk.first_stage(b"init", sd=True)))
         self.assertNotIn("fstab.virt", parts)

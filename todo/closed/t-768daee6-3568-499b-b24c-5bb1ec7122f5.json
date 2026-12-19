@@ -1,0 +1,19 @@
+{
+  "tadu": 2,
+  "id": "t-768daee6-3568-499b-b24c-5bb1ec7122f5",
+  "title": "Enable Android emulated storage and test FUSE mount and access on ARM32",
+  "state": "done",
+  "category": "general",
+  "type": "task",
+  "priority": "high",
+  "created": "2026-12-19",
+  "started": "2026-12-19",
+  "assignees": [
+    "agent:codex"
+  ],
+  "closed": "2026-12-19",
+  "result": "Enable Android emulated storage and test FUSE mount and access on ARM32",
+  "evidence": [
+    "Linux 7.3.9 FUSE and Android 17 libfuse: enforcing vold-domain probe and shell UID 2000 verified 131101 bytes on 32 MiB and two 4096 MiB boots. Host debugfs independently checked backing data. Full product services pending."
+  ]
+}

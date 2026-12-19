@@ -86,18 +86,20 @@ def boot(args, tmp):
     original = reproduce(read_local(args.boot, BOOT), BOOT, stock)
     require(original == reproduce(read_local(args.recovery, RECOVERY), RECOVERY, stock),
             "stock kernel or resources differ")
+    require(not args.quota or args.fuse, "--quota needs --fuse")
     require(not args.sensor_stream or args.sensor_hal, "--sensor-stream needs --sensor-hal")
     require(not args.vendor_reload or args.radio_firmware, "--vendor-reload needs --radio-firmware")
     modules = system_disk.input_modules(args.build, stream=args.sensor_stream, touch=args.touch,
                                         radio=args.radio_firmware, check_radio=bool(args.radio_firmware))
     system = system_disk.make_disk(tmp, args.product, args.policy, args.aosp, sd=True, zram=True,
-                                   usb=args.usb, services=args.servicemanager, sensors=args.sensor_hal,
+                                   usb=args.usb, fuse=args.fuse, quota=args.quota,
+                                   services=args.servicemanager, sensors=args.sensor_hal,
                                    stream=args.sensor_stream, touch=bool(args.touch),
                                    reload_modules=modules if args.vendor_reload else None)
     record = read_local(args.stock_layout, 4096) if args.stock_layout else None
     layout = stock_layout(record) if record else None
     data_size = args.data_mib * sd_card.MIB
-    card, uuid = sd_card.make_card(tmp, system, layout=layout, data_size=data_size)
+    card, uuid = sd_card.make_card(tmp, system, layout=layout, data_size=data_size, quota=args.quota)
     offset = layout.boot if layout else sd_card.BOOT_START
     tree, cmdline = board_tree(args.build / "rk3126-midb147pce51-sd.dtb", tmp / "sd.dtb", uuid)
     entries = RESOURCE["read_entries"](original[1])
@@ -132,7 +134,7 @@ def boot(args, tmp):
     cmdline = cmdline.replace("console=ttyGS0 ", "") + " printk.devkmsg=on loglevel=8 panic=1"
 
     def inspect(original, guest):
-        sd_card.verify_writes(original, guest, data_size=data_size, readback=second)
+        sd_card.verify_writes(original, guest, data_size=data_size, readback=second, fuse=args.fuse)
         if args.reboot and not second:
             # Both paths belong to this temporary run. Preserve the verified first boot.
             guest.replace(original)
@@ -149,6 +151,11 @@ def boot(args, tmp):
 
 def verify_boot(args, log):
     system_disk.verify(log, sd=True, online=1)
+    if args.fuse:
+        system_disk.verify_fuse(log, args.quota)
+        if args.quota:
+            print("User, group and project usage verified in the installd domain")
+        print("Android libfuse shared storage verified between vold and shell domains")
     if args.usb:
         system_disk.verify_usb(log)
         print("Android init mounted all three USB FunctionFS control endpoints")
@@ -184,6 +191,8 @@ if __name__ == "__main__":
     parser.add_argument("--sensor-stream", action="store_true", help="load QEMU input module and check FMQ")
     parser.add_argument("--sensor-hal", type=Path, help="directory produced by build_sensor_probe.py")
     parser.add_argument("--servicemanager", type=Path, help="product tree with platform servicemanager")
+    parser.add_argument("--quota", action="store_true", help="check ext4 accounting with --fuse")
+    parser.add_argument("--fuse", action="store_true", help="test emulated storage via AOSP libfuse")
     parser.add_argument("--usb", action="store_true", help="exercise the board USB init actions")
     parser.add_argument("--stock-layout", type=Path, help="local 4096-byte PARM record for SDHC test")
     for name in ("build", "product", "aosp", "policy", "stock_dtb", "boot", "recovery"):

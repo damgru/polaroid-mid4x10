@@ -1186,3 +1186,37 @@ This is a capacity screen only. It cannot validate sparse chunks, signatures,
 filesystem integrity, stale staging files or final free space. Plan additional
 space for filesystem metadata, ART compilation, updates, apps and user data.
 The small init test disk does not establish that the full product fits.
+
+### Shared storage and quota probe
+
+Rebuild the SD kernel with the shared Android block configuration. Add
+`--fuse --quota --data-mib 4096 --reboot` to the stock layout command.
+For a smaller single boot with the original fstab and no quota features,
+use just `--fuse`. These options are for disposable QEMU volumes only.
+
+The probe compiles Android 17's external/libfuse with the platform's
+default zero initialization for automatic variables. This matters for
+the optional BPF fields in fuse_reply_entry on this checkout. Without
+the Soong default the standalone ARM probe failed at the lookup reply.
+The old kernel lacked /dev/fuse altogether.
+
+A test server in the vold domain creates /data/media/0 with the media
+label and ownership, mounts FUSE with the MountUserFuse options and
+binds the upper view at /storage/emulated. A separate shell process
+(UID 2000) writes 131101 bytes to /storage/emulated/0/mid4x10.bin,
+calls fsync and checks the entire result. Direct I/O forces requests
+through the low-level callbacks. The second boot checks the previous
+contents before changing the first byte. After each shutdown the host
+checks the backing file independently through debugfs and checks ext4.
+
+The optional quota test preformats that temporary volume with user,
+group and project accounting and adds the quota flag to the test's
+late mount fstab. A probe in the installd domain reads /proc/mounts
+and checks Q_GETQUOTA for UID 0, GID media_rw and project 0. Each
+must account for at least the fixture size. This leaves the product
+fstab unchanged and does not migrate existing data.
+
+Both boots passed with enforcing SELinux, 512 MiB RAM and the combined
+USB, radio firmware, touch and Sensors probes. This exercises the
+kernel and AOSP libfuse. Full vold, MediaProvider, installd, app-specific
+access checks, file-based encryption and physical media remain untested.

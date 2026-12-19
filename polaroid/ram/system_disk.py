@@ -242,6 +242,66 @@ on post-fs-data
             path.chmod(0o755)
 
 
+def build_fuse(system, aosp):
+    fuse = aosp / "external/libfuse"
+    # Match Soong's zero initialization. The AOSP 17 fuse_reply_entry path
+    # consults a local bpf_fd before filling the optional extended reply.
+    flags = ["-D_FILE_OFFSET_BITS=64", "-DFUSE_USE_VERSION=317", '-DFUSERMOUNT_DIR="/system/bin"',
+             "-I", fuse / "include", "-I", fuse / "lib", "-Wno-incompatible-pointer-types",
+             "-Wno-uninitialized-const-pointer", "-ffunction-sections", "-Wl,--gc-sections",
+             "-ftrivial-auto-var-init=zero"]
+    sources = re.findall(r'^        "(lib/[a-z_./]+[.]c)",$', (fuse / "Android.bp").read_text(), re.M)
+    if "lib/fuse_lowlevel.c" not in sources:
+        raise ValueError("Missing AOSP libfuse sources")
+    compile_probe(system, aosp, "mid4x10-fuse-server", "fuse_server.c",
+                  [*flags, "-I", aosp / "external/selinux/libselinux/include",
+                   *(fuse / src for src in sources), system / "lib/libdl.so", system / "lib/libselinux.so"])
+    compile_probe(system, aosp, "mid4x10-fuse-client", "fuse_client.c")
+
+
+def enable_fuse(root, aosp, quota):
+    build_fuse(root / "system", aosp)
+    for path in (root / "storage", root / "storage/emulated"):
+        path.mkdir()
+        path.chmod(0o755)
+    rc = root / "system/etc/init/hw/init.rc"
+    rc.write_text(rc.read_text() + """
+service mid4x10-fuse /system/bin/mid4x10-fuse-server
+    user root
+    group root media_rw
+    timeout_period 15
+    disabled
+    oneshot
+
+on post-fs-data
+    mkdir /data/media 0770 media_rw media_rw encryption=None
+    mkdir /mnt/user 0750 root media_rw
+    mkdir /mnt/user/0 0750 root media_rw
+    mkdir /mnt/user/0/emulated 0700 root root
+    start mid4x10-fuse
+    exec u:r:shell:s0 shell shell -- /system/bin/mid4x10-fuse-client
+    wait_for_prop init.svc.mid4x10-fuse stopped
+""")
+    if quota:
+        # Only the disposable ext4 volume has been preformatted for quota.
+        fstab = root / "system/etc/fstab.mid4x10"
+        fstab.write_bytes(fstab.read_bytes().replace(b"wait,latemount", b"wait,latemount,quota"))
+        compile_probe(root / "system", aosp, "mid4x10-quota-test", "quota_probe.c",
+                      ["-I", aosp / "external/selinux/libselinux/include", root / "system/lib/libselinux.so"])
+        rc.write_text(rc.read_text() + "    exec -- /system/bin/mid4x10-quota-test\n")
+
+
+def verify_fuse(log, quota=False):
+    if quota and not re.search(rb"Service 'exec [0-9]+ \(/system/bin/mid4x10-quota-test\)' "
+                               rb"\(pid [0-9]+\) exited with status 0 ", log):
+        raise ValueError("Missing installd quota results")
+    if not re.search(rb"mid4x10-fuse-client\)' pid [0-9]+ \(uid 2000 gid 2000\+0 context u:r:shell:s0\)", log):
+        raise ValueError("FUSE client did not run as shell")
+    for name in (rb"mid4x10-fuse", rb"exec [0-9]+ \(/system/bin/mid4x10-fuse-client\)"):
+        if not re.search(rb"Service '" + name + rb"' \(pid [0-9]+\) exited with status 0 ", log):
+            raise ValueError("FUSE server or client did not exit cleanly")
+
+
 def enable_usb(root, aosp):
     compile_probe(root / "system", aosp, "mid4x10-usb-test", "usb_mounts.c")
     name = "mid4x10-usb.rc"
@@ -421,10 +481,14 @@ def verify_reload(log, touch):
 
 
 def make_disk(tmp, product, policy, aosp, *, zram=False, sd=False, usb=False, services=None, sensors=None,
-              stream=False, touch=False, reload_modules=None):
+              stream=False, touch=False, reload_modules=None, fuse=False, quota=False):
     root = tmp / "root"
     root.mkdir()
     populate(root, product, policy, aosp, zram=zram, sd=sd)
+    if fuse:
+        if not sd or not zram:
+            raise ValueError("FUSE test requires the SD data and zram runtime")
+        enable_fuse(root, aosp, quota)
     if usb or sensors:
         # The platform init mounts configfs before the board actions.
         (root / "config").mkdir()
@@ -468,6 +532,12 @@ on late-fs
         # Run the test-only probes in the existing toolbox domain.
         if zram and path in ("/system/bin/mid4x10-swap-test", "/system/bin/mid4x10-usb-test"):
             label = "u:object_r:toolbox_exec:s0"
+        if fuse and path == "/system/bin/mid4x10-fuse-server":
+            label = "u:object_r:vold_exec:s0"
+        if quota and path == "/system/bin/mid4x10-quota-test":
+            label = "u:object_r:installd_exec:s0"
+        if fuse and path == "/system/bin/mid4x10-fuse-client":
+            label = "u:object_r:shell_exec:s0"
         if touch and path == "/system/bin/mid4x10-touch-test":
             label = "u:object_r:shell_exec:s0"
         if services and path in ("/system/bin/mid4x10-manager-test", "/system/bin/mid4x10-sensor-discovery"):

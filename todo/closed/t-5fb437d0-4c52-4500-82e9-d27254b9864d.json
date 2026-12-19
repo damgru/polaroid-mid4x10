@@ -1,0 +1,19 @@
+{
+  "tadu": 2,
+  "id": "t-5fb437d0-4c52-4500-82e9-d27254b9864d",
+  "title": "Verify Android installd UID and project quota reporting on external ext4 data",
+  "state": "done",
+  "category": "general",
+  "type": "task",
+  "priority": "high",
+  "created": "2026-12-19",
+  "started": "2026-12-19",
+  "assignees": [
+    "agent:codex"
+  ],
+  "closed": "2026-12-19",
+  "result": "Verify Android installd UID and project quota reporting on external ext4 data",
+  "evidence": [
+    "Two 512 MiB ARM QEMU boots passed Q_GETQUOTA for root, media_rw and project zero via a test process in installd domain, using disposable ext4 with quota in late mount fstab. 134 tests passed."
+  ]
+}
