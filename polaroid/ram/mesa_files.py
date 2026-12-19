@@ -55,6 +55,11 @@ def mesa_files(product, lib, minigbm=None, *, gralloc=False):
         # This RAM test has no Android property service. Use libhardware's fallback.
         yield "vendor/lib/hw/gralloc.default.so", 0o120777, b"gralloc.minigbm.so"
 
+    yield from system_libraries(product, pending, seen)
+
+
+def system_libraries(product, pending, seen):
+    """Complete an ARM probe's DT_NEEDED closure from local Soong outputs."""
     candidates = {}
     root = product.resolve().parents[2] / "soong/.intermediates"
     for current, dirs, names in os.walk(root):

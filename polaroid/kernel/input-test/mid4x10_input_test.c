@@ -11,10 +11,20 @@
 
 static u8 regs[256];
 static unsigned int frame;
+static unsigned int pose;
+module_param(pose, uint, 0600);
+
+// Raw chip axes for the four upright rotations, face up and face down.
+static const s8 poses[][3] = {
+	{-21, 0, 0}, {0, -21, 0}, {21, 0, 0}, {0, 21, 0},
+	{0, 0, -21}, {0, 0, 21},
+};
 
 static s32 transfer(struct i2c_adapter *bus, u16 addr, unsigned short flags,
 		    char rw, u8 reg, int size, union i2c_smbus_data *data)
 {
+	unsigned int position = READ_ONCE(pose);
+
 	if (addr != 0x3d)
 		return -ENXIO;
 	if (size == I2C_SMBUS_BYTE_DATA) {
@@ -32,6 +42,10 @@ static s32 transfer(struct i2c_adapter *bus, u16 addr, unsigned short flags,
 	if (size != I2C_SMBUS_I2C_BLOCK_DATA || rw != I2C_SMBUS_READ ||
 	    reg != 0 || data->block[0] != 3 || !(regs[7] & 1) || regs[0x24] != 0x42)
 		return -EIO;
+	if (position && position <= ARRAY_SIZE(poses)) {
+		memcpy(data->block + 1, poses[position - 1], 3);
+		return 0;
+	}
 	data->block[1] = -3;
 	data->block[2] = frame++ & 1 ? -5 : 5;
 	data->block[3] = 21;

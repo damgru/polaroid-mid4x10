@@ -1,1 +1,11 @@
 /dev/rfkill    0600    bluetooth    bluetooth
+/dev/iio:device*    0400    system    system
+/sys/devices/platform/2005a000.i2c/i2c-2/2-003d/iio:device*    buffer/enable    0600    system    system
+/sys/devices/platform/2005a000.i2c/i2c-2/2-003d/iio:device*    buffer/length    0600    system    system
+/sys/devices/platform/2005a000.i2c/i2c-2/2-003d/iio:device*    current_timestamp_clock    0600    system    system
+/sys/devices/platform/2005a000.i2c/i2c-2/2-003d/iio:device*    in_accel_sampling_frequency    0600    system    system
+/sys/devices/platform/2005a000.i2c/i2c-2/2-003d/iio:device*    trigger/current_trigger    0600    system    system
+/sys/devices/platform/2005a000.i2c/i2c-2/2-003d/iio:device*    scan_elements/in_accel_x_en    0600    system    system
+/sys/devices/platform/2005a000.i2c/i2c-2/2-003d/iio:device*    scan_elements/in_accel_y_en    0600    system    system
+/sys/devices/platform/2005a000.i2c/i2c-2/2-003d/iio:device*    scan_elements/in_accel_z_en    0600    system    system
+/sys/devices/platform/2005a000.i2c/i2c-2/2-003d/iio:device*    scan_elements/in_timestamp_en    0600    system    system

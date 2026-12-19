@@ -29,6 +29,7 @@ EXPECTED = {
 
 NETWORK = {"com.android.bt", "android.hardware.bluetooth-service.default",
            "com.android.tethering", "com.android.wifi", "netd", "wpa_supplicant"}
+SENSORS = {"android.hardware.sensors-service.mid4x10"}
 AUDIO = {"com.android.hardware.audio", "audio_effects_config.xml"}
 
 GRAPHICS = {
@@ -57,6 +58,9 @@ def check(output, *, graphics=False):
     missing = NETWORK.difference(values.get("PRODUCT_PACKAGES", "").split())
     if missing:
         raise SystemExit(f"Missing network modules: {sorted(missing)}")
+    packages = set(values.get("PRODUCT_PACKAGES", "").split())
+    if not SENSORS <= packages or "com.android.hardware.sensors" in packages:
+        raise SystemExit("Expected the board accelerometer service without the example sensors APEX")
     if graphics:
         required.update({"ro.hardware.egl": "mid4x10", "ro.hardware.gralloc": "minigbm",
                          "ro.opengles.version": "131072"})
@@ -80,7 +84,8 @@ def main():
         sys.path.insert(0, str(board.resolve().parents[1] / "ram"))
         import rtl_vq0
         rtl_vq0.pair(rtl)
-    for src in (*board.glob("*.mk"), board / "fstab.mid4x10", board / "mid4x10-storage.rc",
+    for src in (*board.glob("sensors/*"), board / "sepolicy/vendor/sensors.te",
+                board / "sepolicy/vendor/genfs_contexts", *board.glob("*.mk"), board / "fstab.mid4x10", board / "mid4x10-storage.rc",
                 board / "fstab.mid4x10.zram", board / "mid4x10-zram.rc",
                 board / "ueventd.rc", board / "sepolicy/vendor/bluetooth.te",
                 board / "mid4x10-wifi.rc", board / "wpa_supplicant.conf",

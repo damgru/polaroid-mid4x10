@@ -83,6 +83,7 @@ def main():
     parser.add_argument("--network", action="store_true", help="Android network ABI and isolated QEMU DHCP")
     parser.add_argument("--radio", type=Path, help="QEMU only: load radio modules from kernel output")
     parser.add_argument("--radio-gpio", action="store_true", help="test simulated AXP192 outputs")
+    parser.add_argument("--sensors", type=Path, help="QEMU only: STK8312 AIDL service probe directory")
     parser.add_argument("--input", type=Path, help="QEMU only: SD input build with simulated ADC and STK8312")
     parser.add_argument("--touch", type=Path, help="QEMU only: verified private Silead table")
     parser.add_argument("--display", type=Path, help="QEMU only: VKMS with Polaroid display build")
@@ -134,6 +135,11 @@ def main():
     if args.input and (not args.first_stage or args.radio):
         parser.error("--input requires --first-stage without radio probes")
     sources = []
+    if args.sensors:
+        if not args.input or args.mesa or args.network or args.audio:
+            parser.error("--sensors requires --input in a dedicated guest")
+        sensor = args.sensors / "libmid4x10_sensor_probe.so"
+        sources.extend(["-DSENSOR_TEST", sensor])
     if args.input or args.radio or args.display or args.mesa or args.video or args.audio or args.network:
         if not args.product:
             parser.error("module tests require --product")
@@ -276,6 +282,10 @@ def main():
             modules = [] if args.dma_heap else [drm / "drm_shmem_helper.ko"]
             for module in [*modules, drm / "vkms/vkms.ko"]:
                 extra.append((module.name, 0o100400, module.read_bytes()))
+        if args.sensors:
+            from mesa_files import dependencies, system_libraries
+            extra.append(("system/lib/" + sensor.name, 0o100755, sensor.read_bytes()))
+            extra.extend(system_libraries(args.product, dependencies(sensor), {"libc.so", "libdl.so"}))
         if args.input:
             module = args.input / "input-test/mid4x10_input_test.ko"
             extra.append((module.name, 0o100400, module.read_bytes()))
@@ -321,6 +331,10 @@ def main():
             markers.append(b"minigbm PRIME framebuffer active")
         if args.dma_heap:
             markers.append(b"CMA DMA heap PRIME scanout complete")
+        if args.sensors:
+            from rotation import check_rotation
+            check_rotation(args.aosp, log)
+            markers.extend([b"Sensor AIDL V3 FMQ verified at 20 ms", b"Sensor AIDL V3 FMQ verified at 40 ms"])
         if args.input:
             markers.extend([b"ADC evdev keys and error release verified",
                             b"STK8312 signed XYZ and boottime samples verified"])

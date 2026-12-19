@@ -79,8 +79,9 @@ show:
             "bluetooth.profile." + profile + ".enabled=true"
             for profile in ("a2dp.source", "avrcp.target", "gatt", "hid.host", "opp")
         })
-        self.assertEqual((BOARD / "ueventd.rc").read_text().split(),
-                         ["/dev/rfkill", "0600", "bluetooth", "bluetooth"])
+        permissions = (BOARD / "ueventd.rc").read_text().splitlines()
+        self.assertEqual([line.split() for line in permissions if line.startswith("/dev/rfkill")],
+                         [["/dev/rfkill", "0600", "bluetooth", "bluetooth"]])
         self.assertIn("device/polaroid/mid4x10/bluetooth.mk",
                       (BOARD / "polaroid_mid4x10.mk").read_text())
 

@@ -73,3 +73,38 @@ class InputTreeTest(unittest.TestCase):
             group = "gpio" if key == "power" else "adc"
             code, = cells(BOARD, f"/{group}-keys/button-{key}", "linux,code")
             self.assertRegex(layout, re.compile(rf"^key\s+{code}\s+{action}\b", re.MULTILINE))
+
+
+class MotionServiceTest(unittest.TestCase):
+    def test_registration(self):
+        from xml.etree import ElementTree
+        board = Path(__file__).parent / "android/mid4x10"
+        name = "android.hardware.sensors-service.mid4x10"
+        files = board / "sensors"
+        self.assertIn("device/polaroid/mid4x10/sensors.mk", (board / "polaroid_mid4x10.mk").read_text())
+        self.assertIn("PRODUCT_PACKAGES += " + name, (board / "sensors.mk").read_text())
+        bp = (files / "Android.bp").read_text()
+        self.assertIn(f'name: "{name}"', bp)
+        self.assertIn('init_rc: ["sensors.rc"]', bp)
+        self.assertIn('vintf_fragments: ["sensors.xml"]', bp)
+        xml = ElementTree.parse(files / "sensors.xml")
+        self.assertEqual(xml.findtext("hal/version"), "3")
+        self.assertIn('"android.hardware.sensors-V3-ndk"', bp)
+        rc = (files / "sensors.rc").read_text()
+        self.assertIn(f"service vendor.sensors-mid4x10 /vendor/bin/hw/{name}", rc)
+        self.assertIn("interface aidl " + xml.findtext("hal/name") + "." + xml.findtext("hal/fqname"), rc)
+        self.assertIn("user system", rc)
+        self.assertIn("mkdir /config/iio/triggers/hrtimer/mid4x10", rc)
+
+    def test_iio_permissions(self):
+        board = Path(__file__).parent / "android/mid4x10"
+        perms = [line.split() for line in (board / "ueventd.rc").read_text().splitlines() if "iio:" in line]
+        self.assertIn(["/dev/iio:device*", "0400", "system", "system"], perms)
+        prefix = "/devices/platform/2005a000.i2c/i2c-2/2-003d/iio:device"
+        attrs = {"buffer/enable", "buffer/length", "in_accel_sampling_frequency", "current_timestamp_clock",
+                 "trigger/current_trigger", "scan_elements/in_timestamp_en",
+                 *(f"scan_elements/in_accel_{axis}_en" for axis in "xyz")}
+        self.assertEqual({tuple(row) for row in perms if row[0].startswith("/sys/")},
+                         {("/sys" + prefix + "*", attr, "0600", "system", "system") for attr in attrs})
+        contexts = (board / "sepolicy/vendor/genfs_contexts").read_text()
+        self.assertIn("genfscon sysfs " + prefix + " u:object_r:vendor_mid4x10_accel:s0", contexts)

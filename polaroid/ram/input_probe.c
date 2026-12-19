@@ -74,7 +74,7 @@ static int motion(void)
     char buf[64];
     CHECK(get(ACCEL "name", buf, sizeof(buf)) && !strcmp(buf, "stk8312\n"));
     CHECK(get(ACCEL "dev", buf, sizeof(buf)) && sscanf(buf, "%u:%u", &major_id, &minor_id) == 2);
-    CHECK(!mknod("/dev/accel", S_IFCHR | 0600, makedev(major_id, minor_id)));
+    CHECK(!mknod("/dev/iio:device0", S_IFCHR | 0600, makedev(major_id, minor_id)));
     CHECK(!mkdir("/config", 0700));
     CHECK(!mount("configfs", "/config", "configfs", MS_NODEV | MS_NOSUID | MS_NOEXEC, NULL));
     CHECK(!mkdir(CLOCK_PATH, 0700));
@@ -88,7 +88,7 @@ static int motion(void)
     CHECK(put(ACCEL "scan_elements/in_accel_z_en", "1"));
     CHECK(put(ACCEL "scan_elements/in_timestamp_en", "1"));
     CHECK(put(ACCEL "buffer/length", "32"));
-    int fd = open("/dev/accel", O_RDONLY | O_NONBLOCK);
+    int fd = open("/dev/iio:device0", O_RDONLY | O_NONBLOCK);
     CHECK(fd >= 0);
     CHECK(put(ACCEL "buffer/enable", "1"));
     int64_t previous = 0;

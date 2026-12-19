@@ -1,11 +1,11 @@
 import unittest
 
-from android.check_product import AUDIO, EXPECTED, GRAPHICS, NETWORK, check
+from android.check_product import AUDIO, EXPECTED, GRAPHICS, NETWORK, SENSORS, check
 
 
 class ProductTest(unittest.TestCase):
     def setUp(self):
-        self.values = dict(EXPECTED, PRODUCT_USE_DYNAMIC_PARTITIONS="", PRODUCT_PACKAGES=" ".join(AUDIO | NETWORK),
+        self.values = dict(EXPECTED, PRODUCT_USE_DYNAMIC_PARTITIONS="", PRODUCT_PACKAGES=" ".join(AUDIO | NETWORK | SENSORS),
                            PRODUCT_VENDOR_PROPERTIES="ro.config.low_ram=true ro.zygote?=zygote32")
 
     def verify(self, **overrides):
@@ -15,15 +15,19 @@ class ProductTest(unittest.TestCase):
     def test_valid(self):
         self.verify()
 
-    def test_required_audio_and_network_modules(self):
-        for package in AUDIO | NETWORK:
+    def test_required_hardware_modules(self):
+        for package in AUDIO | NETWORK | SENSORS:
             with self.subTest(package=package), self.assertRaises(SystemExit):
-                self.verify(PRODUCT_PACKAGES=" ".join((AUDIO | NETWORK) - {package}))
+                self.verify(PRODUCT_PACKAGES=" ".join((AUDIO | NETWORK | SENSORS) - {package}))
+
+    def test_no_example_sensors(self):
+        with self.assertRaises(SystemExit):
+            self.verify(PRODUCT_PACKAGES=self.values["PRODUCT_PACKAGES"] + " com.android.hardware.sensors")
 
     def test_graphics_requires_all_packages_and_matching_properties(self):
         self.values["PRODUCT_VENDOR_PROPERTIES"] += (
             " ro.hardware.egl=mid4x10 ro.hardware.gralloc=minigbm ro.opengles.version=131072")
-        self.values["PRODUCT_PACKAGES"] = " ".join(sorted(AUDIO | NETWORK | GRAPHICS))
+        self.values["PRODUCT_PACKAGES"] = " ".join(sorted(AUDIO | NETWORK | SENSORS | GRAPHICS))
         data = "\n".join(f"{key}='{value}'" for key, value in self.values.items())
         check(data, graphics=True)
         for token in (*GRAPHICS, "ro.hardware.gralloc=minigbm", "ro.hardware.egl=mid4x10",

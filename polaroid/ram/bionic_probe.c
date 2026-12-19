@@ -36,6 +36,11 @@ void _start(void)
     if (!input_ready())
         _exit(10);
 #endif
+#ifdef SENSOR_TEST
+    extern int sensor_ready(void);
+    if (!sensor_ready())
+        _exit(11);
+#endif
 #ifdef AUDIO_TEST
     extern int audio_ready(void);
     if (!audio_ready())

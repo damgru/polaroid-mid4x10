@@ -2,9 +2,13 @@
   "tadu": 2,
   "id": "t-24ee81c3-5757-4679-a71d-0ae8fb4262e2",
   "title": "Integrate the STK8312 with Android 17 Sensors AIDL and verify screen rotation and physical wake on the Polaroid",
-  "state": "pending",
+  "state": "in_progress",
   "category": "general",
   "type": "task",
   "priority": "high",
-  "created": "2026-12-19"
+  "created": "2026-12-19",
+  "started": "2026-12-19",
+  "assignees": [
+    "agent:codex"
+  ]
 }

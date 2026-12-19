@@ -44,7 +44,8 @@ class GraphicsTest(unittest.TestCase):
     def test_service_and_library_contexts(self):
         policy = Path(os.environ["GRAPHICS_POLICY"])
         board = Path(__file__).parent / "android/mid4x10/sepolicy/vendor/file_contexts"
-        expected = {"bin/hw/" + ALLOCATOR: "hal_graphics_allocator_default_exec",
+        expected = {"bin/hw/android.hardware.sensors-service.mid4x10": "hal_sensors_default_exec",
+                    "bin/hw/" + ALLOCATOR: "hal_graphics_allocator_default_exec",
                     "bin/hw/" + COMPOSER: "hal_graphics_composer_default_exec"}
         for library in ("hw/mapper.minigbm", "hw/gralloc.minigbm", "libminigbm_gralloc",
                         "libdrm", "libgallium_dri", "egl/libEGL_mid4x10", "egl/libGLESv2_mid4x10",

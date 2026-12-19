@@ -40,7 +40,7 @@ lunch polaroid_mid4x10-aosp_current-userdebug
 ```
 
 The check compares staged makefiles, audio policy, storage, swap and device
-contexts plus Wi-Fi configuration with the fork, checks both patches and asks Soong for the expanded
+contexts plus Wi-Fi and sensor configuration with the fork, checks both patches and asks Soong for the expanded
 variables including the audio APEX and effects configuration. It requires API 37, ARM32, Cortex-A7, ARMv7-A NEON,
 32-bit Zygote, low RAM, mdpi and the static partition layout. It does
 not verify the native toolchain, binaries or boot behavior.
@@ -684,3 +684,58 @@ driver selects one at runtime. Do not copy the VHCI test module or the
 test stream into the device image. Do not publish the private vendor
 directory or the system image containing those inputs. Physical radio
 nodes remain disabled. See the [driver test](../kernel/README.md#rtl8723bs-vq0-firmware-check).
+
+## Accelerometer and display rotation
+
+Use the [input kernel profile](../kernel/README.md#physical-keys-and-motion-sensor).
+The board product adds a vendor Sensors AIDL v3 service with one continuous,
+non-wakeup accelerometer. It requires the real STK8312 IIO buffer and the
+named configfs hrtimer. The service searches for the chip by name, checks
+the active scale and trigger, requests signed XYZ with boottime timestamps
+and disables the buffer on deactivation. It samples at 100 Hz and selects
+samples for the requested period. There is no hardware FIFO, wake sensor,
+direct channel or data injection. Power consumption has not been measured.
+
+The provisional transform is (-Y, -X, -Z) from the vendor DTB's layout 6
+and the [Rockchip 3.10 layout table](https://github.com/rockchip-linux/kernel/blob/release-3.10/drivers/input/sensors/sensor-dev.c).
+The tablet's exact driver and mechanical orientation still need checking.
+Keep the low accuracy flag until calibration. Verify four edges plus both
+horizontal positions against the raw chip readings, then the framework's
+reported XYZ values. Verify that turning the tablet actually rotates an
+unlocked activity and leaves it steady when flat.
+
+For the product build, after staging the board directory, run
+`m android.hardware.sensors-service.mid4x10` in the lunch environment.
+For the isolated ARM test use the Mesa build directory containing the
+ARM sysroot and a separate output directory. The platform build must
+have produced the v3 sensors NDK library, Binder, FMQ and Bionic.
+
+~~~sh
+python3 -B polaroid/android/build_sensor_probe.py "$AOSP" "$MESA_BUILD" "$PROD" "$SENSOR_OUT"
+python3 -B polaroid/ram/bionic_smoke.py "$AOSP" "$INPUT_BUILD/arch/arm/boot/zImage" \
+    --product "$PROD" --first-stage --input "$INPUT_BUILD" --sensors "$SENSOR_OUT"
+~~~
+
+The standalone service and test were cross-linked with API 37 ARM
+libraries. The test runs the service implementation under UID/GID 1000
+in a separate guest process. A small guest registry supplies a normal
+Binder handle for passing file descriptors. The client supplies sealed
+memfd regions because the RAM guest lacks Android property services.
+The test applies the attribute permissions from ueventd.rc to virtual
+IIO device 0, requests 20 and 40 ms periods, checks samples and flush
+metadata, rejects invalid handles and reinitializes the queues.
+
+The host then feeds 120 timestamped FMQ samples from six synthetic poses
+into the AccelSensorJudge class extracted at runtime from the local AOSP
+WindowOrientationListener.java. The harness supplies Java stubs for the
+surrounding services and loads the default tilt limits from config.xml.
+It checks proposals 0, 1, 2 and 3 and two flat poses without a proposal.
+One early run timed out after the final pose. Three consecutive runs
+with flush diagnostics subsequently passed. Extended lifecycle testing
+remains open.
+
+The combined SELinux policy compiled and passed a separate virtual SD boot.
+The sensor test does not run Android's service manager, ueventd, enforcing
+sensor domain or a foreground activity. Verify actual IIO sysfs paths,
+permissions, FMQ allocation, service registration and wake on hardware.
+The standalone test does not establish a successful Soong system image.

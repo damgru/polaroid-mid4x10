@@ -1,0 +1,9 @@
+# The platform mounts configfs during init. The IIO hrtimer defaults to 100 Hz.
+on post-fs
+    mkdir /config/iio/triggers/hrtimer/mid4x10 0750 root system
+
+service vendor.sensors-mid4x10 /vendor/bin/hw/android.hardware.sensors-service.mid4x10
+    class hal
+    user system
+    group system
+    interface aidl android.hardware.sensors.ISensors/default
