@@ -199,3 +199,11 @@ Potential library duplicates differed outside the damaged sectors and
 were excluded. Neither a clean filesystem check nor an absence of
 markers guarantees file integrity. A verified full restore source and
 a consistent userdata backup are still required before destructive work.
+
+## External storage boot experiment
+
+The [microSD kernel](kernel/README.md) omits the eMMC controller and
+disables the conflicting UART2 pins. The [Android 17 SD tests](android/README.md#test-android-17-init-from-a-virtual-microsd-card)
+exercise partition selection, read-only mount, second-stage init and
+RAM swap on a virtual card. The physical tablet remains on stock 5.1.1.
+No standalone boot from removable media has been demonstrated.

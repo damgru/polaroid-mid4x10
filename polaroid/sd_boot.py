@@ -1,0 +1,79 @@
+#!/usr/bin/env python3
+"""Round trip the Polaroid legacy boot slot and start Android from a temporary SD image."""
+import argparse
+from pathlib import Path
+import struct
+import subprocess
+import tempfile
+
+from check_stock import BOOT, PAGE, RECOVERY, align, check_board, read_local, require
+from pack_probe import RESOURCE, pack, reproduce
+from ram import sd_card, system_disk
+from ram.smoke import run_guest
+
+
+def board_tree(source, path, boot_uuid):
+    path.write_bytes(read_local(source, BOOT))
+
+    def prop(node, key):
+        return subprocess.check_output(["fdtget", path, node, key], text=True).strip()
+
+    require(prop("/", "compatible") == "polaroid,midb147pce51 rockchip,rk3126",
+            "wrong board")
+    children = subprocess.check_output(["fdtget", "-l", path, "/"], text=True).split()
+    require("mmc@1021c000" not in children and
+            prop("/mmc@10214000", "status") == "okay" and
+            prop("/mmc@10218000", "status") == "disabled" and
+            prop("/serial@20068000", "status") == "disabled", "unsafe SD routing")
+    args = prop("/chosen", "bootargs").split()
+    require(set(args) == {"console=ttyGS0", "rdinit=/init", "mem=512M", "maxcpus=1",
+                          "clk_ignore_unused", "pd_ignore_unused"}, "unexpected SD arguments")
+    cmdline = " ".join(args + ["androidboot.hardware=mid4x10",
+                               "androidboot.boot_part_uuid=" + boot_uuid])
+    subprocess.run(["fdtput", "-t", "s", path, "/chosen", "bootargs", cmdline], check=True)
+    require(prop("/chosen", "bootargs") == cmdline, "DT boot arguments lost")
+    return path.read_bytes(), cmdline
+
+
+def boot(args, tmp):
+    stock = read_local(args.stock_dtb, BOOT)
+    check_board(stock)
+    original = reproduce(read_local(args.boot, BOOT), BOOT, stock)
+    require(original == reproduce(read_local(args.recovery, RECOVERY), RECOVERY, stock),
+            "stock kernel or resources differ")
+    system = system_disk.make_disk(tmp, args.product, args.policy, args.aosp, sd=True, zram=True)
+    card, uuid = sd_card.make_card(tmp, system)
+    tree, cmdline = board_tree(args.build / "rk3126-midb147pce51-sd.dtb", tmp / "sd.dtb", uuid)
+    entries = RESOURCE["read_entries"](original[1])
+    resource = RESOURCE["write_image"](original[1], [("rk-kernel.dtb", tree), entries[1]])
+    kernel = read_local(args.build / "arch/arm/boot/zImage", BOOT)
+    require(len(kernel) >= 48 and struct.unpack_from("<III", kernel, 36) ==
+            (0x016f2818, 0, len(kernel)), "invalid zImage")
+    payload = system_disk.first_stage((args.product / "ramdisk/init").read_bytes(), sd=True)
+    image = pack(kernel, payload, resource, BOOT)
+    with card.open("r+b") as disk:
+        disk.seek(sd_card.BOOT_START)
+        disk.write(image)
+        disk.seek(sd_card.BOOT_START)
+        slot = disk.read(BOOT)
+    embedded, _ = reproduce(slot, BOOT, tree)
+    start = PAGE + align(len(embedded))
+    size, = struct.unpack_from("<I", slot, 16)
+    require(slot[:len(image)] == image, "boot slot changed on readback")
+    print(f"Verified legacy boot slot: {len(image)} bytes of {BOOT}")
+    # QEMU supplies its own hardware DT, UART and boot protocol.
+    zimage = tmp / "zImage"
+    zimage.write_bytes(embedded)
+    cmdline = cmdline.replace("console=ttyGS0 ", "") + " printk.devkmsg=on loglevel=8 panic=1"
+    log = run_guest(zimage, slot[start:start + size], 512, cmdline, system_disk=card, cpus=4, sd=True)
+    system_disk.verify(log, sd=True, online=1)
+    system_disk.verify_zram(log)
+    print("Android SD mount, root switch, coldboot and zram passed on one virtual CPU at 512 MiB")
+
+
+if __name__ == "__main__":
+    parser = argparse.ArgumentParser(description=__doc__)
+    for name in ("build", "product", "aosp", "policy", "stock_dtb", "boot", "recovery"):
+        parser.add_argument(name, type=Path)
+    with tempfile.TemporaryDirectory() as tmp:
+        boot(parser.parse_args(), Path(tmp))

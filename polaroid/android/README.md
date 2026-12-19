@@ -227,3 +227,42 @@ requires the normal guest reboot. The previous kernel without swap
 failed the same test. The complete system image build started before
 these product files were added. Packaging and hardware behavior still
 require verification after restaging and rebuilding.
+
+## Test Android 17 init from a virtual microSD card
+
+Build the [separate SD kernel](../kernel/README.md) first. Use the same
+product, policy and host tools as in the zram test, plus util-linux
+sfdisk with JSON support, fdtget and fdtput. Set PRIVATE to a directory
+outside this checkout containing the three original local files below.
+
+```sh
+python3 -B polaroid/ram/system_disk.py "$SD_BUILD/arch/arm/boot/zImage" \
+    "$PROD" "$AOSP" "$POLICY_DIR" --sd --zram
+python3 -B polaroid/sd_boot.py "$SD_BUILD" "$PROD" "$AOSP" "$POLICY_DIR" \
+    "$PRIVATE/MIDB147PCE51.dtb" "$PRIVATE/boot.img" "$PRIVATE/recovery.fixed"
+```
+
+The first command creates a disposable 128 MiB GPT image with boot at
+8 MiB and system at 24 MiB. Only a virtual SD card is attached. PCI
+ECAM stays below 4 GiB for this ARM32 kernel. A deliberately incorrect
+androidboot.boot_part_uuid must cause a timeout before mounting system.
+With the boot partition's unique GUID, Android must identify the card,
+mount /dev/block/by-name/system read-only without journal replay, switch
+root and complete coldboot on four virtual cores with 1 GiB RAM. The
+kernel's mmcblk0p2 log is specific to QEMU. Never use that device name
+to choose a physical target.
+
+The second command checks the stock containers, inserts the card GUID
+into the experimental board DTB and packs the new kernel, ramdisk and
+resources locally. It reads back the legacy boot payload from the GPT
+file and runs its kernel and ramdisk with the board memory and CPU
+limits (512 MiB and one active core). Both tests exercised zram and
+checked 8 MiB of swapped data under enforcing SELinux.
+
+QEMU supplies its own device tree, console and direct kernel loader.
+This tests minimal Android userspace on SDHCI. It does not exercise
+Rockchip BootROM, loader acceptance, DW MMC, a full Android framework
+or the UI. No flashable card is produced. Before trying physical media,
+verify recovery coverage and a supported temporary boot path, then check
+the actual DTB handed off by the loader and confirm slot detection and
+power without exposing internal eMMC.

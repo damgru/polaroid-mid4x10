@@ -12,19 +12,26 @@ else:
     from build import build
 
 
-def run_guest(kernel, payload, memory, cmdline="rdinit=/init", *, system_disk=None, cpus=1):
+def run_guest(kernel, payload, memory, cmdline="rdinit=/init", *, system_disk=None, cpus=1, sd=False):
     with tempfile.TemporaryDirectory() as tmp:
         path = Path(tmp) / "initramfs.gz"
         path.write_bytes(payload)
         drives = []
+        if sd and system_disk is None:
+            raise ValueError("Missing virtual SD card")
         if system_disk is not None:
             if not system_disk.is_file() or system_disk.is_symlink():
                 raise ValueError("Expected a regular virtual system disk")
             filename = str(system_disk.resolve()).replace(",", ",,")
-            drives = ["-drive", f"if=none,id=sys,format=raw,readonly=on,file={filename}",
-                      "-device", "virtio-blk-device,drive=sys"]
+            if sd:
+                # The SD card model requires a writable backend. Keep writes in a disposable overlay.
+                drives = ["-drive", f"if=none,id=sys,format=raw,snapshot=on,file={filename}",
+                          "-device", "sdhci-pci", "-device", "sd-card,drive=sys"]
+            else:
+                drives = ["-drive", f"if=none,id=sys,format=raw,readonly=on,file={filename}",
+                          "-device", "virtio-blk-device,drive=sys"]
         with subprocess.Popen([
-            "qemu-system-arm", "-M", "virt", "-cpu", "cortex-a7",
+            "qemu-system-arm", "-M", "virt,highmem=off" if sd else "virt", "-cpu", "cortex-a7",
             "-smp", str(cpus), "-m", str(memory),
             "-nodefaults", "-nographic", "-serial", "stdio", "-no-reboot",
             *drives, "-kernel", kernel, "-initrd", path, "-append", "console=ttyAMA0 " + cmdline

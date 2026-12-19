@@ -384,3 +384,41 @@ checks axis ranges, tracking ID, coordinates, BTN_TOUCH and frame boundaries via
 evdev. This tests the kernel and userspace path. Firmware execution,
 panel calibration, multitouch accuracy, suspend and Android InputReader
 on the tablet remain untested.
+
+## Isolated microSD kernel
+
+The stock MID4X10 reports these physical controllers. Linux numbering
+can change when a controller is omitted.
+
+| Base address | Stock host | Role | SD experiment |
+| --- | --- | --- | --- |
+| 0x10214000 | mmc1 | removable microSD | four data lines, up to 37.5 MHz |
+| 0x10218000 | mmc2 | RTL8723BS SDIO | disabled |
+| 0x1021c000 | mmc0 | internal eMMC | node removed |
+
+With no card detected, stock debugfs showed the microSD controller
+holding GPIO1_C1 for native card detection and GPIO1_C2/C3 for UART2.
+The latter are also SD data lines 0 and 1. This DT disables UART2,
+removes its stdout-path and keeps the USB serial console. Do not attach
+a UART adapter to those pins with this configuration.
+
+The stock DT also lists GPIO2_A3 for card detection and RK818 LDO9
+for vcc_sd. The running kernel showed GPIO2_A3 unclaimed, RK818 probe
+failure and mmc1 without a vmmc regulator. The test uses native detect,
+omits the unverified supply, limits signaling to non-UHS operation and
+leaves the power configuration to firmware. Check voltage and card
+detection on hardware before relying on this route. Do not infer eMMC
+isolation unless the loader actually passes the replacement DTB.
+
+Use the same Linux v7.3.9 clone and LLVM tools as the RAM probe, with
+a separate directory. This kernel enables block devices and must stay
+separate from the storage-free probe. Its config includes the Rockchip
+DW MMC host, PL330, ext4, FAT, exFAT, GPT, MBR and RAM-only zram.
+The additional PCI SDHCI host is for the QEMU virt guest.
+
+```sh
+export SD_BUILD="$lab/kernel-sd"
+polaroid/kernel/build-sd.sh "$LINUX" "$SD_BUILD"
+export SD_DTB="$SD_BUILD/rk3126-midb147pce51-sd.dtb"
+STOCK_DTB=/path/to/MIDB147PCE51.dtb python3 -B -m unittest discover -s polaroid -p test_sd_card.py
+```

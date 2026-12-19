@@ -1,0 +1,19 @@
+{
+  "tadu": 2,
+  "id": "t-f2718a11-efb6-41d0-a173-526d5adb687e",
+  "title": "Isolate microSD from eMMC and boot Android 17 init from virtual SD on ARM",
+  "state": "done",
+  "category": "general",
+  "type": "task",
+  "priority": "high",
+  "created": "2026-12-19",
+  "started": "2026-12-19",
+  "assignees": [
+    "agent:codex"
+  ],
+  "closed": "2026-12-19",
+  "result": "Isolate microSD from eMMC and boot Android 17 init from virtual SD on ARM",
+  "evidence": [
+    "46 tests passed including seven stock SD pin comparisons and eMMC omission. QEMU rejected an incorrect boot GUID before mount, passed SD and virtio 4-core 1GiB Android 17 init/zram, and booted the legacy slot payload on 1 CPU at 512MiB. Physical loader and slot untested."
+  ]
+}

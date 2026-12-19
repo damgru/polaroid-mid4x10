@@ -1,18 +1,19 @@
 #!/usr/bin/env python3
-"""Exercise Android first-stage mount and switch_root on a temporary virtio disk."""
+"""Exercise Android first-stage mount and switch_root on a temporary virtio disk or GPT SD card."""
 import argparse
 from pathlib import Path
 import re
 import stat
 import subprocess
 import tempfile
+from uuid import uuid4
 
 if __package__:
-    from . import second_stage
+    from . import sd_card, second_stage
     from .build import archive
     from .smoke import run_guest
 else:
-    import second_stage
+    import sd_card, second_stage
     from build import archive
     from smoke import run_guest
 
@@ -20,10 +21,10 @@ else:
 FSTAB = b"/dev/block/vda /system ext4 ro,noatime wait,first_stage_mount\n"
 
 
-def first_stage(init):
+def first_stage(init, *, sd=False):
     dirs = ("sys", "mnt", "debug_ramdisk", "second_stage_resources", "system")
     return archive(init, [(d, 0o40755, b"") for d in dirs] +
-                   [("fstab.virt", 0o100644, FSTAB)])
+                   [("fstab.mid4x10" if sd else "fstab.virt", 0o100644, sd_card.FSTAB if sd else FSTAB)])
 
 
 def enable_zram(root, product, aosp):
@@ -75,7 +76,7 @@ on mid4x10-test-done
     setprop sys.powerctl reboot"""))
 
 
-def populate(root, product, policy, aosp, *, zram=False):
+def populate(root, product, policy, aosp, *, zram=False, sd=False):
     for name in ("dev", "proc"):
         (root / name).mkdir()
     for name, mode, data in second_stage.entries(product, policy, aosp, system_disk=True, toybox=zram):
@@ -101,7 +102,8 @@ def populate(root, product, policy, aosp, *, zram=False):
     profiles = aosp / "system/core/libprocessgroup/profiles/task_profiles.json"
     (root / "system/etc/task_profiles.json").write_bytes(profiles.read_bytes())
     (root / "etc").symlink_to("system/etc")
-    (root / "system/etc/fstab.virt").write_bytes(FSTAB)
+    fstab = "fstab.mid4x10" if sd else "fstab.virt"
+    (root / "system/etc" / fstab).write_bytes(sd_card.FSTAB if sd else FSTAB)
     if zram:
         enable_zram(root, product, aosp)
     # The host may have a restrictive umask. Keep the guest paths searchable.
@@ -110,10 +112,10 @@ def populate(root, product, policy, aosp, *, zram=False):
             path.chmod(0o755)
 
 
-def make_disk(tmp, product, policy, aosp, *, zram=False):
+def make_disk(tmp, product, policy, aosp, *, zram=False, sd=False):
     root = tmp / "root"
     root.mkdir()
-    populate(root, product, policy, aosp, zram=zram)
+    populate(root, product, policy, aosp, zram=zram, sd=sd)
     disk = tmp / "system.raw"
     subprocess.run(["mkfs.ext4", "-q", "-b", "4096", "-L", "system", "-d", root,
                     "-E", "root_owner=0:0", disk, "64M"], check=True)
@@ -155,12 +157,17 @@ def verify_zram(log):
         raise ValueError("Page-out and data verification did not complete successfully")
 
 
-def verify(log):
-    mount = b"__mount(source=/dev/block/vda,target=/system,type=ext4)=0: Success"
+def verify(log, *, sd=False, online=4):
+    device = b"/dev/block/by-name/system" if sd else b"/dev/block/vda"
+    mount = b"__mount(source=" + device + b",target=/system,type=ext4)=0: Success"
+    if sd and (b"mmcblk0: p1 p2" not in log or b"/dev/block/vda" in log
+               or not 0 <= log.find(b"found via partition UUID") < log.find(mount)
+               or not re.search(rb"EXT4-fs \(mmcblk0p2\): mounted filesystem [^ ]+ ro ", log)):
+        raise ValueError("Missing GPT SD partitions or unexpected virtio fallback")
     if mount not in log or log.find(mount) >= log.find(b"Switching root to '/system'"):
         raise ValueError(f"No successful system mount before switch_root: {log[-1500:]!r}")
-    if b"smp: Brought up 1 node, 4 CPUs" not in log:
-        raise ValueError("Expected all four guest CPUs online")
+    if not re.search(rb"smp: Brought up 1 node, " + str(online).encode() + rb" CPUs?\b", log):
+        raise ValueError(f"Expected {online} guest CPUs online")
     if re.search(rb"[Cc]ontroller [a-z]+ is not found|Failed to read task profiles", log):
         raise ValueError("Incomplete Android process group configuration")
     second_stage.verify(log, system_disk=True)
@@ -173,15 +180,29 @@ if __name__ == "__main__":
     parser.add_argument("aosp", type=Path)
     parser.add_argument("policy", type=Path)
     parser.add_argument("--zram", action="store_true", help="exercise the board swap configuration")
+    parser.add_argument("--sd", action="store_true", help="use a GPT card on virtual SDHCI")
     args = parser.parse_args()
     with tempfile.TemporaryDirectory() as tmp:
-        disk = make_disk(Path(tmp), args.product, args.policy, args.aosp, zram=args.zram)
-        payload = first_stage((args.product / "ramdisk/init").read_bytes())
-        log = run_guest(args.kernel, payload, 1024, "rdinit=/init androidboot.hardware=virt "
-                        "printk.devkmsg=on loglevel=8 panic=1", system_disk=disk, cpus=4)
-        verify(log)
+        disk = make_disk(Path(tmp), args.product, args.policy, args.aosp, zram=args.zram, sd=args.sd)
+        payload = first_stage((args.product / "ramdisk/init").read_bytes(), sd=args.sd)
+        hardware = "mid4x10" if args.sd else "virt"
+        cmdline = f"rdinit=/init androidboot.hardware={hardware} printk.devkmsg=on loglevel=8 panic=1"
+        if args.sd:
+            disk, uuid = sd_card.make_card(tmp, disk)
+            cmdline += " androidboot.boot_part_uuid="
+            wrong = run_guest(args.kernel, payload, 1024, cmdline + str(uuid4()),
+                              system_disk=disk, cpus=4, sd=True)
+            if (b"mmcblk0: p1 p2" not in wrong or
+                    b"boot partition not found after polling timeout" not in wrong or
+                    b"Switching root" in wrong or b"target=/system" in wrong):
+                raise ValueError("Wrong boot UUID must stop init before mounting system")
+            print("Android rejected an unrelated boot UUID before mounting system")
+            cmdline += uuid
+        log = run_guest(args.kernel, payload, 1024, cmdline, system_disk=disk, cpus=4, sd=args.sd)
+        verify(log, sd=args.sd)
         if args.zram:
             verify_zram(log)
             print("Android activated zram0 with 524284 KiB usable swap at priority 100")
             print("8 MiB data verified after page-out and swap-in")
-        print("Android mounted the virtio system disk, switched root and completed coldboot")
+        backend = "GPT microSD" if args.sd else "virtio"
+        print(f"Android mounted the {backend} system disk, switched root and completed coldboot")

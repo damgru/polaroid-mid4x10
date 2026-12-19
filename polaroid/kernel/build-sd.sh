@@ -1,0 +1,40 @@
+#!/usr/bin/env bash
+# Standalone microSD build. No eMMC controller in the board tree.
+set -euo pipefail
+if [[ $# != 2 ]]; then
+    echo "Usage: $0 LINUX_SOURCE NEW_SD_OUTPUT_DIR" >&2
+    exit 2
+fi
+src=$(realpath "$1")
+here=$(dirname "$(realpath "$0")")
+out=$(realpath -m "$2")
+if [[ "$out/" == "$src/"* || "$out/" == "$(realpath "$here/../..")/"* ]]; then
+    echo "Use a separate SD build directory" >&2
+    exit 1
+fi
+mkdir "$out"
+sed '/^# ARMv7 RAM-only/d; /^# CONFIG_\(MMC\|BLOCK\) is not set/d' "$here/probe.config" > "$out/sd.config"
+cat "$here"/{android-block,zram,sd}.config >> "$out/sd.config"
+build=(make -s -C "$src" O="$out" ARCH=arm LLVM=1)
+"${build[@]}" KCONFIG_ALLCONFIG="$out/sd.config" allnoconfig
+while read -r line; do
+    [[ "$line" == CONFIG_* ]] || continue
+    grep -Fxq "$line" "$out/.config" || { echo "Missing $line" >&2; exit 1; }
+done < "$out/sd.config"
+if grep -Eq '^CONFIG_(ZRAM_WRITEBACK|VIRTIO_BLK)=[ym]' "$out/.config"; then
+    echo "Unexpected disk backend" >&2
+    exit 1
+fi
+"${build[@]}" -j"${JOBS:-3}" zImage
+name=rk3126-midb147pce51-sd
+clang -E -nostdinc -I "$src/include" -I "$src/arch/arm/boot/dts/rockchip" \
+    -undef -D__DTS__ -x assembler-with-cpp "$here/$name.dts" |
+    dtc -I dts -O dtb -o "$out/$name.dtb" -
+tree="$out/$name.dtb"
+[[ $(fdtget "$tree" /mmc@10214000 status) == okay ]]
+[[ $(fdtget "$tree" /mmc@10218000 status) == disabled ]]
+[[ $(fdtget "$tree" /serial@20068000 status) == disabled ]]
+if fdtget -p "$tree" /mmc@1021c000 >/dev/null 2>&1; then
+    echo "Internal eMMC controller must be absent" >&2
+    exit 1
+fi

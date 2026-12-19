@@ -1,0 +1,35 @@
+// SPDX-License-Identifier: GPL-2.0+
+#include "rk3126-midb147pce51-probe.dts"
+
+// No internal block device in this experimental board tree.
+/delete-node/ &emmc;
+
+/ {
+	model = "Polaroid MIDB147PCE51.112 microSD test";
+
+	chosen {
+		/delete-property/ stdout-path;
+		bootargs = "console=ttyGS0 rdinit=/init mem=512M maxcpus=1 clk_ignore_unused pd_ignore_unused";
+	};
+};
+
+// UART2 TX/RX share GPIO1_C2 and GPIO1_C3 with SD data lines 0 and 1.
+&uart2 {
+	status = "disabled";
+};
+
+&sdmmc {
+	bus-width = <4>;
+	max-frequency = <37500000>;
+	cap-sd-highspeed;
+	no-1-8-v;
+	no-mmc;
+	no-sdio;
+	disable-wp;
+	card-detect-delay = <200>;
+	pinctrl-names = "default";
+	pinctrl-0 = <&sdmmc_clk &sdmmc_cmd &sdmmc_det &sdmmc_bus4>;
+	// Use controller card detect. The vendor GPIO2_A3 is unclaimed.
+	// Stock failed to bind RK818 and ran this host without vmmc.
+	status = "okay";
+};
