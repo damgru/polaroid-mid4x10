@@ -20,3 +20,26 @@ class ArtTest(unittest.TestCase):
                           log + b"MEMBARRIER_CMD_REGISTER_PRIVATE_EXPEDITED failed"):
             with self.assertRaises(ValueError):
                 verify(malformed)
+
+    def test_zygote_checks_each_child_and_parent(self):
+        def fork(pid, uid, policy):
+            return (f"ART filter {policy} pid {pid}\nART child {pid} uid {uid} started\n"
+                    "JIT added (kind=Osr) void ZygoteProbe.warmUp()\n"
+                    "Jumping to void ZygoteProbe.warmUp()\nVM Dalvik CPU armv7l\n"
+                    "Explicit concurrent copying GC freed 4KB\n"
+                    "ART ARM32 worker GC file CRC32 3065539711\n"
+                    f"ART child {pid} finished\nART parent 5 reaped {pid}\n").encode()
+
+        log = (b"ART parent 5 preload complete\n" + fork(7, 1000, "system") +
+               fork(8, 10001, "app") + fork(9, 10002, "app") +
+               b"VM exit 0\nAndroid child exited cleanly\nreboot: Restarting system\n")
+        verify(log, zygote=True)
+        for malformed in (log.replace(b"parent 5 reaped 8", b"parent 4 reaped 8"),
+                          log.replace(b"pid 9", b"pid 8"),
+                          log.replace(b"uid 10001", b"uid 10002"),
+                          log.replace(b"filter system", b"filter app"),
+                          log.replace(b"3065539711", b"3065539710", 1),
+                          log.replace(b"Jumping to", b"Not jumping to", 1),
+                          log.replace(fork(8, 10001, "app"), b"")):
+            with self.assertRaises(ValueError):
+                verify(malformed, zygote=True)

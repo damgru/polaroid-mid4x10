@@ -71,19 +71,48 @@ def libraries(root):
             raise ValueError(f"Missing ARM runtime dependency: {name}")
 
 
-def payload(aosp, root, d8, tmp):
+def zygote_library(aosp, obj, libs, tmp):
+    clang = aosp / "prebuilts/clang/host/linux-x86/clang-r584948b"
+    libc = aosp / "bionic/libc"
+    archive = regular(obj, "bionic/libc/libseccomp_policy/"
+                      "android_arm_armv7-a-neon_cortex-a7_static_afdo-libandroid_runtime/libseccomp_policy.a")
+    headers = [libc / path for path in ("include", "kernel/uapi", "kernel/uapi/asm-arm",
+                                        "kernel/android/uapi", "seccomp/include")]
+    headers.append(aosp / "libnativehelper/include_jni")
+    output = tmp / "libzygote_probe.so"
+    subprocess.run([clang / "bin/clang++", "--target=armv7a-linux-androideabi37",
+                    "-mcpu=cortex-a7", "-mthumb", "-fPIC", "-shared", "-nostdlib",
+                    "-nostdlibinc", "-nostdinc++", "-fuse-ld=lld", "-Oz",
+                    "-Wl,--no-undefined,-soname," + output.name,
+                    *(flag for path in headers for flag in ("-isystem", path)),
+                    Path(__file__).with_name("zygote_probe.cpp"), archive,
+                    *(libs[name + ".so"] for name in ("libbase", "liblog", "libc++", "libc", "libm", "libdl")),
+                    clang / "lib/clang/22/lib/linux/libclang_rt.builtins-arm-android.a",
+                    "-o", output], check=True)
+    return output.read_bytes()
+
+
+def payload(aosp, root, d8, tmp, zygote=None):
     java = aosp / "prebuilts/jdk/jdk21/linux-x86/bin"
-    subprocess.run([java / "javac", "--release", "11", "-d", tmp,
-                    Path(__file__).with_name("ArtProbe.java")], check=True)
+    names = ["ArtProbe"]
+    flags = []
+    if zygote:
+        names.append("ZygoteProbe")
+        core = regular(zygote, "libcore/core-libart/android_common_apex31/javac/core-libart.jar")
+        annotations = regular(zygote, "libcore/framework-api-annotations-lib/android_common/"
+                              "turbine-combined/framework-api-annotations-lib.jar")
+        flags = ["-cp", f"{core}:{annotations}"]
+    subprocess.run([java / "javac", "--release", "11", "-d", tmp, *flags,
+                    *(Path(__file__).with_name(name + ".java") for name in names)], check=True)
     # This checkout's D8 supports min-api through 36. The VM comes from Android 17.
     subprocess.run([java / "java", "-cp", d8, "com.android.tools.r8.D8", "--min-api", "36",
-                    "--output", tmp / "probe.jar", tmp / "ArtProbe.class"], check=True)
+                    "--output", tmp / "probe.jar", *(tmp / (name + ".class") for name in names)], check=True)
     system = tmp / "system"
     (system / "lib/bootstrap").mkdir(parents=True)
     (system / "bin").mkdir()
     libs = dict(libraries(root))
     (system / "lib/bootstrap/libc.so").write_bytes(libs["libc.so"].read_bytes())
-    compile_probe(system, aosp, "probe", "art_launch.c")
+    compile_probe(system, aosp, "probe", "art_launch.c", ["-DZYGOTE_TEST"] if zygote else [])
     files = {
         "system/bin/probe": (system / "bin/probe").read_bytes(),
         "system/bin/linker": regular(root, "system/bin/bootstrap/linker").read_bytes(),
@@ -91,6 +120,8 @@ def payload(aosp, root, d8, tmp):
         "linkerconfig/ld.config.txt": LINKER,
         "probe.jar": (tmp / "probe.jar").read_bytes(),
     }
+    if zygote:
+        files["system/lib/libzygote_probe.so"] = zygote_library(aosp, zygote, libs, tmp)
     for name in [ART + "/bin/dalvikvm32", *(f"{ART}/javalib/{jar}.jar" for jar in BOOT),
                  I18N + "/javalib/core-icu4j.jar", TZDATA + "/etc/icu/icu_tzdata.dat",
                  TZDATA + "/etc/tz/tzdata", TZDATA + "/etc/tz/tz_version"]:
@@ -107,16 +138,47 @@ def payload(aosp, root, d8, tmp):
     return build(thumb=True, extra=extra, first_stage=True)
 
 
-def verify(log):
+def verify_children(log, workload):
+    parent = re.search(rb"ART parent ([1-9][0-9]*) preload complete", log)
+    if not parent or log.count(b"ART filter ") != 3:
+        raise ValueError("Expected one preloaded ART parent and three filtered children")
+    seen = {parent[1]}
+    offset = parent.end()
+    for uid, policy in ((1000, b"system"), (10001, b"app"), (10002, b"app")):
+        segment = log[offset:]
+        child = re.search(rb"ART filter " + policy + rb" pid ([1-9][0-9]*)\n", segment)
+        if not child or child[1] in seen:
+            raise ValueError(f"Missing distinct filtered child for UID {uid}")
+        pid = child[1]
+        seen.add(pid)
+        begin = segment.find(b"ART child " + pid + f" uid {uid} started".encode(), child.end())
+        finish = segment.find(b"ART child " + pid + b" finished")
+        reaped = segment.find(b"ART parent " + parent[1] + b" reaped " + pid + b"\n")
+        if not 0 <= begin < finish < reaped:
+            raise ValueError(f"Incomplete fork lifecycle for UID {uid}")
+        body = segment[begin:finish]
+        for marker in (*workload, b"JIT added (kind=Osr) void ZygoteProbe.warmUp()",
+                       b"Jumping to void ZygoteProbe.warmUp()"):
+            if marker not in body:
+                raise ValueError(f"Missing {marker!r} in child UID {uid}")
+        offset += reaped
+    if log.find(b"VM exit 0\n") <= offset:
+        raise ValueError("Parent exited before all children finished")
+
+
+def verify(log, *, zygote=False):
     expected = bytearray(16384)
     expected[::64] = bytes((2047 + i) % 256 for i in range(256))
-    for marker in (b"VM Dalvik CPU armv7l", b"JIT added (kind=Osr) void ArtProbe.",
-                   b"Jumping to void ArtProbe.", b"Explicit concurrent copying GC freed",
-                   f"ART ARM32 worker GC file CRC32 {zlib.crc32(expected)}".encode(),
-                   b"VM exit 0\n", b"Android child exited cleanly", b"reboot: Restarting system"):
+    workload = (b"VM Dalvik CPU armv7l", b"Explicit concurrent copying GC freed",
+                f"ART ARM32 worker GC file CRC32 {zlib.crc32(expected)}".encode())
+    if zygote:
+        verify_children(log, workload)
+    else:
+        workload += (b"JIT added (kind=Osr) void ArtProbe.", b"Jumping to void ArtProbe.")
+    for marker in (*workload, b"VM exit 0\n", b"Android child exited cleanly", b"reboot: Restarting system"):
         if marker not in log:
             raise ValueError(f"Missing {marker!r}: {log[-1000:]!r}")
-    if re.search(rb"MEMBARRIER_CMD_.*failed|Fatal signal|Kernel panic|WARNING: CPU:", log):
+    if re.search(rb"MEMBARRIER_CMD_.*failed|Fatal signal|Kernel panic|WARNING: CPU:|Failed to setpriority", log):
         raise ValueError("ART or kernel failure")
 
 
@@ -124,8 +186,12 @@ if __name__ == "__main__":
     parser = argparse.ArgumentParser(description=__doc__)
     for name in ("aosp", "product", "d8_jar", "kernel"):
         parser.add_argument(name, type=Path)
+    parser.add_argument("--zygote", type=Path, metavar="INTERMEDIATES",
+                        help="exercise ART fork hooks using Soong's .intermediates directory")
     args = parser.parse_args()
     with tempfile.TemporaryDirectory() as tmp:
-        image = payload(args.aosp, args.product, args.d8_jar, Path(tmp))
-        verify(run_guest(args.kernel, image, 512, cpus=4))
+        image = payload(args.aosp, args.product, args.d8_jar, Path(tmp), args.zygote)
+        verify(run_guest(args.kernel, image, 512, cpus=4), zygote=bool(args.zygote))
+    if args.zygote:
+        print("ART system and two application forks with Bionic seccomp filters passed")
     print("ARM32 ART JIT, on-stack replacement, concurrent copying GC and Java file CRC passed")

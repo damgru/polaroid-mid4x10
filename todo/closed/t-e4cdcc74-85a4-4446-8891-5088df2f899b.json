@@ -1,0 +1,19 @@
+{
+  "tadu": 2,
+  "id": "t-e4cdcc74-85a4-4446-8891-5088df2f899b",
+  "title": "Exercise Android 17 ART zygote fork hooks on ARMv7",
+  "state": "done",
+  "category": "general",
+  "type": "task",
+  "priority": "high",
+  "created": "2026-12-19",
+  "started": "2026-12-19",
+  "assignees": [
+    "agent:codex"
+  ],
+  "closed": "2026-12-19",
+  "result": "Exercise Android 17 ART zygote fork hooks on ARMv7",
+  "evidence": [
+    "Real Android 17 ZygoteHooks preloaded and forked via JNI on QEMU Cortex-A7 with 512 MiB. System-server hook UID 1000 and two app UIDs passed Bionic seccomp, private mounts, JIT OSR, GC, file CRC and waitpid. Standalone ART passed and 136 tests passed. Framework ZygoteInit and system_server remain untested."
+  ]
+}

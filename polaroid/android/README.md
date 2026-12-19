@@ -1264,3 +1264,35 @@ expedited membarrier. Both registration and the barrier now run before
 the VM starts. The diagnostic guest also logs missing tracefs and a
 sentinel fault page reservation warning. Zygote, system_server, app
 sandboxing and performance on the physical tablet remain separate tests.
+
+### ARM32 ART zygote lifecycle
+
+Use the same private ART staging tree, plus the product's compiled Bionic
+seccomp policy and Java class jars in the Soong intermediates directory.
+
+```sh
+python3 -B polaroid/ram/art_smoke.py "$AOSP" "$ART_STAGE" \
+    "$AOSP/out-mid4x10/host/linux-x86/framework/d8.jar" \
+    "$USB_BUILD/arch/arm/boot/zImage" \
+    --zygote "$AOSP/out-mid4x10/soong/.intermediates"
+```
+
+This optional QEMU test runs dalvikvm32 with -Xzygote and the nice limit
+from Android init.rc. It exercises libcore's ZygoteHooks preload, daemon
+stop, pre-fork and post-fork operations. A small JNI helper forks one
+child for the ART system-server hook (UID 1000) and two application-like
+children (UIDs 10001 and 10002). They use separate mount namespaces,
+private tmpfs work directories, empty supplementary groups and the
+corresponding Android 17 Bionic system or application seccomp filter.
+
+Each child must independently execute JIT-compiled code through on-stack
+replacement, run a Java worker and GC, then read back the expected file
+CRC. The parent checks its heap and mount view after each successful
+waitpid. The host checks PID, UID, policy and completion order. These
+three forks passed on the 512 MiB Cortex-A7 VM. Missing odrefresh metrics
+are expected on this synthetic data tree.
+
+The JNI helper is test-only. It does not launch app_process, Java
+ZygoteInit, the framework SystemServer or installed APKs. The RAM guest
+does not exercise Android SELinux app transitions, framework capability
+assignment or package data isolation. Test those on the full product.

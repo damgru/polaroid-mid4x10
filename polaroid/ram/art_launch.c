@@ -2,6 +2,7 @@
 #include <errno.h>
 #include <linux/membarrier.h>
 #include <stdio.h>
+#include <sys/resource.h>
 #include <sys/socket.h>
 #include <sys/syscall.h>
 #include <sys/un.h>
@@ -13,10 +14,20 @@
 
 static void launch(void)
 {
+#ifdef ZYGOTE_TEST
+    // Match system/core/rootdir/init.rc before the child changes UID.
+    const struct rlimit nice = {40, 40};
+    if (setrlimit(RLIMIT_NICE, &nice))
+        _exit(7);
+#endif
     char *args[] = {
         ART "/bin/dalvikvm32", "-Xms8m", "-Xmx64m", "-Xusejit:true", "-verbose:jit",
         "-Xjitthreshold:1000", "-Xjitwarmupthreshold:500", "-Ximage:/nonexistent/boot.art",
+#ifdef ZYGOTE_TEST
+        "-Xzygote", "-cp", "/probe.jar", "ZygoteProbe", NULL
+#else
         "-cp", "/probe.jar", "ArtProbe", NULL
+#endif
     };
     char *env[] = {
         "ANDROID_LOG_TAGS=*:v", "ANDROID_ROOT=/system", "ANDROID_ART_ROOT=" ART,
