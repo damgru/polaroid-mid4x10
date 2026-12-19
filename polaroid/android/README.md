@@ -1233,17 +1233,27 @@ through the low-level callbacks. The second boot checks the previous
 contents before changing the first byte. After each shutdown the host
 checks the backing file independently through debugfs and checks ext4.
 
-The optional quota test preformats that temporary volume with user,
-group and project accounting and adds the quota flag to the test's
-late mount fstab. A probe in the installd domain reads /proc/mounts
-and checks Q_GETQUOTA for UID 0, GID media_rw and project 0. Each
-must account for at least the fixture size. This leaves the product
-fstab unchanged and does not migrate existing data.
+The device fstab requests quota accounting only on the external
+mid4x10-data partition. Android 17 system/fs/fs_mgr/fs_mgr.cpp
+tune_quota compares the flag with the ext4 feature before mount.
+The earlier diagnostic test added the flag to its own fstab, leaving
+the product able to disable quotas if tune2fs was available.
 
-Both boots passed with enforcing SELinux, 512 MiB RAM and the combined
-USB, radio firmware, touch and Sensors probes. This exercises the
-kernel and AOSP libfuse. Full vold, MediaProvider, installd, app-specific
-access checks, file-based encryption and physical media remain untested.
+New virtual SD volumes now enable user, group and project quotas by
+default. The --quota option runs the additional check with --fuse.
+It no longer changes the fstab or disk format. Keep the kernel with
+quota support, product fstab and fresh test volume together. An older
+system image can request removal of quotas. A newer system may try to
+enable them on an older volume. Use a fresh disposable card image for
+this experiment. No existing tablet data is migrated.
+
+A probe in the installd domain reads /proc/mounts and checks Q_GETQUOTA
+for UID 0, GID media_rw and project 0. Each must account for at least
+the fixture size. Both boots passed on four virtual Cortex-A7 cores at
+1 GiB with 4 GiB external data, enforcing SELinux, ART, SQLite, USB,
+radio firmware, touch and Sensors probes. Full vold, MediaProvider,
+installd, app-specific access checks, encryption and physical media
+remain untested.
 
 ### ARM32 Java execution
 

@@ -365,9 +365,6 @@ on post-fs-data
     wait_for_prop init.svc.mid4x10-fuse stopped
 """)
     if quota:
-        # Only the disposable ext4 volume has been preformatted for quota.
-        fstab = root / "system/etc/fstab.mid4x10"
-        fstab.write_bytes(fstab.read_bytes().replace(b"wait,latemount", b"wait,latemount,quota"))
         compile_probe(root / "system", aosp, "mid4x10-quota-test", "quota_probe.c",
                       ["-I", aosp / "external/selinux/libselinux/include", root / "system/lib/libselinux.so"])
         rc.write_text(rc.read_text() + "    exec -- /system/bin/mid4x10-quota-test\n")

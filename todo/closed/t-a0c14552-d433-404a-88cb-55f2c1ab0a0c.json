@@ -1,0 +1,19 @@
+{
+  "tadu": 2,
+  "id": "t-a0c14552-d433-404a-88cb-55f2c1ab0a0c",
+  "title": "Keep external ext4 quota accounting enabled in the actual Android 17 product fstab",
+  "state": "done",
+  "category": "general",
+  "type": "task",
+  "priority": "high",
+  "created": "2026-12-19",
+  "started": "2026-12-19",
+  "assignees": [
+    "agent:codex"
+  ],
+  "closed": "2026-12-19",
+  "result": "Keep external ext4 quota accounting enabled in the actual Android 17 product fstab",
+  "evidence": [
+    "Removed diagnostic fstab mutation. Actual product fstab and newly created virtual ext4 volumes now enable quotas. AOSP --full expansion, 159 tests and both enforcing 1 GiB SD boots passed with UID, GID and project Q_GETQUOTA checks."
+  ]
+}

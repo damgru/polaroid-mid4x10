@@ -39,7 +39,7 @@ def copy_sparse(source, dest, length):
         length -= count
 
 
-def make_card(tmp, system, *, layout=None, data_size=DATA_SIZE, quota=False):
+def make_card(tmp, system, *, layout=None, data_size=DATA_SIZE, quota=True):
     """Leave a blank boot slot for device discovery. QEMU supplies the kernel."""
     if system.is_symlink() or not system.is_file():
         raise ValueError("Expected a regular raw test system image")

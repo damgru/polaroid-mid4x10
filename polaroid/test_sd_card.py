@@ -157,7 +157,7 @@ class SdCardTest(unittest.TestCase):
         self.assertEqual(parts["fstab.mid4x10"].split(),
                          [b"/dev/block/by-name/system", b"/system", b"ext4", b"ro,noatime,noload",
                           b"wait,first_stage_mount", b"/dev/block/by-name/mid4x10-data",
-                          b"/data", b"ext4", b"noatime,nosuid,nodev", b"wait,latemount"])
+                          b"/data", b"ext4", b"noatime,nosuid,nodev", b"wait,latemount,quota"])
         with self.assertRaisesRegex(ValueError, "GPT SD"):
             system_disk.verify(b"mmcblk0: p1 p2 p3\n/dev/block/vda", sd=True)
 
@@ -176,6 +176,10 @@ class SdCardTest(unittest.TestCase):
                 self.assertEqual(stream.read(8), bytes(8))
                 stream.seek(sd_card.SYSTEM_START)
                 self.assertEqual(stream.read(source.stat().st_size), source.read_bytes())
+                # ext4 s_feature_ro_compat on the default fresh data volume.
+                stream.seek(sd_card.SYSTEM_START + source.stat().st_size + 1024 + 0x64)
+                flags, = struct.unpack("<I", stream.read(4))
+                self.assertEqual(flags & 0x2100, 0x2100)  # QUOTA | PROJECT
             with self.assertRaises(FileExistsError):
                 sd_card.make_card(tmp, source)
 

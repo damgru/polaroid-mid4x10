@@ -89,7 +89,7 @@ def main():
         parser.add_argument(name, type=Path)
     parser.add_argument("--image", type=Path, help="override PRODUCT/system.img")
     parser.add_argument("--timeout", type=int, default=180, help="maximum guest runtime in seconds")
-    parser.set_defaults(data_mib=4096, quota=True, full_ram=True)
+    parser.set_defaults(data_mib=4096, full_ram=True)
     args = parser.parse_args()
     require(args.timeout > 0, "expected positive timeout")
     with tempfile.TemporaryDirectory() as directory:
