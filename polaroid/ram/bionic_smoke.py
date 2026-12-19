@@ -120,10 +120,11 @@ def main():
         avc = args.avc / "libmid4x10_avc_probe.so"
         sources.extend(["-DAVC_TEST", avc])
     if args.audio:
-        tiny = args.aosp / "external/tinyalsa"
+        tiny = args.aosp / "external/tinyalsa_new"
         sources.extend(["-DAUDIO_TEST", Path(__file__).with_name("audio_probe.c"),
                         "-I", tiny / "include", "-Wno-macro-redefined",
-                        tiny / "pcm.c", tiny / "pcm_hw.c", tiny / "pcm_plugin.c", tiny / "snd_utils.c"])
+                        tiny / "src/pcm.c", tiny / "src/pcm_hw.c", tiny / "src/pcm_plugin.c",
+                        tiny / "src/snd_card_plugin.c"])
     if args.video:
         sources.extend(["-DVIDEO_TEST", Path(__file__).with_name("video_probe.c")])
     if args.mesa:

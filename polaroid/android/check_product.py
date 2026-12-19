@@ -26,6 +26,8 @@ EXPECTED = {
 }
 
 
+AUDIO = {"com.android.hardware.audio", "audio_effects_config.xml"}
+
 GRAPHICS = {
     "surfaceflinger", "android.hardware.graphics.allocator-service.minigbm", "mapper.minigbm",
     "gralloc.minigbm", "android.hardware.composer.hwc3-service.drm", "libgallium_dri",
@@ -46,6 +48,9 @@ def check(output, *, graphics=False):
         raise SystemExit("Unexpected dynamic partition configuration")
     properties = values.get("PRODUCT_VENDOR_PROPERTIES", "").split()
     required = {"ro.zygote": "zygote32", "ro.config.low_ram": "true"}
+    missing = AUDIO.difference(values.get("PRODUCT_PACKAGES", "").split())
+    if missing:
+        raise SystemExit(f"Missing audio modules: {sorted(missing)}")
     if graphics:
         required.update({"ro.hardware.egl": "mid4x10", "ro.hardware.gralloc": "minigbm",
                          "ro.opengles.version": "131072"})
@@ -66,14 +71,16 @@ def main():
     board = Path(__file__).with_name("mid4x10")
     for src in (*board.glob("*.mk"), board / "fstab.mid4x10", board / "mid4x10-storage.rc",
                 board / "fstab.mid4x10.zram", board / "mid4x10-zram.rc",
-                board / "sepolicy/vendor/file_contexts"):
+                board / "audio_policy_configuration.xml", board / "sepolicy/vendor/file_contexts"):
         dest = root / "device/polaroid/mid4x10" / src.relative_to(board)
         if not dest.is_file() or dest.read_bytes() != src.read_bytes():
             raise SystemExit(f"Missing or different product file: {dest}")
     variables = [*EXPECTED, "PRODUCT_VENDOR_PROPERTIES", "PRODUCT_USE_DYNAMIC_PARTITIONS"]
     graphics = (root / "device/polaroid/mid4x10/mesa/mesa.mk").is_file()
-    if graphics:
-        variables.append("PRODUCT_PACKAGES")
+    variables.append("PRODUCT_PACKAGES")
+    subprocess.run(["git", "apply", "--reverse", "--check",
+                    Path(__file__).resolve().with_name("mid4x10-wired.patch")],
+                   cwd=root / "hardware/interfaces", check=True)
     env = dict(os.environ, TARGET_PRODUCT=EXPECTED["TARGET_PRODUCT"],
                TARGET_RELEASE="aosp_current", TARGET_BUILD_VARIANT="userdebug")
     output = subprocess.check_output(

@@ -36,3 +36,5 @@ PRODUCT_VENDOR_PROPERTIES += \
     ro.hardware.gralloc=minigbm \
     ro.opengles.version=131072
 endif
+
+$(call inherit-product,device/polaroid/mid4x10/audio.mk)

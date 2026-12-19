@@ -23,6 +23,9 @@ export AOSP=/path/to/aosp
 mkdir -p "$AOSP/device/polaroid"
 mkdir "$AOSP/device/polaroid/mid4x10" &&
     cp -R polaroid/android/mid4x10/. "$AOSP/device/polaroid/mid4x10/"
+# Apply once in the dedicated Android 17 checkout.
+git -C "$AOSP/hardware/interfaces" apply --check "$PWD/polaroid/android/mid4x10-wired.patch" &&
+    git -C "$AOSP/hardware/interfaces" apply "$PWD/polaroid/android/mid4x10-wired.patch"
 export OUT_DIR=out-mid4x10
 export SOONG_NINJA=ninja
 python3 -B polaroid/android/check_product.py "$AOSP"
@@ -31,8 +34,9 @@ source build/envsetup.sh
 lunch polaroid_mid4x10-aosp_current-userdebug
 ```
 
-The check compares the staged makefiles, storage and swap configuration and device
-contexts with the fork and asks Soong for the expanded variables. It requires API 37, ARM32, Cortex-A7, ARMv7-A NEON,
+The check compares staged makefiles, audio policy, storage, swap and device
+contexts with the fork, checks the wired patch and asks Soong for the expanded
+variables including the audio APEX and effects configuration. It requires API 37, ARM32, Cortex-A7, ARMv7-A NEON,
 32-bit Zygote, low RAM, mdpi and the static partition layout. It does
 not verify the native toolchain, binaries or boot behavior.
 
@@ -534,7 +538,7 @@ multi-frame playback, hardware acceleration or YouTube compatibility.
 ## Stereo PCM
 
 The [audio build](../kernel/README.md#internal-rk3126-audio) runs the
-Android 17 tinyalsa PCM sources with the product linker and Bionic on
+Android 17 libtinyalsav2 PCM sources with the product linker and Bionic on
 ARMv7. The probe requires the ALSA Loopback card, plays signed 16-bit
 stereo on PCM 0 and records on PCM 1. At 44100 and 48000 Hz it verified
 1024 consecutive stereo frames byte for byte after initial silence.
@@ -542,12 +546,48 @@ The combined graphics, video and audio probe also passed. The separate
 SD test used 6,914,048 of 12,582,912 boot bytes and completed coldboot
 and zram setup with one virtual CPU and 512 MiB.
 
-This test bypasses AudioFlinger and the AIDL HAL. Physical playback,
-headset switching and microphone capture remain untested. For the primary
-HAL, verify the HiFi device number before assigning CARD_0_DEV_0 in
-hardware/interfaces/audio/aidl/default/primary/StreamPrimary.cpp's address
-format. Keep ro.boot.audio.tinyalsa.simulate_input and
-ro.boot.audio.tinyalsa.ignore_output false. The physical HiFi port uses
-one device number for both directions. Implement the codec's Playback Path
-and Capture MIC Path controls and verify quiet transitions before speaker
-tests. Never ship snd-aloop as the primary sound card.
+This test bypasses AudioFlinger and the AIDL HAL. It rejects short transfers,
+different loopback subdevices and automatic recovery from buffer underruns.
+The longer playback buffer keeps data available during capture.
+
+## Android audio routing
+
+The product selects the vendor APEX com.android.hardware.audio and the
+AOSP effects configuration. The core AIDL v4 manifest advertises default,
+r_submix and bluetooth. Android 17 converts the XML primary module to
+default and creates the remote submix ports in Configuration.cpp. The
+Bluetooth module exposes A2DP headphones, speakers and generic output.
+Radio transport and actual headset pairing still need hardware tests.
+
+The primary mix uses one stream per direction, signed 16-bit stereo at
+44100 Hz. Both directions share the stock 11.2896 MHz clock. The codec
+HiFi DAI requires two channels even for the built-in microphone. The
+framework must convert other sample rates. PrimaryMixer defaults to
+card 0, device 0, also used for the built-in microphone whose address the
+AIDL converter sets to bottom. Check card ordering before enabling any
+other audio cards. Leave ro.boot.audio.tinyalsa.simulate_input and
+ro.boot.audio.tinyalsa.ignore_output false.
+
+The stock Module::populateConnectedDevicePort rejects external connections.
+The patch accepts analog headphone and headset output with predefined
+profiles only on ro.product.vendor.device=mid4x10. The adjusted
+ModulePrimary.cpp compiled separately to ARM EABI5 using Soong's vendor
+flags. This verifies compilation only. Test the service after building the
+APEX and confirm audio patches in dumpsys media.audio_policy. Check for
+dropped transfers under load in the emulator timing logic in StreamPrimary.
+Physical switching requires jack detection and the codec's Playback Path
+and Capture MIC Path controls. Verify mute sequencing before speaker tests.
+Keep snd-aloop out of the product.
+
+From the fork root, after building xsdc, run the policy test with xmllint,
+pkg-config, libxml2 headers and a C++17 compiler installed on the host.
+
+```sh
+AUDIO_PRODUCT="$AOSP/out-mid4x10/target/product/mid4x10" \
+    python3 -B -m unittest discover -s polaroid -p test_audio_policy.py
+```
+
+This expands the audio makefiles, checks AIDL registrations, validates
+the assembled XML against the Android 17 schema and builds the C++ reader
+with the AOSP xsdc tool. It verifies routes, PCM settings and volume-table
+inclusion without starting a second platform build.

@@ -15,18 +15,19 @@ static int stereo(unsigned rate)
         .channels = 2, .rate = rate, .period_size = 1024, .period_count = 8,
         .format = PCM_FORMAT_S16_LE, .start_threshold = 4096,
     };
-    static int16_t samples[4096][2], recorded[4096][2];
-    for (int i = 0; i < 4096; ++i) {
+    static int16_t samples[8192][2], recorded[4096][2];
+    for (int i = 0; i < 8192; ++i) {
         samples[i][0] = i + 1;
         samples[i][1] = -2 * (i + 1);
     }
     memset(recorded, 0, sizeof(recorded));
     struct pcm *out = pcm_open(0, 0, PCM_OUT | PCM_NORESTART, &config);
-    struct pcm *in = pcm_open(0, 1, PCM_IN, &config);
+    struct pcm *in = pcm_open(0, 1, PCM_IN | PCM_NORESTART, &config);
     CHECK(pcm_is_ready(out) && pcm_is_ready(in));
+    CHECK(pcm_get_subdevice(in) == pcm_get_subdevice(out));
     CHECK(pcm_prepare(out) == 0 && pcm_start(in) == 0);
-    CHECK(pcm_write(out, samples, sizeof(samples)) == 0);
-    CHECK(pcm_read(in, recorded, sizeof(recorded)) == 0);
+    CHECK(pcm_writei(out, samples, 8192) == 8192);
+    CHECK(pcm_readi(in, recorded, 4096) == 4096);
     pcm_close(in);
     pcm_close(out);
 

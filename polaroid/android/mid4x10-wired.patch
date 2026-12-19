@@ -1,0 +1,32 @@
+--- a/audio/aidl/default/ModulePrimary.cpp
++++ b/audio/aidl/default/ModulePrimary.cpp
+@@ -16,2 +16,3 @@
+
++#include <android-base/properties.h>
+ #include <vector>
+@@ -47,2 +48,18 @@
+
++ndk::ScopedAStatus ModulePrimary::populateConnectedDevicePort(AudioPort* port, int32_t nextPortId) {
++    using ::aidl::android::media::audio::common::AudioDeviceDescription;
++    using ::aidl::android::media::audio::common::AudioDeviceType;
++    if (port->ext.getTag() == AudioPortExt::device && !port->profiles.empty() &&
++        ::android::base::GetProperty("ro.product.vendor.device", "") == "mid4x10") {
++        const auto& type = port->ext.get<AudioPortExt::device>().device.type;
++        // The jack shares the internal HiFi PCM and has no discoverable formats.
++        if (type.connection == AudioDeviceDescription::CONNECTION_ANALOG &&
++            (type.type == AudioDeviceType::OUT_HEADPHONE ||
++             type.type == AudioDeviceType::OUT_HEADSET)) {
++            return ndk::ScopedAStatus::ok();
++        }
++    }
++    return Module::populateConnectedDevicePort(port, nextPortId);
++}
++
+ ndk::ScopedAStatus ModulePrimary::getTelephony(std::shared_ptr<ITelephony>* _aidl_return) {
+--- a/audio/aidl/default/include/core-impl/ModulePrimary.h
++++ b/audio/aidl/default/include/core-impl/ModulePrimary.h
+@@ -32,2 +32,4 @@
+   protected:
++    ndk::ScopedAStatus populateConnectedDevicePort(
++            ::aidl::android::media::audio::common::AudioPort* port, int32_t nextPortId) override;
+     ndk::ScopedAStatus getTelephony(std::shared_ptr<ITelephony>* _aidl_return) override;
