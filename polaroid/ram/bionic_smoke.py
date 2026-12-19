@@ -71,7 +71,10 @@ def main():
     parser.add_argument("--touch", type=Path, help="QEMU only: verified private Silead table")
     parser.add_argument("--display", type=Path, help="QEMU only: VKMS with Polaroid display build")
     parser.add_argument("--dma-heap", action="store_true", help="use SD graphics build and PRIME buffers")
+    parser.add_argument("--mesa", type=Path, help="staged Mesa vendor/lib directory")
     args = parser.parse_args()
+    if args.mesa and (args.display or args.radio or not args.first_stage or not args.product):
+        parser.error("--mesa requires --product and --first-stage without display or radio probes")
     if args.dma_heap and not args.display:
         parser.error("--dma-heap requires --display")
     if args.display and (args.radio or not args.first_stage):
@@ -86,12 +89,14 @@ def main():
     if args.radio_gpio and not args.radio:
         parser.error("--radio-gpio requires --radio")
     sources = []
-    if args.radio or args.display:
+    if args.radio or args.display or args.mesa:
         if not args.product:
             parser.error("module tests require --product")
         libc = args.aosp / "bionic/libc"
         sources = ["-nostdlibinc", "-isystem", libc / "include", "-isystem", libc / "kernel/uapi",
                    "-isystem", libc / "kernel/uapi/asm-arm", "-isystem", libc / "kernel/android/uapi"]
+    if args.mesa:
+        sources.extend(["-DMESA_TEST", Path(__file__).with_name("mesa_probe.c")])
     if args.radio:
         sources.extend(["-DRADIO_TEST", Path(__file__).with_name("radio_probe.c")])
     if args.display:
@@ -113,6 +118,8 @@ def main():
         else:
             runtime_files(args.aosp, tmp)
             print("Using prebuilt runtime APEX")
+        if args.mesa:
+            sources.append(tmp / "libdl.so")
         subprocess.run([clang, "--target=armv7a-linux-androideabi37", "-mcpu=cortex-a7",
                         "-mthumb", "-fPIE", "-pie", "-nostdlib", "-fuse-ld=lld",
                         "-Wl,--dynamic-linker=/system/bin/linker", "-Oz",
@@ -122,7 +129,11 @@ def main():
         extra.append(("linkerconfig/ld.config.txt", 0o100644,
                       b"dir.probe = /system/bin\n[probe]\n"
                       b"namespace.default.isolated = true\n"
-                      b"namespace.default.search.paths = /system/lib\n"))
+                      b"namespace.default.search.paths = /system/lib" +
+                      (b":/vendor/lib:/vendor/lib/egl" if args.mesa else b"") + b"\n"))
+        if args.mesa:
+            from mesa_files import mesa_files
+            extra.extend(mesa_files(args.product, args.mesa))
         for name in ("bin/probe", "bin/linker", "lib/libc.so", "lib/libdl.so"):
             extra.append(("system/" + name, 0o100755, (tmp / Path(name).name).read_bytes()))
         if args.radio:
@@ -147,6 +158,8 @@ def main():
         if b"WARNING: linker:" in log or b"linker: Warning:" in log:
             raise SystemExit(f"Linker warning: {log[-1200:]!r}")
         markers = [b"Bionic ARM child ready", b"Android child exited cleanly"]
+        if args.mesa:
+            markers.append(b"Mesa EGL client and GLES1/GLES2 exports ready")
         if args.radio:
             markers.append(b"RTL modules loaded, nl80211 and HCI ready")
         if args.radio_gpio:

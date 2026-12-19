@@ -20,3 +20,6 @@ PRODUCT_COPY_FILES += \
 PRODUCT_COPY_FILES += \
     device/polaroid/mid4x10/fstab.mid4x10:$(TARGET_COPY_OUT_SYSTEM)/etc/fstab.mid4x10 \
     device/polaroid/mid4x10/mid4x10-storage.rc:$(TARGET_COPY_OUT_SYSTEM)/etc/init/mid4x10-storage.rc
+
+# Local builds can supply the checked ARM32 Mesa libraries after bootstrap.
+$(call inherit-product-if-exists,device/polaroid/mid4x10/mesa/mesa.mk)

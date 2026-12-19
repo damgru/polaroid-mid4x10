@@ -1,0 +1,63 @@
+"""Check the optional Android graphics modules without publishing the binaries."""
+import os
+from pathlib import Path
+import subprocess
+import tempfile
+import unittest
+
+from android.package_mesa import module
+from ram.mesa_files import DRIVERS, dependencies
+
+
+class MesaTest(unittest.TestCase):
+    def test_module_layout(self):
+        for driver in DRIVERS:
+            with self.subTest(driver=driver):
+                text = module(driver, ["libc.so", "libm.so", "libdl.so", "libc++.so", "liblog.so"])
+                self.assertEqual('relative_install_path: "egl"' in text, driver.startswith("egl/"))
+                self.assertIn('compile_multilib: "32"', text)
+                self.assertIn('stl: "libc++"', text)
+                self.assertIn('shared_libs: ["liblog"]', text)
+                self.assertIn(f'name: "{Path(driver).stem}"', text)
+                self.assertNotIn("check_elf_files: false", text)
+
+    def test_invalid_inputs(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            path = Path(tmp) / "lib.so"
+            path.write_bytes(b"\x7fELF\x02\x01" + bytes(10) + b"\x03\x00\xb7\x00")
+            alias = Path(tmp) / "alias.so"
+            alias.symlink_to(path)
+            for item in (path, alias, Path(tmp)):
+                with self.assertRaises(ValueError):
+                    dependencies(item)
+
+    @unittest.skipUnless(os.getenv("MESA_PACKAGE"), "set MESA_PACKAGE for ARM driver checks")
+    def test_private_package(self):
+        root = Path(os.environ["MESA_PACKAGE"])
+        names = {Path(driver).stem for driver in DRIVERS}
+        for driver in DRIVERS:
+            libs = dependencies(root / driver)
+            if driver.startswith("egl/"):
+                self.assertIn("libgallium_dri.so", libs)
+        blueprint = (root / "Android.bp").read_text()
+        self.assertEqual(blueprint.count('relative_install_path: "egl"'), 3)
+        for name in names:
+            self.assertEqual(blueprint.count(f'name: "{name}"'), 1)
+        board = Path(__file__).resolve().parent / "android/mid4x10/polaroid_mid4x10.mk"
+        with tempfile.TemporaryDirectory() as tmp:
+            folder = Path(tmp) / "device/polaroid/mid4x10"
+            folder.mkdir(parents=True)
+            for installed in (False, True):
+                if installed:
+                    (folder / "mesa").symlink_to(root)
+                result = subprocess.check_output(
+                    ["make", "-s", "-f", "-"], cwd=tmp, text=True,
+                    input=f"""inherit-product-if-exists = $(eval -include $(1))
+include {board}
+show:
+\t@echo $(PRODUCT_PACKAGES)
+\t@echo $(PRODUCT_VENDOR_PROPERTIES)
+""")
+                modules, props = result.splitlines()
+                self.assertEqual(set(modules.split()), names if installed else set())
+                self.assertEqual(props, "ro.hardware.egl=mid4x10" if installed else "")

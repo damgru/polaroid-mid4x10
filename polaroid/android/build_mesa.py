@@ -1,0 +1,135 @@
+#!/usr/bin/env python3
+"""Build Android 17 ARMv7 Lima and kmsro outside the Soong tree."""
+import argparse
+from pathlib import Path
+import subprocess
+
+
+def run(*args):
+    subprocess.run(args, check=True)
+
+
+def configure(aosp, product, out):
+    clang = aosp / "prebuilts/clang/host/linux-x86/clang-r584948"
+    libc = aosp / "bionic/libc"
+    crt = product.parents[2] / "soong/.intermediates/bionic/libc"
+    lib = out / "sysroot/usr/lib"
+    lib.mkdir(parents=True, exist_ok=True)
+    for name in ("crtbegin_so", "crtend_so", "crtbegin_dynamic", "crtend_android"):
+        source = crt / name / "android_arm_armv7-a-neon_cortex-a7" / (name + ".o")
+        link(lib, source)
+    for name in ("c", "dl", "m", "c++", "log", "z", "cutils"):
+        folder = product / "system/lib"
+        if name in ("c", "dl", "m"):
+            folder /= "bootstrap"
+        link(lib, folder / f"lib{name}.so")
+    # Soong links these before it populates the product image.
+    for module in ("hardware/libhardware/libhardware", "system/core/libsync/libsync",
+                   "frameworks/native/libs/nativewindow/libnativewindow"):
+        folder = crt.parents[1] / module / "android_arm_armv7-a-neon_cortex-a7_shared"
+        link(lib, folder / (Path(module).name + ".so"))
+
+    pc = lib / "pkgconfig"
+    pc.mkdir(exist_ok=True)
+    for name, headers in {
+        "cutils": ["system/core/libcutils/include", "system/core/libsystem/include",
+                   "system/core/libutils/include", "system/libbase/include"],
+        "log": ["system/logging/liblog/include"],
+        "sync": ["system/core/libsync/include"],
+        "nativewindow": ["frameworks/native/libs/arect/include",
+                         "frameworks/native/libs/nativewindow/include",
+                         "frameworks/native/libs/nativebase/include",
+                         "frameworks/native/libs/nativewindow/include-private"],
+        "hardware": ["hardware/libhardware/include", "hardware/libhardware/include_all"],
+        "zlib": ["external/zlib"],
+    }.items():
+        flags = " ".join("-I" + str(aosp / path) for path in headers)
+        version = "1.3.2" if name == "zlib" else "37"
+        library = "z" if name == "zlib" else name
+        (pc / f"{name}.pc").write_text(
+            f"Name: {name}\nDescription: Android platform\nVersion: {version}\n"
+            f"Libs: -l{library}\nCflags: {flags}\n")
+
+    args = ["--target=armv7a-linux-androideabi37", "-mcpu=cortex-a7", "-mthumb",
+            "--sysroot=" + str(out / "sysroot")]
+    c = ["-nostdlibinc", "-ffunction-sections", "-fdata-sections"]
+    for path in ("include", "kernel/uapi", "kernel/uapi/asm-arm", "kernel/android/uapi"):
+        c.extend(["-isystem", str(libc / path)])
+    cpp = ["-nostdinc++", "-isystem", str(clang / "android_libc++/platform/arm/include/c++/v1"),
+           "-isystem", str(clang / "include/c++/v1"), *c]
+    config = out / "arm.ini"
+    config.write_text(f"""[binaries]
+c = {[str(clang / "bin/clang"), *args]}
+cpp = {[str(clang / "bin/clang++"), *args]}
+ar = '{clang}/bin/llvm-ar'
+strip = '{clang}/bin/llvm-strip'
+pkg-config = 'pkg-config'
+
+[host_machine]
+system = 'android'
+cpu_family = 'arm'
+cpu = 'cortex-a7'
+endian = 'little'
+
+[properties]
+needs_exe_wrapper = true
+pkg_config_libdir = ['{pc}', '{out}/deps/lib/pkgconfig']
+
+[built-in options]
+c_args = {c}
+cpp_args = {cpp}
+c_link_args = ['-fuse-ld=lld', '-Wl,--gc-sections']
+cpp_link_args = ['-fuse-ld=lld', '-Wl,--gc-sections']
+""")
+    return config
+
+
+def link(lib, source):
+    dest = lib / source.name
+    if not source.is_file():
+        raise FileNotFoundError(source)
+    dest.symlink_to(source)
+
+
+def main():
+    parser = argparse.ArgumentParser(description=__doc__)
+    for key in ("aosp", "product", "out"):
+        parser.add_argument(key, type=Path)
+    args = parser.parse_args()
+    aosp, product, out = args.aosp.resolve(), args.product.resolve(), args.out.resolve()
+    for tree in (aosp, Path(__file__).resolve().parents[2], product.parents[2]):
+        if out.is_relative_to(tree):
+            parser.error("Use a new directory outside the sources and product output")
+    if any(ch.isspace() or ord(ch) in (34, 39, 92) for path in (aosp, product, out) for ch in str(path)):
+        parser.error("Use paths without whitespace, quotes or backslashes")
+    out.mkdir()
+    config = configure(aosp, product, out)
+    common = ["--cross-file", config, "--buildtype=minsize", "--wrap-mode=nodownload",
+              "--libdir=lib", "-Dauto_features=disabled"]
+    run("meson", "setup", out / "drm", aosp / "external/libdrm", *common,
+        "--prefix", out / "deps", "-Ddefault_library=static", "-Dtests=false", "-Dudev=false")
+    run("ninja", "-C", out / "drm", "-j3", "install")
+    run("meson", "setup", out / "mesa", aosp / "external/mesa3d", *common,
+        "--prefix=/vendor", "-Dplatforms=android", "-Dplatform-sdk-version=37",
+        "-Dgallium-drivers=lima", "-Dvulkan-drivers=", "-Dopengl=false",
+        "-Degl=enabled", "-Dgles1=enabled", "-Dgles2=enabled", "-Dglx=disabled",
+        "-Degl-lib-suffix=_mid4x10", "-Dgles-lib-suffix=_mid4x10")
+    run("ninja", "-C", out / "mesa", "-j3")
+    unstripped = out / "mesa/src/gallium/targets/dri/libgallium_dri.so"
+    symbols = subprocess.check_output(["nm", "--defined-only", unstripped], text=True)
+    for symbol in ("lima_drm_screen_create", "lima_drm_screen_create_renderonly",
+                   "kmsro_drm_screen_create"):
+        if f" {symbol}\n" not in symbols:
+            raise ValueError(f"Missing driver function: {symbol}")
+    run("meson", "install", "-C", out / "mesa", "--no-rebuild", "--strip",
+        "--destdir", out / "stage")
+    lib = out / "stage/vendor/lib"
+    egl = lib / "egl"
+    egl.mkdir()
+    for name in ("EGL", "GLESv1_CM", "GLESv2"):
+        driver = lib / f"lib{name}_mid4x10.so"
+        driver.rename(egl / driver.name)
+
+
+if __name__ == "__main__":
+    main()

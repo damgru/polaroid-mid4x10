@@ -285,3 +285,60 @@ or the UI. No flashable card is produced. Before trying physical media,
 verify recovery coverage and a supported temporary boot path, then check
 the actual DTB handed off by the loader and confirm slot detection and
 power without exposing internal eMMC.
+
+## Mesa Lima for Android 17 ARMv7
+
+The Android 17 r1 external/mesa3d tree includes Lima sources but its
+generated Soong targets omit that driver. Build from the same AOSP tree
+using Meson, the platform Clang toolchain, product Bionic and static
+libdrm from external/libdrm. No host EGL or GPU libraries are used.
+The Lima selection also builds kmsro. The build checks for both drivers
+and the render-only Lima entry point in the unstripped Gallium library.
+
+Use the product paths above and a fresh MESA_OUT outside both checkouts
+and OUT_DIR. The product build must already have linked the ARM platform
+variants of libhardware, libsync and libnativewindow and their dependencies.
+Use Linux with pkg-config, binutils, flex, bison, Python, Meson, Ninja,
+Mako, packaging and PyYAML. Mesa searches for the newest versioned Python
+on PATH. Install its Python modules in that environment. The tested host
+used Python 3.14, Meson 1.12.1, Ninja 1.13.2, Mako 1.4.3, packaging 26.4
+and PyYAML 6.0.5. Run from this fork with the
+[combined graphics kernel](../kernel/README.md#combined-sd-display-and-mali-400-build).
+
+```sh
+python3 -B polaroid/android/build_mesa.py "$AOSP" "$PROD" "$MESA_OUT"
+python3 -B polaroid/android/package_mesa.py "$AOSP" "$MESA_OUT"
+export MESA_PACKAGE="$MESA_OUT/mesa-package"
+python3 -B -m unittest discover -s polaroid -p test_mesa.py
+python3 -B polaroid/ram/bionic_smoke.py "$AOSP" "$GPU_BUILD/arch/arm/boot/zImage" \
+    --product "$PROD" --first-stage --mesa "$MESA_PACKAGE"
+```
+
+The packager rejects non-ARM32 libraries, unexpected SONAMEs, runtime
+search paths and text relocations. It runs the AOSP ELF dependency and
+symbol checker for each library, then generates private Soong modules.
+The local package is about 13 MiB. Keep it outside the fork. After the
+current AOSP job exits, restage the updated product makefiles and run
+the following once in a checkout without a previous private package.
+
+```sh
+dest="$AOSP/device/polaroid/mid4x10/mesa"
+mkdir "$dest" && cp -R "$MESA_PACKAGE/." "$dest/"
+```
+
+On the next product build, the optional mesa.mk selects
+ro.hardware.egl=mid4x10 and requests the three driver libraries under
+/vendor/lib/egl plus libgallium_dri.so under /vendor/lib. The existing
+bootstrap build without mesa.mk stays available. Before deployment verify
+the actual files in system/vendor and the effective vendor properties.
+
+All four libraries passed the ELF check. The Android linker in a 512 MiB
+ARM QEMU guest loaded the packaged EGL and GLES libraries with immediate
+symbol resolution. The client queried EGL extensions without a display,
+looked up eglGetPlatformDisplayEXT and resolved GLES1 and GLES2 symbols.
+This uses a temporary linker namespace and the product's platform
+dependencies. It does not validate Soong image assembly, the production
+vendor namespace, Android's EGL wrapper, gralloc, composer, SurfaceFlinger,
+GPU rendering or the physical panel. The running image build predates
+these modules. The Mesa build emitted upstream deprecation warnings,
+a multiview mask narrowing warning and used the compiler default TLS dialect.

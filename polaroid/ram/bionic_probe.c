@@ -21,6 +21,11 @@ void _start(void)
     if (!radio_ready() || write(1, radio, sizeof(radio) - 1) != sizeof(radio) - 1)
         _exit(3);
 #endif
+#ifdef MESA_TEST
+    extern int mesa_ready(void);
+    if (!mesa_ready())
+        _exit(5);
+#endif
 #ifdef DISPLAY_TEST
     extern int display_ready(void);
     if (!display_ready())
