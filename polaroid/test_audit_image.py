@@ -37,6 +37,12 @@ class ImageAuditTest(unittest.TestCase):
         image = self.tmp / "system.raw"
         subprocess.run(["mke2fs", "-q", "-F", "-t", "ext4", "-d", self.root, image, "16M"],
                        check=True, stdout=subprocess.PIPE)
+        for path in (self.root / "system/vendor/odm/etc/selinux").glob("odm_*"):
+            label = self.tmp / "label"
+            label.write_bytes(path.read_bytes() + b"\0")
+            subprocess.run(["debugfs", "-w", "-R",
+                            f"ea_set -f label /{path.relative_to(self.root)} security.selinux", image],
+                           cwd=self.tmp, check=True, capture_output=True)
         return Ext4(image)
 
     def test_base_and_board(self):
@@ -46,6 +52,12 @@ class ImageAuditTest(unittest.TestCase):
             audit(fs, self.tmp)
         self.put("system/vendor/etc/vintf/manifest.xml",
                  b'<manifest type="device" target-level="202604"><sepolicy><version>202604</version></sepolicy></manifest>')
+        with self.assertRaisesRegex(ValueError, "wrong SELinux label"):
+            audit(self.disk(), self.tmp)
+        for line in (BOARD_DIR / "sepolicy/vendor/file_contexts").read_text().splitlines():
+            if line.startswith("/system/vendor/odm/etc/selinux/"):
+                path, label = line.split()
+                self.put(path[1:].replace(r"\.", "."), label.encode())
         for dest, src in INSTALL.items():
             if src.startswith(BOARD + "/"):
                 data = (BOARD_DIR / src.removeprefix(BOARD + "/")).read_bytes()

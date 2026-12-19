@@ -55,3 +55,25 @@ class VintfTest(unittest.TestCase):
         self.assertIn(("mapper", "@5.0/minigbm"),
                       [(h.findtext("name"), h.findtext("fqname"))
                        for h in manifest.findall("hal[@format='native']")])
+
+    @unittest.skipUnless(os.getenv("GRAPHICS_POLICY"), "requires AOSP file contexts and matchpathcon")
+    def test_static_odm_contexts_match_platform_paths(self):
+        policy = Path(os.environ["GRAPHICS_POLICY"])
+        names = ("file_contexts", "hwservice_contexts", "mac_permissions.xml", "property_contexts",
+                 "seapp_contexts", "sepolicy.cil", "service_contexts")
+        with tempfile.TemporaryDirectory() as work:
+            contexts = Path(work) / "file_contexts"
+            contexts.write_bytes(b"\n".join(p.read_bytes() for p in
+                                 (policy / "plat_file_contexts", policy / "vendor_file_contexts",
+                                  BOARD / "sepolicy/vendor/file_contexts")))
+
+            def labels(root):
+                paths = [root + "/odm/etc/selinux/odm_" + name for name in names]
+                result = subprocess.run(["matchpathcon", "-N", "-n", "-f", contexts, *paths],
+                                        check=True, text=True, capture_output=True)
+                return result.stdout.splitlines()
+
+            expected = labels("")
+            self.assertEqual(len(set(expected)), len(names))
+            self.assertNotIn("u:object_r:vendor_file:s0", expected)
+            self.assertEqual(labels("/system/vendor"), expected)

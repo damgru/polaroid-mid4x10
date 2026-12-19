@@ -1,0 +1,19 @@
+{
+  "tadu": 2,
+  "id": "t-7a5d30eb-31d6-4e34-b97a-1193ae8ace63",
+  "title": "Restore platform SELinux labels on nested system/vendor/odm policy files in the static image",
+  "state": "done",
+  "category": "general",
+  "type": "task",
+  "priority": "high",
+  "created": "2026-12-19",
+  "started": "2026-12-19",
+  "assignees": [
+    "agent:codex"
+  ],
+  "closed": "2026-12-19",
+  "result": "Restore platform SELinux labels on nested system/vendor/odm policy files in the static image",
+  "evidence": [
+    "matchpathcon matched platform /odm for all seven files. Read-only ext4 audit rejected the original labels and accepted all seven replacements. ARM QEMU no longer reported init or vold denial on odm_file_contexts, /data mounted. Separate missing KeyMint still caused fatal reboot. Rebuild needed to include new labels in system.img."
+  ]
+}

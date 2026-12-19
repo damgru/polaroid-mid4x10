@@ -1436,7 +1436,8 @@ the sparse and e2fsck preflight. It checks root links, executable modes,
 presence of the framework, SystemUI, Launcher3 and one package per listed
 APEX name. The second command also compares all 19 board copy destinations
 byte for byte against the fork and private inputs and checks the manifest
-level, HAL binaries, graphics libraries and audio APEX. These are packaging
+level, HAL binaries, graphics libraries, audio APEX and seven ODM
+SELinux extended attributes. These are packaging
 checks. They do not authenticate packages or demonstrate runtime behavior.
 
 The first ARM32 AOSP 17 bootstrap image passed the base audit. Its 2 GiB
@@ -1445,8 +1446,27 @@ packages require 290381824 bytes just for decompressed APEX files. This
 build predates the board modules and lacks the second-stage fstab and
 device manifest. Keep it separate from integrated builds.
 
+### SELinux paths with a single system partition
+
+The stock-sized image places ODM policy under /system/vendor/odm/etc/selinux.
+The platform labels cover /odm and /vendor/odm. The board file_contexts
+assigns those same types to the seven nested policy files in the static
+image. No additional read permissions are required. The audit checks
+the actual security.selinux attributes using debugfs.
+
+The original bootstrap labeled all seven files vendor_file. Init and vold
+both reported denied reads of odm_file_contexts. A disposable ext4 copy
+with the nested labels applied passed the ODM audit and both denials
+disappeared in ARM QEMU. Android mounted the external data partition.
+This comparison does not address the separate kdevtmpfs denials or
+the missing KeyMint implementation.
+
 ### Isolated VM product for keystore testing
 
+The private Android 5.1.1 system copy contains keystore.default.so.
+Its ELF dependencies include libsoftkeymaster.so and it identifies itself
+as the Keymaster OpenSSL HAL. This confirms a software implementation in
+the stock image. It does not settle whether the SoC has a usable TEE.
 The physical product has no confirmed secure-world KeyMint implementation.
 In a disposable copy with the board fstab and manifest, init mounted the
 external data volume read-write. Keystore2 still aborted during post-fs-data.

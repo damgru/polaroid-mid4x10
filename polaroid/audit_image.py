@@ -32,12 +32,15 @@ class Ext4:
     def __init__(self, path):
         self.path = path.resolve()
 
-    def read(self, command, path):
+    def read(self, command, path, suffix=""):
         # Only internal, fixed Android paths are queried. debugfs reports missing
         # files on stderr but can return success, so validate the result too.
         require(re.fullmatch(r"/[a-zA-Z0-9_./-]+", path), "invalid image path")
-        return subprocess.check_output(["debugfs", "-R", f"{command} {path}", self.path],
+        return subprocess.check_output(["debugfs", "-R", f"{command} {path}{suffix}", self.path],
                                        stderr=subprocess.PIPE, env=dict(os.environ, LC_ALL="C"))
+
+    def label(self, path):
+        return self.read("ea_get -f /dev/stdout", path, " security.selinux")
 
     def regular(self, path, executable=False):
         info = self.read("stat", path)
@@ -65,6 +68,19 @@ class Ext4:
         self.regular(paths[0])
 
 
+def audit_odm(fs):
+    contexts = Path(__file__).parent / "android/mid4x10/sepolicy/vendor/file_contexts"
+    labels = {}
+    for line in contexts.read_text().splitlines():
+        if line.startswith("/system/vendor/odm/etc/selinux/odm_"):
+            path, label = line.split()
+            labels[path.replace(r"\.", ".")] = label.encode() + b"\0"
+    require(len(labels) == 7, "unexpected ODM policy inventory")
+    for path, expected in labels.items():
+        actual = fs.label(path)
+        require(actual == expected, f"wrong SELinux label on {path}")
+
+
 def audit(fs, aosp=None):
     fs.link("init", "/system/bin/init")
     for name in ("vendor", "product", "system_ext"):
@@ -81,6 +97,7 @@ def audit(fs, aosp=None):
     root = ET.fromstring(fs.contents("/system/vendor/etc/vintf/manifest.xml"))
     require(root.tag == "manifest" and root.get("type") == "device" and root.get("target-level") == "202604"
             and root.findtext("sepolicy/version") == "202604", "wrong vendor manifest or policy level")
+    audit_odm(fs)
     for dest, src in INSTALL.items():
         source = aosp / src
         if src.startswith(BOARD + "/"):
