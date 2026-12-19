@@ -416,3 +416,25 @@ description against the actual pixels. Verified on virtual ARMv7:
 These are synthetic patterns in a single process. This tests the legacy
 gralloc path used by Mesa. Binder transport, camera capture, video decoding
 and the physical Mali GPU need independent tests.
+
+### Stable Mapper 5 on ARMv7
+
+For an independent import after legacy gralloc unregisters the buffer,
+add `--mapper5` to the build_minigbm_probe.py command above and use a
+fresh GRALLOC_OUT for all three commands. The product build must have
+generated the allocator V2 NDK and mapper 4.0 HIDL headers. The guest
+detects mapper.minigbm.so in that directory and requires three additional
+success markers. Omitting the flag retains the legacy-only test.
+
+On QEMU, minigbm's Mapper.cpp loaded through AIMapper_loadIMapper and
+imported each handle. AOSP's standard metadata decoders returned the same
+dimensions, pixel stride, DRM format, modifier, plane offsets and byte
+strides as the test inputs and Mesa. Mapper rejected a region one pixel
+too wide, then locked the valid region. The CPU read back all RGBA pixels
+and both NV12 luma images before unlock and free. The earlier DMA-BUF
+checks cover chroma.
+
+This test links the client into the mapper library and shares the driver
+from the test gralloc HAL. Product Soong linkage, service discovery and
+exchange with the AIDL allocator across processes still require a system
+boot.

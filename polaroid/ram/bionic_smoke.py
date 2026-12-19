@@ -183,6 +183,9 @@ def main():
         if args.display:
             markers.append(b"virtual KMS 1024x600 page flip complete")
         if args.gralloc:
+            if (args.minigbm / "mapper.minigbm.so").exists():
+                markers.extend(b"Mapper 5 verified " + size
+                               for size in (b"1024x600", b"854x480", b"640x480"))
             markers.append(b"Mesa CrOS NV12 video and camera planes verified")
             markers.append(b"Mesa CrOS gralloc RGBA metadata verified")
         if args.minigbm:

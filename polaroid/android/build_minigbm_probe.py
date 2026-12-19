@@ -18,7 +18,7 @@ def core_sources(source):
     return [source / name for name in files]
 
 
-def gralloc(aosp, mesa, product, dest, includes):
+def gralloc(aosp, mesa, product, dest, includes, mapper5):
     clang = aosp / "prebuilts/clang/host/linux-x86/clang-r584948"
     obj = product.parents[2] / "soong/.intermediates"
     source = aosp / "external/minigbm/cros_gralloc"
@@ -50,18 +50,46 @@ def gralloc(aosp, mesa, product, dest, includes):
                     product / "system/lib/libbinder_ndk.so", "-lcutils", "-llog", "-lsync",
                     "-lnativewindow", "-o", dest / name], check=True)
 
+    if mapper5:
+        graphics = obj / "hardware/interfaces/graphics"
+        headers = [aosp / path for path in (
+            "hardware/interfaces/graphics/mapper/stable-c/include",
+            "hardware/interfaces/graphics/mapper/stable-c/implutils/include",
+            "frameworks/native/libs/gralloc/types/include", "system/libhidl/base/include",
+            "system/libfmq/base", "system/libhidl/transport/include", "system/core/libutils/include",
+            "system/core/libutils/binder/include", "system/libhwbinder/include",
+            "system/core/libsystem/include", "system/core/libprocessgroup/include")]
+        headers += [graphics / "allocator/aidl/android.hardware.graphics.allocator-V2-ndk-source/gen/include"]
+        for base in (graphics, obj / "system/libhidl/transport"):
+            headers.extend(sorted(base.glob("*/*/*_genc++_headers/gen")))
+        syslib = product / "system/lib"
+        name = "mapper.minigbm.so"
+        subprocess.run([clang / "bin/clang++", "-std=c++20", "-nostdinc++",
+                        "-isystem", clang / "android_libc++/platform/arm/include/c++/v1",
+                        "-isystem", clang / "include/c++/v1", *flags, "-shared",
+                        *[flag for path in headers for flag in ("-isystem", path)],
+                        "-Wl,--no-undefined", "-Wl,-soname," + name,
+                        source / "mapper_stablec/Mapper.cpp", source / "gralloc4/CrosGralloc4Utils.cc",
+                        Path(__file__).resolve().parents[1] / "ram/mapper_probe.cpp",
+                        dest / "gralloc.minigbm.so", dest / "libmid4x10_minigbm_probe.so",
+                        *[syslib / lib for lib in ("libgralloctypes.so", "libhidlbase.so",
+                            "libutils.so", "libbinder_ndk.so", "android.hardware.graphics.mapper@4.0.so",
+                            "android.hardware.graphics.allocator-V2-ndk.so", common + ".so")],
+                        "-lcutils", "-llog", "-lsync", "-lnativewindow", "-o", dest / name], check=True)
+
     # Use the same u_gralloc archive linked into EGL, including automatic backend selection.
     util = mesa / "mesa/src/util"
     source = Path(__file__).resolve().parents[1] / "ram/gralloc_probe.c"
     name = "libmid4x10_gralloc_probe.so"
     subprocess.run([clang / "bin/clang", *flags, "-shared", "-Wl,--no-undefined",
                     "-Wl,-soname," + name, "-I", aosp / "external/mesa3d/src", source,
+                    *(["-DMAPPER5_TEST", dest / "mapper.minigbm.so"] if mapper5 else []),
                     util / "u_gralloc/lib_mesa_u_gralloc.a", util / "libmesa_util.a",
                     mesa / "deps/lib/libdrm.a", "-lhardware", "-lcutils", "-llog", "-lc++",
                     "-lm", "-lz", "-o", dest / name], check=True)
 
 
-def build(aosp, mesa, out, product=None):
+def build(aosp, mesa, out, product=None, mapper5=False):
     source = aosp / "external/minigbm"
     clang = aosp / "prebuilts/clang/host/linux-x86/clang-r584948/bin/clang"
     libc = aosp / "bionic/libc"
@@ -84,7 +112,7 @@ def build(aosp, mesa, out, product=None):
                         "-Wl,-soname," + name, *core_sources(source), mesa / "deps/lib/libdrm.a",
                         "-lcutils", "-llog", "-lsync", "-lm", "-o", Path(tmp) / name], check=True)
         if product:
-            gralloc(aosp, mesa, product.resolve(), Path(tmp), includes)
+            gralloc(aosp, mesa, product.resolve(), Path(tmp), includes, mapper5)
         Path(tmp).rename(out)
 
 
@@ -93,5 +121,8 @@ if __name__ == "__main__":
     for key in ("aosp", "mesa", "out"):
         parser.add_argument(key, type=Path)
     parser.add_argument("--gralloc-product", type=Path)
+    parser.add_argument("--mapper5", action="store_true")
     args = parser.parse_args()
-    build(args.aosp.resolve(), args.mesa.resolve(), args.out.resolve(), args.gralloc_product)
+    if args.mapper5 and not args.gralloc_product:
+        parser.error("--mapper5 requires --gralloc-product")
+    build(args.aosp.resolve(), args.mesa.resolve(), args.out.resolve(), args.gralloc_product, args.mapper5)

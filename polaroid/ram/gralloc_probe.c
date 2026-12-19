@@ -16,12 +16,20 @@
 } } while (0)
 
 // Check flexible video and camera buffers, including row padding and UV order.
+#ifdef MAPPER5_TEST
+extern int check_mapper(buffer_handle_t, int, int, int, uint32_t, int, const int *, const int *);
+#define VERIFY_MAPPER() CHECK(check_mapper(consumer, width, height, stride, info.drm_fourcc, \
+                                            info.num_planes, info.offsets, info.strides) == 0)
+#else
+#define VERIFY_MAPPER() ((void)0)
+#endif
+
 static int check_yuv(const gralloc_module_t *hal, alloc_device_t *allocator,
                      struct u_gralloc *mesa, int width, int height, int format, int use)
 {
     buffer_handle_t handle = NULL;
     int stride = 0;
-    int usage = GRALLOC_USAGE_HW_TEXTURE | GRALLOC_USAGE_SW_WRITE_OFTEN | use;
+    int usage = GRALLOC_USAGE_HW_TEXTURE | GRALLOC_USAGE_SW_WRITE_OFTEN | GRALLOC_USAGE_SW_READ_OFTEN | use;
     CHECK(allocator->alloc(allocator, width, height, format, usage, &handle, &stride) == 0);
     CHECK(handle && stride >= width);
     if (width == 854)
@@ -77,6 +85,7 @@ static int check_yuv(const gralloc_module_t *hal, alloc_device_t *allocator,
         CHECK(munmap((void *)base, size) == 0);
     }
     CHECK(hal->unregisterBuffer(hal, consumer) == 0);
+    VERIFY_MAPPER();
     CHECK(native_handle_close(consumer) == 0 && native_handle_delete(consumer) == 0);
     return 0;
 }
@@ -98,7 +107,7 @@ int gralloc_export(int width, int height)
     dprintf(1, "Mesa CrOS NV12 video and camera planes verified\n");
 
     const int usage = GRALLOC_USAGE_HW_RENDER | GRALLOC_USAGE_HW_COMPOSER |
-                      GRALLOC_USAGE_HW_TEXTURE | GRALLOC_USAGE_SW_WRITE_OFTEN;
+                      GRALLOC_USAGE_HW_TEXTURE | GRALLOC_USAGE_SW_WRITE_OFTEN | GRALLOC_USAGE_SW_READ_OFTEN;
     buffer_handle_t handle = NULL;
     int stride = 0;
     CHECK(allocator->alloc(allocator, width, height, HAL_PIXEL_FORMAT_RGBA_8888,
@@ -127,6 +136,7 @@ int gralloc_export(int width, int height)
     int exported = fcntl(info.fds[0], F_DUPFD_CLOEXEC, 0);
     CHECK(exported >= 0);
     CHECK(hal->unregisterBuffer(hal, consumer) == 0);
+    VERIFY_MAPPER();
     CHECK(native_handle_close(consumer) == 0 && native_handle_delete(consumer) == 0);
     CHECK(gralloc_close(allocator) == 0);
     u_gralloc_destroy(&mesa);

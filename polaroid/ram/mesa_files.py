@@ -44,7 +44,10 @@ def mesa_files(product, lib, minigbm=None, *, gralloc=False):
 
     if gralloc:
         yield "vendor/lib/hw", 0o40755, b""
-        for name in ("hw/gralloc.minigbm.so", "libmid4x10_gralloc_probe.so"):
+        modules = ["hw/gralloc.minigbm.so", "libmid4x10_gralloc_probe.so"]
+        if (minigbm.parent / "mapper.minigbm.so").exists():
+            modules.append("hw/mapper.minigbm.so")
+        for name in modules:
             path = minigbm.parent / Path(name).name
             pending.extend(dependencies(path))
             seen.add(path.name)

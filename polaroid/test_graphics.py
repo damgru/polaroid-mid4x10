@@ -71,3 +71,9 @@ class GraphicsTest(unittest.TestCase):
         self.assertNotIn("libmid4x10_minigbm_probe.so", client)
         self.assertIn("libmid4x10_minigbm_probe.so", hal)
         self.assertIn("libdmabufheap.so", hal)
+        mapper = out / "mapper.minigbm.so"
+        if mapper.exists():
+            self.assertIn(mapper.name, client)
+            self.assertIn("libgralloctypes.so", dependencies(mapper))
+        else:
+            self.assertNotIn(mapper.name, client)
