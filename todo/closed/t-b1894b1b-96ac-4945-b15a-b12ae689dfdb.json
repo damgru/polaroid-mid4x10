@@ -1,0 +1,19 @@
+{
+  "tadu": 2,
+  "id": "t-b1894b1b-96ac-4945-b15a-b12ae689dfdb",
+  "title": "Provide persistent external metadata for APEX state and verify second boot after activation",
+  "state": "done",
+  "category": "general",
+  "type": "task",
+  "priority": "high",
+  "created": "2026-12-19",
+  "started": "2026-12-19",
+  "assignees": [
+    "agent:codex"
+  ],
+  "closed": "2026-12-19",
+  "result": "Provide persistent external metadata for APEX state and verify second boot after activation",
+  "evidence": [
+    "Two controlled ARM VM reboots on one writable external card. Separate metadata mounted, four aconfig stores reused, APEX marker persisted, both ext4 snapshots clean. Diagnostic reboot after art_boot only."
+  ]
+}

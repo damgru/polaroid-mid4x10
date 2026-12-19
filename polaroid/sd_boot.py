@@ -170,7 +170,8 @@ def pack_card(args, tmp, system, modules):
     record = read_local(args.stock_layout, 4096) if args.stock_layout else None
     layout = stock_layout(record) if record else None
     data_size = args.data_mib * sd_card.MIB
-    card, uuid = sd_card.make_card(tmp, system, layout=layout, data_size=data_size)
+    metadata = getattr(args, "metadata", False)
+    card, uuid = sd_card.make_card(tmp, system, layout=layout, data_size=data_size, metadata=metadata)
     offset = layout.boot if layout else sd_card.BOOT_START
     tree, cmdline = board_tree(args.build / "rk3126-midb147pce51-sd.dtb", tmp / "sd.dtb", uuid,
                               full_stock=args.stock_dtb if args.full_ram else None)
@@ -179,7 +180,8 @@ def pack_card(args, tmp, system, modules):
     kernel = read_local(args.build / "arch/arm/boot/zImage", BOOT)
     require(len(kernel) >= 48 and struct.unpack_from("<III", kernel, 36) ==
             (0x016f2818, 0, len(kernel)), "invalid zImage")
-    payload = system_disk.first_stage((args.product / "ramdisk/init").read_bytes(), sd=True, extra=modules)
+    payload = system_disk.first_stage((args.product / "ramdisk/init").read_bytes(), sd=True,
+                                      extra=modules, metadata=metadata)
     if use_config:
         payload = sd_bootconfig(payload, uuid)
         # Model firmware dropping both Android properties, keeping VM hardware options.

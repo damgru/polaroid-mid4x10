@@ -112,6 +112,8 @@ def audit(fs, aosp=None):
     require(root.tag == "manifest" and root.get("type") == "device" and root.get("target-level") == "202604"
             and root.findtext("sepolicy/version") == "202604", "wrong vendor manifest or policy level")
     audit_odm(fs)
+    require(b"Type: directory" in fs.read("stat", "/metadata"), "missing /metadata mount point")
+    require(fs.label("/metadata") == b"u:object_r:metadata_file:s0\0", "wrong /metadata label")
     for dest, src in INSTALL.items():
         source = aosp / src
         if src.startswith(BOARD + "/"):

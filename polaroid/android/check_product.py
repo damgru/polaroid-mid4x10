@@ -46,6 +46,7 @@ PRIVATE = "vendor/polaroid/mid4x10"
 VM_PRODUCT = "polaroid_mid4x10_vm"
 VM_HAL = {"com.android.hardware.keymint.rust_nonsecure", "com.android.hardware.gatekeeper.nonsecure"}
 BOARD_FLAGS = {
+    "BOARD_USES_METADATA_PARTITION": "true",
     "DEVICE_MANIFEST_FILE": BOARD + "/manifest.xml",
     "BOARD_SEPOLICY_VERS": "202604",
     "BOARD_WPA_SUPPLICANT_DRIVER": "NL80211",

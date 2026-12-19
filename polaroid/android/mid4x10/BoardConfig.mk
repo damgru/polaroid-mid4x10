@@ -10,6 +10,8 @@ TARGET_NO_RECOVERY := true
 
 # Stock has one 2 GiB system partition and no separate vendor or super.
 TARGET_USERIMAGES_USE_EXT4 := true
+# External SD only. Make /metadata available after switch_root.
+BOARD_USES_METADATA_PARTITION := true
 BOARD_SYSTEMIMAGE_FILE_SYSTEM_TYPE := ext4
 BOARD_SYSTEMIMAGE_PARTITION_SIZE := 2147483648
 BOARD_EXT4_SHARE_DUP_BLOCKS := true

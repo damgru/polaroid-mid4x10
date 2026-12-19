@@ -61,6 +61,16 @@ STAGES = (
 )
 
 
+def check_metadata(log):
+    switch = log.find(b"Switching root to '/system'")
+    mount = log.find(b"__mount(source=/dev/block/by-name/mid4x10-meta,target=/metadata,type=ext4)=0: Success")
+    kernel = log.find(b"EXT4-fs (mmcblk0p4): mounted filesystem")
+    require(0 <= kernel < mount < switch < log.find(b"Loading SELinux policy")
+            and b" r/w " in log[kernel:mount].split(b"\n", 1)[0], "missing writable external metadata")
+    require(b'Failed to create "/metadata/apex/config/mount_before_data"' not in log,
+            "APEX metadata unavailable")
+
+
 def check_handoff(log):
     verify_full_ram(log)
     require(b"smp: Brought up 1 node, 4 CPUs" in log, "missing secondary CPUs")
@@ -88,6 +98,7 @@ def main():
     for name in ("build", "product", "stock_dtb", "boot", "recovery", "stock_layout", "log"):
         parser.add_argument(name, type=Path)
     parser.add_argument("--bootconfig", action="store_true", help="discover the SD card via the initrd bootconfig")
+    parser.add_argument("--metadata", action="store_true", help="add the dedicated 64 MiB external metadata volume")
     parser.add_argument("--image", type=Path, help="override PRODUCT/system.img")
     parser.add_argument("--timeout", type=int, default=180, help="maximum guest runtime in seconds")
     parser.set_defaults(data_mib=4096, full_ram=True)
@@ -102,6 +113,8 @@ def main():
                             dtb=virtual_tree(tmp / "virt.dtb"), timeout=args.timeout, capture=capture)
         if args.bootconfig:
             require(b"Load bootconfig:" in log, "kernel did not load SD bootconfig")
+        if args.metadata:
+            check_metadata(log)
         check_handoff(log)
         print("Read-only SD handoff reached second-stage init and ueventd. Framework boot is unverified.")
 

@@ -121,10 +121,13 @@ def verify_touch(log):
         raise ValueError("Missing Silead driver, virtual controller or successful multitouch reader")
 
 
-def first_stage(init, *, sd=False, extra=()):
+def first_stage(init, *, sd=False, extra=(), metadata=False):
+    if metadata and not sd:
+        raise ValueError("metadata requires a GPT SD image")
+    sd_fstab = sd_card.PRODUCT_FSTAB if metadata else sd_card.FSTAB
     dirs = ("sys", "mnt", "debug_ramdisk", "second_stage_resources", "system")
     return archive(init, [(d, 0o40755, b"") for d in dirs] +
-                   [("fstab.mid4x10" if sd else "fstab.virt", 0o100644, sd_card.FSTAB if sd else FSTAB)] + list(extra))
+                   [("fstab.mid4x10" if sd else "fstab.virt", 0o100644, sd_fstab if sd else FSTAB)] + list(extra))
 
 
 def vendor_labels(root):

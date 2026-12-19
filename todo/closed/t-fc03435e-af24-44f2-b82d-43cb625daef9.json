@@ -1,0 +1,19 @@
+{
+  "tadu": 2,
+  "id": "t-fc03435e-af24-44f2-b82d-43cb625daef9",
+  "title": "Resolve enforcing SD guest denials for devtmpfs, tune2fs and serial property access without broadening permissions",
+  "state": "done",
+  "category": "general",
+  "type": "task",
+  "priority": "high",
+  "created": "2026-12-19",
+  "started": "2026-12-19",
+  "assignees": [
+    "agent:codex"
+  ],
+  "closed": "2026-12-19",
+  "result": "Resolve enforcing SD guest denials for devtmpfs, tune2fs and serial property access without broadening permissions",
+  "evidence": [
+    "Android kernel without devtmpfs, preformatted ext4 verity and VM-only Cuttlefish property access. Strict image_boot handoff passed through art_boot and reboot without logged AVC denials. Physical policy unchanged."
+  ]
+}

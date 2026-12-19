@@ -43,6 +43,10 @@ class ImageAuditTest(unittest.TestCase):
             subprocess.run(["debugfs", "-w", "-R",
                             f"ea_set -f label /{path.relative_to(self.root)} security.selinux", image],
                            cwd=self.tmp, check=True, capture_output=True)
+        if (self.root / "metadata").is_dir():
+            (self.tmp / "label").write_bytes(b"u:object_r:metadata_file:s0\0")
+            subprocess.run(["debugfs", "-w", "-R", "ea_set -f label /metadata security.selinux", image],
+                           cwd=self.tmp, check=True, capture_output=True)
         return Ext4(image)
 
     def test_base_and_board(self):
@@ -58,6 +62,9 @@ class ImageAuditTest(unittest.TestCase):
             if line.startswith("/system/vendor/odm/etc/selinux/"):
                 path, label = line.split()
                 self.put(path[1:].replace(r"\.", "."), label.encode())
+        with self.assertRaisesRegex(ValueError, "missing /metadata"):
+            audit(self.disk(), self.tmp)
+        (self.root / "metadata").mkdir()
         for dest, src in INSTALL.items():
             if src.startswith(BOARD + "/"):
                 data = (BOARD_DIR / src.removeprefix(BOARD + "/")).read_bytes()

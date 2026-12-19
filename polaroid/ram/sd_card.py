@@ -11,7 +11,11 @@ MIB = 1024**2
 BOOT_START = 8 * MIB
 SYSTEM_START = 24 * MIB
 BOARD = Path(__file__).resolve().parents[1] / "android/mid4x10"
-FSTAB = (BOARD / "fstab.mid4x10").read_bytes()
+PRODUCT_FSTAB = (BOARD / "fstab.mid4x10").read_bytes()
+# Existing standalone probes use three partitions and have no /metadata.
+FSTAB = b"".join(line for line in PRODUCT_FSTAB.splitlines(keepends=True)
+                 if not line.startswith(b"/dev/block/by-name/mid4x10-meta "))
+META_SIZE = 64 * MIB
 DATA_SIZE = 32 * MIB
 
 
@@ -39,7 +43,7 @@ def copy_sparse(source, dest, length):
         length -= count
 
 
-def make_card(tmp, system, *, layout=None, data_size=DATA_SIZE, quota=True):
+def make_card(tmp, system, *, layout=None, data_size=DATA_SIZE, quota=True, metadata=False):
     """Leave a blank boot slot for device discovery. QEMU supplies the kernel."""
     if system.is_symlink() or not system.is_file():
         raise ValueError("Expected a regular raw test system image")
@@ -54,7 +58,8 @@ def make_card(tmp, system, *, layout=None, data_size=DATA_SIZE, quota=True):
         raise ValueError("Invalid or overlapping SD extents")
     if not DATA_SIZE <= data_size <= 4096 * MIB or data_size % MIB:
         raise ValueError("Expected 32 to 4096 whole MiB of external data")
-    capacity = 1 << (layout.data + data_size + MIB - 1).bit_length()
+    meta_start = layout.data + data_size
+    capacity = 1 << (meta_start + (META_SIZE if metadata else 0) + MIB - 1).bit_length()
     card = Path(tmp) / "sd.raw"
     with card.open("xb") as out:
         out.truncate(capacity)
@@ -62,6 +67,8 @@ def make_card(tmp, system, *, layout=None, data_size=DATA_SIZE, quota=True):
     extents = [("boot", layout.boot, layout.boot_size),
                ("system", layout.system, layout.system_size),
                ("mid4x10-data", layout.data, data_size)]
+    if metadata:
+        extents.append(("mid4x10-meta", meta_start, META_SIZE))
     spec = "label: gpt\nunit: sectors\n\n" + "".join(
         f"start={start // SECTOR},size={length // SECTOR},name={name}\n"
         for name, start, length in extents)
@@ -89,6 +96,13 @@ def make_card(tmp, system, *, layout=None, data_size=DATA_SIZE, quota=True):
         with card.open("r+b") as out, raw.open("rb") as source:
             out.seek(layout.data)
             copy_sparse(source, out, data_size)
+        if metadata:
+            meta = Path(scratch) / "meta.raw"
+            subprocess.run(["mkfs.ext4", "-q", "-b", "4096", "-L", "mid4x10-meta",
+                            "-E", "root_owner=0:0", meta, str(META_SIZE // 4096)], check=True)
+            with card.open("r+b") as out, meta.open("rb") as source:
+                out.seek(meta_start)
+                copy_sparse(source, out, META_SIZE)
     subprocess.run(["sfdisk", "--verify", card], check=True, stdout=subprocess.PIPE)
     return card, str(UUID(table["partitions"][0]["uuid"]))
 

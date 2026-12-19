@@ -1,4 +1,5 @@
 """Protect external-only storage routing and GPT first-stage discovery."""
+import json
 import os
 from pathlib import Path
 import shutil
@@ -181,6 +182,29 @@ class SdCardTest(unittest.TestCase):
                           b"/data", b"ext4", b"noatime,nosuid,nodev", b"wait,latemount,quota"])
         with self.assertRaisesRegex(ValueError, "GPT SD"):
             system_disk.verify(b"mmcblk0: p1 p2 p3\n/dev/block/vda", sd=True)
+
+    @unittest.skipUnless(shutil.which("sfdisk"), "requires sfdisk")
+    def test_external_metadata(self):
+        parts = dict(files(system_disk.first_stage(b"init", sd=True, metadata=True)))
+        self.assertIn(b"/dev/block/by-name/mid4x10-meta /metadata ext4 noatime,nosuid,nodev wait,first_stage_mount\n",
+                      parts["fstab.mid4x10"])
+        self.assertEqual(parts["fstab.mid4x10"], sd_card.PRODUCT_FSTAB)
+        with self.assertRaises(ValueError):
+            system_disk.first_stage(b"init", metadata=True)
+        with tempfile.TemporaryDirectory() as tmp:
+            source = Path(tmp) / "system.raw"
+            source.write_bytes(bytes(4096))
+            card, _ = sd_card.make_card(tmp, source, metadata=True)
+            parts = json.loads(subprocess.check_output(["sfdisk", "--json", card]))["partitiontable"]["partitions"]
+            self.assertEqual([p["name"] for p in parts], ["boot", "system", "mid4x10-data", "mid4x10-meta"])
+            data, meta = parts[2:]
+            self.assertEqual(meta["start"], data["start"] + data["size"])
+            self.assertEqual(meta["size"] * 512, 64 << 20)
+            with card.open("rb") as stream:
+                stream.seek(meta["start"] * 512 + 1024)
+                superblock = stream.read(1024)
+            self.assertEqual(superblock[56:58], b"\x53\xef")
+            self.assertEqual(superblock[120:136].rstrip(b"\0"), b"mid4x10-meta")
 
     @unittest.skipUnless(shutil.which("sfdisk"), "requires sfdisk")
     def test_geometry_and_copy(self):

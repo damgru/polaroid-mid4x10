@@ -1472,10 +1472,40 @@ restored and APEXd activated at about 110 guest seconds without CAPEX
 decompression. The user-zero initialization and art_boot processes then
 exited with status 0. These timings depend on emulation and host load.
 
-The external test layout still lacks persistent /metadata. APEXd failed
-to record mount_before_data before reporting activation. Persistence,
-updates, framework startup and the complete rebuilt image require their
-own checks. The experiment used synthetic data on the VM security profile.
+### External metadata and repeat boot
+
+The earlier three-partition guest could activate APEX but failed to save
+/metadata/apex/config/mount_before_data. The board now requests a
+/metadata mount point and a separate external ext4 partition named
+mid4x10-meta. The full-image runner's --metadata flag appends 64 MiB
+after mid4x10-data on a newly created virtual card. Existing boot,
+system and data offsets stay fixed. No formatting flag is present in
+the Android fstab. Use the rebuilt product and matching first-stage
+fstab together. Keep the three-partition layout for standalone SD
+probes and older bootstrap images. Never append partitions to a live
+card or to the tablet's eMMC with this test.
+
+A private diagnostic VM image included the mount point, matching fstab
+and an init reboot action just after exec_start art_boot. Two independent
+QEMU invocations used the same temporary writable card, retaining the
+first guest's changes. The standard image_boot.py run discards its
+snapshot and does not request that reboot. With a saved console from
+each diagnostic invocation, run the focused check below.
+
+```sh
+python3 -B polaroid/check_metadata_boot.py "$FIRST_LOG" "$SECOND_LOG"
+```
+
+Android mounted mmcblk0p4 before switching root. On both boots the
+platform aconfig initializer and art_boot exited successfully, APEXd
+activated and init unmounted metadata. On the second boot aconfig reused
+the system, system_ext, product and vendor stores. Read-only e2fsck
+passed on both extracted metadata snapshots. The APEX marker and
+aconfig record retained their inode generation and creation time.
+These tests used the USB kernel with known kdevtmpfs denials, so the
+independent strict console check still failed for that kernel.
+The diagnostic ramdisk lacks /avb for DSU key copying. This test does
+not verify DSU, verified boot, update rollback or a complete Android boot.
 
 ### SELinux paths with a single system partition
 
@@ -1548,8 +1578,17 @@ the userdebug VM. Never pass the physical tablet identifier to the VM.
 A follow-up boot with the new ext4 feature and VM policy on the older
 USB kernel mounted the synthetic data volume read-write with journalled
 quotas. The earlyBootEnded check passed again without the previous
-tune2fs invocation or serial property denial. The separate devtmpfs
-change still needs a full guest run.
+tune2fs invocation or serial property denial. A further run using the Android
+kernel configuration with CONFIG_DEVTMPFS disabled passed the strict
+handoff check with no logged SELinux denials through the controlled
+reboot after art_boot. The embedded kernel configuration matched the
+new --android profile. This run ended before odsign and bpfloader.
+
+In a longer diagnostic run, the older Tethering APEX still contained
+the upstream NetBpfLoad executable. On Linux 7.3.9 ARM32 it returned
+status 8, triggering reboot,bpfloader-failed. That image predates the
+network patch. Verify the rebuilt Tethering package at runtime. Also
+check dex2oat32 allocation failures before zram activation.
 
 ### APEX bootstrap on the SD kernel
 
@@ -1586,7 +1625,7 @@ export PATH="$AOSP/out-mid4x10/host/linux-x86/bin:$PATH"
 polaroid/kernel/build-sd.sh --android "$PATCHED_LINUX" "$ANDROID_SD_BUILD"
 python3 -B polaroid/image_boot.py "$ANDROID_SD_BUILD" "$PROD" \
     "$PRIVATE/MIDB147PCE51.dtb" "$PRIVATE/boot.img" "$PRIVATE/recovery.fixed" \
-    "$PRIVATE/param2.bin" "$PRIVATE/guest-console.log"
+    "$PRIVATE/param2.bin" "$PRIVATE/guest-console.log" --metadata --bootconfig
 ```
 
 By default the input is `$PROD/system.img`. Use `--image FILE` to test

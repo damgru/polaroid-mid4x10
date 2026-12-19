@@ -5,7 +5,8 @@ import tempfile
 import unittest
 from unittest.mock import patch
 
-from image_boot import STAGES, check_handoff, private_log, raw_system
+from check_metadata_boot import verify_pair
+from image_boot import STAGES, check_handoff, check_metadata, private_log, raw_system
 
 
 class ImageBootTest(unittest.TestCase):
@@ -28,6 +29,33 @@ class ImageBootTest(unittest.TestCase):
                 with self.assertRaises(ValueError):
                     raw_system(image, tmp)
             run.assert_not_called()
+
+    def test_metadata_precedes_switch_root(self):
+        log = (b"EXT4-fs (mmcblk0p4): mounted filesystem uuid r/w with ordered data mode.\n"
+               b"__mount(source=/dev/block/by-name/mid4x10-meta,target=/metadata,type=ext4)=0: Success\n"
+               b"Switching root to '/system'\nLoading SELinux policy\n")
+        check_metadata(log)
+        for bad in (log.replace(b" r/w ", b" ro "), log.replace(b"mmcblk0p4", b"mmcblk0p3"),
+                    log.replace(b"mid4x10-meta", b"metadata"), log.replace(b"=0:", b"=-1:"),
+                    log + b'Failed to create "/metadata/apex/config/mount_before_data"'):
+            with self.assertRaises(ValueError):
+                check_metadata(bad)
+
+    def test_metadata_reboot_requires_persistence(self):
+        prefix = (b"EXT4-fs (mmcblk0p4): mounted filesystem 11111111-2222-3333-4444-555555555555 r/w data\n"
+                  b"__mount(source=/dev/block/by-name/mid4x10-meta,target=/metadata,type=ext4)=0: Success\n"
+                  b"Switching root to '/system'\nLoading SELinux policy\n")
+        suffix = (b"Service 'early_system_aconfigd_platform_init' (pid 1) exited with status 0 waiting\n"
+                  b"apexd: Marking APEXd as activated\nService 'art_boot' (pid 2) exited with status 0 waiting\n"
+                  b"Umounted /dev/block/mmcblk0p4:/metadata opts rw\nReboot ending, jumping to kernel\n")
+        first = prefix + b"copy system storage files to persist and boot directories\n" + suffix
+        second = prefix + b"".join(b"reuse boot storage files for container " + name + b"\r\n"
+                                   for name in (b"system", b"system_ext", b"product", b"vendor")) + suffix
+        verify_pair(first, second)
+        for bad in (first, second.replace(b"system\r", b"other\r"), second.replace(b"1111", b"9999"),
+                    second.replace(b"status 0", b"status 1"), second.replace(b"Umounted", b"Failed")):
+            with self.assertRaises(ValueError):
+                verify_pair(first, bad)
 
     def test_private_console_is_exclusive(self):
         with tempfile.TemporaryDirectory() as directory:
