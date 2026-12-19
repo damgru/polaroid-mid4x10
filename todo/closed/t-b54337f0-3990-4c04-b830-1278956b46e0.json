@@ -1,0 +1,19 @@
+{
+  "tadu": 2,
+  "id": "t-b54337f0-3990-4c04-b830-1278956b46e0",
+  "title": "Validate the private Polaroid RTL8723BS VQ0 firmware for Linux btrtl",
+  "state": "done",
+  "category": "general",
+  "type": "task",
+  "priority": "high",
+  "created": "2026-12-19",
+  "started": "2026-12-19",
+  "assignees": [
+    "agent:codex"
+  ],
+  "closed": "2026-12-19",
+  "result": "Validate the private Polaroid RTL8723BS VQ0 firmware for Linux btrtl",
+  "evidence": [
+    "Tested private reference pair in Linux 7.3.9 btrtl under Cortex-A7 QEMU with simulated UART identity. Compared all 88 and 96 HCI fragments for ROM 0 and 1, checked 1.5 Mbaud with flow control, H4 and ACL twice, 87 tests and virtual SD coldboot. Controller execution needs physical validation."
+  ]
+}

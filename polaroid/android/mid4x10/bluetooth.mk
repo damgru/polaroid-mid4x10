@@ -12,3 +12,10 @@ PRODUCT_PRODUCT_PROPERTIES += \
     bluetooth.profile.gatt.enabled=true \
     bluetooth.profile.hid.host.enabled=true \
     bluetooth.profile.opp.enabled=true
+
+# Optional private input directory prepared by rtl_vq0.py, outside the fork.
+ifneq ($(wildcard vendor/polaroid/mid4x10/rtl_bt),)
+PRODUCT_COPY_FILES += \
+    vendor/polaroid/mid4x10/rtl_bt/rtl8723bs_VQ0_fw:$(TARGET_COPY_OUT_VENDOR)/firmware/rtl_bt/rtl8723bs_fw.bin \
+    vendor/polaroid/mid4x10/rtl_bt/rtl8723bs_VQ0_config:$(TARGET_COPY_OUT_VENDOR)/firmware/rtl_bt/rtl8723bs_config.bin
+endif

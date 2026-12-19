@@ -63,12 +63,16 @@ def run_guest(kernel, payload, memory, cmdline="rdinit=/init", *, system_disk=No
     return log
 
 
-def smoke(kernel, require_binder, payload=None, memory=1024, thumb=False, extra=(), first_stage=False, network=False):
+def smoke(kernel, require_binder, payload=None, memory=1024, thumb=False, extra=(), first_stage=False, network=False,
+          vendor_firmware=False):
     if payload is None:
         payload = build(thumb=thumb, extra=extra, first_stage=first_stage)
     if build(thumb=thumb, extra=extra, first_stage=first_stage) != payload:
         raise SystemExit("initramfs is not reproducible")
-    log = run_guest(kernel, payload, memory, network=network)
+    cmdline = "rdinit=/init"
+    if vendor_firmware:
+        cmdline += " firmware_class.path=/vendor/firmware"
+    log = run_guest(kernel, payload, memory, cmdline, network=network)
     match = re.search(rb"MIDB147PCE51: ARM init entered\n[^\n]+\n"
                       rb"MemTotal:\s+[1-9][0-9]+ kB\nMIDB147PCE51: PID1 ready\n", log)
     if not match or b"Kernel panic" in log:

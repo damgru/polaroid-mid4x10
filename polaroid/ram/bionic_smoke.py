@@ -66,6 +66,8 @@ def main():
     parser.add_argument("kernel", type=Path)
     parser.add_argument("--first-stage", action="store_true", help="check early Android mounts")
     parser.add_argument("--product", type=Path, help="use PRODUCT_OUT bootstrap binaries")
+    parser.add_argument("--vq0", type=Path, help="private stock firmware directory for VHCI")
+    parser.add_argument("--rom", type=int, choices=(0, 1), help="simulated VQ0 ROM revision")
     parser.add_argument("--bluetooth", action="store_true", help="Android H4 and Linux VHCI in QEMU")
     parser.add_argument("--network", action="store_true", help="Android network ABI and isolated QEMU DHCP")
     parser.add_argument("--radio", type=Path, help="QEMU only: load radio modules from kernel output")
@@ -82,6 +84,8 @@ def main():
     parser.add_argument("--video", type=Path, help="SD kernel build with Hantro and VISL test modules")
     parser.add_argument("--avc", type=Path, help="decode a generated frame with the AOSP libavc probe")
     args = parser.parse_args()
+    if (args.vq0 is None) != (args.rom is None) or (args.vq0 and not args.bluetooth):
+        parser.error("--vq0 and --rom must be used together with --bluetooth")
     if args.bluetooth and not (args.radio and args.first_stage and args.product):
         parser.error("--bluetooth requires --product, --first-stage and --radio")
     if args.network and not (args.product and args.first_stage):
@@ -179,7 +183,8 @@ def main():
             for src in (hal / "net_bluetooth_mgmt.cpp", bt / "hci/hci_packetizer.cc",
                         bt / "hci/h4_protocol.cc", Path(__file__).with_name("bluetooth_probe.cpp")):
                 obj = tmp / (src.stem + ".o")
-                subprocess.run([*cxx, "-I", hal, "-I", bt / "hci", "-I", args.aosp / "system/logging/liblog/include",
+                defines = [f"-DVQ0_ROM={args.rom}"] if args.vq0 and src.name == "bluetooth_probe.cpp" else []
+                subprocess.run([*cxx, *defines, "-I", hal, "-I", bt / "hci", "-I", args.aosp / "system/logging/liblog/include",
                                 "-c", src, "-o", obj], check=True)
                 sources.append(obj)
         if args.network:
@@ -228,7 +233,13 @@ def main():
                 extra.append((module.name, 0o100400, module.read_bytes()))
         if args.bluetooth:
             module = args.radio / "drivers/bluetooth/hci_vhci.ko"
-            extra.append((module.name, 0o100400, module.read_bytes()))
+            if args.vq0:
+                import rtl_vq0
+                firmware = rtl_vq0.files(args.vq0, args.rom)
+                expected_stream = next(data for path, _, data in firmware if path == "expected.bin")
+                extra.extend(firmware)
+                module = args.radio / "vhci-test/mid4x10_vhci.ko"
+            extra.append(("hci_vhci.ko", 0o100400, module.read_bytes()))
             for lib in bt_libs:
                 extra.append(("system/lib/" + lib.name, 0o100755, lib.read_bytes()))
         if args.radio:
@@ -249,10 +260,13 @@ def main():
             for module in [*modules, drm / "vkms/vkms.ko"]:
                 extra.append((module.name, 0o100400, module.read_bytes()))
         log = smoke(args.kernel, True, memory=512, thumb=True, extra=extra,
-                    first_stage=args.first_stage, network=args.network)
+                    first_stage=args.first_stage, network=args.network, vendor_firmware=bool(args.vq0))
         if b"WARNING: linker:" in log or b"linker: Warning:" in log:
             raise SystemExit(f"Linker warning: {log[-1200:]!r}")
         markers = [b"Bionic ARM child ready", b"Android child exited cleanly"]
+        if args.vq0:
+            count = len(expected_stream) // 252 + 1
+            markers.append(f"VQ0 ROM {args.rom} firmware stream matched ({count} fragments)".encode())
         if args.bluetooth:
             markers.append(b"Android HCI user channel H4 reset and ACL verified twice")
         if args.network:

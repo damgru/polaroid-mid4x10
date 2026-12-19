@@ -662,3 +662,25 @@ includes bluetooth.te. The socket test runs in the early Bionic test guest
 without the Android service manager or enforcing HAL domain. The product
 still needs a full boot with SELinux enforcing, service registration, BR/EDR
 pairing, BLE discovery, file transfer, HID input and A2DP playback tests.
+
+## Local Realtek inputs
+
+Optional for the initial build. For a private build, set VQ0_DIR to the
+backup directory containing rtl8723bs_VQ0_fw and rtl8723bs_VQ0_config.
+Use a dedicated local AOSP tree with no build in progress. Run from the
+fork root before checking the product. The staging tool refuses to write
+inside the fork or replace an existing directory.
+
+```sh
+mkdir -p "$AOSP/vendor/polaroid/mid4x10"
+python3 -B polaroid/ram/rtl_vq0.py "$VQ0_DIR" "$AOSP/vendor/polaroid/mid4x10/rtl_bt"
+python3 -B polaroid/android/check_product.py "$AOSP"
+```
+
+With this directory present the product installs the verified VQ0 pair
+under /vendor/firmware/rtl_bt as rtl8723bs_fw.bin and rtl8723bs_config.bin.
+The original firmware container includes both ROM revisions. The Linux
+driver selects one at runtime. Do not copy the VHCI test module or the
+test stream into the device image. Do not publish the private vendor
+directory or the system image containing those inputs. Physical radio
+nodes remain disabled. See the [driver test](../kernel/README.md#rtl8723bs-vq0-firmware-check).

@@ -67,7 +67,8 @@ class RadioTest(unittest.TestCase):
         with tempfile.TemporaryDirectory() as tmp:
             output = Path(tmp) / "packed.dtb"
             identity = str(uuid4())
-            board_tree(tree, output, identity)
+            _, args = board_tree(tree, output, identity)
+            self.assertIn("firmware_class.path=/vendor/firmware", args.split())
             for node in ("/radio-gpio", "/wlan-pwrseq", "/i2c@20072000", "/i2c@20072000/pmic@34",
                          "/serial@20064000", "/serial@20064000/bluetooth", "/mmc@10218000"):
                 changed = Path(tmp) / "active.dtb"

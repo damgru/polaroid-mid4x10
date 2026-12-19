@@ -650,3 +650,40 @@ controller, opens the user channel, checks rfkill release, receives the HCI
 Reset completion and an exact ACL echo through the Android H4 parser, then
 closes and checks the soft block. No physical UART, firmware, RF traffic,
 pairing or Bluetooth audio is exercised. See [Bluetooth transport](../android/README.md#bluetooth-transport).
+
+## RTL8723BS VQ0 firmware check
+
+The stock /etc/firmware includes both generic and VQ0 Realtek files. Use
+the VQ0 pair from this tablet's private backup. Keep both files and any
+derived build private. The host checks sizes and SHA-256 against the local
+stock reference. These checks identify the tested inputs, without proving
+manufacturer authenticity or the physical controller's ROM revision.
+
+Build the separate test module once per network kernel. It adapts the
+Linux VHCI test controller to identify its transport as UART, allocates
+the Realtek private data and calls the unmodified btrtl initialization,
+UART configuration parser and firmware download functions. Keep the
+resulting module out of the tablet image.
+
+```sh
+polaroid/kernel/build-vhci.sh "$NET_BUILD"
+for rom in 0 1; do
+    python3 -B polaroid/ram/bionic_smoke.py "$AOSP" "$NET_BUILD/arch/arm/boot/zImage" \
+        --product "$PROD" --first-stage --network --radio "$NET_BUILD" \
+        --bluetooth --vq0 "$VQ0_DIR" --rom "$rom" || exit 1
+done
+VQ0_DIR="$VQ0_DIR" python3 -B -m unittest discover -s polaroid -p test_vq0.py
+```
+
+QEMU checks every download fragment against the selected EPATCH payload,
+its substituted firmware version and the appended configuration. Linux
+7.3.9 selected 22,071 bytes in 88 fragments for simulated ROM 0 and
+24,087 bytes in 96 fragments for ROM 1. Both runs verified 1.5 Mbaud
+with flow control, then passed the Android HCI reset and ACL test twice.
+The synthetic peer acknowledges bytes without executing firmware. It
+does not exercise the physical H5 link, baud change or PMIC sequencing.
+
+The SD packer supplies firmware_class.path=/vendor/firmware for the
+network profile. This kernel has no firmware userspace helper. Load
+the real radio modules only after vendor is mounted. See the
+[private product setup](../android/README.md#local-realtek-inputs).

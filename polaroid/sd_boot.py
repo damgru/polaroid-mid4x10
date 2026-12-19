@@ -41,6 +41,8 @@ def board_tree(source, path, boot_uuid):
     args = prop("/chosen", "bootargs").split()
     require(set(args) == {"console=ttyGS0", "rdinit=/init", "mem=512M", "maxcpus=1",
                           "clk_ignore_unused", "pd_ignore_unused"}, "unexpected SD arguments")
+    if "radio-gpio" in children:
+        args.append("firmware_class.path=/vendor/firmware")
     cmdline = " ".join(args + ["androidboot.hardware=mid4x10",
                                "androidboot.boot_part_uuid=" + boot_uuid])
     subprocess.run(["fdtput", "-t", "s", path, "/chosen", "bootargs", cmdline], check=True)

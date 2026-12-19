@@ -7,6 +7,7 @@
 #include <poll.h>
 #include <signal.h>
 #include <stdio.h>
+#include <string.h>
 #include <sys/stat.h>
 #include <sys/syscall.h>
 #include <sys/sysmacros.h>
@@ -35,6 +36,32 @@ static bool node(const char* name) {
     return true;
 }
 
+#ifdef VQ0_ROM
+// Compare each HCI download fragment to an independently selected EPATCH.
+// Only the synthetic controller reads the expected bytes.
+static bool fragment(const uint8_t* cmd) {
+    static FILE* expected;
+    static unsigned index;
+    if (!expected) {
+        expected = fopen("/expected.bin", "rb");
+        CHECK(expected);
+        index = 0;
+    }
+    uint8_t block[252];
+    size_t size = fread(block, 1, sizeof(block), expected);
+    bool last = size < sizeof(block);
+    CHECK(!ferror(expected) && cmd[3] == size + 1);
+    CHECK(cmd[4] == (index | (last ? 0x80 : 0)) && !memcmp(block, cmd + 5, size));
+    ++index;
+    if (last) {
+        fclose(expected);
+        expected = nullptr;
+        dprintf(1, "MIDB147PCE51: VQ0 ROM %d firmware stream matched (%u fragments)\n", VQ0_ROM, index);
+    }
+    return true;
+}
+#endif
+
 // Only the commands needed to initialise a simple BR/EDR controller.
 static bool respond(int fd) {
     uint8_t cmd[260];
@@ -48,8 +75,44 @@ static bool respond(int fd) {
     CHECK(n >= 4 && cmd[0] == 1 && n == 4 + cmd[3]);
     uint8_t reply[258] = {4, 0x0e, 4, 1, cmd[1], cmd[2], 0};
     unsigned opcode = cmd[1] | cmd[2] << 8;
+#ifdef VQ0_ROM
+    static bool setup;
+#endif
     switch (opcode) {
-        case 0x1001: reply[7] = reply[10] = 1; reply[2] += 8; break; // version
+#ifdef VQ0_ROM
+        case 0xfc61: // Read controller identification registers
+            CHECK(cmd[3] == 5 && (cmd[5] == 0x38 || cmd[5] == 0xa4));
+            if (cmd[5] == 0x38) {
+                reply[7] = 0x23;
+                reply[8] = 0x87;
+                setup = true;
+            }
+            reply[2] += 2;
+            break;
+        case 0xfc6d:
+            reply[7] = VQ0_ROM;
+            reply[2]++;
+            break;
+        case 0xfc20:
+            CHECK(cmd[3] && fragment(cmd));
+            reply[7] = cmd[4];
+            reply[2]++;
+            break;
+#endif
+        case 0x1001:
+            reply[7] = reply[10] = 1;
+#ifdef VQ0_ROM
+            if (setup) {
+                reply[7] = reply[10] = 6;
+                reply[8] = 0x0b;
+                reply[11] = 0x5d;
+                reply[13] = 0x23;
+                reply[14] = 0x87;
+                setup = false;
+            }
+#endif
+            reply[2] += 8;
+            break;
         case 0x1003: reply[2] += 8; break; // features
         case 0x1005: reply[7] = 64; reply[10] = 4; reply[2] += 7; break; // ACL buffers
         case 0x1009: reply[7] = 1; reply[12] = 2; reply[2] += 6; break; // synthetic address

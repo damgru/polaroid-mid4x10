@@ -5,6 +5,7 @@ import os
 from pathlib import Path
 import shlex
 import subprocess
+import sys
 
 EXPECTED = {
     "TARGET_PRODUCT": "polaroid_mid4x10",
@@ -74,6 +75,11 @@ def main():
     parser.add_argument("aosp", type=Path)
     root = parser.parse_args().aosp.resolve()
     board = Path(__file__).with_name("mid4x10")
+    rtl = root / "vendor/polaroid/mid4x10/rtl_bt"
+    if rtl.exists():
+        sys.path.insert(0, str(board.resolve().parents[1] / "ram"))
+        import rtl_vq0
+        rtl_vq0.pair(rtl)
     for src in (*board.glob("*.mk"), board / "fstab.mid4x10", board / "mid4x10-storage.rc",
                 board / "fstab.mid4x10.zram", board / "mid4x10-zram.rc",
                 board / "ueventd.rc", board / "sepolicy/vendor/bluetooth.te",
