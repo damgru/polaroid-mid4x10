@@ -3,7 +3,7 @@
 **Stan na 19 grudnia 2026 · Android 17 zakończył pierwszą konfigurację w emulatorze ARM, ale pulpit jeszcze się nie wyświetla. Na tablecie działa fabryczny Android 5.1.1.**
 
 Pracujemy nad portem AOSP 17 (API 37) dla Rockchipa RK3126, ARMv7, 1 GB RAM i ekranu 1024×600.
-Powstał próbny obraz systemu o rozmiarze 2 GiB. W tej kompilacji brakuje poprawnych etykiet SELinux dla grafiki. Obraz nie jest gotowy do instalacji.
+Próbny obraz dla tabletu (2 GiB) przeszedł kontrolę systemu plików, składników Androida i poprawionych etykiet SELinux dla grafiki. Instalację nadal blokują brak sprawdzonego magazynu kluczy i ryzyko utraty systemu przy awarii pamięci eMMC.
 
 <!-- Przy każdym nowym wyniku testu portu aktualizuj datę, etap i właściwy wiersz.
      Odróżniaj QEMU, system fabryczny i Androida 17 na urządzeniu. -->
@@ -27,7 +27,7 @@ Każdy wynik dotyczy środowiska wskazanego w tabeli. **Żadna funkcja Androida 
 | --- | --- | --- |
 | Podstawy Androida 17 | 🟢 Działa w QEMU | ARM32, Binder, ART z JIT, montowanie APEX i start usług przy włączonym SELinux. |
 | Pamięć i pliki | 🟢 Działa w QEMU | Wirtualna microSD, trwałe dane po restarcie, SQLite, FUSE, limity dysku i zRAM. W dwóch próbach po wyłączeniu TRIM w emulatorze czas startu usługi blokady ekranu spadł z 256 do 5,8 s. |
-| Grafika i pulpit | 🟡 Częściowo | Po poprawce dostępu do katalogu podświetlenia test potwierdził zmieniające się klatki 1024×600 w QEMU bez odmów SELinux do tego momentu. Renderowanie jest programowe. Przy starcie aplikacji SELinux zablokował dostęp do `card0`. Import bufora nie powiódł się. Osobny test jądra potwierdził odczyt i zapis bufora przez `renderD128`. |
+| Grafika i pulpit | 🟡 Częściowo | Po poprawce dostępu do katalogu podświetlenia test potwierdził zmieniające się klatki 1024×600 w QEMU bez odmów SELinux do tego momentu. Renderowanie jest programowe. Przy starcie aplikacji SELinux zablokował dostęp do `card0`. Import bufora nie powiódł się. Osobny test wirtualnego sterownika potwierdził odczyt i zapis wszystkich 2 457 600 bajtów bufora przez `renderD128`. |
 | Głośniki, słuchawki i mikrofon | 🟡 Częściowo | AudioFlinger inicjalizuje wyjście 44,1 kHz i wejście mikrofonu. Po pierwszym błędzie AAudio w kolejnej próbie AudioTrack przyjął 44 100 ramek stereo. Odbiornik ALSA zakończył odczyt za wcześnie, by potwierdzić sygnał. |
 | Wi-Fi i Bluetooth | 🟡 Częściowo | W QEMU Android zarejestrował usługę Wi-Fi i uruchomił `nl80211`. W osobnym teście klient dostał adres przez DHCP i wymienił pakiety UDP z wirtualnym punktem dostępowym. Kontroler Bluetooth działa w osobnej symulacji. W pełnym rozruchu emulatora proces Bluetooth ulega awarii z powodu braku usługi HCI. Do sprawdzenia pozostają Internet przez Wi-Fi i parowanie na tablecie. |
 | Ekran i dotyk | 🟡 Częściowo | W osobnym teście zweryfikowano wszystkie 614 400 pikseli i symulację dotyku. Panel i kontroler dotyku na nowym jądrze czekają na próbę. |

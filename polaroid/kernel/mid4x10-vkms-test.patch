@@ -67,3 +67,8 @@
 @@ -663,0 +682,2 @@
 +	if (crtc_state->sampled && !out->composer_enabled)
 +		return;
+--- a/drivers/gpu/drm/vkms/vkms_drv.c
++++ b/drivers/gpu/drm/vkms/vkms_drv.c
+@@ -94 +94 @@
+-	.driver_features	= DRIVER_MODESET | DRIVER_ATOMIC | DRIVER_GEM,
++	.driver_features	= DRIVER_MODESET | DRIVER_ATOMIC | DRIVER_GEM | DRIVER_RENDER,

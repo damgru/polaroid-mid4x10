@@ -87,6 +87,7 @@ def main():
     parser.add_argument("--camera", action="store_true", help="test GC0329 V4L2 with --input")
     parser.add_argument("--power", action="store_true", help="test simulated AXP192 supplies with --input")
     parser.add_argument("--touch", type=Path, help="QEMU only: verified private Silead table")
+    parser.add_argument("--vkms-prime", action="store_true", help="QEMU only: built-in VKMS render node and DMA-BUF")
     parser.add_argument("--display", type=Path, help="QEMU only: VKMS with Polaroid display build")
     parser.add_argument("--dma-heap", action="store_true", help="use SD graphics build and PRIME buffers")
     parser.add_argument("--mesa", type=Path, help="staged Mesa vendor/lib directory")
@@ -135,6 +136,8 @@ def main():
         parser.error("--minigbm requires --dma-heap and --mesa")
     if args.mesa and (args.radio or not args.first_stage or not args.product):
         parser.error("--mesa requires --product and --first-stage without radio probes")
+    if args.vkms_prime and (not args.first_stage or args.display):
+        parser.error("--vkms-prime requires --first-stage without --display")
     if args.dma_heap and not args.display:
         parser.error("--dma-heap requires --display")
     if args.display and (args.radio or not args.first_stage):
@@ -177,13 +180,16 @@ def main():
         sources.extend(["-DSENSOR_TEST", probe])
     if args.apex and not (args.product and args.first_stage):
         parser.error("--apex requires --first-stage and --product")
-    if args.apex or args.usb or args.input or args.radio or args.display or args.mesa or args.video or args.audio or args.network:
+    if any((args.apex, args.usb, args.input, args.radio, args.display, args.vkms_prime,
+            args.mesa, args.video, args.audio, args.network)):
         if not args.product:
             parser.error("module tests require --product")
         libc = args.aosp / "bionic/libc"
         headers = ["-nostdlibinc", "-isystem", libc / "include", "-isystem", libc / "kernel/uapi",
                    "-isystem", libc / "kernel/uapi/asm-arm", "-isystem", libc / "kernel/android/uapi"]
         sources.extend(headers)
+    if args.vkms_prime:
+        sources.extend(["-DVKMS_PRIME_TEST", Path(__file__).with_name("vkms_prime.c")])
     if args.input:
         sources.extend(["-DINPUT_TEST", Path(__file__).with_name("input_probe.c"),
                         '-DLADDER="' + ladder(args.input / "rk3126-midb147pce51-sd.dtb") + '"'])
@@ -384,6 +390,10 @@ def main():
         if b"WARNING: linker:" in log or b"linker: Warning:" in log:
             raise SystemExit(f"Linker warning: {log[-1200:]!r}")
         markers = [b"Bionic ARM child ready", b"Android child exited cleanly"]
+        if args.vkms_prime:
+            markers.extend([b"/dev/dri/card0 226:0 vkms PRIME import/export",
+                            b"/dev/dri/renderD128 226:128 vkms PRIME import/export",
+                            b"VKMS PRIME card0 -> renderD128 -> DMA-BUF mmap verified both ways, 2457600 bytes"])
         if args.vq0:
             count = len(expected_stream) // 252 + 1
             markers.append(f"VQ0 ROM {args.rom} firmware stream matched ({count} fragments)".encode())
@@ -470,7 +480,7 @@ def main():
         if args.apex:
             markers.append(b"Runtime APEX dm-verity ext4 and LZ4 EROFS verified")
         if any((args.apex, args.usb, args.input, args.radio_gpio, args.touch, args.display, args.video,
-                args.audio, args.network, args.bluetooth)):
+                args.audio, args.network, args.bluetooth, args.vkms_prime)):
             if b"WARNING: CPU:" in log or b"BUG:" in log:
                 raise SystemExit(f"Kernel fault: {log[-1500:]!r}")
         for marker in markers:

@@ -71,6 +71,11 @@ void _start(void)
     if (!mesa_ready())
         _exit(5);
 #endif
+#ifdef VKMS_PRIME_TEST
+    extern int vkms_prime_ready(void);
+    if (!vkms_prime_ready())
+        _exit(15);
+#endif
 #ifdef DISPLAY_TEST
     extern int display_ready(void);
     if (!display_ready())

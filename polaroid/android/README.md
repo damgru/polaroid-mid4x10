@@ -1873,6 +1873,13 @@ When staging files over an existing build, avoid preserving older source
 timestamps on changed policy inputs. Check the installed rules in the
 image even after the build passes all APEX policy tests.
 
+Rebuilding the same 19f06e4 input after refreshing the private staging
+timestamps regenerated vendor_file_contexts and system.img. The expanded
+2 GiB filesystem passed e2fsck, the full board audit with all 19 copied
+files, the tablet variant check and the uncompressed APEX inventory.
+The installed graphics labels passed. This snapshot predates the IPower
+queue rules. Hardware KeyMint, Gatekeeper and actual boot remain unverified.
+
 ### ARM32 first boot without CAPEX expansion
 
 Both product configurations now request ordinary signed APEX packages

@@ -49,7 +49,8 @@ fi
 if $vm; then
     git -C "$src" apply --reverse --check --unidiff-zero "$here/mid4x10-vkms-test.patch" ||
         { echo "Use a separate Linux export with mid4x10-vkms-test.patch applied" >&2; exit 1; }
-elif grep -Fqs "MID4X10 VKMS" "$src/drivers/gpu/drm/vkms/vkms_composer.c"; then
+elif grep -Fqs "MID4X10 VKMS" "$src/drivers/gpu/drm/vkms/vkms_composer.c" ||
+     grep -Fqs DRIVER_RENDER "$src/drivers/gpu/drm/vkms/vkms_drv.c"; then
     echo "The instrumented VKMS source is for --android-vm only" >&2
     exit 1
 fi
