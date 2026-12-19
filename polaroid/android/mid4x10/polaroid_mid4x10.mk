@@ -2,6 +2,9 @@
 $(call inherit-product, $(SRC_TARGET_DIR)/product/go_defaults.mk)
 $(call inherit-product, $(SRC_TARGET_DIR)/product/generic_no_telephony.mk)
 
+# libvintf needs a device root before it will read the installed HAL fragments.
+DEVICE_MANIFEST_FILE += device/polaroid/mid4x10/manifest.xml
+
 PRODUCT_NAME := polaroid_mid4x10
 PRODUCT_DEVICE := mid4x10
 PRODUCT_MANUFACTURER := Polaroid

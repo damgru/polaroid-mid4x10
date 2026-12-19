@@ -43,6 +43,8 @@ GRAPHICS = {
 BOARD = "device/polaroid/mid4x10"
 PRIVATE = "vendor/polaroid/mid4x10"
 BOARD_FLAGS = {
+    "DEVICE_MANIFEST_FILE": BOARD + "/manifest.xml",
+    "BOARD_SEPOLICY_VERS": "202604",
     "BOARD_WPA_SUPPLICANT_DRIVER": "NL80211",
     "WIFI_HIDL_UNIFIED_SUPPLICANT_SERVICE_RC_ENTRY": "false",
     "BOARD_VENDOR_SEPOLICY_DIRS": BOARD + "/sepolicy/vendor",
@@ -159,7 +161,7 @@ def main():
                 board / "fstab.mid4x10.zram", board / "mid4x10-zram.rc",
                 board / "ueventd.rc", board / "sepolicy/vendor/bluetooth.te", board / "sepolicy/vendor/firmware.te",
                 board / "mid4x10-wifi.rc", board / "wpa_supplicant.conf", board / "mid4x10-usb.rc",
-                board / "audio_policy_configuration.xml", board / "sepolicy/vendor/file_contexts"):
+                board / "manifest.xml", board / "audio_policy_configuration.xml", board / "sepolicy/vendor/file_contexts"):
         dest = root / "device/polaroid/mid4x10" / src.relative_to(board)
         if not dest.is_file() or dest.read_bytes() != src.read_bytes():
             raise SystemExit(f"Missing or different product file: {dest}")

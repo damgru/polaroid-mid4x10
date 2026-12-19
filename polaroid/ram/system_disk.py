@@ -1,6 +1,7 @@
 #!/usr/bin/env python3
 """Exercise Android first-stage mount and switch_root on a temporary virtio disk or GPT SD card."""
 import argparse
+import os
 from pathlib import Path
 import re
 import stat
@@ -474,9 +475,16 @@ def enable_sensor_hal(root, product, sensors, stream):
             "/devices/platform/2005a000.i2c/i2c-2/2-003d/", "/devices/i2c-0/0-003d/"))
         (vendor / "etc/ueventd.rc").chmod(0o644)
     (system / "etc/vintf").mkdir()
-    # Minimal VINTF roots. The actual board fragment must supply the declaration.
-    (vendor / "etc/vintf/manifest.xml").write_text(
-        '<manifest version="1.0" type="device" target-level="202604" />')
+    # Use the same board root and policy level as Soong. A bootstrap tree
+    # without host tools can still exercise libvintf on the source XML.
+    manifest = vendor / "etc/vintf/manifest.xml"
+    assembler = product.resolve().parents[2] / "host/linux-x86/bin/assemble_vintf"
+    if assembler.is_file():
+        subprocess.run([assembler, "-i", "manifest.xml", "-o", manifest.resolve()],
+                       cwd=sd_card.BOARD, env=dict(os.environ, BOARD_SEPOLICY_VERS="202604"), check=True)
+        print("Assembled the Polaroid device manifest with AOSP assemble_vintf")
+    else:
+        manifest.write_bytes((sd_card.BOARD / "manifest.xml").read_bytes())
     (system / "etc/vintf/manifest.xml").write_text('<manifest version="1.0" type="framework" />')
     for src, dst in (("sensors.xml", "etc/vintf/manifest/sensors.xml"), ("sensors.rc", "etc/init/sensors.rc")):
         (vendor / dst).write_bytes((board / src).read_bytes())

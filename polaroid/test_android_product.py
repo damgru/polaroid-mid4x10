@@ -55,6 +55,7 @@ class ProductTest(unittest.TestCase):
             with self.subTest(duplicate=dest), self.assertRaises(SystemExit):
                 check(data.replace(rule, f"other:{dest} {rule}"), full=True)
         for token in ("bluetooth.profile.a2dp.source.enabled=true", "NL80211", "libEGL_mid4x10",
+                      "device/polaroid/mid4x10/manifest.xml", "202604",
                       "device/polaroid/mid4x10/overlay", "device/polaroid/mid4x10/sepolicy/vendor"):
             with self.subTest(token=token), self.assertRaises(SystemExit):
                 check(data.replace(token, ""), full=True)

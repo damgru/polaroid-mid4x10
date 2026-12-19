@@ -1,0 +1,19 @@
+{
+  "tadu": 2,
+  "id": "t-a190b616-5c1d-4052-b5cc-095826a37305",
+  "title": "Install the Polaroid Android 17 device VINTF manifest and exercise it with the platform registry",
+  "state": "done",
+  "category": "general",
+  "type": "task",
+  "priority": "high",
+  "created": "2026-12-19",
+  "started": "2026-12-19",
+  "assignees": [
+    "agent:codex"
+  ],
+  "closed": "2026-12-19",
+  "result": "Install the Polaroid Android 17 device VINTF manifest and exercise it with the platform registry",
+  "evidence": [
+    "AOSP 17 --full dumpvars and assemble_vintf accepted the board root and HAL fragment set. Two ARM32 SD boots passed service lookup and FMQ. Without the root, servicemanager rejected ISensors/default and the client exited 40. Final image packaging still pending."
+  ]
+}

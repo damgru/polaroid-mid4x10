@@ -987,12 +987,41 @@ Removing the board XML from a disposable copy caused registration to
 fail and the client to exit with status 40. The old FMQ probe still
 tests simulated samples independently.
 
-The test uses minimal VINTF roots with device target level 202604,
+The test uses a minimal framework root, the product device manifest,
 the board's actual sensor fragment and a shared test library directory.
-It does not activate APEXes or generate production linker namespaces.
+The registry probe alone does not activate APEXes or generate production
+linker namespaces.
 The registry probe does not exercise IIO sampling, framework SensorService,
 physical orientation or app access. Keep the diagnostic clients and
 test-only executable labels out of the installed system.
+
+### Device manifest and service discovery
+
+Restage both polaroid_mid4x10.mk and manifest.xml together. Android
+17 libvintf loads vendor fragments only after finding a vendor manifest
+(system/libvintf/VintfObject.cpp, fetchDeviceHalManifest). The product
+sets DEVICE_MANIFEST_FILE so build/make/core/main.mk requests
+vendor_manifest.xml under system/vendor/etc/vintf. Service declarations
+stay in their modules. The root sets target level 202604 for this port.
+
+Run the full product check above, then after building the host tool run
+
+```sh
+VINTF_PRODUCT="$PROD" python3 -B -m unittest discover -s polaroid -p test_vintf.py
+```
+
+This uses an in-tree OUT_DIR. It invokes AOSP assemble_vintf on the
+source fragments for Sensors, Health, audio, Bluetooth, supplicant,
+mapper, allocator and composer. It checks declarations only. Installation
+in the final image, APEX activation and framework compatibility still
+require separate verification.
+
+The SD sensor test uses the host assembler when present, with the
+product policy version 202604. Earlier bootstrap builds without the
+tool use the source manifest. Two ARM32 boots with the assembled root
+passed registry lookup and FMQ streaming. Omitting only the vendor root
+in a disposable image left sensors.xml in place but made both client and
+server lookups fail. The client exited with status 40.
 
 ### Sampling through the registered Android HAL in QEMU
 
