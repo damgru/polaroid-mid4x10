@@ -24,6 +24,8 @@ mkdir -p "$AOSP/device/polaroid"
 mkdir "$AOSP/device/polaroid/mid4x10" &&
     cp -R polaroid/android/mid4x10/. "$AOSP/device/polaroid/mid4x10/"
 # Apply once in the dedicated Android 17 checkout.
+git -C "$AOSP/system/apex" apply --check "$PWD/polaroid/android/mid4x10-apex.patch" &&
+    git -C "$AOSP/system/apex" apply "$PWD/polaroid/android/mid4x10-apex.patch"
 git -C "$AOSP/hardware/interfaces" apply --check "$PWD/polaroid/android/mid4x10-wired.patch" &&
     git -C "$AOSP/hardware/interfaces" apply "$PWD/polaroid/android/mid4x10-wired.patch"
 NET="$AOSP/packages/modules/Connectivity"
@@ -40,7 +42,7 @@ lunch polaroid_mid4x10-aosp_current-userdebug
 ```
 
 The check compares staged makefiles, audio policy, storage, swap and device
-contexts plus Wi-Fi and sensor configuration with the fork, checks both patches and asks Soong for the expanded
+contexts plus Wi-Fi and sensor configuration with the fork, checks all three patches and asks Soong for the expanded
 variables including the audio APEX and effects configuration. It requires API 37, ARM32, Cortex-A7, ARMv7-A NEON,
 32-bit Zygote, low RAM, mdpi and the static partition layout. It does
 not verify the native toolchain, binaries or boot behavior.
@@ -1442,6 +1444,24 @@ expanded filesystem fits the system slot exactly. The staged 27 CAPEX
 packages require 290381824 bytes just for decompressed APEX files. This
 build predates the board modules and lacks the second-stage fstab and
 device manifest. Keep it separate from integrated builds.
+
+### APEX bootstrap on the SD kernel
+
+On Linux 7.3 with CONFIG_BLK_DEV_WRITE_MOUNTED unset, holding a writable
+block descriptor can prevent a filesystem mount even when the payload
+itself is read-only. The Android 17 loop helper kept an O_RDWR descriptor
+open and all four bootstrap mounts failed with EBUSY. The product patch
+uses O_RDONLY for the loop block node on ro.hardware=mid4x10. It keeps
+the loop control node and the standard APEX verification code unchanged.
+Other hardware retains the AOSP open mode.
+
+The unmodified bootstrap image reached apexd and rebooted. In a separate
+private copy with only the rebuilt ARM32 apexd replaced, its original file
+label and permissions preserved, the same kernel activated runtime, i18n,
+tzdata and virt. apexd-bootstrap exited with status zero and vold started.
+The bootstrap lacked the board fstab, leaving /data read-only. keystore2
+then aborted repeatedly and init requested reboot. Passing this comparison
+only establishes early APEX activation.
 
 ### Observe an existing Android system image on virtual SD
 

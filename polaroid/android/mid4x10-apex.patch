@@ -1,0 +1,13 @@
+--- a/apexd/apexd_loop.cpp
++++ b/apexd/apexd_loop.cpp
+@@ -534,5 +534,9 @@
+   }
+   for (size_t i = 0; i != attempts; ++i) {
+-    unique_fd sysfs_fd(open(device.c_str(), O_RDWR | O_CLOEXEC));
++    // MID4x10 mounts read-only APEX payloads with mounted block writes restricted.
++    // Holding a writable loop fd across mount would return EBUSY on Linux 7.3.
++    const int mode = android::base::GetProperty("ro.hardware", "") == "mid4x10"
++                         ? O_RDONLY : O_RDWR;
++    unique_fd sysfs_fd(open(device.c_str(), mode | O_CLOEXEC));
+     if (sysfs_fd.get() != -1) {
+       return EmptyLoopDevice{std::move(sysfs_fd), std::move(device)};

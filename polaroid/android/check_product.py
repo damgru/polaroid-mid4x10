@@ -182,6 +182,9 @@ def main():
     subprocess.run(["git", "apply", "--reverse", "--check",
                     Path(__file__).resolve().with_name("mid4x10-wired.patch")],
                    cwd=root / "hardware/interfaces", check=True)
+    subprocess.run(["git", "apply", "--reverse", "--check",
+                    Path(__file__).resolve().with_name("mid4x10-apex.patch")],
+                   cwd=root / "system/apex", check=True)
     connectivity = root / "packages/modules/Connectivity"
     header = board.parent / "Mid4x10Network.h"
     staged = connectivity / "bpf/loader" / header.name
