@@ -40,11 +40,58 @@ GRAPHICS = {
 }
 
 
-def check(output, *, graphics=False):
+BOARD = "device/polaroid/mid4x10"
+PRIVATE = "vendor/polaroid/mid4x10"
+BOARD_FLAGS = {
+    "BOARD_WPA_SUPPLICANT_DRIVER": "NL80211",
+    "WIFI_HIDL_UNIFIED_SUPPLICANT_SERVICE_RC_ENTRY": "false",
+    "BOARD_VENDOR_SEPOLICY_DIRS": BOARD + "/sepolicy/vendor",
+    "DEVICE_PACKAGE_OVERLAYS": BOARD + "/overlay",
+}
+INSTALL = {
+    **{f"system/etc/{path}": f"{BOARD}/{Path(path).name}" for path in
+       ("fstab.mid4x10", "fstab.mid4x10.zram", "init/mid4x10-storage.rc",
+        "init/mid4x10-zram.rc", "init/mid4x10-usb.rc")},
+    **{f"system/vendor/etc/{path}": f"{BOARD}/{Path(path).name}" for path in
+       ("audio_policy_configuration.xml", "init/mid4x10-wifi.rc", "wifi/wpa_supplicant.conf", "ueventd.rc")},
+    **{f"system/vendor/etc/{name}": f"frameworks/av/services/audiopolicy/config/{name}" for name in
+       ("audio_policy_volumes.xml", "default_volume_tables.xml")},
+    **{f"system/vendor/etc/permissions/android.hardware.{feature}.xml":
+       f"frameworks/native/data/etc/android.hardware.{feature}.xml" for feature in
+       ("wifi", "bluetooth", "bluetooth_le", "sensor.accelerometer")},
+    **{f"system/vendor/firmware/{path}": f"{PRIVATE}/{path}" for path in
+       ("silead/midb147pce51.fw", "rtlwifi/rtl8723bs_nic.bin")},
+    **{f"system/vendor/firmware/rtl_bt/rtl8723bs_{part}.bin": f"{PRIVATE}/rtl_bt/rtl8723bs_VQ0_{part}"
+       for part in ("fw", "config")},
+}
+
+
+def check_install(values):
+    for key, expected in BOARD_FLAGS.items():
+        if values.get(key) != expected:
+            raise SystemExit(f"Unexpected {key}: {values.get(key)}")
+    copies = {}
+    for entry in values.get("PRODUCT_COPY_FILES", "").split():
+        source, destination, *_ = entry.split(":")
+        copies.setdefault(destination, set()).add(source)
+    for destination, source in INSTALL.items():
+        if copies.get(destination) != {source}:
+            raise SystemExit(f"Missing or conflicting install rule for {destination}")
+    props = values.get("PRODUCT_PRODUCT_PROPERTIES", "").split()
+    for profile in ("a2dp.source", "avrcp.target", "gatt", "hid.host", "opp"):
+        key = f"bluetooth.profile.{profile}.enabled"
+        if {p.split("=", 1)[1] for p in props if p.startswith(key + "=")} != {"true"}:
+            raise SystemExit(f"Expected {key}=true")
+
+
+FULL_VARS = (*BOARD_FLAGS, "PRODUCT_COPY_FILES", "PRODUCT_PRODUCT_PROPERTIES")
+
+
+def check(output, *, graphics=False, full=False):
     values = {}
     for line in output.splitlines():
         key, sep, value = line.partition("=")
-        if sep and key in (*EXPECTED, "PRODUCT_PACKAGES", "PRODUCT_VENDOR_PROPERTIES", "PRODUCT_USE_DYNAMIC_PARTITIONS"):
+        if sep and key in (*EXPECTED, *FULL_VARS, "PRODUCT_PACKAGES", "PRODUCT_VENDOR_PROPERTIES", "PRODUCT_USE_DYNAMIC_PARTITIONS"):
             values[key] = " ".join(shlex.split(value))
     for key, expected in EXPECTED.items():
         if values.get(key) != expected:
@@ -64,7 +111,9 @@ def check(output, *, graphics=False):
         raise SystemExit("Missing AOSP Health AIDL service or power supply filter")
     if not SENSORS <= packages or "com.android.hardware.sensors" in packages:
         raise SystemExit("Expected the board accelerometer service without the example sensors APEX")
-    if graphics:
+    if full:
+        check_install(values)
+    if graphics or full:
         required.update({"ro.hardware.egl": "mid4x10", "ro.hardware.gralloc": "minigbm",
                          "ro.opengles.version": "131072"})
         missing = GRAPHICS.difference(values.get("PRODUCT_PACKAGES", "").split())
@@ -91,7 +140,9 @@ def check_touch(root):
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("aosp", type=Path)
-    root = parser.parse_args().aosp.resolve()
+    parser.add_argument("--full", action="store_true", help="require Mesa, firmware and all device copy rules")
+    args = parser.parse_args()
+    root = args.aosp.resolve()
     board = Path(__file__).with_name("mid4x10")
     check_touch(root)
     wifi = root / "vendor/polaroid/mid4x10/rtlwifi"
@@ -115,6 +166,17 @@ def main():
     variables = [*EXPECTED, "PRODUCT_VENDOR_PROPERTIES", "PRODUCT_USE_DYNAMIC_PARTITIONS"]
     graphics = (root / "device/polaroid/mid4x10/mesa/mesa.mk").is_file()
     variables.append("PRODUCT_PACKAGES")
+    if args.full:
+        from ram.mesa_files import DRIVERS, dependencies
+        mesa = root / BOARD / "mesa"
+        if not graphics or not (mesa / "Android.bp").is_file():
+            raise SystemExit("Missing private Mesa package")
+        for driver in DRIVERS:
+            dependencies(mesa / driver)
+        for source in INSTALL.values():
+            if not (root / source).is_file():
+                raise SystemExit(f"Missing install source: {source}")
+        variables.extend(FULL_VARS)
     subprocess.run(["git", "apply", "--reverse", "--check",
                     Path(__file__).resolve().with_name("mid4x10-wired.patch")],
                    cwd=root / "hardware/interfaces", check=True)
@@ -131,7 +193,9 @@ def main():
     output = subprocess.check_output(
         ["build/soong/soong_ui.bash", "--dumpvars-mode", "--vars=" + " ".join(variables)],
         cwd=root, env=env, text=True)
-    check(output, graphics=graphics)
+    check(output, graphics=graphics, full=args.full)
+    if args.full:
+        print(f"Checked ARM32 Mesa, Bluetooth profiles and {len(INSTALL)} board file destinations")
     print("AOSP 17 API 37: Cortex-A7 ARMv7 NEON, 32-bit Zygote, low RAM, 160 dpi, 2 GiB system")
 
 

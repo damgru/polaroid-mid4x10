@@ -1,6 +1,8 @@
 import unittest
 
-from android.check_product import AUDIO, EXPECTED, GRAPHICS, HEALTH, NETWORK, SENSORS, check
+from android.check_product import (
+    AUDIO, BOARD_FLAGS, EXPECTED, GRAPHICS, HEALTH, INSTALL, NETWORK, SENSORS, check,
+)
 
 
 class ProductTest(unittest.TestCase):
@@ -34,6 +36,28 @@ class ProductTest(unittest.TestCase):
                       "ro.opengles.version=131072"):
             with self.subTest(token=token), self.assertRaises(SystemExit):
                 check(data.replace(token, ""), graphics=True)
+
+    def test_full_product_rejects_missing_or_shadowed_board_files(self):
+        values = dict(self.values, **BOARD_FLAGS)
+        values["PRODUCT_PACKAGES"] += " " + " ".join(GRAPHICS)
+        values["PRODUCT_VENDOR_PROPERTIES"] += (
+            " ro.hardware.egl=mid4x10 ro.hardware.gralloc=minigbm ro.opengles.version=131072")
+        values["PRODUCT_COPY_FILES"] = " ".join(f"{src}:{dest}" for dest, src in INSTALL.items())
+        values["PRODUCT_PRODUCT_PROPERTIES"] = " ".join(
+            f"bluetooth.profile.{profile}.enabled=true" for profile in
+            ("a2dp.source", "avrcp.target", "gatt", "hid.host", "opp"))
+        data = "\n".join(f"{key}='{value}'" for key, value in values.items())
+        check(data, full=True)
+        for dest, src in INSTALL.items():
+            rule = f"{src}:{dest}"
+            with self.subTest(dest=dest), self.assertRaises(SystemExit):
+                check(data.replace(rule, ""), full=True)
+            with self.subTest(duplicate=dest), self.assertRaises(SystemExit):
+                check(data.replace(rule, f"other:{dest} {rule}"), full=True)
+        for token in ("bluetooth.profile.a2dp.source.enabled=true", "NL80211", "libEGL_mid4x10",
+                      "device/polaroid/mid4x10/overlay", "device/polaroid/mid4x10/sepolicy/vendor"):
+            with self.subTest(token=token), self.assertRaises(SystemExit):
+                check(data.replace(token, ""), full=True)
 
     def test_wrong_release_arch_or_layout(self):
         for key, value in (("PLATFORM_VERSION", "16"), ("TARGET_ARCH", "arm64"),

@@ -45,6 +45,30 @@ variables including the audio APEX and effects configuration. It requires API 37
 32-bit Zygote, low RAM, mdpi and the static partition layout. It does
 not verify the native toolchain, binaries or boot behavior.
 
+### Verify the integrated board configuration
+
+After staging the private Mesa package, Silead table, Wi-Fi NIC firmware
+and Bluetooth VQ0 pair as described below, run from the fork root before
+building the integrated product.
+
+```sh
+python3 -B polaroid/android/check_product.py "$AOSP" --full
+```
+
+This mode requires the four ARM32 Mesa libraries and their product
+modules. It checks all 19 board copy destinations in the actual Soong
+dump, including the Linux firmware filenames under system/vendor,
+and rejects competing sources for the same path. It also checks the
+Bluetooth profiles, NL80211, supplicant service selection, device overlay
+and vendor SELinux directory. The default check remains available for
+bootstrap without private inputs.
+
+Both configurations were expanded in an isolated Android 17 r1 source
+overlay with a separate output directory. Hiding the private firmware
+directory made the full check fail before the build. These checks cover
+product selection and file mapping. Image contents, HAL loading and
+real hardware behavior require separate tests.
+
 ## Build milestones
 
 First build the early userspace binaries with `m -j4 init linker toybox`.
