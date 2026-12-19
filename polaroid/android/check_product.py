@@ -96,14 +96,16 @@ def check_install(values, vm=False):
             raise SystemExit(f"Expected {key}=true")
 
 
-FULL_VARS = (*BOARD_FLAGS, "PRODUCT_COPY_FILES", "PRODUCT_PRODUCT_PROPERTIES")
+PROP_VARS = ("PRODUCT_SYSTEM_PROPERTIES", "PRODUCT_VENDOR_PROPERTIES", "PRODUCT_PRODUCT_PROPERTIES",
+             "PRODUCT_ODM_PROPERTIES", "PRODUCT_SYSTEM_EXT_PROPERTIES")
+FULL_VARS = (*BOARD_FLAGS, "PRODUCT_COPY_FILES")
 
 
 def check(output, *, graphics=False, full=False, vm=False):
     values = {}
     for line in output.splitlines():
         key, sep, value = line.partition("=")
-        if sep and key in (*EXPECTED, *FULL_VARS, "PRODUCT_PACKAGES_DEBUG", "PRODUCT_PACKAGES", "PRODUCT_VENDOR_PROPERTIES", "PRODUCT_USE_DYNAMIC_PARTITIONS"):
+        if sep and key in (*EXPECTED, *FULL_VARS, *PROP_VARS, "PRODUCT_PACKAGES_DEBUG", "PRODUCT_PACKAGES", "PRODUCT_USE_DYNAMIC_PARTITIONS"):
             values[key] = " ".join(shlex.split(value))
     for key, expected in EXPECTED.items():
         if vm and key == "TARGET_PRODUCT":
@@ -112,6 +114,10 @@ def check(output, *, graphics=False, full=False, vm=False):
             raise SystemExit(f"{key}: expected {expected}, got {values.get(key)}")
     if values.get("PRODUCT_USE_DYNAMIC_PARTITIONS") not in ("", "false"):
         raise SystemExit("Unexpected dynamic partition configuration")
+    timeouts = [(source, prop) for source in PROP_VARS for prop in values.get(source, "").split()
+                if prop.partition("=")[0].rstrip("?") == "ro.hw_timeout_multiplier"]
+    if timeouts != ([("PRODUCT_SYSTEM_PROPERTIES", "ro.hw_timeout_multiplier=50")] if vm else []):
+        raise SystemExit("Expected ro.hw_timeout_multiplier=50 only on the VM system partition")
     properties = values.get("PRODUCT_VENDOR_PROPERTIES", "").split()
     required = {"ro.zygote": "zygote32", "ro.config.low_ram": "true"}
     missing = AUDIO.difference(values.get("PRODUCT_PACKAGES", "").split())
@@ -183,7 +189,7 @@ def main():
         dest = root / "device/polaroid/mid4x10" / src.relative_to(board)
         if not dest.is_file() or dest.read_bytes() != src.read_bytes():
             raise SystemExit(f"Missing or different product file: {dest}")
-    variables = [*EXPECTED, "PRODUCT_VENDOR_PROPERTIES", "PRODUCT_USE_DYNAMIC_PARTITIONS"]
+    variables = [*EXPECTED, *PROP_VARS, "PRODUCT_USE_DYNAMIC_PARTITIONS"]
     graphics = (root / "device/polaroid/mid4x10/mesa/mesa.mk").is_file()
     variables.extend(["PRODUCT_PACKAGES", "PRODUCT_PACKAGES_DEBUG"])
     if args.full:

@@ -1569,7 +1569,7 @@ integrated board build after staging the optional private inputs.
 
 ```sh
 python3 -B polaroid/audit_image.py "$PROD/system.img"
-python3 -B polaroid/audit_image.py "$PROD/system.img" --aosp "$AOSP" --uncompressed
+python3 -B polaroid/audit_image.py "$PROD/system.img" --aosp "$AOSP" --uncompressed --variant tablet
 ```
 
 This checks the unmounted ext4 filesystem with read-only debugfs after
@@ -1581,8 +1581,10 @@ level, HAL binaries, graphics libraries, audio APEX and seven ODM
 SELinux extended attributes. The --uncompressed check verifies the
 apexd.config.compressed_apex setting and looks for leftover CAPEX files
 in system, product, system_ext, vendor and ODM APEX directories.
-These are packaging
-checks. They do not authenticate packages or demonstrate runtime behavior.
+Use `--variant vm` instead for the disposable image below. The variant
+check looks for the two reference HAL package names across those five
+APEX directories and the timeout setting in their build.prop files.
+These are packaging checks. They do not authenticate packages or demonstrate runtime behavior.
 
 The first ARM32 AOSP 17 bootstrap image passed the base audit. Its 2 GiB
 expanded filesystem fits the system slot exactly. The staged 27 CAPEX
@@ -1683,6 +1685,16 @@ source build/envsetup.sh
 lunch polaroid_mid4x10_vm-aosp_current-userdebug
 m -j4 systemimage
 ```
+
+On an emulated Cortex-A7 under parallel builds, netd reported an
+iptables response timeout and exited during startup. The VM sets
+`ro.hw_timeout_multiplier=50` directly in system/build.prop, matching
+the non-native value in Cuttlefish's assemble_cvd/bootconfig_args.cpp.
+Android 17 IptablesRestoreController uses 50 retries at 100 ms times
+this multiplier. The nominal polling budget rises from 5 to 250 s.
+Only clients of the property adjust their waits. The host observation
+deadline and tablet defaults stay independent. Keep timing measurements
+from emulation separate from physical acceptance.
 
 The VM variant requests AOSP's software reference KeyMint and Gatekeeper
 APEXes only in its debug list. It labels the Gatekeeper shared-secret

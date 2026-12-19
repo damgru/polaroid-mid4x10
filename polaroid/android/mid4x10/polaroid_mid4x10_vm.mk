@@ -6,3 +6,6 @@ PRODUCT_MODEL := MID4X10 QEMU test
 PRODUCT_PACKAGES_DEBUG += \
     com.android.hardware.keymint.rust_nonsecure \
     com.android.hardware.gatekeeper.nonsecure
+
+# Match non-native Cuttlefish's wait budget for services such as netd.
+PRODUCT_SYSTEM_PROPERTIES += ro.hw_timeout_multiplier=50

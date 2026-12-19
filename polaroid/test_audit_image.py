@@ -5,7 +5,7 @@ import subprocess
 import tempfile
 import unittest
 
-from audit_image import BASE_BINS, BASE_FILES, BOARD, DRIVERS, HAL_BINS, INSTALL, Ext4, audit, audit_apex_storage
+from audit_image import BASE_BINS, BASE_FILES, BOARD, DRIVERS, HAL_BINS, INSTALL, Ext4, audit, audit_apex_storage, audit_variant
 from ram.sd_card import BOARD as BOARD_DIR
 
 
@@ -48,6 +48,26 @@ class ImageAuditTest(unittest.TestCase):
             subprocess.run(["debugfs", "-w", "-R", "ea_set -f label /metadata security.selinux", image],
                            cwd=self.tmp, check=True, capture_output=True)
         return Ext4(image)
+
+    def test_variant_isolation(self):
+        prop = self.put("system/build.prop", b"ro.build.version.sdk=37\n")
+        self.put("system/vendor/apex/com.android.hardware.audio.apex")
+        audit_variant(self.disk(), "tablet")
+        for name in ("gatekeeper.nonsecure", "keymint.rust_nonsecure"):
+            self.put(f"system/vendor/apex/com.android.hardware.{name}.apex")
+            with self.assertRaisesRegex(ValueError, "reference HAL"):
+                audit_variant(self.disk(), "tablet")
+        with self.assertRaisesRegex(ValueError, "timeout"):
+            audit_variant(self.disk(), "vm")
+        prop.write_bytes(b"ro.hw_timeout_multiplier=50\n")
+        audit_variant(self.disk(), "vm")
+        extra = self.put("system/product/etc/build.prop", b"ro.hw_timeout_multiplier=1\n")
+        with self.assertRaisesRegex(ValueError, "timeout"):
+            audit_variant(self.disk(), "vm")
+        extra.unlink()
+        self.put("system/product/apex/com.android.hardware.gatekeeper.nonsecure.capex")
+        with self.assertRaisesRegex(ValueError, "reference HAL"):
+            audit_variant(self.disk(), "vm")
 
     def test_base_and_board(self):
         fs = self.disk()

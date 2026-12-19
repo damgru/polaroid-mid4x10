@@ -8,7 +8,7 @@ import subprocess
 import tempfile
 import xml.etree.ElementTree as ET
 
-from android.check_product import BOARD, INSTALL
+from android.check_product import BOARD, INSTALL, VM_HAL
 from check_stock import require
 from image_boot import raw_system
 
@@ -66,6 +66,41 @@ class Ext4:
         paths = [base + ext for ext in (".apex", ".capex") if self.read("stat", base + ext)]
         require(len(paths) == 1, f"expected one APEX or CAPEX for {name}")
         self.regular(paths[0])
+
+
+def audit_variant(fs, variant):
+    """Distinguish our two userdebug products even when built into the same output path."""
+    require(variant in ("tablet", "vm"), "unknown image variant")
+    vm = variant == "vm"
+    expected = {f"/system/vendor/apex/{name}.apex" for name in VM_HAL} if vm else set()
+    found = set()
+    timeouts = []
+    for root in ("/system", "/system/product", "/system/system_ext", "/system/vendor", "/system/vendor/odm"):
+        for path in ("/build.prop", "/etc/build.prop"):
+            props = root + path
+            if props != "/system/build.prop" and not fs.read("stat", props):
+                continue
+            for line in fs.contents(props).splitlines():
+                key, sep, value = line.partition(b"=")
+                if sep and key.strip() == b"ro.hw_timeout_multiplier":
+                    timeouts.append((props, value.strip()))
+        directory = root + "/apex"
+        entries = fs.read("ls -p", directory)
+        if not entries:
+            require(root not in ("/system", "/system/vendor") and not fs.read("stat", directory),
+                    f"cannot read {directory}")
+        for line in entries.decode().splitlines():
+            if not line:
+                continue
+            fields = line.split("/")
+            require(len(fields) >= 7, f"invalid listing for {directory}")
+            if any(fields[5].startswith(name) for name in VM_HAL):
+                path = directory + "/" + fields[5]
+                fs.regular(path)
+                found.add(path)
+    require(found == expected, f"unexpected VM reference HALs for {variant}")
+    require(timeouts == ([("/system/build.prop", b"50")] if vm else []), f"unexpected timeout setting for {variant}")
+    print(f"Reference HAL inventory and timeout settings match {variant}")
 
 
 def audit_apex_storage(fs):
@@ -145,9 +180,12 @@ if __name__ == "__main__":
     parser.add_argument("image", type=Path)
     parser.add_argument("--aosp", type=Path, help="also check Polaroid files against the staged AOSP checkout")
     parser.add_argument("--uncompressed", action="store_true", help="reject CAPEX and stale compression settings")
+    parser.add_argument("--variant", choices=("tablet", "vm"), help="check reference HAL and timeout isolation")
     args = parser.parse_args()
     with tempfile.TemporaryDirectory() as work:
         fs = Ext4(raw_system(args.image, Path(work)))
         audit(fs, args.aosp)
+        if args.variant:
+            audit_variant(fs, args.variant)
         if args.uncompressed:
             audit_apex_storage(fs)

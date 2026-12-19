@@ -32,9 +32,13 @@ class ProductTest(unittest.TestCase):
 
     def test_reference_services_are_vm_debug_only(self):
         debug = " ".join(sorted(VM_HAL))
-        values = dict(self.values, TARGET_PRODUCT=VM_PRODUCT, PRODUCT_PACKAGES_DEBUG=debug)
+        values = dict(self.values, TARGET_PRODUCT=VM_PRODUCT, PRODUCT_PACKAGES_DEBUG=debug,
+                      PRODUCT_SYSTEM_PROPERTIES="ro.hw_timeout_multiplier=50")
         data = "\n".join(f"{key}='{value}'" for key, value in values.items())
         check(data, vm=True)
+        for replacement in ("", "ro.hw_timeout_multiplier=1", "ro.hw_timeout_multiplier?=50"):
+            with self.assertRaisesRegex(SystemExit, "hw_timeout_multiplier"):
+                check(data.replace("ro.hw_timeout_multiplier=50", replacement), vm=True)
         for module in VM_HAL:
             with self.assertRaises(SystemExit):
                 check(data.replace(module, ""), vm=True)
@@ -42,6 +46,11 @@ class ProductTest(unittest.TestCase):
                 self.verify(PRODUCT_PACKAGES_DEBUG=module)
             with self.assertRaises(SystemExit):
                 self.verify(PRODUCT_PACKAGES=self.values["PRODUCT_PACKAGES"] + " " + module)
+
+    def test_device_preserves_default_timeouts(self):
+        for key in ("SYSTEM", "VENDOR", "PRODUCT", "ODM", "SYSTEM_EXT"):
+            with self.subTest(key=key), self.assertRaisesRegex(SystemExit, "hw_timeout_multiplier"):
+                self.verify(**{f"PRODUCT_{key}_PROPERTIES": "ro.hw_timeout_multiplier?=50"})
 
     def test_no_example_sensors(self):
         with self.assertRaises(SystemExit):
