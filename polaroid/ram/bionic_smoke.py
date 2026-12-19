@@ -42,6 +42,17 @@ def radio_files(out):
         yield module.name, 0o100400, module.read_bytes()
 
 
+def ladder_flag(tree):
+    def cell(node, key):
+        return int(subprocess.check_output(["fdtget", "-tu", tree, "/adc-keys" + node, key]))
+
+    values = [cell("", "keyup-threshold-microvolt"), cell("", "poll-interval")]
+    for button in ("volume-up", "volume-down", "back"):
+        node = "/button-" + button
+        values.extend([cell(node, "linux,code"), cell(node, "press-threshold-microvolt")])
+    return '-DLADDER="ladder=' + ",".join(map(str, values)) + '"'
+
+
 def display_flags(tree):
     def cell(key):
         return int(subprocess.check_output(
@@ -72,6 +83,7 @@ def main():
     parser.add_argument("--network", action="store_true", help="Android network ABI and isolated QEMU DHCP")
     parser.add_argument("--radio", type=Path, help="QEMU only: load radio modules from kernel output")
     parser.add_argument("--radio-gpio", action="store_true", help="test simulated AXP192 outputs")
+    parser.add_argument("--input", type=Path, help="QEMU only: SD input build with simulated ADC and STK8312")
     parser.add_argument("--touch", type=Path, help="QEMU only: verified private Silead table")
     parser.add_argument("--display", type=Path, help="QEMU only: VKMS with Polaroid display build")
     parser.add_argument("--dma-heap", action="store_true", help="use SD graphics build and PRIME buffers")
@@ -119,14 +131,19 @@ def main():
         extract_touch.validate(table)
     if args.radio_gpio and not args.radio:
         parser.error("--radio-gpio requires --radio")
+    if args.input and (not args.first_stage or args.radio):
+        parser.error("--input requires --first-stage without radio probes")
     sources = []
-    if args.radio or args.display or args.mesa or args.video or args.audio or args.network:
+    if args.input or args.radio or args.display or args.mesa or args.video or args.audio or args.network:
         if not args.product:
             parser.error("module tests require --product")
         libc = args.aosp / "bionic/libc"
         headers = ["-nostdlibinc", "-isystem", libc / "include", "-isystem", libc / "kernel/uapi",
                    "-isystem", libc / "kernel/uapi/asm-arm", "-isystem", libc / "kernel/android/uapi"]
         sources.extend(headers)
+    if args.input:
+        sources.extend(["-DINPUT_TEST", Path(__file__).with_name("input_probe.c"),
+                        ladder_flag(args.input / "rk3126-midb147pce51-sd.dtb")])
     if args.avc:
         avc = args.avc / "libmid4x10_avc_probe.so"
         sources.extend(["-DAVC_TEST", avc])
@@ -259,6 +276,9 @@ def main():
             modules = [] if args.dma_heap else [drm / "drm_shmem_helper.ko"]
             for module in [*modules, drm / "vkms/vkms.ko"]:
                 extra.append((module.name, 0o100400, module.read_bytes()))
+        if args.input:
+            module = args.input / "input-test/mid4x10_input_test.ko"
+            extra.append((module.name, 0o100400, module.read_bytes()))
         log = smoke(args.kernel, True, memory=512, thumb=True, extra=extra,
                     first_stage=args.first_stage, network=args.network, vendor_firmware=bool(args.vq0))
         if b"WARNING: linker:" in log or b"linker: Warning:" in log:
@@ -301,7 +321,11 @@ def main():
             markers.append(b"minigbm PRIME framebuffer active")
         if args.dma_heap:
             markers.append(b"CMA DMA heap PRIME scanout complete")
-        if args.radio_gpio or args.touch or args.display or args.video or args.audio or args.network or args.bluetooth:
+        if args.input:
+            markers.extend([b"ADC evdev keys and error release verified",
+                            b"STK8312 signed XYZ and boottime samples verified"])
+        if any((args.input, args.radio_gpio, args.touch, args.display, args.video,
+                args.audio, args.network, args.bluetooth)):
             if b"WARNING: CPU:" in log or b"BUG:" in log:
                 raise SystemExit(f"Kernel fault: {log[-1500:]!r}")
         for marker in markers:

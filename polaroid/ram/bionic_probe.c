@@ -31,6 +31,11 @@ void _start(void)
     if (!network_ready())
         _exit(8);
 #endif
+#ifdef INPUT_TEST
+    extern int input_ready(void);
+    if (!input_ready())
+        _exit(10);
+#endif
 #ifdef AUDIO_TEST
     extern int audio_ready(void);
     if (!audio_ready())

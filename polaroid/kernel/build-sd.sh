@@ -1,12 +1,14 @@
 #!/usr/bin/env bash
 # Standalone microSD build. No eMMC controller in the board tree.
 set -euo pipefail
+inputs=false
 network=false
 audio=false
 codec=false
 iommu=false
 graphics=false
 case ${1:-} in
+    --input)          inputs=true; network=true; audio=true; shift ;;
     --network)        network=true; audio=true; shift ;;
     --audio)          audio=true; shift ;;
     --video)          codec=true; shift ;;
@@ -17,7 +19,7 @@ if $audio; then codec=true; fi
 if $codec; then iommu=true; fi
 if $iommu; then graphics=true; fi
 if [[ $# != 2 ]]; then
-    echo "Usage: $0 [--graphics|--graphics-iommu|--video|--audio|--network] LINUX_SOURCE NEW_SD_OUTPUT_DIR" >&2
+    echo "Usage: $0 [--graphics|--graphics-iommu|--video|--audio|--network|--input] LINUX_SOURCE NEW_SD_OUTPUT_DIR" >&2
     exit 2
 fi
 src=$(realpath "$1")
@@ -61,6 +63,10 @@ if $network; then
     # Merge radio dependencies without setting existing Kconfig symbols twice.
     awk '!seen[$0]++' "$out/sd.config" "$here"/{radio,network}.config > "$out/combined.config"
     mv "$out/combined.config" "$out/sd.config"
+fi
+if $inputs; then
+    cat "$here/input.config" >> "$out/sd.config"
+    cpp+=(-DMID4X10_INPUT)
 fi
 build=(make -s -C "$src" O="$out" ARCH=arm LLVM=1)
 "${build[@]}" KCONFIG_ALLCONFIG="$out/sd.config" allnoconfig
@@ -117,4 +123,11 @@ if $network; then
     test -s "$out/drivers/staging/rtl8723bs/r8723bs.ko"
     test -s "$out/drivers/bluetooth/hci_uart.ko"
     test -s "$out/drivers/bluetooth/hci_vhci.ko"
+fi
+if $inputs; then
+    for node in saradc@2006c000 i2c@2005a000; do
+        [[ $(fdtget "$tree" "/$node" status) == okay ]]
+    done
+    "${build[@]}" M="$here/input-test" MO="$out/input-test" modules
+    test -s "$out/input-test/mid4x10_input_test.ko"
 fi

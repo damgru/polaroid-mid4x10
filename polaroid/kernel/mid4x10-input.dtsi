@@ -1,0 +1,71 @@
+// SPDX-License-Identifier: GPL-2.0+
+#include <dt-bindings/input/input.h>
+
+/ {
+	// Stock ADC reference. No regulator GPIO or PMIC programming.
+	adc_ref: regulator-adc-ref {
+		compatible = "regulator-fixed";
+		regulator-name = "adc-ref";
+		regulator-min-microvolt = <1800000>;
+		regulator-max-microvolt = <1800000>;
+	};
+
+	adc-keys {
+		compatible = "adc-keys";
+		io-channels = <&saradc 2>;
+		io-channel-names = "buttons";
+		keyup-threshold-microvolt = <1800000>;
+		poll-interval = <30>;
+
+		// 10-bit SARADC. Use the nearest microvolt for each stock count.
+		button-volume-up {
+			linux,code = <KEY_VOLUMEUP>;
+			press-threshold-microvolt = <1758>;
+		};
+
+		button-volume-down {
+			linux,code = <KEY_VOLUMEDOWN>;
+			press-threshold-microvolt = <900000>;
+		};
+
+		button-back {
+			linux,code = <KEY_BACK>;
+			press-threshold-microvolt = <1350000>;
+		};
+	};
+
+	gpio-keys {
+		compatible = "gpio-keys";
+		pinctrl-names = "default";
+		pinctrl-0 = <&power_button>;
+
+		button-power {
+			linux,code = <KEY_POWER>;
+			gpios = <&gpio2 RK_PB2 GPIO_ACTIVE_LOW>;
+			wakeup-source;
+		};
+	};
+};
+
+&pinctrl {
+	buttons {
+		power_button: power-button {
+			rockchip,pins = <2 RK_PB2 RK_FUNC_GPIO &pcfg_pull_default>;
+		};
+	};
+};
+
+&saradc {
+	vref-supply = <&adc_ref>;
+	status = "okay";
+};
+
+&i2c2 {
+	status = "okay";
+
+	// No connected data-ready interrupt. Use an IIO timer trigger.
+	accelerometer@3d {
+		compatible = "sensortek,stk8312";
+		reg = <0x3d>;
+	};
+};

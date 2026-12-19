@@ -16,6 +16,10 @@
 #include "mid4x10-radio.dtsi"
 #endif
 
+#ifdef MID4X10_INPUT
+#include "mid4x10-input.dtsi"
+#endif
+
 // No internal block device in this experimental board tree.
 /delete-node/ &emmc;
 

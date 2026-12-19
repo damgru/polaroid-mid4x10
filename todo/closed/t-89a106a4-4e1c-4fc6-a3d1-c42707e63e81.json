@@ -1,0 +1,19 @@
+{
+  "tadu": 2,
+  "id": "t-89a106a4-4e1c-4fc6-a3d1-c42707e63e81",
+  "title": "Port Polaroid ADC buttons, wake key and STK8312 to the ARMv7 SD kernel",
+  "state": "done",
+  "category": "general",
+  "type": "task",
+  "priority": "high",
+  "created": "2026-12-19",
+  "started": "2026-12-19",
+  "assignees": [
+    "agent:codex"
+  ],
+  "closed": "2026-12-19",
+  "result": "Port Polaroid ADC buttons, wake key and STK8312 to the ARMv7 SD kernel",
+  "evidence": [
+    "Verified stock input capabilities and GPIO 74, STK831x input and I2C2 0x3d by read-only ADB. Linux 7.3.9 input SD build, 96 tests and two QEMU Bionic evdev/IIO runs passed. Wrong back key rejected. Packed SD coldboot, zram, network and HCI regression passed. Hardware wake and rotation remain open."
+  ]
+}

@@ -687,3 +687,59 @@ The SD packer supplies firmware_class.path=/vendor/firmware for the
 network profile. This kernel has no firmware userspace helper. Load
 the real radio modules only after vendor is mounted. See the
 [private product setup](../android/README.md#local-realtek-inputs).
+
+## Physical keys and motion sensor
+
+The optional input profile extends the network SD profile. It enables
+SARADC, gpio-keys, adc-keys, I2C2 and the IIO STK8312 driver. The existing
+profiles and the Denver target keep their previous settings. This profile
+is for bench testing. Its board tree allows the driver to reset and configure
+the accelerometer at probe time. Keep it off the tablet until the recovery
+prerequisites are satisfied.
+
+Stock Android exposes rk29-keypad with volume up, volume down, back, power
+and wakeup capabilities. GPIO debugfs shows GPIO 74 as the power input,
+high at rest. The vendor DTB specifies active-low GPIO2_B2 and wakeup.
+This pin also has an LCDC VSYNC function. Do not select the parallel RGB
+pin group for the LVDS panel. A wakeup-source declaration alone cannot
+verify suspend or wake on this SoC.
+
+The other three keys share SARADC channel 2 with a 1.8 V reference.
+The Linux 7.3.9 adc-keys driver picks the nearest millivolt value.
+The reference is modelled as a fixed voltage without any control pin.
+
+| Stock count | Nominal µV | Linux code | Android Generic.kl |
+| ---: | ---: | ---: | --- |
+| 1 | 1758 | 115 | VOLUME_UP |
+| 512 | 900000 | 114 | VOLUME_DOWN |
+| 768 | 1350000 | 158 | BACK |
+
+The stock DTB lists four alternative accelerometers. The bound sensor
+on I2C2 at 0x3d, stk831x_attr input and gs_stk8312 name identify the
+driver to test. Stock gsensor reported Z = 984375 and SensorService
+reported approximately 9.7 m/s² while stationary. Neither reading proves
+the X/Y mounting transform. The vendor layout number is 6. Confirm the
+axis permutation and signs in six orientations before enabling rotation.
+
+Use the same patched Linux source as for the network profile.
+
+~~~sh
+polaroid/kernel/build-sd.sh --input "$MMU_SRC" "$INPUT_BUILD"
+INPUT_DTB="$INPUT_BUILD/rk3126-midb147pce51-sd.dtb" INPUT_PRODUCT="$PROD" \
+    STOCK_DTB="$STOCK_DTB" python3 -B -m unittest discover -s polaroid -p test_input.py
+python3 -B polaroid/ram/bionic_smoke.py "$AOSP" "$INPUT_BUILD/arch/arm/boot/zImage" \
+    --product "$PROD" --first-stage --input "$INPUT_BUILD"
+~~~
+
+The QEMU-only module supplies analog readings and a virtual SMBus adapter.
+It refuses to load on the board. The guest uses the compiled board key
+table with the real adc-keys driver. The ARM32 Bionic client checks evdev
+presses and releases, including release on a read error. The STK8312
+driver receives no hardware IRQ. Direct sysfs reads cycle the chip through
+standby and the next activation incurs a 150 ms delay. A 50 Hz IIO hrtimer
+instead requests XYZ in one block while the buffer stays enabled.
+The test checks ten signed samples and increasing boottime timestamps.
+Device indices in the probe are specific to the isolated guest. The
+Android Sensors HAL must discover the device and trigger by name.
+Physical voltages, button presses, sensor calibration, wake and automatic
+rotation under Android 17 remain untested.
