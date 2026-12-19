@@ -223,6 +223,31 @@ SMP, eMMC access or an installable system image.
 
 ## Compressed swap on the 1 GiB target
 
+SystemServer also logged a nonfatal LowMemDetector registration error.
+Linux 7.3.9 kernel/sched/psi.c rejects a one-second pressure stall
+information (PSI) window without CAP_SYS_RESOURCE. For the next framework
+build, apply the following change once in the dedicated AOSP checkout
+before building systemimage. It doubles the window and thresholds only
+on mid4x10, keeping the 1.5%, 3% and 5% stall fractions. Other devices
+retain the original one-second window.
+
+```sh
+(
+    set -e
+    patch="$PWD/polaroid/android/mid4x10-psi.patch"
+    cd "$AOSP/frameworks/base"
+    echo "c365d1ddd57401f3059146b46e9ca87759e61c2f09d60e06e2b57540c3983b98  services/core/jni/com_android_server_am_LowMemDetector.cpp" | sha256sum -c -
+    git apply --unidiff-zero --check "$patch"
+    git apply --unidiff-zero "$patch"
+)
+```
+
+The modified source compiled into an ARM32 object. A local host test
+with a simulated device property and real /proc/pressure/memory
+registered all three triggers through epoll. The control failed with
+EINVAL. Verify the rebuilt system_server separately. This does not
+change lmkd or grant privileges.
+
 Stock Android reported a 64 MiB zram0 device. The initial port uses
 512 MiB of logical swap, allocated on demand, with LZ4 and no backing
 device. The kernel fragment disables zram writeback. Do not add a swap
@@ -689,8 +714,72 @@ change, the first 500 seconds contained no SurfaceFlinger exit, but
 also no VKMS frame samples. Both the control and the patched guest
 logged `DRM/KMS master access required` and created a headless display.
 The patched guest additionally denied bootanim read/write access to
-card0. Trace ownership of the primary node before changing the allocator
-or composer. The existence of a logical display alone cannot show scanout.
+card0. A logical display alone cannot show scanout. In a separate VM run
+the bootanim domain could use the primary node with the VM-only rule
+in sepolicy/vm/bootanim.te. The tablet policy stays unchanged.
+
+### Releasing the primary node for the Android composer
+
+In a diagnostic kernel, logging the opening task and DRM master status
+in drm_master_open identified vendor.graphics.allocator as the first
+owner. On VKMS the allocator and the Mesa software backend can each
+open card0 before drm_hwcomposer. Both now release master on their own
+file descriptor if they acquired it. The gralloc change is conditional
+on the VKMS backend. The Mesa change is built only by --vm-softpipe.
+
+In a dedicated VM checkout, before building the gralloc probe and the
+Android VM image, run once from the fork root with pristine Android 17
+minigbm sources. The checksum guards the exact patch location.
+
+```sh
+(
+    set -e
+    patch="$PWD/polaroid/android/mid4x10-vkms-gralloc.patch"
+    cd "$AOSP/external/minigbm"
+    echo "98e9054d5f98c3d107c25be6ac240c0b4bb858717860657641479595d3ec3103  cros_gralloc/cros_gralloc_driver.cc" | sha256sum -c -
+    git apply --unidiff-zero --check "$patch"
+    git apply --unidiff-zero "$patch"
+)
+```
+
+Rebuild the probe with --allocator and the VM Mesa build. Repeat
+`--gralloc --render --import-frame --atomic` with and without
+`--gralloc-first`. The latter flag requests the minigbm buffer before
+opening the display file descriptor. With unmodified gralloc this order
+failed DRM_IOCTL_MODE_SETCRTC after the pixel check. With both fixes
+the two orders passed modesetting and the fenced atomic page flip.
+In the integrated guest, drm_hwcomposer attached Virtual-1 to primary
+display 0 and SurfaceFlinger set power mode 2. After bootanim started,
+VKMS recorded 14 distinct nonuniform 1024×600 frames (including CRC32
+7bc5c15d and 8b2bef36). This shows changing scanout without identifying the
+contents or confirming a launcher. The strict graphics check still
+failed. SELinux denied the composer a directory read
+when enumerating /sys/class/backlight. Label that directory separately
+and permit enumeration without granting brightness writes. Check the
+next boot for two distinct nonuniform frames and any denials.
+
+In the integrated EGL guest, ZygoteInit completed and system_server
+finished StartPackageManagerService. BatteryService received a Health
+update. HintManagerService then dereferenced missing Power HAL support
+information and system_server crashed. The launcher remains unverified.
+
+The shared Android product now includes android.hardware.power-service.example.
+This AOSP implementation supplies AIDL IPower V7 with its own VINTF
+fragment and init service. In the new guest its process started and
+found IPower/default in the device manifest. The old power.default library cannot supply
+that Binder interface. The reference service does not tune RK3126 clocks,
+thermals or power consumption. To check a new VM boot, supply logcat
+files with UID, PID and TID, oldest first, covering the entire startup.
+
+```sh
+python3 -B polaroid/check_framework_boot.py "$CONSOLE" "$OLDER_LOGCAT" "$LOGCAT"
+```
+
+The check requires a single Zygote and Power HAL launch, the forked
+system_server's IPower and IHealth lookups and ordered completion of
+package manager, battery, hint and role services. A failed constructor
+can still log a timing entry. Reaching RoleManager tests progress past
+the previous crash. Verify boot completion and the launcher separately.
 
 ### Stable Mapper 5 on ARMv7
 
@@ -847,6 +936,31 @@ init loaded the timer and then snd-aloop with index=0 and pcm_substreams=1
 before switching root. This option only changes the temporary ramdisk.
 Card 0 device 0 playback feeds device 1 capture and vice versa. A module
 load alone establishes neither an AudioFlinger stream nor audible output.
+
+For the audio startup check, capture logcat with UID, PID and TID from
+the same boot as the complete kernel console. The enforcing loopback
+guest initialized the primary speaker and microphone threads with the
+master volume at 1 and mute off. The microphone stream then closed.
+A control run that restarted audioserver failed the check.
+
+```sh
+python3 -B polaroid/check_audio_boot.py check "$CONSOLE" "$LOGCAT" --loopback
+python3 -B polaroid/check_audio_boot.py clip "$PRIVATE/bootanimation.zip"
+```
+
+The optional VM fixture alternates two 1024×600 frames and includes
+half a second of stereo PCM at 44.1 kHz (440 and 660 Hz). Stage it as
+/system/media/bootanimation.zip on a disposable image only, with the
+system_file label and no competing boot animation in APEX, product
+or OEM. Add `--clip-request` to the check command to require a matching
+BootAnimation playback request. AOSP audioplay skips engine creation
+if SystemServer has not registered the audio service yet. A request
+cannot prove that PCM reached the virtual card or a physical speaker.
+In the first trial BootAnimation loaded the archive, found audio.wav and
+logged the play request, but the service manager denied the audio
+lookup and audioplay reported no player. The VM-only policy now permits
+looking up audio_service. That permission alone cannot make the service
+available earlier in the boot sequence.
 
 The product selects the vendor APEX com.android.hardware.audio and the
 AOSP effects configuration. The core AIDL v4 manifest advertises default,

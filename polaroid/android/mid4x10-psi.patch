@@ -1,0 +1,17 @@
+--- a/services/core/jni/com_android_server_am_LowMemDetector.cpp
++++ b/services/core/jni/com_android_server_am_LowMemDetector.cpp
+@@ -18,0 +19 @@
++#include <android-base/properties.h>
+@@ -60 +61,5 @@
+-    low_psi_fd = init_psi_monitor(PSI_SOME, PSI_LOW_STALL_US, PSI_WINDOW_SIZE_US);
++    // Linux restricts PSI monitors without CAP_SYS_RESOURCE to multiples of 2s.
++    // Preserve each stall fraction on the MID4X10 kernel without increasing privileges.
++    const int scale = android::base::GetProperty("ro.product.device", "") == "mid4x10" ? 2 : 1;
++    const int windowUs = PSI_WINDOW_SIZE_US * scale;
++    low_psi_fd = init_psi_monitor(PSI_SOME, PSI_LOW_STALL_US * scale, windowUs);
+@@ -67 +72 @@
+-        init_psi_monitor(PSI_FULL, PSI_MEDIUM_STALL_US, PSI_WINDOW_SIZE_US);
++        init_psi_monitor(PSI_FULL, PSI_MEDIUM_STALL_US * scale, windowUs);
+@@ -74 +79 @@
+-        init_psi_monitor(PSI_FULL, PSI_HIGH_STALL_US, PSI_WINDOW_SIZE_US);
++        init_psi_monitor(PSI_FULL, PSI_HIGH_STALL_US * scale, windowUs);

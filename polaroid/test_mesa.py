@@ -1,4 +1,5 @@
 """Check the optional Android graphics modules without publishing the binaries."""
+import hashlib
 import os
 from pathlib import Path
 import subprocess
@@ -39,7 +40,27 @@ class MesaTest(unittest.TestCase):
             patched = (private / path).read_bytes()
             self.assertIn(b'strcmp(version->name, "vkms") == 0', patched)
             self.assertIn(b'dri2_setup_device(disp, vkms)', patched)
+            self.assertIn(b'!drmIsMaster(fd) || drmDropMaster(fd) == 0', patched)
             self.assertNotEqual(patched, before)
+
+    @unittest.skipUnless(os.getenv("MESA_AOSP"), "requires pristine Android 17 minigbm source")
+    def test_vkms_gralloc_patch(self):
+        path = Path("cros_gralloc/cros_gralloc_driver.cc")
+        original = Path(os.environ["MESA_AOSP"]) / "external/minigbm" / path
+        before = original.read_bytes()
+        self.assertEqual(hashlib.sha256(before).hexdigest(),
+                         "98e9054d5f98c3d107c25be6ac240c0b4bb858717860657641479595d3ec3103")
+        patch = Path(__file__).resolve().parent / "android/mid4x10-vkms-gralloc.patch"
+        with tempfile.TemporaryDirectory() as tmp:
+            src = Path(tmp) / path
+            src.parent.mkdir()
+            src.write_bytes(before)
+            subprocess.run(["git", "apply", "--unidiff-zero", patch], cwd=tmp, check=True)
+            after = src.read_bytes()
+            self.assertIn(b'!strcmp(drv_get_name(drv), "vkms") && drmIsMaster(fd) && drmDropMaster(fd)', after)
+            self.assertEqual(after.count(b"drmDropMaster("), 1)
+            subprocess.run(["git", "apply", "--reverse", "--unidiff-zero", patch], cwd=tmp, check=True)
+            self.assertEqual(src.read_bytes(), before)
 
     @unittest.skipUnless(os.getenv("MESA_VM_BUILD") and os.getenv("MESA_DEVICE_BUILD"),
                          "requires both unstripped Mesa builds")
@@ -110,7 +131,8 @@ show:
                 services = {"surfaceflinger", "android.hardware.composer.hwc3-service.drm",
                             "mapper.minigbm", "gralloc.minigbm",
                             "android.hardware.graphics.allocator-service.minigbm"}
-                self.assertEqual(set(modules.split()), names | services if installed else set())
+                base = {"android.hardware.power-service.example"}
+                self.assertEqual(set(modules.split()), base | names | services if installed else base)
                 graphics = {"ro.hardware.egl=mid4x10", "ro.hardware.gralloc=minigbm",
                             "ro.opengles.version=131072"}
                 self.assertEqual(set(props.split()), graphics if installed else set())

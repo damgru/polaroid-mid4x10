@@ -52,6 +52,10 @@ $(call inherit-product,device/polaroid/mid4x10/bluetooth.mk)
 $(call inherit-product,device/polaroid/mid4x10/sensors.mk)
 $(call inherit-product,device/polaroid/mid4x10/health.mk)
 
+# HintManagerService requires AIDL IPower. The legacy power.default library
+# does not publish this service. The reference HAL provides no RK3126 tuning.
+PRODUCT_PACKAGES += android.hardware.power-service.example
+
 # Mainline FunctionFS gadget, paired with the --usb kernel profile.
 PRODUCT_COPY_FILES += \
     device/polaroid/mid4x10/mid4x10-usb.rc:$(TARGET_COPY_OUT_SYSTEM)/etc/init/mid4x10-usb.rc

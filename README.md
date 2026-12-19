@@ -1,6 +1,6 @@
 # Polaroid MIDB147PCE51.112 · Android 17
 
-**Stan na 19 grudnia 2026 · Android 17 uruchamia usługi w emulatorze ARM. Na tablecie działa fabryczny Android 5.1.1.**
+**Stan na 19 grudnia 2026 · Android 17 wyświetla zmieniające się klatki w emulatorze ARM. Na tablecie działa fabryczny Android 5.1.1.**
 
 Pracujemy nad portem AOSP 17 (API 37) dla Rockchipa RK3126, ARMv7, 1 GB RAM i ekranu 1024×600.
 Nie ma jeszcze obrazu do instalacji na urządzeniu.
@@ -13,8 +13,8 @@ Nie ma jeszcze obrazu do instalacji na urządzeniu.
 
 - [x] **1. Rozpoznać płytę.** Potwierdzono model, układ partycji i konfigurację sprzętu w fabrycznym systemie.
 - [x] **2. Uruchomić podstawy Androida 17 na ARMv7.** W QEMU wystartowały jądro, Android init, Binder i środowisko aplikacji ART.
-- [ ] **3. Uruchomić pulpit w QEMU.** Android uruchamia proces animacji startowej. Nie potwierdziliśmy jeszcze wyświetlenia animacji ani pulpitu.
-- [ ] **4. Uruchomić nowy system na fizycznej płycie.** Najpierw trzeba potwierdzić bezpieczną drogę rozruchu oraz przywrócenia systemu przy zawodnej pamięci eMMC.
+- [ ] **3. Uruchomić pulpit w QEMU.** Wystartowały Zygote, `system_server` i menedżer pakietów. Po awarii `HintManagerService` dodaliśmy usługę zasilania `IPower`. Usługa startuje, trwa test dalszego rozruchu.
+- [ ] **4. Uruchomić nowy system na fizycznej płycie.** Trzeba ustalić, gdzie bootloader umieszcza opis sprzętu (DTB), aby jądro go nie nadpisało. Przy zawodnej pamięci eMMC potrzebna jest też sprawdzona metoda przywracania systemu.
 - [ ] **5. Potwierdzić samodzielny start do pulpitu.** Po pełnym wyłączeniu tablet ma uruchomić Androida 17 bez komputera i reagować na dotyk.
 
 Po pierwszym rozruchu pozostaną testy wszystkich funkcji poniżej i stabilności w codziennym użyciu.
@@ -27,10 +27,10 @@ Każdy wynik dotyczy środowiska wskazanego w tabeli. **Żadna funkcja Androida 
 | --- | --- | --- |
 | Podstawy Androida 17 | 🟢 Działa w QEMU | ARM32, Binder, ART z JIT, montowanie APEX i start usług przy włączonym SELinux. |
 | Pamięć i pliki | 🟢 Działa w QEMU | Wirtualna microSD, trwałe dane po restarcie, SQLite, FUSE, limity dysku i zRAM. |
-| Grafika i pulpit | 🔴 Błąd w QEMU | Po poprawce Mesa test renderowania do współdzielonego bufora przeszedł. W trakcie rozruchu kompozytor nie uzyskuje kontroli nad kartą i tworzy ekran bez wyjścia obrazu. SELinux blokuje też dostęp animacji do karty. |
-| Głośniki, słuchawki i mikrofon | 🟡 Częściowo | AudioFlinger otwiera wyjście 44,1 kHz z buforem 4096 ramek. Android ładuje wirtualną kartę. Odtwarzanie i nagrywanie przez system wymagają potwierdzenia. |
+| Grafika i pulpit | 🟡 Częściowo | Po starcie procesu animacji Androida ekran VKMS wyświetlił 14 różnych niejednolitych klatek 1024×600. SELinux zablokował odczyt katalogu podświetlenia. Pulpit jeszcze nie wystartował. |
+| Głośniki, słuchawki i mikrofon | 🟡 Częściowo | AudioFlinger inicjalizuje wyjście 44,1 kHz i wejście mikrofonu. Animacja startowa odnalazła plik WAV, ale nie odtworzyła go. SELinux zablokował wyszukanie usługi audio. |
 | Wi-Fi i Bluetooth | 🟡 Częściowo | W QEMU potwierdzono start usługi sieciowej `netd` i komunikację z symulowanym kontrolerem Bluetooth. Brakuje połączenia z punktem Wi-Fi i parowania z urządzeniem. |
-| Ekran i dotyk | 🟡 Częściowo | W osobnym teście wirtualny ekran 1024×600 pokazał dwie różne klatki. Działa też symulacja dotyku. Panel i kontroler dotyku na nowym jądrze czekają na próbę. |
+| Ekran i dotyk | 🟡 Częściowo | W osobnym teście zweryfikowano wszystkie 614 400 pikseli i symulację dotyku. Panel i kontroler dotyku na nowym jądrze czekają na próbę. |
 | Wideo | 🟡 Częściowo | Wirtualny sterownik obsłużył żądania H.264. Sprzętowe dekodowanie na RK3126 pozostaje do sprawdzenia. |
 | Aparaty | 🟡 Częściowo | Fabryczny system wykrywa przedni aparat. Odczyt identyfikatora tylnego nie powiódł się. Brak zdjęć z obu kamer pod Androidem 17. |
 | USB i microSD | 🟡 Częściowo | W QEMU przeszły testy ADB, MTP i PTP. Rozruch z fizycznej karty jest niepotwierdzony. |

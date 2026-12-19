@@ -59,7 +59,7 @@ show:
 	@echo $(filter %xml,$(PRODUCT_COPY_FILES))
 """)
             packages, copies = result.splitlines()
-            self.assertEqual(set(packages.split()), AUDIO)
+            self.assertEqual(set(packages.split()), AUDIO | {"android.hardware.power-service.example"})
             for pair in copies.split():
                 src, dst = pair.split(":")
                 self.assertEqual(Path(dst).parent, Path("system/vendor/etc"))

@@ -116,6 +116,34 @@ It does not include an ADB daemon.
   recovery and private backups intact. Do not write the damaged system
   dump. Verify restored data and matching firmware before any flash.
 
+## ARM boot memory check
+
+QEMU virt supplies its own device tree. On this board the tested Linux
+7.3.9 profiles use an external DTB. They disable ATAGS and appended DTB
+support. Passing an RSCE container alone does not establish a valid
+DTB pointer in register r2. See arch/arm/boot/compressed/head.S and
+arch/arm/kernel/devtree.c in the kernel checkout.
+
+Run with nm and fdtget on the host. Use the actual build directory with
+its unstripped compressed/vmlinux, Image, zImage and board DTB. Add
+`--image "$PRIVATE_SLOT"` only for a matching private boot slot.
+
+```sh
+python3 -B polaroid/check_boot_memory.py "$BUILD" "$BOARD_DTB"
+python3 -B polaroid/check_boot_memory.py "$BUILD" "$BOARD_DTB" --r2 0x68008000
+```
+
+The first command tests two hypotheses, the stock tags address and
+the DTB inside the second payload. Exit 1 means an overlap, 2 rejects
+unsupported input and 0 means no overlap under the supplied assumptions.
+For the small probe and the larger Android diagnostic build the inflated
+Image overlaps 0x60088000. The latter also covers 0x60f00600. In these
+builds the relocated decompressor and heap end at 0x60814a30 and
+0x619a1768 respectively. Both left the example 0x68008000 free under
+this model. Neither that example nor a header address proves the actual
+handoff. Confirm loader relocation, r2, fixups, firmware reservations
+and the actual initramfs range before attempting a board boot.
+
 ## Gates to first boot
 
 1. Preserve the running system. Fastboot reports a locked device.

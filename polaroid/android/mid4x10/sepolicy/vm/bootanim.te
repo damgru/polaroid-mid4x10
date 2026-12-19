@@ -1,0 +1,5 @@
+# The single VKMS primary node handles Mesa KMS software buffers in QEMU.
+allow bootanim graphics_device:chr_file { getattr open read write ioctl map };
+
+# audioplay checks whether the framework audio service is already registered.
+allow bootanim audio_service:service_manager find;

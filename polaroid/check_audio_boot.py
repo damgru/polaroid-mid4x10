@@ -1,0 +1,144 @@
+"""Generate a private QEMU boot sound and check Android primary stream setup."""
+import argparse
+import io
+import math
+from pathlib import Path
+import re
+import struct
+import wave
+import zipfile
+import zlib
+
+from check_stock import read_local, require
+
+
+def tone():
+    """Half a second of stereo PCM, distinct channels at about -24 dBFS."""
+    out = io.BytesIO()
+    with wave.open(out, "wb") as wav:
+        wav.setparams((2, 2, 44100, 0, "NONE", "not compressed"))
+        frames = bytearray()
+        for i in range(22050):
+            gain = 2048 * min(1, i / 441, (22049 - i) / 441)
+            for hz in (440, 660):
+                frames.extend(struct.pack("<h", round(gain * math.sin(math.tau * hz * i / 44100))))
+        wav.writeframes(frames)
+    return out.getvalue()
+
+
+def frame(offset):
+    def chunk(tag, data):
+        return struct.pack(">I", len(data)) + tag + data + struct.pack(">I", zlib.crc32(tag + data))
+
+    background = b"\x0f\x18\x29"
+    line = b"\0" + background * 1024
+    bar = b"\0" + background * offset + b"\x57\xdf\xd0" * 128 + background * (896 - offset)
+    image = line * 292 + bar * 16 + line * 292
+    return (b"\x89PNG\r\n\x1a\n" + chunk(b"IHDR", struct.pack(">IIBBBBB", 1024, 600, 8, 2, 0, 0, 0))
+            + chunk(b"IDAT", zlib.compress(image)) + chunk(b"IEND", b""))
+
+
+def boot_clip(path):
+    require(not path.resolve().is_relative_to(Path(__file__).resolve().parents[1]),
+            "keep boot animation outside the repository")
+    with path.open("xb") as output, zipfile.ZipFile(output, "w") as archive:
+        for name, data in (("desc.txt", b"1024 600 2\np 0 0 part0\n"),
+                           ("part0/000.png", frame(368)), ("part0/001.png", frame(528)),
+                           ("part0/audio.wav", tone())):
+            archive.writestr(zipfile.ZipInfo(name), data)
+
+
+def check_audio_boot(console, logcat, *, loopback=False):
+    """Match the first primary stream setup; opening a stream does not transfer PCM."""
+    console = console.replace(b"\r", b"")
+    require(console.count(b"Kernel command line:") == 1, "expected one Android boot")
+    if loopback:
+        from image_boot import check_loopback
+        check_loopback(console)
+        require(b"Loading module /lib/modules/snd-aloop.ko with args 'index=0 pcm_substreams=1'" in console,
+                "missing card 0 loopback options")
+    require(not re.search(rb"avc:\s+denied.*(?:MessageQueue|/dev/snd/|u:r:(?:hal_audio_default|audioserver):)"
+                          rb"|permissive=1|enforcing=0|selinux=permissive|Kernel panic", console),
+            "audio denial, permissive mode or kernel panic")
+
+    def service(name, domain):
+        service = rb"service '" + re.escape(name) + rb"'"
+        launches = list(re.finditer(rb"init: \.\.\. started " + service + rb" has pid ([1-9]\d*)\b", console))
+        require(len(launches) == 1, "missing or repeated " + name.decode())
+        pid = launches[0][1]
+        require(not re.search(rb"init: (?:Service |Sending SIG\w+ to service )'" + re.escape(name)
+                              + rb"' \(pid ", console), name.decode() + " stopped")
+        require(b"servicemanager: Caller(pid=" + pid + b",uid=1041,sid=u:r:" + domain
+                + b":s0) Found android.hardware.audio.core.IModule/default in device VINTF manifest."
+                in console[launches[0].end():], "missing primary module lookup by " + name.decode())
+        return pid
+
+    hal = service(b"vendor.audio-hal-aidl", b"hal_audio_default")
+    server = service(b"audioserver", b"audioserver")
+    require(hal != server, "duplicate audio PID")
+    records = re.findall(rb"(?m)^\S+ +\S+ +1041 +(\d+) +(\d+) +[A-Z] +([^\r\n]+)", logcat)
+    require(not any(re.search(rb"FMQ mmap failed|command FMQ is invalid", line)
+                    for pid, _, line in records if pid in (hal, server)), "audio transport failure")
+    events = iter(records)
+
+    def expect(pid, pattern):
+        for source, tid, message in events:
+            if source == pid and (match := re.fullmatch(pattern, message)):
+                return tid, match
+            if (source == server and re.match(rb"DeviceHalAidl: \[.*\] open(Input|Output)Stream:", message)
+                    or source == hal and message == b"AHAL_Stream: close"):
+                raise ValueError("unexpected stream transition before audio setup")
+        raise ValueError("missing audio event " + pattern.decode())
+
+    expect(hal, rb"AHAL_Module: setMasterVolume: default: 1")
+    expect(hal, rb"AHAL_Module: setMasterMute: default: 0")
+    expect(server, rb"AudioFlinger: openOutput\(\).* Device AUDIO_DEVICE_OUT_SPEAKER, .*"
+                   rb"SamplingRate 44100, Format 0x000001, Channels 0x3, flags 0x2")
+    threads = set()
+    for direction, devices, route in ((b"Output", b"2", b"OUT_SPEAKER"), (b"Input", b"80000004", b"IN_MICROPHONE")):
+        expect(server, rb"DeviceHalAidl: \[default\] open" + direction + rb"Stream: handle: \d+ devices "
+               + devices + rb" flags \d+ mixPortHalId \d+")
+        expect(hal, rb"AHAL_Module: open" + direction + rb"Stream: default: port config id \d+, .*buffer size 4096 frames")
+        expect(hal, rb"AHAL_StreamPrimary: setConnectedDevices: \[AudioDevice\{type: AudioDeviceDescription\{type: "
+               + route + rb", .*")
+        if direction == b"Output":
+            expect(server, rb"AudioFlinger: HAL output buffer size 4096 frames, normal sink buffer size 4096 frames")
+        tid, match = expect(server, rb"AudioFlinger: AudioFlinger's thread \S+ tid=(\d+) ready to run")
+        require(tid == match[1] and tid not in threads, "invalid or repeated AudioFlinger thread")
+        threads.add(tid)
+
+
+def check_clip_request(console, logcat):
+    """OpenSL setup may be skipped even after BootAnimation logs a play request."""
+    starts = re.findall(rb"init: \.\.\. started service 'bootanim' has pid ([1-9]\d*)\b", console)
+    require(len(starts) == 1, "expected one boot animation")
+    prefix = rb"(?m)^\S+ +\S+ +1003 +" + starts[0] + rb" +\d+ +([A-Z]) audioplay *: ([^\r\n]+)"
+    messages = re.findall(prefix, logcat)
+    require(not any(level in (b"E", b"F") or b"Audio service is not ready yet" in message
+                    for level, message in messages), "boot sound skipped or player failed")
+    sequence = iter(message for _, message in messages)
+    require(b"found audio.wav, creating playback engine" in sequence, "missing boot sound setup")
+    require(b"playing clip for part0, size=88244" in sequence, "missing boot sound request")
+
+
+if __name__ == "__main__":
+    parser = argparse.ArgumentParser(description=__doc__)
+    modes = parser.add_subparsers(dest="action", required=True)
+    clip = modes.add_parser("clip", help="generate an uncompressed bootanimation.zip outside the repository")
+    clip.add_argument("output", type=Path)
+    check = modes.add_parser("check", help="check the primary HAL and AudioFlinger startup")
+    check.add_argument("console", type=Path)
+    check.add_argument("logcat", type=Path)
+    check.add_argument("--loopback", action="store_true", help="also require ALSA loopback in first-stage init")
+    check.add_argument("--clip-request", action="store_true", help="require an audioplay request without player errors")
+    args = parser.parse_args()
+    if args.action == "clip":
+        boot_clip(args.output)
+    else:
+        console = read_local(args.console, 64 << 20)
+        logcat = read_local(args.logcat, 64 << 20)
+        check_audio_boot(console, logcat, loopback=args.loopback)
+        if args.clip_request:
+            check_clip_request(console, logcat)
+            print("Boot sound requested by BootAnimation.")
+        print("Primary speaker and microphone setup observed. PCM transfer and physical I/O remain unverified.")

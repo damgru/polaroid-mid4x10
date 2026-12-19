@@ -124,15 +124,22 @@ static int shared_framebuffer(int fd, uint32_t *id)
 #include "drv.h"
 #include <string.h>
 
+#ifdef GRALLOC_TEST
+static int export_frame(void)
+{
+    extern int gralloc_export(int, int);
+    if (mkdir("/dev/dri", 0755)) return -1;
+    if (mknod("/dev/dri/card0", S_IFCHR | 0600, makedev(226, 0))) return -1;
+    return gralloc_export(PANEL_WIDTH, PANEL_HEIGHT);
+}
+#endif
+
 // The allocator and display controller have independent DRM file handles.
-static int minigbm_framebuffer(int display, uint32_t *id)
+static int minigbm_framebuffer(int display, uint32_t *id, int exported)
 {
 #ifdef GRALLOC_TEST
-    extern int gralloc_export(int, int);
-    CHECK(mkdir("/dev/dri", 0755) == 0);
-    CHECK(mknod("/dev/dri/card0", S_IFCHR | 0600, makedev(226, 0)) == 0);
     uint32_t pitch = PANEL_WIDTH * 4;
-    struct drm_prime_handle prime = {.fd = gralloc_export(PANEL_WIDTH, PANEL_HEIGHT)};
+    struct drm_prime_handle prime = {.fd = exported >= 0 ? exported : export_frame()};
     CHECK(prime.fd >= 0 && ioctl(display, DRM_IOCTL_PRIME_FD_TO_HANDLE, &prime) == 0);
 #else
     int allocator = open("/dev/card0", O_RDWR | O_CLOEXEC);
@@ -186,6 +193,13 @@ int display_ready(void)
 #endif
     CHECK(load("/vkms.ko"));
     CHECK(mknod("/dev/card0", S_IFCHR | 0600, makedev(226, 0)) == 0);
+#ifdef MINIGBM_TEST
+    int exported = -1;
+#ifdef GRALLOC_FIRST
+    exported = export_frame();
+    CHECK(exported >= 0);
+#endif
+#endif
     int fd = open("/dev/card0", O_RDWR);
     CHECK(fd >= 0);
     uint32_t crtc, connector;
@@ -197,7 +211,7 @@ int display_ready(void)
     CHECK(res.count_crtcs == 1 && res.count_connectors == 1);
     uint32_t first, second;
 #ifdef MINIGBM_TEST
-    CHECK(minigbm_framebuffer(fd, &first));
+    CHECK(minigbm_framebuffer(fd, &first, exported));
 #else
     CHECK(framebuffer(fd, 0xff0000, &first));
 #endif
@@ -211,6 +225,10 @@ int display_ready(void)
         .crtc_id = crtc, .fb_id = first, .mode_valid = 1, .mode = panel
     };
     CHECK(ioctl(fd, DRM_IOCTL_MODE_SETCRTC, &state) == 0);
+#ifdef GRALLOC_FIRST
+    static const char handoff[] = "VKMS modeset after gralloc opened first\n";
+    CHECK(write(1, handoff, sizeof(handoff) - 1) == sizeof(handoff) - 1);
+#endif
 #ifdef MINIGBM_TEST
     struct drm_mode_crtc active = {.crtc_id = crtc};
     CHECK(ioctl(fd, DRM_IOCTL_MODE_GETCRTC, &active) == 0 && active.fb_id == first);

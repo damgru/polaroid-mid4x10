@@ -52,6 +52,27 @@ class ProductTest(unittest.TestCase):
             with self.subTest(key=key), self.assertRaisesRegex(SystemExit, "hw_timeout_multiplier"):
                 self.verify(**{f"PRODUCT_{key}_PROPERTIES": "ro.hw_timeout_multiplier?=50"})
 
+    def test_one_power_provider_for_hint_manager(self):
+        from pathlib import Path
+        import subprocess
+        import xml.etree.ElementTree as ET
+
+        board = Path(__file__).parent / "android/mid4x10"
+        result = subprocess.check_output(
+            ["make", "--no-print-directory", "-s", "-f", "-"], cwd=board, text=True,
+            input="""PRODUCT_PACKAGES := power.default
+include polaroid_mid4x10.mk
+show:
+\t@echo $(PRODUCT_PACKAGES) $(PRODUCT_PACKAGES_DEBUG)
+""")
+        packages = result.split()
+        self.assertEqual(packages.count("power.default"), 1)
+        self.assertEqual(packages.count("android.hardware.power-service.example"), 1)
+        self.assertNotIn("com.android.hardware.power", packages)
+        # The service installs its own fragment. Do not duplicate it in the device root.
+        names = ET.parse(board / "manifest.xml").findall("hal/name")
+        self.assertNotIn("android.hardware.power", [node.text for node in names])
+
     def test_no_example_sensors(self):
         with self.assertRaises(SystemExit):
             self.verify(PRODUCT_PACKAGES=self.values["PRODUCT_PACKAGES"] + " com.android.hardware.sensors")

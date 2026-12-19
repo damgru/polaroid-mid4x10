@@ -1,0 +1,83 @@
+"""Verify boot audio fixtures and distinguish routing from PCM playback."""
+import io
+from pathlib import Path
+import tempfile
+import unittest
+import wave
+import zipfile
+
+from check_audio_boot import boot_clip, check_audio_boot, check_clip_request
+
+
+CONSOLE = b"""Kernel command line: test
+init: Loaded kernel module /lib/modules/snd-timer.ko
+init: Loading module /lib/modules/snd-aloop.ko with args 'index=0 pcm_substreams=1'
+init: Loaded kernel module /lib/modules/snd-aloop.ko
+init: Switching root
+init: ... started service 'vendor.audio-hal-aidl' has pid 111
+init: ... started service 'audioserver' has pid 222
+servicemanager: Caller(pid=111,uid=1041,sid=u:r:hal_audio_default:s0) Found android.hardware.audio.core.IModule/default in device VINTF manifest.
+servicemanager: Caller(pid=222,uid=1041,sid=u:r:audioserver:s0) Found android.hardware.audio.core.IModule/default in device VINTF manifest.
+"""
+LOG = b"""12-19 10:00:00 1041 111 111 D AHAL_Module: setMasterVolume: default: 1
+12-19 10:00:01 1041 111 111 D AHAL_Module: setMasterMute: default: 0
+12-19 10:00:02 1041 222 222 I AudioFlinger: openOutput() test Device AUDIO_DEVICE_OUT_SPEAKER, @:, SamplingRate 44100, Format 0x000001, Channels 0x3, flags 0x2
+12-19 10:00:03 1041 222 222 D DeviceHalAidl: [default] openOutputStream: handle: 13 devices 2 flags 2 mixPortHalId 5
+12-19 10:00:04 1041 111 111 D AHAL_Module: openOutputStream: default: port config id 8, has offload info? 0, buffer size 4096 frames
+12-19 10:00:05 1041 111 111 D AHAL_StreamPrimary: setConnectedDevices: [AudioDevice{type: AudioDeviceDescription{type: OUT_SPEAKER, connection: }}]
+12-19 10:00:06 1041 222 222 I AudioFlinger: HAL output buffer size 4096 frames, normal sink buffer size 4096 frames
+12-19 10:00:07 1041 222 333 I AudioFlinger: AudioFlinger's thread 0xaa tid=333 ready to run
+12-19 10:00:08 1041 222 222 D DeviceHalAidl: [default] openInputStream: handle: 14 devices 80000004 flags 0 mixPortHalId 6
+12-19 10:00:09 1041 111 111 D AHAL_Module: openInputStream: default: port config id 10, buffer size 4096 frames
+12-19 10:00:10 1041 111 111 D AHAL_StreamPrimary: setConnectedDevices: [AudioDevice{type: AudioDeviceDescription{type: IN_MICROPHONE, connection: }}]
+12-19 10:00:11 1041 222 444 I AudioFlinger: AudioFlinger's thread 0xbb tid=444 ready to run
+"""
+
+
+class AudioBootTest(unittest.TestCase):
+    def test_setup(self):
+        check_audio_boot(CONSOLE, LOG, loopback=True)
+        for bad in (CONSOLE * 2, CONSOLE.replace(b"index=0", b"index=1"),
+                    CONSOLE + b"avc:  denied { write } name=memfd:MessageQueue",
+                    CONSOLE + b"init: Service 'audioserver' (pid 222) received SIGKILL",
+                    CONSOLE.replace(b"uid=1041", b"uid=1000")):
+            with self.assertRaises(ValueError):
+                check_audio_boot(bad, LOG, loopback=True)
+
+    def test_missing_or_unrelated_streams(self):
+        for bad in (LOG.replace(b"IN_MICROPHONE", b"IN_SUBMIX"), LOG.replace(b"tid=444", b"tid=333"),
+                    LOG.replace(b"111 111", b"112 112"), LOG.replace(b"44100", b"48000"),
+                    LOG.replace(b"setMasterMute: default: 0", b"setMasterMute: default: 1"),
+                    LOG.replace(b"[default] openInput", b"[r_submix] openInput"),
+                    LOG + b"12-19 10:00:12 1041 111 111 E AHAL_Stream: command FMQ is invalid"):
+            with self.assertRaises(ValueError):
+                check_audio_boot(CONSOLE, bad)
+
+    def test_boot_sound_requires_service(self):
+        console = CONSOLE + b"init: ... started service 'bootanim' has pid 555\n"
+        prefix = b"12-19 10:00:15 1003 555 556 "
+        log = (prefix + b"D audioplay: found audio.wav, creating playback engine\n"
+               + prefix + b"D audioplay: playing clip for part0, size=88244\n")
+        check_clip_request(console, log)
+        for bad in (log.replace(b"555", b"666"), log.replace(b"88244", b"99999"),
+                    log + prefix + b"W audioplay: Audio service is not ready yet, ignore creating playback engine",
+                    log + prefix + b"E audioplay: cannot play clip (nil) without a player"):
+            with self.assertRaises(ValueError):
+                check_clip_request(console, bad)
+
+    def test_private_clip(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            output = Path(tmp) / "bootanimation.zip"
+            boot_clip(output)
+            with self.assertRaises(FileExistsError):
+                boot_clip(output)
+            with zipfile.ZipFile(output) as archive:
+                self.assertTrue(all(x.compress_type == zipfile.ZIP_STORED for x in archive.infolist()))
+                self.assertEqual(archive.read("desc.txt"), b"1024 600 2\np 0 0 part0\n")
+                self.assertNotEqual(archive.read("part0/000.png"), archive.read("part0/001.png"))
+                with wave.open(io.BytesIO(archive.read("part0/audio.wav"))) as wav:
+                    self.assertEqual(wav.getparams()[:4], (2, 2, 44100, 22050))
+                    samples = wav.readframes(22050)
+                    self.assertNotEqual(samples[::4], samples[2::4])
+        with self.assertRaises(ValueError):
+            boot_clip(Path(__file__).with_suffix(".zip"))

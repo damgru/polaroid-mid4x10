@@ -4,14 +4,15 @@
 -      if (strcmp(dri2_dpy->driver_name, "vgem") == 0 ||
 +      if (strcmp(dri2_dpy->driver_name, "vkms") == 0 ||
 +          strcmp(dri2_dpy->driver_name, "vgem") == 0 ||
-@@ -1191,0 +1193,19 @@
+@@ -1191,0 +1193,20 @@
 +   /* The VM has only a VKMS primary node, absent from EGL render devices. */
 +   bool vkms = false;
 +   if (!device_opened && disp->Options.ForceSoftware && !force_pure_swrast) {
 +      int fd = loader_open_device("/dev/dri/card0");
 +      if (fd >= 0) {
 +         drmVersionPtr version = drmGetVersion(fd);
-+         if (version && version->name && strcmp(version->name, "vkms") == 0) {
++         if (version && version->name && strcmp(version->name, "vkms") == 0 &&
++             (!drmIsMaster(fd) || drmDropMaster(fd) == 0)) {
 +            dri2_dpy->fd_render_gpu = fd;
 +            vkms = droid_probe_device(disp, true);
 +            device_opened = vkms;
@@ -24,6 +25,6 @@
 +      }
 +   }
 +
-@@ -1215 +1235 @@
+@@ -1215 +1236 @@
 -   if (!dri2_dpy->pure_swrast && !dri2_setup_device(disp, false)) {
 +   if (!dri2_dpy->pure_swrast && !dri2_setup_device(disp, vkms)) {
