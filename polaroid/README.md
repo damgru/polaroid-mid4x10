@@ -1,6 +1,6 @@
 # Polaroid MIDB147PCE51.112 Android bring-up
 
-Offline baseline, 2026-12-19. The only demonstrated Android here is stock
+Bring-up baseline, 2026-12-19. The only demonstrated Android here is stock
 5.1.1 on CE10_YK98VQ-RK3126-V2.1. Denver's boot scripts, DT, PMIC setup and
 partition offsets are unsafe assumptions for this board. Keep all private
 inputs and generated images outside this checkout.
@@ -24,26 +24,30 @@ ramdisks, validate compressed contents or prove bootability.
 Measured legacy ANDROID! header with 16384-byte pages. Kernel at 0x60408000
 (7175120 bytes), ramdisk at 0x62000000, second at 0x60f00000 (696832 bytes,
 RSCE containing rk-kernel.dtb and logo.bmp), tags at 0x60088000.
-The stock parameter table uses 512-byte sectors.
+The second layout in the stock parameter file uses 512-byte sectors.
+These are relative offsets. The live Linux starts for boot, recovery and
+system are 90112, 114688 and 614400 respectively (8192 sectors higher).
+The other layout in the same file describes a 1 GiB system at 0x292000
+and does not match the live device. Never use these tables as write commands.
 
 | Partition | Starting sector | Capacity | Current gzip ramdisk | Maximum by partition alone |
 | --- | ---: | ---: | ---: | ---: |
 | boot | 0x14000 | 12 MiB | 1413868 B | 4685824 B |
 | recovery | 0x1a000 | 32 MiB | 2864840 B | 25657344 B |
-| system | 0x292000 | 1 GiB | — | — |
+| system | 0x94000 | 2 GiB | — | — |
 
 The ceilings keep the current kernel and second section, with page rounding.
 Loader limits, reserved memory and any trailer still need verification.
 The stock LZO kernel reports Linux 3.10.0. No embedded IKCFG_ST was found.
-Both RK818 and AXP192 are marked enabled. Identify the actual power path
-before touching regulators. Samsung MAG4FA eMMC has unreliable reads.
+Both RK818 and AXP192 are marked enabled. Only AXP192 was bound at I2C0 0x34 during the live check.
+Verify each rail before touching regulators. Samsung MAG4FA eMMC has unreliable reads.
 
 ## Android target decision
 
-Start with a minimal 32-bit low-RAM Android 10 (API 29) feasibility build
-after Linux bring-up. This is an app compatibility milestone, not a supported
-daily-use release. Test a newer branch once the hardware works. There is
-no demonstrated upper version for this board.
+Target Android 17, tag android-17.0.0_r1. The source manifest and
+build/make tree were checked, including the aosp_arm product. Start with
+an ARM32 build to validate the toolchain. A separate board product, kernel
+and HALs are still required. Stock Android 5.1.1 remains installed.
 
 * [Chrome Help](https://support.google.com/chrome/answer/95346?co=GENIE.Platform%3DAndroid&hl=en)
   specifies Android 10+. [YouTube Help](https://support.google.com/youtube/answer/3227660?co=GENIE.Platform%3DAndroid&hl=en)
@@ -60,6 +64,35 @@ no demonstrated upper version for this board.
   facts establish neither a working build nor compliance. A generic system
   image cannot supply the missing board support and vendor interfaces.
 
+## RAM-only ARM probe
+
+Use Python 3, clang, lld and qemu-system-arm. Supply an ARMv7 zImage with
+QEMU virt, PL011 console and gzip initramfs support. The test used Debian
+13 armhf netboot vmlinuz (6.12.117+deb13-armmp), QEMU 10.2.1, Cortex-A7
+and 1024 MiB. Build to a new file outside the repository.
+
+```sh
+python3 polaroid/ram/build.py /tmp/polaroid.cpio.gz
+python3 -B polaroid/ram/smoke.py /path/to/armhf/vmlinuz
+```
+
+The test builds twice, compares bytes and boots the archive without a disk.
+The static init opens no block devices. It mounts proc, prints the kernel
+release and memory total to the console and waits. The test stops QEMU
+after 12 seconds and requires the PID1 ready marker. This archive alone
+is **not flashable**. No ADB daemon or automatic reboot is included.
+
+## Evidence by environment
+
+* Stock hardware, read-only ADB: Linux 3.10.0, NEON, 1022712 KiB MemTotal,
+  ttyFIQ0, fb0 1024x600 at 32 bpp with 4096-byte stride, gslX680 and
+  gc0329 drivers bound, battery reporting charging. No rear camera binding
+  confirmed. No new kernel, app, radio or media tests on hardware yet.
+* QEMU only: ARM PID 1 and proc succeeded, 1016760 KiB MemTotal.
+* Installation and restore remain unverified. Keep the original loader,
+  recovery and private backups intact. Do not write the damaged system
+  dump. Verify restored data and matching firmware before any flash.
+
 ## Gates to first boot
 
 1. Finish data recovery. Establish a verified RAM-only loader path and a
@@ -72,9 +105,9 @@ no demonstrated upper version for this board.
 3. Build a separate RK3126 DT for a maintained kernel using the Denver
    LVDS work as reference. Verify IRQs, clocks and rails. Bring up the
    1024x600 42 MHz panel and GSLX680 on I2C2 at 0x40 with matching firmware.
-   Check Binder ABI and devices, ashmem for Q, SELinux, seccomp, cgroups,
+   Check Binder ABI and devices, memfd, SELinux, seccomp, cgroups,
    zram, graphics allocator and composer before Android init and SurfaceFlinger.
-   Measure system image size against 1 GiB. Prefer external test storage
+   Measure system image size against 2 GiB. Prefer external test storage
    if validated, avoiding repartitioning.
 4. Prioritize SDIO rtl8723bs_vq0 (AXP GPIO 3) and Bluetooth (AXP GPIO 4).
    Identify UART, HCI firmware and calibration. Test reconnect, simultaneous

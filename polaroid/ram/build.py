@@ -1,0 +1,49 @@
+#!/usr/bin/env python3
+"""Build a reproducible ARMv7 initramfs without privileged device creation."""
+import argparse
+import gzip
+from pathlib import Path
+import subprocess
+import tempfile
+
+
+def archive(init):
+    data = bytearray()
+
+    def add(ino, name, mode, body=b"", major=0, minor=0):
+        name = name.encode() + b"\0"
+        fields = (ino, mode, 0, 0, 1, 0, len(body), 0, 0, major, minor, len(name), 0)
+        data.extend(b"070701" + b"".join(b"%08x" % v for v in fields))
+        for part in (name, body):
+            data.extend(part)
+            data.extend(bytes(-len(data) % 4))
+
+    add(1, "dev", 0o40755)
+    add(2, "dev/console", 0o20600, major=5, minor=1)
+    add(3, "proc", 0o40555)
+    add(4, "init", 0o100755, init)
+    add(5, "TRAILER!!!", 0)
+    data.extend(bytes(-len(data) % 512))
+    return gzip.compress(data, compresslevel=9, mtime=0)
+
+
+def build():
+    with tempfile.TemporaryDirectory() as tmp:
+        binary = Path(tmp) / "init"
+        subprocess.run(["clang", "--target=armv7a-linux-gnueabi", "-marm",
+                        "-mfloat-abi=soft", "-ffreestanding", "-fno-stack-protector",
+                        "-fno-pie", "-nostdlib", "-static", "-fuse-ld=lld",
+                        "-Wl,--build-id=none,-s,-z,max-page-size=4096",
+                        "-Oz", "-Wall", "-Wextra", "-Werror",
+                        Path(__file__).with_name("init.c"), "-o", binary], check=True)
+        return archive(binary.read_bytes())
+
+
+if __name__ == "__main__":
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("output", type=Path)
+    args = parser.parse_args()
+    payload = build()
+    with args.output.open("xb") as out:
+        out.write(payload)
+    print(f"ARMv7 initramfs: {len(payload)} bytes")

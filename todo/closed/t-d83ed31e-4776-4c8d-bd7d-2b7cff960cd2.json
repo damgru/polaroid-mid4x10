@@ -1,0 +1,19 @@
+{
+  "tadu": 2,
+  "id": "t-d83ed31e-4776-4c8d-bd7d-2b7cff960cd2",
+  "title": "Build and boot a minimal Polaroid ARMv7 initramfs offline",
+  "state": "done",
+  "category": "general",
+  "type": "task",
+  "priority": "high",
+  "created": "2026-12-19",
+  "started": "2026-12-19",
+  "assignees": [
+    "agent:codex"
+  ],
+  "closed": "2026-12-19",
+  "result": "Build and boot a minimal Polaroid ARMv7 initramfs offline",
+  "evidence": [
+    "Two identical ARMv7 builds, QEMU virt Cortex-A7 PID 1 ready on Debian 6.12.117 armmp with 1016760 KiB. Existing four layout tests pass."
+  ]
+}
