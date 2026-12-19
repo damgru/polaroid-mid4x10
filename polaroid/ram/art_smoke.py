@@ -1,0 +1,131 @@
+#!/usr/bin/env python3
+"""Run Android 17 ARM ART in a RAM-only VM using private product artifacts."""
+import argparse
+from pathlib import Path
+import re
+import subprocess
+import tempfile
+import zlib
+
+if __package__:
+    from .build import build
+    from .mesa_files import dependencies
+    from .smoke import run_guest
+    from .system_disk import compile_probe
+else:
+    from build import build
+    from mesa_files import dependencies
+    from smoke import run_guest
+    from system_disk import compile_probe
+
+ART = "apex/com.android.art"
+I18N = "apex/com.android.i18n"
+TZDATA = "apex/com.android.tzdata"
+BOOT = ("core-oj", "core-libart", "okhttp", "bouncycastle", "apache-xml")
+PUBLIC = ("libc", "libdl", "libm", "liblog", "libz", "libicu", "libicui18n", "libicuuc")
+LINKER = b"""dir.art = /apex/com.android.art/bin
+dir.art = /system/bin
+[art]
+additional.namespaces = com_android_art,com_android_i18n
+namespace.default.visible = true
+namespace.default.isolated = true
+namespace.default.search.paths = /system/lib
+namespace.com_android_art.visible = true
+namespace.com_android_art.isolated = true
+namespace.com_android_art.links = default
+namespace.com_android_art.link.default.allow_all_shared_libs = true
+namespace.com_android_i18n.visible = true
+namespace.com_android_i18n.isolated = true
+namespace.com_android_i18n.links = default
+namespace.com_android_i18n.link.default.allow_all_shared_libs = true
+"""
+
+
+def regular(root, name):
+    path = root / name
+    if not path.is_file() or path.is_symlink() or not path.resolve().is_relative_to(root.resolve()):
+        raise ValueError(f"Missing regular product input: {name}")
+    return path
+
+
+def libraries(root):
+    paths = ("system/lib/bootstrap", ART + "/lib", I18N + "/lib",
+             "apex/com.android.runtime/lib/bionic", "apex/com.android.os.statsd/lib", "system/lib")
+    pending = [name + ".so" for name in (*PUBLIC, "libandroidicu", "libandroidio", "libart",
+               "libartpalette-system", "libicu_jni", "libjavacore", "libnativehelper",
+               "libopenjdk", "libopenjdkjvm", "libsigchain", "libdl_android")]
+    seen = {"ld-android.so"}
+    while pending:
+        name = pending.pop()
+        if name in seen:
+            continue
+        seen.add(name)
+        for directory in paths:
+            candidate = root / directory / name
+            if candidate.is_file() and not candidate.is_symlink():
+                path = regular(root, directory + "/" + name)
+                pending.extend(dependencies(path))
+                yield name, path
+                break
+        else:
+            raise ValueError(f"Missing ARM runtime dependency: {name}")
+
+
+def payload(aosp, root, d8, tmp):
+    java = aosp / "prebuilts/jdk/jdk21/linux-x86/bin"
+    subprocess.run([java / "javac", "--release", "11", "-d", tmp,
+                    Path(__file__).with_name("ArtProbe.java")], check=True)
+    # This checkout's D8 supports min-api through 36. The VM comes from Android 17.
+    subprocess.run([java / "java", "-cp", d8, "com.android.tools.r8.D8", "--min-api", "36",
+                    "--output", tmp / "probe.jar", tmp / "ArtProbe.class"], check=True)
+    system = tmp / "system"
+    (system / "lib/bootstrap").mkdir(parents=True)
+    (system / "bin").mkdir()
+    libs = dict(libraries(root))
+    (system / "lib/bootstrap/libc.so").write_bytes(libs["libc.so"].read_bytes())
+    compile_probe(system, aosp, "probe", "art_launch.c")
+    files = {
+        "system/bin/probe": (system / "bin/probe").read_bytes(),
+        "system/bin/linker": regular(root, "system/bin/bootstrap/linker").read_bytes(),
+        "system/etc/public.libraries.txt": "".join(name + ".so\n" for name in PUBLIC).encode(),
+        "linkerconfig/ld.config.txt": LINKER,
+        "probe.jar": (tmp / "probe.jar").read_bytes(),
+    }
+    for name in [ART + "/bin/dalvikvm32", *(f"{ART}/javalib/{jar}.jar" for jar in BOOT),
+                 I18N + "/javalib/core-icu4j.jar", TZDATA + "/etc/icu/icu_tzdata.dat",
+                 TZDATA + "/etc/tz/tzdata", TZDATA + "/etc/tz/tz_version"]:
+        files[name] = regular(root, name).read_bytes()
+    icu, = (root / I18N / "etc/icu").glob("icudt*l.dat")
+    files[str(icu.relative_to(root))] = regular(root, icu.relative_to(root)).read_bytes()
+    files.update(("system/lib/" + name, path.read_bytes()) for name, path in libs.items())
+    dirs = {"data", "data/local", "data/local/tmp", "data/dalvik-cache", "data/dalvik-cache/arm",
+            "system/framework", "apex/com.android.runtime", ART + "/lib", "tmp"}
+    for name in files:
+        dirs.update(str(parent) for parent in Path(name).parents if parent != Path("."))
+    extra = [(d, 0o40755, b"") for d in sorted(dirs)]
+    extra.extend((name, 0o100755, data) for name, data in files.items())
+    return build(thumb=True, extra=extra, first_stage=True)
+
+
+def verify(log):
+    expected = bytearray(16384)
+    expected[::64] = bytes((2047 + i) % 256 for i in range(256))
+    for marker in (b"VM Dalvik CPU armv7l", b"JIT added (kind=Osr) void ArtProbe.",
+                   b"Jumping to void ArtProbe.", b"Explicit concurrent copying GC freed",
+                   f"ART ARM32 worker GC file CRC32 {zlib.crc32(expected)}".encode(),
+                   b"VM exit 0\n", b"Android child exited cleanly", b"reboot: Restarting system"):
+        if marker not in log:
+            raise ValueError(f"Missing {marker!r}: {log[-1000:]!r}")
+    if re.search(rb"MEMBARRIER_CMD_.*failed|Fatal signal|Kernel panic|WARNING: CPU:", log):
+        raise ValueError("ART or kernel failure")
+
+
+if __name__ == "__main__":
+    parser = argparse.ArgumentParser(description=__doc__)
+    for name in ("aosp", "product", "d8_jar", "kernel"):
+        parser.add_argument(name, type=Path)
+    args = parser.parse_args()
+    with tempfile.TemporaryDirectory() as tmp:
+        image = payload(args.aosp, args.product, args.d8_jar, Path(tmp))
+        verify(run_guest(args.kernel, image, 512, cpus=4))
+    print("ARM32 ART JIT, on-stack replacement, concurrent copying GC and Java file CRC passed")

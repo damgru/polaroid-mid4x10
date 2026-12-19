@@ -1220,3 +1220,47 @@ Both boots passed with enforcing SELinux, 512 MiB RAM and the combined
 USB, radio firmware, touch and Sensors probes. This exercises the
 kernel and AOSP libfuse. Full vold, MediaProvider, installd, app-specific
 access checks, file-based encryption and physical media remain untested.
+
+### ARM32 Java execution
+
+Use a fresh SD kernel and a private staging tree with extracted APEX
+contents. This probe takes regular ARM32 files, not APEX or CAPEX archives.
+Keep the staging area outside the repository. The test only reads it.
+
+```sh
+python3 -B polaroid/ram/art_smoke.py "$AOSP" "$ART_STAGE" \
+    "$AOSP/out-mid4x10/host/linux-x86/framework/d8.jar" \
+    "$USB_BUILD/arch/arm/boot/zImage"
+```
+
+Populate the following locations from a matching Android 17 build.
+
+* `system/bin/bootstrap/linker` and the platform shared libraries under
+  `system/lib/bootstrap` and `system/lib`.
+* `apex/com.android.art/bin/dalvikvm32`, the five ART boot jars under
+  `apex/com.android.art/javalib` and the ART shared libraries.
+* `apex/com.android.i18n` with core-icu4j.jar, ICU data and native libraries,
+  plus the `etc` tree of `apex/com.android.tzdata`.
+* Native dependencies can be staged as regular files under system/lib.
+  The probe follows ELF NEEDED entries and validates ARM32 library headers.
+  Use implementations, not SDK stubs.
+
+The first run used the android-17.0.0_r1 product's ARMv7 libart and
+hidden-API encoded boot jars. It used the checkout's ARM i18n and tzdata
+prebuilts and a private link of dalvikvm32, JNI and platform dependencies
+from Soong objects and flags while systemimage was still building. The
+full product's APEX layout has not yet been tested. D8 uses min-api 36,
+the highest supported by that compiler, for the standalone test program.
+
+The VM runs on four Cortex-A7 cores with 512 MiB RAM. It has a small
+test linker configuration, no precompiled boot image and no Android
+framework. The expected image lookup failure exercises ART's imageless
+startup. JIT thresholds are lowered for the probe only. A Java worker
+allocates 32 MiB over time, retains a sliding window, joins and requests
+GC. The verifier requires an on-stack replacement jump in the worker,
+concurrent copying GC, a synced 16 KiB file with independently checked
+CRC32 and a clean VM exit. The old kernel logged ENOSYS for private
+expedited membarrier. Both registration and the barrier now run before
+the VM starts. The diagnostic guest also logs missing tracefs and a
+sentinel fault page reservation warning. Zygote, system_server, app
+sandboxing and performance on the physical tablet remain separate tests.

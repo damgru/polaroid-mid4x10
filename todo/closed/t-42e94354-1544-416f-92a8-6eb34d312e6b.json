@@ -1,0 +1,19 @@
+{
+  "tadu": 2,
+  "id": "t-42e94354-1544-416f-92a8-6eb34d312e6b",
+  "title": "Run Android 17 ARM32 ART and a Java workload on the Polaroid kernel",
+  "state": "done",
+  "category": "general",
+  "type": "task",
+  "priority": "high",
+  "created": "2026-12-19",
+  "started": "2026-12-19",
+  "assignees": [
+    "agent:codex"
+  ],
+  "closed": "2026-12-19",
+  "result": "Run Android 17 ARM32 ART and a Java workload on the Polaroid kernel",
+  "evidence": [
+    "Android 17 product ARM32 libart and dalvikvm32 on Linux 7.3.9 QEMU, 4x Cortex-A7 and 512 MiB. Two final runs with successful membarrier, JIT OSR jump in Java worker, explicit concurrent copying GC, CRC32 3065539711 and clean exit. 135 tests and two SD boots passed. No Zygote or physical boot yet."
+  ]
+}
