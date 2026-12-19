@@ -218,6 +218,15 @@ userdata. The latter is outside system. Do not treat ADB enumeration
 or an unchanged build fingerprint as evidence of a complete boot.
 Preserve the private archives and avoid bulk reads and eMMC flashing.
 
+The stock kernel subsequently reported a CMD25 timeout at the first
+userdata sector and aborted the mmcblk0p13 journal. Further ext4 data
+writes failed. The mount table still showed rw after the abort. A lower
+writeback count can include failed requests. It does not confirm that
+pending writes reached storage. Both pre-reboot PAX archives passed
+their saved SHA-256 checks again on the host. Keep those copies separate
+from any later captures. A failing eMMC cannot serve as a reliable
+installation or rollback target even if the stock UI starts again.
+
 ### Offline boot-region recovery
 
 Use only private, previously captured regular files. Keep the original

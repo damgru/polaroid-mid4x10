@@ -11,7 +11,7 @@
   "assignees": [
     "agent:codex"
   ],
-  "blocker": "Read-only Loader samples verified parameter, boot and recovery starts. All 12 missing ELF sectors remain unreadable. Stock boot after reset hit eMMC read timeouts on both system and userdata. Do not flash. Preserve the verified private logical backup and qualify an independent recovery route.",
+  "blocker": "Stock userdata journal aborted during return from Loader after a CMD25 timeout. eMMC has active read and write failures. Require independent boot storage or eMMC replacement and verified rollback. Preserve pre-reboot logical backups, do not flash failing storage.",
   "notes": [
     "A private U-Boot partition candidate now has four matching slots. Do not restore the incompatible backup parameter record or clone the eMMC prefix to microSD. Unresolved markers remain in resource tail, backup and kpanic. Consistent userdata and a verified restore path are still required."
   ]
