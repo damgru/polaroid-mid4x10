@@ -7,21 +7,22 @@ The static 2 GiB system budget includes vendor, product and system_ext.
 The actual size will be known only after a successful image build.
 
 The target is for compiling userspace. There is no integrated boot image,
-board HAL set, device SELinux policy or validated fstab yet. The kernel
-probe intentionally lacks storage support. Do not flash this product.
+board HAL set or validated storage fstab yet. The device SELinux
+configuration currently covers only the swap device. The kernel probe
+intentionally lacks storage support. Do not flash this product.
 
 ## Configure
 
 Use a separate Linux checkout of the AOSP manifest tagged
 `android-17.0.0_r1`. Run from the fork root, replacing the AOSP directory.
-Copy the three files to a new device directory. If the directory exists,
+Copy the product files to a new device directory. If the directory exists,
 compare it with the fork first and preserve local changes.
 
 ```sh
 export AOSP=/path/to/aosp
 mkdir -p "$AOSP/device/polaroid"
 mkdir "$AOSP/device/polaroid/mid4x10" &&
-    cp polaroid/android/mid4x10/*.mk "$AOSP/device/polaroid/mid4x10/"
+    cp -R polaroid/android/mid4x10/. "$AOSP/device/polaroid/mid4x10/"
 export OUT_DIR=out-mid4x10
 export SOONG_NINJA=ninja
 python3 -B polaroid/android/check_product.py "$AOSP"
@@ -30,8 +31,8 @@ source build/envsetup.sh
 lunch polaroid_mid4x10-aosp_current-userdebug
 ```
 
-The check compares staged makefiles with the fork and asks Soong for the
-expanded variables. It requires API 37, ARM32, Cortex-A7, ARMv7-A NEON,
+The check compares the staged makefiles, swap configuration and device
+contexts with the fork and asks Soong for the expanded variables. It requires API 37, ARM32, Cortex-A7, ARMv7-A NEON,
 32-bit Zygote, low RAM, mdpi and the static partition layout. It does
 not verify the native toolchain, binaries or boot behavior.
 
@@ -184,3 +185,45 @@ This is a minimal test disk with a short init.rc. It omits vbmeta,
 partition-specific scripts, writable data, APEX activation and the
 framework. It does not validate verified boot, graphical startup, physical
 SMP, eMMC access or an installable system image.
+
+## Compressed swap on the 1 GiB target
+
+Stock Android reported a 64 MiB zram0 device. The initial port uses
+512 MiB of logical swap, allocated on demand, with LZ4 and no backing
+device. The kernel fragment disables zram writeback. Do not add a swap
+file on the unreliable eMMC. This size is an initial test value. Measure
+memory pressure, cold launches and video playback on hardware before
+choosing the final setting.
+
+The product copies a swap-only fstab and an init action into system.
+Only /dev/block/zram0 receives the vendor swap_block_device label, as
+required by the existing init and toolbox rules. The action uses
+swapon_all at early-boot, with mmd.zram.enabled left at its default
+false. This provides swap before boot completion. Android 17 recommends
+mmd for later setup and logs a warning for the legacy command. Keep a
+single owner of zram setup if switching to mmd.
+
+Build the virt kernel again with zram.config and use the normal boot
+test inputs above, including the product toybox, mkswap symlink and
+apex/com.android.runtime/bin/linker. Run from the fork root.
+
+```sh
+python3 -B polaroid/ram/system_disk.py "$VIRT_KERNEL" "$PROD" "$AOSP" "$POLICY_DIR" --zram
+```
+
+The test stages the fork's rc, fstab and vendor context directly. It
+runs the product's APEX linker with bootstrap Bionic libraries copied to
+/system/lib because this minimal guest does not activate APEX packages
+or generate linkerconfig. A missing linker configuration warning is
+expected. The QEMU-only test program runs as a toolbox utility and is
+excluded from the product. No SELinux allow rules were added.
+
+Android 17 init and toybox activated exactly one swap device with
+524284 KiB usable space and priority 100 under enforcing SELinux.
+The test fills 8 MiB with a repeating non-constant pattern, requests
+MADV_PAGEOUT, checks that free swap drops by at least 4 MiB, then
+verifies every word and an increase in major page faults. It also
+requires the normal guest reboot. The previous kernel without swap
+failed the same test. The complete system image build started before
+these product files were added. Packaging and hardware behavior still
+require verification after restaging and rebuilding.

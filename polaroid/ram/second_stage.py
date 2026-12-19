@@ -31,8 +31,10 @@ on init && property:ro.cold_boot_done=true
 """
 
 
-def binaries(product):
+def binaries(product, *, toybox=False):
     pending = ["system/bin/init", "system/bin/bootstrap/linker"]
+    if toybox:
+        pending.append("system/bin/toybox")
     seen = set()
     while pending:
         path = pending.pop()
@@ -55,7 +57,7 @@ def binaries(product):
                            else "system/lib/" + soname)
 
 
-def entries(product, policy, aosp, *, system_disk=False):
+def entries(product, policy, aosp, *, system_disk=False, toybox=False):
     profiles = aosp / "system/core/libprocessgroup/profiles"
     cgroups = profiles / ("cgroups.json" if system_disk else "cgroups.recovery.json")
     ueventd = aosp / "system/core/rootdir/ueventd.rc"
@@ -64,7 +66,7 @@ def entries(product, policy, aosp, *, system_disk=False):
             "bootstrap-apex system/etc system/etc/init system/etc/init/hw data etc "
             "metadata vendor product system_ext odm").split()
     extra = [(d, 0o40755, b"") for d in dirs]
-    extra.extend(binaries(product))
+    extra.extend(binaries(product, toybox=toybox))
     if not system_disk:
         extra.append(("system/bin/recovery", 0o100400, b""))
     extra.extend([("system/etc/init/hw/init.rc", 0o100644, RC),

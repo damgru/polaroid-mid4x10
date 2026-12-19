@@ -17,3 +17,5 @@ TARGET_COPY_OUT_VENDOR := system/vendor
 TARGET_COPY_OUT_PRODUCT := system/product
 TARGET_COPY_OUT_SYSTEM_EXT := system/system_ext
 TARGET_SCREEN_DENSITY := 160
+
+BOARD_VENDOR_SEPOLICY_DIRS += device/polaroid/mid4x10/sepolicy/vendor

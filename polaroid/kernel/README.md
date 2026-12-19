@@ -245,7 +245,9 @@ export VIRT_KERNEL="$lab/virt/arch/arm/boot/zImage"
 
 This separate configuration targets QEMU virt with four Cortex-A7 CPUs,
 PSI, Android process groups, device mapper, virtio-blk and ext4 security
-labels. It excludes Rockchip, MMC and USB gadget support. Never package
+labels. The separate zram.config fragment selects LZ4 and disables
+writeback to storage. The build rejects Rockchip, MMC, USB gadget and
+zram writeback support. Never package
 this kernel for the tablet. The RAM probe remains single-core and still
 rejects CONFIG_BLOCK. See the [Android test](../android/README.md) for
 the read-only virtual disk.

@@ -1,0 +1,3 @@
+# The kernel defaults to LZ4. Never use eMMC for swap or zram writeback.
+on early-boot
+    swapon_all /system/etc/fstab.mid4x10.zram

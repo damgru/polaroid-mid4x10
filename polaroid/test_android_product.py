@@ -29,3 +29,31 @@ class ProductTest(unittest.TestCase):
                       flags + " ro.config.low_ram=false"):
             with self.subTest(value=value), self.assertRaises(SystemExit):
                 self.verify(PRODUCT_VENDOR_PROPERTIES=value)
+
+
+class SwapProductTest(unittest.TestCase):
+    def test_swap_files_and_label(self):
+        from pathlib import Path
+        import subprocess
+        board = Path(__file__).parent / "android/mid4x10"
+        result = subprocess.check_output(
+            ["make", "--no-print-directory", "-s", "-f", "-"], cwd=board, text=True,
+            input="""TARGET_COPY_OUT_SYSTEM := system
+include BoardConfig.mk
+include polaroid_mid4x10.mk
+show:
+\t@echo $(PRODUCT_COPY_FILES)
+\t@echo $(BOARD_VENDOR_SEPOLICY_DIRS)
+""")
+        copies, policy = result.splitlines()
+        prefix = "device/polaroid/mid4x10/"
+        self.assertEqual(set(copies.split()), {
+            prefix + "fstab.mid4x10.zram:system/etc/fstab.mid4x10.zram",
+            prefix + "mid4x10-zram.rc:system/etc/init/mid4x10-zram.rc",
+        })
+        self.assertEqual(policy, prefix + "sepolicy/vendor")
+        self.assertEqual((board / "sepolicy/vendor/file_contexts").read_text().split(),
+                         ["/dev/block/zram0", "u:object_r:swap_block_device:s0"])
+        self.assertEqual((board / "fstab.mid4x10.zram").read_text().split(),
+                         ["/dev/block/zram0", "none", "swap", "defaults",
+                          "zramsize=536870912,swapprio=100"])

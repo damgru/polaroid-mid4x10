@@ -44,14 +44,15 @@ CONFIG_KEYS=y
 CONFIG_BLK_DEV_LOOP=y
 CONFIG_BLK_DEV_LOOP_MIN_COUNT=8
 CONFIG
+cat "$here/zram.config" >> "$out/virt.config"
 build=(make -s -C "$src" O="$out" ARCH=arm LLVM=1)
 "${build[@]}" KCONFIG_ALLCONFIG="$out/virt.config" allnoconfig
-for option in ARCH_VIRT SMP CPUSETS_V1 BLK_CGROUP FAIR_GROUP_SCHED PSI VIRTIO_MMIO VIRTIO_BLK BLK_DEV_DM EFI_PARTITION EXT4_FS_SECURITY \
+for option in SWAP ZRAM ZRAM_DEF_COMP_LZ4 ARCH_VIRT SMP CPUSETS_V1 BLK_CGROUP FAIR_GROUP_SCHED PSI VIRTIO_MMIO VIRTIO_BLK BLK_DEV_DM EFI_PARTITION EXT4_FS_SECURITY \
     SECURITY_SELINUX ANDROID_BINDERFS ADVISE_SYSCALLS; do
     grep -Fxq "CONFIG_$option=y" "$out/.config" || { echo "Missing CONFIG_$option" >&2; exit 1; }
 done
-if grep -Eq '^CONFIG_(ARCH_ROCKCHIP|MMC|USB_GADGET)=[ym]' "$out/.config"; then
-    echo "Unexpected board driver in QEMU kernel" >&2
+if grep -Eq '^CONFIG_(ARCH_ROCKCHIP|MMC|USB_GADGET|ZRAM_WRITEBACK)=[ym]' "$out/.config"; then
+    echo "Unexpected board driver or swap writeback in QEMU kernel" >&2
     exit 1
 fi
 "${build[@]}" -j"${JOBS:-3}" zImage

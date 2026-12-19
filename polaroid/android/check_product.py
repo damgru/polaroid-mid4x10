@@ -49,8 +49,10 @@ def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("aosp", type=Path)
     root = parser.parse_args().aosp.resolve()
-    for src in Path(__file__).with_name("mid4x10").glob("*.mk"):
-        dest = root / "device/polaroid/mid4x10" / src.name
+    board = Path(__file__).with_name("mid4x10")
+    for src in (*board.glob("*.mk"), board / "fstab.mid4x10.zram", board / "mid4x10-zram.rc",
+                board / "sepolicy/vendor/file_contexts"):
+        dest = root / "device/polaroid/mid4x10" / src.relative_to(board)
         if not dest.is_file() or dest.read_bytes() != src.read_bytes():
             raise SystemExit(f"Missing or different product file: {dest}")
     variables = [*EXPECTED, "PRODUCT_VENDOR_PROPERTIES", "PRODUCT_USE_DYNAMIC_PARTITIONS"]

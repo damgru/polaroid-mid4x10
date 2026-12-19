@@ -10,3 +10,8 @@ PRODUCT_MODEL := MIDB147PCE51.112
 PRODUCT_CHARACTERISTICS := tablet
 PRODUCT_AAPT_CONFIG := normal large mdpi
 PRODUCT_AAPT_PREF_CONFIG := mdpi
+
+# Activate swap before boot completion, independently of the data partition.
+PRODUCT_COPY_FILES += \
+    device/polaroid/mid4x10/fstab.mid4x10.zram:$(TARGET_COPY_OUT_SYSTEM)/etc/fstab.mid4x10.zram \
+    device/polaroid/mid4x10/mid4x10-zram.rc:$(TARGET_COPY_OUT_SYSTEM)/etc/init/mid4x10-zram.rc

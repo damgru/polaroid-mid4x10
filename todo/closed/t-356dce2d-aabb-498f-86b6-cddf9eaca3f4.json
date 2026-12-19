@@ -1,0 +1,19 @@
+{
+  "tadu": 2,
+  "id": "t-356dce2d-aabb-498f-86b6-cddf9eaca3f4",
+  "title": "Configure compressed RAM swap and verify Android 17 swapon on ARMv7",
+  "state": "done",
+  "category": "general",
+  "type": "task",
+  "priority": "high",
+  "created": "2026-12-19",
+  "started": "2026-12-19",
+  "assignees": [
+    "agent:codex"
+  ],
+  "closed": "2026-12-19",
+  "result": "Configure compressed RAM swap and verify Android 17 swapon on ARMv7",
+  "evidence": [
+    "Linux 7.3.9 LZ4 zram, no writeback. Android 17 ARM QEMU swapon_all activated 524284 KiB with SELinux enforcing. 8 MiB data checked after MADV_PAGEOUT, 42 tests passed. Product packaging and physical performance pending."
+  ]
+}
