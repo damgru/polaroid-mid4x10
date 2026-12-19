@@ -42,3 +42,26 @@ Check the ARM ELF headers before attempting `m -j4 systemimage`. A successful
 system image still needs an Android-capable kernel and board integration.
 Use the separate output directory so generic target artifacts cannot be
 mistaken for this product.
+
+## First-stage handoff in QEMU
+
+Include `init_first_stage` and `toybox-static` in the build targets above.
+From the fork root, point PROBE_KERNEL at the diskless [probe kernel](../kernel/README.md).
+The first command tests the receiver independently with valid and invalid
+arguments. The second requires the product's static ramdisk init.
+
+```sh
+export PROBE_KERNEL=/path/to/arch/arm/boot/zImage
+PROD="$AOSP/out-mid4x10/target/product/mid4x10"
+python3 -B -m unittest discover -s polaroid
+python3 -B polaroid/ram/init_smoke.py "$PROBE_KERNEL" "$PROD/ramdisk/init"
+```
+
+The test puts AOSP init at /init. An empty /system/bin/recovery selects
+the recovery path in IsRecoveryMode() so no system partition is needed.
+A small ARM receiver replaces /system/bin/init in this temporary archive.
+It requires PID 1 and the single argument selinux_setup, prints a marker
+and restarts the guest. The verifier also requires both AOSP log messages
+before the marker. Running the receiver alone cannot pass this check.
+This stops before loading policy, running second stage or starting Android
+services. No recovery executable or physical storage is involved.

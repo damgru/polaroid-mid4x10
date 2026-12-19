@@ -12,18 +12,14 @@ else:
     from build import build
 
 
-def smoke(kernel, require_binder, payload=None, memory=1024, thumb=False, extra=(), first_stage=False):
-    if payload is None:
-        payload = build(thumb=thumb, extra=extra, first_stage=first_stage)
-    if build(thumb=thumb, extra=extra, first_stage=first_stage) != payload:
-        raise SystemExit("initramfs is not reproducible")
+def run_guest(kernel, payload, memory, cmdline="rdinit=/init"):
     with tempfile.TemporaryDirectory() as tmp:
         path = Path(tmp) / "initramfs.gz"
         path.write_bytes(payload)
         with subprocess.Popen([
             "qemu-system-arm", "-M", "virt", "-cpu", "cortex-a7", "-m", str(memory),
             "-nodefaults", "-nographic", "-serial", "stdio", "-no-reboot",
-            "-kernel", kernel, "-initrd", path, "-append", "console=ttyAMA0 rdinit=/init"
+            "-kernel", kernel, "-initrd", path, "-append", "console=ttyAMA0 " + cmdline
         ], stdin=subprocess.DEVNULL, stdout=subprocess.PIPE,
             stderr=subprocess.STDOUT) as proc:
             try:
@@ -35,6 +31,15 @@ def smoke(kernel, require_binder, payload=None, memory=1024, thumb=False, extra=
             if proc.returncode:
                 raise SystemExit(f"unexpected QEMU exit {proc.returncode}: {log[-1024:]!r}")
     log = log.replace(b"\r", b"")
+    return log
+
+
+def smoke(kernel, require_binder, payload=None, memory=1024, thumb=False, extra=(), first_stage=False):
+    if payload is None:
+        payload = build(thumb=thumb, extra=extra, first_stage=first_stage)
+    if build(thumb=thumb, extra=extra, first_stage=first_stage) != payload:
+        raise SystemExit("initramfs is not reproducible")
+    log = run_guest(kernel, payload, memory)
     match = re.search(rb"MIDB147PCE51: ARM init entered\n[^\n]+\n"
                       rb"MemTotal:\s+[1-9][0-9]+ kB\nMIDB147PCE51: PID1 ready\n", log)
     if not match or b"Kernel panic" in log:
