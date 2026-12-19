@@ -15,7 +15,7 @@ if [[ "$out/" == "$src/"* || "$out/" == "$(realpath "$here/../..")/"* ]]; then
 fi
 build=(make -s -C "$src" O="$out" ARCH=arm LLVM=1)
 "${build[@]}" KCONFIG_ALLCONFIG="$here/probe.config" allnoconfig
-for option in ARCH_ROCKCHIP ARM_PATCH_PHYS_VIRT AUTO_ZRELADDR AEABI BINFMT_ELF \
+for option in ARCH_ROCKCHIP ARM_PATCH_PHYS_VIRT AUTO_ZRELADDR AEABI ARM_THUMB COMPAT_32BIT_TIME BINFMT_ELF \
     RD_GZIP PROC_FS DEVTMPFS SERIAL_AMBA_PL011_CONSOLE SERIAL_8250_CONSOLE SERIAL_8250_DW \
     PHY_ROCKCHIP_INNO_USB2 USB_DWC2_PERIPHERAL USB_G_SERIAL U_SERIAL_CONSOLE \
     ANDROID_BINDER_IPC ANDROID_BINDERFS SECCOMP_FILTER; do
@@ -37,3 +37,4 @@ for controller in 10214000 10218000 1021c000; do
 done
 "${build[@]}" -j"${JOBS:-4}" zImage
 python3 -B "$here/../ram/smoke.py" --require-binder "$out/arch/arm/boot/zImage"
+python3 -B "$here/../ram/smoke.py" --require-binder --thumb "$out/arch/arm/boot/zImage"

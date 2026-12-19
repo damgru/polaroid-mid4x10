@@ -89,10 +89,27 @@ void _start(void)
 
     int devices = syscall5(21, (word)"devtmpfs", (word)"/dev",
                            (word)"devtmpfs", 10, 0) == 0;
+
     int binder = binder_ready();
     say(binder ? "MIDB147PCE51: binderfs protocol 8 x3 ready\n" :
                  "MIDB147PCE51: binderfs unavailable or incompatible\n");
 
+#ifdef ANDROID_TEST
+    if (!devices)
+        say("MIDB147PCE51: devtmpfs unavailable\n");
+    long child = syscall5(2, 0, 0, 0, 0, 0); // fork
+    if (child == 0) {
+        const char *args[] = {"/system/bin/probe", 0};
+        const char *env[] = {0};
+        syscall5(11, (word)args[0], (word)args, (word)env, 0, 0);
+        syscall5(1, 127, 0, 0, 0, 0);
+    }
+    int status = -1;
+    if (child > 0 && syscall5(114, child, (word)&status, 0, 0, 0) == child && !status)
+        say("MIDB147PCE51: Android child exited cleanly\n");
+    else
+        say("MIDB147PCE51: Android child failed\n");
+#else
     // Give the host time to enumerate CDC ACM. Never wait for its input.
     // Keep the descriptor open to avoid blocking on the gadget close drain.
     long usb = -1;
@@ -106,6 +123,7 @@ void _start(void)
         if (syscall5(407, 1, 0, (word)interval, 0, 0) < 0)
             break;
     }
+#endif
     say("MIDB147PCE51: requesting reboot\n");
     syscall5(88, 0xfee1dead, 672274793, 0x01234567, 0, 0);
     say("MIDB147PCE51: reboot failed\n");

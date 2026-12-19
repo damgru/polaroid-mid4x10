@@ -106,3 +106,31 @@ The fastboot argument was verified on the running stock tablet.
 The private resource partition, boot and recovery all contain the same
 vendor DTB. Falling back to the resource partition would select the wrong
 tree for mainline. Keep block support compiled out during this check.
+
+## ARM and Thumb-2 compatibility
+
+The builder runs the ARM and Thumb-2 PID 1 probes independently. With
+the previous configuration, a Thumb-2 entry point failed with Linux
+ENOEXEC (-8). The probe now requires CONFIG_ARM_THUMB and legacy 32-bit
+time syscall support. The default archive remains ARM. Neither variant
+enables MMC or the block layer.
+
+To exercise dynamic linking, install debugfs (e2fsprogs) and use the
+local Android 17 checkout and the kernel from the build above.
+
+```sh
+python3 -B polaroid/ram/bionic_smoke.py "$AOSP" "$lab/out/arch/arm/boot/zImage"
+```
+
+This QEMU-only test uses the ARM runtime APEX in prebuilts/runtime from
+the android-17.0.0_r1 checkout. It extracts the linker, libc and libdl
+to a temporary directory, builds a Thumb-2 PIE for API 37 with AOSP
+Clang, and starts it from PID 1 in an isolated linker namespace.
+The child uses Bionic to check its parent, NEON and 4 KiB pages. The
+test requires its success message and exit status, Binder protocol 8
+on three nodes, no linker warnings and a guest-initiated reboot.
+No APEX binaries are included in the repository or the normal probe.
+
+This passed on QEMU virt with a Cortex-A7 and 512 MiB RAM. The APEX is
+a compatibility prebuilt. Success does not establish that the board's
+own Android 17 runtime has compiled or that the tablet has booted it.

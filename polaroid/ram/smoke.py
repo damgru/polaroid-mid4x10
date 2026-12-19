@@ -12,10 +12,10 @@ else:
     from build import build
 
 
-def smoke(kernel, require_binder, payload=None, memory=1024):
+def smoke(kernel, require_binder, payload=None, memory=1024, thumb=False, extra=()):
     if payload is None:
-        payload = build()
-    if build() != payload:
+        payload = build(thumb=thumb, extra=extra)
+    if build(thumb=thumb, extra=extra) != payload:
         raise SystemExit("initramfs is not reproducible")
     with tempfile.TemporaryDirectory() as tmp:
         path = Path(tmp) / "initramfs.gz"
@@ -48,11 +48,13 @@ def smoke(kernel, require_binder, payload=None, memory=1024):
         if marker not in log.split(match[0], 1)[1]:
             raise SystemExit(f"Binder probe failed: {log[-1024:]!r}")
         print(marker.decode())
+    return log
 
 
 if __name__ == "__main__":
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("kernel", type=Path)
     parser.add_argument("--require-binder", action="store_true")
+    parser.add_argument("--thumb", action="store_true", help="exercise Thumb-2 userspace")
     args = parser.parse_args()
-    smoke(args.kernel, args.require_binder)
+    smoke(args.kernel, args.require_binder, thumb=args.thumb)

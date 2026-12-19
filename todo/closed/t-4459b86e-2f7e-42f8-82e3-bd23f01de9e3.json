@@ -1,0 +1,19 @@
+{
+  "tadu": 2,
+  "id": "t-4459b86e-2f7e-42f8-82e3-bd23f01de9e3",
+  "title": "Exercise Thumb-2 Android userspace in the ARM RAM probe",
+  "state": "done",
+  "category": "general",
+  "type": "task",
+  "priority": "high",
+  "created": "2026-12-19",
+  "started": "2026-12-19",
+  "assignees": [
+    "agent:codex"
+  ],
+  "closed": "2026-12-19",
+  "result": "Exercise Thumb-2 Android userspace in the ARM RAM probe",
+  "evidence": [
+    "Identical Thumb-2 archive rejected with ENOEXEC by old kernel, passes on new Linux 7.3.9 in QEMU at 512 MiB. AOSP clang API 37 PIE with runtime prebuilt passes Bionic, Binder and restart tests. Both ARM and Thumb PID1 at 1 GiB pass."
+  ]
+}

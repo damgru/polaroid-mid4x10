@@ -7,7 +7,7 @@ import subprocess
 import tempfile
 
 
-def archive(init):
+def archive(init, extra=()):
     data = bytearray()
 
     def add(ino, name, mode, body=b"", major=0, minor=0):
@@ -22,28 +22,33 @@ def archive(init):
     add(2, "dev/console", 0o20600, major=5, minor=1)
     add(3, "proc", 0o40555)
     add(4, "init", 0o100755, init)
-    add(5, "TRAILER!!!", 0)
+    for index, (name, mode, body) in enumerate(extra, 5):
+        add(index, name, mode, body)
+    add(5 + len(extra), "TRAILER!!!", 0)
     data.extend(bytes(-len(data) % 512))
     return gzip.compress(data, compresslevel=9, mtime=0)
 
 
-def build():
+def build(thumb=False, extra=()):
     with tempfile.TemporaryDirectory() as tmp:
         binary = Path(tmp) / "init"
-        subprocess.run(["clang", "--target=armv7a-linux-gnueabi", "-marm",
+        subprocess.run(["clang", "--target=armv7a-linux-gnueabi",
+                        *(["-mthumb", "-fomit-frame-pointer"] if thumb else ["-marm"]),
+                        *(["-DANDROID_TEST"] if extra else []),
                         "-mfloat-abi=soft", "-ffreestanding", "-fno-stack-protector",
                         "-fno-pie", "-nostdlib", "-static", "-fuse-ld=lld",
                         "-Wl,--build-id=none,-s,-z,max-page-size=4096",
                         "-Oz", "-Wall", "-Wextra", "-Werror",
                         Path(__file__).with_name("init.c"), "-o", binary], check=True)
-        return archive(binary.read_bytes())
+        return archive(binary.read_bytes(), extra)
 
 
 if __name__ == "__main__":
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("output", type=Path)
+    parser.add_argument("--thumb", action="store_true", help="use Thumb-2 for PID 1")
     args = parser.parse_args()
-    payload = build()
+    payload = build(thumb=args.thumb)
     with args.output.open("xb") as out:
         out.write(payload)
     print(f"ARMv7 initramfs: {len(payload)} bytes")
