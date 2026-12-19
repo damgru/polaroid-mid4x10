@@ -1037,3 +1037,46 @@ the physical cable, ADB authorization and desktop file transfers remain
 untested. The framework's legacy handler also attempts a one-time read
 of android_usb at startup and catches the missing-file exception. Check
 the initial UDC callback and reconnect broadcasts on the tablet.
+
+### Silead firmware and two-finger gestures
+
+The SD input builds include a separate virtual touchscreen module for
+QEMU. Use the private firmware extracted from matching stock images as
+described in [Silead touch input](../kernel/README.md#silead-touch-input).
+For an optional local vendor copy, create a private directory outside the
+fork and run the extractor once before the product check.
+
+```sh
+touch_dir="$AOSP/vendor/polaroid/mid4x10/silead"
+mkdir -p -m 700 "$touch_dir"
+python3 -B polaroid/extract_touch.py "$PRIVATE/MIDB147PCE51.dtb" \
+    "$PRIVATE/boot.img" "$PRIVATE/recovery.fixed" "$touch_dir"
+python3 -B polaroid/sd_boot.py "$USB_BUILD" "$PROD" "$AOSP" "$POLICY_DIR" \
+    "$PRIVATE/MIDB147PCE51.dtb" "$PRIVATE/boot.img" "$PRIVATE/recovery.fixed" \
+    --stock-layout "$PRIVATE/param2.bin" --usb --touch "$touch_dir/midb147pce51.fw"
+```
+
+The product check validates all pages and the digest when the private
+directory exists. The optional product rule installs the table under
+/vendor/firmware/silead for later requests. Keep the table, ramdisk and
+images private. A clean checkout still supports a build without firmware.
+
+The SD guest needs the table before mounting system. It loads silead.ko
+and the virtual I2C controller in first-stage init using /lib/firmware.
+The fixture simulates readiness after 4,884 ordered register writes.
+It replays a bounded series of gestures. Android ueventd creates the
+0660 root:input evdev node. Under enforcing SELinux a UID 2000 shell
+client with group input checks direct touch and ten Linux slots. It
+initializes X/Y from EVIOCGMTSLOTS because a reused slot can omit
+unchanged coordinates. It checks the center, two contacts, reversed
+report order, opposite corners, one-finger release and final release.
+Two combined runs with the accelerometer stream and USB mounts passed.
+
+On stock Android the I2C2 device at 0x40 reports X 0..800, Y 0..480,
+INPUT_PROP_DIRECT and a GPIO interrupt. The vendor slot maximum is 10,
+while Linux Silead uses 0..9. These counts do not establish how many
+fingers the panel can distinguish. Bank 0 pin 2 is reported as output-low by
+stock debugfs despite its IRQ label. Confirm the electrical behavior,
+IRQ trigger, actual chip variant and rails before adding an active board
+node. QEMU does not run controller firmware or test physical input,
+InputReader display mapping, gestures in apps or wake from sleep.

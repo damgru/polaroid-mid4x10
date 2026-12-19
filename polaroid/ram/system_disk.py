@@ -21,15 +21,47 @@ else:
 FSTAB = b"/dev/block/vda /system ext4 ro,noatime wait,first_stage_mount\n"
 
 
-def input_module(build):
-    from .input_params import ladder
-    name = "mid4x10_input_test"
-    options = ladder(build / "rk3126-midb147pce51-sd.dtb")
-    return [("lib", 0o40755, b""), ("lib/modules", 0o40755, b""),
-            (f"lib/modules/{name}.ko", 0o100644, (build / f"input-test/{name}.ko").read_bytes()),
-            ("lib/modules/modules.dep", 0o100644, f"{name}.ko:\n".encode()),
-            ("lib/modules/modules.load", 0o100644, f"{name}.ko\n".encode()),
-            ("lib/modules/modules.options", 0o100644, f"options {name} {options} pose=5\n".encode())]
+def input_modules(build, *, stream=False, touch=None):
+    if not stream and not touch:
+        return []
+    entries = [("lib", 0o40755, b""), ("lib/modules", 0o40755, b"")]
+    modules, options = [], []
+
+    def add(path, args=""):
+        source = build / path
+        entries.append(("lib/modules/" + source.name, 0o100644, source.read_bytes()))
+        modules.append(source.name)
+        if args:
+            options.append(f"options {source.stem} {args}\n")
+
+    if stream:
+        from .input_params import ladder
+        params = ladder(build / "rk3126-midb147pce51-sd.dtb")
+        add("input-test/mid4x10_input_test.ko", params + " pose=5")
+    if touch:
+        import extract_touch
+        table = extract_touch.read_local(touch, 39072)
+        extract_touch.validate(table)
+        entries.extend([("lib/firmware", 0o40755, b""), ("lib/firmware/silead", 0o40755, b""),
+                        ("lib/firmware/silead/" + extract_touch.NAME, 0o100400, table)])
+        add("drivers/input/touchscreen/silead.ko")
+        add("touch-test/mid4x10_touch_test.ko", "replay=1")
+    return entries + [
+        ("lib/modules/modules.dep", 0o100644, "".join(m + ":\n" for m in modules).encode()),
+        ("lib/modules/modules.load", 0o100644, "".join(m + "\n" for m in modules).encode()),
+        ("lib/modules/modules.options", 0o100644, "".join(options).encode())]
+
+
+def verify_touch(log):
+    driver = log.find(b"Loaded kernel module /lib/modules/silead.ko")
+    fixture = log.find(b"Loaded kernel module /lib/modules/mid4x10_touch_test.ko")
+    client = re.search(rb"Service 'exec [0-9]+ \(/system/bin/mid4x10-touch-test\)' "
+                       rb"\(pid [0-9]+\) exited with status 0 ", log)
+    start = re.search(rb"SVC_EXEC service 'exec [0-9]+ \(/system/bin/mid4x10-touch-test\)' "
+                      rb"pid ([0-9]+) \(uid 2000 gid 2000\+1 context u:r:shell:s0\) started", log)
+    if (not start or not client or b"(pid " + start[1] + b")" not in client[0] or
+            not 0 <= driver < fixture < start.start() < client.start() < log.find(b"Received sys.powerctl='reboot'")):
+        raise ValueError("Missing Silead driver, virtual controller or successful multitouch reader")
 
 
 def first_stage(init, *, sd=False, extra=()):
@@ -290,7 +322,7 @@ def verify_sensor_hal(log, stream=False):
         raise ValueError("Missing remote Android Sensors V3 accelerometer discovery")
 
 
-def make_disk(tmp, product, policy, aosp, *, zram=False, sd=False, usb=False, services=None, sensors=None, stream=False):
+def make_disk(tmp, product, policy, aosp, *, zram=False, sd=False, usb=False, services=None, sensors=None, stream=False, touch=False):
     root = tmp / "root"
     root.mkdir()
     populate(root, product, policy, aosp, zram=zram, sd=sd)
@@ -312,6 +344,15 @@ def make_disk(tmp, product, policy, aosp, *, zram=False, sd=False, usb=False, se
         if not services or not sd:
             raise ValueError("The Sensors test requires SD and servicemanager")
         enable_sensor_hal(root, product, sensors, stream)
+    if touch:
+        if not sd or not zram:
+            raise ValueError("Touch test requires the SD late-fs trigger and zram runtime")
+        compile_probe(root / "system", aosp, "mid4x10-touch-test", "touch_stream.c")
+        rc = root / "system/etc/init/hw/init.rc"
+        rc.write_text(rc.read_text() + """
+on late-fs
+    exec u:r:shell:s0 shell shell input -- /system/bin/mid4x10-touch-test
+""")
     disk = tmp / "system.raw"
     subprocess.run(["mkfs.ext4", "-q", "-b", "4096", "-L", "system", "-d", root,
                     "-E", "root_owner=0:0", disk, "64M"], check=True)
@@ -326,6 +367,8 @@ def make_disk(tmp, product, policy, aosp, *, zram=False, sd=False, usb=False, se
         # Run the test-only probes in the existing toolbox domain.
         if zram and path in ("/system/bin/mid4x10-swap-test", "/system/bin/mid4x10-usb-test"):
             label = "u:object_r:toolbox_exec:s0"
+        if touch and path == "/system/bin/mid4x10-touch-test":
+            label = "u:object_r:shell_exec:s0"
         if services and path in ("/system/bin/mid4x10-manager-test", "/system/bin/mid4x10-sensor-discovery"):
             # Use an existing diagnostic domain with service_manager find.
             label = "u:object_r:dumpstate_exec:s0"

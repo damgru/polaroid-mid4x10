@@ -77,11 +77,23 @@ def check(output, *, graphics=False):
             raise SystemExit(f"Expected {name}={value}, got {sorted(found)}")
 
 
+def check_touch(root):
+    sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
+    import extract_touch
+    directory = root / "vendor/polaroid/mid4x10/silead"
+    if directory.exists():
+        source = directory / extract_touch.NAME
+        if directory.is_symlink() or source.is_symlink():
+            raise ValueError("Expected private Silead directory and regular firmware file")
+        extract_touch.validate(extract_touch.read_local(source, 39072))
+
+
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("aosp", type=Path)
     root = parser.parse_args().aosp.resolve()
     board = Path(__file__).with_name("mid4x10")
+    check_touch(root)
     rtl = root / "vendor/polaroid/mid4x10/rtl_bt"
     if rtl.exists():
         sys.path.insert(0, str(board.resolve().parents[1] / "ram"))

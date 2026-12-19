@@ -89,7 +89,7 @@ def boot(args, tmp):
     require(not args.sensor_stream or args.sensor_hal, "--sensor-stream needs --sensor-hal")
     system = system_disk.make_disk(tmp, args.product, args.policy, args.aosp, sd=True, zram=True,
                                    usb=args.usb, services=args.servicemanager, sensors=args.sensor_hal,
-                                   stream=args.sensor_stream)
+                                   stream=args.sensor_stream, touch=bool(args.touch))
     record = read_local(args.stock_layout, 4096) if args.stock_layout else None
     layout = stock_layout(record) if record else None
     card, uuid = sd_card.make_card(tmp, system, layout=layout)
@@ -101,7 +101,8 @@ def boot(args, tmp):
     require(len(kernel) >= 48 and struct.unpack_from("<III", kernel, 36) ==
             (0x016f2818, 0, len(kernel)), "invalid zImage")
     payload = system_disk.first_stage((args.product / "ramdisk/init").read_bytes(), sd=True,
-                                      extra=system_disk.input_module(args.build) if args.sensor_stream else ())
+                                      extra=system_disk.input_modules(args.build, stream=args.sensor_stream,
+                                                                      touch=args.touch))
     image = pack(kernel, payload, resource, BOOT)
     with card.open("r+b") as disk:
         if layout:
@@ -132,6 +133,9 @@ def boot(args, tmp):
     if args.usb:
         system_disk.verify_usb(log)
         print("Android init mounted all three USB FunctionFS control endpoints")
+    if args.touch:
+        system_disk.verify_touch(log)
+        print("Silead firmware, Android input permissions and two-finger tracking verified in QEMU")
     if args.servicemanager:
         system_disk.verify_manager(log)
         print("Android servicemanager registered and answered remote NDK Binder pings")
@@ -146,6 +150,7 @@ def boot(args, tmp):
 
 if __name__ == "__main__":
     parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("--touch", type=Path, help="QEMU only: private Silead firmware for simulated gestures")
     parser.add_argument("--sensor-stream", action="store_true", help="load QEMU input module and check FMQ")
     parser.add_argument("--sensor-hal", type=Path, help="directory produced by build_sensor_probe.py")
     parser.add_argument("--servicemanager", type=Path, help="product tree with platform servicemanager")

@@ -147,6 +147,9 @@ if $inputs; then
     done
     "${build[@]}" M="$here/input-test" MO="$out/input-test" modules
     test -s "$out/input-test/mid4x10_input_test.ko"
+    "${build[@]}" M="$here/touch-test" MO="$out/touch-test" modules
+    test -s "$out/touch-test/mid4x10_touch_test.ko"
+    test -s "$out/drivers/input/touchscreen/silead.ko"
 fi
 if $camera; then
     test -s "$out/drivers/media/platform/rockchip/rkcif/rockchip-cif.ko"

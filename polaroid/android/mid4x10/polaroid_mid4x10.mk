@@ -47,3 +47,9 @@ $(call inherit-product,device/polaroid/mid4x10/health.mk)
 PRODUCT_COPY_FILES += \
     device/polaroid/mid4x10/mid4x10-usb.rc:$(TARGET_COPY_OUT_SYSTEM)/etc/init/mid4x10-usb.rc
 DEVICE_PACKAGE_OVERLAYS += device/polaroid/mid4x10/overlay
+
+# Optional local table for Silead reprobe after switch_root.
+ifneq ($(wildcard vendor/polaroid/mid4x10/silead/midb147pce51.fw),)
+PRODUCT_COPY_FILES += \
+    vendor/polaroid/mid4x10/silead/midb147pce51.fw:$(TARGET_COPY_OUT_VENDOR)/firmware/silead/midb147pce51.fw
+endif

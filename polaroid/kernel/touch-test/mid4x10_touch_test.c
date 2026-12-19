@@ -8,12 +8,23 @@
 #include <linux/property.h>
 
 static int irq;
-static bool pressed;
+static unsigned int frame;
+static bool replay;
+module_param(replay, bool, 0400);
+
+// GSL reports little-endian Y, X with a four-bit contact number.
+// Reverse contact order during motion, then lift only the left finger.
+static const u8 frames[][12] = {
+	{ 0 },
+	{ 1, 0, 0, 0, 240, 0, 144, 0x11 },
+	{ 2, 0, 0, 0, 100, 0, 100, 0x10, 124, 1, 188, 0x22 },
+	{ 2, 0, 0, 0, 224, 1, 32, 0x23, 0, 0, 0, 0x10 },
+	{ 1, 0, 0, 0, 210, 1, 12, 0x23 },
+};
 static unsigned int records;
 
 static int transfer(struct i2c_adapter *bus, struct i2c_msg *msg, int count)
 {
-	static const u8 contact[] = { 1, 0, 0, 0, 0xf0, 0, 0x90, 0x11 }; // (400, 240)
 	u8 reg;
 
 	if (!msg[0].len || msg[0].addr != 0x40 || msg[0].flags & I2C_M_RD)
@@ -36,9 +47,8 @@ static int transfer(struct i2c_adapter *bus, struct i2c_msg *msg, int count)
 	memset(msg[1].buf, 0, msg[1].len);
 	if (reg == 0xb0 && msg[1].len == 4 && records == 148 * 33)
 		memset(msg[1].buf, 0x5a, 4);
-	else if (reg == 0x80 && msg[1].len >= sizeof(contact)) {
-		if (READ_ONCE(pressed))
-			memcpy(msg[1].buf, contact, sizeof(contact));
+	else if (reg == 0x80 && msg[1].len >= sizeof(frames[0])) {
+		memcpy(msg[1].buf, frames[READ_ONCE(frame)], sizeof(frames[0]));
 	} else if (reg != 0xfc || msg[1].len != 4) {
 		return -EINVAL;
 	}
@@ -71,14 +81,28 @@ static const struct property_entry props[] = {
 static const struct software_node node = { .properties = props };
 static struct irq_chip chip = { .name = "mid4x10-test" };
 
+static void replay_frame(struct work_struct *work);
+static DECLARE_DELAYED_WORK(gesture, replay_frame);
+
+static void replay_frame(struct work_struct *work)
+{
+	static unsigned int step;
+
+	WRITE_ONCE(frame, step % ARRAY_SIZE(frames));
+	generic_handle_irq_safe(irq);
+	synchronize_irq(irq);
+	if (++step < 301)
+		schedule_delayed_work(&gesture, msecs_to_jiffies(100));
+}
+
 static int trigger(const char *value, const struct kernel_param *param)
 {
 	bool down;
 	int ret;
 
-	if (irq <= 0 || kstrtobool(value, &down))
+	if (replay || irq <= 0 || kstrtobool(value, &down))
 		return -EINVAL;
-	WRITE_ONCE(pressed, down);
+	WRITE_ONCE(frame, down);
 	ret = generic_handle_irq_safe(irq);
 	synchronize_irq(irq);
 	return ret;
@@ -108,8 +132,11 @@ static int __init touch_test_init(void)
 	if (ret)
 		goto free_irq_desc;
 	client = i2c_new_client_device(&adapter, &info);
-	if (!IS_ERR(client) && device_is_bound(&client->dev))
+	if (!IS_ERR(client) && device_is_bound(&client->dev)) {
+		if (replay)
+			schedule_delayed_work(&gesture, msecs_to_jiffies(100));
 		return 0;
+	}
 	ret = IS_ERR(client) ? PTR_ERR(client) : -ENODEV;
 	i2c_del_adapter(&adapter);
 free_irq_desc:

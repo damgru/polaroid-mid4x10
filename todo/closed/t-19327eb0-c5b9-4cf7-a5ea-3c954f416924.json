@@ -1,0 +1,19 @@
+{
+  "tadu": 2,
+  "id": "t-19327eb0-c5b9-4cf7-a5ea-3c954f416924",
+  "title": "Integrate Silead firmware and multitouch input for the Android 17 SD build",
+  "state": "done",
+  "category": "general",
+  "type": "task",
+  "priority": "high",
+  "created": "2026-12-19",
+  "started": "2026-12-19",
+  "assignees": [
+    "agent:codex"
+  ],
+  "closed": "2026-12-19",
+  "result": "Integrate Silead firmware and multitouch input for the Android 17 SD build",
+  "evidence": [
+    "Validated the private table and optional vendor staging. Two 4 GiB SD QEMU boots passed Silead first-stage load and two-finger evdev tracking with Android ueventd, enforcing SELinux, USB and accelerometer FMQ. Original radio touch probe and 123 tests passed."
+  ]
+}
