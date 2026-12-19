@@ -1,0 +1,19 @@
+{
+  "tadu": 2,
+  "id": "t-1e2ceeaa-e9ce-4e54-b062-6c4d151ae300",
+  "title": "Test the modeled RK3126 bootloader FDT relocation address with the ARM decompressor",
+  "state": "done",
+  "category": "general",
+  "type": "task",
+  "priority": "high",
+  "created": "2026-12-19",
+  "started": "2026-12-19",
+  "assignees": [
+    "agent:codex"
+  ],
+  "closed": "2026-12-19",
+  "result": "Test the modeled RK3126 bootloader FDT relocation address with the ARM decompressor",
+  "evidence": [
+    "Three tests passed with the ARM decompressor and SMP SD build. Image, DTB and synthetic ramdisk matched in two modeled and two stress layouts. The physical handoff is unmeasured."
+  ]
+}

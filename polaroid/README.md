@@ -241,11 +241,35 @@ EXTERNAL_QEMU_BUILD="$ANDROID_BUILD" python3 -B -m unittest discover -s polaroid
 
 With a single emulated Cortex-A7 stopped at 0x60008000, the full
 18,963,568-byte Image, 29,407-byte board DTB and 1,414,144-byte
-synthetic ramdisk matched at both r2 assumptions (0x68008000 and
-0x67e00000). Placing either input at 0x60108000 instead caused
+synthetic ramdisk matched in all four cases below. Placing either
+input at 0x60108000 instead caused
 detectable corruption. This exercises the decompressor only, without
 executing the SMP kernel, testing firmware fixups or establishing
-that either layout is safe on the board.
+that any layout is safe on the board.
+
+| Modeled boot condition | r2 (DTB) | Ramdisk |
+| --- | --- | --- |
+| Default initrd_high keeps ramdisk in place | 0x65600000 | 0x65bf0000 |
+| Relocate ramdisk first, no extra stack usage | 0x65400000 | 0x655ce000 |
+| Earlier stress case above loader bank | 0x68008000 | 0x65bf0000 |
+| Earlier stress case inside stack reservation | 0x67e00000 | 0x65bf0000 |
+
+The private loader's bootrk path and the Rockchip reference at 1ab854d
+(common/cmd_bootrk.c, common/image-fdt.c and lib/lmb.c) support a
+conditional estimate. Assume the loader's 128 MiB sizing cap is reached,
+no bootm or fdt_high overrides, and no extra memory reservations. The
+bank starts at 0x60000000. Exclude its first 56 MiB and the range from
+SP minus 64 KiB to the top. The initial stack ceiling of 0x65737a20
+minus the known 640-byte bootrk frame gives the nominal stack pointer.
+The allocator subtracts the tree length plus 12 KiB, then rounds down
+to a 2 MiB boundary. With a 79,866-byte stock tree, SP must be at least
+0x65626800 (8-byte aligned) for the default prediction. A lower stack
+can move the result by another 2 MiB. The moved ramdisk case also
+reserves page-aligned space below the stack guard first.
+
+These estimates use stock geometry. The decompressor test supplies
+the smaller SD tree at the predicted addresses. The actual stack,
+active environment, tree fixups and register at handoff remain unknown.
 
 ## Gates to first boot
 

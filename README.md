@@ -14,7 +14,7 @@ Próbny obraz dla tabletu (2 GiB) przeszedł kontrolę systemu plików, składni
 - [x] **1. Rozpoznać płytę.** Potwierdzono model, układ partycji i konfigurację sprzętu w fabrycznym systemie.
 - [x] **2. Uruchomić podstawy Androida 17 na ARMv7.** W QEMU wystartowały jądro, Android init, Binder i środowisko aplikacji ART.
 - [ ] **3. Uruchomić pulpit w QEMU.** Po poprawce jądra Android przeszedł etap, na którym błąd statystyk sieci zatrzymywał system. Połączył się z SystemUI i NetworkStack, zakończył uruchamianie aplikacji i przeszedł z pierwszej konfiguracji do ekranu tymczasowego `FallbackHome`. Jego proces wielokrotnie przerywał pracę podczas rysowania.
-- [ ] **4. Uruchomić nowy system na fizycznej płycie.** W QEMU dekompresor jądra Androida zachował zewnętrzny opis płyty (DTB) i testowy ramdisk. Rzeczywisty adres DTB po relokacji przez bootloader pozostaje nieznany. Przy zawodnej pamięci eMMC potrzebna jest też sprawdzona metoda przywracania systemu.
+- [ ] **4. Uruchomić nowy system na fizycznej płycie.** W QEMU dekompresor jądra zachował opis płyty (DTB) i ramdisk w obu przewidywanych układach pamięci. Model wskazuje adres DTB `0x65600000` przy domyślnych ustawieniach bootloadera. Na tablecie trzeba go potwierdzić. Przy zawodnej pamięci eMMC potrzebna jest też sprawdzona metoda przywracania systemu.
 - [ ] **5. Potwierdzić samodzielny start do pulpitu.** Po pełnym wyłączeniu tablet ma uruchomić Androida 17 bez komputera i reagować na dotyk.
 
 Po pierwszym rozruchu pozostaną testy wszystkich funkcji poniżej i stabilności w codziennym użyciu.
