@@ -1,0 +1,88 @@
+package android.os;
+
+import android.content.pm.ApplicationInfo;
+import java.io.BufferedWriter;
+import java.io.DataInputStream;
+import java.io.IOException;
+import java.io.InputStream;
+import java.io.StringWriter;
+import java.util.ArrayDeque;
+import java.util.ArrayList;
+import java.util.Base64;
+import java.util.List;
+import java.util.Queue;
+
+class ZygoteStartFailedEx extends Exception {}
+
+public class ZygoteProcess {
+    public static final int TIMEOUT = -1;
+    public static final List<String> events = new ArrayList<>();
+    public static final Queue<Integer> replies = new ArrayDeque<>();
+    public static int created;
+
+    static class Socket {
+        int value = 321;
+
+        int getSoTimeout() {
+            return value;
+        }
+
+        void setSoTimeout(int ms) {
+            value = ms;
+            events.add("timeout" + ms);
+        }
+    }
+
+    static class ZygoteState {
+        final Socket mZygoteSessionSocket = new Socket();
+        final StringWriter command = new StringWriter();
+        final BufferedWriter mZygoteOutputWriter = new BufferedWriter(command);
+        final DataInputStream mZygoteInputStream = new DataInputStream(new InputStream() {
+            int index;
+
+            @Override
+            public int read() throws IOException {
+                // A reply belongs to a single socket. A retry must issue a new full command.
+                if (!command.toString().equals("2\n--preload-app\nAA==\n") || index >= 4) {
+                    throw new AssertionError("Unexpected preload command or reused socket");
+                }
+                if (replies.element() == TIMEOUT) {
+                    replies.remove();
+                    index = 4;
+                    throw new IOException("Try again");
+                }
+                return index++ == 3 ? replies.remove() : 0;
+            }
+        });
+    }
+
+    private final Object mLock = new Object();
+    private final ZygoteState state = new ZygoteState();
+
+    ZygoteState openZygoteSocketIfNeeded(String abi) throws ZygoteStartFailedEx {
+        return state;
+    }
+
+    public ChildZygoteProcess startChildZygote(Object... args) {
+        events.add("fork" + ++created);
+        return new ChildZygoteProcess(created);
+    }
+
+    public Process.ProcessStartResult start(Object... args) {
+        return new Process.ProcessStartResult();
+    }
+
+    public void close() {
+        events.add("close");
+    }
+
+    public static void waitForConnectionToZygote(Object address) {
+        events.add("wait");
+    }
+
+    public Object getPrimarySocketAddress() {
+        return this;
+    }
+
+    // INSERT_PRELOAD
+}

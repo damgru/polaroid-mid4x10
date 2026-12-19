@@ -1,0 +1,125 @@
+package android.webkit;
+
+import static android.os.ZygoteProcess.*;
+
+import android.content.pm.PackageInfo;
+import android.os.Build;
+import android.os.Process;
+import android.os.ZygoteProcess;
+import java.util.List;
+import java.util.concurrent.Executors;
+
+public class Exercise {
+    private static void reset(Integer... input) {
+        WebViewZygote.onWebViewProviderChanged(new PackageInfo());
+        replies.clear();
+        replies.addAll(List.of(input));
+        created = 0;
+        events.clear();
+    }
+
+    private static void match(String text) {
+        if (!String.join(" ", events).equals(text)) throw new AssertionError(events);
+    }
+
+    private static Process.ProcessStartResult launch() {
+        return Process.startWebView("class", "name", 1, 1, null, 0, 0, 37, null, "abi", null,
+                null, null, null, null, null, false, 0, null);
+    }
+
+    private static void checkAppZygote() throws Exception {
+        // AppZygoteInit writes 1 when a class loader exists. AppZygote ignores the result.
+        // Pin both legacy Java return values before and after the WebView-only change.
+        for (int reply : List.of(0, 1)) {
+            reset(reply);
+            boolean value = new ZygoteProcess().preloadApp(new PackageInfo().applicationInfo, "abi");
+            assert value == (reply == 0);
+            match("timeout15000 timeout321");
+        }
+    }
+
+    private static void checkBaseline() {
+        reset(TIMEOUT, 1);
+        try {
+            WebViewZygote.getProcess();
+            throw new AssertionError("Expected the Android 17 null dereference");
+        } catch (NullPointerException expected) {
+            assert expected.getStackTrace()[0].getMethodName().equals("getProcess");
+            match("fork1 wait timeout15000 timeout321 close kill1");
+        }
+        // The original WebView caller ignores the preload result for either reply.
+        for (int reply : List.of(0, 1)) {
+            reset(reply);
+            assert WebViewZygote.getProcess() != null;
+            match("fork1 wait timeout15000 timeout321");
+        }
+        System.out.println("Baseline reproduced the startup crash and both reply conventions.");
+    }
+
+    private static void checkRetry() throws Exception {
+        reset(TIMEOUT, 1);
+        ZygoteProcess first = WebViewZygote.getProcess();
+        assert first != null && first == WebViewZygote.getProcess();
+        match("fork1 wait timeout60000 timeout321 close kill1 fork2 wait timeout60000 timeout321");
+        assert sAppZygotePreloadTimeoutMs == 15000;
+
+        reset(TIMEOUT, TIMEOUT, 1);
+        assert WebViewZygote.getProcess() == null;
+        match("fork1 wait timeout60000 timeout321 close kill1 "
+                + "fork2 wait timeout60000 timeout321 close kill2");
+        assert WebViewZygote.getProcess() != null && created == 3;
+
+        reset(TIMEOUT, 1);
+        try (var pool = Executors.newFixedThreadPool(2)) {
+            var a = pool.submit(WebViewZygote::getProcess);
+            var b = pool.submit(WebViewZygote::getProcess);
+            assert a.get() != null && a.get() == b.get() && created == 2;
+        }
+    }
+
+    private static void checkProvider() {
+        reset(1);
+        assert launch() != null;
+        match("fork1 wait timeout60000 timeout321");
+        WebViewZygote.onWebViewProviderChanged(null);
+        assert WebViewZygote.getProcess() == null;
+        match("fork1 wait timeout60000 timeout321 close kill1");
+
+        reset(0, 1);
+        assert WebViewZygote.getProcess() == null;
+        match("fork1 wait timeout60000 timeout321 close kill1");
+        assert launch() != null && created == 2;
+
+        reset(TIMEOUT, TIMEOUT);
+        try {
+            launch();
+            throw new AssertionError("Unexpected launch after two timeouts");
+        } catch (IllegalStateException expected) {
+            assert created == 2;
+        }
+    }
+
+    private static void checkTimeout(int multiplier, int configured, int expected) {
+        reset(1);
+        Build.HW_TIMEOUT_MULTIPLIER = multiplier;
+        sAppZygotePreloadTimeoutMs = configured;
+        assert WebViewZygote.getProcess() != null;
+        match("fork1 wait timeout" + expected + " timeout321");
+        assert sAppZygotePreloadTimeoutMs == configured;
+    }
+
+    public static void main(String[] args) throws Exception {
+        checkAppZygote();
+        if (args[0].equals("baseline")) {
+            checkBaseline();
+            return;
+        }
+        checkRetry();
+        checkProvider();
+        checkTimeout(1, 15000, 15000);
+        checkTimeout(2, 15000, 30000);
+        checkTimeout(50, 15000, 60000);
+        checkTimeout(50, 77, 77);
+        System.out.println("PASS WebView retry, cleanup, replies, launch and AppZygote compatibility.");
+    }
+}

@@ -2702,3 +2702,9 @@ as shell after activity registration and before WebView starts. Confirm
 the timeout change in system_server logs. This affects all child app
 zygote preloads in that process and is separate from ro.hw_timeout_multiplier.
 It does not fix the null dereference, and is not a tablet default.
+
+See the [optional WebView framework patch and host regression test](webview/README.md).
+The baseline JVM exercise reproduced the null dereference. The patched
+version passed retry, concurrent startup, failure cleanup and protocol
+tests. The real guest has only exercised the shell timeout override so
+far. Confirm the patched framework separately without the override.
