@@ -25,6 +25,11 @@ def board_tree(source, path, boot_uuid):
             prop("/mmc@10214000", "status") == "okay" and
             prop("/mmc@10218000", "status") == "disabled" and
             prop("/serial@20068000", "status") == "disabled", "unsafe SD routing")
+    if "iommu@1010e300" in children:
+        for node in ("/vop@1010e000", "/iommu@1010e300", "/video-codec@10106000", "/iommu@10106800"):
+            require(prop(node, "status") == "disabled", "unverified display or codec DMA enabled")
+        require(prop("/vop@1010e000", "iommus") == prop("/iommu@1010e300", "phandle"),
+                "unexpected VOP translation unit")
     args = prop("/chosen", "bootargs").split()
     require(set(args) == {"console=ttyGS0", "rdinit=/init", "mem=512M", "maxcpus=1",
                           "clk_ignore_unused", "pd_ignore_unused"}, "unexpected SD arguments")

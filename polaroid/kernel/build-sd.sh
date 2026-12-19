@@ -2,12 +2,17 @@
 # Standalone microSD build. No eMMC controller in the board tree.
 set -euo pipefail
 graphics=false
-if [[ ${1:-} == --graphics ]]; then
+iommu=false
+if [[ ${1:-} == --graphics-iommu ]]; then
+    iommu=true
+    graphics=true
+    shift
+elif [[ ${1:-} == --graphics ]]; then
     graphics=true
     shift
 fi
 if [[ $# != 2 ]]; then
-    echo "Usage: $0 [--graphics] LINUX_SOURCE NEW_SD_OUTPUT_DIR" >&2
+    echo "Usage: $0 [--graphics|--graphics-iommu] LINUX_SOURCE NEW_SD_OUTPUT_DIR" >&2
     exit 2
 fi
 src=$(realpath "$1")
@@ -21,6 +26,10 @@ if $graphics && ! grep -Fq 'polaroid,midb147pce51' "$src/drivers/gpu/drm/rockchi
     echo "Use the Linux export from build-display.sh" >&2
     exit 1
 fi
+if $iommu && ! grep -Fq "VOP_REG_SET(vop, output, axi_mmu_en, !!priv->domain)" "$src/drivers/gpu/drm/rockchip/rockchip_drm_vop.c"; then
+    echo "Apply mid4x10-vop-mmu.patch to a separate display export" >&2
+    exit 1
+fi
 mkdir "$out"
 sed '/^# ARMv7 RAM-only/d; /^# CONFIG_\(MMC\|BLOCK\) is not set/d' "$here/probe.config" > "$out/sd.config"
 cat "$here"/{android-block,zram,sd}.config >> "$out/sd.config"
@@ -30,6 +39,10 @@ if $graphics; then
     cat "$here"/{display,lima}.config >> "$out/sd.config"
     targets+=(modules)
     cpp+=(-DMID4X10_GRAPHICS)
+fi
+if $iommu; then
+    printf '%s\n' CONFIG_IOMMU_SUPPORT=y CONFIG_ROCKCHIP_IOMMU=y >> "$out/sd.config"
+    cpp+=(-DMID4X10_VOP_MMU)
 fi
 build=(make -s -C "$src" O="$out" ARCH=arm LLVM=1)
 "${build[@]}" KCONFIG_ALLCONFIG="$out/sd.config" allnoconfig
@@ -59,4 +72,10 @@ if $graphics; then
         [[ $(fdtget "$tree" "/$node" status) == disabled ]]
     done
     test -s "$out/drivers/gpu/drm/vkms/vkms.ko"
+fi
+if $iommu; then
+    for node in vop@1010e000 iommu@1010e300 video-codec@10106000 iommu@10106800; do
+        [[ $(fdtget "$tree" "/$node" status) == disabled ]]
+    done
+    [[ $(fdtget "$tree" /vop@1010e000 iommus) == "$(fdtget "$tree" /iommu@1010e300 phandle)" ]]
 fi

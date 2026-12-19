@@ -455,7 +455,7 @@ python3 -B polaroid/sd_boot.py "$GPU_BUILD" "$PROD" "$AOSP" "$POLICY_DIR" \
     "$STOCK_DTB" "$PRIVATE/boot.img" "$PRIVATE/recovery.fixed"
 ```
 
-The VOP has no IOMMU reference in this tree. The Rockchip GEM import
+The --graphics VOP has no IOMMU reference. The Rockchip GEM import
 path in rockchip_gem_dma_map_sg requires a contiguous DMA address range.
 For that reason the QEMU Bionic test requests a 2,457,600-byte linear
 buffer from default_cma_region, synchronizes CPU access, fills and checks
@@ -467,6 +467,56 @@ probe, outside Android's graphics service and permission model.
 Android 17 r1 Mesa has the same Lima UAPI header as this kernel. Its
 Meson sources implement Lima and the kmsro path for separate display
 and render devices. The generated Android.bp files in external/mesa3d
-lack a Lima target. Building the userspace driver, connecting gralloc
-and the composer, and testing real render jobs and panel output remain
-necessary. The guest has no Mali hardware. Do not flash this build.
+lack a Lima target. See the [local Mesa build and ARM buffer tests](../android/README.md).
+Composer startup, real render jobs and panel output remain unverified. The guest has no Mali hardware. Do not flash this build.
+
+## Optional RK3126 display address translation
+
+The vendor DT enables translation for its LCD controller and describes
+the MMU at 0x1010e300, size 0x100, sharing SPI 9 with the controller.
+Linux 7.3.9 already ends the VOP range at that boundary. The separate
+`--graphics-iommu` profile adds the missing unit, sharing VOP bus clocks
+and the VIO domain. The clock and power bindings are inferred from the
+Linux VOP and similar Rockchip MMUs. This is separate from Lima's own
+address translation.
+
+The [vendor LCDC code](https://github.com/rockchip-linux/kernel/blob/6c04d006ae881944d32c19e68b992d0bd5ab4fde/drivers/video/rockchip/lcdc/rk312x_lcdc.c#L659-L683)
+and [register definitions](https://github.com/rockchip-linux/kernel/blob/6c04d006ae881944d32c19e68b992d0bd5ab4fde/drivers/video/rockchip/lcdc/rk312x_lcdc.h#L455-L493)
+identify bit 10 of AXI_BUS_CTRL at offset 0x2c. The patch sets this bit
+according to the DRM domain after successful DMA attachment and register
+restore, before committing the window state. It is gated on both the
+RK3126 output register and the Polaroid machine. The vendor's independent
+AXI outstanding transaction tuning is left untouched.
+
+Start with the exact patched Linux export from build-display.sh. Use
+new paths for MMU_SRC and MMU_BUILD outside all source trees. Keep the
+original export available for the contiguous-memory build.
+
+```sh
+mkdir "$MMU_SRC" &&
+cp -a --reflink=auto "$DISPLAY_WORK/linux/." "$MMU_SRC/" &&
+git -C "$MMU_SRC" apply --unidiff-zero "$PWD/polaroid/kernel/mid4x10-vop-mmu.patch" &&
+polaroid/kernel/build-sd.sh --graphics-iommu "$MMU_SRC" "$MMU_BUILD"
+export IOMMU_DTB="$MMU_BUILD/rk3126-midb147pce51-sd.dtb"
+GPU_DTB="$IOMMU_DTB" STOCK_DTB="$STOCK_DTB" \
+    python3 -B -m unittest discover -s polaroid -p test_gpu.py
+python3 -B polaroid/sd_boot.py "$MMU_BUILD" "$PROD" "$AOSP" "$POLICY_DIR" \
+    "$STOCK_DTB" "$PRIVATE/boot.img" "$PRIVATE/recovery.fixed"
+```
+
+The VOP, its MMU, the codec and the codec MMU stay disabled. The packer
+rejects premature activation or the wrong MMU reference in this profile.
+This keeps enabling the Rockchip IOMMU driver from also starting the
+codec MMU. The SD boot test runs the kernel on QEMU's own device tree.
+It cannot validate RK3126 register writes, bootloader framebuffer
+handoff, clocks, fault IRQ handling or actual translated scanout.
+Before enabling scanout on hardware, verify the existing framebuffer
+and mapping lifetime, then check domain attachment and faults through
+a recoverable RAM boot. Keep the contiguous-memory path for comparison.
+
+The compiled ARMv7 kernel and test ramdisk fit the private 12 MiB boot
+slot (6,537,216 bytes including resources). With this kernel QEMU passed
+the 512 MiB single-CPU SD mount, root switch, coldboot and zram checks.
+The separate RAM test passed Binder V3 allocation, Mapper 5 imports and
+fenced VKMS updates. Both previous SD DTBs remained byte-identical when
+rebuilt from their respective Linux exports.

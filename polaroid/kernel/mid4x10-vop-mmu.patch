@@ -1,0 +1,25 @@
+--- a/drivers/gpu/drm/rockchip/rockchip_drm_vop.h
++++ b/drivers/gpu/drm/rockchip/rockchip_drm_vop.h
+@@ -110 +110,2 @@
+-	struct vop_reg lvds_en;
++	struct vop_reg lvds_en;
++	struct vop_reg axi_mmu_en;
+--- a/drivers/gpu/drm/rockchip/rockchip_vop_reg.c
++++ b/drivers/gpu/drm/rockchip/rockchip_vop_reg.c
+@@ -229 +229,2 @@
+-static const struct vop_output rk3126_output = {
++static const struct vop_output rk3126_output = {
++	.axi_mmu_en = VOP_REG(RK3036_AXI_BUS_CTRL, 0x1, 10),
+--- a/drivers/gpu/drm/rockchip/rockchip_drm_vop.c
++++ b/drivers/gpu/drm/rockchip/rockchip_drm_vop.c
+@@ -683 +683,9 @@
+-	vop_cfg_done(vop);
++	/* RK3126 needs the AXI translation gate after the DMA attach. */
++	if (VOP_HAS_REG(vop, output, axi_mmu_en) &&
++	    of_machine_is_compatible("polaroid,midb147pce51")) {
++		struct rockchip_drm_private *priv = vop->drm_dev->dev_private;
++
++		VOP_REG_SET(vop, output, axi_mmu_en, !!priv->domain);
++	}
++
++	vop_cfg_done(vop);

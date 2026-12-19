@@ -1,0 +1,23 @@
+// SPDX-License-Identifier: GPL-2.0+
+// Stock VOP MMU resources. Use the same bus clocks and VIO domain as VOP.
+/ {
+	mid4x10_vop_mmu: iommu@1010e300 {
+		compatible = "rockchip,iommu";
+		reg = <0x1010e300 0x100>;
+		interrupts = <GIC_SPI 9 IRQ_TYPE_LEVEL_HIGH>;
+		clocks = <&cru ACLK_LCDC0>, <&cru HCLK_LCDC0>;
+		clock-names = "aclk", "iface";
+		power-domains = <&power RK3128_PD_VIO>;
+		#iommu-cells = <0>;
+		status = "disabled";
+	};
+};
+
+&vop {
+	iommus = <&mid4x10_vop_mmu>;
+	status = "disabled";
+};
+
+// Avoid enabling the independently powered codec MMU with the new driver.
+&vpu { status = "disabled"; };
+&vpu_mmu { status = "disabled"; };

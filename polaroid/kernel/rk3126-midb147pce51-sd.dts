@@ -2,6 +2,9 @@
 #ifdef MID4X10_GRAPHICS
 #include "rk3126-midb147pce51-display.dts"
 #include "mid4x10-lima.dtsi"
+#ifdef MID4X10_VOP_MMU
+#include "mid4x10-vop-mmu.dtsi"
+#endif
 #else
 #include "rk3126-midb147pce51-probe.dts"
 #endif
