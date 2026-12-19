@@ -49,10 +49,10 @@ def radio_firmware(directory):
             ("lib/firmware/rtl_bt/rtl8723bs_config.bin", 0o100400, config)]
 
 
-def input_modules(build, *, stream=False, touch=None, radio=None, check_radio=False):
+def input_modules(build, *, stream=False, touch=None, radio=None, check_radio=False, audio_loopback=False):
     if check_radio and not radio:
         raise ValueError("Radio readback requires firmware")
-    if not stream and not touch and not radio:
+    if not stream and not touch and not radio and not audio_loopback:
         return []
     entries = [("lib", 0o40755, b""), ("lib/modules", 0o40755, b"")]
     modules, options, dependencies = [], [], []
@@ -66,6 +66,10 @@ def input_modules(build, *, stream=False, touch=None, radio=None, check_radio=Fa
         if args:
             options.append(f"options {source.stem} {args}\n")
 
+    if audio_loopback:
+        # Keep the virtual card out of normal boots. libmodprobe loads the timer first.
+        add("sound/core/snd-timer.ko", load=False)
+        add("sound/drivers/snd-aloop.ko", "index=0 pcm_substreams=1", deps=("snd-timer.ko",))
     if touch or radio:
         entries.append(("lib/firmware", 0o40755, b""))
     if radio:

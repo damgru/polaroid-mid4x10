@@ -13,7 +13,7 @@ Nie ma jeszcze obrazu do instalacji na urządzeniu.
 
 - [x] **1. Rozpoznać płytę.** Potwierdzono model, układ partycji i konfigurację sprzętu w fabrycznym systemie.
 - [x] **2. Uruchomić podstawy Androida 17 na ARMv7.** W QEMU wystartowały jądro, Android init, Binder i środowisko aplikacji ART.
-- [ ] **3. Uruchomić pulpit w QEMU.** Trwają testy usług grafiki i dźwięku. Czekamy na potwierdzenie pełnego rozruchu i działania pulpitu.
+- [ ] **3. Uruchomić pulpit w QEMU.** Android uruchamia proces animacji startowej. Nie potwierdziliśmy jeszcze wyświetlenia animacji ani pulpitu.
 - [ ] **4. Uruchomić nowy system na fizycznej płycie.** Najpierw trzeba potwierdzić bezpieczną drogę rozruchu oraz przywrócenia systemu przy zawodnej pamięci eMMC.
 - [ ] **5. Potwierdzić samodzielny start do pulpitu.** Po pełnym wyłączeniu tablet ma uruchomić Androida 17 bez komputera i reagować na dotyk.
 
@@ -27,8 +27,8 @@ Każdy wynik dotyczy środowiska wskazanego w tabeli. **Żadna funkcja Androida 
 | --- | --- | --- |
 | Podstawy Androida 17 | 🟢 Działa w QEMU | ARM32, Binder, ART z JIT, montowanie APEX i start usług przy włączonym SELinux. |
 | Pamięć i pliki | 🟢 Działa w QEMU | Wirtualna microSD, trwałe dane po restarcie, SQLite, FUSE, limity dysku i zRAM. |
-| Grafika i pulpit | 🔴 Błąd w QEMU | SurfaceFlinger uruchamia OpenGL ES 3.1 przez Mesa Softpipe. SELinux blokuje wyszukanie `mapper/minigbm`. Trwa test poprawki. Brak potwierdzenia pulpitu i akceleracji Mali. |
-| Głośniki, słuchawki i mikrofon | 🔴 Błąd w QEMU | Test przesyłania próbek w pętli przeszedł. Usługi audio startują, ale SELinux blokuje zapis do kolejek dźwięku. Trwa test poprawki. |
+| Grafika i pulpit | 🔴 Błąd w QEMU | Kompozytor i SurfaceFlinger znajdują już `mapper/minigbm`. Po starcie procesu animacji SurfaceFlinger kończy pracę z błędem `SIGABRT`. Przyczyna pozostaje do ustalenia. |
+| Głośniki, słuchawki i mikrofon | 🟡 Częściowo | Przeszedł osobny test przesyłania próbek w pętli. Po poprawce SELinux w logach nie widać już odmów zapisu do kolejek audio. Android ładuje wirtualną kartę, ale odtwarzanie i nagrywanie przez system wymagają potwierdzenia. |
 | Wi-Fi i Bluetooth | 🟡 Częściowo | W QEMU potwierdzono start usługi sieciowej `netd` i komunikację z symulowanym kontrolerem Bluetooth. Brakuje połączenia z punktem Wi-Fi i parowania z urządzeniem. |
 | Ekran i dotyk | 🟡 Częściowo | W osobnym teście wirtualny ekran 1024×600 pokazał dwie różne klatki. Działa też symulacja dotyku. Panel i kontroler dotyku na nowym jądrze czekają na próbę. |
 | Wideo | 🟡 Częściowo | Wirtualny sterownik obsłużył żądania H.264. Sprzętowe dekodowanie na RK3126 pozostaje do sprawdzenia. |

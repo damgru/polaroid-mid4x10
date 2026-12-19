@@ -11,6 +11,7 @@ from check_space import expanded_size
 from check_stock import read_local, require
 from ram.sd_card import MIB, copy_sparse
 from ram.smoke import run_guest
+from ram.system_disk import input_modules
 from sd_boot import pack_card, stock_layout, verify_full_ram, virtual_tree
 
 
@@ -109,11 +110,20 @@ def save_data(guest, destination, offset, size):
         copy_sparse(source, output, size)
 
 
+def check_loopback(log):
+    timer = log.find(b"Loaded kernel module /lib/modules/snd-timer.ko")
+    loop = log.find(b"Loaded kernel module /lib/modules/snd-aloop.ko")
+    require(0 <= timer < loop < log.find(b"init: Switching root"),
+            "missing first-stage ALSA timer or loopback module")
+
+
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     for name in ("build", "product", "stock_dtb", "boot", "recovery", "stock_layout", "log"):
         parser.add_argument(name, type=Path)
     parser.add_argument("--bootconfig", action="store_true", help="discover the SD card via the initrd bootconfig")
+    parser.add_argument("--audio-loopback", action="store_true",
+                        help="load an ALSA loopback card at index 0 in the VM ramdisk")
     parser.add_argument("--metadata", action="store_true", help="add the dedicated 64 MiB external metadata volume")
     parser.add_argument("--image", type=Path, help="override PRODUCT/system.img")
     parser.add_argument("--save-data", type=Path, help="save private guest /data on QEMU exit, before checks")
@@ -128,7 +138,8 @@ def main():
     with tempfile.TemporaryDirectory() as directory:
         tmp = Path(directory)
         raw = raw_system(args.image or args.product / "system.img", tmp)
-        card, kernel, payload, cmdline = pack_card(args, tmp, raw, [])
+        modules = input_modules(args.build, audio_loopback=args.audio_loopback)
+        card, kernel, payload, cmdline = pack_card(args, tmp, raw, modules)
         inspect = interrupted = None
         if args.save_data or args.save_timeout_data:
             # Trust only the original checked layout, never a guest-written partition table.
@@ -148,6 +159,8 @@ def main():
             log = run_guest(kernel, payload, 1024, cmdline, system_disk=card, cpus=4, sd=True,
                             dtb=virtual_tree(tmp / "virt.dtb"), timeout=args.timeout, capture=capture,
                             inspect_card=inspect, inspect_timeout=interrupted)
+        if args.audio_loopback:
+            check_loopback(log)
         if args.bootconfig:
             require(b"Load bootconfig:" in log, "kernel did not load SD bootconfig")
         if args.metadata:

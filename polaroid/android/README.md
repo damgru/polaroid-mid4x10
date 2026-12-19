@@ -612,6 +612,12 @@ Stage the vendor service_contexts mapping to hal_graphics_mapper_service
 alongside the library file label. The board image audit checks both the
 presence and uniqueness of that service name.
 
+With this mapping, both the composer and SurfaceFlinger found
+`mapper/minigbm` in the device manifest. SurfaceFlinger started bootanim
+and aborted before we observed changing VKMS frames. A later attempt
+also logged a bootanim getattr denial on /dev/dri/card0. The first abort
+preceded that denial, so its cause remains open.
+
 Run `python3 -B polaroid/check_graphics_boot.py CONSOLE_LOG` against
 one complete observation from image_boot.py with VKMS built in. It
 matches the first service PIDs to UID 1000 and the two SELinux domains
@@ -795,6 +801,17 @@ with the vendor policy to give HAL-created queues their own tmpfs type
 and let audioserver map them. Check for queue denials and service restarts
 before attempting streaming. Service discovery alone cannot verify audio.
 
+In the first 700 seconds of each boot, the enforcing console logged
+63 MessageQueue denials before the change and zero in each of two runs
+after it. All three logs contained IModule/default lookups. The graphics
+crash still triggered restarts of audioserver and the
+audio HAL. To provide a PCM endpoint for the next test, add
+`--audio-loopback` to the QEMU `image_boot.py` command with a matching
+kernel build containing snd-timer.ko and snd-aloop.ko. Android first-stage
+init loaded the timer and then snd-aloop with index=0 and pcm_substreams=1
+before switching root. This option only changes the temporary ramdisk.
+Card 0 device 0 playback feeds device 1 capture and vice versa. A module
+load alone establishes neither an AudioFlinger stream nor audible output.
 
 The product selects the vendor APEX com.android.hardware.audio and the
 AOSP effects configuration. The core AIDL v4 manifest advertises default,

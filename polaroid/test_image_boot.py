@@ -9,10 +9,36 @@ from unittest.mock import Mock, patch
 
 from check_metadata_boot import verify_pair
 from ram.smoke import run_guest
-from image_boot import STAGES, check_handoff, check_metadata, private_log, raw_system, save_data
+from ram.system_disk import input_modules
+from image_boot import STAGES, check_loopback, check_handoff, check_metadata, private_log, raw_system, save_data
 
 
 class ImageBootTest(unittest.TestCase):
+    def test_opt_in_loopback(self):
+        with tempfile.TemporaryDirectory() as directory:
+            build = Path(directory)
+            self.assertEqual(input_modules(build), [])
+            for path in ("sound/core/snd-timer.ko", "sound/drivers/snd-aloop.ko"):
+                module = build / path
+                module.parent.mkdir(parents=True)
+                module.write_bytes(module.name.encode())
+            files = {path: data for path, _, data in input_modules(build, audio_loopback=True)}
+            self.assertEqual(files["lib/modules/modules.dep"],
+                             b"snd-timer.ko:\nsnd-aloop.ko: snd-timer.ko\n")
+            self.assertEqual(files["lib/modules/modules.load"], b"snd-aloop.ko\n")
+            self.assertEqual(files["lib/modules/modules.options"],
+                             b"options snd-aloop index=0 pcm_substreams=1\n")
+
+    def test_loopback_first_stage_order(self):
+        timer = b"init: Loaded kernel module /lib/modules/snd-timer.ko\n"
+        loop = b"init: Loaded kernel module /lib/modules/snd-aloop.ko\n"
+        switch = b"init: Switching root to '/system'\n"
+        check_loopback(timer + loop + switch)
+        for log in (loop + switch, timer + switch, timer + loop,
+                    loop + timer + switch, timer + switch + loop):
+            with self.assertRaises(ValueError):
+                check_loopback(log)
+
     def test_sparse_bounds_before_conversion(self):
         def header(count=1):
             return struct.pack("<I4H4I", 0xed26ff3a, 1, 0, 28, 12, 4096, count, 1, 0)
