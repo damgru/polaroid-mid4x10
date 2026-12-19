@@ -1069,6 +1069,15 @@ Only station mode is declared. Verify the source contract with
 NETWORK_PRODUCT="$PROD" python3 -B -m unittest discover -s polaroid -p test_network.py
 ```
 
+For an Android 17 VM with the Wi-Fi feature installed, add
+`--wifi-services` to check_framework_boot.py. It correlates the
+supplicant VINTF lookup with the same system_server that registered
+WifiService and started scanning and connectivity services. It checks
+native nl80211 selection and initialization on the worker thread.
+The enforcing guest reached phase 500 with Wi-Fi disabled by default.
+This confirms framework initialization only. The diskless QEMU test
+with a separate test client covers association and DHCP independently.
+
 The SD tree keeps the physical radio off. Verify power sequencing, SDIO
 enumeration, legal firmware and regulatory data first. Then confirm wlan0,
 AIDL startup and scanning with SELinux enforcing. Test WPA2 association,

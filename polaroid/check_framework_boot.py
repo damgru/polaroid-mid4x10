@@ -56,7 +56,8 @@ def package_batch(log, result, main, count, vm_timings=False):
     return summary
 
 
-def check_framework_boot(console, logcat, *, first_boot=False, complete_batch=False, vm_timings=False):
+def check_framework_boot(console, logcat, *, first_boot=False, complete_batch=False, vm_timings=False,
+                         wifi_services=False):
     complete_batch = complete_batch or vm_timings
     first_boot = first_boot or complete_batch
     summary = None
@@ -105,6 +106,22 @@ def check_framework_boot(console, logcat, *, first_boot=False, complete_batch=Fa
                 "missing completed ARMv7 package verification")
         if complete_batch:
             summary = package_batch(logcat[offset + start.end():], result, main, int(start[1]), vm_timings)
+    if wifi_services:
+        require(caller + b"android.hardware.wifi.supplicant.ISupplicant/default in device VINTF manifest." in console,
+                "missing supplicant manifest lookup by system_server")
+        thread = prefix + rb"1000 +" + server + rb" +" + server + rb" "
+        for event in (rb"D SystemServerTiming: StartWifi", rb"I Nl80211Native: useWificond: false",
+                      rb"I WifiService: Registering wifi",
+                      rb"V SystemServerTiming: StartWifi took to complete: \d+ms",
+                      rb"V SystemServerTiming: StartWifiScanning took to complete: \d+ms",
+                      rb"V SystemServerTiming: StartConnectivityService took to complete: \d+ms"):
+            match = re.compile(thread + event + rb"\r?$", re.MULTILINE).search(logcat, offset)
+            require(match, "missing or out-of-order Wi-Fi framework milestone: " + event.decode())
+            offset = match.end()
+        # Native initialization runs on a Wi-Fi worker, not the main thread.
+        native = prefix + rb"1000 +" + server + rb" +[1-9]\d* I Nl80211Native: Initialization status: "
+        states = re.findall(native + rb"(true|false)\r?$", logcat[offset:], re.MULTILINE)
+        require(states and states[-1] == b"true", "missing successful native Wi-Fi initialization")
     require(not re.search(rb"FATAL EXCEPTION IN SYSTEM PROCESS|system_server_crash|"
                           rb"Failed to create service com\.android\.server\.power\.hint\.HintManagerService|"
                           rb"Sending signal\. PID: " + server + rb" SIG: 9\b", logcat),
@@ -122,11 +139,13 @@ if __name__ == "__main__":
                         help="also require all first-boot package results and subsequent framework timings")
     parser.add_argument("--vm-timings", action="store_true",
                         help="require a complete batch through phase 480 without logged VM data or metadata trim")
+    parser.add_argument("--wifi-services", action="store_true",
+                        help="also check WifiService registration and native nl80211 selection")
     args = parser.parse_args()
     logcat = b"\n".join(read_local(path, 8 << 20) for path in args.logcat)
     stats = check_framework_boot(read_local(args.console, 64 << 20), logcat,
                                  first_boot=args.first_boot, complete_batch=args.complete_batch,
-                                 vm_timings=args.vm_timings)
+                                 vm_timings=args.vm_timings, wifi_services=args.wifi_services)
     if stats:
         count, performed, duration = stats[:3]
         print(f"First boot: {count} packages, {performed} verified, {count - performed} skipped, "
@@ -134,6 +153,8 @@ if __name__ == "__main__":
     if args.vm_timings:
         print(f"LockSettings {stats[3]} ms, DeviceIdleController {stats[4]} ms, "
               f"phase 480 {stats[5]} ms. No VM volume trim logged in the observed batch.")
+    if args.wifi_services:
+        print("WifiService registration, native nl80211 initialization and connectivity startup observed. Association unverified.")
     if args.first_boot:
         print("Display setup reached. ART verified at least one ARMv7 package during first boot.")
     print("SystemServer reached RoleManager after HintManager. Framework boot completion unverified.")

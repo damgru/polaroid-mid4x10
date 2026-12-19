@@ -31,6 +31,28 @@ class FrameworkBootTest(unittest.TestCase):
             with self.assertRaises(ValueError):
                 check_framework_boot(CONSOLE, log)
 
+    def test_wifi_services(self):
+        console = CONSOLE + CONSOLE.splitlines(keepends=True)[-1].replace(
+            b"health.IHealth", b"wifi.supplicant.ISupplicant")
+        events = (b"D SystemServerTiming: StartWifi", b"I Nl80211Native: useWificond: false",
+                  b"I WifiService: Registering wifi", b"V SystemServerTiming: StartWifi took to complete: 3ms",
+                  b"V SystemServerTiming: StartWifiScanning took to complete: 2ms",
+                  b"V SystemServerTiming: StartConnectivityService took to complete: 7ms")
+        lines = [b"01-01 01:02:09.456 1000 680 680 " + event + b"\n" for event in events]
+        lines.append(b"01-01 01:02:11.456 1000 680 811 I Nl80211Native: Initialization status: true\n")
+        log = LOG + b"".join(lines)
+        check_framework_boot(console, log, wifi_services=True)
+        for line in lines:
+            with self.assertRaises(ValueError):
+                check_framework_boot(console, log.replace(line, b""), wifi_services=True)
+        for bad in (log.replace(b"680 811", b"681 811"), log + lines[-1].replace(b"true", b"false"),
+                    log.replace(b"false", b"true"), log.replace(b"680 680 I Wifi", b"680 681 I Wifi"),
+                    LOG + b"".join(reversed(lines))):
+            with self.assertRaises(ValueError):
+                check_framework_boot(console, bad, wifi_services=True)
+        with self.assertRaises(ValueError):
+            check_framework_boot(CONSOLE, log, wifi_services=True)
+
     def test_reject_stale_or_unrelated_services(self):
         for console in (CONSOLE * 2, CONSOLE.replace(b"pid=680", b"pid=681"),
                         CONSOLE.replace(b"sid=u:r:system_server", b"sid=u:r:audioserver"),
