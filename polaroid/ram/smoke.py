@@ -27,18 +27,22 @@ def smoke(kernel, require_binder, payload=None, memory=1024):
         ], stdin=subprocess.DEVNULL, stdout=subprocess.PIPE,
             stderr=subprocess.STDOUT) as proc:
             try:
-                log, _ = proc.communicate(timeout=12)
+                log, _ = proc.communicate(timeout=45)
             except subprocess.TimeoutExpired:
                 proc.kill()
                 log, _ = proc.communicate()
-            else:
+                raise SystemExit(f"guest failed to restart: {log[-1024:]!r}")
+            if proc.returncode:
                 raise SystemExit(f"unexpected QEMU exit {proc.returncode}: {log[-1024:]!r}")
     log = log.replace(b"\r", b"")
     match = re.search(rb"MIDB147PCE51: ARM init entered\n[^\n]+\n"
                       rb"MemTotal:\s+[1-9][0-9]+ kB\nMIDB147PCE51: PID1 ready\n", log)
     if not match or b"Kernel panic" in log:
         raise SystemExit(f"ARM boot failed: {log[-1024:]!r}")
+    if b"MIDB147PCE51: requesting reboot" not in log or b"reboot: Restarting system" not in log:
+        raise SystemExit(f"missing reboot confirmation: {log[-1024:]!r}")
     print(match[0].decode(), end="")
+    print("Guest initiated restart")
     if require_binder:
         marker = b"MIDB147PCE51: binderfs protocol 8 x3 ready"
         if marker not in log.split(match[0], 1)[1]:

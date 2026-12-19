@@ -15,18 +15,23 @@ static long syscall5(word nr, word a, word b, word c, word d, word e)
     return (long)r0;
 }
 
-static void say(const char *text)
+static void emit(long fd, const char *text)
 {
     word size = 0;
     while (text[size])
         size++;
     while (size) {
-        long written = syscall5(4, 1, (word)text, size, 0, 0);
+        long written = syscall5(4, fd, (word)text, size, 0, 0);
         if (written <= 0)
             break;
         text += written;
         size -= written;
     }
+}
+
+static void say(const char *text)
+{
+    emit(1, text);
 }
 
 static int first_line(const char *file)
@@ -74,18 +79,36 @@ static int binder_ready(void)
 
 void _start(void)
 {
-    // Linux opens /dev/console for the initial process.
+    if (syscall5(20, 0, 0, 0, 0, 0) != 1)
+        syscall5(1, 1, 0, 0, 0, 0); // refuse to run outside PID 1
+
     say("MIDB147PCE51: ARM init entered\n");
-    if (syscall5(20, 0, 0, 0, 0, 0) == 1 &&
-        syscall5(21, (word)"proc", (word)"/proc", (word)"proc", 14, 0) == 0 &&
-        first_line("/proc/sys/kernel/osrelease") && first_line("/proc/meminfo"))
-        say("MIDB147PCE51: PID1 ready\n");
-    else
-        say("MIDB147PCE51: probe failed\n");
-    if (binder_ready())
-        say("MIDB147PCE51: binderfs protocol 8 x3 ready\n");
-    else
-        say("MIDB147PCE51: binderfs unavailable or incompatible\n");
+    int ready = syscall5(21, (word)"proc", (word)"/proc", (word)"proc", 14, 0) == 0 &&
+                first_line("/proc/sys/kernel/osrelease") && first_line("/proc/meminfo");
+    say(ready ? "MIDB147PCE51: PID1 ready\n" : "MIDB147PCE51: probe failed\n");
+
+    int devices = syscall5(21, (word)"devtmpfs", (word)"/dev",
+                           (word)"devtmpfs", 10, 0) == 0;
+    int binder = binder_ready();
+    say(binder ? "MIDB147PCE51: binderfs protocol 8 x3 ready\n" :
+                 "MIDB147PCE51: binderfs unavailable or incompatible\n");
+
+    // Give the host time to enumerate CDC ACM. Never wait for its input.
+    // Keep the descriptor open to avoid blocking on the gadget close drain.
+    long usb = -1;
+    static const long long interval[] = {1, 0};
+    for (int i = 0; i < 20; i++) {
+        if (devices && usb < 0)
+            usb = syscall5(5, (word)"/dev/ttyGS0", 1 | 0400 | 04000, 0, 0, 0);
+        if (usb >= 0)
+            emit(usb, ready && binder ? "MIDB147PCE51: PID1 and Binder 8 x3 OK\n" :
+                                       "MIDB147PCE51: probe failed\n");
+        if (syscall5(407, 1, 0, (word)interval, 0, 0) < 0)
+            break;
+    }
+    say("MIDB147PCE51: requesting reboot\n");
+    syscall5(88, 0xfee1dead, 672274793, 0x01234567, 0, 0);
+    say("MIDB147PCE51: reboot failed\n");
     for (;;)
-        syscall5(29, 0, 0, 0, 0, 0); // pause
+        syscall5(29, 0, 0, 0, 0, 0);
 }

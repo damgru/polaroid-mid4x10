@@ -61,3 +61,44 @@ whether this loader accepts a temporary boot or uses the embedded DTB.
 Verify the supported command and recovery path before trying it. A USB
 console failure may leave no output. Keep the stock firmware and a
 verified rollback route available. The private image is not an installer.
+
+## Observing a future temporary boot
+
+A related [Rockchip fastboot handler](https://github.com/rockchip-linux/u-boot/blob/1ab854d6bb36a46c10ef93f36a8040145faceb25/common/cmd_fastboot.c#L1322-L1362)
+checks the unlocked state and dispatches a downloaded Android boot image
+to bootrk. Its [RAM loader](https://github.com/rockchip-linux/u-boot/blob/1ab854d6bb36a46c10ef93f36a8040145faceb25/common/cmd_bootrk.c)
+looks for the FDT in the second section. This source is newer than the
+tablet's December 2015 U-Boot. Neither the command nor the lock state has
+been confirmed on the tablet. Do not unlock, erase or flash to test this.
+
+Before a RAM boot, use the physical Linux USB port path of the stock
+2207:0011 device, for example:
+
+```sh
+python3 -B polaroid/watch_probe.py 1-2.3 --timeout 180
+```
+
+This observer issues no boot commands. It watches only the specified
+port for the Linux serial gadget (0525:a4a7), opens its ttyACM node
+read-only and looks for the PID1 and Binder result. Missing tty read
+permission or enumeration alone cannot produce a pass. It also requires
+the stock USB identity to reappear. Check the original build fingerprint
+and sys.boot_completed separately once ADB returns.
+
+The probe attempts to report once per second for 20 seconds, then
+requests a normal restart. QEMU verifies the restart with -no-reboot.
+A kernel panic gets a 10 second restart delay. Neither mechanism can
+recover a hang before init or a broken reset controller. The RAM probe
+must not be installed as a persistent boot image.
+
+### Mode selection evidence
+
+The [vendor RK312x restart handler](https://github.com/rockchip-linux/kernel/blob/6c04d006ae881944d32c19e68b992d0bd5ab4fde/arch/arm/mach-rockchip/rk312x.c#L419-L428)
+uses [distinct reboot flags](https://github.com/rockchip-linux/kernel/blob/6c04d006ae881944d32c19e68b992d0bd5ab4fde/arch/arm/mach-rockchip/common.c#L252-L264).
+In that tree the bootloader and loader arguments mean RockUSB. The
+fastboot argument selects a separate mode if the matching code is enabled
+in [U-Boot](https://github.com/rockchip-linux/u-boot/blob/1ab854d6bb36a46c10ef93f36a8040145faceb25/board/rockchip/common/rkboot/fastboot.c#L125-L144).
+These are candidate interfaces, not proof of the compiled vendor options.
+The private resource partition, boot and recovery all contain the same
+vendor DTB. Falling back to the resource partition would select the wrong
+tree for mainline. Keep block support compiled out during this check.

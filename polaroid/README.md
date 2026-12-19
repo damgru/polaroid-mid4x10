@@ -82,16 +82,21 @@ python3 -B polaroid/ram/smoke.py /path/to/armhf/vmlinuz
 
 The test builds twice, compares bytes and boots the archive without a disk.
 The static init opens no block devices. It mounts proc, prints the kernel
-release and memory total, probes binderfs and waits. The test stops QEMU
-after 12 seconds and requires the PID1 ready marker. This archive alone
-is **not flashable**. No ADB daemon or automatic reboot is included.
+release and memory total, probes binderfs and requests a reboot after
+20 seconds. The test requires the PID1 marker and a guest-initiated
+restart within 45 seconds. This archive alone is **not flashable**.
+It does not include an ADB daemon.
 
 ## Evidence by environment
 
 * Stock hardware, read-only ADB: Linux 3.10.0, NEON, 1022712 KiB MemTotal,
   ttyFIQ0, fb0 1024x600 at 32 bpp with 4096-byte stride, gslX680 and
-  gc0329 drivers bound, battery reporting charging. No rear camera binding
-  confirmed. No new kernel, app, radio or media tests on hardware yet.
+  gc0329 drivers bound, battery reporting charging. The stock kernel
+  failed to read the rear GC2145 chip ID. Confirm power sequencing and
+  sensor identity before assuming rear camera support. Stock dmesg reports
+  39.6 MHz LCD clock (56 fps) despite the requested 42 MHz, and reserves
+  32 MiB for the U-Boot logo at 0x9dc00000. The vendor framebuffer address
+  0x10000000 is IOMMU-mapped. Do not treat it as a physical RAM address. No new kernel, app, radio or media tests on hardware yet.
 * QEMU only: ARM PID 1 and proc succeeded on Debian armmp. The custom
   Linux 7.3.9 build also confirmed Binder protocol 8 on all three nodes.
 * Installation and restore remain unverified. Keep the original loader,

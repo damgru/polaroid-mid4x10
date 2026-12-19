@@ -1,0 +1,19 @@
+{
+  "tadu": 2,
+  "id": "t-18993c04-bf22-4514-b2fc-5d8a4a8b9abe",
+  "title": "Return RAM probe to stock automatically and report over USB",
+  "state": "done",
+  "category": "general",
+  "type": "task",
+  "priority": "high",
+  "created": "2026-12-19",
+  "started": "2026-12-19",
+  "assignees": [
+    "agent:codex"
+  ],
+  "closed": "2026-12-19",
+  "result": "Return RAM probe to stock automatically and report over USB",
+  "evidence": [
+    "Guest-initiated reboot verified with Linux 7.3.9 (512 and 1024 MiB) and Debian 6.12.117 in QEMU. Eleven unit tests passed including simulated USB transitions. Physical ACM and reset untested."
+  ]
+}
