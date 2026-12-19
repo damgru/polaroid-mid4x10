@@ -59,6 +59,8 @@ BOARD_FLAGS = {
 }
 FSTAB_DEST = "system/etc/fstab.mid4x10"
 INSTALL = {
+    "system/vendor/etc/permissions/android.software.app_widgets.xml":
+        "frameworks/native/data/etc/android.software.app_widgets.xml",
     **{f"system/etc/{path}": f"{BOARD}/{Path(path).name}" for path in
        ("fstab.mid4x10", "fstab.mid4x10.zram", "init/mid4x10-storage.rc",
         "init/mid4x10-zram.rc", "init/mid4x10-usb.rc")},

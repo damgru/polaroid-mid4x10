@@ -199,6 +199,7 @@ class SwapProductTest(unittest.TestCase):
         result = subprocess.check_output(
             ["make", "--no-print-directory", "-s", "-f", "-"], cwd=board, text=True,
             input="""TARGET_COPY_OUT_SYSTEM := system
+TARGET_COPY_OUT_VENDOR := system/vendor
 include BoardConfig.mk
 include polaroid_mid4x10.mk
 show:
@@ -208,6 +209,8 @@ show:
         copies, policy = result.splitlines()
         prefix = "device/polaroid/mid4x10/"
         self.assertEqual(set(copies.split()), {
+            "frameworks/native/data/etc/android.software.app_widgets.xml:"
+            "system/vendor/etc/permissions/android.software.app_widgets.xml",
             prefix + "fstab.mid4x10:system/etc/fstab.mid4x10",
             prefix + "mid4x10-storage.rc:system/etc/init/mid4x10-storage.rc",
             prefix + "fstab.mid4x10.zram:system/etc/fstab.mid4x10.zram",

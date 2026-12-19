@@ -58,7 +58,7 @@ python3 -B polaroid/android/check_product.py "$AOSP" --full
 ```
 
 This mode requires the four ARM32 Mesa libraries and their product
-modules. It checks all 19 board copy destinations in the actual Soong
+modules. It checks all 20 board copy destinations in the actual Soong
 dump, including the Linux firmware filenames under system/vendor,
 and rejects competing sources for the same path. It also checks the
 Bluetooth profiles, NL80211, supplicant service selection, device overlay
@@ -884,6 +884,16 @@ status 0 and init handled sys.boot_completed=1. The strict graphics check
 still rejected card0 access denials. WindowManager reported no focused
 window and Launcher3 crashed in OSEManager while querying widget providers.
 Boot completion alone cannot establish that the launcher works.
+
+The Go preset installs go_handheld_core_hardware.xml, which omits
+android.software.app_widgets. With config_enableAppWidgetService false,
+SystemServer skips StartAppWidgetService. The OSEManager exception in
+Launcher3 came from calling getInstalledProvidersForPackage on a null
+AppWidgetManager in WidgetManagerHelper.getAllProviders. Both products
+now copy the platform app_widgets feature XML separately, retaining the
+other Go defaults. Check for StartAppWidgetService in system_server, then
+verify a focused, drawn QuickstepLauncher and absence of launcher crashes
+after unlocking user 0. The XML alone cannot prove those results.
 
 For Android 17 minigbm the original Mapper5 getReservedRegion collected
 the address and size but returned success without assigning the outputs.
@@ -2106,7 +2116,7 @@ python3 -B polaroid/audit_image.py "$PROD/system.img" --aosp "$AOSP" --uncompres
 This checks the unmounted ext4 filesystem with read-only debugfs after
 the sparse and e2fsck preflight. It checks root links, executable modes,
 presence of the framework, SystemUI, Launcher3 and one package per listed
-APEX name. The second command also compares all 19 board copy destinations
+APEX name. The second command also compares all 20 board copy destinations
 byte for byte against the fork and private inputs and checks the manifest
 level, HAL binaries, graphics libraries, audio APEX and nine ODM
 SELinux extended attributes. It also checks the supplicant executable
