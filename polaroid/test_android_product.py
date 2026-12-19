@@ -1,6 +1,6 @@
 import unittest
 
-from android.check_product import EXPECTED, check
+from android.check_product import EXPECTED, GRAPHICS, check
 
 
 class ProductTest(unittest.TestCase):
@@ -14,6 +14,17 @@ class ProductTest(unittest.TestCase):
 
     def test_valid(self):
         self.verify()
+
+    def test_graphics_requires_all_packages_and_matching_properties(self):
+        self.values["PRODUCT_VENDOR_PROPERTIES"] += (
+            " ro.hardware.egl=mid4x10 ro.hardware.gralloc=minigbm ro.opengles.version=131072")
+        self.values["PRODUCT_PACKAGES"] = " ".join(sorted(GRAPHICS))
+        data = "\n".join(f"{key}='{value}'" for key, value in self.values.items())
+        check(data, graphics=True)
+        for token in (*GRAPHICS, "ro.hardware.gralloc=minigbm", "ro.hardware.egl=mid4x10",
+                      "ro.opengles.version=131072"):
+            with self.subTest(token=token), self.assertRaises(SystemExit):
+                check(data.replace(token, ""), graphics=True)
 
     def test_wrong_release_arch_or_layout(self):
         for key, value in (("PLATFORM_VERSION", "16"), ("TARGET_ARCH", "arm64"),
@@ -54,7 +65,8 @@ show:
             prefix + "mid4x10-zram.rc:system/etc/init/mid4x10-zram.rc",
         })
         self.assertEqual(policy, prefix + "sepolicy/vendor")
-        self.assertEqual((board / "sepolicy/vendor/file_contexts").read_text().split(),
+        contexts = (board / "sepolicy/vendor/file_contexts").read_text().splitlines()
+        self.assertEqual([field for line in contexts if line.startswith("/dev/") for field in line.split()],
                          ["/dev/block/zram0", "u:object_r:swap_block_device:s0",
                           "/dev/block/by-name/mid4x10-data", "u:object_r:userdata_block_device:s0"])
         self.assertEqual((board / "mid4x10-storage.rc").read_text().split(),

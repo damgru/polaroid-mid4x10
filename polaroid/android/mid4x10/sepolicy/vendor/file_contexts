@@ -1,2 +1,9 @@
 /dev/block/zram0    u:object_r:swap_block_device:s0
 /dev/block/by-name/mid4x10-data    u:object_r:userdata_block_device:s0
+/(vendor|system/vendor)/bin/hw/android\.hardware\.graphics\.allocator-service\.minigbm    u:object_r:hal_graphics_allocator_default_exec:s0
+/(vendor|system/vendor)/bin/hw/android\.hardware\.composer\.hwc3-service\.drm    u:object_r:hal_graphics_composer_default_exec:s0
+/(vendor|system/vendor)/lib/hw/mapper\.minigbm\.so    u:object_r:same_process_hal_file:s0
+/(vendor|system/vendor)/lib/hw/gralloc\.minigbm\.so    u:object_r:same_process_hal_file:s0
+/(vendor|system/vendor)/lib/libminigbm_gralloc\.so    u:object_r:same_process_hal_file:s0
+/(vendor|system/vendor)/lib/libdrm\.so    u:object_r:same_process_hal_file:s0
+/(vendor|system/vendor)/lib/libgallium_dri\.so    u:object_r:same_process_hal_file:s0

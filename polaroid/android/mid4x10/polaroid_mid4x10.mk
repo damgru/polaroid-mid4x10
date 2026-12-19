@@ -23,3 +23,16 @@ PRODUCT_COPY_FILES += \
 
 # Local builds can supply the checked ARM32 Mesa libraries after bootstrap.
 $(call inherit-product-if-exists,device/polaroid/mid4x10/mesa/mesa.mk)
+ifneq ($(wildcard device/polaroid/mid4x10/mesa/mesa.mk),)
+# AIDL allocator and Mapper 5 serve framework clients. Mesa's CrOS buffer
+# metadata path additionally loads gralloc.minigbm through libhardware.
+PRODUCT_PACKAGES += \
+    android.hardware.graphics.allocator-service.minigbm \
+    mapper.minigbm \
+    gralloc.minigbm \
+    android.hardware.composer.hwc3-service.drm \
+    surfaceflinger
+PRODUCT_VENDOR_PROPERTIES += \
+    ro.hardware.gralloc=minigbm \
+    ro.opengles.version=131072
+endif

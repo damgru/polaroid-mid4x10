@@ -104,6 +104,58 @@ static int shared_framebuffer(int fd, uint32_t *id)
 }
 #endif
 
+#ifdef MINIGBM_TEST
+#include "drv.h"
+#include <string.h>
+
+// The allocator and display controller have independent DRM file handles.
+static int minigbm_framebuffer(int display, uint32_t *id)
+{
+    int allocator = open("/dev/card0", O_RDWR | O_CLOEXEC);
+    CHECK(allocator >= 0);
+    struct driver *drv = drv_create(allocator, NULL);
+    CHECK(drv && !strcmp(drv_get_name(drv), "vkms"));
+    uint64_t use = BO_USE_RENDERING | BO_USE_SCANOUT | BO_USE_SW_WRITE_OFTEN;
+    CHECK(drv_get_combination(drv, DRM_FORMAT_XRGB8888, use));
+    struct bo *bo = drv_bo_create(drv, PANEL_WIDTH, PANEL_HEIGHT, DRM_FORMAT_XRGB8888, use);
+    CHECK(bo && drv_bo_get_num_planes(bo) == 1);
+    uint32_t pitch = drv_bo_get_plane_stride(bo, 0);
+    CHECK(pitch == PANEL_WIDTH * 4 && drv_bo_get_plane_offset(bo, 0) == 0);
+    CHECK(drv_bo_get_format_modifier(bo) == DRM_FORMAT_MOD_LINEAR);
+    struct rectangle rect = {0, 0, PANEL_WIDTH, PANEL_HEIGHT};
+    struct mapping *map = NULL;
+    volatile uint32_t *pixels = drv_bo_map(bo, &rect, BO_MAP_WRITE, &map, 0);
+    CHECK(pixels != MAP_FAILED && map);
+    for (unsigned i = 0; i < PANEL_WIDTH * PANEL_HEIGHT; ++i)
+        pixels[i] = 0xff0000 ^ i;
+    CHECK(drv_bo_unmap(bo, map) == 0);
+    struct drm_prime_handle prime = {.fd = drv_bo_get_plane_fd(bo, 0)};
+    CHECK(prime.fd >= 0 && ioctl(display, DRM_IOCTL_PRIME_FD_TO_HANDLE, &prime) == 0);
+    drv_bo_destroy(bo);
+    drv_destroy(drv);
+    close(allocator);
+
+    // Check lifetime and contents after releasing the allocator's own reference.
+    pixels = mmap(NULL, pitch * PANEL_HEIGHT, PROT_READ, MAP_SHARED, prime.fd, 0);
+    CHECK(pixels != MAP_FAILED);
+    struct dma_buf_sync sync = {.flags = DMA_BUF_SYNC_START | DMA_BUF_SYNC_READ};
+    CHECK(ioctl(prime.fd, DMA_BUF_IOCTL_SYNC, &sync) == 0);
+    for (unsigned i = 0; i < PANEL_WIDTH * PANEL_HEIGHT; ++i)
+        CHECK(pixels[i] == (0xff0000 ^ i));
+    sync.flags = DMA_BUF_SYNC_END | DMA_BUF_SYNC_READ;
+    CHECK(ioctl(prime.fd, DMA_BUF_IOCTL_SYNC, &sync) == 0);
+    CHECK(munmap((void *)pixels, pitch * PANEL_HEIGHT) == 0);
+    close(prime.fd);
+    struct drm_mode_fb_cmd fb = {
+        .width = PANEL_WIDTH, .height = PANEL_HEIGHT, .pitch = pitch,
+        .bpp = 32, .depth = 24, .handle = prime.handle
+    };
+    CHECK(ioctl(display, DRM_IOCTL_MODE_ADDFB, &fb) == 0);
+    *id = fb.fb_id;
+    return 1;
+}
+#endif
+
 int display_ready(void)
 {
 #ifndef DMA_HEAP_TEST
@@ -121,7 +173,11 @@ int display_ready(void)
     CHECK(ioctl(fd, DRM_IOCTL_MODE_GETRESOURCES, &res) == 0);
     CHECK(res.count_crtcs == 1 && res.count_connectors == 1);
     uint32_t first, second;
+#ifdef MINIGBM_TEST
+    CHECK(minigbm_framebuffer(fd, &first));
+#else
     CHECK(framebuffer(fd, 0xff0000, &first));
+#endif
 #ifdef DMA_HEAP_TEST
     CHECK(shared_framebuffer(fd, &second));
 #else
@@ -132,6 +188,12 @@ int display_ready(void)
         .crtc_id = crtc, .fb_id = first, .mode_valid = 1, .mode = panel
     };
     CHECK(ioctl(fd, DRM_IOCTL_MODE_SETCRTC, &state) == 0);
+#ifdef MINIGBM_TEST
+    struct drm_mode_crtc active = {.crtc_id = crtc};
+    CHECK(ioctl(fd, DRM_IOCTL_MODE_GETCRTC, &active) == 0 && active.fb_id == first);
+    static const char mini[] = "MIDB147PCE51: minigbm PRIME framebuffer active\n";
+    CHECK(write(1, mini, sizeof(mini) - 1) == sizeof(mini) - 1);
+#endif
     struct drm_mode_crtc_page_flip flip = {
         .crtc_id = crtc, .fb_id = second, .flags = DRM_MODE_PAGE_FLIP_EVENT,
         .user_data = 0x123456789ULL

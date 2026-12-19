@@ -26,7 +26,7 @@ def dependencies(path):
     return names
 
 
-def mesa_files(product, lib):
+def mesa_files(product, lib, minigbm=None):
     for directory in ("vendor", "vendor/lib", "vendor/lib/egl"):
         yield directory, 0o40755, b""
     pending = []
@@ -36,6 +36,10 @@ def mesa_files(product, lib):
         pending.extend(dependencies(path))
         seen.add(path.name)
         yield "vendor/lib/" + driver, 0o100755, path.read_bytes()
+
+    if minigbm:
+        pending.extend(dependencies(minigbm))
+        yield "vendor/lib/" + minigbm.name, 0o100755, minigbm.read_bytes()
 
     candidates = {}
     root = product.resolve().parents[2] / "soong/.intermediates"

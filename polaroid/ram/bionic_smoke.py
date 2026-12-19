@@ -72,9 +72,12 @@ def main():
     parser.add_argument("--display", type=Path, help="QEMU only: VKMS with Polaroid display build")
     parser.add_argument("--dma-heap", action="store_true", help="use SD graphics build and PRIME buffers")
     parser.add_argument("--mesa", type=Path, help="staged Mesa vendor/lib directory")
+    parser.add_argument("--minigbm", type=Path, help="directory with the ARM minigbm test library")
     args = parser.parse_args()
-    if args.mesa and (args.display or args.radio or not args.first_stage or not args.product):
-        parser.error("--mesa requires --product and --first-stage without display or radio probes")
+    if args.minigbm and not (args.dma_heap and args.mesa):
+        parser.error("--minigbm requires --dma-heap and --mesa")
+    if args.mesa and (args.radio or not args.first_stage or not args.product):
+        parser.error("--mesa requires --product and --first-stage without radio probes")
     if args.dma_heap and not args.display:
         parser.error("--dma-heap requires --display")
     if args.display and (args.radio or not args.first_stage):
@@ -105,6 +108,10 @@ def main():
         sources.extend(display_flags(args.display / f"rk3126-midb147pce51-{variant}.dtb"))
         if args.dma_heap:
             sources.append("-DDMA_HEAP_TEST")
+    if args.minigbm:
+        mini = args.minigbm / "libmid4x10_minigbm_probe.so"
+        sources.extend(["-DMINIGBM_TEST", "-I", args.aosp / "external/minigbm",
+                        "-I", args.aosp / "external/libdrm/include/drm", mini])
     if args.touch:
         sources.extend(["-DTOUCH_TEST", Path(__file__).with_name("touch_probe.c")])
     if args.radio_gpio:
@@ -133,7 +140,7 @@ def main():
                       (b":/vendor/lib:/vendor/lib/egl" if args.mesa else b"") + b"\n"))
         if args.mesa:
             from mesa_files import mesa_files
-            extra.extend(mesa_files(args.product, args.mesa))
+            extra.extend(mesa_files(args.product, args.mesa, mini if args.minigbm else None))
         for name in ("bin/probe", "bin/linker", "lib/libc.so", "lib/libdl.so"):
             extra.append(("system/" + name, 0o100755, (tmp / Path(name).name).read_bytes()))
         if args.radio:
@@ -168,6 +175,8 @@ def main():
             markers.append(b"Silead simulated press and release via evdev")
         if args.display:
             markers.append(b"virtual KMS 1024x600 page flip complete")
+        if args.minigbm:
+            markers.append(b"minigbm PRIME framebuffer active")
         if args.dma_heap:
             markers.append(b"CMA DMA heap PRIME scanout complete")
         if args.radio_gpio or args.touch or args.display:

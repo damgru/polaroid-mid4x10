@@ -26,11 +26,18 @@ EXPECTED = {
 }
 
 
-def check(output):
+GRAPHICS = {
+    "surfaceflinger", "android.hardware.graphics.allocator-service.minigbm", "mapper.minigbm",
+    "gralloc.minigbm", "android.hardware.composer.hwc3-service.drm", "libgallium_dri",
+    "libEGL_mid4x10", "libGLESv1_CM_mid4x10", "libGLESv2_mid4x10",
+}
+
+
+def check(output, *, graphics=False):
     values = {}
     for line in output.splitlines():
         key, sep, value = line.partition("=")
-        if sep and key in (*EXPECTED, "PRODUCT_VENDOR_PROPERTIES", "PRODUCT_USE_DYNAMIC_PARTITIONS"):
+        if sep and key in (*EXPECTED, "PRODUCT_PACKAGES", "PRODUCT_VENDOR_PROPERTIES", "PRODUCT_USE_DYNAMIC_PARTITIONS"):
             values[key] = " ".join(shlex.split(value))
     for key, expected in EXPECTED.items():
         if values.get(key) != expected:
@@ -38,7 +45,14 @@ def check(output):
     if values.get("PRODUCT_USE_DYNAMIC_PARTITIONS") not in ("", "false"):
         raise SystemExit("Unexpected dynamic partition configuration")
     properties = values.get("PRODUCT_VENDOR_PROPERTIES", "").split()
-    for name, value in (("ro.zygote", "zygote32"), ("ro.config.low_ram", "true")):
+    required = {"ro.zygote": "zygote32", "ro.config.low_ram": "true"}
+    if graphics:
+        required.update({"ro.hardware.egl": "mid4x10", "ro.hardware.gralloc": "minigbm",
+                         "ro.opengles.version": "131072"})
+        missing = GRAPHICS.difference(values.get("PRODUCT_PACKAGES", "").split())
+        if missing:
+            raise SystemExit(f"Missing graphics modules: {sorted(missing)}")
+    for name, value in required.items():
         found = {v for prop in properties for k, _, v in [prop.partition("=")]
                  if k.rstrip("?") == name}
         if found != {value}:
@@ -57,12 +71,15 @@ def main():
         if not dest.is_file() or dest.read_bytes() != src.read_bytes():
             raise SystemExit(f"Missing or different product file: {dest}")
     variables = [*EXPECTED, "PRODUCT_VENDOR_PROPERTIES", "PRODUCT_USE_DYNAMIC_PARTITIONS"]
+    graphics = (root / "device/polaroid/mid4x10/mesa/mesa.mk").is_file()
+    if graphics:
+        variables.append("PRODUCT_PACKAGES")
     env = dict(os.environ, TARGET_PRODUCT=EXPECTED["TARGET_PRODUCT"],
                TARGET_RELEASE="aosp_current", TARGET_BUILD_VARIANT="userdebug")
     output = subprocess.check_output(
         ["build/soong/soong_ui.bash", "--dumpvars-mode", "--vars=" + " ".join(variables)],
         cwd=root, env=env, text=True)
-    check(output)
+    check(output, graphics=graphics)
     print("AOSP 17 API 37: Cortex-A7 ARMv7 NEON, 32-bit Zygote, low RAM, 160 dpi, 2 GiB system")
 
 

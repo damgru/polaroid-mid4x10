@@ -59,5 +59,10 @@ show:
 \t@echo $(PRODUCT_VENDOR_PROPERTIES)
 """)
                 modules, props = result.splitlines()
-                self.assertEqual(set(modules.split()), names if installed else set())
-                self.assertEqual(props, "ro.hardware.egl=mid4x10" if installed else "")
+                services = {"surfaceflinger", "android.hardware.composer.hwc3-service.drm",
+                            "mapper.minigbm", "gralloc.minigbm",
+                            "android.hardware.graphics.allocator-service.minigbm"}
+                self.assertEqual(set(modules.split()), names | services if installed else set())
+                graphics = {"ro.hardware.egl=mid4x10", "ro.hardware.gralloc=minigbm",
+                            "ro.opengles.version=131072"}
+                self.assertEqual(set(props.split()), graphics if installed else set())

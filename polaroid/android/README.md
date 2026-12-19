@@ -342,3 +342,46 @@ vendor namespace, Android's EGL wrapper, gralloc, composer, SurfaceFlinger,
 GPU rendering or the physical panel. The running image build predates
 these modules. The Mesa build emitted upstream deprecation warnings,
 a multiview mask narrowing warning and used the compiler default TLS dialect.
+
+## Graphics services and shared buffer test
+
+With the private Mesa package present the product requests SurfaceFlinger,
+the minigbm AIDL allocator (version 3), native mapper 5 and DRM composer3
+(version 5). It also includes gralloc.minigbm for Mesa's CrOS metadata
+queries through libhardware. The product selects GLES 2.0 and leaves
+DRM card discovery to the composer. The default minigbm build uses
+the standard DRM dumb-buffer interface for both rockchip and vkms.
+Do not define DRV_ROCKCHIP here. The alternate backend expects private
+GEM create and map-offset ioctls absent in the Linux 7.3.9 driver.
+
+The board supplies file labels for the two service executables and
+the in-process libraries, covering both /vendor and /system/vendor.
+The platform already labels /vendor/lib/egl. No SELinux allow rules
+were added. The original bootstrap without the Mesa package remains
+available. Run check_product.py after restaging to check the expanded
+module list and properties.
+
+Use a new private MINI_OUT directory and the completed MESA_OUT above.
+The minigbm test library is built directly from the minigbm_core_files
+group in the same AOSP tree. It stays outside the product.
+
+```sh
+python3 -B polaroid/android/build_minigbm_probe.py "$AOSP" "$MESA_OUT" "$MINI_OUT"
+python3 -B polaroid/ram/bionic_smoke.py "$AOSP" "$GPU_BUILD/arch/arm/boot/zImage" \
+    --product "$PROD" --first-stage --display "$GPU_BUILD" --dma-heap \
+    --mesa "$MESA_PACKAGE" --minigbm "$MINI_OUT"
+GRAPHICS_PRODUCT="$PROD" GRAPHICS_POLICY="$POLICY_DIR" \
+    python3 -B -m unittest discover -s polaroid -p test_graphics.py
+```
+
+On a virtual Cortex-A7 with 512 MiB, the minigbm C core allocated a
+linear XRGB8888 buffer on VKMS. An independent DRM file descriptor
+imported it via PRIME. After closing the allocator and destroying its
+buffer object the test checked all 614400 pixels through the shared fd,
+confirmed the active framebuffer and flipped to a second CMA buffer.
+The guest also loaded the ARM Mesa client libraries. Host checks verified
+module availability, init service paths, VINTF fragment declarations
+and SELinux path matching. The virtual test uses a RAM harness with
+a custom linker namespace. AIDL calls, production policy, mapper
+metadata exchange, composer operation and SurfaceFlinger startup still
+need testing in the rebuilt system. Physical scanout remains unverified.
