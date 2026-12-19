@@ -1,0 +1,2 @@
+# The virtual card's 16-bit relative address changes at each boot.
+/sys/devices/platform/3f000000\.pcie/pci0000:00/0000:00:01\.0/mmc_host/mmc0/mmc0:[0-9a-f]{4}/block/mmcblk0/stat u:object_r:mid4x10_vm_disk_stat:s0

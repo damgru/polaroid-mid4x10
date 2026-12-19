@@ -1,0 +1,3 @@
+# The platform init.rc tunes the root disk queue at boot.
+type vendor_mid4x10_vm_discard, fs_type, sysfs_type;
+allow init vendor_mid4x10_vm_discard:file { open write };

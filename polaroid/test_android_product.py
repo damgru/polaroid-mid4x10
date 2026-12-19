@@ -69,6 +69,10 @@ class ProductTest(unittest.TestCase):
             ("a2dp.source", "avrcp.target", "gatt", "hid.host", "opp"))
         data = "\n".join(f"{key}='{value}'" for key, value in values.items())
         check(data, full=True)
+        vm_path = "device/polaroid/mid4x10/sepolicy/vm_system_ext"
+        with self.assertRaisesRegex(SystemExit, "SYSTEM_EXT_PRIVATE_SEPOLICY_DIRS"):
+            check(data.replace("SYSTEM_EXT_PRIVATE_SEPOLICY_DIRS=''",
+                               f"SYSTEM_EXT_PRIVATE_SEPOLICY_DIRS='{vm_path}'"), full=True)
         for dest, src in INSTALL.items():
             rule = f"{src}:{dest}"
             with self.subTest(dest=dest), self.assertRaises(SystemExit):

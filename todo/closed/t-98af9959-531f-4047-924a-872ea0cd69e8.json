@@ -1,0 +1,19 @@
+{
+  "tadu": 2,
+  "id": "t-98af9959-531f-4047-924a-872ea0cd69e8",
+  "title": "Label Android 17 virtual SD sysfs discard_max_bytes and storaged block stats under enforcing SELinux",
+  "state": "done",
+  "category": "general",
+  "type": "task",
+  "priority": "high",
+  "created": "2026-12-19",
+  "started": "2026-12-19",
+  "assignees": [
+    "agent:codex"
+  ],
+  "closed": "2026-12-19",
+  "result": "Label Android 17 virtual SD sysfs discard_max_bytes and storaged block stats under enforcing SELinux",
+  "evidence": [
+    "Both full product checks passed. Fresh Linux 7.3.9 ARMv7 guest accepted root queue setting, Health V5 service reached VINTF, storaged started without the prior denial. Second diagnostic boot with auditallow confirmed granted read of the exact virtual SD stat path. 189 tests passed."
+  ]
+}

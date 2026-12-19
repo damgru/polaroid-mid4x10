@@ -1,0 +1,4 @@
+# Upstream Linux lacks /proc/uid_io/stats. Android 17 storaged falls
+# back to the whole-card disk counters even when a Health HAL exists.
+type mid4x10_vm_disk_stat, fs_type, sysfs_type;
+allow storaged mid4x10_vm_disk_stat:file { open read getattr };

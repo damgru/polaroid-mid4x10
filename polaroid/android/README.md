@@ -1701,6 +1701,46 @@ python3 -B polaroid/check_network_boot.py "$CONSOLE"
 
 These checks do not test Internet access, physical Wi-Fi or Bluetooth.
 
+### VM storage policy and Health startup
+
+The VM uses the SDHCI controller at PCI 0000:00:01.0. Linux gives its card
+a new four-digit relative address on each reset. A fixed genfs path can
+work for one boot and fail on the next. The file contexts used by ueventd
+match this address and the exact attribute names. Use both VM policy
+directories with the userdebug VM product. The hardware product excludes
+them. The real removable slot uses a different controller and MMC alias.
+
+* Vendor policy allows init to open and write the root queue's
+  discard_max_bytes. The platform boot action requests 134217728.
+  It does not issue a discard or test the medium's discard capability.
+* System extension private policy grants storaged read-only access to
+  mmcblk0/stat. The domain is private to the platform. Android 17
+  storaged_t::init_health_service returns early when uid_monitor cannot
+  access /proc/uid_io/stats. The upstream guest kernel lacks that
+  Android-specific interface, so disk_stats_monitor selects the sysfs
+  fallback even with a declared Health service. This does not supply
+  per-UID I/O accounting.
+
+An enforcing ARMv7 diagnostic image used the AOSP Health V5 example
+binary, its init and VINTF fragments and vendor libraries, the compiled
+policy and updated file contexts. System extension policy and mapping
+digests were generated together. The root queue write succeeded and
+the Health process found IHealth/default in the device manifest.
+A second guest with an extra temporary auditallow for the existing read
+permission logged three granted reads from storaged, including the full
+card path and mid4x10_vm_disk_stat context. The audit rule stays outside
+the product. The VM reported no battery, as expected for this virtual
+board. SurfaceFlinger still aborted on the diagnostic image without Mesa.
+The physical fuel gauge, charging and real SD controller remain untested.
+
+Run both full product checks above. To check the label boundaries with
+the guest AOSP file contexts, set GRAPHICS_POLICY to the policy output
+directory and run the following from the fork root.
+
+```sh
+python3 -B -m unittest discover -s polaroid -p test_vm_storage.py
+```
+
 ### APEX bootstrap on the SD kernel
 
 On Linux 7.3 with CONFIG_BLK_DEV_WRITE_MOUNTED unset, holding a writable

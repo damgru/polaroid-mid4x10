@@ -31,4 +31,5 @@ ifneq ($(TARGET_BUILD_VARIANT),userdebug)
 $(error The MID4X10 VM product is for disposable userdebug guests only)
 endif
 BOARD_VENDOR_SEPOLICY_DIRS += device/polaroid/mid4x10/sepolicy/vm
+SYSTEM_EXT_PRIVATE_SEPOLICY_DIRS += device/polaroid/mid4x10/sepolicy/vm_system_ext
 endif
