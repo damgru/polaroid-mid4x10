@@ -1,0 +1,19 @@
+{
+  "tadu": 2,
+  "id": "t-6116b448-38ad-4273-9a91-d531836be190",
+  "title": "Preserve private QEMU Android data on framework observation timeout without treating a timeout as success",
+  "state": "done",
+  "category": "general",
+  "type": "task",
+  "priority": "high",
+  "created": "2026-12-19",
+  "started": "2026-12-19",
+  "assignees": [
+    "agent:codex"
+  ],
+  "closed": "2026-12-19",
+  "result": "Preserve private QEMU Android data on framework observation timeout without treating a timeout as success",
+  "evidence": [
+    "Three intentional QEMU timeouts remained failures and produced separate private snapshots. A journal-replayed disposable copy passed e2fsck -fn with 558 guest logcat lines. 186 tests passed."
+  ]
+}

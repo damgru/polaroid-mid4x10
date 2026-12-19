@@ -1721,7 +1721,32 @@ using a new path outside the repository. This runs on a private copy
 of the virtual card and exports only the 4 GiB guest data extent as a
 sparse file with mode 0600. Export follows normal QEMU exit, before
 the console checks, so a service failure reboot can still yield useful
-evidence. A timeout does not export a volume. Treat all output as private.
+evidence. A timeout does not write this file. Treat all output as private.
+
+For a separate crash snapshot add `--save-timeout-data "$INTERRUPTED_DATA"`.
+Use a different new path outside the repository. This exports data only
+after QEMU stops at the observation limit. The command still fails. The
+guest may have unwritten buffers or an ext4 journal requiring replay.
+Inspect only a disposable copy. The following commands assume a trusted
+local VM image and a new private directory on the host.
+
+```sh
+umask 077
+scratch=$(mktemp -d) || exit 1
+cp --sparse=always --reflink=auto -- "$INTERRUPTED_DATA" "$scratch/data.raw" &&
+    e2fsck -p "$scratch/data.raw"
+e2fsck -fn "$scratch/data.raw"
+```
+
+Check the final read-only result before using any files. This is diagnostic
+evidence only. Never reuse the interrupted image for a clean reboot test.
+In a deliberately interrupted 51-second diagnostic run, only the private
+timeout file was created (4 GiB logical size, mode 0600). A copy passed
+the read-only check after journal replay. It contained 558 lines of
+guest logcat output. That private build explicitly created /data/misc/logd
+with the AOSP logcatd.rc ownership, started logcatd before earlyBootEnded
+and used synchronous data writes. The runner does not enable logging or
+change mount flags in the supplied image.
 
 By default the input is `$PROD/system.img`. Use `--image FILE` to test
 a different local image with the same ramdisk init. Sparse input must

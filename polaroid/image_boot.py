@@ -117,26 +117,37 @@ def main():
     parser.add_argument("--metadata", action="store_true", help="add the dedicated 64 MiB external metadata volume")
     parser.add_argument("--image", type=Path, help="override PRODUCT/system.img")
     parser.add_argument("--save-data", type=Path, help="save private guest /data on QEMU exit, before checks")
+    parser.add_argument("--save-timeout-data", type=Path,
+                        help="separate private output for an unclean /data snapshot on timeout only")
     parser.add_argument("--timeout", type=int, default=180, help="maximum guest runtime in seconds")
     parser.set_defaults(data_mib=4096, full_ram=True)
     args = parser.parse_args()
     require(args.timeout > 0, "expected positive timeout")
+    paths = [path.resolve() for path in (args.log, args.save_data, args.save_timeout_data) if path]
+    require(len(paths) == len(set(paths)), "expected distinct VM output paths")
     with tempfile.TemporaryDirectory() as directory:
         tmp = Path(directory)
         raw = raw_system(args.image or args.product / "system.img", tmp)
         card, kernel, payload, cmdline = pack_card(args, tmp, raw, [])
-        inspect = None
-        if args.save_data:
+        inspect = interrupted = None
+        if args.save_data or args.save_timeout_data:
             # Trust only the original checked layout, never a guest-written partition table.
             layout = stock_layout(read_local(args.stock_layout, 4096))
 
-            def inspect(original, guest):
-                save_data(guest, args.save_data, layout.data, args.data_mib * MIB)
+            def export_to(destination):
+                def export(original, guest):
+                    save_data(guest, destination, layout.data, args.data_mib * MIB)
+                return export
+
+            if args.save_data:
+                inspect = export_to(args.save_data)
+            if args.save_timeout_data:
+                interrupted = export_to(args.save_timeout_data)
 
         with private_log(args.log) as capture:
             log = run_guest(kernel, payload, 1024, cmdline, system_disk=card, cpus=4, sd=True,
                             dtb=virtual_tree(tmp / "virt.dtb"), timeout=args.timeout, capture=capture,
-                            inspect_card=inspect)
+                            inspect_card=inspect, inspect_timeout=interrupted)
         if args.bootconfig:
             require(b"Load bootconfig:" in log, "kernel did not load SD bootconfig")
         if args.metadata:

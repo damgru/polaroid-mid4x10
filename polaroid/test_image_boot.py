@@ -1,11 +1,14 @@
 """Protect external boot input geometry, console privacy and milestone checks."""
+from contextlib import nullcontext
 from pathlib import Path
 import struct
+import subprocess
 import tempfile
 import unittest
-from unittest.mock import patch
+from unittest.mock import Mock, patch
 
 from check_metadata_boot import verify_pair
+from ram.smoke import run_guest
 from image_boot import STAGES, check_handoff, check_metadata, private_log, raw_system, save_data
 
 
@@ -43,6 +46,55 @@ class ImageBootTest(unittest.TestCase):
             with self.assertRaises(ValueError):
                 save_data(disk, tmp / "bad", 6, disk.stat().st_size)
             self.assertFalse((tmp / "bad").exists())
+
+    def test_timeout_exports_only_stopped_private_copy(self):
+        real_popen = subprocess.Popen
+        with tempfile.TemporaryDirectory() as directory:
+            disk = Path(directory) / "original.raw"
+            disk.write_bytes(b"fresh")
+            clean, interrupted = Mock(), Mock()
+            proc = Mock()
+            proc.communicate.side_effect = [subprocess.TimeoutExpired("guest", 1), (b"", None)]
+
+            def launch(argv, **kwargs):
+                if argv[0] != "qemu-system-arm":
+                    return real_popen(argv, **kwargs)
+                drive = argv[argv.index("-drive") + 1]
+                self.assertNotIn("snapshot=on", drive)
+                copy = Path(drive.split("file=")[1])
+                self.assertNotEqual(copy, disk)
+                copy.write_bytes(b"dirty")
+                return nullcontext(proc)
+
+            def inspect(original, guest):
+                proc.kill.assert_called_once()
+                self.assertEqual(proc.communicate.call_count, 2)
+                self.assertEqual(original.read_bytes(), b"fresh")
+                self.assertEqual(guest.read_bytes(), b"dirty")
+
+            interrupted.side_effect = inspect
+            with patch("ram.smoke.subprocess.Popen", side_effect=launch):
+                with self.assertRaisesRegex(SystemExit, "timed out"):
+                    run_guest("kernel", b"", 512, system_disk=disk, sd=True, timeout=1,
+                              inspect_card=clean, inspect_timeout=interrupted, capture=Mock())
+            clean.assert_not_called()
+            interrupted.assert_called_once()
+            self.assertFalse(interrupted.call_args.args[1].exists())
+
+            proc = Mock(returncode=0)
+            proc.communicate.return_value = (b"reboot\n", None)
+            interrupted.reset_mock()
+            with patch("ram.smoke.subprocess.Popen", side_effect=launch):
+                log = run_guest("kernel", b"", 512, system_disk=disk, sd=True,
+                                inspect_card=clean, inspect_timeout=interrupted)
+            self.assertEqual(log, b"reboot\n")
+            clean.assert_called_once()
+            interrupted.assert_not_called()
+            proc.kill.assert_not_called()
+
+    def test_timeout_inspection_requires_sd(self):
+        with self.assertRaisesRegex(ValueError, "requires SD"):
+            run_guest("kernel", b"", 512, inspect_timeout=Mock())
 
     def test_metadata_precedes_switch_root(self):
         log = (b"EXT4-fs (mmcblk0p4): mounted filesystem uuid r/w with ordered data mode.\n"

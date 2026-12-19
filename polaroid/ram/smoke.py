@@ -13,12 +13,13 @@ else:
 
 
 def run_guest(kernel, payload, memory, cmdline="rdinit=/init", *, system_disk=None, cpus=1, sd=False,
-              inspect_card=None, network=False, dtb=None, timeout=45, capture=None):
+              inspect_card=None, network=False, dtb=None, timeout=45, capture=None, inspect_timeout=None):
     with tempfile.TemporaryDirectory() as tmp:
         path = Path(tmp) / "initramfs.gz"
         path.write_bytes(payload)
         drives = []
-        if inspect_card and not sd:
+        copy_card = inspect_card is not None or inspect_timeout is not None
+        if copy_card and not sd:
             raise ValueError("Card inspection requires SD")
         if sd and system_disk is None:
             raise ValueError("Missing virtual SD card")
@@ -26,14 +27,14 @@ def run_guest(kernel, payload, memory, cmdline="rdinit=/init", *, system_disk=No
             if not system_disk.is_file() or system_disk.is_symlink():
                 raise ValueError("Expected a regular virtual system disk")
             backend = system_disk
-            if inspect_card:
+            if copy_card:
                 backend = Path(tmp) / "guest.raw"
                 subprocess.run(["cp", "--sparse=always", "--reflink=auto", "--",
                                 system_disk, backend], check=True)
             filename = str(backend.resolve()).replace(",", ",,")
             if sd:
                 # SDHCI requires a writable backend. Only a disposable copy may retain writes.
-                overlay = "" if inspect_card else "snapshot=on,"
+                overlay = "" if copy_card else "snapshot=on,"
                 drives = ["-drive", f"if=none,id=sys,format=raw,{overlay}file={filename}",
                           "-device", "sdhci-pci", "-device", "sd-card,drive=sys"]
             else:
@@ -54,6 +55,9 @@ def run_guest(kernel, payload, memory, cmdline="rdinit=/init", *, system_disk=No
             except subprocess.TimeoutExpired:
                 proc.kill()
                 log, _ = proc.communicate()
+                # QEMU has stopped. Never run clean-shutdown checks on this copy.
+                if inspect_timeout is not None:
+                    inspect_timeout(system_disk, backend)
                 if capture is not None:
                     raise SystemExit("Guest observation timed out, see private console log")
                 raise SystemExit(f"guest failed to restart: {log[-1024:]!r}")
