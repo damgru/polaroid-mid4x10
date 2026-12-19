@@ -1,0 +1,19 @@
+# ARM32 userspace build. The RK3126 loader uses a separate legacy image flow.
+TARGET_ARCH := arm
+TARGET_ARCH_VARIANT := armv7-a-neon
+TARGET_CPU_VARIANT := cortex-a7
+TARGET_CPU_ABI := armeabi-v7a
+TARGET_CPU_ABI2 := armeabi
+TARGET_NO_BOOTLOADER := true
+TARGET_NO_KERNEL := true
+TARGET_NO_RECOVERY := true
+
+# Stock has one 2 GiB system partition and no separate vendor or super.
+TARGET_USERIMAGES_USE_EXT4 := true
+BOARD_SYSTEMIMAGE_FILE_SYSTEM_TYPE := ext4
+BOARD_SYSTEMIMAGE_PARTITION_SIZE := 2147483648
+BOARD_EXT4_SHARE_DUP_BLOCKS := true
+TARGET_COPY_OUT_VENDOR := system/vendor
+TARGET_COPY_OUT_PRODUCT := system/product
+TARGET_COPY_OUT_SYSTEM_EXT := system/system_ext
+TARGET_SCREEN_DENSITY := 160

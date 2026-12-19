@@ -1,0 +1,14 @@
+{
+  "tadu": 2,
+  "id": "t-bd6735d0-9499-4a7c-a3cf-492acb48cd85",
+  "title": "Build Android 17 ARM32 userspace from AOSP for the Polaroid port",
+  "state": "in_progress",
+  "category": "general",
+  "type": "task",
+  "priority": "high",
+  "created": "2026-12-19",
+  "started": "2026-12-19",
+  "assignees": [
+    "agent:codex"
+  ]
+}

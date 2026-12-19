@@ -44,7 +44,7 @@ Verify each rail before touching regulators. Samsung MAG4FA eMMC has unreliable 
 
 ## Android target decision
 
-Target Android 17, tag android-17.0.0_r1. The source manifest and
+Target [Android 17 userspace](android/README.md), tag android-17.0.0_r1. The source manifest and
 build/make tree were checked, including the aosp_arm product. Start with
 an ARM32 build to validate the toolchain. A separate board product, kernel
 and HALs are still required. Stock Android 5.1.1 remains installed.
@@ -105,8 +105,8 @@ It does not include an ADB daemon.
 
 ## Gates to first boot
 
-1. Finish data recovery. Establish a verified RAM-only loader path and a
-   rollback plan before device experiments. If unavailable, stop at host
+1. Preserve the running system. Fastboot reports a locked device.
+   Establish a verified restore path before any destructive operation. If unavailable, stop at host
    tests. Preserve boot, recovery and partition table. The vendor
    header ID and padding have been reproduced offline.
 2. First Linux proof: stock kernel and RSCE, tiny static ARM initramfs,

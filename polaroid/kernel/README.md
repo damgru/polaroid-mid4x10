@@ -56,9 +56,13 @@ does not execute U-Boot or the physical DTB. No device write is performed.
 
 ## Before hardware tests
 
-The U-Boot backup contains fastboot messages. This does not establish
-whether this loader accepts a temporary boot or uses the embedded DTB.
-Verify the supported command and recovery path before trying it. A USB
+On the physical tablet, the fastboot reboot argument selected USB
+2207:0006 with the Android Fastboot interface. The loader reported
+`unlocked: no` and `secure: yes`. A normal Fastboot reboot returned to
+2207:0011 and the original Android 5.1.1 build with sys.boot_completed=1.
+No probe was sent. The related loader code requires an unlocked device
+for temporary boot. The installed loader's handling of a replacement
+DTB is still unknown. A USB
 console failure may leave no output. Keep the stock firmware and a
 verified rollback route available. The private image is not an installer.
 
@@ -68,8 +72,8 @@ A related [Rockchip fastboot handler](https://github.com/rockchip-linux/u-boot/b
 checks the unlocked state and dispatches a downloaded Android boot image
 to bootrk. Its [RAM loader](https://github.com/rockchip-linux/u-boot/blob/1ab854d6bb36a46c10ef93f36a8040145faceb25/common/cmd_bootrk.c)
 looks for the FDT in the second section. This source is newer than the
-tablet's December 2015 U-Boot. Neither the command nor the lock state has
-been confirmed on the tablet. Do not unlock, erase or flash to test this.
+tablet's December 2015 U-Boot. Only mode selection, lock queries and reboot have
+been verified on hardware. Do not unlock, erase or flash to test this.
 
 Before a RAM boot, use the physical Linux USB port path of the stock
 2207:0011 device, for example:
@@ -98,7 +102,7 @@ uses [distinct reboot flags](https://github.com/rockchip-linux/kernel/blob/6c04d
 In that tree the bootloader and loader arguments mean RockUSB. The
 fastboot argument selects a separate mode if the matching code is enabled
 in [U-Boot](https://github.com/rockchip-linux/u-boot/blob/1ab854d6bb36a46c10ef93f36a8040145faceb25/board/rockchip/common/rkboot/fastboot.c#L125-L144).
-These are candidate interfaces, not proof of the compiled vendor options.
+The fastboot argument was verified on the running stock tablet.
 The private resource partition, boot and recovery all contain the same
 vendor DTB. Falling back to the resource partition would select the wrong
 tree for mainline. Keep block support compiled out during this check.
