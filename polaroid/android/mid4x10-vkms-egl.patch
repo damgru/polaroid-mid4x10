@@ -1,10 +1,23 @@
 --- a/src/egl/drivers/dri2/platform_android.c
 +++ b/src/egl/drivers/dri2/platform_android.c
-@@ -1034 +1034,2 @@
+@@ -40,0 +41 @@
++#include <unistd.h>
+@@ -1034 +1035,2 @@
 -      if (strcmp(dri2_dpy->driver_name, "vgem") == 0 ||
 +      if (strcmp(dri2_dpy->driver_name, "vkms") == 0 ||
 +          strcmp(dri2_dpy->driver_name, "vgem") == 0 ||
-@@ -1191,0 +1193,20 @@
+@@ -1188,0 +1191,10 @@
++   /* VM init uses primary AID_GRAPHICS for SurfaceFlinger (AID_SYSTEM)
++    * and bootanim (AID_GRAPHICS). Standalone probes run as root. A
++    * shared system UID alone does not identify a display process.
++    */
++   const uid_t uid = geteuid();
++   const bool vkms_display = uid == 0 ||
++      (getegid() == 1003 && (uid == 1000 || uid == 1003));
++   if (disp->Options.ForceSoftware && !vkms_display)
++      force_pure_swrast = true;
++
+@@ -1191,0 +1204,20 @@
 +   /* The VM has only a VKMS primary node, absent from EGL render devices. */
 +   bool vkms = false;
 +   if (!device_opened && disp->Options.ForceSoftware && !force_pure_swrast) {
@@ -25,6 +38,6 @@
 +      }
 +   }
 +
-@@ -1215 +1236 @@
+@@ -1215 +1247 @@
 -   if (!dri2_dpy->pure_swrast && !dri2_setup_device(disp, false)) {
 +   if (!dri2_dpy->pure_swrast && !dri2_setup_device(disp, vkms)) {

@@ -690,7 +690,7 @@ exercise Android window surfaces, physical Mali rendering or the LCD.
 ### Direct EGLImage import on VKMS
 
 The Android EGL device list skips DRM devices without a render node.
-VKMS only has a primary node. Pure Softpipe can draw a pbuffer but the
+Stock VKMS only has a primary node. Pure Softpipe can draw a pbuffer but the
 unmodified guest failed the EGL_EXT_image_dma_buf_import check. For
 `--vm-softpipe`, build_mesa.py checks the Android EGL source digest and
 applies mid4x10-vkms-egl.patch to a private copy under the output directory.
@@ -698,6 +698,18 @@ Keep the VM libraries separate from the tablet package. After normal
 device selection fails in software mode, this build checks the kernel
 driver name on /dev/dri/card0 and uses kms_swrast for VKMS. It reports
 a software EGL device. The explicit pure software setting still wins.
+
+In forced software mode, only root probes and the VM display service
+credentials (effective UID 1000 or 1003 with primary GID 1003) try KMS.
+The service credentials come from surfaceflinger.rc and bootanim.rc.
+This selects a backend. Kernel permissions and SELinux still control access.
+An ARM inotify test saw card0 opens for both services and none for
+1000:1000, 10064:10064 or 10064:1003. The old library opened card0 for
+1000:1000 when the isolated test allowed access. All five identities drew
+a GLES pbuffer with the updated library. Pure swrast still lacks the
+DMA-BUF import extension. In a separate VM, renderD128 accepted PRIME
+imports but denied CREATE_DUMB, MAP_DUMB and DESTROY_DUMB. These results
+do not establish that application windows reach the display.
 
 Repeat the Bionic command above with `--import-frame --atomic`. It
 imports the minigbm RGBA buffer via EGL_LINUX_DMA_BUF_EXT, binds the

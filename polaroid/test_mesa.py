@@ -41,6 +41,13 @@ class MesaTest(unittest.TestCase):
             self.assertIn(b'strcmp(version->name, "vkms") == 0', patched)
             self.assertIn(b'dri2_setup_device(disp, vkms)', patched)
             self.assertIn(b'!drmIsMaster(fd) || drmDropMaster(fd) == 0', patched)
+            gate = patched.index(b'if (disp->Options.ForceSoftware && !vkms_display)')
+            self.assertIn(b'getegid() == 1003 && (uid == 1000 || uid == 1003)', patched[:gate])
+            skip = patched.index(b'force_pure_swrast = true;', gate)
+            normal = patched.index(b'device_opened = droid_open_device(', skip)
+            fallback = patched.index(b'loader_open_device("/dev/dri/card0")', normal)
+            self.assertIn(b'if (!force_pure_swrast)', patched[skip:normal])
+            self.assertIn(b'&& !force_pure_swrast)', patched[normal:fallback])
             self.assertNotEqual(patched, before)
 
     @unittest.skipUnless(os.getenv("MESA_AOSP"), "requires pristine Android 17 minigbm source")

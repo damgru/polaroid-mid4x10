@@ -15,7 +15,7 @@ def mesa_source(aosp, out, *, vm_softpipe):
     source = aosp / "external/mesa3d"
     if not vm_softpipe:
         return source
-    # VKMS has no render node. Keep this primary-node fallback out of tablet EGL.
+    # VKMS dumb buffers require the primary node. Keep this primary-node fallback out of tablet EGL.
     target = Path("src/egl/drivers/dri2/platform_android.c")
     digest = "192fa5b5c245b92834f0643b26d343a9c41795c0b296ce32e81d4baa3d7a6bee"
     if hashlib.sha256((source / target).read_bytes()).hexdigest() != digest:
