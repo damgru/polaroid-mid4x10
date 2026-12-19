@@ -85,6 +85,7 @@ def main():
     parser.add_argument("--radio-gpio", action="store_true", help="test simulated AXP192 outputs")
     parser.add_argument("--sensors", type=Path, help="QEMU only: STK8312 AIDL service probe directory")
     parser.add_argument("--input", type=Path, help="QEMU only: SD input build with simulated ADC and STK8312")
+    parser.add_argument("--health", type=Path, help="AOSP Health AIDL V5 test directory for --power")
     parser.add_argument("--power", action="store_true", help="test simulated AXP192 supplies with --input")
     parser.add_argument("--touch", type=Path, help="QEMU only: verified private Silead table")
     parser.add_argument("--display", type=Path, help="QEMU only: VKMS with Polaroid display build")
@@ -140,11 +141,16 @@ def main():
         if not args.input:
             parser.error("--power requires --input")
         sources.append("-DPOWER_TEST")
+    if args.health:
+        if not args.power or args.sensors or args.mesa or args.network or args.audio:
+            parser.error("--health requires --power in a dedicated guest")
+        probe = args.health / "libmid4x10_health_probe.so"
+        sources.extend(["-DHEALTH_TEST", probe])
     if args.sensors:
         if not args.input or args.mesa or args.network or args.audio:
             parser.error("--sensors requires --input in a dedicated guest")
-        sensor = args.sensors / "libmid4x10_sensor_probe.so"
-        sources.extend(["-DSENSOR_TEST", sensor])
+        probe = args.sensors / "libmid4x10_sensor_probe.so"
+        sources.extend(["-DSENSOR_TEST", probe])
     if args.input or args.radio or args.display or args.mesa or args.video or args.audio or args.network:
         if not args.product:
             parser.error("module tests require --product")
@@ -287,10 +293,10 @@ def main():
             modules = [] if args.dma_heap else [drm / "drm_shmem_helper.ko"]
             for module in [*modules, drm / "vkms/vkms.ko"]:
                 extra.append((module.name, 0o100400, module.read_bytes()))
-        if args.sensors:
+        if args.sensors or args.health:
             from mesa_files import dependencies, system_libraries
-            extra.append(("system/lib/" + sensor.name, 0o100755, sensor.read_bytes()))
-            extra.extend(system_libraries(args.product, dependencies(sensor), {"libc.so", "libdl.so"}))
+            extra.append(("system/lib/" + probe.name, 0o100755, probe.read_bytes()))
+            extra.extend(system_libraries(args.product, dependencies(probe), {"libc.so", "libdl.so"}))
         if args.input:
             if args.power:
                 for name in ("mid4x10_power.ko", "mid4x10_power_test.ko"):
@@ -349,6 +355,8 @@ def main():
             check_rotation(args.aosp, log)
             markers.extend([b"Sensor AIDL V3 FMQ verified at 20 ms", b"Sensor AIDL V3 FMQ verified at 40 ms"])
         if args.input:
+            if args.health:
+                markers.append(b"Health AIDL V5 remote battery and charger transitions verified")
             if args.power:
                 markers.append(b"AXP192 read-only power_supply verified")
             markers.extend([b"ADC evdev keys and error release verified",

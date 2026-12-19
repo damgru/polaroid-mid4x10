@@ -36,6 +36,11 @@ void _start(void)
     if (!input_ready())
         _exit(10);
 #endif
+#ifdef HEALTH_TEST
+    extern int health_ready(void);
+    if (!health_ready())
+        _exit(12);
+#endif
 #ifdef SENSOR_TEST
     extern int sensor_ready(void);
     if (!sensor_ready())

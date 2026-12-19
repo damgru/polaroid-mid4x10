@@ -1,30 +1,20 @@
 // QEMU-only Binder context. The client owns both FMQs in a separate process.
 #include <aidl/android/hardware/sensors/BnSensorsCallback.h>
 #include <aidl/android/hardware/sensors/ISensors.h>
-#include <android/binder_libbinder.h>
-#include <binder/Binder.h>
-#include <binder/IPCThreadState.h>
-#include <binder/Parcel.h>
-#include <binder/ProcessState.h>
 #include <fmq/AidlMessageQueue.h>
-#include <fakeservicemanager/FakeServiceManager.h>
 #include <cmath>
-#include <grp.h>
-#include <signal.h>
 #include <sys/mman.h>
 #include <sys/stat.h>
-#include <sys/wait.h>
-#include <unistd.h>
 
 using namespace aidl::android::hardware::sensors;
 using aidl::android::hardware::common::fmq::SynchronizedReadWrite;
-using android::IPCThreadState;
-using android::ProcessState;
 namespace mid4x10 { std::shared_ptr<ISensors> makeSensors(); }
 
 #define REQUIRE(test) do { if (!(test)) { \
     dprintf(1, "Sensor failure %d: %s\n", __LINE__, #test); return false; \
 } } while (0)
+
+#include "hal_guest.h"
 
 struct Callback final : BnSensorsCallback {
     ndk::ScopedAStatus onDynamicSensorsConnected(const std::vector<SensorInfo>&) override {
@@ -50,19 +40,6 @@ static auto descriptor(int count) {
         fcntl(fd, F_ADD_SEALS, F_SEAL_GROW | F_SEAL_SHRINK)) _exit(12);
     return desc;
 }
-
-// Binder handle zero is reserved for discovery. Send queue FDs only to
-// the normal service object returned by this isolated guest registry.
-class Registry final : public android::BBinder {
-    android::sp<android::IBinder> service;
-  public:
-    explicit Registry(android::sp<android::IBinder> target) : service(std::move(target)) {}
-    android::status_t onTransact(uint32_t code, const android::Parcel&, android::Parcel* reply,
-                                 uint32_t) override {
-        if (code != FIRST_CALL_TRANSACTION || !reply) return android::UNKNOWN_TRANSACTION;
-        return reply->writeStrongBinder(service);
-    }
-};
 
 static int64_t nowMs() {
     timespec ts{};
@@ -140,12 +117,7 @@ static bool stress(const std::shared_ptr<ISensors>& hal, int h, const std::share
 }
 
 static bool test() {
-    auto registry = ProcessState::self()->getContextObject(nullptr);
-    android::Parcel request, reply;
-    REQUIRE(registry && registry->transact(android::IBinder::FIRST_CALL_TRANSACTION, request, &reply) == android::OK);
-    auto remote = reply.readStrongBinder();
-    REQUIRE(remote && remote->remoteBinder());
-    auto hal = ISensors::fromBinder(ndk::SpAIBinder(AIBinder_fromPlatformBinder(remote)));
+    auto hal = remoteHal<ISensors>();
     int version = 0;
     REQUIRE(hal && hal->isRemote() && hal->getInterfaceVersion(&version).isOk() && version == 3);
     std::vector<SensorInfo> list;
@@ -229,36 +201,5 @@ extern "C" int sensor_ready() {
         auto path = std::string("/sys/bus/iio/devices/iio:device0/") + attr;
         REQUIRE(!chown(path.c_str(), 1000, 1000) && !chmod(path.c_str(), 0600));
     }
-    REQUIRE(!symlink("/dev/binderfs/binder", "/dev/binder"));
-    int ready[2];
-    REQUIRE(pipe(ready) == 0);
-    pid_t pid = fork();
-    REQUIRE(pid >= 0);
-    // libbinder occasionally looks up binder_stats_consumer. This minimal
-    // guest never starts the property service or sets servicemanager.ready.
-    // Use AOSP's local test registry for incidental service lookups only.
-    // The tested HAL is still remote and reached via the kernel context object.
-    android::setDefaultServiceManager(android::sp<android::FakeServiceManager>::make());
-    REQUIRE(!android::defaultServiceManager()->checkService(android::String16("binder_stats_consumer")));
-    if (!pid) {
-        close(ready[0]);
-        auto hal = mid4x10::makeSensors();
-        auto binder = AIBinder_toPlatformBinder(hal->asBinder().get());
-        auto ipc = IPCThreadState::self();
-        auto registry = android::sp<Registry>::make(binder);
-        ipc->setTheContextObject(registry);
-        if (!ProcessState::self()->becomeContextManager() ||
-            setgroups(0, nullptr) || setgid(1000) || setuid(1000) || getuid() != 1000 || write(ready[1], "1", 1) != 1) _exit(2);
-        close(ready[1]);
-        ipc->joinThreadPool();
-        _exit(3);
-    }
-    close(ready[1]);
-    char signal;
-    bool ok = read(ready[0], &signal, 1) == 1 && test();
-    close(ready[0]);
-    kill(pid, SIGKILL);
-    int status;
-    REQUIRE(waitpid(pid, &status, 0) == pid && WIFSIGNALED(status) && WTERMSIG(status) == SIGKILL);
-    return ok;
+    return serve(mid4x10::makeSensors, test);
 }

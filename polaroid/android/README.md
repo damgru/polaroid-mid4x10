@@ -766,3 +766,47 @@ The sensor test does not run Android's service manager, ueventd, enforcing
 sensor domain or a foreground activity. Verify actual IIO sysfs paths,
 permissions, FMQ allocation, service registration and wake on hardware.
 The standalone test does not establish a successful Soong system image.
+
+### AOSP Health AIDL V5 on ARM32
+
+The product selects android.hardware.health-service.example. Its default
+implementation reads Linux power_supply through BatteryMonitor. Use the
+[SD input build and AXP192 test modules](../kernel/README.md#axp192-battery-and-input-monitor)
+and a separate output directory. The Android 17 product build must have
+generated the Health V5 NDK sources, host hidl-gen, Binder, libhidlbase
+and platform runtime libraries. MESA_BUILD provides the ARM sysroot.
+
+~~~sh
+python3 -B polaroid/android/build_health_probe.py "$AOSP" "$MESA_BUILD" "$PROD" "$HEALTH_OUT"
+python3 -B polaroid/ram/bionic_smoke.py "$AOSP" "$INPUT_BUILD/arch/arm/boot/zImage" \
+    --product "$PROD" --first-stage --input "$INPUT_BUILD" --power --health "$HEALTH_OUT"
+~~~
+
+The guest uses the AOSP Health class, InitHealthdConfig, BatteryMonitor,
+generated parcels and Binder interface. Health and Sensors share the
+isolated Binder harness and run on separate boots. The harness applies
+the Binder modes from Android 17 init.rc and drops supplementary groups
+and switches to UID/GID 1000 before constructing the service. Only the
+test client changes simulated registers. The service discovers supplies
+via sysfs. The client checks the remote interface version, reads whole
+HealthInfo parcels and queries current and capacity individually.
+
+| Simulated input | Result from Health |
+| --- | --- |
+| Charging with AC and USB online | 4127 mV, +434000 µA, estimated 97% |
+| Discharge with both offline | 3696 mV, −511500 µA, estimated 16% |
+| Transient voltage read error | 0 mV, previous level retained |
+| AC present but unusable, USB online | Not charging, 97% |
+| Battery removed | Absent, 0%, previous level cleared |
+| Reinserted with ADC disabled | Present, 0%, current unavailable |
+
+Two cycles exercise error recovery. A separate observer receives four
+oneway IHealthInfoCallback notifications across registration, explicit
+update calls, unregistration and registration again. The test checks
+that a duplicate unregistration returns EX_ILLEGAL_ARGUMENT.
+
+The test does not start the production HealthLoop, system service manager
+or Java BatteryService. Verify automatic uevent delivery, suspend alarms,
+SELinux access and real gauge calibration on the tablet. Missing ADC data
+after removal can appear as 0% even with the battery present. Verify ADC
+availability before relying on Android low-battery shutdown.
