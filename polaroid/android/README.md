@@ -1982,7 +1982,24 @@ system/vold/IdleMaint.cpp, addFromFstab skips these entries before
 FITRIM and other maintenance using that helper. The VM audit checks
 the installed file and rejects higher-priority ODM or vendor copies.
 This diagnostic guest cannot establish real discard or maintenance
-behavior. Measure the effect on startup separately from configuration.
+behavior. Add `--vm-timings` to check_framework_boot.py for a complete
+first-boot batch followed by LockSettings, DeviceIdleController and
+phase 480 on the same system_server main thread. The checker rejects
+logged vold trim starts or completions on either VM volume in the batch.
+Also check the installed fstab since logcat may lose records.
+
+| Observed guest time (ms) | Default trim | VM notrim |
+| --- | ---: | ---: |
+| UpdatePackagesIfNeeded (97 packages) | 327894 | 385172 |
+| StartLockSettingsService | 256132 | 5814 |
+| StartDeviceIdleController | 100493 | 760 |
+| OnBootPhase_480 | 1928 | 1033 |
+
+In the first run vold reported 558968 ms for 4119171072 bytes on /data.
+In the second, no trim was logged through phase 480 and the sparse card
+still occupied about 1.4 GiB. These are individual runs under varying
+build load with different audio probes. They do not predict tablet
+performance or guarantee boot completion.
 
 The VM variant requests AOSP's software reference KeyMint and Gatekeeper
 APEXes only in its debug list. It labels the Gatekeeper shared-secret

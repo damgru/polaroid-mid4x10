@@ -73,3 +73,13 @@ class FrameworkBootTest(unittest.TestCase):
                         whole.replace(second, second[:-6] + b"\n"), whole.replace(second, b"") + second):
             with self.assertRaises(ValueError):
                 check_framework_boot(CONSOLE, invalid, complete_batch=True)
+
+        later = b"".join(main + b"V SystemServerTiming: " + name + b" took to complete: 21ms\n"
+                         for name in (b"StartLockSettingsService", b"StartDeviceIdleController", b"OnBootPhase_480"))
+        self.assertEqual(check_framework_boot(CONSOLE, whole + later, vm_timings=True),
+                         (2, 1, 42, 21, 21, 21))
+        for bad in (b"", later.replace(b"680 ", b"681 "), later.replace(b"OnBootPhase_480", b"Other"),
+                    b"vold    : Starting trim of /metadata\n" + later,
+                    later + b"vold    : Trimmed 40 bytes on /data in 37ms\n"):
+            with self.assertRaises(ValueError):
+                check_framework_boot(CONSOLE, whole + bad, vm_timings=True)

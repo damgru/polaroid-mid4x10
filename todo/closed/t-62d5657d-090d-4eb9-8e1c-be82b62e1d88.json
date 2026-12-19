@@ -1,0 +1,19 @@
+{
+  "tadu": 2,
+  "id": "t-62d5657d-090d-4eb9-8e1c-be82b62e1d88",
+  "title": "Measure Android framework startup after disabling trim on the virtual SD card",
+  "state": "done",
+  "category": "general",
+  "type": "task",
+  "priority": "high",
+  "created": "2026-12-19",
+  "started": "2026-12-19",
+  "assignees": [
+    "agent:codex"
+  ],
+  "closed": "2026-12-19",
+  "result": "Measure Android framework startup after disabling trim on the virtual SD card",
+  "evidence": [
+    "Verified VM timings through phase 480 on an ARM first boot with 97 packages, 5814 and 760 ms for LockSettings and DeviceIdleController and no logged data or metadata trim. Negative unit cases reject both volumes."
+  ]
+}
