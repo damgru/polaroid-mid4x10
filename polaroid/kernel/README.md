@@ -644,6 +644,25 @@ and wlan1. The isolated DHCP transaction still uses eth0. It proves
 neither Wi-Fi association nor operation of the tablet's SDIO chip.
 Omit --wifi-hwsim and its path for the board kernel.
 
+For a separate diskless link test, point OUT at the Soong output root
+containing soong/ and target/. Use the same Android 17 ARMv7 product
+and VM kernel as above. The test needs GNU make, GNU sed and the AOSP
+Clang toolchain. Build paths must be free of whitespace.
+
+```sh
+python3 polaroid/ram/wifi_link.py "$AOSP" "$OUT" "$PROD" "$VM_BUILD"
+```
+
+This compiles a standalone nl80211 version of AOSP wpa_supplicant
+in a temporary source copy, without the Android vendor proxy, roaming
+or TLS. It runs two instances on Bionic in a guest without a host NIC.
+wlan0 serves an open test network at 2412 MHz and wlan1 associates.
+The probe checks the peer MAC, receiving interface and matching payload
+in each direction using experimental EtherType 0x88b5. The host checks
+both supplicant events and a matching request and reply across distinct
+interfaces. The test configuration stays outside the Android product.
+It does not cover the AIDL supplicant, encryption, DHCP or Internet access.
+
 ```sh
 polaroid/kernel/build-sd.sh --network "$MMU_SRC" "$NET_BUILD"
 python3 -B polaroid/ram/bionic_smoke.py "$AOSP" "$NET_BUILD/arch/arm/boot/zImage" \

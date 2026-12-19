@@ -4,12 +4,27 @@ import subprocess
 import unittest
 from xml.etree import ElementTree
 
+from ram.wifi_link import check_link
+
 
 BOARD = Path(__file__).parent / "android/mid4x10"
 PRODUCT = os.getenv("NETWORK_PRODUCT")
 
 
 class WifiStationTest(unittest.TestCase):
+    def test_bidirectional_link(self):
+        log = (b"wlan0: AP-ENABLED\nwlan0: AP-STA-CONNECTED\nwlan1: CTRL-EVENT-CONNECTED\n"
+               b"RX verified station-to-access-point-8 via 3\n"
+               b"RX verified access-point-to-station-8 via 4\n"
+               b"PASS hwsim\nAndroid child exited cleanly\n")
+        check_link(log)
+        for missing in log.splitlines():
+            with self.assertRaises(ValueError):
+                check_link(log.replace(missing, b""))
+        for bad in (log.replace(b"via 3", b"via 4"), log.replace(b"point-8", b"point-7")):
+            with self.assertRaises(ValueError):
+                check_link(bad)
+
     def test_station_files(self):
         output = subprocess.check_output(
             ["make", "--no-print-directory", "-s", "-f", "-"], cwd=BOARD, text=True,
