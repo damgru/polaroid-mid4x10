@@ -1,0 +1,107 @@
+#!/usr/bin/env python3
+"""Observe the unmodified system.img handoff on a disposable QEMU SD snapshot."""
+import argparse
+import os
+from pathlib import Path
+import struct
+import subprocess
+import tempfile
+
+from check_space import expanded_size
+from check_stock import require
+from ram.smoke import run_guest
+from sd_boot import pack_card, verify_full_ram, virtual_tree
+
+
+def raw_system(image, tmp):
+    size = expanded_size(image)
+    require(size <= 2 << 30, "image exceeds the Polaroid system slot")
+    raw = image
+    with image.open("rb") as source:
+        magic, _, _, _, _, block, blocks, chunks, _ = struct.unpack("<I4H4I", source.read(28))
+        if magic == 0xed26ff3a:
+            # Check input and output bounds before passing a local build to AOSP libsparse.
+            length = image.stat().st_size
+            require(chunks <= blocks + 1, "unexpected sparse chunk count")
+            for _ in range(chunks):
+                header = source.read(12)
+                require(len(header) == 12, "short sparse chunk header")
+                kind, _, count, total = struct.unpack("<HHII", header)
+                require(count <= blocks, "sparse chunk exceeds system extent")
+                data = {0xcac1: count * block, 0xcac2: 4, 0xcac3: 0, 0xcac4: 4}.get(kind)
+                require(data is not None and total == 12 + data and (count == 0) == (kind == 0xcac4),
+                        "invalid sparse chunk")
+                require(source.seek(data, 1) <= length, "short sparse payload")
+                blocks -= count
+            require(not blocks and source.tell() == length, "inconsistent sparse length")
+            raw = tmp / "expanded.raw"
+            with raw.open("xb"):
+                pass
+            subprocess.run(["simg2img", image.resolve(), raw], check=True)
+            require(raw.stat().st_size == size, "unexpected simg2img output size")
+    with raw.open("rb") as source:
+        source.seek(1024 + 56)
+        require(source.read(2) == b"\x53\xef", "expected an ext4 system image")
+    subprocess.run(["e2fsck", "-fn", raw.resolve()], check=True, stdout=subprocess.PIPE,
+                   stderr=subprocess.STDOUT)
+    print(f"Checked {size} bytes of ext4 system with e2fsck")
+    return raw
+
+
+STAGES = (
+    b"init first stage started!",
+    b"found via partition UUID",
+    b"EXT4-fs (mmcblk0p2): mounted filesystem ",
+    b"__mount(source=/dev/block/by-name/system,target=/system,type=ext4)=0: Success",
+    b"Switching root to '/system'",
+    b"Loading SELinux policy",
+    b"policy capability functionfs_seclabel=1",
+    b"init second stage started!",
+    b"ueventd: ueventd started!",
+)
+
+
+def check_handoff(log):
+    verify_full_ram(log)
+    require(b"smp: Brought up 1 node, 4 CPUs" in log, "missing secondary CPUs")
+    pos = 0
+    for stage in STAGES:
+        start = log.find(stage, pos)
+        require(start >= 0, f"missing stage: {stage.decode()}")
+        pos = start + len(stage)
+        if stage.startswith(b"EXT4-fs"):
+            require(b" ro " in log[pos:].split(b"\n", 1)[0], "system was not read-only")
+    for error in (b"Kernel panic", b"InitFatalReboot", b"First stage mount skipped",
+                  b"permissive=1", b"avc: denied", b"avc:  denied", b"CANNOT LINK EXECUTABLE",
+                  b"received SIGSEGV", b"received SIGABRT"):
+        require(error not in log, f"guest error: {error.decode()}")
+
+
+def private_log(path):
+    require(not path.resolve().is_relative_to(Path(__file__).resolve().parents[1]),
+            "keep the VM console outside the repository")
+    return os.fdopen(os.open(path, os.O_CREAT | os.O_EXCL | os.O_RDWR, 0o600), "w+b")
+
+
+def main():
+    parser = argparse.ArgumentParser(description=__doc__)
+    for name in ("build", "product", "stock_dtb", "boot", "recovery", "stock_layout", "log"):
+        parser.add_argument(name, type=Path)
+    parser.add_argument("--image", type=Path, help="override PRODUCT/system.img")
+    parser.add_argument("--timeout", type=int, default=180, help="maximum guest runtime in seconds")
+    parser.set_defaults(data_mib=4096, quota=True, full_ram=True)
+    args = parser.parse_args()
+    require(args.timeout > 0, "expected positive timeout")
+    with tempfile.TemporaryDirectory() as directory:
+        tmp = Path(directory)
+        raw = raw_system(args.image or args.product / "system.img", tmp)
+        card, kernel, payload, cmdline = pack_card(args, tmp, raw, [])
+        with private_log(args.log) as capture:
+            log = run_guest(kernel, payload, 1024, cmdline, system_disk=card, cpus=4, sd=True,
+                            dtb=virtual_tree(tmp / "virt.dtb"), timeout=args.timeout, capture=capture)
+        check_handoff(log)
+        print("Read-only SD handoff reached second-stage init and ueventd. Framework boot is unverified.")
+
+
+if __name__ == "__main__":
+    main()

@@ -130,24 +130,12 @@ def board_tree(source, path, boot_uuid, *, full_stock=None):
     return path.read_bytes(), cmdline
 
 
-def boot(args, tmp):
+def pack_card(args, tmp, system, modules):
     stock = read_local(args.stock_dtb, BOOT)
     check_board(stock)
     original = reproduce(read_local(args.boot, BOOT), BOOT, stock)
     require(original == reproduce(read_local(args.recovery, RECOVERY), RECOVERY, stock),
             "stock kernel or resources differ")
-    require(not args.apex_mounts or args.art, "--apex-mounts needs --art")
-    require(not args.quota or args.fuse, "--quota needs --fuse")
-    require(not args.sensor_stream or args.sensor_hal, "--sensor-stream needs --sensor-hal")
-    require(not args.vendor_reload or args.radio_firmware, "--vendor-reload needs --radio-firmware")
-    modules = system_disk.input_modules(args.build, stream=args.sensor_stream, touch=args.touch,
-                                        radio=args.radio_firmware, check_radio=bool(args.radio_firmware))
-    system = system_disk.make_disk(tmp, args.product, args.policy, args.aosp, sd=True, zram=True,
-                                   usb=args.usb, art=args.art, apex_mounts=args.apex_mounts,
-                                   fuse=args.fuse, quota=args.quota,
-                                   services=args.servicemanager, sensors=args.sensor_hal,
-                                   stream=args.sensor_stream, touch=bool(args.touch),
-                                   reload_modules=modules if args.vendor_reload else None)
     record = read_local(args.stock_layout, 4096) if args.stock_layout else None
     layout = stock_layout(record) if record else None
     data_size = args.data_mib * sd_card.MIB
@@ -186,6 +174,25 @@ def boot(args, tmp):
     zimage.write_bytes(embedded)
     cmdline = cmdline.replace("console=ttyGS0 ", "") + " printk.devkmsg=on loglevel=8 panic=1"
 
+    return card, zimage, slot[start:start + size], cmdline
+
+
+def boot(args, tmp):
+    require(not args.apex_mounts or args.art, "--apex-mounts needs --art")
+    require(not args.quota or args.fuse, "--quota needs --fuse")
+    require(not args.sensor_stream or args.sensor_hal, "--sensor-stream needs --sensor-hal")
+    require(not args.vendor_reload or args.radio_firmware, "--vendor-reload needs --radio-firmware")
+    modules = system_disk.input_modules(args.build, stream=args.sensor_stream, touch=args.touch,
+                                        radio=args.radio_firmware, check_radio=bool(args.radio_firmware))
+    system = system_disk.make_disk(tmp, args.product, args.policy, args.aosp, sd=True, zram=True,
+                                   usb=args.usb, art=args.art, apex_mounts=args.apex_mounts,
+                                   fuse=args.fuse, quota=args.quota,
+                                   services=args.servicemanager, sensors=args.sensor_hal,
+                                   stream=args.sensor_stream, touch=bool(args.touch),
+                                   reload_modules=modules if args.vendor_reload else None)
+    data_size = args.data_mib * sd_card.MIB
+    card, zimage, payload, cmdline = pack_card(args, tmp, system, modules)
+
     def inspect(original, guest):
         sd_card.verify_writes(original, guest, data_size=data_size, readback=second,
                               fuse=args.fuse, art=bool(args.art))
@@ -196,7 +203,7 @@ def boot(args, tmp):
     guest_dtb = virtual_tree(tmp / "virt.dtb") if args.full_ram else None
     for second in ([False, True] if args.reboot else [False]):
         extra_args = " androidboot.mid4x10_readback=sd-next" if second else ""
-        log = run_guest(zimage, slot[start:start + size], 1024 if args.full_ram else 512, cmdline + extra_args,
+        log = run_guest(zimage, payload, 1024 if args.full_ram else 512, cmdline + extra_args,
                         system_disk=card, cpus=4, sd=True, inspect_card=inspect, dtb=guest_dtb)
         verify_boot(args, log)
         print(f"Verified persistent marker and isolated writes on {args.data_mib} MiB external data")

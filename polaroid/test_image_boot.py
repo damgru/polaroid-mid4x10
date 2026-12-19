@@ -1,0 +1,57 @@
+"""Protect external boot input geometry, console privacy and milestone checks."""
+from pathlib import Path
+import struct
+import tempfile
+import unittest
+from unittest.mock import patch
+
+from image_boot import STAGES, check_handoff, private_log, raw_system
+
+
+class ImageBootTest(unittest.TestCase):
+    def test_sparse_bounds_before_conversion(self):
+        def header(count=1):
+            return struct.pack("<I4H4I", 0xed26ff3a, 1, 0, 28, 12, 4096, count, 1, 0)
+
+        def chunk(kind=0xcac3, blocks=1, total=12):
+            return struct.pack("<HHII", kind, 0, blocks, total)
+
+        with tempfile.TemporaryDirectory() as directory, patch("image_boot.subprocess.run") as run:
+            tmp = Path(directory)
+            image = tmp / "system.img"
+            for data in (header(524289) + chunk(blocks=524289), header() + chunk()[:-1],
+                         header() + chunk(blocks=2), header() + chunk() + b"x",
+                         header(2) + chunk(), header() + chunk(0xcac1, 1, 4108) + bytes(4095),
+                         header() + chunk(0xcac2, 1, 15) + bytes(3), header() + chunk(0xcac5),
+                         header() + chunk(0xcac4, 1, 16) + bytes(4), bytes(4096)):
+                image.write_bytes(data)
+                with self.assertRaises(ValueError):
+                    raw_system(image, tmp)
+            run.assert_not_called()
+
+    def test_private_console_is_exclusive(self):
+        with tempfile.TemporaryDirectory() as directory:
+            log = Path(directory) / "console"
+            with private_log(log) as stream:
+                stream.write(b"test")
+            self.assertEqual(log.stat().st_mode & 0o777, 0o600)
+            with self.assertRaises(FileExistsError):
+                private_log(log)
+            self.assertEqual(log.read_bytes(), b"test")
+            with self.assertRaises(ValueError):
+                private_log(Path(__file__))
+
+    def test_handoff_requires_ordered_stages_and_read_only_system(self):
+        hardware = (b"smp: Brought up 1 node, 4 CPUs\n"
+                    b"OF: reserved mem: 0x7dc00000..0x7fbfffff (32768 KiB) nomap non-reusable boot-logo@7dc00000\n"
+                    b"Memory: 958960K/1048576K available (61524K reserved, 204800K highmem)\n")
+        log = hardware + b"\n".join(s + (b"uuid ro without journal" if s.startswith(b"EXT4") else b"")
+                                    for s in STAGES)
+        check_handoff(log)
+        for stage in STAGES:
+            with self.assertRaises(ValueError):
+                check_handoff(log.replace(stage, b""))
+        for bad in (log.replace(b" ro ", b" rw "), log + b"Kernel panic", log + b"avc:  denied",
+                    log + b"received SIGABRT", log.replace(STAGES[0], b"") + STAGES[0]):
+            with self.assertRaises(ValueError):
+                check_handoff(bad)

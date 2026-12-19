@@ -13,7 +13,7 @@ else:
 
 
 def run_guest(kernel, payload, memory, cmdline="rdinit=/init", *, system_disk=None, cpus=1, sd=False,
-              inspect_card=None, network=False, dtb=None):
+              inspect_card=None, network=False, dtb=None, timeout=45, capture=None):
     with tempfile.TemporaryDirectory() as tmp:
         path = Path(tmp) / "initramfs.gz"
         path.write_bytes(payload)
@@ -47,14 +47,21 @@ def run_guest(kernel, payload, memory, cmdline="rdinit=/init", *, system_disk=No
             "-smp", str(cpus), "-m", str(memory),
             "-nodefaults", "-nographic", "-serial", "stdio", "-no-reboot",
             *drives, *nic, *(["-dtb", dtb] if dtb else []), "-kernel", kernel, "-initrd", path, "-append", "console=ttyAMA0 " + cmdline
-        ], stdin=subprocess.DEVNULL, stdout=subprocess.PIPE,
+        ], stdin=subprocess.DEVNULL, stdout=capture if capture is not None else subprocess.PIPE,
             stderr=subprocess.STDOUT) as proc:
             try:
-                log, _ = proc.communicate(timeout=45)
+                log, _ = proc.communicate(timeout=timeout)
             except subprocess.TimeoutExpired:
                 proc.kill()
                 log, _ = proc.communicate()
+                if capture is not None:
+                    raise SystemExit("Guest observation timed out, see private console log")
                 raise SystemExit(f"guest failed to restart: {log[-1024:]!r}")
+            if capture is not None:
+                if proc.returncode:
+                    raise SystemExit(f"Unexpected QEMU exit {proc.returncode}, see private console log")
+                capture.seek(0)
+                log = capture.read()
             if proc.returncode:
                 raise SystemExit(f"unexpected QEMU exit {proc.returncode}: {log[-1024:]!r}")
         if inspect_card:

@@ -1378,3 +1378,44 @@ apexd package activation nor the complete generated linker namespaces.
 The minimal guest lacks apexd at shutdown, so its unmount-all command
 is unavailable. Loop mounts belong only to the disposable VM. No changes
 to device init, SELinux permissions or the live tablet are involved.
+
+### Observe an existing Android system image on virtual SD
+
+After the space preflight, put AOSP's host `simg2img` on PATH for sparse
+input. Use a fresh private log path outside this repository and a temporary
+directory with room for an expanded system, an 8 GiB sparse card and QEMU
+snapshot writes. Use only a trusted local build.
+
+```sh
+export PATH="$AOSP/out-mid4x10/host/linux-x86/bin:$PATH"
+python3 -B polaroid/image_boot.py "$USB_BUILD" "$PROD" \
+    "$PRIVATE/MIDB147PCE51.dtb" "$PRIVATE/boot.img" "$PRIVATE/recovery.fixed" \
+    "$PRIVATE/param2.bin" "$PRIVATE/guest-console.log"
+```
+
+By default the input is `$PROD/system.img`. Use `--image FILE` to test
+a different local image with the same ramdisk init. Sparse input must
+use Android v1.0, 4096-byte blocks and bounded chunk lengths. The runner
+checks expanded size, ext4 magic and read-only e2fsck. This does not
+authenticate the build or verify sparse CRCs.
+
+This path reuses stock-aligned GPT packing, four virtual CPUs, the logo
+reservation and 1 GiB RAM. It takes init from the product ramdisk and
+uses the fork's first-stage fstab with no test modules. The guest sees
+a snapshot of a virtual card with a fresh 4 GiB quota-enabled data volume.
+The runner never injects a test rc, policy or executable into system.
+It streams the private console to a new mode 0600 file. The default
+observation limit is 180 seconds, adjustable with `--timeout`. A timeout
+returns a failure and retains the log, including for a running Android
+guest that does not request reboot.
+
+A positive result checks the handoff through UUID discovery, read-only
+system mount, root switch, SELinux policy, second-stage init and ueventd.
+It makes no assertion about boot completion or working hardware.
+
+The diagnostic system with ART, mounted runtime payloads and Binder
+passed as raw ext4 and after conversion with Android 17 img2simg. The
+160 MiB raw round trip matched byte for byte. A resized diagnostic copy
+also passed at the entire 2 GiB slot size with img2simg -s. A forced
+two-second timeout preserved the partial console and returned failure.
+The full product system image is still pending.

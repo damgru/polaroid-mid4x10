@@ -1,0 +1,19 @@
+{
+  "tadu": 2,
+  "id": "t-11675c23-7944-49e9-a871-b933ab0f9538",
+  "title": "Boot raw and Android sparse system images on the temporary Polaroid GPT SD card",
+  "state": "done",
+  "category": "general",
+  "type": "task",
+  "priority": "high",
+  "created": "2026-12-19",
+  "started": "2026-12-19",
+  "assignees": [
+    "agent:codex"
+  ],
+  "closed": "2026-12-19",
+  "result": "Boot raw and Android sparse system images on the temporary Polaroid GPT SD card",
+  "evidence": [
+    "Android 17 libsparse conversion matched the raw diagnostic system. Raw and sparse SD boots reached ueventd, including a 2 GiB ext4 fixture. Forced timeout retained mode 0600 console. Combined SD regression and 144 tests passed. Product build still pending."
+  ]
+}
