@@ -1,8 +1,13 @@
 #!/usr/bin/env bash
 # Build outside the Linux source tree and the Polaroid checkout.
 set -euo pipefail
+stock=false
+if [[ ${1:-} == --stock-compat ]]; then
+    stock=true
+    shift
+fi
 if [[ $# != 2 ]]; then
-    echo "Usage: $0 LINUX_SOURCE OUTPUT_DIR" >&2
+    echo "Usage: $0 [--stock-compat] LINUX_SOURCE OUTPUT_DIR" >&2
     exit 2
 fi
 src=$(realpath "$1")
@@ -15,6 +20,11 @@ if [[ "$out/" == "$src/"* || "$out/" == "$(realpath "$here/../..")/"* ]]; then
 fi
 build=(make -s -C "$src" O="$out" ARCH=arm LLVM=1)
 "${build[@]}" KCONFIG_ALLCONFIG="$here/probe.config" allnoconfig
+if $stock; then
+    "$src/scripts/config" --file "$out/.config" --enable KUSER_HELPERS
+    "${build[@]}" olddefconfig
+    grep -Fxq 'CONFIG_KUSER_HELPERS=y' "$out/.config"
+fi
 for option in ARCH_ROCKCHIP ARM_PATCH_PHYS_VIRT AUTO_ZRELADDR AEABI ARM_THUMB COMPAT_32BIT_TIME BINFMT_ELF \
     RD_GZIP PROC_FS DEVTMPFS TMPFS UNIX98_PTYS SYSFS SECURITY_SELINUX CGROUPS CGROUP_SCHED MEMCG \
     SERIAL_AMBA_PL011_CONSOLE SERIAL_8250_CONSOLE SERIAL_8250_DW \

@@ -1,0 +1,19 @@
+{
+  "tadu": 2,
+  "id": "t-58fefe4e-bbd5-48e0-ae40-a1507a4973c1",
+  "title": "Exercise recovered Android 5.1.1 libraries with the stock linker in an isolated ARM guest",
+  "state": "done",
+  "category": "general",
+  "type": "task",
+  "priority": "high",
+  "created": "2026-12-19",
+  "started": "2026-12-19",
+  "assignees": [
+    "agent:codex"
+  ],
+  "closed": "2026-12-19",
+  "result": "Exercise recovered Android 5.1.1 libraries with the stock linker in an isolated ARM guest",
+  "evidence": [
+    "Two successful diskless ARMv7 boots with stock linker, DNS-SD escaping, V8 DIRECT and PROXY, stereo AAC ADTS and clean exit. Pre-repair image rejected by hash. Both kernel probes and 92 unit tests passed."
+  ]
+}

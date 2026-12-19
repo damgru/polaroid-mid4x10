@@ -290,8 +290,8 @@ STOCK_SYSTEM=/private/candidate.img python3 -B -m unittest discover -s polaroid 
 ```
 
 Two runs with all options produced identical 2 GiB files. GNU readelf
-and LLVM readelf parsed all three restored libraries. They have not been
-run. Of 132 APK and JAR archives under app, priv-app and framework,
+and LLVM readelf parsed all three restored libraries. Runtime checks follow below.
+Of 132 APK and JAR archives under app, priv-app and framework,
 129 passed ZIP integrity checks. GmsCore, Music2 and Velvet failed.
 
 **Do not flash this copy.** It still has 244 markers, including 32 in
@@ -346,6 +346,35 @@ corrected the size and a subsequent e2fsck -fn passed. The recovery script
 leaves filesystem metadata as found. File checks cannot certify the three
 provisional library repairs, the complete factory image, the bootloader
 restore path or a consistent userdata backup.
+
+### Exercising the three repaired ARM libraries
+
+Use a separate output directory for the Android 5.1.1 test kernel.
+The old V8 runtime accesses the ARM vector page and faults without
+KUSER_HELPERS. The compatibility switch applies only to this probe.
+Keep the Android 17 kernel configuration unchanged.
+
+~~~sh
+polaroid/kernel/build-probe.sh --stock-compat "$LINUX" "$STOCK_OUT"
+python3 -B polaroid/ram/stock_smoke.py "$AOSP" \
+    "$STOCK_OUT/arch/arm/boot/zImage" /private/final/system.incomplete
+~~~
+
+With Linux 7.3.9, the script checked the three candidate hashes and
+loaded the private Android 5.1.1 linker and 38 libraries in a diskless
+512 MiB Cortex-A7 QEMU guest with no network adapter. A copy from before
+the ELF repairs failed the libmdnssd hash check before guest startup.
+The old linker warns about DT_FLAGS_1=0x8000001 from the modern PIE
+toolchain. The test requires all of the following and a clean exit.
+
+- DNS-SD escapes a dot inside a service instance name.
+- V8 executes a local proxy script returning DIRECT and PROXY for two
+  different host names. Neither route is contacted.
+- The AAC LC encoder consumes stereo PCM at 44.1 kHz and produces at
+  least three ADTS frames with matching lengths and channel declarations.
+
+These checks exercise selected code paths only. They cannot establish
+byte identity with the original firmware or verify restoration on hardware.
 
 ## External storage boot experiment
 
