@@ -1,11 +1,13 @@
 #!/usr/bin/env python3
 """Round trip the Polaroid legacy boot slot and start Android from a temporary SD image."""
 import argparse
+import re
 from pathlib import Path
 import struct
 import subprocess
 import tempfile
 
+from check_radio import cells
 from check_stock import BOOT, PAGE, RECOVERY, align, check_board, read_local, require
 from pack_probe import RESOURCE, pack, reproduce
 from recover_boot_regions import FW_BASE, STARTS, check_layout, checked_payload
@@ -36,7 +38,50 @@ def verify_parameters(disk, record):
     return stock_layout(copy)
 
 
-def board_tree(source, path, boot_uuid):
+def reserve_logo(path, *, virtual=False):
+    # QEMU virt starts 512 MiB below the RK3126 and uses two-cell addresses.
+    base = 0x40000000 if virtual else 0x60000000
+    prefix = (0,) if virtual else ()
+    width = str(len(prefix) + 1)
+    memory = f"/memory@{base:x}"
+    logo = base + 0x3dc00000
+    region = f"/reserved-memory/boot-logo@{logo:x}"
+    require(cells(path, memory, "reg") == prefix + (base,) + prefix + (0x40000000,),
+            "expected one GiB of RAM")
+    for key in ("#address-cells", "#size-cells"):
+        require(cells(path, "/", key) == (int(width),), "unexpected DT cell width")
+    subprocess.run(["fdtput", "-c", path, "/reserved-memory", region], check=True)
+    for key in ("#address-cells", "#size-cells"):
+        subprocess.run(["fdtput", "-t", "u", path, "/reserved-memory", key, width], check=True)
+    subprocess.run(["fdtput", path, "/reserved-memory", "ranges"], check=True)
+    reg = prefix + (logo,) + prefix + (0x02000000,)
+    subprocess.run(["fdtput", "-t", "u", path, region, "reg", *map(str, reg)], check=True)
+    subprocess.run(["fdtput", path, region, "no-map"], check=True)
+    require(cells(path, region, "reg") == reg, "logo reservation lost")
+
+
+def expand_board(path, stock):
+    for index in range(4):
+        cpu = 0xf00 + index
+        require(cells(stock, f"/cpus/cpu@{index}", "reg") ==
+                cells(path, f"/cpus/cpu@{cpu:x}", "reg") == (cpu,), "unexpected CPU ID")
+    require(cells(path, "/sram@10080000", "ranges") == (0, 0x10080000, 0x2000) and
+            cells(path, "/sram@10080000/smp-sram@0", "reg") == (0, 16), "unexpected SMP SRAM")
+    require(cells(path, "/memory@60000000", "reg") == (0x60000000, 0x20000000),
+            "unexpected probe RAM")
+    subprocess.run(["fdtput", "-t", "x", path, "/memory@60000000", "reg",
+                    "60000000", "40000000"], check=True)
+    reserve_logo(path)
+
+
+def virtual_tree(path):
+    subprocess.run(["qemu-system-arm", "-M", f"virt,highmem=off,dumpdtb={path}", "-cpu", "cortex-a7",
+                    "-smp", "4", "-m", "1024", "-nodefaults", "-nographic"], check=True)
+    reserve_logo(path, virtual=True)
+    return path
+
+
+def board_tree(source, path, boot_uuid, *, full_stock=None):
     path.write_bytes(read_local(source, BOOT))
 
     def prop(node, key):
@@ -69,8 +114,13 @@ def board_tree(source, path, boot_uuid):
         require(prop("/vop@1010e000", "iommus") == prop("/iommu@1010e300", "phandle"),
                 "unexpected VOP translation unit")
     args = prop("/chosen", "bootargs").split()
-    require(set(args) == {"console=ttyGS0", "rdinit=/init", "mem=512M", "maxcpus=1",
+    require(len(args) == 6 and set(args) == {"console=ttyGS0", "rdinit=/init", "mem=512M", "maxcpus=1",
                           "clk_ignore_unused", "pd_ignore_unused"}, "unexpected SD arguments")
+    if full_stock:
+        require(prop("/cpus", "enable-method") == "rockchip,rk3036-smp", "unexpected SMP method")
+        expand_board(path, full_stock)
+        args[args.index("mem=512M")] = "mem=1024M"
+        args[args.index("maxcpus=1")] = "maxcpus=4"
     if "radio-gpio" in children:
         args.append("firmware_class.path=/vendor/firmware")
     cmdline = " ".join(args + ["androidboot.hardware=mid4x10",
@@ -101,7 +151,8 @@ def boot(args, tmp):
     data_size = args.data_mib * sd_card.MIB
     card, uuid = sd_card.make_card(tmp, system, layout=layout, data_size=data_size, quota=args.quota)
     offset = layout.boot if layout else sd_card.BOOT_START
-    tree, cmdline = board_tree(args.build / "rk3126-midb147pce51-sd.dtb", tmp / "sd.dtb", uuid)
+    tree, cmdline = board_tree(args.build / "rk3126-midb147pce51-sd.dtb", tmp / "sd.dtb", uuid,
+                              full_stock=args.stock_dtb if args.full_ram else None)
     entries = RESOURCE["read_entries"](original[1])
     resource = RESOURCE["write_image"](original[1], [("rk-kernel.dtb", tree), entries[1]])
     kernel = read_local(args.build / "arch/arm/boot/zImage", BOOT)
@@ -140,18 +191,28 @@ def boot(args, tmp):
             # Both paths belong to this temporary run. Preserve the verified first boot.
             guest.replace(original)
 
+    guest_dtb = virtual_tree(tmp / "virt.dtb") if args.full_ram else None
     for second in ([False, True] if args.reboot else [False]):
         extra_args = " androidboot.mid4x10_readback=sd-next" if second else ""
-        log = run_guest(zimage, slot[start:start + size], 512, cmdline + extra_args,
-                        system_disk=card, cpus=4, sd=True, inspect_card=inspect)
+        log = run_guest(zimage, slot[start:start + size], 1024 if args.full_ram else 512, cmdline + extra_args,
+                        system_disk=card, cpus=4, sd=True, inspect_card=inspect, dtb=guest_dtb)
         verify_boot(args, log)
         print(f"Verified persistent marker and isolated writes on {args.data_mib} MiB external data")
         if second:
             print("Second Android init read back the first boot marker")
 
 
+def verify_full_ram(log):
+    require(b"OF: reserved mem: 0x7dc00000..0x7fbfffff (32768 KiB) nomap non-reusable boot-logo@7dc00000"
+            in log, "missing QEMU logo reservation")
+    require(re.search(rb"Memory: [0-9]+K/1048576K available .* [1-9][0-9]*K highmem\)", log),
+            "missing ARM HighMem or wrong RAM size")
+
+
 def verify_boot(args, log):
-    system_disk.verify(log, sd=True, online=1)
+    system_disk.verify(log, sd=True, online=4 if args.full_ram else 1)
+    if args.full_ram:
+        verify_full_ram(log)
     if args.art:
         from ram.art_smoke import verify_sd
         verify_sd(log)
@@ -182,11 +243,13 @@ def verify_boot(args, log):
             print("Received ten STK8312 samples and flush completion over the Android FMQ")
         print("Remote Sensors AIDL V3 returned the STK8312 through the platform registry")
     system_disk.verify_zram(log)
-    print("Android SD mount, root switch, coldboot and zram passed on one virtual CPU at 512 MiB")
+    print("Android SD mount, root switch, coldboot and zram passed",
+          "on four virtual CPUs at 1024 MiB" if args.full_ram else "on one virtual CPU at 512 MiB")
 
 
 if __name__ == "__main__":
     parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("--full-ram", action="store_true", help="use 1 GiB and four cores with logo reserved")
     parser.add_argument("--reboot", action="store_true", help="restart QEMU with the first guest's data")
     parser.add_argument("--data-mib", type=int, default=sd_card.DATA_SIZE // sd_card.MIB,
                         help="temporary external data partition in MiB (32 to 4096)")

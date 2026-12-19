@@ -12,12 +12,41 @@ from check_radio import cells
 from check_stock import BOOT
 from ram import sd_card, system_disk
 from recover_boot_regions import rockchip_crc
-from sd_boot import board_tree, parameter_slots, stock_layout, verify_parameters
+from sd_boot import board_tree, parameter_slots, stock_layout, verify_full_ram, verify_parameters
 from test_recover_boot_regions import layout
 from test_ram_abi import files
 
 
 class SdCardTest(unittest.TestCase):
+    def test_full_ram_log_checks(self):
+        log = (b"OF: reserved mem: 0x7dc00000..0x7fbfffff (32768 KiB) nomap non-reusable boot-logo@7dc00000\n"
+               b"Memory: 958960K/1048576K available (61524K reserved, 24576K cma-reserved, 204800K highmem)\n")
+        verify_full_ram(log)
+        for key in (b"nomap", b"non-reusable", b"1048576K", b"204800K", b"0x7dc00000"):
+            with self.subTest(key=key), self.assertRaises(ValueError):
+                verify_full_ram(log.replace(key, b"0K"))
+
+    @unittest.skipUnless(os.getenv("SD_DTB") and os.getenv("STOCK_DTB"), "requires SD and stock DTBs")
+    def test_full_ram_and_smp(self):
+        stock, source = (Path(os.environ[name]) for name in ("STOCK_DTB", "SD_DTB"))
+        with tempfile.TemporaryDirectory() as tmp:
+            tree = Path(tmp) / "tree.dtb"
+            altered = Path(tmp) / "wrong.dtb"
+            identity = str(uuid4())
+            _, args = board_tree(source, tree, identity, full_stock=stock)
+            self.assertIn("maxcpus=4", args.split())
+            self.assertIn("mem=1024M", args.split())
+            self.assertEqual(cells(tree, "/memory@60000000", "reg"), (0x60000000, 1 << 30))
+            node = "/reserved-memory/boot-logo@9dc00000"
+            self.assertEqual(cells(tree, node, "reg"), (0x9dc00000, 32 << 20))
+            self.assertIn(b"no-map", subprocess.check_output(["fdtget", "-p", tree, node]).split())
+            self.assertEqual(cells(source, "/memory@60000000", "reg"), (0x60000000, 512 << 20))
+            for node in ("/cpus/cpu@f03", "/sram@10080000/smp-sram@0", "/memory@60000000"):
+                shutil.copyfile(source, altered)
+                subprocess.run(["fdtput", "-t", "u", altered, node, "reg", "0"], check=True)
+                with self.subTest(node=node), self.assertRaises(ValueError):
+                    board_tree(altered, tree, identity, full_stock=stock)
+
     def test_parameter_validation(self):
         def record(data):
             return (struct.pack("<4sI", b"PARM", len(data)) + data +

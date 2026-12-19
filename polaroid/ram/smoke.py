@@ -13,7 +13,7 @@ else:
 
 
 def run_guest(kernel, payload, memory, cmdline="rdinit=/init", *, system_disk=None, cpus=1, sd=False,
-              inspect_card=None, network=False):
+              inspect_card=None, network=False, dtb=None):
     with tempfile.TemporaryDirectory() as tmp:
         path = Path(tmp) / "initramfs.gz"
         path.write_bytes(payload)
@@ -46,7 +46,7 @@ def run_guest(kernel, payload, memory, cmdline="rdinit=/init", *, system_disk=No
             "qemu-system-arm", "-M", "virt,highmem=off" if sd else "virt", "-cpu", "cortex-a7",
             "-smp", str(cpus), "-m", str(memory),
             "-nodefaults", "-nographic", "-serial", "stdio", "-no-reboot",
-            *drives, *nic, "-kernel", kernel, "-initrd", path, "-append", "console=ttyAMA0 " + cmdline
+            *drives, *nic, *(["-dtb", dtb] if dtb else []), "-kernel", kernel, "-initrd", path, "-append", "console=ttyAMA0 " + cmdline
         ], stdin=subprocess.DEVNULL, stdout=subprocess.PIPE,
             stderr=subprocess.STDOUT) as proc:
             try:

@@ -1,0 +1,19 @@
+{
+  "tadu": 2,
+  "id": "t-59379853-7044-429d-9f7c-9ee24e3e42c6",
+  "title": "Exercise all four RK3126 CPU IDs and 1 GiB SD boot profile with the stock logo reservation",
+  "state": "done",
+  "category": "general",
+  "type": "task",
+  "priority": "high",
+  "created": "2026-12-19",
+  "started": "2026-12-19",
+  "assignees": [
+    "agent:codex"
+  ],
+  "closed": "2026-12-19",
+  "result": "Exercise all four RK3126 CPU IDs and 1 GiB SD boot profile with the stock logo reservation",
+  "evidence": [
+    "Stock RAM range, SMP IDs and boot logo reservation observed read-only. Packed SD with --full-ram passed two QEMU boots with ART and 4 GiB data. 140 tests passed. Physical SMP boot remains unverified."
+  ]
+}

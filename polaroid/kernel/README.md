@@ -918,3 +918,31 @@ is opened. The earlier kernel rejected the verity table with unknown
 target type. This checks kernel prerequisites only. Android's trust policy,
 apexd activation, CAPEX decompression and fs-verity use by apps still need
 full-product tests.
+
+## Four-core SD rehearsal with the stock logo allocation
+
+Add `--full-ram` to the packed `polaroid/sd_boot.py` command for a
+temporary 1 GiB, four-CPU profile. Without that flag the single-CPU
+512 MiB profile is unchanged. The source DTB stays untouched.
+
+Read-only observations on the booted stock MID4X10 confirmed RAM from
+0x60000000 through 0x9fffffff, four possible CPUs, boot CPU 0xf00 and
+three secondary MPIDRs ending in 0xf01, 0xf02 and 0xf03. The boot log
+reported a 32 MiB U-Boot logo reservation at 0x9dc00000, released at
+about 2 seconds, plus separate CMA allocations of 8 and 16 MiB.
+The original DTB alone describes a zero-size memory placeholder.
+
+The packer checks both trees' CPU IDs, the inherited rk3036-smp method
+and the 16-byte SMP SRAM area at 0x10080000. It expands the temporary
+board tree to 1 GiB and reserves 0x9dc00000 through 0x9fbfffff with
+no-map. This keeps the logo allocation unavailable for the whole run
+until the display handoff has been demonstrated. The kernel manages its
+own CMA pool. The internal eMMC node remains absent.
+
+QEMU virt uses PSCI and RAM starting at 0x40000000. A second DTB from
+that machine reserves the corresponding 32 MiB at 0x7dc00000. Both
+boots with the stock-aligned virtual SD, 4 GiB external data, quota,
+FUSE, USB, firmware, touch, sensors and ART passed. Linux reported four
+online CPUs, 1048576 KiB total, 204800 KiB HighMem and 24576 KiB CMA.
+The test requires the reservation in the kernel log. Physical secondary
+CPU startup, loader fixups, DDR stability and logo DMA remain untested.
