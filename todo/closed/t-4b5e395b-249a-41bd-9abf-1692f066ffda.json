@@ -1,0 +1,19 @@
+{
+  "tadu": 2,
+  "id": "t-4b5e395b-249a-41bd-9abf-1692f066ffda",
+  "title": "Boot Android init via normal first stage and ext4 virtual system partition",
+  "state": "done",
+  "category": "general",
+  "type": "task",
+  "priority": "high",
+  "created": "2026-12-19",
+  "started": "2026-12-19",
+  "assignees": [
+    "agent:codex"
+  ],
+  "closed": "2026-12-19",
+  "result": "Boot Android init via normal first stage and ext4 virtual system partition",
+  "evidence": [
+    "Linux 7.3.9 QEMU virt brought up four Cortex-A7 CPUs. Product first-stage init mounted read-only ext4 on vda, switched root and loaded the lab userdebug policy. AOSP process groups initialized and ueventd coldboot triggered reboot. The recovery guest and 27 tests passed."
+  ]
+}

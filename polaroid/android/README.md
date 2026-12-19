@@ -140,3 +140,47 @@ guest lacks a recovery fstab, partition properties and vendor scripts.
 The newer kernel reports classes and permissions unknown to the policy
 and denies them by default. This check covers neither normal Android
 boot nor the tablet's peripherals.
+
+## Normal first-stage mount on QEMU virt
+
+Use the [separate virt kernel](../kernel/README.md#qemu-system-disk-kernel),
+e2fsprogs, matchpathcon (selinux-utils), GNU readelf, QEMU and Python 3.10+.
+The guest sees a read-only 64 MiB ext4 disk as vda. Its fstab is specific
+to this virtual machine. Never copy it to a tablet. The initial ramdisk
+has no recovery marker, policy or second-stage binary. The guest has to
+mount the disk and switch root before it can load SELinux or start ueventd.
+
+For a product build, stage the policy outside the repo. Use the same
+userdebug variant as the binaries. A user-only test policy caused a
+relabel denial on /dev/kmsg_debug with userdebug init.
+
+```bash
+# From the AOSP lunch environment
+m -j4 init_first_stage init linker precompiled_sepolicy \
+    {plat,system_ext,product,vendor,odm}_{file,property}_contexts.recovery
+export POLICY_DIR="$(mktemp -d)"
+cp "$ANDROID_PRODUCT_OUT/system/vendor/etc/selinux/precompiled_sepolicy" "$POLICY_DIR/sepolicy"
+cp "$ANDROID_PRODUCT_OUT"/recovery/root/{plat,system_ext,product,vendor,odm}_{file,property}_contexts "$POLICY_DIR/"
+
+# From the fork root
+python3 -B polaroid/ram/system_disk.py "$VIRT_KERNEL" "$PROD" "$AOSP" "$POLICY_DIR"
+```
+
+The product policy staging commands await verification after the full
+system build. The initial run used a lab monolithic userdebug policy with
+the same context inputs as the recovery test. We used the Soong M4 inputs
+for recovery_sepolicy.conf with target_recovery=false, followed by
+checkpolicy -C -M -L -c 30 and secilc -m -M true -G -c 30 from the same
+Android 17 source tree. No permissive boot parameter was used.
+
+Linux 7.3.9 brought up four virtual Cortex-A7 CPUs with 1 GiB. Android
+mounted /dev/block/vda at /system, switched root and loaded the policy.
+The stock AOSP cgroups.json and task_profiles.json ran with CPU, cpuset,
+blkio and memory controllers. The SystemMemoryProcess profile still
+reports an ignored legacy memory action on cgroup v2. The test required
+the coldboot property from ueventd and a restart initiated by PID 1.
+
+This is a minimal test disk with a short init.rc. It omits vbmeta,
+partition-specific scripts, writable data, APEX activation and the
+framework. It does not validate verified boot, graphical startup, physical
+SMP, eMMC access or an installable system image.

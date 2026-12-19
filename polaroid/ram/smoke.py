@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Boot the generated archive under an independent ARM kernel, with no disk."""
+"""Boot an archive under an independent ARM kernel. Diskless by default."""
 import argparse
 from pathlib import Path
 import re
@@ -12,14 +12,22 @@ else:
     from build import build
 
 
-def run_guest(kernel, payload, memory, cmdline="rdinit=/init"):
+def run_guest(kernel, payload, memory, cmdline="rdinit=/init", *, system_disk=None, cpus=1):
     with tempfile.TemporaryDirectory() as tmp:
         path = Path(tmp) / "initramfs.gz"
         path.write_bytes(payload)
+        drives = []
+        if system_disk is not None:
+            if not system_disk.is_file() or system_disk.is_symlink():
+                raise ValueError("Expected a regular virtual system disk")
+            filename = str(system_disk.resolve()).replace(",", ",,")
+            drives = ["-drive", f"if=none,id=sys,format=raw,readonly=on,file={filename}",
+                      "-device", "virtio-blk-device,drive=sys"]
         with subprocess.Popen([
-            "qemu-system-arm", "-M", "virt", "-cpu", "cortex-a7", "-m", str(memory),
+            "qemu-system-arm", "-M", "virt", "-cpu", "cortex-a7",
+            "-smp", str(cpus), "-m", str(memory),
             "-nodefaults", "-nographic", "-serial", "stdio", "-no-reboot",
-            "-kernel", kernel, "-initrd", path, "-append", "console=ttyAMA0 " + cmdline
+            *drives, "-kernel", kernel, "-initrd", path, "-append", "console=ttyAMA0 " + cmdline
         ], stdin=subprocess.DEVNULL, stdout=subprocess.PIPE,
             stderr=subprocess.STDOUT) as proc:
             try:

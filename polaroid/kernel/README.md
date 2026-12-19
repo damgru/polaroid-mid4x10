@@ -181,3 +181,20 @@ has LVDS mode code, but the Rockchip DRM LVDS driver has no RK3126 match.
 Verify GRF routing, vendor format 2, output face 0x21, polarity semantics
 and the panel power GPIO before enabling a bridge or backlight. Do not
 instantiate a second PHY over the same registers.
+
+## QEMU system disk kernel
+
+Use the same Linux and LLVM versions as for the probe, with a new output
+directory outside both source trees.
+
+```sh
+JOBS=3 polaroid/kernel/build-virt.sh "$LINUX" "$lab/virt"
+export VIRT_KERNEL="$lab/virt/arch/arm/boot/zImage"
+```
+
+This separate configuration targets QEMU virt with four Cortex-A7 CPUs,
+PSI, Android process groups, device mapper, virtio-blk and ext4 security
+labels. It excludes Rockchip, MMC and USB gadget support. Never package
+this kernel for the tablet. The RAM probe remains single-core and still
+rejects CONFIG_BLOCK. See the [Android test](../android/README.md) for
+the read-only virtual disk.

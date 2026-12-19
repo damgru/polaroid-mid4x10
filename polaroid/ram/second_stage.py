@@ -55,8 +55,9 @@ def binaries(product):
                            else "system/lib/" + soname)
 
 
-def ramdisk(product, recovery, aosp):
-    cgroups = aosp / "system/core/libprocessgroup/profiles/cgroups.recovery.json"
+def entries(product, policy, aosp, *, system_disk=False):
+    profiles = aosp / "system/core/libprocessgroup/profiles"
+    cgroups = profiles / ("cgroups.json" if system_disk else "cgroups.recovery.json")
     ueventd = aosp / "system/core/rootdir/ueventd.rc"
     dirs = ("sys mnt debug_ramdisk second_stage_resources system system/bin "
             "system/bin/bootstrap system/lib system/lib/bootstrap linkerconfig apex "
@@ -64,26 +65,35 @@ def ramdisk(product, recovery, aosp):
             "metadata vendor product system_ext odm").split()
     extra = [(d, 0o40755, b"") for d in dirs]
     extra.extend(binaries(product))
-    extra.extend([("system/bin/recovery", 0o100400, b""),
-                  ("system/etc/init/hw/init.rc", 0o100644, RC),
+    if not system_disk:
+        extra.append(("system/bin/recovery", 0o100400, b""))
+    extra.extend([("system/etc/init/hw/init.rc", 0o100644, RC),
                   ("system/bin/ueventd", 0o120777, b"init"),
                   ("system/etc/ueventd.rc", 0o100644, ueventd.read_bytes()),
                   ("etc/cgroups.json", 0o100644, cgroups.read_bytes()),
-                  ("sepolicy", 0o100644, (recovery / "sepolicy").read_bytes())])
+                  ("sepolicy", 0o100644, (policy / "sepolicy").read_bytes())])
     for partition in ("plat", "vendor", "system_ext", "product", "odm"):
         for kind in ("file", "property"):
             name = f"{partition}_{kind}_contexts"
-            extra.append((name, 0o100644, (recovery / name).read_bytes()))
-    return archive((product / "ramdisk/init").read_bytes(), extra)
+            extra.append((name, 0o100644, (policy / name).read_bytes()))
+    return extra
 
 
-def verify(log):
+def ramdisk(product, recovery, aosp):
+    return archive((product / "ramdisk/init").read_bytes(), entries(product, recovery, aosp))
+
+
+def verify(log, *, system_disk=False):
+    if system_disk and b"First stage mount skipped" in log:
+        raise ValueError("Unexpected recovery boot")
+    mount = (b"Switching root to '/system'" if system_disk
+             else b"First stage mount skipped (recovery mode)")
     for error in (b"Kernel panic", b"InitFatalReboot", b"Failed to setup cgroups",
                   b"avc:  denied", b"avc: denied", b"permissive=1"):
         if error in log:
             raise ValueError(f"Guest error {error!r}: {log[-1500:]!r}")
     offset = 0
-    for marker in (b"init first stage started!", b"First stage mount skipped (recovery mode)",
+    for marker in (b"init first stage started!", mount,
                    b"Loading SELinux policy", b"policy capability functionfs_seclabel=1",
                    b"init second stage started!", b"Using system/app isolation under: /sys/fs/cgroup",
                    b"] MID4X10-early-init\n", b"ueventd: ueventd started!",
