@@ -1270,8 +1270,12 @@ tune_quota compares the flag with the ext4 feature before mount.
 The earlier diagnostic test added the flag to its own fstab, leaving
 the product able to disable quotas if tune2fs was available.
 
-New virtual SD volumes now enable user, group and project quotas by
-default. The --quota option runs the additional check with --fuse.
+New virtual SD volumes enable user, group and project quotas by
+default. Set the ext4 verity feature at creation time as well. Android
+17 fs_mgr otherwise invokes tune2fs against the data partition during
+boot. On the first guest that failed under enforcing SELinux. Preparing
+a fresh test file with this feature does not enable per-file verification
+automatically or modify any existing volume. The --quota option runs the additional check with --fuse.
 It no longer changes the fstab or disk format. Keep the kernel with
 quota support, product fstab and fresh test volume together. An older
 system image can request removal of quotas. A newer system may try to
@@ -1508,6 +1512,18 @@ keys, a full VM product build or framework boot. Keep the independent
 image_boot.py checks. The guest still logged access denials involving
 kdevtmpfs, tune2fs and serialno_prop.
 
+The VM-only KeyMint policy follows the read-only property access in
+AOSP device/google/cuttlefish/shared/sepolicy/vendor/hal_keymint_default.te.
+The AOSP nonsecure service reads ro.serialno in attestation_id_info().
+Only use synthetic VM properties. BoardConfig limits sepolicy/vm to
+the userdebug VM. Never pass the physical tablet identifier to the VM.
+
+A follow-up boot with the new ext4 feature and VM policy on the older
+USB kernel mounted the synthetic data volume read-write with journalled
+quotas. The earlyBootEnded check passed again without the previous
+tune2fs invocation or serial property denial. The separate devtmpfs
+change still needs a full guest run.
+
 ### APEX bootstrap on the SD kernel
 
 On Linux 7.3 with CONFIG_BLK_DEV_WRITE_MOUNTED unset, holding a writable
@@ -1533,9 +1549,15 @@ input. Use a fresh private log path outside this repository and a temporary
 directory with room for an expanded system, an 8 GiB sparse card and QEMU
 snapshot writes. Use only a trusted local build.
 
+Use a new output directory and the same patched Linux sources as for
+the USB profile. The Android profile removes CONFIG_DEVTMPFS so the
+kernel does not create device nodes in parallel with Android ueventd.
+Keep --usb for standalone probes that mount devtmpfs themselves.
+
 ```sh
 export PATH="$AOSP/out-mid4x10/host/linux-x86/bin:$PATH"
-python3 -B polaroid/image_boot.py "$USB_BUILD" "$PROD" \
+polaroid/kernel/build-sd.sh --android "$PATCHED_LINUX" "$ANDROID_SD_BUILD"
+python3 -B polaroid/image_boot.py "$ANDROID_SD_BUILD" "$PROD" \
     "$PRIVATE/MIDB147PCE51.dtb" "$PRIVATE/boot.img" "$PRIVATE/recovery.fixed" \
     "$PRIVATE/param2.bin" "$PRIVATE/guest-console.log"
 ```

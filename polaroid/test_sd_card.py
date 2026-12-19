@@ -200,7 +200,7 @@ class SdCardTest(unittest.TestCase):
                 # ext4 s_feature_ro_compat on the default fresh data volume.
                 stream.seek(sd_card.SYSTEM_START + source.stat().st_size + 1024 + 0x64)
                 flags, = struct.unpack("<I", stream.read(4))
-                self.assertEqual(flags & 0x2100, 0x2100)  # QUOTA | PROJECT
+                self.assertEqual(flags & 0xa100, 0xa100)  # QUOTA | PROJECT | VERITY
             with self.assertRaises(FileExistsError):
                 sd_card.make_card(tmp, source)
 

@@ -81,7 +81,8 @@ def make_card(tmp, system, *, layout=None, data_size=DATA_SIZE, quota=True):
     # Format a new regular file, never a partition on the host.
     with tempfile.TemporaryDirectory(dir=tmp) as scratch:
         raw = Path(scratch) / "data.raw"
-        features = ["-O", "quota,project"] if quota else []
+        # Android fs_mgr otherwise tries to change the superblock via tune2fs.
+        features = ["-O", "quota,project,verity" if quota else "verity"]
         options = "root_owner=0:0" + (",quotatype=usrquota:grpquota:prjquota" if quota else "")
         subprocess.run(["mkfs.ext4", "-q", "-b", "4096", "-L", "mid4x10-data",
                         *features, "-E", options, raw, str(data_size // 4096)], check=True)

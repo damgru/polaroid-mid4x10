@@ -1,6 +1,7 @@
 #!/usr/bin/env bash
 # Standalone microSD build. No eMMC controller in the board tree.
 set -euo pipefail
+android=false
 usb=false
 camera=false
 inputs=false
@@ -10,7 +11,9 @@ codec=false
 iommu=false
 graphics=false
 case ${1:-} in
-    --usb)            usb=true; camera=true; inputs=true; network=true; audio=true; shift ;;
+    --android|--usb)
+        if [[ $1 == --android ]]; then android=true; fi
+        usb=true; camera=true; inputs=true; network=true; audio=true; shift ;;
     --camera)         camera=true; inputs=true; network=true; audio=true; shift ;;
     --input)          inputs=true; network=true; audio=true; shift ;;
     --network)        network=true; audio=true; shift ;;
@@ -23,7 +26,7 @@ if $audio; then codec=true; fi
 if $codec; then iommu=true; fi
 if $iommu; then graphics=true; fi
 if [[ $# != 2 ]]; then
-    echo "Usage: $0 [--graphics|--graphics-iommu|--video|--audio|--network|--input|--camera|--usb] LINUX_SOURCE NEW_SD_OUTPUT_DIR" >&2
+    echo "Usage: $0 [--graphics|--graphics-iommu|--video|--audio|--network|--input|--camera|--usb|--android] LINUX_SOURCE NEW_SD_OUTPUT_DIR" >&2
     exit 2
 fi
 src=$(realpath "$1")
@@ -82,8 +85,15 @@ if $usb; then
     sed -i "/^CONFIG_USB_G_SERIAL=/d" "$out/sd.config"
     cat "$here/usb.config" >> "$out/sd.config"
 fi
+# Android init and ueventd populate /dev. Standalone probes use devtmpfs.
+if $android; then
+    sed -i 's/^CONFIG_DEVTMPFS=y$/# CONFIG_DEVTMPFS is not set/' "$out/sd.config"
+fi
 build=(make -s -C "$src" O="$out" ARCH=arm LLVM=1)
 "${build[@]}" KCONFIG_ALLCONFIG="$out/sd.config" allnoconfig
+if $android; then
+    grep -qx '# CONFIG_DEVTMPFS is not set' "$out/.config"
+fi
 while read -r line; do
     [[ "$line" == CONFIG_* ]] || continue
     grep -Fxq "$line" "$out/.config" || { echo "Missing $line" >&2; exit 1; }
