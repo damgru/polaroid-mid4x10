@@ -75,7 +75,10 @@ def main():
     parser.add_argument("--minigbm", type=Path, help="directory with the ARM minigbm test library")
     parser.add_argument("--gralloc", action="store_true", help="use the CrOS HAL and Mesa metadata reader")
     parser.add_argument("--allocator", action="store_true", help="require a remote AIDL V3 allocation")
+    parser.add_argument("--atomic", action="store_true", help="test DRM atomic commits and fences")
     args = parser.parse_args()
+    if args.atomic and not args.gralloc:
+        parser.error("--atomic requires --gralloc")
     if args.allocator and not args.gralloc:
         parser.error("--allocator requires --gralloc")
     if args.gralloc and not args.minigbm:
@@ -118,6 +121,8 @@ def main():
         mini = args.minigbm / "libmid4x10_minigbm_probe.so"
         sources.extend(["-DMINIGBM_TEST", "-I", args.aosp / "external/minigbm",
                         "-I", args.aosp / "external/libdrm/include/drm", mini])
+    if args.atomic:
+        sources.append("-DATOMIC_TEST")
     if args.gralloc:
         sources.extend(["-DGRALLOC_TEST", args.minigbm / "libmid4x10_gralloc_probe.so"])
     if args.touch:
@@ -185,6 +190,8 @@ def main():
             markers.append(b"Silead simulated press and release via evdev")
         if args.display:
             markers.append(b"virtual KMS 1024x600 page flip complete")
+        if args.atomic:
+            markers.append(b"DRM atomic test, modeset and fenced page flip verified")
         if args.allocator:
             markers.append(b"AIDL allocator V3 remote handle received after Binder transaction")
         if args.gralloc:

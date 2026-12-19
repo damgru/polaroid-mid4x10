@@ -109,6 +109,7 @@ def gralloc(aosp, mesa, product, dest, includes, mapper5, allocator):
     name = "libmid4x10_gralloc_probe.so"
     subprocess.run([clang / "bin/clang", *flags, "-shared", "-Wl,--no-undefined",
                     "-Wl,-soname," + name, "-I", aosp / "external/mesa3d/src", source,
+                    source.with_name("atomic_probe.c"),
                     *(["-DALLOCATOR_TEST"] if allocator else []),
                     *(["-DMAPPER5_TEST", dest / "mapper.minigbm.so"] if mapper5 else []),
                     util / "u_gralloc/lib_mesa_u_gralloc.a", util / "libmesa_util.a",

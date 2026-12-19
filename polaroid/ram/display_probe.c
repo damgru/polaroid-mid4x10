@@ -231,6 +231,11 @@ int display_ready(void)
     CHECK(result.mode.hsync_start == PANEL_HSTART && result.mode.hsync_end == PANEL_HEND);
     CHECK(result.mode.vsync_start == PANEL_VSTART && result.mode.vsync_end == PANEL_VEND);
     CHECK(result.mode.flags == panel.flags);
+#ifdef ATOMIC_TEST
+    extern int atomic_present(int, uint32_t, uint32_t, uint32_t, uint32_t,
+                              const struct drm_mode_modeinfo *);
+    CHECK(atomic_present(fd, crtc, connector, first, second, &panel));
+#endif
     close(fd);
 #ifdef DMA_HEAP_TEST
     static const char dma[] = "MIDB147PCE51: CMA DMA heap PRIME scanout complete\n";

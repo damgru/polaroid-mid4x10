@@ -468,3 +468,25 @@ registration. This exercises the kernel Binder transaction and descriptor
 transfer. Android init startup, servicemanager discovery, production
 linker namespaces, SELinux, composer and SurfaceFlinger remain unverified
 as a group. Never run this context manager on a live Android system.
+
+### Atomic display updates and fences
+
+Rebuild the gralloc probe in a new directory. Add `--atomic` to the
+bionic_smoke.py command above to exercise the ARM libdrm built with Mesa.
+The flag also works with the legacy-only gralloc test.
+
+The Android 17 DRM composer requires atomic KMS and the CRTC OUT_FENCE_PTR
+property (external/drm_hwcomposer/drm/DrmDevice.cpp and DrmCrtc.cpp).
+The Linux 7.3.9 Rockchip DRM driver advertises DRIVER_ATOMIC. In
+rockchip_vop_reg.c the RK3126 primary plane uses rk3036_win0_data with
+ABGR8888 and NV12 support. The second plane is a cursor. Do not assume a
+second independent video overlay.
+
+On VKMS the test selects an ABGR8888 primary plane, rejects a source
+rectangle one pixel too wide and checks that a successful test-only
+commit leaves the current framebuffer in place. It then applies the
+compiled panel timings and displays the RGBA buffer from Binder. The
+test passes its completed output fence to the next nonblocking flip as
+IN_FENCE_FD. Both sync files must report success and each framebuffer
+ID must become active. These checks cover DRM operations from a custom
+client. Android's composer process, physical VOP and panel remain untested.
