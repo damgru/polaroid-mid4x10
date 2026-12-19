@@ -21,10 +21,21 @@ else:
 FSTAB = b"/dev/block/vda /system ext4 ro,noatime wait,first_stage_mount\n"
 
 
-def first_stage(init, *, sd=False):
+def input_module(build):
+    from .input_params import ladder
+    name = "mid4x10_input_test"
+    options = ladder(build / "rk3126-midb147pce51-sd.dtb")
+    return [("lib", 0o40755, b""), ("lib/modules", 0o40755, b""),
+            (f"lib/modules/{name}.ko", 0o100644, (build / f"input-test/{name}.ko").read_bytes()),
+            ("lib/modules/modules.dep", 0o100644, f"{name}.ko:\n".encode()),
+            ("lib/modules/modules.load", 0o100644, f"{name}.ko\n".encode()),
+            ("lib/modules/modules.options", 0o100644, f"options {name} {options} pose=5\n".encode())]
+
+
+def first_stage(init, *, sd=False, extra=()):
     dirs = ("sys", "mnt", "debug_ramdisk", "second_stage_resources", "system")
     return archive(init, [(d, 0o40755, b"") for d in dirs] +
-                   [("fstab.mid4x10" if sd else "fstab.virt", 0o100644, sd_card.FSTAB if sd else FSTAB)])
+                   [("fstab.mid4x10" if sd else "fstab.virt", 0o100644, sd_card.FSTAB if sd else FSTAB)] + list(extra))
 
 
 def vendor_labels(root):
@@ -216,12 +227,20 @@ def verify_manager(log):
 SENSOR_SERVICE = "android.hardware.sensors-service.mid4x10"
 
 
-def enable_sensor_hal(root, product, sensors):
+def enable_sensor_hal(root, product, sensors, stream):
     board = sd_card.BOARD / "sensors"
     system = root / "system"
     vendor = root / "vendor"
     for directory in ("bin/hw", "etc/init", "etc/vintf/manifest"):
         (vendor / directory).mkdir(parents=True, exist_ok=True)
+    if stream:
+        # Earlier discovery clients ignored argv and would silently pass.
+        if b"--stream\0" not in (sensors / "mid4x10-sensor-discovery").read_bytes():
+            raise ValueError("Rebuild the sensor client with streaming support")
+        rules = (sd_card.BOARD / "ueventd.rc").read_text()
+        (vendor / "etc/ueventd.rc").write_text(rules.replace(
+            "/devices/platform/2005a000.i2c/i2c-2/2-003d/", "/devices/i2c-0/0-003d/"))
+        (vendor / "etc/ueventd.rc").chmod(0o644)
     (system / "etc/vintf").mkdir()
     # Minimal VINTF roots. The actual board fragment must supply the declaration.
     (vendor / "etc/vintf/manifest.xml").write_text(
@@ -251,21 +270,27 @@ def enable_sensor_hal(root, product, sensors):
     rc.write_text(rc.read_text().replace("    trigger late-fs", "    trigger post-fs\n    trigger late-fs") + """
 on early-boot
     start vendor.sensors-mid4x10
-    exec - shell shell -- /system/bin/mid4x10-sensor-discovery
-""")
+    exec - shell shell -- /system/bin/mid4x10-sensor-discovery""" + (" --stream" if stream else "") + "\n")
 
 
-def verify_sensor_hal(log):
+def verify_sensor_hal(log, stream=False):
+    suffix = b" --stream" if stream else b""
     start = log.find(b"starting service 'vendor.sensors-mid4x10'")
-    client = re.search(rb"Service 'exec [0-9]+ \(/system/bin/mid4x10-sensor-discovery\)' "
+    client = re.search(rb"Service 'exec [0-9]+ \(/system/bin/mid4x10-sensor-discovery" + suffix + rb"\)' "
                        rb"\(pid [0-9]+\) exited with status 0 ", log)
     declared = log.find(b"uid=1000,sid=u:r:hal_sensors_default:s0) Found "
                         b"android.hardware.sensors.ISensors/default in device VINTF manifest")
+    if stream:
+        loaded = log.find(b"Loaded kernel module /lib/modules/mid4x10_input_test.ko")
+        lookup = log.find(b"uid=2000,sid=u:r:mid4x10_sensor_client:s0) Found "
+                          b"android.hardware.sensors.ISensors/default in device VINTF manifest")
+        if not client or not 0 <= loaded < start < lookup < client.start():
+            raise ValueError("Missing virtual input module or successful FMQ client exit")
     if not client or not 0 <= start < declared < client.start() < log.find(b"Received sys.powerctl='reboot'"):
         raise ValueError("Missing remote Android Sensors V3 accelerometer discovery")
 
 
-def make_disk(tmp, product, policy, aosp, *, zram=False, sd=False, usb=False, services=None, sensors=None):
+def make_disk(tmp, product, policy, aosp, *, zram=False, sd=False, usb=False, services=None, sensors=None, stream=False):
     root = tmp / "root"
     root.mkdir()
     populate(root, product, policy, aosp, zram=zram, sd=sd)
@@ -286,7 +311,7 @@ def make_disk(tmp, product, policy, aosp, *, zram=False, sd=False, usb=False, se
     if sensors:
         if not services or not sd:
             raise ValueError("The Sensors test requires SD and servicemanager")
-        enable_sensor_hal(root, product, sensors)
+        enable_sensor_hal(root, product, sensors, stream)
     disk = tmp / "system.raw"
     subprocess.run(["mkfs.ext4", "-q", "-b", "4096", "-L", "system", "-d", root,
                     "-E", "root_owner=0:0", disk, "64M"], check=True)
@@ -304,6 +329,8 @@ def make_disk(tmp, product, policy, aosp, *, zram=False, sd=False, usb=False, se
         if services and path in ("/system/bin/mid4x10-manager-test", "/system/bin/mid4x10-sensor-discovery"):
             # Use an existing diagnostic domain with service_manager find.
             label = "u:object_r:dumpstate_exec:s0"
+        if stream and path == "/system/bin/mid4x10-sensor-discovery":
+            label = "u:object_r:mid4x10_sensor_client_exec:s0"
         if sensors and path == "/vendor/bin/hw/" + SENSOR_SERVICE:
             label = subprocess.check_output(["matchpathcon", "-N", "-n", "-f",
                                              root / "vendor/etc/selinux/vendor_file_contexts", path],

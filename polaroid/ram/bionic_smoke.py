@@ -9,6 +9,7 @@ import tempfile
 import zipfile
 
 from smoke import smoke
+from input_params import ladder
 
 
 def runtime_files(aosp, tmp):
@@ -41,17 +42,6 @@ def radio_files(out):
                  "drivers/staging/rtl8723bs/r8723bs.ko"):
         module = out / path
         yield module.name, 0o100400, module.read_bytes()
-
-
-def ladder_flag(tree):
-    def cell(node, key):
-        return int(subprocess.check_output(["fdtget", "-tu", tree, "/adc-keys" + node, key]))
-
-    values = [cell("", "keyup-threshold-microvolt"), cell("", "poll-interval")]
-    for button in ("volume-up", "volume-down", "back"):
-        node = "/button-" + button
-        values.extend([cell(node, "linux,code"), cell(node, "press-threshold-microvolt")])
-    return '-DLADDER="ladder=' + ",".join(map(str, values)) + '"'
 
 
 def display_flags(tree):
@@ -172,7 +162,7 @@ def main():
         sources.extend(headers)
     if args.input:
         sources.extend(["-DINPUT_TEST", Path(__file__).with_name("input_probe.c"),
-                        ladder_flag(args.input / "rk3126-midb147pce51-sd.dtb")])
+                        '-DLADDER="' + ladder(args.input / "rk3126-midb147pce51-sd.dtb") + '"'])
     if args.avc:
         avc = args.avc / "libmid4x10_avc_probe.so"
         sources.extend(["-DAVC_TEST", avc])

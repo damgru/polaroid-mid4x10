@@ -72,6 +72,16 @@ class ManagerTest(unittest.TestCase):
                b"Service 'exec 3 (/system/bin/mid4x10-sensor-discovery)' (pid 65) exited with status 0 waiting\n"
                b"Received sys.powerctl='reboot'")
         system_disk.verify_sensor_hal(log)
+        module = b"Loaded kernel module /lib/modules/mid4x10_input_test.ko\n"
+        lookup = (b"Caller(pid=65,uid=2000,sid=u:r:mid4x10_sensor_client:s0) Found "
+                  b"android.hardware.sensors.ISensors/default in device VINTF manifest.\n")
+        stream = module + log.replace(b"Service 'exec", lookup + b"Service 'exec").replace(
+            b"discovery)", b"discovery --stream)")
+        system_disk.verify_sensor_hal(stream, stream=True)
+        for bad in (log, stream.replace(module, b""), stream.replace(lookup, b""),
+                    stream.replace(b"status 0", b"status 53"), stream.replace(b" --stream", b"")):
+            with self.assertRaises(ValueError):
+                system_disk.verify_sensor_hal(bad, stream=True)
         for bad in (log.replace(b"status 0", b"status 41"), log.replace(b"uid=1000", b"uid=2000"),
                     log.replace(b"hal_sensors_default", b"dumpstate"), log.replace(b"default in", b"other in")):
             with self.assertRaises(ValueError):

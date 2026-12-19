@@ -954,3 +954,45 @@ It does not activate APEXes or generate production linker namespaces.
 The registry probe does not exercise IIO sampling, framework SensorService,
 physical orientation or app access. Keep the diagnostic clients and
 test-only executable labels out of the installed system.
+
+### Sampling through the registered Android HAL in QEMU
+
+Rebuild the sensor binaries as above. Build the virtual SMBus and ADC
+module against the same kernel as the SD guest.
+
+```sh
+make -C "$USB_BUILD" M="$PWD/polaroid/kernel/input-test" MO="$USB_BUILD/input-test" ARCH=arm LLVM=1 modules
+```
+
+For this guest only, add `polaroid/ram/sensor_client.te` to the normal
+monolithic test policy's m4 domain inputs. Include the following additional
+genfs entry alongside the board's genfs_contexts before compiling that
+policy. Keep both additions outside the product policy.
+
+```text
+genfscon sysfs /devices/i2c-0/0-003d/iio:device u:object_r:vendor_mid4x10_accel:s0
+```
+
+Use that policy directory and append `--sensor-stream` to the SD command
+above. First-stage init loads the QEMU-only module from the ramdisk, with
+button thresholds from the build DTB and simulated position 5. The test
+adapts only the I2C path in the board's ueventd rules. The virtual machine
+uses the real Linux STK8312 driver, IIO hrtimer and Android ueventd.
+The diagnostic dumpstate domain cannot share its memfd with the HAL.
+A dedicated test client domain shares just its own queue memory and
+supports the Binder callback. No product domains gain access to dumpstate.
+
+With SELinux enforcing, the UID 2000 client looked up the UID 1000 HAL,
+requested a 20 ms period, checked ten increasing timestamps and XYZ
+(0, 0, +9.6936 m/s²), received FLUSH_COMPLETE, deactivated the sensor
+and verified that another flush was rejected. In a disposable ramdisk,
+changing only the module option to pose=6 reversed Z and caused client
+exit 53 as expected. This covers the driver-to-AIDL path. It leaves
+framework SensorService, physical wiring, axis calibration and on-screen
+rotation to be verified on the tablet.
+
+One 4 GiB virtual SD run hit the 45 second timeout after the system
+superblock read, before the ext4 mount and HAL startup. Three immediate
+repeats with the same configuration passed. The cause of the isolated
+first-stage stall remains unknown. The harness keeps the timeout and
+reports individual failures without retrying.

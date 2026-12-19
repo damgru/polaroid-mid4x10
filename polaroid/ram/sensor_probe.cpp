@@ -1,5 +1,5 @@
 // QEMU-only Binder context. The client owns both FMQs in a separate process.
-#include <aidl/android/hardware/sensors/BnSensorsCallback.h>
+#include "sensor_callback.h"
 #include <aidl/android/hardware/sensors/ISensors.h>
 #include <fmq/AidlMessageQueue.h>
 #include <cmath>
@@ -15,15 +15,6 @@ namespace mid4x10 { std::shared_ptr<ISensors> makeSensors(); }
 } } while (0)
 
 #include "hal_guest.h"
-
-struct Callback final : BnSensorsCallback {
-    ndk::ScopedAStatus onDynamicSensorsConnected(const std::vector<SensorInfo>&) override {
-        return ndk::ScopedAStatus::ok();
-    }
-    ndk::ScopedAStatus onDynamicSensorsDisconnected(const std::vector<int32_t>&) override {
-        return ndk::ScopedAStatus::ok();
-    }
-};
 
 // This guest has no property service to select memfd in libcutils. Supply
 // real shared memory to the FMQ descriptor constructor on the client side.

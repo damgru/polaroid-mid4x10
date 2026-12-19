@@ -1,0 +1,11 @@
+# QEMU system image only. Never include in BOARD_VENDOR_SEPOLICY_DIRS.
+type mid4x10_sensor_client, domain, coredomain;
+type mid4x10_sensor_client_exec, exec_type, file_type, system_file_type;
+init_daemon_domain(mid4x10_sensor_client)
+binder_use(mid4x10_sensor_client)
+hal_client_domain(mid4x10_sensor_client, hal_sensors)
+type mid4x10_sensor_client_tmpfs, file_type;
+tmpfs_domain(mid4x10_sensor_client)
+allow hal_sensors_default mid4x10_sensor_client:fd use;
+allow hal_sensors_default mid4x10_sensor_client_tmpfs:file { getattr read write map };
+allow hal_sensors_default mid4x10_sensor_client:binder call;

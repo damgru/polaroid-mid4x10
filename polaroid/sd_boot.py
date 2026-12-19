@@ -86,8 +86,10 @@ def boot(args, tmp):
     original = reproduce(read_local(args.boot, BOOT), BOOT, stock)
     require(original == reproduce(read_local(args.recovery, RECOVERY), RECOVERY, stock),
             "stock kernel or resources differ")
+    require(not args.sensor_stream or args.sensor_hal, "--sensor-stream needs --sensor-hal")
     system = system_disk.make_disk(tmp, args.product, args.policy, args.aosp, sd=True, zram=True,
-                                   usb=args.usb, services=args.servicemanager, sensors=args.sensor_hal)
+                                   usb=args.usb, services=args.servicemanager, sensors=args.sensor_hal,
+                                   stream=args.sensor_stream)
     record = read_local(args.stock_layout, 4096) if args.stock_layout else None
     layout = stock_layout(record) if record else None
     card, uuid = sd_card.make_card(tmp, system, layout=layout)
@@ -98,7 +100,8 @@ def boot(args, tmp):
     kernel = read_local(args.build / "arch/arm/boot/zImage", BOOT)
     require(len(kernel) >= 48 and struct.unpack_from("<III", kernel, 36) ==
             (0x016f2818, 0, len(kernel)), "invalid zImage")
-    payload = system_disk.first_stage((args.product / "ramdisk/init").read_bytes(), sd=True)
+    payload = system_disk.first_stage((args.product / "ramdisk/init").read_bytes(), sd=True,
+                                      extra=system_disk.input_module(args.build) if args.sensor_stream else ())
     image = pack(kernel, payload, resource, BOOT)
     with card.open("r+b") as disk:
         if layout:
@@ -133,7 +136,9 @@ def boot(args, tmp):
         system_disk.verify_manager(log)
         print("Android servicemanager registered and answered remote NDK Binder pings")
     if args.sensor_hal:
-        system_disk.verify_sensor_hal(log)
+        system_disk.verify_sensor_hal(log, args.sensor_stream)
+        if args.sensor_stream:
+            print("Received ten STK8312 samples and flush completion over the Android FMQ")
         print("Remote Sensors AIDL V3 returned the STK8312 through the platform registry")
     system_disk.verify_zram(log)
     print("Android SD mount, root switch, coldboot and zram passed on one virtual CPU at 512 MiB")
@@ -141,6 +146,7 @@ def boot(args, tmp):
 
 if __name__ == "__main__":
     parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("--sensor-stream", action="store_true", help="load QEMU input module and check FMQ")
     parser.add_argument("--sensor-hal", type=Path, help="directory produced by build_sensor_probe.py")
     parser.add_argument("--servicemanager", type=Path, help="product tree with platform servicemanager")
     parser.add_argument("--usb", action="store_true", help="exercise the board USB init actions")

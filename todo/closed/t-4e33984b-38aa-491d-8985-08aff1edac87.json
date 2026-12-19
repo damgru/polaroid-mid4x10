@@ -1,0 +1,19 @@
+{
+  "tadu": 2,
+  "id": "t-4e33984b-38aa-491d-8985-08aff1edac87",
+  "title": "Stream STK8312 samples via Android servicemanager and FMQ with enforcing SELinux",
+  "state": "done",
+  "category": "general",
+  "type": "task",
+  "priority": "high",
+  "created": "2026-12-19",
+  "started": "2026-12-19",
+  "assignees": [
+    "agent:codex"
+  ],
+  "closed": "2026-12-19",
+  "result": "Stream STK8312 samples via Android servicemanager and FMQ with enforcing SELinux",
+  "evidence": [
+    "Enforcing Android 17 virtual SD boot: kernel module, ueventd, V3 registered HAL, FMQ ten samples and flush passed three consecutive stock-layout repeats after one documented pre-mount timeout. Reversed pose exited 53. Discovery and 120 tests passed."
+  ]
+}
