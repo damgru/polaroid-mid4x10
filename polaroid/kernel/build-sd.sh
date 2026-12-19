@@ -129,6 +129,10 @@ fi
 if $network; then
     "${build[@]}" M="$here/axp192" MO="$out/axp192" modules
     test -s "$out/axp192/mid4x10_gpio.ko"
+    grep -qx CONFIG_CFG80211_REQUIRE_SIGNED_REGDB=y "$out/.config"
+    grep -qx CONFIG_CFG80211_USE_KERNEL_REGDB_KEYS=y "$out/.config"
+    "${build[@]}" M="$here/radio-test" MO="$out/radio-test" modules
+    test -s "$out/radio-test/mid4x10_radio_test.ko"
     for node in radio-gpio wlan-pwrseq i2c@20072000 i2c@20072000/pmic@34 \
                 serial@20064000 serial@20064000/bluetooth; do
         [[ $(fdtget "$tree" "/$node" status) == disabled ]]

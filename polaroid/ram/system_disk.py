@@ -21,19 +21,59 @@ else:
 FSTAB = b"/dev/block/vda /system ext4 ro,noatime wait,first_stage_mount\n"
 
 
-def input_modules(build, *, stream=False, touch=None):
-    if not stream and not touch:
+RADIO_MODULES = (
+    ("axp192/mid4x10_gpio.ko", ()),
+    ("lib/crypto/libarc4.ko", ()),
+    ("lib/crc/crc-ccitt.ko", ()),
+    ("drivers/bluetooth/btrtl.ko", ()),
+    ("drivers/bluetooth/hci_uart.ko", ("btrtl.ko", "crc-ccitt.ko")),
+    ("drivers/staging/rtl8723bs/r8723bs.ko", ("libarc4.ko",)),
+)
+
+
+def radio_firmware(directory):
+    import extract_wifi
+    from .rtl_vq0 import pair
+    from check_stock import read_local
+    db = read_local(directory / "regulatory.db", 1024 * 1024)
+    signature = read_local(directory / "regulatory.db.p7s", 65536)
+    nic = extract_wifi.load(directory / "rtlwifi")
+    fw, config = pair(directory / "rtl_bt")
+    return [("lib/firmware/regulatory.db", 0o100400, db),
+            ("lib/firmware/regulatory.db.p7s", 0o100400, signature),
+            ("lib/firmware/rtlwifi", 0o40755, b""),
+            ("lib/firmware/rtlwifi/" + extract_wifi.NAME, 0o100400, nic),
+            ("lib/firmware/rtl_bt", 0o40755, b""),
+            ("lib/firmware/rtl_bt/rtl8723bs_fw.bin", 0o100400, fw),
+            ("lib/firmware/rtl_bt/rtl8723bs_config.bin", 0o100400, config)]
+
+
+def input_modules(build, *, stream=False, touch=None, radio=None, check_radio=False):
+    if check_radio and not radio:
+        raise ValueError("Radio readback requires firmware")
+    if not stream and not touch and not radio:
         return []
     entries = [("lib", 0o40755, b""), ("lib/modules", 0o40755, b"")]
-    modules, options = [], []
+    modules, options, dependencies = [], [], []
 
-    def add(path, args=""):
+    def add(path, args="", *, deps=(), load=True):
         source = build / path
         entries.append(("lib/modules/" + source.name, 0o100644, source.read_bytes()))
-        modules.append(source.name)
+        dependencies.append(f"{source.name}:" + "".join(" " + d for d in deps) + "\n")
+        if load:
+            modules.append(source.name)
         if args:
             options.append(f"options {source.stem} {args}\n")
 
+    if touch or radio:
+        entries.append(("lib/firmware", 0o40755, b""))
+    if radio:
+        entries.extend(radio_firmware(radio))
+        for path, deps in RADIO_MODULES:
+            # libmodprobe resolves support modules through modules.dep.
+            add(path, deps=deps, load=bool(deps) or path.startswith("axp192/"))
+        if check_radio:
+            add("radio-test/mid4x10_radio_test.ko")
     if stream:
         from .input_params import ladder
         params = ladder(build / "rk3126-midb147pce51-sd.dtb")
@@ -42,14 +82,30 @@ def input_modules(build, *, stream=False, touch=None):
         import extract_touch
         table = extract_touch.read_local(touch, 39072)
         extract_touch.validate(table)
-        entries.extend([("lib/firmware", 0o40755, b""), ("lib/firmware/silead", 0o40755, b""),
+        entries.extend([("lib/firmware/silead", 0o40755, b""),
                         ("lib/firmware/silead/" + extract_touch.NAME, 0o100400, table)])
         add("drivers/input/touchscreen/silead.ko")
         add("touch-test/mid4x10_touch_test.ko", "replay=1")
     return entries + [
-        ("lib/modules/modules.dep", 0o100644, "".join(m + ":\n" for m in modules).encode()),
+        ("lib/modules/modules.dep", 0o100644, "".join(dependencies).encode()),
         ("lib/modules/modules.load", 0o100644, "".join(m + "\n" for m in modules).encode()),
         ("lib/modules/modules.options", 0o100644, "".join(options).encode())]
+
+
+def verify_radio(log):
+    def loaded(name):
+        return log.find(b"Loaded kernel module /lib/modules/" + name.encode())
+
+    checked = log.find(b"MID4X10: RTL8723BS NIC and VQ0 firmware readback passed")
+    database = log.find(b"MID4X10: cfg80211 regulatory database lookup passed")
+    if b"failed to load regulatory.db" in log or b"loaded regulatory.db is malformed" in log or not 0 <= database < checked:
+        raise ValueError("Missing or invalid regulatory database")
+    if not 0 <= checked < loaded("mid4x10_radio_test.ko") < log.find(b"Switching root"):
+        raise ValueError("Missing first-stage RTL8723BS firmware readback")
+    for path, deps in RADIO_MODULES:
+        pos = loaded(Path(path).name)
+        if not 0 <= pos < checked or any(not 0 <= loaded(dep) < pos for dep in deps):
+            raise ValueError(f"Missing or misordered radio module: {path}")
 
 
 def verify_touch(log):

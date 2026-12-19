@@ -100,9 +100,9 @@ def boot(args, tmp):
     kernel = read_local(args.build / "arch/arm/boot/zImage", BOOT)
     require(len(kernel) >= 48 and struct.unpack_from("<III", kernel, 36) ==
             (0x016f2818, 0, len(kernel)), "invalid zImage")
-    payload = system_disk.first_stage((args.product / "ramdisk/init").read_bytes(), sd=True,
-                                      extra=system_disk.input_modules(args.build, stream=args.sensor_stream,
-                                                                      touch=args.touch))
+    modules = system_disk.input_modules(args.build, stream=args.sensor_stream, touch=args.touch,
+                                              radio=args.radio_firmware, check_radio=bool(args.radio_firmware))
+    payload = system_disk.first_stage((args.product / "ramdisk/init").read_bytes(), sd=True, extra=modules)
     image = pack(kernel, payload, resource, BOOT)
     with card.open("r+b") as disk:
         if layout:
@@ -133,6 +133,9 @@ def boot(args, tmp):
     if args.usb:
         system_disk.verify_usb(log)
         print("Android init mounted all three USB FunctionFS control endpoints")
+    if args.radio_firmware:
+        system_disk.verify_radio(log)
+        print("RTL8723BS modules, signed regulatory database and three first-stage firmware requests verified")
     if args.touch:
         system_disk.verify_touch(log)
         print("Silead firmware, Android input permissions and two-finger tracking verified in QEMU")
@@ -150,6 +153,7 @@ def boot(args, tmp):
 
 if __name__ == "__main__":
     parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("--radio-firmware", type=Path, help="directory with private rtlwifi and rtl_bt inputs")
     parser.add_argument("--touch", type=Path, help="QEMU only: private Silead firmware for simulated gestures")
     parser.add_argument("--sensor-stream", action="store_true", help="load QEMU input module and check FMQ")
     parser.add_argument("--sensor-hal", type=Path, help="directory produced by build_sensor_probe.py")

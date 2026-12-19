@@ -94,6 +94,10 @@ def main():
     root = parser.parse_args().aosp.resolve()
     board = Path(__file__).with_name("mid4x10")
     check_touch(root)
+    wifi = root / "vendor/polaroid/mid4x10/rtlwifi"
+    if wifi.exists():
+        import extract_wifi
+        extract_wifi.load(wifi)
     rtl = root / "vendor/polaroid/mid4x10/rtl_bt"
     if rtl.exists():
         sys.path.insert(0, str(board.resolve().parents[1] / "ram"))

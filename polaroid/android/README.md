@@ -1080,3 +1080,48 @@ stock debugfs despite its IRQ label. Confirm the electrical behavior,
 IRQ trigger, actual chip variant and rails before adding an active board
 node. QEMU does not run controller firmware or test physical input,
 InputReader display mapping, gestures in apps or wake from sleep.
+
+### RTL8723BS first-stage modules and firmware
+
+Use a fresh private staging directory outside the fork. For a local
+product build, RADIO_PRIVATE can be "$AOSP/vendor/polaroid/mid4x10".
+If rtl_bt already exists from the Bluetooth step, reuse the verified
+pair and skip the staging command for it. Never distribute this directory,
+the generated boot image or the system image containing these inputs.
+
+```sh
+mkdir -p -m 700 "$RADIO_PRIVATE/rtlwifi"
+python3 -B polaroid/extract_wifi.py "$PRIVATE/MIDB147PCE51.dtb" \
+    "$PRIVATE/boot.img" "$PRIVATE/recovery.fixed" "$RADIO_PRIVATE/rtlwifi"
+python3 -B polaroid/ram/rtl_vq0.py "$VQ0_DIR" "$RADIO_PRIVATE/rtl_bt"
+cp --no-clobber /lib/firmware/regulatory.db /lib/firmware/regulatory.db.p7s "$RADIO_PRIVATE/"
+python3 -B polaroid/sd_boot.py "$USB_BUILD" "$PROD" "$AOSP" "$POLICY_DIR" \
+    "$PRIVATE/MIDB147PCE51.dtb" "$PRIVATE/boot.img" "$PRIVATE/recovery.fixed" \
+    --stock-layout "$PRIVATE/param2.bin" --usb --radio-firmware "$RADIO_PRIVATE"
+```
+
+The extractor requires lzop. It checks the board, matching boot and recovery
+kernels and resources, the compressed stream digest, RTL8723B header,
+RAM size, adjacent array length and image digest. The 32,108 bytes at
+decompressed offset 0xcc9c24 match the local linux-firmware
+rtlwifi/rtl8723bs_nic.bin after zstd decompression. The kernel also
+contains other images. The match does not establish which one the old
+driver selected at runtime. The optional product copy supplies the NIC
+file under /vendor/firmware/rtlwifi for requests after switch_root.
+
+The ramdisk supplies the three Realtek inputs and signed regulatory
+database under /lib/firmware before /vendor exists. Android first-stage
+init loads the AXP192 GPIO provider, hci_uart and r8723bs. Its libmodprobe
+reads modules.dep to load crc-ccitt, btrtl and libarc4 first. The SD
+test adds a QEMU-only module that requests all three paths from the
+kernel and verifies lengths and CRCs. The same module queries a known
+PL WMM entry at 5180 MHz to check that cfg80211 accepted the signed
+database. This lookup neither changes the region nor tests a radio band.
+
+The combined 512 MiB guest passed with USB, touch and accelerometer
+streaming. Export RADIO_PRIVATE and RADIO_KERNEL (the USB build) for
+local packaging tests. The QEMU checker is omitted by default from
+input_modules when preparing radio-only entries. Keep it off hardware.
+The SDIO, UART1 and PMIC nodes remain disabled pending power verification.
+No physical firmware execution, Wi-Fi association or Bluetooth pairing
+has been demonstrated by this boot.

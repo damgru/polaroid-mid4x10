@@ -1,0 +1,19 @@
+{
+  "tadu": 2,
+  "id": "t-85519152-7bec-4516-8fc1-a0cbfc023b8b",
+  "title": "Load RTL8723BS SDIO and UART modules plus verified Wi-Fi and Bluetooth firmware during Android 17 first stage",
+  "state": "done",
+  "category": "general",
+  "type": "task",
+  "priority": "high",
+  "created": "2026-12-19",
+  "started": "2026-12-19",
+  "assignees": [
+    "agent:codex"
+  ],
+  "closed": "2026-12-19",
+  "result": "Load RTL8723BS SDIO and UART modules plus verified Wi-Fi and Bluetooth firmware during Android 17 first stage",
+  "evidence": [
+    "Verified byte-identical Wi-Fi image in stock kernel and local linux-firmware. Android first-stage init resolved all dependencies. QEMU kernel read all three firmware files and queried the signed database, including combined touch, sensor and USB boot. 127 tests passed. Physical radios still disabled."
+  ]
+}
