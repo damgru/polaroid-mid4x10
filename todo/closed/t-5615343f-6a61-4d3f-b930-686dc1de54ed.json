@@ -1,0 +1,19 @@
+{
+  "tadu": 2,
+  "id": "t-5615343f-6a61-4d3f-b930-686dc1de54ed",
+  "title": "Preflight raw and sparse system sizes and CAPEX data space for full SD boot",
+  "state": "done",
+  "category": "general",
+  "type": "task",
+  "priority": "high",
+  "created": "2026-12-19",
+  "started": "2026-12-19",
+  "assignees": [
+    "agent:codex"
+  ],
+  "closed": "2026-12-19",
+  "result": "Preflight raw and sparse system sizes and CAPEX data space for full SD boot",
+  "evidence": [
+    "Two geometry and CAPEX tests passed. Active private parameter record accepted a 2 GiB test file, rejected 4096 bytes over and rejected inadequate data for an ARM runtime ZIP fixture. Full product measurement awaits systemimage."
+  ]
+}

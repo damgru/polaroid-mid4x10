@@ -1150,3 +1150,24 @@ vendor_mid4x10_firmware label matches the four specific names under
 both vendor paths. Other vendor files retain their existing labels.
 The test uses the local monolithic policy. Verify product image labels,
 split policy and actual radio and touchscreen resume on hardware.
+
+### Space check before a full external boot
+
+After a successful systemimage build use the matching, clean product staging
+tree and a private copy of the active 4096-byte parameter record.
+
+```sh
+python3 -B polaroid/check_space.py "$PROD" "$PRIVATE/param2.bin"
+```
+
+This compares the raw length or Android sparse header's expanded length
+with the stock system extent (2 GiB). It also totals the uncompressed
+`original_apex` members of staged CAPEX files, rounded separately to 4 KiB.
+Android 17 enables compressed APEX for this build. The default data budget
+is the 32 MiB diagnostic SD partition. Use `--data-bytes N` to evaluate a
+different proposed external layout. This does not resize or write any image.
+
+This is a capacity screen only. It cannot validate sparse chunks, signatures,
+filesystem integrity, stale staging files or final free space. Plan additional
+space for filesystem metadata, ART compilation, updates, apps and user data.
+The small init test disk does not establish that the full product fits.
