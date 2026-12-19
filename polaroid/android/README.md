@@ -1347,6 +1347,18 @@ The enforcing guest reached phase 500 with Wi-Fi disabled by default.
 This confirms framework initialization only. The diskless QEMU test
 with a separate test client covers association and DHCP independently.
 
+A later disposable guest enabled Wi-Fi after sys.boot_completed. With
+two hwsim radios, Android brought wlan0 up in STA_SCAN mode and switched
+the same interface to STA_CONNECTIVITY. Three scans found no BSS. There
+was no AP or saved network. The first command passed and the second
+correctly returned 2. Supply private logcat segments in chronological
+order, including the Zygote fork. Neither check proves IP connectivity.
+
+```sh
+python3 -B polaroid/check_wifi.py "$CONSOLE" "$OLDER_LOGCAT" "$LATEST_LOGCAT"
+python3 -B polaroid/check_wifi.py "$CONSOLE" "$OLDER_LOGCAT" "$LATEST_LOGCAT" --associated
+```
+
 The SD tree keeps the physical radio off. Verify power sequencing, SDIO
 enumeration, legal firmware and regulatory data first. Then confirm wlan0,
 AIDL startup and scanning with SELinux enforcing. Test WPA2 association,
