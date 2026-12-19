@@ -294,12 +294,27 @@ The board fstab is shared between the legacy test ramdisk and
 /system/etc. At late-fs the product's mid4x10-storage.rc mounts the
 third GPT partition by its board-specific name mid4x10-data. It has
 no format or repair flag and no fallback to the stock userdata name.
-The test uses a fresh 32 MiB ext4 filesystem and the standard Android
+By default the test uses a fresh 32 MiB ext4 filesystem and the Android
 userdata_block_device label. The minimal init script writes a marker
 in /data/system after mount. The guest must unmount /data cleanly
 during reboot. Host checks compare all bytes outside the data partition
 against the original card, run e2fsck -fn and read the marker with
 debugfs from the disposable copy. No host mount or loop device is used.
+
+Append `--data-mib 4096 --reboot` to the stock layout command above
+to run two independent QEMU processes with one disposable 8 GiB SDHC
+image. The first boot writes `sd-ok`. The second init copies the old
+marker to a separate file before writing `sd-next`. The host checks both
+values, the partition boundaries and ext4 after shutdown. The kernel,
+ramdisk and system are identical across boots. Only the second QEMU
+command line requests readback. Each boot runs all selected peripheral
+checks. The large partition test passed with 512 MiB of guest RAM and
+the diagnostic system. It does not establish full product space usage.
+
+The data partition supports 32 to 4096 whole MiB. The test copies
+nonzero chunks into sparse temporary files with bounded memory. For a
+4 GiB partition pass `--data-bytes 4294967296` to `check_space.py`.
+All temporary media are discarded when the test ends.
 
 This filesystem is unencrypted and only suitable for synthetic tests.
 It must not hold personal data. File-based encryption, KeyMint, vold,

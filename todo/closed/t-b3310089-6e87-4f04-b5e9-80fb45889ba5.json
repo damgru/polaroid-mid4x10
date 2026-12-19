@@ -1,0 +1,19 @@
+{
+  "tadu": 2,
+  "id": "t-b3310089-6e87-4f04-b5e9-80fb45889ba5",
+  "title": "Boot Android with a large sparse external data partition and verify isolated guest writes",
+  "state": "done",
+  "category": "general",
+  "type": "task",
+  "priority": "high",
+  "created": "2026-12-19",
+  "started": "2026-12-19",
+  "assignees": [
+    "agent:codex"
+  ],
+  "closed": "2026-12-19",
+  "result": "Boot Android with a large sparse external data partition and verify isolated guest writes",
+  "evidence": [
+    "Two separate ARM QEMU instances booted the same 8 GiB virtual card. Android 17 init copied sd-ok before writing sd-next on 4 GiB data. Clean e2fsck, no changes outside data, default 32 MiB regression passed, 133 tests passed."
+  ]
+}

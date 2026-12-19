@@ -229,7 +229,12 @@ def populate(root, product, policy, aosp, *, zram=False, sd=False):
 on post-fs-data
     restorecon /data
     mkdir /data/system 0775 system system encryption=None
-    write /data/system/mid4x10-test sd-ok
+
+on post-fs-data && property:ro.boot.mid4x10_readback=sd-next
+    copy /data/system/mid4x10-test /data/system/mid4x10-previous
+
+on post-fs-data
+    write /data/system/mid4x10-test ${ro.boot.mid4x10_readback:-sd-ok}
 """)
     # The host may have a restrictive umask. Keep the guest paths searchable.
     for path in [root, *root.rglob("*")]:

@@ -2,7 +2,6 @@
 from dataclasses import dataclass
 import json
 from pathlib import Path
-import shutil
 import subprocess
 import tempfile
 from uuid import UUID
@@ -25,7 +24,22 @@ class Layout:
     data: int
 
 
-def make_card(tmp, system, *, layout=None):
+def copy_sparse(source, dest, length):
+    """Copy into a fresh zero-filled extent with bounded memory."""
+    zero = bytes(MIB)
+    while length:
+        count = min(length, MIB)
+        block = source.read(count)
+        if len(block) != count:
+            raise ValueError("Short image read")
+        if block == zero[:count]:
+            dest.seek(count, 1)
+        else:
+            dest.write(block)
+        length -= count
+
+
+def make_card(tmp, system, *, layout=None, data_size=DATA_SIZE):
     """Leave a blank boot slot for device discovery. QEMU supplies the kernel."""
     if system.is_symlink() or not system.is_file():
         raise ValueError("Expected a regular raw test system image")
@@ -38,14 +52,16 @@ def make_card(tmp, system, *, layout=None):
             layout.boot + layout.boot_size <= layout.system and size <= layout.system_size and
             layout.system + layout.system_size <= layout.data <= 3 * 1024**3):
         raise ValueError("Invalid or overlapping SD extents")
-    capacity = 1 << (layout.data + DATA_SIZE + MIB - 1).bit_length()
+    if not DATA_SIZE <= data_size <= 4096 * MIB or data_size % MIB:
+        raise ValueError("Expected 32 to 4096 whole MiB of external data")
+    capacity = 1 << (layout.data + data_size + MIB - 1).bit_length()
     card = Path(tmp) / "sd.raw"
     with card.open("xb") as out:
         out.truncate(capacity)
     # Separate the kernel's boot partition identity from the system volume name.
     extents = [("boot", layout.boot, layout.boot_size),
                ("system", layout.system, layout.system_size),
-               ("mid4x10-data", layout.data, DATA_SIZE)]
+               ("mid4x10-data", layout.data, data_size)]
     spec = "label: gpt\nunit: sectors\n\n" + "".join(
         f"start={start // SECTOR},size={length // SECTOR},name={name}\n"
         for name, start, length in extents)
@@ -59,47 +75,52 @@ def make_card(tmp, system, *, layout=None):
         raise ValueError("Unexpected microSD partition geometry")
     with card.open("r+b") as out, system.open("rb") as source:
         out.seek(layout.system)
-        shutil.copyfileobj(source, out, MIB)
-        if out.tell() != layout.system + size:
+        copy_sparse(source, out, size)
+        if source.read(1):
             raise ValueError("System image changed during copy")
     # Format a new regular file, never a partition on the host.
     with tempfile.TemporaryDirectory(dir=tmp) as scratch:
         raw = Path(scratch) / "data.raw"
         subprocess.run(["mkfs.ext4", "-q", "-b", "4096", "-L", "mid4x10-data",
-                        "-E", "root_owner=0:0", raw, str(DATA_SIZE // 4096)], check=True)
+                        "-E", "root_owner=0:0", raw, str(data_size // 4096)], check=True)
         with card.open("r+b") as out, raw.open("rb") as source:
             out.seek(layout.data)
-            shutil.copyfileobj(source, out, MIB)
+            copy_sparse(source, out, data_size)
     subprocess.run(["sfdisk", "--verify", card], check=True, stdout=subprocess.PIPE)
     return card, str(UUID(table["partitions"][0]["uuid"]))
 
 
-def verify_writes(original, guest):
+def verify_writes(original, guest, *, data_size=DATA_SIZE, readback=False):
     """Check the disposable copy after shutdown, without mounting any host filesystem."""
     table = json.loads(subprocess.check_output(["sfdisk", "--json", original]))["partitiontable"]
     data = table["partitions"][2]
-    if data["name"] != "mid4x10-data" or data["size"] * SECTOR != DATA_SIZE:
+    if data["name"] != "mid4x10-data" or data["size"] * SECTOR != data_size:
         raise ValueError("Unexpected data partition")
     start = data["start"] * SECTOR
     end = original.stat().st_size
-    if end != guest.stat().st_size or start + DATA_SIZE > end:
+    if end != guest.stat().st_size or start + data_size > end:
         raise ValueError("Unexpected card length")
-    with original.open("rb") as before, guest.open("rb") as after:
-        for offset in range(0, start, MIB):
-            size = min(start - offset, MIB)
-            if before.read(size) != after.read(size):
-                raise ValueError("Guest modified GPT, boot or system")
-        before.seek(DATA_SIZE, 1)
-        payload = after.read(DATA_SIZE)
-        for offset in range(start + DATA_SIZE, end, MIB):
-            if before.read(MIB) != after.read(MIB):
-                raise ValueError("Guest wrote beyond data")
     with tempfile.TemporaryDirectory() as tmp:
         raw = Path(tmp) / "result.ext4"
-        raw.write_bytes(payload)
+        with original.open("rb") as before, guest.open("rb") as after:
+            for offset in range(0, start, MIB):
+                size = min(start - offset, MIB)
+                if before.read(size) != after.read(size):
+                    raise ValueError("Guest modified GPT, boot or system")
+            before.seek(data_size, 1)
+            with raw.open("xb") as dest:
+                dest.truncate(data_size)
+                copy_sparse(after, dest, data_size)
+            for offset in range(start + data_size, end, MIB):
+                if before.read(MIB) != after.read(MIB):
+                    raise ValueError("Guest wrote beyond data")
         subprocess.run(["e2fsck", "-fn", raw], check=True, stdout=subprocess.PIPE,
                        stderr=subprocess.STDOUT)
         marker = subprocess.check_output(["debugfs", "-R", "cat /system/mid4x10-test", raw],
                                          stderr=subprocess.PIPE)
-        if marker != b"sd-ok":
+        if marker != (b"sd-next" if readback else b"sd-ok"):
             raise ValueError("Android data write did not persist")
+        previous = subprocess.check_output(["debugfs", "-R", "cat /system/mid4x10-previous", raw],
+                                           stderr=subprocess.PIPE)
+        if previous != (b"sd-ok" if readback else b""):
+            raise ValueError("Unexpected Android data from the previous boot")

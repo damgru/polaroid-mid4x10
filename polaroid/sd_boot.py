@@ -96,7 +96,8 @@ def boot(args, tmp):
                                    reload_modules=modules if args.vendor_reload else None)
     record = read_local(args.stock_layout, 4096) if args.stock_layout else None
     layout = stock_layout(record) if record else None
-    card, uuid = sd_card.make_card(tmp, system, layout=layout)
+    data_size = args.data_mib * sd_card.MIB
+    card, uuid = sd_card.make_card(tmp, system, layout=layout, data_size=data_size)
     offset = layout.boot if layout else sd_card.BOOT_START
     tree, cmdline = board_tree(args.build / "rk3126-midb147pce51-sd.dtb", tmp / "sd.dtb", uuid)
     entries = RESOURCE["read_entries"](original[1])
@@ -129,8 +130,24 @@ def boot(args, tmp):
     zimage = tmp / "zImage"
     zimage.write_bytes(embedded)
     cmdline = cmdline.replace("console=ttyGS0 ", "") + " printk.devkmsg=on loglevel=8 panic=1"
-    log = run_guest(zimage, slot[start:start + size], 512, cmdline, system_disk=card, cpus=4, sd=True,
-                    inspect_card=sd_card.verify_writes)
+
+    def inspect(original, guest):
+        sd_card.verify_writes(original, guest, data_size=data_size, readback=second)
+        if args.reboot and not second:
+            # Both paths belong to this temporary run. Preserve the verified first boot.
+            guest.replace(original)
+
+    for second in ([False, True] if args.reboot else [False]):
+        extra_args = " androidboot.mid4x10_readback=sd-next" if second else ""
+        log = run_guest(zimage, slot[start:start + size], 512, cmdline + extra_args,
+                        system_disk=card, cpus=4, sd=True, inspect_card=inspect)
+        verify_boot(args, log)
+        print(f"Verified persistent marker and isolated writes on {args.data_mib} MiB external data")
+        if second:
+            print("Second Android init read back the first boot marker")
+
+
+def verify_boot(args, log):
     system_disk.verify(log, sd=True, online=1)
     if args.usb:
         system_disk.verify_usb(log)
@@ -158,6 +175,9 @@ def boot(args, tmp):
 
 if __name__ == "__main__":
     parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("--reboot", action="store_true", help="restart QEMU with the first guest's data")
+    parser.add_argument("--data-mib", type=int, default=sd_card.DATA_SIZE // sd_card.MIB,
+                        help="temporary external data partition in MiB (32 to 4096)")
     parser.add_argument("--vendor-reload", action="store_true", help="repeat firmware reads after switch_root")
     parser.add_argument("--radio-firmware", type=Path, help="directory with private rtlwifi and rtl_bt inputs")
     parser.add_argument("--touch", type=Path, help="QEMU only: private Silead firmware for simulated gestures")

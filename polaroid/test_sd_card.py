@@ -61,6 +61,36 @@ class SdCardTest(unittest.TestCase):
             with self.assertRaisesRegex(ValueError, "length"):
                 sd_card.verify_writes(card, source)
 
+    @unittest.skipUnless(shutil.which("sfdisk"), "requires sfdisk")
+    def test_large_data_is_sparse_and_size_is_checked(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            source = Path(tmp) / "system.raw"
+            source.write_bytes(bytes(4096))
+            for bad in (31 << 20, (32 << 20) + 1, 4097 << 20):
+                with self.assertRaisesRegex(ValueError, "whole MiB"):
+                    sd_card.make_card(tmp, source, data_size=bad)
+            card, _ = sd_card.make_card(tmp, source, data_size=4 << 30)
+            self.assertEqual(card.stat().st_size, 8 << 30)
+            self.assertLess(card.stat().st_blocks * 512, 512 << 20)
+            with self.assertRaisesRegex(ValueError, "Unexpected data partition"):
+                sd_card.verify_writes(card, card)
+            with self.assertRaisesRegex(ValueError, "did not persist"):
+                sd_card.verify_writes(card, card, data_size=4 << 30, readback=True)
+
+    def test_sparse_copy_preserves_offsets_and_rejects_truncation(self):
+        with tempfile.TemporaryFile() as source, tempfile.TemporaryFile() as dest:
+            pattern = bytes(sd_card.MIB) + b"middle" + bytes(2 * sd_card.MIB)
+            source.write(pattern)
+            source.seek(0)
+            dest.write(b"prefix")
+            dest.truncate(6 + len(pattern))
+            sd_card.copy_sparse(source, dest, len(pattern))
+            self.assertEqual(dest.tell(), 6 + len(pattern))
+            dest.seek(0)
+            self.assertEqual(dest.read(), b"prefix" + pattern)
+            with self.assertRaisesRegex(ValueError, "Short image"):
+                sd_card.copy_sparse(source, dest, 1)
+
     def test_requires_named_partition_and_read_only_mount(self):
         parts = dict(files(system_disk.first_stage(b"init", sd=True)))
         self.assertNotIn("fstab.virt", parts)
