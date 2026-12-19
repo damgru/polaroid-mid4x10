@@ -31,6 +31,24 @@ class FrameworkBootTest(unittest.TestCase):
             with self.assertRaises(ValueError):
                 check_framework_boot(CONSOLE, log)
 
+    def test_systemui(self):
+        stamp = b"01-01 01:02:09.456 "
+        start = stamp + b"1000 680 731 I am_proc_start: [0,1063,10064,com.android.systemui,bound-service,{}]\n"
+        child = stamp + b"10064 1063 1063 "
+        fork = child + b"I Zygote  : Process 1063 created for com.android.systemui\n"
+        reply = child + b"I SystemUIService: Found SurfaceFlinger's GPU Priority: 12546\n"
+        done = child + b"V SystemUIBootTiming: StartServices took to complete: 258912ms\n"
+        log = start + fork + reply + done
+        check_framework_boot(CONSOLE, LOG + log, systemui=True)
+        for bad in (start + log, log.replace(fork, b""), log.replace(reply, b""), log.replace(done, b""),
+                    start + fork + done + reply, log.replace(b"1063 1063", b"1063 1064", 1),
+                    log.replace(b"10064", b"10065", 1), log.replace(b"680 731", b"681 731"),
+                    log + b"I am_anr: [0,1063,com.android.systemui,1,timeout]",
+                    log + b"I am_crash: [1063,0,com.android.systemui,1,error]",
+                    log + b"I am_proc_died: [0,1063,com.android.systemui,1]"):
+            with self.assertRaises(ValueError):
+                check_framework_boot(CONSOLE, LOG + bad, systemui=True)
+
     def test_start_apps(self):
         main = b"01-01 01:02:09.456 1000 680 680 V SystemServerTiming: "
         worker = b"01-01 01:02:09.456 1000 680 731 I "

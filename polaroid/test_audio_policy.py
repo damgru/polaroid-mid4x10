@@ -60,8 +60,14 @@ show:
 """)
             packages, copies = result.splitlines()
             self.assertEqual(set(packages.split()), AUDIO | {"android.hardware.power-service.example"})
-            for pair in copies.split():
+            xml = copies.split()
+            # The Go profile also includes a Launcher3 feature declaration.
+            self.assertIn("frameworks/native/data/etc/android.software.app_widgets.xml:"
+                          "system/vendor/etc/permissions/android.software.app_widgets.xml", xml)
+            for pair in xml:
                 src, dst = pair.split(":")
+                if dst == "system/vendor/etc/permissions/android.software.app_widgets.xml":
+                    continue
                 self.assertEqual(Path(dst).parent, Path("system/vendor/etc"))
                 shutil.copyfile(out / src, out / Path(dst).name)
             subprocess.run(["xmllint", "--nonet", "--noout", "--xinclude", "--schema", schema, POLICY],

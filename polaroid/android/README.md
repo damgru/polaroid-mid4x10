@@ -876,6 +876,16 @@ result does not rule out a similar wait.
 python3 -B polaroid/check_anr.py "$TRACE" --mesa "$MESA_VM_BUILD/mesa/src/gallium/targets/dri/libgallium_dri.so"
 ```
 
+Use the SystemUI check independently of --start-apps. It matches a single
+process start from system_server to the UID, PID and main thread of the
+child, then checks the GPU priority response and the end of StartServices.
+It rejects SystemUI crashes, ANRs and process death. It cannot replace the
+separate binding check, window focus or display verification.
+
+```sh
+python3 -B polaroid/check_framework_boot.py "$CONSOLE" "$OLDER_LOGCAT" "$LATEST_LOGCAT" --systemui
+```
+
 The VM sets service.sf.prime_shader_cache=0 as in Cuttlefish
 shared/graphics/device_vendor.mk. The tablet retains the platform default.
 With this setting on the private ARM image SystemUI received GPU priority

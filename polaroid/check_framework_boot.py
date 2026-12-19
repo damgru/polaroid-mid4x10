@@ -79,8 +79,29 @@ def check_webview(log, prefix):
         offset = match.end()
 
 
+def check_systemui(log, prefix, server):
+    """Match one launch to the main thread through GPU query and service startup."""
+    worker = prefix + rb"1000 +" + server + rb" +[1-9]\d* I "
+    name = rb"com\.android\.systemui"
+    starts = list(re.finditer(worker + rb"am_proc_start: \[0,([1-9]\d*),([1-9]\d*)," + name + b",",
+                              log, re.MULTILINE))
+    require(len(starts) == 1, "expected one SystemUI start")
+    pid, uid = starts[0].groups()
+    main = prefix + uid + b" +" + pid + b" +" + pid + b" "
+    offset = starts[0].end()
+    for event in (rb"I Zygote +: Process " + pid + b" created for " + name,
+                  rb"I SystemUIService: Found SurfaceFlinger's GPU Priority: [1-9]\d*",
+                  rb"V SystemUIBootTiming: StartServices took to complete: \d+ms"):
+        match = re.compile(main + event + rb"\r?$", re.MULTILINE).search(log, offset)
+        require(match, "missing or misordered SystemUI milestone: " + event.decode())
+        offset = match.end()
+    require(not re.search(rb"(?:am_(?:anr|crash|proc_died): \[[^\n]*,|ANR in )" + name + rb"(?=[,\]\s]|$)",
+                          log), "SystemUI crash, ANR or process death")
+
+
 def check_framework_boot(console, logcat, *, first_boot=False, complete_batch=False, vm_timings=False,
-                         wifi_services=False, start_apps=False, preopt=False, webview_preload=False):
+                         wifi_services=False, start_apps=False, preopt=False, webview_preload=False,
+                         systemui=False):
     start_apps = start_apps or webview_preload
     complete_batch = complete_batch or vm_timings or preopt
     first_boot = first_boot or complete_batch
@@ -150,6 +171,8 @@ def check_framework_boot(console, logcat, *, first_boot=False, complete_batch=Fa
         native = prefix + rb"1000 +" + server + rb" +[1-9]\d* I Nl80211Native: Initialization status: "
         states = re.findall(native + rb"(true|false)\r?$", logcat[offset:], re.MULTILINE)
         require(states and states[-1] == b"true", "missing successful native Wi-Fi initialization")
+    if systemui:
+        check_systemui(logcat[fork.end():], prefix, server)
     if webview_preload:
         check_webview(logcat[fork.end():], prefix)
     if start_apps:
@@ -193,12 +216,15 @@ if __name__ == "__main__":
                         help="also check phase 600, SystemUI and NetworkStack bindings and home startup request")
     parser.add_argument("--webview-preload", action="store_true",
                         help="also require app startup and a clean ARM WebView child preload")
+    parser.add_argument("--systemui", action="store_true",
+                        help="check the SystemUI GPU priority reply and StartServices completion")
     args = parser.parse_args()
     logcat = b"\n".join(read_local(path, 8 << 20) for path in args.logcat)
     stats = check_framework_boot(read_local(args.console, 64 << 20), logcat,
                                  first_boot=args.first_boot, complete_batch=args.complete_batch,
                                  vm_timings=args.vm_timings, wifi_services=args.wifi_services,
-                                 start_apps=args.start_apps, preopt=args.preopt, webview_preload=args.webview_preload)
+                                 start_apps=args.start_apps, preopt=args.preopt, webview_preload=args.webview_preload,
+                                 systemui=args.systemui)
     if stats:
         count, performed, duration = stats[:3]
         print(f"First boot: {count} packages, {performed} verified, {count - performed} skipped, "
@@ -208,6 +234,8 @@ if __name__ == "__main__":
               f"phase 480 {stats[5]} ms. No VM volume trim logged in the observed batch.")
     if args.wifi_services:
         print("WifiService registration, native nl80211 initialization and connectivity startup observed. Association unverified.")
+    if args.systemui:
+        print("SystemUI received the GPU priority and started its services. Launcher focus unverified.")
     if args.webview_preload:
         print("ARM WebView preload observed. Page rendering unverified.")
     if args.start_apps or args.webview_preload:
