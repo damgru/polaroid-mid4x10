@@ -1,0 +1,33 @@
+# Private QEMU fixture only. Verify ALSA independently of the unprivileged player.
+service mid4x10-audio-test /system/bin/mid4x10-audio-test
+    user graphics
+    group graphics audio
+    disabled
+    oneshot
+    timeout_period 240
+
+service mid4x10-audio-play /system/bin/mid4x10-audio-play
+    user shell
+    group shell
+    seclabel u:r:shell:s0
+    disabled
+    oneshot
+    timeout_period 240
+
+service mid4x10-audio-wait /system/bin/mid4x10-audio-play wait
+    user shell
+    group shell
+    seclabel u:r:shell:s0
+    disabled
+    oneshot
+    timeout_period 2400
+
+on property:init.svc.bootanim=running && property:init.svc.audioserver=running
+    start mid4x10-audio-wait
+
+# Recheck services in the player even if the waiting process died unexpectedly.
+on property:init.svc.mid4x10-audio-wait=stopped
+    start mid4x10-audio-test
+
+on property:init.svc.mid4x10-audio-test=running
+    start mid4x10-audio-play

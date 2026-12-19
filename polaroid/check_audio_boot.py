@@ -108,6 +108,43 @@ def check_audio_boot(console, logcat, *, loopback=False):
         threads.add(tid)
 
 
+def check_stereo(console, logcat):
+    """Match independent AudioTrack and ALSA probes on the same loopback boot."""
+    check_audio_boot(console, logcat, loopback=True)
+    pids = set()
+
+    def service(name, uid):
+        service = b"'mid4x10-audio-" + name + b"'"
+        starts = re.findall(rb"init: \.\.\. started service " + service + rb" has pid ([1-9]\d*)\b", console)
+        require(len(starts) == 1 and starts[0] not in pids, "missing or repeated audio probe")
+        pid = starts[0]
+        pids.add(pid)
+        require(b"init: Service " + service + b" (pid " + pid + b") exited with status 0 " in console,
+                "audio probe did not exit successfully")
+        return rb"^\S+ +\S+ +" + uid + b" +" + pid + b" +" + pid + rb" I MID4X10Audio: "
+
+    gate = service(b"wait", b"shell")
+    capture = service(b"test", b"1003")
+    player = service(b"play", b"shell")
+    offset = 0
+
+    def event(prefix, message):
+        nonlocal offset
+        match = re.compile(prefix + message + rb"\r?$", re.MULTILINE).search(logcat, offset)
+        require(match, "missing or misordered stereo probe event: " + message.decode())
+        offset = match.end()
+
+    event(gate, b"gate ready, handing off to ALSA verifier")
+    event(capture, b"ALSA 0,1 ready")
+    event(player, b"AAudio open AAUDIO_OK")
+    event(player, b"writing AudioTrack 44100 Hz stereo")
+    start = offset
+    event(player, b"AudioTrack frames=44100")
+    # Capture may finish while the client is still writing the rest of the second.
+    offset = start
+    event(capture, rb"PASS ALSA 0,1 stereo 1100/1700 Hz consecutive=5 gaps=\d+")
+
+
 def check_clip_request(console, logcat):
     """OpenSL setup may be skipped even after BootAnimation logs a play request."""
     starts = re.findall(rb"init: \.\.\. started service 'bootanim' has pid ([1-9]\d*)\b", console)
@@ -131,9 +168,15 @@ if __name__ == "__main__":
     check.add_argument("logcat", type=Path)
     check.add_argument("--loopback", action="store_true", help="also require ALSA loopback in first-stage init")
     check.add_argument("--clip-request", action="store_true", help="require an audioplay request without player errors")
+    stereo = modes.add_parser("stereo", help="require the shell AudioTrack probe and independent ALSA capture")
+    stereo.add_argument("console", type=Path)
+    stereo.add_argument("logs", nargs="+", type=Path, help="logcat files from one guest, oldest first")
     args = parser.parse_args()
     if args.action == "clip":
         boot_clip(args.output)
+    elif args.action == "stereo":
+        check_stereo(read_local(args.console, 64 << 20), b"\n".join(read_local(p, 8 << 20) for p in args.logs))
+        print("Stereo signal verified on the virtual ALSA card. Physical playback untested.")
     else:
         console = read_local(args.console, 64 << 20)
         logcat = read_local(args.logcat, 64 << 20)

@@ -6,7 +6,7 @@ import unittest
 import wave
 import zipfile
 
-from check_audio_boot import boot_clip, check_audio_boot, check_clip_request
+from check_audio_boot import boot_clip, check_audio_boot, check_clip_request, check_stereo
 
 
 CONSOLE = b"""Kernel command line: test
@@ -35,6 +35,28 @@ LOG = b"""12-19 10:00:00 1041 111 111 D AHAL_Module: setMasterVolume: default: 1
 
 
 class AudioBootTest(unittest.TestCase):
+    def test_stereo_requires_both_processes_and_distinct_signal(self):
+        console = CONSOLE
+        for pid, role in enumerate(("wait", "test", "play"), 444):
+            console += (f"init: ... started service 'mid4x10-audio-{role}' has pid {pid}\n"
+                        f"init: Service 'mid4x10-audio-{role}' (pid {pid}) exited with status 0 oneshot\n").encode()
+        log = LOG + b"""
+12-19 10:02:00 shell 444 444 I MID4X10Audio: gate ready, handing off to ALSA verifier
+12-19 10:02:01 1003 445 445 I MID4X10Audio: ALSA 0,1 ready
+12-19 10:02:11 shell 446 446 I MID4X10Audio: AAudio open AAUDIO_OK
+12-19 10:02:12 shell 446 446 I MID4X10Audio: writing AudioTrack 44100 Hz stereo
+12-19 10:02:13 1003 445 445 I MID4X10Audio: PASS ALSA 0,1 stereo 1100/1700 Hz consecutive=5 gaps=2
+12-19 10:02:14 shell 446 446 I MID4X10Audio: AudioTrack frames=44100
+"""
+        check_stereo(console, log)
+        for before, after in ((b"445 445 I MID4X10Audio: PASS", b"446 446 I MID4X10Audio: PASS"),
+                              (b"1100/1700", b"440/660"), (b"frames=44100", b"frames=4410"),
+                              (b"consecutive=5", b"consecutive=4"), (b"shell", b"root")):
+            with self.assertRaises(ValueError):
+                check_stereo(console, log.replace(before, after))
+        with self.assertRaises(ValueError):
+            check_stereo(console.replace(b"status 0", b"status 1"), log)
+
     def test_setup(self):
         check_audio_boot(CONSOLE, LOG, loopback=True)
         for bad in (CONSOLE * 2, CONSOLE.replace(b"index=0", b"index=1"),

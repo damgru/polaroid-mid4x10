@@ -1004,7 +1004,44 @@ audioplay explicitly skipped engine creation because the service was
 not ready. The clip request check correctly failed. A separate AudioTrack
 probe timed out after 113.7 s while audioserver waited for the activity
 service. AudioPolicyService registers a UID observer with ActivityManager
-before the audio services are published. Retest after registration.
+before the audio services are published.
+
+### Verify stereo through Android and the virtual ALSA card
+
+Run these commands from the fork root. Choose a new private output
+directory outside the source and build trees.
+
+```sh
+python3 -B polaroid/android/build_audio_loopback.py --host-only
+python3 -B polaroid/android/build_audio_loopback.py "$AOSP" "$PRODUCT_OUT" "$PRIVATE/stereo"
+```
+
+On an expendable VM image only, install the two generated executables
+in /system/bin with mode 0755, root ownership and the following SELinux
+types. Install the generated rc in /system/etc/init as root, mode 0644,
+type system_file. Never include these diagnostics in the tablet product.
+
+| Executable | Type | Role |
+| --- | --- | --- |
+| mid4x10-audio-play | shell_exec | Wait for AudioFlinger, AudioPolicyService and framework audio, then play as shell through AAudio with MMAP disabled |
+| mid4x10-audio-test | bootanim_exec | Verify the Loopback card identity and capture from ALSA card 0 device 1 as graphics with the audio group |
+
+Boot with `--audio-loopback`. Keep the console and nonempty logcat
+segments from the same observation private. Pass segments oldest first.
+
+```sh
+python3 -B polaroid/check_audio_boot.py stereo "$CONSOLE" "$OLDER_LOGCAT" "$LATEST_LOGCAT"
+```
+
+The early receiver stopped before the first successful AudioTrack write.
+With the service gate, a larger capture buffer and bounded read retries,
+the independent receiver detected 1100 Hz left and 1700 Hz right for
+five consecutive 10 ms blocks without a read gap. The client wrote
+44,100 stereo frames. The check requires successful exits of all three
+processes and rejects a client-only result. The host tests also reject
+swapped channels, mono, silence and the separate boot animation tones.
+This verifies a sample of the virtual output, not microphone recording
+or the board codec.
 
 The product selects the vendor APEX com.android.hardware.audio and the
 AOSP effects configuration. The core AIDL v4 manifest advertises default,
