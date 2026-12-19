@@ -47,3 +47,56 @@ class PanelTest(unittest.TestCase):
             with self.subTest(key=key):
                 expected = 42000000 if key == "clock-frequency" else value
                 self.assertEqual(cell(stock, TIMING, key), expected)
+
+    @unittest.skipUnless(os.getenv("DISPLAY_DTB"), "set DISPLAY_DTB for DRM graph checks")
+    def test_isolated_display(self):
+        tree = Path(os.environ["DISPLAY_DTB"])
+        for node in ("display-subsystem", "vop@1010e000", "lvds", "phy@20038000",
+                     "regulator-panel", "panel", "backlight", "pwm@20050000",
+                     "mmc@10214000", "mmc@10218000", "mmc@1021c000"):
+            self.assertEqual(subprocess.check_output(
+                ["fdtget", tree, "/" + node, "status"]).strip(), b"disabled")
+        for a, b in (("/vop@1010e000/port/endpoint@2", "/lvds/ports/port@0/endpoint"),
+                     ("/lvds/ports/port@1/endpoint", "/panel/port/endpoint")):
+            self.assertEqual(cell(tree, a, "remote-endpoint"), cell(tree, b, "phandle"))
+            self.assertEqual(cell(tree, b, "remote-endpoint"), cell(tree, a, "phandle"))
+        for node, prop, endpoint in (("/panel", "power-supply", "/regulator-panel"),
+                                     ("/panel", "backlight", "/backlight"),
+                                     ("/lvds", "phys", "/phy@20038000")):
+            self.assertEqual(cell(tree, node, prop), cell(tree, endpoint, "phandle"))
+        self.assertEqual(subprocess.check_output(
+            ["fdtget", tree, "/panel", "data-mapping"]).strip(), b"jeida-18")
+        for key, value in self.mode.items():
+            self.assertEqual(cell(tree, "/panel/panel-timing", key), value)
+
+    @unittest.skipUnless(os.getenv("DISPLAY_DTB") and os.getenv("STOCK_DTB"),
+                         "set DISPLAY_DTB and STOCK_DTB for power and PWM checks")
+    def test_display_wiring(self):
+        stock, tree = (Path(os.environ[key]) for key in ("STOCK_DTB", "DISPLAY_DTB"))
+
+        def cells(path, node, key):
+            return list(map(int, subprocess.check_output(
+                ["fdtget", "-tu", path, node, key]).split()))
+
+        self.assertEqual(cell(stock, TIMING, "screen-type"), 2)
+        self.assertEqual(cell(stock, TIMING, "out-face"), 0x21)
+        self.assertEqual(cell(stock, TIMING, "lvds-format"), 2)
+        lcd = "/lcdc@1010e000/power_ctr/lcd_en"
+        power = "/regulator-panel"
+        for path, bank, node, key in (
+            (stock, "/pinctrl@20008000/gpio0@2007c000", lcd, "gpios"),
+            (tree, "/pinctrl/gpio@2007c000", power, "gpio"),
+        ):
+            self.assertEqual(cells(path, node, key), [cell(path, bank, "phandle"), 27, 1])
+        self.assertNotIn(b"enable-active-high", subprocess.check_output(
+            ["fdtget", "-p", tree, power]).split())
+        self.assertEqual(cell(tree, power, "startup-delay-us"),
+                         1000 * cell(stock, lcd, "rockchip,delay"))
+        light = "/backlight"
+        for path, flags in ((stock, []), (tree, [0])):
+            self.assertEqual(cells(path, light, "pwms"),
+                             [cell(path, "/pwm@20050000", "phandle"), 0, 25000] + flags)
+            self.assertEqual(cell(path, light, "default-brightness-level"), 128)
+        self.assertEqual(cells(stock, light, "brightness-levels"), list(range(256)))
+        self.assertEqual(cells(tree, light, "brightness-levels"), [0, 255])
+        self.assertEqual(cell(tree, light, "num-interpolated-steps"), 255)

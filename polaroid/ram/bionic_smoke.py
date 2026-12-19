@@ -42,6 +42,24 @@ def radio_files(out):
         yield module.name, 0o100400, module.read_bytes()
 
 
+def display_flags(tree):
+    def cell(key):
+        return int(subprocess.check_output(
+            ["fdtget", "-tu", tree, "/panel/panel-timing", key]))
+
+    if any(cell(key + "-active") for key in ("hsync", "vsync", "pixelclk", "de")):
+        raise ValueError("unexpected panel polarity")
+    values = {"CLOCK_KHZ": cell("clock-frequency") // 1000}
+    for axis, key in (("h", "WIDTH"), ("v", "HEIGHT")):
+        values[key] = edge = cell(axis + "active")
+        for field, part in (("START", "front-porch"), ("END", "sync-len"), ("TOTAL", "back-porch")):
+            edge += cell(axis + part)
+            values[axis.upper() + field] = edge
+    if (values["WIDTH"], values["HEIGHT"], values["CLOCK_KHZ"]) != (1024, 600, 39600):
+        raise ValueError("unexpected panel mode")
+    return [f"-DPANEL_{name}={value}" for name, value in values.items()]
+
+
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("aosp", type=Path)
@@ -51,7 +69,10 @@ def main():
     parser.add_argument("--radio", type=Path, help="QEMU only: load radio modules from kernel output")
     parser.add_argument("--radio-gpio", action="store_true", help="test simulated AXP192 outputs")
     parser.add_argument("--touch", type=Path, help="QEMU only: verified private Silead table")
+    parser.add_argument("--display", type=Path, help="QEMU only: VKMS with Polaroid display build")
     args = parser.parse_args()
+    if args.display and (args.radio or not args.first_stage):
+        parser.error("--display requires --first-stage and its own kernel without --radio")
     if args.touch:
         if not (args.radio and args.first_stage):
             parser.error("--touch requires --radio and --first-stage")
@@ -62,13 +83,17 @@ def main():
     if args.radio_gpio and not args.radio:
         parser.error("--radio-gpio requires --radio")
     sources = []
-    if args.radio:
+    if args.radio or args.display:
         if not args.product:
-            parser.error("--radio requires --product")
+            parser.error("module tests require --product")
         libc = args.aosp / "bionic/libc"
-        sources = ["-DRADIO_TEST", "-nostdlibinc", "-isystem", libc / "include", "-isystem", libc / "kernel/uapi",
-                   "-isystem", libc / "kernel/uapi/asm-arm", "-isystem", libc / "kernel/android/uapi",
-                   Path(__file__).with_name("radio_probe.c")]
+        sources = ["-nostdlibinc", "-isystem", libc / "include", "-isystem", libc / "kernel/uapi",
+                   "-isystem", libc / "kernel/uapi/asm-arm", "-isystem", libc / "kernel/android/uapi"]
+    if args.radio:
+        sources.extend(["-DRADIO_TEST", Path(__file__).with_name("radio_probe.c")])
+    if args.display:
+        sources.extend(["-DDISPLAY_TEST", Path(__file__).with_name("display_probe.c")])
+        sources.extend(display_flags(args.display / "rk3126-midb147pce51-display.dtb"))
     if args.touch:
         sources.extend(["-DTOUCH_TEST", Path(__file__).with_name("touch_probe.c")])
     if args.radio_gpio:
@@ -105,6 +130,10 @@ def main():
                 extra.append((module.name, 0o100400, module.read_bytes()))
             extra.extend((d, 0o40755, b"") for d in ("lib", "lib/firmware", "lib/firmware/silead"))
             extra.append(("lib/firmware/silead/" + extract_touch.NAME, 0o100400, table))
+        if args.display:
+            drm = args.display / "build/drivers/gpu/drm"
+            for module in (drm / "drm_shmem_helper.ko", drm / "vkms/vkms.ko"):
+                extra.append((module.name, 0o100400, module.read_bytes()))
         log = smoke(args.kernel, True, memory=512, thumb=True, extra=extra,
                     first_stage=args.first_stage)
         if b"WARNING: linker:" in log or b"linker: Warning:" in log:
@@ -116,7 +145,9 @@ def main():
             markers.append(b"MID4X10: simulated AXP192 GPIO tests passed")
         if args.touch:
             markers.append(b"Silead simulated press and release via evdev")
-        if args.radio_gpio or args.touch:
+        if args.display:
+            markers.append(b"virtual KMS 1024x600 page flip complete")
+        if args.radio_gpio or args.touch or args.display:
             if b"WARNING: CPU:" in log or b"BUG:" in log:
                 raise SystemExit(f"Kernel fault: {log[-1500:]!r}")
         for marker in markers:

@@ -1,0 +1,55 @@
+// SPDX-License-Identifier: GPL-2.0+
+#include "rk3126-midb147pce51-probe.dts"
+
+/ {
+	model = "Polaroid MIDB147PCE51.112 display integration";
+
+	panel_power: regulator-panel {
+		compatible = "regulator-fixed";
+		regulator-name = "lcd-en";
+		gpio = <&gpio0 RK_PD3 GPIO_ACTIVE_LOW>;
+		startup-delay-us = <10000>;
+		status = "disabled";
+	};
+
+	backlight: backlight {
+		compatible = "pwm-backlight";
+		pwms = <&pwm0 0 25000 0>;
+		brightness-levels = <0 255>;
+		num-interpolated-steps = <255>;
+		default-brightness-level = <128>;
+		status = "disabled";
+	};
+
+	panel {
+		compatible = "panel-lvds";
+		status = "disabled";
+		power-supply = <&panel_power>;
+		backlight = <&backlight>;
+		data-mapping = "jeida-18";
+		/* Physical dimensions unknown. The panel parser requires both. */
+		width-mm = <0>;
+		height-mm = <0>;
+		#include "mid4x10-panel-timing.dtsi"
+
+		port {
+			panel_in: endpoint {
+				remote-endpoint = <&lvds_out_panel>;
+			};
+		};
+	};
+};
+
+&lvds_out {
+	/delete-property/ #address-cells;
+	/delete-property/ #size-cells;
+	lvds_out_panel: endpoint {
+		remote-endpoint = <&panel_in>;
+	};
+};
+
+&display_subsystem { status = "disabled"; };
+&vop { status = "disabled"; };
+&lvds { status = "disabled"; };
+&dphy { status = "disabled"; };
+&pwm0 { status = "disabled"; };

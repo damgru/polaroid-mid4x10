@@ -1,0 +1,26 @@
+--- a/drivers/gpu/drm/rockchip/rockchip_lvds.c
++++ b/drivers/gpu/drm/rockchip/rockchip_lvds.c
+@@ -133,0 +134,5 @@
++
++	/* Stock OUT_D888_P666 uses P888 with RGB888 -> RGB666 dither. */
++	if (of_machine_is_compatible("polaroid,midb147pce51") &&
++	    encoder_to_lvds(encoder)->format == LVDS_VESA_18)
++		s->output_bpc = 6;
+@@ -719,0 +725,8 @@
++	/*
++	 * RK3126 vendor LVDS_8BIT_3 (GRF format 2) puts bits 7:2
++	 * on three lanes and zeros on lane 4. Format 3 uses bits 5:0.
++	 */
++	if (of_machine_is_compatible("polaroid,midb147pce51") &&
++	    lvds->format == LVDS_JEIDA_18)
++		lvds->format = LVDS_VESA_18;
++
+--- a/drivers/gpu/drm/rockchip/rockchip_drm_vop.c
++++ b/drivers/gpu/drm/rockchip/rockchip_drm_vop.c
+@@ -1459 +1459,5 @@
+-		VOP_REG_SET(vop, common, dither_down_sel, DITHER_DOWN_ALLEGRO);
++		bool panel_frc = s->output_type == DRM_MODE_CONNECTOR_LVDS &&
++			of_machine_is_compatible("polaroid,midb147pce51");
++
++		VOP_REG_SET(vop, common, dither_down_sel,
++			    panel_frc ? DITHER_DOWN_FRC : DITHER_DOWN_ALLEGRO);

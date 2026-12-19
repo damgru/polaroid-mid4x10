@@ -175,12 +175,63 @@ Three visible frames occupy 7,372,800 bytes. The vendor LCDC reports IOMMU
 enabled and the reported fb0 address is outside physical DRAM. Never use
 that address for simple-framebuffer or a RAM reservation.
 
-The probe does not include this fragment. Linux 7.3.9 rk3128.dtsi has a
-RK3126 VOP and a shared D-PHY at 0x20038000. The Innosilicon PHY driver
-has LVDS mode code, but the Rockchip DRM LVDS driver has no RK3126 match.
-Verify GRF routing, vendor format 2, output face 0x21, polarity semantics
-and the panel power GPIO before enabling a bridge or backlight. Do not
-instantiate a second PHY over the same registers.
+### Isolated Polaroid display build
+
+The physical MID4X10 running its original 5.1.1 system was sampled before,
+during and after a wake cycle. The GPIO, PWM and clock states are from
+debugfs. Brightness is the driver's reported value, not measured luminance.
+
+| Stock state | GPIO0_D3 lcd_en | PWM0 | dclk_lcdc0 enable count | Actual brightness |
+| --- | --- | --- | --- | --- |
+| Off | high | disabled | 0 | 0 |
+| On | low | enabled | 1 | 200 |
+| Off again | high | disabled | 0 | 0 |
+
+The active clock was 39.6 MHz. The stock DT specifies a 10 ms GPIO delay,
+PWM0 at 25,000 ns and a linear 0–255 brightness table with default 128.
+The separate display DT represents the active-low switch as a fixed
+regulator with startup delay. It leaves the entire display graph disabled.
+Physical panel dimensions are unknown. Both millimetre fields are zero
+because panel-lvds requires their presence.
+
+The build exports Linux v7.3.9 into a fresh directory, applies only the
+RK312x display and PHY patches from kernel/mainline and adds a machine
+check for the Polaroid. It keeps the original Linux checkout, Denver
+target and RAM probe unchanged. The VOP connects through one LVDS
+transmitter to one shared D-PHY at 0x20038000.
+
+The stock DT selects format 2 and output face 0x21. Rockchip's
+[bit assignment table](https://github.com/rockchip-linux/kernel/blob/6c04d006ae881944d32c19e68b992d0bd5ab4fde/include/dt-bindings/rkfb/rk_fb.h)
+puts the upper six bits of each channel on the first three lanes and
+grounds the fourth lane. The [transmitter](https://github.com/rockchip-linux/kernel/blob/6c04d006ae881944d32c19e68b992d0bd5ab4fde/drivers/video/rockchip/transmitter/rk31xx_lvds.c#L222-L234)
+passes the format directly to GRF. The [LCDC](https://github.com/rockchip-linux/kernel/blob/6c04d006ae881944d32c19e68b992d0bd5ab4fde/drivers/video/rockchip/lcdc/rk312x_lcdc.c#L1375-L1384)
+uses P888 with RGB666 dithering and selector 1. The Polaroid patch
+therefore translates the three-lane jeida-18 mapping to GRF format 2
+and selects FRC dithering. These sources document the vendor convention.
+Confirm the result with color ramps on the actual panel.
+
+Use a Linux Git clone containing v7.3.9, the probe tools and a built
+Android product. Set DISPLAY_WORK to a new path outside both checkouts.
+
+```sh
+polaroid/kernel/build-display.sh "$LINUX" "$DISPLAY_WORK"
+export DISPLAY_DTB="$DISPLAY_WORK/rk3126-midb147pce51-display.dtb"
+STOCK_DTB=/path/to/MIDB147PCE51.dtb python3 -B -m unittest discover -s polaroid -p test_panel.py
+python3 -B polaroid/ram/bionic_smoke.py "$AOSP" "$DISPLAY_WORK/build/arch/arm/boot/zImage" \
+    --product "$PROD" --first-stage --display "$DISPLAY_WORK"
+```
+
+QEMU uses its own virt tree. The test reads the Polaroid DTB on the host
+and passes its timings to an ARMv7 client linked to Android 17 Bionic.
+It loads VKMS only in the guest, maps two 32 bpp buffers with 4096-byte
+pitch, sets the mode, waits for a page flip event and reads back the
+active buffer, clock, sync edges, totals and flags. Linux 7.3.9 VKMS
+reports missing blend mode configuration for alpha formats at registration.
+This test uses opaque XRGB8888. It does not exercise blending, SurfaceFlinger,
+the physical VOP, PHY, PWM or panel. Before a hardware trial, verify the
+bootloader scanout reservation and IOMMU handoff, the regulator sequence,
+and a recovery path. Never flash this test kernel or use VKMS as the
+tablet's display.
 
 ## QEMU system disk kernel
 

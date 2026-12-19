@@ -1,0 +1,19 @@
+{
+  "tadu": 2,
+  "id": "t-1264cf70-663c-4d39-991e-d59ec26b9758",
+  "title": "Build isolated RK3126 DRM and LVDS path for Polaroid",
+  "state": "done",
+  "category": "general",
+  "type": "task",
+  "priority": "high",
+  "created": "2026-12-19",
+  "started": "2026-12-19",
+  "assignees": [
+    "agent:codex"
+  ],
+  "closed": "2026-12-19",
+  "result": "Build isolated RK3126 DRM and LVDS path for Polaroid",
+  "evidence": [
+    "Linux 7.3.9 isolated display kernel and DTB built. Measured physical stock LCD GPIO27, PWM0 and active 39.6 MHz across OFF/ON/OFF. 36 tests passed. Android 17 Bionic QEMU VKMS set 1024x600 and flipped XRGB buffers with readback. Board display disabled pending safe handoff."
+  ]
+}

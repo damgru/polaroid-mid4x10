@@ -101,6 +101,9 @@ It does not include an ADB daemon.
   Linux 7.3.9 build also confirmed Binder protocol 8 on all three nodes.
 * [Silead firmware and ARM input test](kernel/README.md#silead-touch-input)
   uses a virtual I2C controller. Physical touch under the new kernel is pending.
+* [Polaroid display build](kernel/README.md#isolated-polaroid-display-build)
+  tracks the physical stock GPIO, PWM and pixel clock across wake and sleep.
+  The Android 17 Bionic page flip test uses virtual KMS.
 * Installation and restore remain unverified. Keep the original loader,
   recovery and private backups intact. Do not write the damaged system
   dump. Verify restored data and matching firmware before any flash.

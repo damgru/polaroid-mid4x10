@@ -21,5 +21,10 @@ void _start(void)
     if (!radio_ready() || write(1, radio, sizeof(radio) - 1) != sizeof(radio) - 1)
         _exit(3);
 #endif
+#ifdef DISPLAY_TEST
+    extern int display_ready(void);
+    if (!display_ready())
+        _exit(4);
+#endif
     _exit(write(1, ok, sizeof(ok) - 1) == sizeof(ok) - 1 ? 0 : 2);
 }
