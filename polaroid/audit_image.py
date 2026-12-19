@@ -121,6 +121,7 @@ def audit_device_contexts(fs):
     contexts = fs.contents("/system/vendor/etc/selinux/vendor_file_contexts")
     rules = [line.split() for line in contexts.splitlines()]
     for path, label in ((b"/dev/block/zram0", b"swap_block_device"),
+                        (b"/dev/dri", b"gpu_device"),
                         (b"/dev/dri/card0", b"graphics_device"),
                         (b"/dev/dri/card1", b"graphics_device"),
                         (b"/dev/dri/renderD128", b"gpu_device")):

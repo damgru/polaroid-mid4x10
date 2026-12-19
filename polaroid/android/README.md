@@ -579,6 +579,32 @@ VINTF lookups. The card denial and allocator exit did not recur before
 the 450 s observation limit. The first netd process timed out waiting
 for iptables and Zygote restarted. No displayed frame was verified.
 
+A longer observation with a 35 s kernel hung-task detector passed first
+netd registration. SurfaceFlinger initialized the SkiaGL RenderEngine
+and reported Mesa Softpipe OpenGL ES 3.1. The console later showed a
+denied directory read on /dev/dri and a denied KOBJECT_UEVENT socket
+creation by the DRM composer. Logcat recorded errno 13, a SIGSEGV in
+UEventListener::StopThread during failed CreateInstance cleanup and
+two attempts ending with "Can't create AidlComposerClient". The same
+denials recurred with the VM timeout multiplier.
+
+Label only the /dev/dri directory itself as gpu_device. Android 17
+already supplies directory read permissions to SurfaceFlinger through
+gpu_sphal_use. The allocator and composer get directory search permission
+to reach the separately labeled device nodes. For DRM hotplug the
+composer needs create, bind and read on its own uevent socket, matching
+external/drm_hwcomposer/utils/UEvent.h. The eventfd used to stop the
+listener is separate. No netlink write permission is added.
+
+With these changes, SurfaceFlinger found IComposer/default and neither
+previous denial recurred before the first composer exit. The composer
+was denied the IAllocator/default lookup and then exited via SIGABRT.
+This differs from the earlier crash during listener creation. HWC3 uses
+GraphicBufferMapper to import buffers. Declare the composer as an
+allocator client with hal_client_domain, as in the AOSP Cuttlefish
+graphics policy. Check the generated vendor CIL for the composer in
+hal_graphics_allocator_client and repeat the enforcing guest test.
+
 Run `python3 -B polaroid/check_graphics_boot.py CONSOLE_LOG` against
 one complete observation from image_boot.py with VKMS built in. It
 matches the first service PIDs to UID 1000 and the two SELinux domains

@@ -139,6 +139,7 @@ show:
                          ["/dev/block/zram0", "u:object_r:swap_block_device:s0",
                           "/dev/block/by-name/mid4x10-data", "u:object_r:userdata_block_device:s0",
                           "/dev/rfkill", "u:object_r:vendor_mid4x10_rfkill_device:s0",
+                          "/dev/dri", "u:object_r:gpu_device:s0",
                           "/dev/dri/card0", "u:object_r:graphics_device:s0",
                           "/dev/dri/card1", "u:object_r:graphics_device:s0",
                           "/dev/dri/renderD128", "u:object_r:gpu_device:s0"])

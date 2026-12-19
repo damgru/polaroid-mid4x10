@@ -87,6 +87,10 @@ class ImageAuditTest(unittest.TestCase):
         with self.assertRaisesRegex(ValueError, "zram0 label"):
             audit(self.disk(), self.tmp)
         labels = (BOARD_DIR / "sepolicy/vendor/file_contexts").read_bytes()
+        contexts.write_bytes(b"\n".join(line for line in labels.splitlines()
+                                        if not line.startswith(b"/dev/dri ")))
+        with self.assertRaisesRegex(ValueError, "dri label"):
+            audit(self.disk(), self.tmp)
         for node in ("card0", "card1", "renderD128"):
             with self.subTest(node=node), self.assertRaisesRegex(ValueError, node + " label"):
                 contexts.write_bytes(labels + f"/dev/dri/{node} u:object_r:device:s0\n".encode())

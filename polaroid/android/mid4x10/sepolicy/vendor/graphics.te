@@ -1,2 +1,12 @@
 # minigbm falls back to the primary DRM node for scanout buffers.
 allow hal_graphics_allocator_default graphics_device:chr_file { getattr open read write ioctl map };
+
+# Mesa enumerates /dev/dri via gpu_sphal_use. Both HALs open known nodes.
+allow hal_graphics_allocator_default gpu_device:dir search;
+allow hal_graphics_composer_default gpu_device:dir search;
+
+# drm_hwcomposer/utils/UEvent.h listens for DRM hotplug changes.
+allow hal_graphics_composer_default self:netlink_kobject_uevent_socket { create bind read };
+
+# HWC3 imports layer buffers via GraphicBufferMapper and the AIDL allocator.
+hal_client_domain(hal_graphics_composer_default, hal_graphics_allocator)
