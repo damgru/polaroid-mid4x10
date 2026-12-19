@@ -18,15 +18,17 @@ def configure(aosp, product, out):
     for name in ("crtbegin_so", "crtend_so", "crtbegin_dynamic", "crtend_android"):
         source = crt / name / "android_arm_armv7-a-neon_cortex-a7" / (name + ".o")
         link(lib, source)
-    for name in ("c", "dl", "m", "c++", "log", "z", "cutils"):
+    for name in ("c", "dl", "c++", "log", "z", "cutils"):
         folder = product / "system/lib"
-        if name in ("c", "dl", "m"):
+        if name in ("c", "dl"):
             folder /= "bootstrap"
         link(lib, folder / f"lib{name}.so")
     # Soong links these before it populates the product image.
-    for module in ("hardware/libhardware/libhardware", "system/core/libsync/libsync",
+    for module in ("bionic/libm/libm", "hardware/libhardware/libhardware", "system/core/libsync/libsync",
                    "frameworks/native/libs/nativewindow/libnativewindow"):
-        folder = crt.parents[1] / module / "android_arm_armv7-a-neon_cortex-a7_shared"
+        # Match Soong vendor stubs for EGL and ARM compiler runtime imports.
+        variant = "android_vendor" if module.endswith(("/libnativewindow", "/libm")) else "android"
+        folder = crt.parents[1] / module / f"{variant}_arm_armv7-a-neon_cortex-a7_shared"
         link(lib, folder / (Path(module).name + ".so"))
 
     pc = lib / "pkgconfig"

@@ -1,0 +1,10 @@
+{
+  "tadu": 2,
+  "id": "t-98af9959-531f-4047-924a-872ea0cd69e8",
+  "title": "Label Android 17 virtual SD sysfs discard_max_bytes and storaged block stats under enforcing SELinux",
+  "state": "pending",
+  "category": "general",
+  "type": "task",
+  "priority": "high",
+  "created": "2026-12-19"
+}

@@ -39,6 +39,14 @@ class MesaTest(unittest.TestCase):
             libs = dependencies(root / driver)
             if driver.startswith("egl/"):
                 self.assertIn("libgallium_dri.so", libs)
+        egl = root / "egl/libEGL_mid4x10.so"
+        self.assertIn("libnativewindow.so", dependencies(egl))
+        symbols = subprocess.check_output(["readelf", "--dyn-syms", "--wide", egl], text=True)
+        self.assertIn("AHardwareBuffer_acquire", symbols)
+        self.assertNotIn("@LIBNATIVEWINDOW", symbols)
+        gallium = root / "libgallium_dri.so"
+        symbols = subprocess.check_output(["readelf", "--dyn-syms", "--wide", gallium], text=True)
+        self.assertNotIn("@LIBC_DEPRECATED", symbols)
         blueprint = (root / "Android.bp").read_text()
         self.assertEqual(blueprint.count('relative_install_path: "egl"'), 3)
         for name in names:

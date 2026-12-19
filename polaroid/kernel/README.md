@@ -684,6 +684,13 @@ SO_ANDROID_DROP_REASON query returned -EUNATCH. Android aborted in
 getsockoptTest before netd could start. The patch keeps the original
 socket test and kernel allocation checks.
 
+The network profile also builds the u32 match and NFLOG target with
+netfilter netlink logging. Android StrictController uses both extensions
+to identify cleartext traffic and log penalties. Without them, the
+IPv4 and IPv6 restore commands failed and netd exited with status 1.
+With them, the first netd completed initialization in a fresh ARMv7
+guest. See the [Android tests](../android/README.md) for limitations.
+
 ### Network probe coverage
 
 The ARMv7 probe mounts bpffs, exercises Android map access, checks JIT

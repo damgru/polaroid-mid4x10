@@ -1,7 +1,7 @@
 """Network boot evidence must come from the right APEX and init processes."""
 import unittest
 
-from check_network_boot import check_network_boot
+from check_network_boot import check_first_registration, check_network_boot
 
 
 LOG = b"""init: processing action (load-bpf-programs) from (/system/etc/init/netbpfload.rc:38)
@@ -59,3 +59,18 @@ class NetworkBootTest(unittest.TestCase):
                     log.replace(b"pid 352) exited with status 0", b"pid 352) received SIGABRT")):
             with self.assertRaises(ValueError):
                 check_network_boot(bad, self_test_only=True)
+
+    def test_registration_matches_first_daemon_not_restart(self):
+        console = LOG + b"init: ... started service 'netd' has pid 391\n"
+        rows = [b"01-01 01:23:45.123456  root   354   354 I netd    : " + msg + b"\n"
+                for msg in (b"netd starting", b"libnetd_updatable_init success",
+                            b"Registering NetdNativeService: 10us", b"Registering MDnsService: 5us",
+                            b"Netd started in 100us")]
+        check_first_registration(console, b"".join(rows))
+        for index in range(len(rows)):
+            bad = rows.copy()
+            bad[index] = bad[index].replace(b"354", b"391")
+            with self.assertRaises(ValueError):
+                check_first_registration(console, b"".join(bad))
+        with self.assertRaises(ValueError):
+            check_first_registration(console, b"".join(reversed(rows)))

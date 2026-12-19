@@ -426,7 +426,15 @@ and the render-only Lima entry point in the unstripped Gallium library.
 
 Use the product paths above and a fresh MESA_OUT outside both checkouts
 and OUT_DIR. The product build must already have linked the ARM platform
-variants of libhardware, libsync and libnativewindow and their dependencies.
+variants of libhardware and libsync, the ARM vendor LL-NDK stubs of
+libnativewindow and libm and their dependencies. Using the platform libnativewindow
+instead imports 13 versioned EGL references including AHardwareBuffer_acquire.
+Soong checks this vendor module against the unversioned LL-NDK stub and
+rejects those imports. The platform libm also exposed five obsolete
+__aeabi conversions under LIBC_DEPRECATED to Gallium. Linking with the
+vendor stub lets Clang supply the conversions from compiler-rt.
+Keep symbol checking enabled and rebuild Mesa
+in a fresh directory when switching variants.
 Use Linux with pkg-config, binutils, flex, bison, Python, Meson, Ninja,
 Mako, packaging and PyYAML. Mesa searches for the newest versioned Python
 on PATH. Install its Python modules in that environment. The tested host
@@ -1671,13 +1679,23 @@ and ext4 image. The guest used the VM-only security services.
   logcat enabled. Both daemons subsequently exited with status 1.
   The logcat trace showed failures installing StrictController rules in
   iptables-restore and ip6tables-restore, triggering zygote restarts.
+* Adding u32 matching, NFLOG and netlink logging let netd finish in
+  57.73 seconds under emulation. The same PID registered NetdNativeService
+  and MDnsService. SurfaceFlinger then aborted because this diagnostic
+  image lacked a GLES implementation. The zygote restart killed netd.
+  The replacement daemon also completed startup. The guest timed out,
+  with additional sysfs denials for discard_max_bytes and block stats.
 
 Check these milestones independently on the private guest console.
-The default check requires an actual netd launch after the self-test.
+The default check requires a single netd launch after the self-test
+and rejects the restart above. For the registration checkpoint provide
+the matching private logcat in threadtime format with UID and microseconds.
+It checks only the first daemon through startup, allowing later restarts.
 
 ```sh
 python3 -B polaroid/check_network_boot.py "$CONSOLE" --loader-only
 python3 -B polaroid/check_network_boot.py "$CONSOLE" --self-test-only
+python3 -B polaroid/check_network_boot.py "$CONSOLE" --first-registration "$LOGCAT"
 python3 -B polaroid/check_network_boot.py "$CONSOLE"
 ```
 

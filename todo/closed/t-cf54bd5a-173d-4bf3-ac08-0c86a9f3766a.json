@@ -1,0 +1,19 @@
+{
+  "tadu": 2,
+  "id": "t-cf54bd5a-173d-4bf3-ac08-0c86a9f3766a",
+  "title": "Enable Android 17 netd IPv4 and IPv6 StrictController iptables rules",
+  "state": "done",
+  "category": "general",
+  "type": "task",
+  "priority": "high",
+  "created": "2026-12-19",
+  "started": "2026-12-19",
+  "assignees": [
+    "agent:codex"
+  ],
+  "closed": "2026-12-19",
+  "result": "Enable Android 17 netd IPv4 and IPv6 StrictController iptables rules",
+  "evidence": [
+    "ARMv7 VM with u32 and NFLOG passed check_network_boot.py --first-registration. Both IPv4 and IPv6 restore failures disappeared. First daemon registered native and mDNS services before SurfaceFlinger aborted and triggered a restart."
+  ]
+}
