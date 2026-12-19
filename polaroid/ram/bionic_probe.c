@@ -21,6 +21,11 @@ void _start(void)
     if (!radio_ready() || write(1, radio, sizeof(radio) - 1) != sizeof(radio) - 1)
         _exit(3);
 #endif
+#ifdef VIDEO_TEST
+    extern int video_ready(void);
+    if (!video_ready())
+        _exit(6);
+#endif
 #ifdef MESA_TEST
     extern int mesa_ready(void);
     if (!mesa_ready())
@@ -30,6 +35,11 @@ void _start(void)
     extern int display_ready(void);
     if (!display_ready())
         _exit(4);
+#endif
+#ifdef AVC_TEST
+    extern int avc_ready(void);
+    if (!avc_ready())
+        _exit(7);
 #endif
     _exit(write(1, ok, sizeof(ok) - 1) == sizeof(ok) - 1 ? 0 : 2);
 }

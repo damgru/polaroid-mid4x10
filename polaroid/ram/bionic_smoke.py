@@ -76,7 +76,13 @@ def main():
     parser.add_argument("--gralloc", action="store_true", help="use the CrOS HAL and Mesa metadata reader")
     parser.add_argument("--allocator", action="store_true", help="require a remote AIDL V3 allocation")
     parser.add_argument("--atomic", action="store_true", help="test DRM atomic commits and fences")
+    parser.add_argument("--video", type=Path, help="SD kernel build with Hantro and VISL test modules")
+    parser.add_argument("--avc", type=Path, help="decode a generated frame with the AOSP libavc probe")
     args = parser.parse_args()
+    if args.avc and not args.gralloc:
+        parser.error("--avc requires --gralloc")
+    if args.video and (not args.product or not args.first_stage or args.radio):
+        parser.error("--video requires --product and --first-stage without radio probes")
     if args.atomic and not args.gralloc:
         parser.error("--atomic requires --gralloc")
     if args.allocator and not args.gralloc:
@@ -101,12 +107,17 @@ def main():
     if args.radio_gpio and not args.radio:
         parser.error("--radio-gpio requires --radio")
     sources = []
-    if args.radio or args.display or args.mesa:
+    if args.radio or args.display or args.mesa or args.video:
         if not args.product:
             parser.error("module tests require --product")
         libc = args.aosp / "bionic/libc"
         sources = ["-nostdlibinc", "-isystem", libc / "include", "-isystem", libc / "kernel/uapi",
                    "-isystem", libc / "kernel/uapi/asm-arm", "-isystem", libc / "kernel/android/uapi"]
+    if args.avc:
+        avc = args.avc / "libmid4x10_avc_probe.so"
+        sources.extend(["-DAVC_TEST", avc])
+    if args.video:
+        sources.extend(["-DVIDEO_TEST", Path(__file__).with_name("video_probe.c")])
     if args.mesa:
         sources.extend(["-DMESA_TEST", Path(__file__).with_name("mesa_probe.c")])
     if args.radio:
@@ -158,6 +169,19 @@ def main():
                                     gralloc=args.gralloc))
         for name in ("bin/probe", "bin/linker", "lib/libc.so", "lib/libdl.so"):
             extra.append(("system/" + name, 0o100755, (tmp / Path(name).name).read_bytes()))
+        if args.avc:
+            import h264_frame
+            from mesa_files import dependencies
+            dependencies(avc)
+            extra.append(("vendor/lib/" + avc.name, 0o100755, avc.read_bytes()))
+            extra.append(("baseline.h264", 0o100400, h264_frame.headers() + h264_frame.idr()))
+        if args.video:
+            import h264_frame
+            extra.append(("idr.bin", 0o100400, h264_frame.idr()))
+            for path in ("lib/fonts/font.ko", "drivers/media/common/v4l2-tpg/v4l2-tpg.ko",
+                         "drivers/media/test-drivers/visl/visl.ko"):
+                module = args.video / path
+                extra.append((module.name, 0o100400, module.read_bytes()))
         if args.radio:
             extra.extend(radio_files(args.radio))
         if args.radio_gpio:
@@ -182,6 +206,10 @@ def main():
         markers = [b"Bionic ARM child ready", b"Android child exited cleanly"]
         if args.mesa:
             markers.append(b"Mesa EGL client and GLES1/GLES2 exports ready")
+        if args.avc:
+            markers.append(b"AOSP libavc decoded 640x480 H264 to gralloc NV12")
+        if args.video:
+            markers.append(b"VISL H264 request and NV12 DMA-BUF capture verified")
         if args.radio:
             markers.append(b"RTL modules loaded, nl80211 and HCI ready")
         if args.radio_gpio:
@@ -204,7 +232,7 @@ def main():
             markers.append(b"minigbm PRIME framebuffer active")
         if args.dma_heap:
             markers.append(b"CMA DMA heap PRIME scanout complete")
-        if args.radio_gpio or args.touch or args.display:
+        if args.radio_gpio or args.touch or args.display or args.video:
             if b"WARNING: CPU:" in log or b"BUG:" in log:
                 raise SystemExit(f"Kernel fault: {log[-1500:]!r}")
         for marker in markers:

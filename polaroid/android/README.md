@@ -490,3 +490,43 @@ test passes its completed output fence to the next nonblocking flip as
 IN_FENCE_FD. Both sync files must report success and each framebuffer
 ID must become active. These checks cover DRM operations from a custom
 client. Android's composer process, physical VOP and panel remain untested.
+
+### H.264 on ARMv7
+
+Use the [video kernel build](../kernel/README.md#video-codec-build), the
+Mesa sysroot and the allocator probe built above. AVC_OUT is a new, separate
+private directory. The decoder uses CMake, AOSP Clang and Bionic. Install
+FFmpeg on the host for the independent pixel comparison.
+
+```sh
+polaroid/android/build_avc_probe.sh "$AOSP" "$MESA_OUT" "$AVC_OUT"
+python3 -B polaroid/ram/bionic_smoke.py "$AOSP" "$VIDEO_BUILD/arch/arm/boot/zImage" \
+    --product "$PROD" --first-stage --display "$VIDEO_BUILD" --dma-heap \
+    --mesa "$MESA_PACKAGE" --minigbm "$ALLOC_OUT" --gralloc --allocator --atomic \
+    --video "$VIDEO_BUILD" --avc "$AVC_OUT"
+```
+
+Two independent paths passed on the 512 MiB ARMv7 guest.
+
+* **Software decode.** AOSP external/libavc (used by libcodec2_soft_avcdec)
+  decoded a generated 640×480 Baseline IDR directly into a minigbm NV12
+  mapping. After unlock and relock the client checked every Y, Cb and Cr
+  sample. The host FFmpeg test decoded the same stream independently.
+  A single I_PCM slice exceeded the intermediate buffer in
+  external/libavc/decoder/ih264d_api.c and lost pixels near the last row
+  despite a successful return. Three slices keep each NAL within the
+  460,800-byte frame buffer minus eight bytes of lookahead.
+* **Stateless request transport.** The Bionic client sent the IDR slices
+  with separate SPS, PPS, scaling matrices and decode parameters using
+  the frame-based Annex B mode required by Hantro. VISL completed the
+  request and returned a timestamped NV12 test pattern in a system-heap
+  DMA-BUF. Both planes were readable after closing the device. VISL
+  generates its own pattern and does not decode the stream.
+
+Android 17 r1 external/v4l2_codec2/README.md specifies stateful decoding.
+Its V4L2Decoder.cpp expects source-change events. Recognizing H264_SLICE
+in V4L2Device.cpp alone does not provide the request submission and
+reference-picture management required by Hantro. Keep software playback
+available while implementing a stateless Codec2 path. These tests do
+not establish MediaCodec service operation, real-time performance,
+multi-frame playback, hardware acceleration or YouTube compatibility.

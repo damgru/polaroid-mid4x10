@@ -1,0 +1,14 @@
+{
+  "tadu": 2,
+  "id": "t-bf92d696-78df-46fc-abef-6e54ffa3321a",
+  "title": "Bring up RK3126 Hantro decoding and Android video buffers",
+  "state": "in_progress",
+  "category": "general",
+  "type": "task",
+  "priority": "high",
+  "created": "2026-12-19",
+  "started": "2026-12-19",
+  "assignees": [
+    "agent:codex"
+  ]
+}

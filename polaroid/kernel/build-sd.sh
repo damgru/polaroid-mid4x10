@@ -2,8 +2,14 @@
 # Standalone microSD build. No eMMC controller in the board tree.
 set -euo pipefail
 graphics=false
+codec=false
 iommu=false
-if [[ ${1:-} == --graphics-iommu ]]; then
+if [[ ${1:-} == --video ]]; then
+    codec=true
+    iommu=true
+    graphics=true
+    shift
+elif [[ ${1:-} == --graphics-iommu ]]; then
     iommu=true
     graphics=true
     shift
@@ -12,7 +18,7 @@ elif [[ ${1:-} == --graphics ]]; then
     shift
 fi
 if [[ $# != 2 ]]; then
-    echo "Usage: $0 [--graphics|--graphics-iommu] LINUX_SOURCE NEW_SD_OUTPUT_DIR" >&2
+    echo "Usage: $0 [--graphics|--graphics-iommu|--video] LINUX_SOURCE NEW_SD_OUTPUT_DIR" >&2
     exit 2
 fi
 src=$(realpath "$1")
@@ -43,6 +49,9 @@ fi
 if $iommu; then
     printf '%s\n' CONFIG_IOMMU_SUPPORT=y CONFIG_ROCKCHIP_IOMMU=y >> "$out/sd.config"
     cpp+=(-DMID4X10_VOP_MMU)
+fi
+if $codec; then
+    cat "$here/video.config" >> "$out/sd.config"
 fi
 build=(make -s -C "$src" O="$out" ARCH=arm LLVM=1)
 "${build[@]}" KCONFIG_ALLCONFIG="$out/sd.config" allnoconfig
@@ -78,4 +87,8 @@ if $iommu; then
         [[ $(fdtget "$tree" "/$node" status) == disabled ]]
     done
     [[ $(fdtget "$tree" /vop@1010e000 iommus) == "$(fdtget "$tree" /iommu@1010e300 phandle)" ]]
+fi
+if $codec; then
+    test -s "$out/drivers/media/test-drivers/visl/visl.ko"
+    test -s "$out/drivers/media/platform/verisilicon/hantro_drv.o"
 fi

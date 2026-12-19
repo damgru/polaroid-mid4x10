@@ -520,3 +520,37 @@ the 512 MiB single-CPU SD mount, root switch, coldboot and zram checks.
 The separate RAM test passed Binder V3 allocation, Mapper 5 imports and
 fenced VKMS updates. Both previous SD DTBs remained byte-identical when
 rebuilt from their respective Linux exports.
+
+## Video codec build
+
+Use the patched MMU_SRC above and a fresh VIDEO_BUILD. This profile
+adds Hantro, the media controller and the memory-to-memory V4L2 API.
+The virtual decoder is a test-only module loaded in QEMU. The physical
+codec and its translation unit remain disabled. The board DTB is
+byte-identical to the graphics IOMMU variant.
+
+```sh
+polaroid/kernel/build-sd.sh --video "$MMU_SRC" "$VIDEO_BUILD"
+export VIDEO_DTB="$VIDEO_BUILD/rk3126-midb147pce51-sd.dtb"
+STOCK_DTB="$STOCK_DTB" python3 -B -m unittest discover -s polaroid -p test_video.py
+python3 -B polaroid/sd_boot.py "$VIDEO_BUILD" "$PROD" "$AOSP" "$POLICY_DIR" \
+    "$STOCK_DTB" "$PRIVATE/boot.img" "$PRIVATE/recovery.fixed"
+python3 -B polaroid/ram/bionic_smoke.py "$AOSP" "$VIDEO_BUILD/arch/arm/boot/zImage" \
+    --product "$PROD" --first-stage --video "$VIDEO_BUILD"
+```
+
+The stock DT matches the inherited RK3128 VPU at 0x10106000 with
+encoder/decoder SPIs 6/7 and the MMU at 0x10106800 with SPI 67.
+Linux 7.3.9 uses the rk3066-vpu fallback in
+drivers/media/platform/verisilicon/hantro_drv.c. The matching variant
+in rockchip_vpu_hw.c advertises H.264, MPEG-2 and VP8 decoding to NV12
+and JPEG encoding. The ARM image contains the Hantro G1 H.264 and VP8
+entry points. The packed test boot image occupied 6,782,976 bytes of
+12 MiB and passed the virtual SD boot and zram checks.
+
+Before hardware enablement, verify the video power domain, MMU handoff,
+and clock limits. The fallback driver requests 300 MHz bus clocks. Stock
+selects between VPU mode 0 and a separate HEVC unit in mode 1 using
+bit 15 at offset 0x144. Do not assume the bootloader leaves it in VPU
+mode or that this driver supports that HEVC block. The test guest has
+no physical VPU. See the [Android video tests](../android/README.md#h264-on-armv7).
