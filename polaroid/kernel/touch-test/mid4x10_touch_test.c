@@ -13,7 +13,7 @@ static unsigned int records;
 
 static int transfer(struct i2c_adapter *bus, struct i2c_msg *msg, int count)
 {
-	static const u8 contact[] = { 1, 0, 0, 0, 0x2c, 1, 0, 0x12 }; // (512, 300)
+	static const u8 contact[] = { 1, 0, 0, 0, 0xf0, 0, 0x90, 0x11 }; // (400, 240)
 	u8 reg;
 
 	if (!msg[0].len || msg[0].addr != 0x40 || msg[0].flags & I2C_M_RD)
@@ -63,8 +63,8 @@ static struct i2c_adapter adapter = {
 
 static const struct property_entry props[] = {
 	PROPERTY_ENTRY_STRING("firmware-name", "midb147pce51.fw"),
-	PROPERTY_ENTRY_U32("touchscreen-size-x", 1024),
-	PROPERTY_ENTRY_U32("touchscreen-size-y", 600),
+	PROPERTY_ENTRY_U32("touchscreen-size-x", 801),
+	PROPERTY_ENTRY_U32("touchscreen-size-y", 481),
 	{}
 };
 

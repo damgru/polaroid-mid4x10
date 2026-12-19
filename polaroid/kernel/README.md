@@ -322,9 +322,12 @@ python3 -B polaroid/ram/bionic_smoke.py "$AOSP" "$RADIO/arch/arm/boot/zImage" \
 The test module requires QEMU's linux,dummy-virt machine. It creates a
 virtual I2C adapter with a simulated gsl1680 client, counts the 4,884
 register writes in page order and supplies a synthetic ready response.
-The driver receives an interrupt for a press at (512, 300) and another
-for release. An ARMv7 client linked to the Android 17 product's Bionic
-checks tracking ID, coordinates, BTN_TOUCH and frame boundaries via
+On the physical tablet, getevent and dumpsys input report inclusive
+X = 0..800 and Y = 0..480 with zero translation, orientation 0 and
+InputReader scales of 1.278 and 1.247 for the 1024 × 600 surface.
+The fixture therefore declares sizes 801 × 481. The driver receives an
+interrupt for a raw press at (400, 240) and another for release. An ARMv7 client linked to the Android 17 product's Bionic
+checks axis ranges, tracking ID, coordinates, BTN_TOUCH and frame boundaries via
 evdev. This tests the kernel and userspace path. Firmware execution,
 panel calibration, multitouch accuracy, suspend and Android InputReader
 on the tablet remain untested.

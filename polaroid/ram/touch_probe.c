@@ -1,6 +1,7 @@
 // QEMU-only Bionic client for the first evdev device on the test kernel.
 #include <fcntl.h>
 #include <linux/input.h>
+#include <sys/ioctl.h>
 #include <sys/stat.h>
 #include <sys/sysmacros.h>
 #include <unistd.h>
@@ -25,7 +26,7 @@ static int frame(int fd, int down)
                 y = ev.value;
         }
         if (ev.type == EV_SYN && ev.code == SYN_REPORT)
-            return tracking && button == down && (!down || (x == 512 && y == 300));
+            return tracking && button == down && (!down || (x == 400 && y == 240));
     }
     return 0;
 }
@@ -36,7 +37,11 @@ int touch_ready(void)
     if (mknod("/dev/touch-test", S_IFCHR | 0600, makedev(13, 64)))
         return 0;
     int fd = open("/dev/touch-test", O_RDONLY | O_NONBLOCK);
-    if (fd < 0 || !frame(fd, 1) || !frame(fd, 0))
+    struct input_absinfo x, y;
+    if (fd < 0 || ioctl(fd, EVIOCGABS(ABS_MT_POSITION_X), &x) ||
+        ioctl(fd, EVIOCGABS(ABS_MT_POSITION_Y), &y) ||
+        x.minimum != 0 || x.maximum != 800 || y.minimum != 0 || y.maximum != 480 ||
+        !frame(fd, 1) || !frame(fd, 0))
         return 0;
     close(fd);
     return write(1, ok, sizeof(ok) - 1) == sizeof(ok) - 1;
