@@ -37,13 +37,18 @@ def compare(sock, base, expected):
         require(actual == block.hex().encode(), f"memory differs at block {base+offset:#x}")
 
 
-def run(entry, payload, expected_r2, image, tree):
+def run(entry, payload, expected_r2, image, tree, *, external_ramdisk=None):
     with tempfile.TemporaryDirectory() as tmp, socket.socket(socket.AF_UNIX) as sock:
         (Path(tmp) / "probe").write_bytes(payload)
         args = ["qemu-system-arm", "-M", "virt", "-cpu", "cortex-a7", "-accel", "tcg",
                 "-m", "1024", "-smp", "1", "-nodefaults", "-display", "none",
                 "-nic", "none", "-no-reboot", "-S", "-gdb", "unix:stop,server=on,wait=off",
                 "-device", f"loader,file=probe,force-raw=on,addr={entry:#x},cpu-num=0"]
+        if external_ramdisk is not None:
+            base, pattern = external_ramdisk
+            for name, addr, blob in (("tree", expected_r2, tree), ("initrd", base, pattern)):
+                (Path(tmp) / name).write_bytes(blob)
+                args.extend(["-device", f"loader,file={name},force-raw=on,addr={addr:#x}"])
         with subprocess.Popen(args, cwd=tmp, stdin=subprocess.DEVNULL) as vm:
             try:
                 sock.settimeout(30)
@@ -58,6 +63,12 @@ def run(entry, payload, expected_r2, image, tree):
                     raise TimeoutError("no debugger socket")
                 before = struct.unpack_from("<16I", bytes.fromhex(request(sock, "g").decode()))
                 require(before[15] == entry and before[2] == 0, "unexpected initial PC or r2")
+                if external_ramdisk is not None:
+                    # Preserve the complete register packet, including the target-specific tail.
+                    regs = bytearray.fromhex(request(sock, "g").decode())
+                    struct.pack_into("<I", regs, 8, expected_r2)
+                    require(request(sock, "G" + regs.hex()) == b"OK", "cannot set r2")
+                    require(request(sock, "g") == regs.hex().encode(), "unexpected input registers")
                 require(request(sock, f"Z1,{IMAGE:x},4") == b"OK", "cannot arm breakpoint")
                 require(request(sock, "c").startswith((b"T05", b"S05")), "no breakpoint stop")
                 regs = struct.unpack_from("<16I", bytes.fromhex(request(sock, "g").decode()))
@@ -65,6 +76,9 @@ def run(entry, payload, expected_r2, image, tree):
                         f"unexpected handoff pc={regs[15]:#x} r0={regs[0]:#x} r2={regs[2]:#x}")
                 compare(sock, IMAGE, image)
                 compare(sock, regs[2], tree)
+                if external_ramdisk is not None:
+                    compare(sock, base, pattern)
+                    print(f"Matched {len(pattern)} synthetic ramdisk bytes at {base:#x}")
                 print(f"Stopped at pc={regs[15]:#x} r2={regs[2]:#x}, "
                       f"matched {len(image)} Image and {len(tree)} DTB bytes")
             finally:

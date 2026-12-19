@@ -8,7 +8,7 @@ import subprocess
 import tempfile
 import xml.etree.ElementTree as ET
 
-from android.check_product import BOARD, INSTALL, POWER_SERVICE, VM_HAL
+from android.check_product import BOARD, FSTAB_DEST, INSTALL, POWER_SERVICE, VM_HAL, install_files
 from check_stock import require
 from image_boot import raw_system
 
@@ -68,6 +68,23 @@ class Ext4:
         self.regular(paths[0])
 
 
+def audit_fstab(fs, variant=None):
+    """Match the late-boot fstab selected by vold for androidboot.hardware=mid4x10."""
+    require(variant in (None, "tablet", "vm"), "unknown image variant")
+    # /odm/etc links to /vendor/odm/etc on this single-system image. Both
+    # ODM and vendor take precedence over /system/etc in GetFstabPath().
+    for directory in ("/system/vendor/odm/etc", "/system/vendor/etc"):
+        require(not fs.read("stat", directory + "/fstab.mid4x10"), "shadowed /system/etc/fstab.mid4x10")
+    actual = fs.contents("/" + FSTAB_DEST)
+    variants = ("tablet", "vm") if variant is None else (variant,)
+    for name in variants:
+        src = install_files(name == "vm")[FSTAB_DEST]
+        source = Path(__file__).parent / "android/mid4x10" / src.removeprefix(BOARD + "/")
+        if actual == source.read_bytes():
+            return
+    raise ValueError(f"stale copy /{FSTAB_DEST} for {variant or 'either variant'}")
+
+
 def audit_variant(fs, variant):
     """Distinguish our two userdebug products even when built into the same output path."""
     require(variant in ("tablet", "vm"), "unknown image variant")
@@ -100,7 +117,8 @@ def audit_variant(fs, variant):
                 found.add(path)
     require(found == expected, f"unexpected VM reference HALs for {variant}")
     require(timeouts == ([("/system/build.prop", b"50")] if vm else []), f"unexpected timeout setting for {variant}")
-    print(f"Reference HAL inventory and timeout settings match {variant}")
+    audit_fstab(fs, variant)
+    print(f"Reference HAL inventory, fstab and timeout settings match {variant}")
 
 
 def audit_apex_storage(fs):
@@ -198,7 +216,10 @@ def audit(fs, aosp=None):
     audit_mapper_context(fs)
     require(b"Type: directory" in fs.read("stat", "/metadata"), "missing /metadata mount point")
     require(fs.label("/metadata") == b"u:object_r:metadata_file:s0\0", "wrong /metadata label")
+    audit_fstab(fs)
     for dest, src in INSTALL.items():
+        if dest == FSTAB_DEST:
+            continue
         source = aosp / src
         if src.startswith(BOARD + "/"):
             source = Path(__file__).parent / "android/mid4x10" / src.removeprefix(BOARD + "/")
@@ -217,7 +238,7 @@ if __name__ == "__main__":
     parser.add_argument("image", type=Path)
     parser.add_argument("--aosp", type=Path, help="also check Polaroid files against the staged AOSP checkout")
     parser.add_argument("--uncompressed", action="store_true", help="reject CAPEX and stale compression settings")
-    parser.add_argument("--variant", choices=("tablet", "vm"), help="check reference HAL and timeout isolation")
+    parser.add_argument("--variant", choices=("tablet", "vm"), help="check reference HAL, fstab and timeout isolation")
     args = parser.parse_args()
     with tempfile.TemporaryDirectory() as work:
         fs = Ext4(raw_system(args.image, Path(work)))

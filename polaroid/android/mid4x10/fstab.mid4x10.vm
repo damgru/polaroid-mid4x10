@@ -1,0 +1,3 @@
+/dev/block/by-name/system /system ext4 ro,noatime,noload wait,first_stage_mount
+/dev/block/by-name/mid4x10-meta /metadata ext4 noatime,nosuid,nodev wait,first_stage_mount,notrim
+/dev/block/by-name/mid4x10-data /data ext4 noatime,nosuid,nodev wait,latemount,quota,notrim

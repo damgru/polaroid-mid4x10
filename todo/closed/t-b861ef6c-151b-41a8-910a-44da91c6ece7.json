@@ -1,0 +1,19 @@
+{
+  "tadu": 2,
+  "id": "t-b861ef6c-151b-41a8-910a-44da91c6ece7",
+  "title": "Verify SMP Android kernel decompression with external DTB and separate ramdisk",
+  "state": "done",
+  "category": "general",
+  "type": "task",
+  "priority": "high",
+  "created": "2026-12-19",
+  "started": "2026-12-19",
+  "assignees": [
+    "agent:codex"
+  ],
+  "closed": "2026-12-19",
+  "result": "Verify SMP Android kernel decompression with external DTB and separate ramdisk",
+  "evidence": [
+    "QEMU stopped at 0x60008000, verified all 18963568 Image bytes, 29407 bytes of external DTB and 1414144 synthetic ramdisk bytes twice. Physical r2 remains unknown."
+  ]
+}

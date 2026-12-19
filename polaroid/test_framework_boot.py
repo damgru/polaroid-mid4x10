@@ -60,3 +60,16 @@ class FrameworkBootTest(unittest.TestCase):
                         complete.replace(b"armeabi-v7a", b"arm64-v8a"), complete.replace(b"PERFORMED", b"SKIPPED")):
             with self.assertRaises(ValueError):
                 check_framework_boot(CONSOLE, invalid, first_boot=True)
+
+        done = b"".join(main + b"V SystemServerTiming: " + name + b" took to complete: 42ms\n"
+                        for name in (b"UpdatePackagesIfNeeded", b"UpdateMetricsIfNeeded", b"PerformFstrimIfNeeded"))
+        second = result.replace(b"a.b]", b"c.d]").replace(b"Test.apk", b"Other.apk").replace(
+            b"PERFORMED", b"SKIPPED").replace(b"Millis=5", b"Millis=0")
+        whole = complete.replace(b"97 packages", b"2 packages") + second + done
+        self.assertEqual(check_framework_boot(CONSOLE, whole, complete_batch=True), (2, 1, 42))
+        for invalid in (complete + done, whole.replace(b"SKIPPED", b"FAILED"),
+                        whole.replace(b"c.d]", b"a.b]"), whole.replace(b"Other.apk", b"Test.apk").replace(
+                            b"c.d]", b"a.b]"), whole.replace(b"PerformFstrimIfNeeded", b"Other"),
+                        whole.replace(second, second[:-6] + b"\n"), whole.replace(second, b"") + second):
+            with self.assertRaises(ValueError):
+                check_framework_boot(CONSOLE, invalid, complete_batch=True)

@@ -114,6 +114,18 @@ show:
             ("a2dp.source", "avrcp.target", "gatt", "hid.host", "opp"))
         data = "\n".join(f"{key}='{value}'" for key, value in values.items())
         check(data, full=True)
+        vm = dict(values, TARGET_PRODUCT=VM_PRODUCT, PRODUCT_PACKAGES_DEBUG=" ".join(VM_HAL),
+                  PRODUCT_SYSTEM_PROPERTIES="ro.hw_timeout_multiplier=50",
+                  BOARD_VENDOR_SEPOLICY_DIRS=values["BOARD_VENDOR_SEPOLICY_DIRS"] + " device/polaroid/mid4x10/sepolicy/vm",
+                  SYSTEM_EXT_PRIVATE_SEPOLICY_DIRS="device/polaroid/mid4x10/sepolicy/vm_system_ext")
+        tablet_rule = "fstab.mid4x10:system/etc/fstab.mid4x10"
+        vm_rule = "fstab.mid4x10.vm:system/etc/fstab.mid4x10"
+        vm_data = "\n".join(f"{key}='{value}'" for key, value in vm.items())
+        check(vm_data.replace(tablet_rule, vm_rule), full=True, vm=True)
+        with self.assertRaisesRegex(SystemExit, "fstab.mid4x10"):
+            check(vm_data, full=True, vm=True)
+        with self.assertRaisesRegex(SystemExit, "fstab.mid4x10"):
+            check(data.replace(tablet_rule, vm_rule), full=True)
         vm_path = "device/polaroid/mid4x10/sepolicy/vm_system_ext"
         with self.assertRaisesRegex(SystemExit, "SYSTEM_EXT_PRIVATE_SEPOLICY_DIRS"):
             check(data.replace("SYSTEM_EXT_PRIVATE_SEPOLICY_DIRS=''",
@@ -144,6 +156,31 @@ show:
                       flags + " ro.config.low_ram=false"):
             with self.subTest(value=value), self.assertRaises(SystemExit):
                 self.verify(PRODUCT_VENDOR_PROPERTIES=value)
+
+
+class FstabProductTest(unittest.TestCase):
+    def test_only_vm_writable_partitions_skip_trim(self):
+        from pathlib import Path
+        import subprocess
+        board = Path(__file__).parent / "android/mid4x10"
+        tablet = (board / "fstab.mid4x10").read_bytes()
+        self.assertNotIn(b"notrim", tablet)
+        writable = {b"/data", b"/metadata"}
+        rows = tablet.splitlines()
+        self.assertEqual({row.split()[1] for row in rows}, writable | {b"/system"})
+        expected = b"".join(row + (b",notrim" if row.split()[1] in writable else b"") + b"\n"
+                            for row in rows)
+        self.assertEqual((board / "fstab.mid4x10.vm").read_bytes(), expected)
+        for product, suffix in (("polaroid_mid4x10", ""), (VM_PRODUCT, ".vm"), ("other_vm", "")):
+            output = subprocess.check_output(
+                ["make", "--no-print-directory", "-s", "-f", "-", "TARGET_PRODUCT=" + product],
+                cwd=board, text=True, input="""TARGET_COPY_OUT_SYSTEM := system
+include polaroid_mid4x10.mk
+show:
+\t@echo $(PRODUCT_COPY_FILES)
+""")
+            rules = [item for item in output.split() if item.endswith(":system/etc/fstab.mid4x10")]
+            self.assertEqual(rules, [f"device/polaroid/mid4x10/fstab.mid4x10{suffix}:system/etc/fstab.mid4x10"])
 
 
 class SwapProductTest(unittest.TestCase):

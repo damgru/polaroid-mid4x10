@@ -218,6 +218,35 @@ reference U-Boot revision 1ab854d can replace header addresses in
 Neither entry has been measured on the tablet. Keep the existing boot
 packer restricted to its original external-tree format.
 
+### Android kernel with a separate DTB and ramdisk
+
+Static analysis of the recovered U-Boot Android partition path explains
+why the entry in the header alone is insufficient. Payload offsets
+0x185ec–0x18688 select 0x62000000 for the initial kernel read and a
+runtime address for the ramdisk. Under the assumption that the RAM
+probe reaches its 128 MiB cap, the modeled ramdisk destination is
+0x65bf0000. Stock boot reads 14,014 kernel sectors and 2,762 ramdisk
+sectors. Recovery uses the same kernel size and 5,596 ramdisk sectors.
+The loader obtains the tree from the RSCE index and can relocate it
+and the ramdisk. The final r2 depends on runtime memory allocations.
+
+Use an unstripped Linux 7.3.9 SMP SD build with the Android profile.
+This experiment loads an external DTB at each assumed address, sets
+r2 in QEMU and checks it after decompression. No OEM bytes are needed.
+
+```sh
+python3 -B polaroid/qemu_external.py "$ANDROID_BUILD"
+EXTERNAL_QEMU_BUILD="$ANDROID_BUILD" python3 -B -m unittest discover -s polaroid -p test_qemu_external.py
+```
+
+With a single emulated Cortex-A7 stopped at 0x60008000, the full
+18,963,568-byte Image, 29,407-byte board DTB and 1,414,144-byte
+synthetic ramdisk matched at both r2 assumptions (0x68008000 and
+0x67e00000). Placing either input at 0x60108000 instead caused
+detectable corruption. This exercises the decompressor only, without
+executing the SMP kernel, testing firmware fixups or establishing
+that either layout is safe on the board.
+
 ## Gates to first boot
 
 1. Preserve the running system. Fastboot reports a locked device.

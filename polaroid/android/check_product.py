@@ -57,6 +57,7 @@ BOARD_FLAGS = {
     "BOARD_VENDOR_SEPOLICY_DIRS": BOARD + "/sepolicy/vendor",
     "DEVICE_PACKAGE_OVERLAYS": BOARD + "/overlay",
 }
+FSTAB_DEST = "system/etc/fstab.mid4x10"
 INSTALL = {
     **{f"system/etc/{path}": f"{BOARD}/{Path(path).name}" for path in
        ("fstab.mid4x10", "fstab.mid4x10.zram", "init/mid4x10-storage.rc",
@@ -75,6 +76,12 @@ INSTALL = {
 }
 
 
+def install_files(vm=False):
+    if vm:
+        return {**INSTALL, FSTAB_DEST: BOARD + "/fstab.mid4x10.vm"}
+    return INSTALL
+
+
 def check_install(values, vm=False):
     for key, expected in BOARD_FLAGS.items():
         if vm and key == "BOARD_VENDOR_SEPOLICY_DIRS":
@@ -87,7 +94,7 @@ def check_install(values, vm=False):
     for entry in values.get("PRODUCT_COPY_FILES", "").split():
         source, destination, *_ = entry.split(":")
         copies.setdefault(destination, set()).add(source)
-    for destination, source in INSTALL.items():
+    for destination, source in install_files(vm).items():
         if copies.get(destination) != {source}:
             raise SystemExit(f"Missing or conflicting install rule for {destination}")
     props = values.get("PRODUCT_PRODUCT_PROPERTIES", "").split()
@@ -185,7 +192,8 @@ def main():
         rtl_vq0.pair(rtl)
     for src in (*board.glob("sepolicy/vm/*"), *board.glob("sepolicy/vm_system_ext/*"),
                 *board.glob("overlay/**/*.xml"), *board.glob("sensors/*"), board / "sepolicy/vendor/sensors.te",
-                board / "sepolicy/vendor/genfs_contexts", *board.glob("*.mk"), board / "fstab.mid4x10", board / "mid4x10-storage.rc",
+                board / "sepolicy/vendor/genfs_contexts", *board.glob("*.mk"), board / "mid4x10-storage.rc",
+                board / ("fstab.mid4x10.vm" if args.vm else "fstab.mid4x10"),
                 board / "fstab.mid4x10.zram", board / "mid4x10-zram.rc",
                 board / "ueventd.rc", board / "sepolicy/vendor/bluetooth.te", board / "sepolicy/vendor/firmware.te",
                 board / "sepolicy/vendor/graphics.te",
@@ -206,7 +214,7 @@ def main():
             raise SystemExit("Missing private Mesa package")
         for driver in DRIVERS:
             dependencies(mesa / driver)
-        for source in INSTALL.values():
+        for source in install_files(args.vm).values():
             if not (root / source).is_file():
                 raise SystemExit(f"Missing install source: {source}")
         variables.extend(FULL_VARS)

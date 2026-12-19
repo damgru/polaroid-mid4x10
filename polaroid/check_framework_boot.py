@@ -15,7 +15,41 @@ def service_pid(console, name):
     return starts[0]
 
 
-def check_framework_boot(console, logcat, *, first_boot=False):
+def package_batch(log, result, main, count):
+    """Check all primary ARMv7 containers between ART start and framework handoff."""
+    finish = re.search(main + rb"UpdatePackagesIfNeeded took to complete: (\d+)ms\b", log, re.MULTILINE)
+    require(finish, "package update did not return")
+    batch = log[:finish.start()]
+    marker = re.compile(result, re.MULTILINE)
+    packages = {}
+    for match in marker.finditer(batch):
+        end = batch.find(b"\n", match.end())
+        require(end >= 0, "truncated first-boot dexopt line")
+        line = batch[match.end():end].rstrip(b"\r")
+        record = re.fullmatch(
+            rb"\[packageName = ([\w.]+)\] DexContainerFileDexoptResult\{dexContainerFile=([^,]+), "
+            rb"primaryAbi=true, abi=armeabi-v7a, actualCompilerFilter=verify, status=(SKIPPED|PERFORMED), "
+            rb"dex2oatWallTimeMillis=(\d+), [^{}]+\}", line)
+        require(record, "unexpected, failed or truncated first-boot dexopt result")
+        package, path, status, duration = record.groups()
+        files = packages.setdefault(package, {})
+        require(path not in files, "duplicate first-boot dexopt result")
+        require(status == b"SKIPPED" or int(duration) > 0, "missing verification duration")
+        files[path] = status
+    require(len(packages) == count, "incomplete first-boot package list")
+    performed = sum(b"PERFORMED" in files.values() for files in packages.values())
+    require(performed > 0, "no package verification performed in this batch")
+    after = log[finish.end():]
+    for stage in (b"UpdateMetricsIfNeeded", b"PerformFstrimIfNeeded"):
+        timing = re.search(main + stage + rb" took to complete: \d+ms\b", after, re.MULTILINE)
+        require(timing, f"missing {stage.decode()} after package processing")
+        after = after[timing.end():]
+    return count, performed, int(finish[1])
+
+
+def check_framework_boot(console, logcat, *, first_boot=False, complete_batch=False):
+    first_boot = first_boot or complete_batch
+    summary = None
     require(console.count(b"Kernel command line:") == 1, "expected one boot")
     require(b"init: Loading SELinux policy" in console and
             not re.search(rb"permissive=1|enforcing=0|selinux=permissive|Kernel panic", console),
@@ -49,7 +83,7 @@ def check_framework_boot(console, logcat, *, first_boot=False):
         offset = match.end()
     if first_boot:
         start = re.search(prefix + rb"1000 +" + server + rb" +" + server +
-                          rb" I ArtService: Dexopting [1-9]\d* packages with reason=first-boot\b",
+                          rb" I ArtService: Dexopting ([1-9]\d*) packages with reason=first-boot\b",
                           logcat[offset:], re.MULTILINE)
         require(start, "missing first-boot dexopt batch")
         # ART reports per-container results on system_server worker threads.
@@ -59,10 +93,13 @@ def check_framework_boot(console, logcat, *, first_boot=False):
                           rb"status=PERFORMED, dex2oatWallTimeMillis=[1-9]\d*,",
                           logcat[offset + start.end():], re.MULTILINE),
                 "missing completed ARMv7 package verification")
+        if complete_batch:
+            summary = package_batch(logcat[offset + start.end():], result, main, int(start[1]))
     require(not re.search(rb"FATAL EXCEPTION IN SYSTEM PROCESS|system_server_crash|"
                           rb"Failed to create service com\.android\.server\.power\.hint\.HintManagerService|"
                           rb"Sending signal\. PID: " + server + rb" SIG: 9\b", logcat),
             "system_server failure in observation")
+    return summary
 
 
 if __name__ == "__main__":
@@ -71,9 +108,16 @@ if __name__ == "__main__":
     parser.add_argument("logcat", nargs="+", type=Path, help="private logcat files, oldest first")
     parser.add_argument("--first-boot", action="store_true",
                         help="also check display readiness and at least one ARMv7 dexopt result")
+    parser.add_argument("--complete-batch", action="store_true",
+                        help="also require all first-boot package results and subsequent framework timings")
     args = parser.parse_args()
-    check_framework_boot(read_local(args.console, 64 << 20),
-                         b"\n".join(read_local(path, 8 << 20) for path in args.logcat), first_boot=args.first_boot)
+    logcat = b"\n".join(read_local(path, 8 << 20) for path in args.logcat)
+    stats = check_framework_boot(read_local(args.console, 64 << 20), logcat,
+                                 first_boot=args.first_boot, complete_batch=args.complete_batch)
+    if stats:
+        count, performed, duration = stats
+        print(f"First boot: {count} packages, {performed} verified, {count - performed} skipped, "
+              f"UpdatePackagesIfNeeded {duration} ms.")
     if args.first_boot:
         print("Display setup reached. ART verified at least one ARMv7 package during first boot.")
     print("SystemServer reached RoleManager after HintManager. Framework boot completion unverified.")

@@ -7,7 +7,7 @@ import unittest
 
 from audit_image import (
     BASE_BINS, BASE_FILES, BOARD, DRIVERS, HAL_BINS, INSTALL, Ext4, audit, audit_apex_storage,
-    audit_power, audit_variant,
+    audit_fstab, audit_power, audit_variant,
 )
 from ram.sd_card import BOARD as BOARD_DIR
 
@@ -109,9 +109,24 @@ service vendor.power-default /vendor/bin/hw/android.hardware.power-service.examp
         with self.assertRaisesRegex(ValueError, "power-V7-ndk"):
             audit_power(self.disk())
 
+    def test_fstab_selection(self):
+        for variant, name, wrong in (("tablet", "fstab.mid4x10", "vm"), ("vm", "fstab.mid4x10.vm", "tablet")):
+            self.put("system/etc/fstab.mid4x10", (BOARD_DIR / name).read_bytes())
+            fs = self.disk()
+            audit_fstab(fs)
+            audit_fstab(fs, variant)
+            with self.assertRaisesRegex(ValueError, "stale copy"):
+                audit_fstab(fs, wrong)
+        for prefix in ("system/vendor", "system/vendor/odm"):
+            shadow = self.put(prefix + "/etc/fstab.mid4x10")
+            with self.assertRaisesRegex(ValueError, "shadowed"):
+                audit_fstab(self.disk())
+            shadow.unlink()
+
     def test_variant_isolation(self):
         prop = self.put("system/build.prop", b"ro.build.version.sdk=37\n")
         self.put("system/vendor/apex/com.android.hardware.audio.apex")
+        fstab = self.put("system/etc/fstab.mid4x10", (BOARD_DIR / "fstab.mid4x10").read_bytes())
         audit_variant(self.disk(), "tablet")
         for name in ("gatekeeper.nonsecure", "keymint.rust_nonsecure"):
             self.put(f"system/vendor/apex/com.android.hardware.{name}.apex")
@@ -120,6 +135,9 @@ service vendor.power-default /vendor/bin/hw/android.hardware.power-service.examp
         with self.assertRaisesRegex(ValueError, "timeout"):
             audit_variant(self.disk(), "vm")
         prop.write_bytes(b"ro.hw_timeout_multiplier=50\n")
+        with self.assertRaisesRegex(ValueError, "fstab.mid4x10"):
+            audit_variant(self.disk(), "vm")
+        fstab.write_bytes((BOARD_DIR / "fstab.mid4x10.vm").read_bytes())
         audit_variant(self.disk(), "vm")
         extra = self.put("system/product/etc/build.prop", b"ro.hw_timeout_multiplier=1\n")
         with self.assertRaisesRegex(ValueError, "timeout"):
@@ -183,6 +201,8 @@ service vendor.power-default /vendor/bin/hw/android.hardware.power-service.examp
         with self.assertRaisesRegex(ValueError, "power-service.example"):
             audit(self.disk(), self.tmp)
         self.power_files()
+        audit(self.disk(), self.tmp)
+        self.put("system/etc/fstab.mid4x10", (BOARD_DIR / "fstab.mid4x10.vm").read_bytes())
         audit(self.disk(), self.tmp)
         self.put("system/etc/fstab.mid4x10", b"wrong")
         with self.assertRaisesRegex(ValueError, "stale copy"):

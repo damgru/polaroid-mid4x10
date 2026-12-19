@@ -793,6 +793,16 @@ one performed ARMv7 primary ABI verification. This requires fresh data.
 Skipped packages alone do not satisfy the check. The package count is
 specific to this image. The test does not require the entire batch to finish.
 
+To require the whole batch, use `--complete-batch` with the same
+chronological logs. The check matches distinct package names to the
+announced count, rejects duplicate containers and unexpected results,
+then requires subsequent metrics and trim scheduling timings. In the
+reference guest UpdatePackagesIfNeeded took 327,894 ms. ART verified
+21 packages and skipped 76, including a package without dex code.
+This does not prove that the apps launch or that storage maintenance
+finished. LockSettingsService subsequently completed in 256,132 ms
+and the trace reached StartDevicePolicyManager during SD maintenance.
+
 The full image audit checks the Power executable label, V7 NDK library,
 init service and AIDL manifest fragment. The standalone power audit
 accepted the diagnostic image and rejected its predecessor without IPower.
@@ -979,7 +989,10 @@ looking up audio_service. That permission alone cannot make the service
 available earlier in the boot sequence. On the next trial the lookup
 denial disappeared. The primary ALSA loopback setup check passed, but
 audioplay explicitly skipped engine creation because the service was
-not ready. The clip request check correctly failed.
+not ready. The clip request check correctly failed. A separate AudioTrack
+probe timed out after 113.7 s while audioserver waited for the activity
+service. AudioPolicyService registers a UID observer with ActivityManager
+before the audio services are published. Retest after registration.
 
 The product selects the vendor APEX com.android.hardware.audio and the
 AOSP effects configuration. The core AIDL v4 manifest advertises default,
@@ -1814,7 +1827,8 @@ apexd.config.compressed_apex setting and looks for leftover CAPEX files
 in system, product, system_ext, vendor and ODM APEX directories.
 Use `--variant vm` instead for the disposable image below. The variant
 check looks for the two reference HAL package names across those five
-APEX directories and the timeout setting in their build.prop files.
+APEX directories, the timeout setting in their build.prop files and
+the selected second-stage fstab.
 These are packaging checks. They do not authenticate packages or demonstrate runtime behavior.
 
 The first ARM32 AOSP 17 bootstrap image passed the base audit. Its 2 GiB
@@ -1822,6 +1836,12 @@ expanded filesystem fits the system slot exactly. The staged 27 CAPEX
 packages require 290381824 bytes just for decompressed APEX files. This
 build predates the board modules and lacks the second-stage fstab and
 device manifest. Keep it separate from integrated builds.
+
+A later tablet image staged from 902ebc3 passed e2fsck, the base
+ARM32 audit, tablet variant check and uncompressed APEX inventory.
+Its expanded size was 2,147,483,648 bytes. The full board audit
+rejected the missing /dev/dri label. This image predates the graphics
+policy changes and IPower addition. Do not install it.
 
 ### ARM32 first boot without CAPEX expansion
 
@@ -1926,6 +1946,21 @@ this multiplier. The nominal polling budget rises from 5 to 250 s.
 Only clients of the property adjust their waits. The host observation
 deadline and tablet defaults stay independent. Keep timing measurements
 from emulation separate from physical acceptance.
+
+The VM product installs `fstab.mid4x10.vm` at /system/etc/fstab.mid4x10.
+It adds `notrim` to /metadata and /data. The standard tablet fstab,
+quota setup and first-stage mounts are unchanged. In the earlier guest,
+vold trimmed 49,942,528 metadata bytes in 5,690 ms and started a data
+trim while LockSettingsService was starting. Free sectors on the
+emulated SD filled with 0xff and the sparse card grew by gigabytes.
+The framework timing of 33 ms measured scheduling, not that I/O.
+
+The Android 17 libfstab parser confirmed the two flags. In
+system/vold/IdleMaint.cpp, addFromFstab skips these entries before
+FITRIM and other maintenance using that helper. The VM audit checks
+the installed file and rejects higher-priority ODM or vendor copies.
+This diagnostic guest cannot establish real discard or maintenance
+behavior. Measure the effect on startup separately from configuration.
 
 The VM variant requests AOSP's software reference KeyMint and Gatekeeper
 APEXes only in its debug list. It labels the Gatekeeper shared-secret

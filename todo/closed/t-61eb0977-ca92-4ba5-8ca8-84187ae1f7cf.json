@@ -1,0 +1,19 @@
+{
+  "tadu": 2,
+  "id": "t-61eb0977-ca92-4ba5-8ca8-84187ae1f7cf",
+  "title": "Verify completion of ARMv7 first boot package processing before System UI",
+  "state": "done",
+  "category": "general",
+  "type": "task",
+  "priority": "high",
+  "created": "2026-12-19",
+  "started": "2026-12-19",
+  "assignees": [
+    "agent:codex"
+  ],
+  "closed": "2026-12-19",
+  "result": "Verify completion of ARMv7 first boot package processing before System UI",
+  "evidence": [
+    "ARMv7 logcat with UID and PID: all 97 packages, 21 PERFORMED and 76 SKIPPED, 327894 ms. Subsequent timings for metrics and trim scheduling. No proof of launcher."
+  ]
+}

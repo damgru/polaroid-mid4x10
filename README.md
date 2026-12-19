@@ -3,7 +3,7 @@
 **Stan na 19 grudnia 2026 · Android 17 wyświetla zmieniające się klatki w emulatorze ARM. Na tablecie działa fabryczny Android 5.1.1.**
 
 Pracujemy nad portem AOSP 17 (API 37) dla Rockchipa RK3126, ARMv7, 1 GB RAM i ekranu 1024×600.
-Nie ma jeszcze obrazu do instalacji na urządzeniu.
+Powstał próbny obraz systemu o rozmiarze 2 GiB. W tej kompilacji brakuje poprawnych etykiet SELinux dla grafiki. Obraz nie jest gotowy do instalacji.
 
 <!-- Przy każdym nowym wyniku testu portu aktualizuj datę, etap i właściwy wiersz.
      Odróżniaj QEMU, system fabryczny i Androida 17 na urządzeniu. -->
@@ -13,8 +13,8 @@ Nie ma jeszcze obrazu do instalacji na urządzeniu.
 
 - [x] **1. Rozpoznać płytę.** Potwierdzono model, układ partycji i konfigurację sprzętu w fabrycznym systemie.
 - [x] **2. Uruchomić podstawy Androida 17 na ARMv7.** W QEMU wystartowały jądro, Android init, Binder i środowisko aplikacji ART.
-- [ ] **3. Uruchomić pulpit w QEMU.** Po dodaniu `IPower` system przeszedł przez `HintManagerService`, uruchomił menedżery okien i wejścia oraz rozpoczął sprawdzanie 97 pakietów. Nie potwierdziliśmy jeszcze startu pulpitu.
-- [ ] **4. Uruchomić nowy system na fizycznej płycie.** W QEMU dekompresor zachował dołączony opis płyty (DTB) przy obu testowanych adresach. Trzeba sprawdzić, jak obraz ładuje fabryczny bootloader. Przy zawodnej pamięci eMMC potrzebna jest też sprawdzona metoda przywracania systemu.
+- [ ] **3. Uruchomić pulpit w QEMU.** System uruchomił menedżery okien i wejścia. ART zakończył przetwarzanie 97 pakietów, z czego 21 zweryfikował, a 76 pominął. Nie potwierdziliśmy jeszcze startu pulpitu.
+- [ ] **4. Uruchomić nowy system na fizycznej płycie.** W QEMU dekompresor jądra Androida zachował zewnętrzny opis płyty (DTB) i testowy ramdisk. Rzeczywisty adres DTB po relokacji przez bootloader pozostaje nieznany. Przy zawodnej pamięci eMMC potrzebna jest też sprawdzona metoda przywracania systemu.
 - [ ] **5. Potwierdzić samodzielny start do pulpitu.** Po pełnym wyłączeniu tablet ma uruchomić Androida 17 bez komputera i reagować na dotyk.
 
 Po pierwszym rozruchu pozostaną testy wszystkich funkcji poniżej i stabilności w codziennym użyciu.
@@ -28,7 +28,7 @@ Każdy wynik dotyczy środowiska wskazanego w tabeli. **Żadna funkcja Androida 
 | Podstawy Androida 17 | 🟢 Działa w QEMU | ARM32, Binder, ART z JIT, montowanie APEX i start usług przy włączonym SELinux. |
 | Pamięć i pliki | 🟢 Działa w QEMU | Wirtualna microSD, trwałe dane po restarcie, SQLite, FUSE, limity dysku i zRAM. |
 | Grafika i pulpit | 🟡 Częściowo | Po poprawce dostępu do katalogu podświetlenia test potwierdził zmieniające się klatki 1024×600 w QEMU bez odmów SELinux do tego momentu. Renderowanie jest programowe. |
-| Głośniki, słuchawki i mikrofon | 🟡 Częściowo | AudioFlinger inicjalizuje wyjście 44,1 kHz i wejście mikrofonu. Po poprawce SELinux animacja nadal nie odtwarza pliku WAV, bo usługa audio nie jest jeszcze gotowa. |
+| Głośniki, słuchawki i mikrofon | 🟡 Częściowo | AudioFlinger inicjalizuje wyjście 44,1 kHz i wejście mikrofonu. Test odtwarzania zakończył się przed rejestracją usług audio. Serwer dźwięku czekał na ActivityManager. |
 | Wi-Fi i Bluetooth | 🟡 Częściowo | W QEMU potwierdzono start usługi sieciowej `netd` i komunikację z symulowanym kontrolerem Bluetooth. Brakuje połączenia z punktem Wi-Fi i parowania z urządzeniem. |
 | Ekran i dotyk | 🟡 Częściowo | W osobnym teście zweryfikowano wszystkie 614 400 pikseli i symulację dotyku. Panel i kontroler dotyku na nowym jądrze czekają na próbę. |
 | Wideo | 🟡 Częściowo | Wirtualny sterownik obsłużył żądania H.264. Sprzętowe dekodowanie na RK3126 pozostaje do sprawdzenia. |

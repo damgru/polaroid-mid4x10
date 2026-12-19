@@ -26,8 +26,13 @@ PRODUCT_COPY_FILES += \
     device/polaroid/mid4x10/mid4x10-zram.rc:$(TARGET_COPY_OUT_SYSTEM)/etc/init/mid4x10-zram.rc
 
 # External test media only. The legacy ramdisk is assembled separately.
+# Keep vold from trimming the slow emulated SD card during VM startup.
+ifeq ($(TARGET_PRODUCT),polaroid_mid4x10_vm)
+PRODUCT_COPY_FILES += device/polaroid/mid4x10/fstab.mid4x10.vm:$(TARGET_COPY_OUT_SYSTEM)/etc/fstab.mid4x10
+else
+PRODUCT_COPY_FILES += device/polaroid/mid4x10/fstab.mid4x10:$(TARGET_COPY_OUT_SYSTEM)/etc/fstab.mid4x10
+endif
 PRODUCT_COPY_FILES += \
-    device/polaroid/mid4x10/fstab.mid4x10:$(TARGET_COPY_OUT_SYSTEM)/etc/fstab.mid4x10 \
     device/polaroid/mid4x10/mid4x10-storage.rc:$(TARGET_COPY_OUT_SYSTEM)/etc/init/mid4x10-storage.rc
 
 # Local builds can supply the checked ARM32 Mesa libraries after bootstrap.
