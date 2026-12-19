@@ -87,9 +87,13 @@ def boot(args, tmp):
     require(original == reproduce(read_local(args.recovery, RECOVERY), RECOVERY, stock),
             "stock kernel or resources differ")
     require(not args.sensor_stream or args.sensor_hal, "--sensor-stream needs --sensor-hal")
+    require(not args.vendor_reload or args.radio_firmware, "--vendor-reload needs --radio-firmware")
+    modules = system_disk.input_modules(args.build, stream=args.sensor_stream, touch=args.touch,
+                                        radio=args.radio_firmware, check_radio=bool(args.radio_firmware))
     system = system_disk.make_disk(tmp, args.product, args.policy, args.aosp, sd=True, zram=True,
                                    usb=args.usb, services=args.servicemanager, sensors=args.sensor_hal,
-                                   stream=args.sensor_stream, touch=bool(args.touch))
+                                   stream=args.sensor_stream, touch=bool(args.touch),
+                                   reload_modules=modules if args.vendor_reload else None)
     record = read_local(args.stock_layout, 4096) if args.stock_layout else None
     layout = stock_layout(record) if record else None
     card, uuid = sd_card.make_card(tmp, system, layout=layout)
@@ -100,8 +104,6 @@ def boot(args, tmp):
     kernel = read_local(args.build / "arch/arm/boot/zImage", BOOT)
     require(len(kernel) >= 48 and struct.unpack_from("<III", kernel, 36) ==
             (0x016f2818, 0, len(kernel)), "invalid zImage")
-    modules = system_disk.input_modules(args.build, stream=args.sensor_stream, touch=args.touch,
-                                              radio=args.radio_firmware, check_radio=bool(args.radio_firmware))
     payload = system_disk.first_stage((args.product / "ramdisk/init").read_bytes(), sd=True, extra=modules)
     image = pack(kernel, payload, resource, BOOT)
     with card.open("r+b") as disk:
@@ -136,6 +138,9 @@ def boot(args, tmp):
     if args.radio_firmware:
         system_disk.verify_radio(log)
         print("RTL8723BS modules, signed regulatory database and three first-stage firmware requests verified")
+    if args.vendor_reload:
+        system_disk.verify_reload(log, args.touch)
+        print("Kernel firmware readback from system/vendor passed under enforcing SELinux")
     if args.touch:
         system_disk.verify_touch(log)
         print("Silead firmware, Android input permissions and two-finger tracking verified in QEMU")
@@ -153,6 +158,7 @@ def boot(args, tmp):
 
 if __name__ == "__main__":
     parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("--vendor-reload", action="store_true", help="repeat firmware reads after switch_root")
     parser.add_argument("--radio-firmware", type=Path, help="directory with private rtlwifi and rtl_bt inputs")
     parser.add_argument("--touch", type=Path, help="QEMU only: private Silead firmware for simulated gestures")
     parser.add_argument("--sensor-stream", action="store_true", help="load QEMU input module and check FMQ")

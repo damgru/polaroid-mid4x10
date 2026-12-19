@@ -44,6 +44,39 @@ show:
             (Path(tmp) / target).touch()
             self.assertEqual(copies(), before + [f"{target}:system/vendor/firmware/rtlwifi/{target.name}"])
 
+    def test_late_firmware_readback(self):
+        lines = [b"MID4X10-coldboot-ready=true",
+                 b"processing action (late-fs) from (/vendor/etc/init/mid4x10-reload.rc:1)",
+                 b"MID4X10: vendor firmware readback passed (3 files)",
+                 b"Received sys.powerctl='reboot'"]
+        log = b"\n".join(lines)
+        system_disk.verify_reload(log, False)
+        system_disk.verify_reload(log.replace(b"3 files", b"4 files"), True)
+        with self.assertRaises(ValueError):
+            system_disk.verify_reload(log, True)
+        for line in lines:
+            with self.assertRaises(ValueError):
+                system_disk.verify_reload(log.replace(line, b""), False)
+        with self.assertRaises(ValueError):
+            system_disk.verify_reload(lines[2] + log, False)
+
+    @unittest.skipUnless(os.getenv("GRAPHICS_POLICY"), "requires AOSP file contexts and matchpathcon")
+    def test_only_board_firmware_labeled(self):
+        policy = Path(os.environ["GRAPHICS_POLICY"])
+        with tempfile.TemporaryDirectory() as tmp:
+            contexts = Path(tmp) / "file_contexts"
+            contexts.write_bytes(b"\n".join(p.read_bytes() for p in
+                                 (policy / "plat_file_contexts", policy / "vendor_file_contexts",
+                                  BOARD / "sepolicy/vendor/file_contexts")))
+            names = ["rtlwifi/rtl8723bs_nic.bin", "rtl_bt/rtl8723bs_fw.bin", "rtl_bt/rtl8723bs_config.bin",
+                     "silead/midb147pce51.fw", "rtlwifi/rtl8723bs_nicXbin", "rtl_bt/other.bin",
+                     "silead/midb147pce51.fw.bak"]
+            for prefix in ("/vendor/firmware/", "/system/vendor/firmware/"):
+                labels = subprocess.check_output(["matchpathcon", "-N", "-n", "-f", contexts,
+                                                  *(prefix + name for name in names)], text=True)
+                self.assertEqual(labels.splitlines(), ["u:object_r:vendor_mid4x10_firmware:s0"] * 4 +
+                                 ["u:object_r:vendor_file:s0"] * 3)
+
     def test_required_log(self):
         def loaded(name):
             return b"Loaded kernel module /lib/modules/" + name + b".ko\n"

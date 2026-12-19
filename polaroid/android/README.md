@@ -1125,3 +1125,28 @@ input_modules when preparing radio-only entries. Keep it off hardware.
 The SDIO, UART1 and PMIC nodes remain disabled pending power verification.
 No physical firmware execution, Wi-Fi association or Bluetooth pairing
 has been demonstrated by this boot.
+
+### Firmware after the system mount
+
+Linux 7.3.9 checks the SELinux firmware_load permission on each file
+during direct firmware requests. Before the board policy change, the
+early requests succeeded but the first later request failed with EACCES
+for the Wi-Fi NIC file. The platform rule for the sysfs fallback does
+not cover this path. The board keeps that fallback disabled.
+
+Build the SD kernel's radio-test module and regenerate the test policy
+with firmware.te and the matching file_contexts from the same checkout.
+Append `--vendor-reload` to the preceding SD command. Add
+`--touch "$touch_dir/midb147pce51.fw"` to include the touchscreen.
+The temporary system image places the private files in system/vendor
+and links /vendor to that directory. A test-only vendor init action
+requests the images again from the kernel after ueventd coldboot.
+Do not install that action or the test module on hardware.
+
+Both three-file and four-file cases passed on the enforcing ARM guest.
+Removing only the late copy of the NIC image caused ENOENT on the
+second request while the first-stage read still succeeded. The new
+vendor_mid4x10_firmware label matches the four specific names under
+both vendor paths. Other vendor files retain their existing labels.
+The test uses the local monolithic policy. Verify product image labels,
+split policy and actual radio and touchscreen resume on hardware.

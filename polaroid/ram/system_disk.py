@@ -378,7 +378,45 @@ def verify_sensor_hal(log, stream=False):
         raise ValueError("Missing remote Android Sensors V3 accelerometer discovery")
 
 
-def make_disk(tmp, product, policy, aosp, *, zram=False, sd=False, usb=False, services=None, sensors=None, stream=False, touch=False):
+def vendor_reload(root, modules, touch):
+    # Reproduce TARGET_COPY_OUT_VENDOR=system/vendor and the root symlink.
+    vendor = root / "system/vendor"
+    (root / "vendor").rename(vendor)
+    (root / "vendor").symlink_to("system/vendor")
+    pending = {"lib/firmware/rtlwifi/rtl8723bs_nic.bin", "lib/firmware/rtl_bt/rtl8723bs_fw.bin",
+               "lib/firmware/rtl_bt/rtl8723bs_config.bin"}
+    if touch:
+        pending.add("lib/firmware/silead/midb147pce51.fw")
+    for path, mode, data in modules:
+        if mode != 0o100400 or path not in pending:
+            continue
+        pending.remove(path)
+        dest = vendor / path.removeprefix("lib/")
+        dest.parent.mkdir(parents=True, exist_ok=True)
+        dest.parent.parent.chmod(0o755)
+        dest.parent.chmod(0o755)
+        dest.write_bytes(data)
+        dest.chmod(0o644)
+    if pending:
+        raise ValueError(f"Missing firmware inputs: {sorted(pending)}")
+    rc = vendor / "etc/init/mid4x10-reload.rc"
+    rc.parent.mkdir(exist_ok=True)
+    rc.parent.chmod(0o755)
+    rc.write_text("on late-fs\n    write /sys/module/mid4x10_radio_test/parameters/reload "
+                  + ("1" if touch else "0") + "\n")
+    rc.chmod(0o644)
+
+
+def verify_reload(log, touch):
+    cold = log.find(b"MID4X10-coldboot-ready=true")
+    action = log.find(b"processing action (late-fs) from (/vendor/etc/init/mid4x10-reload.rc:")
+    passed = log.find(b"MID4X10: vendor firmware readback passed (%d files)" % (4 if touch else 3))
+    if not 0 <= cold < action < passed < log.find(b"Received sys.powerctl='reboot'"):
+        raise ValueError("Missing vendor firmware readback after coldboot")
+
+
+def make_disk(tmp, product, policy, aosp, *, zram=False, sd=False, usb=False, services=None, sensors=None,
+              stream=False, touch=False, reload_modules=None):
     root = tmp / "root"
     root.mkdir()
     populate(root, product, policy, aosp, zram=zram, sd=sd)
@@ -409,6 +447,8 @@ def make_disk(tmp, product, policy, aosp, *, zram=False, sd=False, usb=False, se
 on late-fs
     exec u:r:shell:s0 shell shell input -- /system/bin/mid4x10-touch-test
 """)
+    if reload_modules:
+        vendor_reload(root, reload_modules, touch)
     disk = tmp / "system.raw"
     subprocess.run(["mkfs.ext4", "-q", "-b", "4096", "-L", "system", "-d", root,
                     "-E", "root_owner=0:0", disk, "64M"], check=True)
@@ -430,12 +470,18 @@ on late-fs
             label = "u:object_r:dumpstate_exec:s0"
         if stream and path == "/system/bin/mid4x10-sensor-discovery":
             label = "u:object_r:mid4x10_sensor_client_exec:s0"
-        if sensors and path == "/vendor/bin/hw/" + SENSOR_SERVICE:
+        vendor_path = path.removeprefix("/system")
+        expected = None
+        if sensors and vendor_path == "/vendor/bin/hw/" + SENSOR_SERVICE:
+            expected = "u:object_r:hal_sensors_default_exec:s0"
+        if reload_modules and vendor_path.startswith("/vendor/firmware/") and (root / path[1:]).is_file():
+            expected = "u:object_r:vendor_mid4x10_firmware:s0"
+        if expected:
             label = subprocess.check_output(["matchpathcon", "-N", "-n", "-f",
                                              root / "vendor/etc/selinux/vendor_file_contexts", path],
                                             text=True).strip()
-            if label != "u:object_r:hal_sensors_default_exec:s0":
-                raise ValueError("Missing Polaroid sensor HAL label")
+            if label != expected:
+                raise ValueError(f"Missing Polaroid label {expected} for {path}")
         commands.extend([f"set_inode_field {path} uid 0", f"set_inode_field {path} gid 0",
                          f"ea_set {path} security.selinux {label}"])
     result = subprocess.run(["debugfs", "-w", "-f", "-", disk],

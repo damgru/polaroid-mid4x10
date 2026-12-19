@@ -1,0 +1,4 @@
+# Linux 6.15+ checks firmware_load on the file during direct requests.
+type vendor_mid4x10_firmware, file_type, vendor_file_type;
+allow kernel vendor_mid4x10_firmware:file { getattr open read };
+allow kernel vendor_mid4x10_firmware:system firmware_load;

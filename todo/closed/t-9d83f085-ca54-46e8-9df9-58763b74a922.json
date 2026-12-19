@@ -1,0 +1,19 @@
+{
+  "tadu": 2,
+  "id": "t-9d83f085-ca54-46e8-9df9-58763b74a922",
+  "title": "Verify Android 17 kernel firmware reloading from vendor after switch_root with enforcing SELinux",
+  "state": "done",
+  "category": "general",
+  "type": "task",
+  "priority": "high",
+  "created": "2026-12-19",
+  "started": "2026-12-19",
+  "assignees": [
+    "agent:codex"
+  ],
+  "closed": "2026-12-19",
+  "result": "Verify Android 17 kernel firmware reloading from vendor after switch_root with enforcing SELinux",
+  "evidence": [
+    "Reproduced kernel firmware_load denial on system/vendor after switch_root, fixed with four named contexts and scoped SELinux rules. Three-file and four-file QEMU readbacks passed, missing late NIC file failed. 129 tests passed."
+  ]
+}

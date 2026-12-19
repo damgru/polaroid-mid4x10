@@ -9,3 +9,7 @@
 /(vendor|system/vendor)/lib/libgallium_dri\.so    u:object_r:same_process_hal_file:s0
 /dev/rfkill    u:object_r:vendor_mid4x10_rfkill_device:s0
 /(vendor|system/vendor)/bin/hw/android\.hardware\.sensors-service\.mid4x10    u:object_r:hal_sensors_default_exec:s0
+/(vendor|system/vendor)/firmware/rtlwifi/rtl8723bs_nic\.bin    u:object_r:vendor_mid4x10_firmware:s0
+/(vendor|system/vendor)/firmware/rtl_bt/rtl8723bs_fw\.bin    u:object_r:vendor_mid4x10_firmware:s0
+/(vendor|system/vendor)/firmware/rtl_bt/rtl8723bs_config\.bin    u:object_r:vendor_mid4x10_firmware:s0
+/(vendor|system/vendor)/firmware/silead/midb147pce51\.fw    u:object_r:vendor_mid4x10_firmware:s0
