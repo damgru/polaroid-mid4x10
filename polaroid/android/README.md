@@ -706,12 +706,30 @@ This selects a backend. Kernel permissions and SELinux still control access.
 An ARM inotify test saw card0 opens for both services and none for
 1000:1000, 10064:10064 or 10064:1003. The old library opened card0 for
 1000:1000 when the isolated test allowed access. All five identities drew
-a GLES pbuffer with the updated library. Pure swrast still lacks the
+a GLES pbuffer with the updated library. At this stage pure swrast still lacked the
 DMA-BUF import extension. In a separate VM, renderD128 accepted PRIME
 imports but denied CREATE_DUMB, MAP_DUMB and DESTROY_DUMB. These results
 do not establish that application windows reach the display.
 
-Repeat the Bionic command above with `--import-frame --atomic`. It
+To test the application path, add `--native-window --import-frame --atomic`
+to the Bionic command above. This selects pure swrast even for root.
+The VM build also applies mid4x10-swrast-import.patch in its private Mesa
+tree. It accepts linear or implicit-layout, zero-offset RGBA, RGBX, BGRA
+and BGRX buffers on this linear-only fixture. It checks stride and size,
+duplicates the descriptor, probes DMA-BUF synchronization and maps the
+buffer for its lifetime. Each CPU access requires START and END sync.
+Do not enable it for Lima or infer support for tiled or YUV buffers.
+
+In a synthetic synchronous ANativeWindow queue, three real CrOS gralloc
+buffers rotate through ten alternating red and green frames. After each
+swap the probe waits for any release fence and compares every pixel through
+the gralloc CPU mapping. The old backend returned success on swap with
+614400 wrong pixels on the first frame. The patched backend passed all
+6144000 comparisons, EGLImage import and a fenced DRM page flip. This
+isolates buffer delivery from HWUI, Binder and SurfaceFlinger.
+
+For the display service path omit `--native-window` and repeat the
+Bionic command above with `--import-frame --atomic`. It
 imports the minigbm RGBA buffer via EGL_LINUX_DMA_BUF_EXT, binds the
 EGLImage to a GLES texture and draws into a framebuffer backed by that
 texture. After glFinish the test checks all 614400 pixels via a new

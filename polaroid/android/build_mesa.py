@@ -20,10 +20,17 @@ def mesa_source(aosp, out, *, vm_softpipe):
     digest = "192fa5b5c245b92834f0643b26d343a9c41795c0b296ce32e81d4baa3d7a6bee"
     if hashlib.sha256((source / target).read_bytes()).hexdigest() != digest:
         raise ValueError("Unexpected Mesa Android EGL source for the VKMS patch")
+    for path, digest in (
+        ("frontends/dri/drisw.c", "442fb1f471c97cfb571731938f997e27253ac867ee3d4da05f8b6432cd0df414"),
+        ("winsys/sw/dri/dri_sw_winsys.c", "1b8dd940007aea594188fcbcb23d4a3e5c7073a69067deb4481c02b6594b22d9"),
+    ):
+        file = source / "src/gallium" / path
+        if not file.is_file() or hashlib.sha256(file.read_bytes()).hexdigest() != digest:
+            raise ValueError("Unexpected Gallium source for the VM import patch")
     private = out / "mesa-source"
     shutil.copytree(source, private, ignore=shutil.ignore_patterns(".git"), symlinks=True)
-    patch = Path(__file__).resolve().with_name("mid4x10-vkms-egl.patch")
-    run("git", "-C", private, "apply", "--unidiff-zero", patch)
+    for name in ("mid4x10-vkms-egl.patch", "mid4x10-swrast-import.patch"):
+        run("git", "-C", private, "apply", "--unidiff-zero", Path(__file__).resolve().with_name(name))
     return private
 
 

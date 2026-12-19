@@ -1,0 +1,119 @@
+--- a/src/gallium/frontends/dri/drisw.c
++++ b/src/gallium/frontends/dri/drisw.c
+@@ -29,0 +30 @@
++#include "drm-uapi/drm.h"
+@@ -626,0 +628,5 @@
++   /* VM-only: the Android software image loader imports linear gralloc
++    * buffers without a DRM primary node. Never advertise PRIME export.
++    */
++   if (pscreen && screen->fd == -1 && screen->image.loader)
++      ((struct pipe_caps *)&pscreen->caps)->dmabuf |= DRM_PRIME_CAP_IMPORT;
+--- a/src/gallium/winsys/sw/dri/dri_sw_winsys.c
++++ b/src/gallium/winsys/sw/dri/dri_sw_winsys.c
+@@ -34,0 +35,3 @@
++#include "drm-uapi/drm_fourcc.h"
++#include <linux/dma-buf.h>
++#include <sys/ioctl.h>
+@@ -227,0 +231 @@
++      munmap(dri_sw_dt->data, dri_sw_dt->size);
+@@ -240,0 +245,12 @@
++/* DMA-BUF CPU access must be synchronized even with a persistent mapping. */
++static bool
++dri_sw_sync_rw(int fd, uint64_t phase)
++{
++   struct dma_buf_sync sync = {.flags = phase | DMA_BUF_SYNC_RW};
++   int ret;
++   do {
++      ret = ioctl(fd, DMA_BUF_IOCTL_SYNC, &sync);
++   } while (ret == -1 && (errno == EINTR || errno == EAGAIN));
++   return ret == 0;
++}
++
+@@ -252,25 +268,3 @@
+-      bool success = false;
+-      if (!success) {
+-         /* if this fails, it's a dmabuf that wasn't exported by us,
+-          * so it doesn't have the header that we're looking for
+-          */
+-         off_t size = lseek(dri_sw_dt->fd, 0, SEEK_END);
+-         lseek(dri_sw_dt->fd, 0, SEEK_SET);
+-         if (size < 1) {
+-            fprintf(stderr, "dmabuf import failed: fd has no data\n");
+-            return NULL;
+-         }
+-         unsigned prot = 0;
+-         if (flags & PIPE_MAP_READ)
+-            prot |= PROT_READ;
+-         if (flags & PIPE_MAP_WRITE)
+-            prot |= PROT_WRITE;
+-         dri_sw_dt->size = size;
+-         dri_sw_dt->data = mmap(NULL, dri_sw_dt->size, prot, MAP_SHARED, dri_sw_dt->fd, 0);
+-         if (dri_sw_dt->data == MAP_FAILED) {
+-            dri_sw_dt->data = NULL;
+-            fprintf(stderr, "dmabuf import failed to mmap: %s\n", strerror(errno));
+-         } else
+-            dri_sw_dt->mapped = ((uint8_t*)dri_sw_dt->data) + dri_sw_dt->offset;
+-      } else
+-         dri_sw_dt->mapped = ((uint8_t*)dri_sw_dt->data) + dri_sw_dt->offset;
++      if (!dri_sw_sync_rw(dri_sw_dt->fd, DMA_BUF_SYNC_START))
++         return NULL;
++      dri_sw_dt->mapped = dri_sw_dt->data;
+@@ -301,2 +295,2 @@
+-      munmap(dri_sw_dt->data, dri_sw_dt->size);
+-      dri_sw_dt->data = NULL;
++      if (dri_sw_dt->mapped && !dri_sw_sync_rw(dri_sw_dt->fd, DMA_BUF_SYNC_END))
++         fprintf(stderr, "DMA-BUF: CPU access end failed: %s\n", strerror(errno));
+@@ -320,6 +314,44 @@
+-   int fd = os_dupfd_cloexec(whandle->handle);
+-   struct sw_displaytarget *sw = dri_sw_displaytarget_create(winsys, templ->usage, templ->format, templ->width0, templ->height0, 64, NULL, stride);
+-   struct dri_sw_displaytarget *dri_sw_dt = dri_sw_displaytarget(sw);
+-   dri_sw_dt->fd = fd;
+-   dri_sw_dt->offset = whandle->offset;
+-   return sw;
++   if (whandle->type != WINSYS_HANDLE_TYPE_FD || whandle->offset ||
++       (whandle->modifier != DRM_FORMAT_MOD_INVALID &&
++        whandle->modifier != DRM_FORMAT_MOD_LINEAR) ||
++       !templ->width0 || !templ->height0 ||
++       (templ->format != PIPE_FORMAT_R8G8B8A8_UNORM &&
++        templ->format != PIPE_FORMAT_R8G8B8X8_UNORM &&
++        templ->format != PIPE_FORMAT_B8G8R8A8_UNORM &&
++        templ->format != PIPE_FORMAT_B8G8R8X8_UNORM) ||
++       whandle->stride % 4 || whandle->stride / 4 < templ->width0)
++      return NULL;
++   /* Only linear, single-plane, tightly addressed XRGB/ARGB surfaces.
++    * Pitch may include trailing padding. Validate the duplicated fd itself.
++    */
++   uint64_t size = (uint64_t)whandle->stride * templ->height0;
++   if (size > SIZE_MAX)
++      return NULL;
++   struct dri_sw_displaytarget *dt = CALLOC_STRUCT(dri_sw_displaytarget);
++   if (!dt)
++      return NULL;
++   dt->fd = os_dupfd_cloexec(whandle->handle);
++   if (dt->fd < 0) {
++      FREE(dt);
++      return NULL;
++   }
++   struct stat st;
++   if (fstat(dt->fd, &st) || st.st_size <= 0 || size > (uint64_t)st.st_size ||
++       !dri_sw_sync_rw(dt->fd, DMA_BUF_SYNC_START) ||
++       !dri_sw_sync_rw(dt->fd, DMA_BUF_SYNC_END))
++      goto fail;
++   dt->size = size;
++   dt->data = mmap(NULL, dt->size, PROT_READ | PROT_WRITE, MAP_SHARED, dt->fd, 0);
++   if (dt->data == MAP_FAILED)
++      goto fail;
++   dt->width = templ->width0;
++   dt->height = templ->height0;
++   dt->format = templ->format;
++   dt->shmid = -1;
++   *stride = dt->stride = whandle->stride;
++   return (struct sw_displaytarget *)dt;
++
++fail:
++   close(dt->fd);
++   FREE(dt);
++   return NULL;
+@@ -358,0 +391,2 @@
++   if (dri_sw_dt->fd >= 0)
++      return;

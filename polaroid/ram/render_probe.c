@@ -34,13 +34,17 @@ static GLuint compile(GLenum type, const char *source)
 int render_prime(int fd, int width, int height)
 {
     CHECK(width == 1024 && height == 600);
-#ifndef IMPORT_FRAME
+#if !defined(IMPORT_FRAME) || defined(NATIVE_WINDOW_TEST)
     CHECK(setenv("MESA_ANDROID_NO_KMS_SWRAST", "true", 1) == 0);
 #endif
     EGLDisplay display = eglGetDisplay(EGL_DEFAULT_DISPLAY);
     CHECK(display != EGL_NO_DISPLAY);
     CHECK(eglInitialize(display, NULL, NULL));
     CHECK(eglBindAPI(EGL_OPENGL_ES_API));
+#ifdef NATIVE_WINDOW_TEST
+    extern int test_window(EGLDisplay);
+    CHECK(test_window(display));
+#endif
     const EGLint request[] = {
         EGL_SURFACE_TYPE, EGL_PBUFFER_BIT, EGL_RENDERABLE_TYPE, EGL_OPENGL_ES2_BIT,
         EGL_RED_SIZE, 8, EGL_GREEN_SIZE, 8, EGL_BLUE_SIZE, 8, EGL_ALPHA_SIZE, 8, EGL_NONE

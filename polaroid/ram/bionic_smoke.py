@@ -96,6 +96,8 @@ def main():
     parser.add_argument("--allocator", action="store_true", help="require a remote AIDL V3 allocation")
     parser.add_argument("--gralloc-first", action="store_true", help="allocate a frame before opening the KMS display")
     parser.add_argument("--import-frame", action="store_true", help="render directly into a DMA-BUF EGLImage")
+    parser.add_argument("--native-window", action="store_true",
+                        help="force pure swrast and check a synthetic EGL window with real gralloc buffers")
     parser.add_argument("--render", action="store_true", help="render a Mesa softpipe GLES2 frame to gralloc")
     parser.add_argument("--atomic", action="store_true", help="test DRM atomic commits and fences")
     parser.add_argument("--audio", type=Path, help="SD audio build with codec and ALSA loopback modules")
@@ -124,6 +126,8 @@ def main():
         parser.error("--gralloc-first requires --gralloc")
     if args.import_frame and not args.render:
         parser.error("--import-frame requires --render")
+    if args.native_window and not args.render:
+        parser.error("--native-window requires --render")
     if args.render and not args.gralloc:
         parser.error("--render requires --gralloc")
     if args.atomic and not args.gralloc:
@@ -226,6 +230,16 @@ def main():
         sources.extend(["-DRENDER_TEST", Path(__file__).with_name("render_probe.c"),
                         "-I", args.aosp / "frameworks/native/opengl/include",
                         args.mesa / "egl/libEGL_mid4x10.so", args.mesa / "egl/libGLESv2_mid4x10.so"])
+    if args.native_window:
+        for directory in ("system/core/libcutils/include", "system/core/libsystem/include",
+                          "system/core/libutils/include", "system/libbase/include",
+                          "hardware/libhardware/include", "hardware/libhardware/include_all",
+                          "system/logging/liblog/include", "system/core/libsync/include",
+                          "frameworks/native/libs/arect/include", "frameworks/native/libs/nativewindow/include",
+                          "frameworks/native/libs/nativebase/include"):
+            sources.extend(["-I", args.aosp / directory])
+        sources.extend(["-DNATIVE_WINDOW_TEST", Path(__file__).with_name("window_probe.c"),
+                        args.product / "system/lib/libhardware.so"])
     if args.atomic:
         sources.append("-DATOMIC_TEST")
     if args.gralloc:
@@ -427,6 +441,8 @@ def main():
             markers.append(b"VKMS modeset after gralloc opened first")
         if args.import_frame:
             markers.append(b"DMA-BUF EGLImage framebuffer verified")
+        if args.native_window:
+            markers.append(b"ANativeWindow synthetic queue: 10 verified frames over 3 real gralloc buffers")
         if args.render:
             markers.append(b"Softpipe GLES2 1024x600 RGBA frame verified")
         if args.atomic:

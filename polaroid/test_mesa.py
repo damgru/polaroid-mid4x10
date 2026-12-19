@@ -35,7 +35,18 @@ class MesaTest(unittest.TestCase):
             src = root / "external/mesa3d" / path
             src.parent.mkdir(parents=True)
             src.write_bytes(before)
+            with self.assertRaisesRegex(ValueError, "Unexpected Gallium"):
+                mesa_source(root, root, vm_softpipe=True)
+            for name in ("frontends/dri/drisw.c", "winsys/sw/dri/dri_sw_winsys.c"):
+                rel = Path("src/gallium") / name
+                dest = root / "external/mesa3d" / rel
+                dest.parent.mkdir(parents=True)
+                dest.write_bytes((aosp / "external/mesa3d" / rel).read_bytes())
             private = mesa_source(root, root, vm_softpipe=True)
+            self.assertIn(b"DRM_PRIME_CAP_IMPORT", (private / "src/gallium/frontends/dri/drisw.c").read_bytes())
+            winsys = (private / "src/gallium/winsys/sw/dri/dri_sw_winsys.c").read_bytes()
+            for guard in (b"DMA_BUF_IOCTL_SYNC", b"size > SIZE_MAX", b"fstat(dt->fd", b"whandle->offset"):
+                self.assertIn(guard, winsys)
             self.assertEqual(src.read_bytes(), before)
             patched = (private / path).read_bytes()
             self.assertIn(b'strcmp(version->name, "vkms") == 0', patched)
