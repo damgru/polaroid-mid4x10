@@ -1,0 +1,198 @@
+// QEMU-only Android ARM32 gralloc0 producer and unprivileged Mapper5 consumer.
+#include <android/hardware/graphics/mapper/IMapper.h>
+#include <hardware/gralloc.h>
+#include <dlfcn.h>
+#include <sys/stat.h>
+#include <sys/socket.h>
+#include <dirent.h>
+#include <sys/sysmacros.h>
+#include <sys/wait.h>
+#include <errno.h>
+#include <fcntl.h>
+#include <stdio.h>
+#include <stdlib.h>
+#include <string.h>
+#include <unistd.h>
+#include <grp.h>
+
+static constexpr int kRead = GRALLOC_USAGE_SW_READ_OFTEN;
+static constexpr int kCpu = kRead | GRALLOC_USAGE_SW_WRITE_OFTEN;
+static constexpr int kSurface = kCpu | GRALLOC_USAGE_HW_TEXTURE | GRALLOC_USAGE_HW_COMPOSER;
+
+#define CHECK(x)                                                                 \
+    do {                                                                         \
+        if (!(x)) {                                                              \
+            dprintf(1, "VKMS FAIL line %d: %s errno=%d\n", __LINE__, #x, errno); \
+            _exit(77);                                                           \
+        }                                                                        \
+    } while (0)
+
+static void* load(const char* name) {
+    void* lib = dlopen(name, RTLD_NOW | RTLD_LOCAL);
+    if (!lib) dprintf(1, "VKMS dlopen %s\n", dlerror());
+    CHECK(lib);
+    return lib;
+}
+
+// Do not accept an accidental inherited KMS descriptor in the child.
+static bool holds(unsigned minorid) {
+    DIR* dir = opendir("/proc/self/fd");
+    CHECK(dir);
+    bool found = false;
+    while (auto* entry = readdir(dir)) {
+        if (entry->d_name[0] == '.') continue;
+        struct stat st{};
+        CHECK(fstat(atoi(entry->d_name), &st) == 0);
+        if (S_ISCHR(st.st_mode) && st.st_rdev == makedev(226, minorid)) found = true;
+    }
+    CHECK(closedir(dir) == 0);
+    return found;
+}
+
+struct Packet {
+    int w, h, stride, bytes;
+    alignas(8) char raw[1024];
+};
+
+static void transfer(int sock, Packet& p, bool sending) {
+    iovec iov{&p, sizeof(p)};
+    alignas(cmsghdr) char aux[CMSG_SPACE(sizeof(int))] = {};
+    msghdr m{};
+    m.msg_iov = &iov;
+    m.msg_iovlen = 1;
+    m.msg_control = aux;
+    m.msg_controllen = sizeof(aux);
+    auto h = reinterpret_cast<native_handle_t*>(p.raw);
+    if (sending) {
+        cmsghdr* c = CMSG_FIRSTHDR(&m);
+        c->cmsg_level = SOL_SOCKET;
+        c->cmsg_type = SCM_RIGHTS;
+        c->cmsg_len = CMSG_LEN(sizeof(int));
+        memcpy(CMSG_DATA(c), h->data, sizeof(int));
+        CHECK(sendmsg(sock, &m, 0) == sizeof(p));
+    } else {
+        CHECK(recvmsg(sock, &m, MSG_CMSG_CLOEXEC) == sizeof(p) &&
+              !(m.msg_flags & (MSG_CTRUNC | MSG_TRUNC)));
+        cmsghdr* c = CMSG_FIRSTHDR(&m);
+        CHECK(c && c->cmsg_level == SOL_SOCKET && c->cmsg_type == SCM_RIGHTS &&
+              c->cmsg_len == CMSG_LEN(sizeof(int)));
+        CHECK(h->numFds == 1 && h->numInts > 0 && h->numInts < 200 &&
+              p.bytes == int(sizeof(native_handle_t)) + int(sizeof(int)) * (1 + h->numInts));
+        memcpy(h->data, CMSG_DATA(c), sizeof(int));
+    }
+}
+
+// CPU-render a coordinate-dependent RGBA pattern. No EGL or SurfaceFlinger here.
+static uint32_t color(int x, int y) { return 0xff000000u | ((x * 237 + y * 1337) ^ 0x43ac2f); }
+
+static void client(int sock, bool control) {
+    CHECK(setgroups(0, nullptr) == 0 && setgid(10064) == 0 && setuid(10064) == 0);
+    CHECK(geteuid() == 10064 && !holds(0) && !holds(128));
+    CHECK(open("/dev/dri/card0", O_RDWR) == -1 && errno == EACCES);
+    char marker;
+    CHECK(read(sock, &marker, 1) == 1 && marker == 'R');
+    auto loader = reinterpret_cast<decltype(&AIMapper_loadIMapper)>(
+        dlsym(load("mapper.minigbm.so"), "AIMapper_loadIMapper"));
+    AIMapper* mapper = nullptr;
+    CHECK(loader && !loader(&mapper) && mapper && mapper->version == AIMAPPER_VERSION_5);
+    auto& api = mapper->v5;
+    for (int n = 0; n < 2; ++n) {
+        Packet p{};
+        transfer(sock, p, false);
+        CHECK(p.w == (n ? 1 : 1024) && p.h == (n ? 1 : 600) && p.stride >= p.w && p.stride <= 4096);
+        auto h = reinterpret_cast<native_handle_t*>(p.raw);
+        struct stat st{};
+        CHECK(!fstat(h->data[0], &st) && st.st_size >= p.stride * p.h * 4);
+        buffer_handle_t imported = nullptr;
+        CHECK(!api.importBuffer(h, &imported) && imported && imported != h &&
+              imported->data[0] != h->data[0]);
+        close(h->data[0]);
+        CHECK(!holds(0) && holds(128));
+        void* v = nullptr;
+        CHECK(api.lock(imported, kCpu, {0, 0, p.w + 1, p.h}, -1, &v) == AIMAPPER_ERROR_BAD_VALUE);
+        AIMapper_Error rc = api.lock(imported, kCpu, {0, 0, p.w, p.h}, -1, &v);
+        if (control) {
+            // The unmodified dumb mapper can import PRIME on a render node,
+            // but MAP_DUMB on that node must not succeed.
+            CHECK(rc == AIMAPPER_ERROR_BAD_VALUE && !v && holds(128) && !holds(0));
+            CHECK(!api.freeBuffer(imported));
+            dprintf(1, "VKMS control: renderD128 imported 1024x600, valid lock rejected\n");
+            CHECK(write(sock, "N", 1) == 1);
+            _exit(0);
+        }
+        CHECK(rc == AIMAPPER_ERROR_NONE && v);
+        auto pixels = static_cast<uint32_t*>(v);
+        for (int y = 0; y < p.h; ++y)
+            for (int x = 0; x < p.w; ++x) pixels[y * p.stride + x] = color(x, y);
+        CHECK(!api.flushLockedBuffer(imported) && !api.rereadLockedBuffer(imported));
+        int fence = -1;
+        CHECK(!api.unlock(imported, &fence) && fence == -1);
+        CHECK(!api.lock(imported, kRead, {0, 0, 0, 0}, -1, &v) && v);
+        pixels = static_cast<uint32_t*>(v);
+        for (int y = 0; y < p.h; ++y)
+            for (int x = 0; x < p.w; ++x) CHECK(pixels[y * p.stride + x] == color(x, y));
+        CHECK(!api.unlock(imported, &fence) && fence == -1 && !api.freeBuffer(imported));
+        CHECK(!holds(0) && holds(128));
+        dprintf(1, "VKMS Mapper5 uid=10064 card0=EACCES renderD128 %dx%d CPU pixels verified\n",
+                p.w, p.h);
+        CHECK(write(sock, "Y", 1) == 1);
+    }
+    _exit(0);
+}
+
+extern "C" void _start() {
+    CHECK(mkdir("/dev/dri", 0755) == 0 || errno == EEXIST);
+    umask(0);
+    CHECK(mknod("/dev/dri/card0", S_IFCHR | 0600, makedev(226, 0)) == 0);
+    bool control = access("/control", F_OK) == 0;
+    // The control predates allocator role detection. Only expose the render
+    // node after its producer has opened card0. Client sees both in all runs.
+    if (!control) CHECK(mknod("/dev/dri/renderD128", S_IFCHR | 0666, makedev(226, 128)) == 0);
+    int s[2];
+    CHECK(!socketpair(AF_UNIX, SOCK_SEQPACKET, 0, s));
+    pid_t pid = fork();
+    CHECK(pid >= 0);
+    if (!pid) {
+        close(s[0]);
+        client(s[1], control);
+    }
+    close(s[1]);
+    setprogname("android.hardware.graphics.allocator-service.minigbm");
+    auto hal = static_cast<gralloc_module_t*>(
+        dlsym(load("gralloc.minigbm.so"), HAL_MODULE_INFO_SYM_AS_STR));
+    alloc_device_t* alloc = nullptr;
+    CHECK(hal && !gralloc_open(&hal->common, &alloc) && alloc);
+    CHECK(holds(0) && !holds(128));
+    if (control) CHECK(mknod("/dev/dri/renderD128", S_IFCHR | 0666, makedev(226, 128)) == 0);
+    CHECK(write(s[0], "R", 1) == 1);
+    for (int n = 0; n < 2; ++n) {
+        Packet p{};
+        p.w = n ? 1 : 1024;
+        p.h = n ? 1 : 600;
+        buffer_handle_t h = nullptr;
+        CHECK(!alloc->alloc(alloc, p.w, p.h, HAL_PIXEL_FORMAT_RGBA_8888, n ? kCpu : kSurface, &h,
+                            &p.stride));
+        CHECK(h && h->numFds == 1 && h->numInts > 0 && h->numInts < 200);
+        p.bytes = sizeof(native_handle_t) + sizeof(int) * (h->numInts + 1);
+        memcpy(p.raw, h, p.bytes);
+        transfer(s[0], p, true);
+        char ok;
+        CHECK(read(s[0], &ok, 1) == 1);
+        if (control) {
+            CHECK(ok == 'N' && !alloc->free(alloc, h));
+            break;
+        }
+        CHECK(ok == 'Y');
+        void* v = nullptr;
+        CHECK(!hal->lock(hal, h, kRead, 0, 0, p.w, p.h, &v) && v);
+        auto pixels = static_cast<uint32_t*>(v);
+        for (int y = 0; y < p.h; ++y)
+            for (int x = 0; x < p.w; ++x) CHECK(pixels[y * p.stride + x] == color(x, y));
+        CHECK(!hal->unlock(hal, h) && !alloc->free(alloc, h));
+        dprintf(1, "VKMS card0 readback confirmed %dx%d pixels=%d\n", p.w, p.h, p.w * p.h);
+    }
+    int status;
+    CHECK(waitpid(pid, &status, 0) == pid && status == 0);
+    dprintf(1, "VKMS %s PASS\n", control ? "control" : "mapper");
+    _exit(0);
+}

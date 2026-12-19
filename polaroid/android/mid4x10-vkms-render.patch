@@ -1,0 +1,126 @@
+--- a/cros_gralloc/cros_gralloc_driver.cc
++++ b/cros_gralloc/cros_gralloc_driver.cc
+@@ -96,0 +97,26 @@
++#include "vm_import.h"
++#include "vm_sync.h"
++
++// Only the virtual allocator creates dumb buffers. Clients import the
++// allocator's PRIME buffers without any access to a KMS primary node.
++static void *vkms_map(struct bo *bo, struct vma *vma, uint32_t flags)
++{
++    int fd = drv_prime_bo_export(bo, 0);
++    if (fd < 0)
++        return MAP_FAILED;
++    if (!bo->meta.total_size || bo->meta.total_size > (256ULL << 20) ||
++        !vm_fd_size(fd, bo->meta.total_size, false)) {
++        close(fd);
++        return MAP_FAILED;
++    }
++    vma->length = bo->meta.total_size;
++    void *addr = mmap(nullptr, vma->length, drv_get_prot(flags), MAP_SHARED, fd, 0);
++    close(fd);
++    return addr;
++}
++
++static bool vm_client(struct driver *drv)
++{
++    return drv && drv->backend->bo_map == vkms_map;
++}
++
+@@ -113,8 +139,24 @@
+-	// VKMS only exposes a primary node. Leave modesetting to drm_hwcomposer
+-	// even when the allocator or mapper is the first process to open it.
+-	if (drv && !strcmp(drv_get_name(drv), "vkms") && drmIsMaster(fd) && drmDropMaster(fd)) {
+-		ALOGE("Failed to release VKMS master");
+-		drv_destroy(drv);
+-		drv = nullptr;
+-	}
+-	if (!drv)
++	if (drv && !strcmp(drv_get_name(drv), "vkms")) {
++        if (drmGetNodeTypeFromFd(fd) == DRM_NODE_RENDER) {
++            const char *prog = getprogname();
++            if (prog && !strcmp(prog, "android.hardware.graphics.allocator-service.minigbm")) {
++                // Allocation requires CREATE_DUMB on the primary node.
++                drv_destroy(drv);
++                close(fd);
++                return nullptr;
++            }
++            static const struct backend client = [drv]() {
++                struct backend ops = *drv->backend;
++                ops.bo_map = vkms_map;
++                ops.bo_destroy = drv_gem_bo_destroy;
++                return ops;
++            }();
++            drv->backend = &client;
++            ALOGI("QEMU VKMS render client: guarded PRIME imports");
++        } else if (drmIsMaster(fd) && drmDropMaster(fd)) {
++            ALOGE("Failed to release VKMS master");
++            drv_destroy(drv);
++            drv = nullptr;
++        }
++    }
++    if (!drv)
+@@ -185 +227,3 @@
+-	buffers_.clear();
++	if (vm_client(drv_.get()))
++        for (auto &item : buffers_) vm_finish(item.second.get());
++    buffers_.clear();
+@@ -241 +285,4 @@
+-	// Allow blob buffers to go beyond the limit.
++	if (!strcmp(drv_get_name(drv_.get()), "vkms") &&
++        !vm_alloc_ok(descriptor->width, descriptor->height, resolved_format,
++                     descriptor->client_metadata_size)) return false;
++    // Allow blob buffers to go beyond the limit.
+@@ -286 +333,5 @@
+-	bo = drv_bo_create(drv_.get(), descriptor->width, descriptor->height, resolved_format,
++	if (vm_client(drv_.get())) return -ENOTSUP;
++    if (!strcmp(drv_get_name(drv_.get()), "vkms") &&
++        !vm_alloc_ok(descriptor->width, descriptor->height, resolved_format,
++                     descriptor->client_metadata_size)) return -EINVAL;
++    bo = drv_bo_create(drv_.get(), descriptor->width, descriptor->height, resolved_format,
+@@ -303,0 +355,4 @@
++    if (!hnd) {
++        drv_bo_destroy(bo);
++        return -ENOMEM;
++    }
+@@ -387,0 +443,5 @@
++    if (vm_client(drv_.get()) &&
++        (!handle || handle->version != sizeof(native_handle_t) ||
++         handle->numFds < 1 || handle->numFds > 2 ||
++         handle->numInts != int(handle_data_size) - handle->numFds))
++        return -EINVAL;
+@@ -396,3 +456,7 @@
+-	auto hnd_it = handles_.find(hnd);
+-	if (hnd_it != handles_.end()) {
+-		// The underlying buffer (as multiple handles can refer to the same buffer)
++	if (vm_client(drv_.get()) && !vm_valid(hnd)) {
++        ALOGE("VKMS client rejected invalid or unsupported DMA-BUF");
++        return -EINVAL;
++    }
++    auto hnd_it = handles_.find(hnd);
++    if (hnd_it != handles_.end()) {
++        // The underlying buffer (as multiple handles can refer to the same buffer)
+@@ -421 +485,2 @@
+-		buffer->increase_refcount();
++        if (vm_client(drv_.get()) && !vm_same_buffer(buffer, hnd)) return -EINVAL;
++        buffer->increase_refcount();
+@@ -478 +543,2 @@
+-		buffers_.erase(buffer->get_id());
++		if (vm_client(drv_.get())) vm_finish(buffer);
++        buffers_.erase(buffer->get_id());
+@@ -515 +581,2 @@
+-	return buffer->lock(rect, map_flags, addr);
++	if (vm_client(drv_.get())) return vm_lock(buffer, rect, map_flags, addr);
++    return buffer->lock(rect, map_flags, addr);
+@@ -541 +608,2 @@
+-	return buffer->unlock();
++	if (vm_client(drv_.get())) return vm_unlock(buffer);
++    return buffer->unlock();
+@@ -560 +628,2 @@
+-	return buffer->invalidate();
++	if (vm_client(drv_.get())) return vm_refresh(buffer);
++    return buffer->invalidate();
+@@ -579 +648,2 @@
+-	return buffer->flush();
++	if (vm_client(drv_.get())) return vm_refresh(buffer);
++    return buffer->flush();

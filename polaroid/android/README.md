@@ -761,6 +761,56 @@ guest with this label and the VM audio lookup rule, the strict
 4d83c0cf and f611db7a after the SurfaceFlinger lookup with no SELinux
 denial through that observation. Both were from software rendering.
 
+### Import shared buffers without opening card0
+
+Use the VM-only DRIVER_RENDER kernel patch in the kernel guide. Keep
+the primary node with the allocator for CREATE_DUMB and the composer
+for modesetting. Applications import PRIME buffers on renderD128.
+MAP_DUMB is unavailable there. Map the exported DMA-BUF and bracket
+CPU access with DMA_BUF_IOCTL_SYNC. The VKMS mapper checks dimensions,
+stride, file size, identity and lock bounds. Only single-plane linear
+RGB and R8 layouts are in scope. Use the regular hardware driver for
+the tablet. This experiment does not validate camera or YUV buffers.
+
+Save the previous library from the VM build as CONTROL outside the
+source tree. In the dedicated VM checkout with the preceding gralloc
+patch already applied, apply the following change before rebuilding
+the integrated VM product. Keep the earlier standalone allocator
+experiment separate because its executable has a different name.
+
+```sh
+set -e
+base="$PWD/polaroid/android"
+gbm="$AOSP/external/minigbm"
+git -C "$gbm" apply --unidiff-zero --check "$base/mid4x10-vkms-render.patch"
+cp "$base"/vkms/vm_{import,sync}.h "$gbm/cros_gralloc/"
+git -C "$gbm" apply --unidiff-zero "$base/mid4x10-vkms-render.patch"
+```
+
+Run the host checks with Linux DRM headers installed. The host mocks
+DMA-BUF identification and synchronization. Run the diskless ARM test
+with a rebuilt VM libminigbm_gralloc.so for actual kernel operations.
+
+```sh
+g++ -std=c++20 -Wall -Wextra -Werror -O1 -fsanitize=undefined,address \
+    polaroid/android/vkms/test.cc -o "$PRIVATE/vkms-test"
+"$PRIVATE/vkms-test"
+python3 -B polaroid/ram/mapper_render.py --aosp "$AOSP" --product "$PRODUCT_OUT" \
+    --kernel "$VM_BUILD/arch/arm/boot/zImage" \
+    --driver "$PRODUCT_OUT/system/vendor/lib/libminigbm_gralloc.so" --negative-driver "$CONTROL"
+```
+
+An unprivileged client with card0 access denied received a gralloc0
+buffer over a Unix socket, used Mapper5 and verified every pixel at
+1024×600 and 1×1. The producer checked both results independently.
+The control imported a buffer but failed the valid lock. This exercise
+covers CPU mapping without Android SELinux, Binder, EGL or a separate
+metadata descriptor. Verify those in the full VM before claiming UI
+support. A boot animation alone is insufficient because its domain
+has broader access to display devices.
+
+### Power service startup
+
 In the integrated EGL guest, ZygoteInit completed and system_server
 finished StartPackageManagerService. BatteryService received a Health
 update. HintManagerService then dereferenced missing Power HAL support
