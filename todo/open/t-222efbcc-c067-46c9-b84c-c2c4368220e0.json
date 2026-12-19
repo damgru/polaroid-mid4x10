@@ -11,5 +11,8 @@
   "assignees": [
     "agent:codex"
   ],
-  "blocker": "No error markers remain in allocated system blocks after local reconstruction, but three ELF ranges lack independent factory checksums. Need a consistent userdata backup and verified restore path before destructive writes. Avoid bulk reads on unstable eMMC."
+  "blocker": "No error markers remain in allocated system blocks after local reconstruction, but three ELF ranges lack independent factory checksums. Need a consistent userdata backup and verified restore path before destructive writes. Avoid bulk reads on unstable eMMC.",
+  "notes": [
+    "A private U-Boot partition candidate now has four matching slots. Do not restore the incompatible backup parameter record or clone the eMMC prefix to microSD. Unresolved markers remain in resource tail, backup and kpanic. Consistent userdata and a verified restore path are still required."
+  ]
 }

@@ -1,0 +1,19 @@
+{
+  "tadu": 2,
+  "id": "t-c5ebc200-ac9d-4f86-8f0d-c7b999866c0b",
+  "title": "Reconstruct stock U-Boot from matching redundant slots and audit Rockchip boot regions",
+  "state": "done",
+  "category": "general",
+  "type": "task",
+  "priority": "high",
+  "created": "2026-12-19",
+  "started": "2026-12-19",
+  "assignees": [
+    "agent:codex"
+  ],
+  "closed": "2026-12-19",
+  "result": "Reconstruct stock U-Boot from matching redundant slots and audit Rockchip boot regions",
+  "evidence": [
+    "Reconstructed 36 marked sectors in the first U-Boot slot from three identical unmarked replicas in private copies. Repeated outputs match. Independent Rockchip C CRC passed on four slots, eight parameters, kernel and stale backup map. Active boot, recovery, resource and kernel agree. All 109 tests passed. No tablet writes."
+  ]
+}

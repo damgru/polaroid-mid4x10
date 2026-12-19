@@ -157,6 +157,57 @@ python3 -B polaroid/audit_system.py /private/candidate.img \
   /private/system.img /private/mmcblk0p11.partial
 ```
 
+### Offline boot-region recovery
+
+Use only private, previously captured regular files. Keep the original
+checksums and inputs unchanged. The capture directory contains the first
+8 MiB as `mmcblk0.raw` and full partition files `mmcblk0pN.raw` for
+N = 1 through 7 and 10. The reference directory contains `param2.bin`,
+`uboot.orig`, `boot.img` and the active recovery image `recovery.fixed`.
+The optional output is a new private 4 MiB U-Boot partition copy. Omit
+the last argument pair for inspection with no persistent output.
+
+~~~sh
+python3 -B polaroid/recover_boot_regions.py "$CAPTURES" "$REFERENCES" \
+    "$STOCK_DTB" --output "$PRIVATE/uboot-verified.private"
+~~~
+
+The two stock U-Boot captures contain the same 36 marked sectors in the
+first 1 MiB slot. The other three slots agree byte for byte, including
+padding. The tool checks their build, address, payload size, Rockchip
+CRC and legacy image identifier. It only replaces aligned marked sectors
+of the first slot, refuses a damaged header and rejects any unmarked
+difference. No header or signature is regenerated. All four reconstructed
+slots passed an independent check with Rockchip's
+[CRC implementation](https://github.com/rockchip-linux/u-boot/blob/1ab854d6bb36a46c10ef93f36a8040145faceb25/lib/crc32_rk.c).
+This verifies consistency, without authenticating a factory release.
+
+Five 512 KiB ID block regions match. All eight parameter records agree
+with the separate capture and pass CRC. Use the single active CMDLINE,
+ignoring the commented example. The physical LBA is the firmware LBA
+plus 8192 sectors. The stock Linux layout has boot at 90112, system at
+614400 (2 GiB) and userdata at 4939776. **Do not restore the parameter
+record in backup.** Its CRC passes but it describes another layout,
+including a 768 MiB system partition and a different userdata location.
+
+The standalone KRNL payload passes CRC and matches both Android images.
+The active RSCE data matches in all three locations. Four marked resource
+sectors lie beyond the active extent. The recovery comparison covers its
+active 10764288-byte image only. Preserve the remaining bytes separately.
+The backup and kpanic captures retain 12 and 32 marked sectors respectively.
+No complete userdata image or verified end-to-end restore is available.
+No private image from this procedure is approved for flashing.
+
+**Do not clone the eMMC prefix to microSD.** The stock U-Boot contains
+messages for both SD boot and SD update. In the public Rockchip
+[SD reader](https://github.com/rockchip-linux/u-boot/blob/1ab854d6bb36a46c10ef93f36a8040145faceb25/board/rockchip/common/mediaboot/sdmmcBoot.c#L120-L143)
+the captured ID block mode would select the update path. The reference
+[boot selection](https://github.com/rockchip-linux/u-boot/blob/1ab854d6bb36a46c10ef93f36a8040145faceb25/board/rockchip/common/rkboot/fastboot.c#L167-L177)
+then routes normal startup to recovery. This source is a comparison
+point, not a confirmed match to the 2015 tablet binary. The disposable
+GPT test card uses different offsets and QEMU supplies its kernel.
+Physical SD boot and stock loader media priority remain unverified.
+
 ### Recovering two stock apps on the host
 
 The original candidate has 308 marked sectors across 75 filesystem
