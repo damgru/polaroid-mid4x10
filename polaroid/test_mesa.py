@@ -5,11 +5,21 @@ import subprocess
 import tempfile
 import unittest
 
+from android.build_mesa import check_drivers
 from android.package_mesa import module
 from ram.mesa_files import DRIVERS, dependencies
 
 
 class MesaTest(unittest.TestCase):
+    @unittest.skipUnless(os.getenv("MESA_VM_BUILD") and os.getenv("MESA_DEVICE_BUILD"),
+                         "requires both unstripped Mesa builds")
+    def test_softpipe_is_opt_in(self):
+        for name, softpipe in (("MESA_VM_BUILD", True), ("MESA_DEVICE_BUILD", False)):
+            library = Path(os.environ[name]) / "mesa/src/gallium/targets/dri/libgallium_dri.so"
+            check_drivers(library, vm_softpipe=softpipe)
+            with self.assertRaisesRegex(ValueError, "softpipe selection"):
+                check_drivers(library, vm_softpipe=not softpipe)
+
     def test_module_layout(self):
         for driver in DRIVERS:
             with self.subTest(driver=driver):

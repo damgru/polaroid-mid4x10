@@ -554,6 +554,39 @@ These are synthetic patterns in a single process. This tests the legacy
 gralloc path used by Mesa. Binder transport, camera capture, video decoding
 and the physical Mali GPU need independent tests.
 
+### ARM software rendering and scanout in QEMU
+
+Keep the normal Lima build in MESA_OUT. For the VM only, choose a fresh
+MESA_VM_BUILD directory outside the sources and product output. This
+adds Mesa Softpipe alongside Lima and kmsro. The build checks the
+unstripped driver symbols. Use the gralloc probe above and a GPU kernel
+with VKMS as a module.
+
+```sh
+python3 -B polaroid/android/build_mesa.py --vm-softpipe "$AOSP" "$PROD" "$MESA_VM_BUILD"
+python3 -B polaroid/android/package_mesa.py "$AOSP" "$MESA_VM_BUILD"
+MESA_VM_BUILD="$MESA_VM_BUILD" MESA_DEVICE_BUILD="$MESA_OUT" \
+    MESA_PACKAGE="$MESA_VM_BUILD/mesa-package" python3 -B -m unittest discover -s polaroid -p test_mesa.py
+python3 -B polaroid/ram/bionic_smoke.py "$AOSP" "$GPU_BUILD/arch/arm/boot/zImage" \
+    --product "$PROD" --first-stage --display "$GPU_BUILD" --dma-heap \
+    --mesa "$MESA_VM_BUILD/mesa-package" --minigbm "$GRALLOC_OUT" --gralloc --render
+```
+
+The ARM32 Bionic child requests pure software rendering in its own
+environment and verifies the renderer string. It creates an EGL pbuffer
+with a GLES 2 context, compiles shaders and draws a triangle strip over
+half a blue background. The shader splits the left half into red and
+green at row 300. glReadPixels copies the frame into the synchronized
+linear RGBA minigbm DMA-BUF. A fresh mapping checks all 614400 pixels
+before VKMS imports the framebuffer. This path includes a CPU copy.
+
+The 512 MiB guest passed with the AIDL allocator, Mapper 5 and the
+additional --atomic check described below. A Lima-only run on the
+same virtual machine stopped at eglInitialize. Moving the shader
+boundary by a single row in a disposable build failed the pixel check.
+The probe uses the vendor EGL entry points directly. It does not
+exercise Android window surfaces, physical Mali rendering or the LCD.
+
 ### Stable Mapper 5 on ARMv7
 
 For an independent import after legacy gralloc unregisters the buffer,

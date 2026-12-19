@@ -93,11 +93,24 @@ def link(lib, source):
     dest.symlink_to(source)
 
 
+def check_drivers(unstripped, *, vm_softpipe):
+    symbols = subprocess.check_output(["nm", "--defined-only", unstripped], text=True)
+    for symbol in ("lima_drm_screen_create", "lima_drm_screen_create_renderonly",
+                   "kmsro_drm_screen_create"):
+        if f" {symbol}\n" not in symbols:
+            raise ValueError(f"Missing driver function: {symbol}")
+    if (" softpipe_create_screen\n" in symbols) != vm_softpipe:
+        raise ValueError("Unexpected Mesa softpipe selection")
+
+
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     for key in ("aosp", "product", "out"):
         parser.add_argument(key, type=Path)
+    parser.add_argument("--vm-softpipe", action="store_true",
+                        help="also build software GLES for the disposable ARM guest")
     args = parser.parse_args()
+    drivers = "lima,softpipe" if args.vm_softpipe else "lima"
     aosp, product, out = args.aosp.resolve(), args.product.resolve(), args.out.resolve()
     for tree in (aosp, Path(__file__).resolve().parents[2], product.parents[2]):
         if out.is_relative_to(tree):
@@ -113,16 +126,12 @@ def main():
     run("ninja", "-C", out / "drm", "-j3", "install")
     run("meson", "setup", out / "mesa", aosp / "external/mesa3d", *common,
         "--prefix=/vendor", "-Dplatforms=android", "-Dplatform-sdk-version=37",
-        "-Dgallium-drivers=lima", "-Dvulkan-drivers=", "-Dopengl=false",
+        f"-Dgallium-drivers={drivers}", "-Dvulkan-drivers=", "-Dopengl=false",
         "-Degl=enabled", "-Dgles1=enabled", "-Dgles2=enabled", "-Dglx=disabled",
         "-Degl-lib-suffix=_mid4x10", "-Dgles-lib-suffix=_mid4x10")
     run("ninja", "-C", out / "mesa", "-j3")
     unstripped = out / "mesa/src/gallium/targets/dri/libgallium_dri.so"
-    symbols = subprocess.check_output(["nm", "--defined-only", unstripped], text=True)
-    for symbol in ("lima_drm_screen_create", "lima_drm_screen_create_renderonly",
-                   "kmsro_drm_screen_create"):
-        if f" {symbol}\n" not in symbols:
-            raise ValueError(f"Missing driver function: {symbol}")
+    check_drivers(unstripped, vm_softpipe=args.vm_softpipe)
     run("meson", "install", "-C", out / "mesa", "--no-rebuild", "--strip",
         "--destdir", out / "stage")
     lib = out / "stage/vendor/lib"

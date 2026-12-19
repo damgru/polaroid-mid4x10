@@ -170,6 +170,10 @@ static int minigbm_framebuffer(int display, uint32_t *id)
     sync.flags = DMA_BUF_SYNC_END | DMA_BUF_SYNC_READ;
     CHECK(ioctl(prime.fd, DMA_BUF_IOCTL_SYNC, &sync) == 0);
     CHECK(munmap((void *)readback, pitch * PANEL_HEIGHT) == 0);
+#ifdef RENDER_TEST
+    extern int render_prime(int, int, int);
+    CHECK(render_prime(prime.fd, PANEL_WIDTH, PANEL_HEIGHT));
+#endif
     close(prime.fd);
     return import_frame(display, prime.handle, id);
 }

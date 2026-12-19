@@ -2,9 +2,13 @@
   "tadu": 2,
   "id": "t-69a8ba67-de7b-44fd-ae48-1b8e025f8044",
   "title": "Diagnose intermittent QEMU SD guest stalls during Android 17 init under concurrent builds",
-  "state": "pending",
+  "state": "in_progress",
   "category": "general",
   "type": "task",
   "priority": "high",
-  "created": "2026-12-19"
+  "created": "2026-12-19",
+  "started": "2026-12-19",
+  "assignees": [
+    "agent:codex"
+  ]
 }

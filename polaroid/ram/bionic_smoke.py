@@ -91,6 +91,7 @@ def main():
     parser.add_argument("--minigbm", type=Path, help="directory with the ARM minigbm test library")
     parser.add_argument("--gralloc", action="store_true", help="use the CrOS HAL and Mesa metadata reader")
     parser.add_argument("--allocator", action="store_true", help="require a remote AIDL V3 allocation")
+    parser.add_argument("--render", action="store_true", help="render a Mesa softpipe GLES2 frame to gralloc")
     parser.add_argument("--atomic", action="store_true", help="test DRM atomic commits and fences")
     parser.add_argument("--audio", type=Path, help="SD audio build with codec and ALSA loopback modules")
     parser.add_argument("--video", type=Path, help="SD kernel build with Hantro and VISL test modules")
@@ -110,6 +111,8 @@ def main():
         parser.error("--audio requires --product and --first-stage without radio probes")
     if args.video and (not args.product or not args.first_stage or args.radio):
         parser.error("--video requires --product and --first-stage without radio probes")
+    if args.render and not args.gralloc:
+        parser.error("--render requires --gralloc")
     if args.atomic and not args.gralloc:
         parser.error("--atomic requires --gralloc")
     if args.allocator and not args.gralloc:
@@ -197,6 +200,10 @@ def main():
         mini = args.minigbm / "libmid4x10_minigbm_probe.so"
         sources.extend(["-DMINIGBM_TEST", "-I", args.aosp / "external/minigbm",
                         "-I", args.aosp / "external/libdrm/include/drm", mini])
+    if args.render:
+        sources.extend(["-DRENDER_TEST", Path(__file__).with_name("render_probe.c"),
+                        "-I", args.aosp / "frameworks/native/opengl/include",
+                        args.mesa / "egl/libEGL_mid4x10.so", args.mesa / "egl/libGLESv2_mid4x10.so"])
     if args.atomic:
         sources.append("-DATOMIC_TEST")
     if args.gralloc:
@@ -371,6 +378,8 @@ def main():
             markers.append(b"Silead simulated press and release via evdev")
         if args.display:
             markers.append(b"virtual KMS 1024x600 page flip complete")
+        if args.render:
+            markers.append(b"Softpipe GLES2 1024x600 RGBA frame verified")
         if args.atomic:
             markers.append(b"DRM atomic test, modeset and fenced page flip verified")
         if args.allocator:
