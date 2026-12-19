@@ -88,6 +88,7 @@ def main():
     parser.add_argument("--input", type=Path, help="QEMU only: SD input build with simulated ADC and STK8312")
     parser.add_argument("--health-loop", action="store_true", help="test automatic HealthLoop updates with --health")
     parser.add_argument("--health", type=Path, help="AOSP Health AIDL V5 test directory for --power")
+    parser.add_argument("--usb", type=Path, help="QEMU only: USB build with dummy_hcd")
     parser.add_argument("--camera", action="store_true", help="test GC0329 V4L2 with --input")
     parser.add_argument("--power", action="store_true", help="test simulated AXP192 supplies with --input")
     parser.add_argument("--touch", type=Path, help="QEMU only: verified private Silead table")
@@ -142,6 +143,8 @@ def main():
     sources = []
     if args.health_loop and not args.health:
         parser.error("--health-loop requires --health")
+    if args.usb and (not args.product or not args.first_stage or args.input or args.radio):
+        parser.error("--usb requires --product and --first-stage without input or radio probes")
     if args.camera:
         if not args.input:
             parser.error("--camera requires --input")
@@ -160,7 +163,7 @@ def main():
             parser.error("--sensors requires --input in a dedicated guest")
         probe = args.sensors / "libmid4x10_sensor_probe.so"
         sources.extend(["-DSENSOR_TEST", probe])
-    if args.input or args.radio or args.display or args.mesa or args.video or args.audio or args.network:
+    if args.usb or args.input or args.radio or args.display or args.mesa or args.video or args.audio or args.network:
         if not args.product:
             parser.error("module tests require --product")
         libc = args.aosp / "bionic/libc"
@@ -212,11 +215,15 @@ def main():
         else:
             runtime_files(args.aosp, tmp)
             print("Using prebuilt runtime APEX")
-        if args.bluetooth or args.network:
+        if args.usb or args.bluetooth or args.network:
             cxx = [clang, "--target=armv7a-linux-androideabi37", "-mcpu=cortex-a7",
                    "-mthumb", "-fPIE", "-Oz", "-std=c++20", "-nostdinc++",
                    "-fno-exceptions", "-fno-rtti", "-isystem", clang.parent.parent / "include/c++/v1",
                    *headers]
+        if args.usb:
+            from usb_descriptors import compile_descriptors
+            sources.extend(["-DUSB_TEST", Path(__file__).with_name("usb_probe.c"),
+                            compile_descriptors(args.aosp, cxx, tmp)])
         if args.bluetooth:
             bt = args.aosp / "hardware/interfaces/bluetooth"
             hal = bt / "aidl/default"
@@ -256,6 +263,9 @@ def main():
                                     gralloc=args.gralloc))
         for name in ("bin/probe", "bin/linker", "lib/libc.so", "lib/libdl.so"):
             extra.append(("system/" + name, 0o100755, (tmp / Path(name).name).read_bytes()))
+        if args.usb:
+            module = args.usb / "drivers/usb/gadget/udc/dummy_hcd.ko"
+            extra.append((module.name, 0o100400, module.read_bytes()))
         if args.avc:
             import h264_frame
             from mesa_files import dependencies
@@ -385,7 +395,9 @@ def main():
                 markers.append(b"AXP192 read-only power_supply verified")
             markers.extend([b"ADC evdev keys and error release verified",
                             b"STK8312 signed XYZ and boottime samples verified"])
-        if any((args.input, args.radio_gpio, args.touch, args.display, args.video,
+        if args.usb:
+            markers.append(b"FunctionFS ADB MTP PTP high-speed AIO round trips passed")
+        if any((args.usb, args.input, args.radio_gpio, args.touch, args.display, args.video,
                 args.audio, args.network, args.bluetooth)):
             if b"WARNING: CPU:" in log or b"BUG:" in log:
                 raise SystemExit(f"Kernel fault: {log[-1500:]!r}")

@@ -866,3 +866,33 @@ selectors 1 and 2 have no GPIO provider here. The radio GPIO provider
 only covers 3 and 4. Require verified rails and mutual exclusion on the
 shared bus before adding a rear link. No physical capture or Android 17
 camera provider has been tested.
+
+### USB peripheral and FunctionFS
+
+Stock boot exposes 10180000.usb. The mainline DWC2 node uses the same
+0x10180000 base, 256 KiB range and SPI 10. The optional `--usb` profile
+extends `--camera` with ConfigFS, FunctionFS and native Linux AIO. It
+keeps DWC2 in peripheral mode and removes the built-in g_serial gadget
+so Android can claim the controller. Use the original probe kernel for
+early ttyGS0 diagnostics. A USB console is unavailable while using the
+Android functions. The host stack in this profile is used by a QEMU
+loopback module. Keep dummy_hcd out of the tablet image.
+
+```sh
+polaroid/kernel/build-sd.sh --usb "$CAMERA_KERNEL" "$USB_BUILD"
+python3 -B polaroid/ram/bionic_smoke.py "$AOSP" \
+    "$USB_BUILD/arch/arm/boot/zImage" --first-stage --product "$PROD" --usb "$USB_BUILD"
+python3 -B polaroid/sd_boot.py "$USB_BUILD" "$PROD" "$AOSP" "$POLICY_DIR" \
+    "$PRIVATE/MIDB147PCE51.dtb" "$PRIVATE/boot.img" "$PRIVATE/recovery.fixed" \
+    --stock-layout "$PRIVATE/param2.bin" --usb
+```
+
+The first probe compiles the descriptor initialization from the local
+AOSP adbd and MtpDescriptors sources. It uses dummy_hcd on ARM, with
+USB host and peripheral in the same VM. USBDEVFS reads the configuration
+and claims each interface. Each bulk endpoint transfers a deterministic
+8081-byte payload through an asynchronous device request. The test
+checks every byte, then disconnects before changing the composition.
+High-speed enumeration identifies the link mode, not measured throughput.
+The second probe exercises the board's init script and control endpoint
+mounts separately under SELinux. See the [product setup](../android/README.md#usb-device-mode).

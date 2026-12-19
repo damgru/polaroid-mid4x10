@@ -31,6 +31,11 @@ void _start(void)
     if (!network_ready())
         _exit(8);
 #endif
+#ifdef USB_TEST
+    extern int usb_ready(void);
+    if (!usb_ready())
+        _exit(13);
+#endif
 #ifdef INPUT_TEST
     extern int input_ready(void);
     if (!input_ready())

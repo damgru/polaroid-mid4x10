@@ -91,7 +91,7 @@ def main():
                 board / "sepolicy/vendor/genfs_contexts", *board.glob("*.mk"), board / "fstab.mid4x10", board / "mid4x10-storage.rc",
                 board / "fstab.mid4x10.zram", board / "mid4x10-zram.rc",
                 board / "ueventd.rc", board / "sepolicy/vendor/bluetooth.te",
-                board / "mid4x10-wifi.rc", board / "wpa_supplicant.conf",
+                board / "mid4x10-wifi.rc", board / "wpa_supplicant.conf", board / "mid4x10-usb.rc",
                 board / "audio_policy_configuration.xml", board / "sepolicy/vendor/file_contexts"):
         dest = root / "device/polaroid/mid4x10" / src.relative_to(board)
         if not dest.is_file() or dest.read_bytes() != src.read_bytes():

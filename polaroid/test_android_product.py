@@ -72,6 +72,7 @@ show:
             prefix + "mid4x10-storage.rc:system/etc/init/mid4x10-storage.rc",
             prefix + "fstab.mid4x10.zram:system/etc/fstab.mid4x10.zram",
             prefix + "mid4x10-zram.rc:system/etc/init/mid4x10-zram.rc",
+            prefix + "mid4x10-usb.rc:system/etc/init/mid4x10-usb.rc",
         })
         self.assertEqual(policy, prefix + "sepolicy/vendor")
         contexts = (board / "sepolicy/vendor/file_contexts").read_text().splitlines()

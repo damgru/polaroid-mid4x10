@@ -42,3 +42,7 @@ $(call inherit-product,device/polaroid/mid4x10/wifi.mk)
 $(call inherit-product,device/polaroid/mid4x10/bluetooth.mk)
 $(call inherit-product,device/polaroid/mid4x10/sensors.mk)
 $(call inherit-product,device/polaroid/mid4x10/health.mk)
+
+# Mainline FunctionFS gadget, paired with the --usb kernel profile.
+PRODUCT_COPY_FILES += \
+    device/polaroid/mid4x10/mid4x10-usb.rc:$(TARGET_COPY_OUT_SYSTEM)/etc/init/mid4x10-usb.rc

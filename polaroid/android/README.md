@@ -867,3 +867,46 @@ older kernel without RTC support could set timer intervals while awake
 but failed the PL031 prerequisite. The test only runs with the QEMU
 simulation modules. It does not test the physical HYM8563, deep suspend,
 Android SystemSuspend, Java BatteryService or full-system BPF loading.
+
+### USB device mode
+
+Use the [USB kernel profile](../kernel/README.md#usb-peripheral-and-functionfs).
+The platform mounts configfs during init and discovers the UDC through
+/sys/class/udc. The board rc uses a separate integer value 2 for
+sys.usb.configfs to keep the legacy Android and generic mode 1 triggers
+inactive. The latter expect mtp.gs0 and ptp.gs1. Here all functions
+use FunctionFS. Mainline unbinds on an empty name written as a single
+newline. ADB combinations wait for sys.usb.ffs.ready before binding.
+This does not change ADB authorization or persist a debugging setting.
+
+The per-mode IDs come from init.rk30board.usb.rc in the private boot
+archive. The stock tablet also reported 2207:0011 in mtp,adb mode.
+These IDs apply only to this board. No hardware serial is embedded.
+
+| Functions | USB VID:PID |
+| --- | --- |
+| adb | 2207:0006 |
+| mtp | 2207:0001 |
+| mtp,adb | 2207:0011 |
+| ptp | 2207:0002 |
+| ptp,adb | 2207:0012 |
+
+Verify these against a local capture with STOCK_CPIO pointing to boot.cpio,
+USB_DTB pointing to the generated board DTB and STOCK_DTB pointing to the
+original DTB when running test_usb.py. No private files are needed for
+the static trigger checks.
+
+The property-based path targets Android's legacy USB manager. A state
+property alone cannot prove a successful bind. Validate enumeration,
+authorized adbd sessions, lock-screen restrictions, real MTP/PTP file
+transfers, hotplug and suspend on the physical connector. No USB host,
+accessory mode or tethering support is claimed.
+
+Tested on Linux 7.3.9 in ARM QEMU with 512 MiB. All five compositions
+enumerated with the expected device and interface descriptors. All
+14 bulk transfers passed. Linux accepted the AOSP OS descriptor version
+0x0001 with a compatibility warning (it expects 0x0100). The SD boot
+probe separately verified init mounted all three FunctionFS instances
+under enforcing SELinux by reading /proc/self/mounts from a test process.
+It did not run adbd or system_server. The test image occupied 9568256
+bytes of the 12582912-byte legacy boot slot.

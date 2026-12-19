@@ -1,0 +1,19 @@
+{
+  "tadu": 2,
+  "id": "t-d2976b77-c3f9-4f2d-b7c2-af65ef192a1c",
+  "title": "Enable Android 17 ConfigFS and test USB FunctionFS data transport on the RK3126 kernel",
+  "state": "done",
+  "category": "general",
+  "type": "task",
+  "priority": "high",
+  "created": "2026-12-19",
+  "started": "2026-12-19",
+  "assignees": [
+    "agent:codex"
+  ],
+  "closed": "2026-12-19",
+  "result": "Enable Android 17 ConfigFS and test USB FunctionFS data transport on the RK3126 kernel",
+  "evidence": [
+    "118 tests passed. Android 17 init mounted three FunctionFS instances under enforcing SELinux on stock-layout SD in QEMU. ARM32 Bionic loopback passed five USB configurations and 14 asynchronous bulk transfers using local AOSP descriptors. Physical adbd and file transfer testing remains separate."
+  ]
+}

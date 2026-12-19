@@ -40,6 +40,20 @@ def vendor_labels(root):
                 output.write(b"\n" + line + b"\n")
 
 
+def compile_probe(system, aosp, name, source):
+    clang = aosp / "prebuilts/clang/host/linux-x86/clang-r584948/bin/clang"
+    libc = aosp / "bionic/libc"
+    probe = system / "bin" / name
+    subprocess.run([clang, "--target=armv7a-linux-androideabi37", "-mcpu=cortex-a7",
+                    "-mthumb", "-fPIE", "-pie", "-nostdlib", "-fuse-ld=lld",
+                    "-Wl,--dynamic-linker=/system/bin/linker", "-Oz", "-nostdlibinc",
+                    "-isystem", libc / "include", "-isystem", libc / "kernel/uapi",
+                    "-isystem", libc / "kernel/uapi/asm-arm", "-isystem", libc / "kernel/android/uapi",
+                    Path(__file__).with_name(source), system / "lib/bootstrap/libc.so",
+                    "-o", probe], check=True)
+    probe.chmod(0o755)
+
+
 def enable_zram(root, product, aosp):
     board = Path(__file__).resolve().parents[1] / "android/mid4x10"
     system = root / "system"
@@ -56,17 +70,7 @@ def enable_zram(root, product, aosp):
     if (product / "system/bin/mkswap").readlink() != Path("toybox"):
         raise ValueError("Expected the product mkswap toybox applet")
     (system / "bin/mkswap").symlink_to("toybox")
-    clang = aosp / "prebuilts/clang/host/linux-x86/clang-r584948/bin/clang"
-    libc = aosp / "bionic/libc"
-    probe = system / "bin/mid4x10-swap-test"
-    subprocess.run([clang, "--target=armv7a-linux-androideabi37", "-mcpu=cortex-a7",
-                    "-mthumb", "-fPIE", "-pie", "-nostdlib", "-fuse-ld=lld",
-                    "-Wl,--dynamic-linker=/system/bin/linker", "-Oz", "-nostdlibinc",
-                    "-isystem", libc / "include", "-isystem", libc / "kernel/uapi",
-                    "-isystem", libc / "kernel/uapi/asm-arm", "-isystem", libc / "kernel/android/uapi",
-                    Path(__file__).with_name("swap_probe.c"), system / "lib/bootstrap/libc.so",
-                    "-o", probe], check=True)
-    probe.chmod(0o755)
+    compile_probe(system, aosp, "mid4x10-swap-test", "swap_probe.c")
     rc = system / "etc/init/hw/init.rc"
     reboot = "    setprop sys.powerctl reboot"
     data = rc.read_text()
@@ -134,10 +138,43 @@ on post-fs-data
             path.chmod(0o755)
 
 
-def make_disk(tmp, product, policy, aosp, *, zram=False, sd=False):
+def enable_usb(root, aosp):
+    compile_probe(root / "system", aosp, "mid4x10-usb-test", "usb_mounts.c")
+    # Reproduce the platform init mount before the board's on-init action.
+    (root / "config").mkdir(mode=0o755)
+    name = "mid4x10-usb.rc"
+    destination = root / "system/etc/init" / name
+    destination.write_bytes((sd_card.BOARD / name).read_bytes())
+    destination.chmod(0o644)
+    rc = root / "system/etc/init/hw/init.rc"
+    rc.write_text("""on init
+    mount configfs none /config nodev noexec nosuid
+
+""" + rc.read_text() + """
+on late-fs
+    exec -- /system/bin/mid4x10-usb-test
+    write /dev/kmsg MID4X10-usb-configfs=${sys.usb.configfs}
+""")
+
+
+def verify_usb(log):
+    test = re.search(rb"Service 'exec [0-9]+ \(/system/bin/mid4x10-usb-test\)' "
+                     rb"\(pid [0-9]+\) exited with status 0 ", log)
+    if not test or log.find(b"MID4X10-usb-configfs=2") < test.end():
+        raise ValueError("Missing USB FunctionFS endpoints or board configfs mode")
+    for line in log.splitlines():
+        if b"mid4x10-usb.rc" in line and (b"failed" in line or b"error" in line.lower()):
+            raise ValueError(f"Android USB init error: {line!r}")
+
+
+def make_disk(tmp, product, policy, aosp, *, zram=False, sd=False, usb=False):
     root = tmp / "root"
     root.mkdir()
     populate(root, product, policy, aosp, zram=zram, sd=sd)
+    if usb:
+        if not sd or not zram:
+            raise ValueError("USB init test requires the SD late-fs trigger and zram runtime")
+        enable_usb(root, aosp)
     disk = tmp / "system.raw"
     subprocess.run(["mkfs.ext4", "-q", "-b", "4096", "-L", "system", "-d", root,
                     "-E", "root_owner=0:0", disk, "64M"], check=True)
@@ -149,8 +186,8 @@ def make_disk(tmp, product, policy, aosp, *, zram=False, sd=False):
         if not re.fullmatch(r"/[a-zA-Z0-9._+/\-]*", path) or not re.fullmatch(
                 r"u:object_r:[a-zA-Z0-9_]+:s0", label):
             raise ValueError(f"Invalid image entry {path} {label}")
-        # Run the test-only memory exerciser in the existing toolbox domain.
-        if zram and path == "/system/bin/mid4x10-swap-test":
+        # Run the test-only probes in the existing toolbox domain.
+        if zram and path in ("/system/bin/mid4x10-swap-test", "/system/bin/mid4x10-usb-test"):
             label = "u:object_r:toolbox_exec:s0"
         commands.extend([f"set_inode_field {path} uid 0", f"set_inode_field {path} gid 0",
                          f"ea_set {path} security.selinux {label}"])

@@ -1,6 +1,7 @@
 #!/usr/bin/env bash
 # Standalone microSD build. No eMMC controller in the board tree.
 set -euo pipefail
+usb=false
 camera=false
 inputs=false
 network=false
@@ -9,6 +10,7 @@ codec=false
 iommu=false
 graphics=false
 case ${1:-} in
+    --usb)            usb=true; camera=true; inputs=true; network=true; audio=true; shift ;;
     --camera)         camera=true; inputs=true; network=true; audio=true; shift ;;
     --input)          inputs=true; network=true; audio=true; shift ;;
     --network)        network=true; audio=true; shift ;;
@@ -21,7 +23,7 @@ if $audio; then codec=true; fi
 if $codec; then iommu=true; fi
 if $iommu; then graphics=true; fi
 if [[ $# != 2 ]]; then
-    echo "Usage: $0 [--graphics|--graphics-iommu|--video|--audio|--network|--input|--camera] LINUX_SOURCE NEW_SD_OUTPUT_DIR" >&2
+    echo "Usage: $0 [--graphics|--graphics-iommu|--video|--audio|--network|--input|--camera|--usb] LINUX_SOURCE NEW_SD_OUTPUT_DIR" >&2
     exit 2
 fi
 src=$(realpath "$1")
@@ -73,6 +75,11 @@ fi
 if $camera; then
     cat "$here/camera.config" >> "$out/sd.config"
     cpp+=(-DMID4X10_CAMERA)
+fi
+if $usb; then
+    # The legacy serial gadget would claim the only UDC before Android init.
+    sed -i "/^CONFIG_USB_G_SERIAL=/d" "$out/sd.config"
+    cat "$here/usb.config" >> "$out/sd.config"
 fi
 build=(make -s -C "$src" O="$out" ARCH=arm LLVM=1)
 "${build[@]}" KCONFIG_ALLCONFIG="$out/sd.config" allnoconfig
@@ -146,4 +153,9 @@ if $camera; then
     for node in video-capture@1010a000 i2c@20072000/camera@31 i2c@20072000/camera@3c; do
         [[ $(fdtget "$tree" "/$node" status) == disabled ]]
     done
+fi
+if $usb; then
+    test -s "$out/drivers/usb/gadget/udc/dummy_hcd.ko"
+    if grep -q '^CONFIG_USB_G_SERIAL=' "$out/.config"; then exit 1; fi
+    [[ $(fdtget "$tree" /usb@10180000 dr_mode) == peripheral ]]
 fi
