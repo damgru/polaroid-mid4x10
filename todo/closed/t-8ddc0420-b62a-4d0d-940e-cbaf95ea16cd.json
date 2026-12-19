@@ -1,0 +1,19 @@
+{
+  "tadu": 2,
+  "id": "t-8ddc0420-b62a-4d0d-940e-cbaf95ea16cd",
+  "title": "Unblock SystemUI startup behind SurfaceFlinger shader cache warmup in the ARM VM",
+  "state": "done",
+  "category": "general",
+  "type": "task",
+  "priority": "high",
+  "created": "2026-12-19",
+  "started": "2026-12-19",
+  "assignees": [
+    "agent:codex"
+  ],
+  "closed": "2026-12-20",
+  "result": "Unblock SystemUI startup behind SurfaceFlinger shader cache warmup in the ARM VM",
+  "evidence": [
+    "With VM-only shader priming disabled, the SystemUI checker matched one process through GPU priority 12546 and StartServices completion in 258912 ms. Two ARM guests reached sys.boot_completed=1. Launcher startup is tracked separately."
+  ]
+}
