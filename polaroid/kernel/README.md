@@ -153,3 +153,31 @@ format 35 and both controllers in QEMU, then passed the Binder and
 Bionic checks. The probe loads no SELinux policy, mounts no partitions
 and does not run Android init. Networking support is a dependency of
 SELinux. The QEMU command supplies no network adapter.
+
+## Internal display reference
+
+The stock MID4X10 boot log reports an LCDC clock setup failure followed
+by 39,600,000 Hz and 56 fps. The live dclk_lcdc0 rate in clk_summary
+agrees. The native timing requests 42 MHz. Use the observed clock as the
+initial target. With 1152 × 616 total pixels this gives 55.804 Hz, consistent
+with fb0/screen_info reporting 55 and fb0/fps reporting 56. Clock gates
+were off at sampling time. This is a driver report, not a scope measurement.
+
+The passive mid4x10-panel-timing.dtsi fragment retains the stock sync,
+porch and polarity values. Verify against the original private DTB with
+
+```sh
+STOCK_DTB=/path/to/MIDB147PCE51.dtb python3 -B -m unittest discover -s polaroid -p test_panel.py
+```
+
+fb0 exposes 1024 × 1800 virtual pixels at 32 bpp and a 4096-byte stride.
+Three visible frames occupy 7,372,800 bytes. The vendor LCDC reports IOMMU
+enabled and the reported fb0 address is outside physical DRAM. Never use
+that address for simple-framebuffer or a RAM reservation.
+
+The probe does not include this fragment. Linux 7.3.9 rk3128.dtsi has a
+RK3126 VOP and a shared D-PHY at 0x20038000. The Innosilicon PHY driver
+has LVDS mode code, but the Rockchip DRM LVDS driver has no RK3126 match.
+Verify GRF routing, vendor format 2, output face 0x21, polarity semantics
+and the panel power GPIO before enabling a bridge or backlight. Do not
+instantiate a second PHY over the same registers.

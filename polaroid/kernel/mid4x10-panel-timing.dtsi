@@ -1,0 +1,18 @@
+// SPDX-License-Identifier: GPL-2.0+
+// Include inside a panel node only after verifying the LVDS bridge and rails.
+// Stock requested 42 MHz but the RK3126 LCDC actually used 39.6 MHz.
+panel-timing {
+	clock-frequency = <39600000>;
+	hactive = <1024>;
+	hfront-porch = <18>;
+	hsync-len = <10>;
+	hback-porch = <100>;
+	vactive = <600>;
+	vfront-porch = <6>;
+	vsync-len = <2>;
+	vback-porch = <8>;
+	hsync-active = <0>;
+	vsync-active = <0>;
+	de-active = <0>;
+	pixelclk-active = <0>;
+};

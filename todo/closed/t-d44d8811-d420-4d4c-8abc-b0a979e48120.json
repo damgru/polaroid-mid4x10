@@ -1,0 +1,19 @@
+{
+  "tadu": 2,
+  "id": "t-d44d8811-d420-4d4c-8abc-b0a979e48120",
+  "title": "Reconcile RK3126 panel timings with the measured stock display clock",
+  "state": "done",
+  "category": "general",
+  "type": "task",
+  "priority": "high",
+  "created": "2026-12-19",
+  "started": "2026-12-19",
+  "assignees": [
+    "agent:codex"
+  ],
+  "closed": "2026-12-19",
+  "result": "Reconcile RK3126 panel timings with the measured stock display clock",
+  "evidence": [
+    "Stock LCDC boot log and clk_summary both report 39.6 MHz. Passive timing compiles and matches all other timing cells in the private DTB. 23 tests passed including ARM guest tests."
+  ]
+}
