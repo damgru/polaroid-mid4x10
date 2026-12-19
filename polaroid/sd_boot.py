@@ -131,6 +131,8 @@ def board_tree(source, path, boot_uuid, *, full_stock=None):
 
 
 def pack_card(args, tmp, system, modules):
+    selector = getattr(args, "selector", None)
+    require(not selector or args.stock_layout, "--selector needs --stock-layout")
     stock = read_local(args.stock_dtb, BOOT)
     check_board(stock)
     original = reproduce(read_local(args.boot, BOOT), BOOT, stock)
@@ -164,6 +166,10 @@ def pack_card(args, tmp, system, modules):
             print("Verified eight PARM copies, blank loader area and stock-aligned GPT")
         disk.seek(offset)
         slot = disk.read(BOOT)
+    if selector:
+        from check_sd_selector import check_card
+        with card.open("rb") as disk, system.open("rb") as filesystem:
+            check_card(selector, disk, record, slot, filesystem.read(4096))
     embedded, _ = reproduce(slot, BOOT, tree)
     start = PAGE + align(len(embedded))
     size, = struct.unpack_from("<I", slot, 16)
@@ -285,6 +291,7 @@ if __name__ == "__main__":
     parser.add_argument("--quota", action="store_true", help="check ext4 accounting with --fuse")
     parser.add_argument("--fuse", action="store_true", help="test emulated storage via AOSP libfuse")
     parser.add_argument("--usb", action="store_true", help="exercise the board USB init actions")
+    parser.add_argument("--selector", type=Path, help="emulate the recovered stock SD selector with --stock-layout")
     parser.add_argument("--stock-layout", type=Path, help="local 4096-byte PARM record for SDHC test")
     for name in ("build", "product", "aosp", "policy", "stock_dtb", "boot", "recovery"):
         parser.add_argument(name, type=Path)

@@ -1,0 +1,161 @@
+#!/usr/bin/env python3
+"""Exercise the stock U-Boot media selector in an isolated ARM emulator, with synthetic media."""
+import argparse
+import hashlib
+from pathlib import Path
+import struct
+
+from check_stock import read_local, require
+from recover_boot_regions import BLOCK, FW_BASE, HEADER, SLOT, check_slot
+
+BASE = 0x60000000
+# Addresses refer only to this December 2015 build. Refuse other code.
+BUILD = "b2fc84ed5aac267e3936d66efebee4c0327ccfbd8eab7fad85bb34f13d3ddc36"
+MEDIA = {0: "SD", 2: "eMMC"}
+
+
+def load(path):
+    data = read_local(path, 4 * SLOT)
+    slot = data[:SLOT]
+    require(data == slot * 4, "expected the four matching locally recovered slots")
+    check_slot(slot)
+    size, = struct.unpack_from("<I", slot, 20)
+    payload = slot[HEADER:HEADER+size]
+    require(hashlib.sha256(payload).hexdigest() == BUILD, "unsupported storage routines")
+    return payload
+
+
+def exercise(payload, card, *, present=True, read_error=False, disk=None, expected=None):
+    from unicorn import Uc, UC_ARCH_ARM, UC_MODE_ARM, UC_HOOK_CODE
+    from unicorn.arm_const import (UC_ARM_REG_R0, UC_ARM_REG_R1, UC_ARM_REG_R2, UC_ARM_REG_R3,
+                                   UC_ARM_REG_PC, UC_ARM_REG_SP, UC_ARM_REG_LR)
+
+    require(hashlib.sha256(payload).hexdigest() == BUILD and len(card) == 4 * BLOCK,
+            "unexpected emulator input")
+    cpu = Uc(UC_ARCH_ARM, UC_MODE_ARM)
+    cpu.mem_map(BASE, 0x100000)
+    cpu.mem_write(BASE, payload)
+    cpu.mem_map(0x20008000, 4096)  # Simulated GRF, no hardware access.
+    cpu.reg_write(UC_ARM_REG_SP, BASE + 0xff000)
+    init, reads, messages = [], [], []
+    sentinel = BASE + 0xffff0
+
+    def word(offset):
+        return struct.unpack("<I", cpu.mem_read(BASE + offset, 4))[0]
+
+    def step(vm, address, size, _):
+        off = address - BASE
+        # Run only StorageInit, SdmmcInit and SdmmcBootReadLBA.
+        if (0x109a0 <= off < 0x10a14 or 0xf534 <= off < 0xf660 or 0xf810 <= off < 0xf878):
+            return
+        a, b, c, d = (vm.reg_read(reg) for reg in
+                      (UC_ARM_REG_R0, UC_ARM_REG_R1, UC_ARM_REG_R2, UC_ARM_REG_R3))
+        result = 0
+        if off == 0x2b3a4:  # memset
+            require(b == 0 and c in (11, 20), "unexpected clear")
+            vm.mem_write(a, bytes(c))
+            result = a
+        elif off == 0xf4ac:  # Controller initialization
+            init.append(MEDIA[a])
+            result = int(a == 0 and not present)
+        elif off == 0xeb2c:  # Sector read
+            reads.append((MEDIA[a], b, c))
+            if b == 64 and c == 4:
+                result = int(a == 0 and read_error)
+                vm.mem_write(d, card if a == 0 and not result else bytes(4 * BLOCK))
+            else:
+                require(1 <= c <= 128 and d == BASE + 0xb0000, "unexpected read range")
+                data = bytes(c * BLOCK)
+                if disk is not None:
+                    require(a == 0, "unexpected fallback during SD readback")
+                    disk.seek(b * BLOCK)
+                    data = disk.read(c * BLOCK)
+                    require(len(data) == c * BLOCK, "short simulated SD read")
+                vm.mem_write(d, data)
+        elif off == 0x1be94:
+            message = bytes(vm.mem_read(a, 32)).split(b"\0")[0].strip()
+            require(message in (b"SDCard Boot.", b"SDCard Update."), "unknown mode")
+            messages.append(message)
+        elif off not in (0xecdc, 0x1b68, 0x10970):  # Capacity, pin restore and flash info
+            raise ValueError("unexpected call outside storage selection")
+        vm.reg_write(UC_ARM_REG_R0, result)
+        vm.reg_write(UC_ARM_REG_PC, vm.reg_read(UC_ARM_REG_LR))
+
+    cpu.hook_add(UC_HOOK_CODE, step)
+
+    def call(offset):
+        cpu.reg_write(UC_ARM_REG_LR, sentinel)
+        cpu.emu_start(BASE + offset, sentinel, count=500)
+        require(cpu.reg_read(UC_ARM_REG_PC) == sentinel and cpu.reg_read(UC_ARM_REG_R0) == 0,
+                "storage operation did not succeed")
+
+    call(0x109a0)
+    driver = word(0x83e80) - BASE
+    selected = MEDIA[word(driver) & 0xffff]
+    require(word(driver + 4) == 1 and word(driver + 24) == BASE + 0xf810, "invalid selected driver")
+    probes = reads.copy()
+
+    def read(sector, count):
+        cpu.reg_write(UC_ARM_REG_R0, word(driver) & 0xffff)
+        cpu.reg_write(UC_ARM_REG_R1, sector)
+        cpu.reg_write(UC_ARM_REG_R2, BASE + 0xb0000)
+        cpu.reg_write(UC_ARM_REG_R3, count)
+        call(0xf810)
+        require(reads[-1] == (selected, FW_BASE + sector, count), "wrong firmware offset")
+        return cpu.mem_read(BASE + 0xb0000, count * BLOCK)
+
+    if expected is None:
+        for sector in (0, 81920, 106496, 606208):
+            read(sector, 1)
+    else:
+        require(disk is not None, "missing simulated SD backing")
+        for sector, data in expected:
+            require(len(data) > 0 and len(data) % BLOCK == 0, "invalid reference length")
+            for pos in range(0, len(data), 128 * BLOCK):
+                part = data[pos:pos + 128 * BLOCK]
+                require(read(sector + pos // BLOCK, len(part) // BLOCK) == part, "SD data mismatch")
+    return selected, init, probes, word(0x83788), messages
+
+
+def headers():
+    # Only the four simulated sectors requested by the controller exist in memory.
+    blank = bytes(4 * BLOCK)
+    record = bytearray(blank)
+    struct.pack_into("<I", record, 0, 0xfcdc8c3b)
+    update = bytes(record)
+    struct.pack_into("<I", record, BLOCK + 104, 1)
+    return blank, update, bytes(record)
+
+
+def check_card(loader, disk, parameter, slot, system):
+    payload = load(loader)
+    blank, _, boot = headers()
+    disk.seek(64 * BLOCK)
+    require(disk.read(len(blank)) == blank, "test card must have a blank loader area")
+    require(exercise(payload, blank)[0] == "eMMC", "unexpected blank-card selection")
+    result = exercise(payload, boot, disk=disk,
+                      expected=((0, parameter), (81920, slot), (606208, system)))
+    require(result == ("SD", ["SD"], [("SD", 64, 4)], 1, [b"SDCard Boot."]), "wrong SD mode")
+    print("Stock selector emulation read PARM, boot slot and system header using a RAM-only SD marker")
+
+
+def audit(payload):
+    blank, update, boot = headers()
+    sd, emmc = ("SD", 64, 4), ("eMMC", 64, 4)
+    for name, card, options, expected in (
+        ("absent", blank, {"present": False}, ("eMMC", ["SD", "eMMC"], [emmc], 0, [])),
+        ("blank", blank, {}, ("eMMC", ["SD", "eMMC"], [sd, emmc], 0, [])),
+        ("read failure", boot, {"read_error": True}, ("eMMC", ["SD", "eMMC"], [sd, emmc], 0, [])),
+        ("unknown", boot[:616] + struct.pack("<I", 2) + boot[620:], {}, ("SD", ["SD"], [sd], 0, [])),
+        ("update", update, {}, ("SD", ["SD"], [sd], 2, [b"SDCard Update."])),
+        ("boot", boot, {}, ("SD", ["SD"], [sd], 1, [b"SDCard Boot."])),
+    ):
+        result = exercise(payload, card, **options)
+        require(result == expected, f"unexpected media result for {name}")
+        print(f"{name}: {result[0]}, mode {result[3]}, firmware offsets verified")
+
+
+if __name__ == "__main__":
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("loader", type=Path)
+    audit(load(parser.parse_args().loader))

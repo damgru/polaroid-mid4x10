@@ -278,7 +278,54 @@ point, not a confirmed match to the 2015 tablet binary. The disposable
 GPT test card defaults to compact offsets. The optional
 [stock layout test](android/README.md#stock-layout-test) matches boot and
 system to the active table. QEMU still supplies the extracted kernel.
-Physical SD boot and stock loader media priority remain unverified.
+Physical SD boot remains unverified.
+
+### Stock SD selection in an isolated ARM emulator
+
+Use only the recovered four-slot private file from the earlier U-Boot
+check. Install Unicorn 2.1.4 in a separate Python environment. The
+test checks the slot CRC, identifier and exact payload SHA-256 before
+running any instructions. It needs no tablet or physical SD card.
+
+~~~sh
+python3 -B polaroid/check_sd_selector.py "$PRIVATE/uboot-verified.private"
+SD_SELECTOR="$PRIVATE/uboot-verified.private" \
+    python3 -B -m unittest discover -s polaroid -p test_sd_selector.py
+~~~
+
+The December 2015 binary's storage loop tries SD controller 0 before
+eMMC controller 2. The test executes the original ARM instructions for
+storage selection, card identification and logical sector translation.
+Controller initialization, sector reads, capacity queries, pin restore,
+flash information and console output are simulated. The reference
+[storage table and loop](https://github.com/rockchip-linux/u-boot/blob/1ab854d6bb36a46c10ef93f36a8040145faceb25/board/rockchip/common/storage/storage.c#L192-L238)
+and [LBA reader](https://github.com/rockchip-linux/u-boot/blob/1ab854d6bb36a46c10ef93f36a8040145faceb25/board/rockchip/common/mediaboot/sdmmcBoot.c#L293-L316)
+help identify those functions. The emulator checked these outcomes.
+
+| Simulated SD response | Selected medium | Reported mode |
+| --- | --- | --- |
+| Absent, blank or failed initial read with zero buffer | eMMC | None |
+| Update record | SD | Update |
+| Boot record | SD | Boot |
+| Recognized tag, unknown mode value 2 | SD | None |
+
+A malformed mode cannot be relied on to fall back to eMMC. The public
+source routes updates to recovery, but this test stops before that step.
+
+Add `--selector "$PRIVATE/uboot-verified.private"` to the diagnostic
+`sd_boot.py --stock-layout` command to test the generated card. The
+on-disk loader area must remain blank. Only the simulated controller
+supplies a synthetic boot marker in memory. The original LBA routine
+then reads the 4096-byte parameter record, complete 12 MiB boot slot
+and first 4096 bytes of system from the private disk file. All bytes
+matched, including the 8192-sector translation. Two subsequent QEMU
+boots passed on the same layout with 1 GiB RAM and 4 GiB external data.
+
+This establishes the priority **after U-Boot is running**. BootROM,
+DDR setup, early loader availability with failing eMMC, physical card
+detection, image acceptance and actual kernel handoff remain untested.
+The virtual card is not a standalone boot medium. Do not write it to
+a device or infer that the board can cold boot without working eMMC.
 
 ### Recovering two stock apps on the host
 

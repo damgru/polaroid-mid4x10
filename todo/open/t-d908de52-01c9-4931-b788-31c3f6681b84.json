@@ -9,6 +9,7 @@
   "created": "2026-12-19",
   "blocker": "Finish data recovery and verify a RAM-only boot path for this loader.",
   "notes": [
-    "Blocked on validated nonpersistent boot method and completion of data recovery. Check power rails, binder and graphics before Android userspace."
+    "Blocked on validated nonpersistent boot method and completion of data recovery. Check power rails, binder and graphics before Android userspace.",
+    "Stock U-Boot tries SD before eMMC once initialized. Need a verified early loader path independent of failing eMMC and physical card detection. The simulated SD controller is not proof of cold boot."
   ]
 }
