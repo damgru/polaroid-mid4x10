@@ -1098,6 +1098,17 @@ credentials, BSSIDs, packet captures and radio firmware out of the fork.
 
 ## Bluetooth transport
 
+For a disposable QEMU boot, pass `--bluetooth-vhci` to image_boot.py
+to load hci_vhci.ko before switching root. This option can accompany
+`--wifi-hwsim` and `--audio-loopback`. It cannot accompany board
+radio firmware. The default module list remains unchanged. Loading
+the transport alone does not attach a controller. A userspace peer
+must open /dev/vhci and handle HCI packets. Check service registration
+and Binder callbacks separately before attempting framework pairing.
+The partial framework image advertised Bluetooth via handheld permissions
+without declaring IBluetoothHci/default. That combination caused repeated
+Bluetooth process aborts. Check both the permissions and the VINTF manifest.
+
 The product selects com.android.bt through base_system and adds
 android.hardware.bluetooth-service.default for IBluetoothHci/default.
 The stack uses A2DP source, AVRCP target, GATT, HID host and object push.

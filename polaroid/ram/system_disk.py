@@ -50,12 +50,12 @@ def radio_firmware(directory):
 
 
 def input_modules(build, *, stream=False, touch=None, radio=None, check_radio=False, audio_loopback=False,
-                  wifi_hwsim=False):
+                  wifi_hwsim=False, bluetooth_vhci=False):
     if check_radio and not radio:
         raise ValueError("Radio readback requires firmware")
-    if wifi_hwsim and radio:
+    if (wifi_hwsim or bluetooth_vhci) and radio:
         raise ValueError("Simulated and board radio modules are mutually exclusive")
-    if not stream and not touch and not radio and not audio_loopback and not wifi_hwsim:
+    if not any((stream, touch, radio, audio_loopback, wifi_hwsim, bluetooth_vhci)):
         return []
     entries = [("lib", 0o40755, b""), ("lib/modules", 0o40755, b"")]
     modules, options, dependencies = [], [], []
@@ -78,6 +78,8 @@ def input_modules(build, *, stream=False, touch=None, radio=None, check_radio=Fa
         add("crypto/ccm.ko")
         add("net/mac80211/mac80211.ko", deps=("libarc4.ko",), load=False)
         add("drivers/net/wireless/virtual/mac80211_hwsim.ko", "radios=2", deps=("mac80211.ko",))
+    if bluetooth_vhci:
+        add("drivers/bluetooth/hci_vhci.ko")
     if touch or radio:
         entries.append(("lib/firmware", 0o40755, b""))
     if radio:

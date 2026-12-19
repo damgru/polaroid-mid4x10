@@ -1,0 +1,14 @@
+{
+  "tadu": 2,
+  "id": "t-73c2c354-acaa-41b9-9ede-8c7d64690866",
+  "title": "Exercise the Android 17 Bluetooth HAL through Binder with a VM-only VHCI controller",
+  "state": "in_progress",
+  "category": "general",
+  "type": "task",
+  "priority": "high",
+  "created": "2026-12-19",
+  "started": "2026-12-19",
+  "assignees": [
+    "agent:codex"
+  ]
+}

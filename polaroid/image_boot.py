@@ -119,6 +119,12 @@ def check_hwsim(log):
             "missing or misordered simulated Wi-Fi modules before switch_root")
 
 
+def check_vhci(log):
+    loaded = log.find(b"Loaded kernel module /lib/modules/hci_vhci.ko")
+    require(0 <= loaded < log.find(b"init: Switching root"),
+            "missing first-stage Bluetooth VHCI module")
+
+
 def check_loopback(log):
     timer = log.find(b"Loaded kernel module /lib/modules/snd-timer.ko")
     loop = log.find(b"Loaded kernel module /lib/modules/snd-aloop.ko")
@@ -131,6 +137,7 @@ def main():
     for name in ("build", "product", "stock_dtb", "boot", "recovery", "stock_layout", "log"):
         parser.add_argument(name, type=Path)
     parser.add_argument("--bootconfig", action="store_true", help="discover the SD card via the initrd bootconfig")
+    parser.add_argument("--bluetooth-vhci", action="store_true", help="load the VM Bluetooth transport only")
     parser.add_argument("--wifi-hwsim", action="store_true", help="load two virtual radios on the VM kernel")
     parser.add_argument("--audio-loopback", action="store_true",
                         help="load an ALSA loopback card at index 0 in the VM ramdisk")
@@ -148,7 +155,8 @@ def main():
     with tempfile.TemporaryDirectory() as directory:
         tmp = Path(directory)
         raw = raw_system(args.image or args.product / "system.img", tmp)
-        modules = input_modules(args.build, audio_loopback=args.audio_loopback, wifi_hwsim=args.wifi_hwsim)
+        modules = input_modules(args.build, audio_loopback=args.audio_loopback,
+                                wifi_hwsim=args.wifi_hwsim, bluetooth_vhci=args.bluetooth_vhci)
         card, kernel, payload, cmdline = pack_card(args, tmp, raw, modules)
         inspect = interrupted = None
         if args.save_data or args.save_timeout_data:
@@ -169,6 +177,8 @@ def main():
             log = run_guest(kernel, payload, 1024, cmdline, system_disk=card, cpus=4, sd=True,
                             dtb=virtual_tree(tmp / "virt.dtb"), timeout=args.timeout, capture=capture,
                             inspect_card=inspect, inspect_timeout=interrupted)
+        if args.bluetooth_vhci:
+            check_vhci(log)
         if args.wifi_hwsim:
             check_hwsim(log)
         if args.audio_loopback:

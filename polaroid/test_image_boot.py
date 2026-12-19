@@ -10,7 +10,7 @@ from unittest.mock import Mock, patch
 from check_metadata_boot import verify_pair
 from ram.smoke import run_guest
 from ram.system_disk import input_modules
-from image_boot import STAGES, check_hwsim, check_loopback, check_handoff, check_metadata, private_log, raw_system, save_data
+from image_boot import STAGES, check_vhci, check_hwsim, check_loopback, check_handoff, check_metadata, private_log, raw_system, save_data
 
 
 class ImageBootTest(unittest.TestCase):
@@ -28,6 +28,26 @@ class ImageBootTest(unittest.TestCase):
             self.assertEqual(files["lib/modules/modules.load"], b"snd-aloop.ko\n")
             self.assertEqual(files["lib/modules/modules.options"],
                              b"options snd-aloop index=0 pcm_substreams=1\n")
+
+    def test_bluetooth_vhci(self):
+        with tempfile.TemporaryDirectory() as directory:
+            build = Path(directory)
+            module = build / "drivers/bluetooth/hci_vhci.ko"
+            module.parent.mkdir(parents=True)
+            module.write_bytes(b"vhci")
+            self.assertEqual(input_modules(build), [])
+            with self.assertRaises(ValueError):
+                input_modules(build, bluetooth_vhci=True, radio=build)
+            files = {path: data for path, _, data in input_modules(build, bluetooth_vhci=True)}
+            self.assertEqual(files["lib/modules/hci_vhci.ko"], b"vhci")
+            self.assertEqual(files["lib/modules/modules.dep"], b"hci_vhci.ko:\n")
+            self.assertEqual(files["lib/modules/modules.load"], b"hci_vhci.ko\n")
+        loaded = b"Loaded kernel module /lib/modules/hci_vhci.ko\n"
+        switch = b"init: Switching root"
+        check_vhci(loaded + switch)
+        for bad in (switch, loaded, switch + loaded):
+            with self.assertRaises(ValueError):
+                check_vhci(bad)
 
     def test_simulated_radios(self):
         with tempfile.TemporaryDirectory() as directory:
