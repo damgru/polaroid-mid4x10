@@ -110,6 +110,15 @@ def save_data(guest, destination, offset, size):
         copy_sparse(source, output, size)
 
 
+def check_hwsim(log):
+    switch = log.find(b"init: Switching root")
+    names = (b"ccm", b"libarc4", b"mac80211", b"mac80211_hwsim")
+    offsets = [log.find(b"Loaded kernel module /lib/modules/" + name + b".ko") for name in names]
+    request = log.find(b"Loading module /lib/modules/mac80211_hwsim.ko with args 'radios=2'")
+    require(0 <= offsets[0] < request < offsets[3] < switch and 0 <= offsets[1] < offsets[2] < request,
+            "missing or misordered simulated Wi-Fi modules before switch_root")
+
+
 def check_loopback(log):
     timer = log.find(b"Loaded kernel module /lib/modules/snd-timer.ko")
     loop = log.find(b"Loaded kernel module /lib/modules/snd-aloop.ko")
@@ -122,6 +131,7 @@ def main():
     for name in ("build", "product", "stock_dtb", "boot", "recovery", "stock_layout", "log"):
         parser.add_argument(name, type=Path)
     parser.add_argument("--bootconfig", action="store_true", help="discover the SD card via the initrd bootconfig")
+    parser.add_argument("--wifi-hwsim", action="store_true", help="load two virtual radios on the VM kernel")
     parser.add_argument("--audio-loopback", action="store_true",
                         help="load an ALSA loopback card at index 0 in the VM ramdisk")
     parser.add_argument("--metadata", action="store_true", help="add the dedicated 64 MiB external metadata volume")
@@ -138,7 +148,7 @@ def main():
     with tempfile.TemporaryDirectory() as directory:
         tmp = Path(directory)
         raw = raw_system(args.image or args.product / "system.img", tmp)
-        modules = input_modules(args.build, audio_loopback=args.audio_loopback)
+        modules = input_modules(args.build, audio_loopback=args.audio_loopback, wifi_hwsim=args.wifi_hwsim)
         card, kernel, payload, cmdline = pack_card(args, tmp, raw, modules)
         inspect = interrupted = None
         if args.save_data or args.save_timeout_data:
@@ -159,6 +169,8 @@ def main():
             log = run_guest(kernel, payload, 1024, cmdline, system_disk=card, cpus=4, sd=True,
                             dtb=virtual_tree(tmp / "virt.dtb"), timeout=args.timeout, capture=capture,
                             inspect_card=inspect, inspect_timeout=interrupted)
+        if args.wifi_hwsim:
+            check_hwsim(log)
         if args.audio_loopback:
             check_loopback(log)
         if args.bootconfig:

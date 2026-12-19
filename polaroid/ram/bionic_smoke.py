@@ -72,6 +72,8 @@ def main():
     parser.add_argument("--rom", type=int, choices=(0, 1), help="simulated VQ0 ROM revision")
     parser.add_argument("--bluetooth", action="store_true", help="Android H4 and Linux VHCI in QEMU")
     parser.add_argument("--counter-test", type=Path, help="QEMU-only Linux counter_test.ko with --network")
+    parser.add_argument("--wifi-hwsim", type=Path, help="load two simulated radios from a VM kernel build")
+    parser.add_argument("--network-rcu", action="store_true", help="also test Android NetworkStats synchronization")
     parser.add_argument("--network", action="store_true", help="Android network ABI and isolated QEMU DHCP")
     parser.add_argument("--radio", type=Path, help="QEMU only: load radio modules from kernel output")
     parser.add_argument("--radio-gpio", action="store_true", help="test simulated AXP192 outputs")
@@ -103,6 +105,10 @@ def main():
         parser.error("--vq0 and --rom must be used together with --bluetooth")
     if args.bluetooth and not (args.radio and args.first_stage and args.product):
         parser.error("--bluetooth requires --product, --first-stage and --radio")
+    if args.wifi_hwsim and (not args.network or args.radio):
+        parser.error("--wifi-hwsim requires --network without board radio probes")
+    if args.network_rcu and not args.network:
+        parser.error("--network-rcu requires --network")
     if args.counter_test and not args.network:
         parser.error("--counter-test requires --network")
     if args.network and not (args.product and args.first_stage):
@@ -246,12 +252,16 @@ def main():
             from usb_descriptors import compile_descriptors
             sources.extend(["-DUSB_TEST", Path(__file__).with_name("usb_probe.c"),
                             compile_descriptors(args.aosp, cxx, tmp)])
+        if args.bluetooth or args.network_rcu:
+            libs = args.product / "system/lib"
+            probe_libs = [libs / "liblog.so", libs / "libc++.so", libs / "bootstrap/libm.so"]
+            if args.network_rcu:
+                probe_libs.append(libs / "libbase.so")
+            sources.extend(probe_libs)
         if args.bluetooth:
             bt = args.aosp / "hardware/interfaces/bluetooth"
             hal = bt / "aidl/default"
-            libs = args.product / "system/lib"
-            bt_libs = [libs / "liblog.so", libs / "libc++.so", libs / "bootstrap/libm.so"]
-            sources.extend(["-DBLUETOOTH_TEST", *bt_libs])
+            sources.append("-DBLUETOOTH_TEST")
             for src in (hal / "net_bluetooth_mgmt.cpp", bt / "hci/hci_packetizer.cc",
                         bt / "hci/h4_protocol.cc", Path(__file__).with_name("bluetooth_probe.cpp")):
                 obj = tmp / (src.stem + ".o")
@@ -260,9 +270,14 @@ def main():
                                 "-c", src, "-o", obj], check=True)
                 sources.append(obj)
         if args.network:
+            if args.wifi_hwsim:
+                sources.append("-DWIFI_HWSIM")
             if args.counter_test:
                 sources.append("-DCOUNTER_TEST")
             bpf = args.aosp / "packages/modules/Connectivity/bpf/syscall_wrappers/include"
+            if args.network_rcu:
+                cxx.extend(["-DNETWORK_RCU", "-I", bpf.parents[1] / "headers/include",
+                            "-I", args.aosp / "system/logging/liblog/include"])
             subprocess.run([*cxx, "-I", bpf, "-I", args.aosp / "system/libbase/include",
                             "-c", Path(__file__).with_name("network_maps.cpp"),
                             "-o", tmp / "maps.o"], check=True)
@@ -323,8 +338,14 @@ def main():
                 extra.extend(firmware)
                 module = args.radio / "vhci-test/mid4x10_vhci.ko"
             extra.append(("hci_vhci.ko", 0o100400, module.read_bytes()))
-            for lib in bt_libs:
+        if args.bluetooth or args.network_rcu:
+            for lib in probe_libs:
                 extra.append(("system/lib/" + lib.name, 0o100755, lib.read_bytes()))
+        if args.wifi_hwsim:
+            from system_disk import input_modules
+            for path, mode, blob in input_modules(args.wifi_hwsim, wifi_hwsim=True):
+                if path.endswith(".ko"):
+                    extra.append((Path(path).name, 0o100400, blob))
         if args.radio:
             extra.extend(radio_files(args.radio))
         if args.radio_gpio:
@@ -370,6 +391,10 @@ def main():
             markers.append(b"Android HCI user channel H4 reset and ACL verified twice")
         if args.counter_test:
             markers.append(b"Summary: 8 PASSED, 0 FAILED, [8/8 JIT'ed]")
+        if args.wifi_hwsim:
+            markers.append(b"Android ARM wlan0 and wlan1 active on distinct simulated PHYs")
+        if args.network_rcu:
+            markers.append(b"Android NetworkStats synchronizeKernelRCU returned 0")
         if args.network:
             markers.append(b"Android BPF maps, dual-stack TCP and isolated DHCP verified")
         if args.mesa:

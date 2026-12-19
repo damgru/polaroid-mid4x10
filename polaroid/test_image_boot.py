@@ -10,7 +10,7 @@ from unittest.mock import Mock, patch
 from check_metadata_boot import verify_pair
 from ram.smoke import run_guest
 from ram.system_disk import input_modules
-from image_boot import STAGES, check_loopback, check_handoff, check_metadata, private_log, raw_system, save_data
+from image_boot import STAGES, check_hwsim, check_loopback, check_handoff, check_metadata, private_log, raw_system, save_data
 
 
 class ImageBootTest(unittest.TestCase):
@@ -28,6 +28,37 @@ class ImageBootTest(unittest.TestCase):
             self.assertEqual(files["lib/modules/modules.load"], b"snd-aloop.ko\n")
             self.assertEqual(files["lib/modules/modules.options"],
                              b"options snd-aloop index=0 pcm_substreams=1\n")
+
+    def test_simulated_radios(self):
+        with tempfile.TemporaryDirectory() as directory:
+            build = Path(directory)
+            with self.assertRaises(ValueError):
+                input_modules(build, wifi_hwsim=True, radio=build)
+            for path in ("lib/crypto/libarc4.ko", "crypto/ccm.ko", "net/mac80211/mac80211.ko",
+                         "drivers/net/wireless/virtual/mac80211_hwsim.ko",
+                         "sound/core/snd-timer.ko", "sound/drivers/snd-aloop.ko"):
+                module = build / path
+                module.parent.mkdir(parents=True)
+                module.write_bytes(module.name.encode())
+            for audio in (False, True):
+                files = {path: data for path, _, data in input_modules(
+                    build, audio_loopback=audio, wifi_hwsim=True)}
+                self.assertEqual(files["lib/modules/modules.load"].splitlines(),
+                                 ([b"snd-aloop.ko"] if audio else []) + [b"ccm.ko", b"mac80211_hwsim.ko"])
+                self.assertIn(b"options mac80211_hwsim radios=2", files["lib/modules/modules.options"])
+                self.assertIn(b"mac80211_hwsim.ko: mac80211.ko", files["lib/modules/modules.dep"])
+
+    def test_hwsim_first_stage_order(self):
+        ccm, arc, mac, sim = [b"Loaded kernel module /lib/modules/" + name + b".ko\n"
+                              for name in (b"ccm", b"libarc4", b"mac80211", b"mac80211_hwsim")]
+        request = b"Loading module /lib/modules/mac80211_hwsim.ko with args 'radios=2'"
+        switch = b"init: Switching root"
+        log = ccm + arc + mac + request + sim + switch
+        check_hwsim(log)
+        for bad in (log.replace(ccm, b""), log.replace(b"=2", b"=1"), log.replace(arc + mac, mac + arc),
+                    log.replace(sim + switch, switch + sim)):
+            with self.assertRaises(ValueError):
+                check_hwsim(bad)
 
     def test_loopback_first_stage_order(self):
         timer = b"init: Loaded kernel module /lib/modules/snd-timer.ko\n"

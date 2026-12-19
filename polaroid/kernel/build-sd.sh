@@ -109,6 +109,8 @@ if $android; then
 fi
 if $vm; then
     sed -i 's/^CONFIG_DRM_VKMS=m$/CONFIG_DRM_VKMS=y/' "$out/sd.config"
+    # Optional synthetic radios. No hardware image loads these modules.
+    printf '%s\n' CONFIG_MAC80211=m CONFIG_MAC80211_RC_MINSTREL=y CONFIG_MAC80211_HWSIM=m >> "$out/sd.config"
     printf '%s\n' CONFIG_DETECT_HUNG_TASK=y CONFIG_DEFAULT_HUNG_TASK_TIMEOUT=35 >> "$out/sd.config"
 fi
 build=(make -s -C "$src" O="$out" ARCH=arm LLVM=1)

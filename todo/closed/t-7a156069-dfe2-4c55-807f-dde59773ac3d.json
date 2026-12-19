@@ -1,0 +1,19 @@
+{
+  "tadu": 2,
+  "id": "t-7a156069-dfe2-4c55-807f-dde59773ac3d",
+  "title": "Label PL031 wakeup statistics for Android system_suspend in the QEMU product",
+  "state": "done",
+  "category": "general",
+  "type": "task",
+  "priority": "high",
+  "created": "2026-12-19",
+  "started": "2026-12-19",
+  "assignees": [
+    "agent:codex"
+  ],
+  "closed": "2026-12-19",
+  "result": "Label PL031 wakeup statistics for Android system_suspend in the QEMU product",
+  "evidence": [
+    "Matched 20 PL031 inode and name pairs twice, compiled policy with secilc and verified both labels in the VM ext4 vendor CIL. Guest wakeup acceptance remains separate."
+  ]
+}

@@ -1,0 +1,19 @@
+{
+  "tadu": 2,
+  "id": "t-644ee1ee-3862-41d9-9a3e-d328752431b6",
+  "title": "Enable Android 17 NetworkStats RCU synchronization on Linux ARMv7",
+  "state": "done",
+  "category": "general",
+  "type": "task",
+  "priority": "high",
+  "created": "2026-12-19",
+  "started": "2026-12-19",
+  "assignees": [
+    "agent:codex"
+  ],
+  "closed": "2026-12-19",
+  "result": "Enable Android 17 NetworkStats RCU synchronization on Linux ARMv7",
+  "evidence": [
+    "Android 17 Connectivity synchronizeKernelRCU in ARM QEMU returned -97 without CONFIG_NET_KEY and 0 with it. BPF maps, TCP and DHCP still pass. Full system boot tracked separately."
+  ]
+}

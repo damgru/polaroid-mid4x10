@@ -1,7 +1,7 @@
 // QEMU only. No route to the host or internet is needed for these tests.
 #include <arpa/inet.h>
 #include <errno.h>
-#ifdef COUNTER_TEST
+#if defined(COUNTER_TEST) || defined(WIFI_HWSIM)
 #include <fcntl.h>
 #include <sys/syscall.h>
 #endif
@@ -32,6 +32,34 @@ static int up(int fd, const char *name)
     CHECK(ioctl(fd, SIOCSIFFLAGS, &req) == 0);
     return 1;
 }
+
+#ifdef WIFI_HWSIM
+static int simulated_radios(int socket_fd)
+{
+    const char *modules[] = {"/ccm.ko", "/libarc4.ko", "/mac80211.ko", "/mac80211_hwsim.ko"};
+    for (unsigned i = 0; i < 4; ++i) {
+        int fd = open(modules[i], O_RDONLY | O_CLOEXEC);
+        CHECK(fd >= 0);
+        CHECK(syscall(__NR_finit_module, fd, i == 3 ? "radios=2" : "", 0) == 0);
+        CHECK(close(fd) == 0);
+    }
+    const char *names[] = {"wlan0", "wlan1"};
+    char phy[2][128] = {};
+    for (unsigned i = 0; i < 2; ++i) {
+        char path[64];
+        snprintf(path, sizeof(path), "/sys/class/net/%s/phy80211", names[i]);
+        ssize_t size = readlink(path, phy[i], sizeof(phy[i]) - 1);
+        CHECK(size > 0 && size < sizeof(phy[i]) - 1);
+        CHECK(up(socket_fd, names[i]));
+        struct ifreq req = {0};
+        strlcpy(req.ifr_name, names[i], IFNAMSIZ);
+        CHECK(ioctl(socket_fd, SIOCGIFFLAGS, &req) == 0 && (req.ifr_flags & IFF_UP));
+    }
+    CHECK(strcmp(phy[0], phy[1]) != 0);
+    dprintf(1, "Android ARM wlan0 and wlan1 active on distinct simulated PHYs\n");
+    return 1;
+}
+#endif
 
 static int filters(void)
 {
@@ -153,6 +181,9 @@ int network_ready(void)
     int fd = socket(AF_INET, SOCK_DGRAM, 0);
     CHECK(fd >= 0 && up(fd, "lo") && up(fd, "eth0"));
     CHECK(tcp(AF_INET) && tcp(AF_INET6));
+#ifdef WIFI_HWSIM
+    CHECK(simulated_radios(fd));
+#endif
     CHECK(dhcp(fd));
     close(fd);
     dprintf(1, "MIDB147PCE51: Android BPF maps, dual-stack TCP and isolated DHCP verified\n");

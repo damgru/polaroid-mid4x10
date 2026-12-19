@@ -1947,6 +1947,28 @@ Only clients of the property adjust their waits. The host observation
 deadline and tablet defaults stay independent. Keep timing measurements
 from emulation separate from physical acceptance.
 
+In an enforcing ARM guest, the framework reached phase 600 and started
+SystemUI for ImageWallpaper and the NetworkStack process. Then the
+MobileDataStatsHandler thread killed system_server when the NetworkStats
+map swap returned -97. The kernel README describes the PF_KEY regression
+test. Check for process restarts as well as Launcher focus before
+counting a successful boot.
+
+For a VM-only Wi-Fi fixture, add --wifi-hwsim to image_boot.py with
+an --android-vm kernel. It can coexist with --audio-loopback. First-stage
+init must load ccm and the mac80211 dependencies before starting the
+simulator with radios=2, all before switching root. This checks module
+loading only. The Android 17 product has RELEASE_DISABLE_WIFICOND=true
+and WifiInjector can use Nl80211Native directly when init.svc.wificond
+is empty. The compatibility symlink alone does not establish a daemon
+dependency or a working connection.
+
+The VM vendor policy labels the PL031 and alarm timer wakeup directories
+as sysfs_wakeup. Two guest runs matched all 20 denied inode/name pairs
+for system_suspend with and without the audio card. The VM image audit
+checks both generated genfscon entries. No extra access to generic
+sysfs files is granted.
+
 The VM product installs `fstab.mid4x10.vm` at /system/etc/fstab.mid4x10.
 It adds `notrim` to /metadata and /data. The standard tablet fstab,
 quota setup and first-stage mounts are unchanged. In the earlier guest,

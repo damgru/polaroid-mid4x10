@@ -627,6 +627,23 @@ This profile adds radio modules, packet filtering, routing, cgroup BPF,
 IPv6, TUN and virtio-net. The SD device tree still omits eMMC and disables
 the SDIO and Bluetooth controllers. The probe loads modules in QEMU only.
 
+Android 17 NetworkStats uses a PF_KEY v2 socket close to wait for an
+RCU grace period after swapping BPF statistics maps. The network profile
+enables CONFIG_NET_KEY. On ARM, the Connectivity header's actual
+synchronizeKernelRCU() returned -97 without this option and 0 with it.
+Use the following additional probe on a kernel built with --android-vm.
+
+```sh
+python3 polaroid/ram/bionic_smoke.py "$AOSP" "$VM_BUILD/arch/arm/boot/zImage" \
+    --product "$PROD" --first-stage --network --network-rcu --wifi-hwsim "$VM_BUILD"
+```
+
+Only the VM kernel builds mac80211_hwsim. The probe loads two virtual
+radios and requires distinct phy80211 targets and IFF_UP on both wlan0
+and wlan1. The isolated DHCP transaction still uses eth0. It proves
+neither Wi-Fi association nor operation of the tablet's SDIO chip.
+Omit --wifi-hwsim and its path for the board kernel.
+
 ```sh
 polaroid/kernel/build-sd.sh --network "$MMU_SRC" "$NET_BUILD"
 python3 -B polaroid/ram/bionic_smoke.py "$AOSP" "$NET_BUILD/arch/arm/boot/zImage" \

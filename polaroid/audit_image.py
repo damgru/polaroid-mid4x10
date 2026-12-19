@@ -118,6 +118,12 @@ def audit_variant(fs, variant):
     require(found == expected, f"unexpected VM reference HALs for {variant}")
     require(timeouts == ([("/system/build.prop", b"50")] if vm else []), f"unexpected timeout setting for {variant}")
     audit_fstab(fs, variant)
+    if vm:
+        rules = fs.contents("/system/vendor/etc/selinux/vendor_sepolicy.cil").splitlines()
+        for suffix in ("wakeup", "rtc/rtc0/alarmtimer.0.auto/wakeup"):
+            path = "/devices/platform/9010000.pl031/" + suffix
+            label = f'(genfscon sysfs "{path}" (u object_r sysfs_wakeup ((s0) (s0))))'
+            require(label.encode() in rules, f"missing VM wakeup label for {path}")
     print(f"Reference HAL inventory, fstab and timeout settings match {variant}")
 
 

@@ -138,6 +138,13 @@ service vendor.power-default /vendor/bin/hw/android.hardware.power-service.examp
         with self.assertRaisesRegex(ValueError, "fstab.mid4x10"):
             audit_variant(self.disk(), "vm")
         fstab.write_bytes((BOARD_DIR / "fstab.mid4x10.vm").read_bytes())
+        rules = (BOARD_DIR / "sepolicy/vm/genfs_contexts").read_text().splitlines()
+        labels = [f'(genfscon sysfs "{line.split()[2]}" (u object_r sysfs_wakeup ((s0) (s0))))'
+                  for line in rules if line.endswith(" u:object_r:sysfs_wakeup:s0")]
+        policy = self.put("system/vendor/etc/selinux/vendor_sepolicy.cil", labels[0].encode())
+        with self.assertRaisesRegex(ValueError, "VM wakeup label"):
+            audit_variant(self.disk(), "vm")
+        policy.write_bytes("\n".join(labels).encode())
         audit_variant(self.disk(), "vm")
         extra = self.put("system/product/etc/build.prop", b"ro.hw_timeout_multiplier=1\n")
         with self.assertRaisesRegex(ValueError, "timeout"):
