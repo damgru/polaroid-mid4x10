@@ -14,6 +14,10 @@ class ProductTest(unittest.TestCase):
         values = {**self.values, **overrides}
         check("\n".join(f"{key}='{value}'" for key, value in values.items()))
 
+    def test_reject_compression_override(self):
+        with self.assertRaisesRegex(SystemExit, "PRODUCT_COMPRESSED_APEX"):
+            self.verify(PRODUCT_COMPRESSED_APEX="true")
+
     def test_valid(self):
         self.verify()
 

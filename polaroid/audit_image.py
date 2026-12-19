@@ -68,6 +68,20 @@ class Ext4:
         self.regular(paths[0])
 
 
+def audit_apex_storage(fs):
+    props = fs.contents("/system/build.prop").splitlines()
+    values = [line.partition(b"=")[2] for line in props if line.startswith(b"apexd.config.compressed_apex=")]
+    require(values == [b"false"], "expected a single disabled compressed APEX property")
+    for root in ("", "/product", "/system_ext", "/vendor", "/vendor/odm"):
+        directory = "/system" + root + "/apex"
+        entries = fs.read("ls -p", directory)
+        if not entries:
+            require(root and not fs.read("stat", directory), f"cannot read {directory}")
+            continue
+        require(b".capex/" not in entries, f"compressed APEX under {directory}")
+    print("Preinstalled APEX directories contain no CAPEX files")
+
+
 def audit_odm(fs):
     contexts = Path(__file__).parent / "android/mid4x10/sepolicy/vendor/file_contexts"
     labels = {}
@@ -115,6 +129,10 @@ if __name__ == "__main__":
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("image", type=Path)
     parser.add_argument("--aosp", type=Path, help="also check Polaroid files against the staged AOSP checkout")
+    parser.add_argument("--uncompressed", action="store_true", help="reject CAPEX and stale compression settings")
     args = parser.parse_args()
     with tempfile.TemporaryDirectory() as work:
-        audit(Ext4(raw_system(args.image, Path(work))), args.aosp)
+        fs = Ext4(raw_system(args.image, Path(work)))
+        audit(fs, args.aosp)
+        if args.uncompressed:
+            audit_apex_storage(fs)

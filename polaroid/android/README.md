@@ -1233,7 +1233,8 @@ python3 -B polaroid/check_space.py "$PROD" "$PRIVATE/param2.bin"
 This compares the raw length or Android sparse header's expanded length
 with the stock system extent (2 GiB). It also totals the uncompressed
 `original_apex` members of staged CAPEX files, rounded separately to 4 KiB.
-Android 17 enables compressed APEX for this build. The default data budget
+The Polaroid products set PRODUCT_COMPRESSED_APEX to false. Check for zero
+staged CAPEX files with a fresh build. The default data budget
 is the 32 MiB diagnostic SD partition. Use `--data-bytes N` to evaluate a
 different proposed external layout. This does not resize or write any image.
 
@@ -1432,7 +1433,7 @@ integrated board build after staging the optional private inputs.
 
 ```sh
 python3 -B polaroid/audit_image.py "$PROD/system.img"
-python3 -B polaroid/audit_image.py "$PROD/system.img" --aosp "$AOSP"
+python3 -B polaroid/audit_image.py "$PROD/system.img" --aosp "$AOSP" --uncompressed
 ```
 
 This checks the unmounted ext4 filesystem with read-only debugfs after
@@ -1441,7 +1442,10 @@ presence of the framework, SystemUI, Launcher3 and one package per listed
 APEX name. The second command also compares all 19 board copy destinations
 byte for byte against the fork and private inputs and checks the manifest
 level, HAL binaries, graphics libraries, audio APEX and seven ODM
-SELinux extended attributes. These are packaging
+SELinux extended attributes. The --uncompressed check verifies the
+apexd.config.compressed_apex setting and looks for leftover CAPEX files
+in system, product, system_ext, vendor and ODM APEX directories.
+These are packaging
 checks. They do not authenticate packages or demonstrate runtime behavior.
 
 The first ARM32 AOSP 17 bootstrap image passed the base audit. Its 2 GiB
@@ -1449,6 +1453,29 @@ expanded filesystem fits the system slot exactly. The staged 27 CAPEX
 packages require 290381824 bytes just for decompressed APEX files. This
 build predates the board modules and lacks the second-stage fstab and
 device manifest. Keep it separate from integrated builds.
+
+### ARM32 first boot without CAPEX expansion
+
+Both product configurations now request ordinary signed APEX packages
+on the read-only system. Check the actual Soong product expansion with
+check_product.py and use the image check above after rebuilding. In
+particular, avoid OVERRIDE_PRODUCT_COMPRESSED_APEX=true. Keep earlier
+bootstrap and new board outputs separate.
+
+The compressed VM guest had begun processing only 20 of 27 CAPEX
+packages at the 600-second observation limit. In a separate disposable
+bootstrap copy, replacing each CAPEX with its intact original_apex member
+and updating the matching build property increased allocated filesystem
+blocks from 272690 to 310509 of 524288 (4 KiB each). The modified copy
+passed e2fsck and the uncompressed audit. The guest reported 41 packages
+restored and APEXd activated at about 110 guest seconds without CAPEX
+decompression. The user-zero initialization and art_boot processes then
+exited with status 0. These timings depend on emulation and host load.
+
+The external test layout still lacks persistent /metadata. APEXd failed
+to record mount_before_data before reporting activation. Persistence,
+updates, framework startup and the complete rebuilt image require their
+own checks. The experiment used synthetic data on the VM security profile.
 
 ### SELinux paths with a single system partition
 

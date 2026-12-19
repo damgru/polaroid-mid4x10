@@ -5,7 +5,7 @@ import subprocess
 import tempfile
 import unittest
 
-from audit_image import BASE_BINS, BASE_FILES, BOARD, DRIVERS, HAL_BINS, INSTALL, Ext4, audit
+from audit_image import BASE_BINS, BASE_FILES, BOARD, DRIVERS, HAL_BINS, INSTALL, Ext4, audit, audit_apex_storage
 from ram.sd_card import BOARD as BOARD_DIR
 
 
@@ -76,6 +76,22 @@ class ImageAuditTest(unittest.TestCase):
         self.put("system/etc/fstab.mid4x10", b"wrong")
         with self.assertRaisesRegex(ValueError, "stale copy"):
             audit(self.disk(), self.tmp)
+
+    def test_apex_storage(self):
+        prop = b"apexd.config.compressed_apex=false\n"
+        settings = self.put("system/build.prop", prop)
+        with self.assertRaisesRegex(ValueError, "compressed APEX under"):
+            audit_apex_storage(self.disk())
+        art = self.root / "system/apex/com.android.art.capex"
+        art.rename(art.with_suffix(".apex"))
+        audit_apex_storage(self.disk())
+        self.put("system/product/apex/another.capex")
+        with self.assertRaisesRegex(ValueError, "compressed APEX under /system/product"):
+            audit_apex_storage(self.disk())
+        for data in (prop.replace(b"false", b"true"), prop + prop, b"other=true"):
+            settings.write_bytes(data)
+            with self.assertRaisesRegex(ValueError, "property"):
+                audit_apex_storage(self.disk())
 
     def test_incomplete_or_ambiguous_boot(self):
         self.put("system/apex/com.android.art.apex")

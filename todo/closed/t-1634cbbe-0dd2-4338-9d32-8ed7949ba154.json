@@ -1,0 +1,19 @@
+{
+  "tadu": 2,
+  "id": "t-1634cbbe-0dd2-4338-9d32-8ed7949ba154",
+  "title": "Avoid first boot CAPEX expansion on ARMv7 using uncompressed system APEX packages",
+  "state": "done",
+  "category": "general",
+  "type": "task",
+  "priority": "high",
+  "created": "2026-12-19",
+  "started": "2026-12-19",
+  "assignees": [
+    "agent:codex"
+  ],
+  "closed": "2026-12-19",
+  "result": "Avoid first boot CAPEX expansion on ARMv7 using uncompressed system APEX packages",
+  "evidence": [
+    "Both AOSP 17 product dumpvars checks passed. 13 product and image tests passed. Old compressed image rejected, disposable uncompressed image passed. ARM guest restored 41 packages, activated APEXd and exited art_boot with status 0. Integrated build remains in progress."
+  ]
+}
