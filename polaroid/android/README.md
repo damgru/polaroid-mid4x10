@@ -782,7 +782,7 @@ starts with a fresh timestamp. The 500 ms command deadline is a guest
 regression threshold, not a physical latency measurement.
 
 The combined SELinux policy compiled and passed a separate virtual SD boot.
-The sensor test does not run Android's service manager, ueventd, enforcing
+The standalone FMQ test does not run Android's service manager, ueventd, enforcing
 sensor domain or a foreground activity. Verify actual IIO sysfs paths,
 permissions, FMQ allocation, service registration and wake on hardware.
 The standalone test does not establish a successful Soong system image.
@@ -910,3 +910,47 @@ probe separately verified init mounted all three FunctionFS instances
 under enforcing SELinux by reading /proc/self/mounts from a test process.
 It did not run adbd or system_server. The test image occupied 9568256
 bytes of the 12582912-byte legacy boot slot.
+
+### Platform Binder service discovery
+
+This test extends the virtual SD boot with Android 17 servicemanager,
+the standard service rc and platform service contexts. Use the normal
+platform binary, not the recovery or vendor variant. After lunch, build
+`m servicemanager plat_service_contexts libbinder_ndk android.hardware.sensors-V3-ndk libfmq`
+and the bootstrap prerequisites above. From the fork root run
+
+```sh
+python3 -B polaroid/android/build_sensor_probe.py "$AOSP" "$MESA_BUILD" "$PROD" "$SENSOR_OUT"
+python3 -B polaroid/sd_boot.py "$USB_BUILD" "$PROD" "$AOSP" "$POLICY_DIR" \
+    "$PRIVATE/MIDB147PCE51.dtb" "$PRIVATE/boot.img" "$PRIVATE/recovery.fixed" \
+    --stock-layout "$PRIVATE/param2.bin" --usb --servicemanager "$PROD" --sensor-hal "$SENSOR_OUT"
+```
+
+Omit `--sensor-hal` for the registry alone. The program accepts a
+separate service staging tree in place of the second PROD argument.
+It must contain system/bin/servicemanager, system/etc/init/servicemanager.rc
+and system/etc/selinux/plat_service_contexts. Place any additional ARM
+shared objects in system/lib. The loader falls back to the product tree
+and checks for conflicts with the init libraries. During the ongoing
+systemimage build the test used a private staging tree with the AOSP
+platform sources compiled separately using product Soong flags, including
+libvintf. No simultaneous second build wrote to the active output tree.
+
+Tested under enforcing SELinux on a single virtual Cortex-A7 with 512 MiB.
+The guest initializes the foreground cpuset for ProcessCapacityHigh and
+mounts binderfs before starting servicemanager. A UID 2000 diagnostic
+client in the dumpstate domain looks up the remote manager three times
+and pings it. The board's standalone Sensors process starts through
+sensors.rc as UID 1000 in hal_sensors_default. A second diagnostic client
+checks the VINTF declaration, obtains a remote AIDL V3 interface and calls
+getSensorsList. It verified the STK8312 name, vendor, handle and type.
+Removing the board XML from a disposable copy caused registration to
+fail and the client to exit with status 40. The old FMQ probe still
+tests simulated samples independently.
+
+The test uses minimal VINTF roots with device target level 202604,
+the board's actual sensor fragment and a shared test library directory.
+It does not activate APEXes or generate production linker namespaces.
+The registry probe does not exercise IIO sampling, framework SensorService,
+physical orientation or app access. Keep the diagnostic clients and
+test-only executable labels out of the installed system.

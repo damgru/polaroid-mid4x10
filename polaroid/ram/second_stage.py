@@ -31,8 +31,9 @@ on init && property:ro.cold_boot_done=true
 """
 
 
-def binaries(product, *, toybox=False):
-    pending = ["system/bin/init", "system/bin/bootstrap/linker"]
+def binaries(product, *, toybox=False, services=None):
+    pending = (["system/bin/servicemanager", "system/lib/libbinder_ndk.so"] if services
+               else ["system/bin/init", "system/bin/bootstrap/linker"])
     if toybox:
         pending.append("system/bin/toybox")
     seen = set()
@@ -42,6 +43,8 @@ def binaries(product, *, toybox=False):
             continue
         seen.add(path)
         source = product / path
+        if services and (services / path).exists():
+            source = services / path
         if source.is_symlink() or not source.is_file():
             raise ValueError(f"Expected regular product binary at {source}")
         yield path, 0o100755, source.read_bytes()

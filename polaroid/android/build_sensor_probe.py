@@ -20,6 +20,8 @@ def build(aosp, mesa, product, out):
         "android.hardware.common-V2-ndk", "android.hardware.common.fmq-V1-ndk",
         "libfmq", "libbase", "libbinder_ndk", "libcutils", "liblog", "libutils")]
     flags.extend(flag for path in headers for flag in ("-isystem", path))
+    subprocess.run([*flags, here.parent / "ram/sensor_discovery.cpp", "-pie", *libs,
+                    "-o", out / "mid4x10-sensor-discovery"], check=True)
     flags.append(here / "mid4x10/sensors/Sensors.cpp")
     subprocess.run([*flags, "-pie", *libs, "-o", out / "android.hardware.sensors-service.mid4x10"], check=True)
     name = "libmid4x10_sensor_probe.so"

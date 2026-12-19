@@ -47,3 +47,32 @@ class SwapTest(unittest.TestCase):
                     log.replace(b"early-boot", b"boot"), log + swap.replace(b"zram0", b"vda")):
             with self.subTest(log=bad), self.assertRaises(ValueError):
                 system_disk.verify_zram(bad)
+
+
+class ManagerTest(unittest.TestCase):
+    def test_require_remote_client_after_registration(self):
+        lines = [b"Starting sm instance on /dev/binder",
+                 b"MID4X10-manager-ready=true",
+                 b"Service 'exec 2 (/system/bin/mid4x10-manager-test)' (pid 63) exited with status 0 waiting",
+                 b"Received sys.powerctl='reboot'"]
+        log = b"\n".join(lines)
+        system_disk.verify_manager(log)
+        for line in lines:
+            with self.assertRaises(ValueError):
+                system_disk.verify_manager(log.replace(line, b""))
+        for bad in (log.replace(b"status 0", b"status 31"), b"Failed to apply ProcessCapacityHigh" + log,
+                    b"Could not self register servicemanager" + log):
+            with self.assertRaises(ValueError):
+                system_disk.verify_manager(bad)
+
+    def test_require_sensor_domain_and_successful_aidl_client(self):
+        log = (b"starting service 'vendor.sensors-mid4x10'\n"
+               b"Caller(pid=64,uid=1000,sid=u:r:hal_sensors_default:s0) Found "
+               b"android.hardware.sensors.ISensors/default in device VINTF manifest.\n"
+               b"Service 'exec 3 (/system/bin/mid4x10-sensor-discovery)' (pid 65) exited with status 0 waiting\n"
+               b"Received sys.powerctl='reboot'")
+        system_disk.verify_sensor_hal(log)
+        for bad in (log.replace(b"status 0", b"status 41"), log.replace(b"uid=1000", b"uid=2000"),
+                    log.replace(b"hal_sensors_default", b"dumpstate"), log.replace(b"default in", b"other in")):
+            with self.assertRaises(ValueError):
+                system_disk.verify_sensor_hal(bad)

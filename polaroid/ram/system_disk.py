@@ -40,7 +40,7 @@ def vendor_labels(root):
                 output.write(b"\n" + line + b"\n")
 
 
-def compile_probe(system, aosp, name, source):
+def compile_probe(system, aosp, name, source, extra=()):
     clang = aosp / "prebuilts/clang/host/linux-x86/clang-r584948/bin/clang"
     libc = aosp / "bionic/libc"
     probe = system / "bin" / name
@@ -49,7 +49,7 @@ def compile_probe(system, aosp, name, source):
                     "-Wl,--dynamic-linker=/system/bin/linker", "-Oz", "-nostdlibinc",
                     "-isystem", libc / "include", "-isystem", libc / "kernel/uapi",
                     "-isystem", libc / "kernel/uapi/asm-arm", "-isystem", libc / "kernel/android/uapi",
-                    Path(__file__).with_name(source), system / "lib/bootstrap/libc.so",
+                    Path(__file__).with_name(source), *extra, system / "lib/bootstrap/libc.so",
                     "-o", probe], check=True)
     probe.chmod(0o755)
 
@@ -140,17 +140,12 @@ on post-fs-data
 
 def enable_usb(root, aosp):
     compile_probe(root / "system", aosp, "mid4x10-usb-test", "usb_mounts.c")
-    # Reproduce the platform init mount before the board's on-init action.
-    (root / "config").mkdir(mode=0o755)
     name = "mid4x10-usb.rc"
     destination = root / "system/etc/init" / name
     destination.write_bytes((sd_card.BOARD / name).read_bytes())
     destination.chmod(0o644)
     rc = root / "system/etc/init/hw/init.rc"
-    rc.write_text("""on init
-    mount configfs none /config nodev noexec nosuid
-
-""" + rc.read_text() + """
+    rc.write_text(rc.read_text() + """
 on late-fs
     exec -- /system/bin/mid4x10-usb-test
     write /dev/kmsg MID4X10-usb-configfs=${sys.usb.configfs}
@@ -167,14 +162,131 @@ def verify_usb(log):
             raise ValueError(f"Android USB init error: {line!r}")
 
 
-def make_disk(tmp, product, policy, aosp, *, zram=False, sd=False, usb=False):
+def enable_manager(root, product, aosp, services):
+    system = root / "system"
+    for path, mode, data in second_stage.binaries(product, services=services):
+        dest = root / path
+        if dest.exists() and dest.read_bytes() != data:
+            raise ValueError(f"Inconsistent platform dependency: {path}")
+        dest.write_bytes(data)
+        dest.chmod(stat.S_IMODE(mode))
+    for path in ("etc/init/servicemanager.rc", "etc/selinux/plat_service_contexts"):
+        data = (services / "system" / path).read_bytes()
+        (system / path).write_bytes(data)
+        (system / path).chmod(0o644)
+    ndk = aosp / "frameworks/native/libs/binder/ndk"
+    compile_probe(system, aosp, "mid4x10-manager-test", "manager_probe.c",
+                  ["-I", ndk / "include_platform", "-I", ndk / "include_ndk",
+                   system / "lib/libbinder_ndk.so"])
+    rc = system / "etc/init/hw/init.rc"
+    rc.write_text("""on init
+    mkdir /dev/cpuset/foreground
+    copy /dev/cpuset/cpus /dev/cpuset/foreground/cpus
+    copy /dev/cpuset/mems /dev/cpuset/foreground/mems
+    mkdir /dev/binderfs
+    mount binder binder /dev/binderfs stats=global
+    chmod 0755 /dev/binderfs
+    symlink /dev/binderfs/binder /dev/binder
+    symlink /dev/binderfs/hwbinder /dev/hwbinder
+    symlink /dev/binderfs/vndbinder /dev/vndbinder
+    chmod 0666 /dev/binderfs/binder
+    chmod 0666 /dev/binderfs/hwbinder
+    chmod 0666 /dev/binderfs/vndbinder
+
+""" + rc.read_text() + """
+on early-boot
+    start servicemanager
+    wait_for_prop servicemanager.ready true
+    write /dev/kmsg MID4X10-manager-ready=${servicemanager.ready}
+    exec - shell shell -- /system/bin/mid4x10-manager-test
+""")
+
+
+def verify_manager(log):
+    if b"Failed to apply ProcessCapacityHigh" in log or b"Could not self register servicemanager" in log:
+        raise ValueError("Android servicemanager configuration failed")
+    start = log.find(b"Starting sm instance on /dev/binder")
+    ready = log.find(b"MID4X10-manager-ready=true")
+    client = re.search(rb"Service 'exec [0-9]+ \(/system/bin/mid4x10-manager-test\)' "
+                       rb"\(pid [0-9]+\) exited with status 0 ", log)
+    if not client or not 0 <= start < ready < client.start() < log.find(b"Received sys.powerctl='reboot'"):
+        raise ValueError("Missing Android servicemanager startup or remote Binder response")
+
+
+SENSOR_SERVICE = "android.hardware.sensors-service.mid4x10"
+
+
+def enable_sensor_hal(root, product, sensors):
+    board = sd_card.BOARD / "sensors"
+    system = root / "system"
+    vendor = root / "vendor"
+    for directory in ("bin/hw", "etc/init", "etc/vintf/manifest"):
+        (vendor / directory).mkdir(parents=True, exist_ok=True)
+    (system / "etc/vintf").mkdir()
+    # Minimal VINTF roots. The actual board fragment must supply the declaration.
+    (vendor / "etc/vintf/manifest.xml").write_text(
+        '<manifest version="1.0" type="device" target-level="202604" />')
+    (system / "etc/vintf/manifest.xml").write_text('<manifest version="1.0" type="framework" />')
+    for src, dst in (("sensors.xml", "etc/vintf/manifest/sensors.xml"), ("sensors.rc", "etc/init/sensors.rc")):
+        (vendor / dst).write_bytes((board / src).read_bytes())
+    for directory in (vendor / "bin", vendor / "bin/hw", vendor / "etc/init", vendor / "etc/vintf",
+                      vendor / "etc/vintf/manifest", system / "etc/vintf"):
+        directory.chmod(0o755)
+        for file in directory.iterdir():
+            if file.is_file():
+                file.chmod(0o644)
+    for name, dest in ((SENSOR_SERVICE, vendor / "bin/hw"), ("mid4x10-sensor-discovery", system / "bin")):
+        (dest / name).write_bytes((sensors / name).read_bytes())
+        (dest / name).chmod(0o755)
+    for name in ("android.hardware.common-V2-ndk", "android.hardware.common.fmq-V1-ndk",
+                 "android.hardware.sensors-V3-ndk", "libfmq"):
+        lib = name + ".so"
+        src = product / "system/lib" / lib
+        if not src.exists() and name == "android.hardware.sensors-V3-ndk":
+            obj = product.resolve().parents[2] / "soong/.intermediates/hardware/interfaces/sensors/aidl"
+            src = obj / name / "android_arm_armv7-a-neon_cortex-a7_shared" / lib
+        (system / "lib" / lib).write_bytes(src.read_bytes())
+        (system / "lib" / lib).chmod(0o644)
+    rc = system / "etc/init/hw/init.rc"
+    rc.write_text(rc.read_text().replace("    trigger late-fs", "    trigger post-fs\n    trigger late-fs") + """
+on early-boot
+    start vendor.sensors-mid4x10
+    exec - shell shell -- /system/bin/mid4x10-sensor-discovery
+""")
+
+
+def verify_sensor_hal(log):
+    start = log.find(b"starting service 'vendor.sensors-mid4x10'")
+    client = re.search(rb"Service 'exec [0-9]+ \(/system/bin/mid4x10-sensor-discovery\)' "
+                       rb"\(pid [0-9]+\) exited with status 0 ", log)
+    declared = log.find(b"uid=1000,sid=u:r:hal_sensors_default:s0) Found "
+                        b"android.hardware.sensors.ISensors/default in device VINTF manifest")
+    if not client or not 0 <= start < declared < client.start() < log.find(b"Received sys.powerctl='reboot'"):
+        raise ValueError("Missing remote Android Sensors V3 accelerometer discovery")
+
+
+def make_disk(tmp, product, policy, aosp, *, zram=False, sd=False, usb=False, services=None, sensors=None):
     root = tmp / "root"
     root.mkdir()
     populate(root, product, policy, aosp, zram=zram, sd=sd)
+    if usb or sensors:
+        # The platform init mounts configfs before the board actions.
+        (root / "config").mkdir()
+        (root / "config").chmod(0o755)
+        rc = root / "system/etc/init/hw/init.rc"
+        rc.write_text("on init\n    mount configfs none /config nodev noexec nosuid\n\n" + rc.read_text())
     if usb:
         if not sd or not zram:
             raise ValueError("USB init test requires the SD late-fs trigger and zram runtime")
         enable_usb(root, aosp)
+    if services:
+        if not zram:
+            raise ValueError("The manager test requires the zram test runtime")
+        enable_manager(root, product, aosp, services)
+    if sensors:
+        if not services or not sd:
+            raise ValueError("The Sensors test requires SD and servicemanager")
+        enable_sensor_hal(root, product, sensors)
     disk = tmp / "system.raw"
     subprocess.run(["mkfs.ext4", "-q", "-b", "4096", "-L", "system", "-d", root,
                     "-E", "root_owner=0:0", disk, "64M"], check=True)
@@ -189,6 +301,15 @@ def make_disk(tmp, product, policy, aosp, *, zram=False, sd=False, usb=False):
         # Run the test-only probes in the existing toolbox domain.
         if zram and path in ("/system/bin/mid4x10-swap-test", "/system/bin/mid4x10-usb-test"):
             label = "u:object_r:toolbox_exec:s0"
+        if services and path in ("/system/bin/mid4x10-manager-test", "/system/bin/mid4x10-sensor-discovery"):
+            # Use an existing diagnostic domain with service_manager find.
+            label = "u:object_r:dumpstate_exec:s0"
+        if sensors and path == "/vendor/bin/hw/" + SENSOR_SERVICE:
+            label = subprocess.check_output(["matchpathcon", "-N", "-n", "-f",
+                                             root / "vendor/etc/selinux/vendor_file_contexts", path],
+                                            text=True).strip()
+            if label != "u:object_r:hal_sensors_default_exec:s0":
+                raise ValueError("Missing Polaroid sensor HAL label")
         commands.extend([f"set_inode_field {path} uid 0", f"set_inode_field {path} gid 0",
                          f"ea_set {path} security.selinux {label}"])
     result = subprocess.run(["debugfs", "-w", "-f", "-", disk],

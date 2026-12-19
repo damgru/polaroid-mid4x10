@@ -100,6 +100,9 @@ It does not include an ADB daemon.
   0x10000000 is IOMMU-mapped. Do not treat it as a physical RAM address. No new kernel, app, radio or media tests on hardware yet.
 * QEMU only: ARM PID 1 and proc succeeded on Debian armmp. The custom
   Linux 7.3.9 build also confirmed Binder protocol 8 on all three nodes.
+* [Android 17 service discovery](android/README.md#platform-binder-service-discovery)
+  passed with enforcing SELinux on virtual SD. The board HAL returned the
+  STK8312 descriptor through the platform registry. No physical samples yet.
 * [Keys and accelerometer](kernel/README.md#physical-keys-and-motion-sensor)
   compares stock wiring with the SD profile. The ADC and STK8312 drivers
   passed ARM32 Bionic tests with virtual inputs. Physical wake and rotation

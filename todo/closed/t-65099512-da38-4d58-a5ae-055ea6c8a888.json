@@ -1,0 +1,19 @@
+{
+  "tadu": 2,
+  "id": "t-65099512-da38-4d58-a5ae-055ea6c8a888",
+  "title": "Boot the Android 17 platform servicemanager and verify Binder service discovery under enforcing SELinux",
+  "state": "done",
+  "category": "general",
+  "type": "task",
+  "priority": "high",
+  "created": "2026-12-19",
+  "started": "2026-12-19",
+  "assignees": [
+    "agent:codex"
+  ],
+  "closed": "2026-12-19",
+  "result": "Boot the Android 17 platform servicemanager and verify Binder service discovery under enforcing SELinux",
+  "evidence": [
+    "120 tests passed. ARM QEMU SD with enforcing SELinux, foreground cpuset, platform manager ready, three remote NDK pings, Sensors V3 vendor-domain registration and STK8312 enumeration. Removing the VINTF fragment produced service exit 1 and client exit 40."
+  ]
+}
