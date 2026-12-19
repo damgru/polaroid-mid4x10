@@ -1,0 +1,19 @@
+{
+  "tadu": 2,
+  "id": "t-be11b9a8-429e-4ff3-8401-51782a251181",
+  "title": "Verify the alternate stock libpac extent with a different debuglink",
+  "state": "done",
+  "category": "general",
+  "type": "task",
+  "priority": "high",
+  "created": "2026-12-19",
+  "started": "2026-12-19",
+  "assignees": [
+    "agent:codex"
+  ],
+  "closed": "2026-12-19",
+  "result": "Verify the alternate stock libpac extent with a different debuglink",
+  "evidence": [
+    "Compared all shared clean bytes of alternate libpac and libmdnssd extents and kept original ELF debug metadata. GNU and LLVM readelf parsed candidates, two full outputs matched, 77 tests passed."
+  ]
+}

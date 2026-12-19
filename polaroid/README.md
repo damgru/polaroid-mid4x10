@@ -257,10 +257,48 @@ including 212 in free space. Eight files are affected. GmsCore still has
 one bad ZIP entry (classes.dex) out of 4368. The others are Music2,
 Velvet, libwebviewchromium.so, libmdnssd.so, libpac.so,
 libstagefright_soft_aacenc.so and the en-US rescoring model.
-Potential library duplicates differed outside the damaged sectors and
-were excluded. Neither a clean filesystem check nor an absence of
-markers guarantees file integrity. A verified full restore source and
-a consistent userdata backup are still required before destructive work.
+
+### Optional stock ELF reconstruction
+
+Keep the previous copy. Adding `--libraries` to the resource and DEX
+command above creates a new experimental copy with three library repairs.
+Use the unchanged original image and another new private output directory.
+This option has no effect on the tablet.
+
+| Library | Primary block | Free-space block | Evidence for the four replacement sectors |
+| --- | ---: | ---: | --- |
+| libmdnssd | 111698 | 267035 | Matching code and surviving constants. Section metadata differs because the alternate has no debug link. |
+| libpac | 112293 | 267760 | Identical comparable bytes apart from the debug link CRC outside both loadable segments. The alternate has 12 bad sectors elsewhere, all excluded. |
+| libstagefright_soft_aacenc | 116720 | 271508 | Matching relocations and an independently derived GOT. Other differences are debug metadata and compiler timestamps. |
+
+The tool verifies the file extents, unallocated donor blocks, donor
+hashes, damaged ranges and reconstructed file hashes. It compares all
+remaining data after accounting for the listed differences. It keeps
+stock metadata and timestamps. These hashes identify repeatable results
+on this tablet. No independent factory checksums were available.
+
+The AAC library has 88 global-data relocations, three reserved words
+and 493 jump slots. The intact metadata predicts the whole table,
+including the 2048 damaged bytes. With the GOT masked in each of the
+other 18 software codecs, the same method reproduced all 16 compatible
+tables exactly and rejected the two other layouts. To repeat that test
+and the library comparisons, set STOCK_SYSTEM to the original private
+image before any library repair.
+
+```sh
+STOCK_SYSTEM=/private/candidate.img python3 -B -m unittest discover -s polaroid -p test_stock_elf.py
+```
+
+Two runs with all options produced identical 2 GiB files. GNU readelf
+and LLVM readelf parsed all three restored libraries. They have not been
+run. Of 132 APK and JAR archives under app, priv-app and framework,
+129 passed ZIP integrity checks. GmsCore, Music2 and Velvet failed.
+
+**Do not flash this copy.** It still has 244 markers, including 32 in
+seven allocated blocks across the three APKs, libwebviewchromium.so
+and the en-US rescoring model. The remaining 212 are in free space.
+A verified restore source and a consistent userdata backup are still
+required before destructive work.
 
 ## External storage boot experiment
 

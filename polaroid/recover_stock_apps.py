@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Recover verified stock apps and entries into a separate private, incomplete system copy."""
+"""Recover stock apps, entries and optional library candidates into a separate private, incomplete system copy."""
 import argparse
 import base64
 import hashlib
@@ -12,6 +12,7 @@ import struct
 import subprocess
 import zipfile
 
+import stock_elf
 from audit_system import MARKER, SECTOR, SYSTEM_BYTES, scan
 from check_stock import require
 
@@ -163,7 +164,15 @@ def verify_apk(apk, path, signer):
                     "--max-sdk-version", "22", path], capture_output=True, check=True)
 
 
-def recover(image, directory, signer, gms_capture=None, resources=False):
+def check_mirror(copy, stream, mirror, length):
+    blocks = (length + BLOCK - 1) // BLOCK
+    bitmap = debugfs(copy, f"testb {mirror} {blocks}").splitlines()
+    require(bitmap == [f"Block {i} not in use".encode()
+                       for i in range(mirror, mirror + blocks)], "unexpected mirror extent")
+    stream.seek(mirror * BLOCK)
+
+
+def recover(image, directory, signer, gms_capture=None, resources=False, libraries=False):
     require(image.is_file() and image.stat().st_size == SYSTEM_BYTES, "expected 2 GiB file")
     require(not directory.resolve().is_relative_to(Path(__file__).resolve().parents[1]),
             "choose a private location outside the repository")
@@ -180,11 +189,7 @@ def recover(image, directory, signer, gms_capture=None, resources=False):
             stream.seek(start * BLOCK)
             primary = stream.read(length)
             require(debugfs(copy, "cat " + name) == primary, "file extent mismatch")
-            blocks = (length + BLOCK - 1) // BLOCK
-            bitmap = debugfs(copy, f"testb {mirror} {blocks}").splitlines()
-            require(bitmap == [f"Block {i} not in use".encode()
-                               for i in range(mirror, mirror + blocks)], "unexpected mirror extent")
-            stream.seek(mirror * BLOCK)
+            check_mirror(copy, stream, mirror, length)
             apk, offsets = merge(primary, stream.read(length), count, digest)
             verify_apk(apk, directory / Path(name).name, signer)
             patches.extend((start * BLOCK + pos, apk[pos:pos + SECTOR]) for pos in offsets)
@@ -212,6 +217,16 @@ def recover(image, directory, signer, gms_capture=None, resources=False):
                 regions.extend((pos, TABLE_BYTES) for pos in GMS_RESOURCES)
             patches.extend((GMS_START + pos, restored[pos:pos + SECTOR])
                            for start, size in regions for pos in range(start, start + size, SECTOR))
+        if libraries:
+            for spec in stock_elf.LIBRARIES:
+                start = spec.block * BLOCK
+                stream.seek(start)
+                primary = stream.read(spec.length)
+                require(debugfs(copy, "cat " + spec.path) == primary, "library extent mismatch")
+                check_mirror(copy, stream, spec.mirror, spec.mirror_length)
+                candidate = stock_elf.restore(spec, primary, stream.read(spec.mirror_length))
+                patches.extend((start + pos, candidate[pos:pos + SECTOR])
+                               for pos in range(spec.gap, spec.gap + stock_elf.GAP_BYTES, SECTOR))
     # No writes to the original. Apply only after all checks.
     with copy.open("r+b") as output:
         for pos, data in patches:
@@ -228,6 +243,11 @@ def recover(image, directory, signer, gms_capture=None, resources=False):
         if gms_capture is not None:
             print("Recovered GmsCore classes3.dex.")
         print("GmsCore APK remains damaged.")
+    if libraries:
+        for spec in stock_elf.LIBRARIES:
+            require(hashlib.sha256(debugfs(copy, "cat " + spec.path)).hexdigest() == spec.result_digest,
+                    "library readback failed")
+        print("Three library candidates reconstructed without a trusted original checksum.")
     for name, *_, digest in APPS:
         require(hashlib.sha256(debugfs(copy, "cat " + name)).hexdigest() == digest,
                 "ext4 readback failed")
@@ -257,10 +277,11 @@ def main():
     parser.add_argument("apksigner_jar", type=Path)
     parser.add_argument("--gms-capture", type=Path, help="optional complementary stock GmsCore copy")
     parser.add_argument("--resources", action="store_true", help="repair LatinIME and GmsCore resource tables")
+    parser.add_argument("--libraries", action="store_true", help="reconstruct three provisional ELF candidates")
     args = parser.parse_args()
     os.umask(0o077)
     try:
-        recover(args.image, args.new_directory, args.apksigner_jar, args.gms_capture, args.resources)
+        recover(args.image, args.new_directory, args.apksigner_jar, args.gms_capture, args.resources, args.libraries)
     except (OSError, ValueError, subprocess.SubprocessError, zipfile.BadZipFile) as exc:
         parser.error(str(exc))
 
