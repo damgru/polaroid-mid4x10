@@ -157,8 +157,7 @@ python3 -B polaroid/audit_system.py /private/candidate.img \
 
 The original candidate has 308 marked sectors across 75 filesystem
 blocks. The ext4 bitmap identifies 53 of those blocks as free. The other
-22 contain 96 marked sectors across 11 files. Separate reads of the
-same offsets did not resolve them. A search for matching data at
+22 contain 96 marked sectors across 11 files. Other partition captures did not resolve them. A search for matching data at
 **different** offsets identified two redundant APK extents in free space.
 
 Use the original, unchanged 2 GiB candidate, a new private directory
@@ -191,8 +190,35 @@ after correcting the resize inode (7) with e2fsck. Only blocks 0 and
 51 changed in that experiment. The script leaves filesystem metadata
 unchanged.
 
-**Do not flash system.incomplete.** There are still 272 marked sectors,
-including 60 in 14 allocated blocks. Nine files remain affected:
+### Complementary GmsCore capture
+
+The two-app recovery leaves 272 marked sectors, including 60 in 14
+allocated blocks. An earlier isolated GmsCore read contained valid data
+for four sectors starting at APK sector 21612. Use the same command with
+an additional `--gms-capture /private/gms3.img` and a fresh destination.
+The capture must be the stock APK, optionally padded to a sector boundary.
+The tool rejects mismatched unmarked sectors. It checks the fragment
+digest, ZIP CRC, reconstructed classes3.dex digest, DEX header and APK
+manifest entry before applying the four sectors. This only repairs that
+DEX entry. The APK still fails a full integrity check.
+
+The optional ARM helper in `ram/stock_cache.c` surveys only the 14
+originally affected pages of the nine remaining system files. It checks
+file lengths and uses mincore without reading file contents by default.
+Each flag follows the file/page order in the source. R means resident,
+a dash means absent and E means unavailable. A separate build with
+COPY_RESIDENT emits P and 4096 private bytes for each resident page.
+Keep the capture outside the checkout. Eviction after mincore could
+still cause I/O, and opening files may require metadata access.
+
+On stock Android 5.1.1 the helper ran from a temporary /dev tmpfs directory.
+Eight resident pages still contained markers in all 36 affected sectors
+they covered. The six other pages were skipped. No page was used for
+repair. The temporary directory was removed and the ADB shell returned
+to UID 2000. Avoid repeating block scans on the failing device.
+
+**Do not flash system.incomplete.** With the complementary capture there
+are 268 marked sectors including 56 in 13 allocated blocks. Nine files remain affected:
 GmsCore, LatinIME, Music2, Velvet, libwebviewchromium.so, libmdnssd.so,
 libpac.so, libstagefright_soft_aacenc.so and the en-US rescoring model.
 Potential library duplicates differed outside the damaged sectors and

@@ -1,0 +1,19 @@
+{
+  "tadu": 2,
+  "id": "t-89ca092b-91d1-4eca-8edd-67ed0e1b95a4",
+  "title": "Check cached Polaroid system pages against missing backup sectors",
+  "state": "done",
+  "category": "general",
+  "type": "task",
+  "priority": "high",
+  "created": "2026-12-19",
+  "started": "2026-12-19",
+  "assignees": [
+    "agent:codex"
+  ],
+  "closed": "2026-12-19",
+  "result": "Check cached Polaroid system pages against missing backup sectors",
+  "evidence": [
+    "Stock mincore survey returned eight resident pages. All 36 marked sectors in them remained damaged. Earlier independent GmsCore read restored four sectors in a private copy with CRC and DEX checks, leaving 56 affected allocated sectors. Android boot completed and ADB UID 2000 restored."
+  ]
+}

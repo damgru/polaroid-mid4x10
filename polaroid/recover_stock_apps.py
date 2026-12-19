@@ -1,6 +1,7 @@
 #!/usr/bin/env python3
 """Recover two verified stock APKs into a separate private, incomplete system copy."""
 import argparse
+import base64
 import hashlib
 import io
 import os
@@ -59,7 +60,42 @@ def merge(primary, duplicate, expected, digest):
     return bytes(result), changed
 
 
-def recover(image, directory, signer):
+GMS_NAME = "/app/GmsCore/GmsCore.apk"
+GMS_START = 17833 * BLOCK
+GMS_LENGTH = 49520564
+GMS_OFFSET = 21612 * SECTOR
+GMS_SIZE = 4 * SECTOR
+DEX_DIGEST = "d4e68b808270f9d14fe420d4b8489261ee858338af16c3d4d2e02929235b84ec"
+
+
+def gms_fragment(primary, donor):
+    """Only restore the four sectors backed by a complete, verified classes3.dex."""
+    require(len(primary) == len(donor) == GMS_LENGTH, "unexpected GmsCore length")
+    end = GMS_OFFSET + GMS_SIZE
+    for pos in range(0, GMS_LENGTH, SECTOR):
+        old = primary[pos:pos + SECTOR]
+        other = donor[pos:pos + SECTOR]
+        if GMS_OFFSET <= pos < end:
+            require(old.startswith(MARKER) and not other.startswith(MARKER), "unexpected DEX damage")
+        elif not old.startswith(MARKER) and not other.startswith(MARKER):
+            require(old == other, "unmarked GmsCore data differs")
+    patch = donor[GMS_OFFSET:end]
+    require(hashlib.sha256(patch).hexdigest() ==
+            "534eb4935356f428ed9116faf96cc432c3f089484284825dafe304922ad712c1",
+            "different GmsCore fragment")
+    restored = primary[:GMS_OFFSET] + patch + primary[end:]
+    with zipfile.ZipFile(io.BytesIO(restored)) as archive:
+        dex = archive.read("classes3.dex")  # also checks CRC
+        manifest = archive.read("META-INF/MANIFEST.MF").replace(b"\r\n", b"\n")
+    require(hashlib.sha256(dex).hexdigest() == DEX_DIGEST, "unexpected classes3.dex")
+    expected = b"Name: classes3.dex\nSHA1-Digest: " + base64.b64encode(hashlib.sha1(dex).digest())
+    require(expected in manifest.split(b"\n\n"), "DEX manifest mismatch")
+    require(dex[:8] == b"dex\n035\0" and hashlib.sha1(dex[32:]).digest() == dex[12:32],
+            "DEX header mismatch")
+    return restored
+
+
+def recover(image, directory, signer, gms_capture=None):
     require(image.is_file() and image.stat().st_size == SYSTEM_BYTES, "expected 2 GiB file")
     require(not directory.resolve().is_relative_to(Path(__file__).resolve().parents[1]),
             "choose a private location outside the repository")
@@ -90,6 +126,16 @@ def recover(image, directory, signer):
             subprocess.run(["java", "-jar", signer, "verify", "--min-sdk-version", "22",
                             "--max-sdk-version", "22", path], capture_output=True, check=True)
             patches.extend((start * BLOCK + pos, apk[pos:pos + SECTOR]) for pos in offsets)
+        if gms_capture is not None:
+            require(gms_capture.is_file() and gms_capture.stat().st_size in
+                    (GMS_LENGTH, (GMS_LENGTH + SECTOR - 1) // SECTOR * SECTOR),
+                    "expected an isolated GmsCore capture")
+            stream.seek(GMS_START)
+            primary = stream.read(GMS_LENGTH)
+            require(debugfs(copy, "cat " + GMS_NAME) == primary, "GmsCore extent mismatch")
+            restored = gms_fragment(primary, gms_capture.read_bytes()[:GMS_LENGTH])
+            patches.extend((GMS_START + pos, restored[pos:pos + SECTOR])
+                           for pos in range(GMS_OFFSET, GMS_OFFSET + GMS_SIZE, SECTOR))
     # No writes to the original. Apply only after both APKs pass all checks.
     with copy.open("r+b") as output:
         for pos, data in patches:
@@ -98,6 +144,9 @@ def recover(image, directory, signer):
         output.seek(0)
         _, after = scan(output)
     require(after == before - {pos // SECTOR for pos, _ in patches}, "marker audit failed")
+    if gms_capture is not None:
+        require(debugfs(copy, "cat " + GMS_NAME) == restored, "GmsCore readback failed")
+        print("Recovered classes3.dex only. GmsCore APK remains damaged.")
     for name, *_, digest in APPS:
         require(hashlib.sha256(debugfs(copy, "cat " + name)).hexdigest() == digest,
                 "ext4 readback failed")
@@ -125,10 +174,11 @@ def main():
     parser.add_argument("image", type=Path)
     parser.add_argument("new_directory", type=Path)
     parser.add_argument("apksigner_jar", type=Path)
+    parser.add_argument("--gms-capture", type=Path, help="optional complementary stock GmsCore copy")
     args = parser.parse_args()
     os.umask(0o077)
     try:
-        recover(args.image, args.new_directory, args.apksigner_jar)
+        recover(args.image, args.new_directory, args.apksigner_jar, args.gms_capture)
     except (OSError, ValueError, subprocess.SubprocessError, zipfile.BadZipFile) as exc:
         parser.error(str(exc))
 
