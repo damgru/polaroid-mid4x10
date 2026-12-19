@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Recover two verified stock APKs into a separate private, incomplete system copy."""
+"""Recover verified stock apps and entries into a separate private, incomplete system copy."""
 import argparse
 import base64
 import hashlib
@@ -8,6 +8,7 @@ import os
 import re
 from pathlib import Path
 import shutil
+import struct
 import subprocess
 import zipfile
 
@@ -95,7 +96,74 @@ def gms_fragment(primary, donor):
     return restored
 
 
-def recover(image, directory, signer, gms_capture=None):
+LATIN_NAME = "/app/LatinIME/LatinIME.apk"
+LATIN_START = 39262 * BLOCK
+LATIN_LENGTH = 17547747
+LATIN_OFFSET = 15562752
+LATIN_DIGEST = "59e3e3467cf533906414c1181938147cb9add18ecbecec8aea0afbe5b40b55f7"
+GMS_RESOURCES = (40400896, 40798208)
+TABLE_BYTES = 4 * SECTOR
+
+
+def damaged_table(data, pos):
+    require(all(data[i:i + len(MARKER)] == MARKER
+                for i in range(pos, pos + TABLE_BYTES, SECTOR)), "unexpected resource damage")
+
+
+def latin_resources(data):
+    """The gap spans 128 consecutive simple string references, four bytes into each entry."""
+    require(len(data) == LATIN_LENGTH, "unexpected LatinIME length")
+    damaged_table(data, LATIN_OFFSET)
+    result = bytearray(data)
+    for i in range(TABLE_BYTES // 16):
+        struct.pack_into("<4I", result, LATIN_OFFSET + 16 * i,
+                         1063 + i, 0x03000008, 0xb27e + i, 8)
+    require(hashlib.sha256(result).hexdigest() == LATIN_DIGEST, "unexpected LatinIME APK")
+    return bytes(result)
+
+
+def gms_resources(data):
+    """Rebuild two sections of the uncompressed resources.arsc for this release only."""
+    require(len(data) == GMS_LENGTH, "unexpected GmsCore length")
+    ca, nb = GMS_RESOURCES
+    for pos in GMS_RESOURCES:
+        damaged_table(data, pos)
+    result = bytearray(data)
+    # This Catalan variant has only one entry at index 3239, outside the hole.
+    result[ca:ca + TABLE_BYTES] = b"\xff" * TABLE_BYTES
+    # The Norwegian and Polish chunks share the index layout and entry keys.
+    # Recover the last 404 offsets and the first 27 simple entries. Retain the
+    # Norwegian string IDs except for four damaged references in the global pool.
+    donor = 42156824 + 2845 * 4
+    result[nb:nb + TABLE_BYTES] = data[donor:donor + TABLE_BYTES]
+    corrections = {12: 17114, 13: 10859, 21: 23697, 22: 23757}
+    for i in range(27):
+        pos = nb + 404 * 4 + 16 * i + 12
+        if i in corrections:
+            struct.pack_into("<I", result, pos, corrections[i])
+        else:
+            result[pos:pos + 4] = data[pos:pos + 4]
+    with zipfile.ZipFile(io.BytesIO(result)) as archive:
+        table = archive.read("resources.arsc")
+        manifest = archive.read("META-INF/MANIFEST.MF").replace(b"\r\n", b"\n")
+    require(hashlib.sha256(table).hexdigest() ==
+            "ebde78d7279c7872f661305aafb1442ce44e0411c49961aef437190d2510209f",
+            "different GmsCore resource table")
+    expected = b"Name: resources.arsc\nSHA1-Digest: " + base64.b64encode(hashlib.sha1(table).digest())
+    require(expected in manifest.split(b"\n\n"), "resource manifest mismatch")
+    return bytes(result)
+
+
+def verify_apk(apk, path, signer):
+    with zipfile.ZipFile(io.BytesIO(apk)) as archive:
+        require(archive.testzip() is None, "ZIP check failed")
+    with path.open("xb") as target:
+        target.write(apk)
+    subprocess.run(["java", "-jar", signer, "verify", "--min-sdk-version", "22",
+                    "--max-sdk-version", "22", path], capture_output=True, check=True)
+
+
+def recover(image, directory, signer, gms_capture=None, resources=False):
     require(image.is_file() and image.stat().st_size == SYSTEM_BYTES, "expected 2 GiB file")
     require(not directory.resolve().is_relative_to(Path(__file__).resolve().parents[1]),
             "choose a private location outside the repository")
@@ -118,25 +186,33 @@ def recover(image, directory, signer, gms_capture=None):
                                for i in range(mirror, mirror + blocks)], "unexpected mirror extent")
             stream.seek(mirror * BLOCK)
             apk, offsets = merge(primary, stream.read(length), count, digest)
-            with zipfile.ZipFile(io.BytesIO(apk)) as archive:
-                require(archive.testzip() is None, "ZIP check failed")
-            path = directory / Path(name).name
-            with path.open("xb") as target:
-                target.write(apk)
-            subprocess.run(["java", "-jar", signer, "verify", "--min-sdk-version", "22",
-                            "--max-sdk-version", "22", path], capture_output=True, check=True)
+            verify_apk(apk, directory / Path(name).name, signer)
             patches.extend((start * BLOCK + pos, apk[pos:pos + SECTOR]) for pos in offsets)
-        if gms_capture is not None:
-            require(gms_capture.is_file() and gms_capture.stat().st_size in
-                    (GMS_LENGTH, (GMS_LENGTH + SECTOR - 1) // SECTOR * SECTOR),
-                    "expected an isolated GmsCore capture")
+        if resources:
+            stream.seek(LATIN_START)
+            primary = stream.read(LATIN_LENGTH)
+            require(debugfs(copy, "cat " + LATIN_NAME) == primary, "LatinIME extent mismatch")
+            latin = latin_resources(primary)
+            verify_apk(latin, directory / Path(LATIN_NAME).name, signer)
+            patches.extend((LATIN_START + pos, latin[pos:pos + SECTOR])
+                           for pos in range(LATIN_OFFSET, LATIN_OFFSET + TABLE_BYTES, SECTOR))
+        if gms_capture is not None or resources:
             stream.seek(GMS_START)
-            primary = stream.read(GMS_LENGTH)
-            require(debugfs(copy, "cat " + GMS_NAME) == primary, "GmsCore extent mismatch")
-            restored = gms_fragment(primary, gms_capture.read_bytes()[:GMS_LENGTH])
+            restored = stream.read(GMS_LENGTH)
+            require(debugfs(copy, "cat " + GMS_NAME) == restored, "GmsCore extent mismatch")
+            regions = []
+            if gms_capture is not None:
+                require(gms_capture.is_file() and gms_capture.stat().st_size in
+                        (GMS_LENGTH, (GMS_LENGTH + SECTOR - 1) // SECTOR * SECTOR),
+                        "expected an isolated GmsCore capture")
+                restored = gms_fragment(restored, gms_capture.read_bytes()[:GMS_LENGTH])
+                regions.append((GMS_OFFSET, GMS_SIZE))
+            if resources:
+                restored = gms_resources(restored)
+                regions.extend((pos, TABLE_BYTES) for pos in GMS_RESOURCES)
             patches.extend((GMS_START + pos, restored[pos:pos + SECTOR])
-                           for pos in range(GMS_OFFSET, GMS_OFFSET + GMS_SIZE, SECTOR))
-    # No writes to the original. Apply only after both APKs pass all checks.
+                           for start, size in regions for pos in range(start, start + size, SECTOR))
+    # No writes to the original. Apply only after all checks.
     with copy.open("r+b") as output:
         for pos, data in patches:
             output.seek(pos)
@@ -144,9 +220,14 @@ def recover(image, directory, signer, gms_capture=None):
         output.seek(0)
         _, after = scan(output)
     require(after == before - {pos // SECTOR for pos, _ in patches}, "marker audit failed")
-    if gms_capture is not None:
+    if resources:
+        require(debugfs(copy, "cat " + LATIN_NAME) == latin, "LatinIME readback failed")
+        print("Recovered LatinIME and GmsCore resources.arsc.")
+    if gms_capture is not None or resources:
         require(debugfs(copy, "cat " + GMS_NAME) == restored, "GmsCore readback failed")
-        print("Recovered classes3.dex only. GmsCore APK remains damaged.")
+        if gms_capture is not None:
+            print("Recovered GmsCore classes3.dex.")
+        print("GmsCore APK remains damaged.")
     for name, *_, digest in APPS:
         require(hashlib.sha256(debugfs(copy, "cat " + name)).hexdigest() == digest,
                 "ext4 readback failed")
@@ -175,10 +256,11 @@ def main():
     parser.add_argument("new_directory", type=Path)
     parser.add_argument("apksigner_jar", type=Path)
     parser.add_argument("--gms-capture", type=Path, help="optional complementary stock GmsCore copy")
+    parser.add_argument("--resources", action="store_true", help="repair LatinIME and GmsCore resource tables")
     args = parser.parse_args()
     os.umask(0o077)
     try:
-        recover(args.image, args.new_directory, args.apksigner_jar, args.gms_capture)
+        recover(args.image, args.new_directory, args.apksigner_jar, args.gms_capture, args.resources)
     except (OSError, ValueError, subprocess.SubprocessError, zipfile.BadZipFile) as exc:
         parser.error(str(exc))
 

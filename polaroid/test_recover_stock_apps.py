@@ -69,3 +69,50 @@ class RecoveryTests(unittest.TestCase):
         self.assertTrue(result[:GMS_OFFSET] == primary[:GMS_OFFSET] and result[end:] == primary[end:])
         self.assertTrue(result[GMS_OFFSET:end] == donor[GMS_OFFSET:end])
         self.assertEqual(primary.count(b"!RR!") - result.count(b"!RR!"), 4)
+
+
+class ResourceRecoveryTests(unittest.TestCase):
+    def test_require_every_sector_marker(self):
+        from recover_stock_apps import damaged_table, TABLE_BYTES
+        damaged = (b"!RR!" + bytes(508)) * 4
+        damaged_table(damaged, 0)
+        for pos in range(0, TABLE_BYTES, 512):
+            with self.subTest(pos=pos), self.assertRaisesRegex(ValueError, "resource damage"):
+                damaged_table(damaged[:pos] + bytes(512) + damaged[pos + 512:], 0)
+
+    def test_reject_different_versions(self):
+        from recover_stock_apps import gms_resources, latin_resources
+        for repair in (gms_resources, latin_resources):
+            with self.assertRaisesRegex(ValueError, "length"):
+                repair(b"short")
+
+    @unittest.skipUnless(os.getenv("LATIN_PRIMARY"), "private stock keyboard APK")
+    def test_verified_keyboard_and_unrelated_damage(self):
+        from recover_stock_apps import LATIN_OFFSET, TABLE_BYTES, latin_resources
+        data = Path(os.environ["LATIN_PRIMARY"]).read_bytes()
+        restored = latin_resources(data)
+        end = LATIN_OFFSET + TABLE_BYTES
+        self.assertTrue(restored[:LATIN_OFFSET] == data[:LATIN_OFFSET] and restored[end:] == data[end:])
+        self.assertNotIn(b"!RR!", restored)
+        with self.assertRaisesRegex(ValueError, "unexpected LatinIME APK"):
+            latin_resources(b"?" + data[1:])
+        with self.assertRaisesRegex(ValueError, "resource damage"):
+            latin_resources(restored)
+
+    @unittest.skipUnless(os.getenv("GMS_PRIMARY"), "private stock GmsCore APK")
+    def test_repair_only_resources_and_reject_bad_reference(self):
+        import zipfile
+        from recover_stock_apps import GMS_RESOURCES, TABLE_BYTES, gms_resources
+        data = Path(os.environ["GMS_PRIMARY"]).read_bytes()
+        restored = gms_resources(data)
+        ca, nb = GMS_RESOURCES
+        self.assertTrue(data[:ca] == restored[:ca])
+        self.assertTrue(data[ca + TABLE_BYTES:nb] == restored[ca + TABLE_BYTES:nb])
+        self.assertTrue(data[nb + TABLE_BYTES:] == restored[nb + TABLE_BYTES:])
+        self.assertEqual(data.count(b"!RR!") - restored.count(b"!RR!"), 8)
+        damaged = bytearray(data)
+        damaged[nb + 404 * 4 + 12] ^= 1
+        with self.assertRaises(zipfile.BadZipFile):
+            gms_resources(damaged)
+        with self.assertRaisesRegex(ValueError, "resource damage"):
+            gms_resources(restored)

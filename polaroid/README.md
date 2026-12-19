@@ -217,10 +217,46 @@ they covered. The six other pages were skipped. No page was used for
 repair. The temporary directory was removed and the ADB shell returned
 to UID 2000. Avoid repeating block scans on the failing device.
 
-**Do not flash system.incomplete.** With the complementary capture there
-are 268 marked sectors including 56 in 13 allocated blocks. Nine files remain affected:
-GmsCore, LatinIME, Music2, Velvet, libwebviewchromium.so, libmdnssd.so,
-libpac.so, libstagefright_soft_aacenc.so and the en-US rescoring model.
+### Reconstructing the stock resource tables
+
+Use the original candidate with a fresh private destination. The optional
+`--resources` repair runs independently of the DEX capture. Leave out
+`--gms-capture` if that file is unavailable. The original two-app
+operation and the DEX-only option still work without `--resources`.
+
+```sh
+python3 -B polaroid/recover_stock_apps.py /private/candidate.img \
+    /private/new-recovery "$AOSP/prebuilts/sdk/tools/linux/lib/apksigner.jar" \
+    --resources --gms-capture /private/gms3.img
+```
+
+This applies only to the exact stock files checked by the tool.
+
+* LatinIME has four marked sectors in a run of consecutive string
+  references. Reconstructing the 128 records across that gap restored
+  the APK. ZIP CRC, the full file digest and API 22 v1 signature passed.
+  Runs with and without the separate DEX capture produced the same APK.
+* In GmsCore, the affected range of the Catalan index holds absent
+  entries. The Norwegian table shares its index and keys with the Polish
+  table. The repair preserves 23 surviving Norwegian string IDs and
+  corrects four references using the global pool. The entire reconstructed
+  resources.arsc passed CRC, SHA-256 and the APK manifest digest check.
+  This checks one entry and does not authenticate the damaged APK.
+  Android 17 aapt2 parsed both restored resource tables.
+
+| Recovery options | Marked sectors in allocated blocks | Affected allocated blocks |
+| --- | ---: | ---: |
+| Original image | 96 | 22 |
+| Two apps | 60 | 14 |
+| Two apps and DEX capture | 56 | 13 |
+| Two apps and resource tables | 48 | 11 |
+| Two apps, DEX capture and resource tables | 44 | 10 |
+
+**Do not flash system.incomplete.** With both options, 256 markers remain,
+including 212 in free space. Eight files are affected. GmsCore still has
+one bad ZIP entry (classes.dex) out of 4368. The others are Music2,
+Velvet, libwebviewchromium.so, libmdnssd.so, libpac.so,
+libstagefright_soft_aacenc.so and the en-US rescoring model.
 Potential library duplicates differed outside the damaged sectors and
 were excluded. Neither a clean filesystem check nor an absence of
 markers guarantees file integrity. A verified full restore source and

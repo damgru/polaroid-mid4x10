@@ -1,0 +1,19 @@
+{
+  "tadu": 2,
+  "id": "t-5861db71-acd8-4180-984a-753a22b78970",
+  "title": "Reconstruct stock LatinIME and GmsCore resource tables offline",
+  "state": "done",
+  "category": "general",
+  "type": "task",
+  "priority": "high",
+  "created": "2026-12-19",
+  "started": "2026-12-19",
+  "assignees": [
+    "agent:codex"
+  ],
+  "closed": "2026-12-19",
+  "result": "Reconstruct stock LatinIME and GmsCore resource tables offline",
+  "evidence": [
+    "Verified LatinIME API 22 signature, both resource tables via aapt2, APK manifest digest and ext4 readback. Combined recovery leaves 44 allocated marked sectors across 8 files. 73 tests passed."
+  ]
+}
