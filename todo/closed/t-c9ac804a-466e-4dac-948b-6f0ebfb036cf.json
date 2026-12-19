@@ -1,0 +1,19 @@
+{
+  "tadu": 2,
+  "id": "t-c9ac804a-466e-4dac-948b-6f0ebfb036cf",
+  "title": "Capture and verify a private logical userdata backup without raw eMMC reads",
+  "state": "done",
+  "category": "general",
+  "type": "task",
+  "priority": "high",
+  "created": "2026-12-19",
+  "started": "2026-12-19",
+  "assignees": [
+    "agent:codex"
+  ],
+  "closed": "2026-12-19",
+  "result": "Capture and verify a private logical userdata backup without raw eMMC reads",
+  "evidence": [
+    "Two equal streams with stable inventories excluding dalvik-cache. Verified private PAX pair, 40 SQLite integrity checks, four APK ZIPs and seven prior media hashes. 153 tests passed, ADB returned to ordinary shell. Live backup only."
+  ]
+}

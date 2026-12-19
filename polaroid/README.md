@@ -477,8 +477,46 @@ and guest reboot passed. A comparison with the second reconstruction
 confirmed the original input remained unchanged. This tests partition
 placement and selected Android 5.1.1 libraries. It does not exercise the
 Rockchip loader, boot the factory OS or establish a safe hardware restore.
-A consistent userdata backup and verified recovery route are still missing.
+The logical userdata checks below are separate. A verified hardware recovery route is still missing.
 Do not flash the rehearsal disk or the provisional system copy.
+
+### Private logical userdata backup
+
+Two file-level passes over live /data produced identical byte streams.
+Each pass had matching metadata inventories before, during and after the
+copy, including inode numbers, ownership, permissions, modification and
+change times, link targets and extended attributes. No raw eMMC reads
+were requested. The second pass added no sectors to the userdata read
+counter. ADB was returned to the ordinary shell identity. The Android 17
+static toybox build failed during startup on Linux 3.10 due to missing
+MADV_WIPEONFORK. The successful reader used a static ARM musl build in
+temporary RAM storage. Keep all captures and local tooling private.
+
+The private PAX pair omits regenerable dalvik-cache and one runtime
+socket. It preserves 384 regular files, 352 directories and 97 symlinks.
+SELinux labels and other extended attributes use both SCHILY and
+LIBARCHIVE headers. GNU tar may warn about the extra LIBARCHIVE and
+hdrcharset keys. Listing an archive does not prove metadata restoration.
+
+Run this check only on the trusted private pair and the earlier shared
+media checksum list. It requires Python 3.11 or newer. It checks matching
+archives and the recorded inventory, rejects aligned read-error markers,
+compares both encodings of the attributes and checks all seven media
+hashes. It never follows archive symlinks. SQLite gets private temporary
+copies with their matching WAL or rollback journals and regenerates
+shared memory. All 40 integrity checks passed. Android collation names
+are registered with callbacks that fail if an actual comparison is
+needed. The four APK checks cover ZIP integrity only.
+
+~~~sh
+python3 -B polaroid/check_userdata.py "$CAPTURES/logical/userdata-a.tar" \
+    "$CAPTURES/logical/userdata-b.tar" "$CAPTURES/MEDIA.SHA256"
+~~~
+
+The copies are on one host. This is a repeatable live logical backup,
+without an atomic filesystem snapshot or a proven restore on the tablet.
+Do not erase userdata. Rehearse restoring ownership, labels, links and
+file contents to isolated ext4 before assessing any hardware restore.
 
 ## External storage boot experiment
 
