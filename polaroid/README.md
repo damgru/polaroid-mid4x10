@@ -153,10 +153,49 @@ python3 -B polaroid/audit_system.py /private/candidate.img \
   /private/system.img /private/mmcblk0p11.partial
 ```
 
-The current candidate has 308 marked sectors across 75 filesystem blocks
-with no unmarked corresponding sector in the other copies. An offline
-debugfs check mapped affected blocks to 11 system files, including WebView
-and the on-screen keyboard. Other blocks could not be mapped to files.
-Neither matching lengths nor zero marker counts establish correctness.
-Preserve separate originals and verify integrity and board compatibility
-of any replacement firmware before considering restoration.
+### Recovering two stock apps on the host
+
+The original candidate has 308 marked sectors across 75 filesystem
+blocks. The ext4 bitmap identifies 53 of those blocks as free. The other
+22 contain 96 marked sectors across 11 files. Separate reads of the
+same offsets did not resolve them. A search for matching data at
+**different** offsets identified two redundant APK extents in free space.
+
+Use the original, unchanged 2 GiB candidate, a new private directory
+outside this checkout, e2fsprogs, Java and the local AOSP apksigner.
+Allow over 2 GiB for one attempt. The command performs no device I/O.
+
+```sh
+python3 -B polaroid/recover_stock_apps.py /private/candidate.img \
+    /private/new-recovery "$AOSP/prebuilts/sdk/tools/linux/lib/apksigner.jar"
+```
+
+The script verifies the two file extents, checks the duplicate blocks
+against the free-space bitmap and rejects any inconsistent unmarked
+sectors. Only damaged sectors get replaced. Each resulting APK must
+match the previously recovered SHA-256, pass ZIP CRC checks and verify
+with apksigner for API 22. These signatures check internal consistency.
+They do not establish the provenance of an entire ROM. The tool reads
+both files back through ext4 and compares the full copy against the
+source plus the expected changes. Keep all output private, including
+any partial output left after a failed check.
+
+| Stock app | First block | Duplicate block | Recovered sectors |
+| --- | ---: | ---: | ---: |
+| FotaUpdateReboot | 13354 | 177401 | 8 |
+| Gmail2 | 14761 | 178808 | 28 |
+
+Two runs produced byte-identical copies. Both apps passed APK v1
+signature verification. A separate disposable copy passed e2fsck -fn
+after correcting the resize inode (7) with e2fsck. Only blocks 0 and
+51 changed in that experiment. The script leaves filesystem metadata
+unchanged.
+
+**Do not flash system.incomplete.** There are still 272 marked sectors,
+including 60 in 14 allocated blocks. Nine files remain affected:
+GmsCore, LatinIME, Music2, Velvet, libwebviewchromium.so, libmdnssd.so,
+libpac.so, libstagefright_soft_aacenc.so and the en-US rescoring model.
+Potential library duplicates differed outside the damaged sectors and
+were excluded. Neither a clean filesystem check nor an absence of
+markers guarantees file integrity. A verified full restore source and
+a consistent userdata backup are still required before destructive work.

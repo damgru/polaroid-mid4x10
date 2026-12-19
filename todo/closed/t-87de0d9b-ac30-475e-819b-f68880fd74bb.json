@@ -1,0 +1,19 @@
+{
+  "tadu": 2,
+  "id": "t-87de0d9b-ac30-475e-819b-f68880fd74bb",
+  "title": "Trace Polaroid system read errors to allocated files and verify duplicate data offline",
+  "state": "done",
+  "category": "general",
+  "type": "task",
+  "priority": "high",
+  "created": "2026-12-19",
+  "started": "2026-12-19",
+  "assignees": [
+    "agent:codex"
+  ],
+  "closed": "2026-12-19",
+  "result": "Trace Polaroid system read errors to allocated files and verify duplicate data offline",
+  "evidence": [
+    "Verified duplicate APK extents, API 22 v1 signatures, 36 repaired sectors and two byte-identical private copies. 40 tests passed. 60 marked sectors remain in 9 files. Full restore still blocked."
+  ]
+}
