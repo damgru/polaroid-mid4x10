@@ -1,0 +1,14 @@
+{
+  "tadu": 2,
+  "id": "t-735017fd-dbe9-4c56-9de7-5955d19a1d5e",
+  "title": "Run Android Bluetooth framework over a persistent virtual HCI controller",
+  "state": "in_progress",
+  "category": "general",
+  "type": "task",
+  "priority": "high",
+  "created": "2026-12-19",
+  "started": "2026-12-19",
+  "assignees": [
+    "agent:codex"
+  ]
+}

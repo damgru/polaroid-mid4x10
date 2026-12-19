@@ -822,7 +822,19 @@ The acquire-fence wait and CPU synchronization are still required.
 This needs CONFIG_SYNC_FILE. No SELinux permission was added.
 The full guest then passed check_graphics_boot.py --frames with alternating
 1024×600 CRCs 4d83c0cf and f611db7a. These match the test animation.
-The first 16 VKMS samples can be exhausted before applications start.
+The original 16 VKMS samples were exhausted before applications started.
+The updated VM kernel continues sampling new states at lower frequency.
+
+In a later ANR trace the SystemUI main thread was waiting in
+SurfaceControl.getGPUContextPriority during SystemUIApplicationImpl.onCreate.
+The matching SurfaceFlinger Binder thread was waiting for the threaded
+RenderEngine. Its render worker was inside Mesa softpipe get_texel_2d_no_border
+(sp_tex_sample.c) according to the matching unstripped library.
+This snapshot establishes the wait chain, not the duration of a shader job.
+Compare a VM with service.sf.prime_shader_cache=0 (as in Cuttlefish
+shared/graphics/device_vendor.mk) against normal eager priming. Check for
+SystemUI startup completion, animation exit, user unlock and launcher focus
+separately. Avoid increasing timeouts to hide ANRs.
 
 For Android 17 minigbm the original Mapper5 getReservedRegion collected
 the address and size but returned success without assigning the outputs.
@@ -1294,7 +1306,7 @@ Use only a disposable VM copy. Pass `--bluetooth-vhci` to image_boot.py for firs
 
 Use a single console boot and its UID-bearing threadtime logcat, including the HAL start and client completion. The checker correlates both process IDs with UID 1002, SELinux domains, VINTF queries and a successful client exit. PIDs may repeat across boots, so retain the two files as a pair. It reports no raw log content.
 
-The prototype passed the remote AIDL service, HCI Reset and ACL echo checks through Linux VHCI. The standalone client exited successfully after 15 seconds. The checker rejected an early snapshot that lacked the final callback evidence. Pairing, BLE, physical RF, RTL8723BS firmware and the framework Bluetooth stack remain outside this test.
+The prototype passed the remote AIDL service, HCI Reset and ACL echo checks through Linux VHCI. The standalone client exited successfully after 15 seconds. A separate boot with the rebuilt client repeated the reset and echo in about 31 seconds. The checker rejected an early snapshot that lacked the final callback evidence. Pairing, BLE, physical RF, RTL8723BS firmware and the framework Bluetooth stack remain outside this test.
 
 ## Local Realtek inputs
 

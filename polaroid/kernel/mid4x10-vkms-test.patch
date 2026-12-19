@@ -26,19 +26,30 @@
 + * @sampled: First vblank of this atomic state was sampled in the test VM.
 @@ -194,0 +196 @@
 +	bool sampled;
+@@ -216,0 +219,2 @@
++ * @samples: Number of diagnostic samples scheduled under @lock.
++ * @next_sample: Earliest jiffies for the next periodic sample under @lock.
+@@ -223,0 +228,2 @@
++	unsigned int samples;
++	unsigned long next_sample;
 --- a/drivers/gpu/drm/vkms/vkms_crtc.c
 +++ b/drivers/gpu/drm/vkms/vkms_crtc.c
-@@ -19,0 +20,2 @@
-+	static atomic_t samples = ATOMIC_INIT(16);
+@@ -3,0 +4 @@
++#include <linux/jiffies.h>
+@@ -19,0 +21 @@
 +	bool sample = false;
-@@ -29,0 +32,6 @@
-+	/* Sample at most one vblank per active state in this one-display VM. */
+@@ -29,0 +32,10 @@
++	/* Keep a bounded trace even when boot animation uses the first 16 states. */
 +	if (ret && state && state->num_active_planes && !state->sampled &&
-+	    !output->composer_enabled && atomic_dec_if_positive(&samples) >= 0) {
++	    !output->composer_enabled && output->samples < 106 &&
++	    (output->samples < 16 || time_after_eq(jiffies, output->next_sample))) {
 +		state->sampled = true;
++		output->samples++;
++		output->next_sample = jiffies + 60 * HZ;
 +		sample = true;
 +	}
-@@ -32 +40 @@
++
+@@ -32 +44 @@
 -	if (state && output->composer_enabled) {
 +	if (state && (output->composer_enabled || sample)) {
 --- a/drivers/gpu/drm/vkms/vkms_composer.c

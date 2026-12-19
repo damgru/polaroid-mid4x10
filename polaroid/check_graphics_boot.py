@@ -12,7 +12,8 @@ HALS = (
 )
 
 
-def check_graphics_boot(log, *, frames=False):
+def check_graphics_boot(log, *, frames=False, after_bootanim=False):
+    frames = frames or after_bootanim
     log = log.replace(b"\r", b"")
     require(log.count(b"Kernel command line:") == 1, "expected one boot")
     policy = log.find(b"init: Loading SELinux policy")
@@ -45,18 +46,32 @@ def check_graphics_boot(log, *, frames=False):
             require(position >= 0, f"missing {name.decode()} VINTF lookup")
             checkpoint = max(checkpoint, position + len(lookup))
     if frames:
-        samples = re.findall(rb"MID4X10 VKMS 1024x600 planes=[1-9]\d* varied=1 crc=([0-9a-f]{8})$",
-                             log[checkpoint:], re.MULTILINE)
-        require(len(set(samples)) >= 2, "expected two different nonuniform VKMS frame checksums")
+        pattern = re.compile(rb"MID4X10 VKMS 1024x600 planes=[1-9]\d* varied=1 crc=([0-9a-f]{8})$", re.MULTILINE)
+        samples = set(pattern.findall(log, checkpoint))
+        require(len(samples) >= 2, "expected two different nonuniform VKMS frame checksums")
+        if after_bootanim:
+            starts = re.findall(rb"init: \.\.\. started service 'bootanim' has pid ([1-9]\d*)\b", log)
+            exits = list(re.finditer(rb"init: Service 'bootanim' \(pid (\d+)\) exited with status 0 ", log))
+            require(len(starts) == len(exits) == 1 and starts[0] == exits[0][1],
+                    "expected one successful boot animation exit")
+            end = exits[0].start()
+            start = log.index(b"init: ... started service 'bootanim' has pid ")
+            require(start < end and checkpoint < end, "misordered boot animation exit")
+            before = set(pattern.findall(log, checkpoint, end))
+            after = set(pattern.findall(log, exits[0].end()))
+            require(before and after - before, "no new nonuniform frame after boot animation")
 
 
 if __name__ == "__main__":
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("console", type=Path)
     parser.add_argument("--frames", action="store_true", help="require changing 1024x600 VKMS output")
+    parser.add_argument("--after-bootanim", action="store_true", help="also require a new frame after bootanim exits")
     args = parser.parse_args()
-    check_graphics_boot(read_local(args.console, 64 << 20), frames=args.frames)
-    if args.frames:
+    check_graphics_boot(read_local(args.console, 64 << 20), frames=args.frames, after_bootanim=args.after_bootanim)
+    if args.after_bootanim:
+        print("New nonuniform VKMS output after boot animation. Window identity unchecked.")
+    elif args.frames:
         print("Changing 1024x600 VKMS output after SurfaceFlinger composer lookup. Physical display unchecked.")
     else:
         print("Both HAL manifest lookups and SurfaceFlinger launch observed. No frame verified.")

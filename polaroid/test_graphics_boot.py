@@ -25,6 +25,16 @@ class GraphicsBootTest(unittest.TestCase):
         first = b"[ 255.012345] MID4X10 VKMS 1024x600 planes=1 varied=1 crc=1234abcd\r\n"
         second = first.replace(b"1234abcd", b"6789fedc")
         check_graphics_boot(LOG + lookup + first + second, frames=True)
+        start = b"init: ... started service 'bootanim' has pid 550\n"
+        end = b"init: Service 'bootanim' (pid 550) exited with status 0 oneshot service took 30 seconds\n"
+        prefix = LOG + lookup + start + first + second
+        third = first.replace(b"1234abcd", b"33aa4455")
+        check_graphics_boot(prefix + end + third, after_bootanim=True)
+        for tail in (end + second, end + third.replace(b"varied=1", b"varied=0"),
+                     third + end, end + start + third, end.replace(b"550", b"551") + third,
+                     end.replace(b"status 0", b"status 1") + third):
+            with self.subTest(tail=tail), self.assertRaises(ValueError):
+                check_graphics_boot(prefix + tail, after_bootanim=True)
         for sample in (first, second.replace(b"varied=1", b"varied=0"),
                        second.replace(b"planes=1", b"planes=0"), second.replace(b"600", b"768"),
                        second.replace(b"6789fedc", b"6789fedc0")):

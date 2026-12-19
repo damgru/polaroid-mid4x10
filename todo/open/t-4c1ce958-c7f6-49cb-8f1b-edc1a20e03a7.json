@@ -1,0 +1,14 @@
+{
+  "tadu": 2,
+  "id": "t-4c1ce958-c7f6-49cb-8f1b-edc1a20e03a7",
+  "title": "Sample VKMS display states beyond the initial Android boot animation",
+  "state": "in_progress",
+  "category": "general",
+  "type": "task",
+  "priority": "high",
+  "created": "2026-12-19",
+  "started": "2026-12-19",
+  "assignees": [
+    "agent:codex"
+  ]
+}

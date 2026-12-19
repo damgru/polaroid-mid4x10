@@ -1121,8 +1121,10 @@ exercises sharing on one virtual DRM device. Android service permissions,
 hardware acceleration and physical GPU support require separate tests.
 
 Use VM_BUILD with the disposable VM image in [image_boot.py](../image_boot.py).
-Keep the console private. The diagnostic samples the first vblank of up
-to 16 active display states on a single virtual display. Leave the kernel
+Keep the console private. The diagnostic samples the first 16 active display
+states, then up to 90 more at least 60 seconds apart per virtual display.
+Each sample requires an active state that has not already been sampled.
+A stationary display may therefore produce no late samples. Leave the kernel
 CRC and writeback clients disabled. VKMS computes a CRC over all composed
 rows and records whether the RGB values vary within the frame. Sampling
 adds CPU work and affects timings. No pixel data is printed.
@@ -1134,3 +1136,6 @@ This requires two distinct nonuniform frame checksums after the graphics
 HAL lookups and SurfaceFlinger's IComposer lookup. A static image, missing
 samples or service restart cannot pass. Even a pass cannot establish
 the content of the frames, a working launcher or physical LVDS output.
+Use `--after-bootanim` to additionally require a single successful boot
+animation exit and a nonuniform checksum not seen before that exit.
+Do not infer a stopped display from the absence of later samples.
