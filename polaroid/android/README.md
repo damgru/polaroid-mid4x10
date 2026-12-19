@@ -2588,6 +2588,30 @@ untested.
 
 ### Verify ARM APEX APK preoptimization in the VM
 
+Use a trusted Linux x86_64 VM build output, Python with memfd support,
+debugfs and a matching raw 2 GiB system image. The generator compares
+the 21 APKs in 15 APEX modules with the product output. It checks the
+two boot images, reference ARM ODEX, shared library contexts, SDK 37,
+CMC and 52 boot classpath entries. It runs the host dex2oatd64 with
+one worker and the verify filter. Use a fresh private destination outside
+the checkout and OUT. The input image is opened read-only.
+
+```sh
+python3 -B polaroid/android/build_apex_preopt.py --out "$OUT" --image "$VM_BASE" --output "$PREOPT"
+```
+
+For a disposable guest stage the 42 generated .odex and .vdex files from
+$PREOPT/arm in /system/framework/oat/arm on a new copy. Keep the manifest
+outside the image. Match the adjacent files (root:root, 0644 and
+u:object_r:system_file:s0). Check free space and metadata before boot.
+The standalone generator reproduced all 42 staged files byte for byte.
+
+```sh
+e2fsck -fn "$VM_STAGED"
+MID4X10_PREOPT_OUT="$OUT" MID4X10_PREOPT_RESULT="$PREOPT" MID4X10_PREOPT_STAGED_IMAGE="$VM_STAGED" \
+  python3 -B -m unittest discover -s polaroid -p test_apex_preopt.py
+```
+
 Use two fresh data volumes and matching Android 17 CP2A builds. Keep
 the system images, logs and derived files private. Supply only nonempty
 logcat segments from a single guest per group, oldest first.

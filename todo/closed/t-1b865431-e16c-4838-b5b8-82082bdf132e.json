@@ -1,0 +1,19 @@
+{
+  "tadu": 2,
+  "id": "t-1b865431-e16c-4838-b5b8-82082bdf132e",
+  "title": "Preopt Android APEX APKs for ARM VM first boot and verify ART reuse",
+  "state": "done",
+  "category": "general",
+  "type": "task",
+  "priority": "high",
+  "created": "2026-12-20",
+  "started": "2026-12-20",
+  "assignees": [
+    "agent:codex"
+  ],
+  "closed": "2026-12-20",
+  "result": "Preopt Android APEX APKs for ARM VM first boot and verify ART reuse",
+  "evidence": [
+    "Generated 42 matching files for the ARM VM. All 97 packages accounted for in each boot. ART reused the 21 ODEX entries verified by check_preopt.py and check_framework_boot.py --preopt --vm-timings through phase 480."
+  ]
+}
