@@ -1,0 +1,24 @@
+// SPDX-License-Identifier: GPL-2.0+
+// Lab DT only. No fallback to a driver that skips the mode and DMA checks.
+&vpu {
+	compatible = "polaroid,midb147pce51-vdpu";
+	rockchip,grf = <&grf>;
+	interrupts = <GIC_SPI 7 IRQ_TYPE_LEVEL_HIGH>;
+	interrupt-names = "vdpu";
+	// Keep both bus pairs required by the upstream RK3066 variant.
+	clocks = <&cru ACLK_VDPU>, <&cru HCLK_VDPU>,
+		 <&cru ACLK_VEPU>, <&cru HCLK_VEPU>, <&cru SCLK_HEVC_CORE>;
+	clock-names = "aclk_vdpu", "hclk_vdpu", "aclk_vepu", "hclk_vepu", "core";
+	status = "okay";
+
+	// Apply only after checking the shared codec mux.
+	clock-plan {
+		assigned-clocks = <&cru ACLK_VDPU>, <&cru ACLK_VEPU>, <&cru SCLK_HEVC_CORE>;
+		assigned-clock-parents = <&cru PLL_GPLL>, <&cru PLL_GPLL>, <&cru PLL_GPLL>;
+		assigned-clock-rates = <297000000>, <297000000>, <198000000>;
+	};
+};
+
+&vpu_mmu {
+	status = "okay";
+};

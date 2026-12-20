@@ -4,6 +4,7 @@ set -euo pipefail
 android=false
 vm=false
 btf=false
+vdpu=false
 usb=false
 camera=false
 inputs=false
@@ -13,9 +14,10 @@ codec=false
 iommu=false
 graphics=false
 case ${1:-} in
-    --android-vm|--android|--android-btf|--android-vm-btf|--usb)
+    --android-vm|--android|--android-btf|--android-vdpu-btf|--android-vm-btf|--usb)
         if [[ $1 != --usb ]]; then android=true; fi
         if [[ $1 == --android-vm* ]]; then vm=true; fi
+        if [[ $1 == --android-vdpu-btf ]]; then vdpu=true; fi
         if [[ $1 == *-btf ]]; then btf=true; fi
         usb=true; camera=true; inputs=true; network=true; audio=true; shift ;;
     --camera)         camera=true; inputs=true; network=true; audio=true; shift ;;
@@ -30,7 +32,7 @@ if $audio; then codec=true; fi
 if $codec; then iommu=true; fi
 if $iommu; then graphics=true; fi
 if [[ $# != 2 ]]; then
-    echo "Usage: $0 [--graphics|--graphics-iommu|--video|--audio|--network|--input|--camera|--usb|--android|--android-vm|--android-btf|--android-vm-btf] LINUX_SOURCE NEW_SD_OUTPUT_DIR" >&2
+    echo "Usage: $0 [--graphics|--graphics-iommu|--video|--audio|--network|--input|--camera|--usb|--android|--android-vm|--android-btf|--android-vdpu-btf|--android-vm-btf] LINUX_SOURCE NEW_SD_OUTPUT_DIR" >&2
     exit 2
 fi
 src=$(realpath "$1")
@@ -47,6 +49,10 @@ fi
 if $iommu && ! grep -Fq "VOP_REG_SET(vop, output, axi_mmu_en, !!priv->domain)" "$src/drivers/gpu/drm/rockchip/rockchip_drm_vop.c"; then
     echo "Apply mid4x10-vop-mmu.patch to a separate display export" >&2
     exit 1
+fi
+if $vdpu; then
+    git -C "$src" apply --reverse --check --unidiff-zero "$here/mid4x10-vdpu.patch" ||
+        { echo "Use a separate Linux export with mid4x10-vdpu.patch applied" >&2; exit 1; }
 fi
 if $vm; then
     git -C "$src" apply --reverse --check --unidiff-zero "$here/mid4x10-vkms-test.patch" ||
@@ -226,4 +232,17 @@ if $usb; then
     test -s "$out/drivers/usb/gadget/udc/dummy_hcd.ko"
     if grep -q '^CONFIG_USB_G_SERIAL=' "$out/.config"; then exit 1; fi
     [[ $(fdtget "$tree" /usb@10180000 dr_mode) == peripheral ]]
+fi
+if $vdpu; then
+    # Keep the normal SD tree inert. The separate lab tree cannot be packaged by sd_boot.py.
+    lab="$out/rk3126-midb147pce51-vdpu-lab.dtb"
+    clang -E -nostdinc "${cpp[@]}" -DMID4X10_VDPU -I "$src/include" -I "$src/arch/arm/boot/dts/rockchip" \
+        -undef -D__DTS__ -x assembler-with-cpp "$here/$name.dts" |
+        dtc -I dts -O dtb -o "$lab" -
+    python3 -B "$here/../check_sd_routing.py" "$lab"
+    [[ $(fdtget "$lab" /video-codec@10106000 compatible) == polaroid,midb147pce51-vdpu ]]
+    [[ $(fdtget "$lab" /video-codec@10106000 status) == okay ]]
+    [[ $(fdtget "$lab" /iommu@10106800 status) == okay ]]
+    [[ $(fdtget "$lab" /video-codec@10106000 iommus) == "$(fdtget "$lab" /iommu@10106800 phandle)" ]]
+    grep -qw mid4x10_vdpu_variant "$out/System.map"
 fi

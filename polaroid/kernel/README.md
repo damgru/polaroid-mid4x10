@@ -692,6 +692,68 @@ bit 15 at offset 0x144. Do not assume the bootloader leaves it in VPU
 mode or that this driver supports that HEVC block. The test guest has
 no physical VPU. See the [Android video tests](../android/README.md#h264-on-armv7).
 
+### RK3126 decoder lab profile
+
+A second stock MediaCodec run changed decoder IRQ 39 from 4 to 8. The
+encoder and MMU counts remained zero. Sampling the factory clock summary
+around the same four frames showed these enable counts and rates. A later
+read confirmed that the video domain and all five child clocks returned
+to idle. These are framework-reported rates for a short clip.
+
+| Stock clock | Idle | Active | Rate (Hz) |
+| --- | ---: | ---: | ---: |
+| clk_gpll | 7 | 9 | 594000000 |
+| clk_vdpu | 0 | 2 | 297000000 |
+| hclk_vdpu | 0 | 1 | 74250000 |
+| clk_vepu | 0 | 0 | 297000000 |
+| hclk_vepu | 0 | 0 | 74250000 |
+| clk_hevc_core | 0 | 1 | 198000000 |
+| pd_video | 0 | 1 | n/a |
+
+Use a separate copy of the hardware Android BTF source export, with
+the same prerequisites as `--android-btf`. Keep the stock DTB private.
+Run from the fork root with a new output directory.
+
+```sh
+git -C "$VDPU_SRC" apply --unidiff-zero "$PWD/polaroid/kernel/mid4x10-vdpu.patch"
+polaroid/kernel/build-sd.sh --android-vdpu-btf "$VDPU_SRC" "$VDPU_OUT"
+export VIDEO_DTB="$VDPU_OUT/rk3126-midb147pce51-sd.dtb"
+export VDPU_DTB="$VDPU_OUT/rk3126-midb147pce51-vdpu-lab.dtb"
+STOCK_DTB="$STOCK_DTB" python3 -B -m unittest discover -s polaroid -p test_video.py -v
+python3 -B -m unittest discover -s polaroid -p test_vdpu.py -v
+```
+
+The standard SD tree keeps the video codec and its MMU disabled.
+The separate lab tree selects only the board-specific G1 decoder
+on SPI 7. It inherits the codec MMU, VIDEO power domain and QoS wiring.
+The clock plan selects GPLL divided by two for the bus parents and by
+three for the shared core. HCLK is one quarter of ACLK. Although stock
+kept the encoder clocks off, the lab driver retains both bus pairs as
+required by the upstream RK3066 driver and the MMU's ACLK_VEPU input.
+The HEVC core clock was active during AVC. No HEVC decoder is registered.
+
+Before requesting an interrupt, the Hantro driver requires the board
+compatible, a paging IOMMU domain and the VPU position of the shared mux
+(GRF 0x144 bit 15 clear). It reads the selector without changing it.
+The clock assignments live in a child node so only the checked driver
+applies them. Probe and runtime resume verify all five rates. An identity
+domain, an occupied mux or an unexpected rate stops the driver.
+The host test exercises the guard with simulated register and clock
+operations. It cannot verify the MMU's own earlier power-up or the state
+left by the bootloader.
+
+The ARM 7.3.9 BTF build linked the decoder variant. The decompressor
+left 1,549,488 bytes before the assumed ramdisk. The 13 resolve_btfids
+warnings matched the previous board build. The standard DTB remained
+byte-identical. With that tree and the Rockchip reservation model, QEMU
+reached Android 17 first-stage mounts on synthetic SD and rejected an
+incorrect boot UUID. This test ran with the codec disabled.
+
+Keep the lab tree out of boot media. The SD packer rejects it. A physical
+test still needs a recovery path independent of eMMC and confirmation of
+the MMU clocks and mux state before DMA. After that, verify G1 identity,
+decoder IRQ delivery, fault counters and decoded NV12 bytes on the board.
+
 ## QEMU ALSA underrun control
 
 Use a completed Linux 7.3.9 VM build with modular snd-aloop for

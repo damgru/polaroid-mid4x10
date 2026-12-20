@@ -1,0 +1,19 @@
+{
+  "tadu": 2,
+  "id": "t-cad65cfa-e1ef-40ac-8056-d85c8bf12126",
+  "title": "Build a guarded Hantro decoder kernel profile matching the physical VPU clock trace",
+  "state": "done",
+  "category": "general",
+  "type": "task",
+  "priority": "high",
+  "created": "2026-12-20",
+  "started": "2026-12-20",
+  "assignees": [
+    "agent:codex"
+  ],
+  "closed": "2026-12-20",
+  "result": "Build a guarded Hantro decoder kernel profile matching the physical VPU clock trace",
+  "evidence": [
+    "Measured clock transitions during physical OMX IRQ 39 increase 4 to 8. Jarvis ARM BTF build linked guarded decoder with separate lab DT. Five video tests and host gate simulation passed, unpatched source and lab packing rejected. Standard DT byte-identical. QEMU Android first-stage synthetic SD mounts passed, wrong UUID rejected. Physical Hantro bind untested."
+  ]
+}
