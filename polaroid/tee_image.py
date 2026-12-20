@@ -525,6 +525,8 @@ def main():
     parser.add_argument("--first-user", action="store_true", help="extend --ams-ready through LockSettings setup")
     parser.add_argument("--ams-ready", action="store_true", help="extend --framework to ActivityManager readiness")
     parser.add_argument("--framework", action="store_true", help="observe system_server via VM serial logcat")
+    parser.add_argument("--verify-boringssl", action="store_true",
+                        help="check regular ARM32 init files and all three self-test exits")
     parser.add_argument("--split-monitor", action="store_true",
                         help="use a --virt-split build directory in place of the TF-A BIOS")
     parser.add_argument("--dual", action="store_true", help="use two CPUs with matching --dual firmware")
@@ -536,6 +538,11 @@ def main():
     parser.add_argument("--vm-touch", nargs=2, type=Path, metavar=("MODULES", "FIRMWARE"),
                         help="send a one-shot QEMU Silead gesture after the desktop check")
     args = parser.parse_args()
+    if args.verify_boringssl:
+        import check_boringssl_boot
+        if not args.vm_graphics:
+            parser.error("--verify-boringssl requires --vm-graphics to observe late init actions")
+        check_boringssl_boot.check_files(args.product)
     if args.split_monitor and (args.dual or not args.bios.is_dir()):
         parser.error("--split-monitor requires a single CPU and a virtual monitor build directory")
     if args.vm_touch:
@@ -575,6 +582,9 @@ def main():
                              vm_launcher=args.vm_launcher, preopt=args.preopt, desktop=args.desktop, vm_audio=args.vm_audio,
                              vm_compact_heap=args.vm_compact_heap, vm_touch=args.vm_touch, split_monitor=args.split_monitor)
         verify(normal, secure)
+        if args.verify_boringssl:
+            check_boringssl_boot.verify(normal)
+            print("PASS: ARM32 vendor, system and Conscrypt BoringSSL self-tests")
         if args.odsign:
             verify_odsign(normal, secure)
             print("PASS: HMAC, RSA certificate, odsign completion and verification properties")

@@ -1,0 +1,19 @@
+--- a/rootdir/Android.bp
++++ b/rootdir/Android.bp
+@@ -20,2 +20,8 @@
+ prebuilt_etc {
++    name: "init.boringssl.zygote32.rc",
++    src: "init.boringssl.zygote64_32.rc",
++    sub_dir: "init/hw",
++}
++
++prebuilt_etc {
+     name: "init.boringssl.zygote64_32.rc",
+@@ -24,3 +30,2 @@
+     symlinks: [
+-        "init.boringssl.zygote32.rc",
+         "init.boringssl.no_zygote.rc",
+@@ -41,2 +46,3 @@
+         "platform-bootclasspath",
++        "init.boringssl.zygote32.rc",
+         "init.boringssl.zygote64.rc",

@@ -1,0 +1,10 @@
+{
+  "tadu": 2,
+  "id": "t-dfd2cfef-2b4c-4c19-a938-f3394246b65d",
+  "title": "Verify the next clean Android 17 Soong build with the zygote32 init packaging patches",
+  "state": "pending",
+  "category": "general",
+  "type": "task",
+  "priority": "high",
+  "created": "2026-12-20"
+}

@@ -1,0 +1,19 @@
+{
+  "tadu": 2,
+  "id": "t-6c12e7a4-fcb8-4407-9318-d89b20db3315",
+  "title": "Install Android 17 ARM32 BoringSSL self-test init configurations as regular files and verify execution",
+  "state": "done",
+  "category": "general",
+  "type": "task",
+  "priority": "high",
+  "created": "2026-12-20",
+  "started": "2026-12-20",
+  "assignees": [
+    "agent:codex"
+  ],
+  "closed": "2026-12-20",
+  "result": "Install Android 17 ARM32 BoringSSL self-test init configurations as regular files and verify execution",
+  "evidence": [
+    "Verified ELOOP on two init imports and replaced the symlinks in a scratch copy. Vendor, platform and Conscrypt self-tests exited 0 with matching PIDs. Two different VKMS frames. Both patches passed apply/reverse and bpfmt. Clean Soong verification pending separately."
+  ]
+}

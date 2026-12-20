@@ -24,6 +24,10 @@ mkdir -p "$AOSP/device/polaroid"
 mkdir "$AOSP/device/polaroid/mid4x10" &&
     cp -R polaroid/android/mid4x10/. "$AOSP/device/polaroid/mid4x10/"
 # Apply once in the dedicated Android 17 checkout.
+git -C "$AOSP/system/core" apply --check "$PWD/polaroid/android/system-core-zygote32.patch" &&
+    git -C "$AOSP/system/core" apply "$PWD/polaroid/android/system-core-zygote32.patch"
+git -C "$AOSP/external/boringssl" apply --check "$PWD/polaroid/android/external-boringssl-zygote32.patch" &&
+    git -C "$AOSP/external/boringssl" apply "$PWD/polaroid/android/external-boringssl-zygote32.patch"
 git -C "$AOSP/system/apex" apply --check "$PWD/polaroid/android/mid4x10-apex.patch" &&
     git -C "$AOSP/system/apex" apply "$PWD/polaroid/android/mid4x10-apex.patch"
 git -C "$AOSP/hardware/interfaces" apply --check "$PWD/polaroid/android/mid4x10-wired.patch" &&
@@ -5417,3 +5421,36 @@ PYTHONPATH=polaroid TEE_AOSP="$AOSP" TEE_PRODUCT="$PRODUCT" \
     TEE_VIRT_KERNEL="$TEE_VIRT_KERNEL" TEE_VIRT_BIOS="$TEE_VIRT_BIOS" \
     python3 -B -m unittest test_tee_image.ProductTest.test_pl011_boot_with_android_client
 ```
+
+
+### ARM32 init imports for BoringSSL self-tests
+
+Android 17 init opens imported configurations with O_NOFOLLOW. In the
+initial product the two zygote32 imports were symbolic links. Both
+failed with ELOOP even though their targets existed. The two configure
+patches install regular files from the same zygote64_32 sources. They
+preserve the existing 64-bit modules, no_zygote aliases, ABI conditions
+and init file handling. Use a fresh OUT_DIR to avoid stale symlinks.
+
+For a rebuilt product append `--verify-boringssl` to a tee_image.py
+run with `--vm-graphics`. This checks the staged files and the three
+ordered service starts and exits, including the late Conscrypt test.
+For an existing private serial log use:
+
+```sh
+python3 -B polaroid/check_boringssl_boot.py "$CONSOLE" --product "$PRODUCT"
+python3 -B -m unittest discover -s polaroid -p test_boringssl_boot.py
+```
+
+The unmodified image failed both imports. In a private unshared ext4
+copy, replacing just those two links with regular files containing the
+same bytes and preserving their labels restored all three tests. The
+first run stopped at SurfaceFlinger launch and captured only two exits.
+The longer run recorded status 0 for vendor and system, then status 0
+for boringssl_self_test_apex32 after APEXd became ready. The split
+monitor also reached two different nonuniform 1024x600 VKMS frames
+(7bc5c15d and 85d62120) on this boot. The checker
+rejected the original staging tree and both incomplete logs. The
+Blueprint patches passed apply and formatting checks. The boot evidence
+is from the edited copy. A fresh Soong product with the patches still
+needs the same check.

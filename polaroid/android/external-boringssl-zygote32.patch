@@ -1,0 +1,19 @@
+--- a/selftest/Android.bp
++++ b/selftest/Android.bp
+@@ -67,2 +67,3 @@
+     required: [
++        "boringssl_self_test.zygote32.rc",
+         "boringssl_self_test.zygote64.rc",
+@@ -74,2 +75,8 @@
+ prebuilt_etc {
++    name: "boringssl_self_test.zygote32.rc",
++    src: "boringssl_self_test.zygote64_32.rc",
++    vendor: true,
++}
++
++prebuilt_etc {
+     name: "boringssl_self_test.zygote64_32.rc",
+@@ -78,3 +85,2 @@
+     symlinks: [
+-        "boringssl_self_test.zygote32.rc",
+         "boringssl_self_test.no_zygote.rc",
