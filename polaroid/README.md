@@ -2121,6 +2121,15 @@ orientation. The trace now matches these samples directly, discarding
 a pending match on a new launch on that thread or MediaProvider binding.
 Missing samples do not imply zero contention.
 
+In a repeat, the process started at +11881 ms and bound at +15541 ms.
+The first two mounts failed at +31881 and +66024 ms. The third request
+connected at +78939 ms. FUSE started at +79499 ms and notification failed
+at +94617 ms. No matching rotation lock sample was recorded. Faster
+process binding alone did not eliminate the failures. The console appended
+an apexd kernel line directly after the first complete failure message.
+The parser accepts a trailing kernel timestamp after a complete storage
+error only. It still rejects truncated records and ambiguous successes.
+
 The first three failures precede the first observed FUSE thread. The
 process binding event cannot establish readiness of the storage service.
 The gap includes retries and scheduling delays. Do not assign the whole

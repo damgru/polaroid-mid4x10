@@ -46,6 +46,10 @@ def timeline(console):
             launch = pending.pop(thread)
             if 0 < int(wait[1]) <= now - launch:
                 events.append((now, f"process-rotation-wait {int(wait[1])} ms"))
+        # PL011 can append a kernel record before logcat's newline.
+        # Only recover a complete failure marker, never a partial success.
+        if tag == b"StorageManagerService":
+            message = re.split(rb"\[ *[0-9]+\.[0-9]{6}\] ", message, maxsplit=1)[0]
         for source, pattern, name in EVENTS:
             if source == tag and re.fullmatch(pattern, message):
                 if name == "process-start":

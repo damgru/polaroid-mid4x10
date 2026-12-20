@@ -24,6 +24,15 @@ class StorageTraceTest(unittest.TestCase):
                                              (25130, "request"), (25202, "connected"),
                                              (25502, "start"), (25602, "fuse")])
 
+    def test_kernel_console_interleaves_after_complete_error(self):
+        suffix = b"[  142.123456] apexd: Found a package\r\n"
+        joined = FAIL.rstrip() + suffix
+        self.assertEqual(timeline(REQUEST + joined), [(0, "request"), (20101, "mount-failed")])
+        for bad in (joined.replace(b";0}", b";10}"), joined.replace(b";0}", b";0"),
+                    joined.replace(b"123456]", b"12]"), FAIL.rstrip() + b"extra" + suffix,
+                    BIND.rstrip() + suffix):
+            self.assertEqual(timeline(REQUEST + bad), [(0, "request")])
+
     def test_process_before_session(self):
         start = b"119.000  123  777 I am_proc_start: [0,80,10093,com.android.providers.media.module,bound-service,{}]\n"
         bound = b"121.000  123  666 I am_proc_bound: [0,80,com.android.providers.media.module]\n"
