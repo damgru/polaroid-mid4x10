@@ -2,7 +2,7 @@
   "tadu": 2,
   "id": "t-74c8208c-2999-4736-9831-a80b482b66a4",
   "title": "Verify Launcher3 focus and BOOT_COMPLETED through the SD monitor with RK3126 RAM and simulated power",
-  "state": "in_progress",
+  "state": "done",
   "category": "general",
   "type": "task",
   "priority": "high",
@@ -19,5 +19,10 @@
     "Both compact SD runs hit ApkAssets.finalize at 10 seconds. Compare a single normal process queue for broadcasts, preserving urgent handling and the stock finalizer deadline.",
     "Single-queue verify guest timed out at 2700 host seconds after BOOT_COMPLETED dispatch. No user 0 callback. Saved console passed SD slot, animation, battery, USB and H5 client checks.",
     "Single-core media speed guest still hit ApkAssets.finalize watchdog in Launcher3. New dual monitor passed early services. Running same SD desktop comparison with dual PSCI and unchanged ART deadlines."
+  ],
+  "closed": "2026-12-20",
+  "result": "Verify Launcher3 focus and BOOT_COMPLETED through the SD monitor with RK3126 RAM and simulated power",
+  "evidence": [
+    "Dual Cortex-A7 SD monitor reached user 0 BOOT_COMPLETED, focused original Launcher3 and drawn status bar after wake. Audio continuity passed. Storage failures remain tracked separately."
   ]
 }

@@ -2038,6 +2038,23 @@ Extend the BatteryService command above with either or both flags.
   callback and rejects observed ANRs or storage session failures. This
   does not verify reads or writes to shared storage.
 
+In the dual Cortex-A7 SD guest with the RK3126 RAM layout, virtual OP-TEE,
+VQ0 ROM 1, simulated battery and USB, we combined the desktop, compact
+heap, single queue, low-rate animation and MediaProvider speed options.
+The screen enable event occurred at 504495 ms of guest uptime. After
+user 0 finished BOOT_COMPLETED the Bluetooth adapter reported ON and
+zero crashes. The original Launcher3 process gained focus after wake.
+The status bar was drawn and all three audio services stayed up.
+
+The combined run **failed** storage validation. The media module process
+remained bound, but two emulated volume mounts and one state notification
+timed out. The process and storage checks now report separate errors.
+The full media-speed check still requires both. To replay the desktop
+observations, set SD_DESKTOP_LOGS to the private directory containing
+normal.log and secure.log and run
+`PYTHONPATH=polaroid python3 -B -m unittest test_monitor_slot.SlotTest.test_dual_sd_desktop`.
+This replay checks process continuity independently of storage setup.
+
 In the single-queue run with all 21 APEX packages set to verify, the
 DocumentsUI process reported an unresponsive provider. ActivityManager
 recorded a MediaProvider ANR with exit subreason 36 and restarted it.

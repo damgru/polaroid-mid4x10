@@ -2,7 +2,7 @@
   "tadu": 2,
   "id": "t-76035925-1821-4baa-914a-7ba5d025c4a3",
   "title": "Handle Android Bluetooth framework HCI commands after H5 VQ0 setup and ACL echo",
-  "state": "in_progress",
+  "state": "done",
   "category": "general",
   "type": "task",
   "priority": "high",
@@ -16,5 +16,10 @@
     "Added strict H5 desktop replay with adapter PID, VINTF lookup, event mask and post-boot ON/crash checks. Synthetic tests passed. Rejected failed and incomplete guest logs. Full guest result pending.",
     "ROM 1 accepted the framework event mask at 499 s. Manual serial sample after sys.boot_completed=1 reported Bluetooth ON and zero crashes before user callback. SystemUI triggered two LE Audio property denials. Full validation remains pending with patched SystemUI.",
     "Compared the compact-heap guests. With patched SystemUI there were no bluetooth_lea_prop denials and the H5 client passed. Launcher3 died during BOOT_COMPLETED and restarted, so post-boot Bluetooth remains unverified."
+  ],
+  "closed": "2026-12-20",
+  "result": "Handle Android Bluetooth framework HCI commands after H5 VQ0 setup and ACL echo",
+  "evidence": [
+    "VQ0 ROM 1 virtual H5 passed Android Binder HCI and ACL, framework event mask and adapter ON with zero crashes after user 0 BOOT_COMPLETED. No physical pairing claim."
   ]
 }

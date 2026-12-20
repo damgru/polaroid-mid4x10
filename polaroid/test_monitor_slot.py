@@ -181,11 +181,15 @@ class SlotTest(unittest.TestCase):
             self.assertEqual(slot_observed(log, h5_client=False, framework=False, usb=True), done)
 
     def test_media_continuity(self):
-        from monitor_slot import check_media_continuity
+        from monitor_slot import check_media_continuity, check_media_process
         start = b"I/am_proc_start( 504): [0,1293,10093,com.android.providers.media.module,bound-service,service]\n"
         bound = b"I/am_proc_bound( 504): [0,1293,com.android.providers.media.module]\n"
         done = b"I/UserController( 504): Finished processing BOOT_COMPLETED for u0\n"
         log = start + bound + done
+        failed = log + b"Failed to mount volume VolumeInfo{emulated;0}"
+        check_media_process(failed)
+        with self.assertRaisesRegex(ValueError, "storage session failure"):
+            check_media_continuity(failed)
         check_media_continuity(log.replace(b"\n", b"\r\n"))
         for bad in (start + done, start + done + bound, log + start, log + bound, start + bound,
                     start + bound.replace(b"1293", b"1212") + done, start + bound + done.replace(b"504", b"505"),
@@ -309,6 +313,32 @@ class SlotTest(unittest.TestCase):
         secure = (logs / "secure.log").read_bytes()
         check_dual_monitor(normal, secure)
         verify_slot_boot(normal, secure)
+
+    @unittest.skipUnless(os.getenv("SD_DESKTOP_LOGS"), "needs the dual SD desktop run with VQ0 ROM 1")
+    def test_dual_sd_desktop(self):
+        from check_hci_vm import check_h5_android
+        from check_sd_health import verify_sd_health
+        from monitor_slot import check_compact_heap, check_media_process, check_single_queue, check_usb
+        from sd_guard import verify
+        from tee_image import verify_audio, verify_boot_completed, verify_desktop
+
+        logs = Path(os.environ["SD_DESKTOP_LOGS"])
+        normal = (logs / "normal.log").read_bytes()
+        secure = (logs / "secure.log").read_bytes()
+        verify_slot_boot(normal, secure, h5_client=True, usb=True)
+        check_dual_monitor(normal, secure)
+        verify(normal, accepted=True, live=True)
+        verify_h5(normal, vq0=True, rom=1)
+        check_h5_android(normal)
+        check_usb(normal)
+        check_compact_heap(normal)
+        check_single_queue(normal)
+        verify_sd_health(normal)
+        verify_boot_completed(normal, secure)
+        verify_desktop(normal)
+        verify_audio(normal)
+        # Storage errors still fail the full --qemu-media-speed run.
+        check_media_process(normal)
 
     def test_require_private_monitor_profile(self):
         options = dict(trust_gap=True, loader_args="android", stock_slot=["boot", "recovery", "parm"],
