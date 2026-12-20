@@ -1,0 +1,19 @@
+{
+  "tadu": 2,
+  "id": "t-8832cf57-25d9-4a63-aafa-5e3f7b17c5a5",
+  "title": "Verify VQ0 firmware download over real H5 and serdev on a simulated ARM UART",
+  "state": "done",
+  "category": "general",
+  "type": "task",
+  "priority": "high",
+  "created": "2026-12-20",
+  "started": "2026-12-20",
+  "assignees": [
+    "agent:codex"
+  ],
+  "closed": "2026-12-20",
+  "result": "Verify VQ0 firmware download over real H5 and serdev on a simulated ARM UART",
+  "evidence": [
+    "QEMU RTL8723BS serdev ROM 0: exact H5 VQ0 download, 88 fragments, 22071 bytes, fast baud and flow checked, HCI Reset observed. Same module without VQ0 stopped at CONFIG. Both Android 17 SD guests reached SurfaceFlinger, 21 tests passed with both private logs."
+  ]
+}

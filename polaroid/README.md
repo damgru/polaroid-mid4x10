@@ -1704,6 +1704,23 @@ a four-frame window and CRC requested. It withholds the CONFIG response
 so this test does not activate the link or download firmware. It does
 not measure physical timing, voltage, pairing or radio operation.
 
+For the extended test, add `--qemu-vq0` to that same H5 invocation.
+Rebuild the test module with `h5_vq0.h` before using this option. The
+temporary controller negotiates one outstanding frame without CRC and
+reports ROM 0. The Linux Realtek driver reads the two private files,
+requests the vendor baud change and switches to 1,500,000 baud with
+flow control. The simulated peer checks SLIP framing, sequence and ACK
+numbers, the selected ROM patch with version substitution, and the
+appended configuration. It never executes the transferred payload.
+
+The guest verified all 88 fragments (22,071 bytes) and observed HCI Reset.
+Both the controller identity and the responses to HCI commands are synthetic.
+The tablet's ROM revision, actual UART rate and firmware execution are
+still unknown. This is separate from the VHCI tests of both ROM variants.
+To retest saved private serial evidence, set `H5_SLOT_LOG` to the basic
+guest log and `H5_VQ0_LOG` to the extended one when running
+`test_monitor_slot.py`. Do not publish these logs or the firmware.
+
 ### Radio firmware in the SD guest
 
 For a radio check, append `--qemu-radio "$RADIO_PRIVATE"` to the

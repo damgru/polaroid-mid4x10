@@ -6,8 +6,12 @@
 #include <linux/serdev.h>
 #include <linux/string.h>
 
+#include "h5_vq0.h"
+
 struct h5_peer {
 	enum { CLOSED, WAIT_SYNC, WAIT_CONFIG, VERIFIED, FAILED } state;
+	struct h5_vq0 vq;
+	bool download;
 	bool no_flow;
 	bool even;
 	bool baud;
@@ -17,7 +21,7 @@ static int peer_open(struct serdev_controller *ctrl)
 {
 	struct h5_peer *peer = serdev_controller_get_drvdata(ctrl);
 
-	*peer = (struct h5_peer){ .state = WAIT_SYNC };
+	*peer = (struct h5_peer){ .state = WAIT_SYNC, .download = peer->download };
 	return 0;
 }
 
@@ -25,6 +29,7 @@ static void peer_close(struct serdev_controller *ctrl)
 {
 	struct h5_peer *peer = serdev_controller_get_drvdata(ctrl);
 
+	h5_vq0_close(&peer->vq);
 	peer->state = CLOSED;
 }
 
@@ -33,6 +38,7 @@ static void peer_flow(struct serdev_controller *ctrl, bool enable)
 	struct h5_peer *peer = serdev_controller_get_drvdata(ctrl);
 
 	peer->no_flow = !enable;
+	peer->vq.flow = enable;
 }
 
 static int peer_parity(struct serdev_controller *ctrl, enum serdev_parity parity)
@@ -48,7 +54,8 @@ static unsigned int peer_baud(struct serdev_controller *ctrl, unsigned int speed
 	struct h5_peer *peer = serdev_controller_get_drvdata(ctrl);
 
 	peer->baud = speed == 115200;
-	return peer->baud ? speed : 0;
+	peer->vq.fast_baud = peer->download && speed == 1500000;
+	return peer->baud || peer->vq.fast_baud ? speed : 0;
 }
 
 /*
@@ -65,6 +72,8 @@ static ssize_t peer_write(struct serdev_controller *ctrl, const u8 *buf, size_t 
 	static const u8 config[] = { 0xc0, 0, 0x3f, 0, 0xdb, 0xdc, 3, 0xfc, 0x14, 0xc0 };
 	struct h5_peer *peer = serdev_controller_get_drvdata(ctrl);
 
+	if (peer->download && peer->state == VERIFIED)
+		return h5_vq0_write(ctrl, &peer->vq, buf, len);
 	if (peer->state != WAIT_SYNC && peer->state != WAIT_CONFIG)
 		return len;
 	if (!peer->no_flow || !peer->even || !peer->baud)
@@ -83,9 +92,11 @@ static ssize_t peer_write(struct serdev_controller *ctrl, const u8 *buf, size_t 
 	if (peer->state != WAIT_CONFIG || len != sizeof(config) || memcmp(buf, config, len))
 		goto fail;
 
-	/* Never reply to CONFIG. H5_ACTIVE would start HCI/firmware setup. */
+	/* Only the opt-in ROM fixture replies to CONFIG and enters H5_ACTIVE. */
 	peer->state = VERIFIED;
 	pr_info("MID4X10: H5 SYNC and CONFIG verified\n");
+	if (peer->download && !h5_vq0_start(ctrl, &peer->vq))
+		goto fail;
 	return len;
 
 fail:
@@ -109,6 +120,7 @@ static int h5_test_probe(struct platform_device *pdev)
 	struct device_node *node __free(device_node) = of_find_node_by_path("/h5-test");
 	struct device_node *bt __free(device_node) = NULL;
 	struct serdev_controller *ctrl;
+	struct h5_peer *peer;
 	int ret;
 
 	if (!node || node != dev->of_node || of_get_available_child_count(node) != 1)
@@ -125,6 +137,8 @@ static int h5_test_probe(struct platform_device *pdev)
 	ctrl = serdev_controller_alloc(dev, dev, sizeof(struct h5_peer));
 	if (!ctrl)
 		return -ENOMEM;
+	peer = serdev_controller_get_drvdata(ctrl);
+	peer->download = of_property_read_bool(node, "polaroid,emulate-vq0");
 	ctrl->ops = &peer_ops;
 	ret = serdev_controller_add(ctrl);
 	if (ret) {

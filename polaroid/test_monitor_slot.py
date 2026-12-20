@@ -37,10 +37,34 @@ class SlotTest(unittest.TestCase):
                   b"MID4X10: H5 SYNC and CONFIG verified", b"started service 'surfaceflinger' has pid 341")
         log = b"\n".join(events)
         verify_h5(log)
+        with self.assertRaisesRegex(ValueError, "VQ0"):
+            verify_h5(log, vq0=True)
+        reset = b"MID4X10: H5 VQ0 ROM 0 verified (88 fragments, 22071 bytes), HCI reset observed"
+        exchange = (b"Bluetooth: hci0: RTL: rom_version status=0 version=0",
+                    b"Bluetooth: hci0: RTL: loading rtl_bt/rtl8723bs_fw.bin",
+                    b"Bluetooth: hci0: RTL: loading rtl_bt/rtl8723bs_config.bin",
+                    b"Bluetooth: hci0: RTL: cfg_sz 67, total sz 22071", reset)
+        trace = b"\n".join((*events[:4], *exchange, events[4]))
+        verify_h5(trace, vq0=True)
+        with self.assertRaisesRegex(ValueError, "unexpected VQ0"):
+            verify_h5(trace)
+        for bad in (trace.replace(b"22071", b"22070"), reset + log, log + reset, trace + reset,
+                    trace + b"VQ0 mismatch", trace.replace(exchange[1], b""),
+                    trace.replace(exchange[0], b"") + exchange[0]):
+            with self.assertRaisesRegex(ValueError, "VQ0"):
+                verify_h5(bad, vq0=True)
+        with self.assertRaisesRegex(ValueError, "VQ0 requires"):
+            early(Path("unused"), qemu_vq0=True)
         for bad in [log.replace(event, b"") for event in events] + [
                 log + events[3], events[3] + log.replace(events[3], b"")]:
             with self.assertRaisesRegex(ValueError, "H5 negotiation"):
                 verify_h5(bad)
+
+    @unittest.skipUnless(os.getenv("H5_VQ0_LOG"), "requires private H5 VQ0 guest log")
+    def test_vq0_guest(self):
+        log = Path(os.environ["H5_VQ0_LOG"]).read_bytes()
+        verify_h5(log, vq0=True)
+        system_disk.verify_radio(log)
 
     @unittest.skipUnless(os.getenv("H5_SLOT_LOG"), "requires private H5 guest log")
     def test_h5_guest(self):
@@ -137,6 +161,11 @@ class SlotTest(unittest.TestCase):
             self.assertEqual(get("-tu", "/h5-test/bluetooth", "max-speed"), "1500000")
             self.assertEqual(get("-ts", "/serial@20064000", "status"), "disabled")
             self.assertNotIn("enable-gpios", get("-p", "/h5-test/bluetooth").split())
+            self.assertNotIn("polaroid,emulate-vq0", get("-p", "/h5-test").split())
+            shutil.copyfile(src, tree)
+            virt_psci_tree(tree, single=True)
+            prepare(tree, "console=ttyGS0 rdinit=/init maxcpus=4", radio=True, h5=True, vq0=True)
+            self.assertIn("polaroid,emulate-vq0", get("-p", "/h5-test").split())
         self.assertEqual(src.read_bytes(), original)
 
     @unittest.skipUnless(os.getenv("TEE_SLOT_LOGS"), "requires private SD monitor boot logs")
