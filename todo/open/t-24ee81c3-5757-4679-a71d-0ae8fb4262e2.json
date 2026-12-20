@@ -10,5 +10,8 @@
   "started": "2026-12-19",
   "assignees": [
     "agent:codex"
+  ],
+  "notes": [
+    "Replayed matched stock ARM sensor_probe and STK8312 report arithmetic for layout 6. All 768 signed single-axis vectors agree with HAL axis expression. Mechanical orientation, calibration and physical wake remain unverified."
   ]
 }

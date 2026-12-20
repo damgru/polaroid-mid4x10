@@ -2751,9 +2751,21 @@ at 600×1024 with focus. The host verifier accepted both windows.
 The fixed input tests switching orientation policy inside the app.
 The test did not rotate the launcher or move a physical accelerometer.
 
-The provisional transform is (-Y, -X, -Z) from the vendor DTB's layout 6
+The HAL transform is (-Y, -X, -Z) from the vendor DTB's layout 6
 and the [Rockchip 3.10 layout table](https://github.com/rockchip-linux/kernel/blob/release-3.10/drivers/input/sensors/sensor-dev.c).
-The tablet's exact driver and mechanical orientation still need checking.
+Replay the matched stock kernel blocks with the private files outside Git.
+
+~~~sh
+STOCK_DTB="$STOCK_DTB" STOCK_BOOT="$STOCK_BOOT" STOCK_RECOVERY="$STOCK_RECOVERY" \
+  PYTHONPATH=polaroid uv run --no-project --with unicorn python -B -m unittest test_stock_sensor
+~~~
+
+The layout switch in sensor_probe generated the same signed matrix.
+The STK8312 report block applied it correctly to 768 synthetic post-filter
+inputs (each signed byte on each axis with the others zero). Stock counts
+use a factor of 46875. The test checks the HAL source for axis order and
+sign only. It does not equate that factor to SI units, execute Android
+code, sample the chip or verify the mechanical orientation.
 Keep the low accuracy flag until calibration. Verify four edges plus both
 horizontal positions against the raw chip readings, then the framework's
 reported XYZ values. Verify that turning the tablet actually rotates an
