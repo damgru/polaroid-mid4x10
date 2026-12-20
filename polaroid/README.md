@@ -1110,6 +1110,48 @@ Rockchip loader, boot the factory OS or establish a safe hardware restore.
 The logical userdata checks below are separate. A verified hardware recovery route is still missing.
 Do not flash the rehearsal disk or the provisional system copy.
 
+### Factory init mount rehearsal
+
+Run only in an isolated Linux test environment with trusted local inputs.
+The legacy kernel is for this QEMU experiment only. Keep the Android 17
+build and the physical device separate. Use a fresh Linux 4.9.337 source
+tree, an empty build directory outside the repository, GCC 12 for ARM,
+GNU cpio, e2fsprogs, unshare and QEMU with seccomp support. In this
+experiment binutils 2.46 needed the equivalent GNU assembler section
+flags in three ARM files. Apply that syntax adjustment only to a private
+copy of the legacy sources.
+
+```sh
+export ARCH=arm CROSS_COMPILE=arm-linux-gnueabihf-
+sed -i '/[.]section/s/#alloc, #execinstr/"ax"/; /[.]section/s/#alloc/"a"/' \
+  "$LINUX49/arch/arm/mm/proc-v7.S" "$LINUX49/arch/arm/boot/compressed/head.S" \
+  "$LINUX49/arch/arm/boot/compressed/piggy.S"
+make -C "$LINUX49" O="$GUEST_OUT" HOSTCFLAGS="-O2 -fcommon" \
+  KCONFIG_ALLCONFIG="$PWD/polaroid/kernel/stock-guest.config" allnoconfig
+make -C "$LINUX49" O="$GUEST_OUT" HOSTCFLAGS="-O2 -fcommon" zImage
+python3 -B polaroid/stock_guest.py "$EXPECTED" "$BOOT_CPIO" \
+  "$GUEST_OUT/arch/arm/boot/zImage" "$RECOVERED_SYSTEM"
+```
+
+Supply absolute paths with no symlink or parent traversal. EXPECTED
+is a private file with three independently trusted lowercase SHA-256
+digests, one per line in ramdisk, kernel and system order. Verify the
+provenance of each input before recording it. The system input is the
+2 GiB reconstruction, not a device. Only regular files are accepted.
+The runner pins read-only descriptors, uses a network namespace without
+a guest NIC and appends a temporary virtio fstab to the uncompressed
+factory boot CPIO. It attaches the system read-only, creates fresh ext4
+cache, metadata and data images without huge_file, and discards all
+guest files at the end of a bounded 35-second trial.
+
+Linux 7.3.9 with the old policy denied file mappings and factory init
+could not find the block nodes. On 4.9.337 with the same factory policy
+enforcing, fs_mgr mounted all four volumes in repeated trials. The trace
+also showed healthd and installd. A later data remount used an unsupported
+background_gc option and healthd lacked wake alarm permission and battery
+devices. The check covers initial mounts and the enforced healthd event.
+It cannot validate a full boot, shutdown, real userdata or eMMC recovery.
+
 ### Private logical userdata backup
 
 Two file-level passes over live /data produced identical byte streams.
