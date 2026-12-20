@@ -365,6 +365,32 @@ does not establish the final DTB or argument fixups for external boot.
 The emulator stopped after setup_boot_config, before interrupt
 initialization, device drivers or userspace.
 
+#### Comparing the stock handoff with the running tablet
+
+The already mounted debugfs on the physical tablet allowed a shell user
+to read two memblock files without a reboot. Keep the captures private.
+Skip this check if debugfs is unavailable or data recovery is active.
+
+```sh
+adb -d exec-out cat /sys/kernel/debug/memblock/memory > "$PRIVATE/memory"
+adb -d exec-out cat /sys/kernel/debug/memblock/reserved > "$PRIVATE/reserved"
+uv run --no-project --with unicorn==2.1.4 python -B polaroid/check_memblock.py "$SD_SELECTOR" "$STOCK_DTB" "$STOCK_BOOT" "$PRIVATE/memory" "$PRIVATE/reserved"
+```
+
+With the stock DTB unedited and the exact ramdisk length from boot.img,
+the recovered ARM setup code reproduced both reservations in the live
+1 GiB bank. Debugfs prints inclusive endpoints.
+
+| Candidate | Live range | Bytes |
+| --- | --- | ---: |
+| Final FDT including 128 bytes of capacity | 0x65600000..0x6561407f | 82,048 |
+| Boot ramdisk in place | 0x65bf0000..0x65d492eb | 1,413,868 |
+
+The sector-rounded transfer length would fail this comparison. The
+ranges support the in-place model for this stock boot. Memblock does
+not identify the contents or record r2. A different tree, ramdisk or
+loader path on microSD still requires its own validation.
+
 To measure the memory map for valid initrd placements, run one or both
 profiles. The second requires the verified private stock DTB. It uses
 1536 MiB of virtual RAM because QEMU virt starts 512 MiB below the

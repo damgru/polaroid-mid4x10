@@ -1,0 +1,19 @@
+{
+  "tadu": 2,
+  "id": "t-047f11a9-7725-4ecd-a771-5a7038973785",
+  "title": "Compare physical RK3126 memblock ranges with stock ARM handoff and ramdisk length",
+  "state": "done",
+  "category": "general",
+  "type": "task",
+  "priority": "high",
+  "created": "2026-12-20",
+  "started": "2026-12-20",
+  "assignees": [
+    "agent:codex"
+  ],
+  "closed": "2026-12-20",
+  "result": "Compare physical RK3126 memblock ranges with stock ARM handoff and ramdisk length",
+  "evidence": [
+    "Read-only debugfs on stock tablet matches both ranges from ARM loader emulation with exact boot.img length. Three host tests passed. No reboot or writes."
+  ]
+}
