@@ -611,6 +611,14 @@ and parsed stock line with the test tree. All six resulting
 when the console announced SD update. Successful simulated SD reads with
 either parameter record gave `storagemedia=sd`.
 
+With `sfdisk` and `mkfs.ext4` installed the same suite also covers a
+successful read of a GPT card without a Rockchip boot marker. It uses
+the actual four zero-filled sectors at LBA 64–67 of the generated card.
+The selector made only that one SD read. The parser used eMMC for the
+parameter table and both image headers, and the normal boot arguments
+selected eMMC. This covers the generated layout only. A GPT signature
+does not guarantee that the four sectors on an arbitrary card are blank.
+
 This checks the normal boot branch only. The test tree is a fixture for
 inspecting arguments, never an eMMC boot candidate. On the running tablet
 the stock shell could not read /proc/cmdline or the chosen boot arguments.

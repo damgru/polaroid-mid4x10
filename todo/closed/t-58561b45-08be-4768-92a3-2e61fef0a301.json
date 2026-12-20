@@ -1,0 +1,19 @@
+{
+  "tadu": 2,
+  "id": "t-58561b45-08be-4768-92a3-2e61fef0a301",
+  "title": "Verify eMMC fallback when the inserted ordinary GPT microSD reads successfully",
+  "state": "done",
+  "category": "general",
+  "type": "task",
+  "priority": "high",
+  "created": "2026-12-20",
+  "started": "2026-12-20",
+  "assignees": [
+    "agent:codex"
+  ],
+  "closed": "2026-12-20",
+  "result": "Verify eMMC fallback when the inserted ordinary GPT microSD reads successfully",
+  "evidence": [
+    "Ten tests passed with private ARM loader and generated GPT. One successful SD identification read, eMMC PARM and matching RockUSB headers, storagemedia=emmc in /chosen. Invalid windows and mixed failure injection rejected."
+  ]
+}

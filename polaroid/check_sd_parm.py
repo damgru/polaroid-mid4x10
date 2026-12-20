@@ -39,22 +39,27 @@ def probe(payload, sectors, *, stock=True, emmc=None):
     return selection(payload, sectors, stock=stock, emmc=emmc)[0]
 
 
-def selection(payload, sectors, *, stock=True, emmc=None, failed_sectors=None):
+def selection(payload, sectors, *, stock=True, emmc=None, failed_sectors=None, gpt_window=None):
     """Return parsed CMDLINE and the actual driver word and SD mode for bootrk replay."""
     from unicorn import Uc, UC_ARCH_ARM, UC_MODE_ARM, UC_HOOK_BLOCK, UC_PROT_READ, UC_PROT_WRITE, UC_PROT_EXEC
     from unicorn.arm_const import (UC_ARM_REG_R0, UC_ARM_REG_R1, UC_ARM_REG_R2, UC_ARM_REG_R3,
                                    UC_ARM_REG_SP, UC_ARM_REG_PC, UC_ARM_REG_LR)
     REGS = UC_ARM_REG_R0, UC_ARM_REG_R1, UC_ARM_REG_R2, UC_ARM_REG_R3
     require(hashlib.sha256(payload).hexdigest() == BUILD, "unsupported loader")
-    present = sectors is not None
-    require(emmc is None or (not present and stock), "eMMC control needs absent SD and stock PARM")
+    boot_sd = sectors is not None
+    require(emmc is None or (not boot_sd and stock), "eMMC control needs absent SD and stock PARM")
     failed = failed_sectors is not None
     require(not failed or (emmc is not None and type(failed_sectors) is int and 0 <= failed_sectors <= 4),
             "failed SD control requires eMMC and 0 to 4 sectors")
-    prefix = [(0, 64, 4)] if failed else []
-    device = 0 if present else 2
+    # A regular data card answers the controller successfully. The selector
+    # sees only the four sectors at LBA 64, outside the primary GPT entries.
+    data_card = gpt_window is not None
+    require(not data_card or (emmc is not None and not failed and isinstance(gpt_window, bytes)
+                              and gpt_window == bytes(4 * BLOCK)), "expected blank GPT selector window and eMMC")
+    prefix = [(0, 64, 4)] if failed or data_card else []
+    device = 0 if boot_sd else 2
     if emmc is None:
-        windows = {64: headers()[2 if present else 0], FW_BASE: sectors}
+        windows = {64: headers()[2 if boot_sd else 0], FW_BASE: sectors}
         references = {}
     else:
         windows, references = emmc_windows(*emmc)
@@ -89,23 +94,25 @@ def selection(payload, sectors, *, stock=True, emmc=None, failed_sectors=None):
         result = 0
         if off == 0xf4ac:  # Controller initialization
             devices.append(a)
-            result = int(not present and not failed and a == 0)
+            result = int(not boot_sd and not prefix and a == 0)
         elif off == 0xeb2c:  # Physical reads only, same SD marker as check_sd_selector.
             reads.append((a, b, c))
-            if failed and a == 0:
+            if data_card and a == 0:
+                require(reads == prefix, "unexpected data card read")
+                v.mem_write(d, gpt_window)
+            elif failed and a == 0:
                 require(reads == prefix, "unexpected SD read after failure")
                 v.mem_write(d, headers()[2][:failed_sectors * BLOCK].ljust(c * BLOCK, b"\0"))
-                v.reg_write(UC_ARM_REG_R0, 1)
-                v.reg_write(UC_ARM_REG_PC, v.reg_read(UC_ARM_REG_LR))
-                return
-            require(a == device, "unexpected media identification")
-            if (b, c) == (64, 4):
-                v.mem_write(d, windows[64])
+                result = 1
             else:
-                require((b - FW_BASE, d, c) == request, "unexpected physical read geometry")
-                data = windows.get(b)
-                require(data is not None and len(data) == c * BLOCK, "missing sector window")
-                v.mem_write(d, data)
+                require(a == device, "unexpected media identification")
+                if (b, c) == (64, 4):
+                    v.mem_write(d, windows[64])
+                else:
+                    require((b - FW_BASE, d, c) == request, "unexpected physical read geometry")
+                    data = windows.get(b)
+                    require(data is not None and len(data) == c * BLOCK, "missing sector window")
+                    v.mem_write(d, data)
         elif off == 0x1d1f4:  # memalign
             require((a, b) == (64, 524288), "unexpected allocation")
             result = buf
@@ -131,7 +138,7 @@ def selection(payload, sectors, *, stock=True, emmc=None, failed_sectors=None):
 
     require(call(0x109a0) == 0 and call(0x10b1c) == 0, "storage init or boot mode")
     state = word(word(0x83e80) - BASE), word(0x83788)
-    if not present:
+    if not boot_sd:
         mode = 0 if not failed_sectors else (2 if failed_sectors == 1 else 1)
         require(call(0x10a80) == 2 and devices == [0, 2] and state[1] == mode
                 and reads == prefix + [(2, 64, 4)] and not phases and not events, "eMMC fallback control")
@@ -163,7 +170,8 @@ def selection(payload, sectors, *, stock=True, emmc=None, failed_sectors=None):
             require(bytes(vm.mem_read(request[1], 4096)) == references[name], "RockUSB header mismatch")
     if emmc is not None:
         require(reads[len(prefix) + 2:] == [(2, 90112, 8), (2, 114688, 8)], "wrong eMMC header reads")
-        print("failed SD:" if failed else "absent SD:",
+        status = "failed SD:" if failed else "absent SD:"
+        print("GPT data SD:" if data_card else status,
               "simulated eMMC PARM parsed, boot and recovery headers matched RockUSB samples.")
         return line, state
     print("stock" if stock else "android", "normal SD: LBA 8192 count 128, CRC+parser passed,"

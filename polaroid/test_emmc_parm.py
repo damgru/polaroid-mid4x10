@@ -1,6 +1,7 @@
 """Replay stock eMMC fallback and normal boot arguments without loading a partition."""
 import os
 from pathlib import Path
+import shutil
 import subprocess
 import tempfile
 import unittest
@@ -11,6 +12,7 @@ from check_sd_parm import emmc_windows, probe, selection
 from check_sd_selector import headers, load
 from check_stock import read_local
 from loader_cmdline import command
+from ram import sd_card
 from recover_boot_regions import BLOCK, FW_BASE
 from test_loader_cmdline import record
 
@@ -43,6 +45,42 @@ class EmmcTest(unittest.TestCase):
             with self.assertRaisesRegex(ValueError, "RockUSB header"):
                 emmc_windows(root, root)
 
+    def assert_emmc_args(self, code, tree, path, expected, line, state, mode):
+        self.assertTrue(line == expected)
+        self.assertEqual(state, (0x00020002, mode))
+        _, _, blob = relocate(code, tree, prepare=lambda _: tree, parameter=line, storage=state)
+        path.write_bytes(blob)
+        words = subprocess.check_output(["fdtget", "-ts", path, "/chosen", "bootargs"]).split()
+        self.assertEqual([w for w in words if w.startswith(b"storagemedia=")], [b"storagemedia=emmc"])
+        self.assertIn(b"androidboot.hardware=rk30board", words)
+
+    @unittest.skipUnless(all(os.getenv(k) for k in ("SD_SELECTOR", "EMMC_BACKUP", "LOADER_SAMPLES",
+                                                    "EARLY_QEMU_BUILD")),
+                         "requires private samples, U-Boot, Unicorn and SD test tree")
+    @unittest.skipUnless(shutil.which("sfdisk") and shutil.which("mkfs.ext4"), "requires GPT and ext4 tools")
+    def test_successful_data_card_read(self):
+        code = load(Path(os.environ["SD_SELECTOR"]))
+        captures = Path(os.environ["EMMC_BACKUP"]), Path(os.environ["LOADER_SAMPLES"])
+        tree = (Path(os.environ["EARLY_QEMU_BUILD"]) / "rk3126-midb147pce51-sd.dtb").read_bytes()
+        expected = command(read_local(captures[1] / "sample-0", 4096), original=True)
+        with tempfile.TemporaryDirectory() as tmp:
+            source = Path(tmp) / "system.raw"
+            source.write_bytes(bytes(sd_card.MIB))
+            card, _ = sd_card.make_card(tmp, source)
+            with card.open("rb") as stream:
+                stream.seek(BLOCK)
+                self.assertEqual(stream.read(8), b"EFI PART")
+                stream.seek(64 * BLOCK)
+                window = stream.read(4 * BLOCK)
+            self.assertEqual(window, bytes(4 * BLOCK))
+            line, state = selection(code, None, emmc=captures, gpt_window=window)
+            self.assert_emmc_args(code, tree, Path(tmp) / "chosen.dtb", expected, line, state, 0)
+            for invalid in (window[:-1], headers()[1], headers()[2]):
+                with self.assertRaisesRegex(ValueError, "GPT selector window"):
+                    selection(code, None, emmc=captures, gpt_window=invalid)
+            with self.assertRaisesRegex(ValueError, "GPT selector window"):
+                selection(code, None, emmc=captures, gpt_window=window, failed_sectors=4)
+
     @unittest.skipUnless(all(os.getenv(k) for k in ("SD_SELECTOR", "EMMC_BACKUP", "LOADER_SAMPLES",
                                                     "EARLY_QEMU_BUILD")),
                          "requires private samples, U-Boot, Unicorn and SD test tree")
@@ -59,13 +97,7 @@ class EmmcTest(unittest.TestCase):
             for n, mode in ((None, 0), (0, 0), (1, 2), (2, 1), (3, 1), (4, 1)):
                 with self.subTest(transferred=n):
                     line, state = selection(code, None, emmc=captures, failed_sectors=n)
-                    self.assertTrue(line == expected)
-                    self.assertEqual(state, (0x00020002, mode))
-                    _, _, blob = relocate(code, tree, prepare=lambda _: tree, parameter=line, storage=state)
-                    path.write_bytes(blob)
-                    words = subprocess.check_output(["fdtget", "-ts", path, "/chosen", "bootargs"]).split()
-                    self.assertEqual([w for w in words if w.startswith(b"storagemedia=")], [b"storagemedia=emmc"])
-                    self.assertIn(b"androidboot.hardware=rk30board", words)
+                    self.assert_emmc_args(code, tree, path, expected, line, state, mode)
         with self.assertRaisesRegex(ValueError, "storage state"):
             relocate(code, tree, prepare=lambda _: tree, parameter=expected, storage=(0x00040000, 2))
 
