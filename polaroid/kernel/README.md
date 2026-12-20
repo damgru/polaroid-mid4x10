@@ -768,7 +768,9 @@ Linux 7.3.9 adaptation to a private copy and builds an external ARM module.
 polaroid/kernel/build-sd.sh --audio "$MMU_SRC" "$AUDIO_BUILD"
 polaroid/kernel/build-codec.sh "$ROCKCHIP_CODECS_DIR" "$AUDIO_BUILD"
 export AUDIO_DTB="$AUDIO_BUILD/rk3126-midb147pce51-sd.dtb"
-STOCK_DTB="$STOCK_DTB" python3 -B -m unittest discover -s polaroid -p test_audio.py
+# Optional local /system/etc/mixer_paths.xml for media route checks
+AUDIO_BUILD="$AUDIO_BUILD" STOCK_MIXER="${STOCK_MIXER:-}" STOCK_DTB="$STOCK_DTB" \
+    python3 -B -m unittest discover -s polaroid -p test_audio.py
 python3 -B polaroid/ram/bionic_smoke.py "$AOSP" "$AUDIO_BUILD/arch/arm/boot/zImage" \
     --product "$PROD" --first-stage --audio "$AUDIO_BUILD"
 python3 -B polaroid/sd_boot.py "$AUDIO_BUILD" "$PROD" "$AOSP" "$POLICY_DIR" \
@@ -781,6 +783,17 @@ running stock driver binds 0x10220000, the two-channel clock runs at
 controller with SPI 19, PL330 requests 0/1 and no external pin mux.
 Card RK_RK312X exposes HiFi PCM 0 and voice PCM 1 in both directions.
 The experimental simple-card describes only HiFi with MCLK at 256 × Fs.
+
+The local stock mixer maps media speaker and headphones to Playback Path
+SPK and HP_NO_MIC. Both main and headset microphone media routes refer
+to Capture MIC Path Main Mic. This does not establish a separate headset
+microphone. Set STOCK_MIXER to a private copy of that XML to compare these
+routes with the compiled module. The AUDIO_BUILD host test runs the patched
+probe, suspend, remove and shutdown callbacks with simulated I/O. It checks
+failure cleanup and cancellation of the pending three-second reset, mute,
+jack detection and capture work before power changes. Both probe stages
+reject debug GPIO, RK3128, hardware jack detection and non-MID profiles.
+The test cannot validate real interrupt timing or analog signals.
 
 Keep both I²S blocks, sound card and codec disabled. The SD packer checks
 all four. The QEMU module load checks symbol resolution only. Before

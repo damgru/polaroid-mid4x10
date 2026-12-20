@@ -5,8 +5,10 @@ import subprocess
 import tempfile
 import unittest
 from uuid import uuid4
+import xml.etree.ElementTree as ET
 
 from check_radio import cells
+from check_stock import read_local
 from sd_boot import board_tree
 
 
@@ -42,7 +44,13 @@ class AudioTest(unittest.TestCase):
         self.assertEqual(cells(self.tree, self.codec, "gpio_debug"), (0,))
         self.assertEqual(cells(self.stock, self.codec, "spk_use_axp"), (1,))
         props = subprocess.check_output(["fdtget", "-p", self.tree, self.codec], text=True).split()
-        self.assertNotIn("spk-ctl-gpios", props)
+        gpio0 = cells(self.stock, "/pinctrl@20008000/gpio0@2007c000", "phandle")
+        self.assertEqual(cells(self.stock, self.codec, "spk_ctl_io"), gpio0 + (30, 0))
+        self.assertEqual(cells(self.stock, self.codec, "boot_depop"), (1,))
+        self.assertEqual(cells(self.stock, self.codec, "pa_enable_time"), (1000,))
+        for prefix in ("spk", "hp"):
+            for suffix in ("-ctl-gpio", "-ctl-gpios", "_ctl_io"):
+                self.assertNotIn(prefix + suffix, props)
 
     def test_reject_early_audio(self):
         with tempfile.TemporaryDirectory() as tmp:
@@ -55,3 +63,43 @@ class AudioTest(unittest.TestCase):
                     subprocess.run(["fdtput", "-t", "s", src, node, "status", "okay"], check=True)
                     with self.assertRaisesRegex(ValueError, "audio path enabled"):
                         board_tree(src, out, str(uuid4()))
+
+
+@unittest.skipUnless(os.getenv("AUDIO_BUILD"), "requires build-codec.sh output")
+class CodecTest(unittest.TestCase):
+    def setUp(self):
+        self.driver = Path(os.environ["AUDIO_BUILD"]) / "mid4x10-codec"
+
+    def test_driver_lifecycle(self):
+        source = read_local(self.driver / "rk312x_codec.c", 512 * 1024).decode()
+        self.assertNotIn("create_freezable_workqueue(", source)
+        callbacks = []
+        for name in ("mid_profile", "quiesce", "probe", "suspend", "remove", "platform_shutdown"):
+            start = source.index(" rk312x_" + name + "(")
+            callbacks.append(source[source.rindex("\nstatic ", 0, start):source.index("\n}", start) + 2])
+        harness = Path(__file__).parent / "kernel/codec_lifecycle_test.c"
+        with tempfile.TemporaryDirectory() as tmp:
+            (Path(tmp) / "callbacks.inc").write_text("\n".join(callbacks))
+            exe = Path(tmp) / "codec-test"
+            subprocess.run(["cc", "-std=c11", "-Werror", "-I", tmp, harness, "-o", exe], check=True)
+            subprocess.run([exe], check=True)
+
+    @unittest.skipUnless(os.getenv("STOCK_MIXER"), "requires local stock mixer_paths.xml")
+    def test_media_routes(self):
+        mixer = ET.fromstring(read_local(Path(os.environ["STOCK_MIXER"]), 128 * 1024))
+        module = read_local(self.driver / "rk312x_codec.ko", 16 * 1024 * 1024)
+        for media, route, control, value in (
+            ("speaker", "speaker", "Playback Path", "SPK"),
+            ("headphones", "headphones", "Playback Path", "HP_NO_MIC"),
+            ("main-mic", "main-mic", "Capture MIC Path", "Main Mic"),
+            ("headset-mic", "main-mic", "Capture MIC Path", "Main Mic"),
+        ):
+            with self.subTest(media=media):
+                entry, = mixer.findall(f"./path[@name='media-{media}']")
+                target, = entry
+                self.assertEqual((target.tag, target.attrib), ("path", {"name": route}))
+                leaf, = mixer.findall(f"./path[@name='{route}']")
+                ctl, = leaf
+                self.assertEqual((ctl.tag, ctl.attrib), ("ctl", {"name": control, "value": value}))
+                for label in (control, value):
+                    self.assertTrue(label.encode() + b"\0" in module, label)

@@ -7,56 +7,220 @@
 -#include <linux/rockchip/grf.h>
 @@ -31 +29,0 @@
 -#include <asm/dma.h>
-@@ -1234 +1232 @@
+@@ -138 +135,0 @@
+-static struct workqueue_struct *rk312x_codec_workq;
+@@ -606 +603 @@
+-	if (!rk312x_priv) {
++	if (!rk312x_priv || !rk312x_priv->component) {
+@@ -1234 +1231 @@
 -		if (snd_soc_component_get_bias_level(component) == SND_SOC_BIAS_OFF) {
 +		if (snd_soc_dapm_get_bias_level(snd_soc_component_to_dapm(component)) == SND_SOC_BIAS_OFF) {
-@@ -1315 +1313 @@
+@@ -1315 +1312 @@
 -	case SND_SOC_DAIFMT_CBS_CFS:
 +	case SND_SOC_DAIFMT_CBC_CFC:
-@@ -1318 +1316 @@
+@@ -1318 +1315 @@
 -	case SND_SOC_DAIFMT_CBM_CFM:
 +	case SND_SOC_DAIFMT_CBP_CFP:
-@@ -1967 +1965 @@
+@@ -1860 +1857 @@
+-					queue_delayed_work(rk312x_codec_workq,
++					queue_delayed_work(system_freezable_wq,
+@@ -1943,0 +1941,16 @@
++static bool rk312x_mid_profile(const struct rk312x_codec_priv *codec)
++{
++	return codec->rk312x_for_mid == 1 && !codec->is_rk3128 &&
++	       !codec->codec_hp_det && !codec->gpio_debug;
++}
++
++static void rk312x_quiesce(void)
++{
++	/* Drain init first. The MID profile cannot register the RK3128 jack IRQ. */
++	cancel_delayed_work_sync(&rk312x_priv->init_delayed_work);
++	cancel_delayed_work_sync(&rk312x_priv->mute_delayed_work);
++	cancel_delayed_work_sync(&rk312x_priv->hpdet_work);
++	cancel_delayed_work_sync(&capture_delayed_work);
++	rk312x_codec_work_capture_type = RK312x_CODEC_WORK_NULL;
++}
++
+@@ -1946 +1958,0 @@
+-	unsigned int val=0;
+@@ -1948,8 +1960,2 @@
+-	if (rk312x_priv->codec_hp_det) {
+-        /* disable hp det interrupt */
+-		regmap_read(rk312x_priv->grf, GRF_ACODEC_CON, &val);
+-		regmap_write(rk312x_priv->grf, GRF_ACODEC_CON, 0x1f0013);
+-		regmap_read(rk312x_priv->grf, GRF_ACODEC_CON, &val);
+-		cancel_delayed_work_sync(&rk312x_priv->hpdet_work);
+-
+-	}
++	/* MID suspend already resets the codec and restores SELECT_CURRENT. */
++	rk312x_quiesce();
+@@ -1957,5 +1962,0 @@
+-		cancel_delayed_work_sync(&capture_delayed_work);
+-
+-		if (rk312x_codec_work_capture_type != RK312x_CODEC_WORK_NULL)
+-			rk312x_codec_work_capture_type = RK312x_CODEC_WORK_NULL;
+-
+@@ -1967 +1968 @@
 -		snd_soc_component_force_bias_level(component, SND_SOC_BIAS_OFF);
 +		snd_soc_dapm_force_bias_level(snd_soc_component_to_dapm(component), SND_SOC_BIAS_OFF);
-@@ -2051 +2049 @@
+@@ -1972,63 +1972,0 @@
+-static ssize_t gpio_show(struct kobject *kobj, struct kobj_attribute *attr,
+-			 char *buf)
+-{
+-	return 0;
+-}
+-
+-static ssize_t gpio_store(struct kobject *kobj, struct kobj_attribute *attr,
+-			  const char *buf, size_t n)
+-{
+-	const char *buftmp = buf;
+-	char cmd;
+-	int ret;
+-	struct rk312x_codec_priv *rk312x =
+-			snd_soc_component_get_drvdata(rk312x_priv->component);
+-
+-	ret = sscanf(buftmp, "%c ", &cmd);
+-	if (ret == 0)
+-		return ret;
+-	switch (cmd) {
+-	case 'd':
+-		if (rk312x->spk_ctl_gpio) {
+-			gpiod_set_value(rk312x->spk_ctl_gpio, 0);
+-			DBG(KERN_INFO"%s : spk gpio disable\n",__func__);
+-		}
+-
+-		if (rk312x->hp_ctl_gpio) {
+-			gpiod_set_value(rk312x->hp_ctl_gpio, 0);
+-			DBG(KERN_INFO"%s : disable hp gpio \n",__func__);
+-		}
+-		break;
+-	case 'e':
+-		if (rk312x->spk_ctl_gpio) {
+-			gpiod_set_value(rk312x->spk_ctl_gpio, 1);
+-			DBG(KERN_INFO"%s : spk gpio enable\n",__func__);
+-		}
+-
+-		if (rk312x->hp_ctl_gpio) {
+-		gpiod_set_value(rk312x->hp_ctl_gpio, 1);
+-		DBG("%s : enable hp gpio \n",__func__);
+-	}
+-		break;
+-	default:
+-		DBG(KERN_ERR"--rk312x codec %s-- unknown cmd\n", __func__);
+-		break;
+-	}
+-	return n;
+-}
+-static struct kobject *gpio_kobj;
+-struct gpio_attribute {
+-
+-	struct attribute    attr;
+-
+-	ssize_t (*show)(struct kobject *kobj, struct kobj_attribute *attr,
+-			char *buf);
+-	ssize_t (*store)(struct kobject *kobj, struct kobj_attribute *attr,
+-			 const char *buf, size_t n);
+-};
+-
+-static struct gpio_attribute gpio_attrs[] = {
+-	/*     node_name    permision       show_func   store_func */
+-	__ATTR(spk-ctl,  S_IRUGO | S_IWUSR,  gpio_show, gpio_store),
+-};
+-
+@@ -2051 +1989 @@
 -		snd_soc_component_force_bias_level(component, SND_SOC_BIAS_STANDBY);
 +		snd_soc_dapm_force_bias_level(snd_soc_component_to_dapm(component), SND_SOC_BIAS_STANDBY);
-@@ -2110,2 +2108,2 @@
+@@ -2110,2 +2048,2 @@
 -		snd_soc_component_force_bias_level(component, SND_SOC_BIAS_OFF);
 -		snd_soc_component_force_bias_level(component, SND_SOC_BIAS_STANDBY);
 +		snd_soc_dapm_force_bias_level(snd_soc_component_to_dapm(component), SND_SOC_BIAS_OFF);
 +		snd_soc_dapm_force_bias_level(snd_soc_component_to_dapm(component), SND_SOC_BIAS_STANDBY);
-@@ -2148,2 +2146 @@
+@@ -2145 +2082,0 @@
+-	int i = 0;
+@@ -2147,3 +2084,4 @@
+-	rk312x_codec->component = component;
 -	snd_soc_component_force_bias_level(component, SND_SOC_BIAS_OFF);
 -	clk_prepare_enable(rk312x_codec->pclk);
++	if (!rk312x_mid_profile(rk312x_codec))
++		return -EINVAL;
++
 +	snd_soc_dapm_force_bias_level(snd_soc_component_to_dapm(component), SND_SOC_BIAS_OFF);
-@@ -2249,0 +2247,5 @@
+@@ -2154,8 +2091,0 @@
+-	rk312x_codec_workq = create_freezable_workqueue("rk312x-codec");
+-
+-	if (rk312x_codec_workq == NULL) {
+-		DBG("%s : rk312x_codec_workq is NULL!\n", __func__);
+-		ret = -ENOMEM;
+-		goto err__;
+-	}
+-
+@@ -2171,2 +2101,4 @@
+-	snd_soc_add_component_controls(component, rk312x_snd_path_controls,
+-				       ARRAY_SIZE(rk312x_snd_path_controls));
++	ret = snd_soc_add_component_controls(component, rk312x_snd_path_controls,
++					     ARRAY_SIZE(rk312x_snd_path_controls));
++	if (ret)
++		goto err__;
+@@ -2176,0 +2109 @@
++	rk312x_codec->component = component;
+@@ -2178,13 +2110,0 @@
+-	if (rk312x_codec->gpio_debug) {
+-		gpio_kobj = kobject_create_and_add("codec-spk-ctl", NULL);
+-
+-		if (!gpio_kobj)
+-			return -ENOMEM;
+-		for (i = 0; i < ARRAY_SIZE(gpio_attrs); i++) {
+-			ret = sysfs_create_file(gpio_kobj, &gpio_attrs[i].attr);
+-			if (ret != 0) {
+-				DBG(KERN_ERR"create codec-spk-ctl sysfs %d error\n", i);
+-				/* return ret; */
+-			}
+-		}
+-	}
+@@ -2193,0 +2114 @@
++	rk312x_codec->component = NULL;
+@@ -2207,0 +2129 @@
++	rk312x_quiesce();
+@@ -2216,6 +2137,0 @@
+-	if (rk312x_priv->rk312x_for_mid) {
+-		cancel_delayed_work_sync(&capture_delayed_work);
+-
+-		if (rk312x_codec_work_capture_type != RK312x_CODEC_WORK_NULL)
+-			rk312x_codec_work_capture_type = RK312x_CODEC_WORK_NULL;
+-	}
+@@ -2225,0 +2142 @@
++	rk312x_priv->component = NULL;
+@@ -2249,0 +2167,5 @@
 +static void rk312x_clear_priv(void *unused)
 +{
 +	rk312x_priv = NULL;
 +}
 +
-@@ -2256,0 +2259,4 @@
+@@ -2256,0 +2179,4 @@
 +	if (!of_machine_is_compatible("polaroid,midb147pce51") ||
 +	    !of_device_is_available(rk312x_np) || rk312x_priv)
 +		return -ENODEV;
 +
-@@ -2263,0 +2270,3 @@
+@@ -2263,0 +2190,3 @@
 +	ret = devm_add_action_or_reset(&pdev->dev, rk312x_clear_priv, NULL);
 +	if (ret)
 +		return ret;
-@@ -2281 +2290,3 @@
+@@ -2281 +2210,3 @@
 -	if (!IS_ERR_OR_NULL(rk312x->hp_ctl_gpio)) {
 +	if (IS_ERR(rk312x->hp_ctl_gpio))
 +		return PTR_ERR(rk312x->hp_ctl_gpio);
 +	if (rk312x->hp_ctl_gpio) {
-@@ -2288 +2299,3 @@
+@@ -2288 +2219,3 @@
 -	if (!IS_ERR_OR_NULL(rk312x->spk_ctl_gpio)) {
 +	if (IS_ERR(rk312x->spk_ctl_gpio))
 +		return PTR_ERR(rk312x->spk_ctl_gpio);
 +	if (rk312x->spk_ctl_gpio) {
-@@ -2380,15 +2393,9 @@
+@@ -2356,0 +2290,4 @@
++	/* Only the MID profile without RK3128 IRQ or debug sysfs is supported. */
++	if (!rk312x_mid_profile(rk312x))
++		return -EINVAL;
++
+@@ -2380,15 +2317,9 @@
 -	rk312x->pclk = devm_clk_get(&pdev->dev, "g_pclk_acodec");
 -	if (IS_ERR(rk312x->pclk)) {
 -		dev_err(&pdev->dev, "Unable to get acodec pclk\n");
@@ -81,7 +245,7 @@
 +	ret = clk_set_rate(rk312x->mclk, 11289600);
 +	if (ret)
 +		return ret;
-@@ -2398,12 +2404,0 @@
+@@ -2398,12 +2328,0 @@
 -
 -err__:
 -	platform_set_drvdata(pdev, NULL);
@@ -94,8 +258,30 @@
 -	DBG("%s\n", __func__);
 -	rk312x_priv = NULL;
 -	return 0;
-@@ -2454 +2449 @@
+@@ -2414 +2332,0 @@
+-	unsigned int val = 0;
+@@ -2421,9 +2339 @@
+-	if (rk312x_priv->codec_hp_det) {
+-		/* disable hp det interrupt */
+-		regmap_read(rk312x_priv->grf, GRF_ACODEC_CON, &val);
+-		regmap_write(rk312x_priv->grf, GRF_ACODEC_CON, 0x1f0013);
+-		regmap_read(rk312x_priv->grf, GRF_ACODEC_CON, &val);
+-		DBG("disable codec_hp_det GRF_ACODEC_CON is 0x%x\n", val);
+-		cancel_delayed_work_sync(&rk312x_priv->hpdet_work);
+-	}
+-
++	rk312x_quiesce();
+@@ -2438,8 +2347,0 @@
+-	if (rk312x_priv->rk312x_for_mid) {
+-		cancel_delayed_work_sync(&capture_delayed_work);
+-		if (rk312x_codec_work_capture_type !=
+-					RK312x_CODEC_WORK_NULL)
+-			rk312x_codec_work_capture_type =
+-					RK312x_CODEC_WORK_NULL;
+-	}
+-
+@@ -2454 +2356 @@
 -	{ .compatible = "rockchip,rk3128-codec" },
 +	{ .compatible = "rockchip,rk3126-codec" },
-@@ -2466 +2460,0 @@
+@@ -2466 +2367,0 @@
 -	.remove = rk312x_platform_remove,
