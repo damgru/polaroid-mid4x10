@@ -1364,3 +1364,35 @@ disables the conflicting UART2 pins. The [Android 17 SD tests](android/README.md
 exercise partition selection, read-only mount, second-stage init and
 RAM swap on a virtual card. The physical tablet remains on stock 5.1.1.
 No standalone boot from removable media has been demonstrated.
+
+### ARMv7 color conversion on the physical RK3126
+
+Use the completed Android 17 product output, including the static libyuv,
+Bionic and toybox Rust dependencies. The build writes to a new external
+directory. The test rebuilds in a temporary directory and runs both programs
+in separate diskless Cortex-A7 guests. Neither command connects to a tablet.
+
+```sh
+export YUV_AOSP="$AOSP" YUV_OUT="$AOSP/out-mid4x10" YUV_KERNEL="$VIRT_ZIMAGE"
+polaroid/ram/build-stock-yuv.sh "$YUV_AOSP" "$YUV_OUT" "$NEW_PRIVATE_DIRECTORY"
+python3 -B -m unittest discover -s polaroid -p test_stock_yuv.py -v
+```
+
+Both variants passed on Linux 7.3.9 in QEMU. The physical test used the
+stock Android 5.1.1 shell at UID 2000, with a unique temporary directory
+on /dev tmpfs. The host compared each executable with its readback before
+execution and removed the executable and directory afterwards. No reboot,
+flash, root shell, camera access or display output was needed.
+
+* The static Android 17 Bionic probe aborted before conversion on Linux
+  3.10 with `arc4random data MADV_WIPEONFORK failed: Invalid argument`
+  (exit 134). See bionic/libc/upstream-openbsd/android/include/arc4random.h.
+  Keep the newer kernel and Bionic's fork protection. Do not retry this
+  variant on the stock kernel.
+* The freestanding standalone_yuv binary uses the same product libyuv
+  archive without starting Bionic. It checked the kernel's NEON capability
+  and 4096-byte pages, converted 600 synthetic I422 rows of 1024 pixels
+  each to ARGB using BT.601, compared all four bytes per pixel with the C
+  routine and checked opaque alpha. The physical run exited 0. This covers
+  CPU pixel conversion only. Video decoding, GPU composition, panel scanout
+  and Android 17 startup still need independent device tests.

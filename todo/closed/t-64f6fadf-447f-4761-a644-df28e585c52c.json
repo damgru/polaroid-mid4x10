@@ -1,0 +1,19 @@
+{
+  "tadu": 2,
+  "id": "t-64f6fadf-447f-4761-a644-df28e585c52c",
+  "title": "Run Android 17 Bionic ARMv7 code from tmpfs on physical RK3126",
+  "state": "done",
+  "category": "general",
+  "type": "task",
+  "priority": "high",
+  "created": "2026-12-20",
+  "started": "2026-12-20",
+  "assignees": [
+    "agent:codex"
+  ],
+  "closed": "2026-12-20",
+  "result": "Run Android 17 Bionic ARMv7 code from tmpfs on physical RK3126",
+  "evidence": [
+    "Physical RK3126 tmpfs execution confirmed Bionic 17 abort on stock Linux 3.10 MADV_WIPEONFORK, freestanding AOSP 17 libyuv NEON matched all 614400 pixels exit 0. Both probes passed diskless Linux 7.3.9. Verified cleanup, README and Denver."
+  ]
+}
