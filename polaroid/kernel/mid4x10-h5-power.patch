@@ -1,0 +1,58 @@
+--- a/drivers/bluetooth/hci_h5.c
++++ b/drivers/bluetooth/hci_h5.c
+@@ -113 +113 @@
+-	void (*open)(struct h5 *h5);
++	int (*open)(struct h5 *h5);
+@@ -214,0 +215,2 @@
++static int h5_close(struct hci_uart *hu);
++
+@@ -242,2 +244,9 @@
+-	if (h5->vnd && h5->vnd->open)
+-		h5->vnd->open(h5);
++	if (h5->vnd && h5->vnd->open) {
++		int err = h5->vnd->open(h5);
++
++		if (err) {
++			/* serdev closes the port, but not a failed protocol. */
++			h5_close(hu);
++			return err;
++		}
++	}
+@@ -990,2 +999,4 @@
+-static void h5_btrtl_open(struct h5 *h5)
+-{
++static int h5_btrtl_open(struct h5 *h5)
++{
++	int err;
++
+@@ -1013,3 +1024,7 @@
+-	/* The controller needs reset to startup */
+-	gpiod_set_value_cansleep(h5->enable_gpio, 0);
+-	gpiod_set_value_cansleep(h5->device_wake_gpio, 0);
++	/* Do not start H5 SYNC after a failed power or reset transition. */
++	err = gpiod_set_value_cansleep(h5->enable_gpio, 0);
++	if (err)
++		return err;
++	err = gpiod_set_value_cansleep(h5->device_wake_gpio, 0);
++	if (err)
++		return err;
+@@ -1018,3 +1033,6 @@
+-	/* The controller needs up to 500ms to wakeup */
+-	gpiod_set_value_cansleep(h5->enable_gpio, 1);
+-	gpiod_set_value_cansleep(h5->device_wake_gpio, 1);
++	err = gpiod_set_value_cansleep(h5->enable_gpio, 1);
++	if (err)
++		return err;
++	err = gpiod_set_value_cansleep(h5->device_wake_gpio, 1);
++	if (err)
++		return err;
+@@ -1021,0 +1040,2 @@
++
++	return 0;
+@@ -1031,2 +1051,4 @@
+-	gpiod_set_value_cansleep(h5->device_wake_gpio, 0);
+-	gpiod_set_value_cansleep(h5->enable_gpio, 0);
++	if (gpiod_set_value_cansleep(h5->device_wake_gpio, 0))
++		dev_warn(&h5->hu->serdev->dev, "failed to clear device wake\n");
++	if (gpiod_set_value_cansleep(h5->enable_gpio, 0))
++		dev_warn(&h5->hu->serdev->dev, "failed to disable controller\n");

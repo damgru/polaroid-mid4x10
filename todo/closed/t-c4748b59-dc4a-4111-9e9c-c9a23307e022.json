@@ -1,0 +1,19 @@
+{
+  "tadu": 2,
+  "id": "t-c4748b59-dc4a-4111-9e9c-c9a23307e022",
+  "title": "Stop RTL8723BS H5 open on AXP192 GPIO reset failure",
+  "state": "done",
+  "category": "general",
+  "type": "task",
+  "priority": "high",
+  "created": "2026-12-20",
+  "started": "2026-12-20",
+  "assignees": [
+    "agent:codex"
+  ],
+  "closed": "2026-12-20",
+  "result": "Stop RTL8723BS H5 open on AXP192 GPIO reset failure",
+  "evidence": [
+    "Linux 7.3.9 hci_uart.ko linked for ARM. Unpatched hci_h5.o ignored 20 injected failures, patched object passes all 20 and three normal starts in Unicorn. 274 regression tests passed. Physical RTS and GPIO timing still unverified."
+  ]
+}

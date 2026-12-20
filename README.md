@@ -30,7 +30,7 @@ Każdy wynik dotyczy środowiska wskazanego w tabeli. **Na Polaroidzie przetesto
 | Pamięć i pliki | 🟡 Częściowo | W QEMU dane przetrwały restart. Montowanie pamięci współdzielonej przekroczyło limit czasu dwukrotnie. Po połączeniu z usługą zawiodło powiadomienie o stanie woluminu. |
 | Grafika i pulpit | 🟡 Częściowo | W QEMU działa Launcher3. Mali-400 wyrenderował poprawne klatki 1024×600 na systemie fabrycznym. Pozostaje uruchomić akcelerację na Androidzie 17. |
 | Głośniki, słuchawki i mikrofon | 🟡 Częściowo | Na tablecie sprawdzono zasilanie toru audio podczas odtwarzania ciszy. Symulacja miksera obsługuje jednoczesne nagrywanie i odtwarzanie. Brakuje prób odsłuchu i nagrania na Androidzie 17. |
-| Wi-Fi i Bluetooth | 🟡 Częściowo | Wirtualna sieć obsłużyła DHCP, ping i HTTP. Symulowany Bluetooth H5 pozostał w stanie ON po rozruchu. Odtworzyliśmy sekwencje zasilania obu modułów i dodaliśmy opóźnienia Wi-Fi. Na RTL8723BS pozostają do sprawdzenia sygnał RTS, internet i parowanie. |
+| Wi-Fi i Bluetooth | 🟡 Częściowo | Wirtualna sieć obsłużyła DHCP, ping i HTTP. Symulowany Bluetooth H5 pozostał w stanie ON po rozruchu. Po poprawce sterownik H5 przerwał start we wszystkich 20 symulowanych awariach zasilania. Na RTL8723BS pozostają do sprawdzenia sygnał RTS, internet i parowanie. |
 | Ekran i dotyk | 🟡 Częściowo | W QEMU obraz 1024×600 i gest wielopunktowy przeszły test. Panel i kontroler dotyku czekają na próbę na płycie. |
 | Wideo | 🟡 Częściowo | Fabryczny dekoder sprzętowy odtworzył klatki H.264. Na tablecie sprawdzono też programowy dekoder z Androida 17. Brakuje testu akceleracji w nowym systemie. |
 | Aparaty | 🟡 Częściowo | Fabryczny system wykrywa przedni aparat. Odczyt identyfikatora tylnego zawiódł. Oba są wyłączone w nowym jądrze. |

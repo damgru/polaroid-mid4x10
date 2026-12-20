@@ -1,0 +1,115 @@
+"""Run the ARM32 H5 startup and rollback paths without physical GPIO access."""
+import os
+from pathlib import Path
+import re
+import struct
+import subprocess
+import unittest
+
+
+@unittest.skipUnless(os.getenv("H5_ARM_OBJECT"), "needs the private Linux 7.3.9 hci_h5.o and Unicorn")
+class H5PowerTest(unittest.TestCase):
+    @classmethod
+    def setUpClass(cls):
+        obj = Path(os.environ["H5_ARM_OBJECT"])
+        cls.code = subprocess.check_output(["llvm-objcopy", "-O", "binary", "-j", ".text", obj, "-"])
+        cls.base = 0x10000
+        symbols = subprocess.check_output(["llvm-nm", "-S", obj], text=True)
+        cls.func = {name: cls.base + int(offset, 16) for offset, name in re.findall(
+            r"^([0-9a-f]+) [0-9a-f]+ t (h5_\w+)$", symbols, re.M)}
+        rel = subprocess.check_output(["llvm-objdump", "-r", obj], text=True)
+        section = rel.split("RELOCATION RECORDS FOR [.text]:")[1].split("\n\n")[0]
+        cls.calls = {cls.base + int(offset, 16): name for offset, name in re.findall(
+            r"^([0-9a-f]+) R_ARM_(?:CALL|JUMP24)\s+(\S+)$", section, re.M)}
+
+    def replay(self, fail, cleanup_fail, wake, runtime_pm):
+        from unicorn import Uc, UC_ARCH_ARM, UC_MODE_ARM, UC_HOOK_CODE
+        from unicorn.arm_const import (UC_ARM_REG_R0, UC_ARM_REG_R1, UC_ARM_REG_LR,
+                                       UC_ARM_REG_PC, UC_ARM_REG_SP)
+
+        cpu = Uc(UC_ARCH_ARM, UC_MODE_ARM)
+        cpu.mem_map(self.base, 0x10000)
+        cpu.mem_write(self.base, self.code)
+        cpu.mem_map(0, 4096)  # unresolved jiffies load for mod_timer()
+        cpu.mem_map(0x20000, 0x8000)
+        hu, serdev, h5, vendor, done = 0x20000, 0x21000, 0x22000, 0x23000, 0x24000
+
+        def put(address, value):
+            cpu.mem_write(address, struct.pack("<I", value))
+
+        # Clang 21 offsets in the Polaroid ARM SD build. Exercise serdev only.
+        put(hu + 4, serdev)
+        put(serdev + 0x40, h5)
+        put(h5 + 0xb4, 0 if runtime_pm else 4)  # RTL8723BS uses H5_WAKEUP_DISABLE
+        put(h5 + 0xec, vendor)
+        put(h5 + 0xf4, 1)
+        put(h5 + 0xf8, wake)
+        put(vendor + 4, self.func["h5_btrtl_open"])
+        put(vendor + 8, self.func["h5_btrtl_close"])
+        writes, sleeps, calls, uart, bits = [], [], [], [], []
+
+        def step(vm, pc, size, data):
+            name = self.calls.get(pc)
+            if name is None:
+                return
+            a, b = vm.reg_read(UC_ARM_REG_R0), vm.reg_read(UC_ARM_REG_R1)
+            calls.append(name)
+            if name.startswith("serdev_device_set_"):
+                self.assertEqual(a, serdev)
+                uart.append((name.removeprefix("serdev_device_set_"), b))
+            if name == "_set_bit":
+                bits.append((a, b))
+            if name == "h5_close":
+                vm.reg_write(UC_ARM_REG_LR, pc + 4)
+                vm.reg_write(UC_ARM_REG_PC, self.func[name])
+                return
+            result = 0
+            if name == "gpiod_set_value_cansleep":
+                writes.append((a, b))
+                if len(writes) == fail:
+                    self.assertNotEqual(a, 0)
+                    result = -5  # EIO
+                elif cleanup_fail and len(writes) > fail and a:
+                    result = -1  # EPERM during rollback
+            elif name == "msleep":
+                sleeps.append(a)
+            elif name == "serdev_device_set_baudrate":
+                result = b
+            else:
+                self.assertIn(name, {"_set_bit", "_clear_bit", "timer_init_key", "timer_delete_sync",
+                                     "mod_timer", "skb_queue_purge_reason", "sk_skb_reason_drop",
+                                     "serdev_device_set_flow_control", "serdev_device_set_parity",
+                                     "__pm_runtime_set_status", "__pm_runtime_use_autosuspend",
+                                     "pm_runtime_set_autosuspend_delay", "pm_runtime_enable",
+                                     "__pm_runtime_disable", "_dev_warn"})
+            vm.reg_write(UC_ARM_REG_R0, result & 0xffffffff)
+            # A tail call jumps back to the caller, a BL continues at PC+4.
+            tail = (vm.mem_read(pc, 4)[3] & 15) == 10
+            vm.reg_write(UC_ARM_REG_PC, vm.reg_read(UC_ARM_REG_LR) if tail else pc + 4)
+
+        cpu.hook_add(UC_HOOK_CODE, step)
+        cpu.reg_write(UC_ARM_REG_R0, hu)
+        cpu.reg_write(UC_ARM_REG_SP, 0x28000)
+        cpu.reg_write(UC_ARM_REG_LR, done)
+        cpu.emu_start(self.func["h5_open"], done, count=1000)
+        self.assertEqual(cpu.reg_read(UC_ARM_REG_PC), done)
+        self.assertEqual(cpu.reg_read(UC_ARM_REG_R0), 0xfffffffb if fail else 0)
+        self.assertEqual(struct.unpack("<I", cpu.mem_read(hu + 0x6c, 4))[0], 0 if fail else h5)
+        self.assertEqual(uart, [("flow_control", 0), ("parity", 1), ("baudrate", 115200)])
+        self.assertEqual(bits.count((3, hu + 16)), int(not fail))  # HCI_UART_INIT_PENDING
+        sequence = [(1, 0), (wake, 0), (1, 1), (wake, 1)]
+        self.assertEqual(writes, sequence[:fail] + [(wake, 0), (1, 0)] if fail else sequence)
+        self.assertEqual(sleeps, ([] if fail <= 2 else [100]) if fail else [100, 500])
+        self.assertEqual(calls.count("mod_timer"), int(not fail))
+        self.assertEqual(calls.count("timer_delete_sync"), int(bool(fail)))
+        self.assertEqual(calls.count("skb_queue_purge_reason"), 3 if fail else 0)
+        self.assertEqual(calls.count("pm_runtime_enable"), int(runtime_pm))
+        self.assertEqual(calls.count("__pm_runtime_disable"), int(runtime_pm and bool(fail)))
+        self.assertEqual(calls.count("_dev_warn"), (2 if wake else 1) if cleanup_fail else 0)
+
+    def test_reset_and_rollback(self):
+        for wake, runtime_pm in ((0, False), (2, False), (2, True)):
+            for fail in ((0, 1, 3) if not wake else range(5)):
+                for cleanup_fail in ((False, True) if fail else (False,)):
+                    with self.subTest(wake=wake, pm=runtime_pm, fail=fail, rollback=cleanup_fail):
+                        self.replay(fail, cleanup_fail, wake, runtime_pm)

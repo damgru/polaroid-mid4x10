@@ -499,6 +499,33 @@ The Linux 7.3.9 H5 Realtek open path waits 100 ms low and 500 ms high.
 The need for the separate RTS pulse on the board is still unverified.
 The replay models delays and GPIO calls, not measured voltage or timing.
 
+### Realtek H5 reset errors
+
+For the patched radio or network SD build, use a private Linux 7.3.9
+source copy. Apply this once **before** running the build script.
+The original radio builds remain available from an unmodified tree.
+
+```sh
+patch="$PWD/polaroid/kernel/mid4x10-h5-power.patch"
+git -C "$MMU_SRC" apply --check --unidiff-zero "$patch"
+git -C "$MMU_SRC" apply --unidiff-zero "$patch"
+# After building the Android SD (--android) profile with Clang 21
+H5_ARM_OBJECT="$ANDROID_SD_BUILD/drivers/bluetooth/hci_h5.o" PYTHONPATH=polaroid \
+  python3 -B -m unittest test_h5_power
+```
+
+The test needs Unicorn and LLVM tools. Its ARM32 structure offsets are
+specific to the tested SD kernel configuration. It runs the compiled H5
+open and close code with simulated serdev, GPIO, timer and PM calls.
+All three success controls retain even parity, 115200 baud, flow control
+off and the 100/500 ms delays. The unmodified driver returned success in
+20 injected failure cases. The patched driver returns the initial error,
+skips H5 SYNC and releases protocol state before serdev closes the port.
+It attempts both shutdown writes even if the first fails. A warning on a
+failed rollback does not guarantee that the radio is off. Only enable
+is wired on this board. Wake GPIO and runtime PM cases cover shared code.
+The patch does not change suspend, RTS or the disabled DT nodes.
+
 ### AXP192 radio outputs
 
 The radio build also compiles two external ARM modules into
