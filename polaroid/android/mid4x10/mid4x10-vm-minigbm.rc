@@ -1,0 +1,3 @@
+# On the VM, minigbm checks the environment before consulting vendor properties.
+on early-init
+    export vendor.minigbm.debug 0

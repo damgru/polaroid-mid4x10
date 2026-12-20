@@ -123,6 +123,14 @@ def audit_variant(fs, variant):
     require(priming == ([("/system/build.prop", b"0")] if vm else []),
             f"unexpected shader cache setting for {variant}")
     audit_fstab(fs, variant)
+    # Older VM images predate this optional debug default.
+    config = "/system/etc/init/mid4x10-vm-minigbm.rc"
+    if fs.read("stat", config):
+        require(vm, "VM minigbm configuration in tablet image")
+        lines = [line.strip() for line in fs.contents(config).splitlines()
+                 if line.strip() and not line.lstrip().startswith(b"#")]
+        require(lines == [b"on early-init", b"export vendor.minigbm.debug 0"],
+                "unexpected VM minigbm configuration")
     if vm:
         rules = fs.contents("/system/vendor/etc/selinux/vendor_sepolicy.cil").splitlines()
         for suffix in ("wakeup", "rtc/rtc0/alarmtimer.0.auto/wakeup"):

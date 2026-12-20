@@ -191,6 +191,23 @@ show:
             self.assertEqual(rules, [f"device/polaroid/mid4x10/fstab.mid4x10{suffix}:system/etc/fstab.mid4x10"])
 
 
+class VmGraphicsTest(unittest.TestCase):
+    def test_minigbm_config_only_in_vm_product(self):
+        from pathlib import Path
+        import subprocess
+        board = Path(__file__).parent / "android/mid4x10"
+        name = "mid4x10-vm-minigbm.rc"
+        for vm in (False, True):
+            product = "polaroid_mid4x10_vm.mk" if vm else "polaroid_mid4x10.mk"
+            output = subprocess.check_output(
+                ["make", "--no-print-directory", "-s", "-f", "-"], cwd=board, text=True,
+                input=f"TARGET_COPY_OUT_SYSTEM := system\ninclude {product}\n"
+                      "show:\n\t@echo $(PRODUCT_COPY_FILES)\n")
+            rules = [item for item in output.split() if name in item]
+            expected = f"device/polaroid/mid4x10/{name}:system/etc/init/{name}"
+            self.assertEqual(rules, [expected] if vm else [])
+
+
 class SwapProductTest(unittest.TestCase):
     def test_swap_files_and_label(self):
         from pathlib import Path

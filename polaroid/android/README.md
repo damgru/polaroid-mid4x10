@@ -702,6 +702,16 @@ libEGL_mid4x10.so and libgallium_dri.so. The new pair passed the ARM
 window test with ten frames over three buffers. Check the client logs
 in a fresh Android boot before concluding the denials are resolved.
 
+The VM product installs mid4x10-vm-minigbm.rc in /system/etc/init.
+Minigbm checks the environment before reading vendor.minigbm.debug.
+Exporting 0 during early-init selects neither log_bos nor nocompression.
+It avoids the optional property lookup without granting new permissions.
+While boot animation was running, the control logged two denied lookups
+and the guest with the export logged none. Both passed the changing
+frame check. Confirm the later app processes after boot as well.
+The image audit accepts older VMs without this file, checks its contents
+when present and rejects it on the tablet.
+
 Keep the VM libraries separate from the tablet package. After normal
 device selection fails in software mode, this build checks the kernel
 driver name on /dev/dri/card0 and uses kms_swrast for VKMS. It reports

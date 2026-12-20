@@ -147,6 +147,11 @@ service vendor.power-default /vendor/bin/hw/android.hardware.power-service.examp
         self.put("system/vendor/apex/com.android.hardware.audio.apex")
         fstab = self.put("system/etc/fstab.mid4x10", (BOARD_DIR / "fstab.mid4x10").read_bytes())
         audit_variant(self.disk(), "tablet")
+        config = self.put("system/etc/init/mid4x10-vm-minigbm.rc",
+                          (BOARD_DIR / "mid4x10-vm-minigbm.rc").read_bytes())
+        with self.assertRaisesRegex(ValueError, "VM minigbm"):
+            audit_variant(self.disk(), "tablet")
+        config.unlink()
         for name in ("gatekeeper.nonsecure", "keymint.rust_nonsecure"):
             self.put(f"system/vendor/apex/com.android.hardware.{name}.apex")
             with self.assertRaisesRegex(ValueError, "reference HAL"):
@@ -168,6 +173,12 @@ service vendor.power-default /vendor/bin/hw/android.hardware.power-service.examp
             audit_variant(self.disk(), "vm")
         policy.write_bytes("\n".join(labels).encode())
         audit_variant(self.disk(), "vm")
+        config.write_bytes((BOARD_DIR / "mid4x10-vm-minigbm.rc").read_bytes())
+        audit_variant(self.disk(), "vm")
+        config.write_bytes(b"on early-init\n    export vendor.minigbm.debug log_bos\n")
+        with self.assertRaisesRegex(ValueError, "VM minigbm"):
+            audit_variant(self.disk(), "vm")
+        config.unlink()
         extra = self.put("system/product/etc/build.prop", b"ro.hw_timeout_multiplier=1\n")
         with self.assertRaisesRegex(ValueError, "timeout"):
             audit_variant(self.disk(), "vm")

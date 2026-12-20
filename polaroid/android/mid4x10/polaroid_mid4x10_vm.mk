@@ -12,3 +12,6 @@ PRODUCT_SYSTEM_PROPERTIES += ro.hw_timeout_multiplier=50
 
 # Avoid blocking SystemUI on software shader compilation under ARM emulation.
 PRODUCT_SYSTEM_PROPERTIES += service.sf.prime_shader_cache=0
+
+# Set the minigbm debug environment before graphics services start.
+PRODUCT_COPY_FILES += device/polaroid/mid4x10/mid4x10-vm-minigbm.rc:$(TARGET_COPY_OUT_SYSTEM)/etc/init/mid4x10-vm-minigbm.rc
