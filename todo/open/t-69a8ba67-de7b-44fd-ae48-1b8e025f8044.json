@@ -14,6 +14,7 @@
   "notes": [
     "First quad virtual SD guest showed CPU1 rcu_sched self-detected stall at 68.495 s (swapper/1 do_idle, one tick, 2621 jiffies), then mounted /data. Two guests and host tests overlapped with affinity changes. Repeat alone with fixed CPU assignment.",
     "Quad guest at 974 s: CPU0 RCU stall, virtual SDHCI timeout with INT_STATUS 2 and zero blocks remaining. Dual duplex guest logged RCU stall at 1008 s. Both resumed logging after serial input, cause unconfirmed.",
-    "Quad SD guest completed Android user 0 boot, Launcher3 focus, audio continuity and H5 after two RCU stalls. Single-thread TCG guard comparisons timed out both with and without icount. Test suite with matched desktop product and verify filter passed 295 tests including dual and quad log replays."
+    "Quad SD guest completed Android user 0 boot, Launcher3 focus, audio continuity and H5 after two RCU stalls. Single-thread TCG guard comparisons timed out both with and without icount. Test suite with matched desktop product and verify filter passed 295 tests including dual and quad log replays.",
+    "Dual desktop with touch fault and duplex audio had one busy vCPU during a long unchanged main thread runtime. QMP status query followed by RCU stall report at 976.5 s. Added passive --vm-watch-loop. Short OP-TEE ARM guest passed 51 samples (1.51 s longest interval), RCU replay rejected three desktop logs. 315 tests passed."
   ]
 }

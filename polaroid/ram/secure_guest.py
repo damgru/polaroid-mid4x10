@@ -44,7 +44,7 @@ DESKTOP = (WAKE + b"; ready=$?; echo MID4X10-wake-result=$ready; " + START_INFO 
 def boot(tmp, bios, kernel, ram, bootargs, *, card=None, timeout=45, rng=False, stop=None,
          framework=False, dual=False, desktop=False, touch=None, split_monitor=False, relocated_tree=None,
          trace_rng=False, trace_dropbox=False, audio_wake=False, health=False, low_rate=False, usb=False,
-         single_queue=False, storage_trace=False, wakeup_stats=False, quad=False):
+         single_queue=False, storage_trace=False, wakeup_stats=False, quad=False, loop_watch=None):
     if quad and (dual or not split_monitor or relocated_tree is None):
         raise ValueError("four CPUs require a dedicated SD monitor and relocated tree")
     if wakeup_stats and not health:
@@ -90,6 +90,8 @@ def boot(tmp, bios, kernel, ram, bootargs, *, card=None, timeout=45, rng=False, 
             checking_home = False
             checking_usb = False
             while vm.poll() is None:
+                if loop_watch is not None:
+                    loop_watch.observe(vm.pid)
                 current = console.read_bytes()
                 if framework and not requested and b"started service 'surfaceflinger' has pid " in current:
                     # Use only the disposable userdebug VM's serial shell.

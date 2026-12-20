@@ -5439,6 +5439,22 @@ optional audio checks so a restart still fails the test and the desktop
 result remains visible. The same log contained two RCU timer wakeup
 delays of 7979 and 28155 ticks at 100 Hz. Causality remains unconfirmed.
 
+On a Linux host add `--vm-watch-loop` to the tee_image.py command to
+sample the QEMU main thread's /proc/PID/schedstat counter at each console
+check. This passive check rejects an unchanged runtime for at least 3 s
+or an RCU stall, missed timer wakeup or starvation report. Three seconds
+is a diagnostic threshold for this active boot workload. A sleeping host
+thread alone cannot establish deadlock. A stall between samples can be
+missed. A busy vCPU is independent of the main thread.
+
+A short ARM boot with OP-TEE passed with 51 samples and a longest observed
+quiet interval of 1.51 s. Replaying three desktop kernel logs separately
+rejected all three for RCU stalls. In one dual-core diagnostic boot the
+main thread and one vCPU stopped accruing runtime while the second vCPU
+continued. After an external QMP status query the console resumed with
+an RCU report at 976.5 s. The passive check sends no QMP requests and
+does not change guest options or timeouts.
+
 To isolate idle handling, add `--vm-poll-idle` to the same VM command.
 This requests `nohlt` on the temporary guest command line. Use a kernel
 with CONFIG_GENERIC_IDLE_POLL_SETUP=y. The check rejects missing,
