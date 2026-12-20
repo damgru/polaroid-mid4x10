@@ -56,3 +56,33 @@
 +		dev_warn(&h5->hu->serdev->dev, "failed to clear device wake\n");
 +	if (gpiod_set_value_cansleep(h5->enable_gpio, 0))
 +		dev_warn(&h5->hu->serdev->dev, "failed to disable controller\n");
+@@ -1042,0 +1065,2 @@
++	int err;
++
+@@ -1044,6 +1068,14 @@
+-	gpiod_set_value_cansleep(h5->device_wake_gpio, 0);
+-
+-	if (test_bit(H5_WAKEUP_DISABLE, &h5->flags))
+-		gpiod_set_value_cansleep(h5->enable_gpio, 0);
+-
+-	return 0;
++	err = gpiod_set_value_cansleep(h5->device_wake_gpio, 0);
++	if (!err && test_bit(H5_WAKEUP_DISABLE, &h5->flags))
++		err = gpiod_set_value_cansleep(h5->enable_gpio, 0);
++	if (!err)
++		return 0;
++
++	/* A failed suspend may not be followed by a resume callback. */
++	if (h5->device_wake_gpio &&
++	    gpiod_set_value_cansleep(h5->device_wake_gpio, 1))
++		dev_warn(&h5->hu->serdev->dev, "failed to restore device wake\n");
++	if (test_bit(H5_HW_FLOW_CONTROL, &h5->flags))
++		serdev_device_set_flow_control(h5->hu->serdev, true);
++
++	return err;
+@@ -1087 +1119,4 @@
+-		gpiod_set_value_cansleep(h5->device_wake_gpio, 1);
++		int err = gpiod_set_value_cansleep(h5->device_wake_gpio, 1);
++
++		if (err)
++			return err;

@@ -524,7 +524,32 @@ skips H5 SYNC and releases protocol state before serdev closes the port.
 It attempts both shutdown writes even if the first fails. A warning on a
 failed rollback does not guarantee that the radio is off. Only enable
 is wired on this board. Wake GPIO and runtime PM cases cover shared code.
-The patch does not change suspend, RTS or the disabled DT nodes.
+The updated patch also propagates GPIO failures in the Realtek sleep
+callbacks. Apply it once to fresh 7.3.9 sources, including when moving
+from the older open-only patch. If lowering the wake line fails, the
+driver leaves enable untouched. If either write fails it attempts to
+restore the optional wake line and re-enables UART flow control when
+negotiated. The first error survives a failed rollback. A failed enable
+write leaves the actual controller state uncertain. No extra power pulse
+is issued. On the shared runtime-resume path an unsuccessful wake write
+now returns its error before UART flow control is enabled.
+
+The ARM serdev callback replay covered 16 injected error cases and eight
+successful GPIO sequences with flow control both on and off. The previous
+patch returned success on all 16 errors. Only two fault cases correspond
+to this board's enable-only wiring. The rest exercise shared driver code.
+The separate RTL8723BS resume test checked that the driver queues a
+reprobe and returns ENOMEM on allocation failure in both flow-control
+configurations. It does not execute the worker or prove reconnection.
+A diskless ARM guest loaded the rebuilt hci_uart module, opened an HCI
+socket and passed the simulated AXP192 GPIO checks. In Linux 7.3.9
+gpiod_set_value_cansleep returns an int. This patch needs that API.
+For all 64 initial latch values with both radios enabled, the mock
+regmap rejected the Bluetooth shutdown write and the GPIO consumer
+received EIO. A subsequent successful write cleared only the Bluetooth
+bit. This separate provider test explicitly retries the write. H5 does
+not automatically retry it. Neither the board RTS sequence nor the
+disabled DT nodes changed.
 
 ### AXP192 radio outputs
 

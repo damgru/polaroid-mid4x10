@@ -1,4 +1,4 @@
-"""Run the ARM32 H5 startup and rollback paths without physical GPIO access."""
+"""Run the ARM32 H5 startup, sleep and rollback paths without physical GPIO access."""
 import os
 from pathlib import Path
 import re
@@ -22,9 +22,10 @@ class H5PowerTest(unittest.TestCase):
         cls.calls = {cls.base + int(offset, 16): name for offset, name in re.findall(
             r"^([0-9a-f]+) R_ARM_(?:CALL|JUMP24)\s+(\S+)$", section, re.M)}
 
-    def replay(self, fail, cleanup_fail, wake, runtime_pm):
+    def replay(self, fail, cleanup_fail, wake, runtime_pm, *, sleep=None, allocation_error=False):
         from unicorn import Uc, UC_ARCH_ARM, UC_MODE_ARM, UC_HOOK_CODE
-        from unicorn.arm_const import (UC_ARM_REG_R0, UC_ARM_REG_R1, UC_ARM_REG_LR,
+        from unicorn.arm_const import (UC_ARM_REG_R0, UC_ARM_REG_R1, UC_ARM_REG_R2,
+                                       UC_ARM_REG_LR,
                                        UC_ARM_REG_PC, UC_ARM_REG_SP)
 
         cpu = Uc(UC_ARCH_ARM, UC_MODE_ARM)
@@ -46,7 +47,11 @@ class H5PowerTest(unittest.TestCase):
         put(h5 + 0xf8, wake)
         put(vendor + 4, self.func["h5_btrtl_open"])
         put(vendor + 8, self.func["h5_btrtl_close"])
+        put(vendor + 12, self.func["h5_btrtl_suspend"])
+        put(vendor + 16, self.func["h5_btrtl_resume"])
         writes, sleeps, calls, uart, bits = [], [], [], [], []
+
+        reprobe = 0x25000
 
         def step(vm, pc, size, data):
             name = self.calls.get(pc)
@@ -71,6 +76,15 @@ class H5PowerTest(unittest.TestCase):
                     result = -5  # EIO
                 elif cleanup_fail and len(writes) > fail and a:
                     result = -1  # EPERM during rollback
+            elif name == "__kmalloc_cache_noprof":
+                result = 0 if allocation_error else reprobe
+            elif name == "get_device":
+                self.assertEqual(a, serdev)
+                result = serdev
+            elif name == "queue_work_on":
+                self.assertEqual(vm.reg_read(UC_ARM_REG_R2), reprobe + 4)
+                self.assertEqual(struct.unpack("<I", vm.mem_read(reprobe, 4))[0], serdev)
+                result = 1
             elif name == "msleep":
                 sleeps.append(a)
             elif name == "serdev_device_set_baudrate":
@@ -106,6 +120,61 @@ class H5PowerTest(unittest.TestCase):
         self.assertEqual(calls.count("pm_runtime_enable"), int(runtime_pm))
         self.assertEqual(calls.count("__pm_runtime_disable"), int(runtime_pm and bool(fail)))
         self.assertEqual(calls.count("_dev_warn"), (2 if wake else 1) if cleanup_fail else 0)
+
+        if sleep is None:
+            return
+
+        # Model successful UART setup, then invoke the actual serdev PM callbacks.
+        resume, flow, fail, cleanup_fail = sleep
+        put(h5 + 0xb4, (0 if runtime_pm else 4) | (8 if flow else 0))
+        writes.clear()
+        uart.clear()
+        calls.clear()
+        cpu.reg_write(UC_ARM_REG_R0, serdev)
+        cpu.reg_write(UC_ARM_REG_LR, done)
+        entry = "h5_serdev_resume" if resume else "h5_serdev_suspend"
+        cpu.emu_start(self.func[entry], done, count=500)
+        self.assertEqual(cpu.reg_read(UC_ARM_REG_PC), done)
+        result = struct.unpack("<i", struct.pack("<I", cpu.reg_read(UC_ARM_REG_R0)))[0]
+        if resume and not runtime_pm:
+            self.assertEqual(result, -12 if allocation_error else 0)
+            self.assertEqual(calls, ["__kmalloc_cache_noprof"] +
+                             ([] if allocation_error else ["get_device", "queue_work_on"]))
+            return
+
+        self.assertEqual(result, -5 if fail else 0)
+        self.assertNotIn("queue_work_on", calls)
+        expected = [(wake, 1)] if resume else [(wake, 0)]
+        if not resume and not runtime_pm and fail != 1:
+            expected.append((1, 0))
+        if not resume and fail and wake:
+            expected.append((wake, 1))
+        self.assertEqual(writes, expected)
+        control = [] if resume else [("flow_control", 0)]
+        if flow and ((resume and not fail) or (not resume and fail)):
+            control.append(("flow_control", 1))
+        self.assertEqual(uart, control)
+        self.assertEqual(calls.count("_dev_warn"), int(cleanup_fail))
+
+    def test_rtl8723bs_reprobe(self):
+        for flow in (False, True):
+            for oom in (False, True):
+                with self.subTest(flow=flow, allocation_error=oom):
+                    self.replay(0, False, 0, False, sleep=(True, flow, 0, False),
+                                allocation_error=oom)
+
+    def test_sleep_gpio_errors(self):
+        for flow in (False, True):
+            # Real board: enable only. Also check shared H5 wake and runtime-PM paths.
+            for wake, runtime_pm in ((0, False), (2, False), (2, True)):
+                for resume in ((False, True) if runtime_pm else (False,)):
+                    failures = (0, 1) if runtime_pm else ((0, 1, 2) if wake else (0, 2))
+                    for failure in failures:
+                        for rollback in ((False, True) if failure and wake and not resume else (False,)):
+                            with self.subTest(wake=wake, runtime=runtime_pm, resume=resume,
+                                              flow=flow, fail=failure, rollback=rollback):
+                                self.replay(0, False, wake, runtime_pm,
+                                            sleep=(resume, flow, failure, rollback))
 
     def test_reset_and_rollback(self):
         for wake, runtime_pm in ((0, False), (2, False), (2, True)):

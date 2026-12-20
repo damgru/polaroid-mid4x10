@@ -1,0 +1,19 @@
+{
+  "tadu": 2,
+  "id": "t-023b4ad0-1278-4942-b1be-55e575927f32",
+  "title": "Propagate RTL8723BS Bluetooth suspend GPIO errors and restore UART flow control",
+  "state": "done",
+  "category": "general",
+  "type": "task",
+  "priority": "high",
+  "created": "2026-12-20",
+  "started": "2026-12-20",
+  "assignees": [
+    "agent:codex"
+  ],
+  "closed": "2026-12-20",
+  "result": "Propagate RTL8723BS Bluetooth suspend GPIO errors and restore UART flow control",
+  "evidence": [
+    "Linux 7.3.9 ARM serdev PM replay: previous driver returned 0 for 16 injected GPIO errors. Updated driver propagated EIO in all 16 cases, passed 8 normal transitions and 4 reprobe allocation controls. 291 tests passed. Diskless ARM guest loaded hci_uart and verified AXP192 GPIO error and retry preserving WLAN in 64 latch states. No physical suspend or reconnect claim."
+  ]
+}

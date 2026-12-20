@@ -95,6 +95,22 @@ static int exercise(struct fake_pmic *pmic, struct gpio_desc *wlan, struct gpio_
 	pmic->fail_write = true;
 	if (gpiod_set_value_cansleep(bt, 1) != -EIO || pmic->writes != 1)
 		return -EINVAL;
+
+	/* H5 suspend: a failed BT shutdown must leave WLAN untouched.
+	 * Retry through the GPIO consumer API after the I2C error clears.
+	 */
+	for (state = 3; state < 256; state += 4) {
+		pmic->state = state;
+		pmic->writes = 0;
+		pmic->fail_write = true;
+		if (gpiod_set_value_cansleep(bt, 0) != -EIO ||
+		    pmic->writes != 1 || pmic->state != state)
+			return -EINVAL;
+		pmic->fail_write = false;
+		if (gpiod_set_value_cansleep(bt, 0) ||
+		    pmic->writes != 2 || pmic->state != (state & ~2U))
+			return -EINVAL;
+	}
 	return 0;
 }
 
