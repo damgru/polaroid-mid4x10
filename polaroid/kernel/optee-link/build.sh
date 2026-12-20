@@ -1,9 +1,15 @@
 #!/bin/bash
-# Compile-only RK3126 platform. Do not package, boot or flash the ELF.
+# The RK3126 ELF is compile-only. Only the virtual GIC variant runs in QEMU.
 set -euo pipefail
 umask 077
+target=tee.elf
+if [[ ${1:-} == --virt-monitor ]]; then
+    shift
+    [[ $# == 3 ]] || { echo "virtual monitor needs the boot-state TA" >&2; exit 2; }
+    target=tee-pager_v2.bin
+fi
 if [[ $# != 2 && $# != 3 ]]; then
-    echo "usage: $0 OPTEE_OS NEW_PRIVATE_DIR [BOOT_STATE_TA.stripped.elf]" >&2
+    echo "usage: $0 [--virt-monitor] OPTEE_OS NEW_PRIVATE_DIR [BOOT_STATE_TA.stripped.elf]" >&2
     exit 2
 fi
 here=$(dirname "$(realpath "$0")")
@@ -23,5 +29,8 @@ tar -C "$src" --exclude=.git --exclude=out --exclude=plat-mid4x10 -cf - . | tar 
 arm="$work/src/core/arch/arm"
 mkdir "$arm/plat-mid4x10"
 cp "$arm/plat-rockchip"/{main.c,core_pos_a32.S} "$here"/{conf.mk,platform_config.h,sub.mk} "$arm/plat-mid4x10/"
+if [[ $target == tee-pager_v2.bin ]]; then
+    cp "$here/virt.h" "$arm/plat-mid4x10/platform_config.h"
+fi
 export CROSS_COMPILE="${CROSS_COMPILE:-arm-linux-gnueabihf-}"
-make -j"${JOBS:-2}" -C "$work/src" O="$work/out" PLATFORM=mid4x10-offline "${options[@]}" "$work/out/core/tee.elf"
+make -j"${JOBS:-2}" -C "$work/src" O="$work/out" PLATFORM=mid4x10-offline "${options[@]}" "$work/out/core/$target"

@@ -1,0 +1,19 @@
+{
+  "tadu": 2,
+  "id": "t-14c19d52-4c2e-4ee1-9555-6214dc7ff9b2",
+  "title": "Exercise the Rockchip ARM32 OP-TEE monitor and nonsecure discovery with virtual GIC and synthetic memory",
+  "state": "done",
+  "category": "general",
+  "type": "task",
+  "priority": "high",
+  "created": "2026-12-20",
+  "started": "2026-12-20",
+  "assignees": [
+    "agent:codex"
+  ],
+  "closed": "2026-12-20",
+  "result": "Exercise the Rockchip ARM32 OP-TEE monitor and nonsecure discovery with virtual GIC and synthetic memory",
+  "evidence": [
+    "Clean --virt-monitor boot twice with Linux 1 GiB and Bionic ARM32. UID, capabilities and reserved SHM passed even without DDR registration but client failed until the Linux range was registered. KeyMint shared state and Binder earlyBootEnded survived reconnect. Board input refused. 77 tests passed."
+  ]
+}

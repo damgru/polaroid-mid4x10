@@ -1690,3 +1690,39 @@ input. The board ELF now accounts for 819412 bytes including BSS versus
 core without an early TA and a comparison against the same core all failed
 as expected. This verifies linked contents only. It does not demonstrate
 that the board can enter OP-TEE, launch the application or serve keystore2.
+
+#### Single-core Rockchip monitor on a virtual interrupt controller
+
+The separate `--virt-monitor` build uses the same Rockchip interrupt
+and CPU index code and ARM32 monitor, with a QEMU virt GICv2 map and
+an explicit nonsecure DDR range. Only run this variant in QEMU. The
+default RK3126 ELF remains compile-only. Neither variant is flashable.
+
+Use the same boot-state TA as above, ARM GNU binutils, QEMU system ARM,
+fdtput and the Android [diskless client setup](../android/README.md)
+including the virtual kernel and the earlyBootEnded HAL helper.
+Use a fresh private directory for MONITOR_WORK.
+
+```sh
+bash polaroid/kernel/optee-link/build.sh --virt-monitor "$OPTEE_OS" "$MONITOR_WORK" "$ta"
+python3 -B polaroid/ram/rockchip_monitor.py "$MONITOR_WORK" "$AOSP" "$PRODUCT" "$TEE_VIRT_KERNEL" "$TEE_EARLY_CLIENT"
+python3 -B -m unittest discover -s polaroid -p test_rockchip_monitor.py
+```
+
+QEMU supplies 2 GiB to reach the synthetic firmware ranges. Linux sees
+only 1 GiB at 0x40000000. No disks or network devices are attached.
+The reset stub passes the nonsecure entry in LR. Before entering Linux,
+the return stub checks the four OP-TEE API UID words, reserved memory
+capability and cached 2 MiB shared area at 0xb1000000. Without DDR
+registration these checks and driver initialization passed but the
+Android client failed. Registering exactly the Linux range enabled
+dynamic shared memory and the Bionic session succeeded.
+
+Two fresh boots with the virtual build passed the Android 17 ARM32
+device.pta session, four shared memory cases, KeyMint SOFTWARE response,
+shared state after last close and Binder earlyBootEnded reconnect test.
+The runner rejected the board build. Observation ends at the Linux
+restart request. There is no PSCI reset implementation and a longer
+run halted after the request. This does not test a whole Android image,
+the physical GIC, monitor entry from stock firmware, memory protection,
+persistent keys or reset on RK3126.

@@ -1,6 +1,7 @@
 #!/usr/bin/env python3
 """Exercise the OP-TEE driver and Android 17 client ABI on diskless ARM virt."""
 import argparse
+import re
 from pathlib import Path
 import subprocess
 import tempfile
@@ -57,6 +58,10 @@ def initrd(aosp, product, tmp, wire=False, info=False, params=False, boot_state=
 def verify(secure, normal):
     if b"Primary CPU switching to normal world boot" not in secure or b"Panic" in secure:
         raise ValueError("OP-TEE did not complete secure initialization")
+    verify_client(normal)
+
+
+def verify_client(normal):
     if (b"optee: revision" not in normal and b"early mounts ready" in normal and
             b"Android child failed" in normal and b"reboot: Restarting system" in normal and
             b"Kernel panic" not in normal and b"device.pta session verified" not in normal):
@@ -71,7 +76,10 @@ def verify(secure, normal):
         raise ValueError("Android HAL reconnect test failed")
     if b"ARM32 kmr-wire exchange failed" in normal:
         raise ValueError("OP-TEE wire exchange failed")
-    for marker in (b"optee: revision 4.9 ", b"optee: initialized driver", b"early mounts ready",
+    # Linux omits the build suffix when the firmware returns a zero build ID.
+    if not re.search(rb"optee: revision 4\.9(?: |\r?$)", normal, re.M):
+        raise ValueError("missing OP-TEE revision 4.9")
+    for marker in (b"optee: initialized driver", b"early mounts ready",
                    b"Bionic ARM32: OP-TEE client GP TZ REG_MEM and device.pta session verified", b"Android child exited cleanly",
                    b"requesting reboot", b"reboot: Restarting system"):
         if marker not in normal:
