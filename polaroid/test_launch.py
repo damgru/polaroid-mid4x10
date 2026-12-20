@@ -76,6 +76,23 @@ class LaunchTests(unittest.TestCase):
             with self.assertRaises(ValueError):
                 dismissal_timing(bad, b"680")
 
+    def test_dismiss_before_lockscreen_ready(self):
+        request = STAMP + b"shell 55 55 I VMcheck : single nonsecure keyguard dismissal requested\n"
+        invoke = (STAMP + b"10030 701 701 I LegacyActivityStarterInternalImpl: "
+                  b"Invoking dismissKeyguardThenExecute, afterKeyguardGone: false\n")
+        early = (STAMP + b"10030 701 701 D PrimaryBouncerInteractor: PrimaryBouncerInteractor#show "
+                 b"is being called before the primaryBouncerDelegate is set. Exiting.\n")
+        ready = (b"12-19 20:59:18.942098 10030 701 709 I KeyguardTransitionRepository: "
+                 b"FINISHED transition: TransitionStep(from=OFF, to=LOCKSCREEN, value=1.0, "
+                 b"transitionState=FINISHED, ownerName=KeyguardTransitionRepository(boot))\n")
+        trial = LOG + request + invoke + early + ready
+        self.assertEqual(dismissal_timing(trial, b"680", startup=True), (0, 112))
+        for bad in (trial + request, trial + ready, LOG + request + invoke + ready + early,
+                    trial.replace(b"701 701 D", b"701 709 D"), trial.replace(b"701 709 I", b"702 709 I"),
+                    trial.replace(b"from=OFF", b"from=GONE"), trial.replace(early, b"")):
+            with self.assertRaises(ValueError):
+                dismissal_timing(bad, b"680", startup=True)
+
     def test_complete(self):
         check_launch(CONSOLE, LOG, b"680", WINDOWS)
 

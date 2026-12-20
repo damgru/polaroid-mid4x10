@@ -1032,6 +1032,23 @@ python3 polaroid/check_launch.py "$console" "$logcat" --dismiss-timing
 These are guest wall-clock intervals. Invocation does not prove that the
 lock screen disappeared. Keep the full window test for acceptance.
 
+With the disposable VM kept awake while powered, a separate race was
+visible. The main SystemUI thread reported that the primary bouncer
+delegate was missing 36.159 s after the shell request. Its initial
+OFF → LOCKSCREEN transition finished at 61.590 s. The display was on
+but NotificationShade retained focus. Check this sequence separately.
+
+```sh
+python3 polaroid/check_launch.py "$console" "$logcat" --dismiss-startup
+```
+
+For a fresh disposable VM, wait for the completed lock screen transition
+before the single request. Recheck that the screen is on, both draw
+callbacks completed, the only user is unlocked and has no credential,
+and the only sleep token belongs to keyguard. Never apply the VM fixture
+to the tablet. Keep the fixture in its own init file so replacing the
+audio test cannot silently remove the post-boot check.
+
 ### Intermittent SystemUI startup failure under emulation
 
 In one fresh VM, CustomizationProvider failed while Dagger was obtaining

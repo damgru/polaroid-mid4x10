@@ -32,7 +32,7 @@ def fork(console, log):
     return starts[0][1], log[starts[0].end():]
 
 
-def dismissal_timing(log, server):
+def dismissal_timing(log, server, *, startup=False):
     """Diagnose the specific VM timeout race without accepting a launcher boot."""
     def one(pattern, label):
         matches = list(re.finditer(STAMP + pattern + rb"\r?$", log, re.M))
@@ -48,11 +48,6 @@ def dismissal_timing(log, server):
     invoke = one(uid + rb" +" + pid + rb" +" + pid +
                  rb" I LegacyActivityStarterInternalImpl: Invoking dismissKeyguardThenExecute, "
                  rb"afterKeyguardGone: false", "SystemUI invocation")
-    sleep = one(system + rb"PowerManagerService: Going to sleep due to timeout "
-                rb"\(uid 1000, screenOffTimeout=3600000, activityTimeoutWM=10000, [^\n]*",
-                "WindowManager timeout")
-    require(start.start() < request.start() < min(invoke.start(), sleep.start()), "unexpected VM event order")
-
     def stamp(match):
         date, time = match[0].split()[:2]
         return datetime.strptime((b"2000-" + date + b" " + time).decode(), "%Y-%m-%d %H:%M:%S.%f")
@@ -61,6 +56,24 @@ def dismissal_timing(log, server):
         value = (stamp(event) - stamp(request)).total_seconds()
         require(0 <= value < 3600, "discontinuous VM clock")
         return value
+
+    if startup:
+        check_processes(log, server)
+        early = one(uid + rb" +" + pid + rb" +" + pid +
+                    rb" D PrimaryBouncerInteractor: PrimaryBouncerInteractor#show is being called "
+                    rb"before the primaryBouncerDelegate is set\. [^\n]*", "early bouncer request")
+        ready = one(uid + rb" +" + pid + rb" +" + PID +
+                    rb" I KeyguardTransitionRepository: FINISHED transition: TransitionStep\("
+                    rb"from=OFF, to=LOCKSCREEN, value=1\.0, transitionState=FINISHED, "
+                    rb"ownerName=KeyguardTransitionRepository\(boot\)\)", "lock screen transition")
+        require(start.start() < request.start() < invoke.start() < early.start() < ready.start()
+                and elapsed(invoke) <= elapsed(early) < elapsed(ready), "unexpected startup order")
+        return elapsed(early), elapsed(ready)
+
+    sleep = one(system + rb"PowerManagerService: Going to sleep due to timeout "
+                rb"\(uid 1000, screenOffTimeout=3600000, activityTimeoutWM=10000, [^\n]*",
+                "WindowManager timeout")
+    require(start.start() < request.start() < min(invoke.start(), sleep.start()), "unexpected VM event order")
 
     return elapsed(invoke), elapsed(sleep)
 
@@ -217,13 +230,17 @@ if __name__ == "__main__":
     mode.add_argument("--search-widget", action="store_true", help="check the fresh user search widget binding")
     mode.add_argument("--widgets-only", action="store_true", help="check service startup only")
     mode.add_argument("--dismiss-timing", action="store_true", help="diagnose the VM screen timeout race only")
+    mode.add_argument("--dismiss-startup", action="store_true", help="diagnose premature VM dismissal only")
     args = parser.parse_args()
     try:
         console = read_local(args.console, 64 << 20)
         # Empty rotation slots contain no observations. Missing files must still fail.
         traces = [read_local(p, 8 << 20) for p in args.logcat if not p.is_file() or p.stat().st_size]
         server, log = fork(console, b"\n".join(traces))
-        if args.dismiss_timing:
+        if args.dismiss_startup:
+            early, ready = dismissal_timing(log, server, startup=True)
+            print(f"VM request to missing delegate {early:.3f}s, to lock screen {ready:.3f}s. Focus unverified.")
+        elif args.dismiss_timing:
             invoke, sleep = dismissal_timing(log, server)
             print(f"VM request to SystemUI {invoke:.3f}s, to screen timeout {sleep:.3f}s. Focus unverified.")
         elif args.widgets_only:
