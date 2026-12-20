@@ -130,6 +130,30 @@ class LaunchTests(unittest.TestCase):
         with self.assertRaises(ValueError):
             check_launch(CONSOLE, log, b"680", window)
 
+    def test_recreated_before_broadcast_completion(self):
+        rows = LOG.splitlines(keepends=True)
+        stop = STAMP + b"1000 680 688 I wm_stop_activity: [0,143,com.android.launcher3/.uioverrides.QuickstepLauncher]\n"
+        relaunch = (STAMP + b"1000 680 688 I wm_relaunch_resume_activity: "
+                    b"[0,143,3,com.android.launcher3/.uioverrides.QuickstepLauncher,80000000]\n")
+        gone = (STAMP + b"10030 701 701 I KeyguardTransitionRepository: FINISHED transition: "
+                b"TransitionStep(from=LOCKSCREEN, to=GONE, value=1.0, transitionState=FINISHED, ownerName=test)\n")
+        callbacks = [rows[-5].replace(b"_resume_", b"_" + action + b"_")
+                     for action in (b"destroy", b"create", b"start")]
+        events = [stop, rows[-2], relaunch, *callbacks, rows[-5], rows[-4], gone, rows[-1]]
+        log = b"".join(rows[:-5] + events)
+        window = WINDOWS.replace(b"  mSleeping", b"    isKeyguardShowing=false\n  mSleeping")
+        check_launch(CONSOLE, log, b"680", window, recreated=True)
+        for event in events:
+            with self.assertRaises(ValueError):
+                check_launch(CONSOLE, log.replace(event, b""), b"680", window, recreated=True)
+        for bad in (log.replace(b",3,com.android.launcher3/.uioverrides.QuickstepLauncher,80000000",
+                                b",4,com.android.launcher3/.uioverrides.QuickstepLauncher,80000000"),
+                    log + callbacks[0], log.replace(callbacks[1], callbacks[1].replace(b"703", b"704"))):
+            with self.assertRaises(ValueError):
+                check_launch(CONSOLE, bad, b"680", window, recreated=True)
+        with self.assertRaises(ValueError):
+            check_launch(CONSOLE, log, b"680", window, retained=True)
+
     def test_complete(self):
         check_launch(CONSOLE, LOG, b"680", WINDOWS)
 

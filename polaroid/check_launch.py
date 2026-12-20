@@ -149,8 +149,9 @@ def check_windows(raw, ui, launcher, token, task):
                     "unverified surface for " + package.decode())
 
 
-def check_launch(console, log, server, windows, *, search_widget=False, resumed_window=False, retained=False):
-    require(sum((search_widget, resumed_window, retained)) <= 1, "choose a single diagnostic")
+def check_launch(console, log, server, windows, *, search_widget=False, resumed_window=False,
+                 retained=False, recreated=False):
+    require(sum((search_widget, resumed_window, retained, recreated)) <= 1, "choose a single diagnostic")
     require((windows is None) == search_widget, "expected window dump or explicit search widget mode")
     system = check_processes(log, server)
     check_widgets(log, server)
@@ -203,7 +204,7 @@ def check_launch(console, log, server, windows, *, search_widget=False, resumed_
                     unlocked.end())
     token, task = restart.groups()
     after = max(launcher[3], restart.end())
-    if resumed_window or retained:
+    if resumed_window or retained or recreated:
         # A stopped launch may have no cold-start timing. Require direct
         # evidence of the later wakeup instead, only in this diagnostic.
         stopped = event(rb"wm_stop_activity: \[0," + token + b"," + re.escape(SHORT) + rb"\]", after)
@@ -213,7 +214,11 @@ def check_launch(console, log, server, windows, *, search_widget=False, resumed_
         require(gone, "missing completed lock screen transition")
         require(re.findall(rb"^    isKeyguardShowing=(\w+)\r?$", windows, re.M) == [b"false"],
                 "lock screen visibility unconfirmed")
-        if retained:
+        if recreated:
+            relaunch = event(rb"wm_relaunch_resume_activity: \[0," + token + b"," + task + b","
+                             + re.escape(SHORT) + rb",[0-9a-fA-F]+\]", max(post.end(), stopped.end()))
+            after = relaunch.end()
+        elif retained:
             # Android can resume the same task while SystemUI is still animating.
             resumed = event(rb"wm_resume_activity: \[0," + token + b"," + task + b","
                             + re.escape(SHORT) + rb"\]", max(post.end(), stopped.end()))
@@ -229,7 +234,13 @@ def check_launch(console, log, server, windows, *, search_widget=False, resumed_
     states = list(lifecycle.finditer(log, after))
     require(len(states) >= 2 and [s[1] for s in states[-2:]] == [b"resume", b"top_resumed_gained"],
             "QuickstepLauncher did not retain top-resumed state")
-    if retained:
+    if recreated:
+        callbacks = re.compile(launcher[2] + rb"wm_on_(\w+)_called: \[" + token + b","
+                               + re.escape(CLASS) + rb",[^\n]*\]\r?$", re.M)
+        sequence = [m[1] for m in callbacks.finditer(log, after)]
+        require(sequence == [b"destroy", b"create", b"start", b"resume", b"top_resumed_gained"],
+                "incomplete Launcher3 recreation")
+    if retained or recreated:
         require(states[-1].end() < gone.start() < finished.start(),
                 "expected top-resumed Launcher3 before keyguard exit and broadcast completion")
     later = log[states[-1].end():]
@@ -251,6 +262,8 @@ if __name__ == "__main__":
     parser.add_argument("logcat", nargs="+", type=Path)
     mode = parser.add_mutually_exclusive_group(required=True)
     mode.add_argument("--resumed-window", type=Path, help="check the visible desktop after a lock screen transition only")
+    mode.add_argument("--recreated-window", type=Path,
+                      help="check the focused desktop after Launcher3 activity recreation")
     mode.add_argument("--retained-window", type=Path,
                       help="check a task resumed during keyguard exit through broadcast completion")
     mode.add_argument("--window", type=Path, help="final dumpsys window -a")
@@ -273,6 +286,9 @@ if __name__ == "__main__":
         elif args.widgets_only:
             check_widgets(log, server)
             print("PASS AppWidgetService started. Launcher and boot completion unverified.")
+        elif args.recreated_window:
+            check_launch(console, log, server, read_local(args.recreated_window, 8 << 20), recreated=True)
+            print("PASS focused Launcher3 after activity recreation and BOOT_COMPLETED. Cold launch unverified.")
         elif args.retained_window:
             check_launch(console, log, server, read_local(args.retained_window, 8 << 20), retained=True)
             print("PASS Launcher3 retained top state through BOOT_COMPLETED and has focus. Cold launch unverified.")

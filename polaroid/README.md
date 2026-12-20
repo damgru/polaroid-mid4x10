@@ -533,6 +533,27 @@ no dismissal request in that trace. Multiple dequeueBuffer timeouts
 were recorded. The display was on but the keyguard was still showing.
 NotificationShade held window focus despite Launcher3 being the focused app.
 
+A later dual-core test with the tablet kernel and disposable VM system
+reached animation end after 669,157 ms of guest uptime. The harness
+allowed up to 48 checks at 20 s intervals before its single dismissal
+request on a fresh, credential-free guest. This matters because the
+previous 22 checks had finished before the lock screen transition.
+The framework relaunched the home activity in the same process and task.
+The activity was destroyed and created again before it resumed. SystemUI
+finished the transition to GONE and user 0 completed BOOT_COMPLETED.
+The first subsequent window capture showed Launcher3 focus, drawn home
+and status bar, display awake and no visible keyguard. All five capture
+hashes matched. This checks Android window state, not the physical panel,
+continuous activity lifetime or the timing of the initial home launch.
+
+Use the matching console, ordered logcat and post-broadcast window dump
+from this same run. The separate recreation diagnostic also requires
+the matching task token and the application's lifecycle callbacks.
+
+```sh
+python3 -B polaroid/check_launch.py "$CONSOLE" "$LOGCAT" --recreated-window "$WINDOW"
+```
+
 To check the milestone independently, pass private uid/threadtime logcat
 files from a single guest, oldest first, including the initial preload.
 The long observation used a private copy of the runner with a persistent

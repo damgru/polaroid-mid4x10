@@ -1,0 +1,19 @@
+{
+  "tadu": 2,
+  "id": "t-40de366f-eada-4002-9e5a-81c77cf24e16",
+  "title": "Verify focus after Launcher3 activity recreation in the dual-core board kernel guest",
+  "state": "done",
+  "category": "general",
+  "type": "task",
+  "priority": "high",
+  "created": "2026-12-20",
+  "started": "2026-12-20",
+  "assignees": [
+    "agent:codex"
+  ],
+  "closed": "2026-12-20",
+  "result": "Verify focus after Launcher3 activity recreation in the dual-core board kernel guest",
+  "evidence": [
+    "Dual core tablet kernel guest passed through-broadcast and recreated-window, 5/5 snapshot digests. 13 launch tests passed. No physical panel result or cold start timing."
+  ]
+}
