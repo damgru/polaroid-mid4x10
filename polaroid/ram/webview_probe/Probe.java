@@ -35,6 +35,12 @@ public final class Probe extends Activity {
     private boolean done;
     private boolean loaded;
     private int attempts;
+    private int notReady;
+    private int noFocus;
+    private int rejected;
+    private int copyErrors;
+    private int lastError;
+    private int mismatches;
 
     @Override public void onCreate(Bundle state) {
         super.onCreate(state);
@@ -96,7 +102,13 @@ public final class Probe extends Activity {
             end("FAIL pixels");
             return;
         }
-        if (!web.isShown() || !hasWindowFocus() || web.getWidth() < 64 || web.getHeight() < 64) {
+        if (!web.isShown() || web.getWidth() < 64 || web.getHeight() < 64) {
+            notReady++;
+            retry();
+            return;
+        }
+        if (!hasWindowFocus()) {
+            noFocus++;
             retry();
             return;
         }
@@ -106,16 +118,25 @@ public final class Probe extends Activity {
         Bitmap bmp = Bitmap.createBitmap(64, 64, Bitmap.Config.ARGB_8888);
         try {
             PixelCopy.request(getWindow(), src, bmp, status -> {
-                boolean match = status == PixelCopy.SUCCESS && hasWindowFocus()
+                boolean focused = hasWindowFocus();
+                boolean match = status == PixelCopy.SUCCESS && focused
                         && Tiles.match(bmp.getPixel(16, 16), bmp.getPixel(48, 16),
                                        bmp.getPixel(16, 48), bmp.getPixel(48, 48));
                 bmp.recycle();
                 if (done) return;
                 if (match) end("PASS DOM_PIXELCOPY");
-                else retry();
+                else {
+                    if (status != PixelCopy.SUCCESS) {
+                        copyErrors++;
+                        lastError = status;
+                    } else if (!focused) noFocus++;
+                    else mismatches++;
+                    retry();
+                }
             }, main);
         } catch (IllegalArgumentException error) {
             bmp.recycle();
+            rejected++;
             retry();
         }
     }
@@ -127,6 +148,12 @@ public final class Probe extends Activity {
     private void end(String result) {
         if (done) return;
         done = true;
+        // Keep the four acceptance markers separate. No bitmap or page data in logs.
+        if (attempts > 0) {
+            Log.i("MidWebPixels", "notReady=" + notReady + " noFocus=" + noFocus
+                    + " rejected=" + rejected + " errors=" + copyErrors
+                    + " lastError=" + lastError + " mismatches=" + mismatches);
+        }
         Log.i(TAG, result);
         finish();
     }

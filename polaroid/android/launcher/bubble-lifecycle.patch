@@ -1,0 +1,77 @@
+diff --git a/quickstep/src/com/android/launcher3/taskbar/bubbles/BubbleBarController.java b/quickstep/src/com/android/launcher3/taskbar/bubbles/BubbleBarController.java
+--- a/quickstep/src/com/android/launcher3/taskbar/bubbles/BubbleBarController.java
++++ b/quickstep/src/com/android/launcher3/taskbar/bubbles/BubbleBarController.java
+@@ -121,6 +121,7 @@
+     private final SystemUiProxy mSystemUiProxy;
+
+     private SafeCloseable mListenerCleanup;
++    @Nullable private BubbleBarListener mActiveListener;
+
+     private BubbleBarItem mSelectedBubble;
+
+@@ -186,6 +187,7 @@
+     }
+
+     public void onDestroy() {
++        mActiveListener = null;
+         if (mListenerCleanup != null) {
+             mListenerCleanup.close();
+             mListenerCleanup = null;
+@@ -236,9 +238,9 @@
+             mBubbleBarLocationListener.onBubbleBarLocationUpdated(
+                     mBubbleBarViewController.getBubbleBarLocation());
+             if (sBubbleBarEnabled) {
++                mActiveListener = new BubbleBarListener(this);
+                 if (mListenerCleanup != null) mListenerCleanup.close();
+-                mListenerCleanup = mSystemUiProxy.getBubblesListeners()
+-                        .register(new BubbleBarListener(this));
++                mListenerCleanup = mSystemUiProxy.getBubblesListeners().register(mActiveListener);
+                 mSystemUiProxy.setHasBubbleBar(true);
+             }
+         });
+@@ -308,7 +310,7 @@
+     //
+
+     @BinderThread
+-    private void onBubbleStateChange(Bundle bundle) {
++    private void onBubbleStateChange(Bundle bundle, BubbleBarListener source) {
+         bundle.setClassLoader(BubbleBarUpdate.class.getClassLoader());
+         BubbleBarUpdate update = bundle.getParcelable("update", BubbleBarUpdate.class);
+         if (update == null) {
+@@ -348,11 +350,11 @@
+                     }
+                     viewUpdate.currentBubbles = currentBubbles;
+                 }
+-                getTaskbarUiThread().execute(() -> applyViewChanges(viewUpdate));
++                getTaskbarUiThread().execute(() -> applyViewChanges(viewUpdate, source));
+             });
+         } else {
+             // No bubbles to load, immediately apply the changes.
+-            getTaskbarUiThread().execute(() -> applyViewChanges(viewUpdate));
++            getTaskbarUiThread().execute(() -> applyViewChanges(viewUpdate, source));
+         }
+     }
+
+@@ -411,7 +413,11 @@
+         }
+     }
+
+-    private void applyViewChanges(BubbleBarViewUpdate update) {
++    private void applyViewChanges(BubbleBarViewUpdate update, BubbleBarListener source) {
++        // Unregistering cannot cancel UI work queued before destruction or re-registration.
++        if (source != mActiveListener) {
++            return;
++        }
+         if (update.initialState) {
+             // it is possible that we tried to notify shell too early with the bubble bar bounds,
+             // so force update shell about the bubble bar bounds in the initial handshake.
+@@ -754,8 +760,8 @@
+         public void onBubbleStateChange(Bundle bundle) {
+             BubbleBarController controller = mController;
+             if (controller != null) {
+-                controller.onBubbleStateChange(bundle);
++                controller.onBubbleStateChange(bundle, this);
+             }
+         }
+
+         @Override

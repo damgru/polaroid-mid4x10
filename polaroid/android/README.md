@@ -1049,6 +1049,32 @@ and the only sleep token belongs to keyguard. Never apply the VM fixture
 to the tablet. Keep the fixture in its own init file so replacing the
 audio test cannot silently remove the post-boot check.
 
+### Launcher3 crash after taskbar teardown
+
+In a standalone WebView trial, Launcher3 removed the taskbar when the
+navigation bar was disabled. A queued bubble update then notified the
+recents button listener. TaskbarNavButtonController dereferenced its
+cleared controllers at line 289. The crash occurred in the launcher
+process, separately from the page test.
+
+For Android 17 r1, test the fix on a temporary source copy, then apply
+it in the private Launcher3 build tree before rebuilding Launcher3QuickStep.
+Run from the fork root with absolute paths and an unmodified AOSP checkout.
+
+```sh
+python3 -B polaroid/android/launcher/check_lifecycle.py "$AOSP"
+git -C "$PRIVATE_AOSP/packages/apps/Launcher3" apply --check "$PWD/polaroid/android/launcher/bubble-lifecycle.patch"
+git -C "$PRIVATE_AOSP/packages/apps/Launcher3" apply "$PWD/polaroid/android/launcher/bubble-lifecycle.patch"
+```
+
+The patch checks the originating listener on the taskbar UI thread for
+both immediate and background updates. A replacement registration on
+the same controller invalidates already queued work from the old listener.
+Four host cases reproduced stale deliveries before the patch and rejected
+them afterward while preserving active deliveries. The full class compiled
+with javac. Rebuild the APK and matching ART artifacts together. A fresh
+guest must still pass the launcher window check.
+
 ### Intermittent SystemUI startup failure under emulation
 
 In one fresh VM, CustomizationProvider failed while Dagger was obtaining
@@ -3281,6 +3307,14 @@ user 0 unlocked and the display awake.
 ```sh
 cmd activity start --user 0 -n org.mid4x10.webprobe/.Probe
 ```
+
+In a separate disposable VM with showWhenLocked and turnScreenOn on
+the probe activity, WebView 145 loaded and JavaScript reported DOM_OK.
+The probe exhausted all 60 attempts and reported FAIL pixels. Launcher3
+also crashed during the observation. This run establishes neither window
+focus nor correct pixels. The MidWebPixels diagnostic now counts missing
+layout, lost focus, rejected requests, PixelCopy errors and color mismatches
+without recording any image or changing the pass condition.
 
 On the host, supply nonempty UID/threadtime logcat files in order.
 The test requires one launch and four ordered markers from its main
