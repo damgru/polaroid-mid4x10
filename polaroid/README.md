@@ -301,6 +301,30 @@ does not establish the final DTB or argument fixups for external boot.
 The emulator stopped after setup_boot_config, before interrupt
 initialization, device drivers or userspace.
 
+To measure the memory map for valid initrd placements, run one or both
+profiles. The second requires the verified private stock DTB. It uses
+1536 MiB of virtual RAM because QEMU virt starts 512 MiB below the
+board bank. The kernel sees only the board's 1024 MiB.
+
+```sh
+python3 -B polaroid/qemu_early.py "$ANDROID_BUILD" --memory
+python3 -B polaroid/qemu_early.py "$ANDROID_BUILD" --full-stock "$STOCK_DTB"
+```
+
+| Board profile | Unreserved after bootconfig | Managed at entry to init_IRQ |
+| --- | ---: | ---: |
+| 512 MiB | 475,248 KiB | 474,792 KiB |
+| 1024 MiB | 961,696 KiB | 960,856 KiB |
+
+Both placements gave the same totals. The test compares the union of
+4 KiB pages reserved by memblock and the no-map ranges with Linux's
+managed page count. Both profiles include 24 MiB reserved for CMA.
+The full profile also excludes 32 MiB for the stock logo. At the final
+breakpoint 204,800 KiB of the full profile was high memory. Later CMA
+activation and driver allocations can change the totals. Neither figure
+measures MemAvailable or Android app headroom. The stale initrd control
+still stops immediately after bootconfig parsing.
+
 The private loader's bootrk path and the Rockchip reference at 1ab854d
 (common/cmd_bootrk.c, common/image-fdt.c and lib/lmb.c) support a
 conditional estimate. Assume the loader's 128 MiB sizing cap is reached,

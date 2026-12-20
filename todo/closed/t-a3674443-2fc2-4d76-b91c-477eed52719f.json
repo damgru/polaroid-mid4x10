@@ -1,0 +1,19 @@
+{
+  "tadu": 2,
+  "id": "t-a3674443-2fc2-4d76-b91c-477eed52719f",
+  "title": "Measure early Linux managed pages with one GiB Polaroid RAM and boot reservations before IRQ init",
+  "state": "done",
+  "category": "general",
+  "type": "task",
+  "priority": "high",
+  "created": "2026-12-20",
+  "started": "2026-12-20",
+  "assignees": [
+    "agent:codex"
+  ],
+  "closed": "2026-12-20",
+  "result": "Measure early Linux managed pages with one GiB Polaroid RAM and boot reservations before IRQ init",
+  "evidence": [
+    "11/11 early ARM QEMU tests passed. Managed pages equal unreserved memblock pages at init_IRQ in both 512 MiB and 1024 MiB profiles and at both valid ramdisk positions."
+  ]
+}

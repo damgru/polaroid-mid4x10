@@ -2,10 +2,30 @@
 from contextlib import redirect_stdout
 import io
 import os
+import struct
 from pathlib import Path
 import unittest
 
-from qemu_early import early
+from qemu_early import early, page_set, regions
+
+
+class MemblockTest(unittest.TestCase):
+    def test_fragmented_reservations_in_same_page(self):
+        regions = [(0x1000, 0x1030, 32), (0x10ff, 0x2000, 32), (0x3000, 0x3001, 0)]
+        self.assertEqual(page_set(regions), {1, 3})
+
+    def test_counts_total_and_overlaps(self):
+        def read(address, size):
+            return table[address]
+
+        table = {0: struct.pack("<5I", 2, 128, 32, 0xc0000000, 0),
+                 0xc0000000: struct.pack("<3I", 0x1000, 16, 0),
+                 0xc000000c: struct.pack("<3I", 0x1010, 16, 32)}
+        self.assertEqual(len(regions(read, 0)), 2)
+        for start, length in ((0x1008, 16), (0x1010, 8)):
+            table[0xc000000c] = struct.pack("<3I", start, length, 32)
+            with self.assertRaises(ValueError):
+                regions(read, 0)
 
 
 @unittest.skipUnless(os.getenv("EARLY_QEMU_BUILD"), "requires ARM hardware build and QEMU")
@@ -18,3 +38,15 @@ class EarlyBootTest(unittest.TestCase):
             "FDT initrd=0x655f3000, reserved=0x655f3000+1261568, XBC nodes=5, bytes=103",
             "FDT initrd=0x65bf0000, reserved=0x62000000+8388608, XBC nodes=0, bytes=0",
         ])
+
+    @unittest.skipUnless(os.getenv("STOCK_DTB"), "requires stock DTB")
+    def test_memblock_profiles(self):
+        for mib, stock, nomap in ((512, None, 0), (1024, Path(os.environ["STOCK_DTB"]), 32768)):
+            with self.subTest(mib=mib), redirect_stdout(io.StringIO()) as output:
+                early(Path(os.environ["EARLY_QEMU_BUILD"]), memory=not stock, full_stock=stock)
+                lines = output.getvalue().splitlines()
+                for prefix in ("post-XBC", "pre-IRQ"):
+                    values = [line for line in lines if line.startswith(prefix)]
+                    self.assertEqual(len(values), 2)
+                    self.assertEqual(values[0], values[1])
+                    self.assertIn(f"RAM={mib}MiB no-map={nomap}KiB", values[0])

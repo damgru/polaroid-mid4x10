@@ -9,7 +9,7 @@ import tempfile
 
 from check_appended import symbols
 from check_boot_memory import RAM, check_build
-from check_stock import read_local, require
+from check_stock import BOOT, check_board, read_local, require
 from qemu_external import ENTRY, modeled_layout
 from qemu_handoff import IMAGE, request, run
 from ram.build import archive
@@ -18,9 +18,53 @@ from sd_boot import board_tree, sd_bootconfig
 UID = "01234567-89ab-cdef-0123-456789abcdef"
 # Negative control only: model a stale initrd argument surviving firmware fixups.
 STALE = (ENTRY, 8 << 20)
+MIB = 1024**2
+PAGE_BYTES = 4096
 
 
-def observe(sock, syms, base, blob, stale):
+def regions(read, address):
+    # Linux 7.3.9 ARM, !LPAE, !NUMA. One memblock_type and its region array.
+    count, capacity, total, pointer, _ = struct.unpack("<5I", read(address, 20))
+    require(0 < count <= capacity <= 128 and pointer >= 0xc0000000, "bad memblock type")
+    result = []
+    for offset in range(count):
+        start, size, flags = struct.unpack("<3I", read(pointer + offset * 12, 12))
+        require(0 < size <= 1024 * MIB and (not result or start >= result[-1][1]), "bad memblock region")
+        result.append((start, start + size, flags))
+    require(sum(end - start for start, end, _ in result) == total, "memblock total mismatch")
+    return result
+
+
+def page_set(ranges):
+    # Disjoint byte reservations can still share the same 4 KiB page.
+    return {p for start, end, _ in ranges
+            for p in range(start // PAGE_BYTES, (end + PAGE_BYTES - 1) // PAGE_BYTES)}
+
+
+def snapshot(read, word, syms, mib, label):
+    end = RAM + mib * MIB
+    ceiling = min(end, 0x90000000)
+    memory = regions(read, syms["memblock"] + 8)
+    expected = [(RAM, end, 0)] if mib == 512 else [
+        (RAM, 0x9dc00000, 0), (0x9dc00000, 0x9fc00000, 4), (0x9fc00000, end, 0)]
+    require(memory == expected, "wrong RAM map or MEMBLOCK_NOMAP window")
+    require(word("arm_lowmem_limit") == word("max_low_pfn") * PAGE_BYTES == ceiling
+            and word("max_pfn") * PAGE_BYTES == end, "unexpected low/high memory split")
+    reserved = regions(read, syms["memblock"] + 28)
+    require(all(RAM <= a < b <= end for a, b, _ in reserved), "reservation outside board RAM")
+    blocked = page_set(reserved)
+    nomap = page_set([item for item in memory if item[2] & 4])
+    require(not blocked.intersection(nomap), "unexpected reservation inside logo window")
+    used = blocked | nomap
+    low = (ceiling - RAM) // PAGE_BYTES - sum(p * PAGE_BYTES < ceiling for p in used)
+    free = mib * MIB // PAGE_BYTES - len(used)
+    print(f"{label}: RAM={mib}MiB no-map={len(nomap)*4}KiB "
+          f"reserved={sum(b - a for a, b, _ in reserved)}B ({len(blocked)*4}KiB by page), "
+          f"unreserved={free*4}KiB low={low*4}KiB high={(free-low)*4}KiB")
+    return free
+
+
+def observe(sock, syms, base, blob, stale, mib=None):
     def read(address, size):
         data = bytes.fromhex(request(sock, f"m{address:x},{size:x}").decode())
         require(len(data) == size, "short kernel memory read")
@@ -29,8 +73,9 @@ def observe(sock, syms, base, blob, stale):
     def word(key):
         return struct.unpack("<I", read(syms[key], 4))[0]
 
-    def stop(address):
-        require(request(sock, f"Z1,{address:x},4") == b"OK", "cannot set breakpoint")
+    def stop(address, *, armed=False):
+        if not armed:
+            require(request(sock, f"Z1,{address:x},4") == b"OK", "cannot set breakpoint")
         require(request(sock, "c").startswith((b"T05", b"S05")), "missing stop")
         regs = struct.unpack_from("<16I", bytes.fromhex(request(sock, "g").decode()))
         require(regs[15] == address, f"unexpected stop at {regs[15]:#x}")
@@ -52,6 +97,15 @@ def observe(sock, syms, base, blob, stale):
     begin = start - RAM + 0xc0000000
     require((word("initrd_start"), word("initrd_end")) == (begin, begin + size),
             "unexpected virtual initrd reservation")
+    if mib:
+        ret = stop(syms["dma_contiguous_reserve"])
+        before = page_set(regions(read, syms["memblock"] + 28))
+        stop(ret)
+        after = page_set(regions(read, syms["memblock"] + 28))
+        top = 0x80000000 if mib == 512 else 0x9dc00000
+        expected = page_set([(top - 24 * MIB, top, 0)])
+        require(before <= after and after - before == expected, "unexpected CMA extent")
+        print(f"CMA pages reserved at [{top - 24 * MIB:#x}, {top:#x})")
     ret = stop(syms["setup_boot_config"])
     stop(ret)
     nodes = word("xbc_node_num")
@@ -66,22 +120,40 @@ def observe(sock, syms, base, blob, stale):
         data = read(word("xbc_data"), length)
         require(b"mid4x10\0" in data and UID.encode() + b"\0" in data, "missing XBC values")
     print(f"FDT initrd={base:#x}, reserved={start:#x}+{size}, XBC nodes={nodes}, bytes={length}")
+    if mib:
+        initial = snapshot(read, word, syms, mib, "post-XBC")
+        require(word("_totalram_pages") == 0, "unexpected early managed pages")
+        stop(syms["init_IRQ"], armed=True)
+        final = snapshot(read, word, syms, mib, "pre-IRQ")
+        require(final == word("_totalram_pages") <= initial, "unexpected managed page count")
+        print(f"Pre-IRQ managed={final*4}KiB, additional reservation={(initial-final)*4}KiB")
 
 
-def early(build):
+def early(build, *, memory=False, full_stock=None):
     kernel, _ = check_build(build)
     require({"CONFIG_BOOT_CONFIG_FORCE=y", "CONFIG_ARCH_ROCKCHIP=y",
              "CONFIG_BLK_DEV_INITRD=y", "# CONFIG_THUMB2_KERNEL is not set"}
             <= set((build / ".config").read_text().splitlines()), "unsupported hardware build")
+    if full_stock is not None:
+        check_board(read_local(full_stock, BOOT))
+    mib = 1024 if full_stock else 512
+    measure = memory or full_stock is not None
+    if measure:
+        config = set((build / ".config").read_text().splitlines())
+        require({"CONFIG_HIGHMEM=y", "CONFIG_CMA_SIZE_MBYTES=24", "CONFIG_ARCH_KEEP_MEMBLOCK=y"}
+                <= config and not {"CONFIG_NUMA=y", "CONFIG_PHYS_ADDR_T_64BIT=y"} & config,
+                "unexpected memblock ABI")
     syms = symbols(build / "vmlinux")
     image = read_local(build / "arch/arm/boot/Image", 0x2000000)
     # A gzip CPIO plus zero padding and synthetic XBC. No userspace is ever run.
     blob = sd_bootconfig(archive(b"unused").ljust(1260000, b"\0"), UID)
     with tempfile.TemporaryDirectory() as tmp:
         path = Path(tmp) / "sd.dtb"
-        _, args = board_tree(build / "rk3126-midb147pce51-sd.dtb", path, UID)
+        _, args = board_tree(build / "rk3126-midb147pce51-sd.dtb", path, UID,
+                             full_stock=full_stock)
         args = " ".join(x for x in args.split() if not x.startswith("androidboot."))
-        for move, stale in ((False, False), (True, False), (False, True)):
+        cases = ((False, False), (True, False), (False, True))
+        for move, stale in cases:
             r2, base = modeled_layout(move=move, ramdisk_size=len(blob))
             extra = " initrd=0x%x,0x%x" % STALE if stale else ""
             subprocess.run(["fdtput", "-ts", path, "/chosen", "bootargs", args + extra], check=True)
@@ -91,12 +163,19 @@ def early(build):
             tree = path.read_bytes()
             require((r2, base) == modeled_layout(move=move, tree_size=len(tree),
                                                 ramdisk_size=len(blob)), "unstable memory model")
+            # QEMU virt starts at 0x40000000, 512 MiB below the RK3126 RAM bank.
             run(ENTRY, kernel, r2, image, tree, external_ramdisk=(base, blob),
-                after_image=partial(observe, syms=syms, base=base, blob=blob, stale=stale))
+                memory_mib=mib + 512,
+                after_image=partial(observe, syms=syms, base=base, blob=blob, stale=stale,
+                                    mib=mib if measure and not stale else None))
 
 
 if __name__ == "__main__":
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("build", type=Path)
-    early(parser.parse_args().build)
-    print("Stopped after setup_boot_config. No physical firmware, IRQ init or userspace tested.")
+    mode = parser.add_mutually_exclusive_group()
+    mode.add_argument("--memory", action="store_true", help="measure 512 MiB through init_IRQ entry")
+    mode.add_argument("--full-stock", type=Path, help="stock DTB for the 1 GiB memory experiment")
+    args = parser.parse_args()
+    early(args.build, memory=args.memory, full_stock=args.full_stock)
+    print("Stopped before IRQ initialization. No physical firmware or userspace tested.")
