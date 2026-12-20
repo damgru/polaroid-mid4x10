@@ -13,6 +13,16 @@ isolated() {
         [ -d /sys/devices/virtual/mac80211_hwsim/hwsim1/net/wlan1 ]
 }
 # Do not change the DHCP result if this optional round trip fails.
+# The only persisted fields are fixed result tags. Never change routing.
+http6() {
+    isolated && [ "$(cat echo4)" = replied ] || return 1
+    timeout -k 2 35 /system/bin/mid4x10-vm-http6 2>/dev/null || {
+        echo "client-exit-$?"
+        return 1
+    }
+    log -p i -t MidVmHTTP wlan0-verified
+}
+
 probe() {
     isolated || return 1
     log -p i -t MidVmEcho wlan0-start || return 1
@@ -67,7 +77,13 @@ while [ "$i" -lt "$limit" ]; do
         if printf '%s\n' "$status" | grep -Eq '^WifiInfo: SSID: "midlab", .* IP: /?192[.]0[.]2[.]2,'; then
             echo associated >state
             echo assigned >ipv4
-            probe || echo failed >echo4
+            if probe; then
+                if [ "$1" = --after-boot ] && [ "$2" = --http-peer ]; then
+                    (http6) >http6.events
+                fi
+            else
+                echo failed >echo4
+            fi
             exit 0
         fi
         continue

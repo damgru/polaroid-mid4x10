@@ -78,6 +78,9 @@ timeout() {
             else
                 echo 'Wifi is not connected'
             fi ;;
+        '/system/bin/mid4x10-vm-http6')
+            echo peer-forward-present
+            echo peer-http-verified ;;
         'cmd wifi start-scan') echo scan >>calls ;;
         'cmd wifi connect-network midlab open -r none') echo connect >>calls ;;
         'ping -n -I wlan0 -c 1 -W 8 -s 12 -p 4d494434 192.0.2.1')
@@ -138,6 +141,21 @@ timeout() {
             self.assertEqual((folder / "ipv4").read_text(), "assigned\n")
             self.assertEqual((folder / "state").read_text(), "associated\n")
             folder.rename(folder.with_name(f"attempt{index}"))
+
+        (folder.parent / "failed").unlink()
+        gate = folder.parent / "mid4x10-vm-check"
+        gate.mkdir()
+        (gate / "gate.ready").write_text("ready\n")
+        for index, flags in enumerate((("--after-boot",), ("--http-peer",),
+                                       ("--after-boot", "--http-peer"))):
+            run(0, *flags)
+            http = folder / "http6.events"
+            if index == 2:
+                self.assertEqual(http.read_text(), "peer-forward-present\npeer-http-verified\n")
+                self.assertIn("MidVmHTTP wlan0-verified", (folder / "calls").read_text())
+            else:
+                self.assertFalse(http.exists())
+            folder.rename(folder.with_name(f"peer{index}"))
 
     def test_output_guard(self):
         aosp = self.root / "aosp"

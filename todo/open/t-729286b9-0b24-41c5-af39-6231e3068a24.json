@@ -1,0 +1,14 @@
+{
+  "tadu": 2,
+  "id": "t-729286b9-0b24-41c5-af39-6231e3068a24",
+  "title": "Verify Android HTTP over simulated Wi-Fi to an independent ARM guest after DHCP and ping",
+  "state": "in_progress",
+  "category": "general",
+  "type": "task",
+  "priority": "high",
+  "created": "2026-12-20",
+  "started": "2026-12-20",
+  "assignees": [
+    "agent:codex"
+  ]
+}

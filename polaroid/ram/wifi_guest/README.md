@@ -148,3 +148,24 @@ samples recorded 1393/4075 and 2132/4275 idle ticks after user 0
 broadcast completion. Wi-Fi enabled, acquired a fresh lease and
 received the local echo reply. An additional private IPv6 diagnostic
 could not find a reverse route. No HTTP request was sent.
+
+### Isolated HTTP peer
+
+For the optional two-guest test, append `--after-boot --http-peer` to
+the join service command. Keep the CPU and broadcast gate above.
+The client at /system/bin/mid4x10-vm-http6 must use the dedicated
+peer fixture. It runs only after a successful local echo and writes
+fixed markers to http6.events. A missing client or failed request
+does not overwrite the DHCP or ping result.
+
+```sh
+python3 -B polaroid/check_wifi_guest.py --after-boot "$CHECK" \
+    --http-peer "$PEER_PROOF" "$CONSOLE" "$JOIN" "$OLDEST_LOG" "$LATEST_LOG"
+```
+
+Collect the separate peer proof from the same run. The checker requires
+the verified response marker in the shell log after the echo reply,
+the client's exact two-line result and the peer's listen and reply
+markers. These files contain no run identifier. Never mix captures.
+This checks a fixed IPv6 link-local request, without DNS, TLS or
+Internet access.

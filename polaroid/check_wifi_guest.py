@@ -170,9 +170,20 @@ def marker(folder, name, value):
             and read_local(path, 64) == value + b"\n")
 
 
+def http_peer(log, folder, proof):
+    """Match both disposable guests' fixed markers after the local echo."""
+    messages = re.findall(
+        STAMP + rb"(?:shell|2000) +[1-9]\d* +[1-9]\d* I (MidVmEcho|MidVmHTTP) *: ([^\r\n]*)\r?$",
+        log, re.M)
+    return (messages == [(b"MidVmEcho", b"wlan0-start"), (b"MidVmEcho", b"wlan0-reply"),
+                         (b"MidVmHTTP", b"wlan0-verified")]
+            and marker(folder, "http6.events", b"peer-forward-present\npeer-http-verified")
+            and marker(proof.parent, proof.name, b"peer-listening\npeer-replied"))
+
+
 def ipclient_status(folder, checks):
     """Report a narrow event ordering separately from the DHCP verdict."""
-    if all(ok for key, ok in checks.items() if key not in ("shell_echo", "echo_after_dhcp")):
+    if all(ok for key, ok in checks.items() if key not in ("shell_echo", "echo_after_dhcp", "peer_http")):
         return "dhcp-confirmed"
     events = folder / "ipclient.events"
     address = folder / "ipv4"
@@ -271,6 +282,8 @@ if __name__ == "__main__":
                         help="Also explain the optional wlan0 event snapshot without changing the verdict")
     parser.add_argument("--after-boot", type=Path, metavar="CHECK_DIR",
                         help="Require a quiet post-broadcast enable, fresh DHCP and ping")
+    parser.add_argument("--http-peer", type=Path, metavar="PEER_PROOF",
+                        help="Also require a ping and verified HTTP response from a second ARM guest")
     args = parser.parse_args()
     if args.after_boot and args.reconfirm:
         parser.error("--after-boot requires a fresh lease")
@@ -279,9 +292,11 @@ if __name__ == "__main__":
         traces = [read_local(p, 8 << 20) for p in args.logcat if not p.is_file() or p.stat().st_size]
         log = b"\n".join(traces)
         checks = assess(console, log, args.join_dir, reconfirm=args.reconfirm,
-                        echo=args.echo or args.after_boot is not None)
+                        echo=args.echo or args.after_boot is not None or args.http_peer is not None)
         if args.after_boot:
             checks["after_boot"] = after_boot(console, log, args.after_boot)
+        if args.http_peer:
+            checks["peer_http"] = http_peer(log, args.join_dir, args.http_peer)
     except (ValueError, OSError):
         parser.error("Cannot read private input")
     if args.ipclient:

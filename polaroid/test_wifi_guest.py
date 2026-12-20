@@ -130,6 +130,40 @@ class GuestTests(unittest.TestCase):
         self.assertFalse(valid(GOOD.replace(STATE, pair + STATE)))
         self.assertFalse(valid(GOOD + pair + LINK + RESULT))
 
+    def test_http_peer(self):
+        console, log, proof = [self.root / n for n in ("console", "log", "peer.proof")]
+        console.write_bytes(BOOT)
+        start = STAMP + b"shell 3011 3011 I MidVmEcho: wlan0-start\n"
+        reply = STAMP + b"2000 3015 3015 I MidVmEcho: wlan0-reply\n"
+        http = STAMP + b"shell 3016 3016 I MidVmHTTP: wlan0-verified\n"
+        events = self.root / "http6.events"
+        events.write_bytes(b"peer-forward-present\npeer-http-verified\n")
+        proof.write_bytes(b"peer-listening\npeer-replied\n")
+        script = Path(__file__).with_name("check_wifi_guest.py")
+
+        def valid(payload=GOOD + start + reply + http):
+            log.write_bytes(payload)
+            result = subprocess.run([sys.executable, "-B", script, "--http-peer", proof,
+                                     console, self.root, log], capture_output=True)
+            self.assertIn(result.returncode, (0, 2))
+            self.assertIn(b"peer_http", result.stdout)
+            return result.returncode == 0
+
+        self.assertFalse(valid())
+        (self.root / "echo4").write_bytes(b"replied\n")
+        self.assertTrue(valid())
+        for bad in (start + http + reply, start + reply, start + reply + http * 2,
+                    start + reply + http.replace(b"shell", b"1000")):
+            self.assertFalse(valid(GOOD + bad))
+        self.assertFalse(valid(start + reply + GOOD + http))
+        for path in (events, proof):
+            original = path.read_bytes()
+            path.write_bytes(original + b"failed\n")
+            self.assertFalse(valid())
+            path.unlink()
+            self.assertFalse(valid())
+            path.write_bytes(original)
+
     def test_complete_ordered(self):
         self.assertTrue(self.valid())
         self.assertTrue(self.valid(GOOD.replace(DISCOVER, DISCOVER * 2).replace(REQUEST, REQUEST * 2),
