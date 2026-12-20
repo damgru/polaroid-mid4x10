@@ -45,11 +45,17 @@ diagnose() {
                 else for (i = 1; i <= n; i++) print events[i]
             }' >ipclient.tmp && mv ipclient.tmp ipclient.events
 }
-if [ "$1" = --ipclient ]; then
+limit=6
+if [ "$1" = --after-boot ]; then
+    [ "$(cat /data/local/tmp/mid4x10-vm-check/gate.ready && printf .)" = "$(printf 'ready\n.')" ] || exit 17
+    isolated || exit 16
+    limit=12
+    trap diagnose EXIT
+elif [ "$1" = --ipclient ]; then
     trap diagnose EXIT
 fi
 i=0
-while [ "$i" -lt 6 ]; do
+while [ "$i" -lt "$limit" ]; do
     i=$((i + 1))
     sleep 15
     associated=0
@@ -72,6 +78,9 @@ while [ "$i" -lt 6 ]; do
         timeout -k 5 45 cmd wifi start-scan >/dev/null 2>&1
         sleep 8
         isolated || exit 16
+        if [ "$1" = --after-boot ]; then
+            log -p i -t MidWifiGate connect-request || exit 18
+        fi
         response=$(timeout -k 5 60 cmd wifi connect-network midlab open -r none 2>&1)
         rc=$?
         printf '%s\n' "$rc" >request

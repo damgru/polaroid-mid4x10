@@ -1435,8 +1435,12 @@ generator process looked up IComponentStore/software in the framework
 VINTF manifest. Its worker announced software and __ApexCodecs__,
 added AVC, HEVC, VP8, VP9 and AV1, then serialized 13,548 bytes and
 exited successfully. Both previous logs failed the following check.
-The size is an observation, not a threshold. The MediaCodec frame
-test remains independent and pending.
+The size is an observation, not a threshold. The separate MediaCodec test
+selected c2.android.avc.decoder but failed before the first frame.
+Two attempts to queue codec-specific data reported error 14.
+SELinux denied mediaswcodec read and write access to the app's
+memfd:MessageQueue labelled appdomain_tmpfs. BufferPool reported
+error 4. Keep enforcing mode when testing the basic linear pool.
 
 ```sh
 python3 -B polaroid/check_codec_list.py "$CONSOLE" "$OLDER_LOG" "$NEWER_LOG"

@@ -1,0 +1,19 @@
+{
+  "tadu": 2,
+  "id": "t-ee53bda4-1986-4507-98ef-e1bf9eefbc1f",
+  "title": "Verify Wi-Fi DHCP and echo after idle and completed boot without launching WebView",
+  "state": "done",
+  "category": "general",
+  "type": "task",
+  "priority": "high",
+  "created": "2026-12-20",
+  "started": "2026-12-20",
+  "assignees": [
+    "agent:codex"
+  ],
+  "closed": "2026-12-20",
+  "result": "Verify Wi-Fi DHCP and echo after idle and completed boot without launching WebView",
+  "evidence": [
+    "VM after user 0 broadcast and two quiet periods passed fresh DHCP and ping. Separate reverse route missing. 23 Wi-Fi unit tests passed."
+  ]
+}

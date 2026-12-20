@@ -5,7 +5,7 @@ import sys
 import tempfile
 import unittest
 
-from check_wifi_guest import assess, ipclient_status
+from check_wifi_guest import after_boot, assess, ipclient_status
 from test_wifi import CONSOLE, LOG, STAMP
 
 
@@ -81,6 +81,32 @@ class GuestTests(unittest.TestCase):
                 (STATE, STATE + ADDR.replace(b"Updated", b"Removed"))):
             with self.subTest(old=old, new=new):
                 self.assertFalse(valid(RENEWED.replace(old, new)))
+
+    def test_quiet_boot(self):
+        shell = STAMP + b"shell 345 345 I MidWifiGate: "
+        finish = AMS + b"UserController: Finished processing BOOT_COMPLETED for u0\n"
+        ready = shell + b"u0-broadcast-finished\n" + shell + b"cpu-idle-ready\n"
+        enable = AMS + b"WifiService: setWifiEnabled package=com.android.shell uid=2000 enable=true\n"
+        connect = (shell + b"connect-request\n" + AMS
+                   + b"WifiService: connect uid=2000 uidToUse=2000 packageNameToUse=com.android.shell\n")
+        log = GOOD.replace(LINK, finish + ready + enable + connect + LINK)
+        path = self.root / "gate.events"
+        events = (b"10.00 service-start\n20.00 broadcast-observed\n30.00 idle=15 total=100\n"
+                  b"40.00 idle=20 total=100\n41.00 cpu-idle-ready\n42.00 enable-request\n43.00 enable-exit=0\n")
+        path.write_bytes(events)
+        for key, value in (("gate.ready", "ready"), ("enable.rc", "0")):
+            self.assertFalse(after_boot(BOOT, log, self.root))
+            (self.root / key).write_text(value + "\n")
+        self.assertTrue(after_boot(BOOT, log + b"--comments=app-name:org.mid4x10.webprobe,", self.root))
+        for bad in (log.replace(ready, b""), log + enable, log.replace(finish + ready, ready + finish),
+                    log.replace(connect, b""), log + b"am_proc_start: [0,5,1000,org.mid4x10.webprobe,activity]",
+                    log + b" I MidWebProbe: START", log.replace(DISCOVER, b"")):
+            self.assertFalse(after_boot(BOOT, bad, self.root))
+        self.assertFalse(after_boot(BOOT + b"started service 'mid4x10-audio-test'", log, self.root))
+        for bad in (events.replace(b"idle=15", b"idle=14"), events.replace(b"40.00", b"30.01"),
+                    events.replace(b"total=100", b"total=0"), events.replace(b"43.00", b"39.00")):
+            path.write_bytes(bad)
+            self.assertFalse(after_boot(BOOT, log, self.root))
 
     def test_echo(self):
         start = STAMP + b"shell 3011 3011 I MidVmEcho: wlan0-start\n"

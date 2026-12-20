@@ -5,6 +5,7 @@ assignment. Use --reconfirm only for a cached INIT-REBOOT lease.
 Nothing here proves Internet access, physical Wi-Fi or later uptime.
 """
 import argparse
+from decimal import Decimal
 from pathlib import Path
 import re
 
@@ -191,6 +192,60 @@ def ipclient_status(folder, checks):
     return "inconclusive"
 
 
+def quiet_samples(data):
+    lines = data.splitlines()
+    if not 7 <= len(lines) <= 29 or not data.endswith(b'\n'):
+        return False
+    if not all(re.fullmatch(rb'[0-9]{1,9}\.[0-9]{2} .+', t) for t in lines):
+        return False
+    times = [Decimal(t.split()[0].decode()) for t in lines]
+    labels = [t.split(b' ', 1)[1] for t in lines]
+    if (times != sorted(times) or labels[:2] != [b'service-start', b'broadcast-observed']
+            or labels[-3:] != [b'cpu-idle-ready', b'enable-request', b'enable-exit=0']):
+        return False
+    quiet = 0
+    for i, label in enumerate(labels[2:-3], 2):
+        sample = re.fullmatch(rb'idle=(\d{1,12}) total=(\d{1,12})', label)
+        if not sample or quiet == 2 or times[i] - times[i-1] < Decimal('9.9'):
+            return False
+        idle, total = map(int, sample.groups())
+        if not 0 <= idle <= total or total == 0:
+            return False
+        quiet = quiet + 1 if idle * 100 >= 15 * total else 0
+    return quiet == 2
+
+
+def after_boot(console, log, folder):
+    """Match the isolated enable request and connect sequence against guest uptime."""
+    if (folder.is_symlink() or not marker(folder, "gate.ready", b"ready")
+            or not marker(folder, "enable.rc", b"0")
+            or not quiet_samples(read_local(folder / "gate.events", 4096))):
+        return False
+    # dex2oat comments can name the installed APK even when it never ran.
+    if (b"started service 'mid4x10-audio-" in console or b" I MidWebProbe" in log
+            or re.search(rb"am_proc_(?:start|bound): [^\n]*org\.mid4x10\.webprobe\b", log)):
+        return False
+    servers = re.findall(STAMP + rb"(?:root|0) +\d+ +\d+ I Zygote +: System server process "
+                         rb"([1-9]\d*) has been created\b", log, re.M)
+    if len(servers) != 1:
+        return False
+    system = STAMP + rb"1000 +" + servers[0] + rb" +\d+ I "
+    tag = STAMP + rb"(?:shell|2000) +\d+ +\d+ I MidWifiGate *: "
+    pos = 0
+    for pattern in (
+            system + rb"UserController: Finished processing BOOT_COMPLETED for u0\r?$",
+            tag + rb"u0-broadcast-finished\r?$",
+            tag + rb"cpu-idle-ready\r?$",
+            system + rb"WifiService: setWifiEnabled package=com\.android\.shell uid=2000 enable=true\b",
+            tag + rb"connect-request\r?$",
+            system + rb"WifiService: connect uid=2000 uidToUse=2000 packageNameToUse=com\.android\.shell\b"):
+        matches = list(re.finditer(pattern, log, re.M))
+        if len(matches) != 1 or matches[0].start() < pos:
+            return False
+        pos = matches[0].end()
+    return b"Broadcasting DHCPDISCOVER" in log[pos:]
+
+
 def assess(console, log, folder, *, reconfirm=False, echo=False):
     checks = analyze(console, log)
     checks.update(fixture(console))
@@ -214,11 +269,19 @@ if __name__ == "__main__":
                         help="Also require a local wlan0 ICMP reply after DHCP in the same VM")
     parser.add_argument("--ipclient", action="store_true",
                         help="Also explain the optional wlan0 event snapshot without changing the verdict")
+    parser.add_argument("--after-boot", type=Path, metavar="CHECK_DIR",
+                        help="Require a quiet post-broadcast enable, fresh DHCP and ping")
     args = parser.parse_args()
+    if args.after_boot and args.reconfirm:
+        parser.error("--after-boot requires a fresh lease")
     try:
         console = read_local(args.console, 64 << 20)
         traces = [read_local(p, 8 << 20) for p in args.logcat if not p.is_file() or p.stat().st_size]
-        checks = assess(console, b"\n".join(traces), args.join_dir, reconfirm=args.reconfirm, echo=args.echo)
+        log = b"\n".join(traces)
+        checks = assess(console, log, args.join_dir, reconfirm=args.reconfirm,
+                        echo=args.echo or args.after_boot is not None)
+        if args.after_boot:
+            checks["after_boot"] = after_boot(console, log, args.after_boot)
     except (ValueError, OSError):
         parser.error("Cannot read private input")
     if args.ipclient:

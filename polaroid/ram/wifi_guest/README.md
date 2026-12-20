@@ -123,3 +123,28 @@ by 180 seconds. The shell saw association, but IpClient recorded one
 start, then EVENT_PROVISIONING_TIMEOUT before both CMD_PRE_DHCP_ACTION
 entries. There was no address marker. The host retained exit status 2
 for this run and 0 for the earlier confirmed DHCP and echo run.
+
+### Enable Wi-Fi after the boot broadcast
+
+Use a fresh disposable QEMU image with both hwsim radios and no host
+network. Replace the usual check service and script with after-boot.rc
+as /system/etc/init/mid4x10-vm-check.rc and after-boot.sh as
+/system/etc/mid4x10-vm-check.sh. Place the single line
+`mid4x10-vm125` with a final newline in /system/etc/mid4x10-disposable-vm.
+Retain the vendor hwsim marker. Disable the other enable trigger and
+audio and page tests. Append `--after-boot` to the join service command
+in mid4x10-vm-join.rc. This enables the event snapshot and allows
+12 status polls. The default join still uses six.
+
+Copy both /data/local/tmp/mid4x10-vm-check and mid4x10-vm-join from
+the same guest. Supply all logcat segments in order.
+
+```sh
+python3 -B polaroid/check_wifi_guest.py --after-boot "$CHECK" "$CONSOLE" "$JOIN" "$OLDEST_LOG" "$LATEST_LOG"
+```
+
+This includes the DHCP and ping checks. In one ARM boot the two
+samples recorded 1393/4075 and 2132/4275 idle ticks after user 0
+broadcast completion. Wi-Fi enabled, acquired a fresh lease and
+received the local echo reply. An additional private IPv6 diagnostic
+could not find a reverse route. No HTTP request was sent.
