@@ -26,6 +26,32 @@ def check_map(nodes, rows):
                     "unexpected root register overlap with SD, SDIO or eMMC")
 
 
+def check_pinmux(tree):
+    # GPIO1_C2/C3 also carry UART2. Validate the selected function,
+    # even when the UART controller itself is disabled.
+    groups = {"clk": (16,), "cmd": (15,), "det": (17,), "bus4": (18, 19, 20, 21)}
+    selected = cells(tree, SD, "pinctrl-0")
+    names = subprocess.check_output(["fdtget", "-ts", tree, SD, "pinctrl-names"]).split()
+    require(names == [b"default"] and len(selected) == len(set(selected)) == len(groups)
+            and cells(tree, SD, "bus-width") == (4,), "unexpected SD pin configuration")
+    for handle, (name, numbers) in zip(selected, groups.items(), strict=True):
+        group = "/pinctrl/sdmmc/sdmmc-" + name
+        require(cells(tree, group, "phandle") == (handle,), "wrong SD pin group")
+        pins = cells(tree, group, "rockchip,pins")
+        require(len(pins) == 4 * len(numbers) and
+                all(pins[4 * i:4 * i + 3] == (1, pin, 1) for i, pin in enumerate(numbers)),
+                "unexpected SD pin or mux function")
+
+
+def check_console(tree):
+    props = subprocess.check_output(["fdtget", "-p", tree, "/chosen"]).split()
+    args = subprocess.check_output(["fdtget", "-ts", tree, "/chosen", "bootargs"]).split()
+    require(not {b"stdout-path", b"linux,stdout-path"} & set(props) and
+            [word for word in args if word.split(b"=", 1)[0] in
+             (b"console", b"earlycon", b"earlyprintk")] == [b"console=ttyGS0"],
+            "unexpected board console")
+
+
 def check_routing(tree):
     def get(*args):
         return subprocess.check_output(["fdtget", *args], text=True)
@@ -40,6 +66,7 @@ def check_routing(tree):
             and get(tree, "/serial@20068000", "status").strip() == "disabled"
             and "rockchip,rk3288-dw-mshc" in get(tree, SD, "compatible").split(),
             "expected SD-only routing and matching Rockchip driver")
+    check_pinmux(tree)
     props = set(get("-p", tree, SD).split())
     require({"no-mmc", "no-sdio", "no-1-8-v"} <= props and not {"no-sd", "non-removable"} & props,
             "expected removable SD-only host")

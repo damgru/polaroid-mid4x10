@@ -12,7 +12,7 @@ from unittest.mock import patch
 from uuid import UUID, uuid4
 
 from check_radio import cells
-from check_sd_routing import SD, SDIO, check_map
+from check_sd_routing import SD, SDIO, check_console, check_map, check_routing
 from check_stock import BOOT, PAGE
 from ram import sd_card, system_disk
 from recover_boot_regions import rockchip_crc
@@ -22,6 +22,30 @@ from test_ram_abi import files
 
 
 class SdCardTest(unittest.TestCase):
+    @unittest.skipUnless(os.getenv("SD_DTB"), "requires board SD DTB")
+    def test_reject_uart_conflicts(self):
+        source = Path(os.environ["SD_DTB"])
+        groups = cells(source, SD, "pinctrl-0")
+        uart, = cells(source, "/pinctrl/uart2/uart2-xfer", "phandle")
+        bus = "/pinctrl/sdmmc/sdmmc-bus4"
+        pins = cells(source, bus, "rockchip,pins")
+        with tempfile.TemporaryDirectory() as tmp:
+            tree = Path(tmp) / "sd.dtb"
+            for node, key, values in ((SD, "pinctrl-0", (*groups[:-1], uart)),
+                                      (bus, "rockchip,pins", (*pins[:2], 2, *pins[3:])),
+                                      (SD, "bus-width", (1,))):
+                tree.write_bytes(source.read_bytes())
+                subprocess.run(["fdtput", "-tu", tree, node, key, *map(str, values)], check=True)
+                with self.subTest(key=key), self.assertRaisesRegex(ValueError, "SD pin"):
+                    check_routing(tree)
+            for key, value in (("stdout-path", "serial2"), ("linux,stdout-path", "serial2"),
+                               ("bootargs", "console=ttyGS0 console=ttyS2"),
+                               ("bootargs", "console=ttyGS0 earlycon")):
+                tree.write_bytes(source.read_bytes())
+                subprocess.run(["fdtput", "-ts", tree, "/chosen", key, value], check=True)
+                with self.subTest(key=key, value=value), self.assertRaisesRegex(ValueError, "board console"):
+                    check_console(tree)
+
     def test_root_register_windows(self):
         names = [SD, SDIO, "/other"]
         rows = [f"{0x10214000} 16384", f"{0x10218000} 16384"]

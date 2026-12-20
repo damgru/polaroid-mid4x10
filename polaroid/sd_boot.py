@@ -9,7 +9,7 @@ import tempfile
 from uuid import UUID
 
 from check_radio import cells
-from check_sd_routing import check_routing
+from check_sd_routing import check_console, check_routing
 from check_stock import BOOT, PAGE, RECOVERY, align, check_board, read_local, require
 from pack_probe import RESOURCE, pack, reproduce
 from recover_boot_regions import FW_BASE, STARTS, check_layout, checked_payload
@@ -98,6 +98,7 @@ def board_tree(source, path, boot_uuid, *, full_stock=None, firmware_banks=False
             prop("/serial@20064000", "status") == "disabled" and
             prop("/serial@20068000", "status") == "disabled", "unsafe SD routing")
     check_routing(path)
+    check_console(path)
     if "radio-gpio" in children or "wlan-pwrseq" in children:
         for node in ("/radio-gpio", "/wlan-pwrseq", "/i2c@20072000", "/i2c@20072000/pmic@34",
                      "/serial@20064000/bluetooth"):

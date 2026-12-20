@@ -555,7 +555,34 @@ checks the SD clocks, reset, DMA, interrupt and removable SD flags.
 Nine modified trees failed, including one with the SD node name
 unchanged but its registers redirected to eMMC. This covers the flat
 root map on this board. It does not evaluate arbitrary nested bus
-translations, loader changes to the DTB or firmware access before Linux.
+translations or firmware access before Linux.
+
+The packer also checks the four default pin groups. GPIO bank 1 uses
+pin 16 for clock, 15 for command, 17 for detect and 18–21 for data,
+all with function 1. The board console must be ttyGS0 with no UART
+stdout override. Seven additional negative cases cover the UART2
+group, a single mux change, bus width and four console conflicts.
+
+With SD_SELECTOR, SD_DTB, STOCK_DTB and STOCK_PARM pointing to private
+inputs, run the following with Unicorn and device-tree tools installed.
+
+```sh
+python3 -B -m unittest discover -s polaroid -p test_loader_cmdline.py -v
+```
+
+The full-board test runs the matched ARM loader's relocation and checks
+the returned tree with the four-core Android arguments and reserved
+trust region. It retains the physical SD host without adding a virtual
+PCI host. The separate QEMU monitor intentionally disables that host.
+The checks cover the selected pins in the resulting DTB. They cannot
+establish actual pad voltages, BootROM selection or live card traffic.
+
+With no card detected, the live factory pinctrl-handles entry for
+10214000.rksdmmc reported udbg, one of the three states in the
+stock DTB. The controller owned GPIO1-17 for detect and GPIO1-18/19
+for uart2-xfer in pinmux-pins. Its default state lists all four SD
+groups. This passive observation does not demonstrate a transition
+on insertion or tell us how the BootROM sets the pins.
 
 Two passive checks on the running factory system mapped mmc1 to
 10214000.rksdmmc via /sys/class/mmc_host/mmc1/device. In both,

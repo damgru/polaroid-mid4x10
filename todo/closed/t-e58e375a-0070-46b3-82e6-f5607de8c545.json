@@ -1,0 +1,19 @@
+{
+  "tadu": 2,
+  "id": "t-e58e375a-0070-46b3-82e6-f5607de8c545",
+  "title": "Verify physical SD pin assignments and console after stock ARM loader relocation",
+  "state": "done",
+  "category": "general",
+  "type": "task",
+  "priority": "high",
+  "created": "2026-12-20",
+  "started": "2026-12-20",
+  "assignees": [
+    "agent:codex"
+  ],
+  "closed": "2026-12-20",
+  "result": "Verify physical SD pin assignments and console after stock ARM loader relocation",
+  "evidence": [
+    "Full board SD tree passed ARM loader relocation with seven SD pins and ttyGS0. Seven negative tests rejected. Live stock pinctrl reported udbg with GPIO1-18/19 assigned to UART2 without a detected card. 143 tests passed, one unrelated H5 desktop replay skipped."
+  ]
+}
