@@ -2870,6 +2870,18 @@ Guest logcat reported HARDWARE_TYPE_UNAVAILABLE while requesting the
 mandatory default KeyMint service. The Android 17 service constructor in
 system/security/keystore2/src/service.rs requires that connection.
 
+The board-kernel experiment with the full tablet image reproduced this
+failure. On a private copy only, creating /data/misc/logd and starting
+logcatd before the blocking vdc call yielded seven distinct keystore2
+processes with the same sequence. The compatibility service could not
+create a TRUSTED_ENVIRONMENT device. Legacy Keymaster 4.0 and 3.0
+discovery reported no hwservicemanager. The mandatory TEE constructor
+failed with HARDWARE_TYPE_UNAVAILABLE, followed by a panic creating
+IKeystoreService/default and SIGABRT in the same process. This identifies
+the missing service in that image. It does not establish whether the
+physical board supports a suitable trusted application. Keep logcat,
+modified images and data partitions private.
+
 For disposable ARM virtual machines only, stage the entire device directory,
 including sepolicy/vm, and use a separate output directory. Both products
 share the device name and must not overwrite one another's artifacts.
