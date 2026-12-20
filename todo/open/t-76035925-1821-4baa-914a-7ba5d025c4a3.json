@@ -1,0 +1,17 @@
+{
+  "tadu": 2,
+  "id": "t-76035925-1821-4baa-914a-7ba5d025c4a3",
+  "title": "Handle Android Bluetooth framework HCI commands after H5 VQ0 setup and ACL echo",
+  "state": "in_progress",
+  "category": "general",
+  "type": "task",
+  "priority": "high",
+  "created": "2026-12-20",
+  "started": "2026-12-20",
+  "assignees": [
+    "agent:codex"
+  ],
+  "notes": [
+    "Observed opcode 0c01 rejection after successful ACL echo and Bluetooth aborts on SET_EVENT_MASK and RESET. Built the updated ARM module and verified the host responses. Full SD trial queued."
+  ]
+}

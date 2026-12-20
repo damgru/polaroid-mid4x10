@@ -1,8 +1,13 @@
 #pragma once
+#ifdef __KERNEL__
+#include <linux/random.h>
+#include <linux/string.h>
+#else
 #include <stddef.h>
 #include <stdint.h>
 #include <string.h>
 #include <sys/random.h>
+#endif
 
 // VM only. One dual-mode HCI 4.0 controller without remote devices.
 // Command metadata follows Android's system/pdl/hci/hci_packets.pdl.
@@ -115,7 +120,11 @@ static size_t respond(struct controller *s, const uint8_t *cmd, size_t n, uint8_
     case 0x200c: s->le_scan = arg[0]; break;
     case 0x200f: data[0] = 8; break;
     case 0x2018:
+#ifdef __KERNEL__
+        get_random_bytes(data, 8);
+#else
         if (getrandom(data, 8, 0) != 8) return 0;
+#endif
         break;
     case 0x201c: data[0] = 0x3f; break;
     }

@@ -9,6 +9,7 @@
 #include <linux/serdev.h>
 #include <linux/slab.h>
 #include <linux/unaligned.h>
+#include "../../ram/hci_vm/controller.h"
 
 #define VQ0_FRAGMENT 252U
 
@@ -18,7 +19,8 @@ struct h5_vq0 {
 		VQ0_DOWNLOAD, VQ0_READBACK, VQ0_RESET, VQ0_READY, VQ0_FAILED
 	} phase;
 	bool fast_baud, flow;
-	bool acl_armed;
+	bool acl_armed, framework;
+	struct controller hci;
 	u8 seq;
 	unsigned int rom, index, bytes, fragments;
 	u32 uart;
@@ -296,7 +298,7 @@ static ssize_t h5_vq0_write(struct serdev_controller *ctrl, struct h5_vq0 *vq,
 {
 	/* Exact synthetic HCI ACL packet from ram/hci_vm/probe.cpp. */
 	static const u8 acl[] = { 1, 0x20, 8, 0, 4, 0, 0x40, 0, 0, 0x55, 0xaa, 0xff };
-	u8 pkt[4 + 3 + 255], rsp[4 + 6 + 248] = {};
+	u8 pkt[4 + 3 + 255], rsp[3 + 258] = {};
 	bool reset = vq->phase == VQ0_RESET;
 	int n, extra;
 	u16 opcode = 0;
@@ -323,12 +325,32 @@ static ssize_t h5_vq0_write(struct serdev_controller *ctrl, struct h5_vq0 *vq,
 		/* Preserve type, length and payload. Replace sequence, ACK and checksum. */
 		if (!vq0_reliable(ctrl, vq, pkt, n))
 			goto fail;
+		vq->framework = true;
 		pr_info("MID4X10: H5 Android reset and ACL echo verified\n");
 		return len;
 	}
 	if ((pkt[1] & 15) != 1 || n != 7 + pkt[6])
 		goto fail;
 	opcode = get_unaligned_le16(pkt + 4);
+	/* Only switch to the full virtual peer after the exact Binder probe.
+	 * Reuse the validated H5 checksum byte for the H4 packet type.
+	 * An H4 event starts three bytes into rsp. Its type is replaced by
+	 * the H5 checksum when the reply is framed.
+	 */
+	if (vq->framework && vq->phase == VQ0_READY) {
+		size_t bytes;
+
+		pkt[3] = 1;
+		bytes = respond(&vq->hci, pkt + 3, n - 3, rsp + 3);
+		if (bytes < 7 || bytes > 255 || rsp[3] != 4)
+			goto fail;
+		put_unaligned_le16(((bytes - 1) << 4) | 4, rsp + 1);
+		if (!vq0_reliable(ctrl, vq, rsp, bytes + 3))
+			goto fail;
+		if (opcode == 0x0c01 && !rsp[9])
+			pr_info("MID4X10: H5 framework event mask accepted\n");
+		return len;
+	}
 	extra = vq0_command(vq, opcode, pkt + 7, pkt[6], rsp + 10);
 	if (extra < 0)
 		goto fail;

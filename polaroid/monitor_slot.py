@@ -200,7 +200,7 @@ def boot(tmp, build, work, card, path, r2, base, blob, *, radio=False, trace_rng
                                        desktop=desktop,
                                        stop=lambda log: slot_observed(log, h5_client=h5_client, framework=framework,
                                                                       health=health, usb=usb, desktop=desktop))
-    verify_slot_boot(normal, secure, h5_client=h5_client)
+    verify_slot_boot(normal, secure, h5_client=h5_client, usb=usb)
     if h5_client:
         from check_hci_vm import check_h5_client
         check_h5_client(normal)
@@ -228,7 +228,7 @@ def boot(tmp, build, work, card, path, r2, base, blob, *, radio=False, trace_rng
     return normal
 
 
-def verify_slot_boot(normal, secure, *, h5_client=False):
+def verify_slot_boot(normal, secure, *, h5_client=False, usb=False):
     verify(normal, secure)
     warnings = [line for line in normal.splitlines() if b"WARNING:" in line]
     if h5_client:
@@ -237,7 +237,7 @@ def verify_slot_boot(normal, secure, *, h5_client=False):
                 normal.count(b"started service 'vendor.graphics.allocator' has pid ") == 1 and
                 b"init: Service 'vendor.graphics.allocator' (pid " not in normal,
                 "missing VKMS or unstable graphics allocator")
-    if h5_client and b"init: Compiling SELinux policy" in normal:
+    if (h5_client or usb) and b"init: Compiling SELinux policy" in normal:
         # Guest secilc runs before Android generates the linker configuration.
         early = (b'init: /system/bin/secilc: WARNING: linker: Warning: failed to find generated '
                  b'linker configuration from "/linkerconfig/ld.config.txt"')

@@ -121,6 +121,10 @@ def boot(tmp, bios, kernel, ram, bootargs, *, card=None, timeout=45, rng=False, 
                 if desktop and requested and not checking_home and re.search(
                         rb"^I/UserController *\( *\d+\): Finished processing BOOT_COMPLETED for u0\r*\n",
                         current, re.M):
+                    if health:
+                        vm.stdin.write(b"echo MID4X10-bt-start; dumpsys -t 45 bluetooth_manager | "
+                                       b"grep -E '^  State: |^Bluetooth crashed [0-9]+ times?$'; "
+                                       b"echo MID4X10-bt-end\n")
                     vm.stdin.write((b"sleep 100 && " if audio_wake else b"") + DESKTOP)
                     vm.stdin.flush()
                     checking_home = True

@@ -58,5 +58,13 @@ int main(void)
     uint8_t reset[] = {1, 3, 12, 0}, vendor[] = {1, 0x53, 0xfd, 0};
     assert(respond(&state, reset, 4, reply) == 7 && !state.ssp);
     assert(respond(&state, vendor, 4, reply) == 7 && reply[6] == 1);
+    // After H5 ACL echo, Android sends SET_EVENT_MASK and expects Command Complete.
+    uint8_t mask[12] = {1, 1, 12, 8};
+    const uint8_t complete[] = {4, 14, 4, 1, 1, 12, 0};
+    assert(respond(&state, mask, sizeof mask, reply) == sizeof complete);
+    assert(!memcmp(reply, complete, sizeof complete));
+    mask[3] = 7;
+    assert(respond(&state, mask, sizeof mask - 1, reply) == 7 && reply[6] == 0x12);
+    assert(respond(&state, reset, sizeof reset, reply) == 7 && reply[6] == 0);
     puts("PASS VHCI command lengths, LE and SSP features, reset and unsupported commands");
 }

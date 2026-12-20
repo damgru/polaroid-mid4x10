@@ -1803,6 +1803,22 @@ SELinux domains, VINTF queries and the client exit. To replay both saved
 runs set `H5_CLIENT_LOGS` to the two private directories separated by a
 colon in ROM order. Each contains normal.log, secure.log and rng.trace.
 
+The short Binder exchange did not cover subsequent framework startup.
+At 469 s in a longer ROM 1 run the simulated H5 peer rejected
+SET_EVENT_MASK after the ACL echo. The Bluetooth process aborted on the
+HCI timeout and subsequent attempts timed out on RESET. This concerns
+the virtual peer, not the tablet's radio.
+
+Rebuild the H5 module from the repository layout above. Keep
+`polaroid/ram/hci_vm/controller.h` at its relative path. The exact
+firmware and Binder probes still run first. After the ACL echo only,
+the virtual peer uses the same controller command responses as the VHCI
+tests, converting between H5 frames and H4 command and event packets.
+A command error receives an HCI status instead of disabling the peer.
+Malformed H5 frames still fail the test. The desktop observation collects
+Bluetooth state and crash count after BOOT_COMPLETED. Check these along
+with the H5 event mask marker before attributing success to the stack.
+
 Without virtual graphics, the allocator exited with status 1 and init
 restarted SurfaceFlinger and Zygote during the longer test. The client
 exchange alone is insufficient. The test now requires VKMS and checks
