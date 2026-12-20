@@ -10,7 +10,7 @@ from unittest.mock import Mock, patch
 from check_metadata_boot import verify_pair
 from ram.smoke import run_guest
 from ram.system_disk import input_modules
-from image_boot import STAGES, check_sensor_source, check_rng, check_vhci, check_hwsim, check_loopback, check_handoff, check_metadata, private_log, raw_system, save_data
+from image_boot import STAGES, check_sensor_source, check_usb_dummy, check_rng, check_vhci, check_hwsim, check_loopback, check_handoff, check_metadata, private_log, raw_system, save_data
 
 
 class ImageBootTest(unittest.TestCase):
@@ -142,6 +142,24 @@ class ImageBootTest(unittest.TestCase):
         for bad in (switch, loaded, switch + loaded):
             with self.assertRaises(ValueError):
                 check_vhci(bad)
+
+    def test_guest_local_usb_controller(self):
+        with tempfile.TemporaryDirectory() as directory:
+            build = Path(directory)
+            module = build / "drivers/usb/gadget/udc/dummy_hcd.ko"
+            module.parent.mkdir(parents=True)
+            module.write_bytes(b"fixture")
+            self.assertEqual(input_modules(build), [])
+            files = {path: data for path, _, data in input_modules(build, usb_dummy=True)}
+            self.assertEqual(files["lib/modules/dummy_hcd.ko"], b"fixture")
+            self.assertEqual(files["lib/modules/modules.load"], b"dummy_hcd.ko\n")
+            self.assertEqual(files["lib/modules/modules.dep"], b"dummy_hcd.ko:\n")
+        loaded = b"Loaded kernel module /lib/modules/dummy_hcd.ko\n"
+        switch = b"init: Switching root\n"
+        check_usb_dummy(loaded + switch)
+        for bad in (switch, loaded, switch + loaded, loaded.replace(b"Loaded", b"Loading") + switch):
+            with self.assertRaises(ValueError):
+                check_usb_dummy(bad)
 
     def test_simulated_radios(self):
         with tempfile.TemporaryDirectory() as directory:

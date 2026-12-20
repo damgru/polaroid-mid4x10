@@ -148,6 +148,12 @@ def check_rng(log):
         "prng_seeder failed or exited")
 
 
+def check_usb_dummy(log):
+    loaded = log.find(b"Loaded kernel module /lib/modules/dummy_hcd.ko")
+    require(0 <= loaded < log.find(b"init: Switching root"),
+            "missing first-stage virtual USB controller")
+
+
 def check_vhci(log):
     loaded = log.find(b"Loaded kernel module /lib/modules/hci_vhci.ko")
     require(0 <= loaded < log.find(b"init: Switching root"),
@@ -167,6 +173,8 @@ def main():
         parser.add_argument(name, type=Path)
     parser.add_argument("--bootconfig", action="store_true", help="discover the SD card via the initrd bootconfig")
     parser.add_argument("--virtio-rng", action="store_true", help="provide a virtual entropy device to prng_seeder")
+    parser.add_argument("--usb-dummy", action="store_true",
+                        help="QEMU only: connect a guest-local virtual USB host and gadget")
     parser.add_argument("--bluetooth-vhci", action="store_true", help="load the VM Bluetooth transport only")
     parser.add_argument("--touch-source", type=Path, metavar="FIRMWARE",
                         help="QEMU only: arm one host-triggered Silead gesture using verified firmware")
@@ -197,7 +205,7 @@ def main():
                                 audio_loopback=args.audio_loopback,
                                 touch=args.touch_source, touch_once=bool(args.touch_source),
                                 wifi_hwsim=args.wifi_hwsim, bluetooth_vhci=args.bluetooth_vhci,
-                                virtio_rng=args.virtio_rng)
+                                virtio_rng=args.virtio_rng, usb_dummy=args.usb_dummy)
         card, kernel, payload, cmdline = pack_card(args, tmp, raw, modules)
         inspect = interrupted = None
         if args.save_data or args.save_timeout_data:
@@ -224,6 +232,8 @@ def main():
             require(fixture(log), "missing host-triggered Silead replay")
         if args.virtio_rng:
             check_rng(log)
+        if args.usb_dummy:
+            check_usb_dummy(log)
         if args.bluetooth_vhci:
             check_vhci(log)
         if args.sensor_source:

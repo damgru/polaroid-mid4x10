@@ -2684,6 +2684,16 @@ under enforcing SELinux by reading /proc/self/mounts from a test process.
 It did not run adbd or system_server. The test image occupied 9568256
 bytes of the 12582912-byte legacy boot slot.
 
+For a full Android guest, add `--usb-dummy` to the existing
+`polaroid/image_boot.py` command. Use the VM kernel with its matching
+`drivers/usb/gadget/udc/dummy_hcd.ko`. The virtual host and device
+live inside one guest. No physical USB device, network bridge, forwarded
+port or host ADB client is needed. The default omits the module.
+The console check verifies first-stage module loading only. Inspect
+enumeration, adbd binding, sys.usb.state and dumpsys usb separately.
+Keep diagnostic dumps private. Even successful enumeration does not
+test authentication or transfers from a computer.
+
 ### Platform Binder service discovery
 
 This test extends the virtual SD boot with Android 17 servicemanager,
