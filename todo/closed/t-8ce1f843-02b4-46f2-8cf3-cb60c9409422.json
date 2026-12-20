@@ -1,0 +1,19 @@
+{
+  "tadu": 2,
+  "id": "t-8ce1f843-02b4-46f2-8cf3-cb60c9409422",
+  "title": "Verify split SELinux policy inputs against recorded digest pairs in Polaroid Android image audits",
+  "state": "done",
+  "category": "general",
+  "type": "task",
+  "priority": "high",
+  "created": "2026-12-20",
+  "started": "2026-12-20",
+  "assignees": [
+    "agent:codex"
+  ],
+  "closed": "2026-12-20",
+  "result": "Verify split SELinux policy inputs against recorded digest pairs in Polaroid Android image audits",
+  "evidence": [
+    "Nine image audit tests passed. Recomputed all three CIL and mapping pairs on tablet and three VM images. Rejected two inconsistent Wi-Fi images despite matching stored digests. Checked ODM placeholder separately."
+  ]
+}

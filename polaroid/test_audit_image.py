@@ -1,4 +1,5 @@
 """Use an unmounted disposable ext4 filesystem to check the image reader."""
+import hashlib
 from pathlib import Path
 import shutil
 import subprocess
@@ -7,7 +8,7 @@ import unittest
 
 from audit_image import (
     BASE_BINS, BASE_FILES, BOARD, DRIVERS, HAL_BINS, INSTALL, Ext4, audit, audit_apex_storage,
-    audit_fstab, audit_power, audit_power_queue, audit_supplicant, audit_variant,
+    audit_fstab, audit_policy_inputs, audit_power, audit_power_queue, audit_supplicant, audit_variant,
 )
 from ram.sd_card import BOARD as BOARD_DIR
 
@@ -83,6 +84,31 @@ service vendor.power-default /vendor/bin/hw/android.hardware.power-service.examp
             subprocess.run(["debugfs", "-w", "-R", "ea_set -f label /metadata security.selinux", image],
                            cwd=self.tmp, check=True, capture_output=True)
         return Ext4(image)
+
+    def test_policy_inputs(self):
+        vendor = "system/vendor/etc/selinux/"
+        version = self.put(vendor + "plat_sepolicy_vers.txt", b"202604\n")
+        odm = self.put("system/vendor/odm/etc/selinux/odm_sepolicy.cil", b"\n")
+        for name in ("plat", "system_ext", "product"):
+            root = "system/" + ("" if name == "plat" else name + "/") + "etc/selinux/"
+            cil = b"(type example)\n" * 75000 if name == "plat" else b"\n"
+            self.put(root + name + "_sepolicy.cil", cil)
+            mapping = self.put(root + "mapping/202604.cil", b"\n")
+            digest = hashlib.sha256(cil + b"\n").hexdigest().encode() + b"\n"
+            recorded = name + "_sepolicy_and_mapping.sha256"
+            self.put(root + recorded, digest)
+            pair = self.put(vendor + "precompiled_sepolicy." + recorded, digest)
+        audit_policy_inputs(self.disk())
+        for path, replacement, reason in ((mapping, b"(", "policy input mismatch"),
+                                          (pair, b"0" * 64 + b"\n", "precompiled policy"),
+                                          (odm, b"(", "ODM policy"),
+                                          (version, b"../etc\n", "policy version")):
+            with self.subTest(path=path):
+                original = path.read_bytes()
+                path.write_bytes(replacement)
+                with self.assertRaisesRegex(ValueError, reason):
+                    audit_policy_inputs(self.disk())
+                path.write_bytes(original)
 
     def test_power_queue_policy(self):
         rules = b"""(type hal_power_default_tmpfs)

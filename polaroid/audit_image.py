@@ -1,6 +1,7 @@
 #!/usr/bin/env python3
 """Read the built Android ext4 image without loop devices or a mounted filesystem."""
 import argparse
+import hashlib
 import os
 from pathlib import Path
 import re
@@ -50,9 +51,9 @@ class Ext4:
         require(not executable or int(mode[1], 8) & 0o111, f"not executable {path}")
         return int(size[1])
 
-    def contents(self, path):
+    def contents(self, path, *, limit=2**20):
         length = self.regular(path)
-        require(length <= 2**20, f"unexpected configuration size {path}")
+        require(length <= limit, f"unexpected configuration size {path}")
         data = self.read("cat", path)
         require(len(data) == length, f"incomplete read {path}")
         return data
@@ -66,6 +67,27 @@ class Ext4:
         paths = [base + ext for ext in (".apex", ".capex") if self.read("stat", base + ext)]
         require(len(paths) == 1, f"expected one APEX or CAPEX for {name}")
         self.regular(paths[0])
+
+
+def audit_policy_inputs(fs):
+    """Match the three Android 17 sepolicy_and_mapping genrules on a single-system image."""
+    vendor = "/system/vendor/etc/selinux/"
+    version = fs.contents(vendor + "plat_sepolicy_vers.txt")
+    require(re.fullmatch(rb"[0-9]{6}\n", version), "unexpected Android 17 policy version")
+    mapping = "mapping/" + version[:-1].decode("ascii") + ".cil"
+    for name in ("plat", "system_ext", "product"):
+        directory = "/system/" + ("" if name == "plat" else name + "/") + "etc/selinux/"
+        digest = hashlib.sha256()
+        for filename in (name + "_sepolicy.cil", mapping):
+            digest.update(fs.contents(directory + filename, limit=8 << 20))
+        recorded = name + "_sepolicy_and_mapping.sha256"
+        expected = digest.hexdigest().encode() + b"\n"
+        require(fs.contents(directory + recorded) == expected, f"{name} policy input mismatch")
+        require(fs.contents(vendor + "precompiled_sepolicy." + recorded) == expected,
+                f"{name} precompiled policy digest mismatch")
+    # ODM has no matching digest pair. Catch a damaged one-byte placeholder.
+    odm = fs.contents("/system/vendor/odm/etc/selinux/odm_sepolicy.cil")
+    require(len(odm) > 1 or odm == b"\n", "invalid ODM policy placeholder")
 
 
 def audit_fstab(fs, variant=None):
@@ -299,6 +321,8 @@ if __name__ == "__main__":
     parser.add_argument("--uncompressed", action="store_true", help="reject CAPEX and stale compression settings")
     parser.add_argument("--variant", choices=("tablet", "vm"), help="check reference HAL, fstab and timeout isolation")
     parser.add_argument("--codec2-aidl", action="store_true", help="require the AIDL Codec2 client with --variant")
+    parser.add_argument("--policy-inputs", action="store_true",
+                        help="check the three Android 17 split policy digest pairs against their inputs")
     parser.add_argument("--power-queue", action="store_true", help="check the IPower FMQ policy in vendor CIL")
     args = parser.parse_args()
     if args.codec2_aidl and not args.variant:
@@ -308,6 +332,9 @@ if __name__ == "__main__":
         audit(fs, args.aosp)
         if args.variant:
             audit_variant(fs, args.variant, codec2_aidl=args.codec2_aidl)
+        if args.policy_inputs:
+            audit_policy_inputs(fs)
+            print("Verified three policy and mapping digest pairs and checked the ODM placeholder")
         if args.power_queue:
             audit_power_queue(fs)
         if args.uncompressed:

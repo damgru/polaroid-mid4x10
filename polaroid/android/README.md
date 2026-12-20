@@ -3052,8 +3052,22 @@ integrated board build after staging the optional private inputs.
 
 ```sh
 python3 -B polaroid/audit_image.py "$PROD/system.img"
-python3 -B polaroid/audit_image.py "$PROD/system.img" --aosp "$AOSP" --uncompressed --variant tablet
+python3 -B polaroid/audit_image.py "$PROD/system.img" --aosp "$AOSP" --uncompressed --variant tablet --policy-inputs
 ```
+
+The optional `--policy-inputs` check recomputes the AOSP 17 digest of
+each CIL file concatenated with its mapping for platform, system_ext
+and product. It compares both copies of each build record and checks
+one-byte ODM placeholders for a newline. This targets the matching
+platform and vendor policy version used here. It does not recompile
+the policy or verify the precompiled binary.
+
+Two private Wi-Fi test images had matching pairs of stored digests
+but corrupted one-byte CIL files. Android could use its precompiled
+policy while recompilation failed. The new check rejected both images
+and passed on the tablet build and three independent VM images used
+for AVC, touch and Surface tests. Rebuild inconsistent inputs from
+the corresponding trusted output before modifying policy.
 
 This checks the unmounted ext4 filesystem with read-only debugfs after
 the sparse and e2fsck preflight. It checks root links, executable modes,
