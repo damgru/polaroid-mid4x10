@@ -1795,3 +1795,41 @@ and SurfaceFlinger started once. The vdc process exited with status 0
 and APEXd activated. This run ended at the SurfaceFlinger process launch,
 before any display check. The guest still used a diagnostic HAL and a
 virtual interrupt controller. There is no physical firmware entry test.
+
+#### Android SD kernel with the OP-TEE client built in
+
+The optional profile extends the VDPU lab build. Use the same Linux
+export with the VDPU patch already applied and a new output directory.
+There is no change to the default kernel or Denver.
+
+```sh
+polaroid/kernel/build-sd.sh --android-vdpu-tee-btf "$VDPU_SRC" "$TEE_SD_OUT"
+export SD_DTB="$TEE_SD_OUT/rk3126-midb147pce51-sd.dtb" VIDEO_DTB="$TEE_SD_OUT/rk3126-midb147pce51-sd.dtb"
+export VDPU_DTB="$TEE_SD_OUT/rk3126-midb147pce51-vdpu-lab.dtb"
+STOCK_DTB="$STOCK_DTB" PYTHONPATH=polaroid python3 -B -m unittest test_sd_card test_video test_vdpu
+python3 -B polaroid/ram/rockchip_monitor.py "$SPLIT_WORK" "$AOSP" "$PRODUCT" "$TEE_SD_OUT/arch/arm/boot/zImage" "$NEW_HAL/libhal_check.so" --keystore-policy "$POLICY"
+```
+
+The build checks the linked SMC driver and rejects an OP-TEE declaration
+in either board DTB. Both DTBs matched the original VDPU build byte for
+byte. The kernel configuration extracted from the new zImage matched
+the build configuration. The compressed kernel grew from 8740600 to
+8769888 bytes. The decompressor leaves 1519176 bytes before the assumed
+initramfs. This does not check the actual DTB handoff.
+
+With the virtual monitor DT, this same kernel passed the Android 17
+keystore2 client test. The virtual machine supplies the monitor and
+the OP-TEE node. Neither is supplied by the physical board profile.
+
+The separate dual-core QEMU trial used the board DT, stock partition
+offsets and the ARM bootloader argument builder with an Android-specific
+scratch PARM record. With no monitor, 4096 pages stayed excluded at
+0x68400000. Android mounted /data and started servicemanager and logd.
+The run stopped there. prng_seeder timed out on /dev/hw_random.
+This test does not demonstrate a working KeyMint or boot completion.
+
+Separately, with the VM kernel and virtual monitor in 1 GiB, the full
+scratch system with two regular BoringSSL init files passed all three
+startup self-tests, odsign verification and the changing VKMS frame
+check. system_server started at 369539 ms on one emulated core. This
+timing is specific to the emulator.

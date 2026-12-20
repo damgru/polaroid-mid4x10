@@ -1,0 +1,19 @@
+{
+  "tadu": 2,
+  "id": "t-17366310-642f-49ea-a29d-d9d9b6633e98",
+  "title": "Build the RK3126 Android SD kernel with a dormant OP-TEE driver and verify both boot paths in QEMU",
+  "state": "done",
+  "category": "general",
+  "type": "task",
+  "priority": "high",
+  "created": "2026-12-20",
+  "started": "2026-12-20",
+  "assignees": [
+    "agent:codex"
+  ],
+  "closed": "2026-12-20",
+  "result": "Build the RK3126 Android SD kernel with a dormant OP-TEE driver and verify both boot paths in QEMU",
+  "evidence": [
+    "Verified new zImage, both unchanged DTBs, 25 tests, virtual monitor keystore2 client and separate board simulation through /data, servicemanager and logd. Physical firmware unverified."
+  ]
+}
