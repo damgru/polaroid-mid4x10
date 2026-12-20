@@ -1,0 +1,11 @@
+# Private, disposable QEMU image only.
+service mid4x10-vm-check /system/bin/sh /system/etc/mid4x10-vm-check.sh
+    user shell
+    group shell log
+    seclabel u:r:shell:s0
+    disabled
+    oneshot
+    timeout_period 1800
+
+on property:sys.boot_completed=1
+    start mid4x10-vm-check

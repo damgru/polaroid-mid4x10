@@ -1,0 +1,19 @@
+{
+  "tadu": 2,
+  "id": "t-f83c84ad-de0c-498c-ba2d-796ca61e154f",
+  "title": "Resolve ARM32 MediaCodec list generator property read denials on Android 17",
+  "state": "done",
+  "category": "general",
+  "type": "task",
+  "priority": "high",
+  "created": "2026-12-20",
+  "started": "2026-12-20",
+  "assignees": [
+    "agent:codex"
+  ],
+  "closed": "2026-12-20",
+  "result": "Resolve ARM32 MediaCodec list generator property read denials on Android 17",
+  "evidence": [
+    "Both variants passed neverallow and secilc. Enforcing ARM guests 182 and 183 serialized 13548 bytes without media_config_prop AVC or libc dimension property warnings, compared to 87 initial warnings each in 179 and 180."
+  ]
+}

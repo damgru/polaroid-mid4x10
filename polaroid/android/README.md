@@ -2874,6 +2874,27 @@ empty stderr, a populated device handler and agreement with the UDC.
 Check cable changes separately. A startup decision does not prove a
 state notification, successful authorization or data transfer.
 
+For the passive VM test only, stage [snapshot.rc](usb/snapshot.rc) as
+/system/etc/init/mid4x10-vm-check.rc and [snapshot.sh](usb/snapshot.sh)
+as /system/etc/mid4x10-vm-check.sh on a private copy of the guest.
+The /system/etc/mid4x10-disposable-vm marker must contain exactly
+`mid4x10-vm183` followed by a newline. Keep normal system file labels
+and mode 0644. Never include these files in the tablet product.
+Boot a fresh, isolated guest with `--usb-dummy` and no forwarded ports.
+The shell service takes one snapshot after sys.boot_completed and
+another after the user 0 broadcast. Wait for the service to exit with
+status 0 and extract /data/local/tmp/mid4x10-vm-check privately.
+
+```sh
+python3 -B polaroid/check_usb_manager.py "$PRIVATE_SNAPSHOT_DIRECTORY"
+```
+
+The checker requires both reports, their digests, the expected
+ADB-only guest properties, a running daemon and a connected, configured
+device handler with applied functions. It does not open a connection.
+The original unpatched guest failed both snapshots, including the
+second one after Android finished delivering BOOT_COMPLETED.
+
 ### USB cable state on mainline DWC2
 
 Android 17 UsbDeviceManager defaults to observing the legacy android_usb
@@ -4117,9 +4138,11 @@ use the same private system extension rule. The VM also retains its
 own storage policy. The compiled change grants only getattr, open,
 read and map on media_config_prop files to mediacodeclist_generator.
 This type covers 11 properties in the tested AOSP tree. No value is
-set. Both product policies passed neverallow checks. Confirm codec list
-generation on a fresh enforcing boot and inspect both the kernel audit
-log and libc property warnings before accepting the runtime change.
+set. Both product policies passed neverallow checks. In two fresh enforcing
+ARMv7 guests MediaCodecListGenerator serialized a 13,548-byte list.
+Unlike the original runs, neither the kernel audit logs nor the libc
+logs showed denials for the dimension limit through the first post-boot
+USB snapshot. Equal lengths do not establish identical codec lists.
 
 ### Verify HTML5 VP9 playback in WebView
 
