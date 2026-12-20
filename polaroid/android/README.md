@@ -2957,6 +2957,23 @@ the missing service in that image. It does not establish whether the
 physical board supports a suitable trusted application. Keep logcat,
 modified images and data partitions private.
 
+In the Android 17 sources used here, the reference Rust KeyMint runs
+its trusted application in the same process and reports
+`SecurityLevel::TrustedEnvironment`. See `main.rs` and `ta/lib.rs`
+under `hardware/interfaces/security/keymint/aidl/default`. Its APEX
+includes a hardware keystore feature declaration at version 500.
+The older C++ reference reports software at the HAL but requires the
+V4 hardware feature XML. The comment at the security level request in
+`system/vold/Keystore.cpp` describes how Keystore2 can present software
+as TEE. Neither service registration nor a feature flag proves isolation.
+
+In addition to the VM APEX checks, check_product.py rejects direct
+selection of the AOSP reference KeyMint binaries and nonsecure
+Gatekeeper in the normal and debug package lists. audit_image.py checks
+for those standalone names under bin/hw in the inspected partitions.
+These checks catch known packaging mistakes. They cannot recognize
+renamed implementations or attest the security of an alternative HAL.
+
 For disposable ARM virtual machines only, stage the entire device directory,
 including sepolicy/vm, and use a separate output directory. Both products
 share the device name and must not overwrite one another's artifacts.

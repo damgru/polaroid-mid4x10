@@ -152,6 +152,13 @@ service vendor.power-default /vendor/bin/hw/android.hardware.power-service.examp
         with self.assertRaisesRegex(ValueError, "VM minigbm"):
             audit_variant(self.disk(), "tablet")
         config.unlink()
+        for name in ("android.hardware.security.keymint-service",
+                     "android.hardware.security.keymint-service.nonsecure",
+                     "android.hardware.gatekeeper-service.nonsecure"):
+            service = self.put("system/vendor/bin/hw/" + name)
+            with self.assertRaisesRegex(ValueError, "standalone reference"):
+                audit_variant(self.disk(), "tablet")
+            service.unlink()
         for name in ("gatekeeper.nonsecure", "keymint.rust_nonsecure"):
             self.put(f"system/vendor/apex/com.android.hardware.{name}.apex")
             with self.assertRaisesRegex(ValueError, "reference HAL"):

@@ -8,7 +8,7 @@ import subprocess
 import tempfile
 import xml.etree.ElementTree as ET
 
-from android.check_product import BOARD, FSTAB_DEST, INSTALL, POWER_SERVICE, VM_HAL, install_files
+from android.check_product import BOARD, FSTAB_DEST, INSTALL, POWER_SERVICE, REFERENCE_SERVICES, VM_HAL, install_files
 from check_stock import require
 from image_boot import raw_system
 
@@ -104,6 +104,9 @@ def audit_variant(fs, variant):
                     timeouts.append((props, value.strip()))
                 if sep and key.strip() == b"service.sf.prime_shader_cache":
                     priming.append((props, value.strip()))
+        for name in sorted(REFERENCE_SERVICES):
+            require(not fs.read("stat", root + "/bin/hw/" + name),
+                    "unexpected standalone reference security service")
         directory = root + "/apex"
         entries = fs.read("ls -p", directory)
         if not entries:

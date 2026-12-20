@@ -2,7 +2,7 @@ import unittest
 
 from android.check_product import (
     AUDIO, BOARD_FLAGS, EXPECTED, GRAPHICS, HEALTH, INSTALL, NETWORK, POWER_SERVICE, SENSORS,
-    VM_HAL, VM_PRODUCT, check,
+    REFERENCE_SERVICES, VM_HAL, VM_PRODUCT, check,
 )
 
 
@@ -52,7 +52,17 @@ class ProductTest(unittest.TestCase):
             with self.assertRaises(SystemExit):
                 self.verify(PRODUCT_PACKAGES_DEBUG=module)
             with self.assertRaises(SystemExit):
+                self.verify(PRODUCT_PACKAGES_DEBUG=module + ":32")
+            with self.assertRaises(SystemExit):
                 self.verify(PRODUCT_PACKAGES=self.values["PRODUCT_PACKAGES"] + " " + module)
+
+    def test_standalone_reference_services(self):
+        for module in REFERENCE_SERVICES:
+            for name in (module, module + ":32"):
+                with self.subTest(name=name), self.assertRaisesRegex(SystemExit, "standalone reference"):
+                    self.verify(PRODUCT_PACKAGES_DEBUG=name)
+                with self.assertRaisesRegex(SystemExit, "standalone reference"):
+                    self.verify(PRODUCT_PACKAGES=self.values["PRODUCT_PACKAGES"] + " " + name)
 
     def test_device_preserves_shader_cache_default(self):
         for key in ("SYSTEM", "VENDOR", "PRODUCT", "ODM", "SYSTEM_EXT"):

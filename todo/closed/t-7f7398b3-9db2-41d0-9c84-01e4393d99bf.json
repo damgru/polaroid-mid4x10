@@ -1,0 +1,19 @@
+{
+  "tadu": 2,
+  "id": "t-7f7398b3-9db2-41d0-9c84-01e4393d99bf",
+  "title": "Reject standalone reference KeyMint and Gatekeeper services on the tablet product",
+  "state": "done",
+  "category": "general",
+  "type": "task",
+  "priority": "high",
+  "created": "2026-12-20",
+  "started": "2026-12-20",
+  "assignees": [
+    "agent:codex"
+  ],
+  "closed": "2026-12-20",
+  "result": "Reject standalone reference KeyMint and Gatekeeper services on the tablet product",
+  "evidence": [
+    "25 product and ext4 tests passed, including three direct vendor services. Rechecked 18 product tests after adding module suffix handling. Both private tablet and VM builds passed full image audits."
+  ]
+}

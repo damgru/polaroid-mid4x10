@@ -46,6 +46,13 @@ GRAPHICS = {
 BOARD = "device/polaroid/mid4x10"
 PRIVATE = "vendor/polaroid/mid4x10"
 VM_PRODUCT = "polaroid_mid4x10_vm"
+# AOSP reference services installed directly under vendor/bin/hw bypass
+# checks for the two VM-only APEX names.
+REFERENCE_SERVICES = {
+    "android.hardware.security.keymint-service",
+    "android.hardware.security.keymint-service.nonsecure",
+    "android.hardware.gatekeeper-service.nonsecure",
+}
 VM_HAL = {"com.android.hardware.keymint.rust_nonsecure", "com.android.hardware.gatekeeper.nonsecure"}
 BOARD_FLAGS = {
     "BOARD_USES_METADATA_PARTITION": "true",
@@ -140,7 +147,11 @@ def check(output, *, graphics=False, full=False, vm=False):
     declared = values.get("PRODUCT_PACKAGES", "").split()
     packages = set(declared)
     debug = set(values.get("PRODUCT_PACKAGES_DEBUG", "").split())
-    if packages & VM_HAL or debug & VM_HAL != (VM_HAL if vm else set()):
+    direct = {name.partition(":")[0] for name in packages}
+    debug_only = {name.partition(":")[0] for name in debug}
+    if (direct | debug_only) & REFERENCE_SERVICES:
+        raise SystemExit("Unexpected standalone reference security service")
+    if direct & VM_HAL or debug_only & VM_HAL != (VM_HAL if vm else set()):
         raise SystemExit("VM reference HALs must be confined to the VM debug package list")
     if not HEALTH <= packages:
         raise SystemExit("Missing AOSP Health AIDL service or power supply filter")
