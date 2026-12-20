@@ -1,8 +1,13 @@
 """Private loader tests use only the pinned code and locally supplied trees."""
+from contextlib import redirect_stdout
+import io
 import os
 from pathlib import Path
 import struct
+import tempfile
 import unittest
+
+from check_radio import cells
 
 from check_fdt_relocation import relocate
 from check_sd_selector import load
@@ -40,6 +45,42 @@ class StockTest(unittest.TestCase):
         for sectors, expected in ((2762, 0x655ce000), (5596, 0x6546b000)):
             address, rd, _ = relocate(self.code, self.tree, move=True, ramdisk_size=sectors * 512)
             self.assertEqual((address, rd), (0x65400000, expected))
+
+    @unittest.skipUnless(os.getenv("EARLY_QEMU_BUILD"), "requires board SD tree")
+    def test_actual_memory_and_initrd_fixups(self):
+        tree = (Path(os.environ["EARLY_QEMU_BUILD"]) / "rk3126-midb147pce51-sd.dtb").read_bytes()
+        with tempfile.TemporaryDirectory() as tmp:
+            path = Path(tmp) / "guest.dtb"
+            for move, mib in ((False, 512), (True, 1024)):
+                start, rd, result = relocate(self.code, tree, move=move, prepare=lambda _: tree,
+                                             memory_mib=mib)
+                path.write_bytes(result)
+                self.assertEqual(cells(path, "/memory@60000000", "reg"), (0x60000000, mib << 20))
+                self.assertEqual(cells(path, "/chosen", "linux,initrd-start"), (rd,))
+                self.assertEqual(cells(path, "/chosen", "linux,initrd-end"), (rd + 1414144,))
+                self.assertEqual(struct.unpack_from(">4Q", result, 40), (start, len(result) - 128, rd, 1414144))
+            with self.assertRaisesRegex(ValueError, "packed guest tree"):
+                relocate(self.code, tree, prepare=lambda _: result)
+
+    @unittest.skipUnless(os.getenv("EARLY_QEMU_BUILD"), "requires board kernel and QEMU")
+    def test_guest_argument_override(self):
+        with redirect_stdout(io.StringIO()) as output:
+            early(Path(os.environ["EARLY_QEMU_BUILD"]), full_stock=Path(os.environ["STOCK_DTB"]),
+                  loader_fdt=Path(os.environ["SD_SELECTOR"]), rockchip_fixups=True)
+        log = output.getvalue()
+        self.assertEqual(log.count("ARM loader fixed FDT"), 3)
+        self.assertEqual(log.count("XBC nodes=5, bytes=103"), 2)
+        self.assertIn("reserved=0x62000000+8388608, XBC nodes=0, bytes=0", log)
+
+    @unittest.skipUnless(os.getenv("EARLY_QEMU_BUILD") and os.getenv("EARLY_QEMU_PRODUCT"),
+                         "requires board kernel, QEMU and Android product")
+    def test_android_sd_after_loader_setup(self):
+        with redirect_stdout(io.StringIO()) as output:
+            early(Path(os.environ["EARLY_QEMU_BUILD"]), full_stock=Path(os.environ["STOCK_DTB"]),
+                  loader_fdt=Path(os.environ["SD_SELECTOR"]), rockchip_fixups=True,
+                  product=Path(os.environ["EARLY_QEMU_PRODUCT"]), synthetic_sd=True)
+        self.assertIn("Mounted synthetic /metadata rw and /system ro", output.getvalue())
+        self.assertIn("Wrong boot UUID rejected", output.getvalue())
 
     def test_bad_tree(self):
         with self.assertRaisesRegex(ValueError, "invalid FDT"):

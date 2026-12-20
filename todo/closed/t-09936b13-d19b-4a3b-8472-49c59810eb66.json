@@ -1,0 +1,19 @@
+{
+  "tadu": 2,
+  "id": "t-09936b13-d19b-4a3b-8472-49c59810eb66",
+  "title": "Execute recovered RK3126 ARM ramdisk fixups on the relocated Android 17 SD tree",
+  "state": "done",
+  "category": "general",
+  "type": "task",
+  "priority": "high",
+  "created": "2026-12-20",
+  "started": "2026-12-20",
+  "assignees": [
+    "agent:codex"
+  ],
+  "closed": "2026-12-20",
+  "result": "Execute recovered RK3126 ARM ramdisk fixups on the relocated Android 17 SD tree",
+  "evidence": [
+    "Executed pinned ARM initrd filtering and image setup. Android 17 mounted matching synthetic SD and rejected wrong UUID. Two placements parsed bootconfig and bypassing the filter reproduced the stale override. 8 loader tests and 33 early regression tests passed."
+  ]
+}

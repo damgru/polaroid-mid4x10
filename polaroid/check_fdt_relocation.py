@@ -13,17 +13,21 @@ LMB = BASE + 0x100000
 ARGS = LMB + 256
 SOURCE = BASE + 0x108000
 STOP = BASE + 0xff000
+LEGACY = "initrd=0x62000000,0x00800000"
 
 
-def relocate(payload, tree, *, stack=STACK, move=False, ramdisk_size=BOOT_RD_SIZE):
+def relocate(payload, tree, *, stack=STACK, move=False, ramdisk_size=BOOT_RD_SIZE,
+             prepare=None, memory_mib=1024, stale=False):
     require(hashlib.sha256(payload).hexdigest() == BUILD, "unsupported loader")
     require(40 <= len(tree) <= 0x20000 and
             tree[:8] == struct.pack(">II", 0xd00dfeed, len(tree)), "invalid FDT")
+    require(not stale or prepare is not None, "stale control requires FDT setup")
+    extra_args = ""
     expected = modeled_layout(stack, move=move, tree_size=len(tree), ramdisk_size=ramdisk_size)
     from unicorn import (Uc, UC_ARCH_ARM, UC_MODE_ARM, UC_HOOK_BLOCK,
                          UC_PROT_READ, UC_PROT_WRITE, UC_PROT_EXEC)
     from unicorn.arm_const import (UC_ARM_REG_R0, UC_ARM_REG_R1, UC_ARM_REG_R2, UC_ARM_REG_R3,
-                                   UC_ARM_REG_PC, UC_ARM_REG_SP, UC_ARM_REG_LR)
+                                   UC_ARM_REG_R9, UC_ARM_REG_PC, UC_ARM_REG_SP, UC_ARM_REG_LR)
 
     vm = Uc(UC_ARCH_ARM, UC_MODE_ARM)
     vm.mem_map(BASE, 0x100000, UC_PROT_READ | UC_PROT_EXEC)
@@ -39,6 +43,7 @@ def relocate(payload, tree, *, stack=STACK, move=False, ramdisk_size=BOOT_RD_SIZ
     vm.mem_write(LMB + 80, struct.pack("<6I", 2, 0, BASE, 56 << 20, guard, TOP - guard))
     vm.reg_write(UC_ARM_REG_SP, stack)
     calls = []
+    heap = LMB + 3072
 
     # No fdt_high override, modeled bootm map. Suppress console and
     # the final global working-FDT update after pointer writeback.
@@ -48,11 +53,24 @@ def relocate(payload, tree, *, stack=STACK, move=False, ramdisk_size=BOOT_RD_SIZ
     def step(cpu, address, size, unused):
         off = address - BASE
         if off in stubs:
+            value = stubs[off]
             if off == 0x1ba54:
-                require(vm.mem_read(cpu.reg_read(UC_ARM_REG_R0), 9) == b"fdt_high\0", "wrong environment key")
-            cpu.reg_write(UC_ARM_REG_R0, stubs[off])
+                key = bytes(vm.mem_read(cpu.reg_read(UC_ARM_REG_R0), 16)).split(b"\0")[0]
+                require(key in (b"fdt_high", b"bootargs", b"ethaddr", b"usbethaddr"), "wrong environment key")
+                if key == b"bootargs" and extra_args:
+                    value = LMB + 2048
+                    cpu.mem_write(value, extra_args.encode("ascii") + b"\0")
+            cpu.reg_write(UC_ARM_REG_R0, value)
             cpu.reg_write(UC_ARM_REG_PC, cpu.reg_read(UC_ARM_REG_LR))
-        elif off in (0x29db8, 0x2d82c):
+        elif off in (0x1c6b0, 0x1c480):
+            # Single bounded scratch allocation for the loader's strdup.
+            arg = cpu.reg_read(UC_ARM_REG_R0)
+            require((off == 0x1c6b0 and 0 < arg <= 1024) or (off == 0x1c480 and arg == heap),
+                    "unexpected loader heap access")
+            calls.append(off)
+            cpu.reg_write(UC_ARM_REG_R0, heap)
+            cpu.reg_write(UC_ARM_REG_PC, cpu.reg_read(UC_ARM_REG_LR))
+        elif off in (0x29db8, 0x2d82c, 0x16670, 0x5978, 0x16b18, 0x164a4):
             calls.append(off)
 
     vm.hook_add(UC_HOOK_BLOCK, step)
@@ -61,7 +79,7 @@ def relocate(payload, tree, *, stack=STACK, move=False, ramdisk_size=BOOT_RD_SIZ
         for reg, value in zip((UC_ARM_REG_R0, UC_ARM_REG_R1, UC_ARM_REG_R2, UC_ARM_REG_R3), args):
             vm.reg_write(reg, value)
         vm.reg_write(UC_ARM_REG_LR, STOP)
-        vm.emu_start(BASE + offset, STOP, timeout=2_000_000, count=500000)
+        vm.emu_start(BASE + offset, STOP, timeout=2_000_000, count=5_000_000)
         require(vm.reg_read(UC_ARM_REG_PC) == STOP and vm.reg_read(UC_ARM_REG_SP) == stack,
                 "incomplete loader call")
         return vm.reg_read(UC_ARM_REG_R0)
@@ -74,6 +92,39 @@ def relocate(payload, tree, *, stack=STACK, move=False, ramdisk_size=BOOT_RD_SIZ
     result = bytes(vm.mem_read(address, length))
     require(result[:8] == struct.pack(">II", 0xd00dfeed, length) and
             result[8:len(tree)] == tree[8:], "FDT contents changed")
+    if prepare is not None:
+        # Apply guest-specific DT edits before the stock image_setup_libfdt.
+        # fdtput packs the blob, so restore the original allocation capacity.
+        packed = prepare(result)
+        require(56 <= len(packed) <= length and packed[:8] == struct.pack(">II", 0xd00dfeed, len(packed))
+                and packed[40:56] == bytes(16), "expected packed guest tree without reservations")
+        require(memory_mib in (512, 1024), "unsupported RAM bank")
+        vm.mem_write(address, (result[:8] + packed[8:]).ljust(length, b"\0"))
+        images, gd, bd = LMB + 512, LMB + 1024, LMB + 1280
+        vm.mem_write(images + 0x74, struct.pack("<II", ramdisk, ramdisk + ramdisk_size))
+        vm.reg_write(UC_ARM_REG_R9, gd)
+        vm.mem_write(gd, struct.pack("<I", bd))
+        vm.mem_write(bd + 0x50, struct.pack("<QQ", BASE, memory_mib << 20))
+        # Normal boot calls the legacy parameter filter before fdt_chosen.
+        # The negative control deliberately skips it.
+        extra_args = LEGACY
+        if not stale:
+            boot_info = LMB + 1536
+            vm.mem_write(boot_info + 0x30, LEGACY.encode("ascii") + b"\0")
+            calls.clear()
+            call(0xa624, boot_info, ramdisk, ramdisk_size)
+            require(calls == [0x1c6b0, 0x1c480], "missing loader command-line copy")
+            filtered = bytes(vm.mem_read(boot_info + 0x30, 128)).split(b"\0")[0]
+            require(not filtered, "unexpected initrd argument filter result")
+            extra_args = filtered.decode("ascii")
+        calls.clear()
+        require(call(0x1e064, images, address, 0, LMB) == 0, "FDT setup failed")
+        require(calls == [0x16670, 0x5978, 0x16b18, 0x164a4], "unexpected setup path")
+        total, = struct.unpack(">I", vm.mem_read(address + 4, 4))
+        require(128 < total <= length, "setup exceeded allocation")
+        result = bytes(vm.mem_read(address, total))
+        require(result[40:88] == struct.pack(">6Q", address, total - 128, ramdisk, ramdisk_size, 0, 0),
+                "wrong FDT or ramdisk reservation")
     return address, ramdisk, result
 
 

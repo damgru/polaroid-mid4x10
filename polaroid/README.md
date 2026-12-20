@@ -291,6 +291,7 @@ Keep both firmware inputs outside the checkout.
 
 ```sh
 export SD_SELECTOR="$PRIVATE/uboot-verified.private" STOCK_DTB="$PRIVATE/MIDB147PCE51.dtb"
+export EARLY_QEMU_BUILD="$ANDROID_BUILD" EARLY_QEMU_PRODUCT="$PRODUCT"
 python3 -B polaroid/check_fdt_relocation.py "$SD_SELECTOR" "$STOCK_DTB"
 python3 -B -m unittest discover -s polaroid -p test_fdt_relocation.py
 python3 -B polaroid/qemu_early.py "$ANDROID_BUILD" --full-stock "$STOCK_DTB" --rockchip-fixups --loader-fdt "$SD_SELECTOR"
@@ -304,19 +305,35 @@ returned address from 0x65600000 to 0x65400000. Allocating space for
 the boot or recovery ramdisk first also selected 0x65400000. The
 29,673-byte SD tree gave the same two nominal addresses.
 
-The integrated test passes the relocated SD tree through the existing
-guest fixups. Both diskless placements preserved the 23,159,888-byte
-kernel Image, final 32,896-byte DTB and 1,261,568-byte ramdisk. A stale
-initrd argument still prevented bootconfig discovery. With the larger
-1,589,248-byte Android ramdisk in place, first-stage init mounted the
-synthetic metadata and system partitions and rejected a wrong boot UUID
-on a separate start.
+With `--loader-fdt`, QEMU-specific edits are applied after relocation.
+The emulator then runs the recovered image setup code at 0x1e064 with
+a synthetic DRAM descriptor and ramdisk bounds. The ARM code writes
+the memory bank, shrinks the FDT, adds 128 bytes of capacity, reserves
+both ranges and sets the linux,initrd-start and linux,initrd-end cells.
+The harness checks the cells and reserve map before passing the result
+to the kernel. Without the private loader, the Python model remains
+available through `--rockchip-fixups` alone.
 
-Only the relocation and allocation routines run from the private backup.
-The environment lookups use default values, console and global state
-updates are suppressed, and the emulator supplies the reservations,
-stack and kernel entry registers. This cannot establish the real stack,
-BootROM media selection, image acceptance or the final physical r2.
+The boot path at 0x189dc calls the command-line builder at 0xbd78,
+which calls the initrd filter at 0xa624. The test invokes the filter on
+the isolated legacy parameter `initrd=0x62000000,0x00800000`. It removes
+that parameter. A negative control skips the filter and supplies the
+parameter through the emulated bootargs environment. The original chosen
+node routine appends it to the guest command line. Linux then reserves
+8 MiB at 0x62000000 and finds zero bootconfig nodes despite correct DT
+cells. The filter matters for this kernel.
+
+Both normal diskless placements preserved the 23,159,888-byte kernel
+Image, final 32,896-byte DTB and 1,261,568-byte ramdisk. Linux parsed
+five bootconfig nodes in each case. With the 1,589,248-byte Android
+ramdisk in place, first-stage init mounted the synthetic metadata and
+system partitions and rejected a wrong boot UUID on a separate start.
+
+The harness supplies the environment, one scratch allocation, stack,
+initial reservations, board memory descriptor and kernel entry registers.
+It suppresses console and global state updates. It does not execute
+the complete argument builder or read the physical environment. BootROM
+media selection, image acceptance and the final physical r2 remain unknown.
 
 #### Early kernel checks
 

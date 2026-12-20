@@ -710,7 +710,7 @@ def early(build, *, memory=False, full_stock=None, irq=False, timer=False, pid1=
           qemu_rng=None, stock_slot=None, rockchip_fixups=False, loader_fdt=None):
     if loader_fdt is not None:
         require(rockchip_fixups, "loader FDT relocation needs --rockchip-fixups")
-        from check_fdt_relocation import relocate
+        from check_fdt_relocation import LEGACY, relocate
         from check_sd_selector import load
         loader_code = load(loader_fdt)
     if vkms_seconds is not None:
@@ -823,35 +823,49 @@ def early(build, *, memory=False, full_stock=None, irq=False, timer=False, pid1=
         if rockchip_fixups:
             original = path.read_bytes()
         for move, stale, remap in cases:
-            if rockchip_fixups:
-                # The previous case already set linux,initrd-*.
-                if loader_fdt is not None:
-                    r2, base, relocated = relocate(loader_code, original, move=move, ramdisk_size=len(blob))
-                    print(f"ARM loader relocated FDT to {r2:#x} with {len(relocated)} bytes")
-                    path.write_bytes(relocated)
-                else:
-                    path.write_bytes(original)
-            if irq:
-                gic_tree(path, full_stock, remap)
-            if card is not None:
-                pci_tree(path)
-            if loader_fdt is None:
+            extra = " initrd=0x%x,0x%x" % STALE if stale else ""
+
+            def prepare_tree(source):
+                # Restore the pre-fixup tree on every pass.
+                if source is not None:
+                    path.write_bytes(source)
+                if irq:
+                    gic_tree(path, full_stock, remap)
+                if card is not None:
+                    pci_tree(path)
+                cmdline = args if loader_fdt is not None else args + extra
+                subprocess.run(["fdtput", "-ts", path, "/chosen", "bootargs", cmdline], check=True)
+                return path.read_bytes()
+
+            reservation = None
+            if loader_fdt is not None:
+                r2, base, tree = relocate(loader_code, original, move=move, ramdisk_size=len(blob),
+                                          prepare=prepare_tree, memory_mib=mib, stale=stale)
+                path.write_bytes(tree)
+                actual = subprocess.check_output(["fdtget", "-ts", path, "/chosen", "bootargs"], text=True)
+                require(actual.rstrip("\n") == args + (" " + LEGACY if stale else ""), "wrong loader command line")
+                require(cells(path, "/chosen", "linux,initrd-start") == (base,) and
+                        cells(path, "/chosen", "linux,initrd-end") == (base + len(blob),) and
+                        cells(path, "/memory@60000000", "reg") == (0x60000000, mib * MIB),
+                        "wrong ARM loader memory fixups")
+                require((r2, base) == modeled_layout(move=move, tree_size=len(tree),
+                                                    ramdisk_size=len(blob)), "unstable memory model")
+                reservation = (r2, len(tree) - 128)
+                print(f"ARM loader fixed FDT at {r2:#x}, ramdisk {base:#x}+{len(blob)}")
+            else:
+                before_initrd = len(prepare_tree(original if rockchip_fixups else None))
                 layout = {"tree_size": len(original)} if rockchip_fixups else {}
                 r2, base = modeled_layout(move=move, ramdisk_size=len(blob), **layout)
-            extra = " initrd=0x%x,0x%x" % STALE if stale else ""
-            subprocess.run(["fdtput", "-ts", path, "/chosen", "bootargs", args + extra], check=True)
-            before_initrd = path.stat().st_size
-            for key, value in (("start", base), ("end", base + len(blob))):
-                subprocess.run(["fdtput", "-tu", path, "/chosen", "linux,initrd-" + key,
-                                str(value)], check=True)
-            tree = path.read_bytes()
-            require((r2, base) == modeled_layout(move=move, tree_size=len(tree),
-                                                ramdisk_size=len(blob)), "unstable memory model")
-            reservation = None
-            if rockchip_fixups:
-                tree, span = rockchip_fdt(tree, before_initrd, r2, base, len(blob))
-                require(len(tree) <= len(original) + 0x3000, "exceeded U-Boot FDT padding")
-                reservation = (r2, span)
+                for key, value in (("start", base), ("end", base + len(blob))):
+                    subprocess.run(["fdtput", "-tu", path, "/chosen", "linux,initrd-" + key,
+                                    str(value)], check=True)
+                tree = path.read_bytes()
+                require((r2, base) == modeled_layout(move=move, tree_size=len(tree),
+                                                    ramdisk_size=len(blob)), "unstable memory model")
+                if rockchip_fixups:
+                    tree, span = rockchip_fdt(tree, before_initrd, r2, base, len(blob))
+                    require(len(tree) <= len(original) + 0x3000, "exceeded U-Boot FDT padding")
+                    reservation = (r2, span)
             # QEMU virt starts at 0x40000000, 512 MiB below the RK3126 RAM bank.
             matches = (True, False) if synthetic_sd else (True,) if tablet else (None,)
             for match in matches:
