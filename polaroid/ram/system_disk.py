@@ -434,9 +434,9 @@ def verify_usb(log):
             raise ValueError(f"Android USB init error: {line!r}")
 
 
-def enable_manager(root, product, aosp, services, keystore=False):
+def enable_manager(root, product, aosp, services, keystore=False, apexd=False):
     system = root / "system"
-    for path, mode, data in second_stage.binaries(product, services=services, keystore=keystore):
+    for path, mode, data in second_stage.binaries(product, services=services, keystore=keystore, apexd=apexd):
         dest = root / path
         if dest.exists() and dest.read_bytes() != data:
             raise ValueError(f"Inconsistent platform dependency: {path}")
@@ -597,7 +597,8 @@ def verify_reload(log, touch):
 
 def make_disk(tmp, product, policy, aosp, *, zram=False, sd=False, usb=False, services=None, sensors=None,
               stream=False, touch=False, reload_modules=None, fuse=False, quota=False, art=None, apex_mounts=False,
-              sqlite=None, accounting=False, tee_client=None, keystore=False, entropy=False, agreement_probe=False):
+              sqlite=None, accounting=False, tee_client=None, keystore=False, entropy=False, agreement_probe=False,
+              module_hash=False):
     root = tmp / "root"
     root.mkdir()
     populate(root, product, policy, aosp, zram=zram, sd=sd)
@@ -618,7 +619,7 @@ def make_disk(tmp, product, policy, aosp, *, zram=False, sd=False, usb=False, se
     if services:
         if not zram:
             raise ValueError("The manager test requires the zram test runtime")
-        enable_manager(root, product, aosp, services, keystore)
+        enable_manager(root, product, aosp, services, keystore, module_hash)
     if tee_client:
         if not services or not sd or sensors:
             raise ValueError("KeyMint test requires its own SD and servicemanager guest")
@@ -627,6 +628,10 @@ def make_disk(tmp, product, policy, aosp, *, zram=False, sd=False, usb=False, se
         if keystore:
             from tee_registry import install_keystore
             install_keystore(root, aosp, services, compile_probe)
+            if module_hash:
+                from tee_registry import install_apex
+                install_apex(root, services, aosp, compile_probe)
+                (root / "system/etc/fstab.mid4x10").write_bytes(sd_card.PRODUCT_FSTAB)
     if sensors:
         if not services or not sd:
             raise ValueError("The Sensors test requires SD and servicemanager")
@@ -651,7 +656,7 @@ on late-fs
         enable_sqlite(root / "system", aosp, sqlite)
     disk = tmp / "system.raw"
     subprocess.run(["mkfs.ext4", "-q", "-b", "4096", "-L", "system", "-d", root,
-                    "-E", "root_owner=0:0", disk, "160M" if art else "64M"], check=True)
+                    "-E", "root_owner=0:0", disk, "160M" if art or module_hash else "64M"], check=True)
     names = ["/"] + sorted("/" + str(p.relative_to(root)) for p in root.rglob("*"))
     labels = subprocess.run(["matchpathcon", "-N", "-n", "-f", policy / "plat_file_contexts",
                              *names], text=True, capture_output=True, check=True).stdout.splitlines()
@@ -684,7 +689,7 @@ on late-fs
         vendor_path = path.removeprefix("/system")
         expected = None
         if tee_client and path in ("/system/bin/mid4x10-keymint-client", "/system/bin/mid4x10-entropy",
-                                   "/system/bin/mid4x10-agreement"):
+                                   "/system/bin/mid4x10-agreement", "/system/bin/mid4x10-modules"):
             label = "u:object_r:keystore_exec:s0"
         if tee_client and path == "/vendor/bin/hw/android.hardware.security.keymint-service":
             expected = "u:object_r:hal_keymint_default_exec:s0"

@@ -91,10 +91,12 @@ def run(args, tmp):
         client, policy = args.registry
         disk = system_disk.make_disk(tmp, args.product, policy, args.aosp, zram=True, sd=True,
                                      services=args.product, tee_client=client, keystore=args.keystore,
-                                     entropy=args.entropy, agreement_probe=args.agreement and not args.keystore)
-        card, uid = sd_card.make_card(tmp, disk)
+                                     entropy=args.entropy, agreement_probe=args.agreement and not args.keystore,
+                                     module_hash=args.module_hash)
+        card, uid = sd_card.make_card(tmp, disk, metadata=args.module_hash)
         bootargs += " printk.devkmsg=on androidboot.hardware=mid4x10 androidboot.boot_part_uuid=" + uid
-        ram.write_bytes(system_disk.first_stage((args.product / "ramdisk/init").read_bytes(), sd=True))
+        init = (args.product / "ramdisk/init").read_bytes()
+        ram.write_bytes(system_disk.first_stage(init, sd=True, metadata=args.module_hash))
     else:
         ram.write_bytes(initrd(args.aosp, args.product, tmp, args.wire, info, args.params, args.boot_state,
                                args.hal or args.ipc or args.early_boot_ended,
@@ -143,6 +145,9 @@ def run(args, tmp):
         system_disk.verify_zram(log)
         system_disk.verify_manager(log)
         tee_registry.verify(log)
+        if args.module_hash:
+            tee_registry.verify_modules(log, firmware)
+            print("keystore2 module hash matched three active APEX packages and rejected replacement")
         if args.agreement:
             tee_registry.verify_agreement(log, firmware, args.keystore)
             print("OP-TEE SharedSecret agreement passed via " + ("keystore2" if args.keystore else "Binder probe"))
@@ -191,6 +196,7 @@ if __name__ == "__main__":
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--wire", action="store_true", help="require the optional Rust diagnostic TA")
     parser.add_argument("--info", action="store_true", help="also run Android KeyMintTa hardware info in OP-TEE")
+    parser.add_argument("--module-hash", action="store_true", help="activate a product APEX and test keystore2")
     parser.add_argument("--agreement", action="store_true", help="check SharedSecret via keystore2 or a probe")
     parser.add_argument("--entropy", action="store_true", help="test 64-byte KeyMint RNG input with --registry")
     parser.add_argument("--keystore", action="store_true", help="also start product keystore2 with --registry")
@@ -205,6 +211,8 @@ if __name__ == "__main__":
     for name in ("aosp", "product", "kernel", "bios"):
         parser.add_argument(name, type=Path)
     args = parser.parse_args()
+    if args.module_hash and not args.keystore:
+        parser.error("--module-hash requires --keystore")
     if args.agreement and not args.registry:
         parser.error("--agreement requires --registry")
     if args.entropy and not args.registry:

@@ -153,3 +153,57 @@ class RegistryTest(unittest.TestCase):
                 else:
                     self.assertNotEqual(result.returncode, 0)
                     self.assertIn(b"unexpected OP-TEE SharedSecret result count", result.stderr)
+
+    def test_module_hash_needs_keystore(self):
+        result = subprocess.run([sys.executable, "-B", SCRIPT, *["."] * 4, "--module-hash"], capture_output=True)
+        self.assertEqual(result.returncode, 2)
+        self.assertIn(b"--module-hash requires --keystore", result.stderr)
+
+    @unittest.skipUnless(all(os.getenv(k) for k in (*ENV, "TEE_MODULE_TEST")),
+                         "needs rebuilt ARM registry guest, deapexer and product APEX packages")
+    def test_module_hash_guest(self):
+        paths = [os.environ[k] for k in ENV]
+        result = subprocess.run([sys.executable, "-B", SCRIPT, *paths[:4], "--registry", *paths[4:],
+                                 "--keystore", "--agreement", "--entropy", "--module-hash"],
+                                capture_output=True, timeout=100)
+        self.assertEqual(result.returncode, 0, result.stderr[-1500:])
+        self.assertIn(b"module hash matched three active APEX packages and rejected replacement", result.stdout)
+
+    def test_digest(self):
+        import hashlib
+        versions = dict.fromkeys(tee_registry.MODULES, 1)
+        versions["com.android.tzdata"] = 128
+        # A leading zero keeps the version INTEGER positive.
+        body = (b"\x30\x15\x04\x10com.android.i18n\x02\x01\x01"
+                b"\x30\x18\x04\x12com.android.tzdata\x02\x02\x00\x80"
+                b"\x30\x18\x04\x13com.android.runtime\x02\x01\x01")
+        expected = hashlib.sha256(b"\x31\x4b" + body).digest()
+        self.assertEqual(tee_registry.module_digest(versions), expected)
+        for bad in ({}, {**versions, "unknown": 1}, {**versions, "com.android.i18n": 0}):
+            with self.assertRaises(ValueError):
+                tee_registry.module_digest(bad)
+
+    def test_module_evidence(self):
+        trace = ["apexd-bootstrap: Activated 3 packages."]
+        trace.extend(f'apexd: Found "/apex/{name}@1" backed by file /system/apex/{name}.apex'
+                     for name in tee_registry.MODULES)
+        trace.extend(["apexd: 3 packages restored.", "apexd: Marking APEXd as activated",
+                      "MID4X10-apex=activated", "apexd: getActivePackages received by ApexService",
+                      "MID4X10-module-hash=true",
+                      "started service 'exec 5 (/system/bin/mid4x10-modules)' has pid 99",
+                      "Service 'exec 5 (/system/bin/mid4x10-modules)' (pid 99) exited with status 0 waiting",
+                      "Received sys.powerctl='reboot'"])
+        trace.extend(f"apexd-unmount-all: Unmounting /system/apex/{name}.apex mounted"
+                     for name in tee_registry.MODULES)
+        trace.append("Umounted /dev/block/mmcblk0p4:/metadata opts")
+        log = "\n".join(trace).encode()
+        accepted = b"I/TA: MID4X10 KeyMint accepted MODULE_HASH\n"
+        tee_registry.verify_modules(log, accepted * 2)
+        for old, new in ((b"3 packages restored", b"0 packages restored"), (b"com.android.i18n", b"wrong"),
+                         (b"status 0", b"status 57"), (b"getActivePackages", b"missing"),
+                         (b"module-hash=true", b"module-hash=false"), (b"Umounted", b"failed")):
+            with self.subTest(old=old), self.assertRaises(ValueError):
+                tee_registry.verify_modules(log.replace(old, new, 1), accepted * 2)
+        for count in (0, 1, 3):
+            with self.assertRaises(ValueError):
+                tee_registry.verify_modules(log, accepted * count)

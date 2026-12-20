@@ -99,12 +99,13 @@ TEE_Result TA_InvokeCommandEntryPoint(void *ctx, uint32_t cmd, uint32_t types, T
                                         TEE_PARAM_TYPE_NONE, TEE_PARAM_TYPE_NONE))
         return TEE_ERROR_BAD_PARAMETERS;
     size_t length = params[0].memref.size;
-    if ((length != 3 && !(cmd == 1 && (length == 4 || length == 41 || length == sizeof(input)))) || !params[0].memref.buffer)
+    bool extended = length == 41 || length == 45 || length == sizeof(input);
+    if ((length != 3 && !(cmd == 1 && (length == 4 || extended))) || !params[0].memref.buffer)
         return TEE_ERROR_BAD_PARAMETERS;
 
     TEE_MemMove(input, params[0].memref.buffer, length);
     // A state transition must never run for a failed output-buffer check.
-    if (length == 41 || length == sizeof(input) || (cmd == 1 && length == 4 && input[2] == 0x1c)) {
+    if (extended || (cmd == 1 && length == 4 && input[2] == 0x1c)) {
 #ifndef MID4X10_BOOT_STATE
         return TEE_ERROR_BAD_PARAMETERS;
 #else
@@ -128,6 +129,9 @@ TEE_Result TA_InvokeCommandEntryPoint(void *ctx, uint32_t cmd, uint32_t types, T
     if (!params[1].memref.buffer)
         return TEE_ERROR_BAD_PARAMETERS;
     TEE_MemMove(params[1].memref.buffer, output, size);
+    const uint8_t module_hash[] = {0, 0x82, 0, 0x81, 0x82, 0x18, 0x91, 0x80};
+    if (length == 45 && size == sizeof(module_hash) && !TEE_MemCompare(output, module_hash, size))
+        IMSG("MID4X10 KeyMint accepted MODULE_HASH");
     const uint8_t agreed[] = {0, 0x82, 0, 0x81, 0x82, 0x18, 0x52, 0x81, 0x58, 32};
     if (length == 41 && size == sizeof(agreed) + 32 && !TEE_MemCompare(output, agreed, sizeof(agreed)))
         IMSG("MID4X10 SharedSecret single-participant check returned");

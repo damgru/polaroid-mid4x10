@@ -1,0 +1,19 @@
+{
+  "tadu": 2,
+  "id": "t-c1711451-90c8-4bd0-9776-d195a23629c5",
+  "title": "Deliver Android 17 module hash through ARM KeyMint and enforce boot-scoped consistency in OP-TEE",
+  "state": "done",
+  "category": "general",
+  "type": "task",
+  "priority": "high",
+  "created": "2026-12-20",
+  "started": "2026-12-20",
+  "assignees": [
+    "agent:codex"
+  ],
+  "closed": "2026-12-20",
+  "result": "Deliver Android 17 module hash through ARM KeyMint and enforce boot-scoped consistency in OP-TEE",
+  "evidence": [
+    "Real apexd-bootstrap, apexd and keystore2 on ARM restored three APEX mounts. OP-TEE accepted the independently encoded digest again, changed digest returned -86. 14 registry and 9 TEE tests passed, two further digest/evidence tests plus disk and second stage passed."
+  ]
+}

@@ -31,12 +31,18 @@ impl SerializedChannel for Channel {
 
     fn execute(&mut self, req: &[u8]) -> binder::Result<Vec<u8>> {
         let end = matches!(req, [0x82, 0x18, 0x1c, 0x80]);
+        // A single KeyParam with Tag::ModuleHash (-1879047468) and a SHA-256 digest.
+        let module_hash = req.len() == 45
+            && req.starts_with(&[
+                0x82, 0x18, 0x91, 0x81, 0x81, 0x82, 0x3a, 0x6f, 0xff, 0xfd, 0x2b, 0x58, 32,
+            ]);
         let entropy = req.len() == 69 && req.starts_with(&[0x82, 0x12, 0x81, 0x58, 64]);
         let agreement = req.len() == 41
             && req.starts_with(&[0x82, 0x18, 0x52, 0x81, 0x81, 0x82, 0x40, 0x58, 32]);
         if !end
             && !entropy
             && !agreement
+            && !module_hash
             && !matches!(req, [0x82, 0x11, 0x80] | [0x82, 0x18, 0x51, 0x80])
         {
             return Err(failure());
@@ -168,6 +174,43 @@ mod registry {
         }
         binder::ProcessState::join_thread_pool();
         44
+    }
+
+    fn verify_modules(digest: &[u8]) -> binder::Result<bool> {
+        use kmr_hal::hal::keymint::{
+            KeyParameter::KeyParameter, KeyParameterValue::KeyParameterValue, Tag::Tag,
+        };
+        let km = binder::check_service(KM).ok_or_else(failure)?;
+        if !km.is_remote() {
+            return Ok(false);
+        }
+        let km = <dyn IKeyMintDevice as FromIBinder>::try_from(km)?;
+        let send = |value| {
+            km.setAdditionalAttestationInfo(&[KeyParameter {
+                tag: Tag::MODULE_HASH,
+                value: KeyParameterValue::Blob(value),
+            }])
+        };
+        // keystore2 must already have delivered the active module hash.
+        // Try a conflicting digest first so this test cannot initialize it.
+        let mut other = digest.to_vec();
+        other[0] ^= 1;
+        if !matches!(send(other), Err(e) if e.service_specific_error() == -86) {
+            return Ok(false);
+        }
+        send(digest.to_vec())?;
+        Ok(true)
+    }
+
+    #[no_mangle]
+    pub unsafe extern "C" fn hal_modules(expected: *const u8) -> i32 {
+        // SAFETY: the launcher supplies a fixed 32-byte SHA-256 digest.
+        let digest = unsafe { std::slice::from_raw_parts(expected, 32) };
+        if matches!(verify_modules(digest), Ok(true)) {
+            0
+        } else {
+            57
+        }
     }
 
     fn agreement() -> binder::Result<bool> {

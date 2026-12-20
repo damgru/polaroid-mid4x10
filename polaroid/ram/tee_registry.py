@@ -1,6 +1,12 @@
 """Install diagnostic AIDL probes on a fresh, disposable ARM guest disk only."""
+import hashlib
+import json
+from pathlib import Path
 import re
 import subprocess
+import sys
+import tempfile
+import zipfile
 
 SERVER = "android.hardware.security.keymint-service"
 CLIENT = "mid4x10-keymint-client"
@@ -157,3 +163,111 @@ def verify_agreement(log, firmware, keystore):
     marker = b"I/TA: MID4X10 SharedSecret single-participant check returned"
     if firmware.splitlines().count(marker) != (1 if keystore else 2):
         raise ValueError("unexpected OP-TEE SharedSecret result count")
+
+
+MODULES = ("com.android.runtime", "com.android.i18n", "com.android.tzdata")
+
+
+def module_digest(versions):
+    # Mirror Maintenance::encode_module_info for this fixed set of three
+    # packages. All DER lengths fit in one octet, including the outer SET.
+    if set(versions) != set(MODULES):
+        raise ValueError("unexpected APEX set")
+    def der(tag, value):
+        if len(value) >= 128:
+            raise ValueError("expected short DER length")
+        return bytes([tag, len(value)]) + value
+
+    records = []
+    for name in sorted(versions, key=lambda n: (len(n), n)):
+        version = versions[name]
+        if not 0 < version < 2**63:
+            raise ValueError("invalid APEX version")
+        number = version.to_bytes(version.bit_length() // 8 + 1, "big")
+        records.append(der(0x30, der(4, name.encode()) + der(2, number)))
+    return hashlib.sha256(der(0x31, b"".join(records))).digest()
+
+
+def verified_versions(system, product, aosp):
+    deapexer = product.parents[2] / "host/linux-x86/bin/deapexer"
+    versions = {}
+    with tempfile.TemporaryDirectory() as tmp:
+        image = Path(tmp) / "payload.img"
+        for name in MODULES:
+            package = system / "apex" / (name + ".apex")
+            with zipfile.ZipFile(package) as archive:
+                image.write_bytes(archive.read("apex_payload.img"))
+            subprocess.run([sys.executable, aosp / "external/avb/avbtool.py", "verify_image",
+                            "--image", image], check=True, stdout=subprocess.PIPE)
+            info = json.loads(subprocess.check_output([deapexer, "info", package]))
+            if info["name"] != name:
+                raise ValueError("unexpected APEX name")
+            versions[name] = int(info["version"])
+    return versions
+
+
+def install_apex(root, product, aosp, compile_probe):
+    system = root / "system"
+    (system / "apex").mkdir()
+    (system / "apex").chmod(0o755)
+    for name in ("etc/init/apexd.rc", "apex/com.android.tzdata.apex",
+                 "apex/com.android.runtime.apex", "apex/com.android.i18n.apex"):
+        (system / name).write_bytes((product / "system" / name).read_bytes())
+        (system / name).chmod(0o644)
+    digest = module_digest(verified_versions(system, product, aosp))
+    compile_probe(system, aosp, "mid4x10-modules", "tee_registry.c",
+                  ["-DEXPECTED_MODULE_HASH=" + ",".join(map(str, digest)), system / "lib/libhal_check.so"])
+    (system / "build.prop").write_text("ro.apex.updatable=true\napexd.config.compressed_apex=false\n")
+    (system / "build.prop").chmod(0o644)
+    init = system / "etc/init/hw/init.rc"
+    init.write_text(init.read_text().replace("    start ueventd", """    start ueventd
+    restorecon /metadata
+    exec_start apexd-bootstrap
+    restorecon /apex/apex-info-list.xml"""))
+    with init.open("a") as rc:
+        rc.write("""
+    mkdir /metadata/apex 0700 root system
+    mkdir /metadata/apex/sessions 0700 root system
+    mkdir /metadata/apex/images 0700 root system
+    mkdir /metadata/apex/config 0700 root system
+    restorecon_recursive /metadata/apex
+    mkdir /data/apex 0755 root system encryption=None
+    mkdir /data/apex/active 0755 root system
+    mkdir /data/apex/backup 0700 root system
+    mkdir /data/apex/decompressed 0755 root system
+    mkdir /data/apex/images 0755 root system
+    mkdir /data/apex/ota_reserved 0700 root system
+    start apexd
+    wait_for_prop apexd.status activated
+    restorecon /apex/apex-info-list.xml
+    write /dev/kmsg MID4X10-apex=${apexd.status}
+    wait_for_prop keystore.module_hash.sent true
+    write /dev/kmsg MID4X10-module-hash=${keystore.module_hash.sent}
+    exec - keystore keystore -- /system/bin/mid4x10-modules
+""")
+
+
+def verify_modules(log, firmware):
+    # The property alone can also describe the digest of an empty SET.
+    # Require the actual mounts, a keystore2 call, and a distinct replay.
+    before, reboot, after = log.partition(b"Received sys.powerctl='reboot'")
+    bootstrap = before.find(b"apexd-bootstrap: Activated 3 packages.")
+    restored = before.find(b"apexd: 3 packages restored.")
+    activated = before.find(b"apexd: Marking APEXd as activated")
+    read = before.find(b"apexd: getActivePackages received by ApexService")
+    sent = before.find(b"MID4X10-module-hash=true\n")
+    probe = before.find(b"(/system/bin/mid4x10-modules)")
+    if (not reboot or not 0 <= bootstrap < restored < activated < read < sent < probe
+            or not activated < before.find(b"MID4X10-apex=activated\n") < sent
+            or b"Umounted /dev/block/mmcblk0p4:/metadata " not in after):
+        raise ValueError("incomplete APEX activation or module hash handoff")
+    for module in MODULES:
+        name = re.escape(module.encode())
+        if not re.search(rb'apexd: Found "/apex/' + name + rb'@[0-9]+" backed by file /system/apex/'
+                         + name + rb'\.apex\n', before[bootstrap:restored]):
+            raise ValueError("missing active " + module)
+        if b"apexd-unmount-all: Unmounting /system/apex/" + module.encode() + b".apex " not in after:
+            raise ValueError("missing APEX unmount for " + module)
+    verify_probe(log, "modules")
+    if firmware.splitlines().count(b"I/TA: MID4X10 KeyMint accepted MODULE_HASH") != 2:
+        raise ValueError("expected initial and repeated module hash acceptance")

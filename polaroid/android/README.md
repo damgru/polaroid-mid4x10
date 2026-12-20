@@ -4029,7 +4029,7 @@ Append `--keystore` to the registry command to start the product binary
 after the lifecycle probe. This uses the product init service definition,
 framework VINTF entry, key contexts and ICU libraries from the unpacked
 product i18n APEX. Only the disposable SD snapshot gets a fresh database
-directory. The guest has no activated APEX stack.
+directory. Without `--module-hash` this guest has no activated APEX stack.
 
 ```sh
 python3 -B polaroid/ram/qemu_tee.py "$AOSP" "$PRODUCT" "$TEE_VIRT_KERNEL" "$TEE_BOOT_BIOS" --registry "$NEW_HAL/libhal_check.so" "$POLICY" --keystore
@@ -4046,9 +4046,7 @@ The test rejects a missing VINTF record, a client failure or a restart.
 Keystore2 maps the default instance to the TRUSTED_ENVIRONMENT slot
 in service.rs. Selecting that slot only tests how the service dispatches
 a request. The diagnostic HAL still reports SOFTWARE. No application
-key creation, provisioning,
-module hash delivery after APEX activation, or physical isolation was
-tested. This result applies only to the separate guest. The full board
+key creation, provisioning or physical isolation was tested. This result applies only to the separate guest. The full board
 image still lacks its production HAL.
 
 #### Testing Android entropy input through the system PTA
@@ -4117,6 +4115,44 @@ protection on RK3126 or continuity across power cycles. The product
 still needs its own trusted implementation and provisioning. To test
 a previous firmware that supports entropy but lacks agreement, set
 TEE_AGREEMENT_PRIOR to its path for test_tee_registry.py.
+
+#### Module hash from active APEX packages
+
+Rebuild the boot-scoped firmware and registry client. Use a completed
+product tree with host/linux-x86/bin/deapexer under its output root.
+The module test requires the product apexd, its init service file, the
+three uncompressed APEX packages and external/avb/avbtool.py.
+
+```sh
+python3 -B polaroid/ram/qemu_tee.py "$AOSP" "$PRODUCT" "$TEE_VIRT_KERNEL" "$TEE_BOOT_BIOS" --registry "$NEW_HAL/libhal_check.so" "$POLICY" --keystore --agreement --entropy --module-hash
+```
+
+The disposable GPT disk adds a 64 MiB metadata volume and uses the
+product fstab. The host checks each payload with avbtool and reads its
+manifest with deapexer. This checks internal image consistency with
+the embedded signing data. The guest has no verified boot chain.
+
+On a Cortex-A7 with 1 GiB, apexd-bootstrap activated com.android.runtime
+and com.android.i18n at version 1 and com.android.tzdata at 370399999.
+Restoring the platform label on /apex/apex-info-list.xml fixed a
+servicemanager access denial without adding SELinux permissions.
+Regular apexd restored the three mounts and served getActivePackages.
+The product keystore2 then sent MODULE_HASH over AIDL. The guest waits
+for the actual activation and delivery properties. It sets neither.
+
+A separate process first submits a different digest and requires
+MODULE_HASH_ALREADY_SET. It then repeats the expected SHA-256 digest
+computed independently from the DER set of module names and versions.
+The TA must accept exactly two requests including the original one.
+An earlier run without bootstrap set the delivery property for an empty
+list. The verifier now requires all three mounts and their unmounts,
+the property sequence, both secure console records and the probe exit.
+Set TEE_MODULE_TEST=1 alongside the registry environment to run this case.
+
+This covers a subset of the product modules through activation. The
+guest retains its local linker setup, skips full APEX configuration
+and does not reach the ready phase or framework startup. Without vold,
+apexd waits for the checkpoint service and continues after a timeout.
 
 The physical product has no confirmed secure-world KeyMint implementation.
 In a disposable copy with the board fstab and manifest, init mounted the

@@ -162,12 +162,18 @@ pub unsafe extern "C" fn dispatch(
     let request = core::slice::from_raw_parts(input, len);
     // AOSP keystore2 feeds exactly 64 bytes. Accept only its canonical
     // encoding and one participant with an empty seed and 32-byte nonce.
+    // A single KeyParam with Tag::ModuleHash (-1879047468) and a SHA-256 digest.
+    let module_hash = request.len() == 45
+        && request.starts_with(&[
+            0x82, 0x18, 0x91, 0x81, 0x81, 0x82, 0x3a, 0x6f, 0xff, 0xfd, 0x2b, 0x58, 32,
+        ]);
     let entropy = len == 69 && request.starts_with(&[0x82, 0x12, 0x81, 0x58, 64]);
     let agreement =
         len == 41 && request.starts_with(&[0x82, 0x18, 0x52, 0x81, 0x81, 0x82, 0x40, 0x58, 32]);
     if ctx.is_null()
         || !entropy
             && !agreement
+            && !module_hash
             && !matches!(
                 request,
                 [0x82, 0x11, 0x80] | [0x82, 0x18, 0x51 | 0x1c, 0x80]

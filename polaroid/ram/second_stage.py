@@ -31,9 +31,11 @@ on init && property:ro.cold_boot_done=true
 """
 
 
-def binaries(product, *, toybox=False, services=None, keystore=False):
+def binaries(product, *, toybox=False, services=None, keystore=False, apexd=False):
     pending = (["system/bin/servicemanager", "system/lib/libbinder_ndk.so"] if services
                else ["system/bin/init", "system/bin/bootstrap/linker"])
+    if apexd:
+        pending.append("system/bin/apexd")
     if keystore:
         pending.append("system/bin/keystore2")
     if toybox:
