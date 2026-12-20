@@ -1785,6 +1785,46 @@ The longer playback buffer keeps data available during capture.
 
 ## Android audio routing
 
+### Optional RK3126 primary output selection
+
+The stock MID codec expects a Playback Path enum in addition to the PCM
+stream. The AOSP primary mixer handles volume and switches. The optional
+board patch selects SPK for the speaker and HP_NO_MIC for analog output
+through a wired headset or headphones. It does not configure capture.
+Use a clean Android 17 hardware/interfaces checkout for the tablet
+profile. Keep this experiment separate from the VM transfer patches.
+
+```sh
+interfaces="$AOSP/hardware/interfaces"
+route="$PWD/polaroid/android/mid4x10-audio-route.patch"
+git -C "$interfaces" apply --unidiff-zero --check "$route"
+cp polaroid/android/Mid4x10Playback.h "$interfaces/audio/aidl/default/primary/"
+git -C "$interfaces" apply --unidiff-zero "$route"
+AUDIO_AOSP="$AOSP" python3 -B -m unittest discover -s polaroid -p test_audio.py
+```
+
+Rebuild com.android.hardware.audio and the full product together. The
+private StreamPrimary layout changes. Recompile ModulePrimary and all
+other consumers with the same header. The public AIDL interface and
+audio policy XML are unchanged. Existing images without this optional
+patch keep the previous routing behavior.
+
+Only a mid4x10 primary output on card 0 device 0 can select the analog
+paths. Only the MID4X10 mixer is written. Other cards such as Loopback
+receive no writes. The worker applies the route after PCM open. The
+stream lock serializes changes with the Binder thread. The code checks
+the initial OFF state, changes paths through OFF and verifies readback.
+Standby, disconnect and shutdown release the route. A failed live switch
+must be selected again. An ordinary pause and resume keeps the route.
+
+The host test substitutes mixer calls, including a failed OFF, stale
+readback, missing and malformed controls, and an already active route.
+StreamPrimary and ModulePrimary compiled for ARMv7 and the AIDL service
+linked with all ten mixer imports resolved by the product tinyalsav2
+library. This test did not package the APEX or exercise the physical
+codec. The card and amplifier remain disabled. Confirm speaker muting
+and jack detection before testing live analog transitions.
+
 The disposable Android image without the audio APEX lacked IModule/default
 and IFactory/default. The audio server crashed during startup. After adding
 the signed ARM32 vendor audio APEX and its four XML files, apexd mounted

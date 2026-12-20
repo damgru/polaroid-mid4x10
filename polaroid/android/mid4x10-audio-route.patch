@@ -1,0 +1,47 @@
+--- a/audio/aidl/default/include/core-impl/StreamPrimary.h
++++ b/audio/aidl/default/include/core-impl/StreamPrimary.h
+@@ -25,0 +26 @@
++#include "primary/Mid4x10Playback.h"
+@@ -74,0 +76 @@
++    primary::Mid4x10Playback mPlayback GUARDED_BY(mLock);
+--- a/audio/aidl/default/primary/StreamPrimary.cpp
++++ b/audio/aidl/default/primary/StreamPrimary.cpp
+@@ -70 +70,3 @@
+-    return isStubStreamOnWorker() ? mStubDriver.standby() : StreamAlsaMonoPipe::standby();
++    const auto status = isStubStreamOnWorker() ? mStubDriver.standby() : StreamAlsaMonoPipe::standby();
++    std::lock_guard l(mLock);
++    return mPlayback.stop() ? status : ::android::NO_INIT;
+@@ -88,0 +91,9 @@
++    bool ready;
++    {
++        std::lock_guard l(mLock);
++        ready = mCurrAlsaDeviceId == mAlsaDeviceId && mPlayback.start();
++    }
++    if (!ready) {
++        StreamAlsaMonoPipe::shutdown();
++        return ::android::NO_INIT;
++    }
+@@ -141,0 +153,2 @@
++    std::lock_guard l(mLock);
++    if (!mPlayback.stop()) LOG(ERROR) << "MID4X10 mixer shutdown failed";
+@@ -154 +167,19 @@
+-        mAlsaDeviceId = useStubDriver ? kStubDeviceId : getCardAndDeviceId(devices);
++        const auto id = useStubDriver ? kStubDeviceId : getCardAndDeviceId(devices);
++        using Path = primary::Mid4x10Playback::Path;
++        Path path = Path::Off;
++        if (!mIsInput && id == kDefaultCardAndDeviceId &&
++            ::android::base::GetProperty("ro.product.vendor.device", "") == "mid4x10") {
++            const auto& desc = devices[0].type;
++            if (desc.type == AudioDeviceType::OUT_SPEAKER && desc.connection.empty()) {
++                path = Path::Speaker;
++            } else if ((desc.type == AudioDeviceType::OUT_HEADPHONE ||
++                        desc.type == AudioDeviceType::OUT_HEADSET) &&
++                       desc.connection == AudioDeviceDescription::CONNECTION_ANALOG) {
++                path = Path::Headphones;
++            }
++        }
++        if ((id != mAlsaDeviceId && !mPlayback.stop()) || !mPlayback.select(path)) {
++            LOG(ERROR) << "MID4X10 playback route failed";
++            return ndk::ScopedAStatus::fromExceptionCode(EX_ILLEGAL_STATE);
++        }
++        mAlsaDeviceId = id;

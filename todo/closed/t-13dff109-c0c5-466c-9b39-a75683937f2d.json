@@ -1,0 +1,19 @@
+{
+  "tadu": 2,
+  "id": "t-13dff109-c0c5-466c-9b39-a75683937f2d",
+  "title": "Select RK3126 Playback Path from AIDL primary routes on the MID4X10 sound card",
+  "state": "done",
+  "category": "general",
+  "type": "task",
+  "priority": "high",
+  "created": "2026-12-20",
+  "started": "2026-12-20",
+  "assignees": [
+    "agent:codex"
+  ],
+  "closed": "2026-12-20",
+  "result": "Select RK3126 Playback Path from AIDL primary routes on the MID4X10 sound card",
+  "evidence": [
+    "Six tests passed including mock mixer transitions, driver lifecycle and stock media routes. Both AIDL consumers rebuilt and ARMv7 service relinked with all ten mixer imports. APEX integration and physical audio remain open in the RK3126 audio task."
+  ]
+}

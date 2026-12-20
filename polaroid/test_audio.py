@@ -103,3 +103,15 @@ class CodecTest(unittest.TestCase):
                 self.assertEqual((ctl.tag, ctl.attrib), ("ctl", {"name": control, "value": value}))
                 for label in (control, value):
                     self.assertTrue(label.encode() + b"\0" in module, label)
+
+
+@unittest.skipUnless(os.getenv("AUDIO_AOSP"), "requires AOSP tinyalsav2 headers")
+class PlaybackRouteTest(unittest.TestCase):
+    def test_primary_output_transitions(self):
+        src = Path(__file__).parent / "android"
+        include = Path(os.environ["AUDIO_AOSP"]) / "external/tinyalsa_new/include"
+        with tempfile.TemporaryDirectory() as tmp:
+            exe = Path(tmp) / "route-test"
+            subprocess.run(["c++", "-std=c++17", "-Wall", "-Wextra", "-Werror",
+                            "-I", include, src / "audio_route_test.cpp", "-o", exe], check=True)
+            subprocess.run([exe], check=True)
