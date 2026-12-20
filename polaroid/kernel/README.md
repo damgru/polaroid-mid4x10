@@ -1654,3 +1654,26 @@ LOAD segments totalled 458900 bytes including BSS. Moving the GIC or
 enabling UART2 on a scratch DTB failed the check. UART2 shares SD pins.
 A physical port still needs a verified firmware entry contract, reserved
 memory and protection against normal-world CPU and DMA access.
+
+#### Compare the embedded KeyMint test application
+
+Use the private output of the dual-core `build-virt-tee.sh --dual --boot-state`
+build described in the Android notes. The optional third input to the
+offline build is the stripped ARM32 test application from that directory.
+It is diagnostic code with volatile keys. Keep the synthetic memory layout
+and never load the resulting ELF on the tablet.
+
+```sh
+ta="$NEW_OUT/ta/46eee590-cc4b-4827-b273-64ca305b3ae2.stripped.elf"
+bash polaroid/kernel/optee-link/build.sh "$OPTEE_OS" "$NEW_LINK_WORK" "$ta"
+python3 -B polaroid/kernel/optee-link/check.py "$NEW_LINK_WORK" "$BOARD_DTB" "$STOCK_DTB" \
+    --ta "$ta" --vm-core "$NEW_OUT/tee/core/tee.elf"
+```
+
+The check locates the UUID-specific compressed object within file-backed
+LOAD bytes in each core. Both decompressed copies matched the 668908-byte
+input. The board ELF now accounts for 819412 bytes including BSS versus
+458900 without the application. An extra byte on the reference file, a
+core without an early TA and a comparison against the same core all failed
+as expected. This verifies linked contents only. It does not demonstrate
+that the board can enter OP-TEE, launch the application or serve keystore2.

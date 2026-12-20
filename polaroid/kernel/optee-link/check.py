@@ -3,6 +3,7 @@
 import argparse
 import re
 import subprocess
+import zlib
 from pathlib import Path
 
 from elftools.elf.elffile import ELFFile
@@ -18,7 +19,23 @@ def prop(t, node, name, kind="x"):
     return [int(i, 16) for i in s.split()] if kind == "x" else s
 
 
-def audit(w, board, stock):
+def check_embedded(core, expected):
+    name = "ts_bin_46eee590cc4b4827b27364ca305b3ae2"
+    symbols = core.get_section_by_name(".symtab").get_symbol_by_name(name)
+    check(symbols and len(symbols) == 1, "missing or ambiguous early TA")
+    symbol = symbols[0]
+    addr, size = symbol["st_value"], symbol["st_size"]
+    loads = [seg for seg in core.iter_segments() if seg["p_type"] == "PT_LOAD"
+             and seg["p_vaddr"] <= addr < addr + size <= seg["p_vaddr"] + seg["p_filesz"]]
+    check(len(loads) == 1, "early TA outside file-backed LOAD")
+    offset = addr - loads[0]["p_vaddr"]
+    compressed = loads[0].data()[offset:offset + size]
+    decoder = zlib.decompressobj()
+    actual = decoder.decompress(compressed, len(expected) + 1)
+    check(decoder.eof and not decoder.unused_data and actual == expected, "embedded TA mismatch")
+
+
+def audit(w, board, stock, ta=None, vm_core=None):
     g = "/interrupt-controller@10139000"
     regs = prop(stock, g, "reg")
     check(regs == prop(board, g, "reg")[:4] == [0x10139000, 4096, 0x1013A000, 4096], "GIC")
@@ -120,6 +137,24 @@ def audit(w, board, stock):
             ),
             "entry outside executable",
         )
+        check(not vm_core or ta, "VM comparison requires --ta")
+        if ta:
+            check(cfg.get("CFG_EARLY_TA") == cfg.get("CFG_EARLY_TA_COMPRESS") == "y",
+                  "compressed early TA disabled")
+            check(0 < ta.stat().st_size <= 16 << 20, "TA size")
+            with ta.open("rb") as stream:
+                app = ELFFile(stream)
+                check(app.elfclass == 32 and app.little_endian and app["e_machine"] == "EM_ARM"
+                      and app["e_type"] == "ET_DYN", "TA architecture")
+            expected = ta.read_bytes()
+            check_embedded(e, expected)
+            if vm_core:
+                check(not vm_core.samefile(w / "out/core/tee.elf"), "same core")
+                with vm_core.open("rb") as stream:
+                    guest = ELFFile(stream)
+                    check(guest["e_entry"] != e["e_entry"], "same platform entry")
+                    check_embedded(guest, expected)
+            print("Early TA PASS:", len(expected), "bytes in", "both cores" if vm_core else "board core")
         syms = {s.name: s for s in e.get_section_by_name(".symtab").iter_symbols()}
         check(
             not any(re.search("uart|serial8250|psci_rk322x", s, re.IGNORECASE) for s in syms),
@@ -146,5 +181,7 @@ if __name__ == "__main__":
     parser.add_argument("work", type=Path)
     parser.add_argument("board", type=Path)
     parser.add_argument("stock", type=Path)
+    parser.add_argument("--ta", type=Path, help="expected stripped ARM32 early TA")
+    parser.add_argument("--vm-core", type=Path, help="also compare --ta with the QEMU OP-TEE ELF")
     args = parser.parse_args()
-    audit(args.work, args.board, args.stock)
+    audit(args.work, args.board, args.stock, args.ta, args.vm_core)

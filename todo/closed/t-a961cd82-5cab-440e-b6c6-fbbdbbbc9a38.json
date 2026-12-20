@@ -1,0 +1,19 @@
+{
+  "tadu": 2,
+  "id": "t-a961cd82-5cab-440e-b6c6-fbbdbbbc9a38",
+  "title": "Link the ARM32 Android 17 boot-state KeyMint test TA into the RK3126 OP-TEE platform and verify embedded bytes",
+  "state": "done",
+  "category": "general",
+  "type": "task",
+  "priority": "high",
+  "created": "2026-12-20",
+  "started": "2026-12-20",
+  "assignees": [
+    "agent:codex"
+  ],
+  "closed": "2026-12-20",
+  "result": "Link the ARM32 Android 17 boot-state KeyMint test TA into the RK3126 OP-TEE platform and verify embedded bytes",
+  "evidence": [
+    "Jarvis built both offline variants. GIC and DTB checks passed. Both core LOAD objects decompressed to the exact 668908-byte ARM32 TA. Missing TA, altered input and same-core checks rejected."
+  ]
+}
