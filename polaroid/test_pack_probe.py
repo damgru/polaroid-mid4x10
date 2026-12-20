@@ -1,7 +1,9 @@
+import gzip
+import struct
 import unittest
 
 from check_stock import BOOT, PAGE
-from pack_probe import pack, reproduce
+from pack_probe import check_probe_kernel, pack, reproduce
 from test_check_stock import synthetic_layout
 
 
@@ -28,3 +30,48 @@ class ContainerTest(unittest.TestCase):
     def test_capacity(self):
         with self.assertRaises(ValueError):
             pack(self.kernel, self.ramdisk, self.second, len(self.image) - 1)
+
+
+class ProbeConfigTest(unittest.TestCase):
+    CONFIG = (b"CONFIG_KERNEL_GZIP=y\nCONFIG_IKCONFIG=y\n# CONFIG_BLOCK is not set\n"
+              b"# CONFIG_MMC is not set\n# CONFIG_SMP is not set\n")
+
+    @staticmethod
+    def image(data):
+        kernel = bytearray(96)
+        kernel.extend(gzip.compress(data, mtime=0))
+        size_ptr = len(kernel) - 4
+        kernel.extend(bytes(44))
+        struct.pack_into("<III", kernel, 36, 0x016f2818, 0, len(kernel))
+        struct.pack_into("<I", kernel, 56, 64)
+        struct.pack_into("<7I", kernel, 64, 6, 0x5a534c4b, size_ptr, 4096, 0x8000, 65536, 0)
+        return kernel
+
+    @staticmethod
+    def embedded(config):
+        return b"IKCFG_ST" + gzip.compress(config, mtime=0) + b"IKCFG_ED"
+
+    def test_single_core_ram_only(self):
+        check_probe_kernel(self.image(b"Linux" + self.embedded(self.CONFIG) + b"tail"))
+
+    def test_storage_and_smp(self):
+        for key in (b"CONFIG_BLOCK", b"CONFIG_MMC", b"CONFIG_SMP"):
+            disabled = b"# " + key + b" is not set"
+            for value in (b"", key + b"=y", key + b"=m", disabled + b"\n" + key + b"=y"):
+                with self.subTest(value=value), self.assertRaisesRegex(ValueError, key.decode()):
+                    check_probe_kernel(self.image(self.embedded(self.CONFIG.replace(disabled, value))))
+
+    def test_missing_duplicate_or_corrupt_config(self):
+        good = self.embedded(self.CONFIG)
+        for data in (b"Linux", good * 2, good[:-8], good[:-10] + good[-8:],
+                     self.embedded(b"CONFIG_IKCONFIG=y\n"), self.embedded(bytes((1 << 20) + 1))):
+            with self.subTest(size=len(data)), self.assertRaises(ValueError):
+                check_probe_kernel(self.image(data))
+
+    def test_invalid_arm_payload(self):
+        kernel = self.image(self.embedded(self.CONFIG))
+        for offset in (36, 56, 68, 72, 96, len(kernel) - 52):
+            with self.subTest(offset=offset), self.assertRaises(ValueError):
+                bad = kernel.copy()
+                bad[offset] ^= 1
+                check_probe_kernel(bad)

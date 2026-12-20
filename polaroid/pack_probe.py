@@ -8,6 +8,7 @@ import runpy
 import struct
 import subprocess
 import tempfile
+import zlib
 
 from check_stock import (BOOT, PAGE, RECOVERY, align, check_board, check_resource,
                          inspect, read_local, require)
@@ -46,6 +47,42 @@ def reproduce(data, capacity, dtb):
     return kernel, second
 
 
+def _inflate(data, limit):
+    stream = zlib.decompressobj(31)
+    try:
+        result = stream.decompress(data, limit + 1)
+    except zlib.error as exc:
+        raise ValueError("invalid probe gzip stream") from exc
+    require(stream.eof and len(result) <= limit and not stream.unused_data,
+            "incomplete, oversized or trailing probe gzip data")
+    return result
+
+
+def check_probe_kernel(kernel):
+    """Check the actual ARM payload before packaging, independent of the build directory."""
+    require(len(kernel) >= 60 and struct.unpack_from("<III", kernel, 36) ==
+            (0x016f2818, 0, len(kernel)), "invalid probe zImage")
+    # ARM head.S points to a size table. Its size word is the last four
+    # bytes of the compressed Image, not the end of the entire zImage.
+    table, = struct.unpack_from("<I", kernel, 56)
+    require(60 <= table <= len(kernel) - 28, "invalid probe size table")
+    count, magic, size_ptr = struct.unpack_from("<III", kernel, table)
+    require(count == 6 and magic == 0x5a534c4b and table + 28 < size_ptr <= len(kernel) - 4,
+            "unexpected ARM probe size table")
+    start = kernel.find(b"\x1f\x8b\x08", table + 28, size_ptr)
+    require(start >= 0, "missing gzip probe Image")
+    image = _inflate(kernel[start:size_ptr + 4], 32 << 20)
+    require(image.count(b"IKCFG_ST") == image.count(b"IKCFG_ED") == 1, "missing or ambiguous probe IKCONFIG")
+    start = image.index(b"IKCFG_ST") + 8
+    config = _inflate(image[start:image.index(b"IKCFG_ED")], 1 << 20).splitlines()
+    require(b"CONFIG_IKCONFIG=y" in config and b"CONFIG_KERNEL_GZIP=y" in config,
+            "unexpected probe IKCONFIG")
+    for key in (b"CONFIG_BLOCK", b"CONFIG_MMC", b"CONFIG_SMP"):
+        require(config.count(b"# " + key + b" is not set") == 1
+                and not any(line.startswith(key + b"=") for line in config),
+                f"probe must disable {key.decode()}")
+
+
 def make_probe(args):
     dtb = read_local(args.dtb, BOOT)
     check_board(dtb)
@@ -54,8 +91,7 @@ def make_probe(args):
     require(boot == recovery, "stock kernel or RSCE mismatch")
     print("Both stock containers reproduced byte for byte")
     kernel = read_local(args.build / "arch/arm/boot/zImage", BOOT)
-    require(len(kernel) >= 48 and struct.unpack_from("<III", kernel, 36) ==
-            (0x016f2818, 0, len(kernel)), "invalid probe zImage")
+    check_probe_kernel(kernel)
     path = args.build / "rk3126-midb147pce51-probe.dtb"
     tree = read_local(path, BOOT)
     for node, key, expected in [

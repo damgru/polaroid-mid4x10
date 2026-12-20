@@ -1,0 +1,19 @@
+{
+  "tadu": 2,
+  "id": "t-c6b9826f-f6d2-43b8-9c0f-fd90e03e8ad4",
+  "title": "Verify embedded Linux configuration before packing the storage-free RAM probe",
+  "state": "done",
+  "category": "general",
+  "type": "task",
+  "priority": "high",
+  "created": "2026-12-20",
+  "started": "2026-12-20",
+  "assignees": [
+    "agent:codex"
+  ],
+  "closed": "2026-12-20",
+  "result": "Verify embedded Linux configuration before packing the storage-free RAM probe",
+  "evidence": [
+    "11 tests passed. Three probe kernels accepted and SD kernel rejected. Repacked private 3309568-byte image reproduced both containers, started PID1 and three Binder instances and rebooted in QEMU."
+  ]
+}

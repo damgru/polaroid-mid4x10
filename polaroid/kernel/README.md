@@ -93,6 +93,13 @@ python3 -B polaroid/pack_probe.py /private/MIDB147PCE51.dtb \
   /private/boot.img /private/recovery.fixed "$lab/out" "$lab/probe.img"
 ```
 
+Before packaging, the RAM probe check reads IKCONFIG from the selected
+ARM gzip zImage and requires BLOCK, MMC and SMP to be explicitly disabled.
+Use the probe build above. A board SD kernel, an unsupported compression
+format or missing configuration stops packaging. This catches accidental
+kernel substitutions and does not authenticate the kernel or guarantee
+that the loader and stock system will leave eMMC untouched.
+
 The packer re-creates both originals in memory, including the legacy
 [Rockchip header ID](https://github.com/neo-technologies/rockchip-mkbootimg/blob/2348690523faee6ce3cea9eb9ff47e8b8d5e1df6/mkbootimg.c#L232-L243),
 and checks exact equality including zero partition padding. It replaces
