@@ -1,0 +1,14 @@
+{
+  "tadu": 2,
+  "id": "t-9544d5b7-32ac-4cee-93e7-bf4e10a5592d",
+  "title": "Avoid duplicate Android USB gadget binding after delayed FunctionFS events",
+  "state": "in_progress",
+  "category": "general",
+  "type": "task",
+  "priority": "high",
+  "created": "2026-12-20",
+  "started": "2026-12-20",
+  "assignees": [
+    "agent:codex"
+  ]
+}

@@ -3392,6 +3392,17 @@ layouts but are ordinary RAM there. Do not copy these addresses.
 A supported firmware handoff and hardware protection against normal
 world CPU and DMA access to private RAM remain unverified.
 
+An independent ARMv7 client experiment built libteec.so from
+[OP-TEE Client 4.9.0](https://github.com/OP-TEE/optee_client/tree/4.9.0),
+a transport bridge and a Rust SerializedChannel object using the Android
+17 kmr_hal library. Only a mock exercised the client interface.
+The [reference KeyMint trusted application build](https://android.googlesource.com/tee/optee/ta/keymint/+/ffced1f039e08be5f25d588779cd9539f265bfa8/Makefile)
+targets AArch64 with development settings. A compile probe using the
+[reference initializer field list](https://android.googlesource.com/tee/optee/ta/keymint/+/ffced1f039e08be5f25d588779cd9539f265bfa8/src/main.rs)
+against the ARM32 Android 17 kmr_common library failed with E0063
+(missing mldsa). The full field list passed a type check only.
+No trusted application or device HAL was deployed.
+
 Reproduce the compile-only checks with the prepared out-of-tree ARM
 kernel build and a fresh scratch directory outside both trees.
 
