@@ -151,7 +151,7 @@ could not find a reverse route. No HTTP request was sent.
 
 ### Isolated HTTP peer
 
-For the optional two-guest test, append `--after-boot --http-peer` to
+First run the [two-guest Linux smoke test](peer.md). For Android, append `--after-boot --http-peer` to
 the join service command. Keep the CPU and broadcast gate above.
 The client at /system/bin/mid4x10-vm-http6 must use the dedicated
 peer fixture. It runs only after a successful local echo and writes

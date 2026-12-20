@@ -1,0 +1,172 @@
+#!/usr/bin/env python3
+"""Build a one-shot HTTP test with two diskless ARM guests on a private Unix socket."""
+import argparse
+import os
+from pathlib import Path
+import subprocess as sp
+import sys
+import time
+
+HERE = Path(__file__).resolve().parent
+sys.path.insert(0, str(HERE.parent))
+from build import build
+
+CONFIG = """ifaces : {
+    count = 3;
+    ids = ["02:00:00:00:00:00", "02:00:00:00:01:00", "02:15:b2:00:00:00"];
+};
+"""
+
+# Keep the host endpoint fixed to vhost-user. No netlink, RPC or management interface.
+MAIN = """
+#include <sys/eventfd.h>
+int wmediumd_main(int, char **, int, int);
+int main(void) {
+    char *args[] = {"wmediumd", "-c", "peer.cfg", "-u", "medium.sock", NULL};
+    int fd = eventfd(0, EFD_NONBLOCK | EFD_CLOEXEC);
+    if (fd < 0) return 1;
+    return wmediumd_main(5, args, fd, -1);
+}
+"""
+
+
+def host(aosp):
+    d = aosp / "external/wmediumd/wmediumd"
+    lib = aosp / "external/libconfig/lib"
+    # QEMU sends SET_VRING_ERR (14). Register and release the optional eventfd
+    # like the call descriptor, in the private build only.
+    vhost = (d / "lib/vhost.c").read_text()
+    if "VHOST_USER_SET_VRING_ERR" in (d / "inc/usfstl/vhostproto.h").read_text():
+        raise ValueError("Check upstream vhost-user support before adapting this version")
+    start = vhost.index("case VHOST_USER_SET_VRING_CALL:")
+    case = vhost[start:vhost.index("case VHOST_USER_GET_PROTOCOL_FEATURES:", start)]
+    registration = case.replace("VHOST_USER_SET_VRING_CALL", "14").replace("call_fd", "err_fd")
+    vhost = vhost[:start] + registration + vhost[start:]
+    for anchor in ("int call_fd;", "dev->virtqs[i].call_fd = -1;"):
+        if vhost.count(anchor) != 1:
+            raise ValueError("Unexpected vhost queue layout")
+        vhost = vhost.replace(anchor, anchor + "\n" + anchor.replace("call_fd", "err_fd"))
+    cleanup = "usfstl_vhost_user_update_virtq_kick(dev, virtq, -1);"
+    vhost = vhost.replace(cleanup, cleanup + """
+        if (dev->virtqs[virtq].err_fd >= 0) close(dev->virtqs[virtq].err_fd);""", 1)
+    vhost = vhost.replace("virtq <= dev->ext.server->max_queues", "virtq < dev->ext.server->max_queues")
+    Path("backend.c").write_text(vhost + MAIN)
+    Path("peer.cfg").write_text(CONFIG)
+    sp.run(["cc", "-std=gnu11", "-O1", "-Wno-format-zero-length", "-Wno-unused-result",
+            "-DHAVE_USELOCALE", "-DHAVE_FREELOCALE", "-DHAVE_NEWLOCALE",
+            '-DVERSION_STR="0.3.1"', "-DCONFIG_LIBNL30", "-I", d / "inc", "-I", lib,
+            "-I", aosp / "external/libnl/include", "backend.c", *d.glob("*.c"),
+            *(p for p in (d / "lib").glob("*.c") if p.name != "vhost.c"), *lib.glob("*.c"),
+            "-lpthread", "-lm", "-l:libnl-3.so.200", "-l:libnl-genl-3.so.200", "-o", "wmediumd"],
+           check=True)
+
+
+def guests(aosp, system, kernel, wpa):
+    clang = aosp / "prebuilts/clang/host/linux-x86/clang-r584948"
+    libc = aosp / "bionic/libc"
+    crt = libc / "arch-common/bionic"
+    lib = system / "lib"
+    headers = ("include", "kernel/uapi", "kernel/uapi/asm-arm", "kernel/android/uapi")
+    files = [(name, 0o40755, b"") for name in
+             ("system", "system/bin", "system/lib", "linkerconfig", "vendor", "vendor/etc", "vendor/etc/wifi")]
+    files += [("linkerconfig/ld.config.txt", 0o100644,
+               b"dir.probe = /system/bin\n[probe]\nnamespace.default.isolated = true\n"
+               b"namespace.default.search.paths = /system/lib\n"),
+              ("midlab-only", 0o100400, b"1"),
+              ("vendor/etc/wifi/mid4x10-vm-hwsim", 0o100644, b"mid4x10-disposable-hwsim-v1\n"),
+              ("system/bin/linker", 0o100755, (system / "bin/bootstrap/linker").read_bytes()),
+              ("system/bin/wpa", 0o100755, wpa.read_bytes())]
+    for name in ("libc", "libm", "libdl", "libnl", "libc++"):
+        folder = lib / "bootstrap" if name in ("libc", "libm", "libdl") else lib
+        files.append((f"system/lib/{name}.so", 0o100644, (folder / f"{name}.so").read_bytes()))
+    for path in (kernel / "lib/crypto/libarc4.ko", kernel / "net/mac80211/mac80211.ko",
+                 kernel / "drivers/net/wireless/virtual/mac80211_hwsim.ko",
+                 HERE.parent / "wifi/ap.conf", HERE.parent / "wifi/sta.conf"):
+        files.append((path.name, 0o100400, path.read_bytes()))
+    for dest, sources in (("probe", ["peer_server.c"]), ("mid4x10-vm-http6", ["peer_client.c", "guard.c"])):
+        sp.run([clang / "bin/clang", "--target=armv7a-linux-androideabi37", "-mcpu=cortex-a7",
+                "-marm", "-fPIE", "-Os", "-D_GNU_SOURCE", "-nostdlibinc", "-I", libc,
+                *[arg for h in headers for arg in ("-isystem", libc / h)],
+                "-I", aosp / "external/libnl/include", "-I", kernel / "source/drivers/net/wireless/virtual",
+                "-nostdlib", "-pie", "-fuse-ld=lld", "-Wl,-z,now,-z,relro", crt / "crtbegin.c",
+                *[HERE / name for name in sources], *([lib / "libnl.so"] if dest == "probe" else []),
+                lib / "bootstrap/libc.so", clang / "lib/clang/22/lib/linux/libclang_rt.builtins-arm-android.a",
+                crt / "crtend.S", "-o", dest], check=True)
+        files.append(("system/bin/" + dest, 0o100755, Path(dest).read_bytes()))
+    for role, extra in (("dut", []), ("peer", [("peer", 0o100400, b"1")])):
+        Path(role + ".gz").write_bytes(build(thumb=True, first_stage=True, extra=files + extra))
+
+
+def smoke(kernel):
+    jobs = []
+
+    def start(name, cmd):
+        with Path(name + ".log").open("xb") as log:
+            proc = sp.Popen(cmd, stdin=sp.DEVNULL, stdout=log, stderr=sp.STDOUT)
+        jobs.append(proc)
+        return proc
+
+    try:
+        medium = start("medium", ["./wmediumd"])
+        for _ in range(100):
+            if Path("medium.sock").is_socket():
+                break
+            time.sleep(.05)
+        else:
+            raise ValueError("Private radio backend did not start")
+        for role in ("dut", "peer"):
+            start(role, ["qemu-system-arm", "-nodefaults", "-nic", "none", "-nographic", "-no-reboot",
+                         "-serial", "stdio", "-accel", "tcg", "-machine", "virt,highmem=off,memory-backend=mem",
+                         "-object", "memory-backend-memfd,id=mem,share=on,size=256M",
+                         "-m", "256", "-cpu", "cortex-a7", "-smp", "1",
+                         "-global", "virtio-mmio.force-legacy=false",
+                         "-chardev", "socket,id=medium,path=medium.sock",
+                         "-device", "vhost-user-test-device,chardev=medium,virtio-id=29,num_vqs=2,vq_size=64",
+                         "-kernel", kernel / "arch/arm/boot/zImage", "-initrd", role + ".gz",
+                         "-append", "console=ttyAMA0 panic=1"])
+        for job in jobs[1:]:
+            if job.wait(timeout=150) or medium.poll() is not None:
+                raise ValueError("Guest or medium failed")
+        for role, expected in (("dut", ["wlan1: AP-STA-CONNECTED 02:15:b2:00:00:00",
+                                        "wlan1: AP-STA-CONNECTED 02:00:00:00:00:00",
+                                        "peer-forward-present", "peer-http-verified"]),
+                               ("peer", ["Radio ACK 0", "PEER134 listening", "PEER134 exact request and reply"])):
+            lines = Path(role + ".log").read_bytes().splitlines()
+            if b"PEER134 FAIL" in lines or b"Kernel panic" in b"\n".join(lines):
+                raise ValueError(f"{role} failed")
+            for text in expected + ["PEER134 PASS 0", "MIDB147PCE51: Android child exited cleanly"]:
+                if lines.count(text.encode()) != 1:
+                    raise ValueError(f"Missing or ambiguous {role} evidence: {text}")
+    finally:
+        for proc in reversed(jobs):
+            if proc.poll() is None:
+                proc.terminate()
+            try:
+                proc.wait(timeout=3)
+            except sp.TimeoutExpired:
+                proc.kill()
+                proc.wait()
+        if Path("medium.sock").is_socket():
+            Path("medium.sock").unlink()
+
+
+def main():
+    parser = argparse.ArgumentParser(description=__doc__)
+    for name in ("aosp", "product", "kernel", "wpa", "work"):
+        parser.add_argument(name, type=Path)
+    args = parser.parse_args()
+    aosp, product, kernel, wpa, work = (p.resolve() for p in vars(args).values())
+    if os.geteuid() == 0 or any(work.is_relative_to(r) for r in (HERE.parents[2], aosp, product, kernel)):
+        parser.error("Use an unprivileged user and a new private work directory outside all inputs")
+    os.umask(0o077)
+    work.mkdir(mode=0o700)
+    os.chdir(work)
+    os.environ["TMPDIR"] = str(work)
+    host(aosp)
+    guests(aosp, product / "system", kernel, wpa)
+    smoke(kernel)
+    print("Both isolated ARM guests verified HTTP over hwsim.")
+
+
+if __name__ == "__main__":
+    main()
