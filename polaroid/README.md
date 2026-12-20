@@ -1956,6 +1956,24 @@ Extend the BatteryService command above with either or both flags.
   expanded VM copy changes. The test reads all three values back
   from the guest. The log includes lowmemorykiller events in both
   desktop configurations.
+- To compare broadcast scheduling, add `--qemu-single-queue` with
+  `--qemu-monitor-desktop`. The expanded guest alone sets
+  `persist.sys.activity_manager_native_boot.bcast_max_running_process_queues=1`.
+  AOSP BroadcastConstants defaults to two normal process queues on low-RAM
+  devices. The extra urgent queue and ART finalizer deadline stay unchanged.
+  The test checks both foreground and background limits in ActivityManager's
+  broadcast dump. This setting applies throughout the guest session.
+
+Two compact-heap runs on one vCPU read back all three ART targets and
+passed battery, USB and animation checks. The original SystemUI produced
+two bluetooth_lea_prop denials before system_server failed. With the
+SettingsLib patch, the H5 client passed and the console showed no such
+denials. Other SELinux denials remained. ActivityManager reported ready
+at 353322 ms. Launcher3 exited and restarted during BOOT_COMPLETED.
+The log contains 23 lowmemorykiller kills across the patched run.
+Neither run passed the desktop or post-boot Bluetooth checks. Both
+failures involved a ten-second ApkAssets.finalize timeout in nativeDestroy.
+These logs do not establish that memory pressure caused the timeout.
 
 In the single-vCPU run with default heap settings, H5 accepted the
 framework event mask at 499 s. A serial diagnostic after the boot

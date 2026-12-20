@@ -41,7 +41,10 @@ DESKTOP = (WAKE + b"; ready=$?; echo MID4X10-wake-result=$ready; echo MID4X10-wi
 
 def boot(tmp, bios, kernel, ram, bootargs, *, card=None, timeout=45, rng=False, stop=None,
          framework=False, dual=False, desktop=False, touch=None, split_monitor=False, relocated_tree=None,
-         trace_rng=False, trace_dropbox=False, audio_wake=False, health=False, low_rate=False, usb=False):
+         trace_rng=False, trace_dropbox=False, audio_wake=False, health=False, low_rate=False, usb=False,
+         single_queue=False):
+    if single_queue and not (health and desktop):
+        raise ValueError("broadcast queue check needs the SD desktop")
     if usb and not health:
         raise ValueError("USB check needs the SD guest console")
     if health and (not framework or relocated_tree is None):
@@ -124,6 +127,9 @@ def boot(tmp, bios, kernel, ram, bootargs, *, card=None, timeout=45, rng=False, 
                         # The virtual board has no physical key to exit s2idle.
                         vm.stdin.write(b"settings put global stay_on_while_plugged_in 7 && "
                                        b"echo MID4X10-stay-on=$(settings get global stay_on_while_plugged_in)\n")
+                    if single_queue:
+                        vm.stdin.write(b"dumpsys -t 45 activity broadcasts | "
+                                       b"grep 'bcast_max_running_process_queues='\n")
                     vm.stdin.write(b"echo MID4X10-battery-start; dumpsys -t 45 battery && "
                                    b"echo MID4X10-battery-end || echo MID4X10-battery-error\n")
                     vm.stdin.flush()

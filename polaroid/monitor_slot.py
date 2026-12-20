@@ -177,6 +177,12 @@ def check_animation(log):
     require(re.search(pattern, log[launches[0].end():], re.M), "no low-rate boot animation playback")
 
 
+def check_single_queue(log):
+    # ActivityManager dumps both foreground and background BroadcastConstants.
+    values = re.findall(rb"^[ \t]*bcast_max_running_process_queues=([^\r\n]*)\r?$", log, re.M)
+    require([value.strip() for value in values] == [b"1", b"1"], "unexpected broadcast queue limits")
+
+
 def check_compact_heap(log):
     from tee_image import HEAP_TARGETS
     expected = b",".join(HEAP_TARGETS[key] for key in
@@ -209,7 +215,7 @@ def slot_observed(log, *, h5_client, framework, health=False, usb=False, desktop
 
 
 def boot(tmp, build, work, card, path, r2, base, blob, *, radio=False, trace_rng=False, h5_client=False,
-         framework=False, health=False, low_rate=False, usb=False, desktop=False):
+         framework=False, health=False, low_rate=False, usb=False, desktop=False, single_queue=False):
     require((r2, base) == (0x65600000, 0x65bf0000), "unexpected RK monitor handoff")
     ram = tmp / "ram.gz"
     ram.write_bytes(blob)
@@ -219,10 +225,13 @@ def boot(tmp, build, work, card, path, r2, base, blob, *, radio=False, trace_rng
                                        card=card, timeout=timeout, rng=True, split_monitor=True,
                                        relocated_tree=path.read_bytes(), trace_rng=trace_rng,
                                        framework=framework, health=health, low_rate=low_rate, usb=usb,
-                                       desktop=desktop,
+                                       desktop=desktop, single_queue=single_queue,
                                        stop=lambda log: slot_observed(log, h5_client=h5_client, framework=framework,
                                                                       health=health, usb=usb, desktop=desktop))
     verify_slot_boot(normal, secure, h5_client=h5_client, usb=usb)
+    if single_queue:
+        check_single_queue(normal)
+        print("PASS one normal broadcast queue in both ActivityManager settings")
     if h5_client:
         from check_hci_vm import check_h5_client
         if desktop:

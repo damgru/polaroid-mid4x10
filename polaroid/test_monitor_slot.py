@@ -180,6 +180,25 @@ class SlotTest(unittest.TestCase):
                           (state, False), (surface + b"Kernel panic", True)):
             self.assertEqual(slot_observed(log, h5_client=False, framework=False, usb=True), done)
 
+    def test_single_queue_sd_desktop(self):
+        from monitor_slot import check_single_queue
+        from tee_image import single_broadcast_queue, stage
+        with self.assertRaisesRegex(ValueError, "requires --qemu-monitor-desktop"):
+            early(Path("unused"), qemu_single_queue=True)
+        with self.assertRaisesRegex(ValueError, "requires VM runtime"):
+            stage(None, None, None, None, vm_single_queue=True)
+        base = b"ro.config.low_ram=true\n"
+        key = b"activity_manager_native_boot.bcast_max_running_process_queues"
+        self.assertEqual(single_broadcast_queue(base), base + b"\npersist.sys." + key + b"=1\n")
+        for prefix in (b"persist.sys.", b"persist.device_config."):
+            with self.assertRaisesRegex(ValueError, "existing broadcast"):
+                single_broadcast_queue(base + prefix + key + b"=2\n")
+        line = b"    bcast_max_running_process_queues=1 \r\n"
+        check_single_queue(b"grep " + line + line * 2)
+        for bad in (b"", line, line * 3, line + line.replace(b"=1", b"=2"), b"echo " + line + line):
+            with self.assertRaisesRegex(ValueError, "broadcast queue"):
+                check_single_queue(bad)
+
     def test_compact_sd_heap(self):
         from monitor_slot import check_compact_heap
         with self.assertRaisesRegex(ValueError, "requires --qemu-monitor-desktop"):

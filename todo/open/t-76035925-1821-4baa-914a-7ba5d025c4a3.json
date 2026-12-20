@@ -14,6 +14,7 @@
   "notes": [
     "Observed opcode 0c01 rejection after successful ACL echo and Bluetooth aborts on SET_EVENT_MASK and RESET. Built the updated ARM module and verified the host responses. Full SD trial queued.",
     "Added strict H5 desktop replay with adapter PID, VINTF lookup, event mask and post-boot ON/crash checks. Synthetic tests passed. Rejected failed and incomplete guest logs. Full guest result pending.",
-    "ROM 1 accepted the framework event mask at 499 s. Manual serial sample after sys.boot_completed=1 reported Bluetooth ON and zero crashes before user callback. SystemUI triggered two LE Audio property denials. Full validation remains pending with patched SystemUI."
+    "ROM 1 accepted the framework event mask at 499 s. Manual serial sample after sys.boot_completed=1 reported Bluetooth ON and zero crashes before user callback. SystemUI triggered two LE Audio property denials. Full validation remains pending with patched SystemUI.",
+    "Compared the compact-heap guests. With patched SystemUI there were no bluetooth_lea_prop denials and the H5 client passed. Launcher3 died during BOOT_COMPLETED and restarted, so post-boot Bluetooth remains unverified."
   ]
 }

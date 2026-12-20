@@ -118,6 +118,12 @@ def compact_heap(props):
     return props + b"\n" + b"".join(k + b"=" + v + b"\n" for k, v in HEAP_TARGETS.items())
 
 
+def single_broadcast_queue(props):
+    key = b"activity_manager_native_boot.bcast_max_running_process_queues"
+    require(key not in props, "existing broadcast queue setting")
+    return props + b"\npersist.sys." + key + b"=1\n"
+
+
 def usb_guest_policy(policy):
     board = b"/devices/platform/10180000.usb/udc/10180000.usb/state"
     guest = b"/devices/platform/dummy_udc.0/udc/dummy_udc.0/state"
@@ -128,7 +134,9 @@ def usb_guest_policy(policy):
 
 
 def stage(tmp, aosp, product, client, graphics=None, *, vm_runtime=False, odsign=False, vm_launcher=False,
-          preopt=False, vm_audio=None, vm_compact_heap=False, vm_touch=None, h5_client=None, low_rate=False, usb=False):
+          preopt=False, vm_audio=None, vm_compact_heap=False, vm_touch=None, h5_client=None, low_rate=False, usb=False,
+          vm_single_queue=False):
+    require(not vm_single_queue or vm_runtime, "single queue requires VM runtime")
     require(not vm_compact_heap or vm_runtime, "compact heap requires VM runtime")
     image = product / "system.img"
     disk = tmp / "expanded.raw"
@@ -218,6 +226,8 @@ def stage(tmp, aosp, product, client, graphics=None, *, vm_runtime=False, odsign
                 b"service.sf.prime_shader_cache=" not in props, "unexpected system properties")
         if vm_compact_heap:
             props = compact_heap(props)
+        if vm_single_queue:
+            props = single_broadcast_queue(props)
         add("build.prop", props + b"\nro.hw_timeout_multiplier=50\nservice.sf.prime_shader_cache=0\n",
             "system_file", "600", replace=True, system=True)
         board = Path(__file__).parent / "android/mid4x10"
