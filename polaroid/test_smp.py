@@ -151,3 +151,42 @@ class SecondaryBootTest(unittest.TestCase):
                         expected = ([(g, 0xffff0000) for g in GATES] + expected +
                                     [(g, 0xffff1234 + i) for i, g in enumerate(GATES)])
                     self.assertEqual(events, expected)
+
+    def test_prepare_with_four_possible_cores(self):
+        """QEMU virt falls back to one possible core. Force four for this comparison."""
+        from unicorn import Uc, UC_ARCH_ARM, UC_MODE_ARM
+        from unicorn.arm_const import (UC_CPU_ARM_CORTEX_A7, UC_ARM_REG_R0 as R0,
+                                       UC_ARM_REG_PC as PC, UC_ARM_REG_SP as SP,
+                                       UC_ARM_REG_LR as LR, UC_ARM_REG_C13_C0_3 as THREAD)
+
+        build = Path(os.environ["SMP_BUILD"])
+        image = (build / "arch/arm/boot/Image").read_bytes()
+        sym = {name: int(addr, 16) for addr, _, name in
+               map(str.split, (build / "System.map").read_text().splitlines())}
+        for limit in (4, 1, 0):
+            with self.subTest(maxcpus=limit):
+                vm = Uc(UC_ARCH_ARM, UC_MODE_ARM)
+                vm.ctl_set_cpu_model(UC_CPU_ARM_CORTEX_A7)
+                vm.mem_map(PAGE_OFFSET, 32 << 20)
+                vm.mem_write(sym["_text"], image)
+                vm.mem_map(0x10000, 4096)
+                vm.reg_write(THREAD, 0x10200)
+                vm.reg_write(SP, 0x11000)
+                vm.reg_write(LR, 0x10000)
+                vm.mem_write(0x10100, str(limit).encode() + b"\0")
+                vm.reg_write(R0, 0x10100)
+                vm.emu_start(sym["maxcpus"], 0x10000, count=2000)
+                self.assertEqual(vm.reg_read(PC), 0x10000)
+                value, = struct.unpack("<I", vm.mem_read(sym["setup_max_cpus"], 4))
+                self.assertEqual(value, limit)
+
+                # Deliberately omit the extra nr_cpus=1 restriction. Use the
+                # linked operations table, stopping at the first platform call.
+                vm.mem_write(sym["__num_possible_cpus"], word(4))
+                vm.mem_write(sym["__cpu_possible_mask"], word(15))
+                vm.mem_write(sym["smp_ops"], bytes(vm.mem_read(sym["rk3036_smp_ops"], 16)))
+                vm.reg_write(LR, 0x10000)
+                vm.reg_write(R0, value)
+                platform = sym["rk3036_smp_prepare_cpus"]
+                vm.emu_start(sym["smp_prepare_cpus"], platform, count=200)
+                self.assertEqual(vm.reg_read(PC), platform if limit else 0x10000)

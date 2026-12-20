@@ -83,7 +83,21 @@ def virtual_tree(path):
     return path
 
 
-def board_tree(source, path, boot_uuid, *, full_stock=None, firmware_banks=False):
+def isolate_boot_cpu(path):
+    # ARM warns if DT lists more CPU nodes than nr_cpus. Only the PMU
+    # interrupt-affinity list in this board tree references the other cores.
+    require(subprocess.check_output(["fdtget", path, "/cpus", "enable-method"]).strip()
+            == b"rockchip,rk3036-smp", "unexpected SMP method")
+    for i in range(4):
+        require(cells(path, f"/cpus/cpu@f0{i}", "reg") == (0xf00 + i,), "unexpected CPU ID")
+    subprocess.run(["fdtput", "-r", path, "/arm-pmu", "/cpus/cpu@f01",
+                    "/cpus/cpu@f02", "/cpus/cpu@f03"], check=True)
+    subprocess.run(["fdtput", "-d", path, "/cpus", "enable-method"], check=True)
+    require(subprocess.check_output(["fdtget", "-l", path, "/cpus"]).split() == [b"cpu@f00"],
+            "unexpected secondary CPU node")
+
+
+def board_tree(source, path, boot_uuid, *, full_stock=None, firmware_banks=False, boot_cpu_only=False):
     path.write_bytes(read_local(source, BOOT))
 
     def prop(node, key):
@@ -125,6 +139,11 @@ def board_tree(source, path, boot_uuid, *, full_stock=None, firmware_banks=False
         expand_board(path, full_stock)
         args[args.index("mem=512M")] = "mem=1024M"
         args[args.index("maxcpus=1")] = "maxcpus=4"
+    if boot_cpu_only:
+        # maxcpus=1 still calls rockchip_smp_prepare_cpus on a four-core SoC.
+        args[args.index("maxcpus=4" if full_stock else "maxcpus=1")] = "maxcpus=0"
+        args.append("nr_cpus=1")
+        isolate_boot_cpu(path)
     if firmware_banks:
         # ARM mem= recreates a single contiguous bank even if U-Boot supplied two.
         require(full_stock, "firmware banks require the full stock profile")
@@ -184,7 +203,8 @@ def pack_card(args, tmp, system, modules):
     offset = layout.boot if layout else sd_card.BOOT_START
     tree, cmdline = board_tree(args.build / "rk3126-midb147pce51-sd.dtb", tmp / "sd.dtb", uuid,
                               full_stock=args.stock_dtb if args.full_ram else None,
-                              firmware_banks=getattr(args, "firmware_banks", False))
+                              firmware_banks=getattr(args, "firmware_banks", False),
+                              boot_cpu_only=getattr(args, "boot_cpu_only", False))
     entries = RESOURCE["read_entries"](original[1])
     resource = RESOURCE["write_image"](original[1], [("rk-kernel.dtb", tree), entries[1]])
     kernel = read_local(args.build / "arch/arm/boot/zImage", BOOT)

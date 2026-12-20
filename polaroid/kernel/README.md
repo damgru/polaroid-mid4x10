@@ -1796,6 +1796,37 @@ handling, timing and the BootROM response unverified. Keep the initial
 hardware probe single-core until a recoverable boot is available. The
 factory OS reported CPUs 0–3 present and 0,2–3 online during sampling.
 
+### Rehearsing a CPU0-only SD boot
+
+For the initial board experiment use the explicit isolation profile.
+The existing 512 MiB and full-memory defaults remain unchanged. With
+four possible CPUs, the ARM kernel still calls the Rockchip preparation
+routine at both `maxcpus=1` and `maxcpus=4`. That routine asserts resets
+for every secondary core detected through L2CTLR. The Unicorn test above
+runs the linked maxcpus parser and smp_prepare_cpus with a four-core mask
+and verifies that only zero bypasses the platform callback.
+
+```sh
+python3 -B polaroid/qemu_early.py "$SMP_BUILD" --boot-cpu-only \
+    --full-stock "$STOCK_DTB" --rockchip-fixups --loader-fdt "$SD_SELECTOR" \
+    --trust-gap --product "$PRODUCT" --tablet-system "$TABLET_RAW" \
+    --stock-slot "$STOCK_BOOT" "$STOCK_RECOVERY" "$STOCK_PARM" --loader-args android
+```
+
+This temporary image keeps CPU0 at MPIDR 0xf00 and omits the other CPU
+nodes, their performance monitor interrupt list and the SMP enable method.
+The test requires exactly one `maxcpus=0` and one `nr_cpus=1` after ARM
+loader relocation, then checks the argument to smp_prepare_cpus and the
+CPU masks before executing init. The virtual monitor and dual mode use
+different CPU descriptions and cannot be combined with this option.
+
+With the 1 GiB layout, a simulated trust reservation and Android PARM,
+the 11,042,816-byte slot reached Android second stage, mounted data and
+started servicemanager and logd. The guest reported a prng_seeder timeout
+without the virtual RNG. This check stops at early services. QEMU uses
+different CPU IDs and a virtual storage controller. This leaves real SD
+selection, boot CPU identity and recovery independent of eMMC unproven.
+
 ### Measuring virtual display output during Android startup
 
 Use a **separate disposable** Linux 7.3.9 export VM_SRC prepared like

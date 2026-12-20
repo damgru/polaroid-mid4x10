@@ -544,7 +544,7 @@ def android_mounts(entry, sock, syms, read, word, stop, sd_match=None, tablet=Fa
 
 def observe(sock, syms, base, blob, stale, mib=None, remap=None, timer=False, pid1=False, entry=None,
             uid=UID, sd_match=None, tablet=False, vkms=False, vkms_seconds=None, dual=False, rng=False,
-            fdt_reservation=None, trust_gap=False):
+            fdt_reservation=None, trust_gap=False, boot_cpu_only=False):
     def read(address, size):
         data = bytes.fromhex(request(sock, f"m{address:x},{size:x}").decode())
         require(len(data) == size, "short kernel memory read")
@@ -685,7 +685,8 @@ def observe(sock, syms, base, blob, stale, mib=None, remap=None, timer=False, pi
                 for key in ("kernel_init", "kernel_init_freeable", "smp_prepare_cpus"):
                     stop(syms[key])
                 limit = args()[0]
-                require(limit == (4 if mib == 1024 else 1), "unexpected CPU limit")
+                expected = 4 if mib == 1024 else 1
+                require(limit == (0 if boot_cpu_only else expected), "unexpected CPU limit")
                 for key in ("smp_init", "do_basic_setup", "do_initcalls", "populate_rootfs",
                             "do_populate_rootfs"):
                     stop(syms[key])
@@ -773,7 +774,10 @@ def early(build, *, memory=False, full_stock=None, irq=False, timer=False, pid1=
           trust_gap=False, qemu_monitor=None, qemu_radio=None, qemu_h5=None, qemu_vq0=False, qemu_rom=0,
           qemu_h5_client=None, qemu_monitor_graphics=None, qemu_monitor_framework=False,
           qemu_sd_guard=False, qemu_monitor_health=None, qemu_low_rate=False, qemu_monitor_usb=False,
-          qemu_monitor_desktop=False, qemu_compact_heap=False, qemu_single_queue=False, qemu_media_speed=False):
+          qemu_monitor_desktop=False, qemu_compact_heap=False, qemu_single_queue=False, qemu_media_speed=False,
+          boot_cpu_only=False):
+    require(not boot_cpu_only or ((pid1 or product is not None) and not qemu_monitor and not qemu_dual),
+            "boot CPU isolation needs PID 1 without the virtual monitor or dual mode")
     require(not qemu_media_speed or qemu_monitor_desktop, "media speed requires --qemu-monitor-desktop")
     require(not qemu_single_queue or qemu_monitor_desktop, "single queue requires --qemu-monitor-desktop")
     require(not qemu_compact_heap or qemu_monitor_desktop, "compact heap requires --qemu-monitor-desktop")
@@ -900,6 +904,7 @@ def early(build, *, memory=False, full_stock=None, irq=False, timer=False, pid1=
                     record.write_bytes(edited)
                 options = argparse.Namespace(build=build, product=product, boot=boot, recovery=recovery,
                                              stock_layout=record, stock_dtb=full_stock, full_ram=True, firmware_banks=trust_gap,
+                                             boot_cpu_only=boot_cpu_only,
                                              bootconfig=True, metadata=True, data_mib=1536, sd_guard=qemu_sd_guard,
                                              selector=loader_fdt if loader_args else None)
                 card, packed_kernel, packed_blob, _ = pack_card(options, Path(tmp), tablet_system, modules)
@@ -928,7 +933,7 @@ def early(build, *, memory=False, full_stock=None, irq=False, timer=False, pid1=
         if stock_slot is None:
             blob = sd_bootconfig(payload, uid)
             _, args = board_tree(build / "rk3126-midb147pce51-sd.dtb", path, uid,
-                                 full_stock=full_stock, firmware_banks=trust_gap)
+                                 full_stock=full_stock, firmware_banks=trust_gap, boot_cpu_only=boot_cpu_only)
         else:
             blob = packed_blob
             # pack_card verified this exact tree against the embedded RSCE before VM fixups.
@@ -984,6 +989,9 @@ def early(build, *, memory=False, full_stock=None, irq=False, timer=False, pid1=
                     check_routing(path, require_cd_gpio=gpio_detect)
                     check_console(path)
                 actual = subprocess.check_output(["fdtget", "-ts", path, "/chosen", "bootargs"], text=True)
+                if boot_cpu_only:
+                    limits = [x for x in actual.split() if x.startswith(("maxcpus=", "nr_cpus="))]
+                    require(limits == ["maxcpus=0", "nr_cpus=1"], "loader changed CPU isolation")
                 if parameter is None:
                     require(actual.rstrip("\n") == args + (" " + LEGACY if stale else ""), "wrong loader command line")
                 else:
@@ -1076,7 +1084,7 @@ def early(build, *, memory=False, full_stock=None, irq=False, timer=False, pid1=
                     memory_mib=mib + 512, cpus=2 if irq else 1, cntfrq=RATE if timer else None,
                     after_image=partial(observe, syms=syms, base=base, blob=ramdisk, stale=stale,
                                         mib=mib if measure and not stale else None, remap=remap,
-                                        fdt_reservation=reservation, trust_gap=trust_gap,
+                                        fdt_reservation=reservation, trust_gap=trust_gap, boot_cpu_only=boot_cpu_only,
                                         timer=timer, pid1=pid1, entry=entry, uid=xbc_uid, sd_match=match,
                                         tablet=tablet, dual=qemu_dual, vkms=qemu_vkms is not None,
                                         vkms_seconds=vkms_seconds, rng=qemu_rng is not None))
@@ -1088,6 +1096,8 @@ if __name__ == "__main__":
     mode = parser.add_mutually_exclusive_group()
     mode.add_argument("--memory", action="store_true", help="measure 512 MiB through init_IRQ entry")
     mode.add_argument("--full-stock", type=Path, help="stock DTB for the 1 GiB memory experiment")
+    parser.add_argument("--boot-cpu-only", action="store_true",
+                        help="skip platform secondary reset preparation and check the limit before PID 1")
     parser.add_argument("--rockchip-fixups", action="store_true",
                         help="model Rockchip FDT and initrd reservations and check them before CMA")
     parser.add_argument("--loader-fdt", type=Path, help="execute private ARM relocation before --rockchip-fixups")
@@ -1147,7 +1157,8 @@ if __name__ == "__main__":
     args = parser.parse_args()
     try:
         early(args.build, memory=args.memory, full_stock=args.full_stock, irq=args.irq, timer=args.timer,
-              pid1=args.pid1, product=args.product, synthetic_sd=args.synthetic_sd, tablet_system=args.tablet_system,
+              pid1=args.pid1, boot_cpu_only=args.boot_cpu_only, product=args.product,
+              synthetic_sd=args.synthetic_sd, tablet_system=args.tablet_system,
               qemu_vkms=args.qemu_vkms, vkms_seconds=args.vkms_seconds, qemu_dual=args.qemu_dual,
               qemu_rng=args.qemu_rng, stock_slot=args.stock_slot, rockchip_fixups=args.rockchip_fixups,
               loader_fdt=args.loader_fdt, loader_args=args.loader_args, trust_gap=args.trust_gap,

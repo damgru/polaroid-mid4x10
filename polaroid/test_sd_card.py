@@ -172,6 +172,25 @@ class SdCardTest(unittest.TestCase):
                 with self.subTest(node=node), self.assertRaises(ValueError):
                     board_tree(altered, tree, identity, full_stock=stock)
 
+    @unittest.skipUnless(os.getenv("SD_DTB") and os.getenv("STOCK_DTB"), "requires SD and stock DTBs")
+    def test_boot_cpu_only(self):
+        stock, source = (Path(os.environ[name]) for name in ("STOCK_DTB", "SD_DTB"))
+        with tempfile.TemporaryDirectory() as tmp:
+            tree = Path(tmp) / "tree.dtb"
+            for full, banks in ((None, False), (stock, False), (stock, True)):
+                with self.subTest(full=bool(full), banks=banks):
+                    _, args = board_tree(source, tree, str(uuid4()), full_stock=full,
+                                         firmware_banks=banks, boot_cpu_only=True)
+                    self.assertEqual([x for x in args.split() if x.startswith(("maxcpus=", "nr_cpus="))],
+                                     ["maxcpus=0", "nr_cpus=1"])
+                    self.assertEqual(subprocess.check_output(["fdtget", "-l", tree, "/cpus"]).split(),
+                                     [b"cpu@f00"])
+                    self.assertEqual(cells(tree, "/cpus/cpu@f00", "reg"), (0xf00,))
+                    self.assertNotIn(b"enable-method", subprocess.check_output(
+                        ["fdtget", "-p", tree, "/cpus"]).split())
+                    self.assertNotIn(b"arm-pmu", subprocess.check_output(["fdtget", "-l", tree, "/"]).split())
+            self.assertEqual(cells(source, "/cpus/cpu@f03", "reg"), (0xf03,))
+
     def test_parameter_validation(self):
         def record(data):
             return (struct.pack("<4sI", b"PARM", len(data)) + data +

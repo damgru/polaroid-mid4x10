@@ -1,0 +1,19 @@
+{
+  "tadu": 2,
+  "id": "t-a8f333de-e111-46f2-b358-1e5ffbee4575",
+  "title": "Isolate first RK3126 hardware boot from Rockchip secondary CPU reset writes",
+  "state": "done",
+  "category": "general",
+  "type": "task",
+  "priority": "high",
+  "created": "2026-12-20",
+  "started": "2026-12-20",
+  "assignees": [
+    "agent:codex"
+  ],
+  "closed": "2026-12-20",
+  "result": "Isolate first RK3126 hardware boot from Rockchip secondary CPU reset writes",
+  "evidence": [
+    "Verified compiled ARM maxcpus parser and platform callback with four possible cores at limits 4, 1, 0. Isolated DT and stock SD loader replay reached Android second stage with data, servicemanager and logd. Guest prng_seeder timeout. 210 tests passed, one private H5 log skipped. No physical reboot."
+  ]
+}
