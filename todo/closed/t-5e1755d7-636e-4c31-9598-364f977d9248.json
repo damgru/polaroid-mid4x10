@@ -1,0 +1,19 @@
+{
+  "tadu": 2,
+  "id": "t-5e1755d7-636e-4c31-9598-364f977d9248",
+  "title": "Boot Android SD guest with the relocated U-Boot FDT and Linux call after virtual OP-TEE",
+  "state": "done",
+  "category": "general",
+  "type": "task",
+  "priority": "high",
+  "created": "2026-12-21",
+  "started": "2026-12-21",
+  "assignees": [
+    "agent:codex"
+  ],
+  "closed": "2026-12-21",
+  "result": "Boot Android SD guest with the relocated U-Boot FDT and Linux call after virtual OP-TEE",
+  "evidence": [
+    "One-core reset snapshot continued through Unicorn relocation, DDR record reuse, Android SD arguments, FDT and BLX. Separate QEMU guest verified LR 0x6594eb34, kernel inputs, KeyMint, RNG and SurfaceFlinger. 74 tests passed, 16 skipped. No physical boot."
+  ]
+}

@@ -99,7 +99,9 @@ def command(work, tmp, kernel, ram, args, card=None, *, product_boot=False, touc
     dtb_addr = 0x65600000 if rkram else 0x46000000
     symbols = []
     if loader_regs is not None:
-        if relocated_tree is None or loader_regs != (0, 3066, dtb_addr, 0x60005b34, 0x62000000):
+        if relocated_tree is None or loader_regs not in (
+                (0, 3066, dtb_addr, 0x60005b34, 0x62000000),
+                (0, 3066, dtb_addr, 0x6594eb34, 0x62000000)):
             raise ValueError("unexpected bootrk Linux entry")
         # bootrk overrides the header load address. Its 12 MiB zImage
         # window ends below the nonsecure trampoline at 0x63000000.

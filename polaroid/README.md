@@ -1975,6 +1975,32 @@ reached KeyMint, keystore2, Zygote and SurfaceFlinger. UprobeStats
 reported a BPF load failure for DisruptiveApp.o. This check stops at
 early services and does not verify tracing or boot completion.
 
+For the single-core test use `--relocated-entry` in place of
+`--loader-entry` to run with the relocated U-Boot copy. This adds the
+[reset and relocation test](#checking-stock-u-boot-relocation) before
+the SD argument builder. The harness keeps the Unicorn state at the
+relocated board entry for ROM word 0x33313043. It disables execution
+at the original linked addresses and reuses the actual global data,
+stack ceiling and two-bank descriptor. The simulated storage driver
+fields live in separate scratch memory to preserve the stack pointers.
+
+The host places the verified slot kernel over the DDR record at
+0x62000000 and the ramdisk at 0x65bf0000. The relocated ARM routines
+build the SD arguments, allocate and patch the FDT and issue the Linux
+call. The check compares both payloads byte for byte after that call.
+The regression test also compares the final tree with the linked replay
+and rejects a damaged bank descriptor.
+
+The Android guest starts in a separate QEMU process with the resulting
+tree and registers including LR 0x6594eb34. The original linked mode
+still expects 0x60005b34. Only the single-core virtual monitor supports
+the relocated experiment. It does not execute the full board init loop,
+load sectors through a real controller or preserve the first VM's secure
+state across the simulator boundary. With a 1605632-byte ramdisk,
+the one-core guest passed both breakpoints, the kernel command line
+comparison, virtual RNG and KeyMint checks, and reached Zygote and
+SurfaceFlinger. This run ended before boot completion.
+
 For two CPUs, substitute the separate
 [dual monitor build](kernel/README.md#android-sd-kernel-with-the-op-tee-client-built-in)
 directory for `$RKRAM_WORK` and append `--qemu-dual`. The test uses

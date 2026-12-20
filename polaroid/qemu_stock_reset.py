@@ -90,11 +90,12 @@ def run(work, selector, *, clocks=False, relocate=False):
             cpu = replay(payload, snapshot, stack, stuck=offset)
         print("PASS simulated APLL/CPLL/GPLL lock waits, 300/400/594 MHz settings and initial global data")
         if relocate:
-            from stock_relocation import exercise
+            from stock_relocation import exercise, linux_jump
             exercise(cpu, payload, 0x33313043)
-            exercise(replay(payload, snapshot, stack), payload, 0x33313044)
+            linux_jump(exercise(replay(payload, snapshot, stack), payload, 0x33313044))
             print("PASS two synthetic ROM IDs, split DRAM and 2987 ARM relocations at 0x65949000")
             print("PASS isolated relocated Linux call, LR=0x6594eb34. Hardware callbacks stubbed, kernel not run.")
+            return cpu
         else:
             print("Stopped before SoC identification. No physical clocks or Linux boot tested.")
     else:

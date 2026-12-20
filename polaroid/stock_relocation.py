@@ -77,7 +77,7 @@ def exercise(cpu, payload, rom):
     guard = b"\xa5" * 4
     require(cpu.mem_read(DEST - 4, END + 8) == guard + expected_image(source) + guard,
             "unexpected relocated code, BSS or guard")
-    return linux_jump(cpu)
+    return cpu
 
 
 def linux_jump(cpu):

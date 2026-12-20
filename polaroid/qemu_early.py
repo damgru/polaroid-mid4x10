@@ -885,7 +885,10 @@ def early(build, *, memory=False, full_stock=None, irq=False, timer=False, pid1=
           qemu_sd_guard=False, qemu_monitor_health=None, qemu_low_rate=False, qemu_monitor_usb=False,
           qemu_monitor_desktop=False, qemu_compact_heap=False, qemu_single_queue=False, qemu_media_speed=False,
           boot_cpu_only=False, qemu_storage_trace=False, qemu_wakeup_stats=False, qemu_quad=False,
-          check_seeder=False, loader_entry=False):
+          check_seeder=False, loader_entry=False, relocated_entry=False):
+    require(not relocated_entry or (qemu_monitor and not qemu_dual and not qemu_quad),
+            "relocated entry needs the single-core virtual monitor")
+    loader_entry = loader_entry or relocated_entry
     require(not loader_entry or (loader_fdt and not qemu_sd_guard),
             "loader entry requires --loader-fdt without the SD guard")
     require(not check_seeder or (tablet_system and not qemu_dual and not qemu_sd_guard),
@@ -1103,12 +1106,21 @@ def early(build, *, memory=False, full_stock=None, irq=False, timer=False, pid1=
 
             reservation = None
             jumps = []
+            relocated = None
+            if relocated_entry:
+                from qemu_stock_reset import run as reset_loader
+                relocated_vm = reset_loader(work, loader_fdt, relocate=True)
+                require(relocated_vm is not None, "missing relocated loader")
+                relocated = (relocated_vm, kernel, blob)
             if loader_fdt is not None:
                 r2, base, tree = relocate(loader_code, original, move=move, ramdisk_size=len(blob),
                                           prepare=prepare_tree, memory_mib=mib, stale=stale, parameter=parameter, storage=storage,
                                           excluded=(TRUST_BASE, TRUST_SIZE) if trust_gap else None,
-                                          on_entry=jumps.append if loader_entry else None)
+                                          on_entry=jumps.append if loader_entry else None, relocated=relocated)
                 require(len(jumps) == int(loader_entry), "missing or repeated bootrk entry")
+                if relocated_entry:
+                    require(jumps[0][3] == 0x6594eb34, "expected relocated bootrk return address")
+                    print("PASS Unicorn bootrk preserved host-loaded kernel, initrd and split DRAM before separate QEMU launch")
                 board_sd = loader_args == "android" and not qemu_monitor
                 if board_sd:
                     from check_sd_routing import check_console, check_routing, uses_cd_gpio
@@ -1257,6 +1269,8 @@ if __name__ == "__main__":
                         help="skip platform secondary reset preparation and check the limit before PID 1")
     parser.add_argument("--rockchip-fixups", action="store_true",
                         help="model Rockchip FDT and initrd reservations and check them before CMA")
+    parser.add_argument("--relocated-entry", action="store_true",
+                        help="include --loader-entry using the relocated single-core OP-TEE reset guest")
     parser.add_argument("--loader-entry", action="store_true",
                         help="replay the stock bootrk Linux jump and pass its registers to QEMU")
     parser.add_argument("--loader-fdt", type=Path, help="execute private ARM relocation before --rockchip-fixups")
@@ -1328,7 +1342,8 @@ if __name__ == "__main__":
               synthetic_sd=args.synthetic_sd, tablet_system=args.tablet_system, check_seeder=args.check_seeder_args,
               qemu_vkms=args.qemu_vkms, vkms_seconds=args.vkms_seconds, qemu_dual=args.qemu_dual,
               qemu_rng=args.qemu_rng, stock_slot=args.stock_slot, rockchip_fixups=args.rockchip_fixups,
-              loader_entry=args.loader_entry, loader_fdt=args.loader_fdt, loader_args=args.loader_args, trust_gap=args.trust_gap,
+              loader_entry=args.loader_entry, relocated_entry=args.relocated_entry,
+              loader_fdt=args.loader_fdt, loader_args=args.loader_args, trust_gap=args.trust_gap,
               qemu_monitor=args.qemu_monitor, qemu_radio=args.qemu_radio, qemu_h5=args.qemu_h5,
               qemu_vq0=args.qemu_vq0, qemu_rom=args.qemu_rom, qemu_h5_client=args.qemu_h5_client,
               qemu_monitor_graphics=args.qemu_monitor_graphics,

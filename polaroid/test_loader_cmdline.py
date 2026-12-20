@@ -69,6 +69,33 @@ class ParameterTest(unittest.TestCase):
                 self.assertEqual(b"androidboot.selinux=permissive" in words, stock)
                 self.assertEqual(b"androidboot.hardware=rk30board" in words, stock)
 
+    @unittest.skipUnless(all(os.getenv(k) for k in ("RKRAM_WORK", "SD_SELECTOR", "SD_DTB", "STOCK_PARM")),
+                         "needs virtual monitor, stock files, SD tree and Unicorn")
+    def test_relocated_sd_arguments(self):
+        from check_sd_parm import selection
+        from qemu_stock_reset import run
+        from stock_relocation import BOARD
+        loader = Path(os.environ["SD_SELECTOR"])
+        work = Path(os.environ["RKRAM_WORK"])
+        code = load(loader)
+        tree = Path(os.environ["SD_DTB"]).read_bytes()
+        data = android_record(Path(os.environ["STOCK_PARM"]).read_bytes())
+        line, state = selection(code, data.ljust(128 * 512, b"\0"), stock=False)
+        jumps = []
+        options = dict(prepare=lambda _: tree, parameter=line, storage=state, ramdisk_size=4096,
+                       excluded=(TRUST_BASE, TRUST_SIZE), on_entry=jumps.append)
+        linked = relocate(code, tree, **options)
+        vm = run(work, loader, relocate=True)
+        slot = (vm, b"K" * 8192, b"R" * 4096)
+        self.assertEqual(relocate(code, tree, relocated=slot, **options), linked)
+        self.assertEqual(jumps, [(0, 3066, linked[0], lr, 0x62000000) for lr in (0x60005b34, 0x6594eb34)])
+        self.assertEqual(vm.mem_read(0x62000000, 8192), slot[1])
+        vm = run(work, loader, relocate=True)
+        vm.mem_write(BOARD + 0x50, bytes(8))
+        with self.assertRaisesRegex(ValueError, "DRAM bank handoff"):
+            relocate(code, tree, relocated=(vm, *slot[1:]), **options)
+        self.assertEqual(len(jumps), 2)
+
     @unittest.skipUnless(all(os.getenv(k) for k in ("SD_SELECTOR", "SD_DTB", "STOCK_DTB", "STOCK_PARM")),
                          "requires stock images, SD DTB and Unicorn")
     def test_full_board_sd_handoff(self):

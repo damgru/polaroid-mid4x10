@@ -29,6 +29,12 @@ class RelocationTest(unittest.TestCase):
             with self.assertRaisesRegex(ValueError, "without the SD guard"):
                 early(Path("unused"), loader_entry=True, **options)
 
+    def test_relocated_entry_needs_single_monitor(self):
+        for options in ({}, {"qemu_monitor": ("work", "aosp", "hal"), "qemu_dual": True},
+                        {"qemu_monitor": ("work", "aosp", "hal"), "qemu_quad": True}):
+            with self.assertRaisesRegex(ValueError, "single-core virtual monitor"):
+                early(Path("unused"), relocated_entry=True, **options)
+
     def test_entry_still_requires_monitor_slot(self):
         with self.assertRaisesRegex(ValueError, "Android stock slot"):
             early(Path("unused"), loader_entry=True, loader_fdt=Path("unused"),
