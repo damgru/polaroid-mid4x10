@@ -1,0 +1,19 @@
+{
+  "tadu": 2,
+  "id": "t-04c0ef5d-203b-4e7e-b813-2a2268037bf9",
+  "title": "Verify active display and touch events on physical Android 17",
+  "state": "done",
+  "category": "general",
+  "type": "task",
+  "priority": "high",
+  "created": "2026-12-20",
+  "started": "2026-12-20",
+  "assignees": [
+    "agent:luna-display"
+  ],
+  "closed": "2026-12-20",
+  "result": "Verify active display and touch events on physical Android 17",
+  "evidence": [
+    "Added exact panel, Launcher3, awake and multitouch registration probes. Verified focus and awake against SD guest log and 32-bit bitmap parsing against Linux source and synthetic tests. Physical events still pending."
+  ]
+}

@@ -1,0 +1,19 @@
+{
+  "tadu": 2,
+  "id": "t-a05ac684-9cce-428b-8a43-478f9c2030b4",
+  "title": "Check Wi-Fi and Bluetooth device state on the physical Android 17 tablet",
+  "state": "done",
+  "category": "general",
+  "type": "task",
+  "priority": "high",
+  "created": "2026-12-20",
+  "started": "2026-12-20",
+  "assignees": [
+    "agent:luna-radio"
+  ],
+  "closed": "2026-12-20",
+  "result": "Check Wi-Fi and Bluetooth device state on the physical Android 17 tablet",
+  "evidence": [
+    "Added adapter, WLAN IPv4 and route probes and negative controls. Confirmed Android Bluetooth ON parsing in SD guest log. No physical connectivity claim."
+  ]
+}

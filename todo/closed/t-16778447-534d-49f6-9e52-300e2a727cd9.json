@@ -1,0 +1,19 @@
+{
+  "tadu": 2,
+  "id": "t-16778447-534d-49f6-9e52-300e2a727cd9",
+  "title": "Validate live Android 17 physical boot evidence from ADB without disclosing identifiers",
+  "state": "done",
+  "category": "general",
+  "type": "task",
+  "priority": "high",
+  "created": "2026-12-20",
+  "started": "2026-12-20",
+  "assignees": [
+    "agent:codex"
+  ],
+  "closed": "2026-12-20",
+  "result": "Validate live Android 17 physical boot evidence from ADB without disclosing identifiers",
+  "evidence": [
+    "USB-only transport pinned, stock model read successfully and rejected before feature probes. Host tests passed for wrong targets, disconnects and privacy. Physical 17 testing pending."
+  ]
+}

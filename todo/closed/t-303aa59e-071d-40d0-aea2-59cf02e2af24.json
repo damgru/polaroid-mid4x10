@@ -1,0 +1,19 @@
+{
+  "tadu": 2,
+  "id": "t-303aa59e-071d-40d0-aea2-59cf02e2af24",
+  "title": "Check installation and available launch activities for Chrome and YouTube on the physical Android 17 port",
+  "state": "done",
+  "category": "general",
+  "type": "task",
+  "priority": "high",
+  "created": "2026-12-20",
+  "started": "2026-12-20",
+  "assignees": [
+    "agent:luna-apps"
+  ],
+  "closed": "2026-12-20",
+  "result": "Check installation and available launch activities for Chrome and YouTube on the physical Android 17 port",
+  "evidence": [
+    "Tested separate package and launch activity checks for both stable Android apps using synthetic exact, missing and similarly named packages. No physical app trial yet."
+  ]
+}

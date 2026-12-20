@@ -5,6 +5,36 @@ Bring-up baseline, 2026-12-19. The only demonstrated Android here is stock
 partition offsets are unsafe assumptions for this board. Keep all private
 inputs and generated images outside this checkout.
 
+## Physical acceptance
+
+Run the host tests from the repository root. Once Android 17 has booted
+on the tablet, connect just that tablet over authorized USB debugging.
+The second command is read-only and does not change settings or launch apps.
+
+```sh
+python3 -B -m unittest discover -s polaroid -p 'test_accept*.py'
+python3 -B polaroid/accept_device.py --adb adb
+```
+
+The check pins one USB transport ID and prints only named results. Exit 2
+means no unique authorized target or a missing model, product, ABI,
+release, SDK or boot match. The stock tablet stopped at the model check.
+Exit 1 means at least one observation was unavailable or failed. Check
+permissions before interpreting absent data as a driver failure. Exit 0
+covers the current snapshot only. Product properties are not attestation.
+A boot flag alone cannot establish that the launcher works after a cold
+start. Keep recordings, device output and user data outside this repository.
+
+| Area | Automated evidence | Required physical trial |
+| --- | --- | --- |
+| Startup | Product, ARMv7, Android 17 API 37, boot flag, enforcing SELinux, ADB authentication | Power off fully, unplug the host, start from the power key and reach a responsive launcher. Repeat after data persistence tests. |
+| Display and input | Native size, awake display, focused Launcher3, one Silead event device with slots and both MT axes | Check all four corners, two simultaneous contacts, lift and tracking, buttons, rotation and wake. |
+| Network | Wi-Fi enabled, global-scope IPv4 and default route on wlan0, Bluetooth adapter ON | Reconnect after sleep, browse HTTPS, pair and play Bluetooth audio while Wi-Fi carries traffic. |
+| Apps and graphics | Exact Chrome and YouTube package names and launcher resolution for user 0 | Verify current releases, open real pages, play and seek streaming video with synchronized sound, record actual GPU and decoder paths. |
+| Audio and cameras | Separate HAL and guest tests only | Switch speaker and headphones, record and replay microphone audio, capture and reopen front and rear photos. |
+| Storage and USB | Separate SD guard and storage session tests | After recovery is proven, verify checksums after reboot for disposable files on internal and removable storage, then transfer a file by USB. |
+| Power and reliability | Separate battery simulation only | Check charging and discharge telemetry, repeated sleep and wake, and sustained mixed usage under 1 GiB without crashes, I/O errors or service restarts. |
+
 ## Reproduce the baseline
 
 Use Python 3 and device-tree-compiler (dtc and fdtget) on Linux. From the
