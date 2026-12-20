@@ -355,6 +355,15 @@ def verify_desktop(log):
             "missing top-resumed launcher")
     check_windows(dump[1], ui, launcher, token, task)
 
+    # Only warm and cold transitions emit this metric. A hot resume may
+    # have a perfectly valid desktop without a first-draw observation.
+    if len(activities) == 1:
+        draws = list(re.finditer(rb"^I/wm_activity_launch_time" + child + rb"\[0," + token
+                                 + b"," + re.escape(SHORT) + rb",(\d+)\]\r*$", log[:dump.start()], re.M))
+        if len(draws) == 1 and draws[0].start() > activities[0].end():
+            return int(draws[0][1])
+    return None
+
 
 def verify_preopt(log):
     from check_preopt import audit
@@ -466,7 +475,11 @@ def main():
             print("PASS: user 0 BOOT_COMPLETED, Launcher3 bound, screen enabled at",
                   verify_boot_completed(normal, secure), "ms since boot")
             if args.desktop:
-                verify_desktop(normal)
+                delay = verify_desktop(normal)
+                if delay is not None:
+                    print("Launcher3 windowsDrawnDelayMs:", delay)
+                else:
+                    print("Launcher3 window draw latency unavailable")
                 print("PASS: focused Launcher3 and drawn status bar from the original processes")
         elif args.first_user:
             verify_first_user(normal, secure)

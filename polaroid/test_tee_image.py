@@ -87,7 +87,14 @@ class ProductTest(unittest.TestCase):
                   b"I/UserController(  680): Finished processing BOOT_COMPLETED for u0\n")
         dump = b"MID4X10-window-start\n" + filtered + b"MID4X10-window-end\n"
         log = events + dump
-        verify_desktop(log.replace(b"\n", b"\r\n"))
+        self.assertIsNone(verify_desktop(log.replace(b"\n", b"\r\n")))
+        draw = b"I/wm_activity_launch_time(  680): [0,143,com.android.launcher3/.uioverrides.QuickstepLauncher,1305]\n"
+        self.assertEqual(verify_desktop((events + draw + dump).replace(b"\n", b"\r\n")), 1305)
+        for missing in (events + draw * 2 + dump, draw + log, log + draw,
+                        events + draw.replace(b"680", b"681") + dump,
+                        events + draw.replace(b"143", b"144") + dump,
+                        events + draw.replace(b"launcher3", b"settings") + dump):
+            self.assertIsNone(verify_desktop(missing))
         for bad in (dump + events, events, log + b"I/am_proc_died(  680): [0,701,com.android.systemui,0,0]\n",
                     log.replace(b"(  703)", b"(  704)"), log.replace(b"[0,143,3,", b"[0,143,7,"),
                     log.replace(b"mDrawState=HAS_DRAWN", b"mDrawState=DRAW_PENDING", 1),

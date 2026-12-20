@@ -61,7 +61,8 @@ def boot(tmp, bios, kernel, ram, bootargs, *, card=None, timeout=45, rng=False, 
                         b"keystore2:I odsign:I boot_progress_system_run:I Zygote:I SystemServer:I AndroidRuntime:E "
                     )
                     if desktop:
-                        command += b"am_proc_start:I wm_restart_activity:I wm_on_top_resumed_gained_called:I "
+                        command += (b"am_proc_start:I wm_restart_activity:I "
+                                    b"wm_on_top_resumed_gained_called:I wm_activity_launch_time:I ")
                     vm.stdin.write(command + (b"'*:S' &\n" if desktop else b"'*:S'\n"))
                     vm.stdin.flush()
                     requested = True

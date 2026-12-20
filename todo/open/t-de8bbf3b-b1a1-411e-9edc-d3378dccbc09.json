@@ -1,0 +1,14 @@
+{
+  "tadu": 2,
+  "id": "t-de8bbf3b-b1a1-411e-9edc-d3378dccbc09",
+  "title": "Measure Android 17 Launcher3 first activity window draw latency for OP-TEE VM",
+  "state": "in_progress",
+  "category": "general",
+  "type": "task",
+  "priority": "high",
+  "created": "2026-12-20",
+  "started": "2026-12-20",
+  "assignees": [
+    "agent:codex"
+  ]
+}

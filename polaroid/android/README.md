@@ -5228,3 +5228,13 @@ requires the original Launcher3 and SystemUI processes, the top-resumed
 home activity and matching drawn windows for home and the status bar.
 This option implies `--boot-completed`. A timeout or incomplete window
 dump leaves desktop readiness unconfirmed. No ADB connection is used.
+
+The desktop check also listens for wm_activity_launch_time in the events
+buffer. Android 17 ActivityMetricsLogger.logAppDisplayed writes
+windowsDrawnDelayMs for warm and cold transitions. The event alone cannot
+distinguish them. Report the duration only for one unambiguous Launcher3
+activity start, with the same system_server PID, user, activity token
+and component as the checked window. A hot resume may have no event.
+Never substitute a FallbackHome duration, the screen enable timestamp
+or a time measured on the host. Missing timing leaves the separate
+visibility and process checks in force.
