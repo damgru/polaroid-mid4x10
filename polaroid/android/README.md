@@ -961,6 +961,42 @@ and switched off the screen despite the longer system setting. Compare
 mCurrentFocus and mFocusedApp in the same dump before starting another
 activity. Neither the wake response nor the widget alone proves focus.
 
+### Intermittent SystemUI startup failure under emulation
+
+In one fresh VM, CustomizationProvider failed while Dagger was obtaining
+the WMShell main Choreographer. SystemUI crashed and restarted. The
+replacement process completed StartServices in 238.975 s. Count this as
+a failed clean boot even when later Wi-Fi tests pass.
+
+The AOSP 17 provider uses ShellExecutor.executeBlocking. The default
+implementation ignores a false result from CountDownLatch.await after
+two seconds and can return before the worker sets the Choreographer.
+A host test reproduced a null return on a stalled queue. The original
+guest failure is consistent with that race. Its exact queue delay is unknown.
+
+Test before applying, from this repo, using a dedicated VM source tree.
+Keep the tablet checkout unchanged. The test compiles AOSP ShellExecutor
+and both versions of the provider method with a simulated executor
+and Choreographer. It takes about 35 seconds.
+
+```sh
+(
+    set -e
+    patch="$PWD/polaroid/android/wmshell/wmshell-vm.patch"
+    python3 -B polaroid/android/wmshell/check_wmshell.py "$AOSP"
+    cd "$AOSP/frameworks/base"
+    echo "6cd0aaa2f997c8642efbdce5aaf1bdc214e8ff3e225e0dfd7655ec165090a979  libs/WindowManager/Shell/src/com/android/wm/shell/dagger/WMShellConcurrencyModule.java" | sha256sum -c -
+    git apply --unidiff-zero --check "$patch"
+    git apply --unidiff-zero "$patch"
+)
+```
+
+Only this provider waits up to 30 s on a single FutureTask. It propagates
+worker failures, restores interruption and cancels pending work on timeout.
+Same-thread execution and a 2.5 s delay both passed. The timeout test
+failed explicitly at 30 s as intended. Rebuild the VM image and matching
+precompiled packages before checking for one uninterrupted SystemUI start.
+
 For Android 17 minigbm the original Mapper5 getReservedRegion collected
 the address and size but returned success without assigning the outputs.
 The two-line mapper patch above fixes both assignments. Retest after

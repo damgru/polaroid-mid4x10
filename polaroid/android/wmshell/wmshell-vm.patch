@@ -1,0 +1,27 @@
+--- a/libs/WindowManager/Shell/src/com/android/wm/shell/dagger/WMShellConcurrencyModule.java
++++ b/libs/WindowManager/Shell/src/com/android/wm/shell/dagger/WMShellConcurrencyModule.java
+@@ -47,0 +48 @@
++import java.util.concurrent.ExecutionException;
+@@ -48,0 +50,3 @@
++import java.util.concurrent.FutureTask;
++import java.util.concurrent.TimeUnit;
++import java.util.concurrent.TimeoutException;
+@@ -163,0 +168,3 @@
++        // VM only. ShellExecutor.executeBlocking silently returns on timeout.
++        final FutureTask<Choreographer> task = new FutureTask<>(Choreographer::getInstance);
++        executor.execute(task);
+@@ -165,3 +172,4 @@
+-            final Choreographer[] choreographer = new Choreographer[1];
+-            executor.executeBlocking(() -> choreographer[0] = Choreographer.getInstance());
+-            return choreographer[0];
++            return task.get(30, TimeUnit.SECONDS);
++        } catch (TimeoutException e) {
++            task.cancel(false);
++            throw new IllegalStateException("Shell main Choreographer timed out after 30 s", e);
+@@ -169 +177,5 @@
+-            throw new RuntimeException("Failed to obtain main Choreographer.", e);
++            task.cancel(false);
++            Thread.currentThread().interrupt();
++            throw new IllegalStateException("Interrupted waiting for shell main Choreographer", e);
++        } catch (ExecutionException e) {
++            throw new IllegalStateException("Failed to obtain shell main Choreographer", e.getCause());

@@ -1,0 +1,103 @@
+import com.android.wm.shell.common.ShellExecutor;
+import java.util.concurrent.TimeUnit;
+import java.util.concurrent.TimeoutException;
+
+class Exercise {
+    static final class Queue implements ShellExecutor {
+        Runnable pending;
+        int calls;
+        Thread worker;
+        Mode mode;
+        enum Mode { SAME, HOLD, DELAYED }
+        Queue(Mode value) { mode = value; }
+        public void execute(Runnable r) {
+            assert ++calls == 1;
+            if (mode == Mode.SAME) {
+                r.run();
+            } else if (mode == Mode.HOLD) {
+                pending = r;
+            } else {
+                worker = new Thread(() -> {
+                    try {
+                        Thread.sleep(2500);
+                    } catch (InterruptedException e) {
+                        throw new AssertionError(e);
+                    }
+                    r.run();
+                });
+                worker.start();
+            }
+        }
+        public void executeDelayed(Runnable r, long delay) { throw new AssertionError(); }
+        public void removeCallbacks(Runnable r) { throw new AssertionError(); }
+        public boolean hasCallback(Runnable r) { throw new AssertionError(); }
+    }
+
+    public static void main(String[] args) throws Exception {
+        Queue stuck = new Queue(Queue.Mode.HOLD);
+        long start = System.nanoTime();
+        assert Before.provideShellMainChoreographer(stuck) == null;
+        assert stuck.calls == 1 && elapsed(start) >= 2000;
+        System.out.println("Baseline returned null on a stalled queue after " + elapsed(start) + " ms");
+
+        Queue local = new Queue(Queue.Mode.SAME);
+        assert After.provideShellMainChoreographer(local).owner == Thread.currentThread();
+        Queue delayed = new Queue(Queue.Mode.DELAYED);
+        Choreographer frame = After.provideShellMainChoreographer(delayed);
+        delayed.worker.join();
+        assert delayed.calls == 1 && frame.owner == delayed.worker;
+        System.out.println("Same-thread and 2500 ms delayed execution returned the owner's instance");
+
+        Choreographer.failure = new IllegalArgumentException();
+        try {
+            After.provideShellMainChoreographer(new Queue(Queue.Mode.SAME));
+            throw new AssertionError();
+        } catch (IllegalStateException e) {
+            assert e.getCause() == Choreographer.failure;
+        } finally {
+            Choreographer.failure = null;
+        }
+        Queue interrupted = new Queue(Queue.Mode.HOLD);
+        Thread.currentThread().interrupt();
+        try {
+            After.provideShellMainChoreographer(interrupted);
+            throw new AssertionError();
+        } catch (IllegalStateException e) {
+            assert e.getCause() instanceof InterruptedException && Thread.interrupted();
+        }
+        int count = Choreographer.calls;
+        interrupted.pending.run();
+        assert Choreographer.calls == count && interrupted.calls == 1;
+        System.out.println("Execution error propagated, interrupt restored, pending task cancelled");
+
+        Queue timeout = new Queue(Queue.Mode.HOLD);
+        start = System.nanoTime();
+        try {
+            After.provideShellMainChoreographer(timeout);
+            throw new AssertionError();
+        } catch (IllegalStateException e) {
+            assert e.getCause() instanceof TimeoutException && e.getMessage().contains("30 s");
+            assert elapsed(start) >= 30000;
+            System.out.println(e.getMessage() + " (" + elapsed(start) + " ms)");
+        }
+        timeout.pending.run();
+        assert timeout.calls == 1 && Choreographer.calls == count;
+    }
+
+    static long elapsed(long start) {
+        return TimeUnit.NANOSECONDS.toMillis(System.nanoTime() - start);
+    }
+}
+
+@interface ShellMainThread {}
+
+class Choreographer {
+    final Thread owner = Thread.currentThread();
+    static RuntimeException failure;
+    static int calls;
+    static Choreographer getInstance() {
+        calls++;
+        if (failure != null) throw failure;
+        return new Choreographer();
+    }
+}
