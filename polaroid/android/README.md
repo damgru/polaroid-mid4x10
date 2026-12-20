@@ -1443,6 +1443,23 @@ loaded module separately. Kernel messages are rate limited, so counts
 are lower bounds. Do not equate this one-second result with sustained
 hardware playback.
 
+A later private VM used the guarded frame-size check in the HAL,
+the instrumented loopback module and two overrides in vendor build.prop.
+
+```properties
+ro.hardware.audio.tinyalsa.period_size_multiplier=8
+ro.hardware.audio.tinyalsa.period_count=32
+```
+
+With a 4096-frame stream buffer, profile_fill_builtin_device_info
+requests 32 periods of 1024 frames. The full ring represents about
+743 ms of audio at 44100 Hz. This is capacity, not a latency measurement.
+The retry of this VM reached the test and passed both --indexed and
+--reject-xruns with 100 distinct markers, 99 consecutive tone windows
+and no logged XRUNs. A first boot stalled before the test. Scheduling
+and builds differed. Repeat with smaller rings and longer playback
+before selecting a latency target. Neither product enables these overrides.
+
 The product selects the vendor APEX com.android.hardware.audio and the
 AOSP effects configuration. The core AIDL v4 manifest advertises default,
 r_submix and bluetooth. Android 17 converts the XML primary module to
@@ -1558,6 +1575,13 @@ In one run the shell observer had timed out before the lease arrived.
 Only the other passed the combined check. It used a 2412 MHz station
 frequency list and had an earlier SystemUI restart. Do not infer a
 clean boot or a causal role for the channel restriction.
+
+Build the [guarded hwsim fixture](../ram/wifi_guest/README.md) outside
+the checkout for new runs. Three independent builds produced identical
+staging files. An isolated ARM test confirmed refusal without the
+marker or both radios and a successful DHCP exchange with them. The
+full Android runs above used the earlier private test harness. Validate
+the additional guards again inside an enforcing Android VM.
 
 The following checker consumes private evidence from the isolated
 two-radio test. The standard image alone does not include this AP.

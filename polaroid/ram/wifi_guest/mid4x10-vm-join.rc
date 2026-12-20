@@ -1,0 +1,17 @@
+# The existing VM check enables Wi-Fi. Leave the client on Android's AIDL service.
+service mid4x10-vm-join /system/bin/sh /system/etc/mid4x10-vm-join.sh
+    user shell
+    group shell
+    seclabel u:r:shell:s0
+    disabled
+    oneshot
+    timeout_period 1200
+
+on property:sys.boot_completed=1 && property:init.svc.mid4x10-vm-ap=running
+    start mid4x10-vm-join
+
+on property:init.svc.wpa_supplicant=running
+    start mid4x10-vm-ap
+
+on property:init.svc.mid4x10-vm-ap=running
+    start mid4x10-vm-lease

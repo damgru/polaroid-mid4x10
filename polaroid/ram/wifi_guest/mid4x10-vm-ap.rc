@@ -1,0 +1,7 @@
+# Isolated QEMU on a fresh /data with exactly two hwsim radios. No hardware.
+service mid4x10-vm-ap /vendor/bin/hw/mid4x10-vm-ap -Dnl80211 -i wlan1 -c /vendor/etc/wifi/mid4x10-vm-ap.conf
+    user wifi
+    group wifi net_raw net_admin
+    capabilities NET_ADMIN NET_RAW
+    disabled
+    oneshot

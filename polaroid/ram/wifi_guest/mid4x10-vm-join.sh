@@ -1,0 +1,57 @@
+#!/system/bin/sh
+# QEMU only. No raw identifiers or network lists are written to logcat.
+umask 077
+export PATH=/system/bin
+[ "$(id -u)" = 2000 ] && [ "$(id -Z)" = u:r:shell:s0 ] || exit 10
+[ "$(getprop sys.boot_completed)" = 1 ] || exit 11
+# Require both hwsim interfaces and the explicit disposable VM marker.
+isolated() {
+    set -- /sys/class/ieee80211/phy*
+    [ "$#" = 2 ] || return 1
+    [ "$(cat /vendor/etc/wifi/mid4x10-vm-hwsim && printf .)" = "$(printf 'mid4x10-disposable-hwsim-v1\n.')" ] &&
+        [ -d /sys/devices/virtual/mac80211_hwsim/hwsim0/net/wlan0 ] &&
+        [ -d /sys/devices/virtual/mac80211_hwsim/hwsim1/net/wlan1 ]
+}
+isolated || exit 16
+dir=/data/local/tmp/mid4x10-vm-join
+mkdir "$dir" && cd "$dir" || exit 12
+i=0
+while [ "$i" -lt 6 ]; do
+    i=$((i + 1))
+    sleep 15
+    associated=0
+    status=$(timeout -k 5 45 cmd wifi status 2>&1) || continue
+    printf '%s\n' "$status" | grep -qx 'Wifi is enabled' || continue
+    if printf '%s\n' "$status" | grep -qx 'Wifi is connected to "midlab"'; then
+        associated=1
+        # Supplicant completion precedes IP provisioning. Record only the test address match.
+        if printf '%s\n' "$status" | grep -Eq '^WifiInfo: SSID: "midlab", .* IP: /?192[.]0[.]2[.]2,'; then
+            echo associated >state
+            echo assigned >ipv4
+            exit 0
+        fi
+        continue
+    fi
+    printf '%s\n' "$status" | grep -qx 'Wifi is not connected' || continue
+    if [ ! -e request ]; then
+        isolated || exit 16
+        timeout -k 5 45 cmd wifi start-scan >/dev/null 2>&1
+        sleep 8
+        isolated || exit 16
+        response=$(timeout -k 5 60 cmd wifi connect-network midlab open -r none 2>&1)
+        rc=$?
+        printf '%s\n' "$rc" >request
+        [ "$rc" = 0 ] || exit 13
+        if printf '%s\n' "$response" | grep -q '^Connection failed'; then
+            echo rejected >state
+            exit 14
+        fi
+        echo requested >state
+    fi
+done
+if [ "$associated" = 1 ]; then
+    echo associated >state
+    exit 0
+fi
+echo unconfirmed >state
+exit 15

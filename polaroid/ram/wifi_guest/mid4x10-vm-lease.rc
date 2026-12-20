@@ -1,0 +1,7 @@
+# Test lease for the two synthetic mac80211_hwsim radios only.
+service mid4x10-vm-lease /vendor/bin/hw/mid4x10-vm-lease
+    user wifi
+    group wifi net_raw
+    capabilities NET_RAW
+    disabled
+    oneshot
