@@ -1079,6 +1079,19 @@ actual event order and swap size in the logs. Keep LMKD active and never
 use eMMC for the test. The larger swap limit changes the maximum logical
 capacity of compressed RAM. It does not add physical memory.
 
+To compare those runs, collect the console and chronological UID logcat
+through the return to home.
+
+```sh
+python3 -B polaroid/check_webview_memory.py "$console" "$older_logcat" "$logcat"
+```
+
+This separate diagnostic rejects a premature probe, additional swap
+devices, a replaced launcher, missing pixel evidence and a missing
+return to top state. On the original failure it matched the LMKD victim
+and ActivityManager death to the original Launcher3 PID. A return to top
+state alone does not establish a visible window.
+
 ### Launcher3 crash after taskbar teardown
 
 In a standalone WebView trial, Launcher3 removed the taskbar when the
