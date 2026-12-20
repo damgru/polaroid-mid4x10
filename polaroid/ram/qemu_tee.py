@@ -10,7 +10,7 @@ from bionic_smoke import bootstrap_files
 from build import build
 
 
-def initrd(aosp, product, tmp, wire=False, info=False):
+def initrd(aosp, product, tmp, wire=False, info=False, params=False):
     bootstrap_files(product, tmp)
     libc = aosp / "bionic/libc"
     clang = aosp / "prebuilts/clang/host/linux-x86/clang-r584948/bin/clang"
@@ -21,6 +21,7 @@ def initrd(aosp, product, tmp, wire=False, info=False):
                     "-isystem", libc / "kernel/android/uapi", Path(__file__).with_name("tee_probe.c"),
                     *(["-DWIRE_TEST", Path(__file__).with_name("tee_wire_client.c")] if wire or info else []),
                     *(["-DINFO_TEST"] if info else []),
+                    *(["-DPARAMS_TEST"] if params else []),
                     tmp / "libc.so", "-o", tmp / "probe"], check=True)
     extra = [(d, 0o40755, b"") for d in ("system", "system/bin", "system/lib", "linkerconfig")]
     extra.append(("linkerconfig/ld.config.txt", 0o100644,
@@ -51,7 +52,8 @@ def verify(secure, normal):
 
 def run(args, tmp):
     ram = tmp / "ram.gz"
-    ram.write_bytes(initrd(args.aosp, args.product, tmp, args.wire, args.info))
+    info = args.info or args.params
+    ram.write_bytes(initrd(args.aosp, args.product, tmp, args.wire, info, args.params))
     tree = tmp / "virt.dtb"
     secure = tmp / "secure.log"
     machine = "virt,secure=on,highmem=off"
@@ -84,11 +86,15 @@ def run(args, tmp):
                 vm.kill()
         log = console.read_bytes()
     verify(secure.read_bytes(), log)
-    if args.info:
+    if args.params:
+        if b"ARM32 KeyMintTa parameters verified across sessions" not in log:
+            raise ValueError("missing parameter check")
+        print("KeyMintTa shared secret parameters passed across two sessions")
+    if info:
         if b"ARM32 KeyMintTa SOFTWARE information verified" not in log:
             raise ValueError("missing software diagnostic response")
         print("KeyMintTa SOFTWARE hardware info and command restrictions passed")
-    if args.wire or args.info:
+    if args.wire or info:
         if b"ARM32 kmr-wire: four shared memory cases verified" not in log:
             raise ValueError("missing ARM32 wire results")
         print("ARM32 kmr-wire request, unavailable response and buffer checks passed")
@@ -99,6 +105,7 @@ if __name__ == "__main__":
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--wire", action="store_true", help="require the optional Rust diagnostic TA")
     parser.add_argument("--info", action="store_true", help="also run Android KeyMintTa hardware info in OP-TEE")
+    parser.add_argument("--params", action="store_true", help="also check OP-TEE random bytes and session state")
     for name in ("aosp", "product", "kernel", "bios"):
         parser.add_argument(name, type=Path)
     with tempfile.TemporaryDirectory() as directory:

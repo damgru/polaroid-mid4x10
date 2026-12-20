@@ -67,3 +67,14 @@ class TeeSessionTest(unittest.TestCase):
                                 capture_output=True, timeout=70)
         self.assertEqual(result.returncode, 0, result.stderr[-400:])
         self.assertIn(b"KeyMintTa SOFTWARE hardware info and command restrictions passed", result.stdout)
+
+    @unittest.skipUnless(os.getenv("TEE_PARAMS_BIOS"), "requires firmware with the OP-TEE random provider")
+    def test_keymint_parameters(self):
+        import sys
+        script = Path(__file__).with_name("ram") / "qemu_tee.py"
+        result = subprocess.run([sys.executable, "-B", script, os.environ["TEE_AOSP"],
+                                 os.environ["TEE_PRODUCT"], os.environ["TEE_VIRT_KERNEL"],
+                                 os.environ["TEE_PARAMS_BIOS"], "--params"],
+                                capture_output=True, timeout=70)
+        self.assertEqual(result.returncode, 0, result.stderr[-400:])
+        self.assertIn(b"shared secret parameters passed across two sessions", result.stdout)

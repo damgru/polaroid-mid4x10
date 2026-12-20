@@ -3,7 +3,9 @@
 
 extern size_t wire_probe(const uint8_t *input, uint8_t *output);
 
-extern size_t hardware_info(const uint8_t *input, uint8_t *output);
+extern void *session_new(void);
+extern void session_drop(void *ctx);
+extern size_t dispatch(void *ctx, const uint8_t *input, size_t length, uint8_t *output);
 
 TEE_Result TA_CreateEntryPoint(void)
 {
@@ -15,26 +17,29 @@ void TA_DestroyEntryPoint(void) {}
 TEE_Result TA_OpenSessionEntryPoint(uint32_t types, TEE_Param params[4], void **ctx)
 {
     (void)params;
-    *ctx = NULL;
-    return types == 0 ? TEE_SUCCESS : TEE_ERROR_BAD_PARAMETERS;
+    if (types)
+        return TEE_ERROR_BAD_PARAMETERS;
+    *ctx = session_new();
+    return *ctx ? TEE_SUCCESS : TEE_ERROR_OUT_OF_MEMORY;
 }
 
 void TA_CloseSessionEntryPoint(void *ctx)
 {
-    (void)ctx;
+    session_drop(ctx);
 }
 
 TEE_Result TA_InvokeCommandEntryPoint(void *ctx, uint32_t cmd, uint32_t types, TEE_Param params[4])
 {
-    (void)ctx;
-    uint8_t input[3], output[64];
+    uint8_t input[4], output[64];
     if (cmd > 1 || types != TEE_PARAM_TYPES(TEE_PARAM_TYPE_MEMREF_INPUT, TEE_PARAM_TYPE_MEMREF_OUTPUT,
-                                        TEE_PARAM_TYPE_NONE, TEE_PARAM_TYPE_NONE) ||
-        params[0].memref.size != sizeof(input) || !params[0].memref.buffer)
+                                        TEE_PARAM_TYPE_NONE, TEE_PARAM_TYPE_NONE))
+        return TEE_ERROR_BAD_PARAMETERS;
+    size_t length = params[0].memref.size;
+    if ((length != 3 && !(cmd == 1 && length == 4)) || !params[0].memref.buffer)
         return TEE_ERROR_BAD_PARAMETERS;
 
-    TEE_MemMove(input, params[0].memref.buffer, sizeof(input));
-    size_t size = cmd ? hardware_info(input, output) : wire_probe(input, output);
+    TEE_MemMove(input, params[0].memref.buffer, length);
+    size_t size = cmd ? dispatch(ctx, input, length, output) : wire_probe(input, output);
     if (!size || size > sizeof(output))
         return TEE_ERROR_BAD_PARAMETERS;
     if (params[1].memref.size < size) {

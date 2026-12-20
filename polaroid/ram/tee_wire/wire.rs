@@ -11,6 +11,7 @@ use kmr_wire::{
 extern "C" {
     fn memalign(align: usize, size: usize) -> *mut u8;
     fn free(ptr: *mut u8);
+    fn TEE_GenerateRandom(dest: *mut u8, len: usize);
     fn TEE_Panic(code: u32) -> !;
 }
 
@@ -71,12 +72,13 @@ use kmr_wire::keymint::SecurityLevel;
 // This diagnostic must never service key operations. Fail closed if a new
 // code path starts depending on an unavailable provider.
 struct Unavailable;
-impl crypto::Rng for Unavailable {
+struct TeeRandom;
+impl crypto::Rng for TeeRandom {
     fn add_entropy(&mut self, _: &[u8]) {
         panic!()
     }
-    fn fill_bytes(&mut self, _: &mut [u8]) {
-        panic!()
+    fn fill_bytes(&mut self, dest: &mut [u8]) {
+        unsafe { TEE_GenerateRandom(dest.as_mut_ptr(), dest.len()) }
     }
 }
 impl crypto::ConstTimeEq for Unavailable {
@@ -105,7 +107,7 @@ fn diagnostic_ta() -> KeyMintTa {
         supported_num_of_keys_in_csr: 0,
     });
     let imp = crypto::Implementation {
-        rng: Box::new(Unavailable),
+        rng: Box::new(TeeRandom),
         clock: None,
         compare: Box::new(Unavailable),
         aes: Box::new(crypto::NoOpAes),
@@ -132,14 +134,33 @@ fn diagnostic_ta() -> KeyMintTa {
     KeyMintTa::new(hw, rpc, imp, dev)
 }
 
-// The C entry point owns a 3-byte input copy and a 64-byte output buffer.
+// OP-TEE owns this opaque handle for exactly one diagnostic session.
 #[no_mangle]
-pub unsafe extern "C" fn hardware_info(input: *const u8, output: *mut u8) -> usize {
-    let request = core::slice::from_raw_parts(input, 3);
-    if request != [0x82, 0x11, 0x80] {
+pub extern "C" fn session_new() -> *mut KeyMintTa {
+    Box::into_raw(Box::new(diagnostic_ta()))
+}
+
+#[no_mangle]
+pub unsafe extern "C" fn session_drop(ctx: *mut KeyMintTa) {
+    if !ctx.is_null() {
+        drop(Box::from_raw(ctx));
+    }
+}
+
+// The C entry point owns a bounded input copy and a 64-byte output buffer.
+#[no_mangle]
+pub unsafe extern "C" fn dispatch(
+    ctx: *mut KeyMintTa,
+    input: *const u8,
+    len: usize,
+    output: *mut u8,
+) -> usize {
+    let request = core::slice::from_raw_parts(input, len);
+    // Only DeviceGetHardwareInfo and GetSharedSecretParameters with empty arguments.
+    if ctx.is_null() || !matches!(request, [0x82, 0x11, 0x80] | [0x82, 0x18, 0x51, 0x80]) {
         return 0;
     }
-    let data = diagnostic_ta().process(request);
+    let data = (*ctx).process(request);
     let Ok(frames) = kmr_ta::split_rsp(&data, 64) else {
         return 0;
     };

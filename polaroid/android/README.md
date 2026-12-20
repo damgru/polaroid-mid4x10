@@ -3740,7 +3740,7 @@ Review that warning before extending the interface.
 
 With a new build of the optional firmware, add `--info` to the QEMU
 command or set `TEE_INFO_BIOS="$TEE_WIRE_BIOS"` in the test environment.
-Command 1 accepts only the three canonical bytes for DeviceGetHardwareInfo.
+Command 1 accepts a restricted set of canonical, empty-argument requests.
 It invokes Android 17 KeyMintTa::process and returns a single frame.
 The client checks all 30 bytes including software level, version zero,
 diagnostic name and author, and required timestamp token. It checks a
@@ -3748,6 +3748,29 @@ diagnostic name and author, and required timestamp token. It checks a
 GenerateKey opcode. The original `--wire` mode still works with the
 earlier firmware. The diagnostic uses AOSP porting placeholders for
 unavailable providers and cannot process keys.
+
+With the session-aware firmware, use `--params` to include the checks
+above plus GetSharedSecretParameters, the second allowed command 1
+request. The updated guest supports the earlier `--info` and `--wire`
+modes. To test all three modes with the same current firmware use
+
+```sh
+export TEE_INFO_BIOS="$TEE_WIRE_BIOS" TEE_PARAMS_BIOS="$TEE_WIRE_BIOS"
+python3 -B -m unittest discover -s polaroid -p test_tee_version.py -v
+```
+
+The diagnostic keeps a separate KeyMintTa object for each OP-TEE
+session and uses TEE_GenerateRandom for the nonce. In each of two
+sessions a 43-byte buffer was rejected without changes and the exact
+44-byte and larger 64-byte buffers returned identical frames with an
+empty seed and a nonzero 32-byte nonce. A fresh diagnostic session
+returned a different nonce. Values were compared in guest memory only.
+The old info-only firmware failed the new check as expected.
+
+This tests the lifetime of the diagnostic instance. A real service
+needs a boot-scoped agreement across clients and reconnects. Neither
+ComputeSharedSecret nor key generation is exposed. These results do
+not establish entropy quality, key agreement or persistent storage.
 
 The physical product has no confirmed secure-world KeyMint implementation.
 In a disposable copy with the board fstab and manifest, init mounted the
