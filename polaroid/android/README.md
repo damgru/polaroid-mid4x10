@@ -2269,6 +2269,22 @@ The old integrated image failed this check. The guest with the capability
 enabled passed through sys.boot_completed=1. Absence of a denial cannot
 prove that any sensor samples were delivered.
 
+For the full Android QEMU test, add `--sensor-source` to image_boot.py
+with the input test module and rk3126-midb147pce51-sd.dtb in the kernel
+build directory. This uses the same simulated ADC ladder and fixed
+accelerometer pose 5 as the isolated stream test. No module is added by
+default. The runner checks for a single load with the requested parameters
+before init switches root. This check passed on the 1 GiB guest and
+rejected the console from the earlier guest without the source.
+
+The physical IIO sysfs path does not match the simulated one. In the
+private VM build only, map the IIO path prefix from
+/devices/platform/2005a000.i2c/i2c-2/2-003d to /devices/i2c-0/0-003d in
+both genfs contexts and ueventd rules. Rebuild the policy and matching
+digests. Verify that only the expected path changes in the decoded policy
+and that no permissions were added. The module check alone does not
+verify the HAL, SensorManager callbacks or screen rotation.
+
 The provisional transform is (-Y, -X, -Z) from the vendor DTB's layout 6
 and the [Rockchip 3.10 layout table](https://github.com/rockchip-linux/kernel/blob/release-3.10/drivers/input/sensors/sensor-dev.c).
 The tablet's exact driver and mechanical orientation still need checking.

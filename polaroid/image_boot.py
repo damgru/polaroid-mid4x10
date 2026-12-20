@@ -110,6 +110,19 @@ def save_data(guest, destination, offset, size):
         copy_sparse(source, output, size)
 
 
+def check_sensor_source(log, modules):
+    options = dict((name, data) for name, _, data in modules)["lib/modules/modules.options"]
+    prefix = b"options mid4x10_input_test "
+    params = [line[len(prefix):] for line in options.splitlines() if line.startswith(prefix)]
+    require(len(params) == 1 and params[0].endswith(b" pose=5"), "missing fixed virtual pose")
+    path = b"/lib/modules/mid4x10_input_test.ko"
+    load = b"Loading module " + path + b" with args '"
+    done = b"Loaded kernel module " + path
+    require(log.count(load) == log.count(done) == 1 and
+            0 <= log.find(load + params[0] + b"'") < log.find(done) < log.find(b"init: Switching root"),
+            "missing or misordered first-stage virtual input module")
+
+
 def check_hwsim(log):
     switch = log.find(b"init: Switching root")
     names = (b"ccm", b"libarc4", b"mac80211", b"mac80211_hwsim")
@@ -153,6 +166,8 @@ def main():
     parser.add_argument("--bootconfig", action="store_true", help="discover the SD card via the initrd bootconfig")
     parser.add_argument("--virtio-rng", action="store_true", help="provide a virtual entropy device to prng_seeder")
     parser.add_argument("--bluetooth-vhci", action="store_true", help="load the VM Bluetooth transport only")
+    parser.add_argument("--sensor-source", action="store_true",
+                        help="load the QEMU input test module at accelerometer pose 5")
     parser.add_argument("--wifi-hwsim", action="store_true", help="load two virtual radios on the VM kernel")
     parser.add_argument("--audio-loopback", action="store_true",
                         help="load an ALSA loopback card at index 0 in the VM ramdisk")
@@ -170,7 +185,7 @@ def main():
     with tempfile.TemporaryDirectory() as directory:
         tmp = Path(directory)
         raw = raw_system(args.image or args.product / "system.img", tmp)
-        modules = input_modules(args.build, audio_loopback=args.audio_loopback,
+        modules = input_modules(args.build, stream=args.sensor_source, audio_loopback=args.audio_loopback,
                                 wifi_hwsim=args.wifi_hwsim, bluetooth_vhci=args.bluetooth_vhci,
                                 virtio_rng=args.virtio_rng)
         card, kernel, payload, cmdline = pack_card(args, tmp, raw, modules)
@@ -197,6 +212,8 @@ def main():
             check_rng(log)
         if args.bluetooth_vhci:
             check_vhci(log)
+        if args.sensor_source:
+            check_sensor_source(log, modules)
         if args.wifi_hwsim:
             check_hwsim(log)
         if args.audio_loopback:

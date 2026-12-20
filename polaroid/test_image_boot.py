@@ -10,10 +10,27 @@ from unittest.mock import Mock, patch
 from check_metadata_boot import verify_pair
 from ram.smoke import run_guest
 from ram.system_disk import input_modules
-from image_boot import STAGES, check_rng, check_vhci, check_hwsim, check_loopback, check_handoff, check_metadata, private_log, raw_system, save_data
+from image_boot import STAGES, check_sensor_source, check_rng, check_vhci, check_hwsim, check_loopback, check_handoff, check_metadata, private_log, raw_system, save_data
 
 
 class ImageBootTest(unittest.TestCase):
+    def test_opt_in_sensor_source(self):
+        with tempfile.TemporaryDirectory() as directory:
+            build = Path(directory)
+            (build / "input-test").mkdir()
+            (build / "input-test/mid4x10_input_test.ko").write_bytes(b"fixture")
+            self.assertEqual(input_modules(build), [])
+            with patch("ram.input_params.ladder", return_value="ladder=1,2,3"):
+                modules = input_modules(build, stream=True)
+        load = b"Loading module /lib/modules/mid4x10_input_test.ko with args 'ladder=1,2,3 pose=5'\n"
+        done = b"Loaded kernel module /lib/modules/mid4x10_input_test.ko\n"
+        switch = b"init: Switching root\n"
+        check_sensor_source(load + done + switch, modules)
+        for log in (load + switch, done + load + switch, load + done + done + switch,
+                    load.replace(b"pose=5", b"pose=4") + done + switch, switch + load + done):
+            with self.assertRaises(ValueError):
+                check_sensor_source(log, modules)
+
     def test_opt_in_rng(self):
         with tempfile.TemporaryDirectory() as directory:
             build = Path(directory)
