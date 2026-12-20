@@ -12,7 +12,7 @@ import unittest
 from qemu_early import (FIRST_STAGE, INIT_PC, android_entry, check_first_stage, check_gic, check_sd,
                         check_pid1, check_sched_clock, check_tick, early, page_set, policy_capability, regions, service_state,
                         check_vm_display, varied_frames, virt_sched_clock, virt_psci_tree,
-                        check_user_time, cpu_user_ns, guest_modules, check_vm_rng, virt_rng_tree)
+                        check_user_time, cpu_user_ns, guest_modules, check_vm_rng, seeder_timeout, virt_rng_tree)
 from qemu_handoff import check_rng_transfer
 from qemu_early import UID, rockchip_fdt, verify_slot
 from sd_boot import sd_bootconfig
@@ -160,6 +160,11 @@ class GicTest(unittest.TestCase):
         with self.assertRaisesRegex(ValueError, "needs --tablet-system"):
             early(Path("unused"), qemu_rng=Path("virt-rng"))
 
+    def test_seeder_open_and_initialization_failures(self):
+        self.assertIsNone(seeder_timeout(b"Conditioner init failed: retrying"))
+        self.assertIn("timed out on", seeder_timeout(b"Timed out opening hwrng /dev/hw_random"))
+        self.assertIn("opened /dev/hw_random", seeder_timeout(b"Timed out initializing conditioner"))
+
     def test_virtual_rng_evidence(self):
         core = b"Loaded kernel module /lib/modules/rng-core.ko\n"
         rng = b"Loaded kernel module /lib/modules/virtio-rng.ko\n"
@@ -169,6 +174,7 @@ class GicTest(unittest.TestCase):
         check_vm_rng(log * 2)
         for bad in (core + root + rng + start, rng + core + root + start, log + start.replace(b"121", b"221"),
                     log + b"prng_seeder: Hanging forever", log + b"Service 'prng_seeder' (pid 121) exited",
+                    log + b"Timed out initializing conditioner",
                     log + b"Timed out opening hwrng /dev/hw_random", log + b"prng_seeder: launch terminated"):
             with self.assertRaises(ValueError):
                 check_vm_rng(bad)

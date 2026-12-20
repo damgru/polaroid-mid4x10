@@ -10,9 +10,19 @@ while read -r line; do
     [[ $line == CONFIG_* ]] || continue
     grep -Fxq "$line" "$2/.config" || { echo "Missing $line in $2/.config" >&2; exit 1; }
 done < "$here/rk312x.config"
+symbols=(rk3126_clk_init rk3128_clk_init rockchip_register_softrst_lut rockchip_register_restart_notifier)
+if grep -qx CONFIG_HW_RANDOM_OPTEE=y "$2/.config"; then
+    for option in HW_RANDOM TEE OPTEE; do
+        grep -qx "CONFIG_${option}=y" "$2/.config" || { echo "Missing built-in $option" >&2; exit 1; }
+    done
+    if grep -E '^CONFIG_HW_RANDOM_.*=[ym]$' "$2/.config" | grep -vx CONFIG_HW_RANDOM_OPTEE=y; then
+        echo "Unexpected additional RNG backend" >&2
+        exit 1
+    fi
+    symbols+=(optee_rng_probe optee_rng_read devm_hwrng_register)
+fi
 if [[ $1 == linked ]]; then
-    for symbol in rk3126_clk_init rk3128_clk_init rockchip_register_softrst_lut \
-                  rockchip_register_restart_notifier; do
+    for symbol in "${symbols[@]}"; do
         grep -Eq "^[[:xdigit:]]+ [Tt] $symbol$" "$2/System.map" ||
             { echo "Missing built-in $symbol in $2/System.map" >&2; exit 1; }
     done

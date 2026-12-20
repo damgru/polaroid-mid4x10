@@ -2004,6 +2004,50 @@ startup self-tests, odsign verification and the changing VKMS frame
 check. system_server started at 369539 ms on one emulated core. This
 timing is specific to the emulator.
 
+#### Optional OP-TEE hardware random number client
+
+[Rockchip's hardware RNG guide](https://nnewn2021.site1.hwcloudsite.cn/upload/Rockchip_Developer_Guide_Crypto_HWRNG_CN_2ie7.pdf#page=5)
+lists RK3126 in the Crypto v1 group with TRNG support. In Rockchip's
+4.4, 4.19, 5.10 and 6.1 device trees, the disabled direct-access
+[RK3128 RNG node](https://github.com/rockchip-linux/kernel/blob/develop-6.1/arch/arm/boot/dts/rk3128.dtsi#L46-L56)
+is absent from [RK3126](https://github.com/rockchip-linux/kernel/blob/develop-6.1/arch/arm/boot/dts/rk3126.dtsi#L41-L53)
+and their common include. RK3126 enables OP-TEE. This is insufficient
+evidence for mapping the RK3128 registers or assuming a secure RNG
+provider on this tablet. The stock Android shell reported no
+/dev/hw_random, /dev/tee0, /dev/teepriv0, /sys/bus/tee or
+/proc/device-tree/firmware/optee.
+
+Use a separate output directory for the Linux client experiment.
+
+```sh
+polaroid/kernel/build-sd.sh --android-vdpu-tee-rng-btf "$VDPU_SRC" "$RNG_SD_OUT"
+polaroid/kernel/check-rk312x.sh linked "$RNG_SD_OUT"
+PYTHONPATH=polaroid python3 -B -m unittest test_rk312x.Rk312xTest test_qemu_early.InitTest
+```
+
+The only newly enabled kernel options are HW_RANDOM and HW_RANDOM_OPTEE.
+Both board DTBs were byte-identical to the ordinary TEE profile. The
+ARM zImage measured 8778392 bytes, with 1510160 bytes of decompression
+margin before the assumed ramdisk. The guarded SD boot image occupied
+11042816 of 12582912 bytes in a private card simulation.
+
+The driver needs the secure OS to enumerate the hardware RNG pseudo-TA
+and provide its rate and quality. Linux registers the hwrng character
+device even without a provider. Its presence does not establish a
+successful read. The OP-TEE source requires a hardware implementation
+for this TA. The virtual monitor's software generator is unsuitable.
+Keep the board firmware node absent until a verified secure handoff
+and real source are available. Confirm provider registration and
+successful Android seeder initialization on hardware before relying on it.
+
+In the negative trial with neither a secure monitor nor virtio-rng,
+the same Android image progressed from an open timeout on the previous
+kernel to a conditioner initialization timeout on the new one. The
+service uses the default /dev/hw_random path. The guest completed eight
+early mounts and reached servicemanager and logd. Repeated keystore2
+SIGABRT still stopped the run. Both seeder timeout messages now fail
+the virtual RNG check.
+
 #### Virtual monitor at RK3126 RAM addresses
 
 The optional single-core `--virt-rkram` profile combines the SD kernel

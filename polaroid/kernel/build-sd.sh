@@ -6,6 +6,7 @@ vm=false
 btf=false
 vdpu=false
 tee_client=false
+tee_rng=false
 usb=false
 camera=false
 inputs=false
@@ -15,11 +16,12 @@ codec=false
 iommu=false
 graphics=false
 case ${1:-} in
-    --android-vm|--android|--android-btf|--android-vdpu-btf|--android-vdpu-tee-btf|--android-vm-btf|--usb)
+    --android-vm|--android|--android-btf|--android-vdpu-btf|--android-vdpu-tee-btf|--android-vdpu-tee-rng-btf|--android-vm-btf|--usb)
         if [[ $1 != --usb ]]; then android=true; fi
         if [[ $1 == --android-vm* ]]; then vm=true; fi
         if [[ $1 == --android-vdpu-* ]]; then vdpu=true; fi
-        if [[ $1 == --android-vdpu-tee-btf ]]; then tee_client=true; fi
+        if [[ $1 == --android-vdpu-tee-* ]]; then tee_client=true; fi
+        if [[ $1 == --android-vdpu-tee-rng-btf ]]; then tee_rng=true; fi
         if [[ $1 == *-btf ]]; then btf=true; fi
         usb=true; camera=true; inputs=true; network=true; audio=true; shift ;;
     --camera)         camera=true; inputs=true; network=true; audio=true; shift ;;
@@ -34,7 +36,7 @@ if $audio; then codec=true; fi
 if $codec; then iommu=true; fi
 if $iommu; then graphics=true; fi
 if [[ $# != 2 ]]; then
-    echo "Usage: $0 [--graphics|--graphics-iommu|--video|--audio|--network|--input|--camera|--usb|--android|--android-vm|--android-btf|--android-vdpu-btf|--android-vdpu-tee-btf|--android-vm-btf] LINUX_SOURCE NEW_SD_OUTPUT_DIR" >&2
+    echo "Usage: $0 [--graphics|--graphics-iommu|--video|--audio|--network|--input|--camera|--usb|--android|--android-vm|--android-btf|--android-vdpu-btf|--android-vdpu-tee-btf|--android-vdpu-tee-rng-btf|--android-vm-btf] LINUX_SOURCE NEW_SD_OUTPUT_DIR" >&2
     exit 2
 fi
 src=$(realpath "$1")
@@ -131,6 +133,10 @@ fi
 if $tee_client; then
     # The virtual monitor supplies its own DT. No board firmware is assumed.
     printf '%s\n' CONFIG_TEE=y CONFIG_OPTEE=y >> "$out/sd.config"
+fi
+if $tee_rng; then
+    # Request a provider only via the OP-TEE bus. Never map RK3128 RNG registers here.
+    printf '%s\n' CONFIG_HW_RANDOM=y CONFIG_HW_RANDOM_OPTEE=y >> "$out/sd.config"
 fi
 if $btf; then
     # Keep the ARM decompression workspace below the legacy ramdisk.

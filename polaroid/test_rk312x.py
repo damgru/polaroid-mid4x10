@@ -45,6 +45,24 @@ class Rk312xTest(unittest.TestCase):
                 self.config.write_text(self.options.replace(required, f"CONFIG_{value}=m"))
                 self.verify("config", required)
 
+    def test_optee_rng_requires_a_single_builtin_backend(self):
+        options = self.options + "CONFIG_HW_RANDOM=y\nCONFIG_OPTEE=y\nCONFIG_TEE=y\nCONFIG_HW_RANDOM_OPTEE=y\n"
+        self.config.write_text(options)
+        self.verify("config")
+        rng = ("optee_rng_probe", "optee_rng_read", "devm_hwrng_register")
+        rows = "".join(f"c0000000 t {name}\n" for name in SYMBOLS + rng)
+        self.symbols.write_text(rows)
+        self.verify("linked")
+        for symbol in rng:
+            self.symbols.write_text(rows.replace(symbol, symbol + "_unrelated"))
+            self.verify("linked", symbol)
+        for option in ("TEE", "OPTEE", "HW_RANDOM"):
+            self.config.write_text(options.replace(f"CONFIG_{option}=y", f"CONFIG_{option}=m"))
+            self.verify("config", option)
+        for extra in ("VIRTIO=m", "ROCKCHIP=y"):
+            self.config.write_text(options + "CONFIG_HW_RANDOM_" + extra + "\n")
+            self.verify("config", "additional RNG backend")
+
     def test_reject_incomplete_or_unrelated_symbols(self):
         self.verify("linked", "System.map")
         rows = [f"c0000000 {kind} {symbol}\n" for symbol, kind in zip(SYMBOLS, "ttTT")]

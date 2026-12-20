@@ -371,6 +371,14 @@ def merge_modules(entries):
     return [(path, mode, data) for (path, mode), data in combined.items()]
 
 
+def seeder_timeout(log):
+    if b"Timed out opening hwrng /dev/hw_random" in log:
+        return "prng_seeder timed out on /dev/hw_random"
+    if b"Timed out initializing conditioner" in log:
+        return "prng_seeder opened /dev/hw_random but timed out initializing the conditioner"
+    return None
+
+
 def check_vm_rng(log):
     core = log.find(b"Loaded kernel module /lib/modules/rng-core.ko")
     rng = log.find(b"Loaded kernel module /lib/modules/virtio-rng.ko")
@@ -379,9 +387,9 @@ def check_vm_rng(log):
     starts = list(re.finditer(start, log))
     require(starts and 0 <= core < rng < root < starts[0].start(), "missing RNG modules or seeder start")
     require(len({m[1] for m in starts}) == 1, "repeated prng_seeder start")
-    require(not any(marker in log for marker in (
+    require(not seeder_timeout(log) and not any(marker in log for marker in (
         b"prng_seeder: Hanging forever", b"prng_seeder: launch terminated",
-        b"Service 'prng_seeder' (pid", b"Timed out opening hwrng /dev/hw_random")),
+        b"Service 'prng_seeder' (pid")),
         "prng_seeder failed or exited")
 
 
@@ -450,8 +458,8 @@ def second_stage(sock, syms, read, stop, base, size, vkms=False, vkms_seconds=No
         require(reply.startswith((b"T02", b"S02")), "unexpected stop during Android startup")
         log.extend(b"\0")
         log.extend(b"".join(read(base + i, 1024) for i in range(0, size, 1024)))
-        if not rng and b"Timed out opening hwrng /dev/hw_random" in log:
-            print("Warning: prng_seeder timed out on /dev/hw_random")
+        if not rng and (failure := seeder_timeout(log)):
+            print("Warning:", failure)
             rng = True
         state = service_state(log)
         if state and not services:
