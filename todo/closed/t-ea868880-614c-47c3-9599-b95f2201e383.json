@@ -1,0 +1,19 @@
+{
+  "tadu": 2,
+  "id": "t-ea868880-614c-47c3-9599-b95f2201e383",
+  "title": "Check live stock userdata journal activity without inducing eMMC writes",
+  "state": "done",
+  "category": "general",
+  "type": "task",
+  "priority": "high",
+  "created": "2026-12-20",
+  "started": "2026-12-20",
+  "assignees": [
+    "agent:codex"
+  ],
+  "closed": "2026-12-20",
+  "result": "Check live stock userdata journal activity without inducing eMMC writes",
+  "evidence": [
+    "Stock Android 5.1.1 shell, 108.43 s elapsed on the same live boot. /data ext4 rw, jbd2 708 to 710, sectors written +224 without induced IO. No durability claim."
+  ]
+}

@@ -933,6 +933,25 @@ Stock reached sys.boot_completed=1 with the original build fingerprint,
 boot animation stopped and Launcher3 focused. A second observation
 confirmed the same system_server and launcher processes. This was an
 assisted recovery. No cold boot or durable eMMC repair is established.
+
+For a passive check in the running stock shell, sample the following twice
+roughly two minutes apart. Confirm the same boot, mount and device first.
+Use the journal counter only on this stock ext4 layout.
+
+```sh
+cat /proc/uptime
+grep ' /data ' /proc/mounts
+grep ' mmcblk0p13 ' /proc/diskstats
+cat /proc/fs/jbd2/mmcblk0p13-*/info
+```
+
+With userdata mounted read-write, over 108.43 seconds the first journal
+counter increased from 708 to 710 transactions and field 10 of diskstats
+increased from 24,209,792 to 24,210,016 sectors written. No test writes,
+sync, raw reads or remounts were requested. The first 95 seconds showed
+no change in either counter. Idle samples are inconclusive. These counters
+show activity only. They cannot verify the contents of the writes or the
+integrity of the rest of the flash. Keep the independent recovery requirement.
 The host checker now verifies both owner records for this specific
 snapshot before the private restoration rehearsal.
 
