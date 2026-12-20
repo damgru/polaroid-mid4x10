@@ -1,0 +1,19 @@
+{
+  "tadu": 2,
+  "id": "t-b576437f-239a-475c-bbcf-2c6e639e03e1",
+  "title": "Start Binder callback threads for the physical stock OMX client",
+  "state": "done",
+  "category": "general",
+  "type": "task",
+  "priority": "high",
+  "created": "2026-12-20",
+  "started": "2026-12-20",
+  "assignees": [
+    "agent:codex"
+  ],
+  "closed": "2026-12-20",
+  "result": "Start Binder callback threads for the physical stock OMX client",
+  "evidence": [
+    "Stock NDK-only probe timed out with zero VPU interrupts. With Binder pool the physical RK3126 returned four exact Y planes, PTS and EOS. Decoder IRQ 39 rose 0 to 4, IRQ 38 and 99 stayed zero. UID 2000 tmpfs cleaned. Four host tests passed including C++ ABI checks."
+  ]
+}

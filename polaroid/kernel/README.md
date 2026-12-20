@@ -680,6 +680,11 @@ and JPEG encoding. The ARM image contains the Hantro G1 H.264 and VP8
 entry points. The packed test boot image occupied 6,782,976 bytes of
 12 MiB and passed the virtual SD boot and zram checks.
 
+On the stock kernel the [physical OMX test](../android/README.md#stock-rockchip-hardware-decode-on-the-physical-tablet)
+produced four decoder interrupts on IRQ 39 for four AVC pictures, with
+no encoder or MMU interrupts. Linux IRQ numbers can change across kernels.
+Use the hardware SPI mapping when validating the new driver.
+
 Before hardware enablement, verify the video power domain, MMU handoff,
 and clock limits. The fallback driver requests 300 MHz bus clocks. Stock
 selects between VPU mode 0 and a separate HEVC unit in mode 1 using

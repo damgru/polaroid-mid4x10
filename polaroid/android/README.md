@@ -1563,6 +1563,35 @@ and hardware scaling next. The RK3126 driver uses rk3036_win0_data
 with rk3036_win0_scl. Hardware plane acceptance, letterboxing, buffer
 import and scanout remain unverified. No display registers were accessed.
 
+### Stock Rockchip hardware decode on the physical tablet
+
+This diagnostic targets only the checked 5.1.1 build. The host command
+builds a standalone ARMv7 client with four embedded synthetic pictures.
+It does not connect to a device. Use a fresh private output directory.
+
+```sh
+python3 -B polaroid/android/build_stock_omx.py "$AOSP" "$AOSP/out-mid4x10" "$NEW_DIRECTORY" --binder-pool
+AVC_AOSP="$AOSP" AVC_OUT="$AOSP/out-mid4x10" python3 -B -m unittest discover -s polaroid -p test_stock_omx.py -v
+```
+
+The client explicitly requests OMX.rk.video_decoder.avc over MediaCodec
+API 22. It has no software fallback. The NDK-only control without
+`--binder-pool` hit the 20 second alarm without decoder interrupts.
+The standalone process needs Binder callback threads. The option adds
+a small platform C++ bridge built with AOSP 17 headers. Its three C++
+imports were checked against stock libbinder and libutils. This private
+platform ABI is specific to this experiment. Keep it out of the port.
+
+On stock, the readback-verified client ran from temporary /dev tmpfs at
+UID 2000. It verified all 245,760 luma bytes of four 320x192 H.264 frames,
+their presentation timestamps and end of stream. Across the successful
+run, vpu_service IRQ 39 (decoder SPI 7) rose from 0 to 4. Encoder IRQ 38
+and VPU MMU IRQ 99 stayed at zero. The decoder count remained at 4 after
+cleanup. Media service remained running. The check did not validate
+chroma, frame presentation or the Android 17 Hantro driver. System services
+can load stock libraries from storage, so avoid running during recovery
+or while the device reports I/O errors.
+
 ### Framework AVC decoder on Android 17
 
 In two ARM VM starts, mediaswcodec found the AIDL

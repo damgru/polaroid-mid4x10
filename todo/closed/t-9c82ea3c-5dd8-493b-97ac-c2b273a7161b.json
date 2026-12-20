@@ -1,0 +1,22 @@
+{
+  "tadu": 2,
+  "id": "t-9c82ea3c-5dd8-493b-97ac-c2b273a7161b",
+  "title": "Probe stock Rockchip OMX decoder via NDK MediaCodec with IRQ evidence",
+  "state": "done",
+  "category": "general",
+  "type": "task",
+  "priority": "high",
+  "created": "2026-12-20",
+  "started": "2026-12-20",
+  "assignees": [
+    "agent:codec"
+  ],
+  "done_when": [
+    "Build an API 22 ARMv7 client with bounded synthetic decode and host tests. Confirm stock symbols offline. Physical IRQ and playback validation tracked separately."
+  ],
+  "closed": "2026-12-20",
+  "result": "Probe stock Rockchip OMX decoder via NDK MediaCodec with IRQ evidence",
+  "evidence": [
+    "API 22 ARMv7 PIE built via build_stock_omx.py. All 24 imported symbols present offline in stock libc and libmediandk. Three host tests passed including 14 simulated decode and cleanup paths. Hardware IRQ and playback validation remains separate."
+  ]
+}
