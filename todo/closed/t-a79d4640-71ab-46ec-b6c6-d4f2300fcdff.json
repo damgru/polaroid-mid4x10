@@ -1,0 +1,19 @@
+{
+  "tadu": 2,
+  "id": "t-a79d4640-71ab-46ec-b6c6-d4f2300fcdff",
+  "title": "Check ARM32 TEE version interface between Android bionic and Linux board kernel",
+  "state": "done",
+  "category": "general",
+  "type": "task",
+  "priority": "high",
+  "created": "2026-12-20",
+  "started": "2026-12-20",
+  "assignees": [
+    "agent:codex"
+  ],
+  "closed": "2026-12-20",
+  "result": "Check ARM32 TEE version interface between Android bionic and Linux board kernel",
+  "evidence": [
+    "ARMv7 API 37 version query matches both UAPIs. Scratch Linux 7.3.9 drivers/tee/ built, SMC and FF-A objects are ELF32 ARM EABI5. No board configuration change or transport claim."
+  ]
+}

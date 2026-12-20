@@ -3040,6 +3040,35 @@ The audit also checks the OpenSSL backend, the keystore service and
 common TEE startup commands in the boot ramdisk. It cannot determine
 which HAL the running service selected or rule out another TEE interface.
 
+Rockchip lists a [TOS image for RK3126](https://github.com/rockchip-linux/rkbin/blob/master/RKTRUST/RK3126TOS.ini)
+and [release notes for version 2.04](https://github.com/rockchip-linux/rkbin/blob/master/doc/release/RK3126_EN.md).
+Neither establishes compatibility with this boot chain, the OP-TEE
+transport or a supported deployment path for a KeyMint trusted application.
+The [OP-TEE Rockchip platform configuration](https://github.com/OP-TEE/optee_os/blob/master/core/arch/arm/plat-rockchip/conf.mk)
+reviewed here does not list RK3126.
+
+Reproduce the compile-only checks with the prepared out-of-tree ARM
+kernel build and a fresh scratch directory outside both trees.
+
+```sh
+TEE_AOSP="$AOSP" TEE_KERNEL="$KERNEL_OUT" python3 -B -m unittest discover -s polaroid -p test_tee_version.py
+scratch=$(mktemp -d)
+src=$(realpath "$KERNEL_OUT/source")
+cp "$KERNEL_OUT/.config" "$scratch/.config"
+"$src/scripts/config" --file "$scratch/.config" -e TEE -e OPTEE
+make -C "$src" ARCH=arm LLVM=1 O="$scratch" olddefconfig
+grep -x CONFIG_TEE=y "$scratch/.config" && grep -x CONFIG_OPTEE=y "$scratch/.config"
+make -C "$src" ARCH=arm LLVM=1 O="$scratch" -j2 drivers/tee/
+```
+
+Android 17 bionic and Linux 7.3.9 agreed on the ARM32 TEE_IOC_VERSION
+encoding, identifiers and 12-byte layout. The driver archives built
+with Clang 21, including the ARM32 SMC object. The regular kernel still
+has TEE disabled and the SD device tree lacks a linaro,optee-tz node.
+No firmware was loaded and no call reached a secure monitor. Verify
+authenticated firmware support, isolated memory, the monitor interface
+and a supported trusted application before enabling a board driver.
+
 The physical product has no confirmed secure-world KeyMint implementation.
 In a disposable copy with the board fstab and manifest, init mounted the
 external data volume read-write. Keystore2 still aborted during post-fs-data.
