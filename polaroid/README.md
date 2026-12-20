@@ -331,8 +331,9 @@ system partitions and rejected a wrong boot UUID on a separate start.
 
 The harness supplies the environment, one scratch allocation, stack,
 initial reservations, board memory descriptor and kernel entry registers.
-It suppresses console and global state updates. It does not execute
-the complete argument builder or read the physical environment. BootROM
+It suppresses console and global state updates. By default the harness
+tests only the isolated filter. The optional
+SD argument test below also executes the normal argument builder. BootROM
 media selection, image acceptance and the final physical r2 remain unknown.
 
 #### Early kernel checks
@@ -524,8 +525,54 @@ at 0x65bf0000. It reached the same services and keystore2 failure,
 with an additional timeout opening /dev/hw_random. The cause of the
 intermittent clock failure is unknown.
 
-This does not execute the BootROM or U-Boot, prove
-acceptance of the image, or authorize writing a physical card.
+These tests do not establish BootROM behavior or image acceptance.
+Keep this diagnostic disk off physical media.
+
+#### Replaying the legacy SD command line
+
+The stock parameter record also carries settings for Android 5.1.1.
+To reproduce the failure and the correction, run the preceding
+`--stock-slot` command twice with the following additional options.
+Use the private loader from the relocation test and Unicorn 2.1.4.
+
+| Additional options | Observed on Android 17 userdebug, ARM32, two virtual CPUs |
+| --- | --- |
+| `--rockchip-fixups --loader-fdt "$SD_SELECTOR" --loader-args stock` | Mounted metadata and system, then init reported `security_setenforce(false) failed` before second stage. |
+| `--rockchip-fixups --loader-fdt "$SD_SELECTOR" --loader-args android` | Entered second stage with enforcing SELinux, mounted data and started servicemanager and logd. Repeated keystore2 aborts still stopped the test. |
+
+Both runs used the same 2 GiB system image. The Android mode edits the
+active CMDLINE in a temporary 4096-byte PARM copy, retaining the legacy
+ramdisk geometry and partition table. It recalculates the Rockchip CRC
+and verifies the layout and all eight copies. The original, commented
+line and other metadata stay private. The card loader area remains blank.
+Without `--loader-args` existing slot tests retain their previous behavior.
+
+The harness exercises the SD selector with a RAM-only marker, reads
+the active line back from the temporary card, then supplies it to the
+pinned ARM normal boot path from 0x189c0 up to setenv at 0x18b04.
+The run models SD boot, the stock logo reservation and an absent serial
+environment. The ARM code removes initrd, adds storage, logo and loader
+timestamp arguments, and feeds the result through the chosen node routine.
+The harness supplies the parsed parameter line and simulated board state.
+It does not execute the physical PARM reader or the whole firmware.
+
+The old `androidboot.selinux=permissive` survives the loader filter.
+AOSP 17 userdebug checks it in `system/core/init/selinux.cpp` even with
+bootconfig present. The board kernel disables SECURITY_SELINUX_DEVELOP.
+Keep enforcement enabled and take Android hardware and boot UUID from XBC.
+A separate local control removed only the permissive argument. The first
+attempt stopped at an unexpected SD mount. The repeat reached second
+stage, mounted data and started both services. The repeat did not meet
+the repeated-abort threshold within twelve samples. Neither that result
+nor the two active CPUs establishes KeyMint readiness or a completed boot.
+Both second-stage variants reported a timeout opening /dev/hw_random.
+
+Check the conversion and final ARM arguments against private inputs
+with the same loader and SD build.
+
+```sh
+STOCK_PARM="$PARM" SD_SELECTOR="$SD_SELECTOR" EARLY_QEMU_BUILD="$ANDROID_BUILD" python3 -B -m unittest discover -s polaroid -p test_loader_cmdline.py
+```
 
 With `--tablet-system`, append `--qemu-dual` to test two emulated
 Cortex-A7 cores. Only the temporary virt tree replaces the Rockchip CPU

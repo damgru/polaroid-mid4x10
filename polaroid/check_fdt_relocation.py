@@ -17,11 +17,13 @@ LEGACY = "initrd=0x62000000,0x00800000"
 
 
 def relocate(payload, tree, *, stack=STACK, move=False, ramdisk_size=BOOT_RD_SIZE,
-             prepare=None, memory_mib=1024, stale=False):
+             prepare=None, memory_mib=1024, stale=False, parameter=None):
     require(hashlib.sha256(payload).hexdigest() == BUILD, "unsupported loader")
     require(40 <= len(tree) <= 0x20000 and
             tree[:8] == struct.pack(">II", 0xd00dfeed, len(tree)), "invalid FDT")
     require(not stale or prepare is not None, "stale control requires FDT setup")
+    require(parameter is None or (prepare is not None and not stale and memory_mib == 1024),
+            "SD arguments require normal 1 GiB setup")
     extra_args = ""
     expected = modeled_layout(stack, move=move, tree_size=len(tree), ramdisk_size=ramdisk_size)
     from unicorn import (Uc, UC_ARCH_ARM, UC_MODE_ARM, UC_HOOK_BLOCK,
@@ -56,7 +58,8 @@ def relocate(payload, tree, *, stack=STACK, move=False, ramdisk_size=BOOT_RD_SIZ
             value = stubs[off]
             if off == 0x1ba54:
                 key = bytes(vm.mem_read(cpu.reg_read(UC_ARM_REG_R0), 16)).split(b"\0")[0]
-                require(key in (b"fdt_high", b"bootargs", b"ethaddr", b"usbethaddr"), "wrong environment key")
+                require(key in (b"fdt_high", b"bootargs", b"ethaddr", b"usbethaddr", b"fbt_sn#"),
+                        "wrong environment key")
                 if key == b"bootargs" and extra_args:
                     value = LMB + 2048
                     cpu.mem_write(value, extra_args.encode("ascii") + b"\0")
@@ -108,7 +111,12 @@ def relocate(payload, tree, *, stack=STACK, move=False, ramdisk_size=BOOT_RD_SIZ
         # Normal boot calls the legacy parameter filter before fdt_chosen.
         # The negative control deliberately skips it.
         extra_args = LEGACY
-        if not stale:
+        if parameter is not None:
+            from loader_cmdline import sd_arguments
+            calls.clear()
+            extra_args = sd_arguments(vm, parameter, ramdisk, ramdisk_size, stack, gd)
+            require(calls == [0x1c6b0, 0x1c480], "missing ARM argument filter")
+        elif not stale:
             boot_info = LMB + 1536
             vm.mem_write(boot_info + 0x30, LEGACY.encode("ascii") + b"\0")
             calls.clear()

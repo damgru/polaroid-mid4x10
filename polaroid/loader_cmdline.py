@@ -1,0 +1,70 @@
+"""Private, in-memory PARM conversion and ARM normal SD boot arguments."""
+import struct
+
+from check_sd_selector import BASE
+from check_stock import require
+from recover_boot_regions import check_layout, checked_payload, rockchip_crc
+
+LEGACY = b"initrd=0x62000000,0x00800000"
+OEM = (b"console=ttyFIQ0 androidboot.baseband=N/A androidboot.selinux=permissive "
+       b"androidboot.hardware=rk30board androidboot.console=ttyFIQ0 init=/init ")
+
+
+def command(record, *, original):
+    require(len(record) == 4096, "invalid PARM size")
+    payload = checked_payload(record, b"PARM")
+    check_layout(payload)
+    line, = [line[8:] for line in payload.splitlines() if line.startswith(b"CMDLINE:")]
+    table = line.split()[-1]
+    require(table.startswith(b"mtdparts=rk29xxnand:") and
+            line == (OEM if original else b"") + LEGACY + b" " + table and len(line) < 1024,
+            "unsupported PARM command line")
+    return line
+
+
+def android_record(record):
+    """Retain the loader's rd geometry and table. Android settings come from XBC."""
+    line = command(record, original=True)
+    data = checked_payload(record, b"PARM")
+    edited = b"".join(b"CMDLINE:" + part[8 + len(OEM):] if part.startswith(b"CMDLINE:") else part
+                      for part in data.splitlines(keepends=True))
+    result = (struct.pack("<4sI", b"PARM", len(edited)) + edited +
+              struct.pack("<I", rockchip_crc(edited))).ljust(4096, b"\0")
+    require(command(result, original=False) == line[len(OEM):], "bad Android SD parameter record")
+    return result
+
+
+def sd_arguments(vm, line, ramdisk, size, stack, gd):
+    """Run bootrk from the normal boot branch up to setenv, stopping before hardware access."""
+    from unicorn import UC_PROT_READ, UC_PROT_WRITE
+    from unicorn.arm_const import (UC_ARM_REG_R0, UC_ARM_REG_R1, UC_ARM_REG_R6, UC_ARM_REG_R7,
+                                   UC_ARM_REG_R8, UC_ARM_REG_R11, UC_ARM_REG_PC, UC_ARM_REG_SP)
+    require(0 < len(line) < 1024 and all(32 <= x < 127 for x in line), "invalid loader input")
+    rw = UC_PROT_READ | UC_PROT_WRITE
+    # Linked data and BSS, no executable scratch memory.
+    vm.mem_protect(BASE + 0x4a000, 0x11000, rw)
+    vm.mem_protect(BASE + 0x83000, 4096, rw)
+    vm.mem_protect(BASE + 0xa5000, 4096, rw)
+    vm.mem_write(BASE + 0x4aaa4, line + b"\0")
+    # Selected driver, normal SD boot mode, no charger, no serial environment.
+    vm.mem_write(BASE + 0x83e80, struct.pack("<I", gd + 64))
+    vm.mem_write(gd + 64, struct.pack("<HH", 0, 4))
+    vm.mem_write(BASE + 0x83788, struct.pack("<I", 1))
+    vm.mem_write(gd + 0x20, struct.pack("<I", 0x9dc00000))
+    vm.mem_write(gd + 68, b"\xff" * 4)
+    vm.reg_write(UC_ARM_REG_R6, gd + 68)
+    vm.reg_write(UC_ARM_REG_R7, size)
+    vm.reg_write(UC_ARM_REG_R8, 0)
+    vm.reg_write(UC_ARM_REG_R11, ramdisk)
+    vm.reg_write(UC_ARM_REG_R0, 1)  # boot name differs from recovery
+    vm.emu_start(BASE + 0x189c0, BASE + 0x18b04, timeout=2_000_000, count=2_000_000)
+    require(vm.reg_read(UC_ARM_REG_PC) == BASE + 0x18b04 and vm.reg_read(UC_ARM_REG_SP) == stack and
+            vm.mem_read(vm.reg_read(UC_ARM_REG_R0), 9) == b"bootargs\0" and
+            vm.reg_read(UC_ARM_REG_R1) == BASE + 0xa59a8, "incomplete ARM argument builder")
+    result = bytes(vm.mem_read(BASE + 0xa59a8, 1024)).split(b"\0")[0]
+    expected = [word for word in line.split() if word != LEGACY]
+    words = result.split()
+    require(len(result) < 1023 and words[:-3] == expected and
+            words[-3:-1] == [b"storagemedia=sd", b"uboot_logo=0x02000000@0x9dc00000"] and
+            words[-1].startswith(b"loader.timestamp="), "unexpected ARM SD arguments")
+    return result.decode("ascii")

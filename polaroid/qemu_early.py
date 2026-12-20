@@ -473,7 +473,15 @@ def android_mounts(entry, sock, syms, read, word, stop, sd_match=None, tablet=Fa
         check_sd(b"".join(read(base + i, 1024) for i in range(0, size, 1024)), True)
         if tablet:
             print("Matched boot partition UUID. Mounted temporary /metadata rw and copied /system ro.")
-            return second_stage(sock, syms, read, stop, base, size, vkms, vkms_seconds)
+            try:
+                return second_stage(sock, syms, read, stop, base, size, vkms, vkms_seconds)
+            except ValueError:
+                # A guard can trip before the second init exec. Report only
+                # a known fatal marker, never the guest command line or log.
+                log = b"".join(read(base + i, 1024) for i in range(0, size, 1024))
+                if b"security_setenforce(false) failed" in log:
+                    raise TabletBlocked("BLOCKED: init failed to switch SELinux to permissive") from None
+                raise
         print("Matched boot partition UUID. Mounted synthetic /metadata rw and /system ro.")
         return
     for _ in range(24):
@@ -707,7 +715,13 @@ def verify_slot(kernel, payload, uid, packed_kernel, packed_blob):
 
 def early(build, *, memory=False, full_stock=None, irq=False, timer=False, pid1=False, product=None,
           synthetic_sd=False, tablet_system=None, qemu_vkms=None, vkms_seconds=None, qemu_dual=False,
-          qemu_rng=None, stock_slot=None, rockchip_fixups=False, loader_fdt=None):
+          qemu_rng=None, stock_slot=None, rockchip_fixups=False, loader_fdt=None, loader_args=None):
+    parameter = None
+    if loader_args is not None:
+        require(loader_args in ("stock", "android") and stock_slot and loader_fdt,
+                "loader arguments need --stock-slot and --loader-fdt")
+        from loader_cmdline import android_record, command
+        from sd_boot import parameter_slots
     if loader_fdt is not None:
         require(rockchip_fixups, "loader FDT relocation needs --rockchip-fixups")
         from check_fdt_relocation import LEGACY, relocate
@@ -779,10 +793,19 @@ def early(build, *, memory=False, full_stock=None, irq=False, timer=False, pid1=
                 card, uid = make_card(Path(tmp), tablet_system, data_size=1536 * MIB, metadata=True)
             else:
                 boot, recovery, record = stock_slot
+                if loader_args == "android":
+                    edited = android_record(read_local(record, 4096))
+                    record = Path(tmp) / "android.parm"
+                    record.write_bytes(edited)
                 options = argparse.Namespace(build=build, product=product, boot=boot, recovery=recovery,
                                              stock_layout=record, stock_dtb=full_stock, full_ram=True,
-                                             bootconfig=True, metadata=True, data_mib=1536)
+                                             bootconfig=True, metadata=True, data_mib=1536,
+                                             selector=loader_fdt if loader_args else None)
                 card, packed_kernel, packed_blob, _ = pack_card(options, Path(tmp), tablet_system, modules)
+                if loader_args:
+                    with card.open("rb") as disk:
+                        disk.seek(next(iter(parameter_slots())))
+                        parameter = command(disk.read(4096), original=loader_args == "stock")
                 table = json.loads(subprocess.check_output(["sfdisk", "--json", card]))["partitiontable"]
                 uid = str(UUID(table["partitions"][0]["uuid"]))
                 packed_kernel = read_local(packed_kernel, BOOT)
@@ -840,10 +863,19 @@ def early(build, *, memory=False, full_stock=None, irq=False, timer=False, pid1=
             reservation = None
             if loader_fdt is not None:
                 r2, base, tree = relocate(loader_code, original, move=move, ramdisk_size=len(blob),
-                                          prepare=prepare_tree, memory_mib=mib, stale=stale)
+                                          prepare=prepare_tree, memory_mib=mib, stale=stale, parameter=parameter)
                 path.write_bytes(tree)
                 actual = subprocess.check_output(["fdtget", "-ts", path, "/chosen", "bootargs"], text=True)
-                require(actual.rstrip("\n") == args + (" " + LEGACY if stale else ""), "wrong loader command line")
+                if parameter is None:
+                    require(actual.rstrip("\n") == args + (" " + LEGACY if stale else ""), "wrong loader command line")
+                else:
+                    words = actual.split()
+                    require(actual.startswith(args + " ") and "storagemedia=sd" in words and
+                            parameter.split()[-1].decode("ascii") in words and
+                            not any(arg.startswith("initrd=") for arg in words), "missing SD arguments")
+                    permissive = "androidboot.selinux=permissive" in words
+                    require(permissive == (loader_args == "stock"), "unexpected SELinux argument")
+                    print(f"ARM SD arguments from {loader_args} PARM, permissive requested={permissive}")
                 require(cells(path, "/chosen", "linux,initrd-start") == (base,) and
                         cells(path, "/chosen", "linux,initrd-end") == (base + len(blob),) and
                         cells(path, "/memory@60000000", "reg") == (0x60000000, mib * MIB),
@@ -893,6 +925,8 @@ if __name__ == "__main__":
     parser.add_argument("--rockchip-fixups", action="store_true",
                         help="model Rockchip FDT and initrd reservations and check them before CMA")
     parser.add_argument("--loader-fdt", type=Path, help="execute private ARM relocation before --rockchip-fixups")
+    parser.add_argument("--loader-args", choices=("stock", "android"),
+                        help="run ARM argument builder with original or Android SD PARM in a temporary stock slot")
     parser.add_argument("--irq", action="store_true",
                         help="compare unmapped and virt GIC on in-place layout through time_init entry")
     parser.add_argument("--timer", action="store_true", help="follow first physical timer tick on virt GIC")
@@ -918,7 +952,7 @@ if __name__ == "__main__":
               pid1=args.pid1, product=args.product, synthetic_sd=args.synthetic_sd, tablet_system=args.tablet_system,
               qemu_vkms=args.qemu_vkms, vkms_seconds=args.vkms_seconds, qemu_dual=args.qemu_dual,
               qemu_rng=args.qemu_rng, stock_slot=args.stock_slot, rockchip_fixups=args.rockchip_fixups,
-              loader_fdt=args.loader_fdt)
+              loader_fdt=args.loader_fdt, loader_args=args.loader_args)
     except TabletBlocked as error:
         raise SystemExit(str(error)) from None
     stage = "time_init" if args.irq else "IRQ initialization"

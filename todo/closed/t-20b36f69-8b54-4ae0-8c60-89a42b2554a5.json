@@ -1,0 +1,19 @@
+{
+  "tadu": 2,
+  "id": "t-20b36f69-8b54-4ae0-8c60-89a42b2554a5",
+  "title": "Verify stock PARM command line via ARM boot builder and isolate conflicting Android 17 properties on synthetic SD",
+  "state": "done",
+  "category": "general",
+  "type": "task",
+  "priority": "high",
+  "created": "2026-12-20",
+  "started": "2026-12-20",
+  "assignees": [
+    "agent:codex"
+  ],
+  "closed": "2026-12-20",
+  "result": "Verify stock PARM command line via ARM boot builder and isolate conflicting Android 17 properties on synthetic SD",
+  "evidence": [
+    "Executed normal ARM boot arguments and FDT setup after eight-copy PARM readback. Original stopped at SELinux. Android SD record reached services then keystore2 aborts. Isolated removal of permissive reached services on repeat after an unexpected mount. 21 tests passed."
+  ]
+}
