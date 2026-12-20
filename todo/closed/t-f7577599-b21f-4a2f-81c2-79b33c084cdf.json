@@ -1,0 +1,19 @@
+{
+  "tadu": 2,
+  "id": "t-f7577599-b21f-4a2f-81c2-79b33c084cdf",
+  "title": "Replay complete captured boot and recovery partitions through stock ARM storage reads and compare the local image prefixes",
+  "state": "done",
+  "category": "general",
+  "type": "task",
+  "priority": "high",
+  "created": "2026-12-20",
+  "started": "2026-12-20",
+  "assignees": [
+    "agent:codex"
+  ],
+  "closed": "2026-12-20",
+  "result": "Replay complete captured boot and recovery partitions through stock ARM storage reads and compare the local image prefixes",
+  "evidence": [
+    "Full ARM SD readback of 12 MiB boot and 32 MiB recovery in memory. Private boot image matched, recovery prefix 10764288 bytes matched. Shift, truncation and eMMC fallback rejected. No boot or restore attempted."
+  ]
+}

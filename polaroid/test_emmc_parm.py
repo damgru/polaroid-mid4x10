@@ -11,7 +11,7 @@ from unittest.mock import patch
 from check_fdt_relocation import relocate
 from check_sd_parm import emmc_windows, probe, selection
 from check_sd_selector import exercise, headers, load
-from check_stock import read_local
+from check_stock import BOOT, RECOVERY, inspect, read_local
 from loader_cmdline import command
 from ram import sd_card
 from recover_boot_regions import BLOCK, FW_BASE
@@ -55,6 +55,42 @@ class EmmcTest(unittest.TestCase):
         # storage, firmware reads or execution of the selected update path.
         result = exercise(code, windows[64], disk=BytesIO(), expected=())
         self.assertEqual(result, ("SD", ["SD"], [("SD", 64, 4)], 2, [b"SDCard Update."]))
+
+    @unittest.skipUnless(all(os.getenv(k) for k in ("SD_SELECTOR", "EMMC_BACKUP", "LOADER_SAMPLES",
+                                                    "STOCK_DTB", "STOCK_BOOT", "STOCK_RECOVERY")),
+                         "requires private partition captures, image references, U-Boot and Unicorn")
+    def test_partition_readback(self):
+        """Exercise full ranges in RAM, never build a bootable update card."""
+        code = load(Path(os.environ["SD_SELECTOR"]))
+        backup = Path(os.environ["EMMC_BACKUP"])
+        windows, refs = emmc_windows(backup, Path(os.environ["LOADER_SAMPLES"]))
+        tree = read_local(Path(os.environ["STOCK_DTB"]), BOOT)
+        disk = BytesIO()
+        disk.seek(FW_BASE * BLOCK)
+        disk.write(windows[FW_BASE])
+        expected = [(0, windows[FW_BASE])]
+        for name, idx, logical, capacity in ((b"boot", 5, 81920, BOOT),
+                                              (b"recovery", 6, 106496, RECOVERY)):
+            raw = read_local(backup / f"mmcblk0p{idx}.raw", capacity)
+            self.assertEqual(len(raw), capacity)
+            image = read_local(Path(os.environ["STOCK_" + name.decode().upper()]), capacity)
+            inspect(image, capacity, tree)
+            self.assertTrue(raw.startswith(image) and image.startswith(refs[name]))
+            # Independent physical capture positions versus logical loader offsets.
+            physical = (90112 if idx == 5 else 114688) * BLOCK
+            disk.seek(physical)
+            disk.write(raw)
+            expected.append((logical, raw))
+        blank, _, boot = headers()
+        self.assertEqual(exercise(code, boot, disk=disk, expected=expected)[0], "SD")
+        with self.assertRaisesRegex(ValueError, "unexpected fallback"):
+            exercise(code, blank, disk=disk, expected=expected)
+        sector, recovery = expected[-1]
+        with self.assertRaisesRegex(ValueError, "SD data mismatch"):
+            exercise(code, boot, disk=disk, expected=[(sector - 1, recovery)])
+        disk.truncate((sector + FW_BASE) * BLOCK + RECOVERY - BLOCK)
+        with self.assertRaisesRegex(ValueError, "short simulated SD read"):
+            exercise(code, boot, disk=disk, expected=[(sector, recovery)])
 
     def assert_emmc_args(self, code, tree, path, expected, line, state, mode):
         self.assertTrue(line == expected)

@@ -649,6 +649,19 @@ RockUSB samples directory. No raw device or physical card is needed.
 SD_SELECTOR="$SD_SELECTOR" EMMC_BACKUP="$PRIVATE" LOADER_SAMPLES="$SAMPLES" python3 -B -m unittest discover -s polaroid -p test_emmc_parm.py -v
 ```
 
+For the full partition replay also export STOCK_DTB, STOCK_BOOT and
+STOCK_RECOVERY pointing to the matching board tree, boot.img and
+recovery.fixed before running the command above. Check that
+test_partition_readback runs. A synthetic SD marker in RAM selects
+the read path. ARM code translated the requested logical sectors
+81920 and 106496 to 90112 and 114688, reading 12 and 32 MiB in
+128-sector chunks. The boot capture matched the entire local boot image.
+The 10,764,288-byte recovery reference matched a prefix only. The rest
+is checked for transfer consistency against the capture itself, without
+an independent reference. The test rejected fallback to eMMC, a one-sector
+shift and a missing final sector. The harness supplies the ranges. It
+does not exercise BootROM selection, automatic recovery entry or restore.
+
 **Do not clone the eMMC prefix onto a boot card.** In a separate run
 the simulated SD controller returned the unmodified four sectors at
 LBA 64 from the validated eMMC prefix. Stock ARM code initialized only
