@@ -2917,7 +2917,8 @@ image. Use the Android 17 SDK dexdump supplied with the source tree.
 python3 -B polaroid/check_udc.py "$ANDROID_BUILD" "$ANDROID_BUILD/rk3126-midb147pce51-sd.dtb" \
     "$STOCK_DTB" polaroid/android/mid4x10/sepolicy/vendor/genfs_contexts
 python3 -B polaroid/audit_image.py "$TABLET_RAW" --variant tablet --adb-auth \
-    --usb-framework "$AOSP/prebuilts/sdk/tools/linux/bin/dexdump" --policy-inputs
+    --usb-framework "$AOSP/prebuilts/sdk/tools/linux/bin/dexdump" --policy-inputs \
+    --aosp "$AOSP" --uncompressed --power-queue --codec2-aidl
 ```
 
 The first command compares the 7.3.9 board kernel, linked image, PHY,
@@ -2929,6 +2930,16 @@ service on the tablet variant. For a dummy_hcd guest use `--variant vm`.
 The original tablet image lacked the SystemServer call. These are
 checks of compiled instructions and configuration. They do not prove
 that a particular branch executed or that the PHY has power.
+
+Both private 2 GiB ARM32 tablet images passed the extended audit.
+HW184 changed 38 of 3520 files relative to HW76, including the rebuilt
+services.jar and its class loader context updates. All 25 dependent
+contexts passed verification. The installed STK8312 service matched
+the ARM binary tested across all signed 8-bit inputs. HW184M changed
+four policy-related files relative to HW184. The compiled policies
+differ by one bit for memfd_class. The [paired boot results](../README.md)
+confirm that the kernel consumed the two different values. Neither
+image is cleared for installation.
 
 In a read-only ADB observation on the factory 3.10 kernel, controller
 10180000.usb reported high-speed and its UDC state read `not attached`

@@ -1,0 +1,19 @@
+{
+  "tadu": 2,
+  "id": "t-d701d29c-4e0d-4c4e-91db-f062c9cc3022",
+  "title": "Refresh the RK3126 tablet image with authenticated ADB, UDC service and codec policy and verify real variant isolation",
+  "state": "done",
+  "category": "general",
+  "type": "task",
+  "priority": "high",
+  "created": "2026-12-20",
+  "started": "2026-12-20",
+  "assignees": [
+    "agent:codex"
+  ],
+  "closed": "2026-12-20",
+  "result": "Refresh the RK3126 tablet image with authenticated ADB, UDC service and codec policy and verify real variant isolation",
+  "evidence": [
+    "Two 2 GiB tablet variants passed e2fsck, USB DEX and CIL, ADB, IPower, AIDL codec, digest and HAL checks. Both booted through second init on two virtual cores with memfd_class=0/1 respectively, then repeated keystore2 aborts. 457 tests and README checks passed."
+  ]
+}

@@ -456,6 +456,15 @@ python3 -B polaroid/qemu_early.py "$ANDROID_BUILD" --full-stock "$STOCK_DTB" \
     --qemu-rng "$PRIVATE_KERNEL_BUILD/virt-rng"
 ```
 
+Repeating the command above with each of the refreshed tablet images
+in place of `$VM_CONTROL_RAW` brought up CPU0 and CPU1 and reached
+second-stage init, /data, servicemanager and logd. The kernel reported
+`memfd_class=0` for HW184 and `memfd_class=1` for HW184M. Both probes
+exited 1 after at least two distinct keystore2 PIDs received SIGABRT
+while Android waited for android.security.maintenance. The earlier HW76
+control also hit this stop. This comparison checks the loaded policy
+and early services only. It does not exercise the sensor queue.
+
 The probe adds a temporary virtio-mmio transport and sets
 `printk.devkmsg=on` in the guest so that rate limiting cannot hide
 the switch-root and service PID messages. The first run without that
