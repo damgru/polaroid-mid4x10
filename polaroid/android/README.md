@@ -1507,6 +1507,14 @@ DropBox report appeared through ActivityManager readiness at 332796 ms.
 This checks startup logging. The guest still lacked CPU frequency stats
 and reported other missing services. It does not measure a speedup.
 
+A negative control with the earlier product, the same ARM kernel, two
+virtual CPUs, OP-TEE and preverified APEX APKs reached ActivityManager
+readiness at 565602 ms. The same check rejected 303 missing DropBox
+`am_wtf` events from that system_server. The patched guest had zero.
+The two builds differ in other changes too, and both guests reported
+delayed RCU timer wakeups. Serial input preceded resumed progress in
+each run. Neither run establishes unattended boot timing.
+
 To repeat, add `--verify-dropbox` to a `tee_image.py` run with
 `--vm-graphics`. This selects the additional serial log tags and implies
 `--ams-ready`. The check requires the CPU warning in the same system_server
@@ -5365,6 +5373,22 @@ launch per audio HAL, effects HAL and audioserver, distinct PIDs and matching
 VINTF lookups before the window sample. This passed on that recording and
 rejected an earlier run with an audioserver abort. AudioFlinger needed a
 second timeout interval during wake. These checks do not prove playback.
+
+In another dual-core test with the tablet product and virtual graphics,
+Launcher3 was focused and the status bar drawn after BOOT_COMPLETED.
+Audio continuity failed. TimeCheck recorded 6015.6 ms for
+IAudioFlinger::setParameters against a 5000 ms limit. The guest restarted
+audioserver and the core HAL. The desktop check now runs before the
+optional audio checks so a restart still fails the test and the desktop
+result remains visible. The same log contained two RCU timer wakeup
+delays of 7979 and 28155 ticks at 100 Hz. Causality remains unconfirmed.
+
+To isolate idle handling, add `--vm-poll-idle` to the same VM command.
+This requests `nohlt` on the temporary guest command line. Use a kernel
+with CONFIG_GENERIC_IDLE_POLL_SETUP=y. The check rejects missing,
+conflicting or explicitly unrecognized options and reported RCU stalls.
+It cannot prove every timer fired. Polling consumes host CPU even at idle.
+Keep it out of physical boot arguments and power measurements.
 
 For the delayed wake comparison, add `--vm-audio-wake`. This implies
 `--audio-continuity`, enables monotonic audio and Binder logs, and waits

@@ -256,7 +256,7 @@ def frames(log):
 def run(tmp, aosp, product, client, kernel, bios, timeout=120, graphics=None, framework=False, dual=False,
         boot_hmac=False, vm_runtime=False, odsign=False, ams_ready=False, first_user=False, boot_completed=False,
         vm_launcher=False, preopt=False, desktop=False, vm_audio=None, vm_compact_heap=False, vm_touch=None,
-        split_monitor=False, vm_touch_resume=False, trace_dropbox=False, audio_wake=False):
+        split_monitor=False, vm_touch_resume=False, trace_dropbox=False, audio_wake=False, poll_idle=False):
     disk = stage(tmp, aosp, product, client, graphics, vm_runtime=vm_runtime, odsign=odsign,
                  vm_launcher=vm_launcher, preopt=preopt, vm_audio=vm_audio, vm_compact_heap=vm_compact_heap,
                  vm_touch=vm_touch)
@@ -268,7 +268,8 @@ def run(tmp, aosp, product, client, kernel, bios, timeout=120, graphics=None, fr
                                           touch_resume=vm_touch_resume)
     ram.write_bytes(system_disk.first_stage((product / "ramdisk/init").read_bytes(), sd=True,
                                              metadata=True, extra=extra))
-    args = secure_guest.BOOTARGS + " printk.devkmsg=on androidboot.hardware=mid4x10 androidboot.boot_part_uuid=" + uid
+    args = secure_guest.BOOTARGS + (" nohlt" if poll_idle else "")
+    args += " printk.devkmsg=on androidboot.hardware=mid4x10 androidboot.boot_part_uuid=" + uid
 
     def observed(log):
         if desktop:
@@ -365,6 +366,17 @@ def framework_start(log, *, ams_ready=False):
         require(b"WATCHDOG KILLING SYSTEM PROCESS" not in log, "system_server watchdog")
         return int(apps[1])
     return int(run[1])
+
+
+def verify_idle_poll(log):
+    """Check the disposable VM command line and reported kernel stalls."""
+    lines = re.findall(rb"^\[ *[0-9.]+\] Kernel command line: (.+)$", log, re.M)
+    require(len(lines) == 1 and lines[0].split().count(b"nohlt") == 1
+            and b"hlt" not in lines[0].split(), "expected one VM nohlt option")
+    require(not re.search(rb"Unknown kernel command line parameters.*\bnohlt\b", log),
+            "guest kernel rejected nohlt")
+    require(not re.search(rb"rcu: .*?(?:detected stall|timer wakeup didn't happen|kthread starved)", log),
+            "RCU stall in idle polling guest")
 
 
 def verify_dropbox(log):
@@ -578,6 +590,8 @@ def main():
     parser.add_argument("--boot-hmac", action="store_true", help="verify boot-level and odsign HMAC on fresh data")
     parser.add_argument("--odsign", action="store_true", help="verify fresh odsign certificate and success properties")
     parser.add_argument("--vm-runtime", action="store_true", help="apply the QEMU timing and storage profile")
+    parser.add_argument("--vm-poll-idle", action="store_true",
+                        help="request nohlt in QEMU and reject reported RCU stalls (busy-waits on idle)")
     parser.add_argument("--vm-compact-heap", action="store_true",
                         help="test 1 GiB ART free-space targets in the temporary VM system")
     parser.add_argument("--vm-touch", nargs=2, type=Path, metavar=("MODULES", "FIRMWARE"),
@@ -631,7 +645,8 @@ def main():
                              vm_launcher=args.vm_launcher, preopt=args.preopt, desktop=args.desktop, vm_audio=args.vm_audio,
                              vm_compact_heap=args.vm_compact_heap, vm_touch=args.vm_touch,
                              vm_touch_resume=args.vm_touch_resume, split_monitor=args.split_monitor,
-                             trace_dropbox=args.verify_dropbox, audio_wake=args.vm_audio_wake)
+                             trace_dropbox=args.verify_dropbox, audio_wake=args.vm_audio_wake,
+                             poll_idle=args.vm_poll_idle)
         verify(normal, secure)
         if args.verify_boringssl:
             check_boringssl_boot.verify(normal)
@@ -662,21 +677,24 @@ def main():
             print("PASS: user 0 BOOT_COMPLETED, Launcher3 bound, screen enabled at",
                   verify_boot_completed(normal, secure), "ms since boot")
             if args.desktop:
-                if args.audio_continuity:
-                    verify_audio(normal)
-                    print("PASS: core and effects lookups with no observed audio service restart")
-                if args.vm_audio_wake:
-                    verify_audio_wake(normal)
-                    print("PASS: screen off and on dispatched to all three audio modules")
                 delay = verify_desktop(normal)
                 if delay is not None:
                     print("Launcher3 windowsDrawnDelayMs:", delay)
                 else:
                     print("Launcher3 window draw latency unavailable")
                 print("PASS: focused Launcher3 and drawn status bar from the original processes")
+                if args.audio_continuity:
+                    verify_audio(normal)
+                    print("PASS: core and effects lookups with no observed audio service restart")
+                if args.vm_audio_wake:
+                    verify_audio_wake(normal)
+                    print("PASS: screen off and on dispatched to all three audio modules")
         elif args.first_user:
             verify_first_user(normal, secure)
             print("PASS: first-user synthetic password initialized with OP-TEE AES import")
+        if args.vm_poll_idle:
+            verify_idle_poll(normal)
+            print("PASS: VM requested nohlt with no observed RCU stall")
     print("PASS: OP-TEE diagnostic HAL, vdc earlyBootEnded, APEX, Zygote and SurfaceFlinger PIDs")
 
 

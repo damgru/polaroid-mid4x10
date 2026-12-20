@@ -9,7 +9,7 @@ from unittest.mock import patch
 
 from tee_image import (AUDIO_HASHES, AUDIO_PATH, audio_package, compact_heap, verify_audio, verify_audio_wake,
                        LAUNCHER, frames, framework_start, launcher_files, verify,
-                       verify_boot_completed, verify_desktop, verify_dropbox, verify_first_user, verify_hmac, verify_odsign)
+                       verify_boot_completed, verify_desktop, verify_dropbox, verify_first_user, verify_hmac, verify_idle_poll, verify_odsign)
 
 
 class ProductTest(unittest.TestCase):
@@ -247,6 +247,18 @@ cmd() { test "$*" = "window dismiss-keyguard" && echo request; }
                        b"I/ActivityManager(  512): System now ready\r\n"
                        b"I/boot_progress_ams_ready(  512): 400000\r\n")
         return log, ready
+
+    def test_idle_poll_trace(self):
+        cmd = b"[    0.000000] Kernel command line: console=ttyAMA0 nohlt rdinit=/init\r\n"
+        verify_idle_poll(cmd + b"[ 1.0] rcu: Hierarchical SRCU implementation.\n")
+        for bad in (cmd * 2, cmd.replace(b"nohlt", b"nohlt=1"), cmd.replace(b"nohlt", b"nohlt hlt"),
+                    cmd + b'Unknown kernel command line parameters "nohlt", will be passed to user space.',
+                    cmd + b"rcu: INFO: rcu_sched detected stalls on CPUs/tasks:",
+                    cmd + b"rcu: INFO: rcu_sched self-detected stall on CPU",
+                    cmd + b"rcu: rcu_sched kthread timer wakeup didn't happen for 7979 jiffies!",
+                    cmd + b"rcu: rcu_sched kthread starved for 29314 jiffies!"):
+            with self.subTest(bad=bad), self.assertRaises(ValueError):
+                verify_idle_poll(bad)
 
     def test_early_dropbox(self):
         log, ready = self.framework_log()
