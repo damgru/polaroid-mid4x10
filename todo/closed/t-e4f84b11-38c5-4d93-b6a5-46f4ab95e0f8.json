@@ -1,0 +1,19 @@
+{
+  "tadu": 2,
+  "id": "t-e4f84b11-38c5-4d93-b6a5-46f4ab95e0f8",
+  "title": "Pass ARM media selection to the Android SD handoff and reject conflicting storage tokens",
+  "state": "done",
+  "category": "general",
+  "type": "task",
+  "priority": "high",
+  "created": "2026-12-20",
+  "started": "2026-12-20",
+  "assignees": [
+    "agent:codex"
+  ],
+  "closed": "2026-12-20",
+  "result": "Pass ARM media selection to the Android SD handoff and reject conflicting storage tokens",
+  "evidence": [
+    "Real ARM guest on simulated SD with radio and RNG: normal SD state and ordered Linux command line matched /chosen. OP-TEE, KeyMint, vdc, APEX, Zygote and SurfaceFlinger checks passed. 18 tests passed including malformed and conflicting media fields."
+  ]
+}

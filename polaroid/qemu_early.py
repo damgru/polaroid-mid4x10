@@ -732,6 +732,17 @@ def verify_slot(kernel, payload, uid, packed_kernel, packed_blob):
     require(packed_blob == sd_bootconfig(payload, uid), "slot initrd differs from first stage and GPT boot UUID")
 
 
+def check_sd_medium(cmdline, log=None):
+    """Match the normal SD handoff in /chosen and, when available, the guest kernel."""
+    words = cmdline.split()
+    require([w for w in words if w.partition("=")[0] == "storagemedia"] == ["storagemedia=sd"]
+            and "--" not in words, "expected exactly one SD medium in loader arguments")
+    if log is not None:
+        lines = re.findall(rb"^\[ *[0-9.]+\] Kernel command line: (.+)$", log, re.M)
+        require(len(lines) == 1 and lines[0].split() == cmdline.encode("ascii").split(),
+                "kernel command line differs from loader arguments")
+
+
 def early(build, *, memory=False, full_stock=None, irq=False, timer=False, pid1=False, product=None,
           synthetic_sd=False, tablet_system=None, qemu_vkms=None, vkms_seconds=None, qemu_dual=False,
           qemu_rng=None, stock_slot=None, rockchip_fixups=False, loader_fdt=None, loader_args=None,
@@ -745,12 +756,12 @@ def early(build, *, memory=False, full_stock=None, irq=False, timer=False, pid1=
         from tee_image import stage
     require(not trust_gap or (loader_fdt is not None and full_stock is not None),
             "trust gap requires --loader-fdt and --full-stock")
-    parameter = None
+    parameter = storage = None
     if loader_args is not None:
         require(loader_args in ("stock", "android") and stock_slot and loader_fdt,
                 "loader arguments need --stock-slot and --loader-fdt")
         from loader_cmdline import android_record
-        from check_sd_parm import probe
+        from check_sd_parm import selection
         from sd_boot import parameter_slots
     if loader_fdt is not None:
         require(rockchip_fixups, "loader FDT relocation needs --rockchip-fixups")
@@ -838,7 +849,9 @@ def early(build, *, memory=False, full_stock=None, irq=False, timer=False, pid1=
                 if loader_args:
                     with card.open("rb") as disk:
                         disk.seek(next(iter(parameter_slots())))
-                        parameter = probe(loader_code, disk.read(128 * 512), stock=loader_args == "stock")
+                        parameter, storage = selection(loader_code, disk.read(128 * 512),
+                                                       stock=loader_args == "stock")
+                        require(storage == (0x00040000, 1), "expected normal ARM SD selection")
                 table = json.loads(subprocess.check_output(["sfdisk", "--json", card]))["partitiontable"]
                 uid = str(UUID(table["partitions"][0]["uuid"]))
                 packed_kernel = read_local(packed_kernel, BOOT)
@@ -899,7 +912,7 @@ def early(build, *, memory=False, full_stock=None, irq=False, timer=False, pid1=
             reservation = None
             if loader_fdt is not None:
                 r2, base, tree = relocate(loader_code, original, move=move, ramdisk_size=len(blob),
-                                          prepare=prepare_tree, memory_mib=mib, stale=stale, parameter=parameter,
+                                          prepare=prepare_tree, memory_mib=mib, stale=stale, parameter=parameter, storage=storage,
                                           excluded=(TRUST_BASE, TRUST_SIZE) if trust_gap else None)
                 path.write_bytes(tree)
                 actual = subprocess.check_output(["fdtget", "-ts", path, "/chosen", "bootargs"], text=True)
@@ -907,7 +920,8 @@ def early(build, *, memory=False, full_stock=None, irq=False, timer=False, pid1=
                     require(actual.rstrip("\n") == args + (" " + LEGACY if stale else ""), "wrong loader command line")
                 else:
                     words = actual.split()
-                    require(actual.startswith(args + " ") and "storagemedia=sd" in words and
+                    check_sd_medium(actual)
+                    require(actual.startswith(args + " ") and
                             parameter.split()[-1].decode("ascii") in words and
                             not any(arg.startswith("initrd=") for arg in words), "missing SD arguments")
                     permissive = "androidboot.selinux=permissive" in words
@@ -944,6 +958,8 @@ def early(build, *, memory=False, full_stock=None, irq=False, timer=False, pid1=
             if qemu_monitor:
                 normal = monitor_slot.boot(Path(tmp), build, work, card, path, r2, base, blob,
                                            radio=bool(qemu_radio), trace_rng=qemu_rng is not None)
+                check_sd_medium(actual, normal)
+                print("PASS kernel command line matches ARM SD selection and /chosen")
                 if qemu_rng is not None:
                     from qemu_handoff import check_rng_transfer
                     check_vm_rng(normal)

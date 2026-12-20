@@ -1660,6 +1660,15 @@ loads the verified kernel at the Android header address, the relocated
 tree at 0x65600000 and the read-back ramdisk at 0x65bf0000. The virtual
 monitor starts separately from the emulated bootloader routines.
 
+The SD replay passes the driver word and SD mode from the ARM partition
+probe to the argument builder. Before launching the VM the harness rejects
+a missing, repeated or conflicting storage field in the relocated tree.
+After the run it compares the complete ordered argument list from Linux
+with `/chosen/bootargs`. This is a host diagnostic, not a device-side mount
+guard. With the radio and RNG options the two lists matched, including a
+single `storagemedia=sd`. The test still supplies the SD marker in memory
+and starts the guest with simulated storage.
+
 The test checks the Linux banks above, including the 32 MiB no-map
 logo region. The SD address in the partition UUID lookup must match
 the card seen by Linux. Android mounted metadata, system and data.

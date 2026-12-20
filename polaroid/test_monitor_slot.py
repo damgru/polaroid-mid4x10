@@ -9,13 +9,26 @@ import unittest
 from unittest.mock import patch
 
 from monitor_slot import prepare, radio_modules, verify_slot_boot
-from qemu_early import check_vm_rng, early, guest_modules, virt_psci_tree
+from qemu_early import check_sd_medium, check_vm_rng, early, guest_modules, virt_psci_tree
 from qemu_handoff import check_rng_transfer
 from ram import secure_guest, system_disk
 from ram.rockchip_boot import verify_handoff
 
 
 class SlotTest(unittest.TestCase):
+    def test_kernel_sd_handoff(self):
+        args = "rdinit=/init storagemedia=sd loader.timestamp=test"
+        line = b"[    0.000000] Kernel command line: " + args.encode() + b"\r\n"
+        check_sd_medium(args + "\n", line)
+        for bad in ("", "storagemedia=emmc", "storagemedia=sd storagemedia=emmc",
+                    "storagemedia=sd storagemedia=sd", "storagemedia storagemedia=sd",
+                    "-- storagemedia=sd"):
+            with self.subTest(bad=bad), self.assertRaisesRegex(ValueError, "SD medium"):
+                check_sd_medium(bad)
+        for log in (b"", line * 2, line.replace(b"=sd", b"=emmc"), line.replace(b"rdinit=/init", b"")):
+            with self.subTest(log=log), self.assertRaisesRegex(ValueError, "kernel command line"):
+                check_sd_medium(args, log)
+
     def test_radio_requires_monitor(self):
         with self.assertRaisesRegex(ValueError, "requires --qemu-monitor"):
             early(Path("."), qemu_radio=Path("."))
