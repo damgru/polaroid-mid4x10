@@ -1833,3 +1833,48 @@ scratch system with two regular BoringSSL init files passed all three
 startup self-tests, odsign verification and the changing VKMS frame
 check. system_server started at 369539 ms on one emulated core. This
 timing is specific to the emulator.
+
+#### Virtual monitor at RK3126 RAM addresses
+
+The optional single-core `--virt-rkram` profile combines the SD kernel
+above with the address range from the board simulation. Build the
+monitor in a separate private directory. Use the existing boot-state TA,
+test HAL and SELinux policy from the split monitor test.
+
+```sh
+bash polaroid/kernel/optee-link/build.sh --virt-rkram "$OPTEE_OS" "$RKRAM_WORK" "$ta"
+kernel="$TEE_SD_OUT/arch/arm/boot/zImage"
+python3 -B polaroid/ram/rockchip_monitor.py "$RKRAM_WORK" "$AOSP" "$PRODUCT" "$kernel" "$NEW_HAL/libhal_check.so" --keystore-policy "$POLICY"
+python3 -B polaroid/tee_image.py "$AOSP" "$PRODUCT" "$kernel" "$RKRAM_WORK" "$NEW_HAL/libhal_check.so" --split-monitor --timeout 520
+```
+
+QEMU virt starts RAM at 0x40000000. Of the 1536 MiB allocated, the
+lower 512 MiB are absent from both Linux and OP-TEE memory maps. The
+remaining 1 GiB is divided as follows.
+
+| Range (inclusive) | Use |
+| --- | --- |
+| 0x60000000–0x683fffff | First Linux bank |
+| 0x68400000–0x691fffff | Test OP-TEE private memory |
+| 0x69200000–0x693fffff | Shared memory |
+| 0x69400000–0x9fffffff | Second Linux bank |
+
+The test requires the complete Linux build tree. Before launch it
+checks decompression bounds for the header entry at 0x60408000. The
+nonsecure stub is at 0x63000000, beyond the checked workspace. The
+virtual DTB at 0x65600000 and initramfs at 0x65bf0000 use the addresses
+observed after running the stock loader code in simulation. The monitor
+returns directly to the stub. This run does not execute the stock loader.
+
+Linux reported both expected banks and 1032192 KiB total. The SD
+client successfully contacted Android 17 keystore2 under SELinux.
+The full product snapshot with regular BoringSSL init files also
+passed vdc earlyBootEnded, APEX activation and the Zygote and
+SurfaceFlinger process checks. The SD kernel has no virtio RNG driver.
+prng_seeder reported a timeout opening /dev/hw_random and hung. A
+read-only check of the stock OS found neither /dev/hw_random nor
+/sys/class/misc/hw_random. This does not establish whether the SoC
+has a usable entropy source. The virtual GIC, console, SD controller
+and diagnostic KeyMint remain test components. The reserved gap is
+hypothetical. No physical isolation, firmware entry, panel output or
+persistent key storage was tested.

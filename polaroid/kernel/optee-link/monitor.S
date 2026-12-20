@@ -8,7 +8,7 @@ _start:
     mov r1, #0
     mov r2, #0
     mov r3, #0
-    mov lr, #0x41000000
+    ldr lr, =NS_ENTRY
     ldr pc, =TEE_BASE
 
 .section .nonsecure, "ax"
@@ -40,8 +40,8 @@ _start:
     bl print
     mov r0, #0
     mvn r1, #0
-    mov r2, #0x46000000
-    mov pc, #0x44000000
+    ldr r2, =DTB_ADDR
+    ldr pc, =KERNEL_ADDR
 fail:
     adr r1, error
     bl print

@@ -6,12 +6,12 @@ import tempfile
 import time
 
 from qemu_tee import initrd, verify_client
-from rockchip_boot import command, verify_handoff
+from rockchip_boot import command, memory_base, verify_handoff
 from secure_guest import BOOTARGS
 
 
-def verify(log, *, split=False, keystore=False):
-    pos = verify_handoff(log, split=split)
+def verify(log, *, split=False, keystore=False, ram_base=0x40000000):
+    pos = verify_handoff(log, split=split, ram_base=ram_base)
     if keystore:
         markers = (b"MID4X10-manager-ready=true", b"started service 'keystore2' has pid ",
                     b"Received sys.powerctl='reboot'", b"reboot: Restarting system")
@@ -65,7 +65,7 @@ def run(work, aosp, product, kernel, hal, tmp, keystore_policy=None):
         finally:
             if vm.poll() is None:
                 vm.kill()
-    verify(console.read_bytes(), split=split, keystore=bool(keystore_policy))
+    verify(console.read_bytes(), split=split, ram_base=memory_base(work), keystore=bool(keystore_policy))
 
 
 if __name__ == "__main__":

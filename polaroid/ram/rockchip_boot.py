@@ -3,18 +3,37 @@ import os
 from pathlib import Path
 import re
 import subprocess
+import sys
 
 
 SOURCE = Path(__file__).resolve().parents[1] / "kernel/optee-link"
 
 
-def verify_handoff(log, *, split):
+def layout(work):
+    config = dict(line.split("=", 1) for line in (work / "out/conf.mk").read_text().splitlines()
+                  if "=" in line)
+    base, size, shm, shared = (int(config["CFG_" + key], 0) for key in
+                                ("TZDRAM_START", "TZDRAM_SIZE", "SHMEM_START", "SHMEM_SIZE"))
+    ram_base = 0x60000000 if base == 0x68400000 else 0x40000000
+    split = base == ram_base + 0x08400000
+    if (base, size, shm, shared) not in (
+            (ram_base + 0x08400000, 0xe00000, ram_base + 0x09200000, 0x200000),
+            (0xb0000000, 0x1000000, 0xb1000000, 0x200000)):
+        raise ValueError("unexpected monitor memory layout")
+    return ram_base, split, base, size, shm, config.get("CFG_PL011") == "y"
+
+
+def memory_base(work):
+    return layout(work)[0]
+
+
+def verify_handoff(log, *, split, ram_base=0x40000000):
     if not log.startswith(b"OPTEE UID CAPS SHM PASS\n") or b"OPTEE FAIL" in log:
         raise ValueError("nonsecure OP-TEE discovery failed")
     if split:
         banks = re.findall(rb"node +0: \[mem (0x[0-9a-f]+)-(0x[0-9a-f]+)\]", log)
         if [(int(lo, 16), int(hi, 16)) for lo, hi in banks] != [
-                (0x40000000, 0x483fffff), (0x49400000, 0x7fffffff)]:
+                (ram_base, ram_base + 0x083fffff), (ram_base + 0x09400000, ram_base + 0x3fffffff)]:
             raise ValueError("unexpected Linux memory banks")
     total = b"K/1032192K available" if split else b"K/1048576K available"
     pos = 0
@@ -32,31 +51,41 @@ def command(work, tmp, kernel, ram, args, card=None, *, product_boot=False, touc
     defines = dict(re.findall(r"^#define (GIC\w+) (0x[0-9a-f]+)$", header.read_text(), re.M))
     if defines.get("GICD_BASE") != "0x08000000" or defines.get("GICC_BASE") != "0x08010000":
         raise ValueError("requires a virtual GIC, never use a board ELF")
-    config = dict(line.split("=", 1) for line in (work / "out/conf.mk").read_text().splitlines()
-                  if "=" in line)
-    base, size, shm, shared = (int(config["CFG_" + key], 0) for key in
-                                ("TZDRAM_START", "TZDRAM_SIZE", "SHMEM_START", "SHMEM_SIZE"))
-    split = base == 0x48400000
-    if (base, size, shm, shared) not in ((0x48400000, 0xe00000, 0x49200000, 0x200000),
-                                          (0xb0000000, 0x1000000, 0xb1000000, 0x200000)):
-        raise ValueError("unexpected monitor memory layout")
-    if product_boot and (not split or config.get("CFG_PL011") != "y"):
-        raise ValueError("full product requires a --virt-split build with secure PL011")
+    ram_base, split, base, size, shm, console = layout(work)
+    rkram = ram_base == 0x60000000
+    if product_boot and (not split or not console):
+        raise ValueError("full product requires a split virtual build with secure PL011")
     if split and any(arg.startswith("mem=") for arg in args.split()):
         raise ValueError("mem= would overwrite the split Linux banks")
     if not split:
         args += " mem=1024M"
     core = work / "out/core/tee-pager_v2.bin"
     prefix = os.environ.get("CROSS_COMPILE", "arm-linux-gnueabihf-")
+    if rkram:
+        # Match the stock header and force the ARM decompressor relocation.
+        # check_boot_memory verifies the Image, BSS, stack and heap fit below
+        # 0x62000000. Keep the nonsecure trampoline above that workspace.
+        image = kernel.resolve(strict=True)
+        if image.parts[-4:] != ("arch", "arm", "boot", "zImage"):
+            raise ValueError("RK RAM layout requires a Linux build tree")
+        subprocess.run([sys.executable, "-B", SOURCE.parents[1] / "check_boot_memory.py",
+                        image.parents[3], "--bounds-only"], check=True)
+    entry = 0x63000000 if rkram else 0x41000000
+    kernel_addr = 0x60408000 if rkram else 0x44000000
+    dtb_addr = 0x65600000 if rkram else 0x46000000
     obj = tmp / "monitor.o"
     subprocess.run([prefix + "as", "--defsym", f"TEE_BASE={base}", "--defsym", f"SHM_BASE={shm}",
-                    SOURCE / "monitor.S", "-o", obj], check=True)
+                    "--defsym", f"NS_ENTRY={entry}", "--defsym", f"DTB_ADDR={dtb_addr}",
+                    "--defsym", f"KERNEL_ADDR={kernel_addr}", SOURCE / "monitor.S", "-o", obj], check=True)
     for section in ("text", "nonsecure"):
         subprocess.run([prefix + "objcopy", "-j", "." + section, "-O", "binary",
                         obj, tmp / section], check=True)
     tree = tmp / "virt.dtb"
     machine = "virt,secure=on,gic-version=2,highmem=off"
-    cmd = ["qemu-system-arm", "-cpu", "cortex-a7", "-m", "1024" if split else "2048", "-smp", "1",
+    # QEMU virt always starts RAM at 0x40000000. Neither guest uses the
+    # lower 512 MiB in the RK layout. Never expose it in the guest DT.
+    mib = 1536 if rkram else (1024 if split else 2048)
+    cmd = ["qemu-system-arm", "-cpu", "cortex-a7", "-m", str(mib), "-smp", "1",
            "-nodefaults", "-nic", "none", "-display", "none", "-serial", "stdio",
            "-monitor", "none", "-no-reboot"]
     if product_boot:
@@ -69,19 +98,24 @@ def command(work, tmp, kernel, ram, args, card=None, *, product_boot=False, touc
                     "-device", "sdhci-pci", "-device", "sd-card,drive=sys"])
     subprocess.run([*cmd, "-M", f"{machine},dumpdtb={tree}"], check=True, timeout=10)
     if split:
-        subprocess.run(["fdtput", "-tx", tree, "/memory@40000000", "reg",
-                        "0", "40000000", "0", "08400000", "0", "49400000", "0", "36c00000"], check=True)
+        node = f"/memory@{ram_base:x}"
+        if rkram:
+            subprocess.run(["fdtput", "-r", tree, "/memory@40000000"], check=True)
+            subprocess.run(["fdtput", "-p", "-ts", tree, node, "device_type", "memory"], check=True)
+        subprocess.run(["fdtput", "-tx", tree, node, "reg", "0", f"{ram_base:x}", "0", "08400000",
+                        "0", f"{ram_base + 0x09400000:x}", "0", "36c00000"], check=True)
     subprocess.run(["fdtput", "-ts", tree, "/chosen", "bootargs", args], check=True)
-    initrd_base = 0x4a000000 if split else 0x48000000
+    initrd_base = 0x65bf0000 if rkram else (0x4a000000 if split else 0x48000000)
+    ram_limit = base - initrd_base if rkram else 0x8000000
     for key, offset in (("start", 0), ("end", ram.stat().st_size)):
         subprocess.run(["fdtput", "-tu", tree, "/chosen", "linux,initrd-" + key,
                         str(initrd_base + offset)], check=True)
     for key, value in (("compatible", "linaro,optee-tz"), ("method", "smc")):
         subprocess.run(["fdtput", "-p", "-ts", tree, "/firmware/optee", key, value], check=True)
     cmd.extend(["-M", machine, "-bios", tmp / "text"])
-    for path, addr, limit in ((core, base, size), (tmp / "nonsecure", 0x41000000, 0x100000),
-                              (kernel, 0x44000000, 0x2000000), (tree, 0x46000000, 0x100000),
-                              (ram, initrd_base, 0x8000000)):
+    for path, addr, limit in ((core, base, size), (tmp / "nonsecure", entry, 0x100000),
+                              (kernel, kernel_addr, 0xc00000 if rkram else 0x2000000), (tree, dtb_addr, 0x100000),
+                              (ram, initrd_base, ram_limit)):
         if not path.is_file() or not 0 < path.stat().st_size <= limit or "," in str(path):
             raise ValueError("invalid virtual loader input")
         cmd.extend(["-device", f"loader,file={path},addr={addr:#x},force-raw=on"])

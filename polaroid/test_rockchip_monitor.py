@@ -2,6 +2,7 @@
 import os
 from pathlib import Path
 import sys
+import tempfile
 import unittest
 from unittest.mock import patch
 
@@ -46,6 +47,33 @@ class MonitorTest(unittest.TestCase):
         with self.assertRaises(ValueError):
             verify_product(normal, secure.replace(b"KeyMint accepted MODULE_HASH", b"missing"))
 
+    def test_rkram_layout(self):
+        from ram.rockchip_boot import memory_base
+        with tempfile.TemporaryDirectory() as tmp:
+            work = Path(tmp)
+            (work / "out").mkdir()
+            conf = work / "out/conf.mk"
+            raw = ("CFG_TZDRAM_START=0x68400000\nCFG_TZDRAM_SIZE=0xe00000\n"
+                   "CFG_SHMEM_START=0x69200000\nCFG_SHMEM_SIZE=0x200000\n")
+            conf.write_text(raw)
+            self.assertEqual(memory_base(work), 0x60000000)
+            for bad in (raw.replace("6920", "4920"), raw.replace("6840", "6841"),
+                        raw.replace("0xe00000", "0xf00000")):
+                conf.write_text(bad)
+                with self.assertRaisesRegex(ValueError, "layout"):
+                    memory_base(work)
+
+    @unittest.skipUnless(os.getenv("TEE_RKRAM_LOGS"), "requires private RK RAM product logs")
+    def test_rkram_product(self):
+        from ram.rockchip_boot import verify_handoff
+        from tee_image import verify as verify_product
+        logs = Path(os.environ["TEE_RKRAM_LOGS"])
+        normal = (logs / "normal.log").read_bytes()
+        verify_handoff(normal, split=True, ram_base=0x60000000)
+        verify_product(normal, (logs / "secure.log").read_bytes())
+        with self.assertRaisesRegex(ValueError, "banks"):
+            verify_handoff(normal, split=True)
+
     def test_build_id_optional(self):
         verify(LOG)
         verify(LOG.replace(b"4.9", b"4.9 (12345678)"))
@@ -70,6 +98,12 @@ class MonitorTest(unittest.TestCase):
                  b"node   0: [mem 0x0000000049400000-0x000000007fffffff]\r\n")
         log = LOG.replace(b"Memory:", banks + b"Memory:").replace(b"1048576K", b"1032192K")
         verify(log, split=True)
+        rk = log.replace(b"40000000-", b"60000000-").replace(b"483fffff", b"683fffff")
+        rk = rk.replace(b"49400000", b"69400000").replace(b"7fffffff", b"9fffffff")
+        verify(rk, split=True, ram_base=0x60000000)
+        for bad in (log, rk.replace(b"683fffff", b"68400fff"), rk.replace(b"69400000", b"693ff000")):
+            with self.assertRaisesRegex(ValueError, "banks"):
+                verify(bad, split=True, ram_base=0x60000000)
         for bad in (LOG, log.replace(banks, b""), log.replace(banks, banks * 2),
                     log.replace(b"483fffff", b"48400fff"), log.replace(b"49400000", b"493ff000"),
                     log.replace(b"1032192K", b"1048576K")):

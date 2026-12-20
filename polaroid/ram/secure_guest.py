@@ -102,7 +102,7 @@ def boot(tmp, bios, kernel, ram, bootargs, *, card=None, timeout=45, rng=False, 
                 vm.kill()
         log = console.read_bytes()
     if split_monitor:
-        rockchip_boot.verify_handoff(log, split=True)
+        rockchip_boot.verify_handoff(log, split=True, ram_base=rockchip_boot.memory_base(bios))
     return log, secure.read_bytes()
 
 

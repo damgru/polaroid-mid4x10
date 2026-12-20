@@ -1,0 +1,10 @@
+{
+  "tadu": 2,
+  "id": "t-5cc1221d-659b-4ed1-937c-7fdad004b086",
+  "title": "Provide a qualified early entropy source for prng_seeder on RK3126 without the virtual RNG",
+  "state": "pending",
+  "category": "general",
+  "type": "task",
+  "priority": "high",
+  "created": "2026-12-20"
+}

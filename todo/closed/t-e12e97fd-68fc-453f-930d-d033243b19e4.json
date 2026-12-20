@@ -1,0 +1,19 @@
+{
+  "tadu": 2,
+  "id": "t-e12e97fd-68fc-453f-930d-d033243b19e4",
+  "title": "Exercise virtual OP-TEE monitor at RK3126 RAM addresses with the SD kernel",
+  "state": "done",
+  "category": "general",
+  "type": "task",
+  "priority": "high",
+  "created": "2026-12-20",
+  "started": "2026-12-20",
+  "assignees": [
+    "agent:codex"
+  ],
+  "closed": "2026-12-20",
+  "result": "Exercise virtual OP-TEE monitor at RK3126 RAM addresses with the SD kernel",
+  "evidence": [
+    "RK3126 RAM and header entry in QEMU verified with the SD kernel. Both split layouts passed Android keystore2. Product started Zygote and SurfaceFlinger. 105 tests passed, 9 skipped. Physical isolation remains unverified."
+  ]
+}

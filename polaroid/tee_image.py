@@ -528,7 +528,7 @@ def main():
     parser.add_argument("--verify-boringssl", action="store_true",
                         help="check regular ARM32 init files and all three self-test exits")
     parser.add_argument("--split-monitor", action="store_true",
-                        help="use a --virt-split build directory in place of the TF-A BIOS")
+                        help="use a --virt-split or --virt-rkram build directory in place of the TF-A BIOS")
     parser.add_argument("--dual", action="store_true", help="use two CPUs with matching --dual firmware")
     parser.add_argument("--boot-hmac", action="store_true", help="verify boot-level and odsign HMAC on fresh data")
     parser.add_argument("--odsign", action="store_true", help="verify fresh odsign certificate and success properties")
