@@ -1,0 +1,19 @@
+{
+  "tadu": 2,
+  "id": "t-0b5407a8-6a88-4f45-b986-d7decc2bb951",
+  "title": "Feed Android 17 keystore2 entropy to the OP-TEE system RNG on ARM",
+  "state": "done",
+  "category": "general",
+  "type": "task",
+  "priority": "high",
+  "created": "2026-12-20",
+  "started": "2026-12-20",
+  "assignees": [
+    "agent:codex"
+  ],
+  "closed": "2026-12-20",
+  "result": "Feed Android 17 keystore2 entropy to the OP-TEE system RNG on ARM",
+  "evidence": [
+    "ARM32 diagnostic client sent keystore2-sized 64-byte RNG input via AIDL and OP-TEE in two 32-byte events. Previous firmware rejected it. 18 TEE and 6 disk tests passed plus separate host failure injection. Automatic idle feeder remains untested."
+  ]
+}

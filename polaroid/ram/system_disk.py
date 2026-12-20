@@ -597,7 +597,7 @@ def verify_reload(log, touch):
 
 def make_disk(tmp, product, policy, aosp, *, zram=False, sd=False, usb=False, services=None, sensors=None,
               stream=False, touch=False, reload_modules=None, fuse=False, quota=False, art=None, apex_mounts=False,
-              sqlite=None, accounting=False, tee_client=None, keystore=False):
+              sqlite=None, accounting=False, tee_client=None, keystore=False, entropy=False):
     root = tmp / "root"
     root.mkdir()
     populate(root, product, policy, aosp, zram=zram, sd=sd)
@@ -623,7 +623,7 @@ def make_disk(tmp, product, policy, aosp, *, zram=False, sd=False, usb=False, se
         if not services or not sd or sensors:
             raise ValueError("KeyMint test requires its own SD and servicemanager guest")
         from tee_registry import install
-        install(root, aosp, tee_client, compile_probe)
+        install(root, aosp, tee_client, compile_probe, entropy=entropy)
         if keystore:
             from tee_registry import install_keystore
             install_keystore(root, aosp, services, compile_probe)
@@ -683,7 +683,7 @@ on late-fs
             label = "u:object_r:mid4x10_sensor_client_exec:s0"
         vendor_path = path.removeprefix("/system")
         expected = None
-        if tee_client and path == "/system/bin/mid4x10-keymint-client":
+        if tee_client and path in ("/system/bin/mid4x10-keymint-client", "/system/bin/mid4x10-entropy"):
             label = "u:object_r:keystore_exec:s0"
         if tee_client and path == "/vendor/bin/hw/android.hardware.security.keymint-service":
             expected = "u:object_r:hal_keymint_default_exec:s0"

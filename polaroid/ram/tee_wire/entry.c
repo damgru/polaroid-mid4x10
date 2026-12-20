@@ -1,5 +1,36 @@
 // QEMU-only serialization test, with a private test UUID and no key operations.
 #include <tee_internal_api.h>
+#include <pta_system.h>
+
+// The boot-scoped TA serializes invocations. Report success only when
+// the system PTA accepted this invocation's Android entropy contribution.
+static bool entropy_accepted;
+void feed_entropy(const uint8_t *bytes, size_t length);
+
+void feed_entropy(const uint8_t *bytes, size_t length)
+{
+    const TEE_UUID uuid = PTA_SYSTEM_UUID;
+    TEE_TASessionHandle session = TEE_HANDLE_NULL;
+    TEE_Param args[4] = {0};
+    uint32_t origin = 0;
+    if (length != 64 || TEE_OpenTASession(&uuid, TEE_TIMEOUT_INFINITE, 0,
+                                         args, &session, &origin) != TEE_SUCCESS)
+        return;
+    uint32_t types = TEE_PARAM_TYPES(TEE_PARAM_TYPE_MEMREF_INPUT, TEE_PARAM_TYPE_NONE,
+                                     TEE_PARAM_TYPE_NONE, TEE_PARAM_TYPE_NONE);
+    // The pinned OP-TEE Fortuna provider consumes at most 32 bytes per event.
+    // Send both halves separately, and fail the request if either call fails.
+    size_t offset = 0;
+    for (; offset < length; offset += 32) {
+        args[0].memref.buffer = (void *)(bytes + offset);
+        args[0].memref.size = 32;
+        if (TEE_InvokeTACommand(session, TEE_TIMEOUT_INFINITE, PTA_SYSTEM_ADD_RNG_ENTROPY,
+                                types, args, &origin) != TEE_SUCCESS)
+            break;
+    }
+    entropy_accepted = offset == length;
+    TEE_CloseTASession(session);
+}
 
 extern size_t wire_probe(const uint8_t *input, uint8_t *output);
 
@@ -62,17 +93,17 @@ TEE_Result TA_InvokeCommandEntryPoint(void *ctx, uint32_t cmd, uint32_t types, T
         return ended ? TEE_SUCCESS : TEE_ERROR_BAD_STATE;
     }
 #endif
-    uint8_t input[4], output[64];
+    uint8_t input[69], output[64];
     if (cmd > 1 || types != TEE_PARAM_TYPES(TEE_PARAM_TYPE_MEMREF_INPUT, TEE_PARAM_TYPE_MEMREF_OUTPUT,
                                         TEE_PARAM_TYPE_NONE, TEE_PARAM_TYPE_NONE))
         return TEE_ERROR_BAD_PARAMETERS;
     size_t length = params[0].memref.size;
-    if ((length != 3 && !(cmd == 1 && length == 4)) || !params[0].memref.buffer)
+    if ((length != 3 && !(cmd == 1 && (length == 4 || length == sizeof(input)))) || !params[0].memref.buffer)
         return TEE_ERROR_BAD_PARAMETERS;
 
     TEE_MemMove(input, params[0].memref.buffer, length);
     // A state transition must never run for a failed output-buffer check.
-    if (cmd == 1 && length == 4 && input[2] == 0x1c) {
+    if (length == sizeof(input) || (cmd == 1 && length == 4 && input[2] == 0x1c)) {
 #ifndef MID4X10_BOOT_STATE
         return TEE_ERROR_BAD_PARAMETERS;
 #else
@@ -80,7 +111,13 @@ TEE_Result TA_InvokeCommandEntryPoint(void *ctx, uint32_t cmd, uint32_t types, T
             return TEE_ERROR_BAD_PARAMETERS;
 #endif
     }
+    entropy_accepted = false;
     size_t size = cmd ? dispatch(ctx, input, length, output) : wire_probe(input, output);
+    if (length == sizeof(input)) {
+        TEE_MemFill(input, 0, sizeof(input));
+        if (size && !entropy_accepted)
+            return TEE_ERROR_GENERIC;
+    }
     if (!size || size > sizeof(output))
         return TEE_ERROR_BAD_PARAMETERS;
     if (params[1].memref.size < size) {

@@ -4046,10 +4046,43 @@ The test rejects a missing VINTF record, a client failure or a restart.
 Keystore2 maps the default instance to the TRUSTED_ENVIRONMENT slot
 in service.rs. Selecting that slot only tests how the service dispatches
 a request. The diagnostic HAL still reports SOFTWARE. It rejects
-computeSharedSecret and addRngEntropy. No key creation, provisioning,
+computeSharedSecret. No key creation, provisioning,
 module hash delivery after APEX activation, or physical isolation was
 tested. This result applies only to the separate guest. The full board
 image still lacks its production HAL.
+
+#### Testing Android entropy input through the system PTA
+
+Rebuild the boot-scoped firmware and registry client in new private
+directories. The earlier registry guest remains available without the
+entropy option. Run the combined test as follows.
+
+```sh
+python3 -B polaroid/ram/qemu_tee.py "$AOSP" "$PRODUCT" "$TEE_VIRT_KERNEL" "$TEE_BOOT_BIOS" --registry "$NEW_HAL/libhal_check.so" "$POLICY" --entropy --keystore
+```
+
+A separate keystore-domain process obtains 64 fresh bytes with Bionic
+getentropy, matching the contribution size in AOSP keystore2/src/entropy.rs.
+It checks rejection of a 63-byte request, sends 64 bytes via remote
+IKeyMintDevice.addRngEntropy and repeats the SOFTWARE hardware info
+query. No input bytes are logged. The diagnostic only accepts the
+canonical 69-byte CBOR frame for this operation. Shared memory output
+starts at offset 128 so that it cannot overlap this input.
+
+The OP-TEE system PTA forwards nonsecure input to the Fortuna provider.
+In the pinned source, core/crypto/rng_fortuna.c limits each event to
+32 bytes. The TA submits two 32-byte events and requires success from
+both commands before returning the AOSP response. A failed second call
+can leave the first contribution in the pool. The check confirms PTA
+acceptance, without measuring reseeding or entropy quality.
+
+The combined guest passed with six services. The same client failed
+the entropy check with the previous lifecycle firmware. To repeat both
+cases set TEE_ENTROPY_PRIOR to that older firmware alongside the registry
+test variables in polaroid/test_tee_registry.py. The regular keystore2
+idle feeder waits for a security-level operation. This test invokes
+the HAL directly and does not exercise that trigger, provision keys
+or establish a hardware entropy source on RK3126.
 
 The physical product has no confirmed secure-world KeyMint implementation.
 In a disposable copy with the board fstab and manifest, init mounted the

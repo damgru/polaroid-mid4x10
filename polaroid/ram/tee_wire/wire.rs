@@ -12,6 +12,7 @@ extern "C" {
     fn memalign(align: usize, size: usize) -> *mut u8;
     fn free(ptr: *mut u8);
     fn TEE_GenerateRandom(dest: *mut u8, len: usize);
+    fn feed_entropy(bytes: *const u8, len: usize);
     fn TEE_Panic(code: u32) -> !;
 }
 
@@ -74,8 +75,10 @@ use kmr_wire::keymint::SecurityLevel;
 struct Unavailable;
 struct TeeRandom;
 impl crypto::Rng for TeeRandom {
-    fn add_entropy(&mut self, _: &[u8]) {
-        panic!()
+    fn add_entropy(&mut self, data: &[u8]) {
+        // SAFETY: the PTA consumes the borrowed input synchronously. The
+        // entry point checks its result because Rng has no error return.
+        unsafe { feed_entropy(data.as_ptr(), data.len()) }
     }
     fn fill_bytes(&mut self, dest: &mut [u8]) {
         unsafe { TEE_GenerateRandom(dest.as_mut_ptr(), dest.len()) }
@@ -156,12 +159,15 @@ pub unsafe extern "C" fn dispatch(
     output: *mut u8,
 ) -> usize {
     let request = core::slice::from_raw_parts(input, len);
-    // Canonical empty requests only. No key or boot-info input from the client.
+    // AOSP keystore2 feeds exactly 64 bytes. Accept only its canonical
+    // AddRngEntropy request in addition to the three no-argument queries.
+    let entropy = len == 69 && request.starts_with(&[0x82, 0x12, 0x81, 0x58, 64]);
     if ctx.is_null()
-        || !matches!(
-            request,
-            [0x82, 0x11, 0x80] | [0x82, 0x18, 0x51 | 0x1c, 0x80]
-        )
+        || !entropy
+            && !matches!(
+                request,
+                [0x82, 0x11, 0x80] | [0x82, 0x18, 0x51 | 0x1c, 0x80]
+            )
     {
         return 0;
     }

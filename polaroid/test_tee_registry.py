@@ -81,3 +81,36 @@ class RegistryTest(unittest.TestCase):
                                 capture_output=True, timeout=100)
         self.assertEqual(result.returncode, 0, result.stderr[-1500:])
         self.assertIn(b"keystore2 V6 remote security level passed", result.stdout)
+
+    def test_entropy_result(self):
+        log = (b"started service 'exec 3 (/system/bin/mid4x10-entropy)' has pid 67\n"
+               b"Service 'exec 3 (/system/bin/mid4x10-entropy)' (pid 67) exited with status 0 waiting\n"
+               b"Received sys.powerctl='reboot'")
+        tee_registry.verify_entropy(log)
+        for old, new in ((b"pid 67)", b"pid 68)"), (b"status 0", b"status 55"),
+                         (b"Service 'exec 3", b"Service 'exec 4"), (b"Received", b"missing"),
+                         (b"Service 'exec", b"Received sys.powerctl='reboot'\nService 'exec")):
+            with self.subTest(old=old), self.assertRaises(ValueError):
+                tee_registry.verify_entropy(log.replace(old, new, 1))
+
+    def test_entropy_needs_registry(self):
+        result = subprocess.run([sys.executable, "-B", SCRIPT, *["."] * 4, "--entropy"], capture_output=True)
+        self.assertEqual(result.returncode, 2)
+        self.assertIn(b"--entropy requires --registry", result.stderr)
+
+    @unittest.skipUnless(all(os.getenv(k) for k in (*ENV, "TEE_ENTROPY_PRIOR")),
+                         "needs registry guest and firmware with and without RNG input")
+    def test_entropy_guest(self):
+        paths = [os.environ[k] for k in ENV]
+        for bios, success in ((paths[3], True), (os.environ["TEE_ENTROPY_PRIOR"], False)):
+            with self.subTest(success=success):
+                result = subprocess.run([sys.executable, "-B", SCRIPT, *paths[:3], bios,
+                                         "--registry", *paths[4:], "--entropy", "--keystore"],
+                                        capture_output=True, timeout=100)
+                if success:
+                    self.assertEqual(result.returncode, 0, result.stderr[-1500:])
+                    self.assertIn(b"PTA accepted 64 bytes", result.stdout)
+                    self.assertIn(b"six services", result.stdout)
+                else:
+                    self.assertNotEqual(result.returncode, 0)
+                    self.assertIn(b"Android KeyMint entropy exchange failed", result.stderr)

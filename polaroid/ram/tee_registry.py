@@ -18,7 +18,7 @@ MANIFEST = """<manifest version="1.0" type="device" target-level="202604">
 """
 
 
-def install(root, aosp, client, compile_probe):
+def install(root, aosp, client, compile_probe, *, entropy=False):
     if client.name != "libhal_check.so" or client.is_symlink() or not client.is_file():
         raise ValueError("expected private registry-enabled libhal_check.so")
     system = root / "system"
@@ -39,6 +39,8 @@ def install(root, aosp, client, compile_probe):
     compile_probe(system, aosp, SERVER, "tee_registry.c", ["-DREGISTRY_SERVER", lib])
     (system / "bin" / SERVER).rename(vendor / "bin/hw" / SERVER)
     compile_probe(system, aosp, CLIENT, "tee_registry.c", [lib])
+    if entropy:
+        compile_probe(system, aosp, "mid4x10-entropy", "tee_registry.c", ["-DREGISTRY_ENTROPY", lib])
     with (system / "etc/init/hw/init.rc").open("a") as rc:
         rc.write(f"""
 service vendor.mid4x10-keymint /vendor/bin/hw/{SERVER}
@@ -53,6 +55,8 @@ on early-boot
     start vendor.mid4x10-keymint
     exec - keystore keystore -- /system/bin/{CLIENT}
 """)
+        if entropy:
+            rc.write("    exec - keystore keystore -- /system/bin/mid4x10-entropy\n")
 
 
 def verify(log):
@@ -117,3 +121,15 @@ def verify_keystore(log):
             raise ValueError("missing framework keystore2 VINTF record")
     if b"Service 'keystore2' (pid %s) received SIGTERM" % server[1] not in after:
         raise ValueError("keystore2 did not survive until shutdown")
+
+
+def verify_entropy(log):
+    before, reboot, _ = log.partition(b"Received sys.powerctl='reboot'")
+    clients = list(re.finditer(rb"started service '(exec \d+ \(/system/bin/mid4x10-entropy\))' "
+                               rb"has pid (\d+)\n", before))
+    if not reboot or len(clients) != 1:
+        raise ValueError("missing or repeated entropy probe")
+    client = clients[0]
+    marker = b"Service '%s' (pid %s) exited with status 0 " % (client[1], client[2])
+    if marker not in before[client.end():]:
+        raise ValueError("Android KeyMint entropy exchange failed")

@@ -65,7 +65,7 @@ def build(aosp, out, dest, registry=False):
                     *[f"-isystem{libc / s}" for s in includes],
                     "-c", ROOT / "hal_ipc.cpp", "-o", bridge], check=True, cwd=dest)
     exports = dest / "exports.map"
-    optional = "hal_register; hal_lookup;" if registry else ""
+    optional = "hal_register; hal_lookup; hal_entropy;" if registry else ""
     exports.write_text("{ global: hal_check; hal_ipc; hal_early; " + optional + " local: *; };\n")
     subprocess.run([clang, "--target=armv7a-linux-androideabi37", "-mcpu=cortex-a7", "-mthumb",
                     "-Oz", "-fPIC", "-shared", "-nostdlib", "-nostdlibinc", "-fuse-ld=lld",

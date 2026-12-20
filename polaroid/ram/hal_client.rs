@@ -31,7 +31,8 @@ impl SerializedChannel for Channel {
 
     fn execute(&mut self, req: &[u8]) -> binder::Result<Vec<u8>> {
         let end = matches!(req, [0x82, 0x18, 0x1c, 0x80]);
-        if !end && !matches!(req, [0x82, 0x11, 0x80] | [0x82, 0x18, 0x51, 0x80]) {
+        let entropy = req.len() == 69 && req.starts_with(&[0x82, 0x12, 0x81, 0x58, 64]);
+        if !end && !entropy && !matches!(req, [0x82, 0x11, 0x80] | [0x82, 0x18, 0x51, 0x80]) {
             return Err(failure());
         }
         let mut buf = [0u8; 64];
@@ -161,6 +162,31 @@ mod registry {
         }
         binder::ProcessState::join_thread_pool();
         44
+    }
+
+    fn feed(data: &[u8]) -> binder::Result<bool> {
+        let km = binder::check_service(KM).ok_or_else(failure)?;
+        if !km.is_remote() {
+            return Ok(false);
+        }
+        let km = <dyn IKeyMintDevice as FromIBinder>::try_from(km)?;
+        // This guest accepts only the 64-byte contribution used by keystore2.
+        if km.addRngEntropy(&data[..63]).is_ok() {
+            return Ok(false);
+        }
+        km.addRngEntropy(data)?;
+        Ok(km.getHardwareInfo()?.securityLevel == SecurityLevel::SOFTWARE)
+    }
+
+    #[no_mangle]
+    pub unsafe extern "C" fn hal_entropy(data: *const u8) -> i32 {
+        // SAFETY: the launcher owns a 64-byte buffer for this synchronous call.
+        let bytes = unsafe { std::slice::from_raw_parts(data, 64) };
+        if matches!(feed(bytes), Ok(true)) {
+            0
+        } else {
+            55
+        }
     }
 
     #[no_mangle]
