@@ -16,6 +16,8 @@ constexpr int HAL_PIXEL_FORMAT_BLOB=33, HAL_PIXEL_FORMAT_YV12=0x32315659;
 constexpr uint32_t DRM_FORMAT_YVU420_ANDROID=fourcc_code('9','9','9','7');
 constexpr uint64_t BO_USE_SW_READ_OFTEN=1<<9, BO_USE_SW_WRITE_OFTEN=1<<11;
 constexpr uint64_t GRALLOC_USAGE_SW_READ_OFTEN=3, GRALLOC_USAGE_SW_WRITE_OFTEN=0x30;
+constexpr uint64_t GRALLOC_USAGE_HW_TEXTURE=0x100, GRALLOC_USAGE_HW_COMPOSER=0x800;
+constexpr uint64_t BO_USE_TEXTURE=1<<5, BO_USE_SCANOUT=1;
 constexpr uint32_t DRM_FORMAT_FLEX_IMPLEMENTATION_DEFINED=0x100;
 static uint32_t cros_gralloc_convert_format(int n) {
     switch (n) {
@@ -127,20 +129,29 @@ static void sync_test(cros_gralloc_buffer &b) {
     assert(!vm_alloc_ok(64,64,DRM_FORMAT_NV12,0));
     puts("Host checks passed: bounds, nested reads, exclusion, START/END, refresh, EINTR/EAGAIN, failures, cleanup.");
 }
-static void yv12_test() {
+static void yv12_test(uint64_t usage, uint64_t flags) {
     constexpr uint32_t format=DRM_FORMAT_YVU420_ANDROID;
-    assert(vm_alloc_ok(384,240,format,0,0x33));
-    assert(vm_yv12_bytes(384,240,0x33)==384*384);
-    assert(vm_yv12_bytes(386,242,0x33)==448*384);
-    assert(!vm_alloc_ok(384,241,format,0,0x33));
-    assert(!vm_alloc_ok(383,240,format,0,0x33));
-    assert(!vm_alloc_ok(384,240,format,0,0x133));
-    assert(!vm_alloc_ok(384,240,format,UINT64_MAX,0x33));
-    assert(!vm_alloc_ok(UINT32_MAX-1,240,format,0,0x33));
-    assert(!vm_alloc_ok(16384,16384,format,0,0x33));
+    assert(vm_alloc_ok(384,240,format,0,usage,flags));
+    assert(vm_yv12_bytes(384,240,usage,flags)==384*384);
+    assert(vm_yv12_bytes(386,242,usage,flags)==448*384);
+    assert(!vm_alloc_ok(384,241,format,0,usage,flags));
+    assert(!vm_alloc_ok(383,240,format,0,usage,flags));
+    assert(!vm_alloc_ok(384,240,format,0,0x133,flags));
+    assert(!vm_alloc_ok(384,240,format,UINT64_MAX,usage,flags));
+    assert(!vm_alloc_ok(UINT32_MAX-1,240,format,0,usage,flags));
+    assert(!vm_alloc_ok(16384,16384,format,0,usage,flags));
+    assert(vm_alloc_ok(386,242,format,64,usage,flags));
+    assert(!vm_alloc_ok(384,240,format,0,0x833,flags));
+    assert(!vm_alloc_ok(384,240,format,0,usage | GRALLOC_USAGE_PROTECTED,flags));
+    assert(!vm_alloc_ok(384,240,format,0,usage,flags | BO_USE_PROTECTED));
+    assert(!vm_alloc_ok(384,240,format,0,usage,flags | BO_USE_SCANOUT));
+    assert(!vm_alloc_ok(384,240,format,0,usage,flags ^ BO_USE_TEXTURE));
+    assert(!vm_alloc_ok(384,240,format,0,usage,flags ^ BO_USE_SW_READ_OFTEN));
+    assert(!vm_alloc_ok(384,240,format,0,usage,flags ^ BO_USE_SW_WRITE_OFTEN));
+    assert(!vm_alloc_ok(384,240,format,0,usage | (1ULL<<48),flags));
     Handle h;
-    h.format=format; h.droid_format=HAL_PIXEL_FORMAT_YV12; h.usage=0x33;
-    h.use_flags=BO_USE_SW_READ_OFTEN | BO_USE_SW_WRITE_OFTEN;
+    h.format=format; h.droid_format=HAL_PIXEL_FORMAT_YV12; h.usage=usage;
+    h.use_flags=flags;
     h.numFds=h.num_planes=3;
     h.width=h.pixel_stride=h.strides[0]=384; h.height=240;
     h.strides[1]=h.strides[2]=192;
@@ -160,6 +171,9 @@ static void yv12_test() {
 #define BAD(change) do { Handle a=h; a.change; assert(!vm_valid(&a)); } while (0)
     BAD(numFds=3); BAD(numFds=5); BAD(num_planes=1); BAD(num_planes=UINT32_MAX);
     BAD(width=383); BAD(height=241); BAD(pixel_stride++); BAD(droid_format=1);
+    BAD(usage=0x833); BAD(usage|=GRALLOC_USAGE_PROTECTED); BAD(usage|=1ULL<<48);
+    BAD(use_flags|=BO_USE_SCANOUT); BAD(use_flags^=BO_USE_TEXTURE);
+    BAD(use_flags^=BO_USE_SW_READ_OFTEN); BAD(use_flags^=BO_USE_SW_WRITE_OFTEN);
     BAD(usage=0x133); BAD(use_flags|=BO_USE_PROTECTED); BAD(use_flags=0);
     BAD(offsets[0]=1); BAD(offsets[1]++); BAD(offsets[2]--);
     BAD(strides[0]++); BAD(strides[1]--); BAD(strides[2]=0);
@@ -172,10 +186,13 @@ static void yv12_test() {
     for (int fd : h.fds) close(fd);
     close(foreign);
     fake_dma=alias1=alias2=foreign=-1;
-    puts("Host checks passed: YV12 CPU 384x240, Y/V/U aliases, optional metadata, malformed imports.");
+    printf("YV12 usage=0x%llx: Y/V/U aliases, optional metadata and malformed imports passed.\n",
+           (unsigned long long)usage);
 }
 int main() {
-    yv12_test();
+    constexpr uint64_t cpu = BO_USE_SW_READ_OFTEN | BO_USE_SW_WRITE_OFTEN;
+    yv12_test(0x33, cpu);
+    yv12_test(0x933, cpu | BO_USE_TEXTURE);
     Handle h;
     int fd=h.fds[0]=memfd_create("test",MFD_CLOEXEC);
     assert(fd>=0 && ftruncate(fd,h.total_size)==0);

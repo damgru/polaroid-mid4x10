@@ -49,23 +49,32 @@ static unsigned vm_pixel_size(uint32_t format)
     }
 }
 
-// VKMS only: the software decoder requests CPU read/write often (0x33).
+// VKMS only. For a Surface, minigbm resolves HW_COMPOSER to TEXTURE
+// without SCANOUT for Android YV12. Both layouts use the same linear BO.
+static bool vm_yv12_usage(uint64_t usage, uint64_t flags)
+{
+    constexpr uint64_t cpu = GRALLOC_USAGE_SW_READ_OFTEN | GRALLOC_USAGE_SW_WRITE_OFTEN;
+    constexpr uint64_t surface = cpu | GRALLOC_USAGE_HW_TEXTURE | GRALLOC_USAGE_HW_COMPOSER;
+    constexpr uint64_t sw = BO_USE_SW_READ_OFTEN | BO_USE_SW_WRITE_OFTEN;
+    return (usage == cpu && flags == sw) ||
+           (usage == surface && flags == (sw | BO_USE_TEXTURE));
+}
+
 // Match drv_dumb_bo_create_ex: 64-byte rows and 64-line allocation tiles.
 // YV12 has no padding between planes. Only the end of the BO is padded.
-static uint64_t vm_yv12_bytes(uint32_t w, uint32_t h, uint64_t usage)
+static uint64_t vm_yv12_bytes(uint32_t w, uint32_t h, uint64_t usage, uint64_t flags)
 {
     if (!w || !h || (w | h) & 1 || w > (1U << 28) || h > (1U << 28) ||
-        usage != (GRALLOC_USAGE_SW_READ_OFTEN | GRALLOC_USAGE_SW_WRITE_OFTEN))
+        !vm_yv12_usage(usage, flags))
         return 0;
     return ((uint64_t(w) + 63) & ~63ULL) * ((uint64_t(h) * 3 / 2 + 63) & ~63ULL);
 }
 
 static bool vm_yv12_valid(cros_gralloc_handle_t h)
 {
-    const uint64_t bytes = vm_yv12_bytes(h->width, h->height, h->usage);
+    const uint64_t bytes = vm_yv12_bytes(h->width, h->height, h->usage, h->use_flags);
     if (!bytes || h->total_size > (256ULL << 20) || bytes > h->total_size ||
-        h->total_size - bytes != h->reserved_region_size ||
-        h->use_flags != (BO_USE_SW_READ_OFTEN | BO_USE_SW_WRITE_OFTEN))
+        h->total_size - bytes != h->reserved_region_size)
         return false;
     const uint64_t pitch = (uint64_t(h->width) + 63) & ~63ULL;
     const uint64_t y = pitch * h->height;
@@ -142,11 +151,12 @@ static bool vm_rect(const rectangle *r, uint32_t width, uint32_t height)
 
 // VKMS uses 64-pixel tiles, 32-bit sizes and dumb buffers. Cap the padded size
 // before invoking the kernel or sizing the reserved metadata allocation.
-static bool vm_alloc_ok(uint32_t w, uint32_t h, uint32_t format, uint64_t extra, uint64_t usage = 0)
+static bool vm_alloc_ok(uint32_t w, uint32_t h, uint32_t format, uint64_t extra,
+                        uint64_t usage = 0, uint64_t flags = 0)
 {
     constexpr uint64_t limit = 256ULL << 20;
     if (format == DRM_FORMAT_YVU420_ANDROID) {
-        const uint64_t bytes = vm_yv12_bytes(w, h, usage);
+        const uint64_t bytes = vm_yv12_bytes(w, h, usage, flags);
         return bytes && extra <= limit - sizeof(cros_gralloc_buffer_metadata) &&
                bytes <= limit - sizeof(cros_gralloc_buffer_metadata) - extra;
     }

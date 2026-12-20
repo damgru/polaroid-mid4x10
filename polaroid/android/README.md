@@ -869,14 +869,17 @@ MAP_DUMB is unavailable there. Map the exported DMA-BUF and bracket
 CPU access with DMA_BUF_IOCTL_SYNC. The VKMS mapper checks dimensions,
 stride, file size, identity and lock bounds. The VM supports single-plane linear
 RGB and R8 plus a narrow YV12 path for software video. YV12 requires
-even dimensions and CPU read often plus write often (0x33). The mapper
+even dimensions and either CPU read often plus write often (0x33)
+or the same CPU usage with GPU_TEXTURE and COMPOSER_OVERLAY (0x933).
+The VM requires the corresponding resolved buffer flags. The latter
+case retains texture access without scanout. The mapper
 checks the three plane descriptors against a single DMA-BUF, exact
 strides, Y/V/U offsets, sizes and the optional separate metadata region.
 Use the regular hardware driver for the tablet. Camera buffers and
 protected content remain outside this experiment.
 
 In the isolated ARM test the render client had no access to card0.
-YV12 transfers at 384×240 and 386×242 passed with three descriptors
+YV12 transfers for both usages at 384×240 and 386×242 passed with three descriptors
 and with a fourth descriptor for DMA heap or memfd metadata. The
 producer independently read back the client writes. This test used
 the modified VM library without the Android framework.
