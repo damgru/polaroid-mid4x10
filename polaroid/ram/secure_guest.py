@@ -40,8 +40,11 @@ DESKTOP = (WAKE + b"; ready=$?; echo MID4X10-wake-result=$ready; echo MID4X10-wi
 
 
 def boot(tmp, bios, kernel, ram, bootargs, *, card=None, timeout=45, rng=False, stop=None,
-         framework=False, dual=False, desktop=False, touch=None, split_monitor=False, relocated_tree=None):
+         framework=False, dual=False, desktop=False, touch=None, split_monitor=False, relocated_tree=None,
+         trace_rng=False):
     secure = tmp / "secure.log"
+    if trace_rng and relocated_tree is None:
+        raise ValueError("RNG trace requires the relocated slot tree")
     if relocated_tree is not None and not split_monitor:
         raise ValueError("relocated tree requires the virtual monitor")
     if split_monitor:
@@ -49,7 +52,8 @@ def boot(tmp, bios, kernel, ram, bootargs, *, card=None, timeout=45, rng=False, 
         if dual or not rng:
             raise ValueError("split monitor requires a single CPU and virtual RNG")
         cmd, _ = rockchip_boot.command(bios, tmp, kernel, ram, bootargs, card,
-                                        product_boot=True, touch=bool(touch), relocated_tree=relocated_tree)
+                                        product_boot=True, touch=bool(touch), relocated_tree=relocated_tree,
+                                        trace_rng=trace_rng)
     else:
         cmd = tfa_command(tmp, bios, kernel, ram, bootargs, card, rng, dual, touch)
     # The secure firmware can park the CPU on reboot. End observation at

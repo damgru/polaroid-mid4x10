@@ -9,7 +9,9 @@ import unittest
 from unittest.mock import patch
 
 from monitor_slot import prepare, radio_modules, verify_slot_boot
-from qemu_early import early, virt_psci_tree
+from qemu_early import check_vm_rng, early, guest_modules, virt_psci_tree
+from qemu_handoff import check_rng_transfer
+from ram import secure_guest, system_disk
 from ram.rockchip_boot import verify_handoff
 
 
@@ -30,11 +32,39 @@ class SlotTest(unittest.TestCase):
                     return_value=[(path, mode, data.replace(old, new))]), self.assertRaisesRegex(ValueError, error):
                 radio_modules(build, folder)
 
+    def test_trace_requires_slot(self):
+        with self.assertRaisesRegex(ValueError, "relocated slot"):
+            secure_guest.boot(Path("."), None, None, None, "", trace_rng=True)
+
+    @unittest.skipUnless(all(os.getenv(k) for k in ("RADIO_KERNEL", "RADIO_PRIVATE", "SLOT_RNG")),
+                         "requires private combined staging")
+    def test_radio_with_rng(self):
+        build, folder, rng = (Path(os.environ[k]) for k in ("RADIO_KERNEL", "RADIO_PRIVATE", "SLOT_RNG"))
+        entries = guest_modules(build, rng=rng, radio=folder)
+        files = {path: data for path, _, data in entries}
+        self.assertEqual(len(files), len(entries))
+        self.assertEqual(files["lib/modules/modules.load"].splitlines(),
+                         [b"virtio-rng.ko", b"mid4x10_gpio.ko", b"hci_uart.ko", b"r8723bs.ko",
+                          b"mid4x10_radio_test.ko"])
+        self.assertIn(b"virtio-rng.ko: rng-core.ko", files["lib/modules/modules.dep"])
+        self.assertIn(b"r8723bs.ko: libarc4.ko", files["lib/modules/modules.dep"])
+
+    @unittest.skipUnless(os.getenv("SLOT_RADIO_RNG_LOGS"), "requires private combined SD guest logs")
+    def test_combined_log(self):
+        logs = Path(os.environ["SLOT_RADIO_RNG_LOGS"])
+        normal = (logs / "normal.log").read_bytes()
+        verify_slot_boot(normal, (logs / "secure.log").read_bytes())
+        system_disk.verify_radio(normal)
+        check_vm_rng(normal)
+        check_rng_transfer((logs / "rng.trace").read_bytes())
+        with self.assertRaises(ValueError):
+            check_vm_rng(normal + b"prng_seeder: Hanging forever")
+
     def test_require_private_monitor_profile(self):
         options = dict(trust_gap=True, loader_args="android", stock_slot=["boot", "recovery", "parm"],
                        product=Path("."), qemu_monitor=["work", "aosp", "hal"])
         for bad in (dict(trust_gap=False), dict(loader_args="stock"), dict(stock_slot=None),
-                    dict(product=None), dict(qemu_dual=True), dict(qemu_rng=Path(".")),
+                    dict(product=None), dict(qemu_dual=True),
                     dict(tablet_system=Path(".")), dict(synthetic_sd=True), dict(qemu_vkms=Path("."))):
             with self.subTest(bad=bad), self.assertRaisesRegex(ValueError, "single-core"):
                 early(Path("."), **(options | bad))

@@ -52,7 +52,7 @@ def verify_handoff(log, *, split, ram_base=0x40000000, logo=False):
 
 
 def command(work, tmp, kernel, ram, args, card=None, *, product_boot=False, touch=False,
-            relocated_tree=None):
+            relocated_tree=None, trace_rng=False):
     header = work / "src/core/arch/arm/plat-mid4x10/platform_config.h"
     # Also accept the original contiguous virt build.
     defines = dict(re.findall(r"^#define (GIC\w+) (0x[0-9a-f]+)$", header.read_text(), re.M))
@@ -99,7 +99,14 @@ def command(work, tmp, kernel, ram, args, card=None, *, product_boot=False, touc
            "-nodefaults", "-nic", "none", "-display", "none", "-serial", "stdio",
            "-monitor", "none", "-no-reboot"]
     if product_boot:
-        cmd.extend(["-serial", "file:" + str(tmp / "secure.log"), "-device", "virtio-rng-device"])
+        cmd.extend(["-serial", "file:" + str(tmp / "secure.log")])
+        if trace_rng:
+            # The relocated SD tree describes only the first virtio transport.
+            cmd.extend(["-object", "rng-random,id=entropy,filename=/dev/urandom",
+                        "-device", "virtio-rng-device,rng=entropy,bus=virtio-mmio-bus.0",
+                        "-trace", "enable=virtio_rng_pushed,file=" + str(tmp / "rng.trace")])
+        else:
+            cmd.extend(["-device", "virtio-rng-device"])
     if touch:
         cmd.extend(["-global", "virtio-mmio.force-legacy=false",
                     "-device", "virtio-keyboard-device,id=touchgate"])

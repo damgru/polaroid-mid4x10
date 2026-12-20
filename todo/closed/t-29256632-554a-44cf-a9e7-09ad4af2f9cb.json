@@ -1,0 +1,19 @@
+{
+  "tadu": 2,
+  "id": "t-29256632-554a-44cf-a9e7-09ad4af2f9cb",
+  "title": "Run Android SD slot with stock boot arguments, virtual OP-TEE, radio and virtio RNG together",
+  "state": "done",
+  "category": "general",
+  "type": "task",
+  "priority": "high",
+  "created": "2026-12-20",
+  "started": "2026-12-20",
+  "assignees": [
+    "agent:codex"
+  ],
+  "closed": "2026-12-20",
+  "result": "Run Android SD slot with stock boot arguments, virtual OP-TEE, radio and virtio RNG together",
+  "evidence": [
+    "Two combined ARM SD boots passed radio readback, positive virtio RNG transfer and single prng_seeder startup through SurfaceFlinger. Read-back image 11337728 bytes. Physical RNG is still unknown."
+  ]
+}

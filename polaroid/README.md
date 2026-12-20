@@ -1641,3 +1641,19 @@ switching root, Android loaded the radio modules and the test verified
 both NIC and VQ0 firmware and queried the signed regulatory database.
 This exercises file loading and module dependencies. It cannot verify
 SDIO transfers, Bluetooth UART wiring or radio reception.
+
+For the virtual entropy test, build the private modules with
+`polaroid/kernel/build-virt-rng.sh "$PRIVATE_KERNEL_BUILD"` as above
+and add `--qemu-rng "$PRIVATE_KERNEL_BUILD/virt-rng"` to the monitor
+command. This can run together with `--qemu-radio`. Only the temporary
+guest gets the virtio transport. The host trace records transfer sizes
+without entropy contents. The combined run requires a positive transfer,
+both modules before switch-root and one prng_seeder PID with no observed
+failure through the first SurfaceFlinger start.
+
+With debug information stripped from private module copies, the combined
+image occupied 11,337,728 of 12,582,912 bytes. The earlier timeout opening
+/dev/hw_random did not recur in this test. The transfer comes from the
+host. It does not qualify a hardware source on RK3126 or prove that any
+particular userspace consumer received the bytes. Keep these test modules
+out of physical images.

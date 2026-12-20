@@ -63,7 +63,7 @@ def radio_modules(build, directory):
     return entries
 
 
-def boot(tmp, build, work, card, path, r2, base, blob, *, radio=False):
+def boot(tmp, build, work, card, path, r2, base, blob, *, radio=False, trace_rng=False):
     require((r2, base) == (0x65600000, 0x65bf0000), "unexpected RK monitor handoff")
     ram = tmp / "ram.gz"
     ram.write_bytes(blob)
@@ -72,13 +72,14 @@ def boot(tmp, build, work, card, path, r2, base, blob, *, radio=False):
                b"Reboot failed -- System halted", b"Kernel panic")
     normal, secure = secure_guest.boot(tmp, work, build / "arch/arm/boot/zImage", ram, args,
                                        card=card, timeout=360, rng=True, split_monitor=True,
-                                       relocated_tree=path.read_bytes(),
+                                       relocated_tree=path.read_bytes(), trace_rng=trace_rng,
                                        stop=lambda log: any(marker in log for marker in markers))
     verify_slot_boot(normal, secure)
     if radio:
         system_disk.verify_radio(normal)
         print("PASS first-stage RTL8723BS modules, NIC and VQ0 firmware and regulatory database lookup")
     print("PASS Android SD slot with virtual OP-TEE, KeyMint, vdc, APEX, Zygote and SurfaceFlinger")
+    return normal
 
 
 def verify_slot_boot(normal, secure):

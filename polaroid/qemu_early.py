@@ -331,8 +331,12 @@ def virt_rng_tree(path):
         require(cells(path, node, prop) == values, "unexpected virtual RNG transport")
 
 
-def guest_modules(build, vkms=None, rng=None):
+def guest_modules(build, vkms=None, rng=None, *, radio=None):
     entries = vkms_entries(build, vkms) if vkms is not None else []
+    if radio is not None:
+        from monitor_slot import radio_modules
+        require(vkms is None, "radio requires the monitor profile")
+        entries = radio_modules(build, radio)
     if rng is None:
         return entries
     from ram.system_disk import input_modules
@@ -735,7 +739,7 @@ def early(build, *, memory=False, full_stock=None, irq=False, timer=False, pid1=
     require(qemu_radio is None or qemu_monitor, "radio slot test requires --qemu-monitor")
     if qemu_monitor:
         require(trust_gap and loader_args == "android" and stock_slot and product and
-                not (qemu_dual or synthetic_sd or tablet_system or qemu_rng or qemu_vkms),
+                not (qemu_dual or synthetic_sd or tablet_system or qemu_vkms),
                 "virtual monitor needs the single-core Android stock slot and trust gap")
         import monitor_slot
         from tee_image import stage
@@ -760,7 +764,7 @@ def early(build, *, memory=False, full_stock=None, irq=False, timer=False, pid1=
     tablet = tablet_system is not None or qemu_monitor is not None
     require(stock_slot is None or tablet, "stock slot needs --tablet-system or --qemu-monitor")
     if qemu_rng is not None:
-        require(tablet, "virtual RNG needs --tablet-system")
+        require(tablet, "virtual RNG needs --tablet-system or --qemu-monitor")
         config = set((build / ".config").read_text().splitlines())
         require({"CONFIG_MODULES=y", "CONFIG_VIRTIO_MMIO=y", "# CONFIG_HW_RANDOM is not set"} <= config,
                 "unsupported virtual RNG profile")
@@ -802,9 +806,7 @@ def early(build, *, memory=False, full_stock=None, irq=False, timer=False, pid1=
         from ram.system_disk import first_stage
         init = read_local(product / "ramdisk/init", 8 * MIB)
         entry = android_entry(init)
-        modules = guest_modules(build, qemu_vkms, qemu_rng)
-        if qemu_radio:
-            modules = monitor_slot.radio_modules(build, qemu_radio)
+        modules = guest_modules(build, qemu_vkms, qemu_rng, radio=qemu_radio)
         payload = first_stage(init, sd=True, metadata=True, extra=modules)
     else:
         payload = archive(probe_init() if pid1 else b"unused").ljust(1260000, b"\0")
@@ -860,7 +862,7 @@ def early(build, *, memory=False, full_stock=None, irq=False, timer=False, pid1=
             # pack_card verified this exact tree against the embedded RSCE before VM fixups.
             args = subprocess.check_output(["fdtget", "-ts", path, "/chosen", "bootargs"], text=True).strip()
         args = " ".join(x for x in args.split() if not x.startswith("androidboot."))
-        if qemu_vkms is not None or qemu_rng is not None:
+        if not qemu_monitor and (qemu_vkms is not None or qemu_rng is not None):
             args += " printk.devkmsg=on"
         cases = ((False, False, None), (True, False, None), (False, True, None))
         if timer:
@@ -940,7 +942,13 @@ def early(build, *, memory=False, full_stock=None, irq=False, timer=False, pid1=
                     require(len(tree) <= len(original) + 0x3000, "exceeded U-Boot FDT padding")
                     reservation = (r2, span)
             if qemu_monitor:
-                monitor_slot.boot(Path(tmp), build, work, card, path, r2, base, blob, radio=bool(qemu_radio))
+                normal = monitor_slot.boot(Path(tmp), build, work, card, path, r2, base, blob,
+                                           radio=bool(qemu_radio), trace_rng=qemu_rng is not None)
+                if qemu_rng is not None:
+                    from qemu_handoff import check_rng_transfer
+                    check_vm_rng(normal)
+                    check_rng_transfer((Path(tmp) / "rng.trace").read_bytes())
+                    print("PASS virtual RNG transfer and prng_seeder startup through SurfaceFlinger")
                 return
             # QEMU virt starts at 0x40000000, 512 MiB below the RK3126 RAM bank.
             matches = (True, False) if synthetic_sd else (True,) if tablet else (None,)
@@ -989,7 +997,7 @@ if __name__ == "__main__":
                         help="sample for 5 to 600 seconds in 5s steps and require two distinct nonuniform frames")
     parser.add_argument("--qemu-radio", type=Path, metavar="RADIO_PRIVATE",
                         help="include the RTL8723BS modules and verify private firmware in --qemu-monitor")
-    parser.add_argument("--qemu-rng", type=Path, help="private virt-rng directory for --tablet-system")
+    parser.add_argument("--qemu-rng", type=Path, help="private virt-rng directory for --tablet-system or --qemu-monitor")
     parser.add_argument("--qemu-dual", action="store_true",
                         help="use two virt CPUs via PSCI with --tablet-system")
     parser.add_argument("--qemu-vkms", type=Path, help="instrumented vkms.ko for a private VM system only")
