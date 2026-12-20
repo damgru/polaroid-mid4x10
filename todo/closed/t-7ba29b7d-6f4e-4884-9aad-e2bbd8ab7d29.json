@@ -1,0 +1,19 @@
+{
+  "tadu": 2,
+  "id": "t-7ba29b7d-6f4e-4884-9aad-e2bbd8ab7d29",
+  "title": "Replay factory U-Boot key selection for RockUSB recovery without rebooting the tablet",
+  "state": "done",
+  "category": "general",
+  "type": "task",
+  "priority": "high",
+  "created": "2026-12-20",
+  "started": "2026-12-20",
+  "assignees": [
+    "agent:codex"
+  ],
+  "closed": "2026-12-20",
+  "result": "Replay factory U-Boot key selection for RockUSB recovery without rebooting the tablet",
+  "evidence": [
+    "Matched ARM boot key logic passed 2048 stable ADC/VBUS cases and debounce, timeout and reboot overrides. Failed storage probe wrapper returned zero with invalid driver. Factory tablet channel 2 gave 30 idle readings of 1023. USB handler and intervening boot stages untested. 148 tests passed, one H5 guest replay skipped."
+  ]
+}

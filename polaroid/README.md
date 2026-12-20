@@ -878,6 +878,44 @@ python3 -B polaroid/audit_system.py /private/candidate.img \
   /private/system.img /private/mmcblk0p11.partial
 ```
 
+### Factory key selection before Android
+
+Use Unicorn with the private, matched four-slot U-Boot capture and
+the factory DTB on the host. This test never opens USB or a block device.
+
+```sh
+SD_SELECTOR=/private/uboot-verified.private STOCK_DTB=/private/board.dtb \
+  python3 -B -m unittest discover -s polaroid -p test_loader_keys.py -v
+```
+
+The running factory system binds rk29-keypad below 2006c000.adc.
+Thirty passive IIO samples of channel 2 at rest all read 1023. The
+factory DTB gives nominal counts 1 for volume up, 512 for volume
+down and 768 for back. Pressed levels have not been measured.
+
+The matched ARM key code initializes three ADC descriptors and takes
+ten samples per candidate. At least nine must be in range. Replaying
+all 1024 stable levels with and without simulated USB VBUS gave these
+decisions with an ordinary eMMC selection and zero reboot word.
+
+| ADC channel 2 | VBUS absent | VBUS present |
+| --- | --- | --- |
+| 0–30, including nominal volume up | Recovery | Calls RockUSB with timeout flag |
+| 170–180 | No key action | Fastboot request |
+| All other counts, including volume down, back and idle | No key action | No key action |
+
+A simulated RockUSB return of 1 selected recovery. A pre-existing
+recovery request or the SD update state bypassed key polling. The
+RockUSB handler itself is stubbed before USB initialization. No
+physical button sequence, USB enumeration or boot was tested here.
+
+Storage initialization precedes the late board routine in the init
+list. With all three driver probes returning failure, U-Boot selected
+the invalid driver and printed a failure. Its wrapper still returned
+zero to the list. This does not cover a stalled read, the intervening
+callbacks, or getting U-Boot into RAM in the first place. This route
+cannot substitute for verified independent recovery from failed eMMC.
+
 ### Physical RockUSB recovery checks
 
 On the original Android 5.1.1 build the bootloader reboot argument
