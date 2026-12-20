@@ -7,6 +7,7 @@
 #include <algorithm>
 #include <atomic>
 #include <cerrno>
+#include <cstdint>
 #include <deque>
 #include <fcntl.h>
 #include <mutex>
@@ -205,7 +206,8 @@ class Motion final : public BnSensors {
         info.version = 1;
         info.type = SensorType::ACCELEROMETER;
         info.typeAsString = "android.sensor.accelerometer";
-        info.maxRange = 6 * 9.80665f;
+        // Negating the signed 8-bit IIO axes can produce +128 steps.
+        info.maxRange = -INT8_MIN * kScale;
         info.resolution = kScale;
         info.minDelayUs = kTick / 1000;
         info.maxDelayUs = 1000000;

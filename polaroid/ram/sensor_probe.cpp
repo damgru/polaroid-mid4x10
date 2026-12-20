@@ -114,6 +114,8 @@ static bool test() {
     std::vector<SensorInfo> list;
     REQUIRE(hal->getSensorsList(&list).isOk() && list.size() == 1);
     REQUIRE(list[0].name == "STK8312" && list[0].type == SensorType::ACCELEROMETER);
+    REQUIRE(list[0].resolution == 0.4616f);
+    REQUIRE(list[0].maxRange == 128 * list[0].resolution);
     int h = list[0].sensorHandle;
     auto cb = ndk::SharedRefBase::make<Callback>();
     for (int period : {20000000, 40000000}) {

@@ -2183,6 +2183,22 @@ and disables the buffer on deactivation. It samples at 100 Hz and selects
 samples for the requested period. There is no hardware FIFO, wake sensor,
 direct channel or data injection. Power consumption has not been measured.
 
+In the integrated 1 GiB guest, SensorService quantized the old
+nominal 6 g maximum from 58.8399 to 58.6232 m/s². A negated signed
+8-bit sample can reach +128 steps. The HAL now advertises the full
+magnitude of 128 × 0.4616 m/s² without changing sample conversion,
+handles, timing or the AIDL version. Rebuild the service before using
+the stricter probe. The isolated ARM test confirmed both metadata
+values, 20 and 40 ms queues, four rotations and two flat poses.
+The framework's minimum power clamp is not a measurement.
+
+The integrated VM also logged an enforcing denial for the Sensors HAL
+reading and writing the system server's memfd:MessageQueue labelled
+system_server_tmpfs. The board-kernel guest reproduced the denial
+and reported errors activating handle 1. Neither guest has a physical
+accelerometer. Repeat the queue check separately from range validation
+and confirm actual events before claiming framework rotation.
+
 The provisional transform is (-Y, -X, -Z) from the vendor DTB's layout 6
 and the [Rockchip 3.10 layout table](https://github.com/rockchip-linux/kernel/blob/release-3.10/drivers/input/sensors/sensor-dev.c).
 The tablet's exact driver and mechanical orientation still need checking.
