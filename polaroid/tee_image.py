@@ -8,7 +8,7 @@ import re
 import subprocess
 import tempfile
 
-from check_stock import require
+from check_stock import read_local, require
 from prepare_vm_copy import prepare, shared
 from ram import sd_card, secure_guest, system_disk, tee_registry
 
@@ -84,7 +84,23 @@ def rebuild_launcher_art(tmp, product, files):
     files[prefix + "oat/arm/Launcher3QuickStep.vdex"] = vdex
 
 
-def stage(tmp, aosp, product, client, graphics=None, *, vm_runtime=False, odsign=False, vm_launcher=False, preopt=False):
+AUDIO_PATH = "apex/com.android.hardware.audio.apex"
+AUDIO_HASHES = {
+    "base": "f01014d4c65f7675d975a008cddbe7186278b69e977d27e34a997f5779877297",
+    "routed": "1c51261f4fd8af1ffd7f0292965c2f0b8c48f6ea5af0dd7bef948f0b7b8db091",
+}
+
+
+def audio_package(fs, candidate):
+    original = fs.contents("/system/vendor/" + AUDIO_PATH, limit=64 << 20)
+    require(hashlib.sha256(original).hexdigest() == AUDIO_HASHES["base"], "unexpected base audio APEX")
+    data = read_local(candidate, 64 << 20)
+    require(hashlib.sha256(data).hexdigest() == AUDIO_HASHES["routed"], "unexpected routed audio APEX")
+    return data
+
+
+def stage(tmp, aosp, product, client, graphics=None, *, vm_runtime=False, odsign=False, vm_launcher=False,
+          preopt=False, vm_audio=None):
     image = product / "system.img"
     disk = tmp / "expanded.raw"
     prepare(image, disk)
@@ -161,6 +177,13 @@ def stage(tmp, aosp, product, client, graphics=None, *, vm_runtime=False, odsign
                 name = build_apex_preopt.stem(apk) + ext
                 add("framework/oat/arm/" + name, (dest / "arm" / name).read_bytes(),
                     "system_file", system=True)
+    if vm_audio:
+        from audit_image import Ext4
+        require(graphics, "VM audio requires virtual graphics")
+        add(AUDIO_PATH, audio_package(Ext4(disk), vm_audio), "vendor_apex_file", replace=True)
+        # Match the terminating NUL on the original vendor APEX context.
+        (tmp / "audio-context").write_bytes(b"u:object_r:vendor_apex_file:s0\0")
+        commands.append(f"ea_set -f audio-context /system/vendor/{AUDIO_PATH} security.selinux")
     if vm_launcher:
         from audit_image import Ext4
         require(graphics, "VM launcher requires virtual graphics")
@@ -199,9 +222,9 @@ def frames(log):
 
 def run(tmp, aosp, product, client, kernel, bios, timeout=120, graphics=None, framework=False, dual=False,
         boot_hmac=False, vm_runtime=False, odsign=False, ams_ready=False, first_user=False, boot_completed=False,
-        vm_launcher=False, preopt=False, desktop=False):
+        vm_launcher=False, preopt=False, desktop=False, vm_audio=None):
     disk = stage(tmp, aosp, product, client, graphics, vm_runtime=vm_runtime, odsign=odsign,
-                 vm_launcher=vm_launcher, preopt=preopt)
+                 vm_launcher=vm_launcher, preopt=preopt, vm_audio=vm_audio)
     card, uid = sd_card.make_card(tmp, disk, metadata=True, data_size=4096 * sd_card.MIB)
     ram = tmp / "ram.gz"
     ram.write_bytes(system_disk.first_stage((product / "ramdisk/init").read_bytes(), sd=True, metadata=True))
@@ -321,6 +344,30 @@ def verify_boot_completed(log, secure):
     return int(screen[1])
 
 
+def verify_audio(log):
+    """Check audio service continuity through the desktop sample, independently of focus."""
+    from check_framework_boot import service_pid
+
+    sample = re.search(rb"^MID4X10-window-start\r*$", log, re.M)
+    require(sample and re.search(rb"^MID4X10-window-end\r*$", log[sample.end():], re.M),
+            "missing desktop audio observation boundary")
+    core = b"core.IModule/default"
+    effects = b"effect.IFactory/default"
+    pids = set()
+    for name, domain, interfaces in (
+            (b"vendor.audio-hal-aidl", b"hal_audio_default", (core,)),
+            (b"vendor.audio-effect-hal-aidl", b"hal_audio_default", (effects,)),
+            (b"audioserver", b"audioserver", (core, effects))):
+        pid = service_pid(log, name)
+        require(pid not in pids, "reused audio service PID")
+        pids.add(pid)
+        start = log.index(b"init: ... started service '" + name + b"' has pid " + pid)
+        for interface in interfaces:
+            lookup = (b"servicemanager: Caller(pid=" + pid + b",uid=1041,sid=u:r:" + domain
+                      + b":s0) Found android.hardware.audio." + interface + b" in device VINTF manifest.")
+            require(lookup in log[start:sample.start()], "missing audio lookup by " + name.decode())
+
+
 def verify_desktop(log):
     """Check the final window dump after verify_boot_completed has passed."""
     from check_launch import CLASS, HOME, SHORT, UI, check_windows
@@ -418,6 +465,9 @@ def main():
     parser.add_argument("--vm-graphics", type=Path, help="local raw VM system image with VKMS drivers")
     parser.add_argument("--preopt", action="store_true", help="preverify and check ART reuse of the 21 APEX APKs")
     parser.add_argument("--vm-launcher", action="store_true", help="stage the pinned fixed VM launcher and ARM ART pair")
+    parser.add_argument("--vm-audio", type=Path, help="stage the pinned RK3126 audio APEX and check continuity")
+    parser.add_argument("--audio-continuity", action="store_true",
+                        help="also check audio service launches and VINTF lookups through --desktop")
     parser.add_argument("--desktop", action="store_true", help="check the focused launcher and drawn status bar")
     parser.add_argument("--boot-completed", action="store_true", help="wait for user 0 broadcast completion")
     parser.add_argument("--first-user", action="store_true", help="extend --ams-ready through LockSettings setup")
@@ -434,6 +484,10 @@ def main():
         parser.error("--vm-runtime requires --vm-graphics")
     if args.preopt:
         args.ams_ready = True
+    if args.vm_audio:
+        args.audio_continuity = True
+    if args.audio_continuity:
+        args.desktop = True
     if args.desktop:
         args.boot_completed = True
     if args.boot_completed:
@@ -454,7 +508,7 @@ def main():
                              graphics=args.vm_graphics, framework=args.framework, dual=args.dual,
                              boot_hmac=args.boot_hmac, vm_runtime=args.vm_runtime, odsign=args.odsign,
                              ams_ready=args.ams_ready, first_user=args.first_user, boot_completed=args.boot_completed,
-                             vm_launcher=args.vm_launcher, preopt=args.preopt, desktop=args.desktop)
+                             vm_launcher=args.vm_launcher, preopt=args.preopt, desktop=args.desktop, vm_audio=args.vm_audio)
         verify(normal, secure)
         if args.odsign:
             verify_odsign(normal, secure)
@@ -479,6 +533,9 @@ def main():
             print("PASS: user 0 BOOT_COMPLETED, Launcher3 bound, screen enabled at",
                   verify_boot_completed(normal, secure), "ms since boot")
             if args.desktop:
+                if args.audio_continuity:
+                    verify_audio(normal)
+                    print("PASS: core and effects lookups with no observed audio service restart")
                 delay = verify_desktop(normal)
                 if delay is not None:
                     print("Launcher3 windowsDrawnDelayMs:", delay)

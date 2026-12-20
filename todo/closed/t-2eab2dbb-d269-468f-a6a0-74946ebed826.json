@@ -1,0 +1,19 @@
+{
+  "tadu": 2,
+  "id": "t-2eab2dbb-d269-468f-a6a0-74946ebed826",
+  "title": "Package and verify Android 17 ARM audio APEX with RK3126 playback routing",
+  "state": "done",
+  "category": "general",
+  "type": "task",
+  "priority": "high",
+  "created": "2026-12-20",
+  "started": "2026-12-20",
+  "assignees": [
+    "agent:codex"
+  ],
+  "closed": "2026-12-20",
+  "result": "Package and verify Android 17 ARM audio APEX with RK3126 playback routing",
+  "evidence": [
+    "ARM APEX signatures and AVB verified, 78 nodes matched metadata, only service changed. Verified staged SHA256, ownership, SELinux label and clean ext4. 47 tests passed."
+  ]
+}

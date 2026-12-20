@@ -1,0 +1,19 @@
+{
+  "tadu": 2,
+  "id": "t-8ff92973-219e-45aa-b2d8-77358f3c20d9",
+  "title": "Handle USB console suffix after full artd GetBestInfo record during APEX preopt",
+  "state": "done",
+  "category": "general",
+  "type": "task",
+  "priority": "high",
+  "created": "2026-12-20",
+  "started": "2026-12-20",
+  "assignees": [
+    "agent:codex"
+  ],
+  "closed": "2026-12-20",
+  "result": "Handle USB console suffix after full artd GetBestInfo record during APEX preopt",
+  "evidence": [
+    "Full console replay accepted all 97 results, 21 prebuilt and zero batch dex2oat calls. Partial records rejected in regression tests."
+  ]
+}

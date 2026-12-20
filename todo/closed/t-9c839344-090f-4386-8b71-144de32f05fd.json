@@ -2,7 +2,7 @@
   "tadu": 2,
   "id": "t-9c839344-090f-4386-8b71-144de32f05fd",
   "title": "Keep the OP-TEE VM awake through Android launcher window verification",
-  "state": "in_progress",
+  "state": "done",
   "category": "general",
   "type": "task",
   "priority": "high",
@@ -10,5 +10,10 @@
   "started": "2026-12-20",
   "assignees": [
     "agent:codex"
+  ],
+  "closed": "2026-12-20",
+  "result": "Keep the OP-TEE VM awake through Android launcher window verification",
+  "evidence": [
+    "Dual core 1 GiB OP-TEE full replay confirmed awake, original focused Launcher3 token, drawn status bar and user 0 BOOT_COMPLETED."
   ]
 }

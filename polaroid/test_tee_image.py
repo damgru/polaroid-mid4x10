@@ -7,11 +7,54 @@ import tempfile
 import unittest
 from unittest.mock import patch
 
-from tee_image import (LAUNCHER, frames, framework_start, launcher_files, verify,
+from tee_image import (AUDIO_HASHES, AUDIO_PATH, audio_package, verify_audio,
+                       LAUNCHER, frames, framework_start, launcher_files, verify,
                        verify_boot_completed, verify_desktop, verify_first_user, verify_hmac, verify_odsign)
 
 
 class ProductTest(unittest.TestCase):
+    def test_audio_package_requires_both_pins(self):
+        class Image:
+            def contents(self, path, *, limit):
+                self.path = path
+                return b"base"
+
+        image = Image()
+        hashes = {key: hashlib.sha256(key.encode()).hexdigest() for key in AUDIO_HASHES}
+        with tempfile.TemporaryDirectory() as tmp, patch.dict(AUDIO_HASHES, hashes):
+            source = Path(tmp) / "candidate"
+            source.write_bytes(b"routed")
+            self.assertEqual(audio_package(image, source), b"routed")
+            self.assertEqual(image.path, "/system/vendor/" + AUDIO_PATH)
+            source.write_bytes(b"other")
+            with self.assertRaisesRegex(ValueError, "routed"):
+                audio_package(image, source)
+            AUDIO_HASHES["base"] = ""
+            with self.assertRaisesRegex(ValueError, "base"):
+                audio_package(image, source)
+
+    def test_audio_continuity(self):
+        core = "core.IModule/default"
+        effects = "effect.IFactory/default"
+        lines = []
+        for pid, name, interfaces in ((50, "vendor.audio-hal-aidl", [core]),
+                                      (51, "vendor.audio-effect-hal-aidl", [effects]),
+                                      (52, "audioserver", [core, effects])):
+            domain = "audioserver" if pid == 52 else "hal_audio_default"
+            lines.append(f"init: ... started service '{name}' has pid {pid}")
+            for interface in interfaces:
+                lines.append(f"servicemanager: Caller(pid={pid},uid=1041,sid=u:r:{domain}:s0) "
+                             f"Found android.hardware.audio.{interface} in device VINTF manifest.")
+        lines.extend(["MID4X10-window-start", "MID4X10-window-end"])
+        log = "\n".join(lines).encode()
+        verify_audio(log)
+        for invalid in [log.replace(line.encode(), b"") for line in lines] + [
+                log.replace(b"hal_audio_default", b"audioserver", 1),
+                log + b"\n" + lines[0].encode(),
+                log + b"\ninit: Service 'audioserver' (pid 52) received signal 6"]:
+            with self.assertRaises(ValueError):
+                verify_audio(invalid)
+
     def test_launcher_requires_matching_package_and_art_pair(self):
         class Image:
             broken = None

@@ -49,6 +49,22 @@ class AuditTests(unittest.TestCase):
                 with self.assertRaises(ValueError):
                     audit(bad, candidate, brief=True)
 
+    def test_usb_after_complete_selection_only(self):
+        rows = ["I/" + line.split(" I ", 1)[1].replace(": ", "(  697): ", 1)
+                for line in fixture(True)]
+        i = next(i for i, line in enumerate(rows) if "GetBestInfo:" in line)
+        clean = rows[i].rstrip()
+        for kind in ("descriptors", "strings"):
+            suffix = "[  284.656454] read " + kind
+            rows[i] = clean + suffix
+            self.assertEqual(len(audit(rows, True, brief=True)[0]), 97)
+            for bad in (clean[:-1] + suffix, clean + suffix + "!", clean + suffix * 2,
+                        clean.replace("kOatUpToDate", "kOatOutOfDate") + suffix,
+                        clean + " mismatch" + suffix):
+                rows[i] = bad
+                with self.assertRaises(ValueError):
+                    audit(rows, True, brief=True)
+
     def test_pair(self):
         old, a = audit(fixture(False), False)
         new, b = audit(fixture(True), True)

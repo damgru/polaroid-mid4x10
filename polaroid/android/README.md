@@ -5293,3 +5293,31 @@ and NotificationShade with focus. The FallbackHome draw time of 30503 ms
 does not measure Launcher3. At 906.687 s init reported SIGABRT for
 audioserver, followed by service restarts. The recording did not contain
 the abort reason. A desktop result cannot certify audio stability.
+
+### OP-TEE desktop and audio service checks
+
+The dual-core 1 GiB ARM guest with the original audio package reached screen
+enable at 424217 ms. The initial command failed during ART log parsing.
+A USB kernel message followed an otherwise complete GetBestInfo record.
+Replaying both captured consoles after the parser fix passed all checks,
+including 97 ART results, 21 prebuilt APKs and no batch dex2oat calls.
+After wake and keyguard dismissal the original Launcher3 window had focus,
+both it and the status bar were drawn, and SystemUI retained its PID.
+Screen enable time is not launcher draw latency.
+
+Add `--audio-continuity` to the OP-TEE desktop invocation to require one
+launch per audio HAL, effects HAL and audioserver, distinct PIDs and matching
+VINTF lookups before the window sample. This passed on that recording and
+rejected an earlier run with an audioserver abort. AudioFlinger needed a
+second timeout interval during wake. These checks do not prove playback.
+
+For the routed build add `--vm-audio /private/path/com.android.hardware.audio.apex`
+to the same command with `--vm-graphics`. This implies the desktop and audio
+checks. Only the pinned base and locally verified replacement are accepted.
+The replacement was linked from the ARM service with the playback patch,
+stripped, repacked with apexer and signed with SignApk. APK signer identity,
+AVB signature and hash tree, vendor APEX verification and SELinux tests passed.
+Only the service executable changed among 69 files. The temporary ext4 copy
+preserved root ownership, mode 0644 and the vendor APEX SELinux context.
+The previous desktop result predates this replacement. No tablet partitions
+are involved.

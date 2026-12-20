@@ -109,6 +109,10 @@ def audit(lines, candidate, *, brief=False):
                 continue
             expected = selected(target) if candidate else (
                 "GetBestInfo: " + target + " has no usable artifacts")
+            if brief and body.startswith(expected):
+                suffix = body[len(expected):]
+                if re.fullmatch(r"\[ *\d+\.\d{6}\] read (?:descriptors|strings)", suffix):
+                    body = expected
             check(batch and body == expected and target not in results,
                   reason + "unexpected GetBestInfo for " + names[target])
             art_pid = art_pid or pid
