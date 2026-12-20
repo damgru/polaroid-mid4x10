@@ -3853,6 +3853,38 @@ repeated startup and known failure messages. It does not identify the
 consumer of each request or validate the service socket, the tablet RNG
 or a physical KeyMint implementation.
 
+### Delayed HWRNG registration on ARM
+
+Restage the board makefile and mid4x10-prng.rc together for both products.
+Rebuild system.img before auditing it. Older images lack the required
+/system/system_ext/etc/init/mid4x10-prng.rc copy. Android init reads the
+system service first, then its system_ext override before early-init.
+The override keeps the AOSP action, service identity, socket and source.
+Only the AOSP retry arguments change. The 5 s budget applies to errors
+between attempts and cannot interrupt a blocking driver read.
+
+For a separate diskless test use an ARM product containing prng_seeder,
+a kernel with HW_RANDOM and VIRTIO_MMIO built in, HW_RANDOM_VIRTIO
+disabled and no active provider. Use the complete kernel build directory
+with Module.symvers and source, then run from the fork root.
+
+```sh
+polaroid/kernel/build-virt-rng.sh "$VM_BUILD"
+python3 -B polaroid/ram/seeder_smoke.py "$AOSP" "$PROD" \
+    "$VM_BUILD/arch/arm/boot/zImage" "$VM_BUILD/virt-rng/virtio-rng.ko"
+```
+
+The test compares the installed AOSP declaration with the repository
+override and runs the product binary under UID/GID 1092 with a simulated
+init socket. It does not boot the full product or exercise SELinux.
+On Linux 7.3.9, opening the 0400 device succeeded but reading returned
+ENODEV. Both the default and retry trials dropped the client without
+data, the latter after at least 5 seconds. The retry configuration served
+a queued client after loading virtio-rng at 1.2 seconds and a fresh client
+with the driver already loaded. Each received 496 bytes then EOF. No
+payload is logged. This verifies socket behavior only. The VM module
+must stay out of tablet images. Board entropy and KeyMint remain open.
+
 ### Isolated VM product for keystore testing
 
 The private Android 5.1.1 system copy contains keystore.default.so.

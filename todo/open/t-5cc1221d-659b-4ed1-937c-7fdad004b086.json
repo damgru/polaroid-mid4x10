@@ -12,6 +12,7 @@
     "agent:codex"
   ],
   "notes": [
-    "Built and checked the optional ARM OP-TEE-only RNG client. Stock Android exposes no standard TEE or hwrng device. No-monitor QEMU opened hw_random then timed out initializing the conditioner. Secure hardware provider, handoff and entropy qualification still required. 155 tests passed, one H5 replay skipped."
+    "Built and checked the optional ARM OP-TEE-only RNG client. Stock Android exposes no standard TEE or hwrng device. No-monitor QEMU opened hw_random then timed out initializing the conditioner. Secure hardware provider, handoff and entropy qualification still required. 155 tests passed, one H5 replay skipped.",
+    "Android 17 system_ext override retries HWRNG failures at 100 ms for 5 s. Both full product expansions and host_init_verifier passed, missing override rejected. Diskless ARM 7.3.9 probe with unchanged Android binary rejected missing provider with both settings and returned 496 bytes then EOF for delayed and already-ready virtio-rng. Real board entropy still unqualified, no VM driver on tablet."
   ]
 }

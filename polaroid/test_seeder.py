@@ -1,0 +1,44 @@
+"""Regression controls for the ARM seeder probe and init contract."""
+import unittest
+
+from ram.seeder_smoke import RC, check_log, check_services
+
+
+STOCK = """on early-init
+    start prng_seeder
+service prng_seeder /system/bin/prng_seeder
+    user prng_seeder
+    group prng_seeder
+    stdio_to_kmsg
+    socket prng_seeder stream+listen 0666 prng_seeder prng_seeder
+"""
+ERROR = (b"prng_seeder: Hanging forever because setup failed: Timed out initializing conditioner\n"
+         b"    1: HWRNG read failed\n    2: No such device (os error 19)\n")
+LOG = (b"binderfs protocol 8 x3 ready\n" + ERROR + b"seeder trial 0 done\n" + ERROR +
+       b"seeder trial 1 done\nseeder trial 2 done\nseeder trial 3 done\nAndroid child exited cleanly\n"
+       b"reboot: Restarting system\n")
+
+
+class SeederTest(unittest.TestCase):
+    def test_override_preserves_identity_and_socket(self):
+        rc = RC.read_text()
+        check_services(STOCK, rc)
+        for option in ("override", "user prng_seeder", "stream+listen", "0666",
+                       "--timeout-ms 5000", "--retry-interval-ms 100"):
+            with self.subTest(option=option), self.assertRaises(ValueError):
+                check_services(STOCK, rc.replace(option, ""))
+
+    def test_upstream_change_requires_review(self):
+        with self.assertRaises(ValueError):
+            check_services(STOCK + "    disabled\n", RC.read_text())
+
+    def test_four_trials(self):
+        check_log(LOG)
+
+    def test_false_success(self):
+        for log in (LOG + ERROR, LOG.replace(ERROR, b"", 1), LOG.replace(b"19)", b"13)"),
+                    LOG.replace(b"trial 2", b"trial 1"), LOG.replace(b"child exited", b"bad"),
+                    LOG + b"seeder test failed", LOG + b"Kernel panic", LOG + b"launch terminated",
+                    LOG.replace(ERROR, b"") + ERROR * 2):
+            with self.subTest(log=log), self.assertRaises(ValueError):
+                check_log(log)

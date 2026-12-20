@@ -66,6 +66,7 @@ BOARD_FLAGS = {
 }
 FSTAB_DEST = "system/etc/fstab.mid4x10"
 INSTALL = {
+    "system/system_ext/etc/init/mid4x10-prng.rc": BOARD + "/mid4x10-prng.rc",
     "system/vendor/etc/permissions/android.software.app_widgets.xml":
         "frameworks/native/data/etc/android.software.app_widgets.xml",
     **{f"system/etc/{path}": f"{BOARD}/{Path(path).name}" for path in
@@ -218,6 +219,7 @@ def main():
                 board / "sepolicy/vendor/genfs_contexts", *board.glob("*.mk"), board / "mid4x10-storage.rc",
                 board / ("fstab.mid4x10.vm" if args.vm else "fstab.mid4x10"),
                 board / "fstab.mid4x10.zram", board / "mid4x10-zram.rc",
+                board / "mid4x10-prng.rc",
                 board / "ueventd.rc", board / "sepolicy/vendor/bluetooth.te", board / "sepolicy/vendor/firmware.te",
                 board / "sepolicy/vendor/graphics.te",
                 board / "sepolicy/vendor/audio.te", board / "sepolicy/vendor/power.te",

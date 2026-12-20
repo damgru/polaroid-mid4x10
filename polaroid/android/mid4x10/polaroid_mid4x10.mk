@@ -33,6 +33,9 @@ PRODUCT_VENDOR_PROPERTIES += media.c2.hal.selection=aidl
 PRODUCT_COPY_FILES += \
     frameworks/native/data/etc/android.software.app_widgets.xml:$(TARGET_COPY_OUT_VENDOR)/etc/permissions/android.software.app_widgets.xml
 
+# Parse after the base service in /system/etc/init/prng_seeder.rc.
+PRODUCT_COPY_FILES += device/polaroid/mid4x10/mid4x10-prng.rc:$(TARGET_COPY_OUT_SYSTEM_EXT)/etc/init/mid4x10-prng.rc
+
 # Activate swap before boot completion, independently of the data partition.
 PRODUCT_COPY_FILES += \
     device/polaroid/mid4x10/fstab.mid4x10.zram:$(TARGET_COPY_OUT_SYSTEM)/etc/fstab.mid4x10.zram \

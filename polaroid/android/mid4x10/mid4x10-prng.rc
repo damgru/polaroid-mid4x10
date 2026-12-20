@@ -1,0 +1,7 @@
+# The stock early-init action starts this service. Allow late HWRNG registration.
+service prng_seeder /system/bin/prng_seeder --timeout-ms 5000 --retry-interval-ms 100
+    override
+    user prng_seeder
+    group prng_seeder
+    stdio_to_kmsg
+    socket prng_seeder stream+listen 0666 prng_seeder prng_seeder
