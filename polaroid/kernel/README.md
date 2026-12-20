@@ -1115,6 +1115,24 @@ jack detection and capture work before power changes. Both probe stages
 reject debug GPIO, RK3128, hardware jack detection and non-MID profiles.
 The test cannot validate real interrupt timing or analog signals.
 
+The MID capture control now commits its enum after the register sequence.
+The original put callback changed the enum before attempting power-up.
+A failed ADC or gain write could therefore appear successful to the HAL.
+After a failure the driver attempts all 16 shutdown writes. A shutdown
+error makes reads and further activation fail until a successful MIC OFF
+retry. The first activation error is returned even if rollback also fails.
+The control name, enum values and ALSA interface are unchanged. Rebuild
+the module with the matching kernel. Older HAL clients can use it, but a
+new HAL with the older module cannot distinguish the old false success.
+
+With AUDIO_BUILD set, test_audio.py compiles the patched capture callbacks
+and register lists with simulated component writes. The test injects a
+failure at each of 22 activation and 16 shutdown positions, plus a failed
+rollback at each shutdown position. It rejects writes outside capture
+registers. This checks error propagation, not electrical state. A separate
+ARM guest loaded the rebuilt module and ran stereo ALSA loopback at
+44.1 and 48 kHz. The virtual machine has no matching physical codec.
+
 On the running stock build, a shell check of `dumpsys media.audio_policy`
 found wired headphone and headset output profiles and a wired headset
 input profile. The four input devices visible under `/sys/class/input`

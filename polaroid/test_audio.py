@@ -70,6 +70,23 @@ class CodecTest(unittest.TestCase):
     def setUp(self):
         self.driver = Path(os.environ["AUDIO_BUILD"]) / "mid4x10-codec"
 
+    def test_capture_register_failures(self):
+        source = read_local(self.driver / "rk312x_codec.c", 512 * 1024).decode()
+        constants = [line for line in source.splitlines() if line.startswith("#define")
+                     and line.split()[1] in {"OUT_VOLUME", "CAP_VOL", "WITH_CAP", "RK312x_CODEC_ALL",
+                                             "RK312x_CODEC_PLAYBACK", "RK312x_CODEC_CAPTURE", "RK312x_CODEC_INCALL"}]
+        power = source[source.index("static struct rk312x_reg_val_typ playback_power_up_list"):
+                       source.index("static void  rk312x_codec_capture_work")]
+        controls = source[source.index("static int rk312x_capture_path_get("):
+                          source.index("static int rk312x_voice_call_path_get(")]
+        harness = Path(__file__).parent / "kernel/codec_capture_test.c"
+        with tempfile.TemporaryDirectory() as tmp:
+            (Path(tmp) / "capture.inc").write_text("\n".join([*constants, power, controls]))
+            exe = Path(tmp) / "capture-test"
+            subprocess.run(["cc", "-std=c11", "-Werror", "-I", tmp, "-I", self.driver,
+                            harness, "-o", exe], check=True)
+            subprocess.run([exe], check=True)
+
     def test_driver_lifecycle(self):
         source = read_local(self.driver / "rk312x_codec.c", 512 * 1024).decode()
         self.assertNotIn("create_freezable_workqueue(", source)
