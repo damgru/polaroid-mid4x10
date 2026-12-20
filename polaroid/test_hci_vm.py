@@ -1,7 +1,9 @@
 """Synthetic tests for the paired console and HCI logcat check."""
 import unittest
+from pathlib import Path
+import os
 
-from check_hci_vm import check_h5_client, check_hci_vm
+from check_hci_vm import check_h5_android, check_h5_client, check_hci_vm
 
 
 CONSOLE = b"""Kernel command line: test
@@ -27,13 +29,19 @@ LOG = b"""01-01 10:00:00 1002 71 71 I aidl.android.hardware.bluetooth.service.de
 
 
 class HciVmTests(unittest.TestCase):
-    def test_h5_client(self):
+    @staticmethod
+    def h5_probe():
         echo = b"MID4X10: H5 Android reset and ACL echo verified\n"
         console = CONSOLE.replace(b"hci_vhci.ko", b"mid4x10_h5_test.ko")
         for name in (b"vendor.bluetooth-default", b"vendor.mid4x10-vm-hci"):
             pid = b"init: ... started service '" + name + b"'"
             console = console.replace(pid, b"init: starting service '" + name + b"'...\n" + pid)
-        run = console.replace(b"init: Service", echo + b"init: Service")
+        return console.replace(b"init: Service", echo + b"init: Service")
+
+    def test_h5_client(self):
+        run = self.h5_probe()
+        echo = b"MID4X10: H5 Android reset and ACL echo verified\n"
+        console = run.replace(echo, b"")
         check_h5_client(run)
         lines = run.splitlines(keepends=True)
         index = next(i for i, line in enumerate(lines) if b"has pid 93" in line)
@@ -45,6 +53,35 @@ class HciVmTests(unittest.TestCase):
                     run.replace(b"pid=93", b"pid=92"), run + b"avc: denied vendor_mid4x10_hci"):
             with self.subTest(console=bad), self.assertRaises(ValueError):
                 check_h5_client(bad)
+
+    @unittest.skipUnless(os.getenv("H5_ANDROID_CONSOLE"), "requires a full private H5 desktop log")
+    def test_h5_android_guest(self):
+        check_h5_android(Path(os.environ["H5_ANDROID_CONSOLE"]).read_bytes())
+
+    def test_h5_android(self):
+        probe = self.h5_probe()
+        events = b"""I/boot_progress_system_run(  508): 210057
+I/am_proc_start(  508): [0,980,1002,com.android.bluetooth,bound-service,{com.android.bluetooth/com.android.bluetooth.btservice.AdapterService}]
+I/am_proc_bound(  508): [0,980,com.android.bluetooth]
+servicemanager: Caller(pid=980,uid=1002,sid=u:r:bluetooth:s0) Found android.hardware.bluetooth.IBluetoothHci/default in device VINTF manifest.
+[  469.401234] MID4X10: H5 framework event mask accepted
+I/UserController(  508): Finished processing BOOT_COMPLETED for u0
+MID4X10-bt-start
+  State:         ON
+Bluetooth crashed 0 times
+MID4X10-bt-end
+"""
+        log = probe + events
+        check_h5_android(log.replace(b"\n", b"\r\n"))
+        for line in events.splitlines(keepends=True):
+            with self.subTest(line=line), self.assertRaises(ValueError):
+                check_h5_android(log.replace(line, b""))
+        for bad in (events + probe, log + events, log.replace(b"pid=980", b"pid=981"),
+                    log.replace(b"0 times", b"1 time"), log.replace(b" ON", b" BLE_ON"),
+                    log + b"I/am_proc_died(  508): [0,980,com.android.bluetooth,-700,0]\n",
+                    log + b"VQ0 mismatch", log + b"F/DEBUG: Cmdline: com.android.bluetooth"):
+            with self.assertRaises(ValueError):
+                check_h5_android(bad)
 
     def test_paired(self):
         check_hci_vm(CONSOLE.replace(b"\n", b"\r\n"), LOG)

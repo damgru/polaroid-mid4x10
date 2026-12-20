@@ -188,6 +188,40 @@ def check_h5_client(console):
             b"/lib/modules/hci_vhci.ko" not in console, "missing or ambiguous H5 Android exchange")
 
 
+def check_h5_android(console):
+    """Match the H5 probe and the later framework session on the same guest."""
+    log = console.replace(b"\r\n", b"\n")
+    check_h5_client(log)
+    require(not re.search(rb"VQ0 mismatch|HCI timeout|Cmdline: com\.android\.bluetooth\b"
+                          rb"|am_(?:crash|proc_died|anr).*?,com\.android\.bluetooth[,\]]", log),
+            "Bluetooth process failed or controller rejected a command")
+
+    def one(pattern):
+        hits = list(re.finditer(pattern, log, re.M))
+        require(len(hits) == 1, "missing or repeated H5 framework event " + pattern.decode())
+        return hits[0]
+
+    run = one(rb"^I/boot_progress_system_run\( *([1-9]\d*)\): \d+$")
+    server = rb"\( *" + run[1] + rb"\): "
+    start = one(rb"^I/am_proc_start" + server + rb"\[0,([1-9]\d*),1002,com\.android\.bluetooth,"
+                rb"bound-service,\{com\.android\.bluetooth/com\.android\.bluetooth\.btservice\.AdapterService\}\]$")
+    bound = one(rb"^I/am_proc_bound" + server + rb"\[0," + start[1] + rb",com\.android\.bluetooth\]$")
+    lookup = (b"servicemanager: Caller(pid=" + start[1] + b",uid=1002,sid=u:r:bluetooth:s0) Found "
+              + SERVICE + b" in device VINTF manifest.")
+    mask = one(rb"MID4X10: H5 framework event mask accepted$")
+    done = one(rb"^I/UserController *" + server + rb"Finished processing BOOT_COMPLETED for u0$")
+    begin = one(rb"^MID4X10-bt-start$")
+    end = one(rb"^MID4X10-bt-end$")
+    require(log.index(b"init: Service '" + CLIENT + b"' (pid ") < run.start() < start.start() <
+            bound.start() < mask.start() < begin.start() < end.start() and
+            lookup in log[bound.end():mask.start()] and run.end() < done.start() < begin.start(),
+            "H5 application, controller or boot events out of order")
+    report = log[begin.end():end.start()]
+    require(re.findall(rb"^  State: +(.+)$", report, re.M) == [b"ON"] and
+            re.findall(rb"^Bluetooth crashed (.+)$", report, re.M) == [b"0 times"],
+            "Bluetooth manager did not report ON with zero crashes")
+
+
 def check_hci_vm(console, logcat, *, controller=False, android=None):
     controller = controller or android is not None
     logcat = logcat.replace(b"\r\n", b"\n")
@@ -226,13 +260,22 @@ def check_hci_vm(console, logcat, *, controller=False, android=None):
 
 if __name__ == "__main__":
     parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("--h5-on", action="store_true", help="check the SD guest H5 desktop console alone")
     parser.add_argument("--controller", action="store_true", help="check Linux initialization only")
     parser.add_argument("--android", choices=("ble", "on", "scan"),
                         help="also check Android BLE_ON, ON or an app scan, implies --controller")
     parser.add_argument("console", type=Path)
-    parser.add_argument("logcat", type=Path)
+    parser.add_argument("logcat", nargs="?", type=Path)
     args = parser.parse_args()
+    if args.h5_on and (args.logcat or args.android or args.controller):
+        parser.error("--h5-on takes only a console")
+    if not args.h5_on and not args.logcat:
+        parser.error("logcat is required for VHCI")
     try:
+        if args.h5_on:
+            check_h5_android(read_local(args.console, 64 << 20))
+            print("PASS Android adapter ON after BOOT_COMPLETED over simulated H5. No physical RF test.")
+            raise SystemExit(0)
         check_hci_vm(read_local(args.console, 64 << 20), read_local(args.logcat, 64 << 20),
                      controller=args.controller, android=args.android)
     except (OSError, ValueError) as error:

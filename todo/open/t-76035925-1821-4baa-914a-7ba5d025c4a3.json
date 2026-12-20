@@ -12,6 +12,7 @@
     "agent:codex"
   ],
   "notes": [
-    "Observed opcode 0c01 rejection after successful ACL echo and Bluetooth aborts on SET_EVENT_MASK and RESET. Built the updated ARM module and verified the host responses. Full SD trial queued."
+    "Observed opcode 0c01 rejection after successful ACL echo and Bluetooth aborts on SET_EVENT_MASK and RESET. Built the updated ARM module and verified the host responses. Full SD trial queued.",
+    "Added strict H5 desktop replay with adapter PID, VINTF lookup, event mask and post-boot ON/crash checks. Synthetic tests passed. Rejected failed and incomplete guest logs. Full guest result pending."
   ]
 }

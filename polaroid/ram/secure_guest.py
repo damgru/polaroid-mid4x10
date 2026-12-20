@@ -114,6 +114,11 @@ def boot(tmp, bios, kernel, ram, bootargs, *, card=None, timeout=45, rng=False, 
                     checking_usb = True
                 if health and requested and not checking_battery and re.search(
                         rb"^I/boot_progress_ams_ready\( *\d+\): \d+\r*\n", current, re.M):
+                    if desktop:
+                        # Keep the plugged-in SD guest awake before BOOT_COMPLETED.
+                        # The virtual board has no physical key to exit s2idle.
+                        vm.stdin.write(b"settings put global stay_on_while_plugged_in 7 && "
+                                       b"echo MID4X10-stay-on=$(settings get global stay_on_while_plugged_in)\n")
                     vm.stdin.write(b"echo MID4X10-battery-start; dumpsys -t 45 battery && "
                                    b"echo MID4X10-battery-end || echo MID4X10-battery-error\n")
                     vm.stdin.flush()

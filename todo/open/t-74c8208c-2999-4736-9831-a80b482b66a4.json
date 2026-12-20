@@ -12,6 +12,7 @@
     "agent:codex"
   ],
   "notes": [
-    "Added opt-in SD desktop observation with virtual AXP192, H5, preopt, low-rate animation and USB. Single-vCPU boot in progress."
+    "Added opt-in SD desktop observation with virtual AXP192, H5, preopt, low-rate animation and USB. Single-vCPU boot in progress.",
+    "Stopped an unwakeable suspended VM. New disposable guest read back stay-on value 7 before battery and USB checks at ActivityManager readiness. Desktop still under test."
   ]
 }

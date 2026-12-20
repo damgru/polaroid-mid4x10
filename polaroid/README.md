@@ -1819,6 +1819,13 @@ Malformed H5 frames still fail the test. The desktop observation collects
 Bluetooth state and crash count after BOOT_COMPLETED. Check these along
 with the H5 event mask marker before attributing success to the stack.
 
+Run `python3 -B polaroid/check_hci_vm.py --h5-on "$CONSOLE"` on the
+private normal-world console from this combined run. The check matches
+the adapter process to its VINTF lookup, requires the event mask after
+binding and accepts only ON with zero crashes after boot. Set
+`H5_ANDROID_CONSOLE` to the same file to include it in test_hci_vm.
+The earlier failed run and a partial log both fail this check.
+
 Without virtual graphics, the allocator exited with status 1 and init
 restarted SurfaceFlinger and Zygote during the longer test. The client
 exchange alone is insufficient. The test now requires VKMS and checks
@@ -1884,7 +1891,10 @@ Extend the BatteryService command above with either or both flags.
   configuration. It checks ADB mode, a running daemon and
   `ro.adb.secure=1`. No ADB authentication exchange is attempted.
   Set `SD_USB_LOG` to replay the serial check in `test_monitor_slot.py`.
-- `--qemu-monitor-desktop` continues beyond the battery report. After
+- `--qemu-monitor-desktop` continues beyond the battery report.
+  The previous guest entered s2idle before BOOT_COMPLETED and had no
+  wake key. At ActivityManager readiness the test now requests that
+  the plugged-in guest stay awake before querying BatteryService. After
   user 0 receives BOOT_COMPLETED the guest wakes its virtual display
   and checks the focused Launcher3 window and drawn status bar. The
   verifier also checks first-user setup and launcher process continuity.
