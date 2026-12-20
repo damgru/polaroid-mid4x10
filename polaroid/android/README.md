@@ -2895,6 +2895,18 @@ device handler with applied functions. It does not open a connection.
 The original unpatched guest failed both snapshots, including the
 second one after Android finished delivering BOOT_COMPLETED.
 
+With ADB authentication enabled, the unpatched control still produced
+two empty reports and missing-service errors. After the framework
+change and the VM state label, UsbDeviceManager reported CONFIGURED
+295 ms after its initial legacy state read failed with ENOENT.
+The guest script exited with status 0. Both reports passed the host
+check with current_functions_applied, connected and configured true.
+The first reported screen_locked=true and the second false. The
+controller was dummy_udc.0 and both the requested and active USB
+configuration were adb. Six repeated UDC writes returned EBUSY at
+startup. This remaining issue needs a separate reconnect test.
+There was no external client, host approval prompt or file transfer.
+
 ### USB cable state on mainline DWC2
 
 Android 17 UsbDeviceManager defaults to observing the legacy android_usb

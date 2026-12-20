@@ -1,0 +1,19 @@
+{
+  "tadu": 2,
+  "id": "t-e364d8b8-60fe-479f-bdfb-ef17033cd1ac",
+  "title": "Verify Android 17 adbd and USB manager binding to dummy_hcd in an isolated full-system ARM guest",
+  "state": "done",
+  "category": "general",
+  "type": "task",
+  "priority": "high",
+  "created": "2026-12-20",
+  "started": "2026-12-20",
+  "assignees": [
+    "agent:codex"
+  ],
+  "closed": "2026-12-20",
+  "result": "Verify Android 17 adbd and USB manager binding to dummy_hcd in an isolated full-system ARM guest",
+  "evidence": [
+    "VM183 CONFIGURED via UDC. Both passive dumps passed check_usb_manager.py before and after BOOT_COMPLETED delivery with adbd running, auth enabled and screen locked then unlocked. VM180/182 both rejected. EBUSY and physical tests tracked separately."
+  ]
+}
