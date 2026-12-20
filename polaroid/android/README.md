@@ -1523,6 +1523,15 @@ error 14 on the input side. The separate retry with the 15 s deadline
 stopped at the lock screen before launching the app and therefore
 does not measure pool selection.
 
+With the VKMS YV12 allocator fix, the Android 17 ARMv7 guest passed
+both `check_codec_list.py` and `check_codec_probe.py`. The app ran after
+the user 0 BOOT_COMPLETED broadcast finished and Launcher3 had focus.
+CCodec used allocator 16, input pool 17 and output pool 1. The software
+AVC decoder delivered all 368,640 visible YUV bytes and four expected
+timestamps, followed by EOS. No basic-input override was needed.
+This covers Image output. Surface presentation, sustained frame rate,
+network playback and the physical VPU still need separate tests.
+
 The host tests in `build_codec_probe.py` also exercise four frames in
 direct buffers. They cover padded YV12 (384-byte luma stride, Cr before
 Cb in memory) and packed I420 (320-byte luma stride, Cb before Cr).

@@ -1,0 +1,19 @@
+{
+  "tadu": 2,
+  "id": "t-eff2a125-df08-4bbb-965c-218af2d017b4",
+  "title": "Exercise Android 17 MediaCodec playback through the framework on ARMv7",
+  "state": "done",
+  "category": "general",
+  "type": "task",
+  "priority": "high",
+  "created": "2026-12-20",
+  "started": "2026-12-20",
+  "assignees": [
+    "agent:codex"
+  ],
+  "closed": "2026-12-20",
+  "result": "Exercise Android 17 MediaCodec playback through the framework on ARMv7",
+  "evidence": [
+    "ARMv7 Android 17 after BOOT_COMPLETED and Launcher3 focus, CCodec AIDL c2.android.avc.decoder with input pool 17 and VKMS YV12 fix. check_codec_probe passed all 4 exact 320x192 YUV frames, 1000000 to 1300000 us and EOS. No Surface or hardware claim."
+  ]
+}

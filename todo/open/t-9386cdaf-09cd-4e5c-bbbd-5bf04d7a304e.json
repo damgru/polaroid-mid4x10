@@ -1,7 +1,7 @@
 {
   "tadu": 2,
-  "id": "t-eff2a125-df08-4bbb-965c-218af2d017b4",
-  "title": "Exercise Android 17 MediaCodec playback through the framework on ARMv7",
+  "id": "t-9386cdaf-09cd-4e5c-bbbd-5bf04d7a304e",
+  "title": "Verify Android 17 software AVC video playback to a Surface with PixelCopy on ARMv7",
   "state": "in_progress",
   "category": "general",
   "type": "task",
