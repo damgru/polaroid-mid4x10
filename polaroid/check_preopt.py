@@ -92,10 +92,14 @@ def audit(lines, candidate, *, brief=False, touch=False):
             continue
         position = i if brief else m["ts"]
         tag, body, pid = m.group("tag", "body", "pid")
-        # On the shared UART, a USB kernel message can follow a complete
+        # On the shared UART, a kernel or init message can follow a complete
         # result before logcat writes its newline. Never join split records.
         if brief and tag == "ArtService":
-            body = re.sub(r"(?<=\})\[ *\d+\.\d{6}\] read (?:descriptors|strings)$", "", body)
+            body = re.sub(
+                r"(?<=\})\[ *\d+\.\d{6}\] (?:read (?:descriptors|strings)|"
+                r"init: Service 'exec \d+ \(/system/bin/extra_free_kbytes\.sh 7200\)' "
+                r"\(pid \d+\) exited with status 0 oneshot service took \d+\.\d{6} seconds in background)$",
+                "", body)
         reason = "line %d: " % i
         if tag == "PackageManager" and body.startswith("Starting boot dexopt"):
             check(start is None and body == "Starting boot dexopt for reason first-boot",

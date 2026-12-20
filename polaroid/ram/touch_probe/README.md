@@ -171,3 +171,19 @@ The driver returned -22, the fixture did not arm and the evdev test
 could not open the device. These tests cover the driver callbacks and
 simulated I2C responses. They do not suspend Android or cycle physical
 power. An Android application gesture requires the separate desktop run.
+
+The separate dual-core Android 17 run with OP-TEE and
+`--vm-touch-resume` restored the IRQ with firmware retained and then
+reloaded before Android booted. After BOOT_COMPLETED and two matching
+focus samples, the app received all eight MotionEvents from one replay
+on the 1024×600 display. The first-boot ART check verified 98 packages
+including the extra probe. An init completion message for
+extra_free_kbytes.sh followed one complete ART result on the shared
+console before its newline. The parser accepts that specific successful
+suffix in brief mode and rejects truncated records.
+
+The combined run failed audio continuity. During the wake sequence
+TimeCheck aborted audioserver after 5.56 s in IAudioFlinger::setParameters.
+Both audio HAL services also restarted before the desktop sample.
+The log does not identify which parameter or which module incurred the
+delay. The successful gesture does not clear this failure.

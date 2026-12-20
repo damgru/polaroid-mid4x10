@@ -83,6 +83,21 @@ class AuditTests(unittest.TestCase):
                 with self.assertRaises(ValueError):
                     audit(rows, True, brief=True)
 
+    def test_init_after_complete_result_only(self):
+        rows = ["I/" + line.split(" I ", 1)[1].replace(": ", "(  697): ", 1)
+                for line in fixture(True)]
+        i = next(i for i, line in enumerate(rows) if "Dexopt result:" in line)
+        clean = rows[i].rstrip()
+        suffix = ("[  277.592499] init: Service 'exec 14 (/system/bin/extra_free_kbytes.sh 7200)' "
+                  "(pid 800) exited with status 0 oneshot service took 5.452000 seconds in background")
+        rows[i] = clean + suffix
+        self.assertEqual(len(audit(rows, True, brief=True)[0]), 97)
+        for bad in (clean[:-1] + suffix, clean + suffix + "!", clean + suffix * 2,
+                    clean + suffix.replace("status 0", "status 1"), clean + suffix.replace("7200", "1")):
+            rows[i] = bad
+            with self.assertRaises(ValueError):
+                audit(rows, True, brief=True)
+
     def test_pair(self):
         old, a = audit(fixture(False), False)
         new, b = audit(fixture(True), True)

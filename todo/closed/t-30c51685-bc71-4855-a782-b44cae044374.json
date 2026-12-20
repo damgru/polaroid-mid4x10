@@ -1,0 +1,19 @@
+{
+  "tadu": 2,
+  "id": "t-30c51685-bc71-4855-a782-b44cae044374",
+  "title": "Validate intact ART records followed by kernel console output in Android touch test",
+  "state": "done",
+  "category": "general",
+  "type": "task",
+  "priority": "high",
+  "created": "2026-12-20",
+  "started": "2026-12-20",
+  "assignees": [
+    "agent:codex"
+  ],
+  "closed": "2026-12-20",
+  "result": "Validate intact ART records followed by kernel console output in Android touch test",
+  "evidence": [
+    "Verified 98 packages on the ARM OP-TEE resume log after accepting the exact successful extra_free_kbytes init suffix. MotionEvent replay passed, audio continuity failed separately. 154 passed, 13 skipped."
+  ]
+}
