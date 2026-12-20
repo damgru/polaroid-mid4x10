@@ -1974,6 +1974,31 @@ Extend the BatteryService command above with either or both flags.
   devices. The extra urgent queue and ART finalizer deadline stay unchanged.
   The test checks both foreground and background limits in ActivityManager's
   broadcast dump. This setting applies throughout the guest session.
+- Add `--qemu-media-speed` to the SD desktop to compile MediaProvider for
+  Cortex-A7 before boot. This affects the scratch system only. The ART
+  check expects the MediaProvider ODEX to be current with filter speed,
+  the other 20 APEX packages with verify and no on-device recompilation.
+  It also checks for a single MediaProvider process through the user 0
+  callback and rejects observed ANRs or storage session failures. This
+  does not verify reads or writes to shared storage.
+
+In the single-queue run with all 21 APEX packages set to verify, the
+DocumentsUI process reported an unresponsive provider. ActivityManager
+recorded a MediaProvider ANR with exit subreason 36 and restarted it.
+StorageManagerService reported a timeout starting the emulated user 0
+session. A later `dumpsys mount` showed MOUNTED and the guest mount table
+listed FUSE at /storage/emulated. The separate `sm list-volumes` diagnostic
+aborted because the serial shell lacked BOOTCLASSPATH. The ANR trace
+showed the main thread polling when sampled. This does not isolate a
+cause. Among the 42 generated ARM files in the comparison build only
+MediaProvider.odex changed, from 82468 to 15808312 bytes. The timeouts
+and all APK inputs remain unchanged.
+
+On the comparison boot, artd reported an up-to-date MediaProvider ODEX
+with filter speed and executable false. ArtService reported verify and
+SKIPPED. All 97 results passed the audit with 21 prebuilt APEX packages
+and no dex2oat calls in that batch. This confirms artifact selection only.
+Process continuity and successful volume activation need separate checks.
 
 Two compact-heap runs on one vCPU read back all three ART targets and
 passed battery, USB and animation checks. The original SystemUI produced

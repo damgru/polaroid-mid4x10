@@ -135,7 +135,8 @@ def usb_guest_policy(policy):
 
 def stage(tmp, aosp, product, client, graphics=None, *, vm_runtime=False, odsign=False, vm_launcher=False,
           preopt=False, vm_audio=None, vm_compact_heap=False, vm_touch=None, h5_client=None, low_rate=False, usb=False,
-          vm_single_queue=False):
+          vm_single_queue=False, vm_media_speed=False):
+    require(not vm_media_speed or (vm_runtime and preopt), "media speed requires VM runtime and preopt")
     require(not vm_single_queue or vm_runtime, "single queue requires VM runtime")
     require(not vm_compact_heap or vm_runtime, "compact heap requires VM runtime")
     image = product / "system.img"
@@ -243,7 +244,7 @@ def stage(tmp, aosp, product, client, graphics=None, *, vm_runtime=False, odsign
         out = product.parents[2]
         require(product == out / "target/product/mid4x10", "need matching product OUT for dex2oat")
         dest = tmp / "preopt"
-        build_apex_preopt.generate(out, disk, dest)
+        build_apex_preopt.generate(out, disk, dest, media_speed=vm_media_speed)
         for apk in build_apex_preopt.targets():
             for ext in (".odex", ".vdex"):
                 name = build_apex_preopt.stem(apk) + ext

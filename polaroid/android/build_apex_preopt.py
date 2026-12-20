@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Build ARM verify artifacts outside an unmodified MID4X10 Android 17 VM image."""
+"""Build ARM preopt artifacts outside an unmodified MID4X10 Android 17 VM image."""
 import argparse
 from contextlib import contextmanager
 import hashlib
@@ -134,18 +134,26 @@ def inputs(system, image, jobs):
             yield path, actual[path]
 
 
-def verify(ref, odex, vdex, path, stored):
+def compiler_filter(path, media_speed):
+    if not media_speed:
+        return "verify"
+    require(path in targets(), "unexpected APEX location")
+    return "speed" if Path(path).name == "MediaProvider.apk" else "verify"
+
+
+def verify(ref, odex, vdex, path, stored, *, media_speed=False):
     require(odex.startswith(b"\x7fELF\x01\x01") and odex[16:20] == b"\x03\0\x28\0"
             and vdex.startswith(b"vdex") and path.encode() in odex, "invalid ARM pair")
-    for name in ("bootclasspath", "bootclasspath-checksums", "compiler-filter", "apex-versions",
+    for name in ("bootclasspath", "bootclasspath-checksums", "apex-versions",
                  "concurrent-copying", "assume-value-sdk-int"):
         require(tag(ref, name) == tag(odex, name), "different ART key " + name)
-    require(tag(odex, "compiler-filter") == "verify"
+    require(tag(ref, "compiler-filter") == "verify"
+            and tag(odex, "compiler-filter") == compiler_filter(path, media_speed)
             and tag(odex, "compilation-reason") == "prebuilt", "invalid compilation")
     require(tag(odex, "classpath") == stored, "class loader context mismatch")
 
 
-def flags(out, system, ref):
+def flags(out, system, ref, *, compiler="verify"):
     bootclasspath = tag(ref, "bootclasspath")
     jars = []
     for location in bootclasspath.split(":"):
@@ -166,12 +174,13 @@ def flags(out, system, ref):
             "--boot-image=" + ":".join(str(system / "framework" / name) for name in BOOT),
             "--android-root=" + str(system), "--instruction-set=arm",
             "--instruction-set-variant=cortex-a7", "--instruction-set-features=default",
-            "--compiler-filter=verify", "--compilation-reason=prebuilt", "--no-allow-profile-code",
+            "--compiler-filter=" + compiler,
+            "--compilation-reason=prebuilt", "--no-allow-profile-code",
             "--abort-on-hard-verifier-error", "--force-determinism", "--avoid-storing-invocation",
             "--runtime-arg", "-Xtarget-sdk-version:37", *gc, *sdk]
 
 
-def generate(out, image, dest):
+def generate(out, image, dest, *, media_speed=False):
     require(image.is_file() and image.stat().st_size == 2**31, "expected raw 2 GiB system image")
     require(not dest.exists() and not dest.is_symlink() and dest.parent.is_dir()
             and out not in dest.parents, "use a fresh directory outside OUT")
@@ -184,7 +193,7 @@ def generate(out, image, dest):
         deps[rel] = sha(data)
     ref = (system / REF).read_bytes()
     checksums = {v: checksum((system / jar_path(v)).read_bytes()) for v in (*WINDOW, HTTP)}
-    common = flags(out, system, ref)
+    options = {}
     manifest = {}
     with tempfile.TemporaryDirectory(dir=dest.parent) as tmp:
         work = Path(tmp)
@@ -199,7 +208,11 @@ def generate(out, image, dest):
             odex = arm / (name + ".odex")
             vdex = arm / (name + ".vdex")
             with memory_file(data) as (source, fds):
-                cmd = [*common, "--dex-file=" + source, "--dex-location=" + path,
+                mode = compiler_filter(path, media_speed)
+                if mode not in options:
+                    options[mode] = flags(out, system, ref, compiler=mode)
+                cmd = [*options[mode],
+                       "--dex-file=" + source, "--dex-location=" + path,
                        "--oat-file=" + str(odex), "--class-loader-context=" + host,
                        "--stored-class-loader-context=" + context(libs)]
                 result = subprocess.run(cmd, pass_fds=fds, cwd=work, capture_output=True,
@@ -207,7 +220,7 @@ def generate(out, image, dest):
                                         timeout=300)
                 require(not result.returncode, "dex2oat failed for " + path)
             first, second = odex.read_bytes(), vdex.read_bytes()
-            verify(ref, first, second, path, stored)
+            verify(ref, first, second, path, stored, media_speed=media_speed)
             manifest[path] = {"apk_sha256": sha(data), "odex_sha256": sha(first),
                               "vdex_sha256": sha(second), "stored_clc": stored}
             print(f"{len(manifest)}/21 {Path(path).name}", flush=True)

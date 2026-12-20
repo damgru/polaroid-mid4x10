@@ -177,6 +177,26 @@ def check_animation(log):
     require(re.search(pattern, log[launches[0].end():], re.M), "no low-rate boot animation playback")
 
 
+def check_media_continuity(log):
+    """Require one MediaProvider process through the SD guest's boot callback."""
+    package = rb"com\.android\.providers\.media\.module"
+    starts = list(re.finditer(rb"^I/am_proc_start\( *(\d+)\): \[0,(\d+),\d+," + package + rb",", log, re.M))
+    require(len(starts) == 1, "missing or repeated MediaProvider start")
+    server, pid = starts[0].groups()
+    child = rb"\( *" + server + rb"\): "
+    bound = list(re.finditer(rb"^I/am_proc_bound" + child + rb"\[0," + pid + b"," + package + rb"\]\r?$",
+                             log, re.M))
+    done = list(re.finditer(rb"^I/UserController *" + child + rb"Finished processing BOOT_COMPLETED for u0\r?$",
+                            log, re.M))
+    require(len(bound) == len(done) == 1 and starts[0].end() < bound[0].start() < done[0].start(),
+            "missing MediaProvider binding before boot completion")
+    require(not re.search(rb"^I/am_proc_died" + child + rb"\[0," + pid + rb",", log, re.M)
+            and not any(marker in log for marker in (b"ANR in com.android.providers.media.module",
+                b"Failed to mount volume VolumeInfo{emulated;0}", b"Failed to start session: [SessionId: emulated;0",
+                b"Failed to notify volume state changed to the Storage Service")),
+            "MediaProvider exit, ANR or storage session failure")
+
+
 def check_single_queue(log):
     # ActivityManager dumps both foreground and background BroadcastConstants.
     values = re.findall(rb"^[ \t]*bcast_max_running_process_queues=([^\r\n]*)\r?$", log, re.M)

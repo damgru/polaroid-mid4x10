@@ -37,6 +37,20 @@ def fixture(candidate, touch=False):
 
 
 class AuditTests(unittest.TestCase):
+    def test_only_media_provider_uses_speed(self):
+        rows = [line.replace("filter 'verify'", "filter 'speed'") if "@MediaProvider.apk@" in line else line
+                for line in fixture(True)]
+        _, stats = audit(rows, True, media_speed=True)
+        self.assertEqual(stats["apk_from_system"], 21)
+        with self.assertRaises(ValueError):
+            audit(rows, True)
+        with self.assertRaises(ValueError):
+            audit(fixture(True), True, media_speed=True)
+        with self.assertRaises(ValueError):
+            audit(fixture(False), False, media_speed=True)
+        with self.assertRaises(ValueError):
+            audit([line.replace("filter 'verify'", "filter 'speed'") for line in rows], True, media_speed=True)
+
     def test_only_explicit_touch_build_compiles_one_extra_apk(self):
         rows = fixture(True, touch=True)
         results, stats = audit(rows, True, touch=True)

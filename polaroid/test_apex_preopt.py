@@ -24,6 +24,15 @@ class Profile(unittest.TestCase):
         with self.assertRaises(ValueError):
             pre.stem("/apex/../not-this-build.apk")
 
+    def test_media_filter_scope(self):
+        for path in pre.targets():
+            self.assertEqual(pre.compiler_filter(path, False), "verify")
+            expected = "speed" if Path(path).name == "MediaProvider.apk" else "verify"
+            self.assertEqual(pre.compiler_filter(path, True), expected)
+        self.assertEqual(pre.compiler_filter("/system/Launcher3QuickStep.apk", False), "verify")
+        with self.assertRaisesRegex(ValueError, "APEX location"):
+            pre.compiler_filter("/tmp/MediaProvider.apk", True)
+
     def test_order_and_no_code(self):
         libs = {Path(p).name: v for p, v in pre.targets().items()}
         self.assertEqual(pre.context(libs["WifiDialog.apk"]), "PCL[]")
@@ -102,7 +111,11 @@ class ArmProduct(unittest.TestCase):
                     data = (self.arm / (pre.stem(path) + "." + ext)).read_bytes()
                     self.assertEqual(self.jobs[path][ext + "_sha256"], pre.sha(data))
                     pair.append(data)
-                pre.verify(self.ref, *pair, path, stored)
+                speed = os.getenv("MID4X10_PREOPT_MEDIA_SPEED") == "1"
+                pre.verify(self.ref, *pair, path, stored, media_speed=speed)
+                if Path(path).name == "MediaProvider.apk":
+                    with self.assertRaisesRegex(ValueError, "invalid compilation"):
+                        pre.verify(self.ref, *pair, path, stored, media_speed=not speed)
 
     def test_reject_stale_tags(self):
         path = next(iter(self.jobs))

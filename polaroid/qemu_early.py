@@ -769,7 +769,8 @@ def early(build, *, memory=False, full_stock=None, irq=False, timer=False, pid1=
           trust_gap=False, qemu_monitor=None, qemu_radio=None, qemu_h5=None, qemu_vq0=False, qemu_rom=0,
           qemu_h5_client=None, qemu_monitor_graphics=None, qemu_monitor_framework=False,
           qemu_sd_guard=False, qemu_monitor_health=None, qemu_low_rate=False, qemu_monitor_usb=False,
-          qemu_monitor_desktop=False, qemu_compact_heap=False, qemu_single_queue=False):
+          qemu_monitor_desktop=False, qemu_compact_heap=False, qemu_single_queue=False, qemu_media_speed=False):
+    require(not qemu_media_speed or qemu_monitor_desktop, "media speed requires --qemu-monitor-desktop")
     require(not qemu_single_queue or qemu_monitor_desktop, "single queue requires --qemu-monitor-desktop")
     require(not qemu_compact_heap or qemu_monitor_desktop, "compact heap requires --qemu-monitor-desktop")
     require(not qemu_monitor_desktop or qemu_monitor_health, "SD desktop requires --qemu-monitor-health")
@@ -871,7 +872,7 @@ def early(build, *, memory=False, full_stock=None, irq=False, timer=False, pid1=
             tablet_system = stage(Path(tmp), aosp, product, client, graphics, h5_client=qemu_h5_client,
                                   vm_runtime=bool(qemu_monitor_health), preopt=bool(qemu_monitor_health),
                                   low_rate=qemu_low_rate, usb=qemu_monitor_usb, vm_compact_heap=qemu_compact_heap,
-                                  vm_single_queue=qemu_single_queue)
+                                  vm_single_queue=qemu_single_queue, vm_media_speed=qemu_media_speed)
         if tablet:
             from ram.sd_card import make_card
             require(not tablet_system.is_symlink() and tablet_system.is_file() and
@@ -1023,6 +1024,12 @@ def early(build, *, memory=False, full_stock=None, irq=False, timer=False, pid1=
                                            low_rate=qemu_low_rate, usb=qemu_monitor_usb,
                                            desktop=qemu_monitor_desktop, single_queue=qemu_single_queue)
                 check_sd_medium(actual, normal)
+                if qemu_media_speed:
+                    from check_preopt import audit
+                    audit(normal.decode(errors="replace").splitlines(), True, brief=True, media_speed=True)
+                    print("PASS ART accepted MediaProvider speed and 20 verify artifacts")
+                    monitor_slot.check_media_continuity(normal)
+                    print("PASS no MediaProvider restart or storage session failure observed")
                 if qemu_compact_heap:
                     monitor_slot.check_compact_heap(normal)
                     print("PASS guest reports all three compact ART heap targets")
@@ -1100,6 +1107,8 @@ if __name__ == "__main__":
     parser.add_argument("--qemu-low-rate", action="store_true", help="stage the quiet boot animation in QEMU")
     parser.add_argument("--qemu-monitor-health", type=Path, metavar="POWER_TEST_KO",
                         help="read a simulated AXP192 through Android BatteryService with VM runtime and preopt")
+    parser.add_argument("--qemu-media-speed", action="store_true",
+                        help="compile MediaProvider for Cortex-A7 in the temporary SD desktop image")
     parser.add_argument("--qemu-single-queue", action="store_true",
                         help="limit normal broadcast delivery to one process queue on the disposable SD desktop")
     parser.add_argument("--qemu-compact-heap", action="store_true",
@@ -1137,7 +1146,8 @@ if __name__ == "__main__":
               qemu_monitor_framework=args.qemu_monitor_framework, qemu_sd_guard=args.qemu_sd_guard,
               qemu_monitor_health=args.qemu_monitor_health, qemu_low_rate=args.qemu_low_rate,
               qemu_monitor_usb=args.qemu_monitor_usb, qemu_monitor_desktop=args.qemu_monitor_desktop,
-              qemu_compact_heap=args.qemu_compact_heap, qemu_single_queue=args.qemu_single_queue)
+              qemu_compact_heap=args.qemu_compact_heap, qemu_single_queue=args.qemu_single_queue,
+              qemu_media_speed=args.qemu_media_speed)
     except TabletBlocked as error:
         raise SystemExit(str(error)) from None
     stage = "time_init" if args.irq else "IRQ initialization"

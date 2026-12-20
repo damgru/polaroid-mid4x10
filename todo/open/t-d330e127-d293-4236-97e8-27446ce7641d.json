@@ -1,0 +1,17 @@
+{
+  "tadu": 2,
+  "id": "t-d330e127-d293-4236-97e8-27446ce7641d",
+  "title": "Avoid MediaProvider content provider ANR during Android 17 boot on one ARM core",
+  "state": "in_progress",
+  "category": "general",
+  "type": "task",
+  "priority": "high",
+  "created": "2026-12-20",
+  "started": "2026-12-20",
+  "assignees": [
+    "agent:codex"
+  ],
+  "notes": [
+    "Baseline confirmed ANR and storage session timeout followed by process restart and MOUNTED. ARM speed ODEX selected in comparison run, 97 ART results, no dex2oat. Still need continuity through boot and a shared volume check."
+  ]
+}

@@ -96,7 +96,8 @@ def boot(tmp, bios, kernel, ram, bootargs, *, card=None, timeout=45, rng=False, 
                     if low_rate:
                         command += b"BootAnimation:D "
                     if desktop and health:
-                        command += b"lowmemorykiller:I "
+                        command += (b"lowmemorykiller:I ContentProviderClient:W ProvidersCache:W "
+                                    b"MediaProvider:W StorageManagerService:W ")
                     if trace_dropbox:
                         command += (b"CpuMonitorService:W SystemServiceRegistry:W SystemServiceManager:I "
                                     b"DropBoxManagerService:I am_wtf:I ")

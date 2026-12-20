@@ -180,6 +180,31 @@ class SlotTest(unittest.TestCase):
                           (state, False), (surface + b"Kernel panic", True)):
             self.assertEqual(slot_observed(log, h5_client=False, framework=False, usb=True), done)
 
+    def test_media_continuity(self):
+        from monitor_slot import check_media_continuity
+        start = b"I/am_proc_start( 504): [0,1293,10093,com.android.providers.media.module,bound-service,service]\n"
+        bound = b"I/am_proc_bound( 504): [0,1293,com.android.providers.media.module]\n"
+        done = b"I/UserController( 504): Finished processing BOOT_COMPLETED for u0\n"
+        log = start + bound + done
+        check_media_continuity(log.replace(b"\n", b"\r\n"))
+        for bad in (start + done, start + done + bound, log + start, log + bound, start + bound,
+                    start + bound.replace(b"1293", b"1212") + done, start + bound + done.replace(b"504", b"505"),
+                    log + b"I/am_proc_died( 504): [0,1293,com.android.providers.media.module,-700,0]\n",
+                    log + b"ANR in com.android.providers.media.module",
+                    log + b"Failed to mount volume VolumeInfo{emulated;0}",
+                    log + b"Failed to start session: [SessionId: emulated;0",
+                    log + b"Failed to notify volume state changed to the Storage Service"):
+            with self.assertRaises(ValueError):
+                check_media_continuity(bad)
+
+    def test_media_compilation_requires_vm_desktop(self):
+        from tee_image import stage
+        with self.assertRaisesRegex(ValueError, "requires --qemu-monitor-desktop"):
+            early(Path("unused"), qemu_media_speed=True)
+        for args in (dict(vm_runtime=True), dict(preopt=True)):
+            with self.assertRaisesRegex(ValueError, "requires VM runtime and preopt"):
+                stage(None, None, None, None, vm_media_speed=True, **args)
+
     def test_single_queue_sd_desktop(self):
         from monitor_slot import check_single_queue
         from tee_image import single_broadcast_queue, stage

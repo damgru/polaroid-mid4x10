@@ -53,9 +53,10 @@ def encoded(path):
     return path[1:].replace("/", "@") + "@classes"
 
 
-def selected(path):
+def selected(path, *, media_speed=False):
+    mode = "speed" if media_speed and path == TARGETS["com.android.providers.media.module"] else "verify"
     return ("GetBestInfo: odex next to the dex file (" + PREFIX + encoded(path)
-            + ".odex) is kOatUpToDate with filter 'verify' executable 'false'")
+            + f".odex) is kOatUpToDate with filter '{mode}' executable 'false'")
 
 
 def check(ok, reason):
@@ -70,8 +71,9 @@ TOUCH_APK = "/system/app/MidTouchProbe/MidTouchProbe.apk"
 TOUCH_PACKAGE = "org.mid4x10.touchprobe"
 
 
-def audit(lines, candidate, *, brief=False, touch=False):
+def audit(lines, candidate, *, brief=False, touch=False, media_speed=False):
     """Brief serial traces supply order only. Never infer an elapsed time from them."""
+    check(not media_speed or candidate, "media speed requires prebuilt artifacts")
     check(len(PATHS) == len(TARGETS) == 21, "invalid target table")
     start = batch = last = None
     results = {}
@@ -122,8 +124,8 @@ def audit(lines, candidate, *, brief=False, touch=False):
                 target = next((p for code, p in codes.items() if code in body or p in body), None)
             if not target:
                 continue
-            expected = selected(target) if candidate and target in PATHS else (
-                "GetBestInfo: " + target + " has no usable artifacts")
+            expected = (selected(target, media_speed=media_speed) if candidate and target in PATHS else
+                        "GetBestInfo: " + target + " has no usable artifacts")
             if brief and body.startswith(expected):
                 suffix = body[len(expected):]
                 if re.fullmatch(r"\[ *\d+\.\d{6}\] read (?:descriptors|strings)", suffix):
