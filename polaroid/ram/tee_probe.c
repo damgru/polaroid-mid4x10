@@ -59,9 +59,20 @@ void _start(void)
         _exit(8);
 #endif
 #ifdef IPC_TEST
+#ifdef EARLY_TEST
+    extern int hal_early(int);
+    static const char ipc[] = "ARM32 kmr-hal earlyBootEnded retained after reconnect\n";
+    int result = hal_early(fd);
+    if (result == -2) {
+        static const char error[] = "ARM32 kmr-hal initial boot state failed\n";
+        write(1, error, sizeof(error) - 1);
+        _exit(11);
+    }
+#else
     extern int hal_ipc(int);
     static const char ipc[] = "ARM32 kmr-hal remote Binder calls passed\n";
     int result = hal_ipc(fd);
+#endif
     if (result == -1) {
         static const char mismatch[] = "ARM32 kmr-hal remote validation failed\n";
         write(1, mismatch, sizeof(mismatch) - 1);

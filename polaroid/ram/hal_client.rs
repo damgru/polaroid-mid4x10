@@ -13,6 +13,7 @@ use kmr_hal::{
 use std::sync::{Arc, Mutex};
 
 extern "C" {
+    fn verify_ended(fd: i32, expected: i32) -> i32;
     fn publish_hal(keymint: *mut AIBinder, shared: *mut AIBinder, ready: i32) -> i32;
     fn hal_exchange(fd: i32, input: *const u8, len: usize, output: *mut u8, cap: usize) -> i32;
 }
@@ -29,8 +30,8 @@ impl SerializedChannel for Channel {
     const MAX_SIZE: usize = 512;
 
     fn execute(&mut self, req: &[u8]) -> binder::Result<Vec<u8>> {
-        // Only the two read-only requests accepted by this diagnostic TA.
-        if !matches!(req, [0x82, 0x11, 0x80] | [0x82, 0x18, 0x51, 0x80]) {
+        let end = matches!(req, [0x82, 0x18, 0x1c, 0x80]);
+        if !end && !matches!(req, [0x82, 0x11, 0x80] | [0x82, 0x18, 0x51, 0x80]) {
             return Err(failure());
         }
         let mut buf = [0u8; 64];
@@ -42,6 +43,11 @@ impl SerializedChannel for Channel {
         }
         let (more, rsp) = extract_rsp(&buf[..len as usize])?;
         if more {
+            return Err(failure());
+        }
+        // SAFETY: the server still owns the descriptor. The previous OP-TEE
+        // session was closed by hal_exchange. Verify state in a new one.
+        if end && unsafe { verify_ended(self.0, 1) } != 1 {
             return Err(failure());
         }
         Ok(rsp.to_vec())
@@ -89,7 +95,7 @@ extern "C" fn hal_serve(fd: i32, ready: i32) -> i32 {
     unsafe { publish_hal(km.as_native_mut(), shared.as_native_mut(), ready) }
 }
 
-fn remote_check(mut context: binder::SpIBinder) -> binder::Result<bool> {
+fn remote_check(mut context: binder::SpIBinder, early: bool) -> binder::Result<bool> {
     let mut km = context.get_extension()?.ok_or_else(failure)?;
     let shared = km.get_extension()?.ok_or_else(failure)?;
     if !km.is_remote() || !shared.is_remote() {
@@ -97,16 +103,26 @@ fn remote_check(mut context: binder::SpIBinder) -> binder::Result<bool> {
     }
     let km = <dyn IKeyMintDevice as FromIBinder>::try_from(km)?;
     let shared = <dyn ISharedSecret as FromIBinder>::try_from(shared)?;
-    check_devices(&*km, &*shared)
+    if !check_devices(&*km, &*shared)? {
+        return Ok(false);
+    }
+    if early {
+        let before = shared.getSharedSecretParameters()?;
+        km.earlyBootEnded()?;
+        km.earlyBootEnded()?;
+        let after = shared.getSharedSecretParameters()?;
+        return Ok(before.nonce.len() == 32 && before.nonce == after.nonce);
+    }
+    Ok(true)
 }
 
 #[no_mangle]
-extern "C" fn hal_remote(remote: *mut AIBinder) -> i32 {
+extern "C" fn hal_remote(remote: *mut AIBinder, early: i32) -> i32 {
     // SAFETY: AIBinder_fromPlatformBinder transfers one strong reference.
     let Some(km) = (unsafe { new_spibinder(remote) }) else {
         return 0;
     };
-    match remote_check(km) {
+    match remote_check(km, early != 0) {
         Ok(true) => 1,
         Ok(false) => -1,
         Err(_) => 0,

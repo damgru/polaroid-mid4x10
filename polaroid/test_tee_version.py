@@ -111,6 +111,29 @@ class TeeSessionTest(unittest.TestCase):
         self.check_hal("--ipc", "TEE_IPC_CLIENT", b"Remote Binder KeyMint and SharedSecret calls passed",
                        b"Android HAL remote validation failed")
 
+    @unittest.skipUnless(all(os.getenv(k) for k in ("TEE_BOOT_BIOS", "TEE_PRIOR_BIOS", "TEE_EARLY_CLIENT")),
+                         "requires lifecycle TA, earlier retained TA and Android HAL client")
+    def test_android_early_boot_ended(self):
+        import sys
+        script = Path(__file__).with_name("ram") / "qemu_tee.py"
+        for firmware, mode in (("TEE_BOOT_BIOS", "--early-boot-ended"),
+                               ("TEE_PRIOR_BIOS", "--ipc"),
+                               ("TEE_PRIOR_BIOS", "--early-boot-ended")):
+            with self.subTest(firmware=firmware, mode=mode):
+                result = subprocess.run([sys.executable, "-B", script, os.environ["TEE_AOSP"],
+                                         os.environ["TEE_PRODUCT"], os.environ["TEE_VIRT_KERNEL"],
+                                         os.environ[firmware], mode, os.environ["TEE_EARLY_CLIENT"]],
+                                        capture_output=True, timeout=70)
+                if mode == "--ipc":
+                    self.assertEqual(result.returncode, 0, result.stderr[-400:])
+                    self.assertIn(b"Remote Binder KeyMint", result.stdout)
+                elif firmware == "TEE_PRIOR_BIOS":
+                    self.assertNotEqual(result.returncode, 0)
+                    self.assertIn(b"Android HAL initial boot state failed", result.stderr)
+                else:
+                    self.assertEqual(result.returncode, 0, result.stderr[-400:])
+                    self.assertIn(b"earlyBootEnded passed twice", result.stdout)
+
     def check_hal(self, mode, client, success, failure):
         import sys
         script = Path(__file__).with_name("ram") / "qemu_tee.py"

@@ -156,8 +156,13 @@ pub unsafe extern "C" fn dispatch(
     output: *mut u8,
 ) -> usize {
     let request = core::slice::from_raw_parts(input, len);
-    // Only DeviceGetHardwareInfo and GetSharedSecretParameters with empty arguments.
-    if ctx.is_null() || !matches!(request, [0x82, 0x11, 0x80] | [0x82, 0x18, 0x51, 0x80]) {
+    // Canonical empty requests only. No key or boot-info input from the client.
+    if ctx.is_null()
+        || !matches!(
+            request,
+            [0x82, 0x11, 0x80] | [0x82, 0x18, 0x51 | 0x1c, 0x80]
+        )
+    {
         return 0;
     }
     let data = (*ctx).process(request);
@@ -170,5 +175,27 @@ pub unsafe extern "C" fn dispatch(
             frame.len()
         }
         _ => 0,
+    }
+}
+
+// Called before and after earlyBootEnded in the boot-scoped QEMU test. The
+// fixed, unverified input never comes from Android. The first call installs this
+// synthetic value. The same call must fail after the transition.
+#[no_mangle]
+pub unsafe extern "C" fn check_ended(ctx: *mut KeyMintTa) -> i32 {
+    use kmr_common::ErrorKind;
+    use kmr_wire::keymint::{BootInfo, VerifiedBootState};
+    let Some(ta) = ctx.as_mut() else { return -1 };
+    let attempt = ta.set_boot_info(BootInfo {
+        verified_boot_key: Default::default(),
+        device_boot_locked: false,
+        verified_boot_state: VerifiedBootState::Unverified,
+        verified_boot_hash: Default::default(),
+        boot_patchlevel: 0,
+    });
+    match attempt {
+        Ok(()) => 0,
+        Err(err) if matches!(err.kind(), ErrorKind::Hal(ErrorCode::EarlyBootEnded, _)) => 1,
+        _ => -1,
     }
 }

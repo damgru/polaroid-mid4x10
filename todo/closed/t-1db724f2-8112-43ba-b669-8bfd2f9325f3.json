@@ -1,0 +1,19 @@
+{
+  "tadu": 2,
+  "id": "t-1db724f2-8112-43ba-b669-8bfd2f9325f3",
+  "title": "Exercise Android 17 earlyBootEnded via Binder and OP-TEE and verify KeyMint boot state",
+  "state": "done",
+  "category": "general",
+  "type": "task",
+  "priority": "high",
+  "created": "2026-12-20",
+  "started": "2026-12-20",
+  "assignees": [
+    "agent:codex"
+  ],
+  "closed": "2026-12-20",
+  "result": "Exercise Android 17 earlyBootEnded via Binder and OP-TEE and verify KeyMint boot state",
+  "evidence": [
+    "9 tests passed. Android ARM32 Binder called AOSP KeyMint earlyBootEnded twice on QEMU OP-TEE. After each reconnect the TA rejected the same synthetic boot data it previously accepted. Older firmware preserved IPC and failed the lifecycle check. No physical service registered."
+  ]
+}

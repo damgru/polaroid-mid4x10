@@ -40,3 +40,19 @@ int hal_exchange(int fd, const uint8_t *input, size_t len, uint8_t *output, size
     struct tee_ioctl_close_session_arg end = {.session = session};
     return ioctl(fd, TEE_IOC_CLOSE_SESSION, &end) ? -1 : result;
 }
+
+// Test-only OP-TEE command. No client-supplied boot data or keys.
+int verify_ended(int fd, int expected)
+{
+    uint32_t session;
+    if (!open_session(fd, &session))
+        return 0;
+    struct tee_ioctl_invoke_arg call = {.func = 2, .session = session, .ret = UINT32_MAX};
+    struct tee_ioctl_buf_data buf = {.buf_ptr = (uintptr_t)&call, .buf_len = sizeof(call)};
+    // BAD_STATE means that the fixed test input was accepted before
+    // earlyBootEnded. Unsupported commands and transport failures fail.
+    uint32_t wanted = expected ? 0 : 0xffff0007u;
+    int ok = !ioctl(fd, TEE_IOC_INVOKE, &buf) && call.ret == wanted && call.ret_origin == 4;
+    struct tee_ioctl_close_session_arg end = {.session = session};
+    return !ioctl(fd, TEE_IOC_CLOSE_SESSION, &end) && ok;
+}

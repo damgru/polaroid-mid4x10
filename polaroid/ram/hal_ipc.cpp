@@ -9,7 +9,7 @@
 #include <unistd.h>
 
 extern "C" int hal_serve(int fd, int ready);
-extern "C" int hal_remote(AIBinder *remote);
+extern "C" int hal_remote(AIBinder *remote, int early);
 
 extern "C" int publish_hal(AIBinder *keymint, AIBinder *shared, int ready)
 {
@@ -28,7 +28,7 @@ extern "C" int publish_hal(AIBinder *keymint, AIBinder *shared, int ready)
 }
 
 // Consumes fd. Only the server keeps access to the open TEE session device.
-extern "C" int hal_ipc(int fd)
+static int run_ipc(int fd, int early)
 {
     int ready[2];
     if (symlink("/dev/binderfs/binder", "/dev/binder") || pipe(ready))
@@ -47,10 +47,21 @@ extern "C" int hal_ipc(int fd)
     if (!close(fd) && read(ready[0], &signal, 1) == 1 && signal == '1') {
         auto remote = android::ProcessState::self()->getContextObject(nullptr);
         if (remote && remote->remoteBinder())
-            result = hal_remote(AIBinder_fromPlatformBinder(remote));
+            result = hal_remote(AIBinder_fromPlatformBinder(remote), early);
     }
     close(ready[0]);
     int status;
     return !kill(child, SIGKILL) && waitpid(child, &status, 0) == child &&
            WIFSIGNALED(status) && WTERMSIG(status) == SIGKILL ? result : 0;
+}
+
+extern "C" int hal_ipc(int fd) { return run_ipc(fd, 0); }
+extern "C" int verify_ended(int fd, int expected);
+extern "C" int hal_early(int fd)
+{
+    if (!verify_ended(fd, 0)) {
+        close(fd);
+        return -2;
+    }
+    return run_ipc(fd, 1);
 }

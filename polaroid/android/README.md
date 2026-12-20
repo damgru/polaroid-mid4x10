@@ -3969,6 +3969,39 @@ a validation failure on that firmware, so a broken IPC channel or linker
 cannot satisfy the control. Neither mode computes a shared secret or
 performs key operations.
 
+#### KeyMint early boot transition on ARM32
+
+Android 17 vold calls the keystore maintenance interface during
+`vdc keymaster earlyBootEnded`. The implementation in
+`system/security/keystore2/src/maintenance.rs` forwards this to KeyMint.
+Exercise that last AIDL call on the isolated transport with a freshly
+built `--boot-state` firmware and HAL helper. Retain the previous
+read-only firmware separately for a compatibility check.
+
+```sh
+export TEE_EARLY_CLIENT="$CLIENT_OUT/libhal_check.so"
+export TEE_PRIOR_BIOS="$READ_ONLY_BOOT_OUT/virt.bin"
+python3 -B polaroid/ram/qemu_tee.py "$AOSP" "$PRODUCT" "$TEE_VIRT_KERNEL" "$TEE_BOOT_BIOS" --early-boot-ended "$TEE_EARLY_CLIENT"
+python3 -B -m unittest discover -s polaroid -p test_tee_version.py -v
+```
+
+The boot-scoped test TA accepts the canonical empty DeviceEarlyBootEnded
+request (0x1c) with a 64-byte response buffer. Diagnostic command 2 has
+no arguments. It asks AOSP KeyMintTa to set a fixed, unverified, unlocked
+boot description entirely within the test TA. Android supplies no boot
+claims. Before the transition, acceptance returns BAD_STATE to the
+question “has early boot ended?”. After each of two remote AIDL calls
+a fresh session must observe exactly ErrorCode::EarlyBootEnded from the
+same operation. The nonce must remain stable. Transport failures and
+other errors fail the check. The previous firmware passed the original
+IPC test and failed the new initial state check as expected.
+
+This guest uses the SOFTWARE diagnostic and a private Binder context.
+It tests the HAL operation independently of service discovery, vold and
+keystore2. No key operations, secure boot handoff or RK3126 isolation
+are established. The existing aeabi_div0 enum-width linker warning
+remains. The additional Rust/C status uses a 32-bit integer.
+
 The physical product has no confirmed secure-world KeyMint implementation.
 In a disposable copy with the board fstab and manifest, init mounted the
 external data volume read-write. Keystore2 still aborted during post-fs-data.

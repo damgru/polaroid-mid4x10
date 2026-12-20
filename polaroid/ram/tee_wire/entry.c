@@ -8,6 +8,7 @@ extern void session_drop(void *ctx);
 extern size_t dispatch(void *ctx, const uint8_t *input, size_t length, uint8_t *output);
 
 #ifdef MID4X10_BOOT_STATE
+extern int check_ended(void *ctx);
 static void *boot_state;
 #endif
 
@@ -53,6 +54,14 @@ void TA_CloseSessionEntryPoint(void *ctx)
 
 TEE_Result TA_InvokeCommandEntryPoint(void *ctx, uint32_t cmd, uint32_t types, TEE_Param params[4])
 {
+#ifdef MID4X10_BOOT_STATE
+    if (cmd == 2 && !types) {
+        int ended = check_ended(ctx);
+        if (ended < 0)
+            return TEE_ERROR_GENERIC;
+        return ended ? TEE_SUCCESS : TEE_ERROR_BAD_STATE;
+    }
+#endif
     uint8_t input[4], output[64];
     if (cmd > 1 || types != TEE_PARAM_TYPES(TEE_PARAM_TYPE_MEMREF_INPUT, TEE_PARAM_TYPE_MEMREF_OUTPUT,
                                         TEE_PARAM_TYPE_NONE, TEE_PARAM_TYPE_NONE))
@@ -62,6 +71,15 @@ TEE_Result TA_InvokeCommandEntryPoint(void *ctx, uint32_t cmd, uint32_t types, T
         return TEE_ERROR_BAD_PARAMETERS;
 
     TEE_MemMove(input, params[0].memref.buffer, length);
+    // A state transition must never run for a failed output-buffer check.
+    if (cmd == 1 && length == 4 && input[2] == 0x1c) {
+#ifndef MID4X10_BOOT_STATE
+        return TEE_ERROR_BAD_PARAMETERS;
+#else
+        if (!params[1].memref.buffer || params[1].memref.size != sizeof(output))
+            return TEE_ERROR_BAD_PARAMETERS;
+#endif
+    }
     size_t size = cmd ? dispatch(ctx, input, length, output) : wire_probe(input, output);
     if (!size || size > sizeof(output))
         return TEE_ERROR_BAD_PARAMETERS;
