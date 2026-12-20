@@ -4154,6 +4154,36 @@ guest retains its local linker setup, skips full APEX configuration
 and does not reach the ready phase or framework startup. Without vold,
 apexd waits for the checkpoint service and continues after a timeout.
 
+#### Product volume daemon and the end of early boot
+
+Add `--vold` to the preceding module test. Rebuild both the registry
+client and the boot-scoped firmware for this mode. The test requires
+the product vold, vdc, vold.rc and android.system.vold-service.xml.
+Set TEE_VOLD_TEST=1 for the corresponding integration test.
+
+In this mode the initial Binder client only discovers services and
+checks the diagnostic level and shared parameters. It never calls
+earlyBootEnded. Init runs the product command as UID 1000 after starting
+vold and before starting regular apexd. Vdc calls vold, which invokes
+keystore2 maintenance. The HAL reconnects to OP-TEE to check the state
+after the KeyMint call. This matters because VoldNativeService can
+return OK even when the maintenance call failed.
+
+The ARM guest registered IVold/default in the vold domain and returned
+status zero from vdc. Exactly one secure state confirmation preceded
+module hash delivery. Apexd obtained the checkpoint service without
+the earlier timeout. During the requested reboot, init issued both vdc
+volume shutdown commands before stopping vold. Init logs a
+reboot_on_failure warning after its explicit SIGKILL. A vold exit
+before the shutdown request fails the test. Vold also reported three
+busy loop devices already used by the three APEX mounts, which apexd
+subsequently unmounted.
+
+This guest uses the SD snapshot only. It does not validate checkpoint
+recovery, boot-level key generation, encrypted user storage or the
+tablet's eMMC. Without `--vold`, the earlier direct Binder lifecycle
+test remains available.
+
 The physical product has no confirmed secure-world KeyMint implementation.
 In a disposable copy with the board fstab and manifest, init mounted the
 external data volume read-write. Keystore2 still aborted during post-fs-data.

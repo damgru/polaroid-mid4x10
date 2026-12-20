@@ -92,7 +92,7 @@ def run(args, tmp):
         disk = system_disk.make_disk(tmp, args.product, policy, args.aosp, zram=True, sd=True,
                                      services=args.product, tee_client=client, keystore=args.keystore,
                                      entropy=args.entropy, agreement_probe=args.agreement and not args.keystore,
-                                     module_hash=args.module_hash)
+                                     module_hash=args.module_hash, vold=args.vold)
         card, uid = sd_card.make_card(tmp, disk, metadata=args.module_hash)
         bootargs += " printk.devkmsg=on androidboot.hardware=mid4x10 androidboot.boot_part_uuid=" + uid
         init = (args.product / "ramdisk/init").read_bytes()
@@ -147,6 +147,9 @@ def run(args, tmp):
         tee_registry.verify(log)
         if args.module_hash:
             tee_registry.verify_modules(log, firmware)
+            if args.vold:
+                tee_registry.verify_vold(log, firmware)
+                print("vdc and vold earlyBootEnded confirmed in a fresh OP-TEE session")
             print("keystore2 module hash matched three active APEX packages and rejected replacement")
         if args.agreement:
             tee_registry.verify_agreement(log, firmware, args.keystore)
@@ -196,6 +199,7 @@ if __name__ == "__main__":
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--wire", action="store_true", help="require the optional Rust diagnostic TA")
     parser.add_argument("--info", action="store_true", help="also run Android KeyMintTa hardware info in OP-TEE")
+    parser.add_argument("--vold", action="store_true", help="use product vdc and vold with --module-hash")
     parser.add_argument("--module-hash", action="store_true", help="activate a product APEX and test keystore2")
     parser.add_argument("--agreement", action="store_true", help="check SharedSecret via keystore2 or a probe")
     parser.add_argument("--entropy", action="store_true", help="test 64-byte KeyMint RNG input with --registry")
@@ -211,6 +215,8 @@ if __name__ == "__main__":
     for name in ("aosp", "product", "kernel", "bios"):
         parser.add_argument(name, type=Path)
     args = parser.parse_args()
+    if args.vold and not args.module_hash:
+        parser.error("--vold requires --module-hash")
     if args.module_hash and not args.keystore:
         parser.error("--module-hash requires --keystore")
     if args.agreement and not args.registry:

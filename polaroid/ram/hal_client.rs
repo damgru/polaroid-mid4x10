@@ -271,6 +271,16 @@ mod registry {
 
     #[no_mangle]
     pub extern "C" fn hal_lookup() -> i32 {
+        lookup(true)
+    }
+
+    // Only the product vdc/vold path may end early boot in this guest.
+    #[no_mangle]
+    pub extern "C" fn hal_discover() -> i32 {
+        lookup(false)
+    }
+
+    fn lookup(early: bool) -> i32 {
         if binder::is_declared(KM) != Ok(true) || binder::is_declared(SS) != Ok(true) {
             return 51;
         }
@@ -280,7 +290,7 @@ mod registry {
         let Some(shared) = binder::check_service(SS) else {
             return 53;
         };
-        if !matches!(validate_remote(km, shared, true), Ok(true)) {
+        if !matches!(validate_remote(km, shared, early), Ok(true)) {
             return 54;
         }
         0

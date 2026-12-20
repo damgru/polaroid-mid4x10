@@ -1,0 +1,19 @@
+{
+  "tadu": 2,
+  "id": "t-3a91aa60-61c8-4e92-aea4-a105ea1071fe",
+  "title": "Run product vold with apexd in the disposable Android 17 ARM guest",
+  "state": "done",
+  "category": "general",
+  "type": "task",
+  "priority": "high",
+  "created": "2026-12-20",
+  "started": "2026-12-20",
+  "assignees": [
+    "agent:codex"
+  ],
+  "closed": "2026-12-20",
+  "result": "Run product vold with apexd in the disposable Android 17 ARM guest",
+  "evidence": [
+    "Real ARM vdc/vold with keystore2 and three active APEX packages. OP-TEE confirmed the single early boot transition on reconnect, apexd obtained vold and the control without vold passed. Shutdown warning after explicit stop documented. Host negatives passed."
+  ]
+}

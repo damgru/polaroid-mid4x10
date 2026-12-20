@@ -5,6 +5,7 @@
 
 extern int hal_register(int);
 extern int hal_lookup(void);
+extern int hal_discover(void);
 extern int hal_agreement(void);
 extern int hal_modules(const unsigned char *);
 extern int hal_entropy(const unsigned char *);
@@ -26,7 +27,9 @@ void _start(void)
     if (strcmp(context, "u:r:keystore:s0"))
         _exit(33);
     alarm(20);
-#ifdef EXPECTED_MODULE_HASH
+#ifdef REGISTRY_DISCOVER
+    _exit(hal_discover());
+#elif defined(EXPECTED_MODULE_HASH)
     static const unsigned char expected[] = { EXPECTED_MODULE_HASH };
     _Static_assert(sizeof(expected) == 32, "SHA-256 module hash size");
     _exit(hal_modules(expected));

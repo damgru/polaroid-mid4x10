@@ -91,6 +91,8 @@ TEE_Result TA_InvokeCommandEntryPoint(void *ctx, uint32_t cmd, uint32_t types, T
         int ended = check_ended(ctx);
         if (ended < 0)
             return TEE_ERROR_GENERIC;
+        if (ended)
+            IMSG("MID4X10 KeyMint confirmed early boot ended");
         return ended ? TEE_SUCCESS : TEE_ERROR_BAD_STATE;
     }
 #endif

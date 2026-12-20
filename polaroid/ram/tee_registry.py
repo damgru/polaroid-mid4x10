@@ -24,7 +24,7 @@ MANIFEST = """<manifest version="1.0" type="device" target-level="202604">
 """
 
 
-def install(root, aosp, client, compile_probe, *, entropy=False, agreement_probe=False):
+def install(root, aosp, client, compile_probe, *, entropy=False, agreement_probe=False, vold=False):
     if client.name != "libhal_check.so" or client.is_symlink() or not client.is_file():
         raise ValueError("expected private registry-enabled libhal_check.so")
     system = root / "system"
@@ -44,7 +44,7 @@ def install(root, aosp, client, compile_probe, *, entropy=False, agreement_probe
     lib.chmod(0o644)
     compile_probe(system, aosp, SERVER, "tee_registry.c", ["-DREGISTRY_SERVER", lib])
     (system / "bin" / SERVER).rename(vendor / "bin/hw" / SERVER)
-    compile_probe(system, aosp, CLIENT, "tee_registry.c", [lib])
+    compile_probe(system, aosp, CLIENT, "tee_registry.c", ["-DREGISTRY_DISCOVER", lib] if vold else [lib])
     if agreement_probe:
         compile_probe(system, aosp, "mid4x10-agreement", "tee_registry.c", ["-DREGISTRY_AGREEMENT", lib])
     if entropy:
@@ -206,7 +206,7 @@ def verified_versions(system, product, aosp):
     return versions
 
 
-def install_apex(root, product, aosp, compile_probe):
+def install_apex(root, product, aosp, compile_probe, *, vold=False):
     system = root / "system"
     (system / "apex").mkdir()
     (system / "apex").chmod(0o755)
@@ -224,7 +224,20 @@ def install_apex(root, product, aosp, compile_probe):
     restorecon /metadata
     exec_start apexd-bootstrap
     restorecon /apex/apex-info-list.xml"""))
+    if vold:
+        for name in ("etc/init/vold.rc", "etc/vintf/manifest/android.system.vold-service.xml"):
+            (system / name).parent.mkdir(exist_ok=True)
+            (system / name).parent.chmod(0o755)
+            (system / name).write_bytes((product / "system" / name).read_bytes())
+            (system / name).chmod(0o644)
     with init.open("a") as rc:
+        if vold:
+            rc.write("""
+    mkdir /metadata/vold 0700 root root
+    mkdir /data/misc/vold 0700 root root
+    start vold
+    exec - system system -- /system/bin/vdc keymaster earlyBootEnded
+""")
         rc.write("""
     mkdir /metadata/apex 0700 root system
     mkdir /metadata/apex/sessions 0700 root system
@@ -271,3 +284,34 @@ def verify_modules(log, firmware):
     verify_probe(log, "modules")
     if firmware.splitlines().count(b"I/TA: MID4X10 KeyMint accepted MODULE_HASH") != 2:
         raise ValueError("expected initial and repeated module hash acceptance")
+
+
+def verify_vold(log, firmware):
+    before, reboot, after = log.partition(b"Received sys.powerctl='reboot'")
+    servers = list(re.finditer(rb"started service 'vold' has pid (\d+)\n", before))
+    clients = list(re.finditer(rb"started service '(exec \d+ \(/system/bin/vdc keymaster earlyBootEnded\))' "
+                               rb"has pid (\d+)\n", before))
+    if (not reboot or len(servers) != 1 or len(clients) != 1 or b"Service 'vold' (pid " in before
+            or b"Could not retrieve vold service" in before
+            or b"Failed to check if filesystem checkpoints are supported" in before):
+        raise ValueError("missing or failed vold service")
+    server, client = servers[0], clients[0]
+    found = (b"Caller(pid=%s,uid=0,sid=u:r:vold:s0) Found android.system.vold.IVold/default "
+             b"in framework VINTF manifest." % server[1])
+    finished = b"Service '%s' (pid %s) exited with status 0 " % (client[1], client[2])
+    end = before.find(finished, client.end())
+    if (not server.start() < client.start() < end < before.find(b"apexd: Marking APEXd as activated")
+            or found not in before[server.end():end] or server[1] == client[2]):
+        raise ValueError("missing vold registration or earlyBootEnded call")
+    # VoldNativeService returns OK even if Keystore::earlyBootEnded fails.
+    # Require the state check in a new OP-TEE session before module delivery.
+    marker = b"I/TA: MID4X10 KeyMint confirmed early boot ended"
+    if (firmware.splitlines().count(marker) != 1 or
+            firmware.find(marker) >= firmware.find(b"I/TA: MID4X10 KeyMint accepted MODULE_HASH")):
+        raise ValueError("missing unique OP-TEE confirmation of the vold transition")
+    abort = after.find(b"Calling /system/bin/vdc volume abort_fuse")
+    shutdown = after.find(b"Calling /system/bin/vdc volume shutdown")
+    stop = after.find(b"Sending SIGKILL to service 'vold' (pid %s)" % server[1])
+    if (not 0 <= abort < shutdown < stop or b"Failed to call '/system/bin/vdc" in after
+            or re.search(rb"'/system/bin/vdc volume [^']+' failed", after)):
+        raise ValueError("missing orderly vold shutdown requests")

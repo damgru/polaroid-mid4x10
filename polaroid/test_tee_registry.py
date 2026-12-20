@@ -207,3 +207,39 @@ class RegistryTest(unittest.TestCase):
         for count in (0, 1, 3):
             with self.assertRaises(ValueError):
                 tee_registry.verify_modules(log, accepted * count)
+
+    def test_vold_requires_modules(self):
+        result = subprocess.run([sys.executable, "-B", SCRIPT, *["."] * 4, "--vold"], capture_output=True)
+        self.assertEqual(result.returncode, 2)
+        self.assertIn(b"--vold requires --module-hash", result.stderr)
+
+    @unittest.skipUnless(all(os.getenv(k) for k in (*ENV, "TEE_VOLD_TEST")),
+                         "needs vold, vdc and the rebuilt OP-TEE lifecycle firmware")
+    def test_vold_guest(self):
+        paths = [os.environ[k] for k in ENV]
+        result = subprocess.run([sys.executable, "-B", SCRIPT, *paths[:4], "--registry", *paths[4:],
+                                 "--keystore", "--agreement", "--entropy", "--module-hash", "--vold"],
+                                capture_output=True, timeout=100)
+        self.assertEqual(result.returncode, 0, result.stderr[-1500:])
+        self.assertIn(b"vdc and vold earlyBootEnded confirmed", result.stdout)
+
+    def test_vold_evidence(self):
+        log = (b"started service 'vold' has pid 91\n"
+               b"started service 'exec 5 (/system/bin/vdc keymaster earlyBootEnded)' has pid 92\n"
+               b"Caller(pid=91,uid=0,sid=u:r:vold:s0) Found android.system.vold.IVold/default "
+               b"in framework VINTF manifest.\n"
+               b"Service 'exec 5 (/system/bin/vdc keymaster earlyBootEnded)' (pid 92) exited with status 0 waiting\n"
+               b"apexd: Marking APEXd as activated\nReceived sys.powerctl='reboot'\n"
+               b"Calling /system/bin/vdc volume abort_fuse\nCalling /system/bin/vdc volume shutdown\n"
+               b"Sending SIGKILL to service 'vold' (pid 91)")
+        ended = b"I/TA: MID4X10 KeyMint confirmed early boot ended\n"
+        sent = b"I/TA: MID4X10 KeyMint accepted MODULE_HASH\n"
+        tee_registry.verify_vold(log, ended + sent)
+        for incomplete in (sent, ended, sent + ended, ended * 2 + sent):
+            with self.assertRaises(ValueError):
+                tee_registry.verify_vold(log, incomplete)
+        for old, new in ((b"pid=91", b"pid=92"), (b"status 0", b"status 1"), (b"abort_fuse", b"missing"),
+                         (b"Received", b"Could not retrieve vold service\nReceived"),
+                         (b"Received", b"Service 'vold' (pid 91) received SIGKILL\nReceived")):
+            with self.subTest(old=old), self.assertRaises(ValueError):
+                tee_registry.verify_vold(log.replace(old, new, 1), ended + sent)

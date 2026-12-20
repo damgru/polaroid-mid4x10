@@ -434,9 +434,9 @@ def verify_usb(log):
             raise ValueError(f"Android USB init error: {line!r}")
 
 
-def enable_manager(root, product, aosp, services, keystore=False, apexd=False):
+def enable_manager(root, product, aosp, services, keystore=False, apexd=False, vold=False):
     system = root / "system"
-    for path, mode, data in second_stage.binaries(product, services=services, keystore=keystore, apexd=apexd):
+    for path, mode, data in second_stage.binaries(product, services=services, keystore=keystore, apexd=apexd, vold=vold):
         dest = root / path
         if dest.exists() and dest.read_bytes() != data:
             raise ValueError(f"Inconsistent platform dependency: {path}")
@@ -598,7 +598,7 @@ def verify_reload(log, touch):
 def make_disk(tmp, product, policy, aosp, *, zram=False, sd=False, usb=False, services=None, sensors=None,
               stream=False, touch=False, reload_modules=None, fuse=False, quota=False, art=None, apex_mounts=False,
               sqlite=None, accounting=False, tee_client=None, keystore=False, entropy=False, agreement_probe=False,
-              module_hash=False):
+              module_hash=False, vold=False):
     root = tmp / "root"
     root.mkdir()
     populate(root, product, policy, aosp, zram=zram, sd=sd)
@@ -619,18 +619,18 @@ def make_disk(tmp, product, policy, aosp, *, zram=False, sd=False, usb=False, se
     if services:
         if not zram:
             raise ValueError("The manager test requires the zram test runtime")
-        enable_manager(root, product, aosp, services, keystore, module_hash)
+        enable_manager(root, product, aosp, services, keystore, module_hash, vold)
     if tee_client:
         if not services or not sd or sensors:
             raise ValueError("KeyMint test requires its own SD and servicemanager guest")
         from tee_registry import install
-        install(root, aosp, tee_client, compile_probe, entropy=entropy, agreement_probe=agreement_probe)
+        install(root, aosp, tee_client, compile_probe, entropy=entropy, agreement_probe=agreement_probe, vold=vold)
         if keystore:
             from tee_registry import install_keystore
             install_keystore(root, aosp, services, compile_probe)
             if module_hash:
                 from tee_registry import install_apex
-                install_apex(root, services, aosp, compile_probe)
+                install_apex(root, services, aosp, compile_probe, vold=vold)
                 (root / "system/etc/fstab.mid4x10").write_bytes(sd_card.PRODUCT_FSTAB)
     if sensors:
         if not services or not sd:
