@@ -897,6 +897,27 @@ The test module selects two disjoint groups in Linux lib/test_bpf.c by
 name. All eight upstream non-fetching word and doubleword addition cases
 passed with JIT in the ARMv7 VM. The module stays outside the product.
 
+### Factory CPU clock coverage
+
+On the running stock tablet, take only the CPU0 policy counters using
+an authorized USB shell. The redirect below writes to the host.
+
+```sh
+adb -d shell cat /sys/devices/system/cpu/cpu0/cpufreq/stats/time_in_state > "$PRIVATE_STATS"
+python3 -B polaroid/check_cpufreq.py "$STOCK_DTB" "$PRIVATE_STATS" "$MMU_SRC"
+```
+
+All seven rows had positive residency on Android 5.1.1. The shared
+policy listed CPUs 0 through 3. At one asleep sample the interactive
+governor had a ceiling of 816 MHz. The driver limit was 1200 MHz.
+The check compares 216, 408, 600, 696, 816, 1008 and 1200 MHz with
+the private DTB and recomputes Linux PLL rates from the 24 MHz input
+and integer dividers. This confirms table coverage only. Neither
+CPU frequency scaling nor safe voltage transitions are established
+for Linux 7.3.9 on this board. Keep the regulator and thermal limits
+under review before enabling DVFS. The Android BPF timeInState object
+is a separate per-UID accounting mechanism.
+
 ### Socket storage for Android 17
 
 Use a separate Linux 7.3.9 source export with the counter patch applied

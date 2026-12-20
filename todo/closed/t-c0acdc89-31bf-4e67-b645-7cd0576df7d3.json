@@ -1,0 +1,19 @@
+{
+  "tadu": 2,
+  "id": "t-c0acdc89-31bf-4e67-b645-7cd0576df7d3",
+  "title": "Compare physical RK3126 time in state with the stock DVFS table and ARM clock driver",
+  "state": "done",
+  "category": "general",
+  "type": "task",
+  "priority": "high",
+  "created": "2026-12-20",
+  "started": "2026-12-20",
+  "assignees": [
+    "agent:codex"
+  ],
+  "closed": "2026-12-20",
+  "result": "Compare physical RK3126 time in state with the stock DVFS table and ARM clock driver",
+  "evidence": [
+    "Read-only stock CPU0 residency 7/7 rates in DTB, CPUCLK and integer PLL tables. Host fixture and seven negative cases passed. No governor or voltage changes."
+  ]
+}
