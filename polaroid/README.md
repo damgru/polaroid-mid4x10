@@ -1795,8 +1795,11 @@ the card seen by Linux. Android mounted metadata, system and data.
 The test HAL and keystore2 stayed up through the first SurfaceFlinger
 process start. The vdc earlyBootEnded call succeeded and the TA
 acknowledged the module hash. The test stopped after APEX activation
-and the Zygote and SurfaceFlinger process checks. The SD kernel still
-reported a prng_seeder timeout. This run did not test a framebuffer,
+and the Zygote and SurfaceFlinger process checks. The earlier SD kernel reported a prng_seeder timeout.
+With the virtual RNG and live card check, prng_seeder passed through
+SurfaceFlinger startup. The guarded guest mounted data at 33.56 s,
+started Zygote at 108.84 s and SurfaceFlinger at 117.97 s of guest time.
+These times measure emulation. This run did not test a framebuffer,
 boot completion, a physical card, BootROM selection or secure memory
 protection. The temporary SD image has no first-stage loader.
 
