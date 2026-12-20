@@ -29,6 +29,13 @@ class ImageBootTest(unittest.TestCase):
                 input_modules(build, touch=table, touch_once=True)
             with self.assertRaisesRegex(ValueError, "one-shot"):
                 input_modules(build, touch=table, touch_resume=True)
+            with self.assertRaisesRegex(ValueError, "requires resume"):
+                input_modules(build, touch=table, touch_once=True, touch_fault=True)
+            with patch("extract_touch.validate"):
+                files = {path: data for path, _, data in
+                         input_modules(build, touch=table, touch_once=True, touch_resume=True, touch_fault=True)}
+                self.assertEqual(files["lib/modules/modules.options"],
+                                 b"options mid4x10_touch_test qmp_once=1 resume_test=1 resume_fault=1\n")
             for once, resume, expected in ((True, False, b"qmp_once=1"), (False, False, b"replay=1"),
                                            (True, True, b"qmp_once=1 resume_test=1")):
                 with patch("extract_touch.validate") as validate:

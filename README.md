@@ -3,7 +3,7 @@
 **20 grudnia 2026 · Android 17 (AOSP, API 37) uruchamia się do pulpitu w QEMU. Na tablecie nadal działa fabryczny Android 5.1.1.**
 
 - **Na tablecie** (RK3126, ARMv7, 1 GB RAM, 1024×600) sprawdziliśmy m.in. konwersję obrazu i programowy dekoder H.264 z Androida 17, grafikę Mali-400 z fabrycznym sterownikiem oraz zasilanie toru audio. Przy ostatniej kontroli przez ADB po ponad 37 godzinach pracy partycja danych była zamontowana do odczytu i zapisu. Kontroler microSD nie wykrywał karty.
-- **W emulatorze** z dwoma rdzeniami, OP-TEE i 1 GB RAM po wybudzeniu widać pulpit Launcher3 i pasek stanu. Po teście lokalnej strony w WebView ten sam proces pulpitu wrócił na pierwszy plan. W najnowszym teście z wirtualną microSD usługi audio działały bez restartu do wyświetlenia pulpitu, ale zawiodła obsługa pamięci współdzielonej. W jednej z wcześniejszych prób Android ponownie uruchomił usługi audio. W kolejnej zachowały ciągłość, ale jądro zgłosiło trzy przestoje RCU.
+- **W emulatorze** z 1 GB RAM i OP-TEE pulpit Launcher3 i pasek stanu były widoczne po wybudzeniu z dwoma i czterema rdzeniami. W próbie czterordzeniowej Android zakończył rozruch, Bluetooth pozostał włączony i usługi audio nie restartowały się. Pełny test nie przeszedł. Wystąpiły przestoje jądra, błąd przerwania wirtualnej karty SD i błędy pamięci współdzielonej.
 - **Przed pierwszym rozruchem na płycie** trzeba sprawdzić drogę powrotu do systemu fabrycznego niezależną od zawodnej eMMC. Po poprzednim przejściu przez tryb Loader tablet wymagał naprawy, żeby znów się uruchomić. Wciąż brakuje też potwierdzenia działania magazynu kluczy bez wirtualnego OP-TEE. Obraz 2 GiB przeszedł kontrolę systemu plików, usług USB, konfiguracji ADB, kodeków i reguł SELinux.
 
 <!-- Przy każdym nowym wyniku testu portu aktualizuj datę, etap i właściwy wiersz.
@@ -26,12 +26,12 @@ Każdy wynik dotyczy środowiska wskazanego w tabeli. **Na Polaroidzie przetesto
 
 | Obszar | Stan | Potwierdzony wynik i ograniczenie |
 | --- | --- | --- |
-| Podstawy Androida 17 | 🟢 Działa w QEMU | W QEMU z dwoma rdzeniami i 1 GB RAM działa pulpit. Z czterema rdzeniami Android odblokował użytkownika i włączył ekran. Wystąpiły przestoje RCU i błąd przerwania wirtualnej karty SD. Na tablecie pozostaje Android 5.1.1. |
+| Podstawy Androida 17 | 🟢 Działa w QEMU | W QEMU z 1 GB RAM zarówno dwa, jak i cztery rdzenie wystarczyły do ukończenia rozruchu i wyświetlenia pulpitu. Wystąpiły przestoje RCU. Na tablecie pozostaje Android 5.1.1. |
 | Pamięć i pliki | 🟡 Częściowo | W QEMU dane przetrwały restart. Na czterech rdzeniach po dwóch nieudanych próbach montowania system ostatecznie udostępnił katalog użytkownika 0 przez FUSE. Powiadomienie o stanie woluminu zawiodło. |
 | Grafika i pulpit | 🟡 Częściowo | W QEMU działa Launcher3. Mali-400 wyrenderował poprawne klatki 1024×600 na systemie fabrycznym. Pozostaje uruchomić akcelerację na Androidzie 17. |
 | Głośniki, słuchawki i mikrofon | 🟡 Częściowo | Na tablecie sprawdzono zasilanie toru audio podczas odtwarzania ciszy. W QEMU pakiet z obsługą mikrofonu i odtwarzania dotarł do pulpitu bez restartu usług audio. Brakuje prób odsłuchu i nagrania na Androidzie 17. |
 | Wi-Fi i Bluetooth | 🟡 Częściowo | Wirtualna sieć obsłużyła DHCP, ping i HTTP. Symulowany Bluetooth H5 pozostał w stanie ON po rozruchu. Po poprawce sterownik H5 przerwał start we wszystkich 20 symulowanych awariach zasilania. Na RTL8723BS pozostają do sprawdzenia sygnał RTS, internet i parowanie. |
-| Ekran i dotyk | 🟡 Częściowo | W QEMU obraz 1024×600 i gest wielopunktowy przeszły test. Panel i kontroler dotyku czekają na próbę na płycie. |
+| Ekran i dotyk | 🟡 Częściowo | W QEMU działa obraz 1024×600 i gest wielopunktowy. Po poprawce sterownik dotyku odzyskał przerwania przy kolejnym wybudzeniu po błędzie resetu. Panel i kontroler wymagają próby na płycie. |
 | Wideo | 🟡 Częściowo | Fabryczny dekoder sprzętowy odtworzył klatki H.264. Na tablecie sprawdzono też programowy dekoder z Androida 17. Brakuje testu akceleracji w nowym systemie. |
 | Aparaty | 🟡 Częściowo | Fabryczny system wykrywa przedni aparat. Odczyt identyfikatora tylnego zawiódł. Oba są wyłączone w nowym jądrze. |
 | USB i microSD | 🟡 Częściowo | W QEMU działa wirtualny kontroler USB. Rozruch z wirtualnej karty zatrzymuje się przed montowaniem przy błędnym UUID lub wskazaniu eMMC. Na tablecie nie wykryto karty. |

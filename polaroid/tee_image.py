@@ -330,7 +330,8 @@ def frames(log):
 def run(tmp, aosp, product, client, kernel, bios, timeout=120, graphics=None, framework=False, dual=False,
         boot_hmac=False, vm_runtime=False, odsign=False, ams_ready=False, first_user=False, boot_completed=False,
         vm_launcher=False, preopt=False, desktop=False, vm_audio=None, vm_compact_heap=False, vm_touch=None,
-        split_monitor=False, vm_touch_resume=False, trace_dropbox=False, audio_wake=False, poll_idle=False):
+        split_monitor=False, vm_touch_resume=False, trace_dropbox=False, audio_wake=False, poll_idle=False,
+        vm_touch_fault=False):
     disk = stage(tmp, aosp, product, client, graphics, vm_runtime=vm_runtime, odsign=odsign,
                  vm_launcher=vm_launcher, preopt=preopt, vm_audio=vm_audio, vm_compact_heap=vm_compact_heap,
                  vm_touch=vm_touch)
@@ -339,7 +340,7 @@ def run(tmp, aosp, product, client, kernel, bios, timeout=120, graphics=None, fr
     extra = []
     if vm_touch:
         extra = system_disk.input_modules(vm_touch[0], touch=vm_touch[1], touch_once=True,
-                                          touch_resume=vm_touch_resume)
+                                          touch_resume=vm_touch_resume, touch_fault=vm_touch_fault)
     ram.write_bytes(system_disk.first_stage((product / "ramdisk/init").read_bytes(), sd=True,
                                              metadata=True, extra=extra))
     args = secure_guest.BOOTARGS + (" nohlt" if poll_idle else "")
@@ -382,7 +383,8 @@ def run(tmp, aosp, product, client, kernel, bios, timeout=120, graphics=None, fr
     if vm_touch:
         from tee_touch import Touch
         with tempfile.TemporaryDirectory(dir="/tmp") as sockets:
-            probe = Touch(Path(sockets) / "touch.qmp", verify_desktop, resume=vm_touch_resume)
+            probe = Touch(Path(sockets) / "touch.qmp", verify_desktop,
+                          resume=vm_touch_resume, fault=vm_touch_fault)
             normal, secure = boot(probe)
             require(probe.complete(normal), "incomplete MotionEvent probe")
             print("PASS: GSL3670 profile and focused Android MotionEvent gesture")
@@ -729,7 +731,11 @@ def main():
                         help="send a one-shot QEMU Silead gesture after the desktop check")
     parser.add_argument("--vm-touch-resume", action="store_true",
                         help="exercise Silead suspend and resume callbacks before --vm-touch")
+    parser.add_argument("--vm-touch-fault", action="store_true",
+                        help="include failed reset and recovery with --vm-touch-resume")
     args = parser.parse_args()
+    if args.vm_touch_fault and not args.vm_touch_resume:
+        parser.error("--vm-touch-fault requires --vm-touch-resume")
     if args.vm_poll_idle:
         print(poll_cpu_report(args.dual), flush=True)
     if args.vm_touch_resume and not args.vm_touch:
@@ -777,7 +783,8 @@ def main():
                              ams_ready=args.ams_ready, first_user=args.first_user, boot_completed=args.boot_completed,
                              vm_launcher=args.vm_launcher, preopt=args.preopt, desktop=args.desktop, vm_audio=args.vm_audio,
                              vm_compact_heap=args.vm_compact_heap, vm_touch=args.vm_touch,
-                             vm_touch_resume=args.vm_touch_resume, split_monitor=args.split_monitor,
+                             vm_touch_resume=args.vm_touch_resume, vm_touch_fault=args.vm_touch_fault,
+                             split_monitor=args.split_monitor,
                              trace_dropbox=args.verify_dropbox, audio_wake=args.vm_audio_wake,
                              poll_idle=args.vm_poll_idle)
         verify(normal, secure)

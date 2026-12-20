@@ -20,6 +20,9 @@ static int irq;
 static unsigned int frame;
 static bool resume_test;
 module_param(resume_test, bool, 0400);
+static bool resume_fault;
+module_param(resume_fault, bool, 0400);
+static bool fail_reset;
 static bool replay;
 module_param(replay, bool, 0400);
 static bool qmp_once;
@@ -70,6 +73,10 @@ static int transfer(struct i2c_adapter *bus, struct i2c_msg *msg, int count)
 		return -EINVAL;
 	reg = msg[0].buf[0];
 	if (count == 1) {
+		if (fail_reset && msg[0].len == 2 && reg == 0xe0 && msg[0].buf[1] == 0x88) {
+			fail_reset = false;
+			return -EIO;
+		}
 		if (msg[0].len == 5) {
 			if (!valid_record(reg, get_unaligned_le32(msg[0].buf + 1)))
 				return -EINVAL;
@@ -298,6 +305,25 @@ static int __init check_resume(struct device *dev)
 		pr_info("mid4x10: resume %s firmware, IRQ restored\n",
 			cycle ? "reloaded" : "retained");
 	}
+	if (resume_fault) {
+		ret = pm_generic_suspend(dev);
+		if (ret || !irqd_irq_disabled(data))
+			return -EIO;
+		fail_reset = true;
+		ret = pm_generic_resume(dev);
+		if (ret != -EIO || fail_reset || !irqd_irq_disabled(data) || ready_reads != 3)
+			return -EINVAL;
+		pr_info("mid4x10: reset failed, IRQ masked\n");
+		ret = pm_generic_suspend(dev);
+		if (ret || !irqd_irq_disabled(data))
+			return -EIO;
+		ret = pm_generic_resume(dev);
+		if (ret || irqd_irq_disabled(data) || ready_reads != 4 || records != FW_RECORDS) {
+			pr_err("mid4x10: failed to restore touch after reset error\n");
+			return -EIO;
+		}
+		pr_info("mid4x10: next resume restored IRQ after reset error\n");
+	}
 	return 0;
 #else
 	return -EOPNOTSUPP;
@@ -315,7 +341,7 @@ static int __init touch_test_init(void)
 
 	if (!of_machine_is_compatible("linux,dummy-virt"))
 		return -ENODEV;
-	if (qmp_once && replay)
+	if ((qmp_once && replay) || (resume_fault && !resume_test))
 		return -EINVAL;
 	if (qmp_once && (!IS_REACHABLE(CONFIG_VIRTIO) || IS_ENABLED(CONFIG_VIRTIO_INPUT)))
 		return -EOPNOTSUPP;

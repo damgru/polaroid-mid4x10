@@ -94,6 +94,15 @@ class TouchTest(unittest.TestCase):
         console = start + b"".join(pm) + end
         self.assertTrue(passed(console, GOOD, resume=True))
         self.assertFalse(passed(console, GOOD))
+        masked = b"[    2.100000] mid4x10: reset failed, IRQ masked\r\n"
+        restored = b"[    2.200000] mid4x10: next resume restored IRQ after reset error\r\n"
+        prefix = start.replace(b"resume_test=1", b"resume_test=1 resume_fault=1") + b"".join(pm)
+        recovered = prefix + masked + restored + end
+        self.assertTrue(passed(recovered, GOOD, resume=True, fault=True))
+        self.assertFalse(passed(recovered, GOOD, resume=True))
+        self.assertFalse(passed(recovered, GOOD, fault=True))
+        for bad in (b"", masked, restored, restored + masked, masked + restored * 2):
+            self.assertFalse(passed(prefix + bad + end, GOOD, resume=True, fault=True))
         probe = Touch(None, Mock(), resume=True)
         self.assertFalse(probe.complete(console + GOOD))
         probe.sent = True

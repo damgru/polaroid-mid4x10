@@ -1831,6 +1831,20 @@ count on storage latency. To repeat the handoff check, point
 and run `PYTHONPATH=polaroid python3 -B -m unittest test_monitor_slot.SlotTest.test_quad_guest`.
 This does not exercise the physical reset lines or the RK3126 power controller.
 
+The four-core run later finished BOOT_COMPLETED and showed the focused
+Launcher3 and drawn status bar after wake. We separately checked the
+secure handoffs, SD guard, compact heap, broadcast queue, simulated
+Health, USB, Bluetooth ON with zero crashes, audio continuity and one
+MediaProvider process through boot. To replay just those checks set
+`QUAD_DESKTOP_LOGS` to the private log directory and run
+`PYTHONPATH=polaroid python3 -B -m unittest test_monitor_slot.SlotTest.test_quad_sd_desktop`.
+This diagnostic run included manual serial reads. It failed the storage
+session check and the raw trace ordering check, as detailed below.
+Two subsequent dual-CPU experiments with single-threaded TCG, with and
+without instruction counting, missed the 60 s negative SD guard deadline
+before either reached the Android desktop test. They produced no usable
+MediaProvider comparison.
+
 The SD replay passes the driver word and SD mode from the ARM partition
 probe to the argument builder. Before launching the VM the harness rejects
 a missing, repeated or conflicting storage field in the relocated tree.

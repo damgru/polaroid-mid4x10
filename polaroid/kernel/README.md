@@ -607,6 +607,10 @@ ID response remains zero. No raw I2C access was performed on the tablet.
 Run `test_input.py` with `STOCK_DTB` and a freshly built `INPUT_DTB`
 to compare the wiring and verify the node remains disabled.
 
+The optional [Silead resume patch and fault test](../ram/touch_probe/README.md#recovery-after-an-i2c-reset-error)
+cover IRQ recovery on the next PM cycle after a failed I2C reset.
+They do not change the disabled board node.
+
 The [Android MotionEvent probe](../ram/touch_probe/README.md) uses
 an optional one-shot trigger. In a separate diskless ARMv7 QEMU test
 with virtio-rng, the controller stayed idle for 1.5 seconds, then two

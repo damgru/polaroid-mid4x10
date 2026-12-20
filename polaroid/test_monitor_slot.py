@@ -357,17 +357,23 @@ class SlotTest(unittest.TestCase):
 
     @unittest.skipUnless(os.getenv("SD_DESKTOP_LOGS"), "needs the dual SD desktop run with VQ0 ROM 1")
     def test_dual_sd_desktop(self):
+        self.check_sd_desktop(Path(os.environ["SD_DESKTOP_LOGS"]), quad=False)
+
+    @unittest.skipUnless(os.getenv("QUAD_DESKTOP_LOGS"), "needs the quad SD desktop run with VQ0 ROM 1")
+    def test_quad_sd_desktop(self):
+        self.check_sd_desktop(Path(os.environ["QUAD_DESKTOP_LOGS"]), quad=True)
+
+    def check_sd_desktop(self, logs, *, quad):
         from check_hci_vm import check_h5_android
         from check_sd_health import verify_sd_health
         from monitor_slot import check_compact_heap, check_media_process, check_single_queue, check_usb
         from sd_guard import verify
         from tee_image import verify_audio, verify_boot_completed, verify_desktop
 
-        logs = Path(os.environ["SD_DESKTOP_LOGS"])
         normal = (logs / "normal.log").read_bytes()
         secure = (logs / "secure.log").read_bytes()
         verify_slot_boot(normal, secure, h5_client=True, usb=True)
-        check_dual_monitor(normal, secure)
+        check_dual_monitor(normal, secure, quad=quad)
         verify(normal, accepted=True, live=True)
         verify_h5(normal, vq0=True, rom=1)
         check_h5_android(normal)

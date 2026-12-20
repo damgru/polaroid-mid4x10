@@ -47,7 +47,8 @@ def gesture(path):
 class Touch:
     trace = TRACE
 
-    def __init__(self, path, check_desktop, *, resume=False):
+    def __init__(self, path, check_desktop, *, resume=False, fault=False):
+        self.fault = fault
         self.resume = resume
         self.path = path
         self.check_desktop = check_desktop
@@ -58,13 +59,14 @@ class Touch:
             if not re.search(rb"^MID4X10-window-end\r*$", log, re.M):
                 return False
             self.check_desktop(log)
-            require(fixture(log, ready=True, resume=self.resume) and log.count(PROFILE) == 1, "wrong virtual touch profile")
+            require(fixture(log, ready=True, resume=self.resume, fault=self.fault)
+                    and log.count(PROFILE) == 1, "wrong virtual touch profile")
             shell.write(START)
             shell.flush()
             self.started = True
         if re.search(rb"^MID4X10-touch-error\r*$|MidTouchProbe *: FAIL ", log, re.M):
             raise ValueError("guest touch activity failed")
-        if not self.sent and passed(log, log, ready=True, resume=self.resume):
+        if not self.sent and passed(log, log, ready=True, resume=self.resume, fault=self.fault):
             if not self.checking:
                 shell.write(FOCUS)
                 shell.flush()
@@ -81,4 +83,4 @@ class Touch:
         return self.complete(log)
 
     def complete(self, log):
-        return self.sent and passed(log, log, resume=self.resume)
+        return self.sent and passed(log, log, resume=self.resume, fault=self.fault)

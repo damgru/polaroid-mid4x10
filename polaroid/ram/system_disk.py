@@ -51,9 +51,11 @@ def radio_firmware(directory):
 
 def input_modules(build, *, stream=False, touch=None, radio=None, check_radio=False, audio_loopback=False,
                   wifi_hwsim=False, bluetooth_vhci=False, virtio_rng=False, touch_once=False, sensor_pose=None,
-                  usb_dummy=False, touch_resume=False, builtin_rng=False):
+                  usb_dummy=False, touch_resume=False, builtin_rng=False, touch_fault=False):
     if sensor_pose is not None and (not stream or type(sensor_pose) is not int or not 1 <= sensor_pose <= 6):
         raise ValueError("Expected virtual sensor stream and pose 1..6")
+    if touch_fault and not touch_resume:
+        raise ValueError("touch reset failure requires resume test")
     if touch_resume and not touch_once:
         raise ValueError("Touch resume requires one-shot input")
     if touch_once and not touch:
@@ -114,7 +116,8 @@ def input_modules(build, *, stream=False, touch=None, radio=None, check_radio=Fa
                         ("lib/firmware/silead/" + extract_touch.NAME, 0o100400, table)])
         add("drivers/input/touchscreen/silead.ko")
         trigger = "qmp_once=1" if touch_once else "replay=1"
-        add("touch-test/mid4x10_touch_test.ko", trigger + (" resume_test=1" if touch_resume else ""))
+        add("touch-test/mid4x10_touch_test.ko", trigger + (" resume_test=1" if touch_resume else "")
+            + (" resume_fault=1" if touch_fault else ""))
     return entries + [
         ("lib/modules/modules.dep", 0o100644, "".join(dependencies).encode()),
         ("lib/modules/modules.load", 0o100644, "".join(m + "\n" for m in modules).encode()),

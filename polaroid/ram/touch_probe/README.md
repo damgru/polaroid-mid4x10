@@ -172,6 +172,37 @@ could not open the device. These tests cover the driver callbacks and
 simulated I2C responses. They do not suspend Android or cycle physical
 power. An Android application gesture requires the separate desktop run.
 
+### Recovery after an I2C reset error
+
+For a private Linux 7.3.9 source copy, run this from the repository
+root before building the two modules described above.
+
+```sh
+patch="$PWD/polaroid/kernel/mid4x10-silead-resume.patch"
+git -C "$LINUX" apply --check --unidiff-zero "$patch"
+git -C "$LINUX" apply --unidiff-zero "$patch"
+```
+
+Include `--vm-touch-fault` with `--vm-touch-resume` and `--vm-touch`.
+For a saved Android console use `check_touch_probe.py --resume --fault`.
+The original two-cycle profile and the ordinary gesture stay available
+without the new switch. The extra fixture argument is `resume_fault=1`.
+It rejects the reset byte 0x88 at register 0xe0 once with -EIO.
+The error must propagate with the interrupt still masked. A subsequent
+suspend and successful resume must restore it before the gesture.
+
+With the original driver the next suspend disabled the IRQ a second
+time. A single enable left the interrupt masked and the fixture refused
+to arm. The patch tracks the driver's own outstanding disable, leaving
+the line masked on failure until a successful resume. Single and dual
+Cortex-A7 diskless runs then produced five evdev frames, three tracking
+IDs and three releases. Both the unmodified gesture profile and the
+two-cycle control passed on the patched single-core guest. This exercises
+the bound driver callbacks with synthetic transfers. A physical panel
+still needs testing after actual suspend and power loss.
+
+### Android gesture with retained and reloaded firmware
+
 The separate dual-core Android 17 run with OP-TEE and
 `--vm-touch-resume` restored the IRQ with firmware retained and then
 reloaded before Android booted. After BOOT_COMPLETED and two matching

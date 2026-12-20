@@ -1,0 +1,19 @@
+{
+  "tadu": 2,
+  "id": "t-1a97e4ef-7672-402e-a509-41adf8cc3a9f",
+  "title": "Restore Silead touch IRQ on the next suspend cycle after failed resume",
+  "state": "done",
+  "category": "general",
+  "type": "task",
+  "priority": "high",
+  "created": "2026-12-20",
+  "started": "2026-12-20",
+  "assignees": [
+    "agent:codex"
+  ],
+  "closed": "2026-12-20",
+  "result": "Restore Silead touch IRQ on the next suspend cycle after failed resume",
+  "evidence": [
+    "Unpatched ARM Linux 7.3.9 left the IRQ masked on the next cycle after reset EIO. Patched single and dual Cortex-A7 guests each received five evdev frames, three contacts and releases. Single-core no-PM and ordinary two-cycle controls passed. New Android VM fault profile reached kernel readiness. Physical verification remains separate."
+  ]
+}
