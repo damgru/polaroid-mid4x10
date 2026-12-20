@@ -1,0 +1,19 @@
+{
+  "tadu": 2,
+  "id": "t-718248e2-9677-4b06-9b96-e91e90cae693",
+  "title": "Extend physical Android 17 acceptance to power sensors audio and camera enumeration",
+  "state": "done",
+  "category": "general",
+  "type": "task",
+  "priority": "high",
+  "created": "2026-12-20",
+  "started": "2026-12-20",
+  "assignees": [
+    "agent:codex"
+  ],
+  "closed": "2026-12-20",
+  "result": "Extend physical Android 17 acceptance to power sensors audio and camera enumeration",
+  "evidence": [
+    "25 acceptance tests passed. Checked AOSP CameraProviderManager, SensorList and Linux PCM formats. Battery parser accepted a live ARM guest dump. Physical stock USB stopped at model as expected. Actual hardware under API 37 still untested."
+  ]
+}

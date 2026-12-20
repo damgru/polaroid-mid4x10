@@ -18,7 +18,7 @@
 - [ ] **4. Uruchomić Androida 17 na fizycznej płycie.** Obraz mieści się w partycji rozruchowej. Potrzebne są działający KeyMint, test startu z microSD i sprawdzona droga odzyskiwania niezależna od eMMC.
 - [ ] **5. Potwierdzić samodzielny start do pulpitu.** Po pełnym wyłączeniu tablet ma uruchomić Androida 17 bez komputera i reagować na dotyk.
 
-Po pierwszym rozruchu pozostaną testy wszystkich funkcji poniżej i stabilności w codziennym użyciu. Pierwszą kontrolę przez USB wykonuje `python3 -B polaroid/accept_device.py`. Na podłączonym tablecie z fabrycznym Androidem skrypt prawidłowo zatrzymał się przed testami funkcji. Kryteria prób sprzętowych opisuje sekcja „Physical acceptance” w `polaroid/README.md`.
+Po pierwszym rozruchu pozostaną testy wszystkich funkcji poniżej i stabilności w codziennym użyciu. Pierwszą kontrolę przez USB wykonuje `python3 -B polaroid/accept_device.py`. Na podłączonym tablecie z fabrycznym Androidem skrypt prawidłowo zatrzymał się przed testami funkcji. Test sprawdza też, czy Android 17 wykrywa oba aparaty, wejście i wyjście audio, akcelerometr oraz baterię. Kryteria prób sprzętowych opisuje sekcja „Physical acceptance” w `polaroid/README.md`.
 
 ## Co działa, a co wymaga pracy
 

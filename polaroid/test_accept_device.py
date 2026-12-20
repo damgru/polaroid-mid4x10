@@ -54,7 +54,7 @@ class DeviceTest(unittest.TestCase):
     def test_no_service_data_is_not_success(self):
         results = inspect(PROPS.get)
         self.assertTrue(results["board_boot_completed"])
-        for prefix in ("apps_", "display_", "radio_"):
+        for prefix in ("apps_", "display_", "radio_", "camera_", "audio_", "power_", "sensor_"):
             subset = [value for key, value in results.items() if key.startswith(prefix)]
             self.assertTrue(subset)
             self.assertFalse(any(subset))
