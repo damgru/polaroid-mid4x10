@@ -1,6 +1,6 @@
 # Polaroid MIDB147PCE51.112 · Android 17
 
-**Stan na 20 grudnia 2026 · W emulatorze ARM Android 17 zakończył rozruch, a Launcher3 załadował widżet wyszukiwania. Ekran wygasił się przed potwierdzeniem widocznego pulpitu. Na tablecie działa fabryczny Android 5.1.1.**
+**Stan na 20 grudnia 2026 · W emulatorze ARM Android 17 zakończył rozruch, a Launcher3 załadował widżet wyszukiwania. W najnowszym teście ekran jest włączony, ale pulpit zasłania ekran blokady. Na tablecie działa fabryczny Android 5.1.1.**
 
 Pracujemy nad portem AOSP 17 (API 37) dla Rockchipa RK3126, ARMv7, 1 GB RAM i ekranu 1024×600.
 Próbny obraz dla tabletu (2 GiB) przeszedł kontrolę systemu plików, składników Androida i poprawionych etykiet SELinux dla grafiki. Instalację nadal blokują brak sprawdzonego magazynu kluczy i ryzyko utraty systemu przy awarii pamięci eMMC.
@@ -13,7 +13,7 @@ Próbny obraz dla tabletu (2 GiB) przeszedł kontrolę systemu plików, składni
 
 - [x] **1. Rozpoznać płytę.** Potwierdzono model, układ partycji i konfigurację sprzętu w fabrycznym systemie.
 - [x] **2. Uruchomić podstawy Androida 17 na ARMv7.** W QEMU wystartowały jądro, Android init, Binder i środowisko aplikacji ART.
-- [ ] **3. Uruchomić pulpit w QEMU.** W dwóch próbach Launcher3 uległ awarii podczas pobierania listy widżetów. Po dodaniu obsługi widżetów do profilu Android Go system powiązał widżet wyszukiwania, a Launcher3 go załadował. Aktywność pulpitu utraciła pierwszy plan po 27 ms. W chwili kontroli ekran był uśpiony. Etap wymaga widocznego pulpitu z aktywnym oknem.
+- [ ] **3. Uruchomić pulpit w QEMU.** W dwóch próbach Launcher3 uległ awarii podczas pobierania listy widżetów. Po dodaniu obsługi widżetów do profilu Android Go system powiązał widżet wyszukiwania, a Launcher3 go załadował. Aktywność pulpitu utraciła pierwszy plan po 27 ms. Po wydłużeniu czasu wygaszania kolejna próba potwierdziła włączony ekran. Android wskazywał Launcher3 jako aplikację pulpitu, ale ekran blokady nadal wstrzymywał jej okno. Etap wymaga widocznego pulpitu z aktywnym oknem.
 - [ ] **4. Uruchomić nowy system na fizycznej płycie.** Nowe jądro Linux 7.3.9 dla tabletu przeszło w QEMU testy Bindera, TCP i DHCP. W czterech układach pamięci dekompresor zachował opis płyty (DTB) i ramdisk. Wariant testowy pomija eMMC. Fabryczne jądro nie obsługuje uruchomienia drugiego jądra przez `kexec`. Model wskazuje adres DTB `0x65600000` przy domyślnych ustawieniach bootloadera. Na tablecie trzeba go potwierdzić. Dodaliśmy sterownik zegarów i resetów Rockchipa. Po ograniczeniu liczby aktywnych timerów z sześciu do dwóch w teście sterownika zniknęły cztery błędy inicjalizacji. Przy zawodnej pamięci eMMC potrzebna jest też sprawdzona metoda przywracania systemu.
 - [ ] **5. Potwierdzić samodzielny start do pulpitu.** Po pełnym wyłączeniu tablet ma uruchomić Androida 17 bez komputera i reagować na dotyk.
 
@@ -36,7 +36,7 @@ Każdy wynik dotyczy środowiska wskazanego w tabeli. **Żadna funkcja Androida 
 | USB i microSD | 🟡 Częściowo | W QEMU przeszły testy ADB, MTP i PTP. Rozruch z fizycznej karty jest niepotwierdzony. |
 | Bateria i zasilanie | 🟡 Częściowo | Po poprawce etykiet SELinux w dwóch próbach QEMU zarejestrowano żądanie kanału wskazówek wydajności bez wcześniejszego błędu zapisu. Android używa ścieżki zastępczej, bo testowa usługa `IPower` nie zapewnia osobnej flagi zdarzeń. Osobno sprawdzono raportowanie stanu baterii i wybudzenie zegarem. Ładowanie, uśpienie i wybudzanie na płycie czekają na testy. |
 | Przyciski, czujniki i obrót | 🟡 Częściowo | Wirtualne wejścia i akcelerometr dostarczają zdarzenia. Do sprawdzenia są orientacja osi i obrót pulpitu na tablecie. |
-| Chrome i YouTube | ⚪ Nieprzetestowane | W trzech próbach QEMU po przekroczeniu limitu 15 s przy starcie WebView system ponownie uruchomił usługi. W kolejnej próbie z limitem 90 s WebView załadował się w 10,24 s. Nie potwierdziliśmy wyświetlenia strony. Chrome i YouTube wymagają osobnych testów przez Wi-Fi. |
+| Chrome i YouTube | ⚪ Nieprzetestowane | W trzech próbach QEMU po przekroczeniu limitu 15 s przy starcie WebView system ponownie uruchomił usługi. W kolejnej próbie z limitem 90 s WebView załadował się w 10,24 s. Zbudowaliśmy test, który sprawdza treść strony i kolory czterech obszarów okna WebView. Wyświetlenie strony czeka na potwierdzenie. Chrome i YouTube wymagają osobnych testów przez Wi-Fi. |
 | Magazyn kluczy Androida | 🟡 Częściowo | W QEMU działa testowy KeyMint. Brakuje sprawdzonej implementacji dla tabletu. Wariant testowy nie nadaje się do instalacji na urządzeniu. |
 | Pamięć wewnętrzna i odzyskiwanie | 🔴 Błąd na tablecie | eMMC zgłasza błędy odczytu i zapisu. Sprawdzono kopie danych, ale pełne odtworzenie fabrycznego systemu na urządzeniu pozostaje niepotwierdzone. |
 

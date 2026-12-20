@@ -2843,3 +2843,41 @@ The baseline JVM exercise reproduced the null dereference. The patched
 version passed retry, concurrent startup, failure cleanup and protocol
 tests. The real guest has only exercised the shell timeout override so
 far. Confirm the patched framework separately without the override.
+
+### Verify WebView layout and window pixels
+
+Build only for a disposable ARM VM. From the fork root, pass a new
+output path outside the fork, AOSP tree and OUT_DIR.
+
+```sh
+python3 -B polaroid/android/build_webview_probe.py "$AOSP" "$PRODUCT" "$NEW_PRIVATE_OUTPUT"
+```
+
+The build uses public API 37 stubs and a local D8 limited to API 36
+for DEX generation. The app requires and targets API 37. It has no
+requested permissions. A temporary signing key is discarded after
+each build. Use fresh guest data with each new signer.
+
+Stage MidWebProbe.apk in a private system copy at
+/system/app/MidWebProbe/MidWebProbe.apk. Set root ownership, directory
+mode 0755, file mode 0644 and u:object_r:system_file:s0 for both. The
+additional package changes the first-boot package count. Collect the
+launcher evidence before starting the probe as the guest shell, with
+user 0 unlocked and the display awake.
+
+```sh
+cmd activity start --user 0 -n org.mid4x10.webprobe/.Probe
+```
+
+On the host, supply nonempty UID/threadtime logcat files in order.
+The test requires one launch and four ordered markers from its main
+thread. JavaScript sets four tile colors and checks computed styles.
+PixelCopy then checks four samples from the focused window. It does
+not save the bitmap. This is a local page test. Network browsing,
+Chrome and YouTube require separate checks.
+
+```sh
+python3 -B polaroid/check_webview_probe.py "$OLDER_LOGCAT" "$LATEST_LOGCAT"
+JAVA_HOME="$AOSP/prebuilts/jdk/jdk21/linux-x86" python3 -B polaroid/android/build_webview_probe.py --host-only
+python3 -B -m unittest discover -s polaroid -p test_webview_probe.py
+```
