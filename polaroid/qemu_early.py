@@ -283,6 +283,55 @@ def vkms_entries(build, module):
             ("lib/modules/modules.options", 0o100644, b"")]
 
 
+def virt_rng_tree(path):
+    # QEMU virt bus 0, as exposed in the guest DT with highmem=off.
+    node = "/virtio_mmio@a000000"
+    subprocess.run(["fdtput", "-c", path, node], check=True)
+    subprocess.run(["fdtput", "-ts", path, node, "compatible", "virtio,mmio"], check=True)
+    subprocess.run(["fdtput", path, node, "dma-coherent"], check=True)
+    for prop, values in (("reg", (0x0a000000, 0x200)), ("interrupts", (0, 16, 1))):
+        subprocess.run(["fdtput", "-tu", path, node, prop, *map(str, values)], check=True)
+        require(cells(path, node, prop) == values, "unexpected virtual RNG transport")
+
+
+def guest_modules(build, vkms=None, rng=None):
+    entries = vkms_entries(build, vkms) if vkms is not None else []
+    if rng is None:
+        return entries
+    from ram.system_disk import input_modules
+    require(rng.name == "virt-rng" and rng.is_dir() and not rng.is_symlink(),
+            "expected private virt-rng directory")
+    for filename in ("rng-core.ko", "virtio-rng.ko"):
+        path = rng / filename
+        require(not path.is_symlink() and path.is_file() and 52 < path.stat().st_size <= 2 * MIB,
+                "expected a local ARM RNG module")
+    release = (build / "include/config/kernel.release").read_bytes().strip()
+    combined = {}
+    for path, mode, data in input_modules(rng.parent, virtio_rng=True) + entries:
+        if path.endswith(("rng-core.ko", "virtio-rng.ko")):
+            name = Path(path).stem.replace("-", "_").encode()
+            require(data[:7] == b"\x7fELF\1\1\1" and struct.unpack_from("<HH", data, 16) == (1, 40)
+                    and b"name=" + name + b"\0" in data and b"vermagic=" + release + b" " in data,
+                    "wrong ARM RNG module")
+        key = path, mode
+        combined[key] = combined.get(key, b"") + data
+    return [(path, mode, data) for (path, mode), data in combined.items()]
+
+
+def check_vm_rng(log):
+    core = log.find(b"Loaded kernel module /lib/modules/rng-core.ko")
+    rng = log.find(b"Loaded kernel module /lib/modules/virtio-rng.ko")
+    root = log.find(b"init: Switching root")
+    start = rb"init: \.\.\. started service 'prng_seeder' has pid (\d+)"
+    starts = list(re.finditer(start, log))
+    require(starts and 0 <= core < rng < root < starts[0].start(), "missing RNG modules or seeder start")
+    require(len({m[1] for m in starts}) == 1, "repeated prng_seeder start")
+    require(not any(marker in log for marker in (
+        b"prng_seeder: Hanging forever", b"prng_seeder: launch terminated",
+        b"Service 'prng_seeder' (pid", b"Timed out opening hwrng /dev/hw_random")),
+        "prng_seeder failed or exited")
+
+
 def check_vm_display(log):
     require(b"[drm] Initialized vkms 1.0.0 for vkms on minor 0" in log and
             b"Loaded kernel module /lib/modules/vkms.ko" in log, "missing VKMS initialization")
@@ -362,6 +411,7 @@ def second_stage(sock, syms, read, stop, base, size, vkms=False, vkms_seconds=No
             print("Observed a 1024x600 VKMS composition sample")
         else:
             print("No VKMS composition sample observed")
+    return log
 
 
 def android_mounts(entry, sock, syms, read, word, stop, sd_match=None, tablet=False, vkms=False, vkms_seconds=None):
@@ -412,7 +462,7 @@ def android_mounts(entry, sock, syms, read, word, stop, sd_match=None, tablet=Fa
 
 
 def observe(sock, syms, base, blob, stale, mib=None, remap=None, timer=False, pid1=False, entry=None,
-            uid=UID, sd_match=None, tablet=False, vkms=False, vkms_seconds=None, dual=False):
+            uid=UID, sd_match=None, tablet=False, vkms=False, vkms_seconds=None, dual=False, rng=False):
     def read(address, size):
         data = bytes.fromhex(request(sock, f"m{address:x},{size:x}").decode())
         require(len(data) == size, "short kernel memory read")
@@ -601,6 +651,9 @@ def observe(sock, syms, base, blob, stale, mib=None, remap=None, timer=False, pi
                         last = cpu_user_ns(syms, read)
                         check_user_time(first, last)
                         print("QEMU user time (ns):", last[0] - first[0], last[1] - first[1])
+                    if rng:
+                        check_vm_rng(result)
+                        print("RNG modules loaded before switch-root, no prng_seeder failure observed")
                     return result
                 stop(INIT_PC)
                 stop(syms["sys_getpid"])
@@ -610,12 +663,18 @@ def observe(sock, syms, base, blob, stale, mib=None, remap=None, timer=False, pi
 
 
 def early(build, *, memory=False, full_stock=None, irq=False, timer=False, pid1=False, product=None,
-          synthetic_sd=False, tablet_system=None, qemu_vkms=None, vkms_seconds=None, qemu_dual=False):
+          synthetic_sd=False, tablet_system=None, qemu_vkms=None, vkms_seconds=None, qemu_dual=False,
+          qemu_rng=None):
     if vkms_seconds is not None:
         require(qemu_vkms is not None and 5 <= vkms_seconds <= 600 and vkms_seconds % 5 == 0,
                 "VKMS timing needs --qemu-vkms and a multiple of 5 seconds from 5 to 600")
     require(qemu_vkms is None or tablet_system is not None, "VKMS needs --tablet-system")
     tablet = tablet_system is not None
+    if qemu_rng is not None:
+        require(tablet, "virtual RNG needs --tablet-system")
+        config = set((build / ".config").read_text().splitlines())
+        require({"CONFIG_MODULES=y", "CONFIG_VIRTIO_MMIO=y", "# CONFIG_HW_RANDOM is not set"} <= config,
+                "unsupported virtual RNG profile")
     if qemu_dual:
         require(tablet, "dual CPU test needs --tablet-system")
         config = set((build / ".config").read_text().splitlines())
@@ -654,7 +713,7 @@ def early(build, *, memory=False, full_stock=None, irq=False, timer=False, pid1=
         from ram.system_disk import first_stage
         init = read_local(product / "ramdisk/init", 8 * MIB)
         entry = android_entry(init)
-        modules = vkms_entries(build, qemu_vkms) if qemu_vkms is not None else ()
+        modules = guest_modules(build, qemu_vkms, qemu_rng)
         payload = first_stage(init, sd=True, metadata=True, extra=modules)
     else:
         payload = archive(probe_init() if pid1 else b"unused").ljust(1260000, b"\0")
@@ -681,13 +740,15 @@ def early(build, *, memory=False, full_stock=None, irq=False, timer=False, pid1=
         _, args = board_tree(build / "rk3126-midb147pce51-sd.dtb", path, uid,
                              full_stock=full_stock)
         args = " ".join(x for x in args.split() if not x.startswith("androidboot."))
-        if qemu_vkms is not None:
+        if qemu_vkms is not None or qemu_rng is not None:
             args += " printk.devkmsg=on"
         cases = ((False, False, None), (True, False, None), (False, True, None))
         if timer:
             check_timer(path)
             if tablet:
                 virt_sched_clock(path)
+                if qemu_rng is not None:
+                    virt_rng_tree(path)
                 if qemu_dual:
                     virt_psci_tree(path)
             cases = ((False, False, True),)
@@ -714,13 +775,14 @@ def early(build, *, memory=False, full_stock=None, irq=False, timer=False, pid1=
                 ramdisk = sd_bootconfig(payload, xbc_uid) if match is False else blob
                 require(len(ramdisk) == len(blob), "changed XBC layout")
                 run(ENTRY, kernel, r2, image, tree, external_ramdisk=(base, ramdisk), synthetic_sd=card,
-                    # Two CPU interfaces expose a nonzero GIC target mask. CPU1 stays off.
+                    virtio_rng=qemu_rng is not None,
+                    # Two interfaces expose a GIC target mask. Only dual mode starts CPU1.
                     memory_mib=mib + 512, cpus=2 if irq else 1, cntfrq=RATE if timer else None,
                     after_image=partial(observe, syms=syms, base=base, blob=ramdisk, stale=stale,
                                         mib=mib if measure and not stale else None, remap=remap,
                                         timer=timer, pid1=pid1, entry=entry, uid=xbc_uid, sd_match=match,
                                         tablet=tablet, dual=qemu_dual, vkms=qemu_vkms is not None,
-                                        vkms_seconds=vkms_seconds))
+                                        vkms_seconds=vkms_seconds, rng=qemu_rng is not None))
 
 
 if __name__ == "__main__":
@@ -739,6 +801,7 @@ if __name__ == "__main__":
                         help="test matching and wrong UUIDs on a fresh GPT card with --product --full-stock")
     parser.add_argument("--vkms-seconds", type=int,
                         help="sample for 5 to 600 seconds in 5s steps and require two distinct nonuniform frames")
+    parser.add_argument("--qemu-rng", type=Path, help="private virt-rng directory for --tablet-system")
     parser.add_argument("--qemu-dual", action="store_true",
                         help="use two virt CPUs via PSCI with --tablet-system")
     parser.add_argument("--qemu-vkms", type=Path, help="instrumented vkms.ko for a private VM system only")
@@ -749,7 +812,8 @@ if __name__ == "__main__":
     try:
         early(args.build, memory=args.memory, full_stock=args.full_stock, irq=args.irq, timer=args.timer,
               pid1=args.pid1, product=args.product, synthetic_sd=args.synthetic_sd, tablet_system=args.tablet_system,
-              qemu_vkms=args.qemu_vkms, vkms_seconds=args.vkms_seconds, qemu_dual=args.qemu_dual)
+              qemu_vkms=args.qemu_vkms, vkms_seconds=args.vkms_seconds, qemu_dual=args.qemu_dual,
+              qemu_rng=args.qemu_rng)
     except TabletBlocked as error:
         raise SystemExit(str(error)) from None
     stage = "time_init" if args.irq else "IRQ initialization"

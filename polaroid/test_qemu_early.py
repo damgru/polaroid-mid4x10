@@ -12,7 +12,8 @@ import unittest
 from qemu_early import (FIRST_STAGE, INIT_PC, android_entry, check_first_stage, check_gic, check_sd,
                         check_pid1, check_sched_clock, check_tick, early, page_set, regions, service_state,
                         check_vm_display, varied_frames, virt_sched_clock, virt_psci_tree,
-                        check_user_time, cpu_user_ns)
+                        check_user_time, cpu_user_ns, guest_modules, check_vm_rng, virt_rng_tree)
+from qemu_handoff import check_rng_transfer
 
 
 class InitTest(unittest.TestCase):
@@ -133,6 +134,52 @@ class InitTest(unittest.TestCase):
 
 
 class GicTest(unittest.TestCase):
+    def test_virtual_rng_needs_tablet(self):
+        with self.assertRaisesRegex(ValueError, "needs --tablet-system"):
+            early(Path("unused"), qemu_rng=Path("virt-rng"))
+
+    def test_virtual_rng_evidence(self):
+        core = b"Loaded kernel module /lib/modules/rng-core.ko\n"
+        rng = b"Loaded kernel module /lib/modules/virtio-rng.ko\n"
+        root = b"init: Switching root\n"
+        start = b"init: ... started service 'prng_seeder' has pid 121\n"
+        log = core + rng + root + start
+        check_vm_rng(log * 2)
+        for bad in (core + root + rng + start, rng + core + root + start, log + start.replace(b"121", b"221"),
+                    log + b"prng_seeder: Hanging forever", log + b"Service 'prng_seeder' (pid 121) exited",
+                    log + b"Timed out opening hwrng /dev/hw_random", log + b"prng_seeder: launch terminated"):
+            with self.assertRaises(ValueError):
+                check_vm_rng(bad)
+        event = b"virtio_rng_pushed rng 0x1234: 64 bytes pushed\n"
+        check_rng_transfer(event)
+        for bad in (b"", event.replace(b"64", b"0"), event.replace(b"pushed", b"request")):
+            with self.assertRaises(ValueError):
+                check_rng_transfer(bad)
+
+    def test_virtual_rng_module_merge(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            build = Path(tmp)
+            release = build / "include/config/kernel.release"
+            release.parent.mkdir(parents=True)
+            release.write_text("7.3.9\n")
+            rng = build / "virt-rng"
+            rng.mkdir()
+            for name in ("rng-core", "virtio-rng", "vkms"):
+                elf = b"\x7fELF\1\1\1" + bytes(9) + struct.pack("<HH", 1, 40)
+                data = elf + b"name=" + name.replace("-", "_").encode() + b"\0vermagic=7.3.9 SMP\0"
+                (rng / (name + ".ko")).write_bytes(data + b"MID4X10 VKMS\0")
+            for vkms in (None, rng / "vkms.ko"):
+                entries = guest_modules(build, vkms, rng)
+                files = {path: data for path, _, data in entries}
+                self.assertEqual(len(files), len(entries))
+                self.assertEqual(files["lib/modules/modules.dep"],
+                                 b"rng-core.ko:\nvirtio-rng.ko: rng-core.ko\n" + (b"vkms.ko:\n" if vkms else b""))
+                self.assertEqual(files["lib/modules/modules.load"],
+                                 b"virtio-rng.ko\n" + (b"vkms.ko\n" if vkms else b""))
+            release.write_text("other\n")
+            with self.assertRaisesRegex(ValueError, "wrong ARM RNG"):
+                guest_modules(build, None, rng)
+
     def test_dual_needs_tablet(self):
         with self.assertRaisesRegex(ValueError, "needs --tablet-system"):
             early(Path("unused"), qemu_dual=True)
@@ -221,6 +268,18 @@ class EarlyBootTest(unittest.TestCase):
         self.assertEqual(output.getvalue().count("8 successful mounts"), 2)
         self.assertIn("Mounted synthetic /metadata rw and /system ro", output.getvalue())
         self.assertIn("Wrong boot UUID rejected", output.getvalue())
+
+    def test_temporary_rng_tree(self):
+        src = Path(os.environ["EARLY_QEMU_BUILD"]) / "rk3126-midb147pce51-sd.dtb"
+        original = src.read_bytes()
+        with tempfile.TemporaryDirectory() as tmp:
+            tree = Path(tmp) / "guest.dtb"
+            shutil.copyfile(src, tree)
+            virt_rng_tree(tree)
+            node = "/virtio_mmio@a000000"
+            compatible = subprocess.check_output(["fdtget", "-ts", tree, node, "compatible"])
+            self.assertEqual(compatible.strip(), b"virtio,mmio")
+            self.assertEqual(src.read_bytes(), original)
 
     def test_temporary_psci_topology(self):
         src = Path(os.environ["EARLY_QEMU_BUILD"]) / "rk3126-midb147pce51-sd.dtb"

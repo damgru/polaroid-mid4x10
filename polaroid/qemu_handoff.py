@@ -2,6 +2,7 @@
 """Run the ARM decompressor under QEMU TCG. The CLI stops before Linux executes."""
 import argparse
 from pathlib import Path
+import re
 import select
 import socket
 import struct
@@ -41,8 +42,14 @@ def compare(sock, base, expected):
         require(actual == block.hex().encode(), f"memory differs at block {base+offset:#x}")
 
 
+def check_rng_transfer(trace):
+    # QEMU trace contains transfer counts only. No entropy data is collected.
+    require(re.search(rb"virtio_rng_pushed rng [^\n:]+: [1-9]\d* bytes pushed", trace),
+            "no positive virtio RNG transfer")
+
+
 def run(entry, payload, expected_r2, image, tree, *, external_ramdisk=None, after_image=None,
-        memory_mib=1024, cpus=1, cntfrq=None, synthetic_sd=None):
+        memory_mib=1024, cpus=1, cntfrq=None, synthetic_sd=None, virtio_rng=False):
     require(cntfrq in (None, 24000000), "unsupported ARM counter rate")
     cpu = "cortex-a7" if cntfrq is None else f"cortex-a7,cntfrq={cntfrq}"
     require(cpus in (1, 2), "unsupported QEMU CPU count")
@@ -54,6 +61,11 @@ def run(entry, payload, expected_r2, image, tree, *, external_ramdisk=None, afte
                 "-m", str(memory_mib), "-smp", str(cpus), "-nodefaults", "-display", "none",
                 "-nic", "none", "-no-reboot", "-S", "-gdb", "unix:stop,server=on,wait=off",
                 "-device", f"loader,file=probe,force-raw=on,addr={entry:#x},cpu-num=0"]
+        if virtio_rng:
+            require(synthetic_sd is not None, "virtual RNG requires the QEMU SD guest")
+            args.extend(["-object", "rng-random,id=entropy,filename=/dev/urandom",
+                         "-device", "virtio-rng-device,rng=entropy,bus=virtio-mmio-bus.0",
+                         "-trace", "enable=virtio_rng_pushed,file=rng.trace"])
         if synthetic_sd is not None:
             # Both directories are temporary. No command-line image or host block device.
             require(not synthetic_sd.is_symlink() and synthetic_sd.is_file() and
@@ -101,6 +113,9 @@ def run(entry, payload, expected_r2, image, tree, *, external_ramdisk=None, afte
                 # Only qemu_early opts into continuing beyond the decompressor.
                 if after_image is not None:
                     after_image(sock)
+                if virtio_rng:
+                    check_rng_transfer((Path(tmp) / "rng.trace").read_bytes())
+                    print("QEMU reported a positive virtio RNG transfer")
             finally:
                 vm.kill()
 

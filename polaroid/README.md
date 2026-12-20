@@ -443,6 +443,28 @@ With the VM control below and no VKMS, the two counters advanced by
 times. This does not test the physical Rockchip secondary CPU startup
 sequence or demonstrate a boot speedup.
 
+To exercise the virtual random device, build its modules in a private
+copy of the matching kernel build tree. It needs the source link, build
+headers and Module.symvers, VIRTIO_MMIO enabled and HW_RANDOM unset.
+The build script creates a fresh virt-rng directory. Keep both modules
+out of the physical image.
+
+```sh
+polaroid/kernel/build-virt-rng.sh "$PRIVATE_KERNEL_BUILD"
+python3 -B polaroid/qemu_early.py "$ANDROID_BUILD" --full-stock "$STOCK_DTB" \
+    --product "$PRODUCT" --tablet-system "$VM_CONTROL_RAW" --qemu-dual \
+    --qemu-rng "$PRIVATE_KERNEL_BUILD/virt-rng"
+```
+
+The probe adds a temporary virtio-mmio transport and sets
+`printk.devkmsg=on` in the guest so that rate limiting cannot hide
+the switch-root and service PID messages. The first run without that
+setting failed the evidence check. The repeat loaded rng-core and
+virtio-rng in order before switch-root, observed a single prng_seeder
+PID and no timeout, and recorded a positive transfer from QEMU.
+The trace counts bytes and does not capture their contents. It does
+not identify a particular recipient or test the tablet's entropy source.
+
 For a **QEMU-only control**, use the tablet kernel with a separate
 disposable VM system image containing the software KeyMint and Gatekeeper
 services. Never deploy that image or the instrumented module to a tablet.
