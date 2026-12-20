@@ -353,6 +353,20 @@ tick_periodic. The two Rockchip timer probes returned zero. The tick came
 from the ARM timer. The board's oscillator, PLLs and timer registers
 remain untested. This test ends before userspace.
 
+For the first userspace syscall, provide clang and ld.lld on PATH and run
+
+```sh
+python3 -B polaroid/qemu_early.py "$ANDROID_BUILD" --full-stock "$STOCK_DTB" --pid1
+```
+
+This extends the timer test with a small, static ARM EABI probe in
+the external initramfs. The kernel unpacks the second CPIO after
+removing bootconfig, executes /init and returns 1 from getpid in user
+mode. No block device or network is attached. The full profile requests
+four CPUs, but QEMU virt starts at MPIDR 0 and the board DT starts at
+0xf00. Linux falls back to one possible, present and online CPU. The
+test checks this fallback. It does not validate SMP on the board.
+
 The private loader's bootrk path and the Rockchip reference at 1ab854d
 (common/cmd_bootrk.c, common/image-fdt.c and lib/lmb.c) support a
 conditional estimate. Assume the loader's 128 MiB sizing cap is reached,

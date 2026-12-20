@@ -1,0 +1,19 @@
+{
+  "tadu": 2,
+  "id": "t-563e284c-a521-4698-97ff-76100f65bca9",
+  "title": "Execute a diskless ARM PID 1 from the external ramdisk under the board kernel",
+  "state": "done",
+  "category": "general",
+  "type": "task",
+  "priority": "high",
+  "created": "2026-12-20",
+  "started": "2026-12-20",
+  "assignees": [
+    "agent:codex"
+  ],
+  "closed": "2026-12-20",
+  "result": "Execute a diskless ARM PID 1 from the external ramdisk under the board kernel",
+  "evidence": [
+    "10 tests passed. In full 1 GiB diskless QEMU, HW77 unpacked the external archive, executed the EABI probe and returned PID 1 in user mode. Verified single-CPU fallback."
+  ]
+}

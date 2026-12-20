@@ -100,7 +100,43 @@ def check_tick(hwirq, irq, ppi, before, after):
     require((after - before) % (1 << 32) == 1, "expected one periodic tick")
 
 
-def observe(sock, syms, base, blob, stale, mib=None, remap=None, timer=False):
+INIT_PC = 0x20000
+
+
+def probe_init():
+    # Standalone ARM EABI /init. Stop at the branch after the getpid syscall.
+    asm = """
+        .syntax unified
+        .arm
+        .global _start
+        _start:
+            mov r7, #20
+            svc #0
+            mov r5, r0
+            movw r6, #0x147
+            movt r6, #0x3126
+            b .
+    """
+    with tempfile.TemporaryDirectory() as tmp:
+        binary = Path(tmp) / "init"
+        subprocess.run(["clang", "--target=armv7a-linux-gnueabi", "-marm", "-nostdlib",
+                        "-static", "-fuse-ld=lld", "-x", "assembler", "-", "-o", binary,
+                        f"-Wl,--build-id=none,-Ttext={INIT_PC:#x},-z,max-page-size=4096"],
+                       input=asm, text=True, check=True)
+        return binary.read_bytes()
+
+
+def check_pid1(packet):
+    # QEMU ARM core registers, followed by CPSR (no legacy FPA block).
+    require(len(packet) == 68, "unsupported QEMU register layout")
+    regs = struct.unpack("<17I", packet)
+    require(regs[15] == INIT_PC + 20 and regs[16] & 0x3f == 0x10,
+            "not at the ARM user-mode marker")
+    require(regs[0] == regs[5] == 1 and regs[6] == 0x31260147 and regs[7] == 20,
+            "unexpected getpid result or init marker")
+
+
+def observe(sock, syms, base, blob, stale, mib=None, remap=None, timer=False, pid1=False):
     def read(address, size):
         data = bytes.fromhex(request(sock, f"m{address:x},{size:x}").decode())
         require(len(data) == size, "short kernel memory read")
@@ -229,9 +265,44 @@ def observe(sock, syms, base, blob, stale, mib=None, remap=None, timer=False):
             ppi, = struct.unpack("<I", read(syms["arch_timer_ppi"] + 4, 4))
             check_tick(hwirq, irq, ppi, before, after)
             print(f"ARM timer: {RATE} Hz, {cycles} cycles, hwirq={hwirq} IRQ={irq}, CPU0 jiffies +1")
+            if pid1:
+                stop(syms["rest_init"], armed=True)
+                for key in ("kernel_init", "kernel_init_freeable", "smp_prepare_cpus"):
+                    stop(syms[key])
+                limit = args()[0]
+                require(limit == (4 if mib == 1024 else 1), "unexpected CPU limit")
+                for key in ("smp_init", "do_basic_setup", "do_initcalls", "populate_rootfs",
+                            "do_populate_rootfs"):
+                    stop(syms[key])
+                ret = stop(syms["unpack_to_rootfs"])
+                require(args()[0] == syms["__initramfs_start"], "expected built-in CPIO first")
+                stop(ret)
+                ret = stop(syms["unpack_to_rootfs"])
+                require(args() == (begin, size - 20 - raw), "wrong external CPIO extent")
+                stop(ret)
+                require(args()[0] == 0, "external CPIO unpack failed")
+                for key in ("console_on_rootfs", "free_initmem", "run_init_process"):
+                    stop(syms[key])
+                require(read(args()[0], 6) == b"/init\0", "unexpected init program")
+                # The board CPU IDs start at 0xf00. QEMU virt starts at 0, so Linux
+                # falls back to one possible CPU (arch/arm/kernel/devtree.c).
+                require(word("__cpu_logical_map") == 0 and
+                        word("nr_cpu_ids") == word("__cpu_possible_mask") ==
+                        word("__cpu_present_mask") == word("__cpu_online_mask") == 1,
+                        "unexpected QEMU CPU topology")
+                print(f"QEMU CPU fallback: maxcpus={limit}, possible=present=online=1")
+                stop(syms["kernel_execve"])
+                require(read(args()[0], 6) == b"/init\0", "unexpected exec target")
+                stop(syms["load_elf_binary"])
+                stop(INIT_PC)
+                stop(syms["sys_getpid"])
+                stop(INIT_PC + 20)
+                check_pid1(bytes.fromhex(request(sock, "g").decode()))
+                print("External initramfs: /init entered ARM user mode, getpid()=1")
 
 
-def early(build, *, memory=False, full_stock=None, irq=False, timer=False):
+def early(build, *, memory=False, full_stock=None, irq=False, timer=False, pid1=False):
+    timer = timer or pid1
     irq = irq or timer
     kernel, _ = check_build(build)
     require({"CONFIG_BOOT_CONFIG_FORCE=y", "CONFIG_ARCH_ROCKCHIP=y",
@@ -252,8 +323,8 @@ def early(build, *, memory=False, full_stock=None, irq=False, timer=False):
             check_timer(full_stock)
     syms = symbols(build / "vmlinux")
     image = read_local(build / "arch/arm/boot/Image", 0x2000000)
-    # A gzip CPIO plus zero padding and synthetic XBC. No userspace is ever run.
-    blob = sd_bootconfig(archive(b"unused").ljust(1260000, b"\0"), UID)
+    # A gzip CPIO plus zero padding and synthetic XBC. Only --pid1 runs the test ELF.
+    blob = sd_bootconfig(archive(probe_init() if pid1 else b"unused").ljust(1260000, b"\0"), UID)
     with tempfile.TemporaryDirectory() as tmp:
         path = Path(tmp) / "sd.dtb"
         _, args = board_tree(build / "rk3126-midb147pce51-sd.dtb", path, UID,
@@ -282,7 +353,8 @@ def early(build, *, memory=False, full_stock=None, irq=False, timer=False):
                 # Two CPU interfaces expose a nonzero GIC target mask. CPU1 stays off.
                 memory_mib=mib + 512, cpus=2 if irq else 1, cntfrq=RATE if timer else None,
                 after_image=partial(observe, syms=syms, base=base, blob=blob, stale=stale,
-                                    mib=mib if measure and not stale else None, remap=remap, timer=timer))
+                                    mib=mib if measure and not stale else None, remap=remap,
+                                    timer=timer, pid1=pid1))
 
 
 if __name__ == "__main__":
@@ -294,8 +366,13 @@ if __name__ == "__main__":
     parser.add_argument("--irq", action="store_true",
                         help="compare unmapped and virt GIC on in-place layout through time_init entry")
     parser.add_argument("--timer", action="store_true", help="follow first physical timer tick on virt GIC")
+    parser.add_argument("--pid1", action="store_true", help="run a diskless ARM getpid probe after the tick")
     args = parser.parse_args()
-    early(args.build, memory=args.memory, full_stock=args.full_stock, irq=args.irq, timer=args.timer)
+    early(args.build, memory=args.memory, full_stock=args.full_stock, irq=args.irq, timer=args.timer,
+          pid1=args.pid1)
     stage = "time_init" if args.irq else "IRQ initialization"
     end = "after tick_periodic" if args.timer else f"before {stage}"
-    print(f"Stopped {end}. No physical firmware or userspace tested.")
+    if args.pid1:
+        print("Stopped in test PID 1. No physical firmware or Android userspace tested.")
+    else:
+        print(f"Stopped {end}. No physical firmware or userspace tested.")

@@ -6,7 +6,23 @@ import struct
 from pathlib import Path
 import unittest
 
-from qemu_early import check_gic, check_tick, early, page_set, regions
+from qemu_early import INIT_PC, check_gic, check_pid1, check_tick, early, page_set, regions
+
+
+class InitTest(unittest.TestCase):
+    def test_requires_user_mode_getpid_result_and_marker(self):
+        regs = [0] * 17
+        regs[0] = regs[5] = 1
+        regs[6:8] = [0x31260147, 20]
+        regs[15:] = [INIT_PC + 20, 0x10]
+        check_pid1(struct.pack("<17I", *regs))
+        for index, wrong in ((0, 0), (5, 2), (6, 0), (7, 1), (15, INIT_PC), (16, 0x13), (16, 0x30)):
+            invalid = regs.copy()
+            invalid[index] = wrong
+            with self.assertRaises(ValueError):
+                check_pid1(struct.pack("<17I", *invalid))
+        with self.assertRaises(ValueError):
+            check_pid1(b"")
 
 
 class GicTest(unittest.TestCase):
@@ -48,6 +64,13 @@ class MemblockTest(unittest.TestCase):
 
 @unittest.skipUnless(os.getenv("EARLY_QEMU_BUILD"), "requires ARM hardware build and QEMU")
 class EarlyBootTest(unittest.TestCase):
+    @unittest.skipUnless(os.getenv("STOCK_DTB"), "requires stock DTB, clang and lld")
+    def test_external_pid1(self):
+        with redirect_stdout(io.StringIO()) as output:
+            early(Path(os.environ["EARLY_QEMU_BUILD"]), pid1=True, full_stock=Path(os.environ["STOCK_DTB"]))
+        self.assertIn("maxcpus=4, possible=present=online=1", output.getvalue())
+        self.assertIn("/init entered ARM user mode, getpid()=1", output.getvalue())
+
     def test_timer(self):
         with redirect_stdout(io.StringIO()) as output:
             early(Path(os.environ["EARLY_QEMU_BUILD"]), timer=True)
