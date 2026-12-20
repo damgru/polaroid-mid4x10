@@ -1,0 +1,132 @@
+"""Synthetic ARM Android 17 threadtime/usec/uid evidence for the isolated guest."""
+from pathlib import Path
+import subprocess
+import sys
+import tempfile
+import unittest
+
+from check_wifi_guest import assess
+from test_wifi import CONSOLE, LOG, STAMP
+
+
+AP = b"init: ... started service 'mid4x10-vm-ap' has pid 905\n"
+LEASE = b"init: ... started service 'mid4x10-vm-lease' has pid 906\n"
+JOIN = b"init: ... started service 'mid4x10-vm-join' has pid 907\n"
+END = b"init: Service 'mid4x10-vm-join' (pid 907) exited with status 0 oneshot service took 120s\n"
+BOOT = CONSOLE + AP + JOIN + LEASE + END
+AMS = STAMP + b"1000 680 765 I "
+START = (AMS + b"am_proc_start: [0,1278,1073,com.android.networkstack.process,bound-service,"
+         b"{com.android.networkstack/com.android.server.NetworkStackService}]\n")
+BOUND = AMS + b"am_proc_bound: [0,1278,com.android.networkstack.process]\n"
+BSS = STAMP + b"wifi 904 904 D wpa_supplicant: wlan0: BSS: Add new id 0 BSSID example SSID 'midlab' freq 2412\n"
+WPA = STAMP + b"wifi 904 904 I wpa_supplicant: wlan0: CTRL-EVENT-"
+LINK = WPA + b"CONNECTED - Connection to example completed [id=0 id_str=%5C%22midlab%5C%22NONE%22]\n"
+THREAD = STAMP + b"1073 1278 1682 D "
+DHCP = THREAD + b"DhcpClient: "
+IP = THREAD + b"IpClient/wlan0: "
+PARAMS = b"android.net.DhcpResults@abc DHCP server /192.0.2.1 Vendor info null lease 3600 seconds Servername null\n"
+DISCOVER = DHCP + b"Broadcasting DHCPDISCOVER\n"
+OFFER = DHCP + b"Got pending lease: " + PARAMS
+REQUEST = DHCP + b"Broadcasting DHCPREQUEST ciaddr=0.0.0.0 request=192.0.2.2 serverid=192.0.2.1\n"
+ACK = DHCP + b"Confirmed lease: " + PARAMS
+ADDR = IP + b"addressUpdated: 192.0.2.2/24 on ifindex 3 flags 0x00000080 scope 0\n"
+CLIENT = STAMP + b"1000 680 963 D WifiClientModeImpl[992157:wlan0]: "
+LINK_IP = CLIENT + b"link address 192.0.2.2/24\n"
+STATE = CLIENT + b"Enter ConnectedState mScreenOn=true\n"
+RESULT = DISCOVER + OFFER + REQUEST + ACK + LINK_IP + ADDR + STATE
+GOOD = LOG + START + BOUND + BSS + LINK + RESULT
+
+
+class GuestTests(unittest.TestCase):
+    def setUp(self):
+        temp = tempfile.TemporaryDirectory()
+        self.addCleanup(temp.cleanup)
+        self.root = Path(temp.name)
+        for name, value in (("request", "0"), ("state", "associated"), ("ipv4", "assigned")):
+            (self.root / name).write_text(value + "\n")
+
+    def valid(self, log=GOOD, console=BOOT):
+        return all(assess(console, log, self.root).values())
+
+    def test_complete_ordered(self):
+        self.assertTrue(self.valid())
+        self.assertTrue(self.valid(GOOD.replace(DISCOVER, DISCOVER * 2).replace(REQUEST, REQUEST * 2),
+                                   CONSOLE + AP + LEASE + JOIN + END))
+        self.assertTrue(self.valid(GOOD.replace(b"\n", b"\r\n"), BOOT.replace(b"\n", b"\r\n")))
+
+    def test_missing_and_reordered(self):
+        for row in GOOD.splitlines(True):
+            with self.subTest(row=row):
+                self.assertFalse(self.valid(GOOD.replace(row, b"")))
+        for first, second in ((START, BOUND), (LINK, DISCOVER), (DISCOVER, OFFER), (OFFER, REQUEST),
+                              (REQUEST, ACK), (ACK, LINK_IP)):
+            self.assertFalse(self.valid(GOOD.replace(first + second, second + first)))
+        for tail in (DISCOVER, OFFER, REQUEST):
+            self.assertFalse(self.valid(GOOD[:GOOD.index(tail) + len(tail)]))
+
+    def test_wrong_identity_or_lease(self):
+        for row, before, after in (
+            (START, b"680", b"689"), (BOUND, b"1278", b"1279"), (LINK, b"midlab", b"midlab2"),
+            (BSS, b"example", b"other"), (BSS, b"2412", b"2462"),
+            (LINK, b"904", b"903"), (LINK, b"wlan0", b"wlan1"), (OFFER, b"1073", b"1000"),
+            (REQUEST, b".2.2 ", b".2.20 "), (ACK, b"1278", b"1279"), (ACK, b"1682", b"1683"),
+            (ACK, b".2.1 ", b".2.11 "), (ACK, b"3600", b"36000"), (ACK, b"Confirmed", b"Got pending"),
+            (ADDR, b".2.2/", b".2.20/"), (ADDR, b"/24", b"/16"), (ADDR, b"wlan0", b"wlan1"),
+            (ADDR, b"1682", b"1683"), (STATE, b"992157", b"992158"),
+            (STATE, b"963", b"966"), (LINK_IP, b"wlan0", b"wlan1"),
+            (LINK_IP, b".2.2/", b".2.21/")):
+            with self.subTest(before=before):
+                self.assertFalse(self.valid(GOOD.replace(row, row.replace(before, after))))
+
+    def test_stale(self):
+        for bad in (START, LINK, CLIENT + b"Enter DisconnectedState screenOn=true\n",
+                     WPA + b"DISCONNECTED reason=3\n", DHCP + b"doQuit\n",
+                    DHCP + b"Lease expired!\n", ADDR.replace(b"Updated", b"Removed"),
+                    IP + b"interfaceLinkStateChanged: ifindex 3 down\n",
+                    AMS + b"am_proc_died: [0,1278,com.android.networkstack.process,0]\n"):
+            with self.subTest(bad=bad):
+                self.assertFalse(self.valid(GOOD + bad))
+
+    def test_second_attempt(self):
+        failed = LINK + DHCP + b"doQuit\n" + WPA + b"DISCONNECTED reason=3\n"
+        self.assertTrue(self.valid(GOOD.replace(LINK, failed + LINK)))
+        self.assertFalse(self.valid(GOOD + failed + LINK + STATE))
+        self.assertTrue(self.valid(GOOD.replace(b"mScreenOn=true", b"mScreenOn=false")))
+
+    def test_init(self):
+        for row in (AP, LEASE, JOIN, END):
+            self.assertFalse(self.valid(console=BOOT.replace(row, b"")))
+            self.assertFalse(self.valid(console=BOOT + row))
+        for bad in (END + BOOT.removesuffix(END), BOOT.replace(b"pid 907", b"pid 905"), BOOT.replace(b"status 0", b"status 15"),
+                    BOOT + b"init: Service 'mid4x10-vm-lease' (pid 906) exited with status 3",
+                    BOOT + b"init: Sending SIGKILL to service 'mid4x10-vm-ap' (pid 905)"):
+            self.assertFalse(self.valid(console=bad))
+
+    def test_marker(self):
+        for name in ("request", "state", "ipv4"):
+            path = self.root / name
+            ok = path.read_bytes()
+            path.unlink()
+            self.assertFalse(self.valid())
+            path.write_bytes(ok + b"extra")
+            self.assertFalse(self.valid())
+            path.write_bytes(ok)
+
+    def test_symlink_marker(self):
+        path = self.root / "ipv4"
+        other = self.root / "other"
+        path.rename(other)
+        path.symlink_to(other)
+        self.assertFalse(self.valid())
+
+    def test_cli(self):
+        console, rotated, empty, log = [self.root / n for n in ("console", "old", "empty", "latest")]
+        console.write_bytes(BOOT)
+        rotated.write_bytes(LOG + START + BOUND + BSS + LINK)
+        empty.write_bytes(b"")
+        log.write_bytes(b"private-sentinel\n" + RESULT)
+        script = Path(__file__).with_name("check_wifi_guest.py")
+        for files, code in (((empty, rotated, log), 0), ((log, rotated), 2), ((log,), 2)):
+            result = subprocess.run([sys.executable, "-B", script, console, self.root, *files], capture_output=True)
+            self.assertEqual(result.returncode, code)
+            self.assertNotIn(b"private-sentinel", result.stdout + result.stderr)

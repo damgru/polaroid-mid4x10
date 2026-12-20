@@ -1,0 +1,158 @@
+"""One private hwsim VM console, copied mid4x10-vm-join folder and uid logcat oldest first.
+
+Require the latest open midlab association, Android DHCP exchange and address
+assignment. Nothing here proves Internet access, physical Wi-Fi or later uptime.
+"""
+import argparse
+from pathlib import Path
+import re
+
+from check_stock import read_local
+from check_wifi import STAMP, SUPPLICANT, analyze, association
+
+
+STACK = rb"com\.android\.networkstack\.process"
+SERVICE = rb"\{com\.android\.networkstack/com\.android\.server\.NetworkStackService\}"
+LEASE = rb"[^\r\n]* DHCP server /?192\.0\.2\.1 Vendor info null lease 3600 seconds\b"
+REQUEST = rb"Broadcasting DHCPREQUEST ciaddr=0\.0\.0\.0 request=192\.0\.2\.2 serverid=192\.0\.2\.1"
+ADDRESS = rb"192\.0\.2\.2/24 on ifindex [1-9]\d* flags 0x[0-9A-Fa-f]+ scope 0"
+
+
+def fixture(console):
+    names = (b"wpa_supplicant", b"mid4x10-vm-ap", b"mid4x10-vm-lease", b"mid4x10-vm-join")
+    offsets, pids = [], []
+    for name in names:
+        starts = list(re.finditer(rb"init: \.\.\. started service '" + name + rb"' has pid ([1-9]\d*)\b", console))
+        offsets.append(starts[0].start() if len(starts) == 1 else -1)
+        pids.append(starts[0][1] if len(starts) == 1 else b"")
+    sta, ap, lease, join = offsets
+    result = {"ap_started": 0 <= sta < ap, "lease_started": 0 <= ap < lease,
+              "join_started": 0 <= ap < join, "distinct_services": len(set(pids)) == 4 and all(pids)}
+    for key in ("ap", "lease"):
+        service = b"'mid4x10-vm-" + key.encode() + b"'"
+        result[key + "_running"] = result[key + "_started"] and not re.search(
+            rb"init: (?:Service |Sending SIG\w+ to service )" + service + rb" \(pid ", console)
+    exits = re.findall(rb"init: Service 'mid4x10-vm-join' \(pid (\d+)\) ([^\r\n]*)", console)
+    result["join_success"] = (len(exits) == 1 and exits[0][0] == pids[-1]
+                              and console.index(b"init: Service 'mid4x10-vm-join' (pid ") > max(join, lease)
+                              and exits[0][1].startswith(b"exited with status 0 oneshot "))
+    return result
+
+
+def exchange(console, log):
+    """Tie all DHCP stages to one NetworkStack thread following the last association."""
+    checks = dict.fromkeys(("stack_bound", "ap_seen", "midlab_link", "discover", "offer", "request", "ack",
+                            "wlan0_address", "lease_retained", "framework_ip", "connected_state"), False)
+    servers = re.findall(STAMP + rb"(?:root|0) +\d+ +\d+ I Zygote +: System server process "
+                         rb"([1-9]\d*) has been created\b", log, re.M)
+    if len(servers) != 1:
+        return checks
+    system = STAMP + rb"1000 +" + servers[0] + rb" +\d+ I "
+    starts = list(re.finditer(system + rb"am_proc_start: \[0,([1-9]\d*),1073," + STACK
+                              + rb",bound-service," + SERVICE + rb"\]\r?$", log, re.M))
+    if len(starts) != 1:
+        return checks
+    pid = starts[0][1]
+    bound = re.compile(system + rb"am_proc_bound: \[0," + pid + b"," + STACK + rb"\]\r?$", re.M)
+    match = bound.search(log, starts[0].end())
+    if not match or re.search(system + rb"am_(?:proc_died|crash|anr): \[(?:0,\d+|\d+,0),"
+                              + STACK + rb"[,\]]", log, re.M):
+        return checks
+    checks["stack_bound"] = True
+    stations = SUPPLICANT.findall(console)
+    if len(stations) != 1:
+        return checks
+    wpa = STAMP + rb"(?:wifi|1010) +" + stations[0] + rb" +\d+ "
+    discoveries = list(re.finditer(wpa + rb"D wpa_supplicant: wlan0: BSS: Add new id \d+ "
+                                    rb"BSSID (\S+) SSID 'midlab' freq 2412\b", log, re.M))
+    checks["ap_seen"] = bool(discoveries)
+    if not association(console, log):
+        return checks
+    links = list(re.finditer(wpa + rb"I wpa_supplicant: wlan0: CTRL-EVENT-CONNECTED ([^\r\n]*)", log, re.M))
+    if not links or links[-1].start() < match.end():
+        return checks
+    peer = re.match(rb"- Connection to (\S+) completed \[id=\d+ id_str=[^ ]*%5C%22midlab%5C%22NONE%22", links[-1][1])
+    if not peer or not any(m[1] == peer[1] and m.end() < links[-1].start() for m in discoveries):
+        return checks
+    checks["midlab_link"] = True
+    net = STAMP + rb"1073 +" + pid + rb" +([1-9]\d*) D (DhcpClient|IpClient/wlan0) *: ([^\r\n]*)"
+    stage, thread = 0, None
+    for row in re.compile(net, re.M).finditer(log, links[-1].end()):
+        tid, tag, msg = row.groups()
+        if tag == b"IpClient/wlan0":
+            if re.fullmatch(rb"interfaceLinkStateChanged: ifindex \d+ down", msg):
+                return checks
+            if msg.startswith(b"addressRemoved: 192.0.2.2/"):
+                return checks
+            if stage == 4 and tid == thread and re.fullmatch(b"addressUpdated: " + ADDRESS, msg):
+                checks["wlan0_address"] = True
+            continue
+        if msg == b"Broadcasting DHCPDISCOVER":
+            if stage > 1:
+                return checks
+            thread, stage = tid, 1
+            checks["discover"] = True
+        elif tid != thread:
+            continue
+        elif stage == 1 and re.match(b"Got pending lease: " + LEASE, msg):
+            stage = 2
+            checks["offer"] = True
+        elif stage == 2 and re.fullmatch(REQUEST, msg):
+            stage = 3
+            checks["request"] = True
+        elif stage == 3 and re.match(b"Confirmed lease: " + LEASE, msg):
+            stage = 4
+            checks["ack"] = True
+            ack_end = row.end()
+        elif msg.startswith((b"doQuit", b"onQuitting", b"Lease expired!", b"IP address conflict",
+                             b"DHCP Packet Handler stopped", b"Confirmed lease:", b"Broadcasting DHCPDECLINE")):
+            return checks
+    if not checks["wlan0_address"]:
+        return checks
+    checks["lease_retained"] = True
+    client = (STAMP + rb"1000 +" + servers[0] + rb" +(\d+) D WifiClientModeImpl\[(\d+):wlan0\]: +([^\r\n]*)")
+    manager = None
+    for row in re.compile(client, re.M).finditer(log, ack_end):
+        tid, instance, msg = row.groups()
+        if msg == b"link address 192.0.2.2/24":
+            checks["framework_ip"] = True
+            manager = tid, instance
+            checks["connected_state"] = False
+        elif msg.startswith((b"Enter DisconnectedState", b"Enter DisconnectingState", b"link address ")):
+            return dict(checks, connected_state=False)
+        elif re.fullmatch(rb"Enter ConnectedState mScreenOn=(?:true|false)", msg):
+            checks["connected_state"] = manager == (tid, instance)
+    return checks
+
+
+def marker(folder, name, value):
+    path = folder / name
+    return (not folder.is_symlink() and not path.is_symlink() and path.is_file() and path.stat().st_size == len(value) + 1
+            and read_local(path, 64) == value + b"\n")
+
+
+def assess(console, log, folder):
+    checks = analyze(console, log)
+    checks.update(fixture(console))
+    checks.update(exchange(console, log))
+    for key, name, value in (("shell_request", "request", b"0"), ("shell_link", "state", b"associated"),
+                             ("shell_address", "ipv4", b"assigned")):
+        checks[key] = marker(folder, name, value)
+    return checks
+
+
+if __name__ == "__main__":
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("console", type=Path)
+    parser.add_argument("join_dir", type=Path)
+    parser.add_argument("logcat", nargs="+", type=Path)
+    args = parser.parse_args()
+    try:
+        console = read_local(args.console, 64 << 20)
+        traces = [read_local(p, 8 << 20) for p in args.logcat if not p.is_file() or p.stat().st_size]
+        checks = assess(console, b"\n".join(traces), args.join_dir)
+    except (ValueError, OSError):
+        parser.error("Cannot read private input")
+    print("Confirmed:", ", ".join(key for key in checks if checks[key]) or "-")
+    print("Missing or failed:", ", ".join(key for key in checks if not checks[key]) or "-")
+    raise SystemExit(0 if all(checks.values()) else 2)

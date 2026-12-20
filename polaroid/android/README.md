@@ -1522,6 +1522,38 @@ before link-up. Run the association check again at the end of each
 observation and require a separate DHCP acknowledgement and assigned
 address before reporting an Android IP connection.
 
+After retrying ENETDOWN during AP startup, two disposable VMs entered
+ConnectedState on their second association. In the first attempt the
+DHCP client had already requested shutdown before ClientModeImpl
+started its pre-DHCP work. In the successful exchange Android requested
+192.0.2.2 from 192.0.2.1, confirmed a 3600 s lease and installed
+192.0.2.2/24 on wlan0. Both later Wi-Fi status samples showed that IP.
+In one run the shell observer had timed out before the lease arrived.
+Only the other passed the combined check. It used a 2412 MHz station
+frequency list and had an earlier SystemUI restart. Do not infer a
+clean boot or a causal role for the channel restriction.
+
+The following checker consumes private evidence from the isolated
+two-radio test. The standard image alone does not include this AP.
+Use a fresh guest with the synthetic open midlab AP on wlan1,
+a single-address test responder and the Android AIDL station on wlan0.
+The fixture has no external network, DNS or default gateway service.
+Use a console and logcat segments from the same observation. JOIN is a
+private copy of /data/local/tmp/mid4x10-vm-join from that guest.
+Do not publish the logs or copy this setup to the tablet.
+
+```sh
+python3 -B polaroid/check_wifi_guest.py "$CONSOLE" "$JOIN" "$OLDER_LOGCAT" "$LATEST_LOGCAT"
+```
+
+The check requires service lifetimes, BSS discovery and a current
+association, a DHCP exchange on one NetworkStack thread, IpClient
+address assignment and WifiClientModeImpl connection state. The guest
+observer must also have exited successfully with request=0,
+state=associated and ipv4=assigned from cmd wifi status. A stale
+association or timed-out observer fails. The check prints only the
+names of conditions. It does not test Internet connectivity or WPA2.
+
 The SD tree keeps the physical radio off. Verify power sequencing, SDIO
 enumeration, legal firmware and regulatory data first. Then confirm wlan0,
 AIDL startup and scanning with SELinux enforcing. Test WPA2 association,
