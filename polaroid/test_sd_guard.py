@@ -8,7 +8,7 @@ import tempfile
 import unittest
 
 from ram.system_disk import first_stage
-from sd_guard import ACCEPT, REJECT, SOURCE, build, verify
+from sd_guard import ACCEPT, PROBE, REJECT, SOURCE, build, verify
 
 
 UID = "12345678-9abc-4def-8123-456789abcdef"
@@ -41,6 +41,40 @@ class GuardTest(unittest.TestCase):
             for config in (HW, BOOT, BOOT + HW + HW, HW + BOOT[:-1], HW + BOOT.replace(b"1234", b"1235")):
                 self.assertFalse(check(config=config))
 
+            library = ctypes.CDLL(str(lib))
+            medium = library.sd_guard_type
+            medium.argtypes = [ctypes.c_char_p, ctypes.c_ulong]
+            for value in (b"SD\n", b"MMC\n", b"SDIO\n", b"SDcombo\n", b"SD", b"SD\n\0", b""):
+                self.assertEqual(bool(medium(value, len(value))), value == b"SD\n")
+
+            partition = library.sd_guard_partition
+            partition.argtypes = [ctypes.c_ulong, ctypes.c_char_p, ctypes.c_ulong]
+            boot = b"PARTNAME=boot\nPARTUUID=" + UID.encode() + b"\n"
+            entries = [boot, b"PARTNAME=system\n", b"PARTNAME=mid4x10-data\n", b"PARTNAME=mid4x10-meta\n"]
+            for number, entry in enumerate(entries, 1):
+                event = b"MAJOR=179\n" + entry
+                for index in range(6):
+                    self.assertEqual(bool(partition(index, event, len(event))), number == index)
+            for bad in (boot[:-1], boot * 2, boot.replace(b"1234", b"1235"), boot + b"PARTNAME=system\n",
+                        boot + b"PARTUUID=other\n", boot.replace(b"PARTUUID", b"OTHERPARTUUID"),
+                        boot + b"x=\0\n", boot + b"x" * 4096 + b"\n", b"PARTNAME=boot\n", b""):
+                self.assertFalse(partition(1, bad, len(bad)))
+
+    def test_live_evidence(self):
+        start = b"Kernel command line: " + CMD
+        seen = b"mmcblk0: p1 p2 p3 p4\n" + PROBE + b"\n"
+        passed = start + seen + ACCEPT + b"\ninit: Switching root\n"
+        refused = start + seen + REJECT
+        verify(passed, accepted=True, live=True)
+        verify(refused, accepted=False, wrong_card=True)
+        for log in (passed.replace(PROBE, b""), passed.replace(b" p4", b""), passed + PROBE):
+            with self.assertRaises(ValueError):
+                verify(log, accepted=True, live=True)
+        with self.assertRaises(ValueError):
+            verify(refused, accepted=False, wrong_uuid=True, live=True)
+        with self.assertRaises(ValueError):
+            verify(refused + b"EXT4-fs (mmcblk0p2)", accepted=False, wrong_card=True)
+
     def test_ramdisk(self):
         for uid in (UID.upper(), "00000000-0000-0000-0000-000000000000", "invalid"):
             with self.assertRaises(ValueError):
@@ -69,9 +103,13 @@ class GuardTest(unittest.TestCase):
             with self.assertRaises(ValueError):
                 verify(log, accepted=False)
 
-    @unittest.skipUnless(os.getenv("SD_GUARD_LOGS"), "needs the private two-boot guard run")
+    @unittest.skipUnless(os.getenv("SD_GUARD_LOGS"), "needs private SD guard logs")
     def test_guest(self):
         logs = Path(os.environ["SD_GUARD_LOGS"])
-        verify((logs / "wrong-medium.log").read_bytes(), accepted=False)
-        verify((logs / "wrong-uuid.log").read_bytes(), accepted=False, wrong_uuid=True)
-        verify((logs / "normal.log").read_bytes(), accepted=True)
+        normal = (logs / "normal.log").read_bytes()
+        live = PROBE in normal or (logs / "wrong-card.log").exists()
+        verify((logs / "wrong-medium.log").read_bytes(), accepted=False, live=live)
+        verify((logs / "wrong-uuid.log").read_bytes(), accepted=False, wrong_uuid=True, live=live)
+        if live:
+            verify((logs / "wrong-card.log").read_bytes(), accepted=False, wrong_card=True)
+        verify(normal, accepted=True, live=live)

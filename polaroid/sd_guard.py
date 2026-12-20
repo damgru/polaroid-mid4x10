@@ -8,6 +8,7 @@ from check_stock import require
 from ram import secure_guest
 
 SOURCE = Path(__file__).parent / "ram/sd_guard.c"
+PROBE = b"MID4X10: checking live SD partitions"
 ACCEPT = b"MID4X10: SD guard accepted"
 REJECT = b"MID4X10: SD guard rejected"
 
@@ -25,8 +26,8 @@ def build(uid):
         return binary.read_bytes()
 
 
-def verify(log, *, accepted, wrong_uuid=False):
-    medium = b"sd" if accepted or wrong_uuid else b"emmc"
+def verify(log, *, accepted, wrong_uuid=False, wrong_card=False, live=False):
+    medium = b"sd" if accepted or wrong_uuid or wrong_card else b"emmc"
     commands = [line.split(b"Kernel command line: ", 1)[1] for line in log.splitlines()
                 if b"Kernel command line: " in line]
     require(len(commands) == 1 and [arg for arg in commands[0].split()
@@ -35,6 +36,12 @@ def verify(log, *, accepted, wrong_uuid=False):
     marker, wrong = (ACCEPT, REJECT) if accepted else (REJECT, ACCEPT)
     require(log.count(marker) == 1 and wrong not in log and log.index(commands[0]) < log.index(marker),
             "unexpected SD guard result")
+    if live or wrong_card:
+        if accepted or wrong_card:
+            require(log.count(PROBE) == 1 and log.index(commands[0]) < log.index(PROBE) < log.index(marker)
+                    and b"mmcblk0: p1 p2 p3 p4" in log[:log.index(marker)], "missing live SD evidence")
+        else:
+            require(PROBE not in log, "invalid boot inputs reached SD probe")
     before = log.partition(marker)[0] if accepted else log
     require(not any(item in before for item in (b"init: init first stage", b"EXT4-fs (mmcblk",
                                                b"init: Loaded kernel module", b"init: Switching root")),
@@ -46,26 +53,39 @@ def verify(log, *, accepted, wrong_uuid=False):
 def check_rejection(tmp, work, build_dir, card, path, blob):
     from sd_boot import mismatched_card
 
-    # Change one input per negative control. Keep the same card and use
-    # QEMU's disposable disk overlay in all three boots.
+    # Change one input per negative control. QEMU uses disposable overlays.
     original = subprocess.check_output(["fdtget", "-ts", path, "/chosen", "bootargs"], text=True).strip()
     require(original.split().count("storagemedia=sd") == 1, "expected SD arguments")
-    swapped, _ = mismatched_card(blob)
+    swapped, uid = mismatched_card(blob)
     require(len(swapped) == len(blob), "changed initramfs bounds")
-    for wrong_uuid in (False, True):
-        negative = tmp / ("wrong-uuid" if wrong_uuid else "wrong-medium")
+    for case in ("wrong-medium", "wrong-uuid", "wrong-card"):
+        wrong_uuid = case == "wrong-uuid"
+        negative = tmp / case
         negative.mkdir()
         tree = negative / "negative.dtb"
         tree.write_bytes(path.read_bytes())
         args = original
-        if not wrong_uuid:
+        disk = card
+        if case == "wrong-card":
+            # Keep the loader, XBC and initramfs identical. Only the private
+            # copy of the GPT gets a different boot partition UUID.
+            require(card.is_file() and not card.is_symlink(), "expected a regular SD image")
+            disk = negative / "changed.raw"
+            subprocess.run(["cp", "--reflink=auto", "--sparse=always", card, disk], check=True)
+            changed = UUID(int=UUID(uid).int ^ 1)
+            subprocess.run(["sfdisk", "--no-reread", "--no-tell-kernel", "--part-uuid", disk, "1",
+                            str(changed)], check=True, stdout=subprocess.DEVNULL)
+            for image, expected in ((card, UUID(uid)), (disk, changed)):
+                value = subprocess.check_output(["sfdisk", "--part-uuid", image, "1"], text=True)
+                require(UUID(value.strip()) == expected, "wrong boot UUID after GPT edit")
+        if case == "wrong-medium":
             args = original.replace("storagemedia=sd", "storagemedia=emmc")
             subprocess.run(["fdtput", "-ts", tree, "/chosen", "bootargs", args], check=True)
         ram = negative / "ram.gz"
         ram.write_bytes(swapped if wrong_uuid else blob)
         log, _ = secure_guest.boot(negative, work, build_dir / "arch/arm/boot/zImage", ram, args,
-                                   card=card, timeout=60, rng=True, split_monitor=True,
+                                   card=disk, timeout=60, rng=True, split_monitor=True,
                                    relocated_tree=tree.read_bytes(),
                                    stop=lambda data: REJECT in data or ACCEPT in data or b"Kernel panic" in data)
-        verify(log, accepted=False, wrong_uuid=wrong_uuid)
-    print("PASS SD guard rejected an eMMC handoff and a one-bit boot UUID mismatch separately")
+        verify(log, accepted=False, wrong_uuid=wrong_uuid, wrong_card=case == "wrong-card", live=True)
+    print("PASS SD guard rejected eMMC, changed bootconfig and changed GPT separately")

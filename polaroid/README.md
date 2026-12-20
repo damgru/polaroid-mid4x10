@@ -1750,21 +1750,40 @@ ARM program at /init only in this test ramdisk and preserves the AOSP
 binary as /init.android. The expected boot partition UUID is compiled
 into the program after GPT creation. It mounts proc read-only, checks
 the kernel arguments and the two fields in /proc/bootconfig, unmounts
-proc and passes control to Android with the original arguments and
-environment. The ordinary ramdisk is unchanged.
+proc and mounts sysfs read-only. This profile expects the only storage
+card at mmcblk0. The guard allows 100 retries at 100 ms intervals for
+Linux to discover the SD card. It checks the kernel card type (SD),
+the four partition names in order (boot, system, mid4x10-data,
+mid4x10-meta) and the actual boot PARTUUID from the partition uevent.
+It unmounts sysfs before passing control to Android with the original
+arguments and environment. The ordinary ramdisk is unchanged.
 
 The guard accepts exactly one `storagemedia=sd` and requires the
 mid4x10 hardware name and the matching nonzero UUID in XBC. On rejection
 it waits without opening block devices, starting Android or requesting
-a restart. The harness first tests two separate disposable guests with
-the same virtual card. One changes only the reported medium to eMMC.
-The other changes one UUID bit and updates the XBC checksum. Both
-stopped before Android first stage or an ext4 mount. The third uses
-the unmodified slot. To check saved traces set `SD_GUARD_LOGS` to a
-directory with wrong-medium.log, wrong-uuid.log and normal.log and run
-`python3 -B -m unittest discover -s polaroid -p test_sd_guard.py`.
+a restart. The harness tested three separate failures in QEMU.
 
-This checks agreement between boot inputs. It cannot identify which
+- The loader reported eMMC.
+- A bootconfig UUID bit changed with a valid XBC checksum.
+- The boot partition UUID changed by one bit on a private copy of
+  the GPT disk image. The loader arguments, ramdisk and XBC remained
+  identical. The harness read both UUIDs back with sfdisk.
+
+Only the third rejection reached the sysfs check. All three stopped
+before Android first stage or an ext4 mount. With the original card
+Android mounted system read-only and switched root. To check saved
+traces set `SD_GUARD_LOGS` to a directory with wrong-medium.log,
+wrong-uuid.log, wrong-card.log and normal.log and run
+`python3 -B -m unittest discover -s polaroid -p test_sd_guard.py`.
+Older logs without the live probe marker cover only the first two
+negative controls.
+
+A read-only check on the running stock tablet returned MMC for
+/sys/block/mmcblk0/device/type. The host build of the same type check
+rejected that value and accepted SD. This is a parser test using a
+physical observation. The guard has not run on the tablet.
+
+This checks the card Linux reports. It cannot identify which
 medium the BootROM used, authenticate the loader, prevent earlier
 firmware writes or replace the SD-only device tree and Android's own
 boot partition lookup. A physical rejection could leave a blank screen.

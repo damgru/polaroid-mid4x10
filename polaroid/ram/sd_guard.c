@@ -85,6 +85,46 @@ int sd_guard_accept(const char *cmdline, word cmd_len, const char *bootconfig, w
     return medium == 1;
 }
 
+// Linux emits one key=value per line. Reject ambiguous or truncated fields.
+static int field(const char *buf, word size, const char *key, const char *expected)
+{
+    int found = 0;
+    for (word i = 0; i < size;) {
+        word start = i;
+        while (i < size && buf[i] != '\n') {
+            if (!buf[i])
+                return 0;
+            ++i;
+        }
+        if (i == size)
+            return 0;
+        word end = start;
+        while (end < i && buf[end] != '=')
+            ++end;
+        if (equal(buf + start, end - start, key)) {
+            if (found++ || !equal(buf + start, i - start, expected))
+                return 0;
+        }
+        ++i;
+    }
+    return found == 1;
+}
+
+int sd_guard_partition(word part, const char *buf, word size)
+{
+    static const char *const names[] = {
+        "PARTNAME=boot", "PARTNAME=system", "PARTNAME=mid4x10-data", "PARTNAME=mid4x10-meta"
+    };
+    return part >= 1 && part <= 4 && buf && size && size <= LIMIT &&
+           field(buf, size, "PARTNAME", names[part - 1]) &&
+           (part != 1 || field(buf, size, "PARTUUID", "PARTUUID=" SD_BOOT_UUID));
+}
+
+int sd_guard_type(const char *buf, word size)
+{
+    return buf && size == 3 && equal(buf, size, "SD\n");
+}
+
 #ifndef SD_GUARD_HOST
 static long syscall5(word nr, word a, word b, word c, word d, word e)
 {
@@ -100,7 +140,7 @@ static long syscall5(word nr, word a, word b, word c, word d, word e)
     return (long)r0;
 }
 
-static word read_proc(const char *path, char *buf)
+static word read_file(const char *path, char *buf)
 {
     long fd = syscall5(5, (word)path, 0, 0, 0, 0);
     if (fd < 0)
@@ -119,6 +159,35 @@ static word read_proc(const char *path, char *buf)
     return syscall5(6, fd, 0, 0, 0, 0) == 0 && used <= LIMIT ? used : 0;
 }
 
+static int card_matches(char *buf)
+{
+    static char path[] = "/sys/block/mmcblk0/mmcblk0p1/uevent";
+    if (!sd_guard_type(buf, read_file("/sys/block/mmcblk0/device/type", buf)))
+        return 0;
+    for (word part = 1; part <= 4; ++part) {
+        path[sizeof(path) - sizeof("/uevent") - 1] = '0' + part;
+        if (!sd_guard_partition(part, buf, read_file(path, buf)))
+            return 0;
+    }
+    return 1;
+}
+
+static int live_sd(char *buf)
+{
+    if (syscall5(21, (word)"sysfs", (word)"/sys", (word)"sysfs", 15, 0))
+        return 0;
+    // Allow asynchronous SD enumeration for up to ten seconds.
+    const word delay[] = {0, 100000000};
+    int valid = 0;
+    for (word attempt = 0; attempt <= 100; ++attempt) {
+        if ((valid = card_matches(buf)) || attempt == 100)
+            break;
+        if (syscall5(162, (word)delay, 0, 0, 0, 0))
+            break;
+    }
+    return syscall5(52, (word)"/sys", 0, 0, 0, 0) == 0 && valid;
+}
+
 static void say(const char *s, word n)
 {
     while (n) {
@@ -133,6 +202,7 @@ static void say(const char *s, word n)
 __attribute__((used, noreturn)) static void guard_main(word *stack)
 {
     static char cmdline[LIMIT + 1], bootconfig[LIMIT + 1];
+    static const char probe[] = "MID4X10: checking live SD partitions\n";
     static const char accepted[] = "MID4X10: SD guard accepted\n";
     static const char rejected[] = "MID4X10: SD guard rejected\n";
     if (syscall5(20, 0, 0, 0, 0, 0) != 1)
@@ -140,10 +210,13 @@ __attribute__((used, noreturn)) static void guard_main(word *stack)
 
     // MS_RDONLY | MS_NOSUID | MS_NODEV | MS_NOEXEC. No mounts survive exec.
     if (*stack && syscall5(21, (word)"proc", (word)"/proc", (word)"proc", 15, 0) == 0) {
-        word cmd_len = read_proc("/proc/cmdline", cmdline);
-        word xbc_len = read_proc("/proc/bootconfig", bootconfig);
+        word cmd_len = read_file("/proc/cmdline", cmdline);
+        word xbc_len = read_file("/proc/bootconfig", bootconfig);
         int valid = sd_guard_accept(cmdline, cmd_len, bootconfig, xbc_len);
         if (syscall5(52, (word)"/proc", 0, 0, 0, 0) == 0 && valid) {
+            say(probe, sizeof(probe) - 1);
+            if (!live_sd(cmdline))
+                goto reject;
             word *argv = stack + 1;
             word *envp = argv + *stack + 1;
             argv[0] = (word)"/init";
@@ -151,6 +224,7 @@ __attribute__((used, noreturn)) static void guard_main(word *stack)
             syscall5(11, (word)"/init.android", (word)argv, (word)envp, 0, 0);
         }
     }
+reject:
     say(rejected, sizeof(rejected) - 1);
     for (;;)
         syscall5(29, 0, 0, 0, 0, 0); // pause, never exit PID 1 or request reboot

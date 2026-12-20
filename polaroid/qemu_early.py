@@ -1037,7 +1037,7 @@ def early(build, *, memory=False, full_stock=None, irq=False, timer=False, pid1=
                     monitor_slot.check_usb(normal)
                     print("PASS single Android ADB bind and high-speed USB enumeration on dummy_hcd")
                 if qemu_sd_guard:
-                    sd_guard.verify(normal, accepted=True)
+                    sd_guard.verify(normal, accepted=True, live=True)
                     print("PASS SD guard handed off to Android init with matching boot UUID")
                 if qemu_h5_client or qemu_monitor_framework:
                     check_vm_display(normal)

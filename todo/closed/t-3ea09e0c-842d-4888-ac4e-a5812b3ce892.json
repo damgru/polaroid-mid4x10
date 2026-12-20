@@ -1,0 +1,19 @@
+{
+  "tadu": 2,
+  "id": "t-3ea09e0c-842d-4888-ac4e-a5812b3ce892",
+  "title": "Require a live SD device and matching GPT partition UUID in the Android first-stage guard",
+  "state": "done",
+  "category": "general",
+  "type": "task",
+  "priority": "high",
+  "created": "2026-12-20",
+  "started": "2026-12-20",
+  "assignees": [
+    "agent:codex"
+  ],
+  "closed": "2026-12-20",
+  "result": "Require a live SD device and matching GPT partition UUID in the Android first-stage guard",
+  "evidence": [
+    "QEMU ARM PID 1 rejected wrong medium, changed XBC and changed GPT before mount. Correct SD switched root with system read-only. Stock MMC type read via ADB rejected on host. Both old and new trace sets passed guard tests. No physical boot attempted."
+  ]
+}
