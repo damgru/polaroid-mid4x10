@@ -5411,6 +5411,17 @@ CPU affinity with `--vm-poll-idle` and warns about oversubscription. It
 does not change affinity. Check CPU topology and contention separately.
 This difference alone cannot establish the cause of the restart.
 
+The rebuilt product was rerun with the same arguments on two host
+logical CPUs. The guest reached ActivityManager readiness at 429442 ms,
+enabled the screen at 527267 ms and finished user 0 BOOT_COMPLETED.
+After sleep and wake the desktop and audio checks passed in the live
+harness. All three original audio processes survived through the focused
+Launcher3 and drawn status bar sample. The separate log copy missed the
+end of the window dump. The overall run failed the idle polling check.
+RCU reported stalls at 66, 217 and 842 seconds, including a missed
+timer wakeup on CPU 1. Host affinity alone does not ensure a stable
+guest. Keep the hardware boot arguments unchanged.
+
 For the delayed wake comparison, add `--vm-audio-wake`. This implies
 `--audio-continuity`, enables monotonic audio and Binder logs, and waits
 100 seconds in the guest shell after user 0 finishes BOOT_COMPLETED
