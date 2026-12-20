@@ -192,7 +192,7 @@ the sysfs model file. The guard stopped the client before any HTTP
 request. Keep the guest check, the radio count and enforcing mode.
 Do not grant shell general read access to sysfs.
 
-For the next trial, restage the VM policy sources. The VM-only
+Restage the VM policy sources before the HTTP test. The VM-only
 `vendor_mid4x10_vm_model` type labels the device tree model file.
 The new shell rule grants only open and read on this type. The AP
 and DHCP domains already have the required sysfs_type access.
@@ -213,3 +213,13 @@ The optional client preserves its exit codes and two success lines.
 On failure it can now report the operation and numeric errno or a
 fixed address selection error. The host tests simulate each network
 operation. No interface address or response body is logged.
+
+With the model label and a 300 TU AP beacon interval, Android completed
+DHCP and local echo after the user 0 broadcast. The first snapshot
+confirmed both before the HTTP evidence reached disk. The subsequent
+snapshot passed `peer_http` with the exact request and eight-byte body
+verified across both guests. The supplicant then reported a local
+disconnect, reason 4, 636 ms after the verified response. The full
+retained-lease check correctly failed. The radio backend reported no
+queue overflow. Neither the disconnect cause nor Internet connectivity
+is established by this exchange.
