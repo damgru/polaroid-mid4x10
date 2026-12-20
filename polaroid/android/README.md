@@ -3052,6 +3052,32 @@ and kernel counters. Full crash reporting and physical boot remain
 untested.
 
 
+### Prepare a writable VM system copy
+
+Before replacing any files with debugfs, start with an intact local
+AOSP VM system image. Android ext4 images may share data blocks across
+files. Deleting a file with debugfs can release blocks still in use.
+A later write then silently changes unrelated files. A clean filesystem
+check alone cannot detect those content changes.
+
+```sh
+python3 -B polaroid/prepare_vm_copy.py "$VM_BASE" "$NEW_PRIVATE_RAW"
+```
+
+This accepts raw or Android sparse input and checks ext4 read-only.
+It runs e2fsck with unshare_blocks only on a fresh temporary copy when
+needed. The raw output is published outside the checkout with mode 0600
+after a second feature check and a clean read-only e2fsck. Use a private
+directory with space for expansion. Never use a previously damaged
+working copy as the source. After staging, repeat e2fsck and compare
+every regular file with the base image or its intended replacement.
+
+Replacing SystemUI on a shared image affected 22 unrelated ODEX files.
+One guest aborted in ART while opening service-wifi.odex. We discarded
+the results from all three affected images. With blocks separated, two
+new images contained exactly 13 and 15 expected changes respectively
+among 2,709 regular files. This is a VM preparation check only.
+
 ### Verify ARM APEX APK preoptimization in the VM
 
 Use a trusted Linux x86_64 VM build output, Python with memfd support,

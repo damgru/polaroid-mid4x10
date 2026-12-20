@@ -1,0 +1,19 @@
+{
+  "tadu": 2,
+  "id": "t-bab95c8e-4fe9-4aab-acc0-93c9a66253b9",
+  "title": "Unshare deduplicated ext4 blocks before staging test files into QEMU Android system copies",
+  "state": "done",
+  "category": "general",
+  "type": "task",
+  "priority": "high",
+  "created": "2026-12-20",
+  "started": "2026-12-20",
+  "assignees": [
+    "agent:codex"
+  ],
+  "closed": "2026-12-20",
+  "result": "Unshare deduplicated ext4 blocks before staging test files into QEMU Android system copies",
+  "evidence": [
+    "Four copy tests and real 2 GiB image passed. Two unshared 2709-file VM images matched all expected writes with no unexpected file content changes."
+  ]
+}
