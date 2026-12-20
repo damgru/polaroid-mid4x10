@@ -952,11 +952,14 @@ def early(build, *, memory=False, full_stock=None, irq=False, timer=False, pid1=
                 r2, base, tree = relocate(loader_code, original, move=move, ramdisk_size=len(blob),
                                           prepare=prepare_tree, memory_mib=mib, stale=stale, parameter=parameter, storage=storage,
                                           excluded=(TRUST_BASE, TRUST_SIZE) if trust_gap else None)
+                board_sd = loader_args == "android" and not qemu_monitor
+                if board_sd:
+                    from check_sd_routing import check_console, check_routing, uses_cd_gpio
+                    gpio_detect = uses_cd_gpio(path)
                 path.write_bytes(tree)
-                if loader_args == "android" and not qemu_monitor:
+                if board_sd:
                     # The monitor uses PCI instead and deliberately disables the board host.
-                    from check_sd_routing import check_console, check_routing
-                    check_routing(path)
+                    check_routing(path, require_cd_gpio=gpio_detect)
                     check_console(path)
                 actual = subprocess.check_output(["fdtget", "-ts", path, "/chosen", "bootargs"], text=True)
                 if parameter is None:

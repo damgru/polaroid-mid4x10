@@ -46,6 +46,33 @@ class SdCardTest(unittest.TestCase):
                 with self.subTest(key=key, value=value), self.assertRaisesRegex(ValueError, "board console"):
                     check_console(tree)
 
+    @unittest.skipUnless(os.getenv("SD_DTB"), "requires board SD DTB")
+    def test_card_detect(self):
+        source = Path(os.environ["SD_DTB"])
+        bank = "/pinctrl/gpio@20084000"
+        if b"cd-gpios" not in subprocess.check_output(["fdtget", "-p", source, SD]).split():
+            with self.assertRaisesRegex(ValueError, "SD detect GPIO"):
+                check_routing(source, require_cd_gpio=True)
+            return
+        gpio, = cells(source, bank, "phandle")
+        none, = cells(source, "/pinctrl/pcfg-pull-none", "phandle")
+        with tempfile.TemporaryDirectory() as tmp:
+            tree = Path(tmp) / "sd.dtb"
+            for change in (("-tu", tree, SD, "cd-gpios", str(gpio), "3", "0"),
+                           ("-tu", tree, SD, "cd-gpios", str(gpio), "4", "1"),
+                           ("-tu", tree, SD, "cd-debounce-delay-ms", "0"),
+                           ("-d", tree, SD, "cd-gpios"),
+                           (tree, SD, "cd-inverted"), (tree, SD, "broken-cd"),
+                           (tree, SD, "vmmc-supply"),
+                           (tree, "/pinctrl/pcfg-pull-default", "bias-disable"),
+                           ("-tu", tree, "/pinctrl/sdmmc/sdmmc-det", "rockchip,pins",
+                            "1", "17", "1", str(none))):
+                with self.subTest(change=change):
+                    shutil.copyfile(source, tree)
+                    subprocess.run(["fdtput", *change], check=True)
+                    with self.assertRaisesRegex(ValueError, "SD"):
+                        check_routing(tree)
+
     def test_root_register_windows(self):
         names = [SD, SDIO, "/other"]
         rows = [f"{0x10214000} 16384", f"{0x10218000} 16384"]

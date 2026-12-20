@@ -1,0 +1,19 @@
+{
+  "tadu": 2,
+  "id": "t-d2245e17-5cb8-456c-b30d-e4e2c8ea97ef",
+  "title": "Compare factory microSD detection paths with RK3126 native card detect and validate bias",
+  "state": "done",
+  "category": "general",
+  "type": "task",
+  "priority": "high",
+  "created": "2026-12-20",
+  "started": "2026-12-20",
+  "assignees": [
+    "agent:codex"
+  ],
+  "closed": "2026-12-20",
+  "result": "Compare factory microSD detection paths with RK3126 native card detect and validate bias",
+  "evidence": [
+    "Stock ARM init registered dw_mci_cd via raw DT GPIO2_A3 despite unclaimed debugfs. Stable high then low give absent then present on both stock and Linux 7.3.9 simulated callbacks. Built and checked eight DT variants, ARM loader preserved the new GPIO, 145 tests passed, one unrelated H5 log skipped. Physical insertion and socket voltage remain untested."
+  ]
+}

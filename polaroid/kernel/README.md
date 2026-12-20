@@ -598,13 +598,37 @@ The latter are also SD data lines 0 and 1. This DT disables UART2,
 removes its stdout-path and keeps the USB serial console. Do not attach
 a UART adapter to those pins with this configuration.
 
-The stock DT also lists GPIO2_A3 for card detection and RK818 LDO9
-for vcc_sd. The running kernel showed GPIO2_A3 unclaimed, RK818 probe
-failure and mmc1 without a vmmc regulator. The test uses native detect,
-omits the unverified supply, limits signaling to non-UHS operation and
-leaves the power configuration to firmware. Check voltage and card
-detection on hardware before relying on this route. Do not infer eMMC
-isolation unless the loader actually passes the replacement DTB.
+The stock driver uses GPIO2_A3 for card detection. The running stock
+kernel lists a GPIO interrupt named dw_mci_cd despite the lack of a
+GPIO consumer in debugfs. In the matched ARM image the supports-sd
+branch of dw_mci_init_slot looks up cd-gpios without requesting flags.
+It passes the resulting line to __gpio_to_irq and registers dw_mci_cd.
+dw_mci_get_cd samples the raw line twice 10 ms apart. Stable low means
+present, stable high means absent. Replay the relevant initialization
+and callback in Unicorn with simulated DT, IRQ, GPIO and register I/O.
+
+```sh
+STOCK_DTB=/private/board.dtb STOCK_BOOT=/private/boot.img \
+  STOCK_RECOVERY=/private/recovery.fixed \
+  python3 -B -m unittest discover -s polaroid -p test_stock_sd_detect.py -v
+```
+
+New SD builds keep the stock SD pin group and use a separate active-low
+GPIO2_A3 input with a 200 ms debounce request. Linux 7.3.9 reads a
+logical GPIO value. Copying the vendor flag 0 would invert the result,
+and copying broken-cd would make dw_mci_get_cd always return present.
+In a separate ARM replay of the built Linux callback with a synthetic
+descriptor and raw GPIO input, high then low returned 0 then 1 even
+with the opposite controller signal. Reversing polarity returned 1
+then 0. Forcing polling returned 1 twice. This did not test GPIO probe
+or physical insertion. The packer still accepts earlier native-detect
+trees. The build script requires GPIO detection on newly compiled trees.
+
+Stock RK818 probe failed and mmc1 ran without a vmmc regulator.
+The test omits the unverified RK818 LDO9 supply, limits signaling to
+non-UHS operation and leaves power configuration to firmware. Check
+voltage and card detection on hardware before relying on this route.
+Do not infer eMMC isolation unless the loader passes the replacement DTB.
 
 Use the same Linux v7.3.9 clone and LLVM tools as the RAM probe, with
 a separate directory. This kernel enables block devices and must stay

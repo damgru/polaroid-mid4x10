@@ -164,7 +164,7 @@ clang -E -nostdinc "${cpp[@]}" -I "$src/include" -I "$src/arch/arm/boot/dts/rock
     -undef -D__DTS__ -x assembler-with-cpp "$here/$name.dts" |
     dtc -I dts -O dtb -o "$out/$name.dtb" -
 tree="$out/$name.dtb"
-python3 -B "$here/../check_sd_routing.py" "$tree"
+python3 -B "$here/../check_sd_routing.py" --require-cd-gpio "$tree"
 [[ $(fdtget "$tree" /mmc@10214000 status) == okay ]]
 [[ $(fdtget "$tree" /mmc@10218000 status) == disabled ]]
 [[ $(fdtget "$tree" /serial@20068000 status) == disabled ]]
@@ -245,7 +245,7 @@ if $vdpu; then
     clang -E -nostdinc "${cpp[@]}" -DMID4X10_VDPU -I "$src/include" -I "$src/arch/arm/boot/dts/rockchip" \
         -undef -D__DTS__ -x assembler-with-cpp "$here/$name.dts" |
         dtc -I dts -O dtb -o "$lab" -
-    python3 -B "$here/../check_sd_routing.py" "$lab"
+    python3 -B "$here/../check_sd_routing.py" --require-cd-gpio "$lab"
     [[ $(fdtget "$lab" /video-codec@10106000 compatible) == polaroid,midb147pce51-vdpu ]]
     [[ $(fdtget "$lab" /video-codec@10106000 status) == okay ]]
     [[ $(fdtget "$lab" /iommu@10106800 status) == okay ]]

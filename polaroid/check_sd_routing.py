@@ -34,12 +34,18 @@ def check_pinmux(tree):
     names = subprocess.check_output(["fdtget", "-ts", tree, SD, "pinctrl-names"]).split()
     require(names == [b"default"] and len(selected) == len(set(selected)) == len(groups)
             and cells(tree, SD, "bus-width") == (4,), "unexpected SD pin configuration")
+    default, = cells(tree, "/pinctrl/pcfg-pull-default", "phandle")
+    none, = cells(tree, "/pinctrl/pcfg-pull-none", "phandle")
+    for group, bias in (("default", b"bias-pull-pin-default"), ("none", b"bias-disable")):
+        path = "/pinctrl/pcfg-pull-" + group
+        props = subprocess.check_output(["fdtget", "-p", tree, path]).split()
+        require([p for p in props if p.startswith(b"bias-")] == [bias], "unexpected SD pin bias")
     for handle, (name, numbers) in zip(selected, groups.items(), strict=True):
         group = "/pinctrl/sdmmc/sdmmc-" + name
         require(cells(tree, group, "phandle") == (handle,), "wrong SD pin group")
         pins = cells(tree, group, "rockchip,pins")
         require(len(pins) == 4 * len(numbers) and
-                all(pins[4 * i:4 * i + 3] == (1, pin, 1) for i, pin in enumerate(numbers)),
+                all(pins[4 * i:4 * i + 4] == (1, pin, 1, none if name == "clk" else default) for i, pin in enumerate(numbers)),
                 "unexpected SD pin or mux function")
 
 
@@ -52,7 +58,11 @@ def check_console(tree):
             "unexpected board console")
 
 
-def check_routing(tree):
+def uses_cd_gpio(tree):
+    return b"cd-gpios" in subprocess.check_output(["fdtget", "-p", tree, SD]).split()
+
+
+def check_routing(tree, *, require_cd_gpio=False):
     def get(*args):
         return subprocess.check_output(["fdtget", *args], text=True)
 
@@ -70,6 +80,15 @@ def check_routing(tree):
     props = set(get("-p", tree, SD).split())
     require({"no-mmc", "no-sdio", "no-1-8-v"} <= props and not {"no-sd", "non-removable"} & props,
             "expected removable SD-only host")
+    require(not {"broken-cd", "cd-inverted", "cd-gpio", "vmmc-supply", "vqmmc-supply"} & props,
+            "unexpected SD detection or supply override")
+    # Earlier SD images used native detect. New builds use the factory GPIO.
+    if require_cd_gpio or {"cd-gpios", "cd-debounce-delay-ms"} & props:
+        bank = "/pinctrl/gpio@20084000"
+        require({"cd-gpios", "cd-debounce-delay-ms"} <= props and
+                cells(tree, bank, "reg") == (0x20084000, 0x100) and
+                cells(tree, SD, "cd-gpios") == (*cells(tree, bank, "phandle"), 3, 1) and
+                cells(tree, SD, "cd-debounce-delay-ms") == (200,), "unexpected SD detect GPIO")
     # rk3128-cru.h: HCLK_SDMMC, SCLK_SDMMC, drive, sample and SRST_SDMMC.
     cru, = cells(tree, "/clock-controller@20000000", "phandle")
     dma, = cells(tree, "/dma-controller@20078000", "phandle")
@@ -84,10 +103,11 @@ def check_routing(tree):
 
 if __name__ == "__main__":
     parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("--require-cd-gpio", action="store_true", help="reject legacy native detect")
     parser.add_argument("tree", type=Path)
     args = parser.parse_args()
     try:
         read_local(args.tree, BOOT)
-        check_routing(args.tree)
+        check_routing(args.tree, require_cd_gpio=args.require_cd_gpio)
     except (OSError, ValueError, subprocess.CalledProcessError) as error:
         parser.error(str(error))

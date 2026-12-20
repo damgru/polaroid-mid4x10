@@ -8,7 +8,7 @@ import unittest
 
 from check_fdt_relocation import relocate
 from check_sd_selector import load
-from check_sd_routing import check_console, check_routing
+from check_sd_routing import check_console, check_routing, uses_cd_gpio
 from loader_cmdline import LEGACY, OEM, android_record, command
 from qemu_early import TRUST_BASE, TRUST_SIZE, early
 from recover_boot_regions import checked_payload, rockchip_crc
@@ -85,7 +85,7 @@ class ParameterTest(unittest.TestCase):
             _, _, blob = relocate(code, tree, prepare=lambda _: tree, parameter=line, storage=state,
                                   excluded=(TRUST_BASE, TRUST_SIZE))
             path.write_bytes(blob)
-            check_routing(path)
+            check_routing(path, require_cd_gpio=uses_cd_gpio(Path(os.environ["SD_DTB"])))
             check_console(path)
             words = subprocess.check_output(["fdtget", "-ts", path, "/chosen", "bootargs"]).split()
             self.assertIn(b"storagemedia=sd", words)

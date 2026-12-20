@@ -55,7 +55,10 @@
 	card-detect-delay = <200>;
 	pinctrl-names = "default";
 	pinctrl-0 = <&sdmmc_clk &sdmmc_cmd &sdmmc_det &sdmmc_bus4>;
-	// Use controller card detect. The vendor GPIO2_A3 is unclaimed.
+	// Stock reads the raw level twice and treats low as present.
+	// Use a logical descriptor here. broken-cd would bypass it on DW MMC.
+	cd-gpios = <&gpio2 RK_PA3 GPIO_ACTIVE_LOW>;
+	cd-debounce-delay-ms = <200>;
 	// Stock failed to bind RK818 and ran this host without vmmc.
 	status = "okay";
 };
