@@ -2,8 +2,9 @@
 from pathlib import Path
 import tempfile
 import unittest
+from unittest.mock import Mock
 
-from check_boringssl_boot import CONFIGS, SERVICES, check_files, verify
+from check_boringssl_boot import CONFIGS, SERVICES, check_files, check_image, verify
 
 
 def fixture():
@@ -26,6 +27,30 @@ class SelfTests(unittest.TestCase):
                     log + b"init: Unable to read config file '/" + CONFIGS[0].encode() + b"'"):
             with self.subTest(bad=bad), self.assertRaises(ValueError):
                 verify(bad)
+
+    def test_packaged_actions(self):
+        fs = Mock()
+        system = (b"on init && property:ro.product.cpu.abilist32=*\n    exec_start boringssl_self_test32\n"
+                  b"on property:apexd.status=ready && property:ro.product.cpu.abilist32=*\n"
+                  b"    exec_start boringssl_self_test_apex32\n")
+        vendor = (b"on early-init && property:ro.product.cpu.abilist32=*\n"
+                  b"    exec_start boringssl_self_test32_vendor\n")
+        labels = [b"u:object_r:system_file:s0", b"u:object_r:system_file:s0\0",
+                  b"u:object_r:vendor_configs_file:s0", b"u:object_r:vendor_configs_file:s0\0"]
+        files = [system, system, vendor, vendor]
+        fs.contents.side_effect, fs.label.side_effect = files, labels
+        check_image(fs)
+        for i in range(4):
+            with self.subTest(index=i), self.assertRaises(ValueError):
+                fs.contents.side_effect = files
+                fs.label.side_effect = [b"bad" if j == i else label for j, label in enumerate(labels)]
+                check_image(fs)
+        for bad in ([system, b"different", vendor, vendor], [system * 2] * 2 + files[2:],
+                    [system.replace(b"ready", b"starting")] * 2 + files[2:],
+                    files[:2] + [vendor.replace(b"abilist32", b"abilist64")] * 2):
+            with self.assertRaises(ValueError):
+                fs.contents.side_effect, fs.label.side_effect = bad, labels
+                check_image(fs)
 
     def test_staged_files(self):
         with tempfile.TemporaryDirectory() as work:

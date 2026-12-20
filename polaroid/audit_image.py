@@ -334,6 +334,7 @@ if __name__ == "__main__":
     parser.add_argument("--policy-inputs", action="store_true",
                         help="check the three Android 17 split policy digest pairs against their inputs")
     parser.add_argument("--power-queue", action="store_true", help="check the IPower FMQ policy in vendor CIL")
+    parser.add_argument("--boringssl-init", action="store_true", help="check packaged ARM32 self-test imports")
     args = parser.parse_args()
     if args.usb_framework and not args.variant:
         parser.error("--usb-framework needs --variant")
@@ -354,5 +355,9 @@ if __name__ == "__main__":
             print("Verified three policy and mapping digest pairs and checked the ODM placeholder")
         if args.power_queue:
             audit_power_queue(fs)
+        if args.boringssl_init:
+            from check_boringssl_boot import check_image
+            check_image(fs)
+            print("Verified both regular ARM32 BoringSSL imports, labels and three init actions")
         if args.uncompressed:
             audit_apex_storage(fs)

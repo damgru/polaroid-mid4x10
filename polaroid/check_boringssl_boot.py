@@ -17,6 +17,28 @@ def check_files(product):
         require(read_local(path, 4096) == read_local(source, 4096), "different init actions in " + name)
 
 
+def check_image(fs):
+    """Check the packaged files even when the staging tree is unavailable."""
+    for name in CONFIGS:
+        vendor = name.startswith("vendor/")
+        path = ("/system/" if vendor else "/") + name
+        source = path.replace("zygote32", "zygote64_32")
+        actions = fs.contents(path, limit=4096)
+        require(actions == fs.contents(source, limit=4096), "different packaged actions in " + name)
+        label = b"u:object_r:vendor_configs_file:s0" if vendor else b"u:object_r:system_file:s0"
+        for item in (path, source):
+            require(fs.label(item).removesuffix(b"\0") == label, "unexpected init label on " + item)
+        expected = [("early-init", SERVICES[0])] if vendor else [
+            ("init", SERVICES[1]), ("property:apexd.status=ready", SERVICES[2])]
+        lines = actions.splitlines()
+        for event, service in expected:
+            trigger = f"on {event} && property:ro.product.cpu.abilist32=*".encode()
+            command = f"    exec_start {service}".encode()
+            require(lines.count(command) == 1 and lines.index(command) > 0
+                    and lines[lines.index(command) - 1] == trigger,
+                    "missing or repeated ARM32 action for " + service)
+
+
 def verify(log):
     pos = 0
     for name in CONFIGS:

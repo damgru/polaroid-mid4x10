@@ -5432,6 +5432,24 @@ patches install regular files from the same zygote64_32 sources. They
 preserve the existing 64-bit modules, no_zygote aliases, ABI conditions
 and init file handling. Use a fresh OUT_DIR to avoid stale symlinks.
 
+Run the optional packaged-image check with AOSP `simg2img` on PATH for
+sparse images. It requires both
+imports and their source files to be regular files with matching contents
+and the expected SELinux labels. It checks the three ARM32 triggers.
+Existing image audits without this flag retain their previous scope.
+
+```sh
+python3 -B polaroid/audit_image.py "$PRODUCT/system.img" --boringssl-init
+```
+
+The tablet build based on 96799b8 included the Launcher3 and early DropBox
+changes and predated the two packaging patches. It passed the base image
+audit but failed this additional check. In a disposable SD snapshot with
+the test KeyMint service, virtual OP-TEE, radio firmware and virtio RNG,
+both imports failed with ELOOP even though Zygote and SurfaceFlinger
+started. The earlier unshared copy with regular files passed the additional
+check. Static checks do not prove that the self-tests ran.
+
 For a rebuilt product append `--verify-boringssl` to a tee_image.py
 run with `--vm-graphics`. This checks the staged files and the three
 ordered service starts and exits, including the late Conscrypt test.
