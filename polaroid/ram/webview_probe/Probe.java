@@ -24,7 +24,12 @@ import java.nio.charset.StandardCharsets;
 
 /** Offline WebView test for an isolated ARM Android 17 guest. Never accepts external content. */
 public final class Probe extends Activity {
-    private static final String TAG = "MidWebProbe";
+    private String tag = "MidWebProbe";
+    private boolean video;
+    private static final String[] STAGES = {
+            "VP9_READY", "FRAME_FIRST", "TIME_ADVANCED", "FRAME_LAST", "ENDED"
+    };
+    private int reported;
     private static final String HTML = "<!doctype html><meta name=viewport content='width=device-width, initial-scale=1'>"
             + "<style>body{margin:0;display:grid;grid-template-columns:1fr 1fr;height:100vh}</style>"
             + "<body><div></div><div></div><div></div><div></div></body>";
@@ -63,7 +68,9 @@ public final class Probe extends Activity {
 
     @Override public void onCreate(Bundle state) {
         super.onCreate(state);
-        Log.i(TAG, "START");
+        video = "org.mid4x10.webprobe.VIDEO".equals(getIntent().getAction());
+        if (video) tag = "MidWebVideo";
+        Log.i(tag, "START");
         if (Build.VERSION.SDK_INT != 37 || Process.is64Bit()
                 || !"armeabi-v7a".equals(Build.SUPPORTED_ABIS[0])) {
             end("FAIL runtime");
@@ -83,12 +90,13 @@ public final class Probe extends Activity {
                 end("FAIL provider");
                 return;
             }
-            Log.i(TAG, "PROVIDER com.android.webview");
+            Log.i(tag, "PROVIDER com.android.webview");
             WebSettings settings = web.getSettings();
             settings.setBlockNetworkLoads(true);
             settings.setAllowFileAccess(false);
             settings.setAllowContentAccess(false);
             settings.setJavaScriptEnabled(true);
+            if (video) settings.setMediaPlaybackRequiresUserGesture(false);
             web.setWebViewClient(new WebViewClient() {
                 @Override public boolean onRenderProcessGone(WebView view, RenderProcessGoneDetail detail) {
                     end("FAIL renderer");
@@ -98,13 +106,17 @@ public final class Probe extends Activity {
                 @Override public void onPageFinished(WebView view, String url) {
                     if (done || loaded || !url.startsWith("data:")) return;
                     loaded = true;
+                    if (video) {
+                        startVideo();
+                        return;
+                    }
                     view.evaluateJavascript(JS, result -> {
                         if (done) return;
                         if (!"true".equals(result)) {
                             end("FAIL DOM");
                             return;
                         }
-                        Log.i(TAG, "DOM_OK");
+                        Log.i(tag, "DOM_OK");
                         view.postVisualStateCallback(1, new WebView.VisualStateCallback() {
                             @Override public void onComplete(long id) {
                                 if (done) return;
@@ -124,10 +136,45 @@ public final class Probe extends Activity {
                 }
             });
             setContentView(web);
-            web.loadData(Base64.encodeToString(HTML.getBytes(StandardCharsets.UTF_8),
+            String page = video ? "<!doctype html><body></body>" : HTML;
+            web.loadData(Base64.encodeToString(page.getBytes(StandardCharsets.UTF_8),
                     Base64.NO_WRAP), "text/html", "base64");
         } catch (RuntimeException | LinkageError error) {
             end("FAIL init");
+        }
+    }
+
+    private void startVideo() {
+        try (InputStream js = getAssets().open("video.js");
+                InputStream stream = getAssets().open("fixture.webm")) {
+            String program = new String(js.readAllBytes(), StandardCharsets.UTF_8);
+            String data = Base64.encodeToString(stream.readAllBytes(), Base64.NO_WRAP);
+            web.evaluateJavascript(program + "('" + data + "')", ignored -> pollVideo());
+        } catch (IOException | RuntimeException error) {
+            end("FAIL fixture");
+        }
+    }
+
+    private void pollVideo() {
+        if (done) return;
+        try {
+            web.evaluateJavascript("window.midVideo()", result -> {
+                if (done) return;
+                if (result != null && result.matches("\"(media|seek|metadata|first|play|canvas|time|end|last|unsupported)\"")) {
+                    end("FAIL " + result.substring(1, result.length() - 1));
+                    return;
+                }
+                if (result == null || !result.matches("[01235]") || result.charAt(0) - '0' < reported) {
+                    end("FAIL script");
+                    return;
+                }
+                int stage = result.charAt(0) - '0';
+                while (reported < stage) Log.i(tag, STAGES[reported++]);
+                if (stage == STAGES.length) end("PASS VP9_WEBM_CANVAS");
+                else main.postDelayed(this::pollVideo, 1000);
+            });
+        } catch (RuntimeException error) {
+            end("FAIL poll");
         }
     }
 
@@ -221,7 +268,7 @@ public final class Probe extends Activity {
                     + " lastError=" + lastError + " mismatches=" + mismatches
                     + " uniformSamples=" + uniformSamples + " redrawRequested=" + redrawRequested);
         }
-        Log.i(TAG, result);
+        Log.i(tag, result);
         // Final verdict already recorded. Never use a software draw as a window pass.
         if (canvasDiagnostic && "FAIL pixels".equals(result)) {
             String state = "drawn=" + drawnAfterVisual + " committed=" + committedAfterVisual;
@@ -237,7 +284,7 @@ public final class Probe extends Activity {
     }
 
     @Override protected void onDestroy() {
-        if (!done) Log.i(TAG, "FAIL interrupted");
+        if (!done) Log.i(tag, "FAIL interrupted");
         done = true;
         main.removeCallbacksAndMessages(null);
         if (web != null) {

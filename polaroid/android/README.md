@@ -3941,6 +3941,41 @@ PixelCopy then checks four samples from the focused window. It does
 not save the bitmap. This is a local page test. Network browsing,
 Chrome and YouTube require separate checks.
 
+### Verify HTML5 VP9 playback in WebView
+
+The optional video build needs FFmpeg with libvpx-vp9. The original DOM
+and canvas builds have no new dependencies. Build in a fresh directory
+and stage the resulting APK as above. The default action still runs the
+DOM test. Sending VIDEO to a build without video assets cannot pass.
+
+```sh
+python3 -B polaroid/android/build_webview_probe.py --video "$AOSP" "$PRODUCT" "$NEW_PRIVATE_OUTPUT"
+python3 -B -m unittest discover -s polaroid -p 'test_webview*.py'
+```
+
+The host decodes the generated WebM and compares all eight 160×96 frames
+to the source YUV planes. FFprobe and Node.js enable additional host tests.
+Once the disposable guest has finished the user 0 BOOT_COMPLETED broadcast
+and the unlocked, awake launcher has focus, run once in the guest harness.
+
+```sh
+log -t VMcheck 'starting web video probe after BOOT_COMPLETED'
+cmd activity start --user 0 -n org.mid4x10.webprobe/.Probe -a org.mid4x10.webprobe.VIDEO
+```
+
+On the host, check ordered uid/threadtime logs from the same boot.
+
+```sh
+python3 -B polaroid/check_webview_probe.py --video "$OLDER" "$NEWER"
+```
+
+The page plays a four-second muted Blob without network access or seeking.
+JavaScript samples four quadrants through Canvas before play and at the
+ended event. It also checks playback time advanced. A slow guest may
+report a single time update near the end. Passing does not establish
+delivery of all intermediate frames, visible scanout, audio sync, codec
+selection, streaming support or app compatibility.
+
 ```sh
 python3 -B polaroid/check_webview_probe.py "$OLDER_LOGCAT" "$LATEST_LOGCAT"
 JAVA_HOME="$AOSP/prebuilts/jdk/jdk21/linux-x86" python3 -B polaroid/android/build_webview_probe.py --host-only

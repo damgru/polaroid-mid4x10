@@ -24,8 +24,35 @@ def host_tests(jdk):
     java_tests(jdk, SOURCE, "org.mid4x10.webprobe", "Tiles")
 
 
-def build(aosp, product, out):
-    build_fixture(aosp, product, out, SOURCE, APK, "Tiles.java", host_tests, {})
+def video_fixture():
+    # 4 seconds at 2 fps. Two long holds tolerate dropped intermediate frames.
+    colors = ((81, 90, 240), (145, 54, 34), (41, 240, 110), (210, 16, 146))
+    raw = bytearray()
+    for frame in range(8):
+        for plane, width in enumerate((160, 80, 80)):
+            for row in range(2):
+                half = b"".join(bytes([colors[(frame // 4 + row * 2 + col) % 4][plane]])
+                                * (width // 2) for col in range(2))
+                raw.extend(half * (24 if plane else 48))
+    ffmpeg = ["ffmpeg", "-v", "error", "-xerror", "-threads", "1"]
+    with tempfile.TemporaryDirectory() as tmp:
+        path = Path(tmp) / "fixture.webm"
+        subprocess.run([*ffmpeg, "-f", "rawvideo", "-pixel_format", "yuv420p",
+                        "-video_size", "160x96", "-framerate", "2", "-i", "pipe:0",
+                        "-c:v", "libvpx-vp9", "-threads", "1", "-lossless", "1",
+                        "-g", "4", "-auto-alt-ref", "0", "-lag-in-frames", "0",
+                        "-colorspace", "smpte170m", "-color_range", "tv",
+                        "-fflags", "+bitexact", "-flags:v", "+bitexact", path],
+                       input=raw, check=True)
+        decoded = subprocess.check_output([*ffmpeg, "-i", path, "-threads", "1",
+                                           "-pix_fmt", "yuv420p", "-f", "rawvideo", "pipe:1"])
+        if decoded != raw:
+            raise ValueError("Host VP9 decode differed from synthetic frames")
+        return {"fixture.webm": path.read_bytes(), "video.js": (SOURCE / "video.js").read_bytes()}
+
+
+def build(aosp, product, out, *, video=False):
+    build_fixture(aosp, product, out, SOURCE, APK, "Tiles.java", host_tests, video_fixture() if video else {})
 
 
 def build_fixture(aosp, product, out, source, apk, helper, tests, assets):
@@ -82,13 +109,15 @@ def build_fixture(aosp, product, out, source, apk, helper, tests, assets):
 
 if __name__ == "__main__":
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("--canvas", action="store_true", help="build MidWebCanvas.apk for post-failure diagnosis")
-    parser.add_argument("--host-only", action="store_true", help="use a host JDK from JAVA_HOME or PATH")
+    modes = parser.add_mutually_exclusive_group()
+    modes.add_argument("--video", action="store_true", help="include the optional VP9 WebM fixture")
+    modes.add_argument("--canvas", action="store_true", help="build MidWebCanvas.apk for post-failure diagnosis")
+    modes.add_argument("--host-only", action="store_true", help="use a host JDK from JAVA_HOME or PATH")
     for key in ("aosp", "product", "out"):
         parser.add_argument(key, type=Path, nargs="?")
     args = parser.parse_args()
     paths = (args.aosp, args.product, args.out)
-    if (args.host_only and (any(paths) or args.canvas)) or (not args.host_only and not all(paths)):
+    if (args.host_only and any(paths)) or (not args.host_only and not all(paths)):
         parser.error("provide either --host-only or AOSP PRODUCT OUT")
     try:
         if args.host_only:
@@ -97,6 +126,6 @@ if __name__ == "__main__":
             build_fixture(*paths, SOURCE, "MidWebCanvas.apk", "Tiles.java", host_tests,
                           {"canvas.marker": b"1"})
         else:
-            build(*paths)
+            build(*paths, video=args.video)
     except (ValueError, OSError, subprocess.CalledProcessError) as error:
         parser.error(str(error))
