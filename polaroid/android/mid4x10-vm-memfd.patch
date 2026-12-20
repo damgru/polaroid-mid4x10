@@ -1,0 +1,8 @@
+--- a/private/policy_capabilities
++++ b/private/policy_capabilities
+@@ -25,2 +25,5 @@
+ # Enable extended permissions for netlink sockets.
+ policycap netlink_xperm;
++
++# ARM VM with Linux 7.3.9. Use the existing memfd_file rules for FMQ.
++policycap memfd_class;

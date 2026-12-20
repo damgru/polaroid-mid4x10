@@ -2199,6 +2199,37 @@ and reported errors activating handle 1. Neither guest has a physical
 accelerometer. Repeat the queue check separately from range validation
 and confirm actual events before claiming framework rotation.
 
+#### VM experiment with the SELinux memfd class
+
+Linux 7.3.9 recognizes `memfd_class`. The unmodified Android 17 policy
+has rules for `memfd_file` but the ARM VM boot logs report the capability
+as zero. To test it, apply the following change to a separate disposable
+AOSP checkout before building the VM product. Rebuild the platform and
+precompiled policies together. Keep the system, system_ext, product
+and vendor files from the same build.
+
+```sh
+git -C "$AOSP/system/sepolicy" apply --check "$PWD/polaroid/android/mid4x10-vm-memfd.patch"
+git -C "$AOSP/system/sepolicy" apply "$PWD/polaroid/android/mid4x10-vm-memfd.patch"
+```
+
+With the same generated platform configuration, checkpolicy emitted
+one extra CIL statement. A separate secilc trial with neverallow checks
+enabled reproduced the original policy byte for byte, then changed only
+the capability bit. The list of permissive domains was unchanged
+(userdebug su only). A private image with the new policy and matching
+digests reported `memfd_class=1` during boot. The change affects all
+memfd users. Keep it out of the tablet build pending regression tests.
+
+```sh
+python3 -B polaroid/check_sensor_boot.py "$CONSOLE"
+```
+
+The check requires matching service PIDs and ordered manifest lookups
+through the boot property. It rejects observed sensor and queue denials.
+The old integrated image failed this check. Absence of a denial cannot
+prove that any sensor samples were delivered.
+
 The provisional transform is (-Y, -X, -Z) from the vendor DTB's layout 6
 and the [Rockchip 3.10 layout table](https://github.com/rockchip-linux/kernel/blob/release-3.10/drivers/input/sensors/sensor-dev.c).
 The tablet's exact driver and mechanical orientation still need checking.

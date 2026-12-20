@@ -1,0 +1,14 @@
+{
+  "tadu": 2,
+  "id": "t-14fab3cf-ffa5-4ace-9eb8-e2bb50bfe9ca",
+  "title": "Exercise the SELinux memfd_class capability for Codec2 and sensor queues on an isolated ARM VM",
+  "state": "in_progress",
+  "category": "general",
+  "type": "task",
+  "priority": "high",
+  "created": "2026-12-20",
+  "started": "2026-12-20",
+  "assignees": [
+    "agent:codex"
+  ]
+}
