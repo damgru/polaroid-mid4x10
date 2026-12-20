@@ -14,7 +14,7 @@ EXPECTED = [b"START", b"DECODER c2.android.avc.decoder",
             b"PASS AVC_YUV420_EOS"]
 
 
-def passed(log):
+def passed(log, *, basic_input=False):
     starts = list(re.finditer(STAMP + rb"1000 +\d+ +\d+ I am_proc_start *: "
                               rb"\[0,([1-9]\d*),(1\d{4})," + PACKAGE + rb",([^\r\n]*)", log, re.M))
     if len(starts) != 1:
@@ -28,6 +28,13 @@ def passed(log):
                                log, re.M))
     if [m[5] for m in markers] != EXPECTED or markers[0].start() <= starts[0].end():
         return False
+    if basic_input:
+        pools = re.findall(
+            STAMP + uid + rb" +" + pid + rb" +[1-9]\d* D CCodecBufferChannel *: "
+            rb"\[c2\.android\.avc\.decoder#\d+\] ([^\r\n]*input block pool[^\r\n]*)",
+            log[markers[0].end():markers[1].start()], re.M)
+        if pools != [b"Using basic input block pool with poolID 0 => got 0 - OK (0)"]:
+            return False
     worker = markers[1][3]
     if worker in (b"0", pid):
         return False
@@ -41,9 +48,11 @@ def passed(log):
 if __name__ == "__main__":
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("logcat", nargs="+", type=Path)
+    parser.add_argument("--basic-input", action="store_true",
+                        help="also require successful use of the basic linear Codec2 input pool")
     args = parser.parse_args()
     try:
-        ok = passed(b"\n".join(read_local(p, 8 << 20) for p in args.logcat))
+        ok = passed(b"\n".join(read_local(p, 8 << 20) for p in args.logcat), basic_input=args.basic_input)
     except (OSError, ValueError):
         parser.error("Expected nonempty regular logcat files up to 8 MiB each")
     print("PASS AVC_YUV420_EOS" if ok else "Incomplete or failed AVC test")

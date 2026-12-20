@@ -25,6 +25,18 @@ class CodecLogTest(unittest.TestCase):
         self.assertTrue(passed(GOOD.replace(b"next-top-activity", b"activity")
                               .replace(b"/org.mid4x10.codecprobe.", b"/.")))
 
+    def test_basic_input(self):
+        pool = (STAMP + b"10075   182   199 D CCodecBufferChannel: [c2.android.avc.decoder#213] "
+                b"Using basic input block pool with poolID 0 => got 0 - OK (0)\n")
+        log = GOOD.replace(MAIN, MAIN + pool)
+        self.assertTrue(passed(log, basic_input=True))
+        for bad in (b"", pool * 2, pool.replace(b"got 0", b"got 1"),
+                    pool.replace(b"182", b"183"), pool.replace(b"10075", b"10076"),
+                    pool.replace(b"avc", b"hevc"), pool.replace(b"OK (0)", b"BAD (1)"),
+                    pool.replace(b"Using basic", b"Created")):
+            self.assertFalse(passed(log.replace(pool, bad), basic_input=True))
+        self.assertFalse(passed(GOOD + pool, basic_input=True))
+
     def test_restart_or_failure(self):
         for suffix in (START, START.replace(b"182", b"217").replace(b"next-top-activity", b"service"),
                        b"am_anr  : [0,182,org.mid4x10.codecprobe,",

@@ -1442,6 +1442,21 @@ SELinux denied mediaswcodec read and write access to the app's
 memfd:MessageQueue labelled appdomain_tmpfs. BufferPool reported
 error 4. Keep enforcing mode when testing the basic linear pool.
 
+In a separate disposable guest, setting debug.stagefright.c2-poolmask
+to 262144 left the BufferQueue bit set and cleared the ION bit. Component
+creation took 1.818 s. CCodec reported an allocation timeout and released
+the decoder before configure. This run never reached pool selection.
+For a slow QEMU control only, debug.stagefright.ccodec_timeout_mult=10
+raises the 1500 ms allocation deadline to 15 s and extends other CCodec
+deadlines as well. Leave both overrides out of the tablet product.
+To verify the input path, require the probe process to log a single
+successful BASIC_LINEAR selection between START and DECODER in addition
+to the four matched frames and end of stream.
+
+```sh
+python3 -B polaroid/check_codec_probe.py --basic-input "$OLDER_LOG" "$NEWER_LOG"
+```
+
 ```sh
 python3 -B polaroid/check_codec_list.py "$CONSOLE" "$OLDER_LOG" "$NEWER_LOG"
 ```
@@ -2227,7 +2242,8 @@ python3 -B polaroid/check_sensor_boot.py "$CONSOLE"
 
 The check requires matching service PIDs and ordered manifest lookups
 through the boot property. It rejects observed sensor and queue denials.
-The old integrated image failed this check. Absence of a denial cannot
+The old integrated image failed this check. The guest with the capability
+enabled passed through sys.boot_completed=1. Absence of a denial cannot
 prove that any sensor samples were delivered.
 
 The provisional transform is (-Y, -X, -Z) from the vendor DTB's layout 6
