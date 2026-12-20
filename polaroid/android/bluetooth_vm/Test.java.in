@@ -1,0 +1,61 @@
+import java.util.Set;
+import java.util.Optional;
+public class Test {
+    static final class BluetoothStatusCodes {
+        static final int FEATURE_SUPPORTED=0;
+        static final int ERROR_BLUETOOTH_NOT_ENABLED=1;
+    }
+    static final class BluetoothAdapter {
+        static BluetoothAdapter getDefaultAdapter() { return new BluetoothAdapter(); }
+        int isLeAudioBroadcastSourceSupported() {
+            if (source<0) throw new IllegalStateException();
+            return source;
+        }
+        int isLeAudioBroadcastAssistantSupported() {
+            if (assistant<0) throw new IllegalStateException();
+            return assistant;
+        }
+    }
+    static final class BluetoothProperties {
+        static Optional<String> le_audio_dynamic_switcher_mode(){reads++;return Optional.ofNullable(setting);}
+        static Optional<Boolean> isProfileBapBroadcastSourceEnabled(){return Optional.ofNullable(bapSource);}
+        static Optional<Boolean> isProfileBapBroadcastAssistEnabled(){return Optional.ofNullable(bapAssistant);}
+    }
+    static final class ImmutableSet {
+        static Set<String> of(String a,String b){return Set.of(a,b);}
+    }
+    static final String TAG="test";
+    static final class Log {static void d(String name,String text,Throwable error){}}
+    static int source,assistant,reads;
+    static String setting;
+    static Boolean bapSource,bapAssistant;
+    static final class Base {
+    // BASE
+    }
+    static final class Patched {
+    // PATCHED
+    }
+    public static void main(String[] args) {
+        int cases=0,modeRequests=0;
+        Boolean[] flags={null,false,true};
+        for(source=-1;source<=3;source++)
+        for(assistant=-1;assistant<=3;assistant++)
+        for(Boolean s:flags)
+        for(Boolean a:flags)
+        for(String mode:new String[]{null,"none","disabled","unicast","unknown"}) {
+            bapSource=s;bapAssistant=a;setting=mode;
+            reads=0;
+            boolean expected=Base.isAudioSharingSupported();
+            if(reads!=1) throw new AssertionError("baseline changed");
+            reads=0;
+            boolean got=Patched.isAudioSharingSupported();
+            boolean mustRead=(source==0||source==1&&Boolean.TRUE.equals(s)) &&
+                             (assistant==0||assistant==1&&Boolean.TRUE.equals(a)) &&
+                             (source==1||assistant==1);
+            if(expected!=got||reads!=(mustRead?1:0)) throw new AssertionError("logic or read count");
+            modeRequests+=reads;
+            cases++;
+        }
+        System.out.println("PASS "+cases+" Java cases, property reads "+cases+" -> "+modeRequests);
+    }
+}

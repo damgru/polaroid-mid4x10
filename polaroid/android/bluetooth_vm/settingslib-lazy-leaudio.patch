@@ -1,0 +1,37 @@
+--- a/packages/SettingsLib/src/com/android/settingslib/bluetooth/BluetoothUtils.java
++++ b/packages/SettingsLib/src/com/android/settingslib/bluetooth/BluetoothUtils.java
+@@ -734,18 +734,24 @@
+             // However, app layer need to gate the feature based on whether the device has audio
+             // sharing capability regardless of the BT state.
+             // So here we check the BluetoothProperties when BT off.
+-            String mode = BluetoothProperties.le_audio_dynamic_switcher_mode().orElse("none");
+-            Set<String> disabledModes = ImmutableSet.of("disabled", "unicast");
+             int sourceSupportedCode = adapter.isLeAudioBroadcastSourceSupported();
+             int assistantSupportedCode = adapter.isLeAudioBroadcastAssistantSupported();
+-            return (sourceSupportedCode == BluetoothStatusCodes.FEATURE_SUPPORTED
+-                    || (sourceSupportedCode == BluetoothStatusCodes.ERROR_BLUETOOTH_NOT_ENABLED
+-                    && BluetoothProperties.isProfileBapBroadcastSourceEnabled().orElse(false)
+-                    && !disabledModes.contains(mode)))
+-                    && (assistantSupportedCode == BluetoothStatusCodes.FEATURE_SUPPORTED
+-                    || (assistantSupportedCode == BluetoothStatusCodes.ERROR_BLUETOOTH_NOT_ENABLED
+-                    && BluetoothProperties.isProfileBapBroadcastAssistEnabled().orElse(false)
+-                    && !disabledModes.contains(mode)));
++            boolean checkSource = sourceSupportedCode != BluetoothStatusCodes.FEATURE_SUPPORTED;
++            boolean checkAssistant = assistantSupportedCode != BluetoothStatusCodes.FEATURE_SUPPORTED;
++            if (!checkSource && !checkAssistant) {
++                return true;
++            }
++            if (checkSource && (sourceSupportedCode != BluetoothStatusCodes.ERROR_BLUETOOTH_NOT_ENABLED
++                    || !BluetoothProperties.isProfileBapBroadcastSourceEnabled().orElse(false))) {
++                return false;
++            }
++            if (checkAssistant
++                    && (assistantSupportedCode != BluetoothStatusCodes.ERROR_BLUETOOTH_NOT_ENABLED
++                    || !BluetoothProperties.isProfileBapBroadcastAssistEnabled().orElse(false))) {
++                return false;
++            }
++            String mode = BluetoothProperties.le_audio_dynamic_switcher_mode().orElse("none");
++            return !ImmutableSet.of("disabled", "unicast").contains(mode);
+         } catch (IllegalStateException e) {
+             Log.d(TAG, "Fail to check isAudioSharingSupported, e = ", e);
+             return false;

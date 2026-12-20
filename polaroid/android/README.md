@@ -1788,6 +1788,27 @@ rejects Bluetooth-related denials, so the passing captures cover the
 startup interval only. No peer was paired and this test
 cannot establish radio, audio profile or physical firmware support.
 
+### SystemUI and Bluetooth LE Audio in QEMU
+
+The AOSP 17 SettingsLib audio sharing check reads the dynamic switcher
+mode even when neither broadcast role can use it. In a separate VM
+source checkout, apply the optional patch before building SystemUI.
+
+```sh
+python3 -B polaroid/android/bluetooth_vm/check_leaudio.py "$AOSP"
+git -C "$AOSP/frameworks/base" apply --check "$PWD/polaroid/android/bluetooth_vm/settingslib-lazy-leaudio.patch"
+git -C "$AOSP/frameworks/base" apply "$PWD/polaroid/android/bluetooth_vm/settingslib-lazy-leaudio.patch"
+```
+
+The JVM test extracts both real methods and simulates adapter results,
+exceptions, profile flags and mode values. All 1,125 decisions matched.
+Only 35 combinations required a mode read. This covers stable inputs.
+The order of reads changes, so a concurrent Bluetooth state change needs
+a separate test. No policy rules change. A configuration that enables
+the fallback profiles can still require the protected property.
+Check for denials through the end of SystemUI startup and repeat the
+HCI test on that same guest. Keep the APK and its ART files together.
+
 ## Local Realtek inputs
 
 Optional for the initial build. For a private build, set VQ0_DIR to the

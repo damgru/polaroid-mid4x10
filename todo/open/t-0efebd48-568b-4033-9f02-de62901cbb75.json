@@ -1,0 +1,14 @@
+{
+  "tadu": 2,
+  "id": "t-0efebd48-568b-4033-9f02-de62901cbb75",
+  "title": "Avoid unnecessary Bluetooth LE audio mode reads in SystemUI on the ARM VM",
+  "state": "in_progress",
+  "category": "general",
+  "type": "task",
+  "priority": "high",
+  "created": "2026-12-20",
+  "started": "2026-12-20",
+  "assignees": [
+    "agent:codex"
+  ]
+}
