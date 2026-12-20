@@ -5,12 +5,12 @@ import struct
 import subprocess
 
 from check_radio import cells
-from check_stock import require
+from check_stock import read_local, require
 from ram import secure_guest, system_disk
 from tee_image import verify
 
 
-def prepare(path, args, *, radio=False):
+def prepare(path, args, *, radio=False, h5=False):
     """Add virtual PL011 and OP-TEE before the loader's final FDT fixups."""
     require("console=ttyGS0" in args.split() and "maxcpus=4" in args.split(), "unexpected SD console or CPU limit")
     clock = "/qemu-clock"
@@ -23,6 +23,13 @@ def prepare(path, args, *, radio=False):
         subprocess.run(["fdtput", "-p", "-ts" if strings else "-tu", path, node, key,
                         *map(str, values)], check=True)
 
+    require(not h5 or radio, "virtual H5 requires the radio fixture")
+    if h5:
+        children = subprocess.check_output(["fdtget", "-l", path, "/"], text=True).split()
+        require("h5-test" not in children, "unexpected H5 controller")
+        put("/h5-test", "compatible", "polaroid,mid4x10-h5-test")
+        put("/h5-test/bluetooth", "compatible", "realtek,rtl8723bs-bt")
+        put("/h5-test/bluetooth", "max-speed", 1500000)
     if radio:
         # Keep board matching first. Only the virtual radio fixture accepts dummy-virt.
         compatible = subprocess.check_output(["fdtget", "-ts", path, "/", "compatible"], text=True).split()
@@ -48,9 +55,19 @@ def prepare(path, args, *, radio=False):
     return args + " printk.devkmsg=on loglevel=8 panic=1 earlycon=pl011,0x09000000"
 
 
-def radio_modules(build, directory):
+def radio_modules(build, directory, *, h5=None):
     release = (build / "include/config/kernel.release").read_bytes().strip()
     entries = system_disk.input_modules(build, radio=directory, check_radio=True)
+    if h5 is not None:
+        name = "mid4x10_h5_test.ko"
+        require(h5.name == name and not h5.is_symlink(), "expected H5 test module")
+        module = read_local(h5, 2 << 20)
+        require(b"polaroid,mid4x10-h5-test" in module and b"linux,dummy-virt" in module,
+                "missing H5 test platform")
+        extra = {"lib/modules/modules.dep": (name + ": hci_uart.ko\n").encode(),
+                 "lib/modules/modules.load": (name + "\n").encode()}
+        entries = [(path, mode, data + extra.get(path, b"")) for path, mode, data in entries]
+        entries.append(("lib/modules/" + name, 0o100644, module))
     for path, _, data in entries:
         if path.endswith(".ko"):
             name = Path(path).stem.replace("-", "_").encode()
@@ -61,6 +78,16 @@ def radio_modules(build, directory):
                     b"name=" + name + b"\0" in data and b"vermagic=" + release + b" " in data,
                     "wrong ARM radio module " + path)
     return entries
+
+
+def verify_h5(log):
+    driver = log.find(b"Loaded kernel module /lib/modules/hci_uart.ko")
+    fixture = log.find(b"Loaded kernel module /lib/modules/mid4x10_h5_test.ko")
+    ready = log.find(b"started service 'surfaceflinger' has pid ")
+    marker = b"MID4X10: H5 SYNC and CONFIG verified"
+    require(0 <= driver < fixture < log.find(b"Switching root") < ready and
+            log.count(marker) == 1 and driver < log.find(marker) < ready,
+            "missing or out-of-order H5 negotiation")
 
 
 def boot(tmp, build, work, card, path, r2, base, blob, *, radio=False, trace_rng=False):

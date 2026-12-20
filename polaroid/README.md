@@ -1680,6 +1680,32 @@ reported a prng_seeder timeout. This run did not test a framebuffer,
 boot completion, a physical card, BootROM selection or secure memory
 protection. The temporary SD image has no first-stage loader.
 
+### Simulated Bluetooth UART on the Android SD guest
+
+Build this optional controller against the same configured ARM kernel
+output as the SD guest. Use a new private module output directory outside
+the checkout. Keep the kernel's toolchain and environment.
+
+```sh
+make -C "$TEE_SD_OUT" ARCH=arm LLVM=1 M="$PWD/polaroid/kernel/h5-test" MO="$H5_OUT" modules
+llvm-strip --strip-debug "$H5_OUT/mid4x10_h5_test.ko"
+```
+
+Append `--qemu-radio "$RADIO_PRIVATE" --qemu-h5 "$H5_OUT/mid4x10_h5_test.ko"`
+to the monitor command. Only the temporary virtual tree receives a
+serdev controller with one RTL8723BS child and no power GPIOs.
+The module requires the QEMU machine identifier. Never include it in
+a physical boot image. UART1 and the real radio stay disabled.
+
+Linux 7.3.9 hci_uart opened the simulated port at 115200 baud with
+even parity and flow control off. The peer checked the exact SYNC frame,
+returned a SYNC response and checked the escaped CONFIG request with
+a four-frame window and CRC requested. It withholds the CONFIG response
+so this test does not activate the link or download firmware. It does
+not measure physical timing, voltage, pairing or radio operation.
+
+### Radio firmware in the SD guest
+
 For a radio check, append `--qemu-radio "$RADIO_PRIVATE"` to the
 monitor command above. Use the private inputs described in
 [the Android build notes](android/README.md) and build the radio test

@@ -331,12 +331,13 @@ def virt_rng_tree(path):
         require(cells(path, node, prop) == values, "unexpected virtual RNG transport")
 
 
-def guest_modules(build, vkms=None, rng=None, *, radio=None):
+def guest_modules(build, vkms=None, rng=None, *, radio=None, h5=None):
+    require(h5 is None or radio is not None, "H5 requires the radio fixture")
     entries = vkms_entries(build, vkms) if vkms is not None else []
     if radio is not None:
         from monitor_slot import radio_modules
         require(vkms is None, "radio requires the monitor profile")
-        entries = radio_modules(build, radio)
+        entries = radio_modules(build, radio, h5=h5)
     if rng is None:
         return entries
     from ram.system_disk import input_modules
@@ -746,7 +747,8 @@ def check_sd_medium(cmdline, log=None):
 def early(build, *, memory=False, full_stock=None, irq=False, timer=False, pid1=False, product=None,
           synthetic_sd=False, tablet_system=None, qemu_vkms=None, vkms_seconds=None, qemu_dual=False,
           qemu_rng=None, stock_slot=None, rockchip_fixups=False, loader_fdt=None, loader_args=None,
-          trust_gap=False, qemu_monitor=None, qemu_radio=None):
+          trust_gap=False, qemu_monitor=None, qemu_radio=None, qemu_h5=None):
+    require(qemu_h5 is None or qemu_radio, "H5 requires --qemu-radio")
     require(qemu_radio is None or qemu_monitor, "radio slot test requires --qemu-monitor")
     if qemu_monitor:
         require(trust_gap and loader_args == "android" and stock_slot and product and
@@ -817,7 +819,7 @@ def early(build, *, memory=False, full_stock=None, irq=False, timer=False, pid1=
         from ram.system_disk import first_stage
         init = read_local(product / "ramdisk/init", 8 * MIB)
         entry = android_entry(init)
-        modules = guest_modules(build, qemu_vkms, qemu_rng, radio=qemu_radio)
+        modules = guest_modules(build, qemu_vkms, qemu_rng, radio=qemu_radio, h5=qemu_h5)
         payload = first_stage(init, sd=True, metadata=True, extra=modules)
     else:
         payload = archive(probe_init() if pid1 else b"unused").ljust(1260000, b"\0")
@@ -884,7 +886,7 @@ def early(build, *, memory=False, full_stock=None, irq=False, timer=False, pid1=
                 virt_sched_clock(path)
                 if qemu_monitor:
                     virt_psci_tree(path, single=True)
-                    args = monitor_slot.prepare(path, args, radio=bool(qemu_radio))
+                    args = monitor_slot.prepare(path, args, radio=bool(qemu_radio), h5=qemu_h5 is not None)
                 if qemu_rng is not None:
                     virt_rng_tree(path)
                 if qemu_dual:
@@ -959,6 +961,9 @@ def early(build, *, memory=False, full_stock=None, irq=False, timer=False, pid1=
                 normal = monitor_slot.boot(Path(tmp), build, work, card, path, r2, base, blob,
                                            radio=bool(qemu_radio), trace_rng=qemu_rng is not None)
                 check_sd_medium(actual, normal)
+                if qemu_h5 is not None:
+                    monitor_slot.verify_h5(normal)
+                    print("PASS RTL8723BS H5 SYNC and CONFIG on simulated serdev")
                 print("PASS kernel command line matches ARM SD selection and /chosen")
                 if qemu_rng is not None:
                     from qemu_handoff import check_rng_transfer
@@ -1011,6 +1016,8 @@ if __name__ == "__main__":
                         help="test matching and wrong UUIDs on a fresh GPT card with --product --full-stock")
     parser.add_argument("--vkms-seconds", type=int,
                         help="sample for 5 to 600 seconds in 5s steps and require two distinct nonuniform frames")
+    parser.add_argument("--qemu-h5", type=Path, metavar="H5_TEST_KO",
+                        help="exercise Realtek H5 on a simulated UART with --qemu-radio")
     parser.add_argument("--qemu-radio", type=Path, metavar="RADIO_PRIVATE",
                         help="include the RTL8723BS modules and verify private firmware in --qemu-monitor")
     parser.add_argument("--qemu-rng", type=Path, help="private virt-rng directory for --tablet-system or --qemu-monitor")
@@ -1027,7 +1034,7 @@ if __name__ == "__main__":
               qemu_vkms=args.qemu_vkms, vkms_seconds=args.vkms_seconds, qemu_dual=args.qemu_dual,
               qemu_rng=args.qemu_rng, stock_slot=args.stock_slot, rockchip_fixups=args.rockchip_fixups,
               loader_fdt=args.loader_fdt, loader_args=args.loader_args, trust_gap=args.trust_gap,
-              qemu_monitor=args.qemu_monitor, qemu_radio=args.qemu_radio)
+              qemu_monitor=args.qemu_monitor, qemu_radio=args.qemu_radio, qemu_h5=args.qemu_h5)
     except TabletBlocked as error:
         raise SystemExit(str(error)) from None
     stage = "time_init" if args.irq else "IRQ initialization"

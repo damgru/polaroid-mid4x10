@@ -8,7 +8,7 @@ import unittest
 
 from unittest.mock import patch
 
-from monitor_slot import prepare, radio_modules, verify_slot_boot
+from monitor_slot import prepare, radio_modules, verify_h5, verify_slot_boot
 from qemu_early import check_sd_medium, check_vm_rng, early, guest_modules, virt_psci_tree
 from qemu_handoff import check_rng_transfer
 from ram import secure_guest, system_disk
@@ -28,6 +28,25 @@ class SlotTest(unittest.TestCase):
         for log in (b"", line * 2, line.replace(b"=sd", b"=emmc"), line.replace(b"rdinit=/init", b"")):
             with self.subTest(log=log), self.assertRaisesRegex(ValueError, "kernel command line"):
                 check_sd_medium(args, log)
+
+    def test_h5_requires_radio_and_ordered_exchange(self):
+        with self.assertRaisesRegex(ValueError, "requires --qemu-radio"):
+            early(Path("unused"), qemu_h5=Path("unused"))
+        events = (b"Loaded kernel module /lib/modules/hci_uart.ko",
+                  b"Loaded kernel module /lib/modules/mid4x10_h5_test.ko", b"Switching root",
+                  b"MID4X10: H5 SYNC and CONFIG verified", b"started service 'surfaceflinger' has pid 341")
+        log = b"\n".join(events)
+        verify_h5(log)
+        for bad in [log.replace(event, b"") for event in events] + [
+                log + events[3], events[3] + log.replace(events[3], b"")]:
+            with self.assertRaisesRegex(ValueError, "H5 negotiation"):
+                verify_h5(bad)
+
+    @unittest.skipUnless(os.getenv("H5_SLOT_LOG"), "requires private H5 guest log")
+    def test_h5_guest(self):
+        log = Path(os.environ["H5_SLOT_LOG"]).read_bytes()
+        verify_h5(log)
+        system_disk.verify_radio(log)
 
     def test_radio_requires_monitor(self):
         with self.assertRaisesRegex(ValueError, "requires --qemu-monitor"):
@@ -110,6 +129,14 @@ class SlotTest(unittest.TestCase):
             virt_psci_tree(tree, single=True)
             prepare(tree, "console=ttyGS0 rdinit=/init maxcpus=4", radio=True)
             self.assertEqual(get("-ts", "/", "compatible"), board + " linux,dummy-virt")
+            self.assertNotIn("h5-test", get("-l", "/").split())
+            shutil.copyfile(src, tree)
+            virt_psci_tree(tree, single=True)
+            prepare(tree, "console=ttyGS0 rdinit=/init maxcpus=4", radio=True, h5=True)
+            self.assertEqual(get("-ts", "/h5-test/bluetooth", "compatible"), "realtek,rtl8723bs-bt")
+            self.assertEqual(get("-tu", "/h5-test/bluetooth", "max-speed"), "1500000")
+            self.assertEqual(get("-ts", "/serial@20064000", "status"), "disabled")
+            self.assertNotIn("enable-gpios", get("-p", "/h5-test/bluetooth").split())
         self.assertEqual(src.read_bytes(), original)
 
     @unittest.skipUnless(os.getenv("TEE_SLOT_LOGS"), "requires private SD monitor boot logs")

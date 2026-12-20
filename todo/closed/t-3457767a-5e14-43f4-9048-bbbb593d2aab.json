@@ -1,0 +1,19 @@
+{
+  "tadu": 2,
+  "id": "t-3457767a-5e14-43f4-9048-bbbb593d2aab",
+  "title": "Exercise Linux RTL8723BS H5 SYNC and CONFIG on a simulated ARM serdev controller",
+  "state": "done",
+  "category": "general",
+  "type": "task",
+  "priority": "high",
+  "created": "2026-12-20",
+  "started": "2026-12-20",
+  "assignees": [
+    "agent:codex"
+  ],
+  "closed": "2026-12-20",
+  "result": "Exercise Linux RTL8723BS H5 SYNC and CONFIG on a simulated ARM serdev controller",
+  "evidence": [
+    "Linux 7.3.9 hci_uart on ARM Android 17 SD guest with virtual serdev. H5 115200 baud even parity no flow, SYNC reply and escaped CONFIG verified at 3.156 s. Guest reached SurfaceFlinger. 20 tests passed."
+  ]
+}
