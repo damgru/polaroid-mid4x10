@@ -1,14 +1,16 @@
 """Private QEMU-only serial console and secure handoff for the SD slot test."""
+from pathlib import Path
 import re
+import struct
 import subprocess
 
 from check_radio import cells
 from check_stock import require
-from ram import secure_guest
+from ram import secure_guest, system_disk
 from tee_image import verify
 
 
-def prepare(path, args):
+def prepare(path, args, *, radio=False):
     """Add virtual PL011 and OP-TEE before the loader's final FDT fixups."""
     require("console=ttyGS0" in args.split() and "maxcpus=4" in args.split(), "unexpected SD console or CPU limit")
     clock = "/qemu-clock"
@@ -20,6 +22,11 @@ def prepare(path, args):
         strings = isinstance(values[0], str)
         subprocess.run(["fdtput", "-p", "-ts" if strings else "-tu", path, node, key,
                         *map(str, values)], check=True)
+
+    if radio:
+        # Keep board matching first. Only the virtual radio fixture accepts dummy-virt.
+        compatible = subprocess.check_output(["fdtget", "-ts", path, "/", "compatible"], text=True).split()
+        put("/", "compatible", *compatible, "linux,dummy-virt")
 
     # QEMU does not implement these RK controllers. The SD copy is on PCI.
     for node in ("/mmc@10214000", "/i2c@2005a000"):
@@ -41,16 +48,36 @@ def prepare(path, args):
     return args + " printk.devkmsg=on loglevel=8 panic=1 earlycon=pl011,0x09000000"
 
 
-def boot(tmp, build, work, card, path, r2, base, blob):
+def radio_modules(build, directory):
+    release = (build / "include/config/kernel.release").read_bytes().strip()
+    entries = system_disk.input_modules(build, radio=directory, check_radio=True)
+    for path, _, data in entries:
+        if path.endswith(".ko"):
+            name = Path(path).stem.replace("-", "_").encode()
+            if name == b"r8723bs":
+                require(b"alias=sdio:c*v024CdB723*\0" in data, "missing tablet SDIO alias")
+            require(len(data) > 52 and data[:7] == b"\x7fELF\1\1\1" and
+                    struct.unpack_from("<HH", data, 16) == (1, 40) and
+                    b"name=" + name + b"\0" in data and b"vermagic=" + release + b" " in data,
+                    "wrong ARM radio module " + path)
+    return entries
+
+
+def boot(tmp, build, work, card, path, r2, base, blob, *, radio=False):
     require((r2, base) == (0x65600000, 0x65bf0000), "unexpected RK monitor handoff")
     ram = tmp / "ram.gz"
     ram.write_bytes(blob)
     args = subprocess.check_output(["fdtget", "-ts", path, "/chosen", "bootargs"], text=True).strip()
+    markers = (b"started service 'surfaceflinger' has pid ", b"Failed to load kernel modules",
+               b"Reboot failed -- System halted", b"Kernel panic")
     normal, secure = secure_guest.boot(tmp, work, build / "arch/arm/boot/zImage", ram, args,
                                        card=card, timeout=360, rng=True, split_monitor=True,
                                        relocated_tree=path.read_bytes(),
-                                       stop=b"started service 'surfaceflinger' has pid ")
+                                       stop=lambda log: any(marker in log for marker in markers))
     verify_slot_boot(normal, secure)
+    if radio:
+        system_disk.verify_radio(normal)
+        print("PASS first-stage RTL8723BS modules, NIC and VQ0 firmware and regulatory database lookup")
     print("PASS Android SD slot with virtual OP-TEE, KeyMint, vdc, APEX, Zygote and SurfaceFlinger")
 
 

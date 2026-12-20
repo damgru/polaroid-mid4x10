@@ -731,7 +731,8 @@ def verify_slot(kernel, payload, uid, packed_kernel, packed_blob):
 def early(build, *, memory=False, full_stock=None, irq=False, timer=False, pid1=False, product=None,
           synthetic_sd=False, tablet_system=None, qemu_vkms=None, vkms_seconds=None, qemu_dual=False,
           qemu_rng=None, stock_slot=None, rockchip_fixups=False, loader_fdt=None, loader_args=None,
-          trust_gap=False, qemu_monitor=None):
+          trust_gap=False, qemu_monitor=None, qemu_radio=None):
+    require(qemu_radio is None or qemu_monitor, "radio slot test requires --qemu-monitor")
     if qemu_monitor:
         require(trust_gap and loader_args == "android" and stock_slot and product and
                 not (qemu_dual or synthetic_sd or tablet_system or qemu_rng or qemu_vkms),
@@ -802,6 +803,8 @@ def early(build, *, memory=False, full_stock=None, irq=False, timer=False, pid1=
         init = read_local(product / "ramdisk/init", 8 * MIB)
         entry = android_entry(init)
         modules = guest_modules(build, qemu_vkms, qemu_rng)
+        if qemu_radio:
+            modules = monitor_slot.radio_modules(build, qemu_radio)
         payload = first_stage(init, sd=True, metadata=True, extra=modules)
     else:
         payload = archive(probe_init() if pid1 else b"unused").ljust(1260000, b"\0")
@@ -866,7 +869,7 @@ def early(build, *, memory=False, full_stock=None, irq=False, timer=False, pid1=
                 virt_sched_clock(path)
                 if qemu_monitor:
                     virt_psci_tree(path, single=True)
-                    args = monitor_slot.prepare(path, args)
+                    args = monitor_slot.prepare(path, args, radio=bool(qemu_radio))
                 if qemu_rng is not None:
                     virt_rng_tree(path)
                 if qemu_dual:
@@ -937,7 +940,7 @@ def early(build, *, memory=False, full_stock=None, irq=False, timer=False, pid1=
                     require(len(tree) <= len(original) + 0x3000, "exceeded U-Boot FDT padding")
                     reservation = (r2, span)
             if qemu_monitor:
-                monitor_slot.boot(Path(tmp), build, work, card, path, r2, base, blob)
+                monitor_slot.boot(Path(tmp), build, work, card, path, r2, base, blob, radio=bool(qemu_radio))
                 return
             # QEMU virt starts at 0x40000000, 512 MiB below the RK3126 RAM bank.
             matches = (True, False) if synthetic_sd else (True,) if tablet else (None,)
@@ -984,6 +987,8 @@ if __name__ == "__main__":
                         help="test matching and wrong UUIDs on a fresh GPT card with --product --full-stock")
     parser.add_argument("--vkms-seconds", type=int,
                         help="sample for 5 to 600 seconds in 5s steps and require two distinct nonuniform frames")
+    parser.add_argument("--qemu-radio", type=Path, metavar="RADIO_PRIVATE",
+                        help="include the RTL8723BS modules and verify private firmware in --qemu-monitor")
     parser.add_argument("--qemu-rng", type=Path, help="private virt-rng directory for --tablet-system")
     parser.add_argument("--qemu-dual", action="store_true",
                         help="use two virt CPUs via PSCI with --tablet-system")
@@ -998,7 +1003,7 @@ if __name__ == "__main__":
               qemu_vkms=args.qemu_vkms, vkms_seconds=args.vkms_seconds, qemu_dual=args.qemu_dual,
               qemu_rng=args.qemu_rng, stock_slot=args.stock_slot, rockchip_fixups=args.rockchip_fixups,
               loader_fdt=args.loader_fdt, loader_args=args.loader_args, trust_gap=args.trust_gap,
-              qemu_monitor=args.qemu_monitor)
+              qemu_monitor=args.qemu_monitor, qemu_radio=args.qemu_radio)
     except TabletBlocked as error:
         raise SystemExit(str(error)) from None
     stage = "time_init" if args.irq else "IRQ initialization"

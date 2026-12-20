@@ -1624,3 +1624,20 @@ and the Zygote and SurfaceFlinger process checks. The SD kernel still
 reported a prng_seeder timeout. This run did not test a framebuffer,
 boot completion, a physical card, BootROM selection or secure memory
 protection. The temporary SD image has no first-stage loader.
+
+For a radio check, append `--qemu-radio "$RADIO_PRIVATE"` to the
+monitor command above. Use the private inputs described in
+[the Android build notes](android/README.md) and build the radio test
+module against the same kernel. Strip debug sections from private copies
+of the ARM modules before packing them. Leave the kernel release and the
+module metadata intact. The check requires the r8723bs alias matching the
+tablet's live SDIO function `sdio:c07v024CdB723`.
+
+Only this temporary tree appends `linux,dummy-virt` after the board
+compatibles. Without it the test module refused to run with ENODEV.
+The physical DTB and the module's QEMU guard remain unchanged. The
+read-back boot image occupied 11,321,344 of 12,582,912 bytes. Before
+switching root, Android loaded the radio modules and the test verified
+both NIC and VQ0 firmware and queried the signed regulatory database.
+This exercises file loading and module dependencies. It cannot verify
+SDIO transfers, Bluetooth UART wiring or radio reception.

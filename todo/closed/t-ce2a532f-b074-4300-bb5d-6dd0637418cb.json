@@ -1,0 +1,19 @@
+{
+  "tadu": 2,
+  "id": "t-ce2a532f-b074-4300-bb5d-6dd0637418cb",
+  "title": "Load RTL8723BS and VQ0 under the stock Android SD slot with OP-TEE",
+  "state": "done",
+  "category": "general",
+  "type": "task",
+  "priority": "high",
+  "created": "2026-12-20",
+  "started": "2026-12-20",
+  "assignees": [
+    "agent:codex"
+  ],
+  "closed": "2026-12-20",
+  "result": "Load RTL8723BS and VQ0 under the stock Android SD slot with OP-TEE",
+  "evidence": [
+    "ARM QEMU boot passed radio firmware readback, regulatory lookup, KeyMint, Zygote and SurfaceFlinger in 11321344 bytes. Verified SDIO alias against stock tablet. No hardware RF test."
+  ]
+}

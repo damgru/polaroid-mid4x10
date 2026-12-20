@@ -6,12 +6,30 @@ import subprocess
 import tempfile
 import unittest
 
-from monitor_slot import prepare, verify_slot_boot
+from unittest.mock import patch
+
+from monitor_slot import prepare, radio_modules, verify_slot_boot
 from qemu_early import early, virt_psci_tree
 from ram.rockchip_boot import verify_handoff
 
 
 class SlotTest(unittest.TestCase):
+    def test_radio_requires_monitor(self):
+        with self.assertRaisesRegex(ValueError, "requires --qemu-monitor"):
+            early(Path("."), qemu_radio=Path("."))
+
+    @unittest.skipUnless(os.getenv("RADIO_PRIVATE") and os.getenv("RADIO_KERNEL"), "requires radio staging")
+    def test_radio_metadata(self):
+        build, folder = (Path(os.environ[key]) for key in ("RADIO_KERNEL", "RADIO_PRIVATE"))
+        entries = radio_modules(build, folder)
+        path, mode, data = next(e for e in entries if e[0].endswith("/r8723bs.ko"))
+        for old, new, error in ((b"dB723", b"d0000", "SDIO alias"),
+                                (b"vermagic=", b"invalidx=", "wrong ARM"),
+                                (b"\x7fELF", b"XXXX", "wrong ARM")):
+            with self.subTest(error=error), patch("monitor_slot.system_disk.input_modules",
+                    return_value=[(path, mode, data.replace(old, new))]), self.assertRaisesRegex(ValueError, error):
+                radio_modules(build, folder)
+
     def test_require_private_monitor_profile(self):
         options = dict(trust_gap=True, loader_args="android", stock_slot=["boot", "recovery", "parm"],
                        product=Path("."), qemu_monitor=["work", "aosp", "hal"])
@@ -43,6 +61,12 @@ class SlotTest(unittest.TestCase):
             self.assertEqual(get("-tx", "/uart@9000000", "reg"), "9000000 1000")
             for node in ("/mmc@10214000", "/i2c@2005a000"):
                 self.assertEqual(get("-ts", node, "status"), "disabled")
+            board = "polaroid,midb147pce51 rockchip,rk3126"
+            self.assertEqual(get("-ts", "/", "compatible"), board)
+            shutil.copyfile(src, tree)
+            virt_psci_tree(tree, single=True)
+            prepare(tree, "console=ttyGS0 rdinit=/init maxcpus=4", radio=True)
+            self.assertEqual(get("-ts", "/", "compatible"), board + " linux,dummy-virt")
         self.assertEqual(src.read_bytes(), original)
 
     @unittest.skipUnless(os.getenv("TEE_SLOT_LOGS"), "requires private SD monitor boot logs")
