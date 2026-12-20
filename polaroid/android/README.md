@@ -2863,6 +2863,12 @@ The private Android 5.1.1 system copy contains keystore.default.so.
 Its ELF dependencies include libsoftkeymaster.so and it identifies itself
 as the Keymaster OpenSSL HAL. This confirms a software implementation in
 the stock image. It does not settle whether the SoC has a usable TEE.
+A read-only check as the stock shell found keystore.default.so and
+libsoftkeymaster.so, with no visible /dev/tee*, /dev/optee* or /sys/class/tee.
+The matched boot and recovery kernel had no matches among 82,836 decoded
+symbol names for common driver names such as optee, tee_client, trustzone,
+trusty and tzdriver. This check cannot exclude proprietary interfaces,
+an unloaded module or a component visible only to privileged software.
 The physical product has no confirmed secure-world KeyMint implementation.
 In a disposable copy with the board fstab and manifest, init mounted the
 external data volume read-write. Keystore2 still aborted during post-fs-data.

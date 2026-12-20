@@ -76,3 +76,10 @@ A later reassociation needs a fresh test to prove the new link.
 
 A successful run proves local association and DHCP assignment for the
 observation. It does not establish external connectivity or tablet support.
+
+The first full Android echo pass needed two station associations. On the
+second link the framework completed DHCP discovery, offer, request and ACK.
+The checker observed ConnectedState, both shell events and the echo4 marker.
+The join service exited with status 0 after 236 seconds. This is the service
+duration including retries and setup, not the ping round trip. Android also
+enabled the virtual Bluetooth adapter during this boot.
