@@ -1033,6 +1033,8 @@ help identify those functions. The emulator checked these outcomes.
 | Simulated SD response | Selected medium | Reported mode |
 | --- | --- | --- |
 | Absent, blank or failed initial read with zero buffer | eMMC | None |
+| Failed boot record read after one sector, remaining bytes zero | eMMC | Update |
+| Failed boot record read after two, three or four sectors, remaining bytes zero | eMMC | Boot |
 | Update record | SD | Update |
 | Boot record | SD | Boot |
 | Recognized tag, unknown mode value 2 | SD | None |
@@ -1040,7 +1042,16 @@ help identify those functions. The emulator checked these outcomes.
 For each row, the emulator also calls the original ARM media getter
 and update predicate after selection. The getter returned 2 for eMMC
 and 4 for SD. Only the update case returned true from the predicate.
-Neither query issued another sector read. The recovered image contains
+Neither query issued another sector read.
+
+In all four partial or late failures the SD controller returned an error
+after copying the indicated prefix. The first sector contains the tag,
+but the mode byte is in the second sector. With only one sector transferred,
+the console announced an update while the selected driver was eMMC and
+the update predicate returned false. Returning success for the same buffer
+selected SD and made the predicate true. A console banner alone cannot
+establish the active medium. The model assumes a successful eMMC fallback
+and does not test failed eMMC initialization or any subsequent writes. The recovered image contains
 the second-level loader banner and the `storagemedia=` string. In the
 [reference command line builder](https://github.com/rockchip-linux/u-boot/blob/1ab854d6bb36a46c10ef93f36a8040145faceb25/common/cmd_bootrk.c#L471-L508),
 `storagemedia=sd` describes U-Boot's selection. It cannot identify the

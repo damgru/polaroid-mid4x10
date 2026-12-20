@@ -31,6 +31,18 @@ class SelectorTest(unittest.TestCase):
         blank, update, boot = headers()
         with self.assertRaisesRegex(ValueError, "unexpected emulator input"):
             exercise(payload[:-4], boot)
+        for length in (-1, 5, 1.5, True):
+            with self.assertRaisesRegex(ValueError, "invalid failed transfer"):
+                exercise(payload, boot, read_error=True, failed_sectors=length)
+        with self.assertRaisesRegex(ValueError, "invalid failed transfer"):
+            exercise(payload, boot, failed_sectors=1)
+        # A single transferred sector has the tag but no boot mode.
+        self.assertEqual(exercise(payload, boot, read_error=True, failed_sectors=1),
+                         ("eMMC", ["SD", "eMMC"], [("SD", 64, 4), ("eMMC", 64, 4)],
+                          2, [b"SDCard Update."]))
+        # A completed read of exactly those bytes really selects SD update.
+        self.assertEqual(exercise(payload, boot[:512] + blank[512:]),
+                         ("SD", ["SD"], [("SD", 64, 4)], 2, [b"SDCard Update."]))
         # Disk data and virtual controller response must agree sector for sector.
         data = bytes(range(256)) * 512
         disk = BytesIO(bytes(8192 * 512) + data)

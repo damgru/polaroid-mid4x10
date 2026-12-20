@@ -1,0 +1,19 @@
+{
+  "tadu": 2,
+  "id": "t-cb02ff6b-d60a-4758-aaae-726409a69b02",
+  "title": "Test partial failed SD reads in the stock ARM storage selector before relying on eMMC fallback",
+  "state": "done",
+  "category": "general",
+  "type": "task",
+  "priority": "high",
+  "created": "2026-12-20",
+  "started": "2026-12-20",
+  "assignees": [
+    "agent:codex"
+  ],
+  "closed": "2026-12-20",
+  "result": "Test partial failed SD reads in the stock ARM storage selector before relying on eMMC fallback",
+  "evidence": [
+    "Unicorn executed the recovered December 2015 selector with 1 to 4 sectors transferred before error. All four selected eMMC and returned false for update even with the SD mode banner. Three tests passed with the private loader."
+  ]
+}

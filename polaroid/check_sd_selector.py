@@ -25,13 +25,15 @@ def load(path):
     return payload
 
 
-def exercise(payload, card, *, present=True, read_error=False, disk=None, expected=None):
+def exercise(payload, card, *, present=True, read_error=False, disk=None, expected=None, failed_sectors=0):
     from unicorn import Uc, UC_ARCH_ARM, UC_MODE_ARM, UC_HOOK_CODE
     from unicorn.arm_const import (UC_ARM_REG_R0, UC_ARM_REG_R1, UC_ARM_REG_R2, UC_ARM_REG_R3,
                                    UC_ARM_REG_PC, UC_ARM_REG_SP, UC_ARM_REG_LR)
 
     require(hashlib.sha256(payload).hexdigest() == BUILD and len(card) == 4 * BLOCK,
             "unexpected emulator input")
+    require(type(failed_sectors) is int and 0 <= failed_sectors <= 4 and
+            (not failed_sectors or (present and read_error)), "invalid failed transfer length")
     cpu = Uc(UC_ARCH_ARM, UC_MODE_ARM)
     cpu.mem_map(BASE, 0x100000)
     cpu.mem_write(BASE, payload)
@@ -65,7 +67,10 @@ def exercise(payload, card, *, present=True, read_error=False, disk=None, expect
             reads.append((MEDIA[a], b, c))
             if b == 64 and c == 4:
                 result = int(a == 0 and read_error)
-                vm.mem_write(d, card if a == 0 and not result else bytes(4 * BLOCK))
+                # A failed transfer can leave a prefix in the destination.
+                # Model the rest as zero, independently of the return code.
+                count = failed_sectors if result else (c if a == 0 else 0)
+                vm.mem_write(d, card[:count * BLOCK].ljust(c * BLOCK, b"\0"))
             else:
                 require(1 <= c <= 128 and d == BASE + 0xb0000, "unexpected read range")
                 data = bytes(c * BLOCK)
@@ -150,6 +155,14 @@ def check_card(loader, disk, parameter, slot, system):
 def audit(payload):
     blank, update, boot = headers()
     sd, emmc = ("SD", 64, 4), ("eMMC", 64, 4)
+    # The selector may report a mode even when the failed SD read made
+    # it choose eMMC. Check both the driver and its update predicate.
+    for count in range(1, 5):
+        result = exercise(payload, boot, read_error=True, failed_sectors=count)
+        mode, message = (2, b"SDCard Update.") if count == 1 else (1, b"SDCard Boot.")
+        require(result == ("eMMC", ["SD", "eMMC"], [sd, emmc], mode, [message]),
+                f"unexpected fallback after {count} transferred sectors")
+        print(f"failed read, sectors transferred={count}: eMMC, mode {mode}, update predicate false")
     for name, card, options, expected in (
         ("absent", blank, {"present": False}, ("eMMC", ["SD", "eMMC"], [emmc], 0, [])),
         ("blank", blank, {}, ("eMMC", ["SD", "eMMC"], [sd, emmc], 0, [])),
