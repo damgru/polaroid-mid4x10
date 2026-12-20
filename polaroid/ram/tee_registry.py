@@ -76,3 +76,44 @@ def verify(log):
         for name in (b"keymint.IKeyMintDevice", b"sharedsecret.ISharedSecret"):
             if caller + name + b"/default in device VINTF manifest." not in run[start:end]:
                 raise ValueError("missing KeyMint or SharedSecret VINTF confirmation")
+
+
+def install_keystore(root, aosp, product, compile_probe):
+    system = root / "system"
+    for src, dst in (("etc/init/keystore2.rc", "etc/init/keystore2.rc"),
+                     ("etc/selinux/plat_keystore2_key_contexts", "etc/selinux/plat_keystore2_key_contexts"),
+                     ("etc/vintf/manifest/android.system.keystore2-service.xml", "etc/vintf/manifest.xml")):
+        (system / dst).write_bytes((product / "system" / src).read_bytes())
+        (system / dst).chmod(0o644)
+    ndk = aosp / "frameworks/native/libs/binder/ndk"
+    compile_probe(system, aosp, "mid4x10-keystore-test", "keystore_probe.c",
+                  ["-I", ndk / "include_platform", "-I", ndk / "include_ndk",
+                   system / "lib/libbinder_ndk.so"])
+    with (system / "etc/init/hw/init.rc").open("a") as rc:
+        rc.write("""
+    mkdir /data/misc 01771 system misc encryption=None
+    mkdir /data/misc/keystore 0700 keystore keystore encryption=None
+    start keystore2
+    exec - shell shell -- /system/bin/mid4x10-keystore-test
+""")
+
+
+def verify_keystore(log):
+    before, reboot, after = log.partition(b"Received sys.powerctl='reboot'")
+    servers = list(re.finditer(rb"started service 'keystore2' has pid (\d+)\n", before))
+    clients = list(re.finditer(rb"started service '(exec \d+ \(/system/bin/mid4x10-keystore-test\))' "
+                               rb"has pid (\d+)\n", before))
+    if not reboot or len(servers) != 1 or len(clients) != 1 or b"Service 'keystore2' (pid " in before:
+        raise ValueError("missing or restarted keystore2 or test client")
+    server, client = servers[0], clients[0]
+    end = before.find(b"Service '%s' (pid %s) exited with status 0 " % (client[1], client[2]), client.end())
+    if not server.end() <= client.start() < end or server[1] == client[2]:
+        raise ValueError("missing keystore2 V6 remote security level result")
+    for start, pid, role in ((server.end(), server[1], b"1017,sid=u:r:keystore:s0"),
+                             (client.end(), client[2], b"2000,sid=u:r:dumpstate:s0")):
+        record = (b"servicemanager: Caller(pid=%s,uid=%s) Found android.system.keystore2."
+                  b"IKeystoreService/default in framework VINTF manifest." % (pid, role))
+        if record not in before[start:end]:
+            raise ValueError("missing framework keystore2 VINTF record")
+    if b"Service 'keystore2' (pid %s) received SIGTERM" % server[1] not in after:
+        raise ValueError("keystore2 did not survive until shutdown")

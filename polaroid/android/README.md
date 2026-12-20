@@ -4023,6 +4023,34 @@ The Cortex-A7 guest with 1 GiB passed. The diagnostic reports SOFTWARE.
 This checks discovery and lifecycle only, without starting keystore2
 or provisioning keys. Do not ship the guest manifest or launchers.
 
+#### Android 17 keystore2 on the diagnostic ARM guest
+
+Append `--keystore` to the registry command to start the product binary
+after the lifecycle probe. This uses the product init service definition,
+framework VINTF entry, key contexts and ICU libraries from the unpacked
+product i18n APEX. Only the disposable SD snapshot gets a fresh database
+directory. The guest has no activated APEX stack.
+
+```sh
+python3 -B polaroid/ram/qemu_tee.py "$AOSP" "$PRODUCT" "$TEE_VIRT_KERNEL" "$TEE_BOOT_BIOS" --registry "$NEW_HAL/libhal_check.so" "$POLICY" --keystore
+```
+
+On ARM32 with enforcing SELinux, the UID 2000 client in the dumpstate
+domain found a remote IKeystoreService/default. Both the service and
+the IKeystoreSecurityLevel returned by getSecurityLevel answered the
+descriptor and AIDL V6 checks. Binder pings also succeeded for APC,
+authorization, maintenance, metrics and legacykeystore. A single
+keystore2 PID in the keystore domain survived until guest shutdown.
+The test rejects a missing VINTF record, a client failure or a restart.
+
+Keystore2 maps the default instance to the TRUSTED_ENVIRONMENT slot
+in service.rs. Selecting that slot only tests how the service dispatches
+a request. The diagnostic HAL still reports SOFTWARE. It rejects
+computeSharedSecret and addRngEntropy. No key creation, provisioning,
+module hash delivery after APEX activation, or physical isolation was
+tested. This result applies only to the separate guest. The full board
+image still lacks its production HAL.
+
 The physical product has no confirmed secure-world KeyMint implementation.
 In a disposable copy with the board fstab and manifest, init mounted the
 external data volume read-write. Keystore2 still aborted during post-fs-data.

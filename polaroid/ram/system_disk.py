@@ -434,9 +434,9 @@ def verify_usb(log):
             raise ValueError(f"Android USB init error: {line!r}")
 
 
-def enable_manager(root, product, aosp, services):
+def enable_manager(root, product, aosp, services, keystore=False):
     system = root / "system"
-    for path, mode, data in second_stage.binaries(product, services=services):
+    for path, mode, data in second_stage.binaries(product, services=services, keystore=keystore):
         dest = root / path
         if dest.exists() and dest.read_bytes() != data:
             raise ValueError(f"Inconsistent platform dependency: {path}")
@@ -597,7 +597,7 @@ def verify_reload(log, touch):
 
 def make_disk(tmp, product, policy, aosp, *, zram=False, sd=False, usb=False, services=None, sensors=None,
               stream=False, touch=False, reload_modules=None, fuse=False, quota=False, art=None, apex_mounts=False,
-              sqlite=None, accounting=False, tee_client=None):
+              sqlite=None, accounting=False, tee_client=None, keystore=False):
     root = tmp / "root"
     root.mkdir()
     populate(root, product, policy, aosp, zram=zram, sd=sd)
@@ -618,12 +618,15 @@ def make_disk(tmp, product, policy, aosp, *, zram=False, sd=False, usb=False, se
     if services:
         if not zram:
             raise ValueError("The manager test requires the zram test runtime")
-        enable_manager(root, product, aosp, services)
+        enable_manager(root, product, aosp, services, keystore)
     if tee_client:
         if not services or not sd or sensors:
             raise ValueError("KeyMint test requires its own SD and servicemanager guest")
         from tee_registry import install
         install(root, aosp, tee_client, compile_probe)
+        if keystore:
+            from tee_registry import install_keystore
+            install_keystore(root, aosp, services, compile_probe)
     if sensors:
         if not services or not sd:
             raise ValueError("The Sensors test requires SD and servicemanager")
@@ -654,7 +657,7 @@ on late-fs
                              *names], text=True, capture_output=True, check=True).stdout.splitlines()
     commands = []
     for path, label in zip(names, labels, strict=True):
-        if not re.fullmatch(r"/[a-zA-Z0-9._+/\-]*", path) or not re.fullmatch(
+        if not re.fullmatch(r"/[a-zA-Z0-9._@+/\-]*", path) or not re.fullmatch(
                 r"u:object_r:[a-zA-Z0-9_]+:s0", label):
             raise ValueError(f"Invalid image entry {path} {label}")
         if (art and path == "/system/bin/dalvikvm32") or (sqlite and path == "/system/bin/sqlite/lock-test"):
@@ -672,7 +675,8 @@ on late-fs
             label = "u:object_r:shell_exec:s0"
         if touch and path == "/system/bin/mid4x10-touch-test":
             label = "u:object_r:shell_exec:s0"
-        if services and path in ("/system/bin/mid4x10-manager-test", "/system/bin/mid4x10-sensor-discovery"):
+        if services and path in ("/system/bin/mid4x10-manager-test", "/system/bin/mid4x10-keystore-test",
+                                 "/system/bin/mid4x10-sensor-discovery"):
             # Use an existing diagnostic domain with service_manager find.
             label = "u:object_r:dumpstate_exec:s0"
         if stream and path == "/system/bin/mid4x10-sensor-discovery":

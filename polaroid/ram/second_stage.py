@@ -31,9 +31,11 @@ on init && property:ro.cold_boot_done=true
 """
 
 
-def binaries(product, *, toybox=False, services=None):
+def binaries(product, *, toybox=False, services=None, keystore=False):
     pending = (["system/bin/servicemanager", "system/lib/libbinder_ndk.so"] if services
                else ["system/bin/init", "system/bin/bootstrap/linker"])
+    if keystore:
+        pending.append("system/bin/keystore2")
     if toybox:
         pending.append("system/bin/toybox")
     seen = set()
@@ -43,6 +45,9 @@ def binaries(product, *, toybox=False, services=None):
             continue
         seen.add(path)
         source = product / path
+        if keystore and path in ("system/lib/libandroidicu.so", "system/lib/libicuuc.so",
+                                  "system/lib/libicui18n.so") and not source.exists():
+            source = product / "apex/com.android.i18n/lib" / source.name
         if services and (services / path).exists():
             source = services / path
         if source.is_symlink() or not source.is_file():
@@ -53,7 +58,7 @@ def binaries(product, *, toybox=False, services=None):
         for soname in re.findall(r"NEEDED.*?\[(.*?)\]", dynamic):
             if soname == "ld-android.so":  # supplied by the linker
                 continue
-            if not re.fullmatch(r"[a-zA-Z0-9._+-]+\.so", soname):
+            if not re.fullmatch(r"[a-zA-Z0-9._@+-]+\.so", soname):
                 raise ValueError(f"Unexpected dependency {soname!r}")
             bootstrap = "system/lib/bootstrap/" + soname
             pending.append(bootstrap if (product / bootstrap).is_file()

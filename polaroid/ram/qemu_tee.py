@@ -90,7 +90,7 @@ def run(args, tmp):
         import tee_registry
         client, policy = args.registry
         disk = system_disk.make_disk(tmp, args.product, policy, args.aosp, zram=True, sd=True,
-                                     services=args.product, tee_client=client)
+                                     services=args.product, tee_client=client, keystore=args.keystore)
         card, uid = sd_card.make_card(tmp, disk)
         bootargs += " printk.devkmsg=on androidboot.hardware=mid4x10 androidboot.boot_part_uuid=" + uid
         ram.write_bytes(system_disk.first_stage((args.product / "ramdisk/init").read_bytes(), sd=True))
@@ -142,6 +142,9 @@ def run(args, tmp):
         system_disk.verify_zram(log)
         system_disk.verify_manager(log)
         tee_registry.verify(log)
+        if args.keystore:
+            tee_registry.verify_keystore(log)
+            print("Android keystore2 V6 remote security level passed (six services, SOFTWARE diagnostic)")
         print("Android servicemanager KeyMint and SharedSecret lookup and OP-TEE earlyBootEnded passed")
         return
     verify(secure.read_bytes(), log)
@@ -180,6 +183,7 @@ if __name__ == "__main__":
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--wire", action="store_true", help="require the optional Rust diagnostic TA")
     parser.add_argument("--info", action="store_true", help="also run Android KeyMintTa hardware info in OP-TEE")
+    parser.add_argument("--keystore", action="store_true", help="also start product keystore2 with --registry")
     state = parser.add_mutually_exclusive_group()
     state.add_argument("--early-boot-ended", type=Path, help="check remote KeyMint lifecycle with libhal_check.so")
     state.add_argument("--registry", nargs=2, type=Path, metavar=("CLIENT", "POLICY"),
@@ -191,6 +195,8 @@ if __name__ == "__main__":
     for name in ("aosp", "product", "kernel", "bios"):
         parser.add_argument(name, type=Path)
     args = parser.parse_args()
+    if args.keystore and not args.registry:
+        parser.error("--keystore requires --registry")
     if args.registry and (args.info or args.wire):
         parser.error("--registry cannot run standalone --wire or --info probes")
     with tempfile.TemporaryDirectory() as directory:

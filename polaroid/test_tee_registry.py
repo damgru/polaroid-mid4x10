@@ -52,3 +52,32 @@ class RegistryTest(unittest.TestCase):
                                 capture_output=True, timeout=100)
         self.assertEqual(result.returncode, 0, result.stderr[-1500:])
         self.assertIn(b"SharedSecret lookup and OP-TEE earlyBootEnded passed", result.stdout)
+
+    def test_keystore_records(self):
+        found = b") Found android.system.keystore2.IKeystoreService/default in framework VINTF manifest.\n"
+        log = (b"started service 'keystore2' has pid 67\n"
+               b"started service 'exec 3 (/system/bin/mid4x10-keystore-test)' has pid 68\n"
+               b"servicemanager: Caller(pid=68,uid=2000,sid=u:r:dumpstate:s0" + found +
+               b"servicemanager: Caller(pid=67,uid=1017,sid=u:r:keystore:s0" + found +
+               b"Service 'exec 3 (/system/bin/mid4x10-keystore-test)' (pid 68) exited with status 0 waiting\n"
+               b"Received sys.powerctl='reboot'\nService 'keystore2' (pid 67) received SIGTERM\n")
+        tee_registry.verify_keystore(log)
+        for old, new in ((b"pid=67", b"pid=68"), (b"pid 68)", b"pid 66)"), (b"status 0", b"status 46"),
+                         (b"dumpstate:s0", b"init:s0"), (b"SIGTERM", b"SIGABRT"),
+                         (b"Received", b"Service 'keystore2' (pid 67) exited\nReceived"),
+                         (b"Received", b"started service 'keystore2' has pid 72\nReceived")):
+            with self.subTest(old=old), self.assertRaises(ValueError):
+                tee_registry.verify_keystore(log.replace(old, new, 1))
+
+    def test_keystore_needs_registry(self):
+        result = subprocess.run([sys.executable, "-B", SCRIPT, *["."] * 4, "--keystore"], capture_output=True)
+        self.assertEqual(result.returncode, 2)
+        self.assertIn(b"--keystore requires --registry", result.stderr)
+
+    @unittest.skipUnless(all(os.getenv(k) for k in ENV), "needs ARM guest, registry client and policy")
+    def test_keystore_guest(self):
+        paths = [os.environ[k] for k in ENV]
+        result = subprocess.run([sys.executable, "-B", SCRIPT, *paths[:4], "--registry", *paths[4:], "--keystore"],
+                                capture_output=True, timeout=100)
+        self.assertEqual(result.returncode, 0, result.stderr[-1500:])
+        self.assertIn(b"keystore2 V6 remote security level passed", result.stdout)

@@ -1,0 +1,19 @@
+{
+  "tadu": 2,
+  "id": "t-883a19b8-c09b-434b-8e76-509f4b794c10",
+  "title": "Start Android 17 ARM keystore2 and query its Binder service using the diagnostic OP-TEE guest",
+  "state": "done",
+  "category": "general",
+  "type": "task",
+  "priority": "high",
+  "created": "2026-12-20",
+  "started": "2026-12-20",
+  "assignees": [
+    "agent:codex"
+  ],
+  "closed": "2026-12-20",
+  "result": "Start Android 17 ARM keystore2 and query its Binder service using the diagnostic OP-TEE guest",
+  "evidence": [
+    "Android 17 product keystore2 on enforcing ARM OP-TEE guest, six remote Binder services and both V6 interfaces confirmed through shutdown. Six registry tests passed after fixing adjacent record parsing, nine TEE tests and seven disk/second-stage tests passed. SOFTWARE diagnostic only."
+  ]
+}
