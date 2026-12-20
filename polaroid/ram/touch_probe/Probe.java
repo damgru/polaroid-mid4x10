@@ -9,6 +9,7 @@ import android.view.InputDevice;
 import android.view.MotionEvent;
 import android.view.Surface;
 import android.view.View;
+import android.view.WindowInsets;
 import android.view.WindowManager;
 
 /** Only consumes framework events delivered to its focused window. */
@@ -16,7 +17,7 @@ public final class Probe extends Activity {
     private static final String TAG = "MidTouchProbe";
     private static final int TOUCH = InputDevice.SOURCE_TOUCHSCREEN;
     private final Gesture gesture = new Gesture();
-    private boolean ready, done;
+    private boolean preparing, ready, done;
 
     private void end(String result) {
         if (done) return;
@@ -43,8 +44,18 @@ public final class Probe extends Activity {
     @Override public void onWindowFocusChanged(boolean focus) {
         super.onWindowFocusChanged(focus);
         if (done) return;
-        if (ready && !focus) { end("FAIL focus"); return; }
-        if (!focus || ready) return;
+        if (preparing && !focus) { end("FAIL focus"); return; }
+        if (!focus || preparing) return;
+        preparing = true;
+        View decor = getWindow().getDecorView();
+        decor.getWindowInsetsController().hide(WindowInsets.Type.systemBars());
+        // Let the launch transition finish before requesting the only replay.
+        decor.postOnAnimation(() -> decor.postOnAnimationDelayed(this::prepare, 1500));
+    }
+
+    private void prepare() {
+        if (done) return;
+        if (!hasWindowFocus()) { end("FAIL focus"); return; }
         if (!displayMatches()) { end("FAIL display"); return; }
         getWindow().getDecorView().requestUnbufferedDispatch(InputDevice.SOURCE_CLASS_POINTER);
         ready = true;
@@ -60,10 +71,14 @@ public final class Probe extends Activity {
     @Override public boolean dispatchTouchEvent(MotionEvent e) {
         if (done) return true;
         try {
-            if (!ready || !hasWindowFocus() || !displayMatches() || e.getSource() != TOUCH
-                    || (e.getFlags() & (MotionEvent.FLAG_CANCELED
-                    | MotionEvent.FLAG_WINDOW_IS_OBSCURED | MotionEvent.FLAG_WINDOW_IS_PARTIALLY_OBSCURED)) != 0)
-                throw new IllegalArgumentException("delivery");
+            if (!ready) throw new IllegalArgumentException("early");
+            if (!hasWindowFocus()) throw new IllegalArgumentException("focus");
+            if (!displayMatches()) throw new IllegalArgumentException("display");
+            if (e.getSource() != TOUCH)
+                throw new IllegalArgumentException("source=" + e.getSource());
+            int rejected = e.getFlags() & (MotionEvent.FLAG_CANCELED
+                    | MotionEvent.FLAG_WINDOW_IS_OBSCURED | MotionEvent.FLAG_WINDOW_IS_PARTIALLY_OBSCURED);
+            if (rejected != 0) throw new IllegalArgumentException("flags=" + rejected);
             InputDevice device = e.getDevice();
             if (device == null || device.getId() != e.getDeviceId() || !device.supportsSource(TOUCH))
                 throw new IllegalArgumentException("source");

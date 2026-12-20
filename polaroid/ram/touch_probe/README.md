@@ -114,3 +114,17 @@ The dual-core secure kernel and fresh modules passed a diskless evdev
 run with one tap and two simultaneous contacts. This is separate from
 the Android Activity check. No real I2C bus, touchscreen or firmware
 execution is involved.
+
+The first dual-core OP-TEE desktop run with profile 0x3670 finished
+BOOT_COMPLETED, verified the launcher after wake and started the focused
+1024x600 Activity. The guest requested one replay. The first event reached
+dispatchTouchEvent but failed the combined delivery check at step zero.
+There was no validated Android gesture in that run. It is unknown which
+delivery condition failed.
+
+The probe now hides the system bars on focus and schedules readiness
+after a frame and a further 1500 ms to let the window transition settle.
+It rechecks focus and bounds before READY. Delivery still requires an
+unobscured, uncancelled touchscreen event. Failures distinguish early
+delivery, focus, display, source and the rejected MotionEvent flag bits.
+The delay alone does not establish that the window is unobscured.
