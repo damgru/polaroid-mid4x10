@@ -931,7 +931,11 @@ Missing evidence, a launcher crash or a sleeping display fails the check.
 Both earlier runs without the XML failed on launcher crashes. With the
 feature installed in a fresh VM, the same system_server main thread
 started AppWidgetService and finished the step in 275 ms. This passes
-the service-only check. Full launcher verification remains pending.
+the service-only check. The same run reached sys.boot_completed=1
+and finished SystemUI StartServices in 431.483 s. After user unlock
+the system requested QuickstepLauncher, then stopped the activity.
+The window dump showed mSleeping=true and mCurrentFocus=null.
+Full launcher verification remains pending.
 
 For Android 17 minigbm the original Mapper5 getReservedRegion collected
 the address and size but returned success without assigning the outputs.
@@ -1311,6 +1315,12 @@ tones and no logged transfer loss. It counts repeats separated by 4096
 frames to help identify possible ring-buffer reuse. The host test covers
 all 441 alignments, a missing block, a simulated 4096-frame repeat and
 unmarked tones. No captured PCM is written to the log.
+
+The first indexed ARM run failed. It recovered 90 of 100 distinct IDs,
+with 73 repeat occurrences, 47 of them 4096 frames apart. The HAL
+logged two drops of 4096 frames, one with pcmWriteFailed=1. The tone
+detector alone reported a pass. These are measurements of the virtual
+loopback path and do not establish where each duplicate originated.
 
 For the second arm of that experiment, apply mid4x10-audio-sink.patch
 with the same --unidiff-zero procedure after mid4x10-audio-transfer.patch.

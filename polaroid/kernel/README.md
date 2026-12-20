@@ -114,6 +114,21 @@ DTB is still unknown. A USB
 console failure may leave no output. Keep the stock firmware and a
 verified rollback route available. The private image is not an installer.
 
+### Stock Linux RAM handoff
+
+The factory Linux 3.10 kernel cannot load a second kernel through
+standard ARM kexec. The offline check uses the matched boot and recovery
+kernel from this board. It validates all 324 markers for 82,836 symbols,
+checks six known ARM syscall table entries and verifies that syscall 347
+and both kexec_load aliases point to sys_ni_syscall (ENOSYS). The symbol
+table contains neither machine_kexec nor kexec_file_load. This rules out
+this route even for a signed image. It says nothing about the bootloader
+or the availability of a separate SD boot path.
+
+```sh
+python3 -B polaroid/check_stock_kexec.py "$PRIVATE_DTB" "$PRIVATE_BOOT" "$PRIVATE_RECOVERY"
+```
+
 ### Stock unlock risk assessment
 
 A read-only check after the host restart confirmed an authorized ADB

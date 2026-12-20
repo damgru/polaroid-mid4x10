@@ -1,0 +1,19 @@
+{
+  "tadu": 2,
+  "id": "t-32d0ee11-8960-4909-9b3d-8ab876efd472",
+  "title": "Check stock ARM kexec availability against matched local boot and recovery kernels",
+  "state": "done",
+  "category": "general",
+  "type": "task",
+  "priority": "high",
+  "created": "2026-12-20",
+  "started": "2026-12-20",
+  "assignees": [
+    "agent:codex"
+  ],
+  "closed": "2026-12-20",
+  "result": "Check stock ARM kexec availability against matched local boot and recovery kernels",
+  "evidence": [
+    "Verified matched local stock boot and recovery ARM kernel. Six syscall controls, 324 symbol markers and both aliases confirm syscall 347 is unimplemented. Four synthetic regression tests passed. No device action."
+  ]
+}
