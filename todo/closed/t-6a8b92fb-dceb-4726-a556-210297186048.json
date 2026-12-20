@@ -1,0 +1,19 @@
+{
+  "tadu": 2,
+  "id": "t-6a8b92fb-dceb-4726-a556-210297186048",
+  "title": "Verify offscreen GLES2 rendering and Mali interrupts on the physical Polaroid under stock Android",
+  "state": "done",
+  "category": "general",
+  "type": "task",
+  "priority": "high",
+  "created": "2026-12-20",
+  "started": "2026-12-20",
+  "assignees": [
+    "agent:codex"
+  ],
+  "closed": "2026-12-20",
+  "result": "Verify offscreen GLES2 rendering and Mali interrupts on the physical Polaroid under stock Android",
+  "evidence": [
+    "Two RAM-only stock shell trials, original libraries then NDK API 22 stubs. Both checked 1228800 pixels per run and recorded GP +2 PP +2 MMU 0. Temporary directories removed. Host Mesa detected stale second frame. No physical Lima or scanout claim."
+  ]
+}
