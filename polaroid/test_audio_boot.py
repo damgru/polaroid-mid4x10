@@ -218,6 +218,16 @@ init: Service 'mid4x10-audio-play' (pid 446) exited with status 0 oneshot
 12-19 10:02:38 shell 446 446 I MID4X10Record: PASS AudioRecord indexed input
 """
         check_record(console, log)
+        trigger = b"12-19 10:02:06 1003 445 445 I MID4X10Record: input ready, starting stimulus\n"
+        drained = b"12-19 10:02:23 1003 445 445 I MID4X10Record: ALSA 0,1 PCM_OUT drained\n"
+        synced = log.replace(b"12-19 10:02:19", trigger + b"12-19 10:02:19").replace(
+            b"12-19 10:02:38", drained + b"12-19 10:02:38", 1)
+        check_record(console, synced, synchronized=True)
+        for bad in (log, synced + trigger, synced.replace(drained, b""), synced.replace(trigger, b""),
+                    synced.replace(trigger, b"") + trigger, drained + synced.replace(drained, b""),
+                    synced.replace(drained, drained.replace(b"445 445", b"445 444"))):
+            with self.assertRaises(ValueError):
+                check_record(console, bad, synchronized=True)
         with self.assertRaises(ValueError):
             check_stereo(console, log)
         for old, new in ((b"dummy-virt", b"rk3126"), (b"status 0", b"status 1"), (b"pid 446", b"pid 445")):

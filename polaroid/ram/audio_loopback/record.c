@@ -12,11 +12,13 @@ typedef struct AServiceManager_NotificationRegistration AServiceManager_Notifica
 #include <string.h>
 #include <stdio.h>
 #include <sys/ioctl.h>
+#include <sys/system_properties.h>
 #include <time.h>
 #include <unistd.h>
 #include <sound/asound.h>
 #include <tinyalsa/asoundlib.h>
 #include "sequence.h"
+#define READY "debug.mid4x10.record_ready"
 #define LOG(...) __android_log_print(ANDROID_LOG_INFO, "MID4X10Record", __VA_ARGS__)
 #define CHECK(x)                                                                                   \
     do {                                                                                           \
@@ -61,6 +63,7 @@ int main(int argc, char **argv)
     ABinderProcess_startThreadPool();
     wait_services();
     if (argc == 2 && !strcmp(argv[1], "wait")) {
+        CHECK(__system_property_set(READY, "0") == 0);
         LOG("gate ready");
         return 0;
     }
@@ -120,8 +123,10 @@ int main(int argc, char **argv)
         tones += matches_tones(block);
         int old = seq.unique + seq.repeated;
         scan(&seq, block);
-        if (seq.reads == 1)
+        if (seq.reads == 1) {
             LOG("first input block via AudioRecord");
+            CHECK(__system_property_set(READY, "1") == 0);
+        }
         if (seq.unique + seq.repeated > old && old < (int)(sizeof seq.ids / sizeof seq.ids[0])) {
             streak = old && seq.ids[old] == seq.ids[old - 1] + 1 &&
                              seq.positions[old] == seq.positions[old - 1] + BLOCK_FRAMES
@@ -131,6 +136,7 @@ int main(int argc, char **argv)
                 best = streak;
         }
     }
+    CHECK(__system_property_set(READY, "0") == 0);
     int xruns = AAudioStream_getXRunCount(stream);
     CHECK(AAudioStream_requestStop(stream) == AAUDIO_OK);
     CHECK(AAudioStream_close(stream) == AAUDIO_OK);
@@ -144,6 +150,8 @@ int main(int argc, char **argv)
     return 0;
 }
 #else
+#include "record_ready.h"
+
 int main(void)
 {
     CHECK(getuid() == 1003);
@@ -165,15 +173,18 @@ int main(void)
                                 .start_threshold = 2 * SAMPLE_RATE,
                                 .stop_threshold = 131072};
     LOG("Loopback input stimulus armed");
-    // Let AudioRecord open the primary input before injecting the two-second buffer.
-    sleep(18);
+    CHECK(wait_for_input());
+    LOG("input ready, starting stimulus");
     struct pcm *out = pcm_open(0, 1, PCM_OUT | PCM_NORESTART, &config);
     CHECK(out && pcm_is_ready(out) && pcm_get_buffer_size(out) == 131072 && pcm_prepare(out) == 0);
     struct snd_xferi x = {.buf = tx, .frames = 2 * SAMPLE_RATE};
     int rc = ioctl(pcm_get_poll_fd(out), SNDRV_PCM_IOCTL_WRITEI_FRAMES, &x);
     LOG("ALSA 0,1 PCM_OUT rc=%d frames=%ld errno=%d", rc, (long)x.result, rc < 0 ? errno : 0);
     CHECK(rc == 0 && x.result == 2 * SAMPLE_RATE);
-    sleep(4);
+    // Drain while playback still owns the frames instead of leaving an empty
+    // running PCM to underrun at the end of the trailing silence.
+    CHECK(ioctl(pcm_get_poll_fd(out), SNDRV_PCM_IOCTL_DRAIN) == 0);
+    LOG("ALSA 0,1 PCM_OUT drained");
     pcm_close(out);
     return 0;
 }

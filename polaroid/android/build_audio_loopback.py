@@ -12,7 +12,8 @@ NAME = "mid4x10-audio-test"
 
 def host_tests():
     with tempfile.TemporaryDirectory() as directory:
-        for name in ("tone_test", "gate_test", "capture_test", "sequence_test", "drain_test"):
+        for name in ("tone_test", "gate_test", "capture_test", "sequence_test", "drain_test",
+                     "record_ready_test"):
             binary = Path(directory) / name
             subprocess.run(["cc", "-std=c11", "-Wall", "-Wextra", "-Werror",
                             SOURCE / (name + ".c"), "-lm", "-o", binary], check=True)

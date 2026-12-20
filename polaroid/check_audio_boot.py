@@ -273,7 +273,7 @@ def check_stereo(console, logcat, *, reject_drops=False, sustained=False, indexe
         return check_positions(trace, int(first[0]) - 1, *map(int, stops[0]))
 
 
-def check_record(console, logcat):
+def check_record(console, logcat, *, synchronized=False):
     """Check the reverse cable, device 1 playback into the primary input on device 0."""
     hal = _check_streams(console, logcat, loopback=True)
     require(b"Machine model: linux,dummy-virt" in console, "expected the isolated QEMU virt guest")
@@ -311,6 +311,11 @@ def check_record(console, logcat):
     require(ready.end() < armed.start() < write.start() < stats.start()
             and ready.end() < opened.start() < started.start() < first.start() < write.start(),
             "input probe order mismatch or no lead-in")
+    if synchronized:
+        trigger = event(source, b"input ready, starting stimulus")
+        drained = event(source, b"ALSA 0,1 PCM_OUT drained")
+        require(max(first.end(), armed.end()) < trigger.start() < write.start()
+                and write.end() < drained.start() < stats.start(), "invalid stimulus handshake")
     require(re.search(rb"(?m)^\S+ +\S+ +1041 +" + hal
                       + rb" +\d+ D alsa_device_proxy: proxy_open\(card:0 device:0 PCM_IN\)\r?$",
                       logcat[ready.end():write.start()]), "missing primary ALSA input open before stimulus")
@@ -367,13 +372,16 @@ if __name__ == "__main__":
     stereo.add_argument("console", type=Path)
     stereo.add_argument("logs", nargs="+", type=Path, help="logcat files from one guest, oldest first")
     record = modes.add_parser("record", help="check the separate indexed AudioRecord input experiment")
+    record.add_argument("--synchronized", action="store_true",
+                        help="also require stimulus after the first read and a successful ALSA drain")
     record.add_argument("console", type=Path)
     record.add_argument("logs", nargs="+", type=Path, help="logcat files from one guest, oldest first")
     args = parser.parse_args()
     if args.action == "clip":
         boot_clip(args.output)
     elif args.action == "record":
-        check_record(read_local(args.console, 64 << 20), b"\n".join(read_local(p, 8 << 20) for p in args.logs))
+        check_record(read_local(args.console, 64 << 20), b"\n".join(read_local(p, 8 << 20) for p in args.logs),
+                     synchronized=args.synchronized)
         print("Virtual AudioRecord input verified. Physical microphone untested.")
     elif args.action == "stereo":
         console = read_local(args.console, 64 << 20)

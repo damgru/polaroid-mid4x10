@@ -1593,7 +1593,7 @@ to run the experiment. A policy denial or privacy mute is a failure.
 
 ```sh
 python3 -B polaroid/android/build_audio_loopback.py --record "$AOSP" "$PRODUCT" "$PRIVATE/record"
-python3 -B polaroid/check_audio_boot.py record "$CONSOLE" "$LOGCAT"
+python3 -B polaroid/check_audio_boot.py record --synchronized "$CONSOLE" "$LOGCAT"
 ```
 
 Supply nonempty logcat files from one run, oldest first. The graphics
@@ -1627,6 +1627,22 @@ In another trial createRecord exceeded the 3 + 2 second TimeCheck limit
 while opening the HAL input. The writer completed before the reader
 could confirm opening the stream. The reader eventually received SIGALRM.
 Neither run proves usable recording.
+
+The updated writer waits up to 80 seconds for the first complete
+AudioRecord block. The shell gate first resets the nonpersistent
+debug.mid4x10.record_ready property. The reader signals readiness after
+its first read and clears the property at the end of capture. The writer
+requires a successful ALSA drain. Use --synchronized to require both
+markers in order. The original command remains available for earlier
+logs. Always deploy both test binaries from the same build. The fixture
+belongs only in a fresh disconnected guest.
+
+For a separate QEMU timing experiment the guest uses
+audio.timecheck.timeout_duration_ms=6000 and
+audio.timecheck.second_chance_duration_ms=4000. These match the AOSP
+emulator values in media/utils/TimeCheck.cpp. The probe guest did not
+advertise ro.boot.qemu and otherwise used 3000 and 2000 ms. Keep the
+watchdog enabled and leave the tablet configuration unchanged.
 
 The product selects the vendor APEX com.android.hardware.audio and the
 AOSP effects configuration. The core AIDL v4 manifest advertises default,
