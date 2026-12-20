@@ -3,6 +3,7 @@
 set -euo pipefail
 android=false
 vm=false
+btf=false
 usb=false
 camera=false
 inputs=false
@@ -12,9 +13,10 @@ codec=false
 iommu=false
 graphics=false
 case ${1:-} in
-    --android-vm|--android|--usb)
+    --android-vm|--android|--android-btf|--android-vm-btf|--usb)
         if [[ $1 != --usb ]]; then android=true; fi
-        if [[ $1 == --android-vm ]]; then vm=true; fi
+        if [[ $1 == --android-vm* ]]; then vm=true; fi
+        if [[ $1 == *-btf ]]; then btf=true; fi
         usb=true; camera=true; inputs=true; network=true; audio=true; shift ;;
     --camera)         camera=true; inputs=true; network=true; audio=true; shift ;;
     --input)          inputs=true; network=true; audio=true; shift ;;
@@ -28,7 +30,7 @@ if $audio; then codec=true; fi
 if $codec; then iommu=true; fi
 if $iommu; then graphics=true; fi
 if [[ $# != 2 ]]; then
-    echo "Usage: $0 [--graphics|--graphics-iommu|--video|--audio|--network|--input|--camera|--usb|--android|--android-vm] LINUX_SOURCE NEW_SD_OUTPUT_DIR" >&2
+    echo "Usage: $0 [--graphics|--graphics-iommu|--video|--audio|--network|--input|--camera|--usb|--android|--android-vm|--android-btf|--android-vm-btf] LINUX_SOURCE NEW_SD_OUTPUT_DIR" >&2
     exit 2
 fi
 src=$(realpath "$1")
@@ -118,6 +120,10 @@ if $vm; then
 else
     cat "$here/rk312x.config" >> "$out/sd.config"
 fi
+if $btf; then
+    # Keep the ARM decompression workspace below the legacy ramdisk.
+    printf '%s\n' CONFIG_DEBUG_INFO_DWARF5=y CONFIG_DEBUG_INFO_BTF=y CONFIG_CC_OPTIMIZE_FOR_SIZE=y >> "$out/sd.config"
+fi
 build=(make -s -C "$src" O="$out" ARCH=arm LLVM=1)
 "${build[@]}" KCONFIG_ALLCONFIG="$out/sd.config" allnoconfig
 if ! $vm; then "$here/check-rk312x.sh" config "$out"; fi
@@ -136,6 +142,10 @@ if grep -Eq '^CONFIG_(ZRAM_WRITEBACK|VIRTIO_BLK)=[ym]' "$out/.config"; then
     exit 1
 fi
 "${build[@]}" -j"${JOBS:-3}" "${targets[@]}"
+if $btf; then
+    # Check only decompressor bounds. The actual DTB handoff remains unknown.
+    python3 -B "$here/../check_boot_memory.py" "$out" --bounds-only
+fi
 if ! $vm; then "$here/check-rk312x.sh" linked "$out"; fi
 name=rk3126-midb147pce51-sd
 clang -E -nostdinc "${cpp[@]}" -I "$src/include" -I "$src/arch/arm/boot/dts/rockchip" \

@@ -957,6 +957,42 @@ BPF objects. Keep this configuration experimental. Recheck the
 combined kernel, ramdisk and resources against the boot slot before
 any boot-image test.
 
+### Experimental Android BTF builds
+
+Use the same patched source trees as for `--android` and `--android-vm`
+respectively, with pahole 1.31 available on PATH. Use new output paths.
+
+```sh
+polaroid/kernel/build-sd.sh --android-btf "$BOARD_SRC" "$BOARD_OUT"
+polaroid/kernel/build-sd.sh --android-vm-btf "$VM_SRC" "$VM_OUT"
+python3 -B polaroid/check_boot_memory.py "$BOARD_OUT" "$BOARD_OUT/rk3126-midb147pce51-sd.dtb"
+```
+
+With DWARF5 and BTF alone the heap crossed 0x62000000 by 60,304 bytes.
+Both new profiles also select CC_OPTIMIZE_FOR_SIZE and run the
+decompressor bounds check after linking. On Linux 7.3.9 with LLVM 21
+the board zImage measured 8,739,056 bytes and left 1,551,032 bytes
+before the assumed ramdisk. The VM build measured 8,750,768 bytes and
+left 1,533,688 bytes in the same model. Both passed 27/27 atomic tests
+and isolated Bionic TCP and DHCP checks under QEMU. Both still emitted
+13 resolve_btfids warnings. The original profiles remain unchanged.
+
+Expect the final command to exit 1 for this board build. The inflated
+Image spans [0x60008000, 0x6161e450), covering both candidate DTB
+locations. The bounds check alone does not establish a safe handoff.
+
+In the separate `qemu_external.py` test with the board build and
+entry at 0x62000000, all four relocated layouts preserved the full
+23,159,888-byte Image, 29,673-byte DTB and 1,414,144-byte synthetic
+ramdisk at Image entry. This includes both modeled r2 values 0x65600000
+and 0x65400000. No physical loader address was measured.
+
+With the VM profile and the Android 17 ARM32 BPF patch, the guest passed
+`check_wakelock.py --accounting`. Both wakeup programs attached, the
+suspend service opened the map, the DMA-BUF iterator attached and no
+timeInState load error was reported. This does not verify counter values.
+The fuseMedia load still failed. The dummy USB host enumerated once.
+
 ### Factory CPU clock coverage
 
 On the running stock tablet, take only the CPU0 policy counters using

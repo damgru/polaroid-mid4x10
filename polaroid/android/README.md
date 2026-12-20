@@ -2972,6 +2972,8 @@ Do not apply it to a product using a 64-bit kernel, even if its Android
 applications use 32-bit ARM. In a separate kernel build enable DWARF5
 and DEBUG_INFO_BTF with pahole 1.31, then check boot memory again.
 The first BTF build exceeded the modeled decompressor limit.
+Use the [size-optimized profiles](../kernel/README.md#experimental-android-btf-builds)
+for repeat tests.
 The default board build does not enable these options.
 
 ```sh

@@ -40,8 +40,12 @@ def spans(image_size, bss_size, symbols, stack):
         base = destination - begin
         regions["relocated decompressor"] = (destination, base + stack)
     regions["decompression heap"] = (base + stack, base + stack + 65536)
-    require(all(RAM <= lo < hi <= INITRD for lo, hi in regions.values()),
-            "kernel or decompressor reaches the assumed initramfs address")
+    for name, (lo, hi) in regions.items():
+        require(RAM <= lo < hi, f"invalid {name} span")
+    name, (_, limit) = max(regions.items(), key=lambda item: item[1][1])
+    require(limit <= INITRD,
+            f"{name} ends at {limit:#x}, {limit - INITRD} bytes beyond "
+            f"the assumed initramfs start {INITRD:#x}")
     return regions
 
 
@@ -92,12 +96,22 @@ def collisions(regions, address, length):
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("build", type=Path)
-    parser.add_argument("dtb", type=Path, help="exact compiled Polaroid tree, not the QEMU virt tree")
+    parser.add_argument("dtb", type=Path, nargs="?", help="exact compiled Polaroid tree, not the QEMU virt tree")
     parser.add_argument("--image", type=Path, help="optional matching private Android boot slot")
     parser.add_argument("--r2", type=lambda s: int(s, 0), help="test one hypothetical external DTB address")
+    parser.add_argument("--bounds-only", action="store_true", help="check the decompression workspace only")
     args = parser.parse_args()
+    if args.bounds_only:
+        if args.dtb or args.image or args.r2 is not None:
+            parser.error("--bounds-only takes only the build directory")
+    elif not args.dtb:
+        parser.error("provide a DTB for the handoff check or select --bounds-only")
     try:
         kernel, regions = check_build(args.build)
+        if args.bounds_only:
+            margin = INITRD - max(end for _, end in regions.values())
+            print(f"ARM decompression margin before assumed initramfs: {margin} bytes. DTB placement unchecked.")
+            return 0
         tree = read_local(args.dtb, BOOT)
         compatible = subprocess.check_output(["fdtget", "-ts", args.dtb, "/", "compatible"])
         require(compatible.strip() == b"polaroid,midb147pce51 rockchip,rk3126", "wrong board")

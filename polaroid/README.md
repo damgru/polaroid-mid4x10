@@ -153,7 +153,13 @@ python3 -B polaroid/check_boot_memory.py "$BUILD" "$BOARD_DTB"
 python3 -B polaroid/check_boot_memory.py "$BUILD" "$BOARD_DTB" --r2 0x68008000
 ```
 
-The first command tests two hypotheses, the stock tags address and
+For a build without a known DTB location, use
+`python3 -B polaroid/check_boot_memory.py "$BUILD" --bounds-only`.
+This separate check reports the space left before the assumed ramdisk.
+It rejects DTB, image and r2 arguments so it cannot silently skip an
+explicit handoff check.
+
+The first command in the block above tests two hypotheses, the stock tags address and
 the DTB inside the second payload. Exit 1 means an overlap, 2 rejects
 unsupported input and 0 means no overlap under the supplied assumptions.
 For the small probe and the larger Android diagnostic build the inflated

@@ -1,5 +1,7 @@
 """Model the ARM self-relocator separately from the external DTB."""
 import os
+import subprocess
+import sys
 from pathlib import Path
 import unittest
 
@@ -12,6 +14,14 @@ def fixture(size=5780352):
 
 
 class BootMemoryTest(unittest.TestCase):
+    def test_bounds_cli_rejects_partial_handoff(self):
+        checker = Path(__file__).with_name("check_boot_memory.py")
+        for args in ([], ["--bounds-only", "tree.dtb"], ["--bounds-only", "--image", "slot"],
+                     ["--bounds-only", "--r2", "0"]):
+            result = subprocess.run([sys.executable, "-B", checker, "unused", *args], capture_output=True)
+            self.assertEqual(result.returncode, 2)
+            self.assertIn(b"--bounds-only", result.stderr.splitlines()[-1])
+
     def test_self_relocation_does_not_move_external_dtb(self):
         regions = fixture()
         self.assertEqual(regions["relocated decompressor"], (0x6058bc00, 0x60804a30))
@@ -37,7 +47,7 @@ class BootMemoryTest(unittest.TestCase):
         self.assertEqual(regions["decompression heap"], (0x60680ef0, 0x60690ef0))
 
     def test_relocation_can_hit_ramdisk_even_when_image_fits(self):
-        with self.assertRaisesRegex(ValueError, "initramfs"):
+        with self.assertRaisesRegex(ValueError, r"decompression heap ends at 0x[0-9a-f]+, [1-9]\d* bytes .*initramfs"):
             fixture(INITRD - RAM - 0x100000)
 
     @unittest.skipUnless(os.getenv("BOOT_MEMORY_BUILD"), "set BOOT_MEMORY_BUILD to a Linux 7.3.9 build")

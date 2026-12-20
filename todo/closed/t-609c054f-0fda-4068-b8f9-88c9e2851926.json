@@ -1,0 +1,19 @@
+{
+  "tadu": 2,
+  "id": "t-609c054f-0fda-4068-b8f9-88c9e2851926",
+  "title": "Keep the RK3126 kernel with BTF below the assumed initramfs during decompression and test the size profile",
+  "state": "done",
+  "category": "general",
+  "type": "task",
+  "priority": "high",
+  "created": "2026-12-20",
+  "started": "2026-12-20",
+  "assignees": [
+    "agent:codex"
+  ],
+  "closed": "2026-12-20",
+  "result": "Keep the RK3126 kernel with BTF below the assumed initramfs during decompression and test the size profile",
+  "evidence": [
+    "Linux 7.3.9 board and VM BTF profiles leave 1551032 and 1533688 bytes. Both passed 27 atomic cases. Four QEMU external layouts preserved all payloads. Two unrelocated DTB assumptions still collide. Physical handoff unknown."
+  ]
+}
