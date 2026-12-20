@@ -26,6 +26,27 @@ MIB = 1024**2
 PAGE_BYTES = 4096
 
 
+def rockchip_fdt(tree, before_initrd, r2, base, size):
+    """Model the reference U-Boot reserve map for a packed, empty-map v17 tree."""
+    require(len(tree) >= 56, "short FDT")
+    magic, total, dt, strings, reserve, version, _, _, names, nodes = struct.unpack_from(">10I", tree)
+    require(magic == 0xd00dfeed and version == 17 and reserve == 40 and dt == 56
+            and tree[40:56] == bytes(16) and dt + nodes == strings
+            and strings + names == total == len(tree), "expected packed FDT with empty reserve map")
+    require(r2 % PAGE_BYTES == 0 and 56 <= before_initrd <= total and size > 0, "bad FDT layout")
+    # fdt_shrink_to_minimum reserves a page-rounded blob before fdt_initrd.
+    # image_setup_libfdt then increases totalsize by FDT_RAMDISK_OVERHEAD.
+    span = (before_initrd + 5 * 16 + PAGE_BYTES - 1) & -PAGE_BYTES
+    expanded = span + 0x80
+    entries = struct.pack(">4Q", r2, span, base, size)
+    require(total + len(entries) <= expanded, "FDT exceeds initrd fixup space")
+    require(r2 + expanded <= base or base + size <= r2, "expanded FDT overlaps initrd")
+    # Keep the original terminator, structure block and string table intact.
+    result = bytearray(tree[:reserve] + entries + tree[reserve:])
+    struct.pack_into(">3I", result, 4, expanded, dt + len(entries), strings + len(entries))
+    return bytes(result).ljust(expanded, b"\0"), span
+
+
 def regions(read, address):
     # Linux 7.3.9 ARM, !LPAE, !NUMA. One memblock_type and its region array.
     count, capacity, total, pointer, _ = struct.unpack("<5I", read(address, 20))
@@ -471,7 +492,8 @@ def android_mounts(entry, sock, syms, read, word, stop, sd_match=None, tablet=Fa
 
 
 def observe(sock, syms, base, blob, stale, mib=None, remap=None, timer=False, pid1=False, entry=None,
-            uid=UID, sd_match=None, tablet=False, vkms=False, vkms_seconds=None, dual=False, rng=False):
+            uid=UID, sd_match=None, tablet=False, vkms=False, vkms_seconds=None, dual=False, rng=False,
+            fdt_reservation=None):
     def read(address, size):
         data = bytes.fromhex(request(sock, f"m{address:x},{size:x}").decode())
         require(len(data) == size, "short kernel memory read")
@@ -506,7 +528,14 @@ def observe(sock, syms, base, blob, stale, mib=None, remap=None, timer=False, pi
             "unexpected virtual initrd reservation")
     if mib:
         ret = stop(syms["dma_contiguous_reserve"])
-        before = page_set(regions(read, syms["memblock"] + 28))
+        ranges = regions(read, syms["memblock"] + 28)
+        before = page_set(ranges)
+        if fdt_reservation:
+            r2, span = fdt_reservation
+            for addr, length in ((r2, span), (base, len(blob))):
+                require(any(lo <= addr and addr + length <= hi for lo, hi, _ in ranges),
+                        "missing Rockchip FDT or initrd reservation before CMA")
+            print(f"Rockchip memreserve: FDT={r2:#x}+{span}, initrd={base:#x}+{len(blob)}")
         stop(ret)
         after = page_set(regions(read, syms["memblock"] + 28))
         top = 0x80000000 if mib == 512 else 0x9dc00000
@@ -678,7 +707,7 @@ def verify_slot(kernel, payload, uid, packed_kernel, packed_blob):
 
 def early(build, *, memory=False, full_stock=None, irq=False, timer=False, pid1=False, product=None,
           synthetic_sd=False, tablet_system=None, qemu_vkms=None, vkms_seconds=None, qemu_dual=False,
-          qemu_rng=None, stock_slot=None):
+          qemu_rng=None, stock_slot=None, rockchip_fixups=False):
     if vkms_seconds is not None:
         require(qemu_vkms is not None and 5 <= vkms_seconds <= 600 and vkms_seconds % 5 == 0,
                 "VKMS timing needs --qemu-vkms and a multiple of 5 seconds from 5 to 600")
@@ -711,7 +740,7 @@ def early(build, *, memory=False, full_stock=None, irq=False, timer=False, pid1=
     if full_stock is not None:
         check_board(read_local(full_stock, BOOT))
     mib = 1024 if full_stock else 512
-    measure = irq or memory or full_stock is not None
+    measure = irq or memory or full_stock is not None or rockchip_fixups
     if measure:
         config = set((build / ".config").read_text().splitlines())
         require({"CONFIG_HIGHMEM=y", "CONFIG_CMA_SIZE_MBYTES=24", "CONFIG_ARCH_KEEP_MEMBLOCK=y"}
@@ -786,20 +815,32 @@ def early(build, *, memory=False, full_stock=None, irq=False, timer=False, pid1=
             cases = ((False, False, True),)
         elif irq:
             cases = ((False, False, False), (False, False, True))
+        if rockchip_fixups:
+            original = path.read_bytes()
         for move, stale, remap in cases:
+            if rockchip_fixups:
+                # The previous case already set linux,initrd-*.
+                path.write_bytes(original)
             if irq:
                 gic_tree(path, full_stock, remap)
             if card is not None:
                 pci_tree(path)
-            r2, base = modeled_layout(move=move, ramdisk_size=len(blob))
+            layout = {"tree_size": len(original)} if rockchip_fixups else {}
+            r2, base = modeled_layout(move=move, ramdisk_size=len(blob), **layout)
             extra = " initrd=0x%x,0x%x" % STALE if stale else ""
             subprocess.run(["fdtput", "-ts", path, "/chosen", "bootargs", args + extra], check=True)
+            before_initrd = path.stat().st_size
             for key, value in (("start", base), ("end", base + len(blob))):
                 subprocess.run(["fdtput", "-tu", path, "/chosen", "linux,initrd-" + key,
                                 str(value)], check=True)
             tree = path.read_bytes()
             require((r2, base) == modeled_layout(move=move, tree_size=len(tree),
                                                 ramdisk_size=len(blob)), "unstable memory model")
+            reservation = None
+            if rockchip_fixups:
+                tree, span = rockchip_fdt(tree, before_initrd, r2, base, len(blob))
+                require(len(tree) <= len(original) + 0x3000, "exceeded U-Boot FDT padding")
+                reservation = (r2, span)
             # QEMU virt starts at 0x40000000, 512 MiB below the RK3126 RAM bank.
             matches = (True, False) if synthetic_sd else (True,) if tablet else (None,)
             for match in matches:
@@ -812,6 +853,7 @@ def early(build, *, memory=False, full_stock=None, irq=False, timer=False, pid1=
                     memory_mib=mib + 512, cpus=2 if irq else 1, cntfrq=RATE if timer else None,
                     after_image=partial(observe, syms=syms, base=base, blob=ramdisk, stale=stale,
                                         mib=mib if measure and not stale else None, remap=remap,
+                                        fdt_reservation=reservation,
                                         timer=timer, pid1=pid1, entry=entry, uid=xbc_uid, sd_match=match,
                                         tablet=tablet, dual=qemu_dual, vkms=qemu_vkms is not None,
                                         vkms_seconds=vkms_seconds, rng=qemu_rng is not None))
@@ -823,6 +865,8 @@ if __name__ == "__main__":
     mode = parser.add_mutually_exclusive_group()
     mode.add_argument("--memory", action="store_true", help="measure 512 MiB through init_IRQ entry")
     mode.add_argument("--full-stock", type=Path, help="stock DTB for the 1 GiB memory experiment")
+    parser.add_argument("--rockchip-fixups", action="store_true",
+                        help="model Rockchip FDT and initrd reservations and check them before CMA")
     parser.add_argument("--irq", action="store_true",
                         help="compare unmapped and virt GIC on in-place layout through time_init entry")
     parser.add_argument("--timer", action="store_true", help="follow first physical timer tick on virt GIC")
@@ -847,7 +891,7 @@ if __name__ == "__main__":
         early(args.build, memory=args.memory, full_stock=args.full_stock, irq=args.irq, timer=args.timer,
               pid1=args.pid1, product=args.product, synthetic_sd=args.synthetic_sd, tablet_system=args.tablet_system,
               qemu_vkms=args.qemu_vkms, vkms_seconds=args.vkms_seconds, qemu_dual=args.qemu_dual,
-              qemu_rng=args.qemu_rng, stock_slot=args.stock_slot)
+              qemu_rng=args.qemu_rng, stock_slot=args.stock_slot, rockchip_fixups=args.rockchip_fixups)
     except TabletBlocked as error:
         raise SystemExit(str(error)) from None
     stage = "time_init" if args.irq else "IRQ initialization"

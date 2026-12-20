@@ -14,7 +14,7 @@ from qemu_early import (FIRST_STAGE, INIT_PC, android_entry, check_first_stage, 
                         check_vm_display, varied_frames, virt_sched_clock, virt_psci_tree,
                         check_user_time, cpu_user_ns, guest_modules, check_vm_rng, virt_rng_tree)
 from qemu_handoff import check_rng_transfer
-from qemu_early import UID, verify_slot
+from qemu_early import UID, rockchip_fdt, verify_slot
 from sd_boot import sd_bootconfig
 
 
@@ -245,6 +245,29 @@ class GicTest(unittest.TestCase):
 
 
 class MemblockTest(unittest.TestCase):
+    def test_rockchip_reservations_and_final_size(self):
+        # A packed minimal v17 tree with an empty root and reserve map.
+        header = struct.pack(">10I", 0xd00dfeed, 72, 56, 72, 40, 17, 16, 0, 0, 16)
+        tree = header + bytes(16) + struct.pack(">4I", 1, 0, 2, 9)
+        r2, base = 0x65600000, 0x65bf0000
+        data, span = rockchip_fdt(tree, len(tree), r2, base, 8192)
+        self.assertEqual((span, len(data)), (4096, 4224))
+        self.assertEqual(struct.unpack_from(">4I", data, 4), (4224, 88, 104, 40))
+        self.assertEqual(struct.unpack_from(">6Q", data, 40), (r2, 4096, base, 8192, 0, 0))
+        self.assertEqual(data[88:104], tree[56:])
+        # Sizing uses the tree before the two /chosen properties were added.
+        boundary = bytearray(tree.ljust(4096, b"\0"))
+        struct.pack_into(">I", boundary, 4, len(boundary))
+        struct.pack_into(">I", boundary, 32, len(boundary) - len(tree))
+        for prior, expected in ((4016, 4096), (4017, 8192)):
+            _, reserved = rockchip_fdt(boundary, prior, r2, base, 8192)
+            self.assertEqual(reserved, expected)
+        with self.assertRaisesRegex(ValueError, "overlaps"):
+            rockchip_fdt(tree, len(tree), r2, r2 + span, 8192)
+        for invalid in (tree[:-1], data, tree[:40] + bytes([1]) + tree[41:]):
+            with self.assertRaisesRegex(ValueError, "packed FDT"):
+                rockchip_fdt(invalid, len(tree), r2, base, 8192)
+
     def test_fragmented_reservations_in_same_page(self):
         regions = [(0x1000, 0x1030, 32), (0x10ff, 0x2000, 32), (0x3000, 0x3001, 0)]
         self.assertEqual(page_set(regions), {1, 3})
@@ -265,6 +288,17 @@ class MemblockTest(unittest.TestCase):
 
 @unittest.skipUnless(os.getenv("EARLY_QEMU_BUILD"), "requires ARM hardware build and QEMU")
 class EarlyBootTest(unittest.TestCase):
+    def test_rockchip_fixups(self):
+        with redirect_stdout(io.StringIO()) as output:
+            early(Path(os.environ["EARLY_QEMU_BUILD"]), rockchip_fixups=True)
+        log = output.getvalue()
+        self.assertEqual(log.count("Rockchip memreserve:"), 2)
+        self.assertIn("Rockchip memreserve: FDT=0x65600000+", log)
+        self.assertIn("Rockchip memreserve: FDT=0x65400000+", log)
+        self.assertEqual(log.count("Pre-IRQ managed="), 2)
+        self.assertEqual(log.count("XBC nodes=5, bytes=103"), 2)
+        self.assertEqual(log.count("XBC nodes=0, bytes=0"), 1)
+
     @unittest.skipUnless(os.getenv("STOCK_DTB"), "requires stock DTB, clang and lld")
     def test_external_pid1(self):
         with redirect_stdout(io.StringIO()) as output:

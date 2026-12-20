@@ -1,0 +1,20 @@
+{
+  "tadu": 2,
+  "id": "t-4c1694cd-0f6a-4c47-96bb-d38e1cd3a593",
+  "title": "Model Rockchip FDT relocation metadata and check early ARM memory reservations in QEMU",
+  "state": "done",
+  "category": "general",
+  "type": "task",
+  "priority": "high",
+  "kind": "task",
+  "created": "2026-12-20",
+  "started": "2026-12-20",
+  "assignees": [
+    "agent:boardboot"
+  ],
+  "closed": "2026-12-20",
+  "result": "Model Rockchip FDT relocation metadata and check early ARM memory reservations in QEMU",
+  "evidence": [
+    "33 early boot tests passed in two runs. With --rockchip-fixups the ARM BTF SD kernel verified a 32896-byte FDT, 32768-byte self-reservation and both ramdisk placements at 512 MiB and 1 GiB. First-stage Android 17 mounted synthetic metadata and system, then rejected a wrong boot UUID in the control run. Physical loader addresses remain unverified."
+  ]
+}

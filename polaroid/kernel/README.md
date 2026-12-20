@@ -993,6 +993,36 @@ suspend service opened the map, the DMA-BUF iterator attached and no
 timeInState load error was reported. This does not verify counter values.
 The fuseMedia load still failed. The dummy USB host enumerated once.
 
+### Rockchip FDT reservations in early boot
+
+Run the SD kernel on one emulated Cortex-A7 with a synthetic ramdisk.
+The second command uses the verified stock DTB to check the 1 GiB map.
+
+```sh
+python3 -B polaroid/qemu_early.py "$BOARD_OUT" --rockchip-fixups
+python3 -B polaroid/qemu_early.py "$BOARD_OUT" --rockchip-fixups --full-stock "$STOCK_DTB"
+```
+
+The optional flag models the reservation steps in Rockchip U-Boot
+(`common/fdt_support.c` and `common/image-fdt.c`) on a temporary packed
+v17 tree with an empty reserve map. Before adding the initrd properties,
+U-Boot allows 80 bytes for entries and rounds the DTB reservation up to
+a page. It then adds 128 bytes to `totalsize` and reserves the ramdisk.
+The test rejects overlap with the expanded tree and checks both
+reservations in Linux memblock before CMA allocation.
+
+With the BTF board build above, both modeled placements preserved all
+32,896 DTB bytes, including a 32,768-byte self-reservation. Both reached
+`init_IRQ` with 470,692 KiB managed at 512 MiB or 956,756 KiB at 1 GiB.
+The stale initrd argument control found zero bootconfig nodes.
+
+Adding `--product "$PRODUCT_OUT" --synthetic-sd` to the 1 GiB command
+tested the in-place ramdisk with Android 17 first-stage init and a
+virtual GIC. It mounted synthetic /metadata read-write and /system
+read-only, and rejected the wrong boot UUID on the same virtual card.
+The physical loader's final r2, fixups and additional reservations
+remain unknown.
+
 ### Factory CPU clock coverage
 
 On the running stock tablet, take only the CPU0 policy counters using
