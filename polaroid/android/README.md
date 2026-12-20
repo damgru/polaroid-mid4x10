@@ -951,6 +951,16 @@ passed, then the window observation still showed no active home screen.
 The top-resumed callbacks were only 27 ms apart. They do not measure
 screen visibility. Full launcher verification remains pending.
 
+A second guest passed the same widget test. A verified 3600000 ms
+screen timeout and a single wake request kept the display fully on
+during the first window samples. Both draw-complete flags were true.
+The only sleep token was keyguard. The focused app was QuickstepLauncher,
+but the focused window belonged to NotificationShade. Later, power
+management logged an activity timeout of 10000 ms from WindowManager
+and switched off the screen despite the longer system setting. Compare
+mCurrentFocus and mFocusedApp in the same dump before starting another
+activity. Neither the wake response nor the widget alone proves focus.
+
 For Android 17 minigbm the original Mapper5 getReservedRegion collected
 the address and size but returned success without assigning the outputs.
 The two-line mapper patch above fixes both assignments. Retest after
@@ -1445,6 +1455,15 @@ order, including the Zygote fork. Neither check proves IP connectivity.
 python3 -B polaroid/check_wifi.py "$CONSOLE" "$OLDER_LOGCAT" "$LATEST_LOGCAT"
 python3 -B polaroid/check_wifi.py "$CONSOLE" "$OLDER_LOGCAT" "$LATEST_LOGCAT" --associated
 ```
+
+With the isolated hwsim AP, the association check subsequently passed
+during a live connection. The guest reported a connected network but
+a null IP address. Android logged NETWORK_SELECTION_DISABLED_DHCP_FAILURE
+and the supplicant disconnected locally 59.7 s after connecting. A new
+association also ended without a lease. The fixture server had exited
+before link-up. Run the association check again at the end of each
+observation and require a separate DHCP acknowledgement and assigned
+address before reporting an Android IP connection.
 
 The SD tree keeps the physical radio off. Verify power sequencing, SDIO
 enumeration, legal firmware and regulatory data first. Then confirm wlan0,

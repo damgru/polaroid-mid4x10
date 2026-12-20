@@ -678,6 +678,13 @@ the writer and fills the remaining capture time with silence. Loading
 an external module sets the kernel's out-of-tree taint flag. Retest
 AudioTrack independently, where silence inside the signal is a failure.
 
+In a full Android run with the patched module, the indexed test still
+failed. It found 99 unique packets of 100, with six repeats separated
+by 3394 frames, none at 4096. The console reported ten XRUNs. A partial
+3080-frame write plus 314 frames of silence matches the repeat distance.
+Check the PCM proxy's retry offset before attributing these repeats to
+the loopback ring. All observations here use virtual ALSA devices.
+
 ## Internal RK3126 audio
 
 The `--audio` profile extends `--video` with ALSA, simple-card, Rockchip I²S
