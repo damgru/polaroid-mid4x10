@@ -1,4 +1,5 @@
 // QEMU-only test client. No KeyMint service registration or key material.
+#include "tee_session.h"
 #include <fcntl.h>
 #include <linux/tee.h>
 #include <stdint.h>
@@ -75,20 +76,6 @@ static int exchange(int fd, uint32_t session, int id, uint8_t *page,
 
     return invoke(fd, session, id, cmd, sizeof(request), capacity, expected, length) &&
            !memcmp(page, wanted, sizeof(wanted));
-}
-
-static int open_session(int fd, uint32_t *session)
-{
-    struct tee_ioctl_open_session_arg arg = {
-        .uuid = {0x46, 0xee, 0xe5, 0x90, 0xcc, 0x4b, 0x48, 0x27,
-                 0xb2, 0x73, 0x64, 0xca, 0x30, 0x5b, 0x3a, 0xe2},
-        .clnt_login = TEE_IOCTL_LOGIN_PUBLIC, .ret = UINT32_MAX,
-    };
-    struct tee_ioctl_buf_data buf = {.buf_ptr = (uintptr_t)&arg, .buf_len = sizeof(arg)};
-    if (ioctl(fd, TEE_IOC_OPEN_SESSION, &buf) || arg.ret)
-        return 0;
-    *session = arg.session;
-    return 1;
 }
 
 #ifdef BOOT_STATE_TEST

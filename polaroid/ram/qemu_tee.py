@@ -8,9 +8,26 @@ import tempfile
 
 from bionic_smoke import bootstrap_files
 from build import build
+from mesa_files import dependencies
 
 
-def initrd(aosp, product, tmp, wire=False, info=False, params=False, boot_state=False):
+def hal_libraries(product, client):
+    if client.name != "libhal_check.so":
+        raise ValueError("expected the ARM32 HAL test library")
+    lib = product / "system/lib"
+    seen = {"libc.so", "libdl.so"}
+    pending = [client]
+    while pending:
+        path = pending.pop()
+        if path.name in seen:
+            continue
+        seen.add(path.name)
+        for name in dependencies(path):
+            pending.append(lib / "bootstrap" / name if name in ("libm.so", "libdl_android.so") else lib / name)
+        yield "system/lib/" + path.name, 0o100755, path.read_bytes()
+
+
+def initrd(aosp, product, tmp, wire=False, info=False, params=False, boot_state=False, hal=None):
     bootstrap_files(product, tmp)
     libc = aosp / "bionic/libc"
     clang = aosp / "prebuilts/clang/host/linux-x86/clang-r584948/bin/clang"
@@ -23,6 +40,7 @@ def initrd(aosp, product, tmp, wire=False, info=False, params=False, boot_state=
                     *(["-DINFO_TEST"] if info else []),
                     *(["-DPARAMS_TEST"] if params or boot_state else []),
                     *(["-DBOOT_STATE_TEST"] if boot_state else []),
+                    *(["-DHAL_TEST", hal] if hal else []),
                     tmp / "libc.so", "-o", tmp / "probe"], check=True)
     extra = [(d, 0o40755, b"") for d in ("system", "system/bin", "system/lib", "linkerconfig")]
     extra.append(("linkerconfig/ld.config.txt", 0o100644,
@@ -30,6 +48,8 @@ def initrd(aosp, product, tmp, wire=False, info=False, params=False, boot_state=
                   b"namespace.default.search.paths = /system/lib\n"))
     for name in ("bin/probe", "bin/linker", "lib/libc.so", "lib/libdl.so"):
         extra.append(("system/" + name, 0o100755, (tmp / Path(name).name).read_bytes()))
+    if hal:
+        extra.extend(hal_libraries(product, hal))
     return build(thumb=True, first_stage=True, extra=extra)
 
 
@@ -40,6 +60,8 @@ def verify(secure, normal):
             b"Android child failed" in normal and b"reboot: Restarting system" in normal and
             b"Kernel panic" not in normal and b"device.pta session verified" not in normal):
         raise ValueError("no OP-TEE driver revision and Android client failed after mounts")
+    if b"ARM32 kmr-hal reconnect test failed" in normal:
+        raise ValueError("Android HAL reconnect test failed")
     if b"ARM32 kmr-wire exchange failed" in normal:
         raise ValueError("OP-TEE wire exchange failed")
     for marker in (b"optee: revision 4.9 ", b"optee: initialized driver", b"early mounts ready",
@@ -54,7 +76,7 @@ def verify(secure, normal):
 def run(args, tmp):
     ram = tmp / "ram.gz"
     info = args.info or args.params or args.boot_state
-    ram.write_bytes(initrd(args.aosp, args.product, tmp, args.wire, info, args.params, args.boot_state))
+    ram.write_bytes(initrd(args.aosp, args.product, tmp, args.wire, info, args.params, args.boot_state, args.hal))
     tree = tmp / "virt.dtb"
     secure = tmp / "secure.log"
     machine = "virt,secure=on,highmem=off"
@@ -87,6 +109,10 @@ def run(args, tmp):
                 vm.kill()
         log = console.read_bytes()
     verify(secure.read_bytes(), log)
+    if args.hal:
+        if b"ARM32 kmr-hal verified across OP-TEE reconnects" not in log:
+            raise ValueError("missing Android HAL result")
+        print("Android HAL getHardwareInfo and two getSharedSecretParameters calls passed")
     if args.boot_state:
         if b"ARM32 KeyMintTa shared state survived last session close" not in log:
             raise ValueError("missing reconnect verification")
@@ -111,6 +137,7 @@ if __name__ == "__main__":
     parser.add_argument("--wire", action="store_true", help="require the optional Rust diagnostic TA")
     parser.add_argument("--info", action="store_true", help="also run Android KeyMintTa hardware info in OP-TEE")
     state = parser.add_mutually_exclusive_group()
+    state.add_argument("--hal", type=Path, help="test libhal_check.so with the boot-scoped firmware")
     state.add_argument("--boot-state", action="store_true", help="require one retained instance across sessions")
     state.add_argument("--params", action="store_true", help="also check OP-TEE random bytes and session state")
     for name in ("aosp", "product", "kernel", "bios"):

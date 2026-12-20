@@ -1,0 +1,42 @@
+// QEMU only. A complete reconnect for every serialized Android HAL call.
+#include "tee_session.h"
+#include <string.h>
+#include <sys/mman.h>
+#include <unistd.h>
+
+int hal_exchange(int fd, const uint8_t *input, size_t len, uint8_t *output, size_t capacity)
+{
+    uint32_t session;
+    if (!input || !output || (len != 3 && len != 4) || capacity != 64 || !open_session(fd, &session))
+        return -1;
+    int result = -1;
+    struct tee_ioctl_shm_alloc_data shm = {.size = 4096};
+    int mem = ioctl(fd, TEE_IOC_SHM_ALLOC, &shm);
+    if (mem >= 0) {
+        uint8_t *page = mmap(NULL, 4096, PROT_READ | PROT_WRITE, MAP_SHARED, mem, 0);
+        if (page != MAP_FAILED) {
+            memcpy(page, input, len);
+            _Alignas(8) uint8_t storage[sizeof(struct tee_ioctl_invoke_arg) +
+                                        2 * sizeof(struct tee_ioctl_param)] = {0};
+            struct tee_ioctl_invoke_arg *call = (void *)storage;
+            call->func = 1;
+            call->session = session;
+            call->num_params = 2;
+            call->ret = UINT32_MAX;
+            call->params[0] = (struct tee_ioctl_param){TEE_IOCTL_PARAM_ATTR_TYPE_MEMREF_INPUT, 0, len, shm.id};
+            call->params[1] = (struct tee_ioctl_param){TEE_IOCTL_PARAM_ATTR_TYPE_MEMREF_OUTPUT, 64, capacity, shm.id};
+            struct tee_ioctl_buf_data buf = {.buf_ptr = (uintptr_t)call, .buf_len = sizeof(storage)};
+            if (!ioctl(fd, TEE_IOC_INVOKE, &buf) && !call->ret && call->ret_origin == 4 &&
+                call->params[1].b >= 2 && call->params[1].b <= capacity) {
+                result = (int)call->params[1].b;
+                memcpy(output, page + 64, result);
+            }
+            if (munmap(page, 4096))
+                result = -1;
+        }
+        if (close(mem))
+            result = -1;
+    }
+    struct tee_ioctl_close_session_arg end = {.session = session};
+    return ioctl(fd, TEE_IOC_CLOSE_SESSION, &end) ? -1 : result;
+}

@@ -1,0 +1,19 @@
+{
+  "tadu": 2,
+  "id": "t-664665dc-22f7-4eb8-894b-d235420c7b3e",
+  "title": "Run Android 17 Rust KeyMint HAL client against OP-TEE on Cortex-A7",
+  "state": "done",
+  "category": "general",
+  "type": "task",
+  "priority": "high",
+  "created": "2026-12-20",
+  "started": "2026-12-20",
+  "assignees": [
+    "agent:codex"
+  ],
+  "closed": "2026-12-20",
+  "result": "Run Android 17 Rust KeyMint HAL client against OP-TEE on Cortex-A7",
+  "evidence": [
+    "Built ARM32 Rust HAL client twice identically, executed getHardwareInfo and two getSharedSecretParameters with new OP-TEE sessions. Retained instance passed. Per-session control rejected. Seven tests passed. No Binder IPC or key agreement."
+  ]
+}

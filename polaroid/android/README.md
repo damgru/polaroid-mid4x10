@@ -3798,6 +3798,35 @@ Use matching modes on both sides. This checks three connections from
 one process within one guest boot. It does not test Gatekeeper, a HAL
 restart or shared key agreement.
 
+#### Android 17 Rust HAL client over the OP-TEE channel
+
+Build the helper against the completed VM Soong output. The script
+reads vendor ARM32 dependency directories from the VM Ninja files and
+links the AOSP kmr_hal and std Rust libraries with the diagnostic C
+transport. It does not link the VM's local KeyMint implementation.
+Use a new private destination outside the checkout and AOSP tree.
+
+```sh
+python3 -B polaroid/ram/build_tee_hal.py "$AOSP" "$VM_OUT" "$CLIENT_OUT"
+export TEE_HAL_CLIENT="$CLIENT_OUT/libhal_check.so"
+python3 -B polaroid/ram/qemu_tee.py "$AOSP" "$PRODUCT" "$TEE_VIRT_KERNEL" "$TEE_BOOT_BIOS" --hal "$TEE_HAL_CLIENT"
+python3 -B -m unittest discover -s polaroid -p test_tee_version.py -v
+```
+
+The client calls the AIDL trait methods on kmr_hal devices in-process.
+The Rust SerializedChannel uses a fresh OP-TEE session and shared
+page on each request. It accepts only the two diagnostic read methods.
+The guest checks the SOFTWARE metadata and requires empty seeds and
+matching nonzero 32-byte nonces across two GetSharedSecretParameters
+calls. The retained firmware passed. The per-session control failed
+the same client check. No parameter values are printed.
+
+The test uses the product bootstrap linker and the helper's transitive
+ARM libraries. It covers serialization, the normal-world transport,
+the TA dispatcher and HAL response decoding. There is no registered
+Binder service, Gatekeeper participant or keystore2 process in this
+diskless test.
+
 The physical product has no confirmed secure-world KeyMint implementation.
 In a disposable copy with the board fstab and manifest, init mounted the
 external data volume read-write. Keystore2 still aborted during post-fs-data.

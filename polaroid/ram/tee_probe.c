@@ -58,6 +58,17 @@ void _start(void)
     if (write(1, wire, sizeof(wire) - 1) != sizeof(wire) - 1)
         _exit(8);
 #endif
+#ifdef HAL_TEST
+    extern int hal_check(int);
+    static const char hal[] = "ARM32 kmr-hal verified across OP-TEE reconnects\n";
+    if (hal_check(fd) != 1) {
+        static const char error[] = "ARM32 kmr-hal reconnect test failed\n";
+        write(1, error, sizeof(error) - 1);
+        _exit(10);
+    }
+    if (write(1, hal, sizeof(hal) - 1) != sizeof(hal) - 1)
+        _exit(10);
+#endif
     if (close(fd))
         _exit(9);
     _exit(0);
