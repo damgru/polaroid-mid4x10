@@ -1,10 +1,33 @@
 """Reject partial secure and normal world traces from the product VM."""
+import hashlib
 import unittest
+from unittest.mock import patch
 
-from tee_image import frames, framework_start, verify, verify_first_user, verify_hmac, verify_odsign
+from tee_image import (LAUNCHER, frames, framework_start, launcher_files, verify,
+                       verify_boot_completed, verify_first_user, verify_hmac, verify_odsign)
 
 
 class ProductTest(unittest.TestCase):
+    def test_launcher_requires_matching_package_and_art_pair(self):
+        class Image:
+            broken = None
+
+            def regular(self, path):
+                return len(path)
+
+            def read(self, command, path):
+                return b"mismatch" if self.broken and path.endswith(self.broken) else path.encode()
+
+        image = Image()
+        prefix = "/system/system_ext/priv-app/Launcher3QuickStep/"
+        fixture = {name: hashlib.sha256((prefix + name).encode()).hexdigest() for name in LAUNCHER}
+        with patch.dict(LAUNCHER, fixture):
+            self.assertEqual(len(list(launcher_files(image))), 3)
+            for name in fixture:
+                image.broken = name
+                with self.subTest(name=name), self.assertRaises(ValueError):
+                    list(launcher_files(image))
+
     def test_scanout_after_service_start(self):
         first = b"MID4X10 VKMS 1024x600 planes=1 varied=1 crc=1000abcd\r\n"
         second = first.replace(b"1000abcd", b"cafefeed")
@@ -31,6 +54,20 @@ class ProductTest(unittest.TestCase):
                         b"I/LockSettingsService(  512): Successfully initialized synthetic password for user 0\r\n")
         imported = b"I/TA: MID4X10 AES protector imported\n"
         verify_first_user(user, imported)
+        completed = user + (b"I/boot_progress_enable_screen(  512): 500000\n"
+                            b"I/am_proc_bound(  512): [0,810,com.android.launcher3]\n"
+                            b"init: processing action (sys.boot_completed=1) from (/system/etc/init/hw/init.rc:1)\n"
+                            b"I/uc_send_user_broadcast(  512): [0,android.intent.action.USER_UNLOCKED]\n"
+                            b"I/UserController(  512): Finished processing BOOT_COMPLETED for u0\n")
+        self.assertEqual(verify_boot_completed(completed, imported), 500000)
+        for bad in (completed.replace(b"u0\n", b"u0, package: test\n"),
+                    completed.replace(b"u0\n", b"u10\n"),
+                    completed.replace(b"USER_UNLOCKED", b"LOCKED_BOOT_COMPLETED"),
+                    completed.replace(b"sys.boot_completed=1", b"sys.boot_completed=0"),
+                    completed.replace(b"am_proc_bound(  512", b"am_proc_bound(  999"),
+                    completed + b"I/am_proc_died(  512): [0,810,com.android.launcher3,0,0]\n"):
+            with self.assertRaises(ValueError):
+                verify_boot_completed(bad, imported)
         for bad in (ready, user.replace(b"(  512): Successfully", b"(  513): Successfully"),
                     user.replace(b"user 0", b"user 1"), user + b"FATAL EXCEPTION IN SYSTEM PROCESS"):
             with self.assertRaises(ValueError):

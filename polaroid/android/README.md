@@ -5128,3 +5128,25 @@ checks. The previous TA failed the new Wi-Fi probe. The previous HAL
 can already send these requests to the new TA. Rebuild the client for
 the optional probe. No addresses, keys or resulting MACs are printed.
 This tests one KeyMint dependency, with no radio or persistence claim.
+
+#### Boot completion and the launcher process
+
+Replace `--first-user` with `--boot-completed` for the user 0 broadcast
+callback. The check requires the init property action, screen enable,
+USER_UNLOCKED and the system_server callback for the whole user. It
+rejects a package-only callback or the death of the first bound Launcher3
+process. A service binding alone cannot establish desktop visibility.
+
+The original product copy enabled the screen at 383823 ms and set
+sys.boot_completed. After USER_UNLOCKED the first launcher reached
+onResume but crashed at TaskbarNavButtonController.java:289 during
+a queued bubble update. ActivityManager started a replacement. This
+is a failed launcher trial even though Android sent BOOT_COMPLETED.
+
+Add `--vm-launcher` to stage the rebuilt Launcher3QuickStep from the
+same private raw image used for VKMS. This optional regression test
+pins all three SHA-256 values for the tested Android 17 r1 VM build.
+The APK includes the bubble lifecycle patch described above. A different
+build requires rechecking the APK and both ARM ART files together.
+Only the temporary expansion is changed. The default retains the
+original launcher.

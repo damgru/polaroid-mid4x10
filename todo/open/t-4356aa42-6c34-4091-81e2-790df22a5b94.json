@@ -1,0 +1,14 @@
+{
+  "tadu": 2,
+  "id": "t-4356aa42-6c34-4091-81e2-790df22a5b94",
+  "title": "Stage verified APEX preoptimization for secure Android 17 tablet product boot",
+  "state": "in_progress",
+  "category": "general",
+  "type": "task",
+  "priority": "high",
+  "created": "2026-12-20",
+  "started": "2026-12-20",
+  "assignees": [
+    "agent:codex"
+  ]
+}

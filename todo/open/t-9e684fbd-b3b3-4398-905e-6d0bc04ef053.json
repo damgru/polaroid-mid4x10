@@ -1,0 +1,14 @@
+{
+  "tadu": 2,
+  "id": "t-9e684fbd-b3b3-4398-905e-6d0bc04ef053",
+  "title": "Verify BOOT_COMPLETED and Launcher3 process for diagnostic Android 17 OP-TEE VM",
+  "state": "in_progress",
+  "category": "general",
+  "type": "task",
+  "priority": "high",
+  "created": "2026-12-20",
+  "started": "2026-12-20",
+  "assignees": [
+    "agent:codex"
+  ]
+}

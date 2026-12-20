@@ -1,6 +1,7 @@
 #!/usr/bin/env python3
 """Exercise the full Android product on a disposable secure ARM virt SD snapshot."""
 import argparse
+import hashlib
 from pathlib import Path
 import re
 import subprocess
@@ -37,7 +38,26 @@ def vkms_libraries(image):
         yield "lib/" + name, data
 
 
-def stage(tmp, aosp, product, client, graphics=None, *, vm_runtime=False, odsign=False):
+# One verified Android 17 r1 VM build with the taskbar lifecycle fix.
+# Keep the signed package and its ARM ART artifacts together.
+LAUNCHER = {
+    "Launcher3QuickStep.apk": "84ab0c14214f0e85289b39ef2426ad598abf4b8cd97bf8a78ac892b1f53a4412",
+    "oat/arm/Launcher3QuickStep.odex": "b537b952965002ea6fb23e6a42ad968b7b90b15a5cba7a7a4c0378b1effc0fc7",
+    "oat/arm/Launcher3QuickStep.vdex": "9249751a8158c8919320bdba1be9b5d04d5d5b274d9444d1c5fdb2332167fda6",
+}
+
+
+def launcher_files(fs):
+    for name, digest in LAUNCHER.items():
+        path = "system_ext/priv-app/Launcher3QuickStep/" + name
+        source = "/system/" + path
+        require(0 < fs.regular(source) <= 32 << 20, "invalid launcher artifact size")
+        data = fs.read("cat", source)
+        require(hashlib.sha256(data).hexdigest() == digest, "unexpected VM launcher artifact " + name)
+        yield path, data
+
+
+def stage(tmp, aosp, product, client, graphics=None, *, vm_runtime=False, odsign=False, vm_launcher=False):
     image = product / "system.img"
     disk = raw_system(image, tmp)
     require(disk == tmp / "expanded.raw" and not disk.samefile(image),
@@ -95,6 +115,11 @@ def stage(tmp, aosp, product, client, graphics=None, *, vm_runtime=False, odsign
         feature = "etc/permissions/android.software.app_widgets.xml"
         if not source.read("stat", "/system/vendor/" + feature):
             add(feature, (aosp / "frameworks/native/data/etc/android.software.app_widgets.xml").read_bytes())
+    if vm_launcher:
+        from audit_image import Ext4
+        require(graphics, "VM launcher requires virtual graphics")
+        for path, data in launcher_files(Ext4(graphics)):
+            add(path, data, "system_file", replace=True, system=True)
     if graphics:
         for path, data in vkms_libraries(graphics):
             add(path, data, "same_process_hal_file", replace=True)
@@ -122,8 +147,10 @@ def frames(log):
 
 
 def run(tmp, aosp, product, client, kernel, bios, timeout=120, graphics=None, framework=False, dual=False,
-        boot_hmac=False, vm_runtime=False, odsign=False, ams_ready=False, first_user=False):
-    disk = stage(tmp, aosp, product, client, graphics, vm_runtime=vm_runtime, odsign=odsign)
+        boot_hmac=False, vm_runtime=False, odsign=False, ams_ready=False, first_user=False, boot_completed=False,
+        vm_launcher=False):
+    disk = stage(tmp, aosp, product, client, graphics, vm_runtime=vm_runtime, odsign=odsign,
+                 vm_launcher=vm_launcher)
     card, uid = sd_card.make_card(tmp, disk, metadata=True, data_size=4096 * sd_card.MIB)
     ram = tmp / "ram.gz"
     ram.write_bytes(system_disk.first_stage((product / "ramdisk/init").read_bytes(), sd=True, metadata=True))
@@ -131,8 +158,10 @@ def run(tmp, aosp, product, client, kernel, bios, timeout=120, graphics=None, fr
             "printk.devkmsg=on androidboot.hardware=mid4x10 androidboot.boot_part_uuid=" + uid)
 
     def observed(log):
-        if first_user:
-            return (re.search(rb"Successfully initialized synthetic password for user 0\r*\n", log)
+        if first_user or boot_completed:
+            marker = (rb"Finished processing BOOT_COMPLETED for u0" if boot_completed
+                      else rb"Successfully initialized synthetic password for user 0")
+            return (re.search(marker + rb"\r*\n", log)
                     or b"FATAL EXCEPTION IN SYSTEM PROCESS" in log
                     or b"init: Service 'zygote' (pid " in log)
         if framework or ams_ready:
@@ -149,8 +178,9 @@ def run(tmp, aosp, product, client, kernel, bios, timeout=120, graphics=None, fr
             return len(frames(log)) >= 2 or b"init: Service 'surfaceflinger' (pid " in log
         return b"started service 'surfaceflinger' has pid " in log
 
+    logcat = framework or ams_ready or first_user or boot_completed or boot_hmac or odsign
     return secure_guest.boot(tmp, bios, kernel, ram, args, card=card, timeout=timeout, rng=True,
-                             stop=observed, framework=framework or ams_ready or first_user or boot_hmac or odsign, dual=dual)
+                             stop=observed, framework=logcat, dual=dual)
 
 
 def verify(normal, secure):
@@ -208,11 +238,32 @@ def framework_start(log, *, ams_ready=False):
 def verify_first_user(log, secure):
     framework_start(log, ams_ready=True)
     ready = re.search(rb"^I/boot_progress_ams_ready\( *([1-9]\d*)\): \d+\r*$", log, re.M)
+    require(ready is not None, "missing AMS event")
     prefix = rb"^I/LockSettingsService *\( *" + ready[1] + rb"\): "
     start = re.search(prefix + rb"Initializing synthetic password for user 0\r*$", log, re.M)
     end = re.search(prefix + rb"Successfully initialized synthetic password for user 0\r*$", log, re.M)
     require(start and end and ready.start() < start.start() < end.start(), "first-user initialization failed")
     require(b"I/TA: MID4X10 AES protector imported" in secure, "missing OP-TEE AES import")
+    return ready[1], end.end()
+
+
+def verify_boot_completed(log, secure):
+    pid, initialized = verify_first_user(log, secure)
+    child = rb"\( *" + pid + rb"\): "
+    screen = re.search(rb"^I/boot_progress_enable_screen" + child + rb"(\d+)\r*$", log, re.M)
+    user = re.search(rb"^I/uc_send_user_broadcast" + child
+                     + rb"\[0,android\.intent\.action\.USER_UNLOCKED\]\r*$", log, re.M)
+    completed = re.search(rb"^I/UserController *" + child
+                          + rb"Finished processing BOOT_COMPLETED for u0\r*$", log, re.M)
+    require(screen and user and completed and initialized < user.start() < completed.start()
+            and screen.start() < completed.start(), "incomplete user 0 boot")
+    require(b"init: processing action (sys.boot_completed=1) from " in log[:completed.start()],
+            "missing init boot property")
+    bound = re.search(rb"^I/am_proc_bound" + child + rb"\[0,([1-9]\d*),com\.android\.launcher3\]\r*$",
+                      log[:completed.start()], re.M)
+    require(bound and not re.search(rb"^I/am_proc_died" + child + rb"\[0," + bound[1] + rb",",
+                                    log[bound.end():], re.M), "missing or dead Launcher3 process")
+    return int(screen[1])
 
 
 def verify_hmac(log, secure):
@@ -257,6 +308,8 @@ def main():
         parser.add_argument(name, type=Path)
     parser.add_argument("--timeout", type=int, default=240)
     parser.add_argument("--vm-graphics", type=Path, help="local raw VM system image with VKMS drivers")
+    parser.add_argument("--vm-launcher", action="store_true", help="stage the pinned fixed VM launcher and ARM ART pair")
+    parser.add_argument("--boot-completed", action="store_true", help="wait for user 0 broadcast completion")
     parser.add_argument("--first-user", action="store_true", help="extend --ams-ready through LockSettings setup")
     parser.add_argument("--ams-ready", action="store_true", help="extend --framework to ActivityManager readiness")
     parser.add_argument("--framework", action="store_true", help="observe system_server via VM serial logcat")
@@ -265,8 +318,12 @@ def main():
     parser.add_argument("--odsign", action="store_true", help="verify fresh odsign certificate and success properties")
     parser.add_argument("--vm-runtime", action="store_true", help="apply the QEMU timing and storage profile")
     args = parser.parse_args()
+    if args.vm_launcher and not args.vm_graphics:
+        parser.error("--vm-launcher requires --vm-graphics")
     if args.vm_runtime and not args.vm_graphics:
         parser.error("--vm-runtime requires --vm-graphics")
+    if args.boot_completed:
+        args.first_user = True
     if args.first_user:
         args.ams_ready = True
     if args.ams_ready:
@@ -281,7 +338,7 @@ def main():
         normal, secure = run(Path(tmp), args.aosp.resolve(), args.product.resolve(), args.client.resolve(),
                              args.kernel.resolve(), args.bios.resolve(), args.timeout, args.vm_graphics,
                              args.framework, args.dual, args.boot_hmac, args.vm_runtime, args.odsign, args.ams_ready,
-                             args.first_user)
+                             args.first_user, args.boot_completed, args.vm_launcher)
         verify(normal, secure)
         if args.odsign:
             verify_odsign(normal, secure)
@@ -299,7 +356,10 @@ def main():
             print("PASS: system_server at", framework_start(normal), "ms elapsed since boot")
         if args.ams_ready:
             print("PASS: ActivityManager ready at", framework_start(normal, ams_ready=True), "ms since boot")
-        if args.first_user:
+        if args.boot_completed:
+            print("PASS: user 0 BOOT_COMPLETED, Launcher3 bound, screen enabled at",
+                  verify_boot_completed(normal, secure), "ms since boot")
+        elif args.first_user:
             verify_first_user(normal, secure)
             print("PASS: first-user synthetic password initialized with OP-TEE AES import")
     print("PASS: OP-TEE diagnostic HAL, vdc earlyBootEnded, APEX, Zygote and SurfaceFlinger PIDs")
