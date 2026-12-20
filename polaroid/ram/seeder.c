@@ -33,6 +33,12 @@ static long long now_ms(void) {
     return (long long)ts.tv_sec * 1000 + ts.tv_nsec / 1000000;
 }
 
+static void load_module(const char *path) {
+    int fd = open(path, O_RDONLY);
+    CHECK(fd >= 0 && !syscall(__NR_finit_module, fd, "", 0));
+    close(fd);
+}
+
 static void trial(enum scenario mode) {
     struct sockaddr_un addr = {.sun_family = AF_UNIX, .sun_path = "/dev/socket/prng_seeder"};
     int listener = socket(AF_UNIX, SOCK_STREAM, 0);
@@ -69,9 +75,7 @@ static void trial(enum scenario mode) {
     } else {
         if (mode == LATE) {
             CHECK(poll(&p, 1, 1200) == 0);
-            int mod = open("/virtio-rng.ko", O_RDONLY);
-            CHECK(mod >= 0 && !syscall(__NR_finit_module, mod, "", 0));
-            close(mod);
+            load_module("/virtio-rng.ko");
         }
         CHECK(poll(&p, 1, 5000) == 1);
         unsigned char buf[496];
@@ -90,11 +94,20 @@ static void trial(enum scenario mode) {
 void _start(void) {
     CHECK(getpid() > 1 && getppid() == 1 &&
           !mknod("/dev/hw_random", S_IFCHR | 0400, makedev(10, 183)));
+#ifdef LOAD_RNG_CORE
+    load_module("/rng-core.ko");
+#endif
     CHECK(!chown("/dev/hw_random", AID, AID));
     int fd = open("/dev/hw_random", O_RDONLY);
     unsigned char b;
     CHECK(fd >= 0 && read(fd, &b, 1) == -1 && errno == ENODEV);
     close(fd);
+#ifdef RK_RNG_FAULT
+    load_module("/rk_rng_fault.ko");
+    fd = open("/dev/hw_random", O_RDONLY);
+    CHECK(fd >= 0 && read(fd, &b, 1) == -1 && errno == ENODEV);
+    close(fd);
+#endif
     trial(STOCK);
     trial(ABSENT);
     trial(LATE);

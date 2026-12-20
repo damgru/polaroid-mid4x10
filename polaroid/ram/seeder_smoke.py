@@ -7,11 +7,13 @@ import subprocess
 import tempfile
 
 if __package__:
+    from . import rng_fault
     from .build import build
     from .mesa_files import dependencies
     from .smoke import run_guest
     from .system_disk import compile_probe
 else:
+    import rng_fault
     from build import build
     from mesa_files import dependencies
     from smoke import run_guest
@@ -35,7 +37,7 @@ def check_services(stock, board):
         raise ValueError("Unexpected seeder override")
 
 
-def check_log(log):
+def check_log(log, *, faults=False):
     if any(error in log for error in (b"seeder test failed", b"exec failed", b"Kernel panic",
                                       b"CANNOT LINK EXECUTABLE", b"panicked at", b"launch terminated")):
         raise ValueError("Guest or service failed")
@@ -43,6 +45,8 @@ def check_log(log):
     expected = [b"binderfs protocol 8 x3 ready", *failed, b"seeder trial 0 done",
                 *failed, b"seeder trial 1 done", b"seeder trial 2 done", b"seeder trial 3 done",
                 b"Android child exited cleanly", b"reboot: Restarting system"]
+    if faults:
+        expected.insert(1, rng_fault.PASS)
     if log.count(b"Hanging forever because setup failed") != 2:
         raise ValueError("Expected exactly two failed setups")
     pos = 0
@@ -86,20 +90,31 @@ def main():
     parser = argparse.ArgumentParser(description=__doc__)
     for name in ("aosp", "product", "kernel", "module"):
         parser.add_argument(name, type=Path)
+    parser.add_argument("--rockchip-faults", nargs=2, type=Path, metavar=("BUILD", "DRIVER"),
+                        help="also test Rockchip PM refusal and timeout in guest RAM")
     args = parser.parse_args()
     system = args.product.resolve() / "system"
     check_services((system / "etc/init/prng_seeder.rc").read_text(), RC.read_text())
     extra = list(guest_files(system, args.module))
+    flags = []
+    if args.rockchip_faults:
+        if rng_fault.needs_core(args.rockchip_faults[0], args.kernel, args.module):
+            extra.append(("rng-core.ko", 0o100400, args.module.with_name("rng-core.ko").read_bytes()))
+            flags.append("-DLOAD_RNG_CORE")
+        extra.append(("rk_rng_fault.ko", 0o100400, rng_fault.build_fault(*args.rockchip_faults)))
+        flags.append("-DRK_RNG_FAULT")
     with tempfile.TemporaryDirectory() as tmp:
         root = Path(tmp)
         (root / "bin").mkdir()
         (root / "lib").symlink_to(system / "lib")
         _, wait, _, interval = RETRY.split()
         compile_probe(root, args.aosp, "probe", "seeder.c",
-                      ["-Wall", "-Werror", f'-DWAIT_MS="{wait}"', f'-DRETRY_MS="{interval}"'])
+                      [*flags, "-Wall", "-Werror", f'-DWAIT_MS="{wait}"', f'-DRETRY_MS="{interval}"'])
         extra.append(("system/bin/probe", 0o100755, (root / "bin/probe").read_bytes()))
     data = build(thumb=True, extra=extra, first_stage=True)
-    check_log(run_guest(args.kernel, data, 512, virtio_rng=True))
+    check_log(run_guest(args.kernel, data, 512, virtio_rng=True), faults=bool(flags))
+    if flags:
+        print(rng_fault.PASS.decode())
     print("Seeder: stock and retry rejected absent HWRNG, late and ready providers served clients")
 
 

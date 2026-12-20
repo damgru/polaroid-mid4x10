@@ -60,6 +60,8 @@ Po poprawce Android zachował ostrzeżenie o braku statystyk CPU. Do chwili goto
 
 **Opóźniony start sterownika w QEMU.** Samo istnienie `/dev/hw_random` nie gwarantuje odczytu. Domyślna usługa Androida 17 po pierwszym błędzie przestała obsługiwać klientów. Polaroid ponawia próby co 100 ms przez około 5 s. Klient otrzymał pełną odpowiedź zarówno ze sterownikiem dostępnym od początku, jak i po dołączeniu go po 1,2 s. Przy braku sterownika oba warianty zamknęły połączenie bez danych. Test używa wirtualnego generatora i nie potwierdza działania na RK3126.
 
+**Sterownik Rockchipa w QEMU.** Przy odmowie zasilania i trzech przekroczeniach czasu sterownik zwrócił błędy bez zmiany bufora wyjściowego. Test wykorzystał pamięć RAM zamiast rejestrów układu. Fabryczna konfiguracja tabletu opisuje zegary i ustawienia magistrali, ale nie potwierdza dostępu do generatora. Na płycie pozostaje on wyłączony w konfiguracji portu.
+
 **Kontrola obrazu systemu w QEMU.** Na kopii obrazu dla tabletu potwierdzono, że `init` uruchamia `prng_seeder` z limitem 5000 ms i odstępem 100 ms. Starszy obraz bez tej konfiguracji nie przeszedł kontroli. Z wirtualnym generatorem Android zamontował dane i uruchomił `servicemanager` oraz `logd`. Bez KeyMint nadal zatrzymuje się na `keystore2`.
 
 #### Pamięć i pliki

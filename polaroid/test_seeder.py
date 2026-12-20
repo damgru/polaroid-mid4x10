@@ -1,6 +1,9 @@
 """Regression controls for the ARM seeder probe and init contract."""
+from pathlib import Path
+import tempfile
 import unittest
 
+from ram import rng_fault
 from ram.seeder_smoke import RC, check_log, check_services
 
 
@@ -34,6 +37,39 @@ class SeederTest(unittest.TestCase):
 
     def test_four_trials(self):
         check_log(LOG)
+
+    def test_fault_results_required_before_controls(self):
+        marker = rng_fault.PASS + b"\n"
+        check_log(LOG.replace(ERROR, marker + ERROR, 1), faults=True)
+        for log in (LOG, marker + LOG, LOG + marker, LOG.replace(ERROR, marker + ERROR)):
+            with self.assertRaises(ValueError):
+                check_log(log, faults=True)
+
+    def test_wrong_driver(self):
+        with self.assertRaisesRegex(ValueError, "revision"):
+            rng_fault.callbacks(b"wrong source")
+
+    def test_matching_kernel_and_transport(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            kernel = root / "arch/arm/boot/zImage"
+            module = root / "virt-rng/virtio-rng.ko"
+            for item in (kernel, module):
+                item.parent.mkdir(parents=True)
+                item.touch()
+            config = root / ".config"
+            base = "CONFIG_ARM=y\nCONFIG_PM=y\nCONFIG_MODULES=y\n"
+            config.write_text(base + "# CONFIG_HW_RANDOM is not set\n")
+            self.assertTrue(rng_fault.needs_core(root, kernel, module))
+            config.write_text(base + "CONFIG_HW_RANDOM=y\n# CONFIG_HW_RANDOM_VIRTIO is not set\n")
+            self.assertFalse(rng_fault.needs_core(root, kernel, module))
+            for image, transport in ((config, module), (kernel, config)):
+                with self.assertRaisesRegex(ValueError, "fault test build"):
+                    rng_fault.needs_core(root, image, transport)
+            for invalid in ("CONFIG_HW_RANDOM=m", "CONFIG_HW_RANDOM=y\nCONFIG_HW_RANDOM_VIRTIO=y"):
+                config.write_text(base + invalid)
+                with self.assertRaisesRegex(ValueError, "standalone"):
+                    rng_fault.needs_core(root, kernel, module)
 
     def test_false_success(self):
         for log in (LOG + ERROR, LOG.replace(ERROR, b"", 1), LOG.replace(b"19)", b"13)"),

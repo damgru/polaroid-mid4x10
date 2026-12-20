@@ -2386,6 +2386,41 @@ early mounts and reached servicemanager and logd. Repeated keystore2
 SIGABRT still stopped the run. Both seeder timeout messages now fail
 the virtual RNG check.
 
+#### Rockchip Crypto v1 error paths in guest RAM
+
+The 3.10.104 [RK3126 include](https://github.com/rockchip-linux/kernel/blob/6c04d006ae881944d32c19e68b992d0bd5ab4fde/arch/arm/boot/dts/rk3126.dtsi#L1-L39)
+inherits a [disabled RK312x Crypto engine](https://github.com/rockchip-linux/kernel/blob/6c04d006ae881944d32c19e68b992d0bd5ab4fde/arch/arm/boot/dts/rk312x.dtsi#L538-L546).
+The vendor [driver match table](https://github.com/rockchip-linux/kernel/blob/6c04d006ae881944d32c19e68b992d0bd5ab4fde/drivers/crypto/rockchip/rk_crypto.c#L1616-L1621)
+uses different names. The driver has no HWRNG registration. The stock
+tablet DTB contains Crypto clock definitions and a QoS child called
+crypto, but no matching engine node. Keep direct access disabled.
+
+For an isolated test, use a complete 7.3.9 ARM build with runtime PM,
+modules and VIRTIO_MMIO. Run build-virt-rng.sh once in that build.
+The test supports HW_RANDOM built in with HW_RANDOM_VIRTIO unset,
+or HW_RANDOM unset with an external rng-core. Keep the vendor source
+and build directory outside the checkout.
+
+```sh
+rev=77168c8d5ab82399f65a80e9f807b50ba37cf483
+curl -fsSL "https://raw.githubusercontent.com/rockchip-linux/kernel/$rev/drivers/char/hw_random/rockchip-rng.c" \
+    -o "$PRIVATE_WORK/rockchip-rng.c"
+python3 -B polaroid/ram/seeder_smoke.py "$AOSP" "$PROD" \
+    "$VM_BUILD/arch/arm/boot/zImage" "$VM_BUILD/virt-rng/virtio-rng.ko" \
+    --rockchip-faults "$VM_BUILD" "$PRIVATE_WORK/rockchip-rng.c"
+```
+
+The runner checks the source digest and builds the read callbacks
+without a platform probe or provider registration. The guest uses a
+RAM array and a temporary root device. Runtime PM refusal returned
+-EACCES without changing any register. Three stalled starts each
+returned -ETIMEDOUT with the stop mask written. All four calls left
+the output buffer and PM reference count unchanged. A private control
+omitting the PM reference release on failure was rejected. The guest
+checked ENODEV both before and after the module ran. Only the later
+virtio transport served the Android clients. These observations cover
+driver errors, not physical clocks, secure ownership or entropy quality.
+
 #### Virtual monitor at RK3126 RAM addresses
 
 The optional single-core `--virt-rkram` profile combines the SD kernel
