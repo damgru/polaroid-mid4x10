@@ -78,16 +78,20 @@ def build_fixture(aosp, product, out, source, apk, helper, tests, assets):
 
 if __name__ == "__main__":
     parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("--canvas", action="store_true", help="build MidWebCanvas.apk for post-failure diagnosis")
     parser.add_argument("--host-only", action="store_true", help="use a host JDK from JAVA_HOME or PATH")
     for key in ("aosp", "product", "out"):
         parser.add_argument(key, type=Path, nargs="?")
     args = parser.parse_args()
     paths = (args.aosp, args.product, args.out)
-    if (args.host_only and any(paths)) or (not args.host_only and not all(paths)):
+    if (args.host_only and (any(paths) or args.canvas)) or (not args.host_only and not all(paths)):
         parser.error("provide either --host-only or AOSP PRODUCT OUT")
     try:
         if args.host_only:
             host_tests(Path(os.environ["JAVA_HOME"]) / "bin" if os.environ.get("JAVA_HOME") else Path())
+        elif args.canvas:
+            build_fixture(*paths, SOURCE, "MidWebCanvas.apk", "Tiles.java", host_tests,
+                          {"canvas.marker": b"1"})
         else:
             build(*paths)
     except (ValueError, OSError, subprocess.CalledProcessError) as error:

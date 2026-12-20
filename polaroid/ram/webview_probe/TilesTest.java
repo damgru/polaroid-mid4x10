@@ -15,6 +15,17 @@ public class TilesTest {
         assert !Tiles.match(green, red, blue, yellow);
         assert !Tiles.match(red, red, red, red);
         assert !Tiles.match(0, 0, 0, 0);
+        assert Tiles.diagnostic(red, green, blue, yellow).equals("MATCH");
+        assert Tiles.diagnostic(0xffef1010, green, blue, yellow).equals("MATCH");
+        assert Tiles.diagnostic(0xffee1010, green, blue, yellow).equals("MISMATCH");
+        assert Tiles.diagnostic(red, blue, green, yellow).equals("MISMATCH");
+        assert Tiles.diagnostic(0, 0, 0, 0).equals("UNIFORM");
+        assert Tiles.compareCanvas("FAIL pixels", 32, 1024, 540, 1024, 540);
+        assert !Tiles.compareCanvas("FAIL pixels", 0, 1024, 540, 1024, 540);
+        assert !Tiles.compareCanvas("FAIL pixels", 32, 1024, 540, 1024, 541);
+        assert !Tiles.compareCanvas("FAIL pixels", 32, 63, 540, 63, 540);
+        assert !Tiles.compareCanvas("FAIL timeout", 1, 1024, 540, 1024, 540);
+        assert !Tiles.compareCanvas("PASS DOM_PIXELCOPY", 1, 1024, 540, 1024, 540);
         System.out.println("PASS Tile colors, tolerance, alpha, position, solid, transparent");
     }
 }

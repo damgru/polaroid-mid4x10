@@ -3659,6 +3659,21 @@ one redraw after missing focus and counts successful focused copies
 with four identical samples. The same 60 attempts, timeout and four
 expected colors still apply. No pixel values are logged.
 
+In a post-broadcast run at 512 MiB zRAM, the probe requested a
+redraw. Of 60 attempts, 28 lacked focus and 32 returned uniform
+samples. The DOM check passed. The same Launcher3 process resumed
+after the pixel failure. DHCP, local ping and Bluetooth adapter startup
+passed in this VM.
+
+For the next diagnostic, append `--canvas` to the build command above
+and use MidWebCanvas.apk in place of MidWebProbe.apk in a fresh VM.
+Only after reporting a failed pixel check, this variant logs whether
+WebView drew after visual readiness and whether a hardware window frame
+was committed. The frame callback covers the entire window. If the view
+is still visible, focused, attached and unchanged in size, compare the
+same four positions in a private software draw. Only a classification
+is logged. A Canvas match cannot turn a failed window test into a pass.
+
 The event used next-top-activity. Android 17 TaskFragment can request
 an asynchronous process start before the outgoing activity pauses.
 HostingRecord.isTypeActivity recognizes activity, top-activity,

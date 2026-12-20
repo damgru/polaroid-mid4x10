@@ -29,6 +29,11 @@ class TestWebViewProbe(unittest.TestCase):
             with self.subTest(old=old):
                 self.assertFalse(passed(LOG.replace(old, new)))
 
+    def test_canvas_does_not_count_as_window_pixels(self):
+        canvas = STAMP + b"10075   182   182 I MidWebCanvas: drawn=true committed=true canvas=MATCH\n"
+        self.assertFalse(passed(LOG.replace(ROWS[-1], canvas)))
+        self.assertFalse(passed(LOG.replace(b"PASS DOM_PIXELCOPY", b"FAIL pixels") + canvas))
+
     def test_async_activity_launch(self):
         for kind in (b"next-activity", b"next-top-activity"):
             trace = LOG.replace(b"top-activity", kind)

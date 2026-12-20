@@ -3,6 +3,7 @@ package org.mid4x10.webprobe;
 import android.app.Activity;
 import android.content.pm.PackageInfo;
 import android.graphics.Bitmap;
+import android.graphics.Canvas;
 import android.graphics.Rect;
 import android.os.Build;
 import android.os.Bundle;
@@ -17,6 +18,8 @@ import android.webkit.RenderProcessGoneDetail;
 import android.webkit.WebSettings;
 import android.webkit.WebView;
 import android.webkit.WebViewClient;
+import java.io.IOException;
+import java.io.InputStream;
 import java.nio.charset.StandardCharsets;
 
 /** Offline WebView test for an isolated ARM Android 17 guest. Never accepts external content. */
@@ -44,6 +47,20 @@ public final class Probe extends Activity {
     private int uniformSamples;
     private boolean redrawRequested;
 
+    private int lastWidth, lastHeight;
+    private boolean canvasDiagnostic;
+    private boolean visualReady;
+    private boolean drawnAfterVisual;
+    private volatile boolean committedAfterVisual;
+
+    private boolean canvasEnabled() {
+        try (InputStream marker = getAssets().open("canvas.marker")) {
+            return marker.read() == '1' && marker.read() == -1;
+        } catch (IOException absent) {
+            return false;
+        }
+    }
+
     @Override public void onCreate(Bundle state) {
         super.onCreate(state);
         Log.i(TAG, "START");
@@ -54,7 +71,13 @@ public final class Probe extends Activity {
         }
         main.postDelayed(() -> end("FAIL timeout"), 600000);
         try {
-            web = new WebView(this);
+            canvasDiagnostic = canvasEnabled();
+            web = !canvasDiagnostic ? new WebView(this) : new WebView(this) {
+                @Override protected void onDraw(Canvas canvas) {
+                    super.onDraw(canvas);
+                    if (visualReady && !done) drawnAfterVisual = true;
+                }
+            };
             PackageInfo provider = WebView.getCurrentWebViewPackage();
             if (provider == null || !"com.android.webview".equals(provider.packageName)) {
                 end("FAIL provider");
@@ -84,7 +107,17 @@ public final class Probe extends Activity {
                         Log.i(TAG, "DOM_OK");
                         view.postVisualStateCallback(1, new WebView.VisualStateCallback() {
                             @Override public void onComplete(long id) {
-                                if (!done) main.postDelayed(Probe.this::capture, 500);
+                                if (done) return;
+                                main.postDelayed(Probe.this::capture, 500);
+                                if (canvasDiagnostic) {
+                                    // Visual readiness precedes drawing. A commit is window-wide,
+                                    // not proof that the WebView itself has drawn.
+                                    visualReady = true;
+                                    if (view.isAttachedToWindow() && view.isHardwareAccelerated()) {
+                                        view.getViewTreeObserver().registerFrameCommitCallback(
+                                                () -> committedAfterVisual = true);
+                                    }
+                                }
                             }
                         });
                     });
@@ -122,7 +155,8 @@ public final class Probe extends Activity {
         }
         int[] pos = new int[2];
         web.getLocationInWindow(pos);
-        Rect src = new Rect(pos[0], pos[1], pos[0] + web.getWidth(), pos[1] + web.getHeight());
+        int width = web.getWidth(), height = web.getHeight();
+        Rect src = new Rect(pos[0], pos[1], pos[0] + width, pos[1] + height);
         Bitmap bmp = Bitmap.createBitmap(64, 64, Bitmap.Config.ARGB_8888);
         try {
             PixelCopy.request(getWindow(), src, bmp, status -> {
@@ -142,7 +176,11 @@ public final class Probe extends Activity {
                         copyErrors++;
                         lastError = status;
                     } else if (!focused) noFocus++;
-                    else mismatches++;
+                    else {
+                        mismatches++;
+                        lastWidth = width;
+                        lastHeight = height;
+                    }
                     retry();
                 }
             }, main);
@@ -157,6 +195,22 @@ public final class Probe extends Activity {
         main.postDelayed(this::capture, 1500);
     }
 
+    private String compareCanvas(String result) {
+        int w = web.getWidth(), h = web.getHeight();
+        if (!Tiles.compareCanvas(result, mismatches, w, h, lastWidth, lastHeight)
+                || !hasWindowFocus() || !web.isAttachedToWindow() || !web.isShown()) return "SKIPPED";
+        Bitmap bmp = Bitmap.createBitmap(64, 64, Bitmap.Config.ARGB_8888);
+        try {
+            Canvas canvas = new Canvas(bmp);
+            canvas.scale(64f / w, 64f / h);
+            web.draw(canvas);
+            return Tiles.diagnostic(bmp.getPixel(16, 16), bmp.getPixel(48, 16),
+                    bmp.getPixel(16, 48), bmp.getPixel(48, 48));
+        } finally {
+            bmp.recycle();
+        }
+    }
+
     private void end(String result) {
         if (done) return;
         done = true;
@@ -168,6 +222,17 @@ public final class Probe extends Activity {
                     + " uniformSamples=" + uniformSamples + " redrawRequested=" + redrawRequested);
         }
         Log.i(TAG, result);
+        // Final verdict already recorded. Never use a software draw as a window pass.
+        if (canvasDiagnostic && "FAIL pixels".equals(result)) {
+            String state = "drawn=" + drawnAfterVisual + " committed=" + committedAfterVisual;
+            String status;
+            try {
+                status = compareCanvas(result);
+            } catch (RuntimeException | LinkageError | OutOfMemoryError error) {
+                status = "ERROR";
+            }
+            Log.i("MidWebCanvas", state + " canvas=" + status);
+        }
         finish();
     }
 
