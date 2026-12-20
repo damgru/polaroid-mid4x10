@@ -1523,6 +1523,13 @@ error 14 on the input side. The separate retry with the 15 s deadline
 stopped at the lock screen before launching the app and therefore
 does not measure pool selection.
 
+The host tests in `build_codec_probe.py` also exercise four frames in
+direct buffers. They cover padded YV12 (384-byte luma stride, Cr before
+Cb in memory) and packed I420 (320-byte luma stride, Cb before Cr).
+The Android Image API exposes logical Y, Cb, Cr planes in both cases.
+Tests reject swapped chroma, a wrong luma stride and corruption of the
+last visible Cb sample. These checks validate the reader only.
+
 ## Stereo PCM
 
 The [audio build](../kernel/README.md#internal-rk3126-audio) runs the
