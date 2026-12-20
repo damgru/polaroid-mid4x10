@@ -523,8 +523,14 @@ that same boot failed it. Three distinct Launcher3 processes crashed in
 `TaskbarNavButtonController.onRecentsButtonLayoutChanged` after a bubble
 location callback. UserController finished processing BOOT_COMPLETED
 between crashes two and three. This control used the old launcher.
-Compare it with the [Launcher3 lifecycle patch](android/launcher/bubble-lifecycle.patch)
-before drawing conclusions about the desktop on the board kernel.
+A separate boot with the [Launcher3 lifecycle patch](android/launcher/bubble-lifecycle.patch)
+and preoptimized apps reached animation end at 690,816 ms uptime.
+The original Launcher3 PID remained bound for over 14 minutes of guest
+log time without a recorded crash. The widget received an update.
+The activity stopped when the display slept. The safety check for a
+credential-free disposable guest did not confirm readiness. There was
+no dismissal request in that trace. Multiple dequeueBuffer timeouts
+were recorded. This run does not establish a focused desktop.
 
 To check the milestone independently, pass private uid/threadtime logcat
 files from a single guest, oldest first, including the initial preload.
