@@ -2,6 +2,7 @@
 #include "Mid4x10Playback.h"
 
 #include <cassert>
+#include <cstring>
 #include <string>
 #include <vector>
 
@@ -9,46 +10,50 @@ using Route = aidl::android::hardware::audio::core::primary::Mid4x10Playback;
 using Path = Route::Path;
 
 struct mixer {} card;
-struct mixer_ctl {} control;
+struct mixer_ctl { bool capture; } playback{false}, capture{true};
 static const char* cardName = "MID4X10";
-static const char* labels[] = {"OFF", "RCV", "SPK", "HP", "HP_NO_MIC"};
+static const char* playbackLabels[] = {"OFF", "RCV", "SPK", "HP", "HP_NO_MIC"};
+static const char* captureLabels[] = {"MIC OFF", "Main Mic", "Hands Free Mic", "BT Sco Mic"};
 static mixer_ctl_type type = MIXER_CTL_TYPE_ENUM;
-static int indexNow = 0, opened = 0;
-static bool missing = false, stale = false, failOff = false;
+static int playbackIndex = 0, captureIndex = 0, opened = 0;
+static bool missingPlayback = false, missingCapture = false, stale = false, failPlaybackOff = false, failCaptureOff = false;
 static std::vector<std::string> writes;
 
 mixer* mixer_open(unsigned id) {
-    assert(id == 0 && !opened);
+    assert(id == 0);
     ++opened;
     return &card;
 }
-void mixer_close(mixer* m) {
-    assert(m == &card && opened == 1);
-    --opened;
-}
+void mixer_close(mixer* m) { assert(m == &card && opened > 0); --opened; }
 const char* mixer_get_name(const mixer*) { return cardName; }
 mixer_ctl* mixer_get_ctl_by_name(mixer*, const char* name) {
-    assert(!std::strcmp(cardName, "MID4X10") && !std::strcmp(name, "Playback Path"));
-    return missing ? nullptr : &control;
+    assert(!std::strcmp(cardName, "MID4X10"));
+    if (!std::strcmp(name, "Playback Path")) return missingPlayback ? nullptr : &playback;
+    if (!std::strcmp(name, "Capture MIC Path")) return missingCapture ? nullptr : &capture;
+    assert(false);
+    return nullptr;
 }
 mixer_ctl_type mixer_ctl_get_type(const mixer_ctl*) { return type; }
 unsigned mixer_ctl_get_num_values(const mixer_ctl*) { return 1; }
-unsigned mixer_ctl_get_num_enums(const mixer_ctl*) { return 5; }
-int mixer_ctl_get_value(const mixer_ctl*, unsigned id) {
+unsigned mixer_ctl_get_num_enums(const mixer_ctl* ctl) { return ctl->capture ? 4 : 5; }
+int mixer_ctl_get_value(const mixer_ctl* ctl, unsigned id) {
     assert(id == 0);
-    return indexNow;
+    return ctl->capture ? captureIndex : playbackIndex;
 }
-const char* mixer_ctl_get_enum_string(mixer_ctl*, unsigned n) {
-    assert(n < 5);
-    return labels[n];
+const char* mixer_ctl_get_enum_string(mixer_ctl* ctl, unsigned n) {
+    assert(n < mixer_ctl_get_num_enums(ctl));
+    return ctl->capture ? captureLabels[n] : playbackLabels[n];
 }
 int mixer_ctl_set_enum_by_string(mixer_ctl* ctl, const char* name) {
-    assert(ctl == &control && opened);
+    assert(opened > 0);
     writes.emplace_back(name);
-    if (failOff && writes.back() == "OFF") return -1;
-    for (int i = 0; i < 5; ++i) {
-        if (writes.back() == labels[i]) {
-            if (!stale) indexNow = i;
+    const char* const* labels = ctl->capture ? captureLabels : playbackLabels;
+    const int count = ctl->capture ? 4 : 5;
+    if ((ctl->capture && failCaptureOff && !std::strcmp(name, "MIC OFF")) ||
+        (!ctl->capture && failPlaybackOff && !std::strcmp(name, "OFF"))) return -1;
+    for (int i = 0; i < count; ++i) {
+        if (!std::strcmp(name, labels[i])) {
+            if (!stale) (ctl->capture ? captureIndex : playbackIndex) = i;
             return 0;
         }
     }
@@ -74,38 +79,86 @@ int main() {
         cardName = "Loopback";
         assert(route.select(Path::Speaker) && route.stop() && !opened);
         cardName = "MID4X10";
-        missing = true;
+        missingPlayback = true;
         assert(!route.start() && route.stop());
-        missing = false;
+        missingPlayback = false;
         type = MIXER_CTL_TYPE_INT;
         assert(!route.start() && route.stop());
         type = MIXER_CTL_TYPE_ENUM;
         for (int value : {-1, 4, 5}) {
-            indexNow = value;
+            playbackIndex = value;
             assert(!route.start() && route.stop());
         }
         assert(writes.empty());
-        indexNow = 0;
+        playbackIndex = 0;
         stale = true;
         assert(!route.start() && !opened);
         assert((writes == std::vector<std::string>{"SPK", "OFF"}));
         stale = false;
         assert(route.start());
-        failOff = true;
+        failPlaybackOff = true;
         assert(!route.select(Path::Headphones));
-        assert(writes.back() == "OFF" && indexNow == 2);
-        failOff = false;
-        assert(route.select(Path::Headphones) && indexNow == 4);
-        missing = true;
-        assert(!route.select(Path::Speaker) && indexNow == 0);
+        assert(writes.back() == "OFF" && playbackIndex == 2);
+        failPlaybackOff = false;
+        assert(route.select(Path::Headphones) && playbackIndex == 4);
+        missingPlayback = true;
+        assert(!route.select(Path::Speaker) && playbackIndex == 0);
         assert(!route.start() && !opened);
-        missing = false;
-        assert(route.select(Path::Headphones) && route.start() && indexNow == 4);
-        assert(route.select(Path::Speaker) && indexNow == 2);
-        missing = true;
+        missingPlayback = false;
+        assert(route.select(Path::Headphones) && route.start() && playbackIndex == 4);
+        assert(route.select(Path::Speaker) && playbackIndex == 2);
+        missingPlayback = true;
         assert(!route.select(Path::Headphones));
-        missing = false;
-        assert(route.select(Path::Speaker) && indexNow == 2);
+        missingPlayback = false;
+        assert(route.select(Path::Speaker) && playbackIndex == 2);
     }
-    assert(!opened && indexNow == 0);
+    assert(!opened && playbackIndex == 0);
+    writes.clear();
+    {
+        Route mic;
+        assert(mic.select(Path::MainMic) && mic.start());
+        assert(captureIndex == 1 && playbackIndex == 0);
+        assert(mic.stop() && captureIndex == 0);
+        assert(mic.start() && captureIndex == 1);
+        assert(mic.stop());
+    }
+    assert((writes == std::vector<std::string>{"Main Mic", "MIC OFF", "Main Mic", "MIC OFF"}));
+    writes.clear();
+    captureIndex = 2;  // A different client owns the active microphone route.
+    {
+        Route mic;
+        assert(mic.select(Path::MainMic) && !mic.start());
+        assert(captureIndex == 2 && writes.empty());
+    }
+    captureIndex = 0;
+    missingCapture = true;
+    { Route mic; assert(mic.select(Path::MainMic) && !mic.start()); }
+    missingCapture = false;
+    assert(writes.empty() && !opened);
+    {
+        Route mic;
+        assert(mic.select(Path::MainMic));
+        cardName = "Loopback";
+        assert(mic.start() && mic.stop() && writes.empty());
+        cardName = "MID4X10";
+        stale = true;
+        assert(!mic.start() && !opened);
+        assert((writes == std::vector<std::string>{"Main Mic", "MIC OFF"}));
+        stale = false;
+        assert(mic.start() && captureIndex == 1);
+        failCaptureOff = true;
+        assert(!mic.stop() && captureIndex == 1 && writes.back() == "MIC OFF");
+        failCaptureOff = false;
+        assert(mic.stop() && !opened && captureIndex == 0);
+    }
+    writes.clear();
+    {
+        Route playbackRoute, mic;
+        assert(playbackRoute.select(Path::Speaker) && mic.select(Path::MainMic));
+        assert(playbackRoute.start() && mic.start());
+        assert(playbackIndex == 2 && captureIndex == 1);
+        assert(mic.stop() && captureIndex == 0 && playbackIndex == 2);
+        assert(playbackRoute.stop() && playbackIndex == 0);
+    }
+    assert(!opened);
 }

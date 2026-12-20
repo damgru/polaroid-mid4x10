@@ -53,6 +53,8 @@ class ProductTest(unittest.TestCase):
             source = Path(tmp) / "candidate"
             source.write_bytes(b"routed")
             self.assertEqual(audio_package(image, source), b"routed")
+            source.write_bytes(b"duplex")
+            self.assertEqual(audio_package(image, source), b"duplex")
             self.assertEqual(image.path, "/system/vendor/" + AUDIO_PATH)
             source.write_bytes(b"other")
             with self.assertRaisesRegex(ValueError, "routed"):

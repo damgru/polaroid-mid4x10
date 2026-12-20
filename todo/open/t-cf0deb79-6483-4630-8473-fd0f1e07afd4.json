@@ -14,6 +14,7 @@
   "notes": [
     "Rebuilt product reached a focused Launcher3 after BOOT_COMPLETED. Polling both vCPUs on one host logical CPU still lost audioserver and the primary HAL after the screen went off. Compare with two host CPUs before attributing the timeout to hardware.",
     "Stock tablet OpenSL silence from RAM at 44100 and 48000 Hz: all 90 running samples GPIO30 high and LDO2 enabled, idle again after both. Pinned stock ARM callbacks replayed with simulated I/O on 11 routes and both mute states. SPK and HP_NO_MIC share control sequence. Physical jack muting unverified.",
-    "Two allowed host logical CPUs on the same rebuilt product: focused Launcher3 and audio continuity passed after wake, but idle polling failed on RCU stalls at 66, 217 and 842 s. The separate capture ended during the window dump."
+    "Two allowed host logical CPUs on the same rebuilt product: focused Launcher3 and audio continuity passed after wake, but idle polling failed on RCU stalls at 66, 217 and 842 s. The separate capture ended during the window dump.",
+    "Added built-in microphone enum handling and independent playback and capture tests. ARMv7 HAL relinked with all 10 mixer imports. Signed vendor APEX passed host and AVB checks. Both candidate builds accepted against original ext4, different SD base rejected. 246 regression tests passed. New APEX guest boot and physical microphone remain unverified."
   ]
 }

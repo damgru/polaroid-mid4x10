@@ -1853,7 +1853,11 @@ The longer playback buffer keeps data available during capture.
 The stock MID codec expects a Playback Path enum in addition to the PCM
 stream. The AOSP primary mixer handles volume and switches. The optional
 board patch selects SPK for the speaker and HP_NO_MIC for analog output
-through a wired headset or headphones. It does not configure capture.
+through a wired headset or headphones. For the built-in microphone,
+the same patch selects Main Mic on Capture MIC Path after PCM open.
+The MID codec powers the capture circuit on a transition from MIC OFF.
+The input stream owns a separate mixer handle and restores MIC OFF
+when it releases the route. No external microphone is selected.
 Use a clean Android 17 hardware/interfaces checkout for the tablet
 profile. Keep this experiment separate from the VM transfer patches.
 
@@ -1872,20 +1876,22 @@ other consumers with the same header. The public AIDL interface and
 audio policy XML are unchanged. Existing images without this optional
 patch keep the previous routing behavior.
 
-Only a mid4x10 primary output on card 0 device 0 can select the analog
-paths. Only the MID4X10 mixer is written. Other cards such as Loopback
+Only mid4x10 primary streams on card 0 device 0 can select the analog
+paths. The primary input policy permits one active stream. Only the MID4X10 mixer is written. Other cards such as Loopback
 receive no writes. The worker applies the route after PCM open. The
 stream lock serializes changes with the Binder thread. The code checks
-the initial OFF state, changes paths through OFF and verifies readback.
+the direction-specific idle state, changes paths through that state and verifies readback.
 Standby, disconnect and shutdown release the route. A failed live switch
 must be selected again. An ordinary pause and resume keeps the route.
 
 The host test substitutes mixer calls, including a failed OFF, stale
 readback, missing and malformed controls, and an already active route.
+The host test also covers independent capture and playback, a busy microphone,
+stale capture readback, failure to release the microphone and retry.
 StreamPrimary and ModulePrimary compiled for ARMv7 and the AIDL service
 linked with all ten mixer imports resolved by the product tinyalsav2
-library. This test did not package the APEX or exercise the physical
-codec. The card and amplifier remain disabled. Confirm speaker muting
+library. The signed capture build passed the package checks described below.
+It has not exercised the physical codec. The card and amplifier remain disabled. Confirm speaker muting
 and jack detection before testing live analog transitions.
 
 The disposable Android image without the audio APEX lacked IModule/default
@@ -5487,8 +5493,15 @@ comparison, with no change to the audio timeout or normal wake policy.
 
 For the routed build add `--vm-audio /private/path/com.android.hardware.audio.apex`
 to the same command with `--vm-graphics`. This implies the desktop and audio
-checks. Only the pinned base and locally verified replacement are accepted.
-The replacement was linked from the ARM service with the playback patch,
+checks. The base must match the pinned original. Two pinned replacements
+are accepted. The newer package includes the built-in microphone route.
+It passed host_apex_verifier, vendor SELinux checks, outer signer and AVB
+verification. All 27 dynamic dependencies matched the original service.
+Both replacements passed the input check against the expanded base product.
+The preoptimized SD comparison uses a different base APEX and is excluded.
+
+The following boot results apply to the earlier playback-only package.
+That replacement was linked from the ARM service with the playback patch,
 stripped, repacked with apexer and signed with SignApk. APK signer identity,
 AVB signature and hash tree, vendor APEX verification and SELinux tests passed.
 Only the service executable changed among 69 files. The temporary ext4 copy

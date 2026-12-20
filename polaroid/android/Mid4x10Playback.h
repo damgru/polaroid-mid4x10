@@ -6,11 +6,11 @@
 
 namespace aidl::android::hardware::audio::core::primary {
 
-// One primary output, serialized by StreamPrimary::mLock. RK3126 MID mode
-// powers the DAC on an OFF -> analog transition, not on PCM open.
+// One instance per primary stream, serialized by StreamPrimary::mLock.
+// RK3126 MID mode powers each direction via its own mixer enum.
 class Mid4x10Playback {
   public:
-    enum class Path { Off, Speaker, Headphones, Failed };
+    enum class Path { Off, Speaker, Headphones, MainMic, Failed };
 
     bool select(Path next) {
         if (next == Path::Failed) return false;
@@ -54,7 +54,7 @@ class Mid4x10Playback {
     }
 
     bool release() {
-        if (mControl && !write("OFF")) return false;
+        if (mControl && !write(mOffLabel)) return false;
         mControl = nullptr;
         mMixer.reset();
         return true;
@@ -71,15 +71,19 @@ class Mid4x10Playback {
             mMixer.reset();  // Leave loopback and other cards alone.
             return true;
         }
-        auto* ctl = mixer_get_ctl_by_name(mMixer.get(), "Playback Path");
+        const bool capture = next == Path::MainMic;
+        auto* ctl = mixer_get_ctl_by_name(mMixer.get(), capture ? "Capture MIC Path" : "Playback Path");
         if (!ctl || mixer_ctl_get_type(ctl) != MIXER_CTL_TYPE_ENUM ||
             mixer_ctl_get_num_values(ctl) != 1) return false;
         mControl = ctl;
-        if (!matches("OFF")) {
+        // Preserve the correct release label even if a live switch fails.
+        mOffLabel = capture ? "MIC OFF" : "OFF";
+        if (!matches(mOffLabel)) {
             mControl = nullptr;  // Never take over another user's active route.
             return false;
         }
-        if (!write(next == Path::Speaker ? "SPK" : "HP_NO_MIC")) {
+        const char* label = capture ? "Main Mic" : (next == Path::Speaker ? "SPK" : "HP_NO_MIC");
+        if (!write(label)) {
             release();
             return false;
         }
@@ -90,6 +94,7 @@ class Mid4x10Playback {
     bool mRunning = false;
     std::unique_ptr<struct mixer, decltype(&mixer_close)> mMixer{nullptr, mixer_close};
     struct mixer_ctl* mControl = nullptr;
+    const char* mOffLabel = nullptr;
 };
 
 }  // namespace aidl::android::hardware::audio::core::primary

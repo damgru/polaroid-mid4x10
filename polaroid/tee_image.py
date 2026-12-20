@@ -88,6 +88,7 @@ AUDIO_PATH = "apex/com.android.hardware.audio.apex"
 AUDIO_HASHES = {
     "base": "f01014d4c65f7675d975a008cddbe7186278b69e977d27e34a997f5779877297",
     "routed": "1c51261f4fd8af1ffd7f0292965c2f0b8c48f6ea5af0dd7bef948f0b7b8db091",
+    "duplex": "06f7f04e37e494d79e2d998091327cce28dfff47423a0d4f88345e23032271dd",
 }
 
 
@@ -95,7 +96,8 @@ def audio_package(fs, candidate):
     original = fs.contents("/system/vendor/" + AUDIO_PATH, limit=64 << 20)
     require(hashlib.sha256(original).hexdigest() == AUDIO_HASHES["base"], "unexpected base audio APEX")
     data = read_local(candidate, 64 << 20)
-    require(hashlib.sha256(data).hexdigest() == AUDIO_HASHES["routed"], "unexpected routed audio APEX")
+    require(hashlib.sha256(data).hexdigest() in (AUDIO_HASHES["routed"], AUDIO_HASHES["duplex"]),
+            "unexpected routed audio APEX")
     return data
 
 
