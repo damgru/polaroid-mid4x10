@@ -1,4 +1,5 @@
 // QEMU only. Run against the Android 17 product's ARM32 Bionic.
+#include <dirent.h>
 #include <errno.h>
 #include <fcntl.h>
 #include <linux/input.h>
@@ -121,6 +122,28 @@ static int missing(const char *path, int error)
     return !close(fd);
 }
 
+static int wakeup_stats(const char *supply)
+{
+    char root[192], path[256], buf[64];
+    snprintf(root, sizeof(root), "/sys/devices/platform/power-monitor/power_supply/%s", supply);
+    DIR *dir = opendir(root);
+    CHECK(dir);
+    unsigned found = 0;
+    struct dirent *entry;
+    while ((entry = readdir(dir))) {
+        if (strncmp(entry->d_name, "wakeup", 6)) continue;
+        const char *id = entry->d_name + 6;
+        CHECK(*id && strspn(id, "0123456789") == strlen(id));
+        CHECK(snprintf(path, sizeof(path), "%s/%s/wakeup_count", root, entry->d_name) < (int)sizeof(path));
+        CHECK(get(path, buf, sizeof(buf)));
+        size_t digits = strspn(buf, "0123456789");
+        CHECK(digits && !strcmp(buf + digits, "\n"));
+        ++found;
+    }
+    CHECK(!closedir(dir) && found == 1);
+    return 1;
+}
+
 static int power(void)
 {
     char buf[256];
@@ -130,6 +153,8 @@ static int power(void)
         CHECK(fd >= 0 && !syscall(__NR_finit_module, fd, "", 0));
         close(fd);
     }
+    CHECK(wakeup_stats("battery") && wakeup_stats("ac") && wakeup_stats("usb"));
+    dprintf(1, "AXP192 wakeup counters verified for battery, ac and usb\n");
     EXPECT(PS "battery/type", "Battery");
     EXPECT(PS "usb/type", "USB");
     EXPECT(PS "ac/type", "Mains");

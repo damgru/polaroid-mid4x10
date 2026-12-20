@@ -1608,6 +1608,30 @@ The simulated regmap counts attempted writes. The AOSP Health AIDL V5
 service is selected in the product and its sysfs paths are labelled for
 SELinux. This probe does not run Health or BatteryService.
 
+The ARM probe also walks the battery, ac and usb directories under
+`/sys/devices/platform/power-monitor/power_supply`. Each contained a
+wakeupN directory with a readable numeric wakeup_count. The numeric
+suffix is assigned at runtime. In the full SD guest, system_suspend
+received 30 read denials with the parent sysfs_batteryinfo label.
+The three more specific genfs prefixes select sysfs_wakeup. No domain
+permission was added. Check a rebuilt policy with the matching AOSP
+host libsepol, as older host libraries can reject newer policy capabilities.
+
+~~~sh
+cc -Wall -Wextra -Werror -I"$AOSP/external/selinux/libsepol/include" \
+  polaroid/android/check_wakeup_policy.c \
+  "$OUT/soong/.intermediates/external/selinux/libsepol/libsepol/linux_glibc_x86_64_static/libsepol.a" \
+  -o "$PRIVATE/check-wakeup"
+"$PRIVATE/check-wakeup" "$PROD/system/vendor/etc/selinux/precompiled_sepolicy"
+~~~
+
+The old policy failed this check. The new genfs entries compiled with
+checkpolicy and linked with the original product CIL via secilc. The
+result granted system_suspend read access to sampled counters, denied
+writes and denied reads of capacity, online and a fourth supply's
+counter. This test loads the policy into the host library only. Repeat
+with a rebuilt image and check AVCs during suspend and resume.
+
 ### Real-time clock and wake alarms
 
 The running Android 5.1.1 kernel identifies rtc0 as hym8563 on I2C0 at

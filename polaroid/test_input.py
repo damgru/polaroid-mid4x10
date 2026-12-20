@@ -178,5 +178,9 @@ class PowerMonitorTest(unittest.TestCase):
         xml = ElementTree.parse(hal / (name + ".xml"))
         self.assertEqual(xml.findtext("hal/version"), "5")
         self.assertEqual(xml.findtext("hal/fqname"), "IHealth/default")
-        self.assertIn("genfscon sysfs /devices/platform/power-monitor/power_supply u:object_r:sysfs_batteryinfo:s0",
-                      (board / "sepolicy/vendor/genfs_contexts").read_text())
+        prefix = "genfscon sysfs /devices/platform/power-monitor/power_supply"
+        rules = (board / "sepolicy/vendor/genfs_contexts").read_text().splitlines()
+        self.assertCountEqual([line for line in rules if line.startswith(prefix)], [
+            prefix + " u:object_r:sysfs_batteryinfo:s0",
+            *(f"{prefix}/{name}/wakeup u:object_r:sysfs_wakeup:s0" for name in ("battery", "usb", "ac")),
+        ])

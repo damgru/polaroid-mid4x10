@@ -1,0 +1,61 @@
+// Host-only libsepol check of an already compiled Android binary policy.
+#include <sepol/policydb/services.h>
+#include <stdio.h>
+#include <stdlib.h>
+#include <string.h>
+
+#define CHECK(x) do { if (!(x)) { fprintf(stderr, "Failed at %d: %s\n", __LINE__, #x); exit(1); } } while (0)
+
+static void check_file(const char *supply, const char *suffix, int wakeup)
+{
+    char path[256];
+    const char domain[] = "u:r:system_suspend:s0";
+    sepol_security_id_t source, target;
+    sepol_security_class_t file;
+    sepol_access_vector_t read_bit, write_bit;
+    struct sepol_av_decision decision;
+    sepol_security_context_t label;
+    size_t len;
+
+    snprintf(path, sizeof(path), "/devices/platform/power-monitor/power_supply/%s/%s", supply, suffix);
+    CHECK(!sepol_string_to_security_class("file", &file));
+    CHECK(!sepol_string_to_av_perm(file, "read", &read_bit));
+    CHECK(!sepol_string_to_av_perm(file, "write", &write_bit));
+    CHECK(!sepol_context_to_sid(domain, sizeof(domain), &source));
+    CHECK(!sepol_genfs_sid("sysfs", path, file, &target));
+    CHECK(!sepol_sid_to_context(target, &label, &len));
+    const char *expected = wakeup ? "u:object_r:sysfs_wakeup:s0" : "u:object_r:sysfs_batteryinfo:s0";
+    if (strcmp(label, expected)) {
+        fprintf(stderr, "%s has %s, expected %s\n", path, label, expected);
+        exit(1);
+    }
+    free(label);
+    CHECK(!sepol_compute_av(source, target, file, read_bit | write_bit, &decision));
+    CHECK(!!(decision.allowed & read_bit) == wakeup);
+    CHECK(!(decision.allowed & write_bit));
+}
+
+int main(int argc, char **argv)
+{
+    CHECK(argc == 2);
+    FILE *f = fopen(argv[1], "rb");
+    CHECK(f && !fseek(f, 0, SEEK_END));
+    long length = ftell(f);
+    CHECK(length > 0 && length <= 64 * 1024 * 1024);
+    rewind(f);
+    void *data = malloc(length);
+    CHECK(data && fread(data, length, 1, f) == 1);
+    fclose(f);
+    CHECK(!sepol_load_policy(data, length));
+    free(data);
+    const char *supplies[] = {"battery", "ac", "usb"};
+    for (size_t i = 0; i < 3; i++) {
+        check_file(supplies[i], "wakeup0/wakeup_count", 1);
+        check_file(supplies[i], "wakeup123/expire_count", 1);
+        check_file(supplies[i], "wakeup4/prevent_suspend_time_ms", 1);
+        check_file(supplies[i], i ? "online" : "capacity", 0);
+    }
+    check_file("other", "wakeup0/wakeup_count", 0);
+    puts("PASS system_suspend read-only access to the three supply wakeup sources");
+    return 0;
+}

@@ -1,0 +1,17 @@
+{
+  "tadu": 2,
+  "id": "t-daa749c1-4809-4bdb-a12d-f6091caedf54",
+  "title": "Label MID4X10 AXP192 power supply wakeup counters for system_suspend",
+  "state": "in_progress",
+  "category": "general",
+  "type": "task",
+  "priority": "high",
+  "created": "2026-12-20",
+  "started": "2026-12-20",
+  "assignees": [
+    "agent:codex"
+  ],
+  "notes": [
+    "Confirmed three dynamic wakeupN directories in ARM Linux. 30 AVCs in the old full guest. Linked the three new genfs labels with product CIL. AOSP host libsepol rejected the previous label and verified read-only counters and negative controls with the new policy. Repeat in rebuilt enforcing guest."
+  ]
+}

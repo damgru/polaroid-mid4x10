@@ -505,6 +505,7 @@ def main():
             elif args.health:
                 markers.append(b"Health AIDL V5 remote battery and charger transitions verified")
             if args.power:
+                markers.append(b"AXP192 wakeup counters verified for battery, ac and usb")
                 markers.append(b"AXP192 read-only power_supply verified")
             markers.extend([b"ADC evdev keys and error release verified",
                             b"STK8312 signed XYZ and boottime samples verified"])
