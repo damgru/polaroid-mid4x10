@@ -1,0 +1,7 @@
+--- a/service/java/com/android/server/wifi/WifiNative.java
++++ b/service/java/com/android/server/wifi/WifiNative.java
+@@ -1298,0 +1299,4 @@
++            // The VM reserves wlan0 for Android and no Wi-Fi vendor HAL.
++            if ("wlan0".equals(System.getenv("MID4X10_VM_WIFI_IFACE"))) {
++                return "wlan0";
++            }

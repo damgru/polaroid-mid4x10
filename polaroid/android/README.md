@@ -1643,6 +1643,39 @@ state=associated and ipv4=assigned from cmd wifi status. A stale
 association or timed-out observer fails. The check prints only the
 names of conditions. It does not test Internet connectivity or WPA2.
 
+### Optional fixed interface in the hwsim VM
+
+Without a vendor HAL, WifiNative requests wifi.interface from system_server
+and falls back to wlan0. This triggered an SELinux denial even in guests
+where DHCP worked. In the two-radio fixture Android owns wlan0 and the
+test AP owns wlan1. The VM-only experiment preserves interface teardown
+and returns wlan0 without reading that property only for the exact
+environment flag supplied by mid4x10-vm-wifi-iface.rc. With the vendor
+HAL or without the flag the original selection logic still applies.
+
+Use a separate VM checkout. From this repository, first test the
+unmodified source and the patched methods on the host.
+
+```sh
+(
+    set -e
+    python3 -B polaroid/android/wifi_vm/check_wifi_native.py "$AOSP"
+    patch="$PWD/polaroid/android/wifi_vm/wifi-native-vm.patch"
+    cd "$AOSP/packages/modules/Wifi"
+    echo "796fd5f8997ae3228cc05e7002c8d9f8c7d77dca339aa52d76af9296e46d22c6  service/java/com/android/server/wifi/WifiNative.java" | sha256sum -c -
+    git apply --unidiff-zero --check "$patch"
+    git apply --unidiff-zero "$patch"
+)
+```
+
+Rebuild com.android.wifi and its service-wifi precompiled artifacts
+together. Stage [the VM flag](wifi_vm/mid4x10-vm-wifi-iface.rc) as
+/system/etc/init/mid4x10-vm-wifi-iface.rc in the disposable guest only.
+The rc alone does not change AOSP behavior. The Java test exercised
+80 simulated STA/AP sequences, including vendor HAL handling and
+custom property values. Verify both the actual property access and the
+separate hwsim DHCP test under enforcing SELinux before adopting it.
+
 The SD tree keeps the physical radio off. Verify power sequencing, SDIO
 enumeration, legal firmware and regulatory data first. Then confirm wlan0,
 AIDL startup and scanning with SELinux enforcing. Test WPA2 association,

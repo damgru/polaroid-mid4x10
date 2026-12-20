@@ -1,0 +1,2 @@
+on early-init
+    export MID4X10_VM_WIFI_IFACE wlan0

@@ -1,0 +1,66 @@
+import java.util.List;
+import java.util.ArrayList;
+final class Probe {
+    @interface NonNull {}
+    static class WorkSource {}
+    static class ConcreteClientModeManager {}
+    static class SoftApConfiguration { @interface BandType {} }
+    static class SoftApManager {}
+    static class OuiKeyedData {}
+    static class InterfaceDestoyedListenerInternal { InterfaceDestoyedListenerInternal(int id) {} }
+    static class Iface { int id; Iface(int id) { this.id = id; } }
+    static final class Log { static void i(String tag,String message) {} }
+    static final String TAG="test";
+    final Object mLock=new Object();
+    final List<String> events=new ArrayList<>();
+    boolean vendor;
+    String property;
+    int reads;
+    final class Vendor {
+        boolean isVendorHalSupported() { return vendor; }
+        String createStaIface(Object... args) { events.add("halSTA");return "vendorSta"; }
+        String createApIface(Object... args) { events.add("halAP");return "vendorAp"; }
+    }
+    final Vendor mWifiVendorHal=new Vendor();
+    final class Manager {
+        Iface active;
+        Iface removeExistingIface(int id) {
+            events.add("remove-"+id);
+            Iface old=active;active=new Iface(id);return old;
+        }
+    }
+    final Manager mIfaceMgr=new Manager();
+    void onInterfaceDestroyed(Iface i) { events.add("destroy-"+i.id); }
+    final class Property {
+        String getString(String key,String def) {
+            if (!key.equals("wifi.interface") || !def.equals("wlan0")) throw new AssertionError();
+            reads++;
+            return property!=null ? property : def;
+        }
+    }
+    final Property mPropertyService=new Property();
+    // REAL_METHODS
+    static void same(Object a,Object b) {
+        if (!a.equals(b)) throw new AssertionError(a+" != "+b);
+    }
+    void run(boolean optIn,boolean hasVendor,boolean staFirst,String configured) {
+        vendor=hasVendor;property=configured;
+        for(int i=1;i<=2;i++) {
+            boolean sta=(i==1)==staFirst;
+            String value=sta ? createStaIface(new Iface(i),new WorkSource(),new ConcreteClientModeManager())
+                : createApIface(new Iface(i),new WorkSource(),0,false,new SoftApManager(),List.of());
+            String expect=vendor ? (sta?"vendorSta":"vendorAp")
+                : (optIn||configured==null?"wlan0":configured);
+            same(value,expect);
+            same(reads, vendor||optIn?0:i);
+        }
+        same(events,vendor?(staFirst?List.of("halSTA","halAP"):List.of("halAP","halSTA"))
+            :List.of("remove-1","remove-2","destroy-1"));
+    }
+    public static void main(String[] args) {
+        for(boolean vendor:List.of(false,true))
+            for(boolean staFirst:List.of(false,true))
+                for(String property:new String[]{null,"customWlan"})
+                    new Probe().run(Boolean.parseBoolean(args[0]),vendor,staFirst,property);
+    }
+}
