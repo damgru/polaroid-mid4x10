@@ -153,7 +153,8 @@ show:
         vm = dict(values, TARGET_PRODUCT=VM_PRODUCT, PRODUCT_PACKAGES_DEBUG=" ".join(VM_HAL),
                   PRODUCT_SYSTEM_PROPERTIES="ro.adb.secure=1 ro.hw_timeout_multiplier=50 service.sf.prime_shader_cache=0",
                   BOARD_VENDOR_SEPOLICY_DIRS=values["BOARD_VENDOR_SEPOLICY_DIRS"] + " device/polaroid/mid4x10/sepolicy/vm",
-                  SYSTEM_EXT_PRIVATE_SEPOLICY_DIRS="device/polaroid/mid4x10/sepolicy/vm_system_ext")
+                  SYSTEM_EXT_PRIVATE_SEPOLICY_DIRS=values["SYSTEM_EXT_PRIVATE_SEPOLICY_DIRS"] +
+                  " device/polaroid/mid4x10/sepolicy/vm_system_ext")
         tablet_rule = "fstab.mid4x10:system/etc/fstab.mid4x10"
         vm_rule = "fstab.mid4x10.vm:system/etc/fstab.mid4x10"
         vm_data = "\n".join(f"{key}='{value}'" for key, value in vm.items())
@@ -162,10 +163,13 @@ show:
             check(vm_data, full=True, vm=True)
         with self.assertRaisesRegex(SystemExit, "fstab.mid4x10"):
             check(data.replace(tablet_rule, vm_rule), full=True)
-        vm_path = "device/polaroid/mid4x10/sepolicy/vm_system_ext"
+        common = values["SYSTEM_EXT_PRIVATE_SEPOLICY_DIRS"]
+        vm_path = vm["SYSTEM_EXT_PRIVATE_SEPOLICY_DIRS"]
+        for invalid in ("", vm_path):
+            with self.assertRaisesRegex(SystemExit, "SYSTEM_EXT_PRIVATE_SEPOLICY_DIRS"):
+                check(data.replace(common, invalid), full=True)
         with self.assertRaisesRegex(SystemExit, "SYSTEM_EXT_PRIVATE_SEPOLICY_DIRS"):
-            check(data.replace("SYSTEM_EXT_PRIVATE_SEPOLICY_DIRS=''",
-                               f"SYSTEM_EXT_PRIVATE_SEPOLICY_DIRS='{vm_path}'"), full=True)
+            check(vm_data.replace(tablet_rule, vm_rule).replace(vm_path, common), full=True, vm=True)
         for dest, src in INSTALL.items():
             rule = f"{src}:{dest}"
             with self.subTest(dest=dest), self.assertRaises(SystemExit):

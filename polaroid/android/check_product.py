@@ -60,7 +60,7 @@ BOARD_FLAGS = {
     "BOARD_SEPOLICY_VERS": "202604",
     "BOARD_WPA_SUPPLICANT_DRIVER": "NL80211",
     "WIFI_HIDL_UNIFIED_SUPPLICANT_SERVICE_RC_ENTRY": "false",
-    "SYSTEM_EXT_PRIVATE_SEPOLICY_DIRS": "",
+    "SYSTEM_EXT_PRIVATE_SEPOLICY_DIRS": BOARD + "/sepolicy/system_ext",
     "BOARD_VENDOR_SEPOLICY_DIRS": BOARD + "/sepolicy/vendor",
     "DEVICE_PACKAGE_OVERLAYS": BOARD + "/overlay",
 }
@@ -96,7 +96,7 @@ def check_install(values, vm=False):
         if vm and key == "BOARD_VENDOR_SEPOLICY_DIRS":
             expected += " " + BOARD + "/sepolicy/vm"
         if vm and key == "SYSTEM_EXT_PRIVATE_SEPOLICY_DIRS":
-            expected = BOARD + "/sepolicy/vm_system_ext"
+            expected += " " + BOARD + "/sepolicy/vm_system_ext"
         if values.get(key) != expected:
             raise SystemExit(f"Unexpected {key}: {values.get(key)}")
     copies = {}
@@ -212,7 +212,8 @@ def main():
         sys.path.insert(0, str(board.resolve().parents[1] / "ram"))
         import rtl_vq0
         rtl_vq0.pair(rtl)
-    for src in (*board.glob("sepolicy/vm/*"), *board.glob("sepolicy/vm_system_ext/*"),
+    for src in (board / "sepolicy/system_ext/mediacodeclist_generator.te",
+                *board.glob("sepolicy/vm/*"), *board.glob("sepolicy/vm_system_ext/*"),
                 *board.glob("overlay/**/*.xml"), *board.glob("sensors/*"), board / "sepolicy/vendor/sensors.te",
                 board / "sepolicy/vendor/genfs_contexts", *board.glob("*.mk"), board / "mid4x10-storage.rc",
                 board / ("fstab.mid4x10.vm" if args.vm else "fstab.mid4x10"),

@@ -2835,6 +2835,17 @@ repeats with the same configuration passed. The cause of the isolated
 first-stage stall remains unknown. The harness keeps the timeout and
 reports individual failures without retrying.
 
+In the full Android guest, first-stage init loaded dummy_hcd and the
+virtual host detected a high-speed device. Seven repeated UDC writes
+returned EBUSY. The first snapshot after sys.boot_completed=1 showed
+dummy_udc.0, configfs mode 2, config and state adb and a running adbd.
+Despite exit code 0, dumpsys usb produced zero bytes on stdout and
+reported a missing service on stderr. Require a nonempty report and
+check stderr. SystemServer gates UsbService on USB host, accessory
+or emulator detection. UsbService separately checks the legacy
+/sys/class/android_usb before creating UsbDeviceManager. The UDC
+overlay alone cannot enable either startup path.
+
 ### USB cable state on mainline DWC2
 
 Android 17 UsbDeviceManager defaults to observing the legacy android_usb
@@ -4064,6 +4075,23 @@ thread. JavaScript sets four tile colors and checks computed styles.
 PixelCopy then checks four samples from the focused window. It does
 not save the bitmap. This is a local page test. Network browsing,
 Chrome and YouTube require separate checks.
+
+### ARM32 codec dimension policy
+
+The first codec list generation in two ARM guests produced 87 read
+denials each for media.resolution.limit.32bit. Further attempts added
+more. In frameworks/av/media/libmedia/CodecCapabilitiesUtils.cpp the
+32-bit branch of VideoSize::GetAllowedDimensionRange falls back to
+4096 when that property is absent or unreadable.
+
+Restage BoardConfig.mk and sepolicy/system_ext together. Both products
+use the same private system extension rule. The VM also retains its
+own storage policy. The compiled change grants only getattr, open,
+read and map on media_config_prop files to mediacodeclist_generator.
+This type covers 11 properties in the tested AOSP tree. No value is
+set. Both product policies passed neverallow checks. Confirm codec list
+generation on a fresh enforcing boot and inspect both the kernel audit
+log and libc property warnings before accepting the runtime change.
 
 ### Verify HTML5 VP9 playback in WebView
 

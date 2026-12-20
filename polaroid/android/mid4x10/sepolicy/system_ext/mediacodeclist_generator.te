@@ -1,0 +1,2 @@
+# ARM32 VideoSize::GetAllowedDimensionRange reads media.resolution.limit.32bit.
+get_prop(mediacodeclist_generator, media_config_prop)
