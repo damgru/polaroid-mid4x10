@@ -37,7 +37,7 @@ def vkms_libraries(image):
         yield "lib/" + name, data
 
 
-def stage(tmp, aosp, product, client, graphics=None):
+def stage(tmp, aosp, product, client, graphics=None, *, vm_runtime=False, odsign=False):
     image = product / "system.img"
     disk = raw_system(image, tmp)
     require(disk == tmp / "expanded.raw" and not disk.samefile(image),
@@ -51,8 +51,8 @@ def stage(tmp, aosp, product, client, graphics=None):
     commands = []
     expected = {}
 
-    def add(path, data, label="vendor_configs_file", mode="644", replace=False):
-        target = "/system/vendor/" + path
+    def add(path, data, label="vendor_configs_file", mode="644", replace=False, *, system=False):
+        target = ("/system/" if system else "/system/vendor/") + path
         source = "input" + str(len(expected))
         (tmp / source).write_bytes(data)
         if replace:
@@ -74,6 +74,27 @@ def stage(tmp, aosp, product, client, graphics=None):
                                       stderr=subprocess.DEVNULL)
         require(old and b"/dev/tee0" not in old, "unexpected vendor TEE configuration")
         add(name, old + b"\n" + line + b"\n", replace=True)
+    if odsign:
+        add("etc/init/mid4x10-odsign.rc",
+            b"on property:odsign.verification.success=1 && property:odsign.verification.done=1\n"
+            b"    write /dev/kmsg MID4X10-odsign-verified\n", "system_file", system=True)
+    if vm_runtime:
+        from audit_image import Ext4
+        require(graphics, "VM runtime requires virtual graphics")
+        source = Ext4(disk)
+        props = source.read("cat", "/system/build.prop")
+        require(props and b"ro.hw_timeout_multiplier=" not in props and
+                b"service.sf.prime_shader_cache=" not in props, "unexpected system properties")
+        add("build.prop", props + b"\nro.hw_timeout_multiplier=50\nservice.sf.prime_shader_cache=0\n",
+            "system_file", "600", replace=True, system=True)
+        board = Path(__file__).parent / "android/mid4x10"
+        require(source.read("cat", "/system/etc/fstab.mid4x10") == (board / "fstab.mid4x10").read_bytes(),
+                "unexpected tablet fstab")
+        add("etc/fstab.mid4x10", (board / "fstab.mid4x10.vm").read_bytes(),
+            "system_file", replace=True, system=True)
+        feature = "etc/permissions/android.software.app_widgets.xml"
+        if not source.read("stat", "/system/vendor/" + feature):
+            add(feature, (aosp / "frameworks/native/data/etc/android.software.app_widgets.xml").read_bytes())
     if graphics:
         for path, data in vkms_libraries(graphics):
             add(path, data, "same_process_hal_file", replace=True)
@@ -101,8 +122,8 @@ def frames(log):
 
 
 def run(tmp, aosp, product, client, kernel, bios, timeout=120, graphics=None, framework=False, dual=False,
-        boot_hmac=False):
-    disk = stage(tmp, aosp, product, client, graphics)
+        boot_hmac=False, vm_runtime=False, odsign=False):
+    disk = stage(tmp, aosp, product, client, graphics, vm_runtime=vm_runtime, odsign=odsign)
     card, uid = sd_card.make_card(tmp, disk, metadata=True, data_size=4096 * sd_card.MIB)
     ram = tmp / "ram.gz"
     ram.write_bytes(system_disk.first_stage((product / "ramdisk/init").read_bytes(), sd=True, metadata=True))
@@ -114,6 +135,9 @@ def run(tmp, aosp, product, client, kernel, bios, timeout=120, graphics=None, fr
             return (re.search(rb"I/boot_progress_system_run\( *\d+\): \d+\r*\n", log) and len(frames(log)) >= 2
                     or b"init: Service 'zygote' (pid " in log
                     or b"init: Service 'surfaceflinger' (pid " in log)
+        if odsign:
+            return ((b"On-device signing done." in log and b"MID4X10-odsign-verified" in log)
+                    or b"Could not create keystore key" in log)
         if boot_hmac:
             return b"Trying to retrieve existing keystore key..." in log or b"Failed to create new HMAC key" in log
         if graphics:
@@ -121,7 +145,7 @@ def run(tmp, aosp, product, client, kernel, bios, timeout=120, graphics=None, fr
         return b"started service 'surfaceflinger' has pid " in log
 
     return secure_guest.boot(tmp, bios, kernel, ram, args, card=card, timeout=timeout, rng=True,
-                             stop=observed, framework=framework or boot_hmac, dual=dual)
+                             stop=observed, framework=framework or boot_hmac or odsign, dual=dual)
 
 
 def verify(normal, secure):
@@ -184,9 +208,24 @@ def verify_hmac(log, secure):
     require(first and second and first.start() < second.start() and b"Failed to create new HMAC key" not in log,
             "odsign did not advance beyond HMAC generation")
     early, marker, late = secure.partition(b"I/TA: MID4X10 KeyMint confirmed early boot ended")
-    pattern = rb"I/TA: MID4X10 boot HMAC (generated|begin|finish)\b"
+    pattern = rb"I/TA: MID4X10 boot (?:HMAC|signing) (generated|begin|finish)\b"
     require(marker and re.findall(pattern, early) == [b"generated", b"begin", b"finish"]
             and re.findall(pattern, late)[:1] == [b"generated"], "missing OP-TEE HMAC sequence")
+
+
+def verify_odsign(log, secure):
+    verify_hmac(log, secure)
+    pid = re.search(rb"init: \.\.\. started service 'odsign' has pid (\d+)", log)[1]
+    prefix = rb"I/odsign *\( *" + pid + rb"\): "
+    init = re.search(prefix + rb"Initialized Keystore key\.", log)
+    done = re.search(prefix + rb"On-device signing done\.", log)
+    require(init and done and init.start() < done.start(), "odsign did not complete")
+    require(re.search(rb"\] MID4X10-odsign-verified\r*$", log, re.M),
+            "missing odsign verification success and done properties")
+    _, cert, after = secure.partition(b"I/TA: MID4X10 odsign RSA certificate generated")
+    require(cert and cert not in after and
+            re.findall(rb"I/TA: MID4X10 boot signing (begin|finish)\b", after)[:4]
+            == [b"begin", b"finish"] * 2, "missing certificate or subsequent signing operations")
 
 
 def main():
@@ -198,7 +237,13 @@ def main():
     parser.add_argument("--framework", action="store_true", help="observe system_server via VM serial logcat")
     parser.add_argument("--dual", action="store_true", help="use two CPUs with matching --dual firmware")
     parser.add_argument("--boot-hmac", action="store_true", help="verify boot-level and odsign HMAC on fresh data")
+    parser.add_argument("--odsign", action="store_true", help="verify fresh odsign certificate and success properties")
+    parser.add_argument("--vm-runtime", action="store_true", help="apply the QEMU timing and storage profile")
     args = parser.parse_args()
+    if args.vm_runtime and not args.vm_graphics:
+        parser.error("--vm-runtime requires --vm-graphics")
+    if args.odsign:
+        args.boot_hmac = True
     if args.boot_hmac and args.vm_graphics and not args.framework:
         parser.error("combine --boot-hmac and --vm-graphics with --framework")
     if args.framework and not args.vm_graphics:
@@ -206,9 +251,12 @@ def main():
     with tempfile.TemporaryDirectory() as tmp:
         normal, secure = run(Path(tmp), args.aosp.resolve(), args.product.resolve(), args.client.resolve(),
                              args.kernel.resolve(), args.bios.resolve(), args.timeout, args.vm_graphics,
-                             args.framework, args.dual, args.boot_hmac)
+                             args.framework, args.dual, args.boot_hmac, args.vm_runtime, args.odsign)
         verify(normal, secure)
-        if args.boot_hmac:
+        if args.odsign:
+            verify_odsign(normal, secure)
+            print("PASS: HMAC, RSA certificate, odsign completion and verification properties")
+        elif args.boot_hmac:
             verify_hmac(normal, secure)
             print("PASS: early boot HMAC operation and odsign HMAC generation")
         if args.dual:

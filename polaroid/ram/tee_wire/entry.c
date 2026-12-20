@@ -1,4 +1,4 @@
-// QEMU-only serialization test, with a private test UUID and boot-scoped HMAC.
+// QEMU-only serialization test, with a private test UUID and boot-scoped signing.
 #include <tee_internal_api.h>
 #include <trace.h>
 #include <pta_system.h>
@@ -41,33 +41,43 @@ extern size_t dispatch(void *ctx, const uint8_t *input, size_t length, uint8_t *
 
 #ifdef MID4X10_BOOT_STATE
 extern int check_ended(void *ctx);
-extern size_t dispatch_key(void *ctx, const uint8_t *input, size_t length, uint8_t *output);
+extern void signer_drop(void);
+extern void signer_complete(bool created);
+extern size_t dispatch_key(void *ctx, const uint8_t *input, size_t length, uint8_t *output,
+                           size_t capacity);
 
-static TEE_Result key_request(void *ctx, uint32_t types, TEE_Param params[4])
+static TEE_Result key_request(void *ctx, bool large, uint32_t types, TEE_Param params[4])
 {
-    uint8_t input[512], output[1024];
+    uint8_t input[1024], output[2048];
+    const size_t capacity = large ? 2048 : 1024;
     if (types != TEE_PARAM_TYPES(TEE_PARAM_TYPE_MEMREF_INPUT, TEE_PARAM_TYPE_MEMREF_OUTPUT,
                                  TEE_PARAM_TYPE_NONE, TEE_PARAM_TYPE_NONE) ||
         !params[0].memref.buffer || !params[1].memref.buffer ||
-        params[0].memref.size < 3 || params[0].memref.size > sizeof(input) ||
-        params[1].memref.size != sizeof(output))
+        params[0].memref.size < 3 || params[0].memref.size > capacity / 2 ||
+        params[1].memref.size != capacity)
         return TEE_ERROR_BAD_PARAMETERS;
     size_t len = params[0].memref.size;
     TEE_MemMove(input, params[0].memref.buffer, len);
-    size_t size = dispatch_key(ctx, input, len, output);
+    size_t size = dispatch_key(ctx, input, len, output, capacity);
     TEE_MemFill(input, 0, sizeof(input));
-    if (size < 4 || size > sizeof(output))
-        return TEE_ERROR_BAD_PARAMETERS;
+
     // Only the operation code from AOSP's successful response, never a
     // request parameter, handle, keyblob or signature.
     const uint8_t success[] = {0, 0x82, 0, 0x81, 0x82};
-    if (size >= 7 && !TEE_MemCompare(output, success, sizeof(success))) {
-        if (output[5] == 0x13)
-            IMSG("MID4X10 boot HMAC generated");
-        else if (output[5] == 0x18 && output[6] == 0x1a)
-            IMSG("MID4X10 boot HMAC begin");
+    bool accepted = size >= 7 && size <= capacity && !TEE_MemCompare(output, success, sizeof(success));
+    signer_complete(accepted && large && output[5] == 0x13);
+    if (size < 4 || size > capacity)
+        return TEE_ERROR_BAD_PARAMETERS;
+    if (accepted) {
+        if (output[5] == 0x13) {
+            if (large)
+                IMSG("MID4X10 odsign RSA certificate generated");
+            else
+                IMSG("MID4X10 boot HMAC generated");
+        } else if (output[5] == 0x18 && output[6] == 0x1a)
+            IMSG("MID4X10 boot signing begin");
         else if (output[5] == 0x18 && output[6] == 0x33)
-            IMSG("MID4X10 boot HMAC finish");
+            IMSG("MID4X10 boot signing finish");
     }
     TEE_MemMove(params[1].memref.buffer, output, size);
     TEE_MemFill(output, 0, sizeof(output));
@@ -91,6 +101,7 @@ TEE_Result TA_CreateEntryPoint(void)
 void TA_DestroyEntryPoint(void)
 {
 #ifdef MID4X10_BOOT_STATE
+    signer_drop();
     session_drop(boot_state);
     boot_state = NULL;
 #endif
@@ -121,8 +132,8 @@ void TA_CloseSessionEntryPoint(void *ctx)
 TEE_Result TA_InvokeCommandEntryPoint(void *ctx, uint32_t cmd, uint32_t types, TEE_Param params[4])
 {
 #ifdef MID4X10_BOOT_STATE
-    if (cmd == 3)
-        return key_request(ctx, types, params);
+    if (cmd == 3 || cmd == 4)
+        return key_request(ctx, cmd == 4, types, params);
     if (cmd == 2 && !types) {
         int ended = check_ended(ctx);
         if (ended < 0)

@@ -27,7 +27,7 @@ fn failure() -> binder::Status {
 
 impl SerializedChannel for Channel {
     // The generated HAL also instantiates operations with 350 bytes of overhead.
-    const MAX_SIZE: usize = 512;
+    const MAX_SIZE: usize = 1024;
 
     fn execute(&mut self, req: &[u8]) -> binder::Result<Vec<u8>> {
         let end = matches!(req, [0x82, 0x18, 0x1c, 0x80]);
@@ -55,8 +55,16 @@ impl SerializedChannel for Channel {
         {
             return Err(failure());
         }
-        let mut storage = [0u8; 1024];
-        let buf = &mut storage[..if key { 1024 } else { 64 }];
+        // Reserve space for the eleven-parameter odsign RSA profile before generation.
+        let large = req.len() > 512 || req.starts_with(&[0x82, 0x13, 0x82, 0x8b]);
+        let mut storage = [0u8; 2048];
+        let buf = &mut storage[..if large {
+            2048
+        } else if key {
+            1024
+        } else {
+            64
+        }];
         // SAFETY: The synchronous C adapter borrows both slices for this call only.
         let len =
             unsafe { hal_exchange(self.0, req.as_ptr(), req.len(), buf.as_mut_ptr(), buf.len()) };

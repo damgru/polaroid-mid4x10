@@ -5005,8 +5005,8 @@ The independent root key lives for this TA instance only. Discard the VM
 disk at shutdown. These keys cannot unlock data after a reboot.
 
 The first full run completed boot-level key setup and generated the
-odsign HMAC key. The next request for RSA-2048 failed. The HAL has no
-RSA signing key or X.509 certificate support yet. The same VM reached
+odsign HMAC key. The next request for RSA-2048 failed. That version lacked
+RSA signing key and X.509 certificate support. The same VM reached
 package manager startup. This is diagnostic only and unsuitable for
 physical storage, provisioning or verification of installed applications.
 
@@ -5014,3 +5014,45 @@ Both mixed pairs (previous HAL with the new TA and new HAL with the
 previous TA) passed the existing vold earlyBootEnded test. Neither
 mixed pair provides the new HMAC flow. Rebuild both sides before running
 `--boot-hmac`. Older firmware rejects the additional command.
+
+#### First-boot odsign on ARM with diagnostic OP-TEE
+
+Rebuild the registry HAL and dual-core boot-state firmware as above.
+Use a fresh disposable SD snapshot for every run. Do not install this
+service or use these keys for physical device data.
+
+```sh
+python3 -B polaroid/tee_image.py "$AOSP" "$PRODUCT" "$TEE_VIRT_KERNEL" "$NEW_OUT/virt.bin" "$NEW_HAL/libhal_check.so" --dual --odsign --timeout 420
+```
+
+The check requires boot-level HMAC, a successful RSA certificate response,
+subsequent signing operations and the same odsign process reporting key
+initialization and completion. A temporary system init rule logs a marker
+only when odsign.verification.success and odsign.verification.done both
+equal 1. The rule does not set either property. Two fresh ARM guests
+passed these checks. This covers initial signing only. Reusing the keys
+across boots and verifying previously installed artifacts remain untested.
+
+The TA owns one transient OP-TEE RSA-2048 signing object per boot.
+Only the opaque identifier and public modulus enter the AOSP keyblob.
+AOSP constructs the X.509 certificate. OP-TEE performs SHA-256 and
+PKCS#1 v1.5 signing. A failed keyblob or certificate creation releases
+only a newly allocated slot. The service still reports SOFTWARE and
+the virtual boot remains unverified. No hardware attestation is implied.
+
+Command 4 allows up to 1024 request bytes and 2048 response bytes for
+the eleven-parameter RSA creation request and larger operations. Existing
+command 3 retains its original bounds. The HAL selects the buffer before
+dispatch. It never retries key creation after a short response.
+Both mixed-version ARM boots (new HAL with the previous TA and previous
+HAL with the new TA) passed `--boot-hmac`. RSA requires both updates.
+
+For extended runs add `--framework --vm-graphics "$VM_RAW" --vm-runtime
+--timeout 1200`. The optional VM profile applies the existing emulation
+timeout multiplier of 50, skips shader cache priming, uses the VM fstab
+with notrim and stages the platform widget declaration if missing from
+an older product. Only the expanded copy changes. Without this profile
+two earlier ARM tests reached package manager readiness but the Android
+watchdog killed system_server after 65 and 67 seconds of main thread
+delay. The framework check stops before that point. Passing it does not
+establish ActivityManager readiness or a usable launcher.

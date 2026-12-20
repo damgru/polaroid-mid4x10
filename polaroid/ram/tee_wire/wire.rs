@@ -68,6 +68,7 @@ pub unsafe extern "C" fn wire_probe(input: *const u8, output: *mut u8) -> usize 
 extern crate alloc;
 mod agreement;
 mod seal;
+mod sign;
 use alloc::boxed::Box;
 use kmr_common::crypto;
 use kmr_ta::{device, HardwareInfo, KeyMintTa, RpcInfo, RpcInfoV3};
@@ -121,7 +122,7 @@ fn diagnostic_ta() -> KeyMintTa {
         aes: Box::new(seal::Provider),
         des: Box::new(crypto::NoOpDes),
         hmac: Box::new(agreement::Provider),
-        rsa: Box::new(crypto::NoOpRsa),
+        rsa: Box::new(sign::Provider),
         ec: Box::new(crypto::NoOpEc),
         ckdf: Box::new(agreement::Provider),
         hkdf: Box::new(agreement::Provider),
@@ -221,16 +222,31 @@ pub unsafe extern "C" fn check_ended(ctx: *mut KeyMintTa) -> i32 {
 }
 
 // Additional command for the disposable boot-scoped TA. Restrict generation
-// to the two HMAC profiles used during Android startup. AOSP validates the
+// to the boot HMAC profiles and the odsign RSA certificate. AOSP validates the
 // actual authorizations and enforces the early boot transition.
-fn boot_hmac(request: &[u8]) -> bool {
+fn boot_key(request: &[u8], large: bool) -> bool {
     use kmr_wire::{
-        keymint::{Algorithm, Digest, KeyParam as P, KeyPurpose},
-        KeySizeInBits,
+        keymint::{Algorithm, Digest, KeyParam as P, KeyPurpose, PaddingMode},
+        KeySizeInBits, RsaExponent,
     };
     match PerformOpReq::from_slice(request) {
         Ok(PerformOpReq::DeviceGenerateKey(r)) => {
             let p = r.key_params;
+            if large {
+                return r.attestation_key.is_none()
+                    && p.len() == 11
+                    && p.contains(&P::Algorithm(Algorithm::Rsa))
+                    && p.contains(&P::KeySize(KeySizeInBits(2048)))
+                    && p.contains(&P::RsaPublicExponent(RsaExponent(65537)))
+                    && p.contains(&P::Digest(Digest::Sha256))
+                    && p.contains(&P::Padding(PaddingMode::RsaPkcs115Sign))
+                    && p.contains(&P::Purpose(KeyPurpose::Sign))
+                    && p.contains(&P::NoAuthRequired)
+                    && p.contains(&P::MaxBootLevel(30))
+                    && p.iter().any(|v| matches!(v, P::CreationDatetime(_)))
+                    && p.iter().any(|v| matches!(v, P::CertificateNotBefore(_)))
+                    && p.iter().any(|v| matches!(v, P::CertificateNotAfter(_)));
+            }
             r.attestation_key.is_none()
                 && p.contains(&P::Algorithm(Algorithm::Hmac))
                 && p.contains(&P::KeySize(KeySizeInBits(256)))
@@ -247,9 +263,15 @@ fn boot_hmac(request: &[u8]) -> bool {
         Ok(PerformOpReq::DeviceBegin(r)) => {
             matches!(r.purpose, KeyPurpose::Sign | KeyPurpose::Verify)
                 && r.auth_token.is_none()
-                && r.params
-                    .iter()
-                    .all(|p| matches!(p, P::Digest(Digest::Sha256) | P::MacLength(256)))
+                && r.params.iter().all(|p| {
+                    matches!(
+                        p,
+                        P::Digest(Digest::Sha256)
+                            | P::MacLength(256)
+                            | P::Algorithm(Algorithm::Hmac | Algorithm::Rsa)
+                            | P::Padding(PaddingMode::RsaPkcs115Sign)
+                    )
+                })
         }
         Ok(PerformOpReq::DeviceGetKeyCharacteristics(r)) => {
             r.app_id.is_empty() && r.app_data.is_empty()
@@ -272,16 +294,17 @@ pub unsafe extern "C" fn dispatch_key(
     input: *const u8,
     len: usize,
     output: *mut u8,
+    capacity: usize,
 ) -> usize {
     let request = core::slice::from_raw_parts(input, len);
-    if ctx.is_null() || !boot_hmac(request) {
+    if ctx.is_null() || !matches!(capacity, 1024 | 2048) || !boot_key(request, capacity == 2048) {
         return 0;
     }
-    let Ok(frames) = kmr_ta::split_rsp(&(*ctx).process(request), 1024) else {
+    let Ok(frames) = kmr_ta::split_rsp(&(*ctx).process(request), capacity) else {
         return 0;
     };
     match frames.as_slice() {
-        [frame] if frame.len() <= 1024 => {
+        [frame] if frame.len() <= capacity => {
             core::ptr::copy_nonoverlapping(frame.as_ptr(), output, frame.len());
             frame.len()
         }

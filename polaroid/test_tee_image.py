@@ -1,7 +1,7 @@
 """Reject partial secure and normal world traces from the product VM."""
 import unittest
 
-from tee_image import frames, framework_start, verify, verify_hmac
+from tee_image import frames, framework_start, verify, verify_hmac, verify_odsign
 
 
 class ProductTest(unittest.TestCase):
@@ -45,6 +45,19 @@ class ProductTest(unittest.TestCase):
         secure = b"\n".join([hmac + b"generated", hmac + b"begin", hmac + b"finish",
                              b"I/TA: MID4X10 KeyMint confirmed early boot ended", hmac + b"generated"])
         verify_hmac(normal, secure)
+        complete = normal + (b"\nI/odsign  (  307): Initialized Keystore key.\n"
+                             b"I/odsign  (  307): On-device signing done.\n"
+                             b"[   30.123456] MID4X10-odsign-verified\r\n")
+        signed = (secure + b"\nI/TA: MID4X10 odsign RSA certificate generated\n"
+                  + (b"I/TA: MID4X10 boot signing begin\nI/TA: MID4X10 boot signing finish\n" * 2))
+        verify_odsign(complete, signed)
+        for marker in (b"Initialized Keystore key.", b"On-device signing done.", b"MID4X10-odsign-verified"):
+            with self.assertRaises(ValueError):
+                verify_odsign(complete.replace(marker, b"odsign.key.done=1"), signed)
+        for bad in (secure, signed.replace(b"RSA certificate", b"unknown"),
+                    signed.replace(b"signing finish", b"signing begin", 1)):
+            with self.assertRaises(ValueError):
+                verify_odsign(complete, bad)
         for line in normal.splitlines():
             with self.subTest(line=line), self.assertRaises(ValueError):
                 verify_hmac(normal.replace(line, b""), secure)

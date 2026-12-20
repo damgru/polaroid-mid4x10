@@ -1,0 +1,19 @@
+{
+  "tadu": 2,
+  "id": "t-36524aec-047c-4000-99c8-99ccb9b11d7d",
+  "title": "Support the Android odsign RSA 2048 key and X.509 certificate via AOSP KeyMint",
+  "state": "done",
+  "category": "general",
+  "type": "task",
+  "priority": "high",
+  "created": "2026-12-20",
+  "started": "2026-12-20",
+  "assignees": [
+    "agent:codex"
+  ],
+  "closed": "2026-12-20",
+  "result": "Support the Android odsign RSA 2048 key and X.509 certificate via AOSP KeyMint",
+  "evidence": [
+    "Fresh secure Cortex-A7 guests verified boot HMAC, RSA certificate, odsign completion and success + done properties. No persistent key or RK3126 security claim. Mixed HAL and TA versions passed boot HMAC."
+  ]
+}

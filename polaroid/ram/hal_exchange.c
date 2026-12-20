@@ -7,9 +7,10 @@
 int hal_exchange(int fd, const uint8_t *input, size_t len, uint8_t *output, size_t capacity)
 {
     uint32_t session;
+    const int large = capacity == 2048 && len >= 3 && len <= 1024;
     const int key = capacity == 1024 && len >= 3 && len <= 512;
     const int probe = capacity == 64 && (len == 3 || len == 4 || len == 41 || len == 45 || len == 69);
-    if (!input || !output || (!key && !probe) || !open_session(fd, &session))
+    if (!input || !output || (!large && !key && !probe) || !open_session(fd, &session))
         return -1;
     int result = -1;
     struct tee_ioctl_shm_alloc_data shm = {.size = 4096};
@@ -21,19 +22,19 @@ int hal_exchange(int fd, const uint8_t *input, size_t len, uint8_t *output, size
             _Alignas(8) uint8_t storage[sizeof(struct tee_ioctl_invoke_arg) +
                                         2 * sizeof(struct tee_ioctl_param)] = {0};
             struct tee_ioctl_invoke_arg *call = (void *)storage;
-            call->func = key ? 3 : 1;
+            call->func = large ? 4 : key ? 3 : 1;
             call->session = session;
             call->num_params = 2;
             call->ret = UINT32_MAX;
             call->params[0] = (struct tee_ioctl_param){TEE_IOCTL_PARAM_ATTR_TYPE_MEMREF_INPUT, 0, len, shm.id};
-            call->params[1] = (struct tee_ioctl_param){TEE_IOCTL_PARAM_ATTR_TYPE_MEMREF_OUTPUT, 512, capacity, shm.id};
+            call->params[1] = (struct tee_ioctl_param){TEE_IOCTL_PARAM_ATTR_TYPE_MEMREF_OUTPUT, 1024, capacity, shm.id};
             struct tee_ioctl_buf_data buf = {.buf_ptr = (uintptr_t)call, .buf_len = sizeof(storage)};
             if (!ioctl(fd, TEE_IOC_INVOKE, &buf) && !call->ret && call->ret_origin == 4 &&
                 call->params[1].b >= 2 && call->params[1].b <= capacity) {
                 result = (int)call->params[1].b;
-                memcpy(output, page + 512, result);
+                memcpy(output, page + 1024, result);
             }
-            memset_explicit(page, 0, 512 + capacity);
+            memset_explicit(page, 0, 1024 + capacity);
             if (munmap(page, 4096))
                 result = -1;
         }
