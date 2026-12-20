@@ -2922,7 +2922,11 @@ After the synchronous flags health check, usbd requested adbd through
 ctl.start at 138.87 s. The deferred board action ran at 140.27 s with
 the service already running. A single bind action at 153.13 s wrote
 the UDC successfully at 153.38 s. The dummy host detected High Speed
-at 153.70 s. This ordering can vary. A later stall can still cause a
+at 153.70 s. Both locked and unlocked manager snapshots from that
+same boot passed the combined check below. This tests initial setup
+only. Host authorization and reconnection remain unverified.
+
+This ordering can vary. A later stall can still cause a
 retry. For a fresh guest without mode switches or reconnects, use
 
 ```sh

@@ -2,7 +2,7 @@
   "tadu": 2,
   "id": "t-9544d5b7-32ac-4cee-93e7-bf4e10a5592d",
   "title": "Avoid duplicate Android USB gadget binding after delayed FunctionFS events",
-  "state": "in_progress",
+  "state": "done",
   "category": "general",
   "type": "task",
   "priority": "high",
@@ -10,5 +10,10 @@
   "started": "2026-12-20",
   "assignees": [
     "agent:codex"
+  ],
+  "closed": "2026-12-20",
+  "result": "Avoid duplicate Android USB gadget binding after delayed FunctionFS events",
+  "evidence": [
+    "VM186 cold boot passed check_usb_manager.py --cold-boot-log with one bind, one enumeration and both USB manager reports. Guest check exited 0."
   ]
 }
