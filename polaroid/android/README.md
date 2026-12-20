@@ -2480,6 +2480,15 @@ checked the vector against (0, 0, +9.6936 m/s²) and received one flush
 completion. This is a fixed synthetic pose through the full Android
 framework. It does not measure real-time jitter or test display rotation.
 
+In a separate boot with `--sensor-source --sensor-pose 2` and the
+ROTATE action, the focused application collected 25 events over
+471,482,816 ns at 1024×600. After it requested FULL_SENSOR,
+WindowManager changed display 0 to ROTATION_90. The application received
+a portrait configuration and collected 23 events over 486,188,512 ns
+at 600×1024 with focus. The host verifier accepted both windows.
+The fixed input tests switching orientation policy inside the app.
+The test did not rotate the launcher or move a physical accelerometer.
+
 The provisional transform is (-Y, -X, -Z) from the vendor DTB's layout 6
 and the [Rockchip 3.10 layout table](https://github.com/rockchip-linux/kernel/blob/release-3.10/drivers/input/sensors/sensor-dev.c).
 The tablet's exact driver and mechanical orientation still need checking.
