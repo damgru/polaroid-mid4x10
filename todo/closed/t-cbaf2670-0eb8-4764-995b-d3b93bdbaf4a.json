@@ -1,0 +1,19 @@
+{
+  "tadu": 2,
+  "id": "t-cbaf2670-0eb8-4764-995b-d3b93bdbaf4a",
+  "title": "Exercise Linux Silead resume with retained and lost firmware on ARM after simulated suspend",
+  "state": "done",
+  "category": "general",
+  "type": "task",
+  "priority": "high",
+  "created": "2026-12-20",
+  "started": "2026-12-20",
+  "assignees": [
+    "agent:codex"
+  ],
+  "closed": "2026-12-20",
+  "result": "Exercise Linux Silead resume with retained and lost firmware on ARM after simulated suspend",
+  "evidence": [
+    "Dual ARM QEMU ran real Silead PM callbacks, checked IRQ transitions and five evdev frames after retained/reloaded firmware. Fault injection on reload returned -22 before arming. 120 tests passed, 11 skipped. Desktop MotionEvent still pending."
+  ]
+}

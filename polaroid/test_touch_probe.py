@@ -56,6 +56,26 @@ class TouchTest(unittest.TestCase):
         send.assert_called_once_with(probe.path)
         self.assertEqual(shell.getvalue(), ACTIVITY)
 
+    def test_resume_before_replay(self):
+        pm = [b"[    2.000000] mid4x10: resume " + action + b" firmware, IRQ restored\r\n"
+              for action in (b"retained", b"reloaded")]
+        start = b"".join(KERNEL[:4]).replace(b"qmp_once=1", b"qmp_once=1 resume_test=1")
+        end = b"".join(KERNEL[4:])
+        console = start + b"".join(pm) + end
+        self.assertTrue(passed(console, GOOD, resume=True))
+        self.assertFalse(passed(console, GOOD))
+        probe = Touch(None, Mock(), resume=True)
+        self.assertFalse(probe.complete(console + GOOD))
+        probe.sent = True
+        self.assertTrue(probe.complete(console + GOOD))
+        for bad in (CONSOLE, start + end, start + pm[0] + end, start + pm[1] + end,
+                    start + pm[1] + pm[0] + end, start + pm[0] * 2 + pm[1] + end,
+                    start + end + b"".join(pm)):
+            with self.assertRaisesRegex(ValueError, "profile"):
+                Touch(None, Mock(), resume=True).observe(
+                    bad.split(KERNEL[-2])[0] + PROFILE + b"\nMID4X10-window-end\n", BytesIO())
+            self.assertFalse(passed(bad, GOOD, resume=True))
+
     def test_secure_guest_rejects_missing_profile(self):
         shell = BytesIO()
         with self.assertRaisesRegex(ValueError, "profile"):

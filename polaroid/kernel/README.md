@@ -466,6 +466,12 @@ The stock DT omits `wake-gpio`. The driver skips GPIO writes for the
 unset wake pin and performs a software reset over I2C. This does not
 identify a physical reset line. Both axis reversal flags are clear.
 
+Five completed stock gsl_ts_resume calls in the kernel log took about
+157–160 ms each. The I2C input device reports bus 0x18 and zero vendor,
+product and version IDs. Neither the regulator supply map nor the I2C
+device attributes identified its rails. The stock driver messages do
+not confirm a successful touch after resume.
+
 The input DT keeps `touchscreen@40` disabled without a compatible or
 power GPIO. Verify the controller variant and supplies before binding.
 The vendor name alone does not select a mainline Silead compatible.

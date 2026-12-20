@@ -128,3 +128,30 @@ It rechecks focus and bounds before READY. Delivery still requires an
 unobscured, uncancelled touchscreen event. Failures distinguish early
 delivery, focus, display, source and the rejected MotionEvent flag bits.
 The delay alone does not establish that the window is unobscured.
+
+A repeat after hiding the bars failed at step zero with flags=1
+(FLAG_WINDOW_IS_OBSCURED). The first point was at the display centre.
+
+### Optional suspend and resume callbacks
+
+Rebuild the fixture with the matching kernel and CONFIG_PM_SLEEP.
+Add `--vm-touch-resume` alongside `--vm-touch MODULES FIRMWARE` to
+the desktop test. For saved console checks add `--resume` to
+`check_touch_probe.py`. The original module arguments remain the
+default. Older fixtures do not provide the two required markers.
+
+Before registering the trigger, the QEMU module calls the bound
+Silead driver's suspend and resume callbacks twice. It checks that
+suspend disables the IRQ and resume restores it. The adapter retains
+the firmware on the first cycle. On the second it clears the write
+counter and returns zero status on the first read. Only a complete
+second upload in the expected register order restores ready status.
+The host requires both ordered resume reports before starting the app.
+
+A diskless dual-core ARM run with `qmp_once=1 resume_test=1` passed
+both cycles and delivered five evdev frames after the single trigger.
+A separate fault injection rejected the first firmware write on reload.
+The driver returned -22, the fixture did not arm and the evdev test
+could not open the device. These tests cover the driver callbacks and
+simulated I2C responses. They do not suspend Android or cycle physical
+power. An Android application gesture requires the separate desktop run.

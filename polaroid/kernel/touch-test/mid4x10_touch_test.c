@@ -5,6 +5,7 @@
 #include <linux/irq.h>
 #include <linux/module.h>
 #include <linux/of.h>
+#include <linux/pm.h>
 #include <linux/property.h>
 #include <linux/unaligned.h>
 #if IS_REACHABLE(CONFIG_VIRTIO)
@@ -17,6 +18,8 @@
 
 static int irq;
 static unsigned int frame;
+static bool resume_test;
+module_param(resume_test, bool, 0400);
 static bool replay;
 module_param(replay, bool, 0400);
 static bool qmp_once;
@@ -31,7 +34,8 @@ static const u8 frames[][12] = {
 	{ 2, 0, 0, 0, 224, 1, 32, 0x23, 0, 0, 0, 0x10 },
 	{ 1, 0, 0, 0, 210, 1, 12, 0x23 },
 };
-static unsigned int records;
+static unsigned int records, ready_reads, lost_reads;
+#define FW_RECORDS (148 * 33)
 
 /* Validate page selections on the wire, including the non-linear prefix.
  * The final page marker describes the firmware, not the physical chip ID.
@@ -78,8 +82,16 @@ static int transfer(struct i2c_adapter *bus, struct i2c_msg *msg, int count)
 	if (count != 2 || !(msg[1].flags & I2C_M_RD))
 		return -EINVAL;
 	memset(msg[1].buf, 0, msg[1].len);
-	if (reg == 0xb0 && msg[1].len == 4 && records == 148 * 33) {
-		pr_info("mid4x10: firmware profile 0x3670, axes 800x480, %u writes\n", records);
+	if (reg == 0xb0 && msg[1].len == 4) {
+		if (resume_test && !records && ready_reads == 2 && !lost_reads) {
+			/* A successful transfer with a cleared controller status. */
+			lost_reads++;
+			return 2;
+		}
+		if (records != FW_RECORDS)
+			return -EINVAL;
+		if (!ready_reads++)
+			pr_info("mid4x10: firmware profile 0x3670, axes 800x480, %u writes\n", records);
 		memset(msg[1].buf, 0x5a, 4);
 	} else if (reg == 0x80 && msg[1].len >= sizeof(frames[0])) {
 		memcpy(msg[1].buf, frames[READ_ONCE(frame)], sizeof(frames[0]));
@@ -258,6 +270,40 @@ static struct virtio_driver gate = {
 };
 #endif
 
+/* Exercise the real driver's callbacks before making the IRQ trigger
+ * available. No system sleep, regulator changes or physical I2C bus.
+ */
+static int __init check_resume(struct device *dev)
+{
+#ifdef CONFIG_PM_SLEEP
+	struct irq_data *data = irq_get_irq_data(irq);
+	int cycle, ret;
+
+	if (!data || ready_reads != 1 || records != FW_RECORDS)
+		return -EINVAL;
+	for (cycle = 0; cycle < 2; cycle++) {
+		ret = pm_generic_suspend(dev);
+		if (ret)
+			return ret;
+		if (!irqd_irq_disabled(data))
+			return -EIO;
+		if (cycle)
+			records = 0;
+		ret = pm_generic_resume(dev);
+		if (ret)
+			return ret;
+		if (irqd_irq_disabled(data) || records != FW_RECORDS ||
+		    ready_reads != cycle + 2 || lost_reads != cycle)
+			return -EIO;
+		pr_info("mid4x10: resume %s firmware, IRQ restored\n",
+			cycle ? "reloaded" : "retained");
+	}
+	return 0;
+#else
+	return -EOPNOTSUPP;
+#endif
+}
+
 static int __init touch_test_init(void)
 {
 	struct i2c_board_info info = {
@@ -284,6 +330,13 @@ static int __init touch_test_init(void)
 		goto free_irq_desc;
 	client = i2c_new_client_device(&adapter, &info);
 	if (!IS_ERR(client) && device_is_bound(&client->dev)) {
+		if (resume_test) {
+			device_lock(&client->dev);
+			ret = device_is_bound(&client->dev) ? check_resume(&client->dev) : -ENODEV;
+			device_unlock(&client->dev);
+			if (ret)
+				goto drop_adapter;
+		}
 		if (replay)
 			schedule_delayed_work(&gesture, msecs_to_jiffies(100));
 #if IS_REACHABLE(CONFIG_VIRTIO)
@@ -296,9 +349,7 @@ static int __init touch_test_init(void)
 		return 0;
 	}
 	ret = IS_ERR(client) ? PTR_ERR(client) : -ENODEV;
-#if IS_REACHABLE(CONFIG_VIRTIO)
 drop_adapter:
-#endif
 	i2c_del_adapter(&adapter);
 free_irq_desc:
 	irq_set_chip_and_handler(irq, NULL, NULL);

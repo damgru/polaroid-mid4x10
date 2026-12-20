@@ -27,10 +27,13 @@ class ImageBootTest(unittest.TestCase):
                 input_modules(build, touch_once=True)
             with self.assertRaisesRegex(ValueError, "truncated firmware"):
                 input_modules(build, touch=table, touch_once=True)
-            for once, expected in ((True, b"qmp_once=1"), (False, b"replay=1")):
+            with self.assertRaisesRegex(ValueError, "one-shot"):
+                input_modules(build, touch=table, touch_resume=True)
+            for once, resume, expected in ((True, False, b"qmp_once=1"), (False, False, b"replay=1"),
+                                           (True, True, b"qmp_once=1 resume_test=1")):
                 with patch("extract_touch.validate") as validate:
                     files = {path: data for path, _, data in
-                             input_modules(build, touch=table, touch_once=once)}
+                             input_modules(build, touch=table, touch_once=once, touch_resume=resume)}
                 validate.assert_called_once_with(b"invalid")
                 self.assertEqual(files["lib/modules/modules.options"],
                                  b"options mid4x10_touch_test " + expected + b"\n")
