@@ -101,7 +101,7 @@ def check_systemui(log, prefix, server):
 
 def check_framework_boot(console, logcat, *, first_boot=False, complete_batch=False, vm_timings=False,
                          wifi_services=False, start_apps=False, preopt=False, webview_preload=False,
-                         systemui=False):
+                         systemui=False, power_queue=False):
     start_apps = start_apps or webview_preload
     complete_batch = complete_batch or vm_timings or preopt
     first_boot = first_boot or complete_batch
@@ -137,6 +137,20 @@ def check_framework_boot(console, logcat, *, first_boot=False, complete_batch=Fa
         match = re.compile(main + stage + rb" took to complete: \d+ms\b", re.MULTILINE).search(logcat, offset)
         require(match, f"missing ordered {stage.decode()} timing")
         offset = match.end()
+    if power_queue:
+        # Android 17 IHintManager transaction 4 is getSessionChannel. The
+        # default HAL uses an integrated flag, so the framework returns null.
+        # Only slow calls are logged. Absence of a sample proves nothing.
+        transaction = (prefix + rb"1000 +" + server + rb" +[1-9]\d* W libbinder\.Binder: "
+                       rb"Binder transaction to android\.os\.IHintManager, function: "
+                       rb"(?:UNKNOWN_FUNCTION_NAME|getSessionChannel), code: 4, took \d+ms\. "
+                       rb"Data bytes: \d+ Reply bytes: (\d+) Flags: \d+\r?$")
+        replies = re.findall(transaction, logcat[offset:], re.M)
+        require(replies and set(replies) == {b"8"}, "missing or unexpected IHintManager channel reply")
+        require(not re.search(rb"avc: +denied[^\n]*(?:hal_power_default|MessageQueue)", console + b"\n" + logcat),
+                "Power HAL or MessageQueue access denied")
+        require(not re.search(prefix + rb"9999 +" + power + rb" +\d+ [EF] (?:ashmem|FMQ) *:", logcat, re.M)
+                and b"FMQ channel initialization failed" not in logcat, "power queue initialization error")
     if first_boot:
         start = re.search(prefix + rb"1000 +" + server + rb" +" + server +
                           rb" I ArtService: Dexopting ([1-9]\d*) packages with reason=first-boot\b",
@@ -216,6 +230,8 @@ if __name__ == "__main__":
                         help="also check phase 600, SystemUI and NetworkStack bindings and home startup request")
     parser.add_argument("--webview-preload", action="store_true",
                         help="also require app startup and a clean ARM WebView child preload")
+    parser.add_argument("--power-queue", action="store_true",
+                        help="require a logged Android 17 hint channel request without queue errors")
     parser.add_argument("--systemui", action="store_true",
                         help="check the SystemUI GPU priority reply and StartServices completion")
     args = parser.parse_args()
@@ -224,7 +240,7 @@ if __name__ == "__main__":
                                  first_boot=args.first_boot, complete_batch=args.complete_batch,
                                  vm_timings=args.vm_timings, wifi_services=args.wifi_services,
                                  start_apps=args.start_apps, preopt=args.preopt, webview_preload=args.webview_preload,
-                                 systemui=args.systemui)
+                                 systemui=args.systemui, power_queue=args.power_queue)
     if stats:
         count, performed, duration = stats[:3]
         print(f"First boot: {count} packages, {performed} verified, {count - performed} skipped, "
@@ -234,6 +250,8 @@ if __name__ == "__main__":
               f"phase 480 {stats[5]} ms. No VM volume trim logged in the observed batch.")
     if args.wifi_services:
         print("WifiService registration, native nl80211 initialization and connectivity startup observed. Association unverified.")
+    if args.power_queue:
+        print("IHintManager channel request observed without logged queue errors. FMQ use unverified.")
     if args.systemui:
         print("SystemUI received the GPU priority and started its services. Launcher focus unverified.")
     if args.webview_preload:

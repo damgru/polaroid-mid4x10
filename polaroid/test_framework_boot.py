@@ -21,6 +21,22 @@ LOG = b"""01-01 01:02:03.456 root 360 360 V Zygote32Timing: ZygoteInit took to c
 
 
 class FrameworkBootTest(unittest.TestCase):
+    def test_power_queue_requires_a_real_request_and_clean_fallback(self):
+        sample = (b"01-01 01:02:09.456 1000 680 691 W libbinder.Binder: Binder transaction to "
+                  b"android.os.IHintManager, function: UNKNOWN_FUNCTION_NAME, code: 4, took 1100ms. "
+                  b"Data bytes: 92 Reply bytes: 8 Flags: 16\n")
+        check_framework_boot(CONSOLE, LOG + sample, power_queue=True)
+        for invalid in (b"", sample.replace(b" 680 ", b" 681 "), sample.replace(b"code: 4", b"code: 1"),
+                        sample + sample.replace(b"bytes: 8", b"bytes: 844"),
+                        sample + b"01-01 01:02:10.456 9999 330 331 E FMQ : mmap failed: 9",
+                        sample + b"perf_hint: FMQ channel initialization failed"):
+            with self.assertRaises(ValueError):
+                check_framework_boot(CONSOLE, LOG + invalid, power_queue=True)
+        for denial in (b"avc:  denied { write } name=memfd:MessageQueue",
+                       b"avc: denied { read } tcontext=u:object_r:hal_power_default_tmpfs:s0"):
+            with self.assertRaises(ValueError):
+                check_framework_boot(CONSOLE + denial, LOG + sample, power_queue=True)
+
     def test_role_manager_follows_hint_manager(self):
         check_framework_boot(CONSOLE, LOG)
         lines = LOG.splitlines(keepends=True)

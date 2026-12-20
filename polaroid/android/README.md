@@ -973,8 +973,18 @@ system_server receive the read/write descriptor. It grants no generic
 tmpfs access. Add `--power-queue` to audit_image.py to check the installed
 vendor CIL. Both policy variants passed neverallow checks. The new VM
 image passed this check and the previous one failed it. Check the
-runtime separately. HintManagerService rejects the example queue's
-integrated event flag independently of SELinux.
+runtime separately with `check_framework_boot.py --power-queue` and
+the console and rotated logcat inputs below. Use the same image for
+the CIL and boot checks. The option requires a slow Binder call logged
+by the current system_server. A fast call can leave no sample.
+
+Two enforcing ARM boots with the checked policy logged IHintManager
+transaction 4 (getSessionChannel) with an 8-byte reply and no observed
+queue errors. The previous failing boot had an 844-byte reply, failed
+ftruncate and mmap, and a client initialization error. Reply size is
+consistent with the nullable fallback, not proof of a usable queue.
+HintManagerService rejects the example queue's integrated event flag
+independently of SELinux. The reference HAL cannot tune RK3126 power.
 
 To check a new VM boot, supply logcat
 files with UID, PID and TID, oldest first, covering the entire startup.

@@ -1,0 +1,19 @@
+{
+  "tadu": 2,
+  "id": "t-efa2d649-f204-45e7-a2ad-04ec39dd4746",
+  "title": "Label Android IPower message queue memory for the Power HAL and its client",
+  "state": "done",
+  "category": "general",
+  "type": "task",
+  "priority": "high",
+  "created": "2026-12-19",
+  "started": "2026-12-19",
+  "assignees": [
+    "agent:codex"
+  ],
+  "closed": "2026-12-20",
+  "result": "Label Android IPower message queue memory for the Power HAL and its client",
+  "evidence": [
+    "Verified both staged CIL files. Two enforcing ARM boots logged IHintManager transaction 4 and 8-byte replies without FMQ, client or SELinux queue errors. Baseline had a denied ftruncate, 844-byte reply and client failure. Integrated flag still leads to the reference HAL fallback."
+  ]
+}

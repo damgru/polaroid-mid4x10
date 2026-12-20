@@ -26,6 +26,12 @@ Android SD) passed on Linux 7.3.9. The original Android kernel output
 failed the first check. The rebuilt storage-free probe linked all four
 required symbols. Its 2,610,440-byte zImage booted in QEMU with both ARM
 and Thumb init, three Binder devices on protocol 8 and guest restart.
+The rebuilt Android SD kernel (7,806,888-byte zImage) linked the same
+four symbols. Its 29,503-byte DTB omits eMMC, disables SDIO and enables
+the microSD host. In QEMU the kernel ran Bionic, Binder protocol 8,
+NetworkStats synchronizeKernelRCU (result 0), BPF maps, dual-stack TCP
+and isolated DHCP. Four separate decompressor tests preserved the
+18,965,744-byte Image, board DTB and synthetic ramdisk.
 These tests do not exercise physical clocks,
 bootloader behavior or power sequencing.
 
