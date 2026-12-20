@@ -2326,6 +2326,13 @@ verify the HAL, SensorManager callbacks or screen rotation.
 Build and run the [SensorManager probe](../ram/sensor_manager_probe/README.md)
 to check delivery through the framework and completion of flush().
 
+In an enforcing ARMv7 guest with 1 GiB RAM, the shell started the probe
+after the user 0 broadcast finished. SensorManager delivered 81 events
+with increasing timestamps spanning 1,606,449,312 ns. The application
+checked the vector against (0, 0, +9.6936 m/s²) and received one flush
+completion. This is a fixed synthetic pose through the full Android
+framework. It does not measure real-time jitter or test display rotation.
+
 The provisional transform is (-Y, -X, -Z) from the vendor DTB's layout 6
 and the [Rockchip 3.10 layout table](https://github.com/rockchip-linux/kernel/blob/release-3.10/drivers/input/sensors/sensor-dev.c).
 The tablet's exact driver and mechanical orientation still need checking.
