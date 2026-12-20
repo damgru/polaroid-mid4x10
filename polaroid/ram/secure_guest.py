@@ -1,10 +1,23 @@
 """Boot a Cortex-A7 virt machine with TF-A and OP-TEE on a private snapshot."""
+import re
 import subprocess
 import time
 
 
+# Only the disposable userdebug guest. The initial user has no credential.
+DESKTOP = (
+    b"input keyevent WAKEUP && wm dismiss-keyguard && input keyevent HOME && "
+    b"sleep 30 && echo MID4X10-window-start && "
+    b"dumpsys window -a | grep -E '^(WINDOW MANAGER |  Display: |  mSleeping=|"
+    b"  mFocusedApp=|  mCurrentFocus=|    mAwake=|  Window #|    mDisplayId=|"
+    b"    mOwnerUid=|    mHasSurface=|      Surface: shown=|    isOnScreen=|"
+    b"    isVisible=|  mSystemBooted=)|DUMP TIMEOUT|Permission Denial|Permission denied' "
+    b"&& echo MID4X10-window-end || echo MID4X10-window-error\n"
+)
+
+
 def boot(tmp, bios, kernel, ram, bootargs, *, card=None, timeout=45, rng=False, stop=None,
-         framework=False, dual=False):
+         framework=False, dual=False, desktop=False):
     tree = tmp / "virt.dtb"
     secure = tmp / "secure.log"
     machine = "virt,secure=on,highmem=off"
@@ -34,18 +47,30 @@ def boot(tmp, bios, kernel, ram, bootargs, *, card=None, timeout=45, rng=False, 
         try:
             deadline = time.monotonic() + timeout
             requested = False
+            checking_home = False
             while vm.poll() is None:
                 current = console.read_bytes()
                 if framework and not requested and b"started service 'surfaceflinger' has pid " in current:
                     # Use only the disposable userdebug VM's serial shell.
-                    vm.stdin.write(b"logcat -b events -b system -b main -b crash -v brief "
-                                   b"boot_progress_preload_start:I boot_progress_preload_end:I "
-                                   b"boot_progress_pms_ready:I boot_progress_ams_ready:I ActivityManager:I Watchdog:W LockSettingsService:I "
-                                   b"boot_progress_enable_screen:I UserController:I uc_send_user_broadcast:I "
-                                   b"am_proc_bound:I am_proc_died:I artd:I ArtService:I PackageManager:I "
-                                   b"keystore2:I odsign:I boot_progress_system_run:I Zygote:I SystemServer:I AndroidRuntime:E '*:S'\n")
+                    command = (
+                        b"logcat -b events -b system -b main -b crash -v brief "
+                        b"boot_progress_preload_start:I boot_progress_preload_end:I "
+                        b"boot_progress_pms_ready:I boot_progress_ams_ready:I ActivityManager:I Watchdog:W LockSettingsService:I "
+                        b"boot_progress_enable_screen:I UserController:I uc_send_user_broadcast:I "
+                        b"am_proc_bound:I am_proc_died:I artd:I ArtService:I PackageManager:I "
+                        b"keystore2:I odsign:I boot_progress_system_run:I Zygote:I SystemServer:I AndroidRuntime:E "
+                    )
+                    if desktop:
+                        command += b"am_proc_start:I wm_restart_activity:I wm_on_top_resumed_gained_called:I "
+                    vm.stdin.write(command + (b"'*:S' &\n" if desktop else b"'*:S'\n"))
                     vm.stdin.flush()
                     requested = True
+                if desktop and requested and not checking_home and re.search(
+                        rb"^I/UserController *\( *\d+\): Finished processing BOOT_COMPLETED for u0\r*\n",
+                        current, re.M):
+                    vm.stdin.write(DESKTOP)
+                    vm.stdin.flush()
+                    checking_home = True
                 observed = stop(current) if callable(stop) else stop and stop in current
                 if b"reboot: Restarting system" in current or observed:
                     break

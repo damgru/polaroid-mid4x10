@@ -199,7 +199,7 @@ def frames(log):
 
 def run(tmp, aosp, product, client, kernel, bios, timeout=120, graphics=None, framework=False, dual=False,
         boot_hmac=False, vm_runtime=False, odsign=False, ams_ready=False, first_user=False, boot_completed=False,
-        vm_launcher=False, preopt=False):
+        vm_launcher=False, preopt=False, desktop=False):
     disk = stage(tmp, aosp, product, client, graphics, vm_runtime=vm_runtime, odsign=odsign,
                  vm_launcher=vm_launcher, preopt=preopt)
     card, uid = sd_card.make_card(tmp, disk, metadata=True, data_size=4096 * sd_card.MIB)
@@ -209,6 +209,10 @@ def run(tmp, aosp, product, client, kernel, bios, timeout=120, graphics=None, fr
             "printk.devkmsg=on androidboot.hardware=mid4x10 androidboot.boot_part_uuid=" + uid)
 
     def observed(log):
+        if desktop:
+            return (re.search(rb"^MID4X10-window-(end|error)\r*\n", log, re.M)
+                    or b"FATAL EXCEPTION IN SYSTEM PROCESS" in log
+                    or b"init: Service 'zygote' (pid " in log)
         if first_user or boot_completed:
             marker = (rb"Finished processing BOOT_COMPLETED for u0" if boot_completed
                       else rb"Successfully initialized synthetic password for user 0")
@@ -231,7 +235,7 @@ def run(tmp, aosp, product, client, kernel, bios, timeout=120, graphics=None, fr
 
     logcat = framework or ams_ready or first_user or boot_completed or boot_hmac or odsign
     return secure_guest.boot(tmp, bios, kernel, ram, args, card=card, timeout=timeout, rng=True,
-                             stop=observed, framework=logcat, dual=dual)
+                             stop=observed, framework=logcat or desktop, dual=dual, desktop=desktop)
 
 
 def verify(normal, secure):
@@ -317,6 +321,41 @@ def verify_boot_completed(log, secure):
     return int(screen[1])
 
 
+def verify_desktop(log):
+    """Check the final window dump after verify_boot_completed has passed."""
+    from check_launch import CLASS, HOME, SHORT, UI, check_windows
+
+    completed = list(re.finditer(rb"^I/UserController *\( *(\d+)\): Finished processing BOOT_COMPLETED for u0\r*$",
+                                log, re.M))
+    require(len(completed) == 1, "expected one user 0 callback")
+    server = completed[0][1]
+    child = rb"\( *" + server + rb"\): "
+    dump = re.search(rb"^MID4X10-window-start\r*\n(.*?)^MID4X10-window-end\r*$", log, re.M | re.S)
+    require(dump and completed[0].end() < dump.start(), "missing final window observation")
+
+    def process(package):
+        starts = list(re.finditer(rb"^I/am_proc_start" + child + rb"\[0,([1-9]\d*),(\d+),"
+                                  + re.escape(package) + rb",", log, re.M))
+        require(len(starts) == 1, "missing or repeated start of " + package.decode())
+        pid, uid = starts[0].groups()
+        require(re.search(rb"^I/am_proc_bound" + child + rb"\[0," + pid + b"," + re.escape(package)
+                          + rb"\]\r*$", log[starts[0].end():dump.start()], re.M), "missing process binding")
+        require(not re.search(rb"^I/am_proc_died" + child + rb"\[0," + pid + rb",", log, re.M),
+                "desktop process exited")
+        return pid, uid
+
+    ui, launcher = process(UI), process(HOME)
+    require(len({server, ui[0], launcher[0]}) == 3, "reused PID")
+    activities = list(re.finditer(rb"^I/wm_restart_activity" + child + rb"\[0,(\d+),(\d+),"
+                                  + re.escape(SHORT) + rb"\]\r*$", log[:dump.start()], re.M))
+    require(activities, "missing home activity")
+    token, task = activities[-1].groups()
+    require(re.search(rb"^I/wm_on_top_resumed_gained_called\( *" + launcher[0] + rb"\): \[" + token
+                      + b"," + re.escape(CLASS) + b",", log[activities[-1].end():dump.start()], re.M),
+            "missing top-resumed launcher")
+    check_windows(dump[1], ui, launcher, token, task)
+
+
 def verify_preopt(log):
     from check_preopt import audit
     audit(log.decode(errors="replace").splitlines(), candidate=True, brief=True)
@@ -366,6 +405,7 @@ def main():
     parser.add_argument("--vm-graphics", type=Path, help="local raw VM system image with VKMS drivers")
     parser.add_argument("--preopt", action="store_true", help="preverify and check ART reuse of the 21 APEX APKs")
     parser.add_argument("--vm-launcher", action="store_true", help="stage the pinned fixed VM launcher and ARM ART pair")
+    parser.add_argument("--desktop", action="store_true", help="check the focused launcher and drawn status bar")
     parser.add_argument("--boot-completed", action="store_true", help="wait for user 0 broadcast completion")
     parser.add_argument("--first-user", action="store_true", help="extend --ams-ready through LockSettings setup")
     parser.add_argument("--ams-ready", action="store_true", help="extend --framework to ActivityManager readiness")
@@ -381,6 +421,8 @@ def main():
         parser.error("--vm-runtime requires --vm-graphics")
     if args.preopt:
         args.ams_ready = True
+    if args.desktop:
+        args.boot_completed = True
     if args.boot_completed:
         args.first_user = True
     if args.first_user:
@@ -399,7 +441,7 @@ def main():
                              graphics=args.vm_graphics, framework=args.framework, dual=args.dual,
                              boot_hmac=args.boot_hmac, vm_runtime=args.vm_runtime, odsign=args.odsign,
                              ams_ready=args.ams_ready, first_user=args.first_user, boot_completed=args.boot_completed,
-                             vm_launcher=args.vm_launcher, preopt=args.preopt)
+                             vm_launcher=args.vm_launcher, preopt=args.preopt, desktop=args.desktop)
         verify(normal, secure)
         if args.odsign:
             verify_odsign(normal, secure)
@@ -423,6 +465,9 @@ def main():
         if args.boot_completed:
             print("PASS: user 0 BOOT_COMPLETED, Launcher3 bound, screen enabled at",
                   verify_boot_completed(normal, secure), "ms since boot")
+            if args.desktop:
+                verify_desktop(normal)
+                print("PASS: focused Launcher3 and drawn status bar from the original processes")
         elif args.first_user:
             verify_first_user(normal, secure)
             print("PASS: first-user synthetic password initialized with OP-TEE AES import")

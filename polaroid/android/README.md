@@ -5210,3 +5210,21 @@ Two fresh unshared expansions retained the original Wi-Fi ODEX after
 editing. A separate staging run checked the bytes of all 53 existing
 framework ODEX files against product output. Set PRIVATE_STAGED_COPY
 above to a retained expanded.raw from stage() for this optional check.
+
+On a clean copy with the rebuilt launcher and preoptimization, the
+two-core OP-TEE guest passed the first-user check. Framework startup
+was logged at 127525 ms and ActivityManager readiness at 202848 ms of
+guest uptime. All 97 ART results were present with 21 prebuilt selections
+and zero fresh dex2oat calls in that phase. A further diagnostic run
+reported the launcher ODEX up to date and reached user unlock. That
+run was stopped before the final broadcast after serial output stalled.
+
+For a separate desktop check replace `--first-user --timeout 1200` above
+with `--desktop --timeout 1800`. Use a fresh disposable userdebug guest
+with no screen credential. The serial shell waits for the user 0
+BOOT_COMPLETED callback, wakes the virtual screen, dismisses keyguard,
+requests HOME and samples WindowManager after 30 seconds. The check
+requires the original Launcher3 and SystemUI processes, the top-resumed
+home activity and matching drawn windows for home and the status bar.
+This option implies `--boot-completed`. A timeout or incomplete window
+dump leaves desktop readiness unconfirmed. No ADB connection is used.

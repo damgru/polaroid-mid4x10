@@ -2,12 +2,13 @@
 import hashlib
 import os
 from pathlib import Path
+import subprocess
 import tempfile
 import unittest
 from unittest.mock import patch
 
 from tee_image import (LAUNCHER, frames, framework_start, launcher_files, verify,
-                       verify_boot_completed, verify_first_user, verify_hmac, verify_odsign)
+                       verify_boot_completed, verify_desktop, verify_first_user, verify_hmac, verify_odsign)
 
 
 class ProductTest(unittest.TestCase):
@@ -68,6 +69,33 @@ class ProductTest(unittest.TestCase):
                 location = "/" + str(original.relative_to(product))
                 self.assertEqual(hashlib.sha256(read_ext4(disk, location)).digest(),
                                  hashlib.sha256(original.read_bytes()).digest())
+
+    def test_desktop_requires_original_processes_and_focused_drawn_windows(self):
+        from test_launch import WINDOWS
+        from ram.secure_guest import DESKTOP
+
+        pattern = DESKTOP.split(b"grep -E '", 1)[1].split(b"'", 1)[0]
+        filtered = subprocess.check_output(["grep", "-E", pattern], input=WINDOWS)
+
+
+        events = (b"I/am_proc_start(  680): [0,701,10030,com.android.systemui,service,UI]\n"
+                  b"I/am_proc_bound(  680): [0,701,com.android.systemui]\n"
+                  b"I/am_proc_start(  680): [0,703,10044,com.android.launcher3,bound-service,Home]\n"
+                  b"I/am_proc_bound(  680): [0,703,com.android.launcher3]\n"
+                  b"I/wm_restart_activity(  680): [0,143,3,com.android.launcher3/.uioverrides.QuickstepLauncher]\n"
+                  b"I/wm_on_top_resumed_gained_called(  703): [143,com.android.launcher3.uioverrides.QuickstepLauncher,top]\n"
+                  b"I/UserController(  680): Finished processing BOOT_COMPLETED for u0\n")
+        dump = b"MID4X10-window-start\n" + filtered + b"MID4X10-window-end\n"
+        log = events + dump
+        verify_desktop(log.replace(b"\n", b"\r\n"))
+        for bad in (dump + events, events, log + b"I/am_proc_died(  680): [0,701,com.android.systemui,0,0]\n",
+                    log.replace(b"(  703)", b"(  704)"), log.replace(b"[0,143,3,", b"[0,143,7,"),
+                    log.replace(b"mDrawState=HAS_DRAWN", b"mDrawState=DRAW_PENDING", 1),
+                    log.replace(b"mCurrentFocus=Window{f7", b"mCurrentFocus=Window{12"),
+                    log.replace(b"am_proc_bound(  680)", b"am_proc_bound(  681)"),
+                    log + events.splitlines(keepends=True)[2]):
+            with self.assertRaises(ValueError):
+                verify_desktop(bad)
 
     def test_scanout_after_service_start(self):
         first = b"MID4X10 VKMS 1024x600 planes=1 varied=1 crc=1000abcd\r\n"
