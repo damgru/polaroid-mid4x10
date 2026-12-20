@@ -26,6 +26,17 @@ def validate(table):
     require(hashlib.sha256(table).hexdigest() == TABLE_SHA256, "unknown firmware payload")
 
 
+def profile(table):
+    """Report fields of the pinned firmware, never a hardware ID read."""
+    validate(table)
+
+    def word(page, register):
+        offset = PAGES.index(page) * PAGE_BYTES + 8 + 2 * register
+        return struct.unpack_from("<I", table, offset + 4)[0]
+
+    return word(0xa3, 0), word(6, 0x28), word(6, 0x24)
+
+
 def extract(kernel):
     raw = stock_kernel.decompress(kernel)
     table = raw[0x91a5d0:0x923e70]
@@ -43,10 +54,13 @@ def main():
         parser.add_argument(name, type=Path)
     args = parser.parse_args()
     try:
-        save(args.directory, extract(stock_kernel.matched_kernel(args.dtb, args.boot, args.recovery)))
+        table = extract(stock_kernel.matched_kernel(args.dtb, args.boot, args.recovery))
+        marker, x, y = profile(table)
+        save(args.directory, table)
     except (ValueError, OSError, subprocess.SubprocessError) as exc:
         parser.error(str(exc))
     print(f"Verified {len(PAGES)} pages, saved private {NAME}")
+    print(f"Firmware marker {marker:#x}, axis values {x}x{y}. Physical chip ID unverified.")
 
 
 if __name__ == "__main__":

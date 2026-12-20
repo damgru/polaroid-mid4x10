@@ -6,6 +6,7 @@
 #include <linux/module.h>
 #include <linux/of.h>
 #include <linux/property.h>
+#include <linux/unaligned.h>
 #if IS_REACHABLE(CONFIG_VIRTIO)
 #include <linux/input-event-codes.h>
 #include <linux/virtio.h>
@@ -32,6 +33,31 @@ static const u8 frames[][12] = {
 };
 static unsigned int records;
 
+/* Validate page selections on the wire, including the non-linear prefix.
+ * The final page marker describes the firmware, not the physical chip ID.
+ */
+static bool valid_record(u8 reg, u32 value)
+{
+	static const u8 prefix[] = { 2, 3, 4, 5, 6, 7, 8, 9, 30, 31, 0, 1, 26, 27, 28, 29 };
+	unsigned int index = records / 33;
+	unsigned int slot = records % 33;
+	unsigned int page = index < ARRAY_SIZE(prefix) ? prefix[index] : index + 16;
+
+	if (index >= 148)
+		return false;
+	if (!slot)
+		return reg == 0xf0 && value == page;
+	if (reg != (slot - 1) * 4)
+		return false;
+	if (page == 6 && reg == 0x24)
+		return value == 480;
+	if (page == 6 && reg == 0x28)
+		return value == 800;
+	if (page == 0xa3 && reg == 0)
+		return value == 0x3670;
+	return true;
+}
+
 static int transfer(struct i2c_adapter *bus, struct i2c_msg *msg, int count)
 {
 	u8 reg;
@@ -41,9 +67,7 @@ static int transfer(struct i2c_adapter *bus, struct i2c_msg *msg, int count)
 	reg = msg[0].buf[0];
 	if (count == 1) {
 		if (msg[0].len == 5) {
-			unsigned int slot = records % 33;
-
-			if (reg != (slot ? (slot - 1) * 4 : 0xf0))
+			if (!valid_record(reg, get_unaligned_le32(msg[0].buf + 1)))
 				return -EINVAL;
 			records++;
 		} else if (msg[0].len != 2) {
@@ -54,9 +78,10 @@ static int transfer(struct i2c_adapter *bus, struct i2c_msg *msg, int count)
 	if (count != 2 || !(msg[1].flags & I2C_M_RD))
 		return -EINVAL;
 	memset(msg[1].buf, 0, msg[1].len);
-	if (reg == 0xb0 && msg[1].len == 4 && records == 148 * 33)
+	if (reg == 0xb0 && msg[1].len == 4 && records == 148 * 33) {
+		pr_info("mid4x10: firmware profile 0x3670, axes 800x480, %u writes\n", records);
 		memset(msg[1].buf, 0x5a, 4);
-	else if (reg == 0x80 && msg[1].len >= sizeof(frames[0])) {
+	} else if (reg == 0x80 && msg[1].len >= sizeof(frames[0])) {
 		memcpy(msg[1].buf, frames[READ_ONCE(frame)], sizeof(frames[0]));
 	} else if (reg != 0xfc || msg[1].len != 4) {
 		return -EINVAL;
@@ -236,7 +261,7 @@ static struct virtio_driver gate = {
 static int __init touch_test_init(void)
 {
 	struct i2c_board_info info = {
-		I2C_BOARD_INFO("gsl1680", 0x40), // simulated model only
+		I2C_BOARD_INFO("gsl3670", 0x40), // simulated model only
 		.swnode = &node,
 	};
 	struct i2c_client *client;

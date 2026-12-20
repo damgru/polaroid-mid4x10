@@ -469,6 +469,12 @@ identify a physical reset line. Both axis reversal flags are clear.
 The input DT keeps `touchscreen@40` disabled without a compatible or
 power GPIO. Verify the controller variant and supplies before binding.
 The vendor name alone does not select a mainline Silead compatible.
+The matched boot and recovery firmware table contains 0x3670 at page
+0xa3 offset 0. Page 6 contains 480 at offset 0x24 and 800 at 0x28.
+The running stock InputReader maps X 0–800 and Y 0–480 to display
+ranges 0–1023 and 0–599. The table marker suggests testing GSL3670.
+It does not replace a hardware ID read from register 0xfc. The emulated
+ID response remains zero. No raw I2C access was performed on the tablet.
 Run `test_input.py` with `STOCK_DTB` and a freshly built `INPUT_DTB`
 to compare the wiring and verify the node remains disabled.
 
@@ -495,8 +501,15 @@ python3 -B polaroid/ram/bionic_smoke.py "$AOSP" "$RADIO/arch/arm/boot/zImage" \
 ```
 
 The test module requires QEMU's linux,dummy-virt machine. It creates a
-virtual I2C adapter with a simulated gsl1680 client, counts the 4,884
-register writes in page order and supplies a synthetic ready response.
+virtual I2C adapter with a simulated gsl3670 client. The adapter verifies
+all 148 page selectors, register order, both axis values and the final
+page marker before returning a synthetic ready response after 4,884 writes.
+The Linux 7.3.9 ARM32 one-shot evdev test passed with the new client and
+the private firmware. Separate single-bit changes to the first non-linear
+page selector, either axis value or the marker each caused a firmware
+load error (-22) before input registration. These mutations were applied
+only to temporary copies inside the diskless test setup. The earlier
+Android MotionEvent test used the previous simulated gsl1680 client.
 On the physical tablet, getevent and dumpsys input report inclusive
 X = 0..800 and Y = 0..480 with zero translation, orientation 0 and
 InputReader scales of 1.278 and 1.247 for the 1024 × 600 surface.

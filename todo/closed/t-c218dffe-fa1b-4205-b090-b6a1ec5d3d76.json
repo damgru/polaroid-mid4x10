@@ -1,0 +1,19 @@
+{
+  "tadu": 2,
+  "id": "t-c218dffe-fa1b-4205-b090-b6a1ec5d3d76",
+  "title": "Exercise the stock Silead firmware marker and axis parameters through ARM32 Linux I2C and evdev",
+  "state": "done",
+  "category": "general",
+  "type": "task",
+  "priority": "high",
+  "created": "2026-12-20",
+  "started": "2026-12-20",
+  "assignees": [
+    "agent:codex"
+  ],
+  "closed": "2026-12-20",
+  "result": "Exercise the stock Silead firmware marker and axis parameters through ARM32 Linux I2C and evdev",
+  "evidence": [
+    "Both captured kernels yield marker 0x3670 and 800x480 values matching live InputReader. Linux ARM guest validated 4884 writes and evdev 1/2/2/1/0. Four changed tables failed before registration. 21 unit tests passed. Physical ID remains unknown."
+  ]
+}

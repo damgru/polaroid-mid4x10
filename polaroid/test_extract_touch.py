@@ -18,6 +18,16 @@ class TouchTableTest(unittest.TestCase):
             for page in touch.PAGES
         )
 
+    def test_firmware_marker_and_axis_order(self):
+        table = bytearray(self.table)
+        for index, slot, value in ((147, 1, 0x3670), (4, 10, 480), (4, 11, 800)):
+            struct.pack_into("<I", table, (index * 33 + slot) * 8 + 4, value)
+        with patch.object(touch, "TABLE_SHA256", hashlib.sha256(table).hexdigest()):
+            self.assertEqual(touch.profile(table), (0x3670, 800, 480))
+            table[-1] ^= 1
+            with self.assertRaisesRegex(ValueError, "payload"):
+                touch.profile(table)
+
     def test_optional_private_firmware(self):
         with tempfile.TemporaryDirectory() as tmp:
             root = Path(tmp)
