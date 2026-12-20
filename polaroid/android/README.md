@@ -3378,8 +3378,19 @@ Rockchip lists a [TOS image for RK3126](https://github.com/rockchip-linux/rkbin/
 and [release notes for version 2.04](https://github.com/rockchip-linux/rkbin/blob/master/doc/release/RK3126_EN.md).
 Neither establishes compatibility with this boot chain, the OP-TEE
 transport or a supported deployment path for a KeyMint trusted application.
-The [OP-TEE Rockchip platform configuration](https://github.com/OP-TEE/optee_os/blob/master/core/arch/arm/plat-rockchip/conf.mk)
-reviewed here does not list RK3126.
+The [OP-TEE Rockchip platform configuration](https://github.com/OP-TEE/optee_os/blob/589d7c6012ee3815bf7deb113d77af8b3e4ba814/core/arch/arm/plat-rockchip/conf.mk)
+reviewed here does not list RK3126. The
+[RK322x register map](https://github.com/OP-TEE/optee_os/blob/589d7c6012ee3815bf7deb113d77af8b3e4ba814/core/arch/arm/plat-rockchip/platform_config.h)
+differs from our RK3126 DT for GICD, GICC, UART2, CRU and GRF.
+For example, GICD is at 0x32011000 on RK322x and 0x10139000 in
+our tree. Linux rockchip,rk3036-smp (arch/arm/mach-rockchip/platsmp.c)
+and [RK322x PSCI](https://github.com/OP-TEE/optee_os/blob/589d7c6012ee3815bf7deb113d77af8b3e4ba814/core/arch/arm/plat-rockchip/psci_rk322x.c)
+both write SRAM offsets +4 and +8 to start secondary cores. The
+platform needs one agreed owner for this operation. The reference
+2 MiB private and 1 MiB shared ranges fit in the simulated memory
+layouts but are ordinary RAM there. Do not copy these addresses.
+A supported firmware handoff and hardware protection against normal
+world CPU and DMA access to private RAM remain unverified.
 
 Reproduce the compile-only checks with the prepared out-of-tree ARM
 kernel build and a fresh scratch directory outside both trees.
