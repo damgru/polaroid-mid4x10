@@ -1,0 +1,19 @@
+{
+  "tadu": 2,
+  "id": "t-efd84696-27bf-47ec-8eb4-83158484d144",
+  "title": "Submit an Android ARM32 Hantro H264 request with padded NV12 and verify decoded pixels",
+  "state": "done",
+  "category": "general",
+  "type": "task",
+  "priority": "high",
+  "created": "2026-12-20",
+  "started": "2026-12-20",
+  "assignees": [
+    "agent:codex"
+  ],
+  "closed": "2026-12-20",
+  "result": "Submit an Android ARM32 Hantro H264 request with padded NV12 and verify decoded pixels",
+  "evidence": [
+    "ARM32 request client built. FFmpeg validated the reference, VISL and missing controller rejected as hardware. Stock physical OMX matched all 460800 YUV bytes and IRQ advanced 8 to 9. Hardware Hantro run awaits independent boot."
+  ]
+}

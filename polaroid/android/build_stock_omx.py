@@ -3,6 +3,7 @@
 import argparse
 from pathlib import Path
 import subprocess
+import sys
 
 if __package__:
     from .build_codec_probe import fixture
@@ -17,15 +18,25 @@ SOURCE = Path(__file__).resolve().parents[1] / "ram/stock_omx.c"
 def header(assets):
     csd = "".join("static const uint8_t " + name + "[] = {" +
                   ",".join(map(str, assets[name])) + "};\n" for name in ("sps", "pps"))
-    return csd + frame_table([assets[f"frame{i}"] for i in range(4)])
+    return csd + frame_table([assets[f"frame{i}"] for i in range(len(assets) - 2)])
 
 
-def build(aosp, out, dest, pool=False):
+def idr_assets():
+    sys.path.insert(0, str(SOURCE.parents[1]))
+    from ram import h264_frame
+    prefix = bytes([0, 0, 0, 1])
+    _, sps, pps = h264_frame.headers().split(prefix)
+    return {"sps": prefix + sps, "pps": prefix + pps, "frame0": h264_frame.idr()}
+
+
+def build(aosp, out, dest, pool=False, hantro_idr=False):
+    if hantro_idr and not pool:
+        raise ValueError("--hantro-idr requires --binder-pool")
     dest = dest.resolve()
     if any(dest.is_relative_to(path.resolve()) for path in (aosp, out, SOURCE.parents[2])):
         raise ValueError("Choose a new private destination outside the source and build trees")
     dest.mkdir(mode=0o700)
-    (dest / "stock_omx_frames.h").write_text(header(fixture()))
+    (dest / "stock_omx_frames.h").write_text(header(idr_assets() if hantro_idr else fixture()))
     clang = aosp / "prebuilts/clang/host/linux-x86/clang-r584948b"
     ndk = out / "soong/ndk/sysroot"
     libs = ndk / "usr/lib/arm-linux-androideabi/22"
@@ -43,6 +54,8 @@ def build(aosp, out, dest, pool=False):
                         "-fno-rtti", "-Oz", "-fPIE", *[f"-isystem{aosp / path}" for path in includes],
                         "-c", SOURCE.with_name("stock_pool.cpp"), "-o", obj], check=True)
         extra = ["-DBINDER_POOL", obj, lib / "libbinder.so", lib / "libutils.so"]
+    if hantro_idr:
+        extra.append("-DHANTRO_IDR")
     binary = dest / "stock_omx"
     subprocess.run([clang / "bin/clang", "--target=armv7a-linux-androideabi22", "-mcpu=cortex-a7",
                     "-mfpu=neon", "-mthumb", "-Oz", "-Wall", "-Wextra", "-Werror",
@@ -58,5 +71,6 @@ if __name__ == "__main__":
     for name in ("aosp", "out", "dest"):
         parser.add_argument(name, type=Path)
     parser.add_argument("--binder-pool", action="store_true", help="start platform Binder callbacks")
+    parser.add_argument("--hantro-idr", action="store_true", help="compare the 640x480 Hantro fixture")
     args = parser.parse_args()
-    print(build(args.aosp.resolve(), args.out.resolve(), args.dest.resolve(), args.binder_pool))
+    print(build(args.aosp.resolve(), args.out.resolve(), args.dest.resolve(), args.binder_pool, args.hantro_idr))

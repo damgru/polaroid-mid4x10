@@ -1,4 +1,5 @@
-// QEMU-only Android ARM request client. VISL produces a test pattern.
+// ARM32 V4L2 request client. Default QEMU VISL and opt-in board builds
+// have distinct device checks, allocation contracts and success markers.
 #include <errno.h>
 #include <fcntl.h>
 #include <linux/dma-buf.h>
@@ -19,9 +20,13 @@
     dprintf(1, "V4L2 failure line %d errno %d: %s\n", __LINE__, errno, #test); return 0; \
 } } while (0)
 
-enum { WIDTH = 640, HEIGHT = 480 };
-
+#include "hantro_frame.h"
+#ifdef HANTRO_LAB
+#include "hantro_nodes.h"
+#include "idr.h"
+#else
 #include "guest_module.h"
+#endif
 
 static int configure(int fd, unsigned type, unsigned format, unsigned memory, unsigned *size)
 {
@@ -75,6 +80,11 @@ static int controls(int fd, int request)
 
 int video_ready(void)
 {
+#ifdef HANTRO_LAB
+    int media = -1, fd = -1;
+    CHECK(decoder_nodes(&media, &fd));
+    int heap = open("/dev/dma_heap/system", O_RDWR | O_CLOEXEC);
+#else
     CHECK(load("/font.ko") && load("/v4l2-tpg.ko") && load("/visl.ko"));
     CHECK(node("/sys/bus/media/devices/media0/dev", "/dev/media0"));
     CHECK(node("/sys/class/video4linux/video0/dev", "/dev/video0"));
@@ -82,15 +92,28 @@ int video_ready(void)
     int media = open("/dev/media0", O_RDWR);
     int fd = open("/dev/video0", O_RDWR | O_NONBLOCK);
     int heap = open("/dev/system_heap", O_RDWR);
+#endif
     CHECK(media >= 0 && fd >= 0 && heap >= 0);
     struct v4l2_capability cap;
-    CHECK(ioctl(fd, VIDIOC_QUERYCAP, &cap) == 0 && !strcmp((char *)cap.driver, "visl"));
+    struct media_device_info info = {0};
+    CHECK(ioctl(media, MEDIA_IOC_DEVICE_INFO, &info) == 0);
+    CHECK(ioctl(fd, VIDIOC_QUERYCAP, &cap) == 0);
+#ifdef HANTRO_LAB
+    CHECK(board_decoder(&info, &cap));
+#else
+    CHECK(!board_decoder(&info, &cap) && !strcmp((char *)cap.driver, "visl"));
+#endif
+    CHECK(cap.device_caps & V4L2_CAP_STREAMING);
     CHECK(cap.device_caps & V4L2_CAP_VIDEO_M2M_MPLANE);
     unsigned output = V4L2_BUF_TYPE_VIDEO_OUTPUT_MPLANE, capture = V4L2_BUF_TYPE_VIDEO_CAPTURE_MPLANE;
     unsigned src_size, dst_size;
     CHECK(configure(fd, output, V4L2_PIX_FMT_H264_SLICE, V4L2_MEMORY_MMAP, &src_size));
     CHECK(configure(fd, capture, V4L2_PIX_FMT_NV12, V4L2_MEMORY_DMABUF, &dst_size));
-    CHECK(dst_size == WIDTH * HEIGHT * 3 / 2);
+#ifdef HANTRO_LAB
+    CHECK(dst_size == HANTRO_CAPTURE);
+#else
+    CHECK(dst_size == VISIBLE);
+#endif
     struct v4l2_control mode = {.id = V4L2_CID_STATELESS_H264_DECODE_MODE,
                                 .value = V4L2_STATELESS_H264_DECODE_MODE_FRAME_BASED};
     struct v4l2_control start = {.id = V4L2_CID_STATELESS_H264_START_CODE,
@@ -105,20 +128,28 @@ int video_ready(void)
     CHECK(ioctl(fd, VIDIOC_QUERYBUF, &src) == 0 && src_plane.length >= src_size);
     void *in = mmap64(NULL, src_plane.length, PROT_READ | PROT_WRITE, MAP_SHARED, fd, src_plane.m.mem_offset);
     CHECK(in != MAP_FAILED);
+#ifdef HANTRO_LAB
+    CHECK(IDR_LEN > 0 && IDR_LEN <= src_size);
+    memcpy(in, idr, IDR_LEN);
+    src_plane.bytesused = IDR_LEN;
+#else
     int stream = open("/idr.bin", O_RDONLY);
     struct stat st;
     CHECK(stream >= 0 && fstat(stream, &st) == 0 && st.st_size > 0 && st.st_size <= src_size);
     CHECK(read(stream, in, st.st_size) == st.st_size);
     close(stream);
     src_plane.bytesused = st.st_size;
+#endif
     src.flags = V4L2_BUF_FLAG_REQUEST_FD;
     src.request_fd = request;
     src.timestamp.tv_usec = 123456;
     CHECK(ioctl(fd, VIDIOC_QBUF, &src) == 0);
-    struct dma_heap_allocation_data alloc = {.len = dst_size, .fd_flags = O_RDWR | O_CLOEXEC};
+    // Exercise the full board allocation in QEMU even though VISL only
+    // returns the visible payload. The extra bytes are never image data.
+    struct dma_heap_allocation_data alloc = {.len = HANTRO_CAPTURE, .fd_flags = O_RDWR | O_CLOEXEC};
     CHECK(ioctl(heap, DMA_HEAP_IOCTL_ALLOC, &alloc) == 0);
     close(heap);
-    struct v4l2_plane dst_plane = {.length = dst_size, .m.fd = alloc.fd};
+    struct v4l2_plane dst_plane = {.length = HANTRO_CAPTURE, .m.fd = alloc.fd};
     struct v4l2_buffer dst = {.type = capture, .memory = V4L2_MEMORY_DMABUF,
                               .length = 1, .m.planes = &dst_plane};
     CHECK(ioctl(fd, VIDIOC_QBUF, &dst) == 0);
@@ -128,7 +159,8 @@ int video_ready(void)
     CHECK(poll(&wait, 1, 5000) == 1 && (wait.revents & POLLPRI));
     CHECK(ioctl(fd, VIDIOC_DQBUF, &dst) == 0 && !(dst.flags & V4L2_BUF_FLAG_ERROR));
     CHECK(ioctl(fd, VIDIOC_DQBUF, &src) == 0 && !(src.flags & V4L2_BUF_FLAG_ERROR));
-    CHECK(dst_plane.bytesused == dst_size && dst.timestamp.tv_usec == 123456);
+    CHECK(dst_plane.bytesused == dst_size && dst_plane.data_offset == 0);
+    CHECK(dst.timestamp.tv_sec == 0 && dst.timestamp.tv_usec == 123456);
     CHECK(ioctl(request, MEDIA_REQUEST_IOC_REINIT) == 0);
     CHECK(ioctl(fd, VIDIOC_STREAMOFF, &output) == 0 && ioctl(fd, VIDIOC_STREAMOFF, &capture) == 0);
     munmap(in, src_plane.length);
@@ -136,20 +168,36 @@ int video_ready(void)
     close(fd);
     close(media);
 
-    const unsigned char *data = mmap(NULL, dst_size, PROT_READ, MAP_SHARED, alloc.fd, 0);
+    const unsigned char *data = mmap(NULL, HANTRO_CAPTURE, PROT_READ, MAP_SHARED, alloc.fd, 0);
     CHECK(data != MAP_FAILED);
     struct dma_buf_sync sync = {.flags = DMA_BUF_SYNC_START | DMA_BUF_SYNC_READ};
     CHECK(ioctl(alloc.fd, DMA_BUF_IOCTL_SYNC, &sync) == 0);
+    int valid = decoded_idr(data, HANTRO_CAPTURE);
+#ifndef HANTRO_LAB
+    // VISL must not satisfy the board's pixel oracle.
     unsigned y = 0, uv = 0;
     for (unsigned i = 0; i < WIDTH * HEIGHT; ++i)
         y += data[i] != 0;
     for (unsigned i = WIDTH * HEIGHT; i < dst_size; ++i)
         uv += data[i] != 0;
-    CHECK(y && uv);
+    valid = !valid && y && uv;
+#endif
     sync.flags = DMA_BUF_SYNC_END | DMA_BUF_SYNC_READ;
     CHECK(ioctl(alloc.fd, DMA_BUF_IOCTL_SYNC, &sync) == 0);
-    munmap((void *)data, dst_size);
+    munmap((void *)data, HANTRO_CAPTURE);
     close(alloc.fd);
+    CHECK(valid);
+#ifdef HANTRO_LAB
+    dprintf(1, "RK3126 Hantro H264 IDR: 460800 NV12 bytes verified\n");
+#else
     dprintf(1, "VISL H264 request and NV12 DMA-BUF capture verified\n");
+#endif
     return 1;
 }
+
+#ifdef HANTRO_LAB
+void _start(void)
+{
+    _exit(video_ready() ? 0 : 6);
+}
+#endif

@@ -9,7 +9,14 @@
 #include <unistd.h>
 #include "stock_omx_frames.h"
 
+#ifdef HANTRO_IDR
+#include "hantro_pixels.h"
+enum { COUNT = 1 };
+#define RESULT "640x480 H264 IDR YUV PTS EOS verified"
+#else
+#define RESULT "320x192 H264 4/4 Y PTS EOS verified"
 enum { WIDTH = 320, HEIGHT = 192, COUNT = 4 };
+#endif
 static const char component[] = "OMX.rk.video_decoder.avc";
 
 static int64_t pts(int frame)
@@ -24,8 +31,10 @@ static int submit(AMediaCodec *codec, size_t index, int frame)
                                             AMEDIACODEC_BUFFER_FLAG_END_OF_STREAM);
     size_t capacity = 0;
     uint8_t *input = AMediaCodec_getInputBuffer(codec, index, &capacity);
-    if (!input || capacity < sizes[frame])
+    if (!input || capacity < sizes[frame]) {
+        dprintf(1, "OMX input capacity=%u\n", (unsigned)capacity);
         return -1;
+    }
     memcpy(input, frames[frame], sizes[frame]);
     return AMediaCodec_queueInputBuffer(codec, index, 0, sizes[frame], pts(frame), 0);
 }
@@ -44,6 +53,10 @@ static int verify(AMediaCodec *codec, size_t index, int frame, const AMediaCodec
     if (!AMediaFormat_getInt32(format, "stride", &stride) &&
         info->size == WIDTH * HEIGHT * 3 / 2)
         stride = WIDTH;
+#ifdef HANTRO_IDR
+    int32_t slice = HEIGHT;
+    AMediaFormat_getInt32(format, "slice-height", &slice);
+#endif
     AMediaFormat_delete(format);
     // Only the linear Y plane is shared by OMX YUV420Planar and SemiPlanar.
     if (w != WIDTH || h != HEIGHT || (color != 19 && color != 21) ||
@@ -58,6 +71,11 @@ static int verify(AMediaCodec *codec, size_t index, int frame, const AMediaCodec
     const uint8_t *y = AMediaCodec_getOutputBuffer(codec, index, &unused);
     if (!y)
         return 24;
+#ifdef HANTRO_IDR
+    if (stride != WIDTH || (slice && slice != HEIGHT) || info->size != VISIBLE)
+        return 23;
+    return valid_tiles(y, info->size, color == 19) ? 0 : 25;
+#else
     for (int row = 0; row < HEIGHT; ++row) {
         for (int col = 0; col < WIDTH; ++col) {
             int tile = (col >= WIDTH / 2) + 2 * (row >= HEIGHT / 2);
@@ -66,6 +84,7 @@ static int verify(AMediaCodec *codec, size_t index, int frame, const AMediaCodec
         }
     }
     return 0;
+#endif
 }
 
 static int pump(AMediaCodec *codec)
@@ -122,6 +141,9 @@ static int decode(void)
         AMediaFormat_setString(format, "mime", "video/avc");
         AMediaFormat_setInt32(format, "width", WIDTH);
         AMediaFormat_setInt32(format, "height", HEIGHT);
+#ifdef HANTRO_IDR
+        AMediaFormat_setInt32(format, "max-input-size", WIDTH * HEIGHT * 2);
+#endif
         AMediaFormat_setBuffer(format, "csd-0", sps, sizeof(sps));
         AMediaFormat_setBuffer(format, "csd-1", pps, sizeof(pps));
         status = AMediaCodec_configure(codec, format, NULL, NULL, 0) ? 4 : 0;
@@ -156,7 +178,7 @@ void _start(void)
     int status = decode();
     if (status)
         dprintf(1, "OMX FAIL stage=%d\n", status);
-    else if (dprintf(1, "%s 320x192 H264 4/4 Y PTS EOS verified\n", component) < 0)
+    else if (dprintf(1, "%s " RESULT "\n", component) < 0)
         status = 8;
     _exit(status);
 }

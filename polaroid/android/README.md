@@ -1592,6 +1592,39 @@ chroma, frame presentation or the Android 17 Hantro driver. System services
 can load stock libraries from storage, so avoid running during recovery
 or while the device reports I/O errors.
 
+### One reference frame for stock OMX and the Hantro lab kernel
+
+Use two new private output directories. The API 22 executable targets
+the stock OS. The API 37 executable requires the separate RK3126 lab
+kernel and Android runtime. Neither build installs anything.
+
+```sh
+PRODUCT="$AOSP/out-mid4x10/target/product/mid4x10"
+python3 -B polaroid/android/build_stock_omx.py "$AOSP" "$AOSP/out-mid4x10" "$NEW_STOCK" --binder-pool --hantro-idr
+python3 -B polaroid/android/build_hantro_probe.py "$AOSP" "$PRODUCT" "$NEW_LAB"
+AVC_AOSP="$AOSP" AVC_PRODUCT="$PRODUCT" AVC_KERNEL="$VIRT_ZIMAGE" python3 -B -m unittest discover -s polaroid -p test_hantro_probe.py -v
+```
+
+Both ARM binaries contained the same 463,228-byte Annex B IDR with
+three slices. OMX uses separate SPS and PPS buffers. Hantro receives
+the corresponding stateless controls. FFmpeg independently decoded the
+reference. On the physical tablet the stock OMX probe ran once from
+tmpfs, verified all 460,800 YUV bytes at 640x480, the timestamp and EOS,
+then exited successfully. Decoder IRQ 39 advanced from 8 to 9, with
+encoder and MMU counts unchanged at zero. The temporary file was removed.
+This test did not present a frame on the panel.
+
+The lab client matches the platform bus and controller, follows the sole
+media interface by device number and checks the V4L2 driver and card.
+Linux 7.3.9 Hantro reserves 76,832 additional bytes for motion vectors
+even for this Baseline frame. Check the full 537,632-byte capture length
+but compare only the visible NV12 data. QEMU VISL accepted that allocation
+and returned its own 460,800-byte pattern, which failed the pixel comparison
+as expected. In a separate diskless VM the API 37 client rejected the
+missing controller. Physical Hantro DMA and decoding remain untested.
+Keep the lab tree out of boot images pending independent recovery and
+validation of the board IOMMU.
+
 ### Framework AVC decoder on Android 17
 
 In two ARM VM starts, mediaswcodec found the AIDL
