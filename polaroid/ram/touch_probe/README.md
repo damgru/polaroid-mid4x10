@@ -132,6 +132,22 @@ The delay alone does not establish that the window is unobscured.
 A repeat after hiding the bars failed at step zero with flags=1
 (FLAG_WINDOW_IS_OBSCURED). The first point was at the display centre.
 
+In another dual-core OP-TEE boot, two InputDispatcher snapshots eight
+seconds apart showed the same focused Probe window on display 0. Only
+trusted layers were above it in those samples. StatusBar changed to
+NOT_VISIBLE. This does not identify what obscured the earlier run.
+One QMP trigger then delivered the complete eight-event gesture. The
+original host checker missed a kernel line directly after the shell
+prompt. The raw serial and secure logs passed revalidation after the
+parser accepted that exact prefix and ART accounted for the extra APK.
+
+The desktop runner now checks the same window identifier in two focused
+window reports eight seconds apart before sending F12. The Activity
+still rejects cancellation and any obscuration flags. With `--preopt`
+and `--vm-touch`, expect 98 ART results including one fresh ARM verify
+invocation for MidTouchProbe. All 21 selected APEX apps must still use
+their preverified artifacts. Without the probe the batch stays at 97.
+
 ### Optional suspend and resume callbacks
 
 Rebuild the fixture with the matching kernel and CONFIG_PM_SLEEP.

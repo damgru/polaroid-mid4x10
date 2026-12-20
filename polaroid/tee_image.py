@@ -469,9 +469,9 @@ def verify_desktop(log):
     return None
 
 
-def verify_preopt(log):
+def verify_preopt(log, *, touch=False):
     from check_preopt import audit
-    audit(log.decode(errors="replace").splitlines(), candidate=True, brief=True)
+    audit(log.decode(errors="replace").splitlines(), candidate=True, brief=True, touch=touch)
 
 
 def verify_hmac(log, secure):
@@ -608,7 +608,7 @@ def main():
         if args.ams_ready:
             print("PASS: ActivityManager ready at", framework_start(normal, ams_ready=True), "ms since boot")
         if args.preopt:
-            verify_preopt(normal)
+            verify_preopt(normal, touch=bool(args.vm_touch))
             print("PASS: ART used the 21 preverified APEX APKs")
         if args.boot_completed:
             print("PASS: user 0 BOOT_COMPLETED, Launcher3 bound, screen enabled at",

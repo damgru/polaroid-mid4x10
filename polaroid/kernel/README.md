@@ -514,8 +514,10 @@ The Linux 7.3.9 ARM32 one-shot evdev test passed with the new client and
 the private firmware. Separate single-bit changes to the first non-linear
 page selector, either axis value or the marker each caused a firmware
 load error (-22) before input registration. These mutations were applied
-only to temporary copies inside the diskless test setup. The earlier
-Android MotionEvent test used the previous simulated gsl1680 client.
+only to temporary copies inside the diskless test setup. The original
+Android MotionEvent test used a simulated gsl1680. In a separate
+dual-core OP-TEE run, Android also delivered the eight checked events
+from the gsl3670 simulation after the app gained stable focus.
 On the physical tablet, getevent and dumpsys input report inclusive
 X = 0..800 and Y = 0..480 with zero translation, orientation 0 and
 InputReader scales of 1.278 and 1.247 for the 1024 × 600 surface.

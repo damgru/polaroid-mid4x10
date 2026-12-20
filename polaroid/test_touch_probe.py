@@ -8,7 +8,7 @@ import tempfile
 import unittest
 
 from check_touch_probe import passed
-from tee_touch import Touch, PROFILE, START as ACTIVITY
+from tee_touch import Touch, PROFILE, FOCUS, START as ACTIVITY
 
 
 KERNEL = [b"[    1.100000] " + row + b"\r\n" for row in (
@@ -33,6 +33,13 @@ ROWS = [BOOT, TRIGGER, START] + [MAIN + msg + b"\n" for msg in (
 GOOD = b"".join(ROWS)
 
 
+def windows(token=b"affe"):
+    def sample(name):
+        return (b"  FocusedWindows:\r\n    displayId=0, name='" + name +
+                b" org.mid4x10.touchprobe/org.mid4x10.touchprobe.Probe'\r\n")
+    return b"MID4X10-focus-start\r\n" + sample(b"affe") + sample(token) + b"MID4X10-focus-end\r\n"
+
+
 class TouchTest(unittest.TestCase):
     @patch("tee_touch.gesture")
     def test_secure_guest_single_gesture(self, send):
@@ -51,10 +58,33 @@ class TouchTest(unittest.TestCase):
         send.assert_not_called()
         focused = waiting + ROWS[4]
         self.assertFalse(probe.observe(focused, shell))
+        send.assert_not_called()
+        self.assertEqual(shell.getvalue(), ACTIVITY + FOCUS)
+        focused += windows()
+        self.assertFalse(probe.observe(focused, shell))
         self.assertFalse(probe.observe(focused, shell))
         self.assertTrue(probe.observe(focused + b"".join(KERNEL[-2:] + ROWS[5:]), shell))
         send.assert_called_once_with(probe.path)
-        self.assertEqual(shell.getvalue(), ACTIVITY)
+        self.assertEqual(shell.getvalue(), ACTIVITY + FOCUS)
+
+    @patch("tee_touch.gesture")
+    def test_changed_focus_rejects_replay(self, send):
+        for bad in (windows(b"1234"), windows().replace(b"displayId=0", b"displayId=1"),
+                    windows().replace(b"touchprobe", b"unrelated")):
+            probe = Touch(None, Mock())
+            focused = (b"".join(KERNEL[:-2]) + PROFILE + b"\nMID4X10-window-end\n" +
+                       b"".join(ROWS[:5]))
+            self.assertFalse(probe.observe(focused, BytesIO()))
+            with self.assertRaisesRegex(ValueError, "unstable"):
+                probe.observe(focused + bad, BytesIO())
+        send.assert_not_called()
+
+    def test_serial_prompt_before_real_irq(self):
+        def prefixed(prefix):
+            return CONSOLE.replace(KERNEL[-2], prefix + KERNEL[-2])
+        self.assertTrue(passed(prefixed(b"console:/ $ "), GOOD))
+        for bad in (b"console:/ $ echo ", b"logcat ", b"console:/ $ console:/ $ "):
+            self.assertFalse(passed(prefixed(bad), GOOD))
 
     def test_resume_before_replay(self):
         pm = [b"[    2.000000] mid4x10: resume " + action + b" firmware, IRQ restored\r\n"

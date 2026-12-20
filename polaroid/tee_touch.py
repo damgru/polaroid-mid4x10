@@ -14,6 +14,16 @@ START = (b"test \"$(getenforce)\" = Enforcing && "
          b"cmd activity start --user 0 -n org.mid4x10.touchprobe/.Probe || echo MID4X10-touch-error\n")
 
 
+# READY can precede the end of the window transition. Sample the same
+# focused input window twice. The app still rejects obscured events.
+FOCUS = (b"echo MID4X10-focus-start; "
+         b"for n in 1 2; do if [ $n = 2 ]; then sleep 8; fi; "
+         b"dumpsys -t 25 input | grep -A1 '^  FocusedWindows:$'; "
+         b"done; echo MID4X10-focus-end\n")
+WINDOW = (rb"^  FocusedWindows:\r?\n    displayId=0, name='([0-9a-f]+) "
+          rb"org\.mid4x10\.touchprobe/org\.mid4x10\.touchprobe\.Probe'\r?$")
+
+
 def gesture(path):
     with socket.socket(socket.AF_UNIX) as client:
         client.settimeout(4)
@@ -41,7 +51,7 @@ class Touch:
         self.resume = resume
         self.path = path
         self.check_desktop = check_desktop
-        self.started = self.sent = False
+        self.started = self.checking = self.sent = False
 
     def observe(self, log, shell):
         if not self.started:
@@ -55,6 +65,17 @@ class Touch:
         if re.search(rb"^MID4X10-touch-error\r*$|MidTouchProbe *: FAIL ", log, re.M):
             raise ValueError("guest touch activity failed")
         if not self.sent and passed(log, log, ready=True, resume=self.resume):
+            if not self.checking:
+                shell.write(FOCUS)
+                shell.flush()
+                self.checking = True
+                return False
+            if not re.search(rb"^MID4X10-focus-end\r?$", log, re.M):
+                return False
+            samples = re.findall(rb"^MID4X10-focus-start\r?\n(.*?)^MID4X10-focus-end\r?$",
+                                 log, re.M | re.S)
+            windows = re.findall(WINDOW, samples[0], re.M) if len(samples) == 1 else []
+            require(len(windows) == 2 and windows[0] == windows[1], "unstable touch window")
             gesture(self.path)
             self.sent = True
         return self.complete(log)

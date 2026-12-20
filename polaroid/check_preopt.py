@@ -66,7 +66,11 @@ def check(ok, reason):
 BRIEF = re.compile(r"^[ID]/(?P<tag>PackageManager|ArtService|artd) *\( *(?P<pid>\d+)\): (?P<body>.*)$")
 
 
-def audit(lines, candidate, *, brief=False):
+TOUCH_APK = "/system/app/MidTouchProbe/MidTouchProbe.apk"
+TOUCH_PACKAGE = "org.mid4x10.touchprobe"
+
+
+def audit(lines, candidate, *, brief=False, touch=False):
     """Brief serial traces supply order only. Never infer an elapsed time from them."""
     check(len(PATHS) == len(TARGETS) == 21, "invalid target table")
     start = batch = last = None
@@ -76,6 +80,10 @@ def audit(lines, candidate, *, brief=False):
     seen = set()
     started = set()
     names = {path: name for name, path in TARGETS.items()}
+    if touch:
+        names[TOUCH_APK] = TOUCH_PACKAGE
+    expected_paths = set(names)
+    batch_size = 98 if touch else 97
     codes = {encoded(path): path for path in PATHS}
     wall = 0
     for i, line in enumerate(lines, 1):
@@ -96,18 +104,21 @@ def audit(lines, candidate, *, brief=False):
             server = pid
         elif tag == "ArtService" and body.startswith("Dexopting "):
             check(start and not batch and pid == server and
-                  body == "Dexopting 97 packages with reason=first-boot",
+                  body == f"Dexopting {batch_size} packages with reason=first-boot",
                   reason + "unexpected or repeated ART batch")
             batch = position
         elif tag == "artd" and body.startswith("GetBestInfo: "):
-            if "apex@" not in body and "/apex/" not in body:
-                continue
-            if NO_CODE in body or encoded(NO_CODE) in body:
-                continue
-            target = next((p for code, p in codes.items() if code in body or p in body), None)
+            if touch and TOUCH_APK in body:
+                target = TOUCH_APK
+            else:
+                if "apex@" not in body and "/apex/" not in body:
+                    continue
+                if NO_CODE in body or encoded(NO_CODE) in body:
+                    continue
+                target = next((p for code, p in codes.items() if code in body or p in body), None)
             if not target:
                 continue
-            expected = selected(target) if candidate else (
+            expected = selected(target) if candidate and target in PATHS else (
                 "GetBestInfo: " + target + " has no usable artifacts")
             if brief and body.startswith(expected):
                 suffix = body[len(expected):]
@@ -123,7 +134,8 @@ def audit(lines, candidate, *, brief=False):
         elif tag == "artd" and body.startswith("Running dex2oat:"):
             args = body.split()
             paths = [arg.split("=", 1)[1] for arg in args if arg.startswith("--zip-location=")]
-            check(not candidate and len(paths) == 1 and paths[0] in seen - started
+            check(len(paths) == 1 and paths[0] in seen - started
+                  and (not candidate or (touch and paths[0] == TOUCH_APK))
                   and paths[0] not in results and "--compiler-filter=verify" in args
                   and "--instruction-set=arm" in args and "--compilation-reason=first-boot" in args,
                   reason + "unexpected dex2oat invocation")
@@ -136,10 +148,10 @@ def audit(lines, candidate, *, brief=False):
             check(batch and server == pid and row, reason + "invalid ART result or boot scope")
             pkg, path, status, ms, cpu, size, before, flags = row.groups()
             check(path not in results and pkg not in results.values(), reason + "duplicate result")
-            if path in PATHS:
+            if path in expected_paths:
                 check(pkg == names[path] and not flags and path in seen and proof_time[path] <= position,
                       reason + "missing matching ART evidence for " + names[path])
-                if not candidate:
+                if not candidate or path == TOUCH_APK:
                     check(path in started and status == "PERFORMED" and int(ms) > 0
                           and int(size) > 0 and before == "0", reason + "missing fresh dexopt")
                     wall += int(ms)
@@ -149,15 +161,15 @@ def audit(lines, candidate, *, brief=False):
             else:
                 check(path.startswith("/system/") and not flags and pkg not in TARGETS,
                       reason + "unexpected profile")
-            if candidate or path not in PATHS:
+            if path not in expected_paths or (candidate and path in PATHS):
                 check(status == "SKIPPED" and ms == cpu == size == before == "0",
                       reason + "not a zero-cost SKIPPED result")
             results[path] = pkg
             last = position
     check(batch and last, "first-boot batch missing")
-    check(seen == PATHS and PATHS <= results.keys() and NO_CODE in results
-          and len(results) == 97, "incomplete batch: %d/97 results, %d/21 ART paths" %
-          (len(results), len(seen)))
+    check(seen == expected_paths and expected_paths <= results.keys() and NO_CODE in results
+          and len(results) == batch_size, "incomplete batch: %d/%d results, %d/%d ART paths" %
+          (len(results), batch_size, len(seen), len(expected_paths)))
     if brief:
         return results, {"apk_performed": len(started), "apk_from_system": 21 if candidate else 0,
                          "dex2oat_wall_sum_ms": wall, "batch_to_last_result_s": None}

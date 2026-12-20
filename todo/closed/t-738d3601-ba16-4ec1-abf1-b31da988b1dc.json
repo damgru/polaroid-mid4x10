@@ -1,0 +1,19 @@
+{
+  "tadu": 2,
+  "id": "t-738d3601-ba16-4ec1-abf1-b31da988b1dc",
+  "title": "Exercise Android 17 MotionEvent on a dual-core OP-TEE VM with the GSL3670 firmware profile",
+  "state": "done",
+  "category": "general",
+  "type": "task",
+  "priority": "high",
+  "created": "2026-12-20",
+  "started": "2026-12-20",
+  "assignees": [
+    "agent:codex"
+  ],
+  "closed": "2026-12-20",
+  "result": "Exercise Android 17 MotionEvent on a dual-core OP-TEE VM with the GSL3670 firmware profile",
+  "evidence": [
+    "One dual-core OP-TEE Android 17 boot delivered the eight checked GSL3670 MotionEvents after two focused-window samples. Raw logs passed revalidation including odsign, audio, Launcher3 and ART with the extra probe. 125 tests passed, 9 skipped. No hardware gesture claimed."
+  ]
+}

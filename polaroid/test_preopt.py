@@ -3,7 +3,7 @@ import unittest
 from check_preopt import audit, TARGETS, NO_CODE, PREFIX, encoded
 
 
-def fixture(candidate):
+def fixture(candidate, touch=False):
     rows = []
 
     def put(tag, body):
@@ -13,8 +13,11 @@ def fixture(candidate):
     put("ArtService", "Dexopting 97 packages with reason=first-boot")
     items = list(TARGETS.items()) + [("com.android.safetycenter.resources", NO_CODE)]
     items += [(f"sample.app{i}", f"/system/app/Sample{i}/Sample{i}.apk") for i in range(75)]
+    if touch:
+        rows[1] = rows[1].replace("97 packages", "98 packages")
+        items.append(("org.mid4x10.touchprobe", "/system/app/MidTouchProbe/MidTouchProbe.apk"))
     for pkg, apk in items:
-        performed = not candidate and pkg in TARGETS
+        performed = (not candidate and pkg in TARGETS) or pkg == "org.mid4x10.touchprobe"
         if performed:
             put("artd", f"GetBestInfo: {apk} has no usable artifacts")
             put("artd", f"Running dex2oat: dex2oat32 --zip-location={apk} --compiler-filter=verify "
@@ -34,6 +37,21 @@ def fixture(candidate):
 
 
 class AuditTests(unittest.TestCase):
+    def test_only_explicit_touch_build_compiles_one_extra_apk(self):
+        rows = fixture(True, touch=True)
+        results, stats = audit(rows, True, touch=True)
+        self.assertEqual(len(results), 98)
+        self.assertEqual(stats["apk_performed"], 1)
+        self.assertEqual(stats["apk_from_system"], 21)
+        with self.assertRaises(ValueError):
+            audit(rows, True)
+        for bad in (fixture(True), rows[:-1], rows[:-2] + rows[-1:],
+                    [r.replace("org.mid4x10.touchprobe", "other") for r in rows],
+                    [r.replace("MidTouchProbe", "Other") for r in rows],
+                    [r.replace("PERFORMED", "SKIPPED") for r in rows]):
+            with self.assertRaises(ValueError):
+                audit(bad, True, touch=True)
+
     def test_brief_serial_keeps_order_without_claiming_duration(self):
         for candidate in (False, True):
             rows = []

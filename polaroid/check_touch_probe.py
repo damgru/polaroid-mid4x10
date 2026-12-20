@@ -35,7 +35,9 @@ def fixture(console, *, ready=False, resume=False):
         b"mid4x10: replay requested",
         b"mid4x10: one replay completed",
     ]
-    rows = re.findall(rb"^\[ *\d+\.\d+\] ([^\r\n]+)", console, re.M)
+    # Serial getty can leave its exact shell prompt before the asynchronous
+    # IRQ message. Never strip arbitrary text or an echoed shell command.
+    rows = re.findall(rb"^(?:console:/ \$ )?\[ *\d+\.\d+\] ([^\r\n]+)", console, re.M)
     expected = markers[:-2] if ready else markers
     return ([line for line in rows if line in markers] == expected
             and b"mid4x10: replay IRQ failed" not in console and b"Kernel panic" not in console)
