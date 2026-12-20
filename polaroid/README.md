@@ -415,6 +415,36 @@ log alone does not establish why. A separate warning reports a timeout
 opening /dev/hw_random. Even a clean exit covers only the early observation
 window. It cannot certify boot completion or physical key storage.
 
+For a **QEMU-only control**, use the tablet kernel with a separate
+disposable VM system image containing the software KeyMint and Gatekeeper
+services. Never deploy that image or the instrumented module to a tablet.
+Build the external module in a new private directory with the matching
+configured ARM kernel and its Module.symvers.
+
+```sh
+polaroid/kernel/build-qemu-vkms.sh "$ANDROID_BUILD" "$NEW_PRIVATE_DIR"
+python3 -B polaroid/qemu_early.py "$ANDROID_BUILD" --full-stock "$STOCK_DTB" \
+    --product "$PRODUCT" --tablet-system "$VM_CONTROL_RAW" \
+    --qemu-vkms "$NEW_PRIVATE_DIR/vkms.ko"
+```
+
+The measured control used the tablet ramdisk and a 2 GiB copy of the
+Android 17 ARM VM system. On this private copy only, init.rc waited for
+`logd.ready` to become `true` after `start logd`. It also ran
+`mkdir /data/misc/logd 0750 logd log` and `start logcatd` just before
+the vdc keymaster earlyBootEnded call. Preserve the init.rc label, use
+a copy with unshared blocks and check ext4 after edits. The command above
+does not edit the supplied image. It adds VKMS to a temporary ramdisk
+and enables printk.devkmsg for observation.
+
+Without VKMS the graphics allocator repeatedly exited. With VKMS the
+probe matched both allocator and composer manifest lookups to their
+service PIDs and saw Zygote and SurfaceFlinger start. The logd audit
+message was present after the readiness wait, but logd-reinit returned
+194 and the private logcat file remained empty. No composition sample
+was confirmed in that run. This control does not validate Rockchip DRM,
+the panel, or secure storage on the tablet.
+
 The private loader's bootrk path and the Rockchip reference at 1ab854d
 (common/cmd_bootrk.c, common/image-fdt.c and lib/lmb.c) support a
 conditional estimate. Assume the loader's 128 MiB sizing cap is reached,

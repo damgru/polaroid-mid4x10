@@ -211,6 +211,37 @@ def check_sd(log, match):
         offset = index + len(marker)
 
 
+def vkms_entries(build, module):
+    """Package one local QEMU-only module. Never touch the board module tree."""
+    require(not module.is_symlink() and module.name == "vkms.ko", "expected a private vkms.ko")
+    data = read_local(module, 2 * MIB)
+    release = (build / "include/config/kernel.release").read_bytes().strip()
+    require(len(data) > 52 and data[:7] == b"\x7fELF\1\1\1" and
+            struct.unpack_from("<HH", data, 16) == (1, 40) and b"name=vkms\0" in data and
+            b"vermagic=" + release + b" " in data and b"MID4X10 VKMS" in data,
+            "wrong instrumented ARM VKMS module")
+    return [("lib", 0o40755, b""), ("lib/modules", 0o40755, b""),
+            ("lib/modules/vkms.ko", 0o100644, data),
+            ("lib/modules/modules.dep", 0o100644, b"vkms.ko:\n"),
+            ("lib/modules/modules.load", 0o100644, b"vkms.ko\n"),
+            ("lib/modules/modules.options", 0o100644, b"")]
+
+
+def check_vm_display(log):
+    require(b"[drm] Initialized vkms 1.0.0 for vkms on minor 0" in log and
+            b"Loaded kernel module /lib/modules/vkms.ko" in log, "missing VKMS initialization")
+    for service, interface in ((b"vendor.graphics.allocator", b"graphics.allocator.IAllocator/default"),
+                               (b"vendor.hwcomposer-3", b"graphics.composer3.IComposer/default")):
+        pid = re.search(rb"started service '" + re.escape(service) + rb"' has pid (\d+)", log)
+        require(pid and re.search(rb"servicemanager: Caller\(pid=" + pid[1] +
+                                  rb",uid=1000,sid=[^\x00\n]{1,80}\) Found android.hardware\." +
+                                  re.escape(interface) + rb" in device VINTF manifest", log),
+                "missing graphics HAL lookup")
+        require(b"init: Service '" + service + b"'" not in log, "graphics HAL exited")
+    require(b"started service 'surfaceflinger' has pid " in log and
+            b"started service 'zygote' has pid " in log, "missing SurfaceFlinger or zygote start")
+
+
 class TabletBlocked(RuntimeError):
     """Reached Android second stage but observed a service failure."""
 
@@ -230,7 +261,7 @@ def service_state(log):
     return "services"
 
 
-def second_stage(sock, syms, read, stop, base, size):
+def second_stage(sock, syms, read, stop, base, size, vkms=False):
     for stage in (b"selinux_setup", b"second_stage"):
         ret = stop(syms["sys_execve"])
         path, argv = struct.unpack_from("<2I", bytes.fromhex(request(sock, "g").decode()))
@@ -243,7 +274,7 @@ def second_stage(sock, syms, read, stop, base, size):
     # Read-only samples of the guest log. Keep the reboot and panic guards armed.
     log = bytearray()
     services = rng = False
-    for _ in range(12):
+    for _ in range(30 if vkms else 12):
         reply = request(sock, "c", interrupt_after=5)
         require(reply.startswith((b"T02", b"S02")), "unexpected stop during Android startup")
         log.extend(b"\0")
@@ -258,9 +289,16 @@ def second_stage(sock, syms, read, stop, base, size):
         if state == "blocked":
             raise TabletBlocked("BLOCKED: repeated keystore2 SIGABRT while waiting for android.security.maintenance")
     require(services, "missing second-stage services or data partition")
+    if vkms:
+        check_vm_display(log)
+        print("VKMS loaded, both graphics HAL lookups, zygote and SurfaceFlinger starts observed")
+        if b"MID4X10 VKMS 1024x600" in log:
+            print("Observed a 1024x600 VKMS composition sample")
+        else:
+            print("No VKMS composition sample observed")
 
 
-def android_mounts(entry, sock, syms, read, word, stop, sd_match=None, tablet=False):
+def android_mounts(entry, sock, syms, read, word, stop, sd_match=None, tablet=False, vkms=False):
     require(request(sock, f"Z1,{syms['sys_reboot']:x},4") == b"OK", "cannot guard reboot")
     stop(entry)
     regs = struct.unpack("<17I", bytes.fromhex(request(sock, "g").decode()))
@@ -289,7 +327,7 @@ def android_mounts(entry, sock, syms, read, word, stop, sd_match=None, tablet=Fa
         check_sd(b"".join(read(base + i, 1024) for i in range(0, size, 1024)), True)
         if tablet:
             print("Matched boot partition UUID. Mounted temporary /metadata rw and copied /system ro.")
-            return second_stage(sock, syms, read, stop, base, size)
+            return second_stage(sock, syms, read, stop, base, size, vkms)
         print("Matched boot partition UUID. Mounted synthetic /metadata rw and /system ro.")
         return
     for _ in range(24):
@@ -308,7 +346,7 @@ def android_mounts(entry, sock, syms, read, word, stop, sd_match=None, tablet=Fa
 
 
 def observe(sock, syms, base, blob, stale, mib=None, remap=None, timer=False, pid1=False, entry=None,
-            uid=UID, sd_match=None, tablet=False):
+            uid=UID, sd_match=None, tablet=False, vkms=False):
     def read(address, size):
         data = bytes.fromhex(request(sock, f"m{address:x},{size:x}").decode())
         require(len(data) == size, "short kernel memory read")
@@ -467,7 +505,7 @@ def observe(sock, syms, base, blob, stale, mib=None, remap=None, timer=False, pi
                 require(read(args()[0], 6) == b"/init\0", "unexpected exec target")
                 stop(syms["load_elf_binary"])
                 if entry is not None:
-                    return android_mounts(entry, sock, syms, read, word, stop, sd_match, tablet)
+                    return android_mounts(entry, sock, syms, read, word, stop, sd_match, tablet, vkms)
                 stop(INIT_PC)
                 stop(syms["sys_getpid"])
                 stop(INIT_PC + 20)
@@ -476,7 +514,8 @@ def observe(sock, syms, base, blob, stale, mib=None, remap=None, timer=False, pi
 
 
 def early(build, *, memory=False, full_stock=None, irq=False, timer=False, pid1=False, product=None,
-          synthetic_sd=False, tablet_system=None):
+          synthetic_sd=False, tablet_system=None, qemu_vkms=None):
+    require(qemu_vkms is None or tablet_system is not None, "VKMS needs --tablet-system")
     tablet = tablet_system is not None
     require(not (synthetic_sd and tablet), "choose one SD mode")
     if tablet or synthetic_sd:
@@ -511,7 +550,8 @@ def early(build, *, memory=False, full_stock=None, irq=False, timer=False, pid1=
         from ram.system_disk import first_stage
         init = read_local(product / "ramdisk/init", 8 * MIB)
         entry = android_entry(init)
-        payload = first_stage(init, sd=True, metadata=True)
+        modules = vkms_entries(build, qemu_vkms) if qemu_vkms is not None else ()
+        payload = first_stage(init, sd=True, metadata=True, extra=modules)
     else:
         payload = archive(probe_init() if pid1 else b"unused").ljust(1260000, b"\0")
     with tempfile.TemporaryDirectory() as tmp:
@@ -537,6 +577,8 @@ def early(build, *, memory=False, full_stock=None, irq=False, timer=False, pid1=
         _, args = board_tree(build / "rk3126-midb147pce51-sd.dtb", path, uid,
                              full_stock=full_stock)
         args = " ".join(x for x in args.split() if not x.startswith("androidboot."))
+        if qemu_vkms is not None:
+            args += " printk.devkmsg=on"
         cases = ((False, False, None), (True, False, None), (False, True, None))
         if timer:
             check_timer(path)
@@ -568,7 +610,8 @@ def early(build, *, memory=False, full_stock=None, irq=False, timer=False, pid1=
                     memory_mib=mib + 512, cpus=2 if irq else 1, cntfrq=RATE if timer else None,
                     after_image=partial(observe, syms=syms, base=base, blob=ramdisk, stale=stale,
                                         mib=mib if measure and not stale else None, remap=remap,
-                                        timer=timer, pid1=pid1, entry=entry, uid=xbc_uid, sd_match=match, tablet=tablet))
+                                        timer=timer, pid1=pid1, entry=entry, uid=xbc_uid, sd_match=match,
+                                        tablet=tablet, vkms=qemu_vkms is not None))
 
 
 if __name__ == "__main__":
@@ -585,13 +628,15 @@ if __name__ == "__main__":
                       help="copy raw tablet /system into a fresh GPT and observe early Android services")
     disk.add_argument("--synthetic-sd", action="store_true",
                         help="test matching and wrong UUIDs on a fresh GPT card with --product --full-stock")
+    parser.add_argument("--qemu-vkms", type=Path, help="instrumented vkms.ko for a private VM system only")
     init = parser.add_mutually_exclusive_group()
     init.add_argument("--product", type=Path, help="run product ramdisk/init through first-stage partition discovery")
     init.add_argument("--pid1", action="store_true", help="run a diskless ARM getpid probe after the tick")
     args = parser.parse_args()
     try:
         early(args.build, memory=args.memory, full_stock=args.full_stock, irq=args.irq, timer=args.timer,
-              pid1=args.pid1, product=args.product, synthetic_sd=args.synthetic_sd, tablet_system=args.tablet_system)
+              pid1=args.pid1, product=args.product, synthetic_sd=args.synthetic_sd, tablet_system=args.tablet_system,
+              qemu_vkms=args.qemu_vkms)
     except TabletBlocked as error:
         raise SystemExit(str(error)) from None
     stage = "time_init" if args.irq else "IRQ initialization"

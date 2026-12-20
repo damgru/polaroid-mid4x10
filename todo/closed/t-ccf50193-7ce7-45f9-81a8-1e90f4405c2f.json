@@ -1,0 +1,19 @@
+{
+  "tadu": 2,
+  "id": "t-ccf50193-7ce7-45f9-81a8-1e90f4405c2f",
+  "title": "Probe VKMS with the tablet kernel and isolated Android VM services",
+  "state": "done",
+  "category": "general",
+  "type": "task",
+  "priority": "high",
+  "created": "2026-12-20",
+  "started": "2026-12-20",
+  "assignees": [
+    "agent:codex"
+  ],
+  "closed": "2026-12-20",
+  "result": "Probe VKMS with the tablet kernel and isolated Android VM services",
+  "evidence": [
+    "Rebuilt the isolated VKMS module byte-identically. On HW77 with a VM control image the probe reached early services, loaded VKMS, verified allocator and composer lookups and saw SurfaceFlinger and zygote starts. No composition sample."
+  ]
+}

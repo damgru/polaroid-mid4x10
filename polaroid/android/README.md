@@ -1696,6 +1696,16 @@ silence insertions and the kernel XRUN positions separately. Use the
 same `record --synchronized` command for both runs. All 100 markers
 must still arrive in sequence with no spacing errors or client overruns.
 
+The synchronized control with the original input path opened AAudio
+but timed out in createRecord before completing the measurement. With
+the input experiment, AudioRecord started, consumed one block, and
+signaled the producer. ALSA drained 88,200 frames. The client reported
+3,300 blocks including 3,200 silent blocks and 100 unique markers in one
+run, with no short blocks, repeats, jumps, spacing errors or client
+XRUNs. All three fixture processes exited successfully. This confirms
+the virtual input path in one run, not the physical microphone or a
+repeatable fix for service timeouts.
+
 The product selects the vendor APEX com.android.hardware.audio and the
 AOSP effects configuration. The core AIDL v4 manifest advertises default,
 r_submix and bluetooth. Android 17 converts the XML primary module to

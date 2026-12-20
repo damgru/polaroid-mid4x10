@@ -7,7 +7,7 @@ from pathlib import Path
 import unittest
 
 from qemu_early import (FIRST_STAGE, INIT_PC, android_entry, check_first_stage, check_gic, check_sd,
-                        check_pid1, check_tick, early, page_set, regions, service_state)
+                        check_pid1, check_tick, early, page_set, regions, service_state, check_vm_display)
 
 
 class InitTest(unittest.TestCase):
@@ -33,6 +33,25 @@ class InitTest(unittest.TestCase):
             early(Path("unused"), tablet_system=Path("system.raw"))
         with self.assertRaisesRegex(ValueError, "one SD mode"):
             early(Path("unused"), tablet_system=Path("system.raw"), synthetic_sd=True)
+
+    def test_vkms_requires_matching_hal_clients(self):
+        log = (b"[drm] Initialized vkms 1.0.0 for vkms on minor 0\n"
+               b"Loaded kernel module /lib/modules/vkms.ko\n"
+               b"started service 'vendor.graphics.allocator' has pid 314\n"
+               b"started service 'vendor.hwcomposer-3' has pid 317\n"
+               b"servicemanager: Caller(pid=314,uid=1000,sid=u:r:hal_graphics_allocator_default:s0) Found "
+               b"android.hardware.graphics.allocator.IAllocator/default in device VINTF manifest.\n"
+               b"servicemanager: Caller(pid=317,uid=1000,sid=u:r:hal_graphics_composer_default:s0) Found "
+               b"android.hardware.graphics.composer3.IComposer/default in device VINTF manifest.\n"
+               b"started service 'surfaceflinger' has pid 331\nstarted service 'zygote' has pid 312")
+        check_vm_display(log)
+        for marker in (b"minor 0", b"vkms.ko", b"pid=314", b"IComposer", b"surfaceflinger", b"zygote"):
+            with self.assertRaises(ValueError):
+                check_vm_display(log.replace(marker, b"wrong"))
+        with self.assertRaises(ValueError):
+            check_vm_display(log + b"init: Service 'vendor.graphics.allocator' exited")
+        with self.assertRaisesRegex(ValueError, "VKMS needs"):
+            early(Path("unused"), qemu_vkms=Path("vkms.ko"))
 
     def test_android_thumb_entry(self):
         data = bytearray(52)
