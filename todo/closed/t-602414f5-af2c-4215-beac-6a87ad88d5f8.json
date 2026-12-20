@@ -1,0 +1,19 @@
+{
+  "tadu": 2,
+  "id": "t-602414f5-af2c-4215-beac-6a87ad88d5f8",
+  "title": "Reach system_server and changing VKMS frames through the stock SD handoff with RK3126 memory layout and H5",
+  "state": "done",
+  "category": "general",
+  "type": "task",
+  "priority": "high",
+  "created": "2026-12-20",
+  "started": "2026-12-20",
+  "assignees": [
+    "agent:codex"
+  ],
+  "closed": "2026-12-20",
+  "result": "Reach system_server and changing VKMS frames through the stock SD handoff with RK3126 memory layout and H5",
+  "evidence": [
+    "RK3126 virtual SD with OP-TEE, H5 ROM 1 and VKMS passed. Zygote PID 312 forked system_server 1378, system_run at 629270 ms, 19 distinct nonuniform frames. No desktop claim."
+  ]
+}

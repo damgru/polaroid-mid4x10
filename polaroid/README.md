@@ -1810,6 +1810,17 @@ boot_progress_system_run, and requires at least two distinct nonuniform
 animation by itself cannot establish framework startup or a working home
 screen.
 
+The rebuilt Android product in the single-core RK3126 layout with virtual
+OP-TEE, RNG, VKMS and H5 ROM 1 passed the framework check. Zygote
+preloaded 18,596 classes. The preload events were 193,828 ms apart.
+Its child reported system_run at 629,270 ms of guest uptime. The log
+contained 19 distinct nonuniform frame checksums. The test stopped
+before ActivityManager readiness. The separate dual-core virt run
+reached ActivityManager at 517,312 ms but later lost audioserver to
+a setParameters timeout after the screen went off, even with nohlt.
+These are different emulated machines and neither time predicts tablet
+startup latency.
+
 ### Radio firmware in the SD guest
 
 For a radio check, append `--qemu-radio "$RADIO_PRIVATE"` to the
