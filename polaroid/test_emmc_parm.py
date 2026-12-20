@@ -1,11 +1,13 @@
-"""Read-only fallback after removing the simulated SD, stopping at header comparison."""
+"""Replay stock eMMC fallback and normal boot arguments without loading a partition."""
 import os
 from pathlib import Path
+import subprocess
 import tempfile
 import unittest
 from unittest.mock import patch
 
-from check_sd_parm import emmc_windows, probe
+from check_fdt_relocation import relocate
+from check_sd_parm import emmc_windows, probe, selection
 from check_sd_selector import headers, load
 from check_stock import read_local
 from loader_cmdline import command
@@ -40,6 +42,32 @@ class EmmcTest(unittest.TestCase):
             (root / "sample-106496").write_bytes(b"ANDROID!")
             with self.assertRaisesRegex(ValueError, "RockUSB header"):
                 emmc_windows(root, root)
+
+    @unittest.skipUnless(all(os.getenv(k) for k in ("SD_SELECTOR", "EMMC_BACKUP", "LOADER_SAMPLES",
+                                                    "EARLY_QEMU_BUILD")),
+                         "requires private samples, U-Boot, Unicorn and SD test tree")
+    def test_fallback_bootargs(self):
+        code = load(Path(os.environ["SD_SELECTOR"]))
+        captures = Path(os.environ["EMMC_BACKUP"]), Path(os.environ["LOADER_SAMPLES"])
+        tree = (Path(os.environ["EARLY_QEMU_BUILD"]) / "rk3126-midb147pce51-sd.dtb").read_bytes()
+        expected = command(read_local(captures[1] / "sample-0", 4096), original=True)
+        for n in (-1, 5, True):
+            with self.assertRaisesRegex(ValueError, "failed SD control"):
+                selection(code, None, emmc=captures, failed_sectors=n)
+        with tempfile.TemporaryDirectory() as tmp:
+            path = Path(tmp) / "chosen.dtb"
+            for n, mode in ((None, 0), (0, 0), (1, 2), (2, 1), (3, 1), (4, 1)):
+                with self.subTest(transferred=n):
+                    line, state = selection(code, None, emmc=captures, failed_sectors=n)
+                    self.assertTrue(line == expected)
+                    self.assertEqual(state, (0x00020002, mode))
+                    _, _, blob = relocate(code, tree, prepare=lambda _: tree, parameter=line, storage=state)
+                    path.write_bytes(blob)
+                    words = subprocess.check_output(["fdtget", "-ts", path, "/chosen", "bootargs"]).split()
+                    self.assertEqual([w for w in words if w.startswith(b"storagemedia=")], [b"storagemedia=emmc"])
+                    self.assertIn(b"androidboot.hardware=rk30board", words)
+        with self.assertRaisesRegex(ValueError, "storage state"):
+            relocate(code, tree, prepare=lambda _: tree, parameter=expected, storage=(0x00040000, 2))
 
     @unittest.skipUnless(all(os.getenv(k) for k in ("SD_SELECTOR", "EMMC_BACKUP", "LOADER_SAMPLES")),
                          "requires private U-Boot, eMMC captures, RockUSB samples and Unicorn")

@@ -36,6 +36,11 @@ def emmc_windows(backup, samples):
 
 def probe(payload, sectors, *, stock=True, emmc=None):
     """Return parsed CMDLINE. Without either input stop after the no-card selection."""
+    return selection(payload, sectors, stock=stock, emmc=emmc)[0]
+
+
+def selection(payload, sectors, *, stock=True, emmc=None, failed_sectors=None):
+    """Return parsed CMDLINE and the actual driver word and SD mode for bootrk replay."""
     from unicorn import Uc, UC_ARCH_ARM, UC_MODE_ARM, UC_HOOK_BLOCK, UC_PROT_READ, UC_PROT_WRITE, UC_PROT_EXEC
     from unicorn.arm_const import (UC_ARM_REG_R0, UC_ARM_REG_R1, UC_ARM_REG_R2, UC_ARM_REG_R3,
                                    UC_ARM_REG_SP, UC_ARM_REG_PC, UC_ARM_REG_LR)
@@ -43,6 +48,10 @@ def probe(payload, sectors, *, stock=True, emmc=None):
     require(hashlib.sha256(payload).hexdigest() == BUILD, "unsupported loader")
     present = sectors is not None
     require(emmc is None or (not present and stock), "eMMC control needs absent SD and stock PARM")
+    failed = failed_sectors is not None
+    require(not failed or (emmc is not None and type(failed_sectors) is int and 0 <= failed_sectors <= 4),
+            "failed SD control requires eMMC and 0 to 4 sectors")
+    prefix = [(0, 64, 4)] if failed else []
     device = 0 if present else 2
     if emmc is None:
         windows = {64: headers()[2 if present else 0], FW_BASE: sectors}
@@ -80,9 +89,15 @@ def probe(payload, sectors, *, stock=True, emmc=None):
         result = 0
         if off == 0xf4ac:  # Controller initialization
             devices.append(a)
-            result = int(not present and a == 0)
+            result = int(not present and not failed and a == 0)
         elif off == 0xeb2c:  # Physical reads only, same SD marker as check_sd_selector.
             reads.append((a, b, c))
+            if failed and a == 0:
+                require(reads == prefix, "unexpected SD read after failure")
+                v.mem_write(d, headers()[2][:failed_sectors * BLOCK].ljust(c * BLOCK, b"\0"))
+                v.reg_write(UC_ARM_REG_R0, 1)
+                v.reg_write(UC_ARM_REG_PC, v.reg_read(UC_ARM_REG_LR))
+                return
             require(a == device, "unexpected media identification")
             if (b, c) == (64, 4):
                 v.mem_write(d, windows[64])
@@ -115,16 +130,18 @@ def probe(payload, sectors, *, stock=True, emmc=None):
         return vm.reg_read(UC_ARM_REG_R0)
 
     require(call(0x109a0) == 0 and call(0x10b1c) == 0, "storage init or boot mode")
+    state = word(word(0x83e80) - BASE), word(0x83788)
     if not present:
-        require(call(0x10a80) == 2 and devices == [0, 2] and word(0x83788) == 0
-                and reads == [(2, 64, 4)] and not phases and not events, "absent SD control")
+        mode = 0 if not failed_sectors else (2 if failed_sectors == 1 else 1)
+        require(call(0x10a80) == 2 and devices == [0, 2] and state[1] == mode
+                and reads == prefix + [(2, 64, 4)] and not phases and not events, "eMMC fallback control")
         if emmc is None:
             print("absent SD: simulated eMMC selected. Stopped before PARM.")
-            return None
+            return None, state
     else:
         require(call(0x10a80) == 4 and devices == [0] and word(0x83788) == 1, "expected normal SD")
     require(call(0x9374) == 0, "load_disk_partitions failed")
-    require(reads == [(device, 64, 4), (device, FW_BASE, 128)], "unexpected sector reads")
+    require(reads == prefix + [(device, 64, 4), (device, FW_BASE, 128)], "unexpected sector reads")
     require(events == ["alloc", "free"], "scratch mismatch")
     require(phases == [GET_PARAM, CHECK_PARAM, CHECK_CRC, PARSE_PARAM], "missing loader phase")
     line = bytes(vm.mem_read(BASE + BOOT_INFO + 0x30, 1024)).split(b"\0")[0]
@@ -145,9 +162,10 @@ def probe(payload, sectors, *, stock=True, emmc=None):
             require(call(0x1077c, *request) == 0, "eMMC header read failed")
             require(bytes(vm.mem_read(request[1], 4096)) == references[name], "RockUSB header mismatch")
     if emmc is not None:
-        require(reads[2:] == [(2, 90112, 8), (2, 114688, 8)], "wrong eMMC header reads")
-        print("absent SD: simulated eMMC PARM parsed, boot and recovery headers matched RockUSB samples.")
-        return line
+        require(reads[len(prefix) + 2:] == [(2, 90112, 8), (2, 114688, 8)], "wrong eMMC header reads")
+        print("failed SD:" if failed else "absent SD:",
+              "simulated eMMC PARM parsed, boot and recovery headers matched RockUSB samples.")
+        return line, state
     print("stock" if stock else "android", "normal SD: LBA 8192 count 128, CRC+parser passed,"
           " CMDLINE matched, 13 starts and 12 fixed sizes verified")
-    return line
+    return line, state

@@ -17,12 +17,13 @@ LEGACY = "initrd=0x62000000,0x00800000"
 
 
 def relocate(payload, tree, *, stack=STACK, move=False, ramdisk_size=BOOT_RD_SIZE,
-             prepare=None, memory_mib=1024, stale=False, parameter=None, excluded=None):
+             prepare=None, memory_mib=1024, stale=False, parameter=None, excluded=None, storage=None):
     require(hashlib.sha256(payload).hexdigest() == BUILD, "unsupported loader")
     require(40 <= len(tree) <= 0x20000 and
             tree[:8] == struct.pack(">II", 0xd00dfeed, len(tree)), "invalid FDT")
     require(excluded is None or prepare is not None, "DRAM exclusion requires FDT setup")
     require(not stale or prepare is not None, "stale control requires FDT setup")
+    require(storage is None or parameter is not None, "storage replay requires PARM")
     require(parameter is None or (prepare is not None and not stale and memory_mib == 1024),
             "SD arguments require normal 1 GiB setup")
     extra_args = ""
@@ -123,7 +124,7 @@ def relocate(payload, tree, *, stack=STACK, move=False, ramdisk_size=BOOT_RD_SIZ
         if parameter is not None:
             from loader_cmdline import sd_arguments
             calls.clear()
-            extra_args = sd_arguments(vm, parameter, ramdisk, ramdisk_size, stack, gd)
+            extra_args = sd_arguments(vm, parameter, ramdisk, ramdisk_size, stack, gd, storage=storage)
             require(calls == [0x1c6b0, 0x1c480], "missing ARM argument filter")
         elif not stale:
             boot_info = LMB + 1536

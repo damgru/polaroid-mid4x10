@@ -600,6 +600,22 @@ Changing either expected sample failed the comparison. The check stops
 before image loading. It cannot verify partition contents beyond the
 headers or guarantee a physical return to Android after SD removal.
 
+Set `EARLY_QEMU_BUILD` to the directory containing the SD test DTB and
+export it before running the same command to include the fallback test.
+It replays an absent card and a failed SD header read after transferring
+zero through four sectors into a zero-filled buffer. Each run checked
+the eMMC driver, false update predicate, partition table and both RockUSB
+samples. A separate bootrk replay uses the observed driver word, SD mode
+and parsed stock line with the test tree. All six resulting
+`/chosen/bootargs` contained exactly one `storagemedia=emmc`, including
+when the console announced SD update. Successful simulated SD reads with
+either parameter record gave `storagemedia=sd`.
+
+This checks the normal boot branch only. The test tree is a fixture for
+inspecting arguments, never an eMMC boot candidate. On the running tablet
+the stock shell could not read /proc/cmdline or the chosen boot arguments.
+The boot medium field remains unconfirmed on physical hardware.
+
 The parsed line feeds a separate run of the pinned ARM normal boot
 path from 0x189c0 up to setenv at 0x18b04.
 The run models SD boot, the stock logo reservation and an absent serial

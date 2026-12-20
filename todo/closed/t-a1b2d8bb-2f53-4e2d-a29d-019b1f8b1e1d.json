@@ -1,0 +1,19 @@
+{
+  "tadu": 2,
+  "id": "t-a1b2d8bb-2f53-4e2d-a29d-019b1f8b1e1d",
+  "title": "Verify stock PARM and kernel storage arguments after a failed SD header transfer",
+  "state": "done",
+  "category": "general",
+  "type": "task",
+  "priority": "high",
+  "created": "2026-12-20",
+  "started": "2026-12-20",
+  "assignees": [
+    "agent:codex"
+  ],
+  "closed": "2026-12-20",
+  "result": "Verify stock PARM and kernel storage arguments after a failed SD header transfer",
+  "evidence": [
+    "Nine tests passed with recovered ARM loader, private logical and physical samples and SD DTB. Absent SD and failures after 0-4 sectors produced matching eMMC headers and storagemedia=emmc. Both SD controls produced storagemedia=sd. Stock shell access to cmdline denied."
+  ]
+}
