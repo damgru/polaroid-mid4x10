@@ -137,3 +137,47 @@ class AndroidHciTests(unittest.TestCase):
                     valid + b"BluetoothAdapterState: TURNING_OFF : State entered\n"):
             with self.assertRaises(ValueError):
                 check_hci_vm(console, bad, android="on")
+
+
+class ScanTests(unittest.TestCase):
+    def test_scan(self):
+        console, ble, classic = android_run()
+        vhci = b"1002 93 93 I MID4X10VHCI: "
+        probe = b"10083 105 105 I MidBleProbe: "
+        prefix = b"01-01 10:00:02.000001 "
+        created = b"controller 0 created for framework\n"
+        log = ble.replace(created, created + prefix + vhci + b"fixture=ble176 ready\n") + classic
+        command = vhci + b"command=200c status=00 bytes=7"
+        events = [
+            b"1000 94 99 I UserController: Finished processing BOOT_COMPLETED for u0",
+            b"shell 101 101 I VMcheck : starting BLE probe after BOOT_COMPLETED",
+            b"1000 94 99 I am_proc_start: [0,105,10083,org.mid4x10.bleprobe,top-activity,"
+            b"{org.mid4x10.bleprobe/.Probe}]",
+            probe + b"START", probe + b"PERMISSIONS", probe + b"ADAPTER_ON",
+            command, vhci + b"ble176 scan=1", probe + b"SCAN_STARTED",
+            vhci + b"ble176 report=MIDBLE176 bytes=39 rssi=-48", probe + b"MATCH",
+            probe + b"SCAN_STOPPED", probe + b"PASS BLE_SCAN_FILTER", command, vhci + b"ble176 scan=0",
+        ]
+
+        def check(rows):
+            check_hci_vm(console, log + b"".join(prefix + item + b"\n" for item in rows), android="scan")
+
+        check(events)
+        check(events[:6] + events[6:8] + events[-2:] + events[6:])
+        with self.assertRaises(ValueError):
+            check(events[:6] + events[6:8] + events[6:])
+        with self.assertRaises(ValueError):
+            check(events[:9] + [events[9]] + events[9:])
+        for i in range(len(events)):
+            with self.subTest(missing=i), self.assertRaises(ValueError):
+                check(events[:i] + events[i+1:])
+        for index, wrong in ((9, events[9].replace(b"-48", b"-47")),
+                             (9, events[9].replace(b"93 93", b"95 95")),
+                             (10, events[10].replace(b"105 105", b"105 106")),
+                             (2, events[2].replace(b"[0,", b"[1,"))):
+            with self.assertRaises(ValueError):
+                check(events[:index] + [wrong] + events[index+1:])
+        with self.assertRaises(ValueError):
+            check(events[:9] + [events[10], events[9]] + events[11:])
+        with self.assertRaises(ValueError):
+            check(events + [probe + b"FAIL stop"])

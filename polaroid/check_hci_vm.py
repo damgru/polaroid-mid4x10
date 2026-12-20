@@ -27,7 +27,7 @@ LINUX_INIT = (
 
 def check_android(console, logcat, server, client, target):
     """Follow a single framework startup, distinct from the kernel's earlier reset."""
-    require(target in ("ble", "on"), "unknown adapter target")
+    require(target in ("ble", "on", "scan"), "unknown adapter target")
     require(not re.search(rb"FATAL EXCEPTION IN SYSTEM PROCESS|TIMEOUT_BIND: Impossible"
                           rb"|am_(?:crash|proc_died|anr): [^\n]*,com\.android\.bluetooth,"
                           rb"|BluetoothAdapterState: (?:BLE_)?TURNING_OFF : State entered"
@@ -80,10 +80,57 @@ def check_android(console, logcat, server, client, target):
     step(app, b"I BluetoothAdapterState: BLE_ON : State entered", "app BLE_ON")
     step(system, state + b"BLE_STATE_CHANGED prevState=BLE_TURNING_ON newState=BLE_ON",
          "framework BLE_ON")
-    if target == "on":
+    if target in ("on", "scan"):
         step(app, b"I BluetoothAdapterState: TURNING_ON : State entered", "app TURNING_ON")
         step(app, b"I BluetoothAdapterState: ON : State entered", "app ON")
         step(system, state + b"STATE_CHANGED prevState=TURNING_ON newState=ON", "framework ON")
+    if target == "scan":
+        check_scan(logcat, system, client)
+
+
+def check_scan(log, system, client):
+    """Correlate the single test Activity, the advertising event and scan stop."""
+    stamp = rb"^\d\d-\d\d +\d\d:\d\d:\d\d(?:\.\d+)? +"
+    manager = stamp + rb"1000 +" + system + rb" +\d+ I "
+    package = rb"org\.mid4x10\.bleprobe"
+
+    def unique(pattern):
+        rows = list(re.finditer(pattern, log, re.M))
+        require(len(rows) == 1, "missing or repeated BLE scan milestone")
+        return rows[0]
+
+    boot = unique(manager + rb"UserController *: Finished processing BOOT_COMPLETED for u0$")
+    request = unique(stamp + rb"(?:shell|2000) +\d+ +\d+ I VMcheck *: starting BLE probe after BOOT_COMPLETED$")
+    start = unique(manager + rb"am_proc_start *: \[0,([1-9]\d*),(1\d{4})," + package
+                   + rb",(?:next-)?(?:top-)?activity,\{" + package + rb"/(?:" + package + rb")?\.Probe\}\]$")
+    pid, uid = start.groups()
+    require(boot.end() < request.start() < start.start() and pid not in (system, client)
+            and not re.search(rb"am_(?:crash|anr) *: \[\d+,\d+," + package + rb",", log),
+            "invalid BLE Activity launch")
+    expected = [b"START", b"PERMISSIONS", b"ADAPTER_ON", b"SCAN_STARTED", b"MATCH",
+                b"SCAN_STOPPED", b"PASS BLE_SCAN_FILTER"]
+    rows = list(re.finditer(stamp + rb"(\S+) +(\d+) +(\d+) (\w) MidBleProbe *: (.*)$", log, re.M))
+    require([m[5] for m in rows] == expected and rows[0].start() > start.end()
+            and all(m.groups()[:4] == (uid, pid, pid, b"I") for m in rows),
+            "incomplete BLE scan callback sequence")
+    # The Binder call can return after the controller starts scanning.
+    # stopScan has no status return. Require the actual HCI disable too.
+    commands = list(re.finditer(stamp + rb"(\S+) +(\d+) +(\d+) (\w) MID4X10VHCI: "
+                                rb"(command=200c .*|ble176 .*|fixture=ble176 .*)$", log, re.M))
+    ok = b"command=200c status=00 bytes=7"
+    enable = [ok, b"ble176 scan=1"]
+    disable = [ok, b"ble176 scan=0"]
+    report = b"ble176 report=MIDBLE176 bytes=39 rssi=-48"
+    # Android can pause and resume before the first advertisement.
+    # Require complete cancelled cycles, one report, then a confirmed stop.
+    cancelled = max(0, (len(commands) - 6) // 4)
+    expected_hci = ([b"fixture=ble176 ready"] + (enable + disable) * cancelled
+                    + enable + [report] + disable)
+    require([m[5] for m in commands] == expected_hci
+            and all(m.groups()[:4] == (b"1002", client, client, b"I") for m in commands),
+            "missing or inconsistent synthetic advertisement or HCI stop")
+    require(rows[2].end() < commands[1].start() < commands[-3].start() < rows[4].start()
+            < commands[-2].start(), "wrong order of BLE commands and callback")
 
 
 def check_hci_vm(console, logcat, *, controller=False, android=None):
@@ -139,6 +186,8 @@ def check_hci_vm(console, logcat, *, controller=False, android=None):
     ]
     if controller:
         expected = [expected[0], (client, b"MID4X10VHCI: controller 0 created for framework")]
+        if android == "scan":
+            expected.append((client, b"MID4X10VHCI: fixture=ble176 ready"))
         expected.extend((client, b"MID4X10VHCI: command=%04x status=00 bytes=%d" % (op, size))
                         for op, size in LINUX_INIT)
     messages = {message for _, message in expected}
@@ -158,8 +207,8 @@ def check_hci_vm(console, logcat, *, controller=False, android=None):
 if __name__ == "__main__":
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--controller", action="store_true", help="check Linux initialization only")
-    parser.add_argument("--android", choices=("ble", "on"),
-                        help="also check Android BLE_ON or ON, implies --controller")
+    parser.add_argument("--android", choices=("ble", "on", "scan"),
+                        help="also check Android BLE_ON, ON or an app scan, implies --controller")
     parser.add_argument("console", type=Path)
     parser.add_argument("logcat", type=Path)
     args = parser.parse_args()
@@ -168,7 +217,9 @@ if __name__ == "__main__":
                      controller=args.controller, android=args.android)
     except (OSError, ValueError) as error:
         parser.error(str(error) if isinstance(error, ValueError) else "cannot read logs")
-    if args.android:
+    if args.android == "scan":
+        print("PASS QEMU BLE scan, advertisement callback and HCI scan stop. No physical RF test.")
+    elif args.android:
         state = "ON" if args.android == "on" else "BLE_ON"
         print(f"PASS Android adapter {state} via QEMU VHCI. Pairing and hardware unverified.")
     elif args.controller:

@@ -1,9 +1,40 @@
 #include <assert.h>
 #include <stdio.h>
 #include "controller.h"
+#include "ble176.h"
+
+static void test_ble176(void)
+{
+    const uint8_t *p = ble176_report;
+    assert(p[0] == 4 && p[1] == 0x3e && p[2] == sizeof ble176_report - 3);
+    assert(p[3] == 2 && p[4] == 1 && p[5] == 3 && p[6] == 1);
+    assert(!memcmp(p + 7, "\x76\x01\0\0\0\xc2", 6));
+    assert(p[13] == sizeof ble176_report - 15);
+    assert(p[14] == 2 && p[15] == 1 && p[16] == 6);
+    assert(p[17] == 10 && p[18] == 9 && !memcmp(p + 19, "MIDBLE176", 9));
+    assert(p[28] == 9 && p[29] == 255 && p[30] == 255 && p[31] == 255);
+    assert(!memcmp(p + 32, "MID176", 6) && (int8_t)p[38] == -48);
+
+    struct ble176 scan = {0};
+    assert(ble176_wait(&scan, 10) == -1);
+    ble176_command(&scan, 0x200b, 1, 25);
+    assert(!scan.due_ms); // parameters alone do not enable scanning
+    ble176_command(&scan, 0x200c, 1, 50);
+    assert(ble176_wait(&scan, 50) == 1000 && ble176_wait(&scan, 1049) == 1);
+    ble176_command(&scan, 0x200c, 0, 1050);
+    assert(ble176_wait(&scan, 1050) == -1);
+    ble176_command(&scan, 0x200c, 1, 1100);
+    ble176_command(&scan, 0x200c, 1, 1200);
+    assert(ble176_wait(&scan, 2100) == 100);
+    ble176_command(&scan, 0x0c03, 0, 2200);
+    assert(!scan.due_ms);
+    ble176_command(&scan, 0x200c, 1, 3000);
+    assert(ble176_wait(&scan, 4000) == 0 && ble176_wait(&scan, 4001) == 0);
+}
 
 int main(void)
 {
+    test_ble176();
     struct controller state = {0};
     uint8_t cmd[260] = {1}, reply[258];
     for (size_t i = 0; i < sizeof commands / sizeof *commands; ++i) {

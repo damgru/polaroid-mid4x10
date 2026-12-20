@@ -2295,6 +2295,42 @@ rejects Bluetooth-related denials, so the passing captures cover the
 startup interval only. No peer was paired and this test
 cannot establish radio, audio profile or physical firmware support.
 
+### Verify a Bluetooth LE scan in a disposable ARM guest
+
+The opt-in controller schedules one synthetic nonconnectable advertisement
+one second after enabling LE scanning. Reset and scan disable cancel
+a pending report. The regular controller sends no advertisements.
+
+```sh
+python3 -B polaroid/android/build_hci_vm.py --controller --ble-advertisement "$AOSP" "$PRODUCT" "$HCI_OUT"
+python3 -B polaroid/android/build_ble_probe.py "$AOSP" "$PRODUCT" "$BLE_OUT"
+```
+
+Use the persistent controller setup above with its generated service file.
+Stage MidBleProbe.apk under /system/app/MidBleProbe with the normal system
+app labels. Use fresh VM data with SELinux enforcing and the framework
+Bluetooth feature enabled. Only in this marked, isolated VM after user 0
+boot completion, launcher focus, adapter ON and confirmation of the test
+package path, run as the guest shell.
+
+```sh
+pm grant --user 0 org.mid4x10.bleprobe android.permission.BLUETOOTH_SCAN
+log -t VMcheck 'starting BLE probe after BOOT_COMPLETED'
+cmd activity start --user 0 -n org.mid4x10.bleprobe/.Probe
+```
+
+Check one console and its ordered UID log from startup through scan disable.
+
+```sh
+python3 -B polaroid/check_hci_vm.py --android scan "$CONSOLE" "$LOGCAT"
+```
+
+The Activity requires a caller with DUMP permission and requests only
+BLUETOOTH_SCAN with neverForLocation. It checks the fixed synthetic
+address and type, manufacturer payload, name, RSSI and legacy report
+flags. The host checks both the callback and the HCI disable command
+because stopScan returns no status. This covers neither pairing nor RF.
+
 ### SystemUI and Bluetooth LE Audio in QEMU
 
 The AOSP 17 SettingsLib audio sharing check reads the dynamic switcher

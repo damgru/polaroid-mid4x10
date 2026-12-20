@@ -21,7 +21,9 @@ def host_test(controller=False):
         subprocess.run([binary], check=True, timeout=10)
 
 
-def build(aosp, product, out, *, controller=False):
+def build(aosp, product, out, *, controller=False, ble_advertisement=False):
+    if ble_advertisement and not controller:
+        raise ValueError("--ble-advertisement requires --controller")
     if any(out.is_relative_to(tree) for tree in (SOURCE.parents[2], aosp, product.parents[2])):
         raise ValueError("Choose a new directory outside the sources and product output")
     out.mkdir()
@@ -55,7 +57,13 @@ def build(aosp, product, out, *, controller=False):
         "-Wl,-z,now", "-Wl,-z,relro", crt("crtbegin_dynamic"), SOURCE / source,
         *[system / (lib + ".so") for lib in libs], crt("crtend_android"), "-o", out / NAME
     ], check=True)
-    shutil.copyfile(SOURCE / ("controller.rc" if controller else NAME + ".rc"), out / (NAME + ".rc"))
+    rc = (SOURCE / ("controller.rc" if controller else NAME + ".rc")).read_bytes()
+    if ble_advertisement:
+        service = b"service vendor.mid4x10-vm-hci /vendor/bin/hw/mid4x10-vm-hci\n"
+        if rc.count(service) != 1:
+            raise ValueError("Unexpected controller service")
+        rc = rc.replace(service, service[:-1] + b" --ble176\n")
+    (out / (NAME + ".rc")).write_bytes(rc)
     for name in ("hci.te", "file_contexts", "ueventd.rc"):
         shutil.copyfile(SOURCE / name, out / name)
     feature = "android.hardware.bluetooth_le.xml" if controller else "mid4x10-vm-no-bluetooth.xml"
@@ -66,13 +74,16 @@ def build(aosp, product, out, *, controller=False):
 if __name__ == "__main__":
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--controller", action="store_true", help="keep VHCI alive for the framework")
+    parser.add_argument("--ble-advertisement", action="store_true", help="one synthetic BLE report per scan enable")
     parser.add_argument("--host-only", action="store_true", help="test peer without an AOSP checkout")
     for key in ("aosp", "product", "out"):
         parser.add_argument(key, type=Path, nargs="?")
     args = parser.parse_args()
+    if args.ble_advertisement and not args.controller:
+        parser.error("--ble-advertisement requires --controller")
     paths = (args.aosp, args.product, args.out)
     if (args.host_only and any(paths)) or (not args.host_only and not all(paths)):
         parser.error("provide either --host-only or AOSP PRODUCT OUT")
     host_test(args.controller)
     if not args.host_only:
-        build(*(path.resolve() for path in paths), controller=args.controller)
+        build(*(path.resolve() for path in paths), controller=args.controller, ble_advertisement=args.ble_advertisement)
