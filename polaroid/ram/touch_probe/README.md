@@ -82,3 +82,35 @@ five simulated controller reports. All eight expected actions, pointer
 identities, timestamps and scaled coordinates matched. The Activity passed
 98 seconds after START, inside the original 120-second limit. The earlier
 WindowManager focus request alone would have triggered the gesture too early.
+
+## Dual-core OP-TEE desktop
+
+For the isolated OP-TEE desktop command in the Android notes, add
+`--vm-touch "$MODULES" "$touch_dir/midb147pce51.fw"` to
+`polaroid/tee_image.py`. Use the same kernel configuration and source
+revision for the guest and modules. With the prepared kernel output,
+build the touchscreen driver and the external QEMU adapter privately.
+
+```sh
+mkdir -p "$MODULES"/drivers/input/touchscreen "$MODULES"/touch-test
+cp polaroid/kernel/touch-test/{Makefile,mid4x10_touch_test.c} "$MODULES/touch-test/"
+make -C "$LINUX" O="$KERNEL_OUT" ARCH=arm LLVM=1 modules
+cp "$KERNEL_OUT/drivers/input/touchscreen/silead.ko" "$MODULES/drivers/input/touchscreen/"
+make -C "$LINUX" O="$KERNEL_OUT" ARCH=arm LLVM=1 M="$MODULES/touch-test" modules
+```
+
+Use absolute paths and a fresh module directory outside the sources.
+This mode builds and signs the test APK, places it only on the scratch
+system disk and adds the verified local table and two modules to the
+temporary ramdisk. It requires the updated firmware marker check.
+The host checks Launcher3 focus, the window dump and the kernel fixture
+before asking the guest shell to start the Activity under enforcing SELinux.
+A separate uid/threadtime logcat stream goes to the same serial console.
+The host waits for the matching user, process and READY event before
+sending the single gesture via its own temporary QMP socket. Both the
+kernel completion and the app's complete sequence are required.
+
+The dual-core secure kernel and fresh modules passed a diskless evdev
+run with one tap and two simultaneous contacts. This is separate from
+the Android Activity check. No real I2C bus, touchscreen or firmware
+execution is involved.

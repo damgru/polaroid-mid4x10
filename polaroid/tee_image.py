@@ -119,7 +119,7 @@ def compact_heap(props):
 
 
 def stage(tmp, aosp, product, client, graphics=None, *, vm_runtime=False, odsign=False, vm_launcher=False,
-          preopt=False, vm_audio=None, vm_compact_heap=False):
+          preopt=False, vm_audio=None, vm_compact_heap=False, vm_touch=None):
     require(not vm_compact_heap or vm_runtime, "compact heap requires VM runtime")
     image = product / "system.img"
     disk = tmp / "expanded.raw"
@@ -199,6 +199,17 @@ def stage(tmp, aosp, product, client, graphics=None, *, vm_runtime=False, odsign
                 name = build_apex_preopt.stem(apk) + ext
                 add("framework/oat/arm/" + name, (dest / "arm" / name).read_bytes(),
                     "system_file", system=True)
+    if vm_touch:
+        from android.build_touch_probe import APK, SOURCE, build_fixture, host_tests
+        from audit_image import Ext4
+        require(graphics, "VM touch requires virtual graphics")
+        root = "/system/app/MidTouchProbe"
+        require(not Ext4(disk).read("stat", root), "existing touch probe")
+        out = tmp / "touch-apk"
+        build_fixture(aosp, product, out, SOURCE, APK, "Gesture.java", host_tests, {})
+        commands.extend([f"mkdir {root}", f"set_inode_field {root} mode 040755",
+                         f"ea_set {root} security.selinux u:object_r:system_file:s0"])
+        add("app/MidTouchProbe/" + APK, read_local(out / APK, 1 << 20), "system_file", system=True)
     if vm_audio:
         from audit_image import Ext4
         require(graphics, "VM audio requires virtual graphics")
@@ -244,18 +255,24 @@ def frames(log):
 
 def run(tmp, aosp, product, client, kernel, bios, timeout=120, graphics=None, framework=False, dual=False,
         boot_hmac=False, vm_runtime=False, odsign=False, ams_ready=False, first_user=False, boot_completed=False,
-        vm_launcher=False, preopt=False, desktop=False, vm_audio=None, vm_compact_heap=False):
+        vm_launcher=False, preopt=False, desktop=False, vm_audio=None, vm_compact_heap=False, vm_touch=None):
     disk = stage(tmp, aosp, product, client, graphics, vm_runtime=vm_runtime, odsign=odsign,
-                 vm_launcher=vm_launcher, preopt=preopt, vm_audio=vm_audio, vm_compact_heap=vm_compact_heap)
+                 vm_launcher=vm_launcher, preopt=preopt, vm_audio=vm_audio, vm_compact_heap=vm_compact_heap,
+                 vm_touch=vm_touch)
     card, uid = sd_card.make_card(tmp, disk, metadata=True, data_size=4096 * sd_card.MIB)
     ram = tmp / "ram.gz"
-    ram.write_bytes(system_disk.first_stage((product / "ramdisk/init").read_bytes(), sd=True, metadata=True))
+    extra = []
+    if vm_touch:
+        extra = system_disk.input_modules(vm_touch[0], touch=vm_touch[1], touch_once=True)
+    ram.write_bytes(system_disk.first_stage((product / "ramdisk/init").read_bytes(), sd=True,
+                                             metadata=True, extra=extra))
     args = ("console=ttyAMA0 rdinit=/init loglevel=8 panic=1 clk_ignore_unused pd_ignore_unused "
             "printk.devkmsg=on androidboot.hardware=mid4x10 androidboot.boot_part_uuid=" + uid)
 
     def observed(log):
         if desktop:
-            return (re.search(rb"^MID4X10-window-(end|error)\r*\n", log, re.M)
+            return (re.search(rb"^MID4X10-window-error\r*\n", log, re.M)
+                    or (not vm_touch and re.search(rb"^MID4X10-window-end\r*\n", log, re.M))
                     or b"FATAL EXCEPTION IN SYSTEM PROCESS" in log
                     or b"init: Service 'zygote' (pid " in log)
         if first_user or boot_completed:
@@ -279,8 +296,21 @@ def run(tmp, aosp, product, client, kernel, bios, timeout=120, graphics=None, fr
         return b"started service 'surfaceflinger' has pid " in log
 
     logcat = framework or ams_ready or first_user or boot_completed or boot_hmac or odsign
-    return secure_guest.boot(tmp, bios, kernel, ram, args, card=card, timeout=timeout, rng=True,
-                             stop=observed, framework=logcat or desktop, dual=dual, desktop=desktop)
+
+    def boot(touch=None):
+        return secure_guest.boot(tmp, bios, kernel, ram, args, card=card, timeout=timeout, rng=True,
+                                 stop=observed, framework=logcat or desktop, dual=dual, desktop=desktop,
+                                 touch=touch)
+
+    if vm_touch:
+        from tee_touch import Touch
+        with tempfile.TemporaryDirectory(dir="/tmp") as sockets:
+            probe = Touch(Path(sockets) / "touch.qmp", verify_desktop)
+            normal, secure = boot(probe)
+            require(probe.complete(normal), "incomplete MotionEvent probe")
+            print("PASS: GSL3670 profile and focused Android MotionEvent gesture")
+            return normal, secure
+    return boot()
 
 
 def verify(normal, secure):
@@ -501,7 +531,11 @@ def main():
     parser.add_argument("--vm-runtime", action="store_true", help="apply the QEMU timing and storage profile")
     parser.add_argument("--vm-compact-heap", action="store_true",
                         help="test 1 GiB ART free-space targets in the temporary VM system")
+    parser.add_argument("--vm-touch", nargs=2, type=Path, metavar=("MODULES", "FIRMWARE"),
+                        help="send a one-shot QEMU Silead gesture after the desktop check")
     args = parser.parse_args()
+    if args.vm_touch:
+        args.desktop = True
     if args.vm_compact_heap and not args.vm_runtime:
         parser.error("--vm-compact-heap requires --vm-runtime")
     if args.vm_launcher and not args.vm_graphics:
@@ -535,7 +569,7 @@ def main():
                              boot_hmac=args.boot_hmac, vm_runtime=args.vm_runtime, odsign=args.odsign,
                              ams_ready=args.ams_ready, first_user=args.first_user, boot_completed=args.boot_completed,
                              vm_launcher=args.vm_launcher, preopt=args.preopt, desktop=args.desktop, vm_audio=args.vm_audio,
-                             vm_compact_heap=args.vm_compact_heap)
+                             vm_compact_heap=args.vm_compact_heap, vm_touch=args.vm_touch)
         verify(normal, secure)
         if args.odsign:
             verify_odsign(normal, secure)

@@ -35,7 +35,7 @@ DESKTOP = (WAKE + b"; ready=$?; echo MID4X10-wake-result=$ready; echo MID4X10-wi
 
 
 def boot(tmp, bios, kernel, ram, bootargs, *, card=None, timeout=45, rng=False, stop=None,
-         framework=False, dual=False, desktop=False):
+         framework=False, dual=False, desktop=False, touch=None):
     tree = tmp / "virt.dtb"
     secure = tmp / "secure.log"
     machine = "virt,secure=on,highmem=off"
@@ -47,6 +47,9 @@ def boot(tmp, bios, kernel, ram, bootargs, *, card=None, timeout=45, rng=False, 
                     "-device", "sdhci-pci", "-device", "sd-card,drive=sys"])
     if rng:
         cmd.extend(["-device", "virtio-rng-device"])
+    if touch:
+        cmd.extend(["-global", "virtio-mmio.force-legacy=false",
+                    "-device", "virtio-keyboard-device,id=touchgate"])
     subprocess.run([*cmd, "-M", f"{machine},dumpdtb={tree}"], check=True, timeout=10)
     # fdtput also removes the padding so TF-A can expand this DT in place.
     subprocess.run(["fdtput", "-ts", tree, "/chosen", "bootargs",
@@ -57,6 +60,8 @@ def boot(tmp, bios, kernel, ram, bootargs, *, card=None, timeout=45, rng=False, 
     # The secure firmware can park the CPU on reboot. End observation at
     # the kernel restart marker without relying on QEMU reset behavior.
     console = tmp / "normal.log"
+    if touch:
+        cmd.extend(["-qmp", f"unix:{touch.path},server=on,wait=off"])
     with console.open("wb") as stream, subprocess.Popen(
             [*cmd, "-M", machine, "-bios", bios, "-dtb", tree,
              "-device", f"loader,file={kernel},addr=0x44000000,force-raw=on",
@@ -83,6 +88,8 @@ def boot(tmp, bios, kernel, ram, bootargs, *, card=None, timeout=45, rng=False, 
                                     b"wm_on_top_resumed_gained_called:I wm_activity_launch_time:I "
                                     b"TimeCheck:E AudioFlinger:E PowerManagerService:I KeyguardTransitionRepository:I DEBUG:F ")
                     vm.stdin.write(command + (b"'*:S' &\n" if desktop else b"'*:S'\n"))
+                    if touch:
+                        vm.stdin.write(touch.trace)
                     vm.stdin.flush()
                     requested = True
                 if desktop and requested and not checking_home and re.search(
@@ -91,6 +98,8 @@ def boot(tmp, bios, kernel, ram, bootargs, *, card=None, timeout=45, rng=False, 
                     vm.stdin.write(DESKTOP)
                     vm.stdin.flush()
                     checking_home = True
+                if touch and checking_home and touch.observe(current, vm.stdin):
+                    break
                 observed = stop(current) if callable(stop) else stop and stop in current
                 if b"reboot: Restarting system" in current or observed:
                     break

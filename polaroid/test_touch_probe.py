@@ -1,11 +1,14 @@
 """One host-triggered QEMU replay and one focused Activity in user 0."""
+from io import BytesIO
 from pathlib import Path
+from unittest.mock import Mock, patch
 import subprocess
 import sys
 import tempfile
 import unittest
 
 from check_touch_probe import passed
+from tee_touch import Touch, PROFILE, START as ACTIVITY
 
 
 KERNEL = [b"[    1.100000] " + row + b"\r\n" for row in (
@@ -31,6 +34,34 @@ GOOD = b"".join(ROWS)
 
 
 class TouchTest(unittest.TestCase):
+    @patch("tee_touch.gesture")
+    def test_secure_guest_single_gesture(self, send):
+        launcher = Mock()
+        probe = Touch(Path("private.qmp"), launcher)
+        shell = BytesIO()
+        initial = b"".join(KERNEL[:-2]) + PROFILE + b"\n" + BOOT
+        self.assertFalse(probe.observe(initial, shell))
+        launcher.assert_not_called()
+        desktop = initial + b"MID4X10-window-end\r\n"
+        self.assertFalse(probe.observe(desktop, shell))
+        launcher.assert_called_once_with(desktop)
+        self.assertEqual(shell.getvalue(), ACTIVITY)
+        waiting = desktop + b"".join(ROWS[1:4])
+        self.assertFalse(probe.observe(waiting, shell))
+        send.assert_not_called()
+        focused = waiting + ROWS[4]
+        self.assertFalse(probe.observe(focused, shell))
+        self.assertFalse(probe.observe(focused, shell))
+        self.assertTrue(probe.observe(focused + b"".join(KERNEL[-2:] + ROWS[5:]), shell))
+        send.assert_called_once_with(probe.path)
+        self.assertEqual(shell.getvalue(), ACTIVITY)
+
+    def test_secure_guest_rejects_missing_profile(self):
+        shell = BytesIO()
+        with self.assertRaisesRegex(ValueError, "profile"):
+            Touch(None, Mock()).observe(b"".join(KERNEL[:-2]) + b"MID4X10-window-end\n", shell)
+        self.assertFalse(shell.getvalue())
+
     def test_wait_for_focus_and_never_repeat(self):
         armed = b"".join(KERNEL[:-2])
         focused = b"".join(ROWS[:5])
