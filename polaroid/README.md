@@ -325,6 +325,20 @@ activation and driver allocations can change the totals. Neither figure
 measures MemAvailable or Android app headroom. The stale initrd control
 still stops immediately after bootconfig parsing.
 
+To continue the in-place layout through interrupt controller setup,
+compare the board register addresses with QEMU virt's GICv2 addresses.
+
+```sh
+python3 -B polaroid/qemu_early.py "$ANDROID_BUILD" --full-stock "$STOCK_DTB" --irq
+```
+
+With the board addresses, QEMU reads all ones from unmapped registers.
+Linux still installs a handler, reports 1020 interrupt IDs and records
+a CPU0 mask of 0xff. Moving only the distributor and CPU interface in
+a temporary DTB gives 288 IDs and mask 0x01. The test checks both
+results with two emulated CPU interfaces and only CPU0 running. It stops
+at time_init entry, before testing interrupt delivery or physical hardware.
+
 The private loader's bootrk path and the Rockchip reference at 1ab854d
 (common/cmd_bootrk.c, common/image-fdt.c and lib/lmb.c) support a
 conditional estimate. Assume the loader's 128 MiB sizing cap is reached,

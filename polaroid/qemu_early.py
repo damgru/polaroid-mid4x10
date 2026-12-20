@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Exercise ARM early initrd reservation and XBC parsing with the board DTB, before IRQ init."""
+"""Exercise ARM early initrd reservation and XBC parsing and optional GIC setup in QEMU."""
 import argparse
 from functools import partial
 from pathlib import Path
@@ -9,6 +9,7 @@ import tempfile
 
 from check_appended import symbols
 from check_boot_memory import RAM, check_build
+from check_radio import cells
 from check_stock import BOOT, check_board, read_local, require
 from qemu_external import ENTRY, modeled_layout
 from qemu_handoff import IMAGE, request, run
@@ -64,7 +65,28 @@ def snapshot(read, word, syms, mib, label):
     return free
 
 
-def observe(sock, syms, base, blob, stale, mib=None):
+GIC = "/interrupt-controller@10139000"
+GIC_REG = (0x10139000, 0x1000, 0x1013a000, 0x1000, 0x1013c000, 0x2000, 0x1013e000, 0x2000)
+
+
+def gic_tree(path, stock, remap):
+    require(cells(path, GIC, "reg") == GIC_REG, "unexpected GIC registers")
+    if stock is not None:
+        require(cells(stock, GIC, "reg") == GIC_REG[:4], "unexpected stock GIC registers")
+    if remap:
+        # Temporary DTB only. Change the distributor and CPU interface bases.
+        reg = (0x08000000, 0x1000, 0x08010000, 0x1000) + GIC_REG[4:]
+        subprocess.run(["fdtput", "-tu", path, GIC, "reg", *map(str, reg)], check=True)
+        require(cells(path, GIC, "reg") == reg, "GIC remap failed")
+
+
+def check_gic(remap, count, mask):
+    # Unmapped PCI MMIO reads as all ones on virt. Even that installs a handler!
+    expected = (288, 1) if remap else (1020, 255)
+    require((count, mask) == expected, f"unexpected GIC IDs={count} CPU0 mask={mask:#x}")
+
+
+def observe(sock, syms, base, blob, stale, mib=None, remap=None):
     def read(address, size):
         data = bytes.fromhex(request(sock, f"m{address:x},{size:x}").decode())
         require(len(data) == size, "short kernel memory read")
@@ -129,7 +151,25 @@ def observe(sock, syms, base, blob, stale, mib=None):
         print(f"Pre-IRQ managed={final*4}KiB, additional reservation={(initial-final)*4}KiB")
 
 
-def early(build, *, memory=False, full_stock=None):
+    if remap is not None:
+        for key in ("panic", "time_init"):
+            require(request(sock, f"Z1,{syms[key]:x},4") == b"OK", "cannot guard IRQ test")
+        require(word("handle_arch_irq") == word("gic_cnt") == 0, "IRQ handler already installed")
+        stop(syms["irqchip_init"])
+        stop(syms["gic_dist_config"])
+        # ARM r1 is the number of IDs derived by Linux from GICD_TYPER.
+        count = struct.unpack_from("<I", bytes.fromhex(request(sock, "g").decode()), 4)[0]
+        stop(syms["gic_cpu_config"])
+        stop(syms["tick_init"])
+        require(word("handle_arch_irq") and word("gic_cnt") == 1, "GIC not registered")
+        mask = read(syms["gic_cpu_map"], 1)[0]
+        check_gic(remap, count, mask)
+        stop(syms["time_init"], armed=True)
+        label = "virt" if remap else "unmapped control"
+        print(f"GIC {label}: IDs={count} CPU0 mask={mask:#x}, reached time_init")
+
+
+def early(build, *, memory=False, full_stock=None, irq=False):
     kernel, _ = check_build(build)
     require({"CONFIG_BOOT_CONFIG_FORCE=y", "CONFIG_ARCH_ROCKCHIP=y",
              "CONFIG_BLK_DEV_INITRD=y", "# CONFIG_THUMB2_KERNEL is not set"}
@@ -137,7 +177,7 @@ def early(build, *, memory=False, full_stock=None):
     if full_stock is not None:
         check_board(read_local(full_stock, BOOT))
     mib = 1024 if full_stock else 512
-    measure = memory or full_stock is not None
+    measure = irq or memory or full_stock is not None
     if measure:
         config = set((build / ".config").read_text().splitlines())
         require({"CONFIG_HIGHMEM=y", "CONFIG_CMA_SIZE_MBYTES=24", "CONFIG_ARCH_KEEP_MEMBLOCK=y"}
@@ -152,8 +192,12 @@ def early(build, *, memory=False, full_stock=None):
         _, args = board_tree(build / "rk3126-midb147pce51-sd.dtb", path, UID,
                              full_stock=full_stock)
         args = " ".join(x for x in args.split() if not x.startswith("androidboot."))
-        cases = ((False, False), (True, False), (False, True))
-        for move, stale in cases:
+        cases = ((False, False, None), (True, False, None), (False, True, None))
+        if irq:
+            cases = ((False, False, False), (False, False, True))
+        for move, stale, remap in cases:
+            if irq:
+                gic_tree(path, full_stock, remap)
             r2, base = modeled_layout(move=move, ramdisk_size=len(blob))
             extra = " initrd=0x%x,0x%x" % STALE if stale else ""
             subprocess.run(["fdtput", "-ts", path, "/chosen", "bootargs", args + extra], check=True)
@@ -165,9 +209,10 @@ def early(build, *, memory=False, full_stock=None):
                                                 ramdisk_size=len(blob)), "unstable memory model")
             # QEMU virt starts at 0x40000000, 512 MiB below the RK3126 RAM bank.
             run(ENTRY, kernel, r2, image, tree, external_ramdisk=(base, blob),
-                memory_mib=mib + 512,
+                # Two CPU interfaces expose a nonzero GIC target mask. CPU1 stays off.
+                memory_mib=mib + 512, cpus=2 if irq else 1,
                 after_image=partial(observe, syms=syms, base=base, blob=blob, stale=stale,
-                                    mib=mib if measure and not stale else None))
+                                    mib=mib if measure and not stale else None, remap=remap))
 
 
 if __name__ == "__main__":
@@ -176,6 +221,9 @@ if __name__ == "__main__":
     mode = parser.add_mutually_exclusive_group()
     mode.add_argument("--memory", action="store_true", help="measure 512 MiB through init_IRQ entry")
     mode.add_argument("--full-stock", type=Path, help="stock DTB for the 1 GiB memory experiment")
+    parser.add_argument("--irq", action="store_true",
+                        help="compare unmapped and virt GIC on in-place layout through time_init entry")
     args = parser.parse_args()
-    early(args.build, memory=args.memory, full_stock=args.full_stock)
-    print("Stopped before IRQ initialization. No physical firmware or userspace tested.")
+    early(args.build, memory=args.memory, full_stock=args.full_stock, irq=args.irq)
+    stage = "time_init" if args.irq else "IRQ initialization"
+    print(f"Stopped before {stage}. No physical firmware or userspace tested.")

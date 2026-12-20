@@ -6,7 +6,18 @@ import struct
 from pathlib import Path
 import unittest
 
-from qemu_early import early, page_set, regions
+from qemu_early import check_gic, early, page_set, regions
+
+
+class GicTest(unittest.TestCase):
+    def test_handler_alone_does_not_prove_a_live_controller(self):
+        for remap, count, mask in ((True, 288, 1), (False, 1020, 255)):
+            check_gic(remap, count, mask)
+            for wrong in ((count, 0), (32, mask), (count, mask ^ 254)):
+                with self.assertRaises(ValueError):
+                    check_gic(remap, *wrong)
+            with self.assertRaises(ValueError):
+                check_gic(not remap, count, mask)
 
 
 class MemblockTest(unittest.TestCase):
@@ -30,6 +41,14 @@ class MemblockTest(unittest.TestCase):
 
 @unittest.skipUnless(os.getenv("EARLY_QEMU_BUILD"), "requires ARM hardware build and QEMU")
 class EarlyBootTest(unittest.TestCase):
+    def test_virt_gic_and_unmapped_control(self):
+        with redirect_stdout(io.StringIO()) as output:
+            early(Path(os.environ["EARLY_QEMU_BUILD"]), irq=True)
+        self.assertEqual([x for x in output.getvalue().splitlines() if x.startswith("GIC ")], [
+            "GIC unmapped control: IDs=1020 CPU0 mask=0xff, reached time_init",
+            "GIC virt: IDs=288 CPU0 mask=0x1, reached time_init",
+        ])
+
     def test_in_place_relocated_and_stale(self):
         with redirect_stdout(io.StringIO()) as output:
             early(Path(os.environ["EARLY_QEMU_BUILD"]))

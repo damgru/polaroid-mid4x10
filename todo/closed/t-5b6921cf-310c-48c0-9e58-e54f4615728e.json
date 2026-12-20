@@ -1,0 +1,19 @@
+{
+  "tadu": 2,
+  "id": "t-5b6921cf-310c-48c0-9e58-e54f4615728e",
+  "title": "Verify ARM interrupt controller initialization against an unmapped QEMU control",
+  "state": "done",
+  "category": "general",
+  "type": "task",
+  "priority": "high",
+  "created": "2026-12-20",
+  "started": "2026-12-20",
+  "assignees": [
+    "agent:codex"
+  ],
+  "closed": "2026-12-20",
+  "result": "Verify ARM interrupt controller initialization against an unmapped QEMU control",
+  "evidence": [
+    "Six tests passed. In 1 GiB QEMU, Linux reached time_init twice. Unmapped GIC gave 1020 IDs and mask 0xff versus 288 and 0x01 with virt GIC. No interrupt delivery or board execution claimed."
+  ]
+}

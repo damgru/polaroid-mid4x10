@@ -38,12 +38,13 @@ def compare(sock, base, expected):
 
 
 def run(entry, payload, expected_r2, image, tree, *, external_ramdisk=None, after_image=None,
-        memory_mib=1024):
+        memory_mib=1024, cpus=1):
+    require(cpus in (1, 2), "unsupported QEMU CPU count")
     require(memory_mib in (1024, 1536), "unsupported QEMU RAM size")
     with tempfile.TemporaryDirectory() as tmp, socket.socket(socket.AF_UNIX) as sock:
         (Path(tmp) / "probe").write_bytes(payload)
         args = ["qemu-system-arm", "-M", "virt", "-cpu", "cortex-a7", "-accel", "tcg",
-                "-m", str(memory_mib), "-smp", "1", "-nodefaults", "-display", "none",
+                "-m", str(memory_mib), "-smp", str(cpus), "-nodefaults", "-display", "none",
                 "-nic", "none", "-no-reboot", "-S", "-gdb", "unix:stop,server=on,wait=off",
                 "-device", f"loader,file=probe,force-raw=on,addr={entry:#x},cpu-num=0"]
         if external_ramdisk is not None:
