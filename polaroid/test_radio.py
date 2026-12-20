@@ -18,6 +18,18 @@ def uart(speed=0x04928002, flow=4):
 
 
 class RadioTest(unittest.TestCase):
+    @unittest.skipUnless(os.getenv("WLAN_TIMING"), "requires newly built radio and SD DTBs")
+    def test_wlan_delays(self):
+        for key in ("RADIO_DTB", "NETWORK_DTB"):
+            tree = Path(os.environ[key])
+            node = "/wlan-pwrseq"
+            with self.subTest(profile=key):
+                self.assertEqual(cells(tree, node, "post-power-on-delay-ms"), (100,))
+                self.assertEqual(cells(tree, node, "power-off-delay-us"), (100000,))
+                self.assertEqual(cells(tree, "/mmc@10218000", "mmc-pwrseq"), cells(tree, node, "phandle"))
+                self.assertEqual(subprocess.check_output(["fdtget", tree, node, "compatible"]).strip(),
+                                 b"mmc-pwrseq-simple")
+
     def test_both_1500000_encodings(self):
         for speed in (0x04928002, 0x01128002):
             check_uart(config(b"\x20\0\x01\xff" + uart(speed)))

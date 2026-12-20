@@ -1,0 +1,19 @@
+{
+  "tadu": 2,
+  "id": "t-54c05a4b-b1a9-407b-8c4a-d442ac526a7a",
+  "title": "Replay stock WLAN and Bluetooth AXP192 power timing before enabling physical radio",
+  "state": "done",
+  "category": "general",
+  "type": "task",
+  "priority": "high",
+  "created": "2026-12-20",
+  "started": "2026-12-20",
+  "assignees": [
+    "agent:codex"
+  ],
+  "closed": "2026-12-20",
+  "result": "Replay stock WLAN and Bluetooth AXP192 power timing before enabling physical radio",
+  "evidence": [
+    "Matched ARM boot and recovery kernel replay passed eight radio transitions. Both GPIO mode request orders matched Linux mode check across 256 initial bytes. New radio and SD DTBs passed pin and isolation checks. Only the two WLAN delay properties changed in the SD DT. Physical voltages and RTS still unverified."
+  ]
+}

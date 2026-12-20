@@ -466,6 +466,39 @@ describes shared function control, open-drain outputs and alternate
 charger functions. The board-specific GPIO module below handles only the two radio lines.
 No PMIC settings were written during these tests.
 
+### Stock WLAN and Bluetooth power timing
+
+Use the matched private kernel images, Unicorn, fdtget and newly built
+radio and network SD trees. The replay performs no hardware I/O.
+
+```sh
+STOCK_DTB="$STOCK_DTB" STOCK_BOOT="$BOOT" STOCK_RECOVERY="$RECOVERY" \
+  RADIO_DTB="$RADIO_DTB" PMIC_DTB="$RADIO_DTB" NETWORK_DTB="$NETWORK_DTB" \
+  WLAN_TIMING=1 PYTHONPATH=polaroid python3 -B -m unittest test_stock_radio test_radio
+```
+
+The matched ARM GPIO request routine asks for output mode on AXP192
+GPIO3 and GPIO4. Applying the captured masked updates to all 256 initial
+mode bytes in either order gives REG95H masked by 0x8f equal to 0x85.
+The three unrelated bits survive. This is the state expected by the
+new provider. It does not show that the bootloader configures it.
+
+The test supplies post-probe structures with separate enable lines,
+no additional reset GPIOs and a successful reference-voltage callback.
+Eight rfkill transitions exercised both orders of Wi-Fi and Bluetooth.
+The Wi-Fi callback requests the reference before raising GPIO3 and
+waits 100 ms after each GPIO3 change. On shutdown it releases the
+reference after that wait. The disabled mmc-pwrseq-simple node now
+requests 100 ms after reset release and 100000 µs after assertion.
+Linux uses a sleep range on power-off. No SDIO voltage is selected here.
+
+The stock Bluetooth path holds GPIO4 low for 20 ms, releases it, switches
+GPIO1_B3 to GPIO mode, drives RTS low for 100 ms, drives it high and
+restores the UART mux. Shutdown clears GPIO4 and waits 20 ms.
+The Linux 7.3.9 H5 Realtek open path waits 100 ms low and 500 ms high.
+The need for the separate RTS pulse on the board is still unverified.
+The replay models delays and GPIO calls, not measured voltage or timing.
+
 ### AXP192 radio outputs
 
 The radio build also compiles two external ARM modules into

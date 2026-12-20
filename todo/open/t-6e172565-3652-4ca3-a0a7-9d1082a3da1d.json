@@ -6,5 +6,8 @@
   "category": "general",
   "type": "task",
   "priority": "high",
-  "created": "2026-12-19"
+  "created": "2026-12-19",
+  "notes": [
+    "Stock kernel replay shows GPIO4 low for 20 ms, release, RTS GPIO43 low for 100 ms then high and UART mux restore. Determine whether physical UART needs this pulse before enabling H5. No direct GPIO writes or PMIC mode changes."
+  ]
 }

@@ -12,6 +12,9 @@
 		compatible = "mmc-pwrseq-simple";
 		/* Assert reset by pulling the active-high enable low. */
 		reset-gpios = <&radio_gpio 0 GPIO_ACTIVE_LOW>;
+		/* Stock rockchip_wifi_power waits 100 ms after each GPIO3 change. */
+		post-power-on-delay-ms = <100>;
+		power-off-delay-us = <100000>;
 		status = "disabled";
 	};
 };
