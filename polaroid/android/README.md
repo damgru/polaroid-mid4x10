@@ -1064,6 +1064,20 @@ the old window dump. The stricter --window mode remains unchanged. The
 desktop snapshot lacked the finished broadcast and the Launcher3 launch
 time event. It does not certify the full cold-start sequence.
 
+In another boot Android resumed Launcher3 **during** the lock screen
+animation. The same task received wm_resume_activity, resumed and gained
+top state 18.7 s before SystemUI reported LOCKSCREEN to GONE. It retained
+top state until the user 0 broadcast finished. The subsequent window
+capture showed a focused Launcher3 and a drawn status bar. All nine
+snapshot checksums matched. That guest also passed DHCP and echo. Use
+the following diagnostic only with a window capture taken after the
+broadcast. It requires this event order and cannot supply the missing
+cold launch time.
+
+```sh
+python3 -B polaroid/check_launch.py "$console" "$older_logcat" "$logcat" --retained-window "$window"
+```
+
 After that snapshot, the 1 GiB guest with 512 MiB zRAM started the
 WebView probe before broadcast delivery finished. The low memory killer
 reported a breached minimum watermark even after a kill and terminated

@@ -112,6 +112,24 @@ class LaunchTests(unittest.TestCase):
             with self.assertRaises(ValueError):
                 check_launch(CONSOLE, log, b"680", bad, resumed_window=True)
 
+    def test_retained_through_broadcast(self):
+        rows = LOG.splitlines(keepends=True)
+        stop = STAMP + b"1000 680 688 I wm_stop_activity: [0,143,com.android.launcher3/.uioverrides.QuickstepLauncher]\n"
+        resume = stop.replace(b"wm_stop", b"wm_resume").replace(b"143,", b"143,3,")
+        gone = (STAMP + b"10030 701 701 I KeyguardTransitionRepository: FINISHED transition: "
+                b"TransitionStep(from=LOCKSCREEN, to=GONE, value=1.0, transitionState=FINISHED, ownerName=test)\n")
+        log = b"".join(rows[:-5]) + stop + rows[-2] + resume + b"".join(rows[-5:-3]) + gone + rows[-1]
+        window = WINDOWS.replace(b"  mSleeping", b"    isKeyguardShowing=false\n  mSleeping")
+        check_launch(CONSOLE, log, b"680", window, retained=True)
+        for bad in (log.replace(resume, b""), log.replace(resume, resume.replace(b",3,", b",4,")),
+                    log.replace(gone, b""), log.replace(rows[-1], b""), log + stop,
+                    log.replace(gone + rows[-1], rows[-1] + gone),
+                    log.replace(rows[-4] + gone, gone + rows[-4])):
+            with self.assertRaises(ValueError):
+                check_launch(CONSOLE, bad, b"680", window, retained=True)
+        with self.assertRaises(ValueError):
+            check_launch(CONSOLE, log, b"680", window)
+
     def test_complete(self):
         check_launch(CONSOLE, LOG, b"680", WINDOWS)
 

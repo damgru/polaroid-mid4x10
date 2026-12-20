@@ -1,0 +1,19 @@
+{
+  "tadu": 2,
+  "id": "t-24e50c23-99ce-4d4e-80ff-79909537af56",
+  "title": "Verify Launcher3 retained focus across boot completion when Android resumes before lock animation finishes",
+  "state": "done",
+  "category": "general",
+  "type": "task",
+  "priority": "high",
+  "created": "2026-12-20",
+  "started": "2026-12-20",
+  "assignees": [
+    "agent:codex"
+  ],
+  "closed": "2026-12-20",
+  "result": "Verify Launcher3 retained focus across boot completion when Android resumes before lock animation finishes",
+  "evidence": [
+    "12 launch tests passed. Integrated ARM guest passed retained-window including resume, top state, lockscreen exit and completed broadcast, 9/9 snapshot hashes. Cold launch timing still absent."
+  ]
+}
