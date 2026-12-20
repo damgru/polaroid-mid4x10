@@ -2284,6 +2284,8 @@ both genfs contexts and ueventd rules. Rebuild the policy and matching
 digests. Verify that only the expected path changes in the decoded policy
 and that no permissions were added. The module check alone does not
 verify the HAL, SensorManager callbacks or screen rotation.
+Build and run the [SensorManager probe](../ram/sensor_manager_probe/README.md)
+to check delivery through the framework and completion of flush().
 
 The provisional transform is (-Y, -X, -Z) from the vendor DTB's layout 6
 and the [Rockchip 3.10 layout table](https://github.com/rockchip-linux/kernel/blob/release-3.10/drivers/input/sensors/sensor-dev.c).

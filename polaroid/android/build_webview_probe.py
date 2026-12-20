@@ -13,11 +13,15 @@ SOURCE = Path(__file__).resolve().parents[1] / "ram/webview_probe"
 APK = "MidWebProbe.apk"
 
 
-def host_tests(jdk):
+def java_tests(jdk, source, package, helper):
     with tempfile.TemporaryDirectory() as temp:
-        subprocess.run([jdk / "javac", "-d", temp, SOURCE / "Tiles.java",
-                        SOURCE / "TilesTest.java"], check=True)
-        subprocess.run([jdk / "java", "-ea", "-cp", temp, "org.mid4x10.webprobe.TilesTest"], check=True)
+        subprocess.run([jdk / "javac", "-d", temp, source / f"{helper}.java",
+                        source / f"{helper}Test.java"], check=True)
+        subprocess.run([jdk / "java", "-ea", "-cp", temp, f"{package}.{helper}Test"], check=True)
+
+
+def host_tests(jdk):
+    java_tests(jdk, SOURCE, "org.mid4x10.webprobe", "Tiles")
 
 
 def build(aosp, product, out):

@@ -14,19 +14,30 @@ EXPECTED = [b"START", b"DECODER c2.android.avc.decoder",
             b"PASS AVC_YUV420_EOS"]
 
 
-def passed(log, *, basic_input=False):
+def activity_start(log, package):
     starts = list(re.finditer(STAMP + rb"1000 +\d+ +\d+ I am_proc_start *: "
-                              rb"\[0,([1-9]\d*),(1\d{4})," + PACKAGE + rb",([^\r\n]*)", log, re.M))
+                              rb"\[0,([1-9]\d*),(1\d{4})," + package + rb",([^\r\n]*)", log, re.M))
     if len(starts) != 1:
-        return False
+        return None
     pid, uid, component = starts[0].groups()
-    if not re.fullmatch(rb"(?:next-)?(?:top-)?activity,\{" + PACKAGE + rb"/(?:" + PACKAGE + rb")?\.Probe\}\]", component):
+    if not re.fullmatch(rb"(?:next-)?(?:top-)?activity,\{" + package + rb"/(?:" + package + rb")?\.Probe\}\]", component):
+        return None
+    if re.search(rb"am_(?:crash|anr) *: \[(?:" + pid + rb",0|0," + pid + rb"),"
+                 + package + rb",", log[starts[0].end():]):
+        return None
+    return pid, uid, starts[0].end()
+
+
+def passed(log, *, basic_input=False):
+    activity = activity_start(log, PACKAGE)
+    if not activity:
         return False
+    pid, uid, start = activity
     # START comes from Activity.onCreate. All other events must be emitted by
     # one background thread in that process, including any failure marker.
     markers = list(re.finditer(STAMP + rb"(\S+) +(\d+) +(\d+) (\w) MidCodecProbe *: ([^\r\n]*)",
                                log, re.M))
-    if [m[5] for m in markers] != EXPECTED or markers[0].start() <= starts[0].end():
+    if [m[5] for m in markers] != EXPECTED or markers[0].start() <= start:
         return False
     if basic_input:
         pools = re.findall(
@@ -41,8 +52,7 @@ def passed(log, *, basic_input=False):
     for i, marker in enumerate(markers):
         if marker.groups()[:4] != (uid, pid, worker if i else pid, b"I"):
             return False
-    return not re.search(rb"am_(?:crash|anr) *: \[(?:" + pid + rb",0|0," + pid + rb"),"
-                         + PACKAGE + rb",", log[starts[0].end():])
+    return True
 
 
 if __name__ == "__main__":
