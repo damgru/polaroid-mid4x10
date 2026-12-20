@@ -3665,6 +3665,46 @@ No firmware was loaded and no call reached a secure monitor. Verify
 authenticated firmware support, isolated memory, the monitor interface
 and a supported trusted application before enabling a board driver.
 
+#### Diskless Cortex-A7 client session with OP-TEE
+
+This isolated test uses real ARM32 firmware on **QEMU virt only**.
+Use dedicated checkouts of [OP-TEE OS 4.9.0](https://github.com/OP-TEE/optee_os/tree/c2b0684fcd89929976a8726e6e3af922b48dd2c7)
+and [Trusted Firmware-A v2.14](https://github.com/TrustedFirmware-A/trusted-firmware-a/tree/1d5aa939bc8d3d892e2ed9945fa50e36a1a924cc).
+The QEMU platform defaults to Cortex-A15. Select TF-A's Cortex-A7
+CPU library for this experiment. Use the arm-linux-gnueabihf GNU
+toolchain, dtc, Python with pyelftools, cryptography and pycryptodome,
+OpenSSL development headers, QEMU system ARM and a new private output
+directory outside the source trees. Keep all generated firmware local.
+
+```sh
+polaroid/ram/build-virt-tee.sh "$OPTEE_OS" "$TF_A" "$VIRT_OUT"
+# Start with the --android-btf board build and its patched Linux source.
+mkdir "$TEE_OUT"
+cp "$BOARD_OUT/.config" "$TEE_OUT/.config"
+"$BOARD_SRC/scripts/config" --file "$TEE_OUT/.config" -e TEE -e OPTEE
+make -C "$BOARD_SRC" O="$TEE_OUT" ARCH=arm LLVM=1 olddefconfig
+make -C "$BOARD_SRC" O="$TEE_OUT" ARCH=arm LLVM=1 -j4 zImage
+export TEE_AOSP="$AOSP" TEE_KERNEL="$BOARD_OUT" TEE_PRODUCT="$PRODUCT"
+export TEE_VIRT_BIOS="$VIRT_OUT/virt.bin" TEE_VIRT_KERNEL="$TEE_OUT/arch/arm/boot/zImage"
+export TEE_CONTROL_KERNEL="$BOARD_OUT/arch/arm/boot/zImage"
+python3 -B -m unittest discover -s polaroid -p test_tee_version.py -v
+```
+
+With a single emulated Cortex-A7 and 1 GiB RAM, TF-A started OP-TEE.
+The normal-world entry copied the firmware DT and entered Linux.
+The Android 17 bootstrap linker and libc ran a client after the early
+mounts. It discovered tee0 in sysfs, verified the GP, TZ and registered
+memory capabilities via TEE_IOC_VERSION and opened and closed a public
+session to the built-in device enumeration PTA. The same firmware
+with the ordinary kernel reached early mounts but failed the client
+test without an OP-TEE driver revision. The host stops observation
+at the kernel restart message. This does not test reset behavior.
+
+This development firmware warns about insecure configuration. It uses
+QEMU-specific secure memory, a simulated boot chain and no user keys.
+It does not implement KeyMint, validate isolated storage or establish
+an RK3126 secure boot path. Never flash this firmware.
+
 The physical product has no confirmed secure-world KeyMint implementation.
 In a disposable copy with the board fstab and manifest, init mounted the
 external data volume read-write. Keystore2 still aborted during post-fs-data.

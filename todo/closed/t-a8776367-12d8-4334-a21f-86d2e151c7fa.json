@@ -1,0 +1,19 @@
+{
+  "tadu": 2,
+  "id": "t-a8776367-12d8-4334-a21f-86d2e151c7fa",
+  "title": "Exercise Linux OP-TEE ARM32 driver with secure QEMU Cortex-A7 and real OP-TEE OS",
+  "state": "done",
+  "category": "general",
+  "type": "task",
+  "priority": "high",
+  "created": "2026-12-20",
+  "started": "2026-12-20",
+  "assignees": [
+    "agent:codex"
+  ],
+  "closed": "2026-12-20",
+  "result": "Exercise Linux OP-TEE ARM32 driver with secure QEMU Cortex-A7 and real OP-TEE OS",
+  "evidence": [
+    "Built OP-TEE 4.9 and TF-A 2.14 for diskless QEMU virt Cortex-A7. Android 17 ARM32 Bionic version query and public device.pta session passed. Control kernel lacked the driver and the client failed as expected. No board firmware or KeyMint TA tested."
+  ]
+}

@@ -1,0 +1,49 @@
+// QEMU only. Discover the normal client device via sysfs, never the supplicant.
+#include <fcntl.h>
+#include <linux/tee.h>
+#include <stdint.h>
+#include <stdio.h>
+#include <sys/ioctl.h>
+#include <sys/stat.h>
+#include <sys/sysmacros.h>
+#include <unistd.h>
+
+void _start(void)
+{
+    char buf[32];
+    unsigned major_id, minor_id;
+    int sys = open("/sys/class/tee/tee0/dev", O_RDONLY);
+    ssize_t n = read(sys, buf, sizeof(buf) - 1);
+    if (sys < 0 || close(sys) || n <= 0)
+        _exit(1);
+    buf[n] = 0;
+    if (sscanf(buf, "%u:%u", &major_id, &minor_id) != 2 || !major_id || minor_id ||
+        mknod("/dev/tee0", S_IFCHR | 0600, makedev(major_id, minor_id)))
+        _exit(2);
+    int fd = open("/dev/tee0", O_RDWR);
+    struct tee_ioctl_version_data info = {0};
+    if (fd < 0 || ioctl(fd, TEE_IOC_VERSION, &info))
+        _exit(3);
+    unsigned required = TEE_GEN_CAP_GP | TEE_GEN_CAP_REG_MEM;
+    if (info.impl_id != TEE_IMPL_ID_OPTEE || !(info.impl_caps & TEE_OPTEE_CAP_TZ) ||
+        (info.gen_caps & required) != required || (info.gen_caps & TEE_GEN_CAP_PRIVILEGED))
+        _exit(4);
+    // OP-TEE 4.9 lib/libutee/include/pta_device.h, public device enumeration PTA.
+    struct tee_ioctl_open_session_arg open_arg = {
+        .uuid = {0x70, 0x11, 0xa6, 0x88, 0xdd, 0xde, 0x40, 0x53,
+                 0xa5, 0xa9, 0x7b, 0x3c, 0x4d, 0xdf, 0x13, 0xb8},
+        .clnt_login = TEE_IOCTL_LOGIN_PUBLIC,
+        .ret = UINT32_MAX,
+    };
+    struct tee_ioctl_buf_data buf_arg = {
+        .buf_ptr = (uintptr_t)&open_arg,
+        .buf_len = sizeof(open_arg),
+    };
+    if (ioctl(fd, TEE_IOC_OPEN_SESSION, &buf_arg) || open_arg.ret)
+        _exit(5);
+    struct tee_ioctl_close_session_arg end = {.session = open_arg.session};
+    if (ioctl(fd, TEE_IOC_CLOSE_SESSION, &end) || close(fd))
+        _exit(6);
+    static const char ok[] = "Bionic ARM32: OP-TEE client GP TZ REG_MEM and device.pta session verified\n";
+    _exit(write(1, ok, sizeof(ok) - 1) == sizeof(ok) - 1 ? 0 : 7);
+}

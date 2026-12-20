@@ -1,0 +1,91 @@
+#!/usr/bin/env python3
+"""Exercise the OP-TEE driver and Android 17 client ABI on diskless ARM virt."""
+import argparse
+from pathlib import Path
+import subprocess
+import time
+import tempfile
+
+from bionic_smoke import bootstrap_files
+from build import build
+
+
+def initrd(aosp, product, tmp):
+    bootstrap_files(product, tmp)
+    libc = aosp / "bionic/libc"
+    clang = aosp / "prebuilts/clang/host/linux-x86/clang-r584948/bin/clang"
+    subprocess.run([clang, "--target=armv7a-linux-androideabi37", "-mcpu=cortex-a7",
+                    "-mthumb", "-fPIE", "-pie", "-nostdlib", "-nostdlibinc", "-fuse-ld=lld",
+                    "-Wl,--dynamic-linker=/system/bin/linker", "-Oz", "-isystem", libc / "include",
+                    "-isystem", libc / "kernel/uapi/asm-arm", "-isystem", libc / "kernel/uapi",
+                    "-isystem", libc / "kernel/android/uapi", Path(__file__).with_name("tee_probe.c"),
+                    tmp / "libc.so", "-o", tmp / "probe"], check=True)
+    extra = [(d, 0o40755, b"") for d in ("system", "system/bin", "system/lib", "linkerconfig")]
+    extra.append(("linkerconfig/ld.config.txt", 0o100644,
+                  b"dir.probe = /system/bin\n[probe]\nnamespace.default.isolated = true\n"
+                  b"namespace.default.search.paths = /system/lib\n"))
+    for name in ("bin/probe", "bin/linker", "lib/libc.so", "lib/libdl.so"):
+        extra.append(("system/" + name, 0o100755, (tmp / Path(name).name).read_bytes()))
+    return build(thumb=True, first_stage=True, extra=extra)
+
+
+def verify(secure, normal):
+    if b"Primary CPU switching to normal world boot" not in secure or b"Panic" in secure:
+        raise ValueError("OP-TEE did not complete secure initialization")
+    if (b"optee: revision" not in normal and b"early mounts ready" in normal and
+            b"Android child failed" in normal and b"reboot: Restarting system" in normal and
+            b"Kernel panic" not in normal and b"device.pta session verified" not in normal):
+        raise ValueError("no OP-TEE driver revision and Android client failed after mounts")
+    for marker in (b"optee: revision 4.9 ", b"optee: initialized driver", b"early mounts ready",
+                   b"Bionic ARM32: OP-TEE client GP TZ REG_MEM and device.pta session verified", b"Android child exited cleanly",
+                   b"requesting reboot", b"reboot: Restarting system"):
+        if marker not in normal:
+            raise ValueError(f"missing {marker!r}")
+    if b"Kernel panic" in normal or b"Android child failed" in normal:
+        raise ValueError("guest failed")
+
+
+def run(args, tmp):
+    ram = tmp / "ram.gz"
+    ram.write_bytes(initrd(args.aosp, args.product, tmp))
+    tree = tmp / "virt.dtb"
+    secure = tmp / "secure.log"
+    machine = "virt,secure=on,highmem=off"
+    cmd = ["qemu-system-arm", "-cpu", "cortex-a7", "-m", "1024", "-smp", "1",
+           "-nodefaults", "-nic", "none", "-nographic", "-no-reboot", "-serial", "stdio",
+           "-serial", "file:" + str(secure)]
+    subprocess.run([*cmd, "-M", f"{machine},dumpdtb={tree}"], check=True, timeout=10)
+    # fdtput also removes the padding so TF-A can expand this DT in place.
+    subprocess.run(["fdtput", "-ts", tree, "/chosen", "bootargs",
+                    "console=ttyAMA0 rdinit=/init loglevel=8 panic=1 clk_ignore_unused pd_ignore_unused"], check=True)
+    for key, offset in (("start", 0), ("end", ram.stat().st_size)):
+        subprocess.run(["fdtput", "-tu", tree, "/chosen", "linux,initrd-" + key,
+                        str(0x48000000 + offset)], check=True)
+    # The secure firmware can park the CPU on reboot. End observation at
+    # the kernel restart marker without relying on QEMU reset behavior.
+    console = tmp / "normal.log"
+    with console.open("wb") as stream, subprocess.Popen(
+            [*cmd, "-M", machine, "-bios", args.bios, "-dtb", tree,
+             "-device", f"loader,file={args.kernel},addr=0x44000000,force-raw=on",
+             "-device", f"loader,file={ram},addr=0x48000000,force-raw=on"],
+            stdin=subprocess.DEVNULL, stdout=stream) as vm:
+        try:
+            deadline = time.monotonic() + 45
+            while vm.poll() is None and b"reboot: Restarting system" not in console.read_bytes():
+                if time.monotonic() >= deadline:
+                    raise TimeoutError("no guest restart marker")
+                time.sleep(0.1)
+        finally:
+            if vm.poll() is None:
+                vm.kill()
+        log = console.read_bytes()
+    verify(secure.read_bytes(), log)
+    print("OP-TEE 4.9 and Bionic ARM32 device.pta session passed on QEMU Cortex-A7. No KeyMint TA tested.")
+
+
+if __name__ == "__main__":
+    parser = argparse.ArgumentParser(description=__doc__)
+    for name in ("aosp", "product", "kernel", "bios"):
+        parser.add_argument(name, type=Path)
+    with tempfile.TemporaryDirectory() as directory:
+        run(parser.parse_args(), Path(directory))

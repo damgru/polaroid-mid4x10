@@ -25,3 +25,23 @@ class TeeVersionTest(unittest.TestCase):
                             "-isystem", kernel / "arch/arm/include/generated/uapi",
                             "-isystem", kernel / "source/include/uapi",
                             "-isystem", kernel / "include/generated/uapi", probe], check=True)
+
+
+@unittest.skipUnless(all(os.getenv(k) for k in ("TEE_AOSP", "TEE_PRODUCT", "TEE_VIRT_BIOS",
+                                                "TEE_VIRT_KERNEL", "TEE_CONTROL_KERNEL")),
+                     "requires private ARM virt firmware and kernels with and without OP-TEE")
+class TeeSessionTest(unittest.TestCase):
+    def test_device_session_and_missing_driver(self):
+        import sys
+        script = Path(__file__).with_name("ram") / "qemu_tee.py"
+        for kernel in ("TEE_VIRT_KERNEL", "TEE_CONTROL_KERNEL"):
+            with self.subTest(kernel=kernel):
+                result = subprocess.run([sys.executable, "-B", script, os.environ["TEE_AOSP"],
+                                         os.environ["TEE_PRODUCT"], os.environ[kernel],
+                                         os.environ["TEE_VIRT_BIOS"]], capture_output=True, timeout=70)
+                if kernel == "TEE_VIRT_KERNEL":
+                    self.assertEqual(result.returncode, 0, result.stderr[-400:])
+                    self.assertIn(b"device.pta session passed", result.stdout)
+                else:
+                    self.assertNotEqual(result.returncode, 0)
+                    self.assertIn(b"no OP-TEE driver revision and Android client failed after mounts", result.stderr)
