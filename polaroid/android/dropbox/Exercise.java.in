@@ -1,0 +1,57 @@
+// Host doubles count unavailable wrapper requests without recursively reporting them.
+class Exercise {
+    static boolean published, mSystemReady, throwsOnCheck;
+    static int checks, requests, delivered;
+    static final Context mContext = new Context();
+
+    static class DropBoxManager {}
+    static class Context {
+        static final String DROPBOX_SERVICE = "dropbox";
+        DropBoxManager getSystemService(Class<DropBoxManager> type) {
+            requests++;
+            return published ? new DropBoxManager() : null;
+        }
+    }
+
+    static class ServiceManager {
+        static Object checkService(String name) {
+            assert Context.DROPBOX_SERVICE.equals(name);
+            checks++;
+            if (throwsOnCheck) throw new IllegalStateException();
+            return published ? new Object() : null;
+        }
+    }
+
+    static void before(String eventType) {
+@BEFORE@
+        delivered++;
+    }
+
+    static void after(String eventType) {
+@AFTER@
+        delivered++;
+    }
+
+    public static void main(String[] args) {
+        before("wtf");
+        assert requests == 1 && delivered == 0;
+        after("wtf");
+        assert requests == 1 && checks == 1;
+        after("crash");
+        assert requests == 2 && checks == 1;
+        throwsOnCheck = true;
+        after("wtf");
+        assert requests == 2 && checks == 2 && delivered == 0;
+        throwsOnCheck = false;
+        published = true;
+        after("wtf");
+        assert requests == 3 && checks == 3 && delivered == 1;
+        mSystemReady = true;
+        after("wtf");
+        assert requests == 4 && checks == 3 && delivered == 2;
+        published = false;
+        after("wtf");
+        assert requests == 5 && checks == 3 && delivered == 2;
+        System.out.println("PASS early DropBox lookup, exception, publication, crash and ready paths");
+    }
+}

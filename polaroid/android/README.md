@@ -1360,6 +1360,35 @@ available while implementing a stateless Codec2 path. These tests do
 not establish MediaCodec service operation, real-time performance,
 multi-frame playback, hardware acceleration or YouTube compatibility.
 
+### Early DropBox reports in the disposable VM
+
+Before publication of the Android DropBox diagnostic service, a missing
+CPU frequency policy caused CpuMonitorService to report a WTF. During
+the attempt to record it, SystemServiceRegistry reported another WTF
+because the DropBox binder did not yet exist. There were 366 such reports
+on the ARM VM and 422 with the tablet kernel in QEMU. Both runs advanced
+past DropBox startup and display initialization. This is a startup cost.
+The data does not show a permanent block or explain physical CPU scaling.
+
+An optional experiment for a private VM source copy checks for the binder
+before asking for the service wrapper, only for early WTF reports. It
+keeps the original event and statistics logging. Run the host control
+from the repository root. It applies the patch to a temporary copy,
+compiles both lookup paths with Java test doubles and tests unavailable,
+published, exception and system-ready cases.
+
+```sh
+python3 -B polaroid/android/dropbox/check_dropbox.py "$AOSP"
+git -C "$VM_SOURCE/frameworks/base" apply --check "$PWD/polaroid/android/dropbox/early-dropbox.patch"
+```
+
+For a separate experiment, apply the same patch without `--check` to
+the disposable source copy and rebuild services and the VM image
+together. Compare startup logs from the same kernel profile with and
+without the change. Verify that the initial CPU warning is still visible
+and no repeated missing DropBox reports occur before service publication.
+The patch is not applied by default. Guest verification is pending.
+
 ### Framework AVC decoder on Android 17
 
 In two ARM VM starts, mediaswcodec found the AIDL

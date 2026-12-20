@@ -1,0 +1,15 @@
+--- a/services/core/java/com/android/server/am/ActivityManagerService.java
++++ b/services/core/java/com/android/server/am/ActivityManagerService.java
+@@ -10547,6 +10547,12 @@
+         // Bail early if not published yet
+         final DropBoxManager dbox;
+         try {
++            // A missing DropBox wrapper reports another WTF through SystemServiceRegistry.
++            // Keep the original WTF and retry DropBox on the next report after publication.
++            if (!mSystemReady && "wtf".equals(eventType)
++                    && ServiceManager.checkService(Context.DROPBOX_SERVICE) == null) {
++                return;
++            }
+             dbox = mContext.getSystemService(DropBoxManager.class);
+         } catch (Exception e) {
+             return;
