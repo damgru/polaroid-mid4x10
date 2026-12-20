@@ -1,0 +1,17 @@
+{
+  "tadu": 2,
+  "id": "t-2eb16d9d-ebec-4500-8d49-6359925f3df5",
+  "title": "Trace Android SD storage session timing from service binding to FUSE startup",
+  "state": "in_progress",
+  "category": "general",
+  "type": "task",
+  "priority": "high",
+  "created": "2026-12-20",
+  "started": "2026-12-20",
+  "assignees": [
+    "agent:codex"
+  ],
+  "notes": [
+    "Added opt-in monotonic SD desktop trace with relative-time parser and controls for retries, ordering and other users. 232 tests passed. Dual guest running, live timing validation pending."
+  ]
+}

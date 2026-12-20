@@ -2068,6 +2068,22 @@ Extend the BatteryService command above with either or both flags.
   callback and rejects observed ANRs or storage session failures. This
   does not verify reads or writes to shared storage.
 
+For timing diagnostics add `--qemu-storage-trace` to the SD desktop
+command. It requests a second filtered logcat stream on the disposable
+serial console. To inspect a private capture while the guest is running,
+use `python3 -B polaroid/storage_trace.py /private/normal.log`. The output
+contains only event names and elapsed milliseconds since the first
+recorded user 0 session request. Keep the raw console outside Git.
+
+A successful bind request does not establish a connection. Compare
+`bound` with `connected`, then compare the latter with the provider's
+`start` and the FUSE thread's `fuse`. The last marker precedes native
+startup and cannot prove that mounting finished. Each retry has its own
+request time. StorageUserConnection uses a 20-second startSession wait
+and a 10-second notification wait. Time spent before entering the wait
+and after it expires may appear in these intervals. Missing or reordered
+events cannot establish a cause. The normal storage checks still apply.
+
 In the dual Cortex-A7 SD guest with the RK3126 RAM layout, virtual OP-TEE,
 VQ0 ROM 1, simulated battery and USB, we combined the desktop, compact
 heap, single queue, low-rate animation and MediaProvider speed options.

@@ -44,7 +44,7 @@ DESKTOP = (WAKE + b"; ready=$?; echo MID4X10-wake-result=$ready; " + START_INFO 
 def boot(tmp, bios, kernel, ram, bootargs, *, card=None, timeout=45, rng=False, stop=None,
          framework=False, dual=False, desktop=False, touch=None, split_monitor=False, relocated_tree=None,
          trace_rng=False, trace_dropbox=False, audio_wake=False, health=False, low_rate=False, usb=False,
-         single_queue=False):
+         single_queue=False, storage_trace=False):
     if single_queue and not (health and desktop):
         raise ValueError("broadcast queue check needs the SD desktop")
     if usb and not health:
@@ -106,6 +106,17 @@ def boot(tmp, bios, kernel, ram, bootargs, *, card=None, timeout=45, rng=False, 
                                     b"wm_on_top_resumed_gained_called:I wm_activity_launch_time:I "
                                     b"TimeCheck:E AudioFlinger:E PowerManagerService:I KeyguardTransitionRepository:I DEBUG:F ")
                     vm.stdin.write(command + (b"'*:S' &\n" if desktop or health else b"'*:S'\n"))
+                    if storage_trace:
+                        # Keep the existing brief event stream intact. The SD VM
+                        # has no guest files or host shares for diagnostic output.
+                        vm.stdin.write(b"logcat -b system -b main -v threadtime -v monotonic "
+                                       b"-e 'session with id: emulated;0|ExternalStorageService|"
+                                       b"session for id: emulated;0|thread for emulated;0|"
+                                       b"Failed to mount volume|Failed to notify volume state changed|"
+                                       b"emulated;0.*(MOUNTED|CHECKING)' "
+                                       b"StorageUserConnection:I StorageSessionController:I "
+                                       b"ExternalStorageServiceImpl:I FuseDaemonThread:I "
+                                       b"StorageManagerService:I '*:S' &\n")
                     if touch:
                         vm.stdin.write(touch.trace)
                     if audio_wake:

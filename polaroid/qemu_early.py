@@ -825,7 +825,8 @@ def early(build, *, memory=False, full_stock=None, irq=False, timer=False, pid1=
           qemu_h5_client=None, qemu_monitor_graphics=None, qemu_monitor_framework=False,
           qemu_sd_guard=False, qemu_monitor_health=None, qemu_low_rate=False, qemu_monitor_usb=False,
           qemu_monitor_desktop=False, qemu_compact_heap=False, qemu_single_queue=False, qemu_media_speed=False,
-          boot_cpu_only=False):
+          boot_cpu_only=False, qemu_storage_trace=False):
+    require(not qemu_storage_trace or qemu_monitor_desktop, "storage trace requires --qemu-monitor-desktop")
     require(not boot_cpu_only or ((pid1 or product is not None) and not qemu_monitor and not qemu_dual),
             "boot CPU isolation needs PID 1 without the virtual monitor or dual mode")
     require(not qemu_media_speed or qemu_monitor_desktop, "media speed requires --qemu-monitor-desktop")
@@ -1093,8 +1094,11 @@ def early(build, *, memory=False, full_stock=None, irq=False, timer=False, pid1=
                                            framework=qemu_monitor_framework, health=bool(qemu_monitor_health),
                                            low_rate=qemu_low_rate, usb=qemu_monitor_usb,
                                            desktop=qemu_monitor_desktop, single_queue=qemu_single_queue,
-                                           dual=qemu_dual)
+                                           dual=qemu_dual, storage_trace=qemu_storage_trace)
                 check_sd_medium(actual, normal)
+                if qemu_storage_trace:
+                    from storage_trace import report
+                    report(normal)
                 if qemu_media_speed:
                     from check_preopt import audit
                     audit(normal.decode(errors="replace").splitlines(), True, brief=True, media_speed=True)
@@ -1200,6 +1204,8 @@ if __name__ == "__main__":
     parser.add_argument("--qemu-low-rate", action="store_true", help="stage the quiet boot animation in QEMU")
     parser.add_argument("--qemu-monitor-health", type=Path, metavar="POWER_TEST_KO",
                         help="read a simulated AXP192 through Android BatteryService with VM runtime and preopt")
+    parser.add_argument("--qemu-storage-trace", action="store_true",
+                        help="trace storage session timing on the disposable SD desktop")
     parser.add_argument("--qemu-media-speed", action="store_true",
                         help="compile MediaProvider for Cortex-A7 in the temporary SD desktop image")
     parser.add_argument("--qemu-single-queue", action="store_true",
@@ -1241,7 +1247,7 @@ if __name__ == "__main__":
               qemu_monitor_health=args.qemu_monitor_health, qemu_low_rate=args.qemu_low_rate,
               qemu_monitor_usb=args.qemu_monitor_usb, qemu_monitor_desktop=args.qemu_monitor_desktop,
               qemu_compact_heap=args.qemu_compact_heap, qemu_single_queue=args.qemu_single_queue,
-              qemu_media_speed=args.qemu_media_speed)
+              qemu_media_speed=args.qemu_media_speed, qemu_storage_trace=args.qemu_storage_trace)
     except TabletBlocked as error:
         raise SystemExit(str(error)) from None
     stage = "time_init" if args.irq else "IRQ initialization"
