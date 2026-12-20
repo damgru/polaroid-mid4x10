@@ -25,6 +25,11 @@ class UsbTest(unittest.TestCase):
         self.assertIn("genfscon sysfs /devices/platform/10180000.usb/udc/10180000.usb/state "
                       "u:object_r:sysfs_udc:s0", contexts)
 
+        virtual = (BOARD / "sepolicy/vm/genfs_contexts").read_text().splitlines()
+        self.assertIn("genfscon sysfs /devices/platform/dummy_udc.0/udc/dummy_udc.0/state "
+                      "u:object_r:sysfs_udc:s0", virtual)
+        self.assertFalse(any("dummy_udc" in line for line in contexts))
+
     def test_functionfs(self):
         self.assertIn("mid4x10-usb.rc:$(TARGET_COPY_OUT_SYSTEM)/etc/init/mid4x10-usb.rc",
                       (BOARD / "polaroid_mid4x10.mk").read_text())

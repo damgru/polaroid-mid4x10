@@ -2846,6 +2846,34 @@ or emulator detection. UsbService separately checks the legacy
 /sys/class/android_usb before creating UsbDeviceManager. The UDC
 overlay alone cannot enable either startup path.
 
+### Start UsbService on a device-only UDC
+
+For the Android 17 r1 framework, run the host test before applying
+the patch. It uses three unmodified AOSP source files, a temporary
+directory and JDK 21. The test compiles both startup conditions
+with simulated feature flags, controller names and sysfs visibility.
+
+```sh
+python3 -B polaroid/android/usb/check_gate.py "$AOSP"
+patch="$PWD/polaroid/android/usb/udc-service.patch"
+git -C "$AOSP/frameworks/base" apply --check "$patch" &&
+    git -C "$AOSP/frameworks/base" apply "$patch"
+```
+
+Restage the board overlay and SELinux files, then rebuild the system
+image including services.jar and its preoptimized dependents. Existing
+USB host, accessory, emulator and android_usb paths keep their old
+conditions. The new path requires the UDC monitor settings below,
+a controller name from init and a readable state file at service
+startup. It does not wait for a late controller. The guest-only label
+covers dummy_udc.0 and is excluded from the tablet product.
+
+All 4096 host combinations passed. Verify the service in an enforcing
+boot using a private dumpsys usb capture. Require a zero return code,
+empty stderr, a populated device handler and agreement with the UDC.
+Check cable changes separately. A startup decision does not prove a
+state notification, successful authorization or data transfer.
+
 ### USB cable state on mainline DWC2
 
 Android 17 UsbDeviceManager defaults to observing the legacy android_usb

@@ -1,0 +1,75 @@
+diff --git a/services/java/com/android/server/SystemServer.java b/services/java/com/android/server/SystemServer.java
+--- a/services/java/com/android/server/SystemServer.java
++++ b/services/java/com/android/server/SystemServer.java
+@@ -2541,7 +2541,8 @@
+             if (mPackageManager.hasSystemFeature(PackageManager.FEATURE_USB_HOST)
+                     || mPackageManager.hasSystemFeature(
+                     PackageManager.FEATURE_USB_ACCESSORY)
+-                    || Build.IS_EMULATOR) {
++                    || Build.IS_EMULATOR
++                    || UsbService.hasUdcDevice(context)) {
+                 // Manage USB host and device support
+                 t.traceBegin("StartUsbService");
+                 mSystemServiceManager.startService(UsbService.Lifecycle.class);
+diff --git a/services/usb/java/com/android/server/usb/UsbService.java b/services/usb/java/com/android/server/usb/UsbService.java
+--- a/services/usb/java/com/android/server/usb/UsbService.java
++++ b/services/usb/java/com/android/server/usb/UsbService.java
+@@ -218,6 +218,11 @@
+         return mAuthManager;
+     }
+
++    /** Whether a device-only product has a usable UDC state monitor at boot. */
++    public static boolean hasUdcDevice(Context context) {
++        return UsbDeviceManager.hasUdcDevice(context);
++    }
++
+     public UsbService(Context context) {
+         mContext = context;
+         mDevicePolicyManagerInternal = LocalServices.getService(DevicePolicyManagerInternal.class);
+@@ -238,7 +243,7 @@
+             mAuthManager = new UsbAuthManager(context, mUserManager, mHostManager);
+             mHostManager.setAuthManager(mAuthManager);
+         }
+-        if (new File("/sys/class/android_usb").exists()) {
++        if (new File("/sys/class/android_usb").exists() || hasUdcDevice(context)) {
+             mDeviceManager = new UsbDeviceManager(context, mAlsaManager, mSettingsManager,
+                     mPermissionManager);
+         }
+diff --git a/services/usb/java/com/android/server/usb/UsbDeviceManager.java b/services/usb/java/com/android/server/usb/UsbDeviceManager.java
+--- a/services/usb/java/com/android/server/usb/UsbDeviceManager.java
++++ b/services/usb/java/com/android/server/usb/UsbDeviceManager.java
+@@ -394,6 +394,22 @@
+         onKeyguardStateChanged(false);
+     }
+
++    private static boolean isUdcStateUpdateEnabled(Context context) {
++        return android.hardware.usb.flags.Flags.enableUdcSysfsUsbStateUpdate()
++                && context.getResources().getBoolean(R.bool.config_enableUdcSysfsUsbStateUpdate)
++                && SELinux.getGenfsLabelsVersion() > MIN_SELINUX_GENFS_LABELS_VERSION;
++    }
++
++    static boolean hasUdcDevice(Context context) {
++        if (!isUdcStateUpdateEnabled(context)) {
++            return false;
++        }
++        // init publishes a controller name after discovery. Never wait here in SystemServer.
++        String name = SystemProperties.get(USB_CONTROLLER_NAME_PROPERTY);
++        return !name.isEmpty() && !name.startsWith(".") && name.indexOf('/') < 0
++                && new File("/sys/class/udc/" + name + "/state").canRead();
++    }
++
+     public UsbDeviceManager(Context context, UsbAlsaManager alsaManager,
+             UsbSettingsManager settingsManager, UsbPermissionManager permissionManager) {
+         mContext = context;
+@@ -593,10 +609,7 @@
+         mUEventObserver = new UsbUEventObserver();
+         mUEventObserver.startObserving(ACCESSORY_START_MATCH);
+
+-        mEnableUdcSysfsUsbStateUpdate =
+-                android.hardware.usb.flags.Flags.enableUdcSysfsUsbStateUpdate()
+-                && context.getResources().getBoolean(R.bool.config_enableUdcSysfsUsbStateUpdate)
+-                && SELinux.getGenfsLabelsVersion() > MIN_SELINUX_GENFS_LABELS_VERSION;
++        mEnableUdcSysfsUsbStateUpdate = isUdcStateUpdateEnabled(context);
+
+         Slog.d(TAG, "Enable UDC Sysfs USB State Update: " + mEnableUdcSysfsUsbStateUpdate);
+         if (mEnableUdcSysfsUsbStateUpdate) {

@@ -2,3 +2,5 @@
 genfscon sysfs /devices/platform/9010000.pl031/wakeup u:object_r:sysfs_wakeup:s0
 genfscon sysfs /devices/platform/9010000.pl031/rtc/rtc0/alarmtimer.0.auto/wakeup u:object_r:sysfs_wakeup:s0
 genfscon sysfs /firmware/devicetree/base/model u:object_r:vendor_mid4x10_vm_model:s0
+# The virtual UDC lives under platform, behind the /sys/class/udc symlink.
+genfscon sysfs /devices/platform/dummy_udc.0/udc/dummy_udc.0/state u:object_r:sysfs_udc:s0

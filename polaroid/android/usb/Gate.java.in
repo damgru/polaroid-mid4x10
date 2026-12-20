@@ -1,0 +1,83 @@
+// Host-only harness. The actual gate expressions come from the patch applied to a temporary copy.
+class Gate {
+    static boolean host, accessory, emulator, legacy, feature, resource, readable;
+    static int version, probes;
+    static String controller;
+    static class Context {
+        Context getResources() { return this; }
+        boolean getBoolean(int id) { assert id == 1; return resource; }
+    }
+    static class R {
+        static class bool { static final int config_enableUdcSysfsUsbStateUpdate = 1; }
+    }
+    static class android { static class hardware { static class usb { static class flags {
+        static class Flags { static boolean enableUdcSysfsUsbStateUpdate() { return feature; } }
+    }}}}
+    static class SELinux { static int getGenfsLabelsVersion() { return version; } }
+    static class SystemProperties {
+        static String get(String key) { assert key.equals("sys.usb.controller"); return controller; }
+    }
+    static class File {
+        final String path;
+        File(String p) { path = p; }
+        boolean exists() { assert path.equals("/sys/class/android_usb"); return legacy; }
+        boolean canRead() {
+            assert path.equals("/sys/class/udc/" + controller + "/state");
+            probes++;
+            return readable;
+        }
+    }
+    static class PackageManager {
+        static final int FEATURE_USB_ACCESSORY = 1, FEATURE_USB_HOST = 2;
+        boolean hasSystemFeature(int id) { return switch (id) {
+            case FEATURE_USB_HOST -> host;
+            case FEATURE_USB_ACCESSORY -> accessory;
+            default -> throw new AssertionError();
+        }; }
+    }
+    static class Build { static boolean IS_EMULATOR; }
+    static class UsbService {
+        @PUBLIC@
+        static boolean create(Context context) { return @SECOND@; }
+    }
+    static class UsbDeviceManager {
+        @CONSTANTS@
+        @CHECK@
+        @ENABLED@
+    }
+    static boolean start(Context context) {
+        PackageManager mPackageManager = new PackageManager();
+        return @FIRST@;
+    }
+    static boolean bit(int i, int mask) { return (i & mask) != 0; }
+    public static void main(String[] args) {
+        int count = 0;
+        Context c = new Context();
+        for (int i = 0; i < 128; i++) {
+            host = bit(i, 1);
+            accessory = bit(i, 2);
+            Build.IS_EMULATOR = emulator = bit(i, 4);
+            legacy = bit(i, 8);
+            feature = bit(i, 16);
+            resource = bit(i, 32);
+            readable = bit(i, 64);
+            for (int genfs : new int[]{0, 202404, 202504, 202604}) {
+                version = genfs;
+                for (String name : new String[]{"", ".", "..", ".hidden", "../bad", "a/b",
+                        "dummy_udc.0", "10180000.usb"}) {
+                    controller = name;
+                    probes = 0;
+                    boolean valid = name.equals("dummy_udc.0") || name.equals("10180000.usb");
+                    boolean probe = feature && resource && genfs > 202404 && valid;
+                    boolean extra = probe && readable;
+                    boolean oldStart = host || accessory || emulator;
+                    assert start(c) == (oldStart || extra);
+                    assert UsbService.create(c) == (legacy || extra);
+                    assert probes == (probe ? ((oldStart ? 0 : 1) + (legacy ? 0 : 1)) : 0);
+                    count++;
+                }
+            }
+        }
+        System.out.println("PASS " + count + " gate combinations");
+    }
+}
