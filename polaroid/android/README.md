@@ -1092,6 +1092,15 @@ return to top state. On the original failure it matched the LMKD victim
 and ActivityManager death to the original Launcher3 PID. A return to top
 state alone does not establish a visible window.
 
+Two post-broadcast boots passed this check with 1 GiB RAM. With 768 MiB
+zRAM, PixelCopy matched the page after 30 mismatches. A later 512 MiB
+run with the diagnostic APK skipped 29 unfocused checks, read eight
+uniform samples and then matched all four tiles. It never needed the
+fallback Canvas diagnostic. The same Launcher3 process resumed in both
+runs. The window snapshot in the latter run was taken **before** the
+probe. Earlier 512 MiB runs exhausted the retry budget. These trials do
+not establish a benefit from enlarging zRAM or prove browser stability.
+
 ### Launcher3 crash after taskbar teardown
 
 In a standalone WebView trial, Launcher3 removed the taskbar when the

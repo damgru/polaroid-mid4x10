@@ -1,0 +1,19 @@
+{
+  "tadu": 2,
+  "id": "t-754fa271-9e9d-490c-94dc-7046505e137b",
+  "title": "Keep Launcher3 alive while opening WebView on the 1 GiB guest and measure zRAM effects",
+  "state": "done",
+  "category": "general",
+  "type": "task",
+  "priority": "high",
+  "created": "2026-12-20",
+  "started": "2026-12-20",
+  "assignees": [
+    "agent:codex"
+  ],
+  "closed": "2026-12-20",
+  "result": "Keep Launcher3 alive while opening WebView on the 1 GiB guest and measure zRAM effects",
+  "evidence": [
+    "check_webview_memory passed after BOOT_COMPLETED at both 524284 KiB and 768 MiB nominal zRAM with matched pixels and retained Launcher3. Prior retries failed, no causal size effect established."
+  ]
+}
