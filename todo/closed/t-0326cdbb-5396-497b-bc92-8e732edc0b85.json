@@ -2,7 +2,7 @@
   "tadu": 2,
   "id": "t-0326cdbb-5396-497b-bc92-8e732edc0b85",
   "title": "Measure a lightweight ARMv7 boot animation against Zygote preload and system_server startup in the same SD profile",
-  "state": "in_progress",
+  "state": "done",
   "category": "general",
   "type": "task",
   "priority": "high",
@@ -13,5 +13,10 @@
   ],
   "notes": [
     "First low-rate run started class preload at 240697 ms but failed Zygote stability before system_server. Partial external log lacks the terminal event. Added exit reason diagnostics, verified against a separate archived SIGKILL and 110 tests. Repeat in progress."
+  ],
+  "closed": "2026-12-20",
+  "result": "Measure a lightweight ARMv7 boot animation against Zygote preload and system_server startup in the same SD profile",
+  "evidence": [
+    "Matched single-vCPU command and affinity, 18596 classes, system_run 629270 vs 327740 ms. Earlier low-rate attempt failed Zygote stability. Workload varied, option remains experimental."
   ]
 }

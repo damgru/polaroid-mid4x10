@@ -1866,6 +1866,21 @@ For a timing comparison keep the product, VM options, virtual CPU count
 and host affinity fixed. Compare Zygote preload and system_run in guest
 time and check the number of loaded classes. This option is experimental.
 
+Two successful runs used the same single-vCPU monitor command and host
+CPU affinity, changing only the animation flag. Both loaded 18,596 classes.
+
+| Guest measurement | Standard | Low rate |
+| --- | ---: | ---: |
+| Distinct nonuniform VKMS frame checksums | 19 | 3 |
+| Zygote class load (ms) | 181368 | 69515 |
+| Entire preload interval (ms) | 193828 | 81805 |
+| Time from boot to system_run (ms) | 629270 | 327740 |
+
+Concurrent workloads differed. An earlier low-rate attempt on another
+CPU pair failed the Zygote stability check during preload. The retained
+partial log does not establish its cause. Keep the option experimental.
+Neither timing predicts the tablet's boot speed.
+
 ### Radio firmware in the SD guest
 
 For a radio check, append `--qemu-radio "$RADIO_PRIVATE"` to the
