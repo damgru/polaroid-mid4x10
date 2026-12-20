@@ -795,6 +795,16 @@ jack detection and capture work before power changes. Both probe stages
 reject debug GPIO, RK3128, hardware jack detection and non-MID profiles.
 The test cannot validate real interrupt timing or analog signals.
 
+On the running stock build, a shell check of `dumpsys media.audio_policy`
+found wired headphone and headset output profiles and a wired headset
+input profile. The four input devices visible under `/sys/class/input`
+all reported zero switch capability masks. The shell saw three USB audio
+switches, no `/sys/class/switch/h2w` and no `/sys/class/extcon`. This was a
+single idle observation without an insertion event. It cannot distinguish
+a mechanical jack from a vendor-specific detection path. Compare actual
+output, speaker muting and the selected microphone with and without a plug
+before enabling automatic routing.
+
 Keep both I²S blocks, sound card and codec disabled. The SD packer checks
 all four. The QEMU module load checks symbol resolution only. Before
 hardware use, check GRF 0x140 bit 10, sample clocks at both rates, driver
