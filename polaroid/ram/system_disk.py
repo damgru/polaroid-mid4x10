@@ -50,7 +50,9 @@ def radio_firmware(directory):
 
 
 def input_modules(build, *, stream=False, touch=None, radio=None, check_radio=False, audio_loopback=False,
-                  wifi_hwsim=False, bluetooth_vhci=False, virtio_rng=False, touch_once=False):
+                  wifi_hwsim=False, bluetooth_vhci=False, virtio_rng=False, touch_once=False, sensor_pose=None):
+    if sensor_pose is not None and (not stream or type(sensor_pose) is not int or not 1 <= sensor_pose <= 6):
+        raise ValueError("Expected virtual sensor stream and pose 1..6")
     if touch_once and not touch:
         raise ValueError("Host-triggered touch requires verified firmware")
     if check_radio and not radio:
@@ -97,7 +99,7 @@ def input_modules(build, *, stream=False, touch=None, radio=None, check_radio=Fa
     if stream:
         from .input_params import ladder
         params = ladder(build / "rk3126-midb147pce51-sd.dtb")
-        add("input-test/mid4x10_input_test.ko", params + " pose=5")
+        add("input-test/mid4x10_input_test.ko", params + f" pose={sensor_pose or 5}")
     if touch:
         import extract_touch
         table = extract_touch.read_local(touch, 39072)

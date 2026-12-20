@@ -67,6 +67,24 @@ class ImageBootTest(unittest.TestCase):
             with self.assertRaises(ValueError):
                 check_sensor_source(log, modules)
 
+    def test_fixed_sensor_poses(self):
+        with tempfile.TemporaryDirectory() as directory, patch("ram.input_params.ladder", return_value="ladder=1,2,3"):
+            build = Path(directory)
+            (build / "input-test").mkdir()
+            (build / "input-test/mid4x10_input_test.ko").write_bytes(b"fixture")
+            for pose in range(1, 7):
+                modules = input_modules(build, stream=True, sensor_pose=pose)
+                log = (b"Loading module /lib/modules/mid4x10_input_test.ko with args 'ladder=1,2,3 pose=%d'\n"
+                       b"Loaded kernel module /lib/modules/mid4x10_input_test.ko\ninit: Switching root\n" % pose)
+                check_sensor_source(log, modules, pose)
+                with self.assertRaises(ValueError):
+                    check_sensor_source(log, modules, pose % 6 + 1)
+            for pose in (0, 7, True, 2.0, "2", "2 pose=1"):
+                with self.assertRaises(ValueError):
+                    input_modules(build, stream=True, sensor_pose=pose)
+            with self.assertRaises(ValueError):
+                input_modules(build, sensor_pose=2)
+
     def test_opt_in_rng(self):
         with tempfile.TemporaryDirectory() as directory:
             build = Path(directory)

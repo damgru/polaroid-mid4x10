@@ -110,11 +110,13 @@ def save_data(guest, destination, offset, size):
         copy_sparse(source, output, size)
 
 
-def check_sensor_source(log, modules):
+def check_sensor_source(log, modules, pose=5):
     options = dict((name, data) for name, _, data in modules)["lib/modules/modules.options"]
     prefix = b"options mid4x10_input_test "
     params = [line[len(prefix):] for line in options.splitlines() if line.startswith(prefix)]
-    require(len(params) == 1 and params[0].endswith(b" pose=5"), "missing fixed virtual pose")
+    require(type(pose) is int and 1 <= pose <= 6 and len(params) == 1
+            and params[0].count(b"pose=") == 1 and params[0].endswith(b" pose=%d" % pose),
+            "missing or unexpected fixed virtual pose")
     path = b"/lib/modules/mid4x10_input_test.ko"
     load = b"Loading module " + path + b" with args '"
     done = b"Loaded kernel module " + path
@@ -169,7 +171,9 @@ def main():
     parser.add_argument("--touch-source", type=Path, metavar="FIRMWARE",
                         help="QEMU only: arm one host-triggered Silead gesture using verified firmware")
     parser.add_argument("--sensor-source", action="store_true",
-                        help="load the QEMU input test module at accelerometer pose 5")
+                        help="load the QEMU input test module at accelerometer pose 5 by default")
+    parser.add_argument("--sensor-pose", type=int, choices=range(1, 7),
+                        help="select one fixed orientation for --sensor-source")
     parser.add_argument("--wifi-hwsim", action="store_true", help="load two virtual radios on the VM kernel")
     parser.add_argument("--audio-loopback", action="store_true",
                         help="load an ALSA loopback card at index 0 in the VM ramdisk")
@@ -181,13 +185,16 @@ def main():
     parser.add_argument("--timeout", type=int, default=180, help="maximum guest runtime in seconds")
     parser.set_defaults(data_mib=4096, full_ram=True)
     args = parser.parse_args()
+    if args.sensor_pose is not None and not args.sensor_source:
+        parser.error("--sensor-pose requires --sensor-source")
     require(args.timeout > 0, "expected positive timeout")
     paths = [path.resolve() for path in (args.log, args.save_data, args.save_timeout_data) if path]
     require(len(paths) == len(set(paths)), "expected distinct VM output paths")
     with tempfile.TemporaryDirectory() as directory:
         tmp = Path(directory)
         raw = raw_system(args.image or args.product / "system.img", tmp)
-        modules = input_modules(args.build, stream=args.sensor_source, audio_loopback=args.audio_loopback,
+        modules = input_modules(args.build, stream=args.sensor_source, sensor_pose=args.sensor_pose,
+                                audio_loopback=args.audio_loopback,
                                 touch=args.touch_source, touch_once=bool(args.touch_source),
                                 wifi_hwsim=args.wifi_hwsim, bluetooth_vhci=args.bluetooth_vhci,
                                 virtio_rng=args.virtio_rng)
@@ -220,7 +227,7 @@ def main():
         if args.bluetooth_vhci:
             check_vhci(log)
         if args.sensor_source:
-            check_sensor_source(log, modules)
+            check_sensor_source(log, modules, args.sensor_pose or 5)
         if args.wifi_hwsim:
             check_hwsim(log)
         if args.audio_loopback:

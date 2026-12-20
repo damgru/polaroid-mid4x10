@@ -2449,6 +2449,13 @@ default. The runner checks for a single load with the requested parameters
 before init switches root. This check passed on the 1 GiB guest and
 rejected the console from the earlier guest without the source.
 
+To select a different fixed orientation, pass `--sensor-source --sensor-pose 2`.
+The simulated STK8312 then reports raw (0, -21, 0), mapped to positive X by
+the HAL. Poses 1 through 4 correspond to positive Y, positive X, negative Y
+and negative X. Poses 5 and 6 give positive and negative Z. The optional
+selector requires the QEMU source. It never writes a running device's
+sensor settings.
+
 The physical IIO sysfs path does not match the simulated one. In the
 private VM build only, map the IIO path prefix from
 /devices/platform/2005a000.i2c/i2c-2/2-003d to /devices/i2c-0/0-003d in
