@@ -41,8 +41,10 @@ DESKTOP = (WAKE + b"; ready=$?; echo MID4X10-wake-result=$ready; echo MID4X10-wi
 
 def boot(tmp, bios, kernel, ram, bootargs, *, card=None, timeout=45, rng=False, stop=None,
          framework=False, dual=False, desktop=False, touch=None, split_monitor=False, relocated_tree=None,
-         trace_rng=False, trace_dropbox=False):
+         trace_rng=False, trace_dropbox=False, audio_wake=False):
     secure = tmp / "secure.log"
+    if audio_wake and not (framework and desktop):
+        raise ValueError("audio wake needs the desktop serial shell")
     if trace_rng and relocated_tree is None:
         raise ValueError("RNG trace requires the relocated slot tree")
     if relocated_tree is not None and not split_monitor:
@@ -90,12 +92,15 @@ def boot(tmp, bios, kernel, ram, bootargs, *, card=None, timeout=45, rng=False, 
                     vm.stdin.write(command + (b"'*:S' &\n" if desktop else b"'*:S'\n"))
                     if touch:
                         vm.stdin.write(touch.trace)
+                    if audio_wake:
+                        vm.stdin.write(b"logcat -b main -b system -v monotonic DeviceHalAidl:D AHAL_Module:D "
+                                       b"libbinder.Binder:W TimerThread:D lowmemorykiller:I '*:S' &\n")
                     vm.stdin.flush()
                     requested = True
                 if desktop and requested and not checking_home and re.search(
                         rb"^I/UserController *\( *\d+\): Finished processing BOOT_COMPLETED for u0\r*\n",
                         current, re.M):
-                    vm.stdin.write(DESKTOP)
+                    vm.stdin.write((b"sleep 100 && " if audio_wake else b"") + DESKTOP)
                     vm.stdin.flush()
                     checking_home = True
                 if touch and checking_home and touch.observe(current, vm.stdin):

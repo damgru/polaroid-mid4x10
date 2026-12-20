@@ -7,7 +7,7 @@ import tempfile
 import unittest
 from unittest.mock import patch
 
-from tee_image import (AUDIO_HASHES, AUDIO_PATH, audio_package, compact_heap, verify_audio,
+from tee_image import (AUDIO_HASHES, AUDIO_PATH, audio_package, compact_heap, verify_audio, verify_audio_wake,
                        LAUNCHER, frames, framework_start, launcher_files, verify,
                        verify_boot_completed, verify_desktop, verify_dropbox, verify_first_user, verify_hmac, verify_odsign)
 
@@ -65,6 +65,25 @@ class ProductTest(unittest.TestCase):
                 log + b"\ninit: Service 'audioserver' (pid 52) received signal 6"]:
             with self.assertRaises(ValueError):
                 verify_audio(invalid)
+
+    def test_audio_wake(self):
+        def dispatch(state):
+            return [f'   980.123   354   916 D DeviceHalAidl: [{name}] setParameters: parameters: "screen_state={state}"'
+                    for name in ("default", "r_submix", "bluetooth")]
+
+        rows = ["init: ... started service 'audioserver' has pid 354", *dispatch("off"),
+                "I/UserController(  570): Finished processing BOOT_COMPLETED for u0",
+                *dispatch("on"), "MID4X10-awake"]
+        trace = "\r\n".join(rows).encode()
+        verify_audio_wake(trace)
+        for row in rows:
+            with self.subTest(row=row), self.assertRaises(ValueError):
+                verify_audio_wake(trace.replace(row.encode(), b""))
+        for bad in (trace.replace(b" 354 ", b" 353 ", 1), trace.replace(b" 916 ", b" 917 ", 1),
+                    trace.replace(b"bluetooth", b"default"), trace.replace(b"off", b"on"),
+                    trace.replace(b"u0", b"u10"), trace.replace(b"MID4X10-awake", rows[-2].encode() + b"\nMID4X10-awake")):
+            with self.assertRaises(ValueError):
+                verify_audio_wake(bad)
 
     def test_launcher_requires_matching_package_and_art_pair(self):
         class Image:

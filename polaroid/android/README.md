@@ -5349,6 +5349,23 @@ VINTF lookups before the window sample. This passed on that recording and
 rejected an earlier run with an audioserver abort. AudioFlinger needed a
 second timeout interval during wake. These checks do not prove playback.
 
+For the delayed wake comparison, add `--vm-audio-wake`. This implies
+`--audio-continuity`, enables monotonic audio and Binder logs, and waits
+100 seconds in the guest shell after user 0 finishes BOOT_COMPLETED
+before the usual wake command. It expects screen-off dispatch before
+that broadcast finishes, followed by screen-on dispatch before the
+awake marker, from the original audioserver to default, r_submix and
+bluetooth. A dispatch log does not prove that the device played sound.
+
+In the routed dual-core 1 GiB guest with the touch resume fixture,
+the earlier wake trial hit a 5.56 s setParameters timeout. With the
+extra wait and logs, Binder reported 3214 ms for the transaction during
+screen-off and 1216 ms during screen-on. The three audio services stayed
+up through the desktop sample and the application received all eight
+touch events. Screen-on still took 19.704 s in emulation. The two
+runs differ in instrumentation and host load. This is a diagnostic
+comparison, with no change to the audio timeout or normal wake policy.
+
 For the routed build add `--vm-audio /private/path/com.android.hardware.audio.apex`
 to the same command with `--vm-graphics`. This implies the desktop and audio
 checks. Only the pinned base and locally verified replacement are accepted.

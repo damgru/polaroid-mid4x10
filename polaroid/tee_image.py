@@ -256,7 +256,7 @@ def frames(log):
 def run(tmp, aosp, product, client, kernel, bios, timeout=120, graphics=None, framework=False, dual=False,
         boot_hmac=False, vm_runtime=False, odsign=False, ams_ready=False, first_user=False, boot_completed=False,
         vm_launcher=False, preopt=False, desktop=False, vm_audio=None, vm_compact_heap=False, vm_touch=None,
-        split_monitor=False, vm_touch_resume=False, trace_dropbox=False):
+        split_monitor=False, vm_touch_resume=False, trace_dropbox=False, audio_wake=False):
     disk = stage(tmp, aosp, product, client, graphics, vm_runtime=vm_runtime, odsign=odsign,
                  vm_launcher=vm_launcher, preopt=preopt, vm_audio=vm_audio, vm_compact_heap=vm_compact_heap,
                  vm_touch=vm_touch)
@@ -301,7 +301,8 @@ def run(tmp, aosp, product, client, kernel, bios, timeout=120, graphics=None, fr
     def boot(touch=None):
         return secure_guest.boot(tmp, bios, kernel, ram, args, card=card, timeout=timeout, rng=True,
                                  stop=observed, framework=logcat or desktop, dual=dual, desktop=desktop,
-                                 touch=touch, split_monitor=split_monitor, trace_dropbox=trace_dropbox)
+                                 touch=touch, split_monitor=split_monitor, trace_dropbox=trace_dropbox,
+                                 audio_wake=audio_wake)
 
     if vm_touch:
         from tee_touch import Touch
@@ -444,6 +445,22 @@ def verify_audio(log):
             require(lookup in log[start:sample.start()], "missing audio lookup by " + name.decode())
 
 
+def verify_audio_wake(log):
+    """Require the original audioserver to dispatch both screen transitions."""
+    from check_framework_boot import service_pid
+
+    pid = service_pid(log, b"audioserver")
+    done = re.search(rb"^I/UserController *\( *\d+\): Finished processing BOOT_COMPLETED for u0\r?$", log, re.M)
+    awake = re.search(rb"^MID4X10-awake\r?$", log, re.M)
+    require(done and awake and done.end() < awake.start(), "missing audio wake boundaries")
+    for state, segment in ((b"off", log[:done.start()]), (b"on", log[done.end():awake.start()])):
+        seen = re.findall(rb"^ *\d+\.\d+ +" + pid + rb" +(\d+) D DeviceHalAidl: \[([^\]]+)\] "
+                          rb'setParameters: parameters: "screen_state=' + state + rb'"\r?$', segment, re.M)
+        require(len(seen) == 3 and len({tid for tid, _ in seen}) == 1 and
+                {module for _, module in seen} == {b"default", b"r_submix", b"bluetooth"},
+                "missing or repeated audio screen state " + state.decode())
+
+
 def verify_desktop(log):
     """Check the final window dump after verify_boot_completed has passed."""
     from check_launch import CLASS, HOME, SHORT, UI, check_windows
@@ -542,6 +559,8 @@ def main():
     parser.add_argument("--preopt", action="store_true", help="preverify and check ART reuse of the 21 APEX APKs")
     parser.add_argument("--vm-launcher", action="store_true", help="stage the pinned fixed VM launcher and ARM ART pair")
     parser.add_argument("--vm-audio", type=Path, help="stage the pinned RK3126 audio APEX and check continuity")
+    parser.add_argument("--vm-audio-wake", action="store_true",
+                        help="wait 100 seconds after boot broadcast and check audio screen-state dispatch")
     parser.add_argument("--audio-continuity", action="store_true",
                         help="also check audio service launches and VINTF lookups through --desktop")
     parser.add_argument("--desktop", action="store_true", help="check the focused launcher and drawn status bar")
@@ -585,7 +604,7 @@ def main():
         parser.error("--vm-runtime requires --vm-graphics")
     if args.preopt or args.verify_dropbox:
         args.ams_ready = True
-    if args.vm_audio:
+    if args.vm_audio or args.vm_audio_wake:
         args.audio_continuity = True
     if args.audio_continuity:
         args.desktop = True
@@ -612,7 +631,7 @@ def main():
                              vm_launcher=args.vm_launcher, preopt=args.preopt, desktop=args.desktop, vm_audio=args.vm_audio,
                              vm_compact_heap=args.vm_compact_heap, vm_touch=args.vm_touch,
                              vm_touch_resume=args.vm_touch_resume, split_monitor=args.split_monitor,
-                             trace_dropbox=args.verify_dropbox)
+                             trace_dropbox=args.verify_dropbox, audio_wake=args.vm_audio_wake)
         verify(normal, secure)
         if args.verify_boringssl:
             check_boringssl_boot.verify(normal)
@@ -646,6 +665,9 @@ def main():
                 if args.audio_continuity:
                     verify_audio(normal)
                     print("PASS: core and effects lookups with no observed audio service restart")
+                if args.vm_audio_wake:
+                    verify_audio_wake(normal)
+                    print("PASS: screen off and on dispatched to all three audio modules")
                 delay = verify_desktop(normal)
                 if delay is not None:
                     print("Launcher3 windowsDrawnDelayMs:", delay)
