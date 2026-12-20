@@ -285,12 +285,35 @@ class SlotTest(unittest.TestCase):
             config = work / "out/conf.mk"
             base = ("CFG_TZDRAM_START=0x68400000\nCFG_TZDRAM_SIZE=0xe00000\n"
                     "CFG_SHMEM_START=0x69200000\nCFG_SHMEM_SIZE=0x200000\nCFG_PL011=y\n")
-            for n, psci, dual in ((1, "n", True), (2, "y", False), (2, "n", True)):
+            for n, psci, dual, quad in ((1, "n", True, False), (2, "y", False, False),
+                                        (2, "n", True, False), (4, "y", True, False),
+                                        (2, "y", False, True), (4, "n", False, True),
+                                        (4, "y", False, False)):
                 config.write_text(base + f"CFG_TEE_CORE_NB_CORE={n}\nCFG_PSCI_ARM32={psci}\n"
                                   "CFG_BOOT_SECONDARY_REQUEST=y\n")
-                with self.assertRaisesRegex(ValueError, "two-core"):
+                with self.assertRaisesRegex(ValueError, "four-core" if quad else "two-core"):
                     command(work, work, None, None, "", card=work / "sd.raw", product_boot=True,
-                            relocated_tree=b"tree", dual=dual)
+                            relocated_tree=b"tree", dual=dual, quad=quad)
+
+    def test_quad_requires_secure_slot(self):
+        for args in ({}, {"qemu_monitor": ("monitor",), "qemu_dual": True}):
+            with self.assertRaisesRegex(ValueError, "quad requires"):
+                early(Path("unused"), qemu_quad=True, **args)
+        with self.assertRaisesRegex(ValueError, "four CPUs"):
+            secure_guest.boot(Path("."), None, None, None, "", quad=True)
+        for args in ({}, {"single": True, "secure": True}):
+            with self.assertRaisesRegex(ValueError, "quad requires"):
+                virt_psci_tree(Path("unused"), quad=True, **args)
+
+    @unittest.skipUnless(os.getenv("QUAD_SD_LOGS"), "needs the four-core monitor SD logs")
+    def test_quad_guest(self):
+        logs = Path(os.environ["QUAD_SD_LOGS"])
+        normal = (logs / "normal.log").read_bytes()
+        secure = (logs / "secure.log").read_bytes()
+        check_dual_monitor(normal, secure, quad=True)
+        verify_handoff(normal, split=True, ram_base=0x60000000, logo=True)
+        with self.assertRaises(ValueError):
+            check_dual_monitor(normal, secure)
 
     def test_dual_monitor(self):
         normal = (b"psci: SMC Calling Convention v1.0\nsmp: Bringing up secondary CPUs ...\n"
@@ -305,6 +328,24 @@ class SlotTest(unittest.TestCase):
         for log in (secure * 2, secure.replace(b"CPU 1", b"CPU 2"), secure + b"Secondary CPU 2 initializing"):
             with self.assertRaises(ValueError):
                 check_dual_monitor(normal, log)
+
+    def test_quad_monitor_requires_four_matching_cpus(self):
+        normal = (b"psci: SMC Calling Convention v1.0\nsmp: Bringing up secondary CPUs ...\n"
+                  b"smp: Brought up 1 node, 4 CPUs\noptee: initialized driver\n")
+        secure = (b"Primary CPU switching to normal world boot\n"
+                  b"Secondary CPU 1 initializing\nSecondary CPU 1 switching to normal world boot\n"
+                  b"Secondary CPU 2 initializing\nSecondary CPU 2 switching to normal world boot\n"
+                  b"Secondary CPU 3 initializing\nSecondary CPU 3 switching to normal world boot\n")
+        check_dual_monitor(normal, secure, quad=True)
+        bad_pairs = (
+            (normal, secure.replace(b"Secondary CPU 3 switching to normal world boot\n", b"")),
+            (normal, secure + b"Secondary CPU 4 initializing\nSecondary CPU 4 switching to normal world boot\n"),
+            (normal, secure.replace(b"Secondary CPU 2 initializing", b"Secondary CPU 1 initializing")),
+            (normal.replace(b"4 CPUs", b"3 CPUs"), secure),
+        )
+        for bad_normal, bad_secure in bad_pairs:
+            with self.subTest(normal=bad_normal, secure=bad_secure), self.assertRaises(ValueError):
+                check_dual_monitor(bad_normal, bad_secure, quad=True)
 
     @unittest.skipUnless(os.getenv("DUAL_SD_LOGS"), "needs the dual monitor SD logs")
     def test_dual_guest(self):
@@ -402,6 +443,28 @@ class SlotTest(unittest.TestCase):
             virt_psci_tree(tree, single=True)
             prepare(tree, "console=ttyGS0 rdinit=/init maxcpus=4", radio=True, h5=True, vq0=True, rom=1)
             self.assertIn("polaroid,rom1", get("-p", "/h5-test").split())
+        self.assertEqual(src.read_bytes(), original)
+
+    @unittest.skipUnless(os.getenv("EARLY_QEMU_BUILD"), "requires private SD kernel tree and dtc tools")
+    def test_quad_psci_tree(self):
+        src = Path(os.environ["EARLY_QEMU_BUILD"]) / "rk3126-midb147pce51-sd.dtb"
+        original = src.read_bytes()
+        with tempfile.TemporaryDirectory() as tmp:
+            tree = Path(tmp) / "quad.dtb"
+            shutil.copyfile(src, tree)
+            virt_psci_tree(tree, secure=True, quad=True)
+            args = prepare(tree, "console=ttyGS0 rdinit=/init maxcpus=4", quad=True)
+
+            def get(option, *keys):
+                return subprocess.check_output(["fdtget", option, tree, *keys], text=True).strip()
+
+            self.assertEqual(set(get("-l", "/cpus").split()),
+                             {"cpu@0", "cpu@1", "cpu@2", "cpu@3"})
+            self.assertIn("maxcpus=4", args.split())
+            self.assertEqual(get("-ts", "/psci", "method"), "smc")
+            for cpu in range(1, 4):
+                self.assertEqual(get("-tu", f"/cpus/cpu@{cpu}", "reg"), str(cpu))
+                self.assertEqual(get("-ts", f"/cpus/cpu@{cpu}", "enable-method"), "psci")
         self.assertEqual(src.read_bytes(), original)
 
     @unittest.skipUnless(os.getenv("TEE_SLOT_LOGS"), "requires private SD monitor boot logs")

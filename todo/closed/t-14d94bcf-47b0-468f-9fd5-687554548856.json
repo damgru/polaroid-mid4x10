@@ -1,0 +1,19 @@
+{
+  "tadu": 2,
+  "id": "t-14d94bcf-47b0-468f-9fd5-687554548856",
+  "title": "Run four Cortex-A7 cores through virtual PSCI in the RK3126 Android SD guest",
+  "state": "done",
+  "category": "general",
+  "type": "task",
+  "priority": "high",
+  "created": "2026-12-20",
+  "started": "2026-12-20",
+  "assignees": [
+    "agent:codex"
+  ],
+  "closed": "2026-12-20",
+  "result": "Run four Cortex-A7 cores through virtual PSCI in the RK3126 Android SD guest",
+  "evidence": [
+    "Four-core virtual PSCI build handed CPU1, CPU2, CPU3 to Linux. Four CPUs online, split RAM and OP-TEE checked, wrong medium and both UUID errors rejected, valid SD started Android and mounted data. 266 regression tests passed. CPU1 stall tracked separately. No physical PSCI or desktop claim."
+  ]
+}

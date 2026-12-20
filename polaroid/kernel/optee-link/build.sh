@@ -4,10 +4,12 @@ set -euo pipefail
 umask 077
 target=tee.elf
 platform=mid4x10-offline
-if [[ ${1:-} == --virt-monitor || ${1:-} == --virt-split || ${1:-} == --virt-rkram || ${1:-} == --virt-rkram-dual ]]; then
+if [[ ${1:-} == --virt-monitor || ${1:-} == --virt-split || ${1:-} == --virt-rkram || ${1:-} == --virt-rkram-dual || ${1:-} == --virt-rkram-quad ]]; then
     if [[ $1 == --virt-split ]]; then
         platform=mid4x10-virtsplit
-    elif [[ $1 == --virt-rkram-dual ]]; then
+    elif [[ $1 == --virt-rkram-quad ]]; then
+        platform=mid4x10-virtrkquad
+    elif [[ $1 == --virt-rkram-dual || ${1:-} == --virt-rkram-quad ]]; then
         platform=mid4x10-virtrkdual
     elif [[ $1 == --virt-rkram ]]; then
         platform=mid4x10-virtrkram
@@ -17,7 +19,7 @@ if [[ ${1:-} == --virt-monitor || ${1:-} == --virt-split || ${1:-} == --virt-rkr
     target=tee-pager_v2.bin
 fi
 if [[ $# != 2 && $# != 3 ]]; then
-    echo "usage: $0 [--virt-monitor|--virt-split|--virt-rkram|--virt-rkram-dual] OPTEE_OS NEW_PRIVATE_DIR [BOOT_STATE_TA.stripped.elf]" >&2
+    echo "usage: $0 [--virt-monitor|--virt-split|--virt-rkram|--virt-rkram-dual|--virt-rkram-quad] OPTEE_OS NEW_PRIVATE_DIR [BOOT_STATE_TA.stripped.elf]" >&2
     exit 2
 fi
 here=$(dirname "$(realpath "$0")")
@@ -43,7 +45,7 @@ fi
 if [[ $platform == mid4x10-virt* ]]; then
     cp "$here/virt_console.c" "$arm/plat-mid4x10/"
 fi
-if [[ $platform == mid4x10-virtrkdual ]]; then
+if [[ $platform == mid4x10-virtrkdual || $platform == mid4x10-virtrkquad ]]; then
     cp "$here/virt_psci.c" "$arm/plat-mid4x10/"
 fi
 export CROSS_COMPILE="${CROSS_COMPILE:-arm-linux-gnueabihf-}"

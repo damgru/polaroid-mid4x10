@@ -44,7 +44,9 @@ DESKTOP = (WAKE + b"; ready=$?; echo MID4X10-wake-result=$ready; " + START_INFO 
 def boot(tmp, bios, kernel, ram, bootargs, *, card=None, timeout=45, rng=False, stop=None,
          framework=False, dual=False, desktop=False, touch=None, split_monitor=False, relocated_tree=None,
          trace_rng=False, trace_dropbox=False, audio_wake=False, health=False, low_rate=False, usb=False,
-         single_queue=False, storage_trace=False, wakeup_stats=False):
+         single_queue=False, storage_trace=False, wakeup_stats=False, quad=False):
+    if quad and (dual or not split_monitor or relocated_tree is None):
+        raise ValueError("four CPUs require a dedicated SD monitor and relocated tree")
     if wakeup_stats and not health:
         raise ValueError("wakeup statistics need the SD Health guest")
     if storage_trace and not (framework and desktop and health):
@@ -64,11 +66,13 @@ def boot(tmp, bios, kernel, ram, bootargs, *, card=None, timeout=45, rng=False, 
         raise ValueError("relocated tree requires the virtual monitor")
     if split_monitor:
         from . import rockchip_boot
-        if (dual and relocated_tree is None) or not rng:
-            raise ValueError("split monitor requires virtual RNG and a relocated tree for dual CPU")
+        if dual and relocated_tree is None:
+            raise ValueError("split monitor without a relocated SD tree supports a single CPU")
+        if not rng:
+            raise ValueError("split monitor requires virtual RNG")
         cmd, _ = rockchip_boot.command(bios, tmp, kernel, ram, bootargs, card,
                                         product_boot=True, touch=bool(touch), relocated_tree=relocated_tree,
-                                        trace_rng=trace_rng, dual=dual)
+                                        trace_rng=trace_rng, dual=dual, quad=quad)
     else:
         cmd = tfa_command(tmp, bios, kernel, ram, bootargs, card, rng, dual, touch)
     # The secure firmware can park the CPU on reboot. End observation at

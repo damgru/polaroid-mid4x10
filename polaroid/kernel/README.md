@@ -2217,19 +2217,22 @@ python3 -B polaroid/ram/rockchip_monitor.py "$RKRAM_WORK" "$AOSP" "$PRODUCT" "$k
 python3 -B polaroid/tee_image.py "$AOSP" "$PRODUCT" "$kernel" "$RKRAM_WORK" "$NEW_HAL/libhal_check.so" --split-monitor --timeout 520
 ```
 
-For two Cortex-A7 CPUs in the relocated SD slot only, build a second
-monitor with the same TA and a fresh work directory.
+For two or four Cortex-A7 CPUs in the relocated SD slot only, build
+a matching monitor with the same TA and a fresh work directory per build.
 
 ```sh
 bash polaroid/kernel/optee-link/build.sh --virt-rkram-dual "$OPTEE_OS" "$RKRAM_DUAL" "$ta"
+bash polaroid/kernel/optee-link/build.sh --virt-rkram-quad "$OPTEE_OS" "$RKRAM_QUAD" "$ta"
 ```
 
-Use this directory with `qemu_early.py --qemu-monitor` and `--qemu-dual`
+Use the matching directory with `qemu_early.py --qemu-monitor` and
+either `--qemu-dual` or `--qemu-quad`
 as described in the [SD slot test](../README.md#android-slot-with-a-virtual-op-tee-monitor).
-This virtual profile starts both CPUs at the reset stub. CPU1 waits for
-a release word in QEMU secure RAM at 0x0e000000. OP-TEE receives the
+Each secondary waits at reset on its own word in QEMU secure RAM.
+CPU1 retains offset zero at 0x0e000000. CPU2 and CPU3 use offsets 4
+and 8. The quad profile needs the matching updated stub. OP-TEE receives the
 Linux PSCI CPU_ON call via SMC, sets the secondary entry and context,
-then releases CPU1. This one-shot protocol supports neither hotplug nor
+then releases just the requested CPU. This one-shot protocol supports neither hotplug nor
 the physical Rockchip power controller. Never use this stub or build
 on a tablet. The original single-core profile does not use this address.
 

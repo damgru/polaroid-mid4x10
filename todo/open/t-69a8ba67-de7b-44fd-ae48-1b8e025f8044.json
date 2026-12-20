@@ -10,5 +10,8 @@
   "started": "2026-12-19",
   "assignees": [
     "agent:codex"
+  ],
+  "notes": [
+    "First quad virtual SD guest showed CPU1 rcu_sched self-detected stall at 68.495 s (swapper/1 do_idle, one tick, 2621 jiffies), then mounted /data. Two guests and host tests overlapped with affinity changes. Repeat alone with fixed CPU assignment."
   ]
 }

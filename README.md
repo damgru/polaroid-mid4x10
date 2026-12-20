@@ -26,7 +26,7 @@ Każdy wynik dotyczy środowiska wskazanego w tabeli. **Na Polaroidzie przetesto
 
 | Obszar | Stan | Potwierdzony wynik i ograniczenie |
 | --- | --- | --- |
-| Podstawy Androida 17 | 🟢 Działa w QEMU | W QEMU z wirtualnym OP-TEE i 1 GB RAM system uruchamia aplikacje ARMv7. Na tablecie pozostaje Android 5.1.1. |
+| Podstawy Androida 17 | 🟢 Działa w QEMU | W QEMU z dwoma rdzeniami i 1 GB RAM działa pulpit. W próbie z czterema rdzeniami Linux uruchomił wszystkie cztery, a Android zamontował dane. Jądro zgłosiło przestój RCU na CPU1. Na tablecie pozostaje Android 5.1.1. |
 | Pamięć i pliki | 🟡 Częściowo | W QEMU dane przetrwały restart. Montowanie pamięci współdzielonej przekroczyło limit czasu dwukrotnie. Po połączeniu z usługą zawiodło powiadomienie o stanie woluminu. |
 | Grafika i pulpit | 🟡 Częściowo | W QEMU działa Launcher3. Mali-400 wyrenderował poprawne klatki 1024×600 na systemie fabrycznym. Pozostaje uruchomić akcelerację na Androidzie 17. |
 | Głośniki, słuchawki i mikrofon | 🟡 Częściowo | Na tablecie sprawdzono zasilanie toru audio podczas odtwarzania ciszy. Symulacja miksera obsługuje jednoczesne nagrywanie i odtwarzanie. Brakuje prób odsłuchu i nagrania na Androidzie 17. |

@@ -10,8 +10,9 @@ from ram import secure_guest, system_disk
 from tee_image import frames, framework_start, verify
 
 
-def prepare(path, args, *, radio=False, h5=False, vq0=False, rom=0, dual=False):
+def prepare(path, args, *, radio=False, h5=False, vq0=False, rom=0, dual=False, quad=False):
     """Add virtual PL011 and OP-TEE before the loader's final FDT fixups."""
+    require(not (dual and quad), "choose a single CPU profile")
     require("console=ttyGS0" in args.split() and "maxcpus=4" in args.split(), "unexpected SD console or CPU limit")
     clock = "/qemu-clock"
     port = "/uart@9000000"
@@ -57,7 +58,8 @@ def prepare(path, args, *, radio=False, h5=False, vq0=False, rom=0, dual=False):
     put(port, "clock-names", "uartclk", "apb_pclk")
     put("/firmware/optee", "compatible", "linaro,optee-tz")
     put("/firmware/optee", "method", "smc")
-    args = args.replace("console=ttyGS0", "console=ttyAMA0,115200n8").replace("maxcpus=4", "maxcpus=2" if dual else "maxcpus=1")
+    count = 4 if quad else 2 if dual else 1
+    args = args.replace("console=ttyGS0", "console=ttyAMA0,115200n8").replace("maxcpus=4", f"maxcpus={count}")
     return args + " printk.devkmsg=on loglevel=8 panic=1 earlycon=pl011,0x09000000"
 
 
@@ -203,20 +205,24 @@ def check_media_continuity(log):
         b"Failed to notify volume state changed to the Storage Service")), "storage session failure")
 
 
-def check_dual_monitor(normal, secure):
-    """Require the secure handoff and Linux SMP result from the same test."""
+def check_dual_monitor(normal, secure, *, quad=False):
+    """Require each secure handoff and Linux SMP result from the same test."""
+    count = 4 if quad else 2
+    handoff = [b"Primary CPU switching to normal world boot"]
+    for cpu in range(1, count):
+        handoff.extend([f"Secondary CPU {cpu} initializing".encode(),
+                        f"Secondary CPU {cpu} switching to normal world boot".encode()])
     for log, markers in (
-        (secure, (b"Primary CPU switching to normal world boot", b"Secondary CPU 1 initializing",
-                  b"Secondary CPU 1 switching to normal world boot")),
+        (secure, handoff),
         (normal, (b"psci: SMC Calling Convention", b"smp: Bringing up secondary CPUs",
-                  b"smp: Brought up 1 node, 2 CPUs", b"optee: initialized driver")),
+                  f"smp: Brought up 1 node, {count} CPUs".encode(), b"optee: initialized driver")),
     ):
         pos = -1
         for marker in markers:
             require(log.count(marker) == 1 and log.index(marker) > pos,
-                    "missing or repeated dual monitor event: " + marker.decode())
+                    "missing or repeated SMP monitor event: " + marker.decode())
             pos = log.index(marker)
-    require(normal.count(b"smp: Brought up ") == 1 and secure.count(b"Secondary CPU ") == 2,
+    require(normal.count(b"smp: Brought up ") == 1 and secure.count(b"Secondary CPU ") == 2 * (count - 1),
             "unexpected secondary CPU count")
 
 
@@ -259,14 +265,14 @@ def slot_observed(log, *, h5_client, framework, health=False, usb=False, desktop
 
 def boot(tmp, build, work, card, path, r2, base, blob, *, radio=False, trace_rng=False, h5_client=False,
          framework=False, health=False, low_rate=False, usb=False, desktop=False, single_queue=False, dual=False,
-         storage_trace=False, wakeup_stats=False):
+         storage_trace=False, wakeup_stats=False, quad=False):
     require((r2, base) == (0x65600000, 0x65bf0000), "unexpected RK monitor handoff")
     ram = tmp / "ram.gz"
     ram.write_bytes(blob)
     args = subprocess.check_output(["fdtget", "-ts", path, "/chosen", "bootargs"], text=True).strip()
     timeout = 2700 if desktop else 1800 if health else 720 if framework else 360
     normal, secure = secure_guest.boot(tmp, work, build / "arch/arm/boot/zImage", ram, args,
-                                       card=card, timeout=timeout, rng=True, split_monitor=True, dual=dual,
+                                       card=card, timeout=timeout, rng=True, split_monitor=True, dual=dual, quad=quad,
                                        relocated_tree=path.read_bytes(), trace_rng=trace_rng,
                                        framework=framework, health=health, low_rate=low_rate, usb=usb,
                                        desktop=desktop, single_queue=single_queue, storage_trace=storage_trace,
@@ -274,9 +280,9 @@ def boot(tmp, build, work, card, path, r2, base, blob, *, radio=False, trace_rng
                                        stop=lambda log: slot_observed(log, h5_client=h5_client, framework=framework,
                                                                       health=health, usb=usb, desktop=desktop))
     verify_slot_boot(normal, secure, h5_client=h5_client, usb=usb)
-    if dual:
-        check_dual_monitor(normal, secure)
-        print("PASS two CPUs online in the virtual OP-TEE SD slot")
+    if dual or quad:
+        check_dual_monitor(normal, secure, quad=quad)
+        print("PASS", "four" if quad else "two", "CPUs online in the virtual OP-TEE SD slot")
     if single_queue:
         check_single_queue(normal)
         print("PASS one normal broadcast queue in both ActivityManager settings")

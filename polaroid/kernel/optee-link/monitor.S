@@ -6,10 +6,12 @@
 _start:
 .ifdef DUAL
     mrc p15, 0, r0, c0, c0, 5
-    tst r0, #0xff
+    ands r0, r0, #0xff
     beq 2f
-    /* QEMU starts both cores at reset. Wait for secure PSCI CPU_ON. */
+    /* Keep CPU1 at offset zero for older dual monitors. */
+    sub r0, r0, #1
     ldr r1, =0x0e000000
+    add r1, r1, r0, lsl #2
 1:
     ldr r0, [r1]
     cmp r0, #1

@@ -1804,6 +1804,22 @@ the DisruptiveApp BPF program as in the one-core test. This run ended
 at early service startup. It does not measure desktop stability or
 prove that the board can bring up secondary CPUs with its firmware.
 
+For four virtual CPUs use the separate `--virt-rkram-quad` monitor
+build and replace `--qemu-dual` with `--qemu-quad`. The loader keeps
+`maxcpus=4` and the temporary DT uses PSCI over SMC for IDs 0–3.
+The secure log showed individual handoffs for CPUs 1, 2 and 3.
+Linux brought all four CPUs online, retained the split banks and
+initialized OP-TEE. The SD guard rejected the wrong medium, bootconfig
+UUID and on-card UUID in three separate trials. The valid card passed
+and init switched to /system. At 68.5 guest seconds CPU1 reported
+an RCU stall in the idle path. The guest subsequently mounted /data.
+Another VM and host tests ran concurrently and host CPU affinity
+changed during startup. This trial cannot isolate the effect of CPU
+count on storage latency. To repeat the handoff check, point
+`QUAD_SD_LOGS` at a private directory containing normal.log and secure.log
+and run `PYTHONPATH=polaroid python3 -B -m unittest test_monitor_slot.SlotTest.test_quad_guest`.
+This does not exercise the physical reset lines or the RK3126 power controller.
+
 The SD replay passes the driver word and SD mode from the ARM partition
 probe to the argument builder. Before launching the VM the harness rejects
 a missing, repeated or conflicting storage field in the relocated tree.

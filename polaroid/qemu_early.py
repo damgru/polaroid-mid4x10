@@ -168,7 +168,8 @@ def check_sched_clock(start, end):
     require(0 < start < end, f"scheduler clock did not advance: {start} -> {end} ns")
 
 
-def virt_psci_tree(path, *, single=False, secure=False):
+def virt_psci_tree(path, *, single=False, secure=False, quad=False):
+    require(not quad or (secure and not single), "quad requires the secure SMP monitor")
     def dt(option, *args):
         subprocess.run(["fdtput", option, path, *map(str, args)], check=True)
 
@@ -179,7 +180,7 @@ def virt_psci_tree(path, *, single=False, secure=False):
     # No Rockchip-specific PMU or phandles to removed cores on virt.
     dt("-r", "/arm-pmu")
     dt("-d", "/cpus", "enable-method")
-    for i in reversed(range(1 if single else 2)):
+    for i in reversed(range(1 if single else 4 if quad else 2)):
         name = f"/cpus/cpu@{i}"
         dt("-c", name)
         dt("-ts", name, "device_type", "cpu")
@@ -828,7 +829,8 @@ def early(build, *, memory=False, full_stock=None, irq=False, timer=False, pid1=
           qemu_h5_client=None, qemu_monitor_graphics=None, qemu_monitor_framework=False,
           qemu_sd_guard=False, qemu_monitor_health=None, qemu_low_rate=False, qemu_monitor_usb=False,
           qemu_monitor_desktop=False, qemu_compact_heap=False, qemu_single_queue=False, qemu_media_speed=False,
-          boot_cpu_only=False, qemu_storage_trace=False, qemu_wakeup_stats=False):
+          boot_cpu_only=False, qemu_storage_trace=False, qemu_wakeup_stats=False, qemu_quad=False):
+    require(not qemu_quad or (qemu_monitor and not qemu_dual), "quad requires a dedicated --qemu-monitor")
     require(not qemu_wakeup_stats or qemu_monitor_health, "wakeup statistics require --qemu-monitor-health")
     require(not qemu_storage_trace or qemu_monitor_desktop, "storage trace requires --qemu-monitor-desktop")
     require(not boot_cpu_only or ((pid1 or product is not None) and not qemu_monitor and not qemu_dual),
@@ -891,11 +893,12 @@ def early(build, *, memory=False, full_stock=None, irq=False, timer=False, pid1=
         require({"CONFIG_MODULES=y", "CONFIG_VIRTIO_MMIO=y"} <= config
                 and (builtin_rng or "# CONFIG_HW_RANDOM is not set" in config),
                 "unsupported virtual RNG profile")
-    if qemu_dual:
+    if qemu_dual or qemu_quad:
         require(tablet, "dual CPU test needs --tablet-system")
         config = set((build / ".config").read_text().splitlines())
         require({"CONFIG_SMP=y", "CONFIG_ARM_PSCI=y", "CONFIG_ARM_PSCI_FW=y", "CONFIG_HZ_PERIODIC=y"} <= config
                  and "CONFIG_NO_HZ_COMMON=y" not in config, "unsupported dual CPU profile")
+        require(not qemu_quad or "CONFIG_NR_CPUS=4" in config, "expected four possible CPUs")
     require(not (synthetic_sd and tablet), "choose one SD mode")
     if tablet or synthetic_sd:
         require(product is not None and full_stock is not None, "synthetic SD requires --product and --full-stock")
@@ -1007,9 +1010,9 @@ def early(build, *, memory=False, full_stock=None, irq=False, timer=False, pid1=
             if tablet:
                 virt_sched_clock(path)
                 if qemu_monitor:
-                    virt_psci_tree(path, single=not qemu_dual, secure=True)
+                    virt_psci_tree(path, single=not (qemu_dual or qemu_quad), secure=True, quad=qemu_quad)
                     args = monitor_slot.prepare(path, args, radio=bool(qemu_radio), dual=qemu_dual,
-                                                h5=qemu_h5 is not None, vq0=qemu_vq0, rom=qemu_rom)
+                                                quad=qemu_quad, h5=qemu_h5 is not None, vq0=qemu_vq0, rom=qemu_rom)
                 if qemu_rng is not None:
                     virt_rng_tree(path)
                 if qemu_dual and not qemu_monitor:
@@ -1094,14 +1097,14 @@ def early(build, *, memory=False, full_stock=None, irq=False, timer=False, pid1=
             if qemu_monitor:
                 if qemu_sd_guard:
                     import sd_guard
-                    sd_guard.check_rejection(Path(tmp), work, build, card, path, blob, dual=qemu_dual)
+                    sd_guard.check_rejection(Path(tmp), work, build, card, path, blob, dual=qemu_dual, quad=qemu_quad)
                 normal = monitor_slot.boot(Path(tmp), build, work, card, path, r2, base, blob,
                                            radio=bool(qemu_radio), trace_rng=qemu_rng is not None,
                                            h5_client=qemu_h5_client is not None,
                                            framework=qemu_monitor_framework, health=bool(qemu_monitor_health),
                                            low_rate=qemu_low_rate, usb=qemu_monitor_usb,
                                            desktop=qemu_monitor_desktop, single_queue=qemu_single_queue,
-                                           dual=qemu_dual, storage_trace=qemu_storage_trace,
+                                           dual=qemu_dual, quad=qemu_quad, storage_trace=qemu_storage_trace,
                                            wakeup_stats=qemu_wakeup_stats)
                 check_sd_medium(actual, normal)
                 if qemu_storage_trace:
@@ -1238,6 +1241,8 @@ if __name__ == "__main__":
     parser.add_argument("--qemu-radio", type=Path, metavar="RADIO_PRIVATE",
                         help="include the RTL8723BS modules and verify private firmware in --qemu-monitor")
     parser.add_argument("--qemu-rng", type=Path, help="private virt-rng directory for --tablet-system or --qemu-monitor")
+    parser.add_argument("--qemu-quad", action="store_true",
+                        help="use four virtual Cortex-A7 CPUs with a quad SD monitor")
     parser.add_argument("--qemu-dual", action="store_true",
                         help="use two virt CPUs via PSCI with --tablet-system or a dual --qemu-monitor")
     parser.add_argument("--qemu-vkms", type=Path, help="instrumented vkms.ko for a private VM system only")
@@ -1260,7 +1265,7 @@ if __name__ == "__main__":
               qemu_monitor_usb=args.qemu_monitor_usb, qemu_monitor_desktop=args.qemu_monitor_desktop,
               qemu_compact_heap=args.qemu_compact_heap, qemu_single_queue=args.qemu_single_queue,
               qemu_media_speed=args.qemu_media_speed, qemu_storage_trace=args.qemu_storage_trace,
-              qemu_wakeup_stats=args.qemu_wakeup_stats)
+              qemu_wakeup_stats=args.qemu_wakeup_stats, qemu_quad=args.qemu_quad)
     except TabletBlocked as error:
         raise SystemExit(str(error)) from None
     stage = "time_init" if args.irq else "IRQ initialization"
