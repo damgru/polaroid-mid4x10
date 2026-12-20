@@ -1,0 +1,19 @@
+{
+  "tadu": 2,
+  "id": "t-60a53f16-9dbb-4511-b513-cebe5b24818d",
+  "title": "Verify Android 17 shared storage state and user zero directory through read-only acceptance checks",
+  "state": "done",
+  "category": "general",
+  "type": "task",
+  "priority": "high",
+  "created": "2026-12-20",
+  "started": "2026-12-20",
+  "assignees": [
+    "agent:codex"
+  ],
+  "closed": "2026-12-20",
+  "result": "Verify Android 17 shared storage state and user zero directory through read-only acceptance checks",
+  "evidence": [
+    "Quad SD Android 17 guest confirmed user 0 MOUNTED PRIMARY VISIBLE_FOR_WRITE plus directory and FUSE magic after initial failures. Native dumpsys and stat avoid the serial shell app_process classpath abort. All 278 tests passed. Stock physical target correctly stopped before feature probes."
+  ]
+}

@@ -11,6 +11,7 @@ import accept_display
 import accept_power
 import accept_radio
 import accept_sensor
+import accept_storage
 
 
 def adb_output(adb, *args):
@@ -51,7 +52,7 @@ def inspect(run):
     result["board_selinux"] = (run("getenforce") or "").strip() == "Enforcing"
     result["board_adb_auth"] = (run("getprop ro.adb.secure") or "").strip() == "1"
     for module in (accept_display, accept_radio, accept_apps, accept_audio, accept_camera,
-                   accept_power, accept_sensor):
+                   accept_power, accept_sensor, accept_storage):
         result.update(module.check(run))
     return result
 

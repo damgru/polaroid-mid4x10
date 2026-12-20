@@ -32,8 +32,19 @@ start. Keep recordings, device output and user data outside this repository.
 | Network | Wi-Fi enabled, global-scope IPv4 and default route on wlan0, Bluetooth adapter ON | Reconnect after sleep, browse HTTPS, pair and play Bluetooth audio while Wi-Fi carries traffic. |
 | Apps and graphics | Exact Chrome and YouTube package names and launcher resolution for user 0 | Verify current releases, open real pages, play and seek streaming video with synchronized sound, record actual GPU and decoder paths. |
 | Audio and cameras | Card 0 MID4X10 playback and capture PCM, distinct internal camera IDs with Front and Back API1 entries | Switch speaker and headphones, record and replay microphone audio, capture and reopen front and rear photos. |
-| Storage and USB | Separate SD guard and storage session tests | After recovery is proven, verify checksums after reboot for disposable files on internal and removable storage, then transfer a file by USB. |
+| Storage and USB | Primary user 0 volume mounted and visible for writes, directory and FUSE filesystem type from stat | After recovery is proven, verify checksums after reboot for disposable files on internal and removable storage, then transfer a file by USB. |
 | Power and reliability | Live BatteryService, present battery, 0–100 percent, 2500–5000 mV sanity range, USB or AC online | Check charging and discharge telemetry, repeated sleep and wake, and sustained mixed usage under 1 GiB without crashes, I/O errors or service restarts. |
+
+The storage check reads just the emulated;0 header and flags from
+`dumpsys -t 10 mount` and uses `stat` twice on /storage/emulated/0.
+It does not list files, create data or confirm write access. In the
+four-core SD guest all three checks passed after two failed mount
+attempts and a notification timeout. We replayed the serial responses
+without interleaved kernel and logcat lines. A separate diagnostic
+`sm list-volumes emulated` invocation aborted in app_process because
+the early serial shell lacked the boot class path. The acceptance
+commands use native tools and did not trigger that abort. A successful
+snapshot cannot override earlier session failures.
 
 The audio check expects the HAL's card 0 and PCM device 0. Camera IDs and
 orientation come from the provider's static API1 description. Neither
