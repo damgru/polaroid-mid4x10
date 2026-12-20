@@ -5056,3 +5056,20 @@ two earlier ARM tests reached package manager readiness but the Android
 watchdog killed system_server after 65 and 67 seconds of main thread
 delay. The framework check stops before that point. Passing it does not
 establish ActivityManager readiness or a usable launcher.
+
+#### ActivityManager on the secure ARM VM
+
+Use the same fresh image and dual firmware as the odsign check above.
+
+```sh
+python3 -B polaroid/tee_image.py "$AOSP" "$PRODUCT" "$TEE_VIRT_KERNEL" "$NEW_OUT/virt.bin" "$NEW_HAL/libhal_check.so" --dual --odsign --vm-graphics "$VM_RAW" --vm-runtime --ams-ready --timeout 1200
+```
+
+This extends the framework check through PackageManager readiness, ActivityManager's
+`System now ready` log and the AMS event, in order from the original system_server
+PID. The first extended trace reached these milestones at 193855 ms (framework),
+234146 ms (packages) and 368874 ms (AMS). SystemUI and NetworkStack started.
+A longer observation then caught a fatal exception in LockSettingsService during
+first-user setup. SyntheticPasswordCrypto could not import its AES key via
+KeyMint. A pass at the AMS cutoff therefore says nothing about user unlock,
+BOOT_COMPLETED or launcher visibility. Times are guest uptime on emulated ARM.

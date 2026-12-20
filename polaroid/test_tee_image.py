@@ -23,6 +23,16 @@ class ProductTest(unittest.TestCase):
                 b"I/boot_progress_system_run(  512): 300000"]
         log = b"\r\n".join(rows)
         self.assertEqual(framework_start(log), 300000)
+        ready = log + (b"\r\nI/boot_progress_pms_ready(  512): 350000\r\n"
+                       b"I/ActivityManager(  512): System now ready\r\n"
+                       b"I/boot_progress_ams_ready(  512): 400000\r\n")
+        self.assertEqual(framework_start(ready, ams_ready=True), 400000)
+        for bad in (log, ready.replace(b"System now ready", b"starting"),
+                    ready.replace(b"ams_ready(  512", b"ams_ready(  513"),
+                    ready.replace(b"350000", b"410000"),
+                    ready + b"E/Watchdog: WATCHDOG KILLING SYSTEM PROCESS"):
+            with self.assertRaises(ValueError):
+                framework_start(bad, ams_ready=True)
         for row in rows:
             with self.subTest(row=row), self.assertRaises(ValueError):
                 framework_start(log.replace(row, b""))

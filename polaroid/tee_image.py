@@ -122,7 +122,7 @@ def frames(log):
 
 
 def run(tmp, aosp, product, client, kernel, bios, timeout=120, graphics=None, framework=False, dual=False,
-        boot_hmac=False, vm_runtime=False, odsign=False):
+        boot_hmac=False, vm_runtime=False, odsign=False, ams_ready=False):
     disk = stage(tmp, aosp, product, client, graphics, vm_runtime=vm_runtime, odsign=odsign)
     card, uid = sd_card.make_card(tmp, disk, metadata=True, data_size=4096 * sd_card.MIB)
     ram = tmp / "ram.gz"
@@ -131,8 +131,9 @@ def run(tmp, aosp, product, client, kernel, bios, timeout=120, graphics=None, fr
             "printk.devkmsg=on androidboot.hardware=mid4x10 androidboot.boot_part_uuid=" + uid)
 
     def observed(log):
-        if framework:
-            return (re.search(rb"I/boot_progress_system_run\( *\d+\): \d+\r*\n", log) and len(frames(log)) >= 2
+        if framework or ams_ready:
+            event = b"boot_progress_ams_ready" if ams_ready else b"boot_progress_system_run"
+            return (re.search(rb"I/" + event + rb"\( *\d+\): \d+\r*\n", log) and len(frames(log)) >= 2
                     or b"init: Service 'zygote' (pid " in log
                     or b"init: Service 'surfaceflinger' (pid " in log)
         if odsign:
@@ -145,7 +146,7 @@ def run(tmp, aosp, product, client, kernel, bios, timeout=120, graphics=None, fr
         return b"started service 'surfaceflinger' has pid " in log
 
     return secure_guest.boot(tmp, bios, kernel, ram, args, card=card, timeout=timeout, rng=True,
-                             stop=observed, framework=framework or boot_hmac or odsign, dual=dual)
+                             stop=observed, framework=framework or ams_ready or boot_hmac or odsign, dual=dual)
 
 
 def verify(normal, secure):
@@ -169,7 +170,7 @@ def verify(normal, secure):
     require(b"apexd: Marking APEXd as activated" in normal, "APEX activation missing")
 
 
-def framework_start(log):
+def framework_start(log, *, ams_ready=False):
     """Match events from init's Zygote and its own system_server child."""
     def one(pattern):
         found = list(re.finditer(pattern, log, re.MULTILINE))
@@ -189,6 +190,14 @@ def framework_start(log):
     require(init.start() < start.start() < end.start() < fork.start() < entered.start() < run.start()
             and int(start[1]) < int(end[1]) <= int(run[1]), "out-of-order framework events")
     require(b"FATAL EXCEPTION IN SYSTEM PROCESS" not in log, "system_server crashed")
+    if ams_ready:
+        packages = one(rb"^I/boot_progress_pms_ready" + child + rb"(\d+)\r*$")
+        ready = one(rb"^I/ActivityManager *" + child + rb"System now ready\r*$")
+        apps = one(rb"^I/boot_progress_ams_ready" + child + rb"(\d+)\r*$")
+        require(run.start() < packages.start() < ready.start() < apps.start()
+                and int(run[1]) <= int(packages[1]) <= int(apps[1]), "out-of-order service readiness")
+        require(b"WATCHDOG KILLING SYSTEM PROCESS" not in log, "system_server watchdog")
+        return int(apps[1])
     return int(run[1])
 
 
@@ -234,6 +243,7 @@ def main():
         parser.add_argument(name, type=Path)
     parser.add_argument("--timeout", type=int, default=240)
     parser.add_argument("--vm-graphics", type=Path, help="local raw VM system image with VKMS drivers")
+    parser.add_argument("--ams-ready", action="store_true", help="extend --framework to ActivityManager readiness")
     parser.add_argument("--framework", action="store_true", help="observe system_server via VM serial logcat")
     parser.add_argument("--dual", action="store_true", help="use two CPUs with matching --dual firmware")
     parser.add_argument("--boot-hmac", action="store_true", help="verify boot-level and odsign HMAC on fresh data")
@@ -242,6 +252,8 @@ def main():
     args = parser.parse_args()
     if args.vm_runtime and not args.vm_graphics:
         parser.error("--vm-runtime requires --vm-graphics")
+    if args.ams_ready:
+        args.framework = True
     if args.odsign:
         args.boot_hmac = True
     if args.boot_hmac and args.vm_graphics and not args.framework:
@@ -251,7 +263,7 @@ def main():
     with tempfile.TemporaryDirectory() as tmp:
         normal, secure = run(Path(tmp), args.aosp.resolve(), args.product.resolve(), args.client.resolve(),
                              args.kernel.resolve(), args.bios.resolve(), args.timeout, args.vm_graphics,
-                             args.framework, args.dual, args.boot_hmac, args.vm_runtime, args.odsign)
+                             args.framework, args.dual, args.boot_hmac, args.vm_runtime, args.odsign, args.ams_ready)
         verify(normal, secure)
         if args.odsign:
             verify_odsign(normal, secure)
@@ -267,6 +279,8 @@ def main():
             print("PASS: distinct nonuniform 1024x600 VKMS frames")
         if args.framework:
             print("PASS: system_server at", framework_start(normal), "ms elapsed since boot")
+        if args.ams_ready:
+            print("PASS: ActivityManager ready at", framework_start(normal, ams_ready=True), "ms since boot")
     print("PASS: OP-TEE diagnostic HAL, vdc earlyBootEnded, APEX, Zygote and SurfaceFlinger PIDs")
 
 

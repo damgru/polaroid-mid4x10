@@ -1,0 +1,19 @@
+{
+  "tadu": 2,
+  "id": "t-676cee7e-071e-4a86-9b0a-10ed708e0aae",
+  "title": "Trace Android 17 secure ARM product through system service bootstrap and ActivityManager readiness",
+  "state": "done",
+  "category": "general",
+  "type": "task",
+  "priority": "high",
+  "created": "2026-12-20",
+  "started": "2026-12-20",
+  "assignees": [
+    "agent:codex"
+  ],
+  "closed": "2026-12-20",
+  "result": "Trace Android 17 secure ARM product through system service bootstrap and ActivityManager readiness",
+  "evidence": [
+    "Same Zygote child PID reached system_run 193855 ms, package ready 234146 ms and AMS ready 368874 ms. Trace then failed on first-user AES import. Separate task tracks the crash."
+  ]
+}
