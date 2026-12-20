@@ -1,0 +1,14 @@
+{
+  "tadu": 2,
+  "id": "t-676cee7e-071e-4a86-9b0a-10ed708e0aae",
+  "title": "Trace Android 17 secure ARM product through system service bootstrap and ActivityManager readiness",
+  "state": "in_progress",
+  "category": "general",
+  "type": "task",
+  "priority": "high",
+  "created": "2026-12-20",
+  "started": "2026-12-20",
+  "assignees": [
+    "agent:codex"
+  ]
+}

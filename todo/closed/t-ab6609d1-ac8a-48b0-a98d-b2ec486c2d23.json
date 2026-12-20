@@ -1,0 +1,19 @@
+{
+  "tadu": 2,
+  "id": "t-ab6609d1-ac8a-48b0-a98d-b2ec486c2d23",
+  "title": "Enable dual Cortex-A7 CPUs for OP-TEE Android 17 virtual machine",
+  "state": "done",
+  "category": "general",
+  "type": "task",
+  "priority": "high",
+  "created": "2026-12-20",
+  "started": "2026-12-20",
+  "assignees": [
+    "agent:codex"
+  ],
+  "closed": "2026-12-20",
+  "result": "Enable dual Cortex-A7 CPUs for OP-TEE Android 17 virtual machine",
+  "evidence": [
+    "Rebuilt ARM virt firmware with CFG_TEE_CORE_NB_CORE=2. --dual --framework run passed two CPUs, three TA events, VINTF, vdc, APEX and VKMS frames through system_server at 166607 ms."
+  ]
+}

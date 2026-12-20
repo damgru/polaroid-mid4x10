@@ -100,7 +100,7 @@ def frames(log):
                           later, re.MULTILINE))
 
 
-def run(tmp, aosp, product, client, kernel, bios, timeout=120, graphics=None):
+def run(tmp, aosp, product, client, kernel, bios, timeout=120, graphics=None, framework=False, dual=False):
     disk = stage(tmp, aosp, product, client, graphics)
     card, uid = sd_card.make_card(tmp, disk, metadata=True, data_size=4096 * sd_card.MIB)
     ram = tmp / "ram.gz"
@@ -109,12 +109,16 @@ def run(tmp, aosp, product, client, kernel, bios, timeout=120, graphics=None):
             "printk.devkmsg=on androidboot.hardware=mid4x10 androidboot.boot_part_uuid=" + uid)
 
     def observed(log):
+        if framework:
+            return (re.search(rb"I/boot_progress_system_run\( *\d+\): \d+\r*\n", log) and len(frames(log)) >= 2
+                    or b"init: Service 'zygote' (pid " in log
+                    or b"init: Service 'surfaceflinger' (pid " in log)
         if graphics:
             return len(frames(log)) >= 2 or b"init: Service 'surfaceflinger' (pid " in log
         return b"started service 'surfaceflinger' has pid " in log
 
     return secure_guest.boot(tmp, bios, kernel, ram, args, card=card, timeout=timeout, rng=True,
-                             stop=observed)
+                             stop=observed, framework=framework, dual=dual)
 
 
 def verify(normal, secure):
@@ -138,20 +142,53 @@ def verify(normal, secure):
     require(b"apexd: Marking APEXd as activated" in normal, "APEX activation missing")
 
 
+def framework_start(log):
+    """Match events from init's Zygote and its own system_server child."""
+    def one(pattern):
+        found = list(re.finditer(pattern, log, re.MULTILINE))
+        require(len(found) == 1, "missing or repeated framework event " + pattern.decode())
+        return found[0]
+
+    init = one(rb"init: \.\.\. started service 'zygote' has pid ([1-9]\d*)\b")
+    parent = init[1]
+    pid = rb"\( *" + parent + rb"\): "
+    start = one(rb"^I/boot_progress_preload_start" + pid + rb"(\d+)\r*$")
+    end = one(rb"^I/boot_progress_preload_end" + pid + rb"(\d+)\r*$")
+    fork = one(rb"^I/Zygote *" + pid + rb"System server process ([1-9]\d*) has been created\r*$")
+    require(fork[1] != parent, "invalid system_server PID")
+    child = rb"\( *" + fork[1] + rb"\): "
+    entered = one(rb"^I/SystemServer *" + child + rb"Entered the Android system server!\r*$")
+    run = one(rb"^I/boot_progress_system_run" + child + rb"(\d+)\r*$")
+    require(init.start() < start.start() < end.start() < fork.start() < entered.start() < run.start()
+            and int(start[1]) < int(end[1]) <= int(run[1]), "out-of-order framework events")
+    require(b"FATAL EXCEPTION IN SYSTEM PROCESS" not in log, "system_server crashed")
+    return int(run[1])
+
+
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     for name in ("aosp", "product", "kernel", "bios", "client"):
         parser.add_argument(name, type=Path)
     parser.add_argument("--timeout", type=int, default=240)
     parser.add_argument("--vm-graphics", type=Path, help="local raw VM system image with VKMS drivers")
+    parser.add_argument("--framework", action="store_true", help="observe system_server via VM serial logcat")
+    parser.add_argument("--dual", action="store_true", help="use two CPUs with matching --dual firmware")
     args = parser.parse_args()
+    if args.framework and not args.vm_graphics:
+        parser.error("--framework requires --vm-graphics")
     with tempfile.TemporaryDirectory() as tmp:
         normal, secure = run(Path(tmp), args.aosp.resolve(), args.product.resolve(), args.client.resolve(),
-                             args.kernel.resolve(), args.bios.resolve(), args.timeout, args.vm_graphics)
+                             args.kernel.resolve(), args.bios.resolve(), args.timeout, args.vm_graphics,
+                             args.framework, args.dual)
         verify(normal, secure)
+        if args.dual:
+            require(b"smp: Brought up 1 node, 2 CPUs" in normal, "secondary CPU did not start")
+            print("PASS: two online CPUs at kernel startup")
         if args.vm_graphics:
             require(len(frames(normal)) >= 2, "missing distinct VKMS frames")
             print("PASS: distinct nonuniform 1024x600 VKMS frames")
+        if args.framework:
+            print("PASS: system_server at", framework_start(normal), "ms elapsed since boot")
     print("PASS: OP-TEE diagnostic HAL, vdc earlyBootEnded, APEX, Zygote and SurfaceFlinger PIDs")
 
 

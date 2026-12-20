@@ -1,7 +1,7 @@
 """Reject partial secure and normal world traces from the product VM."""
 import unittest
 
-from tee_image import frames, verify
+from tee_image import frames, framework_start, verify
 
 
 class ProductTest(unittest.TestCase):
@@ -13,6 +13,24 @@ class ProductTest(unittest.TestCase):
         self.assertEqual(frames(start + first * 2 + second.replace(b"varied=1", b"varied=0")
                                 + second.replace(b"1024x600", b"800x600")), {b"1000abcd"})
         self.assertEqual(len(frames(start + first + second)), 2)
+
+    def test_framework_child_and_timing(self):
+        rows = [b"init: ... started service 'zygote' has pid 303",
+                b"I/boot_progress_preload_start(  303): 202712",
+                b"I/boot_progress_preload_end(  303): 270980",
+                b"I/Zygote  (  303): System server process 512 has been created",
+                b"I/SystemServer(  512): Entered the Android system server!",
+                b"I/boot_progress_system_run(  512): 300000"]
+        log = b"\r\n".join(rows)
+        self.assertEqual(framework_start(log), 300000)
+        for row in rows:
+            with self.subTest(row=row), self.assertRaises(ValueError):
+                framework_start(log.replace(row, b""))
+        for bad in (log.replace(b"  512", b"  513"), log.replace(b"512", b"303"),
+                    log.replace(b"300000", b"260000"), log + b"\n" + rows[-1],
+                    log + b"\nFATAL EXCEPTION IN SYSTEM PROCESS"):
+            with self.assertRaises(ValueError):
+                framework_start(bad)
 
     def test_evidence(self):
         services = ("vendor.mid4x10-keymint", "keystore2", "zygote", "surfaceflinger")

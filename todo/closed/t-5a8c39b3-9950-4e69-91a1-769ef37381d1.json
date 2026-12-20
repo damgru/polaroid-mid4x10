@@ -1,0 +1,19 @@
+{
+  "tadu": 2,
+  "id": "t-5a8c39b3-9950-4e69-91a1-769ef37381d1",
+  "title": "Reach Android system_server with secure ARM product and verify Zygote preload and child process",
+  "state": "done",
+  "category": "general",
+  "type": "task",
+  "priority": "high",
+  "created": "2026-12-20",
+  "started": "2026-12-20",
+  "assignees": [
+    "agent:codex"
+  ],
+  "closed": "2026-12-20",
+  "result": "Reach Android system_server with secure ARM product and verify Zygote preload and child process",
+  "evidence": [
+    "Verified single CPU log at 396892 ms and fresh --framework run at 238200 ms. Child PID matched preload parent fork, SystemServer entry and boot_progress_system_run. Invalid PID and ordering tests passed."
+  ]
+}

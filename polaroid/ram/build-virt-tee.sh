@@ -3,12 +3,17 @@
 set -euo pipefail
 umask 077
 ta_options=()
+cores=1
+if [[ ${1:-} == --dual ]]; then
+    cores=2
+    shift
+fi
 if [[ ${1:-} == --boot-state ]]; then
     shift
     [[ $# == 4 ]] || { echo "--boot-state requires AOSP_KEYMINT" >&2; exit 2; }
     ta_options+=(CPPFLAGS_ta_arm32=-DMID4X10_BOOT_STATE)
 fi
-[[ $# == 3 || $# == 4 ]] || { echo "usage: $0 [--boot-state] OPTEE_OS TF_A NEW_OUT [AOSP_KEYMINT]" >&2; exit 2; }
+[[ $# == 3 || $# == 4 ]] || { echo "usage: $0 [--dual] [--boot-state] OPTEE_OS TF_A NEW_OUT [AOSP_KEYMINT]" >&2; exit 2; }
 here=$(dirname "$(realpath "$0")")
 os=$(realpath "$1")
 tf=$(realpath "$2")
@@ -20,7 +25,7 @@ test "$(git -C "$os" rev-parse HEAD)" = c2b0684fcd89929976a8726e6e3af922b48dd2c7
 test "$(git -C "$tf" rev-parse HEAD)" = 1d5aa939bc8d3d892e2ed9945fa50e36a1a924cc
 mkdir "$out"
 export CROSS_COMPILE=arm-linux-gnueabihf-
-optee=(make -s -j"${JOBS:-3}" -C "$os" O="$out/tee" PLATFORM=vexpress-qemu_virt CFG_TEE_CORE_NB_CORE=1)
+optee=(make -s -j"${JOBS:-3}" -C "$os" O="$out/tee" PLATFORM=vexpress-qemu_virt CFG_TEE_CORE_NB_CORE="$cores")
 if [[ $# == 4 ]]; then
     # Build only in scratch space, never put AOSP sources or generated files in this repo.
     mkdir -p "$out/wire/aosp"

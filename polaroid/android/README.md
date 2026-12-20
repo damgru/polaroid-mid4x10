@@ -4944,3 +4944,36 @@ and recorded 7bc5c15d and 7092f4b7 during boot animation. This is a scanout
 test only. The log still showed an odsign key generation failure, no
 Gatekeeper device, and sysfs denials for discard tuning and storage stats.
 It does not establish a working lock screen, Launcher3 or physical Mali output.
+
+#### Follow the product to SystemServer.run
+
+Use the same VM-only inputs as the frame test. For a two-CPU guest,
+rebuild the entire firmware with the matching core count. The original
+one-core OP-TEE configuration cannot bring up CPU1. Keep the existing
+one-CPU build separate. For a single CPU omit both occurrences of
+`--dual` and use the single-core firmware.
+
+```sh
+bash polaroid/ram/build-virt-tee.sh --dual --boot-state "$OPTEE_OS" "$TF_A" "$NEW_OUT" "$AOSP_KEYMINT"
+python3 -B polaroid/tee_image.py "$AOSP" "$PRODUCT" "$TEE_VIRT_KERNEL" "$NEW_OUT/virt.bin" "$NEW_HAL/libhal_check.so" --vm-graphics "$VM_RAW" --dual --framework --timeout 840
+```
+
+The optional framework check uses logcat on the local QEMU userdebug
+serial console. It matches the preload start and end to the init-reported
+Zygote PID and requires the child PID in both SystemServer's entry log
+and boot_progress_system_run. It also checks the previous graphics and
+OP-TEE milestones. With one CPU a diagnostic trace showed 18,596 classes
+loaded, a preload interval of 202712–270980 ms uptime and the child
+reporting 396892 ms elapsed since boot. The initial 420 s observation
+expired while the child was reading configuration. A separate single-core
+run with filtered serial logcat passed the framework check at 238200 ms.
+Variability is substantial under emulation. This is neither a
+boot completion time nor a measurement of tablet performance.
+
+With two CPUs, the kernel reported two online cores, the OP-TEE driver
+initialized and the diagnostic TA confirmed SharedSecret, earlyBootEnded
+and MODULE_HASH. The dual-core run passed the frame and framework checks
+with preload from 120284 to 150703 ms and system_server at 166607 ms.
+BootAnimation still encountered SELinux denials on the primary DRM node.
+This tests PSCI at initial boot only. It does not cover
+hotplug or the RK3126 secondary CPU startup method.
