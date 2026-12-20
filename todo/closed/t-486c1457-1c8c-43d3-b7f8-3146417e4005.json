@@ -1,0 +1,19 @@
+{
+  "tadu": 2,
+  "id": "t-486c1457-1c8c-43d3-b7f8-3146417e4005",
+  "title": "Reject mismatched live SD partition offsets before Android first stage",
+  "state": "done",
+  "category": "general",
+  "type": "task",
+  "priority": "high",
+  "created": "2026-12-20",
+  "started": "2026-12-20",
+  "assignees": [
+    "agent:codex"
+  ],
+  "closed": "2026-12-20",
+  "result": "Reject mismatched live SD partition offsets before Android first stage",
+  "evidence": [
+    "Compiled all four GPT starts and sizes into the guarded ARM ramdisk. CPU0 trial rejected one sector less data before block mounts while preserving names, UUIDs and starts. Correct layout reached Android services. Moved clock sampling earlier after a missed entry breakpoint. 233 regression tests passed."
+  ]
+}

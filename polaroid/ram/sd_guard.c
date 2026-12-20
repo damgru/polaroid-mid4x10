@@ -125,6 +125,19 @@ int sd_guard_type(const char *buf, word size)
     return buf && size == 3 && equal(buf, size, "SD\n");
 }
 
+#ifdef SD_GEOMETRY
+// Linux exposes partition start and size in 512-byte sectors. Compare
+// canonical decimal text directly, avoiding overflow on 32-bit ARM.
+int sd_guard_extent(word part, word is_size, const char *buf, word size)
+{
+    static const char *const geometry[] = SD_GEOMETRY;
+    _Static_assert(sizeof(geometry) / sizeof(*geometry) == 8, "expected four partitions");
+    return part >= 1 && part <= 4 && is_size <= 1 && buf && size >= 2 &&
+           size <= LIMIT && buf[size - 1] == '\n' &&
+           equal(buf, size - 1, geometry[(part - 1) * 2 + is_size]);
+}
+#endif
+
 #ifndef SD_GUARD_HOST
 static long syscall5(word nr, word a, word b, word c, word d, word e)
 {
@@ -162,10 +175,21 @@ static word read_file(const char *path, char *buf)
 static int card_matches(char *buf)
 {
     static char path[] = "/sys/block/mmcblk0/mmcblk0p1/uevent";
+#ifdef SD_GEOMETRY
+    static char start[] = "/sys/block/mmcblk0/mmcblk0p1/start";
+    static char size[] = "/sys/block/mmcblk0/mmcblk0p1/size";
+#endif
     if (!sd_guard_type(buf, read_file("/sys/block/mmcblk0/device/type", buf)))
         return 0;
     for (word part = 1; part <= 4; ++part) {
-        path[sizeof(path) - sizeof("/uevent") - 1] = '0' + part;
+        const word digit = sizeof(path) - sizeof("/uevent") - 1;
+        path[digit] = '0' + part;
+#ifdef SD_GEOMETRY
+        start[digit] = size[digit] = path[digit];
+        if (!sd_guard_extent(part, 0, buf, read_file(start, buf)) ||
+            !sd_guard_extent(part, 1, buf, read_file(size, buf)))
+            return 0;
+#endif
         if (!sd_guard_partition(part, buf, read_file(path, buf)))
             return 0;
     }

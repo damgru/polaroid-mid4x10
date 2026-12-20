@@ -1819,6 +1819,16 @@ card at mmcblk0. The guard allows 100 retries at 100 ms intervals for
 Linux to discover the SD card. It checks the kernel card type (SD),
 the four partition names in order (boot, system, mid4x10-data,
 mid4x10-meta) and the actual boot PARTUUID from the partition uevent.
+For guarded card images the packer also embeds the four start sectors
+and lengths from the generated, checked GPT. PID 1 compares the kernel's
+decimal sysfs start and size attributes in 512-byte sectors. Rebuild
+the guarded ramdisk after resizing or moving a partition. Existing
+images retain their previous checks. The CPU0-only test shortens data
+by one sector on a disposable disk, confirms that all other partition
+fields match, then checks that PID 1 pauses before mounting anything
+from that disk. The layout check cannot identify a bit-for-bit clone,
+verify filesystem contents or prevent card replacement after the check.
+
 It unmounts sysfs before passing control to Android with the original
 arguments and environment. The ordinary ramdisk is unchanged.
 

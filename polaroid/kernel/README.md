@@ -1832,7 +1832,7 @@ selection, boot CPU identity and recovery independent of eMMC unproven.
 Append `--qemu-sd-guard` to the CPU0-only command above. The harness
 reuses the guarded ARM ramdisk from the virtual monitor test. With the
 board DT there is no PL011 console, so it traces the ARM system calls
-through QEMU's private debug socket. All four boots use disposable
+through QEMU's private debug socket. All five boots use disposable
 overlays. The host exposes only a regular file as a virtual SD card.
 
 | Input | Observed PID 1 behavior |
@@ -1840,6 +1840,7 @@ overlays. The host exposes only a regular file as a virtual SD card.
 | Factory PARM and simulated normal eMMC driver state passed to the ARM loader | Unmounted proc and paused before sysfs |
 | Valid XBC checksum with a one-bit change to the expected boot UUID | Unmounted proc and paused before sysfs |
 | Unmodified ramdisk and a one-bit change to the GPT boot UUID | Unmounted proc and sysfs, then paused |
+| Data partition shortened by one 512-byte sector, names, UUIDs and starts unchanged | Unmounted proc and sysfs, then paused |
 | Original Android SD arguments, XBC and GPT | Unmounted both, executed /init.android with argv[0] set to /init, mounted metadata read-write and system read-only |
 
 The trace checks read-only, nosuid, nodev and noexec flags and successful

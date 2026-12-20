@@ -8,7 +8,7 @@ import tempfile
 import unittest
 
 from ram.system_disk import first_stage
-from sd_guard import ACCEPT, PROBE, REJECT, SOURCE, build, verify
+from sd_guard import ACCEPT, PROBE, REJECT, SOURCE, build, geometry_flags, verify
 
 
 UID = "12345678-9abc-4def-8123-456789abcdef"
@@ -22,7 +22,9 @@ class GuardTest(unittest.TestCase):
         with tempfile.TemporaryDirectory() as tmp:
             lib = Path(tmp) / "guard.so"
             subprocess.run(["cc", "-Wall", "-Wextra", "-Werror", "-fPIC", "-shared", "-DSD_GUARD_HOST",
-                            f'-DSD_BOOT_UUID="{UID}"', SOURCE, "-o", lib], check=True)
+                            f'-DSD_BOOT_UUID="{UID}"',
+                            '-DSD_GEOMETRY={"32","8","40","128","168","64","232","32"}',
+                            SOURCE, "-o", lib], check=True)
             parser = ctypes.CDLL(str(lib)).sd_guard_accept
             parser.argtypes = [ctypes.c_char_p, ctypes.c_ulong] * 2
 
@@ -59,6 +61,37 @@ class GuardTest(unittest.TestCase):
                         boot + b"PARTUUID=other\n", boot.replace(b"PARTUUID", b"OTHERPARTUUID"),
                         boot + b"x=\0\n", boot + b"x" * 4096 + b"\n", b"PARTNAME=boot\n", b""):
                 self.assertFalse(partition(1, bad, len(bad)))
+
+            extent = library.sd_guard_extent
+            extent.argtypes = [ctypes.c_ulong, ctypes.c_ulong, ctypes.c_char_p, ctypes.c_ulong]
+            starts = (32, 40, 168, 232)
+            sizes = (8, 128, 64, 32)
+            for part, (start, size) in enumerate(zip(starts, sizes), 1):
+                for is_size, expected in ((0, start), (1, size)):
+                    value = f"{expected}\n".encode()
+                    self.assertTrue(extent(part, is_size, value, len(value)))
+                    for bad in (f"{expected + 1}\n".encode(), f"{expected} \n".encode(),
+                                f"{expected};\n".encode(), f"{expected}x\n".encode(),
+                                str(expected).encode()):
+                        with self.subTest(part=part, is_size=is_size, bad=bad):
+                            self.assertFalse(extent(part, is_size, bad, len(bad)))
+            for part, is_size in ((0, 0), (5, 0), (1, 2), (0, 1), (5, 1)):
+                self.assertFalse(extent(part, is_size, b"32\n", 3))
+
+    def test_compiled_layout(self):
+        layout = (32, 8, 40, 128, 168, 64, 232, 32)
+        self.assertEqual(geometry_flags(layout),
+                         ['-DSD_GEOMETRY={"32","8","40","128","168","64","232","32"}'])
+        for bad in (layout[:-1], layout + (264, 1), layout[:-1] + (0,), layout[:-1] + (True,),
+                    layout[:-1] + ("1",), layout[:-2] + (231, 32), layout[:-2] + (2**32 - 1, 2)):
+            with self.subTest(bad=bad), self.assertRaises(ValueError):
+                build(UID, extents=bad)
+        with self.assertRaises(ValueError):
+            first_stage(b"original", sd=True, metadata=True, sd_extents=layout)
+        kwargs = dict(sd=True, metadata=True, sd_guard_uuid=UID)
+        packed = first_stage(b"original", sd_extents=layout, **kwargs)
+        self.assertNotEqual(packed, first_stage(b"original", sd_extents=layout[:-1] + (31,), **kwargs))
+        self.assertEqual(packed, first_stage(b"original", sd_extents=layout, **kwargs))
 
     def test_live_evidence(self):
         start = b"Kernel command line: " + CMD

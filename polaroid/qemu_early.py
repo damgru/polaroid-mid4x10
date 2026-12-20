@@ -496,7 +496,7 @@ def trace_sd_guard(sock, syms, read, stop, case):
         op = "Z" if enable else "z"
         require(request(sock, f"{op}1,{syms[name]:x},4") == b"OK", "cannot watch SD guard")
 
-    require(case in ("stock-emmc", "wrong-uuid", "wrong-card", "accept"), "unknown SD guard case")
+    require(case in ("stock-emmc", "wrong-uuid", "wrong-card", "short-data", "accept"), "unknown SD guard case")
     watch("sys_reboot")
     watch("sys_execve")
     watch("sys_pause")
@@ -736,6 +736,19 @@ def observe(sock, syms, base, blob, stale, mib=None, remap=None, timer=False, pi
                 for key in ("smp_init", "do_basic_setup", "do_initcalls", "populate_rootfs",
                             "do_populate_rootfs"):
                     stop(syms[key])
+                    # Sample before the driver initcalls. Waiting for two
+                    # scheduler calls after load_elf_binary can miss /init's
+                    # entry entirely when exec returns within a single tick.
+                    if tablet and key == "do_initcalls":
+                        def sched_ns():
+                            ret = stop(syms["sched_clock"])
+                            stop(ret)
+                            low, high = args()
+                            return low + (high << 32)
+
+                        start, end = sched_ns(), sched_ns()
+                        check_sched_clock(start, end)
+                        print(f"QEMU ARM sched_clock: {start} -> {end} ns")
                     if dual and key == "smp_init":
                         stop(syms["psci_boot_secondary"])
                         require(args()[0] == 1, "expected PSCI start of CPU1")
@@ -772,16 +785,6 @@ def observe(sock, syms, base, blob, stale, mib=None, remap=None, timer=False, pi
                     if guard_case != "accept":
                         return
                 if entry is not None:
-                    if tablet:
-                        def sched_ns():
-                            ret = stop(syms["sched_clock"])
-                            stop(ret)
-                            low, high = args()
-                            return low + (high << 32)
-
-                        start, end = sched_ns(), sched_ns()
-                        check_sched_clock(start, end)
-                        print(f"QEMU ARM sched_clock: {start} -> {end} ns")
                     if dual:
                         first = cpu_user_ns(syms, read)
                     result = android_mounts(entry, sock, syms, read, word, stop, sd_match,
@@ -971,7 +974,9 @@ def early(build, *, memory=False, full_stock=None, irq=False, timer=False, pid1=
                 uid = str(UUID(table["partitions"][0]["uuid"]))
                 packed_kernel = read_local(packed_kernel, BOOT)
                 if qemu_sd_guard:
-                    payload = first_stage(init, sd=True, metadata=True, extra=modules, sd_guard_uuid=uid)
+                    from sd_guard import geometry
+                    payload = first_stage(init, sd=True, metadata=True, extra=modules,
+                                          sd_guard_uuid=uid, sd_extents=geometry(card))
                 verify_slot(kernel, payload, uid, packed_kernel, packed_blob)
                 kernel = packed_kernel
         elif synthetic_sd:
@@ -1132,7 +1137,7 @@ def early(build, *, memory=False, full_stock=None, irq=False, timer=False, pid1=
             matches = (True, False) if synthetic_sd else (True,) if tablet else (None,)
             trials = [(match, None, card, tree) for match in matches]
             if qemu_sd_guard:
-                from sd_guard import changed_card
+                from sd_guard import changed_card, shortened_data
                 from loader_cmdline import command
                 swapped = changed_card(card, Path(tmp), uid)
                 # Model an eMMC fallback with the original PARM and driver
@@ -1147,7 +1152,9 @@ def early(build, *, memory=False, full_stock=None, irq=False, timer=False, pid1=
                 require([w for w in words if w.startswith(b"storagemedia=")] == [b"storagemedia=emmc"]
                         and b"androidboot.hardware=rk30board" in words, "missing factory eMMC arguments")
                 trials = [(True, "stock-emmc", card, emmc), (False, "wrong-uuid", card, tree),
-                          (True, "wrong-card", swapped, tree), (True, "accept", card, tree)]
+                          (True, "wrong-card", swapped, tree),
+                          (True, "short-data", shortened_data(card, Path(tmp)), tree),
+                          (True, "accept", card, tree)]
             for match, guard_case, disk, guest_tree in trials:
                 xbc_uid = str(UUID(int=UUID(uid).int ^ 1)) if match is False else uid
                 ramdisk = sd_bootconfig(payload, xbc_uid) if match is False else blob

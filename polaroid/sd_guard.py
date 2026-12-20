@@ -1,4 +1,5 @@
 """Bind a private SD probe ramdisk to its boot partition before Android mounts anything."""
+import json
 from pathlib import Path
 import subprocess
 import tempfile
@@ -13,7 +14,34 @@ ACCEPT = b"MID4X10: SD guard accepted"
 REJECT = b"MID4X10: SD guard rejected"
 
 
-def build(uid):
+def partition_table(card):
+    require(card.is_file() and not card.is_symlink(), "expected a regular SD image")
+    table = json.loads(subprocess.check_output(["sfdisk", "--json", card]))["partitiontable"]
+    parts = table["partitions"]
+    require(table["label"] == "gpt" and table["sectorsize"] == 512 and
+            [p["name"] for p in parts] == ["boot", "system", "mid4x10-data", "mid4x10-meta"],
+            "unexpected guarded SD layout")
+    return parts
+
+
+def geometry(card):
+    # make_card has checked this generated image against the requested layout.
+    return tuple(p[key] for p in partition_table(card) for key in ("start", "size"))
+
+
+def geometry_flags(extents):
+    if extents is None:
+        return []  # Standalone UUID parser tests without a generated card.
+    require(len(extents) == 8 and all(type(n) is int and 0 < n < 2**32 for n in extents),
+            "invalid SD sector counts")
+    end = 0
+    for start, size in zip(extents[::2], extents[1::2]):
+        require(end <= start and start + size <= 2**32, "invalid SD sector range")
+        end = start + size
+    return ["-DSD_GEOMETRY={" + ",".join(f'"{n}"' for n in extents) + "}"]
+
+
+def build(uid, *, extents=None):
     parsed = UUID(uid)
     require(str(parsed) == uid and parsed.int, "expected a canonical nonzero SD boot UUID")
     with tempfile.TemporaryDirectory() as tmp:
@@ -22,7 +50,7 @@ def build(uid):
                         "-ffreestanding", "-fno-stack-protector", "-fno-pie", "-nostdlib", "-static",
                         "-fuse-ld=lld", "-Wl,--build-id=none,-s,-z,max-page-size=4096",
                         "-Oz", "-Wall", "-Wextra", "-Werror", f'-DSD_BOOT_UUID="{uid}"',
-                        SOURCE, "-o", binary], check=True)
+                        *geometry_flags(extents), SOURCE, "-o", binary], check=True)
         return binary.read_bytes()
 
 
@@ -48,6 +76,23 @@ def verify(log, *, accepted, wrong_uuid=False, wrong_card=False, live=False):
             "Android initialization or mount before SD guard")
     if accepted:
         require(b"init: Switching root" in log, "SD guard did not hand off to Android")
+
+
+def shortened_data(card, negative):
+    """Negative control retaining every partition identity and starting sector."""
+    expected = partition_table(card)
+    disk = negative / "short-data.raw"
+    require(not disk.exists() and not disk.is_symlink(), "expected fresh negative control")
+    subprocess.run(["cp", "--reflink=auto", "--sparse=always", card, disk], check=True)
+    expected[2]["size"] -= 1
+    subprocess.run(["sfdisk", "--no-reread", "--no-tell-kernel", "--wipe", "never",
+                    "--wipe-partitions", "never", "-N", "3", disk], check=True, text=True,
+                   input=f"size={expected[2]['size']}\n", stdout=subprocess.PIPE)
+    actual = partition_table(disk)
+    for part in expected + actual:
+        part.pop("node", None)
+    require(actual == expected, "geometry control changed other GPT fields")
+    return disk
 
 
 def changed_card(card, negative, uid):
