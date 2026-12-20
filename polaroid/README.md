@@ -274,6 +274,33 @@ that any layout is safe on the board.
 | Earlier stress case above loader bank | 0x68008000 | 0x65bf0000 |
 | Earlier stress case inside stack reservation | 0x67e00000 | 0x65bf0000 |
 
+Run a separate diskless test to continue through the MMU switch,
+board FDT selection, early argument handling, initrd reservation and
+Linux bootconfig parsing. This requires vmlinux with symbols, Image,
+zImage, the SD DTB, fdtput and ARM QEMU. Use the Android SD profile
+with forced bootconfig parsing. The original decompressor tests still
+stop before entering the uncompressed kernel.
+
+```sh
+python3 -B polaroid/qemu_early.py "$ANDROID_BUILD"
+EARLY_QEMU_BUILD="$ANDROID_BUILD" python3 -B -m unittest discover -s polaroid -p test_qemu_early.py
+```
+
+With a smaller 1,261,568-byte synthetic ramdisk, the board kernel
+reserved 0x65bf0000 in place or 0x655f3000 after relocation. Both
+cases parsed five nodes and 103 bytes including the Android hardware
+name and synthetic boot UUID with no androidboot arguments in the DT.
+The negative control adds the legacy initrd argument from the parameter
+layout. It overrides the correct FDT range with 8 MiB at 0x62000000.
+No bootconfig nodes were found there.
+
+The running tablet's Android 5.1.1 kernel command line contained no
+initrd argument. The live chosen properties were unavailable through
+/proc/device-tree. This observation covers the stock boot only. It
+does not establish the final DTB or argument fixups for external boot.
+The emulator stopped after setup_boot_config, before interrupt
+initialization, device drivers or userspace.
+
 The private loader's bootrk path and the Rockchip reference at 1ab854d
 (common/cmd_bootrk.c, common/image-fdt.c and lib/lmb.c) support a
 conditional estimate. Assume the loader's 128 MiB sizing cap is reached,

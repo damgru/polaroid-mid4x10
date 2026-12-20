@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Run the ARM decompressor under QEMU TCG, stopping before Linux executes."""
+"""Run the ARM decompressor under QEMU TCG. The CLI stops before Linux executes."""
 import argparse
 from pathlib import Path
 import socket
@@ -37,7 +37,7 @@ def compare(sock, base, expected):
         require(actual == block.hex().encode(), f"memory differs at block {base+offset:#x}")
 
 
-def run(entry, payload, expected_r2, image, tree, *, external_ramdisk=None):
+def run(entry, payload, expected_r2, image, tree, *, external_ramdisk=None, after_image=None):
     with tempfile.TemporaryDirectory() as tmp, socket.socket(socket.AF_UNIX) as sock:
         (Path(tmp) / "probe").write_bytes(payload)
         args = ["qemu-system-arm", "-M", "virt", "-cpu", "cortex-a7", "-accel", "tcg",
@@ -81,6 +81,9 @@ def run(entry, payload, expected_r2, image, tree, *, external_ramdisk=None):
                     print(f"Matched {len(pattern)} synthetic ramdisk bytes at {base:#x}")
                 print(f"Stopped at pc={regs[15]:#x} r2={regs[2]:#x}, "
                       f"matched {len(image)} Image and {len(tree)} DTB bytes")
+                # Only qemu_early opts into continuing beyond the decompressor.
+                if after_image is not None:
+                    after_image(sock)
             finally:
                 vm.kill()
 

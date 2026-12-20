@@ -1,0 +1,19 @@
+{
+  "tadu": 2,
+  "id": "t-b1a7660a-ec8e-4a85-8b46-45889768176b",
+  "title": "Verify early Linux bootconfig parsing with the board DTB and a stale initrd argument",
+  "state": "done",
+  "category": "general",
+  "type": "task",
+  "priority": "high",
+  "created": "2026-12-20",
+  "started": "2026-12-20",
+  "assignees": [
+    "agent:codex"
+  ],
+  "closed": "2026-12-20",
+  "result": "Verify early Linux bootconfig parsing with the board DTB and a stale initrd argument",
+  "evidence": [
+    "HW77 in diskless QEMU reserved the synthetic ramdisk in place and after relocation. Both yielded five XBC nodes and the expected UUID. Legacy initrd override produced zero nodes. Stock cmdline has no initrd argument. External firmware path still unknown."
+  ]
+}
