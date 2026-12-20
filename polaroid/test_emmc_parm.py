@@ -1,4 +1,5 @@
 """Replay stock eMMC fallback and normal boot arguments without loading a partition."""
+from io import BytesIO
 import os
 from pathlib import Path
 import shutil
@@ -9,7 +10,7 @@ from unittest.mock import patch
 
 from check_fdt_relocation import relocate
 from check_sd_parm import emmc_windows, probe, selection
-from check_sd_selector import headers, load
+from check_sd_selector import exercise, headers, load
 from check_stock import read_local
 from loader_cmdline import command
 from ram import sd_card
@@ -44,6 +45,16 @@ class EmmcTest(unittest.TestCase):
             (root / "sample-106496").write_bytes(b"ANDROID!")
             with self.assertRaisesRegex(ValueError, "RockUSB header"):
                 emmc_windows(root, root)
+
+    @unittest.skipUnless(all(os.getenv(k) for k in ("SD_SELECTOR", "EMMC_BACKUP", "LOADER_SAMPLES")),
+                         "requires private samples, U-Boot and Unicorn")
+    def test_factory_id_on_sd_selects_update(self):
+        code = load(Path(os.environ["SD_SELECTOR"]))
+        windows, _ = emmc_windows(Path(os.environ["EMMC_BACKUP"]), Path(os.environ["LOADER_SAMPLES"]))
+        # Return the factory ID unchanged for the SD probe only. No backing
+        # storage, firmware reads or execution of the selected update path.
+        result = exercise(code, windows[64], disk=BytesIO(), expected=())
+        self.assertEqual(result, ("SD", ["SD"], [("SD", 64, 4)], 2, [b"SDCard Update."]))
 
     def assert_emmc_args(self, code, tree, path, expected, line, state, mode):
         self.assertTrue(line == expected)

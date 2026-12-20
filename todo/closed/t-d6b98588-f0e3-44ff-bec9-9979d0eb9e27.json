@@ -1,0 +1,19 @@
+{
+  "tadu": 2,
+  "id": "t-d6b98588-f0e3-44ff-bec9-9979d0eb9e27",
+  "title": "Check factory eMMC identification sectors against stock ARM SD selection without running updates",
+  "state": "done",
+  "category": "general",
+  "type": "task",
+  "priority": "high",
+  "created": "2026-12-20",
+  "started": "2026-12-20",
+  "assignees": [
+    "agent:codex"
+  ],
+  "closed": "2026-12-20",
+  "result": "Check factory eMMC identification sectors against stock ARM SD selection without running updates",
+  "evidence": [
+    "Pinned ARM U-Boot queried the original ID window through simulated SD once, selected SD mode 2, printed Update and returned true for the update predicate. No further reads or update. All 110 tests passed."
+  ]
+}

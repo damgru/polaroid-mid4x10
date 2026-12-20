@@ -592,6 +592,14 @@ RockUSB samples directory. No raw device or physical card is needed.
 SD_SELECTOR="$SD_SELECTOR" EMMC_BACKUP="$PRIVATE" LOADER_SAMPLES="$SAMPLES" python3 -B -m unittest discover -s polaroid -p test_emmc_parm.py -v
 ```
 
+**Do not clone the eMMC prefix onto a boot card.** In a separate run
+the simulated SD controller returned the unmodified four sectors at
+LBA 64 from the validated eMMC prefix. Stock ARM code initialized only
+SD, made one identification read, selected SD and printed
+`SDCard Update.` (mode 2). The independent update predicate returned
+true. No partition read or update was attempted. This tests U-Boot
+after entry, without creating an image or predicting BootROM priority.
+
 With the card absent, ARM selected device 2 and parsed the original
 parameters. The harness called StorageReadLba with each partition lookup.
 Both 4096-byte headers at physical sectors 90112 and 114688 matched
