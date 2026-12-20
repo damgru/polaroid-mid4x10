@@ -1,0 +1,51 @@
+--- a/sound/drivers/aloop.c
++++ b/sound/drivers/aloop.c
+@@ -148,0 +149,2 @@
++	snd_pcm_uframes_t vm_frames;
++	bool vm_underrun;
+@@ -565,0 +568,2 @@
++	dpcm->vm_frames = 0;
++	dpcm->vm_underrun = false;
+@@ -643,0 +648,26 @@
++	unsigned int silent_start = dst_off;
++
++	/* Private QEMU control: don't replay stale data before ALSA detects
++	 * an underrun. Keep the capture clock running, including any gap.
++	 */
++	if (runtime->state == SNDRV_PCM_STATE_RUNNING &&
++	    runtime->access == SNDRV_PCM_ACCESS_RW_INTERLEAVED &&
++	    runtime->format == SNDRV_PCM_FORMAT_S16_LE &&
++	    runtime->channels == 2 && runtime->rate == 44100 &&
++	    runtime->stop_threshold == runtime->buffer_size) {
++		snd_pcm_uframes_t avail = READ_ONCE(runtime->control->appl_ptr) - play->vm_frames;
++
++		if ((snd_pcm_sframes_t)avail < 0)
++			avail += runtime->boundary;
++		if (play->vm_underrun || avail > runtime->buffer_size)
++			avail = 0;
++		if (bytes > avail * play->pcm_salign) {
++			clear_bytes = bytes - avail * play->pcm_salign;
++			bytes -= clear_bytes;
++			silent_start = (dst_off + bytes) % capt->pcm_buffer_size;
++			if (!play->vm_underrun)
++				pr_warn_ratelimited("snd-aloop: VM XRUN valid=%u silent=%u frames\n",
++						    bytes / play->pcm_salign, clear_bytes / play->pcm_salign);
++			play->vm_underrun = true;
++		}
++	}
+@@ -680,0 +711,4 @@
++		unsigned int start = capt->buf_pos;
++
++		if (play->vm_underrun)
++			capt->buf_pos = silent_start;
+@@ -681,0 +716 @@
++		capt->buf_pos = start;
+@@ -707,0 +743,5 @@
++	if (dpcm->substream->stream == SNDRV_PCM_STREAM_PLAYBACK) {
++		dpcm->vm_frames += delta / dpcm->pcm_salign;
++		if (dpcm->vm_frames >= dpcm->substream->runtime->boundary)
++			dpcm->vm_frames -= dpcm->substream->runtime->boundary;
++	}
+@@ -1026,0 +1067,2 @@
++	if (dpcm->vm_underrun && runtime->state == SNDRV_PCM_STATE_RUNNING)
++		return SNDRV_PCM_POS_XRUN;

@@ -646,6 +646,38 @@ bit 15 at offset 0x144. Do not assume the bootloader leaves it in VPU
 mode or that this driver supports that HEVC block. The test guest has
 no physical VPU. See the [Android video tests](../android/README.md#h264-on-armv7).
 
+## QEMU ALSA underrun control
+
+Use a completed Linux 7.3.9 VM build with modular snd-aloop for
+`VM_OUT`. Run from the fork root. The optional module below is an
+experiment for a virtual stereo device. Keep it out of board builds.
+The test writes a numbered ring exactly once, checks that ALSA actually
+reports XRUN and requires every frame once followed by silence. It
+runs entirely in RAM without Android's audio HAL or the board codec.
+
+```sh
+set -eu
+lab=$(mktemp -d)
+mkdir -p "$lab/sound/drivers" "$lab/sound/core"
+cp "$VM_OUT/source/sound/drivers/aloop.c" "$lab/sound/drivers/"
+cp "$VM_OUT/sound/core/snd-timer.ko" "$lab/sound/core/"
+(cd "$lab" && echo 'd0131dcac9fcc83938449ea3627d3eef341883e7ab543b5e6e5c5f06aa4ceff7  sound/drivers/aloop.c' | sha256sum -c -)
+git -C "$lab" apply --unidiff-zero "$PWD/polaroid/kernel/mid4x10-vm-aloop.patch"
+printf '%s\n' 'obj-m := snd-aloop.o' 'snd-aloop-y := aloop.o' > "$lab/sound/drivers/Makefile"
+make -C "$VM_OUT" ARCH=arm LLVM=1 M="$lab/sound/drivers" modules
+python3 -B polaroid/ram/bionic_smoke.py "$AOSP" "$VM_OUT/arch/arm/boot/zImage" \
+    --product "$PROD" --first-stage --audio "$lab" --audio-xrun
+```
+
+For the baseline substitute `--audio "$VM_OUT"` in the last command.
+The baseline failed with 755 and 815 repeated frames for 4096 and
+16384 frames respectively. Counts depend on scheduling. The patched
+module preserved the XRUN and yielded zero repeats at both sizes.
+It limits the 44100 Hz interleaved stereo copy to frames committed by
+the writer and fills the remaining capture time with silence. Loading
+an external module sets the kernel's out-of-tree taint flag. Retest
+AudioTrack independently, where silence inside the signal is a failure.
+
 ## Internal RK3126 audio
 
 The `--audio` profile extends `--video` with ALSA, simple-card, Rockchip I²S

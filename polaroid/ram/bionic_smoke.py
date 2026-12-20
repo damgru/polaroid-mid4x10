@@ -100,6 +100,8 @@ def main():
                         help="force pure swrast and check a synthetic EGL window with real gralloc buffers")
     parser.add_argument("--render", action="store_true", help="render a Mesa softpipe GLES2 frame to gralloc")
     parser.add_argument("--atomic", action="store_true", help="test DRM atomic commits and fences")
+    parser.add_argument("--audio-xrun", action="store_true",
+                        help="with --audio, force underruns on QEMU loopback instead of loading the board codec")
     parser.add_argument("--audio", type=Path, help="SD audio build with codec and ALSA loopback modules")
     parser.add_argument("--video", type=Path, help="SD kernel build with Hantro and VISL test modules")
     parser.add_argument("--avc", type=Path, help="decode a generated frame with the AOSP libavc probe")
@@ -118,6 +120,8 @@ def main():
         parser.error("--network requires --product and --first-stage")
     if args.avc and not args.gralloc:
         parser.error("--avc requires --gralloc")
+    if args.audio_xrun and not args.audio:
+        parser.error("--audio-xrun requires --audio")
     if args.audio and (not args.product or not args.first_stage or args.radio):
         parser.error("--audio requires --product and --first-stage without radio probes")
     if args.video and (not args.product or not args.first_stage or args.radio):
@@ -201,6 +205,8 @@ def main():
         avc = args.avc / "libmid4x10_avc_probe.so"
         sources.extend(["-DAVC_TEST", avc])
     if args.audio:
+        if args.audio_xrun:
+            sources.append("-DAUDIO_XRUN")
         tiny = args.aosp / "external/tinyalsa_new"
         sources.extend(["-DAUDIO_TEST", Path(__file__).with_name("audio_probe.c"),
                         "-I", tiny / "include", "-Wno-macro-redefined",
@@ -338,8 +344,10 @@ def main():
             extra.append(("vendor/lib/" + avc.name, 0o100755, avc.read_bytes()))
             extra.append(("baseline.h264", 0o100400, h264_frame.headers() + h264_frame.idr()))
         if args.audio:
-            for path in ("sound/core/snd-timer.ko", "sound/drivers/snd-aloop.ko",
-                         "mid4x10-codec/rk312x_codec.ko"):
+            modules = ["sound/core/snd-timer.ko", "sound/drivers/snd-aloop.ko"]
+            if not args.audio_xrun:
+                modules.append("mid4x10-codec/rk312x_codec.ko")
+            for path in modules:
                 module = args.audio / path
                 extra.append((module.name, 0o100400, module.read_bytes()))
         if args.video:
@@ -425,7 +433,12 @@ def main():
             markers.append(b"Mesa EGL client and GLES1/GLES2 exports ready")
         if args.avc:
             markers.append(b"AOSP libavc decoded 640x480 H264 to gralloc NV12")
-        if args.audio:
+        if args.audio_xrun:
+            rows = re.findall(rb"ALSA underrun ring=(\d+) repeats=(\d+)", log)
+            if rows != [(b"4096", b"0"), (b"16384", b"0")]:
+                raise SystemExit(f"Missing underrun evidence or stale playback (ring, repeats): {rows}")
+            markers.append(b"ALSA forced underruns verified")
+        elif args.audio:
             markers.append(b"tinyalsa stereo loopback verified at 44100 and 48000 Hz")
         if args.video:
             markers.append(b"VISL H264 request and NV12 DMA-BUF capture verified")
