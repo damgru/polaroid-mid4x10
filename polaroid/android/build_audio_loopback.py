@@ -23,10 +23,13 @@ def service_config(record):
     text = (SOURCE / (NAME + ".rc")).read_text()
     if not record:
         return text
-    # Keep the existing service names, file labels, UIDs and startup gate.
+    # The audio service can be published before PackageManager grants
+    # default permissions on first boot. Leave the output trigger alone.
     start = "service mid4x10-audio-play /system/bin/mid4x10-audio-play\n"
-    if text.count(start) != 1:
+    early = "on property:init.svc.bootanim=running && property:init.svc.audioserver=running\n"
+    if text.count(start) != 1 or text.count(early) != 1:
         raise ValueError("unexpected loopback service configuration")
+    text = text.replace(early, "on property:sys.boot_completed=1\n")
     return text.replace(start, start.rstrip() + " vm-record\n")
 
 

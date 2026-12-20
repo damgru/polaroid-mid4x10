@@ -1547,8 +1547,11 @@ The finite source can underrun after the trailing silence.
 In the first VM experiment (before adding the generic machine guard),
 AudioSystem returned EX_SECURITY for com.android.shell with source 6.
 AAudio reported AAUDIO_ERROR_INTERNAL and the reader exited with status 1.
-The source completed, but that does not prove recording. Keep the
-permissions and SELinux checks intact when diagnosing this result.
+The source completed, but that does not prove recording. The audio
+service was available before PackageManager assigned the initial default
+permissions. The record fixture now waits for sys.boot_completed=1.
+This changes only its start trigger. The playback probe still starts
+during the boot animation. No permissions or SELinux rules change.
 
 The product selects the vendor APEX com.android.hardware.audio and the
 AOSP effects configuration. The core AIDL v4 manifest advertises default,

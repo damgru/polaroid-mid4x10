@@ -236,7 +236,13 @@ init: Service 'mid4x10-audio-play' (pid 446) exited with status 0 oneshot
         self.assertEqual(service_config(False), default)
         record = service_config(True)
         self.assertEqual(record.count(" vm-record\n"), 1)
-        self.assertEqual(record.replace(" vm-record\n", "\n"), default)
+        early = "on property:init.svc.bootanim=running && property:init.svc.audioserver=running\n"
+        late = "on property:sys.boot_completed=1\n"
+        self.assertIn(early, default)
+        self.assertNotIn(early, record)
+        self.assertEqual(record.count(late), 1)
+        self.assertIn(late + "    start mid4x10-audio-wait\n", record)
+        self.assertEqual(record.replace(late, early).replace(" vm-record\n", "\n"), default)
 
     def test_setup(self):
         check_audio_boot(CONSOLE, LOG, loopback=True)
