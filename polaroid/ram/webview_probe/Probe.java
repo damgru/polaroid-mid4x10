@@ -41,6 +41,8 @@ public final class Probe extends Activity {
     private int copyErrors;
     private int lastError;
     private int mismatches;
+    private int uniformSamples;
+    private boolean redrawRequested;
 
     @Override public void onCreate(Bundle state) {
         super.onCreate(state);
@@ -112,6 +114,12 @@ public final class Probe extends Activity {
             retry();
             return;
         }
+        // The visual-state callback can precede window focus. Request a
+        // new frame once, without reloading the document or resetting retries.
+        if (noFocus > 0 && !redrawRequested) {
+            redrawRequested = true;
+            web.postInvalidateOnAnimation();
+        }
         int[] pos = new int[2];
         web.getLocationInWindow(pos);
         Rect src = new Rect(pos[0], pos[1], pos[0] + web.getWidth(), pos[1] + web.getHeight());
@@ -119,9 +127,13 @@ public final class Probe extends Activity {
         try {
             PixelCopy.request(getWindow(), src, bmp, status -> {
                 boolean focused = hasWindowFocus();
-                boolean match = status == PixelCopy.SUCCESS && focused
-                        && Tiles.match(bmp.getPixel(16, 16), bmp.getPixel(48, 16),
-                                       bmp.getPixel(16, 48), bmp.getPixel(48, 48));
+                boolean match = false;
+                if (!done && status == PixelCopy.SUCCESS && focused) {
+                    int tl = bmp.getPixel(16, 16), tr = bmp.getPixel(48, 16);
+                    int bl = bmp.getPixel(16, 48), br = bmp.getPixel(48, 48);
+                    match = Tiles.match(tl, tr, bl, br);
+                    if (Tiles.uniform(tl, tr, bl, br)) uniformSamples++;
+                }
                 bmp.recycle();
                 if (done) return;
                 if (match) end("PASS DOM_PIXELCOPY");
@@ -152,7 +164,8 @@ public final class Probe extends Activity {
         if (attempts > 0) {
             Log.i("MidWebPixels", "notReady=" + notReady + " noFocus=" + noFocus
                     + " rejected=" + rejected + " errors=" + copyErrors
-                    + " lastError=" + lastError + " mismatches=" + mismatches);
+                    + " lastError=" + lastError + " mismatches=" + mismatches
+                    + " uniformSamples=" + uniformSamples + " redrawRequested=" + redrawRequested);
         }
         Log.i(TAG, result);
         finish();

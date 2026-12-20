@@ -1,0 +1,19 @@
+{
+  "tadu": 2,
+  "id": "t-8b9394e0-d3df-4456-a51e-34d089fa9762",
+  "title": "Check mDNS compiler timestamp surviving damaged factory library sectors",
+  "state": "done",
+  "category": "general",
+  "type": "task",
+  "priority": "high",
+  "created": "2026-12-20",
+  "started": "2026-12-20",
+  "assignees": [
+    "agent:codex"
+  ],
+  "closed": "2026-12-20",
+  "result": "Check mDNS compiler timestamp surviving damaged factory library sectors",
+  "evidence": [
+    "Two captures agree on the marked sectors. Tested original donor result and nine-byte alternative, rejected wrong samples and donor. No restore inputs changed."
+  ]
+}

@@ -8,6 +8,10 @@ final class Tiles {
         return true;
     }
 
+    static boolean uniform(int tl, int tr, int bl, int br) {
+        return tl == tr && tl == bl && tl == br;
+    }
+
     static boolean match(int tl, int tr, int bl, int br) {
         return near(tl, 0xffff0000) && near(tr, 0xff00ff00)
                 && near(bl, 0xff0000ff) && near(br, 0xffffff00);

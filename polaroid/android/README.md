@@ -2922,6 +2922,22 @@ The matched boot and recovery kernel had no matches among 82,836 decoded
 symbol names for common driver names such as optee, tee_client, trustzone,
 trusty and tzdriver. This check cannot exclude proprietary interfaces,
 an unloaded module or a component visible only to privileged software.
+
+To check private copies offline, run from the repository root with GNU
+cpio and debugfs available.
+
+```sh
+python3 -B polaroid/check_stock_keymaster.py "$STOCK_SYSTEM" "$STOCK_DTB" "$STOCK_BOOT"
+```
+
+Both archived system images contain optee.ko and optee_armtz.ko.
+Their ELF machine type is AArch64 even though the kernel and the Mali
+control module are ARM32. Neither OP-TEE module is loadable by that
+kernel. Neither appeared under /sys/module during a stock shell check.
+The audit also checks the OpenSSL backend, the keystore service and
+common TEE startup commands in the boot ramdisk. It cannot determine
+which HAL the running service selected or rule out another TEE interface.
+
 The physical product has no confirmed secure-world KeyMint implementation.
 In a disposable copy with the board fstab and manifest, init mounted the
 external data volume read-write. Keystore2 still aborted during post-fs-data.
@@ -3474,6 +3490,15 @@ and the original Launcher3 main thread regained top state about 2.5 s
 later. The process survived repeated taskbar teardown during that run.
 The page started before BOOT_COMPLETED delivery finished, so the separate
 post-broadcast memory comparison correctly excluded it.
+
+With 512 MiB zRAM and confirmed broadcast completion, 29 attempts lacked
+focus and 31 successful PixelCopy calls returned incorrect colors. The
+original desktop resumed after the failed check. In the 768 MiB trial a
+content provider ANR led to a SystemUI restart before the page test.
+Neither run establishes a preferred zRAM size. The probe now requests
+one redraw after missing focus and counts successful focused copies
+with four identical samples. The same 60 attempts, timeout and four
+expected colors still apply. No pixel values are logged.
 
 The event used next-top-activity. Android 17 TaskFragment can request
 an asynchronous process start before the outgoing activity pauses.

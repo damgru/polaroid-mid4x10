@@ -1,0 +1,19 @@
+{
+  "tadu": 2,
+  "id": "t-08a4045f-7c2f-4cad-8e50-4d7ebcb606ea",
+  "title": "Classify WebView blank tiles and request a frame after focus returns",
+  "state": "done",
+  "category": "general",
+  "type": "task",
+  "priority": "high",
+  "created": "2026-12-20",
+  "started": "2026-12-20",
+  "assignees": [
+    "agent:codex"
+  ],
+  "closed": "2026-12-20",
+  "result": "Classify WebView blank tiles and request a frame after focus returns",
+  "evidence": [
+    "Probe APK built and signed, tile tests passed, including uniform and nonuniform samples. Private image verified against all 2710 files. Guest trial pending under memory comparison."
+  ]
+}

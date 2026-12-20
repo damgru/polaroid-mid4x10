@@ -902,6 +902,18 @@ remaining data after accounting for the listed differences. It keeps
 stock metadata and timestamps. These hashes identify repeatable results
 on this tablet. No independent factory checksums were available.
 
+The provisional mDNS repair replaces a version string in a marked sector.
+The original system copy and a separate Loader sample contain an October
+2015 timestamp there. The donor says September 2015. The following
+read-only check reproduces the provisional result, compares the four
+damaged sectors and evaluates a second candidate in memory. Only nine
+timestamp bytes change. Repeated damaged reads cannot establish the
+original file contents. Neither candidate is approved for flashing.
+
+```sh
+python3 -B polaroid/check_mdns_stamp.py "$STOCK_SYSTEM" "$LOADER_SAMPLES/sample-1499816"
+```
+
 The AAC library has 88 global-data relocations, three reserved words
 and 493 jump slots. The intact metadata predicts the whole table,
 including the 2048 damaged bytes. With the GOT masked in each of the
