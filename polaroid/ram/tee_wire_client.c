@@ -1,4 +1,5 @@
 // QEMU-only test client. No KeyMint service registration or key material.
+#include <fcntl.h>
 #include <linux/tee.h>
 #include <stdint.h>
 #include <string.h>
@@ -76,7 +77,7 @@ static int exchange(int fd, uint32_t session, int id, uint8_t *page,
            !memcmp(page, wanted, sizeof(wanted));
 }
 
-int wire_session(int fd)
+static int open_session(int fd, uint32_t *session)
 {
     struct tee_ioctl_open_session_arg arg = {
         .uuid = {0x46, 0xee, 0xe5, 0x90, 0xcc, 0x4b, 0x48, 0x27,
@@ -86,6 +87,38 @@ int wire_session(int fd)
     struct tee_ioctl_buf_data buf = {.buf_ptr = (uintptr_t)&arg, .buf_len = sizeof(arg)};
     if (ioctl(fd, TEE_IOC_OPEN_SESSION, &buf) || arg.ret)
         return 0;
+    *session = arg.session;
+    return 1;
+}
+
+#ifdef BOOT_STATE_TEST
+// Use a second file description and an independent mapping for each client.
+static int other_client(const uint8_t expected[32])
+{
+    int fd = open("/dev/tee0", O_RDWR);
+    uint32_t session;
+    if (fd < 0 || !open_session(fd, &session))
+        return 0;
+    struct tee_ioctl_shm_alloc_data shm = {.size = 4096};
+    int mem = ioctl(fd, TEE_IOC_SHM_ALLOC, &shm);
+    if (mem < 0)
+        return 0;
+    uint8_t *page = mmap(NULL, 4096, PROT_READ | PROT_WRITE, MAP_SHARED, mem, 0);
+    if (page == MAP_FAILED)
+        return 0;
+    uint8_t nonce[32];
+    int ok = parameters(fd, session, shm.id, page, nonce) && !memcmp(nonce, expected, 32);
+    struct tee_ioctl_close_session_arg end = {.session = session};
+    return !munmap(page, 4096) && !close(mem) && !ioctl(fd, TEE_IOC_CLOSE_SESSION, &end) &&
+           !close(fd) && ok;
+}
+#endif
+
+int wire_session(int fd)
+{
+    uint32_t session;
+    if (!open_session(fd, &session))
+        return 0;
     struct tee_ioctl_shm_alloc_data shm = {.size = 4096};
     int mem = ioctl(fd, TEE_IOC_SHM_ALLOC, &shm);
     if (mem < 0)
@@ -94,31 +127,37 @@ int wire_session(int fd)
     if (page == MAP_FAILED)
         return 0;
     // Unknown request, short buffer, exact and larger buffers in the same session.
-    int ok = exchange(fd, arg.session, shm.id, page, 0, 0, 4, BAD_PARAMETERS) &&
-             exchange(fd, arg.session, shm.id, page, 0, 0x11, 4, SHORT_BUFFER) &&
-             exchange(fd, arg.session, shm.id, page, 0, 0x11, 5, 0) &&
-             exchange(fd, arg.session, shm.id, page, 0, 0x11, 16, 0);
+    int ok = exchange(fd, session, shm.id, page, 0, 0, 4, BAD_PARAMETERS) &&
+             exchange(fd, session, shm.id, page, 0, 0x11, 4, SHORT_BUFFER) &&
+             exchange(fd, session, shm.id, page, 0, 0x11, 5, 0) &&
+             exchange(fd, session, shm.id, page, 0, 0x11, 16, 0);
 #ifdef INFO_TEST
-    ok = ok && exchange(fd, arg.session, shm.id, page, 1, 0x13, 64, BAD_PARAMETERS) &&
-         exchange(fd, arg.session, shm.id, page, 1, 0x11, 29, SHORT_BUFFER) &&
-         exchange(fd, arg.session, shm.id, page, 1, 0x11, 30, 0) &&
-         exchange(fd, arg.session, shm.id, page, 1, 0x11, 64, 0);
+    ok = ok && exchange(fd, session, shm.id, page, 1, 0x13, 64, BAD_PARAMETERS) &&
+         exchange(fd, session, shm.id, page, 1, 0x11, 29, SHORT_BUFFER) &&
+         exchange(fd, session, shm.id, page, 1, 0x11, 30, 0) &&
+         exchange(fd, session, shm.id, page, 1, 0x11, 64, 0);
     static const char marker[] = "ARM32 KeyMintTa SOFTWARE information verified\n";
     if (ok && write(1, marker, sizeof(marker) - 1) != sizeof(marker) - 1)
         ok = 0;
 #endif
-    struct tee_ioctl_close_session_arg end = {.session = arg.session};
-#ifdef PARAMS_TEST
+    struct tee_ioctl_close_session_arg end = {.session = session};
+#ifdef BOOT_STATE_TEST
+    uint8_t first[32];
+    if (!ok || !parameters(fd, session, shm.id, page, first) || !other_client(first) ||
+        munmap(page, 4096) || close(mem) || ioctl(fd, TEE_IOC_CLOSE_SESSION, &end) ||
+        !other_client(first))
+        return 0;
+    static const char boot[] = "ARM32 KeyMintTa shared state survived last session close\n";
+    return write(1, boot, sizeof(boot) - 1) == sizeof(boot) - 1;
+#elif defined(PARAMS_TEST)
     uint8_t first[32], second[32];
-    if (!ok || !parameters(fd, arg.session, shm.id, page, first) ||
+    if (!ok || !parameters(fd, session, shm.id, page, first) ||
         ioctl(fd, TEE_IOC_CLOSE_SESSION, &end))
         return 0;
-    arg.session = 0;
-    arg.ret = UINT32_MAX;
-    if (ioctl(fd, TEE_IOC_OPEN_SESSION, &buf) || arg.ret)
+    if (!open_session(fd, &session))
         return 0;
-    end.session = arg.session;
-    ok = parameters(fd, arg.session, shm.id, page, second) && memcmp(first, second, 32);
+    end.session = session;
+    ok = parameters(fd, session, shm.id, page, second) && memcmp(first, second, 32);
     static const char params[] = "ARM32 KeyMintTa parameters verified across sessions\n";
     if (ok && write(1, params, sizeof(params) - 1) != sizeof(params) - 1)
         ok = 0;

@@ -78,3 +78,23 @@ class TeeSessionTest(unittest.TestCase):
                                 capture_output=True, timeout=70)
         self.assertEqual(result.returncode, 0, result.stderr[-400:])
         self.assertIn(b"shared secret parameters passed across two sessions", result.stdout)
+
+    @unittest.skipUnless(os.getenv("TEE_BOOT_BIOS") and os.getenv("TEE_PARAMS_BIOS"),
+                         "requires both boot-scoped and per-session test firmware")
+    def test_keymint_reconnect(self):
+        import sys
+        script = Path(__file__).with_name("ram") / "qemu_tee.py"
+        for firmware, option, passed in (("TEE_BOOT_BIOS", "--boot-state", True),
+                                         ("TEE_PARAMS_BIOS", "--boot-state", False),
+                                         ("TEE_BOOT_BIOS", "--params", False)):
+            with self.subTest(firmware=firmware, option=option):
+                result = subprocess.run([sys.executable, "-B", script, os.environ["TEE_AOSP"],
+                                         os.environ["TEE_PRODUCT"], os.environ["TEE_VIRT_KERNEL"],
+                                         os.environ[firmware], option],
+                                        capture_output=True, timeout=70)
+                if passed:
+                    self.assertEqual(result.returncode, 0, result.stderr[-400:])
+                    self.assertIn(b"after last session close", result.stdout)
+                else:
+                    self.assertNotEqual(result.returncode, 0)
+                    self.assertIn(b"OP-TEE wire exchange failed", result.stderr)

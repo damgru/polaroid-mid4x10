@@ -7,25 +7,48 @@ extern void *session_new(void);
 extern void session_drop(void *ctx);
 extern size_t dispatch(void *ctx, const uint8_t *input, size_t length, uint8_t *output);
 
+#ifdef MID4X10_BOOT_STATE
+static void *boot_state;
+#endif
+
 TEE_Result TA_CreateEntryPoint(void)
 {
+#ifdef MID4X10_BOOT_STATE
+    boot_state = session_new();
+    if (!boot_state)
+        return TEE_ERROR_OUT_OF_MEMORY;
+#endif
     return TEE_SUCCESS;
 }
 
-void TA_DestroyEntryPoint(void) {}
+void TA_DestroyEntryPoint(void)
+{
+#ifdef MID4X10_BOOT_STATE
+    session_drop(boot_state);
+    boot_state = NULL;
+#endif
+}
 
 TEE_Result TA_OpenSessionEntryPoint(uint32_t types, TEE_Param params[4], void **ctx)
 {
     (void)params;
     if (types)
         return TEE_ERROR_BAD_PARAMETERS;
+#ifdef MID4X10_BOOT_STATE
+    *ctx = boot_state;
+#else
     *ctx = session_new();
+#endif
     return *ctx ? TEE_SUCCESS : TEE_ERROR_OUT_OF_MEMORY;
 }
 
 void TA_CloseSessionEntryPoint(void *ctx)
 {
+#ifdef MID4X10_BOOT_STATE
+    (void)ctx;
+#else
     session_drop(ctx);
+#endif
 }
 
 TEE_Result TA_InvokeCommandEntryPoint(void *ctx, uint32_t cmd, uint32_t types, TEE_Param params[4])

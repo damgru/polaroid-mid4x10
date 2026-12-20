@@ -3772,6 +3772,32 @@ needs a boot-scoped agreement across clients and reconnects. Neither
 ComputeSharedSecret nor key generation is exposed. These results do
 not establish entropy quality, key agreement or persistent storage.
 
+#### Retain KeyMint parameters across client reconnects
+
+Android 17 ISharedSecret.aidl requires the nonce to remain the same
+during one boot. Keep the per-session firmware above as a negative
+control and build a second QEMU image with an instance shared across
+sessions. Use the same AOSP, TF-A, OP-TEE and kernel inputs as above.
+
+```sh
+polaroid/ram/build-virt-tee.sh --boot-state "$OPTEE_OS" "$TF_A" "$BOOT_OUT" "$AOSP/system/keymint"
+export TEE_BOOT_BIOS="$BOOT_OUT/virt.bin"
+python3 -B polaroid/ram/qemu_tee.py "$AOSP" "$PRODUCT" "$TEE_VIRT_KERNEL" "$TEE_BOOT_BIOS" --boot-state
+python3 -B -m unittest discover -s polaroid -p test_tee_version.py -v
+```
+
+The optional mode uses a single, multi-session instance with keep-alive
+and keep-crashed flags. Calls are serialized. The Rust object belongs
+to the instance and is never freed by a client closing its session.
+Two open file descriptions with separate shared pages returned identical
+parameters. After both sessions closed, a new open and mapping returned
+the same parameters again. Each client repeated the short and full
+buffer tests. The original per-session image failed this check, and
+the retained image failed the legacy different-nonce expectation.
+Use matching modes on both sides. This checks three connections from
+one process within one guest boot. It does not test Gatekeeper, a HAL
+restart or shared key agreement.
+
 The physical product has no confirmed secure-world KeyMint implementation.
 In a disposable copy with the board fstab and manifest, init mounted the
 external data volume read-write. Keystore2 still aborted during post-fs-data.

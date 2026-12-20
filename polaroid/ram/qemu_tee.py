@@ -10,7 +10,7 @@ from bionic_smoke import bootstrap_files
 from build import build
 
 
-def initrd(aosp, product, tmp, wire=False, info=False, params=False):
+def initrd(aosp, product, tmp, wire=False, info=False, params=False, boot_state=False):
     bootstrap_files(product, tmp)
     libc = aosp / "bionic/libc"
     clang = aosp / "prebuilts/clang/host/linux-x86/clang-r584948/bin/clang"
@@ -21,7 +21,8 @@ def initrd(aosp, product, tmp, wire=False, info=False, params=False):
                     "-isystem", libc / "kernel/android/uapi", Path(__file__).with_name("tee_probe.c"),
                     *(["-DWIRE_TEST", Path(__file__).with_name("tee_wire_client.c")] if wire or info else []),
                     *(["-DINFO_TEST"] if info else []),
-                    *(["-DPARAMS_TEST"] if params else []),
+                    *(["-DPARAMS_TEST"] if params or boot_state else []),
+                    *(["-DBOOT_STATE_TEST"] if boot_state else []),
                     tmp / "libc.so", "-o", tmp / "probe"], check=True)
     extra = [(d, 0o40755, b"") for d in ("system", "system/bin", "system/lib", "linkerconfig")]
     extra.append(("linkerconfig/ld.config.txt", 0o100644,
@@ -52,8 +53,8 @@ def verify(secure, normal):
 
 def run(args, tmp):
     ram = tmp / "ram.gz"
-    info = args.info or args.params
-    ram.write_bytes(initrd(args.aosp, args.product, tmp, args.wire, info, args.params))
+    info = args.info or args.params or args.boot_state
+    ram.write_bytes(initrd(args.aosp, args.product, tmp, args.wire, info, args.params, args.boot_state))
     tree = tmp / "virt.dtb"
     secure = tmp / "secure.log"
     machine = "virt,secure=on,highmem=off"
@@ -86,6 +87,10 @@ def run(args, tmp):
                 vm.kill()
         log = console.read_bytes()
     verify(secure.read_bytes(), log)
+    if args.boot_state:
+        if b"ARM32 KeyMintTa shared state survived last session close" not in log:
+            raise ValueError("missing reconnect verification")
+        print("KeyMintTa parameters matched for overlapping clients and after last session close")
     if args.params:
         if b"ARM32 KeyMintTa parameters verified across sessions" not in log:
             raise ValueError("missing parameter check")
@@ -105,7 +110,9 @@ if __name__ == "__main__":
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--wire", action="store_true", help="require the optional Rust diagnostic TA")
     parser.add_argument("--info", action="store_true", help="also run Android KeyMintTa hardware info in OP-TEE")
-    parser.add_argument("--params", action="store_true", help="also check OP-TEE random bytes and session state")
+    state = parser.add_mutually_exclusive_group()
+    state.add_argument("--boot-state", action="store_true", help="require one retained instance across sessions")
+    state.add_argument("--params", action="store_true", help="also check OP-TEE random bytes and session state")
     for name in ("aosp", "product", "kernel", "bios"):
         parser.add_argument(name, type=Path)
     with tempfile.TemporaryDirectory() as directory:

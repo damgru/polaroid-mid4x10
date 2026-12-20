@@ -134,7 +134,7 @@ fn diagnostic_ta() -> KeyMintTa {
     KeyMintTa::new(hw, rpc, imp, dev)
 }
 
-// OP-TEE owns this opaque handle for exactly one diagnostic session.
+// OP-TEE owns this opaque handle for the configured instance or session lifetime.
 #[no_mangle]
 pub extern "C" fn session_new() -> *mut KeyMintTa {
     Box::into_raw(Box::new(diagnostic_ta()))

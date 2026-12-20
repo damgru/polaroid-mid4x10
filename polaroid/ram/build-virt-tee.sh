@@ -2,7 +2,13 @@
 # Build disposable ARM32 QEMU firmware. Never write it to the tablet.
 set -euo pipefail
 umask 077
-[[ $# == 3 || $# == 4 ]] || { echo "usage: $0 OPTEE_OS TF_A NEW_OUT [AOSP_KEYMINT]" >&2; exit 2; }
+ta_options=()
+if [[ ${1:-} == --boot-state ]]; then
+    shift
+    [[ $# == 4 ]] || { echo "--boot-state requires AOSP_KEYMINT" >&2; exit 2; }
+    ta_options+=(CPPFLAGS_ta_arm32=-DMID4X10_BOOT_STATE)
+fi
+[[ $# == 3 || $# == 4 ]] || { echo "usage: $0 [--boot-state] OPTEE_OS TF_A NEW_OUT [AOSP_KEYMINT]" >&2; exit 2; }
 here=$(dirname "$(realpath "$0")")
 os=$(realpath "$1")
 tf=$(realpath "$2")
@@ -23,7 +29,7 @@ if [[ $# == 4 ]]; then
     (cd "$out/wire" && CARGO_TARGET_ARMV7A_NONE_EABIHF_RUSTFLAGS="-C relocation-model=pic" \
         cargo build --locked --release --target armv7a-none-eabihf -j"${JOBS:-3}")
     "${optee[@]}" CFG_EARLY_TA=y ta_dev_kit
-    make -s -C "$out/wire" TA_DEV_KIT_DIR="$out/tee/export-ta_arm32" O="$out/ta"
+    make -s -C "$out/wire" "${ta_options[@]}" TA_DEV_KIT_DIR="$out/tee/export-ta_arm32" O="$out/ta"
     optee+=("EARLY_TA_PATHS=$out/ta/46eee590-cc4b-4827-b273-64ca305b3ae2.stripped.elf")
 fi
 "${optee[@]}" all
