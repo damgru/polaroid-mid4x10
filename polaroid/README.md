@@ -2104,12 +2104,22 @@ session request. They measure this emulator run only.
 | ---: | --- |
 | 599 ms | Android accepted the binding request |
 | 1,077 ms | ActivityManager reported the MediaProvider process start |
+| 17,083 ms | End of a 15,587 ms wait in onProcessMapped for the window manager lock |
 | 20,968 ms | ActivityManager logged am_proc_bound |
 | 21,340 / 56,965 / 89,226 ms | Three failed mounts, each with a TimeoutException |
 | 102,154 ms | Fourth session request |
 | 109,199 ms | First observed service connection |
 | 110,424 / 110,839 ms | Provider start marker and FUSE thread start |
 | 128,169 ms | Volume notification failure after a separate timeout |
+
+A second events-buffer query in this guest identified the lock owner.
+The process start and the ART lock sample shared the system_server PID
+and the ActivityManager:procStart thread ID. The owner was android.ui
+in WindowManagerService.updateRotationUnchecked. This is a lock wait,
+not a measurement of physical rotation or proof that the screen changed
+orientation. The trace now matches these samples directly, discarding
+a pending match on a new launch on that thread or MediaProvider binding.
+Missing samples do not imply zero contention.
 
 The first three failures precede the first observed FUSE thread. The
 process binding event cannot establish readiness of the storage service.

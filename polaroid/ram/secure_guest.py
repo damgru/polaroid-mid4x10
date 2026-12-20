@@ -112,14 +112,15 @@ def boot(tmp, bios, kernel, ram, bootargs, *, card=None, timeout=45, rng=False, 
                         # Keep the existing brief event stream intact. The SD VM
                         # has no guest files or host shares for diagnostic output.
                         vm.stdin.write(b"logcat -b events -b system -b main -v threadtime -v monotonic "
-                                       b"-e 'com[.]android[.]providers[.]media[.]module|"
-                                       b"session with id: emulated;0|ExternalStorageService|"
-                                       b"session for id: emulated;0|thread for emulated;0|"
-                                       b"Failed to mount volume|Failed to notify volume state changed|"
-                                       b"emulated;0.*(MOUNTED|CHECKING)' "
+                                       b"-e '^([[]([0-9]+,[0-9]+,([0-9]+,|com[.]android[.]providers[.]media[.]module)|"
+                                       b"system_server,1,ActivityManager:procStart,)|"
+                                       b"Creating and starting session|Notifying volume state changed|"
+                                       b"Binding to the ExternalStorageService|Bound to the ExternalStorageService|"
+                                       b"Service: |Starting session for id: |Starting thread for emulated;0|"
+                                       b"Failed to mount volume|Failed to notify volume state changed)' "
                                        b"StorageUserConnection:I StorageSessionController:I "
                                        b"ExternalStorageServiceImpl:I FuseDaemonThread:I "
-                                       b"StorageManagerService:I am_proc_start:I am_proc_bound:I '*:S' &\n")
+                                       b"StorageManagerService:I am_proc_start:I am_proc_bound:I dvm_lock_sample:I '*:S' &\n")
                     if touch:
                         vm.stdin.write(touch.trace)
                     if audio_wake:

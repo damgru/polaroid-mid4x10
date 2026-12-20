@@ -4,7 +4,13 @@ from pathlib import Path
 import re
 
 
-LINE = re.compile(rb" *([0-9]+)\.([0-9]{3}) +[0-9]+ +[0-9]+ [IEW] (\w+) *: (.*)")
+LINE = re.compile(rb" *([0-9]+)\.([0-9]{3}) +([0-9]+) +([0-9]+) [IEW] (\w+) *: (.*)")
+ROTATION_WAIT = re.compile(
+    rb"\[system_server,1,ActivityManager:procStart,([0-9]+),ActivityTaskManagerService\.java,\d+,"
+    rb"void com\.android\.server\.wm\.ActivityTaskManagerService\$LocalService\.onProcessMapped"
+    rb"\(int, com\.android\.server\.wm\.WindowProcessController\),WindowManagerService\.java,\d+,"
+    rb"void com\.android\.server\.wm\.WindowManagerService\.updateRotationUnchecked\(boolean, boolean\),\d+\]"
+)
 EVENTS = (
     (b"am_proc_start", rb"\[0,\d+,\d+,com\.android\.providers\.media\.module,.*\]", "process-start"),
     (b"am_proc_bound", rb"\[0,\d+,com\.android\.providers\.media\.module\]", "process-bound"),
@@ -22,14 +28,31 @@ EVENTS = (
 
 def timeline(console):
     events = []
+    pending = {}
     for line in console.splitlines():
         record = LINE.fullmatch(line)
         if not record:
             continue
-        seconds, millis, tag, message = record.groups()
+        seconds, millis, pid, tid, tag, message = record.groups()
+        now = int(seconds) * 1000 + int(millis)
+        thread = pid, tid
+        # The next process launch on the same thread invalidates the association.
+        if tag == b"am_proc_start":
+            pending.pop(thread, None)
+        elif tag == b"dvm_lock_sample" and thread in pending:
+            wait = ROTATION_WAIT.fullmatch(message)
+            if not wait:
+                continue
+            launch = pending.pop(thread)
+            if 0 < int(wait[1]) <= now - launch:
+                events.append((now, f"process-rotation-wait {int(wait[1])} ms"))
         for source, pattern, name in EVENTS:
             if source == tag and re.fullmatch(pattern, message):
-                events.append((int(seconds) * 1000 + int(millis), name))
+                if name == "process-start":
+                    pending[thread] = now
+                elif name == "process-bound":
+                    pending.clear()
+                events.append((now, name))
                 break
     requests = [time for time, name in events if name == "request"]
     if not requests or next(name for _, name in events if not name.startswith("process-")) != "request":

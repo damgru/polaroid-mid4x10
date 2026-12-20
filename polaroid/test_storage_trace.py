@@ -33,6 +33,22 @@ class StorageTraceTest(unittest.TestCase):
         with self.assertRaises(ValueError):
             timeline(start + bound)
 
+    def test_rotation_wait_matches_only_the_pending_launch_thread(self):
+        start = b"120.000  123  777 I am_proc_start: [0,80,10093,com.android.providers.media.module,bound-service,{}]\n"
+        lock = (b"135.990  123  777 I dvm_lock_sample: [system_server,1,ActivityManager:procStart,15587,"
+                b"ActivityTaskManagerService.java,7223,void com.android.server.wm.ActivityTaskManagerService"
+                b"$LocalService.onProcessMapped(int, com.android.server.wm.WindowProcessController),"
+                b"WindowManagerService.java,5162,void com.android.server.wm.WindowManagerService."
+                b"updateRotationUnchecked(boolean, boolean),100]\n")
+        expected = (15992, "process-rotation-wait 15587 ms")
+        self.assertEqual(timeline(REQUEST + start + lock)[-1], expected)
+        for bad in (lock.replace(b"123", b"124"), lock.replace(b"777", b"778"),
+                    lock.replace(b"15587", b"16000"), lock.replace(b"updateRotationUnchecked", b"other"),
+                    start.replace(b"media.module", b"other") + lock,
+                    b"122.000  123  678 I am_proc_bound: [0,80,com.android.providers.media.module]\n" + lock):
+            self.assertNotIn(expected, timeline(REQUEST + start + bad))
+            self.assertFalse(any("rotation" in name for _, name in timeline(REQUEST + start + bad)))
+
     def test_refuse_unusable_timestamps(self):
         for log in (b"", BIND, REQUEST + FAIL + BIND, REQUEST.replace(b";0", b";10")):
             with self.assertRaises(ValueError):
