@@ -1,0 +1,19 @@
+{
+  "tadu": 2,
+  "id": "t-12594c2d-5650-4b34-8fa9-15537f586d13",
+  "title": "Speed up sparse virtual userdata snapshots for repeatable Android boot diagnostics",
+  "state": "done",
+  "category": "general",
+  "type": "task",
+  "priority": "high",
+  "created": "2026-12-20",
+  "started": "2026-12-20",
+  "assignees": [
+    "agent:codex"
+  ],
+  "closed": "2026-12-20",
+  "result": "Speed up sparse virtual userdata snapshots for repeatable Android boot diagnostics",
+  "evidence": [
+    "4 GiB synthetic sparse image identical to previous copy by cmp. Live QEMU data copy plus e2fsck and log extraction completed in 0.3 to 0.5 s. Offset, EOF, unsupported filesystem and truncation tests passed."
+  ]
+}

@@ -1,6 +1,8 @@
 """Create a temporary GPT microSD image for QEMU, without accessing host devices."""
 from dataclasses import dataclass
+import errno
 import json
+import os
 from pathlib import Path
 import subprocess
 import tempfile
@@ -30,6 +32,37 @@ class Layout:
 
 def copy_sparse(source, dest, length):
     """Copy into a fresh zero-filled extent with bounded memory."""
+    end = source.tell() + length
+    if end > os.fstat(source.fileno()).st_size:
+        raise ValueError("Short image read")
+    # Skip unallocated ranges of large guest disks. Keep the zero scan for
+    # allocated zeroes and for filesystems without sparse seek support.
+    while length and hasattr(os, "SEEK_DATA") and hasattr(os, "SEEK_HOLE"):
+        pos = source.tell()
+        start = None
+        try:
+            start = min(source.seek(pos, os.SEEK_DATA), end)
+            limit = end if start == end else min(source.seek(start, os.SEEK_HOLE), end)
+        except OSError as error:
+            source.seek(pos)
+            if start is None and error.errno == errno.ENXIO and os.fstat(source.fileno()).st_size >= end:
+                source.seek(end)
+                dest.seek(length, 1)
+                return
+            if error.errno in (errno.EINVAL, errno.ENOTSUP, errno.ENOSYS):
+                break
+            raise
+        if start < pos or (start != end and limit <= start):
+            raise ValueError("Invalid image extent")
+        dest.seek(start - pos, 1)
+        source.seek(start)
+        _copy_blocks(source, dest, limit - start)
+        length = end - limit
+    if length:
+        _copy_blocks(source, dest, length)
+
+
+def _copy_blocks(source, dest, length):
     zero = bytes(MIB)
     while length:
         count = min(length, MIB)

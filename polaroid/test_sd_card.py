@@ -1,4 +1,5 @@
 """Protect external-only storage routing and GPT first-stage discovery."""
+import errno
 import json
 import os
 from pathlib import Path
@@ -7,6 +8,7 @@ import struct
 import subprocess
 import tempfile
 import unittest
+from unittest.mock import patch
 from uuid import UUID, uuid4
 
 from check_radio import cells
@@ -143,6 +145,34 @@ class SdCardTest(unittest.TestCase):
                 sd_card.verify_writes(card, card)
             with self.assertRaisesRegex(ValueError, "did not persist"):
                 sd_card.verify_writes(card, card, data_size=4 << 30, readback=True)
+
+    @unittest.skipUnless(hasattr(os, "SEEK_DATA"), "requires sparse seek")
+    def test_sparse_slice_and_unsupported_filesystem(self):
+        for unsupported in (False, True):
+            with tempfile.TemporaryFile() as source, tempfile.TemporaryFile() as dest:
+                source.write(b"unused")
+                source.seek(2 * sd_card.MIB)
+                source.write(b"marker")
+                end = 4 * sd_card.MIB
+                source.truncate(end)
+                source.seek(6)
+                expected = source.read()
+                source.seek(6)
+                dest.write(b"start")
+                dest.truncate(5 + len(expected))
+                seek = source.seek
+
+                def checked_seek(offset, whence=0):
+                    if unsupported and whence == os.SEEK_DATA:
+                        raise OSError(errno.EINVAL, "unsupported")
+                    return seek(offset, whence)
+
+                with patch.object(source, "seek", checked_seek):
+                    sd_card.copy_sparse(source, dest, len(expected))
+                self.assertEqual(source.tell(), end)
+                self.assertEqual(dest.tell(), 5 + len(expected))
+                dest.seek(0)
+                self.assertEqual(dest.read(), b"start" + expected)
 
     def test_sparse_copy_preserves_offsets_and_rejects_truncation(self):
         with tempfile.TemporaryFile() as source, tempfile.TemporaryFile() as dest:
