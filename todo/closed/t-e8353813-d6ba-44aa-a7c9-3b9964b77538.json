@@ -1,0 +1,19 @@
+{
+  "tadu": 2,
+  "id": "t-e8353813-d6ba-44aa-a7c9-3b9964b77538",
+  "title": "Validate RK3126 SD host resources and direct eMMC register exclusion",
+  "state": "done",
+  "category": "general",
+  "type": "task",
+  "priority": "high",
+  "created": "2026-12-20",
+  "started": "2026-12-20",
+  "assignees": [
+    "agent:codex"
+  ],
+  "closed": "2026-12-20",
+  "result": "Validate RK3126 SD host resources and direct eMMC register exclusion",
+  "evidence": [
+    "HW77 and stock DTB comparisons, 18 SD tests passed including 9 mutated trees. Both build and packaging validate direct root ranges and controller resources. Firmware access remains unverified."
+  ]
+}

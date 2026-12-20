@@ -142,6 +142,7 @@ clang -E -nostdinc "${cpp[@]}" -I "$src/include" -I "$src/arch/arm/boot/dts/rock
     -undef -D__DTS__ -x assembler-with-cpp "$here/$name.dts" |
     dtc -I dts -O dtb -o "$out/$name.dtb" -
 tree="$out/$name.dtb"
+python3 -B "$here/../check_sd_routing.py" "$tree"
 [[ $(fdtget "$tree" /mmc@10214000 status) == okay ]]
 [[ $(fdtget "$tree" /mmc@10218000 status) == disabled ]]
 [[ $(fdtget "$tree" /serial@20068000 status) == disabled ]]

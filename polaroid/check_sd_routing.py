@@ -1,0 +1,66 @@
+"""Check the direct root MMIO map and RK312x microSD host in the Linux DTB."""
+import argparse
+from pathlib import Path
+import subprocess
+
+from check_radio import cells
+from check_stock import BOOT, read_local, require
+
+
+SD = "/mmc@10214000"
+SDIO = "/mmc@10218000"
+
+
+def check_map(nodes, rows):
+    # Three adjacent 16 KiB hosts. A unit address in a node name does not set reg.
+    expected = {SD: (0x10214000, 0x4000), SDIO: (0x10218000, 0x4000)}
+    require(expected.keys() <= set(nodes), "missing SD or SDIO host")
+    for node, row in zip(nodes, rows, strict=True):
+        reg = tuple(map(int, row.split()))
+        if node in expected:
+            require(reg == expected[node], "wrong SD or SDIO register range")
+            continue
+        require(len(reg) % 2 == 0, "invalid root register range")
+        for start, size in zip(reg[::2], reg[1::2]):
+            require(start >= 0x10220000 or start + size <= 0x10214000,
+                    "unexpected root register overlap with SD, SDIO or eMMC")
+
+
+def check_routing(tree):
+    def get(*args):
+        return subprocess.check_output(["fdtget", *args], text=True)
+
+    require(cells(tree, "/", "#address-cells") == cells(tree, "/", "#size-cells") == (1,),
+            "expected one-cell root addresses and sizes")
+    nodes = ["/" + name for name in get("-l", tree, "/").split()]
+    pairs = [item for node in nodes for item in (node, "reg")]
+    check_map(nodes, get("-tu", "-d", "", tree, *pairs).splitlines())
+    require(get(tree, SD, "status").strip() == "okay"
+            and get(tree, SDIO, "status").strip() == "disabled"
+            and get(tree, "/serial@20068000", "status").strip() == "disabled"
+            and "rockchip,rk3288-dw-mshc" in get(tree, SD, "compatible").split(),
+            "expected SD-only routing and matching Rockchip driver")
+    props = set(get("-p", tree, SD).split())
+    require({"no-mmc", "no-sdio", "no-1-8-v"} <= props and not {"no-sd", "non-removable"} & props,
+            "expected removable SD-only host")
+    # rk3128-cru.h: HCLK_SDMMC, SCLK_SDMMC, drive, sample and SRST_SDMMC.
+    cru, = cells(tree, "/clock-controller@20000000", "phandle")
+    dma, = cells(tree, "/dma-controller@20078000", "phandle")
+    require(get(tree, SD, "clock-names").split() == ["biu", "ciu", "ciu-drive", "ciu-sample"]
+            and cells(tree, SD, "clocks") == (cru, 456, cru, 68, cru, 114, cru, 118)
+            and get(tree, SD, "reset-names").strip() == "reset"
+            and get(tree, SD, "dma-names").strip() == "rx-tx"
+            and cells(tree, SD, "resets") == (cru, 81)
+            and cells(tree, SD, "dmas") == (dma, 10)
+            and cells(tree, SD, "interrupts") == (0, 14, 4), "unexpected SD host resources")
+
+
+if __name__ == "__main__":
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("tree", type=Path)
+    args = parser.parse_args()
+    try:
+        read_local(args.tree, BOOT)
+        check_routing(args.tree)
+    except (OSError, ValueError, subprocess.CalledProcessError) as error:
+        parser.error(str(error))

@@ -487,6 +487,17 @@ can change when a controller is omitted.
 | 0x10218000 | mmc2 | RTL8723BS SDIO | disabled |
 | 0x1021c000 | mmc0 | internal eMMC | node removed |
 
+Both build-sd.sh and sd_boot.py check the actual host registers in the
+Linux DTB. To repeat the check on a built tree, run
+`python3 -B polaroid/check_sd_routing.py "$SD_DTB"` from the repository.
+The test requires the SD and SDIO ranges above, rejects other direct
+root register ranges overlapping any of the three controllers and
+checks the SD clocks, reset, DMA, interrupt and removable SD flags.
+Nine modified trees failed, including one with the SD node name
+unchanged but its registers redirected to eMMC. This covers the flat
+root map on this board. It does not evaluate arbitrary nested bus
+translations, loader changes to the DTB or firmware access before Linux.
+
 With no card detected, stock debugfs showed the microSD controller
 holding GPIO1_C1 for native card detection and GPIO1_C2/C3 for UART2.
 The latter are also SD data lines 0 and 1. This DT disables UART2,

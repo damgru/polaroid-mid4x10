@@ -12,6 +12,7 @@ from unittest.mock import patch
 from uuid import UUID, uuid4
 
 from check_radio import cells
+from check_sd_routing import SD, SDIO, check_map
 from check_stock import BOOT, PAGE
 from ram import sd_card, system_disk
 from recover_boot_regions import rockchip_crc
@@ -21,6 +22,37 @@ from test_ram_abi import files
 
 
 class SdCardTest(unittest.TestCase):
+    def test_root_register_windows(self):
+        names = [SD, SDIO, "/other"]
+        rows = [f"{0x10214000} 16384", f"{0x10218000} 16384"]
+        check_map(names, rows + [f"{0x10210000} 16384 {0x10220000} 16384"])
+        for bad in (f"{0x1021c000} 16384", f"0 4 {0x1021ffff} 4",
+                    f"{0x10213fff} 2", f"{0x10218000} 4", "1"):
+            with self.subTest(bad=bad), self.assertRaises(ValueError):
+                check_map(names, rows + [bad])
+        with self.assertRaises(ValueError):
+            check_map(names[:2], rows[::-1])
+
+    @unittest.skipUnless(os.getenv("SD_DTB"), "requires SD DTB")
+    def test_sd_controller_mutations(self):
+        source = Path(os.environ["SD_DTB"])
+        with tempfile.TemporaryDirectory() as tmp:
+            tree, out = Path(tmp) / "in.dtb", Path(tmp) / "out.dtb"
+            for change in (("-tx", tree, SD, "reg", "1021c000", "4000"),
+                           ("-tx", tree, SD, "interrupts", "0", "10", "4"),
+                           ("-tx", tree, SD, "clocks", "1", "1cb"),
+                           ("-tx", tree, SD, "resets", "1", "53"),
+                           ("-tx", tree, SD, "dmas", "1", "c"),
+                           ("-d", tree, SD, "no-mmc"),
+                           ("-d", tree, SD, "no-sdio"),
+                           (tree, SD, "no-sd"),
+                           ("-ptx", tree, "/other@1021c000", "reg", "1021c000", "4000")):
+                with self.subTest(change=change):
+                    shutil.copyfile(source, tree)
+                    subprocess.run(["fdtput", *change], check=True)
+                    with self.assertRaisesRegex(ValueError, "SD"):
+                        board_tree(tree, out, str(uuid4()))
+
     def test_bootconfig_footer(self):
         uid = str(uuid4())
         for size in (1, PAGE - 1, PAGE, PAGE + 3):
@@ -296,6 +328,9 @@ class SdCardTest(unittest.TestCase):
     def test_physical_pinmux(self):
         stock, tree = (Path(os.environ[name]) for name in ("STOCK_DTB", "SD_DTB"))
         old, new = "/rksdmmc@10214000", "/mmc@10214000"
+        self.assertEqual(cells(stock, old, "reg"), cells(tree, new, "reg"))
+        self.assertEqual(cells(stock, "/rksdmmc@10218000", "reg"), cells(tree, SDIO, "reg"))
+        self.assertEqual(cells(stock, "/rksdmmc@1021c000", "reg"), (0x1021c000, 0x4000))
         for a, b in (("bus-width", "bus-width"), ("fifo-depth", "fifo-depth"),
                      ("interrupts", "interrupts"), ("clock-frequency", "max-frequency"),
                      ("card-detect-delay", "card-detect-delay")):
