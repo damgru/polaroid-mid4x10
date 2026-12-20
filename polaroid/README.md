@@ -383,6 +383,21 @@ and failed device creation as expected. The test stops at that log entry,
 before a reboot. There is no recovery flag, no physical storage and no
 second stage. Keep the missing-disk case as a control for storage tests.
 
+To test SD partition discovery and mounts on the same board profile, run
+
+```sh
+python3 -B polaroid/qemu_early.py "$ANDROID_BUILD" --full-stock "$STOCK_DTB" --product "$PRODUCT" --synthetic-sd
+```
+
+The test creates a temporary 256 MiB GPT image with an empty ext4 system
+partition. It exposes QEMU's PCI SDHCI controller only in the temporary
+device tree, with a separate snapshot per boot. Android finds the boot
+partition by UUID, mounts partition 4 at /metadata read-write and partition
+2 at /system read-only. The test checks both syscall results and kernel
+messages. Flipping one bit in the bootconfig UUID leaves the four
+partitions visible but prevents both mounts. The test stops before
+switch_root. It does not exercise the physical Rockchip SD controller.
+
 The private loader's bootrk path and the Rockchip reference at 1ab854d
 (common/cmd_bootrk.c, common/image-fdt.c and lib/lmb.c) support a
 conditional estimate. Assume the loader's 128 MiB sizing cap is reached,

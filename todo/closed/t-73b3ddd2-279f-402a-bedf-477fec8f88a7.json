@@ -1,0 +1,19 @@
+{
+  "tadu": 2,
+  "id": "t-73b3ddd2-279f-402a-bedf-477fec8f88a7",
+  "title": "Verify HW77 first-stage SD mounts and a one-bit boot UUID mismatch on the same virtual card",
+  "state": "done",
+  "category": "general",
+  "type": "task",
+  "priority": "high",
+  "created": "2026-12-20",
+  "started": "2026-12-20",
+  "assignees": [
+    "agent:codex"
+  ],
+  "closed": "2026-12-20",
+  "result": "Verify HW77 first-stage SD mounts and a one-bit boot UUID mismatch on the same virtual card",
+  "evidence": [
+    "HW77 plus 1 GiB and real Android first stage mounted p4 rw and p2 ro. A one-bit change in bootconfig on the same synthetic card failed discovery after 10006 ms. Stopped before switch_root."
+  ]
+}

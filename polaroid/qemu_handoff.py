@@ -38,17 +38,25 @@ def compare(sock, base, expected):
 
 
 def run(entry, payload, expected_r2, image, tree, *, external_ramdisk=None, after_image=None,
-        memory_mib=1024, cpus=1, cntfrq=None):
+        memory_mib=1024, cpus=1, cntfrq=None, synthetic_sd=None):
     require(cntfrq in (None, 24000000), "unsupported ARM counter rate")
     cpu = "cortex-a7" if cntfrq is None else f"cortex-a7,cntfrq={cntfrq}"
     require(cpus in (1, 2), "unsupported QEMU CPU count")
     require(memory_mib in (1024, 1536), "unsupported QEMU RAM size")
     with tempfile.TemporaryDirectory() as tmp, socket.socket(socket.AF_UNIX) as sock:
         (Path(tmp) / "probe").write_bytes(payload)
-        args = ["qemu-system-arm", "-M", "virt", "-cpu", cpu, "-accel", "tcg",
+        machine = "virt" if synthetic_sd is None else "virt,highmem=off"
+        args = ["qemu-system-arm", "-M", machine, "-cpu", cpu, "-accel", "tcg",
                 "-m", str(memory_mib), "-smp", str(cpus), "-nodefaults", "-display", "none",
                 "-nic", "none", "-no-reboot", "-S", "-gdb", "unix:stop,server=on,wait=off",
                 "-device", f"loader,file=probe,force-raw=on,addr={entry:#x},cpu-num=0"]
+        if synthetic_sd is not None:
+            # Both directories are temporary. No command-line image or host block device.
+            require(not synthetic_sd.is_symlink() and synthetic_sd.is_file() and
+                    synthetic_sd.stat().st_size == 256 << 20, "expected synthetic SD image")
+            (Path(tmp) / "sd.raw").hardlink_to(synthetic_sd)
+            args.extend(["-drive", "if=none,id=sys,format=raw,snapshot=on,file=sd.raw",
+                         "-device", "sdhci-pci,addr=01", "-device", "sd-card,drive=sys"])
         if external_ramdisk is not None:
             base, pattern = external_ramdisk
             for name, addr, blob in (("tree", expected_r2, tree), ("initrd", base, pattern)):

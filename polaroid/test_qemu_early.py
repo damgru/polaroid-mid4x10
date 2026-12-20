@@ -1,4 +1,4 @@
-"""Optional diskless early boot experiment for the physical kernel profile."""
+"""Optional early boot experiments for the physical kernel profile."""
 from contextlib import redirect_stdout
 import io
 import os
@@ -6,7 +6,7 @@ import struct
 from pathlib import Path
 import unittest
 
-from qemu_early import (FIRST_STAGE, INIT_PC, android_entry, check_first_stage, check_gic,
+from qemu_early import (FIRST_STAGE, INIT_PC, android_entry, check_first_stage, check_gic, check_sd,
                         check_pid1, check_tick, early, page_set, regions)
 
 
@@ -29,6 +29,33 @@ class InitTest(unittest.TestCase):
                         log.replace(b"10007ms", b"100ms"), log + b"Kernel panic", log + b"First stage mount skipped"):
             with self.assertRaises(ValueError):
                 check_first_stage(invalid)
+
+    def test_synthetic_card_requires_uuid_and_ordered_mounts(self):
+        controller = b"mmc0: SDHCI controller on PCI [0000:00:01.0]"
+        parts = b"mmcblk0: p1 p2 p3 p4"
+        boot = b"init: Boot device 3f000000.pcie/pci0000:00/0000:00:01.0/mmc_host/mmc0/mmc0:abcd found via partition UUID"
+        meta = b"EXT4-fs (mmcblk0p4): mounted filesystem"
+        system = b"EXT4-fs (mmcblk0p2): mounted filesystem"
+        head = b"\n".join((controller, parts, FIRST_STAGE[0]))
+        good = b"\n".join((head, boot, meta, system))
+        check_sd(good, True)
+        for marker in (controller, parts, FIRST_STAGE[0], boot, meta, system):
+            with self.assertRaises(ValueError):
+                check_sd(good.replace(marker, b""), True)
+        for invalid in (good + b"Kernel panic", good + FIRST_STAGE[2], good.replace(meta, b"") + meta,
+                        good.replace(b"3f000000.pcie", b"unrelated")):
+            with self.assertRaises(ValueError):
+                check_sd(invalid, True)
+        failure = head + FIRST_STAGE[1] + b"10009ms" + FIRST_STAGE[2] + FIRST_STAGE[3]
+        self.assertEqual(check_sd(failure, False), 10009)
+        for invalid in (failure.replace(parts, b""), failure + boot, failure + meta, good):
+            with self.assertRaises(ValueError):
+                check_sd(invalid, False)
+
+    def test_synthetic_card_needs_both_inputs(self):
+        for product, stock in ((None, None), (Path("product"), None), (None, Path("stock"))):
+            with self.assertRaisesRegex(ValueError, "synthetic SD requires"):
+                early(Path("unused"), full_stock=stock, product=product, synthetic_sd=True)
 
     def test_requires_user_mode_getpid_result_and_marker(self):
         regs = [0] * 17
@@ -99,6 +126,16 @@ class EarlyBootTest(unittest.TestCase):
                   product=Path(os.environ["EARLY_QEMU_PRODUCT"]))
         self.assertIn("8 successful mounts", output.getvalue())
         self.assertIn("No boot partition UUID match", output.getvalue())
+
+    @unittest.skipUnless(os.getenv("STOCK_DTB") and os.getenv("EARLY_QEMU_PRODUCT"),
+                         "requires stock DTB, ARM product, sfdisk and mkfs.ext4")
+    def test_synthetic_android_sd(self):
+        with redirect_stdout(io.StringIO()) as output:
+            early(Path(os.environ["EARLY_QEMU_BUILD"]), full_stock=Path(os.environ["STOCK_DTB"]),
+                  product=Path(os.environ["EARLY_QEMU_PRODUCT"]), synthetic_sd=True)
+        self.assertEqual(output.getvalue().count("8 successful mounts"), 2)
+        self.assertIn("Mounted synthetic /metadata rw and /system ro", output.getvalue())
+        self.assertIn("Wrong boot UUID rejected", output.getvalue())
 
     def test_timer(self):
         with redirect_stdout(io.StringIO()) as output:

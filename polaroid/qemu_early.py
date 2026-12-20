@@ -6,6 +6,7 @@ from pathlib import Path
 import struct
 import subprocess
 import tempfile
+from uuid import UUID
 
 from check_appended import symbols
 from check_boot_memory import RAM, check_build
@@ -78,6 +79,27 @@ def gic_tree(path, stock, remap):
         reg = (0x08000000, 0x1000, 0x08010000, 0x1000) + GIC_REG[4:]
         subprocess.run(["fdtput", "-tu", path, GIC, "reg", *map(str, reg)], check=True)
         require(cells(path, GIC, "reg") == reg, "GIC remap failed")
+
+
+def pci_tree(path):
+    """Expose just slot 1 INTA of QEMU virt,highmem=off on the temporary board tree."""
+    pci = "/pcie@3f000000"
+    gic, = cells(path, GIC, "phandle")
+    require(cells(path, GIC, "#address-cells") == (0,), "unexpected GIC interrupt map")
+    subprocess.run(["fdtput", "-c", path, pci], check=True)
+    for key, value in (("compatible", "pci-host-ecam-generic"), ("device_type", "pci")):
+        subprocess.run(["fdtput", "-ts", path, pci, key, value], check=True)
+    subprocess.run(["fdtput", path, pci, "dma-coherent"], check=True)
+    # The board root uses one address cell. Reserve a small non-overlapping
+    # subrange of the virt PCI MMIO window and use GIC SPI 4 without MSI.
+    for key, values in {
+        "#size-cells": (2,), "#address-cells": (3,), "#interrupt-cells": (1,),
+        "reg": (0x3f000000, 0x1000000), "bus-range": (0, 15), "linux,pci-domain": (0,),
+        "ranges": (0x2000000, 0, 0x30000000, 0x30000000, 0, 0x1000000),
+        "interrupt-map-mask": (0x1800, 0, 0, 7),
+        "interrupt-map": (0x800, 0, 0, 1, gic, 0, 4, 4),
+    }.items():
+        subprocess.run(["fdtput", "-tu", path, pci, key, *map(str, values)], check=True)
 
 
 def check_gic(remap, count, mask):
@@ -166,7 +188,29 @@ def check_first_stage(log):
     return int(delay)
 
 
-def android_mounts(entry, sock, syms, read, word, stop):
+SD_MOUNTS = ((b"/dev/block/mmcblk0p4", b"/metadata", 0x406),
+             (b"/dev/block/mmcblk0p2", b"/system", 0x401))
+
+
+def check_sd(log, match):
+    markers = (b"mmc0: SDHCI controller on PCI [0000:00:01.0]", b"mmcblk0: p1 p2 p3 p4")
+    for marker in markers:
+        require(marker in log, "missing synthetic GPT card")
+    found = b" found via partition UUID"
+    if not match:
+        require(found not in log and b"EXT4-fs (mmcblk0p" not in log, "wrong UUID accepted")
+        return check_first_stage(log)
+    require(not any(msg in log for msg in (*FIRST_STAGE[2:], b"Kernel panic", b"First stage mount skipped")),
+            "unexpected first-stage failure")
+    offset = 0
+    for marker in (FIRST_STAGE[0], b"init: Boot device 3f000000.pcie/", found,
+                   b"EXT4-fs (mmcblk0p4): mounted filesystem", b"EXT4-fs (mmcblk0p2): mounted filesystem"):
+        index = log.find(marker, offset)
+        require(index >= 0, "missing or out-of-order synthetic card evidence")
+        offset = index + len(marker)
+
+
+def android_mounts(entry, sock, syms, read, word, stop, sd_match=None):
     require(request(sock, f"Z1,{syms['sys_reboot']:x},4") == b"OK", "cannot guard reboot")
     stop(entry)
     regs = struct.unpack("<17I", bytes.fromhex(request(sock, "g").decode()))
@@ -179,23 +223,39 @@ def android_mounts(entry, sock, syms, read, word, stop):
         stop(ret)
         require(request(sock, "g").startswith(b"00000000"), "early mount failed")
     print(f"Android /init: Thumb entry={entry:#x}, {len(MOUNTS)} successful mounts")
-    # Read the kernel log in memory after /dev/kmsg writes. No serial device,
-    # storage or recovery flag. Stop on the expected diskless failure.
+    # Read the kernel log in memory. The board tree has no QEMU serial console.
     base, size = word("log_buf"), word("log_buf_len")
     require(base >= 0xc0000000 and 1024 <= size <= 1024 * 1024 and size % 1024 == 0,
             "unexpected kernel log buffer")
+    if sd_match:
+        for device, path, flags in SD_MOUNTS:
+            ret = stop(syms["sys_mount"])
+            args = struct.unpack_from("<4I", bytes.fromhex(request(sock, "g").decode()))
+            for addr, value in zip(args, (device, path, b"ext4")):
+                require(read(addr, len(value) + 1) == value + b"\0", "unexpected SD mount")
+            require(args[3] == flags, "unexpected SD mount flags")
+            stop(ret)
+            require(request(sock, "g").startswith(b"00000000"), "SD mount failed")
+        check_sd(b"".join(read(base + i, 1024) for i in range(0, size, 1024)), True)
+        print("Matched boot partition UUID. Mounted synthetic /metadata rw and /system ro.")
+        return
     for _ in range(24):
         ret = stop(syms["devkmsg_write"])
         stop(ret)
         log = b"".join(read(base + i, 1024) for i in range(0, size, 1024))
         if FIRST_STAGE[-1] in log:
+            if sd_match is False:
+                delay = check_sd(log, False)
+                print(f"Wrong boot UUID rejected after {delay}ms with the same four SD partitions.")
+                return
             delay = check_first_stage(log)
             print(f"Android first stage started. No boot partition UUID match after {delay}ms without a disk.")
             return
     raise ValueError("Android did not reach the diskless failure")
 
 
-def observe(sock, syms, base, blob, stale, mib=None, remap=None, timer=False, pid1=False, entry=None):
+def observe(sock, syms, base, blob, stale, mib=None, remap=None, timer=False, pid1=False, entry=None,
+            uid=UID, sd_match=None):
     def read(address, size):
         data = bytes.fromhex(request(sock, f"m{address:x},{size:x}").decode())
         require(len(data) == size, "short kernel memory read")
@@ -249,7 +309,7 @@ def observe(sock, syms, base, blob, stale, mib=None, remap=None, timer=False, pi
         require(nodes == 5 and 0 < length <= raw and word("initrd_end") == begin + size - 20 - raw,
                 "XBC not parsed or trailer not trimmed")
         data = read(word("xbc_data"), length)
-        require(b"mid4x10\0" in data and UID.encode() + b"\0" in data, "missing XBC values")
+        require(b"mid4x10\0" in data and uid.encode() + b"\0" in data, "missing XBC values")
     print(f"FDT initrd={base:#x}, reserved={start:#x}+{size}, XBC nodes={nodes}, bytes={length}")
     if mib:
         initial = snapshot(read, word, syms, mib, "post-XBC")
@@ -354,7 +414,7 @@ def observe(sock, syms, base, blob, stale, mib=None, remap=None, timer=False, pi
                 require(read(args()[0], 6) == b"/init\0", "unexpected exec target")
                 stop(syms["load_elf_binary"])
                 if entry is not None:
-                    return android_mounts(entry, sock, syms, read, word, stop)
+                    return android_mounts(entry, sock, syms, read, word, stop, sd_match)
                 stop(INIT_PC)
                 stop(syms["sys_getpid"])
                 stop(INIT_PC + 20)
@@ -362,7 +422,13 @@ def observe(sock, syms, base, blob, stale, mib=None, remap=None, timer=False, pi
                 print("External initramfs: /init entered ARM user mode, getpid()=1")
 
 
-def early(build, *, memory=False, full_stock=None, irq=False, timer=False, pid1=False, product=None):
+def early(build, *, memory=False, full_stock=None, irq=False, timer=False, pid1=False, product=None,
+          synthetic_sd=False):
+    if synthetic_sd:
+        require(product is not None and full_stock is not None, "synthetic SD requires --product and --full-stock")
+        require({"CONFIG_PCI_HOST_GENERIC=y", "CONFIG_MMC_SDHCI_PCI=y", "CONFIG_MMC_BLOCK=y",
+                 "CONFIG_EFI_PARTITION=y", "CONFIG_EXT4_FS=y"} <= set((build / ".config").read_text().splitlines()),
+                "missing built-in PCI SD support")
     pid1 = pid1 or product is not None
     timer = timer or pid1
     irq = irq or timer
@@ -393,10 +459,19 @@ def early(build, *, memory=False, full_stock=None, irq=False, timer=False, pid1=
         payload = first_stage(init, sd=True, metadata=True)
     else:
         payload = archive(probe_init() if pid1 else b"unused").ljust(1260000, b"\0")
-    blob = sd_bootconfig(payload, UID)
     with tempfile.TemporaryDirectory() as tmp:
+        card, uid = None, UID
+        if synthetic_sd:
+            from ram.sd_card import make_card
+            empty = Path(tmp) / "empty.ext4"
+            with empty.open("xb") as file:
+                file.truncate(16 * MIB)
+            subprocess.run(["mkfs.ext4", "-q", "-b", "4096", "-L", "system", "-E", "root_owner=0:0", empty],
+                           check=True)
+            card, uid = make_card(Path(tmp), empty, metadata=True)
+        blob = sd_bootconfig(payload, uid)
         path = Path(tmp) / "sd.dtb"
-        _, args = board_tree(build / "rk3126-midb147pce51-sd.dtb", path, UID,
+        _, args = board_tree(build / "rk3126-midb147pce51-sd.dtb", path, uid,
                              full_stock=full_stock)
         args = " ".join(x for x in args.split() if not x.startswith("androidboot."))
         cases = ((False, False, None), (True, False, None), (False, True, None))
@@ -408,6 +483,8 @@ def early(build, *, memory=False, full_stock=None, irq=False, timer=False, pid1=
         for move, stale, remap in cases:
             if irq:
                 gic_tree(path, full_stock, remap)
+            if synthetic_sd:
+                pci_tree(path)
             r2, base = modeled_layout(move=move, ramdisk_size=len(blob))
             extra = " initrd=0x%x,0x%x" % STALE if stale else ""
             subprocess.run(["fdtput", "-ts", path, "/chosen", "bootargs", args + extra], check=True)
@@ -418,12 +495,16 @@ def early(build, *, memory=False, full_stock=None, irq=False, timer=False, pid1=
             require((r2, base) == modeled_layout(move=move, tree_size=len(tree),
                                                 ramdisk_size=len(blob)), "unstable memory model")
             # QEMU virt starts at 0x40000000, 512 MiB below the RK3126 RAM bank.
-            run(ENTRY, kernel, r2, image, tree, external_ramdisk=(base, blob),
-                # Two CPU interfaces expose a nonzero GIC target mask. CPU1 stays off.
-                memory_mib=mib + 512, cpus=2 if irq else 1, cntfrq=RATE if timer else None,
-                after_image=partial(observe, syms=syms, base=base, blob=blob, stale=stale,
-                                    mib=mib if measure and not stale else None, remap=remap,
-                                    timer=timer, pid1=pid1, entry=entry))
+            for match in ((True, False) if synthetic_sd else (None,)):
+                xbc_uid = str(UUID(int=UUID(uid).int ^ 1)) if match is False else uid
+                ramdisk = sd_bootconfig(payload, xbc_uid) if match is False else blob
+                require(len(ramdisk) == len(blob), "changed XBC layout")
+                run(ENTRY, kernel, r2, image, tree, external_ramdisk=(base, ramdisk), synthetic_sd=card,
+                    # Two CPU interfaces expose a nonzero GIC target mask. CPU1 stays off.
+                    memory_mib=mib + 512, cpus=2 if irq else 1, cntfrq=RATE if timer else None,
+                    after_image=partial(observe, syms=syms, base=base, blob=ramdisk, stale=stale,
+                                        mib=mib if measure and not stale else None, remap=remap,
+                                        timer=timer, pid1=pid1, entry=entry, uid=xbc_uid, sd_match=match))
 
 
 if __name__ == "__main__":
@@ -435,15 +516,19 @@ if __name__ == "__main__":
     parser.add_argument("--irq", action="store_true",
                         help="compare unmapped and virt GIC on in-place layout through time_init entry")
     parser.add_argument("--timer", action="store_true", help="follow first physical timer tick on virt GIC")
+    parser.add_argument("--synthetic-sd", action="store_true",
+                        help="test matching and wrong UUIDs on a fresh GPT card with --product --full-stock")
     init = parser.add_mutually_exclusive_group()
-    init.add_argument("--product", type=Path, help="run product ramdisk/init until the missing boot partition")
+    init.add_argument("--product", type=Path, help="run product ramdisk/init through first-stage partition discovery")
     init.add_argument("--pid1", action="store_true", help="run a diskless ARM getpid probe after the tick")
     args = parser.parse_args()
     early(args.build, memory=args.memory, full_stock=args.full_stock, irq=args.irq, timer=args.timer,
-          pid1=args.pid1, product=args.product)
+          pid1=args.pid1, product=args.product, synthetic_sd=args.synthetic_sd)
     stage = "time_init" if args.irq else "IRQ initialization"
     end = "after tick_periodic" if args.timer else f"before {stage}"
-    if args.product:
+    if args.synthetic_sd:
+        print("Stopped in first stage. No Android second stage or physical boot tested.")
+    elif args.product:
         print("Stopped at first-stage mount failure. No Android second stage or physical boot tested.")
     elif args.pid1:
         print("Stopped in test PID 1. No physical firmware or Android userspace tested.")
