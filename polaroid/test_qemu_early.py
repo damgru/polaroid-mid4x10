@@ -10,13 +10,22 @@ from pathlib import Path
 import unittest
 
 from qemu_early import (FIRST_STAGE, INIT_PC, android_entry, check_first_stage, check_gic, check_sd,
-                        check_pid1, check_sched_clock, check_tick, early, page_set, regions, service_state,
+                        check_pid1, check_sched_clock, check_tick, early, page_set, policy_capability, regions, service_state,
                         check_vm_display, varied_frames, virt_sched_clock, virt_psci_tree,
                         check_user_time, cpu_user_ns, guest_modules, check_vm_rng, virt_rng_tree)
 from qemu_handoff import check_rng_transfer
 
 
 class InitTest(unittest.TestCase):
+    def test_memfd_capability_ring_samples(self):
+        marker = b"SELinux:  policy capability memfd_class="
+        for value in (b"0", b"1"):
+            self.assertEqual(policy_capability((marker + value + b"\0") * 3), value.decode())
+        for incomplete in (b"", marker, marker + b"10", b"memfd_class=1"):
+            self.assertEqual(policy_capability(incomplete), "unobserved")
+        with self.assertRaisesRegex(ValueError, "conflicting"):
+            policy_capability(marker + b"1\0" + marker + b"0")
+
     def test_second_stage_and_distinct_keystore_crashes(self):
         parts = (b"init: init second stage started!", b"EXT4-fs (mmcblk0p3): mounted filesystem",
                  b"servicemanager: ready", b"logd.auditd: start")

@@ -327,12 +327,16 @@ if __name__ == "__main__":
     parser.add_argument("--aosp", type=Path, help="also check Polaroid files against the staged AOSP checkout")
     parser.add_argument("--uncompressed", action="store_true", help="reject CAPEX and stale compression settings")
     parser.add_argument("--variant", choices=("tablet", "vm"), help="check reference HAL, fstab and timeout isolation")
+    parser.add_argument("--usb-framework", type=Path, metavar="DEXDUMP",
+                        help="check the UDC startup patch and labels with --variant and SDK dexdump")
     parser.add_argument("--adb-auth", action="store_true", help="require ADB host authorization in build properties")
     parser.add_argument("--codec2-aidl", action="store_true", help="require the AIDL Codec2 client with --variant")
     parser.add_argument("--policy-inputs", action="store_true",
                         help="check the three Android 17 split policy digest pairs against their inputs")
     parser.add_argument("--power-queue", action="store_true", help="check the IPower FMQ policy in vendor CIL")
     args = parser.parse_args()
+    if args.usb_framework and not args.variant:
+        parser.error("--usb-framework needs --variant")
     if args.adb_auth and not args.variant:
         parser.error("--adb-auth needs --variant")
     if args.codec2_aidl and not args.variant:
@@ -342,6 +346,9 @@ if __name__ == "__main__":
         audit(fs, args.aosp)
         if args.variant:
             audit_variant(fs, args.variant, codec2_aidl=args.codec2_aidl, adb_auth=args.adb_auth)
+        if args.usb_framework:
+            from android.usb.verify_image import audit_usb_framework
+            audit_usb_framework(fs, args.variant, args.usb_framework.resolve())
         if args.policy_inputs:
             audit_policy_inputs(fs)
             print("Verified three policy and mapping digest pairs and checked the ODM placeholder")

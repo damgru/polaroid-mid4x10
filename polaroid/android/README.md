@@ -2907,6 +2907,38 @@ configuration were adb. Six repeated UDC writes returned EBUSY at
 startup. This remaining issue needs a separate reconnect test.
 There was no external client, host approval prompt or file transfer.
 
+### Verify the UDC path in a built tablet image
+
+From the repository root run these read-only checks with the SD kernel
+build, its device tree, the private factory DTB and an unmounted system
+image. Use the Android 17 SDK dexdump supplied with the source tree.
+
+```sh
+python3 -B polaroid/check_udc.py "$ANDROID_BUILD" "$ANDROID_BUILD/rk3126-midb147pce51-sd.dtb" \
+    "$STOCK_DTB" polaroid/android/mid4x10/sepolicy/vendor/genfs_contexts
+python3 -B polaroid/audit_image.py "$TABLET_RAW" --variant tablet --adb-auth \
+    --usb-framework "$AOSP/prebuilts/sdk/tools/linux/bin/dexdump" --policy-inputs
+```
+
+The first command compares the 7.3.9 board kernel, linked image, PHY,
+clock and IRQ wiring with the expected board configuration. The second
+checks calls in services.jar at both startup sites, the controller
+property and readable state path in the device manager, and the vendor
+CIL label. It rejects the dummy controller label and the USB test
+service on the tablet variant. For a dummy_hcd guest use `--variant vm`.
+The original tablet image lacked the SystemServer call. These are
+checks of compiled instructions and configuration. They do not prove
+that a particular branch executed or that the PHY has power.
+
+In a read-only ADB observation on the factory 3.10 kernel, controller
+10180000.usb reported high-speed and its UDC state read `not attached`
+while android_usb reported CONFIGURED and Android selected mtp,adb.
+The stock sysfs target lacks the platform directory. The 7.3.9 OF code
+assigns the platform bus parent to the root USB node. Its DWC2 disconnect
+path reports NOTATTACHED and the composite driver reports CONFIGURED
+during configuration. Check these transitions on the new kernel before
+assuming the old state discrepancy is resolved.
+
 ### USB cable state on mainline DWC2
 
 Android 17 UsbDeviceManager defaults to observing the legacy android_usb

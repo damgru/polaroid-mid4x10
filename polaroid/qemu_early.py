@@ -351,6 +351,13 @@ class TabletBlocked(RuntimeError):
     """Reached Android second stage but observed a service failure."""
 
 
+def policy_capability(log):
+    """Treat repeated kernel ring samples as one observation, never infer missing values."""
+    values = set(re.findall(rb"SELinux: +policy capability memfd_class=([01])(?![0-9])", log))
+    require(len(values) <= 1, "conflicting SELinux memfd_class observations")
+    return next(iter(values)).decode() if values else "unobserved"
+
+
 def service_state(log):
     require(b"Kernel panic" not in log and b"First stage mount skipped" not in log,
             "unexpected panic or recovery")
@@ -395,6 +402,7 @@ def second_stage(sock, syms, read, stop, base, size, vkms=False, vkms_seconds=No
             rng = True
         state = service_state(log)
         if state and not services:
+            print("SELinux policy capability memfd_class=" + policy_capability(log))
             print("Android second stage confirmed: data partition mounted, servicemanager and logd observed")
             services = True
         if state == "blocked":
