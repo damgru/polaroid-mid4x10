@@ -1778,7 +1778,8 @@ single `storagemedia=sd`. The test still supplies the SD marker in memory
 and starts the guest with simulated storage.
 
 For a separate check inside PID 1, append `--qemu-sd-guard` to the
-Android monitor command. This requires clang and lld. It adds a static
+Android monitor command. The [CPU0-only SD test](kernel/README.md#checking-the-card-before-mounting-data)
+also supports this check with the board CPU description and no virtual monitor. This requires clang and lld. It adds a static
 ARM program at /init only in this test ramdisk and preserves the AOSP
 binary as /init.android. The expected boot partition UUID is compiled
 into the program after GPT creation. It mounts proc read-only, checks

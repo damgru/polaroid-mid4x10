@@ -56,6 +56,18 @@ class InitTest(unittest.TestCase):
         with self.assertRaisesRegex(ValueError, "stock slot needs"):
             early(Path("unused"), stock_slot=("boot", "recovery", "param"))
 
+    def test_guard_needs_complete_board_profile(self):
+        profile = dict(boot_cpu_only=True, qemu_sd_guard=True, product=Path("product"),
+                       tablet_system=Path("system.raw"), stock_slot=("boot", "recovery", "parm"),
+                       loader_args="android", trust_gap=True)
+        for key in ("boot_cpu_only", "tablet_system", "stock_slot", "loader_args", "trust_gap"):
+            with self.subTest(key=key), self.assertRaisesRegex(ValueError, "SD guard requires"):
+                early(Path("unused"), **{k: v for k, v in profile.items() if k != key})
+        with self.assertRaisesRegex(ValueError, "SD guard requires"):
+            early(Path("unused"), **dict(profile, loader_args="stock"))
+        with self.assertRaisesRegex(ValueError, "boot CPU isolation"):
+            early(Path("unused"), **profile, qemu_dual=True)
+
     def test_tablet_card_needs_a_product_and_its_own_mode(self):
         with self.assertRaisesRegex(ValueError, "requires"):
             early(Path("unused"), tablet_system=Path("system.raw"))

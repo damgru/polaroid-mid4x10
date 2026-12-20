@@ -50,6 +50,21 @@ def verify(log, *, accepted, wrong_uuid=False, wrong_card=False, live=False):
         require(b"init: Switching root" in log, "SD guard did not hand off to Android")
 
 
+def changed_card(card, negative, uid):
+    disk = negative / "changed.raw"
+    # Keep the loader, XBC and initramfs identical. Only the private
+    # copy of the GPT gets a different boot partition UUID.
+    require(card.is_file() and not card.is_symlink(), "expected a regular SD image")
+    subprocess.run(["cp", "--reflink=auto", "--sparse=always", card, disk], check=True)
+    changed = UUID(int=UUID(uid).int ^ 1)
+    subprocess.run(["sfdisk", "--no-reread", "--no-tell-kernel", "--part-uuid", disk, "1",
+                    str(changed)], check=True, stdout=subprocess.DEVNULL)
+    for image, expected in ((card, UUID(uid)), (disk, changed)):
+        value = subprocess.check_output(["sfdisk", "--part-uuid", image, "1"], text=True)
+        require(UUID(value.strip()) == expected, "wrong boot UUID after GPT edit")
+    return disk
+
+
 def check_rejection(tmp, work, build_dir, card, path, blob, *, dual=False):
     from sd_boot import mismatched_card
 
@@ -67,17 +82,7 @@ def check_rejection(tmp, work, build_dir, card, path, blob, *, dual=False):
         args = original
         disk = card
         if case == "wrong-card":
-            # Keep the loader, XBC and initramfs identical. Only the private
-            # copy of the GPT gets a different boot partition UUID.
-            require(card.is_file() and not card.is_symlink(), "expected a regular SD image")
-            disk = negative / "changed.raw"
-            subprocess.run(["cp", "--reflink=auto", "--sparse=always", card, disk], check=True)
-            changed = UUID(int=UUID(uid).int ^ 1)
-            subprocess.run(["sfdisk", "--no-reread", "--no-tell-kernel", "--part-uuid", disk, "1",
-                            str(changed)], check=True, stdout=subprocess.DEVNULL)
-            for image, expected in ((card, UUID(uid)), (disk, changed)):
-                value = subprocess.check_output(["sfdisk", "--part-uuid", image, "1"], text=True)
-                require(UUID(value.strip()) == expected, "wrong boot UUID after GPT edit")
+            disk = changed_card(card, negative, uid)
         if case == "wrong-medium":
             args = original.replace("storagemedia=sd", "storagemedia=emmc")
             subprocess.run(["fdtput", "-ts", tree, "/chosen", "bootargs", args], check=True)

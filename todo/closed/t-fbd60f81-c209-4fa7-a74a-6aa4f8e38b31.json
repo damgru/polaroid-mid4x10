@@ -1,0 +1,19 @@
+{
+  "tadu": 2,
+  "id": "t-fbd60f81-c209-4fa7-a74a-6aa4f8e38b31",
+  "title": "Run SD guard in isolated CPU0 board boot with Android 17 and stock loader",
+  "state": "done",
+  "category": "general",
+  "type": "task",
+  "priority": "high",
+  "created": "2026-12-20",
+  "started": "2026-12-20",
+  "assignees": [
+    "agent:codex"
+  ],
+  "closed": "2026-12-20",
+  "result": "Run SD guard in isolated CPU0 board boot with Android 17 and stock loader",
+  "evidence": [
+    "Four ARM guest runs via stock loader and CPU0-only board tree. PID 1 paused on OEM eMMC arguments, mismatched XBC and changed GPT. Correct SD reached Android second stage with data, servicemanager and logd. Seeder timeout persists. 211 regression tests passed, one private log skipped."
+  ]
+}

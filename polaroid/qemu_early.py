@@ -487,6 +487,52 @@ def second_stage(sock, syms, read, stop, base, size, vkms=False, vkms_seconds=No
     return log
 
 
+def trace_sd_guard(sock, syms, read, stop, case):
+    """Observe PID 1 directly because the hardware DT has no virtual console."""
+    def registers():
+        return struct.unpack_from("<5I", bytes.fromhex(request(sock, "g").decode()))
+
+    def watch(name, enable=True):
+        op = "Z" if enable else "z"
+        require(request(sock, f"{op}1,{syms[name]:x},4") == b"OK", "cannot watch SD guard")
+
+    require(case in ("stock-emmc", "wrong-uuid", "wrong-card", "accept"), "unknown SD guard case")
+    watch("sys_reboot")
+    watch("sys_execve")
+    watch("sys_pause")
+    watch("sys_mount")
+    for fs, path in ((b"proc", b"/proc"), (b"sysfs", b"/sys")):
+        if fs == b"sysfs" and case in ("stock-emmc", "wrong-uuid"):
+            break
+        ret = stop(syms["sys_mount"], armed=True)
+        source, target, kind, flags, data = registers()
+        require((flags, data) == (15, 0), "unsafe guard mount flags")
+        stop(ret)
+        require(registers()[0] == 0, "SD guard mount failed")
+        # The static guard may fault in its strings during the first mount.
+        for addr, expected in ((source, fs), (target, path), (kind, fs)):
+            require(read(addr, len(expected) + 1) == expected + b"\0", "unexpected guard mount")
+        watch("sys_mount")
+        ret = stop(syms["sys_umount"])
+        addr, flags = registers()[:2]
+        require(read(addr, len(path) + 1) == path + b"\0" and flags == 0, "unexpected guard unmount")
+        stop(ret)
+        require(registers()[0] == 0, "SD guard unmount failed")
+    if case != "accept":
+        stop(syms["sys_pause"], armed=True)
+        print(f"PASS SD guard {case}: PID 1 paused before Android or block mounts")
+        return
+    stop(syms["sys_execve"], armed=True)
+    name, argv = registers()[:2]
+    arg0, = struct.unpack("<I", read(argv, 4))
+    require(read(name, 14) == b"/init.android\0" and read(arg0, 6) == b"/init\0",
+            "wrong Android init handoff")
+    stop(syms["load_elf_binary"])
+    for name in ("sys_mount", "sys_pause", "sys_reboot"):
+        watch(name, False)
+    print("PASS SD guard: read-only proc and sysfs removed before Android exec")
+
+
 def android_mounts(entry, sock, syms, read, word, stop, sd_match=None, tablet=False, vkms=False, vkms_seconds=None):
     require(request(sock, f"Z1,{syms['sys_reboot']:x},4") == b"OK", "cannot guard reboot")
     stop(entry)
@@ -544,7 +590,7 @@ def android_mounts(entry, sock, syms, read, word, stop, sd_match=None, tablet=Fa
 
 def observe(sock, syms, base, blob, stale, mib=None, remap=None, timer=False, pid1=False, entry=None,
             uid=UID, sd_match=None, tablet=False, vkms=False, vkms_seconds=None, dual=False, rng=False,
-            fdt_reservation=None, trust_gap=False, boot_cpu_only=False):
+            fdt_reservation=None, trust_gap=False, boot_cpu_only=False, guard_case=None):
     def read(address, size):
         data = bytes.fromhex(request(sock, f"m{address:x},{size:x}").decode())
         require(len(data) == size, "short kernel memory read")
@@ -721,6 +767,10 @@ def observe(sock, syms, base, blob, stale, mib=None, remap=None, timer=False, pi
                 stop(syms["kernel_execve"])
                 require(read(args()[0], 6) == b"/init\0", "unexpected exec target")
                 stop(syms["load_elf_binary"])
+                if guard_case:
+                    trace_sd_guard(sock, syms, read, stop, guard_case)
+                    if guard_case != "accept":
+                        return
                 if entry is not None:
                     if tablet:
                         def sched_ns():
@@ -786,7 +836,9 @@ def early(build, *, memory=False, full_stock=None, irq=False, timer=False, pid1=
     require(not qemu_low_rate or qemu_monitor_framework, "low-rate animation needs monitor framework")
     if qemu_monitor_health:
         require(qemu_monitor_framework and qemu_radio, "Health needs monitor framework and virtual radio")
-    require(not qemu_sd_guard or qemu_monitor, "SD guard requires --qemu-monitor")
+    require(not qemu_sd_guard or qemu_monitor or
+            (boot_cpu_only and tablet_system and stock_slot and loader_args == "android" and trust_gap),
+            "SD guard requires the virtual monitor or isolated Android SD slot with trust gap")
     require(not qemu_monitor_framework or qemu_monitor_graphics,
             "monitor framework requires --qemu-monitor-graphics")
     require(qemu_monitor_graphics is None or qemu_monitor, "monitor graphics requires --qemu-monitor")
@@ -1074,18 +1126,38 @@ def early(build, *, memory=False, full_stock=None, irq=False, timer=False, pid1=
                 return
             # QEMU virt starts at 0x40000000, 512 MiB below the RK3126 RAM bank.
             matches = (True, False) if synthetic_sd else (True,) if tablet else (None,)
-            for match in matches:
+            trials = [(match, None, card, tree) for match in matches]
+            if qemu_sd_guard:
+                from sd_guard import changed_card
+                from loader_cmdline import command
+                swapped = changed_card(card, Path(tmp), uid)
+                # Model an eMMC fallback with the original PARM and driver
+                # state. Only the disposable SD disk is exposed to the VM.
+                stock_line = command(read_local(stock_slot[2], 4096), original=True)
+                er2, ebase, emmc = relocate(loader_code, original, move=move, ramdisk_size=len(blob),
+                                            prepare=prepare_tree, memory_mib=mib, parameter=stock_line,
+                                            excluded=(TRUST_BASE, TRUST_SIZE), storage=(0x00020002, 0))
+                require((er2, ebase) == (r2, base), "eMMC control changed loader addresses")
+                path.write_bytes(emmc)
+                words = subprocess.check_output(["fdtget", "-ts", path, "/chosen", "bootargs"]).split()
+                require([w for w in words if w.startswith(b"storagemedia=")] == [b"storagemedia=emmc"]
+                        and b"androidboot.hardware=rk30board" in words, "missing factory eMMC arguments")
+                trials = [(True, "stock-emmc", card, emmc), (False, "wrong-uuid", card, tree),
+                          (True, "wrong-card", swapped, tree), (True, "accept", card, tree)]
+            for match, guard_case, disk, guest_tree in trials:
                 xbc_uid = str(UUID(int=UUID(uid).int ^ 1)) if match is False else uid
                 ramdisk = sd_bootconfig(payload, xbc_uid) if match is False else blob
                 require(len(ramdisk) == len(blob), "changed XBC layout")
-                run(ENTRY, kernel, r2, image, tree, external_ramdisk=(base, ramdisk), synthetic_sd=card,
+                run(ENTRY, kernel, r2, image, guest_tree, external_ramdisk=(base, ramdisk), synthetic_sd=disk,
                     virtio_rng=qemu_rng is not None,
                     # Two interfaces expose a GIC target mask. Only dual mode starts CPU1.
                     memory_mib=mib + 512, cpus=2 if irq else 1, cntfrq=RATE if timer else None,
                     after_image=partial(observe, syms=syms, base=base, blob=ramdisk, stale=stale,
                                         mib=mib if measure and not stale else None, remap=remap,
-                                        fdt_reservation=reservation, trust_gap=trust_gap, boot_cpu_only=boot_cpu_only,
+                                        fdt_reservation=(r2, len(guest_tree) - 128) if guard_case else reservation,
+                                        trust_gap=trust_gap, boot_cpu_only=boot_cpu_only,
                                         timer=timer, pid1=pid1, entry=entry, uid=xbc_uid, sd_match=match,
+                                        guard_case=guard_case,
                                         tablet=tablet, dual=qemu_dual, vkms=qemu_vkms is not None,
                                         vkms_seconds=vkms_seconds, rng=qemu_rng is not None))
 

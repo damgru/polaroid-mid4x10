@@ -1827,6 +1827,28 @@ without the virtual RNG. This check stops at early services. QEMU uses
 different CPU IDs and a virtual storage controller. This leaves real SD
 selection, boot CPU identity and recovery independent of eMMC unproven.
 
+#### Checking the card before mounting data
+
+Append `--qemu-sd-guard` to the CPU0-only command above. The harness
+reuses the guarded ARM ramdisk from the virtual monitor test. With the
+board DT there is no PL011 console, so it traces the ARM system calls
+through QEMU's private debug socket. All four boots use disposable
+overlays. The host exposes only a regular file as a virtual SD card.
+
+| Input | Observed PID 1 behavior |
+| --- | --- |
+| Factory PARM and simulated normal eMMC driver state passed to the ARM loader | Unmounted proc and paused before sysfs |
+| Valid XBC checksum with a one-bit change to the expected boot UUID | Unmounted proc and paused before sysfs |
+| Unmodified ramdisk and a one-bit change to the GPT boot UUID | Unmounted proc and sysfs, then paused |
+| Original Android SD arguments, XBC and GPT | Unmounted both, executed /init.android with argv[0] set to /init, mounted metadata read-write and system read-only |
+
+The trace checks read-only, nosuid, nodev and noexec flags and successful
+unmounts. Rejected cases stop at the pause syscall while the debugger
+watches for mount, execve and reboot. The eMMC case changes the entire
+factory argument set, including the hardware name. The separate virtual
+monitor test changes only the medium. Nothing in PID 1 protects against
+writes by earlier firmware or supplies an independent recovery path.
+
 ### Measuring virtual display output during Android startup
 
 Use a **separate disposable** Linux 7.3.9 export VM_SRC prepared like
