@@ -2,13 +2,16 @@
 from contextlib import redirect_stdout
 import io
 import os
+import shutil
+import subprocess
+import tempfile
 import struct
 from pathlib import Path
 import unittest
 
 from qemu_early import (FIRST_STAGE, INIT_PC, android_entry, check_first_stage, check_gic, check_sd,
-                        check_pid1, check_tick, early, page_set, regions, service_state, check_vm_display,
-                        varied_frames)
+                        check_pid1, check_sched_clock, check_tick, early, page_set, regions, service_state,
+                        check_vm_display, varied_frames, virt_sched_clock)
 
 
 class InitTest(unittest.TestCase):
@@ -129,6 +132,12 @@ class InitTest(unittest.TestCase):
 
 
 class GicTest(unittest.TestCase):
+    def test_scheduler_clock_must_advance(self):
+        check_sched_clock(456, 457)
+        for start, end in ((0, 1), (456, 456), (457, 456)):
+            with self.assertRaisesRegex(ValueError, "scheduler clock"):
+                check_sched_clock(start, end)
+
     def test_physical_ppi_and_exactly_one_tick(self):
         check_tick(30, 26, 26, 0xffffffff, 0)
         for args in ((27, 26, 26, 0, 1), (30, 25, 26, 0, 1), (30, 0, 0, 0, 1),
@@ -192,6 +201,25 @@ class EarlyBootTest(unittest.TestCase):
         self.assertEqual(output.getvalue().count("8 successful mounts"), 2)
         self.assertIn("Mounted synthetic /metadata rw and /system ro", output.getvalue())
         self.assertIn("Wrong boot UUID rejected", output.getvalue())
+
+    def test_temporary_scheduler_timer(self):
+        src = Path(os.environ["EARLY_QEMU_BUILD"]) / "rk3126-midb147pce51-sd.dtb"
+        original = src.read_bytes()
+        with tempfile.TemporaryDirectory() as tmp:
+            tree = Path(tmp) / "guest.dtb"
+            shutil.copyfile(src, tree)
+
+            def enabled(i):
+                node = f"/timer@{0x20044000 + i * 0x20:x}"
+                status = subprocess.check_output(["fdtget", "-ts", "-d", "okay", tree, node, "status"])
+                return status.strip() == b"okay"
+
+            self.assertEqual(list(map(enabled, range(6))), [True, True] + [False] * 4)
+            virt_sched_clock(tree)
+            self.assertEqual(list(map(enabled, range(6))), [True] + [False] * 5)
+            self.assertEqual(src.read_bytes(), original)
+            with self.assertRaisesRegex(ValueError, "expected active"):
+                virt_sched_clock(tree)
 
     def test_timer(self):
         with redirect_stdout(io.StringIO()) as output:

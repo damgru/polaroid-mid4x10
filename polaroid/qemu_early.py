@@ -118,6 +118,22 @@ def check_timer(path):
             "unexpected ARM timer clock or physical PPIs")
 
 
+def virt_sched_clock(path):
+    # Only the temporary tablet-system tree. virt has no RK timer MMIO:
+    # registering the second 24 MHz timer would replace ARM sched_clock
+    # with a constant even though jiffies and CLOCK_MONOTONIC advance.
+    node = "/timer@20044020"
+    require(cells(path, node, "reg") == (0x20044020, 0x20), "unexpected RK timer registers")
+    status = ["fdtget", "-ts", "-d", "okay", path, node, "status"]
+    require(subprocess.check_output(status).strip() == b"okay", "expected active second RK timer")
+    subprocess.run(["fdtput", "-ts", path, node, "status", "disabled"], check=True)
+    require(subprocess.check_output(status).strip() == b"disabled", "RK clocksource still active")
+
+
+def check_sched_clock(start, end):
+    require(0 < start < end, "scheduler clock did not advance")
+
+
 def check_tick(hwirq, irq, ppi, before, after):
     require(hwirq == 30 and irq == ppi != 0, "expected nonsecure physical PPI 14")
     require((after - before) % (1 << 32) == 1, "expected one periodic tick")
@@ -461,7 +477,7 @@ def observe(sock, syms, base, blob, stale, mib=None, remap=None, timer=False, pi
             require(0 < t1 < t2 and word("arch_timer_read_counter") == syms["arch_counter_get_cntpct"],
                     "physical ARM counter did not advance")
             print(f"CNTPCT: {t1} -> {t2}")
-            for _ in range(2):
+            for _ in range(1 if tablet else 2):
                 ret = stop(syms["rk_timer_init"])
                 stop(syms["rk_timer_probe"])
                 stop(ret)
@@ -515,6 +531,16 @@ def observe(sock, syms, base, blob, stale, mib=None, remap=None, timer=False, pi
                 require(read(args()[0], 6) == b"/init\0", "unexpected exec target")
                 stop(syms["load_elf_binary"])
                 if entry is not None:
+                    if tablet:
+                        def sched_ns():
+                            ret = stop(syms["sched_clock"])
+                            stop(ret)
+                            low, high = args()
+                            return low + (high << 32)
+
+                        start, end = sched_ns(), sched_ns()
+                        check_sched_clock(start, end)
+                        print(f"QEMU ARM sched_clock: {start} -> {end} ns")
                     return android_mounts(entry, sock, syms, read, word, stop, sd_match, tablet, vkms, vkms_seconds)
                 stop(INIT_PC)
                 stop(syms["sys_getpid"])
@@ -595,6 +621,8 @@ def early(build, *, memory=False, full_stock=None, irq=False, timer=False, pid1=
         cases = ((False, False, None), (True, False, None), (False, True, None))
         if timer:
             check_timer(path)
+            if tablet:
+                virt_sched_clock(path)
             cases = ((False, False, True),)
         elif irq:
             cases = ((False, False, False), (False, False, True))

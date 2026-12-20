@@ -1,0 +1,19 @@
+{
+  "tadu": 2,
+  "id": "t-c7b0d546-f8f5-440d-b1e3-03be1e16d658",
+  "title": "Keep ARM sched_clock advancing in the QEMU tablet system profile",
+  "state": "done",
+  "category": "general",
+  "type": "task",
+  "priority": "high",
+  "created": "2026-12-20",
+  "started": "2026-12-20",
+  "assignees": [
+    "agent:codex"
+  ],
+  "closed": "2026-12-20",
+  "result": "Keep ARM sched_clock advancing in the QEMU tablet system profile",
+  "evidence": [
+    "HW77 static emulated RK timer froze scheduler clock. Temporary DT change advances ARM sched_clock and restores logd-reinit exit 0. 22 regressions pass. Mandatory KeyMint still blocks the tablet product."
+  ]
+}

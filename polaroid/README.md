@@ -353,6 +353,21 @@ tick_periodic. The two Rockchip timer probes returned zero. The tick came
 from the ARM timer. The board's oscillator, PLLs and timer registers
 remain untested. This test ends before userspace.
 
+An advancing periodic tick is insufficient to validate the scheduler
+clock. The second Rockchip timer can replace the ARM counter as the
+source of sched_clock. QEMU virt has no corresponding hardware at
+0x20044020. In the first full-system run, the CPU0 run queue clock
+remained at 4,731,249 ns across 17,452 context switches. BootAnimation
+consumed about 97% of a 10.21 second observation window.
+
+Only `--tablet-system` disables /timer@20044020 on the temporary
+guest tree and compares two sched_clock return values before the
+Android handoff. The original DTB and the two-probe `--timer` test
+remain unchanged. The unmodified emulated layout failed this check.
+With the emulation fix the run queue clock reached 36 seconds and
+logd-reinit exited successfully. The tablet system image still failed
+at the mandatory KeyMint connection.
+
 For the first userspace syscall, provide clang and ld.lld on PATH and run
 
 ```sh
