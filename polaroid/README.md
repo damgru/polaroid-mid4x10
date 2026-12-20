@@ -21,6 +21,26 @@ other. A recompiled DTS can preserve the profile while changing the bytes.
 It checks structure only. It cannot authenticate images, identify swapped
 ramdisks, validate compressed contents or prove bootability.
 
+Before considering any recovery-from-boot patch, compare the manufacturer's
+declared image pair with the local archives. Use only a private 2 GiB
+ext4 system image. The checker reads install-recovery.sh as data through
+debugfs and never runs it or applies a patch.
+
+```sh
+python3 -B polaroid/check_recovery_pair.py "$SYSTEM" "$STOCK_DTB" "$BOOT" "$RECOVERY"
+```
+
+Exit 0 means both active prefixes match the script, 1 means a digest
+mismatch and 2 means invalid input or an unrecognized declaration.
+The original system candidate and reconstructed copy both declared
+9,322,496 bytes for boot and 10,764,288 for recovery. Both lengths
+match the Android headers. Both legacy SHA-1 comparisons failed on
+both copies, also when checked against the raw partition prefixes.
+This is not evidence that the archived pair is corrupt. The script
+could refer to a different packaging stage. Do not rely on that
+incremental patch as a restore path. Retain the original images and
+seek an independently matched full factory package for this board.
+
 Measured legacy ANDROID! header with 16384-byte pages. Kernel at 0x60408000
 (7175120 bytes), ramdisk at 0x62000000, second at 0x60f00000 (696832 bytes,
 RSCE containing rk-kernel.dtb and logo.bmp), tags at 0x60088000.

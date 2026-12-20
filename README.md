@@ -38,7 +38,7 @@ Każdy wynik dotyczy środowiska wskazanego w tabeli. **Żadna funkcja Androida 
 | Przyciski, czujniki i obrót | 🟡 Częściowo | Wirtualne wejścia i akcelerometr dostarczają zdarzenia. Do sprawdzenia są orientacja osi i obrót pulpitu na tablecie. |
 | Chrome i YouTube | ⚪ Nieprzetestowane | W trzech próbach QEMU po przekroczeniu limitu 15 s przy starcie WebView system ponownie uruchomił usługi. W kolejnej próbie z limitem 90 s WebView załadował się w 10,24 s. Zbudowaliśmy test, który sprawdza treść strony i kolory czterech obszarów okna WebView. Wyświetlenie strony czeka na potwierdzenie. Chrome i YouTube wymagają osobnych testów przez Wi-Fi. |
 | Magazyn kluczy Androida | 🟡 Częściowo | W QEMU działa testowy KeyMint. Brakuje sprawdzonej implementacji dla tabletu. Wariant testowy nie nadaje się do instalacji na urządzeniu. |
-| Pamięć wewnętrzna i odzyskiwanie | 🔴 Błąd na tablecie | eMMC zgłasza błędy odczytu i zapisu. Sprawdzono kopie danych, ale pełne odtworzenie fabrycznego systemu na urządzeniu pozostaje niepotwierdzone. |
+| Pamięć wewnętrzna i odzyskiwanie | 🔴 Błąd na tablecie | eMMC zgłasza błędy odczytu i zapisu. Sprawdzono kopie danych. Sumy kontrolne obrazów `boot` i `recovery` różnią się od zapisanych w fabrycznym skrypcie. Przyczyna jest nieznana. Pełne odtworzenie systemu pozostaje niepotwierdzone. |
 
 [Dokumentacja portu i odzyskiwania](polaroid/README.md) · [Budowanie i testy AOSP](polaroid/android/README.md) · [Jądro i sprzęt](polaroid/kernel/README.md)
 

@@ -1,0 +1,19 @@
+{
+  "tadu": 2,
+  "id": "t-fc2784fb-d303-4aa6-8e2c-bc404f86f180",
+  "title": "Check factory recovery patch prerequisites against archived active partitions",
+  "state": "done",
+  "category": "general",
+  "type": "task",
+  "priority": "high",
+  "created": "2026-12-20",
+  "started": "2026-12-20",
+  "assignees": [
+    "agent:codex"
+  ],
+  "closed": "2026-12-20",
+  "result": "Check factory recovery patch prerequisites against archived active partitions",
+  "evidence": [
+    "Three synthetic tests passed. Two private system copies reported both mismatches at matching active sizes. Independent raw partition checks agreed. Do not use the incremental patch for restore."
+  ]
+}
