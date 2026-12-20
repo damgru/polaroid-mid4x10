@@ -351,8 +351,15 @@ def verify(normal, secure):
             "guest restarted or panicked")
     for service in (b"vendor.mid4x10-keymint", b"keystore2", b"zygote", b"surfaceflinger"):
         starts = re.findall(rb"init: \.\.\. started service '" + re.escape(service) + rb"' has pid (\d+)", normal)
-        require(len(starts) == 1 and b"init: Service '" + service + b"' (pid " not in normal,
-                "missing or unstable " + service.decode())
+        # The temporary console disappears on failure. Preserve only init's
+        # bounded exit fields, never arbitrary guest log text.
+        marker = b"init: Service '" + service + b"' (pid "
+        if marker in normal:
+            detail = re.search(rb"(?:\[ *[0-9]+\.[0-9]+\] )?" + re.escape(marker) +
+                               rb"[0-9]{1,10}\) (?:received (?:SIG[A-Z0-9]{1,12}|signal [0-9]{1,3})|"
+                               rb"exited with status [0-9]{1,3})\b", normal)
+            raise ValueError(detail[0].decode() if detail else "unstable " + service.decode())
+        require(len(starts) == 1, f"expected one {service.decode()} start, saw {len(starts)}")
         if service == b"vendor.mid4x10-keymint":
             caller = b"servicemanager: Caller(pid=" + starts[0] + b",uid=9999,sid=u:r:hal_keymint_default:s0)"
             for interface in (b"keymint.IKeyMintDevice", b"sharedsecret.ISharedSecret"):

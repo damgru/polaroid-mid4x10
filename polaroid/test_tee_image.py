@@ -382,6 +382,13 @@ cmd() { test "$*" = "window dismiss-keyguard" && echo request; }
                   b"I/TA: MID4X10 KeyMint confirmed early boot ended\n"
                   b"I/TA: MID4X10 KeyMint accepted MODULE_HASH\n")
         verify(normal, secure)
+        for reason in ("received SIGKILL", "received signal 6", "exited with status 1"):
+            line = "[  347.014211] init: Service 'zygote' (pid 222) " + reason
+            with self.subTest(reason=reason), self.assertRaises(ValueError) as error:
+                verify(normal + b"\n" + line.encode() + b" private suffix\r\n", secure)
+            self.assertEqual(str(error.exception), line)
+        with self.assertRaisesRegex(ValueError, "^unstable zygote$"):
+            verify(normal + b"\ninit: Service 'zygote' (pid 222) unknown", secure)
         for event in events:
             with self.subTest(event=event), self.assertRaises(ValueError):
                 verify(normal.replace(event, b""), secure)

@@ -10,5 +10,8 @@
   "started": "2026-12-20",
   "assignees": [
     "agent:codex"
+  ],
+  "notes": [
+    "First low-rate run started class preload at 240697 ms but failed Zygote stability before system_server. Partial external log lacks the terminal event. Added exit reason diagnostics, verified against a separate archived SIGKILL and 110 tests. Repeat in progress."
   ]
 }
