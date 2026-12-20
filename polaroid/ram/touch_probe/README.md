@@ -67,3 +67,8 @@ InputDevice.isVirtual() is false. The app checks the EventHub descriptor,
 source, tool, axes and stable device ID. Only the matching QEMU console
 establishes the simulated environment. A pass cannot validate real glass,
 panel calibration, wiring, firmware execution or a physical interrupt.
+
+In a full Android 17 ARM run, InputReader initially disabled the virtual
+Silead device while its viewport was inactive. When display 0 became
+available it reported 1024×600, Rotation0 and DIRECT mode. This proves
+display association independently of Activity delivery.
