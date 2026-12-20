@@ -1,0 +1,19 @@
+{
+  "tadu": 2,
+  "id": "t-384927c9-2db7-453a-b2cc-a73d4d035516",
+  "title": "Avoid probing unavailable vendor Mesa properties inside Android client processes",
+  "state": "done",
+  "category": "general",
+  "type": "task",
+  "priority": "high",
+  "created": "2026-12-20",
+  "started": "2026-12-20",
+  "assignees": [
+    "agent:codex"
+  ],
+  "closed": "2026-12-20",
+  "result": "Avoid probing unavailable vendor Mesa properties inside Android client processes",
+  "evidence": [
+    "Matched enforcing Android guest through SurfaceFlinger stop and wm_boot_animation_done. Observed 1501 versus 0 denied vendor.mesa reads. Separate GL error, Wi-Fi property denial and SystemUI crash remain tracked."
+  ]
+}

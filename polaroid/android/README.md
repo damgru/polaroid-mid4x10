@@ -699,8 +699,24 @@ options. This VM has no such overrides. The VM-only options patch keeps
 the debug.mesa and mesa lookups in order and skips the vendor namespace.
 The board keeps the original search order. Rebuild and restage both
 libEGL_mid4x10.so and libgallium_dri.so. The new pair passed the ARM
-window test with ten frames over three buffers. Check the client logs
-in a fresh Android boot before concluding the denials are resolved.
+window test with ten frames over three buffers. Use the independent
+diagnostic below on a complete guest console and its private
+threadtime/usec/uid logcat segments in chronological order.
+
+```sh
+python3 -B polaroid/check_mesa_log.py "$CONSOLE" "$OLDER_LOGCAT" "$LATEST_LOGCAT"
+```
+
+This checks the SurfaceFlinger renderer, animation lifetime and the
+window manager completion event. Exit 2 indicates insufficient evidence.
+Exit 1 reports a matching property denial or a Mesa GL error from the
+animation process. The original observation returned 1501 vendor.mesa
+denials, seven minigbm denials and one GL error. With the new pair
+and the early-init export the same counters were 0, 0 and 1 through
+the first post-animation frames. Both runs reported GL_INVALID_ENUM
+for glEnable(GL_TEXTURE_2D). These diagnostics do not replace the full
+VKMS check, which also rejects unrelated AVCs. The second run still
+had a wifi.interface property denial and a SystemUI restart.
 
 The VM product installs mid4x10-vm-minigbm.rc in /system/etc/init.
 Minigbm checks the environment before reading vendor.minigbm.debug.

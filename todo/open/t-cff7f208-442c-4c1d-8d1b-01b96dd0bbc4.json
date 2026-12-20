@@ -1,7 +1,7 @@
 {
   "tadu": 2,
-  "id": "t-384927c9-2db7-453a-b2cc-a73d4d035516",
-  "title": "Avoid probing unavailable vendor Mesa properties inside Android client processes",
+  "id": "t-cff7f208-442c-4c1d-8d1b-01b96dd0bbc4",
+  "title": "Remove invalid ES1 texture toggle from the GLES2 boot animation in QEMU",
   "state": "in_progress",
   "category": "general",
   "type": "task",
