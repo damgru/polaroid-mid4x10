@@ -1634,8 +1634,10 @@ Build the [guarded hwsim fixture](../ram/wifi_guest/README.md) outside
 the checkout for new runs. Three independent builds produced identical
 staging files. An isolated ARM test confirmed refusal without the
 marker or both radios and a successful DHCP exchange with them. The
-full Android runs above used the earlier private test harness. Validate
-the additional guards again inside an enforcing Android VM.
+full Android runs above used the earlier private test harness. The
+guarded build also passed the full exchange in a fresh enforcing guest.
+One snapshot contained an empty address marker. A later snapshot of the
+same guest contained the complete marker and passed all checks.
 
 The following checker consumes private evidence from the isolated
 two-radio test. The standard image alone does not include this AP.
@@ -1657,6 +1659,16 @@ observer must also have exited successfully with request=0,
 state=associated and ipv4=assigned from cmd wifi status. A stale
 association or timed-out observer fails. The check prints only the
 names of conditions. It does not test Internet connectivity or WPA2.
+
+A separate run with the earlier responder reconnected using an
+unexpired lease. In this case Android requested the cached address
+with no server identifier instead of sending DISCOVER. Verify that
+exchange separately with the same inputs and `--reconfirm`. This mode
+requires a valid cache lifetime, the INIT-REBOOT request, the expected
+ACK packet, lease confirmation and the same final connection checks.
+The ordinary four-message exchange and the cached exchange each failed
+the opposite check. A new guest must still pass the ordinary test before
+claiming initial address acquisition.
 
 ### Optional fixed interface in the hwsim VM
 

@@ -1,7 +1,8 @@
 """One private hwsim VM console, copied mid4x10-vm-join folder and uid logcat oldest first.
 
 Require the latest open midlab association, Android DHCP exchange and address
-assignment. Nothing here proves Internet access, physical Wi-Fi or later uptime.
+assignment. Use --reconfirm only for a cached INIT-REBOOT lease.
+Nothing here proves Internet access, physical Wi-Fi or later uptime.
 """
 import argparse
 from pathlib import Path
@@ -15,6 +16,11 @@ STACK = rb"com\.android\.networkstack\.process"
 SERVICE = rb"\{com\.android\.networkstack/com\.android\.server\.NetworkStackService\}"
 LEASE = rb"[^\r\n]* DHCP server /?192\.0\.2\.1 Vendor info null lease 3600 seconds\b"
 REQUEST = rb"Broadcasting DHCPREQUEST ciaddr=0\.0\.0\.0 request=192\.0\.2\.2 serverid=192\.0\.2\.1"
+CACHE = (rb"l2key: W[0-9a-f]{16} lease address: /192\.0\.2\.2 lease expiry: ([1-9]\d{12}) "
+         rb"current time: ([1-9]\d{12})")
+REBOOT = b"Broadcasting DHCPREQUEST ciaddr=0.0.0.0 request=192.0.2.2 serverid=null"
+PACKET = (b"Received packet: 02:00:00:00:00:00 ACK: your new IP /192.0.2.2, netmask /255.255.255.0, "
+          b"gateways [/192.0.2.1] DNS servers: /192.0.2.1 , lease time 3600, domain null")
 ADDRESS = rb"192\.0\.2\.2/24 on ifindex [1-9]\d* flags 0x[0-9A-Fa-f]+ scope 0"
 
 
@@ -39,9 +45,10 @@ def fixture(console):
     return result
 
 
-def exchange(console, log):
+def exchange(console, log, *, reconfirm=False):
     """Tie all DHCP stages to one NetworkStack thread following the last association."""
-    checks = dict.fromkeys(("stack_bound", "ap_seen", "midlab_link", "discover", "offer", "request", "ack",
+    steps = ("cached_lease", "reboot_request", "packet_ack") if reconfirm else ("discover", "offer", "request")
+    checks = dict.fromkeys(("stack_bound", "ap_seen", "midlab_link", *steps, "ack",
                             "wlan0_address", "lease_retained", "framework_ip", "connected_state"), False)
     servers = re.findall(STAMP + rb"(?:root|0) +\d+ +\d+ I Zygote +: System server process "
                          rb"([1-9]\d*) has been created\b", log, re.M)
@@ -87,7 +94,29 @@ def exchange(console, log):
             if stage == 4 and tid == thread and re.fullmatch(b"addressUpdated: " + ADDRESS, msg):
                 checks["wlan0_address"] = True
             continue
-        if msg == b"Broadcasting DHCPDISCOVER":
+        if reconfirm:
+            # DhcpInitRebootState skips DISCOVER/OFFER and omits option 54.
+            if msg.startswith(b"l2key:"):
+                cache = re.fullmatch(CACHE, msg)
+                if stage or not cache or not 0 < int(cache[1]) - int(cache[2]) <= 3600000:
+                    return checks
+                thread, stage = tid, 1
+                checks["cached_lease"] = True
+            elif msg.startswith((b"Broadcasting DHCPDISCOVER", b"Got pending lease:")):
+                return checks
+            elif msg.startswith(b"Broadcasting DHCPREQUEST"):
+                if tid != thread or stage != 1 or msg != REBOOT:
+                    return checks
+                stage = 2
+                checks["reboot_request"] = True
+            elif msg.startswith(b"Received packet:"):
+                if tid != thread or stage != 2 or msg != PACKET:
+                    return checks
+                stage = 3
+                checks["packet_ack"] = True
+            elif tid != thread:
+                continue
+        elif msg == b"Broadcasting DHCPDISCOVER":
             if stage > 1:
                 return checks
             thread, stage = tid, 1
@@ -100,7 +129,7 @@ def exchange(console, log):
         elif stage == 2 and re.fullmatch(REQUEST, msg):
             stage = 3
             checks["request"] = True
-        elif stage == 3 and re.match(b"Confirmed lease: " + LEASE, msg):
+        if stage == 3 and re.match(b"Confirmed lease: " + LEASE, msg):
             stage = 4
             checks["ack"] = True
             ack_end = row.end()
@@ -131,10 +160,10 @@ def marker(folder, name, value):
             and read_local(path, 64) == value + b"\n")
 
 
-def assess(console, log, folder):
+def assess(console, log, folder, *, reconfirm=False):
     checks = analyze(console, log)
     checks.update(fixture(console))
-    checks.update(exchange(console, log))
+    checks.update(exchange(console, log, reconfirm=reconfirm))
     for key, name, value in (("shell_request", "request", b"0"), ("shell_link", "state", b"associated"),
                              ("shell_address", "ipv4", b"assigned")):
         checks[key] = marker(folder, name, value)
@@ -146,11 +175,13 @@ if __name__ == "__main__":
     parser.add_argument("console", type=Path)
     parser.add_argument("join_dir", type=Path)
     parser.add_argument("logcat", nargs="+", type=Path)
+    parser.add_argument("--reconfirm", action="store_true",
+                        help="Require a cached INIT-REBOOT request and packet ACK instead of initial DHCP")
     args = parser.parse_args()
     try:
         console = read_local(args.console, 64 << 20)
         traces = [read_local(p, 8 << 20) for p in args.logcat if not p.is_file() or p.stat().st_size]
-        checks = assess(console, b"\n".join(traces), args.join_dir)
+        checks = assess(console, b"\n".join(traces), args.join_dir, reconfirm=args.reconfirm)
     except (ValueError, OSError):
         parser.error("Cannot read private input")
     print("Confirmed:", ", ".join(key for key in checks if checks[key]) or "-")

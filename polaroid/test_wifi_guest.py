@@ -34,6 +34,12 @@ CLIENT = STAMP + b"1000 680 963 D WifiClientModeImpl[992157:wlan0]: "
 LINK_IP = CLIENT + b"link address 192.0.2.2/24\n"
 STATE = CLIENT + b"Enter ConnectedState mScreenOn=true\n"
 RESULT = DISCOVER + OFFER + REQUEST + ACK + LINK_IP + ADDR + STATE
+CACHE = (DHCP + b"l2key: W0123456789abcdef lease address: /192.0.2.2 lease expiry: 1700003600000 "
+         b"current time: 1700000000000\n")
+REBOOT = REQUEST.replace(b"serverid=192.0.2.1", b"serverid=null")
+PACKET = (DHCP + b"Received packet: 02:00:00:00:00:00 ACK: your new IP /192.0.2.2, netmask /255.255.255.0, "
+          b"gateways [/192.0.2.1] DNS servers: /192.0.2.1 , lease time 3600, domain null\n")
+RENEWED = CACHE + REBOOT + PACKET + ACK + ADDR + LINK_IP + STATE
 GOOD = LOG + START + BOUND + BSS + LINK + RESULT
 
 
@@ -47,6 +53,34 @@ class GuestTests(unittest.TestCase):
 
     def valid(self, log=GOOD, console=BOOT):
         return all(assess(console, log, self.root).values())
+
+    def test_reconfirm(self):
+        def valid(result):
+            log = GOOD.replace(RESULT, result)
+            return all(assess(BOOT, log, self.root, reconfirm=True).values())
+
+        self.assertTrue(valid(RENEWED))
+        self.assertTrue(valid(RESULT + WPA + b"DISCONNECTED reason=3\n" + LINK + RENEWED))
+        self.assertFalse(valid(RESULT))
+        self.assertFalse(self.valid(GOOD.replace(RESULT, RENEWED)))
+        for row in RENEWED.splitlines(True):
+            self.assertFalse(valid(RENEWED.replace(row, b"")))
+        for row in (CACHE, REBOOT, PACKET, ACK, ADDR):
+            for old, new in ((b"1073", b"1000"), (b"1278", b"1279"), (b"1682", b"1683")):
+                self.assertFalse(valid(RENEWED.replace(row, row.replace(old, new))))
+        for old, new in (
+                (b"1700003600000", b"1700000000000"), (b"1700003600000", b"1699999999999"),
+                (b"1700003600000", b"1700003600001"), (b"address: /192.0.2.2", b"address: /192.0.2.3"),
+                (CACHE, DISCOVER + CACHE), (REBOOT, REQUEST), (REBOOT, REBOOT + OFFER),
+                (REBOOT + PACKET, PACKET + REBOOT), (PACKET + ACK, ACK + PACKET),
+                (b"ACK:", b"NAK:"), (b"02:00:", b"02:01:"), (b"new IP /192.0.2.2", b"new IP /192.0.2.3"),
+                (b"255.255.255.0", b"255.255.0.0"), (b"lease time 3600", b"lease time 600"),
+                (b"DNS servers: /192.0.2.1", b"DNS servers: /192.0.2.9"),
+                (ACK, OFFER), (STATE, STATE + LINK), (STATE, STATE + DHCP + b"doQuit\n"),
+                (STATE, STATE + CLIENT + b"Enter DisconnectedState screenOn=true\n"),
+                (STATE, STATE + ADDR.replace(b"Updated", b"Removed"))):
+            with self.subTest(old=old, new=new):
+                self.assertFalse(valid(RENEWED.replace(old, new)))
 
     def test_complete_ordered(self):
         self.assertTrue(self.valid())
@@ -130,3 +164,9 @@ class GuestTests(unittest.TestCase):
             result = subprocess.run([sys.executable, "-B", script, console, self.root, *files], capture_output=True)
             self.assertEqual(result.returncode, code)
             self.assertNotIn(b"private-sentinel", result.stdout + result.stderr)
+        for payload, flags, code in ((RESULT, ["--reconfirm"], 2), (RENEWED, [], 2), (RENEWED, ["--reconfirm"], 0)):
+            log.write_bytes(payload)
+            result = subprocess.run([sys.executable, "-B", script, *flags, console, self.root, rotated, log],
+                                    capture_output=True)
+            self.assertEqual(result.returncode, code)
+            self.assertNotIn(b"W0123456789abcdef", result.stdout + result.stderr)
