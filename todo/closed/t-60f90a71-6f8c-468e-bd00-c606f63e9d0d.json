@@ -1,0 +1,19 @@
+{
+  "tadu": 2,
+  "id": "t-60f90a71-6f8c-468e-bd00-c606f63e9d0d",
+  "title": "Trace tablet second stage and service failures with a private system image on synthetic SD",
+  "state": "done",
+  "category": "general",
+  "type": "task",
+  "priority": "high",
+  "created": "2026-12-20",
+  "started": "2026-12-20",
+  "assignees": [
+    "agent:codex"
+  ],
+  "closed": "2026-12-20",
+  "result": "Trace tablet second stage and service failures with a private system image on synthetic SD",
+  "evidence": [
+    "HW77 with 2 GiB tablet system on temporary SD reproduced second stage, data mount, logd and servicemanager. Probe correctly exited 1 on repeated keystore2 SIGABRT and wait for maintenance. Physical boot pending."
+  ]
+}

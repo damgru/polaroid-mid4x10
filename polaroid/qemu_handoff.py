@@ -2,6 +2,7 @@
 """Run the ARM decompressor under QEMU TCG. The CLI stops before Linux executes."""
 import argparse
 from pathlib import Path
+import select
 import socket
 import struct
 import subprocess
@@ -14,11 +15,14 @@ from check_stock import BOOT, read_local, require
 IMAGE = 0x60008000
 
 
-def request(sock, command):
+def request(sock, command, *, interrupt_after=None):
     # Minimal GDB remote protocol, hex data only, acknowledgements enabled.
     packet = command.encode()
     sock.sendall(b"$" + packet + b"#%02x" % (sum(packet) & 255))
-    require(sock.recv(1) == b"+" and sock.recv(1) == b"$", "GDB request failed")
+    require(sock.recv(1) == b"+", "GDB request failed")
+    if interrupt_after is not None and not select.select([sock], [], [], interrupt_after)[0]:
+        sock.sendall(b"\x03")  # GDB interrupt on the private QEMU socket
+    require(sock.recv(1) == b"$", "GDB request failed")
     reply = bytearray()
     while b"#" not in reply or len(reply) < reply.index(b"#") + 3:
         chunk = sock.recv(8192)
@@ -53,7 +57,7 @@ def run(entry, payload, expected_r2, image, tree, *, external_ramdisk=None, afte
         if synthetic_sd is not None:
             # Both directories are temporary. No command-line image or host block device.
             require(not synthetic_sd.is_symlink() and synthetic_sd.is_file() and
-                    synthetic_sd.stat().st_size == 256 << 20, "expected synthetic SD image")
+                    synthetic_sd.stat().st_size in (256 << 20, 4 << 30), "expected synthetic SD image")
             (Path(tmp) / "sd.raw").hardlink_to(synthetic_sd)
             args.extend(["-drive", "if=none,id=sys,format=raw,snapshot=on,file=sd.raw",
                          "-device", "sdhci-pci,addr=01", "-device", "sd-card,drive=sys"])

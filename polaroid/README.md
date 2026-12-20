@@ -398,6 +398,23 @@ messages. Flipping one bit in the bootconfig UUID leaves the four
 partitions visible but prevents both mounts. The test stops before
 switch_root. It does not exercise the physical Rockchip SD controller.
 
+To follow the tablet product into second-stage init, use a private 2 GiB
+raw ext4 system image from the same build as the ramdisk.
+
+```sh
+python3 -B polaroid/qemu_early.py "$ANDROID_BUILD" --full-stock "$STOCK_DTB" --product "$PRODUCT" --tablet-system "$TABLET_RAW"
+```
+
+This mode copies the image into a temporary 4 GiB GPT disk with fresh
+data and metadata partitions. QEMU writes to a snapshot. The probe checks
+both init execs, the data mount and early service messages. In the first
+full-image test, init reached servicemanager and logd. The probe then
+exited with status 1 after two distinct keystore2 processes received
+SIGABRT while Android waited for android.security.maintenance. The kernel
+log alone does not establish why. A separate warning reports a timeout
+opening /dev/hw_random. Even a clean exit covers only the early observation
+window. It cannot certify boot completion or physical key storage.
+
 The private loader's bootrk path and the Rockchip reference at 1ab854d
 (common/cmd_bootrk.c, common/image-fdt.c and lib/lmb.c) support a
 conditional estimate. Assume the loader's 128 MiB sizing cap is reached,

@@ -3,6 +3,7 @@
 import argparse
 from functools import partial
 from pathlib import Path
+import re
 import struct
 import subprocess
 import tempfile
@@ -210,7 +211,56 @@ def check_sd(log, match):
         offset = index + len(marker)
 
 
-def android_mounts(entry, sock, syms, read, word, stop, sd_match=None):
+class TabletBlocked(RuntimeError):
+    """Reached Android second stage but observed a service failure."""
+
+
+def service_state(log):
+    require(b"Kernel panic" not in log and b"First stage mount skipped" not in log,
+            "unexpected panic or recovery")
+    if b"init: init second stage started!" not in log:
+        return None
+    if not (b"EXT4-fs (mmcblk0p3): mounted filesystem" in log and
+            b"servicemanager:" in log and b"logd.auditd: start" in log):
+        return None
+    # Snapshots overlap. Repeated sightings of one crash do not prove a loop.
+    aborted = set(re.findall(rb"init: Service 'keystore2' \(pid ([0-9]+)\) received SIGABRT", log))
+    if len(aborted) >= 2 and b"Waited one second for android.security.maintenance" in log:
+        return "blocked"
+    return "services"
+
+
+def second_stage(sock, syms, read, stop, base, size):
+    for stage in (b"selinux_setup", b"second_stage"):
+        ret = stop(syms["sys_execve"])
+        path, argv = struct.unpack_from("<2I", bytes.fromhex(request(sock, "g").decode()))
+        argument, = struct.unpack("<I", read(argv + 4, 4))
+        require(read(path, 17) == b"/system/bin/init\0" and
+                read(argument, len(stage) + 1) == stage + b"\0", "unexpected Android init handoff")
+        stop(ret)
+        require(request(sock, "g").startswith(b"00000000"), "Android execve failed")
+    print("Executed /system/bin/init selinux_setup and second_stage")
+    # Read-only samples of the guest log. Keep the reboot and panic guards armed.
+    log = bytearray()
+    services = rng = False
+    for _ in range(12):
+        reply = request(sock, "c", interrupt_after=5)
+        require(reply.startswith((b"T02", b"S02")), "unexpected stop during Android startup")
+        log.extend(b"\0")
+        log.extend(b"".join(read(base + i, 1024) for i in range(0, size, 1024)))
+        if not rng and b"Timed out opening hwrng /dev/hw_random" in log:
+            print("Warning: prng_seeder timed out on /dev/hw_random")
+            rng = True
+        state = service_state(log)
+        if state and not services:
+            print("Android second stage confirmed: data partition mounted, servicemanager and logd observed")
+            services = True
+        if state == "blocked":
+            raise TabletBlocked("BLOCKED: repeated keystore2 SIGABRT while waiting for android.security.maintenance")
+    require(services, "missing second-stage services or data partition")
+
+
+def android_mounts(entry, sock, syms, read, word, stop, sd_match=None, tablet=False):
     require(request(sock, f"Z1,{syms['sys_reboot']:x},4") == b"OK", "cannot guard reboot")
     stop(entry)
     regs = struct.unpack("<17I", bytes.fromhex(request(sock, "g").decode()))
@@ -237,6 +287,9 @@ def android_mounts(entry, sock, syms, read, word, stop, sd_match=None):
             stop(ret)
             require(request(sock, "g").startswith(b"00000000"), "SD mount failed")
         check_sd(b"".join(read(base + i, 1024) for i in range(0, size, 1024)), True)
+        if tablet:
+            print("Matched boot partition UUID. Mounted temporary /metadata rw and copied /system ro.")
+            return second_stage(sock, syms, read, stop, base, size)
         print("Matched boot partition UUID. Mounted synthetic /metadata rw and /system ro.")
         return
     for _ in range(24):
@@ -255,7 +308,7 @@ def android_mounts(entry, sock, syms, read, word, stop, sd_match=None):
 
 
 def observe(sock, syms, base, blob, stale, mib=None, remap=None, timer=False, pid1=False, entry=None,
-            uid=UID, sd_match=None):
+            uid=UID, sd_match=None, tablet=False):
     def read(address, size):
         data = bytes.fromhex(request(sock, f"m{address:x},{size:x}").decode())
         require(len(data) == size, "short kernel memory read")
@@ -414,7 +467,7 @@ def observe(sock, syms, base, blob, stale, mib=None, remap=None, timer=False, pi
                 require(read(args()[0], 6) == b"/init\0", "unexpected exec target")
                 stop(syms["load_elf_binary"])
                 if entry is not None:
-                    return android_mounts(entry, sock, syms, read, word, stop, sd_match)
+                    return android_mounts(entry, sock, syms, read, word, stop, sd_match, tablet)
                 stop(INIT_PC)
                 stop(syms["sys_getpid"])
                 stop(INIT_PC + 20)
@@ -423,8 +476,10 @@ def observe(sock, syms, base, blob, stale, mib=None, remap=None, timer=False, pi
 
 
 def early(build, *, memory=False, full_stock=None, irq=False, timer=False, pid1=False, product=None,
-          synthetic_sd=False):
-    if synthetic_sd:
+          synthetic_sd=False, tablet_system=None):
+    tablet = tablet_system is not None
+    require(not (synthetic_sd and tablet), "choose one SD mode")
+    if tablet or synthetic_sd:
         require(product is not None and full_stock is not None, "synthetic SD requires --product and --full-stock")
         require({"CONFIG_PCI_HOST_GENERIC=y", "CONFIG_MMC_SDHCI_PCI=y", "CONFIG_MMC_BLOCK=y",
                  "CONFIG_EFI_PARTITION=y", "CONFIG_EXT4_FS=y"} <= set((build / ".config").read_text().splitlines()),
@@ -461,7 +516,15 @@ def early(build, *, memory=False, full_stock=None, irq=False, timer=False, pid1=
         payload = archive(probe_init() if pid1 else b"unused").ljust(1260000, b"\0")
     with tempfile.TemporaryDirectory() as tmp:
         card, uid = None, UID
-        if synthetic_sd:
+        if tablet:
+            from ram.sd_card import make_card
+            require(not tablet_system.is_symlink() and tablet_system.is_file() and
+                    tablet_system.stat().st_size == 2 << 30, "expected 2 GiB tablet system.raw")
+            with tablet_system.open("rb") as source:
+                source.seek(1024 + 56)
+                require(source.read(2) == b"\x53\xef", "expected raw ext4")
+            card, uid = make_card(Path(tmp), tablet_system, data_size=1536 * MIB, metadata=True)
+        elif synthetic_sd:
             from ram.sd_card import make_card
             empty = Path(tmp) / "empty.ext4"
             with empty.open("xb") as file:
@@ -483,7 +546,7 @@ def early(build, *, memory=False, full_stock=None, irq=False, timer=False, pid1=
         for move, stale, remap in cases:
             if irq:
                 gic_tree(path, full_stock, remap)
-            if synthetic_sd:
+            if card is not None:
                 pci_tree(path)
             r2, base = modeled_layout(move=move, ramdisk_size=len(blob))
             extra = " initrd=0x%x,0x%x" % STALE if stale else ""
@@ -495,7 +558,8 @@ def early(build, *, memory=False, full_stock=None, irq=False, timer=False, pid1=
             require((r2, base) == modeled_layout(move=move, tree_size=len(tree),
                                                 ramdisk_size=len(blob)), "unstable memory model")
             # QEMU virt starts at 0x40000000, 512 MiB below the RK3126 RAM bank.
-            for match in ((True, False) if synthetic_sd else (None,)):
+            matches = (True, False) if synthetic_sd else (True,) if tablet else (None,)
+            for match in matches:
                 xbc_uid = str(UUID(int=UUID(uid).int ^ 1)) if match is False else uid
                 ramdisk = sd_bootconfig(payload, xbc_uid) if match is False else blob
                 require(len(ramdisk) == len(blob), "changed XBC layout")
@@ -504,7 +568,7 @@ def early(build, *, memory=False, full_stock=None, irq=False, timer=False, pid1=
                     memory_mib=mib + 512, cpus=2 if irq else 1, cntfrq=RATE if timer else None,
                     after_image=partial(observe, syms=syms, base=base, blob=ramdisk, stale=stale,
                                         mib=mib if measure and not stale else None, remap=remap,
-                                        timer=timer, pid1=pid1, entry=entry, uid=xbc_uid, sd_match=match))
+                                        timer=timer, pid1=pid1, entry=entry, uid=xbc_uid, sd_match=match, tablet=tablet))
 
 
 if __name__ == "__main__":
@@ -516,17 +580,25 @@ if __name__ == "__main__":
     parser.add_argument("--irq", action="store_true",
                         help="compare unmapped and virt GIC on in-place layout through time_init entry")
     parser.add_argument("--timer", action="store_true", help="follow first physical timer tick on virt GIC")
-    parser.add_argument("--synthetic-sd", action="store_true",
+    disk = parser.add_mutually_exclusive_group()
+    disk.add_argument("--tablet-system", type=Path,
+                      help="copy raw tablet /system into a fresh GPT and observe early Android services")
+    disk.add_argument("--synthetic-sd", action="store_true",
                         help="test matching and wrong UUIDs on a fresh GPT card with --product --full-stock")
     init = parser.add_mutually_exclusive_group()
     init.add_argument("--product", type=Path, help="run product ramdisk/init through first-stage partition discovery")
     init.add_argument("--pid1", action="store_true", help="run a diskless ARM getpid probe after the tick")
     args = parser.parse_args()
-    early(args.build, memory=args.memory, full_stock=args.full_stock, irq=args.irq, timer=args.timer,
-          pid1=args.pid1, product=args.product, synthetic_sd=args.synthetic_sd)
+    try:
+        early(args.build, memory=args.memory, full_stock=args.full_stock, irq=args.irq, timer=args.timer,
+              pid1=args.pid1, product=args.product, synthetic_sd=args.synthetic_sd, tablet_system=args.tablet_system)
+    except TabletBlocked as error:
+        raise SystemExit(str(error)) from None
     stage = "time_init" if args.irq else "IRQ initialization"
     end = "after tick_periodic" if args.timer else f"before {stage}"
-    if args.synthetic_sd:
+    if args.tablet_system:
+        print("Stopped after observing early Android services. No boot completion or physical boot tested.")
+    elif args.synthetic_sd:
         print("Stopped in first stage. No Android second stage or physical boot tested.")
     elif args.product:
         print("Stopped at first-stage mount failure. No Android second stage or physical boot tested.")

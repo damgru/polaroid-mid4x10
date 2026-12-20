@@ -7,10 +7,33 @@ from pathlib import Path
 import unittest
 
 from qemu_early import (FIRST_STAGE, INIT_PC, android_entry, check_first_stage, check_gic, check_sd,
-                        check_pid1, check_tick, early, page_set, regions)
+                        check_pid1, check_tick, early, page_set, regions, service_state)
 
 
 class InitTest(unittest.TestCase):
+    def test_second_stage_and_distinct_keystore_crashes(self):
+        parts = (b"init: init second stage started!", b"EXT4-fs (mmcblk0p3): mounted filesystem",
+                 b"servicemanager: ready", b"logd.auditd: start")
+        good = b"\n".join(parts)
+        first = b"init: Service 'keystore2' (pid 101) received SIGABRT"
+        second = first.replace(b"101", b"205")
+        waiting = b"Waited one second for android.security.maintenance"
+        self.assertEqual(service_state(good), "services")
+        self.assertEqual(service_state(good + first + first + waiting), "services")
+        self.assertEqual(service_state(good + first + second), "services")
+        failure = good + first + second + waiting
+        self.assertEqual(service_state(failure), "blocked")
+        for marker in parts:
+            self.assertIsNone(service_state(failure.replace(marker, b"")))
+        with self.assertRaises(ValueError):
+            service_state(good + b"Kernel panic")
+
+    def test_tablet_card_needs_a_product_and_its_own_mode(self):
+        with self.assertRaisesRegex(ValueError, "requires"):
+            early(Path("unused"), tablet_system=Path("system.raw"))
+        with self.assertRaisesRegex(ValueError, "one SD mode"):
+            early(Path("unused"), tablet_system=Path("system.raw"), synthetic_sd=True)
+
     def test_android_thumb_entry(self):
         data = bytearray(52)
         data[:7] = b"\x7fELF\1\1\1"
