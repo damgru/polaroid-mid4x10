@@ -34,6 +34,21 @@ def fixture(candidate):
 
 
 class AuditTests(unittest.TestCase):
+    def test_brief_serial_keeps_order_without_claiming_duration(self):
+        for candidate in (False, True):
+            rows = []
+            for line in fixture(candidate):
+                tag, body = line.split(" I ", 1)[1].split(": ", 1)
+                rows.append(f"I/{tag}(  697): {body}\r\n")
+            rows[-1] = rows[-1].rstrip() + "[  241.652207] read descriptors\r\n"
+            results, stats = audit(rows, candidate, brief=True)
+            self.assertEqual(len(results), 97)
+            self.assertIsNone(stats["batch_to_last_result_s"])
+            for bad in (rows[1:], rows[:-1], rows[::-1], rows + rows,
+                        rows[:-1] + [rows[-1].replace("read descriptors", "unexpected")]):
+                with self.assertRaises(ValueError):
+                    audit(bad, candidate, brief=True)
+
     def test_pair(self):
         old, a = audit(fixture(False), False)
         new, b = audit(fixture(True), True)

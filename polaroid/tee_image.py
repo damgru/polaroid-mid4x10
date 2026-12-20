@@ -2,13 +2,14 @@
 """Exercise the full Android product on a disposable secure ARM virt SD snapshot."""
 import argparse
 import hashlib
+import os
 from pathlib import Path
 import re
 import subprocess
 import tempfile
 
 from check_stock import require
-from image_boot import raw_system
+from prepare_vm_copy import prepare, shared
 from ram import sd_card, secure_guest, system_disk, tee_registry
 
 
@@ -57,11 +58,45 @@ def launcher_files(fs):
         yield path, data
 
 
-def stage(tmp, aosp, product, client, graphics=None, *, vm_runtime=False, odsign=False, vm_launcher=False):
+def rebuild_launcher_art(tmp, product, files):
+    """Compile the pinned APK against the tablet boot images, keeping its signature intact."""
+    from android import build_apex_preopt as pre
+
+    system = product / "system"
+    prefix = "system_ext/priv-app/Launcher3QuickStep/"
+    apk = prefix + "Launcher3QuickStep.apk"
+    location = "/system/" + apk
+    ref = (system / prefix / "oat/arm/Launcher3QuickStep.odex").read_bytes()
+    libs = [system / pre.jar_path(name) for name in pre.WINDOW]
+    work = tmp / "launcher-art"
+    work.mkdir()
+    dest = work / "Launcher3QuickStep.odex"
+    with pre.memory_file(files[apk]) as (source, fds):
+        cmd = [*pre.flags(product.parents[2], system, ref),
+               "--dex-file=" + source, "--dex-location=" + location,
+               "--oat-file=" + str(dest), "--class-loader-context=" + pre.context(libs),
+               "--stored-class-loader-context=" + pre.context(["/system" + name for name in pre.WINDOW])]
+        subprocess.run(cmd, pass_fds=fds, cwd=work, timeout=300, check=True, capture_output=True,
+                       env={**os.environ, "TMPDIR": str(work), "ANDROID_DATA": str(work)})
+    odex, vdex = dest.read_bytes(), dest.with_suffix(".vdex").read_bytes()
+    pre.verify(ref, odex, vdex, location, pre.tag(ref, "classpath"))
+    files[prefix + "oat/arm/Launcher3QuickStep.odex"] = odex
+    files[prefix + "oat/arm/Launcher3QuickStep.vdex"] = vdex
+
+
+def stage(tmp, aosp, product, client, graphics=None, *, vm_runtime=False, odsign=False, vm_launcher=False, preopt=False):
     image = product / "system.img"
-    disk = raw_system(image, tmp)
-    require(disk == tmp / "expanded.raw" and not disk.samefile(image),
-            "expected newly expanded sparse system.img")
+    disk = tmp / "expanded.raw"
+    prepare(image, disk)
+    require(not disk.samefile(image) and not shared(disk), "expected independent ext4 blocks")
+    # Removing a deduplicated Launcher3 ODEX previously freed blocks still
+    # referenced by service-wifi.jar. e2fsck alone did not catch the change.
+    wifi = "framework/oat/arm/apex@com.android.wifi@javalib@service-wifi.jar@classes.odex"
+    original_wifi = subprocess.check_output(["debugfs", "-R", "cat /system/" + wifi, disk],
+                                            stderr=subprocess.PIPE)
+    reference = product / "system" / wifi
+    if reference.is_file():
+        require(original_wifi == reference.read_bytes(), "source Wi-Fi ODEX differs from product")
     require(client.name == "libhal_check.so" and client.is_file() and not client.is_symlink(),
             "expected a private registry-enabled libhal_check.so")
     (tmp / "bin").mkdir()
@@ -115,10 +150,24 @@ def stage(tmp, aosp, product, client, graphics=None, *, vm_runtime=False, odsign
         feature = "etc/permissions/android.software.app_widgets.xml"
         if not source.read("stat", "/system/vendor/" + feature):
             add(feature, (aosp / "frameworks/native/data/etc/android.software.app_widgets.xml").read_bytes())
+    if preopt:
+        from android import build_apex_preopt
+        out = product.parents[2]
+        require(product == out / "target/product/mid4x10", "need matching product OUT for dex2oat")
+        dest = tmp / "preopt"
+        build_apex_preopt.generate(out, disk, dest)
+        for apk in build_apex_preopt.targets():
+            for ext in (".odex", ".vdex"):
+                name = build_apex_preopt.stem(apk) + ext
+                add("framework/oat/arm/" + name, (dest / "arm" / name).read_bytes(),
+                    "system_file", system=True)
     if vm_launcher:
         from audit_image import Ext4
         require(graphics, "VM launcher requires virtual graphics")
-        for path, data in launcher_files(Ext4(graphics)):
+        launcher = dict(launcher_files(Ext4(graphics)))
+        if preopt:
+            rebuild_launcher_art(tmp, product, launcher)
+        for path, data in launcher.items():
             add(path, data, "system_file", replace=True, system=True)
     if graphics:
         for path, data in vkms_libraries(graphics):
@@ -131,6 +180,8 @@ def stage(tmp, aosp, product, client, graphics=None, *, vm_runtime=False, odsign
         # Preen only this newly expanded copy, then require a clean read-only check.
         require(subprocess.run(["e2fsck", "-pf", disk]).returncode in (0, 1),
                 "failed to reconcile VM filesystem")
+    if original_wifi:
+        expected["/system/" + wifi] = original_wifi
     for path, data in expected.items():
         actual = subprocess.check_output(["debugfs", "-R", "cat " + path, disk], stderr=subprocess.DEVNULL)
         require(actual == data, "failed to stage " + path)
@@ -148,9 +199,9 @@ def frames(log):
 
 def run(tmp, aosp, product, client, kernel, bios, timeout=120, graphics=None, framework=False, dual=False,
         boot_hmac=False, vm_runtime=False, odsign=False, ams_ready=False, first_user=False, boot_completed=False,
-        vm_launcher=False):
+        vm_launcher=False, preopt=False):
     disk = stage(tmp, aosp, product, client, graphics, vm_runtime=vm_runtime, odsign=odsign,
-                 vm_launcher=vm_launcher)
+                 vm_launcher=vm_launcher, preopt=preopt)
     card, uid = sd_card.make_card(tmp, disk, metadata=True, data_size=4096 * sd_card.MIB)
     ram = tmp / "ram.gz"
     ram.write_bytes(system_disk.first_stage((product / "ramdisk/init").read_bytes(), sd=True, metadata=True))
@@ -266,6 +317,11 @@ def verify_boot_completed(log, secure):
     return int(screen[1])
 
 
+def verify_preopt(log):
+    from check_preopt import audit
+    audit(log.decode(errors="replace").splitlines(), candidate=True, brief=True)
+
+
 def verify_hmac(log, secure):
     def caller(service):
         pids = re.findall(rb"init: \.\.\. started service '" + service + rb"' has pid ([1-9]\d*)\b", log)
@@ -308,6 +364,7 @@ def main():
         parser.add_argument(name, type=Path)
     parser.add_argument("--timeout", type=int, default=240)
     parser.add_argument("--vm-graphics", type=Path, help="local raw VM system image with VKMS drivers")
+    parser.add_argument("--preopt", action="store_true", help="preverify and check ART reuse of the 21 APEX APKs")
     parser.add_argument("--vm-launcher", action="store_true", help="stage the pinned fixed VM launcher and ARM ART pair")
     parser.add_argument("--boot-completed", action="store_true", help="wait for user 0 broadcast completion")
     parser.add_argument("--first-user", action="store_true", help="extend --ams-ready through LockSettings setup")
@@ -322,6 +379,8 @@ def main():
         parser.error("--vm-launcher requires --vm-graphics")
     if args.vm_runtime and not args.vm_graphics:
         parser.error("--vm-runtime requires --vm-graphics")
+    if args.preopt:
+        args.ams_ready = True
     if args.boot_completed:
         args.first_user = True
     if args.first_user:
@@ -336,9 +395,11 @@ def main():
         parser.error("--framework requires --vm-graphics")
     with tempfile.TemporaryDirectory() as tmp:
         normal, secure = run(Path(tmp), args.aosp.resolve(), args.product.resolve(), args.client.resolve(),
-                             args.kernel.resolve(), args.bios.resolve(), args.timeout, args.vm_graphics,
-                             args.framework, args.dual, args.boot_hmac, args.vm_runtime, args.odsign, args.ams_ready,
-                             args.first_user, args.boot_completed, args.vm_launcher)
+                             args.kernel.resolve(), args.bios.resolve(), timeout=args.timeout,
+                             graphics=args.vm_graphics, framework=args.framework, dual=args.dual,
+                             boot_hmac=args.boot_hmac, vm_runtime=args.vm_runtime, odsign=args.odsign,
+                             ams_ready=args.ams_ready, first_user=args.first_user, boot_completed=args.boot_completed,
+                             vm_launcher=args.vm_launcher, preopt=args.preopt)
         verify(normal, secure)
         if args.odsign:
             verify_odsign(normal, secure)
@@ -356,6 +417,9 @@ def main():
             print("PASS: system_server at", framework_start(normal), "ms elapsed since boot")
         if args.ams_ready:
             print("PASS: ActivityManager ready at", framework_start(normal, ams_ready=True), "ms since boot")
+        if args.preopt:
+            verify_preopt(normal)
+            print("PASS: ART used the 21 preverified APEX APKs")
         if args.boot_completed:
             print("PASS: user 0 BOOT_COMPLETED, Launcher3 bound, screen enabled at",
                   verify_boot_completed(normal, secure), "ms since boot")

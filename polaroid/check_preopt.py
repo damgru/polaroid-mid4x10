@@ -63,7 +63,11 @@ def check(ok, reason):
         raise ValueError(reason)
 
 
-def audit(lines, candidate):
+BRIEF = re.compile(r"^[ID]/(?P<tag>PackageManager|ArtService|artd) *\( *(?P<pid>\d+)\): (?P<body>.*)$")
+
+
+def audit(lines, candidate, *, brief=False):
+    """Brief serial traces supply order only. Never infer an elapsed time from them."""
     check(len(PATHS) == len(TARGETS) == 21, "invalid target table")
     start = batch = last = None
     results = {}
@@ -75,21 +79,26 @@ def audit(lines, candidate):
     codes = {encoded(path): path for path in PATHS}
     wall = 0
     for i, line in enumerate(lines, 1):
-        m = LINE.fullmatch(line.rstrip("\r\n"))
+        m = (BRIEF if brief else LINE).fullmatch(line.rstrip("\r\n"))
         if not m:
             continue
+        position = i if brief else m["ts"]
         tag, body, pid = m.group("tag", "body", "pid")
+        # On the shared UART, a USB kernel message can follow a complete
+        # result before logcat writes its newline. Never join split records.
+        if brief and tag == "ArtService":
+            body = re.sub(r"(?<=\})\[ *\d+\.\d{6}\] read (?:descriptors|strings)$", "", body)
         reason = "line %d: " % i
         if tag == "PackageManager" and body.startswith("Starting boot dexopt"):
             check(start is None and body == "Starting boot dexopt for reason first-boot",
                   reason + "not a single first boot")
-            start = m["ts"]
+            start = position
             server = pid
         elif tag == "ArtService" and body.startswith("Dexopting "):
             check(start and not batch and pid == server and
                   body == "Dexopting 97 packages with reason=first-boot",
                   reason + "unexpected or repeated ART batch")
-            batch = m["ts"]
+            batch = position
         elif tag == "artd" and body.startswith("GetBestInfo: "):
             if "apex@" not in body and "/apex/" not in body:
                 continue
@@ -103,9 +112,9 @@ def audit(lines, candidate):
             check(batch and body == expected and target not in results,
                   reason + "unexpected GetBestInfo for " + names[target])
             art_pid = art_pid or pid
-            check(art_pid == pid and target not in seen and m["ts"] >= batch,
+            check(art_pid == pid and target not in seen and position >= batch,
                   reason + "mixed ART process, duplicate or stale GetBestInfo")
-            proof_time[target] = m["ts"]
+            proof_time[target] = position
             seen.add(target)
         elif tag == "artd" and body.startswith("Running dex2oat:"):
             args = body.split()
@@ -114,9 +123,9 @@ def audit(lines, candidate):
                   and paths[0] not in results and "--compiler-filter=verify" in args
                   and "--instruction-set=arm" in args and "--compilation-reason=first-boot" in args,
                   reason + "unexpected dex2oat invocation")
-            check(art_pid == pid and proof_time[paths[0]] <= m["ts"],
+            check(art_pid == pid and proof_time[paths[0]] <= position,
                   reason + "mixed ART process or stale dex2oat")
-            proof_time[paths[0]] = m["ts"]
+            proof_time[paths[0]] = position
             started.add(paths[0])
         elif tag == "ArtService" and body.startswith("Dexopt result:"):
             row = RESULT.fullmatch(body)
@@ -124,7 +133,7 @@ def audit(lines, candidate):
             pkg, path, status, ms, cpu, size, before, flags = row.groups()
             check(path not in results and pkg not in results.values(), reason + "duplicate result")
             if path in PATHS:
-                check(pkg == names[path] and not flags and path in seen and proof_time[path] <= m["ts"],
+                check(pkg == names[path] and not flags and path in seen and proof_time[path] <= position,
                       reason + "missing matching ART evidence for " + names[path])
                 if not candidate:
                     check(path in started and status == "PERFORMED" and int(ms) > 0
@@ -140,11 +149,15 @@ def audit(lines, candidate):
                 check(status == "SKIPPED" and ms == cpu == size == before == "0",
                       reason + "not a zero-cost SKIPPED result")
             results[path] = pkg
-            last = m["ts"]
+            last = position
     check(batch and last, "first-boot batch missing")
     check(seen == PATHS and PATHS <= results.keys() and NO_CODE in results
           and len(results) == 97, "incomplete batch: %d/97 results, %d/21 ART paths" %
           (len(results), len(seen)))
+    if brief:
+        return results, {"apk_performed": len(started), "apk_from_system": 21 if candidate else 0,
+                         "dex2oat_wall_sum_ms": wall, "batch_to_last_result_s": None}
+
     def stamp(v):
         return datetime.datetime.strptime("2000-" + v, "%Y-%m-%d %H:%M:%S.%f")
     elapsed = (stamp(last) - stamp(batch)).total_seconds()

@@ -1,0 +1,19 @@
+{
+  "tadu": 2,
+  "id": "t-4356aa42-6c34-4091-81e2-790df22a5b94",
+  "title": "Stage verified APEX preoptimization for secure Android 17 tablet product boot",
+  "state": "done",
+  "category": "general",
+  "type": "task",
+  "priority": "high",
+  "created": "2026-12-20",
+  "started": "2026-12-20",
+  "assignees": [
+    "agent:codex"
+  ],
+  "closed": "2026-12-20",
+  "result": "Stage verified APEX preoptimization for secure Android 17 tablet product boot",
+  "evidence": [
+    "Generated 42 verify artifacts and checked all 97 ART results in two serial logs. Baseline 21 dex2oat calls, candidate 21 prebuilt selections and zero new calls. Candidate later lost system_server on shared blocks. New copy passes 53 ODEX comparisons, boot completion tracked separately."
+  ]
+}

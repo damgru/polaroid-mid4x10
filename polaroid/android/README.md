@@ -5150,3 +5150,63 @@ The APK includes the bubble lifecycle patch described above. A different
 build requires rechecking the APK and both ARM ART files together.
 Only the temporary expansion is changed. The default retains the
 original launcher.
+
+#### Preverify APEX APKs for the secure product copy
+
+Use the expanded ODSign test with a trusted local Android 17 product at
+`$OUT/target/product/mid4x10`. The output tree must include its host
+dex2oatd64 and the matching ARM boot classpath inputs. As with the
+standalone generator, keep TMPDIR private and outside the checkout.
+The optional mode uses the host compiler from that output tree.
+
+```sh
+python3 -B polaroid/tee_image.py "$AOSP" "$PRODUCT" "$TEE_VIRT_KERNEL" "$NEW_OUT/virt.bin" "$NEW_HAL/libhal_check.so" --dual --odsign --vm-graphics "$VM_RAW" --vm-runtime --vm-launcher --preopt --first-user --timeout 1200
+```
+
+The generator compares dependencies and all 21 source APKs with the
+temporary system expansion before generating 42 files (2377956 bytes
+on the tested build). The generated manifest stays outside the guest.
+The serial verifier checks all 97 first-boot results, the 21 specific
+ART selections and absence of new dex2oat work in this batch. Brief
+logcat records establish order only. The existing timestamped log
+comparison is still required for elapsed times.
+
+The pinned VM Launcher3 ODEX has a different boot image checksum.
+Without preoptimization the tablet product selected the matching VDEX
+instead. Combining `--vm-launcher` and `--preopt` keeps the signed APK
+intact and rebuilds both ART files using the tablet's boot images and
+the system_ext library locations in its original launcher ODEX.
+The host test compares the boot classpath, class loader context,
+compiler filter, APK and VDEX.
+
+```sh
+TEE_PRODUCT="$PRODUCT" TEE_VM_RAW="$VM_RAW" TEE_STAGED_RAW="$PRIVATE_STAGED_COPY" python3 -B -m unittest discover -s polaroid -p test_tee_image.py
+```
+
+#### Why staging must unshare ext4 blocks
+
+The original Android sparse image has the ext4 shared_blocks feature.
+The launcher ODEX and service-wifi.jar ODEX both referenced physical
+block 85073 in the test build. Removing the former with debugfs and
+allocating replacement files changed the latter starting at byte 28673
+(one-based). A clean e2fsck result did not detect the altered content.
+ART aborted in OatDexFile::GetOatClass while starting the Wi-Fi service.
+
+Always prepare the independent copy before any edits. The staging
+tool now uses prepare_vm_copy, checks the feature is clear, reads back
+every staged file and compares the Wi-Fi ODEX with its pre-edit bytes
+and the product reference when available. Discard disposable edited
+images made by the older launcher replacement code. Unsharing an
+already damaged copy cannot restore the contents. Start again with
+the untouched product. No change to the original system.img is needed.
+
+The first serial comparison counted 21 fresh dex2oat calls before
+preoptimization and zero after it, with all 97 results and 21 exact
+prebuilt selections. The latter guest subsequently failed at the
+unrelated shared block issue. That comparison covers ART selection
+only. A complete boot needs separate confirmation on a clean copy.
+
+Two fresh unshared expansions retained the original Wi-Fi ODEX after
+editing. A separate staging run checked the bytes of all 53 existing
+framework ODEX files against product output. Set PRIVATE_STAGED_COPY
+above to a retained expanded.raw from stage() for this optional check.

@@ -1,0 +1,19 @@
+{
+  "tadu": 2,
+  "id": "t-77c3b10f-802b-4e81-90d6-4fea0bca5919",
+  "title": "Prevent corruption of adjacent system files while replacing Launcher3 on sparse ext4 VM image",
+  "state": "done",
+  "category": "general",
+  "type": "task",
+  "priority": "high",
+  "created": "2026-12-20",
+  "started": "2026-12-20",
+  "assignees": [
+    "agent:codex"
+  ],
+  "closed": "2026-12-20",
+  "result": "Prevent corruption of adjacent system files while replacing Launcher3 on sparse ext4 VM image",
+  "evidence": [
+    "Reproduced launcher and service-wifi ODEX sharing physical block 85073 and a changed Wi-Fi file despite clean e2fsck. Three new independent expansions preserved Wi-Fi, all 53 framework ODEX files matched the reference in the regression run. 29 tests passed."
+  ]
+}

@@ -1,5 +1,8 @@
 """Reject partial secure and normal world traces from the product VM."""
 import hashlib
+import os
+from pathlib import Path
+import tempfile
 import unittest
 from unittest.mock import patch
 
@@ -27,6 +30,44 @@ class ProductTest(unittest.TestCase):
                 image.broken = name
                 with self.subTest(name=name), self.assertRaises(ValueError):
                     list(launcher_files(image))
+
+    @unittest.skipUnless(os.getenv("TEE_PRODUCT") and os.getenv("TEE_VM_RAW"),
+                         "needs tablet product and the patched VM launcher")
+    def test_launcher_art_matches_tablet_image(self):
+        from android.build_apex_preopt import tag
+        from audit_image import Ext4
+        from tee_image import rebuild_launcher_art
+
+        product = Path(os.environ["TEE_PRODUCT"]).resolve()
+        source = Ext4(Path(os.environ["TEE_VM_RAW"]))
+        original = dict(launcher_files(source))
+        files = original.copy()
+        with tempfile.TemporaryDirectory() as work:
+            rebuild_launcher_art(Path(work), product, files)
+        for name, data in files.items():
+            if name.endswith(".odex"):
+                reference = (product / "system" / name).read_bytes()
+                for key in ("classpath", "bootclasspath-checksums", "compiler-filter"):
+                    self.assertEqual(tag(data, key), tag(reference, key))
+            else:
+                self.assertEqual(data, original[name])
+
+    @unittest.skipUnless(os.getenv("TEE_PRODUCT") and os.getenv("TEE_STAGED_RAW"),
+                         "needs a private staged product copy")
+    def test_framework_odex_unchanged(self):
+        from android.build_apex_preopt import read_ext4
+        from prepare_vm_copy import shared
+        disk = Path(os.environ["TEE_STAGED_RAW"])
+        product = Path(os.environ["TEE_PRODUCT"])
+        self.assertFalse(shared(disk))
+        originals = list((product / "system/framework/oat/arm").glob("*.odex"))
+        self.assertIn("apex@com.android.wifi@javalib@service-wifi.jar@classes.odex",
+                      {p.name for p in originals})
+        for original in originals:
+            with self.subTest(name=original.name):
+                location = "/" + str(original.relative_to(product))
+                self.assertEqual(hashlib.sha256(read_ext4(disk, location)).digest(),
+                                 hashlib.sha256(original.read_bytes()).digest())
 
     def test_scanout_after_service_start(self):
         first = b"MID4X10 VKMS 1024x600 planes=1 varied=1 crc=1000abcd\r\n"
