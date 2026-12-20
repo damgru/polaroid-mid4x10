@@ -11,9 +11,11 @@ HERE = Path(__file__).resolve().parent
 sys.path.insert(0, str(HERE.parent))
 from build import build
 
+# Auto-created radios use addresses[1] (bit 0x40 set) for hwsim TX and
+# ADD_MAC_ADDR. An explicitly assigned peer uses its supplied MAC for both.
 CONFIG = """ifaces : {
     count = 3;
-    ids = ["02:00:00:00:00:00", "02:00:00:00:01:00", "02:15:b2:00:00:00"];
+    ids = ["42:00:00:00:00:00", "42:00:00:00:01:00", "02:15:b2:00:00:00"];
 };
 """
 
@@ -82,7 +84,11 @@ def guests(aosp, system, kernel, wpa):
     for path in (kernel / "lib/crypto/libarc4.ko", kernel / "net/mac80211/mac80211.ko",
                  kernel / "drivers/net/wireless/virtual/mac80211_hwsim.ko",
                  HERE.parent / "wifi/ap.conf", HERE.parent / "wifi/sta.conf"):
-        files.append((path.name, 0o100400, path.read_bytes()))
+        content = path.read_bytes()
+        if path.name == "sta.conf":
+            # Keep scan randomization separate from the association address.
+            content = b"preassoc_mac_addr=1\n" + content
+        files.append((path.name, 0o100400, content))
     for dest, sources in (("probe", ["peer_server.c"]), ("mid4x10-vm-http6", ["peer_client.c", "guard.c"])):
         sp.run([clang / "bin/clang", "--target=armv7a-linux-androideabi37", "-mcpu=cortex-a7",
                 "-marm", "-fPIE", "-Os", "-D_GNU_SOURCE", "-nostdlibinc", "-I", libc,
@@ -123,10 +129,12 @@ def smoke(kernel):
                          "-chardev", "socket,id=medium,path=medium.sock",
                          "-device", "vhost-user-test-device,chardev=medium,virtio-id=29,num_vqs=2,vq_size=64",
                          "-kernel", kernel / "arch/arm/boot/zImage", "-initrd", role + ".gz",
-                         "-append", "console=ttyAMA0 panic=1"])
+                         "-append", "console=ttyAMA0 panic=1 loglevel=4"])
         for job in jobs[1:]:
             if job.wait(timeout=150) or medium.poll() is not None:
                 raise ValueError("Guest or medium failed")
+        if b"Unable to find sender station" in Path("medium.log").read_bytes():
+            raise ValueError("The medium lost a sender during the association test")
         for role, expected in (("dut", ["wlan1: AP-STA-CONNECTED 02:15:b2:00:00:00",
                                         "wlan1: AP-STA-CONNECTED 02:00:00:00:00:00",
                                         "peer-forward-present", "peer-http-verified"]),

@@ -3,6 +3,11 @@
 This diskless smoke test gives each side its own Linux TCP/IP stack. The first
 guest hosts the open hwsim AP on wlan1 and a station on wlan0. The second
 station has a distinct permanent MAC and an IPv6 link-local HTTP server.
+The stations request random pre-association addresses. The medium tracks
+each automatic radio by its stable hwsim transmitter ID (42 prefix) and
+learns the scan and association addresses from the driver. The peer uses
+its explicitly supplied MAC. A missing sender fails the test.
+
 Two QEMU processes share a private vhost-user medium with AOSP wmediumd.
 Each has one Cortex-A7 vCPU, 256 MiB of separate memfd-backed RAM and no
 host NIC. The trusted local backend can access both guests' RAM. Use only
