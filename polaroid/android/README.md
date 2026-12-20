@@ -5319,8 +5319,12 @@ stripped, repacked with apexer and signed with SignApk. APK signer identity,
 AVB signature and hash tree, vendor APEX verification and SELinux tests passed.
 Only the service executable changed among 69 files. The temporary ext4 copy
 preserved root ownership, mode 0644 and the vendor APEX SELinux context.
-The previous desktop result predates this replacement. No tablet partitions
-are involved.
+In a separate dual-core 1 GiB run with this replacement, Android enabled
+the screen at 419180 ms and completed BOOT_COMPLETED for user 0.
+The original Launcher3 window regained focus and the status bar was drawn.
+Core and effects manifest lookups passed with no observed restart of either
+HAL or audioserver through the sample. This does not exercise the physical
+mixer. Launcher draw latency was unavailable. No tablet partitions are involved.
 
 ### ART free-space experiment on the 1 GiB guest
 
