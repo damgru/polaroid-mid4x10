@@ -17,10 +17,11 @@ LEGACY = "initrd=0x62000000,0x00800000"
 
 
 def relocate(payload, tree, *, stack=STACK, move=False, ramdisk_size=BOOT_RD_SIZE,
-             prepare=None, memory_mib=1024, stale=False, parameter=None):
+             prepare=None, memory_mib=1024, stale=False, parameter=None, excluded=None):
     require(hashlib.sha256(payload).hexdigest() == BUILD, "unsupported loader")
     require(40 <= len(tree) <= 0x20000 and
             tree[:8] == struct.pack(">II", 0xd00dfeed, len(tree)), "invalid FDT")
+    require(excluded is None or prepare is not None, "DRAM exclusion requires FDT setup")
     require(not stale or prepare is not None, "stale control requires FDT setup")
     require(parameter is None or (prepare is not None and not stale and memory_mib == 1024),
             "SD arguments require normal 1 GiB setup")
@@ -107,7 +108,15 @@ def relocate(payload, tree, *, stack=STACK, move=False, ramdisk_size=BOOT_RD_SIZ
         vm.mem_write(images + 0x74, struct.pack("<II", ramdisk, ramdisk + ramdisk_size))
         vm.reg_write(UC_ARM_REG_R9, gd)
         vm.mem_write(gd, struct.pack("<I", bd))
-        vm.mem_write(bd + 0x50, struct.pack("<QQ", BASE, memory_mib << 20))
+        banks = [(BASE, memory_mib << 20)]
+        if excluded is not None:
+            # Model the output of a previous firmware stage, not its execution.
+            start, size = excluded
+            end = BASE + (memory_mib << 20)
+            require(TOP <= start < start + size < end and not (start | size) & 4095,
+                    "invalid DRAM exclusion above loader workspace")
+            banks = [(BASE, start - BASE), (start + size, end - start - size)]
+        vm.mem_write(bd + 0x50, b"".join(struct.pack("<QQ", *bank) for bank in banks))
         # Normal boot calls the legacy parameter filter before fdt_chosen.
         # The negative control deliberately skips it.
         extra_args = LEGACY

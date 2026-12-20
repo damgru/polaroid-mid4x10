@@ -1,0 +1,19 @@
+{
+  "tadu": 2,
+  "id": "t-a0fc4002-ad50-4528-96a4-1dc80e77fc13",
+  "title": "Check RK3126 reference TrustOS load span against live stock memblock and SD Linux reservations",
+  "state": "done",
+  "category": "general",
+  "type": "task",
+  "priority": "high",
+  "created": "2026-12-20",
+  "started": "2026-12-20",
+  "assignees": [
+    "agent:codex"
+  ],
+  "closed": "2026-12-20",
+  "result": "Check RK3126 reference TrustOS load span against live stock memblock and SD Linux reservations",
+  "evidence": [
+    "One physical RAM bank with no memblock reservation in modeled span. Original ARM fixup preserved two simulated banks. Removing mem= in the opt-in experiment excluded 4096 pages through IRQ init. SD second stage reached data and logd before keystore2 aborts. 65 regression tests passed."
+  ]
+}

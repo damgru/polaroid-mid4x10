@@ -66,13 +66,20 @@ def page_set(ranges):
             for p in range(start // PAGE_BYTES, (end + PAGE_BYTES - 1) // PAGE_BYTES)}
 
 
-def snapshot(read, word, syms, mib, label):
+# Rockchip loaderimage default address. Size is synthetic, not a firmware ABI.
+TRUST_BASE = RAM + 132 * MIB
+TRUST_SIZE = 16 * MIB
+
+
+def snapshot(read, word, syms, mib, label, trust_gap=False):
     end = RAM + mib * MIB
     ceiling = min(end, 0x90000000)
     memory = regions(read, syms["memblock"] + 8)
     expected = [(RAM, end, 0)] if mib == 512 else [
         (RAM, 0x9dc00000, 0), (0x9dc00000, 0x9fc00000, 4), (0x9fc00000, end, 0)]
-    require(memory == expected, "wrong RAM map or MEMBLOCK_NOMAP window")
+    if trust_gap:
+        expected[:1] = [(RAM, TRUST_BASE, 0), (TRUST_BASE + TRUST_SIZE, expected[0][1], 0)]
+    require(memory == expected, f"wrong RAM map or MEMBLOCK_NOMAP window {memory} expected {expected}")
     require(word("arm_lowmem_limit") == word("max_low_pfn") * PAGE_BYTES == ceiling
             and word("max_pfn") * PAGE_BYTES == end, "unexpected low/high memory split")
     reserved = regions(read, syms["memblock"] + 28)
@@ -81,6 +88,11 @@ def snapshot(read, word, syms, mib, label):
     nomap = page_set([item for item in memory if item[2] & 4])
     require(not blocked.intersection(nomap), "unexpected reservation inside logo window")
     used = blocked | nomap
+    if trust_gap:
+        excluded = page_set([(TRUST_BASE, TRUST_BASE + TRUST_SIZE, 0)])
+        require(not used.intersection(excluded), "Linux reservation in trust gap")
+        used |= excluded
+        print(f"{label}: excluded {len(excluded)} pages at {TRUST_BASE:#x}")
     low = (ceiling - RAM) // PAGE_BYTES - sum(p * PAGE_BYTES < ceiling for p in used)
     free = mib * MIB // PAGE_BYTES - len(used)
     print(f"{label}: RAM={mib}MiB no-map={len(nomap)*4}KiB "
@@ -501,7 +513,7 @@ def android_mounts(entry, sock, syms, read, word, stop, sd_match=None, tablet=Fa
 
 def observe(sock, syms, base, blob, stale, mib=None, remap=None, timer=False, pid1=False, entry=None,
             uid=UID, sd_match=None, tablet=False, vkms=False, vkms_seconds=None, dual=False, rng=False,
-            fdt_reservation=None):
+            fdt_reservation=None, trust_gap=False):
     def read(address, size):
         data = bytes.fromhex(request(sock, f"m{address:x},{size:x}").decode())
         require(len(data) == size, "short kernel memory read")
@@ -565,10 +577,10 @@ def observe(sock, syms, base, blob, stale, mib=None, remap=None, timer=False, pi
         require(b"mid4x10\0" in data and uid.encode() + b"\0" in data, "missing XBC values")
     print(f"FDT initrd={base:#x}, reserved={start:#x}+{size}, XBC nodes={nodes}, bytes={length}")
     if mib:
-        initial = snapshot(read, word, syms, mib, "post-XBC")
+        initial = snapshot(read, word, syms, mib, "post-XBC", trust_gap)
         require(word("_totalram_pages") == 0, "unexpected early managed pages")
         stop(syms["init_IRQ"], armed=True)
-        final = snapshot(read, word, syms, mib, "pre-IRQ")
+        final = snapshot(read, word, syms, mib, "pre-IRQ", trust_gap)
         require(final == word("_totalram_pages") <= initial, "unexpected managed page count")
         print(f"Pre-IRQ managed={final*4}KiB, additional reservation={(initial-final)*4}KiB")
 
@@ -715,7 +727,10 @@ def verify_slot(kernel, payload, uid, packed_kernel, packed_blob):
 
 def early(build, *, memory=False, full_stock=None, irq=False, timer=False, pid1=False, product=None,
           synthetic_sd=False, tablet_system=None, qemu_vkms=None, vkms_seconds=None, qemu_dual=False,
-          qemu_rng=None, stock_slot=None, rockchip_fixups=False, loader_fdt=None, loader_args=None):
+          qemu_rng=None, stock_slot=None, rockchip_fixups=False, loader_fdt=None, loader_args=None,
+          trust_gap=False):
+    require(not trust_gap or (loader_fdt is not None and full_stock is not None),
+            "trust gap requires --loader-fdt and --full-stock")
     parameter = None
     if loader_args is not None:
         require(loader_args in ("stock", "android") and stock_slot and loader_fdt,
@@ -799,7 +814,7 @@ def early(build, *, memory=False, full_stock=None, irq=False, timer=False, pid1=
                     record = Path(tmp) / "android.parm"
                     record.write_bytes(edited)
                 options = argparse.Namespace(build=build, product=product, boot=boot, recovery=recovery,
-                                             stock_layout=record, stock_dtb=full_stock, full_ram=True,
+                                             stock_layout=record, stock_dtb=full_stock, full_ram=True, firmware_banks=trust_gap,
                                              bootconfig=True, metadata=True, data_mib=1536,
                                              selector=loader_fdt if loader_args else None)
                 card, packed_kernel, packed_blob, _ = pack_card(options, Path(tmp), tablet_system, modules)
@@ -824,7 +839,7 @@ def early(build, *, memory=False, full_stock=None, irq=False, timer=False, pid1=
         if stock_slot is None:
             blob = sd_bootconfig(payload, uid)
             _, args = board_tree(build / "rk3126-midb147pce51-sd.dtb", path, uid,
-                                 full_stock=full_stock)
+                                 full_stock=full_stock, firmware_banks=trust_gap)
         else:
             blob = packed_blob
             # pack_card verified this exact tree against the embedded RSCE before VM fixups.
@@ -864,7 +879,8 @@ def early(build, *, memory=False, full_stock=None, irq=False, timer=False, pid1=
             reservation = None
             if loader_fdt is not None:
                 r2, base, tree = relocate(loader_code, original, move=move, ramdisk_size=len(blob),
-                                          prepare=prepare_tree, memory_mib=mib, stale=stale, parameter=parameter)
+                                          prepare=prepare_tree, memory_mib=mib, stale=stale, parameter=parameter,
+                                          excluded=(TRUST_BASE, TRUST_SIZE) if trust_gap else None)
                 path.write_bytes(tree)
                 actual = subprocess.check_output(["fdtget", "-ts", path, "/chosen", "bootargs"], text=True)
                 if parameter is None:
@@ -877,9 +893,15 @@ def early(build, *, memory=False, full_stock=None, irq=False, timer=False, pid1=
                     permissive = "androidboot.selinux=permissive" in words
                     require(permissive == (loader_args == "stock"), "unexpected SELinux argument")
                     print(f"ARM SD arguments from {loader_args} PARM, permissive requested={permissive}")
+                if trust_gap:
+                    require(not any(x.startswith("mem=") for x in actual.split()), "loader overrides RAM banks")
+                dram = (RAM, mib * MIB)
+                if trust_gap:
+                    resume = TRUST_BASE + TRUST_SIZE
+                    dram = (RAM, TRUST_BASE - RAM, resume, RAM + mib * MIB - resume)
                 require(cells(path, "/chosen", "linux,initrd-start") == (base,) and
                         cells(path, "/chosen", "linux,initrd-end") == (base + len(blob),) and
-                        cells(path, "/memory@60000000", "reg") == (0x60000000, mib * MIB),
+                        cells(path, "/memory@60000000", "reg") == dram,
                         "wrong ARM loader memory fixups")
                 require((r2, base) == modeled_layout(move=move, tree_size=len(tree),
                                                     ramdisk_size=len(blob)), "unstable memory model")
@@ -911,7 +933,7 @@ def early(build, *, memory=False, full_stock=None, irq=False, timer=False, pid1=
                     memory_mib=mib + 512, cpus=2 if irq else 1, cntfrq=RATE if timer else None,
                     after_image=partial(observe, syms=syms, base=base, blob=ramdisk, stale=stale,
                                         mib=mib if measure and not stale else None, remap=remap,
-                                        fdt_reservation=reservation,
+                                        fdt_reservation=reservation, trust_gap=trust_gap,
                                         timer=timer, pid1=pid1, entry=entry, uid=xbc_uid, sd_match=match,
                                         tablet=tablet, dual=qemu_dual, vkms=qemu_vkms is not None,
                                         vkms_seconds=vkms_seconds, rng=qemu_rng is not None))
@@ -926,6 +948,8 @@ if __name__ == "__main__":
     parser.add_argument("--rockchip-fixups", action="store_true",
                         help="model Rockchip FDT and initrd reservations and check them before CMA")
     parser.add_argument("--loader-fdt", type=Path, help="execute private ARM relocation before --rockchip-fixups")
+    parser.add_argument("--trust-gap", action="store_true",
+                        help="simulate a prior 16 MiB DRAM exclusion at the RK3126 reference TrustOS address")
     parser.add_argument("--loader-args", choices=("stock", "android"),
                         help="run ARM argument builder with original or Android SD PARM in a temporary stock slot")
     parser.add_argument("--irq", action="store_true",
@@ -953,7 +977,7 @@ if __name__ == "__main__":
               pid1=args.pid1, product=args.product, synthetic_sd=args.synthetic_sd, tablet_system=args.tablet_system,
               qemu_vkms=args.qemu_vkms, vkms_seconds=args.vkms_seconds, qemu_dual=args.qemu_dual,
               qemu_rng=args.qemu_rng, stock_slot=args.stock_slot, rockchip_fixups=args.rockchip_fixups,
-              loader_fdt=args.loader_fdt, loader_args=args.loader_args)
+              loader_fdt=args.loader_fdt, loader_args=args.loader_args, trust_gap=args.trust_gap)
     except TabletBlocked as error:
         raise SystemExit(str(error)) from None
     stage = "time_init" if args.irq else "IRQ initialization"

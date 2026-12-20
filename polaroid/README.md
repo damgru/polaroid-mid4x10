@@ -1552,3 +1552,38 @@ flash, root shell, camera access or display output was needed.
   routine and checked opaque alpha. The physical run exited 0. This covers
   CPU pixel conversion only. Video decoding, GPU composition, panel scanout
   and Android 17 startup still need independent device tests.
+
+### Firmware memory banks in the ARM SD experiment
+
+Rockchip reference U-Boot 1ab854d uses a
+[DRAM base of 0x60000000](https://github.com/rockchip-linux/u-boot/blob/1ab854d6bb36a46c10ef93f36a8040145faceb25/include/configs/rk30plat.h#L18)
+and a [default TrustOS load offset of 132 MiB](https://github.com/rockchip-linux/u-boot/blob/1ab854d6bb36a46c10ef93f36a8040145faceb25/tools/loaderimage.c#L52-L59).
+The [reference DDR code](https://github.com/rockchip-linux/u-boot/blob/1ab854d6bb36a46c10ef93f36a8040145faceb25/arch/arm/cpu/armv7/rk32xx/ddr.c#L183-L194)
+can split a bank using metadata from an earlier stage. The tablet has a
+different U-Boot build and no named trust partition among the 13 PARM
+entries. The stock kernel reports one bank from 0x60000000 to 0xa0000000
+(exclusive) and no memblock reservation overlapping the test range.
+
+For an offline experiment, add `--trust-gap` to the Android PARM test.
+
+```sh
+python3 -B polaroid/qemu_early.py "$ANDROID_BUILD" --full-stock "$STOCK_DTB" \
+    --rockchip-fixups --loader-fdt "$SD_SELECTOR" --trust-gap \
+    --product "$PRODUCT" --tablet-system "$TABLET_RAW" --qemu-dual \
+    --stock-slot "$BOOT" "$RECOVERY" "$PARM" --loader-args android
+```
+
+This supplies two synthetic banks to the original ARM FDT fixup in memory.
+The gap starts at 0x68400000 and its **assumed** size is 16 MiB. The
+original fixup propagated both banks. With the existing `mem=1024M`
+argument Linux 7.3.9 recreated the contiguous range. Only the new test
+mode omits that argument from the temporary tree. It checks both bank
+extents, the 32 MiB logo window, CMA and the managed page count. All
+4096 excluded pages stayed outside Linux memory after bootconfig parsing
+and at IRQ initialization. The two-core run reported 940136 KiB managed.
+Android init mounted metadata, system and data and started servicemanager
+and logd. The RNG timeout and repeated keystore2 aborts remained.
+
+No firmware was loaded into the gap. This does not establish hardware
+isolation, DMA protection, firmware entry or a usable physical load address.
+Keep the test confined to the emulator.

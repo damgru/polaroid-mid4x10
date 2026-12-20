@@ -83,7 +83,7 @@ def virtual_tree(path):
     return path
 
 
-def board_tree(source, path, boot_uuid, *, full_stock=None):
+def board_tree(source, path, boot_uuid, *, full_stock=None, firmware_banks=False):
     path.write_bytes(read_local(source, BOOT))
 
     def prop(node, key):
@@ -124,6 +124,10 @@ def board_tree(source, path, boot_uuid, *, full_stock=None):
         expand_board(path, full_stock)
         args[args.index("mem=512M")] = "mem=1024M"
         args[args.index("maxcpus=1")] = "maxcpus=4"
+    if firmware_banks:
+        # ARM mem= recreates a single contiguous bank even if U-Boot supplied two.
+        require(full_stock, "firmware banks require the full stock profile")
+        args.remove("mem=1024M")
     if "radio-gpio" in children:
         args.append("firmware_class.path=/vendor/firmware")
     cmdline = " ".join(args + ["androidboot.hardware=mid4x10",
@@ -176,7 +180,8 @@ def pack_card(args, tmp, system, modules):
     card, uuid = sd_card.make_card(tmp, system, layout=layout, data_size=data_size, metadata=metadata)
     offset = layout.boot if layout else sd_card.BOOT_START
     tree, cmdline = board_tree(args.build / "rk3126-midb147pce51-sd.dtb", tmp / "sd.dtb", uuid,
-                              full_stock=args.stock_dtb if args.full_ram else None)
+                              full_stock=args.stock_dtb if args.full_ram else None,
+                              firmware_banks=getattr(args, "firmware_banks", False))
     entries = RESOURCE["read_entries"](original[1])
     resource = RESOURCE["write_image"](original[1], [("rk-kernel.dtb", tree), entries[1]])
     kernel = read_local(args.build / "arch/arm/boot/zImage", BOOT)

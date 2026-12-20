@@ -20,6 +20,10 @@ class RelocationTest(unittest.TestCase):
         with self.assertRaisesRegex(ValueError, "rockchip-fixups"):
             early(Path("unused"), loader_fdt=Path("unused"))
 
+    def test_trust_gap_requires_firmware_banks(self):
+        with self.assertRaisesRegex(ValueError, "trust gap requires"):
+            early(Path("unused"), trust_gap=True)
+
     def test_unrecognized_code(self):
         with self.assertRaisesRegex(ValueError, "unsupported loader"):
             relocate(bytes(4096), bytes(64))
@@ -61,6 +65,18 @@ class StockTest(unittest.TestCase):
                 self.assertEqual(struct.unpack_from(">4Q", result, 40), (start, len(result) - 128, rd, 1414144))
             with self.assertRaisesRegex(ValueError, "packed guest tree"):
                 relocate(self.code, tree, prepare=lambda _: result)
+
+    @unittest.skipUnless(os.getenv("EARLY_QEMU_BUILD"), "requires board kernel and QEMU")
+    def test_preserve_trust_gap(self):
+        build = Path(os.environ["EARLY_QEMU_BUILD"])
+        with redirect_stdout(io.StringIO()) as output:
+            early(build, full_stock=Path(os.environ["STOCK_DTB"]),
+                  loader_fdt=Path(os.environ["SD_SELECTOR"]), rockchip_fixups=True, trust_gap=True)
+        for stage in ("post-XBC", "pre-IRQ"):
+            self.assertEqual(output.getvalue().count(stage + ": excluded 4096 pages at 0x68400000"), 2)
+        for gap in ((0x61000000, 4096), (0x68400000, 1), (0x68400000, 0), (0x9ffff000, 8192)):
+            with self.subTest(gap=gap), self.assertRaisesRegex(ValueError, "invalid DRAM exclusion"):
+                relocate(self.code, self.tree, prepare=lambda _: self.tree, excluded=gap)
 
     @unittest.skipUnless(os.getenv("EARLY_QEMU_BUILD"), "requires board kernel and QEMU")
     def test_guest_argument_override(self):

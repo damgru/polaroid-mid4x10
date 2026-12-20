@@ -108,6 +108,8 @@ class SdCardTest(unittest.TestCase):
             _, args = board_tree(source, tree, identity, full_stock=stock)
             self.assertIn("maxcpus=4", args.split())
             self.assertIn("mem=1024M", args.split())
+            _, split = board_tree(source, tree, identity, full_stock=stock, firmware_banks=True)
+            self.assertEqual(split.split(), [word for word in args.split() if word != "mem=1024M"])
             self.assertEqual(cells(tree, "/memory@60000000", "reg"), (0x60000000, 1 << 30))
             node = "/reserved-memory/boot-logo@9dc00000"
             self.assertEqual(cells(tree, node, "reg"), (0x9dc00000, 32 << 20))
