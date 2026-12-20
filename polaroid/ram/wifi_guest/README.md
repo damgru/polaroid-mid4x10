@@ -40,8 +40,9 @@ The VM shell harness enables Wi-Fi with cmd wifi set-wifi-enabled enabled
 after sys.boot_completed. Init starts the test AP on wlan1 when Android's
 supplicant starts. The responder tolerates the initial interface-down error.
 The shell requests midlab once. The framework may reassociate automatically.
-The single-client fixture answers DHCP discovery and initial address
-selection only. It also responds to ARP for the test gateway. It has no
+The single-client fixture answers DHCP discovery, initial address selection
+and broadcast INIT-REBOOT requests for the same lease. It also responds
+to ARP for the test gateway. It has no
 DNS server, routing or uplink.
 
 Check the private VM console and matching logcat rotations after collecting
@@ -51,6 +52,12 @@ oldest first. Preserve whole observations privately.
 ```sh
 python3 -B polaroid/check_wifi_guest.py "$CONSOLE" "$JOIN" "$OLDEST_LOG" "$LATEST_LOG"
 ```
+
+For a reassociation using a cached lease, pass `--reconfirm` to require
+a valid NetworkStack cache entry, a broadcast request without a server
+identifier, a matching ACK packet and lease confirmation on the latest
+association. Run the default check separately on a fresh acquisition to
+verify DISCOVER, OFFER, REQUEST and ACK.
 
 A successful run proves local association and DHCP assignment for the
 observation. It does not establish external connectivity or tablet support.

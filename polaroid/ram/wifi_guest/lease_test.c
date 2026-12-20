@@ -40,6 +40,24 @@ int main(void) {
     }
     p[241] = 255;
     assert(!dhcp(in, sizeof(in), out));
+    // A cached INIT-REBOOT broadcast requests the same address without option 54.
+    const uint8_t reboot[] = {53, 1, 3, 50, 4, 192, 0, 2, 2, 255};
+    memset(p + 240, 0, sizeof(in) - 28 - 240);
+    memcpy(p + 240, reboot, sizeof(reboot));
+    assert(!dhcp(in, sizeof(in), out));
+    memset(in + 16, 255, 4);
+    assert(dhcp(in, sizeof(in), out) == 328 && out[270] == 5);
+    assert(be(out + 32) == 1234 && !memcmp(out + 44, lease, 4));
+    assert(!memcmp(out + 273, gateway, 4) && be(out + 281) == 3600);
+    int bad_reboot[] = {12, 16, 28 + 12, 28 + 24, 28 + 28, 28 + 243, 28 + 248, 28 + 249};
+    for (size_t i = 0; i < sizeof(bad_reboot) / sizeof(*bad_reboot); i++) {
+        in[bad_reboot[i]] ^= 1;
+        assert(!dhcp(in, sizeof(in), out));
+        in[bad_reboot[i]] ^= 1;
+    }
+    memcpy(p + 240, request, sizeof(request));
+    p[254]++;
+    assert(!dhcp(in, sizeof(in), out));
     uint8_t arp[28] = {0, 1, 8, 0, 6, 4, 0, 1};
     memcpy(arp + 8, station, 6);
     memcpy(arp + 14, lease, 4);

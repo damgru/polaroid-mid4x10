@@ -45,7 +45,18 @@ static int request_type(const uint8_t *ip, int n) {
     for (int i = 240; i < end;) {
         int c = p[i++];
         if (!c) continue;
-        if (c == 255) return t == 1 || (t == 3 && server && requested) ? t : 0;
+        if (c == 255) {
+            if (t == 1) return t;
+            if (t != 3 || !requested) return 0;
+            if (server) return t;
+            // INIT-REBOOT has no server identifier. Accept only a direct
+            // broadcast from 0.0.0.0 with zero ciaddr and giaddr.
+            static const uint8_t zero[4] = {0}, broadcast[] = {255, 255, 255, 255};
+            if (memcmp(ip + 12, zero, 4) || memcmp(ip + 16, broadcast, 4) ||
+                memcmp(p + 12, zero, 4) || memcmp(p + 24, zero, 4))
+                return 0;
+            return t;
+        }
         if (i == end) return 0;
         int len = p[i++];
         if (i + len > end) return 0;
