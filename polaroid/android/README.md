@@ -738,8 +738,10 @@ The test executes the texture setup from BootAnimation::movie on an ES2
 context. Removing the fixed-function texture enable changed GL_INVALID_ENUM
 to GL_NO_ERROR while retaining GL_LINEAR filtering. The rebuilt ARM
 libbootanimation_preapex.so retained all 342 dynamic symbol entries and
-16 dependency and SONAME entries. Check the client logs after rebuilding
-the guest. The original animation continued after the error.
+16 dependency and SONAME entries. The original animation continued
+after the error. In the rebuilt guest, the animation exited with status
+zero and the log showed no invalid texture operation or denied Mesa and
+minigbm property reads through the first post-animation sample.
 
 The VM product installs mid4x10-vm-minigbm.rc in /system/etc/init.
 Minigbm checks the environment before reading vendor.minigbm.debug.
@@ -921,6 +923,11 @@ The full guest then passed check_graphics_boot.py --frames with alternating
 1024×600 CRCs 4d83c0cf and f611db7a. These match the test animation.
 The original 16 VKMS samples were exhausted before applications started.
 The updated VM kernel continues sampling new states at lower frequency.
+A fresh guest with the SystemUI, Wi-Fi and animation changes passed
+check_graphics_boot.py --after-bootanim under enforcing SELinux.
+The animation exited at 699.90 s. At 740.31 s VKMS captured a new
+nonuniform 1024×600 frame (CRC32 a0aab303). This proves a display
+transition only. Check the window owner and launcher lifecycle separately.
 
 In a later ANR trace the SystemUI main thread was waiting in
 SurfaceControl.getGPUContextPriority during SystemUIApplicationImpl.onCreate.

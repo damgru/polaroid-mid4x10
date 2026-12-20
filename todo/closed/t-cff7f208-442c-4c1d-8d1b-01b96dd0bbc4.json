@@ -2,7 +2,7 @@
   "tadu": 2,
   "id": "t-cff7f208-442c-4c1d-8d1b-01b96dd0bbc4",
   "title": "Remove invalid ES1 texture toggle from the GLES2 boot animation in QEMU",
-  "state": "in_progress",
+  "state": "done",
   "category": "general",
   "type": "task",
   "priority": "high",
@@ -10,5 +10,10 @@
   "started": "2026-12-20",
   "assignees": [
     "agent:codex"
+  ],
+  "closed": "2026-12-20",
+  "result": "Remove invalid ES1 texture toggle from the GLES2 boot animation in QEMU",
+  "evidence": [
+    "Real ARM guest animation exited cleanly and the client diagnostic showed zero GLES errors through the first post-animation sample."
   ]
 }

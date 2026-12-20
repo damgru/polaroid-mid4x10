@@ -2,7 +2,7 @@
   "tadu": 2,
   "id": "t-4c1ce958-c7f6-49cb-8f1b-edc1a20e03a7",
   "title": "Sample VKMS display states beyond the initial Android boot animation",
-  "state": "in_progress",
+  "state": "done",
   "category": "general",
   "type": "task",
   "priority": "high",
@@ -10,5 +10,10 @@
   "started": "2026-12-19",
   "assignees": [
     "agent:codex"
+  ],
+  "closed": "2026-12-20",
+  "result": "Sample VKMS display states beyond the initial Android boot animation",
+  "evidence": [
+    "VM97 strict --after-bootanim passed with new nonuniform VKMS frame at 740.31 s after animation exit at 699.90 s. Window identity remains separate."
   ]
 }
