@@ -8,7 +8,7 @@ from check_launch import HOME, PID, STAMP, UI, check_processes
 from check_stock import read_local, require
 
 
-def locked_boot(log):
+def locked_boot(log, *, through_broadcast=False):
     def one(pattern, label):
         matches = list(re.finditer(pattern + rb"\r?$", log, re.M))
         require(len(matches) == 1, "expected one " + label)
@@ -29,6 +29,14 @@ def locked_boot(log):
     sent = one(system + rb"uc_send_user_broadcast: \[0,android\.intent\.action\.LOCKED_BOOT_COMPLETED\]",
                "locked boot broadcast for user zero")
     milestones = [preload, fork, ready, ui, screen, done, sent]
+    if through_broadcast:
+        milestones.extend([
+            one(system + rb"UserController: Posting BOOT_COMPLETED user #0", "broadcast post"),
+            one(system + rb"uc_send_user_broadcast: \[0,android\.intent\.action\.BOOT_COMPLETED\]",
+                "boot broadcast for user zero"),
+            one(system + rb"UserController: Finished processing BOOT_COMPLETED for u0",
+                "broadcast completion"),
+        ])
     require(all(a.end() < b.start() for a, b in zip(milestones, milestones[1:])),
             "unexpected framework order")
     require(0 < int(ready[1]) < int(screen[1]) < int(done[1]), "unexpected boot uptime")
@@ -48,10 +56,16 @@ def locked_boot(log):
 if __name__ == "__main__":
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("logs", nargs="+", type=Path)
+    parser.add_argument("--through-broadcast", action="store_true",
+                        help="Also require ordered BOOT_COMPLETED delivery for user zero")
     args = parser.parse_args()
     try:
-        uptime = locked_boot(b"\n".join(read_local(p, 16 << 20) for p in args.logs))
+        uptime = locked_boot(b"\n".join(read_local(p, 16 << 20) for p in args.logs),
+                             through_broadcast=args.through_broadcast)
     except (ValueError, OSError):
         parser.error("Incomplete or inconsistent locked boot evidence")
     print(f"SystemUI and Launcher3 bound. Animation ended at {uptime} ms uptime.")
-    print("LOCKED_BOOT_COMPLETED sent to user zero. Desktop and unlock remain unverified.")
+    if args.through_broadcast:
+        print("BOOT_COMPLETED finished for user zero. Desktop focus unverified.")
+    else:
+        print("LOCKED_BOOT_COMPLETED sent to user zero. Desktop and unlock remain unverified.")

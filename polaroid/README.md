@@ -525,12 +525,13 @@ location callback. UserController finished processing BOOT_COMPLETED
 between crashes two and three. This control used the old launcher.
 A separate boot with the [Launcher3 lifecycle patch](android/launcher/bubble-lifecycle.patch)
 and preoptimized apps reached animation end at 690,816 ms uptime.
-The original Launcher3 PID remained bound for over 14 minutes of guest
-log time without a recorded crash. The widget received an update.
+The same Launcher3 process survived through the completion of the
+user-zero BOOT_COMPLETED broadcast without a recorded crash. The widget received an update.
 The activity stopped when the display slept. The safety check for a
 credential-free disposable guest did not confirm readiness. There was
 no dismissal request in that trace. Multiple dequeueBuffer timeouts
-were recorded. This run does not establish a focused desktop.
+were recorded. The display was on but the keyguard was still showing.
+NotificationShade held window focus despite Launcher3 being the focused app.
 
 To check the milestone independently, pass private uid/threadtime logcat
 files from a single guest, oldest first, including the initial preload.
@@ -540,13 +541,16 @@ disposable SD overlay and a longer sampling interval than the public
 
 ```sh
 python3 -B polaroid/check_locked_boot.py "$OLDER_LOG" "$NEWER_LOG"
+python3 -B polaroid/check_locked_boot.py --through-broadcast "$OLDER_LOG" "$NEWER_LOG"
 ```
 
 The check requires one 32-bit preload, a single system server fork,
 ordered framework events, matching UI process bindings and increasing
 uptimes through the animation end. It rejects UI crashes and restarts.
-It cannot establish user unlock, delivery of the later BOOT_COMPLETED
-broadcast, window focus or physical boot.
+The optional second check also requires the same system server to post,
+send and finish BOOT_COMPLETED for user zero after locked boot. It passed
+the patched guest and rejected the older crash trace. Neither check
+establishes window focus or physical boot.
 
 The private loader's bootrk path and the Rockchip reference at 1ab854d
 (common/cmd_bootrk.c, common/image-fdt.c and lib/lmb.c) support a

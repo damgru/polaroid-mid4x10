@@ -28,6 +28,19 @@ class LockedBootTest(unittest.TestCase):
         self.assertEqual(locked_boot(LOG), 822)
         self.assertEqual(locked_boot(LOG.replace(b"\n", b"\r\n")), 822)
 
+    def test_through_broadcast(self):
+        post = row("UserController: Posting BOOT_COMPLETED user #0")
+        sent = row("uc_send_user_broadcast: [0,android.intent.action.BOOT_COMPLETED]")
+        done = row("UserController: Finished processing BOOT_COMPLETED for u0")
+        events = post + sent + done
+        self.assertEqual(locked_boot(LOG + events, through_broadcast=True), 822)
+        for bad in (LOG, events + LOG, LOG + sent + post + done, LOG + events + sent,
+                    LOG + events.replace(b" 23 ", b" 25 "), LOG + post + done,
+                    LOG + events.replace(b"u0", b"u1"),
+                    LOG + events + row("am_crash: [36,0,com.android.launcher3,0]")):
+            with self.assertRaises(ValueError):
+                locked_boot(bad, through_broadcast=True)
+
     def test_missing_or_duplicate(self):
         for line in LINES:
             for n in (0, 2):
