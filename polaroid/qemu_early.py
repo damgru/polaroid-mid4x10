@@ -168,7 +168,7 @@ def check_sched_clock(start, end):
     require(0 < start < end, f"scheduler clock did not advance: {start} -> {end} ns")
 
 
-def virt_psci_tree(path):
+def virt_psci_tree(path, *, single=False):
     def dt(option, *args):
         subprocess.run(["fdtput", option, path, *map(str, args)], check=True)
 
@@ -179,13 +179,16 @@ def virt_psci_tree(path):
     # No Rockchip-specific PMU or phandles to removed cores on virt.
     dt("-r", "/arm-pmu")
     dt("-d", "/cpus", "enable-method")
-    for i in (1, 0):
+    for i in reversed(range(1 if single else 2)):
         name = f"/cpus/cpu@{i}"
         dt("-c", name)
         dt("-ts", name, "device_type", "cpu")
         dt("-ts", name, "compatible", "arm,cortex-a7")
-        dt("-ts", name, "enable-method", "psci")
+        if not single:
+            dt("-ts", name, "enable-method", "psci")
         dt("-tu", name, "reg", i)
+    if single:
+        return  # The single-core OP-TEE monitor has no PSCI.
     dt("-c", "/psci")
     dt("-ts", "/psci", "compatible", "arm,psci-0.2")
     dt("-ts", "/psci", "method", "hvc")
@@ -728,7 +731,13 @@ def verify_slot(kernel, payload, uid, packed_kernel, packed_blob):
 def early(build, *, memory=False, full_stock=None, irq=False, timer=False, pid1=False, product=None,
           synthetic_sd=False, tablet_system=None, qemu_vkms=None, vkms_seconds=None, qemu_dual=False,
           qemu_rng=None, stock_slot=None, rockchip_fixups=False, loader_fdt=None, loader_args=None,
-          trust_gap=False):
+          trust_gap=False, qemu_monitor=None):
+    if qemu_monitor:
+        require(trust_gap and loader_args == "android" and stock_slot and product and
+                not (qemu_dual or synthetic_sd or tablet_system or qemu_rng or qemu_vkms),
+                "virtual monitor needs the single-core Android stock slot and trust gap")
+        import monitor_slot
+        from tee_image import stage
     require(not trust_gap or (loader_fdt is not None and full_stock is not None),
             "trust gap requires --loader-fdt and --full-stock")
     parameter = None
@@ -747,8 +756,8 @@ def early(build, *, memory=False, full_stock=None, irq=False, timer=False, pid1=
         require(qemu_vkms is not None and 5 <= vkms_seconds <= 600 and vkms_seconds % 5 == 0,
                 "VKMS timing needs --qemu-vkms and a multiple of 5 seconds from 5 to 600")
     require(qemu_vkms is None or tablet_system is not None, "VKMS needs --tablet-system")
-    tablet = tablet_system is not None
-    require(stock_slot is None or tablet, "stock slot needs --tablet-system")
+    tablet = tablet_system is not None or qemu_monitor is not None
+    require(stock_slot is None or tablet, "stock slot needs --tablet-system or --qemu-monitor")
     if qemu_rng is not None:
         require(tablet, "virtual RNG needs --tablet-system")
         config = set((build / ".config").read_text().splitlines())
@@ -798,6 +807,9 @@ def early(build, *, memory=False, full_stock=None, irq=False, timer=False, pid1=
         payload = archive(probe_init() if pid1 else b"unused").ljust(1260000, b"\0")
     with tempfile.TemporaryDirectory() as tmp:
         card, uid = None, UID
+        if qemu_monitor:
+            work, aosp, client = qemu_monitor
+            tablet_system = stage(Path(tmp), aosp, product, client)
         if tablet:
             from ram.sd_card import make_card
             require(not tablet_system.is_symlink() and tablet_system.is_file() and
@@ -852,6 +864,9 @@ def early(build, *, memory=False, full_stock=None, irq=False, timer=False, pid1=
             check_timer(path)
             if tablet:
                 virt_sched_clock(path)
+                if qemu_monitor:
+                    virt_psci_tree(path, single=True)
+                    args = monitor_slot.prepare(path, args)
                 if qemu_rng is not None:
                     virt_rng_tree(path)
                 if qemu_dual:
@@ -921,6 +936,9 @@ def early(build, *, memory=False, full_stock=None, irq=False, timer=False, pid1=
                     tree, span = rockchip_fdt(tree, before_initrd, r2, base, len(blob))
                     require(len(tree) <= len(original) + 0x3000, "exceeded U-Boot FDT padding")
                     reservation = (r2, span)
+            if qemu_monitor:
+                monitor_slot.boot(Path(tmp), build, work, card, path, r2, base, blob)
+                return
             # QEMU virt starts at 0x40000000, 512 MiB below the RK3126 RAM bank.
             matches = (True, False) if synthetic_sd else (True,) if tablet else (None,)
             for match in matches:
@@ -958,6 +976,8 @@ if __name__ == "__main__":
     parser.add_argument("--stock-slot", type=Path, nargs=3, metavar=("BOOT", "RECOVERY", "PARM"),
                         help="read back a private stock-layout SD boot slot before --tablet-system")
     disk = parser.add_mutually_exclusive_group()
+    disk.add_argument("--qemu-monitor", type=Path, nargs=3, metavar=("WORK", "AOSP", "HAL"),
+                      help="stage a private Android image with a virtual RK RAM monitor and stock slot")
     disk.add_argument("--tablet-system", type=Path,
                       help="copy raw tablet /system into a fresh GPT and observe early Android services")
     disk.add_argument("--synthetic-sd", action="store_true",
@@ -977,12 +997,13 @@ if __name__ == "__main__":
               pid1=args.pid1, product=args.product, synthetic_sd=args.synthetic_sd, tablet_system=args.tablet_system,
               qemu_vkms=args.qemu_vkms, vkms_seconds=args.vkms_seconds, qemu_dual=args.qemu_dual,
               qemu_rng=args.qemu_rng, stock_slot=args.stock_slot, rockchip_fixups=args.rockchip_fixups,
-              loader_fdt=args.loader_fdt, loader_args=args.loader_args, trust_gap=args.trust_gap)
+              loader_fdt=args.loader_fdt, loader_args=args.loader_args, trust_gap=args.trust_gap,
+              qemu_monitor=args.qemu_monitor)
     except TabletBlocked as error:
         raise SystemExit(str(error)) from None
     stage = "time_init" if args.irq else "IRQ initialization"
     end = "after tick_periodic" if args.timer else f"before {stage}"
-    if args.tablet_system:
+    if args.tablet_system or args.qemu_monitor:
         print("Stopped after observing early Android services. No boot completion or physical boot tested.")
     elif args.synthetic_sd:
         print("Stopped in first stage. No Android second stage or physical boot tested.")

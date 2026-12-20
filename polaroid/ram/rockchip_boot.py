@@ -27,13 +27,19 @@ def memory_base(work):
     return layout(work)[0]
 
 
-def verify_handoff(log, *, split, ram_base=0x40000000):
+def verify_handoff(log, *, split, ram_base=0x40000000, logo=False):
     if not log.startswith(b"OPTEE UID CAPS SHM PASS\n") or b"OPTEE FAIL" in log:
         raise ValueError("nonsecure OP-TEE discovery failed")
+    if logo and (not split or ram_base != 0x60000000):
+        raise ValueError("unexpected logo layout")
     if split:
         banks = re.findall(rb"node +0: \[mem (0x[0-9a-f]+)-(0x[0-9a-f]+)\]", log)
-        if [(int(lo, 16), int(hi, 16)) for lo, hi in banks] != [
-                (ram_base, ram_base + 0x083fffff), (ram_base + 0x09400000, ram_base + 0x3fffffff)]:
+        expected = [(ram_base, ram_base + 0x083fffff), (ram_base + 0x09400000, ram_base + 0x3fffffff)]
+        if logo:
+            if log.count(b"0x9dc00000..0x9fbfffff (32768 KiB) nomap non-reusable boot-logo@9dc00000") != 1:
+                raise ValueError("missing board logo reservation")
+            expected[1:] = [(0x69400000, 0x9dbfffff), (0x9dc00000, 0x9fbfffff), (0x9fc00000, 0x9fffffff)]
+        if [(int(lo, 16), int(hi, 16)) for lo, hi in banks] != expected:
             raise ValueError("unexpected Linux memory banks")
     total = b"K/1032192K available" if split else b"K/1048576K available"
     pos = 0
@@ -45,7 +51,8 @@ def verify_handoff(log, *, split, ram_base=0x40000000):
     return pos
 
 
-def command(work, tmp, kernel, ram, args, card=None, *, product_boot=False, touch=False):
+def command(work, tmp, kernel, ram, args, card=None, *, product_boot=False, touch=False,
+            relocated_tree=None):
     header = work / "src/core/arch/arm/plat-mid4x10/platform_config.h"
     # Also accept the original contiguous virt build.
     defines = dict(re.findall(r"^#define (GIC\w+) (0x[0-9a-f]+)$", header.read_text(), re.M))
@@ -53,6 +60,8 @@ def command(work, tmp, kernel, ram, args, card=None, *, product_boot=False, touc
         raise ValueError("requires a virtual GIC, never use a board ELF")
     ram_base, split, base, size, shm, console = layout(work)
     rkram = ram_base == 0x60000000
+    if relocated_tree is not None and not (rkram and product_boot and card and not touch):
+        raise ValueError("relocated tree requires the RK RAM product with a virtual SD card")
     if product_boot and (not split or not console):
         raise ValueError("full product requires a split virtual build with secure PL011")
     if split and any(arg.startswith("mem=") for arg in args.split()):
@@ -85,7 +94,8 @@ def command(work, tmp, kernel, ram, args, card=None, *, product_boot=False, touc
     # QEMU virt always starts RAM at 0x40000000. Neither guest uses the
     # lower 512 MiB in the RK layout. Never expose it in the guest DT.
     mib = 1536 if rkram else (1024 if split else 2048)
-    cmd = ["qemu-system-arm", "-cpu", "cortex-a7", "-m", str(mib), "-smp", "1",
+    cpu = "cortex-a7" if relocated_tree is None else "cortex-a7,cntfrq=24000000"
+    cmd = ["qemu-system-arm", "-cpu", cpu, "-m", str(mib), "-smp", "1",
            "-nodefaults", "-nic", "none", "-display", "none", "-serial", "stdio",
            "-monitor", "none", "-no-reboot"]
     if product_boot:
@@ -96,22 +106,26 @@ def command(work, tmp, kernel, ram, args, card=None, *, product_boot=False, touc
     if card is not None:
         cmd.extend(["-drive", f"if=none,id=sys,format=raw,snapshot=on,file={card}",
                     "-device", "sdhci-pci", "-device", "sd-card,drive=sys"])
-    subprocess.run([*cmd, "-M", f"{machine},dumpdtb={tree}"], check=True, timeout=10)
-    if split:
-        node = f"/memory@{ram_base:x}"
-        if rkram:
-            subprocess.run(["fdtput", "-r", tree, "/memory@40000000"], check=True)
-            subprocess.run(["fdtput", "-p", "-ts", tree, node, "device_type", "memory"], check=True)
-        subprocess.run(["fdtput", "-tx", tree, node, "reg", "0", f"{ram_base:x}", "0", "08400000",
-                        "0", f"{ram_base + 0x09400000:x}", "0", "36c00000"], check=True)
-    subprocess.run(["fdtput", "-ts", tree, "/chosen", "bootargs", args], check=True)
     initrd_base = 0x65bf0000 if rkram else (0x4a000000 if split else 0x48000000)
     ram_limit = base - initrd_base if rkram else 0x8000000
-    for key, offset in (("start", 0), ("end", ram.stat().st_size)):
-        subprocess.run(["fdtput", "-tu", tree, "/chosen", "linux,initrd-" + key,
-                        str(initrd_base + offset)], check=True)
-    for key, value in (("compatible", "linaro,optee-tz"), ("method", "smc")):
-        subprocess.run(["fdtput", "-p", "-ts", tree, "/firmware/optee", key, value], check=True)
+    if relocated_tree is not None:
+        # Keep the loader's header, reservations and XBC addresses unchanged.
+        tree.write_bytes(relocated_tree)
+    else:
+        subprocess.run([*cmd, "-M", f"{machine},dumpdtb={tree}"], check=True, timeout=10)
+        if split:
+            node = f"/memory@{ram_base:x}"
+            if rkram:
+                subprocess.run(["fdtput", "-r", tree, "/memory@40000000"], check=True)
+                subprocess.run(["fdtput", "-p", "-ts", tree, node, "device_type", "memory"], check=True)
+            subprocess.run(["fdtput", "-tx", tree, node, "reg", "0", f"{ram_base:x}", "0", "08400000",
+                            "0", f"{ram_base + 0x09400000:x}", "0", "36c00000"], check=True)
+        subprocess.run(["fdtput", "-ts", tree, "/chosen", "bootargs", args], check=True)
+        for key, offset in (("start", 0), ("end", ram.stat().st_size)):
+            subprocess.run(["fdtput", "-tu", tree, "/chosen", "linux,initrd-" + key,
+                            str(initrd_base + offset)], check=True)
+        for key, value in (("compatible", "linaro,optee-tz"), ("method", "smc")):
+            subprocess.run(["fdtput", "-p", "-ts", tree, "/firmware/optee", key, value], check=True)
     cmd.extend(["-M", machine, "-bios", tmp / "text"])
     for path, addr, limit in ((core, base, size), (tmp / "nonsecure", entry, 0x100000),
                               (kernel, kernel_addr, 0xc00000 if rkram else 0x2000000), (tree, dtb_addr, 0x100000),

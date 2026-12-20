@@ -40,14 +40,16 @@ DESKTOP = (WAKE + b"; ready=$?; echo MID4X10-wake-result=$ready; echo MID4X10-wi
 
 
 def boot(tmp, bios, kernel, ram, bootargs, *, card=None, timeout=45, rng=False, stop=None,
-         framework=False, dual=False, desktop=False, touch=None, split_monitor=False):
+         framework=False, dual=False, desktop=False, touch=None, split_monitor=False, relocated_tree=None):
     secure = tmp / "secure.log"
+    if relocated_tree is not None and not split_monitor:
+        raise ValueError("relocated tree requires the virtual monitor")
     if split_monitor:
         from . import rockchip_boot
         if dual or not rng:
             raise ValueError("split monitor requires a single CPU and virtual RNG")
         cmd, _ = rockchip_boot.command(bios, tmp, kernel, ram, bootargs, card,
-                                         product_boot=True, touch=bool(touch))
+                                        product_boot=True, touch=bool(touch), relocated_tree=relocated_tree)
     else:
         cmd = tfa_command(tmp, bios, kernel, ram, bootargs, card, rng, dual, touch)
     # The secure firmware can park the CPU on reboot. End observation at
@@ -102,7 +104,8 @@ def boot(tmp, bios, kernel, ram, bootargs, *, card=None, timeout=45, rng=False, 
                 vm.kill()
         log = console.read_bytes()
     if split_monitor:
-        rockchip_boot.verify_handoff(log, split=True, ram_base=rockchip_boot.memory_base(bios))
+        rockchip_boot.verify_handoff(log, split=True, ram_base=rockchip_boot.memory_base(bios),
+                                     logo=relocated_tree is not None)
     return log, secure.read_bytes()
 
 

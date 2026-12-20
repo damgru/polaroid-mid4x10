@@ -1,0 +1,79 @@
+"""Private QEMU-only serial console and secure handoff for the SD slot test."""
+import re
+import subprocess
+
+from check_radio import cells
+from check_stock import require
+from ram import secure_guest
+from tee_image import verify
+
+
+def prepare(path, args):
+    """Add virtual PL011 and OP-TEE before the loader's final FDT fixups."""
+    require("console=ttyGS0" in args.split() and "maxcpus=4" in args.split(), "unexpected SD console or CPU limit")
+    clock = "/qemu-clock"
+    port = "/uart@9000000"
+    phandle = 0x7fff
+    gic, = cells(path, "/interrupt-controller@10139000", "phandle")
+
+    def put(node, key, *values):
+        strings = isinstance(values[0], str)
+        subprocess.run(["fdtput", "-p", "-ts" if strings else "-tu", path, node, key,
+                        *map(str, values)], check=True)
+
+    # QEMU does not implement these RK controllers. The SD copy is on PCI.
+    for node in ("/mmc@10214000", "/i2c@2005a000"):
+        require(cells(path, node, "reg")[0] == int(node.split("@")[1], 16), "unexpected RK bus")
+        put(node, "status", "disabled")
+    put(clock, "compatible", "fixed-clock")
+    put(clock, "#clock-cells", 0)
+    put(clock, "clock-frequency", 24000000)
+    put(clock, "phandle", phandle)
+    put(port, "compatible", "arm,pl011", "arm,primecell")
+    put(port, "reg", 0x09000000, 0x1000)
+    put(port, "interrupt-parent", gic)
+    put(port, "interrupts", 0, 1, 4)
+    put(port, "clocks", phandle, phandle)
+    put(port, "clock-names", "uartclk", "apb_pclk")
+    put("/firmware/optee", "compatible", "linaro,optee-tz")
+    put("/firmware/optee", "method", "smc")
+    args = args.replace("console=ttyGS0", "console=ttyAMA0,115200n8").replace("maxcpus=4", "maxcpus=1")
+    return args + " printk.devkmsg=on loglevel=8 panic=1 earlycon=pl011,0x09000000"
+
+
+def boot(tmp, build, work, card, path, r2, base, blob):
+    require((r2, base) == (0x65600000, 0x65bf0000), "unexpected RK monitor handoff")
+    ram = tmp / "ram.gz"
+    ram.write_bytes(blob)
+    args = subprocess.check_output(["fdtget", "-ts", path, "/chosen", "bootargs"], text=True).strip()
+    normal, secure = secure_guest.boot(tmp, work, build / "arch/arm/boot/zImage", ram, args,
+                                       card=card, timeout=360, rng=True, split_monitor=True,
+                                       relocated_tree=path.read_bytes(),
+                                       stop=b"started service 'surfaceflinger' has pid ")
+    verify_slot_boot(normal, secure)
+    print("PASS Android SD slot with virtual OP-TEE, KeyMint, vdc, APEX, Zygote and SurfaceFlinger")
+
+
+def verify_slot_boot(normal, secure):
+    verify(normal, secure)
+    require(b"DT missing boot CPU" not in normal and b"WARNING:" not in normal,
+            "unexpected board initialization warning")
+    # QEMU chooses a new SD relative card address (RCA) on reset.
+    cards = re.findall(rb"mmcblk0: mmc0:([0-9a-f]{4}) QEMU! 4\.00 GiB", normal)
+    require(len(cards) == 1, "expected one virtual SD card")
+    events = (b"Machine model: Polaroid MIDB147PCE51.112 microSD test",
+              b"Load bootconfig: 102 bytes 5 nodes",
+              b"optee: initialized driver",
+              b"init: Boot device 3f000000.pcie/pci0000:00/0000:00:01.0/mmc_host/mmc0/mmc0:"
+              + cards[0] + b" found via partition UUID",
+              b"EXT4-fs (mmcblk0p4): mounted filesystem",
+              b"EXT4-fs (mmcblk0p2): mounted filesystem",
+              b"init: init second stage started!",
+              b"__mount(source=/dev/block/by-name/mid4x10-data,target=/data,type=ext4)=0: Success",
+              b"/system/bin/vdc keymaster earlyBootEnded)' (pid ",
+              b"started service 'surfaceflinger' has pid ")
+    position = 0
+    for event in events:
+        index = normal.find(event, position)
+        require(index >= 0, "missing or out-of-order SD boot event " + event.decode())
+        position = index + len(event)

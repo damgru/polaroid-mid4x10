@@ -1587,3 +1587,40 @@ and logd. The RNG timeout and repeated keystore2 aborts remained.
 No firmware was loaded into the gap. This does not establish hardware
 isolation, DMA protection, firmware entry or a usable physical load address.
 Keep the test confined to the emulator.
+
+### Android slot with a virtual OP-TEE monitor
+
+Use the [SD kernel with the OP-TEE client](kernel/README.md#android-sd-kernel-with-the-op-tee-client-built-in)
+and its matching single-core `--virt-rkram` monitor. Use private copies
+of the stock boot, recovery, parameter and selector inputs above. Supply
+the Android 17 product directory including system.img and the matching
+registry test library. This run needs the same build tools as
+`tee_image.py`, Unicorn 2.1.4 and the ARM cross binutils.
+
+```sh
+python3 -B polaroid/qemu_early.py "$TEE_SD_OUT" --full-stock "$STOCK_DTB" \
+    --rockchip-fixups --loader-fdt "$SD_SELECTOR" --trust-gap \
+    --product "$PRODUCT" --qemu-monitor "$RKRAM_WORK" "$AOSP" "$NEW_HAL/libhal_check.so" \
+    --stock-slot "$BOOT" "$RECOVERY" "$PARM" --loader-args android
+```
+
+The test stages a diagnostic KeyMint HAL in a disposable system copy,
+packs and checks the legacy boot slot and executes the original ARM
+selector, argument builder and FDT fixups under emulation. The temporary
+tree uses CPU ID 0, the virtual GIC, the architectural timer, PCI SDHCI,
+PL011 and the SMC interface. The temporary tree disables the absent RK
+SD and I2C controllers. The packed board DTB remains unchanged. QEMU
+loads the verified kernel at the Android header address, the relocated
+tree at 0x65600000 and the read-back ramdisk at 0x65bf0000. The virtual
+monitor starts separately from the emulated bootloader routines.
+
+The test checks the Linux banks above, including the 32 MiB no-map
+logo region. The SD address in the partition UUID lookup must match
+the card seen by Linux. Android mounted metadata, system and data.
+The test HAL and keystore2 stayed up through the first SurfaceFlinger
+process start. The vdc earlyBootEnded call succeeded and the TA
+acknowledged the module hash. The test stopped after APEX activation
+and the Zygote and SurfaceFlinger process checks. The SD kernel still
+reported a prng_seeder timeout. This run did not test a framebuffer,
+boot completion, a physical card, BootROM selection or secure memory
+protection. The temporary SD image has no first-stage loader.
