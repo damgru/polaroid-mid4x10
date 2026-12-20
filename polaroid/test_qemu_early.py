@@ -11,7 +11,8 @@ import unittest
 
 from qemu_early import (FIRST_STAGE, INIT_PC, android_entry, check_first_stage, check_gic, check_sd,
                         check_pid1, check_sched_clock, check_tick, early, page_set, regions, service_state,
-                        check_vm_display, varied_frames, virt_sched_clock)
+                        check_vm_display, varied_frames, virt_sched_clock, virt_psci_tree,
+                        check_user_time, cpu_user_ns)
 
 
 class InitTest(unittest.TestCase):
@@ -132,6 +133,25 @@ class InitTest(unittest.TestCase):
 
 
 class GicTest(unittest.TestCase):
+    def test_dual_needs_tablet(self):
+        with self.assertRaisesRegex(ValueError, "needs --tablet-system"):
+            early(Path("unused"), qemu_dual=True)
+
+    def test_user_time_on_both_cpus(self):
+        syms = {"__per_cpu_offset": 0x100, "kernel_cpustat": 0xc1000000}
+        memory = {0x100: struct.pack("<2I", 0xff800000, 0x1000),
+                  0xc0800000: struct.pack("<2Q", 1 << 33, 5),
+                  0xc1001000: struct.pack("<2Q", 3, 10)}
+        start = cpu_user_ns(syms, lambda addr, size: memory[addr][:size])
+        self.assertEqual(start, [(1 << 33) + 5, 13])
+        check_user_time(start, [start[0] + 1, 14])
+        for end in ([start[0] + 1, 13], [start[0], 14], [0, 0], [100]):
+            with self.assertRaisesRegex(ValueError, "both CPUs"):
+                check_user_time(start, end)
+        memory[0x100] = bytes(8)
+        with self.assertRaisesRegex(ValueError, "shared"):
+            cpu_user_ns(syms, lambda addr, size: memory[addr][:size])
+
     def test_scheduler_clock_must_advance(self):
         check_sched_clock(456, 457)
         for start, end in ((0, 1), (456, 456), (457, 456)):
@@ -201,6 +221,24 @@ class EarlyBootTest(unittest.TestCase):
         self.assertEqual(output.getvalue().count("8 successful mounts"), 2)
         self.assertIn("Mounted synthetic /metadata rw and /system ro", output.getvalue())
         self.assertIn("Wrong boot UUID rejected", output.getvalue())
+
+    def test_temporary_psci_topology(self):
+        src = Path(os.environ["EARLY_QEMU_BUILD"]) / "rk3126-midb147pce51-sd.dtb"
+        original = src.read_bytes()
+        with tempfile.TemporaryDirectory() as tmp:
+            tree = Path(tmp) / "guest.dtb"
+            shutil.copyfile(src, tree)
+            virt_psci_tree(tree)
+            nodes = subprocess.check_output(["fdtget", "-l", tree, "/cpus"]).split()
+            self.assertEqual(set(nodes), {b"cpu@0", b"cpu@1"})
+            for index in (0, 1):
+                node = f"/cpus/cpu@{index}"
+                self.assertEqual(int(subprocess.check_output(["fdtget", tree, node, "reg"])), index)
+                method = subprocess.check_output(["fdtget", "-ts", tree, node, "enable-method"])
+                self.assertEqual(method.strip(), b"psci")
+            conduit = subprocess.check_output(["fdtget", "-ts", tree, "/psci", "method"])
+            self.assertEqual(conduit.strip(), b"hvc")
+            self.assertEqual(src.read_bytes(), original)
 
     def test_temporary_scheduler_timer(self):
         src = Path(os.environ["EARLY_QEMU_BUILD"]) / "rk3126-midb147pce51-sd.dtb"

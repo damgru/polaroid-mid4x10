@@ -1,0 +1,19 @@
+{
+  "tadu": 2,
+  "id": "t-ab6142b6-aae0-4e96-9834-d7e4aafd9b1e",
+  "title": "Exercise dual CPU PSCI in the temporary Android tablet emulator",
+  "state": "done",
+  "category": "general",
+  "type": "task",
+  "priority": "high",
+  "created": "2026-12-20",
+  "started": "2026-12-20",
+  "assignees": [
+    "agent:codex"
+  ],
+  "closed": "2026-12-20",
+  "result": "Exercise dual CPU PSCI in the temporary Android tablet emulator",
+  "evidence": [
+    "QEMU HW77 with VM control reached data, servicemanager and logd. CPU0 and CPU1 stayed online at final sample and gained 10.66 and 7.80 seconds in user mode. 364 host tests passed."
+  ]
+}

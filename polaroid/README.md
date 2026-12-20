@@ -430,6 +430,19 @@ log alone does not establish why. A separate warning reports a timeout
 opening /dev/hw_random. Even a clean exit covers only the early observation
 window. It cannot certify boot completion or physical key storage.
 
+With `--tablet-system`, append `--qemu-dual` to test two emulated
+Cortex-A7 cores. Only the temporary virt tree replaces the Rockchip CPU
+IDs (0xf00 through 0xf03) with IDs 0 and 1, drops the board PMU and
+selects PSCI over HVC. The default one-core check remains available.
+The probe verifies the PSCI start of CPU1, both logical IDs and CPU masks,
+and checks that both cores remain online at the final sample. It requires
+user plus nice time to advance on each core during Android startup.
+
+With the VM control below and no VKMS, the two counters advanced by
+10.66 and 7.80 seconds through the early service check. These are CPU
+times. This does not test the physical Rockchip secondary CPU startup
+sequence or demonstrate a boot speedup.
+
 For a **QEMU-only control**, use the tablet kernel with a separate
 disposable VM system image containing the software KeyMint and Gatekeeper
 services. Never deploy that image or the instrumented module to a tablet.

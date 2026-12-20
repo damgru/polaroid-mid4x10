@@ -134,6 +134,46 @@ def check_sched_clock(start, end):
     require(0 < start < end, "scheduler clock did not advance")
 
 
+def virt_psci_tree(path):
+    def dt(option, *args):
+        subprocess.run(["fdtput", option, path, *map(str, args)], check=True)
+
+    for i in range(4):
+        old = f"/cpus/cpu@f0{i}"
+        require(cells(path, old, "reg") == (0xf00 + i,), "unexpected original CPU ID")
+        dt("-r", old)
+    # No Rockchip-specific PMU or phandles to removed cores on virt.
+    dt("-r", "/arm-pmu")
+    dt("-d", "/cpus", "enable-method")
+    for i in (1, 0):
+        name = f"/cpus/cpu@{i}"
+        dt("-c", name)
+        dt("-ts", name, "device_type", "cpu")
+        dt("-ts", name, "compatible", "arm,cortex-a7")
+        dt("-ts", name, "enable-method", "psci")
+        dt("-tu", name, "reg", i)
+    dt("-c", "/psci")
+    dt("-ts", "/psci", "compatible", "arm,psci-0.2")
+    dt("-ts", "/psci", "method", "hvc")
+
+
+def cpu_user_ns(syms, read):
+    # ARM32, CONFIG_HZ_PERIODIC, !NO_HZ_COMMON (linux/kernel_stat.h):
+    # CPUTIME_USER and CPUTIME_NICE are the first two u64 counters.
+    offsets = struct.unpack("<2I", read(syms["__per_cpu_offset"], 8))
+    require(offsets[0] != offsets[1], "shared per-CPU storage")
+    totals = []
+    for offset in offsets:
+        address = (syms["kernel_cpustat"] + offset) & 0xffffffff
+        totals.append(sum(struct.unpack("<2Q", read(address, 16))))
+    return totals
+
+
+def check_user_time(before, after):
+    require(len(before) == len(after) == 2 and all(b > a for a, b in zip(before, after)),
+            "expected Android user time on both CPUs")
+
+
 def check_tick(hwirq, irq, ppi, before, after):
     require(hwirq == 30 and irq == ppi != 0, "expected nonsecure physical PPI 14")
     require((after - before) % (1 << 32) == 1, "expected one periodic tick")
@@ -372,7 +412,7 @@ def android_mounts(entry, sock, syms, read, word, stop, sd_match=None, tablet=Fa
 
 
 def observe(sock, syms, base, blob, stale, mib=None, remap=None, timer=False, pid1=False, entry=None,
-            uid=UID, sd_match=None, tablet=False, vkms=False, vkms_seconds=None):
+            uid=UID, sd_match=None, tablet=False, vkms=False, vkms_seconds=None, dual=False):
     def read(address, size):
         data = bytes.fromhex(request(sock, f"m{address:x},{size:x}").decode())
         require(len(data) == size, "short kernel memory read")
@@ -510,6 +550,10 @@ def observe(sock, syms, base, blob, stale, mib=None, remap=None, timer=False, pi
                 for key in ("smp_init", "do_basic_setup", "do_initcalls", "populate_rootfs",
                             "do_populate_rootfs"):
                     stop(syms[key])
+                    if dual and key == "smp_init":
+                        stop(syms["psci_boot_secondary"])
+                        require(args()[0] == 1, "expected PSCI start of CPU1")
+                        stop(syms["secondary_start_kernel"])
                 ret = stop(syms["unpack_to_rootfs"])
                 require(args()[0] == syms["__initramfs_start"], "expected built-in CPIO first")
                 stop(ret)
@@ -520,13 +564,20 @@ def observe(sock, syms, base, blob, stale, mib=None, remap=None, timer=False, pi
                 for key in ("console_on_rootfs", "free_initmem", "run_init_process"):
                     stop(syms[key])
                 require(read(args()[0], 6) == b"/init\0", "unexpected init program")
-                # The board CPU IDs start at 0xf00. QEMU virt starts at 0, so Linux
-                # falls back to one possible CPU (arch/arm/kernel/devtree.c).
-                require(word("__cpu_logical_map") == 0 and
-                        word("nr_cpu_ids") == word("__cpu_possible_mask") ==
-                        word("__cpu_present_mask") == word("__cpu_online_mask") == 1,
-                        "unexpected QEMU CPU topology")
-                print(f"QEMU CPU fallback: maxcpus={limit}, possible=present=online=1")
+                if dual:
+                    require(struct.unpack("<2I", read(syms["__cpu_logical_map"], 8)) == (0, 1)
+                            and word("nr_cpu_ids") == 2 and word("__cpu_possible_mask") ==
+                            word("__cpu_present_mask") == word("__cpu_online_mask") == 3,
+                            "unexpected dual CPU topology")
+                    print("QEMU PSCI: CPU0 and CPU1 online")
+                else:
+                    # The board CPU IDs start at 0xf00. QEMU virt starts at 0, so Linux
+                    # falls back to one possible CPU (arch/arm/kernel/devtree.c).
+                    require(word("__cpu_logical_map") == 0 and
+                            word("nr_cpu_ids") == word("__cpu_possible_mask") ==
+                            word("__cpu_present_mask") == word("__cpu_online_mask") == 1,
+                            "unexpected QEMU CPU topology")
+                    print(f"QEMU CPU fallback: maxcpus={limit}, possible=present=online=1")
                 stop(syms["kernel_execve"])
                 require(read(args()[0], 6) == b"/init\0", "unexpected exec target")
                 stop(syms["load_elf_binary"])
@@ -541,7 +592,16 @@ def observe(sock, syms, base, blob, stale, mib=None, remap=None, timer=False, pi
                         start, end = sched_ns(), sched_ns()
                         check_sched_clock(start, end)
                         print(f"QEMU ARM sched_clock: {start} -> {end} ns")
-                    return android_mounts(entry, sock, syms, read, word, stop, sd_match, tablet, vkms, vkms_seconds)
+                    if dual:
+                        first = cpu_user_ns(syms, read)
+                    result = android_mounts(entry, sock, syms, read, word, stop, sd_match,
+                                            tablet, vkms, vkms_seconds)
+                    if dual:
+                        require(word("__cpu_online_mask") == 3, "CPU went offline during Android startup")
+                        last = cpu_user_ns(syms, read)
+                        check_user_time(first, last)
+                        print("QEMU user time (ns):", last[0] - first[0], last[1] - first[1])
+                    return result
                 stop(INIT_PC)
                 stop(syms["sys_getpid"])
                 stop(INIT_PC + 20)
@@ -550,12 +610,17 @@ def observe(sock, syms, base, blob, stale, mib=None, remap=None, timer=False, pi
 
 
 def early(build, *, memory=False, full_stock=None, irq=False, timer=False, pid1=False, product=None,
-          synthetic_sd=False, tablet_system=None, qemu_vkms=None, vkms_seconds=None):
+          synthetic_sd=False, tablet_system=None, qemu_vkms=None, vkms_seconds=None, qemu_dual=False):
     if vkms_seconds is not None:
         require(qemu_vkms is not None and 5 <= vkms_seconds <= 600 and vkms_seconds % 5 == 0,
                 "VKMS timing needs --qemu-vkms and a multiple of 5 seconds from 5 to 600")
     require(qemu_vkms is None or tablet_system is not None, "VKMS needs --tablet-system")
     tablet = tablet_system is not None
+    if qemu_dual:
+        require(tablet, "dual CPU test needs --tablet-system")
+        config = set((build / ".config").read_text().splitlines())
+        require({"CONFIG_SMP=y", "CONFIG_ARM_PSCI=y", "CONFIG_ARM_PSCI_FW=y", "CONFIG_HZ_PERIODIC=y"} <= config
+                 and "CONFIG_NO_HZ_COMMON=y" not in config, "unsupported dual CPU profile")
     require(not (synthetic_sd and tablet), "choose one SD mode")
     if tablet or synthetic_sd:
         require(product is not None and full_stock is not None, "synthetic SD requires --product and --full-stock")
@@ -623,6 +688,8 @@ def early(build, *, memory=False, full_stock=None, irq=False, timer=False, pid1=
             check_timer(path)
             if tablet:
                 virt_sched_clock(path)
+                if qemu_dual:
+                    virt_psci_tree(path)
             cases = ((False, False, True),)
         elif irq:
             cases = ((False, False, False), (False, False, True))
@@ -652,7 +719,8 @@ def early(build, *, memory=False, full_stock=None, irq=False, timer=False, pid1=
                     after_image=partial(observe, syms=syms, base=base, blob=ramdisk, stale=stale,
                                         mib=mib if measure and not stale else None, remap=remap,
                                         timer=timer, pid1=pid1, entry=entry, uid=xbc_uid, sd_match=match,
-                                        tablet=tablet, vkms=qemu_vkms is not None, vkms_seconds=vkms_seconds))
+                                        tablet=tablet, dual=qemu_dual, vkms=qemu_vkms is not None,
+                                        vkms_seconds=vkms_seconds))
 
 
 if __name__ == "__main__":
@@ -671,6 +739,8 @@ if __name__ == "__main__":
                         help="test matching and wrong UUIDs on a fresh GPT card with --product --full-stock")
     parser.add_argument("--vkms-seconds", type=int,
                         help="sample for 5 to 600 seconds in 5s steps and require two distinct nonuniform frames")
+    parser.add_argument("--qemu-dual", action="store_true",
+                        help="use two virt CPUs via PSCI with --tablet-system")
     parser.add_argument("--qemu-vkms", type=Path, help="instrumented vkms.ko for a private VM system only")
     init = parser.add_mutually_exclusive_group()
     init.add_argument("--product", type=Path, help="run product ramdisk/init through first-stage partition discovery")
@@ -679,7 +749,7 @@ if __name__ == "__main__":
     try:
         early(args.build, memory=args.memory, full_stock=args.full_stock, irq=args.irq, timer=args.timer,
               pid1=args.pid1, product=args.product, synthetic_sd=args.synthetic_sd, tablet_system=args.tablet_system,
-              qemu_vkms=args.qemu_vkms, vkms_seconds=args.vkms_seconds)
+              qemu_vkms=args.qemu_vkms, vkms_seconds=args.vkms_seconds, qemu_dual=args.qemu_dual)
     except TabletBlocked as error:
         raise SystemExit(str(error)) from None
     stage = "time_init" if args.irq else "IRQ initialization"
