@@ -1856,6 +1856,31 @@ and +434,000 µA. Java BatteryService reported AC and USB online, charging,
 The stock system reported 88% at the same voltage and current.
 This scenario cannot establish charge safety or calibrate the stock cell.
 
+#### USB and Launcher3 in the same SD guest
+
+Extend the BatteryService command above with either or both flags.
+
+- `--qemu-monitor-usb` adds the matching kernel build's
+  `drivers/usb/gadget/udc/dummy_hcd.ko` to the disposable ramdisk only.
+  The check requires a single FunctionFS descriptor setup, ADB bind
+  and High Speed discovery. After the battery report, the serial shell
+  queries Android's USB service for applied functions, connection and
+  configuration. It checks ADB mode, a running daemon and
+  `ro.adb.secure=1`. No ADB authentication exchange is attempted.
+  Set `SD_USB_LOG` to replay the serial check in `test_monitor_slot.py`.
+- `--qemu-monitor-desktop` continues beyond the battery report. After
+  user 0 receives BOOT_COMPLETED the guest wakes its virtual display
+  and checks the focused Launcher3 window and drawn status bar. The
+  verifier also checks first-user setup and launcher process continuity.
+  These wake and window commands are restricted to the disposable VM.
+
+In the earlier single-vCPU run without a virtual controller, the kernel
+logged 193 descriptor setups through system_run. With dummy_hcd the
+first short trial saw one setup and a High Speed device. SELinux denied
+the shell direct access to the UDC state. This trial did not establish
+a configured link. Keep SELinux enforcing and use the framework report.
+Never include the virtual controller in a physical boot image.
+
 #### Lower boot animation load in QEMU
 
 Append `--qemu-low-rate` to a graphics and framework run. Only the

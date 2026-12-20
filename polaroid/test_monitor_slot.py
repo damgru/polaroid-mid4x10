@@ -166,6 +166,29 @@ class SlotTest(unittest.TestCase):
             with self.assertRaises(ValueError):
                 check_animation(log)
 
+    @unittest.skipUnless(os.getenv("SD_USB_LOG"), "requires SD monitor USB log")
+    def test_usb_trace(self):
+        from monitor_slot import check_usb
+        check_usb(Path(os.environ["SD_USB_LOG"]).read_bytes())
+
+    def test_usb_stop(self):
+        with self.assertRaisesRegex(ValueError, "requires --qemu-monitor-health"):
+            early(Path("unused"), qemu_monitor_usb=True)
+        surface = b"init: ... started service 'surfaceflinger' has pid 22\n"
+        state = b"MID4X10-usb=adb,running,1\r\n"
+        for log, done in ((surface, False), (surface + state[:-1], False), (surface + state, True),
+                          (state, False), (surface + b"Kernel panic", True)):
+            self.assertEqual(slot_observed(log, h5_client=False, framework=False, usb=True), done)
+
+    def test_desktop_stop(self):
+        with self.assertRaisesRegex(ValueError, "requires --qemu-monitor-health"):
+            early(Path("unused"), qemu_monitor_desktop=True)
+        surface = b"init: ... started service 'surfaceflinger' has pid 22\n"
+        for marker, done in ((b"battery-end", False), (b"battery-error", True), (b"window-start", False),
+                             (b"window-end", True), (b"window-error", True)):
+            log = surface + b"MID4X10-" + marker + b"\r\n"
+            self.assertEqual(slot_observed(log, h5_client=False, framework=True, health=True, desktop=True), done)
+
     def test_health_stop(self):
         with self.assertRaisesRegex(ValueError, "Health needs"):
             early(Path("unused"), qemu_monitor_health=Path("unused"))

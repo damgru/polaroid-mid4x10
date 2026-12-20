@@ -331,9 +331,12 @@ def virt_rng_tree(path):
         require(cells(path, node, prop) == values, "unexpected virtual RNG transport")
 
 
-def guest_modules(build, vkms=None, rng=None, *, radio=None, h5=None, health=None):
+def guest_modules(build, vkms=None, rng=None, *, radio=None, h5=None, health=None, usb=False):
     require(h5 is None or radio is not None, "H5 requires the radio fixture")
     entries = vkms_entries(build, vkms) if vkms is not None else []
+    if usb:
+        from ram.system_disk import input_modules
+        entries.extend(input_modules(build, usb_dummy=True))
     if health is not None:
         from monitor_slot import health_modules
         entries.extend(health_modules(build, health))
@@ -757,7 +760,10 @@ def early(build, *, memory=False, full_stock=None, irq=False, timer=False, pid1=
           qemu_rng=None, stock_slot=None, rockchip_fixups=False, loader_fdt=None, loader_args=None,
           trust_gap=False, qemu_monitor=None, qemu_radio=None, qemu_h5=None, qemu_vq0=False, qemu_rom=0,
           qemu_h5_client=None, qemu_monitor_graphics=None, qemu_monitor_framework=False,
-          qemu_sd_guard=False, qemu_monitor_health=None, qemu_low_rate=False):
+          qemu_sd_guard=False, qemu_monitor_health=None, qemu_low_rate=False, qemu_monitor_usb=False,
+          qemu_monitor_desktop=False):
+    require(not qemu_monitor_desktop or qemu_monitor_health, "SD desktop requires --qemu-monitor-health")
+    require(not qemu_monitor_usb or qemu_monitor_health, "virtual USB requires --qemu-monitor-health")
     require(not qemu_low_rate or qemu_monitor_framework, "low-rate animation needs monitor framework")
     if qemu_monitor_health:
         require(qemu_monitor_framework and qemu_radio, "Health needs monitor framework and virtual radio")
@@ -843,7 +849,7 @@ def early(build, *, memory=False, full_stock=None, irq=False, timer=False, pid1=
         entry = android_entry(init)
         display = qemu_monitor_graphics[0] if qemu_monitor_graphics else qemu_vkms
         modules = guest_modules(build, display, qemu_rng, radio=qemu_radio, h5=qemu_h5,
-                                health=qemu_monitor_health)
+                                health=qemu_monitor_health, usb=qemu_monitor_usb)
         payload = first_stage(init, sd=True, metadata=True, extra=modules)
     else:
         payload = archive(probe_init() if pid1 else b"unused").ljust(1260000, b"\0")
@@ -995,8 +1001,12 @@ def early(build, *, memory=False, full_stock=None, irq=False, timer=False, pid1=
                                            radio=bool(qemu_radio), trace_rng=qemu_rng is not None,
                                            h5_client=qemu_h5_client is not None,
                                            framework=qemu_monitor_framework, health=bool(qemu_monitor_health),
-                                           low_rate=qemu_low_rate)
+                                           low_rate=qemu_low_rate, usb=qemu_monitor_usb,
+                                           desktop=qemu_monitor_desktop)
                 check_sd_medium(actual, normal)
+                if qemu_monitor_usb:
+                    monitor_slot.check_usb(normal)
+                    print("PASS single Android ADB bind and high-speed USB enumeration on dummy_hcd")
                 if qemu_sd_guard:
                     sd_guard.verify(normal, accepted=True)
                     print("PASS SD guard handed off to Android init with matching boot UUID")
@@ -1068,6 +1078,10 @@ if __name__ == "__main__":
     parser.add_argument("--qemu-low-rate", action="store_true", help="stage the quiet boot animation in QEMU")
     parser.add_argument("--qemu-monitor-health", type=Path, metavar="POWER_TEST_KO",
                         help="read a simulated AXP192 through Android BatteryService with VM runtime and preopt")
+    parser.add_argument("--qemu-monitor-desktop", action="store_true",
+                        help="continue the SD Health trial through user unlock and focused Launcher3")
+    parser.add_argument("--qemu-monitor-usb", action="store_true",
+                        help="verify one ADB enumeration on a guest-only dummy_hcd controller")
     parser.add_argument("--qemu-monitor-framework", action="store_true",
                         help="wait for system_server and changing VKMS frames in the SD slot")
     parser.add_argument("--qemu-monitor-graphics", nargs=2, type=Path, metavar=("VKMS_KO", "VM_RAW"),
@@ -1095,7 +1109,8 @@ if __name__ == "__main__":
               qemu_vq0=args.qemu_vq0, qemu_rom=args.qemu_rom, qemu_h5_client=args.qemu_h5_client,
               qemu_monitor_graphics=args.qemu_monitor_graphics,
               qemu_monitor_framework=args.qemu_monitor_framework, qemu_sd_guard=args.qemu_sd_guard,
-              qemu_monitor_health=args.qemu_monitor_health, qemu_low_rate=args.qemu_low_rate)
+              qemu_monitor_health=args.qemu_monitor_health, qemu_low_rate=args.qemu_low_rate,
+              qemu_monitor_usb=args.qemu_monitor_usb, qemu_monitor_desktop=args.qemu_monitor_desktop)
     except TabletBlocked as error:
         raise SystemExit(str(error)) from None
     stage = "time_init" if args.irq else "IRQ initialization"

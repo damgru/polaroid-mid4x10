@@ -49,6 +49,21 @@ class UsbManagerTest(unittest.TestCase):
         host = b"usb 1-1: new high-speed USB device number 2 using dummy_hcd\r\n"
         fail = b"init: Command (/system/etc/init/mid4x10-usb.rc:44) failed: Device or resource busy\n"
         check_bind(start + bind + host)
+        from monitor_slot import check_usb
+        pre = b"Loaded kernel module /lib/modules/dummy_hcd.ko\ninit: Switching root\n"
+        descriptors = b"[  21.00] read descriptors\n[  21.01] read strings\n"
+        state = (b"MID4X10-usb-start\r\n      current_functions_applied=true\r\n"
+                 b"      connected=true\r\n      configured=true\r\nMID4X10-usb=adb,running,1\r\n")
+        complete = pre + start + descriptors + bind + host + state
+        check_usb(complete)
+        for bad in (complete + descriptors, complete.replace(pre, b""), complete.replace(state, b""),
+                    pre + start + descriptors + bind + state + host, pre + descriptors + start + bind + host + state,
+                    complete.replace(b"configured=true", b"configured=false"),
+                    complete.replace(b"connected=true", b"connected=true\n      connected=true"),
+                    complete.replace(b"current_functions_applied=true", b""), complete.replace(b"running,1", b"running,0"),
+                    complete + b"init: Service 'adbd' (pid 111) received SIGKILL", complete + state):
+            with self.assertRaises(ValueError):
+                check_usb(bad)
         check_bind(action(mode) + deferred + daemon + bind + host)
         for log in (start + daemon + bind + host, action(mode) + deferred + bind + host,
                     start + bind, bind + host, start + bind * 2 + host,

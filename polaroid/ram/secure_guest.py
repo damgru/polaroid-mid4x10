@@ -41,8 +41,10 @@ DESKTOP = (WAKE + b"; ready=$?; echo MID4X10-wake-result=$ready; echo MID4X10-wi
 
 def boot(tmp, bios, kernel, ram, bootargs, *, card=None, timeout=45, rng=False, stop=None,
          framework=False, dual=False, desktop=False, touch=None, split_monitor=False, relocated_tree=None,
-         trace_rng=False, trace_dropbox=False, audio_wake=False, health=False, low_rate=False):
-    if health and (not framework or desktop or relocated_tree is None):
+         trace_rng=False, trace_dropbox=False, audio_wake=False, health=False, low_rate=False, usb=False):
+    if usb and not health:
+        raise ValueError("USB check needs the SD guest console")
+    if health and (not framework or relocated_tree is None):
         raise ValueError("battery trace needs the SD framework console")
     secure = tmp / "secure.log"
     if audio_wake and not (framework and desktop):
@@ -71,7 +73,9 @@ def boot(tmp, bios, kernel, ram, bootargs, *, card=None, timeout=45, rng=False, 
         try:
             deadline = time.monotonic() + timeout
             requested = False
+            checking_battery = False
             checking_home = False
+            checking_usb = False
             while vm.poll() is None:
                 current = console.read_bytes()
                 if framework and not requested and b"started service 'surfaceflinger' has pid " in current:
@@ -101,12 +105,19 @@ def boot(tmp, bios, kernel, ram, bootargs, *, card=None, timeout=45, rng=False, 
                                        b"libbinder.Binder:W TimerThread:D lowmemorykiller:I '*:S' &\n")
                     vm.stdin.flush()
                     requested = True
-                if health and requested and not checking_home and re.search(
+                if usb and not checking_usb and re.search(rb"^MID4X10-battery-end\r*\n", current, re.M):
+                    vm.stdin.write(b"echo MID4X10-usb-start; dumpsys -t 45 usb | "
+                                   b"grep -E '^      (current_functions_applied|connected|configured)='; "
+                                   b"echo MID4X10-usb=$(getprop sys.usb.state),"
+                                   b"$(getprop init.svc.adbd),$(getprop ro.adb.secure)\n")
+                    vm.stdin.flush()
+                    checking_usb = True
+                if health and requested and not checking_battery and re.search(
                         rb"^I/boot_progress_ams_ready\( *\d+\): \d+\r*\n", current, re.M):
                     vm.stdin.write(b"echo MID4X10-battery-start; dumpsys -t 45 battery && "
                                    b"echo MID4X10-battery-end || echo MID4X10-battery-error\n")
                     vm.stdin.flush()
-                    checking_home = True
+                    checking_battery = True
                 if desktop and requested and not checking_home and re.search(
                         rb"^I/UserController *\( *\d+\): Finished processing BOOT_COMPLETED for u0\r*\n",
                         current, re.M):

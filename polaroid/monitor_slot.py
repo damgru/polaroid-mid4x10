@@ -132,6 +132,28 @@ def verify_h5(log, *, vq0=False, rom=0):
             "H5 VQ0 peer rejected an exchange")
 
 
+def check_usb(log):
+    from check_usb_manager import check_bind
+    from image_boot import check_usb_dummy
+    check_usb_dummy(log)
+    check_bind(log)
+    state = list(re.finditer(rb"^MID4X10-usb=([^\r\n]*)\r*\n", log, re.M))
+    require(len(state) == 1 and state[0][1] == b"adb,running,1",
+            "missing authenticated ADB state")
+    start = list(re.finditer(rb"^MID4X10-usb-start\r*\n", log, re.M))
+    require(len(start) == 1 and log.find(b"using dummy_hcd") < start[0].start() < state[0].start(),
+            "missing USB report after enumeration")
+    report = log[start[0].end():state[0].start()]
+    for field in (b"current_functions_applied", b"connected", b"configured"):
+        require(re.findall(rb"^      " + field + rb"=([^\r\n]*)\r*$", report, re.M) == [b"true"],
+                "unconfirmed USB field " + field.decode())
+    require(log.count(b"] read descriptors") == log.count(b"] read strings") == 1 and
+            0 <= log.find(b"init: starting service 'adbd'...") < log.find(b"] read descriptors")
+            < log.find(b"] read strings") < log.find(b"using dummy_hcd") < state[0].start(),
+            "missing, repeated or out-of-order FunctionFS setup")
+    require(b"init: Service 'adbd' (pid " not in log, "adbd exited")
+
+
 def check_animation(log):
     launches = list(re.finditer(rb"init: \.\.\. started service 'bootanim' has pid ([1-9]\d*)\b", log))
     require(len(launches) == 1, "expected one boot animation process")
@@ -141,7 +163,7 @@ def check_animation(log):
     require(re.search(pattern, log[launches[0].end():], re.M), "no low-rate boot animation playback")
 
 
-def slot_observed(log, *, h5_client, framework, health=False):
+def slot_observed(log, *, h5_client, framework, health=False, usb=False, desktop=False):
     if any(marker in log for marker in (b"Failed to load kernel modules", b"Reboot failed -- System halted",
                                         b"Kernel panic", b"init: Service 'zygote' (pid ",
                                         b"init: Service 'surfaceflinger' (pid ", b"FATAL EXCEPTION IN SYSTEM PROCESS")):
@@ -150,6 +172,12 @@ def slot_observed(log, *, h5_client, framework, health=False):
         return False
     if h5_client and b"Service 'vendor.mid4x10-vm-hci' (pid " not in log:
         return False
+    if health and re.search(rb"^MID4X10-battery-error\r*\n", log, re.M):
+        return True
+    if usb and not re.search(rb"^MID4X10-usb=[^\r\n]*\r*\n", log, re.M):
+        return False
+    if desktop:
+        return re.search(rb"^MID4X10-window-(?:end|error)\r*\n", log, re.M) is not None
     if health:
         return re.search(rb"^MID4X10-battery-(end|error)\r*\n", log, re.M) is not None
     if not framework:
@@ -159,18 +187,19 @@ def slot_observed(log, *, h5_client, framework, health=False):
 
 
 def boot(tmp, build, work, card, path, r2, base, blob, *, radio=False, trace_rng=False, h5_client=False,
-         framework=False, health=False, low_rate=False):
+         framework=False, health=False, low_rate=False, usb=False, desktop=False):
     require((r2, base) == (0x65600000, 0x65bf0000), "unexpected RK monitor handoff")
     ram = tmp / "ram.gz"
     ram.write_bytes(blob)
     args = subprocess.check_output(["fdtget", "-ts", path, "/chosen", "bootargs"], text=True).strip()
-    timeout = 1800 if health else 720 if framework else 360
+    timeout = 2700 if desktop else 1800 if health else 720 if framework else 360
     normal, secure = secure_guest.boot(tmp, work, build / "arch/arm/boot/zImage", ram, args,
                                        card=card, timeout=timeout, rng=True, split_monitor=True,
                                        relocated_tree=path.read_bytes(), trace_rng=trace_rng,
-                                       framework=framework, health=health, low_rate=low_rate,
+                                       framework=framework, health=health, low_rate=low_rate, usb=usb,
+                                       desktop=desktop,
                                        stop=lambda log: slot_observed(log, h5_client=h5_client, framework=framework,
-                                                                      health=health))
+                                                                      health=health, usb=usb, desktop=desktop))
     verify_slot_boot(normal, secure, h5_client=h5_client)
     if h5_client:
         from check_hci_vm import check_h5_client
@@ -187,6 +216,11 @@ def boot(tmp, build, work, card, path, r2, base, blob, *, radio=False, trace_rng
         framework_start(normal, ams_ready=True)
         verify_sd_health(normal)
         print("PASS simulated AXP192 through Health and Java BatteryService")
+    if desktop:
+        from tee_image import verify_boot_completed, verify_desktop
+        enabled = verify_boot_completed(normal, secure)
+        verify_desktop(normal)
+        print(f"PASS SD screen enabled at {enabled} ms, BOOT_COMPLETED and focused Launcher3")
     if radio:
         system_disk.verify_radio(normal)
         print("PASS first-stage RTL8723BS modules, NIC and VQ0 firmware and regulatory database lookup")
