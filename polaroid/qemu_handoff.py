@@ -48,6 +48,36 @@ def check_rng_transfer(trace):
             "no positive virtio RNG transfer")
 
 
+def connect_debugger(sock, vm, address):
+    sock.settimeout(30)
+    for _ in range(500):
+        try:
+            sock.connect(address)
+            break
+        except (FileNotFoundError, ConnectionRefusedError):
+            require(vm.poll() is None, "QEMU failed during start")
+            time.sleep(0.01)
+    else:
+        raise TimeoutError("no debugger socket")
+
+
+def observe_monitor_entry(vm, address, loader_regs):
+    """Observe the nonsecure guest without injecting registers through GDB."""
+    with socket.socket(socket.AF_UNIX) as sock:
+        connect_debugger(sock, vm, address)
+        for pc in (loader_regs[4], IMAGE):
+            point = f"1,{pc:x},4"
+            require(request(sock, "Z" + point) == b"OK", "cannot arm monitor breakpoint")
+            require(request(sock, "c").startswith((b"T05", b"S05")), "no monitor breakpoint stop")
+            regs = struct.unpack_from("<16I", bytes.fromhex(request(sock, "g").decode()))
+            require(regs[15] == pc and regs[:3] == loader_regs[:3], f"wrong Linux inputs at {pc:#x}")
+            if pc != IMAGE:
+                require(regs[14] == loader_regs[3], "wrong bootrk return address")
+            require(request(sock, "z" + point) == b"OK", "cannot remove monitor breakpoint")
+        require(request(sock, "D") == b"OK", "cannot detach from monitor guest")
+    print("PASS bootrk registers after OP-TEE and Linux inputs after decompression")
+
+
 def set_entry(regs, entry, expected_r2, loader_regs):
     if loader_regs is None:
         struct.pack_into("<I", regs, 8, expected_r2)
@@ -92,16 +122,7 @@ def run(entry, payload, expected_r2, image, tree, *, external_ramdisk=None, afte
                 args.extend(["-device", f"loader,file={name},force-raw=on,addr={addr:#x}"])
         with subprocess.Popen(args, cwd=tmp, stdin=subprocess.DEVNULL) as vm:
             try:
-                sock.settimeout(30)
-                for _ in range(500):
-                    try:
-                        sock.connect(str(Path(tmp) / "stop"))
-                        break
-                    except (FileNotFoundError, ConnectionRefusedError):
-                        require(vm.poll() is None, "QEMU failed during start")
-                        time.sleep(0.01)
-                else:
-                    raise TimeoutError("no debugger socket")
+                connect_debugger(sock, vm, str(Path(tmp) / "stop"))
                 before = struct.unpack_from("<16I", bytes.fromhex(request(sock, "g").decode()))
                 require(before[15] == entry and before[2] == 0, "unexpected initial PC or r2")
                 if external_ramdisk is not None:

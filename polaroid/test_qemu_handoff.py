@@ -5,10 +5,10 @@ import os
 import struct
 from pathlib import Path
 import unittest
-from unittest.mock import Mock
+from unittest.mock import Mock, patch
 
 from check_appended import check, handoff, symbols
-from qemu_handoff import request, run, set_entry
+from qemu_handoff import IMAGE, observe_monitor_entry, request, run, set_entry
 
 
 class DebuggerTest(unittest.TestCase):
@@ -29,6 +29,31 @@ class DebuggerTest(unittest.TestCase):
         legacy = bytearray(old)
         set_entry(legacy, jump[4], jump[2], None)
         self.assertEqual(legacy, old[:8] + struct.pack("<I", jump[2]) + old[12:])
+
+    @patch("qemu_handoff.connect_debugger")
+    @patch("qemu_handoff.request")
+    def test_monitor_observes_both_entries(self, rpc, connect):
+        jump = (0, 3066, 0x65600000, 0x60005b34, 0x62000000)
+        first = [*jump[:3], *([0] * 11), *jump[3:]]
+        second = first[:14] + [0, IMAGE]
+        for stage, index in [(0, 14), (0, 15), (0, 1), (1, 2), (1, 15), (None, None)]:
+            with self.subTest(stage=stage, index=index):
+                frames = [first.copy(), second.copy()]
+                if stage is not None:
+                    frames[stage][index] ^= 4
+                replies = []
+                for frame in frames:
+                    replies.extend([b"OK", b"T05", struct.pack("<16I", *frame).hex().encode(), b"OK"])
+                rpc.side_effect = replies + [b"OK"]
+                if stage is not None:
+                    with self.assertRaisesRegex(ValueError, "wrong"):
+                        observe_monitor_entry(None, "unused", jump)
+                else:
+                    rpc.reset_mock()
+                    observe_monitor_entry(None, "unused", jump)
+                    self.assertEqual([call.args[1] for call in rpc.call_args_list],
+                                     ["Z1,62000000,4", "c", "g", "z1,62000000,4",
+                                      "Z1,60008000,4", "c", "g", "z1,60008000,4", "D"])
 
     def test_fragmented_reply(self):
         sock = Mock()

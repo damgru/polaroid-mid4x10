@@ -59,7 +59,13 @@ _start:
     adr r1, ok
     bl print
     mov r0, #0
+.ifdef BOOTRK_LR
+    /* Only restore Linux inputs after the last SMC and console call. */
+    ldr r1, =MACHINE_ID
+    ldr lr, =BOOTRK_LR
+.else
     mvn r1, #0
+.endif
     ldr r2, =DTB_ADDR
     ldr pc, =KERNEL_ADDR
 fail:

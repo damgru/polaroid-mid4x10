@@ -886,8 +886,8 @@ def early(build, *, memory=False, full_stock=None, irq=False, timer=False, pid1=
           qemu_monitor_desktop=False, qemu_compact_heap=False, qemu_single_queue=False, qemu_media_speed=False,
           boot_cpu_only=False, qemu_storage_trace=False, qemu_wakeup_stats=False, qemu_quad=False,
           check_seeder=False, loader_entry=False):
-    require(not loader_entry or (loader_fdt and not qemu_monitor and not qemu_sd_guard),
-            "loader entry requires --loader-fdt and a direct kernel jump without monitor or guard")
+    require(not loader_entry or (loader_fdt and not qemu_sd_guard),
+            "loader entry requires --loader-fdt without the SD guard")
     require(not check_seeder or (tablet_system and not qemu_dual and not qemu_sd_guard),
             "seeder exec trace requires single-core --tablet-system without the SD guard")
     require(not qemu_quad or (qemu_monitor and not qemu_dual), "quad requires a dedicated --qemu-monitor")
@@ -1166,6 +1166,7 @@ def early(build, *, memory=False, full_stock=None, irq=False, timer=False, pid1=
                     import sd_guard
                     sd_guard.check_rejection(Path(tmp), work, build, card, path, blob, dual=qemu_dual, quad=qemu_quad)
                 normal = monitor_slot.boot(Path(tmp), build, work, card, path, r2, base, blob,
+                                           loader_regs=jumps[0] if jumps else None,
                                            radio=bool(qemu_radio), trace_rng=qemu_rng is not None,
                                            h5_client=qemu_h5_client is not None,
                                            framework=qemu_monitor_framework, health=bool(qemu_monitor_health),

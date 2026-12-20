@@ -52,7 +52,7 @@ def verify_handoff(log, *, split, ram_base=0x40000000, logo=False):
 
 
 def command(work, tmp, kernel, ram, args, card=None, *, product_boot=False, touch=False,
-            relocated_tree=None, trace_rng=False, dual=False, quad=False):
+            relocated_tree=None, trace_rng=False, dual=False, quad=False, loader_regs=None):
     header = work / "src/core/arch/arm/plat-mid4x10/platform_config.h"
     # Also accept the original contiguous virt build.
     defines = dict(re.findall(r"^#define (GIC\w+) (0x[0-9a-f]+)$", header.read_text(), re.M))
@@ -93,8 +93,16 @@ def command(work, tmp, kernel, ram, args, card=None, *, product_boot=False, touc
     entry = 0x63000000 if rkram else 0x41000000
     kernel_addr = 0x60408000 if rkram else 0x44000000
     dtb_addr = 0x65600000 if rkram else 0x46000000
+    symbols = []
+    if loader_regs is not None:
+        if relocated_tree is None or loader_regs != (0, 3066, dtb_addr, 0x60005b34, 0x62000000):
+            raise ValueError("unexpected bootrk Linux entry")
+        # bootrk overrides the header load address. Its 12 MiB zImage
+        # window ends below the nonsecure trampoline at 0x63000000.
+        _, machine_id, _, link, kernel_addr = loader_regs
+        symbols = ["--defsym", f"BOOTRK_LR={link}", "--defsym", f"MACHINE_ID={machine_id}"]
     obj = tmp / "monitor.o"
-    subprocess.run([prefix + "as", *(["--defsym", "DUAL=1"] if dual or quad else []),
+    subprocess.run([prefix + "as", *symbols, *(["--defsym", "DUAL=1"] if dual or quad else []),
                     "--defsym", f"TEE_BASE={base}", "--defsym", f"SHM_BASE={shm}",
                     "--defsym", f"NS_ENTRY={entry}", "--defsym", f"DTB_ADDR={dtb_addr}",
                     "--defsym", f"KERNEL_ADDR={kernel_addr}", SOURCE / "monitor.S", "-o", obj], check=True)

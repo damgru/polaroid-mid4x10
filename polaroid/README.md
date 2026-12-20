@@ -418,8 +418,9 @@ aborts without KeyMint.
 
 LR here points back into U-Boot. The OP-TEE reset stub instead sets LR
 to a nonsecure continuation before entering the monitor. A direct
-Linux jump cannot substitute for that earlier handoff. This option
-excludes the separate monitor and SD guard experiments. The 16 MiB
+Linux jump cannot substitute for that earlier handoff. The virtual
+monitor test below models both steps. The separate SD guard experiment
+still excludes `--loader-entry`. The 16 MiB
 exclusion models a memory map only. Actual U-Boot relocation, secure
 state, DDR protection and physical boot remain unverified.
 
@@ -1882,6 +1883,26 @@ SD and I2C controllers. The packed board DTB remains unchanged. QEMU
 loads the verified kernel at the Android header address, the relocated
 tree at 0x65600000 and the read-back ramdisk at 0x65bf0000. The virtual
 monitor starts separately from the emulated bootloader routines.
+
+Add `--loader-entry` to the command above to model an already initialized
+OP-TEE when bootrk enters Linux. With a modular virtual RNG also add
+`--qemu-rng "$VIRT_RNG"`. The virtual firmware sets LR to 0x63000000
+before OP-TEE. After the nonsecure stub verifies UID, capabilities and
+shared memory, it restores the Linux arguments and the bootrk return
+address. The zImage now starts at the loader override 0x62000000. Its
+12 MiB limit keeps it below the stub. The live ramdisk is at 0x65bf0000.
+
+A private GDB socket observes r0-r2, LR and PC at zImage entry and
+r0-r2 and PC at 0x60008000, then detaches to resume the same guest.
+The debugger never writes the registers. This tests the interface between
+two separately simulated stages. It does not show that the tablet firmware
+initializes OP-TEE or that returning to the simulated LR would work.
+
+On one Cortex-A7 the 11059200-byte test slot passed both breakpoints,
+the command-line comparison and the virtual RNG check. The same guest
+reached KeyMint, keystore2, Zygote and SurfaceFlinger. UprobeStats
+reported a BPF load failure for DisruptiveApp.o. This check stops at
+early services and does not verify tracing or boot completion.
 
 For two CPUs, substitute the separate
 [dual monitor build](kernel/README.md#android-sd-kernel-with-the-op-tee-client-built-in)

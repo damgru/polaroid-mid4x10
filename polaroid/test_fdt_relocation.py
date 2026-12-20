@@ -24,11 +24,15 @@ class RelocationTest(unittest.TestCase):
         with self.assertRaisesRegex(ValueError, "trust gap requires"):
             early(Path("unused"), trust_gap=True)
 
-    def test_entry_requires_direct_loader_path(self):
-        for options in ({}, {"loader_fdt": Path("unused"), "qemu_sd_guard": True},
-                        {"loader_fdt": Path("unused"), "qemu_monitor": ("work", "aosp", "hal")}):
-            with self.assertRaisesRegex(ValueError, "direct kernel jump"):
+    def test_entry_requires_loader_without_guard(self):
+        for options in ({}, {"loader_fdt": Path("unused"), "qemu_sd_guard": True}):
+            with self.assertRaisesRegex(ValueError, "without the SD guard"):
                 early(Path("unused"), loader_entry=True, **options)
+
+    def test_entry_still_requires_monitor_slot(self):
+        with self.assertRaisesRegex(ValueError, "Android stock slot"):
+            early(Path("unused"), loader_entry=True, loader_fdt=Path("unused"),
+                  qemu_monitor=("work", "aosp", "hal"))
 
     def test_unrecognized_code(self):
         with self.assertRaisesRegex(ValueError, "unsupported loader"):

@@ -1,5 +1,7 @@
 """Boot a Cortex-A7 virt machine with TF-A or the virtual Rockchip monitor and OP-TEE on a private snapshot."""
+from contextlib import nullcontext
 import re
+import tempfile
 import subprocess
 import time
 
@@ -44,7 +46,10 @@ DESKTOP = (WAKE + b"; ready=$?; echo MID4X10-wake-result=$ready; " + START_INFO 
 def boot(tmp, bios, kernel, ram, bootargs, *, card=None, timeout=45, rng=False, stop=None,
          framework=False, dual=False, desktop=False, touch=None, split_monitor=False, relocated_tree=None,
          trace_rng=False, trace_dropbox=False, audio_wake=False, health=False, low_rate=False, usb=False,
-         single_queue=False, storage_trace=False, wakeup_stats=False, quad=False, loop_watch=None):
+         single_queue=False, storage_trace=False, wakeup_stats=False, quad=False, loop_watch=None,
+         loader_regs=None):
+    if loader_regs is not None and relocated_tree is None:
+        raise ValueError("bootrk registers require the relocated SD tree")
     if quad and (dual or not split_monitor or relocated_tree is None):
         raise ValueError("four CPUs require a dedicated SD monitor and relocated tree")
     if wakeup_stats and not health:
@@ -72,7 +77,7 @@ def boot(tmp, bios, kernel, ram, bootargs, *, card=None, timeout=45, rng=False, 
             raise ValueError("split monitor requires virtual RNG")
         cmd, _ = rockchip_boot.command(bios, tmp, kernel, ram, bootargs, card,
                                         product_boot=True, touch=bool(touch), relocated_tree=relocated_tree,
-                                        trace_rng=trace_rng, dual=dual, quad=quad)
+                                        trace_rng=trace_rng, dual=dual, quad=quad, loader_regs=loader_regs)
     else:
         cmd = tfa_command(tmp, bios, kernel, ram, bootargs, card, rng, dual, touch)
     # The secure firmware can park the CPU on reboot. End observation at
@@ -80,10 +85,15 @@ def boot(tmp, bios, kernel, ram, bootargs, *, card=None, timeout=45, rng=False, 
     console = tmp / "normal.log"
     if touch:
         cmd.extend(["-qmp", f"unix:{touch.path},server=on,wait=off"])
-    with console.open("wb") as stream, subprocess.Popen(
-            cmd,
+    # Keep the Unix socket short even with a deeply nested build directory.
+    debug = tempfile.TemporaryDirectory(dir="/tmp") if loader_regs is not None else nullcontext()
+    with debug as directory, console.open("wb") as stream, subprocess.Popen(
+            cmd + (["-S", "-gdb", f"unix:{directory}/entry,server=on,wait=off"] if directory else []),
             stdin=subprocess.PIPE if framework else subprocess.DEVNULL, stdout=stream) as vm:
         try:
+            if directory:
+                from qemu_handoff import observe_monitor_entry
+                observe_monitor_entry(vm, directory + "/entry", loader_regs)
             deadline = time.monotonic() + timeout
             requested = False
             checking_battery = False
