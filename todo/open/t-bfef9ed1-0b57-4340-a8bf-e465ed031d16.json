@@ -10,5 +10,8 @@
   "started": "2026-12-20",
   "assignees": [
     "agent:codex"
+  ],
+  "notes": [
+    "Dual SD desktop passed check_wakelock --accounting in threadtime logcat. Packaged timeInState reads offset 52, DMA helper sizes 4,4,8,4,4,4. Four UprobeStats failures and missing Android FUSE extension persist with built-in hwrng kernel."
   ]
 }

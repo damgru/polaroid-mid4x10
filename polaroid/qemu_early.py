@@ -331,7 +331,7 @@ def virt_rng_tree(path):
         require(cells(path, node, prop) == values, "unexpected virtual RNG transport")
 
 
-def guest_modules(build, vkms=None, rng=None, *, radio=None, h5=None, health=None, usb=False):
+def guest_modules(build, vkms=None, rng=None, *, radio=None, h5=None, health=None, usb=False, builtin_rng=False):
     require(h5 is None or radio is not None, "H5 requires the radio fixture")
     entries = vkms_entries(build, vkms) if vkms is not None else []
     if usb:
@@ -348,12 +348,15 @@ def guest_modules(build, vkms=None, rng=None, *, radio=None, h5=None, health=Non
     from ram.system_disk import input_modules
     require(rng.name == "virt-rng" and rng.is_dir() and not rng.is_symlink(),
             "expected private virt-rng directory")
-    for filename in ("rng-core.ko", "virtio-rng.ko"):
+    if builtin_rng:
+        require(not (rng / "rng-core.ko").exists() and not (rng / "rng-core.ko").is_symlink(),
+                "unexpected duplicate RNG core")
+    for filename in (("virtio-rng.ko",) if builtin_rng else ("rng-core.ko", "virtio-rng.ko")):
         path = rng / filename
         require(not path.is_symlink() and path.is_file() and 52 < path.stat().st_size <= 2 * MIB,
                 "expected a local ARM RNG module")
     release = (build / "include/config/kernel.release").read_bytes().strip()
-    entries = input_modules(rng.parent, virtio_rng=True) + entries
+    entries = input_modules(rng.parent, virtio_rng=True, builtin_rng=builtin_rng) + entries
     for path, mode, data in entries:
         if path.endswith(("rng-core.ko", "virtio-rng.ko")):
             name = Path(path).stem.replace("-", "_").encode()
@@ -379,13 +382,14 @@ def seeder_timeout(log):
     return None
 
 
-def check_vm_rng(log):
+def check_vm_rng(log, *, builtin_rng=False):
     core = log.find(b"Loaded kernel module /lib/modules/rng-core.ko")
     rng = log.find(b"Loaded kernel module /lib/modules/virtio-rng.ko")
     root = log.find(b"init: Switching root")
     start = rb"init: \.\.\. started service 'prng_seeder' has pid (\d+)"
     starts = list(re.finditer(start, log))
-    require(starts and 0 <= core < rng < root < starts[0].start(), "missing RNG modules or seeder start")
+    valid_core = core == -1 if builtin_rng else 0 <= core < rng
+    require(valid_core and starts and 0 <= rng < root < starts[0].start(), "missing RNG modules or seeder start")
     require(len({m[1] for m in starts}) == 1, "repeated prng_seeder start")
     require(not seeder_timeout(log) and not any(marker in log for marker in (
         b"prng_seeder: Hanging forever", b"prng_seeder: launch terminated",
@@ -815,10 +819,16 @@ def early(build, *, memory=False, full_stock=None, irq=False, timer=False, pid1=
     require(qemu_vkms is None or tablet_system is not None, "VKMS needs --tablet-system")
     tablet = tablet_system is not None or qemu_monitor is not None
     require(stock_slot is None or tablet, "stock slot needs --tablet-system or --qemu-monitor")
+    builtin_rng = False
     if qemu_rng is not None:
         require(tablet, "virtual RNG needs --tablet-system or --qemu-monitor")
         config = set((build / ".config").read_text().splitlines())
-        require({"CONFIG_MODULES=y", "CONFIG_VIRTIO_MMIO=y", "# CONFIG_HW_RANDOM is not set"} <= config,
+        builtin_rng = "CONFIG_HW_RANDOM=y" in config
+        if builtin_rng:
+            require(qemu_monitor and "# CONFIG_HW_RANDOM_VIRTIO is not set" in config,
+                    "built-in RNG core needs the SD monitor and a separate virtual transport")
+        require({"CONFIG_MODULES=y", "CONFIG_VIRTIO_MMIO=y"} <= config
+                and (builtin_rng or "# CONFIG_HW_RANDOM is not set" in config),
                 "unsupported virtual RNG profile")
     if qemu_dual:
         require(tablet, "dual CPU test needs --tablet-system")
@@ -860,7 +870,7 @@ def early(build, *, memory=False, full_stock=None, irq=False, timer=False, pid1=
         entry = android_entry(init)
         display = qemu_monitor_graphics[0] if qemu_monitor_graphics else qemu_vkms
         modules = guest_modules(build, display, qemu_rng, radio=qemu_radio, h5=qemu_h5,
-                                health=qemu_monitor_health, usb=qemu_monitor_usb)
+                                health=qemu_monitor_health, usb=qemu_monitor_usb, builtin_rng=builtin_rng)
         payload = first_stage(init, sd=True, metadata=True, extra=modules)
     else:
         payload = archive(probe_init() if pid1 else b"unused").ljust(1260000, b"\0")
@@ -1050,7 +1060,7 @@ def early(build, *, memory=False, full_stock=None, irq=False, timer=False, pid1=
                 print("PASS kernel command line matches ARM SD selection and /chosen")
                 if qemu_rng is not None:
                     from qemu_handoff import check_rng_transfer
-                    check_vm_rng(normal)
+                    check_vm_rng(normal, builtin_rng=builtin_rng)
                     check_rng_transfer((Path(tmp) / "rng.trace").read_bytes())
                     print("PASS virtual RNG transfer and prng_seeder startup through SurfaceFlinger")
                 return

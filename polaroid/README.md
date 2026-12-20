@@ -2215,8 +2215,29 @@ and add `--qemu-rng "$PRIVATE_KERNEL_BUILD/virt-rng"` to the monitor
 command. This can run together with `--qemu-radio`. Only the temporary
 guest gets the virtio transport. The host trace records transfer sizes
 without entropy contents. The combined run requires a positive transfer,
-both modules before switch-root and one prng_seeder PID with no observed
+all required modules before switch-root and one prng_seeder PID with no observed
 failure through the first SurfaceFlinger start.
+
+For the SD monitor with CONFIG_HW_RANDOM=y, leave HW_RANDOM_VIRTIO
+unset. The same build script selects only virtio-rng.ko and the
+ramdisk generator rejects an extra rng-core.ko. Kernels without the
+built-in core still require the original pair. Replay the two-core
+test using the private directory with normal.log, secure.log and
+rng.trace.
+
+```sh
+BUILTIN_RNG_LOGS="$PRIVATE_LOGS" PYTHONPATH=polaroid python3 -B -m unittest \
+    test_qemu_early.InitTest.test_builtin_rng_guest
+```
+
+The two-core SD run used the HW_RANDOM and HW_RANDOM_OPTEE kernel
+and only the private virtio-rng.ko transport from the earlier 7.3.9
+VM build. It did not load rng-core.ko. The host trace contained 15
+transfers, and prng_seeder stayed up from 30.11 guest seconds through
+SurfaceFlinger startup at 143.48 s. The test image occupied 11,059,200
+bytes in the boot slot. This run omitted the simulated radio. Build a
+fresh transport against the matching kernel for subsequent tests.
+The four UprobeStats load errors and missing fuseMedia type persisted.
 
 With debug information stripped from private module copies, the combined
 image occupied 11,337,728 of 12,582,912 bytes. The earlier timeout opening

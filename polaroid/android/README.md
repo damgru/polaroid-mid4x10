@@ -3182,7 +3182,7 @@ covers only the wakeup-source objects. A successful bpfloader exit can
 coexist with the following separate failures in the 7.3.9 guest.
 
 * The timeInState and dmabufIter objects require kernel BTF for field
-  offsets. Neither tested kernel provides it. Before enabling accounting,
+  offsets. The original kernels lacked it. Before enabling accounting,
   check the tracepoint layout and field widths. The timeInState declaration
   uses an eight-byte prev_state where ARM32 has a four-byte long. Its
   next_pid lands at offset 56 instead of 52. The DMA-BUF iterator also
@@ -3221,7 +3221,7 @@ git -C "$AOSP/system/bpfprogs" apply --check "$patch" &&
 Rebuild timeInState.bpf and dmabufIter.bpf and include them in the
 system image. The test rebuilt just these objects using the product
 Clang r584948b flags with MID4X10_RK3126_KERNEL32, then updated a
-private copy of the guest. The full Soong rebuild remains untested.
+private copy of the guest. The later packaged image was checked separately below.
 Compare a boot on the original kernel, one with BTF only and one
 with both changes. For each, save a private logcat spanning BpfLoader-rs
 startup through suspend service initialization and run
@@ -3241,6 +3241,19 @@ field remains intact. The Android consumer still has a 32-bit inode
 field. Validate real allocation sizes, names, large inode handling
 and per-UID CPU counters before relying on these statistics. The
 fuseMedia and UprobeStats failures remain separate.
+
+#### Accounting in the dual SD desktop guest
+
+The later ARM product image and the staged desktop copy contained
+byte-identical timeInState and dmabufIter objects. Disassembly showed
+next_pid reads at 52 and six DMA-BUF helper lengths of 4, 4, 8, 4, 4,
+4 bytes. The unmodified comparison objects used 56 and six lengths of
+8. In the two-core SD guest, the accounting check above passed on
+threadtime logcat from BpfLoader-rs and android.system.suspend-service.
+This checks loader events and does not establish counter accuracy.
+The missing fuseMedia program type and four incompatible UprobeStats
+objects were still reported. Loading ordinary FUSE remains independent
+of these optional extensions.
 
 ### Verify the UDC path in a built tablet image
 

@@ -1,0 +1,19 @@
+{
+  "tadu": 2,
+  "id": "t-8f753d03-707e-4b21-9595-494d71a80ec9",
+  "title": "Exercise built-in hwrng core with a separate virtual transport on the dual OP-TEE SD guest",
+  "state": "done",
+  "category": "general",
+  "type": "task",
+  "priority": "high",
+  "created": "2026-12-20",
+  "started": "2026-12-20",
+  "assignees": [
+    "agent:codex"
+  ],
+  "closed": "2026-12-20",
+  "result": "Exercise built-in hwrng core with a separate virtual transport on the dual OP-TEE SD guest",
+  "evidence": [
+    "Dual OP-TEE SD guest with built-in hwrng ran with the virtual transport only. Captured 15 transfers, one prng_seeder PID and a verified SurfaceFlinger start. Reused the earlier 7.3.9 transport. Both Makefile selections tested with mock make. New transport compilation pending access to prepared kernel build."
+  ]
+}

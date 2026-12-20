@@ -51,7 +51,7 @@ def radio_firmware(directory):
 
 def input_modules(build, *, stream=False, touch=None, radio=None, check_radio=False, audio_loopback=False,
                   wifi_hwsim=False, bluetooth_vhci=False, virtio_rng=False, touch_once=False, sensor_pose=None,
-                  usb_dummy=False, touch_resume=False):
+                  usb_dummy=False, touch_resume=False, builtin_rng=False):
     if sensor_pose is not None and (not stream or type(sensor_pose) is not int or not 1 <= sensor_pose <= 6):
         raise ValueError("Expected virtual sensor stream and pose 1..6")
     if touch_resume and not touch_once:
@@ -77,8 +77,9 @@ def input_modules(build, *, stream=False, touch=None, radio=None, check_radio=Fa
             options.append(f"options {source.stem} {args}\n")
 
     if virtio_rng:
-        add("virt-rng/rng-core.ko", load=False)
-        add("virt-rng/virtio-rng.ko", deps=("rng-core.ko",))
+        if not builtin_rng:
+            add("virt-rng/rng-core.ko", load=False)
+        add("virt-rng/virtio-rng.ko", deps=() if builtin_rng else ("rng-core.ko",))
     if usb_dummy:
         add("drivers/usb/gadget/udc/dummy_hcd.ko")
     if audio_loopback:

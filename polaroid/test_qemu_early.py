@@ -172,6 +172,12 @@ class GicTest(unittest.TestCase):
         start = b"init: ... started service 'prng_seeder' has pid 121\n"
         log = core + rng + root + start
         check_vm_rng(log * 2)
+        check_vm_rng(rng + root + start, builtin_rng=True)
+        for bad in (log, root + start, root + rng + start, rng + root + start + core):
+            with self.assertRaises(ValueError):
+                check_vm_rng(bad, builtin_rng=True)
+        with self.assertRaises(ValueError):
+            check_vm_rng(rng + root + start)
         for bad in (core + root + rng + start, rng + core + root + start, log + start.replace(b"121", b"221"),
                     log + b"prng_seeder: Hanging forever", log + b"Service 'prng_seeder' (pid 121) exited",
                     log + b"Timed out initializing conditioner",
@@ -183,6 +189,19 @@ class GicTest(unittest.TestCase):
         for bad in (b"", event.replace(b"64", b"0"), event.replace(b"pushed", b"request")):
             with self.assertRaises(ValueError):
                 check_rng_transfer(bad)
+
+    @unittest.skipUnless(os.getenv("BUILTIN_RNG_LOGS"), "needs the dual SD guest with built-in hwrng")
+    def test_builtin_rng_guest(self):
+        from monitor_slot import check_dual_monitor, verify_slot_boot
+        logs = Path(os.environ["BUILTIN_RNG_LOGS"])
+        normal = (logs / "normal.log").read_bytes()
+        secure = (logs / "secure.log").read_bytes()
+        check_dual_monitor(normal, secure)
+        verify_slot_boot(normal, secure)
+        check_vm_rng(normal, builtin_rng=True)
+        check_rng_transfer((logs / "rng.trace").read_bytes())
+        with self.assertRaises(ValueError):
+            check_vm_rng(normal)
 
     def test_virtual_rng_module_merge(self):
         with tempfile.TemporaryDirectory() as tmp:
@@ -204,6 +223,16 @@ class GicTest(unittest.TestCase):
                                  b"rng-core.ko:\nvirtio-rng.ko: rng-core.ko\n" + (b"vkms.ko:\n" if vkms else b""))
                 self.assertEqual(files["lib/modules/modules.load"],
                                  b"virtio-rng.ko\n" + (b"vkms.ko\n" if vkms else b""))
+            with self.assertRaisesRegex(ValueError, "duplicate RNG"):
+                guest_modules(build, None, rng, builtin_rng=True)
+            (rng / "rng-core.ko").rename(rng / "saved.ko")
+            with self.assertRaisesRegex(ValueError, "local ARM RNG"):
+                guest_modules(build, None, rng)
+            files = {path: data for path, _, data in guest_modules(build, None, rng, builtin_rng=True)}
+            self.assertNotIn("lib/modules/rng-core.ko", files)
+            self.assertEqual(files["lib/modules/modules.dep"], b"virtio-rng.ko:\n")
+            self.assertEqual(files["lib/modules/modules.load"], b"virtio-rng.ko\n")
+            (rng / "saved.ko").rename(rng / "rng-core.ko")
             release.write_text("other\n")
             with self.assertRaisesRegex(ValueError, "wrong ARM RNG"):
                 guest_modules(build, None, rng)
