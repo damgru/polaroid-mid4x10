@@ -5384,6 +5384,17 @@ dump. A later local Launcher3 sample reached 92583 KiB at 240 seconds.
 Do not infer a sustained PSS reduction from these snapshots. Keep the
 tablet defaults until repeated runs can compare equivalent workloads.
 
+Both 1 GiB guests finished user 0 BOOT_COMPLETED delivery. Launcher3
+had focus after wake, the original SystemUI drew the status bar and the
+audio server and both audio HAL processes retained their original PIDs.
+Across the captured boot and desktop sessions, lowmemorykiller reported
+38 distinct victim PIDs with the default heap and 30 with the compact
+heap. Only the default run showed a LatinIME restart. Its SIGKILL cannot
+be attributed to lowmemorykiller from these observations. The compact
+guest paused for 263 seconds during early init. Host load and observation
+windows differed, so these totals establish neither a kill rate nor a
+boot speed improvement.
+
 ### ARM virt console at secure firmware handoff
 
 The OP-TEE diskless and full-image launchers pass

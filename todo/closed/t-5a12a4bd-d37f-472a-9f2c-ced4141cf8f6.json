@@ -1,0 +1,19 @@
+{
+  "tadu": 2,
+  "id": "t-5a12a4bd-d37f-472a-9f2c-ced4141cf8f6",
+  "title": "Compare ARM32 ART heap headroom and memory pressure through Android 17 OP-TEE desktop boot",
+  "state": "done",
+  "category": "general",
+  "type": "task",
+  "priority": "high",
+  "created": "2026-12-20",
+  "started": "2026-12-20",
+  "assignees": [
+    "agent:codex"
+  ],
+  "closed": "2026-12-20",
+  "result": "Compare ARM32 ART heap headroom and memory pressure through Android 17 OP-TEE desktop boot",
+  "evidence": [
+    "Both guests finished BOOT_COMPLETED with active launcher, original SystemUI and audio processes. 38 vs 30 distinct lmkd victims. No LatinIME restart observed on compact. Pause and host load preclude timing comparisons."
+  ]
+}
