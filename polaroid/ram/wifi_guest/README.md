@@ -182,3 +182,12 @@ Only the optional HTTP mode now polls every two seconds after the
 connection request. The initial wait, number of polls, normal Wi-Fi
 tests and all success conditions are unchanged. Earlier polling does
 not fix the underlying disconnection.
+
+In the next two-guest run the Android framework completed DHCP after
+the user 0 broadcast. The ping from wlan0 to the test AP succeeded.
+The full checker passed without `--http-peer` and failed with it.
+The second guest was associated and listening. The client recorded
+`client-exit-71` and SELinux denied the shell domain read access to
+the sysfs model file. The guard stopped the client before any HTTP
+request. Keep the guest check, the radio count and enforcing mode.
+Do not grant shell general read access to sysfs.
