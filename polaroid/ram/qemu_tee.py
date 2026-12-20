@@ -3,11 +3,11 @@
 import argparse
 from pathlib import Path
 import subprocess
-import time
 import tempfile
 
 from bionic_smoke import bootstrap_files
 from build import build
+from secure_guest import boot
 from mesa_files import dependencies
 
 
@@ -101,43 +101,9 @@ def run(args, tmp):
         ram.write_bytes(initrd(args.aosp, args.product, tmp, args.wire, info, args.params, args.boot_state,
                                args.hal or args.ipc or args.early_boot_ended,
                                bool(args.ipc or args.early_boot_ended), bool(args.early_boot_ended)))
-    tree = tmp / "virt.dtb"
-    secure = tmp / "secure.log"
-    machine = "virt,secure=on,highmem=off"
-    cmd = ["qemu-system-arm", "-cpu", "cortex-a7", "-m", "1024", "-smp", "1",
-           "-nodefaults", "-nic", "none", "-nographic", "-no-reboot", "-serial", "stdio",
-           "-serial", "file:" + str(secure)]
-    if args.registry:
-        cmd.extend(["-drive", f"if=none,id=sys,format=raw,snapshot=on,file={card}",
-                    "-device", "sdhci-pci", "-device", "sd-card,drive=sys"])
-    subprocess.run([*cmd, "-M", f"{machine},dumpdtb={tree}"], check=True, timeout=10)
-    # fdtput also removes the padding so TF-A can expand this DT in place.
-    subprocess.run(["fdtput", "-ts", tree, "/chosen", "bootargs",
-                    bootargs], check=True)
-    for key, offset in (("start", 0), ("end", ram.stat().st_size)):
-        subprocess.run(["fdtput", "-tu", tree, "/chosen", "linux,initrd-" + key,
-                        str(0x48000000 + offset)], check=True)
-    # The secure firmware can park the CPU on reboot. End observation at
-    # the kernel restart marker without relying on QEMU reset behavior.
-    console = tmp / "normal.log"
-    with console.open("wb") as stream, subprocess.Popen(
-            [*cmd, "-M", machine, "-bios", args.bios, "-dtb", tree,
-             "-device", f"loader,file={args.kernel},addr=0x44000000,force-raw=on",
-             "-device", f"loader,file={ram},addr=0x48000000,force-raw=on"],
-            stdin=subprocess.DEVNULL, stdout=stream) as vm:
-        try:
-            deadline = time.monotonic() + 45
-            while vm.poll() is None and b"reboot: Restarting system" not in console.read_bytes():
-                if time.monotonic() >= deadline:
-                    raise TimeoutError("no guest restart marker")
-                time.sleep(0.1)
-        finally:
-            if vm.poll() is None:
-                vm.kill()
-        log = console.read_bytes()
+    log, firmware = boot(tmp, args.bios, args.kernel, ram, bootargs, card=card if args.registry else None)
     if args.registry:
         log = log.replace(b"\r\n", b"\n")
-        firmware = secure.read_bytes()
         if (b"Primary CPU switching to normal world boot" not in firmware or b"Panic" in firmware
                 or b"optee: initialized driver" not in log):
             raise ValueError("OP-TEE registration guest failed to start")
@@ -163,7 +129,7 @@ def run(args, tmp):
             print("Android keystore2 V6 remote security level passed (six services, SOFTWARE diagnostic)")
         print("Android servicemanager KeyMint and SharedSecret lookup and OP-TEE earlyBootEnded passed")
         return
-    verify(secure.read_bytes(), log)
+    verify(firmware, log)
     if args.early_boot_ended:
         if b"ARM32 kmr-hal earlyBootEnded retained after reconnect" not in log:
             raise ValueError("missing earlyBootEnded result")

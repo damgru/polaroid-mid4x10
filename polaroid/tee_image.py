@@ -1,0 +1,115 @@
+#!/usr/bin/env python3
+"""Exercise the full Android product on a disposable secure ARM virt SD snapshot."""
+import argparse
+from pathlib import Path
+import re
+import subprocess
+import tempfile
+
+from check_stock import require
+from image_boot import raw_system
+from ram import sd_card, secure_guest, system_disk, tee_registry
+
+
+RC = f"""service vendor.mid4x10-keymint /vendor/bin/hw/{tee_registry.SERVER}
+    class early_hal
+    user nobody
+    group keystore
+    interface aidl android.hardware.security.keymint.IKeyMintDevice/default
+    interface aidl android.hardware.security.sharedsecret.ISharedSecret/default
+"""
+
+
+def stage(tmp, aosp, product, client):
+    image = product / "system.img"
+    disk = raw_system(image, tmp)
+    require(disk == tmp / "expanded.raw" and not disk.samefile(image),
+            "expected newly expanded sparse system.img")
+    require(client.name == "libhal_check.so" and client.is_file() and not client.is_symlink(),
+            "expected a private registry-enabled libhal_check.so")
+    (tmp / "bin").mkdir()
+    (tmp / "lib").mkdir()
+    (tmp / "lib/bootstrap").symlink_to((product / "system/lib/bootstrap").resolve())
+    system_disk.compile_probe(tmp, aosp, tee_registry.SERVER, "tee_registry.c", ["-DREGISTRY_SERVER", client])
+    commands = []
+    expected = {}
+
+    def add(path, data, label="vendor_configs_file", mode="644", replace=False):
+        target = "/system/vendor/" + path
+        source = "input" + str(len(expected))
+        (tmp / source).write_bytes(data)
+        if replace:
+            commands.append("rm " + target)
+        commands.extend([f"write {source} {target}", f"set_inode_field {target} mode 0100{mode}",
+                         f"set_inode_field {target} uid 0", f"set_inode_field {target} gid 0",
+                         f"ea_set {target} security.selinux u:object_r:{label}:s0"])
+        expected[target] = data
+
+    add("bin/hw/" + tee_registry.SERVER, (tmp / "bin" / tee_registry.SERVER).read_bytes(),
+        "hal_keymint_default_exec", "755")
+    add("lib/libhal_check.so", client.read_bytes(), "vendor_file")
+    add("etc/init/mid4x10-keymint.rc", RC.encode())
+    add("etc/vintf/manifest/mid4x10-keymint.xml",
+        tee_registry.MANIFEST.replace(' target-level="202604"', '').encode())
+    for name, line in (("etc/ueventd.rc", b"/dev/tee0 0660 root keystore"),
+                       ("etc/selinux/vendor_file_contexts", b"/dev/tee0 u:object_r:tee_device:s0")):
+        old = subprocess.check_output(["debugfs", "-R", "cat /system/vendor/" + name, disk],
+                                      stderr=subprocess.DEVNULL)
+        require(old and b"/dev/tee0" not in old, "unexpected vendor TEE configuration")
+        add(name, old + b"\n" + line + b"\n", replace=True)
+    result = subprocess.run(["debugfs", "-w", "-f", "-", disk.resolve()], cwd=tmp,
+                            input="\n".join(commands) + "\n", text=True, capture_output=True, check=True)
+    require(not result.stderr.splitlines()[1:], result.stderr)
+    for path, data in expected.items():
+        actual = subprocess.check_output(["debugfs", "-R", "cat " + path, disk], stderr=subprocess.DEVNULL)
+        require(actual == data, "failed to stage " + path)
+    subprocess.run(["e2fsck", "-fn", disk], check=True, stdout=subprocess.PIPE, stderr=subprocess.STDOUT)
+    return disk
+
+
+def run(tmp, aosp, product, client, kernel, bios, timeout=120):
+    disk = stage(tmp, aosp, product, client)
+    card, uid = sd_card.make_card(tmp, disk, metadata=True, data_size=4096 * sd_card.MIB)
+    ram = tmp / "ram.gz"
+    ram.write_bytes(system_disk.first_stage((product / "ramdisk/init").read_bytes(), sd=True, metadata=True))
+    args = ("console=ttyAMA0 rdinit=/init loglevel=8 panic=1 clk_ignore_unused pd_ignore_unused "
+            "printk.devkmsg=on androidboot.hardware=mid4x10 androidboot.boot_part_uuid=" + uid)
+    return secure_guest.boot(tmp, bios, kernel, ram, args, card=card, timeout=timeout, rng=True,
+                             stop=b"started service 'surfaceflinger' has pid ")
+
+
+def verify(normal, secure):
+    require(b"Panic" not in secure and b"optee: initialized driver" in normal, "TEE initialization failed")
+    for marker in (b"SharedSecret single-participant check returned",
+                   b"KeyMint confirmed early boot ended", b"KeyMint accepted MODULE_HASH"):
+        require(secure.count(b"I/TA: MID4X10 " + marker) == 1, "missing or repeated TA event")
+    require(b"Kernel panic" not in normal and b"reboot: Restarting" not in normal,
+            "guest restarted or panicked")
+    for service in (b"vendor.mid4x10-keymint", b"keystore2", b"zygote", b"surfaceflinger"):
+        starts = re.findall(rb"init: \.\.\. started service '" + re.escape(service) + rb"' has pid (\d+)", normal)
+        require(len(starts) == 1 and b"init: Service '" + service + b"' (pid " not in normal,
+                "missing or unstable " + service.decode())
+        if service == b"vendor.mid4x10-keymint":
+            caller = b"servicemanager: Caller(pid=" + starts[0] + b",uid=9999,sid=u:r:hal_keymint_default:s0)"
+            for interface in (b"keymint.IKeyMintDevice", b"sharedsecret.ISharedSecret"):
+                require(caller + b" Found android.hardware.security." + interface +
+                        b"/default in device VINTF manifest." in normal, "missing HAL manifest lookup")
+    require(re.search(rb"init: Service 'exec \d+ \(/system/bin/vdc keymaster earlyBootEnded\)' "
+                      rb"\(pid \d+\) exited with status 0 waiting", normal), "vdc did not succeed")
+    require(b"apexd: Marking APEXd as activated" in normal, "APEX activation missing")
+
+
+def main():
+    parser = argparse.ArgumentParser(description=__doc__)
+    for name in ("aosp", "product", "kernel", "bios", "client"):
+        parser.add_argument(name, type=Path)
+    parser.add_argument("--timeout", type=int, default=240)
+    args = parser.parse_args()
+    with tempfile.TemporaryDirectory() as tmp:
+        verify(*run(Path(tmp), args.aosp.resolve(), args.product.resolve(), args.client.resolve(),
+                    args.kernel.resolve(), args.bios.resolve(), args.timeout))
+    print("PASS: OP-TEE diagnostic HAL, vdc earlyBootEnded, APEX, Zygote and SurfaceFlinger PIDs")
+
+
+if __name__ == "__main__":
+    main()

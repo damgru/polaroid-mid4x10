@@ -4896,3 +4896,27 @@ python3 -B polaroid/check_webview_probe.py "$OLDER_LOGCAT" "$LATEST_LOGCAT"
 JAVA_HOME="$AOSP/prebuilts/jdk/jdk21/linux-x86" python3 -B polaroid/android/build_webview_probe.py --host-only
 python3 -B -m unittest discover -s polaroid -p test_webview_probe.py
 ```
+
+### Full product with diagnostic KeyMint in secure ARM virt
+
+Use the registry library and boot-state firmware from the vold test.
+Build the OP-TEE virt kernel with the VM-only mid4x10-vkms-test.patch
+and built-in HW_RANDOM, HW_RANDOM_VIRTIO and DRM_VKMS. Keep the matching
+TEE and OPTEE drivers built in. Make simg2img, debugfs, e2fsck, fdtput,
+QEMU and the SD image tools available on PATH.
+
+```sh
+python3 -B polaroid/tee_image.py "$AOSP" "$PRODUCT" "$TEE_VIRT_KERNEL" "$TEE_BOOT_BIOS" "$NEW_HAL/libhal_check.so"
+python3 -B -m unittest discover -s polaroid -p test_tee_image.py
+```
+
+The runner expands a sparse 2 GiB system partition in a temporary directory.
+Only that copy receives the vendor diagnostic service, library, init and VINTF
+fragments, device label and permissions. It checks the files and ext4 before
+booting a disposable SD snapshot with one Cortex-A7 and 1 GiB RAM. No SELinux
+allow rules were added. Two runs reached the SurfaceFlinger process launch.
+The check correlates the HAL PID with both manifest lookups, requires a
+successful vdc earlyBootEnded exit, APEX activation and three TA events,
+and rejects missing or restarted services through that observation point.
+The VM stops there. This does not verify graphics output, framework readiness,
+persistent keys, or secure execution on RK3126. Never flash the diagnostic copy.

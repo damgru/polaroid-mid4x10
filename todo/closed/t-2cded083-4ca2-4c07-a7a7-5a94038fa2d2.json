@@ -1,0 +1,19 @@
+{
+  "tadu": 2,
+  "id": "t-2cded083-4ca2-4c07-a7a7-5a94038fa2d2",
+  "title": "Boot a full Polaroid Android 17 system image copy with the diagnostic ARM OP-TEE KeyMint HAL in QEMU",
+  "state": "done",
+  "category": "general",
+  "type": "task",
+  "priority": "high",
+  "created": "2026-12-20",
+  "started": "2026-12-20",
+  "assignees": [
+    "agent:codex"
+  ],
+  "closed": "2026-12-20",
+  "result": "Boot a full Polaroid Android 17 system image copy with the diagnostic ARM OP-TEE KeyMint HAL in QEMU",
+  "evidence": [
+    "Two complete secure virt product tests reached Zygote and SurfaceFlinger PIDs after vdc status 0 and TA MODULE_HASH. Product verifier and three vold regression tests passed. VM only."
+  ]
+}
