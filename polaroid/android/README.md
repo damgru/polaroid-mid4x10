@@ -4187,6 +4187,14 @@ playback plus the intervening wait. Check with
 The two independent sample sequences must share one Activity and main
 thread. An isolated renderer may exit between views.
 
+The ARMv7 run passed both sequences in 349.275 s including the pause.
+The first isolated renderer exited after CLOSED 1. The same application
+process and main thread opened a fresh page 120.012 s after close.
+The first pass used the preload fallback (kick=1), the second did not.
+Launcher3 resumed in its original process. No audioserver restart
+was observed in this run. Both pages used the same local video without
+sound. This test does not measure continuous playback or streaming.
+
 ```sh
 python3 -B polaroid/check_webview_probe.py "$OLDER_LOGCAT" "$LATEST_LOGCAT"
 JAVA_HOME="$AOSP/prebuilts/jdk/jdk21/linux-x86" python3 -B polaroid/android/build_webview_probe.py --host-only
