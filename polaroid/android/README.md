@@ -1417,6 +1417,22 @@ errors and exhaustion. The ARM APEX built and verified. Rerun the indexed
 check with the updated loopback module. Any missing IDs, repeats or
 spacing errors still fail even if the proxy correctly handled short writes.
 
+One Android VM with the retry change and patched loopback returned
+100 distinct IDs in order at 441-frame intervals. It had zero repeats
+and no reported HAL loss. No positive short write was logged during
+that run, so it does not demonstrate a live retry. The kernel reported
+seven XRUNs during the full observation, including one after the player
+exited but before the receiver finished.
+
+For this instrumented loopback module, replace `--indexed` with
+`--reject-xruns` to include both the indexed checks and any reported
+underruns from the first probe start through the receiver exit. That
+run passed `--indexed` and failed `--reject-xruns`. The unmodified module
+does not emit the marker. Keep the console complete and verify the
+loaded module separately. Kernel messages are rate limited, so counts
+are lower bounds. Do not equate this one-second result with sustained
+hardware playback.
+
 The product selects the vendor APEX com.android.hardware.audio and the
 AOSP effects configuration. The core AIDL v4 manifest advertises default,
 r_submix and bluetooth. Android 17 converts the XML primary module to

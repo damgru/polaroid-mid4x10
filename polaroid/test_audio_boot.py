@@ -116,6 +116,16 @@ class AudioBootTest(unittest.TestCase):
         marker = receiver + b"capture matched="
         indexed = log.replace(marker, b"".join(packets) + stats + marker)
         check_stereo(console, indexed, indexed=True)
+        underrun = b"[  562.2] snd-aloop: VM XRUN valid=568 silent=314 frames\r\n"
+        check_stereo(underrun + console + underrun, indexed, reject_xruns=True)
+        for exit_pid in (b"446", b"445"):
+            at = console.rindex(b"init: Service", 0, console.index(b"(pid " + exit_pid + b")"))
+            noisy = console[:at] + underrun + console[at:]
+            check_stereo(noisy, indexed, indexed=True)
+            with self.assertRaisesRegex(ValueError, "XRUN"):
+                check_stereo(noisy, indexed, reject_xruns=True)
+        with self.assertRaises(ValueError):
+            check_stereo(console, log, reject_xruns=True)
         for bad in (log, indexed.replace(packets[2], b""), indexed.replace(packets[3], packets[4]),
                     indexed.replace(b"frame=60001", b"frame=60002"), indexed.replace(b"unique=100", b"unique=99"),
                     indexed.replace(b"445 445 I MID4X10Audio: packet", b"445 444 I MID4X10Audio: packet")):

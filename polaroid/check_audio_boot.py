@@ -140,10 +140,11 @@ def check_sequence(logcat, capture):
             "indexed audio: unique=%d missing=%d repeats=%d ring4096=%d jumps=%d spacing=%d" % stats)
 
 
-def check_stereo(console, logcat, *, reject_drops=False, sustained=False, indexed=False):
+def check_stereo(console, logcat, *, reject_drops=False, sustained=False, indexed=False, reject_xruns=False):
     """Match independent AudioTrack and ALSA probes on the same loopback boot."""
     hal = _check_streams(console, logcat, loopback=True)
     pids = set()
+    starts_at = {}
     exits = {}
 
     tag = b" I MID4X10Audio: "
@@ -154,6 +155,7 @@ def check_stereo(console, logcat, *, reject_drops=False, sustained=False, indexe
         require(len(starts) == 1 and starts[0] not in pids, "missing or repeated audio probe")
         pid = starts[0]
         pids.add(pid)
+        starts_at[name] = console.index(b"init: ... started service " + service + b" has pid ")
         exits[name] = console.find(b"init: Service " + service + b" (pid " + pid + b") exited with status 0 ")
         require(exits[name] >= 0, "audio probe did not exit successfully")
         return rb"^\S+ +\S+ +" + uid + b" +" + pid + b" +" + pid + tag
@@ -161,6 +163,13 @@ def check_stereo(console, logcat, *, reject_drops=False, sustained=False, indexe
     gate = service(b"wait", b"shell")
     capture = service(b"test", b"1003")
     player = service(b"play", b"shell")
+    if reject_xruns:
+        indexed = True
+        begin = min(starts_at[b"test"], starts_at[b"play"])
+        require(max(starts_at[b"test"], starts_at[b"play"]) < exits[b"play"] < exits[b"test"],
+                "missing overlapping player and receiver lifetimes")
+        require(b"snd-aloop: VM XRUN" not in console[begin:exits[b"test"]],
+                "virtual ALSA reported an XRUN during the probe")
     offset = 0
 
     def event(prefix, message):
@@ -239,6 +248,8 @@ if __name__ == "__main__":
     stereo.add_argument("--sustained", action="store_true", help="require extended capture and 800 ms of tone")
     stereo.add_argument("--indexed", action="store_true",
                         help="require 100 sequential blocks, sustained tones and no reported drops")
+    stereo.add_argument("--reject-xruns", action="store_true",
+                        help="also require indexed playback and reject logged VM loopback underruns")
     stereo.add_argument("console", type=Path)
     stereo.add_argument("logs", nargs="+", type=Path, help="logcat files from one guest, oldest first")
     args = parser.parse_args()
@@ -246,7 +257,8 @@ if __name__ == "__main__":
         boot_clip(args.output)
     elif args.action == "stereo":
         check_stereo(read_local(args.console, 64 << 20), b"\n".join(read_local(p, 8 << 20) for p in args.logs),
-                     reject_drops=args.reject_drops, sustained=args.sustained, indexed=args.indexed)
+                     reject_drops=args.reject_drops, sustained=args.sustained, indexed=args.indexed,
+                     reject_xruns=args.reject_xruns)
         print("Stereo signal verified on the virtual ALSA card. Physical playback untested.")
     else:
         console = read_local(args.console, 64 << 20)
