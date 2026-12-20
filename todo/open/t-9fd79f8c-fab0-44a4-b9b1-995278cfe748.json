@@ -2,9 +2,13 @@
   "tadu": 2,
   "id": "t-9fd79f8c-fab0-44a4-b9b1-995278cfe748",
   "title": "Confirm Polaroid Silead IRQ trigger, controller variant and power wiring before enabling physical multitouch and testing Android InputReader",
-  "state": "pending",
+  "state": "in_progress",
   "category": "general",
   "type": "task",
   "priority": "high",
-  "created": "2026-12-19"
+  "created": "2026-12-19",
+  "started": "2026-12-20",
+  "assignees": [
+    "agent:codex"
+  ]
 }

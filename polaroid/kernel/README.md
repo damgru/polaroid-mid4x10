@@ -441,12 +441,28 @@ physical PMIC binding, power rails or radio hardware.
 
 ### Silead touch input
 
-On stock Android the gslX680 driver binds to I2C2 at 0x40. The vendor
-tree has `irp-gpio` on GPIO0_A2 with flag 4, both revert flags clear and
-no wake pin. The vendor log reports an invalid wake pin during setup.
-Verify the actual IRQ trigger, controller variant, supply wiring and
-coordinate ranges on hardware before enabling a board node. The
-vendor name alone does not select a mainline Silead compatible.
+On stock Android the gslX680 driver binds to I2C2 at 0x40. The matching
+boot and recovery kernels resolve the ambiguity in the vendor DT. In
+`gsl_ts_probe`, `of_get_named_gpio_flags` reads `irp-gpio` on GPIO0_A2.
+The driver combines the returned flags (4) with `IRQF_ONESHOT` (0x2000)
+and passes 0x2004 to `devm_request_threaded_irq`. This is a high-level
+interrupt. The mainline DT specifies `IRQ_TYPE_LEVEL_HIGH` and the Silead
+driver adds `IRQF_ONESHOT` itself. Do not copy GPIO flags into other
+interrupt specifiers without checking how the vendor driver uses them.
+
+On the running factory system, Linux IRQ 161 was assigned to gslX680.
+Its counter increased from 725 to 731 across display wake with zero
+unhandled interrupts. GPIO debug output showed `out lo` in both samples.
+The counter alone does not establish trigger type or a real finger press.
+The stock DT omits `wake-gpio`. The driver skips GPIO writes for the
+unset wake pin and performs a software reset over I2C. This does not
+identify a physical reset line. Both axis reversal flags are clear.
+
+The input DT keeps `touchscreen@40` disabled without a compatible or
+power GPIO. Verify the controller variant and supplies before binding.
+The vendor name alone does not select a mainline Silead compatible.
+Run `test_input.py` with `STOCK_DTB` and a freshly built `INPUT_DTB`
+to compare the wiring and verify the node remains disabled.
 
 The radio kernel includes evdev and builds the mainline Silead module.
 For local tests install lzop and fdtget. Use matching private stock images

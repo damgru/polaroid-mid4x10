@@ -52,6 +52,29 @@ class InputTreeTest(unittest.TestCase):
         self.assertEqual(cells(BOARD, "/gpio-keys", "pinctrl-0"), cells(BOARD, pin, "phandle"))
         self.assertEqual(cells(BOARD, pin, "rockchip,pins")[:3], [2, 10, 0])
 
+    def test_touch_irq_route_and_unverified_controller(self):
+        bus = "/i2c@2005a000"
+        touch = bus + "/ts@40"
+        bank = "/pinctrl@20008000/gpio0@2007c000"
+        self.assertEqual(string(STOCK, touch, "compatible"), "gslX680")
+        self.assertEqual(cells(STOCK, touch, "reg"), [0x40])
+        self.assertEqual(cells(STOCK, bank, "reg"), cells(BOARD, "/pinctrl/gpio@2007c000", "reg"))
+        # Vendor GPIO flags are not a mainline interrupt specifier.
+        self.assertEqual(cells(STOCK, touch, "irp-gpio"), cells(STOCK, bank, "phandle") + [2, 4])
+        for axis in ("x", "y"):
+            self.assertEqual(cells(STOCK, touch, "revert_" + axis), [0])
+        # Do not bind the QEMU model to an unidentified physical controller.
+        new = bus + "/touchscreen@40"
+        self.assertEqual(string(BOARD, new, "status"), "disabled")
+        self.assertEqual(cells(BOARD, new, "reg"), [0x40])
+        self.assertEqual(cells(BOARD, new, "interrupt-parent"),
+                         cells(BOARD, "/pinctrl/gpio@2007c000", "phandle"))
+        self.assertEqual(cells(BOARD, new, "interrupts"), [2, 4])  # IRQ_TYPE_LEVEL_HIGH
+        for axis, maximum in (("x", 800), ("y", 480)):
+            self.assertEqual(cells(BOARD, new, "touchscreen-size-" + axis), [maximum + 1])
+        props = subprocess.check_output(["fdtget", "-p", BOARD, new], text=True).split()
+        self.assertFalse({"compatible", "power-gpios", "reset-gpios"}.intersection(props))
+
     def test_motion(self):
         bus = "/i2c@2005a000"
         stock = bus + "/sensor@3d"

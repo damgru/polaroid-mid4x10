@@ -69,6 +69,17 @@
 &i2c2 {
 	status = "okay";
 
+	// Stock gslX680 requests a high-level IRQ. Leave compatible unset
+	// until the chip variant and supply wiring have been verified.
+	touchscreen@40 {
+		reg = <0x40>;
+		interrupt-parent = <&gpio0>;
+		interrupts = <RK_PA2 IRQ_TYPE_LEVEL_HIGH>;
+		touchscreen-size-x = <801>;
+		touchscreen-size-y = <481>;
+		status = "disabled";
+	};
+
 	// No connected data-ready interrupt. Use an IIO timer trigger.
 	accelerometer@3d {
 		compatible = "sensortek,stk8312";
