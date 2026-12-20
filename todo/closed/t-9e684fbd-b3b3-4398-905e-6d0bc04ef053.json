@@ -1,0 +1,19 @@
+{
+  "tadu": 2,
+  "id": "t-9e684fbd-b3b3-4398-905e-6d0bc04ef053",
+  "title": "Verify BOOT_COMPLETED and Launcher3 process for diagnostic Android 17 OP-TEE VM",
+  "state": "done",
+  "category": "general",
+  "type": "task",
+  "priority": "high",
+  "created": "2026-12-20",
+  "started": "2026-12-20",
+  "assignees": [
+    "agent:codex"
+  ],
+  "closed": "2026-12-20",
+  "result": "Verify BOOT_COMPLETED and Launcher3 process for diagnostic Android 17 OP-TEE VM",
+  "evidence": [
+    "Two-core OP-TEE VM passed verify_boot_completed. Screen enabled at 349335 ms, USER_UNLOCKED and BOOT_COMPLETED finished in system_server 523 with original Launcher3 1258 bound. Separate window check failed with display asleep."
+  ]
+}

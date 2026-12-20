@@ -333,6 +333,10 @@ def verify_desktop(log):
     dump = re.search(rb"^MID4X10-window-start\r*\n(.*?)^MID4X10-window-end\r*$", log, re.M | re.S)
     require(dump and completed[0].end() < dump.start(), "missing final window observation")
 
+    wake = re.findall(rb"^MID4X10-wake-result=(.*)$", log, re.M)
+    if wake:
+        require(len(wake) == 1 and wake[0].rstrip(b"\r") == b"0", "VM wake or focus check failed")
+
     def process(package):
         starts = list(re.finditer(rb"^I/am_proc_start" + child + rb"\[0,([1-9]\d*),(\d+),"
                                   + re.escape(package) + rb",", log, re.M))

@@ -1,7 +1,7 @@
 {
   "tadu": 2,
-  "id": "t-9e684fbd-b3b3-4398-905e-6d0bc04ef053",
-  "title": "Verify BOOT_COMPLETED and Launcher3 process for diagnostic Android 17 OP-TEE VM",
+  "id": "t-9c839344-090f-4386-8b71-144de32f05fd",
+  "title": "Keep the OP-TEE VM awake through Android launcher window verification",
   "state": "in_progress",
   "category": "general",
   "type": "task",

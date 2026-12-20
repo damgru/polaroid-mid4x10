@@ -70,6 +70,33 @@ class ProductTest(unittest.TestCase):
                 self.assertEqual(hashlib.sha256(read_ext4(disk, location)).digest(),
                                  hashlib.sha256(original.read_bytes()).digest())
 
+    def test_wake_waits_for_screen_and_refuses_credentials(self):
+        from ram.secure_guest import WAKE
+
+        mock = b"""
+getprop() { echo 1; }
+settings() { test "$*" = "put global stay_on_while_plugged_in 7"; }
+input() { test "$*" = "keyevent WAKEUP"; }
+sleep() { :; }
+dumpsys() {
+    case "$*" in
+        *power) echo "  mStayOn=$POWER";;
+        *displays) echo "    mAwake=true mScreenOnEarly=true mScreenOnFully=true"
+                   echo "  mCurrentFocus=Window{f7 u0 $FOCUS/Activity}";;
+        *lock_settings) echo "  User 0"; echo "    CredentialType: $KIND";;
+        *) return 1;;
+    esac
+}
+logcat() { echo "FINISHED transition: TransitionStep(from=OFF, to=$STATE, value=1.0, transitionState=FINISHED"; }
+cmd() { test "$*" = "window dismiss-keyguard" && echo request; }
+"""
+        env = dict(POWER="true", KIND="NONE", STATE="LOCKSCREEN", FOCUS="com.android.launcher3")
+        for change in ({}, {"KIND": "PIN"}, {"POWER": "false"}, {"STATE": "OFF"}, {"FOCUS": "other"}):
+            with self.subTest(change=change):
+                run = subprocess.run(["sh"], input=mock + WAKE, env={**env, **change}, capture_output=True)
+                self.assertEqual(run.returncode == 0, not change, run.stderr)
+                self.assertEqual(run.stdout.splitlines().count(b"request"), int(not change or "FOCUS" in change))
+
     def test_desktop_requires_original_processes_and_focused_drawn_windows(self):
         from test_launch import WINDOWS
         from ram.secure_guest import DESKTOP
@@ -95,7 +122,8 @@ class ProductTest(unittest.TestCase):
                         events + draw.replace(b"143", b"144") + dump,
                         events + draw.replace(b"launcher3", b"settings") + dump):
             self.assertIsNone(verify_desktop(missing))
-        for bad in (dump + events, events, log + b"I/am_proc_died(  680): [0,701,com.android.systemui,0,0]\n",
+        self.assertIsNone(verify_desktop(events + b"MID4X10-wake-result=0\r\n" + dump))
+        for bad in (dump + events, events, events + b"MID4X10-wake-result=1\n" + dump, log + b"I/am_proc_died(  680): [0,701,com.android.systemui,0,0]\n",
                     log.replace(b"(  703)", b"(  704)"), log.replace(b"[0,143,3,", b"[0,143,7,"),
                     log.replace(b"mDrawState=HAS_DRAWN", b"mDrawState=DRAW_PENDING", 1),
                     log.replace(b"mCurrentFocus=Window{f7", b"mCurrentFocus=Window{12"),

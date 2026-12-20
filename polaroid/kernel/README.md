@@ -351,6 +351,14 @@ rtl8723bs-vq0 under 10218000.rksdmmc. The stock DT sets four data lines,
 reference in the vendor tree is a hint. The boot log reports reference
 voltage control disabled. Measure the actual rail before switching it.
 
+The live 8723bs_vq0 module reported v4.3.16_13854.20150410_BTCOEX20150119-5844.
+Read-only module parameters included rtw_btcoex_enable=1, rtw_ant_num=-1,
+rtw_antdiv_cfg=2, rtw_power_mgnt=2, rtw_ips_mode=1 and rtw_smart_ps=2.
+Linux 7.3.9 staging rtl8723bs defaults to rtw_antdiv_cfg=1 and
+rtw_power_mgnt=1. Its wiphy allocates only the 2.4 GHz band. Do not copy
+numeric vendor options without confirming how the new driver uses them.
+These readings do not establish antenna count or coexistence performance.
+
 The stock Realtek vendor library refers to ttyS1 and both generic and
 VQ0 firmware paths. The Bluetooth RTS phandle selects UART1 GPIO1_B3,
 matching the kernel's report of GPIO 43. The VQ0 config UART field

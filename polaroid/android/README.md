@@ -5222,8 +5222,12 @@ run was stopped before the final broadcast after serial output stalled.
 For a separate desktop check replace `--first-user --timeout 1200` above
 with `--desktop --timeout 1800`. Use a fresh disposable userdebug guest
 with no screen credential. The serial shell waits for the user 0
-BOOT_COMPLETED callback, wakes the virtual screen, dismisses keyguard,
-requests HOME and samples WindowManager after 30 seconds. The check
+BOOT_COMPLETED callback and enables stay-on while plugged in on the
+temporary guest only. After waking the display it checks mStayOn, the
+screen state and the completed OFF to LOCKSCREEN transition. Only a
+single user 0 with CredentialType NONE permits one dismissal request.
+The test polls for launcher focus before the final WindowManager dump.
+No HOME event is injected. The check
 requires the original Launcher3 and SystemUI processes, the top-resumed
 home activity and matching drawn windows for home and the status bar.
 This option implies `--boot-completed`. A timeout or incomplete window
@@ -5238,3 +5242,14 @@ and component as the checked window. A hot resume may have no event.
 Never substitute a FallbackHome duration, the screen enable timestamp
 or a time measured on the host. Missing timing leaves the separate
 visibility and process checks in force.
+
+
+In the two-core run with rebuilt Launcher3, system_server started at
+188278 ms, ActivityManager was ready at 278062 ms and screen enable
+was logged at 349335 ms of guest uptime. User 0 unlocked and finished
+BOOT_COMPLETED with the first Launcher3 process still bound. The earlier
+fixed-delay check failed. The dump showed mSleeping=true, mAwake=false
+and NotificationShade with focus. The FallbackHome draw time of 30503 ms
+does not measure Launcher3. At 906.687 s init reported SIGABRT for
+audioserver, followed by service restarts. The recording did not contain
+the abort reason. A desktop result cannot certify audio stability.

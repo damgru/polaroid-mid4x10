@@ -4,16 +4,34 @@ import subprocess
 import time
 
 
-# Only the disposable userdebug guest. The initial user has no credential.
-DESKTOP = (
-    b"input keyevent WAKEUP && wm dismiss-keyguard && input keyevent HOME && "
-    b"sleep 30 && echo MID4X10-window-start && "
+# Serial shell in a fresh QEMU snapshot only. The keyguard's own display
+# timeout can expire before SystemUI finishes its first transition.
+WAKE = (
+    b'[ "$(getprop sys.boot_completed)" = 1 ] && '
+    b'settings put global stay_on_while_plugged_in 7 && '
+    b'input keyevent WAKEUP && '
+    b'(for i in 1 2 3 4 5 6 7 8; do sleep 10; '
+    b'dumpsys -t 25 power | grep -qx "  mStayOn=true" || continue; '
+    b'dumpsys -t 35 window displays | grep -qx "    mAwake=true mScreenOnEarly=true mScreenOnFully=true" || continue; '
+    b'logcat -b main -d -s KeyguardTransitionRepository:I "*:S" | '
+    b'grep -qF "FINISHED transition: TransitionStep(from=OFF, to=LOCKSCREEN, value=1.0, transitionState=FINISHED" '
+    b'&& exit 0; done; exit 1) && '
+    b'echo MID4X10-awake && '
+    b'kind=$(dumpsys -t 30 lock_settings | grep -E "^  User [0-9]+$|^    CredentialType: |DUMP TIMEOUT|Permission Denial|Permission denied") && '
+    b'[ "$kind" = "$(printf "  User 0\\n    CredentialType: NONE")" ] && '
+    b'cmd window dismiss-keyguard && echo MID4X10-requested && '
+    b'(for i in 1 2 3 4 5 6 7 8; do sleep 15; '
+    b'dumpsys -t 35 window displays | grep -F "  mCurrentFocus=Window{" | '
+    b'grep -qF " u0 com.android.launcher3/" && exit 0; done; exit 1)'
+)
+WINDOWS = (
     b"dumpsys window -a | grep -E '^(WINDOW MANAGER |  Display: |  mSleeping=|"
     b"  mFocusedApp=|  mCurrentFocus=|    mAwake=|  Window #|    mDisplayId=|"
     b"    mOwnerUid=|    mHasSurface=|      Surface: shown=|    isOnScreen=|"
     b"    isVisible=|  mSystemBooted=)|DUMP TIMEOUT|Permission Denial|Permission denied' "
-    b"&& echo MID4X10-window-end || echo MID4X10-window-error\n"
 )
+DESKTOP = (WAKE + b"; ready=$?; echo MID4X10-wake-result=$ready; echo MID4X10-window-start; "
+           + WINDOWS + b"&& echo MID4X10-window-end || echo MID4X10-window-error\n")
 
 
 def boot(tmp, bios, kernel, ram, bootargs, *, card=None, timeout=45, rng=False, stop=None,
@@ -62,7 +80,8 @@ def boot(tmp, bios, kernel, ram, bootargs, *, card=None, timeout=45, rng=False, 
                     )
                     if desktop:
                         command += (b"am_proc_start:I wm_restart_activity:I "
-                                    b"wm_on_top_resumed_gained_called:I wm_activity_launch_time:I ")
+                                    b"wm_on_top_resumed_gained_called:I wm_activity_launch_time:I "
+                                    b"TimeCheck:E AudioFlinger:E PowerManagerService:I KeyguardTransitionRepository:I DEBUG:F ")
                     vm.stdin.write(command + (b"'*:S' &\n" if desktop else b"'*:S'\n"))
                     vm.stdin.flush()
                     requested = True
