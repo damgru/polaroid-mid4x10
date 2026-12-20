@@ -245,7 +245,15 @@ class SdCardTest(unittest.TestCase):
         with self.assertRaisesRegex(ValueError, "GPT SD"):
             system_disk.verify(b"mmcblk0: p1 p2 p3\n/dev/block/vda", sd=True)
 
-    @unittest.skipUnless(shutil.which("sfdisk"), "requires sfdisk")
+    def test_metadata_label_requires_exact_readback(self):
+        with tempfile.TemporaryDirectory() as tmp, patch("subprocess.run"), patch("subprocess.check_output") as read:
+            for value in (b"", b"u:object_r:unlabeled:s0\0", b"u:object_r:metadata_file:s0"):
+                read.return_value = value
+                with self.assertRaisesRegex(ValueError, "metadata root"):
+                    sd_card._label_metadata_root(Path(tmp) / "meta.raw")
+                (Path(tmp) / "label").unlink()
+
+    @unittest.skipUnless(shutil.which("sfdisk") and shutil.which("debugfs"), "requires sfdisk and debugfs")
     def test_external_metadata(self):
         parts = dict(files(system_disk.first_stage(b"init", sd=True, metadata=True)))
         self.assertIn(b"/dev/block/by-name/mid4x10-meta /metadata ext4 noatime,nosuid,nodev wait,first_stage_mount\n",
@@ -267,6 +275,14 @@ class SdCardTest(unittest.TestCase):
                 superblock = stream.read(1024)
             self.assertEqual(superblock[56:58], b"\x53\xef")
             self.assertEqual(superblock[120:136].rstrip(b"\0"), b"mid4x10-meta")
+            raw = Path(tmp) / "metadata.ext4"
+            with card.open("rb") as stream, raw.open("xb") as dest:
+                stream.seek(meta["start"] * 512)
+                dest.truncate(meta["size"] * 512)
+                sd_card.copy_sparse(stream, dest, meta["size"] * 512)
+            label = subprocess.check_output(["debugfs", "-R", "ea_get -f /dev/stdout <2> security.selinux", raw],
+                                            stderr=subprocess.PIPE)
+            self.assertEqual(label, b"u:object_r:metadata_file:s0\0")
 
     @unittest.skipUnless(shutil.which("sfdisk"), "requires sfdisk")
     def test_geometry_and_copy(self):

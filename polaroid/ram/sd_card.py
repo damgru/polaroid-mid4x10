@@ -76,6 +76,21 @@ def _copy_blocks(source, dest, length):
         length -= count
 
 
+def _label_metadata_root(meta):
+    # Mounting hides the label of /metadata on the system image. ueventd
+    # needs to traverse the mounted root before post-fs restorecon runs.
+    expected = b"u:object_r:metadata_file:s0\0"
+    with (meta.parent / "label").open("xb") as label:
+        label.write(expected)
+    subprocess.run(["debugfs", "-w", "-R", "ea_set -f label / security.selinux", meta.name],
+                   cwd=meta.parent, check=True, stdout=subprocess.PIPE, stderr=subprocess.PIPE)
+    # debugfs can exit successfully even if an individual command failed.
+    actual = subprocess.check_output(["debugfs", "-R", "ea_get -f /dev/stdout / security.selinux", meta],
+                                     stderr=subprocess.PIPE)
+    if actual != expected:
+        raise ValueError("Invalid SELinux label on metadata root")
+
+
 def make_card(tmp, system, *, layout=None, data_size=DATA_SIZE, quota=True, metadata=False):
     """Leave a blank boot slot for device discovery. QEMU supplies the kernel."""
     if system.is_symlink() or not system.is_file():
@@ -133,6 +148,7 @@ def make_card(tmp, system, *, layout=None, data_size=DATA_SIZE, quota=True, meta
             meta = Path(scratch) / "meta.raw"
             subprocess.run(["mkfs.ext4", "-q", "-b", "4096", "-L", "mid4x10-meta",
                             "-E", "root_owner=0:0", meta, str(META_SIZE // 4096)], check=True)
+            _label_metadata_root(meta)
             with card.open("r+b") as out, meta.open("rb") as source:
                 out.seek(meta_start)
                 copy_sparse(source, out, META_SIZE)

@@ -2741,6 +2741,15 @@ fstab together. Keep the three-partition layout for standalone SD
 probes and older bootstrap images. Never append partitions to a live
 card or to the tablet's eMMC with this test.
 
+For new four-partition images the host also needs debugfs. On first
+mount the root inode of the empty filesystem hides the label of the
+mount point. An enforcing board-profile guest denied ueventd directory
+search on the unlabeled root of partition 4 before restorecon. The
+card builder now writes the expected metadata_file context to that
+inode and verifies the entire attribute including its final NUL. The
+test extracts the partition from the GPT image and checks inode 2 again.
+Existing images and SELinux rules are unchanged.
+
 A private diagnostic VM image included the mount point, matching fstab
 and an init reboot action just after exec_start art_boot. Two independent
 QEMU invocations used the same temporary writable card, retaining the

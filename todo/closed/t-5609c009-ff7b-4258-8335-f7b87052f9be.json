@@ -1,0 +1,19 @@
+{
+  "tadu": 2,
+  "id": "t-5609c009-ff7b-4258-8335-f7b87052f9be",
+  "title": "Label the fresh metadata filesystem before ueventd traverses the mounted SD root",
+  "state": "done",
+  "category": "general",
+  "type": "task",
+  "priority": "high",
+  "created": "2026-12-20",
+  "started": "2026-12-20",
+  "assignees": [
+    "agent:codex"
+  ],
+  "closed": "2026-12-20",
+  "result": "Label the fresh metadata filesystem before ueventd traverses the mounted SD root",
+  "evidence": [
+    "All 19 SD tests passed with the HW77 and stock DTBs. Verified metadata_file including final NUL on inode 2 in a GPT copy. Missing, wrong and truncated labels rejected. No policy changes."
+  ]
+}
