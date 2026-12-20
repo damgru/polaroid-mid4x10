@@ -67,7 +67,13 @@ fi
 i=0
 while [ "$i" -lt "$limit" ]; do
     i=$((i + 1))
-    sleep 15
+    # A status poll can complete just before the framework installs the lease.
+    # Check again promptly for the peer trial. Keep the original poll count.
+    if [ "$1" = --after-boot ] && [ "$2" = --http-peer ] && [ -f request ]; then
+        sleep 2
+    else
+        sleep 15
+    fi
     associated=0
     status=$(timeout -k 5 45 cmd wifi status 2>&1) || continue
     printf '%s\n' "$status" | grep -qx 'Wifi is enabled' || continue

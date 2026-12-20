@@ -169,3 +169,16 @@ the client's exact two-line result and the peer's listen and reply
 markers. These files contain no run identifier. Never mix captures.
 This checks a fixed IPv6 link-local request, without DNS, TLS or
 Internet access.
+
+In a full Android run, the original medium missed frames with randomized
+source addresses. Mapping the automatic radios by their hwsim transmitter
+IDs eliminated those warnings. Android connected and received the DHCP
+ACK. It installed the address and entered ConnectedState. About 35 s
+after association the supplicant logged a local disconnect with reason
+4. The subsequent echo failed and the HTTP client did not run. The
+strict retained-lease check correctly rejected this trace.
+
+Only the optional HTTP mode now polls every two seconds after the
+connection request. The initial wait, number of polls, normal Wi-Fi
+tests and all success conditions are unchanged. Earlier polling does
+not fix the underlying disconnection.

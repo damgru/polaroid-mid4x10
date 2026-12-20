@@ -65,7 +65,7 @@ class GuestFixtureTests(unittest.TestCase):
         mocks = """
 id() { if [ "$1" = -Z ]; then echo u:r:shell:s0; else echo 2000; fi; }
 getprop() { echo 1; }
-sleep() { :; }
+sleep() { echo "$1" >>sleeps; }
 log() { echo "$*" >>calls; }
 timeout() {
     shift 3
@@ -149,6 +149,8 @@ timeout() {
         for index, flags in enumerate((("--after-boot",), ("--http-peer",),
                                        ("--after-boot", "--http-peer"))):
             run(0, *flags)
+            delays = (folder / "sleeps").read_text().splitlines()
+            self.assertEqual(delays, ["15", "8", "2" if index == 2 else "15"])
             http = folder / "http6.events"
             if index == 2:
                 self.assertEqual(http.read_text(), "peer-forward-present\npeer-http-verified\n")
