@@ -18,7 +18,8 @@ def passed(log):
     if len(starts) != 1:
         return False
     pid, uid, component = starts[0].groups()
-    if not re.fullmatch(rb"(?:top-)?activity,\{" + PACKAGE + rb"/(?:" + PACKAGE + rb")?\.Probe\}\]", component):
+    # HostingRecord.isTypeActivity also covers asynchronous starts in TaskFragment.
+    if not re.fullmatch(rb"(?:next-)?(?:top-)?activity,\{" + PACKAGE + rb"/(?:" + PACKAGE + rb")?\.Probe\}\]", component):
         return False
     tail = log[starts[0].end():]
     markers = re.findall(STAMP + uid + rb" +" + pid + rb" +" + pid

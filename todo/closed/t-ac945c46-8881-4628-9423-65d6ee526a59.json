@@ -1,0 +1,19 @@
+{
+  "tadu": 2,
+  "id": "t-ac945c46-8881-4628-9423-65d6ee526a59",
+  "title": "Recognize Android 17 next-top-activity WebView probe launches and verify launcher return",
+  "state": "done",
+  "category": "general",
+  "type": "task",
+  "priority": "high",
+  "created": "2026-12-20",
+  "started": "2026-12-20",
+  "assignees": [
+    "agent:codex"
+  ],
+  "closed": "2026-12-20",
+  "result": "Recognize Android 17 next-top-activity WebView probe launches and verify launcher return",
+  "evidence": [
+    "Verified all four AOSP HostingRecord activity types and negative controls. VM113 passed DOM_PIXELCOPY with next-top-activity. Original launcher regained top state. Post-broadcast comparison still rejects premature start."
+  ]
+}

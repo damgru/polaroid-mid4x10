@@ -3469,6 +3469,18 @@ The older Launcher3 crashed in TaskbarNavButtonController during that
 run. The result covers the local page only, independently of the desktop
 test with the rebuilt Launcher3.
 
+A later integrated run with the patched launcher passed DOM_PIXELCOPY
+and the original Launcher3 main thread regained top state about 2.5 s
+later. The process survived repeated taskbar teardown during that run.
+The page started before BOOT_COMPLETED delivery finished, so the separate
+post-broadcast memory comparison correctly excluded it.
+
+The event used next-top-activity. Android 17 TaskFragment can request
+an asynchronous process start before the outgoing activity pauses.
+HostingRecord.isTypeActivity recognizes activity, top-activity,
+next-activity and next-top-activity. All four require the same component,
+owner, main thread and ordered page checks in this probe.
+
 On the host, supply nonempty UID/threadtime logcat files in order.
 The test requires one launch and four ordered markers from its main
 thread. JavaScript sets four tile colors and checks computed styles.

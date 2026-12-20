@@ -29,6 +29,15 @@ class TestWebViewProbe(unittest.TestCase):
             with self.subTest(old=old):
                 self.assertFalse(passed(LOG.replace(old, new)))
 
+    def test_async_activity_launch(self):
+        for kind in (b"next-activity", b"next-top-activity"):
+            trace = LOG.replace(b"top-activity", kind)
+            self.assertTrue(passed(trace))
+            self.assertFalse(passed(trace.replace(b".Probe}", b".Other}")))
+            self.assertFalse(passed(trace.replace(ROWS[-1], b"")))
+        for invalid in (b"next-service", b"next-next-activity", b"top-next-activity"):
+            self.assertFalse(passed(LOG.replace(b"top-activity", invalid)))
+
     def test_missing_duplicate_reordered(self):
         for line in ROWS + [LAUNCH]:
             self.assertFalse(passed(LOG.replace(line, b"")))

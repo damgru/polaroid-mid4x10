@@ -1,0 +1,19 @@
+{
+  "tadu": 2,
+  "id": "t-b59e0ffb-25f8-4516-aa66-d46dd7f3dd55",
+  "title": "Prevent a stale bubble update from crashing Launcher3 after taskbar teardown",
+  "state": "done",
+  "category": "general",
+  "type": "task",
+  "priority": "high",
+  "created": "2026-12-20",
+  "started": "2026-12-20",
+  "assignees": [
+    "agent:codex"
+  ],
+  "closed": "2026-12-20",
+  "result": "Prevent a stale bubble update from crashing Launcher3 after taskbar teardown",
+  "evidence": [
+    "VM113 rebuilt Launcher3 survived repeated destroyTaskbarForDisplay callbacks during the page probe and returned to top state without a restart or Java exception. Separate LMKD risk remains."
+  ]
+}
