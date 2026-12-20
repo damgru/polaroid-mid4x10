@@ -13,7 +13,8 @@ else:
 
 
 def run_guest(kernel, payload, memory, cmdline="rdinit=/init", *, system_disk=None, cpus=1, sd=False,
-              inspect_card=None, network=False, dtb=None, timeout=45, capture=None, inspect_timeout=None):
+              inspect_card=None, network=False, dtb=None, timeout=45, capture=None, inspect_timeout=None,
+              virtio_rng=False):
     with tempfile.TemporaryDirectory() as tmp:
         path = Path(tmp) / "initramfs.gz"
         path.write_bytes(payload)
@@ -43,11 +44,13 @@ def run_guest(kernel, payload, memory, cmdline="rdinit=/init", *, system_disk=No
         # No tap, forwarding or external connectivity. Only the QEMU DHCP server.
         nic = ["-netdev", "user,id=lan,restrict=on,ipv6=off",
                "-device", "virtio-net-device,netdev=lan"] if network else []
+        rng = ["-object", "rng-random,id=entropy,filename=/dev/urandom",
+               "-device", "virtio-rng-device,rng=entropy"] if virtio_rng else []
         with subprocess.Popen([
             "qemu-system-arm", "-M", "virt,highmem=off" if sd else "virt", "-cpu", "cortex-a7",
             "-smp", str(cpus), "-m", str(memory),
             "-nodefaults", "-nographic", "-serial", "stdio", "-no-reboot",
-            *drives, *nic, *(["-dtb", dtb] if dtb else []), "-kernel", kernel, "-initrd", path, "-append", "console=ttyAMA0 " + cmdline
+            *drives, *nic, *rng, *(["-dtb", dtb] if dtb else []), "-kernel", kernel, "-initrd", path, "-append", "console=ttyAMA0 " + cmdline
         ], stdin=subprocess.DEVNULL, stdout=capture if capture is not None else subprocess.PIPE,
             stderr=subprocess.STDOUT) as proc:
             try:

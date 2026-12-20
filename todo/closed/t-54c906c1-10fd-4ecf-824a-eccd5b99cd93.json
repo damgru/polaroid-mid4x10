@@ -1,0 +1,19 @@
+{
+  "tadu": 2,
+  "id": "t-54c906c1-10fd-4ecf-824a-eccd5b99cd93",
+  "title": "Provide the Android 17 prng_seeder with a virtual hardware RNG in QEMU",
+  "state": "done",
+  "category": "general",
+  "type": "task",
+  "priority": "high",
+  "created": "2026-12-20",
+  "started": "2026-12-20",
+  "assignees": [
+    "agent:codex"
+  ],
+  "closed": "2026-12-20",
+  "result": "Provide the Android 17 prng_seeder with a virtual hardware RNG in QEMU",
+  "evidence": [
+    "VM98 loaded both upstream ARM modules before switch_root and started prng_seeder without VM97 timeout. QMP confirmed 15 completed virtio RNG requests. Service client and physical entropy source unverified."
+  ]
+}

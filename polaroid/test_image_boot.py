@@ -10,10 +10,33 @@ from unittest.mock import Mock, patch
 from check_metadata_boot import verify_pair
 from ram.smoke import run_guest
 from ram.system_disk import input_modules
-from image_boot import STAGES, check_vhci, check_hwsim, check_loopback, check_handoff, check_metadata, private_log, raw_system, save_data
+from image_boot import STAGES, check_rng, check_vhci, check_hwsim, check_loopback, check_handoff, check_metadata, private_log, raw_system, save_data
 
 
 class ImageBootTest(unittest.TestCase):
+    def test_opt_in_rng(self):
+        with tempfile.TemporaryDirectory() as directory:
+            build = Path(directory)
+            (build / "virt-rng").mkdir()
+            for name in ("rng-core.ko", "virtio-rng.ko"):
+                (build / "virt-rng" / name).write_bytes(name.encode())
+            self.assertEqual(input_modules(build), [])
+            files = {path: data for path, _, data in input_modules(build, virtio_rng=True)}
+            self.assertEqual(files["lib/modules/modules.dep"],
+                             b"rng-core.ko:\nvirtio-rng.ko: rng-core.ko\n")
+            self.assertEqual(files["lib/modules/modules.load"], b"virtio-rng.ko\n")
+        core = b"Loaded kernel module /lib/modules/rng-core.ko\n"
+        rng = b"Loaded kernel module /lib/modules/virtio-rng.ko\n"
+        root = b"init: Switching root\n"
+        start = b"init: ... started service 'prng_seeder' has pid 222\n"
+        good = core + rng + root + start
+        check_rng(good)
+        for bad in (rng + core + root + start, core + root + rng + start, good + start,
+                    core + rng + root, good + b"prng_seeder: Hanging forever because setup failed",
+                    good + b"init: Service 'prng_seeder' (pid 222) exited with status 1"):
+            with self.assertRaises(ValueError):
+                check_rng(bad)
+
     def test_opt_in_loopback(self):
         with tempfile.TemporaryDirectory() as directory:
             build = Path(directory)

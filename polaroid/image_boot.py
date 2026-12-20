@@ -119,6 +119,20 @@ def check_hwsim(log):
             "missing or misordered simulated Wi-Fi modules before switch_root")
 
 
+def check_rng(log):
+    core = log.find(b"Loaded kernel module /lib/modules/rng-core.ko")
+    rng = log.find(b"Loaded kernel module /lib/modules/virtio-rng.ko")
+    require(0 <= core < rng < log.find(b"init: Switching root"),
+            "missing first-stage virtual RNG modules")
+    start = b"init: ... started service 'prng_seeder' has pid "
+    require(log.count(start) == 1 and log.find(start) > log.find(b"init: Switching root"),
+            "missing or repeated prng_seeder startup")
+    require(not any(marker in log for marker in (
+        b"prng_seeder: Hanging forever", b"prng_seeder: launch terminated",
+        b"Service 'prng_seeder' (pid: ", b"Service 'prng_seeder' (pid ")),
+        "prng_seeder failed or exited")
+
+
 def check_vhci(log):
     loaded = log.find(b"Loaded kernel module /lib/modules/hci_vhci.ko")
     require(0 <= loaded < log.find(b"init: Switching root"),
@@ -137,6 +151,7 @@ def main():
     for name in ("build", "product", "stock_dtb", "boot", "recovery", "stock_layout", "log"):
         parser.add_argument(name, type=Path)
     parser.add_argument("--bootconfig", action="store_true", help="discover the SD card via the initrd bootconfig")
+    parser.add_argument("--virtio-rng", action="store_true", help="provide a virtual entropy device to prng_seeder")
     parser.add_argument("--bluetooth-vhci", action="store_true", help="load the VM Bluetooth transport only")
     parser.add_argument("--wifi-hwsim", action="store_true", help="load two virtual radios on the VM kernel")
     parser.add_argument("--audio-loopback", action="store_true",
@@ -156,7 +171,8 @@ def main():
         tmp = Path(directory)
         raw = raw_system(args.image or args.product / "system.img", tmp)
         modules = input_modules(args.build, audio_loopback=args.audio_loopback,
-                                wifi_hwsim=args.wifi_hwsim, bluetooth_vhci=args.bluetooth_vhci)
+                                wifi_hwsim=args.wifi_hwsim, bluetooth_vhci=args.bluetooth_vhci,
+                                virtio_rng=args.virtio_rng)
         card, kernel, payload, cmdline = pack_card(args, tmp, raw, modules)
         inspect = interrupted = None
         if args.save_data or args.save_timeout_data:
@@ -176,7 +192,9 @@ def main():
         with private_log(args.log) as capture:
             log = run_guest(kernel, payload, 1024, cmdline, system_disk=card, cpus=4, sd=True,
                             dtb=virtual_tree(tmp / "virt.dtb"), timeout=args.timeout, capture=capture,
-                            inspect_card=inspect, inspect_timeout=interrupted)
+                            inspect_card=inspect, inspect_timeout=interrupted, virtio_rng=args.virtio_rng)
+        if args.virtio_rng:
+            check_rng(log)
         if args.bluetooth_vhci:
             check_vhci(log)
         if args.wifi_hwsim:

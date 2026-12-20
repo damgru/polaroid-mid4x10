@@ -50,12 +50,12 @@ def radio_firmware(directory):
 
 
 def input_modules(build, *, stream=False, touch=None, radio=None, check_radio=False, audio_loopback=False,
-                  wifi_hwsim=False, bluetooth_vhci=False):
+                  wifi_hwsim=False, bluetooth_vhci=False, virtio_rng=False):
     if check_radio and not radio:
         raise ValueError("Radio readback requires firmware")
     if (wifi_hwsim or bluetooth_vhci) and radio:
         raise ValueError("Simulated and board radio modules are mutually exclusive")
-    if not any((stream, touch, radio, audio_loopback, wifi_hwsim, bluetooth_vhci)):
+    if not any((stream, touch, radio, audio_loopback, wifi_hwsim, bluetooth_vhci, virtio_rng)):
         return []
     entries = [("lib", 0o40755, b""), ("lib/modules", 0o40755, b"")]
     modules, options, dependencies = [], [], []
@@ -69,6 +69,9 @@ def input_modules(build, *, stream=False, touch=None, radio=None, check_radio=Fa
         if args:
             options.append(f"options {source.stem} {args}\n")
 
+    if virtio_rng:
+        add("virt-rng/rng-core.ko", load=False)
+        add("virt-rng/virtio-rng.ko", deps=("rng-core.ko",))
     if audio_loopback:
         # Keep the virtual card out of normal boots. libmodprobe loads the timer first.
         add("sound/core/snd-timer.ko", load=False)

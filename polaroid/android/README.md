@@ -2655,6 +2655,29 @@ disappeared in ARM QEMU. Android mounted the external data partition.
 This comparison does not address the separate kdevtmpfs denials or
 the missing KeyMint implementation.
 
+### Optional virtual entropy device
+
+In an isolated guest without a hardware RNG, prng_seeder logged a timeout
+opening /dev/hw_random and parked indefinitely. On a private copy of the
+QEMU kernel build with virtio MMIO and no built-in HW_RANDOM, build the
+upstream RNG modules from the matching kernel source.
+
+```sh
+polaroid/kernel/build-virt-rng.sh "$VM_BUILD"
+```
+
+Add `--virtio-rng` to the image_boot.py invocation using that build.
+The option stages rng-core and virtio-rng in the VM ramdisk and connects
+a virtio device backed by the host /dev/urandom. Defaults remain unchanged.
+The modules are built out of tree, so Linux marks this test kernel tainted.
+
+In a fresh ARM guest both modules loaded before switch_root, prng_seeder
+started once and the previous timeout was absent. The QEMU virtio queue
+reported 15 completed requests. The console check rejects missing modules,
+repeated startup and known failure messages. It does not identify the
+consumer of each request or validate the service socket, the tablet RNG
+or a physical KeyMint implementation.
+
 ### Isolated VM product for keystore testing
 
 The private Android 5.1.1 system copy contains keystore.default.so.
