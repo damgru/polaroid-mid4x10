@@ -89,6 +89,34 @@ def relocate(payload, tree, *, stack=STACK, move=False, ramdisk_size=BOOT_RD_SIZ
                 "incomplete loader call")
         return vm.reg_read(UC_ARM_REG_R0)
 
+    if prepare is not None:
+        require(memory_mib in (512, 1024), "unsupported RAM bank")
+        images, gd, bd = LMB + 512, LMB + 1024, LMB + 1280
+        vm.reg_write(UC_ARM_REG_R9, gd)
+        vm.mem_write(gd, struct.pack("<I", bd))
+        banks = [(BASE, memory_mib << 20)]
+        if excluded is not None:
+            # The split must already be present in the earlier firmware handoff.
+            start, size = excluded
+            end = BASE + (memory_mib << 20)
+            require(TOP <= start < start + size < end and not (start | size) & 4095,
+                    "invalid DRAM exclusion above loader workspace")
+            banks = [(BASE, start - BASE), (start + size, end - start - size)]
+        # DDR parameters precede legacy ramdisk loading. The stock ARM
+        # routine reads separate u64 base/size arrays and writes bd itself.
+        params = 0x62000000
+        record = struct.pack("<II", len(banks), 0)
+        record += b"".join(struct.pack("<Q", value) for column in zip(*banks) for value in column)
+        vm.mem_map(params, 4096, UC_PROT_READ)
+        vm.mem_write(params, record)
+        expected_bd = struct.pack("<II", BASE, TOP - BASE)
+        expected_bd += b"".join(struct.pack("<QQ", *bank) for bank in banks) + bytes(16)
+        vm.mem_write(bd + 0x48, b"\xa5" * len(expected_bd))
+        call(0x1a60)
+        vm.mem_unmap(params, 4096)
+        require(vm.mem_read(bd + 0x48, len(expected_bd)) == expected_bd,
+                "unexpected stock DRAM bank handoff")
+
     ramdisk = call(0x29db8, LMB, ramdisk_size, 4096, TOP) if move else INITRD
     require(call(0x1dc58, LMB, ARGS, ARGS + 4) == 0, "FDT relocation failed")
     address, length = struct.unpack("<II", vm.mem_read(ARGS, 8))
@@ -103,21 +131,8 @@ def relocate(payload, tree, *, stack=STACK, move=False, ramdisk_size=BOOT_RD_SIZ
         packed = prepare(result)
         require(56 <= len(packed) <= length and packed[:8] == struct.pack(">II", 0xd00dfeed, len(packed))
                 and packed[40:56] == bytes(16), "expected packed guest tree without reservations")
-        require(memory_mib in (512, 1024), "unsupported RAM bank")
         vm.mem_write(address, (result[:8] + packed[8:]).ljust(length, b"\0"))
-        images, gd, bd = LMB + 512, LMB + 1024, LMB + 1280
         vm.mem_write(images + 0x74, struct.pack("<II", ramdisk, ramdisk + ramdisk_size))
-        vm.reg_write(UC_ARM_REG_R9, gd)
-        vm.mem_write(gd, struct.pack("<I", bd))
-        banks = [(BASE, memory_mib << 20)]
-        if excluded is not None:
-            # Model the output of a previous firmware stage, not its execution.
-            start, size = excluded
-            end = BASE + (memory_mib << 20)
-            require(TOP <= start < start + size < end and not (start | size) & 4095,
-                    "invalid DRAM exclusion above loader workspace")
-            banks = [(BASE, start - BASE), (start + size, end - start - size)]
-        vm.mem_write(bd + 0x50, b"".join(struct.pack("<QQ", *bank) for bank in banks))
         # Normal boot calls the legacy parameter filter before fdt_chosen.
         # The negative control deliberately skips it.
         extra_args = LEGACY

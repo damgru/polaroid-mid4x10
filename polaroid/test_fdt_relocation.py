@@ -66,6 +66,20 @@ class StockTest(unittest.TestCase):
             with self.assertRaisesRegex(ValueError, "packed guest tree"):
                 relocate(self.code, tree, prepare=lambda _: result)
 
+    @unittest.skipUnless(os.getenv("EARLY_QEMU_BUILD"), "requires board tree")
+    def test_earlier_ddr_banks_survive_loader_setup(self):
+        tree = (Path(os.environ["EARLY_QEMU_BUILD"]) / "rk3126-midb147pce51-sd.dtb").read_bytes()
+        with tempfile.TemporaryDirectory() as tmp:
+            path = Path(tmp) / "banks.dtb"
+            for mib, start, size in ((512, 0x68800000, 0x400000), (1024, 0x68400000, 0x1000000)):
+                with self.subTest(mib=mib):
+                    _, _, result = relocate(self.code, tree, prepare=lambda _: tree,
+                                            memory_mib=mib, excluded=(start, size))
+                    path.write_bytes(result)
+                    self.assertEqual(cells(path, "/memory@60000000", "reg"),
+                                     (0x60000000, start - 0x60000000, start + size,
+                                      0x60000000 + (mib << 20) - start - size))
+
     @unittest.skipUnless(os.getenv("EARLY_QEMU_BUILD"), "requires board kernel and QEMU")
     def test_preserve_trust_gap(self):
         build = Path(os.environ["EARLY_QEMU_BUILD"])

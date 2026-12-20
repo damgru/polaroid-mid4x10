@@ -1683,7 +1683,18 @@ python3 -B polaroid/qemu_early.py "$ANDROID_BUILD" --full-stock "$STOCK_DTB" \
     --stock-slot "$BOOT" "$RECOVERY" "$PARM" --loader-args android
 ```
 
-This supplies two synthetic banks to the original ARM FDT fixup in memory.
+The replay feeds a synthetic DDR handoff to the pinned stock ARM routine
+at payload offset 0x1a60. At 0x62000000 it reads the bank count, then
+separate arrays of 64-bit bases and sizes starting at offset 8. The
+routine fills the board descriptor, terminates the bank list and sets
+a separate 128 MiB boot workspace. The test checks all three results
+and removes the temporary handoff mapping before ramdisk relocation.
+The simulated address for the reference TrustOS parameters at 0x62200000
+remains unmapped. This path requires the earlier firmware to supply any
+split in the DDR table. It cannot establish how the original first stage
+constructs that table.
+
+The two-bank test passes the resulting descriptor to the ARM FDT fixup.
 The gap starts at 0x68400000 and its **assumed** size is 16 MiB. The
 original fixup propagated both banks. With the existing `mem=1024M`
 argument Linux 7.3.9 recreated the contiguous range. Only the new test
