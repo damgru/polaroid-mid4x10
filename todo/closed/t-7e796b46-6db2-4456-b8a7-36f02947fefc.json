@@ -1,0 +1,19 @@
+{
+  "tadu": 2,
+  "id": "t-7e796b46-6db2-4456-b8a7-36f02947fefc",
+  "title": "Run Android 17 KeyMintTa process for hardware info in OP-TEE ARM32",
+  "state": "done",
+  "category": "general",
+  "type": "task",
+  "priority": "high",
+  "created": "2026-12-20",
+  "started": "2026-12-20",
+  "assignees": [
+    "agent:codex"
+  ],
+  "closed": "2026-12-20",
+  "result": "Run Android 17 KeyMintTa process for hardware info in OP-TEE ARM32",
+  "evidence": [
+    "AOSP 17 KeyMintTa::process executed in OP-TEE 4.9 ARM32. QEMU Bionic client confirmed the exact SOFTWARE diagnostic info response, command filter, size and short buffer. Four tests passed including older wire firmware. No key operations or device HAL."
+  ]
+}

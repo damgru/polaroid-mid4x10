@@ -56,3 +56,14 @@ class TeeSessionTest(unittest.TestCase):
                                 capture_output=True, timeout=70)
         self.assertEqual(result.returncode, 0, result.stderr[-400:])
         self.assertIn(b"kmr-wire request, unavailable response and buffer checks passed", result.stdout)
+
+    @unittest.skipUnless(os.getenv("TEE_INFO_BIOS"), "requires firmware with the KeyMintTa dispatcher")
+    def test_keymint_dispatch(self):
+        import sys
+        script = Path(__file__).with_name("ram") / "qemu_tee.py"
+        result = subprocess.run([sys.executable, "-B", script, os.environ["TEE_AOSP"],
+                                 os.environ["TEE_PRODUCT"], os.environ["TEE_VIRT_KERNEL"],
+                                 os.environ["TEE_INFO_BIOS"], "--info"],
+                                capture_output=True, timeout=70)
+        self.assertEqual(result.returncode, 0, result.stderr[-400:])
+        self.assertIn(b"KeyMintTa SOFTWARE hardware info and command restrictions passed", result.stdout)

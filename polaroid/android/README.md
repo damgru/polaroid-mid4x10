@@ -3720,23 +3720,34 @@ python3 -B polaroid/ram/qemu_tee.py "$AOSP" "$PRODUCT" "$TEE_VIRT_KERNEL" "$TEE_
 python3 -B -m unittest discover -s polaroid -p test_tee_version.py -v
 ```
 
-The optional firmware embeds a 186,620-byte ARM32 ELF in OP-TEE.
+The optional firmware embeds an ARM32 ELF in OP-TEE.
 The test TA uses its own UUID. It copies a three-byte request to
 private memory, decodes DeviceGetHardwareInfo through AOSP kmr-wire
 and encodes an explicit HardwareTypeUnavailable response. The
 kmr-ta split_rsp helper produces one five-byte frame including the
-final-message flag. Only this helper from kmr-ta is exercised.
+final-message flag. Command 0 exercises only this helper from kmr-ta.
 The test does not register a HAL, handle keys or satisfy keystore2.
 
 The Bionic client passed four calls on one shared page using distinct
 input and output offsets. The unknown operation returned bad parameters,
 a four-byte buffer returned short buffer with the required length,
 and five- and sixteen-byte buffers returned the exact same frame.
-Each check compares the entire 64-byte test region including guards.
+Each check compares the entire 128-byte test region including guards.
 An earlier diagnostic firmware returning unframed CBOR failed this check.
 The linker warned about enum widths in the Rust archive's aeabi_div0
 object. The probe's Rust/C interface passes only pointers and a size.
 Review that warning before extending the interface.
+
+With a new build of the optional firmware, add `--info` to the QEMU
+command or set `TEE_INFO_BIOS="$TEE_WIRE_BIOS"` in the test environment.
+Command 1 accepts only the three canonical bytes for DeviceGetHardwareInfo.
+It invokes Android 17 KeyMintTa::process and returns a single frame.
+The client checks all 30 bytes including software level, version zero,
+diagnostic name and author, and required timestamp token. It checks a
+29-byte short buffer, exact and larger buffers, and rejection of the
+GenerateKey opcode. The original `--wire` mode still works with the
+earlier firmware. The diagnostic uses AOSP porting placeholders for
+unavailable providers and cannot process keys.
 
 The physical product has no confirmed secure-world KeyMint implementation.
 In a disposable copy with the board fstab and manifest, init mounted the

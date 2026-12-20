@@ -9,6 +9,7 @@ path = "wire.rs"
 crate-type = ["staticlib"]
 
 [dependencies]
+kmr-common = { path = "aosp/common" }
 kmr-ta = { path = "aosp/ta" }
 kmr-wire = { path = "aosp/wire" }
 
