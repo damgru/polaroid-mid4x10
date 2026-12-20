@@ -1,5 +1,5 @@
 // Only called by the VIDEO action with an in-package VP9 fixture.
-(encoded => {
+((encoded, debug = false) => {
     const v = document.createElement('video');
     const canvas = document.createElement('canvas');
     canvas.width = v.width = 160;
@@ -7,7 +7,13 @@
     const ctx = canvas.getContext('2d', {willReadFrequently: true});
     const colors = [[255,0,0], [0,255,0], [0,0,255], [255,255,0]];
     let state = 0, playing = false, previous = 0;
+    let metadata = false, data = false, kick = false, firstTime = 0;
     window.midVideo = () => state;
+    if (debug) {
+        v.onloadedmetadata = () => { metadata = true; };
+        window.midTrace = () => Number('1' + v.readyState + v.networkState +
+                (+metadata) + (+data) + (+kick) + (+playing) + (v.error ? v.error.code : 0));
+    }
     function fail(reason) {
         if (typeof state === 'number') state = reason;
     }
@@ -28,23 +34,33 @@
     v.preload = 'auto';
     v.onerror = () => fail('media');
     v.onseeking = () => fail('seek');
-    v.onloadeddata = () => {
-        if (state !== 0 || !v.paused || v.currentTime !== 0 ||
+    function first() {
+        if (state !== 0) return;
+        firstTime = v.currentTime;
+        // The first sample spans [0, 0.5) at 2 fps. Never seek or accept a later sample.
+        if (!Number.isFinite(firstTime) || firstTime < 0 || firstTime >= 0.5 ||
+            (!kick && (!v.paused || firstTime !== 0)) ||
             !Number.isFinite(v.duration) || Math.abs(v.duration - 4) > 0.02) return fail('metadata');
         state = 1;
         try {
             if (!check(0)) return fail('first');
+            previous = firstTime;
             state = 2;
-            v.play().catch(() => fail('play'));
+            if (kick) v.playbackRate = 1;
+            else v.play().catch(() => fail('play'));
         } catch (_) { fail('canvas'); }
+    }
+    v.onloadeddata = () => { data = true; first(); };
+    v.onplaying = () => {
+        if (kick && v.readyState >= 2) first();
+        playing = true;
     };
-    v.onplaying = () => { playing = true; };
     v.ontimeupdate = () => {
         if (!playing || (state !== 2 && state !== 3)) return;
         const t = v.currentTime;
         if (!Number.isFinite(t) || t < previous || t > 4.02 || v.seeking) return fail('time');
         previous = t;
-        if (t >= 0.25) state = 3;
+        if (t >= firstTime + 0.25) state = 3;
     };
     v.onended = () => {
         if (state !== 3 || !v.ended || !Number.isFinite(v.currentTime) ||
@@ -58,4 +74,17 @@
     document.body.appendChild(v);
     const bytes = Uint8Array.from(atob(encoded), c => c.charCodeAt(0));
     v.src = URL.createObjectURL(new Blob([bytes], {type:'video/webm'}));
+    if (debug) {
+        v.load();
+        setTimeout(() => {
+            if (state !== 0) return;
+            if (v.readyState >= 2) return first();
+            // Some mobile players defer decoding until play(), despite preload.
+            kick = true;
+            try {
+                v.playbackRate = 0.125;
+                v.play().catch(() => fail('play'));
+            } catch (_) { fail('play'); }
+        }, 15000);
+    }
 })

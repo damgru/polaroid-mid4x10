@@ -25,7 +25,10 @@ import java.nio.charset.StandardCharsets;
 /** Offline WebView test for an isolated ARM Android 17 guest. Never accepts external content. */
 public final class Probe extends Activity {
     private String tag = "MidWebProbe";
-    private boolean video;
+    private boolean video, videoDebug;
+    private static final String DIAG = "MidVideoDiag";
+    private int traces;
+    private String previousTrace;
     private static final String[] STAGES = {
             "VP9_READY", "FRAME_FIRST", "TIME_ADVANCED", "FRAME_LAST", "ENDED"
     };
@@ -58,8 +61,8 @@ public final class Probe extends Activity {
     private boolean drawnAfterVisual;
     private volatile boolean committedAfterVisual;
 
-    private boolean canvasEnabled() {
-        try (InputStream marker = getAssets().open("canvas.marker")) {
+    private boolean enabled(String asset) {
+        try (InputStream marker = getAssets().open(asset)) {
             return marker.read() == '1' && marker.read() == -1;
         } catch (IOException absent) {
             return false;
@@ -78,7 +81,8 @@ public final class Probe extends Activity {
         }
         main.postDelayed(() -> end("FAIL timeout"), 600000);
         try {
-            canvasDiagnostic = canvasEnabled();
+            canvasDiagnostic = enabled("canvas.marker");
+            videoDebug = video && enabled("video.marker");
             web = !canvasDiagnostic ? new WebView(this) : new WebView(this) {
                 @Override protected void onDraw(Canvas canvas) {
                     super.onDraw(canvas);
@@ -104,7 +108,9 @@ public final class Probe extends Activity {
                 }
 
                 @Override public void onPageFinished(WebView view, String url) {
-                    if (done || loaded || !url.startsWith("data:")) return;
+                    if (done || loaded) return;
+                    if (videoDebug) Log.i(DIAG, url.startsWith("data:") ? "PAGE" : "OTHER_PAGE");
+                    if (!url.startsWith("data:")) return;
                     loaded = true;
                     if (video) {
                         startVideo();
@@ -137,6 +143,7 @@ public final class Probe extends Activity {
             });
             setContentView(web);
             String page = video ? "<!doctype html><body></body>" : HTML;
+            if (videoDebug) Log.i(DIAG, "LOAD");
             web.loadData(Base64.encodeToString(page.getBytes(StandardCharsets.UTF_8),
                     Base64.NO_WRAP), "text/html", "base64");
         } catch (RuntimeException | LinkageError error) {
@@ -149,7 +156,12 @@ public final class Probe extends Activity {
                 InputStream stream = getAssets().open("fixture.webm")) {
             String program = new String(js.readAllBytes(), StandardCharsets.UTF_8);
             String data = Base64.encodeToString(stream.readAllBytes(), Base64.NO_WRAP);
-            web.evaluateJavascript(program + "('" + data + "')", ignored -> pollVideo());
+            if (videoDebug) Log.i(DIAG, "EVALUATE");
+            web.evaluateJavascript(program + "('" + data + "'," + videoDebug + ")", ignored -> {
+                if (done) return;
+                if (videoDebug) Log.i(DIAG, "EVALUATED");
+                pollVideo();
+            });
         } catch (IOException | RuntimeException error) {
             end("FAIL fixture");
         }
@@ -158,8 +170,28 @@ public final class Probe extends Activity {
     private void pollVideo() {
         if (done) return;
         try {
-            web.evaluateJavascript("window.midVideo()", result -> {
+            String query = videoDebug ? "[window.midVideo(),window.midTrace()]" : "window.midVideo()";
+            web.evaluateJavascript(query, result -> {
                 if (done) return;
+                if (videoDebug) {
+                    // Only numeric state fields. Never log page content, errors or URLs.
+                    int split = result == null ? -1 : result.indexOf(',');
+                    if (split < 2 || !result.startsWith("[")
+                            || !result.substring(split).matches(",[1-7][0-4][0-3][01]{4}[0-4]\\]")) {
+                        end("FAIL diagnostics");
+                        return;
+                    }
+                    String trace = result.substring(split + 1, result.length() - 1);
+                    if (traces < 12 && !trace.equals(previousTrace)) {
+                        Log.i(DIAG, "ready=" + trace.charAt(1) + " network=" + trace.charAt(2)
+                                + " metadata=" + trace.charAt(3) + " data=" + trace.charAt(4)
+                                + " kick=" + trace.charAt(5) + " playing=" + trace.charAt(6)
+                                + " error=" + trace.charAt(7));
+                        traces++;
+                        previousTrace = trace;
+                    }
+                    result = result.substring(1, split);
+                }
                 if (result != null && result.matches("\"(media|seek|metadata|first|play|canvas|time|end|last|unsupported)\"")) {
                     end("FAIL " + result.substring(1, result.length() - 1));
                     return;

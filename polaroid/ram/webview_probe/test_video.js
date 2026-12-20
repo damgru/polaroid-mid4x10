@@ -3,7 +3,8 @@ const assert = require('node:assert/strict');
 const script = require('node:fs').readFileSync(__dirname + '/video.js', 'utf8');
 const colors = [[255, 0, 0], [0, 255, 0], [0, 0, 255], [255, 255, 0]];
 
-function run(mode) {
+function run(mode, debug = false) {
+    let timer, loads = 0, plays = 0;
     const window = {};
     let tileShift = 0;
     const context = {
@@ -22,9 +23,12 @@ function run(mode) {
     };
     const video = {
         videoWidth: 160, videoHeight: 96, readyState: 2, paused: true, ended: false,
+        networkState: 2,
+        load() { loads++; },
         currentTime: 0, duration: mode === 'duration' ? Infinity : 4,
         canPlayType: type => type.includes('vp9') && mode !== 'unsupported' ? 'probably' : '',
         play() {
+            plays++;
             this.paused = false;
             return {catch: handler => { if (mode === 'blocked') handler(); }};
         },
@@ -37,11 +41,38 @@ function run(mode) {
         assert.equal(blob.type, 'video/webm');
         return 'blob:test';
     }};
-    const init = new Function('document', 'window', 'URL', script + "('AA==')");
-    init(document, window, URL);
+    const init = new Function('document', 'window', 'URL', 'setTimeout',
+                              script + "('AA=='," + debug + ")");
+    init(document, window, URL, (cb, ms) => {
+        assert.equal(ms, 15000);
+        timer = cb;
+    });
     if (mode === 'unsupported') return window.midVideo();
     assert.equal(video.src, 'blob:test');
-    video.onloadeddata();
+    assert.equal(loads, debug ? 1 : 0);
+    if (debug) {
+        video.onloadedmetadata();
+        assert.equal(window.midTrace(), 12210000);
+    }
+    if (mode.startsWith('kick')) {
+        video.readyState = 1;
+        timer();
+        assert.equal(plays, 1);
+        assert.equal(video.playbackRate, 0.125);
+        assert.equal(window.midTrace(), 11210100);
+        video.currentTime = mode === 'kickLate' ? 0.5 : 0.1;
+        video.readyState = 2;
+        if (mode === 'kickWrong') tileShift = 1;
+        if (mode === 'kickNoData') video.onplaying();
+        else video.onloadeddata();
+        if (mode === 'kick' || mode === 'kickNoData') assert.equal(video.playbackRate, 1);
+    } else if (mode === 'ready') {
+        timer();
+    } else {
+        video.onloadeddata();
+        if (debug) timer();
+    }
+    assert(plays <= 1);
     if (mode === 'ok') assert.equal(window.midVideo(), 2);
     if (mode !== 'noPlaying') video.onplaying();
     if (mode === 'seek') video.onseeking();
@@ -67,4 +98,10 @@ for (const [mode, verdict] of Object.entries({
     unsupported: 'unsupported', duration: 'metadata', blocked: 'play',
     noTime: 'end', noPlaying: 'end', seek: 'seek', error: 'media', rewind: 'time',
     stale: 'last', early: 'end', noEnd: 3,
-})) assert.equal(run(mode), verdict, mode);
+})) {
+    assert.equal(run(mode), verdict, mode);
+    assert.equal(run(mode, true), verdict, mode);
+}
+for (const [mode, verdict] of Object.entries({
+    kick: 5, kickLate: 'metadata', kickWrong: 'first', kickNoData: 5, ready: 5,
+})) assert.equal(run(mode, true), verdict, mode);

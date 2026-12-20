@@ -4012,6 +4012,18 @@ report a single time update near the end. Passing does not establish
 delivery of all intermediate frames, visible scanout, audio sync, codec
 selection, streaming support or app compatibility.
 
+The first video run started the WebView provider but timed out after
+600 seconds without a first-frame marker. HWUI also logged buffer timeouts.
+The log does not identify a decoder failure. For a separate diagnostic
+build use `--video-debug` in place of `--video`. It keeps the same action
+and verifier. MidVideoDiag reports loading, script evaluation and up to
+12 changes in numeric player state without recording URLs or page content.
+The diagnostic explicitly calls load(). If preload has stalled after
+15 seconds, it requests playback at one eighth speed. It requires the
+initial color check within the first 0.5-second frame, then restores
+normal speed. Seeking, a later first sample or a color mismatch fails.
+This variant cannot establish that the normal preload path works.
+
 ```sh
 python3 -B polaroid/check_webview_probe.py "$OLDER_LOGCAT" "$LATEST_LOGCAT"
 JAVA_HOME="$AOSP/prebuilts/jdk/jdk21/linux-x86" python3 -B polaroid/android/build_webview_probe.py --host-only
