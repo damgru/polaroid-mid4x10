@@ -175,4 +175,5 @@ show:
                 self.assertEqual(set(modules.split()), base | names | services if installed else base)
                 graphics = {"ro.hardware.egl=mid4x10", "ro.hardware.gralloc=minigbm",
                             "ro.opengles.version=131072"}
-                self.assertEqual(set(props.split()), graphics if installed else set())
+                common = {"media.c2.hal.selection=aidl"}
+                self.assertEqual(set(props.split()), common | graphics if installed else common)
