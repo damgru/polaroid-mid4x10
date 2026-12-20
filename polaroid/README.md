@@ -445,6 +445,21 @@ message was present after the readiness wait, but logd-reinit returned
 was confirmed in that run. This control does not validate Rockchip DRM,
 the panel, or secure storage on the tablet.
 
+For a stricter composition check, append `--vkms-seconds 300` to
+the VKMS command. This requests 60 five-second observation intervals.
+The probe accepts multiples of five from 5 through 600 and requires at
+least two different checksums of nonuniform 1024×600 frames. It ignores
+uniform frames and de-duplicates overlapping kernel ring snapshots.
+The kernel reports a 32-bit checksum as eight hexadecimal digits.
+The raw ring can contain trailing bytes after the record.
+
+In an extended trial, sample 31 showed a uniform frame. Sample 32
+included a nonuniform frame by about 179 seconds of kernel uptime.
+Sample 40 contained 13 distinct nonuniform checksums. A separate 300-second
+run passed the strict check with 12 distinct nonuniform checksums. The animation
+can produce these samples before the desktop is ready. This is separate
+from the full Launcher3 window check in the general ARM VM.
+
 The private loader's bootrk path and the Rockchip reference at 1ab854d
 (common/cmd_bootrk.c, common/image-fdt.c and lib/lmb.c) support a
 conditional estimate. Assume the loader's 128 MiB sizing cap is reached,

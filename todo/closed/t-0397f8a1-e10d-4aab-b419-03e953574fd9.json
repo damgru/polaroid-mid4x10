@@ -1,0 +1,19 @@
+{
+  "tadu": 2,
+  "id": "t-0397f8a1-e10d-4aab-b419-03e953574fd9",
+  "title": "Verify distinct composed frames with the emulated tablet kernel in an extended VKMS run",
+  "state": "done",
+  "category": "general",
+  "type": "task",
+  "priority": "high",
+  "created": "2026-12-20",
+  "started": "2026-12-20",
+  "assignees": [
+    "agent:codex"
+  ],
+  "closed": "2026-12-20",
+  "result": "Verify distinct composed frames with the emulated tablet kernel in an extended VKMS run",
+  "evidence": [
+    "Deduplication found 13 nonuniform VKMS frame checksums in long snapshot 40. Another 300 s boot passed strict mode with 12 nonuniform checksums, graphics HAL lookups, zygote and SurfaceFlinger starts. No desktop claim."
+  ]
+}

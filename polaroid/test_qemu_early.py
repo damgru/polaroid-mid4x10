@@ -7,7 +7,8 @@ from pathlib import Path
 import unittest
 
 from qemu_early import (FIRST_STAGE, INIT_PC, android_entry, check_first_stage, check_gic, check_sd,
-                        check_pid1, check_tick, early, page_set, regions, service_state, check_vm_display)
+                        check_pid1, check_tick, early, page_set, regions, service_state, check_vm_display,
+                        varied_frames)
 
 
 class InitTest(unittest.TestCase):
@@ -52,6 +53,19 @@ class InitTest(unittest.TestCase):
             check_vm_display(log + b"init: Service 'vendor.graphics.allocator' exited")
         with self.assertRaisesRegex(ValueError, "VKMS needs"):
             early(Path("unused"), qemu_vkms=Path("vkms.ko"))
+
+    def test_vkms_snapshot_deduplication(self):
+        frame = b"MID4X10 VKMS 1024x600 planes=1 varied=1 crc=7bc5c15d"
+        second = frame.replace(b"7bc5c15d", b"0123abcd")
+        self.assertEqual(varied_frames(frame + b"5d" + frame + second), {b"7bc5c15d", b"0123abcd"})
+        for invalid in (frame[:-1], frame.replace(b"planes=1", b"planes=0"),
+                        frame.replace(b"varied=1", b"varied=0"), frame.replace(b"600", b"640")):
+            self.assertFalse(varied_frames(invalid))
+        for seconds in (-5, 0, 7, 605):
+            with self.assertRaisesRegex(ValueError, "VKMS timing"):
+                early(Path("unused"), qemu_vkms=Path("vkms.ko"), vkms_seconds=seconds)
+        with self.assertRaisesRegex(ValueError, "VKMS timing"):
+            early(Path("unused"), vkms_seconds=240)
 
     def test_android_thumb_entry(self):
         data = bytearray(52)
