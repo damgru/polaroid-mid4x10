@@ -1,0 +1,10 @@
+{
+  "tadu": 2,
+  "id": "t-94351789-5415-4215-9606-ef0bbd572344",
+  "title": "Identify the actual GPU and DDR supply before wiring vdd_logic because AXP192 LDO4 reports 1.8 V disabled",
+  "state": "pending",
+  "category": "general",
+  "type": "task",
+  "priority": "high",
+  "created": "2026-12-20"
+}

@@ -2935,6 +2935,31 @@ board action, one bind action and one dummy host enumeration. It
 rejects failed board commands even after enumeration. Init may omit
 fast successful command lines. The two manager reports remain required.
 
+### Remaining ARM32 BPF compatibility issues
+
+The [kernel wakelock test](../kernel/README.md#wakelock-accounting-on-armv7)
+covers only the wakeup-source objects. A successful bpfloader exit can
+coexist with the following separate failures in the 7.3.9 guest.
+
+* The timeInState and dmabufIter objects require kernel BTF for field
+  offsets. Neither tested kernel provides it. Before enabling accounting,
+  check the tracepoint layout and field widths. The timeInState declaration
+  uses an eight-byte prev_state where ARM32 has a four-byte long. Its
+  next_pid lands at offset 56 instead of 52. The DMA-BUF iterator also
+  assumes eight-byte pointers and size_t. Offset relocations alone cannot
+  fix read widths.
+* The fuseMedia loader requests /sys/fs/fuse/bpf_prog_type_fuse. This
+  mainline kernel lacks that Android extension. In the previous guest,
+  vold and FuseDaemon both observed the missing feature and vold set
+  ro.fuse.bpf.is_running to false. Standard FUSE remains available.
+* Four UprobeStats objects read beyond the ARM32 pt_regs size of 72
+  bytes. Enabling UPROBE_EVENTS in a separate build compiled the kernel
+  attachment path but cannot repair the BPF register layout. Three
+  event records also differ between producer and ARM32 consumer.
+  BitmapEvent uses 168 versus 160 bytes, BinderTransaction 152 versus
+  140 and AccessibilityEvent 288 versus 276. Validate both ends before
+  using the telemetry.
+
 ### Verify the UDC path in a built tablet image
 
 From the repository root run these read-only checks with the SD kernel

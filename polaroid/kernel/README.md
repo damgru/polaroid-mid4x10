@@ -561,6 +561,13 @@ removes the inherited 480 MHz entry and avoids the RK3128 undervoltage
 assumptions. The GPU stays disabled until the rail, resets and clock
 handoff are verified. No regulator is assigned by guesswork.
 
+Two passive factory readings identified the regulator named vdd_logic
+under AXP192 at I2C0 address 0x34. It reported disabled and 1.8 V,
+with advertised limits of 1.8 to 3.3 V. The vendor LDO4 node uses
+that name. Its range excludes the 1.2 V requested by all three GPU
+operating points. The name alone cannot identify the physical supply.
+Do not connect this regulator to the GPU based on that name.
+
 Use the patched source export from the display build above. The default
 SD build continues to accept a clean Linux tree. Set GPU_BUILD to a fresh
 directory outside the source trees. Set STOCK_DTB to the private stock
@@ -897,6 +904,59 @@ The test module selects two disjoint groups in Linux lib/test_bpf.c by
 name. All eight upstream non-fetching word and doubleword addition cases
 passed with JIT in the ARMv7 VM. The module stays outside the product.
 
+### Wakelock accounting on ARMv7
+
+For Android 17 apply the additional patch after the counter patch
+on the private export. Use the existing SLUB patch below as well.
+Only the ARM JIT file changes in the wakelock patch. The SHA below
+identifies the exact input after the original ADD change.
+
+```sh
+echo "4b347cda373b8c55658efda6322287f01a098d042759610ab344122f17e44c37  $MMU_SRC/arch/arm/net/bpf_jit_32.c" | sha256sum -c - &&
+    git -C "$MMU_SRC" apply --unidiff-zero --check "$PWD/polaroid/kernel/mid4x10-bpf-wakelock.patch" &&
+    git -C "$MMU_SRC" apply --unidiff-zero "$PWD/polaroid/kernel/mid4x10-bpf-wakelock.patch"
+```
+
+After building the kernel, create a test module outside the product
+and exercise it only on a disposable QEMU guest. Use a new directory
+for ATOMIC_TEST. The original eight-case command remains available.
+
+```sh
+python3 -B polaroid/kernel/build-wakelock-test.py "$ANDROID_SD_BUILD" "$ATOMIC_TEST"
+python3 -B polaroid/ram/bionic_smoke.py "$AOSP" "$ANDROID_SD_BUILD/arch/arm/boot/zImage" \
+    --product "$PROD" --first-stage --network --wakelock-test "$ATOMIC_TEST/counter_test.ko"
+python3 -B polaroid/check_wakelock.py "$PRIVATE_DEBUGGABLE_BOOT_LOGCAT"
+```
+
+The ARM32 JIT now handles 64-bit fetch-add, exchange and compare-exchange
+using Linux atomic64 operations. Compare-exchange returns the prior value
+in BPF R0. Fetch-add and exchange return it in the source register.
+Other unsupported operations still fail. JIT_ALWAYS_ON remains enabled.
+
+An ADD-only guest passed eight cases and rejected all 19 new cases.
+Both a relinked VM kernel and a separate clean build of the board kernel
+passed all 27 upstream tests in QEMU, including register pairs and operand
+magnitudes. Bionic, BPF maps, dual-stack TCP and isolated DHCP also passed.
+The module selects upstream tests by name and checks that every selected
+test ran with the JIT. Never install this module on the tablet.
+
+The Android guest previously logged error 524 for both wakelock objects.
+With the updated VM kernel, logcat confirmed both power tracepoints attached
+and pinned, then KernelWakelockDuration initialized in the suspend service.
+Two separate starts passed this test. The four-host-CPU run later
+reported RCU stalls. The single-host-CPU run also passed the USB
+enumeration check. Both used four emulated CPUs and a synthetic GPT
+with an empty boot slot. These short probes do not establish boot
+completion, duration accuracy or real sleep.
+
+A diagnostic board build enabled DWARF5 and DEBUG_INFO_BTF with
+pahole 1.31. The compressed kernel grew from 7,807,832 to 9,301,816
+bytes. Its diskless ARM test still passed 27 cases. The build issued
+13 resolve_btfids warnings, including missing functions for kernel
+BPF objects. Keep this configuration experimental. Recheck the
+combined kernel, ramdisk and resources against the boot slot before
+any boot-image test.
+
 ### Factory CPU clock coverage
 
 On the running stock tablet, take only the CPU0 policy counters using
@@ -914,7 +974,9 @@ The check compares 216, 408, 600, 696, 816, 1008 and 1200 MHz with
 the private DTB and recomputes Linux PLL rates from the 24 MHz input
 and integer dividers. This confirms table coverage only. Neither
 CPU frequency scaling nor safe voltage transitions are established
-for Linux 7.3.9 on this board. Keep the regulator and thermal limits
+for Linux 7.3.9 on this board. Factory sysfs reported enabled vdd_arm
+at 1.3 V between two 816 MHz readings. This matches the nominal entry
+but does not measure the physical rail. Keep the regulator and thermal limits
 under review before enabling DVFS. The Android BPF timeInState object
 is a separate per-UID accounting mechanism.
 

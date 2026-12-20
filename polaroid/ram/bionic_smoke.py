@@ -71,7 +71,9 @@ def main():
     parser.add_argument("--vq0", type=Path, help="private stock firmware directory for VHCI")
     parser.add_argument("--rom", type=int, choices=(0, 1), help="simulated VQ0 ROM revision")
     parser.add_argument("--bluetooth", action="store_true", help="Android H4 and Linux VHCI in QEMU")
-    parser.add_argument("--counter-test", type=Path, help="QEMU-only Linux counter_test.ko with --network")
+    counters = parser.add_mutually_exclusive_group()
+    counters.add_argument("--wakelock-test", type=Path, help="QEMU-only extended atomic tests with --network")
+    counters.add_argument("--counter-test", type=Path, help="QEMU-only Linux counter_test.ko with --network")
     parser.add_argument("--wifi-hwsim", type=Path, help="load two simulated radios from a VM kernel build")
     parser.add_argument("--network-rcu", action="store_true", help="also test Android NetworkStats synchronization")
     parser.add_argument("--network", action="store_true", help="Android network ABI and isolated QEMU DHCP")
@@ -115,8 +117,9 @@ def main():
         parser.error("--wifi-hwsim requires --network without board radio probes")
     if args.network_rcu and not args.network:
         parser.error("--network-rcu requires --network")
-    if args.counter_test and not args.network:
-        parser.error("--counter-test requires --network")
+    counter_module = args.wakelock_test or args.counter_test
+    if counter_module and not args.network:
+        parser.error("--counter-test and --wakelock-test require --network")
     if args.network and not (args.product and args.first_stage):
         parser.error("--network requires --product and --first-stage")
     if args.avc and not args.gralloc:
@@ -301,7 +304,7 @@ def main():
         if args.network:
             if args.wifi_hwsim:
                 sources.append("-DWIFI_HWSIM")
-            if args.counter_test:
+            if counter_module:
                 sources.append("-DCOUNTER_TEST")
             bpf = args.aosp / "packages/modules/Connectivity/bpf/syscall_wrappers/include"
             if args.network_rcu:
@@ -331,8 +334,8 @@ def main():
                                     gralloc=args.gralloc))
         for name in ("bin/probe", "bin/linker", "lib/libc.so", "lib/libdl.so"):
             extra.append(("system/" + name, 0o100755, (tmp / Path(name).name).read_bytes()))
-        if args.counter_test:
-            extra.append(("counter_test.ko", 0o100400, args.counter_test.read_bytes()))
+        if counter_module:
+            extra.append(("counter_test.ko", 0o100400, counter_module.read_bytes()))
         if args.apex:
             extra.extend(fixtures)
         if args.usb:
@@ -424,7 +427,10 @@ def main():
             markers.append(f"VQ0 ROM {args.rom} firmware stream matched ({count} fragments)".encode())
         if args.bluetooth:
             markers.append(b"Android HCI user channel H4 reset and ACL verified twice")
-        if args.counter_test:
+        if args.wakelock_test:
+            markers.extend([b"Summary: 27 PASSED, 0 FAILED, [27/27 JIT'ed]",
+                            b"MID4X10 atomic suite 27 verified"])
+        elif counter_module:
             markers.append(b"Summary: 8 PASSED, 0 FAILED, [8/8 JIT'ed]")
         if args.wifi_hwsim:
             markers.append(b"Android ARM wlan0 and wlan1 active on distinct simulated PHYs")

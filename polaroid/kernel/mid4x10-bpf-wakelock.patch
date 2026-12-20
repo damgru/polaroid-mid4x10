@@ -1,0 +1,62 @@
+--- a/arch/arm/net/bpf_jit_32.c
++++ b/arch/arm/net/bpf_jit_32.c
+@@ -1593,0 +1594,15 @@
++static u64 jit_fetch_add64(u64 value, atomic64_t *counter)
++{
++	return atomic64_fetch_add(value, counter);
++}
++
++static u64 jit_xchg64(u64 value, atomic64_t *counter)
++{
++	return atomic64_xchg(counter, value);
++}
++
++static u64 jit_cmpxchg64(u64 expected, u64 value, atomic64_t *counter)
++{
++	return atomic64_cmpxchg(counter, expected, value);
++}
++
+@@ -1914,2 +1929,7 @@
+-		if (imm != BPF_ADD || !IS_ENABLED(CONFIG_AEABI) ||
+-		    IS_ENABLED(CONFIG_CPU_BIG_ENDIAN) || !IS_ENABLED(CONFIG_CPU_V7))
++		if (!IS_ENABLED(CONFIG_AEABI) || IS_ENABLED(CONFIG_CPU_BIG_ENDIAN) ||
++		    !IS_ENABLED(CONFIG_CPU_V7))
++			goto notyet;
++		if (imm != BPF_ADD &&
++		    (BPF_SIZE(code) != BPF_DW ||
++		     (imm != (BPF_ADD | BPF_FETCH) && imm != BPF_XCHG &&
++		      imm != BPF_CMPXCHG)))
+@@ -1927,4 +1947,18 @@
+-			emit(ARM_MOV_R(ARM_R0, rs[1]), ctx);
+-			emit(ARM_MOV_R(ARM_R1, rs[0]), ctx);
+-			emit(ARM_MOV_R(ARM_R2, tmp[0]), ctx);
+-			emit_mov_i(ARM_IP, (u32)jit_add64, ctx);
++			if (imm == BPF_CMPXCHG) {
++				/* BPF R0 already holds expected in r0:r1. Pass
++				 * value in r2:r3 and the pointer on the stack.
++				 * r8 pads the argument to keep 8-byte alignment.
++				 */
++				arm_bpf_put_reg64(bpf2a32[BPF_REG_1], rs, ctx);
++				emit(ARM_PUSH(BIT(ARM_R7) | BIT(ARM_R8)), ctx);
++				emit_mov_i(ARM_IP, (u32)jit_cmpxchg64, ctx);
++			} else {
++				arm_bpf_put_reg64(bpf2a32[BPF_REG_0], rs, ctx);
++				emit(ARM_MOV_R(ARM_R2, tmp[0]), ctx);
++				if (imm == BPF_XCHG)
++					emit_mov_i(ARM_IP, (u32)jit_xchg64, ctx);
++				else if (imm & BPF_FETCH)
++					emit_mov_i(ARM_IP, (u32)jit_fetch_add64, ctx);
++				else
++					emit_mov_i(ARM_IP, (u32)jit_add64, ctx);
++			}
+@@ -1937,0 +1972,5 @@
++		if (imm == BPF_CMPXCHG)
++			emit(ARM_POP(BIT(ARM_R7) | BIT(ARM_R8)), ctx);
++		/* Retain the old value across restoration of r0 through r3. */
++		if (imm & BPF_FETCH)
++			arm_bpf_put_reg64(tmp2, bpf2a32[BPF_REG_0], ctx);
+@@ -1938,0 +1978,4 @@
++		if (imm & BPF_FETCH) {
++			rd = imm == BPF_CMPXCHG ? bpf2a32[BPF_REG_0] : src;
++			arm_bpf_put_reg64(rd, tmp2, ctx);
++		}
