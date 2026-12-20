@@ -99,8 +99,28 @@ def audio_package(fs, candidate):
     return data
 
 
+# Free-space targets from AOSP tablet-7in-hdpi-1024-dalvik-heap.mk.
+# Keep the Go heap limits and initial size identical in both runs.
+HEAP_TARGETS = {
+    b"dalvik.vm.heapminfree": b"512k",
+    b"dalvik.vm.heapmaxfree": b"8m",
+    b"dalvik.vm.heaptargetutilization": b"0.75",
+}
+
+
+def compact_heap(props):
+    lines = [line.strip() for line in props.splitlines() if not line.lstrip().startswith(b"#")]
+    for key, value in ((b"dalvik.vm.heapgrowthlimit", b"128m"), (b"dalvik.vm.heapsize", b"256m")):
+        require([line for line in lines if line.partition(b"=")[0].strip() == key] == [key + b"=" + value],
+                "unexpected Go heap limits")
+    require(not any(line.partition(b"=")[0].strip() in HEAP_TARGETS for line in lines),
+            "existing heap target")
+    return props + b"\n" + b"".join(k + b"=" + v + b"\n" for k, v in HEAP_TARGETS.items())
+
+
 def stage(tmp, aosp, product, client, graphics=None, *, vm_runtime=False, odsign=False, vm_launcher=False,
-          preopt=False, vm_audio=None):
+          preopt=False, vm_audio=None, vm_compact_heap=False):
+    require(not vm_compact_heap or vm_runtime, "compact heap requires VM runtime")
     image = product / "system.img"
     disk = tmp / "expanded.raw"
     prepare(image, disk)
@@ -156,6 +176,8 @@ def stage(tmp, aosp, product, client, graphics=None, *, vm_runtime=False, odsign
         props = source.read("cat", "/system/build.prop")
         require(props and b"ro.hw_timeout_multiplier=" not in props and
                 b"service.sf.prime_shader_cache=" not in props, "unexpected system properties")
+        if vm_compact_heap:
+            props = compact_heap(props)
         add("build.prop", props + b"\nro.hw_timeout_multiplier=50\nservice.sf.prime_shader_cache=0\n",
             "system_file", "600", replace=True, system=True)
         board = Path(__file__).parent / "android/mid4x10"
@@ -222,9 +244,9 @@ def frames(log):
 
 def run(tmp, aosp, product, client, kernel, bios, timeout=120, graphics=None, framework=False, dual=False,
         boot_hmac=False, vm_runtime=False, odsign=False, ams_ready=False, first_user=False, boot_completed=False,
-        vm_launcher=False, preopt=False, desktop=False, vm_audio=None):
+        vm_launcher=False, preopt=False, desktop=False, vm_audio=None, vm_compact_heap=False):
     disk = stage(tmp, aosp, product, client, graphics, vm_runtime=vm_runtime, odsign=odsign,
-                 vm_launcher=vm_launcher, preopt=preopt, vm_audio=vm_audio)
+                 vm_launcher=vm_launcher, preopt=preopt, vm_audio=vm_audio, vm_compact_heap=vm_compact_heap)
     card, uid = sd_card.make_card(tmp, disk, metadata=True, data_size=4096 * sd_card.MIB)
     ram = tmp / "ram.gz"
     ram.write_bytes(system_disk.first_stage((product / "ramdisk/init").read_bytes(), sd=True, metadata=True))
@@ -477,7 +499,11 @@ def main():
     parser.add_argument("--boot-hmac", action="store_true", help="verify boot-level and odsign HMAC on fresh data")
     parser.add_argument("--odsign", action="store_true", help="verify fresh odsign certificate and success properties")
     parser.add_argument("--vm-runtime", action="store_true", help="apply the QEMU timing and storage profile")
+    parser.add_argument("--vm-compact-heap", action="store_true",
+                        help="test 1 GiB ART free-space targets in the temporary VM system")
     args = parser.parse_args()
+    if args.vm_compact_heap and not args.vm_runtime:
+        parser.error("--vm-compact-heap requires --vm-runtime")
     if args.vm_launcher and not args.vm_graphics:
         parser.error("--vm-launcher requires --vm-graphics")
     if args.vm_runtime and not args.vm_graphics:
@@ -508,7 +534,8 @@ def main():
                              graphics=args.vm_graphics, framework=args.framework, dual=args.dual,
                              boot_hmac=args.boot_hmac, vm_runtime=args.vm_runtime, odsign=args.odsign,
                              ams_ready=args.ams_ready, first_user=args.first_user, boot_completed=args.boot_completed,
-                             vm_launcher=args.vm_launcher, preopt=args.preopt, desktop=args.desktop, vm_audio=args.vm_audio)
+                             vm_launcher=args.vm_launcher, preopt=args.preopt, desktop=args.desktop, vm_audio=args.vm_audio,
+                             vm_compact_heap=args.vm_compact_heap)
         verify(normal, secure)
         if args.odsign:
             verify_odsign(normal, secure)

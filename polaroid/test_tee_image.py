@@ -7,12 +7,23 @@ import tempfile
 import unittest
 from unittest.mock import patch
 
-from tee_image import (AUDIO_HASHES, AUDIO_PATH, audio_package, verify_audio,
+from tee_image import (AUDIO_HASHES, AUDIO_PATH, audio_package, compact_heap, verify_audio,
                        LAUNCHER, frames, framework_start, launcher_files, verify,
                        verify_boot_completed, verify_desktop, verify_first_user, verify_hmac, verify_odsign)
 
 
 class ProductTest(unittest.TestCase):
+    def test_compact_heap_preserves_go_limits(self):
+        base = b"dalvik.vm.heapgrowthlimit=128m\ndalvik.vm.heapsize=256m\n"
+        result = compact_heap(base)
+        self.assertEqual(result.splitlines(), base.splitlines() + [
+            b"", b"dalvik.vm.heapminfree=512k", b"dalvik.vm.heapmaxfree=8m",
+            b"dalvik.vm.heaptargetutilization=0.75"])
+        for bad in (base.replace(b"128m", b"96m"), base.replace(b"256m", b"384m"),
+                    base + base, b"", result, base + b" dalvik.vm.heapminfree =4m"):
+            with self.subTest(bad=bad), self.assertRaises(ValueError):
+                compact_heap(bad)
+
     def test_audio_package_requires_both_pins(self):
         class Image:
             def contents(self, path, *, limit):

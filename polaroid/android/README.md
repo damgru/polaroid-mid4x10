@@ -5321,3 +5321,41 @@ Only the service executable changed among 69 files. The temporary ext4 copy
 preserved root ownership, mode 0644 and the vendor APEX SELinux context.
 The previous desktop result predates this replacement. No tablet partitions
 are involved.
+
+### ART free-space experiment on the 1 GiB guest
+
+Add `--vm-compact-heap` to the `tee_image.py --vm-runtime` desktop
+experiment to apply three ART properties to the private VM copy only.
+The targets follow AOSP's `frameworks/native/build/tablet-7in-hdpi-1024-dalvik-heap.mk`.
+The original image must retain Go's 128 MiB growth limit and 256 MiB
+large heap limit. The experiment leaves both limits and the initial heap
+size unchanged. Existing free-space targets on the source system partition
+cause staging to stop. Verify the effective values with guest `getprop`.
+
+| Property | ART source default | Trial |
+| --- | ---: | ---: |
+| dalvik.vm.heapminfree | 8 MiB | 512 KiB |
+| dalvik.vm.heapmaxfree | 32 MiB | 8 MiB |
+| dalvik.vm.heaptargetutilization | 0.60 | 0.75 |
+
+The defaults come from `art/runtime/gc/heap.h`. These are inputs to GC
+policy, not guaranteed savings. Smaller free-space targets can increase
+collection frequency. Compare with the same audio APEX, 512 MiB zRAM,
+two guest CPUs and fresh data. Record process restarts and
+`lowmemorykiller` events as well as PSS. From the disposable guest shell
+around 595 seconds uptime, collect sequential samples with
+
+```sh
+for process in com.android.systemui system_server com.android.launcher3
+do
+    dumpsys -t 45 meminfo -s "$process"
+done
+```
+
+With the routed audio APEX and unmodified heap settings, SystemUI measured
+145361 KiB PSS at 596398 ms, system_server 157047 KiB at 605094 ms,
+and Launcher3 90092 KiB at 609042 ms. The samples were taken before user
+0 finished BOOT_COMPLETED. There were eight logged lowmemorykiller kills
+before 595 seconds. LatinIME also restarted. The Android exit record showed
+signal 9 with unknown subreason and no matching lowmemorykiller record.
+Do not attribute its exit to memory pressure based on this run.
