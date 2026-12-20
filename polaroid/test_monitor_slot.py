@@ -8,7 +8,7 @@ import unittest
 
 from unittest.mock import patch
 
-from monitor_slot import (check_animation, health_modules, prepare, radio_modules, slot_observed, verify_h5,
+from monitor_slot import (check_animation, check_dual_monitor, health_modules, prepare, radio_modules, slot_observed, verify_h5,
                           verify_slot_boot)
 from qemu_early import check_sd_medium, check_vm_display, check_vm_rng, early, guest_modules, virt_psci_tree
 from qemu_handoff import check_rng_transfer
@@ -270,13 +270,53 @@ class SlotTest(unittest.TestCase):
             self.assertFalse(slot_observed(bad, h5_client=True, framework=True))
         self.assertTrue(slot_observed(surface + b"Kernel panic", h5_client=True, framework=True))
 
+    def test_monitor_cpu_mismatch(self):
+        from ram.rockchip_boot import command
+        with tempfile.TemporaryDirectory() as tmp:
+            work = Path(tmp)
+            plat = work / "src/core/arch/arm/plat-mid4x10"
+            plat.mkdir(parents=True)
+            (plat / "platform_config.h").write_text("#define GICD_BASE 0x08000000\n#define GICC_BASE 0x08010000\n")
+            (work / "out").mkdir()
+            config = work / "out/conf.mk"
+            base = ("CFG_TZDRAM_START=0x68400000\nCFG_TZDRAM_SIZE=0xe00000\n"
+                    "CFG_SHMEM_START=0x69200000\nCFG_SHMEM_SIZE=0x200000\nCFG_PL011=y\n")
+            for n, psci, dual in ((1, "n", True), (2, "y", False), (2, "n", True)):
+                config.write_text(base + f"CFG_TEE_CORE_NB_CORE={n}\nCFG_PSCI_ARM32={psci}\n"
+                                  "CFG_BOOT_SECONDARY_REQUEST=y\n")
+                with self.assertRaisesRegex(ValueError, "two-core"):
+                    command(work, work, None, None, "", card=work / "sd.raw", product_boot=True,
+                            relocated_tree=b"tree", dual=dual)
+
+    def test_dual_monitor(self):
+        normal = (b"psci: SMC Calling Convention v1.0\nsmp: Bringing up secondary CPUs ...\n"
+                  b"smp: Brought up 1 node, 2 CPUs\noptee: initialized driver\n")
+        secure = (b"Primary CPU switching to normal world boot\nSecondary CPU 1 initializing\n"
+                  b"Secondary CPU 1 switching to normal world boot\n")
+        check_dual_monitor(normal, secure)
+        for log in (normal * 2, normal.replace(b"2 CPUs", b"1 CPU"), normal.replace(b"SMC", b"HVC"),
+                    b"\n".join(normal.splitlines()[::-1])):
+            with self.assertRaises(ValueError):
+                check_dual_monitor(log, secure)
+        for log in (secure * 2, secure.replace(b"CPU 1", b"CPU 2"), secure + b"Secondary CPU 2 initializing"):
+            with self.assertRaises(ValueError):
+                check_dual_monitor(normal, log)
+
+    @unittest.skipUnless(os.getenv("DUAL_SD_LOGS"), "needs the dual monitor SD logs")
+    def test_dual_guest(self):
+        logs = Path(os.environ["DUAL_SD_LOGS"])
+        normal = (logs / "normal.log").read_bytes()
+        secure = (logs / "secure.log").read_bytes()
+        check_dual_monitor(normal, secure)
+        verify_slot_boot(normal, secure)
+
     def test_require_private_monitor_profile(self):
         options = dict(trust_gap=True, loader_args="android", stock_slot=["boot", "recovery", "parm"],
                        product=Path("."), qemu_monitor=["work", "aosp", "hal"])
         for bad in (dict(trust_gap=False), dict(loader_args="stock"), dict(stock_slot=None),
-                    dict(product=None), dict(qemu_dual=True),
+                    dict(product=None),
                     dict(tablet_system=Path(".")), dict(synthetic_sd=True), dict(qemu_vkms=Path("."))):
-            with self.subTest(bad=bad), self.assertRaisesRegex(ValueError, "single-core"):
+            with self.subTest(bad=bad), self.assertRaisesRegex(ValueError, "Android stock slot"):
                 early(Path("."), **(options | bad))
 
     @unittest.skipUnless(os.getenv("EARLY_QEMU_BUILD"), "requires private SD kernel tree")
@@ -303,6 +343,13 @@ class SlotTest(unittest.TestCase):
                 self.assertEqual(get("-ts", node, "status"), "disabled")
             board = "polaroid,midb147pce51 rockchip,rk3126"
             self.assertEqual(get("-ts", "/", "compatible"), board)
+            shutil.copyfile(src, tree)
+            virt_psci_tree(tree, secure=True)
+            args = prepare(tree, "console=ttyGS0 rdinit=/init maxcpus=4", dual=True)
+            self.assertEqual([x for x in args.split() if x.startswith("maxcpus=")], ["maxcpus=2"])
+            self.assertEqual(set(get("-l", "/cpus").split()), {"cpu@0", "cpu@1"})
+            self.assertEqual(get("-ts", "/psci", "method"), "smc")
+            self.assertEqual(get("-ts", "/cpus/cpu@1", "enable-method"), "psci")
             shutil.copyfile(src, tree)
             virt_psci_tree(tree, single=True)
             prepare(tree, "console=ttyGS0 rdinit=/init maxcpus=4", radio=True)

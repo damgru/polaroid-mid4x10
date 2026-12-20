@@ -1,4 +1,4 @@
-"""Single-core virtual Rockchip monitor loader shared by Android ARM guests."""
+"""Virtual Rockchip monitor loader shared by Android ARM guests."""
 import os
 from pathlib import Path
 import re
@@ -52,7 +52,7 @@ def verify_handoff(log, *, split, ram_base=0x40000000, logo=False):
 
 
 def command(work, tmp, kernel, ram, args, card=None, *, product_boot=False, touch=False,
-            relocated_tree=None, trace_rng=False):
+            relocated_tree=None, trace_rng=False, dual=False):
     header = work / "src/core/arch/arm/plat-mid4x10/platform_config.h"
     # Also accept the original contiguous virt build.
     defines = dict(re.findall(r"^#define (GIC\w+) (0x[0-9a-f]+)$", header.read_text(), re.M))
@@ -62,6 +62,13 @@ def command(work, tmp, kernel, ram, args, card=None, *, product_boot=False, touc
     rkram = ram_base == 0x60000000
     if relocated_tree is not None and not (rkram and product_boot and card and not touch):
         raise ValueError("relocated tree requires the RK RAM product with a virtual SD card")
+    cores = set((work / "out/conf.mk").read_text().splitlines())
+    if dual:
+        if relocated_tree is None or not {"CFG_TEE_CORE_NB_CORE=2", "CFG_PSCI_ARM32=y",
+                                          "CFG_BOOT_SECONDARY_REQUEST=y"} <= cores:
+            raise ValueError("dual SD boot needs the virtual two-core PSCI monitor")
+    elif "CFG_TEE_CORE_NB_CORE=2" in cores:
+        raise ValueError("two-core monitor requires dual SD boot")
     if product_boot and (not split or not console):
         raise ValueError("full product requires a split virtual build with secure PL011")
     if split and any(arg.startswith("mem=") for arg in args.split()):
@@ -83,7 +90,8 @@ def command(work, tmp, kernel, ram, args, card=None, *, product_boot=False, touc
     kernel_addr = 0x60408000 if rkram else 0x44000000
     dtb_addr = 0x65600000 if rkram else 0x46000000
     obj = tmp / "monitor.o"
-    subprocess.run([prefix + "as", "--defsym", f"TEE_BASE={base}", "--defsym", f"SHM_BASE={shm}",
+    subprocess.run([prefix + "as", *(["--defsym", "DUAL=1"] if dual else []),
+                    "--defsym", f"TEE_BASE={base}", "--defsym", f"SHM_BASE={shm}",
                     "--defsym", f"NS_ENTRY={entry}", "--defsym", f"DTB_ADDR={dtb_addr}",
                     "--defsym", f"KERNEL_ADDR={kernel_addr}", SOURCE / "monitor.S", "-o", obj], check=True)
     for section in ("text", "nonsecure"):
@@ -95,7 +103,7 @@ def command(work, tmp, kernel, ram, args, card=None, *, product_boot=False, touc
     # lower 512 MiB in the RK layout. Never expose it in the guest DT.
     mib = 1536 if rkram else (1024 if split else 2048)
     cpu = "cortex-a7" if relocated_tree is None else "cortex-a7,cntfrq=24000000"
-    cmd = ["qemu-system-arm", "-cpu", cpu, "-m", str(mib), "-smp", "1",
+    cmd = ["qemu-system-arm", "-cpu", cpu, "-m", str(mib), "-smp", "2" if dual else "1",
            "-nodefaults", "-nic", "none", "-display", "none", "-serial", "stdio",
            "-monitor", "none", "-no-reboot"]
     if product_boot:

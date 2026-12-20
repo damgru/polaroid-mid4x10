@@ -1,0 +1,19 @@
+{
+  "tadu": 2,
+  "id": "t-a5725164-8215-403e-aaef-a7cc53f1e9f2",
+  "title": "Run dual Cortex-A7 CPUs through the SD slot with RK3126 RAM and the Rockchip OP-TEE monitor in QEMU",
+  "state": "done",
+  "category": "general",
+  "type": "task",
+  "priority": "high",
+  "created": "2026-12-20",
+  "started": "2026-12-20",
+  "assignees": [
+    "agent:codex"
+  ],
+  "closed": "2026-12-20",
+  "result": "Run dual Cortex-A7 CPUs through the SD slot with RK3126 RAM and the Rockchip OP-TEE monitor in QEMU",
+  "evidence": [
+    "Built dual virtual OP-TEE with PSCI CPU_ON. Secure UART recorded CPU1 handoff. Linux reported two online CPUs. Matched SD slot passed virtual KeyMint, vdc, APEX, Zygote, SurfaceFlinger, radio firmware and RNG checks. Negative profile and one-CPU log tests passed. Physical SMP remains untested."
+  ]
+}

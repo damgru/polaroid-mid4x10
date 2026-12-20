@@ -50,7 +50,7 @@ def verify(log, *, accepted, wrong_uuid=False, wrong_card=False, live=False):
         require(b"init: Switching root" in log, "SD guard did not hand off to Android")
 
 
-def check_rejection(tmp, work, build_dir, card, path, blob):
+def check_rejection(tmp, work, build_dir, card, path, blob, *, dual=False):
     from sd_boot import mismatched_card
 
     # Change one input per negative control. QEMU uses disposable overlays.
@@ -84,7 +84,7 @@ def check_rejection(tmp, work, build_dir, card, path, blob):
         ram = negative / "ram.gz"
         ram.write_bytes(swapped if wrong_uuid else blob)
         log, _ = secure_guest.boot(negative, work, build_dir / "arch/arm/boot/zImage", ram, args,
-                                   card=disk, timeout=60, rng=True, split_monitor=True,
+                                   card=disk, timeout=60, rng=True, split_monitor=True, dual=dual,
                                    relocated_tree=tree.read_bytes(),
                                    stop=lambda data: REJECT in data or ACCEPT in data or b"Kernel panic" in data)
         verify(log, accepted=False, wrong_uuid=wrong_uuid, wrong_card=case == "wrong-card", live=True)

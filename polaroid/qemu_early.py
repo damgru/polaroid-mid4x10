@@ -168,7 +168,7 @@ def check_sched_clock(start, end):
     require(0 < start < end, f"scheduler clock did not advance: {start} -> {end} ns")
 
 
-def virt_psci_tree(path, *, single=False):
+def virt_psci_tree(path, *, single=False, secure=False):
     def dt(option, *args):
         subprocess.run(["fdtput", option, path, *map(str, args)], check=True)
 
@@ -191,7 +191,7 @@ def virt_psci_tree(path, *, single=False):
         return  # The single-core OP-TEE monitor has no PSCI.
     dt("-c", "/psci")
     dt("-ts", "/psci", "compatible", "arm,psci-0.2")
-    dt("-ts", "/psci", "method", "hvc")
+    dt("-ts", "/psci", "method", "smc" if secure else "hvc")
 
 
 def cpu_user_ns(syms, read):
@@ -791,8 +791,8 @@ def early(build, *, memory=False, full_stock=None, irq=False, timer=False, pid1=
     require(qemu_radio is None or qemu_monitor, "radio slot test requires --qemu-monitor")
     if qemu_monitor:
         require(trust_gap and loader_args == "android" and stock_slot and product and
-                not (qemu_dual or synthetic_sd or tablet_system or qemu_vkms),
-                "virtual monitor needs the single-core Android stock slot and trust gap")
+                not (synthetic_sd or tablet_system or qemu_vkms),
+                "virtual monitor needs the Android stock slot and trust gap")
         import monitor_slot
         from tee_image import stage
     require(not trust_gap or (loader_fdt is not None and full_stock is not None),
@@ -932,12 +932,12 @@ def early(build, *, memory=False, full_stock=None, irq=False, timer=False, pid1=
             if tablet:
                 virt_sched_clock(path)
                 if qemu_monitor:
-                    virt_psci_tree(path, single=True)
-                    args = monitor_slot.prepare(path, args, radio=bool(qemu_radio),
+                    virt_psci_tree(path, single=not qemu_dual, secure=True)
+                    args = monitor_slot.prepare(path, args, radio=bool(qemu_radio), dual=qemu_dual,
                                                 h5=qemu_h5 is not None, vq0=qemu_vq0, rom=qemu_rom)
                 if qemu_rng is not None:
                     virt_rng_tree(path)
-                if qemu_dual:
+                if qemu_dual and not qemu_monitor:
                     virt_psci_tree(path)
             cases = ((False, False, True),)
         elif irq:
@@ -1016,13 +1016,14 @@ def early(build, *, memory=False, full_stock=None, irq=False, timer=False, pid1=
             if qemu_monitor:
                 if qemu_sd_guard:
                     import sd_guard
-                    sd_guard.check_rejection(Path(tmp), work, build, card, path, blob)
+                    sd_guard.check_rejection(Path(tmp), work, build, card, path, blob, dual=qemu_dual)
                 normal = monitor_slot.boot(Path(tmp), build, work, card, path, r2, base, blob,
                                            radio=bool(qemu_radio), trace_rng=qemu_rng is not None,
                                            h5_client=qemu_h5_client is not None,
                                            framework=qemu_monitor_framework, health=bool(qemu_monitor_health),
                                            low_rate=qemu_low_rate, usb=qemu_monitor_usb,
-                                           desktop=qemu_monitor_desktop, single_queue=qemu_single_queue)
+                                           desktop=qemu_monitor_desktop, single_queue=qemu_single_queue,
+                                           dual=qemu_dual)
                 check_sd_medium(actual, normal)
                 if qemu_media_speed:
                     from check_preopt import audit
@@ -1128,7 +1129,7 @@ if __name__ == "__main__":
                         help="include the RTL8723BS modules and verify private firmware in --qemu-monitor")
     parser.add_argument("--qemu-rng", type=Path, help="private virt-rng directory for --tablet-system or --qemu-monitor")
     parser.add_argument("--qemu-dual", action="store_true",
-                        help="use two virt CPUs via PSCI with --tablet-system")
+                        help="use two virt CPUs via PSCI with --tablet-system or a dual --qemu-monitor")
     parser.add_argument("--qemu-vkms", type=Path, help="instrumented vkms.ko for a private VM system only")
     init = parser.add_mutually_exclusive_group()
     init.add_argument("--product", type=Path, help="run product ramdisk/init through first-stage partition discovery")

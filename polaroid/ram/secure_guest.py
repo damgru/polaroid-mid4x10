@@ -60,11 +60,11 @@ def boot(tmp, bios, kernel, ram, bootargs, *, card=None, timeout=45, rng=False, 
         raise ValueError("relocated tree requires the virtual monitor")
     if split_monitor:
         from . import rockchip_boot
-        if dual or not rng:
-            raise ValueError("split monitor requires a single CPU and virtual RNG")
+        if (dual and relocated_tree is None) or not rng:
+            raise ValueError("split monitor requires virtual RNG and a relocated tree for dual CPU")
         cmd, _ = rockchip_boot.command(bios, tmp, kernel, ram, bootargs, card,
                                         product_boot=True, touch=bool(touch), relocated_tree=relocated_tree,
-                                        trace_rng=trace_rng)
+                                        trace_rng=trace_rng, dual=dual)
     else:
         cmd = tfa_command(tmp, bios, kernel, ram, bootargs, card, rng, dual, touch)
     # The secure firmware can park the CPU on reboot. End observation at

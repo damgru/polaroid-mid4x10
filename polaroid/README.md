@@ -1751,6 +1751,23 @@ loads the verified kernel at the Android header address, the relocated
 tree at 0x65600000 and the read-back ramdisk at 0x65bf0000. The virtual
 monitor starts separately from the emulated bootloader routines.
 
+For two CPUs, substitute the separate
+[dual monitor build](kernel/README.md#android-sd-kernel-with-the-op-tee-client-built-in)
+directory for `$RKRAM_WORK` and append `--qemu-dual`. The test uses
+CPU IDs 0 and 1, maxcpus=2 and PSCI over SMC. The earlier nonsecure
+`--tablet-system --qemu-dual` path still uses HVC. The monitor build
+and guest CPU count must match. Replay saved normal.log and secure.log
+with `DUAL_SD_LOGS` pointing to their private directory and
+`PYTHONPATH=polaroid python3 -B -m unittest test_monitor_slot.SlotTest.test_dual_guest`.
+
+In a run with the virtual RNG and radio fixture, OP-TEE logged CPU1
+initialization and handoff, Linux brought up two CPUs, and the guest
+passed KeyMint, vdc and APEX checks. Zygote and SurfaceFlinger started
+at 108.15 and 113.82 guest seconds. UprobeStats still failed to load
+the DisruptiveApp BPF program as in the one-core test. This run ended
+at early service startup. It does not measure desktop stability or
+prove that the board can bring up secondary CPUs with its firmware.
+
 The SD replay passes the driver word and SD mode from the ARM partition
 probe to the argument builder. Before launching the VM the harness rejects
 a missing, repeated or conflicting storage field in the relocated tree.
@@ -2087,6 +2104,11 @@ a restore image. This evidence does not establish charged byte counts,
 persistence across restart or resolution of the directory EPERM.
 
 #### SD desktop boot observations
+
+In the single-core comparison with MediaProvider compiled for speed,
+Launcher3 restarted after another 10-second ApkAssets.finalize timeout.
+The sampled finalizer thread was waiting on ReferenceQueue.remove by
+the time of the report. That stack does not locate the original delay.
 
 The single-queue baseline with verify artifacts sent BOOT_COMPLETED
 but did not log the final user 0 callback within 2700 host seconds.

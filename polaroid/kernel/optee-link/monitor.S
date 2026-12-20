@@ -4,6 +4,20 @@
 .arm
 .global _start
 _start:
+.ifdef DUAL
+    mrc p15, 0, r0, c0, c0, 5
+    tst r0, #0xff
+    beq 2f
+    /* QEMU starts both cores at reset. Wait for secure PSCI CPU_ON. */
+    ldr r1, =0x0e000000
+1:
+    ldr r0, [r1]
+    cmp r0, #1
+    wfene
+    bne 1b
+    dmb ish
+2:
+.endif
     mov r0, #0
     mov r1, #0
     mov r2, #0
@@ -25,7 +39,11 @@ _start:
     expect r2, 0xaf630002
     expect r3, 0xa5d5c51b
     ldr r0, =0xb2000009  /* EXCHANGE_CAPABILITIES */
+.ifdef DUAL
+    mov r1, #0
+.else
     mov r1, #1          /* uniprocessor */
+.endif
     smc #0
     expect r0, 0
     tst r1, #1          /* reserved SHM */
