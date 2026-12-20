@@ -2,7 +2,7 @@
 # Build disposable ARM32 QEMU firmware. Never write it to the tablet.
 set -euo pipefail
 umask 077
-[[ $# == 3 ]] || { echo "usage: $0 OPTEE_OS TF_A NEW_OUT" >&2; exit 2; }
+[[ $# == 3 || $# == 4 ]] || { echo "usage: $0 OPTEE_OS TF_A NEW_OUT [AOSP_KEYMINT]" >&2; exit 2; }
 here=$(dirname "$(realpath "$0")")
 os=$(realpath "$1")
 tf=$(realpath "$2")
@@ -14,7 +14,19 @@ test "$(git -C "$os" rev-parse HEAD)" = c2b0684fcd89929976a8726e6e3af922b48dd2c7
 test "$(git -C "$tf" rev-parse HEAD)" = 1d5aa939bc8d3d892e2ed9945fa50e36a1a924cc
 mkdir "$out"
 export CROSS_COMPILE=arm-linux-gnueabihf-
-make -s -j"${JOBS:-3}" -C "$os" O="$out/tee" PLATFORM=vexpress-qemu_virt CFG_TEE_CORE_NB_CORE=1 all
+optee=(make -s -j"${JOBS:-3}" -C "$os" O="$out/tee" PLATFORM=vexpress-qemu_virt CFG_TEE_CORE_NB_CORE=1)
+if [[ $# == 4 ]]; then
+    # Build only in scratch space, never put AOSP sources or generated files in this repo.
+    mkdir -p "$out/wire/aosp"
+    cp "$here"/tee_wire/{entry.c,wire.rs,sub.mk,Makefile,user_ta_header_defines.h,Cargo.toml,Cargo.lock} "$out/wire/"
+    cp -R "$4"/{derive,wire,common,ta} "$out/wire/aosp/"
+    (cd "$out/wire" && CARGO_TARGET_ARMV7A_NONE_EABIHF_RUSTFLAGS="-C relocation-model=pic" \
+        cargo build --locked --release --target armv7a-none-eabihf -j"${JOBS:-3}")
+    "${optee[@]}" CFG_EARLY_TA=y ta_dev_kit
+    make -s -C "$out/wire" TA_DEV_KIT_DIR="$out/tee/export-ta_arm32" O="$out/ta"
+    optee+=("EARLY_TA_PATHS=$out/ta/46eee590-cc4b-4827-b273-64ca305b3ae2.stripped.elf")
+fi
+"${optee[@]}" all
 "${CROSS_COMPILE}as" -mcpu=cortex-a7 "$here/virt_tee_entry.S" -o "$out/entry.o"
 "${CROSS_COMPILE}objcopy" -O binary "$out/entry.o" "$out/entry.bin"
 core="$out/tee/core"

@@ -3705,6 +3705,39 @@ QEMU-specific secure memory, a simulated boot chain and no user keys.
 It does not implement KeyMint, validate isolated storage or establish
 an RK3126 secure boot path. Never flash this firmware.
 
+#### ARM32 KeyMint message transport in the diskless guest
+
+Pass the Android 17 `system/keymint` directory as an optional fourth
+argument to build a diagnostic early TA in a separate firmware image.
+Keep the previous BIOS for the driver control. Rust 1.99.1 and the
+`armv7a-none-eabihf` standard library were used for this no_std build.
+
+```sh
+rustup target add armv7a-none-eabihf
+polaroid/ram/build-virt-tee.sh "$OPTEE_OS" "$TF_A" "$WIRE_OUT" "$AOSP/system/keymint"
+export TEE_WIRE_BIOS="$WIRE_OUT/virt.bin"
+python3 -B polaroid/ram/qemu_tee.py "$AOSP" "$PRODUCT" "$TEE_VIRT_KERNEL" "$TEE_WIRE_BIOS" --wire
+python3 -B -m unittest discover -s polaroid -p test_tee_version.py -v
+```
+
+The optional firmware embeds a 186,620-byte ARM32 ELF in OP-TEE.
+The test TA uses its own UUID. It copies a three-byte request to
+private memory, decodes DeviceGetHardwareInfo through AOSP kmr-wire
+and encodes an explicit HardwareTypeUnavailable response. The
+kmr-ta split_rsp helper produces one five-byte frame including the
+final-message flag. Only this helper from kmr-ta is exercised.
+The test does not register a HAL, handle keys or satisfy keystore2.
+
+The Bionic client passed four calls on one shared page using distinct
+input and output offsets. The unknown operation returned bad parameters,
+a four-byte buffer returned short buffer with the required length,
+and five- and sixteen-byte buffers returned the exact same frame.
+Each check compares the entire 64-byte test region including guards.
+An earlier diagnostic firmware returning unframed CBOR failed this check.
+The linker warned about enum widths in the Rust archive's aeabi_div0
+object. The probe's Rust/C interface passes only pointers and a size.
+Review that warning before extending the interface.
+
 The physical product has no confirmed secure-world KeyMint implementation.
 In a disposable copy with the board fstab and manifest, init mounted the
 external data volume read-write. Keystore2 still aborted during post-fs-data.

@@ -42,8 +42,23 @@ void _start(void)
     if (ioctl(fd, TEE_IOC_OPEN_SESSION, &buf_arg) || open_arg.ret)
         _exit(5);
     struct tee_ioctl_close_session_arg end = {.session = open_arg.session};
-    if (ioctl(fd, TEE_IOC_CLOSE_SESSION, &end) || close(fd))
+    if (ioctl(fd, TEE_IOC_CLOSE_SESSION, &end))
         _exit(6);
     static const char ok[] = "Bionic ARM32: OP-TEE client GP TZ REG_MEM and device.pta session verified\n";
-    _exit(write(1, ok, sizeof(ok) - 1) == sizeof(ok) - 1 ? 0 : 7);
+    if (write(1, ok, sizeof(ok) - 1) != sizeof(ok) - 1)
+        _exit(7);
+#ifdef WIRE_TEST
+    extern int wire_session(int);
+    static const char wire[] = "ARM32 kmr-wire: four shared memory cases verified\n";
+    if (!wire_session(fd)) {
+        static const char failure[] = "ARM32 kmr-wire exchange failed\n";
+        write(1, failure, sizeof(failure) - 1);
+        _exit(8);
+    }
+    if (write(1, wire, sizeof(wire) - 1) != sizeof(wire) - 1)
+        _exit(8);
+#endif
+    if (close(fd))
+        _exit(9);
+    _exit(0);
 }

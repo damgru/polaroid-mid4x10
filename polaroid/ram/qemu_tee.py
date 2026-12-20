@@ -10,7 +10,7 @@ from bionic_smoke import bootstrap_files
 from build import build
 
 
-def initrd(aosp, product, tmp):
+def initrd(aosp, product, tmp, wire=False):
     bootstrap_files(product, tmp)
     libc = aosp / "bionic/libc"
     clang = aosp / "prebuilts/clang/host/linux-x86/clang-r584948/bin/clang"
@@ -19,6 +19,7 @@ def initrd(aosp, product, tmp):
                     "-Wl,--dynamic-linker=/system/bin/linker", "-Oz", "-isystem", libc / "include",
                     "-isystem", libc / "kernel/uapi/asm-arm", "-isystem", libc / "kernel/uapi",
                     "-isystem", libc / "kernel/android/uapi", Path(__file__).with_name("tee_probe.c"),
+                    *(["-DWIRE_TEST", Path(__file__).with_name("tee_wire_client.c")] if wire else []),
                     tmp / "libc.so", "-o", tmp / "probe"], check=True)
     extra = [(d, 0o40755, b"") for d in ("system", "system/bin", "system/lib", "linkerconfig")]
     extra.append(("linkerconfig/ld.config.txt", 0o100644,
@@ -36,6 +37,8 @@ def verify(secure, normal):
             b"Android child failed" in normal and b"reboot: Restarting system" in normal and
             b"Kernel panic" not in normal and b"device.pta session verified" not in normal):
         raise ValueError("no OP-TEE driver revision and Android client failed after mounts")
+    if b"ARM32 kmr-wire exchange failed" in normal:
+        raise ValueError("OP-TEE wire exchange failed")
     for marker in (b"optee: revision 4.9 ", b"optee: initialized driver", b"early mounts ready",
                    b"Bionic ARM32: OP-TEE client GP TZ REG_MEM and device.pta session verified", b"Android child exited cleanly",
                    b"requesting reboot", b"reboot: Restarting system"):
@@ -47,7 +50,7 @@ def verify(secure, normal):
 
 def run(args, tmp):
     ram = tmp / "ram.gz"
-    ram.write_bytes(initrd(args.aosp, args.product, tmp))
+    ram.write_bytes(initrd(args.aosp, args.product, tmp, args.wire))
     tree = tmp / "virt.dtb"
     secure = tmp / "secure.log"
     machine = "virt,secure=on,highmem=off"
@@ -80,11 +83,16 @@ def run(args, tmp):
                 vm.kill()
         log = console.read_bytes()
     verify(secure.read_bytes(), log)
+    if args.wire:
+        if b"ARM32 kmr-wire: four shared memory cases verified" not in log:
+            raise ValueError("missing ARM32 wire results")
+        print("ARM32 kmr-wire request, unavailable response and buffer checks passed")
     print("OP-TEE 4.9 and Bionic ARM32 device.pta session passed on QEMU Cortex-A7. No KeyMint TA tested.")
 
 
 if __name__ == "__main__":
     parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("--wire", action="store_true", help="require the optional Rust diagnostic TA")
     for name in ("aosp", "product", "kernel", "bios"):
         parser.add_argument(name, type=Path)
     with tempfile.TemporaryDirectory() as directory:

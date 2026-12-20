@@ -1,0 +1,19 @@
+{
+  "tadu": 2,
+  "id": "t-ea05b25f-e155-4651-83ff-8df5db1c2007",
+  "title": "Exchange Android 17 KeyMint wire requests with an ARM32 Rust early TA via OP-TEE shared memory in QEMU",
+  "state": "done",
+  "category": "general",
+  "type": "task",
+  "priority": "high",
+  "created": "2026-12-20",
+  "started": "2026-12-20",
+  "assignees": [
+    "agent:codex"
+  ],
+  "closed": "2026-12-20",
+  "result": "Exchange Android 17 KeyMint wire requests with an ARM32 Rust early TA via OP-TEE shared memory in QEMU",
+  "evidence": [
+    "OP-TEE 4.9 ARM32 early TA decoded DeviceGetHardwareInfo through Android 17 kmr-wire and used kmr-ta split_rsp. Four shared-page tests passed. Old unframed firmware rejected. No KeyMint service or RK3126 secure boot claimed."
+  ]
+}

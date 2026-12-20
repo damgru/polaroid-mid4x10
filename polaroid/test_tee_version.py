@@ -45,3 +45,14 @@ class TeeSessionTest(unittest.TestCase):
                 else:
                     self.assertNotEqual(result.returncode, 0)
                     self.assertIn(b"no OP-TEE driver revision and Android client failed after mounts", result.stderr)
+
+    @unittest.skipUnless(os.getenv("TEE_WIRE_BIOS"), "requires firmware with the ARM32 Rust early TA")
+    def test_keymint_wire_transport(self):
+        import sys
+        script = Path(__file__).with_name("ram") / "qemu_tee.py"
+        result = subprocess.run([sys.executable, "-B", script, os.environ["TEE_AOSP"],
+                                 os.environ["TEE_PRODUCT"], os.environ["TEE_VIRT_KERNEL"],
+                                 os.environ["TEE_WIRE_BIOS"], "--wire"],
+                                capture_output=True, timeout=70)
+        self.assertEqual(result.returncode, 0, result.stderr[-400:])
+        self.assertIn(b"kmr-wire request, unavailable response and buffer checks passed", result.stdout)

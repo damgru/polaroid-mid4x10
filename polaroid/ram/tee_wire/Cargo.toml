@@ -1,0 +1,23 @@
+[package]
+name = "mid4x10-wire-probe"
+version = "0.1.0"
+edition = "2021"
+publish = false
+
+[lib]
+path = "wire.rs"
+crate-type = ["staticlib"]
+
+[dependencies]
+kmr-ta = { path = "aosp/ta" }
+kmr-wire = { path = "aosp/wire" }
+
+[patch.crates-io]
+kmr-common = { path = "aosp/common" }
+kmr-wire = { path = "aosp/wire" }
+kmr-derive = { path = "aosp/derive" }
+
+[profile.release]
+panic = "abort"
+opt-level = "s"
+lto = true
