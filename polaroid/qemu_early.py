@@ -445,7 +445,58 @@ def varied_frames(log):
     return set(re.findall(rb"MID4X10 VKMS 1024x600 planes=[1-9]\d* varied=1 crc=([0-9a-f]{8})", log))
 
 
-def second_stage(sock, syms, read, stop, base, size, vkms=False, vkms_seconds=None):
+def check_seeder_exec(read, path, argv):
+    """Check only this daemon's ARM32 argument vector, never log guest strings."""
+    from ram.seeder_smoke import RETRY
+    exe = b"/system/bin/prng_seeder"
+    if read(path, len(exe) + 1) != exe + b"\0":
+        return False
+    expected = [exe, *RETRY.encode().split()]
+    for index, value in enumerate(expected):
+        ptr, = struct.unpack("<I", read(argv + 4 * index, 4))
+        require(ptr and read(ptr, len(value) + 1) == value + b"\0",
+                "missing or unexpected prng_seeder argument")
+    require(read(argv + 4 * len(expected), 4) == bytes(4), "extra prng_seeder argument")
+    return True
+
+
+def trace_seeder(sock, syms, read, stop):
+    def regs():
+        return struct.unpack_from("<14I", bytes.fromhex(request(sock, "g").decode()))
+
+    # ARM switch_to() updates CPU0's current task on each context switch.
+    offset, = struct.unpack("<I", read(syms["__per_cpu_offset"], 4))
+    current = (syms["__entry_task"] + offset) & 0xffffffff
+
+    def task():
+        ptr, = struct.unpack("<I", read(current, 4))
+        require(ptr >= 0xc0000000, "missing current kernel task")
+        return ptr
+
+    # At boot, ueventd or another early-init service can execute first.
+    for _ in range(32):
+        stop(syms["sys_execve"])
+        caller = task()
+        entry = regs()
+        # Wait until Linux has faulted in the userspace argument pages.
+        # The syscall return PC is shared by unrelated system calls. Use
+        # the exec-specific return and match the calling kernel stack.
+        ret = stop(syms["bprm_execve"])
+        sp = regs()[13]
+        require(task() == caller and sp < entry[13], "different task entered bprm_execve")
+        match = check_seeder_exec(read, entry[0], entry[1])
+        stop(ret)
+        result = regs()
+        require(task() == caller and result[13] == sp, "different task returned from bprm_execve")
+        if match:
+            require(result[0] == 0, "prng_seeder exec failed")
+            print("Confirmed prng_seeder exec with 5000 ms timeout and 100 ms retry interval")
+            return
+    raise ValueError("missing early prng_seeder exec")
+
+
+def second_stage(sock, syms, read, stop, base, size, vkms=False, vkms_seconds=None,
+                 check_seeder=False):
     for stage in (b"selinux_setup", b"second_stage"):
         ret = stop(syms["sys_execve"])
         path, argv = struct.unpack_from("<2I", bytes.fromhex(request(sock, "g").decode()))
@@ -455,6 +506,8 @@ def second_stage(sock, syms, read, stop, base, size, vkms=False, vkms_seconds=No
         stop(ret)
         require(request(sock, "g").startswith(b"00000000"), "Android execve failed")
     print("Executed /system/bin/init selinux_setup and second_stage")
+    if check_seeder:
+        trace_seeder(sock, syms, read, stop)
     # Read-only samples of the guest log. Keep the reboot and panic guards armed.
     log = bytearray()
     services = rng = False
@@ -534,7 +587,8 @@ def trace_sd_guard(sock, syms, read, stop, case):
     print("PASS SD guard: read-only proc and sysfs removed before Android exec")
 
 
-def android_mounts(entry, sock, syms, read, word, stop, sd_match=None, tablet=False, vkms=False, vkms_seconds=None):
+def android_mounts(entry, sock, syms, read, word, stop, sd_match=None, tablet=False, vkms=False,
+                   vkms_seconds=None, check_seeder=False):
     require(request(sock, f"Z1,{syms['sys_reboot']:x},4") == b"OK", "cannot guard reboot")
     stop(entry)
     regs = struct.unpack("<17I", bytes.fromhex(request(sock, "g").decode()))
@@ -564,7 +618,7 @@ def android_mounts(entry, sock, syms, read, word, stop, sd_match=None, tablet=Fa
         if tablet:
             print("Matched boot partition UUID. Mounted temporary /metadata rw and copied /system ro.")
             try:
-                return second_stage(sock, syms, read, stop, base, size, vkms, vkms_seconds)
+                return second_stage(sock, syms, read, stop, base, size, vkms, vkms_seconds, check_seeder)
             except ValueError:
                 # A guard can trip before the second init exec. Report only
                 # a known fatal marker, never the guest command line or log.
@@ -591,7 +645,8 @@ def android_mounts(entry, sock, syms, read, word, stop, sd_match=None, tablet=Fa
 
 def observe(sock, syms, base, blob, stale, mib=None, remap=None, timer=False, pid1=False, entry=None,
             uid=UID, sd_match=None, tablet=False, vkms=False, vkms_seconds=None, dual=False, rng=False,
-            fdt_reservation=None, trust_gap=False, boot_cpu_only=False, guard_case=None):
+            fdt_reservation=None, trust_gap=False, boot_cpu_only=False, guard_case=None,
+            check_seeder=False, builtin_rng=False):
     def read(address, size):
         data = bytes.fromhex(request(sock, f"m{address:x},{size:x}").decode())
         require(len(data) == size, "short kernel memory read")
@@ -789,14 +844,14 @@ def observe(sock, syms, base, blob, stale, mib=None, remap=None, timer=False, pi
                     if dual:
                         first = cpu_user_ns(syms, read)
                     result = android_mounts(entry, sock, syms, read, word, stop, sd_match,
-                                            tablet, vkms, vkms_seconds)
+                                            tablet, vkms, vkms_seconds, check_seeder)
                     if dual:
                         require(word("__cpu_online_mask") == 3, "CPU went offline during Android startup")
                         last = cpu_user_ns(syms, read)
                         check_user_time(first, last)
                         print("QEMU user time (ns):", last[0] - first[0], last[1] - first[1])
                     if rng:
-                        check_vm_rng(result)
+                        check_vm_rng(result, builtin_rng=builtin_rng)
                         print("RNG modules loaded before switch-root, no prng_seeder failure observed")
                     return result
                 stop(INIT_PC)
@@ -829,7 +884,10 @@ def early(build, *, memory=False, full_stock=None, irq=False, timer=False, pid1=
           qemu_h5_client=None, qemu_monitor_graphics=None, qemu_monitor_framework=False,
           qemu_sd_guard=False, qemu_monitor_health=None, qemu_low_rate=False, qemu_monitor_usb=False,
           qemu_monitor_desktop=False, qemu_compact_heap=False, qemu_single_queue=False, qemu_media_speed=False,
-          boot_cpu_only=False, qemu_storage_trace=False, qemu_wakeup_stats=False, qemu_quad=False):
+          boot_cpu_only=False, qemu_storage_trace=False, qemu_wakeup_stats=False, qemu_quad=False,
+          check_seeder=False):
+    require(not check_seeder or (tablet_system and not qemu_dual and not qemu_sd_guard),
+            "seeder exec trace requires single-core --tablet-system without the SD guard")
     require(not qemu_quad or (qemu_monitor and not qemu_dual), "quad requires a dedicated --qemu-monitor")
     require(not qemu_wakeup_stats or qemu_monitor_health, "wakeup statistics require --qemu-monitor-health")
     require(not qemu_storage_trace or qemu_monitor_desktop, "storage trace requires --qemu-monitor-desktop")
@@ -888,8 +946,8 @@ def early(build, *, memory=False, full_stock=None, irq=False, timer=False, pid1=
         config = set((build / ".config").read_text().splitlines())
         builtin_rng = "CONFIG_HW_RANDOM=y" in config
         if builtin_rng:
-            require(qemu_monitor and "# CONFIG_HW_RANDOM_VIRTIO is not set" in config,
-                    "built-in RNG core needs the SD monitor and a separate virtual transport")
+            require("# CONFIG_HW_RANDOM_VIRTIO is not set" in config,
+                    "built-in RNG core needs a separate virtual transport")
         require({"CONFIG_MODULES=y", "CONFIG_VIRTIO_MMIO=y"} <= config
                 and (builtin_rng or "# CONFIG_HW_RANDOM is not set" in config),
                 "unsupported virtual RNG profile")
@@ -926,6 +984,10 @@ def early(build, *, memory=False, full_stock=None, irq=False, timer=False, pid1=
         if full_stock is not None:
             check_timer(full_stock)
     syms = symbols(build / "vmlinux")
+    if check_seeder:
+        require("CONFIG_CURRENT_POINTER_IN_TPIDRURO=y" in config and
+                {"__entry_task", "__per_cpu_offset", "bprm_execve"} <= syms.keys(),
+                "seeder exec trace needs ARM current task tracking and bprm_execve")
     image = read_local(build / "arch/arm/boot/Image", 0x2000000)
     entry = None
     if product is not None:
@@ -1174,7 +1236,7 @@ def early(build, *, memory=False, full_stock=None, irq=False, timer=False, pid1=
                                         fdt_reservation=(r2, len(guest_tree) - 128) if guard_case else reservation,
                                         trust_gap=trust_gap, boot_cpu_only=boot_cpu_only,
                                         timer=timer, pid1=pid1, entry=entry, uid=xbc_uid, sd_match=match,
-                                        guard_case=guard_case,
+                                        guard_case=guard_case, check_seeder=check_seeder, builtin_rng=builtin_rng,
                                         tablet=tablet, dual=qemu_dual, vkms=qemu_vkms is not None,
                                         vkms_seconds=vkms_seconds, rng=qemu_rng is not None))
 
@@ -1206,6 +1268,8 @@ if __name__ == "__main__":
                       help="copy raw tablet /system into a fresh GPT and observe early Android services")
     disk.add_argument("--synthetic-sd", action="store_true",
                         help="test matching and wrong UUIDs on a fresh GPT card with --product --full-stock")
+    parser.add_argument("--check-seeder-args", action="store_true",
+                        help="check the actual prng_seeder exec in a single-core --tablet-system boot")
     parser.add_argument("--vkms-seconds", type=int,
                         help="sample for 5 to 600 seconds in 5s steps and require two distinct nonuniform frames")
     parser.add_argument("--qemu-vq0", action="store_true",
@@ -1253,7 +1317,7 @@ if __name__ == "__main__":
     try:
         early(args.build, memory=args.memory, full_stock=args.full_stock, irq=args.irq, timer=args.timer,
               pid1=args.pid1, boot_cpu_only=args.boot_cpu_only, product=args.product,
-              synthetic_sd=args.synthetic_sd, tablet_system=args.tablet_system,
+              synthetic_sd=args.synthetic_sd, tablet_system=args.tablet_system, check_seeder=args.check_seeder_args,
               qemu_vkms=args.qemu_vkms, vkms_seconds=args.vkms_seconds, qemu_dual=args.qemu_dual,
               qemu_rng=args.qemu_rng, stock_slot=args.stock_slot, rockchip_fixups=args.rockchip_fixups,
               loader_fdt=args.loader_fdt, loader_args=args.loader_args, trust_gap=args.trust_gap,

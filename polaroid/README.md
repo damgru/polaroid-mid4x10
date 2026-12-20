@@ -741,11 +741,43 @@ With the VM control below and no VKMS, the two counters advanced by
 times. This does not test the physical Rockchip secondary CPU startup
 sequence or demonstrate a boot speedup.
 
+### Check the early Android seeder command
+
+After rebuilding the product with mid4x10-prng.rc, check that Android
+actually applies the system_ext override. Use one emulated CPU without
+the SD guard for this optional trace. Omit --check-seeder-args for
+older products without the override. The virtual RNG is optional.
+
+```sh
+python3 -B polaroid/qemu_early.py "$ANDROID_BUILD" --full-stock "$STOCK_DTB" \
+    --product "$PRODUCT" --tablet-system "$TABLET_RAW" --check-seeder-args \
+    --qemu-rng "$PRIVATE_KERNEL_BUILD/virt-rng"
+```
+
+The ARM trace matches CPU0's current task at sys_execve, bprm_execve
+and its return. It checks the exact argument vector after Linux has
+read the user pages and requires a successful exec. No environment,
+argument strings or RNG data are printed. This requires the ARM kernel
+with CONFIG_CURRENT_POINTER_IN_TPIDRURO and the bprm_execve symbol.
+The separate seeder_smoke.py probe checks client responses.
+
+On a private copy of the 2 GiB tablet image the only additional file
+was the system_ext override. All 2660 previous files matched. The
+7.3.9 guest executed the daemon with the 5000 ms / 100 ms options.
+The previous image failed the argument check as expected. With the
+virtual transport, the new image reached logd and servicemanager
+without an observed seeder timeout. The command still returns an
+error on repeated keystore2 aborts without KeyMint. This is a partial
+startup test and does not qualify a physical provider.
+
+### Virtual RNG transport
+
 To exercise the virtual random device, build its modules in a private
 copy of the matching kernel build tree. It needs the source link, build
-headers and Module.symvers, VIRTIO_MMIO enabled and HW_RANDOM unset.
-The build script creates a fresh virt-rng directory. Keep both modules
-out of the physical image.
+headers and Module.symvers, VIRTIO_MMIO enabled and HW_RANDOM either
+unset or built in. With the built-in core leave HW_RANDOM_VIRTIO unset
+and supply only virtio-rng.ko. The build script creates a fresh virt-rng
+directory. Keep all VM modules out of the physical image.
 
 ```sh
 polaroid/kernel/build-virt-rng.sh "$PRIVATE_KERNEL_BUILD"

@@ -8,13 +8,14 @@ import tempfile
 import struct
 from pathlib import Path
 import unittest
+from unittest.mock import Mock, patch
 
 from qemu_early import (FIRST_STAGE, INIT_PC, android_entry, check_first_stage, check_gic, check_sd,
                         check_pid1, check_sched_clock, check_tick, early, page_set, policy_capability, regions, service_state,
                         check_vm_display, varied_frames, virt_sched_clock, virt_psci_tree,
                         check_user_time, cpu_user_ns, guest_modules, check_vm_rng, seeder_timeout, virt_rng_tree)
 from qemu_handoff import check_rng_transfer
-from qemu_early import UID, rockchip_fdt, verify_slot
+from qemu_early import check_seeder_exec, trace_seeder, UID, rockchip_fdt, verify_slot
 from sd_boot import sd_bootconfig
 
 
@@ -67,6 +68,64 @@ class InitTest(unittest.TestCase):
             early(Path("unused"), **dict(profile, loader_args="stock"))
         with self.assertRaisesRegex(ValueError, "boot CPU isolation"):
             early(Path("unused"), **profile, qemu_dual=True)
+
+    def test_seeder_exec_requires_exact_arm_arguments(self):
+        image = bytearray(1024)
+        expected = [b"/system/bin/prng_seeder", b"--timeout-ms", b"5000",
+                    b"--retry-interval-ms", b"100"]
+
+        def arguments(values):
+            image[:] = bytes(len(image))
+            for i, value in enumerate(values):
+                offset = 256 + 64 * i
+                struct.pack_into("<I", image, 64 + i * 4, offset)
+                image[offset:offset + len(value)] = value
+
+        def read(addr, size):
+            return image[addr:addr + size]
+
+        arguments(expected)
+        self.assertTrue(check_seeder_exec(read, 256, 64))
+        self.assertFalse(check_seeder_exec(read, 320, 64))
+        for values in (expected[:1], expected[:-1], expected + [b"extra"],
+                       expected[:-1] + [b"1000"], expected[:2] + [b"0"] + expected[3:]):
+            arguments(values)
+            with self.subTest(values=values), self.assertRaisesRegex(ValueError, "argument"):
+                check_seeder_exec(read, 256, 64)
+
+    def test_exec_trace_rejects_task_switch_and_error(self):
+        symbols = {"sys_execve": 1, "bprm_execve": 2, "__per_cpu_offset": 3,
+                   "__entry_task": 0xc1234000}
+
+        def regs(sp, status=0):
+            return struct.pack("<I48xI", status, sp).hex().encode()
+
+        caller = 0xc0001000
+        other = 0xc0002000
+        for entered, exited, status, reason in (
+                (other, caller, 0, "different task entered"),
+                (caller, other, 0, "different task returned"),
+                (caller, caller, 1, "exec failed")):
+            tasks = iter([caller, entered, exited])
+
+            def read(address, size):
+                self.assertEqual(size, 4)
+                if address == 3:
+                    return struct.pack("<I", 0x400)
+                self.assertEqual(address, 0xc1234400)
+                return struct.pack("<I", next(tasks))
+
+            snapshots = [regs(8192), regs(8128), regs(8128, status)]
+            with self.subTest(reason=reason), patch("qemu_early.request", side_effect=snapshots), \
+                    patch("qemu_early.check_seeder_exec", return_value=True), \
+                    self.assertRaisesRegex(ValueError, reason):
+                trace_seeder(None, symbols, read, Mock(return_value=4))
+
+    def test_seeder_trace_needs_one_cpu_and_tablet_image(self):
+        for options in ({}, {"qemu_dual": True, "tablet_system": Path("system.raw")},
+                        {"qemu_sd_guard": True, "tablet_system": Path("system.raw")}):
+            with self.assertRaisesRegex(ValueError, "seeder exec trace"):
+                early(Path("unused"), check_seeder=True, **options)
 
     def test_tablet_card_needs_a_product_and_its_own_mode(self):
         with self.assertRaisesRegex(ValueError, "requires"):
