@@ -1,0 +1,19 @@
+{
+  "tadu": 2,
+  "id": "t-c8fddfcb-ac50-400b-b54e-1ee39986e7d2",
+  "title": "Limit RK3126 timer nodes to the two channels used by Linux",
+  "state": "done",
+  "category": "general",
+  "type": "task",
+  "priority": "high",
+  "created": "2026-12-20",
+  "started": "2026-12-20",
+  "assignees": [
+    "agent:codex"
+  ],
+  "closed": "2026-12-20",
+  "result": "Limit RK3126 timer nodes to the two channels used by Linux",
+  "evidence": [
+    "Compiled probe and SD DTBs, verified only timer2..5 disabled. Host test of Linux rk_timer_init with mocked hardware setup reduced four EINVAL returns to zero in both profiles. All four RK312x tests passed with rebuilt probe DTB and stock input."
+  ]
+}

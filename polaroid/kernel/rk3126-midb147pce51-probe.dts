@@ -21,6 +21,23 @@
 	};
 };
 
+/* timer-rockchip uses timer0 for clock events and timer1 as clocksource. */
+&timer2 {
+	status = "disabled";
+};
+
+&timer3 {
+	status = "disabled";
+};
+
+&timer4 {
+	status = "disabled";
+};
+
+&timer5 {
+	status = "disabled";
+};
+
 /* Stock FIQ debugger owns serial2. No PSCI assumptions or secondary CPUs. */
 &uart2 {
 	status = "okay";

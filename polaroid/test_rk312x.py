@@ -105,7 +105,10 @@ class ProbeBoardTest(unittest.TestCase):
         clocks = {uart: ("SCLK_UART2", "PCLK_UART2"), usb: ("HCLK_OTG",),
                   phy: ("SCLK_OTGPHY0",), "/pinctrl/gpio@20080000": ("PCLK_GPIO1",)}
         for index in range(6):
-            clocks[f"/timer@{0x20044000 + 32 * index:x}"] = ("PCLK_TIMER", f"SCLK_TIMER{index}")
+            timer = f"/timer@{0x20044000 + 32 * index:x}"
+            status = subprocess.check_output(["fdtget", "-d", "okay", dt, timer, "status"]).strip()
+            self.assertEqual(status, b"okay" if index < 2 else b"disabled", timer)
+            clocks[timer] = ("PCLK_TIMER", f"SCLK_TIMER{index}")
         for node, names in clocks.items():
             expected = tuple(cell for name in names for cell in (cru, ids[name]))
             self.assertEqual(cells(dt, node, "clocks"), expected, node)

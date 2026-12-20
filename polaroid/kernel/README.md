@@ -40,10 +40,12 @@ These check built-in UART2, timer, pinctrl, USB gadget and PHY drivers,
 storage exclusion, oscillator frequency, clock references and selected
 register and interrupt mappings. The first PHY interrupt matches stock
 BVALID SPI 35. The additional PHY interrupts 51 and 52 and the reset
-state inherited from firmware remain unverified. The inherited SoC
-tree enables six timers while the Rockchip driver uses two. Extra timer
-definitions can produce warnings. The storage exclusions apply to Linux
-only and give no guarantee about earlier firmware access to eMMC.
+state inherited from firmware remain unverified. Both board trees enable only
+timer0 and timer1. Linux 7.3.9 assigns them to clock events and the
+clocksource in discovery order. The other four inherited nodes caused
+four extra calls returning `-EINVAL` in a host test of `rk_timer_init`
+with simulated register setup. Only timer0 is confirmed in the stock DT.
+The storage exclusions apply to Linux only and give no guarantee about earlier firmware access to eMMC.
 
 ## Rebuild on Linux
 
