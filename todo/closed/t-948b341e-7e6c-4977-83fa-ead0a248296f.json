@@ -1,0 +1,19 @@
+{
+  "tadu": 2,
+  "id": "t-948b341e-7e6c-4977-83fa-ead0a248296f",
+  "title": "Measure factory RK3126 playback clock and PCM sample rate with silent OpenSL ES tracks",
+  "state": "done",
+  "category": "general",
+  "type": "task",
+  "priority": "high",
+  "created": "2026-12-20",
+  "started": "2026-12-20",
+  "assignees": [
+    "agent:codex"
+  ],
+  "closed": "2026-12-20",
+  "result": "Measure factory RK3126 playback clock and PCM sample rate with silent OpenSL ES tracks",
+  "evidence": [
+    "Two RAM-only API 22 OpenSL clients on physical stock Android advanced playback at 44100 and 48000 Hz. Both ALSA samples showed 44100 Hz S16_LE stereo, periods 1024, buffer 4096, clock 11289600, speaker low-high-low. Five board tests passed. No audible signal, capture or 48 kHz hardware test."
+  ]
+}

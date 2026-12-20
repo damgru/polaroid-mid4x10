@@ -874,6 +874,44 @@ controller with SPI 19, PL330 requests 0/1 and no external pin mux.
 Card RK_RK312X exposes HiFi PCM 0 and voice PCM 1 in both directions.
 The experimental simple-card describes only HiFi with MCLK at 256 × Fs.
 
+### Stock playback clock and speaker control
+
+Build the two standalone ARM clients against the AOSP API 22 sysroot.
+The build script never contacts a device.
+
+```sh
+polaroid/android/build_stock_audio.sh "$AOSP" "$AOSP/out-mid4x10" "$NEW_PRIVATE_DIR"
+```
+
+The test is specific to stock Android 5.1.1 on this board. Use only
+during idle playback with no recovery in progress or recent storage
+errors. System services may read from eMMC. The clients enqueue silence
+but opening the analog output can still cause a click. Neither changes
+volume, records input, nor writes to any GPIO or mixer control.
+
+Run pcm44100 and pcm48000 separately as UID 2000 from a fresh private
+directory on verified executable tmpfs. Compare each uploaded executable
+byte for byte before running, then remove it and its private directory.
+Sample clk_i2s_2ch and clk_i2s_8ch in /sys/kernel/debug/clk/clk_summary
+during the first second of playback. The client checks idle state,
+OpenSL ES position advancement, running PCM geometry with speaker control
+high and a return to idle. It samples status and GPIO separately, at
+roughly 100 ms intervals. A zero exit code alone cannot establish MCLK.
+
+| Client rate | HiFi playback | First high sample | First running sample | Back to closed and low |
+| --- | --- | --- | --- | --- |
+| 44100 Hz | 44100 Hz | 121 ms | 325 ms | 4920 ms |
+| 48000 Hz | 44100 Hz | 121 ms | 324 ms | 4917 ms |
+
+Times are relative to the initial idle sample, including player setup.
+Both runs reported stereo S16_LE, 1024 frames per period and 4096 per
+buffer on card 0 PCM 0. The stereo clock stayed at 11289600 Hz, or
+256 times the physical rate. The eight-channel gate stayed idle. This
+supports the 44100 Hz primary output profile in the port. It does not
+test the codec at a native 48000 Hz, establish a GPIO delay requirement
+or verify audible output, headphone switching or capture. The observed
+GPIO 30 activity does not resolve the board's spk_use_axp wiring.
+
 The local stock mixer maps media speaker and headphones to Playback Path
 SPK and HP_NO_MIC. Both main and headset microphone media routes refer
 to Capture MIC Path Main Mic. This does not establish a separate headset
