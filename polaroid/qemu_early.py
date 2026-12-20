@@ -761,7 +761,8 @@ def early(build, *, memory=False, full_stock=None, irq=False, timer=False, pid1=
           trust_gap=False, qemu_monitor=None, qemu_radio=None, qemu_h5=None, qemu_vq0=False, qemu_rom=0,
           qemu_h5_client=None, qemu_monitor_graphics=None, qemu_monitor_framework=False,
           qemu_sd_guard=False, qemu_monitor_health=None, qemu_low_rate=False, qemu_monitor_usb=False,
-          qemu_monitor_desktop=False):
+          qemu_monitor_desktop=False, qemu_compact_heap=False):
+    require(not qemu_compact_heap or qemu_monitor_desktop, "compact heap requires --qemu-monitor-desktop")
     require(not qemu_monitor_desktop or qemu_monitor_health, "SD desktop requires --qemu-monitor-health")
     require(not qemu_monitor_usb or qemu_monitor_health, "virtual USB requires --qemu-monitor-health")
     require(not qemu_low_rate or qemu_monitor_framework, "low-rate animation needs monitor framework")
@@ -860,7 +861,7 @@ def early(build, *, memory=False, full_stock=None, irq=False, timer=False, pid1=
             graphics = qemu_monitor_graphics[1] if qemu_monitor_graphics else None
             tablet_system = stage(Path(tmp), aosp, product, client, graphics, h5_client=qemu_h5_client,
                                   vm_runtime=bool(qemu_monitor_health), preopt=bool(qemu_monitor_health),
-                                  low_rate=qemu_low_rate, usb=qemu_monitor_usb)
+                                  low_rate=qemu_low_rate, usb=qemu_monitor_usb, vm_compact_heap=qemu_compact_heap)
         if tablet:
             from ram.sd_card import make_card
             require(not tablet_system.is_symlink() and tablet_system.is_file() and
@@ -1012,6 +1013,9 @@ def early(build, *, memory=False, full_stock=None, irq=False, timer=False, pid1=
                                            low_rate=qemu_low_rate, usb=qemu_monitor_usb,
                                            desktop=qemu_monitor_desktop)
                 check_sd_medium(actual, normal)
+                if qemu_compact_heap:
+                    monitor_slot.check_compact_heap(normal)
+                    print("PASS guest reports all three compact ART heap targets")
                 if qemu_monitor_usb:
                     monitor_slot.check_usb(normal)
                     print("PASS single Android ADB bind and high-speed USB enumeration on dummy_hcd")
@@ -1086,6 +1090,8 @@ if __name__ == "__main__":
     parser.add_argument("--qemu-low-rate", action="store_true", help="stage the quiet boot animation in QEMU")
     parser.add_argument("--qemu-monitor-health", type=Path, metavar="POWER_TEST_KO",
                         help="read a simulated AXP192 through Android BatteryService with VM runtime and preopt")
+    parser.add_argument("--qemu-compact-heap", action="store_true",
+                        help="use 1 GiB tablet ART free-space targets on the disposable SD desktop")
     parser.add_argument("--qemu-monitor-desktop", action="store_true",
                         help="continue the SD Health trial through user unlock and focused Launcher3")
     parser.add_argument("--qemu-monitor-usb", action="store_true",
@@ -1118,12 +1124,15 @@ if __name__ == "__main__":
               qemu_monitor_graphics=args.qemu_monitor_graphics,
               qemu_monitor_framework=args.qemu_monitor_framework, qemu_sd_guard=args.qemu_sd_guard,
               qemu_monitor_health=args.qemu_monitor_health, qemu_low_rate=args.qemu_low_rate,
-              qemu_monitor_usb=args.qemu_monitor_usb, qemu_monitor_desktop=args.qemu_monitor_desktop)
+              qemu_monitor_usb=args.qemu_monitor_usb, qemu_monitor_desktop=args.qemu_monitor_desktop,
+              qemu_compact_heap=args.qemu_compact_heap)
     except TabletBlocked as error:
         raise SystemExit(str(error)) from None
     stage = "time_init" if args.irq else "IRQ initialization"
     end = "after tick_periodic" if args.timer else f"before {stage}"
-    if args.tablet_system or args.qemu_monitor:
+    if args.qemu_monitor_desktop:
+        print("Observed the Android desktop on the virtual SD guest. No physical boot tested.")
+    elif args.tablet_system or args.qemu_monitor:
         print("Stopped after observing early Android services. No boot completion or physical boot tested.")
     elif args.synthetic_sd:
         print("Stopped in first stage. No Android second stage or physical boot tested.")

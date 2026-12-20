@@ -177,6 +177,14 @@ def check_animation(log):
     require(re.search(pattern, log[launches[0].end():], re.M), "no low-rate boot animation playback")
 
 
+def check_compact_heap(log):
+    from tee_image import HEAP_TARGETS
+    expected = b",".join(HEAP_TARGETS[key] for key in
+                         (b"dalvik.vm.heapminfree", b"dalvik.vm.heapmaxfree", b"dalvik.vm.heaptargetutilization"))
+    require(re.findall(rb"^MID4X10-heap=([^\r\n]*)\r?$", log, re.M) == [expected],
+            "missing or incorrect guest ART heap targets")
+
+
 def slot_observed(log, *, h5_client, framework, health=False, usb=False, desktop=False):
     if any(marker in log for marker in (b"Failed to load kernel modules", b"Reboot failed -- System halted",
                                         b"Kernel panic", b"init: Service 'zygote' (pid ",
@@ -217,7 +225,12 @@ def boot(tmp, build, work, card, path, r2, base, blob, *, radio=False, trace_rng
     verify_slot_boot(normal, secure, h5_client=h5_client, usb=usb)
     if h5_client:
         from check_hci_vm import check_h5_client
-        check_h5_client(normal)
+        if desktop:
+            from check_hci_vm import check_h5_android
+            check_h5_android(normal)
+            print("PASS Android Bluetooth ON with zero crashes after BOOT_COMPLETED on simulated H5")
+        else:
+            check_h5_client(normal)
         print("PASS Android Bluetooth Binder client, HCI Reset and ACL echo over simulated H5")
     if low_rate:
         check_animation(normal)

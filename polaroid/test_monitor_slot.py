@@ -180,6 +180,16 @@ class SlotTest(unittest.TestCase):
                           (state, False), (surface + b"Kernel panic", True)):
             self.assertEqual(slot_observed(log, h5_client=False, framework=False, usb=True), done)
 
+    def test_compact_sd_heap(self):
+        from monitor_slot import check_compact_heap
+        with self.assertRaisesRegex(ValueError, "requires --qemu-monitor-desktop"):
+            early(Path("unused"), qemu_compact_heap=True)
+        line = b"MID4X10-heap=512k,8m,0.75\r\n"
+        check_compact_heap(b"shell echo " + line + line)
+        for bad in (b"", b"echo " + line, line + line, line.replace(b"8m", b"32m"), b"MID4X10-heap=,,\n"):
+            with self.assertRaisesRegex(ValueError, "ART heap"):
+                check_compact_heap(bad)
+
     def test_desktop_stop(self):
         with self.assertRaisesRegex(ValueError, "requires --qemu-monitor-health"):
             early(Path("unused"), qemu_monitor_desktop=True)

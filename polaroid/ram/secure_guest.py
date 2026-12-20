@@ -90,6 +90,8 @@ def boot(tmp, bios, kernel, ram, bootargs, *, card=None, timeout=45, rng=False, 
                     )
                     if low_rate:
                         command += b"BootAnimation:D "
+                    if desktop and health:
+                        command += b"lowmemorykiller:I "
                     if trace_dropbox:
                         command += (b"CpuMonitorService:W SystemServiceRegistry:W SystemServiceManager:I "
                                     b"DropBoxManagerService:I am_wtf:I ")
@@ -115,6 +117,9 @@ def boot(tmp, bios, kernel, ram, bootargs, *, card=None, timeout=45, rng=False, 
                 if health and requested and not checking_battery and re.search(
                         rb"^I/boot_progress_ams_ready\( *\d+\): \d+\r*\n", current, re.M):
                     if desktop:
+                        vm.stdin.write(b"echo MID4X10-heap=$(getprop dalvik.vm.heapminfree),"
+                                       b"$(getprop dalvik.vm.heapmaxfree),"
+                                       b"$(getprop dalvik.vm.heaptargetutilization)\n")
                         # Keep the plugged-in SD guest awake before BOOT_COMPLETED.
                         # The virtual board has no physical key to exit s2idle.
                         vm.stdin.write(b"settings put global stay_on_while_plugged_in 7 && "

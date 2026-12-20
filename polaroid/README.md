@@ -1899,6 +1899,25 @@ Extend the BatteryService command above with either or both flags.
   and checks the focused Launcher3 window and drawn status bar. The
   verifier also checks first-user setup and launcher process continuity.
   These wake and window commands are restricted to the disposable VM.
+  With the H5 client the combined test also requires Bluetooth ON
+  with zero crashes after the callback. Short H5 trials still stop at
+  the Binder probe.
+- Add `--qemu-compact-heap` to that desktop run to request ART free
+  targets of 512 KiB and 8 MiB with utilization 0.75. This uses the
+  same property change as `tee_image.py --vm-compact-heap`. Only the
+  expanded VM copy changes. The test reads all three values back
+  from the guest. The log includes lowmemorykiller events in both
+  desktop configurations.
+
+In the single-vCPU run with default heap settings, H5 accepted the
+framework event mask at 499 s. A serial diagnostic after the boot
+property reached 1 showed ON and zero Bluetooth crashes. UserController
+had posted BOOT_COMPLETED but had not finished dispatching it. SystemUI
+was denied two reads of bluetooth_lea_prop. Launcher3 reported a 10 s
+ApkAssets.finalize timeout, exited and bound under a different PID.
+The run was stopped after this failure. Neither the strict Bluetooth
+audit nor desktop continuity passed. The memory sample after the exit
+cannot identify the cause of the timeout.
 
 In the earlier single-vCPU run without a virtual controller, the kernel
 logged 193 descriptor setups through system_run. With dummy_hcd the
