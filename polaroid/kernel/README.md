@@ -1638,6 +1638,29 @@ driver. Omitting the tolerance prevented the first expected release.
 The old input test without the new option still passed. No physical ADC
 readings were injected and hardware debounce remains unverified.
 
+#### Virtual power key
+
+For the diskless input guest with GPIO keys built in and PL061 absent,
+build the unmodified virtual GPIO controller as a module against the same
+kernel. Use a fresh directory outside the checkout.
+
+~~~sh
+GPIO_BUILD=$(mktemp -d)
+cp "$MMU_SRC/drivers/gpio/gpio-pl061.c" "$GPIO_BUILD/"
+echo 'obj-m := gpio-pl061.o' > "$GPIO_BUILD/Makefile"
+make -C "$MMU_SRC" O="$INPUT_BUILD" ARCH=arm LLVM=1 M="$GPIO_BUILD" modules
+python3 -B polaroid/ram/bionic_smoke.py "$AOSP" "$INPUT_BUILD/arch/arm/boot/zImage" \
+  --product "$PROD" --first-stage --input "$INPUT_BUILD" \
+  --power-key "$GPIO_BUILD/gpio-pl061.ko"
+~~~
+
+The guest opens event1 after testing ADC on event0. Once the queue is
+empty, the host sends one system_powerdown request over the disposable
+VM's private QMP socket. The ARM Bionic client requires KEY_POWER down
+and up, each followed by SYN_REPORT, then 100 ms of silence. This tests
+Linux gpio-keys on QEMU virt. Physical wiring, Android key policy and
+wake from suspend remain unverified.
+
 #### Accelerometer and standard input checks
 
 The stock DTB lists four alternative accelerometers. The bound sensor

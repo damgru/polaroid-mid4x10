@@ -80,6 +80,7 @@ def main():
     parser.add_argument("--radio", type=Path, help="QEMU only: load radio modules from kernel output")
     parser.add_argument("--radio-gpio", action="store_true", help="test simulated AXP192 outputs")
     parser.add_argument("--sensors", type=Path, help="QEMU only: STK8312 AIDL service probe directory")
+    parser.add_argument("--power-key", type=Path, help="QEMU only: PL061 module for a power key pulse with --input")
     parser.add_argument("--adc-window", action="store_true", help="test patched Polaroid ADC windows with --input")
     parser.add_argument("--input", type=Path, help="QEMU only: SD input build with simulated ADC and STK8312")
     parser.add_argument("--health-loop", action="store_true", help="test automatic HealthLoop updates with --health")
@@ -166,6 +167,8 @@ def main():
         extract_touch.validate(table)
     if args.radio_gpio and not args.radio:
         parser.error("--radio-gpio requires --radio")
+    if args.power_key and (not args.input or args.network or args.touch):
+        parser.error("--power-key requires --input without networking or touch")
     if args.adc_window and not args.input:
         parser.error("--adc-window requires --input")
     if args.input and (not args.first_stage or args.radio):
@@ -208,6 +211,8 @@ def main():
     if args.vkms_prime:
         sources.extend(["-DVKMS_PRIME_TEST", Path(__file__).with_name("vkms_prime.c")])
     if args.input:
+        if args.power_key:
+            sources.append("-DPOWER_KEY_TEST")
         if args.adc_window:
             sources.append("-DADC_WINDOW_TEST")
         sources.extend(["-DINPUT_TEST", Path(__file__).with_name("input_probe.c"),
@@ -415,11 +420,13 @@ def main():
             if args.camera:
                 for name in ("mid4x10_gc0329.ko", "mid4x10_camera_test.ko"):
                     extra.append((name, 0o100400, (args.input / "camera" / name).read_bytes()))
+            if args.power_key:
+                extra.append(("gpio-pl061.ko", 0o100400, args.power_key.read_bytes()))
             module = args.input / "input-test/mid4x10_input_test.ko"
             extra.append((module.name, 0o100400, module.read_bytes()))
         log = smoke(args.kernel, True, memory=512, thumb=True, extra=extra,
                     first_stage=args.first_stage, network=args.network, vendor_firmware=bool(args.vq0),
-                    health_loop=args.health_loop)
+                    health_loop=args.health_loop, power_key=bool(args.power_key))
         if b"WARNING: linker:" in log or b"linker: Warning:" in log:
             raise SystemExit(f"Linker warning: {log[-1200:]!r}")
         markers = [b"Bionic ARM child ready", b"Android child exited cleanly"]
@@ -512,6 +519,8 @@ def main():
             if args.power:
                 markers.append(b"AXP192 wakeup counters verified for battery, ac and usb")
                 markers.append(b"AXP192 read-only power_supply verified")
+            if args.power_key:
+                markers.extend([b"MID4X10-power-key-ready", b"MID4X10-power-key-pass"])
             if args.adc_window:
                 markers.append(b"ADC five stock window edges verified")
             markers.extend([b"ADC evdev keys and error release verified",

@@ -1,0 +1,19 @@
+{
+  "tadu": 2,
+  "id": "t-a12a5e18-e636-44e8-9721-858f2224706f",
+  "title": "Verify power and ADC key input devices through the read-only tablet acceptance command",
+  "state": "done",
+  "category": "general",
+  "type": "task",
+  "priority": "high",
+  "created": "2026-12-20",
+  "started": "2026-12-20",
+  "assignees": [
+    "agent:codex"
+  ],
+  "closed": "2026-12-20",
+  "result": "Verify power and ADC key input devices through the read-only tablet acceptance command",
+  "evidence": [
+    "Verified distinct ADC and GPIO evdev masks from Linux 7.3.9 on QEMU ARM. Android 17 Bionic saw exact power down/sync/up/sync after a private QMP pulse. Legacy input smoke passed, host isolation and timeout tests passed, 31 acceptance tests passed and factory model was rejected before feature checks. Physical presses and wake remain unverified."
+  ]
+}

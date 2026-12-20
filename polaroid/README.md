@@ -28,7 +28,7 @@ start. Keep recordings, device output and user data outside this repository.
 | Area | Automated evidence | Required physical trial |
 | --- | --- | --- |
 | Startup | Product, ARMv7, Android 17 API 37, boot flag, enforcing SELinux, ADB authentication | Power off fully, unplug the host, start from the power key and reach a responsive launcher. Repeat after data persistence tests. |
-| Display and input | Native size, awake display, focused Launcher3, one Silead event device with slots and both MT axes, STK8312 accelerometer in SensorService | Check all four corners, two simultaneous contacts, lift and tracking, buttons, rotation and wake. |
+| Display and input | Native size, awake display, focused Launcher3, one Silead event device with slots and both MT axes, separate ADC (volume and Back) and GPIO (power) evdev capabilities, STK8312 accelerometer in SensorService | Check all four corners, two simultaneous contacts, lift and tracking, buttons, rotation and wake. |
 | Network | Wi-Fi enabled, global-scope IPv4 and default route on wlan0, Bluetooth adapter ON | Reconnect after sleep, browse HTTPS, pair and play Bluetooth audio while Wi-Fi carries traffic. |
 | Apps and graphics | Exact Chrome and YouTube package names and launcher resolution for user 0 | Verify current releases, open real pages, play and seek streaming video with synchronized sound, record actual GPU and decoder paths. |
 | Audio and cameras | Card 0 MID4X10 playback and capture PCM, distinct internal camera IDs with Front and Back API1 entries | Switch speaker and headphones, record and replay microphone audio, capture and reopen front and rear photos. |

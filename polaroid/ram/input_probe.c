@@ -80,6 +80,41 @@ static int buttons(void)
     return 1;
 }
 
+#ifdef POWER_KEY_TEST
+static int power_key(void)
+{
+    int module = open("/gpio-pl061.ko", O_RDONLY);
+    CHECK(module >= 0 && !syscall(__NR_finit_module, module, "", 0));
+    close(module);
+    CHECK(!mknod("/dev/powerkey", S_IFCHR | 0600, makedev(13, 65)));
+    int fd = -1;
+    for (int i = 0; i < 40; ++i) {
+        fd = open("/dev/powerkey", O_RDONLY | O_NONBLOCK);
+        if (fd >= 0) break;
+        usleep(50000);
+    }
+    CHECK(fd >= 0);
+    struct input_event ev;
+    CHECK(read(fd, &ev, sizeof(ev)) == -1 && errno == EAGAIN);
+    dprintf(1, "MID4X10-power-key-ready\n");
+    const struct { unsigned short type, code; int value; } expected[] = {
+        {EV_KEY, KEY_POWER, 1}, {EV_SYN, SYN_REPORT, 0},
+        {EV_KEY, KEY_POWER, 0}, {EV_SYN, SYN_REPORT, 0},
+    };
+    for (unsigned i = 0; i < sizeof(expected) / sizeof(*expected); ++i) {
+        CHECK(ready(fd));
+        CHECK(read(fd, &ev, sizeof(ev)) == sizeof(ev));
+        CHECK(ev.type == expected[i].type && ev.code == expected[i].code &&
+              ev.value == expected[i].value);
+    }
+    struct pollfd p = {fd, POLLIN, 0};
+    CHECK(poll(&p, 1, 100) == 0);
+    close(fd);
+    dprintf(1, "MID4X10-power-key-pass\n");
+    return 1;
+}
+#endif
+
 static int motion(void)
 {
     unsigned major_id, minor_id;
@@ -221,5 +256,9 @@ int input_ready(void)
         close(fd);
     }
 #endif
-    return buttons() && motion();
+    CHECK(buttons());
+#ifdef POWER_KEY_TEST
+    CHECK(power_key());
+#endif
+    return motion();
 }

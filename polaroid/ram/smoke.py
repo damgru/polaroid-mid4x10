@@ -1,6 +1,11 @@
 #!/usr/bin/env python3
 """Boot an archive under an independent ARM kernel. Diskless by default."""
 import argparse
+import json
+import os
+import select
+import socket as unix_socket
+import time
 from pathlib import Path
 import re
 import subprocess
@@ -12,9 +17,49 @@ else:
     from build import build
 
 
+def power_press(proc, path, deadline):
+    """Wait for the guest to open evdev before pulsing QEMU virt's PL061 line."""
+    data = bytearray()
+
+    def remaining():
+        seconds = deadline - time.monotonic()
+        if seconds <= 0:
+            raise subprocess.TimeoutExpired(proc.args, 0)
+        return seconds
+
+    while b"MID4X10-power-key-ready\n" not in data.replace(b"\r", b""):
+        if not select.select([proc.stdout], [], [], remaining())[0]:
+            raise subprocess.TimeoutExpired(proc.args, 0)
+        chunk = os.read(proc.stdout.fileno(), 8192)
+        if not chunk:
+            raise ValueError(f"Guest stopped before power key probe: {data[-512:]!r}")
+        data.extend(chunk)
+    with unix_socket.socket(unix_socket.AF_UNIX) as client:
+        client.settimeout(min(4, remaining()))
+        client.connect(str(path))
+        with client.makefile("rb") as stream:
+            if "QMP" not in json.loads(stream.readline()):
+                raise ValueError("Missing QMP greeting")
+            for cmd in ("qmp_capabilities", "system_powerdown"):
+                client.sendall(json.dumps({"execute": cmd}).encode() + b"\n")
+                for _ in range(32):
+                    client.settimeout(min(4, remaining()))
+                    reply = json.loads(stream.readline())
+                    if "event" in reply:
+                        continue
+                    if "return" not in reply:
+                        raise ValueError("QEMU rejected power key probe")
+                    break
+                else:
+                    raise ValueError("Missing QMP reply")
+    return bytes(data)
+
+
 def run_guest(kernel, payload, memory, cmdline="rdinit=/init", *, system_disk=None, cpus=1, sd=False,
               inspect_card=None, network=False, dtb=None, timeout=45, capture=None, inspect_timeout=None,
-              virtio_rng=False, touch_once=False):
+              virtio_rng=False, touch_once=False, power_key=False):
+    if power_key and (touch_once or system_disk is not None or capture is not None or network or dtb):
+        raise ValueError("Power key requires a dedicated diskless virt guest")
     with tempfile.TemporaryDirectory() as tmp:
         path = Path(tmp) / "initramfs.gz"
         path.write_bytes(payload)
@@ -47,6 +92,11 @@ def run_guest(kernel, payload, memory, cmdline="rdinit=/init", *, system_disk=No
         rng = ["-object", "rng-random,id=entropy,filename=/dev/urandom",
                "-device", "virtio-rng-device,rng=entropy"] if virtio_rng else []
         gate = []
+        if power_key:
+            key_path = Path(tmp).resolve() / "power.qmp"
+            if "," in str(key_path) or len(bytes(key_path)) >= 108:
+                raise ValueError("Use a short TMPDIR without commas for the power key socket")
+            gate = ["-qmp", f"unix:{key_path},server=on,wait=off"]
         if touch_once:
             # The socket lives only inside this private temporary directory.
             socket = Path(tmp).resolve() / "touch.qmp"
@@ -64,7 +114,17 @@ def run_guest(kernel, payload, memory, cmdline="rdinit=/init", *, system_disk=No
         ], stdin=subprocess.DEVNULL, stdout=capture if capture is not None else subprocess.PIPE,
             stderr=subprocess.STDOUT) as proc:
             try:
+                if power_key:
+                    deadline = time.monotonic() + timeout
+                    try:
+                        prefix = power_press(proc, key_path, deadline)
+                    except Exception:
+                        proc.kill()
+                        raise
+                    timeout = max(0, deadline - time.monotonic())
                 log, _ = proc.communicate(timeout=timeout)
+                if power_key:
+                    log = prefix + log
             except subprocess.TimeoutExpired:
                 proc.kill()
                 log, _ = proc.communicate()
@@ -88,7 +148,7 @@ def run_guest(kernel, payload, memory, cmdline="rdinit=/init", *, system_disk=No
 
 
 def smoke(kernel, require_binder, payload=None, memory=1024, thumb=False, extra=(), first_stage=False, network=False,
-          vendor_firmware=False, health_loop=False):
+          vendor_firmware=False, health_loop=False, power_key=False):
     if payload is None:
         payload = build(thumb=thumb, extra=extra, first_stage=first_stage)
     if build(thumb=thumb, extra=extra, first_stage=first_stage) != payload:
@@ -99,7 +159,7 @@ def smoke(kernel, require_binder, payload=None, memory=1024, thumb=False, extra=
         cmdline += " printk.devkmsg=on"
     if vendor_firmware:
         cmdline += " firmware_class.path=/vendor/firmware"
-    log = run_guest(kernel, payload, memory, cmdline, network=network)
+    log = run_guest(kernel, payload, memory, cmdline, network=network, power_key=power_key)
     match = re.search(rb"MIDB147PCE51: ARM init entered\n[^\n]+\n"
                       rb"MemTotal:\s+[1-9][0-9]+ kB\nMIDB147PCE51: PID1 ready\n", log)
     if not match or b"Kernel panic" in log:
