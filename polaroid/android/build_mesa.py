@@ -31,9 +31,14 @@ def mesa_source(aosp, out, *, vm_softpipe):
     digest = "0551b751a7f2b47937a6f7b8e86f2d6cfcbbdf16dfda493b85bf1ee0ebf66d37"
     if not devices.is_file() or hashlib.sha256(devices.read_bytes()).hexdigest() != digest:
         raise ValueError("Unexpected Mesa EGL device enumeration source")
+    options = source / "src/util/os_misc.c"
+    digest = "14ddf4c7883f07f390d13464fba5dd53dba3f0db432f5899b500c9bc9414e74d"
+    if not options.is_file() or hashlib.sha256(options.read_bytes()).hexdigest() != digest:
+        raise ValueError("Unexpected Mesa option lookup source")
     private = out / "mesa-source"
     shutil.copytree(source, private, ignore=shutil.ignore_patterns(".git"), symlinks=True)
-    for name in ("mid4x10-vkms-egl.patch", "mid4x10-swrast-import.patch"):
+    for name in ("mid4x10-vkms-egl.patch", "mid4x10-swrast-import.patch",
+                 "mid4x10-vm-mesa-options.patch"):
         run("git", "-C", private, "apply", "--unidiff-zero", Path(__file__).resolve().with_name(name))
     return private
 

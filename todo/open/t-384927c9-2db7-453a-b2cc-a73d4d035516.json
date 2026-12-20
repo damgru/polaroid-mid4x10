@@ -1,0 +1,14 @@
+{
+  "tadu": 2,
+  "id": "t-384927c9-2db7-453a-b2cc-a73d4d035516",
+  "title": "Avoid probing unavailable vendor Mesa properties inside Android client processes",
+  "state": "in_progress",
+  "category": "general",
+  "type": "task",
+  "priority": "high",
+  "created": "2026-12-20",
+  "started": "2026-12-20",
+  "assignees": [
+    "agent:codex"
+  ]
+}

@@ -694,6 +694,14 @@ Stock VKMS only has a primary node. Pure Softpipe can draw a pbuffer but the
 unmodified guest failed the EGL_EXT_image_dma_buf_import check. For
 `--vm-softpipe`, build_mesa.py checks the Android EGL source digest and
 applies mid4x10-vkms-egl.patch to a private copy under the output directory.
+An enforcing guest logged 1,501 denied reads across 120 vendor.mesa
+options. This VM has no such overrides. The VM-only options patch keeps
+the debug.mesa and mesa lookups in order and skips the vendor namespace.
+The board keeps the original search order. Rebuild and restage both
+libEGL_mid4x10.so and libgallium_dri.so. The new pair passed the ARM
+window test with ten frames over three buffers. Check the client logs
+in a fresh Android boot before concluding the denials are resolved.
+
 Keep the VM libraries separate from the tablet package. After normal
 device selection fails in software mode, this build checks the kernel
 driver name on /dev/dri/card0 and uses kms_swrast for VKMS. It reports

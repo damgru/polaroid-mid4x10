@@ -48,7 +48,17 @@ class MesaTest(unittest.TestCase):
             with self.assertRaisesRegex(ValueError, "Unexpected Mesa EGL device"):
                 mesa_source(root, root, vm_softpipe=True)
             target.write_bytes((aosp / "external/mesa3d" / devices).read_bytes())
+            options = Path("src/util/os_misc.c")
+            lookup = root / "external/mesa3d" / options
+            lookup.parent.mkdir(parents=True)
+            lookup.write_text("changed source")
+            with self.assertRaisesRegex(ValueError, "Unexpected Mesa option lookup"):
+                mesa_source(root, root, vm_softpipe=True)
+            lookup.write_bytes((aosp / "external/mesa3d" / options).read_bytes())
             private = mesa_source(root, root, vm_softpipe=True)
+            self.assertIn(b'prefices[] = { "debug.", "vendor.", "" }', lookup.read_bytes())
+            self.assertIn(b'prefices[] = { "debug.", "" }', (private / options).read_bytes())
+            self.assertNotIn(b'"vendor."', (private / options).read_bytes())
             scan = (private / devices).read_bytes()
             refresh = scan.index(b"_eglDeviceRefreshList(void)")
             gate = scan.index(b"if (!vm_display_process())", refresh)

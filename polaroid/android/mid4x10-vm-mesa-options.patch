@@ -1,0 +1,9 @@
+--- a/src/util/os_misc.c
++++ b/src/util/os_misc.c
+@@ -166,2 +166 @@
+- *  5) look for "vendor.mesa." prefix
+- *  6) look for "mesa." prefix
++ *  5) look for "mesa." prefix (no vendor overrides on the VM)
+@@ -193 +192 @@
+-   const char *prefices[] = { "debug.", "vendor.", "" };
++   const char *prefices[] = { "debug.", "" };
