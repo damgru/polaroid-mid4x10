@@ -273,8 +273,36 @@ def check_stereo(console, logcat, *, reject_drops=False, sustained=False, indexe
         return check_positions(trace, int(first[0]) - 1, *map(int, stops[0]))
 
 
-def check_record(console, logcat, *, synchronized=False):
+def _check_record_boot(console, logcat):
+    """Correlate the broadcast with system_server and exclude simultaneous WebView tests."""
+    from check_launch import STAMP, fork
+
+    server, events = fork(console, logcat)
+    require(not re.search(rb"MidWebProbe *:|am_proc_start: +\[0,\d+,\d+,org\.mid4x10\.webprobe[,\]]",
+                          logcat), "WebView experiment in same boot")
+
+    def one(pattern, label):
+        hits = list(re.finditer(STAMP + pattern + rb"\r?$", events, re.MULTILINE))
+        require(len(hits) == 1, "expected one " + label)
+        return hits[0].start()
+
+    system = rb"1000 +" + server + rb" +\d+ I UserController: "
+    shell = rb"shell +\d+ +\d+ I "
+    posted = one(system + rb"Posting BOOT_COMPLETED user #0", "boot broadcast")
+    complete = one(system + rb"Finished processing BOOT_COMPLETED for u0", "boot completion")
+    history = one(shell + rb"MidRecordBoot *: u0-broadcast-finished", "broadcast history marker")
+    idle = one(shell + rb"MidRecordBoot *: cpu-idle-ready", "CPU idle marker")
+    gate = one(shell + rb"MID4X10Record: gate ready", "audio gate")
+    # History may precede the asynchronous completion callback. Both must precede idle.
+    require(posted < complete < idle < gate and posted < history < idle,
+            "capture not gated on full broadcast completion")
+
+
+def check_record(console, logcat, *, synchronized=False, after_boot=False):
     """Check the reverse cable, device 1 playback into the primary input on device 0."""
+    if after_boot:
+        _check_record_boot(console, logcat)
+        synchronized = True
     hal = _check_streams(console, logcat, loopback=True)
     require(b"Machine model: linux,dummy-virt" in console, "expected the isolated QEMU virt guest")
     pids = {hal}
@@ -374,6 +402,8 @@ if __name__ == "__main__":
     record = modes.add_parser("record", help="check the separate indexed AudioRecord input experiment")
     record.add_argument("--synchronized", action="store_true",
                         help="also require stimulus after the first read and a successful ALSA drain")
+    record.add_argument("--after-boot", action="store_true",
+                        help="require synchronized capture after user 0 boot completion and CPU idle, without WebView")
     record.add_argument("console", type=Path)
     record.add_argument("logs", nargs="+", type=Path, help="logcat files from one guest, oldest first")
     args = parser.parse_args()
@@ -381,7 +411,7 @@ if __name__ == "__main__":
         boot_clip(args.output)
     elif args.action == "record":
         check_record(read_local(args.console, 64 << 20), b"\n".join(read_local(p, 8 << 20) for p in args.logs),
-                     synchronized=args.synchronized)
+                     synchronized=args.synchronized, after_boot=args.after_boot)
         print("Virtual AudioRecord input verified. Physical microphone untested.")
     elif args.action == "stereo":
         console = read_local(args.console, 64 << 20)

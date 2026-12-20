@@ -1,0 +1,19 @@
+{
+  "tadu": 2,
+  "id": "t-7447bdc8-908b-49ed-aa43-1473ca62e3db",
+  "title": "Wait for boot broadcast completion and quiet CPU periods before AudioRecord on the ARM VM",
+  "state": "done",
+  "category": "general",
+  "type": "task",
+  "priority": "high",
+  "created": "2026-12-20",
+  "started": "2026-12-20",
+  "assignees": [
+    "agent:codex"
+  ],
+  "closed": "2026-12-20",
+  "result": "Wait for boot broadcast completion and quiet CPU periods before AudioRecord on the ARM VM",
+  "evidence": [
+    "ARM VM post-broadcast input 100/100 ordered markers with zero client XRUNs. Original synchronized trace rejected in post-boot mode. Audio unittest discovery passed."
+  ]
+}

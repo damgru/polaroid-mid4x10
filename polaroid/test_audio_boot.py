@@ -206,7 +206,7 @@ class AudioBootTest(unittest.TestCase):
         with self.assertRaisesRegex(ValueError, "exited before"):
             check_stereo(b"".join(lines), log, sustained=True)
 
-    def test_record(self):
+    def record_fixture(self):
         console = CONSOLE + b"OF: fdt: Machine model: linux,dummy-virt\n"
         console += b"""init: ... started service 'mid4x10-audio-wait' has pid 444
 init: Service 'mid4x10-audio-wait' (pid 444) exited with status 0 oneshot
@@ -226,11 +226,15 @@ init: Service 'mid4x10-audio-play' (pid 446) exited with status 0 oneshot
 12-19 10:02:38 shell 446 446 I MID4X10Record: blocks=3300 zero=3199 short=4 tones=99 unique=100 repeated=0 jumps=0 spacing=0 best=100 xruns=0
 12-19 10:02:38 shell 446 446 I MID4X10Record: PASS AudioRecord indexed input
 """
-        check_record(console, log)
         trigger = b"12-19 10:02:06 1003 445 445 I MID4X10Record: input ready, starting stimulus\n"
         drained = b"12-19 10:02:23 1003 445 445 I MID4X10Record: ALSA 0,1 PCM_OUT drained\n"
         synced = log.replace(b"12-19 10:02:19", trigger + b"12-19 10:02:19").replace(
             b"12-19 10:02:38", drained + b"12-19 10:02:38", 1)
+        return console, log, synced, trigger, drained
+
+    def test_record(self):
+        console, log, synced, trigger, drained = self.record_fixture()
+        check_record(console, log)
         check_record(console, synced, synchronized=True)
         for bad in (log, synced + trigger, synced.replace(drained, b""), synced.replace(trigger, b""),
                     synced.replace(trigger, b"") + trigger, drained + synced.replace(drained, b""),
@@ -248,6 +252,92 @@ init: Service 'mid4x10-audio-play' (pid 446) exited with status 0 oneshot
                          (b"spacing=0", b"spacing=1"), (b"repeated=0", b"repeated=1"), (b"PASS", b"FAIL")):
             with self.subTest(field=old), self.assertRaises(ValueError):
                 check_record(console, log.replace(old, new))
+
+    def test_record_after_boot(self):
+        console, _, synced, trigger, drained = self.record_fixture()
+        console += b"init: ... started service 'zygote' has pid 77\n"
+        stamp = b"12-19 10:01:00.001000 "
+        fork = stamp + b"root 77 77 I Zygote  : System server process 88 has been created\n"
+        system = stamp + b"1000 88 89 I UserController: "
+        posted = system + b"Posting BOOT_COMPLETED user #0\n"
+        done = system + b"Finished processing BOOT_COMPLETED for u0\n"
+        history = stamp + b"shell 810 810 I MidRecordBoot: u0-broadcast-finished\n"
+        idle = stamp + b"shell 811 811 I MidRecordBoot: cpu-idle-ready\n"
+        markers = posted + done + history + idle
+        before, gate = synced.split(b"12-19 10:02:00 ", 1)
+        tail = stamp + gate
+        log = fork + before + markers + tail
+        check_record(console, log, after_boot=True)
+        check_record(console, log.replace(done + history, history + done),
+                     synchronized=True, after_boot=True)
+        check_record(console, synced, synchronized=True)
+        for missing in (fork, posted, done, history, idle, trigger, drained):
+            with self.subTest(missing=missing), self.assertRaises(ValueError):
+                check_record(console, log.replace(missing, b""), after_boot=True)
+        for bad in (synced, log + idle, log + done, log.replace(done, done.replace(b" 88 ", b" 99 ")),
+                    log.replace(b"for u0", b"for u10"), log.replace(b"unique=100", b"unique=99"),
+                    log.replace(b"shell 810", b"1000 810"),
+                    log.replace(markers, posted + history + idle + done),
+                    log.replace(markers, history + posted + done + idle),
+                    log.replace(idle, b"") + idle,
+                    log + stamp + b"10000 120 120 I MidWebProbe: START\n",
+                    log + stamp + b"1000 88 89 I am_proc_start: [0,120,10000,org.mid4x10.webprobe,activity]\n"):
+            with self.assertRaises(ValueError):
+                check_record(console, bad, after_boot=True)
+
+    def test_record_boot_script(self):
+        directory = Path(__file__).parent / "ram/audio_loopback/after_boot"
+        rc = (directory / "mid4x10-audio-test.rc").read_text()
+        script = (directory / "mid4x10-record-boot.sh").read_text()
+        self.assertIn("init.svc.mid4x10-audio-wait=stopped && property:debug.mid4x10.record_boot=1\n"
+                      "    start mid4x10-audio-test\n", rc)
+        self.assertEqual(rc.count("start mid4x10-audio-test"), 1)
+        subprocess.run(["sh", "-n"], input=script, text=True, check=True, timeout=5)
+
+        # Exercise only the filter, without accessing an Android guest.
+        program = script.split("    awk '", 1)[1].split("    '", 1)[0]
+        record = """    Historical Broadcast #5:
+      BroadcastRecord{abc android.intent.action.BOOT_COMPLETED/u0/0x2} to user 0
+      Intent { act=android.intent.action.BOOT_COMPLETED flg=0x89000010 (has extras) }
+      caller=null null pid=633 uid=1000 realCallingUid=1000
+      dispatchTime=-7m18s533ms (+1s000ms since enq) finishTime=-1s343ms (+7m17s190ms since disp)
+"""
+        pending = record.replace("Historical Broadcast", "Pending  broadcast").replace(
+            "finishTime=", "receiverTime=")
+
+        def filtered(text):
+            result = subprocess.run(["awk", program], input=text, text=True, capture_output=True, timeout=5)
+            self.assertEqual((result.stdout, result.stderr), ("", ""))
+            return result.returncode
+
+        self.assertEqual(filtered(record), 0)
+        self.assertEqual(filtered(pending.replace("/u0/", "/u10/") + record), 0)
+        for bad in ("", pending, pending + record, record.replace("/u0/", "/u10/"),
+                    record.replace("to user 0", "to user 10"), record.replace("uid=1000 ", "uid=10000 "),
+                    record.replace(".BOOT_COMPLETED", ".LOCKED_BOOT_COMPLETED"),
+                    record.replace("flg=", "pkg=com.example flg="), record.replace("flg=", "cmp=x/y flg="),
+                    record.replace("finishTime=", "receiverTime="), record + "DUMP_FAILED\n",
+                    "DUMP TIMEOUT\n" + record, "Permission Denial\n" + record):
+            with self.subTest(dump=bad):
+                self.assertEqual(filtered(bad), 1)
+
+        # 15%, 14%, 15%, 15% idle. The second sample must restart the count.
+        mock = """i=0
+ticks=100
+idle=0
+sleep() { :; }
+sample() {
+    ticks=$((ticks+100))
+    i=$((i+1))
+    case "$i" in
+      1|3|4) idle=$((idle+15)) ;;
+      2) idle=$((idle+14)) ;;
+      *) exit 55 ;;
+    esac
+}
+"""
+        loop = script[script.index("quiet=0"):script.index("log -p i -t MidRecordBoot cpu-idle-ready")]
+        subprocess.run(["sh"], input=mock + loop + '[ "$i" -eq 4 ]\n', text=True, check=True, timeout=5)
 
     def test_record_fixture(self):
         from android.build_audio_loopback import SOURCE, service_config

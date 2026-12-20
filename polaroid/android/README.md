@@ -1816,6 +1816,26 @@ XRUNs. All three fixture processes exited successfully. This confirms
 the virtual input path in one run, not the physical microphone or a
 repeatable fix for service timeouts.
 
+For a separate post-boot measurement, install the two files from
+[after_boot](../ram/audio_loopback/after_boot) in the disposable VM copy.
+Replace the test service file under `/system/etc/init/` and place
+`mid4x10-record-boot.sh` under `/system/etc/`. Use the same synchronized
+binaries, input patch and loopback device. Leave the WebView probe disabled.
+The shell waits for the system broadcast to user 0 to appear as finished
+in the activity history, then requires at least 15% idle CPU time in
+two consecutive 10-second samples, excluding I/O wait. A timeout,
+missing history or failed dump cannot release the audio services.
+
+```sh
+python3 polaroid/check_audio_boot.py record --after-boot "$CONSOLE" "$OLDER_LOGCAT" "$LATEST_LOGCAT"
+```
+
+Include all log segments from this boot in chronological order.
+This mode also checks the UserController completion callback and
+synchronized capture. One ARM VM boot passed with 100 ordered markers,
+no gaps or repeats and no client overruns. The earlier synchronized
+run passes the original check but lacks the required post-boot evidence.
+
 The product selects the vendor APEX com.android.hardware.audio and the
 AOSP effects configuration. The core AIDL v4 manifest advertises default,
 r_submix and bluetooth. Android 17 converts the XML primary module to

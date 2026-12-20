@@ -1,0 +1,33 @@
+# Private QEMU fixture only. Verify ALSA independently of the unprivileged player.
+service mid4x10-audio-test /system/bin/mid4x10-audio-test
+    user graphics
+    group graphics audio
+    disabled
+    oneshot
+    timeout_period 240
+
+service mid4x10-audio-play /system/bin/mid4x10-audio-play vm-record
+    user shell
+    group shell
+    seclabel u:r:shell:s0
+    disabled
+    oneshot
+    timeout_period 240
+
+service mid4x10-audio-wait /system/bin/sh /system/etc/mid4x10-record-boot.sh
+    user shell
+    group shell
+    seclabel u:r:shell:s0
+    disabled
+    oneshot
+    timeout_period 2400
+
+on property:sys.boot_completed=1
+    start mid4x10-audio-wait
+
+# A failed or timed out gate must not launch the probe.
+on property:init.svc.mid4x10-audio-wait=stopped && property:debug.mid4x10.record_boot=1
+    start mid4x10-audio-test
+
+on property:init.svc.mid4x10-audio-test=running
+    start mid4x10-audio-play
