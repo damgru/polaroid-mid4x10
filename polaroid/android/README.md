@@ -1064,6 +1064,21 @@ the old window dump. The stricter --window mode remains unchanged. The
 desktop snapshot lacked the finished broadcast and the Launcher3 launch
 time event. It does not certify the full cold-start sequence.
 
+After that snapshot, the 1 GiB guest with 512 MiB zRAM started the
+WebView probe before broadcast delivery finished. The low memory killer
+reported a breached minimum watermark even after a kill and terminated
+the Launcher3 process (oom_score_adj 100, RSS 197164 KiB, anonymous RSS
+101084 KiB, swap 28448 KiB). Zygote reported signal 9. This differs from
+the previous Java exception. WebView reached DOM_OK, system_server
+finished processing BOOT_COMPLETED and then the pixel check failed.
+The launch-time event for the web probe cannot substitute for home.
+
+Compare a fresh run that waits for the user 0 broadcast before requesting
+the page with an otherwise identical run using 768 MiB zRAM. Verify the
+actual event order and swap size in the logs. Keep LMKD active and never
+use eMMC for the test. The larger swap limit changes the maximum logical
+capacity of compressed RAM. It does not add physical memory.
+
 ### Launcher3 crash after taskbar teardown
 
 In a standalone WebView trial, Launcher3 removed the taskbar when the

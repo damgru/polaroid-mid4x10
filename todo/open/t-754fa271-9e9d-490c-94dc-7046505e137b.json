@@ -1,0 +1,14 @@
+{
+  "tadu": 2,
+  "id": "t-754fa271-9e9d-490c-94dc-7046505e137b",
+  "title": "Keep Launcher3 alive while opening WebView on the 1 GiB guest and measure zRAM effects",
+  "state": "in_progress",
+  "category": "general",
+  "type": "task",
+  "priority": "high",
+  "created": "2026-12-20",
+  "started": "2026-12-20",
+  "assignees": [
+    "agent:codex"
+  ]
+}
