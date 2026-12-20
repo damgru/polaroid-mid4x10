@@ -14,6 +14,7 @@
   "notes": [
     "Baseline confirmed ANR and storage session timeout followed by process restart and MOUNTED. ARM speed ODEX selected in comparison run, 97 ART results, no dex2oat. Still need continuity through boot and a shared volume check.",
     "Three mount timeouts with speed ODEX. Guest FUSE visible while CHECKING. Later MOUNTED, same MediaProvider PID through successful shell create/read/delete in Download. Boot continuity remains unconfirmed.",
-    "Dual SD MediaProvider kept one process through BOOT_COMPLETED and desktop. Two mount timeouts and one state notification timeout still failed combined run. Process survival and storage error checks now report independently."
+    "Dual SD MediaProvider kept one process through BOOT_COMPLETED and desktop. Two mount timeouts and one state notification timeout still failed combined run. Process survival and storage error checks now report independently.",
+    "Dual SD timing revealed first three mounts timed out before service connection. Isolate process creation and service initialization latency, then notification latency. Keep original wait limits."
   ]
 }

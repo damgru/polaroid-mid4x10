@@ -2094,6 +2094,29 @@ and a 10-second notification wait. Time spent before entering the wait
 and after it expires may appear in these intervals. Missing or reordered
 events cannot establish a cause. The normal storage checks still apply.
 
+In the instrumented dual SD desktop run, a second read of the same
+guest event buffer supplied process timestamps. The trace now includes
+those events directly. They can precede the request on a warm start.
+The times below use the guest monotonic clock relative to the first
+session request. They measure this emulator run only.
+
+| Elapsed | Evidence |
+| ---: | --- |
+| 599 ms | Android accepted the binding request |
+| 1,077 ms | ActivityManager reported the MediaProvider process start |
+| 20,968 ms | ActivityManager logged am_proc_bound |
+| 21,340 / 56,965 / 89,226 ms | Three failed mounts, each with a TimeoutException |
+| 102,154 ms | Fourth session request |
+| 109,199 ms | First observed service connection |
+| 110,424 / 110,839 ms | Provider start marker and FUSE thread start |
+| 128,169 ms | Volume notification failure after a separate timeout |
+
+The first three failures precede the first observed FUSE thread. The
+process binding event cannot establish readiness of the storage service.
+The gap includes retries and scheduling delays. Do not assign the whole
+interval to a single provider operation. The notification failed after
+the FUSE thread started and requires separate investigation.
+
 In the dual Cortex-A7 SD guest with the RK3126 RAM layout, virtual OP-TEE,
 VQ0 ROM 1, simulated battery and USB, we combined the desktop, compact
 heap, single queue, low-rate animation and MediaProvider speed options.

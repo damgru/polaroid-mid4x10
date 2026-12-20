@@ -6,6 +6,8 @@ import re
 
 LINE = re.compile(rb" *([0-9]+)\.([0-9]{3}) +[0-9]+ +[0-9]+ [IEW] (\w+) *: (.*)")
 EVENTS = (
+    (b"am_proc_start", rb"\[0,\d+,\d+,com\.android\.providers\.media\.module,.*\]", "process-start"),
+    (b"am_proc_bound", rb"\[0,\d+,com\.android\.providers\.media\.module\]", "process-bound"),
     (b"StorageSessionController", rb"Creating and starting session with id: emulated;0", "request"),
     (b"StorageUserConnection", rb"Binding to the ExternalStorageService for user 0", "bind"),
     (b"StorageUserConnection", rb"Bound to the ExternalStorageService for user 0", "bound"),
@@ -29,9 +31,10 @@ def timeline(console):
             if source == tag and re.fullmatch(pattern, message):
                 events.append((int(seconds) * 1000 + int(millis), name))
                 break
-    if not events or events[0][1] != "request":
+    requests = [time for time, name in events if name == "request"]
+    if not requests or next(name for _, name in events if not name.startswith("process-")) != "request":
         raise ValueError("missing initial emulated storage request")
-    start = events[0][0]
+    start = requests[0]
     if any(b[0] < a[0] for a, b in zip(events, events[1:])):
         raise ValueError("out-of-order storage timestamps")
     return [(time - start, event) for time, event in events]
@@ -39,7 +42,7 @@ def timeline(console):
 
 def report(console):
     for elapsed, event in timeline(console):
-        print(f"SD storage +{elapsed} ms {event}")
+        print(f"SD storage {elapsed:+d} ms {event}")
 
 
 if __name__ == "__main__":

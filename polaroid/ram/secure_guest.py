@@ -45,6 +45,8 @@ def boot(tmp, bios, kernel, ram, bootargs, *, card=None, timeout=45, rng=False, 
          framework=False, dual=False, desktop=False, touch=None, split_monitor=False, relocated_tree=None,
          trace_rng=False, trace_dropbox=False, audio_wake=False, health=False, low_rate=False, usb=False,
          single_queue=False, storage_trace=False):
+    if storage_trace and not (framework and desktop and health):
+        raise ValueError("storage trace needs the SD desktop console")
     if single_queue and not (health and desktop):
         raise ValueError("broadcast queue check needs the SD desktop")
     if usb and not health:
@@ -109,14 +111,15 @@ def boot(tmp, bios, kernel, ram, bootargs, *, card=None, timeout=45, rng=False, 
                     if storage_trace:
                         # Keep the existing brief event stream intact. The SD VM
                         # has no guest files or host shares for diagnostic output.
-                        vm.stdin.write(b"logcat -b system -b main -v threadtime -v monotonic "
-                                       b"-e 'session with id: emulated;0|ExternalStorageService|"
+                        vm.stdin.write(b"logcat -b events -b system -b main -v threadtime -v monotonic "
+                                       b"-e 'com[.]android[.]providers[.]media[.]module|"
+                                       b"session with id: emulated;0|ExternalStorageService|"
                                        b"session for id: emulated;0|thread for emulated;0|"
                                        b"Failed to mount volume|Failed to notify volume state changed|"
                                        b"emulated;0.*(MOUNTED|CHECKING)' "
                                        b"StorageUserConnection:I StorageSessionController:I "
                                        b"ExternalStorageServiceImpl:I FuseDaemonThread:I "
-                                       b"StorageManagerService:I '*:S' &\n")
+                                       b"StorageManagerService:I am_proc_start:I am_proc_bound:I '*:S' &\n")
                     if touch:
                         vm.stdin.write(touch.trace)
                     if audio_wake:

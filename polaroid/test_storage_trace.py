@@ -3,6 +3,7 @@ import unittest
 from pathlib import Path
 
 from qemu_early import early
+from ram import secure_guest
 from storage_trace import timeline
 
 
@@ -23,10 +24,24 @@ class StorageTraceTest(unittest.TestCase):
                                              (25130, "request"), (25202, "connected"),
                                              (25502, "start"), (25602, "fuse")])
 
+    def test_process_before_session(self):
+        start = b"119.000  123  777 I am_proc_start: [0,80,10093,com.android.providers.media.module,bound-service,{}]\n"
+        bound = b"121.000  123  666 I am_proc_bound: [0,80,com.android.providers.media.module]\n"
+        other = start.replace(b"media.module", b"media.module.other")
+        self.assertEqual(timeline(other + start + REQUEST + bound),
+                         [(-998, "process-start"), (0, "request"), (1002, "process-bound")])
+        with self.assertRaises(ValueError):
+            timeline(start + bound)
+
     def test_refuse_unusable_timestamps(self):
         for log in (b"", BIND, REQUEST + FAIL + BIND, REQUEST.replace(b";0", b";10")):
             with self.assertRaises(ValueError):
                 timeline(log)
+
+    def test_reject_foreground_logcat_before_starting_guest(self):
+        for config in (dict(framework=True), dict(health=True, framework=True), dict(desktop=True)):
+            with self.assertRaisesRegex(ValueError, "storage trace needs"):
+                secure_guest.boot(Path("unused"), None, None, None, None, storage_trace=True, **config)
 
     def test_require_desktop(self):
         with self.assertRaisesRegex(ValueError, "storage trace requires"):
