@@ -4050,8 +4050,19 @@ The player reported kick=1, ready=4 and error=0. The video checker
 accepted both Canvas samples, advancing media time and the ended event
 302.233 s after START. These timings include startup and polling.
 Chromium reported GPU context loss about 100 s after PASS, following
-the return to Launcher3. A single playback does not establish reuse
+the return to Launcher3, Activity destruction and isolated renderer
+exit. A single playback does not establish reuse
 of the context, smooth playback or recovery after a reload.
+
+For the repeated test build with `--video-repeat` instead of
+`--video-debug`. Launch the same VIDEO action once. After the first
+ended event the Activity destroys the WebView, waits 120 seconds and
+creates another WebView. Each document must have its expected body ID
+and no existing video element or probe state. Allow 600 seconds per
+playback plus the intervening wait. Check with
+`python3 -B polaroid/check_webview_probe.py --video-repeat "$OLDER_LOGCAT" "$LATEST_LOGCAT"`.
+The two independent sample sequences must share one Activity and main
+thread. An isolated renderer may exit between views.
 
 ```sh
 python3 -B polaroid/check_webview_probe.py "$OLDER_LOGCAT" "$LATEST_LOGCAT"

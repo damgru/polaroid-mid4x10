@@ -25,7 +25,9 @@ import java.nio.charset.StandardCharsets;
 /** Offline WebView test for an isolated ARM Android 17 guest. Never accepts external content. */
 public final class Probe extends Activity {
     private String tag = "MidWebProbe";
-    private boolean video, videoDebug;
+    private boolean video, videoDebug, repeat;
+    private int run = 1;
+    private final Runnable timeout = () -> end("FAIL timeout");
     private static final String DIAG = "MidVideoDiag";
     private int traces;
     private String previousTrace;
@@ -79,10 +81,16 @@ public final class Probe extends Activity {
             end("FAIL runtime");
             return;
         }
-        main.postDelayed(() -> end("FAIL timeout"), 600000);
+        canvasDiagnostic = enabled("canvas.marker");
+        videoDebug = video && enabled("video.marker");
+        repeat = videoDebug && enabled("repeat.marker");
+        openPage();
+    }
+
+    private void openPage() {
+        if (done) return;
+        main.postDelayed(timeout, 600000);
         try {
-            canvasDiagnostic = enabled("canvas.marker");
-            videoDebug = video && enabled("video.marker");
             web = !canvasDiagnostic ? new WebView(this) : new WebView(this) {
                 @Override protected void onDraw(Canvas canvas) {
                     super.onDraw(canvas);
@@ -103,17 +111,18 @@ public final class Probe extends Activity {
             if (video) settings.setMediaPlaybackRequiresUserGesture(false);
             web.setWebViewClient(new WebViewClient() {
                 @Override public boolean onRenderProcessGone(WebView view, RenderProcessGoneDetail detail) {
-                    end("FAIL renderer");
+                    if (view == web) end("FAIL renderer");
                     return true;
                 }
 
                 @Override public void onPageFinished(WebView view, String url) {
-                    if (done || loaded) return;
+                    if (done || view != web || loaded) return;
                     if (videoDebug) Log.i(DIAG, url.startsWith("data:") ? "PAGE" : "OTHER_PAGE");
                     if (!url.startsWith("data:")) return;
                     loaded = true;
                     if (video) {
-                        startVideo();
+                        if (repeat) verifyDocument(view);
+                        else startVideo();
                         return;
                     }
                     view.evaluateJavascript(JS, result -> {
@@ -143,11 +152,67 @@ public final class Probe extends Activity {
             });
             setContentView(web);
             String page = video ? "<!doctype html><body></body>" : HTML;
+            if (repeat) page = "<!doctype html><body id='playback" + run + "'></body>";
             if (videoDebug) Log.i(DIAG, "LOAD");
             web.loadData(Base64.encodeToString(page.getBytes(StandardCharsets.UTF_8),
                     Base64.NO_WRAP), "text/html", "base64");
         } catch (RuntimeException | LinkageError error) {
             end("FAIL init");
+        }
+    }
+
+    private void verifyDocument(WebView view) {
+        String check = "document.body.id==='playback" + run + "' && !document.querySelector('video')"
+                + " && typeof window.midVideo==='undefined' && typeof window.midTrace==='undefined'";
+        try {
+            view.evaluateJavascript(check, result -> {
+                if (done || view != web) return;
+                if (!"true".equals(result)) {
+                    end("FAIL document");
+                    return;
+                }
+                Log.i(tag, "DOCUMENT " + run);
+                startVideo();
+            });
+        } catch (RuntimeException error) {
+            end("FAIL document");
+        }
+    }
+
+    private void closePage() {
+        WebView previous = web;
+        web = null;
+        if (previous == null) return;
+        if (previous.getParent() instanceof ViewGroup)
+            ((ViewGroup) previous.getParent()).removeView(previous);
+        previous.destroy();
+    }
+
+    private void completedVideo() {
+        if (!repeat) {
+            end("PASS VP9_WEBM_CANVAS");
+        } else if (run == 2) {
+            end("PASS VP9_WEBM_CANVAS_REPEAT");
+        } else {
+            // Leave time for the previous renderer and graphics context to be reclaimed.
+            // Keep the Activity alive, without retaining its WebView or any JS callback.
+            main.removeCallbacks(timeout);
+            try {
+                closePage();
+            } catch (RuntimeException error) {
+                end("FAIL close");
+                return;
+            }
+            Log.i(tag, "CLOSED 1");
+            main.postDelayed(() -> {
+                if (done) return;
+                run = 2;
+                loaded = false;
+                reported = traces = 0;
+                previousTrace = null;
+                Log.i(tag, "REOPEN 2");
+                openPage();
+            }, 120000);
         }
     }
 
@@ -202,7 +267,7 @@ public final class Probe extends Activity {
                 }
                 int stage = result.charAt(0) - '0';
                 while (reported < stage) Log.i(tag, STAGES[reported++]);
-                if (stage == STAGES.length) end("PASS VP9_WEBM_CANVAS");
+                if (stage == STAGES.length) completedVideo();
                 else main.postDelayed(this::pollVideo, 1000);
             });
         } catch (RuntimeException error) {
@@ -319,10 +384,7 @@ public final class Probe extends Activity {
         if (!done) Log.i(tag, "FAIL interrupted");
         done = true;
         main.removeCallbacksAndMessages(null);
-        if (web != null) {
-            if (web.getParent() instanceof ViewGroup) ((ViewGroup) web.getParent()).removeView(web);
-            web.destroy();
-        }
+        closePage();
         super.onDestroy();
     }
 }

@@ -146,3 +146,50 @@ class TestWebVideoProbe(unittest.TestCase):
                 self.assertNotIn(b"private-sentinel", result.stdout + result.stderr)
                 if code == 0:
                     self.assertEqual(result.stdout, b"PASS VP9_WEBM_CANVAS\n")
+
+
+REPEAT_ROWS = VIDEO_ROWS[:5] + [VIDEO_MAIN + msg + b"\n" for msg in (
+    b"PROVIDER com.android.webview", b"DOCUMENT 1", b"VP9_READY", b"FRAME_FIRST",
+    b"TIME_ADVANCED", b"FRAME_LAST", b"ENDED", b"CLOSED 1", b"REOPEN 2",
+    b"PROVIDER com.android.webview", b"DOCUMENT 2", b"VP9_READY", b"FRAME_FIRST",
+    b"TIME_ADVANCED", b"FRAME_LAST", b"ENDED", b"PASS VP9_WEBM_CANVAS_REPEAT")]
+REPEAT = b"".join(REPEAT_ROWS)
+
+
+class RepeatVideoTest(unittest.TestCase):
+    def test_exact_repeat(self):
+        self.assertTrue(passed(REPEAT, video_repeat=True))
+        self.assertFalse(passed(VIDEO, video_repeat=True))
+        self.assertFalse(passed(REPEAT, video=True))
+        self.assertFalse(passed(REPEAT))
+        for index, row in enumerate(REPEAT_ROWS):
+            prefix, suffix = REPEAT_ROWS[:index], REPEAT_ROWS[index + 1:]
+            self.assertFalse(passed(b"".join(prefix + suffix), video_repeat=True))
+            self.assertFalse(passed(b"".join(prefix + [row, row] + suffix), video_repeat=True))
+            if suffix:
+                swapped = prefix + [suffix[0], row] + suffix[1:]
+                self.assertFalse(passed(b"".join(swapped), video_repeat=True))
+
+    def test_reopen_same_app(self):
+        first, second = REPEAT.split(b"CLOSED 1\n")
+        first += b"CLOSED 1\n"
+        for extra in (LAUNCH, VIDEO_CREATE, VIDEO_MAIN + b"FAIL renderer\n",
+                      STAMP + b"1000 98 99 I am_proc_died: [0,182,org.mid4x10.webprobe,0,10]\n",
+                      STAMP + b"10075 182 182 I wm_on_destroy_called: "
+                      b"[42,org.mid4x10.webprobe.Probe,performDestroy,1234]\n"):
+            self.assertFalse(passed(first + extra + second, video_repeat=True))
+        for old, new in ((b"DOCUMENT 2", b"DOCUMENT 1"), (b"182 182", b"183 183"),
+                         (b"182 182", b"182 183"), (b"10075", b"10076"),
+                         (b"MidWebVideo", b"MidWebProbe"), (b"ENDED", b"FAIL end")):
+            self.assertFalse(passed(first + second.replace(old, new), video_repeat=True))
+        renderer = STAMP + b"1000 98 99 I am_proc_died: [0,183,com.android.webview:sandboxed_process1,0,10]\n"
+        self.assertTrue(passed(first + renderer + second, video_repeat=True))
+
+    def test_repeat_cli(self):
+        with tempfile.TemporaryDirectory() as temp:
+            path = Path(temp) / "repeat"
+            path.write_bytes(REPEAT)
+            script = Path(__file__).with_name("check_webview_probe.py")
+            result = subprocess.run([sys.executable, "-B", script, "--video-repeat", path],
+                                    capture_output=True, check=True)
+            self.assertEqual(result.stdout, b"PASS VP9_WEBM_CANVAS_REPEAT\n")
