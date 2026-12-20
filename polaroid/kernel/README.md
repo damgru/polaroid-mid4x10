@@ -323,6 +323,24 @@ debugfs. Brightness is the driver's reported value, not measured luminance.
 | On | low | enabled | 1 | 200 |
 | Off again | high | disabled | 0 | 0 |
 
+A second read-only check on Android 5.1.1 found the LCDC clock under
+`/sys/kernel/debug/clk/xin24m/clk_gpll/dclk_lcdc0`. The two clk_rate
+files reported 594 MHz and 39.6 MHz, with the LCDC enable count at zero.
+Run the optional test with an ARM SD build and Unicorn installed.
+
+```sh
+PANEL_BUILD="$RNG_SD_OUT" STOCK_DTB="$STOCK_DTB" PYTHONPATH=polaroid \
+  python3 -B -m unittest test_panel.PanelTest.test_pixel_clock
+```
+
+The test compares the stock mux and divider at CRU offset 0xb0 with
+the linked Linux 7.3.9 branch table and the SD device tree. It runs the
+ARM clock callbacks on synthetic registers. Both TEE profiles selected
+GPLL at index 1 and divided by 15. All 256 sampled initial words
+preserved bits 2–7. The test supplies the parent explicitly and models
+the CRU write mask. It does not check automatic selection by the clock
+framework, electrical output or LVDS lock.
+
 The active clock was 39.6 MHz. The stock DT specifies a 10 ms GPIO delay,
 PWM0 at 25,000 ns and a linear 0–255 brightness table with default 128.
 The separate display DT represents the active-low switch as a fixed

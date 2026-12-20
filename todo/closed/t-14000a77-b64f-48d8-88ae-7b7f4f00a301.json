@@ -1,0 +1,19 @@
+{
+  "tadu": 2,
+  "id": "t-14000a77-b64f-48d8-88ae-7b7f4f00a301",
+  "title": "Verify the RK3126 LCDC clock parent and divider against the linked ARM kernel and running stock tablet",
+  "state": "done",
+  "category": "general",
+  "type": "task",
+  "priority": "high",
+  "created": "2026-12-20",
+  "started": "2026-12-20",
+  "assignees": [
+    "agent:codex"
+  ],
+  "closed": "2026-12-20",
+  "result": "Verify the RK3126 LCDC clock parent and divider against the linked ARM kernel and running stock tablet",
+  "evidence": [
+    "Read stock xin24m/clk_gpll/dclk_lcdc0 rates at 594 and 39.6 MHz. Verified linked Linux mux and divider callbacks under Unicorn on the SD TEE and SD TEE RNG profiles. Five panel tests passed per build. Physical output still unverified."
+  ]
+}
