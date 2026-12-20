@@ -32,7 +32,7 @@ def verify_reset(trace, secure):
             "unexpected ARM security state or interrupt mask")
 
 
-def run(work, selector):
+def run(work, selector, *, clocks=False):
     payload = load(selector)
     check_virtual_gic(work)
     ram, split, base, size, shm, console = layout(work)
@@ -75,17 +75,29 @@ def run(work, selector):
                         "unexpected board setup stack or link")
                 require(request(sock, "m67ffff24,4") == struct.pack("<I", BASE + 0x534).hex().encode(),
                         "wrong saved return address")
+                if clocks:
+                    snapshot = struct.unpack("<17I", bytes.fromhex(request(sock, "g").decode()))
+                    require(snapshot[:16] == regs, "reset registers changed while stopped")
+                    stack = bytes.fromhex(request(sock, "m67ffff20,e0").decode())
             finally:
                 if vm.poll() is None:
                     vm.kill()
         verify_reset((tmp / "trace").read_text(), (tmp / "secure").read_text())
     print(f"PASS OP-TEE to {len(RESET_PATH)} stock ARM instructions in nonsecure SVC mode")
-    print("Stopped at board setup, SP=0x67ffff20. No peripheral setup or Linux boot.")
+    if clocks:
+        from stock_clocks import replay
+        for offset in (4, 0x24, 0x34, None):
+            replay(payload, snapshot, stack, stuck=offset)
+        print("PASS simulated APLL/CPLL/GPLL lock waits, 300/400/594 MHz settings and initial global data")
+        print("Stopped before SoC identification. No physical clocks or Linux boot tested.")
+    else:
+        print("Stopped at board setup, SP=0x67ffff20. No peripheral setup or Linux boot.")
 
 
 if __name__ == "__main__":
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("work", type=Path)
     parser.add_argument("selector", type=Path)
+    parser.add_argument("--clocks", action="store_true", help="continue board setup in Unicorn with simulated PLLs")
     options = parser.parse_args()
-    run(options.work, options.selector)
+    run(options.work, options.selector, clocks=options.clocks)

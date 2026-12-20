@@ -408,6 +408,26 @@ monitor itself. Neither the physical first stage nor the clock and
 memory controller setup is exercised. The later bootrk replay is a
 separate test. The gap between these tests includes U-Boot relocation.
 
+With Unicorn 2.1.4 installed, append `--clocks` to continue from
+the QEMU breakpoint. The harness transfers r0-r15, CPSR and 224 bytes
+of live stack to a fresh ARM emulator with the same pinned loader.
+It models the clock register reads and a synthetic GRF chip tag of
+0x3136. The model does not transfer CP15 state or emulate TrustZone.
+
+For a 24 MHz input, the stock integer dividers select APLL 300 MHz,
+CPLL 400 MHz and GPLL 594 MHz. The check covers 31 ordered register
+accesses including slow and normal mode transitions and two reads
+per lock bit. No DDR PLL write occurs here. With each lock withheld
+in turn the corresponding wait loop still ran at the 5000-instruction
+limit. This does not test the much longer firmware timeout.
+
+With all three locks asserted on the second read the stock code clears
+54 words at 0x67ffff28, assigns r9 and records the U-Boot memory size
+0xa6edc at offset 0x3c. The test stops at 0x600008fc before SoC
+identification. These results cover register programming intent only.
+Actual oscillator rates and the effects of changing clocks while
+OP-TEE runs on the board remain unverified.
+
 #### Replaying the factory Linux jump
 
 With the private four-slot U-Boot capture, Unicorn and QEMU, opt into

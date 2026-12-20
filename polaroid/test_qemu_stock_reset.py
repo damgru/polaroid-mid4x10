@@ -1,5 +1,6 @@
 """Nonsecure reset trace checks and optional private guest."""
 import os
+from importlib.util import find_spec
 from pathlib import Path
 import unittest
 
@@ -25,3 +26,20 @@ class ResetTest(unittest.TestCase):
                          "needs one-core RK RAM monitor and private U-Boot")
     def test_stock_reset(self):
         run(Path(os.environ["RKRAM_WORK"]), Path(os.environ["SD_SELECTOR"]))
+
+    def test_pll_settings(self):
+        from stock_clocks import expected_io
+        operations = expected_io()
+        self.assertEqual(len(operations), 31)
+        writes = {offset: value for offset, value in operations if value is not None}
+        self.assertFalse(any(0x10 <= offset < 0x20 for offset in writes))
+        for offset, mhz in ((0, 300), (0x20, 400), (0x30, 594)):
+            con0, con1 = writes[offset], writes[offset + 4]
+            self.assertEqual(24 * (con0 & 0xfff), mhz * (con1 & 63) * ((con0 >> 12) & 7) * ((con1 >> 6) & 7))
+            self.assertEqual(writes[offset + 8], 0)
+            self.assertEqual(operations.count((offset + 4, None)), 2)
+
+    @unittest.skipUnless(os.getenv("RKRAM_WORK") and os.getenv("SD_SELECTOR") and find_spec("unicorn"),
+                         "needs virtual monitor, private U-Boot and Unicorn")
+    def test_stock_clocks(self):
+        run(Path(os.environ["RKRAM_WORK"]), Path(os.environ["SD_SELECTOR"]), clocks=True)

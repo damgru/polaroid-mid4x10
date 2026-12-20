@@ -1,0 +1,19 @@
+{
+  "tadu": 2,
+  "id": "t-bb28a05d-24c9-463d-96fd-f36570f06d9f",
+  "title": "Exercise stock ARM clock setup and initial global data after OP-TEE reset",
+  "state": "done",
+  "category": "general",
+  "type": "task",
+  "priority": "high",
+  "created": "2026-12-21",
+  "started": "2026-12-21",
+  "assignees": [
+    "agent:codex"
+  ],
+  "closed": "2026-12-21",
+  "result": "Exercise stock ARM clock setup and initial global data after OP-TEE reset",
+  "evidence": [
+    "Real QEMU reset snapshot continued through 31 simulated register operations and 54 global data stores in Unicorn. All three withheld locks stayed in polling loops for bounded runs. 14 tests passed, three private logs skipped."
+  ]
+}
