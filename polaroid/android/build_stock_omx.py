@@ -29,7 +29,9 @@ def idr_assets():
     return {"sps": prefix + sps, "pps": prefix + pps, "frame0": h264_frame.idr()}
 
 
-def build(aosp, out, dest, pool=False, hantro_idr=False):
+def build(aosp, out, dest, pool=False, hantro_idr=False, gles=False):
+    if gles and not hantro_idr:
+        raise ValueError("--gles requires --hantro-idr")
     if hantro_idr and not pool:
         raise ValueError("--hantro-idr requires --binder-pool")
     dest = dest.resolve()
@@ -56,6 +58,8 @@ def build(aosp, out, dest, pool=False, hantro_idr=False):
         extra = ["-DBINDER_POOL", obj, lib / "libbinder.so", lib / "libutils.so"]
     if hantro_idr:
         extra.append("-DHANTRO_IDR")
+    if gles:
+        extra.extend(["-DOMX_GLES", SOURCE.with_name("stock_gles.c"), "-lEGL", "-lGLESv2"])
     binary = dest / "stock_omx"
     subprocess.run([clang / "bin/clang", "--target=armv7a-linux-androideabi22", "-mcpu=cortex-a7",
                     "-mfpu=neon", "-mthumb", "-Oz", "-Wall", "-Wextra", "-Werror",
@@ -72,5 +76,6 @@ if __name__ == "__main__":
         parser.add_argument(name, type=Path)
     parser.add_argument("--binder-pool", action="store_true", help="start platform Binder callbacks")
     parser.add_argument("--hantro-idr", action="store_true", help="compare the 640x480 Hantro fixture")
+    parser.add_argument("--gles", action="store_true", help="render the verified IDR on the stock Mali-400")
     args = parser.parse_args()
-    print(build(args.aosp.resolve(), args.out.resolve(), args.dest.resolve(), args.binder_pool, args.hantro_idr))
+    print(build(args.aosp.resolve(), args.out.resolve(), args.dest.resolve(), args.binder_pool, args.hantro_idr, args.gles))

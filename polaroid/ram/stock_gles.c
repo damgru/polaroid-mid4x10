@@ -2,6 +2,7 @@
 #include <EGL/egl.h>
 #include <GLES2/gl2.h>
 
+#include <stdint.h>
 #include <string.h>
 #include <unistd.h>
 
@@ -23,6 +24,9 @@ static GLuint compile(GLenum type, const char *src)
     return shader;
 }
 
+#ifdef OMX_GLES
+#include "stock_video.h"
+#else
 static void draw(GLuint program, int phase)
 {
     GLint swap = glGetUniformLocation(program, "phase");
@@ -41,7 +45,13 @@ static void draw(GLuint program, int phase)
     }
 }
 
+#endif
+
+#ifdef OMX_GLES
+void render_video(const uint8_t *frame, int planar)
+#else
 void _start(void)
+#endif
 {
     EGLDisplay display = eglGetDisplay(EGL_DEFAULT_DISPLAY);
     CHECK(display != EGL_NO_DISPLAY && eglInitialize(display, 0, 0));
@@ -60,12 +70,17 @@ void _start(void)
     CHECK(ctx != EGL_NO_CONTEXT && eglMakeCurrent(display, target, target, ctx));
     const char *renderer = (const char *)glGetString(GL_RENDERER);
     CHECK(renderer && !strcmp(renderer, "Mali-400 MP"));
+#ifdef OMX_GLES
+    GLuint vs = compile(GL_VERTEX_SHADER, video_vertex);
+    GLuint fs = compile(GL_FRAGMENT_SHADER, video_fragment);
+#else
     GLuint vs = compile(GL_VERTEX_SHADER,
         "attribute vec2 p; void main(){ gl_Position=vec4(p,0.,1.); }");
     GLuint fs = compile(GL_FRAGMENT_SHADER,
         "precision mediump float; uniform float phase;"
         "void main(){ vec2 q=step(vec2(512.,300.),gl_FragCoord.xy);"
         "gl_FragColor=vec4(abs(q.x-phase),q.y,phase,1.); }");
+#endif
     GLuint program = glCreateProgram();
     CHECK(program);
     glAttachShader(program, vs);
@@ -81,8 +96,12 @@ void _start(void)
     const GLfloat quad[] = {-1,-1, 1,-1, -1,1, 1,1};
     glVertexAttribPointer(0, 2, GL_FLOAT, GL_FALSE, 0, quad);
     glEnableVertexAttribArray(0);
+#ifdef OMX_GLES
+    draw_video(program, frame, planar);
+#else
     draw(program, 0);
     draw(program, 1);
+#endif
     glDeleteProgram(program);
     glDeleteShader(vs);
     glDeleteShader(fs);
@@ -90,6 +109,10 @@ void _start(void)
     CHECK(eglMakeCurrent(display, EGL_NO_SURFACE, EGL_NO_SURFACE, EGL_NO_CONTEXT));
     CHECK(eglDestroyContext(display, ctx) && eglDestroySurface(display, target));
     CHECK(eglTerminate(display));
+#ifdef OMX_GLES
+    REPORT("PASS Mali-400 MP GLES2 decoded 640x480 to 800x600 with side bars, 614400 pixels verified");
+#else
     REPORT("PASS Mali-400 MP GLES2 two 1024x600 RGBA frames read back");
     _exit(0);
+#endif
 }

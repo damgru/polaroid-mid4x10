@@ -11,6 +11,11 @@
 
 #ifdef HANTRO_IDR
 #include "hantro_pixels.h"
+#ifdef OMX_GLES
+static uint8_t decoded[VISIBLE];
+static int decoded_planar;
+extern void render_video(const uint8_t *frame, int planar);
+#endif
 enum { COUNT = 1 };
 #define RESULT "640x480 H264 IDR YUV PTS EOS verified"
 #else
@@ -74,7 +79,14 @@ static int verify(AMediaCodec *codec, size_t index, int frame, const AMediaCodec
 #ifdef HANTRO_IDR
     if (stride != WIDTH || (slice && slice != HEIGHT) || info->size != VISIBLE)
         return 23;
-    return valid_tiles(y, info->size, color == 19) ? 0 : 25;
+    if (!valid_tiles(y, info->size, color == 19))
+        return 25;
+#ifdef OMX_GLES
+    // The buffer belongs to MediaCodec. Retain only the validated visible frame.
+    memcpy(decoded, y, VISIBLE);
+    decoded_planar = color == 19;
+#endif
+    return 0;
 #else
     for (int row = 0; row < HEIGHT; ++row) {
         for (int col = 0; col < WIDTH; ++col) {
@@ -176,6 +188,10 @@ void _start(void)
     dprintf(1, "OMX Binder pool started\n");
 #endif
     int status = decode();
+#ifdef OMX_GLES
+    if (!status)
+        render_video(decoded, decoded_planar);
+#endif
     if (status)
         dprintf(1, "OMX FAIL stage=%d\n", status);
     else if (dprintf(1, "%s " RESULT "\n", component) < 0)

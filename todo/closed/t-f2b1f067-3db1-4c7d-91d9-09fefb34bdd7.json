@@ -1,0 +1,19 @@
+{
+  "tadu": 2,
+  "id": "t-f2b1f067-3db1-4c7d-91d9-09fefb34bdd7",
+  "title": "Render Rockchip hardware decoded H264 on physical Mali-400 at 1024x600 and verify pixels",
+  "state": "done",
+  "category": "general",
+  "type": "task",
+  "priority": "high",
+  "created": "2026-12-20",
+  "started": "2026-12-20",
+  "assignees": [
+    "agent:codex"
+  ],
+  "closed": "2026-12-20",
+  "result": "Render Rockchip hardware decoded H264 on physical Mali-400 at 1024x600 and verify pixels",
+  "evidence": [
+    "Physical stock Android 5.1.1 tmpfs probe verified OMX H.264, PTS, EOS, 460800 YUV bytes and Mali-400 offscreen 614400 pixel readback. Decoder, GP and PP IRQs advanced. 10 regression tests passed, including I420 and NV12 host checks. Removed probe."
+  ]
+}

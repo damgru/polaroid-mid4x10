@@ -102,8 +102,16 @@ class HantroProbeTest(unittest.TestCase):
             args = Path(os.environ["AVC_AOSP"]), Path(os.environ["AVC_OUT"]), Path(tmp) / "stock"
             with self.assertRaises(ValueError):
                 build(*args, hantro_idr=True)
+            with self.assertRaisesRegex(ValueError, "requires --hantro-idr"):
+                build(*args, pool=True, gles=True)
             binary = build(*args, pool=True, hantro_idr=True)
             self.assertEqual(binary.read_bytes().count(h264_frame.idr()), 1)
+            self.assertNotIn(b"libGLESv2.so", binary.read_bytes())
+            rendered = build(*args[:2], Path(tmp) / "render", pool=True, hantro_idr=True, gles=True)
+            blob = rendered.read_bytes()
+            self.assertEqual(blob.count(h264_frame.idr()), 1)
+            for name in (b"libEGL.so", b"libGLESv2.so", b"libmediandk.so"):
+                self.assertIn(name, blob)
 
     @unittest.skipUnless(all(os.getenv(k) for k in ("AVC_AOSP", "AVC_PRODUCT", "AVC_KERNEL")),
                          "requires the AOSP 17 product and ARM virt kernel")

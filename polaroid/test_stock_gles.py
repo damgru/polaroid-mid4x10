@@ -47,3 +47,41 @@ class StockGlesTest(unittest.TestCase):
                 result = subprocess.run([binary], env=env, capture_output=True, timeout=30)
                 self.assertEqual(result.returncode, int(bad), result.stdout + result.stderr)
                 self.assertIn(b"FAIL p[0]" if bad else b"PASS softpipe GLES2", result.stdout)
+
+    @unittest.skipUnless(MESA.is_file() and all(shutil.which(x) for x in ("cc", "pkg-config", "ffmpeg")),
+                         "needs Mesa, cc, pkg-config and FFmpeg")
+    def test_video(self):
+        from ram import h264_frame
+        if subprocess.call(["pkg-config", "--exists", "egl", "glesv2"]):
+            self.skipTest("needs EGL and GLES2 headers")
+        env = dict(os.environ, EGL_PLATFORM="surfaceless", GALLIUM_DRIVER="softpipe",
+                   LIBGL_ALWAYS_SOFTWARE="1", __EGL_VENDOR_LIBRARY_FILENAMES=str(MESA))
+        source = (RAM / "stock_gles.c").read_text().replace("Mali-400 MP", "softpipe")
+        source += r"""
+#include <stdio.h>
+int main(int argc, char **argv) {
+    static uint8_t input[640 * 480 * 3 / 2];
+    if (argc != 2 || fread(input, 1, sizeof(input), stdin) != sizeof(input) || getchar() != EOF)
+        return 2;
+    render_video(input, !strcmp(argv[1], "yuv420p"));
+    return 0;
+}
+"""
+        with tempfile.TemporaryDirectory() as work:
+            binary = Path(work) / "video"
+            subprocess.run(["cc", "-DOMX_GLES", "-I", RAM, "-x", "c", "-", "-o", binary, "-lEGL", "-lGLESv2"],
+                           input=source, text=True, check=True)
+            for fmt in ("nv12", "yuv420p"):
+                frame = subprocess.run(
+                    ["ffmpeg", "-v", "error", "-xerror", "-threads", "1", "-f", "h264", "-i", "pipe:0",
+                     "-pix_fmt", fmt, "-threads", "1", "-f", "rawvideo", "pipe:1"],
+                    input=h264_frame.headers() + h264_frame.idr(), stdout=subprocess.PIPE,
+                    check=True, timeout=30).stdout
+                for offset in (None, 0, 640 * 480, len(frame) - 1):
+                    with self.subTest(format=fmt, offset=offset):
+                        data = bytearray(frame)
+                        if offset is not None:
+                            data[offset] ^= 128
+                        result = subprocess.run([binary, fmt], input=data, capture_output=True, env=env, timeout=30)
+                        self.assertEqual(result.returncode, int(offset is not None), result.stdout + result.stderr)
+                        self.assertIn(b"PASS softpipe" if offset is None else b"FAIL matches", result.stdout)

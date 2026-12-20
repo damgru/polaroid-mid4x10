@@ -1652,6 +1652,23 @@ then exited successfully. Decoder IRQ 39 advanced from 8 to 9, with
 encoder and MMU counts unchanged at zero. The temporary file was removed.
 This test did not present a frame on the panel.
 
+For the combined stock decoder and Mali-400 test, build in a fresh directory:
+
+```sh
+python3 -B polaroid/android/build_stock_omx.py "$AOSP" "$OUT" "$NEW_GLES_LAB" --binder-pool --hantro-idr --gles
+```
+
+Here `OUT` is the AOSP output root. The optional GLES path copies the verified
+visible frame before releasing MediaCodec and uploads Y, U and V as separate
+textures. A GLES 2 shader converts limited-range YUV to RGB and scales to
+800×600 with nearest-neighbour sampling. On the physical tablet running
+Android 5.1.1, all 614,400 pixels in the 1024×600 offscreen buffer passed
+(±2 levels per RGB channel, exact alpha and black 112-pixel side bars).
+Decoder IRQ 39 advanced from 9 to 10 and Mali GP and PP each advanced once.
+Both MMU counters stayed at zero. The temporary executable was removed.
+This measures correctness for a single copied frame. Streaming, zero-copy
+presentation, the panel and Android 17 drivers remain untested by this probe.
+
 The lab client matches the platform bus and controller, follows the sole
 media interface by device number and checks the V4L2 driver and card.
 Linux 7.3.9 Hantro reserves 76,832 additional bytes for motion vectors
