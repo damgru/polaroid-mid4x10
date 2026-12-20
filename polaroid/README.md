@@ -573,9 +573,18 @@ and verifies the layout and all eight copies. The original, commented
 line and other metadata stay private. The card loader area remains blank.
 Without `--loader-args` existing slot tests retain their previous behavior.
 
-The harness exercises the SD selector with a RAM-only marker, reads
-the active line back from the temporary card, then supplies it to the
-pinned ARM normal boot path from 0x189c0 up to setenv at 0x18b04.
+The harness exercises the SD selector with a RAM-only marker. The
+pinned ARM loader reads 128 sectors at physical LBA 8192 from a copy
+of the temporary card's first parameter area. Its CRC check, parser
+and partition lookup ran for both stock and Android records in the
+private input tests. All 13 partition starts, 12 fixed lengths and the
+parsed command line matched. The absent-card control selected simulated
+eMMC and stopped before the parameter read. Controller I/O, allocation
+and console output are simulated. This does not establish BootROM media
+priority, image acceptance or fallback to redundant copies.
+
+The parsed line feeds a separate run of the pinned ARM normal boot
+path from 0x189c0 up to setenv at 0x18b04.
 The run models SD boot, the stock logo reservation and an absent serial
 environment. The ARM code removes initrd, adds storage, logo and loader
 timestamp arguments, and feeds the result through the chosen node routine.

@@ -720,7 +720,8 @@ def early(build, *, memory=False, full_stock=None, irq=False, timer=False, pid1=
     if loader_args is not None:
         require(loader_args in ("stock", "android") and stock_slot and loader_fdt,
                 "loader arguments need --stock-slot and --loader-fdt")
-        from loader_cmdline import android_record, command
+        from loader_cmdline import android_record
+        from check_sd_parm import probe
         from sd_boot import parameter_slots
     if loader_fdt is not None:
         require(rockchip_fixups, "loader FDT relocation needs --rockchip-fixups")
@@ -805,7 +806,7 @@ def early(build, *, memory=False, full_stock=None, irq=False, timer=False, pid1=
                 if loader_args:
                     with card.open("rb") as disk:
                         disk.seek(next(iter(parameter_slots())))
-                        parameter = command(disk.read(4096), original=loader_args == "stock")
+                        parameter = probe(loader_code, disk.read(128 * 512), stock=loader_args == "stock")
                 table = json.loads(subprocess.check_output(["sfdisk", "--json", card]))["partitiontable"]
                 uid = str(UUID(table["partitions"][0]["uuid"]))
                 packed_kernel = read_local(packed_kernel, BOOT)

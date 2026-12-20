@@ -45,13 +45,16 @@ class ParameterTest(unittest.TestCase):
     @unittest.skipUnless(all(os.getenv(k) for k in ("SD_SELECTOR", "EARLY_QEMU_BUILD", "STOCK_PARM")),
                          "requires private U-Boot, SD tree, PARM and Unicorn")
     def test_sd_bootargs(self):
+        from check_sd_parm import probe
         code = load(Path(os.environ["SD_SELECTOR"]))
+        self.assertIsNone(probe(code, None))
         tree = (Path(os.environ["EARLY_QEMU_BUILD"]) / "rk3126-midb147pce51-sd.dtb").read_bytes()
         original = Path(os.environ["STOCK_PARM"]).read_bytes()
         with tempfile.TemporaryDirectory() as tmp:
             path = Path(tmp) / "sd.dtb"
             for stock, data in ((True, original), (False, android_record(original))):
-                line = command(data, original=stock)
+                line = probe(code, data.ljust(128 * 512, b"\0"), stock=stock)
+                self.assertEqual(line, command(data, original=stock))
                 _, _, blob = relocate(code, tree, prepare=lambda _: tree, parameter=line)
                 path.write_bytes(blob)
                 words = subprocess.check_output(["fdtget", "-ts", path, "/chosen", "bootargs"]).split()

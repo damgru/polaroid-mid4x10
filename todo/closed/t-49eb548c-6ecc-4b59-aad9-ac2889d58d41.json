@@ -1,0 +1,19 @@
+{
+  "tadu": 2,
+  "id": "t-49eb548c-6ecc-4b59-aad9-ac2889d58d41",
+  "title": "Validate stock U-Boot PARM reads and parsing for SD boot in RAM",
+  "state": "done",
+  "category": "general",
+  "type": "task",
+  "priority": "high",
+  "created": "2026-12-20",
+  "started": "2026-12-20",
+  "assignees": [
+    "agent:codex"
+  ],
+  "closed": "2026-12-20",
+  "result": "Validate stock U-Boot PARM reads and parsing for SD boot in RAM",
+  "evidence": [
+    "Six tests passed including ARM storage selection, CRC, command line, 13 partition starts, 12 fixed lengths, ARM boot arguments and FDT relocation for both PARM records. No SD selected simulated eMMC."
+  ]
+}
