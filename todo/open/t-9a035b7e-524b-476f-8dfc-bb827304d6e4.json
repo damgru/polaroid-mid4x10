@@ -1,0 +1,14 @@
+{
+  "tadu": 2,
+  "id": "t-9a035b7e-524b-476f-8dfc-bb827304d6e4",
+  "title": "Compare Launcher3 taskbar teardown on the board kernel before and after the lifecycle fix",
+  "state": "in_progress",
+  "category": "general",
+  "type": "task",
+  "priority": "high",
+  "created": "2026-12-20",
+  "started": "2026-12-20",
+  "assignees": [
+    "agent:codex"
+  ]
+}

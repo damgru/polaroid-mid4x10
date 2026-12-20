@@ -3614,7 +3614,14 @@ With 512 MiB zRAM and confirmed broadcast completion, 29 attempts lacked
 focus and 31 successful PixelCopy calls returned incorrect colors. The
 original desktop resumed after the failed check. In the 768 MiB trial a
 content provider ANR led to a SystemUI restart before the page test.
-Neither run establishes a preferred zRAM size. The probe now requests
+A repeat with 768 MiB zRAM passed the post-broadcast check. Six attempts
+lacked focus and 30 returned incorrect colors before all four pixels
+matched. The same Launcher3 process regained top state about 1.7 seconds
+after the match. AudioFlinger had timed out during this boot and the
+Wi-Fi check lacked a DHCP lease. These runs do not establish a preferred
+zRAM size or a stable combined configuration.
+
+The probe now requests
 one redraw after missing focus and counts successful focused copies
 with four identical samples. The same 60 attempts, timeout and four
 expected colors still apply. No pixel values are logged.

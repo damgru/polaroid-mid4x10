@@ -518,6 +518,14 @@ completion at 830,834 ms of guest uptime and Android sent
 `LOCKED_BOOT_COMPLETED` for user zero. The wall clock changed during
 boot. Use event uptime for this measurement.
 
+The initial log passed the locked-boot check. The longer recording from
+that same boot failed it. Three distinct Launcher3 processes crashed in
+`TaskbarNavButtonController.onRecentsButtonLayoutChanged` after a bubble
+location callback. UserController finished processing BOOT_COMPLETED
+between crashes two and three. This control used the old launcher.
+Compare it with the [Launcher3 lifecycle patch](android/launcher/bubble-lifecycle.patch)
+before drawing conclusions about the desktop on the board kernel.
+
 To check the milestone independently, pass private uid/threadtime logcat
 files from a single guest, oldest first, including the initial preload.
 The long observation used a private copy of the runner with a persistent
