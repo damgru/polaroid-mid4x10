@@ -13,6 +13,16 @@ from tee_image import (AUDIO_HASHES, AUDIO_PATH, audio_package, compact_heap, ve
 
 
 class ProductTest(unittest.TestCase):
+    def test_vm_udc_label_only(self):
+        from tee_image import usb_guest_policy
+        board = b'(genfscon sysfs "/devices/platform/10180000.usb/udc/10180000.usb/state" (u object_r sysfs_udc ((s0) (s0))))'
+        original = b"; unchanged\n" + board + b"\n"
+        result = usb_guest_policy(original)
+        self.assertEqual(result, original + b"\n" + board.replace(b"10180000.usb", b"dummy_udc.0") + b"\n")
+        for bad in (b"", result, original * 2, original.replace(b"sysfs_udc", b"sysfs")):
+            with self.assertRaises(ValueError):
+                usb_guest_policy(bad)
+
     def test_idle_poll_host_affinity(self):
         with patch("tee_image.os.sched_getaffinity", return_value={16}):
             self.assertIn("WARNING", poll_cpu_report(True))

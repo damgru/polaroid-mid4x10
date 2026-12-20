@@ -1881,6 +1881,16 @@ the shell direct access to the UDC state. This trial did not establish
 a configured link. Keep SELinux enforcing and use the framework report.
 Never include the virtual controller in a physical boot image.
 
+On the first combined run, ActivityManager was ready at 344824 ms and
+the battery check passed. The USB report failed with `Can't find service:
+usb`. Before readiness, SELinux denied system_server a read of a generic
+sysfs file named state. The staged policy included the physical UDC state
+label only. The framework gate checks that the controller state is readable.
+With `--qemu-monitor-usb`, staging now adds just the dummy UDC state label
+from the VM profile before init compiles the split policy. The generated
+rule matched the VM build. No new allow rule is needed. A successful
+framework report is still required.
+
 #### Lower boot animation load in QEMU
 
 Append `--qemu-low-rate` to a graphics and framework run. Only the

@@ -118,8 +118,17 @@ def compact_heap(props):
     return props + b"\n" + b"".join(k + b"=" + v + b"\n" for k, v in HEAP_TARGETS.items())
 
 
+def usb_guest_policy(policy):
+    board = b"/devices/platform/10180000.usb/udc/10180000.usb/state"
+    guest = b"/devices/platform/dummy_udc.0/udc/dummy_udc.0/state"
+    label = b'(genfscon sysfs "' + board + b'" (u object_r sysfs_udc ((s0) (s0))))'
+    require(policy.splitlines().count(label) == 1 and b"dummy_udc" not in policy,
+            "expected one tablet UDC label and no virtual controller")
+    return policy + b"\n" + label.replace(board, guest) + b"\n"
+
+
 def stage(tmp, aosp, product, client, graphics=None, *, vm_runtime=False, odsign=False, vm_launcher=False,
-          preopt=False, vm_audio=None, vm_compact_heap=False, vm_touch=None, h5_client=None, low_rate=False):
+          preopt=False, vm_audio=None, vm_compact_heap=False, vm_touch=None, h5_client=None, low_rate=False, usb=False):
     require(not vm_compact_heap or vm_runtime, "compact heap requires VM runtime")
     image = product / "system.img"
     disk = tmp / "expanded.raw"
@@ -176,11 +185,16 @@ def stage(tmp, aosp, product, client, graphics=None, *, vm_runtime=False, odsign
                 b"/dev/vhci" not in probe, "expected H5-only Android client")
         add("bin/hw/mid4x10-vm-hci", probe, "vendor_mid4x10_hci_exec", "755")
         add("etc/init/mid4x10-vm-hci.rc", (fixture / "mid4x10-vm-hci.rc").read_bytes())
+    if h5_client or usb:
         policy = "etc/selinux/vendor_sepolicy.cil"
         original = subprocess.check_output(["debugfs", "-R", "cat /system/vendor/" + policy, disk],
                                            stderr=subprocess.DEVNULL)
         require(original and b"vendor_mid4x10_hci" not in original, "unexpected Bluetooth client policy")
-        add(policy, original + b"\n" + (fixture / "h5.cil").read_bytes(), replace=True)
+        if usb:
+            original = usb_guest_policy(original)
+        if h5_client:
+            original += b"\n" + (fixture / "h5.cil").read_bytes()
+        add(policy, original, replace=True)
         # Android init compiles the split policy on the disposable SD copy.
         commands.append("rm /system/vendor/etc/selinux/precompiled_sepolicy")
     for name, line in (("etc/ueventd.rc", b"/dev/tee0 0660 root keystore"),

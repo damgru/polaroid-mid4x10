@@ -860,7 +860,7 @@ def early(build, *, memory=False, full_stock=None, irq=False, timer=False, pid1=
             graphics = qemu_monitor_graphics[1] if qemu_monitor_graphics else None
             tablet_system = stage(Path(tmp), aosp, product, client, graphics, h5_client=qemu_h5_client,
                                   vm_runtime=bool(qemu_monitor_health), preopt=bool(qemu_monitor_health),
-                                  low_rate=qemu_low_rate)
+                                  low_rate=qemu_low_rate, usb=qemu_monitor_usb)
         if tablet:
             from ram.sd_card import make_card
             require(not tablet_system.is_symlink() and tablet_system.is_file() and

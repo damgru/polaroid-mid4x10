@@ -12,6 +12,7 @@
     "agent:codex"
   ],
   "notes": [
-    "High Speed device discovery with one descriptor setup verified. SELinux denied direct UDC shell query. Framework USB report trial running with the same policy."
+    "High Speed device discovery with one descriptor setup verified. SELinux denied direct UDC shell query. Framework USB report trial running with the same policy.",
+    "First combined guest passed BatteryService but USB service missing. Generic sysfs state denial and absent dummy UDC label identified. Generated guest-only label matches VM CIL. Retry queued after dual audio trial."
   ]
 }
