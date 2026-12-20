@@ -383,6 +383,31 @@ tests only the isolated filter. The optional
 SD argument test below also executes the normal argument builder. BootROM
 media selection, image acceptance and the final physical r2 remain unknown.
 
+#### Returning from virtual OP-TEE into stock U-Boot
+
+Use the single-core virtual RK RAM monitor and recovered four-slot
+U-Boot file described below. This test needs ARM GNU binutils and
+QEMU system ARM with TCG instruction tracing (tested with 10.2.1).
+
+```sh
+python3 -B polaroid/qemu_stock_reset.py "$RKRAM_WORK" "$SD_SELECTOR"
+```
+
+The secure stub passes 0x60000000 directly as the return address to
+OP-TEE. The guest has no storage devices. The debugger observes the
+unmodified private loader in RAM and stops it before executing the
+board routine at 0x60000f08. All 47 traced instructions ran in
+nonsecure ARM SVC mode with the low PSR byte 0x93 (IRQ masked,
+FIQ unmasked), including after the CPSR writes. The vector base
+operand was 0x60000220. The initial stack top at 0x68000000 is
+4 MiB below the virtual private region. SP reached 0x67ffff20 with
+0x60000534 saved at SP+4.
+
+This tests a proposed ordering. The VM preloads RAM and starts the
+monitor itself. Neither the physical first stage nor the clock and
+memory controller setup is exercised. The later bootrk replay is a
+separate test. The gap between these tests includes U-Boot relocation.
+
 #### Replaying the factory Linux jump
 
 With the private four-slot U-Boot capture, Unicorn and QEMU, opt into

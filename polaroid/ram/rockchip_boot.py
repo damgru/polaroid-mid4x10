@@ -51,13 +51,17 @@ def verify_handoff(log, *, split, ram_base=0x40000000, logo=False):
     return pos
 
 
-def command(work, tmp, kernel, ram, args, card=None, *, product_boot=False, touch=False,
-            relocated_tree=None, trace_rng=False, dual=False, quad=False, loader_regs=None):
+def check_virtual_gic(work):
     header = work / "src/core/arch/arm/plat-mid4x10/platform_config.h"
     # Also accept the original contiguous virt build.
     defines = dict(re.findall(r"^#define (GIC\w+) (0x[0-9a-f]+)$", header.read_text(), re.M))
     if defines.get("GICD_BASE") != "0x08000000" or defines.get("GICC_BASE") != "0x08010000":
         raise ValueError("requires a virtual GIC, never use a board ELF")
+
+
+def command(work, tmp, kernel, ram, args, card=None, *, product_boot=False, touch=False,
+            relocated_tree=None, trace_rng=False, dual=False, quad=False, loader_regs=None):
+    check_virtual_gic(work)
     ram_base, split, base, size, shm, console = layout(work)
     rkram = ram_base == 0x60000000
     if relocated_tree is not None and not (rkram and product_boot and card and not touch):
