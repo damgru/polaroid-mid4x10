@@ -1,0 +1,19 @@
+{
+  "tadu": 2,
+  "id": "t-a682261c-6a06-4034-b061-7eb5dde0005b",
+  "title": "Stop recursive framework DropBox reports during early Android boot without suppressing the initial error",
+  "state": "done",
+  "category": "general",
+  "type": "task",
+  "priority": "high",
+  "created": "2026-12-20",
+  "started": "2026-12-20",
+  "assignees": [
+    "agent:codex"
+  ],
+  "closed": "2026-12-20",
+  "result": "Stop recursive framework DropBox reports during early Android boot without suppressing the initial error",
+  "evidence": [
+    "Host Java controls passed. Android 17 ARM product boot with OP-TEE retained the CPU error and one am_wtf, started DropBoxManagerService, no missing DropBox reports through AMS ready at 332796 ms. CPU frequency policy still unavailable."
+  ]
+}

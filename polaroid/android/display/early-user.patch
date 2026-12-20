@@ -1,0 +1,19 @@
+--- a/services/core/java/com/android/server/display/DisplayManagerService.java
++++ b/services/core/java/com/android/server/display/DisplayManagerService.java
+@@ -2935,7 +2935,13 @@
+     @Nullable
+     private Display.Mode getStoredUserPreferredModeLocked(@Nullable DisplayDevice device) {
+-        UserManager userManager = getUserManager();
+-        int userSerial = userManager != null ? userManager.getUserSerialNumber(mCurrentUserId)
+-                : UserHandle.USER_SERIAL_SYSTEM;
++        // The first display can arrive before UserManager is published.
++        // Match UserManager.getUserSerialNumber for the system user.
++        int userSerial = UserHandle.USER_SERIAL_SYSTEM;
++        if (mCurrentUserId != UserHandle.USER_SYSTEM) {
++            UserManager userManager = getUserManager();
++            if (userManager != null) {
++                userSerial = userManager.getUserSerialNumber(mCurrentUserId);
++            }
++        }
+         DisplayMode userPreferredDisplayMode = mPersistentDataStore.getUserPreferredDisplayMode(
+                 userSerial, device);

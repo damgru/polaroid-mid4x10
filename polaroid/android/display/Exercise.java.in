@@ -1,0 +1,48 @@
+class Exercise {
+    static class UserHandle {
+        static final int USER_SYSTEM = 0;
+        static final int USER_SERIAL_SYSTEM = 0;
+    }
+
+    static class UserManager {
+        int getUserSerialNumber(int id) {
+            return id == 0 ? 0 : id == 123 ? 12345 : -1;
+        }
+    }
+
+    int mCurrentUserId;
+    int lookups;
+    UserManager manager;
+
+    UserManager getUserManager() {
+        lookups++;
+        return manager;
+    }
+
+    int original() {
+@BEFORE@
+        return userSerial;
+    }
+
+    int patched() {
+@AFTER@
+        return userSerial;
+    }
+
+    public static void main(String[] args) {
+        Exercise display = new Exercise();
+        for (UserManager manager : new UserManager[] {null, new UserManager()}) {
+            display.manager = manager;
+            for (int user : new int[] {0, 123, 42, 0}) {
+                display.mCurrentUserId = user;
+                display.lookups = 0;
+                int serial = display.original();
+                assert display.lookups == 1;
+                display.lookups = 0;
+                assert display.patched() == serial;
+                assert display.lookups == (user == 0 ? 0 : 1);
+            }
+        }
+        System.out.println("PASS: system user, secondary user, invalid user and switch back with and without UserManager");
+    }
+}

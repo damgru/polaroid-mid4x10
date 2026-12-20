@@ -1498,7 +1498,41 @@ the disposable source copy and rebuild services and the VM image
 together. Compare startup logs from the same kernel profile with and
 without the change. Verify that the initial CPU warning is still visible
 and no repeated missing DropBox reports occur before service publication.
-The patch is not applied by default. Guest verification is pending.
+The patch is not applied by default. In the tablet product built with
+both the DropBox and Launcher3 patches, a dual-core ARM guest using the
+virtual display, OP-TEE, diagnostic KeyMint and preoptimized APEX APKs
+reported the original CPU error and one corresponding am_wtf event.
+SystemServiceManager then started DropBoxManagerService. No missing
+DropBox report appeared through ActivityManager readiness at 332796 ms.
+This checks startup logging. The guest still lacked CPU frequency stats
+and reported other missing services. It does not measure a speedup.
+
+To repeat, add `--verify-dropbox` to a `tee_image.py` run with
+`--vm-graphics`. This selects the additional serial log tags and implies
+`--ams-ready`. The check requires the CPU warning in the same system_server
+process. Do not select this fixture on a guest with working CPU statistics.
+
+### Display mode lookup before UserManager startup
+
+The same guest reported two user service errors while configuring the first
+logical display. DisplayManagerService started before UserManagerService.
+For the system user, Android 17 UserManager.getUserSerialNumber already
+returns USER_SERIAL_SYSTEM without contacting Binder. The optional patch
+uses that value directly in the preferred display mode lookup. It keeps
+the existing query and fallback for other users.
+
+```sh
+python3 -B polaroid/android/display/check_user.py "$AOSP"
+git -C "$VM_SOURCE/frameworks/base" apply --check "$PWD/polaroid/android/display/early-user.patch"
+```
+
+The host check extracts both lookup paths, compiles them and compares
+serial numbers and lookup counts for the system user, a secondary user,
+an invalid user and a switch back, with and without a published service.
+For a guest comparison, apply the patch without `--check` to a private
+source copy and rebuild the framework and system image. Check the
+`--verify-dropbox` console separately for the two missing user service
+messages and confirm VKMS frames at 1024×600. That guest check is pending.
 
 ### Physical ARMv7 software decode under Android 5.1.1
 

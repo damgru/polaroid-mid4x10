@@ -1,7 +1,7 @@
 {
   "tadu": 2,
-  "id": "t-a682261c-6a06-4034-b061-7eb5dde0005b",
-  "title": "Stop recursive framework DropBox reports during early Android boot without suppressing the initial error",
+  "id": "t-42bc8e3d-00dd-41bb-8f73-9294facfe99c",
+  "title": "Avoid premature display mode lookup before UserManager is published in Android 17",
   "state": "in_progress",
   "category": "general",
   "type": "task",

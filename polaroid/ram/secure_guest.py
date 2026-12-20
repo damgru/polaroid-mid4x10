@@ -41,7 +41,7 @@ DESKTOP = (WAKE + b"; ready=$?; echo MID4X10-wake-result=$ready; echo MID4X10-wi
 
 def boot(tmp, bios, kernel, ram, bootargs, *, card=None, timeout=45, rng=False, stop=None,
          framework=False, dual=False, desktop=False, touch=None, split_monitor=False, relocated_tree=None,
-         trace_rng=False):
+         trace_rng=False, trace_dropbox=False):
     secure = tmp / "secure.log"
     if trace_rng and relocated_tree is None:
         raise ValueError("RNG trace requires the relocated slot tree")
@@ -80,6 +80,9 @@ def boot(tmp, bios, kernel, ram, bootargs, *, card=None, timeout=45, rng=False, 
                         b"am_proc_bound:I am_proc_died:I artd:I ArtService:I PackageManager:I "
                         b"keystore2:I odsign:I boot_progress_system_run:I Zygote:I SystemServer:I AndroidRuntime:E "
                     )
+                    if trace_dropbox:
+                        command += (b"CpuMonitorService:W SystemServiceRegistry:W SystemServiceManager:I "
+                                    b"DropBoxManagerService:I am_wtf:I ")
                     if desktop:
                         command += (b"am_proc_start:I wm_restart_activity:I "
                                     b"wm_on_top_resumed_gained_called:I wm_activity_launch_time:I "

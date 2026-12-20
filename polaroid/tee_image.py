@@ -256,7 +256,7 @@ def frames(log):
 def run(tmp, aosp, product, client, kernel, bios, timeout=120, graphics=None, framework=False, dual=False,
         boot_hmac=False, vm_runtime=False, odsign=False, ams_ready=False, first_user=False, boot_completed=False,
         vm_launcher=False, preopt=False, desktop=False, vm_audio=None, vm_compact_heap=False, vm_touch=None,
-        split_monitor=False, vm_touch_resume=False):
+        split_monitor=False, vm_touch_resume=False, trace_dropbox=False):
     disk = stage(tmp, aosp, product, client, graphics, vm_runtime=vm_runtime, odsign=odsign,
                  vm_launcher=vm_launcher, preopt=preopt, vm_audio=vm_audio, vm_compact_heap=vm_compact_heap,
                  vm_touch=vm_touch)
@@ -301,7 +301,7 @@ def run(tmp, aosp, product, client, kernel, bios, timeout=120, graphics=None, fr
     def boot(touch=None):
         return secure_guest.boot(tmp, bios, kernel, ram, args, card=card, timeout=timeout, rng=True,
                                  stop=observed, framework=logcat or desktop, dual=dual, desktop=desktop,
-                                 touch=touch, split_monitor=split_monitor)
+                                 touch=touch, split_monitor=split_monitor, trace_dropbox=trace_dropbox)
 
     if vm_touch:
         from tee_touch import Touch
@@ -364,6 +364,29 @@ def framework_start(log, *, ams_ready=False):
         require(b"WATCHDOG KILLING SYSTEM PROCESS" not in log, "system_server watchdog")
         return int(apps[1])
     return int(run[1])
+
+
+def verify_dropbox(log):
+    """Check the CPU warning in the same early system_server boot as the service start."""
+    framework_start(log, ams_ready=True)
+    starts = list(re.finditer(rb"^I/boot_progress_system_run\( *(\d+)\): \d+\r?$", log, re.M))
+    require(len(starts) == 1, "expected one system_server boot")
+    pid = starts[0][1]
+    child = rb" *\( *" + pid + rb"\): "
+    service = rb"I/SystemServiceManager" + child + rb"Starting com\.android\.server\."
+    warning = rb"Failed to initialize CPU info reader\."
+    events = (service + rb"cpu\.CpuMonitorService", rb"E/CpuMonitorService" + child + warning + rb".*",
+              rb"I/am_wtf" + child + rb"\[0," + pid + rb",system_server,-1,CpuMonitorService," + warning + rb".*\]",
+              service + rb"DropBoxManagerService", rb"I/boot_progress_ams_ready" + child + rb"\d+")
+    position = starts[0].end()
+    for event in events:
+        hits = list(re.finditer(rb"^" + event + rb"\r?$", log, re.M))
+        require(len(hits) == 1 and hits[0].start() >= position,
+                "missing, repeated or out-of-order DropBox evidence: " + event.decode())
+        position = hits[0].end()
+    require(b"No service published for: dropbox" not in log[:position] and
+            b"Manager wrapper not available: dropbox" not in log[:position],
+            "missing DropBox service reported during startup")
 
 
 def verify_first_user(log, secure):
@@ -526,6 +549,8 @@ def main():
     parser.add_argument("--first-user", action="store_true", help="extend --ams-ready through LockSettings setup")
     parser.add_argument("--ams-ready", action="store_true", help="extend --framework to ActivityManager readiness")
     parser.add_argument("--framework", action="store_true", help="observe system_server via VM serial logcat")
+    parser.add_argument("--verify-dropbox", action="store_true",
+                        help="require the early CPU warning without recursive DropBox reports through --ams-ready")
     parser.add_argument("--verify-boringssl", action="store_true",
                         help="check regular ARM32 init files and all three self-test exits")
     parser.add_argument("--split-monitor", action="store_true",
@@ -558,7 +583,7 @@ def main():
         parser.error("--vm-launcher requires --vm-graphics")
     if args.vm_runtime and not args.vm_graphics:
         parser.error("--vm-runtime requires --vm-graphics")
-    if args.preopt:
+    if args.preopt or args.verify_dropbox:
         args.ams_ready = True
     if args.vm_audio:
         args.audio_continuity = True
@@ -586,7 +611,8 @@ def main():
                              ams_ready=args.ams_ready, first_user=args.first_user, boot_completed=args.boot_completed,
                              vm_launcher=args.vm_launcher, preopt=args.preopt, desktop=args.desktop, vm_audio=args.vm_audio,
                              vm_compact_heap=args.vm_compact_heap, vm_touch=args.vm_touch,
-                             vm_touch_resume=args.vm_touch_resume, split_monitor=args.split_monitor)
+                             vm_touch_resume=args.vm_touch_resume, split_monitor=args.split_monitor,
+                             trace_dropbox=args.verify_dropbox)
         verify(normal, secure)
         if args.verify_boringssl:
             check_boringssl_boot.verify(normal)
@@ -607,6 +633,9 @@ def main():
             print("PASS: system_server at", framework_start(normal), "ms elapsed since boot")
         if args.ams_ready:
             print("PASS: ActivityManager ready at", framework_start(normal, ams_ready=True), "ms since boot")
+        if args.verify_dropbox:
+            verify_dropbox(normal)
+            print("PASS: original CPU warning and am_wtf retained, no recursive DropBox error observed")
         if args.preopt:
             verify_preopt(normal, touch=bool(args.vm_touch))
             print("PASS: ART used the 21 preverified APEX APKs")

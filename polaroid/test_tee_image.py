@@ -9,7 +9,7 @@ from unittest.mock import patch
 
 from tee_image import (AUDIO_HASHES, AUDIO_PATH, audio_package, compact_heap, verify_audio,
                        LAUNCHER, frames, framework_start, launcher_files, verify,
-                       verify_boot_completed, verify_desktop, verify_first_user, verify_hmac, verify_odsign)
+                       verify_boot_completed, verify_desktop, verify_dropbox, verify_first_user, verify_hmac, verify_odsign)
 
 
 class ProductTest(unittest.TestCase):
@@ -216,7 +216,7 @@ cmd() { test "$*" = "window dismiss-keyguard" && echo request; }
                                 + second.replace(b"1024x600", b"800x600")), {b"1000abcd"})
         self.assertEqual(len(frames(start + first + second)), 2)
 
-    def test_framework_child_and_timing(self):
+    def framework_log(self):
         rows = [b"init: ... started service 'zygote' has pid 303",
                 b"I/boot_progress_preload_start(  303): 202712",
                 b"I/boot_progress_preload_end(  303): 270980",
@@ -224,10 +224,34 @@ cmd() { test "$*" = "window dismiss-keyguard" && echo request; }
                 b"I/SystemServer(  512): Entered the Android system server!",
                 b"I/boot_progress_system_run(  512): 300000"]
         log = b"\r\n".join(rows)
-        self.assertEqual(framework_start(log), 300000)
         ready = log + (b"\r\nI/boot_progress_pms_ready(  512): 350000\r\n"
                        b"I/ActivityManager(  512): System now ready\r\n"
                        b"I/boot_progress_ams_ready(  512): 400000\r\n")
+        return log, ready
+
+    def test_early_dropbox(self):
+        log, ready = self.framework_log()
+        events = [b"I/SystemServiceManager(  512): Starting com.android.server.cpu.CpuMonitorService",
+                  b"E/CpuMonitorService(  512): Failed to initialize CPU info reader. No CPU stats",
+                  b"I/am_wtf  (  512): [0,512,system_server,-1,CpuMonitorService,Failed to initialize CPU info reader.]",
+                  b"I/SystemServiceManager(  512): Starting com.android.server.DropBoxManagerService"]
+        trace = ready.replace(log, log + b"\r\n" + b"\r\n".join(events))
+        verify_dropbox(trace)
+        for event in events:
+            for replacement in (b"", event.replace(b"  512", b"  777"), event + b"\n" + event):
+                with self.subTest(event=event, replacement=replacement), self.assertRaises(ValueError):
+                    verify_dropbox(trace.replace(event, replacement))
+        for error in (b"No service published for: dropbox", b"Manager wrapper not available: dropbox"):
+            with self.assertRaises(ValueError):
+                verify_dropbox(trace.replace(events[3], b"E/SystemServiceRegistry(  512): " + error + b"\n" + events[3]))
+        with self.assertRaises(ValueError):
+            verify_dropbox(trace.replace(b"[0,512,", b"[0,515,"))
+        with self.assertRaises(ValueError):
+            verify_dropbox(trace.replace(events[3], b"").replace(events[0], events[3] + b"\n" + events[0]))
+
+    def test_framework_child_and_timing(self):
+        log, ready = self.framework_log()
+        self.assertEqual(framework_start(log), 300000)
         self.assertEqual(framework_start(ready, ams_ready=True), 400000)
         user = ready + (b"I/LockSettingsService(  512): Initializing synthetic password for user 0\r\n"
                         b"I/LockSettingsService(  512): Successfully initialized synthetic password for user 0\r\n")
@@ -259,11 +283,11 @@ cmd() { test "$*" = "window dismiss-keyguard" && echo request; }
                     ready + b"E/Watchdog: WATCHDOG KILLING SYSTEM PROCESS"):
             with self.assertRaises(ValueError):
                 framework_start(bad, ams_ready=True)
-        for row in rows:
+        for row in log.splitlines():
             with self.subTest(row=row), self.assertRaises(ValueError):
                 framework_start(log.replace(row, b""))
         for bad in (log.replace(b"  512", b"  513"), log.replace(b"512", b"303"),
-                    log.replace(b"300000", b"260000"), log + b"\n" + rows[-1],
+                    log.replace(b"300000", b"260000"), log + b"\n" + log.splitlines()[-1],
                     log + b"\nFATAL EXCEPTION IN SYSTEM PROCESS"):
             with self.assertRaises(ValueError):
                 framework_start(bad)
