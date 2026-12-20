@@ -12,6 +12,7 @@ REQUIRED = AUDIO | HEALTH | NETWORK | SENSORS | {POWER_SERVICE}
 class ProductTest(unittest.TestCase):
     def setUp(self):
         self.values = dict(EXPECTED, PRODUCT_USE_DYNAMIC_PARTITIONS="", PRODUCT_PACKAGES=" ".join(REQUIRED),
+                           PRODUCT_SYSTEM_PROPERTIES="ro.adb.secure=1",
                            PRODUCT_VENDOR_PROPERTIES="ro.config.low_ram=true ro.zygote?=zygote32 media.c2.hal.selection=aidl")
 
     def verify(self, **overrides):
@@ -37,7 +38,7 @@ class ProductTest(unittest.TestCase):
     def test_reference_services_are_vm_debug_only(self):
         debug = " ".join(sorted(VM_HAL))
         values = dict(self.values, TARGET_PRODUCT=VM_PRODUCT, PRODUCT_PACKAGES_DEBUG=debug,
-                      PRODUCT_SYSTEM_PROPERTIES="ro.hw_timeout_multiplier=50 service.sf.prime_shader_cache=0")
+                      PRODUCT_SYSTEM_PROPERTIES="ro.adb.secure=1 ro.hw_timeout_multiplier=50 service.sf.prime_shader_cache=0")
         data = "\n".join(f"{key}='{value}'" for key, value in values.items())
         check(data, vm=True)
         for replacement in ("", "ro.hw_timeout_multiplier=1", "ro.hw_timeout_multiplier?=50"):
@@ -71,6 +72,15 @@ class ProductTest(unittest.TestCase):
                 self.verify(PRODUCT_VENDOR_PROPERTIES=flags.replace("media.c2.hal.selection=aidl", prop))
         with self.assertRaisesRegex(SystemExit, "media.c2"):
             self.verify(PRODUCT_SYSTEM_PROPERTIES="media.c2.hal.selection=hidl")
+
+    def test_host_authorization(self):
+        for setting in ("", "ro.adb.secure=0", "ro.adb.secure?=1", "ro.adb.secure=1 ro.adb.secure=1"):
+            with self.subTest(setting=setting), self.assertRaisesRegex(SystemExit, "ro.adb.secure"):
+                self.verify(PRODUCT_SYSTEM_PROPERTIES=setting)
+        for key in ("VENDOR", "PRODUCT", "ODM", "SYSTEM_EXT"):
+            var = f"PRODUCT_{key}_PROPERTIES"
+            with self.subTest(key=key), self.assertRaisesRegex(SystemExit, "ro.adb.secure"):
+                self.verify(**{var: self.values.get(var, "") + " ro.adb.secure=0"})
 
     def test_device_preserves_shader_cache_default(self):
         for key in ("SYSTEM", "VENDOR", "PRODUCT", "ODM", "SYSTEM_EXT"):
@@ -141,7 +151,7 @@ show:
         data = "\n".join(f"{key}='{value}'" for key, value in values.items())
         check(data, full=True)
         vm = dict(values, TARGET_PRODUCT=VM_PRODUCT, PRODUCT_PACKAGES_DEBUG=" ".join(VM_HAL),
-                  PRODUCT_SYSTEM_PROPERTIES="ro.hw_timeout_multiplier=50 service.sf.prime_shader_cache=0",
+                  PRODUCT_SYSTEM_PROPERTIES="ro.adb.secure=1 ro.hw_timeout_multiplier=50 service.sf.prime_shader_cache=0",
                   BOARD_VENDOR_SEPOLICY_DIRS=values["BOARD_VENDOR_SEPOLICY_DIRS"] + " device/polaroid/mid4x10/sepolicy/vm",
                   SYSTEM_EXT_PRIVATE_SEPOLICY_DIRS="device/polaroid/mid4x10/sepolicy/vm_system_ext")
         tablet_rule = "fstab.mid4x10:system/etc/fstab.mid4x10"

@@ -1,0 +1,19 @@
+{
+  "tadu": 2,
+  "id": "t-80a1b9ae-218d-42d8-9b82-3de4a961d167",
+  "title": "Require ADB public key authorization on Android 17 Polaroid userdebug builds",
+  "state": "done",
+  "category": "general",
+  "type": "task",
+  "priority": "high",
+  "created": "2026-12-20",
+  "started": "2026-12-20",
+  "assignees": [
+    "agent:codex"
+  ],
+  "closed": "2026-12-20",
+  "result": "Require ADB public key authorization on Android 17 Polaroid userdebug builds",
+  "evidence": [
+    "Soong --full dump passed for tablet and VM, AOSP property generator produced exactly one ro.adb.secure=1 per userdebug product. Strict --adb-auth rejected both earlier images. Host connection and approval dialog remain under physical USB testing."
+  ]
+}

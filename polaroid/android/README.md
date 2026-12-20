@@ -47,6 +47,32 @@ variables including the audio APEX and effects configuration. It requires API 37
 32-bit Zygote, low RAM, mdpi and the static partition layout. It does
 not verify the native toolchain, binaries or boot behavior.
 
+### Require ADB host approval
+
+Restage the board makefiles before checking either userdebug product.
+The shared product now sets `ro.adb.secure=1` for debug builds.
+Soong already supplies it on user builds. In this AOSP tree
+packages/modules/adb/daemon/main.cpp consults this property on
+debuggable normal boots. `ro.secure=1` alone is insufficient.
+An untrusted host must remain unauthorized until the user approves
+it on the device. Existing approved keys need no format change.
+This change does not configure recovery or change the factory OS.
+
+Rebuild the system image and check the final property files. Use
+`--variant vm` instead for the isolated guest. The additional option
+allows historical images to be inspected separately.
+
+```sh
+python3 -B polaroid/audit_image.py "$SYSTEM_IMAGE" --variant tablet --adb-auth
+```
+
+Both expanded userdebug products passed check_product.py --full.
+The property generator produced one active setting per product.
+The strict image check rejected the previous tablet and guest images,
+which lacked the setting. Do not expose those images to USB hosts.
+The property check does not exercise authorization, existing trust
+stores, revocation or lock-screen behavior.
+
 ### Verify the integrated board configuration
 
 After staging the private Mesa package, Silead table, Wi-Fi NIC firmware

@@ -14,6 +14,11 @@ PRODUCT_CHARACTERISTICS := tablet
 PRODUCT_AAPT_CONFIG := normal large mdpi
 PRODUCT_AAPT_PREF_CONFIG := mdpi
 
+# Soong sets this only for user builds. Require host approval on debug builds too.
+ifneq ($(TARGET_BUILD_VARIANT),user)
+PRODUCT_SYSTEM_PROPERTIES += ro.adb.secure=1
+endif
+
 # Leave signed APEX packages on read-only system instead of expanding on SD.
 PRODUCT_COMPRESSED_APEX := false
 

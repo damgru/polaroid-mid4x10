@@ -168,6 +168,21 @@ service vendor.power-default /vendor/bin/hw/android.hardware.power-service.examp
                 audit_fstab(self.disk())
             shadow.unlink()
 
+    def test_adb_host_authorization(self):
+        secure = b"ro.adb.secure=1\n"
+        prop = self.put("system/build.prop", secure)
+        self.put("system/vendor/apex/com.android.hardware.audio.apex")
+        self.put("system/etc/fstab.mid4x10", (BOARD_DIR / "fstab.mid4x10").read_bytes())
+        audit_variant(self.disk(), "tablet", adb_auth=True)
+        for bad in (b"ro.secure=1\n", b"ro.adb.secure=0\n", b"ro.adb.secure?=1\n", secure * 2):
+            prop.write_bytes(bad)
+            with self.assertRaisesRegex(ValueError, "ro.adb.secure"):
+                audit_variant(self.disk(), "tablet", adb_auth=True)
+        prop.write_bytes(secure)
+        self.put("system/vendor/build.prop", b"ro.adb.secure=0\n")
+        with self.assertRaisesRegex(ValueError, "ro.adb.secure"):
+            audit_variant(self.disk(), "tablet", adb_auth=True)
+
     def test_codec2_selection(self):
         self.put("system/build.prop", b"ro.build.version.sdk=37\n")
         self.put("system/vendor/apex/com.android.hardware.audio.apex")
