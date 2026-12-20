@@ -17,6 +17,7 @@
     "Dual SD MediaProvider kept one process through BOOT_COMPLETED and desktop. Two mount timeouts and one state notification timeout still failed combined run. Process survival and storage error checks now report independently.",
     "Dual SD timing revealed first three mounts timed out before service connection. Isolate process creation and service initialization latency, then notification latency. Keep original wait limits.",
     "Guest ART sample matched MediaProvider launch thread waiting 15587 ms in onProcessMapped for android.ui in updateRotationUnchecked. C++ ECMAScript filter replay preserved 34 events and 236 regression tests passed. Check repeatability separately from later notification timeout.",
-    "Repeat SD run: process start and bound at +11881/15541 ms. Two failed mounts before service connection +78939 ms. FUSE +79499 ms, notification failed +94617 ms. Preserved first failure interleaved with kernel output. No matching rotation lock sample."
+    "Repeat SD run: process start and bound at +11881/15541 ms. Two failed mounts before service connection +78939 ms. FUSE +79499 ms, notification failed +94617 ms. Preserved first failure interleaved with kernel output. No matching rotation lock sample.",
+    "Quad SD guest first mount failed before MediaProvider attach, second during initialization. Bound to connected gap 76448 ms, FUSE thread 34 ms after start. Added PID-scoped provider markers. Guest logcat accepted expanded filter (151 records), 275 tests passed. Repeated manual trace records rejected as intended. No timeout change."
   ]
 }

@@ -4,13 +4,23 @@ from pathlib import Path
 import re
 
 
-LINE = re.compile(rb" *([0-9]+)\.([0-9]{3}) +([0-9]+) +([0-9]+) [IEW] (\w+) *: (.*)")
+LINE = re.compile(rb" *([0-9]+)\.([0-9]{3}) +([0-9]+) +([0-9]+) [VDIEW] (\w+) *: (.*)")
 ROTATION_WAIT = re.compile(
     rb"\[system_server,1,ActivityManager:procStart,([0-9]+),ActivityTaskManagerService\.java,\d+,"
     rb"void com\.android\.server\.wm\.ActivityTaskManagerService\$LocalService\.onProcessMapped"
     rb"\(int, com\.android\.server\.wm\.WindowProcessController\),WindowManagerService\.java,\d+,"
     rb"void com\.android\.server\.wm\.WindowManagerService\.updateRotationUnchecked\(boolean, boolean\),\d+\]"
 )
+# These messages also occur in other processes. Require the exact user 0
+# process bound by ActivityManager and its main thread.
+PROVIDER_PHASES = {
+    (b"MediaProvider", b"Attached media from com.android.providers.media.module"): "provider-attach",
+    (b"PickerSyncController", b"Cloud-Media-in-Photo-Picker feature is disabled during "
+     b"PickerSyncController construction."): "picker-local",
+    (b"WorkManagerInitializer", b"Work manager not initialised. Attempting to initialise."): "work-init",
+    (b"WorkManagerInitializer", b"Using custom thread executor for WorkManager."): "work-executor",
+    (b"MediaProvider", b"attachVolume() called for internal with state:null"): "internal-attach",
+}
 EVENTS = (
     (b"am_proc_start", rb"\[0,\d+,\d+,com\.android\.providers\.media\.module,.*\]", "process-start"),
     (b"am_proc_bound", rb"\[0,\d+,com\.android\.providers\.media\.module\]", "process-bound"),
@@ -29,6 +39,7 @@ EVENTS = (
 def timeline(console):
     events = []
     pending = {}
+    provider = None
     for line in console.splitlines():
         record = LINE.fullmatch(line)
         if not record:
@@ -36,6 +47,10 @@ def timeline(console):
         seconds, millis, pid, tid, tag, message = record.groups()
         now = int(seconds) * 1000 + int(millis)
         thread = pid, tid
+        phase = PROVIDER_PHASES.get((tag, message))
+        if phase and pid == tid == provider:
+            events.append((now, phase))
+            continue
         # The next process launch on the same thread invalidates the association.
         if tag == b"am_proc_start":
             pending.pop(thread, None)
@@ -53,13 +68,17 @@ def timeline(console):
         for source, pattern, name in EVENTS:
             if source == tag and re.fullmatch(pattern, message):
                 if name == "process-start":
+                    provider = None
                     pending[thread] = now
                 elif name == "process-bound":
+                    provider = message.split(b",")[1]
                     pending.clear()
                 events.append((now, name))
                 break
     requests = [time for time, name in events if name == "request"]
-    if not requests or next(name for _, name in events if not name.startswith("process-")) != "request":
+    storage = (name for _, name in events
+               if name not in PROVIDER_PHASES.values() and not name.startswith("process-"))
+    if not requests or next(storage) != "request":
         raise ValueError("missing initial emulated storage request")
     start = requests[0]
     if any(b[0] < a[0] for a, b in zip(events, events[1:])):

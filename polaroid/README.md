@@ -2169,7 +2169,36 @@ an apexd kernel line directly after the first complete failure message.
 The parser accepts a trailing kernel timestamp after a complete storage
 error only. It still rejects truncated records and ambiguous successes.
 
-The first three failures precede the first observed FUSE thread. The
+The trace also accepts five optional provider initialization markers.
+They must come from the main thread of the user 0 MediaProvider PID
+reported by am_proc_bound. A fresh launch invalidates that correlation.
+These markers may be absent on warm starts or with less verbose logging.
+
+In the first quad Cortex-A7 run we separately queried the guest log
+buffers by PID over the serial console. The table combines those readings
+with the live stream by monotonic timestamp. The manual queries replayed
+events, so the raw mixed console fails the strict ordering check. Keep
+that check enabled for uninterrupted runs.
+
+| Elapsed | Quad guest observation |
+| ---: | --- |
+| 18,130 ms | MediaProvider process bound |
+| 38,247 ms | First mount failed |
+| 42,173 ms | Provider attach message before super.attachInfo |
+| 63,909 ms | PickerSyncController reported cloud support disabled |
+| 67,154 / 69,551 ms | WorkManager initialization and executor selection |
+| 75,713 ms | Second mount failed |
+| 81,134 ms | MediaProvider requested the internal volume during onCreate |
+| 94,578 / 94,959 ms | Service connection and FUSE thread start |
+| 113,682 ms | Volume notification failed |
+
+The first timeout preceded provider attachment. The second occurred
+during initialization. The timestamps do not measure CPU time or prove
+that a particular picker or database operation caused a timeout. At
+974 s the guest also logged an RCU stall and a virtual SDHCI interrupt
+timeout. These occurred after both mount failures.
+
+The first three failures in the earlier dual run precede the first observed FUSE thread. The
 process binding event cannot establish readiness of the storage service.
 The gap includes retries and scheduling delays. Do not assign the whole
 interval to a single provider operation. The notification failed after

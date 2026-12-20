@@ -5500,6 +5500,15 @@ verification. All 27 dynamic dependencies matched the original service.
 Both replacements passed the input check against the expanded base product.
 The preoptimized SD comparison uses a different base APEX and is excluded.
 
+With the newer playback and capture package, a dual Cortex-A7 1 GiB
+guest enabled the screen at 457803 ms and finished BOOT_COMPLETED.
+Launcher3 gained focus and the status bar was drawn. The core HAL,
+effects HAL and audioserver passed the continuity check. This was a
+diagnostic run. After an extended quiet period we queried uptime and
+timer interrupts over the serial shell. The kernel reported an RCU
+stall around 1008 s. Draw latency was unavailable. No audio stream was
+recorded or played by this desktop check.
+
 The following boot results apply to the earlier playback-only package.
 That replacement was linked from the ARM service with the playback patch,
 stripped, repacked with apexer and signed with SignApk. APK signer identity,

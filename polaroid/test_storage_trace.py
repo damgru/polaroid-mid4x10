@@ -42,6 +42,19 @@ class StorageTraceTest(unittest.TestCase):
         with self.assertRaises(ValueError):
             timeline(start + bound)
 
+    def test_provider_phases_require_bound_main_thread(self):
+        bound = b"119.000  123  666 I am_proc_bound: [0,80,com.android.providers.media.module]\n"
+        attach = b"119.500  80  80 V MediaProvider: Attached media from com.android.providers.media.module\n"
+        work = b"121.000  80  80 I WorkManagerInitializer: Using custom thread executor for WorkManager.\n"
+        restart = b"120.000  123  777 I am_proc_start: [0,90,10093,com.android.providers.media.module,bound-service,{}]\n"
+        self.assertEqual(timeline(bound + attach + REQUEST + work),
+                         [(-998, "process-bound"), (-498, "provider-attach"), (0, "request"),
+                          (1002, "work-executor")])
+        for bad in (bound.replace(b"[0,", b"[1,"), bound.replace(b",80,", b",81,"), b""):
+            self.assertEqual(timeline(bad + attach + REQUEST + work), timeline(bad + REQUEST))
+        for bad in (work.replace(b"80  80", b"80  81"), work.replace(b".\n", b"\n"), restart + work):
+            self.assertNotIn((1002, "work-executor"), timeline(bound + REQUEST + bad))
+
     def test_rotation_wait_matches_only_the_pending_launch_thread(self):
         start = b"120.000  123  777 I am_proc_start: [0,80,10093,com.android.providers.media.module,bound-service,{}]\n"
         lock = (b"135.990  123  777 I dvm_lock_sample: [system_server,1,ActivityManager:procStart,15587,"
