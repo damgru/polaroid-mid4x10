@@ -208,6 +208,16 @@ class RegistryTest(unittest.TestCase):
             with self.assertRaises(ValueError):
                 tee_registry.verify_modules(log, accepted * count)
 
+    @unittest.skipUnless(all(os.getenv(k) for k in (*ENV, "TEE_WIFI_MAC_TEST")),
+                         "needs the Wi-Fi HMAC profile and registry client")
+    def test_wifi_mac_guest(self):
+        paths = [os.environ[k] for k in ENV]
+        result = subprocess.run([sys.executable, "-B", SCRIPT, *paths[:4], "--registry", *paths[4:],
+                                 "--wifi-mac", "--protector", "--keystore", "--agreement",
+                                 "--entropy", "--module-hash", "--vold"], capture_output=True, timeout=100)
+        self.assertEqual(result.returncode, 0, result.stderr[-1500:])
+        self.assertIn(b"Wi-Fi MAC randomization HMAC profile passed", result.stdout)
+
     def test_protector_requires_registry(self):
         result = subprocess.run([sys.executable, "-B", SCRIPT, *["."] * 4, "--protector"], capture_output=True)
         self.assertEqual(result.returncode, 2)

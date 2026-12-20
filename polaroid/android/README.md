@@ -5111,3 +5111,20 @@ first extended trace with AES reached AMS at 318848 ms, reported
 ROLLBACK_RESISTANCE_UNAVAILABLE, completed the framework's own fallback
 and successfully initialized user 0. Settings then started FallbackHome.
 This checkpoint precedes the final launcher and BOOT_COMPLETED.
+
+#### Wi-Fi MAC randomization signing profile
+
+In the first full boot with working AES, WifiService failed to create
+its MAC randomization secret. Its KeystoreWrapper requests HMAC-SHA256
+for signing only. The seven parameters include creation time instead
+of the early-boot-only authorization. The updated TA accepts that exact
+profile without changing the existing early boot or odsign profiles.
+
+Add `--wifi-mac` to the registry command above with the rebuilt HAL and
+TA. The new Binder client requires a 32-byte result, equal tags for two
+identical synthetic inputs and a different tag for a different input.
+This passed together with the AES, SharedSecret, entropy, APEX and vold
+checks. The previous TA failed the new Wi-Fi probe. The previous HAL
+can already send these requests to the new TA. Rebuild the client for
+the optional probe. No addresses, keys or resulting MACs are printed.
+This tests one KeyMint dependency, with no radio or persistence claim.

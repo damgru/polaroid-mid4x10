@@ -327,6 +327,52 @@ mod registry {
         }
     }
 
+    // Android Wi-Fi KeystoreWrapper signs network identifiers. Only use
+    // synthetic messages here and never print the MAC or keyblob.
+    fn wifi_mac() -> binder::Result<bool> {
+        use kmr_hal::hal::keymint::{
+            Algorithm::Algorithm, Digest::Digest, KeyParameter::KeyParameter,
+            KeyParameterValue::KeyParameterValue as V, KeyPurpose::KeyPurpose, Tag::Tag,
+        };
+        let km = binder::check_service(KM).ok_or_else(failure)?;
+        if !km.is_remote() {
+            return Ok(false);
+        }
+        let km = <dyn IKeyMintDevice as FromIBinder>::try_from(km)?;
+        let param = |tag, value| KeyParameter { tag, value };
+        let sign = [
+            param(Tag::DIGEST, V::Digest(Digest::SHA_2_256)),
+            param(Tag::MAC_LENGTH, V::Integer(256)),
+        ];
+        let generate = [
+            param(Tag::KEY_SIZE, V::Integer(256)),
+            param(Tag::ALGORITHM, V::Algorithm(Algorithm::HMAC)),
+            param(Tag::PURPOSE, V::KeyPurpose(KeyPurpose::SIGN)),
+            sign[0].clone(),
+            param(Tag::MIN_MAC_LENGTH, V::Integer(256)),
+            param(Tag::NO_AUTH_REQUIRED, V::BoolValue(true)),
+            param(Tag::CREATION_DATETIME, V::DateTime(1)),
+        ];
+        let blob = km.generateKey(&generate, None)?.keyBlob;
+        let mac = |input: &[u8]| {
+            km.begin(KeyPurpose::SIGN, &blob, &sign, None)?
+                .operation
+                .ok_or_else(failure)?
+                .finish(Some(input), None, None, None, None)
+        };
+        let first = mac(b"example-a")?;
+        Ok(first.len() == 32 && first == mac(b"example-a")? && first != mac(b"example-b")?)
+    }
+
+    #[no_mangle]
+    pub extern "C" fn hal_wifi_mac() -> i32 {
+        if matches!(wifi_mac(), Ok(true)) {
+            0
+        } else {
+            59
+        }
+    }
+
     fn feed(data: &[u8]) -> binder::Result<bool> {
         let km = binder::check_service(KM).ok_or_else(failure)?;
         if !km.is_remote() {

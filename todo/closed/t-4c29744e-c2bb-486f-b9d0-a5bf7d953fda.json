@@ -1,0 +1,19 @@
+{
+  "tadu": 2,
+  "id": "t-4c29744e-c2bb-486f-b9d0-a5bf7d953fda",
+  "title": "Support Android 17 WiFi MAC randomization HMAC profile through OP-TEE KeyMint",
+  "state": "done",
+  "category": "general",
+  "type": "task",
+  "priority": "high",
+  "created": "2026-12-20",
+  "started": "2026-12-20",
+  "assignees": [
+    "agent:codex"
+  ],
+  "closed": "2026-12-20",
+  "result": "Support Android 17 WiFi MAC randomization HMAC profile through OP-TEE KeyMint",
+  "evidence": [
+    "Real Wi-Fi service requested signing-only HMAC with creation time. Updated TA passed synthetic Wi-Fi AIDL probe twice with AES and lifecycle checks. Old TA failed the profile. No radio or persistent key claim."
+  ]
+}

@@ -222,7 +222,7 @@ pub unsafe extern "C" fn check_ended(ctx: *mut KeyMintTa) -> i32 {
 }
 
 // Additional command for the disposable boot-scoped TA. Restrict generation
-// to the boot HMAC profiles and the odsign RSA certificate. AOSP validates the
+// to boot and Wi-Fi HMAC profiles and the odsign RSA certificate. AOSP validates the
 // actual authorizations and enforces the early boot transition.
 fn boot_key(request: &[u8], large: bool) -> bool {
     use kmr_wire::{
@@ -257,6 +257,9 @@ fn boot_key(request: &[u8], large: bool) -> bool {
                 && p.contains(&P::Purpose(KeyPurpose::Sign))
                 && p.contains(&P::NoAuthRequired)
                 && ((p.len() == 7 && p.contains(&P::EarlyBootOnly))
+                    // Android Wi-Fi KeystoreWrapper requests a signing-only
+                    // HMAC with neither EarlyBootOnly nor MaxBootLevel.
+                    || (p.len() == 7 && p.iter().any(|v| matches!(v, P::CreationDatetime(_))))
                     || (p.len() == 9
                         && p.contains(&P::Purpose(KeyPurpose::Verify))
                         && p.contains(&P::MaxBootLevel(30))

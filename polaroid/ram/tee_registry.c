@@ -8,6 +8,7 @@ extern int hal_lookup(void);
 extern int hal_discover(void);
 extern int hal_agreement(void);
 extern int hal_modules(const unsigned char *);
+extern int hal_wifi_mac(void);
 extern int hal_protector(void);
 extern int hal_entropy(const unsigned char *);
 
@@ -36,6 +37,8 @@ void _start(void)
     _exit(hal_modules(expected));
 #elif defined(REGISTRY_AGREEMENT)
     _exit(hal_agreement());
+#elif defined(REGISTRY_WIFI_MAC)
+    _exit(hal_wifi_mac());
 #elif defined(REGISTRY_PROTECTOR)
     _exit(hal_protector());
 #elif defined(REGISTRY_ENTROPY)
