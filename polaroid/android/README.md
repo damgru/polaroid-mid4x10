@@ -1539,6 +1539,32 @@ The Android Image API exposes logical Y, Cb, Cr planes in both cases.
 Tests reject swapped chroma, a wrong luma stride and corruption of the
 last visible Cb sample. These checks validate the reader only.
 
+#### AVC output to a Surface
+
+In a separate fresh guest with the updated APK, wait for the user 0
+BOOT_COMPLETED broadcast to finish and for Launcher3 to have focus.
+Run the following inside the disposable VM harness.
+
+```sh
+log -t VMcheck 'starting surface probe on AIDL'
+cmd activity start --user 0 -n org.mid4x10.codecprobe/.Probe \
+    -a org.mid4x10.codecprobe.SURFACE
+```
+
+Check the system, events and main buffers on the host.
+
+```sh
+python3 -B polaroid/check_codec_probe.py --surface "$OLDER_LOG" "$NEWER_LOG"
+```
+
+The opt-in action sends each decoded frame to a 320×192 SurfaceView.
+PixelCopy reads the Surface before the next release. For BT.601 limited
+range, the test requires opaque pixels and checks each RGB channel within
+six levels, excluding the four-pixel bands at the two internal color
+boundaries. It retries only missing data or the previous matching frame.
+This is a decoder buffer check. It cannot establish physical scanout or
+real-time playback. The original Image test remains the default.
+
 ## Stereo PCM
 
 The [audio build](../kernel/README.md#internal-rk3126-audio) runs the

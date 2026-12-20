@@ -25,6 +25,19 @@ class CodecLogTest(unittest.TestCase):
         self.assertTrue(passed(GOOD.replace(b"next-top-activity", b"activity")
                               .replace(b"/org.mid4x10.codecprobe.", b"/.")))
 
+    def test_surface_requires_post_boot_pixelcopy_and_distinct_tag(self):
+        boot = STAMP + b"1000 98 99 I UserController: Finished processing BOOT_COMPLETED for u0\n"
+        request = STAMP + b"shell 163 163 I VMcheck : starting surface probe on AIDL\n"
+        run = GOOD.replace(b"MidCodecProbe", b"MidSurfaceProbe").replace(
+            b"AVC_YUV420_EOS", b"AVC_SURFACE_PIXELCOPY_EOS")
+        log = boot + request + run
+        self.assertTrue(passed(log, surface=True))
+        self.assertFalse(passed(log))
+        for bad in (boot + request + GOOD, request + boot + run, boot + run, request + run,
+                    log + MAIN, log.replace(b"MidSurfaceProbe", b"MidCodecProbe", 1),
+                    log.replace(b"1100000", b"1100001"), log.replace(b"PASS", b"FAIL")):
+            self.assertFalse(passed(bad, surface=True))
+
     def test_basic_input(self):
         pool = (STAMP + b"10075   182   199 D CCodecBufferChannel: [c2.android.avc.decoder#213] "
                 b"Using basic input block pool with poolID 0 => got 0 - OK (0)\n")
