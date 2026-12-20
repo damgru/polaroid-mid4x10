@@ -5551,6 +5551,14 @@ both imports failed with ELOOP even though Zygote and SurfaceFlinger
 started. The earlier unshared copy with regular files passed the additional
 check. Static checks do not prove that the self-tests ran.
 
+The subsequent product built from 9f9bbfa2 in a fresh output directory
+passed the packaged-image check. Relative to the prior image, the only
+regular file changes were the two new regular imports and the rebuilt
+vendor audio APEX. In a dual-core ARM guest with virtual OP-TEE, the
+vendor, system and Conscrypt self-tests exited with status 0 in order.
+The VM used the product imports and audio package without replacement.
+This verifies packaging and execution on ARM in QEMU only.
+
 For a rebuilt product append `--verify-boringssl` to a tee_image.py
 run with `--vm-graphics`. This checks the staged files and the three
 ordered service starts and exits, including the late Conscrypt test.
