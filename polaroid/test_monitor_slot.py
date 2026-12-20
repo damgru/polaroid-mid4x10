@@ -8,7 +8,7 @@ import unittest
 
 from unittest.mock import patch
 
-from monitor_slot import prepare, radio_modules, verify_h5, verify_slot_boot
+from monitor_slot import prepare, radio_modules, slot_observed, verify_h5, verify_slot_boot
 from qemu_early import check_sd_medium, check_vm_display, check_vm_rng, early, guest_modules, virt_psci_tree
 from qemu_handoff import check_rng_transfer
 from ram import secure_guest, system_disk
@@ -154,6 +154,23 @@ class SlotTest(unittest.TestCase):
                         normal + b"init: Service 'vendor.graphics.allocator' (pid 316) exited with status 1"):
                 with self.assertRaises(ValueError):
                     verify_slot_boot(bad, secure, h5_client=True)
+
+    def test_framework_stop(self):
+        with self.assertRaisesRegex(ValueError, "requires --qemu-monitor-graphics"):
+            early(Path("unused"), qemu_monitor_framework=True)
+        surface = b"init: ... started service 'surfaceflinger' has pid 315\n"
+        exit_line = b"init: Service 'vendor.mid4x10-vm-hci' (pid 374) exited with status 0\n"
+        run = b"I/boot_progress_system_run(  521): 200123\r\n"
+        frame = b"MID4X10 VKMS 1024x600 planes=1 varied=1 crc=11111111\r\n"
+        self.assertTrue(slot_observed(surface, h5_client=False, framework=False))
+        self.assertFalse(slot_observed(surface, h5_client=True, framework=False))
+        self.assertTrue(slot_observed(surface + exit_line, h5_client=True, framework=False))
+        complete = surface + exit_line + run + frame + frame.replace(b"11111111", b"22222222")
+        self.assertTrue(slot_observed(complete, h5_client=True, framework=True))
+        for bad in (complete.replace(exit_line, b""), complete.replace(run, b""),
+                    complete.replace(b"22222222", b"11111111"), frame + frame + surface + exit_line + run):
+            self.assertFalse(slot_observed(bad, h5_client=True, framework=True))
+        self.assertTrue(slot_observed(surface + b"Kernel panic", h5_client=True, framework=True))
 
     def test_require_private_monitor_profile(self):
         options = dict(trust_gap=True, loader_args="android", stock_slot=["boot", "recovery", "parm"],

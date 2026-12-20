@@ -148,7 +148,13 @@ def verify_touch(log):
         raise ValueError("Missing Silead driver, virtual controller or successful multitouch reader")
 
 
-def first_stage(init, *, sd=False, extra=(), metadata=False):
+def first_stage(init, *, sd=False, extra=(), metadata=False, sd_guard_uuid=None):
+    if sd_guard_uuid is not None:
+        if not (sd and metadata):
+            raise ValueError("SD guard needs the Android GPT SD profile")
+        from sd_guard import build
+        extra = [("init.android", 0o100755, init), *extra]
+        init = build(sd_guard_uuid)
     if metadata and not sd:
         raise ValueError("metadata requires a GPT SD image")
     sd_fstab = sd_card.PRODUCT_FSTAB if metadata else sd_card.FSTAB

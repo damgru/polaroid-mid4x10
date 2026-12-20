@@ -1,0 +1,19 @@
+{
+  "tadu": 2,
+  "id": "t-794c922d-9687-4c16-bf7c-e63544f7d3e3",
+  "title": "Validate the SD loader medium and XBC boot UUID in a dedicated first-stage Android ramdisk before writable mounts",
+  "state": "done",
+  "category": "general",
+  "type": "task",
+  "priority": "high",
+  "created": "2026-12-20",
+  "started": "2026-12-20",
+  "assignees": [
+    "agent:codex"
+  ],
+  "closed": "2026-12-20",
+  "result": "Validate the SD loader medium and XBC boot UUID in a dedicated first-stage Android ramdisk before writable mounts",
+  "evidence": [
+    "Three QEMU boots with one virtual card. PID 1 rejected storagemedia=emmc and a one-bit XBC UUID change independently before first-stage mounts. Matching input handed off to unmodified Android init and reached Zygote and SurfaceFlinger. 72 tests passed."
+  ]
+}

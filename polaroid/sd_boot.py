@@ -162,6 +162,8 @@ def mismatched_card(payload):
 
 def pack_card(args, tmp, system, modules):
     use_config = getattr(args, "bootconfig", False)
+    guarded = getattr(args, "sd_guard", False)
+    require(not guarded or use_config, "SD guard requires bootconfig")
     if use_config:
         settings = (args.build / ".config").read_text().splitlines()
         require("CONFIG_BOOT_CONFIG=y" in settings and "CONFIG_BOOT_CONFIG_FORCE=y" in settings,
@@ -188,7 +190,7 @@ def pack_card(args, tmp, system, modules):
     require(len(kernel) >= 48 and struct.unpack_from("<III", kernel, 36) ==
             (0x016f2818, 0, len(kernel)), "invalid zImage")
     payload = system_disk.first_stage((args.product / "ramdisk/init").read_bytes(), sd=True,
-                                      extra=modules, metadata=metadata)
+                                      extra=modules, metadata=metadata, sd_guard_uuid=uuid if guarded else None)
     if use_config:
         payload = sd_bootconfig(payload, uuid)
         # Model firmware dropping both Android properties, keeping VM hardware options.

@@ -1677,6 +1677,32 @@ guard. With the radio and RNG options the two lists matched, including a
 single `storagemedia=sd`. The test still supplies the SD marker in memory
 and starts the guest with simulated storage.
 
+For a separate check inside PID 1, append `--qemu-sd-guard` to the
+Android monitor command. This requires clang and lld. It adds a static
+ARM program at /init only in this test ramdisk and preserves the AOSP
+binary as /init.android. The expected boot partition UUID is compiled
+into the program after GPT creation. It mounts proc read-only, checks
+the kernel arguments and the two fields in /proc/bootconfig, unmounts
+proc and passes control to Android with the original arguments and
+environment. The ordinary ramdisk is unchanged.
+
+The guard accepts exactly one `storagemedia=sd` and requires the
+mid4x10 hardware name and the matching nonzero UUID in XBC. On rejection
+it waits without opening block devices, starting Android or requesting
+a restart. The harness first tests two separate disposable guests with
+the same virtual card. One changes only the reported medium to eMMC.
+The other changes one UUID bit and updates the XBC checksum. Both
+stopped before Android first stage or an ext4 mount. The third uses
+the unmodified slot. To check saved traces set `SD_GUARD_LOGS` to a
+directory with wrong-medium.log, wrong-uuid.log and normal.log and run
+`python3 -B -m unittest discover -s polaroid -p test_sd_guard.py`.
+
+This checks agreement between boot inputs. It cannot identify which
+medium the BootROM used, authenticate the loader, prevent earlier
+firmware writes or replace the SD-only device tree and Android's own
+boot partition lookup. A physical rejection could leave a blank screen.
+Keep this diagnostic in QEMU until independent recovery is verified.
+
 The test checks the Linux banks above, including the 32 MiB no-map
 logo region. The SD address in the partition UUID lookup must match
 the card seen by Linux. Android mounted metadata, system and data.
@@ -1774,6 +1800,15 @@ restarted SurfaceFlinger and Zygote during the longer test. The client
 exchange alone is insufficient. The test now requires VKMS and checks
 all three processes through client exit. It does not check pairing or
 the physical display and UART.
+
+To continue beyond the client exit, append `--qemu-monitor-framework`
+with `--qemu-monitor-graphics`. The serial shell gathers Android events
+in the disposable guest. The verifier matches the init Zygote PID to
+its preload events, the child PID to the SystemServer entry and
+boot_progress_system_run, and requires at least two distinct nonuniform
+1024×600 frame checksums after SurfaceFlinger starts. A changing boot
+animation by itself cannot establish framework startup or a working home
+screen.
 
 ### Radio firmware in the SD guest
 

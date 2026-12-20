@@ -753,7 +753,11 @@ def early(build, *, memory=False, full_stock=None, irq=False, timer=False, pid1=
           synthetic_sd=False, tablet_system=None, qemu_vkms=None, vkms_seconds=None, qemu_dual=False,
           qemu_rng=None, stock_slot=None, rockchip_fixups=False, loader_fdt=None, loader_args=None,
           trust_gap=False, qemu_monitor=None, qemu_radio=None, qemu_h5=None, qemu_vq0=False, qemu_rom=0,
-          qemu_h5_client=None, qemu_monitor_graphics=None):
+          qemu_h5_client=None, qemu_monitor_graphics=None, qemu_monitor_framework=False,
+          qemu_sd_guard=False):
+    require(not qemu_sd_guard or qemu_monitor, "SD guard requires --qemu-monitor")
+    require(not qemu_monitor_framework or qemu_monitor_graphics,
+            "monitor framework requires --qemu-monitor-graphics")
     require(qemu_monitor_graphics is None or qemu_monitor, "monitor graphics requires --qemu-monitor")
     require(qemu_h5_client is None or qemu_vq0, "H5 client requires --qemu-vq0")
     require(qemu_h5_client is None or qemu_monitor_graphics,
@@ -859,7 +863,7 @@ def early(build, *, memory=False, full_stock=None, irq=False, timer=False, pid1=
                     record.write_bytes(edited)
                 options = argparse.Namespace(build=build, product=product, boot=boot, recovery=recovery,
                                              stock_layout=record, stock_dtb=full_stock, full_ram=True, firmware_banks=trust_gap,
-                                             bootconfig=True, metadata=True, data_mib=1536,
+                                             bootconfig=True, metadata=True, data_mib=1536, sd_guard=qemu_sd_guard,
                                              selector=loader_fdt if loader_args else None)
                 card, packed_kernel, packed_blob, _ = pack_card(options, Path(tmp), tablet_system, modules)
                 if loader_args:
@@ -871,6 +875,8 @@ def early(build, *, memory=False, full_stock=None, irq=False, timer=False, pid1=
                 table = json.loads(subprocess.check_output(["sfdisk", "--json", card]))["partitiontable"]
                 uid = str(UUID(table["partitions"][0]["uuid"]))
                 packed_kernel = read_local(packed_kernel, BOOT)
+                if qemu_sd_guard:
+                    payload = first_stage(init, sd=True, metadata=True, extra=modules, sd_guard_uuid=uid)
                 verify_slot(kernel, payload, uid, packed_kernel, packed_blob)
                 kernel = packed_kernel
         elif synthetic_sd:
@@ -973,11 +979,18 @@ def early(build, *, memory=False, full_stock=None, irq=False, timer=False, pid1=
                     require(len(tree) <= len(original) + 0x3000, "exceeded U-Boot FDT padding")
                     reservation = (r2, span)
             if qemu_monitor:
+                if qemu_sd_guard:
+                    import sd_guard
+                    sd_guard.check_rejection(Path(tmp), work, build, card, path, blob)
                 normal = monitor_slot.boot(Path(tmp), build, work, card, path, r2, base, blob,
                                            radio=bool(qemu_radio), trace_rng=qemu_rng is not None,
-                                           h5_client=qemu_h5_client is not None)
+                                           h5_client=qemu_h5_client is not None,
+                                           framework=qemu_monitor_framework)
                 check_sd_medium(actual, normal)
-                if qemu_h5_client:
+                if qemu_sd_guard:
+                    sd_guard.verify(normal, accepted=True)
+                    print("PASS SD guard handed off to Android init with matching boot UUID")
+                if qemu_h5_client or qemu_monitor_framework:
                     check_vm_display(normal)
                 if qemu_h5 is not None:
                     monitor_slot.verify_h5(normal, vq0=qemu_vq0, rom=qemu_rom)
@@ -1040,6 +1053,10 @@ if __name__ == "__main__":
                         help="verify the VQ0 download with --qemu-h5 (default ROM 0)")
     parser.add_argument("--qemu-rom", type=int, choices=(0, 1), default=0,
                         help="select the simulated controller revision for --qemu-vq0")
+    parser.add_argument("--qemu-sd-guard", action="store_true",
+                        help="verify SD and eMMC arguments with a guarded PID 1 on the disposable SD slot")
+    parser.add_argument("--qemu-monitor-framework", action="store_true",
+                        help="wait for system_server and changing VKMS frames in the SD slot")
     parser.add_argument("--qemu-monitor-graphics", nargs=2, type=Path, metavar=("VKMS_KO", "VM_RAW"),
                         help="stage virtual graphics for a longer --qemu-monitor run")
     parser.add_argument("--qemu-h5-client", type=Path, help="run the Android Binder probe with --qemu-vq0")
@@ -1063,7 +1080,8 @@ if __name__ == "__main__":
               loader_fdt=args.loader_fdt, loader_args=args.loader_args, trust_gap=args.trust_gap,
               qemu_monitor=args.qemu_monitor, qemu_radio=args.qemu_radio, qemu_h5=args.qemu_h5,
               qemu_vq0=args.qemu_vq0, qemu_rom=args.qemu_rom, qemu_h5_client=args.qemu_h5_client,
-              qemu_monitor_graphics=args.qemu_monitor_graphics)
+              qemu_monitor_graphics=args.qemu_monitor_graphics,
+              qemu_monitor_framework=args.qemu_monitor_framework, qemu_sd_guard=args.qemu_sd_guard)
     except TabletBlocked as error:
         raise SystemExit(str(error)) from None
     stage = "time_init" if args.irq else "IRQ initialization"
