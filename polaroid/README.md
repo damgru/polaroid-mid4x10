@@ -510,6 +510,30 @@ run passed the strict check with 12 distinct nonuniform checksums. The animation
 can produce these samples before the desktop is ready. This is separate
 from the full Launcher3 window check in the general ARM VM.
 
+In a separate extended observation with two virtual CPUs, VKMS and
+the virtual RNG, ART processed 97 packages (76 skipped and 21 performed).
+SystemUI and Launcher3 both bound to system_server. The first Launcher3
+binding was for TouchInteractionService. WindowManager reported animation
+completion at 830,834 ms of guest uptime and Android sent
+`LOCKED_BOOT_COMPLETED` for user zero. The wall clock changed during
+boot. Use event uptime for this measurement.
+
+To check the milestone independently, pass private uid/threadtime logcat
+files from a single guest, oldest first, including the initial preload.
+The long observation used a private copy of the runner with a persistent
+disposable SD overlay and a longer sampling interval than the public
+600-second limit. Extract logs only from a separate consistent copy.
+
+```sh
+python3 -B polaroid/check_locked_boot.py "$OLDER_LOG" "$NEWER_LOG"
+```
+
+The check requires one 32-bit preload, a single system server fork,
+ordered framework events, matching UI process bindings and increasing
+uptimes through the animation end. It rejects UI crashes and restarts.
+It cannot establish user unlock, delivery of the later BOOT_COMPLETED
+broadcast, window focus or physical boot.
+
 The private loader's bootrk path and the Rockchip reference at 1ab854d
 (common/cmd_bootrk.c, common/image-fdt.c and lib/lmb.c) support a
 conditional estimate. Assume the loader's 128 MiB sizing cap is reached,

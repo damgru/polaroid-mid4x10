@@ -1,0 +1,19 @@
+{
+  "tadu": 2,
+  "id": "t-7cbb6689-3730-464f-aa35-7a758ca79da9",
+  "title": "Verify system_server UI and locked boot milestones from the tablet-kernel guest log",
+  "state": "done",
+  "category": "general",
+  "type": "task",
+  "priority": "high",
+  "created": "2026-12-20",
+  "started": "2026-12-20",
+  "assignees": [
+    "agent:codex"
+  ],
+  "closed": "2026-12-20",
+  "result": "Verify system_server UI and locked boot milestones from the tablet-kernel guest log",
+  "evidence": [
+    "Live HW77 QEMU VM control snapshots at 898 and 963 seconds confirm animation end at uptime 830834 ms and user-zero locked broadcast. Three earlier samples correctly rejected. Four test groups passed."
+  ]
+}
