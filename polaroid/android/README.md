@@ -4002,6 +4002,27 @@ keystore2. No key operations, secure boot handoff or RK3126 isolation
 are established. The existing aeabi_div0 enum-width linker warning
 remains. The additional Rust/C status uses a 32-bit integer.
 
+To repeat the lifecycle check through Android 17 servicemanager, use
+the same boot-scoped firmware, a fresh private output directory and the
+compiled recovery policy used by the SD sensor guest. Put matchpathcon
+on PATH. The registry exports are opt-in.
+
+```sh
+python3 -B polaroid/ram/build_tee_hal.py "$AOSP" "$VM_OUT" "$NEW_HAL" --registry
+python3 -B polaroid/ram/qemu_tee.py "$AOSP" "$PRODUCT" "$TEE_VIRT_KERNEL" "$TEE_BOOT_BIOS" --registry "$NEW_HAL/libhal_check.so" "$POLICY"
+```
+
+Android init starts a diagnostic vendor HAL and a separate test client
+in the keystore domain on a temporary GPT SD snapshot. The test checks
+both PIDs, SELinux domains, both device VINTF lookups per process, remote
+Binder calls, the client exit code and orderly shutdown. The guest labels
+/dev/tee0 as tee_device and grants group keystore access. It adds no
+SELinux allow rules. Kernel message rate limiting hid some discovery
+records in the first run, so only this guest sets printk.devkmsg=on.
+The Cortex-A7 guest with 1 GiB passed. The diagnostic reports SOFTWARE.
+This checks discovery and lifecycle only, without starting keystore2
+or provisioning keys. Do not ship the guest manifest or launchers.
+
 The physical product has no confirmed secure-world KeyMint implementation.
 In a disposable copy with the board fstab and manifest, init mounted the
 external data volume read-write. Keystore2 still aborted during post-fs-data.

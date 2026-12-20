@@ -83,19 +83,34 @@ def verify(secure, normal):
 def run(args, tmp):
     ram = tmp / "ram.gz"
     info = args.info or args.params or args.boot_state
-    ram.write_bytes(initrd(args.aosp, args.product, tmp, args.wire, info, args.params, args.boot_state,
-                           args.hal or args.ipc or args.early_boot_ended,
-                           bool(args.ipc or args.early_boot_ended), bool(args.early_boot_ended)))
+    bootargs = "console=ttyAMA0 rdinit=/init loglevel=8 panic=1 clk_ignore_unused pd_ignore_unused"
+    if args.registry:
+        import system_disk
+        import sd_card
+        import tee_registry
+        client, policy = args.registry
+        disk = system_disk.make_disk(tmp, args.product, policy, args.aosp, zram=True, sd=True,
+                                     services=args.product, tee_client=client)
+        card, uid = sd_card.make_card(tmp, disk)
+        bootargs += " printk.devkmsg=on androidboot.hardware=mid4x10 androidboot.boot_part_uuid=" + uid
+        ram.write_bytes(system_disk.first_stage((args.product / "ramdisk/init").read_bytes(), sd=True))
+    else:
+        ram.write_bytes(initrd(args.aosp, args.product, tmp, args.wire, info, args.params, args.boot_state,
+                               args.hal or args.ipc or args.early_boot_ended,
+                               bool(args.ipc or args.early_boot_ended), bool(args.early_boot_ended)))
     tree = tmp / "virt.dtb"
     secure = tmp / "secure.log"
     machine = "virt,secure=on,highmem=off"
     cmd = ["qemu-system-arm", "-cpu", "cortex-a7", "-m", "1024", "-smp", "1",
            "-nodefaults", "-nic", "none", "-nographic", "-no-reboot", "-serial", "stdio",
            "-serial", "file:" + str(secure)]
+    if args.registry:
+        cmd.extend(["-drive", f"if=none,id=sys,format=raw,snapshot=on,file={card}",
+                    "-device", "sdhci-pci", "-device", "sd-card,drive=sys"])
     subprocess.run([*cmd, "-M", f"{machine},dumpdtb={tree}"], check=True, timeout=10)
     # fdtput also removes the padding so TF-A can expand this DT in place.
     subprocess.run(["fdtput", "-ts", tree, "/chosen", "bootargs",
-                    "console=ttyAMA0 rdinit=/init loglevel=8 panic=1 clk_ignore_unused pd_ignore_unused"], check=True)
+                    bootargs], check=True)
     for key, offset in (("start", 0), ("end", ram.stat().st_size)):
         subprocess.run(["fdtput", "-tu", tree, "/chosen", "linux,initrd-" + key,
                         str(0x48000000 + offset)], check=True)
@@ -117,6 +132,18 @@ def run(args, tmp):
             if vm.poll() is None:
                 vm.kill()
         log = console.read_bytes()
+    if args.registry:
+        log = log.replace(b"\r\n", b"\n")
+        firmware = secure.read_bytes()
+        if (b"Primary CPU switching to normal world boot" not in firmware or b"Panic" in firmware
+                or b"optee: initialized driver" not in log):
+            raise ValueError("OP-TEE registration guest failed to start")
+        system_disk.verify(log, sd=True, online=1)
+        system_disk.verify_zram(log)
+        system_disk.verify_manager(log)
+        tee_registry.verify(log)
+        print("Android servicemanager KeyMint and SharedSecret lookup and OP-TEE earlyBootEnded passed")
+        return
     verify(secure.read_bytes(), log)
     if args.early_boot_ended:
         if b"ARM32 kmr-hal earlyBootEnded retained after reconnect" not in log:
@@ -155,11 +182,16 @@ if __name__ == "__main__":
     parser.add_argument("--info", action="store_true", help="also run Android KeyMintTa hardware info in OP-TEE")
     state = parser.add_mutually_exclusive_group()
     state.add_argument("--early-boot-ended", type=Path, help="check remote KeyMint lifecycle with libhal_check.so")
+    state.add_argument("--registry", nargs=2, type=Path, metavar=("CLIENT", "POLICY"),
+                       help="run a disposable Android SD guest with servicemanager and OP-TEE")
     state.add_argument("--ipc", type=Path, help="exercise remote AIDL calls with libhal_check.so")
     state.add_argument("--hal", type=Path, help="test libhal_check.so with the boot-scoped firmware")
     state.add_argument("--boot-state", action="store_true", help="require one retained instance across sessions")
     state.add_argument("--params", action="store_true", help="also check OP-TEE random bytes and session state")
     for name in ("aosp", "product", "kernel", "bios"):
         parser.add_argument(name, type=Path)
+    args = parser.parse_args()
+    if args.registry and (args.info or args.wire):
+        parser.error("--registry cannot run standalone --wire or --info probes")
     with tempfile.TemporaryDirectory() as directory:
-        run(parser.parse_args(), Path(directory))
+        run(args, Path(directory))

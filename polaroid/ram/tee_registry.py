@@ -1,0 +1,78 @@
+"""Install diagnostic AIDL probes on a fresh, disposable ARM guest disk only."""
+import re
+import subprocess
+
+SERVER = "android.hardware.security.keymint-service"
+CLIENT = "mid4x10-keymint-client"
+MANIFEST = """<manifest version="1.0" type="device" target-level="202604">
+    <hal format="aidl">
+        <name>android.hardware.security.keymint</name>
+        <version>5</version>
+        <fqname>IKeyMintDevice/default</fqname>
+    </hal>
+    <hal format="aidl">
+        <name>android.hardware.security.sharedsecret</name>
+        <fqname>ISharedSecret/default</fqname>
+    </hal>
+</manifest>
+"""
+
+
+def install(root, aosp, client, compile_probe):
+    if client.name != "libhal_check.so" or client.is_symlink() or not client.is_file():
+        raise ValueError("expected private registry-enabled libhal_check.so")
+    system = root / "system"
+    vendor = root / "vendor"
+    for path in (vendor / "bin", vendor / "bin/hw", vendor / "etc/vintf", system / "etc/vintf"):
+        path.mkdir()
+        path.chmod(0o755)
+    (vendor / "etc/vintf/manifest.xml").write_text(MANIFEST)
+    (system / "etc/vintf/manifest.xml").write_text('<manifest version="1.0" type="framework" />')
+    (vendor / "etc/ueventd.rc").write_text("/dev/tee0 0660 root keystore\n")
+    for path in (vendor / "etc/vintf/manifest.xml", system / "etc/vintf/manifest.xml", vendor / "etc/ueventd.rc"):
+        path.chmod(0o644)
+    with (vendor / "etc/selinux/vendor_file_contexts").open("a") as out:
+        out.write("\n/dev/tee0 u:object_r:tee_device:s0\n")
+    lib = system / "lib" / client.name
+    lib.write_bytes(client.read_bytes())
+    lib.chmod(0o644)
+    compile_probe(system, aosp, SERVER, "tee_registry.c", ["-DREGISTRY_SERVER", lib])
+    (system / "bin" / SERVER).rename(vendor / "bin/hw" / SERVER)
+    compile_probe(system, aosp, CLIENT, "tee_registry.c", [lib])
+    with (system / "etc/init/hw/init.rc").open("a") as rc:
+        rc.write(f"""
+service vendor.mid4x10-keymint /vendor/bin/hw/{SERVER}
+    disabled
+    oneshot
+    user nobody
+    group keystore
+    interface aidl android.hardware.security.keymint.IKeyMintDevice/default
+    interface aidl android.hardware.security.sharedsecret.ISharedSecret/default
+
+on early-boot
+    start vendor.mid4x10-keymint
+    exec - keystore keystore -- /system/bin/{CLIENT}
+""")
+
+
+def verify(log):
+    ready = log.find(b"MID4X10-manager-ready=true")
+    reboot = log.find(b"Received sys.powerctl='reboot'")
+    if not 0 <= ready < reboot:
+        raise ValueError("missing Android manager or shutdown")
+    run = log[ready:reboot]
+    server = re.search(rb"started service 'vendor.mid4x10-keymint' has pid (\d+)\n", run)
+    client = re.search(rb"started service '(exec \d+ \(/system/bin/mid4x10-keymint-client\))' "
+                       rb"has pid (\d+)\n", run)
+    if not server or not client or server.start() >= client.start() or server[1] == client[2]:
+        raise ValueError("missing independent KeyMint processes")
+    exit_marker = b"Service '%s' (pid %s) exited with status 0 " % (client[1], client[2])
+    end = run.find(exit_marker, client.end())
+    if end < 0:
+        raise ValueError("no successful KeyMint lifecycle result")
+    for start, pid, role in ((server.end(), server[1], b"9999,sid=u:r:hal_keymint_default:s0"),
+                             (client.end(), client[2], b"1017,sid=u:r:keystore:s0")):
+        caller = b"servicemanager: Caller(pid=%s,uid=%s) Found android.hardware.security." % (pid, role)
+        for name in (b"keymint.IKeyMintDevice", b"sharedsecret.ISharedSecret"):
+            if caller + name + b"/default in device VINTF manifest." not in run[start:end]:
+                raise ValueError("missing KeyMint or SharedSecret VINTF confirmation")

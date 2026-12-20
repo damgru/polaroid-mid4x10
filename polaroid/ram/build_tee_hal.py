@@ -32,7 +32,7 @@ def rust_dirs(out, hal):
     raise ValueError("Missing VM KeyMint ARM32 vendor Rust dependencies")
 
 
-def build(aosp, out, dest):
+def build(aosp, out, dest, registry=False):
     if any(dest.is_relative_to(root) for root in (ROOT.parents[1], aosp, out)):
         raise ValueError("Use a new private output directory outside both trees")
     base = out / "soong/.intermediates"
@@ -50,6 +50,7 @@ def build(aosp, out, dest):
     so = dest / "libhal_check.so"
     subprocess.run([rust, "-Zforce-unstable-if-unmarked", "--edition=2021", "--crate-type=staticlib",
                     "-Crelocation-model=pic", "--target=armv7-linux-androideabi", "--sysroot=/dev/null",
+                    *(["--cfg", "registry"] if registry else []),
                     "-Cpanic=abort", "-Copt-level=1", "-Ccodegen-units=1", ROOT / "hal_client.rs",
                     "--extern", f"kmr_hal={hal}", "--extern", f"std={std}",
                     *[f"-L{s}" for s in dirs], "-o", archive], check=True, cwd=dest)
@@ -64,7 +65,8 @@ def build(aosp, out, dest):
                     *[f"-isystem{libc / s}" for s in includes],
                     "-c", ROOT / "hal_ipc.cpp", "-o", bridge], check=True, cwd=dest)
     exports = dest / "exports.map"
-    exports.write_text("{ global: hal_check; hal_ipc; hal_early; local: *; };\n")
+    optional = "hal_register; hal_lookup;" if registry else ""
+    exports.write_text("{ global: hal_check; hal_ipc; hal_early; " + optional + " local: *; };\n")
     subprocess.run([clang, "--target=armv7a-linux-androideabi37", "-mcpu=cortex-a7", "-mthumb",
                     "-Oz", "-fPIC", "-shared", "-nostdlib", "-nostdlibinc", "-fuse-ld=lld",
                     *[f"-isystem{libc / s}" for s in includes],
@@ -81,5 +83,6 @@ if __name__ == "__main__":
     parser = argparse.ArgumentParser(description=__doc__)
     for name in ("aosp", "out", "dest"):
         parser.add_argument(name, type=Path)
+    parser.add_argument("--registry", action="store_true", help="include QEMU servicemanager probes")
     args = parser.parse_args()
-    build(args.aosp.resolve(), args.out.resolve(), args.dest.resolve())
+    build(args.aosp.resolve(), args.out.resolve(), args.dest.resolve(), args.registry)

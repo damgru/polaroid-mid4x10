@@ -1,0 +1,19 @@
+{
+  "tadu": 2,
+  "id": "t-bc2442e5-ca93-44d5-8d26-5455cda3d078",
+  "title": "Register Android 17 ARM KeyMint and SharedSecret with servicemanager in a disposable OP-TEE guest",
+  "state": "done",
+  "category": "general",
+  "type": "task",
+  "priority": "high",
+  "created": "2026-12-20",
+  "started": "2026-12-20",
+  "assignees": [
+    "agent:codex"
+  ],
+  "closed": "2026-12-20",
+  "result": "Register Android 17 ARM KeyMint and SharedSecret with servicemanager in a disposable OP-TEE guest",
+  "evidence": [
+    "12 ARM/host TEE tests passed including Android servicemanager in a disposable enforcing guest, 6 disk tests passed. SOFTWARE diagnostic only."
+  ]
+}

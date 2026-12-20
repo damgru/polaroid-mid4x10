@@ -98,6 +98,14 @@ extern "C" fn hal_serve(fd: i32, ready: i32) -> i32 {
 fn remote_check(mut context: binder::SpIBinder, early: bool) -> binder::Result<bool> {
     let mut km = context.get_extension()?.ok_or_else(failure)?;
     let shared = km.get_extension()?.ok_or_else(failure)?;
+    validate_remote(km, shared, early)
+}
+
+fn validate_remote(
+    km: binder::SpIBinder,
+    shared: binder::SpIBinder,
+    early: bool,
+) -> binder::Result<bool> {
     if !km.is_remote() || !shared.is_remote() {
         return Ok(false);
     }
@@ -126,5 +134,49 @@ extern "C" fn hal_remote(remote: *mut AIBinder, early: i32) -> i32 {
         Ok(true) => 1,
         Ok(false) => -1,
         Err(_) => 0,
+    }
+}
+
+// Only linked for a disposable guest with its own VINTF manifest.
+#[cfg(registry)]
+mod registry {
+    use super::*;
+    const KM: &str = "android.hardware.security.keymint.IKeyMintDevice/default";
+    const SS: &str = "android.hardware.security.sharedsecret.ISharedSecret/default";
+
+    #[no_mangle]
+    pub extern "C" fn hal_register(fd: i32) -> i32 {
+        // SAFETY: the dedicated server owns fd until exit.
+        if fd < 0 || unsafe { verify_ended(fd, 0) } != 1 {
+            return 41;
+        }
+        let channel = Arc::new(Mutex::new(Channel(fd)));
+        let km = keymint::Device::new_as_binder(channel.clone());
+        let shared = sharedsecret::Device::new_as_binder(channel);
+        if binder::add_service(SS, shared.as_binder()).is_err() {
+            return 42;
+        }
+        if binder::add_service(KM, km.as_binder()).is_err() {
+            return 43;
+        }
+        binder::ProcessState::join_thread_pool();
+        44
+    }
+
+    #[no_mangle]
+    pub extern "C" fn hal_lookup() -> i32 {
+        if binder::is_declared(KM) != Ok(true) || binder::is_declared(SS) != Ok(true) {
+            return 51;
+        }
+        let Some(km) = binder::wait_for_service(KM) else {
+            return 52;
+        };
+        let Some(shared) = binder::check_service(SS) else {
+            return 53;
+        };
+        if !matches!(validate_remote(km, shared, true), Ok(true)) {
+            return 54;
+        }
+        0
     }
 }
