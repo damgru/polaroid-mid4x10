@@ -33,6 +33,7 @@ static int available(const char *name)
 }
 
 #include "gate.h"
+#include "drain.h"
 
 int main(int argc, char **argv)
 {
@@ -85,20 +86,7 @@ int main(int argc, char **argv)
         CHECK(count > 0);
         total += count;
     }
-    LOG("AudioTrack frames=%d", total);
-    sleep(3);
-#ifdef AUDIO_POSITIONS
-    struct timespec begin, finish;
-    CHECK(clock_gettime(CLOCK_MONOTONIC, &begin) == 0);
-#endif
-    CHECK(AAudioStream_requestStop(stream) == AAUDIO_OK);
-#ifdef AUDIO_POSITIONS
-    CHECK(clock_gettime(CLOCK_MONOTONIC, &finish) == 0);
-    LOG("stop before=%lld after=%lld", (long long)begin.tv_sec * 1000000000 + begin.tv_nsec,
-        (long long)finish.tv_sec * 1000000000 + finish.tv_nsec);
-#endif
-    AAudioStream_close(stream);
-    return 0;
+    return stop_output(stream, total);
 }
 #else
 #include "capture.h"

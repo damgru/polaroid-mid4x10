@@ -1541,6 +1541,15 @@ and no logged XRUNs. A first boot stalled before the test. Scheduling
 and builds differed. Repeat with smaller rings and longer playback
 before selecting a latency target. Neither product enables these overrides.
 
+In two more runs all 100 blocks arrived, but the first underrun followed
+the last tone by 1.601 s and 21.68 ms respectively. Both preceded the
+client's stop request. The output fixture now requests stop immediately
+after the last write, waits up to five seconds for STOPPED and keeps the
+three-second grace period before closing the handle. Treat a failed
+stop, wait or close as a failed probe. STOPPED alone cannot establish
+that the mixer drained the signal. Keep the independent ALSA sequence
+and XRUN checks.
+
 ### Private QEMU AudioRecord input probe
 
 Build a separate fixture for a disposable ARM virt VM with only
