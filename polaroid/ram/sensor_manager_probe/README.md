@@ -38,3 +38,30 @@ timestamps spanning at least 100 ms, the expected stationary vector
 (0, 0, +9.6936 m/s²) and a successful flush callback. This checks the
 framework path with synthetic input. Physical orientation, sampling
 accuracy and the tablet's sensor remain unverified.
+
+## Rotation test
+
+Use the same fresh guest setup with `--sensor-source --sensor-pose 2`
+instead of pose 5. Confirm the focused launcher on the awake, unlocked
+landscape display with current dimensions 1024×600, rotation 0 and a
+visible status bar. Keep the system's normal rotation settings. After
+user 0 broadcast completion and these checks, run in the VM harness.
+
+```sh
+log -t VMcheck 'landscape 1024x600 rotation=0 confirmed'
+log -t VMcheck 'starting rotation probe after BOOT_COMPLETED'
+cmd activity start --user 0 -n org.mid4x10.sensorprobe/.Probe -a org.mid4x10.sensorprobe.ROTATE
+```
+
+Check the ordered guest log on the host.
+
+```sh
+python3 -B polaroid/check_sensor_manager_probe.py --rotation "$OLDER_LOG" "$NEWER_LOG"
+```
+
+The Activity initially requests NOSENSOR. It then requests FULL_SENSOR
+without choosing a target rotation. Require two distinct intervals with
+window focus and positive X acceleration, an orientation callback and a
+matching WindowManager change to portrait at 600×1024 and 90 degrees.
+The synthetic accelerometer holds one fixed pose throughout. This test
+does not exercise motion between poses or the launcher's own policy.

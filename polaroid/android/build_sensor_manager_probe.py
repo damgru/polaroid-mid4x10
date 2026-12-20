@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Build a QEMU-only SensorManager probe for the simulated STK8312 (pose=5)."""
+"""Build a QEMU-only SensorManager probe for the simulated STK8312 (pose=5 or ROTATE pose=2)."""
 import argparse
 from pathlib import Path
 

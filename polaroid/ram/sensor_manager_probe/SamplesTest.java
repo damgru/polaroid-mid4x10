@@ -33,5 +33,26 @@ final class SamplesTest {
         assert !burst.ready();
         burst.accept(100000001L, pose);
         assert burst.ready();
+
+        Samples upright = new Samples(true);
+        for (int i = 1; i <= 8; i++) upright.accept(i * 20000000L, new float[]{21 * .4616f, 0, 0});
+        assert upright.ready();
+        reject(upright, next, pose);
+        reject(upright, next, -pose[2], 0, 0);
+        reject(upright, next, 0, pose[2], 0);
+        reject(upright, next, Float.NaN, 0, 0);
+        reject(upright, next, pose[2], Float.NaN, 0);
+        reject(samples, next, pose[2], 0, 0);
+        assert Samples.window(false, false, true, 0, 1024, 600, true, false);
+        assert !Samples.window(false, false, false, 0, 1024, 600, true, false);
+        assert !Samples.window(false, false, true, 90, 600, 1024, false, true);
+        assert Samples.window(true, true, true, 90, 600, 1024, false, true);
+        assert !Samples.window(true, false, true, 90, 600, 1024, false, true);
+        assert !Samples.window(true, true, false, 90, 600, 1024, false, true);
+        assert !Samples.window(true, true, true, 270, 600, 1024, false, true);
+        assert !Samples.window(true, true, true, 90, 1024, 600, false, true);
+        assert !Samples.window(true, true, true, 90, 600, 1024, true, false);
+        assert !Samples.window(true, true, true, 90, 600, 1024, false, false);
+        System.out.println("PASS pose 5, pose 2, timestamps and rotation window gates");
     }
 }
