@@ -114,3 +114,42 @@ class RegistryTest(unittest.TestCase):
                 else:
                     self.assertNotEqual(result.returncode, 0)
                     self.assertIn(b"Android KeyMint entropy exchange failed", result.stderr)
+
+    def test_agreement_records(self):
+        log = (b"started service 'exec 3 (/system/bin/mid4x10-agreement)' has pid 67\n"
+               b"Service 'exec 3 (/system/bin/mid4x10-agreement)' (pid 67) exited with status 0 waiting\n"
+               b"Received sys.powerctl='reboot'")
+        marker = b"I/TA: MID4X10 SharedSecret single-participant check returned\r\n"
+        tee_registry.verify_agreement(log, marker * 2, False)
+        for count in (0, 1, 3):
+            with self.subTest(count=count), self.assertRaises(ValueError):
+                tee_registry.verify_agreement(log, marker * count, False)
+        with self.assertRaises(ValueError):
+            tee_registry.verify_agreement(log, marker, True)
+        with self.assertRaises(ValueError):
+            tee_registry.verify_agreement(b"started service 'keystore2'\n" + log, marker * 2, False)
+        with self.assertRaises(ValueError):
+            tee_registry.verify_agreement(log.replace(b"status 0", b"status 56"), marker * 2, False)
+
+    def test_agreement_needs_registry(self):
+        result = subprocess.run([sys.executable, "-B", SCRIPT, *["."] * 4, "--agreement"], capture_output=True)
+        self.assertEqual(result.returncode, 2)
+        self.assertIn(b"--agreement requires --registry", result.stderr)
+
+    @unittest.skipUnless(all(os.getenv(k) for k in (*ENV, "TEE_AGREEMENT_PRIOR")),
+                         "needs registry guest and firmware with and without agreement")
+    def test_agreement_guest(self):
+        paths = [os.environ[k] for k in ENV]
+        for bios, mode in ((paths[3], []), (paths[3], ["--keystore"]),
+                           (os.environ["TEE_AGREEMENT_PRIOR"], ["--keystore"])):
+            with self.subTest(keystore=bool(mode), current=bios == paths[3]):
+                result = subprocess.run([sys.executable, "-B", SCRIPT, *paths[:3], bios,
+                                         "--registry", *paths[4:], "--entropy", "--agreement", *mode],
+                                        capture_output=True, timeout=100)
+                if bios == paths[3]:
+                    self.assertEqual(result.returncode, 0, result.stderr[-1500:])
+                    self.assertIn(b"agreement passed via " + (b"keystore2" if mode else b"Binder probe"),
+                                  result.stdout)
+                else:
+                    self.assertNotEqual(result.returncode, 0)
+                    self.assertIn(b"unexpected OP-TEE SharedSecret result count", result.stderr)

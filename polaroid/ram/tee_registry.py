@@ -18,7 +18,7 @@ MANIFEST = """<manifest version="1.0" type="device" target-level="202604">
 """
 
 
-def install(root, aosp, client, compile_probe, *, entropy=False):
+def install(root, aosp, client, compile_probe, *, entropy=False, agreement_probe=False):
     if client.name != "libhal_check.so" or client.is_symlink() or not client.is_file():
         raise ValueError("expected private registry-enabled libhal_check.so")
     system = root / "system"
@@ -39,6 +39,8 @@ def install(root, aosp, client, compile_probe, *, entropy=False):
     compile_probe(system, aosp, SERVER, "tee_registry.c", ["-DREGISTRY_SERVER", lib])
     (system / "bin" / SERVER).rename(vendor / "bin/hw" / SERVER)
     compile_probe(system, aosp, CLIENT, "tee_registry.c", [lib])
+    if agreement_probe:
+        compile_probe(system, aosp, "mid4x10-agreement", "tee_registry.c", ["-DREGISTRY_AGREEMENT", lib])
     if entropy:
         compile_probe(system, aosp, "mid4x10-entropy", "tee_registry.c", ["-DREGISTRY_ENTROPY", lib])
     with (system / "etc/init/hw/init.rc").open("a") as rc:
@@ -55,6 +57,8 @@ on early-boot
     start vendor.mid4x10-keymint
     exec - keystore keystore -- /system/bin/{CLIENT}
 """)
+        if agreement_probe:
+            rc.write("    exec - keystore keystore -- /system/bin/mid4x10-agreement\n")
         if entropy:
             rc.write("    exec - keystore keystore -- /system/bin/mid4x10-entropy\n")
 
@@ -123,13 +127,33 @@ def verify_keystore(log):
         raise ValueError("keystore2 did not survive until shutdown")
 
 
-def verify_entropy(log):
+def verify_probe(log, name):
     before, reboot, _ = log.partition(b"Received sys.powerctl='reboot'")
-    clients = list(re.finditer(rb"started service '(exec \d+ \(/system/bin/mid4x10-entropy\))' "
+    clients = list(re.finditer(rb"started service '(exec \d+ \(/system/bin/mid4x10-" + re.escape(name.encode()) + rb"\))' "
                                rb"has pid (\d+)\n", before))
     if not reboot or len(clients) != 1:
-        raise ValueError("missing or repeated entropy probe")
+        raise ValueError(f"missing or repeated {name} probe")
     client = clients[0]
     marker = b"Service '%s' (pid %s) exited with status 0 " % (client[1], client[2])
     if marker not in before[client.end():]:
-        raise ValueError("Android KeyMint entropy exchange failed")
+        raise ValueError(f"Android KeyMint {name} exchange failed")
+
+
+def verify_entropy(log):
+    verify_probe(log, "entropy")
+
+
+def verify_agreement(log, firmware, keystore):
+    # Keep the producers mutually exclusive. In the keystore2 case the
+    # diagnostic caller is not installed and cannot account for the marker.
+    if keystore:
+        if b"mid4x10-agreement" in log:
+            raise ValueError("mixed SharedSecret callers")
+        verify_keystore(log)
+    else:
+        if b"started service 'keystore2'" in log:
+            raise ValueError("unexpected keystore2 caller")
+        verify_probe(log, "agreement")
+    marker = b"I/TA: MID4X10 SharedSecret single-participant check returned"
+    if firmware.splitlines().count(marker) != (1 if keystore else 2):
+        raise ValueError("unexpected OP-TEE SharedSecret result count")

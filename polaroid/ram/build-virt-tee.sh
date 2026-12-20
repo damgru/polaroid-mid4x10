@@ -24,10 +24,11 @@ optee=(make -s -j"${JOBS:-3}" -C "$os" O="$out/tee" PLATFORM=vexpress-qemu_virt 
 if [[ $# == 4 ]]; then
     # Build only in scratch space, never put AOSP sources or generated files in this repo.
     mkdir -p "$out/wire/aosp"
-    cp "$here"/tee_wire/{entry.c,wire.rs,sub.mk,Makefile,user_ta_header_defines.h,Cargo.toml,Cargo.lock} "$out/wire/"
+    cp "$here"/tee_wire/{entry.c,mac.c,agreement.rs,wire.rs,sub.mk,Makefile,user_ta_header_defines.h,Cargo.toml,Cargo.lock} "$out/wire/"
     cp -R "$4"/{derive,wire,common,ta} "$out/wire/aosp/"
     (cd "$out/wire" && CARGO_TARGET_ARMV7A_NONE_EABIHF_RUSTFLAGS="-C relocation-model=pic" \
         cargo build --locked --release --target armv7a-none-eabihf -j"${JOBS:-3}")
+    if (( ${#ta_options[@]} )); then optee+=(CFG_TEE_TA_LOG_LEVEL=2); fi
     "${optee[@]}" CFG_EARLY_TA=y ta_dev_kit
     make -s -C "$out/wire" "${ta_options[@]}" TA_DEV_KIT_DIR="$out/tee/export-ta_arm32" O="$out/ta"
     optee+=("EARLY_TA_PATHS=$out/ta/46eee590-cc4b-4827-b273-64ca305b3ae2.stripped.elf")

@@ -1,0 +1,19 @@
+{
+  "tadu": 2,
+  "id": "t-8310fad3-f44c-44b7-9c9b-0390981ec0da",
+  "title": "Exercise Android 17 SharedSecret agreement over Binder using OP-TEE MAC providers in a disposable ARM guest",
+  "state": "done",
+  "category": "general",
+  "type": "task",
+  "priority": "high",
+  "created": "2026-12-20",
+  "started": "2026-12-20",
+  "assignees": [
+    "agent:codex"
+  ],
+  "closed": "2026-12-20",
+  "result": "Exercise Android 17 SharedSecret agreement over Binder using OP-TEE MAC providers in a disposable ARM guest",
+  "evidence": [
+    "Two separate enforcing Cortex-A7 guests verified a single-participant agreement through product keystore2 and a Binder probe. Changed nonce rejected with INVALID_ARGUMENT. Earlier firmware failed the new check. 12 registry tests, 9 OP-TEE tests, 6 disk tests and a freshly built legacy session guest passed."
+  ]
+}

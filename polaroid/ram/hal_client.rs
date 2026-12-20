@@ -32,7 +32,13 @@ impl SerializedChannel for Channel {
     fn execute(&mut self, req: &[u8]) -> binder::Result<Vec<u8>> {
         let end = matches!(req, [0x82, 0x18, 0x1c, 0x80]);
         let entropy = req.len() == 69 && req.starts_with(&[0x82, 0x12, 0x81, 0x58, 64]);
-        if !end && !entropy && !matches!(req, [0x82, 0x11, 0x80] | [0x82, 0x18, 0x51, 0x80]) {
+        let agreement = req.len() == 41
+            && req.starts_with(&[0x82, 0x18, 0x52, 0x81, 0x81, 0x82, 0x40, 0x58, 32]);
+        if !end
+            && !entropy
+            && !agreement
+            && !matches!(req, [0x82, 0x11, 0x80] | [0x82, 0x18, 0x51, 0x80])
+        {
             return Err(failure());
         }
         let mut buf = [0u8; 64];
@@ -162,6 +168,37 @@ mod registry {
         }
         binder::ProcessState::join_thread_pool();
         44
+    }
+
+    fn agreement() -> binder::Result<bool> {
+        let shared = binder::check_service(SS).ok_or_else(failure)?;
+        if !shared.is_remote() {
+            return Ok(false);
+        }
+        let shared = <dyn ISharedSecret as FromIBinder>::try_from(shared)?;
+        let params = shared.getSharedSecretParameters()?;
+        if !params.seed.is_empty() || params.nonce.len() != 32 {
+            return Ok(false);
+        }
+        let mut other = params.clone();
+        other.nonce[0] ^= 1;
+        // Require KeyMint INVALID_ARGUMENT, not a transport failure.
+        if !matches!(shared.computeSharedSecret(&[other]), Err(e) if e.service_specific_error() == -38)
+        {
+            return Ok(false);
+        }
+        let first = shared.computeSharedSecret(std::slice::from_ref(&params))?;
+        let second = shared.computeSharedSecret(&[params])?;
+        Ok(first.len() == 32 && first == second)
+    }
+
+    #[no_mangle]
+    pub extern "C" fn hal_agreement() -> i32 {
+        if matches!(agreement(), Ok(true)) {
+            0
+        } else {
+            56
+        }
     }
 
     fn feed(data: &[u8]) -> binder::Result<bool> {

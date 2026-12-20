@@ -7,7 +7,7 @@
 int hal_exchange(int fd, const uint8_t *input, size_t len, uint8_t *output, size_t capacity)
 {
     uint32_t session;
-    if (!input || !output || (len != 3 && len != 4 && len != 69) || capacity != 64 || !open_session(fd, &session))
+    if (!input || !output || (len != 3 && len != 4 && len != 41 && len != 69) || capacity != 64 || !open_session(fd, &session))
         return -1;
     int result = -1;
     struct tee_ioctl_shm_alloc_data shm = {.size = 4096};

@@ -5,6 +5,7 @@
 
 extern int hal_register(int);
 extern int hal_lookup(void);
+extern int hal_agreement(void);
 extern int hal_entropy(const unsigned char *);
 
 void _start(void)
@@ -24,7 +25,9 @@ void _start(void)
     if (strcmp(context, "u:r:keystore:s0"))
         _exit(33);
     alarm(20);
-#ifdef REGISTRY_ENTROPY
+#ifdef REGISTRY_AGREEMENT
+    _exit(hal_agreement());
+#elif defined(REGISTRY_ENTROPY)
     unsigned char data[64];
     if (getentropy(data, sizeof(data)))
         _exit(34);

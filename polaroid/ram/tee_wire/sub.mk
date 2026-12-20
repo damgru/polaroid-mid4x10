@@ -1,1 +1,1 @@
-srcs-y += entry.c
+srcs-y += entry.c mac.c

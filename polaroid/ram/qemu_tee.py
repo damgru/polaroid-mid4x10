@@ -91,7 +91,7 @@ def run(args, tmp):
         client, policy = args.registry
         disk = system_disk.make_disk(tmp, args.product, policy, args.aosp, zram=True, sd=True,
                                      services=args.product, tee_client=client, keystore=args.keystore,
-                                     entropy=args.entropy)
+                                     entropy=args.entropy, agreement_probe=args.agreement and not args.keystore)
         card, uid = sd_card.make_card(tmp, disk)
         bootargs += " printk.devkmsg=on androidboot.hardware=mid4x10 androidboot.boot_part_uuid=" + uid
         ram.write_bytes(system_disk.first_stage((args.product / "ramdisk/init").read_bytes(), sd=True))
@@ -143,11 +143,15 @@ def run(args, tmp):
         system_disk.verify_zram(log)
         system_disk.verify_manager(log)
         tee_registry.verify(log)
+        if args.agreement:
+            tee_registry.verify_agreement(log, firmware, args.keystore)
+            print("OP-TEE SharedSecret agreement passed via " + ("keystore2" if args.keystore else "Binder probe"))
         if args.entropy:
             tee_registry.verify_entropy(log)
             print("OP-TEE system PTA accepted 64 bytes via Android KeyMint addRngEntropy")
         if args.keystore:
-            tee_registry.verify_keystore(log)
+            if not args.agreement:
+                tee_registry.verify_keystore(log)
             print("Android keystore2 V6 remote security level passed (six services, SOFTWARE diagnostic)")
         print("Android servicemanager KeyMint and SharedSecret lookup and OP-TEE earlyBootEnded passed")
         return
@@ -187,6 +191,7 @@ if __name__ == "__main__":
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--wire", action="store_true", help="require the optional Rust diagnostic TA")
     parser.add_argument("--info", action="store_true", help="also run Android KeyMintTa hardware info in OP-TEE")
+    parser.add_argument("--agreement", action="store_true", help="check SharedSecret via keystore2 or a probe")
     parser.add_argument("--entropy", action="store_true", help="test 64-byte KeyMint RNG input with --registry")
     parser.add_argument("--keystore", action="store_true", help="also start product keystore2 with --registry")
     state = parser.add_mutually_exclusive_group()
@@ -200,6 +205,8 @@ if __name__ == "__main__":
     for name in ("aosp", "product", "kernel", "bios"):
         parser.add_argument(name, type=Path)
     args = parser.parse_args()
+    if args.agreement and not args.registry:
+        parser.error("--agreement requires --registry")
     if args.entropy and not args.registry:
         parser.error("--entropy requires --registry")
     if args.keystore and not args.registry:

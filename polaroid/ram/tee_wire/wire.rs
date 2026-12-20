@@ -65,6 +65,7 @@ pub unsafe extern "C" fn wire_probe(input: *const u8, output: *mut u8) -> usize 
 }
 
 extern crate alloc;
+mod agreement;
 use alloc::boxed::Box;
 use kmr_common::crypto;
 use kmr_ta::{device, HardwareInfo, KeyMintTa, RpcInfo, RpcInfoV3};
@@ -115,16 +116,16 @@ fn diagnostic_ta() -> KeyMintTa {
         compare: Box::new(Unavailable),
         aes: Box::new(crypto::NoOpAes),
         des: Box::new(crypto::NoOpDes),
-        hmac: Box::new(crypto::NoOpHmac),
+        hmac: Box::new(agreement::Provider),
         rsa: Box::new(crypto::NoOpRsa),
         ec: Box::new(crypto::NoOpEc),
-        ckdf: Box::new(crypto::NoOpAesCmac),
+        ckdf: Box::new(agreement::Provider),
         hkdf: Box::new(crypto::NoOpHmac),
         sha256: Box::new(Unavailable),
         mldsa: Box::new(crypto::NoOpMlDsa),
     };
     let dev = device::Implementation {
-        keys: Box::new(device::NoOpRetrieveKeyMaterial),
+        keys: agreement::BootKey::new(),
         sign_info: None,
         attest_ids: None,
         sdd_mgr: None,
@@ -160,10 +161,13 @@ pub unsafe extern "C" fn dispatch(
 ) -> usize {
     let request = core::slice::from_raw_parts(input, len);
     // AOSP keystore2 feeds exactly 64 bytes. Accept only its canonical
-    // AddRngEntropy request in addition to the three no-argument queries.
+    // encoding and one participant with an empty seed and 32-byte nonce.
     let entropy = len == 69 && request.starts_with(&[0x82, 0x12, 0x81, 0x58, 64]);
+    let agreement =
+        len == 41 && request.starts_with(&[0x82, 0x18, 0x52, 0x81, 0x81, 0x82, 0x40, 0x58, 32]);
     if ctx.is_null()
         || !entropy
+            && !agreement
             && !matches!(
                 request,
                 [0x82, 0x11, 0x80] | [0x82, 0x18, 0x51 | 0x1c, 0x80]

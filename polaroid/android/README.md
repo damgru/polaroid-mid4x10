@@ -4045,8 +4045,8 @@ The test rejects a missing VINTF record, a client failure or a restart.
 
 Keystore2 maps the default instance to the TRUSTED_ENVIRONMENT slot
 in service.rs. Selecting that slot only tests how the service dispatches
-a request. The diagnostic HAL still reports SOFTWARE. It rejects
-computeSharedSecret. No key creation, provisioning,
+a request. The diagnostic HAL still reports SOFTWARE. No application
+key creation, provisioning,
 module hash delivery after APEX activation, or physical isolation was
 tested. This result applies only to the separate guest. The full board
 image still lacks its production HAL.
@@ -4083,6 +4083,40 @@ test variables in polaroid/test_tee_registry.py. The regular keystore2
 idle feeder waits for a security-level operation. This test invokes
 the HAL directly and does not exercise that trigger, provision keys
 or establish a hardware entropy source on RK3126.
+
+#### Single-participant SharedSecret negotiation
+
+Rebuild the boot-scoped firmware and registry client as above. Run
+these two cases on separate disposable SD snapshots.
+
+```sh
+python3 -B polaroid/ram/qemu_tee.py "$AOSP" "$PRODUCT" "$TEE_VIRT_KERNEL" "$TEE_BOOT_BIOS" --registry "$NEW_HAL/libhal_check.so" "$POLICY" --agreement
+python3 -B polaroid/ram/qemu_tee.py "$AOSP" "$PRODUCT" "$TEE_VIRT_KERNEL" "$TEE_BOOT_BIOS" --registry "$NEW_HAL/libhal_check.so" "$POLICY" --agreement --keystore
+```
+
+The boot-scoped TA generates an ephemeral key with TEE_GenerateRandom.
+The AOSP KeyMint TA validates the local participant and performs its
+standard CKDF and verification protocol. The new providers use OP-TEE
+transient objects for AES-256-CMAC and HMAC-SHA256. Only the canonical
+request for one empty seed and one 32-byte nonce is enabled. The
+diagnostic exposes no provisioning or application key operations.
+
+The first guest runs a Binder probe without keystore2. It requires
+INVALID_ARGUMENT for a changed nonce and identical 32-byte checks
+over two fresh connections with the original parameters. The second
+starts the product keystore2 without installing the agreement probe.
+Both use the same firmware. The secure console records one fixed line
+for each complete success frame, without parameters, keys or checks.
+The probe must produce two records and keystore2 must produce one.
+Counting the frames matters because the Android negotiation thread can
+reach its final log statement after a computation error.
+
+The result covers one participating service in QEMU. It does not
+establish inter-device agreement, StrongBox, Gatekeeper, hardware
+protection on RK3126 or continuity across power cycles. The product
+still needs its own trusted implementation and provisioning. To test
+a previous firmware that supports entropy but lacks agreement, set
+TEE_AGREEMENT_PRIOR to its path for test_tee_registry.py.
 
 The physical product has no confirmed secure-world KeyMint implementation.
 In a disposable copy with the board fstab and manifest, init mounted the
