@@ -1,8 +1,7 @@
 #!/usr/bin/env python3
-"""Build a QEMU-only AudioTrack client and test its stereo detector and startup gate."""
+"""Build a QEMU-only AudioTrack or AudioRecord probe and test its stereo detector and startup gate."""
 import argparse
 from pathlib import Path
-import shutil
 import subprocess
 import tempfile
 
@@ -20,7 +19,20 @@ def host_tests():
             subprocess.run([binary], check=True)
 
 
-def build(aosp, product, out, *, indexed=False, positions=False):
+def service_config(record):
+    text = (SOURCE / (NAME + ".rc")).read_text()
+    if not record:
+        return text
+    # Keep the existing service names, file labels, UIDs and startup gate.
+    start = "service mid4x10-audio-play /system/bin/mid4x10-audio-play\n"
+    if text.count(start) != 1:
+        raise ValueError("unexpected loopback service configuration")
+    return text.replace(start, start.rstrip() + " vm-record\n")
+
+
+def build(aosp, product, out, *, indexed=False, positions=False, record=False):
+    if record and (indexed or positions):
+        raise ValueError("record is a separate indexed input experiment")
     if any(out.is_relative_to(tree) for tree in (SOURCE.parents[2], aosp, product.parents[2])):
         raise ValueError("Choose a new directory outside the sources and product output")
     out.mkdir()
@@ -36,12 +48,13 @@ def build(aosp, product, out, *, indexed=False, positions=False):
                "frameworks/native/libs/binder/ndk/include_ndk", "system/logging/liblog/include",
                "external/tinyalsa/include")
     libs = ("libaaudio", "libbinder_ndk", "libtinyalsa", "liblog", "bootstrap/libm", "bootstrap/libc")
+    source = SOURCE / ("record.c" if record else "probe.c")
     flags = [clang, "--target=armv7a-linux-androideabi37", "-mcpu=cortex-a7", "-mthumb",
                     "-fPIE", "-pie", "-Oz", "-std=gnu11", "-Wall", "-Wextra", "-Werror",
                     "-fuse-ld=lld", "-nostdlib", "-nostdlibinc", "-D_GNU_SOURCE", "-DANDROID",
                     *[arg for path in headers for arg in ("-isystem", aosp / path)],
                     "-Wl,--dynamic-linker=/system/bin/linker", "-Wl,-z,now", "-Wl,-z,relro",
-                    crt("crtbegin_dynamic"), SOURCE / "probe.c",
+                    crt("crtbegin_dynamic"), source,
                     *[product / "system/lib" / (lib + ".so") for lib in libs],
                     crt("crtend_android")]
     if indexed or positions:
@@ -50,7 +63,7 @@ def build(aosp, product, out, *, indexed=False, positions=False):
     if positions:
         flags.append("-DAUDIO_POSITIONS")
     subprocess.run([*flags, "-DPLAYBACK", "-o", out / "mid4x10-audio-play"], check=True)
-    shutil.copyfile(SOURCE / (NAME + ".rc"), out / (NAME + ".rc"))
+    (out / (NAME + ".rc")).write_text(service_config(record))
 
 
 if __name__ == "__main__":
@@ -59,12 +72,17 @@ if __name__ == "__main__":
     parser.add_argument("--indexed", action="store_true", help="encode and measure 100 numbered stereo blocks")
     parser.add_argument("--positions", action="store_true",
                         help="encode indexed stereo and log monotonic timestamps around requestStop")
+    parser.add_argument("--record", action="store_true",
+                        help="reverse the loopback path to test indexed AudioRecord input in QEMU")
     for key in ("aosp", "product", "out"):
         parser.add_argument(key, type=Path, nargs="?")
     args = parser.parse_args()
+    if args.record and (args.indexed or args.positions):
+        parser.error("--record cannot be combined with output options")
     paths = (args.aosp, args.product, args.out)
     if (args.host_only and any(paths)) or (not args.host_only and not all(paths)):
         parser.error("provide either --host-only or AOSP PRODUCT OUT")
     host_tests()
     if not args.host_only:
-        build(*(path.resolve() for path in paths), indexed=args.indexed, positions=args.positions)
+        build(*(path.resolve() for path in paths), indexed=args.indexed, positions=args.positions,
+              record=args.record)

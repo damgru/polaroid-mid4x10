@@ -273,6 +273,64 @@ def check_stereo(console, logcat, *, reject_drops=False, sustained=False, indexe
         return check_positions(trace, int(first[0]) - 1, *map(int, stops[0]))
 
 
+def check_record(console, logcat):
+    """Check the reverse cable, device 1 playback into the primary input on device 0."""
+    hal = _check_streams(console, logcat, loopback=True)
+    require(b"Machine model: linux,dummy-virt" in console, "expected the isolated QEMU virt guest")
+    pids = {hal}
+    services = []
+
+    def service(name, uid):
+        label = b"'mid4x10-audio-" + name + b"'"
+        launches = list(re.finditer(rb"init: \.\.\. started service " + label + rb" has pid ([1-9]\d*)\b", console))
+        require(len(launches) == 1 and launches[0][1] not in pids, "missing or repeated input probe")
+        pid = launches[0][1]
+        pids.add(pid)
+        services.append((label, pid, launches[0].end()))
+        return rb"^\S+ +\S+ +" + uid + b" +" + pid + b" +" + pid + rb" I MID4X10Record: "
+
+    gate = service(b"wait", b"shell")
+    source = service(b"test", b"1003")
+    recorder = service(b"play", b"shell")
+
+    def event(prefix, pattern):
+        entries = list(re.finditer(prefix + pattern + rb"\r?$", logcat, re.MULTILINE))
+        require(len(entries) == 1, "missing or repeated input event " + pattern.decode())
+        return entries[0]
+
+    ready = event(gate, b"gate ready")
+    armed = event(source, b"Loopback input stimulus armed")
+    opened = event(recorder, rb"AAudio input open (\S+)")
+    require(opened[1] == b"AAUDIO_OK", "input open failed, check record permissions and policy")
+    started = event(recorder, rb"AudioRecord start (\S+)")
+    require(started[1] == b"AAUDIO_OK", "AudioRecord start denied or failed")
+    first = event(recorder, b"first input block via AudioRecord")
+    write = event(source, b"ALSA 0,1 PCM_OUT rc=0 frames=88200 errno=0")
+    stats = event(recorder, rb"blocks=(\d+) zero=(\d+) short=(\d+) tones=(\d+) unique=(\d+) "
+                            rb"repeated=(\d+) jumps=(\d+) spacing=(\d+) best=(\d+) xruns=(-?\d+)")
+    require(ready.end() < armed.start() < write.start() < stats.start()
+            and ready.end() < opened.start() < started.start() < first.start() < write.start(),
+            "input probe order mismatch or no lead-in")
+    require(re.search(rb"(?m)^\S+ +\S+ +1041 +" + hal
+                      + rb" +\d+ D alsa_device_proxy: proxy_open\(card:0 device:0 PCM_IN\)\r?$",
+                      logcat[ready.end():write.start()]), "missing primary ALSA input open before stimulus")
+    blocks, zero, short, tones, unique, repeats, jumps, spacing, best, xruns = map(int, stats.groups())
+    require(zero < blocks, "AudioRecord returned only zeros, check microphone mute and routing")
+    # Reads may start at any phase of a 441-frame block. Only the two edge
+    # windows can straddle the silent padding around the 100 encoded blocks.
+    require(blocks == 3300 and zero <= blocks - 100 and short <= blocks * 440 and 99 <= tones <= 101
+            and (unique, repeats, jumps, spacing, best, xruns) == (100, 0, 0, 0, 100, 0),
+            f"incomplete input, tones={tones} unique={unique} repeated={repeats} best={best} xruns={xruns}")
+    require(stats.end() < event(recorder, b"PASS AudioRecord indexed input").start(), "premature input result")
+    exits = []
+    for label, pid, start in services:
+        exit_ok = b"init: Service " + label + b" (pid " + pid + b") exited with status 0 "
+        require(console.count(exit_ok, start) == 1, "missing clean input probe exit")
+        exits.append(console.index(exit_ok, start))
+    require(exits[0] < services[1][2] < services[2][2] < exits[1] < exits[2],
+            "expected the recorder to overlap and outlast the stimulus")
+
+
 def check_clip_request(console, logcat):
     """OpenSL setup may be skipped even after BootAnimation logs a play request."""
     starts = re.findall(rb"init: \.\.\. started service 'bootanim' has pid ([1-9]\d*)\b", console)
@@ -308,9 +366,15 @@ if __name__ == "__main__":
                         help="require indexed audio and full PCM_IN coverage, report XRUN offsets")
     stereo.add_argument("console", type=Path)
     stereo.add_argument("logs", nargs="+", type=Path, help="logcat files from one guest, oldest first")
+    record = modes.add_parser("record", help="check the separate indexed AudioRecord input experiment")
+    record.add_argument("console", type=Path)
+    record.add_argument("logs", nargs="+", type=Path, help="logcat files from one guest, oldest first")
     args = parser.parse_args()
     if args.action == "clip":
         boot_clip(args.output)
+    elif args.action == "record":
+        check_record(read_local(args.console, 64 << 20), b"\n".join(read_local(p, 8 << 20) for p in args.logs))
+        print("Virtual AudioRecord input verified. Physical microphone untested.")
     elif args.action == "stereo":
         console = read_local(args.console, 64 << 20)
         logcat = b"\n".join(read_local(p, 8 << 20) for p in args.logs)

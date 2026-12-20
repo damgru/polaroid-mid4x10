@@ -7,7 +7,7 @@ import unittest
 import wave
 import zipfile
 
-from check_audio_boot import boot_clip, check_audio_boot, check_clip_request, check_stereo
+from check_audio_boot import boot_clip, check_audio_boot, check_clip_request, check_record, check_stereo
 
 
 CONSOLE = b"""Kernel command line: test
@@ -196,6 +196,47 @@ class AudioBootTest(unittest.TestCase):
         lines[-1], lines[-2] = lines[-2], lines[-1]
         with self.assertRaisesRegex(ValueError, "exited before"):
             check_stereo(b"".join(lines), log, sustained=True)
+
+    def test_record(self):
+        console = CONSOLE + b"OF: fdt: Machine model: linux,dummy-virt\n"
+        console += b"""init: ... started service 'mid4x10-audio-wait' has pid 444
+init: Service 'mid4x10-audio-wait' (pid 444) exited with status 0 oneshot
+init: ... started service 'mid4x10-audio-test' has pid 445
+init: ... started service 'mid4x10-audio-play' has pid 446
+init: Service 'mid4x10-audio-test' (pid 445) exited with status 0 oneshot
+init: Service 'mid4x10-audio-play' (pid 446) exited with status 0 oneshot
+"""
+        log = LOG + b"""
+12-19 10:02:00 shell 444 444 I MID4X10Record: gate ready
+12-19 10:02:01 1003 445 445 I MID4X10Record: Loopback input stimulus armed
+12-19 10:02:02 shell 446 446 I MID4X10Record: AAudio input open AAUDIO_OK
+12-19 10:02:03 shell 446 446 I MID4X10Record: AudioRecord start AAUDIO_OK
+12-19 10:02:04 1041 111 123 D alsa_device_proxy: proxy_open(card:0 device:0 PCM_IN)
+12-19 10:02:05 shell 446 446 I MID4X10Record: first input block via AudioRecord
+12-19 10:02:19 1003 445 445 I MID4X10Record: ALSA 0,1 PCM_OUT rc=0 frames=88200 errno=0
+12-19 10:02:38 shell 446 446 I MID4X10Record: blocks=3300 zero=3199 short=4 tones=99 unique=100 repeated=0 jumps=0 spacing=0 best=100 xruns=0
+12-19 10:02:38 shell 446 446 I MID4X10Record: PASS AudioRecord indexed input
+"""
+        check_record(console, log)
+        with self.assertRaises(ValueError):
+            check_stereo(console, log)
+        for old, new in ((b"dummy-virt", b"rk3126"), (b"status 0", b"status 1"), (b"pid 446", b"pid 445")):
+            with self.assertRaises(ValueError):
+                check_record(console.replace(old, new), log)
+        for old, new in ((b"zero=3199", b"zero=3300"), (b"AAUDIO_OK", b"AAUDIO_ERROR_UNAVAILABLE"),
+                         (b"unique=100", b"unique=99"), (b"PCM_IN", b"PCM_OUT"), (b"111 123", b"113 123"),
+                         (b"xruns=0", b"xruns=1"), (b"88200", b"88199"), (b"446 446", b"446 447"),
+                         (b"spacing=0", b"spacing=1"), (b"repeated=0", b"repeated=1"), (b"PASS", b"FAIL")):
+            with self.subTest(field=old), self.assertRaises(ValueError):
+                check_record(console, log.replace(old, new))
+
+    def test_record_fixture(self):
+        from android.build_audio_loopback import SOURCE, service_config
+        default = (SOURCE / "mid4x10-audio-test.rc").read_text()
+        self.assertEqual(service_config(False), default)
+        record = service_config(True)
+        self.assertEqual(record.count(" vm-record\n"), 1)
+        self.assertEqual(record.replace(" vm-record\n", "\n"), default)
 
     def test_setup(self):
         check_audio_boot(CONSOLE, LOG, loopback=True)

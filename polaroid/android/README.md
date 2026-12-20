@@ -1514,6 +1514,42 @@ and no logged XRUNs. A first boot stalled before the test. Scheduling
 and builds differed. Repeat with smaller rings and longer playback
 before selecting a latency target. Neither product enables these overrides.
 
+### Private QEMU AudioRecord input probe
+
+Build a separate fixture for a disposable ARM virt VM with only
+`snd-aloop` on card zero. Never stage it on hardware or in the product.
+The default build still tests output. Do not mix the files from the
+two builds. Stage both binaries and their generated service file
+using the same paths, labels and UIDs as the output test. Keep the
+VM disconnected from real audio devices. No new grants are needed
+to run the experiment. A policy denial or privacy mute is a failure.
+
+```sh
+python3 -B polaroid/android/build_audio_loopback.py --record "$AOSP" "$PRODUCT" "$PRIVATE/record"
+python3 -B polaroid/check_audio_boot.py record "$CONSOLE" "$LOGCAT"
+```
+
+Supply nonempty logcat files from one run, oldest first. The graphics
+service verifies that the driver is Loopback and submits 88,200 frames
+to playback device 1 in one write. The central second contains 100
+indexed stereo blocks. The shell service checks the generic ARM machine
+and loopback module, then opens AAudio input with MMAP disabled and
+com.android.shell attribution. In this AOSP build it uses AudioRecord
+through the primary HAL on capture device 0. Only counters and status
+are logged. No samples are saved.
+
+The check requires successful, overlapping services, the matching HAL
+input open, the full stimulus and all 100 blocks in order at 441-frame
+intervals without a reported client overrun. It does not certify the
+physical microphone or uninterrupted HAL operation outside the signal.
+The finite source can underrun after the trailing silence.
+
+In the first VM experiment (before adding the generic machine guard),
+AudioSystem returned EX_SECURITY for com.android.shell with source 6.
+AAudio reported AAUDIO_ERROR_INTERNAL and the reader exited with status 1.
+The source completed, but that does not prove recording. Keep the
+permissions and SELinux checks intact when diagnosing this result.
+
 The product selects the vendor APEX com.android.hardware.audio and the
 AOSP effects configuration. The core AIDL v4 manifest advertises default,
 r_submix and bluetooth. Android 17 converts the XML primary module to
