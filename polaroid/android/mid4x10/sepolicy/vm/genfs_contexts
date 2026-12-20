@@ -1,3 +1,4 @@
 # QEMU virt PL031 and its alarm timer. The platform labels /devices/virtual/wakeup.
 genfscon sysfs /devices/platform/9010000.pl031/wakeup u:object_r:sysfs_wakeup:s0
 genfscon sysfs /devices/platform/9010000.pl031/rtc/rtc0/alarmtimer.0.auto/wakeup u:object_r:sysfs_wakeup:s0
+genfscon sysfs /firmware/devicetree/base/model u:object_r:vendor_mid4x10_vm_model:s0

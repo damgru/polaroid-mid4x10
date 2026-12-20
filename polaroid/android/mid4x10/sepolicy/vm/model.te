@@ -1,0 +1,4 @@
+# Disposable QEMU HTTP guard. AP and lease already use the supplicant
+# domain, which can read sysfs_type. The client runs in the shell domain.
+type vendor_mid4x10_vm_model, fs_type, sysfs_type;
+allow shell vendor_mid4x10_vm_model:file { open read };

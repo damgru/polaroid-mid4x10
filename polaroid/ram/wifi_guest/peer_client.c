@@ -9,10 +9,17 @@
 #include <sys/time.h>
 #include <unistd.h>
 
+// Only emit fixed stage names and numeric errno. Keep successful stdout unchanged.
+static int failure(int code, const char *stage, int error)
+{
+    printf("peer-error-%s-errno-%d\n", stage, error);
+    return code;
+}
+
 static int link_address(const char *name, struct in6_addr *ip)
 {
     struct ifaddrs *list;
-    if (getifaddrs(&list)) return 0;
+    if (getifaddrs(&list)) return failure(20, "getifaddrs", errno);
     int count = 0;
     for (struct ifaddrs *p = list; p; p = p->ifa_next) {
         if (!p->ifa_addr || p->ifa_addr->sa_family != AF_INET6 ||
@@ -24,7 +31,11 @@ static int link_address(const char *name, struct in6_addr *ip)
         }
     }
     freeifaddrs(list);
-    return count == 1;
+    if (count != 1) {
+        printf("peer-error-%s-linklocal-%s\n", name, count ? "multiple" : "missing");
+        return 20;
+    }
+    return 0;
 }
 
 // UDP connect selects a route in this UID's context without sending data.
@@ -39,7 +50,9 @@ static const char *path_check(const struct sockaddr_in6 *local, const struct soc
         else if (errno == EPERM || errno == EACCES) status = "denied";
         else status = "unknown";
     }
+    int error = errno;
     close(fd);
+    errno = error;
     return status;
 }
 
@@ -53,33 +66,44 @@ int main(void)
     struct sockaddr_in6 remote = {.sin6_family = AF_INET6, .sin6_scope_id = index,
                                   .sin6_port = htons(18080)};
     struct in6_addr ap;
-    if (!index || !link_address("wlan0", &local.sin6_addr) || !link_address("wlan1", &ap) ||
-        inet_pton(AF_INET6, "fe80::15:b2ff:fe00:0", &remote.sin6_addr) != 1 ||
+    if (!index) return failure(20, "ifindex", errno);
+    if (link_address("wlan0", &local.sin6_addr) || link_address("wlan1", &ap)) return 20;
+    if (inet_pton(AF_INET6, "fe80::15:b2ff:fe00:0", &remote.sin6_addr) != 1 ||
         IN6_ARE_ADDR_EQUAL(&remote.sin6_addr, &ap) ||
-        IN6_ARE_ADDR_EQUAL(&remote.sin6_addr, &local.sin6_addr)) return 20;
+        IN6_ARE_ADDR_EQUAL(&remote.sin6_addr, &local.sin6_addr)) {
+        puts("peer-error-invalid-destination");
+        return 20;
+    }
     const char *status = path_check(&local, &remote);
+    int error = errno;
     printf("peer-forward-%s\n", status);
-    if (strcmp(status, "present")) return 21;
+    if (strcmp(status, "present")) return failure(21, "udp-route", error);
 
     int fd = socket(AF_INET6, SOCK_STREAM | SOCK_CLOEXEC, 0);
-    if (fd < 0) return 11;
+    if (fd < 0) return failure(11, "tcp-socket", errno);
     struct timeval limit = {.tv_sec = 10};
     if (setsockopt(fd, SOL_SOCKET, SO_SNDTIMEO, &limit, sizeof(limit)) ||
-        setsockopt(fd, SOL_SOCKET, SO_RCVTIMEO, &limit, sizeof(limit)) ||
-        setsockopt(fd, SOL_SOCKET, SO_BINDTODEVICE, "wlan0", sizeof("wlan0")) ||
-        bind(fd, (void *)&local, sizeof(local))) return 12;
-    if (connect(fd, (void *)&remote, sizeof(remote))) return 13;
-    if (send(fd, request, sizeof(request) - 1, MSG_NOSIGNAL) != sizeof(request) - 1) return 14;
+        setsockopt(fd, SOL_SOCKET, SO_RCVTIMEO, &limit, sizeof(limit)))
+        return failure(12, "tcp-timeout-option", errno);
+    if (setsockopt(fd, SOL_SOCKET, SO_BINDTODEVICE, "wlan0", sizeof("wlan0")))
+        return failure(12, "tcp-interface", errno);
+    if (bind(fd, (void *)&local, sizeof(local))) return failure(12, "tcp-bind", errno);
+    if (connect(fd, (void *)&remote, sizeof(remote))) return failure(13, "tcp-connect", errno);
+    ssize_t sent = send(fd, request, sizeof(request) - 1, MSG_NOSIGNAL);
+    if (sent != sizeof(request) - 1) return failure(14, "tcp-send", sent < 0 ? errno : 0);
     char data[sizeof(expected)];
     size_t used = 0;
     while (used < sizeof(data)) {
         ssize_t n = recv(fd, data + used, sizeof(data) - used, 0);
-        if (n < 0) return 15;
+        if (n < 0) return failure(15, "tcp-recv", errno);
         if (!n) break;
         used += (size_t)n;
     }
     close(fd);
-    if (used != sizeof(expected) - 1 || memcmp(data, expected, used)) return 16;
+    if (used != sizeof(expected) - 1 || memcmp(data, expected, used)) {
+        puts("peer-error-http-response");
+        return 16;
+    }
     puts("peer-http-verified");
     return 0;
 }

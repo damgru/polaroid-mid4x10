@@ -191,3 +191,25 @@ The second guest was associated and listening. The client recorded
 the sysfs model file. The guard stopped the client before any HTTP
 request. Keep the guest check, the radio count and enforcing mode.
 Do not grant shell general read access to sysfs.
+
+For the next trial, restage the VM policy sources. The VM-only
+`vendor_mid4x10_vm_model` type labels the device tree model file.
+The new shell rule grants only open and read on this type. The AP
+and DHCP domains already have the required sysfs_type access.
+The physical product excludes this policy directory. The same guard
+still checks the exact model, marker and two hwsim interfaces.
+
+Run `audit_image.py --variant vm --policy-inputs` on the staged image.
+The first Wi-Fi base failed recompilation despite matching stored
+digest pairs. Restoring four damaged one-byte inputs allowed secilc
+to reproduce its original binary policy byte for byte. The candidate
+compiled with assertion checking and passed checkpolicy and
+sepolicy-analyze on the corresponding AOSP neverallow source inputs.
+Applying release assertions directly to the userdebug binary produced
+the same 6,154 differences on the control and candidate. That comparison
+does not establish release compliance.
+
+The optional client preserves its exit codes and two success lines.
+On failure it can now report the operation and numeric errno or a
+fixed address selection error. The host tests simulate each network
+operation. No interface address or response body is logged.

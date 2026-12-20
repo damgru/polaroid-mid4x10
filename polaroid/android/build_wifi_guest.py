@@ -16,10 +16,11 @@ NAME = "mid4x10-vm-"
 
 def host_tests():
     with tempfile.TemporaryDirectory() as temp:
-        binary = Path(temp) / "lease_test"
-        subprocess.run(["cc", "-D_GNU_SOURCE", "-std=c11", "-Wall", "-Wextra", "-Werror",
-                        SOURCE / "lease_test.c", "-o", binary], check=True)
-        subprocess.run([binary], check=True)
+        for name in ("lease_test", "peer_client_test"):
+            binary = Path(temp) / name
+            subprocess.run(["cc", "-D_GNU_SOURCE", "-std=c11", "-Wall", "-Wextra", "-Werror",
+                            SOURCE / (name + ".c"), "-o", binary], check=True)
+            subprocess.run([binary], check=True)
 
 
 def build(aosp, product, out):
