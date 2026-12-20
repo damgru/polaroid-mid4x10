@@ -5363,3 +5363,23 @@ and Launcher3 90092 KiB at 609042 ms. The samples were taken before user
 before 595 seconds. LatinIME also restarted. The Android exit record showed
 signal 9 with unknown subreason and no matching lowmemorykiller record.
 Do not attribute its exit to memory pressure based on this run.
+
+The first compact-heap guest reported all three requested values via
+`getprop`. The host paused the VM during early init for thermal control,
+so elapsed boot times are not comparable. Relative to the screen-enable
+event, lowmemorykiller logged seven kills in the next 176 seconds with
+default settings and two with compact settings. The baseline had one
+additional kill before that event. Broadcast delivery was still in
+progress in both samples and did not necessarily advance at the same rate.
+
+| Process | Default PSS KiB (seconds after screen enable) | Compact PSS KiB (seconds after screen enable) |
+| --- | ---: | ---: |
+| SystemUI | 145361 (177) | 131719 (230, local retry) |
+| system_server | 157047 (186) | 155690 (199) |
+| Launcher3 | 90092 (190) | 87743 (206) |
+
+The initial SystemUI query timed out. The retry used
+`dumpsys -t 45 meminfo --local -s com.android.systemui` to avoid a remote
+dump. A later local Launcher3 sample reached 92583 KiB at 240 seconds.
+Do not infer a sustained PSS reduction from these snapshots. Keep the
+tablet defaults until repeated runs can compare equivalent workloads.
