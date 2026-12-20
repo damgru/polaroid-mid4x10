@@ -6,11 +6,20 @@
 #include <linux/module.h>
 #include <linux/of.h>
 #include <linux/property.h>
+#if IS_REACHABLE(CONFIG_VIRTIO)
+#include <linux/input-event-codes.h>
+#include <linux/virtio.h>
+#include <linux/virtio_config.h>
+#include <linux/virtio_ids.h>
+#include <linux/virtio_input.h>
+#endif
 
 static int irq;
 static unsigned int frame;
 static bool replay;
 module_param(replay, bool, 0400);
+static bool qmp_once;
+module_param(qmp_once, bool, 0400);
 
 // GSL reports little-endian Y, X with a four-bit contact number.
 // Reverse contact order during motion, then lift only the left finger.
@@ -87,12 +96,21 @@ static DECLARE_DELAYED_WORK(gesture, replay_frame);
 static void replay_frame(struct work_struct *work)
 {
 	static unsigned int step;
+	int ret;
 
 	WRITE_ONCE(frame, step % ARRAY_SIZE(frames));
-	generic_handle_irq_safe(irq);
+	ret = generic_handle_irq_safe(irq);
 	synchronize_irq(irq);
-	if (++step < 301)
+	if (qmp_once) {
+		if (ret)
+			pr_err("mid4x10: replay IRQ failed\n");
+		else if (++step <= ARRAY_SIZE(frames))
+			schedule_delayed_work(&gesture, msecs_to_jiffies(150));
+		else
+			pr_info("mid4x10: one replay completed\n");
+	} else if (++step < 301) {
 		schedule_delayed_work(&gesture, msecs_to_jiffies(100));
+	}
 }
 
 static int trigger(const char *value, const struct kernel_param *param)
@@ -100,7 +118,7 @@ static int trigger(const char *value, const struct kernel_param *param)
 	bool down;
 	int ret;
 
-	if (replay || irq <= 0 || kstrtobool(value, &down))
+	if (replay || qmp_once || irq <= 0 || kstrtobool(value, &down))
 		return -EINVAL;
 	WRITE_ONCE(frame, down);
 	ret = generic_handle_irq_safe(irq);
@@ -110,6 +128,110 @@ static int trigger(const char *value, const struct kernel_param *param)
 
 static const struct kernel_param_ops ops = { .set = trigger };
 module_param_cb(contact, &ops, NULL, 0200);
+
+#if IS_REACHABLE(CONFIG_VIRTIO)
+/* A private QEMU keyboard is a one-shot trigger, never an Android keyboard.
+ * Deliberately drain only a bounded batch. No automatic replay on timeout.
+ */
+static atomic_t consumed = ATOMIC_INIT(0);
+static DEFINE_SPINLOCK(gate_lock);
+
+static void receive(struct virtqueue *vq)
+{
+	struct virtio_input_event *ev;
+	unsigned long flags;
+	unsigned int len;
+
+	spin_lock_irqsave(&gate_lock, flags);
+	while ((ev = virtqueue_get_buf(vq, &len))) {
+		if (len == sizeof(*ev) && le16_to_cpu(ev->type) == EV_KEY &&
+		    le16_to_cpu(ev->code) == KEY_F12 &&
+		    le32_to_cpu(ev->value) == 1 &&
+		    atomic_cmpxchg(&consumed, 0, 1) == 0) {
+			pr_info("mid4x10: replay requested\n");
+			schedule_delayed_work(&gesture, msecs_to_jiffies(150));
+		}
+	}
+	spin_unlock_irqrestore(&gate_lock, flags);
+}
+
+static bool qemu_keyboard(struct virtio_device *dev)
+{
+	static const char expected[] = "QEMU Virtio Keyboard";
+	char name[sizeof(expected)] = {};
+	u8 select = VIRTIO_INPUT_CFG_ID_NAME, subsel = 0, size;
+
+	if (!virtio_has_feature(dev, VIRTIO_F_VERSION_1))
+		return false;
+	virtio_cwrite_le(dev, struct virtio_input_config, select, &select);
+	virtio_cwrite_le(dev, struct virtio_input_config, subsel, &subsel);
+	virtio_cread_le(dev, struct virtio_input_config, size, &size);
+	if (size != sizeof(expected) - 1 && size != sizeof(expected))
+		return false;
+	virtio_cread_bytes(dev, offsetof(struct virtio_input_config, u.string),
+			   name, size);
+	return !memcmp(name, expected, sizeof(name));
+}
+
+static int gate_probe(struct virtio_device *dev)
+{
+	struct virtqueue_info info[] = {
+		{ "events", receive }, { "status", NULL },
+	};
+	struct virtqueue *vq[2];
+	unsigned long flags;
+	int i, ret;
+
+	if (!qemu_keyboard(dev))
+		return -ENODEV;
+	ret = virtio_find_vqs(dev, ARRAY_SIZE(vq), vq, info, NULL);
+	if (ret)
+		return ret;
+	for (i = 0; i < 16; ++i) {
+		struct virtio_input_event *ev;
+		struct scatterlist sg;
+
+		ev = devm_kzalloc(&dev->dev, sizeof(*ev), GFP_KERNEL);
+		if (!ev) {
+			ret = -ENOMEM;
+			goto drop;
+		}
+		sg_init_one(&sg, ev, sizeof(*ev));
+		ret = virtqueue_add_inbuf(vq[0], &sg, 1, ev, GFP_KERNEL);
+		if (ret)
+			goto drop;
+	}
+	virtio_device_ready(dev);
+	spin_lock_irqsave(&gate_lock, flags);
+	virtqueue_kick(vq[0]);
+	spin_unlock_irqrestore(&gate_lock, flags);
+	pr_info("mid4x10: virtual touch waiting for host\n");
+	return 0;
+
+drop:
+	while (virtqueue_detach_unused_buf(vq[0]))
+		;
+	dev->config->del_vqs(dev);
+	return ret;
+}
+
+static void gate_remove(struct virtio_device *dev)
+{
+	virtio_reset_device(dev);
+	dev->config->del_vqs(dev);
+}
+
+static const struct virtio_device_id gate_ids[] = {
+	{ VIRTIO_ID_INPUT, VIRTIO_DEV_ANY_ID }, {}
+};
+
+static struct virtio_driver gate = {
+	.driver.name = "mid4x10-test-trigger",
+	.id_table = gate_ids,
+	.probe = gate_probe,
+	.remove = gate_remove,
+};
+#endif
 
 static int __init touch_test_init(void)
 {
@@ -122,6 +244,10 @@ static int __init touch_test_init(void)
 
 	if (!of_machine_is_compatible("linux,dummy-virt"))
 		return -ENODEV;
+	if (qmp_once && replay)
+		return -EINVAL;
+	if (qmp_once && (!IS_REACHABLE(CONFIG_VIRTIO) || IS_ENABLED(CONFIG_VIRTIO_INPUT)))
+		return -EOPNOTSUPP;
 	irq = irq_alloc_descs(-1, 1, 1, NUMA_NO_NODE);
 	if (irq < 0)
 		return irq;
@@ -135,9 +261,19 @@ static int __init touch_test_init(void)
 	if (!IS_ERR(client) && device_is_bound(&client->dev)) {
 		if (replay)
 			schedule_delayed_work(&gesture, msecs_to_jiffies(100));
+#if IS_REACHABLE(CONFIG_VIRTIO)
+		if (qmp_once) {
+			ret = register_virtio_driver(&gate);
+			if (ret)
+				goto drop_adapter;
+		}
+#endif
 		return 0;
 	}
 	ret = IS_ERR(client) ? PTR_ERR(client) : -ENODEV;
+#if IS_REACHABLE(CONFIG_VIRTIO)
+drop_adapter:
+#endif
 	i2c_del_adapter(&adapter);
 free_irq_desc:
 	irq_set_chip_and_handler(irq, NULL, NULL);

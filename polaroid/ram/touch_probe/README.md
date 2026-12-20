@@ -1,0 +1,69 @@
+# QEMU Silead MotionEvent test
+
+Use only in a fresh, disposable Android 17 ARMv7 guest with a 1024 × 600
+default display at rotation 0. Keep SELinux enforcing. Build in a new
+directory outside the checkout and the AOSP tree.
+
+```sh
+python3 -B polaroid/android/build_touch_probe.py "$AOSP" "$PROD" "$TOUCH_OUT"
+```
+
+The builder tests the Java matcher on the host and signs MidTouchProbe.apk
+with a temporary key. Keep the APK and the simulated controller out of the
+tablet image. Stage the APK in /system/app/MidTouchProbe/ with the standard
+system file label. The Activity requires the caller to hold DUMP. The app
+requests no permission and only receives events in its own focused window.
+
+Build the VM modules from the same kernel tree as the guest. Enable
+`CONFIG_VIRTIO=y` with `CONFIG_VIRTIO_INPUT` unset. Pass
+`--touch-source "$touch_dir/midb147pce51.fw"` to `polaroid/image_boot.py`
+using the [verified private table](../../kernel/README.md#silead-touch-input).
+This sets `qmp_once=1` instead of automatic replay, adds one QEMU keyboard
+and prints a temporary local QMP socket path. Keep that socket private.
+The ordinary disk tests retain their existing replay behavior.
+
+Wait for the guest harness to verify the exact disposable image marker,
+user 0, the end of the boot broadcast and Launcher3 focus. Run once in
+the guest harness.
+
+```sh
+log -t VMcheck 'starting touch probe after BOOT_COMPLETED'
+cmd activity start --user 0 -n org.mid4x10.touchprobe/.Probe
+```
+
+The Activity waits up to 120 seconds. Check partial logs before triggering.
+
+```sh
+python3 -B polaroid/check_touch_probe.py --ready --console "$CONSOLE" "$OLDER" "$NEWER"
+```
+
+Only after READY, connect to this guest's QMP Unix socket. Read the
+greeting and wait for a successful response to the first command before
+sending the second. The test module consumes F12 and schedules the fixed
+I2C reports once. It never forwards the key to Android.
+
+```jsonl
+{"execute":"qmp_capabilities"}
+{"execute":"input-send-event","arguments":{"events":[{"type":"key","data":{"down":true,"key":{"type":"qcode","data":"f12"}}},{"type":"key","data":{"down":false,"key":{"type":"qcode","data":"f12"}}}]}}
+```
+
+Collect the console and ordered, non-overlapping uid/threadtime logs privately
+from the same boot.
+
+```sh
+python3 -B polaroid/check_touch_probe.py --console "$CONSOLE" "$OLDER" "$NEWER"
+```
+
+The second evdev report retires the center tracking ID and starts two new
+contacts. Android 17 MultiTouchInputMapper allocates two fresh pointer IDs.
+TouchInputMapper sends UP for the tap, DOWN for the left finger and
+POINTER_DOWN for the right finger at the same timestamp. The test checks
+both corners after the controller reverses contact order, then POINTER_UP
+for the left finger with updated right coordinates, the surviving MOVE and
+the final UP. X and Y use InputReader's inclusive 801 × 481 axis ranges.
+
+The virtual I2C adapter creates an internal kernel input device. Its
+InputDevice.isVirtual() is false. The app checks the EventHub descriptor,
+source, tool, axes and stable device ID. Only the matching QEMU console
+establishes the simulated environment. A pass cannot validate real glass,
+panel calibration, wiring, firmware execution or a physical interrupt.

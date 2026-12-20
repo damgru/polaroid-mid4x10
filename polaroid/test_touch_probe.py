@@ -1,0 +1,81 @@
+"""One host-triggered QEMU replay and one focused Activity in user 0."""
+from pathlib import Path
+import subprocess
+import sys
+import tempfile
+import unittest
+
+from check_touch_probe import passed
+
+
+KERNEL = [b"[    1.100000] " + row + b"\r\n" for row in (
+    b"OF: fdt: Machine model: linux,dummy-virt",
+    b"init: Loaded kernel module /lib/modules/silead.ko",
+    b"init: Loading module /lib/modules/mid4x10_touch_test.ko with args 'qmp_once=1'",
+    b"input: silead_ts as /devices/i2c-0/0-0040/input/input2",
+    b"mid4x10: virtual touch waiting for host",
+    b"init: Loaded kernel module /lib/modules/mid4x10_touch_test.ko",
+    b"mid4x10: replay requested",
+    b"mid4x10: one replay completed")]
+CONSOLE = b"".join(KERNEL)
+STAMP = b"01-02 01:02:03.123456  "
+BOOT = STAMP + b"1000 98 99 I UserController: Finished processing BOOT_COMPLETED for u0\n"
+TRIGGER = STAMP + b"shell 163 163 I VMcheck : starting touch probe after BOOT_COMPLETED\n"
+START = (STAMP + b"1000 98 99 I am_proc_start: [0,182,10075,org.mid4x10.touchprobe,"
+         b"next-top-activity,{org.mid4x10.touchprobe/org.mid4x10.touchprobe.Probe}]\n")
+MAIN = STAMP + b"10075 182 182 I MidTouchProbe: "
+ROWS = [BOOT, TRIGGER, START] + [MAIN + msg + b"\n" for msg in (
+    b"START multitouch", b"READY display=1024x600", b"DEVICE silead_ts direct=1",
+    b"PASS silead_ts tap down pair corners lift survivor up")]
+GOOD = b"".join(ROWS)
+
+
+class TouchTest(unittest.TestCase):
+    def test_wait_for_focus_and_never_repeat(self):
+        armed = b"".join(KERNEL[:-2])
+        focused = b"".join(ROWS[:5])
+        self.assertTrue(passed(armed, focused, ready=True))
+        self.assertFalse(passed(armed, focused))
+        for console, log in ((CONSOLE, focused), (armed, GOOD), (armed, b"".join(ROWS[:4])),
+                             (armed + KERNEL[-2], focused), (armed, focused + MAIN + b"FAIL focus\n")):
+            self.assertFalse(passed(console, log, ready=True))
+
+    def test_valid(self):
+        self.assertTrue(passed(CONSOLE, GOOD))
+        self.assertTrue(passed(CONSOLE, GOOD.replace(b"shell", b"2000")
+                               .replace(b"/org.mid4x10.touchprobe.", b"/.")))
+
+    def test_one_run(self):
+        for rows, valid in ((KERNEL, lambda data: passed(data, GOOD)),
+                            (ROWS, lambda data: passed(CONSOLE, data))):
+            data = b"".join(rows)
+            for row in rows:
+                self.assertFalse(valid(data.replace(row, b"")))
+                self.assertFalse(valid(data + row))
+            for a, b in zip(rows, rows[1:]):
+                self.assertFalse(valid(data.replace(a + b, b + a)))
+
+    def test_bad_evidence(self):
+        for old, new in ((b"dummy-virt", b"rk3126"), (b"qmp_once=1", b"replay=1")):
+            self.assertFalse(passed(CONSOLE.replace(old, new), GOOD))
+        for bad in (b"Kernel panic", b"mid4x10: replay IRQ failed"):
+            self.assertFalse(passed(CONSOLE + bad, GOOD))
+        for old, new in ((b"shell", b"root"), (b"1024x600", b"800x480"), (b"silead_ts", b"mouse"),
+                         (b"10075 182 182", b"10075 182 183"), (b"10075 182 182", b"10076 182 182")):
+            self.assertFalse(passed(CONSOLE, GOOD.replace(old, new, 1)))
+        for bad in (b"am_anr: [0,182,org.mid4x10.touchprobe,", MAIN + b"FAIL timeout\n",
+                    b"am_crash: [182,0,org.mid4x10.touchprobe,"):
+            self.assertFalse(passed(CONSOLE, GOOD + bad))
+
+    def test_cli(self):
+        with tempfile.TemporaryDirectory() as temp:
+            start, end, kernel = (Path(temp) / p for p in ("start", "end", "console"))
+            start.write_bytes(b"private-sentinel\n" + BOOT + TRIGGER + START)
+            end.write_bytes(b"".join(ROWS[3:]))
+            kernel.write_bytes(CONSOLE)
+            script = Path(__file__).with_name("check_touch_probe.py")
+            for files, code in (((start, end), 0), ((end, start), 2)):
+                result = subprocess.run([sys.executable, "-B", script, "--console", kernel, *files],
+                                        capture_output=True)
+                self.assertEqual(result.returncode, code)
+                self.assertNotIn(b"private-sentinel", result.stdout + result.stderr)

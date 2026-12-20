@@ -464,6 +464,13 @@ The vendor name alone does not select a mainline Silead compatible.
 Run `test_input.py` with `STOCK_DTB` and a freshly built `INPUT_DTB`
 to compare the wiring and verify the node remains disabled.
 
+The [Android MotionEvent probe](../ram/touch_probe/README.md) uses
+an optional one-shot trigger. In a separate diskless ARMv7 QEMU test
+with virtio-rng, the controller stayed idle for 1.5 seconds, then two
+F12 requests produced only one gesture. The five evdev reports had
+1, 2, 2, 1 and 0 active contacts. The initial tap was replaced by two
+new tracking IDs. This verifies evdev delivery only.
+
 The radio kernel includes evdev and builds the mainline Silead module.
 For local tests install lzop and fdtget. Use matching private stock images
 and a new directory outside the checkout. The extractor accepts only the

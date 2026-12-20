@@ -14,7 +14,7 @@ else:
 
 def run_guest(kernel, payload, memory, cmdline="rdinit=/init", *, system_disk=None, cpus=1, sd=False,
               inspect_card=None, network=False, dtb=None, timeout=45, capture=None, inspect_timeout=None,
-              virtio_rng=False):
+              virtio_rng=False, touch_once=False):
     with tempfile.TemporaryDirectory() as tmp:
         path = Path(tmp) / "initramfs.gz"
         path.write_bytes(payload)
@@ -46,11 +46,21 @@ def run_guest(kernel, payload, memory, cmdline="rdinit=/init", *, system_disk=No
                "-device", "virtio-net-device,netdev=lan"] if network else []
         rng = ["-object", "rng-random,id=entropy,filename=/dev/urandom",
                "-device", "virtio-rng-device,rng=entropy"] if virtio_rng else []
+        gate = []
+        if touch_once:
+            # The socket lives only inside this private temporary directory.
+            socket = Path(tmp).resolve() / "touch.qmp"
+            if "," in str(socket) or len(bytes(socket)) >= 108:
+                raise ValueError("Use a short TMPDIR without commas for the touch socket")
+            gate = ["-qmp", f"unix:{socket},server=on,wait=off",
+                    "-global", "virtio-mmio.force-legacy=false",
+                    "-device", "virtio-keyboard-device,id=touchgate"]
+            print(f"Private QEMU touch socket {socket}", flush=True)
         with subprocess.Popen([
             "qemu-system-arm", "-M", "virt,highmem=off" if sd else "virt", "-cpu", "cortex-a7",
             "-smp", str(cpus), "-m", str(memory),
             "-nodefaults", "-nographic", "-serial", "stdio", "-no-reboot",
-            *drives, *nic, *rng, *(["-dtb", dtb] if dtb else []), "-kernel", kernel, "-initrd", path, "-append", "console=ttyAMA0 " + cmdline
+            *gate, *drives, *nic, *rng, *(["-dtb", dtb] if dtb else []), "-kernel", kernel, "-initrd", path, "-append", "console=ttyAMA0 " + cmdline
         ], stdin=subprocess.DEVNULL, stdout=capture if capture is not None else subprocess.PIPE,
             stderr=subprocess.STDOUT) as proc:
             try:

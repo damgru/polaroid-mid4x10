@@ -14,6 +14,42 @@ from image_boot import STAGES, check_sensor_source, check_rng, check_vhci, check
 
 
 class ImageBootTest(unittest.TestCase):
+    def test_touch_trigger_opt_in(self):
+        with tempfile.TemporaryDirectory() as directory:
+            build = Path(directory)
+            for path in ("drivers/input/touchscreen/silead.ko", "touch-test/mid4x10_touch_test.ko"):
+                module = build / path
+                module.parent.mkdir(parents=True)
+                module.write_bytes(b"fixture")
+            table = build / "test.fw"
+            table.write_bytes(b"invalid")
+            with self.assertRaises(ValueError):
+                input_modules(build, touch_once=True)
+            with self.assertRaisesRegex(ValueError, "truncated firmware"):
+                input_modules(build, touch=table, touch_once=True)
+            for once, expected in ((True, b"qmp_once=1"), (False, b"replay=1")):
+                with patch("extract_touch.validate") as validate:
+                    files = {path: data for path, _, data in
+                             input_modules(build, touch=table, touch_once=once)}
+                validate.assert_called_once_with(b"invalid")
+                self.assertEqual(files["lib/modules/modules.options"],
+                                 b"options mid4x10_touch_test " + expected + b"\n")
+
+    def test_private_touch_socket(self):
+        proc = Mock(returncode=0)
+        proc.communicate.return_value = (b"ok", None)
+        with patch("ram.smoke.subprocess.Popen", return_value=nullcontext(proc)) as launch:
+            run_guest("kernel", b"", 512)
+            self.assertNotIn("-qmp", launch.call_args.args[0])
+            run_guest("kernel", b"", 512, touch_once=True, virtio_rng=True)
+            args = launch.call_args.args[0]
+            self.assertIn("virtio-keyboard-device,id=touchgate", args)
+            self.assertIn("virtio-rng-device,rng=entropy", args)
+            self.assertIn("virtio-mmio.force-legacy=false", args)
+            socket = Path(args[args.index("-initrd") + 1]).with_name("touch.qmp")
+            self.assertEqual(args[args.index("-qmp") + 1], f"unix:{socket},server=on,wait=off")
+            self.assertFalse(socket.parent.exists())
+
     def test_opt_in_sensor_source(self):
         with tempfile.TemporaryDirectory() as directory:
             build = Path(directory)

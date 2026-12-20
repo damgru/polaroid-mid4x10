@@ -50,7 +50,9 @@ def radio_firmware(directory):
 
 
 def input_modules(build, *, stream=False, touch=None, radio=None, check_radio=False, audio_loopback=False,
-                  wifi_hwsim=False, bluetooth_vhci=False, virtio_rng=False):
+                  wifi_hwsim=False, bluetooth_vhci=False, virtio_rng=False, touch_once=False):
+    if touch_once and not touch:
+        raise ValueError("Host-triggered touch requires verified firmware")
     if check_radio and not radio:
         raise ValueError("Radio readback requires firmware")
     if (wifi_hwsim or bluetooth_vhci) and radio:
@@ -103,7 +105,7 @@ def input_modules(build, *, stream=False, touch=None, radio=None, check_radio=Fa
         entries.extend([("lib/firmware/silead", 0o40755, b""),
                         ("lib/firmware/silead/" + extract_touch.NAME, 0o100400, table)])
         add("drivers/input/touchscreen/silead.ko")
-        add("touch-test/mid4x10_touch_test.ko", "replay=1")
+        add("touch-test/mid4x10_touch_test.ko", "qmp_once=1" if touch_once else "replay=1")
     return entries + [
         ("lib/modules/modules.dep", 0o100644, "".join(dependencies).encode()),
         ("lib/modules/modules.load", 0o100644, "".join(m + "\n" for m in modules).encode()),

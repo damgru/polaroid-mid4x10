@@ -166,6 +166,8 @@ def main():
     parser.add_argument("--bootconfig", action="store_true", help="discover the SD card via the initrd bootconfig")
     parser.add_argument("--virtio-rng", action="store_true", help="provide a virtual entropy device to prng_seeder")
     parser.add_argument("--bluetooth-vhci", action="store_true", help="load the VM Bluetooth transport only")
+    parser.add_argument("--touch-source", type=Path, metavar="FIRMWARE",
+                        help="QEMU only: arm one host-triggered Silead gesture using verified firmware")
     parser.add_argument("--sensor-source", action="store_true",
                         help="load the QEMU input test module at accelerometer pose 5")
     parser.add_argument("--wifi-hwsim", action="store_true", help="load two virtual radios on the VM kernel")
@@ -186,6 +188,7 @@ def main():
         tmp = Path(directory)
         raw = raw_system(args.image or args.product / "system.img", tmp)
         modules = input_modules(args.build, stream=args.sensor_source, audio_loopback=args.audio_loopback,
+                                touch=args.touch_source, touch_once=bool(args.touch_source),
                                 wifi_hwsim=args.wifi_hwsim, bluetooth_vhci=args.bluetooth_vhci,
                                 virtio_rng=args.virtio_rng)
         card, kernel, payload, cmdline = pack_card(args, tmp, raw, modules)
@@ -207,7 +210,11 @@ def main():
         with private_log(args.log) as capture:
             log = run_guest(kernel, payload, 1024, cmdline, system_disk=card, cpus=4, sd=True,
                             dtb=virtual_tree(tmp / "virt.dtb"), timeout=args.timeout, capture=capture,
-                            inspect_card=inspect, inspect_timeout=interrupted, virtio_rng=args.virtio_rng)
+                            inspect_card=inspect, inspect_timeout=interrupted, virtio_rng=args.virtio_rng,
+                            touch_once=bool(args.touch_source))
+        if args.touch_source:
+            from check_touch_probe import fixture
+            require(fixture(log), "missing host-triggered Silead replay")
         if args.virtio_rng:
             check_rng(log)
         if args.bluetooth_vhci:
