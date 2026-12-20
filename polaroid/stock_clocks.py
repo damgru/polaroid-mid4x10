@@ -90,3 +90,4 @@ def replay(payload, regs, stack, *, stuck=None):
     data = bytearray(216)
     struct.pack_into("<I", data, 0x3c, 0xa6edc)
     require(cpu.mem_read(GD, 216) == data, "unexpected initial monitor length or global data")
+    return cpu

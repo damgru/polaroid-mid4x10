@@ -43,3 +43,23 @@ class ResetTest(unittest.TestCase):
                          "needs virtual monitor, private U-Boot and Unicorn")
     def test_stock_clocks(self):
         run(Path(os.environ["RKRAM_WORK"]), Path(os.environ["SD_SELECTOR"]), clocks=True)
+
+    def test_bad_relocations(self):
+        import struct
+        from stock_relocation import COPY, expected_image
+        with self.assertRaisesRegex(ValueError, "truncated"):
+            expected_image(bytes(COPY))
+        for address, kind in ((BASE - 4, 23), (BASE + COPY, 23), (BASE + 1, 23), (BASE, 0)):
+            with self.subTest(address=address, kind=kind), self.assertRaisesRegex(ValueError, "relative"):
+                expected_image(bytes(COPY) + struct.pack("<II", address, kind) * 2987)
+
+    @unittest.skipUnless(os.getenv("RKRAM_WORK") and os.getenv("SD_SELECTOR") and find_spec("unicorn"),
+                         "needs virtual monitor, private U-Boot and Unicorn")
+    def test_stock_relocation(self):
+        from unittest.mock import patch
+        from stock_relocation import exercise
+        work, loader = Path(os.environ["RKRAM_WORK"]), Path(os.environ["SD_SELECTOR"])
+        run(work, loader, relocate=True)
+        with patch("stock_relocation.exercise", lambda cpu, payload, rom: exercise(cpu, payload, 0)):
+            with self.assertRaisesRegex(ValueError, "global data at 0x88"):
+                run(work, loader, relocate=True)

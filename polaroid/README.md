@@ -428,6 +428,32 @@ identification. These results cover register programming intent only.
 Actual oscillator rates and the effects of changing clocks while
 OP-TEE runs on the board remain unverified.
 
+#### Checking stock U-Boot relocation
+
+```sh
+python3 -B polaroid/qemu_stock_reset.py "$RKRAM_WORK" "$SD_SELECTOR" --relocate
+```
+
+This includes the clock test. In two separate runs the same pinned
+loader read synthetic ROM words 0x33313043 and 0x33313044 at 0x10103ff0
+and stored 0x31260000 in global data. Neither ROM word was read from
+the tablet. Eleven callbacks including peripheral setup, environment
+and console operations return success in the harness. A synthetic
+DDR record at 0x62000000 describes 1 GiB with the 16 MiB OP-TEE gap.
+The actual RAM sizing loop probes only the low 128 MiB modeled here.
+The board descriptor retained both supplied banks.
+
+The reservation routines selected 0x65949000 for the loader, 0x65737a20
+for the stack ceiling and 0x65bf0000 for the ramdisk buffer. The RAM
+probe left the first word of the original code zero. The test compares
+the entire relocated copy with a separate calculation from that source,
+including 2987 R_ARM_RELATIVE fixups, cleared BSS and adjacent guards.
+The relocated board entry was reached at 0x6595c9f8. The harness then
+calls the relocated board descriptor setup and Linux dispatch in isolation.
+It supplies a synthetic boot image descriptor and suppresses environment,
+progress, console and shutdown calls. The final BLX sets LR to 0x6594eb34.
+No storage I/O, kernel execution or protection of secure RAM is tested.
+
 #### Replaying the factory Linux jump
 
 With the private four-slot U-Boot capture, Unicorn and QEMU, opt into
