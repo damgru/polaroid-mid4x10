@@ -14,6 +14,8 @@ from qemu_early import (FIRST_STAGE, INIT_PC, android_entry, check_first_stage, 
                         check_vm_display, varied_frames, virt_sched_clock, virt_psci_tree,
                         check_user_time, cpu_user_ns, guest_modules, check_vm_rng, virt_rng_tree)
 from qemu_handoff import check_rng_transfer
+from qemu_early import UID, verify_slot
+from sd_boot import sd_bootconfig
 
 
 class InitTest(unittest.TestCase):
@@ -42,6 +44,17 @@ class InitTest(unittest.TestCase):
             self.assertIsNone(service_state(failure.replace(marker, b"")))
         with self.assertRaises(ValueError):
             service_state(good + b"Kernel panic")
+
+    def test_slot_rejects_mixed_inputs_before_boot(self):
+        blob = sd_bootconfig(b"first stage", UID)
+        verify_slot(b"kernel", b"first stage", UID, b"kernel", blob)
+        with self.assertRaisesRegex(ValueError, "slot kernel"):
+            verify_slot(b"kernel", b"first stage", UID, b"other", blob)
+        for payload, uid in ((b"other", UID), (b"first stage", UID[:-1] + "0")):
+            with self.assertRaisesRegex(ValueError, "slot initrd"):
+                verify_slot(b"kernel", payload, uid, b"kernel", blob)
+        with self.assertRaisesRegex(ValueError, "stock slot needs"):
+            early(Path("unused"), stock_slot=("boot", "recovery", "param"))
 
     def test_tablet_card_needs_a_product_and_its_own_mode(self):
         with self.assertRaisesRegex(ValueError, "requires"):

@@ -1,0 +1,19 @@
+{
+  "tadu": 2,
+  "id": "t-7c01b251-e79f-437c-9200-32001349a490",
+  "title": "Verify Android SD slot readback with the real first-stage ramdisk and relocated board DTB at ARM Image entry",
+  "state": "done",
+  "category": "general",
+  "type": "task",
+  "priority": "high",
+  "created": "2026-12-20",
+  "started": "2026-12-20",
+  "assignees": [
+    "agent:codex"
+  ],
+  "closed": "2026-12-20",
+  "result": "Verify Android SD slot readback with the real first-stage ramdisk and relocated board DTB at ARM Image entry",
+  "evidence": [
+    "Board BTF build read back 11010048 and 11190272 byte slots with stock offsets. Both reached Android second stage and keystore2 failure in QEMU. One earlier scheduler clock failure. 31 early tests passed. Physical handoff unverified."
+  ]
+}

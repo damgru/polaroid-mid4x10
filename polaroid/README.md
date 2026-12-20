@@ -436,6 +436,40 @@ log alone does not establish why. A separate warning reports a timeout
 opening /dev/hw_random. Even a clean exit covers only the early observation
 window. It cannot certify boot completion or physical key storage.
 
+To test the legacy slot together with second-stage init, add three
+private inputs from the same tablet. Keep the originals and all
+temporary files outside the checkout.
+
+```sh
+python3 -B polaroid/qemu_early.py "$ANDROID_BUILD" --full-stock "$STOCK_DTB" \
+    --product "$PRODUCT" --tablet-system "$TABLET_RAW" --qemu-dual \
+    --stock-slot "$BOOT" "$RECOVERY" "$PARM"
+```
+
+This option verifies both factory containers and the 4096-byte PARM
+record. The temporary GPT uses the factory boot and system offsets
+(44 and 300 MiB), eight parameter copies and a blank loader area.
+The host reads the new slot back, checks its RSCE tree and compares
+the extracted kernel and ramdisk against the build and current GPT
+boot UUID. Only then does QEMU load the extracted bytes at modeled
+addresses. The tree gets the usual virtual hardware and initrd fixups.
+The default test still leaves the boot slot blank.
+
+With the size-optimized BTF board build and the tablet system with
+memfd_class=0, the slot occupied 11,010,048 of 12,582,912 bytes.
+Adding the two test RNG modules increased it to 11,190,272 bytes.
+The latter reached Android second stage, mounted data and reported
+servicemanager and logd before repeated keystore2 aborts (exit 1).
+A run without those modules failed the scheduler clock check while
+another guest was running. A separate repeat without RNG modules
+passed the clock check and matched the full 1,589,248-byte ramdisk
+at 0x65bf0000. It reached the same services and keystore2 failure,
+with an additional timeout opening /dev/hw_random. The cause of the
+intermittent clock failure is unknown.
+
+This does not execute the BootROM or U-Boot, prove
+acceptance of the image, or authorize writing a physical card.
+
 With `--tablet-system`, append `--qemu-dual` to test two emulated
 Cortex-A7 cores. Only the temporary virt tree replaces the Rockchip CPU
 IDs (0xf00 through 0xf03) with IDs 0 and 1, drops the board PMU and

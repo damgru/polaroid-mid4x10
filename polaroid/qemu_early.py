@@ -1,6 +1,7 @@
 #!/usr/bin/env python3
 """Exercise ARM early initrd reservation and XBC parsing and optional GIC setup in QEMU."""
 import argparse
+import json
 from functools import partial
 from pathlib import Path
 import re
@@ -16,7 +17,7 @@ from check_stock import BOOT, check_board, read_local, require
 from qemu_external import ENTRY, modeled_layout
 from qemu_handoff import IMAGE, request, run
 from ram.build import archive
-from sd_boot import board_tree, sd_bootconfig
+from sd_boot import board_tree, pack_card, sd_bootconfig
 
 UID = "01234567-89ab-cdef-0123-456789abcdef"
 # Negative control only: model a stale initrd argument surviving firmware fixups.
@@ -131,7 +132,7 @@ def virt_sched_clock(path):
 
 
 def check_sched_clock(start, end):
-    require(0 < start < end, "scheduler clock did not advance")
+    require(0 < start < end, f"scheduler clock did not advance: {start} -> {end} ns")
 
 
 def virt_psci_tree(path):
@@ -670,14 +671,20 @@ def observe(sock, syms, base, blob, stale, mib=None, remap=None, timer=False, pi
                 print("External initramfs: /init entered ARM user mode, getpid()=1")
 
 
+def verify_slot(kernel, payload, uid, packed_kernel, packed_blob):
+    require(packed_kernel == kernel, "slot kernel differs from checked build")
+    require(packed_blob == sd_bootconfig(payload, uid), "slot initrd differs from first stage and GPT boot UUID")
+
+
 def early(build, *, memory=False, full_stock=None, irq=False, timer=False, pid1=False, product=None,
           synthetic_sd=False, tablet_system=None, qemu_vkms=None, vkms_seconds=None, qemu_dual=False,
-          qemu_rng=None):
+          qemu_rng=None, stock_slot=None):
     if vkms_seconds is not None:
         require(qemu_vkms is not None and 5 <= vkms_seconds <= 600 and vkms_seconds % 5 == 0,
                 "VKMS timing needs --qemu-vkms and a multiple of 5 seconds from 5 to 600")
     require(qemu_vkms is None or tablet_system is not None, "VKMS needs --tablet-system")
     tablet = tablet_system is not None
+    require(stock_slot is None or tablet, "stock slot needs --tablet-system")
     if qemu_rng is not None:
         require(tablet, "virtual RNG needs --tablet-system")
         config = set((build / ".config").read_text().splitlines())
@@ -734,7 +741,19 @@ def early(build, *, memory=False, full_stock=None, irq=False, timer=False, pid1=
             with tablet_system.open("rb") as source:
                 source.seek(1024 + 56)
                 require(source.read(2) == b"\x53\xef", "expected raw ext4")
-            card, uid = make_card(Path(tmp), tablet_system, data_size=1536 * MIB, metadata=True)
+            if stock_slot is None:
+                card, uid = make_card(Path(tmp), tablet_system, data_size=1536 * MIB, metadata=True)
+            else:
+                boot, recovery, record = stock_slot
+                options = argparse.Namespace(build=build, product=product, boot=boot, recovery=recovery,
+                                             stock_layout=record, stock_dtb=full_stock, full_ram=True,
+                                             bootconfig=True, metadata=True, data_mib=1536)
+                card, packed_kernel, packed_blob, _ = pack_card(options, Path(tmp), tablet_system, modules)
+                table = json.loads(subprocess.check_output(["sfdisk", "--json", card]))["partitiontable"]
+                uid = str(UUID(table["partitions"][0]["uuid"]))
+                packed_kernel = read_local(packed_kernel, BOOT)
+                verify_slot(kernel, payload, uid, packed_kernel, packed_blob)
+                kernel = packed_kernel
         elif synthetic_sd:
             from ram.sd_card import make_card
             empty = Path(tmp) / "empty.ext4"
@@ -743,10 +762,15 @@ def early(build, *, memory=False, full_stock=None, irq=False, timer=False, pid1=
             subprocess.run(["mkfs.ext4", "-q", "-b", "4096", "-L", "system", "-E", "root_owner=0:0", empty],
                            check=True)
             card, uid = make_card(Path(tmp), empty, metadata=True)
-        blob = sd_bootconfig(payload, uid)
         path = Path(tmp) / "sd.dtb"
-        _, args = board_tree(build / "rk3126-midb147pce51-sd.dtb", path, uid,
-                             full_stock=full_stock)
+        if stock_slot is None:
+            blob = sd_bootconfig(payload, uid)
+            _, args = board_tree(build / "rk3126-midb147pce51-sd.dtb", path, uid,
+                                 full_stock=full_stock)
+        else:
+            blob = packed_blob
+            # pack_card verified this exact tree against the embedded RSCE before VM fixups.
+            args = subprocess.check_output(["fdtget", "-ts", path, "/chosen", "bootargs"], text=True).strip()
         args = " ".join(x for x in args.split() if not x.startswith("androidboot."))
         if qemu_vkms is not None or qemu_rng is not None:
             args += " printk.devkmsg=on"
@@ -802,6 +826,8 @@ if __name__ == "__main__":
     parser.add_argument("--irq", action="store_true",
                         help="compare unmapped and virt GIC on in-place layout through time_init entry")
     parser.add_argument("--timer", action="store_true", help="follow first physical timer tick on virt GIC")
+    parser.add_argument("--stock-slot", type=Path, nargs=3, metavar=("BOOT", "RECOVERY", "PARM"),
+                        help="read back a private stock-layout SD boot slot before --tablet-system")
     disk = parser.add_mutually_exclusive_group()
     disk.add_argument("--tablet-system", type=Path,
                       help="copy raw tablet /system into a fresh GPT and observe early Android services")
@@ -821,7 +847,7 @@ if __name__ == "__main__":
         early(args.build, memory=args.memory, full_stock=args.full_stock, irq=args.irq, timer=args.timer,
               pid1=args.pid1, product=args.product, synthetic_sd=args.synthetic_sd, tablet_system=args.tablet_system,
               qemu_vkms=args.qemu_vkms, vkms_seconds=args.vkms_seconds, qemu_dual=args.qemu_dual,
-              qemu_rng=args.qemu_rng)
+              qemu_rng=args.qemu_rng, stock_slot=args.stock_slot)
     except TabletBlocked as error:
         raise SystemExit(str(error)) from None
     stage = "time_init" if args.irq else "IRQ initialization"
