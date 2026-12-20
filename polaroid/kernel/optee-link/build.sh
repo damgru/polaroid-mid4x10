@@ -36,5 +36,8 @@ cp "$arm/plat-rockchip"/{main.c,core_pos_a32.S} "$here"/{conf.mk,platform_config
 if [[ $target == tee-pager_v2.bin ]]; then
     cp "$here/virt.h" "$arm/plat-mid4x10/platform_config.h"
 fi
+if [[ $platform == mid4x10-virtsplit ]]; then
+    cp "$here/virt_console.c" "$arm/plat-mid4x10/"
+fi
 export CROSS_COMPILE="${CROSS_COMPILE:-arm-linux-gnueabihf-}"
 make -j"${JOBS:-2}" -C "$work/src" O="$work/out" PLATFORM="$platform" "${options[@]}" "$work/out/core/$target"

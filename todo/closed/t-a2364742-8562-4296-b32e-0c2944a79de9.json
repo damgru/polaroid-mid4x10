@@ -1,0 +1,19 @@
+{
+  "tadu": 2,
+  "id": "t-a2364742-8562-4296-b32e-0c2944a79de9",
+  "title": "Boot full Android 17 product through one GiB Rockchip virtual monitor with independent secure console",
+  "state": "done",
+  "category": "general",
+  "type": "task",
+  "priority": "high",
+  "created": "2026-12-20",
+  "started": "2026-12-20",
+  "assignees": [
+    "agent:codex"
+  ],
+  "closed": "2026-12-20",
+  "result": "Boot full Android 17 product through one GiB Rockchip virtual monitor with independent secure console",
+  "evidence": [
+    "Full split QEMU guest passed exact Linux bank and OP-TEE handoff checks, HAL PID/VINTF, vdc earlyBootEnded, APEX activation, Zygote and SurfaceFlinger starts. Separate secure log confirmed all three TA events. 96 tests passed, eight optional skipped."
+  ]
+}

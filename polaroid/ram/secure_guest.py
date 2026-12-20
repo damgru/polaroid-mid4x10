@@ -1,4 +1,4 @@
-"""Boot a Cortex-A7 virt machine with TF-A and OP-TEE on a private snapshot."""
+"""Boot a Cortex-A7 virt machine with TF-A or the virtual Rockchip monitor and OP-TEE on a private snapshot."""
 import re
 import subprocess
 import time
@@ -40,37 +40,23 @@ DESKTOP = (WAKE + b"; ready=$?; echo MID4X10-wake-result=$ready; echo MID4X10-wi
 
 
 def boot(tmp, bios, kernel, ram, bootargs, *, card=None, timeout=45, rng=False, stop=None,
-         framework=False, dual=False, desktop=False, touch=None):
-    tree = tmp / "virt.dtb"
+         framework=False, dual=False, desktop=False, touch=None, split_monitor=False):
     secure = tmp / "secure.log"
-    machine = "virt,secure=on,highmem=off"
-    cmd = ["qemu-system-arm", "-cpu", "cortex-a7", "-m", "1024", "-smp", "2" if dual else "1",
-           "-nodefaults", "-nic", "none", "-nographic", "-no-reboot", "-serial", "stdio",
-           "-serial", "file:" + str(secure)]
-    if card is not None:
-        cmd.extend(["-drive", f"if=none,id=sys,format=raw,snapshot=on,file={card}",
-                    "-device", "sdhci-pci", "-device", "sd-card,drive=sys"])
-    if rng:
-        cmd.extend(["-device", "virtio-rng-device"])
-    if touch:
-        cmd.extend(["-global", "virtio-mmio.force-legacy=false",
-                    "-device", "virtio-keyboard-device,id=touchgate"])
-    subprocess.run([*cmd, "-M", f"{machine},dumpdtb={tree}"], check=True, timeout=10)
-    # fdtput also removes the padding so TF-A can expand this DT in place.
-    subprocess.run(["fdtput", "-ts", tree, "/chosen", "bootargs",
-                    bootargs], check=True)
-    for key, offset in (("start", 0), ("end", ram.stat().st_size)):
-        subprocess.run(["fdtput", "-tu", tree, "/chosen", "linux,initrd-" + key,
-                        str(0x48000000 + offset)], check=True)
+    if split_monitor:
+        from . import rockchip_boot
+        if dual or not rng:
+            raise ValueError("split monitor requires a single CPU and virtual RNG")
+        cmd, _ = rockchip_boot.command(bios, tmp, kernel, ram, bootargs, card,
+                                         product_boot=True, touch=bool(touch))
+    else:
+        cmd = tfa_command(tmp, bios, kernel, ram, bootargs, card, rng, dual, touch)
     # The secure firmware can park the CPU on reboot. End observation at
     # the kernel restart marker without relying on QEMU reset behavior.
     console = tmp / "normal.log"
     if touch:
         cmd.extend(["-qmp", f"unix:{touch.path},server=on,wait=off"])
     with console.open("wb") as stream, subprocess.Popen(
-            [*cmd, "-M", machine, "-bios", bios, "-dtb", tree,
-             "-device", f"loader,file={kernel},addr=0x44000000,force-raw=on",
-             "-device", f"loader,file={ram},addr=0x48000000,force-raw=on"],
+            cmd,
             stdin=subprocess.PIPE if framework else subprocess.DEVNULL, stdout=stream) as vm:
         try:
             deadline = time.monotonic() + timeout
@@ -115,4 +101,33 @@ def boot(tmp, bios, kernel, ram, bootargs, *, card=None, timeout=45, rng=False, 
             if vm.poll() is None:
                 vm.kill()
         log = console.read_bytes()
+    if split_monitor:
+        rockchip_boot.verify_handoff(log, split=True)
     return log, secure.read_bytes()
+
+
+def tfa_command(tmp, bios, kernel, ram, bootargs, card, rng, dual, touch):
+    tree = tmp / "virt.dtb"
+    secure = tmp / "secure.log"
+    machine = "virt,secure=on,highmem=off"
+    cmd = ["qemu-system-arm", "-cpu", "cortex-a7", "-m", "1024", "-smp", "2" if dual else "1",
+           "-nodefaults", "-nic", "none", "-nographic", "-no-reboot", "-serial", "stdio",
+           "-serial", "file:" + str(secure)]
+    if card is not None:
+        cmd.extend(["-drive", f"if=none,id=sys,format=raw,snapshot=on,file={card}",
+                    "-device", "sdhci-pci", "-device", "sd-card,drive=sys"])
+    if rng:
+        cmd.extend(["-device", "virtio-rng-device"])
+    if touch:
+        cmd.extend(["-global", "virtio-mmio.force-legacy=false",
+                    "-device", "virtio-keyboard-device,id=touchgate"])
+    subprocess.run([*cmd, "-M", f"{machine},dumpdtb={tree}"], check=True, timeout=10)
+    # fdtput also removes the padding so TF-A can expand this DT in place.
+    subprocess.run(["fdtput", "-ts", tree, "/chosen", "bootargs",
+                    bootargs], check=True)
+    for key, offset in (("start", 0), ("end", ram.stat().st_size)):
+        subprocess.run(["fdtput", "-tu", tree, "/chosen", "linux,initrd-" + key,
+                        str(0x48000000 + offset)], check=True)
+    return [*cmd, "-M", machine, "-bios", bios, "-dtb", tree,
+            "-device", f"loader,file={kernel},addr=0x44000000,force-raw=on",
+            "-device", f"loader,file={ram},addr=0x48000000,force-raw=on"]

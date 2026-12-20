@@ -1772,3 +1772,26 @@ The UID 2000 client exited with status 0 and the original keystore2
 process survived until init stopped it. This exercises the SOFTWARE
 diagnostic with a fresh database. It does not activate the full APEX
 stack, verify persistent keys or establish an RK3126 secure boot path.
+
+#### Full Android product through the virtual Rockchip monitor
+
+Rebuild with `--virt-split` in a fresh directory. This variant now routes
+OP-TEE diagnostics to the QEMU secure PL011 at 0x09040000. The original
+Rockchip GIC code remains in the build. The board ELF and contiguous
+virtual variant do not enable this console. Neither uses the tablet UART.
+
+Use the same boot-state application, registry-enabled HAL and product
+as above. The full-image runner takes the split build directory instead
+of a TF-A BIOS when `--split-monitor` is set. Use one Cortex-A7.
+
+```sh
+python3 -B polaroid/tee_image.py "$AOSP" "$PRODUCT" "$TEE_VIRT_KERNEL" "$SPLIT_WORK" "$NEW_HAL/libhal_check.so" --split-monitor --timeout 320
+```
+
+With a fresh SD snapshot the nonsecure stub verified the OP-TEE API,
+Linux reported both banks and the secure console recorded SharedSecret,
+earlyBootEnded and MODULE_HASH once each. The HAL, keystore2, Zygote
+and SurfaceFlinger started once. The vdc process exited with status 0
+and APEXd activated. This run ended at the SurfaceFlinger process launch,
+before any display check. The guest still used a diagnostic HAL and a
+virtual interrupt controller. There is no physical firmware entry test.

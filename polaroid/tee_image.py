@@ -255,7 +255,8 @@ def frames(log):
 
 def run(tmp, aosp, product, client, kernel, bios, timeout=120, graphics=None, framework=False, dual=False,
         boot_hmac=False, vm_runtime=False, odsign=False, ams_ready=False, first_user=False, boot_completed=False,
-        vm_launcher=False, preopt=False, desktop=False, vm_audio=None, vm_compact_heap=False, vm_touch=None):
+        vm_launcher=False, preopt=False, desktop=False, vm_audio=None, vm_compact_heap=False, vm_touch=None,
+        split_monitor=False):
     disk = stage(tmp, aosp, product, client, graphics, vm_runtime=vm_runtime, odsign=odsign,
                  vm_launcher=vm_launcher, preopt=preopt, vm_audio=vm_audio, vm_compact_heap=vm_compact_heap,
                  vm_touch=vm_touch)
@@ -299,7 +300,7 @@ def run(tmp, aosp, product, client, kernel, bios, timeout=120, graphics=None, fr
     def boot(touch=None):
         return secure_guest.boot(tmp, bios, kernel, ram, args, card=card, timeout=timeout, rng=True,
                                  stop=observed, framework=logcat or desktop, dual=dual, desktop=desktop,
-                                 touch=touch)
+                                 touch=touch, split_monitor=split_monitor)
 
     if vm_touch:
         from tee_touch import Touch
@@ -524,6 +525,8 @@ def main():
     parser.add_argument("--first-user", action="store_true", help="extend --ams-ready through LockSettings setup")
     parser.add_argument("--ams-ready", action="store_true", help="extend --framework to ActivityManager readiness")
     parser.add_argument("--framework", action="store_true", help="observe system_server via VM serial logcat")
+    parser.add_argument("--split-monitor", action="store_true",
+                        help="use a --virt-split build directory in place of the TF-A BIOS")
     parser.add_argument("--dual", action="store_true", help="use two CPUs with matching --dual firmware")
     parser.add_argument("--boot-hmac", action="store_true", help="verify boot-level and odsign HMAC on fresh data")
     parser.add_argument("--odsign", action="store_true", help="verify fresh odsign certificate and success properties")
@@ -533,6 +536,8 @@ def main():
     parser.add_argument("--vm-touch", nargs=2, type=Path, metavar=("MODULES", "FIRMWARE"),
                         help="send a one-shot QEMU Silead gesture after the desktop check")
     args = parser.parse_args()
+    if args.split_monitor and (args.dual or not args.bios.is_dir()):
+        parser.error("--split-monitor requires a single CPU and a virtual monitor build directory")
     if args.vm_touch:
         args.desktop = True
     if args.vm_compact_heap and not args.vm_runtime:
@@ -568,7 +573,7 @@ def main():
                              boot_hmac=args.boot_hmac, vm_runtime=args.vm_runtime, odsign=args.odsign,
                              ams_ready=args.ams_ready, first_user=args.first_user, boot_completed=args.boot_completed,
                              vm_launcher=args.vm_launcher, preopt=args.preopt, desktop=args.desktop, vm_audio=args.vm_audio,
-                             vm_compact_heap=args.vm_compact_heap, vm_touch=args.vm_touch)
+                             vm_compact_heap=args.vm_compact_heap, vm_touch=args.vm_touch, split_monitor=args.split_monitor)
         verify(normal, secure)
         if args.odsign:
             verify_odsign(normal, secure)

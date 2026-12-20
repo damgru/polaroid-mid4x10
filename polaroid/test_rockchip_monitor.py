@@ -27,6 +27,25 @@ reboot: Restarting system
 
 
 class MonitorTest(unittest.TestCase):
+    def test_split_rejects_dual_cpu_before_launch(self):
+        from ram.secure_guest import boot
+        with self.assertRaisesRegex(ValueError, "single CPU"):
+            boot(Path("."), None, None, None, "", dual=True, rng=True, split_monitor=True)
+
+    @unittest.skipUnless(os.getenv("TEE_SPLIT_LOGS"), "requires private full product logs")
+    def test_full_product(self):
+        from ram.rockchip_boot import verify_handoff
+        from tee_image import verify as verify_product
+        logs = Path(os.environ["TEE_SPLIT_LOGS"])
+        normal = (logs / "normal.log").read_bytes()
+        secure = (logs / "secure.log").read_bytes()
+        verify_handoff(normal, split=True)
+        verify_product(normal, secure)
+        with self.assertRaises(ValueError):
+            verify_handoff(normal.replace(b"483fffff", b"48400fff"), split=True)
+        with self.assertRaises(ValueError):
+            verify_product(normal, secure.replace(b"KeyMint accepted MODULE_HASH", b"missing"))
+
     def test_build_id_optional(self):
         verify(LOG)
         verify(LOG.replace(b"4.9", b"4.9 (12345678)"))
