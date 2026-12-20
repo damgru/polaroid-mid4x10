@@ -140,7 +140,53 @@ def check_sequence(logcat, capture):
             "indexed audio: unique=%d missing=%d repeats=%d ring4096=%d jumps=%d spacing=%d" % stats)
 
 
-def check_stereo(console, logcat, *, reject_drops=False, sustained=False, indexed=False, reject_xruns=False):
+def check_positions(trace, first, before, after):
+    """Measure gaps in zero-based PCM_IN frames, independently of the stop clock."""
+    def rows(kind, pattern):
+        prefix = b"snd-aloop: VM " + kind + b" "
+        found = re.findall(prefix + pattern + rb"\r?$", trace, re.MULTILINE)
+        require(len(found) == trace.count(prefix), "malformed ALSA position record")
+        return [tuple(map(int, row)) for row in found]
+
+    runs = rows(b"RUN", rb"id=(\d+) first=(\d+) end=(\d+)")
+    events = rows(b"XRUN", rb"valid=(\d+) silent=(\d+) frames id=(\d+) first=(\d+) mono=(\d+)")
+    summary = rows(b"END", rb"frames=(\d+) runs=(\d+) xruns=(\d+) uncertain=(\d+)")
+    require(len(summary) == 1, "need exactly one ALSA capture report")
+    total, nruns, nxruns, uncertain = summary[0]
+    require(not uncertain and 0 < nruns <= 64 and nruns == len(runs) and nxruns == len(events),
+            "incomplete ALSA trace, suppressed warnings or ambiguous drain")
+    require(trace.rfind(b"snd-aloop: VM ") == trace.rfind(b"snd-aloop: VM END "),
+            "ALSA events after capture report")
+    end = first + 44100
+    require(0 <= first < end <= total and 0 < before <= after, "invalid signal or stop bounds")
+
+    previous = -1
+    covered = 0
+    for index, (number, start, stop) in enumerate(runs, 1):
+        require(index == number and previous < start < stop <= total, "invalid ALSA data runs")
+        covered += max(0, min(stop, end) - max(start, first))
+        previous = stop
+
+    report = [f"PCM_IN signal [{first}, {end}), missing={44100 - covered}, XRUNs={nxruns}"]
+    previous_end = previous_time = 0
+    for index, (valid, silent, number, start, mono) in enumerate(events, 1):
+        stop = start + silent
+        require(index == number and previous_end <= start < stop <= total and mono > previous_time,
+                "invalid ALSA underrun order")
+        require(not any(a < stop and start < b for _, a, b in runs), "XRUN overlaps copied data")
+        require(not valid or any(a <= start - valid and b == start for _, a, b in runs),
+                "missing data immediately before XRUN")
+        phase = "before" if stop <= first else "after" if start >= end else "inside"
+        observed = "before" if mono < before else "after" if mono > after else "during"
+        report.append(f"XRUN {index} [{start}, {stop}), offset={start - first:+d} frames, "
+                      f"{phase} signal, observed {observed} requestStop")
+        previous_end, previous_time = stop, mono
+    require(covered == 44100, "\n".join(report))
+    return "\n".join(report)
+
+
+def check_stereo(console, logcat, *, reject_drops=False, sustained=False, indexed=False,
+                 reject_xruns=False, positions=False):
     """Match independent AudioTrack and ALSA probes on the same loopback boot."""
     hal = _check_streams(console, logcat, loopback=True)
     pids = set()
@@ -163,13 +209,14 @@ def check_stereo(console, logcat, *, reject_drops=False, sustained=False, indexe
     gate = service(b"wait", b"shell")
     capture = service(b"test", b"1003")
     player = service(b"play", b"shell")
-    if reject_xruns:
+    if reject_xruns or positions:
         indexed = True
         begin = min(starts_at[b"test"], starts_at[b"play"])
         require(max(starts_at[b"test"], starts_at[b"play"]) < exits[b"play"] < exits[b"test"],
                 "missing overlapping player and receiver lifetimes")
-        require(b"snd-aloop: VM XRUN" not in console[begin:exits[b"test"]],
-                "virtual ALSA reported an XRUN during the probe")
+        trace = console[begin:exits[b"test"]]
+        if reject_xruns:
+            require(b"snd-aloop: VM XRUN" not in trace, "virtual ALSA reported an XRUN during the probe")
     offset = 0
 
     def event(prefix, message):
@@ -217,6 +264,13 @@ def check_stereo(console, logcat, *, reject_drops=False, sustained=False, indexe
                 rb"(?:skipping transfer|incomplete data sent, dropping|Error writing into ALSA"
                 rb"|Error while reading from the pipe|Error writing into the pipe)")
         require(not re.search(loss, interval), "audio HAL reported skipped or dropped frames")
+    if positions:
+        packets = logcat[start:summary.start()]
+        first = re.findall(capture + rb"packet id=0 frame=(\d+)\r?$", packets, re.MULTILINE)
+        stops = re.findall(player + rb"stop before=(\d+) after=(\d+)\r?$",
+                           logcat[written:summary.start()], re.MULTILINE)
+        require(len(first) == len(stops) == 1, "need one indexed start and one timed player stop")
+        return check_positions(trace, int(first[0]) - 1, *map(int, stops[0]))
 
 
 def check_clip_request(console, logcat):
@@ -250,15 +304,20 @@ if __name__ == "__main__":
                         help="require 100 sequential blocks, sustained tones and no reported drops")
     stereo.add_argument("--reject-xruns", action="store_true",
                         help="also require indexed playback and reject logged VM loopback underruns")
+    stereo.add_argument("--positions", action="store_true",
+                        help="require indexed audio and full PCM_IN coverage, report XRUN offsets")
     stereo.add_argument("console", type=Path)
     stereo.add_argument("logs", nargs="+", type=Path, help="logcat files from one guest, oldest first")
     args = parser.parse_args()
     if args.action == "clip":
         boot_clip(args.output)
     elif args.action == "stereo":
-        check_stereo(read_local(args.console, 64 << 20), b"\n".join(read_local(p, 8 << 20) for p in args.logs),
-                     reject_drops=args.reject_drops, sustained=args.sustained, indexed=args.indexed,
-                     reject_xruns=args.reject_xruns)
+        console = read_local(args.console, 64 << 20)
+        logcat = b"\n".join(read_local(p, 8 << 20) for p in args.logs)
+        report = check_stereo(console, logcat, reject_drops=args.reject_drops, sustained=args.sustained,
+                              indexed=args.indexed, reject_xruns=args.reject_xruns, positions=args.positions)
+        if report:
+            print(report)
         print("Stereo signal verified on the virtual ALSA card. Physical playback untested.")
     else:
         console = read_local(args.console, 64 << 20)

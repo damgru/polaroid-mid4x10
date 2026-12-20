@@ -1,0 +1,52 @@
+--- a/sound/drivers/aloop.c
++++ b/sound/drivers/aloop.c
+@@ -150,0 +151,3 @@
++	/* Capture-relative, zero-based frames. Never reset on playback recovery. */
++	unsigned int vm_captured, vm_runs, vm_xruns, vm_uncertain;
++	unsigned int vm_first, vm_end;
+@@ -471,0 +475,7 @@
++static void vm_emit_run(struct loopback_pcm *capt)
++{
++	if (capt->vm_runs && capt->vm_runs <= 64)
++		pr_info("snd-aloop: VM RUN id=%u first=%u end=%u\n",
++			capt->vm_runs, capt->vm_first, capt->vm_end);
++}
++
+@@ -496,0 +507,5 @@
++			if (substream->stream == SNDRV_PCM_STREAM_CAPTURE) {
++				vm_emit_run(dpcm);
++				pr_info("snd-aloop: VM END frames=%u runs=%u xruns=%u uncertain=%u\n",
++					dpcm->vm_captured, dpcm->vm_runs, dpcm->vm_xruns, dpcm->vm_uncertain);
++			}
+@@ -567,0 +583,2 @@
++	dpcm->vm_captured = dpcm->vm_runs = dpcm->vm_xruns = 0;
++	dpcm->vm_uncertain = dpcm->vm_first = dpcm->vm_end = 0;
+@@ -668,3 +685,7 @@
+-			if (!play->vm_underrun)
+-				pr_warn_ratelimited("snd-aloop: VM XRUN valid=%u silent=%u frames\n",
+-						    bytes / play->pcm_salign, clear_bytes / play->pcm_salign);
++			if (!play->vm_underrun) {
++				capt->vm_xruns++;
++				pr_warn_ratelimited("snd-aloop: VM XRUN valid=%u silent=%u frames id=%u first=%u mono=%llu\n",
++						    bytes / play->pcm_salign, clear_bytes / play->pcm_salign,
++						    capt->vm_xruns, capt->vm_captured + bytes / play->pcm_salign,
++						    ktime_get_ns());
++			}
+@@ -691,0 +713,14 @@
++	/* Record only the frames actually copied from playback. A gap
++	 * includes injected silence and capture-only jiffies between runs.
++	 */
++	if (clear_bytes && !play->vm_underrun)
++		capt->vm_uncertain++;
++	if (bytes) {
++		if (!capt->vm_runs || capt->vm_end != capt->vm_captured) {
++			vm_emit_run(capt);
++			capt->vm_runs++;
++			capt->vm_first = capt->vm_captured;
++		}
++		capt->vm_end = capt->vm_captured + bytes / capt->pcm_salign;
++	}
++
+@@ -746,0 +782,2 @@
++	} else {
++		dpcm->vm_captured += delta / dpcm->pcm_salign;

@@ -696,6 +696,41 @@ by 3394 frames, none at 4096. The console reported ten XRUNs. A partial
 Check the PCM proxy's retry offset before attributing these repeats to
 the loopback ring. All observations here use virtual ALSA devices.
 
+### Optional ALSA capture positions in QEMU
+
+For a separate full Android run, apply this second patch in the same
+private lab after the underrun patch and before building the module.
+Compile a new indexed player with monotonic timestamps around the stop
+request. Stage the resulting module, two probes and init service only in
+the disposable VM. Supply console and logcat files from one boot, oldest
+logcat first.
+
+```sh
+git -C "$lab" apply --unidiff-zero "$PWD/polaroid/kernel/mid4x10-vm-positions.patch"
+make -C "$VM_OUT" ARCH=arm LLVM=1 M="$lab/sound/drivers" modules
+python3 -B polaroid/android/build_audio_loopback.py --positions "$AOSP" "$PROD" "$lab/probes"
+python3 -B polaroid/check_audio_boot.py stereo --positions "$CONSOLE" "$LOGCAT"
+python3 -B polaroid/check_audio_boot.py stereo --positions --reject-xruns "$CONSOLE" "$LOGCAT"
+```
+
+The position check implies `--indexed`. Packet positions start at one.
+The kernel reports half-open intervals starting at zero on the capture
+timeline. Its counter advances during capture-only silence, including
+the time before playback and between restarts. A RUN is data copied
+from playback, which may itself include zeros. Missing coverage of even
+one of the 44,100 signal frames fails. The check requires the final END
+report even when the kernel logged no underruns. It rejects suppressed
+events, more than 64 runs and ambiguous drain tails. A rate-limited log
+can therefore yield an inconclusive trace.
+
+Each XRUN offset is relative to the first indexed frame. Its silent
+length covers only the first affected transfer. Subsequent capture-only
+silence appears in gaps between runs. The separate monotonic timestamps
+locate kernel detection relative to the stop call, which can differ from
+the time of data loss. Use `--reject-xruns` as well for a clean run across
+the entire probe. Older probes and modules still support their original
+checks without `--positions`.
+
 ## Internal RK3126 audio
 
 The `--audio` profile extends `--video` with ALSA, simple-card, Rockchip I²S

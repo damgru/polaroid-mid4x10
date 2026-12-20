@@ -94,6 +94,47 @@ class AudioBootTest(unittest.TestCase):
         with self.assertRaises(ValueError):
             check_stereo(console.replace(b"status 0", b"status 1"), log)
 
+    def check_position_reports(self, console, indexed):
+        player = b"12-19 10:02:18 shell 446 446 I MID4X10Audio: stop before=300 after=350\n"
+        marker = b"12-19 10:02:24"
+        timed = indexed.replace(marker, player + marker, 1)
+        exit_test = b"init: Service 'mid4x10-audio-test'"
+        run = b"snd-aloop: VM RUN id=1 first=60000 end=104100\r\n"
+        end = b"snd-aloop: VM END frames=550000 runs=1 xruns=0 uncertain=0\r\n"
+
+        def verify(trace, log=timed, **options):
+            guest = console.replace(exit_test, trace + exit_test)
+            return check_stereo(guest, log, positions=True, **options)
+
+        self.assertIn("missing=0, XRUNs=0", verify(run + end, reject_xruns=True))
+        for bad in (b"", run, end, end + run, run + end + end, run + run + end,
+                    run + end.replace(b"uncertain=0", b"uncertain=1"),
+                    run + end.replace(b"xruns=0", b"xruns=1"),
+                    run + end.replace(b"runs=1", b"runs=65")):
+            with self.assertRaises(ValueError):
+                verify(bad, reject_xruns=True)
+        for bad in (indexed, timed.replace(b"446 446 I MID4X10Audio: stop", b"446 447 I MID4X10Audio: stop"),
+                    timed.replace(b"before=300", b"before=400"), timed.replace(player, player + player)):
+            with self.assertRaises(ValueError):
+                verify(run + end, bad)
+        # One missing frame at either end must fail even without a logged XRUN.
+        for bad in (run.replace(b"60000", b"60001"), run.replace(b"104100", b"104099")):
+            with self.assertRaisesRegex(ValueError, "missing=1"):
+                verify(bad + end)
+        pre = b"snd-aloop: VM XRUN valid=0 silent=10 frames id=1 first=59990 mono=100\n"
+        post = b"snd-aloop: VM XRUN valid=20 silent=5 frames id=2 first=104100 mono=360\n"
+        trace = pre + post + run + end.replace(b"xruns=0", b"xruns=2")
+        report = verify(trace)
+        self.assertIn("offset=-10 frames, before signal, observed before requestStop", report)
+        self.assertIn("offset=+44100 frames, after signal, observed after requestStop", report)
+        with self.assertRaisesRegex(ValueError, "XRUN"):
+            verify(trace, reject_xruns=True)
+        for bad in (trace.replace(pre, b""), trace.replace(b"mono=360", b"mono=100"),
+                    trace.replace(b"id=2", b"id=3"), trace.replace(b"silent=10", b"silent=11"),
+                    trace.replace(b"valid=20", b"valid=50000")):
+            with self.assertRaises(ValueError):
+                verify(bad)
+
     def test_sustained(self):
         console = CONSOLE
         for pid, role in ((444, "wait"), (445, "test"), (446, "play")):
@@ -116,6 +157,7 @@ class AudioBootTest(unittest.TestCase):
         marker = receiver + b"capture matched="
         indexed = log.replace(marker, b"".join(packets) + stats + marker)
         check_stereo(console, indexed, indexed=True)
+        self.check_position_reports(console, indexed)
         underrun = b"[  562.2] snd-aloop: VM XRUN valid=568 silent=314 frames\r\n"
         check_stereo(underrun + console + underrun, indexed, reject_xruns=True)
         for exit_pid in (b"446", b"445"):
