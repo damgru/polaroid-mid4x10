@@ -935,7 +935,13 @@ the service-only check. The same run reached sys.boot_completed=1
 and finished SystemUI StartServices in 431.483 s. After user unlock
 the system requested QuickstepLauncher, then stopped the activity.
 The window dump showed mSleeping=true and mCurrentFocus=null.
-Full launcher verification remains pending.
+Run `check_launch.py "$CONSOLE" "$OLDER_LOGCAT" "$LOGCAT" --search-widget`
+for this fresh user 0 regression. It checks system_server binding of the
+QuickSearchBox provider and its subsequent attachment by the original
+Launcher3 main thread. Both old crashes failed this check. The new guest
+passed, then the window observation still showed no active home screen.
+The top-resumed callbacks were only 27 ms apart. They do not measure
+screen visibility. Full launcher verification remains pending.
 
 For Android 17 minigbm the original Mapper5 getReservedRegion collected
 the address and size but returned success without assigning the outputs.
@@ -1321,6 +1327,11 @@ with 73 repeat occurrences, 47 of them 4096 frames apart. The HAL
 logged two drops of 4096 frames, one with pcmWriteFailed=1. The tone
 detector alone reported a pass. These are measurements of the virtual
 loopback path and do not establish where each duplicate originated.
+
+A second disposable guest requested 16 periods of 1024 frames. It
+returned 98 distinct IDs and 18 repeats, with 16 separated by 16,384
+frames and two by 26,834. Both runs fail the same continuity check.
+Host scheduling varied and the larger buffer is not a product setting.
 
 For the second arm of that experiment, apply mid4x10-audio-sink.patch
 with the same --unidiff-zero procedure after mid4x10-audio-transfer.patch.

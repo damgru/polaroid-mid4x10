@@ -1,0 +1,19 @@
+{
+  "tadu": 2,
+  "id": "t-83b2c06b-2a74-419c-b7bd-069458c2b3f5",
+  "title": "Prevent Launcher3 OSEManager crash during home startup",
+  "state": "done",
+  "category": "general",
+  "type": "task",
+  "priority": "high",
+  "created": "2026-12-20",
+  "started": "2026-12-20",
+  "assignees": [
+    "agent:codex"
+  ],
+  "closed": "2026-12-20",
+  "result": "Prevent Launcher3 OSEManager crash during home startup",
+  "evidence": [
+    "Real ARM guest passed search-widget check after user unlock. System service bound QuickSearchBox and the Launcher3 main thread attached that provider. Two earlier boots failed on crashes. Top-resumed state lasted only 27 ms with screen asleep, so the desktop gate remains open."
+  ]
+}

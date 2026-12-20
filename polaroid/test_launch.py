@@ -47,6 +47,20 @@ WINDOW MANAGER WINDOWS (dumpsys window windows)
 
 
 class LaunchTests(unittest.TestCase):
+    def test_search_provider_is_bound_then_attached_by_launcher(self):
+        provider = b"ComponentInfo{com.android.quicksearchbox/com.android.quicksearchbox.SearchWidgetProvider}"
+        bind = (STAMP + b"1000 680 691 I AppWidgetServiceImpl: Bound widget 2 to provider "
+                b"ProviderId{uid:10059, app:10059, cmp:" + provider + b", profile:UserHandle{0}}\n")
+        attach = (STAMP + b"10044 703 703 I OseWidgetView: setAppWidget providerInfo="
+                  b"AppWidgetProviderInfo(UserHandle{0}/" + provider + b")\n")
+        check_launch(CONSOLE, LOG + bind + attach, b"680", None, search_widget=True)
+        for invalid in (bind, attach, attach + bind, bind + attach.replace(b" 703 ", b" 705 "),
+                        bind.replace(b" 680 ", b" 679 ") + attach, bind + attach.replace(b"{0}", b"{1}"),
+                        bind + attach.replace(b"SearchWidgetProvider", b"OtherProvider"),
+                        bind + attach + STAMP + b"1000 680 681 I am_crash: [703,0,com.android.launcher3,0]"):
+            with self.assertRaises(ValueError):
+                check_launch(CONSOLE, LOG + invalid, b"680", None, search_widget=True)
+
     def test_complete(self):
         check_launch(CONSOLE, LOG, b"680", WINDOWS)
 

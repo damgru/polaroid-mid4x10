@@ -102,7 +102,8 @@ def check_windows(raw, ui, launcher, token, task):
                     "unverified surface for " + package.decode())
 
 
-def check_launch(console, log, server, windows):
+def check_launch(console, log, server, windows, *, search_widget=False):
+    require((windows is None) == search_widget, "expected window dump or explicit search widget mode")
     system = check_processes(log, server)
     check_widgets(log, server)
 
@@ -115,8 +116,6 @@ def check_launch(console, log, server, windows):
                       rb"\(/system/etc/init/hw/init\.rc:\d+\)\r?$", console, re.M),
             "missing init sys.boot_completed trigger")
     unlocked = event(rb"am_user_state_changed: \[0,3\]")
-    post = event(rb"UserController: Posting BOOT_COMPLETED user #0", unlocked.end())
-    event(rb"UserController: Finished processing BOOT_COMPLETED for u0", post.end())
 
     def process(package):
         name = re.escape(package)
@@ -129,7 +128,24 @@ def check_launch(console, log, server, windows):
         main = STAMP + owner + rb" +" + pid + rb" +" + pid + rb" I "
         return pid, uid, main, bound.end()
 
-    ui, launcher = process(UI), process(HOME)
+    launcher = process(HOME)
+    if search_widget:
+        # Fresh user 0 and AOSP's default search provider. This checks the
+        # widget crash regression independently of display or input state.
+        provider = rb"ComponentInfo\{com\.android\.quicksearchbox/com\.android\.quicksearchbox\.SearchWidgetProvider\}"
+        binding = event(rb"AppWidgetServiceImpl: Bound widget [1-9]\d* to provider "
+                        rb"ProviderId\{uid:(\d+), app:\1, cmp:" + provider +
+                        rb", profile:UserHandle\{0\}\}", max(unlocked.end(), launcher[3]))
+        view = (launcher[2] + rb"OseWidgetView: setAppWidget providerInfo="
+                rb"AppWidgetProviderInfo\(UserHandle\{0\}/" + provider + rb"\)\r?$")
+        require(re.compile(view, re.M).search(log, binding.end()),
+                "Launcher did not attach the search provider")
+        return
+
+    post = event(rb"UserController: Posting BOOT_COMPLETED user #0", unlocked.end())
+    event(rb"UserController: Finished processing BOOT_COMPLETED for u0", post.end())
+
+    ui = process(UI)
     require(len({server, ui[0], launcher[0]}) == 3, "reused PID")
     require(re.compile(ui[2] + rb"SystemUIService: Topological CoreStartables completed in "
                        rb"[1-9]\d* iterations\r?$", re.M).search(log, ui[3]),
@@ -164,6 +180,7 @@ if __name__ == "__main__":
     parser.add_argument("logcat", nargs="+", type=Path)
     mode = parser.add_mutually_exclusive_group(required=True)
     mode.add_argument("--window", type=Path, help="final dumpsys window -a")
+    mode.add_argument("--search-widget", action="store_true", help="check the fresh user search widget binding")
     mode.add_argument("--widgets-only", action="store_true", help="check service startup only")
     args = parser.parse_args()
     try:
@@ -174,6 +191,9 @@ if __name__ == "__main__":
         if args.widgets_only:
             check_widgets(log, server)
             print("PASS AppWidgetService started. Launcher and boot completion unverified.")
+        elif args.search_widget:
+            check_launch(console, log, server, None, search_widget=True)
+            print("PASS Launcher3 attached the search widget. Screen visibility unverified.")
         else:
             check_launch(console, log, server, read_local(args.window, 8 << 20))
             print("PASS AppWidgetService, BOOT_COMPLETED, visible SystemUI and focused Launcher3.")
