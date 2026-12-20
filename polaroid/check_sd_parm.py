@@ -3,8 +3,8 @@ import hashlib
 import struct
 
 from check_sd_selector import BASE, BUILD, headers
-from check_stock import require
-from recover_boot_regions import BLOCK, FW_BASE, NAMES, STARTS
+from check_stock import read_local, require
+from recover_boot_regions import BLOCK, FW_BASE, NAMES, STARTS, check_prefix
 from loader_cmdline import command
 
 GET_PARAM, CHECK_PARAM, CHECK_CRC, PARSE_PARAM = 0x8be0, 0x8b60, 0x6194, 0x8c70
@@ -15,15 +15,42 @@ CODE = ((0x109a0, 0x10a14), (0x10a80, 0x10a90), (0x10b1c, 0x10b50), (0xfa68, 0xf
         (0x8814, 0x9408), (0x6194, 0x61e8), (0x2af18, 0x2c300))
 
 
-def probe(payload, sectors, *, stock=True):
-    """Return parsed CMDLINE, or None if testing selection with no SD card."""
+def emmc_windows(backup, samples):
+    """Prepare read-only physical sector windows and independent logical RockUSB samples."""
+    prefix = read_local(backup / "mmcblk0.raw", STARTS[0] * BLOCK)
+    check_prefix(prefix, read_local(samples / "sample-0", 4096))
+    windows = {64: prefix[64 * BLOCK:68 * BLOCK], FW_BASE: prefix[FW_BASE * BLOCK:(FW_BASE + 128) * BLOCK]}
+    references = {}
+    for name in (b"boot", b"recovery"):
+        idx = NAMES.index(name)
+        path = backup / f"mmcblk0p{idx + 1}.raw"
+        require(path.is_file() and path.stat().st_size == (STARTS[idx + 1] - STARTS[idx]) * BLOCK,
+                "expected complete local partition capture")
+        with path.open("rb") as stream:
+            windows[STARTS[idx]] = stream.read(4096)
+        sample = read_local(samples / f"sample-{STARTS[idx] - FW_BASE}", 4096)
+        require(len(sample) == 4096 and sample.startswith(b"ANDROID!"), "invalid RockUSB header sample")
+        references[name] = sample
+    return windows, references
+
+
+def probe(payload, sectors, *, stock=True, emmc=None):
+    """Return parsed CMDLINE. Without either input stop after the no-card selection."""
     from unicorn import Uc, UC_ARCH_ARM, UC_MODE_ARM, UC_HOOK_BLOCK, UC_PROT_READ, UC_PROT_WRITE, UC_PROT_EXEC
     from unicorn.arm_const import (UC_ARM_REG_R0, UC_ARM_REG_R1, UC_ARM_REG_R2, UC_ARM_REG_R3,
                                    UC_ARM_REG_SP, UC_ARM_REG_PC, UC_ARM_REG_LR)
     REGS = UC_ARM_REG_R0, UC_ARM_REG_R1, UC_ARM_REG_R2, UC_ARM_REG_R3
     require(hashlib.sha256(payload).hexdigest() == BUILD, "unsupported loader")
     present = sectors is not None
-    if present:
+    require(emmc is None or (not present and stock), "eMMC control needs absent SD and stock PARM")
+    device = 0 if present else 2
+    if emmc is None:
+        windows = {64: headers()[2 if present else 0], FW_BASE: sectors}
+        references = {}
+    else:
+        windows, references = emmc_windows(*emmc)
+        sectors = windows[FW_BASE]
+    if sectors is not None:
         require(len(sectors) == 128 * BLOCK, "expected 128 PARM sectors")
         expected = command(sectors[:4096], original=stock)
     vm = Uc(UC_ARCH_ARM, UC_MODE_ARM)
@@ -36,6 +63,8 @@ def probe(payload, sectors, *, stock=True):
     vm.reg_write(UC_ARM_REG_SP, stack)
     reads, phases, events, devices = [], [], [], []
 
+    request = (0, buf, 128)
+
     def word(off):
         return struct.unpack("<I", vm.mem_read(BASE + off, 4))[0]
 
@@ -44,7 +73,7 @@ def probe(payload, sectors, *, stock=True):
         if off in (GET_PARAM, CHECK_PARAM, CHECK_CRC, PARSE_PARAM):
             phases.append(off)
         if off == 0x1077c:
-            require(tuple(v.reg_read(r) for r in REGS[:3]) == (0, buf, 128), "wrong logical PARM request")
+            require(tuple(v.reg_read(r) for r in REGS[:3]) == request, "wrong logical read request")
         if any(lo <= off < hi for lo, hi in CODE):
             return
         a, b, c, d = (v.reg_read(r) for r in REGS)
@@ -54,12 +83,14 @@ def probe(payload, sectors, *, stock=True):
             result = int(not present and a == 0)
         elif off == 0xeb2c:  # Physical reads only, same SD marker as check_sd_selector.
             reads.append((a, b, c))
+            require(a == device, "unexpected media identification")
             if (b, c) == (64, 4):
-                require(a == (0 if present else 2), "unexpected media identification")
-                v.mem_write(d, headers()[2 if present else 0])
+                v.mem_write(d, windows[64])
             else:
-                require(present and (a, b, c, d) == (0, FW_BASE, 128, buf), "unexpected SD geometry")
-                v.mem_write(d, sectors)
+                require((b - FW_BASE, d, c) == request, "unexpected physical read geometry")
+                data = windows.get(b)
+                require(data is not None and len(data) == c * BLOCK, "missing sector window")
+                v.mem_write(d, data)
         elif off == 0x1d1f4:  # memalign
             require((a, b) == (64, 524288), "unexpected allocation")
             result = buf
@@ -87,11 +118,13 @@ def probe(payload, sectors, *, stock=True):
     if not present:
         require(call(0x10a80) == 2 and devices == [0, 2] and word(0x83788) == 0
                 and reads == [(2, 64, 4)] and not phases and not events, "absent SD control")
-        print("absent SD: simulated eMMC selected. Stopped before PARM.")
-        return None
-    require(call(0x10a80) == 4 and devices == [0] and word(0x83788) == 1, "expected normal SD")
+        if emmc is None:
+            print("absent SD: simulated eMMC selected. Stopped before PARM.")
+            return None
+    else:
+        require(call(0x10a80) == 4 and devices == [0] and word(0x83788) == 1, "expected normal SD")
     require(call(0x9374) == 0, "load_disk_partitions failed")
-    require(reads == [(0, 64, 4), (0, FW_BASE, 128)], "unexpected sector reads")
+    require(reads == [(device, 64, 4), (device, FW_BASE, 128)], "unexpected sector reads")
     require(events == ["alloc", "free"], "scratch mismatch")
     require(phases == [GET_PARAM, CHECK_PARAM, CHECK_CRC, PARSE_PARAM], "missing loader phase")
     line = bytes(vm.mem_read(BASE + BOOT_INFO + 0x30, 1024)).split(b"\0")[0]
@@ -106,6 +139,15 @@ def probe(payload, sectors, *, stock=True):
         require(start + FW_BASE == STARTS[idx], "partition LBA")
         if idx + 1 < len(NAMES):
             require(size == STARTS[idx + 1] - STARTS[idx], "fixed partition size")
+        if name in references:
+            # Use StorageReadLba with the parser's logical LBA. Never execute a partition.
+            request = (start, BASE + 0xb0000, 4096 // BLOCK)
+            require(call(0x1077c, *request) == 0, "eMMC header read failed")
+            require(bytes(vm.mem_read(request[1], 4096)) == references[name], "RockUSB header mismatch")
+    if emmc is not None:
+        require(reads[2:] == [(2, 90112, 8), (2, 114688, 8)], "wrong eMMC header reads")
+        print("absent SD: simulated eMMC PARM parsed, boot and recovery headers matched RockUSB samples.")
+        return line
     print("stock" if stock else "android", "normal SD: LBA 8192 count 128, CRC+parser passed,"
           " CMDLINE matched, 13 starts and 12 fixed sizes verified")
     return line

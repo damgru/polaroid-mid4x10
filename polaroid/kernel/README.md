@@ -1318,6 +1318,10 @@ No physical wake-on-insertion or charging control has been validated.
 A stock Android 5.1.1 sample reported both AC and USB online, 4.127 V,
 +434 mA and 88%. The board's 16-point open-circuit curve yields 97% at
 that terminal voltage. Load, charging and cell age affect the estimate.
+A later stock sample showed Full at 100%, 4.166–4.167 V and zero battery
+current. AC and USB were both online with 0 and 92 mA respectively.
+BatteryService reported 4166 mV and temperature zero. The battery supply
+had no temp attribute. These connected samples cannot calibrate discharge.
 Record relaxed and loaded readings across a cycle before relying on it.
 Do not infer battery temperature from the PMIC die or convert the stock
 zero temperature report into a working thermal sensor.
@@ -1343,6 +1347,11 @@ SELinux. This probe does not run Health or BatteryService.
 The running Android 5.1.1 kernel identifies rtc0 as hym8563 on I2C0 at
 0x51. Its device wakeup attribute reads enabled. The stock interrupt
 list includes rtc_hym8563. The stock tree's irq_gpio points at GPIO3_B3.
+During read-only sampling the stock IRQ 162 count advanced from 1813 to
+1814 with zero unhandled events reported. Pinctrl identified pin 107 as
+gpio3-11 with both mux and GPIO unclaimed. The stock kernel exposed no
+/sys/kernel/irq/162 trigger information. No alarm was programmed by the
+test and the interrupt does not prove a wake from suspend.
 The new tree models this as a falling edge provisionally. The vendor
 GPIO flags alone do not prove the trigger type. Check the physical IRQ,
 pin mux and pull configuration before enabling the node. Linux 7.3.9

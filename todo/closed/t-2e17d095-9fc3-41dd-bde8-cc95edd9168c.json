@@ -1,0 +1,19 @@
+{
+  "tadu": 2,
+  "id": "t-2e17d095-9fc3-41dd-bde8-cc95edd9168c",
+  "title": "Verify normal eMMC partition selection after SD removal in stock ARM U-Boot",
+  "state": "done",
+  "category": "general",
+  "type": "task",
+  "priority": "high",
+  "created": "2026-12-20",
+  "started": "2026-12-20",
+  "assignees": [
+    "agent:codex"
+  ],
+  "closed": "2026-12-20",
+  "result": "Verify normal eMMC partition selection after SD removal in stock ARM U-Boot",
+  "evidence": [
+    "Eight tests passed. ARM selected simulated eMMC, parsed stock PARM and read boot/recovery headers matching independent RockUSB samples. Both mismatched references rejected. No hardware boot attempted."
+  ]
+}

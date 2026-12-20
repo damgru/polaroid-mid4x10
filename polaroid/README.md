@@ -583,6 +583,23 @@ eMMC and stopped before the parameter read. Controller I/O, allocation
 and console output are simulated. This does not establish BootROM media
 priority, image acceptance or fallback to redundant copies.
 
+The optional no-card test continues through the eMMC parameter parser
+using local captures. Use the private directory with the original 8 MiB
+prefix and complete boot and recovery partition files, plus the separate
+RockUSB samples directory. No raw device or physical card is needed.
+
+```sh
+SD_SELECTOR="$SD_SELECTOR" EMMC_BACKUP="$PRIVATE" LOADER_SAMPLES="$SAMPLES" python3 -B -m unittest discover -s polaroid -p test_emmc_parm.py -v
+```
+
+With the card absent, ARM selected device 2 and parsed the original
+parameters. The harness called StorageReadLba with each partition lookup.
+Both 4096-byte headers at physical sectors 90112 and 114688 matched
+independent RockUSB samples at logical sectors 81920 and 106496.
+Changing either expected sample failed the comparison. The check stops
+before image loading. It cannot verify partition contents beyond the
+headers or guarantee a physical return to Android after SD removal.
+
 The parsed line feeds a separate run of the pinned ARM normal boot
 path from 0x189c0 up to setenv at 0x18b04.
 The run models SD boot, the stock logo reservation and an absent serial
