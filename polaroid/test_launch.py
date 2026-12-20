@@ -93,6 +93,25 @@ class LaunchTests(unittest.TestCase):
             with self.assertRaises(ValueError):
                 dismissal_timing(bad, b"680", startup=True)
 
+    def test_resumed_window_is_independent_of_cold_launch(self):
+        rows = LOG.splitlines(keepends=True)
+        stop = STAMP + b"1000 680 688 I wm_stop_activity: [0,143,com.android.launcher3/.uioverrides.QuickstepLauncher]\n"
+        gone = (STAMP + b"10030 701 701 I KeyguardTransitionRepository: FINISHED transition: "
+                b"TransitionStep(from=LOCKSCREEN, to=GONE, value=1.0, transitionState=FINISHED, ownerName=test)\n")
+        log = b"".join(rows[:-5]) + stop + rows[-2] + gone + b"".join(rows[-5:-3])
+        window = WINDOWS.replace(b"  mSleeping", b"    isKeyguardShowing=false\n  mSleeping")
+        check_launch(CONSOLE, log, b"680", window, resumed_window=True)
+        with self.assertRaises(ValueError):
+            check_launch(CONSOLE, log, b"680", window)
+        for bad in (log.replace(stop, b""), log.replace(gone, b""), log.replace(b"701 701 I Key", b"701 702 I Key"),
+                    log.replace(b"to=GONE", b"to=OFF"), log + stop, log.replace(rows[-4], b"")):
+            with self.assertRaises(ValueError):
+                check_launch(CONSOLE, bad, b"680", window, resumed_window=True)
+        for bad in (WINDOWS, window.replace(b"Showing=false", b"Showing=true"),
+                    window.replace(b"HAS_DRAWN", b"DRAW_PENDING")):
+            with self.assertRaises(ValueError):
+                check_launch(CONSOLE, log, b"680", bad, resumed_window=True)
+
     def test_complete(self):
         check_launch(CONSOLE, LOG, b"680", WINDOWS)
 

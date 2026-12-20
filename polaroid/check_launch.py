@@ -149,7 +149,8 @@ def check_windows(raw, ui, launcher, token, task):
                     "unverified surface for " + package.decode())
 
 
-def check_launch(console, log, server, windows, *, search_widget=False):
+def check_launch(console, log, server, windows, *, search_widget=False, resumed_window=False):
+    require(not (search_widget and resumed_window), "choose a single diagnostic")
     require((windows is None) == search_widget, "expected window dump or explicit search widget mode")
     system = check_processes(log, server)
     check_widgets(log, server)
@@ -190,7 +191,8 @@ def check_launch(console, log, server, windows, *, search_widget=False):
         return
 
     post = event(rb"UserController: Posting BOOT_COMPLETED user #0", unlocked.end())
-    event(rb"UserController: Finished processing BOOT_COMPLETED for u0", post.end())
+    if not resumed_window:
+        event(rb"UserController: Finished processing BOOT_COMPLETED for u0", post.end())
 
     ui = process(UI)
     require(len({server, ui[0], launcher[0]}) == 3, "reused PID")
@@ -200,12 +202,25 @@ def check_launch(console, log, server, windows, *, search_widget=False):
     restart = event(rb"wm_restart_activity: \[0,(\d+),(\d+)," + re.escape(SHORT) + rb"\]",
                     unlocked.end())
     token, task = restart.groups()
-    event(rb"wm_activity_launch_time: \[0," + token + b"," + re.escape(SHORT) + rb",\d+\]",
-          restart.end())
+    after = max(launcher[3], restart.end())
+    if resumed_window:
+        # A stopped launch may have no cold-start timing. Require direct
+        # evidence of the later wakeup instead, only in this diagnostic.
+        stopped = event(rb"wm_stop_activity: \[0," + token + b"," + re.escape(SHORT) + rb"\]", after)
+        gone = re.compile(ui[2] + rb"KeyguardTransitionRepository: FINISHED transition: "
+                          rb"TransitionStep\(from=LOCKSCREEN, to=GONE, value=1\.0, "
+                          rb"transitionState=FINISHED,", re.M).search(log, max(post.end(), stopped.end(), ui[3]))
+        require(gone, "missing completed lock screen transition")
+        require(re.findall(rb"^    isKeyguardShowing=(\w+)\r?$", windows, re.M) == [b"false"],
+                "lock screen visibility unconfirmed")
+        after = gone.end()
+    else:
+        event(rb"wm_activity_launch_time: \[0," + token + b"," + re.escape(SHORT) + rb",\d+\]",
+              restart.end())
     lifecycle = re.compile(launcher[2] + rb"wm_on_(resume|top_resumed_gained|top_resumed_lost|"
                            rb"paused|stop|destroy)_called: \[" + token + b"," + re.escape(CLASS)
                            + rb",[^\n]*\]\r?$", re.M)
-    states = list(lifecycle.finditer(log, max(launcher[3], restart.end())))
+    states = list(lifecycle.finditer(log, after))
     require(len(states) >= 2 and [s[1] for s in states[-2:]] == [b"resume", b"top_resumed_gained"],
             "QuickstepLauncher did not retain top-resumed state")
     later = log[states[-1].end():]
@@ -226,6 +241,7 @@ if __name__ == "__main__":
     parser.add_argument("console", type=Path)
     parser.add_argument("logcat", nargs="+", type=Path)
     mode = parser.add_mutually_exclusive_group(required=True)
+    mode.add_argument("--resumed-window", type=Path, help="check the visible desktop after a lock screen transition only")
     mode.add_argument("--window", type=Path, help="final dumpsys window -a")
     mode.add_argument("--search-widget", action="store_true", help="check the fresh user search widget binding")
     mode.add_argument("--widgets-only", action="store_true", help="check service startup only")
@@ -246,6 +262,9 @@ if __name__ == "__main__":
         elif args.widgets_only:
             check_widgets(log, server)
             print("PASS AppWidgetService started. Launcher and boot completion unverified.")
+        elif args.resumed_window:
+            check_launch(console, log, server, read_local(args.resumed_window, 8 << 20), resumed_window=True)
+            print("PASS visible SystemUI and focused Launcher3 after wakeup. Broadcast completion and cold launch unverified.")
         elif args.search_widget:
             check_launch(console, log, server, None, search_widget=True)
             print("PASS Launcher3 attached the search widget. Screen visibility unverified.")

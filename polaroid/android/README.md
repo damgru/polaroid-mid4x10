@@ -1049,6 +1049,21 @@ and the only sleep token belongs to keyguard. Never apply the VM fixture
 to the tablet. Keep the fixture in its own init file so replacing the
 audio test cannot silently remove the post-boot check.
 
+The patched Launcher3 reached a focused desktop after wakeup. Capture
+the window dump and matching logcat together before opening another app.
+
+```sh
+python3 -B polaroid/check_launch.py "$console" "$older_logcat" "$logcat" --resumed-window "$window"
+```
+
+This diagnostic requires the stopped home task, a posted BOOT_COMPLETED
+broadcast, a completed LOCKSCREEN to GONE transition in SystemUI, the
+same activity resuming and gaining top state, and both drawn surfaces.
+The next snapshot, after the web probe took over, correctly failed with
+the old window dump. The stricter --window mode remains unchanged. The
+desktop snapshot lacked the finished broadcast and the Launcher3 launch
+time event. It does not certify the full cold-start sequence.
+
 ### Launcher3 crash after taskbar teardown
 
 In a standalone WebView trial, Launcher3 removed the taskbar when the
@@ -3408,6 +3423,13 @@ also crashed during the observation. This run establishes neither window
 focus nor correct pixels. The MidWebPixels diagnostic now counts missing
 layout, lost focus, rejected requests, PixelCopy errors and color mismatches
 without recording any image or changing the pass condition.
+
+A subsequent standalone run with the counters passed DOM_PIXELCOPY
+about 403 seconds after START. All four samples matched and every
+diagnostic counter was zero. The focused window belonged to the probe.
+The older Launcher3 crashed in TaskbarNavButtonController during that
+run. The result covers the local page only, independently of the desktop
+test with the rebuilt Launcher3.
 
 On the host, supply nonempty UID/threadtime logcat files in order.
 The test requires one launch and four ordered markers from its main

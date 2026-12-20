@@ -1,0 +1,19 @@
+{
+  "tadu": 2,
+  "id": "t-cd9424fe-c91f-428b-a371-dfe366c1a60b",
+  "title": "Verify WebView renders local content and decoded pixels in the Android 17 ARM guest",
+  "state": "done",
+  "category": "general",
+  "type": "task",
+  "priority": "high",
+  "created": "2026-12-20",
+  "started": "2026-12-20",
+  "assignees": [
+    "agent:codex"
+  ],
+  "closed": "2026-12-20",
+  "result": "Verify WebView renders local content and decoded pixels in the Android 17 ARM guest",
+  "evidence": [
+    "VM107 Android 17 ARM32 WebView DOM_PIXELCOPY passed 4 samples, zero mismatches. Older launcher crashed separately. No internet, Chrome or YouTube claims."
+  ]
+}
