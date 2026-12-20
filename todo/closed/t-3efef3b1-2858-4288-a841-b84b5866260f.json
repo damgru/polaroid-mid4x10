@@ -1,0 +1,19 @@
+{
+  "tadu": 2,
+  "id": "t-3efef3b1-2858-4288-a841-b84b5866260f",
+  "title": "Decode synthetic H264 on physical RK3126 with Android 17 software decoder",
+  "state": "done",
+  "category": "general",
+  "type": "task",
+  "priority": "high",
+  "created": "2026-12-20",
+  "started": "2026-12-20",
+  "assignees": [
+    "agent:codex"
+  ],
+  "closed": "2026-12-20",
+  "result": "Decode synthetic H264 on physical RK3126 with Android 17 software decoder",
+  "evidence": [
+    "Physical stock UID 2000 ARM32 libavc passed 4 frames byte-for-byte, 360p x3 and 720p x4 at 60/60 CRC each. 720p decode 2015–2018 ms (one core), 1309–1330 ms (three). Tmpfs cleaned. QEMU suite passed including bad last-frame reference. README and Denver verified."
+  ]
+}

@@ -1496,6 +1496,47 @@ without the change. Verify that the initial CPU warning is still visible
 and no repeated missing DropBox reports occur before service publication.
 The patch is not applied by default. Guest verification is pending.
 
+### Physical ARMv7 software decode under Android 5.1.1
+
+Build libavcdec.a with build_avc_probe.sh above. The separate executable
+links this AOSP 17 archive against API 22 libc, liblog and zlib stubs from
+the product Soong NDK sysroot. The stock OS supplies the shared libraries.
+This keeps the stock kernel independent of the newer static Bionic runtime.
+The executable accepts no media files. The host generates its input with
+FFmpeg and libx264. Use a fresh private destination for each build.
+
+```sh
+python3 -B polaroid/android/build_stock_avc.py "$AOSP" "$AOSP/out-mid4x10" "$AVC_OUT" "$NEW_DIRECTORY" --motion 720p --cores 3
+AVC_AOSP="$AOSP" AVC_OUT="$AOSP/out-mid4x10" AVC_LIB="$AVC_OUT" AVC_PRODUCT="$PRODUCT" AVC_KERNEL="$VIRT_ZIMAGE" \
+  python3 -B -m unittest discover -s polaroid -p test_stock_avc.py -v
+```
+
+The commands build and run diskless QEMU tests only. For the physical
+measurements the shell ran each readback-verified binary from private
+tmpfs at UID 2000, then removed it. The Android 5.1.1 linker warned about
+unsupported ELF flags and unused version entries. All runs exited 0.
+The default build checked all 368,640 I420 bytes of four 320x192 frames
+against the same quadrants as the framework test below.
+
+With `--motion 360p` or `--motion 720p`, the decoder processes 60 frames
+of testsrc2 at 30 fps, Baseline, one IDR followed by 59 P pictures. Each
+output must match the corresponding FFmpeg I420 CRC32. Timings use the
+monotonic clock. The decode column sums individual decoder calls and
+excludes CRC checks. Total includes checks but excludes process and
+decoder setup. The first 360p measurements recorded total time only.
+
+| Physical RK3126 input | Requested cores | Decode (ms) | Total (ms) |
+| --- | --- | --- | --- |
+| 640x360 | 1 | unmeasured | 654.463, 654.720, 654.375 |
+| 1280x720 | 1 | 2014.912, 2017.631 | 2424.356, 2425.904 |
+| 1280x720 | 3 | 1329.986, 1308.520 | 1738.990, 1717.584 |
+
+The CPU policy ceiling was 816 MHz before and after the 720p comparison.
+The core setting requests decoder parallelism without pinning threads.
+These short CPU tests exclude MediaCodec, the VPU, presentation, audio,
+streaming, sustained thermal load and application overhead. They do not
+establish real-time playback in Chrome or YouTube.
+
 ### Framework AVC decoder on Android 17
 
 In two ARM VM starts, mediaswcodec found the AIDL
