@@ -66,6 +66,7 @@ class GuestFixtureTests(unittest.TestCase):
 id() { if [ "$1" = -Z ]; then echo u:r:shell:s0; else echo 2000; fi; }
 getprop() { echo 1; }
 sleep() { :; }
+log() { echo "$*" >>calls; }
 timeout() {
     shift 3
     case "$*" in
@@ -79,6 +80,10 @@ timeout() {
             fi ;;
         'cmd wifi start-scan') echo scan >>calls ;;
         'cmd wifi connect-network midlab open -r none') echo connect >>calls ;;
+        'ping -n -I wlan0 -c 1 -W 8 -s 12 -p 4d494434 192.0.2.1')
+            echo ping >>calls
+            cat ../output
+            [ ! -e ../failed ] ;;
         *) exit 20 ;;
     esac
 }
@@ -101,11 +106,22 @@ timeout() {
         self.marker.unlink()
         run(16)
         self.marker.write_bytes(marker)
-        run(0)
-        run(12)
-        self.assertEqual((folder / "calls").read_text(), "scan\nconnect\n")
-        self.assertEqual((folder / "ipv4").read_text(), "assigned\n")
-        self.assertEqual((folder / "state").read_text(), "associated\n")
+        ok = "20 bytes from 192.0.2.1: icmp_seq=1 ttl=64 time=5.81 ms\n"
+        for index, result in enumerate((ok, "", ok.replace(".2.1:", ".2.3:"), ok + "wrong data byte #8\n",
+                                        ok.replace("seq=1", "seq=2"), ok.replace("ttl=64", "ttl=63"), ok)):
+            (folder.parent / "output").write_text(result)
+            if index == 6:
+                (folder.parent / "failed").touch()
+            run(0)
+            run(12)
+            calls = "scan\nconnect\n-p i -t MidVmEcho wlan0-start\nping\n"
+            if index == 0:
+                calls += "-p i -t MidVmEcho wlan0-reply\n"
+            self.assertEqual((folder / "calls").read_text(), calls)
+            self.assertEqual((folder / "echo4").read_text(), "failed\n" if index else "replied\n")
+            self.assertEqual((folder / "ipv4").read_text(), "assigned\n")
+            self.assertEqual((folder / "state").read_text(), "associated\n")
+            folder.rename(folder.with_name(f"attempt{index}"))
 
     def test_output_guard(self):
         aosp = self.root / "aosp"

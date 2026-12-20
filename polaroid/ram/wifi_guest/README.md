@@ -59,5 +59,20 @@ identifier, a matching ACK packet and lease confirmation on the latest
 association. Run the default check separately on a fresh acquisition to
 verify DISCOVER, OFFER, REQUEST and ACK.
 
+## Local IPv4 echo
+
+Rebuild and stage the lease responder and join script together for this test.
+After Android reports the test address, the shell runs one numeric ping bound
+to wlan0. The AP accepts a unicast Echo Request from the synthetic station
+only after sending a DHCP ACK. The ARM ping payload consists of an eight-byte
+timestamp and the four bytes MID4. The AP never forwards traffic.
+
+Pass `--echo` to the checker, optionally together with `--reconfirm`.
+Keep the main log buffer with UID fields and the entire join directory.
+This mode requires the shell's start and reply events after address assignment
+and ConnectedState, plus a matching echo4 marker. If ping fails or either
+guest component is old, the DHCP check can still pass independently.
+A later reassociation needs a fresh test to prove the new link.
+
 A successful run proves local association and DHCP assignment for the
 observation. It does not establish external connectivity or tablet support.

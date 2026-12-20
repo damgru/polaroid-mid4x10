@@ -45,11 +45,13 @@ def fixture(console):
     return result
 
 
-def exchange(console, log, *, reconfirm=False):
+def exchange(console, log, *, reconfirm=False, echo=False):
     """Tie all DHCP stages to one NetworkStack thread following the last association."""
     steps = ("cached_lease", "reboot_request", "packet_ack") if reconfirm else ("discover", "offer", "request")
     checks = dict.fromkeys(("stack_bound", "ap_seen", "midlab_link", *steps, "ack",
                             "wlan0_address", "lease_retained", "framework_ip", "connected_state"), False)
+    if echo:
+        checks["echo_after_dhcp"] = False
     servers = re.findall(STAMP + rb"(?:root|0) +\d+ +\d+ I Zygote +: System server process "
                          rb"([1-9]\d*) has been created\b", log, re.M)
     if len(servers) != 1:
@@ -92,6 +94,8 @@ def exchange(console, log, *, reconfirm=False):
             if msg.startswith(b"addressRemoved: 192.0.2.2/"):
                 return checks
             if stage == 4 and tid == thread and re.fullmatch(b"addressUpdated: " + ADDRESS, msg):
+                if not checks["wlan0_address"]:
+                    address_end = row.end()
                 checks["wlan0_address"] = True
             continue
         if reconfirm:
@@ -151,6 +155,11 @@ def exchange(console, log, *, reconfirm=False):
             return dict(checks, connected_state=False)
         elif re.fullmatch(rb"Enter ConnectedState mScreenOn=(?:true|false)", msg):
             checks["connected_state"] = manager == (tid, instance)
+            connected_end = row.end()
+    if echo and checks["connected_state"]:
+        events = re.findall(STAMP + rb"(?:shell|2000) +[1-9]\d* +[1-9]\d* I MidVmEcho *: wlan0-(start|reply)\r?$",
+                            log[max(connected_end, address_end):], re.M)
+        checks["echo_after_dhcp"] = events == [b"start", b"reply"]
     return checks
 
 
@@ -160,10 +169,12 @@ def marker(folder, name, value):
             and read_local(path, 64) == value + b"\n")
 
 
-def assess(console, log, folder, *, reconfirm=False):
+def assess(console, log, folder, *, reconfirm=False, echo=False):
     checks = analyze(console, log)
     checks.update(fixture(console))
-    checks.update(exchange(console, log, reconfirm=reconfirm))
+    checks.update(exchange(console, log, reconfirm=reconfirm, echo=echo))
+    if echo:
+        checks["shell_echo"] = marker(folder, "echo4", b"replied")
     for key, name, value in (("shell_request", "request", b"0"), ("shell_link", "state", b"associated"),
                              ("shell_address", "ipv4", b"assigned")):
         checks[key] = marker(folder, name, value)
@@ -177,11 +188,13 @@ if __name__ == "__main__":
     parser.add_argument("logcat", nargs="+", type=Path)
     parser.add_argument("--reconfirm", action="store_true",
                         help="Require a cached INIT-REBOOT request and packet ACK instead of initial DHCP")
+    parser.add_argument("--echo", action="store_true",
+                        help="Also require a local wlan0 ICMP reply after DHCP in the same VM")
     args = parser.parse_args()
     try:
         console = read_local(args.console, 64 << 20)
         traces = [read_local(p, 8 << 20) for p in args.logcat if not p.is_file() or p.stat().st_size]
-        checks = assess(console, b"\n".join(traces), args.join_dir, reconfirm=args.reconfirm)
+        checks = assess(console, b"\n".join(traces), args.join_dir, reconfirm=args.reconfirm, echo=args.echo)
     except (ValueError, OSError):
         parser.error("Cannot read private input")
     print("Confirmed:", ", ".join(key for key in checks if checks[key]) or "-")

@@ -12,6 +12,16 @@ isolated() {
         [ -d /sys/devices/virtual/mac80211_hwsim/hwsim0/net/wlan0 ] &&
         [ -d /sys/devices/virtual/mac80211_hwsim/hwsim1/net/wlan1 ]
 }
+# Do not change the DHCP result if this optional round trip fails.
+probe() {
+    isolated || return 1
+    log -p i -t MidVmEcho wlan0-start || return 1
+    reply=$(timeout -k 2 15 ping -n -I wlan0 -c 1 -W 8 -s 12 -p 4d494434 192.0.2.1 2>&1) || return 1
+    case "$reply" in *'wrong data byte'*) return 1 ;; esac
+    printf '%s\n' "$reply" | grep -Exq '20 bytes from 192[.]0[.]2[.]1: icmp_seq=1 ttl=64 time=[0-9]+([.][0-9]+)? ms' || return 1
+    log -p i -t MidVmEcho wlan0-reply || return 1
+    echo replied >echo4
+}
 isolated || exit 16
 dir=/data/local/tmp/mid4x10-vm-join
 mkdir "$dir" && cd "$dir" || exit 12
@@ -28,6 +38,7 @@ while [ "$i" -lt 6 ]; do
         if printf '%s\n' "$status" | grep -Eq '^WifiInfo: SSID: "midlab", .* IP: /?192[.]0[.]2[.]2,'; then
             echo associated >state
             echo assigned >ipv4
+            probe || echo failed >echo4
             exit 0
         fi
         continue

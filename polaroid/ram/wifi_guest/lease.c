@@ -109,6 +109,33 @@ static int dhcp(const uint8_t *in, int length, uint8_t *out) {
     return 328;
 }
 
+static int from_station(const struct sockaddr_ll *src, int ifindex) {
+    return src->sll_ifindex == ifindex && src->sll_halen == 6 &&
+           src->sll_pkttype != PACKET_OUTGOING && !memcmp(src->sll_addr, station, 6);
+}
+
+// Only the ARM ping -s 12 -p 4d494434 probe (8-byte timeval and "MID4").
+// Both the fixed IPv4 header and the ICMP message are exactly 20 bytes.
+static int echo_reply(const uint8_t *in, int length, uint8_t *out, int leased, int packet_type) {
+    if (!leased || packet_type != PACKET_HOST) return 0;
+    if (length < 40 || in[0] != 0x45 || be(in + 2) != 40 || (be(in + 6) & ~0x4000u) ||
+        !in[8] || in[9] != 1 || memcmp(in + 12, lease, 4) || memcmp(in + 16, gateway, 4) ||
+        be(in + 20) != 0x0800 || be(in + 26) != 1 || memcmp(in + 36, "MID4", 4) ||
+        checksum(in) || checksum(in + 20))
+        return 0;
+    memset(out, 0, 40);
+    out[0] = 0x45;
+    put(out + 2, 40);
+    out[8] = 64;
+    out[9] = 1;
+    memcpy(out + 12, gateway, 4);
+    memcpy(out + 16, lease, 4);
+    put(out + 10, checksum(out));
+    memcpy(out + 24, in + 24, 16);
+    put(out + 22, checksum(out + 20));
+    return 40;
+}
+
 static int arp_reply(const uint8_t *in, int length, uint8_t *out) {
     const uint8_t req[] = {0, 1, 8, 0, 6, 4, 0, 1};
     if (length < 28 || memcmp(in, req, 8) || memcmp(in + 8, station, 6) ||
@@ -135,6 +162,7 @@ int main(void) {
                                .sll_halen = 6};
     if (bind(fd, (void *)&addr, sizeof(addr))) return 2;
     setbuf(stdout, NULL);
+    int leased = 0;
     unsigned downs = 0;
     for (;;) {
         uint8_t in[2048], out[328];
@@ -146,18 +174,22 @@ int main(void) {
             // on bind and hooks this same socket again on NETDEV_UP.
             if (errno == EINTR) continue;
             if (errno != ENETDOWN || ++downs > 8) return 3;
+            leased = 0;
             puts("VM ENETDOWN");
             continue;
         }
         downs = 0;
-        if (src.sll_ifindex != addr.sll_ifindex || src.sll_halen != 6 ||
-            src.sll_pkttype == PACKET_OUTGOING || memcmp(src.sll_addr, station, 6))
-            continue;
+        if (!from_station(&src, addr.sll_ifindex)) continue;
         addr.sll_protocol = src.sll_protocol;
         int length;
         if (ntohs(src.sll_protocol) == ETH_P_IP) {
-            length = dhcp(in, n, out);
-            memset(addr.sll_addr, 255, 6);
+            if (n >= 20 && in[9] == 1) {
+                length = echo_reply(in, n, out, leased, src.sll_pkttype);
+                memcpy(addr.sll_addr, station, 6);
+            } else {
+                length = dhcp(in, n, out);
+                memset(addr.sll_addr, 255, 6);
+            }
         } else if (ntohs(src.sll_protocol) == ETH_P_ARP) {
             length = arp_reply(in, n, out);
             memcpy(addr.sll_addr, station, 6);
@@ -165,6 +197,8 @@ int main(void) {
             continue;
         if (!length) continue;
         if (sendto(fd, out, length, 0, (void *)&addr, sizeof(addr)) != length) return 4;
-        puts(length == 28 ? "VM ARP reply" : out[270] == 2 ? "VM OFFER" : "VM ACK");
+        if (length == 328) leased = out[270] == 5;
+        puts(length == 28 ? "VM ARP reply" : length == 40 ? "VM echo reply" :
+             leased ? "VM ACK" : "VM OFFER");
     }
 }

@@ -4,7 +4,55 @@
 #include "lease.c"
 #undef main
 
+static void test_echo(void) {
+    struct sockaddr_ll src = {.sll_ifindex = 4, .sll_halen = 6, .sll_pkttype = PACKET_HOST};
+    memcpy(src.sll_addr, station, 6);
+    assert(from_station(&src, 4));
+    assert(!from_station(&src, 3));
+    src.sll_pkttype = PACKET_OUTGOING;
+    assert(!from_station(&src, 4));
+    src.sll_pkttype = PACKET_HOST;
+    src.sll_addr[5]++;
+    assert(!from_station(&src, 4));
+    uint8_t in[40] = {0x45}, out[40];
+    put(in + 2, 40);
+    in[6] = 0x40;
+    in[8] = 64;
+    in[9] = 1;
+    memcpy(in + 12, lease, 4);
+    memcpy(in + 16, gateway, 4);
+    in[20] = 8;
+    put(in + 24, 1234);
+    put(in + 26, 1);
+    memcpy(in + 28, "12345678MID4", 12);
+    put(in + 10, checksum(in));
+    put(in + 22, checksum(in + 20));
+    assert(!echo_reply(in, sizeof(in), out, 0, PACKET_HOST));
+    assert(!echo_reply(in, sizeof(in), out, 1, PACKET_BROADCAST));
+    assert(echo_reply(in, sizeof(in), out, 1, PACKET_HOST) == 40);
+    assert(out[0] == 0x45 && be(out + 2) == 40 && out[8] == 64 && out[9] == 1);
+    assert(!memcmp(out + 12, gateway, 4) && !memcmp(out + 16, lease, 4));
+    assert(!be(out + 20) && !memcmp(out + 24, in + 24, 16));
+    assert(!checksum(out) && !checksum(out + 20));
+    for (int n = 0; n < 40; ++n) assert(!echo_reply(in, n, out, 1, PACKET_HOST));
+    int offsets[] = {0, 3, 6, 7, 9, 10, 15, 19, 20, 21, 22, 27, 36};
+    for (size_t i = 0; i < sizeof(offsets) / sizeof(*offsets); ++i) {
+        uint8_t bad[40];
+        memcpy(bad, in, sizeof(in));
+        int pos = offsets[i];
+        bad[pos] ^= 1;
+        if (pos != 10 && pos != 22) {
+            put(bad + 10, 0);
+            put(bad + 22, 0);
+            put(bad + 10, checksum(bad));
+            put(bad + 22, checksum(bad + 20));
+        }
+        assert(!echo_reply(bad, 40, out, 1, PACKET_HOST));
+    }
+}
+
 int main(void) {
+    test_echo();
     uint8_t in[328] = {0x45}, out[328];
     in[9] = 17;
     put(in + 2, sizeof(in));
@@ -67,6 +115,6 @@ int main(void) {
     assert(!arp_reply(arp, 27, out));
     arp[27]++;
     assert(!arp_reply(arp, sizeof(arp), out));
-    puts("PASS isolated DHCP and ARP packet tests");
+    puts("PASS isolated DHCP, ARP and echo packet tests");
     return 0;
 }

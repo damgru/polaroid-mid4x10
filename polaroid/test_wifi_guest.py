@@ -82,6 +82,28 @@ class GuestTests(unittest.TestCase):
             with self.subTest(old=old, new=new):
                 self.assertFalse(valid(RENEWED.replace(old, new)))
 
+    def test_echo(self):
+        start = STAMP + b"shell 3011 3011 I MidVmEcho: wlan0-start\n"
+        reply = STAMP + b"2000 3015 3015 I MidVmEcho: wlan0-reply\n"
+        pair = start + reply
+
+        def valid(log, reconfirm=False):
+            return all(assess(BOOT, log, self.root, reconfirm=reconfirm, echo=True).values())
+
+        path = self.root / "echo4"
+        self.assertFalse(valid(GOOD + pair))
+        path.write_bytes(b"failed\n")
+        self.assertFalse(valid(GOOD + pair))
+        self.assertTrue(self.valid())
+        path.write_bytes(b"replied\n")
+        self.assertTrue(valid(GOOD + pair))
+        self.assertTrue(valid(GOOD.replace(RESULT, RENEWED) + pair, True))
+        for suffix in (b"", start, reply, reply + start, pair * 2, pair.replace(b"2000", b"1000"),
+                       pair.replace(b"wlan0", b"wlan1"), pair + DHCP + b"doQuit\n", pair + LINK):
+            self.assertFalse(valid(GOOD + suffix))
+        self.assertFalse(valid(GOOD.replace(STATE, pair + STATE)))
+        self.assertFalse(valid(GOOD + pair + LINK + RESULT))
+
     def test_complete_ordered(self):
         self.assertTrue(self.valid())
         self.assertTrue(self.valid(GOOD.replace(DISCOVER, DISCOVER * 2).replace(REQUEST, REQUEST * 2),
