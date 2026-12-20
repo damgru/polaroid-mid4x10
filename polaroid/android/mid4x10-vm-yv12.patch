@@ -1,0 +1,104 @@
+--- a/src/gallium/drivers/softpipe/sp_screen.c
++++ b/src/gallium/drivers/softpipe/sp_screen.c
+@@ -128,0 +129,6 @@
++   /* VM softpipe has no native three-plane sampler. Let Gallium lower
++    * YV12 to three R8 textures and apply the YUV conversion in the shader.
++    */
++   if (format == PIPE_FORMAT_IYUV || format == PIPE_FORMAT_R8_B8_G8_420_UNORM)
++      return false;
++
+--- a/src/gallium/frontends/dri/dri2.c
++++ b/src/gallium/frontends/dri/dri2.c
+@@ -30,0 +31 @@
++#include <sys/stat.h>
+@@ -1405,0 +1407,32 @@
++/* Android VM only. Validate the entire VKMS YV12 layout before Gallium
++ * splits the planes, including the identity of the shared DMA-BUF.
++ */
++static bool
++vm_yv12_layout(int width, int height, int fourcc, uint64_t modifier,
++               const int *fds, int count, const int *strides, const int *offsets)
++{
++   if (fourcc != DRM_FORMAT_YVU420 || modifier != DRM_FORMAT_MOD_LINEAR ||
++       count != 3 || !fds || !strides || !offsets ||
++       width <= 0 || height <= 0 || width > 4096 || height > 4096 ||
++       ((width | height) & 1))
++      return false;
++
++   const int pitch = (width + 63) & ~63;
++   const int y = pitch * height;
++   const int bytes = pitch * ((height * 3 / 2 + 63) & ~63);
++   if (strides[0] != pitch || strides[1] != pitch / 2 || strides[2] != pitch / 2 ||
++       offsets[0] != 0 || offsets[1] != y || offsets[2] != y + y / 4)
++      return false;
++
++   struct stat first;
++   if (fstat(fds[0], &first) || first.st_size != bytes)
++      return false;
++   for (int i = 1; i < 3; i++) {
++      struct stat other;
++      if (fstat(fds[i], &other) || other.st_size != bytes ||
++          first.st_dev != other.st_dev || first.st_ino != other.st_ino)
++         return false;
++   }
++   return true;
++}
++
+@@ -1446,0 +1480,8 @@
++      err = __DRI_IMAGE_ERROR_BAD_MATCH;
++      goto exit;
++   }
++
++   if (map->pipe_format == PIPE_FORMAT_IYUV && screen->fd == -1 &&
++       !strcmp(screen->base.screen->get_name(screen->base.screen), "softpipe") &&
++       (dri_flags || !vm_yv12_layout(width, height, fourcc, modifier, fds,
++                                    num_fds, strides, offsets))) {
+--- a/src/gallium/winsys/sw/dri/dri_sw_winsys.c
++++ b/src/gallium/winsys/sw/dri/dri_sw_winsys.c
+@@ -270 +270,2 @@
+-      dri_sw_dt->mapped = dri_sw_dt->data;
++      /* Keep data at the mmap base for destruction. */
++      dri_sw_dt->mapped = (uint8_t *)dri_sw_dt->data + dri_sw_dt->offset;
+@@ -314 +315 @@
+-   if (whandle->type != WINSYS_HANDLE_TYPE_FD || whandle->offset ||
++   if (whandle->type != WINSYS_HANDLE_TYPE_FD ||
+@@ -317,6 +318,21 @@
+-       !templ->width0 || !templ->height0 ||
+-       (templ->format != PIPE_FORMAT_R8G8B8A8_UNORM &&
+-        templ->format != PIPE_FORMAT_R8G8B8X8_UNORM &&
+-        templ->format != PIPE_FORMAT_B8G8R8A8_UNORM &&
+-        templ->format != PIPE_FORMAT_B8G8R8X8_UNORM) ||
+-       whandle->stride % 4 || whandle->stride / 4 < templ->width0)
++       !templ->width0 || !templ->height0)
++      return NULL;
++
++   const bool yv12 = templ->format == PIPE_FORMAT_R8_UNORM &&
++                     whandle->format == PIPE_FORMAT_IYUV;
++   if (yv12) {
++      /* Only lowered sampler planes. A separate bound on this duplicated
++       * fd is required even after the aggregate layout check in DRI.
++       */
++      if (templ->bind != PIPE_BIND_SAMPLER_VIEW ||
++          whandle->modifier != DRM_FORMAT_MOD_LINEAR || whandle->plane > 2 ||
++          templ->width0 > 4096 || templ->height0 > 4096 ||
++          whandle->stride < templ->width0 || whandle->stride > 4096 ||
++          whandle->offset > (24u << 20))
++         return NULL;
++   } else if (whandle->offset ||
++              (templ->format != PIPE_FORMAT_R8G8B8A8_UNORM &&
++               templ->format != PIPE_FORMAT_R8G8B8X8_UNORM &&
++               templ->format != PIPE_FORMAT_B8G8R8A8_UNORM &&
++               templ->format != PIPE_FORMAT_B8G8R8X8_UNORM) ||
++              whandle->stride % 4 || whandle->stride / 4 < templ->width0) {
+@@ -324,5 +340,4 @@
+-   /* Only linear, single-plane, tightly addressed XRGB/ARGB surfaces.
+-    * Pitch may include trailing padding. Validate the duplicated fd itself.
+-    */
+-   uint64_t size = (uint64_t)whandle->stride * templ->height0;
+-   if (size > SIZE_MAX)
++   }
++
++   const uint64_t size = whandle->offset + (uint64_t)whandle->stride * templ->height0;
++   if (size > SIZE_MAX || (yv12 && size > (24u << 20)))
+@@ -342,0 +358 @@
++   dt->offset = whandle->offset;

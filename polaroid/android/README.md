@@ -787,7 +787,34 @@ tree. It accepts linear or implicit-layout, zero-offset RGBA, RGBX, BGRA
 and BGRX buffers on this linear-only fixture. It checks stride and size,
 duplicates the descriptor, probes DMA-BUF synchronization and maps the
 buffer for its lifetime. Each CPU access requires START and END sync.
-Do not enable it for Lima or infer support for tiled or YUV buffers.
+Keep this out of the tablet driver. Tiled buffers are unsupported.
+
+The additional VM-only `mid4x10-vm-yv12.patch` lowers linear YV12 into
+three sampled R8 planes for softpipe. It checks the shared descriptor
+identity, offsets, pitches, even dimensions up to 4096×4096 and size.
+The mapped pointer for each plane includes its offset. Cleanup uses
+the original mapping base. Run the Mesa host test with `MESA_AOSP`
+set to the AOSP tree to exercise these functions with synthetic files
+and mocked DMA-BUF synchronization.
+
+For the real ARMv7 EGL path, build with the trusted `arm.ini` produced
+by the VM Mesa build above. Use a fresh private output directory.
+
+```sh
+python3 -B polaroid/android/build_yv12_egl.py "$AOSP" "$PROD" "$MESA_VM_BUILD" "$YV12_OUT"
+```
+
+Install the generated yv12 executable only in a disposable VM copy
+as /system/bin/yv12, root-owned mode 0755 with the system_file label.
+Run as shell UID 2000 after the allocator starts. Require four FRAME
+lines and `PASS YV12_EGL_RGB`. Repeat with argument `swap` and require
+a failure specifically at the RGBA comparison. Both runs use 384×192
+YV12 buffers with usage 0x933 and a 320×192 test pattern.
+
+Before Zygote, the control failed at eglCreateImageKHR. Changing only
+libgallium_dri.so passed both the positive and swapped-chroma checks
+with SELinux enforcing. A 2×2 pbuffer samples four tile centers per
+frame. This test does not run MediaCodec, SurfaceView or PixelCopy.
 
 In a synthetic synchronous ANativeWindow queue, three real CrOS gralloc
 buffers rotate through ten alternating red and green frames. After each

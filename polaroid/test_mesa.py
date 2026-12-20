@@ -37,10 +37,11 @@ class MesaTest(unittest.TestCase):
             src.write_bytes(before)
             with self.assertRaisesRegex(ValueError, "Unexpected Gallium"):
                 mesa_source(root, root, vm_softpipe=True)
-            for name in ("frontends/dri/drisw.c", "winsys/sw/dri/dri_sw_winsys.c"):
+            for name in ("frontends/dri/drisw.c", "winsys/sw/dri/dri_sw_winsys.c",
+                         "frontends/dri/dri2.c", "drivers/softpipe/sp_screen.c"):
                 rel = Path("src/gallium") / name
                 dest = root / "external/mesa3d" / rel
-                dest.parent.mkdir(parents=True)
+                dest.parent.mkdir(parents=True, exist_ok=True)
                 dest.write_bytes((aosp / "external/mesa3d" / rel).read_bytes())
             devices = Path("src/egl/main/egldevice.c")
             target = root / "external/mesa3d" / devices
@@ -70,6 +71,19 @@ class MesaTest(unittest.TestCase):
             winsys = (private / "src/gallium/winsys/sw/dri/dri_sw_winsys.c").read_bytes()
             for guard in (b"DMA_BUF_IOCTL_SYNC", b"size > SIZE_MAX", b"fstat(dt->fd", b"whandle->offset"):
                 self.assertIn(guard, winsys)
+            gallium = private / "src/gallium"
+            screen = (gallium / "drivers/softpipe/sp_screen.c").read_bytes()
+            self.assertIn(b"format == PIPE_FORMAT_IYUV || format == PIPE_FORMAT_R8_B8_G8_420_UNORM", screen)
+            dri = (gallium / "frontends/dri/dri2.c").read_bytes()
+            layout = dri[dri.index(b"static bool\nvm_yv12_layout"):dri.index(b"struct dri_image *\ndri2_from_dma_bufs")]
+            structure = winsys[winsys.index(b"struct dri_sw_displaytarget\n{"):]
+            callbacks = winsys[winsys.index(b"static void\ndri_sw_displaytarget_destroy"):
+                               winsys.index(b"static bool\ndri_sw_displaytarget_get_handle")]
+            (root / "actual.inc").write_bytes(layout + structure[:structure.index(b"};") + 2] + b"\n" + callbacks)
+            harness = Path(__file__).resolve().parent / "android/test_vm_yv12.c"
+            subprocess.run(["cc", "-std=c17", "-Wall", "-Werror", "-O1", "-I", root,
+                            harness, "-o", root / "test"], check=True)
+            subprocess.run([root / "test"], check=True)
             self.assertEqual(src.read_bytes(), before)
             patched = (private / path).read_bytes()
             self.assertIn(b'strcmp(version->name, "vkms") == 0', patched)

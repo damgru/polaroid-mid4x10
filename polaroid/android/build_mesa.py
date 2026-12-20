@@ -21,6 +21,8 @@ def mesa_source(aosp, out, *, vm_softpipe):
     if hashlib.sha256((source / target).read_bytes()).hexdigest() != digest:
         raise ValueError("Unexpected Mesa Android EGL source for the VKMS patch")
     for path, digest in (
+        ("frontends/dri/dri2.c", "f3d23836144b82ec3454ca99cce4ef4f1631ec6b4260f35db68eb725994b5a4d"),
+        ("drivers/softpipe/sp_screen.c", "486ac05b720c9deb2d317b11954a42c667934c7e94fe5ecc60d1e3c7ad6a722c"),
         ("frontends/dri/drisw.c", "442fb1f471c97cfb571731938f997e27253ac867ee3d4da05f8b6432cd0df414"),
         ("winsys/sw/dri/dri_sw_winsys.c", "1b8dd940007aea594188fcbcb23d4a3e5c7073a69067deb4481c02b6594b22d9"),
     ):
@@ -38,7 +40,7 @@ def mesa_source(aosp, out, *, vm_softpipe):
     private = out / "mesa-source"
     shutil.copytree(source, private, ignore=shutil.ignore_patterns(".git"), symlinks=True)
     for name in ("mid4x10-vkms-egl.patch", "mid4x10-swrast-import.patch",
-                 "mid4x10-vm-mesa-options.patch"):
+                 "mid4x10-vm-yv12.patch", "mid4x10-vm-mesa-options.patch"):
         run("git", "-C", private, "apply", "--unidiff-zero", Path(__file__).resolve().with_name(name))
     return private
 
