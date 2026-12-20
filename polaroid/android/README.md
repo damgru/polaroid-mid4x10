@@ -1565,6 +1565,13 @@ boundaries. It retries only missing data or the previous matching frame.
 This is a decoder buffer check. It cannot establish physical scanout or
 real-time playback. The original Image test remains the default.
 
+The first Surface trial reached the decoder after user 0 broadcast
+completion and Launcher3 focus. The allocator rejected a 384×240 YV12
+buffer with usage 0x933 (CPU read/write plus GPU_TEXTURE and
+COMPOSER_OVERLAY). C2SoftAvcDec reported fetchGraphicBlock status 14.
+The Activity failed in the output phase before PixelCopy could run.
+The successful Image trial used the CPU-only path (0x33).
+
 ## Stereo PCM
 
 The [audio build](../kernel/README.md#internal-rk3126-audio) runs the
