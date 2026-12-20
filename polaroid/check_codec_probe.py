@@ -1,0 +1,50 @@
+#!/usr/bin/env python3
+"""Verify one synthetic ARM Android 17 software AVC run from ordered uid/threadtime logs."""
+import argparse
+from pathlib import Path
+import re
+
+from check_stock import read_local
+from check_webview_probe import STAMP
+
+
+PACKAGE = rb"org\.mid4x10\.codecprobe"
+EXPECTED = [b"START", b"DECODER c2.android.avc.decoder",
+            *(f"FRAME index={i} ptsUs={1000000 + i * 100000}".encode() for i in range(4)),
+            b"PASS AVC_YUV420_EOS"]
+
+
+def passed(log):
+    starts = list(re.finditer(STAMP + rb"1000 +\d+ +\d+ I am_proc_start *: "
+                              rb"\[0,([1-9]\d*),(1\d{4})," + PACKAGE + rb",([^\r\n]*)", log, re.M))
+    if len(starts) != 1:
+        return False
+    pid, uid, component = starts[0].groups()
+    if not re.fullmatch(rb"(?:next-)?(?:top-)?activity,\{" + PACKAGE + rb"/(?:" + PACKAGE + rb")?\.Probe\}\]", component):
+        return False
+    # START comes from Activity.onCreate. All other events must be emitted by
+    # one background thread in that process, including any failure marker.
+    markers = list(re.finditer(STAMP + rb"(\S+) +(\d+) +(\d+) (\w) MidCodecProbe *: ([^\r\n]*)",
+                               log, re.M))
+    if [m[5] for m in markers] != EXPECTED or markers[0].start() <= starts[0].end():
+        return False
+    worker = markers[1][3]
+    if worker in (b"0", pid):
+        return False
+    for i, marker in enumerate(markers):
+        if marker.groups()[:4] != (uid, pid, worker if i else pid, b"I"):
+            return False
+    return not re.search(rb"am_(?:crash|anr) *: \[(?:" + pid + rb",0|0," + pid + rb"),"
+                         + PACKAGE + rb",", log[starts[0].end():])
+
+
+if __name__ == "__main__":
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("logcat", nargs="+", type=Path)
+    args = parser.parse_args()
+    try:
+        ok = passed(b"\n".join(read_local(p, 8 << 20) for p in args.logcat))
+    except (OSError, ValueError):
+        parser.error("Expected nonempty regular logcat files up to 8 MiB each")
+    print("PASS AVC_YUV420_EOS" if ok else "Incomplete or failed AVC test")
+    raise SystemExit(0 if ok else 2)

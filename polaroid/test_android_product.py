@@ -12,7 +12,7 @@ REQUIRED = AUDIO | HEALTH | NETWORK | SENSORS | {POWER_SERVICE}
 class ProductTest(unittest.TestCase):
     def setUp(self):
         self.values = dict(EXPECTED, PRODUCT_USE_DYNAMIC_PARTITIONS="", PRODUCT_PACKAGES=" ".join(REQUIRED),
-                           PRODUCT_VENDOR_PROPERTIES="ro.config.low_ram=true ro.zygote?=zygote32")
+                           PRODUCT_VENDOR_PROPERTIES="ro.config.low_ram=true ro.zygote?=zygote32 media.c2.hal.selection=aidl")
 
     def verify(self, **overrides):
         values = {**self.values, **overrides}
@@ -63,6 +63,14 @@ class ProductTest(unittest.TestCase):
                     self.verify(PRODUCT_PACKAGES_DEBUG=name)
                 with self.assertRaisesRegex(SystemExit, "standalone reference"):
                     self.verify(PRODUCT_PACKAGES=self.values["PRODUCT_PACKAGES"] + " " + name)
+
+    def test_codec2_aidl_only_on_vendor(self):
+        flags = self.values["PRODUCT_VENDOR_PROPERTIES"]
+        for prop in ("", "media.c2.hal.selection=hidl", "media.c2.hal.selection?=aidl"):
+            with self.assertRaisesRegex(SystemExit, "media.c2"):
+                self.verify(PRODUCT_VENDOR_PROPERTIES=flags.replace("media.c2.hal.selection=aidl", prop))
+        with self.assertRaisesRegex(SystemExit, "media.c2"):
+            self.verify(PRODUCT_SYSTEM_PROPERTIES="media.c2.hal.selection=hidl")
 
     def test_device_preserves_shader_cache_default(self):
         for key in ("SYSTEM", "VENDOR", "PRODUCT", "ODM", "SYSTEM_EXT"):

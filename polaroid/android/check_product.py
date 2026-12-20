@@ -136,6 +136,10 @@ def check(output, *, graphics=False, full=False, vm=False):
                     if prop.partition("=")[0].rstrip("?") == name]
         if settings != ([("PRODUCT_SYSTEM_PROPERTIES", f"{name}={value}")] if vm else []):
             raise SystemExit(f"Expected {name}={value} only on the VM system partition")
+    selectors = [(source, prop) for source in PROP_VARS for prop in values.get(source, "").split()
+                 if prop.partition("=")[0].rstrip("?") == "media.c2.hal.selection"]
+    if selectors != [("PRODUCT_VENDOR_PROPERTIES", "media.c2.hal.selection=aidl")]:
+        raise SystemExit("Expected media.c2.hal.selection=aidl only in vendor properties")
     properties = values.get("PRODUCT_VENDOR_PROPERTIES", "").split()
     required = {"ro.zygote": "zygote32", "ro.config.low_ram": "true"}
     missing = AUDIO.difference(values.get("PRODUCT_PACKAGES", "").split())

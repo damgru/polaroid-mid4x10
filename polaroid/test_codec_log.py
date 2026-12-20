@@ -1,0 +1,54 @@
+"""Synthetic ARM AVC probe log, including a separate decoding thread."""
+from pathlib import Path
+import subprocess
+import sys
+import tempfile
+import unittest
+
+from check_codec_probe import passed
+
+
+STAMP = b"01-02 01:02:03.123456  "
+START = (STAMP + b"1000   98   99 I am_proc_start: [0,182,10075,org.mid4x10.codecprobe,"
+         b"next-top-activity,{org.mid4x10.codecprobe/org.mid4x10.codecprobe.Probe}]\n")
+MAIN = STAMP + b"10075   182   182 I MidCodecProbe: START\n"
+WORK = STAMP + b"10075   182   195 I MidCodecProbe: "
+ROWS = [WORK + msg + b"\n" for msg in (
+    b"DECODER c2.android.avc.decoder", b"FRAME index=0 ptsUs=1000000", b"FRAME index=1 ptsUs=1100000",
+    b"FRAME index=2 ptsUs=1200000", b"FRAME index=3 ptsUs=1300000", b"PASS AVC_YUV420_EOS")]
+GOOD = START + MAIN + b"".join(ROWS)
+
+
+class CodecLogTest(unittest.TestCase):
+    def test_valid(self):
+        self.assertTrue(passed(GOOD))
+        self.assertTrue(passed(GOOD.replace(b"next-top-activity", b"activity")
+                              .replace(b"/org.mid4x10.codecprobe.", b"/.")))
+
+    def test_restart_or_failure(self):
+        for suffix in (START, START.replace(b"182", b"217").replace(b"next-top-activity", b"service"),
+                       b"am_anr  : [0,182,org.mid4x10.codecprobe,",
+                       b"am_crash: [182,0,org.mid4x10.codecprobe,",
+                       WORK.replace(b" I ", b" E ") + b"FAIL eos IllegalStateException\n"):
+            self.assertFalse(passed(GOOD + suffix))
+
+    def test_order_and_identity(self):
+        for item in (START, MAIN, *ROWS):
+            self.assertFalse(passed(GOOD.replace(item, b"")))
+            self.assertFalse(passed(GOOD.replace(item, item + item)))
+        self.assertFalse(passed(GOOD.replace(ROWS[2] + ROWS[3], ROWS[3] + ROWS[2])))
+        for before, after in ((b"1100000", b"1100001"), (b"195", b"182"), (b"10075", b"10076"),
+                              (b"182", b"191"), (b"195", b"197"), (b" I ", b" E ")):
+            self.assertFalse(passed(GOOD.replace(ROWS[2], ROWS[2].replace(before, after))))
+        self.assertFalse(passed(GOOD.replace(b"195", b"182")))
+
+    def test_rotated_logs(self):
+        with tempfile.TemporaryDirectory() as temp:
+            start, end = Path(temp) / "old", Path(temp) / "new"
+            start.write_bytes(START + MAIN + b"private-sentinel\n")
+            end.write_bytes(b"".join(ROWS))
+            script = Path(__file__).with_name("check_codec_probe.py")
+            for files, code in (((start, end), 0), ((end, start), 2)):
+                result = subprocess.run([sys.executable, "-B", script, *files], capture_output=True)
+                self.assertEqual(result.returncode, code)
+                self.assertNotIn(b"private-sentinel", result.stdout + result.stderr)

@@ -1360,6 +1360,50 @@ available while implementing a stateless Codec2 path. These tests do
 not establish MediaCodec service operation, real-time performance,
 multi-frame playback, hardware acceleration or YouTube compatibility.
 
+### Framework AVC decoder on Android 17
+
+In two ARM VM starts, mediaswcodec found the AIDL
+`android.hardware.media.c2.IComponentStore/software` instance. The
+framework tried to enumerate HIDL without hwservicemanager and reported
+only `__ApexCodecs__`. The generator added just `audio/mp4a-latm` and
+serialized 372 bytes. The software decoder XML alone is insufficient.
+In AOSP 17, `frameworks/av/media/codec2/hal/common/HalSelection.cpp`
+defaults to HIDL. Both Polaroid products now set
+`media.c2.hal.selection=aidl` in vendor properties. Restage the device
+directory before building. The change is independent of Denver.
+
+Use FFmpeg with libx264 and a new private directory outside the source
+and output trees. The explicit image check rejects an absent, duplicated
+or conflicting selector. Older images remain inspectable without
+`--codec2-aidl`.
+
+```sh
+python3 -B polaroid/audit_image.py "$VM_RAW" --variant vm --codec2-aidl
+python3 -B polaroid/android/build_codec_probe.py "$AOSP" "$PROD" "$CODEC_OUT"
+```
+
+Include the generated MidCodecProbe.apk only in a fresh disposable VM
+copy under /system/app/MidCodecProbe, with system_file labels, directory
+mode 0755 and APK mode 0644. Use unshared ext4 blocks and recheck the
+image after staging. From the VM shell after boot and user unlock, run
+`cmd activity start --user 0 -n org.mid4x10.codecprobe/.Probe`.
+Supply the host checker with private uid/threadtime logcat files in
+chronological order, including events and main buffers.
+
+```sh
+python3 -B polaroid/check_codec_probe.py "$OLDER_LOG" "$NEWER_LOG"
+```
+
+FFmpeg reproduced all 368,640 YUV bytes of the synthetic 320×192
+Baseline stream on the host. The app requires the software decoder
+`c2.android.avc.decoder`, four frames with exact sample values on all
+three planes, presentation timestamps from 1.0 to 1.3 seconds in
+100 ms steps and end of stream. The checker associates the launch
+and background decoder thread with a single app process. This tests
+buffer output, independent of display, real-time playback and the VPU.
+The first private VM copy passed the selector check. Runtime acceptance
+is pending.
+
 ## Stereo PCM
 
 The [audio build](../kernel/README.md#internal-rk3126-audio) runs the

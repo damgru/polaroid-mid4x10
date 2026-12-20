@@ -85,7 +85,7 @@ def audit_fstab(fs, variant=None):
     raise ValueError(f"stale copy /{FSTAB_DEST} for {variant or 'either variant'}")
 
 
-def audit_variant(fs, variant):
+def audit_variant(fs, variant, *, codec2_aidl=False):
     """Distinguish our two userdebug products even when built into the same output path."""
     require(variant in ("tablet", "vm"), "unknown image variant")
     vm = variant == "vm"
@@ -93,6 +93,7 @@ def audit_variant(fs, variant):
     found = set()
     timeouts = []
     priming = []
+    codec2 = []
     for root in ("/system", "/system/product", "/system/system_ext", "/system/vendor", "/system/vendor/odm"):
         for path in ("/build.prop", "/etc/build.prop"):
             props = root + path
@@ -100,6 +101,8 @@ def audit_variant(fs, variant):
                 continue
             for line in fs.contents(props).splitlines():
                 key, sep, value = line.partition(b"=")
+                if sep and key.strip().rstrip(b"?") == b"media.c2.hal.selection":
+                    codec2.append((props, line))
                 if sep and key.strip() == b"ro.hw_timeout_multiplier":
                     timeouts.append((props, value.strip()))
                 if sep and key.strip() == b"service.sf.prime_shader_cache":
@@ -125,6 +128,10 @@ def audit_variant(fs, variant):
     require(timeouts == ([("/system/build.prop", b"50")] if vm else []), f"unexpected timeout setting for {variant}")
     require(priming == ([("/system/build.prop", b"0")] if vm else []),
             f"unexpected shader cache setting for {variant}")
+    if codec2_aidl:
+        require(codec2 == [("/system/vendor/build.prop", b"media.c2.hal.selection=aidl")],
+                "expected one AIDL Codec2 selection in vendor/build.prop")
+        print("Codec2 client configured for AIDL")
     audit_fstab(fs, variant)
     # Older VM images predate this optional debug default.
     config = "/system/etc/init/mid4x10-vm-minigbm.rc"
@@ -291,13 +298,16 @@ if __name__ == "__main__":
     parser.add_argument("--aosp", type=Path, help="also check Polaroid files against the staged AOSP checkout")
     parser.add_argument("--uncompressed", action="store_true", help="reject CAPEX and stale compression settings")
     parser.add_argument("--variant", choices=("tablet", "vm"), help="check reference HAL, fstab and timeout isolation")
+    parser.add_argument("--codec2-aidl", action="store_true", help="require the AIDL Codec2 client with --variant")
     parser.add_argument("--power-queue", action="store_true", help="check the IPower FMQ policy in vendor CIL")
     args = parser.parse_args()
+    if args.codec2_aidl and not args.variant:
+        parser.error("--codec2-aidl needs --variant")
     with tempfile.TemporaryDirectory() as work:
         fs = Ext4(raw_system(args.image, Path(work)))
         audit(fs, args.aosp)
         if args.variant:
-            audit_variant(fs, args.variant)
+            audit_variant(fs, args.variant, codec2_aidl=args.codec2_aidl)
         if args.power_queue:
             audit_power_queue(fs)
         if args.uncompressed:

@@ -21,13 +21,17 @@ def host_tests(jdk):
 
 
 def build(aosp, product, out):
+    build_fixture(aosp, product, out, SOURCE, APK, "Tiles.java", host_tests, {})
+
+
+def build_fixture(aosp, product, out, source, apk, helper, tests, assets):
     if out.is_symlink():
         raise ValueError("Output must be a new directory")
     aosp, product, out = aosp.resolve(), product.resolve(), out.resolve()
     if len(product.parents) < 3 or product.parent.parts[-2:] != ("target", "product"):
         raise ValueError("Expected OUT_DIR/target/product/DEVICE")
     tree = product.parents[2]
-    if any(out.is_relative_to(root) for root in (SOURCE.parents[2], aosp, tree)):
+    if any(out.is_relative_to(root) for root in (source.parents[2], aosp, tree)):
         raise ValueError("Choose a new directory outside the sources and product output")
     out.mkdir(mode=0o700)
     jdk = aosp / "prebuilts/jdk/jdk21/linux-x86/bin"
@@ -35,7 +39,7 @@ def build(aosp, product, out):
     host = tree / "host/linux-x86"
     api = (tree / "soong/.intermediates/frameworks/base/api/android_stubs_current"
            / "android_common/turbine-combined/android_stubs_current.jar")
-    host_tests(jdk)
+    tests(jdk)
     with tempfile.TemporaryDirectory(dir=out) as temp:
         work = Path(temp)
         classes = work / "classes"
@@ -47,14 +51,16 @@ def build(aosp, product, out):
 
         run(jdk / "javac", "-J-XX:ActiveProcessorCount=1", "-Xlint:-options", "-source", "8",
             "-target", "8", "-bootclasspath", f"{sdk}/core-lambda-stubs.jar:{api}",
-            "-d", classes, SOURCE / "Probe.java", SOURCE / "Tiles.java")
+            "-d", classes, source / "Probe.java", source / helper)
         # This D8 supports up to 36. The public stubs, framework and APK require API 37.
         run(*java, "-cp", host / "framework/d8.jar", "com.android.tools.r8.D8", "--min-api", "36",
             "--thread-count", "1", "--lib", api, "--output", ".", *sorted(classes.rglob("*.class")))
         run(host / "bin/aapt2", "link", "-I", product / "system/framework/framework-res.apk",
-            "--manifest", SOURCE / "AndroidManifest.xml", "-o", "base.apk")
+            "--manifest", source / "AndroidManifest.xml", "-o", "base.apk")
         with zipfile.ZipFile(work / "base.apk", "a") as archive:
             archive.write(work / "classes.dex", "classes.dex")
+            for name, data in assets.items():
+                archive.writestr("assets/" + name, data)
         run(host / "bin/zipalign", "4", "base.apk", "aligned.apk")
         # A fresh VM gets a fresh signer. The key stays in the temporary directory.
         signing = dict(os.environ, PROBE_PASS=secrets.token_hex(24))
@@ -64,10 +70,10 @@ def build(aosp, product, out):
             env=signing)
         signer = [*java, "-jar", sdk / "linux/lib/apksigner.jar"]
         run(*signer, "sign", "--ks", "fixture.p12", "--ks-pass", "env:PROBE_PASS",
-            "--v4-signing-enabled", "false", "--out", APK, "aligned.apk", env=signing)
-        run(*signer, "verify", "--verbose", APK)
-        run(host / "bin/zipalign", "-c", "4", APK)
-        (work / APK).rename(out / APK)
+            "--v4-signing-enabled", "false", "--out", apk, "aligned.apk", env=signing)
+        run(*signer, "verify", "--verbose", apk)
+        run(host / "bin/zipalign", "-c", "4", apk)
+        (work / apk).rename(out / apk)
 
 
 if __name__ == "__main__":

@@ -142,6 +142,22 @@ service vendor.power-default /vendor/bin/hw/android.hardware.power-service.examp
                 audit_fstab(self.disk())
             shadow.unlink()
 
+    def test_codec2_selection(self):
+        self.put("system/build.prop", b"ro.build.version.sdk=37\n")
+        self.put("system/vendor/apex/com.android.hardware.audio.apex")
+        self.put("system/etc/fstab.mid4x10", (BOARD_DIR / "fstab.mid4x10").read_bytes())
+        selector = b"media.c2.hal.selection=aidl\n"
+        vendor = self.put("system/vendor/build.prop", selector)
+        audit_variant(self.disk(), "tablet", codec2_aidl=True)
+        for value in (b"", selector * 2, selector.replace(b"aidl", b"hidl")):
+            vendor.write_bytes(value or b"ro.vendor.build.version.sdk=37\n")
+            with self.assertRaisesRegex(ValueError, "Codec2"):
+                audit_variant(self.disk(), "tablet", codec2_aidl=True)
+        vendor.write_bytes(selector)
+        self.put("system/product/etc/build.prop", selector)
+        with self.assertRaisesRegex(ValueError, "Codec2"):
+            audit_variant(self.disk(), "tablet", codec2_aidl=True)
+
     def test_variant_isolation(self):
         prop = self.put("system/build.prop", b"ro.build.version.sdk=37\n")
         self.put("system/vendor/apex/com.android.hardware.audio.apex")

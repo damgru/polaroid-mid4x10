@@ -1,0 +1,14 @@
+{
+  "tadu": 2,
+  "id": "t-eff2a125-df08-4bbb-965c-218af2d017b4",
+  "title": "Exercise Android 17 MediaCodec playback through the framework on ARMv7",
+  "state": "in_progress",
+  "category": "general",
+  "type": "task",
+  "priority": "high",
+  "created": "2026-12-20",
+  "started": "2026-12-20",
+  "assignees": [
+    "agent:codex"
+  ]
+}
