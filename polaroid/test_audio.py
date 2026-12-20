@@ -90,8 +90,10 @@ class CodecTest(unittest.TestCase):
     def test_driver_lifecycle(self):
         source = read_local(self.driver / "rk312x_codec.c", 512 * 1024).decode()
         self.assertNotIn("create_freezable_workqueue(", source)
+        self.assertNotIn("init_delayed_work", source)
+        self.assertIn("msleep(3000);\n\treturn devm_snd_soc_register_component(", source)
         callbacks = []
-        for name in ("mid_profile", "quiesce", "probe", "suspend", "remove", "platform_shutdown"):
+        for name in ("mid_profile", "quiesce", "reset", "mid_init", "probe", "suspend", "remove", "platform_shutdown"):
             start = source.index(" rk312x_" + name + "(")
             callbacks.append(source[source.rindex("\nstatic ", 0, start):source.index("\n}", start) + 2])
         harness = Path(__file__).parent / "kernel/codec_lifecycle_test.c"

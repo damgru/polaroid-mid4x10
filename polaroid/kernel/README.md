@@ -1110,8 +1110,18 @@ to Capture MIC Path Main Mic. This does not establish a separate headset
 microphone. Set STOCK_MIXER to a private copy of that XML to compare these
 routes with the compiled module. The AUDIO_BUILD host test runs the patched
 probe, suspend, remove and shutdown callbacks with simulated I/O. It checks
-failure cleanup and cancellation of the pending three-second reset, mute,
-jack detection and capture work before power changes. Both probe stages
+failure cleanup and cancellation of pending mute, jack detection and
+capture work before power changes. The MID module now waits three seconds
+after clock setup before registering the component. This delays platform
+probe but avoids sleeping for three seconds inside ASoC card registration.
+Component probe completes reset and both SELECT_CURRENT writes before it
+returns. No delayed reset can overwrite DAI or mixer settings later.
+The host test injected failure at each of those four writes, checked the
+two recovery writes and verified that no component pointer was published.
+A successful probe clears stale route and capture fault state. The ARM
+guest loaded this module and passed 44.1 and 48 kHz loopback. The guest
+has no physical codec, so settling time, analog startup and restoration
+of live streams on resume still require hardware tests. Both probe stages
 reject debug GPIO, RK3128, hardware jack detection and non-MID profiles.
 The test cannot validate real interrupt timing or analog signals.
 
