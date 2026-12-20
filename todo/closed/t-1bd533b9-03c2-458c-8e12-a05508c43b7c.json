@@ -1,0 +1,19 @@
+{
+  "tadu": 2,
+  "id": "t-1bd533b9-03c2-458c-8e12-a05508c43b7c",
+  "title": "Scale decoded AVC and convert to panel RGB on physical RK3126",
+  "state": "done",
+  "category": "general",
+  "type": "task",
+  "priority": "high",
+  "created": "2026-12-20",
+  "started": "2026-12-20",
+  "assignees": [
+    "agent:codex"
+  ],
+  "closed": "2026-12-20",
+  "result": "Scale decoded AVC and convert to panel RGB on physical RK3126",
+  "evidence": [
+    "Physical stock RAM: 60/60 CRC, panel samples and bars verified for both sizes. 360p combined 1439.652 ms, 720p 2846.210 ms. Direct 720p NV12 1261.355 ms. Four QEMU tests passed, including bad reference. No display output attempted."
+  ]
+}

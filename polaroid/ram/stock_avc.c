@@ -16,6 +16,10 @@ enum { WIDTH = 320, HEIGHT = 192, COUNT = 4 };
 enum { LUMA = WIDTH * HEIGHT };
 static uint8_t pixels[LUMA * 3 / 2];
 
+#ifdef PANEL
+#include "stock_panel.h"
+#endif
+
 static void *allocate(void *ctx, WORD32 alignment, WORD32 bytes)
 {
     (void)ctx;
@@ -51,8 +55,13 @@ static int verify(unsigned index)
 
 static int decode(void)
 {
+#ifdef NV12
+    const IV_COLOR_FORMAT_T format = IV_YUV_420SP_UV;
+#else
+    const IV_COLOR_FORMAT_T format = IV_YUV_420P;
+#endif
     ih264d_create_ip_t create = {.s_ivd_create_ip_t = {
-        .u4_size = sizeof(create), .e_cmd = IVD_CMD_CREATE, .e_output_format = IV_YUV_420P,
+        .u4_size = sizeof(create), .e_cmd = IVD_CMD_CREATE, .e_output_format = format,
         .pf_aligned_alloc = allocate, .pf_aligned_free = release
     }};
     ih264d_create_op_t created = {.s_ivd_create_op_t.u4_size = sizeof(created)};
@@ -80,6 +89,10 @@ static int decode(void)
     ih264d_ctl_set_num_cores_op_t count = {.u4_size = sizeof(count)};
     if (ih264d_api_function(codec, &threads, &count) != IV_SUCCESS || count.u4_error_code)
         return 9;
+#ifdef PANEL
+    long long render_ns = 0;
+    unsigned over_budget = 0;
+#endif
     long long decode_ns = 0;
     struct timespec begin, end, before, after;
     if (clock_gettime(CLOCK_MONOTONIC, &begin))
@@ -89,8 +102,13 @@ static int decode(void)
         ivd_video_decode_ip_t frame = {
             .u4_size = sizeof(frame), .e_cmd = IVD_CMD_VIDEO_DECODE, .pv_stream_buffer = frames[i],
             .u4_num_Bytes = sizes[i], .s_out_buffer = {
+#ifdef NV12
+                .u4_num_bufs = 2, .pu1_bufs = {pixels, pixels + LUMA},
+                .u4_min_out_buf_size = {LUMA, LUMA / 2}
+#else
                 .u4_num_bufs = 3, .pu1_bufs = {pixels, pixels + LUMA, pixels + LUMA * 5 / 4},
                 .u4_min_out_buf_size = {LUMA, LUMA / 4, LUMA / 4}
+#endif
             }
         };
         ivd_video_decode_op_t result = {.u4_size = sizeof(result)};
@@ -106,7 +124,17 @@ static int decode(void)
 #ifdef MOTION
         if (clock_gettime(CLOCK_MONOTONIC, &after))
             return 7;
-        decode_ns += (after.tv_sec - before.tv_sec) * 1000000000LL + after.tv_nsec - before.tv_nsec;
+        long long frame_ns = (after.tv_sec - before.tv_sec) * 1000000000LL + after.tv_nsec - before.tv_nsec;
+        decode_ns += frame_ns;
+#ifdef PANEL
+        if (!render() || clock_gettime(CLOCK_MONOTONIC, &before))
+            return 70;
+        long long cost = (before.tv_sec - after.tv_sec) * 1000000000LL + before.tv_nsec - after.tv_nsec;
+        render_ns += cost;
+        over_budget += frame_ns + cost > 1000000000LL / 30;
+        if (!check_panel(i))
+            return 160 + i;
+#endif
 #endif
         if (!verify(i))
             return 100 + i;
@@ -119,6 +147,12 @@ static int decode(void)
         dprintf(1, "cores=%d decode_us=%lld including_crc_us=%lld\n", CORES, decode_ns / 1000, us) < 0)
         return 8;
 #endif
+#ifdef PANEL
+    if (render_ns <= 0 ||
+        dprintf(1, "XRGB8888 1024x600 render_us=%lld combined_us=%lld over_30fps_budget=%u\n",
+                render_ns / 1000, (render_ns + decode_ns) / 1000, over_budget) < 0)
+        return 8;
+#endif
     ivd_delete_ip_t destroy = {.u4_size = sizeof(destroy), .e_cmd = IVD_CMD_DELETE};
     ivd_delete_op_t destroyed = {.u4_size = sizeof(destroyed)};
     return ih264d_api_function(codec, &destroy, &destroyed) == IV_SUCCESS ? 0 : 4;
@@ -127,7 +161,9 @@ static int decode(void)
 void _start(void)
 {
     int status = decode();
-#ifdef MOTION
+#ifdef NV12
+    static const char ok[] = "ARM32 libavc H264 60/60 " DIMENSIONS " NV12 CRC verified\n";
+#elif defined(MOTION)
     static const char ok[] = "ARM32 libavc H264 60/60 " DIMENSIONS " CRC verified\n";
 #else
     static const char ok[] = "ARM32 libavc H264 4/4 I420 368640 bytes verified\n";

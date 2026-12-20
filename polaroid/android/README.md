@@ -1537,6 +1537,32 @@ These short CPU tests exclude MediaCodec, the VPU, presentation, audio,
 streaming, sustained thermal load and application overhead. They do not
 establish real-time playback in Chrome or YouTube.
 
+#### Scaling for the physical panel
+
+Add `--panel` or `--nv12` to the motion build above. Both use the same
+60 picture clip as the corresponding I420 test. Use a new directory for
+each variant. The stock RK3126 ran these probes at UID 2000, from tmpfs,
+with three cores requested. The decoder and renderer run sequentially.
+The timing columns exclude frame verification and initialization.
+
+| Input | Output in RAM | Decode ms | Scale and convert ms | Total ms | Frames above 33.33 ms |
+| --- | --- | --- | --- | --- | --- |
+| 640x360 | XRGB8888 | 378.903 | 1060.749 | 1439.652 | 1 of 60 |
+| 1280x720 | XRGB8888 | 1287.777 | 1558.433 | 2846.210 | 60 of 60 |
+| 1280x720 | NV12 | 1261.355 | omitted | 1261.355 | unmeasured |
+
+The panel mode uses the product libyuv archive to bilinearly scale I420
+to 1024x576 and convert BT.601 to a centered XRGB8888 image. Each frame
+passed an I420 CRC against FFmpeg, 187 scalar RGB samples including the
+corners (tolerance six per channel) and a check of both 12-row black bars.
+Direct NV12 output matched the FFmpeg NV12 CRC on all 60 frames.
+
+The CPU path misses a 30 fps target at 720p even before presentation.
+For fullscreen video, test the primary VOP plane with linear NV12
+and hardware scaling next. The RK3126 driver uses rk3036_win0_data
+with rk3036_win0_scl. Hardware plane acceptance, letterboxing, buffer
+import and scanout remain unverified. No display registers were accessed.
+
 ### Framework AVC decoder on Android 17
 
 In two ARM VM starts, mediaswcodec found the AIDL
