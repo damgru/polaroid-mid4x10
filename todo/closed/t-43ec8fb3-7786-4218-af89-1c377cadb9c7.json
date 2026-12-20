@@ -1,0 +1,19 @@
+{
+  "tadu": 2,
+  "id": "t-43ec8fb3-7786-4218-af89-1c377cadb9c7",
+  "title": "Verify Android 17 Bluetooth LE scanner callback for a synthetic VHCI advertisement",
+  "state": "done",
+  "category": "general",
+  "type": "task",
+  "priority": "high",
+  "created": "2026-12-20",
+  "started": "2026-12-20",
+  "assignees": [
+    "agent:codex"
+  ],
+  "closed": "2026-12-20",
+  "result": "Verify Android 17 Bluetooth LE scanner callback for a synthetic VHCI advertisement",
+  "evidence": [
+    "Android 17 ARM check_hci_vm.py --android scan passed the actual filtered callback and final HCI scan disable after one cancelled cycle. Synthetic controller only."
+  ]
+}

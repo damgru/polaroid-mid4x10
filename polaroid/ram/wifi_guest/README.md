@@ -241,3 +241,9 @@ failed the additional window check. The next snapshot passed at 312.233
 seconds. Several post-scan checks received acknowledgments. Tracing itself
 can change scheduling. This result cannot explain the earlier disconnect
 or establish a fix for the uninstrumented system.
+
+A fresh guest with the original kernel modules, radio backend and system
+image repeated the full test without the extra tracing. The last matching
+station poll was 305.863 seconds after the HTTP response. Both runs also
+passed the separate Android Bluetooth ON check in the same boot. Neither
+run measured simultaneous Bluetooth payload traffic or physical radios.

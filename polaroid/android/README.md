@@ -2331,6 +2331,13 @@ address and type, manufacturer payload, name, RSSI and legacy report
 flags. The host checks both the callback and the HCI disable command
 because stopScan returns no status. This covers neither pairing nor RF.
 
+The full Android 17 ARM run passed. The controller received scan enable,
+disable and enable again before the first report. The initial pending
+report was cancelled. The application matched the one 39-byte HCI event
+after the restart. The controller then confirmed scan disable 69 ms
+after the application reported its stop. Only the test scan permission
+was granted. No location or Bluetooth connect permission was needed.
+
 ### SystemUI and Bluetooth LE Audio in QEMU
 
 The AOSP 17 SettingsLib audio sharing check reads the dynamic switcher

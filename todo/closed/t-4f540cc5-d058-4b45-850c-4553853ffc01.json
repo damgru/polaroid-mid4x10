@@ -1,0 +1,19 @@
+{
+  "tadu": 2,
+  "id": "t-4f540cc5-d058-4b45-850c-4553853ffc01",
+  "title": "Repeat simulated Wi-Fi HTTP and measure lease retention after scans without diagnostic hooks",
+  "state": "done",
+  "category": "general",
+  "type": "task",
+  "priority": "high",
+  "created": "2026-12-20",
+  "started": "2026-12-20",
+  "assignees": [
+    "agent:codex"
+  ],
+  "closed": "2026-12-20",
+  "result": "Repeat simulated Wi-Fi HTTP and measure lease retention after scans without diagnostic hooks",
+  "evidence": [
+    "Without the extra kernel tracing, a new full guest passed --after-boot --echo --ipclient --http-peer --link-window with 305.863 seconds of observed station reports after HTTP. Android adapter ON also passed."
+  ]
+}
