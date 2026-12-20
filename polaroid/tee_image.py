@@ -122,7 +122,7 @@ def frames(log):
 
 
 def run(tmp, aosp, product, client, kernel, bios, timeout=120, graphics=None, framework=False, dual=False,
-        boot_hmac=False, vm_runtime=False, odsign=False, ams_ready=False):
+        boot_hmac=False, vm_runtime=False, odsign=False, ams_ready=False, first_user=False):
     disk = stage(tmp, aosp, product, client, graphics, vm_runtime=vm_runtime, odsign=odsign)
     card, uid = sd_card.make_card(tmp, disk, metadata=True, data_size=4096 * sd_card.MIB)
     ram = tmp / "ram.gz"
@@ -131,6 +131,10 @@ def run(tmp, aosp, product, client, kernel, bios, timeout=120, graphics=None, fr
             "printk.devkmsg=on androidboot.hardware=mid4x10 androidboot.boot_part_uuid=" + uid)
 
     def observed(log):
+        if first_user:
+            return (re.search(rb"Successfully initialized synthetic password for user 0\r*\n", log)
+                    or b"FATAL EXCEPTION IN SYSTEM PROCESS" in log
+                    or b"init: Service 'zygote' (pid " in log)
         if framework or ams_ready:
             event = b"boot_progress_ams_ready" if ams_ready else b"boot_progress_system_run"
             return (re.search(rb"I/" + event + rb"\( *\d+\): \d+\r*\n", log) and len(frames(log)) >= 2
@@ -146,7 +150,7 @@ def run(tmp, aosp, product, client, kernel, bios, timeout=120, graphics=None, fr
         return b"started service 'surfaceflinger' has pid " in log
 
     return secure_guest.boot(tmp, bios, kernel, ram, args, card=card, timeout=timeout, rng=True,
-                             stop=observed, framework=framework or ams_ready or boot_hmac or odsign, dual=dual)
+                             stop=observed, framework=framework or ams_ready or first_user or boot_hmac or odsign, dual=dual)
 
 
 def verify(normal, secure):
@@ -201,6 +205,16 @@ def framework_start(log, *, ams_ready=False):
     return int(run[1])
 
 
+def verify_first_user(log, secure):
+    framework_start(log, ams_ready=True)
+    ready = re.search(rb"^I/boot_progress_ams_ready\( *([1-9]\d*)\): \d+\r*$", log, re.M)
+    prefix = rb"^I/LockSettingsService *\( *" + ready[1] + rb"\): "
+    start = re.search(prefix + rb"Initializing synthetic password for user 0\r*$", log, re.M)
+    end = re.search(prefix + rb"Successfully initialized synthetic password for user 0\r*$", log, re.M)
+    require(start and end and ready.start() < start.start() < end.start(), "first-user initialization failed")
+    require(b"I/TA: MID4X10 AES protector imported" in secure, "missing OP-TEE AES import")
+
+
 def verify_hmac(log, secure):
     def caller(service):
         pids = re.findall(rb"init: \.\.\. started service '" + service + rb"' has pid ([1-9]\d*)\b", log)
@@ -243,6 +257,7 @@ def main():
         parser.add_argument(name, type=Path)
     parser.add_argument("--timeout", type=int, default=240)
     parser.add_argument("--vm-graphics", type=Path, help="local raw VM system image with VKMS drivers")
+    parser.add_argument("--first-user", action="store_true", help="extend --ams-ready through LockSettings setup")
     parser.add_argument("--ams-ready", action="store_true", help="extend --framework to ActivityManager readiness")
     parser.add_argument("--framework", action="store_true", help="observe system_server via VM serial logcat")
     parser.add_argument("--dual", action="store_true", help="use two CPUs with matching --dual firmware")
@@ -252,6 +267,8 @@ def main():
     args = parser.parse_args()
     if args.vm_runtime and not args.vm_graphics:
         parser.error("--vm-runtime requires --vm-graphics")
+    if args.first_user:
+        args.ams_ready = True
     if args.ams_ready:
         args.framework = True
     if args.odsign:
@@ -263,7 +280,8 @@ def main():
     with tempfile.TemporaryDirectory() as tmp:
         normal, secure = run(Path(tmp), args.aosp.resolve(), args.product.resolve(), args.client.resolve(),
                              args.kernel.resolve(), args.bios.resolve(), args.timeout, args.vm_graphics,
-                             args.framework, args.dual, args.boot_hmac, args.vm_runtime, args.odsign, args.ams_ready)
+                             args.framework, args.dual, args.boot_hmac, args.vm_runtime, args.odsign, args.ams_ready,
+                             args.first_user)
         verify(normal, secure)
         if args.odsign:
             verify_odsign(normal, secure)
@@ -281,6 +299,9 @@ def main():
             print("PASS: system_server at", framework_start(normal), "ms elapsed since boot")
         if args.ams_ready:
             print("PASS: ActivityManager ready at", framework_start(normal, ams_ready=True), "ms since boot")
+        if args.first_user:
+            verify_first_user(normal, secure)
+            print("PASS: first-user synthetic password initialized with OP-TEE AES import")
     print("PASS: OP-TEE diagnostic HAL, vdc earlyBootEnded, APEX, Zygote and SurfaceFlinger PIDs")
 
 

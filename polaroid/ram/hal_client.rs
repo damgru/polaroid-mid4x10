@@ -44,7 +44,7 @@ impl SerializedChannel for Channel {
         let key = req.len() <= Self::MAX_SIZE
             && matches!(
                 req,
-                [0x82, 0x13, ..] | [0x82, 0x18, 0x1a | 0x1e | 0x32..=0x34, ..]
+                [0x82, 0x13 | 0x14, ..] | [0x82, 0x18, 0x1a | 0x1e | 0x32..=0x34, ..]
             );
         if !key
             && !end
@@ -258,6 +258,72 @@ mod registry {
             0
         } else {
             56
+        }
+    }
+
+    // Public test vector: zero AES-256 key, 96-bit zero IV and 16 zero bytes.
+    // The test runs only on a disposable VM, independently of LockSettings.
+    fn protector() -> binder::Result<bool> {
+        use kmr_hal::hal::keymint::{
+            Algorithm::Algorithm, BlockMode::BlockMode, KeyFormat::KeyFormat,
+            KeyParameter::KeyParameter, KeyParameterValue::KeyParameterValue as V,
+            KeyPurpose::KeyPurpose, PaddingMode::PaddingMode, Tag::Tag,
+        };
+        let km = binder::check_service(KM).ok_or_else(failure)?;
+        if !km.is_remote() {
+            return Ok(false);
+        }
+        let km = <dyn IKeyMintDevice as FromIBinder>::try_from(km)?;
+        let param = |tag, value| KeyParameter { tag, value };
+        let mut import = vec![
+            param(Tag::ALGORITHM, V::Algorithm(Algorithm::AES)),
+            param(Tag::BLOCK_MODE, V::BlockMode(BlockMode::GCM)),
+            param(Tag::PADDING, V::PaddingMode(PaddingMode::NONE)),
+            param(Tag::PURPOSE, V::KeyPurpose(KeyPurpose::DECRYPT)),
+            param(Tag::MIN_MAC_LENGTH, V::Integer(96)),
+            param(Tag::NO_AUTH_REQUIRED, V::BoolValue(true)),
+            param(Tag::CREATION_DATETIME, V::DateTime(1)),
+            param(Tag::ROLLBACK_RESISTANCE, V::BoolValue(true)),
+        ];
+        let send = |p: &[KeyParameter]| km.importKey(p, KeyFormat::RAW, &[0; 32], None);
+        if !matches!(send(&import), Err(e) if e.service_specific_error() == -67) {
+            return Ok(false);
+        }
+        import.pop();
+        let blob = send(&import)?.keyBlob;
+        import.truncate(3);
+        import.push(param(Tag::MAC_LENGTH, V::Integer(128)));
+        import.push(param(Tag::NONCE, V::Blob(vec![0; 12])));
+        let begin = || {
+            km.begin(KeyPurpose::DECRYPT, &blob, &import, None)?
+                .operation
+                .ok_or_else(failure)
+        };
+        let text = [
+            0xce, 0xa7, 0x40, 0x3d, 0x4d, 0x60, 0x6b, 0x6e, 0x07, 0x4e, 0xc5, 0xd3, 0xba, 0xf3,
+            0x9d, 0x18, 0xd0, 0xd1, 0xc8, 0xa7, 0x99, 0x99, 0x6b, 0xf0, 0x26, 0x5b, 0x98, 0xb5,
+            0xd4, 0x8a, 0xb9, 0x19,
+        ];
+        let op = begin()?;
+        if !op.update(&text[..16], None, None)?.is_empty()
+            || op.finish(Some(&text[16..]), None, None, None, None)? != [0; 16]
+        {
+            return Ok(false);
+        }
+        let mut bad = text;
+        bad[31] ^= 1;
+        Ok(
+            matches!(begin()?.finish(Some(&bad), None, None, None, None),
+                    Err(e) if e.service_specific_error() == -30),
+        )
+    }
+
+    #[no_mangle]
+    pub extern "C" fn hal_protector() -> i32 {
+        if matches!(protector(), Ok(true)) {
+            0
+        } else {
+            58
         }
     }
 

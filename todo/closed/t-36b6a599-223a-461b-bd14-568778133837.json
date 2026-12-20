@@ -1,0 +1,19 @@
+{
+  "tadu": 2,
+  "id": "t-36b6a599-223a-461b-bd14-568778133837",
+  "title": "Support Android 17 LockSettingsService AES-GCM key import in disposable OP-TEE VM",
+  "state": "done",
+  "category": "general",
+  "type": "task",
+  "priority": "high",
+  "created": "2026-12-20",
+  "started": "2026-12-20",
+  "assignees": [
+    "agent:codex"
+  ],
+  "closed": "2026-12-20",
+  "result": "Support Android 17 LockSettingsService AES-GCM key import in disposable OP-TEE VM",
+  "evidence": [
+    "AES-GCM Binder probe on ARM passed including rollback unavailable, split input and invalid tag. Old TA failed the new probe. Previous HAL passed lifecycle with new TA. Full guest imported AES, initialized user 0 and reached FallbackHome, screen enable 383823 ms."
+  ]
+}

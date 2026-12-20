@@ -226,7 +226,9 @@ pub unsafe extern "C" fn check_ended(ctx: *mut KeyMintTa) -> i32 {
 // actual authorizations and enforces the early boot transition.
 fn boot_key(request: &[u8], large: bool) -> bool {
     use kmr_wire::{
-        keymint::{Algorithm, Digest, KeyParam as P, KeyPurpose, PaddingMode},
+        keymint::{
+            Algorithm, BlockMode, Digest, KeyFormat, KeyParam as P, KeyPurpose, PaddingMode,
+        },
         KeySizeInBits, RsaExponent,
     };
     match PerformOpReq::from_slice(request) {
@@ -259,6 +261,35 @@ fn boot_key(request: &[u8], large: bool) -> bool {
                         && p.contains(&P::Purpose(KeyPurpose::Verify))
                         && p.contains(&P::MaxBootLevel(30))
                         && p.iter().any(|v| matches!(v, P::CreationDatetime(_)))))
+        }
+        // Fresh user without a credential. Preserve the rollback request so
+        // AOSP can report unavailable secure deletion and Android can decide
+        // whether to retry. Never remove an authorization in the transport.
+        Ok(PerformOpReq::DeviceImportKey(r)) => {
+            let key = kmr_common::crypto::RawKeyMaterial(r.key_data);
+            let p = r.key_params;
+            !large
+                && r.attestation_key.is_none()
+                && r.key_format == KeyFormat::Raw
+                && key.0.len() == 32
+                && p.len() == 7 + usize::from(p.contains(&P::RollbackResistance))
+                && p.contains(&P::Algorithm(Algorithm::Aes))
+                && p.contains(&P::Purpose(KeyPurpose::Decrypt))
+                && p.contains(&P::BlockMode(BlockMode::Gcm))
+                && p.contains(&P::Padding(PaddingMode::None))
+                && p.contains(&P::MinMacLength(96))
+                && p.contains(&P::NoAuthRequired)
+                && p.iter().any(|v| matches!(v, P::CreationDatetime(_)))
+        }
+        Ok(PerformOpReq::DeviceBegin(r)) if r.purpose == KeyPurpose::Decrypt => {
+            let p = r.params;
+            r.auth_token.is_none()
+                && p.len() == 5
+                && p.contains(&P::Algorithm(Algorithm::Aes))
+                && p.contains(&P::BlockMode(BlockMode::Gcm))
+                && p.contains(&P::Padding(PaddingMode::None))
+                && p.contains(&P::MacLength(128))
+                && p.iter().any(|v| matches!(v, P::Nonce(n) if n.len() == 12))
         }
         Ok(PerformOpReq::DeviceBegin(r)) => {
             matches!(r.purpose, KeyPurpose::Sign | KeyPurpose::Verify)

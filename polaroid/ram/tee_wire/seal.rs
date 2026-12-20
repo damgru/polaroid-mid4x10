@@ -1,5 +1,6 @@
 // QEMU only. AOSP derives the per-blob AES-256 key and supplies the COSE
 // nonce, authenticated data and a single record (common/src/keyblob.rs).
+// LockSettings also imports a raw AES-256 key for GCM decryption without AAD.
 use alloc::{boxed::Box, vec::Vec};
 use kmr_common::{
     crypto::{self, aes, AadOperation, EmittingOperation, OpaqueOr, SymmetricOperation},
@@ -27,7 +28,7 @@ extern "C" {
 pub struct Provider;
 
 impl crypto::Aes for Provider {
-    // The trait defaults would also enable client AES key generation/import.
+    // Import only. Do not enable client AES generation.
     fn generate_key(
         &self,
         _: &mut dyn crypto::Rng,
@@ -42,13 +43,17 @@ impl crypto::Aes for Provider {
 
     fn import_key(
         &self,
-        _: &[u8],
+        data: &[u8],
         _: &[KeyParam],
     ) -> Result<(crypto::KeyMaterial, KeySizeInBits), Error> {
-        Err(km_err!(
-            UnsupportedAlgorithm,
-            "client AES import unavailable"
-        ))
+        // AOSP check_aes_import_params enforces RAW and matching KEY_SIZE.
+        // Copy straight into the zeroizing AOSP key, without a temporary Vec.
+        let key = aes::Key::Aes256(
+            data.try_into()
+                .map_err(|_| km_err!(UnsupportedKeySize, "expected 32-byte AES key"))?,
+        );
+        let size = key.size();
+        Ok((crypto::KeyMaterial::Aes(key.into()), size))
     }
 
     fn begin(
@@ -57,7 +62,7 @@ impl crypto::Aes for Provider {
         _: aes::CipherMode,
         _: SymmetricOperation,
     ) -> Result<Box<dyn EmittingOperation>, Error> {
-        Err(km_err!(UnsupportedBlockMode, "keyblob AES-GCM only"))
+        Err(km_err!(UnsupportedBlockMode, "AES-GCM only"))
     }
 
     fn begin_aead(
@@ -67,7 +72,7 @@ impl crypto::Aes for Provider {
         dir: SymmetricOperation,
     ) -> Result<Box<dyn AadOperation>, Error> {
         let OpaqueOr::Explicit(key @ aes::Key::Aes256(_)) = key else {
-            return Err(km_err!(UnsupportedKeySize, "expected AES-256 keyblob key"));
+            return Err(km_err!(UnsupportedKeySize, "expected AES-256 key"));
         };
         let aes::GcmMode::GcmTag16 { nonce } = mode else {
             return Err(km_err!(UnsupportedMacLength, "expected 128-bit tag"));
@@ -112,8 +117,18 @@ impl AadOperation for Record {
 
 impl EmittingOperation for Record {
     fn update(&mut self, data: &[u8]) -> Result<Vec<u8>, Error> {
-        let State::Aad(aad) = core::mem::replace(&mut self.state, State::Failed) else {
-            return Err(km_err!(InvalidArgument, "expected data after AAD"));
+        let previous = core::mem::replace(&mut self.state, State::Failed);
+        let aad = match previous {
+            State::Aad(aad) => aad,
+            State::Start if self.decrypt => {
+                let mut input = Vec::new();
+                input.try_reserve_exact(MAX_RECORD + TAG)?;
+                return self.append_ciphertext(crypto::RawKeyMaterial(input), data);
+            }
+            State::Ready(aad, input) if self.decrypt && aad.is_empty() => {
+                return self.append_ciphertext(input, data);
+            }
+            _ => return Err(km_err!(InvalidArgument, "unexpected GCM data")),
         };
         let tag = if self.decrypt { TAG } else { 0 };
         if data.len() <= tag || data.len() > MAX_RECORD + tag {
@@ -129,11 +144,14 @@ impl EmittingOperation for Record {
             return Err(km_err!(InvalidArgument, "incomplete keyblob record"));
         };
         let len = if self.decrypt {
+            if input.0.len() <= TAG {
+                return Err(km_err!(InvalidInputLength, "missing GCM payload or tag"));
+            }
             input.0.len() - TAG
         } else {
             input.0.len() + TAG
         };
-        let mut out = vec_try![0u8; len]?;
+        let mut out = crypto::RawKeyMaterial(vec_try![0u8; len]?);
         // SAFETY: key and nonce are fixed 32/12-byte arrays. All slices stay
         // live and disjoint until OP-TEE finishes, including tag verification.
         let ok = unsafe {
@@ -141,17 +159,38 @@ impl EmittingOperation for Record {
                 u32::from(self.decrypt),
                 key.as_ptr(),
                 self.nonce.as_ptr(),
-                aad.as_ptr(),
+                if aad.is_empty() {
+                    core::ptr::null()
+                } else {
+                    aad.as_ptr()
+                },
                 aad.len(),
                 input.0.as_ptr(),
                 input.0.len(),
-                out.as_mut_ptr(),
-                out.len(),
+                out.0.as_mut_ptr(),
+                out.0.len(),
             )
         };
         if ok != 1 {
-            return Err(km_err!(VerificationFailed, "keyblob AES-GCM failed"));
+            return Err(km_err!(VerificationFailed, "AES-GCM failed"));
         }
-        Ok(out)
+        Ok(core::mem::take(&mut out.0))
+    }
+}
+
+impl Record {
+    // Buffer split Android updates including the trailing tag. No plaintext
+    // leaves this operation until OP-TEE has verified the entire message.
+    fn append_ciphertext(
+        &mut self,
+        mut input: crypto::RawKeyMaterial,
+        data: &[u8],
+    ) -> Result<Vec<u8>, Error> {
+        if data.len() > MAX_RECORD + TAG - input.0.len() {
+            return Err(km_err!(InvalidInputLength, "GCM input too long"));
+        }
+        input.0.extend_from_slice(data);
+        self.state = State::Ready(Vec::new(), input);
+        Ok(Vec::new())
     }
 }

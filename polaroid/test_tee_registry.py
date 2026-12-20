@@ -208,6 +208,21 @@ class RegistryTest(unittest.TestCase):
             with self.assertRaises(ValueError):
                 tee_registry.verify_modules(log, accepted * count)
 
+    def test_protector_requires_registry(self):
+        result = subprocess.run([sys.executable, "-B", SCRIPT, *["."] * 4, "--protector"], capture_output=True)
+        self.assertEqual(result.returncode, 2)
+        self.assertIn(b"--protector requires --registry", result.stderr)
+
+    @unittest.skipUnless(all(os.getenv(k) for k in (*ENV, "TEE_PROTECTOR_TEST")),
+                         "needs the AES-enabled OP-TEE firmware and registry client")
+    def test_protector_guest(self):
+        paths = [os.environ[k] for k in ENV]
+        result = subprocess.run([sys.executable, "-B", SCRIPT, *paths[:4], "--registry", *paths[4:],
+                                 "--protector", "--keystore", "--agreement", "--entropy", "--module-hash", "--vold"],
+                                capture_output=True, timeout=100)
+        self.assertEqual(result.returncode, 0, result.stderr[-1500:])
+        self.assertIn(b"rollback rejection and authenticated GCM decryption passed", result.stdout)
+
     def test_vold_requires_modules(self):
         result = subprocess.run([sys.executable, "-B", SCRIPT, *["."] * 4, "--vold"], capture_output=True)
         self.assertEqual(result.returncode, 2)

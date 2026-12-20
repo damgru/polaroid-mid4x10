@@ -24,7 +24,7 @@ MANIFEST = """<manifest version="1.0" type="device" target-level="202604">
 """
 
 
-def install(root, aosp, client, compile_probe, *, entropy=False, agreement_probe=False, vold=False):
+def install(root, aosp, client, compile_probe, *, entropy=False, agreement_probe=False, vold=False, protector=False):
     if client.name != "libhal_check.so" or client.is_symlink() or not client.is_file():
         raise ValueError("expected private registry-enabled libhal_check.so")
     system = root / "system"
@@ -47,6 +47,8 @@ def install(root, aosp, client, compile_probe, *, entropy=False, agreement_probe
     compile_probe(system, aosp, CLIENT, "tee_registry.c", ["-DREGISTRY_DISCOVER", lib] if vold else [lib])
     if agreement_probe:
         compile_probe(system, aosp, "mid4x10-agreement", "tee_registry.c", ["-DREGISTRY_AGREEMENT", lib])
+    if protector:
+        compile_probe(system, aosp, "mid4x10-protector", "tee_registry.c", ["-DREGISTRY_PROTECTOR", lib])
     if entropy:
         compile_probe(system, aosp, "mid4x10-entropy", "tee_registry.c", ["-DREGISTRY_ENTROPY", lib])
     with (system / "etc/init/hw/init.rc").open("a") as rc:
@@ -65,6 +67,8 @@ on early-boot
 """)
         if agreement_probe:
             rc.write("    exec - keystore keystore -- /system/bin/mid4x10-agreement\n")
+        if protector:
+            rc.write("    exec - keystore keystore -- /system/bin/mid4x10-protector\n")
         if entropy:
             rc.write("    exec - keystore keystore -- /system/bin/mid4x10-entropy\n")
 

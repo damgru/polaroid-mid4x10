@@ -48,6 +48,9 @@ extern size_t dispatch_key(void *ctx, const uint8_t *input, size_t length, uint8
 
 static TEE_Result key_request(void *ctx, bool large, uint32_t types, TEE_Param params[4])
 {
+    // After the first import, operations can include decryption as well
+    // as signing. Keep the existing pre-import markers for boot probes.
+    static bool imported;
     uint8_t input[1024], output[2048];
     const size_t capacity = large ? 2048 : 1024;
     if (types != TEE_PARAM_TYPES(TEE_PARAM_TYPE_MEMREF_INPUT, TEE_PARAM_TYPE_MEMREF_OUTPUT,
@@ -74,10 +77,13 @@ static TEE_Result key_request(void *ctx, bool large, uint32_t types, TEE_Param p
                 IMSG("MID4X10 odsign RSA certificate generated");
             else
                 IMSG("MID4X10 boot HMAC generated");
+        } else if (output[5] == 0x14) {
+            imported = true;
+            IMSG("MID4X10 AES protector imported");
         } else if (output[5] == 0x18 && output[6] == 0x1a)
-            IMSG("MID4X10 boot signing begin");
+            IMSG("MID4X10 %s begin", imported ? "operation" : "boot signing");
         else if (output[5] == 0x18 && output[6] == 0x33)
-            IMSG("MID4X10 boot signing finish");
+            IMSG("MID4X10 %s finish", imported ? "operation" : "boot signing");
     }
     TEE_MemMove(params[1].memref.buffer, output, size);
     TEE_MemFill(output, 0, sizeof(output));

@@ -92,7 +92,7 @@ def run(args, tmp):
         disk = system_disk.make_disk(tmp, args.product, policy, args.aosp, zram=True, sd=True,
                                      services=args.product, tee_client=client, keystore=args.keystore,
                                      entropy=args.entropy, agreement_probe=args.agreement and not args.keystore,
-                                     module_hash=args.module_hash, vold=args.vold)
+                                     module_hash=args.module_hash, vold=args.vold, protector=args.protector)
         card, uid = sd_card.make_card(tmp, disk, metadata=args.module_hash)
         bootargs += " printk.devkmsg=on androidboot.hardware=mid4x10 androidboot.boot_part_uuid=" + uid
         init = (args.product / "ramdisk/init").read_bytes()
@@ -120,6 +120,11 @@ def run(args, tmp):
         if args.agreement:
             tee_registry.verify_agreement(log, firmware, args.keystore)
             print("OP-TEE SharedSecret agreement passed via " + ("keystore2" if args.keystore else "Binder probe"))
+        if args.protector:
+            tee_registry.verify_probe(log, "protector")
+            if firmware.count(b"I/TA: MID4X10 AES protector imported") != 1:
+                raise ValueError("missing or repeated AES import")
+            print("OP-TEE AES import, rollback rejection and authenticated GCM decryption passed")
         if args.entropy:
             tee_registry.verify_entropy(log)
             print("OP-TEE system PTA accepted 64 bytes via Android KeyMint addRngEntropy")
@@ -168,6 +173,7 @@ if __name__ == "__main__":
     parser.add_argument("--vold", action="store_true", help="use product vdc and vold with --module-hash")
     parser.add_argument("--module-hash", action="store_true", help="activate a product APEX and test keystore2")
     parser.add_argument("--agreement", action="store_true", help="check SharedSecret via keystore2 or a probe")
+    parser.add_argument("--protector", action="store_true", help="test LockSettings AES profile with --registry")
     parser.add_argument("--entropy", action="store_true", help="test 64-byte KeyMint RNG input with --registry")
     parser.add_argument("--keystore", action="store_true", help="also start product keystore2 with --registry")
     state = parser.add_mutually_exclusive_group()
@@ -187,6 +193,8 @@ if __name__ == "__main__":
         parser.error("--module-hash requires --keystore")
     if args.agreement and not args.registry:
         parser.error("--agreement requires --registry")
+    if args.protector and not args.registry:
+        parser.error("--protector requires --registry")
     if args.entropy and not args.registry:
         parser.error("--entropy requires --registry")
     if args.keystore and not args.registry:

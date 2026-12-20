@@ -20,7 +20,7 @@ int seal_gcm(uint32_t decrypt, const uint8_t *key, const uint8_t *nonce,
     size_t payload, written;
     int ok = 0;
 
-    if (decrypt > 1 || !key || !nonce || !aad || !aad_len || aad_len > MAX_RECORD ||
+    if (decrypt > 1 || !key || !nonce || (aad_len ? !aad : !decrypt) || aad_len > MAX_RECORD ||
         !input || !output || input_len <= (decrypt ? TAG_BYTES : 0))
         return 0;
     payload = input_len - (decrypt ? TAG_BYTES : 0);
@@ -39,7 +39,8 @@ int seal_gcm(uint32_t decrypt, const uint8_t *key, const uint8_t *nonce,
     if (TEE_SetOperationKey(op, object) != TEE_SUCCESS ||
         TEE_AEInit(op, nonce, 12, TAG_BYTES * 8, aad_len, payload) != TEE_SUCCESS)
         goto free_operation;
-    TEE_AEUpdateAAD(op, aad, aad_len);
+    if (aad_len)
+        TEE_AEUpdateAAD(op, aad, aad_len);
     written = payload;
     if (decrypt) {
         // The GP API takes a mutable tag pointer. Keep Rust's input immutable.

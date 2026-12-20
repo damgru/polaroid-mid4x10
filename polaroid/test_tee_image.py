@@ -1,7 +1,7 @@
 """Reject partial secure and normal world traces from the product VM."""
 import unittest
 
-from tee_image import frames, framework_start, verify, verify_hmac, verify_odsign
+from tee_image import frames, framework_start, verify, verify_first_user, verify_hmac, verify_odsign
 
 
 class ProductTest(unittest.TestCase):
@@ -27,6 +27,16 @@ class ProductTest(unittest.TestCase):
                        b"I/ActivityManager(  512): System now ready\r\n"
                        b"I/boot_progress_ams_ready(  512): 400000\r\n")
         self.assertEqual(framework_start(ready, ams_ready=True), 400000)
+        user = ready + (b"I/LockSettingsService(  512): Initializing synthetic password for user 0\r\n"
+                        b"I/LockSettingsService(  512): Successfully initialized synthetic password for user 0\r\n")
+        imported = b"I/TA: MID4X10 AES protector imported\n"
+        verify_first_user(user, imported)
+        for bad in (ready, user.replace(b"(  512): Successfully", b"(  513): Successfully"),
+                    user.replace(b"user 0", b"user 1"), user + b"FATAL EXCEPTION IN SYSTEM PROCESS"):
+            with self.assertRaises(ValueError):
+                verify_first_user(bad, imported)
+        with self.assertRaises(ValueError):
+            verify_first_user(user, b"")
         for bad in (log, ready.replace(b"System now ready", b"starting"),
                     ready.replace(b"ams_ready(  512", b"ams_ready(  513"),
                     ready.replace(b"350000", b"410000"),

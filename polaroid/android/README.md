@@ -5073,3 +5073,41 @@ A longer observation then caught a fatal exception in LockSettingsService during
 first-user setup. SyntheticPasswordCrypto could not import its AES key via
 KeyMint. A pass at the AMS cutoff therefore says nothing about user unlock,
 BOOT_COMPLETED or launcher visibility. Times are guest uptime on emulated ARM.
+
+#### LockSettings AES probe for a fresh VM user
+
+Rebuild the diagnostic registry HAL and the boot-state TA together. Use
+the registry test kernel, local policy and the disposable VM inputs.
+
+```sh
+python3 -B polaroid/ram/qemu_tee.py "$AOSP" "$PRODUCT" "$TEE_VIRT_KERNEL" "$TEE_BOOT_BIOS" --registry "$NEW_HAL/libhal_check.so" "$POLICY" --protector --keystore --agreement --entropy --module-hash --vold
+```
+
+The optional probe runs in its own keystore process. It requires a real
+Binder reply for rollback resistance unavailable (-67), then imports
+the decrypt-only AES-256 RAW profile used by SyntheticPasswordCrypto
+for a fresh user without a credential. It uses a public zero-key
+AES-GCM test vector, checks that update emits no plaintext, verifies
+the result on finish and requires VERIFICATION_FAILED (-30) after
+changing one bit in the authentication tag. The TA logs the successful
+import without parameters or key data. The existing command 3 retains
+its bounds. An older TA failed the new probe as expected.
+
+The framework chooses whether to retry without rollback resistance.
+The HAL never removes the request. This diagnostic backend has no
+persistent root, secure deletion, Gatekeeper or credential-bound AES
+profile. Use only disposable data. A successful Binder probe does not
+demonstrate storage recovery after a reboot.
+
+The previous HAL with the updated TA still passed the registry tests
+for entropy, shared secret, vold and module hashes. The updated HAL with
+the old TA reached these lifecycle checks but failed the AES probe.
+Deploy both together for this test.
+
+For the full product, replace `--ams-ready` with `--first-user` in the
+extended command above. It additionally requires the import in OP-TEE
+and both LockSettings initialization messages from system_server. The
+first extended trace with AES reached AMS at 318848 ms, reported
+ROLLBACK_RESISTANCE_UNAVAILABLE, completed the framework's own fallback
+and successfully initialized user 0. Settings then started FallbackHome.
+This checkpoint precedes the final launcher and BOOT_COMPLETED.

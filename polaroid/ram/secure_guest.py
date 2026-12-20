@@ -40,7 +40,7 @@ def boot(tmp, bios, kernel, ram, bootargs, *, card=None, timeout=45, rng=False, 
                     # Use only the disposable userdebug VM's serial shell.
                     vm.stdin.write(b"logcat -b events -b system -b main -b crash -v brief "
                                    b"boot_progress_preload_start:I boot_progress_preload_end:I "
-                                   b"boot_progress_pms_ready:I boot_progress_ams_ready:I ActivityManager:I Watchdog:E "
+                                   b"boot_progress_pms_ready:I boot_progress_ams_ready:I ActivityManager:I Watchdog:W LockSettingsService:I "
                                    b"keystore2:I odsign:I boot_progress_system_run:I Zygote:I SystemServer:I AndroidRuntime:E '*:S'\n")
                     vm.stdin.flush()
                     requested = True
