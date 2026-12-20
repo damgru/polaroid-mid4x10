@@ -1,0 +1,19 @@
+{
+  "tadu": 2,
+  "id": "t-2c823e7b-adac-4364-8e39-74ea4425a8ee",
+  "title": "Reject mismatched VM audio APEX before expensive preoptimization",
+  "state": "done",
+  "category": "general",
+  "type": "task",
+  "priority": "high",
+  "created": "2026-12-20",
+  "started": "2026-12-20",
+  "assignees": [
+    "agent:codex"
+  ],
+  "closed": "2026-12-20",
+  "result": "Reject mismatched VM audio APEX before expensive preoptimization",
+  "evidence": [
+    "Moved audio pin verification ahead of dex2oat. Two tests pass including the early failure path. Real alternate product rejected and bytes of signed duplex candidate matched the staged guest."
+  ]
+}

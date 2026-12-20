@@ -63,6 +63,19 @@ class ProductTest(unittest.TestCase):
             with self.assertRaisesRegex(ValueError, "base"):
                 audio_package(image, source)
 
+    def test_wrong_audio_base_stops_before_preopt(self):
+        from tee_image import stage
+        with tempfile.TemporaryDirectory() as work, patch("tee_image.prepare"), \
+                patch("tee_image.shared", return_value=False), patch("audit_image.Ext4") as fs, \
+                patch("android.build_apex_preopt.generate") as generate:
+            tmp = Path(work)
+            (tmp / "system.img").touch()
+            (tmp / "expanded.raw").touch()
+            fs.return_value.contents.return_value = b"wrong base"
+            with self.assertRaisesRegex(ValueError, "unexpected base audio APEX"):
+                stage(tmp, tmp, tmp, tmp, graphics=tmp, preopt=True, vm_audio=tmp / "candidate")
+            generate.assert_not_called()
+
     def test_audio_continuity(self):
         core = "core.IModule/default"
         effects = "effect.IFactory/default"

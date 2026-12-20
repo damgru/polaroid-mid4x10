@@ -161,6 +161,11 @@ def stage(tmp, aosp, product, client, graphics=None, *, vm_runtime=False, odsign
     disk = tmp / "expanded.raw"
     prepare(image, disk)
     require(not disk.samefile(image) and not shared(disk), "expected independent ext4 blocks")
+    if vm_audio:
+        from audit_image import Ext4
+        require(graphics, "VM audio requires virtual graphics")
+        # Validate both pins before dex2oat and stage the exact bytes checked.
+        audio = audio_package(Ext4(disk), vm_audio)
     # Removing a deduplicated Launcher3 ODEX previously freed blocks still
     # referenced by service-wifi.jar. e2fsck alone did not catch the change.
     wifi = "framework/oat/arm/apex@com.android.wifi@javalib@service-wifi.jar@classes.odex"
@@ -282,9 +287,7 @@ def stage(tmp, aosp, product, client, graphics=None, *, vm_runtime=False, odsign
                          f"ea_set {root} security.selinux u:object_r:system_file:s0"])
         add("app/MidTouchProbe/" + APK, read_local(out / APK, 1 << 20), "system_file", system=True)
     if vm_audio:
-        from audit_image import Ext4
-        require(graphics, "VM audio requires virtual graphics")
-        add(AUDIO_PATH, audio_package(Ext4(disk), vm_audio), "vendor_apex_file", replace=True)
+        add(AUDIO_PATH, audio, "vendor_apex_file", replace=True)
         # Match the terminating NUL on the original vendor APEX context.
         (tmp / "audio-context").write_bytes(b"u:object_r:vendor_apex_file:s0\0")
         commands.append(f"ea_set -f audio-context /system/vendor/{AUDIO_PATH} security.selinux")
