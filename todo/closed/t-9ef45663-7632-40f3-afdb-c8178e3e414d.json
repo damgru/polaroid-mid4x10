@@ -1,0 +1,19 @@
+{
+  "tadu": 2,
+  "id": "t-9ef45663-7632-40f3-afdb-c8178e3e414d",
+  "title": "Verify AIDL software video codec enumeration on ARM32 before app playback",
+  "state": "done",
+  "category": "general",
+  "type": "task",
+  "priority": "high",
+  "created": "2026-12-20",
+  "started": "2026-12-20",
+  "assignees": [
+    "agent:codex"
+  ],
+  "closed": "2026-12-20",
+  "result": "Verify AIDL software video codec enumeration on ARM32 before app playback",
+  "evidence": [
+    "One same-thread catalog observed after the AIDL change, five video MIME types and clean generator exit. Both old boot samples rejected. Three host tests passed. Decoder experiment remains separate."
+  ]
+}

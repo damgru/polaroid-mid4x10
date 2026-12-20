@@ -1430,8 +1430,17 @@ three planes, presentation timestamps from 1.0 to 1.3 seconds in
 100 ms steps and end of stream. The checker associates the launch
 and background decoder thread with a single app process. This tests
 buffer output, independent of display, real-time playback and the VPU.
-The first private VM copy passed the selector check. Runtime acceptance
-is pending.
+The private VM copy passed the selector check. At runtime the first
+generator process looked up IComponentStore/software in the framework
+VINTF manifest. Its worker announced software and __ApexCodecs__,
+added AVC, HEVC, VP8, VP9 and AV1, then serialized 13,548 bytes and
+exited successfully. Both previous logs failed the following check.
+The size is an observation, not a threshold. The MediaCodec frame
+test remains independent and pending.
+
+```sh
+python3 -B polaroid/check_codec_list.py "$CONSOLE" "$OLDER_LOG" "$NEWER_LOG"
+```
 
 ## Stereo PCM
 
