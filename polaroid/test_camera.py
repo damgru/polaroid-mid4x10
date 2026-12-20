@@ -3,6 +3,7 @@ import os
 from pathlib import Path
 import re
 import subprocess
+import tempfile
 import unittest
 
 from check_radio import cells
@@ -52,6 +53,90 @@ class CameraTest(unittest.TestCase):
         patch = (Path(__file__).parent / "kernel/mid4x10-cif-clock.patch").read_text()
         self.assertIn('"sclk_cif_src", "xin24m"', patch)
         self.assertIn('+\t\t\tRK2928_CLKSEL_CON(29), 7, 1, MFLAGS)', patch)
+
+        self.assertEqual(cells(old, bank + "/clk_cif_out_div", "clocks"), cells(old, mux, "phandle"))
+        sel = "/clocks/clock_regs/clk_sel_cons/sel-con@"
+        shared = sel + "0078/clk_uart2_pll_mux"
+        self.assertEqual(cells(old, sel + "0078", "reg"), (0x78, 4))
+        self.assertEqual(cells(old, shared, "rockchip,bits"), (14, 2))
+        self.assertEqual(cells(old, sel + "007c/clk_uart1_div", "clocks"), cells(old, shared, "phandle"))
+        pixel = sel + "00bc/clk_cif0_in_mux"
+        self.assertEqual(cells(old, pixel, "rockchip,bits"), (7, 1))
+        self.assertEqual(cells(old, pixel, "clocks"),
+                         cells(old, "/clocks/fixed_rate_cons/pclkin_cif", "phandle")
+                         + cells(old, "/clocks/fixed_factor_cons/pclkin_cif_inv", "phandle"))
+
+    @unittest.skipUnless(os.getenv("CAMERA_KERNEL"), "requires Linux 7.3.9 source")
+    def test_clock_writes(self):
+        kernel = Path(os.environ["CAMERA_KERNEL"])
+        clocks = kernel / "drivers/clk"
+        rockchip = (clocks / "rockchip/clk.h").read_text()
+        provider = (kernel / "include/linux/clk-provider.h").read_text()
+        mux = (clocks / "clk-mux.c").read_text()
+        div = (clocks / "clk-divider.c").read_text()
+        files = Path(__file__).resolve().parent / "kernel"
+        driver = Path("drivers/clk/rockchip/clk-rk3128.c")
+
+        def section(source, start, end):
+            first = source.index(start)
+            return source[first:source.index(end, first) + len(end)] + "\n"
+
+        def macro(source, name):
+            return section(source, "#define " + name, "\n")
+
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            target = root / driver
+            target.parent.mkdir(parents=True)
+            target.write_bytes((kernel / driver).read_bytes())
+            apply = ["git", "apply", "--unidiff-zero", files / "mid4x10-cif-clock.patch"]
+            # Accept a clean export or a copy already carrying this exact change.
+            if subprocess.run([*apply, "--reverse", "--check"], cwd=root, capture_output=True).returncode == 0:
+                subprocess.run([*apply, "--reverse"], cwd=root, check=True)
+            for patched in (False, True):
+                if patched:
+                    subprocess.run(apply, cwd=root, check=True)
+                source = target.read_text()
+                parts = [(kernel / "include/dt-bindings/clock/rk3128-cru.h").read_text()]
+                for name in ("clk_div_table", "clk_mux", "clk_divider"):
+                    parts.append(section(provider, "struct " + name + " {", "\n};"))
+                parts.extend(line for line in provider.splitlines()
+                             if line.startswith(("#define CLK_DIVIDER_", "#define CLK_MUX_", "#define CLK_GATE_")))
+                for name in ("clk_div_mask(", "to_clk_mux(", "to_clk_divider("):
+                    parts.append(macro(provider, name))
+                for name in ("enum rockchip_grf_type", "enum rockchip_clk_branch_type", "struct rockchip_clk_branch"):
+                    parts.append(section(rockchip, name + " {", "\n};"))
+                for name in ("PNAME(", "RK2928_CLKSEL_CON(", "RK2928_CLKGATE_CON("):
+                    parts.append(macro(rockchip, name))
+                for name in ("MUX", "DIV", "COMPOSITE_NOMUX", "COMPOSITE_NODIV"):
+                    parts.append(section(rockchip, "#define " + name + "(", "\n\t}"))
+                for name in ("MFLAGS", "DFLAGS", "GFLAGS"):
+                    parts.append(macro(source, name))
+                for name in ("mux_clk_cif_out_src_p", "mux_pll_src_4plls_p"):
+                    parts.append(section(source, "PNAME(" + name + ")", ";"))
+                for var, start in (("cif_mux", "MUX(SCLK_CIF_OUT_SRC,"),
+                                   ("cif_div", "DIV(SCLK_CIF_OUT,"),
+                                   ("cif_pll", "COMPOSITE_NODIV(SCLK_CIF_SRC,"),
+                                   ("uart_mux", 'MUX(0, "uart12_src",'),
+                                   ("uart1", 'COMPOSITE_NOMUX(0, "uart1_src",')):
+                    branch = section(source, start, "),\n").strip().removesuffix(",")
+                    parts.append(f"static struct rockchip_clk_branch {var} = {branch};")
+                for name in ("static inline u32 clk_mux_readl", "static inline void clk_mux_writel",
+                             "int clk_mux_val_to_index", "unsigned int clk_mux_index_to_val",
+                             "static u8 clk_mux_get_parent", "static int clk_mux_set_parent"):
+                    parts.append(section(mux, name + "(", "\n}"))
+                for name in ("static inline u32 clk_div_readl", "static inline void clk_div_writel",
+                             "static unsigned int _get_table_val", "static unsigned int _get_val",
+                             "static bool _is_valid_table_div", "static bool _is_valid_div",
+                             "int divider_get_val", "static int clk_divider_set_rate"):
+                    parts.append(section(div, name + "(", "\n}"))
+                (root / "clock.inc").write_text("\n".join(parts))
+                subprocess.run(["cc", "-std=gnu11", "-O1", "-Wall", "-Werror", "-I", root,
+                                files / "test_cif_clock.c", "-o", root / "clock"], check=True)
+                result = subprocess.run([root / "clock"], cwd=root, capture_output=True)
+                self.assertEqual(result.returncode, 0 if patched else 2, result.stderr)
+                self.assertEqual(result.stdout, b"PASS CIF and UART12 isolated\n" if patched
+                                 else b"CIF overwrote UART12\n")
 
     @unittest.skipUnless(os.getenv("LEGACY_CIF") and os.getenv("CAMERA_KERNEL"), "requires CIF sources")
     def test_parallel_registers(self):

@@ -1161,6 +1161,17 @@ Apply with `git apply --unidiff-zero` before building a separate kernel.
 The patched clock translation unit compiled for ARM. The default virtual
 test uses a simulated clock and leaves the shared Linux source unchanged.
 
+With `CAMERA_KERNEL` set, the host test uses `cc` to compile the Linux
+clock branch definitions, parent selection and divider functions in
+a temporary directory. It accepts the original source or a copy with
+the clock patch applied. The stock DT links UART1's divider to the node
+named `clk_uart2_pll_mux` at 0x78. With simulated high-word-mask registers,
+selecting xin24m in the original code changed UART12 from parent 2 to 1.
+After the patch, all 256 combinations of four UART parents, two CIF
+parents and 32 divider settings preserved independent fields. This
+exercises register writes. The sensor driver still requires an existing
+24 MHz input. No clock is switched on the tablet by this test.
+
 Both sensors and CIF remain disabled. The front endpoint uses the
 reference rising pixel clock and active-high syncs. All 15 DVP register
 offsets in the Linux PX30 table match the older RK312x ping-pong source.
