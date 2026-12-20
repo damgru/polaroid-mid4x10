@@ -367,6 +367,22 @@ four CPUs, but QEMU virt starts at MPIDR 0 and the board DT starts at
 0xf00. Linux falls back to one possible, present and online CPU. The
 test checks this fallback. It does not validate SMP on the board.
 
+To replace the syscall probe with the tablet's Android 17 first stage,
+point PRODUCT to the tablet build containing ramdisk/init.
+
+```sh
+python3 -B polaroid/qemu_early.py "$ANDROID_BUILD" --full-stock "$STOCK_DTB" --product "$PRODUCT"
+```
+
+This is a negative test without a disk. It packs the product executable
+with the SD first-stage fstab and metadata enabled, boots it in Thumb
+mode and checks the arguments and return values of eight early mounts.
+These include /proc, /sys and /sys/fs/selinux. They do not include
+/system. Android waited 10,005 ms for the synthetic boot partition UUID
+and failed device creation as expected. The test stops at that log entry,
+before a reboot. There is no recovery flag, no physical storage and no
+second stage. Keep the missing-disk case as a control for storage tests.
+
 The private loader's bootrk path and the Rockchip reference at 1ab854d
 (common/cmd_bootrk.c, common/image-fdt.c and lib/lmb.c) support a
 conditional estimate. Assume the loader's 128 MiB sizing cap is reached,

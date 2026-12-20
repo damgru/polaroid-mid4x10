@@ -1,0 +1,19 @@
+{
+  "tadu": 2,
+  "id": "t-7c80d476-60fa-43f4-8b01-1498e6bbf547",
+  "title": "Trace tablet Android first-stage init under HW77 up to the diskless partition timeout",
+  "state": "done",
+  "category": "general",
+  "type": "task",
+  "priority": "high",
+  "created": "2026-12-20",
+  "started": "2026-12-20",
+  "assignees": [
+    "agent:codex"
+  ],
+  "closed": "2026-12-20",
+  "result": "Trace tablet Android first-stage init under HW77 up to the diskless partition timeout",
+  "evidence": [
+    "HW77 in diskless QEMU, 1 GiB. Product /init Thumb entry 0x260dc0, eight mount syscalls returned zero, expected partition timeout at 10005 ms. No Android second stage."
+  ]
+}

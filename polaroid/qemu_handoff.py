@@ -83,7 +83,7 @@ def run(entry, payload, expected_r2, image, tree, *, external_ramdisk=None, afte
                 compare(sock, regs[2], tree)
                 if external_ramdisk is not None:
                     compare(sock, base, pattern)
-                    print(f"Matched {len(pattern)} synthetic ramdisk bytes at {base:#x}")
+                    print(f"Matched {len(pattern)} external ramdisk bytes at {base:#x}")
                 print(f"Stopped at pc={regs[15]:#x} r2={regs[2]:#x}, "
                       f"matched {len(image)} Image and {len(tree)} DTB bytes")
                 # Only qemu_early opts into continuing beyond the decompressor.

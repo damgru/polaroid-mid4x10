@@ -6,10 +6,30 @@ import struct
 from pathlib import Path
 import unittest
 
-from qemu_early import INIT_PC, check_gic, check_pid1, check_tick, early, page_set, regions
+from qemu_early import (FIRST_STAGE, INIT_PC, android_entry, check_first_stage, check_gic,
+                        check_pid1, check_tick, early, page_set, regions)
 
 
 class InitTest(unittest.TestCase):
+    def test_android_thumb_entry(self):
+        data = bytearray(52)
+        data[:7] = b"\x7fELF\1\1\1"
+        struct.pack_into("<HH", data, 16, 2, 40)
+        struct.pack_into("<I", data, 24, 0x260dc1)
+        self.assertEqual(android_entry(data), 0x260dc0)
+        for invalid in (b"", data[:25], data[:24] + bytes(28), bytes(24) + data[24:]):
+            with self.assertRaises(ValueError):
+                android_entry(invalid)
+
+    def test_missing_disk_is_not_a_recovery_or_early_failure(self):
+        start, wait, timeout, failure = FIRST_STAGE
+        log = b"\n".join((start, wait + b"10007ms", timeout, failure))
+        self.assertEqual(check_first_stage(log), 10007)
+        for invalid in (log.replace(wait, b""), log.replace(timeout, b""), log.replace(start, b"") + start,
+                        log.replace(b"10007ms", b"100ms"), log + b"Kernel panic", log + b"First stage mount skipped"):
+            with self.assertRaises(ValueError):
+                check_first_stage(invalid)
+
     def test_requires_user_mode_getpid_result_and_marker(self):
         regs = [0] * 17
         regs[0] = regs[5] = 1
@@ -70,6 +90,15 @@ class EarlyBootTest(unittest.TestCase):
             early(Path(os.environ["EARLY_QEMU_BUILD"]), pid1=True, full_stock=Path(os.environ["STOCK_DTB"]))
         self.assertIn("maxcpus=4, possible=present=online=1", output.getvalue())
         self.assertIn("/init entered ARM user mode, getpid()=1", output.getvalue())
+
+    @unittest.skipUnless(os.getenv("STOCK_DTB") and os.getenv("EARLY_QEMU_PRODUCT"),
+                         "requires stock DTB and ARM product")
+    def test_diskless_android_init(self):
+        with redirect_stdout(io.StringIO()) as output:
+            early(Path(os.environ["EARLY_QEMU_BUILD"]), full_stock=Path(os.environ["STOCK_DTB"]),
+                  product=Path(os.environ["EARLY_QEMU_PRODUCT"]))
+        self.assertIn("8 successful mounts", output.getvalue())
+        self.assertIn("No boot partition UUID match", output.getvalue())
 
     def test_timer(self):
         with redirect_stdout(io.StringIO()) as output:

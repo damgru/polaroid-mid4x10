@@ -136,7 +136,66 @@ def check_pid1(packet):
             "unexpected getpid result or init marker")
 
 
-def observe(sock, syms, base, blob, stale, mib=None, remap=None, timer=False, pid1=False):
+def android_entry(data):
+    # 32-bit, little-endian ARM ET_EXEC. The product uses a Thumb entry.
+    require(len(data) >= 52 and data[:7] == b"\x7fELF\1\1\1" and
+            struct.unpack_from("<HH", data, 16) == (2, 40), "expected an ARM first-stage executable")
+    entry, = struct.unpack_from("<I", data, 24)
+    require(0x10000 < entry < 0xc0000000 and entry & 1, "unexpected Thumb entry")
+    return entry - 1
+
+
+MOUNTS = ((b"tmpfs", b"/dev"), (b"devpts", b"/dev/pts"), (b"proc", b"/proc"),
+          (b"sysfs", b"/sys"), (b"selinuxfs", b"/sys/fs/selinux"), (b"tmpfs", b"/mnt"),
+          (b"tmpfs", b"/debug_ramdisk"), (b"tmpfs", b"/second_stage_resources"))
+FIRST_STAGE = (b"init: init first stage started!", b"init: Wait for boot partition returned after ",
+               b"BlockDevInitializer::InitBootDevicesFromPartUuid(): boot partition not found after polling timeout.",
+               b"init: Failed to create devices required for first stage mount")
+
+
+def check_first_stage(log):
+    require(b"First stage mount skipped" not in log and b"Kernel panic" not in log,
+            "unexpected recovery or panic")
+    offset = 0
+    for marker in FIRST_STAGE:
+        index = log.find(marker, offset)
+        require(index >= 0, "missing or out-of-order Android first-stage message")
+        offset = index + len(marker)
+    delay = log.split(FIRST_STAGE[1], 1)[1].split(b"ms", 1)[0]
+    require(delay.isdigit() and 4 <= len(delay) <= 6 and int(delay) >= 9900, "short boot partition wait")
+    return int(delay)
+
+
+def android_mounts(entry, sock, syms, read, word, stop):
+    require(request(sock, f"Z1,{syms['sys_reboot']:x},4") == b"OK", "cannot guard reboot")
+    stop(entry)
+    regs = struct.unpack("<17I", bytes.fromhex(request(sock, "g").decode()))
+    require(regs[16] & 0x3f == 0x30, "expected Thumb user mode")
+    for fs, path in MOUNTS:
+        ret = stop(syms["sys_mount"])
+        source, target, kind = struct.unpack_from("<3I", bytes.fromhex(request(sock, "g").decode()))
+        for addr, expected in ((source, fs), (target, path), (kind, fs)):
+            require(read(addr, len(expected) + 1) == expected + b"\0", "unexpected early mount")
+        stop(ret)
+        require(request(sock, "g").startswith(b"00000000"), "early mount failed")
+    print(f"Android /init: Thumb entry={entry:#x}, {len(MOUNTS)} successful mounts")
+    # Read the kernel log in memory after /dev/kmsg writes. No serial device,
+    # storage or recovery flag. Stop on the expected diskless failure.
+    base, size = word("log_buf"), word("log_buf_len")
+    require(base >= 0xc0000000 and 1024 <= size <= 1024 * 1024 and size % 1024 == 0,
+            "unexpected kernel log buffer")
+    for _ in range(24):
+        ret = stop(syms["devkmsg_write"])
+        stop(ret)
+        log = b"".join(read(base + i, 1024) for i in range(0, size, 1024))
+        if FIRST_STAGE[-1] in log:
+            delay = check_first_stage(log)
+            print(f"Android first stage started. No boot partition UUID match after {delay}ms without a disk.")
+            return
+    raise ValueError("Android did not reach the diskless failure")
+
+
+def observe(sock, syms, base, blob, stale, mib=None, remap=None, timer=False, pid1=False, entry=None):
     def read(address, size):
         data = bytes.fromhex(request(sock, f"m{address:x},{size:x}").decode())
         require(len(data) == size, "short kernel memory read")
@@ -294,6 +353,8 @@ def observe(sock, syms, base, blob, stale, mib=None, remap=None, timer=False, pi
                 stop(syms["kernel_execve"])
                 require(read(args()[0], 6) == b"/init\0", "unexpected exec target")
                 stop(syms["load_elf_binary"])
+                if entry is not None:
+                    return android_mounts(entry, sock, syms, read, word, stop)
                 stop(INIT_PC)
                 stop(syms["sys_getpid"])
                 stop(INIT_PC + 20)
@@ -301,7 +362,8 @@ def observe(sock, syms, base, blob, stale, mib=None, remap=None, timer=False, pi
                 print("External initramfs: /init entered ARM user mode, getpid()=1")
 
 
-def early(build, *, memory=False, full_stock=None, irq=False, timer=False, pid1=False):
+def early(build, *, memory=False, full_stock=None, irq=False, timer=False, pid1=False, product=None):
+    pid1 = pid1 or product is not None
     timer = timer or pid1
     irq = irq or timer
     kernel, _ = check_build(build)
@@ -323,8 +385,15 @@ def early(build, *, memory=False, full_stock=None, irq=False, timer=False, pid1=
             check_timer(full_stock)
     syms = symbols(build / "vmlinux")
     image = read_local(build / "arch/arm/boot/Image", 0x2000000)
-    # A gzip CPIO plus zero padding and synthetic XBC. Only --pid1 runs the test ELF.
-    blob = sd_bootconfig(archive(probe_init() if pid1 else b"unused").ljust(1260000, b"\0"), UID)
+    entry = None
+    if product is not None:
+        from ram.system_disk import first_stage
+        init = read_local(product / "ramdisk/init", 8 * MIB)
+        entry = android_entry(init)
+        payload = first_stage(init, sd=True, metadata=True)
+    else:
+        payload = archive(probe_init() if pid1 else b"unused").ljust(1260000, b"\0")
+    blob = sd_bootconfig(payload, UID)
     with tempfile.TemporaryDirectory() as tmp:
         path = Path(tmp) / "sd.dtb"
         _, args = board_tree(build / "rk3126-midb147pce51-sd.dtb", path, UID,
@@ -354,7 +423,7 @@ def early(build, *, memory=False, full_stock=None, irq=False, timer=False, pid1=
                 memory_mib=mib + 512, cpus=2 if irq else 1, cntfrq=RATE if timer else None,
                 after_image=partial(observe, syms=syms, base=base, blob=blob, stale=stale,
                                     mib=mib if measure and not stale else None, remap=remap,
-                                    timer=timer, pid1=pid1))
+                                    timer=timer, pid1=pid1, entry=entry))
 
 
 if __name__ == "__main__":
@@ -366,13 +435,17 @@ if __name__ == "__main__":
     parser.add_argument("--irq", action="store_true",
                         help="compare unmapped and virt GIC on in-place layout through time_init entry")
     parser.add_argument("--timer", action="store_true", help="follow first physical timer tick on virt GIC")
-    parser.add_argument("--pid1", action="store_true", help="run a diskless ARM getpid probe after the tick")
+    init = parser.add_mutually_exclusive_group()
+    init.add_argument("--product", type=Path, help="run product ramdisk/init until the missing boot partition")
+    init.add_argument("--pid1", action="store_true", help="run a diskless ARM getpid probe after the tick")
     args = parser.parse_args()
     early(args.build, memory=args.memory, full_stock=args.full_stock, irq=args.irq, timer=args.timer,
-          pid1=args.pid1)
+          pid1=args.pid1, product=args.product)
     stage = "time_init" if args.irq else "IRQ initialization"
     end = "after tick_periodic" if args.timer else f"before {stage}"
-    if args.pid1:
+    if args.product:
+        print("Stopped at first-stage mount failure. No Android second stage or physical boot tested.")
+    elif args.pid1:
         print("Stopped in test PID 1. No physical firmware or Android userspace tested.")
     else:
         print(f"Stopped {end}. No physical firmware or userspace tested.")
