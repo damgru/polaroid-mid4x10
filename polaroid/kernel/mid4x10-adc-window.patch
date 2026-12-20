@@ -1,0 +1,28 @@
+--- a/drivers/input/keyboard/adc-keys.c
++++ b/drivers/input/keyboard/adc-keys.c
+@@ -29,0 +30 @@
++	u32 tolerance_mv;
+@@ -53 +54 @@
+-	if (abs(st->keyup_voltage - value) < closest)
++	if (closest > st->tolerance_mv || abs(st->keyup_voltage - value) < closest)
+@@ -138,0 +140,10 @@
++	/* Leave gaps between keys on boards with a measured ladder window. */
++	st->tolerance_mv = U32_MAX;
++	if (device_property_present(dev, "polaroid,press-tolerance-microvolt")) {
++		error = device_property_read_u32(dev, "polaroid,press-tolerance-microvolt",
++						 &st->tolerance_mv);
++		if (error)
++			return error;
++		st->tolerance_mv /= 1000;
++	}
++
+--- a/Documentation/devicetree/bindings/input/adc-keys.yaml
++++ b/Documentation/devicetree/bindings/input/adc-keys.yaml
+@@ -27,0 +28,7 @@
++
++  polaroid,press-tolerance-microvolt:
++    description:
++      Maximum absolute difference from a button voltage for a press.
++      The driver compares values truncated to millivolts. Omit to use
++      the nearest button or key-up voltage without a distance limit.
++    multipleOf: 1000

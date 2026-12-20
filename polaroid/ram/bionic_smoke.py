@@ -80,6 +80,7 @@ def main():
     parser.add_argument("--radio", type=Path, help="QEMU only: load radio modules from kernel output")
     parser.add_argument("--radio-gpio", action="store_true", help="test simulated AXP192 outputs")
     parser.add_argument("--sensors", type=Path, help="QEMU only: STK8312 AIDL service probe directory")
+    parser.add_argument("--adc-window", action="store_true", help="test patched Polaroid ADC windows with --input")
     parser.add_argument("--input", type=Path, help="QEMU only: SD input build with simulated ADC and STK8312")
     parser.add_argument("--health-loop", action="store_true", help="test automatic HealthLoop updates with --health")
     parser.add_argument("--health", type=Path, help="AOSP Health AIDL V5 test directory for --power")
@@ -165,6 +166,8 @@ def main():
         extract_touch.validate(table)
     if args.radio_gpio and not args.radio:
         parser.error("--radio-gpio requires --radio")
+    if args.adc_window and not args.input:
+        parser.error("--adc-window requires --input")
     if args.input and (not args.first_stage or args.radio):
         parser.error("--input requires --first-stage without radio probes")
     sources = []
@@ -205,8 +208,10 @@ def main():
     if args.vkms_prime:
         sources.extend(["-DVKMS_PRIME_TEST", Path(__file__).with_name("vkms_prime.c")])
     if args.input:
+        if args.adc_window:
+            sources.append("-DADC_WINDOW_TEST")
         sources.extend(["-DINPUT_TEST", Path(__file__).with_name("input_probe.c"),
-                        '-DLADDER="' + ladder(args.input / "rk3126-midb147pce51-sd.dtb") + '"'])
+                        '-DLADDER="' + ladder(args.input / "rk3126-midb147pce51-sd.dtb", window=args.adc_window) + '"'])
     if args.avc:
         avc = args.avc / "libmid4x10_avc_probe.so"
         sources.extend(["-DAVC_TEST", avc])
@@ -507,6 +512,8 @@ def main():
             if args.power:
                 markers.append(b"AXP192 wakeup counters verified for battery, ac and usb")
                 markers.append(b"AXP192 read-only power_supply verified")
+            if args.adc_window:
+                markers.append(b"ADC five stock window edges verified")
             markers.extend([b"ADC evdev keys and error release verified",
                             b"STK8312 signed XYZ and boottime samples verified"])
         if args.usb:

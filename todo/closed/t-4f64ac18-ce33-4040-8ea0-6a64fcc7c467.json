@@ -1,0 +1,19 @@
+{
+  "tadu": 2,
+  "id": "t-4f64ac18-ce33-4040-8ea0-6a64fcc7c467",
+  "title": "Exercise volume and back key ADC transitions at nearest voltage boundaries in ARM QEMU",
+  "state": "done",
+  "category": "general",
+  "type": "task",
+  "priority": "high",
+  "created": "2026-12-20",
+  "started": "2026-12-20",
+  "assignees": [
+    "agent:codex"
+  ],
+  "closed": "2026-12-20",
+  "result": "Exercise volume and back key ADC transitions at nearest voltage boundaries in ARM QEMU",
+  "evidence": [
+    "Stock ARM adc_key_poll and Linux ARM object matched 1024 raw counts after applying the 122 mV window. Nearest-key control differed on 548. Verified all five edges and release on IIO error in diskless QEMU with a separate test driver name, negative control missed release. Legacy smoke passed, 306 regression tests passed and patched binding validated."
+  ]
+}

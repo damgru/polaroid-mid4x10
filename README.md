@@ -36,7 +36,7 @@ Każdy wynik dotyczy środowiska wskazanego w tabeli. **Na Polaroidzie przetesto
 | Aparaty | 🟡 Częściowo | Fabryczny system wykrywa przedni aparat. Odczyt identyfikatora tylnego zawiódł. Oba są wyłączone w nowym jądrze. |
 | USB i microSD | 🟡 Częściowo | W QEMU działa wirtualny kontroler USB. Rozruch z wirtualnej karty zatrzymuje się przed montowaniem przy błędnym UUID lub wskazaniu eMMC. Na tablecie nie wykryto karty. |
 | Bateria i zasilanie | 🟡 Częściowo | W QEMU BatteryService odczytuje symulowaną baterię. Po poprawce SELinux BatteryStats widzi trzy źródła wybudzeń (bateria, zasilacz i USB). Ładowanie i wybudzanie wymagają prób na płycie. |
-| Przyciski, czujniki i obrót | 🟡 Częściowo | W symulacji 768 próbek potwierdziło zgodność osi akcelerometru STK8312 z fabrycznym sterownikiem. Potrzebne są próby przycisków i obrotu tabletu. |
+| Przyciski, czujniki i obrót | 🟡 Częściowo | Po poprawce sterownik rozpoznaje przyciski tak jak fabryczny dla wszystkich 1024 odczytów ADC. W symulacji zgadzało się też 768 próbek osi STK8312. Przyciski i obrót wymagają próby na tablecie. |
 | Chrome i YouTube | ⚪ Nieprzetestowane | WebView wyświetlił lokalną stronę w QEMU. Pozostają testy obu aplikacji, w tym przeglądania internetu i odtwarzania filmu. |
 | Magazyn kluczy Androida | 🟡 Częściowo | W QEMU działa testowy KeyMint. Bez niego keystore2 zatrzymuje rozruch z błędem HARDWARE_TYPE_UNAVAILABLE. Na płycie brak potwierdzonego rozwiązania. |
 | Pamięć wewnętrzna i odzyskiwanie | 🔴 Błąd na tablecie | eMMC zgłasza błędy odczytu i zapisu. Po poprzednim przejściu przez Loader konieczna była naprawa systemu. Brakuje sprawdzonej niezależnej drogi powrotu. |

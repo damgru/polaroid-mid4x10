@@ -1596,6 +1596,50 @@ The reference is modelled as a fixed voltage without any control pin.
 | 512 | 900000 | 114 | VOLUME_DOWN |
 | 768 | 1350000 | 158 | BACK |
 
+#### ADC key windows
+
+The Android 5.1.1 kernel's adc_key_poll tests each nonzero nominal count
+with strict bounds at ±70 counts. This differs from the bootloader's
+mode selection. With a 10-bit converter and 1.8 V reference the valid
+ranges are 0–70 for volume up, 443–581 for volume down and 699–837 for
+back. Intervening readings must not generate a key. The stock decision
+here precedes the debounce timer.
+
+On a private copy of the input kernel source, apply the following patch
+once before building. It adds an optional local DT property and updates
+the binding. Without the property the patched driver retains the original
+nearest-key policy. Older kernels ignore the property and can still
+report unintended presses. Use both the patch and the new DTB together.
+
+~~~sh
+patch="$PWD/polaroid/kernel/mid4x10-adc-window.patch"
+git -C "$MMU_SRC" apply --check --unidiff-zero "$patch"
+git -C "$MMU_SRC" apply --unidiff-zero "$patch"
+polaroid/kernel/build-sd.sh --input "$MMU_SRC" "$INPUT_BUILD"
+INPUT_DTB="$INPUT_BUILD/rk3126-midb147pce51-sd.dtb" \
+  ADC_ARM_OBJECT="$INPUT_BUILD/drivers/input/keyboard/adc-keys.o" \
+  STOCK_DTB="$STOCK_DTB" STOCK_BOOT="$BOOT" STOCK_RECOVERY="$RECOVERY" \
+  PYTHONPATH=polaroid python3 -B -m unittest test_adc_window
+python3 -B polaroid/ram/bionic_smoke.py "$AOSP" "$INPUT_BUILD/arch/arm/boot/zImage" \
+  --product "$PROD" --first-stage --input "$INPUT_BUILD" --adc-window
+~~~
+
+The Unicorn comparison uses the Clang 21 ARM32 SD object layout and
+LLVM tools. With simulated IIO values truncated to millivolts, the
+nearest-key policy disagreed on 548 of 1024 possible inputs. An inclusive
+122 mV tolerance matched all 349 pressed and 675 idle inputs. This is
+specific to the table and reference above. It is not a measured error rate.
+The test also checks direct transitions, error releases and SYN_REPORT.
+
+The diskless QEMU test exercised both sides of all five edges with the
+Android 17 Bionic client. For this trial the patched driver was a separate
+module under a test platform name to coexist with the original built-in
+driver. Omitting the tolerance prevented the first expected release.
+The old input test without the new option still passed. No physical ADC
+readings were injected and hardware debounce remains unverified.
+
+#### Accelerometer and standard input checks
+
 The stock DTB lists four alternative accelerometers. The bound sensor
 on I2C2 at 0x3d, stk831x_attr input and gs_stk8312 name identify the
 driver to test. Stock gsensor reported Z = 984375 and SensorService

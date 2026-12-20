@@ -48,6 +48,14 @@ static int ready(int fd)
 static int buttons(void)
 {
     const struct { const char *count; int code, value; } steps[] = {
+#ifdef ADC_WINDOW_TEST
+        // Every adjacent pair straddles the stock abs(raw - nominal) < 70 window.
+        {"70", KEY_VOLUMEUP, 1}, {"71", KEY_VOLUMEUP, 0},
+        {"443", KEY_VOLUMEDOWN, 1}, {"442", KEY_VOLUMEDOWN, 0},
+        {"581", KEY_VOLUMEDOWN, 1}, {"582", KEY_VOLUMEDOWN, 0},
+        {"699", KEY_BACK, 1}, {"698", KEY_BACK, 0},
+        {"837", KEY_BACK, 1}, {"838", KEY_BACK, 0},
+#endif
         {"1", KEY_VOLUMEUP, 1}, {"1023", KEY_VOLUMEUP, 0},
         {"512", KEY_VOLUMEDOWN, 1}, {"1023", KEY_VOLUMEDOWN, 0},
         {"768", KEY_BACK, 1}, {"1023", KEY_BACK, 0},
@@ -65,6 +73,9 @@ static int buttons(void)
         CHECK(ev.type == EV_SYN && ev.code == SYN_REPORT);
     }
     close(fd);
+#ifdef ADC_WINDOW_TEST
+    dprintf(1, "ADC five stock window edges verified\n");
+#endif
     dprintf(1, "ADC evdev keys and error release verified\n");
     return 1;
 }

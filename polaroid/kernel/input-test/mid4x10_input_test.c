@@ -100,7 +100,9 @@ static const struct iio_map maps[] = {
 static unsigned int ladder[8];
 static unsigned int entries;
 module_param_array(ladder, uint, &entries, 0400);
-static struct property_entry props[4][3];
+static unsigned int tolerance_uv;
+module_param(tolerance_uv, uint, 0400);
+static struct property_entry props[4][4];
 static struct software_node nodes[4];
 static const struct software_node *const group[] = {nodes, nodes + 1, nodes + 2, nodes + 3, NULL};
 
@@ -144,6 +146,8 @@ static int __init test_init(void)
 
 	props[0][0] = PROPERTY_ENTRY_U32("keyup-threshold-microvolt", ladder[0]);
 	props[0][1] = PROPERTY_ENTRY_U32("poll-interval", ladder[1]);
+	if (tolerance_uv)
+		props[0][2] = PROPERTY_ENTRY_U32("polaroid,press-tolerance-microvolt", tolerance_uv);
 	nodes[0].properties = props[0];
 	for (i = 1; i <= 3; i++) {
 		props[i][0] = PROPERTY_ENTRY_U32("linux,code", ladder[2 * i]);
