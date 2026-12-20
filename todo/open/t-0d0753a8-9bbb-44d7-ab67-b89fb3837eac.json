@@ -1,0 +1,14 @@
+{
+  "tadu": 2,
+  "id": "t-0d0753a8-9bbb-44d7-ab67-b89fb3837eac",
+  "title": "Diagnose Android 17 SystemUI CustomizationProvider startup failure on ARM",
+  "state": "in_progress",
+  "category": "general",
+  "type": "task",
+  "priority": "high",
+  "created": "2026-12-20",
+  "started": "2026-12-20",
+  "assignees": [
+    "agent:codex"
+  ]
+}

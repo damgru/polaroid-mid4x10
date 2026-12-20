@@ -1,0 +1,33 @@
+--- a/audio/aidl/default/alsa/StreamAlsaMonoPipe.cpp
++++ b/audio/aidl/default/alsa/StreamAlsaMonoPipe.cpp
+@@ -31,0 +32,21 @@
++
++// QEMU diagnostic for the tinyalsav2 HAL. pcm_write() maps a positive short
++// write to -EIO, losing the count that proxy_write_with_retries needs.
++template <class Write>
++int writeFrames(alsa_device_proxy* proxy, const char* data, unsigned frames, int tries, Write write) {
++    unsigned sent = 0;
++    do {
++        const unsigned remaining = frames - sent;
++        const int ret = write(proxy->pcm, data + sent * proxy->frame_size, remaining);
++        if (ret < 0 && ret != -EAGAIN && ret != -EIO) return ret;
++        if (ret > 0) {
++            if (static_cast<unsigned>(ret) > remaining) return -EIO;
++            proxy->transferred += static_cast<unsigned>(ret);
++            sent += static_cast<unsigned>(ret);
++            if (sent == frames) return 0;
++        }
++        LOG(WARNING) << "VM PCM short write requested=" << remaining << " result=" << ret
++                     << " sent=" << sent << " left=" << frames - sent << " tries=" << tries;
++    } while (--tries > 0);
++    return -EIO;
++}
+@@ -236,3 +257,5 @@
+-            int ret = proxy_write_with_retries(mAlsaDeviceProxies[idx].get(), &buffer[0],
+-                                               framesReadOrError * mFrameSizeBytes,
+-                                               mReadWriteRetries);
++            auto* proxy = mAlsaDeviceProxies[idx].get();
++            int ret = proxy->frame_size != mFrameSizeBytes || mFrameSizeBytes == 0
++                    ? -EINVAL
++                    : writeFrames(proxy, buffer.data(), static_cast<unsigned>(framesReadOrError),
++                                  mReadWriteRetries, pcm_writei);

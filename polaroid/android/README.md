@@ -1360,6 +1360,27 @@ is two buffer durations capped at 200 ms. The command thread still
 reports a drop on expiry. Host tests exercise partial writes, deadline,
 shutdown, async bypass and errors. A live VM comparison remains necessary.
 
+For the VM-only indexed output experiment, apply
+`mid4x10-audio-pcm.patch` after the transfer and sink patches above,
+then rebuild the audio APEX. Do not mix the modified implementation
+with a different proxy ABI. This test assumes tinyalsav2 with pcm_writei
+and matching interleaved frame sizes. It leaves the tablet HAL untouched.
+
+In the 99/100 run, packet IDs 75 through 80 repeated at a distance of
+3394 frames. Replaying a 3080-frame short write, a full-block retry and
+two silence intervals of 314 and 187 frames reproduced all 105 observed
+packet IDs and relative positions. A host test using the original
+pcm_write and proxy retry code accepted 7176 frames for a 4096-frame
+request while counting only 4096. pcm_write converted the short result
+to -EIO and the retry restarted from the beginning of the buffer.
+
+The VM patch consumes the positive frame count from pcm_writei, advances
+the pointer and transferred count, and retries only the remainder within
+the original attempt budget. The host test checks all 4095 short prefixes,
+errors and exhaustion. The ARM APEX built and verified. Rerun the indexed
+check with the updated loopback module. Any missing IDs, repeats or
+spacing errors still fail even if the proxy correctly handled short writes.
+
 The product selects the vendor APEX com.android.hardware.audio and the
 AOSP effects configuration. The core AIDL v4 manifest advertises default,
 r_submix and bluetooth. Android 17 converts the XML primary module to

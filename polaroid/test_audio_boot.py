@@ -36,18 +36,24 @@ LOG = b"""12-19 10:00:00 1041 111 111 D AHAL_Module: setMasterVolume: default: 1
 
 
 class AudioBootTest(unittest.TestCase):
-    def test_sink_retry(self):
+    def run_retry_test(self, name, start_marker, end_marker):
         root = Path(__file__).resolve().parent
-        patch = (root / "android/mid4x10-audio-sink.patch").read_text()
+        patch = (root / f"android/mid4x10-audio-{name}.patch").read_text()
         additions = "\n".join(line[1:] for line in patch.splitlines() if line.startswith("+"))
-        start = additions.index("namespace {")
-        end = additions.index("}  // namespace", start) + len("}  // namespace")
+        start = additions.index(start_marker)
+        end = additions.index(end_marker, start) + len(end_marker)
         with tempfile.TemporaryDirectory() as tmp:
             (Path(tmp) / "helper.cc").write_text(additions[start:end] + "\n")
             binary = Path(tmp) / "test"
             subprocess.run(["c++", "-std=c++17", "-Wall", "-Wextra", "-Werror", "-I", tmp,
-                            root / "ram/audio_loopback/sink_test.cpp", "-o", binary], check=True)
+                            root / f"ram/audio_loopback/{name}_test.cpp", "-o", binary], check=True)
             subprocess.run([binary], check=True, timeout=10)
+
+    def test_sink_retry(self):
+        self.run_retry_test("sink", "namespace {", "}  // namespace")
+
+    def test_pcm_retry(self):
+        self.run_retry_test("pcm", "template <class Write>", "\n}")
 
     def test_stereo_requires_both_processes_and_distinct_signal(self):
         console = CONSOLE
