@@ -718,6 +718,29 @@ for glEnable(GL_TEXTURE_2D). These diagnostics do not replace the full
 VKMS check, which also rejects unrelated AVCs. The second run still
 had a wifi.interface property denial and a SystemUI restart.
 
+To test the movie renderer separately, use a Linux host with Mesa
+Softpipe, a C compiler and EGL and GLES2 development headers.
+Test the unmodified source first. Apply only on the VM checkout.
+
+```sh
+(
+    set -e
+    python3 -B polaroid/android/bootanimation/check_bootanim.py "$AOSP"
+    patch="$PWD/polaroid/android/bootanimation/bootanim-vm.patch"
+    cd "$AOSP/frameworks/base"
+    echo "82a0e023d6dcb24c045f64b1cea3ee81edb27a6877910111721a317ee20b4d42  cmds/bootanimation/BootAnimation.cpp" | sha256sum -c -
+    git apply --unidiff-zero --check "$patch"
+    git apply --unidiff-zero "$patch"
+)
+```
+
+The test executes the texture setup from BootAnimation::movie on an ES2
+context. Removing the fixed-function texture enable changed GL_INVALID_ENUM
+to GL_NO_ERROR while retaining GL_LINEAR filtering. The rebuilt ARM
+libbootanimation_preapex.so retained all 342 dynamic symbol entries and
+16 dependency and SONAME entries. Check the client logs after rebuilding
+the guest. The original animation continued after the error.
+
 The VM product installs mid4x10-vm-minigbm.rc in /system/etc/init.
 Minigbm checks the environment before reading vendor.minigbm.debug.
 Exporting 0 during early-init selects neither log_bos nor nocompression.
