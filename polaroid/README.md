@@ -1821,6 +1821,43 @@ a setParameters timeout after the screen went off, even with nohlt.
 These are different emulated machines and neither time predicts tablet
 startup latency.
 
+#### BatteryService in the SD guest
+
+Build the [AXP192 test modules](kernel/README.md#axp192-battery-and-input-monitor)
+against the guest kernel. Use the Android monitor command with
+`--qemu-radio`, `--qemu-rng`, `--qemu-monitor-graphics`,
+`--qemu-monitor-framework` and the matching complete ARM product output.
+Append `--qemu-monitor-health "$INPUT_BUILD/axp192/mid4x10_power_test.ko"`.
+The radio fixture adds the QEMU machine identifier required by the
+simulated PMIC. The physical PMIC node stays disabled. The option uses
+the VM runtime adjustments and stages preoptimized APEX applications
+on a temporary system copy. The tablet product remains unchanged.
+
+Scenario 0 models an attached battery charging with AC and USB online.
+After ActivityManager readiness the serial shell runs `dumpsys battery`
+without overrides. The verifier checks the kernel module load, Health
+process, Binder lookups from Health and system_server, the periodic
+healthd readings and the framework report. Reproduce the parser tests
+with `python3 -B -m unittest discover -s polaroid -p test_sd_health.py`.
+Set `SD_HEALTH_LOG` to a saved serial log to include the full guest check.
+
+The SD guest passed with the guard, virtual OP-TEE, H5 ROM 1 and VKMS.
+ActivityManager reported readiness at 508,492 ms. Health logged 4,127 mV
+and +434,000 µA. Java BatteryService reported AC and USB online, charging,
+4,127 mV and 97%. Temperature zero and health UNKNOWN are placeholders.
+The stock system reported 88% at the same voltage and current.
+This scenario cannot establish charge safety or calibrate the stock cell.
+
+#### Lower boot animation load in QEMU
+
+Append `--qemu-low-rate` to a graphics and framework run. Only the
+disposable system copy receives a silent 192×32 indicator. The animation
+has three frames at 10 fps and pauses for 29 frame intervals per cycle.
+The guest must report playback of this archive under the bootanim PID.
+For a timing comparison keep the product, VM options, virtual CPU count
+and host affinity fixed. Compare Zygote preload and system_run in guest
+time and check the number of loaded classes. This option is experimental.
+
 ### Radio firmware in the SD guest
 
 For a radio check, append `--qemu-radio "$RADIO_PRIVATE"` to the

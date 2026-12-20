@@ -5403,6 +5403,14 @@ appeared in this run. The idle check was replayed on the complete serial
 log. The first draw delay was unavailable. This is a single comparison
 with variable host load and does not establish a fix on the tablet.
 
+A later run on the rebuilt product reached the end of BOOT_COMPLETED
+but lost audioserver after a setParameters timeout. Both polling vCPUs
+were confined to one logical host CPU, unlike the preceding run with two
+available host CPUs. The harness now reports guest count and inherited
+CPU affinity with `--vm-poll-idle` and warns about oversubscription. It
+does not change affinity. Check CPU topology and contention separately.
+This difference alone cannot establish the cause of the restart.
+
 For the delayed wake comparison, add `--vm-audio-wake`. This implies
 `--audio-continuity`, enables monotonic audio and Binder logs, and waits
 100 seconds in the guest shell after user 0 finishes BOOT_COMPLETED

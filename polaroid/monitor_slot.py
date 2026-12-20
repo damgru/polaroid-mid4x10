@@ -61,6 +61,20 @@ def prepare(path, args, *, radio=False, h5=False, vq0=False, rom=0):
     return args + " printk.devkmsg=on loglevel=8 panic=1 earlycon=pl011,0x09000000"
 
 
+def health_modules(build, module):
+    name = "mid4x10_power_test.ko"
+    require(module.name == name and not module.is_symlink(), "expected simulated power module")
+    data = read_local(module, 2 << 20)
+    release = (build / "include/config/kernel.release").read_bytes().strip()
+    require(len(data) > 52 and data[:7] == b"\x7fELF\1\1\1" and
+            struct.unpack_from("<HH", data, 16) == (1, 40) and b"name=mid4x10_power_test\0" in data and
+            b"vermagic=" + release + b" " in data and b"linux,dummy-virt" in data and
+            b"MID4X10 simulated AXP192 supplies" in data, "wrong simulated ARM power module")
+    return [("lib/modules/" + name, 0o100644, data),
+            ("lib/modules/modules.dep", 0o100644, (name + ":\n").encode()),
+            ("lib/modules/modules.load", 0o100644, (name + "\n").encode())]
+
+
 def radio_modules(build, directory, *, h5=None):
     release = (build / "include/config/kernel.release").read_bytes().strip()
     entries = system_disk.input_modules(build, radio=directory, check_radio=True)
@@ -118,7 +132,16 @@ def verify_h5(log, *, vq0=False, rom=0):
             "H5 VQ0 peer rejected an exchange")
 
 
-def slot_observed(log, *, h5_client, framework):
+def check_animation(log):
+    launches = list(re.finditer(rb"init: \.\.\. started service 'bootanim' has pid ([1-9]\d*)\b", log))
+    require(len(launches) == 1, "expected one boot animation process")
+    pattern = (rb"^D/BootAnimation *\( *" + launches[0][1] +
+               rb"\): Playing files = /system/media/bootanimation\.zip/pulse, "
+               rb"Requested repeat = 0, playUntilComplete = false\r?$")
+    require(re.search(pattern, log[launches[0].end():], re.M), "no low-rate boot animation playback")
+
+
+def slot_observed(log, *, h5_client, framework, health=False):
     if any(marker in log for marker in (b"Failed to load kernel modules", b"Reboot failed -- System halted",
                                         b"Kernel panic", b"init: Service 'zygote' (pid ",
                                         b"init: Service 'surfaceflinger' (pid ", b"FATAL EXCEPTION IN SYSTEM PROCESS")):
@@ -127,6 +150,8 @@ def slot_observed(log, *, h5_client, framework):
         return False
     if h5_client and b"Service 'vendor.mid4x10-vm-hci' (pid " not in log:
         return False
+    if health:
+        return re.search(rb"^MID4X10-battery-(end|error)\r*\n", log, re.M) is not None
     if not framework:
         return True
     return (re.search(rb"^I/boot_progress_system_run\( *\d+\): \d+\r*\n", log, re.M) is not None
@@ -134,25 +159,34 @@ def slot_observed(log, *, h5_client, framework):
 
 
 def boot(tmp, build, work, card, path, r2, base, blob, *, radio=False, trace_rng=False, h5_client=False,
-         framework=False):
+         framework=False, health=False, low_rate=False):
     require((r2, base) == (0x65600000, 0x65bf0000), "unexpected RK monitor handoff")
     ram = tmp / "ram.gz"
     ram.write_bytes(blob)
     args = subprocess.check_output(["fdtget", "-ts", path, "/chosen", "bootargs"], text=True).strip()
+    timeout = 1800 if health else 720 if framework else 360
     normal, secure = secure_guest.boot(tmp, work, build / "arch/arm/boot/zImage", ram, args,
-                                       card=card, timeout=720 if framework else 360, rng=True, split_monitor=True,
+                                       card=card, timeout=timeout, rng=True, split_monitor=True,
                                        relocated_tree=path.read_bytes(), trace_rng=trace_rng,
-                                       framework=framework,
-                                       stop=lambda log: slot_observed(log, h5_client=h5_client, framework=framework))
+                                       framework=framework, health=health, low_rate=low_rate,
+                                       stop=lambda log: slot_observed(log, h5_client=h5_client, framework=framework,
+                                                                      health=health))
     verify_slot_boot(normal, secure, h5_client=h5_client)
     if h5_client:
         from check_hci_vm import check_h5_client
         check_h5_client(normal)
         print("PASS Android Bluetooth Binder client, HCI Reset and ACL echo over simulated H5")
+    if low_rate:
+        check_animation(normal)
     if framework:
         elapsed = framework_start(normal)
         require(len(frames(normal)) >= 2, "missing distinct VKMS frames")
         print(f"PASS SD Zygote and system_server at {elapsed} ms, distinct VKMS frames")
+    if health:
+        from check_sd_health import verify_sd_health
+        framework_start(normal, ams_ready=True)
+        verify_sd_health(normal)
+        print("PASS simulated AXP192 through Health and Java BatteryService")
     if radio:
         system_disk.verify_radio(normal)
         print("PASS first-stage RTL8723BS modules, NIC and VQ0 firmware and regulatory database lookup")

@@ -1,0 +1,78 @@
+"""Correlate the simulated AXP192, Health HAL and BatteryService in one QEMU serial log."""
+import re
+
+from check_stock import require
+
+
+# power.h does not expose a temperature or health sensor. BatteryMonitor
+# reports zero and UNKNOWN respectively, not a physical temperature reading.
+SAMPLE = b"healthd: battery l=97 v=4127 t=0.0 h=1 st=2 c=434000 chg=au"
+FIELDS = (
+    (b"AC powered", b"true"),
+    (b"USB powered", b"true"),
+    (b"Wireless powered", b"false"),
+    (b"Dock powered", b"false"),
+    (b"status", b"2"),
+    (b"health", b"1"),
+    (b"present", b"true"),
+    (b"level", b"97"),
+    (b"scale", b"100"),
+    (b"voltage", b"4127"),
+    (b"temperature", b"0"),
+    (b"technology", b"Li-ion"),
+)
+
+
+def verify_sd_health(log: bytes) -> None:
+    """Require scenario zero from module load through a live framework dump."""
+    # Do not let an echoed shell command or a partial last line count.
+    log = re.sub(rb"\r+\n", b"\n", log)
+    kernel = rb"^\[ *\d+\.\d+\] "
+
+    def one(pattern, label):
+        matches = list(re.finditer(pattern + rb"\n", log, re.M))
+        require(len(matches) == 1, "expected exactly one " + label)
+        return matches[0]
+
+    module = one(kernel + rb"init: Loaded kernel module /lib/modules/mid4x10_power_test\.ko",
+                 "AXP192 test module load")
+    service = one(kernel + rb"init: \.\.\. started service 'vendor\.health-default' has pid ([1-9]\d*)",
+                  "Health service launch")
+    require(not re.search(kernel + rb"init: (?:Service |Sending SIG\w+ to service )'vendor\.health-default'",
+                          log, re.M), "Health service stopped")
+    ready = one(rb"^I/boot_progress_ams_ready\( *([1-9]\d*)\): [1-9]\d*", "AMS ready event")
+    require(service[1] != ready[1], "Health and system_server share a PID")
+
+    def lookup(domain, pid):
+        # BatteryService and other system_server clients can both query IHealth.
+        calls = list(re.finditer(
+            kernel + rb"servicemanager: Caller\(pid=([1-9]\d*),uid=(\d+),sid=u:r:" + domain +
+            rb":s0\) Found android\.hardware\.health\.IHealth/default in device VINTF manifest\.\n",
+            log, re.M))
+        require(calls and all(m.groups() == (pid, b"1000") for m in calls),
+                "missing or inconsistent IHealth caller " + domain.decode())
+        return calls[0]
+
+    hal = lookup(b"hal_health_default", service[1])
+    server = lookup(b"system_server", ready[1])
+    samples = list(re.finditer(kernel + rb"(healthd: battery [^\n]*)\n", log, re.M))
+    require(samples and all(m[1] == SAMPLE for m in samples)
+            and b"healthd: No battery devices found" not in log, "unexpected healthd battery state")
+
+    require(not re.search(rb"^MID4X10-battery-error$", log, re.M), "battery dump command failed")
+    start = one(rb"^MID4X10-battery-start", "battery start marker")
+    end = one(rb"^MID4X10-battery-end", "battery end marker")
+    stages = (module, service, hal, samples[0], server, ready, start, end)
+    require(all(a.end() <= b.start() for a, b in zip(stages, stages[1:])), "unexpected Health event order")
+    dump = log[start.end():end.start()].splitlines()
+    heading = b"Current Battery Service state:"
+    require(dump.count(heading) == 1 and not any(b"UPDATES STOPPED" in line for line in dump),
+            "missing or overridden BatteryService report")
+    # Ignore AOSP's dynamic broadcast timings and unrelated console records.
+    index = dump.index(heading)
+    for name, value in FIELDS:
+        prefix = b"  " + name + b":"
+        lines = [i for i, line in enumerate(dump) if line.startswith(prefix)]
+        require(len(lines) == 1 and lines[0] > index and dump[lines[0]] == prefix + b" " + value,
+                "unexpected BatteryService " + name.decode())
+        index = lines[0]

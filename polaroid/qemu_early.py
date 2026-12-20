@@ -331,9 +331,12 @@ def virt_rng_tree(path):
         require(cells(path, node, prop) == values, "unexpected virtual RNG transport")
 
 
-def guest_modules(build, vkms=None, rng=None, *, radio=None, h5=None):
+def guest_modules(build, vkms=None, rng=None, *, radio=None, h5=None, health=None):
     require(h5 is None or radio is not None, "H5 requires the radio fixture")
     entries = vkms_entries(build, vkms) if vkms is not None else []
+    if health is not None:
+        from monitor_slot import health_modules
+        entries.extend(health_modules(build, health))
     if radio is not None:
         from monitor_slot import radio_modules
         entries.extend(radio_modules(build, radio, h5=h5))
@@ -754,7 +757,10 @@ def early(build, *, memory=False, full_stock=None, irq=False, timer=False, pid1=
           qemu_rng=None, stock_slot=None, rockchip_fixups=False, loader_fdt=None, loader_args=None,
           trust_gap=False, qemu_monitor=None, qemu_radio=None, qemu_h5=None, qemu_vq0=False, qemu_rom=0,
           qemu_h5_client=None, qemu_monitor_graphics=None, qemu_monitor_framework=False,
-          qemu_sd_guard=False):
+          qemu_sd_guard=False, qemu_monitor_health=None, qemu_low_rate=False):
+    require(not qemu_low_rate or qemu_monitor_framework, "low-rate animation needs monitor framework")
+    if qemu_monitor_health:
+        require(qemu_monitor_framework and qemu_radio, "Health needs monitor framework and virtual radio")
     require(not qemu_sd_guard or qemu_monitor, "SD guard requires --qemu-monitor")
     require(not qemu_monitor_framework or qemu_monitor_graphics,
             "monitor framework requires --qemu-monitor-graphics")
@@ -836,7 +842,8 @@ def early(build, *, memory=False, full_stock=None, irq=False, timer=False, pid1=
         init = read_local(product / "ramdisk/init", 8 * MIB)
         entry = android_entry(init)
         display = qemu_monitor_graphics[0] if qemu_monitor_graphics else qemu_vkms
-        modules = guest_modules(build, display, qemu_rng, radio=qemu_radio, h5=qemu_h5)
+        modules = guest_modules(build, display, qemu_rng, radio=qemu_radio, h5=qemu_h5,
+                                health=qemu_monitor_health)
         payload = first_stage(init, sd=True, metadata=True, extra=modules)
     else:
         payload = archive(probe_init() if pid1 else b"unused").ljust(1260000, b"\0")
@@ -845,7 +852,9 @@ def early(build, *, memory=False, full_stock=None, irq=False, timer=False, pid1=
         if qemu_monitor:
             work, aosp, client = qemu_monitor
             graphics = qemu_monitor_graphics[1] if qemu_monitor_graphics else None
-            tablet_system = stage(Path(tmp), aosp, product, client, graphics, h5_client=qemu_h5_client)
+            tablet_system = stage(Path(tmp), aosp, product, client, graphics, h5_client=qemu_h5_client,
+                                  vm_runtime=bool(qemu_monitor_health), preopt=bool(qemu_monitor_health),
+                                  low_rate=qemu_low_rate)
         if tablet:
             from ram.sd_card import make_card
             require(not tablet_system.is_symlink() and tablet_system.is_file() and
@@ -985,7 +994,8 @@ def early(build, *, memory=False, full_stock=None, irq=False, timer=False, pid1=
                 normal = monitor_slot.boot(Path(tmp), build, work, card, path, r2, base, blob,
                                            radio=bool(qemu_radio), trace_rng=qemu_rng is not None,
                                            h5_client=qemu_h5_client is not None,
-                                           framework=qemu_monitor_framework)
+                                           framework=qemu_monitor_framework, health=bool(qemu_monitor_health),
+                                           low_rate=qemu_low_rate)
                 check_sd_medium(actual, normal)
                 if qemu_sd_guard:
                     sd_guard.verify(normal, accepted=True)
@@ -1055,6 +1065,9 @@ if __name__ == "__main__":
                         help="select the simulated controller revision for --qemu-vq0")
     parser.add_argument("--qemu-sd-guard", action="store_true",
                         help="verify SD and eMMC arguments with a guarded PID 1 on the disposable SD slot")
+    parser.add_argument("--qemu-low-rate", action="store_true", help="stage the quiet boot animation in QEMU")
+    parser.add_argument("--qemu-monitor-health", type=Path, metavar="POWER_TEST_KO",
+                        help="read a simulated AXP192 through Android BatteryService with VM runtime and preopt")
     parser.add_argument("--qemu-monitor-framework", action="store_true",
                         help="wait for system_server and changing VKMS frames in the SD slot")
     parser.add_argument("--qemu-monitor-graphics", nargs=2, type=Path, metavar=("VKMS_KO", "VM_RAW"),
@@ -1081,7 +1094,8 @@ if __name__ == "__main__":
               qemu_monitor=args.qemu_monitor, qemu_radio=args.qemu_radio, qemu_h5=args.qemu_h5,
               qemu_vq0=args.qemu_vq0, qemu_rom=args.qemu_rom, qemu_h5_client=args.qemu_h5_client,
               qemu_monitor_graphics=args.qemu_monitor_graphics,
-              qemu_monitor_framework=args.qemu_monitor_framework, qemu_sd_guard=args.qemu_sd_guard)
+              qemu_monitor_framework=args.qemu_monitor_framework, qemu_sd_guard=args.qemu_sd_guard,
+              qemu_monitor_health=args.qemu_monitor_health, qemu_low_rate=args.qemu_low_rate)
     except TabletBlocked as error:
         raise SystemExit(str(error)) from None
     stage = "time_init" if args.irq else "IRQ initialization"

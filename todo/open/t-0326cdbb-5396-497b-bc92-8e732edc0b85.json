@@ -1,0 +1,14 @@
+{
+  "tadu": 2,
+  "id": "t-0326cdbb-5396-497b-bc92-8e732edc0b85",
+  "title": "Measure a lightweight ARMv7 boot animation against Zygote preload and system_server startup in the same SD profile",
+  "state": "in_progress",
+  "category": "general",
+  "type": "task",
+  "priority": "high",
+  "created": "2026-12-20",
+  "started": "2026-12-20",
+  "assignees": [
+    "agent:codex"
+  ]
+}

@@ -119,7 +119,7 @@ def compact_heap(props):
 
 
 def stage(tmp, aosp, product, client, graphics=None, *, vm_runtime=False, odsign=False, vm_launcher=False,
-          preopt=False, vm_audio=None, vm_compact_heap=False, vm_touch=None, h5_client=None):
+          preopt=False, vm_audio=None, vm_compact_heap=False, vm_touch=None, h5_client=None, low_rate=False):
     require(not vm_compact_heap or vm_runtime, "compact heap requires VM runtime")
     image = product / "system.img"
     disk = tmp / "expanded.raw"
@@ -159,6 +159,16 @@ def stage(tmp, aosp, product, client, graphics=None, *, vm_runtime=False, odsign
     add("etc/init/mid4x10-keymint.rc", RC.encode())
     add("etc/vintf/manifest/mid4x10-keymint.xml",
         tee_registry.MANIFEST.replace(' target-level="202604"', '').encode())
+    if low_rate:
+        from audit_image import Ext4
+        from check_audio_boot import low_rate_clip
+        require(graphics, "low-rate animation requires virtual graphics")
+        source = Ext4(disk)
+        require(not source.read("stat", "/system/media/bootanimation.zip"), "existing boot animation")
+        if not source.read("stat", "/system/media"):
+            commands.extend(["mkdir /system/media", "set_inode_field /system/media mode 040755",
+                             "ea_set /system/media security.selinux u:object_r:system_file:s0"])
+        add("media/bootanimation.zip", low_rate_clip(), "system_file", system=True)
     if h5_client:
         fixture = Path(__file__).parent / "ram/hci_vm"
         probe = read_local(h5_client, 2 << 20)
@@ -382,6 +392,16 @@ def framework_start(log, *, ams_ready=False):
         require(b"WATCHDOG KILLING SYSTEM PROCESS" not in log, "system_server watchdog")
         return int(apps[1])
     return int(run[1])
+
+
+def poll_cpu_report(dual):
+    """Report the inherited scheduling constraint without changing host affinity."""
+    allowed = len(os.sched_getaffinity(0))
+    guests = 2 if dual else 1
+    summary = f"Idle polling: {guests} virtual CPU(s), {allowed} allowed host logical CPU(s)"
+    if allowed < guests:
+        return "WARNING: " + summary + ". Shared host time can distort service deadlines."
+    return summary
 
 
 def verify_idle_poll(log):
@@ -615,6 +635,8 @@ def main():
     parser.add_argument("--vm-touch-resume", action="store_true",
                         help="exercise Silead suspend and resume callbacks before --vm-touch")
     args = parser.parse_args()
+    if args.vm_poll_idle:
+        print(poll_cpu_report(args.dual), flush=True)
     if args.vm_touch_resume and not args.vm_touch:
         parser.error("--vm-touch-resume requires --vm-touch")
     if args.verify_boringssl:

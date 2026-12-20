@@ -7,7 +7,7 @@ import unittest
 import wave
 import zipfile
 
-from check_audio_boot import boot_clip, check_audio_boot, check_clip_request, check_record, check_stereo
+from check_audio_boot import boot_clip, check_audio_boot, check_clip_request, check_record, check_stereo, low_rate_clip
 
 
 CONSOLE = b"""Kernel command line: test
@@ -382,6 +382,18 @@ sample() {
                     log + prefix + b"E audioplay: cannot play clip (nil) without a player"):
             with self.assertRaises(ValueError):
                 check_clip_request(console, bad)
+
+    def test_low_rate_clip(self):
+        data = low_rate_clip()
+        self.assertEqual(data, low_rate_clip())
+        with zipfile.ZipFile(io.BytesIO(data)) as archive:
+            self.assertEqual(archive.read("desc.txt"), b"192 32 10\np 0 29 pulse\n")
+            self.assertEqual(archive.namelist(), ["desc.txt", "pulse/000.png", "pulse/001.png", "pulse/002.png"])
+            self.assertTrue(all(info.compress_type == zipfile.ZIP_STORED for info in archive.infolist()))
+            frames = {archive.read(name) for name in archive.namelist()[1:]}
+            self.assertEqual(len(frames), 3)
+            for frame in frames:
+                self.assertEqual(frame[16:24], b"\0\0\0\xc0\0\0\0\x20")
 
     def test_private_clip(self):
         with tempfile.TemporaryDirectory() as tmp:

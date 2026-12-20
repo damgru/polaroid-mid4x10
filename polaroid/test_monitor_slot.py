@@ -8,7 +8,8 @@ import unittest
 
 from unittest.mock import patch
 
-from monitor_slot import prepare, radio_modules, slot_observed, verify_h5, verify_slot_boot
+from monitor_slot import (check_animation, health_modules, prepare, radio_modules, slot_observed, verify_h5,
+                          verify_slot_boot)
 from qemu_early import check_sd_medium, check_vm_display, check_vm_rng, early, guest_modules, virt_psci_tree
 from qemu_handoff import check_rng_transfer
 from ram import secure_guest, system_disk
@@ -154,6 +155,26 @@ class SlotTest(unittest.TestCase):
                         normal + b"init: Service 'vendor.graphics.allocator' (pid 316) exited with status 1"):
                 with self.assertRaises(ValueError):
                     verify_slot_boot(bad, secure, h5_client=True)
+
+    def test_animation(self):
+        start = b"init: ... started service 'bootanim' has pid 123\r\n"
+        play = (b"D/BootAnimation(  123): Playing files = /system/media/bootanimation.zip/pulse, "
+                b"Requested repeat = 0, playUntilComplete = false\r\n")
+        check_animation(start + play * 2)
+        for log in (play, play + start, start * 2 + play, start + play.replace(b"123", b"124"),
+                    start + play.replace(b"pulse", b"part0")):
+            with self.assertRaises(ValueError):
+                check_animation(log)
+
+    def test_health_stop(self):
+        with self.assertRaisesRegex(ValueError, "Health needs"):
+            early(Path("unused"), qemu_monitor_health=Path("unused"))
+        with self.assertRaisesRegex(ValueError, "simulated power"):
+            health_modules(Path("unused"), Path("mid4x10_power.ko"))
+        start = b"init: ... started service 'surfaceflinger' has pid 315\r\n"
+        for marker, done in ((b"echo MID4X10-battery-end\n", False), (b"MID4X10-battery-end", False),
+                             (b"MID4X10-battery-end\r\n", True), (b"MID4X10-battery-error\n", True)):
+            self.assertEqual(slot_observed(start + marker, h5_client=False, framework=True, health=True), done)
 
     def test_framework_stop(self):
         with self.assertRaisesRegex(ValueError, "requires --qemu-monitor-graphics"):

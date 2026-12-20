@@ -41,7 +41,9 @@ DESKTOP = (WAKE + b"; ready=$?; echo MID4X10-wake-result=$ready; echo MID4X10-wi
 
 def boot(tmp, bios, kernel, ram, bootargs, *, card=None, timeout=45, rng=False, stop=None,
          framework=False, dual=False, desktop=False, touch=None, split_monitor=False, relocated_tree=None,
-         trace_rng=False, trace_dropbox=False, audio_wake=False):
+         trace_rng=False, trace_dropbox=False, audio_wake=False, health=False, low_rate=False):
+    if health and (not framework or desktop or relocated_tree is None):
+        raise ValueError("battery trace needs the SD framework console")
     secure = tmp / "secure.log"
     if audio_wake and not (framework and desktop):
         raise ValueError("audio wake needs the desktop serial shell")
@@ -82,6 +84,8 @@ def boot(tmp, bios, kernel, ram, bootargs, *, card=None, timeout=45, rng=False, 
                         b"am_proc_bound:I am_proc_died:I artd:I ArtService:I PackageManager:I "
                         b"keystore2:I odsign:I boot_progress_system_run:I Zygote:I SystemServer:I AndroidRuntime:E "
                     )
+                    if low_rate:
+                        command += b"BootAnimation:D "
                     if trace_dropbox:
                         command += (b"CpuMonitorService:W SystemServiceRegistry:W SystemServiceManager:I "
                                     b"DropBoxManagerService:I am_wtf:I ")
@@ -89,7 +93,7 @@ def boot(tmp, bios, kernel, ram, bootargs, *, card=None, timeout=45, rng=False, 
                         command += (b"am_proc_start:I wm_restart_activity:I "
                                     b"wm_on_top_resumed_gained_called:I wm_activity_launch_time:I "
                                     b"TimeCheck:E AudioFlinger:E PowerManagerService:I KeyguardTransitionRepository:I DEBUG:F ")
-                    vm.stdin.write(command + (b"'*:S' &\n" if desktop else b"'*:S'\n"))
+                    vm.stdin.write(command + (b"'*:S' &\n" if desktop or health else b"'*:S'\n"))
                     if touch:
                         vm.stdin.write(touch.trace)
                     if audio_wake:
@@ -97,6 +101,12 @@ def boot(tmp, bios, kernel, ram, bootargs, *, card=None, timeout=45, rng=False, 
                                        b"libbinder.Binder:W TimerThread:D lowmemorykiller:I '*:S' &\n")
                     vm.stdin.flush()
                     requested = True
+                if health and requested and not checking_home and re.search(
+                        rb"^I/boot_progress_ams_ready\( *\d+\): \d+\r*\n", current, re.M):
+                    vm.stdin.write(b"echo MID4X10-battery-start; dumpsys -t 45 battery && "
+                                   b"echo MID4X10-battery-end || echo MID4X10-battery-error\n")
+                    vm.stdin.flush()
+                    checking_home = True
                 if desktop and requested and not checking_home and re.search(
                         rb"^I/UserController *\( *\d+\): Finished processing BOOT_COMPLETED for u0\r*\n",
                         current, re.M):

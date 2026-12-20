@@ -26,16 +26,36 @@ def tone():
     return out.getvalue()
 
 
-def frame(offset):
+def _png(width, height, image):
     def chunk(tag, data):
         return struct.pack(">I", len(data)) + tag + data + struct.pack(">I", zlib.crc32(tag + data))
 
+    return (b"\x89PNG\r\n\x1a\n" + chunk(b"IHDR", struct.pack(">IIBBBBB", width, height, 8, 2, 0, 0, 0))
+            + chunk(b"IDAT", zlib.compress(image)) + chunk(b"IEND", b""))
+
+
+def frame(offset):
     background = b"\x0f\x18\x29"
     line = b"\0" + background * 1024
     bar = b"\0" + background * offset + b"\x57\xdf\xd0" * 128 + background * (896 - offset)
     image = line * 292 + bar * 16 + line * 292
-    return (b"\x89PNG\r\n\x1a\n" + chunk(b"IHDR", struct.pack(">IIBBBBB", 1024, 600, 8, 2, 0, 0, 0))
-            + chunk(b"IDAT", zlib.compress(image)) + chunk(b"IEND", b""))
+    return _png(1024, 600, image)
+
+
+def low_rate_clip():
+    """Silent 192x32 Android boot indicator with interruptible pauses."""
+    out = io.BytesIO()
+    with zipfile.ZipFile(out, "w") as archive:
+        archive.writestr(zipfile.ZipInfo("desc.txt"), b"192 32 10\np 0 29 pulse\n")
+        for index in range(3):
+            def pixel(x, y):
+                for i, center in enumerate((48, 96, 144)):
+                    if (x - center)**2 + (y - 16)**2 <= 9**2:
+                        return b"\x57\xdf\xd0" if i == index else b"\x25\x4c\x59"
+                return bytes(3)
+            pixels = b"".join(b"\0" + b"".join(pixel(x, y) for x in range(192)) for y in range(32))
+            archive.writestr(zipfile.ZipInfo(f"pulse/{index:03d}.png"), _png(192, 32, pixels))
+    return out.getvalue()
 
 
 def boot_clip(path):

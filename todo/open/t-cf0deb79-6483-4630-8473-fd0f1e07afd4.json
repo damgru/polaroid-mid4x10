@@ -10,5 +10,8 @@
   "started": "2026-12-19",
   "assignees": [
     "agent:codex"
+  ],
+  "notes": [
+    "Rebuilt product reached a focused Launcher3 after BOOT_COMPLETED. Polling both vCPUs on one host logical CPU still lost audioserver and the primary HAL after the screen went off. Compare with two host CPUs before attributing the timeout to hardware."
   ]
 }
