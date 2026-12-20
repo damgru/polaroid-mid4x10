@@ -1,0 +1,19 @@
+{
+  "tadu": 2,
+  "id": "t-6e26353d-7fdb-4db0-a60a-38938b5e3f54",
+  "title": "Keep the Android 17 homepage progress table readable as boot results accumulate",
+  "state": "done",
+  "category": "general",
+  "type": "task",
+  "priority": "high",
+  "created": "2026-12-20",
+  "started": "2026-12-20",
+  "assignees": [
+    "agent:codex"
+  ],
+  "closed": "2026-12-20",
+  "result": "Keep the Android 17 homepage progress table readable as boot results accumulate",
+  "evidence": [
+    "Markdown rendering validated 14 concise rows, 4 states, 5 milestones and 5 local links with original Denver section intact. Prior measurements retained under details."
+  ]
+}
