@@ -1065,8 +1065,11 @@ and Choreographer. It takes about 35 seconds.
 Only this provider waits up to 30 s on a single FutureTask. It propagates
 worker failures, restores interruption and cancels pending work on timeout.
 Same-thread execution and a 2.5 s delay both passed. The timeout test
-failed explicitly at 30 s as intended. Rebuild the VM image and matching
-precompiled packages before checking for one uninterrupted SystemUI start.
+failed explicitly at 30 s as intended. Two fresh ARM guests with the
+rebuilt SystemUI APK, ODEX and VDEX passed the uninterrupted SystemUI
+check. StartServices completed in 261.759 s and 162.278 s respectively.
+This is a small sample under different host loads. It does not rule
+out another delayed start.
 
 For Android 17 minigbm the original Mapper5 getReservedRegion collected
 the address and size but returned success without assigning the outputs.
@@ -1746,8 +1749,10 @@ together. Stage [the VM flag](wifi_vm/mid4x10-vm-wifi-iface.rc) as
 /system/etc/init/mid4x10-vm-wifi-iface.rc in the disposable guest only.
 The rc alone does not change AOSP behavior. The Java test exercised
 80 simulated STA/AP sequences, including vendor HAL handling and
-custom property values. Verify both the actual property access and the
-separate hwsim DHCP test under enforcing SELinux before adopting it.
+custom property values. With the new APEX and flag in one enforcing guest,
+the first association timed out waiting for DHCP. After reassociation,
+the complete DHCP and framework check passed without a wifi.interface
+denial. No Internet or physical station test was involved.
 
 The SD tree keeps the physical radio off. Verify power sequencing, SDIO
 enumeration, legal firmware and regulatory data first. Then confirm wlan0,
@@ -1864,8 +1869,9 @@ Only 35 combinations required a mode read. This covers stable inputs.
 The order of reads changes, so a concurrent Bluetooth state change needs
 a separate test. No policy rules change. A configuration that enables
 the fallback profiles can still require the protected property.
-Check for denials through the end of SystemUI startup and repeat the
-HCI test on that same guest. Keep the APK and its ART files together.
+In two fresh guests the Android adapter ON check passed after SystemUI
+completed startup. Neither trace contained the earlier Bluetooth LE
+property denial. Keep the APK and its ART files together.
 
 ## Local Realtek inputs
 

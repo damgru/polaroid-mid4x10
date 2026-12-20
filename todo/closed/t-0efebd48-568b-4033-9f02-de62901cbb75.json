@@ -2,7 +2,7 @@
   "tadu": 2,
   "id": "t-0efebd48-568b-4033-9f02-de62901cbb75",
   "title": "Avoid unnecessary Bluetooth LE audio mode reads in SystemUI on the ARM VM",
-  "state": "in_progress",
+  "state": "done",
   "category": "general",
   "type": "task",
   "priority": "high",
@@ -10,5 +10,10 @@
   "started": "2026-12-20",
   "assignees": [
     "agent:codex"
+  ],
+  "closed": "2026-12-20",
+  "result": "Avoid unnecessary Bluetooth LE audio mode reads in SystemUI on the ARM VM",
+  "evidence": [
+    "1125 host cases, two clean SystemUI starts with VHCI Android ON check and no bluetooth_lea_prop denial through the observed interval."
   ]
 }
