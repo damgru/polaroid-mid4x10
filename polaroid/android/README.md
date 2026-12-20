@@ -5390,6 +5390,15 @@ conflicting or explicitly unrecognized options and reported RCU stalls.
 It cannot prove every timer fired. Polling consumes host CPU even at idle.
 Keep it out of physical boot arguments and power measurements.
 
+A dual Cortex-A7 run with the same product and kernel, this time with
+`nohlt`, reached ActivityManager readiness at 334797 ms and screen enable
+at 451086 ms. The guest finished BOOT_COMPLETED and woke to a focused
+Launcher3 with the status bar drawn. All three audio processes retained
+their original PIDs through the check. No RCU stall or missed timer wakeup
+appeared in this run. The idle check was replayed on the complete serial
+log. The first draw delay was unavailable. This is a single comparison
+with variable host load and does not establish a fix on the tablet.
+
 For the delayed wake comparison, add `--vm-audio-wake`. This implies
 `--audio-continuity`, enables monotonic audio and Binder logs, and waits
 100 seconds in the guest shell after user 0 finishes BOOT_COMPLETED
