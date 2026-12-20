@@ -280,6 +280,46 @@ that any layout is safe on the board.
 | Earlier stress case above loader bank | 0x68008000 | 0x65bf0000 |
 | Earlier stress case inside stack reservation | 0x67e00000 | 0x65bf0000 |
 
+#### Checking relocation with the recovered ARM code
+
+With Unicorn 2.1.4 and a local, verified four-slot U-Boot backup, the
+optional test executes the pinned relocation routine at payload offset
+0x1dc58, the loader memory allocator and the FDT copy in isolated RAM.
+It checks both returned pointers against the modeled layout and compares
+the copied tree byte for byte except for the expanded totalsize field.
+Keep both firmware inputs outside the checkout.
+
+```sh
+export SD_SELECTOR="$PRIVATE/uboot-verified.private" STOCK_DTB="$PRIVATE/MIDB147PCE51.dtb"
+python3 -B polaroid/check_fdt_relocation.py "$SD_SELECTOR" "$STOCK_DTB"
+python3 -B -m unittest discover -s polaroid -p test_fdt_relocation.py
+python3 -B polaroid/qemu_early.py "$ANDROID_BUILD" --full-stock "$STOCK_DTB" --rockchip-fixups --loader-fdt "$SD_SELECTOR"
+python3 -B polaroid/qemu_early.py "$ANDROID_BUILD" --full-stock "$STOCK_DTB" --rockchip-fixups --loader-fdt "$SD_SELECTOR" --product "$PRODUCT" --synthetic-sd
+```
+
+With a synthetic 128 MiB loader bank, a 56 MiB low exclusion and a
+64 KiB stack guard, the 79,866-byte stock tree expanded to 92,154 bytes.
+Moving the simulated stack from 0x65626800 to 0x656267f8 changed the
+returned address from 0x65600000 to 0x65400000. Allocating space for
+the boot or recovery ramdisk first also selected 0x65400000. The
+29,673-byte SD tree gave the same two nominal addresses.
+
+The integrated test passes the relocated SD tree through the existing
+guest fixups. Both diskless placements preserved the 23,159,888-byte
+kernel Image, final 32,896-byte DTB and 1,261,568-byte ramdisk. A stale
+initrd argument still prevented bootconfig discovery. With the larger
+1,589,248-byte Android ramdisk in place, first-stage init mounted the
+synthetic metadata and system partitions and rejected a wrong boot UUID
+on a separate start.
+
+Only the relocation and allocation routines run from the private backup.
+The environment lookups use default values, console and global state
+updates are suppressed, and the emulator supplies the reservations,
+stack and kernel entry registers. This cannot establish the real stack,
+BootROM media selection, image acceptance or the final physical r2.
+
+#### Early kernel checks
+
 Run a separate diskless test to continue through the MMU switch,
 board FDT selection, early argument handling, initrd reservation and
 Linux bootconfig parsing. This requires vmlinux with symbols, Image,

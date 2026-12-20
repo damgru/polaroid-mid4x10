@@ -707,7 +707,12 @@ def verify_slot(kernel, payload, uid, packed_kernel, packed_blob):
 
 def early(build, *, memory=False, full_stock=None, irq=False, timer=False, pid1=False, product=None,
           synthetic_sd=False, tablet_system=None, qemu_vkms=None, vkms_seconds=None, qemu_dual=False,
-          qemu_rng=None, stock_slot=None, rockchip_fixups=False):
+          qemu_rng=None, stock_slot=None, rockchip_fixups=False, loader_fdt=None):
+    if loader_fdt is not None:
+        require(rockchip_fixups, "loader FDT relocation needs --rockchip-fixups")
+        from check_fdt_relocation import relocate
+        from check_sd_selector import load
+        loader_code = load(loader_fdt)
     if vkms_seconds is not None:
         require(qemu_vkms is not None and 5 <= vkms_seconds <= 600 and vkms_seconds % 5 == 0,
                 "VKMS timing needs --qemu-vkms and a multiple of 5 seconds from 5 to 600")
@@ -820,13 +825,19 @@ def early(build, *, memory=False, full_stock=None, irq=False, timer=False, pid1=
         for move, stale, remap in cases:
             if rockchip_fixups:
                 # The previous case already set linux,initrd-*.
-                path.write_bytes(original)
+                if loader_fdt is not None:
+                    r2, base, relocated = relocate(loader_code, original, move=move, ramdisk_size=len(blob))
+                    print(f"ARM loader relocated FDT to {r2:#x} with {len(relocated)} bytes")
+                    path.write_bytes(relocated)
+                else:
+                    path.write_bytes(original)
             if irq:
                 gic_tree(path, full_stock, remap)
             if card is not None:
                 pci_tree(path)
-            layout = {"tree_size": len(original)} if rockchip_fixups else {}
-            r2, base = modeled_layout(move=move, ramdisk_size=len(blob), **layout)
+            if loader_fdt is None:
+                layout = {"tree_size": len(original)} if rockchip_fixups else {}
+                r2, base = modeled_layout(move=move, ramdisk_size=len(blob), **layout)
             extra = " initrd=0x%x,0x%x" % STALE if stale else ""
             subprocess.run(["fdtput", "-ts", path, "/chosen", "bootargs", args + extra], check=True)
             before_initrd = path.stat().st_size
@@ -867,6 +878,7 @@ if __name__ == "__main__":
     mode.add_argument("--full-stock", type=Path, help="stock DTB for the 1 GiB memory experiment")
     parser.add_argument("--rockchip-fixups", action="store_true",
                         help="model Rockchip FDT and initrd reservations and check them before CMA")
+    parser.add_argument("--loader-fdt", type=Path, help="execute private ARM relocation before --rockchip-fixups")
     parser.add_argument("--irq", action="store_true",
                         help="compare unmapped and virt GIC on in-place layout through time_init entry")
     parser.add_argument("--timer", action="store_true", help="follow first physical timer tick on virt GIC")
@@ -891,7 +903,8 @@ if __name__ == "__main__":
         early(args.build, memory=args.memory, full_stock=args.full_stock, irq=args.irq, timer=args.timer,
               pid1=args.pid1, product=args.product, synthetic_sd=args.synthetic_sd, tablet_system=args.tablet_system,
               qemu_vkms=args.qemu_vkms, vkms_seconds=args.vkms_seconds, qemu_dual=args.qemu_dual,
-              qemu_rng=args.qemu_rng, stock_slot=args.stock_slot, rockchip_fixups=args.rockchip_fixups)
+              qemu_rng=args.qemu_rng, stock_slot=args.stock_slot, rockchip_fixups=args.rockchip_fixups,
+              loader_fdt=args.loader_fdt)
     except TabletBlocked as error:
         raise SystemExit(str(error)) from None
     stage = "time_init" if args.irq else "IRQ initialization"

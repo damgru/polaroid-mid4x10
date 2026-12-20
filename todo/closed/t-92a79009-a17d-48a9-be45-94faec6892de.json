@@ -1,0 +1,19 @@
+{
+  "tadu": 2,
+  "id": "t-92a79009-a17d-48a9-be45-94faec6892de",
+  "title": "Execute the stock ARM FDT relocation allocator against a synthetic RK3126 memory map",
+  "state": "done",
+  "category": "general",
+  "type": "task",
+  "priority": "high",
+  "created": "2026-12-20",
+  "started": "2026-12-20",
+  "assignees": [
+    "agent:codex"
+  ],
+  "closed": "2026-12-20",
+  "result": "Execute the stock ARM FDT relocation allocator against a synthetic RK3126 memory map",
+  "evidence": [
+    "Pinned ARM FDT relocation matched stock stack boundary and moved boot/recovery allocations. Five tests passed. Board kernel accepted both placements in QEMU and Android 17 first stage mounted matching synthetic SD and rejected wrong UUID twice. Physical r2 unknown."
+  ]
+}
