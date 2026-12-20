@@ -1,0 +1,17 @@
+{
+  "tadu": 2,
+  "id": "t-9c201b2b-e630-4286-a49a-db061699e0d1",
+  "title": "Diagnose MediaProvider quota type update failure on SD guest",
+  "state": "in_progress",
+  "category": "general",
+  "type": "task",
+  "priority": "high",
+  "created": "2026-12-20",
+  "started": "2026-12-20",
+  "assignees": [
+    "agent:codex"
+  ],
+  "notes": [
+    "Guest JNI FS_IOC_FSSETXATTR returned EPERM on user storage root. Provider UID 10075 has no effective capabilities. Shell saw UID 1023 on directory. Verify provider namespace and file project IDs before any change."
+  ]
+}

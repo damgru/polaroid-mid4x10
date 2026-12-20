@@ -25,7 +25,8 @@ def load(path):
     return payload
 
 
-def exercise(payload, card, *, present=True, read_error=False, disk=None, expected=None, failed_sectors=0):
+def exercise(payload, card, *, present=True, read_error=False, disk=None, expected=None, failed_sectors=0,
+             emmc_init_error=False):
     from unicorn import Uc, UC_ARCH_ARM, UC_MODE_ARM, UC_HOOK_CODE
     from unicorn.arm_const import (UC_ARM_REG_R0, UC_ARM_REG_R1, UC_ARM_REG_R2, UC_ARM_REG_R3,
                                    UC_ARM_REG_PC, UC_ARM_REG_SP, UC_ARM_REG_LR)
@@ -40,6 +41,12 @@ def exercise(payload, card, *, present=True, read_error=False, disk=None, expect
     cpu.mem_map(0x20008000, 4096)  # Simulated GRF, no hardware access.
     cpu.reg_write(UC_ARM_REG_SP, BASE + 0xff000)
     init, reads, messages = [], [], []
+    status, reports = [], []
+    if emmc_init_error:
+        # The third driver follows a pointer supplied by an earlier stage.
+        # Model a readable but unrecognized descriptor, never a real address.
+        cpu.mem_map(0x63000000, 4096)
+        cpu.mem_write(0x63000000, struct.pack("<I", 0x63000100))
     sentinel = BASE + 0xffff0
 
     def word(offset):
@@ -47,6 +54,13 @@ def exercise(payload, card, *, present=True, read_error=False, disk=None, expect
 
     def step(vm, address, size, _):
         off = address - BASE
+        if emmc_init_error:
+            if off == 0xfd24:
+                init.append("descriptor")
+            if off in (0x10ba0, 0x13978):
+                status.append(vm.reg_read(UC_ARM_REG_R0))
+            if (0xfd24 <= off < 0xfd78 or 0x10b98 <= off < 0x10bdc or 0x13970 <= off < 0x13980):
+                return
         # StorageInit, SdmmcInit, SdmmcBootReadLBA and the read-only
         # media flag, SD mode and update predicate routines.
         if (0x10a80 <= off < 0x10a90 or 0xfa68 <= off < 0xfa74 or 0x10b1c <= off < 0x10b50):
@@ -62,7 +76,7 @@ def exercise(payload, card, *, present=True, read_error=False, disk=None, expect
             result = a
         elif off == 0xf4ac:  # Controller initialization
             init.append(MEDIA[a])
-            result = int(a == 0 and not present)
+            result = int((a == 0 and not present) or (a == 2 and emmc_init_error))
         elif off == 0xeb2c:  # Sector read
             reads.append((MEDIA[a], b, c))
             if b == 64 and c == 4:
@@ -82,8 +96,11 @@ def exercise(payload, card, *, present=True, read_error=False, disk=None, expect
                 vm.mem_write(d, data)
         elif off == 0x1be94:
             message = bytes(vm.mem_read(a, 32)).split(b"\0")[0].strip()
-            require(message in (b"SDCard Boot.", b"SDCard Update."), "unknown mode")
-            messages.append(message)
+            if emmc_init_error and message in (b"storage init fail!", b"storage init OK!"):
+                reports.append(message)
+            else:
+                require(message in (b"SDCard Boot.", b"SDCard Update."), "unknown mode")
+                messages.append(message)
         elif off not in (0xecdc, 0x1b68, 0x10970):  # Capacity, pin restore and flash info
             raise ValueError("unexpected call outside storage selection")
         vm.reg_write(UC_ARM_REG_R0, result)
@@ -97,7 +114,23 @@ def exercise(payload, card, *, present=True, read_error=False, disk=None, expect
         require(cpu.reg_read(UC_ARM_REG_PC) == sentinel and cpu.reg_read(UC_ARM_REG_R0) == result,
                 f"unexpected storage result at {offset:#x}")
 
-    call(0x109a0)
+    # The outer board callback always returns zero. Capture both nested
+    # returns before the caller overwrites them, and check the active driver.
+    call(0x13970 if emmc_init_error else 0x109a0)
+    if emmc_init_error:
+        if init == ["SD", "eMMC", "descriptor"]:
+            require(status == [0xffffffff, 0xffffffff] and reports == [b"storage init fail!"],
+                    "missing storage initialization failure")
+            require(word(0x83e80) == BASE + 0x45e38 and word(0x45e38) == 0xffff
+                    and word(0x45e3c) == 0, "missing inactive driver")
+            require(disk is None and expected is None, "no active storage for readback")
+            probes = reads.copy()
+            call(0x10a80, 0)
+            call(0x10b1c, 0)
+            require(reads == probes, "inactive media query issued a read")
+            return None, init, probes, word(0x83788), messages
+        require(init == ["SD"] and status == [0, 0] and reports == [b"storage init OK!"],
+                "unexpected storage initialization path")
     driver = word(0x83e80) - BASE
     selected = MEDIA[word(driver) & 0xffff]
     require(word(driver + 4) == 1 and word(driver + 24) == BASE + 0xf810, "invalid selected driver")
@@ -155,6 +188,21 @@ def check_card(loader, disk, parameter, slot, system):
 def audit(payload):
     blank, update, boot = headers()
     sd, emmc = ("SD", 64, 4), ("eMMC", 64, 4)
+    unavailable = ["SD", "eMMC", "descriptor"]
+    for present in (False, True):
+        result = exercise(payload, blank, present=present, emmc_init_error=True)
+        require(result == (None, unavailable, [sd] if present else [], 0, []),
+                "unexpected driver with no usable media")
+    for count in range(5):
+        result = exercise(payload, boot, read_error=True, failed_sectors=count, emmc_init_error=True)
+        mode, messages = (0, []) if not count else (
+            (2, [b"SDCard Update."]) if count == 1 else (1, [b"SDCard Boot."]))
+        require(result == (None, unavailable, [sd], mode, messages),
+                f"unexpected active media after {count} transferred sectors and eMMC failure")
+    for card, mode, message in ((boot, 1, b"SDCard Boot."), (update, 2, b"SDCard Update.")):
+        result = exercise(payload, card, emmc_init_error=True)
+        require(result == ("SD", ["SD"], [sd], mode, [message]), "working SD reached fallback")
+    print("eMMC unavailable: seven inactive results despite callback success, two SD selections")
     # The selector may report a mode even when the failed SD read made
     # it choose eMMC. Check both the driver and its update predicate.
     for count in range(1, 5):

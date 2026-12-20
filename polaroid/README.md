@@ -1130,8 +1130,24 @@ but the mode byte is in the second sector. With only one sector transferred,
 the console announced an update while the selected driver was eMMC and
 the update predicate returned false. Returning success for the same buffer
 selected SD and made the predicate true. A console banner alone cannot
-establish the active medium. The model assumes a successful eMMC fallback
-and does not test failed eMMC initialization or any subsequent writes. The recovered image contains
+establish the active medium.
+
+A separate run of the board callback injected an eMMC controller
+initialization error and supplied a readable, unrecognized descriptor
+to the third driver. With no SD, a blank SD or a failed SD transfer
+of zero through four sectors, the board callback returned zero in all
+seven cases. Both nested storage routines returned -1, the console
+reported storage initialization failure, the active driver was the
+inactive placeholder and the medium getter returned zero. Even the
+partial transfers that announced SD boot or update left no usable
+medium. With a successful synthetic SD boot or update response the
+same callback returned zero, both nested calls succeeded and only SD
+was probed. Check the driver and nested status before interpreting
+a successful board callback. The emulator stops before any subsequent
+writes. It does not establish the descriptor supplied on the tablet,
+BootROM behavior or a working recovery path.
+
+The recovered image contains
 the second-level loader banner and the `storagemedia=` string. In the
 [reference command line builder](https://github.com/rockchip-linux/u-boot/blob/1ab854d6bb36a46c10ef93f36a8040145faceb25/common/cmd_bootrk.c#L471-L508),
 `storagemedia=sd` describes U-Boot's selection. It cannot identify the
@@ -2020,7 +2036,24 @@ On the comparison boot, artd reported an up-to-date MediaProvider ODEX
 with filter speed and executable false. ArtService reported verify and
 SKIPPED. All 97 results passed the audit with 21 prebuilt APEX packages
 and no dex2oat calls in that batch. This confirms artifact selection only.
-Process continuity and successful volume activation need separate checks.
+The SD guest still logged three mount timeouts. A shell snapshot
+showed FUSE mounted at /storage/emulated while the framework reported
+CHECKING. After a later MOUNTED result, the guest shell (UID 2000)
+created a temporary file with mktemp under /storage/emulated/0/Download,
+wrote a test string, checked its contents, removed it and checked absence.
+MediaProvider retained one PID up to this point. This does not establish
+continuity through boot completion or data persistence.
+
+MediaProvider also logged an IOException on /storage/emulated/0 during
+an asynchronous insert callback. Its main log showed EPERM setting
+the project ID. The Android StorageManager JNI code reached
+FS_IOC_FSSETXATTR after opening the directory and reading attributes.
+In the guest, MediaProvider ran as UID 10075 without effective capabilities.
+The shell saw UID 1023 on the directory. Linux fs/file_attr.c checks
+inode_owner_or_capable before changing attributes. Check the directory
+in the provider's own mount namespace and verify file-level accounting
+before attributing the failure to ownership. No capability or SELinux
+changes were made.
 
 Two compact-heap runs on one vCPU read back all three ART targets and
 passed battery, USB and animation checks. The original SystemUI produced

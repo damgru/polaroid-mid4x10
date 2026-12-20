@@ -24,6 +24,19 @@ class SelectorTest(unittest.TestCase):
                 load(path)
 
     @unittest.skipUnless(os.getenv("SD_SELECTOR"), "requires private U-Boot and Unicorn")
+    def test_failed_emmc_initialization(self):
+        payload = load(Path(os.environ["SD_SELECTOR"]))
+        blank, _, boot = headers()
+        self.assertEqual(exercise(payload, boot, read_error=True, failed_sectors=2, emmc_init_error=True),
+                         (None, ["SD", "eMMC", "descriptor"], [("SD", 64, 4)], 1, [b"SDCard Boot."]))
+        disk = BytesIO(bytes(8192 * 512) + blank)
+        with self.assertRaisesRegex(ValueError, "no active storage"):
+            exercise(payload, blank, emmc_init_error=True, disk=disk, expected=[(0, blank)])
+        self.assertEqual(disk.tell(), 0)
+        self.assertEqual(exercise(payload, boot, emmc_init_error=True, disk=disk, expected=[(0, blank)]),
+                         ("SD", ["SD"], [("SD", 64, 4)], 1, [b"SDCard Boot."]))
+
+    @unittest.skipUnless(os.getenv("SD_SELECTOR"), "requires private U-Boot and Unicorn")
     def test_private_modes_and_readback(self):
         loader = Path(os.environ["SD_SELECTOR"])
         payload = load(loader)
