@@ -72,3 +72,13 @@ In a full Android 17 ARM run, InputReader initially disabled the virtual
 Silead device while its viewport was inactive. When display 0 became
 available it reported 1024×600, Rotation0 and DIRECT mode. This proves
 display association independently of Activity delivery.
+
+A subsequent full ARMv7 run passed the console and Activity checks together.
+The harness waited for user 0 boot broadcast completion before checking
+the disposable user's empty credential and requesting one dismissal.
+Launcher3 focus in WindowManager preceded the probe launch. The Activity
+reported READY 77 seconds after START. A single QMP request then triggered
+five simulated controller reports. All eight expected actions, pointer
+identities, timestamps and scaled coordinates matched. The Activity passed
+98 seconds after START, inside the original 120-second limit. The earlier
+WindowManager focus request alone would have triggered the gesture too early.
