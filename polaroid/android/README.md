@@ -1576,6 +1576,11 @@ stop, wait or close as a failed probe. STOPPED alone cannot establish
 that the mixer drained the signal. Keep the independent ALSA sequence
 and XRUN checks.
 
+With immediate stop the VM player completed stop, wait and close with
+status zero. All 100 indexed blocks arrived in order without repetition.
+One XRUN began 46,012 frames after the signal ended (1.043 s at 44.1 kHz),
+after requestStop returned. The stricter --reject-xruns check still failed.
+
 ### Private QEMU AudioRecord input probe
 
 Build a separate fixture for a disposable ARM virt VM with only
@@ -1614,6 +1619,14 @@ service was available before PackageManager assigned the initial default
 permissions. The record fixture now waits for sys.boot_completed=1.
 This changes only its start trigger. The playback probe still starts
 during the boot animation. No permissions or SELinux rules change.
+
+In a delayed trial AudioRecord opened, started and read its first block.
+It detected 21 distinct markers out of 100, nine consecutive at best,
+with two gaps and zero client overruns. The verifier rejected this run.
+In another trial createRecord exceeded the 3 + 2 second TimeCheck limit
+while opening the HAL input. The writer completed before the reader
+could confirm opening the stream. The reader eventually received SIGALRM.
+Neither run proves usable recording.
 
 The product selects the vendor APEX com.android.hardware.audio and the
 AOSP effects configuration. The core AIDL v4 manifest advertises default,
