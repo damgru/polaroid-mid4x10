@@ -2,6 +2,7 @@
 from io import BytesIO
 from pathlib import Path
 from unittest.mock import Mock, patch
+import os
 import subprocess
 import sys
 import tempfile
@@ -41,6 +42,30 @@ def windows(token=b"affe"):
 
 
 class TouchTest(unittest.TestCase):
+    @unittest.skipUnless(os.getenv("TOUCH_FAULT_LOGS"), "needs the private dual desktop fault run")
+    @patch("tee_touch.gesture")
+    def test_android_fault_replay(self, send):
+        from tee_image import verify, verify_audio, verify_boot_completed, verify_desktop, verify_preopt
+
+        root = Path(os.environ["TOUCH_FAULT_LOGS"])
+        log = (root / "normal.log").read_bytes()
+        secure = (root / "secure.log").read_bytes()
+        verify(log, secure)
+        verify_preopt(log, touch=True)
+        verify_boot_completed(log, secure)
+        verify_audio(log)
+        probe = Touch(None, verify_desktop, resume=True, fault=True)
+        shell = BytesIO()
+        end = 0
+        for marker in (b"\nMID4X10-window-end", b"READY display=1024x600", b"\nMID4X10-focus-end"):
+            end = log.index(b"\n", log.index(marker, end) + len(marker)) + 1
+            self.assertFalse(probe.observe(log[:end], shell))
+        self.assertEqual(shell.getvalue(), ACTIVITY + FOCUS)
+        send.assert_called_once()
+        self.assertTrue(probe.observe(log, shell))
+        send.assert_called_once()
+        self.assertFalse(probe.complete(log.replace(b"next resume restored IRQ", b"missing")))
+
     @patch("tee_touch.gesture")
     def test_secure_guest_single_gesture(self, send):
         launcher = Mock()

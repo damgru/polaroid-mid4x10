@@ -10,5 +10,8 @@
   "started": "2026-12-20",
   "assignees": [
     "agent:codex"
+  ],
+  "notes": [
+    "Dual ARM Android 17 OP-TEE desktop with injected Silead reset failure, IRQ recovery and duplex audio APEX accepted all eight MotionEvents after two focus samples. Audio continuity passed through desktop. External QMP queries during pauses, RCU stall at 976.5 s. Replay and negative checks passed in 27 tests. Physical variant, supply and IRQ verification remain open."
   ]
 }

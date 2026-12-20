@@ -218,3 +218,27 @@ TimeCheck aborted audioserver after 5.56 s in IAudioFlinger::setParameters.
 Both audio HAL services also restarted before the desktop sample.
 The log does not identify which parameter or which module incurred the
 delay. The successful gesture does not clear this failure.
+
+### Android gesture after a failed reset
+
+A dual Cortex-A7 1 GiB guest with OP-TEE, the playback and capture audio
+package and both resume options recovered from the injected reset error.
+Android enabled the screen at 556714 ms, completed the user 0 broadcast,
+woke the display and focused Launcher3. The core HAL, effects HAL and
+audioserver stayed up through the desktop sample. After two matching
+focus observations the application accepted all eight events from one
+replay at 1024×600. No audio stream was tested.
+
+This diagnostic run included external QMP status queries during pauses.
+The kernel reported an RCU stall at 976.5 s. A passive main thread sampler
+attached later also saw 3.11 s without a runtime change. The stability
+check failed independently of the gesture result.
+
+To replay the functional checks, point TOUCH_FAULT_LOGS at the private
+directory with normal.log and secure.log from this same boot. The test
+mocks the QMP trigger and verifies the recorded focus and event sequence.
+
+~~~sh
+PYTHONPATH=polaroid TOUCH_FAULT_LOGS="$PRIVATE/boot-logs" \
+  python3 -B -m unittest test_touch_probe.TouchTest.test_android_fault_replay
+~~~
