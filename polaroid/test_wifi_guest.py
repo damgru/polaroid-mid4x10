@@ -5,7 +5,7 @@ import sys
 import tempfile
 import unittest
 
-from check_wifi_guest import assess
+from check_wifi_guest import assess, ipclient_status
 from test_wifi import CONSOLE, LOG, STAMP
 
 
@@ -174,6 +174,40 @@ class GuestTests(unittest.TestCase):
         path.rename(other)
         path.symlink_to(other)
         self.assertFalse(self.valid())
+
+    def test_ipclient(self):
+        console, log, events = [self.root / n for n in ("console", "log", "ipclient.events")]
+        console.write_bytes(BOOT)
+        script = Path(__file__).with_name("check_wifi_guest.py")
+
+        def check(status, code=2):
+            result = subprocess.run([sys.executable, "-B", script, "--ipclient", console, self.root, log],
+                                    capture_output=True)
+            self.assertEqual(result.returncode, code)
+            self.assertIn(b"IpClient: " + status + b"\n", result.stdout)
+            self.assertNotIn(b"private-sentinel", result.stdout + result.stderr)
+
+        log.write_bytes(GOOD)
+        check(b"dhcp-confirmed", 0)
+        log.write_bytes(LOG + START + BOUND + BSS + LINK)
+        (self.root / "ipv4").unlink()
+        check(b"inconclusive")
+        sample = b"CMD_STOP\n" * 3 + b"CMD_START\nEVENT_PROVISIONING_TIMEOUT\n" + b"CMD_PRE_DHCP_ACTION\n" * 2
+        events.write_bytes(sample)
+        check(b"timeout-before-pre-dhcp")
+        log.write_bytes(b"partial\n")
+        check(b"inconclusive")
+        for data in (b"", b"unavailable\n", sample[:-1], sample + b"private-sentinel\n", sample * 2,
+                     sample + b"CMD_STOP\n", sample + b"CMD_POST_DHCP_ACTION\n",
+                     sample.replace(b"CMD_START\n", b""), sample.replace(b"CMD_START\n", b"CMD_START\nCMD_PRE_DHCP_ACTION\n")):
+            events.write_bytes(data)
+            self.assertEqual(ipclient_status(self.root, assess(BOOT, LOG + START + BOUND + BSS + LINK, self.root)),
+                             "inconclusive")
+        events.unlink()
+        events.symlink_to(log)
+        log.write_bytes(sample)
+        self.assertEqual(ipclient_status(self.root, assess(BOOT, LOG + START + BOUND + BSS + LINK, self.root)),
+                         "inconclusive")
 
     def test_cli(self):
         console, rotated, empty, log = [self.root / n for n in ("console", "old", "empty", "latest")]

@@ -169,6 +169,28 @@ def marker(folder, name, value):
             and read_local(path, 64) == value + b"\n")
 
 
+def ipclient_status(folder, checks):
+    """Report a narrow event ordering separately from the DHCP verdict."""
+    if all(ok for key, ok in checks.items() if key not in ("shell_echo", "echo_after_dhcp")):
+        return "dhcp-confirmed"
+    events = folder / "ipclient.events"
+    address = folder / "ipv4"
+    required = ("join_success", "shell_request", "shell_link", "stack_bound", "ap_seen")
+    if (not all(checks[key] for key in required) or checks["ack"] or checks["connected_state"]
+            or address.exists() or address.is_symlink()
+            or folder.is_symlink() or events.is_symlink()):
+        return "inconclusive"
+    try:
+        data = read_local(events, 8192)
+    except (OSError, ValueError):
+        return "inconclusive"
+    # A single start avoids assigning a delayed event to the wrong attempt.
+    if re.fullmatch(rb"(?:CMD_STOP\n)*CMD_START\nEVENT_PROVISIONING_TIMEOUT\n"
+                    rb"(?:CMD_PRE_DHCP_ACTION\n)+", data):
+        return "timeout-before-pre-dhcp"
+    return "inconclusive"
+
+
 def assess(console, log, folder, *, reconfirm=False, echo=False):
     checks = analyze(console, log)
     checks.update(fixture(console))
@@ -190,6 +212,8 @@ if __name__ == "__main__":
                         help="Require a cached INIT-REBOOT request and packet ACK instead of initial DHCP")
     parser.add_argument("--echo", action="store_true",
                         help="Also require a local wlan0 ICMP reply after DHCP in the same VM")
+    parser.add_argument("--ipclient", action="store_true",
+                        help="Also explain the optional wlan0 event snapshot without changing the verdict")
     args = parser.parse_args()
     try:
         console = read_local(args.console, 64 << 20)
@@ -197,6 +221,8 @@ if __name__ == "__main__":
         checks = assess(console, b"\n".join(traces), args.join_dir, reconfirm=args.reconfirm, echo=args.echo)
     except (ValueError, OSError):
         parser.error("Cannot read private input")
+    if args.ipclient:
+        print("IpClient:", ipclient_status(args.join_dir, checks))
     print("Confirmed:", ", ".join(key for key in checks if checks[key]) or "-")
     print("Missing or failed:", ", ".join(key for key in checks if not checks[key]) or "-")
     raise SystemExit(0 if all(checks.values()) else 2)

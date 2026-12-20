@@ -59,6 +59,40 @@ identifier, a matching ACK packet and lease confirmation on the latest
 association. Run the default check separately on a fresh acquisition to
 verify DISCOVER, OFFER, REQUEST and ACK.
 
+## Optional IpClient snapshot
+
+For an isolated guest, append `--ipclient` to the service command in the
+private staged copy of `system/etc/init/mid4x10-vm-join.rc` before boot.
+
+```text
+service mid4x10-vm-join /system/bin/sh /system/etc/mid4x10-vm-join.sh --ipclient
+```
+
+After a connection request, the script collects one bounded
+`dumpsys network_stack` snapshot on exit. Allow up to 60 additional seconds
+for the service to exit. Only selected wlan0 event names or `unavailable`
+are saved in `ipclient.events`. The dump and its identifiers stay off disk.
+The default command skips the snapshot.
+
+```sh
+python3 -B polaroid/check_wifi_guest.py --ipclient "$CONSOLE" "$JOIN" "$OLDEST_LOG" "$LATEST_LOG"
+```
+
+The optional line describes the observation. It never changes the exit code.
+
+* `dhcp-confirmed` means the regular DHCP checks passed, independently of
+  the optional echo check. This works with older guests.
+* `timeout-before-pre-dhcp` requires a completed join service, association
+  reported by the shell, NetworkStack and AP evidence, no assigned address
+  marker, and a single start followed by the provisioning timeout before
+  the first recorded pre-DHCP action. The order describes the retained
+  events only. It cannot establish the cause or exclude lost packets.
+* `inconclusive` covers missing evidence, mixed attempts and other orders.
+
+For slow QEMU guests, first repeat with one VM on otherwise idle cores and
+without concurrent builds or other diagnostics. Keep the same DHCP checks
+and Android provisioning deadline. Record fresh observations for each boot.
+
 ## Local IPv4 echo
 
 Rebuild and stage the lease responder and join script together for this test.
@@ -83,3 +117,9 @@ The checker observed ConnectedState, both shell events and the echo4 marker.
 The join service exited with status 0 after 236 seconds. This is the service
 duration including retries and setup, not the ping round trip. Android also
 enabled the virtual Bluetooth adapter during this boot.
+
+In a separate experiment the same diagnostic ran after a join delayed
+by 180 seconds. The shell saw association, but IpClient recorded one
+start, then EVENT_PROVISIONING_TIMEOUT before both CMD_PRE_DHCP_ACTION
+entries. There was no address marker. The host retained exit status 2
+for this run and 0 for the earlier confirmed DHCP and echo run.

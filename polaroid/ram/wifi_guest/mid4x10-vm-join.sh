@@ -25,6 +25,29 @@ probe() {
 isolated || exit 16
 dir=/data/local/tmp/mid4x10-vm-join
 mkdir "$dir" && cd "$dir" || exit 12
+# Optional exit snapshot. Filter on the pipe before writing any data.
+diagnose() {
+    [ -f request ] && isolated || return 0
+    { timeout -k 5 55 dumpsys -t 45 network_stack 2>/dev/null || echo DUMP_FAILED; } |
+        awk '
+            /^DUMP_FAILED$/ || /DUMP TIMEOUT|Permission Denial/ { failed = 1 }
+            {
+                for (i = 2; i <= NF - 2; i++) {
+                    if ($i !~ /^wlan[0-9]+\/-?[0-9]+$/) continue
+                    if ($i ~ /^wlan0\// && $(i+1) ~ /^-?[0-9]+$/ && $(i+2) ~ /^-?[0-9]+$/ &&
+                        $(i-1) ~ /^(CMD_START|CMD_STOP|CMD_PRE_DHCP_ACTION|EVENT_PRE_DHCP_ACTION_COMPLETE|EVENT_DHCPACTION_TIMEOUT|EVENT_PROVISIONING_TIMEOUT|CMD_POST_DHCP_ACTION)$/)
+                        if (++n <= 256) events[n] = $(i-1)
+                    break
+                }
+            }
+            END {
+                if (failed || !n || n > 256) print "unavailable"
+                else for (i = 1; i <= n; i++) print events[i]
+            }' >ipclient.tmp && mv ipclient.tmp ipclient.events
+}
+if [ "$1" = --ipclient ]; then
+    trap diagnose EXIT
+fi
 i=0
 while [ "$i" -lt 6 ]; do
     i=$((i + 1))

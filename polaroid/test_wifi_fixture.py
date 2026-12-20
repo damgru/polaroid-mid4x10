@@ -84,6 +84,14 @@ timeout() {
             echo ping >>calls
             cat ../output
             [ ! -e ../failed ] ;;
+        'dumpsys -t 45 network_stack')
+            echo 'TEST CMD_STOP wlan0/-1 0 0 private'
+            echo 'TEST CMD_START wlan0/3 0 0 private'
+            echo 'TEST EVENT_PROVISIONING_TIMEOUT wlan1/3 0 0 private'
+            echo 'TEST BAD_CMD_START wlan0/3 0 0 private'
+            echo 'TEST EVENT_PROVISIONING_TIMEOUT wlan0/3 0 0 private'
+            echo 'TEST CMD_PRE_DHCP_ACTION wlan0/3 0 0 private'
+            [ ! -e ../failed ] ;;
         *) exit 20 ;;
     esac
 }
@@ -94,8 +102,8 @@ timeout() {
         (self.root / "data/local/tmp").mkdir(parents=True)
         folder = self.root / "data/local/tmp/mid4x10-vm-join"
 
-        def run(expected):
-            self.assertEqual(subprocess.run(["sh", "-c", data], cwd=self.root,
+        def run(expected, *args):
+            self.assertEqual(subprocess.run(["sh", "-c", data, "join", *args], cwd=self.root,
                                             stderr=subprocess.DEVNULL).returncode, expected)
 
         third = self.root / "sys/class/ieee80211/phy2"
@@ -112,7 +120,15 @@ timeout() {
             (folder.parent / "output").write_text(result)
             if index == 6:
                 (folder.parent / "failed").touch()
-            run(0)
+            run(0, *([] if index == 0 else ["--ipclient"]))
+            events = folder / "ipclient.events"
+            if index == 0:
+                self.assertFalse(events.exists())
+            elif index == 6:
+                self.assertEqual(events.read_text(), "unavailable\n")
+            else:
+                self.assertEqual(events.read_text(), "CMD_STOP\nCMD_START\nEVENT_PROVISIONING_TIMEOUT\n"
+                                                     "CMD_PRE_DHCP_ACTION\n")
             run(12)
             calls = "scan\nconnect\n-p i -t MidVmEcho wlan0-start\nping\n"
             if index == 0:
