@@ -1,0 +1,19 @@
+{
+  "tadu": 2,
+  "id": "t-3664fa8d-4526-40fb-8955-cb0f2a493616",
+  "title": "Enable Android 17 odsign HMAC generation in the diagnostic OP-TEE KeyMint service",
+  "state": "done",
+  "category": "general",
+  "type": "task",
+  "priority": "high",
+  "created": "2026-12-20",
+  "started": "2026-12-20",
+  "assignees": [
+    "agent:codex"
+  ],
+  "closed": "2026-12-20",
+  "result": "Enable Android 17 odsign HMAC generation in the diagnostic OP-TEE KeyMint service",
+  "evidence": [
+    "Full ARM dual-core VM passed --boot-hmac with TA generation, begin and finish before earlyBootEnded, second generation after and odsign proceeding to its RSA request. Both mixed-version vold tests passed. No persistence or RSA support."
+  ]
+}

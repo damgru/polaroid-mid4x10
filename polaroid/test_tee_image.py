@@ -1,7 +1,7 @@
 """Reject partial secure and normal world traces from the product VM."""
 import unittest
 
-from tee_image import frames, framework_start, verify
+from tee_image import frames, framework_start, verify, verify_hmac
 
 
 class ProductTest(unittest.TestCase):
@@ -31,6 +31,28 @@ class ProductTest(unittest.TestCase):
                     log + b"\nFATAL EXCEPTION IN SYSTEM PROCESS"):
             with self.assertRaises(ValueError):
                 framework_start(bad)
+
+    def test_hmac_requires_both_profiles(self):
+        normal = b"\n".join([
+            b"init: ... started service 'keystore2' has pid 232",
+            b"init: ... started service 'odsign' has pid 307",
+            b"I/keystore2(  232): security_level=r#SOFTWARE, deny_later_strategy=EarlyBootOnly",
+            b"I/keystore2(  232): Read keystore.boot_level value BootLevel(30)",
+            b"I/odsign  (  307): Existing HMAC key not found or invalid, creating new key",
+            b"I/odsign  (  307): Trying to retrieve existing keystore key...",
+        ])
+        hmac = b"I/TA: MID4X10 boot HMAC "
+        secure = b"\n".join([hmac + b"generated", hmac + b"begin", hmac + b"finish",
+                             b"I/TA: MID4X10 KeyMint confirmed early boot ended", hmac + b"generated"])
+        verify_hmac(normal, secure)
+        for line in normal.splitlines():
+            with self.subTest(line=line), self.assertRaises(ValueError):
+                verify_hmac(normal.replace(line, b""), secure)
+        for bad in (secure.rsplit(b"\n", 1)[0], secure.replace(b"finish", b"begin"), secure[::-1]):
+            with self.assertRaises(ValueError):
+                verify_hmac(normal, bad)
+        with self.assertRaises(ValueError):
+            verify_hmac(normal.replace(b"(  307)", b"(  308)"), secure)
 
     def test_evidence(self):
         services = ("vendor.mid4x10-keymint", "keystore2", "zygote", "surfaceflinger")

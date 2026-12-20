@@ -29,7 +29,7 @@ optee=(make -s -j"${JOBS:-3}" -C "$os" O="$out/tee" PLATFORM=vexpress-qemu_virt 
 if [[ $# == 4 ]]; then
     # Build only in scratch space, never put AOSP sources or generated files in this repo.
     mkdir -p "$out/wire/aosp"
-    cp "$here"/tee_wire/{entry.c,mac.c,agreement.rs,wire.rs,sub.mk,Makefile,user_ta_header_defines.h,Cargo.toml,Cargo.lock} "$out/wire/"
+    cp "$here"/tee_wire/{entry.c,mac.c,seal.c,seal.rs,agreement.rs,wire.rs,sub.mk,Makefile,user_ta_header_defines.h,Cargo.toml,Cargo.lock} "$out/wire/"
     cp -R "$4"/{derive,wire,common,ta} "$out/wire/aosp/"
     (cd "$out/wire" && CARGO_TARGET_ARMV7A_NONE_EABIHF_RUSTFLAGS="-C relocation-model=pic" \
         cargo build --locked --release --target armv7a-none-eabihf -j"${JOBS:-3}")

@@ -39,7 +39,15 @@ impl SerializedChannel for Channel {
         let entropy = req.len() == 69 && req.starts_with(&[0x82, 0x12, 0x81, 0x58, 64]);
         let agreement = req.len() == 41
             && req.starts_with(&[0x82, 0x18, 0x52, 0x81, 0x81, 0x82, 0x40, 0x58, 32]);
-        if !end
+        // The larger, boot-scoped command has its own bounds and a typed
+        // allowlist in the TA. Keep the original probes on command 1.
+        let key = req.len() <= Self::MAX_SIZE
+            && matches!(
+                req,
+                [0x82, 0x13, ..] | [0x82, 0x18, 0x1a | 0x1e | 0x32..=0x34, ..]
+            );
+        if !key
+            && !end
             && !entropy
             && !agreement
             && !module_hash
@@ -47,7 +55,8 @@ impl SerializedChannel for Channel {
         {
             return Err(failure());
         }
-        let mut buf = [0u8; 64];
+        let mut storage = [0u8; 1024];
+        let buf = &mut storage[..if key { 1024 } else { 64 }];
         // SAFETY: The synchronous C adapter borrows both slices for this call only.
         let len =
             unsafe { hal_exchange(self.0, req.as_ptr(), req.len(), buf.as_mut_ptr(), buf.len()) };

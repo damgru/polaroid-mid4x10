@@ -1,4 +1,4 @@
-// QEMU diagnostic only. This TA does not provide any KeyMint services.
+// QEMU diagnostic only. Software level only, no persistent key storage.
 #![no_std]
 
 use core::alloc::{GlobalAlloc, Layout};
@@ -13,6 +13,7 @@ extern "C" {
     fn free(ptr: *mut u8);
     fn TEE_GenerateRandom(dest: *mut u8, len: usize);
     fn feed_entropy(bytes: *const u8, len: usize);
+    fn TEE_MemCompare(a: *const u8, b: *const u8, len: usize) -> i32;
     fn TEE_Panic(code: u32) -> !;
 }
 
@@ -66,13 +67,13 @@ pub unsafe extern "C" fn wire_probe(input: *const u8, output: *mut u8) -> usize 
 
 extern crate alloc;
 mod agreement;
+mod seal;
 use alloc::boxed::Box;
 use kmr_common::crypto;
 use kmr_ta::{device, HardwareInfo, KeyMintTa, RpcInfo, RpcInfoV3};
 use kmr_wire::keymint::SecurityLevel;
 
-// This diagnostic must never service key operations. Fail closed if a new
-// code path starts depending on an unavailable provider.
+// No attestation or verified boot in this VM.
 struct Unavailable;
 struct TeeRandom;
 impl crypto::Rng for TeeRandom {
@@ -85,9 +86,12 @@ impl crypto::Rng for TeeRandom {
         unsafe { TEE_GenerateRandom(dest.as_mut_ptr(), dest.len()) }
     }
 }
-impl crypto::ConstTimeEq for Unavailable {
-    fn eq(&self, _: &[u8], _: &[u8]) -> bool {
-        panic!()
+struct TeeCompare;
+impl crypto::ConstTimeEq for TeeCompare {
+    fn eq(&self, a: &[u8], b: &[u8]) -> bool {
+        // OP-TEE 4.9 TEE_MemCompare uses consttime_memcmp.
+        a.len() == b.len()
+            && (a.is_empty() || unsafe { TEE_MemCompare(a.as_ptr(), b.as_ptr(), a.len()) == 0 })
     }
 }
 impl crypto::Sha256 for Unavailable {
@@ -113,14 +117,14 @@ fn diagnostic_ta() -> KeyMintTa {
     let imp = crypto::Implementation {
         rng: Box::new(TeeRandom),
         clock: None,
-        compare: Box::new(Unavailable),
-        aes: Box::new(crypto::NoOpAes),
+        compare: Box::new(TeeCompare),
+        aes: Box::new(seal::Provider),
         des: Box::new(crypto::NoOpDes),
         hmac: Box::new(agreement::Provider),
         rsa: Box::new(crypto::NoOpRsa),
         ec: Box::new(crypto::NoOpEc),
         ckdf: Box::new(agreement::Provider),
-        hkdf: Box::new(crypto::NoOpHmac),
+        hkdf: Box::new(agreement::Provider),
         sha256: Box::new(Unavailable),
         mldsa: Box::new(crypto::NoOpMlDsa),
     };
@@ -213,5 +217,74 @@ pub unsafe extern "C" fn check_ended(ctx: *mut KeyMintTa) -> i32 {
         Ok(()) => 0,
         Err(err) if matches!(err.kind(), ErrorKind::Hal(ErrorCode::EarlyBootEnded, _)) => 1,
         _ => -1,
+    }
+}
+
+// Additional command for the disposable boot-scoped TA. Restrict generation
+// to the two HMAC profiles used during Android startup. AOSP validates the
+// actual authorizations and enforces the early boot transition.
+fn boot_hmac(request: &[u8]) -> bool {
+    use kmr_wire::{
+        keymint::{Algorithm, Digest, KeyParam as P, KeyPurpose},
+        KeySizeInBits,
+    };
+    match PerformOpReq::from_slice(request) {
+        Ok(PerformOpReq::DeviceGenerateKey(r)) => {
+            let p = r.key_params;
+            r.attestation_key.is_none()
+                && p.contains(&P::Algorithm(Algorithm::Hmac))
+                && p.contains(&P::KeySize(KeySizeInBits(256)))
+                && p.contains(&P::MinMacLength(256))
+                && p.contains(&P::Digest(Digest::Sha256))
+                && p.contains(&P::Purpose(KeyPurpose::Sign))
+                && p.contains(&P::NoAuthRequired)
+                && ((p.len() == 7 && p.contains(&P::EarlyBootOnly))
+                    || (p.len() == 9
+                        && p.contains(&P::Purpose(KeyPurpose::Verify))
+                        && p.contains(&P::MaxBootLevel(30))
+                        && p.iter().any(|v| matches!(v, P::CreationDatetime(_)))))
+        }
+        Ok(PerformOpReq::DeviceBegin(r)) => {
+            matches!(r.purpose, KeyPurpose::Sign | KeyPurpose::Verify)
+                && r.auth_token.is_none()
+                && r.params
+                    .iter()
+                    .all(|p| matches!(p, P::Digest(Digest::Sha256) | P::MacLength(256)))
+        }
+        Ok(PerformOpReq::DeviceGetKeyCharacteristics(r)) => {
+            r.app_id.is_empty() && r.app_data.is_empty()
+        }
+        Ok(PerformOpReq::OperationUpdate(r)) => {
+            r.auth_token.is_none() && r.timestamp_token.is_none()
+        }
+        Ok(PerformOpReq::OperationFinish(r)) => {
+            r.auth_token.is_none() && r.timestamp_token.is_none() && r.confirmation_token.is_none()
+        }
+        Ok(PerformOpReq::OperationAbort(_)) => true,
+        _ => false,
+    }
+}
+
+// Caller supplies disjoint TA-owned buffers, never normal-world memory.
+#[no_mangle]
+pub unsafe extern "C" fn dispatch_key(
+    ctx: *mut KeyMintTa,
+    input: *const u8,
+    len: usize,
+    output: *mut u8,
+) -> usize {
+    let request = core::slice::from_raw_parts(input, len);
+    if ctx.is_null() || !boot_hmac(request) {
+        return 0;
+    }
+    let Ok(frames) = kmr_ta::split_rsp(&(*ctx).process(request), 1024) else {
+        return 0;
+    };
+    match frames.as_slice() {
+        [frame] if frame.len() <= 1024 => {
+            core::ptr::copy_nonoverlapping(frame.as_ptr(), output, frame.len());
+            frame.len()
+        }
+        _ => 0,
     }
 }

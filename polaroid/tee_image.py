@@ -100,7 +100,8 @@ def frames(log):
                           later, re.MULTILINE))
 
 
-def run(tmp, aosp, product, client, kernel, bios, timeout=120, graphics=None, framework=False, dual=False):
+def run(tmp, aosp, product, client, kernel, bios, timeout=120, graphics=None, framework=False, dual=False,
+        boot_hmac=False):
     disk = stage(tmp, aosp, product, client, graphics)
     card, uid = sd_card.make_card(tmp, disk, metadata=True, data_size=4096 * sd_card.MIB)
     ram = tmp / "ram.gz"
@@ -113,12 +114,14 @@ def run(tmp, aosp, product, client, kernel, bios, timeout=120, graphics=None, fr
             return (re.search(rb"I/boot_progress_system_run\( *\d+\): \d+\r*\n", log) and len(frames(log)) >= 2
                     or b"init: Service 'zygote' (pid " in log
                     or b"init: Service 'surfaceflinger' (pid " in log)
+        if boot_hmac:
+            return b"Trying to retrieve existing keystore key..." in log or b"Failed to create new HMAC key" in log
         if graphics:
             return len(frames(log)) >= 2 or b"init: Service 'surfaceflinger' (pid " in log
         return b"started service 'surfaceflinger' has pid " in log
 
     return secure_guest.boot(tmp, bios, kernel, ram, args, card=card, timeout=timeout, rng=True,
-                             stop=observed, framework=framework, dual=dual)
+                             stop=observed, framework=framework or boot_hmac, dual=dual)
 
 
 def verify(normal, secure):
@@ -165,6 +168,27 @@ def framework_start(log):
     return int(run[1])
 
 
+def verify_hmac(log, secure):
+    def caller(service):
+        pids = re.findall(rb"init: \.\.\. started service '" + service + rb"' has pid ([1-9]\d*)\b", log)
+        require(len(pids) == 1, "missing or repeated " + service.decode())
+        return rb"I/" + service + rb" *\( *" + pids[0] + rb"\): "
+
+    ks = caller(b"keystore2")
+    od = caller(b"odsign")
+    require(re.search(ks + rb".*security_level=r#SOFTWARE, deny_later_strategy=EarlyBootOnly", log)
+            and re.search(ks + rb".*Read keystore.boot_level value BootLevel\(30\)", log),
+            "missing software boot-level key cache")
+    first = re.search(od + rb"Existing HMAC key not found or invalid, creating new key", log)
+    second = re.search(od + rb"Trying to retrieve existing keystore key\.\.\.", log)
+    require(first and second and first.start() < second.start() and b"Failed to create new HMAC key" not in log,
+            "odsign did not advance beyond HMAC generation")
+    early, marker, late = secure.partition(b"I/TA: MID4X10 KeyMint confirmed early boot ended")
+    pattern = rb"I/TA: MID4X10 boot HMAC (generated|begin|finish)\b"
+    require(marker and re.findall(pattern, early) == [b"generated", b"begin", b"finish"]
+            and re.findall(pattern, late)[:1] == [b"generated"], "missing OP-TEE HMAC sequence")
+
+
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     for name in ("aosp", "product", "kernel", "bios", "client"):
@@ -173,14 +197,20 @@ def main():
     parser.add_argument("--vm-graphics", type=Path, help="local raw VM system image with VKMS drivers")
     parser.add_argument("--framework", action="store_true", help="observe system_server via VM serial logcat")
     parser.add_argument("--dual", action="store_true", help="use two CPUs with matching --dual firmware")
+    parser.add_argument("--boot-hmac", action="store_true", help="verify boot-level and odsign HMAC on fresh data")
     args = parser.parse_args()
+    if args.boot_hmac and args.vm_graphics and not args.framework:
+        parser.error("combine --boot-hmac and --vm-graphics with --framework")
     if args.framework and not args.vm_graphics:
         parser.error("--framework requires --vm-graphics")
     with tempfile.TemporaryDirectory() as tmp:
         normal, secure = run(Path(tmp), args.aosp.resolve(), args.product.resolve(), args.client.resolve(),
                              args.kernel.resolve(), args.bios.resolve(), args.timeout, args.vm_graphics,
-                             args.framework, args.dual)
+                             args.framework, args.dual, args.boot_hmac)
         verify(normal, secure)
+        if args.boot_hmac:
+            verify_hmac(normal, secure)
+            print("PASS: early boot HMAC operation and odsign HMAC generation")
         if args.dual:
             require(b"smp: Brought up 1 node, 2 CPUs" in normal, "secondary CPU did not start")
             print("PASS: two online CPUs at kernel startup")

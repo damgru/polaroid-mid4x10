@@ -1,1 +1,1 @@
-srcs-y += entry.c mac.c
+srcs-y += entry.c mac.c seal.c

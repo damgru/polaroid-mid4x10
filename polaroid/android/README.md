@@ -4977,3 +4977,40 @@ with preload from 120284 to 150703 ms and system_server at 166607 ms.
 BootAnimation still encountered SELinux denials on the primary DRM node.
 This tests PSCI at initial boot only. It does not cover
 hotplug or the RK3126 secondary CPU startup method.
+
+#### Boot-level and odsign HMAC on disposable data
+
+Rebuild both the registry library and the boot-scoped firmware in new
+directories. Keep the two-CPU kernel configuration from the preceding test.
+
+```sh
+python3 -B polaroid/ram/build_tee_hal.py "$AOSP" "$VM_OUT" "$NEW_HAL" --registry
+bash polaroid/ram/build-virt-tee.sh --dual --boot-state "$OPTEE_OS" "$TF_A" "$NEW_OUT" "$AOSP_KEYMINT"
+python3 -B polaroid/tee_image.py "$AOSP" "$PRODUCT" "$TEE_VIRT_KERNEL" "$NEW_OUT/virt.bin" "$NEW_HAL/libhal_check.so" --dual --boot-hmac
+```
+
+The check uses a fresh VM disk. Add `--framework --vm-graphics "$VM_RAW"
+--timeout 840` to continue to system_server. The early check ends when
+odsign moves from HMAC to its separate signing key. Neither
+odsign.key.done nor the start of Zygote proves successful signing.
+
+The original commands retain their existing sizes. Command 3 is available
+only with the boot-scoped TA. It accepts up to 512 input bytes and a
+1024-byte reply buffer in disjoint regions of one shared page. The TA
+copies and decodes each request before processing it. It allows generation
+of the SOFTWARE HMAC-SHA256 profiles for EarlyBootOnly and MaxBootLevel 30.
+AOSP handles authorization, keyblob format and HKDF. OP-TEE supplies
+random bytes, HMAC and authenticated AES-256-GCM for keyblobs.
+The independent root key lives for this TA instance only. Discard the VM
+disk at shutdown. These keys cannot unlock data after a reboot.
+
+The first full run completed boot-level key setup and generated the
+odsign HMAC key. The next request for RSA-2048 failed. The HAL has no
+RSA signing key or X.509 certificate support yet. The same VM reached
+package manager startup. This is diagnostic only and unsuitable for
+physical storage, provisioning or verification of installed applications.
+
+Both mixed pairs (previous HAL with the new TA and new HAL with the
+previous TA) passed the existing vold earlyBootEnded test. Neither
+mixed pair provides the new HMAC flow. Rebuild both sides before running
+`--boot-hmac`. Older firmware rejects the additional command.
