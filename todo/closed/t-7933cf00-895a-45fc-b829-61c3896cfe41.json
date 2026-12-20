@@ -1,0 +1,19 @@
+{
+  "tadu": 2,
+  "id": "t-7933cf00-895a-45fc-b829-61c3896cfe41",
+  "title": "Release active multitouch slots on Silead suspend and check fresh tracking IDs after resume",
+  "state": "done",
+  "category": "general",
+  "type": "task",
+  "priority": "high",
+  "created": "2026-12-20",
+  "started": "2026-12-20",
+  "assignees": [
+    "agent:codex"
+  ],
+  "closed": "2026-12-20",
+  "result": "Release active multitouch slots on Silead suspend and check fresh tracking IDs after resume",
+  "evidence": [
+    "Observed factory callbacks in Unicorn. Previous IRQ-only driver left both contacts active in QEMU ARM. With the updated patch a Bionic client verified two releases, empty slots and fresh IDs over three PM cycles. Original single-contact test passed, as did single and dual virtual IRQ recovery and 289 regressions. Physical panel and system suspend untested."
+  ]
+}

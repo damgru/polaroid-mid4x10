@@ -157,14 +157,50 @@ static void replay_frame(struct work_struct *work)
 	}
 }
 
+/* Keep the real evdev client open across a simulated driver PM cycle. */
+static int cycle_contacts(void)
+{
+#ifdef CONFIG_PM_SLEEP
+	struct device *dev;
+	char name[32];
+	int ret = -ENODEV;
+
+	snprintf(name, sizeof(name), "%d-0040", adapter.nr);
+	dev = device_find_child_by_name(&adapter.dev, name);
+	if (!dev)
+		return -ENODEV;
+	device_lock(dev);
+	if (device_is_bound(dev)) {
+		ret = pm_generic_suspend(dev);
+		if (!ret) {
+			/* Fingers lifted while asleep, without a release IRQ. */
+			WRITE_ONCE(frame, 0);
+			ret = pm_generic_resume(dev);
+		}
+	}
+	device_unlock(dev);
+	put_device(dev);
+	return ret;
+#else
+	return -EOPNOTSUPP;
+#endif
+}
+
 static int trigger(const char *value, const struct kernel_param *param)
 {
 	bool down;
 	int ret;
 
-	if (replay || qmp_once || irq <= 0 || kstrtobool(value, &down))
+	if (replay || qmp_once || irq <= 0)
 		return -EINVAL;
-	WRITE_ONCE(frame, down);
+	if (sysfs_streq(value, "cycle"))
+		return cycle_contacts();
+	if (sysfs_streq(value, "pair"))
+		WRITE_ONCE(frame, 2);
+	else if (!kstrtobool(value, &down))
+		WRITE_ONCE(frame, down);
+	else
+		return -EINVAL;
 	ret = generic_handle_irq_safe(irq);
 	synchronize_irq(irq);
 	return ret;

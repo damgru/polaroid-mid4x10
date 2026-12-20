@@ -90,6 +90,7 @@ def main():
     parser.add_argument("--usb", type=Path, help="QEMU only: USB build with dummy_hcd")
     parser.add_argument("--camera", action="store_true", help="test GC0329 V4L2 with --input")
     parser.add_argument("--power", action="store_true", help="test simulated AXP192 supplies with --input")
+    parser.add_argument("--touch-cycle", action="store_true", help="check suspended contacts with --touch")
     parser.add_argument("--touch", type=Path, help="QEMU only: verified private Silead table")
     parser.add_argument("--vkms-prime", action="store_true", help="QEMU only: built-in VKMS render node and DMA-BUF")
     parser.add_argument("--display", type=Path, help="QEMU only: VKMS with Polaroid display build")
@@ -158,6 +159,8 @@ def main():
         parser.error("--dma-heap requires --display")
     if args.display and (args.radio or not args.first_stage):
         parser.error("--display requires --first-stage and its own kernel without --radio")
+    if args.touch_cycle and not args.touch:
+        parser.error("--touch-cycle requires --touch")
     if args.touch:
         if not (args.radio and args.first_stage):
             parser.error("--touch requires --radio and --first-stage")
@@ -267,6 +270,8 @@ def main():
     if args.gralloc:
         sources.extend(["-DGRALLOC_TEST", args.minigbm / "libmid4x10_gralloc_probe.so"])
     if args.touch:
+        if args.touch_cycle:
+            sources.append("-DTOUCH_CYCLE")
         sources.extend(["-DTOUCH_TEST", Path(__file__).with_name("touch_probe.c")])
     if args.radio_gpio:
         sources.append("-DRADIO_GPIO_TEST")
@@ -469,6 +474,8 @@ def main():
             markers.append(b"MID4X10: simulated AXP192 GPIO tests passed")
         if args.touch:
             markers.append(b"Silead simulated press and release via evdev")
+            if args.touch_cycle:
+                markers.append(b"Silead pair released on suspend and fresh IDs after resume")
         if args.display:
             markers.append(b"virtual KMS 1024x600 page flip complete")
         if args.gralloc_first:

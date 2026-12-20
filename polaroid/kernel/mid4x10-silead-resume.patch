@@ -2,7 +2,7 @@
 +++ b/drivers/input/touchscreen/silead.c
 @@ -81,0 +82 @@
 +	bool irq_suspended;
-@@ -731,2 +732,7 @@
+@@ -731,2 +732,10 @@
 -
 -	disable_irq(client->irq);
 +	struct silead_ts_data *data = i2c_get_clientdata(client);
@@ -11,10 +11,13 @@
 +	if (!data->irq_suspended) {
 +		disable_irq(client->irq);
 +		data->irq_suspended = true;
++		/* DROP_UNUSED: fingers may lift while no IRQ can report it. */
++		input_mt_sync_frame(data->input);
++		input_sync(data->input);
 +	}
-@@ -739,0 +746 @@
+@@ -739,0 +749 @@
 +	struct silead_ts_data *data = i2c_get_clientdata(client);
-@@ -771 +778,4 @@
+@@ -771 +781,4 @@
 -	enable_irq(client->irq);
 +	if (data->irq_suspended) {
 +		enable_irq(client->irq);

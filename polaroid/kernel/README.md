@@ -609,7 +609,22 @@ to compare the wiring and verify the node remains disabled.
 
 The optional [Silead resume patch and fault test](../ram/touch_probe/README.md#recovery-after-an-i2c-reset-error)
 cover IRQ recovery on the next PM cycle after a failed I2C reset.
-They do not change the disabled board node.
+The patch also closes an empty multitouch frame after disabling the
+IRQ so that INPUT_MT_DROP_UNUSED releases the active slots. Rebuild
+the driver and test module together from a fresh patched source tree.
+The physical board node remains disabled.
+
+With STOCK_DTB, STOCK_BOOT and STOCK_RECOVERY exported, run
+`PYTHONPATH=polaroid python3 -B -m unittest test_stock_touch` with
+Unicorn, lzop and fdtget available. The matched stock ARM callbacks
+requested releases for slots 1 through 10 on suspend and resume.
+The suspend code then reported a synthetic contact at (1, 1). These
+are calls before input filtering, without evidence of app delivery.
+The port clears contacts without adding a synthetic press. In the
+simulated ready case the factory resume callback issued reset, clock,
+four zero bytes at register 0xbc and startup before checking 0xb0.
+Linux 7.3.9 writes one zero byte at 0xbc. The physical controller's
+requirements are still unknown.
 
 The [Android MotionEvent probe](../ram/touch_probe/README.md) uses
 an optional one-shot trigger. In a separate diskless ARMv7 QEMU test
@@ -632,6 +647,18 @@ python3 -B polaroid/ram/bionic_smoke.py "$AOSP" "$RADIO/arch/arm/boot/zImage" \
     --product "$PROD" --first-stage --radio "$RADIO" --radio-gpio \
     --touch "$touch_dir/midb147pce51.fw"
 ```
+
+For the suspended-contact regression, add `--touch-cycle` to the
+Bionic command above with the patched driver. The test holds the
+same evdev file open and repeats three cycles. Each starts with two
+contacts and runs the driver's suspend and resume callbacks. Both
+fingers lift without an IRQ while the controller is asleep. The
+client checks two tracking releases, BTN_TOUCH up, SYN_REPORT, all
+ten slots inactive via EVIOCGMTSLOTS and two new IDs at the same
+positions. The previous IRQ-only patch left two slots active and
+produced no release frame. The updated driver passed all three cycles
+and the original press/release test. The additional fixture commands
+are unavailable during automatic replay or the one-shot QMP profile.
 
 The test module requires QEMU's linux,dummy-virt machine. It creates a
 virtual I2C adapter with a simulated gsl3670 client. The adapter verifies
