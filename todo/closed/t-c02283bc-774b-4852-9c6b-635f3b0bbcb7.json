@@ -1,0 +1,19 @@
+{
+  "tadu": 2,
+  "id": "t-c02283bc-774b-4852-9c6b-635f3b0bbcb7",
+  "title": "Avoid PL011 console divisor autodetection failure in ARM OP-TEE guests",
+  "state": "done",
+  "category": "general",
+  "type": "task",
+  "priority": "high",
+  "created": "2026-12-20",
+  "started": "2026-12-20",
+  "assignees": [
+    "agent:codex"
+  ],
+  "closed": "2026-12-20",
+  "result": "Avoid PL011 console divisor autodetection failure in ARM OP-TEE guests",
+  "evidence": [
+    "A/B same Android 17 ARM32 ramdisk, kernel and OP-TEE BIOS: one PL011 Ldiv0 trace before and none after. Client and reboot verified in both. Dual-core gesture passed and 75 tests succeeded."
+  ]
+}

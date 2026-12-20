@@ -5383,3 +5383,26 @@ The initial SystemUI query timed out. The retry used
 dump. A later local Launcher3 sample reached 92583 KiB at 240 seconds.
 Do not infer a sustained PSS reduction from these snapshots. Keep the
 tablet defaults until repeated runs can compare equivalent workloads.
+
+### ARM virt console at secure firmware handoff
+
+The OP-TEE diskless and full-image launchers pass
+`console=ttyAMA0,115200n8`. With no serial options the Linux 7.3.9
+PL011 setup path calls `pl011_console_get_options` and divides by
+`64 * IBRD + FBRD` on this virtual UART. Supplying the options selects
+`uart_parse_options` instead. On the same single-core guest with the
+same Android 17 ARM32 client ramdisk, the original command line produced
+one division-by-zero stack trace and the explicit rate produced none.
+Both runs enabled the console, completed the OP-TEE client session and
+rebooted. The dual-core diskless input test also completed without the
+trace. This setting applies to QEMU only. Physical RK3126 UART routing
+remains unchanged.
+
+Run the optional regression with the single-core virt firmware and
+kernel and the same AOSP environment used for the diskless test.
+
+```sh
+PYTHONPATH=polaroid TEE_AOSP="$AOSP" TEE_PRODUCT="$PRODUCT" \
+    TEE_VIRT_KERNEL="$TEE_VIRT_KERNEL" TEE_VIRT_BIOS="$TEE_VIRT_BIOS" \
+    python3 -B -m unittest test_tee_image.ProductTest.test_pl011_boot_with_android_client
+```

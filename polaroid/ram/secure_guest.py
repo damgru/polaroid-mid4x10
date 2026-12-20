@@ -4,6 +4,11 @@ import subprocess
 import time
 
 
+# The virtual PL011 can be enabled with zero baud divisors at TF-A handoff.
+# Explicit options keep Linux from dividing by zero during console detection.
+BOOTARGS = "console=ttyAMA0,115200n8 rdinit=/init loglevel=8 panic=1 clk_ignore_unused pd_ignore_unused"
+
+
 # Serial shell in a fresh QEMU snapshot only. The keyguard's own display
 # timeout can expire before SystemUI finishes its first transition.
 WAKE = (

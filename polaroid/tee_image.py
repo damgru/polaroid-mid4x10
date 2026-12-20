@@ -266,8 +266,7 @@ def run(tmp, aosp, product, client, kernel, bios, timeout=120, graphics=None, fr
         extra = system_disk.input_modules(vm_touch[0], touch=vm_touch[1], touch_once=True)
     ram.write_bytes(system_disk.first_stage((product / "ramdisk/init").read_bytes(), sd=True,
                                              metadata=True, extra=extra))
-    args = ("console=ttyAMA0 rdinit=/init loglevel=8 panic=1 clk_ignore_unused pd_ignore_unused "
-            "printk.devkmsg=on androidboot.hardware=mid4x10 androidboot.boot_part_uuid=" + uid)
+    args = secure_guest.BOOTARGS + " printk.devkmsg=on androidboot.hardware=mid4x10 androidboot.boot_part_uuid=" + uid
 
     def observed(log):
         if desktop:

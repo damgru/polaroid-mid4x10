@@ -124,6 +124,27 @@ class ProductTest(unittest.TestCase):
                 self.assertEqual(hashlib.sha256(read_ext4(disk, location)).digest(),
                                  hashlib.sha256(original.read_bytes()).digest())
 
+    @unittest.skipUnless(all(os.getenv(key) for key in
+                             ("TEE_PRODUCT", "TEE_AOSP", "TEE_VIRT_KERNEL", "TEE_VIRT_BIOS")),
+                         "needs ARM32 Android product, QEMU virt kernel and firmware")
+    def test_pl011_boot_with_android_client(self):
+        # qemu_tee is a standalone CLI with sibling imports.
+        from ram.secure_guest import BOOTARGS, boot
+        import sys
+        with patch.object(sys, "path", [str(Path(__file__).parent / "ram"), *sys.path]):
+            from qemu_tee import initrd, verify as verify_client
+
+        with tempfile.TemporaryDirectory() as work:
+            tmp = Path(work)
+            ram = tmp / "ram.gz"
+            ram.write_bytes(initrd(Path(os.environ["TEE_AOSP"]), Path(os.environ["TEE_PRODUCT"]), tmp))
+            log, secure = boot(tmp, Path(os.environ["TEE_VIRT_BIOS"]),
+                               Path(os.environ["TEE_VIRT_KERNEL"]), ram, BOOTARGS)
+            self.assertIn(b"console [ttyAMA0] enabled", log)
+            self.assertNotIn(b"Division by zero in kernel.", log)
+            self.assertNotIn(b"Ldiv0 from pl011_console_setup", log)
+            verify_client(secure, log)
+
     def test_wake_waits_for_screen_and_refuses_credentials(self):
         from ram.secure_guest import WAKE
 

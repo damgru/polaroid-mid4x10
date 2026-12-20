@@ -7,7 +7,7 @@ import tempfile
 
 from bionic_smoke import bootstrap_files
 from build import build
-from secure_guest import boot
+from secure_guest import BOOTARGS, boot
 from mesa_files import dependencies
 
 
@@ -83,7 +83,7 @@ def verify(secure, normal):
 def run(args, tmp):
     ram = tmp / "ram.gz"
     info = args.info or args.params or args.boot_state
-    bootargs = "console=ttyAMA0 rdinit=/init loglevel=8 panic=1 clk_ignore_unused pd_ignore_unused"
+    bootargs = BOOTARGS
     if args.registry:
         import system_disk
         import sd_card
