@@ -58,8 +58,26 @@ static int sample(enum phase phase)
     pin[strcspn(pin, "\n")] = 0;
     if (!strstr(pin, "(spk_ctl ") || (!strstr(pin, "out hi") && !strstr(pin, "out lo")))
         return -1;
-    dprintf(1, "%ld.%03ld pcm=%s speaker=%s\n", (long)now.tv_sec,
-            now.tv_nsec / 1000000L, state, strstr(pin, "out hi") ? "high" : "low");
+    const char *supply = "";
+#ifdef OBSERVE_LDO2
+    // Stock regulator indices depend on registration order. Check the name
+    // before playback and never infer the rail from the index alone.
+    static char rail[40];
+    if (phase == IDLE &&
+        (read_state("/sys/class/regulator/regulator.5/name", rail, sizeof(rail)) ||
+         strcmp(rail, "LDO2\n")))
+        return -1;
+    if (read_state("/sys/class/regulator/regulator.5/state", rail, sizeof(rail)))
+        return -1;
+    if (!strcmp(rail, "enabled\n"))
+        supply = " ldo2=on";
+    else if (!strcmp(rail, "disabled\n"))
+        supply = " ldo2=off";
+    else
+        return -1;
+#endif
+    dprintf(1, "%ld.%03ld pcm=%s speaker=%s%s\n", (long)now.tv_sec,
+            now.tv_nsec / 1000000L, state, strstr(pin, "out hi") ? "high" : "low", supply);
     idle = !strcmp(state, "closed") && strstr(pin, "out lo");
     if (phase == IDLE && !idle)
         return -1;

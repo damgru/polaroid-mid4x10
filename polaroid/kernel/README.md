@@ -959,8 +959,43 @@ buffer on card 0 PCM 0. The stereo clock stayed at 11289600 Hz, or
 256 times the physical rate. The eight-channel gate stayed idle. This
 supports the 44100 Hz primary output profile in the port. It does not
 test the codec at a native 48000 Hz, establish a GPIO delay requirement
-or verify audible output, headphone switching or capture. The observed
-GPIO 30 activity does not resolve the board's spk_use_axp wiring.
+or verify audible output, headphone switching or capture. GPIO 30 alone does
+not identify the active analog output.
+
+To observe the power rail as well, prefix the build command with
+`OBSERVE_LDO2=1`. The client checks that regulator.5 is named LDO2
+before opening the player. It samples the regulator state separately
+from PCM and GPIO. A zero exit still requires inspection of the rail
+samples. A stock idle read reported 3300000 µV configured and disabled.
+This is a software setting, not a voltage measurement.
+
+On the tablet both rates produced 45 running samples each with GPIO 30
+high and LDO2 enabled. Each run also had 27 closed samples with GPIO low
+and LDO2 disabled. The two intermediate samples per run showed both
+controls active. First active samples occurred at 121 ms, first running
+samples at 326 ms. First subsequent closed samples were at 4966 and
+4971 ms respectively. The two serial clients were removed from tmpfs.
+The sampling interval cannot resolve the order of the two transitions.
+
+Replay the matched 3.10 kernel callbacks offline using lzop, fdtget
+and Python with Unicorn installed.
+
+```sh
+STOCK_DTB="$DTB" STOCK_BOOT="$BOOT" STOCK_RECOVERY="$RECOVERY" \
+  python3 -B -m unittest discover -s polaroid -p test_stock_amp.py -v
+```
+
+The test seeds the private codec state from the matched DT and the
+factory probe layout. It assumes zero-initialized flags for the absent
+HP GPIO. Only the mute and GPIO callbacks execute. PMIC, logging, GPIO
+and sleep calls are simulated. Across 11 routes and both mute states,
+the SPK and HP_NO_MIC unmute paths both set AXP192 output control bit 2
+(LDO2), raise GPIO 30, request a 200 ms delay and set the same bit again.
+Mute clears it, lowers GPIO 30, requests the delay and clears the bit
+again. The second PMIC operation occurs even without a headphone GPIO.
+This explains the shared control sequence. It does not establish jack
+wiring, analog muting, rail exclusivity or a safe power-down sequence.
+Keep the physical controls disabled until those are verified.
 
 The local stock mixer maps media speaker and headphones to Playback Path
 SPK and HP_NO_MIC. Both main and headset microphone media routes refer
