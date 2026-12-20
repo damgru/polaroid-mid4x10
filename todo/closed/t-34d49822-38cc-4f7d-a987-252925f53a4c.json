@@ -1,0 +1,19 @@
+{
+  "tadu": 2,
+  "id": "t-34d49822-38cc-4f7d-a987-252925f53a4c",
+  "title": "Compile offline ARM32 OP-TEE RK3126 board prototype using DTB without UART2",
+  "state": "done",
+  "category": "general",
+  "type": "task",
+  "priority": "high",
+  "created": "2026-12-20",
+  "started": "2026-12-20",
+  "assignees": [
+    "agent:codex"
+  ],
+  "closed": "2026-12-20",
+  "result": "Compile offline ARM32 OP-TEE RK3126 board prototype using DTB without UART2",
+  "evidence": [
+    "GCC 15.2 linked a single-core ARM32 OP-TEE ELF outside board RAM. Two SD board DTBs matched the original. Changed GIC and active UART2 were rejected. No boot or isolation claims."
+  ]
+}

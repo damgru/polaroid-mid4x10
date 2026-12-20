@@ -1568,3 +1568,34 @@ the content of the frames, a working launcher or physical LVDS output.
 Use `--after-bootanim` to additionally require a single successful boot
 animation exit and a nonuniform checksum not seen before that exit.
 Do not infer a stopped display from the absence of later samples.
+
+### RK3126 OP-TEE compile and link check only
+
+Do not load or flash this ELF. The offline platform deliberately places
+TZDRAM and shared memory **outside** the tablet's physical 1 GiB. One
+LOAD segment has writable and executable flags. The test establishes
+neither MMU permissions nor DDR isolation. There is no boot wrapper,
+trusted loader handoff, client, KeyMint service or SMP implementation.
+
+Use a trusted clean OP-TEE OS source tree at
+`c2b0684fcd89929976a8726e6e3af922b48dd2c7`, GNU make, the OP-TEE host
+build dependencies (including Python cryptography and pyelftools),
+fdtget and ARM Linux GCC (tested with arm-linux-gnueabihf GCC 15.2).
+Use a new private destination outside the checkout and source tree.
+Keep both DTBs and the resulting files private.
+
+```sh
+bash polaroid/kernel/optee-link/build.sh "$OPTEE_OS" "$LINK_WORK"
+python3 -B polaroid/kernel/optee-link/check.py "$LINK_WORK" "$BOARD_DTB" "$STOCK_DTB"
+```
+
+The build copies the upstream Rockchip interrupt and MPIDR sources into
+a one-core Cortex-A7 platform with no UART, PSCI or secondary boot.
+The checker compares the SD kernel DTB with the original MIDB147PCE51
+DTB and checks the linked GIC constants, ARM entry point and segments.
+CRU and GRF are reference addresses only. Both tested board DTBs agreed
+on four CPU IDs, timer interrupts and controller addresses. The two
+LOAD segments totalled 458900 bytes including BSS. Moving the GIC or
+enabling UART2 on a scratch DTB failed the check. UART2 shares SD pins.
+A physical port still needs a verified firmware entry contract, reserved
+memory and protection against normal-world CPU and DMA access.
