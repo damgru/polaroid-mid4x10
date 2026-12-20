@@ -1,0 +1,19 @@
+{
+  "tadu": 2,
+  "id": "t-9386cdaf-09cd-4e5c-bbbd-5bf04d7a304e",
+  "title": "Verify Android 17 software AVC video playback to a Surface with PixelCopy on ARMv7",
+  "state": "done",
+  "category": "general",
+  "type": "task",
+  "priority": "high",
+  "created": "2026-12-20",
+  "started": "2026-12-20",
+  "assignees": [
+    "agent:codex"
+  ],
+  "closed": "2026-12-20",
+  "result": "Verify Android 17 software AVC video playback to a Surface with PixelCopy on ARMv7",
+  "evidence": [
+    "Full Android 17 ARMv7 guest after boot broadcast. Allocator-only trial failed RGB with Skia EGL image error. With softpipe YV12 import check_codec_probe.py --surface passed all four PixelCopy frames, presentation timestamps and EOS."
+  ]
+}

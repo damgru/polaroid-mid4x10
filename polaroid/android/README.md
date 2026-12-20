@@ -1602,6 +1602,17 @@ COMPOSER_OVERLAY). C2SoftAvcDec reported fetchGraphicBlock status 14.
 The Activity failed in the output phase before PixelCopy could run.
 The successful Image trial used the CPU-only path (0x33).
 
+With 0x933 accepted by the VM allocator, Skia reported an EGL image
+creation error. PixelCopy returned SUCCESS but the first frame failed
+the RGB check. With the VM softpipe YV12 import patch, the same ARMv7
+test passed after the boot broadcast. The AIDL software decoder
+`c2.android.avc.decoder` delivered all four frames. PixelCopy matched
+the expected colors at 1,000,000, 1,100,000, 1,200,000 and 1,300,000 µs
+and the decoder signalled EOS. START to PASS took 73.86 seconds in
+emulation including setup and serialized readbacks. This measures
+neither normal playback speed nor YouTube compatibility. It does not
+exercise the physical VPU or confirm final display composition.
+
 ## Stereo PCM
 
 The [audio build](../kernel/README.md#internal-rk3126-audio) runs the
