@@ -56,6 +56,15 @@ class UsbManagerTest(unittest.TestCase):
                  b"      connected=true\r\n      configured=true\r\nMID4X10-usb=adb,running,1\r\n")
         complete = pre + start + descriptors + bind + host + state
         check_usb(complete)
+        media = b"[  31.00] read descriptors\n[  31.01] bcdVersion must be 0x0100\n[  31.02] read strings\n"
+        pms = b"I/boot_progress_pms_ready(  497): 273393\n"
+        ams = b"I/boot_progress_ams_ready(  497): 341621\n"
+        check_usb(complete.replace(host, host + pms + media * 2 + ams))
+        for extra in (media * 2, pms + media + ams, pms + media * 3 + ams,
+                      pms + descriptors * 2 + ams, pms + ams + media * 2,
+                      pms + media.replace(b"bcdVersion must be", b"bcdVersion must be] bcdVersion must be") * 2 + ams):
+            with self.assertRaises(ValueError):
+                check_usb(complete.replace(host, host + extra))
         for bad in (complete + descriptors, complete.replace(pre, b""), complete.replace(state, b""),
                     pre + start + descriptors + bind + state + host, pre + descriptors + start + bind + host + state,
                     complete.replace(b"configured=true", b"configured=false"),

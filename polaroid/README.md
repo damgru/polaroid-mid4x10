@@ -1878,7 +1878,7 @@ Extend the BatteryService command above with either or both flags.
 
 - `--qemu-monitor-usb` adds the matching kernel build's
   `drivers/usb/gadget/udc/dummy_hcd.ko` to the disposable ramdisk only.
-  The check requires a single FunctionFS descriptor setup, ADB bind
+  The check requires a single ADB FunctionFS descriptor setup, bind
   and High Speed discovery. After the battery report, the serial shell
   queries Android's USB service for applied functions, connection and
   configuration. It checks ADB mode, a running daemon and
@@ -1904,8 +1904,19 @@ sysfs file named state. The staged policy included the physical UDC state
 label only. The framework gate checks that the controller state is readable.
 With `--qemu-monitor-usb`, staging now adds just the dummy UDC state label
 from the VM profile before init compiles the split policy. The generated
-rule matched the VM build. No new allow rule is needed. A successful
-framework report is still required.
+rule matched the VM build. No new allow rule was needed.
+
+On replay of the next guest log, the USB service confirmed applied
+functions, connection and configuration. One ADB descriptor setup
+preceded High Speed discovery at 123.186 s. The two later descriptor
+sets at 331.440 and 331.442 s match UsbDeviceManager opening MTP and
+PTP control endpoints via nativeOpenControl before ActivityManager
+readiness at 341.621 s. They caused the original one-setup check to
+fail. The updated check distinguishes that pair by boot phase, order
+and the single bcdVersion warning per set in this build. ADB emits
+two warnings per set. The compatibility warnings remain. These
+control opens do not demonstrate file transfers. The full boot command
+was not rerun to completion for this result.
 
 #### Lower boot animation load in QEMU
 

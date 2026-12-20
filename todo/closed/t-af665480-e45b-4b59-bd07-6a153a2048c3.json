@@ -2,7 +2,7 @@
   "tadu": 2,
   "id": "t-af665480-e45b-4b59-bd07-6a153a2048c3",
   "title": "Exercise Android USB enumeration alongside SD firmware and OP-TEE without repeated FunctionFS retries",
-  "state": "in_progress",
+  "state": "done",
   "category": "general",
   "type": "task",
   "priority": "high",
@@ -14,5 +14,10 @@
   "notes": [
     "High Speed device discovery with one descriptor setup verified. SELinux denied direct UDC shell query. Framework USB report trial running with the same policy.",
     "First combined guest passed BatteryService but USB service missing. Generic sysfs state denial and absent dummy UDC label identified. Generated guest-only label matches VM CIL. Retry queued after dual audio trial."
+  ],
+  "closed": "2026-12-20",
+  "result": "Exercise Android USB enumeration alongside SD firmware and OP-TEE without repeated FunctionFS retries",
+  "evidence": [
+    "Verified the saved SD run with the VM-only UDC label. Single ADB bind and High Speed discovery, two later MTP/PTP descriptor groups, applied functions, connected, configured and authenticated ADB setting. Replay and negative cases passed."
   ]
 }

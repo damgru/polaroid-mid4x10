@@ -147,10 +147,24 @@ def check_usb(log):
     for field in (b"current_functions_applied", b"connected", b"configured"):
         require(re.findall(rb"^      " + field + rb"=([^\r\n]*)\r*$", report, re.M) == [b"true"],
                 "unconfirmed USB field " + field.decode())
-    require(log.count(b"] read descriptors") == log.count(b"] read strings") == 1 and
-            0 <= log.find(b"init: starting service 'adbd'...") < log.find(b"] read descriptors")
-            < log.find(b"] read strings") < log.find(b"using dummy_hcd") < state[0].start(),
-            "missing, repeated or out-of-order FunctionFS setup")
+    # adbd sets up one FunctionFS instance before the host connects.
+    # UsbDeviceManager later opens MTP and PTP control endpoints even
+    # when only ADB is bound. Match those separately from adbd retries.
+    host = log.index(b"using dummy_hcd")
+    setup = list(re.finditer(rb"\] read (descriptors|strings)\r*$", log, re.M))
+    pair = [b"descriptors", b"strings"]
+    require([m[1] for m in setup] in (pair, pair * 3) and
+            0 <= log.find(b"init: starting service 'adbd'...") < setup[0].start() < setup[1].end() < host,
+            "missing, repeated or out-of-order ADB FunctionFS setup")
+    if len(setup) == 6:
+        pms = log.find(b"I/boot_progress_pms_ready(")
+        ams = log.find(b"I/boot_progress_ams_ready(")
+        require(host < pms < setup[2].start() < setup[-1].end() < ams < start[0].start(),
+                "unexpected FunctionFS setup outside USB manager startup")
+        for idx in (2, 4):
+            group = log[setup[idx].end():setup[idx + 1].start()]
+            require(group.count(b"] bcdVersion must be") == 1,
+                    "unexpected FunctionFS descriptor profile during USB manager startup")
     require(b"init: Service 'adbd' (pid " not in log, "adbd exited")
 
 
