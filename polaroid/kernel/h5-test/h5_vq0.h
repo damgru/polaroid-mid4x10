@@ -10,9 +10,7 @@
 #include <linux/slab.h>
 #include <linux/unaligned.h>
 
-#define VQ0_BYTES 22071U
 #define VQ0_FRAGMENT 252U
-#define VQ0_FRAGMENTS 88U
 
 struct h5_vq0 {
 	enum {
@@ -21,7 +19,7 @@ struct h5_vq0 {
 	} phase;
 	bool fast_baud, flow;
 	u8 seq;
-	unsigned int index;
+	unsigned int rom, index, bytes, fragments;
 	u32 uart;
 	u8 *expected;
 };
@@ -33,7 +31,7 @@ static void h5_vq0_close(struct h5_vq0 *vq)
 	vq->phase = VQ0_FAILED;
 }
 
-/* Independently select the first EPATCH entry for ROM 0, as in rtl_vq0.py.
+/* Independently select the EPATCH entry for this ROM, as in rtl_vq0.py.
  * Pin both private files to the same size and CRC as mid4x10_radio_test.
  */
 static bool vq0_reference(struct device *dev, struct h5_vq0 *vq)
@@ -50,13 +48,15 @@ static bool vq0_reference(struct device *dev, struct h5_vq0 *vq)
 	    (crc32_le(~0U, cfg->data, cfg->size) ^ ~0U) != 0xf02cd4c3)
 		goto out;
 
-	if (get_unaligned_le16(fw->data + 12) != 2 ||
+	if (vq->rom > 1 || get_unaligned_le16(fw->data + 12) != 2 ||
 	    get_unaligned_le16(fw->data + 14) != 1 ||
 	    get_unaligned_le16(fw->data + 16) != 2)
 		goto out;
-	size = get_unaligned_le16(fw->data + 18);
-	offset = get_unaligned_le32(fw->data + 22);
-	if (size != VQ0_BYTES - cfg->size || offset < 30 || offset > fw->size - size)
+	vq->bytes = vq->rom ? 24087 : 22071;
+	vq->fragments = DIV_ROUND_UP(vq->bytes, VQ0_FRAGMENT);
+	size = get_unaligned_le16(fw->data + 18 + 2 * vq->rom);
+	offset = get_unaligned_le32(fw->data + 22 + 4 * vq->rom);
+	if (size != vq->bytes - cfg->size || offset < 30 || offset > fw->size - 8 - size)
 		goto out;
 
 	/* Find UART settings in the config TLVs for the vendor baud command. */
@@ -77,7 +77,7 @@ static bool vq0_reference(struct device *dev, struct h5_vq0 *vq)
 	if (!vq->uart)
 		goto out;
 
-	vq->expected = kvmalloc(VQ0_BYTES, GFP_KERNEL);
+	vq->expected = kvmalloc(vq->bytes, GFP_KERNEL);
 	if (!vq->expected)
 		goto out;
 	memcpy(vq->expected, fw->data + offset, size - 4);
@@ -156,10 +156,10 @@ static bool h5_vq0_start(struct serdev_controller *ctrl, struct h5_vq0 *vq)
 static bool vq0_fragment(struct h5_vq0 *vq, const u8 *args, u8 len)
 {
 	unsigned int pos = vq->index * VQ0_FRAGMENT;
-	bool last = vq->index == VQ0_FRAGMENTS - 1;
-	unsigned int bytes = last ? VQ0_BYTES - pos : VQ0_FRAGMENT;
+	bool last = vq->index == vq->fragments - 1;
+	unsigned int bytes = last ? vq->bytes - pos : VQ0_FRAGMENT;
 
-	if (!vq->fast_baud || !vq->flow || !vq->expected || vq->index >= VQ0_FRAGMENTS ||
+	if (!vq->fast_baud || !vq->flow || !vq->expected || vq->index >= vq->fragments ||
 	    len != bytes + 1 || args[0] != (vq->index | (last ? 0x80 : 0)) ||
 	    memcmp(args + 1, vq->expected + pos, bytes))
 		return false;
@@ -242,6 +242,7 @@ static int vq0_command(struct h5_vq0 *vq, u16 opcode, const u8 *args, u8 len, u8
 	case VQ0_ROM:
 		if (opcode != 0xfc6d || len)
 			break;
+		out[0] = vq->rom;
 		vq->phase = VQ0_PROJECT;
 		return 1;
 	case VQ0_PROJECT:
@@ -319,7 +320,8 @@ static ssize_t h5_vq0_write(struct serdev_controller *ctrl, struct h5_vq0 *vq,
 	if (!vq0_reply(ctrl, rsp, 10 + extra))
 		goto fail;
 	if (reset)
-		pr_info("MID4X10: H5 VQ0 ROM 0 verified (88 fragments, 22071 bytes), HCI reset observed\n");
+		pr_info("MID4X10: H5 VQ0 ROM %u verified (%u fragments, %u bytes), HCI reset observed\n",
+			vq->rom, vq->index, vq->bytes);
 	return len;
 
 fail:

@@ -1,0 +1,19 @@
+{
+  "tadu": 2,
+  "id": "t-36d84ba0-77d5-4c09-9938-24ce962449ec",
+  "title": "Exercise second RTL8723BS ROM variant over H5 with the SD guest",
+  "state": "done",
+  "category": "general",
+  "type": "task",
+  "priority": "high",
+  "created": "2026-12-20",
+  "started": "2026-12-20",
+  "assignees": [
+    "agent:codex"
+  ],
+  "closed": "2026-12-20",
+  "result": "Exercise second RTL8723BS ROM variant over H5 with the SD guest",
+  "evidence": [
+    "Two parallel OP-TEE Android 17 SD guests with identical H5 module: ROM 1 selected 24087 bytes in 96 fragments, ROM 0 selected 22071 in 88. Both checked HCI reset and SurfaceFlinger. 23 tests passed, including wrong revision rejection."
+  ]
+}

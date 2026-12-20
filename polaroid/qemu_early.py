@@ -747,7 +747,8 @@ def check_sd_medium(cmdline, log=None):
 def early(build, *, memory=False, full_stock=None, irq=False, timer=False, pid1=False, product=None,
           synthetic_sd=False, tablet_system=None, qemu_vkms=None, vkms_seconds=None, qemu_dual=False,
           qemu_rng=None, stock_slot=None, rockchip_fixups=False, loader_fdt=None, loader_args=None,
-          trust_gap=False, qemu_monitor=None, qemu_radio=None, qemu_h5=None, qemu_vq0=False):
+          trust_gap=False, qemu_monitor=None, qemu_radio=None, qemu_h5=None, qemu_vq0=False, qemu_rom=0):
+    require(qemu_rom in (0, 1) and (not qemu_rom or qemu_vq0), "ROM 1 requires --qemu-vq0")
     require(not qemu_vq0 or qemu_h5, "VQ0 requires --qemu-h5")
     require(qemu_h5 is None or qemu_radio, "H5 requires --qemu-radio")
     require(qemu_radio is None or qemu_monitor, "radio slot test requires --qemu-monitor")
@@ -888,7 +889,7 @@ def early(build, *, memory=False, full_stock=None, irq=False, timer=False, pid1=
                 if qemu_monitor:
                     virt_psci_tree(path, single=True)
                     args = monitor_slot.prepare(path, args, radio=bool(qemu_radio),
-                                                h5=qemu_h5 is not None, vq0=qemu_vq0)
+                                                h5=qemu_h5 is not None, vq0=qemu_vq0, rom=qemu_rom)
                 if qemu_rng is not None:
                     virt_rng_tree(path)
                 if qemu_dual:
@@ -964,9 +965,9 @@ def early(build, *, memory=False, full_stock=None, irq=False, timer=False, pid1=
                                            radio=bool(qemu_radio), trace_rng=qemu_rng is not None)
                 check_sd_medium(actual, normal)
                 if qemu_h5 is not None:
-                    monitor_slot.verify_h5(normal, vq0=qemu_vq0)
+                    monitor_slot.verify_h5(normal, vq0=qemu_vq0, rom=qemu_rom)
                     if qemu_vq0:
-                        print("PASS H5 VQ0 ROM 0 download and HCI reset on simulated serdev")
+                        print(f"PASS H5 VQ0 ROM {qemu_rom} download and HCI reset on simulated serdev")
                     print("PASS RTL8723BS H5 SYNC and CONFIG on simulated serdev")
                 print("PASS kernel command line matches ARM SD selection and /chosen")
                 if qemu_rng is not None:
@@ -1021,7 +1022,9 @@ if __name__ == "__main__":
     parser.add_argument("--vkms-seconds", type=int,
                         help="sample for 5 to 600 seconds in 5s steps and require two distinct nonuniform frames")
     parser.add_argument("--qemu-vq0", action="store_true",
-                        help="simulate ROM 0 and verify the VQ0 download with --qemu-h5")
+                        help="verify the VQ0 download with --qemu-h5 (default ROM 0)")
+    parser.add_argument("--qemu-rom", type=int, choices=(0, 1), default=0,
+                        help="select the simulated controller revision for --qemu-vq0")
     parser.add_argument("--qemu-h5", type=Path, metavar="H5_TEST_KO",
                         help="exercise Realtek H5 on a simulated UART with --qemu-radio")
     parser.add_argument("--qemu-radio", type=Path, metavar="RADIO_PRIVATE",
@@ -1041,7 +1044,7 @@ if __name__ == "__main__":
               qemu_rng=args.qemu_rng, stock_slot=args.stock_slot, rockchip_fixups=args.rockchip_fixups,
               loader_fdt=args.loader_fdt, loader_args=args.loader_args, trust_gap=args.trust_gap,
               qemu_monitor=args.qemu_monitor, qemu_radio=args.qemu_radio, qemu_h5=args.qemu_h5,
-              qemu_vq0=args.qemu_vq0)
+              qemu_vq0=args.qemu_vq0, qemu_rom=args.qemu_rom)
     except TabletBlocked as error:
         raise SystemExit(str(error)) from None
     stage = "time_init" if args.irq else "IRQ initialization"

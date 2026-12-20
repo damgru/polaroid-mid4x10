@@ -21,7 +21,11 @@ static int peer_open(struct serdev_controller *ctrl)
 {
 	struct h5_peer *peer = serdev_controller_get_drvdata(ctrl);
 
-	*peer = (struct h5_peer){ .state = WAIT_SYNC, .download = peer->download };
+	*peer = (struct h5_peer){
+		.state = WAIT_SYNC,
+		.download = peer->download,
+		.vq.rom = peer->vq.rom,
+	};
 	return 0;
 }
 
@@ -139,6 +143,11 @@ static int h5_test_probe(struct platform_device *pdev)
 		return -ENOMEM;
 	peer = serdev_controller_get_drvdata(ctrl);
 	peer->download = of_property_read_bool(node, "polaroid,emulate-vq0");
+	peer->vq.rom = of_property_read_bool(node, "polaroid,rom1");
+	if (peer->vq.rom && !peer->download) {
+		serdev_controller_put(ctrl);
+		return -EINVAL;
+	}
 	ctrl->ops = &peer_ops;
 	ret = serdev_controller_add(ctrl);
 	if (ret) {

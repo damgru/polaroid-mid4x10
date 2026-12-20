@@ -46,6 +46,15 @@ class SlotTest(unittest.TestCase):
                     b"Bluetooth: hci0: RTL: cfg_sz 67, total sz 22071", reset)
         trace = b"\n".join((*events[:4], *exchange, events[4]))
         verify_h5(trace, vq0=True)
+        second = (trace.replace(b"version=0", b"version=1").replace(b"ROM 0", b"ROM 1")
+                  .replace(b"88 fragments", b"96 fragments").replace(b"22071", b"24087"))
+        verify_h5(second, vq0=True, rom=1)
+        for log, rom in ((second, 0), (trace, 1), (second + reset, 1), (trace, 2),
+                         (second.replace(b"96 fragments", b"88 fragments"), 1)):
+            with self.assertRaisesRegex(ValueError, "VQ0"):
+                verify_h5(log, vq0=True, rom=rom)
+        with self.assertRaisesRegex(ValueError, "ROM 1 requires"):
+            early(Path("unused"), qemu_rom=1)
         with self.assertRaisesRegex(ValueError, "unexpected VQ0"):
             verify_h5(trace)
         for bad in (trace.replace(b"22071", b"22070"), reset + log, log + reset, trace + reset,
@@ -65,6 +74,14 @@ class SlotTest(unittest.TestCase):
         log = Path(os.environ["H5_VQ0_LOG"]).read_bytes()
         verify_h5(log, vq0=True)
         system_disk.verify_radio(log)
+
+    @unittest.skipUnless(os.getenv("H5_ROM1_LOG"), "requires private H5 ROM 1 guest log")
+    def test_vq0_rom1_guest(self):
+        log = Path(os.environ["H5_ROM1_LOG"]).read_bytes()
+        verify_h5(log, vq0=True, rom=1)
+        system_disk.verify_radio(log)
+        with self.assertRaisesRegex(ValueError, "VQ0"):
+            verify_h5(log, vq0=True)
 
     @unittest.skipUnless(os.getenv("H5_SLOT_LOG"), "requires private H5 guest log")
     def test_h5_guest(self):
@@ -166,6 +183,11 @@ class SlotTest(unittest.TestCase):
             virt_psci_tree(tree, single=True)
             prepare(tree, "console=ttyGS0 rdinit=/init maxcpus=4", radio=True, h5=True, vq0=True)
             self.assertIn("polaroid,emulate-vq0", get("-p", "/h5-test").split())
+            self.assertNotIn("polaroid,rom1", get("-p", "/h5-test").split())
+            shutil.copyfile(src, tree)
+            virt_psci_tree(tree, single=True)
+            prepare(tree, "console=ttyGS0 rdinit=/init maxcpus=4", radio=True, h5=True, vq0=True, rom=1)
+            self.assertIn("polaroid,rom1", get("-p", "/h5-test").split())
         self.assertEqual(src.read_bytes(), original)
 
     @unittest.skipUnless(os.getenv("TEE_SLOT_LOGS"), "requires private SD monitor boot logs")

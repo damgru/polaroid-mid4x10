@@ -10,7 +10,7 @@ from ram import secure_guest, system_disk
 from tee_image import verify
 
 
-def prepare(path, args, *, radio=False, h5=False, vq0=False):
+def prepare(path, args, *, radio=False, h5=False, vq0=False, rom=0):
     """Add virtual PL011 and OP-TEE before the loader's final FDT fixups."""
     require("console=ttyGS0" in args.split() and "maxcpus=4" in args.split(), "unexpected SD console or CPU limit")
     clock = "/qemu-clock"
@@ -24,6 +24,7 @@ def prepare(path, args, *, radio=False, h5=False, vq0=False):
                         *map(str, values)], check=True)
 
     require(not h5 or radio, "virtual H5 requires the radio fixture")
+    require(rom in (0, 1) and (not rom or vq0), "invalid VQ0 ROM selection")
     require(not vq0 or h5, "VQ0 requires virtual H5")
     if h5:
         children = subprocess.check_output(["fdtget", "-l", path, "/"], text=True).split()
@@ -33,6 +34,8 @@ def prepare(path, args, *, radio=False, h5=False, vq0=False):
         put("/h5-test/bluetooth", "max-speed", 1500000)
         if vq0:
             subprocess.run(["fdtput", path, "/h5-test", "polaroid,emulate-vq0"], check=True)
+            if rom:
+                subprocess.run(["fdtput", path, "/h5-test", "polaroid,rom1"], check=True)
     if radio:
         # Keep board matching first. Only the virtual radio fixture accepts dummy-virt.
         compatible = subprocess.check_output(["fdtget", "-ts", path, "/", "compatible"], text=True).split()
@@ -83,7 +86,8 @@ def radio_modules(build, directory, *, h5=None):
     return entries
 
 
-def verify_h5(log, *, vq0=False):
+def verify_h5(log, *, vq0=False, rom=0):
+    require(rom in (0, 1) and (not rom or vq0), "invalid VQ0 ROM selection")
     driver = log.find(b"Loaded kernel module /lib/modules/hci_uart.ko")
     fixture = log.find(b"Loaded kernel module /lib/modules/mid4x10_h5_test.ko")
     ready = log.find(b"started service 'surfaceflinger' has pid ")
@@ -92,12 +96,16 @@ def verify_h5(log, *, vq0=False):
             log.count(marker) == 1 and driver < log.find(marker) < ready,
             "missing or out-of-order H5 negotiation")
     if vq0:
-        reset = b"MID4X10: H5 VQ0 ROM 0 verified (88 fragments, 22071 bytes), HCI reset observed"
+        fragments, size = ((88, 22071), (96, 24087))[rom]
+        reset = (f"MID4X10: H5 VQ0 ROM {rom} verified ({fragments} fragments, {size} bytes), "
+                 "HCI reset observed").encode()
         prefix = b"Bluetooth: hci0: RTL: "
-        events = (prefix + b"rom_version status=0 version=0",
+        require(log.count(prefix + b"rom_version ") == log.count(b"MID4X10: H5 VQ0 ROM ") == 1,
+                "ambiguous H5 VQ0 ROM evidence")
+        events = (prefix + f"rom_version status=0 version={rom}".encode(),
                   prefix + b"loading rtl_bt/rtl8723bs_fw.bin",
                   prefix + b"loading rtl_bt/rtl8723bs_config.bin",
-                  prefix + b"cfg_sz 67, total sz 22071", reset)
+                  prefix + f"cfg_sz 67, total sz {size}".encode(), reset)
         pos = log.find(marker)
         for event in events:
             require(log.count(event) == 1 and pos < log.find(event) < ready,
