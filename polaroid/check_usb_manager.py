@@ -53,6 +53,35 @@ def snapshot(root, name):
             raise ValueError("Unconfirmed handler field " + field.decode())
 
 
+def check_bind(console):
+    """Match one cold adb-only startup. Fast successful writes can be silent."""
+    events = []
+    starts = 0
+    mode = b"sys.usb.config=adb && sys.usb.configfs=2"
+    for line in console.splitlines():
+        if b"init: starting service 'adbd'..." in line:
+            if not events or len(events) > 2:
+                raise ValueError("Unexpected adbd start outside the requested configuration")
+            starts += 1
+        if b"couldn't find an available UDC" in line:
+            raise ValueError("UDC registration failed")
+        if b"/system/etc/init/mid4x10-usb.rc:" in line:
+            if b"failed" in line or b"error" in line.lower():
+                raise ValueError("USB init command failed")
+            if b"init: processing action (" in line:
+                action = line.split(b"init: processing action (", 1)[1].split(b") from (", 1)[0]
+                if action != b"init":
+                    events.append(action)
+        if re.search(rb"new high-speed USB device number [0-9]+ using dummy_hcd$", line):
+            events.append(b"enumerated")
+    # init logs sorted properties first and the event name last.
+    # usbd can start the daemon before the queued board action.
+    expected = [mode, mode + b" && mid4x10-start-adbd",
+                mode + b" && sys.usb.controller=* && sys.usb.ffs.ready=1", b"enumerated"]
+    if starts != 1 or events != expected:
+        raise ValueError("Expected one adbd start, bind and enumeration")
+
+
 def check(root):
     for name in ("usb", "usb.after"):
         snapshot(root, name)
@@ -61,8 +90,14 @@ def check(root):
 if __name__ == "__main__":
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("directory", type=Path)
+    parser.add_argument("--cold-boot-log", type=Path,
+                        help="also check a single ADB-only dummy_hcd boot without reconnects")
+    args = parser.parse_args()
     try:
-        check(parser.parse_args().directory)
+        check(args.directory)
+        if args.cold_boot_log:
+            check_bind(read(args.cold_boot_log, 64 << 20))
+            print("PASS one adbd start and bind before enumeration")
     except (OSError, ValueError) as error:
         parser.error(str(error) if isinstance(error, ValueError) else "Cannot read private snapshots")
     print("PASS USB device manager configured in both snapshots")

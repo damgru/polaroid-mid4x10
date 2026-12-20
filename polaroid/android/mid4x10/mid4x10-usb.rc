@@ -29,13 +29,24 @@ on property:sys.usb.config=none && property:sys.usb.configfs=2
     rm /config/usb_gadget/g1/configs/b.1/f1
     setprop sys.usb.state none
 
+# Queue adbd behind pending boot actions. It retries FunctionFS after
+# one second without a bind. Recheck the requested mode at dispatch.
 on property:sys.usb.config=adb && property:sys.usb.configfs=2
-    start adbd
+    trigger mid4x10-start-adbd
 
 on property:sys.usb.config=mtp,adb && property:sys.usb.configfs=2
-    start adbd
+    trigger mid4x10-start-adbd
 
 on property:sys.usb.config=ptp,adb && property:sys.usb.configfs=2
+    trigger mid4x10-start-adbd
+
+on mid4x10-start-adbd && property:sys.usb.config=adb && property:sys.usb.configfs=2
+    start adbd
+
+on mid4x10-start-adbd && property:sys.usb.config=mtp,adb && property:sys.usb.configfs=2
+    start adbd
+
+on mid4x10-start-adbd && property:sys.usb.config=ptp,adb && property:sys.usb.configfs=2
     start adbd
 
 on property:sys.usb.config=adb && property:sys.usb.configfs=2 && property:sys.usb.ffs.ready=1 && property:sys.usb.controller=*

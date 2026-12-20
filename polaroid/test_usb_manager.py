@@ -4,7 +4,7 @@ from pathlib import Path
 import tempfile
 import unittest
 
-from check_usb_manager import EXPECTED, check
+from check_usb_manager import EXPECTED, check, check_bind
 
 
 REPORT = b"""USB MANAGER STATE (dumpsys usb):
@@ -35,6 +35,28 @@ class UsbManagerTest(unittest.TestCase):
             (self.root / (name + ext)).write_bytes(data)
             manifest.append(f"{hashlib.sha256(data).hexdigest()}  {name}{ext}\n")
         (self.root / (name + ".sha256")).write_text("".join(manifest))
+
+    def test_cold_bind(self):
+        mode = b"sys.usb.config=adb && sys.usb.configfs=2"
+
+        def action(trigger):
+            return b"init: processing action (" + trigger + b") from (/system/etc/init/mid4x10-usb.rc:41)\r\n"
+
+        daemon = b"init: starting service 'adbd'...\r\n"
+        deferred = action(mode + b" && mid4x10-start-adbd")
+        start = action(mode) + daemon + deferred
+        bind = action(mode + b" && sys.usb.controller=* && sys.usb.ffs.ready=1")
+        host = b"usb 1-1: new high-speed USB device number 2 using dummy_hcd\r\n"
+        fail = b"init: Command (/system/etc/init/mid4x10-usb.rc:44) failed: Device or resource busy\n"
+        check_bind(start + bind + host)
+        check_bind(action(mode) + deferred + daemon + bind + host)
+        for log in (start + daemon + bind + host, action(mode) + deferred + bind + host,
+                    start + bind, bind + host, start + bind * 2 + host,
+                    start + host + bind, start + bind + host * 2,
+                    start + bind + fail + host, start + bind + host + fail,
+                    start + bind + host + b"couldn't find an available UDC"):
+            with self.subTest(log=log), self.assertRaises(ValueError):
+                check_bind(log)
 
     def test_pair(self):
         check(self.root)

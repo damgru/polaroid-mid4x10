@@ -2907,6 +2907,34 @@ configuration were adb. Six repeated UDC writes returned EBUSY at
 startup. This remaining issue needs a separate reconnect test.
 There was no external client, host approval prompt or file transfer.
 
+#### Check a single cold USB start
+
+In VM183 the same daemon opened ep0 seven times. Six one-second
+FUNCTIONFS_BIND waits expired while init processed other startup
+actions. After the first successful UDC write, six more actions each
+hit EEXIST on f1 and EBUSY on the UDC. The board now queues an event
+for each ADB mode and rechecks the requested mode and configfs version
+when handling it. This preserves retries on genuine failures and does
+not infer a successful bind from sys.usb.state.
+
+Only the board RC changed among 3583 paths in the VM186 comparison.
+After the synchronous flags health check, usbd requested adbd through
+ctl.start at 138.87 s. The deferred board action ran at 140.27 s with
+the service already running. A single bind action at 153.13 s wrote
+the UDC successfully at 153.38 s. The dummy host detected High Speed
+at 153.70 s. This ordering can vary. A later stall can still cause a
+retry. For a fresh guest without mode switches or reconnects, use
+
+```sh
+python3 -B polaroid/check_usb_manager.py "$PRIVATE_SNAPSHOT_DIRECTORY" \
+    --cold-boot-log "$PRIVATE_SERIAL_LOG"
+```
+
+The optional serial check requires one daemon start, one deferred
+board action, one bind action and one dummy host enumeration. It
+rejects failed board commands even after enumeration. Init may omit
+fast successful command lines. The two manager reports remain required.
+
 ### Verify the UDC path in a built tablet image
 
 From the repository root run these read-only checks with the SD kernel

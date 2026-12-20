@@ -30,6 +30,20 @@ class UsbTest(unittest.TestCase):
                       "u:object_r:sysfs_udc:s0", virtual)
         self.assertFalse(any("dummy_udc" in line for line in contexts))
 
+    def test_deferred_adbd(self):
+        # The request and the queued event must both check the current
+        # configuration. A switch to none or MTP may occur between them.
+        blocks = RC.split("\non ")[1:]
+        event = "mid4x10-start-adbd"
+        requests = [block.splitlines()[0] for block in blocks
+                    if f"    trigger {event}" in block.splitlines()]
+        starts = [block.splitlines()[0] for block in blocks
+                  if "    start adbd" in block.splitlines()]
+        modes = [f"property:sys.usb.config={mode} && property:sys.usb.configfs=2"
+                 for mode in MODES if "adb" in mode.split(",")]
+        self.assertCountEqual(requests, modes)
+        self.assertCountEqual(starts, [f"{event} && {mode}" for mode in modes])
+
     def test_functionfs(self):
         self.assertIn("mid4x10-usb.rc:$(TARGET_COPY_OUT_SYSTEM)/etc/init/mid4x10-usb.rc",
                       (BOARD / "polaroid_mid4x10.mk").read_text())
