@@ -45,7 +45,10 @@ def exercise(payload, card, *, present=True, read_error=False, disk=None, expect
 
     def step(vm, address, size, _):
         off = address - BASE
-        # Run only StorageInit, SdmmcInit and SdmmcBootReadLBA.
+        # StorageInit, SdmmcInit, SdmmcBootReadLBA and the read-only
+        # media flag, SD mode and update predicate routines.
+        if (0x10a80 <= off < 0x10a90 or 0xfa68 <= off < 0xfa74 or 0x10b1c <= off < 0x10b50):
+            return
         if (0x109a0 <= off < 0x10a14 or 0xf534 <= off < 0xf660 or 0xf810 <= off < 0xf878):
             return
         a, b, c, d = (vm.reg_read(reg) for reg in
@@ -83,17 +86,22 @@ def exercise(payload, card, *, present=True, read_error=False, disk=None, expect
 
     cpu.hook_add(UC_HOOK_CODE, step)
 
-    def call(offset):
+    def call(offset, result=0):
         cpu.reg_write(UC_ARM_REG_LR, sentinel)
         cpu.emu_start(BASE + offset, sentinel, count=500)
-        require(cpu.reg_read(UC_ARM_REG_PC) == sentinel and cpu.reg_read(UC_ARM_REG_R0) == 0,
-                "storage operation did not succeed")
+        require(cpu.reg_read(UC_ARM_REG_PC) == sentinel and cpu.reg_read(UC_ARM_REG_R0) == result,
+                f"unexpected storage result at {offset:#x}")
 
     call(0x109a0)
     driver = word(0x83e80) - BASE
     selected = MEDIA[word(driver) & 0xffff]
     require(word(driver + 4) == 1 and word(driver + 24) == BASE + 0xf810, "invalid selected driver")
+    # Check what the next stage actually sees, independently of console
+    # strings. These flags describe the driver selected by U-Boot.
     probes = reads.copy()
+    call(0x10a80, {"SD": 4, "eMMC": 2}[selected])
+    call(0x10b1c, int(selected == "SD" and word(0x83788) == 2))
+    require(reads == probes, "media query unexpectedly accessed storage")
 
     def read(sector, count):
         cpu.reg_write(UC_ARM_REG_R0, word(driver) & 0xffff)

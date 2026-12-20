@@ -1,0 +1,19 @@
+{
+  "tadu": 2,
+  "id": "t-b33a4530-3d55-4616-ba99-be5e0b327a8c",
+  "title": "Execute the stock ARM storage flag getter and SD update predicate after media selection",
+  "state": "done",
+  "category": "general",
+  "type": "task",
+  "priority": "high",
+  "created": "2026-12-20",
+  "started": "2026-12-20",
+  "assignees": [
+    "agent:codex"
+  ],
+  "closed": "2026-12-20",
+  "result": "Execute the stock ARM storage flag getter and SD update predicate after media selection",
+  "evidence": [
+    "Three selector tests passed on the pinned four-slot capture. All six paths returned the expected medium and only SD update returned true. No additional sector reads."
+  ]
+}

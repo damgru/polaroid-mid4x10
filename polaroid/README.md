@@ -813,6 +813,15 @@ help identify those functions. The emulator checked these outcomes.
 | Boot record | SD | Boot |
 | Recognized tag, unknown mode value 2 | SD | None |
 
+For each row, the emulator also calls the original ARM media getter
+and update predicate after selection. The getter returned 2 for eMMC
+and 4 for SD. Only the update case returned true from the predicate.
+Neither query issued another sector read. The recovered image contains
+the second-level loader banner and the `storagemedia=` string. In the
+[reference command line builder](https://github.com/rockchip-linux/u-boot/blob/1ab854d6bb36a46c10ef93f36a8040145faceb25/common/cmd_bootrk.c#L471-L508),
+`storagemedia=sd` describes U-Boot's selection. It cannot identify the
+source of the first code loaded by BootROM.
+
 A malformed mode cannot be relied on to fall back to eMMC. The public
 source routes updates to recovery, but this test stops before that step.
 
