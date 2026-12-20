@@ -1,6 +1,6 @@
-# Compile-only. Synthetic RAM is outside both Linux board address ranges.
-ifneq ($(PLATFORM_FLAVOR),offline)
-$(error Only the offline layout is supported)
+# Both layouts are synthetic. The split variant requires the virtual GIC.
+ifeq ($(filter offline virtsplit,$(PLATFORM_FLAVOR)),)
+$(error Unsupported test layout)
 endif
 include ./core/arch/arm/cpu/cortex-a7.mk
 $(call force,CFG_GIC,y)
@@ -11,7 +11,13 @@ $(call force,CFG_8250_UART,n)
 $(call force,CFG_DT,n)
 $(call force,CFG_PSCI_ARM32,n)
 $(call force,CFG_BOOT_SECONDARY_REQUEST,n)
+ifeq ($(PLATFORM_FLAVOR),virtsplit)
+$(call force,CFG_TZDRAM_START,0x48400000)
+$(call force,CFG_TZDRAM_SIZE,0x00e00000)
+$(call force,CFG_SHMEM_START,0x49200000)
+else
 $(call force,CFG_TZDRAM_START,0xb0000000)
 $(call force,CFG_TZDRAM_SIZE,0x01000000)
 $(call force,CFG_SHMEM_START,0xb1000000)
+endif
 $(call force,CFG_SHMEM_SIZE,0x00200000)

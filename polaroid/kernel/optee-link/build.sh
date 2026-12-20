@@ -3,13 +3,17 @@
 set -euo pipefail
 umask 077
 target=tee.elf
-if [[ ${1:-} == --virt-monitor ]]; then
+platform=mid4x10-offline
+if [[ ${1:-} == --virt-monitor || ${1:-} == --virt-split ]]; then
+    if [[ $1 == --virt-split ]]; then
+        platform=mid4x10-virtsplit
+    fi
     shift
     [[ $# == 3 ]] || { echo "virtual monitor needs the boot-state TA" >&2; exit 2; }
     target=tee-pager_v2.bin
 fi
 if [[ $# != 2 && $# != 3 ]]; then
-    echo "usage: $0 [--virt-monitor] OPTEE_OS NEW_PRIVATE_DIR [BOOT_STATE_TA.stripped.elf]" >&2
+    echo "usage: $0 [--virt-monitor|--virt-split] OPTEE_OS NEW_PRIVATE_DIR [BOOT_STATE_TA.stripped.elf]" >&2
     exit 2
 fi
 here=$(dirname "$(realpath "$0")")
@@ -33,4 +37,4 @@ if [[ $target == tee-pager_v2.bin ]]; then
     cp "$here/virt.h" "$arm/plat-mid4x10/platform_config.h"
 fi
 export CROSS_COMPILE="${CROSS_COMPILE:-arm-linux-gnueabihf-}"
-make -j"${JOBS:-2}" -C "$work/src" O="$work/out" PLATFORM=mid4x10-offline "${options[@]}" "$work/out/core/$target"
+make -j"${JOBS:-2}" -C "$work/src" O="$work/out" PLATFORM="$platform" "${options[@]}" "$work/out/core/$target"

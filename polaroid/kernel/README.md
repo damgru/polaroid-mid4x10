@@ -1726,3 +1726,29 @@ restart request. There is no PSCI reset implementation and a longer
 run halted after the request. This does not test a whole Android image,
 the physical GIC, monitor entry from stock firmware, memory protection,
 persistent keys or reset on RK3126.
+
+#### One GiB total with two Linux banks
+
+Use a second fresh directory and the same inputs to exercise the virtual
+monitor inside a single GiB of QEMU RAM. The runner reads the memory layout
+from the build. The contiguous virtual build above remains supported.
+
+```sh
+bash polaroid/kernel/optee-link/build.sh --virt-split "$OPTEE_OS" "$SPLIT_WORK" "$ta"
+python3 -B polaroid/ram/rockchip_monitor.py "$SPLIT_WORK" "$AOSP" "$PRODUCT" "$TEE_VIRT_KERNEL" "$TEE_EARLY_CLIENT"
+```
+
+This translates the [16 MiB gap experiment](../README.md) to virtual
+RAM starting at 0x40000000. The first 132 MiB and last 876 MiB are
+registered independently with OP-TEE and passed to Linux in the DT.
+The runner omits mem=, moves the initrd to 0x4a000000 and checks both
+Linux ranges and the 1032192 KiB total. The gap holds 14 MiB of
+private firmware memory at 0x48400000 and 2 MiB of shared memory at
+0x49200000. These addresses belong to QEMU only. A DT gap does not
+enforce isolation.
+
+Two virtual kernel builds passed the same Binder earlyBootEnded and
+session checks with this layout. Negative tests reject a single bank,
+duplicated banks, a one-page overlap at either end and the contiguous
+1 GiB Linux total. This is a diskless client test. The RK3126 kernel
+and loader still need a working secure firmware path.

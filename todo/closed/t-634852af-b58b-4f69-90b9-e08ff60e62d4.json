@@ -1,0 +1,19 @@
+{
+  "tadu": 2,
+  "id": "t-634852af-b58b-4f69-90b9-e08ff60e62d4",
+  "title": "Fit the virtual Rockchip monitor and Android KeyMint into one GiB with a 16 MiB firmware gap",
+  "state": "done",
+  "category": "general",
+  "type": "task",
+  "priority": "high",
+  "created": "2026-12-20",
+  "started": "2026-12-20",
+  "assignees": [
+    "agent:codex"
+  ],
+  "closed": "2026-12-20",
+  "result": "Fit the virtual Rockchip monitor and Android KeyMint into one GiB with a 16 MiB firmware gap",
+  "evidence": [
+    "Clean virtual split firmware passed Android ARM32 earlyBootEnded with two kernels and 1032192 KiB in two Linux banks. Existing contiguous output passed. RK3126 input rejected. 78 tests passed."
+  ]
+}

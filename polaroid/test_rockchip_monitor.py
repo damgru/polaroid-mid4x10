@@ -31,6 +31,17 @@ class MonitorTest(unittest.TestCase):
         verify(LOG.replace(b"4.9", b"4.9 (12345678)"))
         verify(LOG.replace(b"4.9\n", b"4.9\r\n"))
 
+    def test_split_banks(self):
+        banks = (b"node   0: [mem 0x0000000040000000-0x00000000483fffff]\r\n"
+                 b"node   0: [mem 0x0000000049400000-0x000000007fffffff]\r\n")
+        log = LOG.replace(b"Memory:", banks + b"Memory:").replace(b"1048576K", b"1032192K")
+        verify(log, split=True)
+        for bad in (LOG, log.replace(banks, b""), log.replace(banks, banks * 2),
+                    log.replace(b"483fffff", b"48400fff"), log.replace(b"49400000", b"493ff000"),
+                    log.replace(b"1032192K", b"1048576K")):
+            with self.subTest(bad=bad), self.assertRaises(ValueError):
+                verify(bad, split=True)
+
     def test_reject_incomplete_or_failed_sessions(self):
         for line in LOG.splitlines(keepends=True):
             with self.subTest(line=line), self.assertRaises(ValueError):

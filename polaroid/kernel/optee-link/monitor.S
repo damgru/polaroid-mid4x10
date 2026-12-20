@@ -9,7 +9,7 @@ _start:
     mov r2, #0
     mov r3, #0
     mov lr, #0x41000000
-    mov pc, #0xb0000000
+    ldr pc, =TEE_BASE
 
 .section .nonsecure, "ax"
 .macro expect reg, value
@@ -33,7 +33,7 @@ _start:
     ldr r0, =0xb2000007  /* GET_SHM_CONFIG */
     smc #0
     expect r0, 0
-    expect r1, 0xb1000000
+    expect r1, SHM_BASE
     expect r2, 0x200000
     expect r3, 1
     adr r1, ok
