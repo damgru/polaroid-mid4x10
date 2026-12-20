@@ -1924,6 +1924,13 @@ while opening the HAL input. The writer completed before the reader
 could confirm opening the stream. The reader eventually received SIGALRM.
 Neither run proves usable recording.
 
+Two concurrent ARM guests with the default 3 + 2 second limit also
+restarted audioserver after SIGABRT. The video guest timed out in
+listAudioPorts and the rotation guest in setVolumeIndexForGroup.
+The latter call completed after 7111 ms. Other services also stalled
+for several seconds. Retest each guest alone before attributing these
+timeouts to the HAL. No physical audio path was active.
+
 The updated writer waits up to 80 seconds for the first complete
 AudioRecord block. The shell gate first resets the nonpersistent
 debug.mid4x10.record_ready property. The reader signals readiness after
@@ -4037,6 +4044,14 @@ The diagnostic explicitly calls load(). If preload has stalled after
 initial color check within the first 0.5-second frame, then restores
 normal speed. Seeking, a later first sample or a color mismatch fails.
 This variant cannot establish that the normal preload path works.
+
+In the diagnostic ARMv7 run the evaluator returned after 120.033 s.
+The player reported kick=1, ready=4 and error=0. The video checker
+accepted both Canvas samples, advancing media time and the ended event
+302.233 s after START. These timings include startup and polling.
+Chromium reported GPU context loss about 100 s after PASS, following
+the return to Launcher3. A single playback does not establish reuse
+of the context, smooth playback or recovery after a reload.
 
 ```sh
 python3 -B polaroid/check_webview_probe.py "$OLDER_LOGCAT" "$LATEST_LOGCAT"

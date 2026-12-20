@@ -1,0 +1,19 @@
+{
+  "tadu": 2,
+  "id": "t-d0ee76ef-a5ae-4081-9916-74a94905964a",
+  "title": "Verify Android 17 WebView HTML5 video playback in ARMv7 using synthetic local frames",
+  "state": "done",
+  "category": "general",
+  "type": "task",
+  "priority": "high",
+  "created": "2026-12-20",
+  "started": "2026-12-20",
+  "assignees": [
+    "agent:codex"
+  ],
+  "closed": "2026-12-20",
+  "result": "Verify Android 17 WebView HTML5 video playback in ARMv7 using synthetic local frames",
+  "evidence": [
+    "ARMv7 VM177 --video-debug passed check_webview_probe.py --video after 302.233 s. First and last VP9 Canvas samples, clock and end verified. Standard preload timed out on VM174."
+  ]
+}
