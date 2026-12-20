@@ -39,7 +39,7 @@ def allocator_sources(aosp, obj, dest, headers):
             Path(__file__).resolve().parents[1] / "ram/allocator_probe.cpp"]
 
 
-def gralloc(aosp, mesa, product, dest, includes, mapper5, allocator):
+def gralloc(aosp, mesa, product, dest, includes, mapper5, allocator, yv12=False):
     clang = aosp / "prebuilts/clang/host/linux-x86/clang-r584948"
     obj = product.parents[2] / "soong/.intermediates"
     source = aosp / "external/minigbm/cros_gralloc"
@@ -90,6 +90,8 @@ def gralloc(aosp, mesa, product, dest, includes, mapper5, allocator):
         for base in (graphics, obj / "system/libhidl/transport"):
             headers.extend(sorted(base.glob("*/*/*_genc++_headers/gen")))
         name = "mapper.minigbm.so"
+        if yv12:
+            extra.append("-DYV12_TEST")
         subprocess.run([clang / "bin/clang++", "-std=c++20", "-nostdinc++",
                         "-isystem", clang / "android_libc++/platform/arm/include/c++/v1",
                         "-isystem", clang / "include/c++/v1", *flags, "-shared",
@@ -117,7 +119,7 @@ def gralloc(aosp, mesa, product, dest, includes, mapper5, allocator):
                     "-lm", "-lz", "-o", dest / name], check=True)
 
 
-def build(aosp, mesa, out, product=None, mapper5=False, allocator=False):
+def build(aosp, mesa, out, product=None, mapper5=False, allocator=False, yv12=False):
     source = aosp / "external/minigbm"
     clang = aosp / "prebuilts/clang/host/linux-x86/clang-r584948/bin/clang"
     libc = aosp / "bionic/libc"
@@ -140,7 +142,7 @@ def build(aosp, mesa, out, product=None, mapper5=False, allocator=False):
                         "-Wl,-soname," + name, *core_sources(source), mesa / "deps/lib/libdrm.a",
                         "-lcutils", "-llog", "-lsync", "-lm", "-o", Path(tmp) / name], check=True)
         if product:
-            gralloc(aosp, mesa, product.resolve(), Path(tmp), includes, mapper5, allocator)
+            gralloc(aosp, mesa, product.resolve(), Path(tmp), includes, mapper5, allocator, yv12)
         Path(tmp).rename(out)
 
 
@@ -151,8 +153,11 @@ if __name__ == "__main__":
     parser.add_argument("--gralloc-product", type=Path)
     parser.add_argument("--mapper5", action="store_true")
     parser.add_argument("--allocator", action="store_true", help="include the Binder allocator and Mapper 5")
+    parser.add_argument("--yv12", action="store_true", help="exercise the two AVC output buffer layouts")
     args = parser.parse_args()
+    if args.yv12 and not args.allocator:
+        parser.error("--yv12 requires --allocator")
     args.mapper5 |= args.allocator
     if args.mapper5 and not args.gralloc_product:
         parser.error("--mapper5 and --allocator require --gralloc-product")
-    build(args.aosp.resolve(), args.mesa.resolve(), args.out.resolve(), args.gralloc_product, args.mapper5, args.allocator)
+    build(args.aosp.resolve(), args.mesa.resolve(), args.out.resolve(), args.gralloc_product, args.mapper5, args.allocator, args.yv12)

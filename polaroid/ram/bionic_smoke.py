@@ -93,6 +93,7 @@ def main():
     parser.add_argument("--mesa", type=Path, help="staged Mesa vendor/lib directory")
     parser.add_argument("--minigbm", type=Path, help="directory with the ARM minigbm test library")
     parser.add_argument("--gralloc", action="store_true", help="use the CrOS HAL and Mesa metadata reader")
+    parser.add_argument("--yv12", action="store_true", help="require both Binder AVC buffer layouts")
     parser.add_argument("--allocator", action="store_true", help="require a remote AIDL V3 allocation")
     parser.add_argument("--gralloc-first", action="store_true", help="allocate a frame before opening the KMS display")
     parser.add_argument("--import-frame", action="store_true", help="render directly into a DMA-BUF EGLImage")
@@ -136,6 +137,8 @@ def main():
         parser.error("--render requires --gralloc")
     if args.atomic and not args.gralloc:
         parser.error("--atomic requires --gralloc")
+    if args.yv12 and not args.allocator:
+        parser.error("--yv12 requires --allocator")
     if args.allocator and not args.gralloc:
         parser.error("--allocator requires --gralloc")
     if args.gralloc and not args.minigbm:
@@ -462,6 +465,8 @@ def main():
             markers.append(b"DRM atomic test, modeset and fenced page flip verified")
         if args.allocator:
             markers.append(b"AIDL allocator V3 remote handle received after Binder transaction")
+            if args.yv12:
+                markers.append(b"AIDL YV12 384x240 and 384x192 Y/V/U layout verified")
         if args.gralloc:
             if (args.minigbm / "mapper.minigbm.so").exists():
                 markers.extend(b"Mapper 5 verified " + size

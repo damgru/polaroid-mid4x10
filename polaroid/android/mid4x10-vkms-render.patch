@@ -69,14 +69,14 @@
 -	// Allow blob buffers to go beyond the limit.
 +	if (!strcmp(drv_get_name(drv_.get()), "vkms") &&
 +        !vm_alloc_ok(descriptor->width, descriptor->height, resolved_format,
-+                     descriptor->client_metadata_size)) return false;
++                     descriptor->client_metadata_size, descriptor->droid_usage)) return false;
 +    // Allow blob buffers to go beyond the limit.
 @@ -286 +333,5 @@
 -	bo = drv_bo_create(drv_.get(), descriptor->width, descriptor->height, resolved_format,
 +	if (vm_client(drv_.get())) return -ENOTSUP;
 +    if (!strcmp(drv_get_name(drv_.get()), "vkms") &&
 +        !vm_alloc_ok(descriptor->width, descriptor->height, resolved_format,
-+                     descriptor->client_metadata_size)) return -EINVAL;
++                     descriptor->client_metadata_size, descriptor->droid_usage)) return -EINVAL;
 +    bo = drv_bo_create(drv_.get(), descriptor->width, descriptor->height, resolved_format,
 @@ -303,0 +355,4 @@
 +    if (!hnd) {
@@ -86,7 +86,7 @@
 @@ -387,0 +443,5 @@
 +    if (vm_client(drv_.get()) &&
 +        (!handle || handle->version != sizeof(native_handle_t) ||
-+         handle->numFds < 1 || handle->numFds > 2 ||
++         handle->numFds < 1 || handle->numFds > 4 ||
 +         handle->numInts != int(handle_data_size) - handle->numFds))
 +        return -EINVAL;
 @@ -396,3 +456,7 @@

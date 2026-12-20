@@ -12,7 +12,10 @@
 #include <cerrno>
 
 constexpr uint64_t BO_USE_PROTECTED=256, GRALLOC_USAGE_PROTECTED=16384;
-constexpr int HAL_PIXEL_FORMAT_BLOB=33;
+constexpr int HAL_PIXEL_FORMAT_BLOB=33, HAL_PIXEL_FORMAT_YV12=0x32315659;
+constexpr uint32_t DRM_FORMAT_YVU420_ANDROID=fourcc_code('9','9','9','7');
+constexpr uint64_t BO_USE_SW_READ_OFTEN=1<<9, BO_USE_SW_WRITE_OFTEN=1<<11;
+constexpr uint64_t GRALLOC_USAGE_SW_READ_OFTEN=3, GRALLOC_USAGE_SW_WRITE_OFTEN=0x30;
 constexpr uint32_t DRM_FORMAT_FLEX_IMPLEMENTATION_DEFINED=0x100;
 static uint32_t cros_gralloc_convert_format(int n) {
     switch (n) {
@@ -21,6 +24,7 @@ static uint32_t cros_gralloc_convert_format(int n) {
         case 3:return DRM_FORMAT_BGR888;
         case 4:return DRM_FORMAT_RGB565;
         case 5:return DRM_FORMAT_ARGB8888;
+        case HAL_PIXEL_FORMAT_YV12:return DRM_FORMAT_YVU420_ANDROID;
         case 33:return DRM_FORMAT_R8;
         case 34:return DRM_FORMAT_FLEX_IMPLEMENTATION_DEFINED;
         default:return 0;
@@ -28,9 +32,9 @@ static uint32_t cros_gralloc_convert_format(int n) {
 }
 struct cros_gralloc_buffer_metadata { char data[256]; };
 struct Handle {
-    int numFds=1, fds[2]={-1,-1};
+    int numFds=1, fds[4]={-1,-1,-1,-1};
     uint32_t num_planes=1, width=1024, height=600, format=DRM_FORMAT_ABGR8888,
-        tiling=0, offsets[1]={0}, strides[1]={4096}, sizes[1]={4096*600}, pixel_stride=1024, id=1;
+        tiling=0, offsets[3]={0}, strides[3]={4096}, sizes[3]={4096*600}, pixel_stride=1024, id=1;
     int32_t droid_format=1;
     uint64_t format_modifier=0, usage=0x933, use_flags=0, total_size=4096*640, reserved_region_size=0;
 };
@@ -55,11 +59,11 @@ struct cros_gralloc_buffer {
     uint64_t get_android_usage(){return h.usage;}
     uint64_t get_total_size(){return h.total_size;}
 };
-static int fake_dma=-1;
+static int fake_dma=-1, alias1=-1, alias2=-1, foreign=-1;
 static int last_fence = -1;
 static int export_for_test(int fd, unsigned long op, dma_buf_export_sync_file *snapshot) {
     assert(op == DMA_BUF_IOCTL_EXPORT_SYNC_FILE && snapshot->flags == DMA_BUF_SYNC_READ);
-    if (fd != fake_dma) return ioctl(fd, op, snapshot);
+    if (fd != fake_dma && fd != alias1 && fd != alias2 && fd != foreign) return ioctl(fd, op, snapshot);
     last_fence = snapshot->fd = dup(fd);
     return last_fence < 0 ? -1 : 0;
 }
@@ -123,7 +127,55 @@ static void sync_test(cros_gralloc_buffer &b) {
     assert(!vm_alloc_ok(64,64,DRM_FORMAT_NV12,0));
     puts("Host checks passed: bounds, nested reads, exclusion, START/END, refresh, EINTR/EAGAIN, failures, cleanup.");
 }
+static void yv12_test() {
+    constexpr uint32_t format=DRM_FORMAT_YVU420_ANDROID;
+    assert(vm_alloc_ok(384,240,format,0,0x33));
+    assert(vm_yv12_bytes(384,240,0x33)==384*384);
+    assert(vm_yv12_bytes(386,242,0x33)==448*384);
+    assert(!vm_alloc_ok(384,241,format,0,0x33));
+    assert(!vm_alloc_ok(383,240,format,0,0x33));
+    assert(!vm_alloc_ok(384,240,format,0,0x133));
+    assert(!vm_alloc_ok(384,240,format,UINT64_MAX,0x33));
+    assert(!vm_alloc_ok(UINT32_MAX-1,240,format,0,0x33));
+    assert(!vm_alloc_ok(16384,16384,format,0,0x33));
+    Handle h;
+    h.format=format; h.droid_format=HAL_PIXEL_FORMAT_YV12; h.usage=0x33;
+    h.use_flags=BO_USE_SW_READ_OFTEN | BO_USE_SW_WRITE_OFTEN;
+    h.numFds=h.num_planes=3;
+    h.width=h.pixel_stride=h.strides[0]=384; h.height=240;
+    h.strides[1]=h.strides[2]=192;
+    h.offsets[1]=h.sizes[0]=384*240; h.sizes[1]=h.sizes[2]=192*120;
+    h.offsets[2]=h.offsets[1]+h.sizes[1]; h.total_size=384*384;
+    h.fds[0]=fake_dma=memfd_create("yv12",MFD_CLOEXEC);
+    foreign=memfd_create("foreign",MFD_CLOEXEC);
+    assert(fake_dma>=0 && foreign>=0);
+    assert(!ftruncate(fake_dma,h.total_size) && !ftruncate(foreign,h.total_size));
+    h.fds[1]=alias1=dup(fake_dma); h.fds[2]=alias2=dup(fake_dma);
+    assert(alias1>=0 && alias2>=0 && vm_valid(&h));
+    assert(vm_fd_size(foreign,h.total_size,false));
+    h.fds[3]=memfd_create("meta",MFD_CLOEXEC);
+    assert(h.fds[3]>=0 && !ftruncate(h.fds[3],256));
+    h.reserved_region_size=256; h.total_size+=256; h.numFds=4;
+    assert(vm_valid(&h));
+#define BAD(change) do { Handle a=h; a.change; assert(!vm_valid(&a)); } while (0)
+    BAD(numFds=3); BAD(numFds=5); BAD(num_planes=1); BAD(num_planes=UINT32_MAX);
+    BAD(width=383); BAD(height=241); BAD(pixel_stride++); BAD(droid_format=1);
+    BAD(usage=0x133); BAD(use_flags|=BO_USE_PROTECTED); BAD(use_flags=0);
+    BAD(offsets[0]=1); BAD(offsets[1]++); BAD(offsets[2]--);
+    BAD(strides[0]++); BAD(strides[1]--); BAD(strides[2]=0);
+    BAD(sizes[0]++); BAD(sizes[1]--); BAD(sizes[2]=UINT32_MAX);
+    BAD(total_size--); BAD(reserved_region_size=UINT64_MAX);
+    BAD(fds[0]=foreign); BAD(fds[1]=foreign); BAD(fds[2]=foreign);
+    BAD(fds[3]=fake_dma); BAD(fds[2]=-1); BAD(fds[3]=-1);
+#undef BAD
+    assert(!ftruncate(fake_dma,384*360) && !vm_valid(&h));
+    for (int fd : h.fds) close(fd);
+    close(foreign);
+    fake_dma=alias1=alias2=foreign=-1;
+    puts("Host checks passed: YV12 CPU 384x240, Y/V/U aliases, optional metadata, malformed imports.");
+}
 int main() {
+    yv12_test();
     Handle h;
     int fd=h.fds[0]=memfd_create("test",MFD_CLOEXEC);
     assert(fd>=0 && ftruncate(fd,h.total_size)==0);

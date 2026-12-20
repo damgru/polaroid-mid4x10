@@ -867,9 +867,19 @@ the primary node with the allocator for CREATE_DUMB and the composer
 for modesetting. Applications import PRIME buffers on renderD128.
 MAP_DUMB is unavailable there. Map the exported DMA-BUF and bracket
 CPU access with DMA_BUF_IOCTL_SYNC. The VKMS mapper checks dimensions,
-stride, file size, identity and lock bounds. Only single-plane linear
-RGB and R8 layouts are in scope. Use the regular hardware driver for
-the tablet. This experiment does not validate camera or YUV buffers.
+stride, file size, identity and lock bounds. The VM supports single-plane linear
+RGB and R8 plus a narrow YV12 path for software video. YV12 requires
+even dimensions and CPU read often plus write often (0x33). The mapper
+checks the three plane descriptors against a single DMA-BUF, exact
+strides, Y/V/U offsets, sizes and the optional separate metadata region.
+Use the regular hardware driver for the tablet. Camera buffers and
+protected content remain outside this experiment.
+
+In the isolated ARM test the render client had no access to card0.
+YV12 transfers at 384×240 and 386×242 passed with three descriptors
+and with a fourth descriptor for DMA heap or memfd metadata. The
+producer independently read back the client writes. This test used
+the modified VM library without the Android framework.
 
 Save the previous library from the VM build as CONTROL outside the
 source tree. In the dedicated VM checkout with the preceding gralloc
@@ -1305,6 +1315,24 @@ python3 -B polaroid/ram/bionic_smoke.py "$AOSP" "$GPU_BUILD/arch/arm/boot/zImage
     --product "$PROD" --first-stage --display "$GPU_BUILD" --dma-heap \
     --mesa "$MESA_PACKAGE" --minigbm "$ALLOC_OUT" --gralloc --allocator
 ```
+
+For a separate AVC buffer check, append `--yv12` to **both** commands
+and build in a fresh ALLOC_OUT. Both commands require `--allocator`.
+The original invocation still works without the new option. Running
+the extended check with an older probe fails because it lacks the
+YV12 result marker. This standalone Binder test uses the standard
+allocator, independently of the patched VKMS render client above.
+
+The two allocations exercise the decoder's initial geometry and the
+geometry after reading the sequence parameter set. Both passed with
+three planes in Y/V/U order after the allocator process exited. The
+test checks every byte after unlocking and locking again. It rejects
+swapped chroma, overlapping planes and incorrect stride.
+
+| Buffer | Strides Y/V/U | Offsets Y/V/U | End of U in bytes |
+| --- | --- | --- | --- |
+| 384×240 | 384/192/192 | 0/92160/115200 | 138240 |
+| 384×192 | 384/192/192 | 0/73728/92160 | 110592 |
 
 The allocator variant includes Mapper 5. In the 512 MiB QEMU guest a
 separate process runs minigbm's Allocator.cpp as the context object on
