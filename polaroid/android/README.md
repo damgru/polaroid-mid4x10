@@ -4920,3 +4920,27 @@ successful vdc earlyBootEnded exit, APEX activation and three TA events,
 and rejects missing or restarted services through that observation point.
 The VM stops there. This does not verify graphics output, framework readiness,
 persistent keys, or secure execution on RK3126. Never flash the diagnostic copy.
+
+#### Continue to changing frames on the virtual display
+
+The default PID check stops before EGL setup. Continuing with the tablet's
+Lima libraries on VKMS gave EGL_NOT_INITIALIZED, then SIGSEGV in
+SurfaceFlinger and an init restart of Zygote. To reproduce the graphics
+test, use the unmounted raw ext4 system image from the matching ARM VM
+build with the VKMS EGL patch, Mesa softpipe and minigbm render patches.
+
+```sh
+python3 -B polaroid/tee_image.py "$AOSP" "$PRODUCT" "$TEE_VIRT_KERNEL" "$TEE_BOOT_BIOS" "$NEW_HAL/libhal_check.so" --vm-graphics "$VM_RAW" --timeout 360
+```
+
+Only four graphics libraries are read from that image. They replace EGL,
+Gallium, the mapper and minigbm gralloc in the temporary copy. Its init,
+SELinux policy and system services stay in place. The VM's reference KeyMint
+and Gatekeeper packages are not imported. After the replacements, e2fsck
+reconciles free block counts on the temporary image before the read-only
+check. The test requires two different nonuniform VKMS frame checksums
+after SurfaceFlinger starts. One run attached Virtual-1 as primary display
+and recorded 7bc5c15d and 7092f4b7 during boot animation. This is a scanout
+test only. The log still showed an odsign key generation failure, no
+Gatekeeper device, and sysfs denials for discard tuning and storage stats.
+It does not establish a working lock screen, Launcher3 or physical Mali output.

@@ -34,7 +34,8 @@ def boot(tmp, bios, kernel, ram, bootargs, *, card=None, timeout=45, rng=False, 
             deadline = time.monotonic() + timeout
             while vm.poll() is None:
                 current = console.read_bytes()
-                if b"reboot: Restarting system" in current or (stop and stop in current):
+                observed = stop(current) if callable(stop) else stop and stop in current
+                if b"reboot: Restarting system" in current or observed:
                     break
                 if time.monotonic() >= deadline:
                     raise TimeoutError("guest observation deadline reached")

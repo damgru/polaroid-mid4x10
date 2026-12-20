@@ -1,10 +1,19 @@
 """Reject partial secure and normal world traces from the product VM."""
 import unittest
 
-from tee_image import verify
+from tee_image import frames, verify
 
 
 class ProductTest(unittest.TestCase):
+    def test_scanout_after_service_start(self):
+        first = b"MID4X10 VKMS 1024x600 planes=1 varied=1 crc=1000abcd\r\n"
+        second = first.replace(b"1000abcd", b"cafefeed")
+        start = b"init: ... started service 'surfaceflinger' has pid 222\n"
+        self.assertFalse(frames(first + second + start))
+        self.assertEqual(frames(start + first * 2 + second.replace(b"varied=1", b"varied=0")
+                                + second.replace(b"1024x600", b"800x600")), {b"1000abcd"})
+        self.assertEqual(len(frames(start + first + second)), 2)
+
     def test_evidence(self):
         services = ("vendor.mid4x10-keymint", "keystore2", "zygote", "surfaceflinger")
         events = [f"init: ... started service '{name}' has pid {pid}".encode()

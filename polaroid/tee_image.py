@@ -20,7 +20,24 @@ RC = f"""service vendor.mid4x10-keymint /vendor/bin/hw/{tee_registry.SERVER}
 """
 
 
-def stage(tmp, aosp, product, client):
+def vkms_libraries(image):
+    from audit_image import Ext4
+
+    require(image.is_file(), "expected a local raw VM image")
+    fs = Ext4(image)
+    for name, marker in (("egl/libEGL_mid4x10.so", b"vkms"),
+                         ("hw/mapper.minigbm.so", b""),
+                         ("libgallium_dri.so", b"softpipe"),
+                         ("libminigbm_gralloc.so", b"backend_vkms")):
+        path = "/system/vendor/lib/" + name
+        require(fs.regular(path) <= 64 << 20, "oversize driver")
+        data = fs.read("cat", path)
+        require(data.startswith(b"\x7fELF\x01\x01") and data[16:20] == b"\x03\x00\x28\x00"
+                and marker in data, "expected VM ARM shared library " + name)
+        yield "lib/" + name, data
+
+
+def stage(tmp, aosp, product, client, graphics=None):
     image = product / "system.img"
     disk = raw_system(image, tmp)
     require(disk == tmp / "expanded.raw" and not disk.samefile(image),
@@ -57,9 +74,17 @@ def stage(tmp, aosp, product, client):
                                       stderr=subprocess.DEVNULL)
         require(old and b"/dev/tee0" not in old, "unexpected vendor TEE configuration")
         add(name, old + b"\n" + line + b"\n", replace=True)
+    if graphics:
+        for path, data in vkms_libraries(graphics):
+            add(path, data, "same_process_hal_file", replace=True)
     result = subprocess.run(["debugfs", "-w", "-f", "-", disk.resolve()], cwd=tmp,
                             input="\n".join(commands) + "\n", text=True, capture_output=True, check=True)
     require(not result.stderr.splitlines()[1:], result.stderr)
+    if graphics:
+        # debugfs can leave stale free block counters after replacing large libraries.
+        # Preen only this newly expanded copy, then require a clean read-only check.
+        require(subprocess.run(["e2fsck", "-pf", disk]).returncode in (0, 1),
+                "failed to reconcile VM filesystem")
     for path, data in expected.items():
         actual = subprocess.check_output(["debugfs", "-R", "cat " + path, disk], stderr=subprocess.DEVNULL)
         require(actual == data, "failed to stage " + path)
@@ -67,15 +92,29 @@ def stage(tmp, aosp, product, client):
     return disk
 
 
-def run(tmp, aosp, product, client, kernel, bios, timeout=120):
-    disk = stage(tmp, aosp, product, client)
+def frames(log):
+    _, started, later = log.partition(b"init: ... started service 'surfaceflinger' has pid ")
+    if not started:
+        return set()
+    return set(re.findall(rb"MID4X10 VKMS 1024x600 planes=[1-9]\d* varied=1 crc=([0-9a-f]{8})\r?$",
+                          later, re.MULTILINE))
+
+
+def run(tmp, aosp, product, client, kernel, bios, timeout=120, graphics=None):
+    disk = stage(tmp, aosp, product, client, graphics)
     card, uid = sd_card.make_card(tmp, disk, metadata=True, data_size=4096 * sd_card.MIB)
     ram = tmp / "ram.gz"
     ram.write_bytes(system_disk.first_stage((product / "ramdisk/init").read_bytes(), sd=True, metadata=True))
     args = ("console=ttyAMA0 rdinit=/init loglevel=8 panic=1 clk_ignore_unused pd_ignore_unused "
             "printk.devkmsg=on androidboot.hardware=mid4x10 androidboot.boot_part_uuid=" + uid)
+
+    def observed(log):
+        if graphics:
+            return len(frames(log)) >= 2 or b"init: Service 'surfaceflinger' (pid " in log
+        return b"started service 'surfaceflinger' has pid " in log
+
     return secure_guest.boot(tmp, bios, kernel, ram, args, card=card, timeout=timeout, rng=True,
-                             stop=b"started service 'surfaceflinger' has pid ")
+                             stop=observed)
 
 
 def verify(normal, secure):
@@ -104,10 +143,15 @@ def main():
     for name in ("aosp", "product", "kernel", "bios", "client"):
         parser.add_argument(name, type=Path)
     parser.add_argument("--timeout", type=int, default=240)
+    parser.add_argument("--vm-graphics", type=Path, help="local raw VM system image with VKMS drivers")
     args = parser.parse_args()
     with tempfile.TemporaryDirectory() as tmp:
-        verify(*run(Path(tmp), args.aosp.resolve(), args.product.resolve(), args.client.resolve(),
-                    args.kernel.resolve(), args.bios.resolve(), args.timeout))
+        normal, secure = run(Path(tmp), args.aosp.resolve(), args.product.resolve(), args.client.resolve(),
+                             args.kernel.resolve(), args.bios.resolve(), args.timeout, args.vm_graphics)
+        verify(normal, secure)
+        if args.vm_graphics:
+            require(len(frames(normal)) >= 2, "missing distinct VKMS frames")
+            print("PASS: distinct nonuniform 1024x600 VKMS frames")
     print("PASS: OP-TEE diagnostic HAL, vdc earlyBootEnded, APEX, Zygote and SurfaceFlinger PIDs")
 
 

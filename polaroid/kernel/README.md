@@ -521,6 +521,14 @@ unchanged but its registers redirected to eMMC. This covers the flat
 root map on this board. It does not evaluate arbitrary nested bus
 translations, loader changes to the DTB or firmware access before Linux.
 
+Two passive checks on the running factory system mapped mmc1 to
+10214000.rksdmmc via /sys/class/mmc_host/mmc1/device. In both,
+the debugfs clk/clk_summary reported enable_cnt and prepare_cnt of
+1 for clk_sdmmc0 (74.25 MHz) and g_hclk_sdmmc0 (148.5 MHz).
+Only mmcblk0 of type MMC was present. The shell could not read
+mmc1/ios. Clock rates do not establish SD bus speed, slot voltage,
+card detection with media inserted, or a BootROM boot source.
+
 With no card detected, stock debugfs showed the microSD controller
 holding GPIO1_C1 for native card detection and GPIO1_C2/C3 for UART2.
 The latter are also SD data lines 0 and 1. This DT disables UART2,
