@@ -1,0 +1,81 @@
+--- a/audio/aidl/default/alsa/StreamAlsaMonoPipe.cpp
++++ b/audio/aidl/default/alsa/StreamAlsaMonoPipe.cpp
+@@ -72,6 +72,24 @@
+     return written;
+ }
+
++// Single-device synchronous input only. Give the worker time to fill one
++// transfer. At the deadline the caller still warns and pads any short read.
++template <class Source, class Running, class Clock, class Sleep>
++ssize_t readWithDeadline(Source& source, void* buffer, size_t frames, int64_t budgetNs,
++                         Running running, Clock nowNs, Sleep sleepUs) {
++    if (budgetNs > 0) {
++        const int64_t deadline = nowNs() + budgetNs;
++        while (running()) {
++            const ssize_t available = source.availableToRead();
++            if (available < 0 || static_cast<size_t>(available) >= frames) break;
++            const int64_t leftUs = (deadline - nowNs()) / 1000;
++            if (leftUs <= 0) break;
++            sleepUs(std::min<int64_t>(2000, leftUs));
++        }
++    }
++    return source.read(buffer, frames);
++}
++
+ }  // namespace
+
+ StreamAlsaMonoPipe::StreamAlsaMonoPipe(StreamContext* context, const Metadata& metadata,
+@@ -128,7 +146,11 @@
+         return status;
+     }
+     for (size_t i = 0; i < alsaDeviceProxies.size(); ++i) {
+-        auto sink = makeSink(mIsInput);  // Do not block the writer when it is on our thread.
++        // ALSA already clocks capture. Blocking MonoPipe::write adds artificial
++        // throttling even on successful writes, delaying the next PCM read.
++        const bool block = mIsInput && (alsaDeviceProxies.size() != 1 ||
++                                        getContext().getAsyncCallback());
++        auto sink = makeSink(block);
+         if (sink != nullptr) {
+             sinks.push_back(sink);
+         } else {
+@@ -164,7 +186,17 @@
+     if (mIsInput) {
+         const size_t i = 0;  // For the input case, only support a single device.
+         LOG(VERBOSE) << __func__ << ": reading from sink " << i;
+-        ssize_t framesRead = mSources[i]->read(buffer, frameCount);
++        int64_t budgetNs = 0;
++        if (mSources.size() == 1 && !getContext().getAsyncCallback() && mSampleRate > 0 &&
++            frameCount <= mBufferSizeFrames) {
++            budgetNs = std::min<int64_t>(
++                    500000000, 5000000000LL * static_cast<int64_t>(mBufferSizeFrames) / mSampleRate);
++        }
++        const ssize_t framesRead = readWithDeadline(
++                *mSources[i], buffer, frameCount, budgetNs,
++                [this] { return mIoThreadIsRunning.load(); },
++                [] { return ::android::uptimeNanos(); },
++                [](int64_t us) { usleep(static_cast<useconds_t>(us)); });
+         LOG_IF(FATAL, framesRead < 0) << "Error reading from the pipe: " << framesRead;
+         if (ssize_t framesMissing = static_cast<ssize_t>(frameCount) - framesRead;
+             framesMissing > 0) {
+@@ -225,14 +257,18 @@
+             size_t bufferFramesWritten = 0;
+             while (bufferFramesWritten < mBufferSizeFrames) {
+                 if (!mIoThreadIsRunning) return;
+-                ssize_t framesWrittenOrError =
+-                        mSinks[idx]->write(&buffer[0], mBufferSizeFrames - bufferFramesWritten);
+-                if (framesWrittenOrError >= 0) {
++                const ssize_t framesWrittenOrError = mSinks[idx]->write(
++                        buffer.data() + bufferFramesWritten * mFrameSizeBytes,
++                        mBufferSizeFrames - bufferFramesWritten);
++                if (framesWrittenOrError > 0) {
+                     bufferFramesWritten += framesWrittenOrError;
++                } else if (framesWrittenOrError == 0) {
++                    usleep(1000);
+                 } else {
+                     LOG(WARNING) << __func__ << "[" << idx
+                                  << "]: Error while writing into the pipe: "
+                                  << framesWrittenOrError;
++                    return;
+                 }
+             }
+         } else {

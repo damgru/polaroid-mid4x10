@@ -44,10 +44,19 @@ class AudioBootTest(unittest.TestCase):
         end = additions.index(end_marker, start) + len(end_marker)
         with tempfile.TemporaryDirectory() as tmp:
             (Path(tmp) / "helper.cc").write_text(additions[start:end] + "\n")
+            if name == "input":
+                # Compile the actual worker loop, including unchanged context.
+                body = "\n".join(line[1:] for line in patch.splitlines() if line.startswith((" ", "+")))
+                first = body.index("size_t bufferFramesWritten = 0;")
+                last = body.index("\n        } else {", first)
+                (Path(tmp) / "writer.inc").write_text(body[first:last] + "\n")
             binary = Path(tmp) / "test"
             subprocess.run(["c++", "-std=c++17", "-Wall", "-Wextra", "-Werror", "-I", tmp,
                             root / f"ram/audio_loopback/{name}_test.cpp", "-o", binary], check=True)
             subprocess.run([binary], check=True, timeout=10)
+
+    def test_input_retry(self):
+        self.run_retry_test("input", "template <class Source,", "\n}")
 
     def test_sink_retry(self):
         self.run_retry_test("sink", "namespace {", "}  // namespace")

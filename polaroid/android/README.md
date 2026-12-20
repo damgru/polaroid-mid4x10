@@ -1644,6 +1644,43 @@ emulator values in media/utils/TimeCheck.cpp. The probe guest did not
 advertise ro.boot.qemu and otherwise used 3000 and 2000 ms. Keep the
 watchdog enabled and leave the tablet configuration unchanged.
 
+#### Optional VM109 capture experiment
+
+In the 21/100 run the kernel copied all 88,200 stimulus frames before
+the source underrun. The primary HAL separately reported 106 empty
+4096-frame reads and inserted silence. A zero client overrun count
+alone cannot establish that AudioRecord received the indexed signal.
+
+Use a disposable VM checkout of `$AOSP/hardware/interfaces`. Apply
+the transfer, sink and PCM patches in that order as described above.
+For VM109, add the following patch last, then rebuild and stage the
+entire `com.android.hardware.audio` APEX in the isolated guest.
+The input patch also applies after transfer and sink without the PCM
+experiment. Leave the product and physical device unchanged.
+
+```sh
+patch="$PWD/polaroid/android/mid4x10-audio-input.patch"
+git -C "$AOSP/hardware/interfaces" apply --check "$patch"
+git -C "$AOSP/hardware/interfaces" apply "$patch"
+python3 -B -m unittest discover -s polaroid -p test_audio_boot.py
+```
+
+In `audio/aidl/default/alsa/StreamAlsaMonoPipe.cpp`, the synchronous
+single-device input now uses a nonblocking pipe writer. ALSA clocks
+capture. The worker retries a full pipe after 1 ms and advances by the
+number of frames accepted on a partial write. The reader waits up to
+five buffer durations, capped at 500 ms (about 464 ms for 4096 frames
+at 44100 Hz). A short read still logs a warning and inserts silence.
+The output path is unchanged.
+
+Compare the synchronized input fixture with and without this patch.
+Keep the same TimeCheck values above and the same VM vendor properties
+`ro.hardware.audio.tinyalsa.period_size_multiplier=8` and
+`ro.hardware.audio.tinyalsa.period_count=32`. Check the number of HAL
+silence insertions and the kernel XRUN positions separately. Use the
+same `record --synchronized` command for both runs. All 100 markers
+must still arrive in sequence with no spacing errors or client overruns.
+
 The product selects the vendor APEX com.android.hardware.audio and the
 AOSP effects configuration. The core AIDL v4 manifest advertises default,
 r_submix and bluetooth. Android 17 converts the XML primary module to
