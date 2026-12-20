@@ -39,7 +39,15 @@ def regular(path, limit, exact=False):
         os.close(fd)
 
 
-def verify(log):
+def ext4_overlay(rc):
+    prefix = b"    mount dummy dummy /data remount nosuid nodev noatime rw seclabel,"
+    expected = prefix + b"background_gc=on,user_xattr,acl,errors=panic"
+    require([line for line in rc.splitlines() if b"/data remount" in line] == [expected],
+            "unexpected factory remount")
+    return rc.replace(expected, prefix + b"user_xattr,acl,errors=panic", 1)
+
+
+def verify(log, *, remount=False):
     require(log.count(b"Linux version ") == 1 and b"Linux version 4.9.337 " in log,
             "expected one Linux 4.9.337 boot")
     require(not any(m in log for m in (b"permissive=1", b"Kernel panic", b"Oops:",
@@ -58,10 +66,14 @@ def verify(log):
         end = pos + len(check)
     require(b'comm="healthd"' in log[end:] and b"permissive=0" in log[end:],
             "missing enforced healthd event")
+    if remount:
+        require(b"EXT4-fs (vdd): re-mounted. Opts: user_xattr,acl,errors=panic" in log[end:]
+                and b"Unrecognized mount option" not in log, "ext4 remount unverified")
+        return "Disposable ext4 data remounted. Full boot and recovery unverified."
     return "Stock fs_mgr mounted four volumes under SELinux. Full boot and recovery unverified."
 
 
-def run(work, boot, kernel, system):
+def run(work, boot, kernel, system, *, remount=False):
     disks = [("stock", "/dev/fdset/1", "on")]
     fstab = ["/dev/block/vda /system ext4 ro,noatime,nodiratime,noauto_da_alloc wait"]
     for letter, name, size in (("b", "cache", 64), ("c", "metadata", 32), ("d", "data", 512)):
@@ -76,10 +88,19 @@ def run(work, boot, kernel, system):
         fstab.append(entry + (",encryptable=/metadata/key_file" if name == "data" else ""))
     name = "fstab.rk30board.bootmode.emmc"
     (work / name).write_text("\n".join(fstab) + "\n")
+    ramdisk = boot.read()
+    files = [name]
+    if remount:
+        init = "init.rockchip.rc"
+        rc = subprocess.run(["cpio", "--quiet", "-i", "--to-stdout", init],
+                            input=ramdisk, stdout=subprocess.PIPE, check=True, cwd=work).stdout
+        (work / init).write_bytes(ext4_overlay(rc))
+        (work / init).chmod(0o750)
+        files.append(init)
     with (work / "initramfs").open("xb") as out:
-        out.write(boot.read())
+        out.write(ramdisk)
         subprocess.run(["cpio", "-o", "-H", "newc", "--owner=0:0", "--quiet"], cwd=work,
-                       input=(name + "\n").encode(), stdout=out, check=True)
+                       input=("\n".join(files) + "\n").encode(), stdout=out, check=True)
     (work / "kernel").write_bytes(kernel.read())
     args = ["unshare", "-Urn", "qemu-system-arm", "-M", "virt", "-accel", "tcg", "-cpu", "cortex-a7",
             "-smp", "1", "-m", "1024", "-no-user-config", "-nodefaults", "-display", "none",
@@ -97,11 +118,13 @@ def run(work, boot, kernel, system):
     except subprocess.TimeoutExpired:
         pass
     with regular(work / "serial", 4 << 20) as trace:
-        return verify(trace.read())
+        return verify(trace.read(), remount=remount)
 
 
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("--ext4-remount", action="store_true",
+                        help="Remove only the F2FS option from the disposable guest remount")
     for key in ("expected", "ramdisk", "kernel", "system"):
         parser.add_argument(key, type=Path)
     args = parser.parse_args()
@@ -120,7 +143,7 @@ def main():
             require(digest.hexdigest().encode() == expected, "different local input")
             stream.seek(0)
         with tempfile.TemporaryDirectory(dir="/tmp", prefix="stock-guest-") as private:
-            print(run(Path(private), *inputs))
+            print(run(Path(private), *inputs, remount=args.ext4_remount))
 
 
 if __name__ == "__main__":

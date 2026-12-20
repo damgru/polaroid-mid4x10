@@ -1158,6 +1158,21 @@ background_gc option and healthd lacked wake alarm permission and battery
 devices. The check covers initial mounts and the enforced healthd event.
 It cannot validate a full boot, shutdown, real userdata or eMMC recovery.
 
+For a second, explicitly modified guest run, add the following flag.
+
+```sh
+python3 -B polaroid/stock_guest.py --ext4-remount "$EXPECTED" "$BOOT_CPIO" \
+  "$GUEST_OUT/arch/arm/boot/zImage" "$RECOVERED_SYSTEM"
+```
+
+The stock fstab and the running tablet identify /data as ext4.
+The original post-fs-data command in init.rockchip.rc also passes
+`background_gc=on`, which the test kernel rejected. This mode checks
+the entire remount line and removes only that option from a temporary
+ramdisk overlay. It keeps nosuid, nodev, seclabel and errors=panic.
+In the modified guest, vdd remounted with user_xattr, acl and errors=panic.
+This does not explain the physical eMMC errors and is not a repair for them.
+
 ### Private logical userdata backup
 
 Two file-level passes over live /data produced identical byte streams.

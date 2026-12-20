@@ -6,10 +6,19 @@ import tempfile
 from unittest.mock import patch
 import unittest
 
-from stock_guest import regular, verify
+from stock_guest import ext4_overlay, regular, verify
 
 
 class GuestTests(unittest.TestCase):
+    def test_remount_overlay(self):
+        line = (b"    mount dummy dummy /data remount nosuid nodev noatime rw "
+                b"seclabel,background_gc=on,user_xattr,acl,errors=panic\n")
+        rc = b"on post-fs-data\n" + line + b"# background_gc=on, must survive\n"
+        self.assertEqual(ext4_overlay(rc), rc.replace(b"background_gc=on,", b"", 1))
+        for bad in (b"", rc + line, rc.replace(b"nosuid", b"suid"), ext4_overlay(rc)):
+            with self.assertRaises(ValueError):
+                ext4_overlay(bad)
+
     def test_regular_only(self):
         with tempfile.TemporaryDirectory(dir="/tmp") as directory:
             tmp = Path(directory)
@@ -46,6 +55,14 @@ class GuestTests(unittest.TestCase):
         with regular(os.environ["STOCK_GUEST_TRACE"], 4 << 20) as stream:
             log = stream.read()
         verify(log)
+        with self.assertRaises(ValueError):
+            verify(log, remount=True)
+        fixed = b"EXT4-fs (vdd): re-mounted. Opts: user_xattr,acl,errors=panic"
+        corrected = b"\n".join(fixed if b"Unrecognized mount option" in line else line
+                               for line in log.splitlines())
+        verify(corrected, remount=True)
+        with self.assertRaises(ValueError):
+            verify(corrected.replace(b"errors=panic", b"errors=continue"), remount=True)
         for marker in (b"permissive=0", b"SELinux:  Starting in enforcing mode", b"healthd",
                        b"target=/data", b"target=/metadata", b"target=/system", b"target=/cache"):
             with self.assertRaises(ValueError):

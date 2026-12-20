@@ -1,0 +1,19 @@
+{
+  "tadu": 2,
+  "id": "t-e1521d58-3298-4fec-a48a-fbdb143fd84f",
+  "title": "Rehearse the factory data remount with an ext4-only guest overlay",
+  "state": "done",
+  "category": "general",
+  "type": "task",
+  "priority": "high",
+  "created": "2026-12-20",
+  "started": "2026-12-20",
+  "assignees": [
+    "agent:codex"
+  ],
+  "closed": "2026-12-20",
+  "result": "Rehearse the factory data remount with an ext4-only guest overlay",
+  "evidence": [
+    "Four stock guest tests passed. A fresh enforcing Linux 4.9.337 guest confirmed the ext4 vdd remount while retaining errors=panic. The stock ramdisk stayed read-only."
+  ]
+}
