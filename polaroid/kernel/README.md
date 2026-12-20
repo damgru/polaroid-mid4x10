@@ -205,6 +205,44 @@ The private resource partition, boot and recovery all contain the same
 vendor DTB. Falling back to the resource partition would select the wrong
 tree for mainline. Keep block support compiled out during this check.
 
+### Android SD restart requests
+
+The SD build now includes CONFIG_SYSCON_REBOOT_MODE. Its PMU child
+uses offset 0x38 under syscon@100a0000. Keep the SD tree and kernel
+together. An old kernel ignores this node, and an older DTB does not
+instantiate the driver. This change does not affect the RAM probe.
+
+| Kernel request | Factory U-Boot interpretation |
+| --- | --- |
+| normal or null | Ordinary startup, still subject to media and key selection |
+| loader, bootloader | RockUSB without the key-entry timeout flag |
+| recovery | Recovery request |
+| fastboot | Fastboot request |
+
+These are kernel inputs. AOSP 17 init in system/core/init/reboot.cpp
+maps fastboot to bootloader when dynamic partitions are off and
+attempts a bootloader message write for bootloader. The kernel test
+does not exercise those writes. Do not equate an Android shell command
+with a direct kernel request or assume that Fastboot is unlocked.
+
+Set STOCK_DTB, STOCK_BOOT, STOCK_RECOVERY and SD_SELECTOR to the
+private matched files, then use the Unicorn test after build-sd.sh.
+
+```sh
+export SD_REBOOT_BUILD="$SD_BUILD"
+export SD_REBOOT_DTB="$SD_BUILD/rk3126-midb147pce51-sd.dtb"
+python3 -B -m unittest discover -s polaroid -p test_reboot_mode.py -v
+```
+
+The first replay runs the 3.10 restart callback in simulated memory
+and feeds its mode word to the factory ARM loader, stopping USB work
+at the handler boundary. The second runs the Linux 7.3.9 notifier and
+syscon callback from the built ARM Image. With a synthetic ARM32 mode
+list built from the DT, the regmap calls matched the stock mode words
+for the five named requests. Null selected normal and an unknown name
+produced no write. Probe, physical PMU retention, reset, USB and recovery
+startup remain untested. This is not a recovery path for failed eMMC.
+
 ## ARM and Thumb-2 compatibility
 
 The builder runs the ARM and Thumb-2 PID 1 probes independently. With

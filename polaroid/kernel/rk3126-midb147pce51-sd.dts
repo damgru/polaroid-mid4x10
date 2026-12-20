@@ -27,6 +27,22 @@
 #include "mid4x10-camera.dtsi"
 #endif
 
+#include <dt-bindings/soc/rockchip,boot-mode.h>
+
+// Match the factory RK3126 restart commands. Both loader names select
+// RockUSB here. Other Rockchip boards may map bootloader to fastboot.
+&pmu {
+	reboot-mode {
+		compatible = "syscon-reboot-mode";
+		offset = <0x38>;
+		mode-normal = <BOOT_NORMAL>;
+		mode-loader = <BOOT_BL_DOWNLOAD>;
+		mode-bootloader = <BOOT_BL_DOWNLOAD>;
+		mode-recovery = <BOOT_RECOVERY>;
+		mode-fastboot = <BOOT_FASTBOOT>;
+	};
+};
+
 // No internal block device in this experimental board tree.
 /delete-node/ &emmc;
 

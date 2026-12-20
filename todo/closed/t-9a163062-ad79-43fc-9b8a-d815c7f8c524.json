@@ -1,0 +1,19 @@
+{
+  "tadu": 2,
+  "id": "t-9a163062-ad79-43fc-9b8a-d815c7f8c524",
+  "title": "Restore stock RK3126 reboot mode requests through the PMU in the Android SD kernel",
+  "state": "done",
+  "category": "general",
+  "type": "task",
+  "priority": "high",
+  "created": "2026-12-20",
+  "started": "2026-12-20",
+  "assignees": [
+    "agent:codex"
+  ],
+  "closed": "2026-12-20",
+  "result": "Restore stock RK3126 reboot mode requests through the PMU in the Android SD kernel",
+  "evidence": [
+    "Built the SD kernel on Jarvis. Replayed five matched stock restart words through factory U-Boot and seven inputs through the linked ARM syscon driver. 150 tests passed, one H5 replay skipped. The private Android slot reached second stage and mounted data in QEMU before the known keystore2 failure without virtual OP-TEE. Physical PMU retention unverified."
+  ]
+}

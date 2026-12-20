@@ -551,6 +551,16 @@ at 0x65bf0000. It reached the same services and keystore2 failure,
 with an additional timeout opening /dev/hw_random. The cause of the
 intermittent clock failure is unknown.
 
+With the SD GPIO and PMU restart changes, the ARM Image grew by
+128 bytes. The SD slot used 11,042,816 bytes including the guarded
+1,589,248-byte ramdisk in the private packing check. In a separate
+QEMU run with Android PARM, the physical kernel build and the tablet
+system with the SettingsLib LE Audio patch, the ARM handoff matched
+the 23,161,104-byte Image and 32,896-byte DTB. Android mounted metadata,
+system and data, then started servicemanager and logd. Without the
+virtual RNG and secure monitor, prng_seeder timed out and keystore2
+aborted repeatedly. This run did not reach SystemUI.
+
 These tests do not establish BootROM behavior or image acceptance.
 Keep this diagnostic disk off physical media.
 
