@@ -1,0 +1,153 @@
+"""Replay ARM secondary startup against simulated CRU and SRAM, never a device."""
+import os
+from pathlib import Path
+import struct
+import subprocess
+import tempfile
+import unittest
+
+from check_radio import cells
+from stock_kernel import decompress, kernel_symbols, matched_kernel
+
+FILES = ("STOCK_DTB", "STOCK_BOOT", "STOCK_RECOVERY", "SMP_BUILD", "SMP_SOURCE")
+CRU, SRAM = 0xfed00000, 0xfeda8000
+GATES = range(CRU + 0xd0, CRU + 0xfc, 4)
+RESET = CRU + 0x110
+PAGE_OFFSET = 0xc0000000
+RAM = 0x60000000
+
+
+def word(value):
+    return struct.pack("<I", value)
+
+
+def reset_ids(tree):
+    controller = "/clock-controller@20000000"
+    handle, = cells(tree, controller, "phandle")
+    ids = []
+    for core in range(1, 4):
+        parent, index = cells(tree, f"/cpus/cpu@f0{core}", "resets")
+        if parent != handle or index >= 16:
+            raise ValueError("expected first CRU reset register")
+        ids.append(index)
+    return ids
+
+
+@unittest.skipUnless(all(os.getenv(k) for k in FILES), "needs private pair and ARM Linux build")
+class SecondaryBootTest(unittest.TestCase):
+    def test_handoff(self):
+        dtb, boot, recovery, build, source = (Path(os.environ[k]) for k in FILES)
+        raw = decompress(matched_kernel(dtb, boot, recovery))
+        stock = dict(kernel_symbols(raw))
+        linux = (build / "arch/arm/boot/Image").read_bytes()
+        symbols = {name: int(addr, 16) for addr, _, name in
+                   map(bytes.split, (build / "System.map").read_bytes().splitlines())}
+        tree = build / "rk3126-midb147pce51-sd.dtb"
+        self.assertEqual(cells(tree, "/sram@10080000", "reg")[0], 0x10080000)
+        default = reset_ids(tree)
+        self.assertEqual(default, [5, 6, 7])
+        # Compile the candidate separately. Never edit the packaged DTB.
+        with tempfile.TemporaryDirectory() as tmp:
+            lab = Path(tmp) / "lab.dtb"
+            src = subprocess.check_output([
+                "clang", "-E", "-nostdinc", "-I", source / "include",
+                "-I", source / "arch/arm/boot/dts/rockchip", "-undef", "-D__DTS__",
+                "-x", "assembler-with-cpp", "-"], cwd=Path(__file__).parent / "kernel",
+                input=b'#include "rk3126-midb147pce51-sd.dts"\n#include "mid4x10-cpu-reset-lab.dtsi"\n')
+            subprocess.run(["dtc", "-I", "dts", "-O", "dtb", "-o", lab], input=src, check=True)
+            candidate = reset_ids(lab)
+        self.assertEqual(candidate, [1, 2, 3])
+        self.replay(raw, stock, None)
+        for ids in (default, candidate):
+            self.replay(linux, symbols, ids)
+
+    def replay(self, image, symbols, ids):
+        from unicorn import Uc, UC_ARCH_ARM, UC_MODE_ARM, UC_HOOK_CODE, UC_HOOK_MEM_WRITE
+        from unicorn.arm_const import (UC_CPU_ARM_CORTEX_A7, UC_ARM_REG_R0 as R0,
+                                       UC_ARM_REG_R1 as R1, UC_ARM_REG_PC as PC,
+                                       UC_ARM_REG_SP as SP, UC_ARM_REG_LR as LR)
+
+        stock = ids is None
+        vm = Uc(UC_ARCH_ARM, UC_MODE_ARM)
+        vm.ctl_set_cpu_model(UC_CPU_ARM_CORTEX_A7)
+        vm.mem_map(PAGE_OFFSET, 32 << 20)
+        vm.mem_write(min(symbols.values()) if stock else symbols[b"_text"], image)
+        for address in (CRU, SRAM, 0x10000):
+            vm.mem_map(address, 4096)
+        start = symbols[b"rockchip_boot_secondary"]
+        domain = symbols[b"rk312x_sys_set_power_domain" if stock else b"pmu_set_power_domain"]
+        # Apply only the __pa_symbol fixups within the selected routine. Linux
+        # uses relative entries here, the older kernel absolute addresses.
+        patched = []
+        for pos in range(symbols[b"__pv_table_begin"], symbols[b"__pv_table_end"], 4):
+            addr, = struct.unpack("<i", vm.mem_read(pos, 4))
+            addr = (addr if stock else addr + pos) & 0xffffffff
+            if (domain if stock else start) <= addr < (domain + 0x100 if stock else domain):
+                op, = struct.unpack("<I", vm.mem_read(addr, 4))
+                self.assertEqual(op & 255, 0x81)
+                patched.append((op >> 8) & 15)
+                vm.mem_write(addr, bytes([0xa0 if patched[-1] == 4 else 0]))
+        self.assertEqual(patched, [4] if stock else [4, 8])
+
+        events = []
+
+        def write(cpu, access, addr, size, value, arg):
+            self.assertEqual(size, 4)
+            events.append((addr, value))
+
+        for address in (CRU, SRAM):
+            vm.hook_add(UC_HOOK_MEM_WRITE, write, begin=address, end=address + 4095)
+
+        def stub(cpu, pc, size, kind):
+            if kind == "delay":
+                events.append(("delay", cpu.reg_read(R0)))
+            elif kind in ("assert", "release"):
+                # Model the RK3128 CRU hiword-mask driver at the reset API.
+                handle = cpu.reg_read(R0)
+                self.assertIn(handle, (1, 2, 3))
+                events.append((RESET, (0x10001 if kind == "assert" else 0x10000)
+                               << ids[handle - 1]))
+            cpu.reg_write(R0, 0)
+            cpu.reg_write(PC, cpu.reg_read(LR))
+
+        hooks = {0x10004: "delay"}
+        vm.mem_write(symbols[b"arm_delay_ops"] + 4, word(0x10004))
+        vm.mem_write(symbols[b"ncores"], word(4))
+        if stock:
+            vm.mem_write(symbols[b"rockchip_pmu_ops"], word(domain))
+        else:
+            vm.emu_start(symbols[b"rk3036_smp_prepare_cpus"],
+                         symbols[b"rockchip_smp_prepare_cpus"], count=12)
+            self.assertEqual(vm.reg_read(PC), symbols[b"rockchip_smp_prepare_cpus"])
+            vm.mem_write(symbols[b"sram_base_addr"], word(SRAM))
+            for i in range(1, 4):
+                vm.mem_write(symbols[b"cpu_rstc"] + 4 * i, word(i))
+            hooks.update({symbols[b"arm_heavy_mb"]: "barrier",
+                          symbols[b"reset_control_assert"]: "assert",
+                          symbols[b"reset_control_deassert"]: "release"})
+        for pc, kind in hooks.items():
+            vm.hook_add(UC_HOOK_CODE, stub, kind, begin=pc, end=pc)
+
+        entry = symbols[b"secondary_startup"] - PAGE_OFFSET + RAM
+        for core in range(1, 4):
+            bit = core if stock else ids[core - 1]
+            for on in (False, True):
+                with self.subTest(stock=stock, core=core, bit=bit, on=on):
+                    events.clear()
+                    for i, gate in enumerate(GATES):
+                        vm.mem_write(gate, word(0x1234 + i))
+                    vm.reg_write(SP, 0x11000)
+                    vm.reg_write(LR, 0x10000)
+                    vm.reg_write(R0, core + 3 if stock and not on else core)
+                    vm.reg_write(R1, 0)
+                    vm.emu_start(start if on else domain, 0x10000, count=1000)
+                    self.assertEqual(vm.reg_read(PC), 0x10000)
+                    self.assertEqual(vm.reg_read(R0), 0)
+                    expected = [(RESET, (0x10000 if on else 0x10001) << bit)]
+                    if on:
+                        expected += [("delay", 0x10624c if stock else 0xccccb60),
+                                     (SRAM + 8, entry), (SRAM + 4, 0xdeadbeaf)]
+                    if stock:
+                        expected = ([(g, 0xffff0000) for g in GATES] + expected +
+                                    [(g, 0xffff1234 + i) for i, g in enumerate(GATES)])
+                    self.assertEqual(events, expected)

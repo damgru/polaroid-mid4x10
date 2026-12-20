@@ -1,0 +1,5 @@
+// SPDX-License-Identifier: GPL-2.0+
+// For comparison with the RK3126 factory reset sequence in simulated RAM only.
+&cpu1 { resets = <&cru SRST_CORE1_PO>; };
+&cpu2 { resets = <&cru SRST_CORE2_PO>; };
+&cpu3 { resets = <&cru SRST_CORE3_PO>; };

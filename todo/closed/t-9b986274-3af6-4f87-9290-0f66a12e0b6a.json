@@ -1,0 +1,19 @@
+{
+  "tadu": 2,
+  "id": "t-9b986274-3af6-4f87-9290-0f66a12e0b6a",
+  "title": "Compare RK3126 secondary CPU SRAM boot handoff in stock and mainline ARM code",
+  "state": "done",
+  "category": "general",
+  "type": "task",
+  "priority": "high",
+  "created": "2026-12-20",
+  "started": "2026-12-20",
+  "assignees": [
+    "agent:codex"
+  ],
+  "closed": "2026-12-20",
+  "result": "Compare RK3126 secondary CPU SRAM boot handoff in stock and mainline ARM code",
+  "evidence": [
+    "Ran 18 CPU power and boot cases in Unicorn with factory code, Linux SD Image and separate PO reset comparison tree. Confirmed SRAM ordering, different CRU bits and stock gate handling. 208 regression tests passed, one private H5 log unavailable. No hardware reset."
+  ]
+}

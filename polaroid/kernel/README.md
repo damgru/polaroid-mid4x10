@@ -1766,6 +1766,36 @@ online CPUs, 1048576 KiB total, 204800 KiB HighMem and 24576 KiB CMA.
 The test requires the reservation in the kernel log. Physical secondary
 CPU startup, loader fixups, DDR stability and logo DMA remain untested.
 
+### Comparing the RK3126 secondary CPU reset lines
+
+With Unicorn 2, clang, dtc and fdtget available, use the matching private
+images and a Linux 7.3.9 hardware SD build with SMP enabled. Keep the
+uncompressed Image and System.map from that same build.
+
+```sh
+export STOCK_DTB STOCK_BOOT STOCK_RECOVERY SMP_BUILD SMP_SOURCE
+# SMP_BUILD is the hardware output directory, SMP_SOURCE the Linux source.
+PYTHONPATH=polaroid python3 -B -m unittest -v test_smp
+```
+
+The test executes the factory and new ARM code in Unicorn, with a chosen
+RK312x factory PMU callback and a simulated Cortex-A7. It applies the
+physical address fixups for RAM at 0x60000000 in memory only. For each of
+CPUs 1–3 it checks reset assertion and startup in three configurations.
+Both kernels write their own secondary entry to SRAM +8 before writing
+0xdeadbeaf to +4. The factory path saves, ungates and restores eleven
+clock registers and uses reset bits 1–3 at CRU +0x110. The inherited
+RK3128 tree selects bits 5–7. The test compiles mid4x10-cpu-reset-lab.dtsi
+separately to select SRST_CORE1_PO through SRST_CORE3_PO. No shipped
+target includes this fragment.
+
+Linux reset framework calls are intercepted and translated using DT IDs
+and the CRU hiword mask. Delay and heavy barrier callbacks are stubbed.
+This checks ordering and arguments only. Matching the bits leaves clock
+handling, timing and the BootROM response unverified. Keep the initial
+hardware probe single-core until a recoverable boot is available. The
+factory OS reported CPUs 0–3 present and 0,2–3 online during sampling.
+
 ### Measuring virtual display output during Android startup
 
 Use a **separate disposable** Linux 7.3.9 export VM_SRC prepared like
