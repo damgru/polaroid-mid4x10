@@ -2055,6 +2055,45 @@ in the provider's own mount namespace and verify file-level accounting
 before attributing the failure to ownership. No capability or SELinux
 changes were made.
 
+#### Media project IDs on the disposable SD desktop
+
+In a fresh user 0 Download subdirectory, the Android shell created
+test.txt, test.mp3, test.mp4 and test.jpg, each containing the 12 bytes
+produced by echoing mid4x10- followed by the extension and a newline.
+The shell read all four strings back. These are extension probes only.
+The numeric long listing with inode numbers (`ls -lin`) showed all four
+owned by the MediaProvider UID with group 1023. SELinux denied lsattr
+in the shell domain. We kept policy intact and checked a private copy
+of the guest overlay made after sync, before deleting the four temporary
+files and their directory in the guest.
+
+Use a saved listing of just those four entries and a private copy of
+the uncompressed VM overlay (up to 512 MiB) or an aligned metadata
+excerpt. Supply the checksum seed from dumpe2fs -h on a copy of the
+matching ext4 data partition. The test needs Python and libext2fs.so.2.
+
+~~~sh
+python3 -B polaroid/check_media_projects.py "$CAPTURE" "$LISTING" "$SEED"
+~~~
+
+The checker matches the 256-byte record, inode number, generation,
+owner, mode, size and ext4 CRC32C. Valid copies including journal
+records agreed on 1000 for txt, 1001 for mp3, 1002 for mp4 and 1003
+for jpg, as in Android 17 StorageManager for user 0. Missing records
+or conflicting project IDs fail the check. This scan does not resolve
+the live filesystem tree. A separate attempt to replay a running
+guest snapshot reported inconsistent quota metadata. The copy is not
+a restore image. This evidence does not establish charged byte counts,
+persistence across restart or resolution of the directory EPERM.
+
+#### SD desktop boot observations
+
+The single-queue baseline with verify artifacts sent BOOT_COMPLETED
+but did not log the final user 0 callback within 2700 host seconds.
+The saved trace passed the SD slot, USB, power, animation and H5 client
+checks. The desktop, audio continuity and Bluetooth framework checks
+could not pass without the callback and subsequent observations.
+
 Two compact-heap runs on one vCPU read back all three ART targets and
 passed battery, USB and animation checks. The original SystemUI produced
 two bluetooth_lea_prop denials before system_server failed. With the

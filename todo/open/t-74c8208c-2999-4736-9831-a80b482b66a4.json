@@ -16,6 +16,7 @@
     "Stopped an unwakeable suspended VM. New disposable guest read back stay-on value 7 before battery and USB checks at ActivityManager readiness. Desktop still under test.",
     "Full SD guest initiated BOOT_COMPLETED but Launcher3 hit a ten-second ApkAssets.finalize timeout. Compare AOSP compact heap on single CPU and record effective properties and lowmemorykiller events. Do not mask failures or increase watchdog deadlines.",
     "Confirmed Launcher3 exited and bound with a different PID. Stopped the failed guest. Added opt-in SD heap comparison with guest readback and lowmemorykiller tracing. 146 tests passed, one full H5 replay skipped.",
-    "Both compact SD runs hit ApkAssets.finalize at 10 seconds. Compare a single normal process queue for broadcasts, preserving urgent handling and the stock finalizer deadline."
+    "Both compact SD runs hit ApkAssets.finalize at 10 seconds. Compare a single normal process queue for broadcasts, preserving urgent handling and the stock finalizer deadline.",
+    "Single-queue verify guest timed out at 2700 host seconds after BOOT_COMPLETED dispatch. No user 0 callback. Saved console passed SD slot, animation, battery, USB and H5 client checks."
   ]
 }

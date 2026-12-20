@@ -12,6 +12,7 @@
     "agent:codex"
   ],
   "notes": [
-    "Guest JNI FS_IOC_FSSETXATTR returned EPERM on user storage root. Provider UID 10075 has no effective capabilities. Shell saw UID 1023 on directory. Verify provider namespace and file project IDs before any change."
+    "Guest JNI FS_IOC_FSSETXATTR returned EPERM on user storage root. Provider UID 10075 has no effective capabilities. Shell saw UID 1023 on directory. Verify provider namespace and file project IDs before any change.",
+    "Guest shell created and read four extension probes and removed all of them. CRC32C-checked inode copies agree on user 0 projects 1000 through 1003. Root EPERM unresolved. Running overlay replay inconsistent, verify quota charges with an orderly offline data image."
   ]
 }
