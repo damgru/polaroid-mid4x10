@@ -1,0 +1,19 @@
+{
+  "tadu": 2,
+  "id": "t-14fab3cf-ffa5-4ace-9eb8-e2bb50bfe9ca",
+  "title": "Exercise the SELinux memfd_class capability for Codec2 and sensor queues on an isolated ARM VM",
+  "state": "done",
+  "category": "general",
+  "type": "task",
+  "priority": "high",
+  "created": "2026-12-20",
+  "started": "2026-12-20",
+  "assignees": [
+    "agent:codex"
+  ],
+  "closed": "2026-12-20",
+  "result": "Exercise the SELinux memfd_class capability for Codec2 and sensor queues on an isolated ARM VM",
+  "evidence": [
+    "Isolated enforcing AOSP guest passed sensor lookup and retained-window checks. With memfd_class=1 the pooled AVC decoder passed input, requested the first YV12 graphic block and stopped at minigbm. Keep the capability experimental."
+  ]
+}

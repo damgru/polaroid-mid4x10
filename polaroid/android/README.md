@@ -1484,6 +1484,17 @@ python3 -B polaroid/check_codec_probe.py --basic-input "$OLDER_LOG" "$NEWER_LOG"
 python3 -B polaroid/check_codec_list.py "$CONSOLE" "$OLDER_LOG" "$NEWER_LOG"
 ```
 
+With memfd_class enabled and the original pool settings, the app
+obtained input pool 17 from allocator 16. The decoder reached its
+first graphic block request without the earlier MessageQueue denials.
+The VKMS minigbm allocator rejected YV12 (internal format 9997) with
+CPU read/write usage 0x33 at 384×240. C2SoftAvcDec reported status
+14 for fetchGraphicBlock. MediaCodec released the component and the
+probe failed in the output phase. No frame passed. This differs from
+error 14 on the input side. The separate retry with the 15 s deadline
+stopped at the lock screen before launching the app and therefore
+does not measure pool selection.
+
 ## Stereo PCM
 
 The [audio build](../kernel/README.md#internal-rk3126-audio) runs the
