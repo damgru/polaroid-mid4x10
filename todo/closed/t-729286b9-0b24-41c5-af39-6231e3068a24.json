@@ -1,0 +1,19 @@
+{
+  "tadu": 2,
+  "id": "t-729286b9-0b24-41c5-af39-6231e3068a24",
+  "title": "Verify Android HTTP over simulated Wi-Fi to an independent ARM guest after DHCP and ping",
+  "state": "done",
+  "category": "general",
+  "type": "task",
+  "priority": "high",
+  "created": "2026-12-20",
+  "started": "2026-12-20",
+  "assignees": [
+    "agent:codex"
+  ],
+  "closed": "2026-12-20",
+  "result": "Verify Android HTTP over simulated Wi-Fi to an independent ARM guest after DHCP and ping",
+  "evidence": [
+    "Full enforcing ARM17 VM using trace modules passed the unchanged post-boot DHCP, echo, HTTP peer and lease checks. Both guests verified the exchange. Five-minute Android poll check passed after 312.233 seconds."
+  ]
+}

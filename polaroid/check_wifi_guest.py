@@ -5,6 +5,7 @@ assignment. Use --reconfirm only for a cached INIT-REBOOT lease.
 Nothing here proves Internet access, physical Wi-Fi or later uptime.
 """
 import argparse
+from datetime import datetime, timedelta
 from decimal import Decimal
 from pathlib import Path
 import re
@@ -181,6 +182,41 @@ def http_peer(log, folder, proof):
             and marker(proof.parent, proof.name, b"peer-listening\npeer-replied"))
 
 
+def link_window(log):
+    """Five minutes of Android station polls after HTTP in the single-AP lab."""
+    servers = re.findall(STAMP + rb"(?:root|0) +\d+ +\d+ I Zygote +: System server process "
+                         rb"([1-9]\d*) has been created\b", log, re.M)
+    replies = list(re.finditer(STAMP + rb"(?:shell|2000) +\d+ +\d+ I MidVmHTTP *: wlan0-verified\r?$",
+                               log, re.M))
+    if len(servers) != 1 or len(replies) != 1:
+        return False
+    tail = log[replies[0].end():]
+    if re.search(STAMP + rb"(?:wifi|1010) +\d+ +\d+ \w wpa_supplicant *: wlan0: CTRL-EVENT-"
+                 rb"(?:CONNECTED|DISCONNECTED)\b", tail, re.M):
+        return False
+
+    def stamp(row):
+        # Logcat has no year. Reject ambiguous New Year transitions.
+        prefix = row[0].split(b" ", 2)
+        return datetime.strptime("2000-" + b" ".join(prefix[:2]).decode("ascii"), "%Y-%m-%d %H:%M:%S.%f")
+
+    poll = STAMP + rb"1000 +" + servers[0] + rb" +\d+ D WifiScoreCard *: BSSID update SIGNAL_POLL ([^\r\n]*)"
+    identity = None
+    try:
+        start = previous = stamp(replies[0])
+        for row in re.finditer(poll, tail, re.M):
+            state = re.match(rb'ID: (-?\d+) SSID: "midlab", BSSID: 02:00:00:00:01:00, MAC: <none>, '
+                             rb'IP: /192\.0\.2\.2, Security type: 0, Supplicant state: COMPLETED,', row[1])
+            current = stamp(row)
+            if (not state or identity not in (None, state[1])
+                    or not previous < current <= previous + timedelta(seconds=15)):
+                return False
+            identity, previous = state[1], current
+    except ValueError:
+        return False
+    return previous - start >= timedelta(minutes=5)
+
+
 def ipclient_status(folder, checks):
     """Report a narrow event ordering separately from the DHCP verdict."""
     if all(ok for key, ok in checks.items() if key not in ("shell_echo", "echo_after_dhcp", "peer_http")):
@@ -284,7 +320,11 @@ if __name__ == "__main__":
                         help="Require a quiet post-broadcast enable, fresh DHCP and ping")
     parser.add_argument("--http-peer", type=Path, metavar="PEER_PROOF",
                         help="Also require a ping and verified HTTP response from a second ARM guest")
+    parser.add_argument("--link-window", action="store_true",
+                        help="Require five minutes of completed station polls after --http-peer")
     args = parser.parse_args()
+    if args.link_window and not args.http_peer:
+        parser.error("--link-window requires --http-peer")
     if args.after_boot and args.reconfirm:
         parser.error("--after-boot requires a fresh lease")
     try:
@@ -301,6 +341,8 @@ if __name__ == "__main__":
         parser.error("Cannot read private input")
     if args.ipclient:
         print("IpClient:", ipclient_status(args.join_dir, checks))
+    if args.link_window:
+        checks["link_window"] = link_window(log)
     print("Confirmed:", ", ".join(key for key in checks if checks[key]) or "-")
     print("Missing or failed:", ", ".join(key for key in checks if not checks[key]) or "-")
     raise SystemExit(0 if all(checks.values()) else 2)

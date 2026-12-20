@@ -223,3 +223,21 @@ disconnect, reason 4, 636 ms after the verified response. The full
 retained-lease check correctly failed. The radio backend reported no
 queue overflow. Neither the disconnect cause nor Internet connectivity
 is established by this exchange.
+
+For a longer observation append `--link-window` to the `--http-peer`
+command above. Keep collecting logs after the HTTP test ends. The extra
+check requires at least five minutes of Android WifiScoreCard signal
+polls after the verified response, with the original system server,
+stable scorecard ID, lab BSSID, assigned IPv4 address and COMPLETED state.
+Gaps above 15 seconds, repeated or backward poll timestamps and subsequent
+supplicant disconnects or reconnections invalidate the observation. Use
+ordered logs from one boot with a stable guest clock, within one year.
+These samples do not prove continuous data transfer.
+
+A repeat with extra mac80211 and hwsim tracing and the original 500 ms
+probe budget passed DHCP, ping, independent peer HTTP and lease retention.
+The last poll in one snapshot was 299.853 seconds after HTTP. It correctly
+failed the additional window check. The next snapshot passed at 312.233
+seconds. Several post-scan checks received acknowledgments. Tracing itself
+can change scheduling. This result cannot explain the earlier disconnect
+or establish a fix for the uninstrumented system.

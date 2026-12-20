@@ -1,11 +1,12 @@
 """Synthetic ARM Android 17 threadtime/usec/uid evidence for the isolated guest."""
+from datetime import datetime, timedelta
 from pathlib import Path
 import subprocess
 import sys
 import tempfile
 import unittest
 
-from check_wifi_guest import after_boot, assess, ipclient_status
+from check_wifi_guest import after_boot, assess, ipclient_status, link_window
 from test_wifi import CONSOLE, LOG, STAMP
 
 
@@ -129,6 +130,23 @@ class GuestTests(unittest.TestCase):
             self.assertFalse(valid(GOOD + suffix))
         self.assertFalse(valid(GOOD.replace(STATE, pair + STATE)))
         self.assertFalse(valid(GOOD + pair + LINK + RESULT))
+
+    def test_link_window(self):
+        reply = GOOD + STAMP + b"shell 3016 3016 I MidVmHTTP: wlan0-verified\n"
+        start = datetime.strptime("2000-" + STAMP.decode().strip(), "%Y-%m-%d %H:%M:%S.%f")
+        def poll(seconds):
+            when = (start + timedelta(seconds=seconds)).strftime("%m-%d %H:%M:%S.%f  ").encode()
+            return (when + b'1000 680 981 D WifiScoreCard: BSSID update SIGNAL_POLL ID: 123 SSID: "midlab", '
+                    b'BSSID: 02:00:00:00:01:00, MAC: <none>, IP: /192.0.2.2, Security type: 0, '
+                    b'Supplicant state: COMPLETED, Wi-Fi standard: 11n\n')
+        rows = b"".join(poll(s) for s in range(15, 301, 15))
+        self.assertTrue(link_window(reply + rows))
+        for bad in (b"", rows[:-len(poll(300))], rows.replace(poll(30), b""),
+                    rows + WPA + b"DISCONNECTED\n", rows + WPA + b"CONNECTED\n",
+                    rows + poll(299), rows + poll(301).replace(b"COMPLETED", b"DISCONNECTED")):
+            self.assertFalse(link_window(reply + bad))
+        for field in (b"680", b"ID: 123", b"midlab", b"02:00:00:00:01:00", b"192.0.2.2", b"COMPLETED"):
+            self.assertFalse(link_window(reply + rows.replace(poll(30), poll(30).replace(field, b"999"))))
 
     def test_http_peer(self):
         console, log, proof = [self.root / n for n in ("console", "log", "peer.proof")]
