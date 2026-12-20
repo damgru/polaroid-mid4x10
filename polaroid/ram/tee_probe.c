@@ -58,7 +58,22 @@ void _start(void)
     if (write(1, wire, sizeof(wire) - 1) != sizeof(wire) - 1)
         _exit(8);
 #endif
-#ifdef HAL_TEST
+#ifdef IPC_TEST
+    extern int hal_ipc(int);
+    static const char ipc[] = "ARM32 kmr-hal remote Binder calls passed\n";
+    int result = hal_ipc(fd);
+    if (result == -1) {
+        static const char mismatch[] = "ARM32 kmr-hal remote validation failed\n";
+        write(1, mismatch, sizeof(mismatch) - 1);
+        _exit(11);
+    }
+    if (result != 1) {
+        static const char error[] = "ARM32 kmr-hal Binder test failed\n";
+        write(1, error, sizeof(error) - 1);
+        _exit(11);
+    }
+    _exit(write(1, ipc, sizeof(ipc) - 1) == sizeof(ipc) - 1 ? 0 : 11);
+#elif defined(HAL_TEST)
     extern int hal_check(int);
     static const char hal[] = "ARM32 kmr-hal verified across OP-TEE reconnects\n";
     if (hal_check(fd) != 1) {

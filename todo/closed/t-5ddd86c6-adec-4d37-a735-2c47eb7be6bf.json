@@ -1,0 +1,19 @@
+{
+  "tadu": 2,
+  "id": "t-5ddd86c6-adec-4d37-a735-2c47eb7be6bf",
+  "title": "Run KeyMint and SharedSecret HALs over Binder IPC into ARM32 OP-TEE",
+  "state": "done",
+  "category": "general",
+  "type": "task",
+  "priority": "high",
+  "created": "2026-12-20",
+  "started": "2026-12-20",
+  "assignees": [
+    "agent:codex"
+  ],
+  "closed": "2026-12-20",
+  "result": "Run KeyMint and SharedSecret HALs over Binder IPC into ARM32 OP-TEE",
+  "evidence": [
+    "Eight ARM32 OP-TEE tests passed including remote KeyMint and SharedSecret Binder calls on retained firmware and rejection of the session-scoped control. README structure and Denver section verified."
+  ]
+}

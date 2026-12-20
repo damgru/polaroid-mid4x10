@@ -3810,10 +3810,12 @@ Use a new private destination outside the checkout and AOSP tree.
 python3 -B polaroid/ram/build_tee_hal.py "$AOSP" "$VM_OUT" "$CLIENT_OUT"
 export TEE_HAL_CLIENT="$CLIENT_OUT/libhal_check.so"
 python3 -B polaroid/ram/qemu_tee.py "$AOSP" "$PRODUCT" "$TEE_VIRT_KERNEL" "$TEE_BOOT_BIOS" --hal "$TEE_HAL_CLIENT"
+export TEE_IPC_CLIENT="$TEE_HAL_CLIENT"
+python3 -B polaroid/ram/qemu_tee.py "$AOSP" "$PRODUCT" "$TEE_VIRT_KERNEL" "$TEE_BOOT_BIOS" --ipc "$TEE_IPC_CLIENT"
 python3 -B -m unittest discover -s polaroid -p test_tee_version.py -v
 ```
 
-The client calls the AIDL trait methods on kmr_hal devices in-process.
+With `--hal` the client calls the AIDL trait methods on kmr_hal devices in-process.
 The Rust SerializedChannel uses a fresh OP-TEE session and shared
 page on each request. It accepts only the two diagnostic read methods.
 The guest checks the SOFTWARE metadata and requires empty seeds and
@@ -3826,6 +3828,17 @@ ARM libraries. It covers serialization, the normal-world transport,
 the TA dispatcher and HAL response decoding. There is no registered
 Binder service, Gatekeeper participant or keystore2 process in this
 diskless test.
+
+With `--ipc` the child serves the generated KeyMint and SharedSecret
+AIDL stubs. The parent closes its TEE descriptor before obtaining both
+remote proxies over the kernel Binder driver. This isolated guest uses
+a private context object with chained Binder extensions to transfer both
+references with their stability metadata. It must not replace the Android
+service manager on a product. The remote client repeats the same three
+reads. Set TEE_PARAMS_BIOS for the negative control. The test requires
+a validation failure on that firmware, so a broken IPC channel or linker
+cannot satisfy the control. Neither mode computes a shared secret or
+performs key operations.
 
 The physical product has no confirmed secure-world KeyMint implementation.
 In a disposable copy with the board fstab and manifest, init mounted the

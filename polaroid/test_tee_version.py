@@ -102,17 +102,27 @@ class TeeSessionTest(unittest.TestCase):
     @unittest.skipUnless(all(os.getenv(k) for k in ("TEE_BOOT_BIOS", "TEE_PARAMS_BIOS", "TEE_HAL_CLIENT")),
                          "requires the AOSP Rust HAL client and two lifetime profiles")
     def test_android_hal_client(self):
+        self.check_hal("--hal", "TEE_HAL_CLIENT", b"Android HAL getHardwareInfo and two getSharedSecretParameters",
+                       b"Android HAL reconnect test failed")
+
+    @unittest.skipUnless(all(os.getenv(k) for k in ("TEE_BOOT_BIOS", "TEE_PARAMS_BIOS", "TEE_IPC_CLIENT")),
+                         "requires the Binder HAL client and two lifetime profiles")
+    def test_android_hal_ipc(self):
+        self.check_hal("--ipc", "TEE_IPC_CLIENT", b"Remote Binder KeyMint and SharedSecret calls passed",
+                       b"Android HAL remote validation failed")
+
+    def check_hal(self, mode, client, success, failure):
         import sys
         script = Path(__file__).with_name("ram") / "qemu_tee.py"
         for firmware in ("TEE_BOOT_BIOS", "TEE_PARAMS_BIOS"):
             with self.subTest(firmware=firmware):
                 result = subprocess.run([sys.executable, "-B", script, os.environ["TEE_AOSP"],
                                          os.environ["TEE_PRODUCT"], os.environ["TEE_VIRT_KERNEL"],
-                                         os.environ[firmware], "--hal", os.environ["TEE_HAL_CLIENT"]],
+                                         os.environ[firmware], mode, os.environ[client]],
                                         capture_output=True, timeout=70)
                 if firmware == "TEE_BOOT_BIOS":
                     self.assertEqual(result.returncode, 0, result.stderr[-400:])
-                    self.assertIn(b"Android HAL getHardwareInfo and two getSharedSecretParameters", result.stdout)
+                    self.assertIn(success, result.stdout)
                 else:
                     self.assertNotEqual(result.returncode, 0)
-                    self.assertIn(b"Android HAL reconnect test failed", result.stderr)
+                    self.assertIn(failure, result.stderr)

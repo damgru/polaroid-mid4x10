@@ -53,15 +53,27 @@ def build(aosp, out, dest):
                     "-Cpanic=abort", "-Copt-level=1", "-Ccodegen-units=1", ROOT / "hal_client.rs",
                     "--extern", f"kmr_hal={hal}", "--extern", f"std={std}",
                     *[f"-L{s}" for s in dirs], "-o", archive], check=True, cwd=dest)
+    bridge = dest / "hal_ipc.o"
+    headers = ("frameworks/native/libs/binder/include", "frameworks/native/libs/binder/ndk/include_ndk",
+               "frameworks/native/libs/binder/ndk/include_platform", "system/core/libutils/include",
+               "system/core/libcutils/include", "system/logging/liblog/include", "system/libbase/include",
+               clang.parents[1] / "android_libc++/platform/arm/include/c++/v1", clang.parents[1] / "include/c++/v1")
+    subprocess.run([clang, "--target=armv7a-linux-androideabi37", "-mcpu=cortex-a7", "-mthumb",
+                    "-std=c++20", "-nostdlibinc", "-nostdinc++", "-fno-exceptions", "-fno-rtti",
+                    "-Oz", "-fPIC", *[f"-isystem{aosp / s}" for s in headers],
+                    *[f"-isystem{libc / s}" for s in includes],
+                    "-c", ROOT / "hal_ipc.cpp", "-o", bridge], check=True, cwd=dest)
     exports = dest / "exports.map"
-    exports.write_text("{ global: hal_check; local: *; };\n")
+    exports.write_text("{ global: hal_check; hal_ipc; local: *; };\n")
     subprocess.run([clang, "--target=armv7a-linux-androideabi37", "-mcpu=cortex-a7", "-mthumb",
                     "-Oz", "-fPIC", "-shared", "-nostdlib", "-nostdlibinc", "-fuse-ld=lld",
                     *[f"-isystem{libc / s}" for s in includes],
                     "-Wl,--threads=1,--gc-sections,-z,defs,-z,relro,-z,now,-soname,libhal_check.so,-u,hal_check,-s",
-                    f"-Wl,--version-script={exports}", ROOT / "hal_exchange.c", archive, "-Wl,--as-needed",
+                    f"-Wl,--version-script={exports}", ROOT / "hal_exchange.c", bridge, archive,
+                    clang.parents[1] / "lib/clang/22/lib/linux/libclang_rt.builtins-arm-android.a",
+                    "-Wl,--as-needed",
                     f"-L{product}/system/lib", f"-L{product}/apex/com.android.runtime/lib/bionic",
-                    "-lbinder_ndk", "-llog", "-lc", "-ldl", "-lm", "-o", so], check=True, cwd=dest)
+                    "-lbinder_ndk", "-lbinder", "-lutils", "-lc++", "-llog", "-lc", "-ldl", "-lm", "-o", so], check=True, cwd=dest)
     print(so)
 
 

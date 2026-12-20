@@ -27,7 +27,7 @@ def hal_libraries(product, client):
         yield "system/lib/" + path.name, 0o100755, path.read_bytes()
 
 
-def initrd(aosp, product, tmp, wire=False, info=False, params=False, boot_state=False, hal=None):
+def initrd(aosp, product, tmp, wire=False, info=False, params=False, boot_state=False, hal=None, ipc=False):
     bootstrap_files(product, tmp)
     libc = aosp / "bionic/libc"
     clang = aosp / "prebuilts/clang/host/linux-x86/clang-r584948/bin/clang"
@@ -40,7 +40,7 @@ def initrd(aosp, product, tmp, wire=False, info=False, params=False, boot_state=
                     *(["-DINFO_TEST"] if info else []),
                     *(["-DPARAMS_TEST"] if params or boot_state else []),
                     *(["-DBOOT_STATE_TEST"] if boot_state else []),
-                    *(["-DHAL_TEST", hal] if hal else []),
+                    *(["-DIPC_TEST" if ipc else "-DHAL_TEST", hal] if hal else []),
                     tmp / "libc.so", "-o", tmp / "probe"], check=True)
     extra = [(d, 0o40755, b"") for d in ("system", "system/bin", "system/lib", "linkerconfig")]
     extra.append(("linkerconfig/ld.config.txt", 0o100644,
@@ -60,6 +60,10 @@ def verify(secure, normal):
             b"Android child failed" in normal and b"reboot: Restarting system" in normal and
             b"Kernel panic" not in normal and b"device.pta session verified" not in normal):
         raise ValueError("no OP-TEE driver revision and Android client failed after mounts")
+    if b"ARM32 kmr-hal remote validation failed" in normal:
+        raise ValueError("Android HAL remote validation failed")
+    if b"ARM32 kmr-hal Binder test failed" in normal:
+        raise ValueError("Android HAL Binder test failed")
     if b"ARM32 kmr-hal reconnect test failed" in normal:
         raise ValueError("Android HAL reconnect test failed")
     if b"ARM32 kmr-wire exchange failed" in normal:
@@ -76,7 +80,8 @@ def verify(secure, normal):
 def run(args, tmp):
     ram = tmp / "ram.gz"
     info = args.info or args.params or args.boot_state
-    ram.write_bytes(initrd(args.aosp, args.product, tmp, args.wire, info, args.params, args.boot_state, args.hal))
+    ram.write_bytes(initrd(args.aosp, args.product, tmp, args.wire, info, args.params, args.boot_state,
+                           args.hal or args.ipc, bool(args.ipc)))
     tree = tmp / "virt.dtb"
     secure = tmp / "secure.log"
     machine = "virt,secure=on,highmem=off"
@@ -109,6 +114,10 @@ def run(args, tmp):
                 vm.kill()
         log = console.read_bytes()
     verify(secure.read_bytes(), log)
+    if args.ipc:
+        if b"ARM32 kmr-hal remote Binder calls passed" not in log:
+            raise ValueError("missing Android HAL Binder result")
+        print("Remote Binder KeyMint and SharedSecret calls passed")
     if args.hal:
         if b"ARM32 kmr-hal verified across OP-TEE reconnects" not in log:
             raise ValueError("missing Android HAL result")
@@ -137,6 +146,7 @@ if __name__ == "__main__":
     parser.add_argument("--wire", action="store_true", help="require the optional Rust diagnostic TA")
     parser.add_argument("--info", action="store_true", help="also run Android KeyMintTa hardware info in OP-TEE")
     state = parser.add_mutually_exclusive_group()
+    state.add_argument("--ipc", type=Path, help="exercise remote AIDL calls with libhal_check.so")
     state.add_argument("--hal", type=Path, help="test libhal_check.so with the boot-scoped firmware")
     state.add_argument("--boot-state", action="store_true", help="require one retained instance across sessions")
     state.add_argument("--params", action="store_true", help="also check OP-TEE random bytes and session state")
