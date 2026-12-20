@@ -1,0 +1,19 @@
+{
+  "tadu": 2,
+  "id": "t-5b1d5457-94c3-4605-97e5-6e852fcde04c",
+  "title": "Verify stock HYM8563 RTC interrupt trigger flags from both ARM kernels",
+  "state": "done",
+  "category": "general",
+  "type": "task",
+  "priority": "high",
+  "created": "2026-12-20",
+  "started": "2026-12-20",
+  "assignees": [
+    "agent:codex"
+  ],
+  "closed": "2026-12-20",
+  "result": "Verify stock HYM8563 RTC interrupt trigger flags from both ARM kernels",
+  "evidence": [
+    "Matched ARM boot and recovery probes feed irq_gpio flags OR ONESHOT into the IRQ request. Simple GPIO translation yields falling edge. Private positive and five mutated probes tested. Physical mux, pull and wake pending."
+  ]
+}

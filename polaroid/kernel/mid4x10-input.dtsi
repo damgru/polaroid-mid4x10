@@ -88,7 +88,7 @@
 };
 
 &i2c0 {
-	// Stock irq_gpio references GPIO3_B3. Confirm polarity before use.
+	// Stock probe passes irq_gpio flags to the IRQ request. Verify the line before use.
 	rtc@51 {
 		compatible = "haoyu,hym8563";
 		reg = <0x51>;

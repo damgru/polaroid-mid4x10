@@ -1419,9 +1419,18 @@ During read-only sampling the stock IRQ 162 count advanced from 1813 to
 gpio3-11 with both mux and GPIO unclaimed. The stock kernel exposed no
 /sys/kernel/irq/162 trigger information. No alarm was programmed by the
 test and the interrupt does not prove a wake from suspend.
-The new tree models this as a falling edge provisionally. The vendor
-GPIO flags alone do not prove the trigger type. Check the physical IRQ,
-pin mux and pull configuration before enabling the node. Linux 7.3.9
+
+Run `python3 polaroid/check_stock_rtc.py "$STOCK_DTB" "$STOCK_BOOT" "$STOCK_RECOVERY"`
+with the two private images. The matched ARM probe reads `irq_gpio`
+through of_get_named_gpio_flags, converts the GPIO to an IRQ and passes
+the returned flags ORed with IRQF_ONESHOT as the fifth argument to
+devm_request_threaded_irq. It requests wake on the success path. The
+simple GPIO translator in this kernel copies the flags cell unchanged.
+With this translator the stock value 2 requests a falling edge, as in
+the SD tree. The check pins the reviewed instruction ranges and resolves
+the call targets and handler from the kernel symbol table. It cannot
+establish which translator ran or measure the interrupt line. Verify the
+physical IRQ, pin mux and pull configuration before enabling the node. Linux 7.3.9
 rtc-hym8563 writes control registers during probe and clears pending
 alarms. The node stays disabled with its parent bus.
 
