@@ -24,6 +24,12 @@ class RelocationTest(unittest.TestCase):
         with self.assertRaisesRegex(ValueError, "trust gap requires"):
             early(Path("unused"), trust_gap=True)
 
+    def test_entry_requires_direct_loader_path(self):
+        for options in ({}, {"loader_fdt": Path("unused"), "qemu_sd_guard": True},
+                        {"loader_fdt": Path("unused"), "qemu_monitor": ("work", "aosp", "hal")}):
+            with self.assertRaisesRegex(ValueError, "direct kernel jump"):
+                early(Path("unused"), loader_entry=True, **options)
+
     def test_unrecognized_code(self):
         with self.assertRaisesRegex(ValueError, "unsupported loader"):
             relocate(bytes(4096), bytes(64))
@@ -56,8 +62,10 @@ class StockTest(unittest.TestCase):
         with tempfile.TemporaryDirectory() as tmp:
             path = Path(tmp) / "guest.dtb"
             for move, mib in ((False, 512), (True, 1024)):
+                jumps = []
                 start, rd, result = relocate(self.code, tree, move=move, prepare=lambda _: tree,
-                                             memory_mib=mib)
+                                             memory_mib=mib, on_entry=jumps.append)
+                self.assertEqual(jumps, [(0, 3066, start, 0x60005b34, 0x62000000)])
                 path.write_bytes(result)
                 self.assertEqual(cells(path, "/memory@60000000", "reg"), (0x60000000, mib << 20))
                 self.assertEqual(cells(path, "/chosen", "linux,initrd-start"), (rd,))
@@ -108,7 +116,9 @@ class StockTest(unittest.TestCase):
         with redirect_stdout(io.StringIO()) as output:
             early(Path(os.environ["EARLY_QEMU_BUILD"]), full_stock=Path(os.environ["STOCK_DTB"]),
                   loader_fdt=Path(os.environ["SD_SELECTOR"]), rockchip_fixups=True,
-                  product=Path(os.environ["EARLY_QEMU_PRODUCT"]), synthetic_sd=True)
+                  product=Path(os.environ["EARLY_QEMU_PRODUCT"]), synthetic_sd=True,
+                  loader_entry=True)
+        self.assertEqual(output.getvalue().count("ARM bootrk handoff preserved r0=0 r1=3066"), 2)
         self.assertIn("Mounted synthetic /metadata rw and /system ro", output.getvalue())
         self.assertIn("Wrong boot UUID rejected", output.getvalue())
 

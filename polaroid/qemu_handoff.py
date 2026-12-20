@@ -48,8 +48,20 @@ def check_rng_transfer(trace):
             "no positive virtio RNG transfer")
 
 
+def set_entry(regs, entry, expected_r2, loader_regs):
+    if loader_regs is None:
+        struct.pack_into("<I", regs, 8, expected_r2)
+        return
+    require(loader_regs == (0, 3066, expected_r2, 0x60005b34, entry),
+            "loader registers do not match Linux inputs")
+    struct.pack_into("<3I", regs, 0, *loader_regs[:3])
+    struct.pack_into("<2I", regs, 14 * 4, *loader_regs[3:])
+
+
 def run(entry, payload, expected_r2, image, tree, *, external_ramdisk=None, after_image=None,
+        loader_regs=None,
         memory_mib=1024, cpus=1, cntfrq=None, synthetic_sd=None, virtio_rng=False):
+    require(loader_regs is None or external_ramdisk is not None, "loader handoff needs external DTB")
     require(cntfrq in (None, 24000000), "unsupported ARM counter rate")
     cpu = "cortex-a7" if cntfrq is None else f"cortex-a7,cntfrq={cntfrq}"
     require(cpus in (1, 2), "unsupported QEMU CPU count")
@@ -95,14 +107,17 @@ def run(entry, payload, expected_r2, image, tree, *, external_ramdisk=None, afte
                 if external_ramdisk is not None:
                     # Preserve the complete register packet, including the target-specific tail.
                     regs = bytearray.fromhex(request(sock, "g").decode())
-                    struct.pack_into("<I", regs, 8, expected_r2)
-                    require(request(sock, "G" + regs.hex()) == b"OK", "cannot set r2")
+                    set_entry(regs, entry, expected_r2, loader_regs)
+                    require(request(sock, "G" + regs.hex()) == b"OK", "cannot set Linux input registers")
                     require(request(sock, "g") == regs.hex().encode(), "unexpected input registers")
                 require(request(sock, f"Z1,{IMAGE:x},4") == b"OK", "cannot arm breakpoint")
                 require(request(sock, "c").startswith((b"T05", b"S05")), "no breakpoint stop")
                 regs = struct.unpack_from("<16I", bytes.fromhex(request(sock, "g").decode()))
                 require(regs[15] == IMAGE and regs[0] == 0 and regs[2] == expected_r2,
                         f"unexpected handoff pc={regs[15]:#x} r0={regs[0]:#x} r2={regs[2]:#x}")
+                if loader_regs is not None:
+                    require(regs[1] == loader_regs[1], "machine ID changed during decompression")
+                    print(f"ARM bootrk handoff preserved r0=0 r1={regs[1]} r2={regs[2]:#x}")
                 compare(sock, IMAGE, image)
                 compare(sock, regs[2], tree)
                 if external_ramdisk is not None:

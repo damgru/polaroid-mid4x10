@@ -82,8 +82,10 @@ class ParameterTest(unittest.TestCase):
             path = Path(tmp) / "sd.dtb"
             tree, _ = board_tree(Path(os.environ["SD_DTB"]), path, str(uuid4()),
                                  full_stock=Path(os.environ["STOCK_DTB"]), firmware_banks=True)
-            _, _, blob = relocate(code, tree, prepare=lambda _: tree, parameter=line, storage=state,
-                                  excluded=(TRUST_BASE, TRUST_SIZE))
+            jumps = []
+            address, _, blob = relocate(code, tree, prepare=lambda _: tree, parameter=line, storage=state,
+                                        excluded=(TRUST_BASE, TRUST_SIZE), on_entry=jumps.append)
+            self.assertEqual(jumps, [(0, 3066, address, 0x60005b34, 0x62000000)])
             path.write_bytes(blob)
             check_routing(path, require_cd_gpio=uses_cd_gpio(Path(os.environ["SD_DTB"])))
             check_console(path)

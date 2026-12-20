@@ -16,8 +16,70 @@ STOP = BASE + 0xff000
 LEGACY = "initrd=0x62000000,0x00800000"
 
 
+def linux_entry(vm, stack, tree_size, ramdisk_size, move, address, ramdisk,
+                packed, result, stubs, initial_lmb):
+    """Replay the stock bootrk tail in the same private Unicorn VM as the FDT fixups."""
+    from unicorn import UC_HOOK_BLOCK, UC_PROT_READ, UC_PROT_EXEC
+    from unicorn.arm_const import (UC_ARM_REG_R0, UC_ARM_REG_R1, UC_ARM_REG_R2, UC_ARM_REG_R4,
+                                   UC_ARM_REG_R7, UC_ARM_REG_R11, UC_ARM_REG_PC,
+                                   UC_ARM_REG_LR, UC_ARM_REG_CPSR)
+    from qemu_external import ENTRY
+
+    header, images = LMB + 320, stack + 0x130
+    vm.mem_write(images + 0x90, initial_lmb)
+    vm.mem_write(images + 0x6c, struct.pack("<II", SOURCE, tree_size))
+    vm.mem_write(header + 0x10, struct.pack("<I", ramdisk_size))
+    vm.reg_write(UC_ARM_REG_R4, header)
+    vm.reg_write(UC_ARM_REG_R11, INITRD)
+    # bootrk overrides the Android header's load addresses before storage I/O.
+    vm.emu_start(BASE + 0x185ec, BASE + 0x185f8, count=4)
+    require(vm.reg_read(UC_ARM_REG_PC) == BASE + 0x185f8, "missing bootrk load addresses")
+    vm.reg_write(UC_ARM_REG_R7, 0)  # normal branch after setting bootargs
+    # Stub progress reporting, interrupts and cache shutdown, not the jump.
+    stubs.update({0x10d2c: 0, 0x295a0: 0, 0x734: 0})
+    seen = []
+
+    def step(cpu, pc, size, unused):
+        off = pc - BASE
+        if off == 0x1d518:
+            # Replace only the bulk copy of the modeled ramdisk, not its allocation.
+            require(move and (cpu.reg_read(UC_ARM_REG_R0), cpu.reg_read(UC_ARM_REG_R1),
+                              cpu.reg_read(UC_ARM_REG_R2)) == (ramdisk, INITRD, ramdisk_size)
+                    and INITRD + ramdisk_size <= TOP, "wrong bootrk ramdisk copy")
+            cpu.mem_write(ramdisk, bytes(cpu.mem_read(INITRD, ramdisk_size)))
+            cpu.reg_write(UC_ARM_REG_PC, cpu.reg_read(UC_ARM_REG_LR))
+            seen.append(off)
+        if off == 0x1e064:
+            require(cpu.reg_read(UC_ARM_REG_R0) == images and
+                    cpu.reg_read(UC_ARM_REG_R1) == address, "unexpected final FDT address")
+            # Repeat exactly the same pre-setup guest edits as the isolated relocation.
+            capacity = tree_size + 12288
+            require(cpu.mem_read(address, 8) == struct.pack(">II", 0xd00dfeed, capacity),
+                    "wrong bootrk allocation")
+            cpu.mem_write(address + 8, packed[8:].ljust(capacity - 8, b"\0"))
+        if off in (0x5ce8, 0x1db18, 0x1dc58, 0x1e064, 0x5a94, 0x5b28):
+            seen.append(off)
+
+    vm.hook_add(UC_HOOK_BLOCK, step)
+    # Invalidate blocks translated before this second observer existed.
+    vm.ctl_remove_cache(BASE, BASE + 0x40000)
+    vm.mem_map(ENTRY, 4096, UC_PROT_READ | UC_PROT_EXEC)
+    vm.emu_start(BASE + 0x18b18, ENTRY, timeout=2_000_000, count=5_000_000)
+    path = [0x5ce8, 0x1db18] + ([0x1d518] if move else []) + [0x1dc58, 0x1e064, 0x5a94, 0x5b28]
+    require(seen == path,
+            "incomplete bootrk Linux path")
+    require(vm.mem_read(images + 0x74, 8) == struct.pack("<II", ramdisk, ramdisk + ramdisk_size),
+            "bootrk moved the initrd unexpectedly")
+    require(vm.mem_read(address, len(result)) == result, "bootrk changed final FDT")
+    regs = tuple(vm.reg_read(r) for r in (UC_ARM_REG_R0, UC_ARM_REG_R1, UC_ARM_REG_R2,
+                                          UC_ARM_REG_LR, UC_ARM_REG_PC))
+    require(regs == (0, 3066, address, BASE + 0x5b34, ENTRY) and
+            not vm.reg_read(UC_ARM_REG_CPSR) & 0x20, "wrong bootrk ARM Linux handoff")
+    return regs
+
+
 def relocate(payload, tree, *, stack=STACK, move=False, ramdisk_size=BOOT_RD_SIZE,
-             prepare=None, memory_mib=1024, stale=False, parameter=None, excluded=None, storage=None):
+             prepare=None, memory_mib=1024, stale=False, parameter=None, excluded=None, storage=None, on_entry=None):
     require(hashlib.sha256(payload).hexdigest() == BUILD, "unsupported loader")
     require(40 <= len(tree) <= 0x20000 and
             tree[:8] == struct.pack(">II", 0xd00dfeed, len(tree)), "invalid FDT")
@@ -26,6 +88,8 @@ def relocate(payload, tree, *, stack=STACK, move=False, ramdisk_size=BOOT_RD_SIZ
     require(storage is None or parameter is not None, "storage replay requires PARM")
     require(parameter is None or (prepare is not None and not stale and memory_mib == 1024),
             "SD arguments require normal 1 GiB setup")
+    require(on_entry is None or prepare is not None, "entry replay requires FDT setup")
+    replay = False
     extra_args = ""
     expected = modeled_layout(stack, move=move, tree_size=len(tree), ramdisk_size=ramdisk_size)
     from unicorn import (Uc, UC_ARCH_ARM, UC_MODE_ARM, UC_HOOK_BLOCK,
@@ -46,6 +110,7 @@ def relocate(payload, tree, *, stack=STACK, move=False, ramdisk_size=BOOT_RD_SIZ
     vm.mem_write(LMB, struct.pack("<4I", 1, 0, BASE, TOP - BASE))
     vm.mem_write(LMB + 80, struct.pack("<6I", 2, 0, BASE, 56 << 20, guard, TOP - guard))
     vm.reg_write(UC_ARM_REG_SP, stack)
+    initial_lmb = bytes(vm.mem_read(LMB, 160))
     calls = []
     heap = LMB + 3072
 
@@ -60,8 +125,12 @@ def relocate(payload, tree, *, stack=STACK, move=False, ramdisk_size=BOOT_RD_SIZ
             value = stubs[off]
             if off == 0x1ba54:
                 key = bytes(vm.mem_read(cpu.reg_read(UC_ARM_REG_R0), 16)).split(b"\0")[0]
-                require(key in (b"fdt_high", b"bootargs", b"ethaddr", b"usbethaddr", b"fbt_sn#"),
+                require(key in (b"fdt_high", b"bootargs", b"ethaddr", b"usbethaddr", b"fbt_sn#") or
+                        (replay and key in (b"machid", b"initrd_high")),
                         "wrong environment key")
+                if key == b"initrd_high" and not move:
+                    value = LMB + 3040
+                    cpu.mem_write(value, b"ffffffff\0")
                 if key == b"bootargs" and extra_args:
                     value = LMB + 2048
                     cpu.mem_write(value, extra_args.encode("ascii") + b"\0")
@@ -158,6 +227,11 @@ def relocate(payload, tree, *, stack=STACK, move=False, ramdisk_size=BOOT_RD_SIZ
         result = bytes(vm.mem_read(address, total))
         require(result[40:88] == struct.pack(">6Q", address, total - 128, ramdisk, ramdisk_size, 0, 0),
                 "wrong FDT or ramdisk reservation")
+        if on_entry is not None:
+            replay = True
+            require(call(0x10be4) == 0, "board descriptor setup failed")
+            on_entry(linux_entry(vm, stack, len(tree), ramdisk_size, move, address,
+                                 ramdisk, packed, result, stubs, initial_lmb))
     return address, ramdisk, result
 
 

@@ -2,15 +2,34 @@
 from contextlib import redirect_stdout
 import io
 import os
+import struct
 from pathlib import Path
 import unittest
 from unittest.mock import Mock
 
 from check_appended import check, handoff, symbols
-from qemu_handoff import request, run
+from qemu_handoff import request, run, set_entry
 
 
 class DebuggerTest(unittest.TestCase):
+    def test_stock_jump_registers(self):
+        packet = bytearray(range(80))
+        old = bytes(packet)
+        jump = (0, 3066, 0x65600000, 0x60005b34, 0x62000000)
+        set_entry(packet, jump[4], jump[2], jump)
+        self.assertEqual(struct.unpack_from("<3I", packet), jump[:3])
+        self.assertEqual(struct.unpack_from("<2I", packet, 56), jump[3:])
+        self.assertEqual(packet[12:56], old[12:56])
+        self.assertEqual(packet[64:], old[64:])
+        for index in range(len(jump)):
+            bad = list(jump)
+            bad[index] ^= 4
+            with self.subTest(index=index), self.assertRaisesRegex(ValueError, "loader registers"):
+                set_entry(packet, jump[4], jump[2], tuple(bad))
+        legacy = bytearray(old)
+        set_entry(legacy, jump[4], jump[2], None)
+        self.assertEqual(legacy, old[:8] + struct.pack("<I", jump[2]) + old[12:])
+
     def test_fragmented_reply(self):
         sock = Mock()
         sock.recv.side_effect = [b"+", b"$", b"O", b"K#", b"9", b"a"]

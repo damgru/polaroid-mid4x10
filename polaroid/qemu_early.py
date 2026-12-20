@@ -885,7 +885,9 @@ def early(build, *, memory=False, full_stock=None, irq=False, timer=False, pid1=
           qemu_sd_guard=False, qemu_monitor_health=None, qemu_low_rate=False, qemu_monitor_usb=False,
           qemu_monitor_desktop=False, qemu_compact_heap=False, qemu_single_queue=False, qemu_media_speed=False,
           boot_cpu_only=False, qemu_storage_trace=False, qemu_wakeup_stats=False, qemu_quad=False,
-          check_seeder=False):
+          check_seeder=False, loader_entry=False):
+    require(not loader_entry or (loader_fdt and not qemu_monitor and not qemu_sd_guard),
+            "loader entry requires --loader-fdt and a direct kernel jump without monitor or guard")
     require(not check_seeder or (tablet_system and not qemu_dual and not qemu_sd_guard),
             "seeder exec trace requires single-core --tablet-system without the SD guard")
     require(not qemu_quad or (qemu_monitor and not qemu_dual), "quad requires a dedicated --qemu-monitor")
@@ -1100,10 +1102,13 @@ def early(build, *, memory=False, full_stock=None, irq=False, timer=False, pid1=
                 return path.read_bytes()
 
             reservation = None
+            jumps = []
             if loader_fdt is not None:
                 r2, base, tree = relocate(loader_code, original, move=move, ramdisk_size=len(blob),
                                           prepare=prepare_tree, memory_mib=mib, stale=stale, parameter=parameter, storage=storage,
-                                          excluded=(TRUST_BASE, TRUST_SIZE) if trust_gap else None)
+                                          excluded=(TRUST_BASE, TRUST_SIZE) if trust_gap else None,
+                                          on_entry=jumps.append if loader_entry else None)
+                require(len(jumps) == int(loader_entry), "missing or repeated bootrk entry")
                 board_sd = loader_args == "android" and not qemu_monitor
                 if board_sd:
                     from check_sd_routing import check_console, check_routing, uses_cd_gpio
@@ -1228,7 +1233,7 @@ def early(build, *, memory=False, full_stock=None, irq=False, timer=False, pid1=
                 ramdisk = sd_bootconfig(payload, xbc_uid) if match is False else blob
                 require(len(ramdisk) == len(blob), "changed XBC layout")
                 run(ENTRY, kernel, r2, image, guest_tree, external_ramdisk=(base, ramdisk), synthetic_sd=disk,
-                    virtio_rng=qemu_rng is not None,
+                    virtio_rng=qemu_rng is not None, loader_regs=jumps[0] if jumps else None,
                     # Two interfaces expose a GIC target mask. Only dual mode starts CPU1.
                     memory_mib=mib + 512, cpus=2 if irq else 1, cntfrq=RATE if timer else None,
                     after_image=partial(observe, syms=syms, base=base, blob=ramdisk, stale=stale,
@@ -1251,6 +1256,8 @@ if __name__ == "__main__":
                         help="skip platform secondary reset preparation and check the limit before PID 1")
     parser.add_argument("--rockchip-fixups", action="store_true",
                         help="model Rockchip FDT and initrd reservations and check them before CMA")
+    parser.add_argument("--loader-entry", action="store_true",
+                        help="replay the stock bootrk Linux jump and pass its registers to QEMU")
     parser.add_argument("--loader-fdt", type=Path, help="execute private ARM relocation before --rockchip-fixups")
     parser.add_argument("--trust-gap", action="store_true",
                         help="simulate a prior 16 MiB DRAM exclusion at the RK3126 reference TrustOS address")
@@ -1320,7 +1327,7 @@ if __name__ == "__main__":
               synthetic_sd=args.synthetic_sd, tablet_system=args.tablet_system, check_seeder=args.check_seeder_args,
               qemu_vkms=args.qemu_vkms, vkms_seconds=args.vkms_seconds, qemu_dual=args.qemu_dual,
               qemu_rng=args.qemu_rng, stock_slot=args.stock_slot, rockchip_fixups=args.rockchip_fixups,
-              loader_fdt=args.loader_fdt, loader_args=args.loader_args, trust_gap=args.trust_gap,
+              loader_entry=args.loader_entry, loader_fdt=args.loader_fdt, loader_args=args.loader_args, trust_gap=args.trust_gap,
               qemu_monitor=args.qemu_monitor, qemu_radio=args.qemu_radio, qemu_h5=args.qemu_h5,
               qemu_vq0=args.qemu_vq0, qemu_rom=args.qemu_rom, qemu_h5_client=args.qemu_h5_client,
               qemu_monitor_graphics=args.qemu_monitor_graphics,

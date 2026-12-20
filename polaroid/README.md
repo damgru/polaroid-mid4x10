@@ -376,12 +376,52 @@ five bootconfig nodes in each case. With the 1,589,248-byte Android
 ramdisk in place, first-stage init mounted the synthetic metadata and
 system partitions and rejected a wrong boot UUID on a separate start.
 
-The harness supplies the environment, one scratch allocation, stack,
+By default the harness supplies the environment, one scratch allocation, stack,
 initial reservations, board memory descriptor and kernel entry registers.
 It suppresses console and global state updates. By default the harness
 tests only the isolated filter. The optional
 SD argument test below also executes the normal argument builder. BootROM
 media selection, image acceptance and the final physical r2 remain unknown.
+
+#### Replaying the factory Linux jump
+
+With the private four-slot U-Boot capture, Unicorn and QEMU, opt into
+the normal direct jump. The earlier --loader-fdt mode remains available
+without this additional step.
+
+```sh
+python3 -B polaroid/qemu_early.py "$ANDROID_BUILD" --full-stock "$STOCK_DTB" \
+    --rockchip-fixups --loader-fdt "$SD_SELECTOR" --loader-entry \
+    --trust-gap --product "$PRODUCT" --synthetic-sd
+```
+
+The pinned ARM code initializes the machine ID at offset 0x10be4 and
+overrides the kernel and ramdisk load addresses at 0x185ec. The replay
+resumes at 0x18b18, after device shutdown calls. It runs the bootrk tail,
+Linux dispatch, ramdisk allocation, DT relocation and fixups, then stops
+at the kernel PC after the indirect call at 0x5b30. The final tree must
+match the independent relocation run byte for byte. The model supplies
+the stack, initial memory reservations and loaded tree, assumes no machid
+override and controls initrd_high. Storage, console, progress reporting,
+bulk ramdisk copy and hardware shutdown are simulated or skipped.
+
+For the linked U-Boot base of 0x60000000 the observed PC was 0x62000000,
+LR was 0x60005b34 and the Linux arguments were r0=0, r1=3066 and
+r2=0x65600000. Moving the ramdisk changed r2 to 0x65400000. QEMU loads the zImage,
+DTB and ramdisk separately from the Unicorn memory model. It takes
+these five registers from the replay and checks r0-r2 at decompressed
+Image entry. The synthetic card mounted with the expected UUID and
+failed with the wrong UUID. With the Android PARM, virtual RNG and
+private 2 GiB tablet image, the checked 11059200-byte legacy slot
+reached logd and servicemanager, then stopped on repeated keystore2
+aborts without KeyMint.
+
+LR here points back into U-Boot. The OP-TEE reset stub instead sets LR
+to a nonsecure continuation before entering the monitor. A direct
+Linux jump cannot substitute for that earlier handoff. This option
+excludes the separate monitor and SD guard experiments. The 16 MiB
+exclusion models a memory map only. Actual U-Boot relocation, secure
+state, DDR protection and physical boot remain unverified.
 
 #### Early kernel checks
 
