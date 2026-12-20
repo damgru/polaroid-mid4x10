@@ -1627,10 +1627,11 @@ cc -Wall -Wextra -Werror -I"$AOSP/external/selinux/libsepol/include" \
 
 The old policy failed this check. The new genfs entries compiled with
 checkpolicy and linked with the original product CIL via secilc. The
-result granted system_suspend read access to sampled counters, denied
+result granted system_suspend read access to all ten fields per supply, denied
 writes and denied reads of capacity, online and a fourth supply's
-counter. This test loads the policy into the host library only. Repeat
-with a rebuilt image and check AVCs during suspend and resume.
+counter. This test loads the policy into the host library only.
+The SD guest with the same three CIL entries passed the BatteryStats
+timer check. Repeat on the board through physical suspend and resume.
 
 ### Real-time clock and wake alarms
 

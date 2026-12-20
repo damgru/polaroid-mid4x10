@@ -135,9 +135,25 @@ def usb_guest_policy(policy):
     return policy + b"\n" + label.replace(board, guest) + b"\n"
 
 
+def wakeup_guest_policy(policy):
+    """Update an older disposable SD fixture without changing permissions."""
+    prefix = b"/devices/platform/power-monitor/power_supply"
+    def label(path, kind):
+        return b'(genfscon sysfs "' + path + b'" (u object_r ' + kind + b' ((s0) (s0))))'
+
+    parent = label(prefix, b"sysfs_batteryinfo")
+    children = [label(prefix + b"/" + name + b"/wakeup", b"sysfs_wakeup")
+                for name in (b"battery", b"usb", b"ac")]
+    existing = [line for line in policy.splitlines() if prefix in line]
+    if sorted(existing) == sorted([parent, *children]):
+        return policy
+    require(existing == [parent], "unexpected power supply labels")
+    return policy + b"\n" + b"\n".join(children) + b"\n"
+
+
 def stage(tmp, aosp, product, client, graphics=None, *, vm_runtime=False, odsign=False, vm_launcher=False,
           preopt=False, vm_audio=None, vm_compact_heap=False, vm_touch=None, h5_client=None, low_rate=False, usb=False,
-          vm_single_queue=False, vm_media_speed=False):
+          vm_single_queue=False, vm_media_speed=False, vm_wakeup=False):
     require(not vm_media_speed or (vm_runtime and preopt), "media speed requires VM runtime and preopt")
     require(not vm_single_queue or vm_runtime, "single queue requires VM runtime")
     require(not vm_compact_heap or vm_runtime, "compact heap requires VM runtime")
@@ -196,11 +212,13 @@ def stage(tmp, aosp, product, client, graphics=None, *, vm_runtime=False, odsign
                 b"/dev/vhci" not in probe, "expected H5-only Android client")
         add("bin/hw/mid4x10-vm-hci", probe, "vendor_mid4x10_hci_exec", "755")
         add("etc/init/mid4x10-vm-hci.rc", (fixture / "mid4x10-vm-hci.rc").read_bytes())
-    if h5_client or usb:
+    if h5_client or usb or vm_wakeup:
         policy = "etc/selinux/vendor_sepolicy.cil"
         original = subprocess.check_output(["debugfs", "-R", "cat /system/vendor/" + policy, disk],
                                            stderr=subprocess.DEVNULL)
         require(original and b"vendor_mid4x10_hci" not in original, "unexpected Bluetooth client policy")
+        if vm_wakeup:
+            original = wakeup_guest_policy(original)
         if usb:
             original = usb_guest_policy(original)
         if h5_client:

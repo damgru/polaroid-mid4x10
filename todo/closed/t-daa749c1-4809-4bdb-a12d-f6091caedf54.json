@@ -2,7 +2,7 @@
   "tadu": 2,
   "id": "t-daa749c1-4809-4bdb-a12d-f6091caedf54",
   "title": "Label MID4X10 AXP192 power supply wakeup counters for system_suspend",
-  "state": "in_progress",
+  "state": "done",
   "category": "general",
   "type": "task",
   "priority": "high",
@@ -13,5 +13,10 @@
   ],
   "notes": [
     "Confirmed three dynamic wakeupN directories in ARM Linux. 30 AVCs in the old full guest. Linked the three new genfs labels with product CIL. AOSP host libsepol rejected the previous label and verified read-only counters and negative controls with the new policy. Repeat in rebuilt enforcing guest."
+  ],
+  "closed": "2026-12-20",
+  "result": "Label MID4X10 AXP192 power supply wakeup counters for system_suspend",
+  "evidence": [
+    "Compiled genfs labels matched staged SD vendor CIL. libsepol accepted read and rejected write across 30 fields, old policy failed. Android 17 dual SD guest at AMS 357152 ms reported battery, ac and usb kernel timers with no matching AVC through USB and BatteryService. Physical suspend untested."
   ]
 }

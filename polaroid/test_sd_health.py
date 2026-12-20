@@ -3,7 +3,7 @@ import os
 from pathlib import Path
 import unittest
 
-from check_sd_health import verify_sd_health
+from check_sd_health import verify_sd_health, verify_wakeup_stats
 
 
 LOG = b"""[    2.135000] init: Loaded kernel module /lib/modules/mid4x10_power_test.ko
@@ -41,6 +41,55 @@ MID4X10-battery-end
 
 
 class SdHealthTest(unittest.TestCase):
+    @unittest.skipUnless(os.getenv("SD_WAKEUP_LOG"), "requires SD guest wakeup log")
+    def test_sd_wakeup_log(self):
+        log = Path(os.environ["SD_WAKEUP_LOG"]).read_bytes()
+        verify_sd_health(log)
+        verify_wakeup_stats(log)
+
+    def test_supply_timer_evidence(self):
+        rows = [b'9,0,l,kwl,"' + name + b'",0,0,-1,-1\n' for name in (b"usb", b"battery", b"ac")]
+        start = b"MID4X10-wakeup-start\n"
+        end = b"MID4X10-wakeup-end\nMID4X10-battery-start\n"
+        valid = start + b"".join(rows) + end
+        verify_wakeup_stats(valid.replace(b"\n", b"\r\n"))
+        denial = (b"avc: denied { read } scontext=u:r:system_suspend:s0 "
+                  b"tcontext=u:object_r:sysfs_batteryinfo:s0\n")
+        for bad in (valid + denial, valid + denial.replace(b"sysfs_batteryinfo", b"sysfs_wakeup"),
+                    valid[:-1], valid.replace(start, b"echo " + start),
+                    valid.replace(b'"ac"', b'"acme"'), valid.replace(b"9,0,l", b"9,1,l"),
+                    valid.replace(rows[0], rows[0] * 2), rows[0] + valid.replace(rows[0], b""),
+                    valid.replace(b",0,0,-1,-1", b",0,0")):
+            with self.assertRaises(ValueError):
+                verify_wakeup_stats(bad)
+
+    def test_wakeup_probe_requires_health(self):
+        from qemu_early import early
+        from ram import secure_guest
+        with self.assertRaisesRegex(ValueError, "require --qemu-monitor-health"):
+            early(Path("unused"), qemu_wakeup_stats=True)
+        with self.assertRaisesRegex(ValueError, "need the SD Health guest"):
+            secure_guest.boot(Path("unused"), None, None, None, None, wakeup_stats=True)
+
+    def test_wakeup_policy_upgrade(self):
+        from tee_image import wakeup_guest_policy
+        board = Path(__file__).parent / "android/mid4x10/sepolicy/vendor/genfs_contexts"
+        expected = set()
+        for line in board.read_text().splitlines():
+            if line.startswith("genfscon sysfs /devices/platform/power-monitor/power_supply"):
+                _, _, path, label = line.split()
+                kind = label.split(":")[2]
+                expected.add(f'(genfscon sysfs "{path}" (u object_r {kind} ((s0) (s0))))'.encode())
+        base, = [rule for rule in expected if b"sysfs_batteryinfo" in rule]
+        updated = wakeup_guest_policy(base)
+        self.assertEqual(set(updated.splitlines()), expected)
+        self.assertEqual(wakeup_guest_policy(updated), updated)
+        for bad in (b"", base + b"\n" + base, updated.replace(b"/ac/", b"/other/"),
+                    updated.replace(b"sysfs_wakeup", b"sysfs"), updated.splitlines()[0] + b"\n" +
+                    updated.splitlines()[1]):
+            with self.assertRaises(ValueError):
+                wakeup_guest_policy(bad)
+
     @unittest.skipUnless(os.getenv("SD_HEALTH_LOG"), "requires a private QEMU Health console")
     def test_framework_report(self):
         verify_sd_health(Path(os.environ["SD_HEALTH_LOG"]).read_bytes())

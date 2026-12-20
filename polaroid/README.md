@@ -2040,6 +2040,23 @@ and +434,000 µA. Java BatteryService reported AC and USB online, charging,
 The stock system reported 88% at the same voltage and current.
 This scenario cannot establish charge safety or calibrate the stock cell.
 
+Add `--qemu-wakeup-stats` to check the Android 17 kernel wakelock timers
+reported by `dumpsys -t 90 batterystats -c`. On older test images the tool
+stages the three missing wakeup labels in the temporary vendor CIL.
+It rejects unexpected or partial label sets. The console check requires
+one current timer each for battery, ac and usb, and rejects logged
+system_suspend denials against either supply or wakeup labels.
+Zero counts are valid. This verifies timer discovery, not the values
+of individual kernel fields or physical suspend and resume.
+The separate host policy test checks read access and rejects write
+access for all ten WakeLockEntryList fields on each supply.
+
+The dual Cortex-A7 SD guest reached AMS readiness at 357,152 ms.
+The staged CIL lines matched the compiled policy additions byte for
+byte. All three kernel timers appeared with zero counts. No matching
+read denials appeared through the BatteryService and USB checks.
+Set `SD_WAKEUP_LOG` to replay the serial log with test_sd_health.py.
+
 #### USB and Launcher3 in the same SD guest
 
 Extend the BatteryService command above with either or both flags.

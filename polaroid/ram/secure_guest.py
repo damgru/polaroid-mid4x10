@@ -44,7 +44,9 @@ DESKTOP = (WAKE + b"; ready=$?; echo MID4X10-wake-result=$ready; " + START_INFO 
 def boot(tmp, bios, kernel, ram, bootargs, *, card=None, timeout=45, rng=False, stop=None,
          framework=False, dual=False, desktop=False, touch=None, split_monitor=False, relocated_tree=None,
          trace_rng=False, trace_dropbox=False, audio_wake=False, health=False, low_rate=False, usb=False,
-         single_queue=False, storage_trace=False):
+         single_queue=False, storage_trace=False, wakeup_stats=False):
+    if wakeup_stats and not health:
+        raise ValueError("wakeup statistics need the SD Health guest")
     if storage_trace and not (framework and desktop and health):
         raise ValueError("storage trace needs the SD desktop console")
     if single_queue and not (health and desktop):
@@ -148,6 +150,10 @@ def boot(tmp, bios, kernel, ram, bootargs, *, card=None, timeout=45, rng=False, 
                     if single_queue:
                         vm.stdin.write(b"dumpsys -t 45 activity broadcasts | "
                                        b"grep 'bcast_max_running_process_queues='\n")
+                    if wakeup_stats:
+                        vm.stdin.write(b"echo MID4X10-wakeup-start; dumpsys -t 90 batterystats -c | "
+                                       b"grep -E '^[0-9]+,0,l,kwl,\"(battery|ac|usb)\",'; "
+                                       b"echo MID4X10-wakeup-end\n")
                     vm.stdin.write(b"echo MID4X10-battery-start; dumpsys -t 45 battery && "
                                    b"echo MID4X10-battery-end || echo MID4X10-battery-error\n")
                     vm.stdin.flush()

@@ -259,7 +259,7 @@ def slot_observed(log, *, h5_client, framework, health=False, usb=False, desktop
 
 def boot(tmp, build, work, card, path, r2, base, blob, *, radio=False, trace_rng=False, h5_client=False,
          framework=False, health=False, low_rate=False, usb=False, desktop=False, single_queue=False, dual=False,
-         storage_trace=False):
+         storage_trace=False, wakeup_stats=False):
     require((r2, base) == (0x65600000, 0x65bf0000), "unexpected RK monitor handoff")
     ram = tmp / "ram.gz"
     ram.write_bytes(blob)
@@ -270,6 +270,7 @@ def boot(tmp, build, work, card, path, r2, base, blob, *, radio=False, trace_rng
                                        relocated_tree=path.read_bytes(), trace_rng=trace_rng,
                                        framework=framework, health=health, low_rate=low_rate, usb=usb,
                                        desktop=desktop, single_queue=single_queue, storage_trace=storage_trace,
+                                       wakeup_stats=wakeup_stats,
                                        stop=lambda log: slot_observed(log, h5_client=h5_client, framework=framework,
                                                                       health=health, usb=usb, desktop=desktop))
     verify_slot_boot(normal, secure, h5_client=h5_client, usb=usb)
@@ -298,6 +299,10 @@ def boot(tmp, build, work, card, path, r2, base, blob, *, radio=False, trace_rng
         from check_sd_health import verify_sd_health
         framework_start(normal, ams_ready=True)
         verify_sd_health(normal)
+        if wakeup_stats:
+            from check_sd_health import verify_wakeup_stats
+            verify_wakeup_stats(normal)
+            print("PASS BatteryStats reported battery, ac and usb kernel wakeup sources")
         print("PASS simulated AXP192 through Health and Java BatteryService")
     if desktop:
         from tee_image import verify_boot_completed, verify_desktop

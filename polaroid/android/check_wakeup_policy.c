@@ -49,10 +49,18 @@ int main(int argc, char **argv)
     CHECK(!sepol_load_policy(data, length));
     free(data);
     const char *supplies[] = {"battery", "ac", "usb"};
+    // WakeLockEntryList.cpp FIELDS in Android 17, including the source name.
+    const char *fields[] = {
+        "name", "active_count", "last_change_ms", "max_time_ms", "total_time_ms",
+        "active_time_ms", "event_count", "expire_count", "prevent_suspend_time_ms", "wakeup_count",
+    };
     for (size_t i = 0; i < 3; i++) {
-        check_file(supplies[i], "wakeup0/wakeup_count", 1);
+        char suffix[96];
+        for (size_t j = 0; j < sizeof(fields) / sizeof(fields[0]); j++) {
+            snprintf(suffix, sizeof(suffix), "wakeup%zu/%s", i, fields[j]);
+            check_file(supplies[i], suffix, 1);
+        }
         check_file(supplies[i], "wakeup123/expire_count", 1);
-        check_file(supplies[i], "wakeup4/prevent_suspend_time_ms", 1);
         check_file(supplies[i], i ? "online" : "capacity", 0);
     }
     check_file("other", "wakeup0/wakeup_count", 0);

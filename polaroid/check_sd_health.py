@@ -76,3 +76,19 @@ def verify_sd_health(log: bytes) -> None:
         require(len(lines) == 1 and lines[0] > index and dump[lines[0]] == prefix + b" " + value,
                 "unexpected BatteryService " + name.decode())
         index = lines[0]
+
+
+def verify_wakeup_stats(log: bytes) -> None:
+    """Check current AOSP checkin-format timers, not historical or shell output."""
+    lines = re.sub(rb"\r+\n", b"\n", log).split(b"\n")[:-1]
+    markers = [b"MID4X10-wakeup-start", b"MID4X10-wakeup-end", b"MID4X10-battery-start"]
+    require(all(lines.count(marker) == 1 for marker in markers), "incomplete wakeup statistics")
+    start, end, battery = map(lines.index, markers)
+    require(start < end < battery, "unexpected wakeup marker order")
+    row = re.compile(rb'9,0,l,kwl,"(battery|ac|usb)",\d+,\d+,-?\d+,-?\d+')
+    names = [m[1] for line in lines[start + 1:end] if (m := row.fullmatch(line))]
+    require(sorted(names) == [b"ac", b"battery", b"usb"], "missing or duplicate supply timer")
+    require(not any(b"denied" in line and b"scontext=u:r:system_suspend:s0" in line
+                    and (b"tcontext=u:object_r:sysfs_batteryinfo:s0" in line
+                         or b"tcontext=u:object_r:sysfs_wakeup:s0" in line) for line in lines),
+            "system_suspend denied access to power supply statistics")
