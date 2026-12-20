@@ -39,7 +39,8 @@ def probe(payload, sectors, *, stock=True, emmc=None):
     return selection(payload, sectors, stock=stock, emmc=emmc)[0]
 
 
-def selection(payload, sectors, *, stock=True, emmc=None, failed_sectors=None, gpt_window=None):
+def selection(payload, sectors, *, stock=True, emmc=None, failed_sectors=None, gpt_window=None,
+              relocated_vm=None):
     """Return parsed CMDLINE and the actual driver word and SD mode for bootrk replay."""
     from unicorn import Uc, UC_ARCH_ARM, UC_MODE_ARM, UC_HOOK_BLOCK, UC_PROT_READ, UC_PROT_WRITE, UC_PROT_EXEC
     from unicorn.arm_const import (UC_ARM_REG_R0, UC_ARM_REG_R1, UC_ARM_REG_R2, UC_ARM_REG_R3,
@@ -67,23 +68,30 @@ def selection(payload, sectors, *, stock=True, emmc=None, failed_sectors=None, g
     if sectors is not None:
         require(len(sectors) == 128 * BLOCK, "expected 128 PARM sectors")
         expected = command(sectors[:4096], original=stock)
-    vm = Uc(UC_ARCH_ARM, UC_MODE_ARM)
-    rw = UC_PROT_READ | UC_PROT_WRITE
-    vm.mem_map(BASE, 0x45000, UC_PROT_READ | UC_PROT_EXEC)
-    vm.mem_map(BASE + 0x45000, 0x13b000, rw)
-    vm.mem_map(0x20008000, 4096, rw)  # Simulated GRF
-    vm.mem_write(BASE, payload)
-    stack, stop, buf = BASE + 0xff000, BASE + 0x44000, BASE + 0x100000
+    if relocated_vm is None:
+        vm = Uc(UC_ARCH_ARM, UC_MODE_ARM)
+        rw = UC_PROT_READ | UC_PROT_WRITE
+        vm.mem_map(BASE, 0x45000, UC_PROT_READ | UC_PROT_EXEC)
+        vm.mem_map(BASE + 0x45000, 0x13b000, rw)
+        vm.mem_map(0x20008000, 4096, rw)  # Simulated GRF
+        vm.mem_write(BASE, payload)
+        code, stack, buf = BASE, BASE + 0xff000, BASE + 0x100000
+    else:
+        from stock_relocation import DEST
+        from qemu_external import STACK
+        require(boot_sd and not stock, "relocated storage requires Android SD")
+        vm, code, stack, buf = relocated_vm, DEST, STACK, BASE + 0x200000
+    stop = code + 0x44000
     vm.reg_write(UC_ARM_REG_SP, stack)
     reads, phases, events, devices = [], [], [], []
 
     request = (0, buf, 128)
 
     def word(off):
-        return struct.unpack("<I", vm.mem_read(BASE + off, 4))[0]
+        return struct.unpack("<I", vm.mem_read(code + off, 4))[0]
 
     def step(v, address, length, _):
-        off = address - BASE
+        off = address - code
         if off in (GET_PARAM, CHECK_PARAM, CHECK_CRC, PARSE_PARAM):
             phases.append(off)
         if off == 0x1077c:
@@ -125,19 +133,19 @@ def selection(payload, sectors, *, stock=True, emmc=None, failed_sectors=None, g
         v.reg_write(UC_ARM_REG_R0, result)
         v.reg_write(UC_ARM_REG_PC, v.reg_read(UC_ARM_REG_LR))
 
-    vm.hook_add(UC_HOOK_BLOCK, step)
+    hook = vm.hook_add(UC_HOOK_BLOCK, step)
 
     def call(off, *args):
         for r, value in zip(REGS, args):
             vm.reg_write(r, value)
         vm.reg_write(UC_ARM_REG_LR, stop)
-        vm.emu_start(BASE + off, stop, timeout=3000000, count=1500000)
+        vm.emu_start(code + off, stop, timeout=3000000, count=1500000)
         require(vm.reg_read(UC_ARM_REG_PC) == stop and vm.reg_read(UC_ARM_REG_SP) == stack,
                 "incomplete loader call")
         return vm.reg_read(UC_ARM_REG_R0)
 
     require(call(0x109a0) == 0 and call(0x10b1c) == 0, "storage init or boot mode")
-    state = word(word(0x83e80) - BASE), word(0x83788)
+    state = word(word(0x83e80) - code), word(0x83788)
     if not boot_sd:
         mode = 0 if not failed_sectors else (2 if failed_sectors == 1 else 1)
         require(call(0x10a80) == 2 and devices == [0, 2] and state[1] == mode
@@ -151,14 +159,14 @@ def selection(payload, sectors, *, stock=True, emmc=None, failed_sectors=None, g
     require(reads == prefix + [(device, 64, 4), (device, FW_BASE, 128)], "unexpected sector reads")
     require(events == ["alloc", "free"], "scratch mismatch")
     require(phases == [GET_PARAM, CHECK_PARAM, CHECK_CRC, PARSE_PARAM], "missing loader phase")
-    line = bytes(vm.mem_read(BASE + BOOT_INFO + 0x30, 1024)).split(b"\0")[0]
+    line = bytes(vm.mem_read(code + BOOT_INFO + 0x30, 1024)).split(b"\0")[0]
     require(line == expected, "unexpected parsed CMDLINE")
     require(word(BOOT_INFO + 0x10070) == len(NAMES), "partition count")
     for idx, name in enumerate(NAMES):
-        key = BASE + 0x180000 - 128
+        key = buf + 0x80000 - 128
         vm.mem_write(key, name + b"\0")
         part = call(0x9320, key)  # get_disk_partition
-        require(part == BASE + BOOT_INFO + 0x10074 + 80 * idx, "partition lookup")
+        require(part == code + BOOT_INFO + 0x10074 + 80 * idx, "partition lookup")
         start, size = struct.unpack("<II", vm.mem_read(part, 8))
         require(start + FW_BASE == STARTS[idx], "partition LBA")
         if idx + 1 < len(NAMES):
@@ -174,6 +182,8 @@ def selection(payload, sectors, *, stock=True, emmc=None, failed_sectors=None, g
         print("GPT data SD:" if data_card else status,
               "simulated eMMC PARM parsed, boot and recovery headers matched RockUSB samples.")
         return line, state
+    vm.hook_del(hook)
+    vm.ctl_remove_cache(code, code + 0x44000)
     print("stock" if stock else "android", "normal SD: LBA 8192 count 128, CRC+parser passed,"
           " CMDLINE matched, 13 starts and 12 fixed sizes verified")
     return line, state

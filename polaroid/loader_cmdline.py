@@ -34,7 +34,7 @@ def android_record(record):
     return result
 
 
-def sd_arguments(vm, line, ramdisk, size, stack, gd, *, storage=None, code=BASE, scratch=None):
+def sd_arguments(vm, line, ramdisk, size, stack, gd, *, storage=None, code=BASE, scratch=None, selected=False):
     """Run bootrk from the normal boot branch up to setenv, stopping before hardware access."""
     from unicorn import UC_PROT_READ, UC_PROT_WRITE
     from unicorn.arm_const import (UC_ARM_REG_R0, UC_ARM_REG_R1, UC_ARM_REG_R6, UC_ARM_REG_R7,
@@ -45,7 +45,7 @@ def sd_arguments(vm, line, ramdisk, size, stack, gd, *, storage=None, code=BASE,
     vm.mem_protect(code + 0x4a000, 0x11000, rw)
     vm.mem_protect(code + 0x83000, 4096, rw)
     vm.mem_protect(code + 0xa5000, 4096, rw)
-    vm.mem_write(code + 0x4aaa4, line + b"\0")
+
     # Replay only the driver fields and SD status observed in normal boot.
     # Older SD callers model the same controller 0 and BOOT_FROM_SD0 pair.
     driver, mode = storage if storage is not None else (0x00040000, 1)
@@ -56,10 +56,18 @@ def sd_arguments(vm, line, ramdisk, size, stack, gd, *, storage=None, code=BASE,
     # The linked harness uses spare global data. In the actual relocated
     # descriptor those words are live stack pointers, so use separate space.
     driver_data = gd + 64 if scratch is None else scratch
-    vm.mem_write(code + 0x83e80, struct.pack("<I", driver_data))
-    vm.mem_write(driver_data, struct.pack("<I", driver))
-    vm.mem_write(code + 0x83788, struct.pack("<I", mode))
-    vm.mem_write(gd + 0x20, struct.pack("<I", 0x9dc00000))
+    if selected:
+        active, = struct.unpack("<I", vm.mem_read(code + 0x83e80, 4))
+        require(active == code + 0x45db0 and vm.mem_read(active, 8) == struct.pack("<II", driver, 1)
+                and vm.mem_read(code + 0x83788, 4) == struct.pack("<I", mode)
+                and vm.mem_read(code + 0x4aaa4, len(line) + 1) == line + b"\0",
+                "lost relocated SD selection")
+    else:
+        vm.mem_write(code + 0x4aaa4, line + b"\0")
+        vm.mem_write(code + 0x83e80, struct.pack("<I", driver_data))
+        vm.mem_write(driver_data, struct.pack("<I", driver))
+        vm.mem_write(code + 0x83788, struct.pack("<I", mode))
+        vm.mem_write(gd + 0x20, struct.pack("<I", 0x9dc00000))
     vm.mem_write(driver_data + 4, b"\xff" * 4)
     vm.reg_write(UC_ARM_REG_R6, driver_data + 4)
     vm.reg_write(UC_ARM_REG_R7, size)

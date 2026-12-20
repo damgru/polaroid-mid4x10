@@ -1981,15 +1981,39 @@ For the single-core test use `--relocated-entry` in place of
 the SD argument builder. The harness keeps the Unicorn state at the
 relocated board entry for ROM word 0x33313043. It disables execution
 at the original linked addresses and reuses the actual global data,
-stack ceiling and two-bank descriptor. The simulated storage driver
-fields live in separate scratch memory to preserve the stack pointers.
+stack ceiling and two-bank descriptor. The relocated selector uses
+a synthetic SD marker at LBA 64, reads 128 sectors of PARM data from
+the private card image at LBA 8192 and checks the partition table
+against the separate linked parser. The marker exists only in RAM.
 
-The host places the verified slot kernel over the DDR record at
-0x62000000 and the ramdisk at 0x65bf0000. The relocated ARM routines
-build the SD arguments, allocate and patch the FDT and issue the Linux
-call. The check compares both payloads byte for byte after that call.
-The regression test also compares the final tree with the linked replay
-and rejects a damaged bank descriptor.
+The relocated bootrk code looks up `boot`, checks Android magic,
+overrides both load addresses, rounds transfer sizes to sectors and
+aligns the ramdisk to a 16 KiB page. The stock SD routine adds the
+8192-sector firmware offset. A host callback serves only the expected
+controller requests from the regular image file. The 11059200-byte
+test image produced these requests with 512-byte sectors.
+
+| Component | Physical LBA in image | Sectors | Destination |
+| --- | ---: | ---: | --- |
+| Header | 90112 | 4 | 0x60300000 (simulated allocation) |
+| Kernel | 90144 | 17146 | 0x62000000 (replaces DDR record) |
+| Ramdisk | 107296 | 3136 | 0x65bf0000 |
+
+The argument builder reuses the selected driver, mode and parsed
+command line. The final Linux call uses the header modified by bootrk.
+Both payloads must still match the checked slot after the call. The
+host supplies the verified tree separately, including VM device edits.
+This test stops the storage replay before the second-stage resource
+lookup. Controller initialization and sector transfers are simulated.
+
+Run `python3 -B -m unittest discover -s polaroid -p test_stock_slot_reads.py`
+with `RKRAM_WORK`, `SD_SELECTOR`, `STOCK_PARM` and `SD_DTB` exported.
+A sparse fixture with a 16385-byte kernel requires 33 sectors but
+advances 64 sectors to the ramdisk. The stock reader recovered from
+one error or two short reads with simulated successful controller
+resets. Three short reads reached the bootrk error branch. Bad magic
+and altered ramdisk bytes also failed the test. The complete fixture
+produced the same final tree as the linked replay.
 
 The Android guest starts in a separate QEMU process with the resulting
 tree and registers including LR 0x6594eb34. The original linked mode

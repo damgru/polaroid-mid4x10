@@ -1116,11 +1116,12 @@ def early(build, *, memory=False, full_stock=None, irq=False, timer=False, pid1=
                 r2, base, tree = relocate(loader_code, original, move=move, ramdisk_size=len(blob),
                                           prepare=prepare_tree, memory_mib=mib, stale=stale, parameter=parameter, storage=storage,
                                           excluded=(TRUST_BASE, TRUST_SIZE) if trust_gap else None,
-                                          on_entry=jumps.append if loader_entry else None, relocated=relocated)
+                                          on_entry=jumps.append if loader_entry else None, relocated=relocated,
+                                          sd_image=card if relocated_entry else None)
                 require(len(jumps) == int(loader_entry), "missing or repeated bootrk entry")
                 if relocated_entry:
                     require(jumps[0][3] == 0x6594eb34, "expected relocated bootrk return address")
-                    print("PASS Unicorn bootrk preserved host-loaded kernel, initrd and split DRAM before separate QEMU launch")
+                    print("PASS Unicorn bootrk preserved SD kernel, initrd and split DRAM before separate QEMU launch")
                 board_sd = loader_args == "android" and not qemu_monitor
                 if board_sd:
                     from check_sd_routing import check_console, check_routing, uses_cd_gpio
