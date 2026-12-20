@@ -118,7 +118,7 @@ def verify_h5(log, *, vq0=False, rom=0):
             "H5 VQ0 peer rejected an exchange")
 
 
-def boot(tmp, build, work, card, path, r2, base, blob, *, radio=False, trace_rng=False):
+def boot(tmp, build, work, card, path, r2, base, blob, *, radio=False, trace_rng=False, h5_client=False):
     require((r2, base) == (0x65600000, 0x65bf0000), "unexpected RK monitor handoff")
     ram = tmp / "ram.gz"
     ram.write_bytes(blob)
@@ -128,8 +128,14 @@ def boot(tmp, build, work, card, path, r2, base, blob, *, radio=False, trace_rng
     normal, secure = secure_guest.boot(tmp, work, build / "arch/arm/boot/zImage", ram, args,
                                        card=card, timeout=360, rng=True, split_monitor=True,
                                        relocated_tree=path.read_bytes(), trace_rng=trace_rng,
-                                       stop=lambda log: any(marker in log for marker in markers))
-    verify_slot_boot(normal, secure)
+                                       stop=lambda log: any(marker in log for marker in markers[1:]) or
+                                       (markers[0] in log and (not h5_client or
+                                        b"Service 'vendor.mid4x10-vm-hci' (pid " in log)))
+    verify_slot_boot(normal, secure, h5_client=h5_client)
+    if h5_client:
+        from check_hci_vm import check_h5_client
+        check_h5_client(normal)
+        print("PASS Android Bluetooth Binder client, HCI Reset and ACL echo over simulated H5")
     if radio:
         system_disk.verify_radio(normal)
         print("PASS first-stage RTL8723BS modules, NIC and VQ0 firmware and regulatory database lookup")
@@ -137,9 +143,22 @@ def boot(tmp, build, work, card, path, r2, base, blob, *, radio=False, trace_rng
     return normal
 
 
-def verify_slot_boot(normal, secure):
+def verify_slot_boot(normal, secure, *, h5_client=False):
     verify(normal, secure)
-    require(b"DT missing boot CPU" not in normal and b"WARNING:" not in normal,
+    warnings = [line for line in normal.splitlines() if b"WARNING:" in line]
+    if h5_client:
+        vkms = normal.find(b"Loaded kernel module /lib/modules/vkms.ko")
+        require(0 <= vkms < normal.find(b"init: Switching root") and
+                normal.count(b"started service 'vendor.graphics.allocator' has pid ") == 1 and
+                b"init: Service 'vendor.graphics.allocator' (pid " not in normal,
+                "missing VKMS or unstable graphics allocator")
+    if h5_client and b"init: Compiling SELinux policy" in normal:
+        # Guest secilc runs before Android generates the linker configuration.
+        early = (b'init: /system/bin/secilc: WARNING: linker: Warning: failed to find generated '
+                 b'linker configuration from "/linkerconfig/ld.config.txt"')
+        if len(warnings) == 1 and warnings[0].endswith(early) and warnings[0].count(b"WARNING:") == 1:
+            warnings.clear()
+    require(b"DT missing boot CPU" not in normal and not warnings,
             "unexpected board initialization warning")
     # QEMU chooses a new SD relative card address (RCA) on reset.
     cards = re.findall(rb"mmcblk0: mmc0:([0-9a-f]{4}) QEMU! 4\.00 GiB", normal)

@@ -2510,6 +2510,10 @@ pairing, BLE discovery, file transfer, HID input and A2DP playback tests.
 
 ### Bluetooth HCI over Binder in QEMU
 
+For a serial controller use the [H5 client procedure](../README.md#android-hci-client-over-h5).
+Its `--h5` build omits the local VHCI thread and device permissions.
+The VHCI procedure below continues to use the original client.
+
 Run from the fork root. Set `AOSP` to an Android 17 checkout and `PRODUCT` to its built ARMv7 mid4x10 product directory. Choose a new private `OUT` outside both trees.
 
 ```sh

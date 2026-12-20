@@ -119,7 +119,7 @@ def compact_heap(props):
 
 
 def stage(tmp, aosp, product, client, graphics=None, *, vm_runtime=False, odsign=False, vm_launcher=False,
-          preopt=False, vm_audio=None, vm_compact_heap=False, vm_touch=None):
+          preopt=False, vm_audio=None, vm_compact_heap=False, vm_touch=None, h5_client=None):
     require(not vm_compact_heap or vm_runtime, "compact heap requires VM runtime")
     image = product / "system.img"
     disk = tmp / "expanded.raw"
@@ -159,11 +159,27 @@ def stage(tmp, aosp, product, client, graphics=None, *, vm_runtime=False, odsign
     add("etc/init/mid4x10-keymint.rc", RC.encode())
     add("etc/vintf/manifest/mid4x10-keymint.xml",
         tee_registry.MANIFEST.replace(' target-level="202604"', '').encode())
+    if h5_client:
+        fixture = Path(__file__).parent / "ram/hci_vm"
+        probe = read_local(h5_client, 2 << 20)
+        require(b"PASS remote AIDL HCI v1 reset and ACL echo via H5" in probe and
+                b"/dev/vhci" not in probe, "expected H5-only Android client")
+        add("bin/hw/mid4x10-vm-hci", probe, "vendor_mid4x10_hci_exec", "755")
+        add("etc/init/mid4x10-vm-hci.rc", (fixture / "mid4x10-vm-hci.rc").read_bytes())
+        policy = "etc/selinux/vendor_sepolicy.cil"
+        original = subprocess.check_output(["debugfs", "-R", "cat /system/vendor/" + policy, disk],
+                                           stderr=subprocess.DEVNULL)
+        require(original and b"vendor_mid4x10_hci" not in original, "unexpected Bluetooth client policy")
+        add(policy, original + b"\n" + (fixture / "h5.cil").read_bytes(), replace=True)
+        # Android init compiles the split policy on the disposable SD copy.
+        commands.append("rm /system/vendor/etc/selinux/precompiled_sepolicy")
     for name, line in (("etc/ueventd.rc", b"/dev/tee0 0660 root keystore"),
                        ("etc/selinux/vendor_file_contexts", b"/dev/tee0 u:object_r:tee_device:s0")):
         old = subprocess.check_output(["debugfs", "-R", "cat /system/vendor/" + name, disk],
                                       stderr=subprocess.DEVNULL)
         require(old and b"/dev/tee0" not in old, "unexpected vendor TEE configuration")
+        if h5_client and name.endswith("vendor_file_contexts"):
+            line += b"\n/(vendor|system/vendor)/bin/hw/mid4x10-vm-hci u:object_r:vendor_mid4x10_hci_exec:s0"
         add(name, old + b"\n" + line + b"\n", replace=True)
     if odsign:
         add("etc/init/mid4x10-odsign.rc",

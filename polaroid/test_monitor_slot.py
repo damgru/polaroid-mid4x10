@@ -9,7 +9,7 @@ import unittest
 from unittest.mock import patch
 
 from monitor_slot import prepare, radio_modules, verify_h5, verify_slot_boot
-from qemu_early import check_sd_medium, check_vm_rng, early, guest_modules, virt_psci_tree
+from qemu_early import check_sd_medium, check_vm_display, check_vm_rng, early, guest_modules, virt_psci_tree
 from qemu_handoff import check_rng_transfer
 from ram import secure_guest, system_disk
 from ram.rockchip_boot import verify_handoff
@@ -30,6 +30,8 @@ class SlotTest(unittest.TestCase):
                 check_sd_medium(args, log)
 
     def test_h5_requires_radio_and_ordered_exchange(self):
+        with self.assertRaisesRegex(ValueError, "client requires --qemu-vq0"):
+            early(Path("unused"), qemu_h5_client=Path("unused"))
         with self.assertRaisesRegex(ValueError, "requires --qemu-radio"):
             early(Path("unused"), qemu_h5=Path("unused"))
         events = (b"Loaded kernel module /lib/modules/hci_uart.ko",
@@ -132,6 +134,26 @@ class SlotTest(unittest.TestCase):
         check_rng_transfer((logs / "rng.trace").read_bytes())
         with self.assertRaises(ValueError):
             check_vm_rng(normal + b"prng_seeder: Hanging forever")
+
+    @unittest.skipUnless(os.getenv("H5_CLIENT_LOGS"), "requires private H5 Android boot logs")
+    def test_h5_android(self):
+        from check_hci_vm import check_h5_client
+        for rom, path in enumerate(os.environ["H5_CLIENT_LOGS"].split(os.pathsep)):
+            logs = Path(path)
+            normal = (logs / "normal.log").read_bytes()
+            secure = (logs / "secure.log").read_bytes()
+            verify_slot_boot(normal, secure, h5_client=True)
+            verify_handoff(normal, split=True, ram_base=0x60000000, logo=True)
+            system_disk.verify_radio(normal)
+            check_vm_rng(normal)
+            check_rng_transfer((logs / "rng.trace").read_bytes())
+            verify_h5(normal, vq0=True, rom=rom)
+            check_h5_client(normal)
+            check_vm_display(normal)
+            for bad in (normal + b"WARNING: bad device tree", normal.replace(b"vkms.ko", b"other.ko"),
+                        normal + b"init: Service 'vendor.graphics.allocator' (pid 316) exited with status 1"):
+                with self.assertRaises(ValueError):
+                    verify_slot_boot(bad, secure, h5_client=True)
 
     def test_require_private_monitor_profile(self):
         options = dict(trust_gap=True, loader_args="android", stock_slot=["boot", "recovery", "parm"],

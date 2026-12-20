@@ -1,0 +1,19 @@
+{
+  "tadu": 2,
+  "id": "t-88da6a6e-ba60-4429-bb82-1258879655fb",
+  "title": "Verify Android remote Bluetooth HAL Reset and ACL over Linux H5 with VQ0",
+  "state": "done",
+  "category": "general",
+  "type": "task",
+  "priority": "high",
+  "created": "2026-12-20",
+  "started": "2026-12-20",
+  "assignees": [
+    "agent:codex"
+  ],
+  "closed": "2026-12-20",
+  "result": "Verify Android remote Bluetooth HAL Reset and ACL over Linux H5 with VQ0",
+  "evidence": [
+    "Saved ROM 0 and ROM 1 ARM SD logs passed test_h5_android including handoff, VKMS, VINTF PID and UID, peer reset and ACL echo, client exit 0 and no Zygote or SurfaceFlinger restart. Negative tests reject wrong PID, failed exit, timing, VHCI and denials. Simulated UART only."
+  ]
+}

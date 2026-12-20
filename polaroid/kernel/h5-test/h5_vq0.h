@@ -18,6 +18,7 @@ struct h5_vq0 {
 		VQ0_DOWNLOAD, VQ0_READBACK, VQ0_RESET, VQ0_READY, VQ0_FAILED
 	} phase;
 	bool fast_baud, flow;
+	bool acl_armed;
 	u8 seq;
 	unsigned int rom, index, bytes, fragments;
 	u32 uart;
@@ -278,9 +279,23 @@ static int vq0_command(struct h5_vq0 *vq, u16 opcode, const u8 *args, u8 len, u8
 	return -EINVAL;
 }
 
+/* Each reliable command or ACL gets one reliable reply, so the two
+ * three-bit counters advance together even when wrapping from 7 to 0.
+ */
+static bool vq0_reliable(struct serdev_controller *ctrl, struct h5_vq0 *vq,
+			 u8 *pkt, size_t len)
+{
+	pkt[0] = 0x80 | vq->seq;
+	vq->seq = (vq->seq + 1) & 7;
+	pkt[0] |= vq->seq << 3;
+	return vq0_reply(ctrl, pkt, len);
+}
+
 static ssize_t h5_vq0_write(struct serdev_controller *ctrl, struct h5_vq0 *vq,
 			    const u8 *buf, size_t len)
 {
+	/* Exact synthetic HCI ACL packet from ram/hci_vm/probe.cpp. */
+	static const u8 acl[] = { 1, 0x20, 8, 0, 4, 0, 0x40, 0, 0, 0x55, 0xaa, 0xff };
 	u8 pkt[4 + 3 + 255], rsp[4 + 6 + 248] = {};
 	bool reset = vq->phase == VQ0_RESET;
 	int n, extra;
@@ -298,27 +313,37 @@ static ssize_t h5_vq0_write(struct serdev_controller *ctrl, struct h5_vq0 *vq,
 	if (n == 4 && pkt[1] == 0 && pkt[0] == vq->seq << 3)
 		return len;
 
-	/* Every reliable command receives exactly one reliable Command Complete.
-	 * The two three-bit counters therefore advance together, including wrap.
-	 */
-	if (n < 7 || pkt[0] != (0x80 | vq->seq << 3 | vq->seq) ||
-	    (pkt[1] & 15) != 1 || n != 7 + pkt[6])
+	if (n < 7 || pkt[0] != (0x80 | vq->seq << 3 | vq->seq))
+		goto fail;
+	if ((pkt[1] & 15) == 2) {
+		if (vq->phase != VQ0_READY || !vq->acl_armed ||
+		    n != 4 + sizeof(acl) || memcmp(pkt + 4, acl, sizeof(acl)))
+			goto fail;
+		vq->acl_armed = false;
+		/* Preserve type, length and payload. Replace sequence, ACK and checksum. */
+		if (!vq0_reliable(ctrl, vq, pkt, n))
+			goto fail;
+		pr_info("MID4X10: H5 Android reset and ACL echo verified\n");
+		return len;
+	}
+	if ((pkt[1] & 15) != 1 || n != 7 + pkt[6])
 		goto fail;
 	opcode = get_unaligned_le16(pkt + 4);
 	extra = vq0_command(vq, opcode, pkt + 7, pkt[6], rsp + 10);
 	if (extra < 0)
 		goto fail;
 
-	rsp[0] = 0x80 | vq->seq;
-	vq->seq = (vq->seq + 1) & 7;
-	rsp[0] |= vq->seq << 3;
 	put_unaligned_le16(((6 + extra) << 4) | 4, rsp + 1);
 	rsp[4] = 0x0e;
 	rsp[5] = 4 + extra;
 	rsp[6] = 1;
 	put_unaligned_le16(opcode, rsp + 7);
-	if (!vq0_reply(ctrl, rsp, 10 + extra))
+	if (!vq0_reliable(ctrl, vq, rsp, 10 + extra))
 		goto fail;
+	/* The firmware setup reset never arms the echo. Require a later
+	 * zero-parameter reset immediately before ACL, ignoring H5 ACKs.
+	 */
+	vq->acl_armed = !reset && vq->phase == VQ0_READY && opcode == 0x0c03 && !pkt[6];
 	if (reset)
 		pr_info("MID4X10: H5 VQ0 ROM %u verified (%u fragments, %u bytes), HCI reset observed\n",
 			vq->rom, vq->index, vq->bytes);

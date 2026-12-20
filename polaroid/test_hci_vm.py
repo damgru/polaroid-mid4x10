@@ -1,7 +1,7 @@
 """Synthetic tests for the paired console and HCI logcat check."""
 import unittest
 
-from check_hci_vm import check_hci_vm
+from check_hci_vm import check_h5_client, check_hci_vm
 
 
 CONSOLE = b"""Kernel command line: test
@@ -27,6 +27,25 @@ LOG = b"""01-01 10:00:00 1002 71 71 I aidl.android.hardware.bluetooth.service.de
 
 
 class HciVmTests(unittest.TestCase):
+    def test_h5_client(self):
+        echo = b"MID4X10: H5 Android reset and ACL echo verified\n"
+        console = CONSOLE.replace(b"hci_vhci.ko", b"mid4x10_h5_test.ko")
+        for name in (b"vendor.bluetooth-default", b"vendor.mid4x10-vm-hci"):
+            pid = b"init: ... started service '" + name + b"'"
+            console = console.replace(pid, b"init: starting service '" + name + b"'...\n" + pid)
+        run = console.replace(b"init: Service", echo + b"init: Service")
+        check_h5_client(run)
+        lines = run.splitlines(keepends=True)
+        index = next(i for i, line in enumerate(lines) if b"has pid 93" in line)
+        lines[index], lines[index+1] = lines[index+1], lines[index]
+        check_h5_client(b"".join(lines))
+        lines[index], lines[index-1] = lines[index-1], lines[index]
+        for bad in (b"".join(lines), console, echo + console, console + echo, run + echo, run + b"/lib/modules/hci_vhci.ko",
+                    run.replace(b"uid=1002", b"uid=0"), run.replace(b"status 0", b"status 1"),
+                    run.replace(b"pid=93", b"pid=92"), run + b"avc: denied vendor_mid4x10_hci"):
+            with self.subTest(console=bad), self.assertRaises(ValueError):
+                check_h5_client(bad)
+
     def test_paired(self):
         check_hci_vm(CONSOLE.replace(b"\n", b"\r\n"), LOG)
 

@@ -133,10 +133,7 @@ def check_scan(log, system, client):
             < commands[-2].start(), "wrong order of BLE commands and callback")
 
 
-def check_hci_vm(console, logcat, *, controller=False, android=None):
-    controller = controller or android is not None
-    logcat = logcat.replace(b"\r\n", b"\n")
-    console = console.replace(b"\r", b"")
+def _check_services(console, logcat, controller, transport, driver):
     require(console.count(b"Kernel command line:") == 1, "expected exactly one kernel boot")
     failure = (rb"avc:\s+denied.*(?:bluetooth|mid4x10_hci|vhci|rfkill)|permissive=1|enforcing=0"
                rb"|selinux=permissive|selinux=0|Kernel panic|hci_backend_hidl\.cc:.*assert failed"
@@ -148,14 +145,21 @@ def check_hci_vm(console, logcat, *, controller=False, android=None):
         starts = list(re.finditer(rb"init: \.\.\. started service '" + re.escape(name)
                                   + rb"' has pid ([1-9]\d*)\b", console))
         require(len(starts) == 1, "missing or repeated " + name.decode())
-        return starts[0].start(), starts[0][1]
+        start = starts[0].start()
+        if transport == "H5":
+            # The child can query VINTF before init logs the PID after fork.
+            marker = b"init: starting service '" + name + b"'..."
+            require(console.count(marker) == 1 and console.index(marker) < start,
+                    "missing or ambiguous H5 service start")
+            start = console.index(marker)
+        return start, starts[0][1]
 
     server_start, server = launch(HAL)
     client_start, client = launch(CLIENT)
-    module = console.find(b"init: Loaded kernel module /lib/modules/hci_vhci.ko\n")
+    module = console.find(b"init: Loaded kernel module /lib/modules/" + driver + b".ko\n")
     root = console.find(b"init: Switching root")
     require(0 <= module < root < server_start < client_start and server != client,
-            "wrong VHCI startup order or duplicate PID")
+            f"wrong {transport} startup order or duplicate PID")
     require(b"init: Service '" + HAL + b"' (pid " not in console, "HCI service stopped")
     exits = re.findall(rb"init: Service 'vendor\.mid4x10-vm-hci' \(pid (\d+)\) ([^\n]*)", console)
     lookups = [(server, b"hal_bluetooth_default", server_start)]
@@ -173,6 +177,22 @@ def check_hci_vm(console, logcat, *, controller=False, android=None):
                   + b":s0) Found " + SERVICE + b" in device VINTF manifest.")
         require(lookup in console[start:end], "HCI VINTF lookup missing for " + domain.decode())
 
+    return server, client, client_start, end
+
+
+def check_h5_client(console):
+    console = console.replace(b"\r", b"")
+    _, _, start, end = _check_services(console, b"", False, "H5", b"mid4x10_h5_test")
+    echo = b"MID4X10: H5 Android reset and ACL echo verified"
+    require(console.count(echo) == 1 and echo in console[start:end] and
+            b"/lib/modules/hci_vhci.ko" not in console, "missing or ambiguous H5 Android exchange")
+
+
+def check_hci_vm(console, logcat, *, controller=False, android=None):
+    controller = controller or android is not None
+    logcat = logcat.replace(b"\r\n", b"\n")
+    console = console.replace(b"\r", b"")
+    server, client, _, _ = _check_services(console, logcat, controller, "VHCI", b"hci_vhci")
     expected = [
         (server, b"aidl." + TAG + b"Bluetooth HAL starting"),
         (client, PROBE + b"AIDL remote service verified version=1"),

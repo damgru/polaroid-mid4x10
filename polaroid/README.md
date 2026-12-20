@@ -1734,6 +1734,47 @@ To retest saved private serial evidence, set `H5_SLOT_LOG` to the basic
 guest log, `H5_VQ0_LOG` to ROM 0 and `H5_ROM1_LOG` to ROM 1 when running
 `test_monitor_slot.py`. Do not publish these logs or the firmware.
 
+#### Android HCI client over H5
+
+Build the probe from the ARMv7 AOSP product with generated AIDL headers.
+Build the instrumented display module against the same kernel as the H5
+module. Choose fresh private output directories. Use the raw virtual
+graphics build for `VM_RAW`, as for `tee_image.py --vm-graphics`.
+
+```sh
+python3 -B polaroid/android/build_hci_vm.py --h5 "$AOSP" "$PRODUCT" "$HCI_OUT"
+polaroid/kernel/build-qemu-vkms.sh "$TEE_SD_OUT" "$VKMS_OUT"
+```
+
+Append both arguments to the VQ0 command above, including the virtual
+RNG option. Repeat with the other ROM selector.
+
+```sh
+    --qemu-monitor-graphics "$VKMS_OUT/vkms.ko" "$VM_RAW" \
+    --qemu-h5-client "$HCI_OUT/mid4x10-vm-hci"
+```
+
+The client opens the original Bluetooth HAL through Binder without
+creating a VHCI controller. Android init recompiles the split policy
+on the private copy using the 202604 client rules in `ram/hci_vm/h5.cil`.
+The guest compiler starts before linkerconfig exists. The check allows
+its specific missing-configuration warning once in this mode. It rejects
+Bluetooth denials, disabled enforcement and other uppercase warnings.
+
+After firmware setup, the simulated UART peer requires another HCI Reset
+followed by the client's exact ACL packet. The client must receive both
+callbacks and close the HAL before exiting successfully. The console
+check correlates the kernel exchange with the two processes, their UID,
+SELinux domains, VINTF queries and the client exit. To replay both saved
+runs set `H5_CLIENT_LOGS` to the two private directories separated by a
+colon in ROM order. Each contains normal.log, secure.log and rng.trace.
+
+Without virtual graphics, the allocator exited with status 1 and init
+restarted SurfaceFlinger and Zygote during the longer test. The client
+exchange alone is insufficient. The test now requires VKMS and checks
+all three processes through client exit. It does not check pairing or
+the physical display and UART.
+
 ### Radio firmware in the SD guest
 
 For a radio check, append `--qemu-radio "$RADIO_PRIVATE"` to the

@@ -1,15 +1,17 @@
-// QEMU fixture only. Actual AIDL service, synthetic controller behind Linux VHCI.
+// QEMU fixture only. The remote AIDL service talks to a synthetic VHCI or H5 controller.
 #include <aidl/android/hardware/bluetooth/BnBluetoothHciCallbacks.h>
 #include <aidl/android/hardware/bluetooth/IBluetoothHci.h>
 #include <android/binder_manager.h>
 #include <android/binder_process.h>
 #include <android/log.h>
-#include <fcntl.h>
 #include <unistd.h>
 #include <atomic>
+#ifndef MID4X10_H5
+#include <fcntl.h>
 #include <thread>
 #include <cstring>
 #include <cstdio>
+#endif
 #include <cerrno>
 
 using namespace aidl::android::hardware::bluetooth;
@@ -23,7 +25,9 @@ using Packet = std::vector<uint8_t>;
             _exit(1);                                                                              \
         }                                                                                          \
     } while (0)
+#ifndef MID4X10_H5
 #include "../vhci_peer.h"
+#endif
 
 static const Packet acl{1, 0x20, 8, 0, 4, 0, 0x40, 0, 0, 0x55, 0xaa, 0xff};
 static const Packet reset{3, 0x0c, 0};
@@ -80,6 +84,7 @@ int main()
     CHECK(hal->getInterfaceVersion(&version).isOk() && version == IBluetoothHci::version);
     CHECK(hal->getInterfaceHash(&hash).isOk() && hash == IBluetoothHci::hash);
     LOG("AIDL remote service verified version=%d", version);
+#ifndef MID4X10_H5
     int fd = open("/dev/vhci", O_RDWR | O_CLOEXEC);
     CHECK(fd >= 0);
     uint8_t create[] = {0xff, 0}, index[4];
@@ -91,6 +96,7 @@ int main()
         }
         _exit(4);
     }).detach();
+#endif
     auto cb = ndk::SharedRefBase::make<Callback>();
     CHECK(hal->initialize(cb).isOk());
     cb->wait(1);
@@ -99,6 +105,10 @@ int main()
     CHECK(hal->sendAclData(acl).isOk());
     cb->wait(3);
     CHECK(hal->close().isOk());
+#ifdef MID4X10_H5
+    LOG("PASS remote AIDL HCI v1 reset and ACL echo via H5");
+#else
     LOG("PASS remote AIDL HCI v1 reset and ACL echo via VHCI");
+#endif
     _exit(0);
 }

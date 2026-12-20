@@ -336,10 +336,9 @@ def guest_modules(build, vkms=None, rng=None, *, radio=None, h5=None):
     entries = vkms_entries(build, vkms) if vkms is not None else []
     if radio is not None:
         from monitor_slot import radio_modules
-        require(vkms is None, "radio requires the monitor profile")
-        entries = radio_modules(build, radio, h5=h5)
+        entries.extend(radio_modules(build, radio, h5=h5))
     if rng is None:
-        return entries
+        return merge_modules(entries)
     from ram.system_disk import input_modules
     require(rng.name == "virt-rng" and rng.is_dir() and not rng.is_symlink(),
             "expected private virt-rng directory")
@@ -348,13 +347,19 @@ def guest_modules(build, vkms=None, rng=None, *, radio=None, h5=None):
         require(not path.is_symlink() and path.is_file() and 52 < path.stat().st_size <= 2 * MIB,
                 "expected a local ARM RNG module")
     release = (build / "include/config/kernel.release").read_bytes().strip()
-    combined = {}
-    for path, mode, data in input_modules(rng.parent, virtio_rng=True) + entries:
+    entries = input_modules(rng.parent, virtio_rng=True) + entries
+    for path, mode, data in entries:
         if path.endswith(("rng-core.ko", "virtio-rng.ko")):
             name = Path(path).stem.replace("-", "_").encode()
             require(data[:7] == b"\x7fELF\1\1\1" and struct.unpack_from("<HH", data, 16) == (1, 40)
                     and b"name=" + name + b"\0" in data and b"vermagic=" + release + b" " in data,
                     "wrong ARM RNG module")
+    return merge_modules(entries)
+
+
+def merge_modules(entries):
+    combined = {}
+    for path, mode, data in entries:
         key = path, mode
         combined[key] = combined.get(key, b"") + data
     return [(path, mode, data) for (path, mode), data in combined.items()]
@@ -747,7 +752,12 @@ def check_sd_medium(cmdline, log=None):
 def early(build, *, memory=False, full_stock=None, irq=False, timer=False, pid1=False, product=None,
           synthetic_sd=False, tablet_system=None, qemu_vkms=None, vkms_seconds=None, qemu_dual=False,
           qemu_rng=None, stock_slot=None, rockchip_fixups=False, loader_fdt=None, loader_args=None,
-          trust_gap=False, qemu_monitor=None, qemu_radio=None, qemu_h5=None, qemu_vq0=False, qemu_rom=0):
+          trust_gap=False, qemu_monitor=None, qemu_radio=None, qemu_h5=None, qemu_vq0=False, qemu_rom=0,
+          qemu_h5_client=None, qemu_monitor_graphics=None):
+    require(qemu_monitor_graphics is None or qemu_monitor, "monitor graphics requires --qemu-monitor")
+    require(qemu_h5_client is None or qemu_vq0, "H5 client requires --qemu-vq0")
+    require(qemu_h5_client is None or qemu_monitor_graphics,
+            "H5 client needs --qemu-monitor-graphics for stable SurfaceFlinger")
     require(qemu_rom in (0, 1) and (not qemu_rom or qemu_vq0), "ROM 1 requires --qemu-vq0")
     require(not qemu_vq0 or qemu_h5, "VQ0 requires --qemu-h5")
     require(qemu_h5 is None or qemu_radio, "H5 requires --qemu-radio")
@@ -821,7 +831,8 @@ def early(build, *, memory=False, full_stock=None, irq=False, timer=False, pid1=
         from ram.system_disk import first_stage
         init = read_local(product / "ramdisk/init", 8 * MIB)
         entry = android_entry(init)
-        modules = guest_modules(build, qemu_vkms, qemu_rng, radio=qemu_radio, h5=qemu_h5)
+        display = qemu_monitor_graphics[0] if qemu_monitor_graphics else qemu_vkms
+        modules = guest_modules(build, display, qemu_rng, radio=qemu_radio, h5=qemu_h5)
         payload = first_stage(init, sd=True, metadata=True, extra=modules)
     else:
         payload = archive(probe_init() if pid1 else b"unused").ljust(1260000, b"\0")
@@ -829,7 +840,8 @@ def early(build, *, memory=False, full_stock=None, irq=False, timer=False, pid1=
         card, uid = None, UID
         if qemu_monitor:
             work, aosp, client = qemu_monitor
-            tablet_system = stage(Path(tmp), aosp, product, client)
+            graphics = qemu_monitor_graphics[1] if qemu_monitor_graphics else None
+            tablet_system = stage(Path(tmp), aosp, product, client, graphics, h5_client=qemu_h5_client)
         if tablet:
             from ram.sd_card import make_card
             require(not tablet_system.is_symlink() and tablet_system.is_file() and
@@ -962,8 +974,11 @@ def early(build, *, memory=False, full_stock=None, irq=False, timer=False, pid1=
                     reservation = (r2, span)
             if qemu_monitor:
                 normal = monitor_slot.boot(Path(tmp), build, work, card, path, r2, base, blob,
-                                           radio=bool(qemu_radio), trace_rng=qemu_rng is not None)
+                                           radio=bool(qemu_radio), trace_rng=qemu_rng is not None,
+                                           h5_client=qemu_h5_client is not None)
                 check_sd_medium(actual, normal)
+                if qemu_h5_client:
+                    check_vm_display(normal)
                 if qemu_h5 is not None:
                     monitor_slot.verify_h5(normal, vq0=qemu_vq0, rom=qemu_rom)
                     if qemu_vq0:
@@ -1025,6 +1040,9 @@ if __name__ == "__main__":
                         help="verify the VQ0 download with --qemu-h5 (default ROM 0)")
     parser.add_argument("--qemu-rom", type=int, choices=(0, 1), default=0,
                         help="select the simulated controller revision for --qemu-vq0")
+    parser.add_argument("--qemu-monitor-graphics", nargs=2, type=Path, metavar=("VKMS_KO", "VM_RAW"),
+                        help="stage virtual graphics for a longer --qemu-monitor run")
+    parser.add_argument("--qemu-h5-client", type=Path, help="run the Android Binder probe with --qemu-vq0")
     parser.add_argument("--qemu-h5", type=Path, metavar="H5_TEST_KO",
                         help="exercise Realtek H5 on a simulated UART with --qemu-radio")
     parser.add_argument("--qemu-radio", type=Path, metavar="RADIO_PRIVATE",
@@ -1044,7 +1062,8 @@ if __name__ == "__main__":
               qemu_rng=args.qemu_rng, stock_slot=args.stock_slot, rockchip_fixups=args.rockchip_fixups,
               loader_fdt=args.loader_fdt, loader_args=args.loader_args, trust_gap=args.trust_gap,
               qemu_monitor=args.qemu_monitor, qemu_radio=args.qemu_radio, qemu_h5=args.qemu_h5,
-              qemu_vq0=args.qemu_vq0, qemu_rom=args.qemu_rom)
+              qemu_vq0=args.qemu_vq0, qemu_rom=args.qemu_rom, qemu_h5_client=args.qemu_h5_client,
+              qemu_monitor_graphics=args.qemu_monitor_graphics)
     except TabletBlocked as error:
         raise SystemExit(str(error)) from None
     stage = "time_init" if args.irq else "IRQ initialization"
