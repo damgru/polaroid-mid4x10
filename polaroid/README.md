@@ -339,6 +339,20 @@ a temporary DTB gives 288 IDs and mask 0x01. The test checks both
 results with two emulated CPU interfaces and only CPU0 running. It stops
 at time_init entry, before testing interrupt delivery or physical hardware.
 
+To follow the first periodic tick with the same control and remapped GIC, run
+
+```sh
+python3 -B polaroid/qemu_early.py "$ANDROID_BUILD" --full-stock "$STOCK_DTB" --timer
+```
+
+The test sets the QEMU CPU counter to the 24 MHz rate verified in both
+trees. At HZ=100 Linux programmed a 240,000-cycle interval. The physical
+ARM timer in QEMU raised PPI 14 (hardware ID 30, Linux IRQ 26 in this
+build). On CPU0 the counter advanced and jiffies increased by one across
+tick_periodic. The two Rockchip timer probes returned zero. The tick came
+from the ARM timer. The board's oscillator, PLLs and timer registers
+remain untested. This test ends before userspace.
+
 The private loader's bootrk path and the Rockchip reference at 1ab854d
 (common/cmd_bootrk.c, common/image-fdt.c and lib/lmb.c) support a
 conditional estimate. Assume the loader's 128 MiB sizing cap is reached,

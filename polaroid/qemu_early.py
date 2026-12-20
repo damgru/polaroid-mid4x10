@@ -86,7 +86,21 @@ def check_gic(remap, count, mask):
     require((count, mask) == expected, f"unexpected GIC IDs={count} CPU0 mask={mask:#x}")
 
 
-def observe(sock, syms, base, blob, stale, mib=None, remap=None):
+RATE = 24000000
+
+
+def check_timer(path):
+    require(cells(path, "/timer", "clock-frequency") == (RATE,) and
+            cells(path, "/timer", "interrupts")[:6] == (1, 13, 0xf04, 1, 14, 0xf04),
+            "unexpected ARM timer clock or physical PPIs")
+
+
+def check_tick(hwirq, irq, ppi, before, after):
+    require(hwirq == 30 and irq == ppi != 0, "expected nonsecure physical PPI 14")
+    require((after - before) % (1 << 32) == 1, "expected one periodic tick")
+
+
+def observe(sock, syms, base, blob, stale, mib=None, remap=None, timer=False):
     def read(address, size):
         data = bytes.fromhex(request(sock, f"m{address:x},{size:x}").decode())
         require(len(data) == size, "short kernel memory read")
@@ -167,9 +181,58 @@ def observe(sock, syms, base, blob, stale, mib=None, remap=None):
         stop(syms["time_init"], armed=True)
         label = "virt" if remap else "unmapped control"
         print(f"GIC {label}: IDs={count} CPU0 mask={mask:#x}, reached time_init")
+        if timer and remap:
+            require(request(sock, f"Z1,{syms['rest_init']:x},4") == b"OK", "cannot guard rest_init")
+
+            def args():
+                return struct.unpack_from("<2I", bytes.fromhex(request(sock, "g").decode()))
+
+            for key in ("of_clk_init", "rk3128_common_clk_init", "timer_probe", "arch_timer_of_init",
+                        "arch_timer_register", "arch_timer_starting_cpu", "arch_timer_set_next_event_phys"):
+                stop(syms[key])
+            cycles, event = args()
+            require(cycles == RATE // 100 and event != 0, "unexpected physical timer interval")
+            stop(syms["arch_counter_register"])
+
+            def counter():
+                ret = stop(syms["arch_counter_get_cntpct"])
+                stop(ret)
+                low, high = args()
+                return low + (high << 32)
+
+            t1 = counter()
+            t2 = counter()
+            require(0 < t1 < t2 and word("arch_timer_read_counter") == syms["arch_counter_get_cntpct"],
+                    "physical ARM counter did not advance")
+            print(f"CNTPCT: {t1} -> {t2}")
+            for _ in range(2):
+                ret = stop(syms["rk_timer_init"])
+                stop(syms["rk_timer_probe"])
+                stop(ret)
+                require(args()[0] == 0, "Rockchip timer driver registration failed")
+            stop(syms["random_init"])
+            require(word("arch_timer_rate") == RATE and word("arch_timer_uses_ppi") == 0,
+                    "expected 24 MHz physical timer")
+            before = word("jiffies")
+            stop(word("handle_arch_irq"))
+            stop(syms["generic_handle_domain_irq"])
+            hwirq = args()[1]
+            stop(syms["handle_percpu_devid_irq"])
+            stop(syms["arch_timer_handler_phys"])
+            irq, dev = args()
+            stop(syms["tick_handle_periodic"])
+            require(dev == event == args()[0], "clock event device changed")
+            ret = stop(syms["tick_periodic"])
+            require(args()[0] == 0, "not the boot CPU")
+            stop(ret)
+            after = word("jiffies")
+            ppi, = struct.unpack("<I", read(syms["arch_timer_ppi"] + 4, 4))
+            check_tick(hwirq, irq, ppi, before, after)
+            print(f"ARM timer: {RATE} Hz, {cycles} cycles, hwirq={hwirq} IRQ={irq}, CPU0 jiffies +1")
 
 
-def early(build, *, memory=False, full_stock=None, irq=False):
+def early(build, *, memory=False, full_stock=None, irq=False, timer=False):
+    irq = irq or timer
     kernel, _ = check_build(build)
     require({"CONFIG_BOOT_CONFIG_FORCE=y", "CONFIG_ARCH_ROCKCHIP=y",
              "CONFIG_BLK_DEV_INITRD=y", "# CONFIG_THUMB2_KERNEL is not set"}
@@ -183,6 +246,10 @@ def early(build, *, memory=False, full_stock=None, irq=False):
         require({"CONFIG_HIGHMEM=y", "CONFIG_CMA_SIZE_MBYTES=24", "CONFIG_ARCH_KEEP_MEMBLOCK=y"}
                 <= config and not {"CONFIG_NUMA=y", "CONFIG_PHYS_ADDR_T_64BIT=y"} & config,
                 "unexpected memblock ABI")
+    if timer:
+        require("CONFIG_HZ=100" in config, "expected HZ=100")
+        if full_stock is not None:
+            check_timer(full_stock)
     syms = symbols(build / "vmlinux")
     image = read_local(build / "arch/arm/boot/Image", 0x2000000)
     # A gzip CPIO plus zero padding and synthetic XBC. No userspace is ever run.
@@ -193,7 +260,10 @@ def early(build, *, memory=False, full_stock=None, irq=False):
                              full_stock=full_stock)
         args = " ".join(x for x in args.split() if not x.startswith("androidboot."))
         cases = ((False, False, None), (True, False, None), (False, True, None))
-        if irq:
+        if timer:
+            check_timer(path)
+            cases = ((False, False, True),)
+        elif irq:
             cases = ((False, False, False), (False, False, True))
         for move, stale, remap in cases:
             if irq:
@@ -210,9 +280,9 @@ def early(build, *, memory=False, full_stock=None, irq=False):
             # QEMU virt starts at 0x40000000, 512 MiB below the RK3126 RAM bank.
             run(ENTRY, kernel, r2, image, tree, external_ramdisk=(base, blob),
                 # Two CPU interfaces expose a nonzero GIC target mask. CPU1 stays off.
-                memory_mib=mib + 512, cpus=2 if irq else 1,
+                memory_mib=mib + 512, cpus=2 if irq else 1, cntfrq=RATE if timer else None,
                 after_image=partial(observe, syms=syms, base=base, blob=blob, stale=stale,
-                                    mib=mib if measure and not stale else None, remap=remap))
+                                    mib=mib if measure and not stale else None, remap=remap, timer=timer))
 
 
 if __name__ == "__main__":
@@ -223,7 +293,9 @@ if __name__ == "__main__":
     mode.add_argument("--full-stock", type=Path, help="stock DTB for the 1 GiB memory experiment")
     parser.add_argument("--irq", action="store_true",
                         help="compare unmapped and virt GIC on in-place layout through time_init entry")
+    parser.add_argument("--timer", action="store_true", help="follow first physical timer tick on virt GIC")
     args = parser.parse_args()
-    early(args.build, memory=args.memory, full_stock=args.full_stock, irq=args.irq)
+    early(args.build, memory=args.memory, full_stock=args.full_stock, irq=args.irq, timer=args.timer)
     stage = "time_init" if args.irq else "IRQ initialization"
-    print(f"Stopped before {stage}. No physical firmware or userspace tested.")
+    end = "after tick_periodic" if args.timer else f"before {stage}"
+    print(f"Stopped {end}. No physical firmware or userspace tested.")

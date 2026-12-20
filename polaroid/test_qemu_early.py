@@ -6,10 +6,17 @@ import struct
 from pathlib import Path
 import unittest
 
-from qemu_early import check_gic, early, page_set, regions
+from qemu_early import check_gic, check_tick, early, page_set, regions
 
 
 class GicTest(unittest.TestCase):
+    def test_physical_ppi_and_exactly_one_tick(self):
+        check_tick(30, 26, 26, 0xffffffff, 0)
+        for args in ((27, 26, 26, 0, 1), (30, 25, 26, 0, 1), (30, 0, 0, 0, 1),
+                     (30, 26, 26, 4, 4), (30, 26, 26, 4, 6)):
+            with self.assertRaises(ValueError):
+                check_tick(*args)
+
     def test_handler_alone_does_not_prove_a_live_controller(self):
         for remap, count, mask in ((True, 288, 1), (False, 1020, 255)):
             check_gic(remap, count, mask)
@@ -41,6 +48,13 @@ class MemblockTest(unittest.TestCase):
 
 @unittest.skipUnless(os.getenv("EARLY_QEMU_BUILD"), "requires ARM hardware build and QEMU")
 class EarlyBootTest(unittest.TestCase):
+    def test_timer(self):
+        with redirect_stdout(io.StringIO()) as output:
+            early(Path(os.environ["EARLY_QEMU_BUILD"]), timer=True)
+        self.assertIn("CNTPCT:", output.getvalue())
+        self.assertIn("ARM timer: 24000000 Hz, 240000 cycles, hwirq=30", output.getvalue())
+        self.assertIn("CPU0 jiffies +1", output.getvalue())
+
     def test_virt_gic_and_unmapped_control(self):
         with redirect_stdout(io.StringIO()) as output:
             early(Path(os.environ["EARLY_QEMU_BUILD"]), irq=True)

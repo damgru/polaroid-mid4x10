@@ -1,0 +1,19 @@
+{
+  "tadu": 2,
+  "id": "t-5583bb12-f9ad-4398-b6a7-6a5a56ddefbb",
+  "title": "Trace physical ARM timer interrupts and periodic Linux ticks on the emulated board",
+  "state": "done",
+  "category": "general",
+  "type": "task",
+  "priority": "high",
+  "created": "2026-12-20",
+  "started": "2026-12-20",
+  "assignees": [
+    "agent:codex"
+  ],
+  "closed": "2026-12-20",
+  "result": "Trace physical ARM timer interrupts and periodic Linux ticks on the emulated board",
+  "evidence": [
+    "Full-stock QEMU 1 GiB HW77 reached tick_periodic on CPU0, CNTPCT advanced, physical PPI 14 mapped to IRQ 26 and jiffies increased by one. No board execution."
+  ]
+}
