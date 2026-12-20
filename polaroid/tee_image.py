@@ -540,6 +540,42 @@ def verify_audio_wake(log):
                 "missing or repeated audio screen state " + state.decode())
 
 
+def launcher_frame_ms(log, pid, uid):
+    """Optional AOSP ApplicationStartInfo sample. A service start is not a home launch."""
+    from check_launch import HOME, SHORT
+
+    lines = log.splitlines()
+    if lines.count(b"MID4X10-start-info") != 1 or lines.count(b"MID4X10-end-info") != 1:
+        return None
+    sample = lines[lines.index(b"MID4X10-start-info") + 1:lines.index(b"MID4X10-end-info")]
+    if any(b"Permission Denial" in line or b"DUMP TIMEOUT" in line for line in sample):
+        return None
+    # ApplicationStartInfo has no activity token. Only accept one activity in
+    # the package history and require the matching launcher process and intent.
+    records = re.split(rb"^ +ApplicationStartInfo #\d+:$", b"\n".join(sample), flags=re.M)[1:]
+    activities = [record for record in records if b"reason=START ACTIVITY" in record]
+    if len(activities) != 1:
+        return None
+    record = activities[0]
+    identity = b" pid=" + pid + b" realUid=" + uid + b" packageUid=" + uid + b" definingUid=" + uid + b" user=0"
+    intent = b" intent=Intent { act=android.intent.action.MAIN cat=[android.intent.category.HOME] cmp=" + SHORT + b" }"
+    package = b" package=" + HOME + b" process=" + HOME + b" startupState=2 reason=START ACTIVITY "
+    if identity not in record.splitlines() or intent not in record.splitlines() or not re.search(
+            rb"^" + re.escape(package) + rb"startType=(COLD|WARM|HOT) launchMode=\d+ wasForceStopped=false"
+            rb"( startComponent=ACTIVITY)?$", record, re.M):
+        return None
+    times = re.findall(rb"^ timestamps: (.*)$", record, re.M)
+    if len(times) != 1 or not all(re.fullmatch(rb"\d{1,3}=\d{1,19}", item) for item in times[0].split()):
+        return None
+    pairs = re.findall(rb"(\d+)=(\d+)", times[0])
+    stamps = dict(pairs)
+    if len(pairs) != len(stamps) or not {b"0", b"4"} <= stamps.keys():
+        return None
+    # START_TIMESTAMP_LAUNCH and START_TIMESTAMP_FIRST_FRAME use uptime nanos.
+    start, end = int(stamps[b"0"]), int(stamps[b"4"])
+    return (end - start) // 1_000_000 if 0 < start < end else None
+
+
 def verify_desktop(log):
     """Check the final window dump after verify_boot_completed has passed."""
     from check_launch import CLASS, HOME, SHORT, UI, check_windows
@@ -578,13 +614,17 @@ def verify_desktop(log):
             "missing top-resumed launcher")
     check_windows(dump[1], ui, launcher, token, task)
 
-    # Only warm and cold transitions emit this metric. A hot resume may
-    # have a perfectly valid desktop without a first-draw observation.
+    # Only warm and cold transitions emit the event. An independent
+    # ApplicationStartInfo record may retain a first-frame timestamp.
     if len(activities) == 1:
         draws = list(re.finditer(rb"^I/wm_activity_launch_time" + child + rb"\[0," + token
                                  + b"," + re.escape(SHORT) + rb",(\d+)\]\r*$", log[:dump.start()], re.M))
+        sample = launcher_frame_ms(log[activities[0].end():dump.start()], *launcher)
         if len(draws) == 1 and draws[0].start() > activities[0].end():
-            return int(draws[0][1])
+            delay = int(draws[0][1])
+            return delay if sample is None or sample == delay else None
+        if not draws:
+            return sample
     return None
 
 

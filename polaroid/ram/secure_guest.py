@@ -35,7 +35,9 @@ WINDOWS = (
     b"    mOwnerUid=|    mHasSurface=|      Surface: shown=|    isOnScreen=|"
     b"    isVisible=|  mSystemBooted=)|DUMP TIMEOUT|Permission Denial|Permission denied' "
 )
-DESKTOP = (WAKE + b"; ready=$?; echo MID4X10-wake-result=$ready; echo MID4X10-window-start; "
+START_INFO = (b"echo MID4X10-start-info; dumpsys -t 45 activity start-info com.android.launcher3 "
+              b"&& echo MID4X10-end-info; ")
+DESKTOP = (WAKE + b"; ready=$?; echo MID4X10-wake-result=$ready; " + START_INFO + b"echo MID4X10-window-start; "
            + WINDOWS + b"&& echo MID4X10-window-end || echo MID4X10-window-error\n")
 
 

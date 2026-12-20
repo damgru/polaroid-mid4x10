@@ -255,7 +255,9 @@ def boot(tmp, build, work, card, path, r2, base, blob, *, radio=False, trace_rng
     if desktop:
         from tee_image import verify_boot_completed, verify_desktop
         enabled = verify_boot_completed(normal, secure)
-        verify_desktop(normal)
+        delay = verify_desktop(normal)
+        if delay is not None:
+            print("Launcher3 first frame delay (ms):", delay)
         print(f"PASS SD screen enabled at {enabled} ms, BOOT_COMPLETED and focused Launcher3")
     if radio:
         system_disk.verify_radio(normal)

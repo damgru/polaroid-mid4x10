@@ -228,6 +228,28 @@ cmd() { test "$*" = "window dismiss-keyguard" && echo request; }
         self.assertIsNone(verify_desktop(log.replace(b"\n", b"\r\n")))
         draw = b"I/wm_activity_launch_time(  680): [0,143,com.android.launcher3/.uioverrides.QuickstepLauncher,1305]\n"
         self.assertEqual(verify_desktop((events + draw + dump).replace(b"\n", b"\r\n")), 1305)
+        info = b"""MID4X10-start-info
+        ApplicationStartInfo #0:
+ pid=703 realUid=10044 packageUid=10044 definingUid=10044 user=0
+ package=com.android.launcher3 process=com.android.launcher3 startupState=2 reason=START ACTIVITY startType=WARM launchMode=0 wasForceStopped=false startComponent=ACTIVITY
+ intent=Intent { act=android.intent.action.MAIN cat=[android.intent.category.HOME] cmp=com.android.launcher3/.uioverrides.QuickstepLauncher }
+ timestamps: 0=500000001 4=1805500000
+        ApplicationStartInfo #1:
+ package=com.android.launcher3 process=com.android.launcher3 startupState=0 reason=SERVICE
+ timestamps: 0=20000000 1=21000000
+MID4X10-end-info
+"""
+        self.assertEqual(verify_desktop((events + info + dump).replace(b"\n", b"\r\n")), 1305)
+        self.assertEqual(verify_desktop(events + draw + info + dump), 1305)
+        self.assertIsNone(verify_desktop(events + draw.replace(b"1305", b"1306") + info + dump))
+        for bad in (info * 2, info.replace(b"pid=703", b"pid=704"), info.replace(b"user=0", b"user=1"),
+                    info.replace(b"realUid=10044", b"realUid=10045"), info.replace(b"State=2", b"State=0"),
+                    info.replace(b"START ACTIVITY", b"SERVICE"), info.replace(b"SERVICE", b"START ACTIVITY"),
+                    info.replace(b"State=2", b"State=1"), info.replace(b"4=1805500000", b""),
+                    info.replace(b"4=", b"3="), info.replace(b"4=", b"4=5 4="),
+                    info.replace(b"1805500000", b"15"), info.replace(b"QuickstepLauncher", b"FallbackHome"),
+                    info.replace(b"MID4X10-end-info", b"DUMP TIMEOUT")):
+            self.assertIsNone(verify_desktop(events + bad + dump))
         for missing in (events + draw * 2 + dump, draw + log, log + draw,
                         events + draw.replace(b"680", b"681") + dump,
                         events + draw.replace(b"143", b"144") + dump,

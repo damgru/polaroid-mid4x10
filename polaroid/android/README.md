@@ -5350,6 +5350,27 @@ Never substitute a FallbackHome duration, the screen enable timestamp
 or a time measured on the host. Missing timing leaves the separate
 visibility and process checks in force.
 
+The private guest also samples `dumpsys activity start-info com.android.launcher3`
+before the final window observation. ActivityMetricsLogger uses uptime
+nanoseconds for both the launch observer and the first frame. If the
+event is absent, use the integer millisecond delta from ApplicationStartInfo
+keys 0 and 4 only for one completed HOME activity record with the same
+PID, UIDs, user and component. This history lacks an activity token, so
+multiple activity records are ambiguous. A service start, missing or
+duplicate timestamps, a cancelled transition or conflicting durations
+cannot establish first-frame latency.
+
+In a single-core SD guest with one normal broadcast queue, Launcher3
+started as a Quickstep service before the warm HOME activity. The first
+HOME record had only key 0. While the virtual display reported awake
+and powered, keyguard held a sleep token and the activity reported
+`reportedDrawn=false`. The start record subsequently changed to
+STARTUP_STATE_ERROR without key 4. A top-resumed callback from the same
+PID followed. This does not measure a successful first frame. Manual
+diagnostics included temporary WindowManager logging. A monotonic logcat
+query also triggered a shell syslog_read denial. The automated sampling
+uses only ActivityManager and does not request kernel log access.
+
 
 In the two-core run with rebuilt Launcher3, system_server started at
 188278 ms, ActivityManager was ready at 278062 ms and screen enable

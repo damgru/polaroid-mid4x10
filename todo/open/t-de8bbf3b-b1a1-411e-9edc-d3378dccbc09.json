@@ -10,5 +10,8 @@
   "started": "2026-12-20",
   "assignees": [
     "agent:codex"
+  ],
+  "notes": [
+    "Added ApplicationStartInfo sampling and matching first-frame checks. Single-queue guest showed WARM HOME after a service launch, a keyguard sleep token and reportedDrawn=false, then startupState=1 without key 4. Top-resumed alone cannot establish latency. Still need a successful measured transition. 168 tests passed, one H5 replay skipped."
   ]
 }
