@@ -2960,6 +2960,46 @@ coexist with the following separate failures in the 7.3.9 guest.
   140 and AccessibilityEvent 288 versus 276. Validate both ends before
   using the telemetry.
 
+#### ARM32 accounting experiment
+
+Use a dedicated Android 17 r1 source checkout for this board. This
+patch sets the kernel-width flag on two BPF objects in that checkout.
+Do not apply it to a product using a 64-bit kernel, even if its Android
+applications use 32-bit ARM. In a separate kernel build enable DWARF5
+and DEBUG_INFO_BTF with pahole 1.31, then check boot memory again.
+The first BTF build exceeded the modeled decompressor limit.
+The default board build does not enable these options.
+
+```sh
+patch="$PWD/polaroid/android/mid4x10-bpf32.patch"
+git -C "$AOSP/system/bpfprogs" apply --check "$patch" &&
+    git -C "$AOSP/system/bpfprogs" apply "$patch"
+```
+
+Rebuild timeInState.bpf and dmabufIter.bpf and include them in the
+system image. The test rebuilt just these objects using the product
+Clang r584948b flags with MID4X10_RK3126_KERNEL32, then updated a
+private copy of the guest. The full Soong rebuild remains untested.
+Compare a boot on the original kernel, one with BTF only and one
+with both changes. For each, save a private logcat spanning BpfLoader-rs
+startup through suspend service initialization and run
+
+```sh
+python3 -B polaroid/check_wakelock.py "$PRIVATE_LOGCAT" --accounting
+```
+
+Without BTF both objects failed with errno 3. With BTF alone the
+timeInState loader error disappeared, but the code still used the
+wrong next_pid offset. The DMA-BUF iterator failed with errno 13
+because the relocated context access used four bytes in an eight-byte
+slot. With both changes the loader attached and pinned iter_dmabuf
+and reported no error for timeInState. The test uses aligned 8-byte
+iterator arguments and 4-byte nested ARM pointers. The 64-bit inode
+field remains intact. The Android consumer still has a 32-bit inode
+field. Validate real allocation sizes, names, large inode handling
+and per-UID CPU counters before relying on these statistics. The
+fuseMedia and UprobeStats failures remain separate.
+
 ### Verify the UDC path in a built tablet image
 
 From the repository root run these read-only checks with the SD kernel

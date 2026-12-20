@@ -1,7 +1,7 @@
 """Require positive evidence from the loader and suspend service."""
 import unittest
 
-from check_wakelock import check, EXPECTED
+from check_wakelock import check, CPU, DMA, EXPECTED, ITERATOR
 
 
 class WakelockTest(unittest.TestCase):
@@ -16,3 +16,17 @@ class WakelockTest(unittest.TestCase):
                     *[log.replace(row, b"") for row in rows]):
             with self.subTest(bad=bad), self.assertRaises(ValueError):
                 check(bad)
+
+    def test_accounting(self):
+        ordered = [CPU, *EXPECTED[:-1], DMA, ITERATOR, EXPECTED[-1]]
+        rows = [b"root 354 354 I BpfLoader-rs: " + msg for msg in ordered]
+        rows.append(b"1000 260 266 I android.system.suspend-service: KernelWakelockDuration initialized")
+        log = b"\n".join(rows)
+        check(log, accounting=True)
+        for bad in (log.replace(ITERATOR, b""), log.replace(CPU, b""),
+                    log + b"\nE BpfLoader-rs: Error when loading /system/etc/bpf/cputimeinstate/timeInState.bpf",
+                    log + b"\nE BpfLoader-rs: Error when loading /system/etc/bpf/dmabuf/dmabufIter.bpf",
+                    log.replace(b" 354 ", b" 358 ", 1)):
+            check(bad)
+            with self.assertRaises(ValueError):
+                check(bad, accounting=True)

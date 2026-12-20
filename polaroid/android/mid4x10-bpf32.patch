@@ -1,0 +1,108 @@
+--- a/Android.bp
++++ b/Android.bp
+@@ -30,6 +30,7 @@
+ libbpf_prog {
+     name: "timeInState.bpf",
+     srcs: ["timeInState.c"],
++    cflags: ["-DMID4X10_RK3126_KERNEL32"],
+     header_libs: [
+         "bpf_prog_headers",
+         "libcutils_headers",
+@@ -80,6 +81,7 @@
+         "vmlinux_h_5_10",
+     ],
+     cflags: [
++        "-DMID4X10_RK3126_KERNEL32",
+         "-DUSE_VMLINUX",
+     ],
+     relative_install_path: "dmabuf",
+--- a/timeInState.c
++++ b/timeInState.c
+@@ -56,11 +56,19 @@
+     char prev_comm[16];
+     int prev_pid;
+     int prev_prio;
++#ifdef MID4X10_RK3126_KERNEL32
++    // sched_switch uses the kernel's long, independent of BPF and userspace.
++    int32_t prev_state;
++#else
+     long long prev_state;
++#endif
+     char next_comm[16];
+     int next_pid;
+     int next_prio;
+ };
++#ifdef MID4X10_RK3126_KERNEL32
++_Static_assert(__builtin_offsetof(struct switch_args, next_pid) == 52, "ARM32 sched_switch");
++#endif
+
+ static inline __always_inline void update_uid(uint32_t uid, uint64_t delta, uint64_t time,
+                                               uint8_t freq_idx, uint32_t active,
+--- a/dmabufIter.c
++++ b/dmabufIter.c
+@@ -18,8 +18,22 @@
+         if (*c == '\n') *c = ' ';
+ }
+
++#ifdef MID4X10_RK3126_KERNEL32
++// Iterator arguments occupy full 8-byte __bpf_md_ptr slots on both ABIs.
++// Keep those loads at 8 bytes. Only nested kernel fields use CO-RE.
++struct bpf_iter__dmabuf___rk3126 {
++    struct bpf_iter_meta* meta;
++    const struct dma_buf* dmabuf;
++};
++_Static_assert(sizeof(struct bpf_iter__dmabuf___rk3126) == 16, "BPF iterator slots");
++#endif
++
+ DEFINE_BPF_PROG("iter/dmabuf", AID_ROOT, AID_SYSTEM, iter_dmabuf)
++#ifdef MID4X10_RK3126_KERNEL32
++(struct bpf_iter__dmabuf___rk3126* ctx) {
++#else
+ (struct bpf_iter__dmabuf* ctx) {
++#endif
+     const struct dma_buf* dmabuf = ctx->dmabuf;
+     struct seq_file* seq = ctx->meta->seq;
+     char name[DMA_BUF_NAME_LEN] = {'\0'};
+@@ -29,11 +43,31 @@
+
+     if (!dmabuf) return 0;
+
++#ifdef MID4X10_RK3126_KERNEL32
++    // CO-RE relocates field offsets but not the lengths passed to helpers.
++    // Read ARM32 pointers as unsigned words and zero-extend before use.
++    __u32 file_addr, inode_addr, bytes, name_addr, exporter_addr;
++    _Static_assert(sizeof(inode) == 8, "Linux 7.3 i_ino is u64");
++    if (bpf_core_read(&file_addr, sizeof(file_addr), &dmabuf->file) || !file_addr) return 1;
++    const struct file* file = (const struct file*)(unsigned long)file_addr;
++    if (bpf_core_read(&inode_addr, sizeof(inode_addr), &file->f_inode) || !inode_addr) return 1;
++    const struct inode* node = (const struct inode*)(unsigned long)inode_addr;
++    if (bpf_core_read(&inode, sizeof(inode), &node->i_ino) ||
++        bpf_core_read(&bytes, sizeof(bytes), &dmabuf->size) ||
++        bpf_core_read(&name_addr, sizeof(name_addr), &dmabuf->name) ||
++        bpf_core_read(&exporter_addr, sizeof(exporter_addr), &dmabuf->exp_name) || !exporter_addr)
++        return 1;
++
++    size = bytes;
++    pname = (const char*)(unsigned long)name_addr;
++    exporter = (const char*)(unsigned long)exporter_addr;
++#else
+     if (BPF_CORE_READ_INTO(&inode, dmabuf, file, f_inode, i_ino) ||
+         bpf_core_read(&size, sizeof(size), &dmabuf->size) ||
+         bpf_core_read(&pname, sizeof(pname), &dmabuf->name) ||
+         bpf_core_read(&exporter, sizeof(exporter), &dmabuf->exp_name))
+         return 1;
++#endif
+
+     /* Buffers are not required to be named */
+     if (pname) {
+@@ -43,6 +77,10 @@
+         sanitize_string(name, sizeof(name));
+     }
+
++#ifdef MID4X10_RK3126_KERNEL32
++    BPF_SEQ_PRINTF(seq, "%llu\n%llu\n%s\n%s\n", inode, size, name, exporter);
++#else
+     BPF_SEQ_PRINTF(seq, "%lu\n%llu\n%s\n%s\n", inode, size, name, exporter);
++#endif
+     return 0;
+ }
