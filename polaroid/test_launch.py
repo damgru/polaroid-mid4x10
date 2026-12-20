@@ -1,6 +1,6 @@
 """Synthetic Android 17 records, not evidence that a guest booted."""
 import unittest
-from check_launch import check_launch, check_widgets, fork
+from check_launch import check_launch, check_widgets, dismissal_timing, fork
 
 CONSOLE = b"[ 1223.100000] init: processing action (sys.boot_completed=1) from (/system/etc/init/hw/init.rc:999)\r\n"
 LOG = b"""1000 680 680 D SystemServerTiming: StartAppWidgetService
@@ -60,6 +60,21 @@ class LaunchTests(unittest.TestCase):
                         bind + attach + STAMP + b"1000 680 681 I am_crash: [703,0,com.android.launcher3,0]"):
             with self.assertRaises(ValueError):
                 check_launch(CONSOLE, LOG + invalid, b"680", None, search_widget=True)
+
+    def test_vm_sleep_during_dismissal(self):
+        request = STAMP + b"shell 55 55 I VMcheck : single nonsecure keyguard dismissal requested\n"
+        invoke = (b"12-19 20:59:18.942098 10030 701 701 I LegacyActivityStarterInternalImpl: "
+                  b"Invoking dismissKeyguardThenExecute, afterKeyguardGone: false\n")
+        sleep = (b"12-19 20:59:14.942098 1000 680 700 I PowerManagerService: Going to sleep due to timeout "
+                 b"(uid 1000, screenOffTimeout=3600000, activityTimeoutWM=10000, maxDimRatio=0.2)...\n")
+        trial = LOG + request + sleep + invoke
+        self.assertEqual(dismissal_timing(trial, b"680"), (112, 108))
+        for bad in (trial + request, trial + LOG, LOG + invoke + request + sleep,
+                    trial.replace(b"701 701 I Legacy", b"701 709 I Legacy"),
+                    trial.replace(b"680 700", b"681 700"), trial.replace(b"20:59:", b"19:59:"),
+                    trial.replace(b"WM=10000", b"WM=60000"), LOG + request + sleep):
+            with self.assertRaises(ValueError):
+                dismissal_timing(bad, b"680")
 
     def test_complete(self):
         check_launch(CONSOLE, LOG, b"680", WINDOWS)

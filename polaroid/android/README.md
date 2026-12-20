@@ -1010,6 +1010,21 @@ and switched off the screen despite the longer system setting. Compare
 mCurrentFocus and mFocusedApp in the same dump before starting another
 activity. Neither the wake response nor the widget alone proves focus.
 
+In two disposable guests with no lock credential, a single dismissal
+request reached the SystemUI main thread after 112.085 s and 96.274 s.
+PowerManager began sleeping after 108.458 s and 98.716 s respectively.
+Measure the interval from the shell log immediately before the request
+to the SystemUI invocation and the timeout, using the same ordered logs
+as the launcher test. The diagnostic expects the exact VM marker and
+the observed one-hour system and ten-second window limits.
+
+```sh
+python3 polaroid/check_launch.py "$console" "$logcat" --dismiss-timing
+```
+
+These are guest wall-clock intervals. Invocation does not prove that the
+lock screen disappeared. Keep the full window test for acceptance.
+
 ### Intermittent SystemUI startup failure under emulation
 
 In one fresh VM, CustomizationProvider failed while Dagger was obtaining

@@ -5,6 +5,7 @@ Order logcat files oldest first. Supply a final dump from the same observation.
 Never print trace contents. Missing or contradictory evidence fails closed.
 """
 import argparse
+from datetime import datetime
 from pathlib import Path
 import re
 
@@ -29,6 +30,39 @@ def fork(console, log):
                               + PID + rb") has been created\r?$", log, re.M))
     require(len(starts) == 1 and starts[0][1] != zygote, "expected one system_server fork")
     return starts[0][1], log[starts[0].end():]
+
+
+def dismissal_timing(log, server):
+    """Diagnose the specific VM timeout race without accepting a launcher boot."""
+    def one(pattern, label):
+        matches = list(re.finditer(STAMP + pattern + rb"\r?$", log, re.M))
+        require(len(matches) == 1, "expected one " + label)
+        return matches[0]
+
+    system = rb"1000 +" + server + rb" +" + PID + rb" I "
+    start = one(system + rb"am_proc_start: \[0,(" + PID + rb"),(\d+),"
+                + re.escape(UI) + rb",[^,]+,[^\n]*\]", "SystemUI service start")
+    pid, uid = start.groups()
+    request = one(rb"shell +(" + PID + rb") +\1 I VMcheck +: single nonsecure keyguard dismissal requested",
+                  "VM request")
+    invoke = one(uid + rb" +" + pid + rb" +" + pid +
+                 rb" I LegacyActivityStarterInternalImpl: Invoking dismissKeyguardThenExecute, "
+                 rb"afterKeyguardGone: false", "SystemUI invocation")
+    sleep = one(system + rb"PowerManagerService: Going to sleep due to timeout "
+                rb"\(uid 1000, screenOffTimeout=3600000, activityTimeoutWM=10000, [^\n]*",
+                "WindowManager timeout")
+    require(start.start() < request.start() < min(invoke.start(), sleep.start()), "unexpected VM event order")
+
+    def stamp(match):
+        date, time = match[0].split()[:2]
+        return datetime.strptime((b"2000-" + date + b" " + time).decode(), "%Y-%m-%d %H:%M:%S.%f")
+
+    def elapsed(event):
+        value = (stamp(event) - stamp(request)).total_seconds()
+        require(0 <= value < 3600, "discontinuous VM clock")
+        return value
+
+    return elapsed(invoke), elapsed(sleep)
 
 
 def check_widgets(log, server):
@@ -182,13 +216,17 @@ if __name__ == "__main__":
     mode.add_argument("--window", type=Path, help="final dumpsys window -a")
     mode.add_argument("--search-widget", action="store_true", help="check the fresh user search widget binding")
     mode.add_argument("--widgets-only", action="store_true", help="check service startup only")
+    mode.add_argument("--dismiss-timing", action="store_true", help="diagnose the VM screen timeout race only")
     args = parser.parse_args()
     try:
         console = read_local(args.console, 64 << 20)
         # Empty rotation slots contain no observations. Missing files must still fail.
         traces = [read_local(p, 8 << 20) for p in args.logcat if not p.is_file() or p.stat().st_size]
         server, log = fork(console, b"\n".join(traces))
-        if args.widgets_only:
+        if args.dismiss_timing:
+            invoke, sleep = dismissal_timing(log, server)
+            print(f"VM request to SystemUI {invoke:.3f}s, to screen timeout {sleep:.3f}s. Focus unverified.")
+        elif args.widgets_only:
             check_widgets(log, server)
             print("PASS AppWidgetService started. Launcher and boot completion unverified.")
         elif args.search_widget:
