@@ -1177,6 +1177,31 @@ ramdisk overlay. It keeps nosuid, nodev, seclabel and errors=panic.
 In the modified guest, vdd remounted with user_xattr, acl and errors=panic.
 This does not explain the physical eMMC errors and is not a repair for them.
 
+### Factory graphics diagnostics in QEMU
+
+For these optional tests, rebuild the Linux 4.9.337 guest above in a
+separate output directory with CONFIG_FB, CONFIG_FB_VIRTUAL and
+CONFIG_FB_MODE_HELPERS enabled. Prepare a separate digest list for
+the new kernel and the same two stock inputs. Use this kernel for
+both controls. Each command diagnoses a **repeated failure**. A zero
+exit code means the expected crash was reproduced.
+
+```sh
+for mode in stock vfb; do
+  python3 -B polaroid/stock_guest.py --ext4-remount --graphics "$mode" \
+    "$FB_EXPECTED" "$BOOT_CPIO" "$FB_OUT/arch/arm/boot/zImage" "$RECOVERED_SYSTEM" || exit 1
+done
+```
+
+Both modes replace the temporary shell console command with filtered
+logcat under its original shell identity. The stock control reproduced
+the framebuffer open failure. The vfb control adds a virtual framebuffer
+and selects gralloc.default in the disposable ramdisk. SurfaceFlinger
+recognized 1024×600 with a 1024×1200 virtual surface at 32 bits per
+pixel. Mali EGL initialization still returned EGL_BAD_ALLOC. The process
+aborted without a suitable EGL configuration. Neither result tests
+physical display hardware or establishes a usable recovery image.
+
 ### Private logical userdata backup
 
 Two file-level passes over live /data produced identical byte streams.

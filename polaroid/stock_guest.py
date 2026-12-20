@@ -47,7 +47,60 @@ def ext4_overlay(rc):
     return rc.replace(expected, prefix + b"user_xattr,acl,errors=panic", 1)
 
 
-def verify(log, *, remount=False):
+def console_overlay(rc):
+    old = (b"service console /system/bin/sh\n    class core\n    console\n    disabled\n"
+           b"    user shell\n    group shell log\n    seclabel u:r:shell:s0\n\n")
+    require(rc.count(old) == 1 and rc.count(b"service console ") == 1,
+            "unexpected factory console")
+    cmd = (b'service console /system/bin/sh -c "exec /system/bin/logcat -b main -b system '
+           b'-b crash -v threadtime -s SurfaceFlinger:V libEGL:V gralloc:V hwcomposer:V libc:F '
+           b'OpenGLRenderer:V AndroidRuntime:I"\n')
+    return rc.replace(old, cmd + old.split(b"\n", 1)[1])
+
+
+def gralloc_overlay(prop):
+    require(b"ro.hardware.gralloc" not in prop and prop.count(b"ro.secure=1\n") == 1,
+            "unexpected factory properties")
+    return prop + b"\nro.hardware.gralloc=default\n"
+
+
+def graphics_status(log, mode):
+    """Report where repeated SurfaceFlinger starts failed, never a successful boot."""
+    virtual = b"fb0: Virtual frame buffer device, using 12288K of video memory"
+    require(mode in ("stock", "vfb") and (mode == "vfb") == (virtual in log),
+            "wrong framebuffer configuration")
+    stages = [(b"SurfaceFlinger", b"SurfaceFlinger is starting"),
+              (b"libEGL", b"loaded /system/lib/egl/libGLES_mali.so"),
+              (b"libEGL", b"eglInitialize(0x1) failed (EGL_BAD_ALLOC)")]
+    if mode == "vfb":
+        require(b"failed to open framebuffer" not in log, "framebuffer failure")
+        for field in (b"id = Virtual FB", b"xres = 1024 px", b"yres = 600 px",
+                      b"xres_virtual = 1024 px", b"yres_virtual = 1200 px", b"bpp = 32"):
+            stages.append((b"gralloc", field))
+        stages.append((b"SurfaceFlinger", b"no suitable EGLConfig found, giving up"))
+        status = "Virtual FB 1024x600 opened. SurfaceFlinger aborted at EGL configuration."
+    else:
+        stages.append((b"SurfaceFlinger", b"ERROR: failed to open framebuffer (Operation not permitted), aborting"))
+        status = "SurfaceFlinger aborted opening the framebuffer."
+    progress = {}
+    finished = set()
+    for match in re.finditer(rb"^\d\d-\d\d \d\d:\d\d:\d\d\.\d{3} +([1-9]\d*) +\1 "
+                             rb"[IDWEF] (\w+) *: ([^\r\n]*)", log, re.M):
+        pid, tag, msg = match.groups()
+        record = (tag, b" ".join(msg.split()))
+        step = progress.get(pid, 0)
+        if record == stages[0]:
+            require(not step, "duplicate SurfaceFlinger PID")
+        if step < len(stages) and record == stages[step]:
+            progress[pid] = step + 1
+        elif step == len(stages) and tag == b"libc" and msg == (
+                b"Fatal signal 6 (SIGABRT), code -6 in tid " + pid + b" (surfaceflinger)"):
+            finished.add(pid)
+    require(len(finished) >= 2, "missing repeated SurfaceFlinger failure")
+    return f"{status} Confirmed for {len(finished)} distinct processes in QEMU."
+
+
+def verify(log, *, remount=False, graphics=None):
     require(log.count(b"Linux version ") == 1 and b"Linux version 4.9.337 " in log,
             "expected one Linux 4.9.337 boot")
     require(not any(m in log for m in (b"permissive=1", b"Kernel panic", b"Oops:",
@@ -66,14 +119,18 @@ def verify(log, *, remount=False):
         end = pos + len(check)
     require(b'comm="healthd"' in log[end:] and b"permissive=0" in log[end:],
             "missing enforced healthd event")
+    if graphics:
+        require(remount, "graphics control requires remount")
     if remount:
         require(b"EXT4-fs (vdd): re-mounted. Opts: user_xattr,acl,errors=panic" in log[end:]
                 and b"Unrecognized mount option" not in log, "ext4 remount unverified")
+        if graphics:
+            return graphics_status(log, graphics)
         return "Disposable ext4 data remounted. Full boot and recovery unverified."
     return "Stock fs_mgr mounted four volumes under SELinux. Full boot and recovery unverified."
 
 
-def run(work, boot, kernel, system, *, remount=False):
+def run(work, boot, kernel, system, *, remount=False, graphics=None):
     disks = [("stock", "/dev/fdset/1", "on")]
     fstab = ["/dev/block/vda /system ext4 ro,noatime,nodiratime,noauto_da_alloc wait"]
     for letter, name, size in (("b", "cache", 64), ("c", "metadata", 32), ("d", "data", 512)):
@@ -90,44 +147,55 @@ def run(work, boot, kernel, system, *, remount=False):
     (work / name).write_text("\n".join(fstab) + "\n")
     ramdisk = boot.read()
     files = [name]
+    overlays = []
     if remount:
-        init = "init.rockchip.rc"
-        rc = subprocess.run(["cpio", "--quiet", "-i", "--to-stdout", init],
-                            input=ramdisk, stdout=subprocess.PIPE, check=True, cwd=work).stdout
-        (work / init).write_bytes(ext4_overlay(rc))
-        (work / init).chmod(0o750)
-        files.append(init)
+        overlays.append(("init.rockchip.rc", ext4_overlay, 0o750))
+    if graphics:
+        overlays.append(("init.rc", console_overlay, 0o750))
+    if graphics == "vfb":
+        overlays.append(("default.prop", gralloc_overlay, 0o644))
+    for filename, apply, mode in overlays:
+        data = subprocess.run(["cpio", "--quiet", "-i", "--to-stdout", filename],
+                              input=ramdisk, stdout=subprocess.PIPE, check=True, cwd=work).stdout
+        (work / filename).write_bytes(apply(data))
+        (work / filename).chmod(mode)
+        files.append(filename)
     with (work / "initramfs").open("xb") as out:
         out.write(ramdisk)
         subprocess.run(["cpio", "-o", "-H", "newc", "--owner=0:0", "--quiet"], cwd=work,
                        input=("\n".join(files) + "\n").encode(), stdout=out, check=True)
     (work / "kernel").write_bytes(kernel.read())
+    video = " video=vfb:1024x600M-32@60 vfb.videomemorysize=12582912" if graphics == "vfb" else ""
     args = ["unshare", "-Urn", "qemu-system-arm", "-M", "virt", "-accel", "tcg", "-cpu", "cortex-a7",
             "-smp", "1", "-m", "1024", "-no-user-config", "-nodefaults", "-display", "none",
             "-nic", "none", "-monitor", "none", "-no-reboot", "-serial", "file:serial",
             "-sandbox", "on,obsolete=deny,elevateprivileges=deny,spawn=deny,resourcecontrol=deny",
             "-kernel", "kernel", "-initrd", "initramfs", "-append",
-            "console=ttyAMA0 earlycon=pl011,0x09000000 loglevel=8 androidboot.hardware=rk30board androidboot.mode=emmc",
+            "console=ttyAMA0 earlycon=pl011,0x09000000 loglevel=8 androidboot.hardware=rk30board androidboot.mode=emmc" + video,
             "-add-fd", f"fd={system.fileno()},set=1"]
     for bus, (key, file, ro) in enumerate(disks):
         args += ["-drive", f"if=none,file={file},format=raw,id={key},readonly={ro}",
                  "-device", f"virtio-blk-device,drive={key},bus=virtio-mmio-bus.{bus}"]
     try:
         subprocess.run(args, cwd=work, stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL,
-                       timeout=35, check=True, pass_fds=(system.fileno(),))
+                       timeout=65 if graphics else 35, check=True, pass_fds=(system.fileno(),))
     except subprocess.TimeoutExpired:
         pass
     with regular(work / "serial", 4 << 20) as trace:
-        return verify(trace.read(), remount=remount)
+        return verify(trace.read(), remount=remount, graphics=graphics)
 
 
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--ext4-remount", action="store_true",
                         help="Remove only the F2FS option from the disposable guest remount")
+    parser.add_argument("--graphics", choices=("stock", "vfb"),
+                        help="Diagnose repeated stock graphics crashes, optionally with virtual fb0")
     for key in ("expected", "ramdisk", "kernel", "system"):
         parser.add_argument(key, type=Path)
     args = parser.parse_args()
+    if args.graphics and not args.ext4_remount:
+        parser.error("--graphics requires --ext4-remount")
     with regular(args.expected, 512) as stream:
         hashes = stream.read().splitlines()
         require(len(hashes) == 3 and all(re.fullmatch(rb"[0-9a-f]{64}", s) for s in hashes),
@@ -143,7 +211,7 @@ def main():
             require(digest.hexdigest().encode() == expected, "different local input")
             stream.seek(0)
         with tempfile.TemporaryDirectory(dir="/tmp", prefix="stock-guest-") as private:
-            print(run(Path(private), *inputs, remount=args.ext4_remount))
+            print(run(Path(private), *inputs, remount=args.ext4_remount, graphics=args.graphics))
 
 
 if __name__ == "__main__":

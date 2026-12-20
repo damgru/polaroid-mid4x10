@@ -1,0 +1,19 @@
+{
+  "tadu": 2,
+  "id": "t-c89b724b-e8ff-416d-a1b4-e87444bda76c",
+  "title": "Diagnose the stock SurfaceFlinger framebuffer and EGL failure with a virtual screen",
+  "state": "done",
+  "category": "general",
+  "type": "task",
+  "priority": "high",
+  "created": "2026-12-20",
+  "started": "2026-12-20",
+  "assignees": [
+    "agent:codex"
+  ],
+  "closed": "2026-12-20",
+  "result": "Diagnose the stock SurfaceFlinger framebuffer and EGL failure with a virtual screen",
+  "evidence": [
+    "Six tests passed. Two 65 s QEMU controls confirmed 13 stock SurfaceFlinger crashes each, at framebuffer open and after virtual 1024x600 framebuffer initialization at EGL configuration respectively."
+  ]
+}

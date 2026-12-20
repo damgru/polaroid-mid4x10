@@ -6,7 +6,7 @@ import tempfile
 from unittest.mock import patch
 import unittest
 
-from stock_guest import ext4_overlay, regular, verify
+from stock_guest import console_overlay, ext4_overlay, gralloc_overlay, graphics_status, regular, verify
 
 
 class GuestTests(unittest.TestCase):
@@ -18,6 +18,53 @@ class GuestTests(unittest.TestCase):
         for bad in (b"", rc + line, rc.replace(b"nosuid", b"suid"), ext4_overlay(rc)):
             with self.assertRaises(ValueError):
                 ext4_overlay(bad)
+
+    def test_graphics_overlay(self):
+        rc = (b"service console /system/bin/sh\n    class core\n    console\n    disabled\n"
+              b"    user shell\n    group shell log\n    seclabel u:r:shell:s0\n\n")
+        changed = console_overlay(rc)
+        self.assertEqual(changed.split(b"\n", 1)[1], rc.split(b"\n", 1)[1])
+        self.assertIn(b"exec /system/bin/logcat", changed)
+        for bad in (rc + rc, rc.replace(b"user shell", b"user root"), changed):
+            with self.assertRaises(ValueError):
+                console_overlay(bad)
+        prop = b"ro.secure=1\n"
+        self.assertEqual(gralloc_overlay(prop), prop + b"\nro.hardware.gralloc=default\n")
+        for bad in (b"", prop + prop, gralloc_overlay(prop)):
+            with self.assertRaises(ValueError):
+                gralloc_overlay(bad)
+
+    def test_graphics_stages(self):
+        def row(pid, tag, msg):
+            return f"01-01 01:00:02.321 {pid} {pid} I {tag}: {msg}\n"
+
+        def instance(pid, vfb):
+            trace = row(pid, "SurfaceFlinger", "SurfaceFlinger is starting")
+            trace += row(pid, "libEGL", "loaded /system/lib/egl/libGLES_mali.so")
+            trace += row(pid, "libEGL", "eglInitialize(0x1) failed (EGL_BAD_ALLOC)")
+            if vfb:
+                for field in ("id = Virtual FB", "xres = 1024 px", "yres = 600 px",
+                              "xres_virtual = 1024 px", "yres_virtual = 1200 px", "bpp = 32"):
+                    trace += row(pid, "gralloc", field)
+                trace += row(pid, "SurfaceFlinger", "no suitable EGLConfig found, giving up")
+            else:
+                trace += row(pid, "SurfaceFlinger",
+                             "ERROR: failed to open framebuffer (Operation not permitted), aborting")
+            trace += row(pid, "libc", f"Fatal signal 6 (SIGABRT), code -6 in tid {pid} (surfaceflinger)")
+            return trace.encode()
+
+        stock = instance(41, False) + instance(42, False)
+        graphics_status(stock, "stock")
+        prefix = b"fb0: Virtual frame buffer device, using 12288K of video memory\n"
+        single = prefix + instance(41, True)
+        both = single + instance(42, True)
+        graphics_status(both, "vfb")
+        for bad in (single, single + instance(41, True), both.replace(b" 41 41 ", b" 41 99 ", 1),
+                    both.replace(b"600 px", b"480 px", 1), both.replace(b"32\n", b"16\n"),
+                    both.replace(b"Fatal signal 6", b"Fatal signal 7"), stock,
+                    both + b"failed to open framebuffer"):
+            with self.assertRaises(ValueError):
+                graphics_status(bad, "vfb")
 
     def test_regular_only(self):
         with tempfile.TemporaryDirectory(dir="/tmp") as directory:
