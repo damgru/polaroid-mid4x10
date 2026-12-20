@@ -1,0 +1,19 @@
+{
+  "tadu": 2,
+  "id": "t-251fb798-7089-4b66-8740-ae9f9694d2de",
+  "title": "Run product keystore2 on the virtual Rockchip monitor with a shared one GiB budget",
+  "state": "done",
+  "category": "general",
+  "type": "task",
+  "priority": "high",
+  "created": "2026-12-20",
+  "started": "2026-12-20",
+  "assignees": [
+    "agent:codex"
+  ],
+  "closed": "2026-12-20",
+  "result": "Run product keystore2 on the virtual Rockchip monitor with a shared one GiB budget",
+  "evidence": [
+    "Two virtual kernels passed the split SD run with product keystore2, six services and remote V6 security level. The original process survived to shutdown. Regression suite passed 94 tests, skipped 8 optional integrations."
+  ]
+}

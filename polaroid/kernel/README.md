@@ -1752,3 +1752,23 @@ session checks with this layout. Negative tests reject a single bank,
 duplicated banks, a one-page overlap at either end and the contiguous
 1 GiB Linux total. This is a diskless client test. The RK3126 kernel
 and loader still need a working secure firmware path.
+
+#### Android 17 keystore2 on the split virtual monitor
+
+With the registry-enabled HAL helper, recovery policy directory and
+matchpathcon on PATH as in the Android registry test, run:
+
+```sh
+python3 -B polaroid/ram/rockchip_monitor.py "$SPLIT_WORK" "$AOSP" "$PRODUCT" "$TEE_VIRT_KERNEL" "$NEW_HAL/libhal_check.so" --keystore-policy "$POLICY"
+```
+
+This mode builds a disposable GPT SD snapshot with a minimal system,
+zRAM, Android init, servicemanager, the diagnostic KeyMint HAL, the
+product keystore2 binary and a remote V6 probe. It checks the virtual
+monitor handoff and Linux banks before checking service PIDs, SELinux
+domains, VINTF lookups, client status and service lifetime through
+shutdown. Both tested virtual kernels passed with 1 GiB total.
+The UID 2000 client exited with status 0 and the original keystore2
+process survived until init stopped it. This exercises the SOFTWARE
+diagnostic with a fresh database. It does not activate the full APEX
+stack, verify persistent keys or establish an RK3126 secure boot path.

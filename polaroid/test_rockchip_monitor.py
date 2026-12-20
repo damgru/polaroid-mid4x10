@@ -1,4 +1,5 @@
 """One ordered virtual monitor boot, including dynamic shared memory."""
+import os
 from pathlib import Path
 import sys
 import unittest
@@ -30,6 +31,20 @@ class MonitorTest(unittest.TestCase):
         verify(LOG)
         verify(LOG.replace(b"4.9", b"4.9 (12345678)"))
         verify(LOG.replace(b"4.9\n", b"4.9\r\n"))
+
+    def test_keystore_requires_a_separate_android_boot(self):
+        with self.assertRaises(ValueError):
+            verify(LOG, keystore=True)
+
+    @unittest.skipUnless(os.getenv("TEE_MONITOR_LOG"), "requires a private split SD log")
+    @patch.object(sys, "path", [str(Path(__file__).parent / "ram"), *sys.path])
+    def test_sd_boot(self):
+        log = Path(os.environ["TEE_MONITOR_LOG"]).read_bytes()
+        verify(log, split=True, keystore=True)
+        for marker in (b"started service 'keystore2' has pid", b"u:r:dumpstate:s0",
+                       b"IKeystoreService/default", b"received SIGTERM", b"reboot: Restarting system"):
+            with self.subTest(marker=marker), self.assertRaises(ValueError):
+                verify(log.replace(marker, b"missing"), split=True, keystore=True)
 
     def test_split_banks(self):
         banks = (b"node   0: [mem 0x0000000040000000-0x00000000483fffff]\r\n"
