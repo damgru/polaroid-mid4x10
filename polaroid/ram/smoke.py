@@ -57,7 +57,13 @@ def power_press(proc, path, deadline):
 
 def run_guest(kernel, payload, memory, cmdline="rdinit=/init", *, system_disk=None, cpus=1, sd=False,
               inspect_card=None, network=False, dtb=None, timeout=45, capture=None, inspect_timeout=None,
-              virtio_rng=False, touch_once=False, power_key=False):
+              virtio_rng=False, touch_once=False, power_key=False, crypto_v1_qemu=None):
+    if crypto_v1_qemu and (virtio_rng or dtb or system_disk or network or touch_once or power_key or sd):
+        raise ValueError("Crypto v1 requires an isolated diskless guest without virtio RNG")
+    env = os.environ.copy()
+    env.pop("MID4X10_RNG", None)
+    if crypto_v1_qemu:
+        env["MID4X10_RNG"] = "1"
     if power_key and (touch_once or system_disk is not None or capture is not None or network or dtb):
         raise ValueError("Power key requires a dedicated diskless virt guest")
     with tempfile.TemporaryDirectory() as tmp:
@@ -107,11 +113,12 @@ def run_guest(kernel, payload, memory, cmdline="rdinit=/init", *, system_disk=No
                     "-device", "virtio-keyboard-device,id=touchgate"]
             print(f"Private QEMU touch socket {socket}", flush=True)
         with subprocess.Popen([
-            "qemu-system-arm", "-M", "virt,highmem=off" if sd else "virt", "-cpu", "cortex-a7",
+            crypto_v1_qemu or "qemu-system-arm", "-M", "virt,highmem=off" if sd else "virt", "-cpu", "cortex-a7",
             "-smp", str(cpus), "-m", str(memory),
             "-nodefaults", "-nographic", "-serial", "stdio", "-no-reboot",
             *gate, *drives, *nic, *rng, *(["-dtb", dtb] if dtb else []), "-kernel", kernel, "-initrd", path, "-append", "console=ttyAMA0 " + cmdline
-        ], stdin=subprocess.DEVNULL, stdout=capture if capture is not None else subprocess.PIPE,
+        ], env=env,
+            stdin=subprocess.DEVNULL, stdout=capture if capture is not None else subprocess.PIPE,
             stderr=subprocess.STDOUT) as proc:
             try:
                 if power_key:

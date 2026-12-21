@@ -1,0 +1,19 @@
+{
+  "tadu": 2,
+  "id": "t-9a9039a7-7b35-49f0-a0ba-a02ec55d06e7",
+  "title": "Exercise Android 17 seeder via Rockchip Crypto v1 read callbacks and virtual MMIO on ARM",
+  "state": "done",
+  "category": "general",
+  "type": "task",
+  "priority": "high",
+  "created": "2026-12-21",
+  "started": "2026-12-21",
+  "assignees": [
+    "agent:codex"
+  ],
+  "closed": "2026-12-21",
+  "result": "Exercise Android 17 seeder via Rockchip Crypto v1 read callbacks and virtual MMIO on ARM",
+  "evidence": [
+    "Pinned read path in QEMU 10.2.1: two real ARM Android seeder clients received 496 bytes each after three 64-byte provider reads per initialization without virtio RNG. Plain QEMU refused module with ENODEV, no fault. Existing virtio and PM tests and 9 unit tests passed."
+  ]
+}

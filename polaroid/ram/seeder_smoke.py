@@ -37,14 +37,21 @@ def check_services(stock, board):
         raise ValueError("Unexpected seeder override")
 
 
-def check_log(log, *, faults=False):
+def check_log(log, *, faults=False, crypto=False):
     if any(error in log for error in (b"seeder test failed", b"exec failed", b"Kernel panic",
+                                      b"Unhandled fault", b"Internal error:", b"Android child failed",
                                       b"CANNOT LINK EXECUTABLE", b"panicked at", b"launch terminated")):
         raise ValueError("Guest or service failed")
     failed = [FAILURE, b"HWRNG read failed", b"No such device (os error 19)"]
     expected = [b"binderfs protocol 8 x3 ready", *failed, b"seeder trial 0 done",
                 *failed, b"seeder trial 1 done", b"seeder trial 2 done", b"seeder trial 3 done",
                 b"Android child exited cleanly", b"reboot: Restarting system"]
+    if crypto:
+        if not faults or log.count(b"MID4X10 RNG: seeder read ") != 6:
+            raise ValueError("Expected six Crypto v1 reads")
+        for trial in (2, 3):
+            offset = expected.index(f"seeder trial {trial} done".encode())
+            expected[offset:offset] = [rng_fault.READ] * 3
     if faults:
         expected.insert(1, rng_fault.PASS)
     if log.count(b"Hanging forever because setup failed") != 2:
@@ -83,7 +90,8 @@ def guest_files(system, module):
         yield "system/lib/" + name, 0o100755, lib.read_bytes()
     yield "system/bin/prng_seeder", 0o100755, exe.read_bytes()
     yield "system/bin/linker", 0o100755, (system / "bin/bootstrap/linker").read_bytes()
-    yield "virtio-rng.ko", 0o100644, module.read_bytes()
+    if module:
+        yield "virtio-rng.ko", 0o100644, module.read_bytes()
 
 
 def main():
@@ -92,10 +100,14 @@ def main():
         parser.add_argument(name, type=Path)
     parser.add_argument("--rockchip-faults", nargs=2, type=Path, metavar=("BUILD", "DRIVER"),
                         help="also test Rockchip PM refusal and timeout in guest RAM")
+    parser.add_argument("--crypto-v1-qemu", type=Path, help="use virtual Crypto v1 instead of virtio RNG")
     args = parser.parse_args()
+    crypto = args.crypto_v1_qemu
+    if crypto and not args.rockchip_faults:
+        parser.error("--crypto-v1-qemu requires --rockchip-faults")
     system = args.product.resolve() / "system"
     check_services((system / "etc/init/prng_seeder.rc").read_text(), RC.read_text())
-    extra = list(guest_files(system, args.module))
+    extra = list(guest_files(system, None if crypto else args.module))
     flags = []
     if args.rockchip_faults:
         if rng_fault.needs_core(args.rockchip_faults[0], args.kernel, args.module):
@@ -103,6 +115,9 @@ def main():
             flags.append("-DLOAD_RNG_CORE")
         extra.append(("rk_rng_fault.ko", 0o100400, rng_fault.build_fault(*args.rockchip_faults)))
         flags.append("-DRK_RNG_FAULT")
+    if crypto:
+        extra.append(("rk_rng_guest.ko", 0o100400, rng_fault.build_guest(*args.rockchip_faults)))
+        flags.append("-DRK_RNG_GUEST")
     with tempfile.TemporaryDirectory() as tmp:
         root = Path(tmp)
         (root / "bin").mkdir()
@@ -112,7 +127,10 @@ def main():
                       [*flags, "-Wall", "-Werror", f'-DWAIT_MS="{wait}"', f'-DRETRY_MS="{interval}"'])
         extra.append(("system/bin/probe", 0o100755, (root / "bin/probe").read_bytes()))
     data = build(thumb=True, extra=extra, first_stage=True)
-    check_log(run_guest(args.kernel, data, 512, virtio_rng=True), faults=bool(flags))
+    log = run_guest(args.kernel, data, 512, virtio_rng=not crypto, crypto_v1_qemu=crypto)
+    check_log(log, faults=bool(flags), crypto=bool(crypto))
+    if crypto:
+        print("Virtual Crypto v1: two seeder processes each read 192 bytes without virtio RNG")
     if flags:
         print(rng_fault.PASS.decode())
     print("Seeder: stock and retry rejected absent HWRNG, late and ready providers served clients")

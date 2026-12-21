@@ -1,8 +1,61 @@
 --- a/hw/arm/virt.c
 +++ b/hw/arm/virt.c
-@@ -793,4 +793,169 @@
+@@ -793,4 +793,222 @@
  }
 
++#include "qemu/guest-random.h"
++
++/* Synthetic Crypto v1 window for the diskless seeder probe only. */
++typedef struct MidRNG {
++    MemoryRegion mmio;
++    uint32_t data[8];
++    unsigned next;
++    bool configured, active;
++} MidRNG;
++
++static uint64_t mid_rng_read(void *opaque, hwaddr off, unsigned size)
++{
++    MidRNG *s = opaque;
++
++    if (off == 0) {
++        return 0x4d524e47; /* MRNG, absent on real hardware */
++    }
++    if (off == 8 && s->active) {
++        return 0; /* generation completed */
++    }
++    if (s->active && s->next < 8 && off == 0x204 + 4 * s->next) {
++        return s->data[s->next++];
++    }
++    error_report("unexpected virtual Crypto v1 read");
++    exit(EXIT_FAILURE);
++}
++
++static void mid_rng_write(void *opaque, hwaddr off, uint64_t val, unsigned size)
++{
++    MidRNG *s = opaque;
++
++    if (off == 0x200 && !s->active && !s->configured && val == 0x10064) {
++        s->configured = true;
++    } else if (off == 8 && s->configured && !s->active && val == 0x1000100) {
++        qemu_guest_getrandom_nofail(s->data, sizeof(s->data));
++        s->active = true;
++        s->next = 0;
++    } else if (off == 8 && val == 0x1000000 && s->active && s->next == 8) {
++        s->configured = s->active = false;
++        memset(s->data, 0, sizeof(s->data));
++    } else {
++        error_report("unexpected virtual Crypto v1 write");
++        exit(EXIT_FAILURE);
++    }
++}
++
++static const MemoryRegionOps mid_rng_ops = {
++    .read = mid_rng_read,
++    .write = mid_rng_write,
++    .endianness = DEVICE_LITTLE_ENDIAN,
++    .valid = { .min_access_size = 4, .max_access_size = 4 },
++};
++
 +#include "hw/sd/sd.h"
 +
 +/* Private RK3126 test profile. The host implements PIO via a disposable SD snapshot. */
@@ -170,7 +223,7 @@
 +
  static void create_gic(VirtMachineState *vms, MemoryRegion *mem)
  {
-@@ -892,4 +1057,34 @@
+@@ -892,4 +1110,34 @@
      } else {
          sysbus_mmio_map(gicbusdev, 1, vms->memmap[VIRT_GIC_CPU].base);
 +        if (g_getenv("MID4X10_GIC_ALIAS")) {
@@ -205,3 +258,16 @@
 +        }
          if (vms->virt) {
              sysbus_mmio_map(gicbusdev, 2, vms->memmap[VIRT_GIC_HYP].base);
+@@ -2456,4 +2704,12 @@
+
+     create_gic(vms, sysmem);
++    if (g_getenv("MID4X10_RNG")) {
++        MidRNG *rng = g_new0(MidRNG, 1);
++        qemu_fdt_setprop_cell(MACHINE(vms)->fdt, "/chosen", "mid4x10,virtual-crypto-v1",
++                              0x0b000000);
++        memory_region_init_io(&rng->mmio, OBJECT(vms), &mid_rng_ops,
++                              rng, "mid4x10-rng", 0x1000);
++        memory_region_add_subregion(sysmem, 0x0b000000, &rng->mmio);
++    }
+
+     virt_post_cpus_gic_realized(vms, sysmem);

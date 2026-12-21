@@ -45,6 +45,25 @@ class SeederTest(unittest.TestCase):
             with self.assertRaises(ValueError):
                 check_log(log, faults=True)
 
+    def test_two_crypto_v1_clients(self):
+        reads = (rng_fault.READ + b"\n") * 3
+        log = LOG.replace(ERROR, rng_fault.PASS + b"\n" + ERROR, 1)
+        for marker in (b"seeder trial 2 done", b"seeder trial 3 done"):
+            log = log.replace(marker, reads + marker)
+        check_log(log, faults=True, crypto=True)
+        for bad in (log.replace(reads, b"", 1), log.replace(b"64 bytes", b"32 bytes", 1),
+                    log.replace(reads, b"", 1).replace(reads, reads * 2), log + reads):
+            with self.assertRaises(ValueError):
+                check_log(bad, faults=True, crypto=True)
+        with self.assertRaises(ValueError):
+            check_log(log, crypto=True)
+
+    def test_crypto_v1_rejects_mixed_transports(self):
+        from ram.smoke import run_guest
+        for options in ({"virtio_rng": True}, {"dtb": Path("board")}, {"sd": True}):
+            with self.assertRaisesRegex(ValueError, "isolated diskless"):
+                run_guest(None, None, 512, crypto_v1_qemu=Path("unused"), **options)
+
     def test_wrong_driver(self):
         with self.assertRaisesRegex(ValueError, "revision"):
             rng_fault.callbacks(b"wrong source")
@@ -74,6 +93,7 @@ class SeederTest(unittest.TestCase):
     def test_false_success(self):
         for log in (LOG + ERROR, LOG.replace(ERROR, b"", 1), LOG.replace(b"19)", b"13)"),
                     LOG.replace(b"trial 2", b"trial 1"), LOG.replace(b"child exited", b"bad"),
+                    LOG + b"Unhandled fault", LOG + b"Internal error:", LOG + b"Android child failed",
                     LOG + b"seeder test failed", LOG + b"Kernel panic", LOG + b"launch terminated",
                     LOG.replace(ERROR, b"") + ERROR * 2):
             with self.subTest(log=log), self.assertRaises(ValueError):

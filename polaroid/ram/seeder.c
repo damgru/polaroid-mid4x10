@@ -75,7 +75,11 @@ static void trial(enum scenario mode) {
     } else {
         if (mode == LATE) {
             CHECK(poll(&p, 1, 1200) == 0);
+#ifdef RK_RNG_GUEST
+            load_module("/rk_rng_guest.ko");
+#else
             load_module("/virtio-rng.ko");
+#endif
         }
         CHECK(poll(&p, 1, 5000) == 1);
         unsigned char buf[496];

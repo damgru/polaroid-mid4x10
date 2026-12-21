@@ -2421,6 +2421,33 @@ checked ENODEV both before and after the module ran. Only the later
 virtio transport served the Android clients. These observations cover
 driver errors, not physical clocks, secure ownership or entropy quality.
 
+#### Android seeder through virtual Crypto v1
+
+Append `--crypto-v1-qemu "$IRQ_QEMU"` to the preceding
+`seeder_smoke.py --rockchip-faults` invocation. Rebuild QEMU using
+the [private IRQ build](../README.md#check-irq-delivery-with-the-board-dtb).
+The original virtio module argument still identifies the matching kernel
+build. This variant omits the virtio RNG device and transport module.
+For an external RNG core, retain its Module.symvers for modpost.
+
+The fault probe still runs first without registering a provider.
+A second, VM-only module uses the pinned read callbacks, a temporary
+root device and an active runtime PM reference. It requires dummy-virt
+and the virtual address in /chosen before mapping the test window.
+It checks the model signature before registering an hwrng. An unpatched
+QEMU returned ENODEV at module load without a guest fault. The model
+accepts the oscillator setting, a masked start, eight ordered data reads
+and a masked stop. QEMU supplies the bytes. The synthetic window at
+0x0b000000 has no relationship to a physical Crypto engine address.
+
+The ARM guest with an external RNG core rejected both missing-provider
+trials. With the module loaded 1.2 s late and again with it already
+present, the kernel recorded three 64-byte reads per prng_seeder
+initialization under UID 1092. Each socket client received 496 bytes
+and EOF. The probe checks counts and order without logging samples.
+This covers the software read path only. Physical clocks, reset, secure
+ownership and entropy quality remain unverified.
+
 #### Virtual monitor at RK3126 RAM addresses
 
 The optional single-core `--virt-rkram` profile combines the SD kernel
