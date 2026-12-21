@@ -1,0 +1,17 @@
+{
+  "tadu": 2,
+  "id": "t-40e1fc66-199c-41c1-9415-970020693133",
+  "title": "Reject native crash dumps and ANRs on the disposable SD snapshot after the Android boot property",
+  "state": "in_progress",
+  "category": "general",
+  "type": "task",
+  "priority": "high",
+  "created": "2026-12-21",
+  "started": "2026-12-21",
+  "assignees": [
+    "agent:codex"
+  ],
+  "notes": [
+    "Optional named overlay check after successful property observation. Full extraction caught Settings tombstone on one saved overlay and passed a distinct framework-stage control. Ten focused tests passed. Live integrated run pending."
+  ]
+}

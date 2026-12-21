@@ -3,6 +3,7 @@
 import argparse
 import hashlib
 import os
+import re
 from pathlib import Path
 import subprocess
 import tempfile
@@ -80,6 +81,48 @@ def check_tree(path, uid, *, single_bank=False):
     return line.rstrip("\n")
 
 
+def check_vm_crashes(data):
+    """Report only categories. Never print files or guest names."""
+    def entries(directory):
+        result = subprocess.run(["debugfs", "-R", "ls -p " + directory, data],
+                                capture_output=True, check=True)
+        require(not result.stderr.splitlines()[1:], "cannot read guest diagnostic directory")
+        names = []
+        for line in result.stdout.splitlines():
+            if not line:
+                continue
+            fields = line.split(b"/")
+            require(len(fields) == 8 and fields[1].isdigit(), "invalid guest directory listing")
+            if int(fields[1]):
+                names.append(fields[5])
+        require(names[:2] == [b".", b".."], "missing guest directory")
+        return names[2:]
+
+    require(not entries("/tombstones"), "guest native crash files present")
+    require(not entries("/anr"), "guest ANR files present")
+    for record in entries("/system/dropbox"):
+        tag = record.partition(b"@")[0].lower()
+        require(not re.search(rb"(?:^|_)(?:crash|anr|watchdog|tombstone)(?:_|$)", tag),
+                "guest DropBox crash, ANR or watchdog record")
+
+
+def inspect_vm_data(tmp):
+    """Check a stopped machine's private overlay without touching its backing disk."""
+    subprocess.run(["qemu-img", "check", "-q", "-f", "qcow2", "guest.qcow2"], cwd=tmp, check=True)
+    subprocess.run(["qemu-img", "convert", "-f", "qcow2", "-O", "raw", "guest.qcow2", "disk.raw"],
+                   cwd=tmp, check=True)
+    from sd_guard import partition_table
+    part = partition_table(tmp / "disk.raw")[2]
+    require(part["start"] % 2048 == 0 and part["size"] == 1536 * 2048, "unexpected VM data extent")
+    data = tmp / "data.raw"
+    subprocess.run(["dd", "if=disk.raw", "of=data.raw", "bs=1M", f"skip={part['start'] // 2048}",
+                    "count=1536", "conv=sparse,excl", "status=none"], cwd=tmp, check=True)
+    require(data.stat().st_size == 1536 << 20, "short VM data copy")
+    subprocess.run(["e2fsck", "-p", "-E", "journal_only", data], check=True, capture_output=True)
+    check_vm_crashes(data)
+    print("PASS no tombstones, ANR files or DropBox crash markers on the sampled VM data")
+
+
 def assemble(args, tmp):
     require(not args.store_uboot or args.selector_record, "stored U-Boot needs --selector-record")
     empty_slot = getattr(args, "empty_slot", False)
@@ -97,6 +140,8 @@ def assemble(args, tmp):
     vm_animation = getattr(args, "dw_vm_animation", False)
     vm_server = getattr(args, "dw_vm_system_server", False)
     vm_property = getattr(args, "dw_vm_boot_property", False)
+    check_data = getattr(args, "dw_vm_check_data", False)
+    require(not check_data or vm_property, "VM data check needs --dw-vm-boot-property")
     require(not vm_property or vm_server, "VM boot property needs --dw-vm-system-server")
     vm_render = getattr(args, "dw_vm_render", False)
     require(not vm_render or vm_graphics, "VM render node needs --dw-vm-graphics")
@@ -210,6 +255,7 @@ def assemble(args, tmp):
                    alias_qemu=args.alias_qemu, gic_alias=mode is True,
                    empty_slot=bool(mode and empty_slot), dw_card=card if active else None,
                    lvds=active and lvds, dw_dma=active and dw_dma,
+                   after_snapshot=inspect_vm_data if active and check_data else None,
                    cpus=2 if args.alias_qemu else 1, cntfrq=RATE if args.alias_qemu else None)
 
     def image_digest():
@@ -261,6 +307,8 @@ if __name__ == "__main__":
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--dw-jitter", nargs=2, type=Path, metavar=("AOSP", "LIBRARY"),
                         help="test an in-process jitter source in DW services, never export the image")
+    parser.add_argument("--dw-vm-check-data", action="store_true",
+                        help="check the discarded VM data copy for native crashes, ANRs and DropBox failures")
     parser.add_argument("--dw-vm-boot-property", action="store_true",
                         help="require normal animation exit and the init boot property in the software HAL VM")
     parser.add_argument("--dw-vm-render", action="store_true",

@@ -68,6 +68,14 @@ class DebuggerTest(unittest.TestCase):
             with self.assertRaises(InterruptedError):
                 run(jump[-1], b"", jump[2], b"", b"", **opts)
             self.assertNotIn("MID4X10_STOCK_TIMING", start.call_args.kwargs["env"])
+            with self.assertRaisesRegex(ValueError, "snapshot check requires"):
+                run(0, b"", 0, b"", b"", after_snapshot=lambda _: None)
+            with patch("qemu_handoff.subprocess.run") as create, self.assertRaises(InterruptedError):
+                run(jump[-1], b"", jump[2], b"", b"", after_snapshot=lambda _: self.fail(), **opts)
+            create.assert_called_once_with(["qemu-img", "create", "-q", "-f", "qcow2", "-F", "raw",
+                                            "-b", "sd.raw", "guest.qcow2"],
+                                           cwd=start.call_args.kwargs["cwd"], check=True)
+            self.assertIn("if=none,id=sys,format=qcow2,file=guest.qcow2", start.call_args.args[0])
             with self.assertRaisesRegex(ValueError, "stock timing requires"):
                 run(jump[-1], b"", jump[2], b"", b"", stock_timing=True, **opts)
             with self.assertRaises(InterruptedError):

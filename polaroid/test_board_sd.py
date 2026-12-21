@@ -1,6 +1,8 @@
 """Validate the guarded Android SD system image and kernel arguments."""
 from argparse import Namespace
 import os
+import shutil
+import subprocess
 from pathlib import Path
 import tempfile
 import unittest
@@ -25,6 +27,45 @@ TOKENS = (
 
 
 class BoardSdTest(unittest.TestCase):
+    def test_check_data_needs_boot_property(self):
+        with self.assertRaisesRegex(ValueError, "VM data check needs"):
+            board_sd.assemble(Namespace(store_uboot=None, dw_vm_check_data=True), None)
+
+    @unittest.skipUnless(shutil.which("debugfs") and shutil.which("mkfs.ext4"), "needs e2fsprogs")
+    def test_vm_crash_directories(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp) / "root"
+            data = Path(tmp) / "test.raw"
+            for name in ("tombstones", "anr", "system/dropbox"):
+                (root / name).mkdir(parents=True)
+            (root / "system/dropbox/storage_trim@1.txt").touch()
+
+            def audit():
+                subprocess.run(["mkfs.ext4", "-F", "-q", "-d", root, data, "16M"], check=True,
+                               capture_output=True)
+                board_sd.check_vm_crashes(data)
+
+            audit()
+            for name, reason in (("tombstones/tombstone_00.pb", "native crash"),
+                                 ("anr/anr_1", "ANR files"),
+                                 ("system/dropbox/system_app_native_crash@1.txt", "DropBox"),
+                                 ("system/dropbox/system_server_watchdog@1.txt.gz", "DropBox"),
+                                 ("system/dropbox/data_app_anr@1.txt", "DropBox")):
+                record = root / name
+                record.touch()
+                with self.subTest(category=name), self.assertRaisesRegex(ValueError, reason):
+                    audit()
+                record.unlink()
+            (root / "anr").rmdir()
+            with self.assertRaisesRegex(ValueError, "guest diagnostic directory|missing guest directory"):
+                audit()
+
+    @unittest.skipUnless(os.getenv("DW_VM_BOOT_PROPERTY"), "needs private recovered VM data")
+    def test_settings_crash_on_data(self):
+        data = Path(os.environ["DW_VM_BOOT_PROPERTY"]) / "data.raw"
+        with self.assertRaisesRegex(ValueError, "native crash"):
+            board_sd.check_vm_crashes(data)
+
     def test_single_bank_memory_map(self):
         ram, start = qemu_early.RAM, qemu_early.TRUST_BASE
         end = start + qemu_early.TRUST_SIZE

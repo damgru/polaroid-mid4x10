@@ -2685,6 +2685,22 @@ This does not prove a successful import or hardware acceleration. Only
 use with the matching render client and Mapper5. The ordinary SD tree
 and the Denver configuration are unchanged.
 
+For a crash check, add `--dw-vm-check-data` to the boot property
+command. Install qemu-img and e2fsprogs and allow temporary space for
+a private qcow2 overlay, a 4 GiB raw copy and a 1536 MiB data partition.
+QEMU writes to a throwaway overlay. After a successful observation and
+QEMU exit, the checker validates the overlay and partition layout,
+replays the journal on the extracted data copy, then rejects files in
+/tombstones or /anr and crash, watchdog, tombstone or ANR tags in
+/system/dropbox. Names and report contents stay private. The original
+SD image is still checked byte for byte by digest. Without the option
+the previous snapshot mode remains unchanged.
+
+The complete disk check caught the Settings crash on a saved overlay.
+A separate framework-stage control had empty diagnostic directories.
+A clean sample cannot rule out events still buffered by the guest,
+disabled reporting, later failures or a nonfunctional desktop.
+
 To isolate EGL, the next control kept the old Gallium, mapper and gralloc
 libraries byte-identical and replaced only libEGL_mid4x10.so. The 105
 samples passed the bootanim replay. After journal recovery on a copy
