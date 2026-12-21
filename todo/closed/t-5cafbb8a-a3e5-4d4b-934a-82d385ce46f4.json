@@ -1,0 +1,19 @@
+{
+  "tadu": 2,
+  "id": "t-5cafbb8a-a3e5-4d4b-934a-82d385ce46f4",
+  "title": "Reject internal MMC before opening the stock recovery diagnostic block device",
+  "state": "done",
+  "category": "general",
+  "type": "task",
+  "priority": "high",
+  "created": "2026-12-21",
+  "started": "2026-12-21",
+  "assignees": [
+    "agent:codex"
+  ],
+  "closed": "2026-12-21",
+  "result": "Reject internal MMC before opening the stock recovery diagnostic block device",
+  "evidence": [
+    "Stock SD test and diagnostic layout passed twice, latest 84.109 s. Exact SD line required with read-only sysfs. Injected MMC response and matching length returned the failure markers and paused with sys_mount and sys_open guards armed."
+  ]
+}

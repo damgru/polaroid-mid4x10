@@ -3033,13 +3033,20 @@ fixture. The test stops at pl330_probe, dw_mci_edmac_init, mmc_blk_probe
 and msdos_partition. At add_partition the guest passed partition 1,
 start 9024 and length 17835 in 512-byte sectors.
 
-The optional recovery_sd build of the diagnostic PID 1 then mounted
-devtmpfs, opened /dev/mmcblk0 read-only, sought to byte 4620288 and
+The optional recovery_sd build of the diagnostic PID 1 first mounted
+sysfs read-only with flags 15. It required exactly `SD\n` from
+/sys/block/mmcblk0/device/type before mounting devtmpfs. The diagnostic
+opened /dev/mmcblk0 read-only, sought to byte 4620288 and
 read 512 bytes. The debugger checked those syscall arguments. PID 1
 compared the marker and all trailing bytes with a known pattern. A
 second run with the final bit flipped reported failure. Both entered
 sys_pause without mounting a partition. The MBR and sector matched
-their initial values after each run. This diagnostic assumes that the
+their initial values after each run. In a third run the debugger
+substituted `MMC\n` and the matching return count at the sys_read
+return boundary. Breakpoints on sys_mount and sys_open remained armed
+through failure and sys_pause. This simulates the type reported by
+the tablet, without attaching an eMMC. The check is not protection
+against hotplug or a malicious device. This diagnostic assumes that the
 synthetic card is the only disk. Never run it on a tablet where the
 same device name can refer to internal eMMC.
 

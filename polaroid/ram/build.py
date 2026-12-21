@@ -49,6 +49,8 @@ def build(thumb=False, extra=(), first_stage=False, *, stock_disk=False, recover
                         "-Wl,--build-id=none,-s,-z,max-page-size=4096",
                         "-Oz", "-Wall", "-Wextra", "-Werror",
                         Path(__file__).with_name("init.c"), "-o", binary], check=True)
+        if recovery_sd:
+            extra = (("sys", 0o40555, b""),)
         return archive(binary.read_bytes(), extra)
 
 

@@ -265,8 +265,8 @@ class SlotReadTest(unittest.TestCase):
             with self.assertRaisesRegex(ValueError, "requires recovery diagnostic"):
                 build(recovery_sd=True)
             diagnostic = build(recovery_diagnostic=True, recovery_sd=True)
-            for corrupt in (False, True):
-                with self.subTest(corrupt=corrupt):
+            for corrupt, mmc in ((False, False), (True, False), (False, True)):
+                with self.subTest(corrupt=corrupt, mmc=mmc):
                     sector = bytearray(marker.ljust(BLOCK, b"\xa5"))
                     if corrupt:
                         sector[-1] ^= 1
@@ -274,14 +274,14 @@ class SlotReadTest(unittest.TestCase):
                         disk.seek(0x2340 * BLOCK)
                         disk.write(sector)
                     self.decompress_recovery(scan_tree=True, diagnostic=diagnostic, irq_alias=True,
-                                             board_registers=True, timing=True, card=card, corrupt=corrupt)
+                                             board_registers=True, timing=True, card=card, corrupt=corrupt, mmc=mmc)
                     with card.open("rb") as disk:
                         self.assertEqual(disk.read(BLOCK), mbr)
                         disk.seek(0x2340 * BLOCK)
                         self.assertEqual(disk.read(BLOCK), sector)
 
     def decompress_recovery(self, *, enter_linux=False, scan_tree=False, diagnostic=None, irq_alias=None,
-                            board_registers=None, timing=None, card=None, corrupt=False):
+                            board_registers=None, timing=None, card=None, corrupt=False, mmc=False):
         import hashlib
         from qemu_handoff import run as decompress_arm
         from stock_kernel import decompress
@@ -298,7 +298,7 @@ class SlotReadTest(unittest.TestCase):
             layout = (tree, base, len(initrd), args) if scan_tree else None
             observe = partial(self.observe_recovery_entry, symbols=dict(kernel_symbols(raw)), regs=regs,
                               layout=layout, irq_alias=irq_alias, board_registers=board_registers,
-                              timing=timing, sd=card is not None, corrupt=corrupt)
+                              timing=timing, sd=card is not None, corrupt=corrupt, mmc=mmc)
         irq = {}
         if irq_alias is not None:
             binary = "RECOVERY_SD_QEMU" if card else "RECOVERY_IRQ_QEMU"
@@ -308,7 +308,7 @@ class SlotReadTest(unittest.TestCase):
         decompress_arm(regs[4], kernel, regs[2], raw, tree, after_image=observe,
                        loader_regs=regs, external_ramdisk=(base, initrd), memory_mib=1536, **irq)
 
-    def observe_recovery_entry(self, sock, *, symbols, regs, layout, irq_alias, board_registers, timing, sd, corrupt):
+    def observe_recovery_entry(self, sock, *, symbols, regs, layout, irq_alias, board_registers, timing, sd, corrupt, mmc):
         from qemu_handoff import IMAGE, compare, request
 
         # The first stop is physical. The next two require working page tables.
@@ -449,6 +449,33 @@ class SlotReadTest(unittest.TestCase):
         self.assertRegex(stdout(), rb"^MemTotal: +[1-9][0-9]* kB$")
         self.assertEqual(stdout(), b"\n")
         if sd:
+            stop(symbols[b"sys_mount"])
+            source, target, kind, flags = arguments()
+            compare(sock, source, b"sysfs\0")
+            compare(sock, target, b"/sys\0")
+            compare(sock, kind, b"sysfs\0")
+            self.assertEqual(flags, 15)
+            path = stop(symbols[b"sys_open"])
+            compare(sock, path, b"/sys/block/mmcblk0/device/type\0")
+            self.assertEqual(arguments()[1], 0)
+            self.assertEqual(stop(symbols[b"sys_read"]), 3)
+            _, media, size, _ = arguments()
+            self.assertEqual(size, 8)
+            ret = struct.unpack_from("<15I", bytes.fromhex(request(sock, "g").decode()))[14]
+            self.assertEqual(stop(ret), 3)
+            compare(sock, media, b"SD\n")
+            if mmc:
+                # Model the tablet's internal medium in PID 1's private read buffer.
+                self.assertEqual(request(sock, f"M{media:x},4:4d4d430a"), b"OK")
+                registers = bytearray.fromhex(request(sock, "g").decode())
+                struct.pack_into("<I", registers, 0, 4)
+                self.assertEqual(request(sock, "G" + registers.hex()), b"OK")
+                for name in (b"sys_open", b"sys_mount"):
+                    self.assertEqual(request(sock, f"Z1,{symbols[name]:x},4"), b"OK")
+                self.assertEqual(stdout(), b"MID4X10: SD sector read failed\n")
+                self.assertEqual(stdout(), b"MID4X10: diagnostic failed\n")
+                stop(symbols[b"sys_pause"])
+                return
             stop(symbols[b"sys_mount"])
             source, target, kind, flags = arguments()
             compare(sock, source, b"devtmpfs\0")

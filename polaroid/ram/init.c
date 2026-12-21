@@ -65,6 +65,18 @@ static int verify_sd_sector(void)
     static const long interval[] = {0, 10000000};
     unsigned char sector[512];
 
+    // mmcblk0 is internal eMMC on the physical tablet. Fail closed
+    // before opening a block device unless sysfs reports exactly SD.
+    if (syscall5(21, (word)"sysfs", (word)"/sys", (word)"sysfs", 15, 0) < 0)
+        return 0;
+    long type = syscall5(5, (word)"/sys/block/mmcblk0/device/type", 0, 0, 0, 0);
+    if (type < 0)
+        return 0;
+    unsigned char media[8];
+    long n = syscall5(3, type, (word)media, sizeof(media), 0, 0);
+    syscall5(6, type, 0, 0, 0, 0);
+    if (n != 3 || media[0] != 'S' || media[1] != 'D' || media[2] != '\n')
+        return 0;
     if (syscall5(21, (word)"devtmpfs", (word)"/dev", (word)"devtmpfs", 0, 0) < 0)
         return 0;
     for (int attempt = 0; attempt < 200; attempt++) {
