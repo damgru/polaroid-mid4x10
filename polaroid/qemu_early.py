@@ -1049,7 +1049,9 @@ def observe(sock, syms, base, blob, stale, mib=None, remap=None, timer=False, pi
                     # Sample before the driver initcalls. Waiting for two
                     # scheduler calls after load_elf_binary can miss /init's
                     # entry entirely when exec returns within a single tick.
-                    if tablet and key == "do_initcalls":
+                    # The DW board DT keeps timer1. Older emulator builds
+                    # ticked jiffies while sched_clock stayed constant.
+                    if (tablet or dw_mode) and key == "do_initcalls":
                         def sched_ns():
                             ret = stop(syms["sched_clock"])
                             stop(ret)
@@ -1058,7 +1060,8 @@ def observe(sock, syms, base, blob, stale, mib=None, remap=None, timer=False, pi
 
                         start, end = sched_ns(), sched_ns()
                         check_sched_clock(start, end)
-                        print(f"QEMU ARM sched_clock: {start} -> {end} ns")
+                        source = "DW" if dw_mode else "ARM"
+                        print(f"QEMU {source} sched_clock: {start} -> {end} ns")
                     if dual and key == "smp_init":
                         stop(syms["psci_boot_secondary"])
                         require(args()[0] == 1, "expected PSCI start of CPU1")

@@ -6,7 +6,7 @@
 +#include "qemu/timer.h"
  #include "qemu/datadir.h"
  #include "qemu/units.h"
-@@ -793,4 +794,511 @@
+@@ -793,4 +794,570 @@
  }
 
 +#include "qemu/guest-random.h"
@@ -516,9 +516,68 @@
 +    .valid = { .min_access_size = 4, .max_access_size = 4 },
 +};
 +
++/* Linux uses timer1 as a 24 MHz free-running 32-bit clocksource.
++ * Only model that mode, with no interrupts or timer0 clock events.
++ */
++typedef struct MidClock {
++    uint32_t load, high, control;
++    int64_t start;
++} MidClock;
++
++static uint64_t mid_clock_read(void *opaque, hwaddr off, unsigned size)
++{
++    MidClock *s = opaque;
++    uint64_t elapsed;
++
++    switch (off) {
++    case 0:
++        return s->load;
++    case 4:
++        return s->high;
++    case 8:
++        if (s->control != 1 || s->high || s->load != UINT32_MAX) {
++            return s->load;
++        }
++        elapsed = qemu_clock_get_ns(QEMU_CLOCK_VIRTUAL) - s->start;
++        return UINT32_MAX - (uint32_t)muldiv64(elapsed, 24, 1000);
++    case 0x10:
++        return s->control;
++    default:
++        return 0;
++    }
++}
++
++static void mid_clock_write(void *opaque, hwaddr off, uint64_t val,
++                            unsigned size)
++{
++    MidClock *s = opaque;
++
++    switch (off) {
++    case 0:
++        s->load = val;
++        break;
++    case 4:
++        s->high = val;
++        break;
++    case 0x10:
++        if (!(s->control & 1) && (val & 1)) {
++            s->start = qemu_clock_get_ns(QEMU_CLOCK_VIRTUAL);
++        }
++        s->control = val;
++        break;
++    }
++}
++
++static const MemoryRegionOps mid_clock_ops = {
++    .read = mid_clock_read,
++    .write = mid_clock_write,
++    .endianness = DEVICE_LITTLE_ENDIAN,
++    .valid = { .min_access_size = 4, .max_access_size = 4 },
++};
++
  static void create_gic(VirtMachineState *vms, MemoryRegion *mem)
  {
-@@ -892,4 +1400,119 @@
+@@ -892,4 +1459,127 @@
      } else {
          sysbus_mmio_map(gicbusdev, 1, vms->memmap[VIRT_GIC_CPU].base);
 +        if (g_getenv("MID4X10_GIC_ALIAS")) {
@@ -529,6 +588,14 @@
 +                    sysbus_mmio_get_region(gicbusdev, i), 0, 0x1000);
 +                memory_region_add_subregion_overlap(mem, 0x10139000 + i * 0x1000,
 +                                                    alias, 1);
++            }
++            if (g_getenv("MID4X10_CARD") && !g_getenv("MID4X10_STOCK_TIMING")) {
++                MemoryRegion *timer = g_new0(MemoryRegion, 1);
++                MidClock *clock = g_new0(MidClock, 1);
++
++                memory_region_init_io(timer, OBJECT(vms), &mid_clock_ops,
++                                      clock, "mid4x10-timer1", 0x20);
++                memory_region_add_subregion_overlap(mem, 0x20044020, timer, 1);
 +            }
 +            if (g_getenv("MID4X10_LVDS")) {
 +                MidVop *vop = g_new0(MidVop, 1);
@@ -638,7 +705,7 @@
 +        }
          if (vms->virt) {
              sysbus_mmio_map(gicbusdev, 2, vms->memmap[VIRT_GIC_HYP].base);
-@@ -2456,4 +3079,20 @@
+@@ -2456,4 +3146,20 @@
 
      create_gic(vms, sysmem);
 +    if (g_getenv("MID4X10_MINI_SRAM")) {

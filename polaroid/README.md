@@ -705,7 +705,7 @@ source of sched_clock. QEMU virt has no corresponding hardware at
 remained at 4,731,249 ns across 17,452 context switches. BootAnimation
 consumed about 97% of a 10.21 second observation window.
 
-Only `--tablet-system` disables /timer@20044020 on the temporary
+The `--tablet-system` path disables /timer@20044020 on its temporary
 guest tree and compares two sched_clock return values before the
 Android handoff. The original DTB and the two-probe `--timer` test
 remain unchanged. The unmodified emulated layout failed this check.
@@ -1853,6 +1853,26 @@ ramdisk and kernel. The second run exposes the first 4 KiB of the
 virtual GICv2 distributor and CPU interface at 0x10139000 and 0x1013a000.
 This overlays part of the virtual PCI window. Use it only for this
 diagnostic. Neither run changes the card's register descriptions.
+
+For `board_sd.py --dw-card`, rebuild the patched emulator before
+running the updated harness. The regular board tree keeps both timer
+nodes. The second run now supplies the free-running 32-bit downcounter
+at 0x20044020, with a 24 MHz clock derived from QEMU virtual time.
+Linux writes 0xffffffff and 0 to the two load registers, enables the
+counter, then reads the low word at offset 8. This limited model does
+not supply timer interrupts. It is inactive for the stock 3.10 profile
+and for boots without a DW card.
+
+An older emulator delivered a physical ARM timer tick while two
+sched_clock calls before do_initcalls both returned 7525833 ns.
+A later sampling run repeatedly stopped in rk_timer_sched_read while
+a boot animation Binder thread accumulated kernel time. Do not infer
+scheduler progress from jiffies or a bootanim PID. With timer1 mapped,
+the same pre-initcalls check returned 373028872 and 373239455 ns.
+The harness now rejects a stationary or backward clock at that point.
+The test does not check physical oscillator accuracy or later scheduling.
+Exercise the register callbacks, including the wrap at about 179 seconds,
+with `python3 -B -m unittest discover -s polaroid -p test_dw_clock.py`.
 
 Both runs use two emulated GIC CPU interfaces. The DTB exposes only CPU0
 and the kernel command line keeps the secondary offline. With a single

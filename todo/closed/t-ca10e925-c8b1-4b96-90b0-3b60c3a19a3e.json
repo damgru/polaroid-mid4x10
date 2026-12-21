@@ -1,0 +1,22 @@
+{
+  "tadu": 2,
+  "id": "t-ca10e925-c8b1-4b96-90b0-3b60c3a19a3e",
+  "title": "Model the missing RK3126 scheduler clock for board SD in QEMU",
+  "state": "done",
+  "category": "general",
+  "type": "task",
+  "priority": "high",
+  "created": "2026-12-21",
+  "started": "2026-12-21",
+  "assignees": [
+    "agent:codex"
+  ],
+  "notes": [
+    "The previous PL330 guest increased jiffies while sched_clock repeated 7525833 ns. Rebuilt patched QEMU 10.2.1 outside the tree. Verified progression with PL330 twice and PIO once. The C callback test covers edges, reload and wrap. Mainline DW card boots now require an advancing scheduler clock. No change to physical or stock trees."
+  ],
+  "closed": "2026-12-21",
+  "result": "Model the missing RK3126 scheduler clock for board SD in QEMU",
+  "evidence": [
+    "Counter advanced 373028872 to 373239455 and 176874623 to 176993539 ns in two PL330 trials, 294943580 to 295899913 ns in PIO. Previous emulator rejected. Register callback regression passed."
+  ]
+}
