@@ -46,6 +46,10 @@ class BoardSdTest(unittest.TestCase):
             with self.assertRaisesRegex(ValueError, "inside no-map"):
                 qemu_early.snapshot(*args, trust_nomap=True)
 
+    def test_empty_slot_requires_private_emulator(self):
+        with self.assertRaisesRegex(ValueError, "empty slot requires --alias-qemu"):
+            board_sd.assemble(Namespace(store_uboot=None, empty_slot=True, alias_qemu=None), None)
+
     def test_stored_loader_requires_selector(self):
         with self.assertRaisesRegex(ValueError, "needs --selector-record"):
             board_sd.assemble(Namespace(store_uboot=Path("unused"), selector_record=False), None)

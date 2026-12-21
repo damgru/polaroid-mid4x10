@@ -81,6 +81,8 @@ def check_tree(path, uid, *, single_bank=False):
 
 def assemble(args, tmp):
     require(not args.store_uboot or args.selector_record, "stored U-Boot needs --selector-record")
+    empty_slot = getattr(args, "empty_slot", False)
+    require(not empty_slot or args.alias_qemu, "empty slot requires --alias-qemu")
     block = None
     if args.sd_idblock:
         from sd_idblock import build as build_idblock
@@ -162,11 +164,13 @@ def assemble(args, tmp):
             observe(sock, syms, base, blob, False, mib=1024, uid=uid, trust_gap=not args.single_bank,
                     trust_nomap=args.single_bank, remap=mode, timer=mode is True,
                     pid1=mode is True, boot_cpu_only=True, guard_case="missing-card" if mode else None,
-                    fdt_reservation=(r2, len(result) - 128), board_cmdline=line)
+                    fdt_reservation=(r2, len(result) - 128), board_cmdline=line,
+                    empty_slot=bool(mode and empty_slot))
 
         decompress(jumps[0][4], kernel, r2, image, result, external_ramdisk=(base, blob),
                    memory_mib=1536, loader_regs=jumps[0], after_image=observe_board,
                    alias_qemu=args.alias_qemu, gic_alias=mode is True,
+                   empty_slot=bool(mode and empty_slot),
                    cpus=2 if args.alias_qemu else 1, cntfrq=RATE if args.alias_qemu else None)
 
     if args.alias_qemu:
@@ -192,6 +196,8 @@ def build(args):
 
 if __name__ == "__main__":
     parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("--empty-slot", action="store_true",
+                        help="require the emulated GPIO2 and empty DesignWare SD host during the IRQ test")
     parser.add_argument("--alias-qemu", type=Path,
                         help="compare unmapped and aliased RK3126 IRQ registers with a private QEMU build")
     parser.add_argument("--selector-record", action="store_true",

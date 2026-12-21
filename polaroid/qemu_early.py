@@ -550,6 +550,24 @@ def second_stage(sock, syms, read, stop, base, size, vkms=False, vkms_seconds=No
     return log
 
 
+def check_empty_slot(log):
+    """Match only the isolated microSD host with the private QEMU register model."""
+    host = b"dwmmc_rockchip 10214000.mmc: "
+    markers = (b"rockchip-gpio 20084000.gpio: probed /pinctrl/gpio@20084000",
+               host + b"Using PIO mode.", host + b"Version ID is 240a",
+               host + b"DW MMC controller at irq 38,32 bit host data width,256 deep fifo",
+               host + b"Got CD GPIO", b"mmc_host mmc0: Bus speed = ")
+    cursor = 0
+    for marker in markers:
+        require(log.count(marker) == 1 and log.find(marker, cursor) >= 0,
+                "missing or unexpected RK3126 SD probe sequence")
+        cursor = log.index(marker, cursor) + len(marker)
+    require(not any(text in log for text in
+                    (b"Timeout resetting block", b"WARNING: drivers/mmc/", b"mmcblk",
+                     b"mmc0: new ", b"mmc_host mmc1:", b"1021c000.mmc", b"10218000.mmc")),
+            "unexpected SD errors, media or additional controller")
+
+
 def check_sd_wait(sleep, read, stop, registers):
     for _ in range(100):
         ret = stop(sleep)
@@ -672,7 +690,7 @@ def android_mounts(entry, sock, syms, read, word, stop, sd_match=None, tablet=Fa
 def observe(sock, syms, base, blob, stale, mib=None, remap=None, timer=False, pid1=False, entry=None,
             uid=UID, sd_match=None, tablet=False, vkms=False, vkms_seconds=None, dual=False, rng=False,
             fdt_reservation=None, trust_gap=False, boot_cpu_only=False, guard_case=None,
-            check_seeder=False, builtin_rng=False, trust_nomap=False, board_cmdline=None):
+            check_seeder=False, builtin_rng=False, trust_nomap=False, board_cmdline=None, empty_slot=False):
     def read(address, size):
         data = bytes.fromhex(request(sock, f"m{address:x},{size:x}").decode())
         require(len(data) == size, "short kernel memory read")
@@ -862,6 +880,12 @@ def observe(sock, syms, base, blob, stale, mib=None, remap=None, timer=False, pi
                             word("__cpu_present_mask") == word("__cpu_online_mask") == 1,
                             "unexpected QEMU CPU topology")
                     print(f"QEMU CPU fallback: maxcpus={limit}, possible=present=online=1")
+                if empty_slot:
+                    addr, span = word("log_buf"), word("log_buf_len")
+                    require(addr >= 0xc0000000 and 1024 <= span <= MIB and span % 1024 == 0,
+                            "unexpected kernel log buffer")
+                    check_empty_slot(b"".join(read(addr + i, 1024) for i in range(0, span, 1024)))
+                    print("PASS GPIO2 and empty RK3126 SD host mmc0, PIO mode with GPIO card detection")
                 stop(syms["kernel_execve"])
                 require(read(args()[0], 6) == b"/init\0", "unexpected exec target")
                 stop(syms["load_elf_binary"])

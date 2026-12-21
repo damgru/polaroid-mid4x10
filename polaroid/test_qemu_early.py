@@ -10,7 +10,7 @@ from pathlib import Path
 import unittest
 from unittest.mock import Mock, patch
 
-from qemu_early import (FIRST_STAGE, INIT_PC, android_entry, check_first_stage, check_gic, check_sd,
+from qemu_early import (FIRST_STAGE, INIT_PC, android_entry, check_empty_slot, check_first_stage, check_gic, check_sd,
                         check_pid1, check_sched_clock, check_sd_wait, check_tick, early, page_set, policy_capability, regions, service_state,
                         check_vm_display, varied_frames, virt_sched_clock, virt_psci_tree,
                         check_user_time, cpu_user_ns, guest_modules, check_vm_rng, seeder_timeout, virt_rng_tree)
@@ -339,6 +339,23 @@ class GicTest(unittest.TestCase):
                      (30, 26, 26, 4, 4), (30, 26, 26, 4, 6)):
             with self.assertRaises(ValueError):
                 check_tick(*args)
+
+    def test_empty_slot_requires_a_working_host(self):
+        host = b"dwmmc_rockchip 10214000.mmc: "
+        lines = [b"rockchip-gpio 20084000.gpio: probed /pinctrl/gpio@20084000",
+                 host + b"Using PIO mode.", host + b"Version ID is 240a",
+                 host + b"DW MMC controller at irq 38,32 bit host data width,256 deep fifo",
+                 host + b"Got CD GPIO", b"mmc_host mmc0: Bus speed = 187500Hz"]
+        log = b"\0".join(lines)
+        check_empty_slot(log)
+        for marker in lines:
+            with self.assertRaises(ValueError):
+                check_empty_slot(log.replace(marker, b""))
+        for bad in (log + lines[2], b"".join(reversed(lines)), log + host + b"Timeout resetting block",
+                    log + b"mmcblk0", log + b"mmc_host mmc1:", log + b"1021c000.mmc",
+                    log + b"WARNING: drivers/mmc/host/dw_mmc.c", log.replace(b"GPIO", b"CD")):
+            with self.assertRaises(ValueError):
+                check_empty_slot(bad)
 
     def test_missing_card_wait(self):
         delay = struct.pack("<II", 0, 100000000)

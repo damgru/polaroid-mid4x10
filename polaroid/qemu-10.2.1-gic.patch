@@ -1,16 +1,77 @@
 --- a/hw/arm/virt.c
 +++ b/hw/arm/virt.c
-@@ -892,4 +892,14 @@
+@@ -793,4 +793,46 @@
+ }
+
++/* Empty, PIO-only DesignWare slot for the MID4X10 board test. */
++static uint64_t mid4x10_sd_read(void *opaque, hwaddr off, unsigned size)
++{
++    uint32_t *regs = opaque;
++
++    switch (off) {
++    case 0x048: return 1 << 2;  /* FIFO empty */
++    case 0x050: return 1;       /* no card */
++    case 0x06c: return 0x240a;  /* synthetic version */
++    case 0x070: return (3 << 16) | (1 << 7); /* PIO, 32-bit FIFO */
++    default: return regs[off / 4];
++    }
++}
++
++static void mid4x10_sd_write(void *opaque, hwaddr off, uint64_t val,
++                             unsigned size)
++{
++    uint32_t *regs = opaque;
++
++    switch (off) {
++    case 0x000: /* self-clearing controller, FIFO and DMA reset */
++        val &= ~7U;
++        break;
++    case 0x02c: /* only clock updates are expected without a card */
++        if (val & (1U << 21)) {
++            val &= ~(1U << 31);
++        }
++        break;
++    case 0x044: /* raw interrupt status, write-one-to-clear */
++        regs[off / 4] &= ~val;
++        return;
++    }
++    regs[off / 4] = val;
++}
++
++static const MemoryRegionOps mid4x10_sd_ops = {
++    .read = mid4x10_sd_read,
++    .write = mid4x10_sd_write,
++    .endianness = DEVICE_LITTLE_ENDIAN,
++    .valid = { .min_access_size = 4, .max_access_size = 4 },
++};
++
+ static void create_gic(VirtMachineState *vms, MemoryRegion *mem)
+ {
+@@ -892,4 +934,28 @@
      } else {
          sysbus_mmio_map(gicbusdev, 1, vms->memmap[VIRT_GIC_CPU].base);
 +        if (g_getenv("MID4X10_GIC_ALIAS")) {
-+            for (int i = 0; i < 2; i++) {
++            for (i = 0; i < 2; i++) {
 +                MemoryRegion *alias = g_new0(MemoryRegion, 1);
 +                memory_region_init_alias(alias, OBJECT(vms),
 +                    i ? "mid4x10-gicc" : "mid4x10-gicd",
 +                    sysbus_mmio_get_region(gicbusdev, i), 0, 0x1000);
 +                memory_region_add_subregion_overlap(mem, 0x10139000 + i * 0x1000,
 +                                                    alias, 1);
++            }
++            if (g_getenv("MID4X10_EMPTY_SLOT")) {
++                MemoryRegion *bank = g_new0(MemoryRegion, 1);
++                MemoryRegion *host = g_new0(MemoryRegion, 1);
++
++                /* GPIO v1 version register is zero. GPIO2_A3 is active-low. */
++                memory_region_init_ram(bank, NULL, "mid4x10-gpio2",
++                                       0x1000, &error_fatal);
++                stl_le_p((uint8_t *)memory_region_get_ram_ptr(bank) + 0x50, 8);
++                memory_region_add_subregion_overlap(mem, 0x20084000, bank, 1);
++
++                memory_region_init_io(host, OBJECT(vms), &mid4x10_sd_ops,
++                                      g_malloc0(0x4000), "mid4x10-sd", 0x4000);
++                memory_region_add_subregion_overlap(mem, 0x10214000, host, 1);
 +            }
 +        }
          if (vms->virt) {

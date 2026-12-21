@@ -101,7 +101,7 @@ def set_entry(regs, entry, expected_r2, loader_regs):
 
 
 def run(entry, payload, expected_r2, image, tree, *, external_ramdisk=None, after_image=None,
-        loader_regs=None, alias_qemu=None, gic_alias=False,
+        loader_regs=None, alias_qemu=None, gic_alias=False, empty_slot=False,
         memory_mib=1024, cpus=1, cntfrq=None, synthetic_sd=None, virtio_rng=False):
     require(loader_regs is None or external_ramdisk is not None, "loader handoff needs external DTB")
     require(cntfrq in (None, 24000000), "unsupported ARM counter rate")
@@ -138,6 +138,10 @@ def run(entry, payload, expected_r2, image, tree, *, external_ramdisk=None, afte
                 args.extend(["-device", f"loader,file={name},force-raw=on,addr={addr:#x}"])
         env = os.environ.copy()
         env.pop("MID4X10_GIC_ALIAS", None)
+        env.pop("MID4X10_EMPTY_SLOT", None)
+        if empty_slot:
+            require(gic_alias and synthetic_sd is None, "empty slot requires board IRQ aliases")
+            env["MID4X10_EMPTY_SLOT"] = "1"
         if alias_qemu:
             args[0] = str(alias_qemu.resolve(strict=True))
         if gic_alias:

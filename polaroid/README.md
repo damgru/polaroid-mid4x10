@@ -1703,12 +1703,36 @@ early parameter parsing because Linux frees its original buffer with
 the init sections. The test verifies both CPIO extents, successful
 unpacking of the external archive, a single online CPU, execution of
 `/init` and the read-only proc and sysfs mounts. The SD backing file
-serves the firmware model only. There is no emulated RK3126 SD host
-for Linux. The guard completed 100 successful nanosleeps of 100 ms,
+serves the firmware model only. Without `--empty-slot` the guest has
+no RK3126 SD host model. The guard completed 100 successful nanosleeps of 100 ms,
 unmounted sysfs and paused without mounting any block device, starting
 `/init.android` or requesting a reboot. Unexpected mount, exec, reboot,
 early unmount or extra wait stops the test. This is the missing-card
 case, separate from the positive Android run with a virtual PCI SD host.
+
+#### Isolated microSD host with no media
+
+Rebuild the patched QEMU above from clean sources and add `--empty-slot`
+alongside `--alias-qemu "$IRQ_QEMU"`. This adds two register windows
+to the second run only. Neither has a backing device or access to the
+host's storage. No new devices are added to the DTB.
+
+* With the GIC aliases alone, Linux read 0xffffffff as the GPIO version
+  and deferred 10214000.mmc because supplier 20084000.gpio was unavailable.
+* In the GPIO-only diagnostic, a zero-initialized GPIO v1 page with
+  GPIO2_A3 high (absent, active low) let the Rockchip driver probe.
+  The unmapped controller timed out resetting all three blocks and
+  returned -ENODEV. This is a simulator result.
+* With both windows active, the synthetic DesignWare 2.40a controller
+  completed reset. Linux reported PIO, a 32-bit interface, 256 FIFO
+  entries, IRQ 38 and GPIO card detection. The driver returned success
+  and the MMC core ran mmc_rescan. The only active host was mmc0.
+  PID 1 still waited for media and paused. The test checks the kernel log
+  before exec and rejects reset errors, unexpected hosts and block media.
+
+The model covers an empty socket only. Its controller version, clock
+rate and IRQ number are not physical measurements. GPIO interrupts,
+card responses, data transfers and DMA remain untested.
 
 #### Private normal-mode SD boot block
 
