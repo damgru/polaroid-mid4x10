@@ -229,7 +229,18 @@ class SlotReadTest(unittest.TestCase):
             with self.subTest(gic_alias=enabled):
                 self.decompress_recovery(scan_tree=True, diagnostic=diagnostic, irq_alias=enabled)
 
-    def decompress_recovery(self, *, enter_linux=False, scan_tree=False, diagnostic=None, irq_alias=None):
+    @unittest.skipUnless(os.getenv("STOCK_RECOVERY") and os.getenv("STOCK_DTB") and
+                         os.getenv("RECOVERY_IRQ_QEMU"), "requires private inputs and board QEMU")
+    def test_recovery_clock_registration(self):
+        from ram.build import build
+        diagnostic = build(recovery_diagnostic=True)
+        for enabled in (False, True):
+            with self.subTest(board_registers=enabled):
+                self.decompress_recovery(scan_tree=True, diagnostic=diagnostic, irq_alias=True,
+                                         board_registers=enabled)
+
+    def decompress_recovery(self, *, enter_linux=False, scan_tree=False, diagnostic=None, irq_alias=None,
+                            board_registers=None):
         import hashlib
         from qemu_handoff import run as decompress_arm
         from stock_kernel import decompress
@@ -245,14 +256,15 @@ class SlotReadTest(unittest.TestCase):
             from stock_kernel import kernel_symbols
             layout = (tree, base, len(initrd), args) if scan_tree else None
             observe = partial(self.observe_recovery_entry, symbols=dict(kernel_symbols(raw)), regs=regs,
-                              layout=layout, irq_alias=irq_alias)
+                              layout=layout, irq_alias=irq_alias, board_registers=board_registers)
         irq = {}
         if irq_alias is not None:
-            irq = dict(alias_qemu=Path(os.environ["RECOVERY_IRQ_QEMU"]), gic_alias=irq_alias, cpus=2)
+            irq = dict(alias_qemu=Path(os.environ["RECOVERY_IRQ_QEMU"]), gic_alias=irq_alias, cpus=2,
+                       diskless_board=bool(board_registers))
         decompress_arm(regs[4], kernel, regs[2], raw, tree, after_image=observe,
                        loader_regs=regs, external_ramdisk=(base, initrd), **irq)
 
-    def observe_recovery_entry(self, sock, *, symbols, regs, layout, irq_alias):
+    def observe_recovery_entry(self, sock, *, symbols, regs, layout, irq_alias, board_registers):
         from qemu_handoff import IMAGE, compare, request
 
         # The first stop is physical. The next two require working page tables.
@@ -316,6 +328,26 @@ class SlotReadTest(unittest.TestCase):
         self.assertEqual(stop(symbols[b"gic_cpu_init"]), symbols[b"gic_data"])
         stop(symbols[b"time_init"])
         compare(sock, symbols[b"handle_arch_irq"], struct.pack("<I", symbols[b"gic_handle_irq"]))
+
+        if board_registers is None:
+            return
+        stop(symbols[b"rk312x_dt_init_timer"])
+        stop(symbols[b"of_clk_init"])
+        stop(symbols[b"rk_clk_tree_init"])
+        if not board_registers:
+            self.assertEqual(stop(symbols[b"do_DataAbort"]), 0)
+            # ARM do_DataAbort(addr, fsr, pt_regs). Check the failing
+            # clock name and caller without assuming a slab address.
+            context = struct.unpack_from("<3I", bytes.fromhex(request(sock, "g").decode()))[2]
+            fault = struct.unpack("<17I", bytes.fromhex(request(sock, f"m{context:x},44").decode()))
+            self.assertEqual(fault[1], 0)
+            self.assertEqual(fault[14], symbols[b"__clk_init"] + 0x228)
+            self.assertEqual(fault[15], symbols[b"strcmp"] + 4)
+            compare(sock, fault[9], b"clk_nandc\0")
+            return
+        for name in (b"console_init", b"calibrate_delay", b"rest_init", b"kernel_init",
+                     b"kernel_init_freeable"):
+            stop(symbols[name])
 
     def check_memblock(self, sock, symbols, phys_offset, dtb, tree_size, base, size):
         from qemu_handoff import compare

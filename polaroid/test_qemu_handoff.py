@@ -32,6 +32,14 @@ class DebuggerTest(unittest.TestCase):
                                  "1" if enabled else None)
                 self.assertEqual(start.call_args.kwargs["env"].get("MID4X10_EMPTY_SLOT"),
                                  "1" if slot else None)
+            with self.assertRaises(Probe):
+                run(jump[-1], b"probe", jump[2], b"", b"", external_ramdisk=(0x65bf0000, b""),
+                    loader_regs=jump, alias_qemu=qemu, gic_alias=True, diskless_board=True)
+            self.assertEqual(start.call_args.kwargs["env"]["MID4X10_LVDS"], "1")
+            self.assertNotIn("-drive", start.call_args.args[0])
+            self.assertNotIn("MID4X10_CARD", start.call_args.kwargs["env"])
+            with self.assertRaisesRegex(ValueError, "diskless board"):
+                run(0, b"", 0, b"", b"", diskless_board=True, gic_alias=True, dw_card=qemu)
             with self.assertRaisesRegex(ValueError, "empty slot requires"):
                 run(0, b"", 0, b"", b"", empty_slot=True)
             with self.assertRaisesRegex(ValueError, "alias requires"):

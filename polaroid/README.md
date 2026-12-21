@@ -2697,6 +2697,16 @@ fallback map. Continuing separately into clock registration exposed a
 NULL pointer during __clk_init. The diagnostic has not reached PID 1
 with this stock kernel.
 
+Run `test_recovery_clock_registration` with the same environment to
+compare two diskless board profiles. With GIC aliases alone the ARM
+fault context shows a NULL second argument to strcmp inside __clk_init
+while registering clk_nandc. With the existing board register models
+enabled, including the clock controller at 0x20000000, the stock kernel
+reaches console_init, calibrate_delay, rest_init and kernel_init_freeable.
+The monitor reports a 24 MHz architected timer. This switches a group
+of device models together. It does not isolate a single clock register
+or demonstrate a working physical LCD, NAND or eMMC.
+
 The test stubs fastboot setup, delays, logging and display/power checks.
 After preboot returns, the stored-record test calls the relocated
 `bootrk` handler with the compiled default command as its only argument.
