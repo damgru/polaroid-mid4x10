@@ -10,7 +10,7 @@ from pathlib import Path
 import unittest
 from unittest.mock import Mock, patch
 
-from qemu_early import (FIRST_STAGE, INIT_PC, android_entry, check_empty_slot, check_first_stage, check_gic, check_sd,
+from qemu_early import (FIRST_STAGE, INIT_PC, android_entry, check_dw_card, check_empty_slot, check_first_stage, check_gic, check_sd,
                         check_pid1, check_sched_clock, check_sd_wait, check_tick, early, page_set, policy_capability, regions, service_state,
                         check_vm_display, varied_frames, virt_sched_clock, virt_psci_tree,
                         check_user_time, cpu_user_ns, guest_modules, check_vm_rng, seeder_timeout, virt_rng_tree)
@@ -348,6 +348,20 @@ class GicTest(unittest.TestCase):
                  host + b"Got CD GPIO", b"mmc_host mmc0: Bus speed = 187500Hz"]
         log = b"\0".join(lines)
         check_empty_slot(log)
+        card = (b"mmc0: new high speed SDHC card at address 1234",
+                b"mmcblk0: mmc0:1234 QEMU! 4.00 GiB", b"mmcblk0: p1 p2 p3 p4",
+                FIRST_STAGE[0], b"init: Boot device 10214000.mmc/mmc_host/mmc0/mmc0:1234 found via partition UUID",
+                b"EXT4-fs (mmcblk0p4): mounted filesystem", b"EXT4-fs (mmcblk0p2): mounted filesystem")
+        full = log + b"\0".join(card)
+        check_dw_card(full)
+        for marker in card:
+            with self.assertRaises(ValueError):
+                check_dw_card(full.replace(marker, b""))
+        for bad in (full.replace(b"1234 found", b"4321 found"), full + b"SDHCI controller on PCI",
+                    full.replace(card[-2], b"") + card[-2], full + b"I/O error, dev mmcblk0",
+                    full + b"Kernel panic", full.replace(b"10214000.mmc/", b"10218000.mmc/")):
+            with self.assertRaises(ValueError):
+                check_dw_card(bad)
         for marker in lines:
             with self.assertRaises(ValueError):
                 check_empty_slot(log.replace(marker, b""))

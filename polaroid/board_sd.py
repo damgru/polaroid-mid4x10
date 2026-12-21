@@ -1,6 +1,7 @@
 #!/usr/bin/env python3
 """Build a private RK3126 Android SD diagnostic. Never open a device for writing."""
 import argparse
+import hashlib
 import os
 from pathlib import Path
 import subprocess
@@ -82,6 +83,10 @@ def check_tree(path, uid, *, single_bank=False):
 def assemble(args, tmp):
     require(not args.store_uboot or args.selector_record, "stored U-Boot needs --selector-record")
     empty_slot = getattr(args, "empty_slot", False)
+    dw_card = getattr(args, "dw_card", False)
+    services = getattr(args, "dw_services", False)
+    require(not services or dw_card, "DW services require --dw-card")
+    require(not dw_card or (not empty_slot and args.alias_qemu), "DW card requires --alias-qemu and a free slot")
     require(not empty_slot or args.alias_qemu, "empty slot requires --alias-qemu")
     block = None
     if args.sd_idblock:
@@ -91,7 +96,7 @@ def assemble(args, tmp):
     check_system(args.system)
     kernel, _ = check_build(args.build)
     init = read_local(args.product / "ramdisk/init", 8 * MIB)
-    android_entry(init)
+    entry = android_entry(init)
     record = tmp / "android.parm"
     record.write_bytes(android_record(read_local(args.parm, 4096)))
     options = argparse.Namespace(build=args.build, product=args.product, boot=args.boot,
@@ -160,22 +165,37 @@ def assemble(args, tmp):
         check_timer(handoff)
 
     def boot(mode):
+        active = mode and dw_card
+        case = "accept" if active else "missing-card" if mode else None
+        dw_mode = "services" if services else "mounts"
+
         def observe_board(sock):
             observe(sock, syms, base, blob, False, mib=1024, uid=uid, trust_gap=not args.single_bank,
                     trust_nomap=args.single_bank, remap=mode, timer=mode is True,
-                    pid1=mode is True, boot_cpu_only=True, guard_case="missing-card" if mode else None,
+                    pid1=mode is True, boot_cpu_only=True, guard_case=case, entry=entry if active else None,
                     fdt_reservation=(r2, len(result) - 128), board_cmdline=line,
-                    empty_slot=bool(mode and empty_slot))
+                    empty_slot=bool(mode and empty_slot), dw_mode=dw_mode if active else None)
 
         decompress(jumps[0][4], kernel, r2, image, result, external_ramdisk=(base, blob),
                    memory_mib=1536, loader_regs=jumps[0], after_image=observe_board,
                    alias_qemu=args.alias_qemu, gic_alias=mode is True,
-                   empty_slot=bool(mode and empty_slot),
+                   empty_slot=bool(mode and empty_slot), dw_card=card if active else None,
                    cpus=2 if args.alias_qemu else 1, cntfrq=RATE if args.alias_qemu else None)
+
+    def image_digest():
+        with card.open("rb") as stream:
+            return hashlib.file_digest(stream, "sha256").digest()
 
     if args.alias_qemu:
         boot(False)
-        boot(True)
+        if dw_card:
+            before = image_digest()
+        try:
+            boot(True)
+        finally:
+            if dw_card:
+                require(image_digest() == before, "DW guest changed the backing image")
+                print("PASS all 4 GiB unchanged after SD snapshot")
     else:
         boot(None)
     return card
@@ -196,6 +216,10 @@ def build(args):
 
 if __name__ == "__main__":
     parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("--dw-services", action="store_true",
+                        help="continue DW card boot beyond second-stage exec and fail on service crashes")
+    parser.add_argument("--dw-card", action="store_true",
+                        help="read the temporary board image via the emulated DesignWare SD host")
     parser.add_argument("--empty-slot", action="store_true",
                         help="require the emulated GPIO2 and empty DesignWare SD host during the IRQ test")
     parser.add_argument("--alias-qemu", type=Path,

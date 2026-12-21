@@ -3,6 +3,7 @@ from contextlib import redirect_stdout
 import io
 import os
 import struct
+import tempfile
 from pathlib import Path
 import unittest
 from unittest.mock import Mock, patch
@@ -35,6 +36,28 @@ class DebuggerTest(unittest.TestCase):
             with self.assertRaisesRegex(ValueError, "alias requires"):
                 run(0, b"", 0, b"", b"", alias_qemu=qemu, gic_alias=True)
             self.assertEqual(os.environ["MID4X10_GIC_ALIAS"], "inherited")
+
+    def test_dw_card_uses_a_private_snapshot(self):
+        jump = (0, 3066, 0x65600000, 0x6594eb34, 0x62000000)
+        with tempfile.TemporaryDirectory() as tmp, patch("qemu_handoff.subprocess.Popen",
+                                                        side_effect=InterruptedError) as start:
+            path = Path(tmp) / "card"
+            path.touch()
+            opts = dict(loader_regs=jump, external_ramdisk=(0x65bf0000, b""),
+                        dw_card=path, alias_qemu=Path(__file__), gic_alias=True)
+            with self.assertRaisesRegex(ValueError, "4 GiB"):
+                run(jump[-1], b"", jump[2], b"", b"", **opts)
+            with path.open("wb") as disk:
+                disk.truncate(4 << 30)
+            with self.assertRaisesRegex(ValueError, "free slot"):
+                run(jump[-1], b"", jump[2], b"", b"", empty_slot=True, **opts)
+            with self.assertRaises(InterruptedError):
+                run(jump[-1], b"", jump[2], b"", b"", **opts)
+            args = start.call_args.args[0]
+            self.assertIn("if=none,id=sys,format=raw,snapshot=on,file=sd.raw", args)
+            self.assertIn("sd-card,bus=mid-sd,drive=sys", args)
+            self.assertNotIn("sdhci-pci,addr=01", args)
+            self.assertEqual(start.call_args.kwargs["env"]["MID4X10_CARD"], "1")
 
     def test_relocated_entry_requires_the_checked_addresses(self):
         packet = bytearray(68)

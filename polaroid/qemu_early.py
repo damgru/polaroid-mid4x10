@@ -504,8 +504,7 @@ def trace_seeder(sock, syms, read, stop):
     raise ValueError("missing early prng_seeder exec")
 
 
-def second_stage(sock, syms, read, stop, base, size, vkms=False, vkms_seconds=None,
-                 check_seeder=False):
+def exec_second_stage(sock, syms, read, stop):
     for stage in (b"selinux_setup", b"second_stage"):
         ret = stop(syms["sys_execve"])
         path, argv = struct.unpack_from("<2I", bytes.fromhex(request(sock, "g").decode()))
@@ -515,6 +514,11 @@ def second_stage(sock, syms, read, stop, base, size, vkms=False, vkms_seconds=No
         stop(ret)
         require(request(sock, "g").startswith(b"00000000"), "Android execve failed")
     print("Executed /system/bin/init selinux_setup and second_stage")
+
+
+def second_stage(sock, syms, read, stop, base, size, vkms=False, vkms_seconds=None,
+                 check_seeder=False):
+    exec_second_stage(sock, syms, read, stop)
     if check_seeder:
         trace_seeder(sock, syms, read, stop)
     # Read-only samples of the guest log. Keep the reboot and panic guards armed.
@@ -550,22 +554,44 @@ def second_stage(sock, syms, read, stop, base, size, vkms=False, vkms_seconds=No
     return log
 
 
-def check_empty_slot(log):
+def check_dw_host(log, *, populated=False):
     """Match only the isolated microSD host with the private QEMU register model."""
     host = b"dwmmc_rockchip 10214000.mmc: "
     markers = (b"rockchip-gpio 20084000.gpio: probed /pinctrl/gpio@20084000",
                host + b"Using PIO mode.", host + b"Version ID is 240a",
                host + b"DW MMC controller at irq 38,32 bit host data width,256 deep fifo",
-               host + b"Got CD GPIO", b"mmc_host mmc0: Bus speed = ")
+               host + b"Got CD GPIO")
     cursor = 0
     for marker in markers:
         require(log.count(marker) == 1 and log.find(marker, cursor) >= 0,
                 "missing or unexpected RK3126 SD probe sequence")
         cursor = log.index(marker, cursor) + len(marker)
-    require(not any(text in log for text in
-                    (b"Timeout resetting block", b"WARNING: drivers/mmc/", b"mmcblk",
-                     b"mmc0: new ", b"mmc_host mmc1:", b"1021c000.mmc", b"10218000.mmc")),
-            "unexpected SD errors, media or additional controller")
+    require(log.find(b"mmc_host mmc0: Bus speed = ", cursor) >= 0, "missing SD clock setup")
+    errors = (b"Timeout resetting block", b"WARNING: drivers/mmc/", b"mmc_host mmc1:",
+              b"1021c000.mmc", b"10218000.mmc", b"SDHCI controller on PCI",
+              b"I/O error, dev mmcblk", b"mmc0: error", b"mmcblk1")
+    if not populated:
+        errors += (b"mmcblk", b"mmc0: new ")
+    require(not any(text in log for text in errors), "unexpected SD errors, media or additional controller")
+
+
+def check_empty_slot(log):
+    check_dw_host(log)
+
+
+def check_dw_card(log):
+    check_dw_host(log, populated=True)
+    require(not any(msg in log for msg in (*FIRST_STAGE[2:], b"Kernel panic", b"First stage mount skipped")),
+            "unexpected DW card first-stage failure")
+    card = re.search(rb"mmcblk0: mmc0:([0-9a-f]{4}) QEMU! 4\.00 GiB", log)
+    require(card and b"mmc0: new high speed SDHC card" in log[:card.start()], "missing SDHC card")
+    cursor = card.end()
+    for marker in (b"mmcblk0: p1 p2 p3 p4", FIRST_STAGE[0],
+                   b"init: Boot device 10214000.mmc/mmc_host/mmc0/mmc0:" + card[1] + b" found via partition UUID",
+                   b"EXT4-fs (mmcblk0p4): mounted filesystem", b"EXT4-fs (mmcblk0p2): mounted filesystem"):
+        pos = log.find(marker, cursor)
+        require(pos >= 0, "missing or out-of-order DW card evidence")
+        cursor = pos + len(marker)
 
 
 def check_sd_wait(sleep, read, stop, registers):
@@ -632,7 +658,7 @@ def trace_sd_guard(sock, syms, read, stop, case):
 
 
 def android_mounts(entry, sock, syms, read, word, stop, sd_match=None, tablet=False, vkms=False,
-                   vkms_seconds=None, check_seeder=False):
+                   vkms_seconds=None, check_seeder=False, dw_mode=None):
     require(request(sock, f"Z1,{syms['sys_reboot']:x},4") == b"OK", "cannot guard reboot")
     stop(entry)
     regs = struct.unpack("<17I", bytes.fromhex(request(sock, "g").decode()))
@@ -649,7 +675,7 @@ def android_mounts(entry, sock, syms, read, word, stop, sd_match=None, tablet=Fa
     base, size = word("log_buf"), word("log_buf_len")
     require(base >= 0xc0000000 and 1024 <= size <= 1024 * 1024 and size % 1024 == 0,
             "unexpected kernel log buffer")
-    if sd_match:
+    if sd_match or dw_mode:
         for device, path, flags in SD_MOUNTS:
             ret = stop(syms["sys_mount"])
             args = struct.unpack_from("<4I", bytes.fromhex(request(sock, "g").decode()))
@@ -658,7 +684,14 @@ def android_mounts(entry, sock, syms, read, word, stop, sd_match=None, tablet=Fa
             require(args[3] == flags, "unexpected SD mount flags")
             stop(ret)
             require(request(sock, "g").startswith(b"00000000"), "SD mount failed")
-        check_sd(b"".join(read(base + i, 1024) for i in range(0, size, 1024)), True)
+        log = b"".join(read(base + i, 1024) for i in range(0, size, 1024))
+        if dw_mode:
+            check_dw_card(log)
+            print("PASS RK3126 DW-MMC PIO, matched SD UUID, /metadata rw and /system ro")
+            if dw_mode == "services":
+                return second_stage(sock, syms, read, stop, base, size)
+            return exec_second_stage(sock, syms, read, stop)
+        check_sd(log, True)
         if tablet:
             print("Matched boot partition UUID. Mounted temporary /metadata rw and copied /system ro.")
             try:
@@ -690,7 +723,7 @@ def android_mounts(entry, sock, syms, read, word, stop, sd_match=None, tablet=Fa
 def observe(sock, syms, base, blob, stale, mib=None, remap=None, timer=False, pid1=False, entry=None,
             uid=UID, sd_match=None, tablet=False, vkms=False, vkms_seconds=None, dual=False, rng=False,
             fdt_reservation=None, trust_gap=False, boot_cpu_only=False, guard_case=None,
-            check_seeder=False, builtin_rng=False, trust_nomap=False, board_cmdline=None, empty_slot=False):
+            check_seeder=False, builtin_rng=False, trust_nomap=False, board_cmdline=None, empty_slot=False, dw_mode=None):
     def read(address, size):
         data = bytes.fromhex(request(sock, f"m{address:x},{size:x}").decode())
         require(len(data) == size, "short kernel memory read")
@@ -897,7 +930,7 @@ def observe(sock, syms, base, blob, stale, mib=None, remap=None, timer=False, pi
                     if dual:
                         first = cpu_user_ns(syms, read)
                     result = android_mounts(entry, sock, syms, read, word, stop, sd_match,
-                                            tablet, vkms, vkms_seconds, check_seeder)
+                                            tablet, vkms, vkms_seconds, check_seeder, dw_mode)
                     if dual:
                         require(word("__cpu_online_mask") == 3, "CPU went offline during Android startup")
                         last = cpu_user_ns(syms, read)

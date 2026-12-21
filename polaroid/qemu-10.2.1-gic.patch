@@ -1,42 +1,165 @@
 --- a/hw/arm/virt.c
 +++ b/hw/arm/virt.c
-@@ -793,4 +793,46 @@
+@@ -793,4 +793,169 @@
  }
 
-+/* Empty, PIO-only DesignWare slot for the MID4X10 board test. */
++#include "hw/sd/sd.h"
++
++/* Private RK3126 test profile. The host implements PIO via a disposable SD snapshot. */
++typedef struct MidSD {
++    uint32_t regs[0x4000 / 4];
++    uint32_t remaining;
++    bool writing;
++    SDBus *bus;
++    qemu_irq irq;
++} MidSD;
++
++enum {
++    MID_CTRL = 0x00, MID_BYTCNT = 0x20, MID_MASK = 0x24, MID_ARG = 0x28,
++    MID_CMD = 0x2c, MID_RESP = 0x30, MID_PENDING = 0x40, MID_RAW = 0x44,
++    MID_STATUS = 0x48, MID_DETECT = 0x50, MID_COUNT = 0x5c,
++    MID_FIFO_COUNT = 0x60, MID_VERSION = 0x6c, MID_CONFIG = 0x70,
++    MID_FIFO = 0x200,
++    MID_DONE = 1 << 2, MID_DATA_END = 1 << 3, MID_TX = 1 << 4, MID_RX = 1 << 5,
++    MID_TIMEOUT = 1 << 8, MID_DATA_TIMEOUT = 1 << 9,
++};
++
++static void mid4x10_irq(MidSD *s)
++{
++    uint32_t *r = s->regs;
++
++    r[MID_RAW / 4] &= ~(MID_RX | MID_TX);
++    if (s->remaining) {
++        r[MID_RAW / 4] |= s->writing ? MID_TX : MID_RX;
++    }
++    r[MID_PENDING / 4] = r[MID_RAW / 4] & r[MID_MASK / 4];
++    qemu_set_irq(s->irq, (r[MID_CTRL / 4] & 16) && r[MID_PENDING / 4]);
++}
++
++static void mid4x10_cmd(MidSD *s, uint32_t val)
++{
++    uint32_t *r = s->regs;
++    SDRequest req = { .cmd = val & 63, .arg = r[MID_ARG / 4] };
++    uint8_t resp[16];
++    size_t len;
++
++    if (val & (1 << 21)) { /* update clock */
++        return;
++    }
++    if (!s->bus) {
++        r[MID_RAW / 4] |= MID_TIMEOUT;
++        return;
++    }
++    len = sdbus_do_command(s->bus, &req, resp, sizeof(resp));
++    if (val & (1 << 6)) {
++        if (len != ((val & (1 << 7)) ? 16 : 4)) {
++            r[MID_RAW / 4] |= MID_TIMEOUT;
++            return;
++        }
++        for (size_t i = 0; i < len; i += 4) {
++            r[(MID_RESP + i) / 4] = ldl_be_p(resp + len - i - 4);
++        }
++    }
++    r[MID_RAW / 4] |= MID_DONE;
++    if (val & (1 << 9)) {
++        uint32_t bytes = r[MID_BYTCNT / 4];
++
++        s->writing = val & (1 << 10);
++        if (!bytes || bytes % 4 || !(s->writing ? sdbus_receive_ready(s->bus)
++                                                 : sdbus_data_ready(s->bus))) {
++            r[MID_RAW / 4] |= MID_DATA_TIMEOUT;
++            return;
++        }
++        s->remaining = bytes;
++        r[MID_COUNT / 4] = r[MID_FIFO_COUNT / 4] = 0;
++    }
++}
++
 +static uint64_t mid4x10_sd_read(void *opaque, hwaddr off, unsigned size)
 +{
-+    uint32_t *regs = opaque;
++    MidSD *s = opaque;
++    uint32_t *r = s->regs;
++    uint8_t data[4];
 +
 +    switch (off) {
-+    case 0x048: return 1 << 2;  /* FIFO empty */
-+    case 0x050: return 1;       /* no card */
-+    case 0x06c: return 0x240a;  /* synthetic version */
-+    case 0x070: return (3 << 16) | (1 << 7); /* PIO, 32-bit FIFO */
-+    default: return regs[off / 4];
++    case MID_STATUS:
++        if (s->remaining && !s->writing) {
++            return MIN(s->remaining / 4, 256U) << 17;
++        }
++        return 1 << 2; /* FIFO empty */
++    case MID_DETECT:
++        return !s->bus;
++    case MID_VERSION:
++        return 0x240a;
++    case MID_CONFIG:
++        return (3 << 16) | (1 << 7); /* PIO, 32-bit FIFO */
++    case MID_FIFO:
++        if (!s->remaining || s->writing || !sdbus_data_ready(s->bus)) {
++            s->remaining = 0;
++            r[MID_RAW / 4] |= MID_DATA_TIMEOUT;
++            mid4x10_irq(s);
++            return 0;
++        }
++        sdbus_read_data(s->bus, data, sizeof(data));
++        s->remaining -= 4;
++        r[MID_COUNT / 4] += 4;
++        r[MID_FIFO_COUNT / 4] += 4;
++        if (!s->remaining) {
++            r[MID_RAW / 4] |= MID_DATA_END;
++            mid4x10_irq(s);
++        }
++        return ldl_le_p(data);
++    default:
++        return r[off / 4];
 +    }
 +}
 +
 +static void mid4x10_sd_write(void *opaque, hwaddr off, uint64_t val,
 +                             unsigned size)
 +{
-+    uint32_t *regs = opaque;
++    MidSD *s = opaque;
++    uint32_t *r = s->regs;
 +
 +    switch (off) {
-+    case 0x000: /* self-clearing controller, FIFO and DMA reset */
++    case MID_FIFO: {
++        uint8_t data[4];
++
++        if (!s->remaining || !s->writing || !sdbus_receive_ready(s->bus)) {
++            s->remaining = 0;
++            r[MID_RAW / 4] |= MID_DATA_TIMEOUT;
++        } else {
++            stl_le_p(data, val);
++            sdbus_write_data(s->bus, data, sizeof(data));
++            s->remaining -= 4;
++            r[MID_COUNT / 4] += 4;
++            r[MID_FIFO_COUNT / 4] += 4;
++            if (!s->remaining) {
++                r[MID_RAW / 4] |= MID_DATA_END;
++            }
++        }
++        mid4x10_irq(s);
++        return;
++    }
++    case MID_CTRL:
++        if (val & 3) {
++            s->remaining = 0;
++        }
 +        val &= ~7U;
 +        break;
-+    case 0x02c: /* only clock updates are expected without a card */
-+        if (val & (1U << 21)) {
++    case MID_CMD:
++        if (val & (1U << 31)) {
++            mid4x10_cmd(s, val);
 +            val &= ~(1U << 31);
 +        }
 +        break;
-+    case 0x044: /* raw interrupt status, write-one-to-clear */
-+        regs[off / 4] &= ~val;
-+        return;
++    case MID_RAW:
++        val = r[off / 4] & ~val;
++        break;
 +    }
-+    regs[off / 4] = val;
++    r[off / 4] = val;
++    mid4x10_irq(s);
 +}
++
 +
 +static const MemoryRegionOps mid4x10_sd_ops = {
 +    .read = mid4x10_sd_read,
@@ -47,7 +170,7 @@
 +
  static void create_gic(VirtMachineState *vms, MemoryRegion *mem)
  {
-@@ -892,4 +934,28 @@
+@@ -892,4 +1057,34 @@
      } else {
          sysbus_mmio_map(gicbusdev, 1, vms->memmap[VIRT_GIC_CPU].base);
 +        if (g_getenv("MID4X10_GIC_ALIAS")) {
@@ -59,18 +182,24 @@
 +                memory_region_add_subregion_overlap(mem, 0x10139000 + i * 0x1000,
 +                                                    alias, 1);
 +            }
-+            if (g_getenv("MID4X10_EMPTY_SLOT")) {
++            if (g_getenv("MID4X10_EMPTY_SLOT") || g_getenv("MID4X10_CARD")) {
++                MidSD *sd = g_new0(MidSD, 1);
 +                MemoryRegion *bank = g_new0(MemoryRegion, 1);
 +                MemoryRegion *host = g_new0(MemoryRegion, 1);
 +
 +                /* GPIO v1 version register is zero. GPIO2_A3 is active-low. */
 +                memory_region_init_ram(bank, NULL, "mid4x10-gpio2",
 +                                       0x1000, &error_fatal);
-+                stl_le_p((uint8_t *)memory_region_get_ram_ptr(bank) + 0x50, 8);
++                sd->irq = qdev_get_gpio_in(vms->gic, 14);
++                if (g_getenv("MID4X10_CARD")) {
++                    sd->bus = SD_BUS(qbus_new(TYPE_SD_BUS, vms->gic, "mid-sd"));
++                } else {
++                    stl_le_p((uint8_t *)memory_region_get_ram_ptr(bank) + 0x50, 8);
++                }
 +                memory_region_add_subregion_overlap(mem, 0x20084000, bank, 1);
 +
 +                memory_region_init_io(host, OBJECT(vms), &mid4x10_sd_ops,
-+                                      g_malloc0(0x4000), "mid4x10-sd", 0x4000);
++                                      sd, "mid4x10-sd", 0x4000);
 +                memory_region_add_subregion_overlap(mem, 0x10214000, host, 1);
 +            }
 +        }

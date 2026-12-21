@@ -1671,7 +1671,7 @@ echo 'a3717477d8e2c84d630bfffbc20f6cd3293eb45aa1e6dac6d0cc27689991c9e1  qemu-10.
 tar xf qemu-10.2.1.tar.xz
 cd qemu-10.2.1
 patch -p1 < "$PORT/polaroid/qemu-10.2.1-gic.patch"
-printf 'CONFIG_%s=y\n' ARM_VIRT CXL PXB CXL_MEM_DEVICE PCIE_PORT GENERIC_LOADER >> configs/devices/arm-softmmu/default.mak
+printf 'CONFIG_%s=y\n' ARM_VIRT CXL PXB CXL_MEM_DEVICE PCIE_PORT GENERIC_LOADER SD >> configs/devices/arm-softmmu/default.mak
 mkdir build && cd build
 ../configure --target-list=arm-softmmu --without-default-features \
   --without-default-devices --enable-tcg --enable-fdt=system \
@@ -1702,9 +1702,8 @@ The aliased guest continues to PID 1. Check the command line during
 early parameter parsing because Linux frees its original buffer with
 the init sections. The test verifies both CPIO extents, successful
 unpacking of the external archive, a single online CPU, execution of
-`/init` and the read-only proc and sysfs mounts. The SD backing file
-serves the firmware model only. Without `--empty-slot` the guest has
-no RK3126 SD host model. The guard completed 100 successful nanosleeps of 100 ms,
+`/init` and the read-only proc and sysfs mounts. Without either SD option the backing file serves only the firmware
+model and Linux sees no emulated RK3126 SD host. The guard completed 100 successful nanosleeps of 100 ms,
 unmounted sysfs and paused without mounting any block device, starting
 `/init.android` or requesting a reboot. Unexpected mount, exec, reboot,
 early unmount or extra wait stops the test. This is the missing-card
@@ -1730,9 +1729,41 @@ host's storage. No new devices are added to the DTB.
   PID 1 still waited for media and paused. The test checks the kernel log
   before exec and rejects reset errors, unexpected hosts and block media.
 
-The model covers an empty socket only. Its controller version, clock
-rate and IRQ number are not physical measurements. GPIO interrupts,
-card responses, data transfers and DMA remain untested.
+The controller version, clock rate and IRQ number are simulated.
+GPIO edge interrupts, DMA and physical transfers remain untested.
+
+#### Android first stage through the DesignWare SD host
+
+Use the revised patch on a clean source tree and include CONFIG_SD
+as shown above. Add `--alias-qemu "$IRQ_QEMU" --dw-card` to the private
+board command. Do not combine with `--empty-slot`. The tested profile
+also used `--single-bank --selector-record --store-uboot "$RKBIN_INPUTS"`
+and `--sd-idblock "$RKDEV_SRC" "$MINI_LOADER"`. Choose a fresh private
+output for every run.
+
+The second guest connects the 4 GiB file to a QEMU SD card with
+`snapshot=on`. The GPIO2_A3 input goes low. The DesignWare model at
+0x10214000 translates commands to the QEMU SD bus, delivers SPI 14
+and transfers FIFO words in PIO mode. It handles the long CID and CSD
+responses, multiblock reads and writes and explicit CMD12 stops. No
+PCI SDHCI device is attached. The full backing file SHA-256 matched
+before and after the test. The snapshot is discarded on exit.
+
+Linux enumerated mmc0 and all four GPT partitions. The PID 1 guard
+verified the card, partition geometry and boot UUID before exec.
+Android init ran in Thumb user mode, mounted eight early filesystems,
+identified the same card under 10214000.mmc by partition UUID, then
+mounted mmcblk0p4 at /metadata read-write and mmcblk0p2 at /system
+read-only. The debugger verified both successful execs of
+/system/bin/init with selinux_setup and second_stage. The default
+`--dw-card` observation ends at that handoff.
+
+Add `--dw-services` for the longer test. It currently fails and leaves
+no output image. Android mounted mmcblk0p3 at /data and started logd
+and servicemanager. The conditioner timed out after prng_seeder opened
+/dev/hw_random. Two distinct keystore2 processes received SIGABRT
+while the system waited for android.security.maintenance. This path
+does not inject the virtual KeyMint used by the separate PCI SD guest.
 
 #### Private normal-mode SD boot block
 
