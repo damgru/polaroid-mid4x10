@@ -557,6 +557,35 @@ class SlotTest(unittest.TestCase):
         check_preload_setting(log, stock=True)
         check_webview_warmup(log, server)
 
+    @unittest.skipUnless(os.getenv("DW_WEB_PAGE_LOGS"), "needs the single-CPU page probe consoles")
+    def test_webview_page_after_boot(self):
+        import re
+        from check_pwm import check_sweep
+        from check_webview_probe import passed
+        from monitor_slot import check_lvds_present, check_preload_setting, check_webview_warmup
+        from tee_image import verify_boot_completed, verify_desktop, verify_early_home, verify_first_user
+        folder = Path(os.environ["DW_WEB_PAGE_LOGS"])
+        log = (folder / "guest.log").read_bytes()
+        secure = (folder / "tee.log").read_bytes()
+        server, _ = verify_first_user(log, secure)
+        check_preload_setting(log, stock=True)
+        check_webview_warmup(log, server)
+        verify_boot_completed(log, secure)
+        verify_desktop(log)
+        check_lvds_present(log)
+        check_sweep(log, require_boot=True)
+        # Keep the independent failure visible even though the page passed.
+        with self.assertRaisesRegex(ValueError, "unverified surface for com.android.systemui"):
+            verify_early_home(log)
+        _, page = log.split(b"\nMID4X10-window-end\r\n")
+        self.assertTrue(passed(page))
+        renderer = re.search(rb"^I/am_proc_start\( *" + server + rb"\): \[0,(\d+),\d+,"
+                             rb"(com\.android\.webview:sandboxed_process\d+:[^,\r\n]+),"
+                             rb"bound-service,\{org\.mid4x10\.webprobe/", page, re.M)
+        self.assertIsNotNone(renderer)
+        bound = rb"^I/am_proc_bound\( *" + server + rb"\): \[0," + renderer[1] + b","
+        self.assertRegex(page[renderer.end():], re.compile(bound + re.escape(renderer[2]) + rb"\]", re.M))
+
     def test_dw_preload_service_race(self):
         fixture = b"""
 sleep() { :; }

@@ -101,3 +101,25 @@ provider and completion messages, and a later USER_UNLOCKED from the AMS
 server. A shell override, provider error or retry invalidates this clean
 startup sample. It cannot establish that the parent received the reply,
 that recovery from a timeout worked, or that a page rendered.
+
+## Local page on the patched ARM guest
+
+A fresh one-core DW LVDS run included the local MidWebProbe APK and no
+shell timeout override. The original system_server completed the user 0
+boot broadcast. The final focused launcher and brightness checks passed.
+The earlier status bar was still DRAW_PENDING, so the complete early-home
+test failed. After the final window observation Android started and bound
+the isolated WebView renderer for the probe. The same probe main thread
+reported the provider, DOM_OK and PASS DOM_PIXELCOPY in order. The interval
+from START to PASS was about 229 seconds of guest time. No PixelCopy
+errors or mismatched samples were reported.
+
+Replay this private control from polaroid, using the merged serial guest.log
+with brief boot logs and UID/threadtime probe events plus the matching tee.log:
+
+```sh
+DW_WEB_PAGE_LOGS=/private/page python3 -B -m unittest test_monitor_slot.SlotTest.test_webview_page_after_boot
+```
+
+This checks local HTML and window pixels only. The run did not exercise
+a socket timeout, retry, network page, Chrome or YouTube.
