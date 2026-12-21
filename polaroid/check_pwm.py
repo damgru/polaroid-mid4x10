@@ -45,6 +45,9 @@ def check_hwc(log, trace):
 def check_sweep(log):
     """Match Android framework readback and the final PWM duty for each request."""
     log = log.replace(b"\r", b"")
+    require(b"*** WATCHDOG KILLING SYSTEM PROCESS:" not in log and
+            b"FATAL EXCEPTION IN SYSTEM PROCESS" not in log and
+            b"init: Service 'zygote' (pid " not in log, "Android framework stopped")
     require(b"SecurityException" not in log and b"MID4X10-HWC level=" not in log,
             "permission failure or instrumented composer")
     markers = list(re.finditer(rb"^MID4X10-(brightness-start|request=.*|result=.*|brightness-end)$", log, re.M))

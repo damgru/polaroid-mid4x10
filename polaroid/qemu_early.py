@@ -1082,7 +1082,8 @@ def early(build, *, memory=False, full_stock=None, irq=False, timer=False, pid1=
           selector_record=False, check_generic_uprobes=False, store_uboot=None, single_bank=False, sd_idblock=None,
           dw_monitor_qemu=None, dw_withhold_rng=False, dw_crypto_v1=None, check_all_uprobes=False,
           dw_jitter=None, dw_lvds=False, dw_lvds_mesa=None, dw_lvds_gralloc=None,
-          dw_backlight=False):
+          dw_backlight=False, dw_brightness=False):
+    require(not dw_brightness or dw_backlight, "brightness sweep requires --dw-backlight")
     require(not dw_backlight or dw_lvds, "backlight check requires --dw-lvds")
     require(not dw_lvds_gralloc or dw_lvds_mesa, "Rockchip gralloc requires --dw-lvds-mesa")
     require(not dw_lvds_mesa or dw_lvds, "VM Rockchip Mesa requires --dw-lvds")
@@ -1236,7 +1237,7 @@ def early(build, *, memory=False, full_stock=None, irq=False, timer=False, pid1=
             work, aosp, client = qemu_monitor
             graphics = qemu_monitor_graphics[1] if qemu_monitor_graphics else None
             tablet_system = stage(Path(tmp), aosp, product, client, graphics, h5_client=qemu_h5_client,
-                                  vm_runtime=bool(qemu_monitor_health), preopt=bool(qemu_monitor_health),
+                                  vm_runtime=bool(qemu_monitor_health), preopt=bool(qemu_monitor_health or dw_brightness),
                                   low_rate=qemu_low_rate, usb=qemu_monitor_usb, vm_compact_heap=qemu_compact_heap,
                                   vm_single_queue=qemu_single_queue, vm_media_speed=qemu_media_speed,
                                   vm_wakeup=qemu_wakeup_stats, lvds_mesa=dw_lvds_mesa, lvds_gralloc=dw_lvds_gralloc)
@@ -1369,6 +1370,7 @@ def early(build, *, memory=False, full_stock=None, irq=False, timer=False, pid1=
                                                     sd_payload=loader_code if store_uboot else None, single_bank=single_bank,
                                                     trace_rng=qemu_rng is not None and not dw_withhold_rng,
                                                     dw_qemu=dw_monitor_qemu, crypto=bool(dw_crypto_v1), lvds=dw_lvds,
+                                                    brightness=dw_brightness,
                                                     withhold_rng=dw_withhold_rng or bool(dw_crypto_v1 or dw_jitter)))
                 relocated = (shared.cpu, kernel, blob)
             elif relocated_entry:
@@ -1457,6 +1459,7 @@ def early(build, *, memory=False, full_stock=None, irq=False, timer=False, pid1=
                 normal = monitor_slot.boot(Path(tmp), build, work, card, path, r2, base, blob,
                                            loader_regs=jumps[0] if jumps else None, shared=shared, trust_nomap=single_bank,
                                            dw_card=bool(dw_monitor_qemu), lvds=dw_lvds,
+                                           brightness=dw_brightness,
                                            radio=bool(qemu_radio), trace_rng=qemu_rng is not None and not dw_withhold_rng,
                                            h5_client=qemu_h5_client is not None,
                                            framework=qemu_monitor_framework, health=bool(qemu_monitor_health),
@@ -1467,6 +1470,10 @@ def early(build, *, memory=False, full_stock=None, irq=False, timer=False, pid1=
                 if dw_lvds:
                     from sd_panel import check_android_panel
                     check_android_panel(normal, backlight=dw_backlight)
+                    if dw_brightness:
+                        from check_pwm import check_sweep
+                        check_sweep(normal)
+                        print("PASS Android framework and PWM0 brightness sweep")
                     if dw_backlight:
                         print("PASS HWC associated the PWM backlight with display 0")
                     print("PASS SurfaceFlinger reports the Rockchip LVDS display at 1024x600")
@@ -1572,6 +1579,7 @@ if __name__ == "__main__":
                         help="model Rockchip FDT and initrd reservations and check them before CMA")
     parser.add_argument("--dw-crypto-v1", type=Path, metavar="DRIVER",
                         help="build the virtual Crypto v1 provider from pinned Rockchip source")
+    parser.add_argument("--dw-brightness", action="store_true", help="request display brightness changes in the DW VM")
     parser.add_argument("--dw-backlight", action="store_true", help="require HWC backlight detection with --dw-lvds")
     parser.add_argument("--dw-lvds-gralloc", type=Path, help="private minigbm with Rockchip master release")
     parser.add_argument("--dw-lvds-mesa", type=Path, help="private VM Rockchip Softpipe package")
@@ -1673,7 +1681,7 @@ if __name__ == "__main__":
               selector_record=args.selector_record, store_uboot=args.store_uboot,
               single_bank=args.single_bank, sd_idblock=args.sd_idblock, dw_monitor_qemu=args.dw_monitor_qemu,
               dw_withhold_rng=args.dw_withhold_rng, dw_crypto_v1=args.dw_crypto_v1, dw_jitter=args.dw_jitter,
-              dw_backlight=args.dw_backlight, dw_lvds=args.dw_lvds,
+              dw_brightness=args.dw_brightness, dw_backlight=args.dw_backlight, dw_lvds=args.dw_lvds,
               dw_lvds_mesa=args.dw_lvds_mesa, dw_lvds_gralloc=args.dw_lvds_gralloc,
               check_generic_uprobes=args.check_generic_uprobes, check_all_uprobes=args.check_all_uprobes,
               loader_fdt=args.loader_fdt, loader_args=args.loader_args, trust_gap=args.trust_gap,

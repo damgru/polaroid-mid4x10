@@ -11,6 +11,26 @@ import time
 BOOTARGS = "console=ttyAMA0,115200n8 rdinit=/init loglevel=8 panic=1 clk_ignore_unused pd_ignore_unused"
 
 
+# QEMU userdebug serial shell only. Binder registration can precede
+# a usable display and package permission checks by several minutes.
+BRIGHTNESS = (
+    b"logcat -b events -b main -b system -b crash -v brief "
+    b"SystemServer:I AndroidRuntime:E Watchdog:W DisplayPowerController:D "
+    b"Zygote:I boot_progress_preload_start:I boot_progress_preload_end:I "
+    b"boot_progress_pms_ready:I BootAnimation:I ArtService:I artd:I PackageManager:I "
+    b"DisplayManagerService:I boot_progress_system_run:I boot_progress_ams_ready:I '*:S' &\n"
+    b"ready=0; for i in $(seq 1 140); do service check display | grep -q ': found' && "
+    b"dumpsys -t 10 display | grep -q 'mScreenState=ON' && { ready=1; break; }; sleep 8; done; "
+    b"if [ $ready = 1 ]; then "
+    b"echo MID4X10-brightness-start; "
+    b"for v in 0.25 0.75 0.5; do echo MID4X10-request=$v; "
+    b"cmd display set-brightness $v && sleep 8 && "
+    b"echo MID4X10-result=$(cmd display get-brightness); done; "
+    b"dumpsys -t 20 display | grep -iE 'BrightnessReason|mScreenBrightness=|mScreenState='; "
+    b"else echo MID4X10-display-timeout; fi; echo MID4X10-brightness-end\n"
+)
+
+
 # Serial shell in a fresh QEMU snapshot only. The keyguard's own display
 # timeout can expire before SystemUI finishes its first transition.
 WAKE = (
@@ -47,7 +67,7 @@ def boot(tmp, bios, kernel, ram, bootargs, *, card=None, timeout=45, rng=False, 
          framework=False, dual=False, desktop=False, touch=None, split_monitor=False, relocated_tree=None,
          trace_rng=False, trace_dropbox=False, audio_wake=False, health=False, low_rate=False, usb=False,
          single_queue=False, storage_trace=False, wakeup_stats=False, quad=False, loop_watch=None,
-         loader_regs=None, shared=None, trust_nomap=False, dw_qemu=None, lvds=False):
+         loader_regs=None, shared=None, trust_nomap=False, dw_qemu=None, lvds=False, brightness=False):
     if trust_nomap and (not split_monitor or relocated_tree is None):
         raise ValueError("trust no-map requires a relocated monitor tree")
     if loader_regs is not None and relocated_tree is None:
@@ -128,6 +148,8 @@ def boot(tmp, bios, kernel, ram, bootargs, *, card=None, timeout=45, rng=False, 
                         b"sleep 4; done; dumpsys -t 10 SurfaceFlinger --display-id; "
                         b"dumpsys -t 10 SurfaceFlinger --displays; "
                         b"echo MID4X10-panel-end\n")
+                    if brightness:
+                        vm.stdin.write(BRIGHTNESS)
                     vm.stdin.flush()
                     requested = True
                 if framework and not requested and b"started service 'surfaceflinger' has pid " in current:

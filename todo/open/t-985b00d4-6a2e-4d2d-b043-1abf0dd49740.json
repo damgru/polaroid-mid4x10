@@ -14,6 +14,7 @@
   "notes": [
     "Android 17 DW guest with software Mesa, Rockchip master release and VOP timing attached LVDS-1 as primary at 1024x600 55.80 Hz. Controls failed EGL, fell back to 1024x768 or timed out on vblank. HWC denied bl_power. Actual panel, DMA, Mali and backlight unverified.",
     "Linked the PWM labels and composer permissions into a private Android policy. libsepol denied the old control and verified the new access matrix. The DW guest associated backlight with display 0, powered=no at discovery, max=255. Brightness writes, bounds warning and panel output still need tests.",
-    "Stock g_pclk_pwm measured 74250000 Hz. Loader replay agrees. QEMU now seeds the PLL divisors and records PWM0 control writes. Zero-period and division-fault controls identified. Corrected ARM guest reports period 1856 and no division faults."
+    "Stock g_pclk_pwm measured 74250000 Hz. Loader replay agrees. QEMU now seeds the PLL divisors and records PWM0 control writes. Zero-period and division-fault controls identified. Corrected ARM guest reports period 1856 and no division faults.",
+    "DisplayManager brightness probe now checks Android readback and matching PWM duty writes after panel discovery. Early requests lacked CONTROL_DISPLAY_BRIGHTNESS. A later guest reached PMS then watchdog killed system_server after 63s blocked in ArtManagerLocal.onBoot dexopt. Retest with 21 preoptimized APEX APKs and unchanged watchdog limits."
   ]
 }

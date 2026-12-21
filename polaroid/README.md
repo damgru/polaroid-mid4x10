@@ -1923,6 +1923,31 @@ proves brightness writes or light output. The display bounds warning
 and unrelated SELinux denials for discard_max_bytes, stat and uevent
 remain. The VM test stops before boot completion.
 
+#### Android framework brightness test on LVDS
+
+For a separate test through DisplayManager append `--dw-brightness`
+to the `--dw-backlight` command. Use the original HWC or the corrected
+HWC **without** the VM probe. Use a matching OUT/target/product/mid4x10
+product, including OUT/host and OUT/soong inputs for the 21 APEX APKs.
+The launcher adds the preoptimized artifacts to the disposable image.
+It leaves the Android watchdog timeout unchanged. The emulated primary
+node needs the boot animation permissions from the VM profile. Keep those
+out of the hardware policy.
+
+After checking the display state the userdebug console asks Android to
+set linear brightness to 0.25, 0.75 and 0.5. The checker requires both
+the corresponding framework readback and a matching final PWM0 write
+for each request. QEMU stderr joins the normal console only for this
+test. Replay it with `python3 -B polaroid/check_pwm.py normal.log`.
+A timeout, framework restart or missing duty transition is a failure.
+The regular `--dw-backlight` stop at discovery remains available.
+
+Waiting only for the display and power Binder services led to
+CONTROL_DISPLAY_BRIGHTNESS permission failures before package readiness.
+With a later check but without the preoptimized artifacts, the watchdog
+killed system_server after 63 seconds blocked in first-boot dexopt.
+Neither control validates the Android brightness slider.
+
 #### DesignWare SD with a diagnostic in-process jitter source
 
 To repeat the no-monitor experiment above, add

@@ -77,7 +77,7 @@ class Guest:
 
 @contextmanager
 def start(tmp, work, selector, build, card, *, trace_rng, sd_payload=None, single_bank=False,
-          dw_qemu=None, withhold_rng=False, crypto=False, lvds=False):
+          dw_qemu=None, withhold_rng=False, crypto=False, lvds=False, brightness=False):
     require(not crypto or (dw_qemu and withhold_rng and not trace_rng),
             "virtual Crypto v1 requires exclusive use of the DW guest")
     expected = load(selector)
@@ -94,7 +94,8 @@ def start(tmp, work, selector, build, card, *, trace_rng, sd_payload=None, singl
         address = directory + "/entry"
         cmd.extend(["-S", "-gdb", f"unix:{address},server=on,wait=off"])
         with (tmp / "normal.log").open("wb") as stream, subprocess.Popen(
-                cmd, env=monitor_env(dw_qemu, crypto=crypto, lvds=lvds), stdin=subprocess.PIPE, stdout=stream) as vm:
+                cmd, env=monitor_env(dw_qemu, crypto=crypto, lvds=lvds), stdin=subprocess.PIPE,
+                stderr=subprocess.STDOUT if brightness else None, stdout=stream) as vm:
             try:
                 connect_debugger(sock, vm, address)
                 snapshot, stack = reset_snapshot(sock)

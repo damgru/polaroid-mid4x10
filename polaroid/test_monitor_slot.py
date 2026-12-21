@@ -268,6 +268,54 @@ class SlotTest(unittest.TestCase):
                            (launch + end, True), (launch + b"init: Service 'surfaceflinger' (pid 315)", True)):
             self.assertEqual(slot_observed(text, h5_client=False, framework=False, lvds=True), done)
 
+    def test_brightness_stop(self):
+        with self.assertRaisesRegex(ValueError, "--dw-backlight"):
+            early(Path("unused"), dw_brightness=True)
+        panel = b"init: ... started service 'surfaceflinger' has pid 315\nMID4X10-panel-end\n"
+        end = b"MID4X10-brightness-end\r\n"
+        kill = b"W/Watchdog( 1026): *** WATCHDOG KILLING SYSTEM PROCESS: Blocked in handler"
+        for text, done in ((panel, False), (panel + b"echo " + end, False), (panel + end, True),
+                           (panel + kill, True)):
+            self.assertEqual(slot_observed(text, h5_client=False, framework=False, lvds=True,
+                                           brightness=True), done)
+
+    def test_brightness_console(self):
+        from check_pwm import check_sweep
+
+        # Substitute all Android commands. No connected device or VM required.
+        fixture = b"""
+logcat() { :; }
+sleep() { :; }
+seq() { echo 1 2; }
+service() { echo "Service display: found"; }
+dumpsys() { if [ "$i" = 2 ]; then echo mScreenState=ON; fi; }
+cmd() {
+    case "$2" in
+        set-brightness)
+            case "$3" in
+                0.25) duty=458 ;;
+                0.75) duty=1390 ;;
+                0.5) duty=924 ;;
+                *) return 1 ;;
+            esac
+            echo "MID4X10-PWM0 period=1856 duty=$duty ctrl=11" ;;
+        get-brightness) echo "$v" ;;
+        *) return 1 ;;
+    esac
+}
+"""
+        def run(script):
+            return subprocess.check_output(["sh"], input=script + secure_guest.BRIGHTNESS, timeout=5)
+
+        check_sweep(run(fixture))
+        with self.assertRaisesRegex(ValueError, "framework stopped"):
+            check_sweep(run(fixture) + b"*** WATCHDOG KILLING SYSTEM PROCESS: blocked")
+        timeout = run(fixture.replace(b"mScreenState=ON", b"mScreenState=OFF"))
+        self.assertIn(b"MID4X10-display-timeout", timeout)
+        self.assertNotIn(b"MID4X10-request", timeout)
+        with self.assertRaises(ValueError):
+            check_sweep(timeout)
+
     def test_framework_stop(self):
         with self.assertRaisesRegex(ValueError, "requires --qemu-monitor-graphics"):
             early(Path("unused"), qemu_monitor_framework=True)
