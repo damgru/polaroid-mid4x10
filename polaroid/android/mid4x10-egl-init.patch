@@ -1,0 +1,78 @@
+--- a/opengl/libs/EGL/egl_display.cpp
++++ b/opengl/libs/EGL/egl_display.cpp
+@@ -241,12 +241,9 @@
+     { // scope for refLock
+         std::unique_lock<std::mutex> _l(refLock);
+-        refs++;
+-        if (refs > 1) {
+-            // We don't know what to report until we know what the
+-            // driver supports. Make sure we are initialized before
+-            // returning the version info.
+-            while (!eglIsInitialized) {
+-                refCond.wait(_l);
+-            }
++        // A nonzero count without a ready display means initialization
++        // is in progress. A zero count on a ready display means teardown.
++        // Wait for either operation to commit before taking a reference.
++        refCond.wait(_l, [this] { return (refs != 0) == eglIsInitialized; });
++        if (refs++ > 0) {
+             egl_connection_t* const cnx = &gEGLImpl;
+
+@@ -259,7 +256,4 @@
+             return EGL_TRUE;
+         }
+-        while (eglIsInitialized) {
+-            refCond.wait(_l);
+-        }
+     }
+
+@@ -277,25 +271,24 @@
+         cnx->major = -1;
+         cnx->minor = -1;
+-        if (cnx->dso) {
+-            EGLDisplay idpy = disp.dpy;
+-            if (cnx->egl.eglInitialize(idpy, &cnx->major, &cnx->minor)) {
+-                // ALOGD("initialized dpy=%p, ver=%d.%d, cnx=%p",
+-                //        idpy, cnx->major, cnx->minor, cnx);
+-
+-                // display is now initialized
+-                disp.state = egl_display_t::INITIALIZED;
+-
+-                // get the query-strings for this display for each implementation
+-                disp.queryString.vendor = cnx->egl.eglQueryString(idpy, EGL_VENDOR);
+-                disp.queryString.version = cnx->egl.eglQueryString(idpy, EGL_VERSION);
+-                disp.queryString.extensions = cnx->egl.eglQueryString(idpy, EGL_EXTENSIONS);
+-                disp.queryString.clientApi = cnx->egl.eglQueryString(idpy, EGL_CLIENT_APIS);
+-
+-            } else {
+-                ALOGW("eglInitialize(%p) failed (%s)", idpy,
+-                      egl_tls_t::egl_strerror(cnx->egl.eglGetError()));
++        EGLDisplay idpy = disp.dpy;
++        if (!cnx->dso || !cnx->egl.eglInitialize(idpy, &cnx->major, &cnx->minor)) {
++            EGLint error = cnx->dso ? cnx->egl.eglGetError() : EGL_NOT_INITIALIZED;
++            if (error == EGL_SUCCESS) error = EGL_NOT_INITIALIZED;
++            disp.queryString = {};
++            disp.state = NOT_INITIALIZED;
++            {
++                std::lock_guard<std::mutex> refGuard(refLock);
++                refs = 0;
++                refCond.notify_all();
+             }
++            return setError(error, static_cast<EGLBoolean>(EGL_FALSE));
+         }
+
++        disp.state = INITIALIZED;
++        disp.queryString.vendor = cnx->egl.eglQueryString(idpy, EGL_VENDOR);
++        disp.queryString.version = cnx->egl.eglQueryString(idpy, EGL_VERSION);
++        disp.queryString.extensions = cnx->egl.eglQueryString(idpy, EGL_EXTENSIONS);
++        disp.queryString.clientApi = cnx->egl.eglQueryString(idpy, EGL_CLIENT_APIS);
++
+         if (cnx->minor == 5) {
+             // full list in egl_entries.in
+@@ -402,4 +395,6 @@
+     { // scope for refLock
+         std::unique_lock<std::mutex> _rl(refLock);
++        // Do not release the initializing thread's provisional reference.
++        refCond.wait(_rl, [this] { return refs == 0 || eglIsInitialized; });
+         if (refs == 0) {
+             /*

@@ -32,6 +32,8 @@ D="$AOSP/external/drm_hwcomposer"
     echo "8689b0021a7b9a8a43aa700bcd5f6aca5a1505f8ee5304e4490341986a4c028c  utils/SysfsBacklightController.cpp" | sha256sum -c -
     git apply "$PORT/polaroid/android/mid4x10-pwm-unblank.patch"
 )
+git -C "$AOSP/frameworks/native" apply --check "$PORT/polaroid/android/mid4x10-egl-init.patch" &&
+    git -C "$AOSP/frameworks/native" apply "$PORT/polaroid/android/mid4x10-egl-init.patch"
 git -C "$AOSP/system/core" apply --check "$PWD/polaroid/android/system-core-zygote32.patch" &&
     git -C "$AOSP/system/core" apply "$PWD/polaroid/android/system-core-zygote32.patch"
 git -C "$AOSP/external/boringssl" apply --check "$PWD/polaroid/android/external-boringssl-zygote32.patch" &&
@@ -724,6 +726,38 @@ same virtual machine stopped at eglInitialize. Moving the shader
 boundary by a single row in a disposable build failed the pixel check.
 The probe uses the vendor EGL entry points directly. It does not
 exercise Android window surfaces, physical Mali rendering or the LCD.
+
+### EGL driver initialization failures on ARM32
+
+The tablet Mesa build needs a Mali render node. In a DW LVDS guest
+without it, driver initialization returned EGL_NOT_INITIALIZED.
+The AOSP wrapper continued with unset extension pointers. SurfaceFlinger
+received SIGSEGV in strchr via strstr in egl_display_t::initialize.
+The display patch above returns EGL_FALSE, records the driver error
+and drops the provisional reference before waking waiters. Another
+caller can then try initialization again. Teardown must wait for an
+initialization in progress, and a fresh initialization must wait for
+teardown to finish.
+
+Run the host regression with EGL_AOSP pointing to an **unpatched**
+android-17.0.0_r1 checkout. It applies the patch to a temporary copy
+and compiles both complete methods with an injected driver. Two callers
+wait for a failed initialization, then share one successful retry.
+The fixture also checks the error code, missing driver, version outputs,
+reference counts, cache initialization and a failure after termination.
+
+```sh
+EGL_AOSP="$PRISTINE_AOSP" PYTHONPATH=polaroid python3 -B -m unittest test_egl_init
+```
+
+The wrapper cannot supply a missing driver. SkiaGLRenderEngine treats
+EGL_FALSE as fatal, so the no-GPU control is still expected to stop.
+With the rebuilt ARM libEGL.so the no-GPU run reported EGL error
+0x3001 and SurfaceFlinger explicitly aborted with "failed to initialize
+EGL" (SIGABRT). The boot check correctly failed. The same library,
+software Mesa, the private allocator and the updated production HWC
+without its probe passed the LVDS and backlight detection checks.
+This pair does not exercise a real Mali device.
 
 ### Rockchip LVDS in the ARM guest
 
