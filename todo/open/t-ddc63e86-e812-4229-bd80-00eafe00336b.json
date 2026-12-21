@@ -1,0 +1,18 @@
+{
+  "tadu": 2,
+  "id": "t-ddc63e86-e812-4229-bd80-00eafe00336b",
+  "title": "Trace Android framework startup on the PL330 SD guest without OP-TEE",
+  "state": "in_progress",
+  "category": "general",
+  "type": "task",
+  "priority": "high",
+  "created": "2026-12-21",
+  "started": "2026-12-21",
+  "assignees": [
+    "agent:codex"
+  ],
+  "notes": [
+    "A longer CPU0 run using the old VM graphics libraries requested bootanim then SurfaceFlinger PID 328 received SIGABRT. The existing checker rejected this trace. Comparing the tested LVDS Mesa, allocator and mapper set in a private copy.",
+    "Older software VM image reached boot animation request before SurfaceFlinger PID 328 aborted in sample 35. Private regression confirms rejection of the full trace. Comparing the LVDS libraries and collecting a private guest crash disk."
+  ]
+}

@@ -2496,6 +2496,16 @@ startup and HAL lookups only. It cannot verify buffer presentation,
 Launcher focus or completion of boot. Sampling may miss messages that
 leave the kernel ring between reads.
 
+A subsequent trial on the older VM image reached the same service
+milestone. The first 34 samples included a bootanim request from
+SurfaceFlinger. Sample 35 recorded SIGABRT for the same process.
+The full trace fails the graphics check. Replay the private negative
+control from polaroid with
+`DW_VM_SF_ABORT=/private/ring.bin python3 -B -m unittest test_board_sd.BoardSdTest.test_surfaceflinger_abort_after_bootanim`.
+Each sample in that recording is a NUL delimiter followed by the raw
+128 KiB kernel ring. Keep those snapshots outside the repository.
+The signal alone does not identify the cause.
+
 #### DesignWare SD with a virtual secure monitor
 
 Build the patched QEMU above with VIRTIO_RNG enabled. Use a private

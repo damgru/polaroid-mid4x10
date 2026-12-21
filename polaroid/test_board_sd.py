@@ -66,6 +66,22 @@ class BoardSdTest(unittest.TestCase):
             board_sd.assemble(Namespace(store_uboot=None, dw_vm_keystore=True, dw_card=True,
                                         dw_services=True, alias_qemu="qemu"), None)
 
+    @unittest.skipUnless(os.getenv("DW_VM_SF_ABORT"), "requires private PL330 guest ring samples")
+    def test_surfaceflinger_abort_after_bootanim(self):
+        from check_vm_keystore import check_vm_snapshots
+        log = Path(os.environ["DW_VM_SF_ABORT"]).read_bytes()
+        size = 128 << 10
+        self.assertEqual(len(log), 35 * (size + 1))
+        check_vm_snapshots(log, size)
+        qemu_early.check_dw_seeder(log, jitter=True)
+        before = log[:34 * (size + 1)]
+        qemu_early.check_graphics_services(before)
+        self.assertTrue(b"started service 'surfaceflinger' has pid 328" in before)
+        self.assertTrue(b"Processed ctl.start for 'bootanim' from pid: 328 (/system/bin/surfaceflinger)" in before)
+        self.assertTrue(b"init: Service 'surfaceflinger' (pid 328) received SIGABRT" in log[len(before):])
+        with self.assertRaisesRegex(ValueError, "surfaceflinger exited"):
+            qemu_early.check_graphics_services(log)
+
     def test_vm_graphics_requires_lvds_and_software_keystore(self):
         for lvds, keys in ((False, True), (True, False)):
             args = Namespace(store_uboot=None, dw_vm_graphics=True, dw_vm_keystore=keys,
