@@ -813,6 +813,18 @@ cmd() {
         long_poll = fixture.replace(b"echo 1 2;", b"command seq 1 40;").replace(
             b"sleep() { :;", b"sleep() { echo retry-delay;").replace(
             b'[ "$i" = 2 ]', b'[ "$i" -ge 1 ]')
+        waiting = long_poll.replace(b'[ "$i" -ge 1 ]', b'[ "$i" -ge 14 ]').replace(
+            b'mBootCompleted=true"; fi', b'mBootCompleted=true"; else echo "  mBootCompleted=false"; fi')
+        result = run(waiting)
+        self.assertEqual(result.splitlines().count(b"MID4X10-panel-wait=power-pending"), 13)
+        check_sweep(result, require_boot=True)
+        for suffix, reason, limit in ((b'', b'power-pending', 30), (b'; return 1', b'power-dump', 12),
+                                      (b'; echo "DUMP TIMEOUT"', b'power-timeout', 12)):
+            blocked = long_poll.replace(b'mBootCompleted=true"', b'mBootCompleted=false"' + suffix)
+            result = run(blocked)
+            self.assertEqual(result.splitlines().count(b"MID4X10-panel-wait=" + reason), limit)
+            self.assertIn(b"MID4X10-display-timeout", result)
+            self.assertNotIn(b"MID4X10-request", result)
         for field in (b'mBootCompleted=true"', b'mScreenState=ON"'):
             stalled = long_poll.replace(field, field + b'; echo "DUMP TIMEOUT"; return 1')
             result = run(stalled)

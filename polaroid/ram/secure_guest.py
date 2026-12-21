@@ -36,15 +36,15 @@ BRIGHTNESS_SWEEP = (
     # PowerManager overrides brightness until PHASE_BOOT_COMPLETED, even
     # when DisplayManager reports ON and echoes the requested setting.
     # Keep waiting for the boot property without spending the Binder budget.
-    # Limit expensive dumps even if the service repeatedly stalls.
-    b'ready=0; probes=0; for i in $(seq 1 300); do '
+    # Cap all post-property probes at 30, including at most 12 failed ones.
+    b'ready=0; probes=0; failures=0; for i in $(seq 1 300); do '
     b'if [ "$(getprop sys.boot_completed)" = 1 ]; then '
     b'probes=$((probes+1)); '
     b'power=$({ dumpsys -t 20 power 2>&1 && echo ok; } | '
     b'grep -E "^  mBootCompleted=|^ok$|DUMP TIMEOUT|Permission Denial|Permission denied"); '
     b'if [ "$power" != "$(printf "  mBootCompleted=true\\nok")" ]; then '
     b'case "$power" in *"DUMP TIMEOUT"*) reason=power-timeout;; '
-    b'*"mBootCompleted=false"*) reason=power-pending;; *) reason=power-dump;; esac; '
+    b'"$(printf "  mBootCompleted=false\\nok")") reason=power-pending;; *) reason=power-dump;; esac; '
     b'elif ! settings put system screen_off_timeout 600000; then reason=settings; '
     b'elif ! input keyevent WAKEUP; then reason=input; else '
     b'state=$({ dumpsys -t 20 display 2>&1 && echo ok; } | '
@@ -52,7 +52,8 @@ BRIGHTNESS_SWEEP = (
     b'[ "$state" = "$(printf "  mScreenState=ON\\nok")" ] && { ready=1; break; }; '
     b'case "$state" in *"DUMP TIMEOUT"*) reason=display-timeout;; '
     b'*"mScreenState=OFF"*) reason=screen-off;; *) reason=display-dump;; esac; fi; '
-    b'echo MID4X10-panel-wait=$reason; [ "$probes" -lt 12 ] || break; fi; sleep 8; done; '
+    b'echo MID4X10-panel-wait=$reason; [ "$reason" = power-pending ] || failures=$((failures+1)); '
+    b'[ "$failures" -lt 12 ] && [ "$probes" -lt 30 ] || break; fi; sleep 8; done; '
     b"if [ $ready = 1 ]; then echo MID4X10-power-boot-complete; "
     b"echo MID4X10-brightness-start; "
     b"for v in 0.25 0.75 0.5; do echo MID4X10-request=$v; "

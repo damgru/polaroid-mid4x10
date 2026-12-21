@@ -1,0 +1,19 @@
+{
+  "tadu": 2,
+  "id": "t-a2c65902-a090-453a-8d47-f954e6cafddb",
+  "title": "Separate complete PowerManager pending responses from failed readiness probes",
+  "state": "done",
+  "category": "general",
+  "type": "task",
+  "priority": "high",
+  "created": "2026-12-21",
+  "started": "2026-12-21",
+  "assignees": [
+    "agent:codex"
+  ],
+  "closed": "2026-12-21",
+  "result": "Separate complete PowerManager pending responses from failed readiness probes",
+  "evidence": [
+    "12 pending responses in the first video guest. Shell regression succeeds after 13 complete pending responses, stops after 30 pending responses or 12 unsuccessful polls. 404 tests passed. Video retry pending."
+  ]
+}
