@@ -345,8 +345,38 @@ The active clock was 39.6 MHz. The stock DT specifies a 10 ms GPIO delay,
 PWM0 at 25,000 ns and a linear 0–255 brightness table with default 128.
 The separate display DT represents the active-low switch as a fixed
 regulator with startup delay. It leaves the entire display graph disabled.
-Physical panel dimensions are unknown. Both millimetre fields are zero
-because panel-lvds requires their presence.
+The display and graphics-enabled SD trees use nominal bounds of
+163 × 95 mm. The stock Android 5.1.1 SurfaceFlinger reported 1024 × 600
+at 55.804001 Hz, xdpi 159.568100 and ydpi 160.421051. DisplayManager
+reported the same mode and logical density 160. Computing pixels ×
+25.4 / dpi per axis recovers these integer bounds. The vendor DT
+does not specify millimetres. These are compatibility values, which
+may themselves derive from a 160 dpi default. The physical active
+area has not been measured. TARGET_SCREEN_DENSITY stays at 160.
+
+Linux panel-lvds copies these fields into the DRM connector. In the
+Android 17 drm_hwcomposer checkout, HwcDisplay::GetDisplayBoundsMm
+uses connector width when EDID bounds are absent. ComposerClient
+only supplies DPI for positive width and uses horizontal DPI on
+both axes if height is unavailable. The previous zero width provided
+no DPI through that path. Exact Android 17 reporting on hardware is
+still unverified.
+
+Run the linked driver check on a graphics-enabled ARM SD build
+with Unicorn, dtc and fdtget available.
+
+```sh
+PANEL_BUILD="$RNG_SD_OUT" DISPLAY_DTB="$DISPLAY_WORK/rk3126-midb147pce51-display.dtb" \
+  STOCK_DTB="$STOCK_DTB" PYTHONPATH=polaroid python3 -B -m unittest test_panel
+```
+
+The test executes of_get_drm_panel_display_mode and panel_lvds_get_modes
+from Linux 7.3.9 on synthetic ARM32 structures. It substitutes DT
+lookups using compiled SD data, name formatting, allocation and
+registration callbacks. It checks clock, sync positions, totals,
+preferred mode and both connector dimensions. Replaying the previous
+SD DTB produced 0 × 0 mm. The new trees change only the two size
+cells. The test does not enable the panel or exercise scanout.
 
 The build exports Linux v7.3.9 into a fresh directory, applies only the
 RK312x display and PHY patches from kernel/mainline and adds a machine

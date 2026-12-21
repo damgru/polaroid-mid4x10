@@ -27,9 +27,9 @@
 		power-supply = <&panel_power>;
 		backlight = <&backlight>;
 		data-mapping = "jeida-18";
-		/* Physical dimensions unknown. The panel parser requires both. */
-		width-mm = <0>;
-		height-mm = <0>;
+		/* Nominal bounds from stock Android xdpi and ydpi, not measured. */
+		width-mm = <163>;
+		height-mm = <95>;
 		#include "mid4x10-panel-timing.dtsi"
 
 		port {

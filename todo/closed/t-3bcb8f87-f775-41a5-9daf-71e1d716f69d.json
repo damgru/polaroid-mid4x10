@@ -1,0 +1,19 @@
+{
+  "tadu": 2,
+  "id": "t-3bcb8f87-f775-41a5-9daf-71e1d716f69d",
+  "title": "Preserve stock Android density and nominal LVDS bounds in the Polaroid DRM profile",
+  "state": "done",
+  "category": "general",
+  "type": "task",
+  "priority": "high",
+  "created": "2026-12-21",
+  "started": "2026-12-21",
+  "assignees": [
+    "agent:codex"
+  ],
+  "closed": "2026-12-21",
+  "result": "Preserve stock Android density and nominal LVDS bounds in the Polaroid DRM profile",
+  "evidence": [
+    "Read-only stock DisplayManager and SurfaceFlinger reports agreed on 1024x600, 55.804 Hz and nominal 163 by 95 mm derived from DPI. Recompiled display and SD trees changed only the two bounds. Linked ARM DRM and panel callbacks exposed both values, old SD control returned zeroes. 13 tests passed. New private 4 GiB image reached second stage init via DW-MMC in QEMU and remained unchanged. No physical panel measurement or Android 17 hardware scanout."
+  ]
+}
