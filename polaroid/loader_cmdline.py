@@ -1,4 +1,4 @@
-"""Private, in-memory PARM conversion and ARM normal SD boot arguments."""
+"""Private, in-memory PARM conversion and ARM SD boot arguments."""
 import struct
 
 from check_sd_selector import BASE
@@ -34,10 +34,11 @@ def android_record(record):
     return result
 
 
-def sd_arguments(vm, line, ramdisk, size, stack, gd, *, storage=None, code=BASE, scratch=None, selected=False):
-    """Run bootrk from the normal boot branch up to setenv, stopping before hardware access."""
+def sd_arguments(vm, line, ramdisk, size, stack, gd, *, storage=None, code=BASE, scratch=None,
+                 selected=False, recovery=False):
+    """Run the bootrk argument builder up to setenv with simulated hardware."""
     from unicorn import UC_PROT_READ, UC_PROT_WRITE
-    from unicorn.arm_const import (UC_ARM_REG_R0, UC_ARM_REG_R1, UC_ARM_REG_R6, UC_ARM_REG_R7,
+    from unicorn.arm_const import (UC_ARM_REG_R0, UC_ARM_REG_R1, UC_ARM_REG_R4, UC_ARM_REG_R5, UC_ARM_REG_R6, UC_ARM_REG_R7,
                                    UC_ARM_REG_R8, UC_ARM_REG_R11, UC_ARM_REG_PC, UC_ARM_REG_SP)
     require(0 < len(line) < 1024 and all(32 <= x < 127 for x in line), "invalid loader input")
     rw = UC_PROT_READ | UC_PROT_WRITE
@@ -73,13 +74,43 @@ def sd_arguments(vm, line, ramdisk, size, stack, gd, *, storage=None, code=BASE,
     vm.reg_write(UC_ARM_REG_R7, size)
     vm.reg_write(UC_ARM_REG_R8, 0)
     vm.reg_write(UC_ARM_REG_R11, ramdisk)
-    vm.reg_write(UC_ARM_REG_R0, 1)  # boot name differs from recovery
-    vm.emu_start(code + 0x189c0, code + 0x18b04, timeout=2_000_000, count=2_000_000)
+    if recovery:
+        require(selected and vm.mem_read(vm.reg_read(UC_ARM_REG_R5), 9) == b"recovery\0" and
+                vm.mem_read(vm.reg_read(UC_ARM_REG_R4) + 16, 8) == struct.pack("<II", size, ramdisk),
+                "lost recovery name or ramdisk")
+        vm.emu_start(code + 0x189ac, code + 0x189c0, count=1000)
+        require(vm.reg_read(UC_ARM_REG_PC) == code + 0x189c0 and vm.reg_read(UC_ARM_REG_R0) == 0,
+                "recovery name comparison failed")
+    else:
+        vm.reg_write(UC_ARM_REG_R0, 1)  # boot name differs from recovery
+    if recovery:
+        from stock_preboot import PMU
+        from unicorn import UC_HOOK_MEM_READ, UC_HOOK_MEM_WRITE, UC_MEM_WRITE
+        accesses = []
+
+        def observe(cpu, access, address, width, value, unused):
+            accesses.append((cpu.reg_read(UC_ARM_REG_PC), access, address, width, value))
+
+        vm.mem_map(PMU, 4096, rw)
+        trace = vm.hook_add(UC_HOOK_MEM_READ | UC_HOOK_MEM_WRITE, observe, begin=PMU, end=PMU + 4095)
+    try:
+        vm.emu_start(code + 0x189c0, code + 0x18b04, timeout=2_000_000, count=2_000_000)
+    finally:
+        if recovery:
+            vm.hook_del(trace)
+            vm.mem_unmap(PMU, 4096)
+    if recovery:
+        require(accesses == [(code + 0x8714, UC_MEM_WRITE, PMU + 0x38, 4, 0xc3524203)],
+                "unexpected recovery PMU marker")
     require(vm.reg_read(UC_ARM_REG_PC) == code + 0x18b04 and vm.reg_read(UC_ARM_REG_SP) == stack and
             vm.mem_read(vm.reg_read(UC_ARM_REG_R0), 9) == b"bootargs\0" and
             vm.reg_read(UC_ARM_REG_R1) == code + 0xa59a8, "incomplete ARM argument builder")
     result = bytes(vm.mem_read(code + 0xa59a8, 1024)).split(b"\0")[0]
     expected = [word for word in line.split() if word != LEGACY]
+    if recovery:
+        prefix = b"mtdparts=rk29xxnand:"
+        require(len(expected) == 1 and expected[0].startswith(prefix), "unexpected recovery PARM")
+        expected[0] = prefix + b"0x00002000@0x00000000(parameter)," + expected[0][len(prefix):]
     words = result.split()
     require(len(result) < 1023 and words[:-3] == expected and
             words[-3:-1] == [medium, b"uboot_logo=0x02000000@0x9dc00000"] and

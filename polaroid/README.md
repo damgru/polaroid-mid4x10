@@ -2521,6 +2521,21 @@ check, as do separate one-byte changes to each payload. The test stops
 before kernel entry. It does not show that the ROM selects SD, that
 recovery starts on hardware or that restoration from failed eMMC works.
 
+The separate `test_recovery_kernel_handoff` continues the single-bank
+recovery fixture through selected ARM routines. It preserves the nested
+bootrk stack and original board stack ceiling. The recovery name comparison
+uses the partition pointer from the command. The argument builder wrote
+0xc3524203 once at 0x100a0038 on a temporary emulated PMU page. It added
+`0x00002000@0x00000000(parameter)` before the existing partition list,
+removed the legacy initrd argument and set `storagemedia=sd`.
+
+The test checks the final 1 GiB memory bank, both initrd bounds starting
+at 0x65bf0000 and the unmodified kernel and ramdisk bytes. It observed
+R0 = 0, R1 = 3066 and R2 = 0x65600000 at the jump to 0x62000000.
+It stops before executing the recovery kernel. This is a replay with the
+diagnostic PARM, virtual monitor, modeled board callbacks and selected
+bootrk routines. It does not test a physical reboot or restoration.
+
 The test stubs fastboot setup, delays, logging and display/power checks.
 After preboot returns, the stored-record test calls the relocated
 `bootrk` handler with the compiled default command as its only argument.

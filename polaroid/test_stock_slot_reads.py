@@ -194,6 +194,56 @@ class SlotReadTest(unittest.TestCase):
                 self.disk.seek(RECOVERY_LBA * BLOCK + pos)
                 self.disk.write(data[pos:pos + 1])
 
+    @unittest.skipUnless(os.getenv("STOCK_RECOVERY") and os.getenv("STOCK_DTB"),
+                         "needs private recovery and matching board tree")
+    def test_recovery_kernel_handoff(self):
+        import subprocess
+        from check_fdt_relocation import relocate
+        from check_radio import cells
+        from check_stock import RECOVERY, align, inspect, read_local
+        from stock_preboot import PMU
+        from stock_slot_reads import RECOVERY_LBA
+
+        tree = read_local(Path(os.environ["STOCK_DTB"]), 0x20000)
+        image = read_local(Path(os.environ["STOCK_RECOVERY"]), RECOVERY)
+        kernel, _, size, _ = inspect(image, RECOVERY, tree)
+        offset = PAGE + align(len(kernel))
+        initrd = image[offset:offset + size]
+        self.disk.seek(FW_BASE * BLOCK)
+        record = self.disk.read(4096)
+        with tempfile.TemporaryDirectory() as tmp:
+            card = Path(tmp) / "sd.raw"
+            with card.open("wb") as disk:
+                for lba, data in ((64, headers()[2]), (FW_BASE, record),
+                                  (MISC, b"boot-recovery"), (RECOVERY_LBA, image)):
+                    disk.seek(lba * BLOCK)
+                    disk.write(data)
+            vm = run(Path(os.environ["RKRAM_WORK"]), self.loader, relocate=True, single_bank=True)
+            entries = []
+            address, ramdisk, result = relocate(
+                self.payload, tree, ramdisk_size=size, prepare=lambda _: tree, parameter=self.line,
+                storage=(0x40000, 1), on_entry=entries.append, relocated=(vm, kernel, initrd),
+                sd_image=card, selector_record=True, single_bank=True, recovery=True)
+            self.assertEqual(entries, [(0, 3066, 0x65600000, DEST + 0x5b34, 0x62000000)])
+            self.assertEqual((address, ramdisk), (0x65600000, 0x65bf0000))
+            self.assertFalse(any(lo <= PMU <= hi for lo, hi, _ in vm.mem_regions()))
+            path = Path(tmp) / "result.dtb"
+            path.write_bytes(result)
+            self.assertEqual(cells(path, "/memory", "reg"), (0x60000000, 1 << 30))
+            self.assertEqual(cells(path, "/chosen", "linux,initrd-start"), (ramdisk,))
+            self.assertEqual(cells(path, "/chosen", "linux,initrd-end"), (ramdisk + size,))
+            args = subprocess.check_output(["fdtget", "-ts", path, "/chosen", "bootargs"]).split()
+            self.assertEqual([x for x in args if x.startswith(b"storagemedia=")], [b"storagemedia=sd"])
+            self.assertFalse(any(x.startswith(b"initrd=") for x in args))
+            self.assertEqual([x for x in args if x.startswith(b"mtdparts=")],
+                             [self.line.split()[-1].replace(b":", b":0x00002000@0x00000000(parameter),", 1)])
+
+    def test_recovery_needs_stored_selector_and_single_bank(self):
+        from check_fdt_relocation import relocate
+        for options in ({}, dict(selector_record=True), dict(single_bank=True)):
+            with self.subTest(options=options), self.assertRaisesRegex(ValueError, "stored single-bank"):
+                relocate(self.payload, b"", recovery=True, **options)
+
     def test_bad_resource(self):
         from check_fdt_relocation import SOURCE
         tree = struct.pack(">II", 0xd00dfeed, 513).ljust(513, b"\0")

@@ -89,7 +89,10 @@ def linux_entry(vm, stack, tree_size, ramdisk_size, move, address, ramdisk,
 
 def relocate(payload, tree, *, stack=STACK, move=False, ramdisk_size=BOOT_RD_SIZE,
              prepare=None, memory_mib=1024, stale=False, parameter=None, excluded=None, storage=None, on_entry=None,
-             relocated=None, sd_image=None, selector_record=False, ddr_record=None, single_bank=False):
+             relocated=None, sd_image=None, selector_record=False, ddr_record=None, single_bank=False,
+             recovery=False):
+    require(not recovery or (selector_record and single_bank), "recovery requires stored single-bank SD selection")
+    stack_ceiling = stack + 640
     require(not single_bank or (relocated and sd_image and memory_mib == 1024 and excluded is None),
             "single bank requires relocated 1 GiB SD handoff without a firmware gap")
     require(ddr_record is None or (prepare is not None and relocated is None),
@@ -238,7 +241,11 @@ def relocate(payload, tree, *, stack=STACK, move=False, ramdisk_size=BOOT_RD_SIZ
                 require(sd_image.is_file() and not sd_image.is_symlink(), "expected private regular SD image")
                 with sd_image.open("rb") as disk:
                     loaded_header = read_slot(vm, payload, disk, parameter, storage, kernel, initrd,
-                                              resource=(tree, SOURCE), selector_record=selector_record)
+                                              resource=(tree, SOURCE), selector_record=selector_record,
+                                              recovery=recovery)
+                if recovery:
+                    stack = vm.reg_read(UC_ARM_REG_SP)
+                    expected = modeled_layout(stack, tree_size=len(tree), ramdisk_size=ramdisk_size)
                 if selector_record:
                     # Use the command's own LMB for both the standalone FDT
                     # calculation and the independent bootrk handoff replay.
@@ -272,7 +279,7 @@ def relocate(payload, tree, *, stack=STACK, move=False, ramdisk_size=BOOT_RD_SIZ
             calls.clear()
             extra_args = sd_arguments(vm, parameter, ramdisk, ramdisk_size, stack, gd, storage=storage, code=code,
                                       scratch=LMB + 1408 if relocated is not None else None,
-                                      selected=sd_image is not None)
+                                      selected=sd_image is not None, recovery=recovery)
             require(calls == [0x1c6b0, 0x1c480], "missing ARM argument filter")
         elif not stale:
             boot_info = LMB + 1536
@@ -300,7 +307,7 @@ def relocate(payload, tree, *, stack=STACK, move=False, ramdisk_size=BOOT_RD_SIZ
                 require(vm.mem_read(params, len(kernel)) == kernel and vm.mem_read(INITRD, len(initrd)) == initrd,
                         "relocated loader changed slot payloads")
                 require(vm.mem_read(bd + 0x48, len(expected_bd)) == expected_bd and
-                        vm.mem_read(gd + 0x44, 4) == struct.pack("<I", stack + 640),
+                        vm.mem_read(gd + 0x44, 4) == struct.pack("<I", stack_ceiling),
                         "relocated loader changed banks or stack ceiling")
             on_entry(regs)
     return address, ramdisk, result
