@@ -1959,6 +1959,33 @@ proves brightness writes or light output. The display bounds warning
 and unrelated SELinux denials for discard_max_bytes, stat and uevent
 remain. The VM test stops before boot completion.
 
+#### Two virtual CPUs with the shared DW monitor and LVDS
+
+In the single-bank DW LVDS command replace `--boot-cpu-only` with
+`--qemu-dual` and use the [two-core monitor build](kernel/README.md#android-sd-kernel-with-the-op-tee-client-built-in)
+as the first argument of `--qemu-monitor`. Keep the stored selector,
+U-Boot, relocated entry, shared monitor and SD guard. The card retains
+its isolated board CPU and limits. After the ARM resource read, the
+in-memory VM tree gets Cortex-A7 CPUs 0 and 1, PSCI over SMC and
+`maxcpus=2 nr_cpus=2`. CPU1 stays parked during the reset handoff.
+This uses the virtual interrupt controller and debugger. It does not
+exercise secondary reset on physical RK3126 hardware.
+
+In a run with the USB fixture and early home request, Linux reported two
+CPUs and initialized the OP-TEE driver in all five boots. Only the valid
+card reached Android. Init started Zygote and SurfaceFlinger at 123 and
+130 guest seconds. This checkpoint does not require desktop completion.
+The dual desktop test has no single-core receiver deadline extension.
+
+For replay, save the normal and secure consoles as `guest.log` and
+`tee.log` in a private directory. Prefix both names for the negative
+cases with `wrong-medium-`, `wrong-uuid-`, `wrong-card-` or `short-data-`.
+Run from the repository root with `DW_DUAL_LOGS` set to that directory.
+
+```sh
+PYTHONPATH=polaroid python3 -B -m unittest test_shared_monitor.SharedMonitorTransferTest.test_dual_dw_handoff
+```
+
 #### Android framework brightness test on LVDS
 
 For a separate test through DisplayManager append `--dw-brightness`

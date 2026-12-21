@@ -65,6 +65,15 @@ class SharedMonitorTransferTest(unittest.TestCase):
                     self.fail("unexpected guest")
             command.assert_not_called()
 
+    def test_dual_needs_dw_lvds_and_matching_boot_profile(self):
+        for bad in (dict(boot_cpu_only=True), dict(qemu_quad=True), dict(dw_lvds=False)):
+            options = dict(dw_monitor_qemu=Path("unused"), qemu_dual=True, dw_lvds=True)
+            with self.subTest(bad=bad), self.assertRaisesRegex(ValueError, "dual DW"):
+                qemu_early.early(Path("unused"), **(options | bad))
+        with self.assertRaisesRegex(ValueError, "shared dual"):
+            with shared_monitor.start(None, None, None, None, None, trace_rng=False, dual=True):
+                self.fail("unexpected guest")
+
     def test_single_bank_arguments(self):
         for options in ({}, {"selector_record": True}, {"store_uboot": Path("unused")},
                         {"trust_gap": True, "selector_record": True, "store_uboot": Path("unused")}):
@@ -223,6 +232,26 @@ class SharedMonitorTransferTest(unittest.TestCase):
             for key in ("MID4X10_CARD", "MID4X10_EMPTY_SLOT", "MID4X10_GIC_ALIAS"):
                 self.assertNotIn(key, monitor_env(None))
             self.assertEqual(os.environ["MID4X10_CARD"], "0")
+
+    @unittest.skipUnless(os.getenv("DW_DUAL_LOGS"), "needs dual DW reset and SD guard logs")
+    def test_dual_dw_handoff(self):
+        from monitor_slot import check_dual_monitor
+        from ram.rockchip_boot import verify_handoff
+        import sd_guard
+
+        folder = Path(os.environ["DW_DUAL_LOGS"])
+        for case in ("", "wrong-medium", "wrong-uuid", "wrong-card", "short-data"):
+            with self.subTest(case=case or "accepted"):
+                prefix = case + "-" if case else ""
+                normal = (folder / (prefix + "guest.log")).read_bytes()
+                secure = (folder / (prefix + "tee.log")).read_bytes()
+                check_dual_monitor(normal, secure)
+                verify_handoff(normal, split=True, ram_base=0x60000000, logo=True, trust_nomap=True)
+                args = normal.split(b"Kernel command line: ", 1)[1].splitlines()[0].split()
+                self.assertEqual([x for x in args if x.startswith((b"maxcpus=", b"nr_cpus="))],
+                                 [b"maxcpus=2", b"nr_cpus=2"])
+                sd_guard.verify(normal, accepted=not case, live=True, wrong_uuid=case == "wrong-uuid",
+                                wrong_card=case in ("wrong-card", "short-data"))
 
     @unittest.skipUnless(os.getenv("DW_MONITOR_LOGS"), "needs DesignWare shared monitor guest logs")
     def test_dw_monitor_guest(self):

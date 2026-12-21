@@ -420,7 +420,7 @@ cmd() { echo "$i $*"; }
                 root = Path(tmp)
                 console = root / "normal.log"
                 (root / "secure.log").touch()
-                shared = Mock()
+                shared = Mock(dual=False)
                 watch = Mock()
                 seen = []
 
@@ -488,7 +488,7 @@ cmd() { echo "$i $*"; }
                 root = Path(tmp)
                 console = root / "normal.log"
                 (root / "secure.log").touch()
-                shared = Mock()
+                shared = Mock(dual=False)
                 stream = shared.vm.stdin = BytesIO()
                 if sample:
                     first += b"MID4X10-battery-end\r\n"
@@ -746,6 +746,30 @@ cmd() {
         for key in required:
             with self.subTest(key=key), self.assertRaisesRegex(ValueError, "stored selector"):
                 early(Path("."), selector_record=True, **(required | {key: False}))
+
+    @unittest.skipUnless(os.getenv("EARLY_QEMU_BUILD"), "requires private SD kernel tree")
+    def test_dw_dual_monitor_cpu(self):
+        from sd_boot import isolate_boot_cpu
+        src = Path(os.environ["EARLY_QEMU_BUILD"]) / "rk3126-midb147pce51-sd.dtb"
+        with tempfile.TemporaryDirectory() as tmp:
+            tree = Path(tmp) / "sd.dtb"
+            shutil.copyfile(src, tree)
+            isolate_boot_cpu(tree)
+            args = "console=ttyGS0 maxcpus=0 nr_cpus=1"
+            with self.assertRaisesRegex(ValueError, "two virtual DW CPUs"):
+                prepare(tree, args, isolated=True, dual=True, dw_card=True)
+            virt_psci_tree(tree, secure=True, isolated=True)
+            for path, key, expected in (("/psci", "method", "smc"), ("/cpus/cpu@0", "enable-method", "psci"),
+                                        ("/cpus/cpu@1", "enable-method", "psci")):
+                self.assertEqual(subprocess.check_output(["fdtget", "-ts", tree, path, key],
+                                                         text=True).strip(), expected)
+            with self.assertRaisesRegex(ValueError, "two virtual DW CPUs"):
+                prepare(tree, args, isolated=True, dual=True)
+            with self.assertRaisesRegex(ValueError, "CPU isolation"):
+                prepare(tree, args + " nr_cpus=2", isolated=True, dual=True, dw_card=True)
+            result = prepare(tree, args, isolated=True, dual=True, dw_card=True, power_test=True)
+            self.assertEqual([x for x in result.split() if x.startswith(("maxcpus=", "nr_cpus="))],
+                             ["maxcpus=2", "nr_cpus=2"])
 
     @unittest.skipUnless(os.getenv("EARLY_QEMU_BUILD"), "requires private SD kernel tree")
     def test_isolated_monitor_cpu(self):

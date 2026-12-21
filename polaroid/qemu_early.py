@@ -175,7 +175,7 @@ def check_sched_clock(start, end):
 
 def virt_psci_tree(path, *, single=False, secure=False, quad=False, isolated=False):
     if isolated:
-        require(single and secure and subprocess.check_output(
+        require(not quad and secure and subprocess.check_output(
             ["fdtget", "-l", path, "/cpus"]).split() == [b"cpu@f00"], "expected isolated boot CPU")
     require(not quad or (secure and not single), "quad requires the secure SMP monitor")
     def dt(option, *args):
@@ -1089,6 +1089,12 @@ def early(build, *, memory=False, full_stock=None, irq=False, timer=False, pid1=
           dw_jitter=None, dw_lvds=False, dw_lvds_mesa=None, dw_lvds_gralloc=None,
           dw_backlight=False, dw_brightness=False, dw_vm_runtime=False, dw_desktop=None, dw_lvds_mapper=None,
           dw_stock_preload=False, dw_early_home=False):
+    dw_dual = bool(dw_monitor_qemu and qemu_dual)
+    require(not dw_dual or (not boot_cpu_only and not qemu_quad and dw_lvds),
+            "dual DW needs LVDS without --boot-cpu-only or --qemu-quad")
+    # Keep the stored board slot isolated. Only the virtual tree in RAM
+    # gains CPU1 and PSCI, after the ARM resource reader verifies the slot.
+    isolated_slot = boot_cpu_only or dw_dual
     require(not dw_early_home or dw_desktop, "early home requires --dw-desktop")
     require(not dw_stock_preload or dw_desktop, "stock preload comparison requires --dw-desktop")
     require(not dw_lvds_mapper or (dw_desktop and dw_lvds_gralloc),
@@ -1115,7 +1121,7 @@ def early(build, *, memory=False, full_stock=None, irq=False, timer=False, pid1=
     require(not (dw_monitor_qemu and qemu_monitor_usb) or dw_desktop,
             "DW USB requires --dw-desktop for the framework USB report")
     require(not dw_monitor_qemu or (single_bank and (qemu_rng or dw_crypto_v1 or dw_jitter) and qemu_monitor and same_monitor
-                                    and qemu_sd_guard and boot_cpu_only),
+                                    and qemu_sd_guard and isolated_slot),
             "DW monitor requires the guarded single-bank shared monitor, boot CPU and RNG selection")
     require(not single_bank or (not trust_gap and selector_record and store_uboot),
             "single bank requires stored U-Boot and selector without --trust-gap")
@@ -1123,11 +1129,11 @@ def early(build, *, memory=False, full_stock=None, irq=False, timer=False, pid1=
     require(store_uboot is None or (selector_record and stock_slot and loader_args == "android"),
             "stored U-Boot requires --selector-record, --stock-slot and --loader-args android")
     require(not (check_generic_uprobes or check_all_uprobes) or qemu_monitor, "uprobe check requires --qemu-monitor")
-    require(not selector_record or (same_monitor and qemu_sd_guard and boot_cpu_only),
-            "stored selector requires --same-monitor --qemu-sd-guard --boot-cpu-only")
+    require(not selector_record or (same_monitor and qemu_sd_guard and isolated_slot),
+            "stored selector requires --same-monitor --qemu-sd-guard and boot CPU isolation or dual DW")
     require(not same_monitor or relocated_entry, "same monitor needs --relocated-entry")
-    require(not relocated_entry or (qemu_monitor and not qemu_dual and not qemu_quad),
-            "relocated entry needs the single-core virtual monitor")
+    require(not relocated_entry or (qemu_monitor and (not qemu_dual or dw_dual) and not qemu_quad),
+            "relocated entry needs the single-core virtual monitor or dual DW")
     loader_entry = loader_entry or relocated_entry
     require(not loader_entry or (loader_fdt and (not qemu_sd_guard or same_monitor)),
             "loader entry requires --loader-fdt and guarded entry needs --same-monitor")
@@ -1286,7 +1292,7 @@ def early(build, *, memory=False, full_stock=None, irq=False, timer=False, pid1=
                 options = argparse.Namespace(build=build, product=product, boot=boot, recovery=recovery,
                                              stock_layout=record, stock_dtb=full_stock, full_ram=True,
                                              firmware_banks=trust_gap or single_bank, single_bank=single_bank,
-                                             boot_cpu_only=boot_cpu_only, lvds=dw_lvds,
+                                             boot_cpu_only=isolated_slot, lvds=dw_lvds,
                                              bootconfig=True, metadata=True, data_mib=1536, sd_guard=qemu_sd_guard,
                                              selector=loader_fdt if loader_args else None)
                 card, packed_kernel, packed_blob, _ = pack_card(
@@ -1391,7 +1397,7 @@ def early(build, *, memory=False, full_stock=None, irq=False, timer=False, pid1=
                                                     sd_payload=loader_code if store_uboot else None, single_bank=single_bank,
                                                     trace_rng=qemu_rng is not None and not dw_withhold_rng,
                                                     dw_qemu=dw_monitor_qemu, crypto=bool(dw_crypto_v1), lvds=dw_lvds,
-                                                    brightness=dw_brightness,
+                                                    brightness=dw_brightness, dual=dw_dual,
                                                     withhold_rng=dw_withhold_rng or bool(dw_crypto_v1 or dw_jitter)))
                 relocated = (shared.cpu, kernel, blob)
             elif relocated_entry:
@@ -1421,9 +1427,10 @@ def early(build, *, memory=False, full_stock=None, irq=False, timer=False, pid1=
                     check_routing(path, require_cd_gpio=gpio_detect)
                     check_console(path)
                 actual = subprocess.check_output(["fdtget", "-ts", path, "/chosen", "bootargs"], text=True)
-                if boot_cpu_only:
+                if isolated_slot:
                     limits = [x for x in actual.split() if x.startswith(("maxcpus=", "nr_cpus="))]
-                    require(limits == ["maxcpus=0", "nr_cpus=1"], "loader changed CPU isolation")
+                    expected = ["maxcpus=2", "nr_cpus=2"] if dw_dual else ["maxcpus=0", "nr_cpus=1"]
+                    require(limits == expected, "loader changed CPU limits")
                 if parameter is None:
                     require(actual.rstrip("\n") == args + (" " + LEGACY if stale else ""), "wrong loader command line")
                 else:
@@ -1631,7 +1638,7 @@ if __name__ == "__main__":
     parser.add_argument("--same-monitor", action="store_true",
                         help="continue --relocated-entry in the paused reset VM via the private debugger")
     parser.add_argument("--relocated-entry", action="store_true",
-                        help="include --loader-entry using the relocated single-core OP-TEE reset guest")
+                        help="include --loader-entry using the relocated OP-TEE reset guest")
     parser.add_argument("--loader-entry", action="store_true",
                         help="replay the stock bootrk Linux jump and pass its registers to QEMU")
     parser.add_argument("--loader-fdt", type=Path, help="execute private ARM relocation before --rockchip-fixups")
@@ -1695,7 +1702,7 @@ if __name__ == "__main__":
     parser.add_argument("--qemu-quad", action="store_true",
                         help="use four virtual Cortex-A7 CPUs with a quad SD monitor")
     parser.add_argument("--qemu-dual", action="store_true",
-                        help="use two virt CPUs via PSCI with --tablet-system or a dual --qemu-monitor")
+                        help="use two virt CPUs via PSCI. For DW LVDS replace --boot-cpu-only with this flag")
     parser.add_argument("--qemu-vkms", type=Path, help="instrumented vkms.ko for a private VM system only")
     init = parser.add_mutually_exclusive_group()
     init.add_argument("--product", type=Path, help="run product ramdisk/init through first-stage partition discovery")

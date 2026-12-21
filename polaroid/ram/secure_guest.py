@@ -198,8 +198,8 @@ def boot(tmp, bios, kernel, ram, bootargs, *, card=None, timeout=45, rng=False, 
             cmd, _ = rockchip_boot.command(bios, tmp, kernel, ram, bootargs, card,
                                             product_boot=True, touch=bool(touch), relocated_tree=relocated_tree,
                                             trace_rng=trace_rng, dual=dual, quad=quad, loader_regs=loader_regs, dw_qemu=dw_qemu)
-        elif dual or quad or touch or loader_regs is None:
-            raise ValueError("shared monitor needs a single-core bootrk guest")
+        elif quad or touch or loader_regs is None or shared.dual != dual:
+            raise ValueError("shared monitor needs a matching bootrk CPU profile")
     else:
         cmd = tfa_command(tmp, bios, kernel, ram, bootargs, card, rng, dual, touch)
     # The secure firmware can park the CPU on reboot. End observation at

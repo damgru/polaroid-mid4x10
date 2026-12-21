@@ -34,6 +34,7 @@ class Guest:
     cpu: object
     secure: Path
     snapshot: tuple
+    dual: bool = False
 
     def verify(self):
         log = self.secure.read_bytes()
@@ -77,7 +78,9 @@ class Guest:
 
 @contextmanager
 def start(tmp, work, selector, build, card, *, trace_rng, sd_payload=None, single_bank=False,
-          dw_qemu=None, withhold_rng=False, crypto=False, lvds=False, brightness=False):
+          dw_qemu=None, withhold_rng=False, crypto=False, lvds=False, brightness=False, dual=False):
+    require(not dual or (dw_qemu and lvds and single_bank and sd_payload is not None),
+            "shared dual requires DW LVDS with stored U-Boot")
     require(not crypto or (dw_qemu and withhold_rng and not trace_rng),
             "virtual Crypto v1 requires exclusive use of the DW guest")
     expected = load(selector)
@@ -87,7 +90,7 @@ def start(tmp, work, selector, build, card, *, trace_rng, sd_payload=None, singl
     stock.write_bytes(payload)
     cmd, _ = command(work, tmp, build / "arch/arm/boot/zImage", None, "", card,
                      product_boot=True, relocated_tree=b"", trace_rng=trace_rng,
-                     loader_regs=INPUTS, stock_reset=stock, dw_qemu=dw_qemu, withhold_rng=withhold_rng)
+                     loader_regs=INPUTS, stock_reset=stock, dual=dual, dw_qemu=dw_qemu, withhold_rng=withhold_rng)
     if withhold_rng:
         require(not any("virtio-rng-device" in str(item) for item in cmd), "unexpected RNG in control guest")
     with tempfile.TemporaryDirectory(dir="/tmp") as directory, socket.socket(socket.AF_UNIX) as sock:
@@ -103,8 +106,9 @@ def start(tmp, work, selector, build, card, *, trace_rng, sd_payload=None, singl
                         "unexpected reset PC or CPSR")
                 cpu = replay(payload, snapshot, stack)
                 exercise(cpu, payload, 0x33313043, single_bank=single_bank)
-                guest = Guest(vm, sock, cpu, tmp / "secure.log", snapshot)
+                guest = Guest(vm, sock, cpu, tmp / "secure.log", snapshot, dual)
                 guest.verify()
+                require(b"Secondary CPU" not in guest.secure.read_bytes(), "secondary ran before Linux")
                 print("PASS stock reset breakpoints and Unicorn relocation with reset VM paused")
                 yield guest
             finally:

@@ -15,8 +15,13 @@ def prepare(path, args, *, radio=False, h5=False, vq0=False, rom=0, dual=False, 
     """Add virtual PL011 and OP-TEE before the loader's final FDT fixups."""
     require(not (dual and quad), "choose a single CPU profile")
     if isolated:
-        require(not (dual or quad) and "nr_cpus=1" in args.split(), "expected boot CPU isolation")
-    limit = "maxcpus=0" if isolated else "maxcpus=4"
+        limits = [x for x in args.split() if x.startswith(("maxcpus=", "nr_cpus="))]
+        require(not quad and limits == ["maxcpus=0", "nr_cpus=1"], "expected boot CPU isolation")
+        if dual:
+            require(dw_card and subprocess.check_output(["fdtget", "-l", path, "/cpus"]).split()
+                    == [b"cpu@0", b"cpu@1"], "expected two virtual DW CPUs")
+            args = args.replace("maxcpus=0", "maxcpus=2").replace("nr_cpus=1", "nr_cpus=2")
+    limit = ("maxcpus=2" if dual else "maxcpus=0") if isolated else "maxcpus=4"
     require("console=ttyGS0" in args.split() and limit in args.split(), "unexpected SD console or CPU limit")
     clock = "/qemu-clock"
     port = "/uart@9000000"
@@ -355,7 +360,7 @@ def boot(tmp, build, work, card, path, r2, base, blob, *, radio=False, trace_rng
                                        framework=framework, health=health, low_rate=low_rate, usb=usb,
                                        desktop=desktop, single_queue=single_queue, storage_trace=storage_trace,
                                        wakeup_stats=wakeup_stats, skip_idle=lvds and desktop,
-                                       receiver_grace=lvds and desktop,
+                                       receiver_grace=lvds and desktop and not dual,
                                        stop=lambda log: slot_observed(log, h5_client=h5_client, framework=framework,
                                                                       health=health, usb=usb, desktop=desktop, lvds=lvds,
                                                                       brightness=brightness))
