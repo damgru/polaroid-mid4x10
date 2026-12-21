@@ -3702,6 +3702,39 @@ two warnings per set. The compatibility warnings remain. These
 control opens do not demonstrate file transfers. The full boot command
 was not rerun to completion for this result.
 
+For the DesignWare SD profile, append `--qemu-monitor-usb` to the
+[LVDS desktop test](#android-framework-brightness-test-on-lvds) with
+`--dw-desktop "$POWER_TEST_KO"`. Leave the VKMS Health and graphics
+options unset. The guest uses dummy_hcd from the same kernel build and
+loads it before the simulated AXP192 supplies. The VM-only sysfs label
+is applied to the temporary copy. Android compiles the split policy
+during startup. No host USB device is passed through. The ordinary
+DW run without the flag still omits the dummy controller.
+
+To reproduce the ramdisk check, set DW_USB_BUILD to the kernel output
+directory and DW_USB_POWER to POWER_TEST_KO. Run the following in the
+polaroid directory with Unicorn installed.
+
+```sh
+python3 -B -m unittest test_monitor_slot.SlotTest.test_dw_usb_modules \
+  test_monitor_slot.SlotTest.test_dw_desktop_commands test_usb_manager
+```
+
+The DW control without a host logged over 900 FunctionFS descriptor
+reads while processing boot broadcasts. In the combined trial the
+loader verified a 11223040-byte boot image against a 12582912-byte
+slot. Init loaded both modules before switching root. The four SD
+rejection cases remained active. In the first 290 seconds of guest
+time the three trials without a virtual host logged 158, 139 and 120
+descriptor/string pairs. With the virtual host and the RK GIC alias
+monitor, the same interval contained one pair and one High Speed
+enumeration at 287.53 s. The cold bind check passed. The two bcdVersion
+compatibility warnings remained. The trials differed in timing and
+monitor configuration. This is a count of setup attempts, not a speed
+comparison. UsbDeviceManager still requires a separate framework check.
+This setup cannot qualify the tablet's
+DWC2 PHY, connector, authentication exchange or file transfers.
+
 #### Lower boot animation load in QEMU
 
 Append `--qemu-low-rate` to a graphics and framework run. Only the

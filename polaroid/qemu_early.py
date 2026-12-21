@@ -1112,8 +1112,10 @@ def early(build, *, memory=False, full_stock=None, irq=False, timer=False, pid1=
             "virtual Crypto v1 needs the early DW monitor guest without virtio RNG")
     require(not dw_withhold_rng or (dw_monitor_qemu and not qemu_monitor_framework and not qemu_h5_client),
             "withholding RNG requires the early DW monitor test")
+    require(not (dw_monitor_qemu and qemu_monitor_usb) or dw_desktop,
+            "DW USB requires --dw-desktop for the framework USB report")
     require(not dw_monitor_qemu or (single_bank and (qemu_rng or dw_crypto_v1 or dw_jitter) and qemu_monitor and same_monitor
-                                    and qemu_sd_guard and boot_cpu_only and not qemu_monitor_usb),
+                                    and qemu_sd_guard and boot_cpu_only),
             "DW monitor requires the guarded single-bank shared monitor, boot CPU and RNG selection")
     require(not single_bank or (not trust_gap and selector_record and store_uboot),
             "single bank requires stored U-Boot and selector without --trust-gap")
@@ -1140,7 +1142,8 @@ def early(build, *, memory=False, full_stock=None, irq=False, timer=False, pid1=
     require(not qemu_single_queue or qemu_monitor_desktop, "single queue requires --qemu-monitor-desktop")
     require(not qemu_compact_heap or qemu_monitor_desktop, "compact heap requires --qemu-monitor-desktop")
     require(not qemu_monitor_desktop or qemu_monitor_health, "SD desktop requires --qemu-monitor-health")
-    require(not qemu_monitor_usb or qemu_monitor_health, "virtual USB requires --qemu-monitor-health")
+    require(not qemu_monitor_usb or qemu_monitor_health or dw_desktop,
+            "virtual USB requires --qemu-monitor-health or --dw-desktop")
     require(not qemu_low_rate or qemu_monitor_framework or (dw_brightness and dw_lvds_mesa),
             "low-rate animation needs monitor framework or LVDS brightness with VM Mesa")
     if qemu_monitor_health:
@@ -1678,7 +1681,7 @@ if __name__ == "__main__":
     parser.add_argument("--qemu-monitor-desktop", action="store_true",
                         help="continue the SD Health trial through user unlock and focused Launcher3")
     parser.add_argument("--qemu-monitor-usb", action="store_true",
-                        help="verify one ADB enumeration on a guest-only dummy_hcd controller")
+                        help="verify one guest-only ADB enumeration with --qemu-monitor-health or --dw-desktop")
     parser.add_argument("--qemu-monitor-framework", action="store_true",
                         help="wait for system_server and changing VKMS frames in the SD slot")
     parser.add_argument("--qemu-monitor-graphics", nargs=2, type=Path, metavar=("VKMS_KO", "VM_RAW"),

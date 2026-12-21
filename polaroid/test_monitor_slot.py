@@ -174,10 +174,30 @@ class SlotTest(unittest.TestCase):
         from monitor_slot import check_usb
         check_usb(Path(os.environ["SD_USB_LOG"]).read_bytes())
 
+    @unittest.skipUnless(os.getenv("DW_USB_BUILD") and os.getenv("DW_USB_POWER"), "needs the DW kernel and power fixture")
+    def test_dw_usb_modules(self):
+        build = Path(os.environ["DW_USB_BUILD"])
+        power = Path(os.environ["DW_USB_POWER"])
+        for usb in (False, True):
+            entries = guest_modules(build, health=power, usb=usb)
+            files = {path: data for path, _, data in entries}
+            self.assertEqual(len(entries), len(files))
+            self.assertEqual(list(files)[:2], ["lib", "lib/modules"])
+            names = (["dummy_hcd.ko"] if usb else []) + [power.name]
+            self.assertEqual(files["lib/modules/modules.load"].decode().splitlines(), names)
+            self.assertEqual(files["lib/modules/modules.dep"].decode().splitlines(), [n + ":" for n in names])
+            self.assertEqual(files["lib/modules/" + power.name], power.read_bytes())
+            self.assertEqual("lib/modules/dummy_hcd.ko" in files, usb)
+            if usb:
+                self.assertEqual(files["lib/modules/dummy_hcd.ko"],
+                                 (build / "drivers/usb/gadget/udc/dummy_hcd.ko").read_bytes())
+
     def test_usb_stop(self):
         with self.assertRaisesRegex(ValueError, "requires --qemu-monitor-health"):
             early(Path("unused"), qemu_monitor_usb=True)
         surface = b"init: ... started service 'surfaceflinger' has pid 22\n"
+        with self.assertRaisesRegex(ValueError, "DW USB requires --dw-desktop"):
+            early(Path("unused"), dw_monitor_qemu=Path("qemu"), qemu_monitor_usb=True)
         state = b"MID4X10-usb=adb,running,1\r\n"
         for log, done in ((surface, False), (surface + state[:-1], False), (surface + state, True),
                           (state, False), (surface + b"Kernel panic", True)):
@@ -412,6 +432,8 @@ cmd() { echo "$i $*"; }
                 (root / "secure.log").touch()
                 shared = Mock()
                 stream = shared.vm.stdin = BytesIO()
+                if sample:
+                    first += b"MID4X10-battery-end\r\n"
                 records = [b"", b"started service 'surfaceflinger' has pid 315\n",
                            b"I/boot_progress_pms_ready(  624): 259000\n"
                            b"I/boot_progress_ams_ready(  624): 327076\n", first, last, b"done\n"]
@@ -429,7 +451,7 @@ cmd() { echo "$i $*"; }
                     secure_guest.boot(root, None, None, None, "", shared=shared, loader_regs=(),
                                       relocated_tree=root, split_monitor=True, rng=True, lvds=True,
                                       health=True, desktop=True, brightness=True, stop=b"done",
-                                      stock_preload=stock, early_home=sample)
+                                      stock_preload=stock, early_home=sample, usb=sample)
                 self.assertEqual(sent[1], b"")
                 self.assertIn(b"am_proc_bound:I", sent[2])
                 preload = b"cmd activity set-app-zygote-preload-timeout 90000"
@@ -441,6 +463,9 @@ cmd() { echo "$i $*"; }
                 self.assertLess(sent[3].index(b"dumpsys -t 45 battery"), sent[3].index(b"set-brightness"))
                 self.assertNotIn(secure_guest.DESKTOP, sent[4])
                 if sample:
+                    self.assertNotIn(b"dumpsys -t 45 usb", sent[3])
+                    self.assertEqual(sent[4].count(b"dumpsys -t 45 usb"), 1)
+                    self.assertLess(sent[4].index(b"dumpsys -t 45 usb"), sent[4].index(secure_guest.EARLY_HOME))
                     self.assertEqual(sent[4].count(secure_guest.EARLY_HOME), 1)
                     self.assertEqual(sent[5], sent[4] + secure_guest.WINDOW_SAMPLE)
                     self.assertEqual(sent[5].count(b"cmd window dismiss-keyguard"), 1)
