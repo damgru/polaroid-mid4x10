@@ -1946,7 +1946,34 @@ Waiting only for the display and power Binder services led to
 CONTROL_DISPLAY_BRIGHTNESS permission failures before package readiness.
 With a later check but without the preoptimized artifacts, the watchdog
 killed system_server after 63 seconds blocked in first-boot dexopt.
-Neither control validates the Android brightness slider.
+An earlier run with incorrect PLL divisors also hit the watchdog in
+HandlerThread.getLooper while SdkDexVerifier constructed its injector.
+This stack alone does not identify a deadlock or its cause. Neither
+control validates the Android brightness slider.
+
+To distinguish a slow emulated CPU from an early crash, repeat the
+brightness test with `--dw-vm-runtime`. This opts into the existing
+VM profile on the disposable SD copy only. It sets
+`ro.hw_timeout_multiplier=50`, skips shader cache priming and uses
+notrim for metadata and data. Android applies the multiplier to
+standard Watchdog checkers. This is a separate diagnostic and changes
+more than one variable. Keep the default run as a control.
+
+#### Checking the WIN0 framebuffer in QEMU
+
+On CFG_DONE the LVDS model can inspect page-aligned WIN0 buffers at
+1024×600 with a 4096-byte stride and 32-bit RGB pixels. It requires
+both AXI translation and active, unstalled VOP paging. The observer
+walks the Rockchip v1 directory and all 600 readable page mappings
+inside guest RAM. It samples 32 pixels per row, ignores alpha and
+reports only two counters, one for the first nonuniform sample and
+another for a different nonuniform sample. No pixels are exported.
+This checks buffer contents at commit time, before any physical
+scanout. It cannot verify colors, panel wiring, or the backlight.
+
+Run the C regression and replay a private merged brightness trace with
+`WIN0_LOG=/path/to/normal.log python3 -B -m unittest discover -s polaroid -p test_vop_sample.py`.
+Without WIN0_LOG only the synthetic mappings are exercised.
 
 #### DesignWare SD with a diagnostic in-process jitter source
 

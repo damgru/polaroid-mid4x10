@@ -172,6 +172,7 @@ def stage(tmp, aosp, product, client, graphics=None, *, vm_runtime=False, odsign
     require(not vm_media_speed or (vm_runtime and preopt), "media speed requires VM runtime and preopt")
     require(not vm_single_queue or vm_runtime, "single queue requires VM runtime")
     require(not vm_compact_heap or vm_runtime, "compact heap requires VM runtime")
+    require(not vm_runtime or graphics or lvds_mesa, "VM runtime requires a VM display backend")
     image = product / "system.img"
     disk = tmp / "expanded.raw"
     prepare(image, disk)
@@ -260,7 +261,6 @@ def stage(tmp, aosp, product, client, graphics=None, *, vm_runtime=False, odsign
             b"    write /dev/kmsg MID4X10-odsign-verified\n", "system_file", system=True)
     if vm_runtime:
         from audit_image import Ext4
-        require(graphics, "VM runtime requires virtual graphics")
         source = Ext4(disk)
         props = source.read("cat", "/system/build.prop")
         require(props and b"ro.hw_timeout_multiplier=" not in props and

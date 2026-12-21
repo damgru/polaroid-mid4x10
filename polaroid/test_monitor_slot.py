@@ -268,6 +268,16 @@ class SlotTest(unittest.TestCase):
                            (launch + end, True), (launch + b"init: Service 'surfaceflinger' (pid 315)", True)):
             self.assertEqual(slot_observed(text, h5_client=False, framework=False, lvds=True), done)
 
+    def test_brightness_runtime(self):
+        from tee_image import stage
+        for options in ({}, dict(dw_brightness=True), dict(dw_lvds_mesa=Path("mesa"))):
+            with self.assertRaisesRegex(ValueError, "DW VM runtime"):
+                early(Path("unused"), dw_vm_runtime=True, **options)
+        with self.assertRaisesRegex(ValueError, "VM display backend"):
+            stage(None, None, None, None, vm_runtime=True)
+        with self.assertRaisesRegex(ValueError, "choose one VM display backend"):
+            stage(None, None, None, None, graphics=True, lvds_mesa=True, vm_runtime=True)
+
     def test_brightness_stop(self):
         with self.assertRaisesRegex(ValueError, "--dw-backlight"):
             early(Path("unused"), dw_brightness=True)
