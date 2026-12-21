@@ -2462,6 +2462,11 @@ to that run and test_monitor_slot.SlotTest.test_early_lock_ready. It checks
 only the interval through the first window sample. Later crashes and
 user 0 delivery remain part of the full desktop check.
 
+A separate control with a longer VM finalizer timeout captured the full
+early window end marker immediately followed by the timestamped kernel
+message "read descriptors". Replay preserves both lines in this exact
+case. It rejects a truncated end marker, extra suffix or timeout.
+
 A separate DW WebView trial reached a drawn home after one draw retry.
 Launcher3 then reported a ten-second ApkAssets.finalize timeout in
 nativeDestroy. The video observation cannot pass after this failure.
@@ -2729,8 +2734,7 @@ and boot property trials stop at the first sampled allocator, composer,
 SurfaceFlinger or Zygote exit. After QEMU exits, the checker validates
 the overlay and partition layout even if the Linux observer reported
 a validation error. It preserves that error and chains any disk failure.
-The checker
-replays the journal on the extracted data copy, then rejects files in
+The checker replays the journal on the extracted data copy, then rejects files in
 /tombstones or /anr and crash, watchdog, tombstone or ANR tags in
 /system/dropbox. Names and report contents stay private. The original
 SD image is still checked byte for byte by digest. Without the option
@@ -2799,6 +2803,14 @@ the app_widgets declaration already included by both current products.
 To restore that one file on this old image, use the matching AOSP tree.
 The opt-in copy checks the platform XML digest, metadata and contents
 and rejects an existing declaration. The current products need no edit.
+
+With widgets restored, a private logcatd trace confirmed
+StartAppWidgetService completed in 146 guest ms. Next, the framework
+logged IOException in WebView preload and a fatal system_server null
+dereference at WebViewZygote.java line 58. A separate control without
+the widget file showed the same fatal frame in DropBox. Both used the
+older framework. See the [WebView retry experiment](android/webview/README.md).
+The first trace stopped before it could verify Launcher3.
 
 ```sh
 python3 -B polaroid/prepare_vm_copy.py "$lab/preverified.raw" "$lab/widgets.raw" --widgets "$AOSP"

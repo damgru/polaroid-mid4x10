@@ -278,6 +278,13 @@ cmd() { test "$*" = "window dismiss-keyguard" && echo request; }
         first = (ready + before + draw + b"MID4X10-wake-result=0\n"
                  + dump.replace(b"MID4X10-window-", b"MID4X10-early-window-"))
         self.assertEqual(verify_early_home(first.replace(b"\n", b"\r\n")), 1305)
+        marker = b"MID4X10-early-window-end"
+        usb = b"[ 2590.369940] read descriptors"
+        self.assertEqual(verify_early_home(first.replace(marker, marker + usb)), 1305)
+        for malformed in (marker[:-1] + usb, marker + b"oops" + usb, marker + usb + b" error",
+                          marker + b"[invalid] read descriptors", marker + b"[ 2590.369940] DUMP TIMEOUT"):
+            with self.assertRaises(ValueError):
+                verify_early_home(first.replace(marker, malformed))
         self.assertEqual(verify_desktop(first + callback + dump), 1305)
         for pid in (b"701", b"703"):
             error = b"E/AndroidRuntime( " + pid + b"): FATAL EXCEPTION: FinalizerWatchdogDaemon\r\n"

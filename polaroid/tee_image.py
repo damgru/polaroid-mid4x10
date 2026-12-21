@@ -655,6 +655,10 @@ def verify_desktop(log):
 def verify_early_home(log):
     """A second independent window sample, never a substitute for user boot completion."""
     from ram.secure_guest import early_home_server
+    # A kernel USB message can arrive between the last byte of the
+    # complete shell marker and its newline. Preserve both records.
+    log = re.sub(rb"^(MID4X10-early-window-end)(?=\[ *\d+\.\d{6}\] read descriptors\r?$)",
+                 rb"\1\n", log, flags=re.M)
     dumps = list(re.finditer(rb"^MID4X10-early-window-start\r*\n(.*?)^MID4X10-early-window-end\r*$",
                              log, re.M | re.S))
     require(len(dumps) == 1, "expected one early window observation")
