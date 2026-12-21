@@ -1,4 +1,4 @@
-"""Replay stock eMMC fallback and normal boot arguments without loading a partition."""
+"""Replay stock eMMC fallback and normal boot arguments without executing a partition."""
 from io import BytesIO
 import os
 from pathlib import Path
@@ -55,6 +55,29 @@ class EmmcTest(unittest.TestCase):
         # storage, firmware reads or execution of the selected update path.
         result = exercise(code, windows[64], disk=BytesIO(), expected=())
         self.assertEqual(result, ("SD", ["SD"], [("SD", 64, 4)], 2, [b"SDCard Update."]))
+
+    @unittest.skipUnless(all(os.getenv(k) for k in ("SD_SELECTOR", "EMMC_BACKUP", "LOADER_SAMPLES",
+                                                    "STOCK_DTB", "STOCK_BOOT", "STOCK_RECOVERY")),
+                         "requires private partition captures, image references, U-Boot and Unicorn")
+    def test_fallback_image_readback(self):
+        code = load(Path(os.environ["SD_SELECTOR"]))
+        captures = Path(os.environ["EMMC_BACKUP"]), Path(os.environ["LOADER_SAMPLES"])
+        tree = read_local(Path(os.environ["STOCK_DTB"]), BOOT)
+        images = {}
+        for name, limit in ((b"boot", BOOT), (b"recovery", RECOVERY)):
+            image = read_local(Path(os.environ["STOCK_" + name.decode().upper()]), limit)
+            inspect(image, limit, tree)
+            images[name] = image
+        for transferred, mode in ((None, 0), (1, 2), (4, 1)):
+            with self.subTest(transferred=transferred):
+                _, state = selection(code, None, emmc=captures, failed_sectors=transferred,
+                                     emmc_images=images)
+                self.assertEqual(state, (0x00020002, mode))
+        for name, image in images.items():
+            altered = dict(images)
+            altered[name] = image[:-1] + bytes([image[-1] ^ 1])
+            with self.subTest(slot=name), self.assertRaisesRegex(ValueError, "eMMC image mismatch"):
+                selection(code, None, emmc=captures, emmc_images=altered)
 
     @unittest.skipUnless(all(os.getenv(k) for k in ("SD_SELECTOR", "EMMC_BACKUP", "LOADER_SAMPLES",
                                                     "STOCK_DTB", "STOCK_BOOT", "STOCK_RECOVERY")),

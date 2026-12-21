@@ -882,9 +882,18 @@ With the card absent, ARM selected device 2 and parsed the original
 parameters. The harness called StorageReadLba with each partition lookup.
 Both 4096-byte headers at physical sectors 90112 and 114688 matched
 independent RockUSB samples at logical sectors 81920 and 106496.
-Changing either expected sample failed the comparison. The check stops
-before image loading. It cannot verify partition contents beyond the
-headers or guarantee a physical return to Android after SD removal.
+Changing either expected sample failed the comparison.
+
+Export STOCK_BOOT, STOCK_RECOVERY and STOCK_DTB alongside those captures
+to run test_emmc_parm.EmmcTest.test_fallback_image_readback. With no SD
+card and with an SD error after one or four sectors, the harness requested
+the complete Android images through the selected eMMC driver in that
+same ARM instance. StorageReadLba returned 9,322,496 boot bytes and
+10,764,288 recovery bytes from local partition captures into non-executable
+RAM. Both matched the separate image files. Flipping only the last byte
+of either reference failed comparison. Only the headers have independent
+RockUSB samples. The test excludes partition padding, physical media
+reliability, execution of the images and actual return to Android.
 
 Set `EARLY_QEMU_BUILD` to the directory containing the SD test DTB and
 export it before running the same command to include the fallback test.

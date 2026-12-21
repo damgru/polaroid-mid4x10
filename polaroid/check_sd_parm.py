@@ -41,7 +41,7 @@ def probe(payload, sectors, *, stock=True, emmc=None):
 
 
 def selection(payload, sectors, *, stock=True, emmc=None, failed_sectors=None, gpt_window=None,
-              relocated_vm=None, sd_disk=None, fifo=("reset", "reset")):
+              relocated_vm=None, sd_disk=None, fifo=("reset", "reset"), emmc_images=None):
     """Return parsed CMDLINE and the actual driver word and SD mode for bootrk replay."""
     from unicorn import Uc, UC_ARCH_ARM, UC_MODE_ARM, UC_HOOK_BLOCK, UC_PROT_READ, UC_PROT_WRITE, UC_PROT_EXEC
     from unicorn.arm_const import (UC_ARM_REG_R0, UC_ARM_REG_R1, UC_ARM_REG_R2, UC_ARM_REG_R3,
@@ -50,6 +50,9 @@ def selection(payload, sectors, *, stock=True, emmc=None, failed_sectors=None, g
     require(hashlib.sha256(payload).hexdigest() == BUILD, "unsupported loader")
     boot_sd = sectors is not None
     require(emmc is None or (not boot_sd and stock), "eMMC control needs absent SD and stock PARM")
+    if emmc_images is not None:
+        require(emmc is not None and set(emmc_images) == {b"boot", b"recovery"},
+                "eMMC fallback needs both image references")
     failed = failed_sectors is not None
     require(not failed or (emmc is not None and type(failed_sectors) is int and 0 <= failed_sectors <= 4),
             "failed SD control requires eMMC and 0 to 4 sectors")
@@ -195,6 +198,9 @@ def selection(payload, sectors, *, stock=True, emmc=None, failed_sectors=None, g
     line = bytes(vm.mem_read(code + BOOT_INFO + 0x30, 1024)).split(b"\0")[0]
     require(line == expected, "unexpected parsed CMDLINE")
     require(word(BOOT_INFO + 0x10070) == len(NAMES), "partition count")
+    if emmc_images is not None:
+        scratch = BASE + 0x200000
+        vm.mem_map(scratch, 32 << 20, rw)
     for idx, name in enumerate(NAMES):
         key = buf + 0x80000 - 128
         vm.mem_write(key, name + b"\0")
@@ -209,8 +215,24 @@ def selection(payload, sectors, *, stock=True, emmc=None, failed_sectors=None, g
             request = (start, BASE + 0xb0000, 4096 // BLOCK)
             require(call(0x1077c, *request) == 0, "eMMC header read failed")
             require(bytes(vm.mem_read(request[1], 4096)) == references[name], "RockUSB header mismatch")
+            if emmc_images is not None:
+                image = emmc_images[name]
+                require(4096 < len(image) <= min(size * BLOCK, 32 << 20) and
+                        len(image) % BLOCK == 0 and image.startswith(references[name]),
+                        "invalid eMMC image reference")
+                raw = read_local(emmc[0] / f"mmcblk0p{idx + 1}.raw", size * BLOCK)
+                require(len(raw) == size * BLOCK, "short eMMC capture")
+                windows[STARTS[idx]] = raw[:len(image)]
+                request = (start, scratch, len(image) // BLOCK)
+                require(call(0x1077c, *request) == 0, "eMMC image read failed")
+                require(vm.mem_read(scratch, len(image)) == image, "eMMC image mismatch")
     if emmc is not None:
-        require(reads[len(prefix) + 2:] == [(2, 90112, 8), (2, 114688, 8)], "wrong eMMC header reads")
+        expected_reads = []
+        for name, sector in ((b"boot", 90112), (b"recovery", 114688)):
+            expected_reads.append((2, sector, 8))
+            if emmc_images is not None:
+                expected_reads.append((2, sector, len(emmc_images[name]) // BLOCK))
+        require(reads[len(prefix) + 2:] == expected_reads, "wrong eMMC reads")
         status = "failed SD:" if failed else "absent SD:"
         print("GPT data SD:" if data_card else status,
               "simulated eMMC PARM parsed, boot and recovery headers matched RockUSB samples.")
