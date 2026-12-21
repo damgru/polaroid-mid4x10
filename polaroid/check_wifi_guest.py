@@ -305,6 +305,20 @@ def assess(console, log, folder, *, reconfirm=False, echo=False):
     return checks
 
 
+def no_iwifi_branch(console, log):
+    """Require AOSP's explicit STA path for devices without the vendor IWifi HAL."""
+    servers = re.findall(STAMP + rb"(?:root|0) +\d+ +\d+ I Zygote +: System server process "
+                         rb"([1-9]\d*) has been created\b", log, re.M)
+    if len(servers) != 1:
+        return False
+    prefix = STAMP + rb"1000 +" + servers[0] + rb" +\d+ I WifiNative *: "
+    events = re.findall(prefix + rb"Vendor Hal not supported, ignoring (start|createStaIface)\.\r?$",
+                        log, re.M)
+    positive = re.compile(rb"servicemanager: Caller\([^\r\n]*\) Found "
+                          rb"android\.hardware\.wifi\.IWifi/default in (?:device|framework) VINTF manifest\.")
+    return events == [b"start", b"createStaIface"] and not positive.search(console + b"\n" + log)
+
+
 if __name__ == "__main__":
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("console", type=Path)
@@ -322,6 +336,8 @@ if __name__ == "__main__":
                         help="Also require a ping and verified HTTP response from a second ARM guest")
     parser.add_argument("--link-window", action="store_true",
                         help="Require five minutes of completed station polls after --http-peer")
+    parser.add_argument("--no-iwifi", action="store_true",
+                        help="Also require WifiNative's explicit STA fallback when vendor IWifi is unsupported")
     args = parser.parse_args()
     if args.link_window and not args.http_peer:
         parser.error("--link-window requires --http-peer")
@@ -337,6 +353,8 @@ if __name__ == "__main__":
             checks["after_boot"] = after_boot(console, log, args.after_boot)
         if args.http_peer:
             checks["peer_http"] = http_peer(log, args.join_dir, args.http_peer)
+        if args.no_iwifi:
+            checks["no_iwifi_branch"] = no_iwifi_branch(console, log)
     except (ValueError, OSError):
         parser.error("Cannot read private input")
     if args.ipclient:

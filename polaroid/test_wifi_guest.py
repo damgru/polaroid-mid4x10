@@ -6,7 +6,7 @@ import sys
 import tempfile
 import unittest
 
-from check_wifi_guest import after_boot, assess, ipclient_status, link_window
+from check_wifi_guest import after_boot, assess, ipclient_status, link_window, no_iwifi_branch
 from test_wifi import CONSOLE, LOG, STAMP
 
 
@@ -304,3 +304,32 @@ class GuestTests(unittest.TestCase):
                                     capture_output=True)
             self.assertEqual(result.returncode, code)
             self.assertNotIn(b"W0123456789abcdef", result.stdout + result.stderr)
+
+    def test_optional_no_iwifi_branch(self):
+        branch = b"WifiNative: Vendor Hal not supported, ignoring createStaIface."
+        found = (b"servicemanager: Caller(pid=680,uid=1000,sid=u:r:system_server:s0) Found "
+                 b"android.hardware.wifi.IWifi/default in device VINTF manifest.")
+        row = STAMP + b"1000 680 721 I " + branch + b"\n"
+        start = row.replace(b"createStaIface", b"start")
+        valid = GOOD.replace(row, start + row)
+        self.assertTrue(no_iwifi_branch(b"", valid))
+        for bad in (GOOD, valid.replace(row, b""), valid + found, valid + row, valid + start,
+                    valid.replace(start + row, row + start), valid.replace(start, start.replace(b"680", b"681"))):
+            self.assertFalse(no_iwifi_branch(b"", bad))
+        self.assertFalse(no_iwifi_branch(found, valid))
+        self.assertTrue(all(assess(BOOT, GOOD + found, self.root).values()))
+        console, rotated, latest = [self.root / n for n in ("no-iwifi-console", "no-iwifi-old", "no-iwifi-latest")]
+        console.write_bytes(BOOT)
+        rotated.write_bytes(LOG.replace(row, start + row) + START + BOUND + BSS + LINK)
+        latest.write_bytes(RESULT + found)
+        script = Path(__file__).with_name("check_wifi_guest.py")
+        normal = subprocess.run([sys.executable, "-B", script, console, self.root, rotated, latest],
+                                capture_output=True)
+        strict = subprocess.run([sys.executable, "-B", script, "--no-iwifi", console, self.root, rotated, latest],
+                                capture_output=True)
+        self.assertEqual(normal.returncode, 0)
+        self.assertEqual(strict.returncode, 2)
+        self.assertIn(b"no_iwifi_branch", strict.stdout)
+        latest.write_bytes(RESULT)
+        success = subprocess.run(strict.args, capture_output=True)
+        self.assertEqual(success.returncode, 0)

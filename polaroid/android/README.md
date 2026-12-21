@@ -2771,6 +2771,14 @@ Do not publish the logs or copy this setup to the tablet.
 python3 -B polaroid/check_wifi_guest.py "$CONSOLE" "$JOIN" "$OLDER_LOGCAT" "$LATEST_LOGCAT"
 ```
 
+Add `--no-iwifi` for the station fallback check. The same system_server
+must report skipping vendor HAL start and createStaIface in order,
+once each. A positive service manager VINTF lookup for IWifi/default
+in either stream fails this check. AIDL supplicant is still required.
+One archived hwsim log contained both fallback messages and the DHCP
+exchange. Its matching console was unavailable, so only the log condition
+was replayed on that guest. Synthetic CLI tests cover both streams.
+
 The check requires service lifetimes, BSS discovery and a current
 association, a DHCP exchange on one NetworkStack thread, IpClient
 address assignment and WifiClientModeImpl connection state. The guest

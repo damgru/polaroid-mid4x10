@@ -10,5 +10,8 @@
   "started": "2026-12-19",
   "assignees": [
     "agent:codex"
+  ],
+  "notes": [
+    "Optional no-iwifi gate matches both fallback messages from one system_server and rejects positive VINTF lookups. Archived hwsim log passed the log-only check, no same-guest console found. 21 tests including synthetic CLI pass. Physical STA remains unverified."
   ]
 }
