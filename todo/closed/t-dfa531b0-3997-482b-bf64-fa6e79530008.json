@@ -1,0 +1,19 @@
+{
+  "tadu": 2,
+  "id": "t-dfa531b0-3997-482b-bf64-fa6e79530008",
+  "title": "Model executable stock DDR SRAM on the diskless board",
+  "state": "done",
+  "category": "general",
+  "type": "task",
+  "priority": "high",
+  "created": "2026-12-21",
+  "started": "2026-12-21",
+  "assignees": [
+    "agent:codex"
+  ],
+  "closed": "2026-12-21",
+  "result": "Model executable stock DDR SRAM on the diskless board",
+  "evidence": [
+    "In diskless QEMU 10.2.1 the original 3.10 kernel reached /init with a page-aligned SRAM bank. Observed the diagnostic PID 1 issuing read-only proc mount, writes of version and MemTotal, then sys_pause. 404 tests passed. Physical restore remains unverified."
+  ]
+}

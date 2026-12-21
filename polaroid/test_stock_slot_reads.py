@@ -282,9 +282,9 @@ class SlotReadTest(unittest.TestCase):
         self.assertEqual(request(sock, f"z1,{IMAGE:x},4"), b"OK")
         phys_offset = IMAGE - symbols[b"stext"]
 
-        def stop(pc):
+        def stop(pc, timeout=5):
             self.assertEqual(request(sock, f"Z1,{pc:x},4"), b"OK")
-            self.assertTrue(request(sock, "c", interrupt_after=5).startswith((b"T05", b"S05")))
+            self.assertTrue(request(sock, "c", interrupt_after=timeout).startswith((b"T05", b"S05")))
             registers = bytes.fromhex(request(sock, "g").decode())
             self.assertEqual(struct.unpack_from("<I", registers, 15 * 4)[0], pc)
             self.assertEqual(request(sock, f"z1,{pc:x},4"), b"OK")
@@ -379,6 +379,36 @@ class SlotReadTest(unittest.TestCase):
         lr = struct.unpack_from("<15I", bytes.fromhex(request(sock, "g").decode()))[14]
         self.assertEqual(lr, symbols[b"do_one_initcall"] + 0x34)
         self.assertEqual(stop(lr), 0)
+
+        # The kernel copies DDR routines to the DT's executable SRAM.
+        # Without backing for that bank, ddrfreq_init faults before exec.
+        stop(symbols[b"ddrfreq_init"], timeout=20)
+        compare(sock, stop(symbols[b"run_init_process"], timeout=20), b"/init\0")
+
+        def arguments():
+            return struct.unpack_from("<4I", bytes.fromhex(request(sock, "g").decode()))
+
+        def stdout():
+            self.assertEqual(stop(symbols[b"sys_write"]), 1)
+            _, buf, size, _ = arguments()
+            self.assertTrue(0 < size < 128)
+            line = bytes.fromhex(request(sock, f"m{buf:x},{size:x}").decode())
+            self.assertEqual(request(sock, "s")[:3], b"T05")
+            return line
+
+        self.assertEqual(stdout(), b"MID4X10: recovery diagnostic entered\n")
+        stop(symbols[b"sys_mount"])
+        source, target, kind, flags = arguments()
+        compare(sock, source, b"proc\0")
+        compare(sock, target, b"/proc\0")
+        compare(sock, kind, b"proc\0")
+        self.assertEqual(flags, 15)  # read-only, nosuid, nodev, noexec
+        self.assertEqual(stdout(), b"3.10.0")
+        self.assertEqual(stdout(), b"\n")
+        self.assertRegex(stdout(), rb"^MemTotal: +[1-9][0-9]* kB$")
+        self.assertEqual(stdout(), b"\n")
+        self.assertEqual(stdout(), b"MID4X10: recovery diagnostic waiting\n")
+        stop(symbols[b"sys_pause"])
 
     def check_memblock(self, sock, symbols, phys_offset, dtb, tree_size, base, size):
         from qemu_handoff import compare

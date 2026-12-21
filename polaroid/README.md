@@ -2698,8 +2698,7 @@ interface initialization routines run and handle_arch_irq points to
 gic_handle_irq at time_init. This does not verify interrupt delivery.
 The guest warns about the missing boot CPU MPIDR in the DT and uses its
 fallback map. Continuing separately into clock registration exposed a
-NULL pointer during __clk_init. The diagnostic has not reached PID 1
-with this stock kernel.
+NULL pointer during __clk_init. This profile alone cannot reach PID 1.
 
 Run `test_recovery_clock_registration` with the same environment to
 compare two diskless board profiles. With GIC aliases alone the ARM
@@ -2728,7 +2727,21 @@ model of line zero, not arbitrary line interrupts. Only the diagnostic
 test requests this profile. Ordinary Android guests ignore any inherited
 MID4X10_STOCK_TIMING environment variable.
 The stock kernel entered populate_rootfs and returned zero to
-do_one_initcall. This is not a userspace or physical panel test.
+do_one_initcall. Without OS SRAM the next fault was in the DDR
+frequency initialization path, executing 0xffffffff at 0xe0914e34.
+The timing profile now also backs the aligned 8 KiB SRAM bank at
+0x10080000. The stock DT assigns the last 0x1c00 bytes to Linux for
+executable SRAM. The separate MiniLoader vectors profile stays off.
+
+The same test follows run_init_process("/init") into the diagnostic.
+It checks syscall arguments using QEMU's private GDB socket. The
+program checks its own PID before the first write. It mounted proc
+with flags 15 (read-only, nosuid, nodev, noexec), reported 3.10.0 and
+a positive MemTotal, emitted the waiting marker and entered sys_pause.
+The checks observe buffers on entry to sys_write. They do not prove
+that a physical console received output. No storage was attached to
+Linux. The original factory recovery application never ran. This does
+not establish a hardware rollback path or a boot of Android 17.
 
 The test stubs fastboot setup, delays, logging and display/power checks.
 After preboot returns, the stored-record test calls the relocated

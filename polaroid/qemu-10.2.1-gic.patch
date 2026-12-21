@@ -513,7 +513,7 @@
 +
  static void create_gic(VirtMachineState *vms, MemoryRegion *mem)
  {
-@@ -892,4 +1395,91 @@
+@@ -892,4 +1395,97 @@
      } else {
          sysbus_mmio_map(gicbusdev, 1, vms->memmap[VIRT_GIC_CPU].base);
 +        if (g_getenv("MID4X10_GIC_ALIAS")) {
@@ -545,6 +545,12 @@
 +                /* Model inherited panel timing only in the recovery VM. */
 +                vop->stock_timing = g_getenv("MID4X10_STOCK_TIMING") != NULL;
 +                if (vop->stock_timing) {
++                    MemoryRegion *sram = g_new0(MemoryRegion, 1);
++
++                    /* Page-aligned bank. DT assigns +0x400..+0x1fff to Linux. */
++                    memory_region_init_ram(sram, NULL, "mid4x10-os-sram",
++                                           0x2000, &error_fatal);
++                    memory_region_add_subregion_overlap(mem, 0x10080000, sram, 1);
 +                    vop->reg[0x6c / 4] = (1152 << 16) | 10;
 +                    vop->reg[0x70 / 4] = (110 << 16) | 1134;
 +                    vop->reg[0x74 / 4] = (616 << 16) | 2;
@@ -605,7 +611,7 @@
 +        }
          if (vms->virt) {
              sysbus_mmio_map(gicbusdev, 2, vms->memmap[VIRT_GIC_HYP].base);
-@@ -2456,4 +3046,20 @@
+@@ -2456,4 +3052,20 @@
 
      create_gic(vms, sysmem);
 +    if (g_getenv("MID4X10_MINI_SRAM")) {
