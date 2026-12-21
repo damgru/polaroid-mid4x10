@@ -957,7 +957,13 @@ normal console, find the PID from boot_progress_ams_ready and match
 nativeDestroy and subsequent calls lasting at least 250000 microseconds.
 The first call can occur before log collection. The probe brackets
 DeleteGuardedApkAssets with CLOCK_MONOTONIC and CLOCK_THREAD_CPUTIME_ID.
-The difference includes scheduling delays and blocking. It cannot
+The difference includes scheduling delays and blocking. The expanded
+probe divides wall time into three intervals. `enter_us` ends at entry
+to the callback under the mutex, including any lock acquisition delay.
+`callback_us` covers the callback body. `release_us` covers the tail,
+including guarded reset, unlocking and wrapper deletion. Scheduling can
+interrupt any phase. The probe records only timestamps inside the lock
+and emits the log after destruction. It cannot
 identify a lock owner or measure a call that never returned. Small
 rounding differences are possible. An absent report proves nothing
 about an interrupted finalizer. No package paths or contents are logged.

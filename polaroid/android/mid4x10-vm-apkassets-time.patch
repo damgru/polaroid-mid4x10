@@ -1,6 +1,7 @@
 --- a/core/jni/android_content_res_ApkAssets.cpp
 +++ b/core/jni/android_content_res_ApkAssets.cpp
-@@ -20,3 +20,7 @@
+@@ -19,5 +19,9 @@
+ #include "android_content_res_ApkAssets.h"
 
 +#include <atomic>
 +#include <log/log.h>
@@ -8,8 +9,33 @@
 +#include <time.h>
 +#include <unistd.h>
 
-@@ -481,3 +485,22 @@
+ #include "android-base/logging.h"
+@@ -91,6 +95,13 @@
+ }
+
+-static void DeleteGuardedApkAssets(Guarded<AssetManager2::ApkAssetsPtr>& apk_assets) {
+-  apk_assets.safeDelete([&apk_assets](AssetManager2::ApkAssetsPtr* assets) {
++struct CleanupSample {
++  timespec entered{}, leaving{};
++  bool valid = false;
++};
++
++static void DeleteGuardedApkAssets(Guarded<AssetManager2::ApkAssetsPtr>& apk_assets,
++                                   CleanupSample& sample) {
++  apk_assets.safeDelete([&apk_assets, &sample](AssetManager2::ApkAssetsPtr* assets) {
++    sample.valid = clock_gettime(CLOCK_MONOTONIC, &sample.entered) == 0;
+     if (!assets) {
+       ALOGW("ApkAssets: Double delete of native assets object %p, ignored", &apk_assets);
+@@ -111,4 +122,5 @@
+       }
+     }
++    sample.valid = sample.valid && clock_gettime(CLOCK_MONOTONIC, &sample.leaving) == 0;
+   });
+   delete &apk_assets;
+@@ -480,4 +492,26 @@
+
  static void NativeDestroy(JNIEnv* /*env*/, jclass /*clazz*/, jlong ptr) {
+-  DeleteGuardedApkAssets(ApkAssetsFromLong(ptr));
 +  // Disposable ARM guest only. Do not log paths, object addresses or contents.
 +  static std::atomic<pid_t> lastPid{0};
 +  const pid_t pid = getpid();
@@ -17,8 +43,9 @@
 +  timespec start{}, cpu{}, finish{}, used{};
 +  const bool sampled = clock_gettime(CLOCK_MONOTONIC, &start) == 0 &&
 +                       clock_gettime(CLOCK_THREAD_CPUTIME_ID, &cpu) == 0;
-   DeleteGuardedApkAssets(ApkAssetsFromLong(ptr));
-+  if (sampled && clock_gettime(CLOCK_THREAD_CPUTIME_ID, &used) == 0 &&
++  CleanupSample sample;
++  DeleteGuardedApkAssets(ApkAssetsFromLong(ptr), sample);
++  if (sampled && sample.valid && clock_gettime(CLOCK_THREAD_CPUTIME_ID, &used) == 0 &&
 +      clock_gettime(CLOCK_MONOTONIC, &finish) == 0) {
 +    const auto micros = [](const timespec& end, const timespec& begin) {
 +      return (static_cast<long long>(end.tv_sec) - begin.tv_sec) * 1000000LL +
@@ -26,8 +53,10 @@
 +    };
 +    const auto elapsed = micros(finish, start);
 +    if (first || elapsed >= 250000) {
-+      ALOG(LOG_WARN, "ApkAssetsTime", "first=%d wall_us=%lld cpu_us=%lld",
-+           first, elapsed, micros(used, cpu));
++      ALOG(LOG_WARN, "ApkAssetsTime", "first=%d wall_us=%lld cpu_us=%lld "
++           "enter_us=%lld callback_us=%lld release_us=%lld",
++           first, elapsed, micros(used, cpu), micros(sample.entered, start),
++           micros(sample.leaving, sample.entered), micros(finish, sample.leaving));
 +    }
 +  }
  }

@@ -2218,7 +2218,15 @@ sweep and early window check. Android reported the original Launcher3
 process on top with a focused, drawn window and a visible status bar.
 There was no reliable first-frame time. Through that sample the trace
 contained 20 failed presents and 20 unpresented validations. The user
-boot callback was still outstanding. To replay this negative desktop
+boot callback was still outstanding at the first sample. It subsequently
+finished and the second sample also passed the Launcher3 and status bar
+checks without restarting either process. The full log contained 38
+failed presents and 38 unpresented validations. The stricter desktop
+check rejects this run. Set `LVDS_FOCUS_CONTROL` to the directory with
+the complete guest.log and tee.log and run
+`PYTHONPATH=polaroid python3 -B -m unittest test_monitor_slot.SlotTest.test_focused_desktop_still_rejects_bad_presents`.
+
+To replay this negative desktop
 control, set `LVDS_EARLY_LOG` to the private console ending immediately
 after the standalone `MID4X10-early-window-end` line and run
 `PYTHONPATH=polaroid python3 -B -m unittest test_monitor_slot.SlotTest.test_lvds_early_focus_with_present_errors`
