@@ -50,6 +50,14 @@ class MiniStorage(unittest.TestCase):
                     data = self.replay(record, tail=tail, card=disk, overlay=partition, failed=failed)
                     self.assertTrue(data == (payload if failed < 4 else None))
 
+    def test_transfer_requires_verified_storage(self):
+        from io import BytesIO
+        for stored, failed in ((False, 0), (True, 4)):
+            with self.assertRaisesRegex(ValueError, "readable stored copy"):
+                self.replay(headers()[2], card=BytesIO(), stored=stored, failed=failed, transfer=True)
+        with self.assertRaisesRegex(ValueError, "complete U-Boot partition"):
+            self.replay(headers()[2], card=BytesIO(), stored=True, transfer=True)
+
     def test_selection(self):
         blank, update, boot = headers()
         invalid = bytearray(boot)

@@ -36,7 +36,7 @@ def startup(inputs):
 
 
 def replay(inputs, record, *, emmc=True, sd_error=None, emmc_error=False, tail=bytes(8192),
-           card=None, overlay=None, failed=0, stored=False):
+           card=None, overlay=None, failed=0, stored=False, transfer=False):
     from unicorn import UC_HOOK_CODE
     from unicorn.arm_const import (UC_ARM_REG_R0 as R0, UC_ARM_REG_R1 as R1,
                                    UC_ARM_REG_R2 as R2, UC_ARM_REG_R3 as R3,
@@ -47,7 +47,18 @@ def replay(inputs, record, *, emmc=True, sd_error=None, emmc_error=False, tail=b
     scan = stored or overlay is not None
     require(not scan or card is not None, "missing card for MiniLoader scan")
     require(0 <= failed <= 4, "invalid copy failure count")
+    if transfer:
+        require(stored and failed < 4, "transfer needs a readable stored copy")
+        card.seek(STARTS[0] * 512)
+        partition = card.read(4 * SLOT)
+        expected_code = checked_loader(partition)
     cpu = startup(inputs)
+    if transfer:
+        # Unprovisioned virtual efuse controller and a 24 MHz downcounter.
+        # No physical fuse values or live peripherals are used.
+        cpu.mem_map(0x20090000, 4096)
+        cpu.mem_map(0x20044000, 4096)
+        saved = cpu.mem_read(0x60000010, 504)
     # The U-Boot destination still contains the original MiniLoader on failure.
     before = cpu.mem_read(0x60000000, 328604) if scan else None
     stop = 0x632ff000
@@ -63,6 +74,10 @@ def replay(inputs, record, *, emmc=True, sd_error=None, emmc_error=False, tail=b
         offset = address - BASE
         port = vm.reg_read(R0)
         result = 0
+        if transfer and offset == 0xc4a:
+            ticks = (word(0x20044008) - 24) & 0xffffffff
+            vm.mem_write(0x20044008, ticks.to_bytes(4, "little"))
+            return
         if offset == 0x9838:  # no NAND on this board
             probes.append("nand")
             result = 1
@@ -89,6 +104,8 @@ def replay(inputs, record, *, emmc=True, sd_error=None, emmc_error=False, tail=b
                     card.seek(sector * 512)
                     data = card.read(count * 512)
                 require(len(data) == count * 512, "short MiniLoader read")
+                if transfer:
+                    require(data == partition[start:start + len(data)], "changed SD transfer input")
                 vm.mem_write(buf, data)
                 vm.reg_write(R0, 0)
                 vm.reg_write(PC, vm.reg_read(LR))
@@ -104,7 +121,7 @@ def replay(inputs, record, *, emmc=True, sd_error=None, emmc_error=False, tail=b
                     data = tail
                 require(len(data) == count * 512, "short MiniLoader read")
                 vm.mem_write(buf, data)
-        elif offset == 0x46bc:  # simulate return to caller without booting
+        elif offset == 0x46bc and not transfer:  # simulate return to caller without booting
             attempts.append(word(0x63010028))
             result = 0xffffffff
         elif offset == 0x4720 and not scan:
@@ -116,7 +133,7 @@ def replay(inputs, record, *, emmc=True, sd_error=None, emmc_error=False, tail=b
         vm.reg_write(R0, result)
         vm.reg_write(PC, vm.reg_read(LR))
 
-    cpu.hook_add(UC_HOOK_CODE, hook)
+    trace = cpu.hook_add(UC_HOOK_CODE, hook)
     # Resume in the storage routine, omitting platform setup after Thumb entry.
     for offset in (0xc370, 0xc310):
         cpu.reg_write(LR, stop | 1)
@@ -133,7 +150,9 @@ def replay(inputs, record, *, emmc=True, sd_error=None, emmc_error=False, tail=b
         # Stop before payload validation or execution. Retry failed sector reads.
         end = BASE + (0x474e if scan and failed < 4 else 0x4716)
         cpu.reg_write(SP, stop - 8192)
-        cpu.emu_start(BASE + 0x46e3, end, count=10000)
+        # For the transfer test include the vendor prologue that saves
+        # the 504-byte parameter area before overwriting the old code.
+        cpu.emu_start(BASE + (0x46bd if transfer else 0x46e3), end, count=200000)
         require(cpu.reg_read(PC) == end, "wrong scan exit")
         if scan:
             expected = []
@@ -149,12 +168,50 @@ def replay(inputs, record, *, emmc=True, sd_error=None, emmc_error=False, tail=b
             if failed == 4:
                 require(after == before, "failed reads changed U-Boot destination")
                 return None
+            if transfer:
+                require(after == expected_code, "unexpected U-Boot before transfer")
+                cpu.hook_del(trace)
+                transfer_to_reset(cpu, end, hook, after, saved)
             return bytes(after)
         require(slots == list(range(16384, 24576, 1024)), "incomplete empty scan")
     cpu.emu_start(BASE + 0xc445, BASE + 0xc462, count=100)
     require(cpu.reg_read(PC) == BASE + 0xc462, "unexpected retry exit")
     require(attempts == ([SD, EMMC] if chosen == SD else [chosen]), "wrong fallback")
     return (chosen, kind, word(EMMC + 4), word(SD + 4), reads)
+
+
+def transfer_to_reset(cpu, end, hook, payload, saved):
+    """Continue the vendor image check and stop before board initialization."""
+    from unicorn import UC_HOOK_CODE
+    from unicorn.arm_const import (UC_ARM_REG_R0, UC_ARM_REG_R1, UC_ARM_REG_R8,
+                                   UC_ARM_REG_PC, UC_ARM_REG_LR, UC_ARM_REG_SP, UC_ARM_REG_CPSR)
+    from qemu_stock_reset import RESET_PATH
+
+    entry = 0x60000000
+    # MiniLoader originally ran at this address. Evict its translations.
+    cpu.ctl_remove_cache(entry, entry + SLOT)
+    for offset in (0xc4a, 0xcac):  # timer read and console only
+        cpu.hook_add(UC_HOOK_CODE, hook, begin=BASE + offset, end=BASE + offset)
+    cpu.emu_start(end | 1, entry, count=10000000)
+    reg = cpu.reg_read
+    require(reg(UC_ARM_REG_PC) == entry and reg(UC_ARM_REG_LR) == BASE + 0x47a7
+            and reg(UC_ARM_REG_R0) == 0 and reg(UC_ARM_REG_R1) == entry
+            and reg(UC_ARM_REG_CPSR) & 0xff == 0xd3, "wrong MiniLoader ARM transfer")
+    actual = cpu.mem_read(entry, len(payload))
+    require(actual == payload[:16] + saved + payload[520:], "wrong U-Boot parameters")
+
+    # Drop the translated stop at entry before starting the reset vector.
+    cpu.ctl_remove_cache(entry, entry + SLOT)
+    cpu.mem_map(0x67fff000, 4096)
+    steps = []
+    cpu.hook_add(UC_HOOK_CODE, lambda vm, pc, size, ctx: steps.append(pc - entry))
+    cpu.emu_start(entry, entry + 0xf08, count=100)
+    require(tuple(steps) == RESET_PATH and reg(UC_ARM_REG_PC) == entry + 0xf08,
+            "unexpected U-Boot reset path")
+    require(reg(UC_ARM_REG_R8) == 0x67ffff28 and reg(UC_ARM_REG_SP) == 0x67ffff20
+            and reg(UC_ARM_REG_LR) == entry + 0x77c
+            and int.from_bytes(cpu.mem_read(0x67ffff24, 4), "little") == entry + 0x534,
+            "wrong U-Boot board setup stack")
 
 
 def store_uboot(disk, selector, inputs, *, idblock=None):
@@ -190,9 +247,10 @@ def store_uboot(disk, selector, inputs, *, idblock=None):
     disk.seek(start)
     require(disk.read(len(partition)) == partition, "U-Boot readback failed")
     for failed in range(5):
-        payload = replay(inputs, record, tail=tail, card=disk, stored=True, failed=failed)
+        payload = replay(inputs, record, tail=tail, card=disk, stored=True, failed=failed,
+                         transfer=failed < 4)
         require(payload == (expected if failed < 4 else None), "wrong SD payload")
         if failed == 0:
             first = payload
-    print("PASS MiniLoader SD reads of four U-Boot copies and exhausted retry path")
+    print("PASS MiniLoader SD reads, ARM transfer and reset from four U-Boot copies and exhausted retry path")
     return first

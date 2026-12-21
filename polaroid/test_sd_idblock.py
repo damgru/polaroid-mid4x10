@@ -54,7 +54,7 @@ class BlockTest(unittest.TestCase):
             self.assertTrue(disk.read((STARTS[1] - STARTS[0]) * BLOCK) == selector.read_bytes())
             for emmc in (False, True):
                 with self.subTest(emmc=emmc):
-                    data = replay(inputs, prefix[:2048], emmc=emmc, card=disk, stored=True,
+                    data = replay(inputs, prefix[:2048], emmc=emmc, card=disk, stored=True, transfer=True,
                                   tail=prefix[(8064-64)*BLOCK:(8080-64)*BLOCK])
                     self.assertTrue(data == load(selector))
 

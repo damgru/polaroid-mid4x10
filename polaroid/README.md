@@ -1415,8 +1415,21 @@ at 0x60000000. Each injected payload failure resulted in three attempts
 before moving on. With the first three copies unreadable the fourth
 still matched. With all four unreadable the scan exhausted all eight
 positions and the destination retained the original MiniLoader bytes.
-The reader returns no U-Boot payload in this case. The simulation stops
+The reader returns no U-Boot payload in this case. The overlay test stops
 before payload validation or execution. Neither input file is modified.
+
+For a populated private card, the separate transfer test checks the four
+matching slots and pinned U-Boot build before running the MiniLoader
+scan prologue. The model uses an unprovisioned virtual eFuse controller
+and a downcounter that advances 24 ticks per read. The vendor code checks
+the loaded image, restores the 504-byte parameter area from the original
+MiniLoader mapping and branches to 0x60000000 in ARM SVC mode with IRQ
+and FIQ masked. The emulator observes R0 = 0 and R1 = 0x60000000. All
+four copies followed the same 47 instruction addresses as the separate
+QEMU test, ending at 0x60000f08 with SP = 0x67ffff20. The interrupt masks
+differ from the QEMU OP-TEE return. SVC does not identify the security
+world. This test neither reads the tablet's fuses nor establishes which
+images the physical device will accept.
 
 This model starts after ROM and DDR setup and does not prove cold boot,
 media acceptance or recovery independent of eMMC. Keep the diagnostic
@@ -1607,8 +1620,8 @@ On this file the simulated MiniLoader reader recovered each U-Boot
 copy in turn and exhausted its scan with four unreadable copies.
 The first normal read supplied the bytes for a separate virtual OP-TEE
 reset after an exact match against the pinned factory payload. These
-are separate CPU runs. They do not exercise MiniLoader authentication
-or its handoff. Relocated bootrk fetched 17146 kernel sectors, 3104
+are separate CPU runs. Only the Unicorn run continues directly from
+MiniLoader into U-Boot. QEMU starts a fresh virtual monitor. Relocated bootrk fetched 17146 kernel sectors, 3104
 ramdisk sectors and a 29681-byte board DTB from this same file. The
 kernel reached the pre-IRQ checkpoint with the board tree. This run
 stopped before Android init. Do not write the file to physical media.
