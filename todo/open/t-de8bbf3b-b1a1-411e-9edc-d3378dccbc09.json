@@ -13,6 +13,7 @@
   ],
   "notes": [
     "Added ApplicationStartInfo sampling and matching first-frame checks. Single-queue guest showed WARM HOME after a service launch, a keyguard sleep token and reportedDrawn=false, then startupState=1 without key 4. Top-resumed alone cannot establish latency. Still need a successful measured transition. 168 tests passed, one H5 replay skipped.",
-    "Both DW LVDS guests resumed QuickstepLauncher and reached LOCKSCREEN while still processing background broadcasts. Measure a first focused window after user unlock in a fresh credential-free VM and retain the independent post-broadcast window requirement."
+    "Both DW LVDS guests resumed QuickstepLauncher and reached LOCKSCREEN while still processing background broadcasts. Measure a first focused window after user unlock in a fresh credential-free VM and retain the independent post-broadcast window requirement.",
+    "Early DW guest finished the lockscreen transition but recorded a warm HOME error, null window focus, and a 10 s dump timeout before a later top-resume. Allow 16 focus polls only for early sampling and 90 s for DW dumps. Test late focus, credential refusal and timeout rejection. 353 tests passed."
   ]
 }

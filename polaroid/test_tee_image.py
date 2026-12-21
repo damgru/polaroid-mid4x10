@@ -197,7 +197,7 @@ class ProductTest(unittest.TestCase):
             verify_client(secure, log)
 
     def test_wake_waits_for_screen_and_refuses_credentials(self):
-        from ram.secure_guest import WAKE
+        from ram.secure_guest import EARLY_WAKE, WAKE
 
         mock = b"""
 getprop() { echo 1; }
@@ -222,6 +222,13 @@ cmd() { test "$*" = "window dismiss-keyguard" && echo request; }
                 run = subprocess.run(["sh"], input=mock + WAKE, env={**env, **change}, capture_output=True)
                 self.assertEqual(run.returncode == 0, not change, run.stderr)
                 self.assertEqual(run.stdout.splitlines().count(b"request"), int(not change or "FOCUS" in change))
+
+        # A late focus change must not require a second dismissal.
+        delayed = mock.replace(b'echo "  mCurrentFocus=', b'[ "$i" = 12 ] && echo "  mCurrentFocus=')
+        for command, expected in ((WAKE, False), (EARLY_WAKE, True)):
+            run = subprocess.run(["sh"], input=delayed + command, env=env, capture_output=True)
+            self.assertEqual(run.returncode == 0, expected, run.stderr)
+            self.assertEqual(run.stdout.splitlines().count(b"request"), 1)
 
     def test_desktop_requires_original_processes_and_focused_drawn_windows(self):
         from test_launch import WINDOWS
@@ -257,7 +264,8 @@ cmd() { test "$*" = "window dismiss-keyguard" && echo request; }
         self.assertEqual(verify_desktop(first + callback + dump), 1305)
         with self.assertRaises(ValueError):
             verify_desktop(first + callback)
-        for bad in (callback + first, first + first, first.replace(b"[  500.", b"echo [  500."),
+        for bad in (first.replace(b"MID4X10-early-window-end", b"DUMP TIMEOUT\nMID4X10-early-window-end"),
+                    callback + first, first + first, first.replace(b"[  500.", b"echo [  500."),
                     first.replace(b"  680", b"  681", 1),
                     first.replace(b"USER_UNLOCKED", b"USER_STARTED"), first.replace(b"=LOCKSCREEN", b"=OFF"),
                     first.replace(b"wake-result=0", b"wake-result=1"), first.replace(b"HAS_DRAWN", b"DRAW_PENDING"),

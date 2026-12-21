@@ -56,12 +56,13 @@ LVDS_DESKTOP_LOG = BRIGHTNESS_LOG.replace(
     b"ActivityManager:W", b"ActivityManager:I LockSettingsService:I uc_send_user_broadcast:I HWUI:W libEGL:W "
     b"minigbm:I gralloc4:W WebViewZygoteInit:I WebViewZygote:W ZygoteProcess:I "
     b"am_proc_start:I am_proc_bound:I am_proc_died:I wm_restart_activity:I "
-    b"wm_on_top_resumed_gained_called:I wm_activity_launch_time:I KeyguardTransitionRepository:I"
+    b"wm_resume_activity:I wm_set_resumed_activity:I wm_on_top_resumed_gained_called:I "
+    b"wm_activity_launch_time:I KeyguardTransitionRepository:I"
 )
 
 # Serial shell in a fresh QEMU snapshot only. The keyguard's own display
 # timeout can expire before SystemUI finishes its first transition.
-WAKE = (
+WAKE_REQUEST = (
     b'[ "$(getprop sys.boot_completed)" = 1 ] && '
     b'settings put global stay_on_while_plugged_in 7 && '
     b'input keyevent WAKEUP && '
@@ -75,10 +76,21 @@ WAKE = (
     b'kind=$(dumpsys -t 30 lock_settings | grep -E "^  User [0-9]+$|^    CredentialType: |DUMP TIMEOUT|Permission Denial|Permission denied") && '
     b'[ "$kind" = "$(printf "  User 0\\n    CredentialType: NONE")" ] && '
     b'cmd window dismiss-keyguard && echo MID4X10-requested && '
-    b'(for i in 1 2 3 4 5 6 7 8; do sleep 15; '
-    b'dumpsys -t 35 window displays | grep -F "  mCurrentFocus=Window{" | '
-    b'grep -qF " u0 com.android.launcher3/" && exit 0; done; exit 1)'
 )
+
+
+def focus_probe(attempts):
+    return (
+        b'(for i in ' + b' '.join(str(i).encode() for i in range(1, attempts + 1)) + b'; do sleep 15; '
+        b'dumpsys -t 35 window displays | grep -F "  mCurrentFocus=Window{" | '
+        b'grep -qF " u0 com.android.launcher3/" && exit 0; done; exit 1)'
+    )
+
+
+WAKE = WAKE_REQUEST + focus_probe(8)
+# The first DW dismissal took ~267 guest seconds to reach GONE.
+# Keep one dismissal, then allow the original home activity to resume.
+EARLY_WAKE = WAKE_REQUEST + focus_probe(16)
 WINDOWS = (
     b"dumpsys window -a | grep -E '^(WINDOW MANAGER |  Display: |  mSleeping=|"
     b"  mFocusedApp=|  mCurrentFocus=|    mAwake=|  Window #|    mDisplayId=|"
@@ -89,8 +101,12 @@ START_INFO = (b"echo MID4X10-start-info; dumpsys -t 45 activity start-info com.a
               b"&& echo MID4X10-end-info; ")
 WINDOW_SAMPLE = (b"echo MID4X10-window-start; " + WINDOWS
                  + b"&& echo MID4X10-window-end || echo MID4X10-window-error\n")
-DESKTOP = (WAKE + b"; ready=$?; echo MID4X10-wake-result=$ready; " + START_INFO + WINDOW_SAMPLE)
-EARLY_HOME = DESKTOP.replace(b"MID4X10-window-", b"MID4X10-early-window-")
+WAKE_REPORT = b"; ready=$?; echo MID4X10-wake-result=$ready; " + START_INFO
+DESKTOP = WAKE + WAKE_REPORT + WINDOW_SAMPLE
+# A full window dump exceeded dumpsys' default ten seconds on one vCPU.
+DW_WINDOW_SAMPLE = WINDOW_SAMPLE.replace(b"dumpsys window -a", b"dumpsys -t 90 window -a")
+DW_DESKTOP = WAKE + WAKE_REPORT + DW_WINDOW_SAMPLE
+EARLY_HOME = EARLY_WAKE + WAKE_REPORT + DW_WINDOW_SAMPLE.replace(b"MID4X10-window-", b"MID4X10-early-window-")
 
 
 def early_home_server(log):
@@ -361,7 +377,9 @@ def boot(tmp, bios, kernel, ram, bootargs, *, card=None, timeout=45, rng=False, 
                     if early_home:
                         if not sampled_early:
                             raise ValueError("boot finished before early home observation")
-                        vm.stdin.write(WINDOW_SAMPLE)
+                        vm.stdin.write(DW_WINDOW_SAMPLE)
+                    elif lvds_home:
+                        vm.stdin.write(DW_DESKTOP)
                     else:
                         vm.stdin.write((b"sleep 100 && " if audio_wake else b"") + DESKTOP)
                     vm.stdin.flush()

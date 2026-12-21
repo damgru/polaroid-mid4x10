@@ -1,0 +1,14 @@
+{
+  "tadu": 2,
+  "id": "t-e1e635a8-8ac7-4d38-b3a2-ff8ba4bf61e6",
+  "title": "Measure ApkAssets native destruction time and distinguish CPU use from waiting on the ARMv7 guest",
+  "state": "in_progress",
+  "category": "general",
+  "type": "task",
+  "priority": "high",
+  "created": "2026-12-21",
+  "started": "2026-12-21",
+  "assignees": [
+    "agent:codex"
+  ]
+}

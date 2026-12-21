@@ -519,16 +519,17 @@ cmd() { echo "$i $*"; }
                     self.assertLess(sent[3].index(preload), sent[3].index(b"dumpsys -t 45 battery"))
                 self.assertNotIn(b"set-brightness", sent[2])
                 self.assertLess(sent[3].index(b"dumpsys -t 45 battery"), sent[3].index(b"set-brightness"))
-                self.assertNotIn(secure_guest.DESKTOP, sent[4])
+                self.assertNotIn(secure_guest.DW_DESKTOP, sent[4])
+                self.assertEqual(sent[5].count(b"dumpsys -t 90 window -a"), 2 if sample else 1)
                 if sample:
                     self.assertNotIn(b"dumpsys -t 45 usb", sent[3])
                     self.assertEqual(sent[4].count(b"dumpsys -t 45 usb"), 1)
                     self.assertLess(sent[4].index(b"dumpsys -t 45 usb"), sent[4].index(secure_guest.EARLY_HOME))
                     self.assertEqual(sent[4].count(secure_guest.EARLY_HOME), 1)
-                    self.assertEqual(sent[5], sent[4] + secure_guest.WINDOW_SAMPLE)
+                    self.assertEqual(sent[5], sent[4] + secure_guest.DW_WINDOW_SAMPLE)
                     self.assertEqual(sent[5].count(b"cmd window dismiss-keyguard"), 1)
                 else:
-                    self.assertEqual(sent[5].count(secure_guest.DESKTOP), 1)
+                    self.assertEqual(sent[5].count(secure_guest.DW_DESKTOP), 1)
                 self.assertEqual(stream.getvalue(), sent[5])
                 self.assertNotIn(b"bluetooth_manager", sent[5])
 

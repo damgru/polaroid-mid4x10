@@ -2100,7 +2100,22 @@ with no credential before requesting a single dismissal. The first
 window dump must end before the user boot callback. The second runs
 after the callback without another dismissal. Both samples require a
 focused, drawn Launcher3 window and a visible status bar. A first sample
-alone cannot pass the full test. To inspect just the early sample from
+alone cannot pass the full test.
+
+In the first early trial, SystemUI completed LOCKSCREEN to GONE about
+267 guest seconds after the dismissal request. The display was fully
+awake and the focused app was QuickstepLauncher, but mCurrentFocus was
+null. The ten-second window dump timed out and a second top-resume event
+arrived after the sample. ApplicationStartInfo recorded a warm HOME
+launch with startupState=1 (error), so no first-frame time can be inferred.
+After BOOT_COMPLETED dispatch system_server died in FinalizerWatchdogDaemon.
+The ten-second ApkAssets.finalize timeout sampled nativeDestroy.
+This stack does not distinguish CPU time from waiting.
+
+The early probe now allows 16 focus polls after the same single dismissal.
+The DW desktop window dumps use a 90-second deadline. A timeout still
+fails either sample. Other desktop profiles keep the old bounds.
+To inspect just the early sample from
 a private log, run this from polaroid with the guest dependencies.
 
 ```sh
