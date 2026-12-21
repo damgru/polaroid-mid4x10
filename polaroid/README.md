@@ -2597,6 +2597,16 @@ Before executing that C function, the kernel globals contained machine
 ID 3066, DTB pointer 0x65600000 and the Cortex-A7 processor ID. No
 drivers or recovery userspace have been exercised by this check.
 
+Run `test_recovery_machine_selection` to continue into setup_arch. The
+stock kernel called setup_machine_fdt with 0x65600000, scanned chosen
+and memory, and selected `__mach_desc_RK3126_DT`. At arm_memblock_init
+the DTB mapped at 0xc5600000 matched the complete relocated tree. All
+557 bytes of boot arguments and the terminating NUL matched, as did
+the physical initrd bounds. The kernel split the single 1 GiB DT bank
+into 512 MiB of low memory starting at 0x60000000 and 512 MiB of high
+memory starting at 0x80000000. These are Linux 3.10 mappings before
+reservations. They do not measure free memory or physical DRAM health.
+
 The test stubs fastboot setup, delays, logging and display/power checks.
 After preboot returns, the stored-record test calls the relocated
 `bootrk` handler with the compiled default command as its only argument.

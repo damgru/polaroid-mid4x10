@@ -1,0 +1,19 @@
+{
+  "tadu": 2,
+  "id": "t-b7a5e048-5c00-439e-b79f-a76da93a0052",
+  "title": "Trace recovery kernel through flattened device tree matching on Cortex-A7",
+  "state": "done",
+  "category": "general",
+  "type": "task",
+  "priority": "high",
+  "created": "2026-12-21",
+  "started": "2026-12-21",
+  "assignees": [
+    "agent:codex"
+  ],
+  "closed": "2026-12-21",
+  "result": "Trace recovery kernel through flattened device tree matching on Cortex-A7",
+  "evidence": [
+    "Pinned 3.10 guest reached arm_memblock_init. Selected __mach_desc_RK3126_DT, matched full mapped DTB, physical ramdisk, 557 argument bytes and NUL, and two 512 MiB regions. No peripheral access."
+  ]
+}

@@ -209,42 +209,74 @@ class SlotReadTest(unittest.TestCase):
     def test_recovery_start_kernel(self):
         self.decompress_recovery(enter_linux=True)
 
-    def decompress_recovery(self, *, enter_linux=False):
+    @unittest.skipUnless(os.getenv("STOCK_RECOVERY") and os.getenv("STOCK_DTB"),
+                         "needs private recovery and matching board tree")
+    def test_recovery_machine_selection(self):
+        self.decompress_recovery(scan_tree=True)
+
+    def decompress_recovery(self, *, enter_linux=False, scan_tree=False):
         import hashlib
         from qemu_handoff import run as decompress_arm
         from stock_kernel import decompress
 
-        regs, kernel, tree, base, initrd = self.recovery_handoff()
+        regs, kernel, tree, base, initrd, args = self.recovery_handoff()
         # Pin the executable wrapper as well as the embedded LZO stream.
         self.assertEqual(hashlib.sha256(kernel).hexdigest(),
                          "af01b047ac031c9144e2ec23b6f03ac6e8a6735eb007e3616dc6dbb17bacd283")
         raw = decompress(kernel)
         observe = None
-        if enter_linux:
+        if enter_linux or scan_tree:
             from functools import partial
             from stock_kernel import kernel_symbols
-            observe = partial(self.observe_recovery_entry, symbols=dict(kernel_symbols(raw)), regs=regs)
+            layout = (tree, base, len(initrd), args) if scan_tree else None
+            observe = partial(self.observe_recovery_entry, symbols=dict(kernel_symbols(raw)), regs=regs,
+                              layout=layout)
         decompress_arm(regs[4], kernel, regs[2], raw, tree, after_image=observe,
                        loader_regs=regs, external_ramdisk=(base, initrd))
 
-    def observe_recovery_entry(self, sock, *, symbols, regs):
+    def observe_recovery_entry(self, sock, *, symbols, regs, layout):
         from qemu_handoff import IMAGE, compare, request
 
         # The first stop is physical. The next two require working page tables.
         self.assertEqual(request(sock, f"z1,{IMAGE:x},4"), b"OK")
         phys_offset = IMAGE - symbols[b"stext"]
-        for pc in (symbols[b"__turn_mmu_on"] + phys_offset,
-                   symbols[b"__mmap_switched"], symbols[b"start_kernel"]):
+
+        def stop(pc):
             self.assertEqual(request(sock, f"Z1,{pc:x},4"), b"OK")
             self.assertTrue(request(sock, "c", interrupt_after=5).startswith((b"T05", b"S05")))
             registers = bytes.fromhex(request(sock, "g").decode())
             self.assertEqual(struct.unpack_from("<I", registers, 15 * 4)[0], pc)
             self.assertEqual(request(sock, f"z1,{pc:x},4"), b"OK")
+            return struct.unpack_from("<I", registers)[0]
+
+        stop(symbols[b"__turn_mmu_on"] + phys_offset)
+        stop(symbols[b"__mmap_switched"])
+        stop(symbols[b"start_kernel"])
         compare(sock, symbols[b"__machine_arch_type"], struct.pack("<I", regs[1]))
         compare(sock, symbols[b"__atags_pointer"], struct.pack("<I", regs[2]))
         midr = bytes.fromhex(request(sock, f"m{symbols[b'processor_id']:x},4").decode())
         # ARM implementer and Cortex-A7 part, independent of revision.
         self.assertEqual(struct.unpack("<I", midr)[0] & 0xff00fff0, 0x4100c070)
+
+        if layout is None:
+            return
+        tree, base, size, args = layout
+        stop(symbols[b"setup_arch"])
+        stop(symbols[b"setup_processor"])
+        self.assertEqual(stop(symbols[b"setup_machine_fdt"]), regs[2])
+        stop(symbols[b"early_init_dt_scan_chosen"])
+        stop(symbols[b"early_init_dt_scan_memory"])
+        self.assertEqual(stop(symbols[b"arm_memblock_init"]), symbols[b"meminfo"])
+        tree_va = regs[2] - phys_offset
+        for key, value in ((b"machine_desc", symbols[b"__mach_desc_RK3126_DT"]),
+                           (b"initial_boot_params", tree_va), (b"phys_initrd_start", base),
+                           (b"phys_initrd_size", size), (b"__pv_phys_offset", 0x60000000)):
+            compare(sock, symbols[key], struct.pack("<I", value))
+        compare(sock, tree_va, tree)
+        compare(sock, symbols[b"boot_command_line"], args + b"\0")
+        # ARM 3.10 meminfo: count, then (physical base, size, highmem) per bank.
+        compare(sock, symbols[b"meminfo"], struct.pack("<7I", 2, 0x60000000, 512 << 20, 0,
+                                                       0x80000000, 512 << 20, 1))
 
     def recovery_handoff(self):
         import subprocess
@@ -282,12 +314,13 @@ class SlotReadTest(unittest.TestCase):
             self.assertEqual(cells(path, "/memory", "reg"), (0x60000000, 1 << 30))
             self.assertEqual(cells(path, "/chosen", "linux,initrd-start"), (ramdisk,))
             self.assertEqual(cells(path, "/chosen", "linux,initrd-end"), (ramdisk + size,))
-            args = subprocess.check_output(["fdtget", "-ts", path, "/chosen", "bootargs"]).split()
+            line = subprocess.check_output(["fdtget", "-ts", path, "/chosen", "bootargs"]).rstrip(b"\n")
+            args = line.split()
             self.assertEqual([x for x in args if x.startswith(b"storagemedia=")], [b"storagemedia=sd"])
             self.assertFalse(any(x.startswith(b"initrd=") for x in args))
             self.assertEqual([x for x in args if x.startswith(b"mtdparts=")],
                              [self.line.split()[-1].replace(b":", b":0x00002000@0x00000000(parameter),", 1)])
-            return entries[0], kernel, result, ramdisk, initrd
+            return entries[0], kernel, result, ramdisk, initrd, line
 
     def test_recovery_needs_stored_selector_and_single_bank(self):
         from check_fdt_relocation import relocate
