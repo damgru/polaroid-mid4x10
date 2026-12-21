@@ -134,6 +134,22 @@ class BoardSdTest(unittest.TestCase):
                 with self.assertRaisesRegex(ValueError, "power and health lookups"):
                     qemu_early.check_vm_system_server(log, size)
 
+    @unittest.skipUnless(os.getenv("DW_VM_SERVER"), "requires private PIO low-rate samples")
+    def test_system_server_power_and_health(self):
+        from check_vm_keystore import check_vm_snapshots
+        log = Path(os.environ["DW_VM_SERVER"]).read_bytes()
+        size = 128 << 10
+        self.assertGreaterEqual(len(log), 111 * (size + 1))
+        check_vm_snapshots(log, size)
+        qemu_early.check_dw_seeder(log, jitter=True)
+        qemu_early.check_graphics_services(log, animation=True)
+        qemu_early.check_vm_system_server(log, size)
+        self.assertTrue(b"uid=1000,sid=u:r:system_server:s0) Found android.hardware.sensors.ISensors/default"
+                        in log)
+        with self.assertRaisesRegex(ValueError, "power and health lookups"):
+            qemu_early.check_vm_system_server(log[:109 * (size + 1)], size)
+        qemu_early.check_vm_system_server(log[:110 * (size + 1)], size)
+
     def test_system_server_needs_animation(self):
         with self.assertRaisesRegex(ValueError, "VM system server needs"):
             board_sd.assemble(Namespace(store_uboot=None, dw_vm_system_server=True), None)

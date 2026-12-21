@@ -2,6 +2,7 @@
 """Make a private, unshared ext4 working copy of a trusted Android VM image."""
 import argparse
 import os
+import re
 from pathlib import Path
 import subprocess
 import tempfile
@@ -21,14 +22,43 @@ def shared(image):
 EGL = "/system/vendor/lib/egl/libEGL_mid4x10.so"
 
 
-def replace_vm_egl(work, tmp, package):
-    """Change EGL only on a disposable software HAL guest."""
+def software_guest(work):
     from audit_image import Ext4
-    from ram.mesa_files import dependencies
 
     fs = Ext4(work)
     for apex in ("gatekeeper.nonsecure", "keymint.rust_nonsecure"):
         fs.regular("/system/vendor/apex/com.android.hardware." + apex + ".apex")
+    return fs
+
+
+def add_indicator(work, tmp):
+    from check_audio_boot import low_rate_clip
+
+    fs = software_guest(work)
+    directory = "/system/media"
+    path = directory + "/bootanimation.zip"
+    require(not fs.read("stat", directory), "existing media directory")
+    clip = low_rate_clip()
+    (tmp / "clip.zip").write_bytes(clip)
+    label = "u:object_r:system_file:s0"
+    commands = (f"mkdir {directory}\nsif {directory} mode 040755\n"
+                f"ea_set {directory} security.selinux {label}\n"
+                f"write clip.zip {path}\nsif {path} mode 0100644\n"
+                f"ea_set {path} security.selinux {label}\n")
+    result = subprocess.run(["debugfs", "-w", "-f", "-", work.resolve()], cwd=tmp,
+                            input=commands, capture_output=True, text=True, check=True)
+    require(not result.stderr.splitlines()[1:], "debugfs failed to add VM animation")
+    for item, mode in ((directory, rb"directory\s+Mode:\s+0755\b"), (path, rb"regular\s+Mode:\s+0644\b")):
+        require(re.search(mode, fs.read("stat", item)) and fs.label(item) == label.encode(),
+                "unexpected VM animation metadata")
+    require(fs.contents(path) == clip, "VM animation readback failed")
+
+
+def replace_vm_egl(work, tmp, package):
+    """Change EGL only on a disposable software HAL guest."""
+    from ram.mesa_files import dependencies
+
+    fs = software_guest(work)
     old = fs.contents(EGL, limit=8 << 20)
     require(b"vkms" in old and b"rockchip" not in old, "expected VM VKMS EGL")
     label = fs.label(EGL)
@@ -50,7 +80,7 @@ def replace_vm_egl(work, tmp, package):
             "VM EGL readback failed")
 
 
-def prepare(source, output, *, lvds_egl=None):
+def prepare(source, output, *, lvds_egl=None, low_rate=False):
     parent = output.parent.resolve(strict=True)
     require(not parent.is_relative_to(Path(__file__).resolve().parents[1]),
             "choose a private output outside this checkout")
@@ -69,6 +99,8 @@ def prepare(source, output, *, lvds_egl=None):
         require(work.stat().st_size == raw.stat().st_size, "unexpected size change")
         if lvds_egl is not None:
             replace_vm_egl(work, tmp, lvds_egl)
+        if low_rate:
+            add_indicator(work, tmp)
         subprocess.run(["e2fsck", "-fn", work], check=True, capture_output=True)
         # Same filesystem, atomic publication. Never overwrite another writer.
         os.link(work, output)
@@ -80,6 +112,8 @@ if __name__ == "__main__":
     parser.add_argument("output", type=Path)
     parser.add_argument("--lvds-egl", type=Path, metavar="MESA_PACKAGE",
                         help="replace only VKMS EGL in a private nonsecure VM with Rockchip EGL")
+    parser.add_argument("--low-rate", action="store_true",
+                        help="add the silent 192x32 boot indicator to a software HAL VM without /system/media")
     args = parser.parse_args()
-    prepare(args.source, args.output, lvds_egl=args.lvds_egl)
+    prepare(args.source, args.output, lvds_egl=args.lvds_egl, low_rate=args.low_rate)
     print("Private ext4 VM copy ready. Verify file contents again after edits.")

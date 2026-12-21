@@ -1,0 +1,19 @@
+{
+  "tadu": 2,
+  "id": "t-931701fb-17ac-4742-ba25-eb288c2c524c",
+  "title": "Prepare a repeatable low-rate boot animation for the private software KeyMint guest",
+  "state": "done",
+  "category": "general",
+  "type": "task",
+  "priority": "high",
+  "created": "2026-12-21",
+  "started": "2026-12-21",
+  "assignees": [
+    "agent:codex"
+  ],
+  "closed": "2026-12-21",
+  "result": "Prepare a repeatable low-rate boot animation for the private software KeyMint guest",
+  "evidence": [
+    "Eight prepare_vm_copy tests passed. Combined low-rate and LVDS EGL CLI produced a checked 2 GiB image. Existing media and missing software HALs rejected."
+  ]
+}

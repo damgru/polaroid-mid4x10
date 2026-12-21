@@ -2631,6 +2631,15 @@ respective captures (each record is a zero byte then 128 KiB from the
 kernel ring). These single-core runs used the LVDS software renderer,
 disabled shader cache priming and VM-only software key services.
 
+A repeat PL330 run with the initial 165-sample budget passed both
+lookups and verified all 4 GiB unchanged after the snapshot. In a PIO
+run with a low-rate boot indicator, system_server first found IPower
+in sample 86, IHealth in 110 and ISensors in 111. Set DW_VM_SERVER
+to that private trace to replay the paired check before and after the
+first health lookup. Timing varies across runs, so these sample numbers
+are specific to the regression fixture. The production checker does
+not require particular sample numbers.
+
 To isolate EGL, the next control kept the old Gallium, mapper and gralloc
 libraries byte-identical and replaced only libEGL_mid4x10.so. The 105
 samples passed the bootanim replay. After journal recovery on a copy
@@ -2643,6 +2652,13 @@ The input must contain both nonsecure APEX packages. The helper checks
 the ARM32 library, preserves the EGL SELinux label, checks the bytes
 and runs e2fsck before publishing the private output. The general
 copy command without the option does not change EGL.
+
+For an existing LVDS software HAL guest without /system/media, use
+`python3 -B polaroid/prepare_vm_copy.py "$LVDS_RAW" "$lab/low.raw" --low-rate`.
+This optional edit creates a silent 192×32 three-frame pulse with a
+29-frame pause at 10 fps. It verifies both SELinux labels, modes and
+archive contents. Existing media directories are rejected. The option
+also works alongside --lvds-egl on the VKMS input.
 
 ```sh
 python3 -B polaroid/prepare_vm_copy.py "$VKMS_RAW" "$lab/lvds.raw" \

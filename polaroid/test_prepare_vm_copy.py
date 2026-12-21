@@ -54,6 +54,26 @@ class PrivateCopyTest(unittest.TestCase):
             prepare(self.source, self.output, lvds_egl=self.source.parent)
         self.assertFalse(self.output.exists())
 
+    def test_indicator_needs_software_guest(self):
+        with self.assertRaisesRegex(ValueError, "gatekeeper.nonsecure"):
+            prepare(self.source, self.output, low_rate=True)
+        self.assertFalse(self.output.exists())
+
+    @unittest.skipUnless(os.getenv("DW_VKMS_SOURCE"), "needs a private software VM")
+    def test_low_rate_copy(self):
+        from audit_image import Ext4
+        from check_audio_boot import low_rate_clip
+        source = Path(os.environ["DW_VKMS_SOURCE"])
+        prepare(source, self.output, low_rate=True)
+        old, new = Ext4(source), Ext4(self.output)
+        self.assertFalse(old.read("stat", "/system/media"))
+        self.assertTrue(new.contents("/system/media/bootanimation.zip") == low_rate_clip())
+        self.assertTrue(old.contents(EGL) == new.contents(EGL))
+        other = self.output.with_name("duplicate.raw")
+        with self.assertRaisesRegex(ValueError, "existing media directory"):
+            prepare(self.output, other, low_rate=True)
+        self.assertFalse(other.exists())
+
     @unittest.skipUnless(os.getenv("DW_VKMS_SOURCE") and os.getenv("DW_LVDS_MESA"),
                          "needs a private software VM and Rockchip Mesa")
     def test_egl_only(self):
