@@ -48,3 +48,47 @@ class Video:
         require(len(desktop) == 1 and replay == desktop, "different video boot callback")
         require(not re.search(rb"^MID4X10-video-error\r*$", tail, re.M) and video_passed(tail),
                 "missing or failed post-desktop WebView VP9 sequence")
+
+
+def replay(log, secure):
+    """Check a saved DW guest through the muted video and LVDS presentation."""
+    from check_pwm import check_handoff, check_sweep
+    from check_sd_health import verify_sd_health
+    from monitor_slot import (check_animation, check_lvds_present, check_lvds_renderer,
+                              check_preload_setting, verify_slot_boot)
+    from sd_panel import check_android_panel
+    from tee_image import verify_boot_completed, verify_desktop, verify_early_home
+
+    ends = list(END.finditer(log))
+    require(len(ends) == 1, "expected one final window boundary")
+    verify_slot_boot(log, secure, dw_card=True)
+    check_preload_setting(log, stock=True)
+    check_animation(log)
+    verify_sd_health(log)
+    check_android_panel(log, backlight=True)
+    check_handoff(log)
+    check_sweep(log, require_boot=True)
+    check_lvds_renderer(log)
+    verify_boot_completed(log, secure)
+    verify_early_home(log)
+    verify_desktop(log)
+    video = Video()
+    video.offset = ends[0].end()
+    video.verify(log)
+    check_lvds_present(log)
+
+
+if __name__ == "__main__":
+    import argparse
+    from pathlib import Path
+    from check_stock import read_local
+
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("guest", type=Path)
+    parser.add_argument("secure", type=Path)
+    args = parser.parse_args()
+    guest = read_local(args.guest, 16 << 20)
+    replay(guest, read_local(args.secure, 8 << 20))
+    if re.search(rb"^MID4X10-control-ms=", guest, re.M):
+        print("Diagnostic VM with a finalizer timeout override")
+    print("PASS DW guest desktop, local muted VP9 Canvas and no rejected LVDS present observed")

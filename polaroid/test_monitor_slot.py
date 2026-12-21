@@ -688,6 +688,22 @@ cmd() { echo "$i $*"; }
             pos = log.index(event, pos) + len(event)
         with self.assertRaisesRegex(ValueError, "rejected LVDS present"):
             check_lvds_present(log)
+        from tee_webvideo import replay
+        with self.assertRaisesRegex(ValueError, "rejected LVDS present"):
+            replay(log, (folder / "tee.log").read_bytes())
+
+    @unittest.skipUnless(os.getenv("DW_VIDEO_CONTROL_LOGS"), "needs the longer finalizer control")
+    def test_video_control(self):
+        from tee_webvideo import replay
+        folder = Path(os.environ["DW_VIDEO_CONTROL_LOGS"])
+        log = (folder / "guest.log").read_bytes()
+        secure = (folder / "tee.log").read_bytes()
+        self.assertIn(b"\nMID4X10-control-ms=60000\r\n", log)
+        replay(log, secure)
+        for bad in (log + b"\nMID4X10-window-end\n", log.replace(b"FRAME_LAST", b"SKIPPED"),
+                    log + b"\npresent failed for display 0: BAD_DISPLAY (2)\n"):
+            with self.assertRaises(ValueError):
+                replay(bad, secure)
 
     def test_dw_video_controller(self):
         from io import BytesIO

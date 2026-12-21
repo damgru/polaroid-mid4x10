@@ -2442,6 +2442,23 @@ From polaroid, replay with DW_VIDEO_BUSY_LOGS pointing to the private
 guest.log and tee.log directory and run
 `python3 -B -m unittest test_monitor_slot.SlotTest.test_video_canvas_despite_busy_display`.
 
+For saved DW runs with stock preload settings, check both private logs
+from the same guest. This includes the SD boot, screen, brightness,
+user 0, early and final desktop, WebView sequence and display errors.
+
+```sh
+python3 -B polaroid/tee_webvideo.py "$run/guest.log" "$run/tee.log"
+```
+
+A second single-core guest with a diagnostic 60-second finalizer timeout
+passed the combined replay with no observed rejection. The live checker
+had failed on a USB message adjacent to a window marker. The corrected
+reader accepted the same saved bytes. The START to PASS log interval was
+389 seconds in guest time, including WebView initialization. The final
+Canvas events were logged together. They cannot measure playback speed
+or frame timing. The experimental finalizer limit is absent from the
+tablet product. A normal-timeout repeat remains necessary.
+
 In the two-core USB control, Android completed the user 0 broadcast,
 but NotificationShade retained window focus in both samples despite
 QuickstepLauncher being the focused activity. The console reported

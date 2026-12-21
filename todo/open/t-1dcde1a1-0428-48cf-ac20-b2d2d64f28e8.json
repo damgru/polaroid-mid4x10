@@ -13,6 +13,7 @@
   ],
   "notes": [
     "Added opt-in desktop controller with buffered user callback, matching server, explicit action, shell marker and full uid/threadtime VP9 evidence. Mock and JS tests passed. Live trial in progress. Earlier private runner did not capture all required activity metadata.",
-    "Real ARM WebView passed VP9_WEBM_CANVAS after the desktop. Overall display check now rejects BAD_DISPLAY despite successful playback. Require a clean repeat."
+    "Real ARM WebView passed VP9_WEBM_CANVAS after the desktop. Overall display check now rejects BAD_DISPLAY despite successful playback. Require a clean repeat.",
+    "A 60s finalizer control passed the corrected full two-log replay. The live reader had rejected the complete early marker adjacent to the kernel USB line. Added a reusable DW replay CLI and tests. No error-free normal-timeout repeat yet."
   ]
 }
