@@ -28,6 +28,48 @@ reboot: Restarting system
 
 
 class MonitorTest(unittest.TestCase):
+    @patch("ram.rockchip_boot.subprocess.check_output")
+    def test_gic_alias_only_for_dw_guest(self, nm):
+        nm.return_value = "68400000 00000008 T boot_primary_init_intc\n"
+        from ram.rockchip_boot import SOURCE, check_virtual_gic
+        with tempfile.TemporaryDirectory() as tmp:
+            work = Path(tmp)
+            plat = work / "src/core/arch/arm/plat-mid4x10"
+            plat.mkdir(parents=True)
+            header = plat / "platform_config.h"
+            header.write_bytes((SOURCE / "virt.h").read_bytes())
+            check_virtual_gic(work)
+            check_virtual_gic(work, dw_alias=True)
+            header.write_bytes((SOURCE / "platform_config.h").read_bytes())
+            (work / "out/core").mkdir(parents=True)
+            config = work / "out/conf.mk"
+            settings = ("PLATFORM=mid4x10\nPLATFORM_FLAVOR=virtrkgic\nCFG_PL011=y\n"
+                        "CFG_TEE_CORE_NB_CORE=1\nCFG_TZDRAM_START=0x68400000\n")
+            config.write_text(settings)
+            pager = work / "out/core/tee-pager_v2.bin"
+            words = bytes.fromhex("00901310 00a01310")
+            pager.write_bytes(words)
+            check_virtual_gic(work, dw_alias=True)
+            with self.assertRaisesRegex(ValueError, "virtual GIC"):
+                check_virtual_gic(work)
+            for before, after in (("virtrkgic", "offline"), ("PL011=y", "PL011=n"),
+                                  ("0x68400000", "0xb0000000"), ("CORE=1", "CORE=2")):
+                config.write_text(settings.replace(before, after))
+                with self.assertRaisesRegex(ValueError, "alias build"):
+                    check_virtual_gic(work, dw_alias=True)
+            config.write_text(settings)
+            good = nm.return_value
+            for bad in ("", nm.return_value * 2, nm.return_value.replace("68400000", "683ffffc"),
+                        nm.return_value.replace("00000008", "00000010")):
+                nm.return_value = bad
+                with self.assertRaises(ValueError):
+                    check_virtual_gic(work, dw_alias=True)
+            nm.return_value = good
+            for partial in (words[:4] * 2 + words, words[4:] * 2 + words):
+                pager.write_bytes(partial)
+                with self.assertRaisesRegex(ValueError, "linked RK GIC"):
+                    check_virtual_gic(work, dw_alias=True)
+
     def test_split_rejects_dual_cpu_before_launch(self):
         from ram.secure_guest import boot
         with self.assertRaisesRegex(ValueError, "single CPU"):

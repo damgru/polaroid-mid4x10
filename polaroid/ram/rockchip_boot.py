@@ -57,12 +57,36 @@ def verify_handoff(log, *, split, ram_base=0x40000000, logo=False, trust_nomap=F
     return pos
 
 
-def check_virtual_gic(work):
+def check_virtual_gic(work, *, dw_alias=False):
     header = work / "src/core/arch/arm/plat-mid4x10/platform_config.h"
     # Also accept the original contiguous virt build.
     defines = dict(re.findall(r"^#define (GIC\w+) (0x[0-9a-f]+)$", header.read_text(), re.M))
-    if defines.get("GICD_BASE") != "0x08000000" or defines.get("GICC_BASE") != "0x08010000":
+    if defines.get("GICD_BASE") == "0x08000000" and defines.get("GICC_BASE") == "0x08010000":
+        return
+    alias = {"GIC_BASE": "0x10139000", "GIC_SIZE": "0x2000",
+             "GICD_BASE": "0x10139000", "GICC_BASE": "0x1013a000"}
+    if not dw_alias or defines != alias:
         raise ValueError("requires a virtual GIC, never use a board ELF")
+    config = set((work / "out/conf.mk").read_text().splitlines())
+    if not {"PLATFORM=mid4x10", "PLATFORM_FLAVOR=virtrkgic", "CFG_PL011=y",
+            "CFG_TEE_CORE_NB_CORE=1", "CFG_TZDRAM_START=0x68400000"} <= config:
+        raise ValueError("expected single-core virtual RK GIC alias build")
+    # Match the literal pool inside the actual boot routine, not unrelated
+    # constants elsewhere in the image. GNU nm clears the Thumb entry bit.
+    core = work / "out/core"
+    prefix = os.environ.get("CROSS_COMPILE", "arm-linux-gnueabihf-")
+    symbols = subprocess.check_output([prefix + "nm", "-S", "--defined-only", core / "tee.elf"], text=True)
+    found = re.findall(r"^([0-9a-f]+) ([0-9a-f]+) T boot_primary_init_intc$", symbols, re.M)
+    if len(found) != 1:
+        raise ValueError("missing unique virtual monitor GIC initializer")
+    address, size = (int(field, 16) for field in found[0])
+    offset = address - 0x68400000
+    pager = (core / "tee-pager_v2.bin").read_bytes()
+    if not 0 <= offset < offset + size <= len(pager):
+        raise ValueError("virtual GIC initializer outside pager")
+    code = pager[offset:offset + size]
+    if not all(int(alias[name], 16).to_bytes(4, "little") in code for name in ("GICD_BASE", "GICC_BASE")):
+        raise ValueError("missing linked RK GIC addresses")
 
 
 def monitor_env(dw_qemu, *, crypto=False, lvds=False):
@@ -84,7 +108,7 @@ def command(work, tmp, kernel, ram, args, card=None, *, product_boot=False, touc
             dw_qemu=None, withhold_rng=False):
     if withhold_rng and (not dw_qemu or not stock_reset or trace_rng):
         raise ValueError("RNG control requires a DW shared monitor without tracing")
-    check_virtual_gic(work)
+    check_virtual_gic(work, dw_alias=bool(dw_qemu))
     ram_base, split, base, size, shm, console = layout(work)
     rkram = ram_base == 0x60000000
     if relocated_tree is not None and not (rkram and product_boot and card and not touch):

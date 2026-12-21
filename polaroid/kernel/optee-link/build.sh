@@ -4,13 +4,15 @@ set -euo pipefail
 umask 077
 target=tee.elf
 platform=mid4x10-offline
-if [[ ${1:-} == --virt-monitor || ${1:-} == --virt-split || ${1:-} == --virt-rkram || ${1:-} == --virt-rkram-dual || ${1:-} == --virt-rkram-quad ]]; then
+if [[ ${1:-} == --virt-rkgic || ${1:-} == --virt-monitor || ${1:-} == --virt-split || ${1:-} == --virt-rkram || ${1:-} == --virt-rkram-dual || ${1:-} == --virt-rkram-quad ]]; then
     if [[ $1 == --virt-split ]]; then
         platform=mid4x10-virtsplit
     elif [[ $1 == --virt-rkram-quad ]]; then
         platform=mid4x10-virtrkquad
     elif [[ $1 == --virt-rkram-dual || ${1:-} == --virt-rkram-quad ]]; then
         platform=mid4x10-virtrkdual
+    elif [[ $1 == --virt-rkgic ]]; then
+        platform=mid4x10-virtrkgic
     elif [[ $1 == --virt-rkram ]]; then
         platform=mid4x10-virtrkram
     fi
@@ -19,7 +21,7 @@ if [[ ${1:-} == --virt-monitor || ${1:-} == --virt-split || ${1:-} == --virt-rkr
     target=tee-pager_v2.bin
 fi
 if [[ $# != 2 && $# != 3 ]]; then
-    echo "usage: $0 [--virt-monitor|--virt-split|--virt-rkram|--virt-rkram-dual|--virt-rkram-quad] OPTEE_OS NEW_PRIVATE_DIR [BOOT_STATE_TA.stripped.elf]" >&2
+    echo "usage: $0 [--virt-monitor|--virt-split|--virt-rkgic|--virt-rkram|--virt-rkram-dual|--virt-rkram-quad] OPTEE_OS NEW_PRIVATE_DIR [BOOT_STATE_TA.stripped.elf]" >&2
     exit 2
 fi
 here=$(dirname "$(realpath "$0")")
@@ -40,7 +42,15 @@ arm="$work/src/core/arch/arm"
 mkdir "$arm/plat-mid4x10"
 cp "$arm/plat-rockchip"/{main.c,core_pos_a32.S} "$here"/{conf.mk,platform_config.h,sub.mk} "$arm/plat-mid4x10/"
 if [[ $target == tee-pager_v2.bin ]]; then
-    cp "$here/virt.h" "$arm/plat-mid4x10/platform_config.h"
+    header="$arm/plat-mid4x10/platform_config.h"
+    if [[ $platform == mid4x10-virtrkgic ]]; then
+        # QEMU aliases at the board addresses, still using the virtual UART and RAM.
+        awk 'NR == FNR { if (/^#define GIC/) gic = gic $0 "\n"; next }
+             /^#define GIC/ { printf "%s", gic; gic = ""; next }
+             { print }' "$here/platform_config.h" "$here/virt.h" > "$header"
+    else
+        cp "$here/virt.h" "$header"
+    fi
 fi
 if [[ $platform == mid4x10-virt* ]]; then
     cp "$here/virt_console.c" "$arm/plat-mid4x10/"

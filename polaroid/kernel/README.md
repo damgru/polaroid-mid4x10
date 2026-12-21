@@ -2449,6 +2449,38 @@ duplicated banks, a one-page overlap at either end and the contiguous
 1 GiB Linux total. This is a diskless client test. The RK3126 kernel
 and loader still need a working secure firmware path.
 
+#### RK3126 GIC addresses in the virtual secure monitor
+
+The ordinary RK RAM monitor uses QEMU GIC addresses in secure code.
+To use the board addresses in both worlds, build the single-core
+variant with the same private diagnostic TA and a new output directory.
+
+```sh
+bash polaroid/kernel/optee-link/build.sh --virt-rkgic "$OPTEE_OS" "$GIC_WORK" "$ta"
+arm-linux-gnueabihf-objdump -d --disassemble=boot_primary_init_intc "$GIC_WORK/out/core/tee.elf"
+```
+
+Use GIC_WORK in place of WORK in the
+[DW shared monitor test](../README.md#designware-sd-with-test-keymint-and-jitter-reseeding)
+with the patched QEMU, the LVDS render kernel and the
+[LVDS options](../README.md#rockchip-drm-on-the-private-sd-image)
+including `--dw-backlight`. The loader checks the virtual platform,
+one core, secure PL011 and the address literals in the pager within
+the bounds of boot_primary_init_intc from GNU nm. The GCC build loads
+GICD 0x10139000 into r1 and GICC 0x1013a000 into r0. Each range is
+4096 bytes in both the stock and SD trees. The aliases are active
+for the four negative SD guests as well as the shared monitor.
+
+Linux initialized OP-TEE 4.9 with dynamic shared memory. The diagnostic
+TA confirmed earlyBootEnded and accepted MODULE_HASH. The vdc process
+exited with status zero at 43.67 s of guest uptime. Zygote started at
+97.18 s and SurfaceFlinger at 104.71 s. The composer associated the
+PWM backlight with display 0 and SurfaceFlinger reported a 1024×600
+LVDS panel. Observation stopped before the desktop. Both aliases still
+point to the QEMU GIC. This does not establish physical interrupt
+routing, secure RAM isolation, persistent keys or a tablet firmware
+handoff. Never install this monitor or its test TA on hardware.
+
 #### Android 17 keystore2 on the split virtual monitor
 
 With the registry-enabled HAL helper, recovery policy directory and

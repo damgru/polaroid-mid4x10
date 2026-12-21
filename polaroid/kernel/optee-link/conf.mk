@@ -1,5 +1,5 @@
 # All layouts are synthetic. The split variant requires the virtual GIC.
-ifeq ($(filter offline virtsplit virtrkram virtrkdual virtrkquad,$(PLATFORM_FLAVOR)),)
+ifeq ($(filter offline virtsplit virtrkram virtrkgic virtrkdual virtrkquad,$(PLATFORM_FLAVOR)),)
 $(error Unsupported test layout)
 endif
 include ./core/arch/arm/cpu/cortex-a7.mk
@@ -17,10 +17,10 @@ $(call force,CFG_TEE_CORE_NB_CORE,1)
 $(call force,CFG_PSCI_ARM32,n)
 $(call force,CFG_BOOT_SECONDARY_REQUEST,n)
 endif
-ifneq ($(filter virtsplit virtrkram virtrkdual virtrkquad,$(PLATFORM_FLAVOR)),)
+ifneq ($(filter virtsplit virtrkram virtrkgic virtrkdual virtrkquad,$(PLATFORM_FLAVOR)),)
 $(call force,CFG_PL011,y)
 $(call force,CFG_TZDRAM_SIZE,0x00e00000)
-ifneq ($(filter virtrkram virtrkdual virtrkquad,$(PLATFORM_FLAVOR)),)
+ifneq ($(filter virtrkram virtrkgic virtrkdual virtrkquad,$(PLATFORM_FLAVOR)),)
 $(call force,CFG_TZDRAM_START,0x68400000)
 $(call force,CFG_SHMEM_START,0x69200000)
 else
