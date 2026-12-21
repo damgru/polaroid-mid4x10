@@ -68,6 +68,27 @@ other. A recompiled DTS can preserve the profile while changing the bytes.
 It checks structure only. It cannot authenticate images, identify swapped
 ramdisks, validate compressed contents or prove bootability.
 
+### Stock recovery is unsuitable for a read-only rescue
+
+Run this offline check against private files. It does not unpack files
+onto disk, run Android commands or connect to a device.
+
+```sh
+python3 -B polaroid/check_recovery_mounts.py "$STOCK_DTB" "$STOCK_RECOVERY"
+```
+
+Exit 1 identifies the known risk. Exit 2 means unknown input or policy.
+Neither result authorizes a boot. The checker reads the gzip/newc ramdisk
+inside the recovery image. The stock init script imports a boot-mode
+script and triggers fs. The eMMC branch requests an ext4 mount of the
+internal cache partition at /cache. The unknown branch uses mtd@cache.
+Both request discard and omit ro. These are mount instructions, not
+evidence of successful mounts or actual writes. A bootloader selecting
+SD does not change those scripts. Do not start the stock recovery to
+test a write-free path. Use a separate diagnostic ramdisk with no
+storage mounts and a kernel that cannot write to eMMC. Keep the
+original firmware backups unmodified.
+
 Before considering any recovery-from-boot patch, compare the manufacturer's
 declared image pair with the local archives. Use only a private 2 GiB
 ext4 system image. The checker reads install-recovery.sh as data through

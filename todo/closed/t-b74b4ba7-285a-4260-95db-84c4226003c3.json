@@ -1,0 +1,19 @@
+{
+  "tadu": 2,
+  "id": "t-b74b4ba7-285a-4260-95db-84c4226003c3",
+  "title": "Audit stock recovery ramdisk startup for storage writes before using it as a rescue path",
+  "state": "done",
+  "category": "general",
+  "type": "task",
+  "priority": "high",
+  "created": "2026-12-21",
+  "started": "2026-12-21",
+  "assignees": [
+    "agent:codex"
+  ],
+  "closed": "2026-12-21",
+  "result": "Audit stock recovery ramdisk startup for storage writes before using it as a rescue path",
+  "evidence": [
+    "Read the original recovery init scripts directly from bounded gzip/newc in memory. Both boot modes request ext4 /cache with discard and no ro. Offline audit returns 1 for the private capture, never reports write safety. Negative tests passed."
+  ]
+}
