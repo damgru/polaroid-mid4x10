@@ -2987,6 +2987,18 @@ MiniLoader executable already loaded in DRAM. ROM media choice, DDR
 training and hardware handoff are untested. Keep the image private and
 off physical media.
 
+For a combined replay also export SD_DTB and run
+`python3 -B -m unittest discover -v -s polaroid -p test_sd_chain.py`.
+The vendor host merger links the original DDR 2.03 and MiniLoader 2.25
+inputs to the packaged ID block. The test compares the full block at
+LBA 64, then passes the emulated DDR bank record to the MiniLoader
+model at 0x62000000. After an eMMC response timeout and three failed
+U-Boot copies, the fourth reached the reset vector with that record
+intact. The separate U-Boot relocation replay used the captured code
+and bank record to produce one 1 GiB bank at 0x60000000. It rejected a
+one-bit change in the size. Loading each binary into RAM is simulated.
+This does not test physical ROM selection or real DDR training.
+
 With the stored record the factory code selected SD mode 1 without
 trying the eMMC media driver, including when its simulated probe
 was configured to fail. The SD path still checks the eMMC FIFO. The blank control selected eMMC or

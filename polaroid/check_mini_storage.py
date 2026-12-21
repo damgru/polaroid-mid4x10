@@ -11,7 +11,7 @@ BASE = 0x63001000 - 0x3bc
 NAND, EMMC, SD = 0x6300ff5c, 0x6300ffa0, 0x6300ffe4
 
 
-def startup(inputs):
+def startup(inputs, *, ddr_record=None):
     """Begin with the vendor executable in initialized DRAM, after ROM and DDR."""
     from unicorn import Uc, UC_ARCH_ARM, UC_MODE_ARM
     from unicorn.arm_const import (UC_CPU_ARM_CORTEX_A7, UC_ARM_REG_CP_REG,
@@ -23,6 +23,11 @@ def startup(inputs):
     cpu.mem_map(0x60000000, SLOT)
     cpu.mem_map(0x10080000, 4096)
     cpu.mem_map(0x63000000, 0x300000)
+    if ddr_record is not None:
+        from stock_relocation import PARAMS
+        require(len(ddr_record) == 24, "unexpected DDR bank record length")
+        cpu.mem_map(PARAMS, 4096)
+        cpu.mem_write(PARAMS, ddr_record)
     cpu.mem_write(0x60000000, image)
     target = BASE + 0xc3d0
     cpu.emu_start(0x60000000, target, count=80000)
@@ -94,7 +99,8 @@ class EmmcTimeout:
 
 
 def replay(inputs, record, *, emmc=True, sd_error=None, emmc_error=False, emmc_fault=None, tail=bytes(8192),
-           card=None, overlay=None, failed=0, stored=False, transfer=False, on_reset=None):
+           card=None, overlay=None, failed=0, stored=False, transfer=False, on_reset=None,
+           ddr_record=None):
     from unicorn import UC_HOOK_CODE
     from unicorn.arm_const import (UC_ARM_REG_R0 as R0, UC_ARM_REG_R1 as R1,
                                    UC_ARM_REG_R2 as R2, UC_ARM_REG_R3 as R3,
@@ -113,7 +119,7 @@ def replay(inputs, record, *, emmc=True, sd_error=None, emmc_error=False, emmc_f
         expected_code = checked_loader(partition)
     require(emmc_fault in (None, "command", "response"), "unknown MiniLoader eMMC fault")
     require(emmc_fault is None or (emmc and not emmc_error), "conflicting eMMC fault models")
-    cpu = startup(inputs)
+    cpu = startup(inputs, ddr_record=ddr_record)
     controller = EmmcTimeout(cpu, emmc_fault) if emmc_fault else None
     if transfer or controller:
         cpu.mem_map(0x20044000, 4096)

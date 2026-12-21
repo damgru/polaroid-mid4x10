@@ -1,0 +1,19 @@
+{
+  "tadu": 2,
+  "id": "t-6aa59e06-55b2-4e79-86b1-1cd4f8e98bc0",
+  "title": "Replay DDR and MiniLoader from a single emulated recovery SD card after an eMMC timeout",
+  "state": "done",
+  "category": "general",
+  "type": "task",
+  "priority": "high",
+  "created": "2026-12-21",
+  "started": "2026-12-21",
+  "assignees": [
+    "agent:codex"
+  ],
+  "closed": "2026-12-21",
+  "result": "Replay DDR and MiniLoader from a single emulated recovery SD card after an eMMC timeout",
+  "evidence": [
+    "16 tests passed. Host merger matched stored payloads. Pinned DDR produced a 24-byte record carried through simulated eMMC response timeout and first three bad U-Boot copies. Captured code and bank record yielded 1 GiB in relocated DTB. Rejected truncated and bit-flipped records. ROM placement and DDR training simulated."
+  ]
+}
