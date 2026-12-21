@@ -2713,7 +2713,10 @@ and the Denver configuration are unchanged.
 For a crash check, add `--dw-vm-check-data` to the boot property
 command. Install qemu-img and e2fsprogs and allow temporary space for
 a private qcow2 overlay, a 4 GiB raw copy and a 1536 MiB data partition.
-QEMU writes to a throwaway overlay. After a successful observation and
+QEMU writes to a throwaway overlay. The strict check rejects init records
+for reaped crash_dump32 or crash_dump64 helpers, even on exit status zero.
+A dump request alone cannot establish the cause. The property-only check
+still reports its own milestone independently. After a successful observation and
 QEMU exit, the checker validates the overlay and partition layout,
 replays the journal on the extracted data copy, then rejects files in
 /tombstones or /anr and crash, watchdog, tombstone or ANR tags in
@@ -2722,6 +2725,12 @@ SD image is still checked byte for byte by digest. Without the option
 the previous snapshot mode remains unchanged.
 
 The complete disk check caught the Settings crash on a saved overlay.
+In the preverified control init reported SIGKILL for crash_dump32 despite
+empty diagnostic directories. Both this run and the 42-file control fail
+the stricter log check. A longer control without a render node also left
+two Settings native crash reports and two Launcher3 crashes in DropBox.
+Both QuickstepLauncher and TouchInteractionService failed at
+GraphicsUtils.generateIconShape when constructing the icon shadow.
 A separate framework-stage control had empty diagnostic directories.
 A clean sample cannot rule out events still buffered by the guest,
 disabled reporting, later failures or a nonfunctional desktop.

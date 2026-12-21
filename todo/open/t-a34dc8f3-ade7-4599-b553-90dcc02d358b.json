@@ -12,6 +12,7 @@
     "agent:codex"
   ],
   "notes": [
-    "Journal replay on a private qcow2 copy found Settings RenderThread SIGABRT in FallbackHome, failed import and primary card0 denial. Disabled by default, --dw-vm-render reached the marker and second stage with the separate render client. Need to check guest data after framework startup."
+    "Journal replay on a private qcow2 copy found Settings RenderThread SIGABRT in FallbackHome, failed import and primary card0 denial. Disabled by default, --dw-vm-render reached the marker and second stage with the separate render client. Need to check guest data after framework startup.",
+    "Non-render control DropBox includes two Settings no-surface aborts plus both Launcher3 components failing at GraphicsUtils.generateIconShape line 206. Render trace passed boot property so far. Check overlay after QEMU exits."
   ]
 }

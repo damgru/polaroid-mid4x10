@@ -566,6 +566,12 @@ def check_vm_system_server(log, size):
     require(complete, "missing system_server power and health lookups in one sample")
 
 
+def check_vm_dump_activity(log):
+    """Reject an observed dump helper even when the guest lost the report."""
+    require(not re.search(rb"init: Untracked process \(pid: [1-9]\d* name: \(crash_dump(?:32|64)\)", log),
+            "guest crash dump helper observed")
+
+
 def check_vm_boot_property(log, size):
     """Match the init property action and bootanim exit, not a user broadcast."""
     require(size > 0 and log and len(log) % (size + 1) == 0, "incomplete VM kernel sample")
@@ -683,6 +689,9 @@ def exec_second_stage(sock, syms, read, stop):
 
 def second_stage(sock, syms, read, stop, base, size, vkms=False, vkms_seconds=None,
                  check_seeder=False, dw_services=None):
+    check_data = dw_services == "vm-check-data"
+    if check_data:
+        dw_services = "vm-boot-property"
     if dw_services == "vm-boot-property":
         # A file-backed snapshot can take longer to reach the next exec
         # under host I/O contention. Keep the guest clock and checks intact.
@@ -738,6 +747,9 @@ def second_stage(sock, syms, read, stop, base, size, vkms=False, vkms_seconds=No
     if dw_services == "vm-boot-property":
         check_vm_boot_property(log, size)
         print("PASS bootanim exited normally and init processed sys.boot_completed=1")
+        if check_data:
+            check_vm_dump_activity(log)
+            print("PASS no crash dump helper seen in sampled init records")
     if dw_services == "services":
         check_dw_seeder(log)
     require(services, "missing second-stage services or data partition")
@@ -921,7 +933,7 @@ def android_mounts(entry, sock, syms, read, word, stop, sd_match=None, tablet=Fa
                 print("PASS Rockchip DRM minor 0 with VOP, LVDS and simulated MMU registers")
             mode = "PL330" if dw_dma else "PIO"
             print(f"PASS RK3126 DW-MMC {mode}, matched SD UUID, /metadata rw and /system ro")
-            if dw_mode in ("services", "jitter") or dw_mode in VM_SAMPLES:
+            if dw_mode in ("services", "jitter", "vm-check-data") or dw_mode in VM_SAMPLES:
                 return second_stage(sock, syms, read, stop, base, size, dw_services=dw_mode)
             return exec_second_stage(sock, syms, read, stop)
         check_sd(log, True)

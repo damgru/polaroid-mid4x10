@@ -22,13 +22,13 @@ from sd_boot import sd_bootconfig
 class InitTest(unittest.TestCase):
     def test_boot_property_restores_debugger_timeout(self):
         from qemu_early import second_stage
-        for profile in ("vm-boot-property", "vm-system-server"):
+        for profile in ("vm-boot-property", "vm-check-data", "vm-system-server"):
             sock = Mock()
             sock.gettimeout.return_value = 30
             with patch("qemu_early.exec_second_stage", side_effect=TimeoutError), self.assertRaises(TimeoutError):
                 second_stage(sock, {}, None, None, 0, 0, dw_services=profile)
             calls = [args[0] for args, kwargs in sock.settimeout.call_args_list]
-            self.assertEqual(calls, [120, 30] if profile == "vm-boot-property" else [])
+            self.assertEqual(calls, [120, 30] if profile != "vm-system-server" else [])
 
     def test_memfd_capability_ring_samples(self):
         marker = b"SELinux:  policy capability memfd_class="

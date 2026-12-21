@@ -44,6 +44,17 @@ class BoardSdTest(unittest.TestCase):
             qemu_early.check_vm_system_server(log, size)
             qemu_early.check_vm_boot_property(log, size)
             self.assertTrue(b"crash_dump32" in (root / "tasks.log").read_bytes())
+            with self.assertRaisesRegex(ValueError, "dump helper"):
+                qemu_early.check_vm_dump_activity(log)
+
+    def test_dump_activity(self):
+        record = b"init: Untracked process (pid: 1550 name: (crash_dump32) ppid: 1 pgrp: 1544 state: Z) "
+        for suffix in (b"received SIGKILL", b"exited with status 0"):
+            for name in (b"crash_dump32", b"crash_dump64"):
+                with self.assertRaisesRegex(ValueError, "dump helper"):
+                    qemu_early.check_vm_dump_activity(record.replace(b"crash_dump32", name) + suffix)
+        qemu_early.check_vm_dump_activity(record.replace(b"crash_dump32", b"crash_dump32x"))
+        qemu_early.check_vm_dump_activity(b"init: starting service 'tombstoned'...")
 
     def test_check_data_needs_boot_property(self):
         with self.assertRaisesRegex(ValueError, "VM data check needs"):

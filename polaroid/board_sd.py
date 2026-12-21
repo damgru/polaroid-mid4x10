@@ -251,6 +251,8 @@ def assemble(args, tmp):
             dw_mode = "vm-animation" if vm_animation else "vm-graphics"
         if vm_server:
             dw_mode = "vm-boot-property" if vm_property else "vm-system-server"
+            if check_data:
+                dw_mode = "vm-check-data"
 
         def observe_board(sock):
             observe(sock, syms, base, blob, False, mib=1024, uid=uid, trust_gap=not args.single_bank,
