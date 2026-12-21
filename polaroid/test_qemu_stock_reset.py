@@ -1,5 +1,6 @@
 """Nonsecure reset trace checks and optional private guest."""
 import os
+import re
 from importlib.util import find_spec
 from pathlib import Path
 import unittest
@@ -87,6 +88,28 @@ class ResetTest(unittest.TestCase):
             self.assertEqual(24 * (con0 & 0xfff), mhz * (con1 & 63) * ((con0 >> 12) & 7) * ((con1 >> 6) & 7))
             self.assertEqual(writes[offset + 8], 0)
             self.assertEqual(operations.count((offset + 4, None)), 2)
+
+    def test_pwm_clock_handoff(self):
+        from stock_clocks import expected_io
+
+        patch = Path(__file__).with_name("qemu-10.2.1-gic.patch").read_text()
+        regs = {int(off, 16): int(value, 16) for off, value in
+                re.findall(r"^\+ +clk\[(0x\w+) / 4\] = (0x\w+);$", patch, re.M)}
+        self.assertIn("clk[0x40 / 4] = BIT(12);", patch)
+        writes = {off: val for off, val in expected_io() if val is not None}
+        # PLL status bit 10 is set by the model after lock.
+        for off in (0, 0x20, 0x30, 0x6c):
+            self.assertEqual(regs[off], writes[off] & 0xffff)
+            if off != 0x6c:
+                self.assertEqual(regs[off + 4], (writes[off + 4] & 0xffff) | 0x400)
+        for off in range(0, 64, 16):
+            con0, con1 = regs[off], regs[off + 4]
+            self.assertTrue((con0 >> 12) & 7 and con1 & 63 and (con1 >> 6) & 7)
+        select = regs[0x6c]
+        self.assertEqual(select >> 14, 0)
+        pclk = 594000000 // ((select & 31) + 1) >> ((select >> 12) & 3)
+        self.assertEqual(pclk, 74250000)
+        self.assertEqual(pclk * 25000 // 10**9, 1856)
 
     @unittest.skipUnless(os.getenv("RKRAM_WORK") and os.getenv("SD_SELECTOR") and find_spec("unicorn"),
                          "needs virtual monitor, private U-Boot and Unicorn")

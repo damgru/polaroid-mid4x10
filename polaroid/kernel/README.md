@@ -341,6 +341,29 @@ preserved bits 2–7. The test supplies the parent explicitly and models
 the CRU write mask. It does not check automatic selection by the clock
 framework, electrical output or LVDS lock.
 
+The stock 5.1.1 clock summary on the tablet reports clk_gpll at
+594 MHz, aclk_peri at 297 MHz and pclk_peri_pre and g_pclk_pwm at
+74.25 MHz. The bootloader sets CLKSEL_CON10 to 0x1103 using mask
+0xf31f. Its /4 and /2 peripheral dividers give the same PWM clock as
+the stock kernel's /2 and /4 combination.
+
+In the private LVDS guest the QEMU patch seeds the GPLL and peripheral
+divider state separately from the loader replay in Unicorn. The CPU
+and codec PLLs have valid loader ratios but start bypassed. DDR uses
+a bypassed unity ratio because there is no DRAM timing simulation.
+Linux queries even the bypassed PLLs. Leaving their divisors zero
+triggered division faults at clock registration. The panel checker
+rejects that boot. The register model covers the first 256 bytes of
+the CRU and does not simulate PLL settling.
+
+The earlier guest had a zero PWM period. A 25 µs period now gives
+1856 ticks after integer truncation. QEMU logs the period, duty and
+control word on each PWM0 control write. Ctrl 11 means enabled,
+continuous and active high. Zero duty with ctrl 11 keeps the line
+inactive. The PWM model records register settings, without generating
+an electrical signal. Check the clock inputs against the loader with
+`PYTHONPATH=polaroid python3 -B -m unittest test_qemu_stock_reset.ResetTest.test_pwm_clock_handoff`.
+
 The active clock was 39.6 MHz. The stock DT specifies a 10 ms GPIO delay,
 PWM0 at 25,000 ns and a linear 0–255 brightness table with default 128.
 The separate display DT represents the active-low switch as a fixed

@@ -92,7 +92,7 @@ def check_drm(log):
         require(message in log, "missing " + message.decode())
     for message in (b"Failed to attached device 1010e000.vop", b"1010e300.iommu: Error",
                     b"request timed out", b"FORCE_RESET command timed out",
-                    b"Unable to handle kernel", b"Kernel panic"):
+                    b"Unable to handle kernel", b"Division by zero in kernel", b"Kernel panic"):
         require(message not in log, "guest error: " + message.decode())
 
 

@@ -20,7 +20,7 @@ class SdPanelTest(unittest.TestCase):
         for index in range(len(lines)):
             with self.subTest(missing=index), self.assertRaises(ValueError):
                 check_drm(b"\n".join(lines[:index] + lines[index + 1:]))
-        for fault in (b"1010e300.iommu: Error during raw reset", b"Disable stall request timed out",
+        for fault in (b"Division by zero in kernel.", b"1010e300.iommu: Error during raw reset", b"Disable stall request timed out",
                       b"Failed to attached device 1010e000.vop to IOMMU_mapping"):
             with self.subTest(fault=fault), self.assertRaises(ValueError):
                 check_drm(b"\n".join(lines + [fault]))

@@ -6,7 +6,7 @@
 +#include "qemu/timer.h"
  #include "qemu/datadir.h"
  #include "qemu/units.h"
-@@ -793,4 +794,371 @@
+@@ -793,4 +794,430 @@
  }
 
 +#include "qemu/guest-random.h"
@@ -360,6 +360,65 @@
 +    .valid.max_access_size = 4,
 +};
 +
++/* Subset of the loader clock state used by PCLK_PWM. The real loader
++ * clock setup runs separately in Unicorn, not in this QEMU instance. */
++static uint64_t mid4x10_cru_read(void *opaque, hwaddr off, unsigned size)
++{
++    uint32_t *reg = opaque;
++
++    return reg[off / 4];
++}
++
++static void mid4x10_cru_write(void *opaque, hwaddr off, uint64_t val,
++                             unsigned size)
++{
++    uint32_t *reg = opaque;
++    uint32_t mask = val >> 16;
++
++    if (off == 8 || off == 0x18 || off == 0x28 || off == 0x38) {
++        reg[off / 4] = val & 0xffffff;
++    } else {
++        reg[off / 4] = (reg[off / 4] & ~mask) | (val & mask);
++    }
++}
++
++static const MemoryRegionOps mid4x10_cru_ops = {
++    .read = mid4x10_cru_read,
++    .write = mid4x10_cru_write,
++    .endianness = DEVICE_LITTLE_ENDIAN,
++    .valid.min_access_size = 4,
++    .valid.max_access_size = 4,
++};
++
++/* RK3288-compatible PWM0. Capture the registers on control writes.
++ * This only records the configuration, not the physical waveform. */
++static uint64_t mid4x10_pwm_read(void *opaque, hwaddr off, unsigned size)
++{
++    uint32_t *reg = opaque;
++
++    return reg[off / 4];
++}
++
++static void mid4x10_pwm_write(void *opaque, hwaddr off, uint64_t val,
++                             unsigned size)
++{
++    uint32_t *reg = opaque;
++
++    reg[off / 4] = val;
++    if (off == 0xc) {
++        fprintf(stderr, "MID4X10-PWM0 period=%u duty=%u ctrl=%u\n",
++                reg[1], reg[2], reg[3]);
++    }
++}
++
++static const MemoryRegionOps mid4x10_pwm_ops = {
++    .read = mid4x10_pwm_read,
++    .write = mid4x10_pwm_write,
++    .endianness = DEVICE_LITTLE_ENDIAN,
++    .valid.min_access_size = 4,
++    .valid.max_access_size = 4,
++};
++
 +static void mid4x10_panel_window(MemoryRegion *mem, const char *name,
 +                                 hwaddr addr, uint64_t size)
 +{
@@ -378,7 +437,7 @@
 +
  static void create_gic(VirtMachineState *vms, MemoryRegion *mem)
  {
-@@ -892,4 +1260,58 @@
+@@ -892,4 +1319,80 @@
      } else {
          sysbus_mmio_map(gicbusdev, 1, vms->memmap[VIRT_GIC_CPU].base);
 +        if (g_getenv("MID4X10_GIC_ALIAS")) {
@@ -392,6 +451,9 @@
 +            }
 +            if (g_getenv("MID4X10_LVDS")) {
 +                MidVop *vop = g_new0(MidVop, 1);
++                MemoryRegion *cru = g_new0(MemoryRegion, 1);
++                uint32_t *clk = g_new0(uint32_t, 0x100 / 4);
++                MemoryRegion *pwm = g_new0(MemoryRegion, 1);
 +                MemoryRegion *lcd = g_new0(MemoryRegion, 1);
 +                MemoryRegion *pmu = g_new0(MemoryRegion, 1);
 +                MemoryRegion *mmu = g_new0(MemoryRegion, 1);
@@ -411,7 +473,26 @@
 +                                      vop, "mid4x10-vop", 0x300);
 +                memory_region_add_subregion_overlap(mem, 0x1010e000, lcd, 1);
 +                mid4x10_panel_window(mem, "mid4x10-gpio0", 0x2007c000, 0x1000);
-+                mid4x10_panel_window(mem, "mid4x10-pwm0", 0x20050000, 0x10);
++                /* Linux queries all four PLLs, even in bypass mode.
++                 * Use the loader's APLL and CPLL ratios. No DDR model:
++                 * DPLL stays bypassed with nonzero unity divisors. */
++                clk[0x00 / 4] = 0x304b;
++                clk[0x04 / 4] = 0x1481;
++                clk[0x10 / 4] = 0x1001;
++                clk[0x14 / 4] = 0x1441;
++                clk[0x20 / 4] = 0x20c8;
++                clk[0x24 / 4] = 0x1446;
++                /* GPLL = 24 MHz * 99 / 2 / 2, peripheral /4, PCLK /2. */
++                clk[0x30 / 4] = 0x2063;
++                clk[0x34 / 4] = 0x1442;
++                clk[0x40 / 4] = BIT(12);
++                clk[0x6c / 4] = 0x1103;
++                memory_region_init_io(cru, OBJECT(vms), &mid4x10_cru_ops,
++                                      clk, "mid4x10-cru", 0x100);
++                memory_region_add_subregion_overlap(mem, 0x20000000, cru, 1);
++                memory_region_init_io(pwm, OBJECT(vms), &mid4x10_pwm_ops,
++                                      g_malloc0(0x10), "mid4x10-pwm0", 0x10);
++                memory_region_add_subregion_overlap(mem, 0x20050000, pwm, 1);
 +                mid4x10_panel_window(mem, "mid4x10-phy", 0x20038000, 0x4000);
 +            }
 +            if (g_getenv("MID4X10_EMPTY_SLOT") || g_getenv("MID4X10_CARD")) {
@@ -437,7 +518,7 @@
 +        }
          if (vms->virt) {
              sysbus_mmio_map(gicbusdev, 2, vms->memmap[VIRT_GIC_HYP].base);
-@@ -2456,4 +2878,20 @@
+@@ -2456,4 +2959,20 @@
 
      create_gic(vms, sysmem);
 +    if (g_getenv("MID4X10_MINI_SRAM")) {
