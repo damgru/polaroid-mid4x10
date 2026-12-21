@@ -1,0 +1,15 @@
+--- a/drivers/gpu/drm/rockchip/rockchip_drm_drv.c
++++ b/drivers/gpu/drm/rockchip/rockchip_drm_drv.c
+@@ -46 +46 @@
+-static const struct drm_driver rockchip_drm_driver;
++static struct drm_driver rockchip_drm_driver;
+@@ -233 +233 @@
+-static const struct drm_driver rockchip_drm_driver = {
++static struct drm_driver rockchip_drm_driver = {
+@@ -526,0 +527,6 @@
++
++	if (of_machine_is_compatible("linux,dummy-virt") &&
++	    of_machine_is_compatible("polaroid,midb147pce51")) {
++		rockchip_drm_driver.driver_features |= DRIVER_RENDER;
++		pr_info("MID4X10 QEMU Rockchip render node enabled\n");
++	}

@@ -98,6 +98,16 @@ class SdHealthTest(unittest.TestCase):
         for newline in (b"\n", b"\r\n", b"\r\r\n"):
             verify_sd_health(LOG.replace(b"\n", newline))
 
+    def test_lookup_during_terminal_redraw(self):
+        lookup = LOG.splitlines(keepends=True)[2]
+        prefix = b"logcat -b main\rdisplay  <\x08\x08"
+        mixed = LOG.replace(lookup, prefix + lookup)
+        verify_sd_health(mixed)
+        for bad in (mixed.replace(prefix, b"echo "), mixed.replace(b"pid=123", b"pid=999"),
+                    LOG.replace(b"\nMID4X10-battery-end", b"\n" + prefix + b"MID4X10-battery-end")):
+            with self.assertRaises(ValueError):
+                verify_sd_health(bad)
+
     def test_wrong_identity_or_lifecycle(self):
         for key in (b"mid4x10_power_test.ko", b"pid 123", b"pid=123", b"pid=456", b"uid=1000",
                     b"system_server", b"IHealth/default", b"boot_progress_ams_ready", b"456):"):

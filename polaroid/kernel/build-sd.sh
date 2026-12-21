@@ -46,6 +46,10 @@ if [[ "$out/" == "$src/"* || "$out/" == "$(realpath "$here/../..")/"* ]]; then
     echo "Use a separate SD build directory" >&2
     exit 1
 fi
+if grep -Fqs 'MID4X10 QEMU Rockchip render node enabled' "$src/drivers/gpu/drm/rockchip/rockchip_drm_drv.c"; then
+    echo "The LVDS render test is for an isolated QEMU kernel only" >&2
+    exit 1
+fi
 if $graphics && ! grep -Fq 'polaroid,midb147pce51' "$src/drivers/gpu/drm/rockchip/rockchip_lvds.c"; then
     echo "Use the Linux export from build-display.sh" >&2
     exit 1

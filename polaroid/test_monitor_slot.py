@@ -315,6 +315,55 @@ class SlotTest(unittest.TestCase):
             self.assertEqual(slot_observed(text, h5_client=False, framework=False, lvds=True,
                                            brightness=True), done)
 
+    def test_dw_render_failures(self):
+        from monitor_slot import check_lvds_renderer
+
+        check_lvds_renderer(b"I/HWUI    ( 1357): started\n")
+        for record in (b"F/HWUI    ( 1357): drawRenderNode called on a context with no surface!",
+                       b"F/libc    ( 1357): Fatal signal 6 (SIGABRT) in tid 1380 (RenderThread)",
+                       b'avc:  denied  { read write } for  comm="hwuiTask0" name="card0"',
+                       b'avc: denied { open } for comm="RenderThread" name="renderD128"'):
+            with self.assertRaises(ValueError):
+                check_lvds_renderer(record + b"\r\nMID4X10-window-end\r\n")
+
+    def test_dw_desktop_commands(self):
+        from io import BytesIO
+        from unittest.mock import Mock
+
+        complete = b"I/UserController(  624): Finished processing BOOT_COMPLETED for u0\r\n"
+        sweep = b"MID4X10-brightness-end\r\n"
+        for first, last in ((complete, sweep), (sweep, complete)):
+            with tempfile.TemporaryDirectory() as tmp:
+                root = Path(tmp)
+                console = root / "normal.log"
+                (root / "secure.log").touch()
+                shared = Mock()
+                stream = shared.vm.stdin = BytesIO()
+                records = [b"", b"started service 'surfaceflinger' has pid 315\n",
+                           b"I/boot_progress_ams_ready(  624): 327076\n", first, last, b"done\n"]
+                sent = []
+                def poll():
+                    if records:
+                        sent.append(stream.getvalue())
+                        with console.open("ab") as out:
+                            out.write(records.pop(0))
+                    return None
+
+                shared.vm.poll.side_effect = poll
+                with patch("ram.rockchip_boot.memory_base"), patch("ram.rockchip_boot.verify_handoff"), \
+                        patch("ram.secure_guest.time.sleep"):
+                    secure_guest.boot(root, None, None, None, "", shared=shared, loader_regs=(),
+                                      relocated_tree=root, split_monitor=True, rng=True, lvds=True,
+                                      health=True, desktop=True, brightness=True, stop=b"done")
+                self.assertEqual(sent[1], b"")
+                self.assertIn(b"am_proc_bound:I", sent[2])
+                self.assertNotIn(b"set-brightness", sent[2])
+                self.assertLess(sent[3].index(b"dumpsys -t 45 battery"), sent[3].index(b"set-brightness"))
+                self.assertNotIn(secure_guest.DESKTOP, sent[4])
+                self.assertEqual(sent[5].count(secure_guest.DESKTOP), 1)
+                self.assertEqual(stream.getvalue(), sent[5])
+                self.assertNotIn(b"bluetooth_manager", sent[5])
+
     def test_dw_desktop_brightness_stop_policy(self):
         surface = b"init: ... started service 'surfaceflinger' has pid 315\n"
         sweep = b"MID4X10-brightness-end\r\n"

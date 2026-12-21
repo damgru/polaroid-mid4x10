@@ -782,6 +782,34 @@ so drm_hwcomposer can perform modesetting. Leave these libraries
 outside the shipping product. They are inputs to the temporary copy
 made by qemu_early.py.
 
+#### Isolated LVDS render node experiment
+
+Use a separate copy of the prepared Linux source and a fresh output
+directory. Start with the same configuration as the working DW panel
+kernel, including built-in Rockchip DRM. The test patch must be applied
+after the normal SD build. The SD builder rejects this modified source.
+
+```sh
+base="$PWD/polaroid"
+git -C "$VM_LINUX" apply --unidiff-zero "$base/kernel/mid4x10-lvds-render-test.patch"
+mkdir "$lab/render-out"
+cp "$OUT/.config" "$lab/render-out/.config"
+make -C "$VM_LINUX" O="$lab/render-out" ARCH=arm LLVM=1 olddefconfig
+make -C "$VM_LINUX" O="$lab/render-out" ARCH=arm LLVM=1 -j4 zImage modules
+python3 -B polaroid/android/build_lvds_gralloc.py --render "$AOSP" "$lab/render-alloc"
+```
+
+Keep the original output tree intact. Use the rebuilt zImage in a
+private copy of the matching SD build with its DTBs and module inputs.
+For the DW desktop test use the new allocator with --dw-lvds-gralloc.
+The guest must have both the Polaroid and linux,dummy-virt compatibility
+strings. The kernel announces `MID4X10 QEMU Rockchip render node enabled`.
+This exposes PRIME imports for software rendering. It does not emulate
+Mali. The allocator keeps using the primary node and releases DRM master.
+Render clients share the VKMS experiment's buffer validation and CPU
+synchronization. The primary device policy for apps stays unchanged.
+The stock build of the helper omits this client code.
+
 ### PWM backlight policy
 
 The class directory lets drm_hwcomposer enumerate devices. The actual

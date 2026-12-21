@@ -249,6 +249,14 @@ def check_compact_heap(log):
             "missing or incorrect guest ART heap targets")
 
 
+def check_lvds_renderer(log):
+    """Do not count a recovered desktop after a fatal Android render failure."""
+    require(not re.search(rb"^F/HWUI *\( *\d+\):|^F/libc *\( *\d+\): Fatal signal [^\n]*\(RenderThread\)",
+                          log, re.M), "fatal HWUI or RenderThread failure in LVDS guest")
+    require(not re.search(rb'avc:\s+denied[^\n]*comm="(?:hwuiTask\d+|RenderThread)" '
+                          rb'name="(?:card\d+|renderD\d+)"', log), "HWUI DRM access denied")
+
+
 def slot_observed(log, *, h5_client, framework, health=False, usb=False, desktop=False, lvds=False, brightness=False):
     if any(marker in log for marker in (b"Failed to load kernel modules", b"Reboot failed -- System halted",
                                         b"Kernel panic", b"init: Service 'zygote' (pid ",
@@ -339,6 +347,8 @@ def boot(tmp, build, work, card, path, r2, base, blob, *, radio=False, trace_rng
         print("PASS simulated AXP192 through Health and Java BatteryService")
     if desktop:
         from tee_image import verify_boot_completed, verify_desktop
+        if lvds:
+            check_lvds_renderer(normal)
         enabled = verify_boot_completed(normal, secure)
         delay = verify_desktop(normal)
         if delay is not None:

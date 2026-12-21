@@ -2013,11 +2013,22 @@ POWER_TEST_KO="$PRIVATE/axp192/mid4x10_power_test.ko"
 This adds linux,dummy-virt only to the isolated guest tree. The first
 standalone ramdisk lacked /lib/modules. After adding parent directories
 before the module, healthd reported the simulated 97% and 4127 mV.
+BatteryService reported the same values through the Health HAL in
+the LVDS guest. A serial shell redraw interrupted the console at the
+HAL lookup. Replay splits a timestamped servicemanager record after
+terminal backspaces and still checks the exact caller PID and domain.
 The full test also requires BatteryService, BOOT_COMPLETED and focused,
 drawn Launcher3 windows. Keep this separate from VKMS results. Settings
 aborted in SkiaOpenGLPipeline::getFrame without an EGL surface in both
 brightness runs. SELinux denied HWUI access to card0. Keep primary
 node restrictions in place while investigating the render path.
+The no-battery control also recorded a fatal SystemUI RenderThread
+failure and a Launcher3 NullPointerException in generateIconShape
+at the shadowLayer argument. Starting or binding the launcher process
+alone is insufficient. The desktop test now rejects fatal HWUI and
+RenderThread failures even if a replacement process draws a window.
+The [isolated render experiment](android/README.md#isolated-lvds-render-node-experiment)
+booted to LVDS discovery with the Rockchip render node enabled.
 
 In two standard-timeout trials Zygote received SIGABRT during class
 preload, once with each animation. Both runs showed two distinct

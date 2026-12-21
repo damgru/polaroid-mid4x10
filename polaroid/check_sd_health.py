@@ -27,7 +27,13 @@ def verify_sd_health(log: bytes) -> None:
     """Require scenario zero from module load through a live framework dump."""
     # Do not let an echoed shell command or a partial last line count.
     log = re.sub(rb"\r+\n", b"\n", log)
-    kernel = rb"^\[ *\d+\.\d+\] "
+    timestamp = rb"\[ *\d+\.\d+\] "
+    kernel = rb"^" + timestamp
+
+    # mksh can redraw a long logcat command on the serial console while
+    # printk emits a VINTF lookup. Only split after terminal backspaces,
+    # never on a plain command echo or before a shell success marker.
+    log = re.sub(rb"(?<=\x08)(?=" + timestamp + rb"servicemanager: Caller\()", b"\n", log)
 
     def one(pattern, label):
         matches = list(re.finditer(pattern + rb"\n", log, re.M))

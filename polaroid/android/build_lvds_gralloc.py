@@ -11,7 +11,7 @@ DIGEST = "98e9054d5f98c3d107c25be6ac240c0b4bb858717860657641479595d3ec3103"
 LIB = "libminigbm_gralloc.so"
 
 
-def build(aosp, dest):
+def build(aosp, dest, *, render=False):
     if dest.is_relative_to(aosp) or dest.is_relative_to(Path(__file__).resolve().parents[2]):
         raise ValueError("use a new private directory outside the source trees")
     if hashlib.sha256((aosp / SOURCE).read_bytes()).hexdigest() != DIGEST:
@@ -38,16 +38,26 @@ def build(aosp, dest):
     src.write_bytes((aosp / SOURCE).read_bytes())
     subprocess.run(["git", "apply", "--unidiff-zero", "-p2",
                     Path(__file__).with_name("mid4x10-lvds-gralloc.patch").resolve()], cwd=dest, check=True)
+    if render:
+        base_dir = Path(__file__).resolve().parent
+        patch = (base_dir / "mid4x10-vkms-render.patch").read_bytes()
+        patch = (patch.replace(b"VKMS only exposes", b"The Rockchip display controller has")
+                 .replace(b'"vkms"', b'"rockchip"').replace(b"VKMS", b"Rockchip"))
+        subprocess.run(["git", "apply", "--unidiff-zero", "-p2", "-"], cwd=dest, input=patch, check=True)
+        compile_cmd.extend(["-iquote", str(base_dir / "vkms")])
     outputs = {obj: str(dest / "driver.o"), obj + ".d": str(dest / "driver.d"),
                SOURCE: str(src), target: str(dest / LIB)}
-    compile_cmd.extend(["-iquote", str(Path(SOURCE).parent)])
+    compile_cmd.extend(["-iquote", str(Path(SOURCE).parent), f"-ffile-prefix-map={dest}=private-gralloc"])
     pos = link_cmd.index("@" + target + ".rsp")
     link_cmd[pos:pos + 1] = rsp
     for cmd in (compile_cmd, link_cmd):
         subprocess.run([outputs.get(arg, arg) for arg in cmd], cwd=aosp, check=True)
     strip = Path(link_cmd[0]).with_name("llvm-strip")
     subprocess.run([strip, "--strip-unneeded", dest / LIB], cwd=aosp, check=True)
-    if b"Failed to release Rockchip master" not in (dest / LIB).read_bytes():
+    binary = (dest / LIB).read_bytes()
+    if (b"QEMU Rockchip render client: guarded PRIME imports" in binary) != render:
+        raise ValueError("unexpected render client selection")
+    if b"Failed to release Rockchip master" not in binary:
         raise ValueError("missing Rockchip master handling")
 
 
@@ -55,5 +65,6 @@ if __name__ == "__main__":
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("aosp", type=Path)
     parser.add_argument("output", type=Path)
+    parser.add_argument("--render", action="store_true", help="VM-only Rockchip render node imports")
     args = parser.parse_args()
-    build(args.aosp.resolve(), args.output.resolve())
+    build(args.aosp.resolve(), args.output.resolve(), render=args.render)

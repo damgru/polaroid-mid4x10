@@ -132,6 +132,42 @@ class MesaTest(unittest.TestCase):
             with self.assertRaisesRegex(ValueError, "softpipe selection"):
                 check_drivers(library, vm_softpipe=not softpipe)
 
+    @unittest.skipUnless(os.getenv("LVDS_KERNEL_SOURCE"), "requires private Linux source")
+    def test_lvds_render_kernel(self):
+        kernel = Path(__file__).resolve().parent / "kernel"
+        driver = Path("drivers/gpu/drm/rockchip/rockchip_drm_drv.c")
+        with tempfile.TemporaryDirectory() as tmp:
+            tree = Path(tmp) / "linux"
+            src = tree / driver
+            src.parent.mkdir(parents=True)
+            src.write_bytes((Path(os.environ["LVDS_KERNEL_SOURCE"]) / driver).read_bytes())
+            subprocess.run(["git", "apply", "--unidiff-zero", kernel / "mid4x10-lvds-render-test.patch"],
+                           cwd=tree, check=True)
+            text = src.read_text()
+            guard = text.index('of_machine_is_compatible("linux,dummy-virt")')
+            board = text.index('of_machine_is_compatible("polaroid,midb147pce51")', guard)
+            self.assertEqual(text.count("DRIVER_RENDER"), 1)
+            self.assertLess(board, text.index("driver_features |= DRIVER_RENDER"))
+            out = Path(tmp) / "sd"
+            ret = subprocess.run(["bash", kernel / "build-sd.sh", "--android", tree, out],
+                                 capture_output=True, text=True)
+            self.assertNotEqual(ret.returncode, 0)
+            self.assertIn("isolated QEMU kernel only", ret.stderr)
+            self.assertFalse(out.exists())
+
+    @unittest.skipUnless(os.getenv("LVDS_ALLOC") and os.getenv("LVDS_RENDER_ALLOC"),
+                         "requires both private LVDS allocations")
+    def test_lvds_render_client(self):
+        for name, enabled in (("LVDS_ALLOC", False), ("LVDS_RENDER_ALLOC", True)):
+            lib = Path(os.environ[name]) / "libminigbm_gralloc.so"
+            self.assertIn("libdrm.so", dependencies(lib))
+            data = lib.read_bytes()
+            self.assertIn(b"Failed to release Rockchip master", data)
+            self.assertNotIn(b"QEMU VKMS render client", data)
+            for marker in (b"QEMU Rockchip render client: guarded PRIME imports",
+                           b"Rockchip client rejected invalid or unsupported DMA-BUF"):
+                self.assertEqual(marker in data, enabled)
+
     def test_module_layout(self):
         for driver in DRIVERS:
             with self.subTest(driver=driver):
