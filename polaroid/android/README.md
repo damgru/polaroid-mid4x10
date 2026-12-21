@@ -2775,9 +2775,24 @@ Add `--no-iwifi` for the station fallback check. The same system_server
 must report skipping vendor HAL start and createStaIface in order,
 once each. A positive service manager VINTF lookup for IWifi/default
 in either stream fails this check. AIDL supplicant is still required.
-One archived hwsim log contained both fallback messages and the DHCP
-exchange. Its matching console was unavailable, so only the log condition
-was replayed on that guest. Synthetic CLI tests cover both streams.
+A matched enforcing boot passed the combined check below. Android enabled
+the station after user 0 broadcast delivery. The peer confirmed an HTTP
+reply and 99 subsequent station polls covered more than five minutes
+without a disconnect. Two other archived runs contained a disconnect
+and failed the link checks. These are isolated virtual radios on an open
+network. There is no physical RTL8723BS or Internet result.
+
+~~~sh
+python3 -B polaroid/check_wifi_guest.py --no-iwifi --after-boot "$CHECK_DIR" \
+    --http-peer "$PEER_PROOF" --link-window "$CONSOLE" "$JOIN" "$@"
+~~~
+
+Pass the rotated logcat paths oldest first as positional shell arguments.
+For the optional test in test_wifi_guest.py set WIFI_HWSIM_CONSOLE,
+WIFI_HWSIM_FOLDER (parent of mid4x10-vm-check and mid4x10-vm-join),
+WIFI_HWSIM_PEER and WIFI_HWSIM_LOGS (paths separated by the host path
+separator). The test adds a conflicting IWifi lookup to a private copy
+of the console and requires only the no_iwifi_branch check to fail.
 
 The check requires service lifetimes, BSS discovery and a current
 association, a DHCP exchange on one NetworkStack thread, IpClient

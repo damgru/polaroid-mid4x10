@@ -1,5 +1,6 @@
 """Synthetic ARM Android 17 threadtime/usec/uid evidence for the isolated guest."""
 from datetime import datetime, timedelta
+import os
 from pathlib import Path
 import subprocess
 import sys
@@ -304,6 +305,29 @@ class GuestTests(unittest.TestCase):
                                     capture_output=True)
             self.assertEqual(result.returncode, code)
             self.assertNotIn(b"W0123456789abcdef", result.stdout + result.stderr)
+
+    @unittest.skipUnless(all(os.getenv("WIFI_HWSIM_" + name) for name in ("CONSOLE", "FOLDER", "PEER", "LOGS")),
+                         "needs matched Android station and peer evidence")
+    def test_post_boot_peer_without_iwifi(self):
+        folder = Path(os.environ["WIFI_HWSIM_FOLDER"])
+        console = Path(os.environ["WIFI_HWSIM_CONSOLE"])
+        logs = os.environ["WIFI_HWSIM_LOGS"].split(os.pathsep)
+        command = [sys.executable, "-B", Path(__file__).with_name("check_wifi_guest.py"),
+                   "--after-boot", folder / "mid4x10-vm-check", "--http-peer", os.environ["WIFI_HWSIM_PEER"],
+                   "--no-iwifi", "--link-window", console, folder / "mid4x10-vm-join", *logs]
+        result = subprocess.run(command, capture_output=True)
+        self.assertEqual(result.returncode, 0)
+        for key in (b"no_iwifi_branch", b"after_boot", b"peer_http", b"link_window"):
+            self.assertIn(key, result.stdout)
+        # Keep the valid association and peer response. A positive service
+        # manager lookup alone must invalidate this particular profile.
+        mixed = self.root / "contradiction"
+        mixed.write_bytes(console.read_bytes() + b"\\nservicemanager: Caller(pid=1) Found "
+                          b"android.hardware.wifi.IWifi/default in device VINTF manifest.\\n")
+        command[command.index(console)] = mixed
+        result = subprocess.run(command, capture_output=True)
+        self.assertEqual(result.returncode, 2)
+        self.assertEqual(result.stdout.splitlines()[-1], b"Missing or failed: no_iwifi_branch")
 
     def test_optional_no_iwifi_branch(self):
         branch = b"WifiNative: Vendor Hal not supported, ignoring createStaIface."

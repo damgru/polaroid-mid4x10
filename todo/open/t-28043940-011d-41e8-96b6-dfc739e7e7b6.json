@@ -16,6 +16,7 @@
     "Four ARM QEMU boots passed AOSP Health V5 under UID 1000 with BatteryMonitor, two six-state cycles and four remote oneway callbacks per boot. The separate Sensors V3 regression passed 12 lifecycle operations and orientation checks after sharing Binder setup. Production HealthLoop wake alarms, automatic uevents, BatteryService and physical readings remain unverified.",
     "AOSP HalHealthLoop now receives automatic power_supply events in QEMU before and after s2idle. Confirm HYM8563 GPIO3_B3 interrupt type and pin state before physical probe, then verify minute-resolution wake alarm, PMIC charge events and Android BatteryService on hardware.",
     "Guarded ARM SD simulation reached ActivityManager at 508492 ms. Health read simulated 4127 mV and 434000 uA. Java BatteryService reported attached AC and USB, charging, 97% and 4127 mV. Calibration, temperature and physical validation remain open.",
-    "MFD setup masks and acknowledges IRQs with pending events in QEMU. Both profiles register poweroff. Check IRQ routing and event ownership before physical activation. Monitor now rejects stale cached ADC enables."
+    "MFD setup masks and acknowledges IRQs with pending events in QEMU. Both profiles register poweroff. Check IRQ routing and event ownership before physical activation. Monitor now rejects stale cached ADC enables.",
+    "Rebuilt ARM monitor passed Health AIDL V5 transitions, HealthLoop automatic updates, BPF filter, PL031 s2idle and three wakeup counters. The real MFD bus test is separate from the simulated Health guest."
   ]
 }

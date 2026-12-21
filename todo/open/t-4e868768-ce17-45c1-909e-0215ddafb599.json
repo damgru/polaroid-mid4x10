@@ -12,6 +12,7 @@
     "agent:codex"
   ],
   "notes": [
-    "Optional no-iwifi gate matches both fallback messages from one system_server and rejects positive VINTF lookups. Archived hwsim log passed the log-only check, no same-guest console found. 21 tests including synthetic CLI pass. Physical STA remains unverified."
+    "Optional no-iwifi gate matches both fallback messages from one system_server and rejects positive VINTF lookups. Archived hwsim log passed the log-only check, no same-guest console found. 21 tests including synthetic CLI pass. Physical STA remains unverified.",
+    "Matched enforcing boot passed after-boot, no-iwifi, HTTP peer and five-minute link diagnostics together. 99 station polls after HTTP. Two earlier logs contain disconnects. Real CLI regression detects a conflicting vendor lookup. 27 Wi-Fi tests passed. Physical station still untested."
   ]
 }
