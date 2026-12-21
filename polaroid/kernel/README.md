@@ -2409,6 +2409,47 @@ early mounts and reached servicemanager and logd. Repeated keystore2
 SIGABRT still stopped the run. Both seeder timeout messages now fail
 the virtual RNG check.
 
+#### CPU jitter timing on the physical RK3126
+
+This separate stock Android 5.1.1 diagnostic estimates startup cost for a
+candidate supplementary source. It never writes to the RNG, passes data to
+the seeder, or prints sample values. The Android 17 service remains unchanged.
+Build against a clean [Jitterentropy 3.7.0 checkout](https://github.com/smuellerDD/jitterentropy-library/tree/e783cf1c450bce4d72f95c9f9c84546a6094976a)
+outside the project, using the API 22 sysroot from the Android build.
+
+```sh
+git clone --branch v3.7.0 --depth 1 https://github.com/smuellerDD/jitterentropy-library.git "$lab/jent"
+polaroid/ram/build-stock-jitter.sh "$AOSP" "$AOSP/out-mid4x10" "$lab/jent" "$lab/jent-probes"
+PYTHONPATH=polaroid python3 -B -m unittest test_stock_jitter test_seeder
+```
+
+The build pins the revision and checks the AOSP conditioner input length.
+Both ARMv7 PIEs use OSR 3, JENT_FORCE_FIPS, no internal timer thread,
+mandatory memory locking and a 12 s process alarm. Each requests 192 bytes
+twice and clears each buffer before continuing. This approximates the input
+sizes of initial conditioning and a later reseed. It does not execute either
+operation. The host test injects a short first read and a second read error.
+
+The physical runs used UID 2000 and a unique directory on /dev tmpfs.
+Both executables matched their host copies on readback and were removed.
+The old linker warned about DT_FLAGS_1 and version tags. The default
+stock_jitter failed at mlock(262144) with errno 12, library EMEM and
+exit 2. The shell's locked-memory limit was 65536 bytes. No limits changed.
+An earlier eight-read experiment hit the alarm. The final stock_jitter_small
+uses JENT_MAX_MEMSIZE_32kB. Three fresh processes exited zero.
+
+| Run | Initialization (ms) | First 192 bytes (ms) | Second 192 bytes (ms) |
+| --- | ---: | ---: | ---: |
+| 1 | 984 | 1488 | 1472 |
+| 2 | 930 | 1482 | 1487 |
+| 3 | 874 | 1510 | 1544 |
+
+These timings are for a running stock OS. They do not measure entropy
+quality, prove compliance, or establish startup behavior on the new kernel.
+Keep the diagnostic out of the system image. Before considering integration,
+evaluate the target timer and source under early boot conditions and verify
+the actual memory budget and health checks on the target kernel.
+
 #### Rockchip Crypto v1 error paths in guest RAM
 
 The 3.10.104 [RK3126 include](https://github.com/rockchip-linux/kernel/blob/6c04d006ae881944d32c19e68b992d0bd5ab4fde/arch/arm/boot/dts/rk3126.dtsi#L1-L39)
