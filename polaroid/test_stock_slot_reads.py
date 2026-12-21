@@ -197,6 +197,23 @@ class SlotReadTest(unittest.TestCase):
     @unittest.skipUnless(os.getenv("STOCK_RECOVERY") and os.getenv("STOCK_DTB"),
                          "needs private recovery and matching board tree")
     def test_recovery_kernel_handoff(self):
+        self.recovery_handoff()
+
+    @unittest.skipUnless(os.getenv("STOCK_RECOVERY") and os.getenv("STOCK_DTB"),
+                         "needs private recovery and matching board tree")
+    def test_recovery_arm_decompression(self):
+        import hashlib
+        from qemu_handoff import run as decompress_arm
+        from stock_kernel import decompress
+
+        regs, kernel, tree, base, initrd = self.recovery_handoff()
+        # Pin the executable wrapper as well as the embedded LZO stream.
+        self.assertEqual(hashlib.sha256(kernel).hexdigest(),
+                         "af01b047ac031c9144e2ec23b6f03ac6e8a6735eb007e3616dc6dbb17bacd283")
+        decompress_arm(regs[4], kernel, regs[2], decompress(kernel), tree,
+                       loader_regs=regs, external_ramdisk=(base, initrd))
+
+    def recovery_handoff(self):
         import subprocess
         from check_fdt_relocation import relocate
         from check_radio import cells
@@ -237,6 +254,7 @@ class SlotReadTest(unittest.TestCase):
             self.assertFalse(any(x.startswith(b"initrd=") for x in args))
             self.assertEqual([x for x in args if x.startswith(b"mtdparts=")],
                              [self.line.split()[-1].replace(b":", b":0x00002000@0x00000000(parameter),", 1)])
+            return entries[0], kernel, result, ramdisk, initrd
 
     def test_recovery_needs_stored_selector_and_single_bank(self):
         from check_fdt_relocation import relocate

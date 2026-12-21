@@ -1,0 +1,19 @@
+{
+  "tadu": 2,
+  "id": "t-c3ef9e10-19d9-4e4b-9b28-1b90eff927db",
+  "title": "Run stock recovery ARM decompressor under QEMU to first Linux instruction",
+  "state": "done",
+  "category": "general",
+  "type": "task",
+  "priority": "high",
+  "created": "2026-12-21",
+  "started": "2026-12-21",
+  "assignees": [
+    "agent:codex"
+  ],
+  "closed": "2026-12-21",
+  "result": "Run stock recovery ARM decompressor under QEMU to first Linux instruction",
+  "evidence": [
+    "Pinned ARM decompressor stopped at 0x60008000. All 14278840 Image, 82048 DTB and 2864840 initrd bytes matched. 388 tests passed. No hardware access."
+  ]
+}

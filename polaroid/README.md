@@ -2550,6 +2550,22 @@ It stops before executing the recovery kernel. This is a replay with the
 diagnostic PARM, virtual monitor, modeled board callbacks and selected
 bootrk routines. It does not test a physical reboot or restoration.
 
+With QEMU TCG and lzop available, replay the next step from polaroid
+using the same private inputs and Unicorn environment:
+
+```sh
+python3 -B -m unittest test_stock_slot_reads.SlotReadTest.test_recovery_arm_decompression
+```
+
+This checks the entire stock zImage digest before executing its ARM
+decompressor in a fresh Cortex-A7 VM. The test transfers the observed
+registers, zImage, fixed tree and ramdisk to QEMU. There is no attached
+storage or network. A breakpoint stops execution at 0x60008000 before
+the first instruction of the uncompressed kernel. All 14278840 bytes
+matched the host lzop result, R0 through R2 were preserved and the
+82048-byte DTB and 2864840-byte ramdisk remained intact. The VM does
+not inherit physical DDR, caches or controller state from U-Boot.
+
 The test stubs fastboot setup, delays, logging and display/power checks.
 After preboot returns, the stored-record test calls the relocated
 `bootrk` handler with the compiled default command as its only argument.
