@@ -250,6 +250,26 @@ class SlotTest(unittest.TestCase):
             log = surface + b"MID4X10-" + marker + b"\r\n"
             self.assertEqual(slot_observed(log, h5_client=False, framework=True, health=True, desktop=True), done)
 
+    def test_dw_desktop_cli_requirements(self):
+        script = Path(__file__).with_name("qemu_early.py")
+        help_text = subprocess.run([os.environ.get("PYTHON", "python3"), str(script), "--help"],
+                                   check=True, capture_output=True, text=True).stdout
+        self.assertIn("--dw-desktop POWER_TEST_KO", help_text)
+        self.assertIn("simulated Health and Launcher3", help_text)
+
+        with self.assertRaisesRegex(ValueError, "DW desktop requires --dw-vm-runtime"):
+            early(Path("unused"), dw_desktop=Path("mid4x10_power_test.ko"))
+        with self.assertRaisesRegex(ValueError, "DW desktop requires --dw-vm-runtime"):
+            early(Path("unused"), dw_desktop=Path("mid4x10_power_test.ko"), dw_vm_runtime=True,
+                  qemu_monitor_health=Path("health.ko"))
+        with self.assertRaisesRegex(ValueError, "DW desktop requires --dw-vm-runtime"):
+            early(Path("unused"), dw_desktop=Path("mid4x10_power_test.ko"), dw_vm_runtime=True,
+                  qemu_monitor_desktop=True)
+        with self.assertRaisesRegex(ValueError, "DW VM runtime requires --dw-brightness"):
+            early(Path("unused"), dw_vm_runtime=True)
+        with self.assertRaisesRegex(ValueError, "brightness sweep requires --dw-backlight"):
+            early(Path("unused"), dw_vm_runtime=True, dw_brightness=True, dw_lvds_mesa=Path("mesa"))
+
     def test_health_stop(self):
         with self.assertRaisesRegex(ValueError, "Health needs"):
             early(Path("unused"), qemu_monitor_health=Path("unused"))
@@ -294,6 +314,24 @@ class SlotTest(unittest.TestCase):
                            (panel + kill + b"init: Service 'zygote' (pid 312) received SIGKILL", True)):
             self.assertEqual(slot_observed(text, h5_client=False, framework=False, lvds=True,
                                            brightness=True), done)
+
+    def test_dw_desktop_brightness_stop_policy(self):
+        surface = b"init: ... started service 'surfaceflinger' has pid 315\n"
+        sweep = b"MID4X10-brightness-end\r\n"
+        timeout = b"MID4X10-display-timeout\r\n"
+        watchdog = b"W/Watchdog( 1026): *** WATCHDOG KILLING SYSTEM PROCESS: Blocked in handler\n"
+        goodbye = b"W/Watchdog( 1026): *** GOODBYE!\r\n"
+        for log, done in ((surface + sweep, False), (surface + timeout, True),
+                          (surface + b"MID4X10-panel-end\n", False),
+                          (surface + b"MID4X10-battery-error\n", True),
+                          (surface + sweep + b"echo MID4X10-window-end\n", False),
+                          (surface + sweep + b"MID4X10-window-end\n", True),
+                          (surface + sweep + b"MID4X10-window-error\n", True),
+                          (surface + watchdog, False), (surface + watchdog + timeout, False),
+                          (surface + watchdog + goodbye, True)):
+            with self.subTest(log=log):
+                self.assertEqual(slot_observed(log, h5_client=False, framework=False, health=True,
+                                               desktop=True, lvds=True, brightness=True), done)
 
     def test_brightness_console(self):
         from check_pwm import check_sweep
@@ -542,6 +580,18 @@ cmd() {
             prepare(tree, "console=ttyGS0 rdinit=/init maxcpus=4", radio=True)
             self.assertEqual(get("-ts", "/", "compatible"), board + " linux,dummy-virt")
             self.assertNotIn("h5-test", get("-l", "/").split())
+            shutil.copyfile(src, tree)
+            virt_psci_tree(tree, single=True)
+            with self.assertRaisesRegex(ValueError, "isolated DW guest"):
+                prepare(tree, "console=ttyGS0 rdinit=/init maxcpus=4", dw_card=True, power_test=True)
+            with self.assertRaisesRegex(ValueError, "isolated DW guest"):
+                prepare(tree, "console=ttyGS0 rdinit=/init maxcpus=0 nr_cpus=1", isolated=True,
+                        power_test=True)
+            prepare(tree, "console=ttyGS0 rdinit=/init maxcpus=0 nr_cpus=1", isolated=True,
+                    dw_card=True, power_test=True)
+            self.assertEqual(get("-ts", "/", "compatible"), board + " linux,dummy-virt")
+            self.assertEqual(get("-ts", "/mmc@10214000", "status"), "okay")
+            self.assertEqual(get("-ts", "/i2c@2005a000", "status"), "disabled")
             shutil.copyfile(src, tree)
             virt_psci_tree(tree, single=True)
             prepare(tree, "console=ttyGS0 rdinit=/init maxcpus=4", radio=True, h5=True)

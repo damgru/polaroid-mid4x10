@@ -293,6 +293,13 @@ class GicTest(unittest.TestCase):
         with self.assertRaises(ValueError):
             check_vm_rng(normal)
 
+    def test_power_only_first_stage(self):
+        module = ("lib/modules/mid4x10_power_test.ko", 0o100644, b"arm")
+        with patch("monitor_slot.health_modules", return_value=[module]):
+            entries = guest_modules(Path("unused"), health=Path("fixture"))
+        self.assertEqual(entries, [("lib", 0o40755, b""), ("lib/modules", 0o40755, b""),
+                                   ("lib/modules/modules.options", 0o100644, b""), module])
+
     def test_crypto_first_stage_includes_module_directories(self):
         from qemu_early import crypto_modules
         with tempfile.TemporaryDirectory() as tmp:

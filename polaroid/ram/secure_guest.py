@@ -13,7 +13,7 @@ BOOTARGS = "console=ttyAMA0,115200n8 rdinit=/init loglevel=8 panic=1 clk_ignore_
 
 # QEMU userdebug serial shell only. Binder registration can precede
 # a usable display and package permission checks by several minutes.
-BRIGHTNESS = (
+BRIGHTNESS_LOG = (
     b"logcat -b events -b main -b system -b crash -v brief "
     b"SystemServer:I AndroidRuntime:E Watchdog:W DisplayPowerController:D "
     b"Zygote:I boot_progress_preload_start:I boot_progress_preload_end:I "
@@ -23,6 +23,8 @@ BRIGHTNESS = (
     b"DisplayManagerService:I boot_progress_system_run:I boot_progress_ams_ready:I "
     b"boot_progress_enable_screen:I UserController:I ActivityManager:W PowerManagerService:I "
     b"main:W art:W zygote:W ZygoteInit:W crash_dump32:E '*:F' &\n"
+)
+BRIGHTNESS_SWEEP = (
     # PowerManager overrides brightness until PHASE_BOOT_COMPLETED, even
     # when DisplayManager reports ON and echoes the requested setting.
     b"ready=0; for i in $(seq 1 300); do "
@@ -40,6 +42,14 @@ BRIGHTNESS = (
     b"else echo MID4X10-display-timeout; fi; echo MID4X10-brightness-end\n"
 )
 
+
+BRIGHTNESS = BRIGHTNESS_LOG + BRIGHTNESS_SWEEP
+LVDS_DESKTOP_LOG = BRIGHTNESS_LOG.replace(
+    b"ActivityManager:W", b"ActivityManager:I LockSettingsService:I uc_send_user_broadcast:I HWUI:W libEGL:W "
+    b"minigbm:I gralloc4:W "
+    b"am_proc_start:I am_proc_bound:I am_proc_died:I wm_restart_activity:I "
+    b"wm_on_top_resumed_gained_called:I wm_activity_launch_time:I KeyguardTransitionRepository:I"
+)
 
 # Serial shell in a fresh QEMU snapshot only. The keyguard's own display
 # timeout can expire before SystemUI finishes its first transition.
@@ -92,7 +102,10 @@ def boot(tmp, bios, kernel, ram, bootargs, *, card=None, timeout=45, rng=False, 
         raise ValueError("broadcast queue check needs the SD desktop")
     if usb and not health:
         raise ValueError("USB check needs the SD guest console")
-    if health and (not framework or relocated_tree is None):
+    lvds_home = lvds and desktop
+    if lvds_home and not (shared is not None and brightness and health and not framework):
+        raise ValueError("LVDS desktop requires shared brightness and Health guest")
+    if health and (not (framework or lvds_home) or relocated_tree is None):
         raise ValueError("battery trace needs the SD framework console")
     secure = tmp / "secure.log"
     if audio_wake and not (framework and desktop):
@@ -159,7 +172,7 @@ def boot(tmp, bios, kernel, ram, bootargs, *, card=None, timeout=45, rng=False, 
                         b"dumpsys -t 10 SurfaceFlinger --displays; "
                         b"echo MID4X10-panel-end\n")
                     if brightness:
-                        vm.stdin.write(BRIGHTNESS)
+                        vm.stdin.write(LVDS_DESKTOP_LOG if lvds_home else BRIGHTNESS)
                     vm.stdin.flush()
                     requested = True
                 if framework and not requested and b"started service 'surfaceflinger' has pid " in current:
@@ -235,12 +248,15 @@ def boot(tmp, bios, kernel, ram, bootargs, *, card=None, timeout=45, rng=False, 
                                        b"echo MID4X10-wakeup-end\n")
                     vm.stdin.write(b"echo MID4X10-battery-start; dumpsys -t 45 battery && "
                                    b"echo MID4X10-battery-end || echo MID4X10-battery-error\n")
+                    if lvds_home:
+                        vm.stdin.write(BRIGHTNESS_SWEEP)
                     vm.stdin.flush()
                     checking_battery = True
-                if desktop and requested and not checking_home and re.search(
+                home_ready = not lvds_home or re.search(rb"^MID4X10-brightness-end\r*\n", current, re.M)
+                if desktop and home_ready and requested and not checking_home and re.search(
                         rb"^I/UserController *\( *\d+\): Finished processing BOOT_COMPLETED for u0\r*\n",
                         current, re.M):
-                    if health:
+                    if health and not lvds_home:
                         vm.stdin.write(b"echo MID4X10-bt-start; dumpsys -t 45 bluetooth_manager | "
                                        b"grep -E '^  State: |^Bluetooth crashed [0-9]+ times?$'; "
                                        b"echo MID4X10-bt-end\n")

@@ -6,7 +6,7 @@ import subprocess
 import unittest
 from xml.etree import ElementTree
 
-from check_pwm import check_hwc, check_sweep, duties, duty_ticks
+from check_pwm import check_handoff, check_hwc, check_sweep, duties, duty_ticks
 
 
 class PwmTest(unittest.TestCase):
@@ -41,6 +41,24 @@ class PwmTest(unittest.TestCase):
             with self.assertRaises(ValueError):
                 duties(b"MID4X10-PWM0 " + bad)
 
+    def test_handoff(self):
+        start = b"MID4X10-panel-start\n"
+        write = b"MID4X10-PWM0 period=1856 duty=931 ctrl=11\n"
+        screen = b"I/DisplayPowerController(  618): Window Manager Policy screenTurningOn complete\n"
+        ready = b"I/boot_progress_ams_ready(  618): 327076\n"
+        old = write.replace(b"931", b"735")
+        log = start + write + screen + ready
+        check_handoff(log.replace(b"\n", b"\r\n") + old)
+        for bad in (log + log, start + screen + write + ready, log.replace(b" 618", b" 777", 1),
+                    log.replace(ready, old + write + ready), log.replace(write, b""),
+                    log.replace(ready, b"MID4X10-PWM0 period=1856 duty=0 ctrl=8\n" + ready)):
+            with self.assertRaises(ValueError):
+                check_handoff(bad)
+
+    @unittest.skipUnless(os.getenv("PWM_HANDOFF_LOG"), "requires LVDS startup trace")
+    def test_private_handoff(self):
+        check_handoff(Path(os.environ["PWM_HANDOFF_LOG"]).read_bytes())
+
     def test_android_requests(self):
         log = b"MID4X10-brightness-start\n"
         for level, ticks in ((b"0.25", b"458"), (b"0.75", b"1390"), (b"0.5", b"924")):
@@ -50,7 +68,13 @@ class PwmTest(unittest.TestCase):
         check_sweep(log.replace(b"\n", b"\r\n"))
         ready = b"MID4X10-power-boot-complete\n"
         check_sweep(ready + log, require_boot=True)
-        for invalid in (log, log + ready, ready + ready + log, b"echo " + ready + log,
+        synced = log.replace(b"result=0.25", b"result=0.2519685").replace(b"duty=458", b"duty=465")
+        synced = synced.replace(b"result=0.75", b"result=0.7519685")
+        check_sweep(ready + synced.replace(b"start", b"start[  513.328054] binder: release"), require_boot=True)
+        for invalid in (ready + synced.replace(b"duty=465", b"duty=458"),
+                        ready + synced.replace(b"0.2519685", b"0.2519686"),
+                        ready + synced.replace(b"start", b"start corrupted"),
+                        log, log + ready, ready + ready + log, b"echo " + ready + log,
                         ready + log + b"  mBrightnessReason=override(boot)\n"):
             with self.assertRaises(ValueError):
                 check_sweep(invalid, require_boot=True)

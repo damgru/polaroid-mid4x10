@@ -349,6 +349,11 @@ def guest_modules(build, vkms=None, rng=None, *, radio=None, h5=None, health=Non
         entries.extend(input_modules(build, usb_dummy=True))
     if health is not None:
         from monitor_slot import health_modules
+        # A standalone LVDS guest has neither VKMS nor virtio-rng to
+        # create the parent directories before the module in newc.
+        if not entries:
+            entries.extend([("lib", 0o40755, b""), ("lib/modules", 0o40755, b""),
+                            ("lib/modules/modules.options", 0o100644, b"")])
         entries.extend(health_modules(build, health))
     if radio is not None:
         from monitor_slot import radio_modules
@@ -1082,7 +1087,9 @@ def early(build, *, memory=False, full_stock=None, irq=False, timer=False, pid1=
           selector_record=False, check_generic_uprobes=False, store_uboot=None, single_bank=False, sd_idblock=None,
           dw_monitor_qemu=None, dw_withhold_rng=False, dw_crypto_v1=None, check_all_uprobes=False,
           dw_jitter=None, dw_lvds=False, dw_lvds_mesa=None, dw_lvds_gralloc=None,
-          dw_backlight=False, dw_brightness=False, dw_vm_runtime=False):
+          dw_backlight=False, dw_brightness=False, dw_vm_runtime=False, dw_desktop=None):
+    require(not dw_desktop or (dw_vm_runtime and not qemu_monitor_health and not qemu_monitor_desktop),
+            "DW desktop requires --dw-vm-runtime without the VKMS Health or desktop options")
     require(not dw_vm_runtime or (dw_brightness and dw_lvds_mesa),
             "DW VM runtime requires --dw-brightness and --dw-lvds-mesa")
     require(not dw_brightness or dw_backlight, "brightness sweep requires --dw-backlight")
@@ -1228,7 +1235,8 @@ def early(build, *, memory=False, full_stock=None, irq=False, timer=False, pid1=
         entry = android_entry(init)
         display = qemu_monitor_graphics[0] if qemu_monitor_graphics else qemu_vkms
         modules = guest_modules(build, display, qemu_rng, radio=qemu_radio, h5=qemu_h5,
-                                health=qemu_monitor_health, usb=qemu_monitor_usb, builtin_rng=builtin_rng)
+                                health=qemu_monitor_health or dw_desktop, usb=qemu_monitor_usb,
+                                builtin_rng=builtin_rng)
         if dw_crypto_v1:
             modules = merge_modules(crypto_modules(build, dw_crypto_v1, dw_monitor_qemu) + modules)
         payload = first_stage(init, sd=True, metadata=True, extra=modules)
@@ -1326,7 +1334,7 @@ def early(build, *, memory=False, full_stock=None, irq=False, timer=False, pid1=
                     virt_psci_tree(path, single=not (qemu_dual or qemu_quad), secure=True, quad=qemu_quad,
                                    isolated=selector_record)
                     args = monitor_slot.prepare(path, args, isolated=selector_record, dw_card=bool(dw_monitor_qemu),
-                                                crypto=bool(dw_crypto_v1),
+                                                crypto=bool(dw_crypto_v1), power_test=bool(dw_desktop),
                                                 radio=bool(qemu_radio), dual=qemu_dual,
                                                 quad=qemu_quad, h5=qemu_h5 is not None, vq0=qemu_vq0, rom=qemu_rom)
                 if qemu_rng is not None:
@@ -1466,9 +1474,9 @@ def early(build, *, memory=False, full_stock=None, irq=False, timer=False, pid1=
                                            brightness=dw_brightness,
                                            radio=bool(qemu_radio), trace_rng=qemu_rng is not None and not dw_withhold_rng,
                                            h5_client=qemu_h5_client is not None,
-                                           framework=qemu_monitor_framework, health=bool(qemu_monitor_health),
+                                           framework=qemu_monitor_framework, health=bool(qemu_monitor_health or dw_desktop),
                                            low_rate=qemu_low_rate, usb=qemu_monitor_usb,
-                                           desktop=qemu_monitor_desktop, single_queue=qemu_single_queue,
+                                           desktop=bool(qemu_monitor_desktop or dw_desktop), single_queue=qemu_single_queue,
                                            dual=qemu_dual, quad=qemu_quad, storage_trace=qemu_storage_trace,
                                            wakeup_stats=qemu_wakeup_stats)
                 if dw_lvds:
@@ -1583,6 +1591,8 @@ if __name__ == "__main__":
                         help="model Rockchip FDT and initrd reservations and check them before CMA")
     parser.add_argument("--dw-crypto-v1", type=Path, metavar="DRIVER",
                         help="build the virtual Crypto v1 provider from pinned Rockchip source")
+    parser.add_argument("--dw-desktop", type=Path, metavar="POWER_TEST_KO",
+                        help="check simulated Health and Launcher3 in the DW brightness guest")
     parser.add_argument("--dw-vm-runtime", action="store_true",
                         help="use the extended VM timeouts and storage profile for the LVDS brightness test")
     parser.add_argument("--dw-brightness", action="store_true", help="request display brightness changes in the DW VM")
@@ -1687,7 +1697,7 @@ if __name__ == "__main__":
               selector_record=args.selector_record, store_uboot=args.store_uboot,
               single_bank=args.single_bank, sd_idblock=args.sd_idblock, dw_monitor_qemu=args.dw_monitor_qemu,
               dw_withhold_rng=args.dw_withhold_rng, dw_crypto_v1=args.dw_crypto_v1, dw_jitter=args.dw_jitter,
-              dw_vm_runtime=args.dw_vm_runtime,
+              dw_vm_runtime=args.dw_vm_runtime, dw_desktop=args.dw_desktop,
               dw_brightness=args.dw_brightness, dw_backlight=args.dw_backlight, dw_lvds=args.dw_lvds,
               dw_lvds_mesa=args.dw_lvds_mesa, dw_lvds_gralloc=args.dw_lvds_gralloc,
               check_generic_uprobes=args.check_generic_uprobes, check_all_uprobes=args.check_all_uprobes,
@@ -1705,7 +1715,7 @@ if __name__ == "__main__":
         raise SystemExit(str(error)) from None
     stage = "time_init" if args.irq else "IRQ initialization"
     end = "after tick_periodic" if args.timer else f"before {stage}"
-    if args.qemu_monitor_desktop:
+    if args.qemu_monitor_desktop or args.dw_desktop:
         print("Observed the Android desktop on the virtual SD guest. No physical boot tested.")
     elif args.tablet_system or args.qemu_monitor:
         print("Stopped after observing early Android services. No boot completion or physical boot tested.")

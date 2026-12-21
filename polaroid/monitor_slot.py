@@ -11,7 +11,7 @@ from tee_image import frames, framework_start, verify
 
 
 def prepare(path, args, *, radio=False, h5=False, vq0=False, rom=0, dual=False, quad=False, isolated=False,
-            dw_card=False, crypto=False):
+            dw_card=False, crypto=False, power_test=False):
     """Add virtual PL011 and OP-TEE before the loader's final FDT fixups."""
     require(not (dual and quad), "choose a single CPU profile")
     if isolated:
@@ -44,7 +44,8 @@ def prepare(path, args, *, radio=False, h5=False, vq0=False, rom=0, dual=False, 
     if crypto:
         require(dw_card, "virtual RNG requires the DW test guest")
         put("/chosen", "mid4x10,virtual-crypto-v1", 0x0b000000)
-    if radio or crypto:
+    require(not power_test or (dw_card and isolated), "DW power test requires isolated DW guest")
+    if radio or crypto or power_test:
         # Keep board matching first. The virtual fixtures require dummy-virt.
         compatible = subprocess.check_output(["fdtget", "-ts", path, "/", "compatible"], text=True).split()
         put("/", "compatible", *compatible, "linux,dummy-virt")
@@ -260,8 +261,11 @@ def slot_observed(log, *, h5_client, framework, health=False, usb=False, desktop
         # Let it finish the diagnostic before stopping the VM.
         if b"*** WATCHDOG KILLING SYSTEM PROCESS:" in log:
             return b"*** GOODBYE!" in log.rsplit(b"*** WATCHDOG KILLING SYSTEM PROCESS:", 1)[1]
-        return re.search(rb"^MID4X10-brightness-end\r*$", log, re.M) is not None
-    if lvds:
+        if not desktop:
+            return re.search(rb"^MID4X10-brightness-end\r*$", log, re.M) is not None
+        if re.search(rb"^MID4X10-display-timeout\r*\n", log, re.M):
+            return True
+    if lvds and not brightness:
         return re.search(rb"^MID4X10-panel-end\r*$", log, re.M) is not None
     if h5_client and b"Service 'vendor.mid4x10-vm-hci' (pid " not in log:
         return False

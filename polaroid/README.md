@@ -1987,6 +1987,38 @@ and mScreenBrightness=0.39763778, matching the unchanged 735 active
 ticks. PowerManagerService holds the default brightness until
 PHASE_BOOT_COMPLETED. An ON display alone starts the test too early.
 
+Replay the boot handoff separately with
+`python3 -B polaroid/check_pwm.py --handoff normal.log`. With the old
+default 102 the duty changed from 931 to 735 before AMS readiness.
+With 129 it stayed at 931 through the screen transition and AMS
+readiness. After power boot completion, both runs passed the three
+requests on replay. The first request briefly produced 458 ticks and
+settled at 465. BrightnessSynchronizer maps a float to 1..255 with
+Math.round, so 0.25 can return as 64/254 (0.2519685) and 0.75 as
+191/254 (0.7519685). The checker accepts only the requested value or
+its exact synchronized representation and requires the duty for the
+actual readback. The final duties were 465, 1390 and 924. A kernel
+message interrupted one start marker. Replay handles this specific
+timestamped suffix. No physical panel measurements were made.
+
+To exercise the desktop in the same VM, add `--dw-desktop POWER_TEST_KO`
+to the extended brightness command. Build the fixture separately:
+
+```sh
+cp -r polaroid/kernel/axp192 "$PRIVATE/axp192"
+make -C "$LINUX" O="$OUT" M="$PRIVATE/axp192" ARCH=arm LLVM=1 MID4X10_TEST=1 modules
+POWER_TEST_KO="$PRIVATE/axp192/mid4x10_power_test.ko"
+```
+
+This adds linux,dummy-virt only to the isolated guest tree. The first
+standalone ramdisk lacked /lib/modules. After adding parent directories
+before the module, healthd reported the simulated 97% and 4127 mV.
+The full test also requires BatteryService, BOOT_COMPLETED and focused,
+drawn Launcher3 windows. Keep this separate from VKMS results. Settings
+aborted in SkiaOpenGLPipeline::getFrame without an EGL surface in both
+brightness runs. SELinux denied HWUI access to card0. Keep primary
+node restrictions in place while investigating the render path.
+
 In two standard-timeout trials Zygote received SIGABRT during class
 preload, once with each animation. Both runs showed two distinct
 WIN0 samples. The low-rate run also passed the playback PID check.
