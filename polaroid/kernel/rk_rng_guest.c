@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: GPL-2.0
-// Diskless QEMU only. No platform binding or real Rockchip addresses.
+// QEMU only. No platform binding or real Rockchip addresses.
 #include "vendor-read.h"
 #include <linux/cred.h>
 

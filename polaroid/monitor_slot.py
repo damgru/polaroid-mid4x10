@@ -10,7 +10,8 @@ from ram import secure_guest, system_disk
 from tee_image import frames, framework_start, verify
 
 
-def prepare(path, args, *, radio=False, h5=False, vq0=False, rom=0, dual=False, quad=False, isolated=False, dw_card=False):
+def prepare(path, args, *, radio=False, h5=False, vq0=False, rom=0, dual=False, quad=False, isolated=False,
+            dw_card=False, crypto=False):
     """Add virtual PL011 and OP-TEE before the loader's final FDT fixups."""
     require(not (dual and quad), "choose a single CPU profile")
     if isolated:
@@ -40,8 +41,11 @@ def prepare(path, args, *, radio=False, h5=False, vq0=False, rom=0, dual=False, 
             subprocess.run(["fdtput", path, "/h5-test", "polaroid,emulate-vq0"], check=True)
             if rom:
                 subprocess.run(["fdtput", path, "/h5-test", "polaroid,rom1"], check=True)
-    if radio:
-        # Keep board matching first. Only the virtual radio fixture accepts dummy-virt.
+    if crypto:
+        require(dw_card, "virtual RNG requires the DW test guest")
+        put("/chosen", "mid4x10,virtual-crypto-v1", 0x0b000000)
+    if radio or crypto:
+        # Keep board matching first. The virtual fixtures require dummy-virt.
         compatible = subprocess.check_output(["fdtget", "-ts", path, "/", "compatible"], text=True).split()
         put("/", "compatible", *compatible, "linux,dummy-virt")
 

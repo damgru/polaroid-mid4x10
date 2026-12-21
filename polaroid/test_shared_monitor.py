@@ -134,13 +134,46 @@ class SharedMonitorTransferTest(unittest.TestCase):
         with self.assertRaisesRegex(ValueError, "prng_seeder failed"):
             qemu_early.check_vm_rng(log, builtin_rng=True)
 
+    def test_crypto_provider_is_exclusive(self):
+        for options in ({}, {"dw_monitor_qemu": Path("qemu"), "qemu_rng": Path("virt-rng")},
+                        {"dw_monitor_qemu": Path("qemu"), "dw_withhold_rng": True}):
+            with self.assertRaisesRegex(ValueError, "virtual Crypto v1"):
+                qemu_early.early(Path("unused"), dw_crypto_v1=Path("driver"), **options)
+
+    def test_crypto_reads_must_come_from_seeder(self):
+        from ram.rng_fault import READ
+        root = b"init: Switching root"
+        start = b"init: ... started service 'prng_seeder' has pid 14"
+        log = b"\n".join([b"Loaded kernel module /lib/modules/rk_rng_guest.ko", root,
+                          start, READ, READ, READ, b"started service 'surfaceflinger' has pid 20"])
+        qemu_early.check_crypto_rng(log)
+        for bad in (log + READ, log.replace(READ, b"", 1), log.replace(READ, b"bad", 1) + READ,
+                    log.replace(root, start), log + b"virtio-rng.ko", log + b"Timed out initializing conditioner",
+                    log + b"Service 'prng_seeder' (pid 14) exited"):
+            with self.assertRaises(ValueError):
+                qemu_early.check_crypto_rng(bad)
+
+    @unittest.skipUnless(os.getenv("DW_CRYPTO_LOGS"), "needs the shared Crypto v1 guest")
+    def test_crypto_guest(self):
+        from check_network_boot import check_network_boot
+        from monitor_slot import verify_slot_boot
+        folder = Path(os.environ["DW_CRYPTO_LOGS"])
+        log = (folder / "normal.log").read_bytes()
+        verify_slot_boot(log, (folder / "secure.log").read_bytes(), dw_card=True)
+        qemu_early.check_crypto_rng(log)
+        check_network_boot(log)
+        with self.assertRaises(ValueError):
+            qemu_early.check_vm_rng(log, builtin_rng=True)
+
     def test_dw_environment_is_private_to_guest(self):
         from ram.rockchip_boot import monitor_env
-        with patch.dict(os.environ, MID4X10_EMPTY_SLOT="1", MID4X10_CARD="0", MID4X10_GIC_ALIAS="0"):
+        with patch.dict(os.environ, MID4X10_EMPTY_SLOT="1", MID4X10_CARD="0", MID4X10_GIC_ALIAS="0", MID4X10_RNG="1"):
             env = monitor_env(Path("qemu"))
             self.assertEqual(env["MID4X10_CARD"], "1")
             self.assertEqual(env["MID4X10_GIC_ALIAS"], "1")
             self.assertNotIn("MID4X10_EMPTY_SLOT", env)
+            self.assertNotIn("MID4X10_RNG", env)
+            self.assertEqual(monitor_env(Path("qemu"), crypto=True)["MID4X10_RNG"], "1")
             for key in ("MID4X10_CARD", "MID4X10_EMPTY_SLOT", "MID4X10_GIC_ALIAS"):
                 self.assertNotIn(key, monitor_env(None))
             self.assertEqual(os.environ["MID4X10_CARD"], "0")

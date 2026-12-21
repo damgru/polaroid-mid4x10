@@ -384,6 +384,45 @@ def merge_modules(entries):
     return [(path, mode, data) for (path, mode), data in combined.items()]
 
 
+def crypto_modules(build, vendor, emulator):
+    from ram.rng_fault import build_guest
+    from ram.rockchip_boot import monitor_env
+
+    config = set((build / ".config").read_text().splitlines())
+    require({"CONFIG_HW_RANDOM=y", "# CONFIG_HW_RANDOM_VIRTIO is not set",
+             "CONFIG_PM=y", "CONFIG_MODULES=y", "CONFIG_ARM=y"} <= config,
+            "virtual Crypto v1 requires built-in hwrng core and runtime PM")
+    subprocess.run([Path(__file__).with_name("kernel") / "check-rk312x.sh", "android", build], check=True)
+    # Verify the emulator before adding a virtual MMIO property to the test DT.
+    with tempfile.TemporaryDirectory() as folder:
+        tree = Path(folder) / "probe.dtb"
+        subprocess.run([emulator, "-M", f"virt,secure=on,gic-version=2,highmem=off,dumpdtb={tree}",
+                        "-nodefaults", "-display", "none", "-nic", "none", "-cpu", "cortex-a7"],
+                       env=monitor_env(emulator, crypto=True), check=True, timeout=10)
+        require(cells(tree, "/chosen", "mid4x10,virtual-crypto-v1") == (0x0b000000,),
+                "missing virtual Crypto v1 window")
+    name = "rk_rng_guest.ko"
+    return [("lib", 0o40755, b""), ("lib/modules", 0o40755, b""),
+            ("lib/modules/modules.options", 0o100644, b""),
+            ("lib/modules/" + name, 0o100644, build_guest(build, vendor)),
+            ("lib/modules/modules.dep", 0o100644, (name + ":\n").encode()),
+            ("lib/modules/modules.load", 0o100644, (name + "\n").encode())]
+
+
+def check_crypto_rng(log):
+    from ram.rng_fault import READ
+    module = b"Loaded kernel module /lib/modules/rk_rng_guest.ko"
+    start = b"init: ... started service 'prng_seeder' has pid "
+    require(b"virtio-rng" not in log and b"rng-core.ko" not in log and
+            log.count(module) == log.count(start) == 1 and
+            0 <= log.find(module) < log.find(b"init: Switching root") < log.find(start) and
+            log.count(READ) == log.count(b"MID4X10 RNG: seeder read ") == 3 and
+            log.find(start) < log.find(READ) <= log.rfind(READ) <
+            log.find(b"started service 'surfaceflinger' has pid "),
+            "expected three seeder reads from virtual Crypto v1 before SurfaceFlinger")
+    check_seeder_alive(log)
+
+
 def seeder_timeout(log):
     if b"Timed out opening hwrng /dev/hw_random" in log:
         return "prng_seeder timed out on /dev/hw_random"
@@ -414,6 +453,10 @@ def check_vm_rng(log, *, builtin_rng=False):
     valid_core = core == -1 if builtin_rng else 0 <= core < rng
     require(valid_core and starts and 0 <= rng < root < starts[0].start(), "missing RNG modules or seeder start")
     require(len({m[1] for m in starts}) == 1, "repeated prng_seeder start")
+    check_seeder_alive(log)
+
+
+def check_seeder_alive(log):
     require(not seeder_timeout(log) and not any(marker in log for marker in (
         b"prng_seeder: Hanging forever", b"prng_seeder: launch terminated",
         b"Service 'prng_seeder' (pid")),
@@ -990,10 +1033,13 @@ def early(build, *, memory=False, full_stock=None, irq=False, timer=False, pid1=
           boot_cpu_only=False, qemu_storage_trace=False, qemu_wakeup_stats=False, qemu_quad=False,
           check_seeder=False, loader_entry=False, relocated_entry=False, same_monitor=False,
           selector_record=False, check_generic_uprobes=False, store_uboot=None, single_bank=False, sd_idblock=None,
-          dw_monitor_qemu=None, dw_withhold_rng=False):
+          dw_monitor_qemu=None, dw_withhold_rng=False, dw_crypto_v1=None):
+    require(not dw_crypto_v1 or (dw_monitor_qemu and not dw_withhold_rng and not qemu_rng
+                                 and not qemu_monitor_framework and not qemu_h5_client),
+            "virtual Crypto v1 needs the early DW monitor guest without virtio RNG")
     require(not dw_withhold_rng or (dw_monitor_qemu and not qemu_monitor_framework and not qemu_h5_client),
             "withholding RNG requires the early DW monitor test")
-    require(not dw_monitor_qemu or (single_bank and qemu_rng and qemu_monitor and same_monitor
+    require(not dw_monitor_qemu or (single_bank and (qemu_rng or dw_crypto_v1) and qemu_monitor and same_monitor
                                     and qemu_sd_guard and boot_cpu_only and not qemu_monitor_usb),
             "DW monitor requires the guarded single-bank shared monitor, boot CPU and virtual RNG")
     require(not single_bank or (not trust_gap and selector_record and store_uboot),
@@ -1121,6 +1167,8 @@ def early(build, *, memory=False, full_stock=None, irq=False, timer=False, pid1=
         display = qemu_monitor_graphics[0] if qemu_monitor_graphics else qemu_vkms
         modules = guest_modules(build, display, qemu_rng, radio=qemu_radio, h5=qemu_h5,
                                 health=qemu_monitor_health, usb=qemu_monitor_usb, builtin_rng=builtin_rng)
+        if dw_crypto_v1:
+            modules = merge_modules(crypto_modules(build, dw_crypto_v1, dw_monitor_qemu) + modules)
         payload = first_stage(init, sd=True, metadata=True, extra=modules)
     else:
         payload = archive(probe_init() if pid1 else b"unused").ljust(1260000, b"\0")
@@ -1209,6 +1257,7 @@ def early(build, *, memory=False, full_stock=None, irq=False, timer=False, pid1=
                     virt_psci_tree(path, single=not (qemu_dual or qemu_quad), secure=True, quad=qemu_quad,
                                    isolated=selector_record)
                     args = monitor_slot.prepare(path, args, isolated=selector_record, dw_card=bool(dw_monitor_qemu),
+                                                crypto=bool(dw_crypto_v1),
                                                 radio=bool(qemu_radio), dual=qemu_dual,
                                                 quad=qemu_quad, h5=qemu_h5 is not None, vq0=qemu_vq0, rom=qemu_rom)
                 if qemu_rng is not None:
@@ -1255,7 +1304,8 @@ def early(build, *, memory=False, full_stock=None, irq=False, timer=False, pid1=
                 shared = guests.enter_context(start(Path(tmp), work, loader_fdt, build, card,
                                                     sd_payload=loader_code if store_uboot else None, single_bank=single_bank,
                                                     trace_rng=qemu_rng is not None and not dw_withhold_rng,
-                                                    dw_qemu=dw_monitor_qemu, withhold_rng=dw_withhold_rng))
+                                                    dw_qemu=dw_monitor_qemu, crypto=bool(dw_crypto_v1),
+                                                    withhold_rng=dw_withhold_rng or bool(dw_crypto_v1)))
                 relocated = (shared.cpu, kernel, blob)
             elif relocated_entry:
                 from qemu_stock_reset import run as reset_loader
@@ -1378,7 +1428,13 @@ def early(build, *, memory=False, full_stock=None, irq=False, timer=False, pid1=
                         print(f"PASS H5 VQ0 ROM {qemu_rom} download and HCI reset on simulated serdev")
                     print("PASS RTL8723BS H5 SYNC and CONFIG on simulated serdev")
                 print("PASS kernel command line matches ARM SD selection and /chosen")
-                if dw_withhold_rng:
+                if dw_crypto_v1:
+                    from check_network_boot import check_network_boot
+                    check_network_boot(normal)
+                    print("PASS Tethering BPF objects, netd1shot and netd start")
+                    check_crypto_rng(normal)
+                    print("PASS prng_seeder read 192 bytes from virtual Crypto v1 before SurfaceFlinger")
+                elif dw_withhold_rng:
                     check_withheld_rng(normal, Path(tmp) / "rng.trace")
                     print("CONTROL: prng_seeder conditioner timed out without the virtual RNG device")
                 elif qemu_rng is not None:
@@ -1437,6 +1493,8 @@ if __name__ == "__main__":
                         help="skip platform secondary reset preparation and check the limit before PID 1")
     parser.add_argument("--rockchip-fixups", action="store_true",
                         help="model Rockchip FDT and initrd reservations and check them before CMA")
+    parser.add_argument("--dw-crypto-v1", type=Path, metavar="DRIVER",
+                        help="build the virtual Crypto v1 provider from pinned Rockchip source")
     parser.add_argument("--dw-withhold-rng", action="store_true",
                         help="negative control: keep the RNG module but omit the DW monitor guest RNG device")
     parser.add_argument("--dw-monitor-qemu", type=Path,
@@ -1529,7 +1587,7 @@ if __name__ == "__main__":
               loader_entry=args.loader_entry, relocated_entry=args.relocated_entry, same_monitor=args.same_monitor,
               selector_record=args.selector_record, store_uboot=args.store_uboot,
               single_bank=args.single_bank, sd_idblock=args.sd_idblock, dw_monitor_qemu=args.dw_monitor_qemu,
-              dw_withhold_rng=args.dw_withhold_rng,
+              dw_withhold_rng=args.dw_withhold_rng, dw_crypto_v1=args.dw_crypto_v1,
               check_generic_uprobes=args.check_generic_uprobes,
               loader_fdt=args.loader_fdt, loader_args=args.loader_args, trust_gap=args.trust_gap,
               qemu_monitor=args.qemu_monitor, qemu_radio=args.qemu_radio, qemu_h5=args.qemu_h5,

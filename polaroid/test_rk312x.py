@@ -63,6 +63,23 @@ class Rk312xTest(unittest.TestCase):
             self.config.write_text(options + "CONFIG_HW_RANDOM_" + extra + "\n")
             self.verify("config", "additional RNG backend")
 
+    def test_android_needs_arm_jit_and_slub_patches(self):
+        options = ("BPF_JIT_ALWAYS_ON", "ARM_V7_SLUB_CMPXCHG64", "HAVE_ALIGNED_STRUCT_PAGE")
+        jit = ("jit_add32", "jit_add64", "jit_fetch_add64", "jit_xchg64", "jit_cmpxchg64")
+        config = self.options + "".join(f"CONFIG_{value}=y\n" for value in options)
+        rows = "".join(f"c0000000 t {name}\n" for name in SYMBOLS + jit)
+        self.symbols.write_text(rows)
+        for option in options:
+            self.config.write_text(config.replace(f"CONFIG_{option}=y", ""))
+            self.verify("linked")
+            self.verify("android", option)
+        self.config.write_text(config)
+        self.verify("android")
+        for symbol in jit:
+            self.symbols.write_text(rows.replace(symbol + "\n", symbol + "_unrelated\n"))
+            self.verify("linked")
+            self.verify("android", symbol)
+
     def test_reject_incomplete_or_unrelated_symbols(self):
         self.verify("linked", "System.map")
         rows = [f"c0000000 {kind} {symbol}\n" for symbol, kind in zip(SYMBOLS, "ttTT")]

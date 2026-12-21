@@ -5,7 +5,7 @@
 
 +#include "qemu/guest-random.h"
 +
-+/* Synthetic Crypto v1 window for the diskless seeder probe only. */
++/* Synthetic Crypto v1 window for the virtual seeder probes only. */
 +typedef struct MidRNG {
 +    MemoryRegion mmio;
 +    uint32_t data[8];

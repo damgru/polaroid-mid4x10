@@ -274,6 +274,23 @@ class GicTest(unittest.TestCase):
         with self.assertRaises(ValueError):
             check_vm_rng(normal)
 
+    def test_crypto_first_stage_includes_module_directories(self):
+        from qemu_early import crypto_modules
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            (root / ".config").write_text("CONFIG_ARM=y\nCONFIG_MODULES=y\nCONFIG_PM=y\n"
+                                         "CONFIG_HW_RANDOM=y\n# CONFIG_HW_RANDOM_VIRTIO is not set\n")
+            with patch("qemu_early.subprocess.run"), patch("ram.rng_fault.build_guest", return_value=b"arm"), \
+                    patch("qemu_early.cells", return_value=(0x0b000000,)) as cells:
+                entries = crypto_modules(root, root / "driver", root / "emulator")
+                self.assertEqual(entries[:2], [("lib", 0o40755, b""), ("lib/modules", 0o40755, b"")])
+                files = {path: data for path, _, data in entries}
+                self.assertEqual(files["lib/modules/modules.load"], b"rk_rng_guest.ko\n")
+                self.assertEqual(files["lib/modules/rk_rng_guest.ko"], b"arm")
+                cells.return_value = (0,)
+                with self.assertRaisesRegex(ValueError, "virtual Crypto v1 window"):
+                    crypto_modules(root, root / "driver", root / "emulator")
+
     def test_virtual_rng_module_merge(self):
         with tempfile.TemporaryDirectory() as tmp:
             build = Path(tmp)

@@ -1,8 +1,8 @@
 #!/usr/bin/env bash
 # The QEMU virt machine can boot even without the physical board's CRU.
 set -euo pipefail
-if [[ $# != 2 || ( $1 != config && $1 != linked ) ]]; then
-    echo "Usage: $0 config|linked KERNEL_OUTPUT" >&2
+if [[ $# != 2 || ( $1 != config && $1 != linked && $1 != android ) ]]; then
+    echo "Usage: $0 config|linked|android KERNEL_OUTPUT" >&2
     exit 2
 fi
 here=$(dirname "$(realpath "$0")")
@@ -21,7 +21,15 @@ if grep -qx CONFIG_HW_RANDOM_OPTEE=y "$2/.config"; then
     fi
     symbols+=(optee_rng_probe optee_rng_read devm_hwrng_register)
 fi
-if [[ $1 == linked ]]; then
+# Keep the original stages available for older boot diagnostics. Full
+# Android on this ARM32 kernel also needs the JIT and SLUB backports.
+if [[ $1 == android ]]; then
+    for option in BPF_JIT_ALWAYS_ON ARM_V7_SLUB_CMPXCHG64 HAVE_ALIGNED_STRUCT_PAGE; do
+        grep -qx "CONFIG_${option}=y" "$2/.config" || { echo "Missing CONFIG_$option" >&2; exit 1; }
+    done
+    symbols+=(jit_add32 jit_add64 jit_fetch_add64 jit_xchg64 jit_cmpxchg64)
+fi
+if [[ $1 != config ]]; then
     for symbol in "${symbols[@]}"; do
         grep -Eq "^[[:xdigit:]]+ [Tt] $symbol$" "$2/System.map" ||
             { echo "Missing built-in $symbol in $2/System.map" >&2; exit 1; }

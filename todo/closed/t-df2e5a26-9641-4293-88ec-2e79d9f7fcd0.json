@@ -1,0 +1,19 @@
+{
+  "tadu": 2,
+  "id": "t-df2e5a26-9641-4293-88ec-2e79d9f7fcd0",
+  "title": "Boot the guarded Android 17 DesignWare guest with virtual Crypto v1 in place of virtio RNG",
+  "state": "done",
+  "category": "general",
+  "type": "task",
+  "priority": "high",
+  "created": "2026-12-21",
+  "started": "2026-12-21",
+  "assignees": [
+    "agent:codex"
+  ],
+  "closed": "2026-12-21",
+  "result": "Boot the guarded Android 17 DesignWare guest with virtual Crypto v1 in place of virtio RNG",
+  "evidence": [
+    "Two complete product SD guest trials reached SurfaceFlinger through virtual Crypto v1, with 192 bytes from the seeder callbacks and successful Tethering, netd1shot and netd checks. 177 tests passed. Separate 4 GiB board diagnostic reached second stage without the test provider. No physical boot."
+  ]
+}

@@ -65,12 +65,14 @@ def check_virtual_gic(work):
         raise ValueError("requires a virtual GIC, never use a board ELF")
 
 
-def monitor_env(dw_qemu):
+def monitor_env(dw_qemu, *, crypto=False):
     env = os.environ.copy()
-    for key in ("MID4X10_GIC_ALIAS", "MID4X10_EMPTY_SLOT", "MID4X10_CARD"):
+    for key in ("MID4X10_GIC_ALIAS", "MID4X10_EMPTY_SLOT", "MID4X10_CARD", "MID4X10_RNG"):
         env.pop(key, None)
     if dw_qemu:
         env.update(MID4X10_GIC_ALIAS="1", MID4X10_CARD="1")
+        if crypto:
+            env["MID4X10_RNG"] = "1"
     return env
 
 

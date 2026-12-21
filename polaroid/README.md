@@ -1818,6 +1818,36 @@ logs named wrong-medium.log, wrong-uuid.log, wrong-card.log and short-data.log.
 Set DW_CONTROL_LOGS to a separate directory with normal.log and secure.log
 from the control run.
 
+#### DesignWare SD with the virtual Crypto v1 provider
+
+Rebuild the patched IRQ emulator and use a complete local Linux build,
+including source, configuration, System.map, Module.symvers and the
+ARM build tools. Use the Android VDPU TEE RNG BTF profile with the
+counter, wakelock, SLUB and ADC window patches from the kernel guide.
+Run the [virtual Crypto v1 probe](kernel/README.md#android-seeder-through-virtual-crypto-v1)
+first. Use the same pinned driver source.
+
+In the shared monitor command above, replace `--qemu-rng "$RNG_OUT"`
+with `--dw-crypto-v1 "$PRIVATE_WORK/rockchip-rng.c"`. Omit
+`--dw-withhold-rng`. The runner checks the linked Android kernel
+and the emulator's own generated device tree before adding a virtual
+window to the temporary guest tree. The kernel module is compiled
+outside the checkout. The shared guest has no virtio RNG device.
+Keep this diagnostic initramfs and tree off the physical tablet.
+Set DW_CRYPTO_LOGS to a separate private folder containing normal.log
+and secure.log to replay the checks in test_shared_monitor.
+
+The local ARM 7.3.9 build produced an 8,775,864-byte zImage with
+1,512,688 bytes of decompression margin. The SD guard rejected the
+four invalid media configurations. With the accepted card, the kernel
+recorded three 64-byte reads from prng_seeder at 17.6 s, followed by
+a successful vdc earlyBootEnded at 26.2 s. The Tethering loader loaded
+all five expected BPF objects, netd1shot returned zero and netd
+started. Zygote and SurfaceFlinger started at 68.6 and 74.2 s.
+The kernel build still emitted resolve_btfids warnings. In the guest
+ArtTest, ProcessManagement and DisruptiveApp still failed to load.
+This run ends before boot completion and does not test a Wi-Fi link.
+
 #### Private normal-mode SD boot block
 
 Add `--sd-idblock "$RKDEV_SRC" "$MINI_LOADER"` alongside

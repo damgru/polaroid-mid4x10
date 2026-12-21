@@ -1361,6 +1361,19 @@ The test module selects two disjoint groups in Linux lib/test_bpf.c by
 name. All eight upstream non-fetching word and doubleword addition cases
 passed with JIT in the ARMv7 VM. The module stays outside the product.
 
+Before testing a complete Android SD image, run
+`polaroid/kernel/check-rk312x.sh android "$RNG_SD_OUT"` against the
+finished build. This includes the existing linked check, requires the
+ARMv7 SLUB and aligned-page settings and checks all five ARM JIT helper
+symbols from the counter and wakelock patches. The older config and
+linked modes remain available for reproducing early diagnostics.
+
+A local 7.3.9 build without the two JIT patches passed the linked check
+and started KeyMint. NetBpfLoad then failed to load the required
+`schedcls_tether_downstream6_ether` program from offload.o and the guest
+restarted. A successful seeder read alone cannot establish Android
+network readiness. The static check does not exercise BPF programs.
+
 ### Wakelock accounting on ARMv7
 
 For Android 17 apply the additional patch after the counter patch
