@@ -410,9 +410,9 @@ the read-only virtual disk.
 
 The live stock SDIO function reported 024c:b723, class 07 and
 rtl8723bs-vq0 under 10218000.rksdmmc. The stock DT sets four data lines,
-37.5 MHz, in-band SDIO interrupts and keep-power-in-suspend. The 1800 mV
-reference in the vendor tree is a hint. The boot log reports reference
-voltage control disabled. Measure the actual rail before switching it.
+37.5 MHz, in-band SDIO interrupts and keep-power-in-suspend. The vendor tree contains
+`sdio_vref = <1800>`. The RK3126 WLAN parser skips this property.
+Measure the actual rail before switching it.
 
 The live 8723bs_vq0 module reported v4.3.16_13854.20150410_BTCOEX20150119-5844.
 Read-only module parameters included rtw_btcoex_enable=1, rtw_ant_num=-1,
@@ -483,12 +483,22 @@ mode bytes in either order gives REG95H masked by 0x8f equal to 0x85.
 The three unrelated bits survive. This is the state expected by the
 new provider. It does not show that the bootloader configures it.
 
-The test supplies post-probe structures with separate enable lines,
-no additional reset GPIOs and a successful reference-voltage callback.
-Eight rfkill transitions exercised both orders of Wi-Fi and Bluetooth.
-The Wi-Fi callback requests the reference before raising GPIO3 and
-waits 100 ms after each GPIO3 change. On shutdown it releases the
-reference after that wait. The disabled mmc-pwrseq-simple node now
+The replay now executes rfkill_wlan_probe on a synthetic platform device.
+OF lookups use the matched WLAN node. Bluetooth starts with a synthetic
+post-probe structure. With rockchip_soc_id set to 0x31260000, the parser
+reads the chip type, GPIO3 and its polarity. The probe clears GPIO3 and
+calls rockchip_wifi_voltage_select with a zero reference field. Neither
+the probe nor eight radio transitions write the simulated GRF page.
+As a positive control the same parser with the RK3288 ID reads 1800 mV
+and the selector writes 0x00100010 at simulated GRF offset 0x380.
+This isolates the WLAN path. Other code or hardware may set the rail.
+The radio checker and SD packer reject sdio_vref, vqmmc and vqmmc2
+supplies, voltage-ranges and SD UHS modes on the disabled SDIO host.
+
+The Wi-Fi power routine calls rockchip_wifi_ref_voltage before raising
+GPIO3 and after the 100 ms shutdown delay. With vref_ctrl_enable absent
+the replay completes without invoking regulator helpers. Both GPIO3
+transitions retain the 100 ms wait. The disabled mmc-pwrseq-simple node now
 requests 100 ms after reset release and 100000 µs after assertion.
 Linux uses a sleep range on power-off. No SDIO voltage is selected here.
 

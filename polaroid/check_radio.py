@@ -81,7 +81,16 @@ def check_power(stock, radio):
     check_radio_power(stock, radio)
 
 
+def check_sdio_voltage(tree):
+    # RK3126 stock WLAN skips sdio_vref. No measured supply or switch yet.
+    props = subprocess.check_output(["fdtget", "-p", tree, "/mmc@10218000"], text=True).split()
+    unverified = {"sdio_vref", "vqmmc-supply", "vqmmc2-supply", "voltage-ranges"}
+    unexpected = sorted(p for p in props if p in unverified or p.startswith("sd-uhs-"))
+    require(not unexpected, f"unverified SDIO voltage settings: {unexpected}")
+
+
 def check_radio_power(stock, radio):
+    check_sdio_voltage(radio)
     bus = "/i2c@20072000"
     old = bus + "/axp192@34"
     pmic = bus + "/pmic@34"

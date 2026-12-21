@@ -1,0 +1,13 @@
+{
+  "tadu": 2,
+  "id": "t-ddccb78a-a535-4036-8c76-9e13117bd577",
+  "title": "Confirm Polaroid SDIO electrical supply and bootloader pin state before enabling RTL8723BS",
+  "state": "pending",
+  "category": "general",
+  "type": "task",
+  "priority": "high",
+  "created": "2026-12-21",
+  "notes": [
+    "Trace RK3126 SDIO pad setup in the loader and confirm the physical I/O supply before enabling the host. Stock WLAN ignores sdio_vref on RK3126. Stock ADB shell lacks access to mmc2/ios."
+  ]
+}

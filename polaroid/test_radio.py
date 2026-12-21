@@ -58,6 +58,7 @@ class RadioTest(unittest.TestCase):
                 ("/wlan-pwrseq", "reset-gpios", "u", [str(gpio), "1", "1"]),
                 ("/serial@20064000/bluetooth", "enable-gpios", "u", [str(gpio), "1", "1"]),
                 ("/i2c@20072000/pmic@34", "interrupts", "u", ["9", "2"]),
+                ("/mmc@10218000", "vqmmc-supply", "u", ["1"]),
                 ("/radio-gpio", "status", "s", ["okay"]),
             ):
                 tree.write_bytes(source.read_bytes())
@@ -87,4 +88,13 @@ class RadioTest(unittest.TestCase):
                 changed.write_bytes(tree.read_bytes())
                 subprocess.run(["fdtput", "-t", "s", changed, node, "status", "okay"], check=True)
                 with self.subTest(node=node), self.assertRaises(ValueError):
+                    board_tree(changed, output, identity)
+
+            for key, values in (("sdio_vref", ["1800"]), ("vqmmc-supply", ["1"]),
+                                ("vqmmc2-supply", ["1"]), ("voltage-ranges", ["1700", "1950"]),
+                                ("sd-uhs-sdr50", [])):
+                changed = Path(tmp) / "voltage.dtb"
+                changed.write_bytes(tree.read_bytes())
+                subprocess.run(["fdtput", "-t", "u", changed, "/mmc@10218000", key, *values], check=True)
+                with self.subTest(key=key), self.assertRaisesRegex(ValueError, "unverified SDIO voltage"):
                     board_tree(changed, output, identity)
