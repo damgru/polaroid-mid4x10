@@ -75,6 +75,11 @@ def check_tree(path, uid):
 
 def assemble(args, tmp):
     require(not args.store_uboot or args.selector_record, "stored U-Boot needs --selector-record")
+    block = None
+    if args.sd_idblock:
+        from sd_idblock import build as build_idblock
+        require(args.store_uboot, "SD ID block requires --store-uboot")
+        block = build_idblock(*args.sd_idblock)
     check_system(args.system)
     kernel, _ = check_build(args.build)
     init = read_local(args.product / "ramdisk/init", 8 * MIB)
@@ -93,7 +98,7 @@ def assemble(args, tmp):
     verify_slot(kernel, payload, uid, read_local(zimage, BOOT), blob)
     if args.store_uboot:
         with card.open("r+b") as disk:
-            loader = store_uboot(disk, args.selector, args.store_uboot)
+            loader = store_uboot(disk, args.selector, args.store_uboot, idblock=block)
     else:
         loader = load(args.selector)
     with card.open("rb") as disk, args.system.open("rb") as raw:
@@ -145,13 +150,15 @@ def build(args):
         card = assemble(args, Path(directory))
         card.chmod(0o400)
         os.link(card, output)
-    print("PASS private guarded SD layout and simulated board handoff. No early loader or hardware boot.")
+    print("PASS private guarded SD layout and simulated board handoff. BootROM and hardware untested.")
 
 
 if __name__ == "__main__":
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--selector-record", action="store_true",
-                        help="include the stock SD selector fixture in the private file, without an early loader")
+                        help="include the SD selector record required by the optional boot stages")
+    parser.add_argument("--sd-idblock", type=Path, nargs=2, metavar=("RKDEV_SRC", "MINI_LOADER"),
+                        help="include the pinned normal SD boot block in a private diagnostic only")
     parser.add_argument("--store-uboot", type=Path, metavar="RKBIN_INPUTS",
                         help="include verified private U-Boot copies and replay the pinned MiniLoader reads")
     for name in ("build", "product", "system", "stock_dtb", "boot", "recovery",

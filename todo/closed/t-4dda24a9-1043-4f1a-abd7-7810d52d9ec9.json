@@ -1,0 +1,19 @@
+{
+  "tadu": 2,
+  "id": "t-4dda24a9-1043-4f1a-abd7-7810d52d9ec9",
+  "title": "Generate and verify a normal-mode RK3126 SD boot block from pinned public DDR and MiniLoader inputs",
+  "state": "done",
+  "category": "general",
+  "type": "task",
+  "priority": "high",
+  "created": "2026-12-21",
+  "started": "2026-12-21",
+  "assignees": [
+    "agent:codex"
+  ],
+  "closed": "2026-12-21",
+  "result": "Generate and verify a normal-mode RK3126 SD boot block from pinned public DDR and MiniLoader inputs",
+  "evidence": [
+    "78 tests passed. 4 GiB private SD diagnostic with vendor-formatted 136 sectors matched five stock first sectors and payloads, passed two eMMC states, rejected six mutations and reached pre-IRQ. No physical media touched."
+  ]
+}

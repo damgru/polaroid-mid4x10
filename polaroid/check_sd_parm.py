@@ -115,7 +115,9 @@ def selection(payload, sectors, *, stock=True, emmc=None, failed_sectors=None, g
                 sd_disk.seek(b * BLOCK)
                 data = sd_disk.read(c * BLOCK)
                 if b == 64:
-                    require(data == headers()[2], "expected the complete normal SD selector record")
+                    if data != headers()[2]:
+                        from sd_idblock import verify_record
+                        verify_record(sd_disk, data)
                 else:
                     require(data == sectors, "SD parameter window changed")
                 v.mem_write(d, data)

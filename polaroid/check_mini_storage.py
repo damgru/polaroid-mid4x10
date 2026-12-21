@@ -5,7 +5,7 @@ import stat
 from check_rkbin import pinned
 from check_sd_selector import checked_loader, headers
 from check_stock import read_local, require
-from recover_boot_regions import SLOT, STARTS
+from recover_boot_regions import FW_BASE, SLOT, STARTS
 
 BASE = 0x63001000 - 0x3bc
 NAND, EMMC, SD = 0x6300ff5c, 0x6300ffa0, 0x6300ffe4
@@ -132,8 +132,8 @@ def replay(inputs, record, *, emmc=True, sd_error=None, emmc_error=False, tail=b
     return (chosen, kind, word(EMMC + 4), word(SD + 4), reads)
 
 
-def store_uboot(disk, selector, inputs):
-    """Populate only the existing U-Boot extent of a new private diagnostic."""
+def store_uboot(disk, selector, inputs, *, idblock=None):
+    """Populate U-Boot and optionally the SD boot block in a new private file."""
     require(stat.S_ISREG(os.fstat(disk.fileno()).st_mode), "expected regular diagnostic file")
     partition = read_local(selector, 4 * SLOT)
     expected = checked_loader(partition)
@@ -148,6 +148,18 @@ def store_uboot(disk, selector, inputs):
     disk.seek(start)
     require(disk.read(len(partition)) == bytes(len(partition)), "occupied U-Boot extent")
     pinned(inputs, "rk312xminiloaderall.bin")
+    if idblock is not None:
+        from sd_idblock import verify, verify_record
+        verify(idblock)
+        prefix_size = (FW_BASE - 64) * 512
+        disk.seek(64 * 512)
+        require(disk.read(prefix_size) == record.ljust(prefix_size, b"\0"), "occupied SD boot area")
+        disk.seek(64 * 512)
+        require(disk.write(idblock) == len(idblock), "short SD ID block write")
+        disk.seek(64 * 512)
+        record = disk.read(2048)
+        verify_record(disk, record)
+        print("PASS normal-mode SD ID block at sector 64 with DDR and MiniLoader payloads")
     disk.seek(start)
     require(disk.write(partition) == len(partition), "short U-Boot write")
     disk.seek(start)

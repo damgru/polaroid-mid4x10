@@ -1540,8 +1540,8 @@ write it to a tablet or card. By default the stock selector chooses eMMC
 when it reads the blank sectors at LBA 64. In this default profile only
 the simulator supplies the SD marker. The virtual monitor provides
 the initial reset snapshot and simulated split RAM description. It
-is absent from the output. The default omits U-Boot. All profiles omit
-DDR initialization and MiniLoader code.
+is absent from the output. The default omits U-Boot. Only the explicit
+`--sd-idblock` profile includes DDR initialization and MiniLoader code.
 
 Use the Linux 7.3.9 SD build with GPIO2_A3 detection, the matching
 product ramdisk, a raw Android 17 tablet system, and the private inputs
@@ -1581,6 +1581,38 @@ or its handoff. Relocated bootrk fetched 17146 kernel sectors, 3104
 ramdisk sectors and a 29681-byte board DTB from this same file. The
 kernel reached the pre-IRQ checkpoint with the board tree. This run
 stopped before Android init. Do not write the file to physical media.
+
+#### Private normal-mode SD boot block
+
+Add `--sd-idblock "$RKDEV_SRC" "$MINI_LOADER"` alongside
+`--selector-record --store-uboot "$RKBIN_INPUTS"` to the board command.
+Use the pinned comparison package and public inputs described above.
+Set `RKDEV_SRC` to the extracted source directory from the
+[Debian Pine64 source archive](https://deb.debian.org/debian/pool/main/r/rkdeveloptool/rkdeveloptool_1.32+pine64git20240226.17823e9.orig.tar.xz).
+The helper verifies three source files and uses g++ to compile only
+the vendor block formatter and its support routines. No USB utility
+is linked or invoked. The normal SD mode is set before calculating
+the sector checksums. No eMMC identity or device metadata is copied.
+
+The 69632-byte fixture occupies LBA 64–199. It replaces the synthetic
+record in a newly created file after confirming the remainder up to
+PARM is empty. The first sector and both payloads match all five eMMC
+copies. The other three header sectors differ. A whole-block digest
+check covers both the DDR and MiniLoader payloads even when U-Boot
+requests only the first four sectors. This is a single SD block.
+The four redundant U-Boot copies are a separate region.
+
+To check the finished file, export `RKDEV_SRC`, `MINI_LOADER`,
+`RKBIN_INPUTS`, `SD_SELECTOR`, `EMMC_BACKUP` and `RK_SD_DIAGNOSTIC`
+(the new private output). Run
+`python3 -B -m unittest discover -v -s polaroid -p test_sd_idblock.py`
+with Unicorn installed. Check for skipped tests. The final file passed
+both simulated eMMC initialization states. Six mutations including
+the last byte of FlashBoot were rejected. The normal SD path passed
+the board pre-IRQ test. Execution starts in the already relocated
+MiniLoader storage code. ROM media choice, DDR training, MiniLoader
+startup and hardware handoff are untested. Keep the image private and
+off physical media.
 
 With the stored record the factory code selected SD mode 1 and never
 requested eMMC initialization, including when its simulated eMMC
