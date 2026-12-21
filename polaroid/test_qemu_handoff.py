@@ -12,6 +12,17 @@ from qemu_handoff import IMAGE, observe_monitor_entry, request, run, set_entry
 
 
 class DebuggerTest(unittest.TestCase):
+    def test_relocated_entry_requires_the_checked_addresses(self):
+        packet = bytearray(68)
+        jump = (0, 3066, 0x65600000, 0x6594eb34, 0x62000000)
+        set_entry(packet, jump[4], jump[2], jump)
+        self.assertEqual(struct.unpack_from("<2I", packet, 56), jump[3:])
+        for index in (2, 4):
+            bad = list(jump)
+            bad[index] += 4
+            with self.assertRaisesRegex(ValueError, "loader registers"):
+                set_entry(packet, bad[4], bad[2], tuple(bad))
+
     def test_stock_jump_registers(self):
         packet = bytearray(range(80))
         old = bytes(packet)

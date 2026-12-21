@@ -1381,6 +1381,45 @@ detection, image acceptance and actual kernel handoff remain untested.
 The virtual card is not a standalone boot medium. Do not write it to
 a device or infer that the board can cold boot without working eMMC.
 
+### Private board SD diagnostic without virtual device edits
+
+`board_sd.py` creates a **loaderless diagnostic file only**. Never
+write it to a tablet or card. The stock selector chooses eMMC when
+it reads the blank sectors at LBA 64. The SD branch below relies on
+a marker supplied only by the simulator. The virtual monitor provides
+the initial reset snapshot and simulated split RAM description. It
+is absent from the output, as are U-Boot and DDR initialization code.
+
+Use the Linux 7.3.9 SD build with GPIO2_A3 detection, the matching
+product ramdisk, a raw Android 17 tablet system, and the private inputs
+from the single-core monitor test. Use clang with LLD, ARM binutils,
+dtc tools, QEMU, Unicorn, e2fsprogs and util-linux. Choose a new filename
+in a private directory outside the checkout.
+
+```sh
+python3 -B polaroid/board_sd.py "$TEE_SD_OUT" "$PRODUCT" "$TABLET_RAW" \
+    "$STOCK_DTB" "$BOOT" "$RECOVERY" "$PARM" "$SD_SELECTOR" \
+    "$RKRAM_WORK" "$PRIVATE/board-diagnostic.raw"
+BOARD_SYSTEM="$TABLET_RAW" python3 -B -m unittest discover -s polaroid -p test_board_sd.py
+```
+
+The builder checks ext4 read-only, verifies SDK 37 and the tablet fstab,
+and compares all 2 GiB of system after writing the private file. The
+4 GiB GPT has a 12 MiB boot slot, 1536 MiB of fresh data and 64 MiB of
+metadata in addition to system. The first-stage guard binds the boot
+UUID and all four partition extents. Only CPU0 is listed. The board
+SD pins and console are checked again after the ARM loader fixups.
+
+In the recorded test, relocated bootrk read the 29681-byte DTB from
+the boot slot. A separate QEMU process took the registers and the
+resulting tree without PCI, interrupt controller or timer substitutions.
+At Image entry the 1589248-byte ramdisk and 32896-byte final tree
+matched. Linux parsed the boot configuration, reserved CMA and excluded
+the simulated 16 MiB trust range. At `init_IRQ` its command line matched
+the loader output byte for byte. Only then did the builder retain the
+file with mode 0400. This test ends before interrupt setup, card probing,
+PID 1 or KeyMint. It provides no evidence of real BootROM selection.
+
 ### SD discovery with firmware-supplied boot arguments
 
 The Rockchip reference U-Boot implementation in

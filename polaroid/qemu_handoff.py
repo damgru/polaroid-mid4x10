@@ -91,7 +91,9 @@ def set_entry(regs, entry, expected_r2, loader_regs):
     if loader_regs is None:
         struct.pack_into("<I", regs, 8, expected_r2)
         return
-    require(loader_regs == (0, 3066, expected_r2, 0x60005b34, entry),
+    require(loader_regs == (0, 3066, expected_r2, 0x60005b34, entry) or
+            ((entry, expected_r2) == (0x62000000, 0x65600000) and
+             loader_regs == (0, 3066, expected_r2, 0x6594eb34, entry)),
             "loader registers do not match Linux inputs")
     struct.pack_into("<3I", regs, 0, *loader_regs[:3])
     struct.pack_into("<2I", regs, 14 * 4, *loader_regs[3:])
