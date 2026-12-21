@@ -1,0 +1,13 @@
+--- a/drivers/phy/rockchip/phy-rockchip-inno-dsidphy.c
++++ b/drivers/phy/rockchip/phy-rockchip-inno-dsidphy.c
+@@ -181,4 +181,5 @@
+ #define T_TA_WAIT_CNT(x)			UPDATE(x, 5, 0)
+ /* LVDS Register Part: reg00 */
++#define RK3126_LVDS_MSB_SEL			BIT(0)
+ #define LVDS_DIGITAL_INTERNAL_RESET_MASK	BIT(2)
+ #define LVDS_DIGITAL_INTERNAL_RESET_DISABLE	BIT(2)
+@@ -655,0 +657,4 @@
++	/* Restore the vendor D7 selection after APB reset, before release. */
++	if (of_machine_is_compatible("polaroid,midb147pce51"))
++		phy_update_bits(inno, REGISTER_PART_LVDS, 0x00,
++				RK3126_LVDS_MSB_SEL, RK3126_LVDS_MSB_SEL);

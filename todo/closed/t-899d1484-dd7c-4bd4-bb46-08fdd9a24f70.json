@@ -1,0 +1,19 @@
+{
+  "tadu": 2,
+  "id": "t-899d1484-dd7c-4bd4-bb46-08fdd9a24f70",
+  "title": "Restore vendor RK3126 LVDS PHY MSB select after the APB reset on Polaroid",
+  "state": "done",
+  "category": "general",
+  "type": "task",
+  "priority": "high",
+  "created": "2026-12-21",
+  "started": "2026-12-21",
+  "assignees": [
+    "agent:codex"
+  ],
+  "closed": "2026-12-21",
+  "result": "Restore vendor RK3126 LVDS PHY MSB select after the APB reset on Polaroid",
+  "evidence": [
+    "Rebuilt ARM Linux 7.3.9. Linked PHY replay now releases at 0x05 from zero, control 0x04. All 8 cases and 15 panel/GPU/display tests passed. DW-MMC SD snapshot reached Android second_stage without changing the backing image. No physical panel test."
+  ]
+}

@@ -21,6 +21,7 @@ for n in 0001 0002 0003 0004 0005 0006 0011 0013 0014; do
     git -C "$out/linux" apply "$root/kernel/mainline/$n"-*.patch
 done
 git -C "$out/linux" apply --unidiff-zero "$here/mid4x10-lvds.patch"
+git -C "$out/linux" apply --unidiff-zero "$here/mid4x10-lvds-phy.patch"
 cat "$here/probe.config" "$here/rk312x.config" "$here/display.config" > "$out/combined.config"
 build=(make -s -C "$out/linux" O="$out/build" ARCH=arm LLVM=1)
 "${build[@]}" KCONFIG_ALLCONFIG="$out/combined.config" allnoconfig

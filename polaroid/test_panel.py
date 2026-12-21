@@ -176,6 +176,81 @@ class PanelTest(unittest.TestCase):
         return bytes(vm.mem_read(dmode, 28))
 
     @unittest.skipUnless(os.getenv("PANEL_BUILD"), "requires ARM SD build and Unicorn")
+    def test_lvds_phy(self):
+        """Exercise the actual Innosilicon LVDS reset and lane sequence."""
+        from unicorn import UC_HOOK_CODE, UC_HOOK_MEM_WRITE
+        from unicorn.arm_const import UC_ARM_REG_R0 as R0
+        import struct
+
+        build = Path(os.environ["PANEL_BUILD"])
+        tree = build / "rk3126-midb147pce51-sd.dtb"
+        node = "/phy@20038000"
+        self.assertEqual(cell(tree, "/lvds", "phys"), cell(tree, node, "phandle"))
+        self.assertEqual(subprocess.check_output(["fdtget", tree, node, "status"]).strip(), b"disabled")
+        self.assertEqual(subprocess.check_output(["fdtget", "-tx", tree, node, "reg"]).split(),
+                         [b"20038000", b"4000"])
+        vm, symbols = arm_image(build)
+        start, until, respond = self.arm_calls(vm, symbols)
+        phy, inno, base = 0x10000, 0x11000, 0x12000
+
+        def put(ptr, value):
+            vm.mem_write(ptr, struct.pack("<I", value))
+
+        def word(ptr):
+            return int.from_bytes(vm.mem_read(ptr, 4), "little")
+
+        # Linux 7.3.9 ARM32 phy.dev.driver_data and inno.phy_base.
+        put(phy + 64, inno)
+        put(inno + 24, base)
+        start("inno_dsidphy_set_mode", phy, 18, 0)
+        self.assertEqual(until()[0], 0)
+        self.assertEqual(word(inno + 36), 18)
+
+        events = []
+
+        def stub(cpu, address, size, name):
+            arg = cpu.reg_read(R0)
+            if name == "of_machine_compatible_match":
+                self.assertEqual(bytes(cpu.mem_read(word(arg), 22)), b"polaroid,midb147pce51\0")
+                self.assertEqual(word(arg + 4), 0)
+                respond(int(enabled))
+                return
+            if name in ("reset_control_assert", "reset_control_deassert", "msleep"):
+                events.append((name, arg))
+            respond()
+
+        def write(cpu, access, addr, size, value, data):
+            self.assertEqual(size, 4)
+            events.append((addr - base, value))
+
+        # Clocks, PM, reset controller and time are external to this PHY.
+        for name in ("clk_prepare", "clk_enable", "__pm_runtime_resume", "reset_control_assert",
+                     "reset_control_deassert", "usleep_range_state", "arm_heavy_mb", "msleep",
+                     "__loop_const_udelay", "of_machine_compatible_match"):
+            vm.hook_add(UC_HOOK_CODE, stub, name, begin=symbols[name], end=symbols[name])
+        vm.hook_add(UC_HOOK_MEM_WRITE, write, begin=base, end=base + 0x3ff)
+        for enabled in (False, True):
+            for initial in (0, 1, 0xfffffffe, 0xffffffff):
+                with self.subTest(polaroid=enabled, initial=initial):
+                    vm.mem_write(base, bytes(1024))
+                    put(base + 0x380, initial)
+                    events.clear()
+                    start("inno_dsidphy_power_on", phy)
+                    self.assertEqual(until()[0], 0)
+                    self.assertEqual(events[:2], [("reset_control_assert", 0), ("reset_control_deassert", 0)])
+                    held = initial & ~4
+                    expected = [(0x380, held)]
+                    if enabled:
+                        held |= 1
+                        expected.append((0x380, held))
+                    expected.extend([(0x380, held | 4), (0x384, 0x80)])
+                    self.assertEqual([e for e in events if e[0] in (0x380, 0x384)], expected)
+                    self.assertEqual(word(base + 0x380), held | 4)
+                    self.assertLess(events.index(("msleep", 20)), events.index(expected[0]))
+                    self.assertEqual([word(base + off) for off in (0x0c, 0x10, 0x38c, 0x3a0, 0x3ac)],
+                                     [2, 28, 2, 0xfc, 0xf8])
+
+    @unittest.skipUnless(os.getenv("PANEL_BUILD"), "requires ARM SD build and Unicorn")
     def test_lvds_output(self):
         """Follow the RK3126 encoder and VOP dither writes with fake devices."""
         from unicorn import UC_HOOK_MEM_WRITE

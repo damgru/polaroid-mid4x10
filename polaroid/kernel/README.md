@@ -407,6 +407,41 @@ the six-bit dither path stayed off. This control is not a Denver boot.
 The test assumes the Linux 7.3.9 ARM layout and checks instruction
 offsets before skipping setup. Confirm colors with ramps on hardware.
 
+The Innosilicon PHY has a second MSB control. The GRF write at 0x150
+does not program PHY offset 0x380. Rockchip U-Boot revision
+`1ab854d6bb36a46c10ef93f36a8040145faceb25` defines MSB_SEL at bit 0
+and DIG_INTER_RST at bit 2 in drivers/video/rockchip_lvds.h.
+Its rk3126_output_lvds routine writes both bits, as does the
+[vendor kernel transmitter](https://github.com/rockchip-linux/kernel/blob/6c04d006ae881944d32c19e68b992d0bd5ab4fde/drivers/video/rockchip/transmitter/rk31xx_lvds.c#L238-L248).
+These sources describe the expected configuration. They do not prove
+which bootloader initialized this particular unit.
+
+The previous PHY sequence toggled only bit 2 after APB reset. Starting
+with zero in the simulated register produced 0x04 at reset release.
+The Polaroid LVDS branch now sets bit 0 while the digital block is
+held in reset and leaves it set on release. The other machine branch
+retains its original sequence. This does not change the Denver patches.
+For an earlier private display export, apply the additional patch once
+before rebuilding the SD profile in a new directory. Fresh exports
+from build-display.sh already include it.
+
+```sh
+git -C "$DISPLAY_WORK/linux" apply --unidiff-zero "$PWD/polaroid/kernel/mid4x10-lvds-phy.patch"
+```
+
+With PANEL_BUILD set as above, test_lvds_phy runs the linked ARM
+set_mode and power_on functions on memory-backed registers. It checks
+four initial words per machine branch, the APB reset call order, the
+PLL divisors, the digital reset sequence and the lane enables. External
+clocks, delays, reset hardware and runtime PM are simulated. No claim
+about physical reset defaults, PLL lock or visible output follows.
+
+All eight ARM cases passed with the rebuilt 7.3.9 kernel. With a zero
+initial word the Polaroid path released reset at 0x05 and the control
+at 0x04. The build retained the same 13 resolve_btfids warnings. The
+private DW-MMC SD snapshot reached Android init second_stage with the
+panel disabled and the entire 4 GiB backing image unchanged.
+
 Use a Linux Git clone containing v7.3.9, the probe tools and a built
 Android product. Set DISPLAY_WORK to a new path outside both checkouts.
 
