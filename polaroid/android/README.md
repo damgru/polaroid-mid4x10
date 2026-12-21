@@ -974,6 +974,23 @@ CPU time. This sample spent most of the interval off CPU. It did not
 hit the ten-second watchdog and cannot explain another process's crash.
 The early Launcher3 window check passed in this run.
 
+Replay a phase-enabled guest console from the fork root with
+`python3 -B polaroid/check_apkassets_time.py /private/guest.log`. It
+reports the longest completed call of at least 250 ms observed for
+system_server after AMS readiness and for Launcher3 after its process
+start. It rejects ambiguous startup, PID reuse and inconsistent phase
+totals. The samples are filtered by duration and cannot estimate typical
+latency.
+
+In a single-CPU DW LVDS capture the first recorded Launcher3 cleanup
+took 9,022,109 microseconds of wall time and 1,009 microseconds of thread
+CPU. Of that wall time, 6,998,538 microseconds preceded callback entry.
+Another call took 8,424,692 microseconds with 8,298,740 in the release
+phase. The longest observed AMS cleanup took 3,045,584 microseconds
+with 8,660 of thread CPU. Delays affect both sides of the callback.
+These timings cannot distinguish runnable time from blocking or prove
+that the mutex caused a watchdog timeout. The watchdog was unchanged.
+
 The ARMv7 control rebuild differed from the guest library only in its
 16-byte ELF build ID. The probe preserved all 1546 exported global names.
 The tablet variant audit rejects the timing tag in libandroid_runtime.so.

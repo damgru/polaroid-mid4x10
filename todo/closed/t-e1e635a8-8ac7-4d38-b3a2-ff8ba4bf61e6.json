@@ -2,7 +2,7 @@
   "tadu": 2,
   "id": "t-e1e635a8-8ac7-4d38-b3a2-ff8ba4bf61e6",
   "title": "Measure ApkAssets native destruction time and distinguish CPU use from waiting on the ARMv7 guest",
-  "state": "in_progress",
+  "state": "done",
   "category": "general",
   "type": "task",
   "priority": "high",
@@ -15,5 +15,10 @@
     "A diagnostic ARMv7 library records wall and thread CPU times only on return, with the original 10 s watchdog. Control differs from baseline in ELF build ID only. Tablet variant audit rejected the instrumented ext4 and accepted the uninstrumented tablet product. Eleven tests passed. Inspect completed calls and crashes separately.",
     "A completed system_server cleanup took 3361348 us wall and 9026 us thread CPU. The same guest passed early focused drawn Launcher3, status bar and PWM but had 20 rejected presents through that snapshot. A completed sample cannot diagnose the separate ten-second watchdog. Distinguish time before and after the guarded callback next.",
     "Full single-core diagnostic completed user 0 BOOT_COMPLETED and passed both focused window checks, with 38 present errors. Added separate phase timestamps in a VM-only runtime. Reproduced ARM build, unchanged dynamic symbols, control differs only at build ID bytes 468-483. Revised guest also uses the idle timer and SD IRQ patches."
+  ],
+  "closed": "2026-12-21",
+  "result": "Measure ApkAssets native destruction time and distinguish CPU use from waiting on the ARMv7 guest",
+  "evidence": [
+    "Real phase-enabled ARM guest with original watchdog. Longest sampled Launcher3 cleanup 9022109 us wall vs 1009 us thread CPU. Delays observed before callback and after return in separate calls. Three replay tests passed. No claim about non-returning calls."
   ]
 }
