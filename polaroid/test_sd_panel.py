@@ -25,6 +25,18 @@ class SdPanelTest(unittest.TestCase):
             with self.subTest(fault=fault), self.assertRaises(ValueError):
                 check_drm(b"\n".join(lines + [fault]))
 
+    def test_panel_permissions(self):
+        board = Path(__file__).parent / "android/mid4x10"
+        panel = "/devices/platform/backlight/backlight/backlight"
+        entries = [line.split() for line in (board / "ueventd.rc").read_text().splitlines()
+                   if "backlight" in line]
+        self.assertEqual(entries, [["/sys" + panel, name, "0644", "system", "system"]
+                                   for name in ("bl_power", "brightness")])
+        labels = (board / "sepolicy/vendor/genfs_contexts").read_text().splitlines()
+        for name, kind in (("scale", "info"), ("max_brightness", "info"),
+                           ("bl_power", "power"), ("brightness", "level")):
+            self.assertIn(f"genfscon sysfs {panel}/{name} u:object_r:vendor_mid4x10_panel_{kind}:s0", labels)
+
     def test_android_panel(self):
         from test_graphics_boot import LOG
 
@@ -43,6 +55,16 @@ rockchip-drm display-subsystem: bound lvds (ops)
             b"    activeMode={id=0, hwcId=2, resolution=1024x600, vsyncRate=55.80 Hz, dpi=159}\n"
             b"MID4X10-panel-end\n")
         check_android_panel(log.replace(b"\n", b"\r\n"))
+        info = (b"I/drmhwc  (  370): Backlight /sys/class/backlight/backlight/ "
+                b"(powered=yes max=255 hw encoding)\n"
+                b"I/drmhwc  (  370): Associated backlight backlight with display 0\n")
+        lit = log.replace(b"Display 0 (", info + b"Display 0 (")
+        check_android_panel(lit, backlight=True)
+        for bad in (log, lit.replace(b"max=255", b"max=1"), lit.replace(b"370): Associated", b"371): Associated"),
+                    lit + b' avc: denied { read } name="bl_power" scontext=u:r:hal_graphics_composer_default:s0',
+                    lit + b" permissive=1", lit.replace(b"with display 0", b"with display 1")):
+            with self.assertRaises(ValueError):
+                check_android_panel(bad, backlight=True)
         for old, new in ((b"Display 0\n", b"Display 1\n"), (b"1024x600", b"1024x768"),
                          (b"55.80", b"60.00"), (b"Internal", b"External"), (b"On", b"Off"),
                          (b"  370)", b"  380)"), (b"card0", b"card1"), (b"pid=380", b"pid=381"),
@@ -57,6 +79,10 @@ rockchip-drm display-subsystem: bound lvds (ops)
     @unittest.skipUnless(os.getenv("LVDS_GUEST_LOG"), "needs the private DW LVDS console")
     def test_private_android_panel(self):
         check_android_panel(Path(os.environ["LVDS_GUEST_LOG"]).read_bytes())
+
+    @unittest.skipUnless(os.getenv("LVDS_BACKLIGHT_LOG"), "needs the private PWM guest console")
+    def test_private_backlight(self):
+        check_android_panel(Path(os.environ["LVDS_BACKLIGHT_LOG"]).read_bytes(), backlight=True)
 
     @unittest.skipUnless(os.getenv("PANEL_BUILD") and os.getenv("STOCK_DTB"), "needs SD build and stock DTB")
     def test_private_panel_tree(self):
@@ -85,6 +111,8 @@ rockchip-drm display-subsystem: bound lvds (ops)
                     ("/lvds/ports/port@1/endpoint", "remote-endpoint", "u", "0"),
                     ("/phy@20038000", "clocks", "u", "0"),
                     ("/regulator-panel", "enable-active-high", "u", "1"),
+                    ("/backlight", "default-brightness-level", "u", "255"),
+                    ("/backlight", "num-interpolated-steps", "u", "1"),
                     ("/panel/panel-timing", "clock-frequency", "u", "42000000")):
                 tree.write_bytes(active)
                 subprocess.run(["fdtput", "-t", kind, tree, node, key, value], check=True)

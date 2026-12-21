@@ -59,6 +59,9 @@ def check_panel(path, *, active=True):
             and cells(path, "/regulator-panel", "startup-delay-us") == (10000,),
             "unexpected LCD supply")
     require(cells(path, "/backlight", "pwms") == (handle(PWM), 0, 25000, 0)
+            and cells(path, "/backlight", "brightness-levels") == (0, 255)
+            and cells(path, "/backlight", "num-interpolated-steps") == (255,)
+            and cells(path, "/backlight", "default-brightness-level") == (128,)
             and cells(path, "/pinctrl/pwm0/pwm0-pin", "rockchip,pins")[:3] == (0, 26, 1),
             "unexpected backlight wiring")
     require(text(path, "/panel", "data-mapping") == "jeida-18" and
@@ -93,7 +96,7 @@ def check_drm(log):
         require(message not in log, "guest error: " + message.decode())
 
 
-def check_android_panel(log):
+def check_android_panel(log, *, backlight=False):
     """Distinguish a real HWC assignment from a process start or headless display."""
     from check_graphics_boot import check_services
 
@@ -127,3 +130,14 @@ def check_android_panel(log):
     require(b"    connectionType=Internal\n" in display and b"    powerMode=On\n" in display and
             re.search(rb"^ +activeMode=[^\n]*resolution=1024x600, vsyncRate=55\.80 Hz,", display, re.M),
             "SurfaceFlinger did not report the active native mode")
+    if backlight:
+        prefix = rb"^I/drmhwc *\( *" + pid + rb"\): "
+        info = re.search(prefix + rb"Backlight /sys/class/backlight/backlight/ "
+                         rb"\(powered=(?:yes|no) max=255 hw encoding\)$", dump, re.M)
+        linked = re.search(prefix + rb"Associated backlight backlight with display 0$", dump, re.M)
+        require(info and linked and info.end() < linked.start() < dump.index(b"\nDisplay "),
+                "missing PWM backlight association")
+        require(not re.search(rb'avc:\s+denied[^\n]*name="(?:brightness|bl_power|max_brightness|scale)"'
+                              rb'[^\n]*scontext=u:r:hal_graphics_composer_default:', log) and
+                not re.search(rb"permissive=1|enforcing=0|selinux=permissive", log),
+                "backlight denial or permissive policy")

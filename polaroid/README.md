@@ -1911,6 +1911,18 @@ warning. SELinux denied the composer read access to bl_power, and
 HWC logged missing display bounds during initialization. This test
 cannot validate DMA, pixel content or physical backlight.
 
+With the [PWM backlight policy](android/README.md#pwm-backlight-policy)
+and updated vendor ueventd.rc, add `--dw-backlight` to the above flags.
+The test requires the same composer PID to report the 255 maximum and
+hardware encoding and to associate the backlight with display 0.
+The test image used a private copy with the new vendor CIL rules,
+a linked binary policy and both ueventd entries. The old policy
+failed the association check. The new one passed with powered=no
+at discovery and SurfaceFlinger powerMode=On later. Neither value
+proves brightness writes or light output. The display bounds warning
+and unrelated SELinux denials for discard_max_bytes, stat and uevent
+remain. The VM test stops before boot completion.
+
 #### DesignWare SD with a diagnostic in-process jitter source
 
 To repeat the no-monitor experiment above, add

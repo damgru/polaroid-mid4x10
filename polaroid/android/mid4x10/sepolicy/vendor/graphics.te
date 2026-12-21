@@ -14,3 +14,11 @@ hal_client_domain(hal_graphics_composer_default, hal_graphics_allocator)
 # drm_hwcomposer enumerates /sys/class/backlight during connector discovery.
 type vendor_mid4x10_backlight_class, fs_type, sysfs_type;
 allow hal_graphics_composer_default vendor_mid4x10_backlight_class:dir { getattr open read search };
+
+# PWM panel only. Read the hardware scale and range, control power and level.
+type vendor_mid4x10_panel_info, fs_type, sysfs_type;
+type vendor_mid4x10_panel_power, fs_type, sysfs_type;
+type vendor_mid4x10_panel_level, fs_type, sysfs_type;
+allow hal_graphics_composer_default vendor_mid4x10_panel_info:file { getattr open read };
+allow hal_graphics_composer_default vendor_mid4x10_panel_power:file { getattr open read write };
+allow hal_graphics_composer_default vendor_mid4x10_panel_level:file { getattr open write };

@@ -9,3 +9,5 @@
 /sys/devices/platform/2005a000.i2c/i2c-2/2-003d/iio:device*    scan_elements/in_accel_y_en    0600    system    system
 /sys/devices/platform/2005a000.i2c/i2c-2/2-003d/iio:device*    scan_elements/in_accel_z_en    0600    system    system
 /sys/devices/platform/2005a000.i2c/i2c-2/2-003d/iio:device*    scan_elements/in_timestamp_en    0600    system    system
+/sys/devices/platform/backlight/backlight/backlight    bl_power    0644    system    system
+/sys/devices/platform/backlight/backlight/backlight    brightness    0644    system    system

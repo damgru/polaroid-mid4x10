@@ -6,3 +6,7 @@ genfscon sysfs /devices/platform/power-monitor/power_supply/ac/wakeup u:object_r
 genfscon sysfs /devices/platform/power-monitor/power_supply/usb/wakeup u:object_r:sysfs_wakeup:s0
 genfscon sysfs /devices/platform/10180000.usb/udc/10180000.usb/state u:object_r:sysfs_udc:s0
 genfscon sysfs /class/backlight u:object_r:vendor_mid4x10_backlight_class:s0
+genfscon sysfs /devices/platform/backlight/backlight/backlight/max_brightness u:object_r:vendor_mid4x10_panel_info:s0
+genfscon sysfs /devices/platform/backlight/backlight/backlight/scale u:object_r:vendor_mid4x10_panel_info:s0
+genfscon sysfs /devices/platform/backlight/backlight/backlight/bl_power u:object_r:vendor_mid4x10_panel_power:s0
+genfscon sysfs /devices/platform/backlight/backlight/backlight/brightness u:object_r:vendor_mid4x10_panel_level:s0

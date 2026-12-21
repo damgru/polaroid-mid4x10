@@ -258,7 +258,7 @@ class SlotTest(unittest.TestCase):
             self.assertEqual(slot_observed(start + marker, h5_client=False, framework=True, health=True), done)
 
     def test_lvds_stop(self):
-        for options in (dict(dw_lvds=True), dict(dw_lvds_mesa=Path("drivers")),
+        for options in (dict(dw_lvds=True), dict(dw_backlight=True), dict(dw_lvds_mesa=Path("drivers")),
                         dict(dw_lvds_gralloc=Path("allocator"))):
             with self.assertRaisesRegex(ValueError, "LVDS|--dw-lvds"):
                 early(Path("unused"), **options)

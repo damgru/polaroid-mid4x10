@@ -740,6 +740,33 @@ so drm_hwcomposer can perform modesetting. Leave these libraries
 outside the shipping product. They are inputs to the temporary copy
 made by qemu_early.py.
 
+### PWM backlight policy
+
+The class directory lets drm_hwcomposer enumerate devices. The actual
+files are under `/sys/devices/platform/backlight/backlight/backlight`.
+Here the first name comes from the DT node, the second is the class
+and the third is the PWM device name. The vendor genfs labels permit
+the composer to read scale and max_brightness, read and write bl_power,
+and write brightness. ueventd sets the two controls to system ownership.
+Rebuild the vendor policy and ueventd configuration together. A guest
+with the old policy can attach LVDS but fails to read bl_power.
+
+Check the binary policy with libsepol from the same AOSP build.
+Set OUT to the AOSP output root and PROD to its target product.
+
+```sh
+cc -Wall -Wextra -Werror -I"$AOSP/external/selinux/libsepol/include" \
+  polaroid/android/check_backlight_policy.c \
+  "$OUT/soong/.intermediates/external/selinux/libsepol/libsepol/linux_glibc_x86_64_static/libsepol.a" \
+  -o "$lab/check-backlight"
+"$lab/check-backlight" "$PROD/system/vendor/etc/selinux/precompiled_sepolicy"
+```
+
+The check also rejects access by the allocator to the controls,
+composer writes to the range and scale, and access to a second
+backlight's brightness. It does not exercise kernel permissions or
+measure light output.
+
 ### Direct EGLImage import on VKMS
 
 The Android EGL device list skips DRM devices without a render node.
