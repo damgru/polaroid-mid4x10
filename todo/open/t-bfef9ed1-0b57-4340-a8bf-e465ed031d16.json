@@ -13,6 +13,7 @@
   ],
   "notes": [
     "Dual SD desktop passed check_wakelock --accounting in threadtime logcat. Packaged timeInState reads offset 52, DMA helper sizes 4,4,8,4,4,4. Four UprobeStats failures and missing Android FUSE extension persist with built-in hwrng kernel.",
-    "GenericInstrumentation ARM32 patch: Linux 7.3.9 rejected the original read at offset 72 and accepted all seven patched programs in a diskless Cortex-A7 guest with two Android Clang builds. Checked record layouts for three targets and rebuilt ARMv7 Rust bindings and core. No attachment, daemon run or integrated APEX yet. Three other objects and FUSE remain open."
+    "GenericInstrumentation ARM32 patch: Linux 7.3.9 rejected the original read at offset 72 and accepted all seven patched programs in a diskless Cortex-A7 guest with two Android Clang builds. Checked record layouts for three targets and rebuilt ARMv7 Rust bindings and core. No attachment, daemon run or integrated APEX yet. Three other objects and FUSE remain open.",
+    "Rebuilt UprobeStats daemon and generic object together in a signed APEX. Verified AVB, signer, host checks, system metadata and 2660 unchanged files. Two guarded SD runs pinned 2 maps and 7 programs before Zygote and SurfaceFlinger. Prior log rejected. Separate board pre-IRQ passed. 163 tests OK. No daemon attachment proven. ArtTest, ProcessManagement, DisruptiveApp and fuseMedia still failed."
   ]
 }

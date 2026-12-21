@@ -3257,9 +3257,43 @@ The raw sample contains r0 through r9 and PC from r15. ARM Quick
 can pass arguments in register pairs, on the stack or in floating
 point registers. On ARM32 the handler rejects requests to turn
 positions alone into Java argument values. This guard has compiled
-but still needs a daemon runtime test. No patched APEX has booted yet.
-ArtTest, ProcessManagement and DisruptiveApp still require separate
-work, as do the other event records above.
+but still needs a daemon runtime test.
+
+For the userdebug integration run, the product build commands rebuilt
+the ARMv7 Rust bindings, dependent libraries, daemon and generic BPF
+object in private staging. Only `bin/uprobestats` and
+`etc/bpf/uprobestats/GenericInstrumentation.o` changed in the staged
+payload. The package passed host_apex_verifier, outer signer comparison
+and AVB verification. The system copy retained the APEX's ownership,
+mode 0644 and system_file label. All 2660 other regular files matched
+the comparison image before the usual QEMU-only staging.
+
+For a fresh build use `m com.android.uprobestats systemimage` after
+selecting the tablet product and applying the patch. Ensure the product
+uses the rebuilt uncompressed APEX. Add `--check-generic-uprobes` to the
+[virtual monitor test](../README.md#android-slot-with-a-virtual-op-tee-monitor)
+to check the guest console before temporary files are removed. A saved
+serial log from a single boot can be checked separately.
+
+```sh
+python3 -B polaroid/check_uprobe.py "$CONSOLE"
+UPROBE_LOG="$CONSOLE" python3 -B -m unittest discover -s polaroid -p test_uprobe.py
+```
+
+In two runs with a stored SD selector, one CPU and virtual OP-TEE,
+Android pinned two maps and seven generic programs. The loader exited successfully
+before Zygote and SurfaceFlinger started. The previous console had
+both maps but failed on the first generic program and was rejected.
+Pinning does not demonstrate attachment, delivery to the daemon or
+correct Java argument decoding. ArtTest, ProcessManagement and
+DisruptiveApp still failed to load, as did the separate fuseMedia
+extension.
+
+A separate `board_sd.py --selector-record` run used the same updated
+2 GiB system before VM staging. Its private 4 GiB image passed full
+system readback and reached the pre-IRQ checkpoint with the board
+device tree. This stops before Android loads any APEX. The physical
+tablet has not run this image.
 
 #### ARM32 accounting experiment
 

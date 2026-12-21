@@ -891,7 +891,8 @@ def early(build, *, memory=False, full_stock=None, irq=False, timer=False, pid1=
           qemu_monitor_desktop=False, qemu_compact_heap=False, qemu_single_queue=False, qemu_media_speed=False,
           boot_cpu_only=False, qemu_storage_trace=False, qemu_wakeup_stats=False, qemu_quad=False,
           check_seeder=False, loader_entry=False, relocated_entry=False, same_monitor=False,
-          selector_record=False):
+          selector_record=False, check_generic_uprobes=False):
+    require(not check_generic_uprobes or qemu_monitor, "generic uprobe check requires --qemu-monitor")
     require(not selector_record or (same_monitor and qemu_sd_guard and boot_cpu_only),
             "stored selector requires --same-monitor --qemu-sd-guard --boot-cpu-only")
     require(not same_monitor or relocated_entry, "same monitor needs --relocated-entry")
@@ -1219,6 +1220,10 @@ def early(build, *, memory=False, full_stock=None, irq=False, timer=False, pid1=
                                            dual=qemu_dual, quad=qemu_quad, storage_trace=qemu_storage_trace,
                                            wakeup_stats=qemu_wakeup_stats)
                 check_sd_medium(actual, normal)
+                if check_generic_uprobes:
+                    import check_uprobe
+                    check_uprobe.check(normal)
+                    print(check_uprobe.SUCCESS)
                 if qemu_storage_trace:
                     from storage_trace import report
                     report(normal)
@@ -1334,6 +1339,8 @@ if __name__ == "__main__":
                         help="verify the VQ0 download with --qemu-h5 (default ROM 0)")
     parser.add_argument("--qemu-rom", type=int, choices=(0, 1), default=0,
                         help="select the simulated controller revision for --qemu-vq0")
+    parser.add_argument("--check-generic-uprobes", action="store_true",
+                        help="require both maps and all seven generic UprobeStats programs with --qemu-monitor")
     parser.add_argument("--qemu-sd-guard", action="store_true",
                         help="verify SD and eMMC arguments with a guarded PID 1 on the disposable SD slot")
     parser.add_argument("--qemu-low-rate", action="store_true", help="stage the quiet boot animation in QEMU")
@@ -1379,7 +1386,7 @@ if __name__ == "__main__":
               qemu_vkms=args.qemu_vkms, vkms_seconds=args.vkms_seconds, qemu_dual=args.qemu_dual,
               qemu_rng=args.qemu_rng, stock_slot=args.stock_slot, rockchip_fixups=args.rockchip_fixups,
               loader_entry=args.loader_entry, relocated_entry=args.relocated_entry, same_monitor=args.same_monitor,
-              selector_record=args.selector_record,
+              selector_record=args.selector_record, check_generic_uprobes=args.check_generic_uprobes,
               loader_fdt=args.loader_fdt, loader_args=args.loader_args, trust_gap=args.trust_gap,
               qemu_monitor=args.qemu_monitor, qemu_radio=args.qemu_radio, qemu_h5=args.qemu_h5,
               qemu_vq0=args.qemu_vq0, qemu_rom=args.qemu_rom, qemu_h5_client=args.qemu_h5_client,
