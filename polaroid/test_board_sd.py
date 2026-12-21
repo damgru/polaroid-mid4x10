@@ -150,6 +150,51 @@ class BoardSdTest(unittest.TestCase):
             qemu_early.check_vm_system_server(log[:109 * (size + 1)], size)
         qemu_early.check_vm_system_server(log[:110 * (size + 1)], size)
 
+    def test_render_and_property_need_a_software_guest(self):
+        for option, message in (("dw_vm_render", "VM render node needs"),
+                                ("dw_vm_boot_property", "VM boot property needs")):
+            with self.assertRaisesRegex(ValueError, message):
+                board_sd.assemble(Namespace(store_uboot=None, **{option: True}), None)
+
+    def test_boot_property_and_animation_exit_share_one_sample(self):
+        start = b"started service 'bootanim' has pid 435"
+        exit_ok = b"init: Service 'bootanim' (pid 435) exited with status 0 oneshot service took 100.0 seconds"
+        action = b"init: processing action (sys.boot_completed=1) from (/system/etc/init/hw/init.rc:1237)"
+
+        def sample(*parts):
+            return b"\0" + b"\0".join(parts).ljust(256, b"\0")
+
+        complete = sample(start) + sample(exit_ok, action)
+        qemu_early.check_vm_boot_property(complete, 256)
+        for bad in (complete[:-1], b"x" + complete[1:], sample(start, exit_ok) + sample(action),
+                    complete.replace(b"435)", b"436)"), complete.replace(b"status 0", b"status 1"),
+                    complete.replace(b"=1)", b"=0)"), complete.replace(b"hw/init", b"hw/test"),
+                    complete + sample(start.replace(b"435", b"436"))):
+            with self.assertRaises(ValueError):
+                qemu_early.check_vm_boot_property(bad, 256)
+
+    @unittest.skipUnless(os.getenv("DW_VM_BOOT_PROPERTY"), "needs the private PL330 property trace")
+    def test_boot_property_despite_settings_failure(self):
+        from check_vm_keystore import check_vm_snapshots
+        root = Path(os.environ["DW_VM_BOOT_PROPERTY"])
+        log = (root / "private.log").read_bytes()
+        size = 128 << 10
+        self.assertEqual(len(log), 246 * (size + 1))
+        check_vm_snapshots(log, size)
+        qemu_early.check_dw_seeder(log, jitter=True)
+        qemu_early.check_graphics_services(log, animation=True)
+        qemu_early.check_vm_system_server(log, size)
+        qemu_early.check_vm_boot_property(log, size)
+        with self.assertRaisesRegex(ValueError, "missing bootanim exit"):
+            qemu_early.check_vm_boot_property(log[:-size - 1], size)
+        report = (root / "tombstone").read_bytes()
+        for item in (b"Cmdline: com.android.settings\n", b"name: RenderThread", b"signal 6 (SIGABRT)",
+                     b"drawRenderNode called on a context with no surface!",
+                     b"SkiaOpenGLPipeline::getFrame", b"VRI[FallbackHome]",
+                     b"Failed to importBuffer. Driver is uninitialized.",
+                     b"Failed to allocate (1024 x 600)", b'for  name="card0"'):
+            self.assertTrue(item in report, "missing Settings render failure evidence")
+
     def test_system_server_needs_animation(self):
         with self.assertRaisesRegex(ValueError, "VM system server needs"):
             board_sd.assemble(Namespace(store_uboot=None, dw_vm_system_server=True), None)

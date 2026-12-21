@@ -566,7 +566,25 @@ def check_vm_system_server(log, size):
     require(complete, "missing system_server power and health lookups in one sample")
 
 
-VM_SAMPLES = {"vm-keystore": 12, "vm-graphics": 36, "vm-animation": 105, "vm-system-server": 300}
+def check_vm_boot_property(log, size):
+    """Match the init property action and bootanim exit, not a user broadcast."""
+    require(size > 0 and log and len(log) % (size + 1) == 0, "incomplete VM kernel sample")
+    pids = set(re.findall(rb"started service 'bootanim' has pid ([1-9]\d*)\b", log))
+    require(len(pids) == 1, "missing or repeated bootanim")
+    pid, = pids
+    exited = b"init: Service 'bootanim' (pid " + pid + b") exited with status 0 oneshot service took "
+    action = rb"init: processing action \(sys\.boot_completed=1\) from \(/system/etc/init/hw/init\.rc:\d+\)"
+    complete = False
+    for start in range(0, len(log), size + 1):
+        require(log[start] == 0, "missing VM sample delimiter")
+        sample = log[start + 1:start + 1 + size]
+        if exited in sample and re.search(action, sample):
+            complete = True
+    require(complete, "missing bootanim exit and init boot property in one sample")
+
+
+VM_SAMPLES = {"vm-keystore": 12, "vm-graphics": 36, "vm-animation": 105,
+              "vm-system-server": 300, "vm-boot-property": 360}
 
 
 class TabletBlocked(RuntimeError):
@@ -699,14 +717,17 @@ def second_stage(sock, syms, read, stop, base, size, vkms=False, vkms_seconds=No
         check_vm_snapshots(log, size)
         print("PASS VM-only AOSP software KeyMint, Gatekeeper, keystore2 and earlyBootEnded")
     if dw_services in VM_SAMPLES and dw_services != "vm-keystore":
-        animation = dw_services in ("vm-animation", "vm-system-server")
+        animation = dw_services in ("vm-animation", "vm-system-server", "vm-boot-property")
         check_graphics_services(log, animation=animation)
         if animation:
             print("PASS bootanim service start requested by SurfaceFlinger")
         print("PASS LVDS allocator and composer HAL lookups, SurfaceFlinger and Zygote starts")
-    if dw_services == "vm-system-server":
+    if dw_services in ("vm-system-server", "vm-boot-property"):
         check_vm_system_server(log, size)
         print("PASS one system_server PID requested the power and health HALs")
+    if dw_services == "vm-boot-property":
+        check_vm_boot_property(log, size)
+        print("PASS bootanim exited normally and init processed sys.boot_completed=1")
     if dw_services == "services":
         check_dw_seeder(log)
     require(services, "missing second-stage services or data partition")
@@ -843,7 +864,7 @@ def trace_sd_guard(sock, syms, read, stop, case):
 
 
 def android_mounts(entry, sock, syms, read, word, stop, sd_match=None, tablet=False, vkms=False,
-                   vkms_seconds=None, check_seeder=False, dw_mode=None, lvds=False, dw_dma=False):
+                   vkms_seconds=None, check_seeder=False, dw_mode=None, lvds=False, dw_dma=False, vm_render=False):
     require(request(sock, f"Z1,{syms['sys_reboot']:x},4") == b"OK", "cannot guard reboot")
     stop(entry)
     regs = struct.unpack("<17I", bytes.fromhex(request(sock, "g").decode()))
@@ -883,6 +904,10 @@ def android_mounts(entry, sock, syms, read, word, stop, sd_match=None, tablet=Fa
             if lvds:
                 from sd_panel import check_drm
                 check_drm(log)
+                if vm_render:
+                    require(b"MID4X10 QEMU Rockchip render node enabled" in log,
+                            "missing VM Rockchip render node")
+                    print("PASS isolated Rockchip render node enabled")
                 print("PASS Rockchip DRM minor 0 with VOP, LVDS and simulated MMU registers")
             mode = "PL330" if dw_dma else "PIO"
             print(f"PASS RK3126 DW-MMC {mode}, matched SD UUID, /metadata rw and /system ro")
@@ -921,7 +946,7 @@ def android_mounts(entry, sock, syms, read, word, stop, sd_match=None, tablet=Fa
 def observe(sock, syms, base, blob, stale, mib=None, remap=None, timer=False, pid1=False, entry=None,
             uid=UID, sd_match=None, tablet=False, vkms=False, vkms_seconds=None, dual=False, rng=False,
             fdt_reservation=None, trust_gap=False, boot_cpu_only=False, guard_case=None,
-            check_seeder=False, builtin_rng=False, trust_nomap=False, board_cmdline=None, empty_slot=False, dw_mode=None, lvds=False, dw_dma=False):
+            check_seeder=False, builtin_rng=False, trust_nomap=False, board_cmdline=None, empty_slot=False, dw_mode=None, lvds=False, dw_dma=False, vm_render=False):
     def read(address, size):
         data = bytes.fromhex(request(sock, f"m{address:x},{size:x}").decode())
         require(len(data) == size, "short kernel memory read")
@@ -1131,7 +1156,7 @@ def observe(sock, syms, base, blob, stale, mib=None, remap=None, timer=False, pi
                     if dual:
                         first = cpu_user_ns(syms, read)
                     result = android_mounts(entry, sock, syms, read, word, stop, sd_match,
-                                            tablet, vkms, vkms_seconds, check_seeder, dw_mode, lvds, dw_dma)
+                                            tablet, vkms, vkms_seconds, check_seeder, dw_mode, lvds, dw_dma, vm_render)
                     if dual:
                         require(word("__cpu_online_mask") == 3, "CPU went offline during Android startup")
                         last = cpu_user_ns(syms, read)

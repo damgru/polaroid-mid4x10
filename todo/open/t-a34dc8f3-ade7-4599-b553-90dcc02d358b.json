@@ -1,0 +1,17 @@
+{
+  "tadu": 2,
+  "id": "t-a34dc8f3-ade7-4599-b553-90dcc02d358b",
+  "title": "Restore FallbackHome buffer imports on the isolated software KeyMint LVDS guest without primary DRM access",
+  "state": "in_progress",
+  "category": "general",
+  "type": "task",
+  "priority": "high",
+  "created": "2026-12-21",
+  "started": "2026-12-21",
+  "assignees": [
+    "agent:codex"
+  ],
+  "notes": [
+    "Journal replay on a private qcow2 copy found Settings RenderThread SIGABRT in FallbackHome, failed import and primary card0 denial. Disabled by default, --dw-vm-render reached the marker and second stage with the separate render client. Need to check guest data after framework startup."
+  ]
+}

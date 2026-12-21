@@ -2660,6 +2660,31 @@ first health lookup. Timing varies across runs, so these sample numbers
 are specific to the regression fixture. The production checker does
 not require particular sample numbers.
 
+For a longer check add `--dw-vm-boot-property` to
+`--dw-vm-system-server`. The 360-sample check requires a normal exit
+of the observed bootanim PID and the exact sys.boot_completed=1 action
+from /system/etc/init/hw/init.rc in one kernel sample. The PL330
+low-rate control reached this pair at sample 246. This is earlier
+evidence than completion of user 0 broadcast delivery. It is not
+a stability check. The control had no virtual OP-TEE or render node.
+
+In that control a private snapshot recovered after journal replay
+contained a Settings RenderThread SIGABRT in SkiaOpenGLPipeline::getFrame.
+During FallbackHome, HWUI reported a failed import with an uninitialized
+driver, failed 1024×600 allocation and no surface. SELinux denied card0
+to system_app. Set DW_VM_BOOT_PROPERTY to the directory containing this
+private.log and tombstone for test_board_sd.BoardSdTest.test_boot_property_despite_settings_failure.
+The trace minus its final sample fails the property check.
+
+Keep the primary device restrictions. To try the
+[isolated render kernel](android/README.md#isolated-lvds-render-node-experiment)
+add `--dw-vm-render` to the VM graphics command. The disposable tree
+retains both board compatibles before linux,dummy-virt. The first run
+verified the kernel render-node marker, DRM, DMA and Android second stage.
+This does not prove a successful import or hardware acceleration. Only
+use with the matching render client and Mapper5. The ordinary SD tree
+and the Denver configuration are unchanged.
+
 To isolate EGL, the next control kept the old Gallium, mapper and gralloc
 libraries byte-identical and replaced only libEGL_mid4x10.so. The 105
 samples passed the bootanim replay. After journal recovery on a copy

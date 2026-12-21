@@ -214,6 +214,9 @@ def pack_card(args, tmp, system, modules, *, selector_record=False):
                               boot_cpu_only=getattr(args, "boot_cpu_only", False),
                               vm_kmsg=getattr(args, "vm_kmsg", False))
     lvds = getattr(args, "lvds", False)
+    vm_render = getattr(args, "vm_render", False)
+    require(not vm_render or (lvds and getattr(args, "vm_kmsg", False)),
+            "render node requires disposable LVDS VM")
     require(not lvds or (getattr(args, "single_bank", False) and args.boot_cpu_only),
             "LVDS requires a single bank and isolated CPU")
     if getattr(args, "single_bank", False):
@@ -226,6 +229,12 @@ def pack_card(args, tmp, system, modules, *, selector_record=False):
         if lvds:
             from sd_panel import enable_panel
             enable_panel(path, args.build)
+            if vm_render:
+                board = ["polaroid,midb147pce51", "rockchip,rk3126"]
+                actual = subprocess.check_output(["fdtget", "-ts", path, "/", "compatible"], text=True)
+                require(actual.split() == board, "unexpected LVDS VM board")
+                subprocess.run(["fdtput", "-ts", path, "/", "compatible", *board, "linux,dummy-virt"],
+                               check=True)
         tree = path.read_bytes()
     entries = RESOURCE["read_entries"](original[1])
     resource = RESOURCE["write_image"](original[1], [("rk-kernel.dtb", tree), entries[1]])

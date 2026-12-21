@@ -96,6 +96,10 @@ def assemble(args, tmp):
     vm_graphics = getattr(args, "dw_vm_graphics", False)
     vm_animation = getattr(args, "dw_vm_animation", False)
     vm_server = getattr(args, "dw_vm_system_server", False)
+    vm_property = getattr(args, "dw_vm_boot_property", False)
+    require(not vm_property or vm_server, "VM boot property needs --dw-vm-system-server")
+    vm_render = getattr(args, "dw_vm_render", False)
+    require(not vm_render or vm_graphics, "VM render node needs --dw-vm-graphics")
     require(not vm_server or vm_animation, "VM system server needs --dw-vm-animation")
     require(not vm_animation or vm_graphics, "VM animation needs --dw-vm-graphics")
     require(not vm_graphics or (vm_keys and lvds), "VM graphics needs --dw-vm-keystore and --lvds")
@@ -116,7 +120,8 @@ def assemble(args, tmp):
                                  recovery=args.recovery, stock_dtb=args.stock_dtb, stock_layout=record,
                                  selector=args.selector, full_ram=True, firmware_banks=True,
                                  boot_cpu_only=True, bootconfig=True, metadata=True, data_mib=1536,
-                                 sd_guard=True, single_bank=args.single_bank, lvds=lvds, vm_kmsg=vm_keys)
+                                 sd_guard=True, single_bank=args.single_bank, lvds=lvds, vm_kmsg=vm_keys,
+                                 vm_render=vm_render)
     card, zimage, blob, _ = pack_card(options, tmp, args.system, [],
                                         selector_record=args.selector_record)
     uid = str(UUID(partition_table(card)[0]["uuid"]))
@@ -190,7 +195,7 @@ def assemble(args, tmp):
         if vm_graphics:
             dw_mode = "vm-animation" if vm_animation else "vm-graphics"
         if vm_server:
-            dw_mode = "vm-system-server"
+            dw_mode = "vm-boot-property" if vm_property else "vm-system-server"
 
         def observe_board(sock):
             observe(sock, syms, base, blob, False, mib=1024, uid=uid, trust_gap=not args.single_bank,
@@ -198,7 +203,7 @@ def assemble(args, tmp):
                     pid1=mode is True, boot_cpu_only=True, guard_case=case, entry=entry if active else None,
                     fdt_reservation=(r2, len(result) - 128), board_cmdline=line,
                     empty_slot=bool(mode and empty_slot), dw_mode=dw_mode if active else None,
-                    lvds=active and lvds, dw_dma=active and dw_dma)
+                    lvds=active and lvds, dw_dma=active and dw_dma, vm_render=active and vm_render)
 
         decompress(jumps[0][4], kernel, r2, image, result, external_ramdisk=(base, blob),
                    memory_mib=1536, loader_regs=jumps[0], after_image=observe_board,
@@ -256,6 +261,10 @@ if __name__ == "__main__":
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--dw-jitter", nargs=2, type=Path, metavar=("AOSP", "LIBRARY"),
                         help="test an in-process jitter source in DW services, never export the image")
+    parser.add_argument("--dw-vm-boot-property", action="store_true",
+                        help="require normal animation exit and the init boot property in the software HAL VM")
+    parser.add_argument("--dw-vm-render", action="store_true",
+                        help="enable the test render node only in the disposable LVDS VM")
     parser.add_argument("--dw-vm-system-server", action="store_true",
                         help="extend --dw-vm-animation through system_server power and health HAL lookups")
     parser.add_argument("--dw-vm-animation", action="store_true",
