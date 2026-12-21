@@ -5361,8 +5361,11 @@ It does not fix the null dereference, and is not a tablet default.
 See the [optional WebView framework patch and host regression test](webview/README.md).
 The baseline JVM exercise reproduced the null dereference. The patched
 version passed retry, concurrent startup, failure cleanup and protocol
-tests. The real guest has only exercised the shell timeout override so
-far. Confirm the patched framework separately without the override.
+tests. In the patched ARM guest without the shell override, one WebView
+child reported preload completion before the same system_server that
+reached AMS readiness sent USER_UNLOCKED. No retry was observed. This
+covers the normal startup path only. Test a real page in that image
+and exercise the timeout path separately.
 
 ### Verify WebView layout and window pixels
 

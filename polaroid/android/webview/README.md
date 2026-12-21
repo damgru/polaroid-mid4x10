@@ -90,3 +90,14 @@ and the hardware timeout multiplier in the dedicated method. This
 checks packaging only. Use `--dw-stock-preload` in the DW desktop
 test to leave the shell override unset. Verify provider startup and a
 real page separately before drawing conclusions about the runtime.
+
+## ARM guest without the shell override
+
+The patched single-CPU DW LVDS run passed the child warmup check through
+user unlock. Replay the private guest.log and tee.log from polaroid with
+`DW_WEBVIEW_LOGS=/private/run python3 -B -m unittest test_monitor_slot.SlotTest.test_dw_webview_warmup`.
+This requires a single WebView child, matching process IDs for its startup,
+provider and completion messages, and a later USER_UNLOCKED from the AMS
+server. A shell override, provider error or retry invalidates this clean
+startup sample. It cannot establish that the parent received the reply,
+that recovery from a timeout worked, or that a page rendered.

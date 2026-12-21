@@ -14,6 +14,7 @@
   "notes": [
     "Two DW profiles showed the activity service absent at PMS readiness. One caught an IOException reading the preload response then a system_server NPE. Bound shell retries to service discovery and require acknowledgement from the same server PID before WebView. Added a comparison without shell override. Isolated framework product rebuild in progress.",
     "Second DW LVDS run confirmed timeout acknowledgement from the PMS server PID before WebView creation, successful preload and FallbackHome at 39613 ms launch duration. Accept an adjacent serial prompt while rejecting echoed commands.",
-    "ARMv7 system.img built with the dedicated WebView patch. Expanded image passed e2fsck and framework.jar byte comparison. SDK dexdump confirmed dedicated call, retry and multiplier. Rebuilt SystemUI and ARM preopt, checked 2661 private VM files and 12 labels. Started DW stock preload test without shell override."
+    "ARMv7 system.img built with the dedicated WebView patch. Expanded image passed e2fsck and framework.jar byte comparison. SDK dexdump confirmed dedicated call, retry and multiplier. Rebuilt SystemUI and ARM preopt, checked 2661 private VM files and 12 labels. Started DW stock preload test without shell override.",
+    "ARM DW LVDS without shell override passed one-child warmup through same-server USER_UNLOCKED. No retry observed. Separate private page probe staged, signature and ext4 checked. Need renderer and page evidence and a retry trial."
   ]
 }

@@ -301,6 +301,26 @@ def check_preload_setting(log, *, stock):
                 "missing system_server preload timeout confirmation before WebView")
 
 
+def check_webview_warmup(log, server):
+    """Observe one clean child through user unlock, not a rendered page or retry."""
+    children = list(re.finditer(rb"^I/Zygote *\( *([1-9]\d*)\): Process \1 created for webview_zygote\r*$",
+                                log, re.M))
+    require(len(children) == 1 and children[0][1] != server, "expected one WebView child")
+    child = children[0]
+    prefix = rb"^I/WebViewZygoteInit *\( *" + child[1] + rb"\): "
+    events = re.findall(prefix + rb"([^\r\n]+)\r*$", log[child.end():], re.M)
+    require(events == [b"Starting WebViewZygoteInit",
+                       b"Beginning application preload for com.android.webview",
+                       b"Application preload done"], "incomplete WebView child warmup")
+    require(not re.search(rb"^[WEF]/WebViewZygote(?:Init)? *\(", log, re.M),
+            "WebView warmup reported an error or retry")
+    done = re.search(prefix + rb"Application preload done\r*$", log, re.M)
+    unlocked = re.search(rb"^I/uc_send_user_broadcast\( *" + server +
+                         rb"\): \[0,android\.intent\.action\.USER_UNLOCKED\]\r*$", log, re.M)
+    require(unlocked and child.end() < done.start() < unlocked.start(),
+            "missing same-server unlock after WebView warmup")
+
+
 def check_lvds_renderer(log):
     """Do not count a recovered desktop after a fatal Android render failure."""
     require(not re.search(rb"^F/HWUI *\( *\d+\):|^F/libc *\( *\d+\): Fatal signal [^\n]*\(RenderThread\)",

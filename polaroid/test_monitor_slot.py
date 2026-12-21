@@ -481,6 +481,35 @@ class SlotTest(unittest.TestCase):
             with self.assertRaises(ValueError):
                 check_preload_setting(log, stock=True)
 
+    def test_webview_warmup(self):
+        from monitor_slot import check_webview_warmup
+        child = b"I/Zygote  (  321): Process 321 created for webview_zygote\r\n"
+        prefix = b"I/WebViewZygoteInit(  321): "
+        start = prefix + b"Starting WebViewZygoteInit\r\n"
+        begin = prefix + b"Beginning application preload for com.android.webview\r\n"
+        done = prefix + b"Application preload done\r\n"
+        unlock = b"I/uc_send_user_broadcast(  123): [0,android.intent.action.USER_UNLOCKED]\r\n"
+        warm = child + start + begin + done
+        check_webview_warmup(warm + unlock, b"123")
+        for bad in (warm, child + warm + unlock, warm + unlock.replace(b"123", b"456"),
+                    warm.replace(done, done.replace(b"321", b"456")) + unlock,
+                    warm.replace(b"Process 321", b"Process 654") + unlock,
+                    child + start + begin + unlock + done, warm.replace(begin, b"") + unlock,
+                    warm + b"E/WebViewZygote(  123): WebView provider failed to preload\n" + unlock,
+                    warm + b"W/WebViewZygote(  123): Retrying WebView zygote with a new child\n" + unlock):
+            with self.assertRaises(ValueError):
+                check_webview_warmup(bad, b"123")
+
+    @unittest.skipUnless(os.getenv("DW_WEBVIEW_LOGS"), "needs guest and secure logs without override")
+    def test_dw_webview_warmup(self):
+        from monitor_slot import check_preload_setting, check_webview_warmup
+        from tee_image import verify_first_user
+        folder = Path(os.environ["DW_WEBVIEW_LOGS"])
+        log = (folder / "guest.log").read_bytes()
+        server, _ = verify_first_user(log, (folder / "tee.log").read_bytes())
+        check_preload_setting(log, stock=True)
+        check_webview_warmup(log, server)
+
     def test_dw_preload_service_race(self):
         fixture = b"""
 sleep() { :; }
