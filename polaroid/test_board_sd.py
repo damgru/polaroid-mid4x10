@@ -27,6 +27,50 @@ TOKENS = (
 
 
 class BoardSdTest(unittest.TestCase):
+    def test_vm_wake_needs_user_boot(self):
+        with self.assertRaisesRegex(ValueError, "VM wake needs"):
+            board_sd.assemble(Namespace(store_uboot=False, dw_vm_wake=True), None)
+
+    @unittest.skipUnless(os.getenv("DW_WAKE_CRASH") and os.getenv("DW_WAKE_SHADE"),
+                         "needs early wake traces with Launcher crash and a locked display")
+    def test_early_wake_rejected(self):
+        for key, reason in (("DW_WAKE_CRASH", "launcher3 crashed"), ("DW_WAKE_SHADE", "UserController")):
+            folder = Path(os.environ[key])
+            samples = (folder / "private.log").read_bytes()
+            data = folder / "data.raw"
+            log = board_sd.vm_logcat(data)
+            qemu_early.check_vm_audio(samples)
+            with self.assertRaisesRegex(ValueError, reason):
+                board_sd.check_vm_user_boot(samples, log)
+            if key == "DW_WAKE_CRASH":
+                with self.assertRaisesRegex(ValueError, "DropBox"):
+                    board_sd.check_vm_crashes(data)
+                self.assertTrue(b"XmlBlock$Parser.finalize() timed out" in log)
+            else:
+                board_sd.check_vm_crashes(data)
+                from audit_image import Ext4
+                self.assertTrue(b" u0 NotificationShade}" in Ext4(data).contents("/local/tmp/windows.txt"))
+
+    def test_vm_wake(self):
+        from test_launch import WINDOWS
+        owners = (b"680", ((b"701", b"10030"), (b"703", b"10044"), b"143", b"3"))
+        samples = (b"init: ... started service 'vm-wake' has pid 222\n"
+                   b"init: Service 'vm-wake' (pid 222) exited with status 0 oneshot\n")
+        report = (b"waiting\nI/UserController(  680): Finished processing BOOT_COMPLETED for u0\n"
+                  b"MID4X10-awake\nMID4X10-lock-check=ready\nMID4X10-requested\n"
+                  b"MID4X10-wake-result=0\nMID4X10-early-window-start\n" + WINDOWS
+                  + b"MID4X10-early-window-end\ndone\n")
+        board_sd.check_vm_wake(samples * 2, report, WINDOWS, owners)
+        for bad in (report.replace(b"680", b"681"), report.replace(b"ready", b"timeout"), report.replace(b"result=0", b"result=1"),
+                    report.replace(b"done", b""), report.replace(b"HAS_DRAWN", b"NO_SURFACE")):
+            with self.assertRaises(ValueError):
+                board_sd.check_vm_wake(samples, bad, WINDOWS, owners)
+        for key in (b"taskId=3", b"mOwnerUid=10030", b"mCurrentFocus", b"mAwake=true"):
+            with self.assertRaises(ValueError):
+                board_sd.check_vm_wake(samples, report, WINDOWS.replace(key, b"wrong"), owners)
+        with self.assertRaises(ValueError):
+            board_sd.check_vm_wake(samples.replace(b"(pid 222)", b"(pid 223)"), report, WINDOWS, owners)
+
     def test_vm_logcat_rotations(self):
         for names in ([], [b"logcat.001"], [b"logcat", b"logcat.002"],
                       [b"logcat", b"logcat.001", b"logcat.001"], [b"logcat", b"../other"]):

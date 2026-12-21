@@ -604,6 +604,7 @@ def check_vm_boot_property(log, size):
     require(complete, "missing bootanim exit and init boot property in one sample")
 
 
+VM_WAKE_SAMPLES = 480
 VM_SAMPLES = {"vm-keystore": 12, "vm-graphics": 36, "vm-animation": 105,
               "vm-system-server": 300, "vm-boot-property": 360}
 
@@ -704,7 +705,8 @@ def exec_second_stage(sock, syms, read, stop):
 
 def second_stage(sock, syms, read, stop, base, size, vkms=False, vkms_seconds=None,
                  check_seeder=False, dw_services=None):
-    check_data = dw_services == "vm-check-data"
+    wake = dw_services == "vm-wake"
+    check_data = wake or dw_services == "vm-check-data"
     if check_data:
         dw_services = "vm-boot-property"
     if dw_services == "vm-boot-property":
@@ -725,7 +727,7 @@ def second_stage(sock, syms, read, stop, base, size, vkms=False, vkms_seconds=No
     services = rng = False
     state = None
     samples = (vkms_seconds or 150) // 5 if vkms else 12
-    samples = VM_SAMPLES.get(dw_services, samples)
+    samples = VM_WAKE_SAMPLES if wake else VM_SAMPLES.get(dw_services, samples)
     for _ in range(samples):
         reply = request(sock, "c", interrupt_after=5)
         require(reply.startswith((b"T02", b"S02")), "unexpected stop during Android startup")
@@ -952,7 +954,7 @@ def android_mounts(entry, sock, syms, read, word, stop, sd_match=None, tablet=Fa
                 print("PASS Rockchip DRM minor 0 with VOP, LVDS and simulated MMU registers")
             mode = "PL330" if dw_dma else "PIO"
             print(f"PASS RK3126 DW-MMC {mode}, matched SD UUID, /metadata rw and /system ro")
-            if dw_mode in ("services", "jitter", "vm-check-data") or dw_mode in VM_SAMPLES:
+            if dw_mode in ("services", "jitter", "vm-check-data", "vm-wake") or dw_mode in VM_SAMPLES:
                 return second_stage(sock, syms, read, stop, base, size, dw_services=dw_mode)
             return exec_second_stage(sock, syms, read, stop)
         check_sd(log, True)

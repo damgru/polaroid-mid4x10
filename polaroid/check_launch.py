@@ -220,7 +220,7 @@ def check_launch(console, log, server, windows, *, search_widget=False, resumed_
                                + activity, re.M)
         states = [m[1] for m in callbacks.finditer(log, after)]
         require(states[:2] == [b"resume", b"top_resumed_gained"], "missing initial Launcher3 resume")
-        return
+        return ui[:2], launcher[:2], token, task
     if resumed_window or retained or recreated:
         # A stopped launch may have no cold-start timing. Require direct
         # evidence of the later wakeup instead, only in this diagnostic.

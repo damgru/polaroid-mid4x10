@@ -124,6 +124,20 @@ class PrivateCopyTest(unittest.TestCase):
             prepare(self.output, other, vm_logcat=True)
         self.assertFalse(other.exists())
 
+    @unittest.skipUnless(os.getenv("DW_VKMS_SOURCE"), "needs a private software VM")
+    def test_wake_copy(self):
+        from audit_image import Ext4
+        from prepare_vm_copy import WAKE_PATH, WAKE_SERVICE, wake_script
+        source = Path(os.environ["DW_VKMS_SOURCE"])
+        prepare(source, self.output, vm_wake=True)
+        fs = Ext4(self.output)
+        rc = fs.contents("/system/etc/init/hw/init.rc")
+        self.assertEqual(rc.count(WAKE_SERVICE), 1)
+        self.assertEqual(rc.count(b"start logcatd"), 1)
+        self.assertEqual(fs.contents(WAKE_PATH), wake_script())
+        self.assertFalse(Ext4(source).read("stat", WAKE_PATH))
+        self.assertLess(wake_script().index(b"CredentialType: NONE"), wake_script().index(b"dismiss-keyguard"))
+
     def test_indicator_needs_software_guest(self):
         with self.assertRaisesRegex(ValueError, "gatekeeper.nonsecure"):
             prepare(self.source, self.output, low_rate=True)
