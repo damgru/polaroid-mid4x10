@@ -180,6 +180,31 @@ and HALs are still required. Stock Android 5.1.1 remains installed.
   facts establish neither a working build nor compliance. A generic system
   image cannot supply the missing board support and vendor interfaces.
 
+### Private Chrome and YouTube APK checks
+
+Use trusted, lawfully obtained APKs outside the checkout. Run one
+command per application, passing one base and its selected APK splits
+as individual files. For a standalone APK omit the split arguments.
+
+```sh
+aapt="$OUT/host/linux-x86/bin/aapt2"
+python3 -B polaroid/check_app_apks.py --aapt2 "$aapt" chrome "$chrome_base" "$chrome_arm"
+python3 -B polaroid/check_app_apks.py --aapt2 "$aapt" youtube "$youtube_base" "$youtube_arm"
+DW_VM_OUT="$OUT" python3 -B -m unittest discover -s polaroid -p test_app_apks.py
+```
+
+This checks the exact package, a common version code, distinct split
+names, minimum SDK up to 37 and ARM32 ELF headers in armeabi-v7a.
+An APK without direct ARMv7 code needs separate investigation of
+missing splits or shared libraries. A rejected set does not establish
+that the app cannot run on ARMv7. No APK is installed or published.
+The tool does not verify signing identity, distribution eligibility,
+the latest version, shared dependencies, Play services or playback.
+
+The local AOSP WebView control reported minimum SDK 29 and two ARM32
+libraries. Both application checks rejected it by package name.
+The Chrome and YouTube cases use synthetic metadata pending actual APKs.
+
 ## RAM-only ARM probe
 
 See [the RK3126 kernel build and private packaging rehearsal](kernel/README.md)
