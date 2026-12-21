@@ -2445,8 +2445,20 @@ Zygote at 79 s and SurfaceFlinger at 82 s of guest uptime after one
 OP-TEE startup. UprobeStats failed to load a BPF object. Observation
 ended before boot completion.
 
-This test cannot validate the early loader or an independent recovery
-route on the tablet.
+For the stored U-Boot variant, also pass `--store-uboot "$RKBIN_INPUTS"`
+with `--loader-args android` and the stock slot inputs. Use
+`--check-generic-uprobes` with the updated UprobeStats APEX. This
+builds a separate disposable VM card. It has virtual devices and a
+test KeyMint service. The MiniLoader storage replay reads the first
+U-Boot payload from the same file that supplies the Android partitions.
+The harness checks that payload against the verified factory input
+before starting QEMU. There is no physical MiniLoader handoff.
+
+All four guard rejections passed. With the correct card, one OP-TEE
+instance served stock reset and Android. The guest started Zygote at
+46.72 s and SurfaceFlinger at 51.17 s. It pinned two generic maps and
+seven programs. Observation ended before boot completion. This test
+cannot validate cold boot or an independent recovery route on the tablet.
 
 For the relocated single-core path with an in-memory marker use
 `--relocated-entry --same-monitor --qemu-sd-guard`. The positive guest

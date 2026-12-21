@@ -13,7 +13,7 @@ from check_fdt_relocation import relocate
 from check_radio import cells
 from check_sd_parm import selection
 from check_sd_routing import check_console, check_routing
-from check_sd_selector import checked_loader, headers, load
+from check_sd_selector import load
 from check_stock import BOOT, read_local, require
 from loader_cmdline import android_record
 from qemu_early import TRUST_BASE, TRUST_SIZE, android_entry, check_sd_medium, observe, verify_slot
@@ -21,7 +21,7 @@ from qemu_handoff import compare, run as decompress
 from qemu_stock_reset import run
 from ram.sd_card import MIB, PRODUCT_FSTAB
 from ram.system_disk import first_stage
-from recover_boot_regions import SLOT, STARTS
+from check_mini_storage import store_uboot
 from sd_boot import pack_card, parameter_slots
 from sd_guard import geometry, partition_table
 
@@ -71,35 +71,6 @@ def check_tree(path, uid):
     require(cells(path, "/memory@60000000", "reg") ==
             (0x60000000, 0x08400000, 0x69400000, 0x36c00000), "unexpected DRAM banks")
     return line.rstrip("\n")
-
-
-def store_uboot(disk, selector, inputs):
-    """Populate only the existing U-Boot extent of a new private diagnostic."""
-    from check_mini_storage import replay
-
-    partition = read_local(selector, 4 * SLOT)
-    expected = checked_loader(partition)
-    disk.seek(64 * 512)
-    record = disk.read(2048)
-    require(record == headers()[2], "expected SD boot selector")
-    disk.seek(8064 * 512)
-    tail = disk.read(8192)
-    require(tail == bytes(8192), "unexpected SD metadata")
-    start = STARTS[0] * 512
-    require(start + len(partition) == STARTS[1] * 512, "U-Boot extent mismatch")
-    disk.seek(start)
-    require(disk.read(len(partition)) == bytes(len(partition)), "occupied U-Boot extent")
-    disk.seek(start)
-    require(disk.write(partition) == len(partition), "short U-Boot write")
-    disk.seek(start)
-    require(disk.read(len(partition)) == partition, "U-Boot readback failed")
-    for failed in range(5):
-        payload = replay(inputs, record, tail=tail, card=disk, stored=True, failed=failed)
-        require(payload == (expected if failed < 4 else bytes(len(expected))), "wrong SD payload")
-        if failed == 0:
-            first = payload
-    print("PASS MiniLoader SD reads of four U-Boot copies and exhausted retry path")
-    return first
 
 
 def assemble(args, tmp):

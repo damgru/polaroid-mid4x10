@@ -50,6 +50,20 @@ class SharedMonitorTransferTest(unittest.TestCase):
             with self.assertRaisesRegex(ValueError, "wrong bootrk BLX target"):
                 shared_monitor.observe_linux(None, jump, blx=True)
 
+    def test_stored_loader_requires_guarded_android_slot(self):
+        for options in ({}, {"selector_record": True},
+                        {"selector_record": True, "stock_slot": ("a", "b", "c"), "loader_args": "stock"}):
+            with self.subTest(options=options), self.assertRaisesRegex(ValueError, "stored U-Boot"):
+                qemu_early.early(Path("unused"), store_uboot=Path("unused"), **options)
+
+    def test_mismatch_stops_before_vm_launch(self):
+        with patch.object(shared_monitor, "load", return_value=b"reference"), \
+                patch.object(shared_monitor, "command") as command:
+            with self.assertRaisesRegex(ValueError, "MiniLoader payload differs"):
+                with shared_monitor.start(None, None, None, None, None, trace_rng=False, sd_payload=b"other"):
+                    self.fail("unexpected guest")
+            command.assert_not_called()
+
     def test_same_monitor_requires_relocated_entry(self):
         with self.assertRaisesRegex(ValueError, "relocated-entry"):
             qemu_early.early(Path("unused"), same_monitor=True)

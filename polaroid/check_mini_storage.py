@@ -1,7 +1,11 @@
 """RK3126 MiniLoader 2.25 storage selection after relocation, simulated I/O only."""
+import os
+import stat
+
 from check_rkbin import pinned
-from check_stock import require
-from recover_boot_regions import SLOT
+from check_sd_selector import checked_loader, headers
+from check_stock import read_local, require
+from recover_boot_regions import SLOT, STARTS
 
 BASE = 0x63001000 - 0x3bc
 NAND, EMMC, SD = 0x6300ff5c, 0x6300ffa0, 0x6300ffe4
@@ -126,3 +130,32 @@ def replay(inputs, record, *, emmc=True, sd_error=None, emmc_error=False, tail=b
     require(cpu.reg_read(PC) == BASE + 0xc462, "unexpected retry exit")
     require(attempts == ([SD, EMMC] if chosen == SD else [chosen]), "wrong fallback")
     return (chosen, kind, word(EMMC + 4), word(SD + 4), reads)
+
+
+def store_uboot(disk, selector, inputs):
+    """Populate only the existing U-Boot extent of a new private diagnostic."""
+    require(stat.S_ISREG(os.fstat(disk.fileno()).st_mode), "expected regular diagnostic file")
+    partition = read_local(selector, 4 * SLOT)
+    expected = checked_loader(partition)
+    disk.seek(64 * 512)
+    record = disk.read(2048)
+    require(record == headers()[2], "expected SD boot selector")
+    disk.seek(8064 * 512)
+    tail = disk.read(8192)
+    require(tail == bytes(8192), "unexpected SD metadata")
+    start = STARTS[0] * 512
+    require(start + len(partition) == STARTS[1] * 512, "U-Boot extent mismatch")
+    disk.seek(start)
+    require(disk.read(len(partition)) == bytes(len(partition)), "occupied U-Boot extent")
+    pinned(inputs, "rk312xminiloaderall.bin")
+    disk.seek(start)
+    require(disk.write(partition) == len(partition), "short U-Boot write")
+    disk.seek(start)
+    require(disk.read(len(partition)) == partition, "U-Boot readback failed")
+    for failed in range(5):
+        payload = replay(inputs, record, tail=tail, card=disk, stored=True, failed=failed)
+        require(payload == (expected if failed < 4 else bytes(len(expected))), "wrong SD payload")
+        if failed == 0:
+            first = payload
+    print("PASS MiniLoader SD reads of four U-Boot copies and exhausted retry path")
+    return first

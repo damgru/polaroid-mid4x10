@@ -76,8 +76,10 @@ class Guest:
 
 
 @contextmanager
-def start(tmp, work, selector, build, card, *, trace_rng):
-    payload = load(selector)
+def start(tmp, work, selector, build, card, *, trace_rng, sd_payload=None):
+    expected = load(selector)
+    payload = expected if sd_payload is None else sd_payload
+    require(payload == expected, "MiniLoader payload differs from verified U-Boot")
     stock = tmp / "stock"
     stock.write_bytes(payload)
     cmd, _ = command(work, tmp, build / "arch/arm/boot/zImage", None, "", card,

@@ -891,7 +891,9 @@ def early(build, *, memory=False, full_stock=None, irq=False, timer=False, pid1=
           qemu_monitor_desktop=False, qemu_compact_heap=False, qemu_single_queue=False, qemu_media_speed=False,
           boot_cpu_only=False, qemu_storage_trace=False, qemu_wakeup_stats=False, qemu_quad=False,
           check_seeder=False, loader_entry=False, relocated_entry=False, same_monitor=False,
-          selector_record=False, check_generic_uprobes=False):
+          selector_record=False, check_generic_uprobes=False, store_uboot=None):
+    require(store_uboot is None or (selector_record and stock_slot and loader_args == "android"),
+            "stored U-Boot requires --selector-record, --stock-slot and --loader-args android")
     require(not check_generic_uprobes or qemu_monitor, "generic uprobe check requires --qemu-monitor")
     require(not selector_record or (same_monitor and qemu_sd_guard and boot_cpu_only),
             "stored selector requires --same-monitor --qemu-sd-guard --boot-cpu-only")
@@ -1047,6 +1049,10 @@ def early(build, *, memory=False, full_stock=None, irq=False, timer=False, pid1=
                                              selector=loader_fdt if loader_args else None)
                 card, packed_kernel, packed_blob, _ = pack_card(
                     options, Path(tmp), tablet_system, modules, selector_record=selector_record)
+                if store_uboot is not None:
+                    from check_mini_storage import store_uboot as populate
+                    with card.open("r+b") as disk:
+                        loader_code = populate(disk, loader_fdt, store_uboot)
                 if loader_args:
                     with card.open("rb") as disk:
                         disk.seek(next(iter(parameter_slots())))
@@ -1134,6 +1140,7 @@ def early(build, *, memory=False, full_stock=None, irq=False, timer=False, pid1=
             if same_monitor:
                 from shared_monitor import start
                 shared = guests.enter_context(start(Path(tmp), work, loader_fdt, build, card,
+                                                    sd_payload=loader_code if store_uboot else None,
                                                     trace_rng=qemu_rng is not None))
                 relocated = (shared.cpu, kernel, blob)
             elif relocated_entry:
@@ -1306,6 +1313,8 @@ if __name__ == "__main__":
                         help="skip platform secondary reset preparation and check the limit before PID 1")
     parser.add_argument("--rockchip-fixups", action="store_true",
                         help="model Rockchip FDT and initrd reservations and check them before CMA")
+    parser.add_argument("--store-uboot", type=Path, metavar="RKBIN_INPUTS",
+                        help="read verified U-Boot from the temporary guarded Android SD image")
     parser.add_argument("--selector-record", action="store_true",
                         help="read the SD selector from the guarded single-CPU image with --same-monitor")
     parser.add_argument("--same-monitor", action="store_true",
@@ -1386,7 +1395,8 @@ if __name__ == "__main__":
               qemu_vkms=args.qemu_vkms, vkms_seconds=args.vkms_seconds, qemu_dual=args.qemu_dual,
               qemu_rng=args.qemu_rng, stock_slot=args.stock_slot, rockchip_fixups=args.rockchip_fixups,
               loader_entry=args.loader_entry, relocated_entry=args.relocated_entry, same_monitor=args.same_monitor,
-              selector_record=args.selector_record, check_generic_uprobes=args.check_generic_uprobes,
+              selector_record=args.selector_record, store_uboot=args.store_uboot,
+              check_generic_uprobes=args.check_generic_uprobes,
               loader_fdt=args.loader_fdt, loader_args=args.loader_args, trust_gap=args.trust_gap,
               qemu_monitor=args.qemu_monitor, qemu_radio=args.qemu_radio, qemu_h5=args.qemu_h5,
               qemu_vq0=args.qemu_vq0, qemu_rom=args.qemu_rom, qemu_h5_client=args.qemu_h5_client,

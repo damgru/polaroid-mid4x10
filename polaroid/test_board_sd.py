@@ -7,6 +7,8 @@ import unittest
 from unittest.mock import patch
 
 import board_sd
+from check_sd_selector import headers
+from recover_boot_regions import SLOT, STARTS
 
 
 UID = "12345678-9abc-4def-8123-456789abcdef"
@@ -29,13 +31,13 @@ class BoardSdTest(unittest.TestCase):
     @unittest.skipUnless(os.getenv("SD_SELECTOR"), "needs private U-Boot")
     def test_reject_unsafe_loader_layout(self):
         selector = Path(os.environ["SD_SELECTOR"])
-        start = board_sd.STARTS[0] * 512
+        start = STARTS[0] * 512
         for offset, reason in ((64 * 512, "boot selector"), (8064 * 512, "metadata"),
-                               (start + 3 * board_sd.SLOT, "occupied")):
+                               (start + 3 * SLOT, "occupied")):
             with self.subTest(offset=offset), tempfile.TemporaryFile() as disk:
-                disk.truncate(board_sd.STARTS[1] * 512)
+                disk.truncate(STARTS[1] * 512)
                 disk.seek(64 * 512)
-                disk.write(board_sd.headers()[2])
+                disk.write(headers()[2])
                 disk.seek(offset)
                 disk.write(b"X")
                 disk.seek(start)
@@ -55,10 +57,10 @@ class BoardSdTest(unittest.TestCase):
     def test_stored_loader_replay(self):
         selector = Path(os.environ["SD_SELECTOR"])
         inputs = Path(os.environ["RKBIN_INPUTS"])
-        start, end = (sector * 512 for sector in board_sd.STARTS[:2])
+        start, end = (sector * 512 for sector in STARTS[:2])
         with tempfile.TemporaryFile() as disk:
             disk.seek(64 * 512)
-            disk.write(board_sd.headers()[2])
+            disk.write(headers()[2])
             for offset in (start - 1, end):
                 disk.seek(offset)
                 disk.write(b"X")
@@ -66,6 +68,22 @@ class BoardSdTest(unittest.TestCase):
             self.assertTrue(payload == board_sd.load(selector))
             disk.seek(start - 1)
             self.assertTrue(disk.read() == b"X" + selector.read_bytes() + b"X")
+
+    def test_loader_refuses_nonregular_output(self):
+        with open(os.devnull, "rb") as stream, self.assertRaisesRegex(ValueError, "regular diagnostic"):
+            board_sd.store_uboot(stream, None, None)
+
+    @unittest.skipUnless(os.getenv("SD_SELECTOR"), "needs private U-Boot")
+    def test_wrong_miniloader_preserves_empty_extent(self):
+        with tempfile.TemporaryDirectory() as tmp, tempfile.TemporaryFile() as disk:
+            (Path(tmp) / "rk312xminiloaderall.bin").write_bytes(b"wrong version")
+            disk.truncate(STARTS[1] * 512)
+            disk.seek(64 * 512)
+            disk.write(headers()[2])
+            with self.assertRaisesRegex(ValueError, "unexpected public input"):
+                board_sd.store_uboot(disk, Path(os.environ["SD_SELECTOR"]), Path(tmp))
+            disk.seek(STARTS[0] * 512)
+            self.assertTrue(disk.read() == bytes(4 * SLOT))
 
     def test_system_rejects_wrong_size(self):
         with tempfile.TemporaryDirectory() as tmp:

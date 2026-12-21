@@ -1,0 +1,19 @@
+{
+  "tadu": 2,
+  "id": "t-847c47b5-9cef-4503-b153-2995f405ec24",
+  "title": "Boot guarded Android 17 with shared virtual OP-TEE using the U-Boot payload read from the same SD file",
+  "state": "done",
+  "category": "general",
+  "type": "task",
+  "priority": "high",
+  "created": "2026-12-21",
+  "started": "2026-12-21",
+  "assignees": [
+    "agent:codex"
+  ],
+  "closed": "2026-12-21",
+  "result": "Boot guarded Android 17 with shared virtual OP-TEE using the U-Boot payload read from the same SD file",
+  "evidence": [
+    "62 tests plus 10 guard and uprobe checks passed. Shared OP-TEE boot used SD-read U-Boot and the same virtual card through Zygote and SurfaceFlinger. All four guard controls passed. Physical ADB still 5.1.1, no mmcblk1."
+  ]
+}
