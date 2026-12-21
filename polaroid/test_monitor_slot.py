@@ -326,13 +326,75 @@ class SlotTest(unittest.TestCase):
             with self.assertRaises(ValueError):
                 check_lvds_renderer(record + b"\r\nMID4X10-window-end\r\n")
 
+    def test_fallback_home(self):
+        from monitor_slot import fallback_home_ms
+        log = (b"I/boot_progress_ams_ready(  598): 320144\n"
+               b"I/am_proc_start(  598): [0,1300,1000,com.android.settings,top-activity,"
+               b"{com.android.settings/com.android.settings.FallbackHome}]\n"
+               b"I/am_proc_bound(  598): [0,1300,com.android.settings]\n"
+               b"I/wm_restart_activity(  598): [0,123,3,com.android.settings/.FallbackHome]\n"
+               b"I/wm_on_top_resumed_gained_called( 1300): [123,com.android.settings.FallbackHome,resume]\n"
+               b"I/wm_activity_launch_time(  598): [0,123,com.android.settings/.FallbackHome,43742]\n")
+        self.assertEqual(fallback_home_ms(log.replace(b"\n", b"\r\n")), 43742)
+        for key in (b"598", b"1300", b"123", b"wm_activity_launch_time", b"FallbackHome"):
+            with self.assertRaises(ValueError):
+                fallback_home_ms(log.replace(key, b"99", 1))
+        for failure in (b"I/am_proc_died(  598): [0,1300,com.android.settings,0,5]\n",
+                        b"F/HWUI    ( 1300): no surface\n"):
+            with self.assertRaises(ValueError):
+                fallback_home_ms(log.replace(b"I/wm_restart", failure + b"I/wm_restart"))
+
+    @unittest.skipUnless(os.getenv("LVDS_FALLBACK_LOG"), "requires private first boot LVDS log")
+    def test_lvds_fallback_log(self):
+        from monitor_slot import fallback_home_ms
+        from sd_panel import check_android_panel
+        log = Path(os.environ["LVDS_FALLBACK_LOG"]).read_bytes()
+        check_android_panel(log, backlight=True)
+        self.assertGreater(fallback_home_ms(log), 0)
+
+    def test_dw_preload_acknowledgement(self):
+        from monitor_slot import check_preload_setting
+        pms = b"I/boot_progress_pms_ready(  609): 276935\r\n"
+        child = b"I/Zygote  (  313): Process 1176 created for webview_zygote\r\n"
+        change = b"I/ZygoteProcess(  609): Changing app-zygote preload timeout to 90000 ms.\r\n"
+        echo = b"cmd activity set-app-zygote-preload-timeout 90000\r\n"
+        check_preload_setting(pms + echo + change + child, stock=False)
+        check_preload_setting(pms + child, stock=True)
+        for log in (pms + echo + child, pms + child + change, pms + change * 2 + child,
+                    pms + change.replace(b"609", b"777") + child, change + pms + child,
+                    pms + change.replace(b"90000", b"15000") + child):
+            with self.assertRaises(ValueError):
+                check_preload_setting(log, stock=False)
+        for log in (pms + change + child, pms + echo + child):
+            with self.assertRaises(ValueError):
+                check_preload_setting(log, stock=True)
+
+    def test_dw_preload_service_race(self):
+        fixture = b"""
+sleep() { :; }
+service() {
+    [ "$*" = "check activity" ] || exit 1
+    if [ "$i" = 3 ]; then echo "Service activity: found"
+    else echo "Service activity: not found"; fi
+}
+cmd() { echo "$i $*"; }
+"""
+        def run(script):
+            return subprocess.check_output(["sh"], input=script + secure_guest.PRELOAD_TIMEOUT +
+                                           b"echo next-probe\n", timeout=5)
+
+        self.assertEqual(run(fixture), b"3 activity set-app-zygote-preload-timeout 90000\nnext-probe\n")
+        self.assertEqual(run(fixture.replace(b"= 3", b"= 31")), b"next-probe\n")
+        with self.assertRaisesRegex(ValueError, "requires --dw-desktop"):
+            early(Path("unused"), dw_stock_preload=True)
+
     def test_dw_desktop_commands(self):
         from io import BytesIO
         from unittest.mock import Mock
 
         complete = b"I/UserController(  624): Finished processing BOOT_COMPLETED for u0\r\n"
         sweep = b"MID4X10-brightness-end\r\n"
-        for first, last in ((complete, sweep), (sweep, complete)):
+        for first, last, stock in ((complete, sweep, False), (sweep, complete, False), (complete, sweep, True)):
             with tempfile.TemporaryDirectory() as tmp:
                 root = Path(tmp)
                 console = root / "normal.log"
@@ -355,13 +417,15 @@ class SlotTest(unittest.TestCase):
                         patch("ram.secure_guest.time.sleep"):
                     secure_guest.boot(root, None, None, None, "", shared=shared, loader_regs=(),
                                       relocated_tree=root, split_monitor=True, rng=True, lvds=True,
-                                      health=True, desktop=True, brightness=True, stop=b"done")
+                                      health=True, desktop=True, brightness=True, stop=b"done",
+                                      stock_preload=stock)
                 self.assertEqual(sent[1], b"")
                 self.assertIn(b"am_proc_bound:I", sent[2])
                 preload = b"cmd activity set-app-zygote-preload-timeout 90000"
                 self.assertNotIn(preload, sent[2])
-                self.assertEqual(stream.getvalue().count(preload), 1)
-                self.assertLess(sent[3].index(preload), sent[3].index(b"dumpsys -t 45 battery"))
+                self.assertEqual(stream.getvalue().count(preload), 0 if stock else 1)
+                if not stock:
+                    self.assertLess(sent[3].index(preload), sent[3].index(b"dumpsys -t 45 battery"))
                 self.assertNotIn(b"set-brightness", sent[2])
                 self.assertLess(sent[3].index(b"dumpsys -t 45 battery"), sent[3].index(b"set-brightness"))
                 self.assertNotIn(secure_guest.DESKTOP, sent[4])

@@ -249,6 +249,53 @@ def check_compact_heap(log):
             "missing or incorrect guest ART heap targets")
 
 
+def fallback_home_ms(log):
+    """First boot only. This temporary Settings window does not prove Launcher3."""
+    log = log.replace(b"\r", b"")
+    ready = re.search(rb"^I/boot_progress_ams_ready\( *(\d+)\): \d+$", log, re.M)
+    require(ready, "missing AMS readiness")
+    server = rb"\( *" + ready[1] + rb"\): "
+    offset = ready.end()
+
+    def event(expr):
+        nonlocal offset
+        found = re.compile(rb"^I/" + expr + rb"$", re.M).search(log, offset)
+        require(found, "missing FallbackHome lifecycle event")
+        offset = found.end()
+        return found
+
+    pid = event(rb"am_proc_start" + server + rb"\[0,(\d+),1000,com\.android\.settings,top-activity,"
+                rb"\{com\.android\.settings/com\.android\.settings\.FallbackHome\}\]")[1]
+    require(pid != ready[1], "reused Settings PID")
+    event(rb"am_proc_bound" + server + rb"\[0," + pid + rb",com\.android\.settings\]")
+    token = event(rb"wm_restart_activity" + server + rb"\[0,(\d+),\d+,com\.android\.settings/\.FallbackHome\]")[1]
+    event(rb"wm_on_top_resumed_gained_called\( *" + pid + rb"\): \[" + token +
+          rb",com\.android\.settings\.FallbackHome,[^,\]]+\]")
+    elapsed = event(rb"wm_activity_launch_time" + server + rb"\[0," + token +
+                    rb",com\.android\.settings/\.FallbackHome,(\d+)\]")[1]
+    require(not re.search(rb"^I/am_proc_died" + server + rb"\[0," + pid + rb",", log[:offset], re.M),
+            "Settings exited during launch")
+    check_lvds_renderer(log[:offset])
+    return int(elapsed)
+
+
+def check_preload_setting(log, *, stock):
+    """Match the server's acknowledgement, never the serial command echo."""
+    starts = list(re.finditer(rb"^I/boot_progress_pms_ready\( *(\d+)\): \d+\r*$", log, re.M))
+    changes = list(re.finditer(rb"^I/ZygoteProcess *\( *(\d+)\): Changing app-zygote preload timeout "
+                               rb"to (\d+) ms\.\r*$", log, re.M))
+    child = re.search(rb"^I/Zygote *\( *\d+\): Process \d+ created for webview_zygote\r*$", log, re.M)
+    require(len(starts) == 1 and child and starts[0].end() < child.start(),
+            "missing preload observation interval")
+    if stock:
+        require(not changes and b"set-app-zygote-preload-timeout" not in log,
+                "unexpected app-zygote timeout override")
+    else:
+        require(len(changes) == 1 and changes[0].groups() == (starts[0][1], b"90000") and
+                starts[0].end() < changes[0].start() < child.start(),
+                "missing system_server preload timeout confirmation before WebView")
+
+
 def check_lvds_renderer(log):
     """Do not count a recovered desktop after a fatal Android render failure."""
     require(not re.search(rb"^F/HWUI *\( *\d+\):|^F/libc *\( *\d+\): Fatal signal [^\n]*\(RenderThread\)",
@@ -294,7 +341,7 @@ def slot_observed(log, *, h5_client, framework, health=False, usb=False, desktop
 def boot(tmp, build, work, card, path, r2, base, blob, *, radio=False, trace_rng=False, h5_client=False,
          framework=False, health=False, low_rate=False, usb=False, desktop=False, single_queue=False, dual=False,
          storage_trace=False, wakeup_stats=False, quad=False, loader_regs=None, shared=None,
-         trust_nomap=False, dw_card=False, lvds=False, brightness=False):
+         trust_nomap=False, dw_card=False, lvds=False, brightness=False, stock_preload=False):
     require((r2, base) == (0x65600000, 0x65bf0000), "unexpected RK monitor handoff")
     ram = tmp / "ram.gz"
     ram.write_bytes(blob)
@@ -304,7 +351,7 @@ def boot(tmp, build, work, card, path, r2, base, blob, *, radio=False, trace_rng
                                        card=card, timeout=timeout, rng=True, split_monitor=True, dual=dual, quad=quad,
                                        relocated_tree=path.read_bytes(), trace_rng=trace_rng, loader_regs=loader_regs,
                                        shared=shared, trust_nomap=trust_nomap, lvds=lvds,
-                                       brightness=brightness,
+                                       brightness=brightness, stock_preload=stock_preload,
                                        framework=framework, health=health, low_rate=low_rate, usb=usb,
                                        desktop=desktop, single_queue=single_queue, storage_trace=storage_trace,
                                        wakeup_stats=wakeup_stats,
@@ -349,6 +396,7 @@ def boot(tmp, build, work, card, path, r2, base, blob, *, radio=False, trace_rng
         from tee_image import verify_boot_completed, verify_desktop
         if lvds:
             check_lvds_renderer(normal)
+            check_preload_setting(normal, stock=stock_preload)
         enabled = verify_boot_completed(normal, secure)
         delay = verify_desktop(normal)
         if delay is not None:

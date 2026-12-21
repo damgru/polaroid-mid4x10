@@ -24,6 +24,14 @@ BRIGHTNESS_LOG = (
     b"boot_progress_enable_screen:I UserController:I ActivityManager:W PowerManagerService:I "
     b"main:W art:W zygote:W ZygoteInit:W crash_dump32:E '*:F' &\n"
 )
+# PackageManager readiness can precede publication of the activity
+# Binder service. Bound the wait and never block the later battery probe.
+PRELOAD_TIMEOUT = (
+    b"for i in $(seq 1 30); do "
+    b"if service check activity | grep -q '^Service activity: found$'; then "
+    b"cmd activity set-app-zygote-preload-timeout 90000 && break; fi; sleep 1; done\n"
+)
+
 BRIGHTNESS_SWEEP = (
     # PowerManager overrides brightness until PHASE_BOOT_COMPLETED, even
     # when DisplayManager reports ON and echoes the requested setting.
@@ -87,7 +95,7 @@ def boot(tmp, bios, kernel, ram, bootargs, *, card=None, timeout=45, rng=False, 
          framework=False, dual=False, desktop=False, touch=None, split_monitor=False, relocated_tree=None,
          trace_rng=False, trace_dropbox=False, audio_wake=False, health=False, low_rate=False, usb=False,
          single_queue=False, storage_trace=False, wakeup_stats=False, quad=False, loop_watch=None,
-         loader_regs=None, shared=None, trust_nomap=False, dw_qemu=None, lvds=False, brightness=False):
+         loader_regs=None, shared=None, trust_nomap=False, dw_qemu=None, lvds=False, brightness=False, stock_preload=False):
     if trust_nomap and (not split_monitor or relocated_tree is None):
         raise ValueError("trust no-map requires a relocated monitor tree")
     if loader_regs is not None and relocated_tree is None:
@@ -103,6 +111,8 @@ def boot(tmp, bios, kernel, ram, bootargs, *, card=None, timeout=45, rng=False, 
     if usb and not health:
         raise ValueError("USB check needs the SD guest console")
     lvds_home = lvds and desktop
+    if stock_preload and not lvds_home:
+        raise ValueError("stock preload comparison requires DW desktop")
     if lvds_home and not (shared is not None and brightness and health and not framework):
         raise ValueError("LVDS desktop requires shared brightness and Health guest")
     if health and (not (framework or lvds_home) or relocated_tree is None):
@@ -232,9 +242,9 @@ def boot(tmp, bios, kernel, ram, bootargs, *, card=None, timeout=45, rng=False, 
                     checking_usb = True
                 # The child socket timeout is independent of hw_timeout_multiplier.
                 # Only tune the disposable extended-timeout DW desktop guest.
-                if lvds_home and requested and not preload_requested and re.search(
+                if lvds_home and not stock_preload and requested and not preload_requested and re.search(
                         rb"^I/boot_progress_pms_ready\( *\d+\): \d+\r*\n", current, re.M):
-                    vm.stdin.write(b"cmd activity set-app-zygote-preload-timeout 90000\n")
+                    vm.stdin.write(PRELOAD_TIMEOUT)
                     vm.stdin.flush()
                     preload_requested = True
                 if health and requested and not checking_battery and re.search(

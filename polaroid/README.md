@@ -2031,11 +2031,31 @@ The [isolated render experiment](android/README.md#isolated-lvds-render-node-exp
 booted to LVDS discovery with the Rockchip render node enabled.
 After AMS readiness system_server crashed with a NullPointerException
 in WebViewZygote.getProcess. The log did not prove a socket timeout.
-For this disposable DW desktop profile only, the serial shell now
-requests a 90000 ms app-zygote preload timeout after package manager
-readiness. Check the ZygoteProcess log from system_server before
-attributing any difference to this setting. It does not repair the
-framework exception. The physical build keeps its original timeout.
+In the next two tests, PackageManager readiness preceded publication
+of the activity Binder service. The shell returned "Can't find service:
+activity" in both. The first log captured IOException in
+ZygoteProcess.preloadApp while reading the child reply, followed by
+the fatal system_server exception. The second showed WebView child
+completion, with no evidence of a timeout override. Both ran with the
+original framework. These trials cannot measure a timeout change.
+
+For the disposable DW desktop profile the console now checks for
+the activity service up to 30 times, one second apart, before setting
+the app-zygote timeout to 90000 ms. Replay requires the ZygoteProcess
+acknowledgement from the same system_server PID after package manager
+readiness and before the WebView child starts. Use
+`--dw-stock-preload` to omit the override entirely, including when
+testing the [WebView retry patch](android/webview/README.md). Neither
+mode changes the physical build.
+
+In the second trial with the render node and corrected Mapper5,
+Settings launched FallbackHome in 43742 ms of guest time. Replay with
+`LVDS_FALLBACK_LOG=/private/normal.log python3 -B -m unittest test_monitor_slot.SlotTest.test_lvds_fallback_log`
+from polaroid with Unicorn installed. It checks display discovery,
+the original Settings process binding, matching activity token, top
+resume and launch time. This temporary window can appear before
+user unlock. Binding Launcher3 for TouchInteractionService separately
+does not establish that the launcher was drawn.
 
 In two standard-timeout trials Zygote received SIGABRT during class
 preload, once with each animation. Both runs showed two distinct
