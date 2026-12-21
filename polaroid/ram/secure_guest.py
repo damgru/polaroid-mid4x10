@@ -113,12 +113,33 @@ def early_home_server(log):
     return pid
 
 
+def bound_receivers(log):
+    """Progress hint only. A broadcast process binding does not prove delivery."""
+    ams = re.search(rb"^I/boot_progress_ams_ready\( *(\d+)\): \d+\r*\n", log, re.M)
+    if not ams:
+        return set()
+    server = rb"\( *" + ams[1] + rb"\): "
+    dispatch = re.compile(rb"^I/uc_send_user_broadcast" + server +
+                          rb"\[0,android\.intent\.action\.BOOT_COMPLETED\]\r*\n", re.M).search(log, ams.end())
+    if not dispatch:
+        return set()
+    event = re.compile(rb"^I/am_proc_(?:start" + server + rb"\[0,(\d+),\d+,([^,\r\n]+),broadcast,\{[^\r\n]+\}"
+                       rb"|bound" + server + rb"\[0,(\d+),([^,\r\n]+))\]\r*\n", re.M)
+    started, bound = set(), set()
+    for match in event.finditer(log, dispatch.end()):
+        if match[1]:
+            started.add((match[1], match[2]))
+        elif (match[3], match[4]) in started:
+            bound.add(match[4])
+    return bound
+
+
 def boot(tmp, bios, kernel, ram, bootargs, *, card=None, timeout=45, rng=False, stop=None,
          framework=False, dual=False, desktop=False, touch=None, split_monitor=False, relocated_tree=None,
          trace_rng=False, trace_dropbox=False, audio_wake=False, health=False, low_rate=False, usb=False,
          single_queue=False, storage_trace=False, wakeup_stats=False, quad=False, loop_watch=None,
          loader_regs=None, shared=None, trust_nomap=False, dw_qemu=None, lvds=False, brightness=False, stock_preload=False,
-         early_home=False, skip_idle=False):
+         early_home=False, skip_idle=False, receiver_grace=False):
     if trust_nomap and (not split_monitor or relocated_tree is None):
         raise ValueError("trust no-map requires a relocated monitor tree")
     if loader_regs is not None and relocated_tree is None:
@@ -197,9 +218,23 @@ def boot(tmp, bios, kernel, ram, bootargs, *, card=None, timeout=45, rng=False, 
             checking_usb = False
             previous = None
 
+            # Extra time is specific to the single-core DW desktop. Sample
+            # once a minute so a busy serial console cannot dominate the host.
+            hard_limit = deadline + timeout
+            next_sample = deadline - timeout
+            receivers = set()
+
             def wait_for_poll():
-                if time.monotonic() >= deadline:
+                nonlocal deadline, next_sample
+                now = time.monotonic()
+                if now >= deadline:
                     raise TimeoutError("guest observation deadline reached")
+                if lvds_home and receiver_grace and now >= next_sample:
+                    next_sample = now + 60
+                    new = bound_receivers(current) - receivers
+                    if new:
+                        receivers.update(new)
+                        deadline = min(hard_limit, max(deadline, now + 600))
                 time.sleep(0.1)
 
             while vm.poll() is None:

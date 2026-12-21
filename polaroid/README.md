@@ -2070,6 +2070,22 @@ are intervals estimated from adjacent kernel messages, not launch times.
 The default desktop probe waits for the completion callback before
 requesting focus. A delay there can include work by unrelated receivers.
 
+In the second trace, the original system_server finished processing
+BOOT_COMPLETED for user 0 between kernel messages at 2550.997 and
+2554.998 seconds. The paired normal and secure logs passed
+`verify_boot_completed`, the LVDS renderer, animation, battery and PWM
+checks. The guest used the 90000 ms WebView preload override. SurfaceFlinger
+also reported repeated `NOT_VALIDATED` present failures. The callback
+alone cannot confirm a focused desktop or successful frame presentation.
+
+The DW desktop runner starts with 2700 host seconds. Once a minute
+after launch it checks for new broadcast processes started and bound
+after the user 0 BOOT_COMPLETED dispatch. Both events must match the AMS
+server, user, process name and PID. Each new name allows up to 600 seconds
+from observation, capped at 5400 seconds total. These processes may serve
+other broadcasts. They only affect the observation deadline, never the
+pass criteria. Other profiles retain their original deadlines.
+
 Add `--dw-early-home` to the DW desktop command to sample windows twice
 in a fresh QEMU snapshot. After the brightness sweep, the runner requires
 the init boot property, USER_UNLOCKED from the AMS server and a finished

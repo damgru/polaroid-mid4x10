@@ -414,7 +414,8 @@ cmd() { echo "$i $*"; }
     def test_idle_console_poll(self):
         from unittest.mock import Mock
 
-        def run(skip, snapshots, clock):
+        def run(skip, snapshots, clock, grace=False):
+            polls = len(snapshots)
             with tempfile.TemporaryDirectory() as tmp:
                 root = Path(tmp)
                 console = root / "normal.log"
@@ -438,9 +439,10 @@ cmd() { echo "$i $*"; }
                     normal, _ = secure_guest.boot(root, None, None, None, "", shared=shared, loader_regs=(),
                                                   relocated_tree=root, split_monitor=True, rng=True, lvds=True,
                                                   health=True, desktop=True, brightness=True, stop=observe,
-                                                  skip_idle=skip, timeout=5, loop_watch=watch)
+                                                  skip_idle=skip, timeout=2700 if grace else 5,
+                                                  receiver_grace=grace, loop_watch=watch)
                 self.assertEqual(normal, b"done")
-                self.assertEqual(watch.observe.call_count, 4)
+                self.assertEqual(watch.observe.call_count, polls)
                 return seen
 
         snapshots = [b"", b"wait", b"wait", b"done"]
@@ -448,6 +450,24 @@ cmd() { echo "$i $*"; }
         self.assertEqual(run(True, snapshots.copy(), [0, 1, 2, 3]), [b"", b"wait", b"done"])
         with self.assertRaisesRegex(TimeoutError, "deadline"):
             run(True, [b"wait", b"wait"], [0, 1, 5])
+
+        dispatch = (b"I/boot_progress_ams_ready(  598): 12345\n"
+                    b"I/uc_send_user_broadcast(  598): [0,android.intent.action.BOOT_COMPLETED]\r\n")
+        start = b"I/am_proc_start(  598): [0,3080,1000,example,broadcast,{example/.Receiver}]\r\n"
+        bound = b"I/am_proc_bound(  598): [0,3080,example]\r\n"
+        log = dispatch + start + bound
+        run(True, [b"", log, log, b"done"], [0, 1, 2600, 2800], grace=True)
+        for bad in (start + bound + dispatch, dispatch + bound + start,
+                    dispatch + start + bound.replace(b"598", b"599"),
+                    dispatch + start + bound.replace(b"3080", b"3081"),
+                    log.replace(b"broadcast,", b"service,"), log.replace(b"[0,", b"[1,")):
+            with self.assertRaises(TimeoutError):
+                run(True, [b"", bad, bad], [0, 1, 2600, 2700], grace=True)
+        with self.assertRaises(TimeoutError):
+            run(True, [log, log + start + bound, log], [0, 2200, 2690, 2800], grace=True)
+        growing = [log.replace(b"example", b"example%d" % i) for i in range(7)]
+        with self.assertRaises(TimeoutError):
+            run(True, growing, [0, 2600, 3100, 3600, 4100, 4600, 5100, 5400], grace=True)
 
     def test_dw_desktop_commands(self):
         from io import BytesIO

@@ -1,0 +1,14 @@
+{
+  "tadu": 2,
+  "id": "t-507de1c5-a08b-4250-8257-59f7e345aeed",
+  "title": "Diagnose SurfaceFlinger NOT_VALIDATED present failures in the single-core LVDS desktop",
+  "state": "in_progress",
+  "category": "general",
+  "type": "task",
+  "priority": "high",
+  "created": "2026-12-21",
+  "started": "2026-12-21",
+  "assignees": [
+    "agent:codex"
+  ]
+}
