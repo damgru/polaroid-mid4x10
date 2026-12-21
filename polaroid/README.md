@@ -3027,12 +3027,21 @@ RECOVERY_SD_QEMU="$IRQ_QEMU" python3 -B -m unittest -v test_stock_slot_reads.Slo
 ```
 
 Check that the test ran. This attaches a separate sparse 4 GiB file
-under snapshot mode only to the Linux phase. Its only populated sector
-is a synthetic MBR. U-Boot's earlier virtual SD reads use the original
+under snapshot mode only to the Linux phase. It contains a synthetic
+MBR and a test sector at LBA 9024. U-Boot's earlier SD reads use the original
 fixture. The test stops at pl330_probe, dw_mci_edmac_init, mmc_blk_probe
 and msdos_partition. At add_partition the guest passed partition 1,
-start 9024 and length 17835 in 512-byte sectors. It then ran the same
-diagnostic PID 1 and reached sys_pause. The MBR stayed unchanged.
+start 9024 and length 17835 in 512-byte sectors.
+
+The optional recovery_sd build of the diagnostic PID 1 then mounted
+devtmpfs, opened /dev/mmcblk0 read-only, sought to byte 4620288 and
+read 512 bytes. The debugger checked those syscall arguments. PID 1
+compared the marker and all trailing bytes with a known pattern. A
+second run with the final bit flipped reported failure. Both entered
+sys_pause without mounting a partition. The MBR and sector matched
+their initial values after each run. This diagnostic assumes that the
+synthetic card is the only disk. Never run it on a tablet where the
+same device name can refer to internal eMMC.
 
 The stock driver chose external DMA even with the PIO host configuration.
 Without a channel it dereferenced NULL at dw_mci_edmac_init+0x68.
@@ -3042,7 +3051,7 @@ empty FIFO before ACMD13. The model now holds request 10 while DMA
 is disabled or no transfer is pending. Only event 0 and the abort IRQ
 are routed for this isolated client. The Android SD guest defaults to PIO unless --dw-dma is selected.
 
-The result covers one partition read. It does not test SD writes, a
+The result covers discovery and one payload sector. It does not test SD writes, a
 filesystem, physical signals, the Android 17 kernel's DMA support or
 the BootROM's choice of boot medium.
 

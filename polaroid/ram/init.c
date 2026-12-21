@@ -54,8 +54,37 @@ static int first_line(const char *file)
 }
 
 #ifdef RECOVERY_DIAGNOSTIC
-// Disposable VM only. Report through the inherited console. No device
-// opens, storage mounts, Android services, USB configuration or reboot.
+// Disposable VM only. Report through the inherited console. The optional
+// SD probe mounts devtmpfs and opens one block device read-only; it never
+// mounts a partition or starts Android services.
+#ifdef RECOVERY_SD_DIAGNOSTIC
+static int verify_sd_sector(void)
+{
+    static const char device[] = "/dev/mmcblk0";
+    static const unsigned char expected[] = "MID4X10-SD-PID1-SECTOR-READ-V1";
+    static const long interval[] = {0, 10000000};
+    unsigned char sector[512];
+
+    if (syscall5(21, (word)"devtmpfs", (word)"/dev", (word)"devtmpfs", 0, 0) < 0)
+        return 0;
+    for (int attempt = 0; attempt < 200; attempt++) {
+        long fd = syscall5(5, (word)device, 0, 0, 0, 0);
+        if (fd >= 0) {
+            long offset = syscall5(19, fd, 0x2340UL * 512, 0, 0, 0);
+            long count = offset == 0x2340UL * 512 ?
+                         syscall5(3, fd, (word)sector, sizeof(sector), 0, 0) : -1;
+            syscall5(6, fd, 0, 0, 0, 0);
+            int match = count == sizeof(sector);
+            for (word i = 0; match && i < sizeof(sector); i++)
+                match = sector[i] == (i < sizeof(expected) - 1 ? expected[i] : 0xa5);
+            return match;
+        }
+        syscall5(162, (word)interval, 0, 0, 0, 0);
+    }
+    return 0;
+}
+#endif
+
 void _start(void)
 {
     if (syscall5(20, 0, 0, 0, 0, 0) != 1)
@@ -63,6 +92,11 @@ void _start(void)
     say("MID4X10: recovery diagnostic entered\n");
     int ready = syscall5(21, (word)"proc", (word)"/proc", (word)"proc", 15, 0) == 0 &&
                 first_line("/proc/sys/kernel/osrelease") && first_line("/proc/meminfo");
+#ifdef RECOVERY_SD_DIAGNOSTIC
+    int sd = ready && verify_sd_sector();
+    say(sd ? "MID4X10: SD sector verified\n" : "MID4X10: SD sector read failed\n");
+    ready = ready && sd;
+#endif
     say(ready ? "MID4X10: recovery diagnostic waiting\n" : "MID4X10: diagnostic failed\n");
     for (;;)
         syscall5(29, 0, 0, 0, 0, 0);
