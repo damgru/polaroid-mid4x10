@@ -1430,12 +1430,12 @@ With Unicorn installed run
 `python3 -B -m unittest discover -v -s polaroid -p test_mini_storage.py`.
 Set `SD_SELECTOR` to the verified factory U-Boot partition and
 `RK_SD_DIAGNOSTIC` to a separate private image with four verified
-U-Boot copies. Check that all seven tests ran. The pinned 2.25 executable
+U-Boot copies. Check that all eight tests ran. The pinned 2.25 executable
 starts at 0x60000000 on an emulated Cortex-A7 with initialized RAM.
 Its ARM entry sets VBAR and copies 224 bytes to 0x10080000 and 61628
 bytes to 0x63001000. The harness verifies both ranges, Thumb SVC state,
-SP 0x632b4014 and entry at 0x6300d014. The same CPU then resumes
-directly at storage initialization, omitting intervening board setup.
+SP 0x632b4014 and entry at 0x6300d014. The isolated selection tests
+resume directly at storage initialization, omitting board setup.
 The baseline simulates controller initialization, I/O, logging and board
 callbacks. The model assumes absent NAND. It runs the
 storage decision and medium getter, then separately exercises the header
@@ -1486,7 +1486,16 @@ before payload validation or execution. Neither input file is modified.
 
 For a populated private card, the separate transfer test checks the four
 matching slots and pinned U-Boot build before running the MiniLoader
-scan prologue. The model uses an unprovisioned virtual eFuse controller
+scan prologue. This path executes the original startup flag initialization
+at file offset 0xc3d0 and resumes at 0xc41e, assuming normal boot after
+the skipped board setup. The caller runs storage initialization, records
+the selected type 4 at 0x63010040 and calls the scanner at offset 0x46bc
+from 0xc444. The test checks the return address and original stack and
+continues from the actual call target. A blank selector or SD init failure
+fails the SD handoff check before the harness allows a payload read.
+This is a test guard, not a claim that the firmware halts on those faults.
+
+The model uses an unprovisioned virtual eFuse controller
 and a downcounter that advances 24 ticks per read. The vendor code checks
 the loaded image, restores the 504-byte parameter area from the original
 MiniLoader mapping and branches to 0x60000000 in ARM SVC mode with IRQ

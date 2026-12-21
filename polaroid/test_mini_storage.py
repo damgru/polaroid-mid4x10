@@ -81,6 +81,25 @@ class MiniStorage(unittest.TestCase):
                         transfer=True, on_reset=continue_reset)
         self.assertEqual(observed, [0xd3])
 
+    @unittest.skipUnless(os.getenv("RK_SD_DIAGNOSTIC"), "needs populated private SD file")
+    def test_dispatch_requires_sd_descriptor(self):
+        path = Path(os.environ["RK_SD_DIAGNOSTIC"])
+        self.assertTrue(path.is_file() and not path.is_symlink())
+        blank, _, boot = headers()
+        seen = []
+
+        def observe(cpu, code):
+            seen.append(int.from_bytes(cpu.mem_read(0x63010040, 4), "little"))
+
+        with path.open("rb") as card:
+            for record, options in ((blank, {}), (boot, dict(sd_error="init")),
+                                    (boot, dict(sd_error="init", emmc_fault="command"))):
+                with self.subTest(options=options), self.assertRaisesRegex(ValueError, "missing MiniLoader SD"):
+                    self.replay(record, card=card, stored=True, transfer=True, on_reset=observe, **options)
+            self.assertEqual(seen, [])
+            self.replay(boot, card=card, stored=True, transfer=True, on_reset=observe)
+            self.assertEqual(seen, [4])
+
     def test_controller_timeout(self):
         blank, _, boot = headers()
         for fault in ("command", "response"):

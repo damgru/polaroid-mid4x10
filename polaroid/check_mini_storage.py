@@ -209,28 +209,43 @@ def replay(inputs, record, *, emmc=True, sd_error=None, emmc_error=False, emmc_f
         vm.reg_write(PC, vm.reg_read(LR))
 
     trace = cpu.hook_add(UC_HOOK_CODE, hook)
-    # Resume in the storage routine, omitting platform setup after Thumb entry.
-    for offset in (0xc370, 0xc310):
-        cpu.reg_write(LR, stop | 1)
-        cpu.emu_start(BASE + offset + 1, stop, count=500000 if controller else 10000)
-        require(cpu.reg_read(PC) == stop, "storage call did not return")
-        if offset == 0xc370:
-            require(cpu.reg_read(R0) == 0, "storage init failed")
+    if transfer:
+        # Keep the vendor startup stack and caller-owned descriptor.
+        # Execute flag initialization, then resume after board setup in
+        # normal boot mode (no forced download request).
+        cpu.emu_start(BASE + 0xc3d1, BASE + 0xc3da, count=10)
+        require(cpu.reg_read(PC) == BASE + 0xc3da and (word(0x63010038) & 255) == 0,
+                "unexpected MiniLoader startup flag")
+        cpu.emu_start(BASE + 0xc41f, BASE + 0x46bc, count=500000 if controller else 20000)
+        require(cpu.reg_read(PC) == BASE + 0x46bc and cpu.reg_read(LR) == BASE + 0xc449
+                and cpu.reg_read(SP) == 0x632b4014, "missing normal MiniLoader boot call")
+        require(word(0x63000000) == 0x6301003c and word(0x63010040) == 4,
+                "missing MiniLoader SD handoff")
+    else:
+        # Resume in the storage routine, omitting platform setup after Thumb entry.
+        for offset in (0xc370, 0xc310):
+            cpu.reg_write(LR, stop | 1)
+            cpu.emu_start(BASE + offset + 1, stop, count=500000 if controller else 10000)
+            require(cpu.reg_read(PC) == stop, "storage call did not return")
+            if offset == 0xc370:
+                require(cpu.reg_read(R0) == 0, "storage init failed")
     require(probes == ["nand", 2, 0], "unexpected probe order")
     if controller:
         require(controller.return_pc is None and not word(EMMC + 4)
                 and all(port == 0 for port, _, _ in reads), "unexpected eMMC fallback")
     chosen = word(0x63010028)
-    kind = cpu.reg_read(R0)
+    kind = word(0x63010040) if transfer else cpu.reg_read(R0)
     if card is not None:
         if scan:
             require((chosen, kind, word(SD + 4)) == (SD, 4, 1), "MiniLoader did not select SD")
         # Stop before payload validation or execution. Retry failed sector reads.
         end = BASE + (0x474e if scan and failed < 4 else 0x4716)
-        cpu.reg_write(SP, stop - 8192)
+        if not transfer:
+            cpu.reg_write(SP, stop - 8192)
         # For the transfer test include the vendor prologue that saves
         # the 504-byte parameter area before overwriting the old code.
-        cpu.emu_start(BASE + (0x46bd if transfer else 0x46e3), end, count=200000)
+        start = cpu.reg_read(PC) | 1 if transfer else BASE + 0x46e3
+        cpu.emu_start(start, end, count=200000)
         require(cpu.reg_read(PC) == end, "wrong scan exit")
         if scan:
             expected = []
