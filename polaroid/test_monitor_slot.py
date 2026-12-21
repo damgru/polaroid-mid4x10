@@ -397,7 +397,15 @@ cmd() { echo "$i $*"; }
 
         complete = b"I/UserController(  624): Finished processing BOOT_COMPLETED for u0\r\n"
         sweep = b"MID4X10-brightness-end\r\n"
-        for first, last, stock in ((complete, sweep, False), (sweep, complete, False), (complete, sweep, True)):
+        unlocked = (b"[  500.010203] init: processing action (sys.boot_completed=1) from (init.rc:1237)\n"
+                    b"I/uc_send_user_broadcast(  624): [0,android.intent.action.USER_UNLOCKED]\n"
+                    b"I/KeyguardTransitionRepository(  701): FINISHED transition: TransitionStep("
+                    b"from=OFF, to=LOCKSCREEN, value=1.0, transitionState=FINISHED, ownerName=test)\n")
+        with self.assertRaisesRegex(ValueError, "requires --dw-desktop"):
+            early(Path("unused"), dw_early_home=True)
+        for first, last, stock, sample in ((complete, sweep, False, False), (sweep, complete, False, False),
+                                           (complete, sweep, True, False), (sweep + unlocked, complete, False, True),
+                                           (unlocked + sweep, complete, True, True)):
             with tempfile.TemporaryDirectory() as tmp:
                 root = Path(tmp)
                 console = root / "normal.log"
@@ -421,7 +429,7 @@ cmd() { echo "$i $*"; }
                     secure_guest.boot(root, None, None, None, "", shared=shared, loader_regs=(),
                                       relocated_tree=root, split_monitor=True, rng=True, lvds=True,
                                       health=True, desktop=True, brightness=True, stop=b"done",
-                                      stock_preload=stock)
+                                      stock_preload=stock, early_home=sample)
                 self.assertEqual(sent[1], b"")
                 self.assertIn(b"am_proc_bound:I", sent[2])
                 preload = b"cmd activity set-app-zygote-preload-timeout 90000"
@@ -432,7 +440,12 @@ cmd() { echo "$i $*"; }
                 self.assertNotIn(b"set-brightness", sent[2])
                 self.assertLess(sent[3].index(b"dumpsys -t 45 battery"), sent[3].index(b"set-brightness"))
                 self.assertNotIn(secure_guest.DESKTOP, sent[4])
-                self.assertEqual(sent[5].count(secure_guest.DESKTOP), 1)
+                if sample:
+                    self.assertEqual(sent[4].count(secure_guest.EARLY_HOME), 1)
+                    self.assertEqual(sent[5], sent[4] + secure_guest.WINDOW_SAMPLE)
+                    self.assertEqual(sent[5].count(b"cmd window dismiss-keyguard"), 1)
+                else:
+                    self.assertEqual(sent[5].count(secure_guest.DESKTOP), 1)
                 self.assertEqual(stream.getvalue(), sent[5])
                 self.assertNotIn(b"bluetooth_manager", sent[5])
 

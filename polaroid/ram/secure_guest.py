@@ -87,15 +87,38 @@ WINDOWS = (
 )
 START_INFO = (b"echo MID4X10-start-info; dumpsys -t 45 activity start-info com.android.launcher3 "
               b"&& echo MID4X10-end-info; ")
-DESKTOP = (WAKE + b"; ready=$?; echo MID4X10-wake-result=$ready; " + START_INFO + b"echo MID4X10-window-start; "
-           + WINDOWS + b"&& echo MID4X10-window-end || echo MID4X10-window-error\n")
+WINDOW_SAMPLE = (b"echo MID4X10-window-start; " + WINDOWS
+                 + b"&& echo MID4X10-window-end || echo MID4X10-window-error\n")
+DESKTOP = (WAKE + b"; ready=$?; echo MID4X10-wake-result=$ready; " + START_INFO + WINDOW_SAMPLE)
+EARLY_HOME = DESKTOP.replace(b"MID4X10-window-", b"MID4X10-early-window-")
+
+
+def early_home_server(log):
+    """Match the unlocked user and virtual lockscreen before background boot finishes."""
+    if b"to=LOCKSCREEN, value=1.0, transitionState=FINISHED" not in log:
+        return None
+    ams = re.search(rb"^I/boot_progress_ams_ready\( *(\d+)\): \d+\r*\n", log, re.M)
+    if not ams:
+        return None
+    pid = ams[1]
+    after = log[ams.end():]
+    if (not re.search(rb"^\[ *\d+\.\d+\] init: processing action \(sys\.boot_completed=1\) from ", after, re.M)
+            or not re.search(rb"^MID4X10-brightness-end\r*\n", after, re.M)
+            or not re.search(rb"^I/uc_send_user_broadcast\( *" + pid +
+                             rb"\): \[0,android\.intent\.action\.USER_UNLOCKED\]\r*\n", after, re.M)
+            or not re.search(rb"^I/KeyguardTransitionRepository *\( *\d+\): FINISHED transition: "
+                             rb"TransitionStep\(from=OFF, to=LOCKSCREEN, value=1\.0, transitionState=FINISHED,",
+                             after, re.M)):
+        return None
+    return pid
 
 
 def boot(tmp, bios, kernel, ram, bootargs, *, card=None, timeout=45, rng=False, stop=None,
          framework=False, dual=False, desktop=False, touch=None, split_monitor=False, relocated_tree=None,
          trace_rng=False, trace_dropbox=False, audio_wake=False, health=False, low_rate=False, usb=False,
          single_queue=False, storage_trace=False, wakeup_stats=False, quad=False, loop_watch=None,
-         loader_regs=None, shared=None, trust_nomap=False, dw_qemu=None, lvds=False, brightness=False, stock_preload=False):
+         loader_regs=None, shared=None, trust_nomap=False, dw_qemu=None, lvds=False, brightness=False, stock_preload=False,
+         early_home=False):
     if trust_nomap and (not split_monitor or relocated_tree is None):
         raise ValueError("trust no-map requires a relocated monitor tree")
     if loader_regs is not None and relocated_tree is None:
@@ -111,6 +134,8 @@ def boot(tmp, bios, kernel, ram, bootargs, *, card=None, timeout=45, rng=False, 
     if usb and not health:
         raise ValueError("USB check needs the SD guest console")
     lvds_home = lvds and desktop
+    if early_home and not lvds_home:
+        raise ValueError("early home observation requires DW desktop")
     if stock_preload and not lvds_home:
         raise ValueError("stock preload comparison requires DW desktop")
     if lvds_home and not (shared is not None and brightness and health and not framework):
@@ -167,6 +192,7 @@ def boot(tmp, bios, kernel, ram, bootargs, *, card=None, timeout=45, rng=False, 
             requested = False
             checking_battery = False
             checking_home = False
+            sampled_early = False
             preload_requested = False
             checking_usb = False
             while vm.poll() is None:
@@ -271,6 +297,11 @@ def boot(tmp, bios, kernel, ram, bootargs, *, card=None, timeout=45, rng=False, 
                     vm.stdin.flush()
                     checking_battery = True
                 home_ready = not lvds_home or re.search(rb"^MID4X10-brightness-end\r*\n", current, re.M)
+                if (early_home and checking_battery and home_ready and not sampled_early
+                        and early_home_server(current)):
+                    vm.stdin.write(EARLY_HOME)
+                    vm.stdin.flush()
+                    sampled_early = True
                 if desktop and home_ready and requested and not checking_home and re.search(
                         rb"^I/UserController *\( *\d+\): Finished processing BOOT_COMPLETED for u0\r*\n",
                         current, re.M):
@@ -278,7 +309,12 @@ def boot(tmp, bios, kernel, ram, bootargs, *, card=None, timeout=45, rng=False, 
                         vm.stdin.write(b"echo MID4X10-bt-start; dumpsys -t 45 bluetooth_manager | "
                                        b"grep -E '^  State: |^Bluetooth crashed [0-9]+ times?$'; "
                                        b"echo MID4X10-bt-end\n")
-                    vm.stdin.write((b"sleep 100 && " if audio_wake else b"") + DESKTOP)
+                    if early_home:
+                        if not sampled_early:
+                            raise ValueError("boot finished before early home observation")
+                        vm.stdin.write(WINDOW_SAMPLE)
+                    else:
+                        vm.stdin.write((b"sleep 100 && " if audio_wake else b"") + DESKTOP)
                     vm.stdin.flush()
                     checking_home = True
                 if touch and checking_home and touch.observe(current, vm.stdin):

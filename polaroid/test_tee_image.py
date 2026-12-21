@@ -225,6 +225,7 @@ cmd() { test "$*" = "window dismiss-keyguard" && echo request; }
 
     def test_desktop_requires_original_processes_and_focused_drawn_windows(self):
         from test_launch import WINDOWS
+        from tee_image import verify_early_home
         from ram.secure_guest import DESKTOP
 
         pattern = DESKTOP.split(b"grep -E '", 1)[1].split(b"'", 1)[0]
@@ -242,6 +243,28 @@ cmd() { test "$*" = "window dismiss-keyguard" && echo request; }
         log = events + dump
         self.assertIsNone(verify_desktop(log.replace(b"\n", b"\r\n")))
         draw = b"I/wm_activity_launch_time(  680): [0,143,com.android.launcher3/.uioverrides.QuickstepLauncher,1305]\n"
+        ready = (b"I/boot_progress_ams_ready(  680): 300000\n"
+                 b"[  500.123456] init: processing action (sys.boot_completed=1) from (init.rc:1237)\n"
+                 b"I/uc_send_user_broadcast(  680): [0,android.intent.action.USER_UNLOCKED]\n"
+                 b"MID4X10-brightness-end\n"
+                 b"I/KeyguardTransitionRepository(  701): FINISHED transition: TransitionStep("
+                 b"from=OFF, to=LOCKSCREEN, value=1.0, transitionState=FINISHED, ownerName=test)\n")
+        before, callback = events.split(b"I/UserController")
+        callback = b"I/UserController" + callback
+        first = (ready + before + draw + b"MID4X10-wake-result=0\n"
+                 + dump.replace(b"MID4X10-window-", b"MID4X10-early-window-"))
+        self.assertEqual(verify_early_home(first.replace(b"\n", b"\r\n")), 1305)
+        self.assertEqual(verify_desktop(first + callback + dump), 1305)
+        with self.assertRaises(ValueError):
+            verify_desktop(first + callback)
+        for bad in (callback + first, first + first, first.replace(b"[  500.", b"echo [  500."),
+                    first.replace(b"  680", b"  681", 1),
+                    first.replace(b"USER_UNLOCKED", b"USER_STARTED"), first.replace(b"=LOCKSCREEN", b"=OFF"),
+                    first.replace(b"wake-result=0", b"wake-result=1"), first.replace(b"HAS_DRAWN", b"DRAW_PENDING"),
+                    first.replace(b"sys.boot_completed=1", b"sys.boot_completed=0"),
+                    first.replace(b"brightness-end", b"brightness-start"), first.replace(b"early-window", b"window")):
+            with self.assertRaises(ValueError):
+                verify_early_home(bad + dump)
         self.assertEqual(verify_desktop((events + draw + dump).replace(b"\n", b"\r\n")), 1305)
         info = b"""MID4X10-start-info
         ApplicationStartInfo #0:

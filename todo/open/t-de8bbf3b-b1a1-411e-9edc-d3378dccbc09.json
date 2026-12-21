@@ -12,6 +12,7 @@
     "agent:codex"
   ],
   "notes": [
-    "Added ApplicationStartInfo sampling and matching first-frame checks. Single-queue guest showed WARM HOME after a service launch, a keyguard sleep token and reportedDrawn=false, then startupState=1 without key 4. Top-resumed alone cannot establish latency. Still need a successful measured transition. 168 tests passed, one H5 replay skipped."
+    "Added ApplicationStartInfo sampling and matching first-frame checks. Single-queue guest showed WARM HOME after a service launch, a keyguard sleep token and reportedDrawn=false, then startupState=1 without key 4. Top-resumed alone cannot establish latency. Still need a successful measured transition. 168 tests passed, one H5 replay skipped.",
+    "Both DW LVDS guests resumed QuickstepLauncher and reached LOCKSCREEN while still processing background broadcasts. Measure a first focused window after user unlock in a fresh credential-free VM and retain the independent post-broadcast window requirement."
   ]
 }

@@ -2057,6 +2057,37 @@ resume and launch time. This temporary window can appear before
 user unlock. Binding Launcher3 for TouchInteractionService separately
 does not establish that the launcher was drawn.
 
+In the two LVDS desktop traces, QuickstepLauncher became top-resumed
+while the user was unlocked. SystemUI completed its transition from OFF
+to LOCKSCREEN around 732 and 941 seconds of guest uptime. UserController
+posted BOOT_COMPLETED around 1158 and 1484 seconds respectively. These
+are intervals estimated from adjacent kernel messages, not launch times.
+The default desktop probe waits for the completion callback before
+requesting focus. A delay there can include work by unrelated receivers.
+
+Add `--dw-early-home` to the DW desktop command to sample windows twice
+in a fresh QEMU snapshot. After the brightness sweep, the runner requires
+the init boot property, USER_UNLOCKED from the AMS server and a finished
+lockscreen transition. The existing wake command checks for one user
+with no credential before requesting a single dismissal. The first
+window dump must end before the user boot callback. The second runs
+after the callback without another dismissal. Both samples require a
+focused, drawn Launcher3 window and a visible status bar. A first sample
+alone cannot pass the full test. To inspect just the early sample from
+a private log, run this from polaroid with the guest dependencies.
+
+```sh
+python3 -B -c 'from pathlib import Path
+from sys import argv
+from tee_image import verify_early_home
+delay = verify_early_home(Path(argv[1]).read_bytes())
+print("Early windows verified. First frame delay (ms)", delay)' "$CONSOLE"
+```
+
+A delay of None means no unique first-frame measurement was available.
+The optional probe changes the timing of the guest interaction. It is
+not a measurement of unattended startup or a physical unlock procedure.
+
 In two standard-timeout trials Zygote received SIGABRT during class
 preload, once with each animation. Both runs showed two distinct
 WIN0 samples. The low-rate run also passed the playback PID check.

@@ -341,7 +341,7 @@ def slot_observed(log, *, h5_client, framework, health=False, usb=False, desktop
 def boot(tmp, build, work, card, path, r2, base, blob, *, radio=False, trace_rng=False, h5_client=False,
          framework=False, health=False, low_rate=False, usb=False, desktop=False, single_queue=False, dual=False,
          storage_trace=False, wakeup_stats=False, quad=False, loader_regs=None, shared=None,
-         trust_nomap=False, dw_card=False, lvds=False, brightness=False, stock_preload=False):
+         trust_nomap=False, dw_card=False, lvds=False, brightness=False, stock_preload=False, early_home=False):
     require((r2, base) == (0x65600000, 0x65bf0000), "unexpected RK monitor handoff")
     ram = tmp / "ram.gz"
     ram.write_bytes(blob)
@@ -351,7 +351,7 @@ def boot(tmp, build, work, card, path, r2, base, blob, *, radio=False, trace_rng
                                        card=card, timeout=timeout, rng=True, split_monitor=True, dual=dual, quad=quad,
                                        relocated_tree=path.read_bytes(), trace_rng=trace_rng, loader_regs=loader_regs,
                                        shared=shared, trust_nomap=trust_nomap, lvds=lvds,
-                                       brightness=brightness, stock_preload=stock_preload,
+                                       brightness=brightness, stock_preload=stock_preload, early_home=early_home,
                                        framework=framework, health=health, low_rate=low_rate, usb=usb,
                                        desktop=desktop, single_queue=single_queue, storage_trace=storage_trace,
                                        wakeup_stats=wakeup_stats,
@@ -398,6 +398,10 @@ def boot(tmp, build, work, card, path, r2, base, blob, *, radio=False, trace_rng
             check_lvds_renderer(normal)
             check_preload_setting(normal, stock=stock_preload)
         enabled = verify_boot_completed(normal, secure)
+        if early_home:
+            from tee_image import verify_early_home
+            verify_early_home(normal)
+            print("PASS focused LVDS Launcher3 before BOOT_COMPLETED finished")
         delay = verify_desktop(normal)
         if delay is not None:
             print("Launcher3 first frame delay (ms):", delay)

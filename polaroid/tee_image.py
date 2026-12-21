@@ -638,19 +638,39 @@ def launcher_frame_ms(log, pid, uid):
 
 def verify_desktop(log):
     """Check the final window dump after verify_boot_completed has passed."""
-    from check_launch import CLASS, HOME, SHORT, UI, check_windows
-
     completed = list(re.finditer(rb"^I/UserController *\( *(\d+)\): Finished processing BOOT_COMPLETED for u0\r*$",
                                 log, re.M))
     require(len(completed) == 1, "expected one user 0 callback")
     server = completed[0][1]
-    child = rb"\( *" + server + rb"\): "
     dump = re.search(rb"^MID4X10-window-start\r*\n(.*?)^MID4X10-window-end\r*$", log, re.M | re.S)
     require(dump and completed[0].end() < dump.start(), "missing final window observation")
 
     wake = re.findall(rb"^MID4X10-wake-result=(.*)$", log, re.M)
     if wake:
         require(len(wake) == 1 and wake[0].rstrip(b"\r") == b"0", "VM wake or focus check failed")
+
+    return _desktop_sample(log, server, dump)
+
+
+def verify_early_home(log):
+    """A second independent window sample, never a substitute for user boot completion."""
+    from ram.secure_guest import early_home_server
+    dumps = list(re.finditer(rb"^MID4X10-early-window-start\r*\n(.*?)^MID4X10-early-window-end\r*$",
+                             log, re.M | re.S))
+    require(len(dumps) == 1, "expected one early window observation")
+    dump = dumps[0]
+    wake = list(re.finditer(rb"^MID4X10-wake-result=0\r*$", log[:dump.start()], re.M))
+    require(len(wake) == 1, "early focus check failed")
+    server = early_home_server(log[:wake[0].start()])
+    require(server and not re.search(rb"^I/UserController *\( *\d+\): Finished processing BOOT_COMPLETED for u0\r*$",
+                                     log[:dump.end()], re.M), "missing early home interval")
+    return _desktop_sample(log, server, dump)
+
+
+def _desktop_sample(log, server, dump):
+    from check_launch import CLASS, HOME, SHORT, UI, check_windows
+
+    child = rb"\( *" + server + rb"\): "
 
     def process(package):
         starts = list(re.finditer(rb"^I/am_proc_start" + child + rb"\[0,([1-9]\d*),(\d+),"
