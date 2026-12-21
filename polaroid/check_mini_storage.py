@@ -36,7 +36,7 @@ def startup(inputs):
 
 
 def replay(inputs, record, *, emmc=True, sd_error=None, emmc_error=False, tail=bytes(8192),
-           card=None, overlay=None, failed=0, stored=False, transfer=False):
+           card=None, overlay=None, failed=0, stored=False, transfer=False, on_reset=None):
     from unicorn import UC_HOOK_CODE
     from unicorn.arm_const import (UC_ARM_REG_R0 as R0, UC_ARM_REG_R1 as R1,
                                    UC_ARM_REG_R2 as R2, UC_ARM_REG_R3 as R3,
@@ -44,6 +44,7 @@ def replay(inputs, record, *, emmc=True, sd_error=None, emmc_error=False, tail=b
                                    UC_ARM_REG_LR as LR)
 
     require(not (stored and overlay is not None), "cannot overlay a populated card")
+    require(on_reset is None or transfer, "reset callback requires transfer")
     scan = stored or overlay is not None
     require(not scan or card is not None, "missing card for MiniLoader scan")
     require(0 <= failed <= 4, "invalid copy failure count")
@@ -172,6 +173,8 @@ def replay(inputs, record, *, emmc=True, sd_error=None, emmc_error=False, tail=b
                 require(after == expected_code, "unexpected U-Boot before transfer")
                 cpu.hook_del(trace)
                 transfer_to_reset(cpu, end, hook, after, saved)
+                if on_reset is not None:
+                    on_reset(cpu, bytes(after))
             return bytes(after)
         require(slots == list(range(16384, 24576, 1024)), "incomplete empty scan")
     cpu.emu_start(BASE + 0xc445, BASE + 0xc462, count=100)
@@ -202,10 +205,11 @@ def transfer_to_reset(cpu, end, hook, payload, saved):
 
     # Drop the translated stop at entry before starting the reset vector.
     cpu.ctl_remove_cache(entry, entry + SLOT)
-    cpu.mem_map(0x67fff000, 4096)
+    cpu.mem_map(0x67ff0000, 0x10000)
     steps = []
-    cpu.hook_add(UC_HOOK_CODE, lambda vm, pc, size, ctx: steps.append(pc - entry))
+    trace = cpu.hook_add(UC_HOOK_CODE, lambda vm, pc, size, ctx: steps.append(pc - entry))
     cpu.emu_start(entry, entry + 0xf08, count=100)
+    cpu.hook_del(trace)
     require(tuple(steps) == RESET_PATH and reg(UC_ARM_REG_PC) == entry + 0xf08,
             "unexpected U-Boot reset path")
     require(reg(UC_ARM_REG_R8) == 0x67ffff28 and reg(UC_ARM_REG_SP) == 0x67ffff20
@@ -214,7 +218,7 @@ def transfer_to_reset(cpu, end, hook, payload, saved):
             "wrong U-Boot board setup stack")
 
 
-def store_uboot(disk, selector, inputs, *, idblock=None):
+def store_uboot(disk, selector, inputs, *, idblock=None, on_reset=None):
     """Populate U-Boot and optionally the SD boot block in a new private file."""
     require(stat.S_ISREG(os.fstat(disk.fileno()).st_mode), "expected regular diagnostic file")
     partition = read_local(selector, 4 * SLOT)
@@ -248,7 +252,7 @@ def store_uboot(disk, selector, inputs, *, idblock=None):
     require(disk.read(len(partition)) == partition, "U-Boot readback failed")
     for failed in range(5):
         payload = replay(inputs, record, tail=tail, card=disk, stored=True, failed=failed,
-                         transfer=failed < 4)
+                         transfer=failed < 4, on_reset=on_reset if failed == 0 else None)
         require(payload == (expected if failed < 4 else None), "wrong SD payload")
         if failed == 0:
             first = payload

@@ -30,13 +30,18 @@ def expected_image(source):
     return image + bytes(END - COPY)
 
 
-def exercise(cpu, payload, rom, *, single_bank=False):
+def exercise(cpu, payload, rom, *, single_bank=False, live_mini=False):
     from unicorn import UC_HOOK_CODE
     from unicorn.arm_const import (UC_ARM_REG_LR, UC_ARM_REG_PC, UC_ARM_REG_R0,
                                    UC_ARM_REG_R1, UC_ARM_REG_R9, UC_ARM_REG_SP)
 
     # Complete the low 128 MiB bank only. OP-TEE memory stays unmapped.
-    cpu.mem_map(BASE + 0x100000, TOP - 0x10000 - BASE - 0x100000)
+    if live_mini:
+        # Keep the relocated MiniLoader, its buffers and stack intact.
+        cpu.mem_map(BASE + 0x100000, 0x63000000 - BASE - 0x100000)
+        cpu.mem_map(0x63300000, TOP - 0x10000 - 0x63300000)
+    else:
+        cpu.mem_map(BASE + 0x100000, TOP - 0x10000 - BASE - 0x100000)
     for page in (0x10103000, 0x10128000, 0x1012f000):
         cpu.mem_map(page, 4096)
     cpu.mem_write(0x10103ff0, struct.pack("<I", rom))

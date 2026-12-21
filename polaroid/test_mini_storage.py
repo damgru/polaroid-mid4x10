@@ -58,6 +58,29 @@ class MiniStorage(unittest.TestCase):
         with self.assertRaisesRegex(ValueError, "complete U-Boot partition"):
             self.replay(headers()[2], card=BytesIO(), stored=True, transfer=True)
 
+    @unittest.skipUnless(os.getenv("RK_SD_DIAGNOSTIC"), "needs populated private SD file")
+    def test_live_last_copy(self):
+        from stock_clocks import configure
+        from stock_relocation import exercise
+        from unicorn.arm_const import UC_ARM_REG_CPSR
+
+        observed = []
+
+        def continue_reset(cpu, code):
+            observed.append(cpu.reg_read(UC_ARM_REG_CPSR) & 255)
+            self.assertIs(configure(cpu), cpu)
+            self.assertIs(exercise(cpu, code, 0x33313044, single_bank=True, live_mini=True), cpu)
+            with self.assertRaisesRegex(ValueError, "clock setup entry"):
+                configure(cpu)
+
+        path = Path(os.environ["RK_SD_DIAGNOSTIC"])
+        self.assertTrue(path.is_file() and not path.is_symlink())
+        with path.open("rb") as card:
+            card.seek(64 * 512)
+            self.replay(card.read(2048), card=card, stored=True, failed=3, emmc=False,
+                        transfer=True, on_reset=continue_reset)
+        self.assertEqual(observed, [0xd3])
+
     def test_selection(self):
         blank, update, boot = headers()
         invalid = bytearray(boot)

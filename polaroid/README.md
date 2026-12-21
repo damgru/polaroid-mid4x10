@@ -1644,6 +1644,19 @@ range or overlapping Linux reservations. This keeps those pages out
 of normal Linux mapping. It does not configure the memory controller,
 prevent DMA access, install OP-TEE or prove hardware isolation.
 
+Combining `--single-bank` with `--store-uboot` checks two paths to Linux.
+One starts U-Boot through virtual OP-TEE. The other keeps the first
+successful MiniLoader transfer in the same Unicorn CPU through clock
+setup, relocation to 0x65949000 and the modeled bootrk sequence. It
+preserves the MiniLoader memory at 0x63000000 through 0x632fffff during
+relocation. The harness still supplies the DDR record and ROM ID,
+models peripherals and calls selected firmware routines directly.
+The two runs must agree on R0–R2, LR, kernel entry, initrd base and every
+byte of the final DTB before QEMU decompresses the kernel once.
+The final DTB matched across all 32896 bytes. The last-copy regression
+also covers failed eMMC initialization, three failed U-Boot reads and
+a second synthetic ROM ID through relocation.
+
 #### Private normal-mode SD boot block
 
 Add `--sd-idblock "$RKDEV_SRC" "$MINI_LOADER"` alongside

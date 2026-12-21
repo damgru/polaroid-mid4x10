@@ -101,9 +101,18 @@ def assemble(args, tmp):
     uid = str(UUID(partition_table(card)[0]["uuid"]))
     payload = first_stage(init, sd=True, metadata=True, sd_guard_uuid=uid, sd_extents=geometry(card))
     verify_slot(kernel, payload, uid, read_local(zimage, BOOT), blob)
+    live = []
+
+    def continue_reset(cpu, code):
+        from stock_clocks import configure
+        from stock_relocation import exercise
+        configure(cpu)
+        live.append(exercise(cpu, code, 0x33313043, single_bank=True, live_mini=True))
+
     if args.store_uboot:
         with card.open("r+b") as disk:
-            loader = store_uboot(disk, args.selector, args.store_uboot, idblock=block)
+            loader = store_uboot(disk, args.selector, args.store_uboot, idblock=block,
+                                 on_reset=continue_reset if args.single_bank else None)
     else:
         loader = load(args.selector)
     with card.open("rb") as disk, args.system.open("rb") as raw:
@@ -115,16 +124,25 @@ def assemble(args, tmp):
             block = raw.read(MIB)
             require(len(block) == MIB and block == disk.read(MIB), "system partition readback failed")
     cpu = run(args.monitor, args.selector, relocate=True, sd_payload=loader, single_bank=args.single_bank)
-    jumps = []
     # Keep the packed board tree unchanged before the firmware fixups.
     tree = (tmp / "sd.dtb").read_bytes()
-    r2, base, result = relocate(loader, tree, move=False, ramdisk_size=len(blob),
-                                prepare=lambda fdt: fdt, parameter=parameter, storage=storage,
-                                excluded=None if args.single_bank else (TRUST_BASE, TRUST_SIZE),
-                                single_bank=args.single_bank, on_entry=jumps.append,
-                                relocated=(cpu, kernel, blob), sd_image=card, selector_record=args.selector_record)
-    require(jumps == [(0, 3066, 0x65600000, 0x6594eb34, 0x62000000)] and
-            (r2, base) == (0x65600000, 0x65bf0000), "unexpected board Linux entry")
+
+    def linux_entry(vm):
+        jumps = []
+        values = relocate(loader, tree, move=False, ramdisk_size=len(blob),
+                          prepare=lambda fdt: fdt, parameter=parameter, storage=storage,
+                          excluded=None if args.single_bank else (TRUST_BASE, TRUST_SIZE),
+                          single_bank=args.single_bank, on_entry=jumps.append,
+                          relocated=(vm, kernel, blob), sd_image=card, selector_record=args.selector_record)
+        require(jumps == [(0, 3066, 0x65600000, 0x6594eb34, 0x62000000)] and
+                values[:2] == (0x65600000, 0x65bf0000), "unexpected board Linux entry")
+        return values, jumps
+
+    (r2, base, result), jumps = linux_entry(cpu)
+    if args.single_bank and args.store_uboot:
+        require(len(live) == 1 and linux_entry(live[0]) == ((r2, base, result), jumps),
+                "MiniLoader and virtual monitor disagree at Linux entry")
+        print("PASS identical Linux registers, ramdisk base and DTB from MiniLoader and virtual monitor")
     handoff = tmp / "handoff.dtb"
     handoff.write_bytes(result)
     line = check_tree(handoff, uid, single_bank=args.single_bank)
