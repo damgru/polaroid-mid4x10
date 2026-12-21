@@ -2871,6 +2871,20 @@ SCHED_OTHER instead of SCHED_FIFO. No ART watchdog limit changes.
 The option is restricted to the userdebug software HAL copy. Keep the
 physical product unchanged until scheduling and frame latency are measured.
 
+The single-CPU software HAL replay with that property passed all 480
+samples from the saved Linux handoff. User 0 broadcast delivery took
+175.91 guest seconds. The screen came on 4.13 seconds later. The same
+Launcher3 activity regained top state after another 25.65 seconds.
+Both window dumps showed the focused home task and drawn status bar.
+No rejected display 0 presents, audioserver restarts, dump helpers,
+ANRs, tombstones or DropBox crash records were observed. One successful
+run does not isolate a scheduling effect or establish physical readiness.
+Replay with `DW_WAKE_DESKTOP` pointing to the private directory containing
+`private.log` and the journal-replayed `data.raw` from the same observation.
+Run `python3 -B -m unittest test_board_sd.BoardSdTest.test_post_boot_desktop`
+from the polaroid directory. The test also rejects a missing focus record
+or a truncated sample window.
+
 To isolate EGL, the next control kept the old Gallium, mapper and gralloc
 libraries byte-identical and replaced only libEGL_mid4x10.so. The 105
 samples passed the bootanim replay. After journal recovery on a copy

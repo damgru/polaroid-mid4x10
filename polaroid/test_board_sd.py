@@ -51,6 +51,31 @@ class BoardSdTest(unittest.TestCase):
                 from audit_image import Ext4
                 self.assertTrue(b" u0 NotificationShade}" in Ext4(data).contents("/local/tmp/windows.txt"))
 
+    @unittest.skipUnless(os.getenv("DW_WAKE_DESKTOP"), "needs the private post-broadcast wake trial")
+    def test_post_boot_desktop(self):
+        from audit_image import Ext4
+        from check_launch import check_wake_transition
+        from monitor_slot import check_lvds_present
+        folder = Path(os.environ["DW_WAKE_DESKTOP"])
+        samples = (folder / "private.log").read_bytes()
+        data = folder / "data.raw"
+        fs = Ext4(data)
+        log = board_sd.vm_logcat(data)
+        qemu_early.check_vm_audio(samples)
+        qemu_early.check_vm_dump_activity(samples)
+        qemu_early.check_vm_boot_property(samples, 128 << 10)
+        board_sd.check_vm_crashes(data)
+        identity = board_sd.check_vm_user_boot(samples, log, wake=True)
+        check_wake_transition(log, *identity)
+        check_lvds_present(log)
+        report = fs.contents("/local/tmp/wake.txt")
+        windows = fs.contents("/local/tmp/windows.txt", limit=4 << 20)
+        board_sd.check_vm_wake(samples, report, windows, identity)
+        with self.assertRaisesRegex(ValueError, "focus"):
+            board_sd.check_vm_wake(samples, report, windows.replace(b"mCurrentFocus=", b"missing="), identity)
+        with self.assertRaisesRegex(ValueError, "missing full VM sample window"):
+            board_sd.check_vm_user_boot(samples[:-(128 * 1024 + 1)], log, wake=True)
+
     def test_vm_wake(self):
         from test_launch import WINDOWS
         owners = (b"680", ((b"701", b"10030"), (b"703", b"10044"), b"143", b"3"))

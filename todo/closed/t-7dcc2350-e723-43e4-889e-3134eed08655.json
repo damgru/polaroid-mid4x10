@@ -2,7 +2,7 @@
   "tadu": 2,
   "id": "t-7dcc2350-e723-43e4-889e-3134eed08655",
   "title": "Prove focused Launcher3 after wake on disposable software KeyMint SD guest without OP-TEE",
-  "state": "in_progress",
+  "state": "done",
   "category": "general",
   "type": "task",
   "priority": "high",
@@ -14,5 +14,10 @@
   "notes": [
     "Early wake on the software HAL guest failed twice. One launcher crashed while finalizing XmlBlock.Parser and a replacement got focus. Another guest retained NotificationShade focus. Replay rejects both. Wait for the user 0 broadcast before requesting wake and match two window dumps 90 guest seconds apart.",
     "Interrupted at 452 of 480 samples. Journal replay on a private copy passed crash audit. User 0 broadcast took 475.95 guest seconds, display switched on 16.00 seconds later and the original Launcher3 process regained top state after recreation. Missing two window dumps. Added a strict screen transition and activity identity check."
+  ],
+  "closed": "2026-12-21",
+  "result": "Prove focused Launcher3 after wake on disposable software KeyMint SD guest without OP-TEE",
+  "evidence": [
+    "480 samples on one virtual ARM core without OP-TEE. After BOOT_COMPLETED the screen came on, the same Launcher3 activity regained top state and both dumps showed home focus and drawn StatusBar. No audio restart, crash report or rejected present. Independent replay passed and mutations of focus and sample length failed."
   ]
 }
