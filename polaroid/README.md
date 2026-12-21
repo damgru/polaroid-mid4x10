@@ -2165,6 +2165,22 @@ wrong-uuid.log, wrong-card.log and normal.log and run
 Older logs without the live probe marker cover only the first two
 negative controls.
 
+For the relocated single-core path use all three options together
+`--relocated-entry --same-monitor --qemu-sd-guard`. The positive guest
+stays paused while four separate QEMU guests test rejection. These
+controls use the relocated Linux inputs, including the zImage address
+and return address, but skip the stock reset and board setup. In the
+fourth control, sfdisk shortens partition 3 by one 512-byte sector on a
+disposable copy. The harness compares every partition field except
+the host file path and requires exactly that one size change.
+
+All four controls stopped before Android init or an ext4 mount. Only
+the two GPT changes reached the live partition probe. The unmodified
+guest accepted the original card before mounting metadata and system.
+Include `short-data.log` in the same private directory to replay the
+additional rejection. The fixture test also checks the original GPT
+after modifying the copy.
+
 A read-only check on the running stock tablet returned MMC for
 /sys/block/mmcblk0/device/type. The host build of the same type check
 rejected that value and accepted SD. This is a parser test using a

@@ -24,10 +24,15 @@ class RelocationTest(unittest.TestCase):
         with self.assertRaisesRegex(ValueError, "trust gap requires"):
             early(Path("unused"), trust_gap=True)
 
-    def test_entry_requires_loader_without_guard(self):
+    def test_guarded_entry_requires_shared_monitor(self):
         for options in ({}, {"loader_fdt": Path("unused"), "qemu_sd_guard": True}):
-            with self.assertRaisesRegex(ValueError, "without the SD guard"):
+            with self.assertRaisesRegex(ValueError, "guarded entry needs"):
                 early(Path("unused"), loader_entry=True, **options)
+
+    def test_guarded_relocated_entry_still_requires_shared_monitor(self):
+        with self.assertRaisesRegex(ValueError, "guarded entry needs"):
+            early(Path("unused"), relocated_entry=True, loader_fdt=Path("unused"),
+                  qemu_monitor=("work", "aosp", "hal"), qemu_sd_guard=True)
 
     def test_relocated_entry_needs_single_monitor(self):
         for options in ({}, {"qemu_monitor": ("work", "aosp", "hal"), "qemu_dual": True},

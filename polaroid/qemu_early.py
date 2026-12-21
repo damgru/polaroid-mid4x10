@@ -891,8 +891,8 @@ def early(build, *, memory=False, full_stock=None, irq=False, timer=False, pid1=
     require(not relocated_entry or (qemu_monitor and not qemu_dual and not qemu_quad),
             "relocated entry needs the single-core virtual monitor")
     loader_entry = loader_entry or relocated_entry
-    require(not loader_entry or (loader_fdt and not qemu_sd_guard),
-            "loader entry requires --loader-fdt without the SD guard")
+    require(not loader_entry or (loader_fdt and (not qemu_sd_guard or same_monitor)),
+            "loader entry requires --loader-fdt and guarded entry needs --same-monitor")
     require(not check_seeder or (tablet_system and not qemu_dual and not qemu_sd_guard),
             "seeder exec trace requires single-core --tablet-system without the SD guard")
     require(not qemu_quad or (qemu_monitor and not qemu_dual), "quad requires a dedicated --qemu-monitor")
@@ -1194,7 +1194,9 @@ def early(build, *, memory=False, full_stock=None, irq=False, timer=False, pid1=
             if qemu_monitor:
                 if qemu_sd_guard:
                     import sd_guard
-                    sd_guard.check_rejection(Path(tmp), work, build, card, path, blob, dual=qemu_dual, quad=qemu_quad)
+                    sd_guard.check_rejection(Path(tmp), work, build, card, path, blob,
+                                             dual=qemu_dual, quad=qemu_quad,
+                                             loader_regs=jumps[0] if shared is not None else None)
                 normal = monitor_slot.boot(Path(tmp), build, work, card, path, r2, base, blob,
                                            loader_regs=jumps[0] if jumps else None, shared=shared,
                                            radio=bool(qemu_radio), trace_rng=qemu_rng is not None,

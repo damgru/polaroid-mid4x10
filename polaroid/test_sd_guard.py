@@ -3,12 +3,13 @@ import ctypes
 import gzip
 import os
 from pathlib import Path
+import shutil
 import subprocess
 import tempfile
 import unittest
 
 from ram.system_disk import first_stage
-from sd_guard import ACCEPT, PROBE, REJECT, SOURCE, build, geometry_flags, verify
+from sd_guard import ACCEPT, PROBE, REJECT, SOURCE, build, geometry, geometry_flags, shortened_data, verify
 
 
 UID = "12345678-9abc-4def-8123-456789abcdef"
@@ -78,6 +79,25 @@ class GuardTest(unittest.TestCase):
             for part, is_size in ((0, 0), (5, 0), (1, 2), (0, 1), (5, 1)):
                 self.assertFalse(extent(part, is_size, b"32\n", 3))
 
+    @unittest.skipUnless(shutil.which("sfdisk"), "needs util-linux sfdisk")
+    def test_short_data_only_changes_the_copy(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            directory = Path(tmp)
+            card = directory / "fixture.raw"
+            with card.open("xb") as stream:
+                stream.truncate(16 << 20)
+            table = "label: gpt\n" + "".join(
+                f"size=2048, name={name}\n"
+                for name in ("boot", "system", "mid4x10-data", "mid4x10-meta"))
+            subprocess.run(["sfdisk", "--no-reread", "--no-tell-kernel", card],
+                           input=table, text=True, stdout=subprocess.PIPE, check=True)
+            original = geometry(card)
+            disk = shortened_data(card, directory)
+            self.assertEqual(geometry(card), original)
+            self.assertEqual(geometry(disk), original[:5] + (original[5] - 1,) + original[6:])
+            with self.assertRaisesRegex(ValueError, "fresh negative"):
+                shortened_data(card, directory)
+
     def test_compiled_layout(self):
         layout = (32, 8, 40, 128, 168, 64, 232, 32)
         self.assertEqual(geometry_flags(layout),
@@ -145,4 +165,6 @@ class GuardTest(unittest.TestCase):
         verify((logs / "wrong-uuid.log").read_bytes(), accepted=False, wrong_uuid=True, live=live)
         if live:
             verify((logs / "wrong-card.log").read_bytes(), accepted=False, wrong_card=True)
+        if (logs / "short-data.log").exists():
+            verify((logs / "short-data.log").read_bytes(), accepted=False, wrong_card=True)
         verify(normal, accepted=True, live=live)

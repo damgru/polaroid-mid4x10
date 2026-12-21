@@ -110,7 +110,7 @@ def changed_card(card, negative, uid):
     return disk
 
 
-def check_rejection(tmp, work, build_dir, card, path, blob, *, dual=False, quad=False):
+def check_rejection(tmp, work, build_dir, card, path, blob, *, dual=False, quad=False, loader_regs=None):
     from sd_boot import mismatched_card
 
     # Change one input per negative control. QEMU uses disposable overlays.
@@ -118,7 +118,10 @@ def check_rejection(tmp, work, build_dir, card, path, blob, *, dual=False, quad=
     require(original.split().count("storagemedia=sd") == 1, "expected SD arguments")
     swapped, uid = mismatched_card(blob)
     require(len(swapped) == len(blob), "changed initramfs bounds")
-    for case in ("wrong-medium", "wrong-uuid", "wrong-card"):
+    cases = ["wrong-medium", "wrong-uuid", "wrong-card"]
+    if loader_regs is not None:
+        cases.append("short-data")
+    for case in cases:
         wrong_uuid = case == "wrong-uuid"
         negative = tmp / case
         negative.mkdir()
@@ -128,6 +131,8 @@ def check_rejection(tmp, work, build_dir, card, path, blob, *, dual=False, quad=
         disk = card
         if case == "wrong-card":
             disk = changed_card(card, negative, uid)
+        if case == "short-data":
+            disk = shortened_data(card, negative)
         if case == "wrong-medium":
             args = original.replace("storagemedia=sd", "storagemedia=emmc")
             subprocess.run(["fdtput", "-ts", tree, "/chosen", "bootargs", args], check=True)
@@ -135,7 +140,7 @@ def check_rejection(tmp, work, build_dir, card, path, blob, *, dual=False, quad=
         ram.write_bytes(swapped if wrong_uuid else blob)
         log, _ = secure_guest.boot(negative, work, build_dir / "arch/arm/boot/zImage", ram, args,
                                    card=disk, timeout=60, rng=True, split_monitor=True, dual=dual, quad=quad,
-                                   relocated_tree=tree.read_bytes(),
+                                   relocated_tree=tree.read_bytes(), loader_regs=loader_regs,
                                    stop=lambda data: REJECT in data or ACCEPT in data or b"Kernel panic" in data)
-        verify(log, accepted=False, wrong_uuid=wrong_uuid, wrong_card=case == "wrong-card", live=True)
-    print("PASS SD guard rejected eMMC, changed bootconfig and changed GPT separately")
+        verify(log, accepted=False, wrong_uuid=wrong_uuid, wrong_card=case in ("wrong-card", "short-data"), live=True)
+    print("PASS SD guard rejected separately:", ", ".join(cases))
