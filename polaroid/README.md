@@ -1438,7 +1438,18 @@ write is needed. To repeat these tests, export `RKRAM_WORK`,
 `python3 -B -m unittest discover -s polaroid -p test_stock_slot_reads.py`.
 
 The test stubs fastboot setup, delays, logging and display/power checks.
-After preboot returns it supplies the partition name `boot` to bootrk.
+After preboot returns, the stored-record test calls the relocated
+`bootrk` handler with the compiled default command as its only argument.
+It models absent overrides for `bootm_low` and `bootm_size`. The handler
+selected `boot` and initialized a 128 MiB logical memory block (LMB)
+window. It reserved the first 56 MiB and kept two overlapping ranges
+from SP minus 64 KiB and SP minus 4 KiB to the top of the window.
+The FDT and Linux handoff tests use all three entries. With the board
+image the kernel reached the pre-IRQ checkpoint. Separate negative
+tests changed the command, partition name and memory bank size in
+emulated RAM. All three stopped before a slot read.
+
+The diagnostic invokes the handler directly, skipping the shell parser.
 It does not prove which command a live U-Boot environment would run,
 whether the battery allows startup, or behavior after a failed boot.
 

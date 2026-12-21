@@ -232,6 +232,11 @@ def relocate(payload, tree, *, stack=STACK, move=False, ramdisk_size=BOOT_RD_SIZ
                 with sd_image.open("rb") as disk:
                     loaded_header = read_slot(vm, payload, disk, parameter, storage, kernel, initrd,
                                               resource=(tree, SOURCE), selector_record=selector_record)
+                if selector_record:
+                    # Use the command's own LMB for both the standalone FDT
+                    # calculation and the independent bootrk handoff replay.
+                    initial_lmb = bytes(vm.mem_read(stack + 0x1c0, 160))
+                    vm.mem_write(LMB, initial_lmb)
                 vm.hook_add(UC_HOOK_BLOCK, step)
         require(vm.mem_read(bd + 0x48, len(expected_bd)) == expected_bd,
                 "unexpected stock DRAM bank handoff")

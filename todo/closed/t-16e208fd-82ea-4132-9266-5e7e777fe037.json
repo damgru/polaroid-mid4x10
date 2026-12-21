@@ -1,0 +1,19 @@
+{
+  "tadu": 2,
+  "id": "t-16e208fd-82ea-4132-9266-5e7e777fe037",
+  "title": "Run relocated bootrk default partition choice and memory reservations from command entry",
+  "state": "done",
+  "category": "general",
+  "type": "task",
+  "priority": "high",
+  "created": "2026-12-21",
+  "started": "2026-12-21",
+  "assignees": [
+    "agent:codex"
+  ],
+  "closed": "2026-12-21",
+  "result": "Run relocated bootrk default partition choice and memory reservations from command entry",
+  "evidence": [
+    "Relocated bootrk selected boot with three LMB reservations. Board SD reached pre-IRQ with SDK 37. Three altered defaults rejected. 156 tests OK."
+  ]
+}

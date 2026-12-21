@@ -13,7 +13,8 @@ from pack_probe import RESOURCE, pack
 from qemu_stock_reset import run
 from recover_boot_regions import FW_BASE
 from stock_preboot import MISC, preboot
-from stock_slot_reads import BOOT_LBA, read_slot
+from stock_relocation import BOARD, DEST
+from stock_slot_reads import BOOT_LBA, read_slot, start_bootrk
 
 
 @unittest.skipUnless(all(os.getenv(k) for k in ("RKRAM_WORK", "SD_SELECTOR", "STOCK_PARM")),
@@ -87,6 +88,17 @@ class SlotReadTest(unittest.TestCase):
         self.disk.write(b"x")
         with self.assertRaisesRegex(ValueError, "parameter window changed"):
             selection(self.payload, sectors, stock=False, sd_disk=self.disk)
+
+    def test_default_command_and_lmb_guards(self):
+        for address, replacement, error in (
+                (DEST + 0x3f745 + 8, b"other", "default boot command"),
+                (DEST + 0x40525, b"misc", "bootrk defaults"),
+                (BOARD + 0x4c, struct.pack("<I", 120 << 20), "memory reservations")):
+            with self.subTest(error=error):
+                vm = run(Path(os.environ["RKRAM_WORK"]), self.loader, relocate=True)
+                vm.mem_write(address, replacement)
+                with self.assertRaisesRegex(ValueError, error):
+                    start_bootrk(vm)
 
     def test_sd_preboot_decisions(self):
         self.assertEqual(MISC, 24608)

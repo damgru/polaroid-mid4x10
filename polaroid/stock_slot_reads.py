@@ -5,7 +5,7 @@ from check_sd_parm import selection
 from check_stock import BLOCK, BOOT, PAGE, align, require
 from qemu_external import ENTRY, INITRD, STACK
 from recover_boot_regions import FW_BASE, NAMES, STARTS
-from stock_relocation import DEST
+from stock_relocation import BASE, DEST, NEW_GD, TOP
 
 HEADER = 0x60300000
 BOOT_LBA = STARTS[NAMES.index(b"boot")]
@@ -102,10 +102,11 @@ def read_slot(vm, payload, disk, parameter, storage, kernel, initrd, *, resource
         cpu.reg_write(UC_ARM_REG_R0, result)
         cpu.reg_write(UC_ARM_REG_PC, cpu.reg_read(UC_ARM_REG_LR))
 
-    # Supply the boot partition name. Execute get_disk_partition, header
-    # validation, address overrides, StorageReadLba and the SD LBA bias.
-    vm.mem_write(HEADER - 64, b"boot\0")
-    vm.reg_write(UC_ARM_REG_R5, HEADER - 64)
+    if selector_record:
+        start_bootrk(vm)
+    else:
+        vm.mem_write(HEADER - 64, b"boot\0")
+        vm.reg_write(UC_ARM_REG_R5, HEADER - 64)
     hook = vm.hook_add(UC_HOOK_BLOCK, step)
     try:
         vm.emu_start(DEST + 0x18508, DEST + stop, count=50000)
@@ -125,3 +126,46 @@ def read_slot(vm, payload, disk, parameter, storage, kernel, initrd, *, resource
         print(f"PASS relocated ARM loaded {len(tree)} DTB bytes from RSCE before VM edits")
     print("PASS relocated bootrk simulated SD reads (LBA, sectors):", [(b, c) for b, c, _ in reads])
     return HEADER
+
+
+def start_bootrk(vm):
+    """Invoke the default factory command with no environment overrides."""
+    from unicorn import UC_HOOK_CODE
+    from unicorn.arm_const import (UC_ARM_REG_R0, UC_ARM_REG_R1, UC_ARM_REG_R2, UC_ARM_REG_R3,
+                                   UC_ARM_REG_R5, UC_ARM_REG_R8, UC_ARM_REG_R9,
+                                   UC_ARM_REG_PC, UC_ARM_REG_LR, UC_ARM_REG_SP)
+
+    command = DEST + 0x3f745
+    require(vm.mem_read(command, 15) == b"bootcmd=bootrk\0", "unexpected default boot command")
+    argv = HEADER - 64
+    vm.mem_write(argv, struct.pack("<II", command + 8, 0))
+    vm.reg_write(UC_ARM_REG_SP, STACK + 640)
+    vm.reg_write(UC_ARM_REG_R0, 0)
+    vm.reg_write(UC_ARM_REG_R1, 0)
+    vm.reg_write(UC_ARM_REG_R2, 1)
+    vm.reg_write(UC_ARM_REG_R3, argv)
+    keys = []
+
+    def getenv(cpu, address, size, data):
+        key = bytes(cpu.mem_read(cpu.reg_read(UC_ARM_REG_R0), 16)).split(b"\0")[0]
+        keys.append(key)
+        cpu.reg_write(UC_ARM_REG_R0, 0)
+        cpu.reg_write(UC_ARM_REG_PC, cpu.reg_read(UC_ARM_REG_LR))
+
+    hook = vm.hook_add(UC_HOOK_CODE, getenv, begin=DEST + 0x1ba54, end=DEST + 0x1ba54)
+    try:
+        vm.emu_start(DEST + 0x18474, DEST + 0x18508, count=10000)
+    finally:
+        vm.hook_del(hook)
+        vm.ctl_remove_cache(DEST, DEST + 0x44000)
+    # The loader keeps both nested stack reservations as distinct entries.
+    memory = struct.pack("<4I", 1, 0, BASE, TOP - BASE)
+    reserved = struct.pack("<8I", 3, 0, BASE, 56 << 20, STACK - 65536, TOP - STACK + 65536,
+                           STACK - 4096, TOP - STACK + 4096)
+    require(vm.mem_read(STACK + 0x1c0, 160) == memory.ljust(80, b"\0") + reserved.ljust(80, b"\0"),
+            "unexpected bootrk memory reservations")
+    require(keys == [b"bootm_low", b"bootm_size", b"bootm_low"] and
+            vm.reg_read(UC_ARM_REG_PC) == DEST + 0x18508 and vm.reg_read(UC_ARM_REG_SP) == STACK and
+            vm.reg_read(UC_ARM_REG_R9) == NEW_GD and vm.reg_read(UC_ARM_REG_R8) == 0 and
+            vm.mem_read(vm.reg_read(UC_ARM_REG_R5), 5) == b"boot\0", "unexpected bootrk defaults")
+    print("PASS relocated bootrk: default boot partition, one memory bank and three reservations")
