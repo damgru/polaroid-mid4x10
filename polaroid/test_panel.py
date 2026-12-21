@@ -99,6 +99,19 @@ class PanelTest(unittest.TestCase):
         self.assertEqual(cell(stock, TIMING, "screen-type"), 2)
         self.assertEqual(cell(stock, TIMING, "out-face"), 0x21)
         self.assertEqual(cell(stock, TIMING, "lvds-format"), 2)
+        # Resolve the original gate providers by phandle, not by DTB numbering.
+        lvds = "/lvds@20038000"
+        self.assertEqual(subprocess.check_output(["fdtget", "-ts", stock, lvds, "clock-names"]).split(),
+                         [b"pclk_lvds", b"pclk_lvds_ctl", b"hclk_vio_h2p"])
+        gates = []
+        for offset, bit, name in ((0xe4, 0, b"g_pclk_mipiphy"), (0xf4, 6, b"g_pclk_mipi"),
+                                  (0xf4, 5, b"g_hclk_vio_h2p")):
+            provider = f"/clocks/clock_regs/clk_gate_cons/gate-clk@{offset:04x}"
+            self.assertEqual(cells(stock, provider, "reg"), [offset, 4])
+            outputs = subprocess.check_output(["fdtget", "-ts", stock, provider, "clock-output-names"])
+            self.assertEqual(outputs.split()[bit], name)
+            gates.extend((cell(stock, provider, "phandle"), bit))
+        self.assertEqual(cells(stock, lvds, "clocks"), gates)
         lcd = "/lcdc@1010e000/power_ctr/lcd_en"
         power = "/regulator-panel"
         for path, bank, node, key in (
@@ -174,6 +187,104 @@ class PanelTest(unittest.TestCase):
                          (39600, 1024, 1042, 1052, 1152, 0, 600, 606, 608, 616, 0))
         self.assertEqual(struct.unpack("<I", vm.mem_read(dmode + 24, 4))[0], 0xa)
         return bytes(vm.mem_read(dmode, 28))
+
+    @unittest.skipUnless(os.getenv("PANEL_BUILD"), "requires ARM SD build and Unicorn")
+    def test_phy_resources(self):
+        """Pass the linked probe's actual clock handles to power_on and power_off."""
+        from unicorn import UC_HOOK_CODE, UC_HOOK_MEM_READ, UC_HOOK_MEM_WRITE
+        from unicorn.arm_const import UC_ARM_REG_R0 as R0, UC_ARM_REG_R1 as R1
+        import struct
+
+        build = Path(os.environ["PANEL_BUILD"])
+        tree = build / "rk3126-midb147pce51-sd.dtb"
+        node = "/phy@20038000"
+        cru = cell(tree, "/clock-controller@20000000", "phandle")
+        names = subprocess.check_output(["fdtget", "-ts", tree, node, "clock-names"]).split()
+        self.assertEqual(names, [b"ref", b"pclk", b"pclk_host", b"h2p"])
+        ids = [148, 370, 325, 469]
+        clocks = dict(zip(names, ids))
+        self.assertEqual(subprocess.check_output(["fdtget", "-tu", tree, node, "clocks"]).split(),
+                         [str(x).encode() for gate in ids for x in (cru, gate)])
+        self.assertEqual(subprocess.check_output(["fdtget", "-tu", tree, node, "resets"]).split(),
+                         [str(cru).encode(), b"36"])
+        vm, symbols = arm_image(build)
+        start, until, respond = self.arm_calls(vm, symbols)
+        phy, inno, base, dev, rst = 0x10000, 0x11000, 0x12000, 0x13010, 0x13600
+        usage = dev + 272  # device.power.usage_count in this ARM build
+        events = []
+        calls = {"devm_kmalloc": inno, "of_device_get_match_data": 0x13700,
+                 "devm_platform_ioremap_resource": base, "__devm_reset_control_get": rst,
+                 "devm_phy_create": phy, "__devm_of_phy_provider_register": 0x13800,
+                 "pm_runtime_enable": 0}
+        power = ("clk_prepare", "clk_enable", "clk_disable", "clk_unprepare",
+                 "__pm_runtime_resume", "__pm_runtime_idle", "reset_control_assert",
+                 "reset_control_deassert")
+
+        def stub(cpu, address, size, name):
+            arg, arg1 = cpu.reg_read(R0), cpu.reg_read(R1)
+            if name == "of_machine_compatible_match":
+                respond(int(board))
+            elif name in ("devm_clk_get", "devm_clk_get_optional"):
+                key = bytes(cpu.mem_read(arg1, 16)).split(b"\0")[0]
+                events.append((name, key))
+                respond(-517 if failure == events[-1] else clocks[key])
+            elif name in power:
+                events.append((name, arg))
+                if name in ("__pm_runtime_resume", "__pm_runtime_idle"):
+                    self.assertEqual(arg, dev)
+                    self.assertEqual(arg1, 4 if name == "__pm_runtime_resume" else 5)
+                    cpu.mem_write(usage, struct.pack("<I", int(name == "__pm_runtime_resume")))
+                respond(-5 if failure == events[-1] else 0)
+            elif name in ("dev_err_probe", "_dev_err"):
+                events.append(("error", arg))
+                respond(arg1)
+            else:
+                respond(calls.get(name, 0))
+
+        for name in (*calls, *power, "of_machine_compatible_match", "devm_clk_get",
+                     "devm_clk_get_optional", "dev_err_probe", "_dev_err", "usleep_range_state",
+                     "arm_heavy_mb", "msleep", "__loop_const_udelay"):
+            vm.hook_add(UC_HOOK_CODE, stub, name, begin=symbols[name], end=symbols[name])
+        vm.hook_add(UC_HOOK_MEM_READ | UC_HOOK_MEM_WRITE,
+                    lambda *args: events.append(("register", base)), begin=base, end=base + 0x3ff)
+        required = [("devm_clk_get", key) for key in names]
+        for board, failure in [(False, None), *((True, call) for call in required), (True, None)]:
+            with self.subTest(board=board, missing=failure):
+                vm.mem_write(inno, bytes(164))
+                events.clear()
+                start("inno_dsidphy_probe", dev - 16)
+                self.assertEqual(until()[0], 2**32 - 517 if failure else 0)
+                if failure:
+                    self.assertEqual(events, required[:required.index(failure) + 1] + [("error", dev)])
+                else:
+                    self.assertEqual(events, required if board else
+                                     required[:2] + [("devm_clk_get_optional", b"h2p")])
+
+        start("inno_dsidphy_set_mode", phy, 18, 0)
+        self.assertEqual(until()[0], 0)
+        enable = [(op, gate) for gate in (370, 148, 325, 469) for op in ("clk_prepare", "clk_enable")]
+        sequence = enable + [("__pm_runtime_resume", dev), ("reset_control_assert", rst),
+                             ("reset_control_deassert", rst)]
+        undo = {"clk_prepare": "clk_unprepare", "clk_enable": "clk_disable",
+                "__pm_runtime_resume": "__pm_runtime_idle"}
+        for failure in [*sequence, None]:
+            with self.subTest(failure=failure):
+                events.clear()
+                start("inno_dsidphy_power_on", phy)
+                self.assertEqual(until()[0], 2**32 - 5 if failure else 0)
+                done = sequence[:sequence.index(failure)] if failure else sequence
+                cleanup = [(undo[op], arg) for op, arg in reversed(done) if op in undo]
+                if failure:
+                    self.assertEqual(events.count(("error", dev)), 1)
+                    self.assertEqual([e for e in events if e[0] != "error"], done + [failure] + cleanup)
+                else:
+                    self.assertEqual(events[:len(sequence)], sequence)
+                    self.assertEqual(events[len(sequence)], ("register", base))
+                    events.clear()
+                    start("inno_dsidphy_power_off", phy)
+                    self.assertEqual(until()[0], 0)
+                    self.assertEqual(events[-len(cleanup):], cleanup)
+                self.assertEqual(bytes(vm.mem_read(usage, 4)), bytes(4))
 
     @unittest.skipUnless(os.getenv("PANEL_BUILD"), "requires ARM SD build and Unicorn")
     def test_lvds_phy(self):
@@ -300,20 +411,24 @@ class PanelTest(unittest.TestCase):
         put(atomic + 20, atomic + 64)
         # Test the actual MSB selection. Substitute the external PHY calls.
         phy = 0x13900
-        start("rk312x_lvds_probe", dev - 16, lvds)
-        self.assertEqual(until("regmap_update_bits_base"), (grf, 0x150, 0x80008))
-        self.assertEqual(vm.reg_read(R3), 0x80008)
-        respond()
-        device, name, _ = until("devm_phy_get")
-        self.assertEqual((device, bytes(vm.mem_read(name, 5))), (dev, b"dphy\0"))
-        respond(phy)
-        self.assertEqual(until("phy_init")[0], phy)
-        respond()
-        self.assertEqual(until("phy_set_mode_ext"), (phy, 18, 0))
-        respond()
-        self.assertEqual(until("phy_power_on")[0], phy)
-        respond()
-        self.assertEqual(until()[0], 0)
+        for error in (-5, -517, 0):
+            start("rk312x_lvds_probe", dev - 16, lvds)
+            self.assertEqual(until("regmap_update_bits_base"), (grf, 0x150, 0x80008))
+            self.assertEqual(vm.reg_read(R3), 0x80008)
+            respond()
+            device, name, _ = until("devm_phy_get")
+            self.assertEqual((device, bytes(vm.mem_read(name, 5))), (dev, b"dphy\0"))
+            respond(phy)
+            self.assertEqual(until("phy_init")[0], phy)
+            respond()
+            self.assertEqual(until("phy_set_mode_ext"), (phy, 18, 0))
+            respond()
+            self.assertEqual(until("phy_power_on")[0], phy)
+            respond(error)
+            if error:
+                self.assertEqual(until("phy_exit")[0], phy)
+                respond()
+            self.assertEqual(until()[0], error & 0xffffffff)
 
         # Pass the actual DRM conversion to the synthetic CRTC state.
         adjusted = self.read_panel_mode(vm, tree, panel, 0x13a00, start, until, respond)
@@ -495,6 +610,25 @@ class PanelTest(unittest.TestCase):
         table = symbols["common_clk_branches"]
         end = symbols["rk3128_clk_branches"]
         rows = [struct.unpack("<17I", vm.mem_read(ptr, 68)) for ptr in range(table, end - 67, 68)]
+        # Resolve all four PHY clock IDs and exercise the real ARM gate helpers
+        # on a synthetic, unlocked clk_gate with memory in place of CRU MMIO.
+        start, until, respond = self.arm_calls(vm, symbols)
+        gate_hw = 0x15000
+        for ident, name, addr, bit in ((148, b"clk_mipi_24m", 0xd8, 15),
+                                       (370, b"pclk_mipiphy", 0xe4, 0),
+                                       (325, b"pclk_mipi", 0xf4, 6),
+                                       (469, b"hclk_vio_h2p", 0xf4, 5)):
+            entry, = [row for row in rows if row[0] == ident]
+            self.assertEqual((string(entry[2]), entry[12], entry[13]), (name, addr, 0x300 | bit))
+            target = 0x16000 + addr
+            vm.mem_write(gate_hw + 12, struct.pack("<III", target, entry[13], 0))
+            for func, mask in (("clk_gate_enable", 0x10000), ("clk_gate_disable", 0x10001)):
+                start(func, gate_hw)
+                until("arm_heavy_mb")
+                respond()
+                until()
+                self.assertEqual(int.from_bytes(vm.mem_read(target, 4), "little"), mask << bit)
+
         branch, = [row for row in rows if row[0] == 190]
         self.assertEqual(string(branch[2]), b"dclk_vop")
         parents, flags, offset, mux_bits, mux_table, div_offset, div_bits, div_table, gate, gate_bits = branch[4:14]

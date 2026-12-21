@@ -1,0 +1,77 @@
+--- a/drivers/phy/rockchip/phy-rockchip-inno-dsidphy.c
++++ b/drivers/phy/rockchip/phy-rockchip-inno-dsidphy.c
+@@ -682,0 +683,4 @@
++	struct clk *clks[] = { inno->pclk_phy, inno->ref_clk,
++			       inno->pclk_host, inno->h2p_clk };
++	static const char * const names[] = { "pclk", "ref", "pclk_host", "h2p" };
++	int i, ret;
+@@ -684,5 +688,15 @@
+-	clk_prepare_enable(inno->pclk_phy);
+-	clk_prepare_enable(inno->ref_clk);
+-	clk_prepare_enable(inno->pclk_host);
+-	clk_prepare_enable(inno->h2p_clk);
+-	pm_runtime_get_sync(inno->dev);
++	if (inno->mode != PHY_MODE_MIPI_DPHY && inno->mode != PHY_MODE_LVDS)
++		return -EINVAL;
++
++	for (i = 0; i < ARRAY_SIZE(clks); i++) {
++		ret = clk_prepare_enable(clks[i]);
++		if (ret) {
++			dev_err_probe(inno->dev, ret, "cannot enable %s clock\n", names[i]);
++			goto disable_clks;
++		}
++	}
++	ret = pm_runtime_resume_and_get(inno->dev);
++	if (ret) {
++		dev_err_probe(inno->dev, ret, "cannot resume PHY\n");
++		goto disable_clks;
++	}
+@@ -691 +705,5 @@
+-	reset_control_assert(inno->rst);
++	ret = reset_control_assert(inno->rst);
++	if (ret) {
++		dev_err_probe(inno->dev, ret, "cannot assert APB reset\n");
++		goto put_pm;
++	}
+@@ -693 +711,5 @@
+-	reset_control_deassert(inno->rst);
++	ret = reset_control_deassert(inno->rst);
++	if (ret) {
++		dev_err_probe(inno->dev, ret, "cannot release APB reset\n");
++		goto put_pm;
++	}
+@@ -703,5 +725 @@
+-	switch (inno->mode) {
+-	case PHY_MODE_MIPI_DPHY:
+-		inno_dsidphy_mipi_mode_enable(inno);
+-		break;
+-	case PHY_MODE_LVDS:
++	if (inno->mode == PHY_MODE_LVDS)
+@@ -709,4 +727,2 @@
+-		break;
+-	default:
+-		return -EINVAL;
+-	}
++	else
++		inno_dsidphy_mipi_mode_enable(inno);
+@@ -714,0 +731,7 @@
++
++put_pm:
++	pm_runtime_put(inno->dev);
++disable_clks:
++	while (i)
++		clk_disable_unprepare(clks[--i]);
++	return ret;
+@@ -845,2 +868,10 @@
+-	/* Optional: only this board's DT names them, so an absent one is fine. */
+-	inno->h2p_clk = devm_clk_get_optional(dev, "h2p");
++	/* Both bus gates are mandatory for the Polaroid register path. */
++	if (of_machine_is_compatible("polaroid,midb147pce51")) {
++		inno->pclk_host = devm_clk_get(dev, "pclk_host");
++		if (IS_ERR(inno->pclk_host))
++			return dev_err_probe(dev, PTR_ERR(inno->pclk_host),
++					     "failed to get host pclk\n");
++		inno->h2p_clk = devm_clk_get(dev, "h2p");
++	} else {
++		inno->h2p_clk = devm_clk_get_optional(dev, "h2p");
++	}

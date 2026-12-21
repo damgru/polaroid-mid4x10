@@ -438,14 +438,43 @@ The Polaroid LVDS branch now sets bit 0 while the digital block is
 held in reset and leaves it set on release. The other machine branch
 retains its original sequence. This does not change the Denver patches.
 For a private display export with only the original mid4x10-lvds.patch,
-apply the two additional patches below before rebuilding the SD profile
+apply the three additional patches below before rebuilding the SD profile
 in a new directory. Skip any previously applied patch. Fresh exports
-from build-display.sh already include both.
+from build-display.sh already include all three.
 
 ```sh
 git -C "$DISPLAY_WORK/linux" apply --unidiff-zero "$PWD/polaroid/kernel/mid4x10-lvds-grf.patch"
 git -C "$DISPLAY_WORK/linux" apply --unidiff-zero "$PWD/polaroid/kernel/mid4x10-lvds-phy.patch"
+git -C "$DISPLAY_WORK/linux" apply --unidiff-zero "$PWD/polaroid/kernel/mid4x10-phy-power.patch"
 ```
+
+The stock LVDS node names three bus gates. Its pclk_lvds_ctl resolves
+to g_pclk_mipi at CRU 0xf4 bit 6. The SD tree names that gate pclk_host
+(ID 325). The earlier probe left its handle NULL, so clk_prepare_enable
+could succeed without requesting this gate. This does not establish
+whether anything else enabled it. The Polaroid probe now requires both
+pclk_host and h2p. The original optional h2p lookup remains for other
+machines. Only the Polaroid kernel export applies the power patch.
+
+test_phy_resources executes the linked probe, power_on and power_off
+with simulated resource providers. A deferred lookup of each clock
+returns -EPROBE_DEFER. The test injects -EIO at all eight clock prepare
+and enable calls, runtime resume and both APB reset operations. In all
+11 cases the driver returned the error without PHY MMIO, balanced PM
+and unwound acquired clocks in reverse order. A separate encoder test
+injects both errors at phy_power_on and checks phy_exit and propagation.
+The tests also resolve the linked CRU table and run ARM gate helpers
+against memory for the reference clock and three bus gates.
+
+| SD clock | ID | CRU offset | Disable bit |
+| --- | ---: | ---: | ---: |
+| ref | 148 | 0xd8 | 15 |
+| pclk | 370 | 0xe4 | 0 |
+| pclk_host | 325 | 0xf4 | 6 |
+| h2p | 469 | 0xf4 | 5 |
+
+The power patch passed the same QEMU early service checks above with
+the PHY disabled. Actual clock signals and panel output remain untested.
 
 With PANEL_BUILD set as above, test_lvds_phy runs the linked ARM
 set_mode and power_on functions on memory-backed registers. It checks
