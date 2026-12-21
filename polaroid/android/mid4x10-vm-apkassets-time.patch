@@ -1,0 +1,33 @@
+--- a/core/jni/android_content_res_ApkAssets.cpp
++++ b/core/jni/android_content_res_ApkAssets.cpp
+@@ -20,3 +20,7 @@
+
++#include <atomic>
++#include <log/log.h>
+ #include <mutex>
++#include <time.h>
++#include <unistd.h>
+
+@@ -481,3 +485,22 @@
+ static void NativeDestroy(JNIEnv* /*env*/, jclass /*clazz*/, jlong ptr) {
++  // Disposable ARM guest only. Do not log paths, object addresses or contents.
++  static std::atomic<pid_t> lastPid{0};
++  const pid_t pid = getpid();
++  const bool first = lastPid.exchange(pid, std::memory_order_relaxed) != pid;
++  timespec start{}, cpu{}, finish{}, used{};
++  const bool sampled = clock_gettime(CLOCK_MONOTONIC, &start) == 0 &&
++                       clock_gettime(CLOCK_THREAD_CPUTIME_ID, &cpu) == 0;
+   DeleteGuardedApkAssets(ApkAssetsFromLong(ptr));
++  if (sampled && clock_gettime(CLOCK_THREAD_CPUTIME_ID, &used) == 0 &&
++      clock_gettime(CLOCK_MONOTONIC, &finish) == 0) {
++    const auto micros = [](const timespec& end, const timespec& begin) {
++      return (static_cast<long long>(end.tv_sec) - begin.tv_sec) * 1000000LL +
++             (end.tv_nsec - begin.tv_nsec) / 1000LL;
++    };
++    const auto elapsed = micros(finish, start);
++    if (first || elapsed >= 250000) {
++      ALOG(LOG_WARN, "ApkAssetsTime", "first=%d wall_us=%lld cpu_us=%lld",
++           first, elapsed, micros(used, cpu));
++    }
++  }
+ }

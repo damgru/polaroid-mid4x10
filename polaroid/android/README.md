@@ -940,6 +940,33 @@ h="$OUT/host/linux-x86/lib64"
 "$lab/test-pwm"
 ```
 
+#### Timing native APK cleanup in a disposable VM
+
+Apply this patch only to a separate frameworks/base checkout for the
+single-core DW LVDS diagnostic. Leave the ART finalizer deadline intact.
+
+```sh
+git -C "$AOSP/frameworks/base" apply "$PORT/polaroid/android/mid4x10-vm-apkassets-time.patch"
+# From the configured AOSP build shell
+m libandroid_runtime systemimage
+```
+
+The desktop log filter includes ApkAssetsTime warnings. In the private
+normal console, find the PID from boot_progress_ams_ready and match
+`W/ApkAssetsTime` for that same PID. Each process logs its first completed
+nativeDestroy and subsequent calls lasting at least 250000 microseconds.
+The first call can occur before log collection. The probe brackets
+DeleteGuardedApkAssets with CLOCK_MONOTONIC and CLOCK_THREAD_CPUTIME_ID.
+The difference includes scheduling delays and blocking. It cannot
+identify a lock owner or measure a call that never returned. Small
+rounding differences are possible. An absent report proves nothing
+about an interrupted finalizer. No package paths or contents are logged.
+
+The ARMv7 control rebuild differed from the guest library only in its
+16-byte ELF build ID. The probe preserved all 1546 exported global names.
+The tablet variant audit rejects the timing tag in libandroid_runtime.so.
+Rebuild from clean sources before producing a hardware image.
+
 #### LVDS idle refresh experiment
 
 In a disposable VM checkout with the PWM unblank patch and without the

@@ -111,6 +111,10 @@ def audit_variant(fs, variant, *, codec2_aidl=False, adb_auth=False):
     """Distinguish our two userdebug products even when built into the same output path."""
     require(variant in ("tablet", "vm"), "unknown image variant")
     vm = variant == "vm"
+    runtime = "/system/lib/libandroid_runtime.so"
+    if not vm and fs.read("stat", runtime):
+        require(b"ApkAssetsTime" not in fs.contents(runtime, limit=32 * 2**20),
+                "VM ApkAssets timing probe in tablet image")
     expected = {f"/system/vendor/apex/{name}.apex" for name in VM_HAL} if vm else set()
     found = set()
     timeouts = []

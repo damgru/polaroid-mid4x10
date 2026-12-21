@@ -56,7 +56,7 @@ LVDS_DESKTOP_LOG = BRIGHTNESS_LOG.replace(
     b"ActivityManager:W", b"ActivityManager:I LockSettingsService:I uc_send_user_broadcast:I HWUI:W libEGL:W "
     b"minigbm:I gralloc4:W WebViewZygoteInit:I WebViewZygote:W ZygoteProcess:I "
     b"am_proc_start:I am_proc_bound:I am_proc_died:I wm_restart_activity:I "
-    b"wm_resume_activity:I wm_set_resumed_activity:I wm_on_top_resumed_gained_called:I "
+    b"ApkAssetsTime:W wm_resume_activity:I wm_set_resumed_activity:I wm_on_top_resumed_gained_called:I "
     b"wm_activity_launch_time:I KeyguardTransitionRepository:I"
 )
 

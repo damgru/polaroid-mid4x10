@@ -10,5 +10,8 @@
   "started": "2026-12-21",
   "assignees": [
     "agent:codex"
+  ],
+  "notes": [
+    "A diagnostic ARMv7 library records wall and thread CPU times only on return, with the original 10 s watchdog. Control differs from baseline in ELF build ID only. Tablet variant audit rejected the instrumented ext4 and accepted the uninstrumented tablet product. Eleven tests passed. Inspect completed calls and crashes separately."
   ]
 }

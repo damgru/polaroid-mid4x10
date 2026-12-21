@@ -512,6 +512,7 @@ cmd() { echo "$i $*"; }
                                       stock_preload=stock, early_home=sample, usb=sample, skip_idle=True)
                 self.assertEqual(sent[1], b"")
                 self.assertIn(b"am_proc_bound:I", sent[2])
+                self.assertIn(b"ApkAssetsTime:W", sent[2])
                 preload = b"cmd activity set-app-zygote-preload-timeout 90000"
                 self.assertNotIn(preload, sent[2])
                 self.assertEqual(stream.getvalue().count(preload), 0 if stock else 1)
