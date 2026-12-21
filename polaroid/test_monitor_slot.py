@@ -157,6 +157,9 @@ class SlotTest(unittest.TestCase):
                     verify_slot_boot(bad, secure, h5_client=True)
 
     def test_animation(self):
+        with self.assertRaisesRegex(ValueError, "low-rate animation"):
+            early(Path("unused"), qemu_low_rate=True)
+        self.assertIn(b"BootAnimation:D", secure_guest.BRIGHTNESS)
         start = b"init: ... started service 'bootanim' has pid 123\r\n"
         play = (b"D/BootAnimation(  123): Playing files = /system/media/bootanimation.zip/pulse, "
                 b"Requested repeat = 0, playUntilComplete = false\r\n")
@@ -285,7 +288,10 @@ class SlotTest(unittest.TestCase):
         end = b"MID4X10-brightness-end\r\n"
         kill = b"W/Watchdog( 1026): *** WATCHDOG KILLING SYSTEM PROCESS: Blocked in handler"
         for text, done in ((panel, False), (panel + b"echo " + end, False), (panel + end, True),
-                           (panel + kill, True)):
+                           (panel + kill, False), (panel + kill + end, False),
+                           (panel + b"*** GOODBYE!" + kill, False),
+                           (panel + kill + b"\nW/Watchdog( 1026): *** GOODBYE!\r\n", True),
+                           (panel + kill + b"init: Service 'zygote' (pid 312) received SIGKILL", True)):
             self.assertEqual(slot_observed(text, h5_client=False, framework=False, lvds=True,
                                            brightness=True), done)
 

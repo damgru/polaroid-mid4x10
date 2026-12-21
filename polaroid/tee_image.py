@@ -219,7 +219,7 @@ def stage(tmp, aosp, product, client, graphics=None, *, vm_runtime=False, odsign
     if low_rate:
         from audit_image import Ext4
         from check_audio_boot import low_rate_clip
-        require(graphics, "low-rate animation requires virtual graphics")
+        require(graphics or lvds_mesa, "low-rate animation requires a VM display backend")
         source = Ext4(disk)
         require(not source.read("stat", "/system/media/bootanimation.zip"), "existing boot animation")
         if not source.read("stat", "/system/media"):

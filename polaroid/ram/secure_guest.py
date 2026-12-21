@@ -17,7 +17,7 @@ BRIGHTNESS = (
     b"logcat -b events -b main -b system -b crash -v brief "
     b"SystemServer:I AndroidRuntime:E Watchdog:W DisplayPowerController:D "
     b"Zygote:I boot_progress_preload_start:I boot_progress_preload_end:I "
-    b"boot_progress_pms_ready:I BootAnimation:I ArtService:I artd:I PackageManager:I "
+    b"boot_progress_pms_ready:I BootAnimation:D ArtService:I artd:I PackageManager:I "
     b"DisplayManagerService:I boot_progress_system_run:I boot_progress_ams_ready:I '*:S' &\n"
     b"ready=0; for i in $(seq 1 140); do service check display | grep -q ': found' && "
     b"dumpsys -t 10 display | grep -q 'mScreenState=ON' && { ready=1; break; }; sleep 8; done; "

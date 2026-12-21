@@ -1129,7 +1129,8 @@ def early(build, *, memory=False, full_stock=None, irq=False, timer=False, pid1=
     require(not qemu_compact_heap or qemu_monitor_desktop, "compact heap requires --qemu-monitor-desktop")
     require(not qemu_monitor_desktop or qemu_monitor_health, "SD desktop requires --qemu-monitor-health")
     require(not qemu_monitor_usb or qemu_monitor_health, "virtual USB requires --qemu-monitor-health")
-    require(not qemu_low_rate or qemu_monitor_framework, "low-rate animation needs monitor framework")
+    require(not qemu_low_rate or qemu_monitor_framework or (dw_brightness and dw_lvds_mesa),
+            "low-rate animation needs monitor framework or LVDS brightness with VM Mesa")
     if qemu_monitor_health:
         require(qemu_monitor_framework and qemu_radio, "Health needs monitor framework and virtual radio")
     require(not qemu_sd_guard or qemu_monitor or

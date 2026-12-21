@@ -1,4 +1,5 @@
 """Portable fixtures. No private log files required."""
+import os
 import unittest
 from check_preopt import audit, TARGETS, NO_CODE, PREFIX, encoded
 
@@ -37,6 +38,17 @@ def fixture(candidate, touch=False):
 
 
 class AuditTests(unittest.TestCase):
+    @unittest.skipUnless(os.getenv("LVDS_PREOPT_LOG"), "requires a private LVDS brightness log")
+    def test_private_lvds_preopt(self):
+        from sd_panel import check_android_panel
+        with open(os.environ["LVDS_PREOPT_LOG"], "rb") as stream:
+            log = stream.read()
+        check_android_panel(log, backlight=True)
+        rows, stats = audit(log.decode(errors="replace").splitlines(), True, brief=True)
+        self.assertEqual(len(rows), 97)
+        self.assertEqual(stats["apk_from_system"], 21)
+        self.assertEqual(stats["apk_performed"], 0)
+
     def test_only_media_provider_uses_speed(self):
         rows = [line.replace("filter 'verify'", "filter 'speed'") if "@MediaProvider.apk@" in line else line
                 for line in fixture(True)]

@@ -256,8 +256,10 @@ def slot_observed(log, *, h5_client, framework, health=False, usb=False, desktop
     if b"started service 'surfaceflinger' has pid " not in log:
         return False
     if brightness:
+        # Android logs the blocked threads between these two messages.
+        # Let it finish the diagnostic before stopping the VM.
         if b"*** WATCHDOG KILLING SYSTEM PROCESS:" in log:
-            return True
+            return b"*** GOODBYE!" in log.rsplit(b"*** WATCHDOG KILLING SYSTEM PROCESS:", 1)[1]
         return re.search(rb"^MID4X10-brightness-end\r*$", log, re.M) is not None
     if lvds:
         return re.search(rb"^MID4X10-panel-end\r*$", log, re.M) is not None

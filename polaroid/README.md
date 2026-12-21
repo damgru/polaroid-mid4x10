@@ -1951,6 +1951,20 @@ HandlerThread.getLooper while SdkDexVerifier constructed its injector.
 This stack alone does not identify a deadlock or its cause. Neither
 control validates the Android brightness slider.
 
+With the default timeouts and preoptimized artifacts, ART selected
+all 21 expected ODEX files and skipped all 97 first-boot results with
+zero dex2oat time. The watchdog still reported a 63-second main
+thread block. The test stopped at the kill message before capturing
+the stack, so the cause is unknown. The runner now waits for the
+diagnostic footer or service death. Either outcome fails the sweep.
+Replay just the ART and LVDS evidence with
+`LVDS_PREOPT_LOG=/path/to/normal.log python3 -B -m unittest discover -s polaroid -p test_preopt.py`.
+
+To test animation load separately, add `--qemu-low-rate` to the
+brightness test with VM Mesa. This reuses the 192×32 indicator on
+the disposable system image. Playback must be logged by the actual
+bootanim PID. Leave out `--dw-vm-runtime` for standard timeouts.
+
 To distinguish a slow emulated CPU from an early crash, repeat the
 brightness test with `--dw-vm-runtime`. This opts into the existing
 VM profile on the disposable SD copy only. It sets
