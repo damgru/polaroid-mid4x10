@@ -809,6 +809,33 @@ composer writes to the range and scale, and access to a second
 backlight's brightness. It does not exercise kernel permissions or
 measure light output.
 
+### Align the Android boot level with PWM0
+
+The Polaroid framework overlay sets config_screenBrightnessSettingDefault
+to 129. The Android 17 resources for minimum, maximum and default float
+brightness are all -2, so PowerManagerService uses its integer fallback.
+BrightnessSynchronizer maps 1–255 to 0–1. With linear hardware encoding,
+the composer truncates 255 × (129 − 1) / 254 to 128, the default in
+the panel device tree. This corresponds to 931 active PWM ticks.
+The old Android default of 102 selected 101 and 735 ticks. The setting
+is a boot and first-use default. It leaves persisted preferences alone.
+
+After syncing the device overlay, rebuild framework-res and systemimage
+in the Polaroid product environment. Verify the signed package with
+the product's aapt2. Keep the APK in the private output tree.
+
+```sh
+AAPT2="$OUT/host/linux-x86/bin/aapt2" \
+  PWM_FRAMEWORK_APK="$PROD/system/framework/framework-res.apk" \
+  PYTHONPATH=polaroid python3 -B -m unittest \
+    test_pwm.PwmTest.test_boot_level test_pwm.PwmTest.test_packaged_boot_level
+```
+
+The rebuilt APK retained the original resource IDs and signer. Comparing
+aapt2 resource dumps found only the default integer change. The previous
+APK failed the new check at 102. The host composer test below checks
+both conversions. A physical measurement across power-up is still needed.
+
 ### Restore brightness before enabling the PWM output
 
 Apply the controller patch in the Polaroid Android 17 checkout before

@@ -1,12 +1,39 @@
 """Regression cases for the PWM backlight diagnostics."""
 import os
 from pathlib import Path
+import re
+import subprocess
 import unittest
+from xml.etree import ElementTree
 
 from check_pwm import check_hwc, check_sweep, duties, duty_ticks
 
 
 class PwmTest(unittest.TestCase):
+    def test_boot_level(self):
+        root = Path(__file__).parent
+        overlay = root / "android/mid4x10/overlay/frameworks/base/core/res/res/values/config.xml"
+        key = "config_screenBrightnessSettingDefault"
+        level = int(ElementTree.parse(overlay).findtext(f"integer[@name='{key}']"))
+        panel = (root / "kernel/rk3126-midb147pce51-display.dts").read_text()
+        default, = re.findall(r"default-brightness-level = <(\d+)>;", panel)
+        # BrightnessSynchronizer maps nonzero settings to the full 0..1
+        # interval. The linear sysfs controller truncates the result.
+        linear = (level - 1) / 254
+        self.assertEqual(int(255 * linear), int(default))
+        self.assertEqual(duty_ticks(linear), 931)
+        self.assertEqual(duty_ticks((102 - 1) / 254), 735)
+
+    @unittest.skipUnless(os.getenv("PWM_FRAMEWORK_APK"), "requires built framework-res.apk and aapt2")
+    def test_packaged_boot_level(self):
+        dump = subprocess.check_output([os.getenv("AAPT2", "aapt2"), "dump", "resources",
+                                        os.environ["PWM_FRAMEWORK_APK"]], text=True)
+        for suffix, value in (("Default", 129), ("Minimum", 10), ("Maximum", 255)):
+            for kind, name, number in (("integer", suffix, value), ("dimen", suffix + "Float", -2)):
+                resource = f"{kind}/config_screenBrightnessSetting{name}"
+                values = re.findall(rf"(?m)^ *resource 0x[0-9a-f]+ {resource}\n +\(\) (.+)$", dump)
+                self.assertEqual(values, [str(number)], resource)
+
     def test_controller_ticks(self):
         self.assertEqual([duty_ticks(v) for v in (0, 0.25, 0.75, 0.5, 1)], [0, 458, 1390, 924, 1856])
         for bad in (b"period=0 duty=0 ctrl=11", b"period=1856 duty=1857 ctrl=11",

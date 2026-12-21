@@ -2,4 +2,6 @@
 <resources>
     <!-- Linux DWC2 reports cable state through /sys/class/udc. -->
     <bool name="config_enableUdcSysfsUsbStateUpdate">true</bool>
+    <!-- Framework 1..255 maps to 0..1. HWC truncates 255 * (129-1)/254 to PWM level 128. -->
+    <integer name="config_screenBrightnessSettingDefault">129</integer>
 </resources>

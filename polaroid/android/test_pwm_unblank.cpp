@@ -45,6 +45,9 @@ int main() {
     };
     step(0.25F, "", {"brightness=63", "bl_power=0"});
     step(0.75F, "", {"brightness=191"});
+    // BrightnessSynchronizer maps Android levels 1..255 to 0..1.
+    step((102.F - 1) / 254, "", {"brightness=101"});
+    step((129.F - 1) / 254, "", {"brightness=128"});
     step({}, "bl_power", {"bl_power=4"});
     step({}, "", {"bl_power=4"});
     step({}, "", {});

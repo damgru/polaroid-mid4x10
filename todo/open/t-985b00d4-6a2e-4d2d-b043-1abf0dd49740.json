@@ -19,6 +19,7 @@
     " Added bounded v1 IOMMU walks on WIN0 commits for the LVDS guest and opt-in DW VM runtime to isolate watchdog timing. QEMU rebuilt, patch replay identical, 261 tests passed including invalid mappings and RGB changes. Private Android replay and physical scanout still separate.",
     " LVDS guest with the VM runtime profile passed panel and backlight association and two distinct nonuniform 19200-pixel WIN0 RGB samples via v1 mappings after bootanim. No physical scanout claim.",
     " LVDS first boot selected 21 preoptimized APEX APKs and skipped compilation of all 97 packages, yet the standard watchdog still killed system_server after a 63s block. Retain watchdog stack and compare low-rate animation on VM Mesa. 278 tests passed including real private ART and WIN0 replay.",
-    " VM runtime reached AMS ready. Framework echoed all settings while PowerManager held override(boot), 0.39763778 and 735 ticks. Now wait for boot completion and power readiness. Standard and low-rate controls both saw preload SIGABRT. Capture fatal tags including main. 312 regressions passed. Physical brightness still open."
+    " VM runtime reached AMS ready. Framework echoed all settings while PowerManager held override(boot), 0.39763778 and 735 ticks. Now wait for boot completion and power readiness. Standard and low-rate controls both saw preload SIGABRT. Capture fatal tags including main. 312 regressions passed. Physical brightness still open.",
+    " Polaroid framework overlay maps the Android boot setting to the DT brightness of 128. Isolated AOSP resource rebuild retained signer and R.txt, only default changed. Host drm_hwcomposer passed 101 vs 128 control, old APK rejected, 315 regressions passed. Guest handoff and real panel remain unverified."
   ]
 }
