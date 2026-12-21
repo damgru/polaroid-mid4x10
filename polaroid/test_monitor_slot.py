@@ -404,6 +404,23 @@ class SlotTest(unittest.TestCase):
         check_android_panel(log, backlight=True)
         self.assertGreater(fallback_home_ms(log), 0)
 
+    @unittest.skipUnless(os.getenv("LVDS_EARLY_LOG"), "requires early focused DW LVDS control")
+    def test_lvds_early_focus_with_present_errors(self):
+        from check_pwm import check_sweep
+        from monitor_slot import check_lvds_present, check_lvds_renderer
+        from sd_panel import check_android_panel
+        from tee_image import verify_desktop, verify_early_home
+
+        log = Path(os.environ["LVDS_EARLY_LOG"]).read_bytes()
+        check_android_panel(log, backlight=True)
+        check_sweep(log, require_boot=True)
+        check_lvds_renderer(log)
+        verify_early_home(log)
+        with self.assertRaisesRegex(ValueError, "rejected LVDS present"):
+            check_lvds_present(log)
+        with self.assertRaisesRegex(ValueError, "user 0 callback"):
+            verify_desktop(log)
+
     def test_dw_preload_acknowledgement(self):
         from monitor_slot import check_preload_setting
         pms = b"I/boot_progress_pms_ready(  609): 276935\r\n"

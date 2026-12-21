@@ -2211,6 +2211,19 @@ This stack does not distinguish CPU time from waiting.
 The early probe now allows 16 focus polls after the same single dismissal.
 The DW desktop window dumps use a 90-second deadline. A timeout still
 fails either sample. Other desktop profiles keep the old bounds.
+
+A single-core LVDS run without the USB fixture used the native APK
+cleanup probe and the original idle timer. It passed the brightness
+sweep and early window check. Android reported the original Launcher3
+process on top with a focused, drawn window and a visible status bar.
+There was no reliable first-frame time. Through that sample the trace
+contained 20 failed presents and 20 unpresented validations. The user
+boot callback was still outstanding. To replay this negative desktop
+control, set `LVDS_EARLY_LOG` to the private console ending immediately
+after the standalone `MID4X10-early-window-end` line and run
+`PYTHONPATH=polaroid python3 -B -m unittest test_monitor_slot.SlotTest.test_lvds_early_focus_with_present_errors`
+from the repository root.
+
 To inspect just the early sample from
 a private log, run this from polaroid with the guest dependencies.
 

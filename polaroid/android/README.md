@@ -962,6 +962,12 @@ identify a lock owner or measure a call that never returned. Small
 rounding differences are possible. An absent report proves nothing
 about an interrupted finalizer. No package paths or contents are logged.
 
+In a single-core LVDS run the AMS process completed one cleanup in
+3,361,348 microseconds of wall time with 9,026 microseconds of thread
+CPU time. This sample spent most of the interval off CPU. It did not
+hit the ten-second watchdog and cannot explain another process's crash.
+The early Launcher3 window check passed in this run.
+
 The ARMv7 control rebuild differed from the guest library only in its
 16-byte ELF build ID. The probe preserved all 1546 exported global names.
 The tablet variant audit rejects the timing tag in libandroid_runtime.so.

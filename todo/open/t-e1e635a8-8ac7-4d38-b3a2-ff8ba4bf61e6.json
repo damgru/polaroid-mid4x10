@@ -12,6 +12,7 @@
     "agent:codex"
   ],
   "notes": [
-    "A diagnostic ARMv7 library records wall and thread CPU times only on return, with the original 10 s watchdog. Control differs from baseline in ELF build ID only. Tablet variant audit rejected the instrumented ext4 and accepted the uninstrumented tablet product. Eleven tests passed. Inspect completed calls and crashes separately."
+    "A diagnostic ARMv7 library records wall and thread CPU times only on return, with the original 10 s watchdog. Control differs from baseline in ELF build ID only. Tablet variant audit rejected the instrumented ext4 and accepted the uninstrumented tablet product. Eleven tests passed. Inspect completed calls and crashes separately.",
+    "A completed system_server cleanup took 3361348 us wall and 9026 us thread CPU. The same guest passed early focused drawn Launcher3, status bar and PWM but had 20 rejected presents through that snapshot. A completed sample cannot diagnose the separate ten-second watchdog. Distinguish time before and after the guarded callback next."
   ]
 }
