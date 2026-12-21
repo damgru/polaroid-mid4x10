@@ -6,7 +6,8 @@ import struct
 import unittest
 
 from check_rkbin import FILES
-from check_sd_selector import headers
+from check_sd_selector import headers, load
+from recover_boot_regions import SLOT
 
 BASE = 0x63001000 - 0x3bc
 NAND, EMMC, SD = 0x6300ff5c, 0x6300ffa0, 0x6300ffe4
@@ -15,7 +16,7 @@ NAND, EMMC, SD = 0x6300ff5c, 0x6300ffa0, 0x6300ffe4
 @unittest.skipUnless(os.getenv("RKBIN_INPUTS"), "needs pinned MiniLoader and Unicorn")
 class MiniStorage(unittest.TestCase):
     def replay(self, record, emmc=True, sd_error=None, emmc_error=False, tail=bytes(8192),
-               card=None):
+               card=None, overlay=None, failed=0):
         from unicorn import Uc, UC_ARCH_ARM, UC_MODE_THUMB, UC_HOOK_CODE
         from unicorn.arm_const import (UC_ARM_REG_R0 as R0, UC_ARM_REG_R1 as R1,
                                        UC_ARM_REG_R2 as R2, UC_ARM_REG_R3 as R3,
@@ -28,6 +29,8 @@ class MiniStorage(unittest.TestCase):
         cpu = Uc(UC_ARCH_ARM, UC_MODE_THUMB)
         cpu.mem_map(0x63000000, 0x300000)
         cpu.mem_write(BASE + 0x3bc, image[0x3bc:])
+        if overlay:
+            cpu.mem_map(0x60000000, SLOT)
         stop = 0x632ff000
         reads = []
         probes = []
@@ -50,11 +53,22 @@ class MiniStorage(unittest.TestCase):
             elif offset == 0x3ae8:  # sector read
                 sector, count, buf = (vm.reg_read(r) for r in (R1, R2, R3))
                 if sector >= 16384:
-                    self.assertEqual((port, count), (0, 4))
+                    self.assertEqual(port, 0)
+                    self.assertIn(count, (4, 642))
+                    if count == 642:
+                        self.assertEqual(buf, 0x60000000)
                     slots.append(sector)
                     self.assertIsNotNone(card)
-                    card.seek(sector * 512)
-                    data = card.read(count * 512)
+                    if overlay:
+                        start = (sector - 16384) * 512
+                        data = overlay[start:start + count * 512]
+                        if count == 642 and start < failed * SLOT:
+                            vm.reg_write(R0, 1)
+                            vm.reg_write(PC, vm.reg_read(LR))
+                            return
+                    else:
+                        card.seek(sector * 512)
+                        data = card.read(count * 512)
                     self.assertEqual(len(data), count * 512)
                     vm.mem_write(buf, data)
                     vm.reg_write(R0, 0)
@@ -74,7 +88,7 @@ class MiniStorage(unittest.TestCase):
             elif offset == 0x46bc:  # simulate return to caller without booting
                 attempts.append(word(0x63010028))
                 result = 0xffffffff
-            elif offset == 0x4720:
+            elif offset == 0x4720 and not overlay:
                 self.fail("unexpected LOADER header on diagnostic card")
             elif offset == 0x3b70:
                 self.fail("unexpected storage write")
@@ -95,10 +109,22 @@ class MiniStorage(unittest.TestCase):
         chosen = word(0x63010028)
         kind = cpu.reg_read(R0)
         if card is not None:
-            # Exercise only the header scan with its own 2048-byte stack buffer.
+            # Stop before payload validation or execution. Retry failed sector reads.
+            end = BASE + (0x474e if overlay and failed < 4 else 0x4716)
             cpu.reg_write(SP, stop - 8192)
-            cpu.emu_start(BASE + 0x46e3, BASE + 0x4716, count=10000)
-            self.assertEqual(cpu.reg_read(PC), BASE + 0x4716)
+            cpu.emu_start(BASE + 0x46e3, end, count=10000)
+            self.assertEqual(cpu.reg_read(PC), end)
+            if overlay:
+                expected = []
+                for i in range(4):
+                    start = 16384 + i * 2048
+                    expected.append(start)
+                    if i == failed:
+                        expected.append(start + 4)
+                        break
+                    expected.extend([start + 4] * 3 + [start + 1024])
+                self.assertEqual(slots, expected)
+                return bytes(cpu.mem_read(0x60000000, 328604))
             self.assertEqual(slots, list(range(16384, 24576, 1024)))
         cpu.emu_start(BASE + 0xc445, BASE + 0xc462, count=100)
         self.assertEqual(cpu.reg_read(PC), BASE + 0xc462)
@@ -120,6 +146,27 @@ class MiniStorage(unittest.TestCase):
                 self.assertEqual(self.replay(record, emmc_error=error, tail=tail, card=disk),
                                  (SD, 4, not error, 1, [(2, 64, 4), (2, 8064, 16),
                                                         (0, 64, 4), (0, 8064, 16)]))
+
+    @unittest.skipUnless(os.getenv("SD_SELECTOR") and os.getenv("MINI_CARD"),
+                         "needs factory U-Boot and board diagnostic file")
+    def test_private_overlay(self):
+        path = Path(os.environ["SD_SELECTOR"])
+        payload = load(path)
+        partition = path.read_bytes()
+        card = Path(os.environ["MINI_CARD"])
+        self.assertTrue(card.is_file())
+        with card.open("rb") as disk:
+            disk.seek(64 * 512)
+            record = disk.read(2048)
+            self.assertEqual(record, headers()[2])
+            disk.seek(8064 * 512)
+            tail = disk.read(8192)
+            disk.seek(16384 * 512)
+            self.assertTrue(disk.read(len(partition)) == bytes(len(partition)))
+            for failed in range(5):
+                with self.subTest(unreadable_copies=failed):
+                    data = self.replay(record, tail=tail, card=disk, overlay=partition, failed=failed)
+                    self.assertTrue(data == (payload if failed < 4 else bytes(len(payload))))
 
     def test_selection(self):
         blank, update, boot = headers()

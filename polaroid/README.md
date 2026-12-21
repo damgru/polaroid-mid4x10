@@ -1356,7 +1356,8 @@ Set `RKBIN_INPUTS` to the above private input directory and `MINI_CARD`
 to a regular diagnostic file from `board_sd.py --selector-record`.
 With Unicorn installed run
 `python3 -B -m unittest discover -v -s polaroid -p test_mini_storage.py`.
-Check that both tests ran. The pinned 2.25 FlashBoot code runs at its
+For the third test set `SD_SELECTOR` to the verified factory U-Boot
+partition. Check that all three tests ran. The pinned 2.25 FlashBoot code runs at its
 relocated address. Controller initialization, I/O, logging and board
 callbacks are simulated. The model assumes absent NAND. It runs the
 storage decision and medium getter, then separately exercises the header
@@ -1375,6 +1376,16 @@ scan and the branch taken when a boot attempt returns.
 * When the SD attempt was modeled as returning, the caller tried the
   eMMC descriptor even if eMMC initialization had failed. That retry
   does not establish a successful fallback. No payload was executed.
+
+A separate in-memory overlay supplied the verified 4 MiB U-Boot
+partition in place of the empty range. Four 1 MiB copies aligned with
+every second search location. The reader requested 642 sectors after
+the four header sectors and placed the expected 328604 payload bytes
+at 0x60000000. Each injected payload failure resulted in three attempts
+before moving on. With the first three copies unreadable the fourth
+still matched. With all four unreadable the scan exhausted all eight
+positions and the destination remained empty. The simulation stops
+before payload validation or execution. Neither input file is modified.
 
 This model starts after ROM and DDR setup and does not prove cold boot,
 media acceptance or recovery independent of eMMC. Keep the diagnostic
