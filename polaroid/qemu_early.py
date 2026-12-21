@@ -169,18 +169,22 @@ def check_sched_clock(start, end):
     require(0 < start < end, f"scheduler clock did not advance: {start} -> {end} ns")
 
 
-def virt_psci_tree(path, *, single=False, secure=False, quad=False):
+def virt_psci_tree(path, *, single=False, secure=False, quad=False, isolated=False):
+    if isolated:
+        require(single and secure and subprocess.check_output(
+            ["fdtget", "-l", path, "/cpus"]).split() == [b"cpu@f00"], "expected isolated boot CPU")
     require(not quad or (secure and not single), "quad requires the secure SMP monitor")
     def dt(option, *args):
         subprocess.run(["fdtput", option, path, *map(str, args)], check=True)
 
-    for i in range(4):
+    for i in range(1 if isolated else 4):
         old = f"/cpus/cpu@f0{i}"
         require(cells(path, old, "reg") == (0xf00 + i,), "unexpected original CPU ID")
         dt("-r", old)
     # No Rockchip-specific PMU or phandles to removed cores on virt.
-    dt("-r", "/arm-pmu")
-    dt("-d", "/cpus", "enable-method")
+    if not isolated:
+        dt("-r", "/arm-pmu")
+        dt("-d", "/cpus", "enable-method")
     for i in reversed(range(1 if single else 4 if quad else 2)):
         name = f"/cpus/cpu@{i}"
         dt("-c", name)
@@ -886,7 +890,10 @@ def early(build, *, memory=False, full_stock=None, irq=False, timer=False, pid1=
           qemu_sd_guard=False, qemu_monitor_health=None, qemu_low_rate=False, qemu_monitor_usb=False,
           qemu_monitor_desktop=False, qemu_compact_heap=False, qemu_single_queue=False, qemu_media_speed=False,
           boot_cpu_only=False, qemu_storage_trace=False, qemu_wakeup_stats=False, qemu_quad=False,
-          check_seeder=False, loader_entry=False, relocated_entry=False, same_monitor=False):
+          check_seeder=False, loader_entry=False, relocated_entry=False, same_monitor=False,
+          selector_record=False):
+    require(not selector_record or (same_monitor and qemu_sd_guard and boot_cpu_only),
+            "stored selector requires --same-monitor --qemu-sd-guard --boot-cpu-only")
     require(not same_monitor or relocated_entry, "same monitor needs --relocated-entry")
     require(not relocated_entry or (qemu_monitor and not qemu_dual and not qemu_quad),
             "relocated entry needs the single-core virtual monitor")
@@ -898,7 +905,7 @@ def early(build, *, memory=False, full_stock=None, irq=False, timer=False, pid1=
     require(not qemu_quad or (qemu_monitor and not qemu_dual), "quad requires a dedicated --qemu-monitor")
     require(not qemu_wakeup_stats or qemu_monitor_health, "wakeup statistics require --qemu-monitor-health")
     require(not qemu_storage_trace or qemu_monitor_desktop, "storage trace requires --qemu-monitor-desktop")
-    require(not boot_cpu_only or ((pid1 or product is not None) and not qemu_monitor and not qemu_dual),
+    require(not boot_cpu_only or selector_record or ((pid1 or product is not None) and not qemu_monitor and not qemu_dual),
             "boot CPU isolation needs PID 1 without the virtual monitor or dual mode")
     require(not qemu_media_speed or qemu_monitor_desktop, "media speed requires --qemu-monitor-desktop")
     require(not qemu_single_queue or qemu_monitor_desktop, "single queue requires --qemu-monitor-desktop")
@@ -1037,12 +1044,14 @@ def early(build, *, memory=False, full_stock=None, irq=False, timer=False, pid1=
                                              boot_cpu_only=boot_cpu_only,
                                              bootconfig=True, metadata=True, data_mib=1536, sd_guard=qemu_sd_guard,
                                              selector=loader_fdt if loader_args else None)
-                card, packed_kernel, packed_blob, _ = pack_card(options, Path(tmp), tablet_system, modules)
+                card, packed_kernel, packed_blob, _ = pack_card(
+                    options, Path(tmp), tablet_system, modules, selector_record=selector_record)
                 if loader_args:
                     with card.open("rb") as disk:
                         disk.seek(next(iter(parameter_slots())))
                         parameter, storage = selection(loader_code, disk.read(128 * 512),
-                                                       stock=loader_args == "stock")
+                                                       stock=loader_args == "stock",
+                                                       sd_disk=disk if selector_record else None)
                         require(storage == (0x00040000, 1), "expected normal ARM SD selection")
                 table = json.loads(subprocess.check_output(["sfdisk", "--json", card]))["partitiontable"]
                 uid = str(UUID(table["partitions"][0]["uuid"]))
@@ -1080,8 +1089,10 @@ def early(build, *, memory=False, full_stock=None, irq=False, timer=False, pid1=
             if tablet:
                 virt_sched_clock(path)
                 if qemu_monitor:
-                    virt_psci_tree(path, single=not (qemu_dual or qemu_quad), secure=True, quad=qemu_quad)
-                    args = monitor_slot.prepare(path, args, radio=bool(qemu_radio), dual=qemu_dual,
+                    virt_psci_tree(path, single=not (qemu_dual or qemu_quad), secure=True, quad=qemu_quad,
+                                   isolated=selector_record)
+                    args = monitor_slot.prepare(path, args, isolated=selector_record,
+                                                radio=bool(qemu_radio), dual=qemu_dual,
                                                 quad=qemu_quad, h5=qemu_h5 is not None, vq0=qemu_vq0, rom=qemu_rom)
                 if qemu_rng is not None:
                     virt_rng_tree(path)
@@ -1134,7 +1145,8 @@ def early(build, *, memory=False, full_stock=None, irq=False, timer=False, pid1=
                                           prepare=prepare_tree, memory_mib=mib, stale=stale, parameter=parameter, storage=storage,
                                           excluded=(TRUST_BASE, TRUST_SIZE) if trust_gap else None,
                                           on_entry=jumps.append if loader_entry else None, relocated=relocated,
-                                          sd_image=card if relocated_entry else None)
+                                          sd_image=card if relocated_entry else None,
+                                          selector_record=selector_record)
                 require(len(jumps) == int(loader_entry), "missing or repeated bootrk entry")
                 if relocated_entry:
                     require(jumps[0][3] == 0x6594eb34, "expected relocated bootrk return address")
@@ -1289,6 +1301,8 @@ if __name__ == "__main__":
                         help="skip platform secondary reset preparation and check the limit before PID 1")
     parser.add_argument("--rockchip-fixups", action="store_true",
                         help="model Rockchip FDT and initrd reservations and check them before CMA")
+    parser.add_argument("--selector-record", action="store_true",
+                        help="read the SD selector from the guarded single-CPU image with --same-monitor")
     parser.add_argument("--same-monitor", action="store_true",
                         help="continue --relocated-entry in the paused reset VM via the private debugger")
     parser.add_argument("--relocated-entry", action="store_true",
@@ -1365,6 +1379,7 @@ if __name__ == "__main__":
               qemu_vkms=args.qemu_vkms, vkms_seconds=args.vkms_seconds, qemu_dual=args.qemu_dual,
               qemu_rng=args.qemu_rng, stock_slot=args.stock_slot, rockchip_fixups=args.rockchip_fixups,
               loader_entry=args.loader_entry, relocated_entry=args.relocated_entry, same_monitor=args.same_monitor,
+              selector_record=args.selector_record,
               loader_fdt=args.loader_fdt, loader_args=args.loader_args, trust_gap=args.trust_gap,
               qemu_monitor=args.qemu_monitor, qemu_radio=args.qemu_radio, qemu_h5=args.qemu_h5,
               qemu_vq0=args.qemu_vq0, qemu_rom=args.qemu_rom, qemu_h5_client=args.qemu_h5_client,

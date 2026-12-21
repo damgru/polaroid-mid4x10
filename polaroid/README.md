@@ -2073,7 +2073,7 @@ at the original linked addresses and reuses the actual global data,
 stack ceiling and two-bank descriptor. The relocated selector uses
 a synthetic SD marker at LBA 64, reads 128 sectors of PARM data from
 the private card image at LBA 8192 and checks the partition table
-against the separate linked parser. The marker exists only in RAM.
+against the separate linked parser. By default the marker exists only in RAM.
 
 The relocated bootrk code looks up `boot`, checks Android magic,
 overrides both load addresses, rounds transfer sizes to sectors and
@@ -2254,7 +2254,31 @@ wrong-uuid.log, wrong-card.log and normal.log and run
 Older logs without the live probe marker cover only the first two
 negative controls.
 
-For the relocated single-core path use all three options together
+To exercise a stored SD selector through Android init, add these flags
+to the single-core virtual OP-TEE command above. Include the RNG flag
+for a modular virtual RNG.
+
+```sh
+    --relocated-entry --same-monitor --qemu-sd-guard \
+    --boot-cpu-only --selector-record --qemu-rng "$VIRT_RNG"
+```
+
+This packs the selector into the disposable card at sector 64. Both
+the linked and relocated readers use that card. The relocated path
+also checks the simulated reboot reason, keys, blank misc command
+and default bootrk partition and memory reservations. The packed tree
+contains only CPU 0xf00. QEMU maps it to CPU 0, retains `maxcpus=0`
+and `nr_cpus=1` and adds no secondary cores or PSCI. The guest still
+uses virtual storage, a test KeyMint HAL and a simulated secure monitor.
+The four negative controls below passed. The matching image reached
+Zygote at 79 s and SurfaceFlinger at 82 s of guest uptime after one
+OP-TEE startup. UprobeStats failed to load a BPF object. Observation
+ended before boot completion.
+
+This test cannot validate the early loader or an independent recovery
+route on the tablet.
+
+For the relocated single-core path with an in-memory marker use
 `--relocated-entry --same-monitor --qemu-sd-guard`. The positive guest
 stays paused while four separate QEMU guests test rejection. These
 controls use the relocated Linux inputs, including the zImage address

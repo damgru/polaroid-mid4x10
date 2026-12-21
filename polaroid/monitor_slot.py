@@ -10,10 +10,13 @@ from ram import secure_guest, system_disk
 from tee_image import frames, framework_start, verify
 
 
-def prepare(path, args, *, radio=False, h5=False, vq0=False, rom=0, dual=False, quad=False):
+def prepare(path, args, *, radio=False, h5=False, vq0=False, rom=0, dual=False, quad=False, isolated=False):
     """Add virtual PL011 and OP-TEE before the loader's final FDT fixups."""
     require(not (dual and quad), "choose a single CPU profile")
-    require("console=ttyGS0" in args.split() and "maxcpus=4" in args.split(), "unexpected SD console or CPU limit")
+    if isolated:
+        require(not (dual or quad) and "nr_cpus=1" in args.split(), "expected boot CPU isolation")
+    limit = "maxcpus=0" if isolated else "maxcpus=4"
+    require("console=ttyGS0" in args.split() and limit in args.split(), "unexpected SD console or CPU limit")
     clock = "/qemu-clock"
     port = "/uart@9000000"
     phandle = 0x7fff

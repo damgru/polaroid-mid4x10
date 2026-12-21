@@ -396,6 +396,28 @@ class SlotTest(unittest.TestCase):
             with self.subTest(bad=bad), self.assertRaisesRegex(ValueError, "Android stock slot"):
                 early(Path("."), **(options | bad))
 
+    def test_stored_selector_needs_guard_and_shared_guest(self):
+        required = dict(same_monitor=True, qemu_sd_guard=True, boot_cpu_only=True)
+        for key in required:
+            with self.subTest(key=key), self.assertRaisesRegex(ValueError, "stored selector"):
+                early(Path("."), selector_record=True, **(required | {key: False}))
+
+    @unittest.skipUnless(os.getenv("EARLY_QEMU_BUILD"), "requires private SD kernel tree")
+    def test_isolated_monitor_cpu(self):
+        from sd_boot import isolate_boot_cpu
+        src = Path(os.environ["EARLY_QEMU_BUILD"]) / "rk3126-midb147pce51-sd.dtb"
+        with tempfile.TemporaryDirectory() as tmp:
+            tree = Path(tmp) / "sd.dtb"
+            shutil.copyfile(src, tree)
+            with self.assertRaisesRegex(ValueError, "isolated boot CPU"):
+                virt_psci_tree(tree, single=True, secure=True, isolated=True)
+            isolate_boot_cpu(tree)
+            virt_psci_tree(tree, single=True, secure=True, isolated=True)
+            self.assertEqual(subprocess.check_output(["fdtget", "-l", tree, "/cpus"]).split(), [b"cpu@0"])
+            args = prepare(tree, "console=ttyGS0 maxcpus=0 nr_cpus=1", isolated=True)
+            self.assertIn("maxcpus=0", args.split())
+            self.assertIn("nr_cpus=1", args.split())
+
     @unittest.skipUnless(os.getenv("EARLY_QEMU_BUILD"), "requires private SD kernel tree")
     def test_temporary_monitor_devices(self):
         src = Path(os.environ["EARLY_QEMU_BUILD"]) / "rk3126-midb147pce51-sd.dtb"
