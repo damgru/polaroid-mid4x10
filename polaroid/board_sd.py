@@ -184,7 +184,9 @@ def inspect_vm_data(tmp, *, samples=None, wake=False):
         print("Display 0 present failures in logcat:", log.count(b"present failed for display 0:"))
         if wake:
             from audit_image import Ext4
+            from check_launch import check_wake_transition
             from monitor_slot import check_lvds_present
+            check_wake_transition(log, *identity)
             check_lvds_present(log)
             fs = Ext4(data)
             check_vm_wake(samples, fs.contents("/local/tmp/wake.txt"),

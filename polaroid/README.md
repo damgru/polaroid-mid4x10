@@ -2833,6 +2833,29 @@ one audioserver PID across overlapping kernel samples and no recorded
 exit, even if a crash report does not reach the overlay. This checks
 service lifetime only. Playback and capture require separate tests.
 
+For the optional post-boot desktop trial, use `prepare_vm_copy.py --vm-wake`
+instead of `--vm-logcat`. Add `--dw-vm-wake` to the full user boot command
+above. Use a fresh, empty VM data overlay. The helper runs once as shell.
+It waits for user 0 broadcast completion from the observed system_server,
+requests wake and only asks to dismiss a keyguard after verifying a single
+user with no credential. The first check captures the windows after the
+focus request, and the second uses a full window dump after a 90 second
+guest sleep. Both must show the same focused Launcher3 task and drawn
+status bar. The wake profile collects 480 five-second kernel samples.
+The other profiles retain their original durations.
+
+The wake check requires an on-off-on screen sequence with broadcast
+completion during the off interval. Launcher3 must regain top-resumed
+state after wake with the same activity token and process. A prior
+resume while the screen was off cannot satisfy that condition.
+Two earlier fixed-delay runs failed with a Launcher3 finalizer timeout
+and a focused notification shade respectively. In the first trial
+waiting for broadcast completion, delivery took 475.95 guest seconds.
+The display turned back on 16.00 seconds later. The same Launcher3
+regained top state after activity recreation. Observation stopped after
+452 of 480 samples without both window dumps. The disk audit found no
+crash reports, but the desktop result remains unverified.
+
 To isolate EGL, the next control kept the old Gallium, mapper and gralloc
 libraries byte-identical and replaced only libEGL_mid4x10.so. The 105
 samples passed the bootanim replay. After journal recovery on a copy

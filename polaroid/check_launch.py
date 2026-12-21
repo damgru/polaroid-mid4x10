@@ -109,6 +109,22 @@ def check_processes(log, server):
     return system
 
 
+def check_wake_transition(log, server, owners):
+    """Distinguish a post-broadcast wake from an already awake desktop."""
+    system = check_processes(log, server)
+    _, (pid, uid), token, _ = owners
+    events = list(re.finditer(system + rb"(screen_toggled: [01]|UserController: Finished processing "
+                              rb"BOOT_COMPLETED for u0)\r?$", log, re.M))
+    require([m[1] for m in events] == [b"screen_toggled: 1", b"screen_toggled: 0",
+                                      b"UserController: Finished processing BOOT_COMPLETED for u0",
+                                      b"screen_toggled: 1"], "expected one sleep and post-broadcast wake")
+    launcher = STAMP + uid + rb" +" + pid + rb" +" + pid + rb" I "
+    transitions = re.findall(launcher + rb"wm_on_(top_resumed_gained|top_resumed_lost|paused|stop|destroy)"
+                             rb"_called: \[" + token + b"," + re.escape(CLASS) + rb",[^\n]*\]\r?$",
+                             log[events[-1].end():], re.M)
+    require(transitions[-1:] == [b"top_resumed_gained"], "Launcher3 did not regain top state after wake")
+
+
 def check_windows(raw, ui, launcher, token, task):
     windows = raw.replace(b"\r\n", b"\n")
     require(not re.search(rb"DUMP TIMEOUT|Permission Denial|Permission denied", windows),

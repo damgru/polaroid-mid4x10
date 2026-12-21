@@ -12,6 +12,7 @@
     "agent:codex"
   ],
   "notes": [
-    "Early wake on the software HAL guest failed twice. One launcher crashed while finalizing XmlBlock.Parser and a replacement got focus. Another guest retained NotificationShade focus. Replay rejects both. Wait for the user 0 broadcast before requesting wake and match two window dumps 90 guest seconds apart."
+    "Early wake on the software HAL guest failed twice. One launcher crashed while finalizing XmlBlock.Parser and a replacement got focus. Another guest retained NotificationShade focus. Replay rejects both. Wait for the user 0 broadcast before requesting wake and match two window dumps 90 guest seconds apart.",
+    "Interrupted at 452 of 480 samples. Journal replay on a private copy passed crash audit. User 0 broadcast took 475.95 guest seconds, display switched on 16.00 seconds later and the original Launcher3 process regained top state after recreation. Missing two window dumps. Added a strict screen transition and activity identity check."
   ]
 }

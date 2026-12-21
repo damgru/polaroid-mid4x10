@@ -1,6 +1,6 @@
 """Synthetic Android 17 records, not evidence that a guest booted."""
 import unittest
-from check_launch import check_launch, check_widgets, dismissal_timing, fork
+from check_launch import check_wake_transition, check_launch, check_widgets, dismissal_timing, fork
 
 CONSOLE = b"[ 1223.100000] init: processing action (sys.boot_completed=1) from (/system/etc/init/hw/init.rc:999)\r\n"
 LOG = b"""1000 680 680 D SystemServerTiming: StartAppWidgetService
@@ -47,6 +47,21 @@ WINDOW MANAGER WINDOWS (dumpsys window windows)
 
 
 class LaunchTests(unittest.TestCase):
+    def test_post_broadcast_wake(self):
+        owners = ((b"701", b"10030"), (b"703", b"10044"), b"143", b"3")
+        system = STAMP + b"1000 680 691 I "
+        on = system + b"screen_toggled: 1\n"
+        off = system + b"screen_toggled: 0\n"
+        gained = next(row for row in LOG.splitlines(True) if b"wm_on_top_resumed_gained" in row)
+        boot = on + off + LOG
+        check_wake_transition(boot + on + gained, b"680", owners)
+        for bad in (LOG + on + gained, on + off + on + LOG, boot + on,
+                    boot + on + gained.replace(b"143", b"144"),
+                    boot + on + gained.replace(b"703", b"704"), boot + on + gained + off,
+                    boot + on + gained + gained.replace(b"gained", b"lost")):
+            with self.assertRaises(ValueError):
+                check_wake_transition(bad, b"680", owners)
+
     def test_search_provider_is_bound_then_attached_by_launcher(self):
         provider = b"ComponentInfo{com.android.quicksearchbox/com.android.quicksearchbox.SearchWidgetProvider}"
         bind = (STAMP + b"1000 680 691 I AppWidgetServiceImpl: Bound widget 2 to provider "
