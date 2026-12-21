@@ -12,6 +12,7 @@
     "agent:codex"
   ],
   "notes": [
-    "Matched HAL main thread to init and Android UID. 516.07 CPU seconds in 612.62 guest seconds without a controller. Patched Android 17 service builds for Cortex-A7. Original fails quiet socket test, patched code passes delayed attach, fallback, exact match and EOF. Measuring a fresh DW guest."
+    "Matched HAL main thread to init and Android UID. 516.07 CPU seconds in 612.62 guest seconds without a controller. Patched Android 17 service builds for Cortex-A7. Original fails quiet socket test, patched code passes delayed attach, fallback, exact match and EOF. Measuring a fresh DW guest.",
+    "Delayed Linux VHCI with ARM Bionic transport: 1867/2031 ms CPU/wall unpatched vs 27/1928 ms patched. VQ0 ROM 0 and 1 passed 88 and 96 firmware fragments, reset and ACL twice. Original immediate mode still passes."
   ]
 }

@@ -70,6 +70,8 @@ def main():
     parser.add_argument("--product", type=Path, help="use PRODUCT_OUT bootstrap binaries")
     parser.add_argument("--vq0", type=Path, help="private stock firmware directory for VHCI")
     parser.add_argument("--rom", type=int, choices=(0, 1), help="simulated VQ0 ROM revision")
+    parser.add_argument("--bluetooth-delay", action="store_true",
+                        help="test patched Android management wait with late VHCI attachment")
     parser.add_argument("--bluetooth", action="store_true", help="Android H4 and Linux VHCI in QEMU")
     counters = parser.add_mutually_exclusive_group()
     counters.add_argument("--wakelock-test", type=Path, help="QEMU-only extended atomic tests with --network")
@@ -114,6 +116,8 @@ def main():
     args = parser.parse_args()
     if (args.vq0 is None) != (args.rom is None) or (args.vq0 and not args.bluetooth):
         parser.error("--vq0 and --rom must be used together with --bluetooth")
+    if args.bluetooth_delay and not args.bluetooth:
+        parser.error("--bluetooth-delay requires --bluetooth")
     if args.bluetooth and not (args.radio and args.first_stage and args.product):
         parser.error("--bluetooth requires --product, --first-stage and --radio")
     if args.wifi_hwsim and (not args.network or args.radio):
@@ -309,10 +313,20 @@ def main():
             bt = args.aosp / "hardware/interfaces/bluetooth"
             hal = bt / "aidl/default"
             sources.append("-DBLUETOOTH_TEST")
-            for src in (hal / "net_bluetooth_mgmt.cpp", bt / "hci/hci_packetizer.cc",
+            management = hal / "net_bluetooth_mgmt.cpp"
+            if args.bluetooth_delay:
+                patch = Path(__file__).resolve().parents[1] / "android/mid4x10-bluetooth-wait.patch"
+                local = tmp / management.name
+                local.write_bytes(management.read_bytes())
+                subprocess.run(["patch", "-s", "--batch", "--forward", "--fuzz=0", "-p4"],
+                               cwd=tmp, input=patch.read_bytes(), check=True)
+                management = local
+            for src in (management, bt / "hci/hci_packetizer.cc",
                         bt / "hci/h4_protocol.cc", Path(__file__).with_name("bluetooth_probe.cpp")):
                 obj = tmp / (src.stem + ".o")
                 defines = [f"-DVQ0_ROM={args.rom}"] if args.vq0 and src.name == "bluetooth_probe.cpp" else []
+                if args.bluetooth_delay and src.name == "bluetooth_probe.cpp":
+                    defines.append("-DDELAY_VHCI")
                 subprocess.run([*cxx, *defines, "-I", hal, "-I", bt / "hci", "-I", args.aosp / "system/logging/liblog/include",
                                 "-c", src, "-o", obj], check=True)
                 sources.append(obj)
@@ -442,6 +456,14 @@ def main():
         if args.vq0:
             count = len(expected_stream) // 252 + 1
             markers.append(f"VQ0 ROM {args.rom} firmware stream matched ({count} fragments)".encode())
+        if args.bluetooth_delay:
+            timing = re.findall(rb"VHCI delayed attach wall=(\d+) cpu=(\d+) ms", log)
+            if len(timing) != 1:
+                raise SystemExit(f"Missing unique Bluetooth timing: {timing}")
+            wall, cpu = map(int, timing[0])
+            print(f"VHCI delayed attach wall={wall} cpu={cpu} ms")
+            if wall < 1500 or cpu * 10 >= wall:
+                raise SystemExit("Expected delayed HCI registration using less than 10% of one CPU")
         if args.bluetooth:
             markers.append(b"Android HCI user channel H4 reset and ACL verified twice")
         if args.wakelock_test:

@@ -1837,6 +1837,25 @@ with flow control, then passed the Android HCI reset and ACL test twice.
 The synthetic peer acknowledges bytes without executing firmware. It
 does not exercise the physical H5 link, baud change or PMIC sequencing.
 
+To test a controller that registers late, use the same commands with
+`--bluetooth-delay` alongside `--bluetooth`. Start from unmodified AOSP
+sources. The script applies the management wait patch in its temporary
+directory. The Android client starts before the test opens /dev/vhci.
+The first open must take at least 1.5 guest seconds while using less than
+10% of one core. The guest checks both HCI resets, ACL echoes and rfkill
+changes as in the immediate test.
+
+| Single ARMv7 client | Wall time (ms) | Thread CPU (ms) | Result |
+| --- | ---: | ---: | --- |
+| Original management loop, delayed VHCI | 2031 | 1867 | CPU limit exceeded |
+| Patched, delayed VHCI | 1928 | 27 | Passed |
+| Patched, delayed VQ0 ROM 0 | 2023 | 27 | Passed, 88 fragments |
+| Patched, delayed VQ0 ROM 1 | 2041 | 21 | Passed, 96 fragments |
+
+The original control used the same delay with the unmodified management
+source. The counters cover the first open until the user channel binds.
+These are guest measurements, with no physical RF connection.
+
 The SD packer supplies firmware_class.path=/vendor/firmware for the
 network profile. This kernel has no firmware userspace helper. Load
 the real radio modules only after vendor is mounted. See the

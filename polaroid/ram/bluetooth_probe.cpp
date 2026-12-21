@@ -13,6 +13,7 @@
 #include <sys/sysmacros.h>
 #include <sys/wait.h>
 #include <unistd.h>
+#include <time.h>
 #include "h4_protocol.h"
 #include "net_bluetooth_mgmt.h"
 
@@ -75,9 +76,29 @@ static bool blocked(bool expected) {
     return true;
 }
 
+#ifdef DELAY_VHCI
+static int64_t millis(clockid_t id) {
+    timespec t;
+    if (clock_gettime(id, &t)) _exit(14);
+    return int64_t(t.tv_sec) * 1000 + t.tv_nsec / 1000000;
+}
+#endif
+
 static bool exchange() {
     NetBluetoothMgmt transport;
+#ifdef DELAY_VHCI
+    static bool first = true;
+    auto start = millis(CLOCK_MONOTONIC);
+    auto cpu = millis(CLOCK_THREAD_CPUTIME_ID);
+#endif
     int fd = transport.openHci();
+#ifdef DELAY_VHCI
+    if (first) {
+        dprintf(1, "VHCI delayed attach wall=%lld cpu=%lld ms\n",
+                millis(CLOCK_MONOTONIC) - start, millis(CLOCK_THREAD_CPUTIME_ID) - cpu);
+        first = false;
+    }
+#endif
     CHECK(fd >= 0 && blocked(false));
     bool received = false;
     auto unexpected = [](const auto&) { _exit(10); };
@@ -113,12 +134,27 @@ static bool client() {
     return exchange() && exchange();
 }
 
+static pid_t start_client(int fd) {
+    pid_t hal = fork();
+    if (!hal) {
+        if (fd >= 0) close(fd);
+        alarm(10);
+        _exit(client() ? 0 : 13);
+    }
+    return hal;
+}
+
 extern "C" int bluetooth_ready() {
     int module = open("/hci_vhci.ko", O_RDONLY);
     CHECK(module >= 0 && syscall(__NR_finit_module, module, "", 0) == 0);
     close(module);
     CHECK(node("vhci") && node("rfkill"));
     CHECK(chown("/dev/rfkill", 1002, 1002) == 0);
+#ifdef DELAY_VHCI
+    pid_t hal = start_client(-1);
+    CHECK(hal >= 0);
+    CHECK(sleep(2) == 0);
+#endif
     int fd = open("/dev/vhci", O_RDWR);
     const uint8_t create[] = {0xff, 0};
     uint8_t index[4];
@@ -130,13 +166,10 @@ extern "C" int bluetooth_ready() {
         while (respond(fd)) {}
         _exit(12);
     }
-    pid_t hal = fork();
+#ifndef DELAY_VHCI
+    pid_t hal = start_client(fd);
     CHECK(hal >= 0);
-    if (!hal) {
-        close(fd);
-        alarm(10);
-        _exit(client() ? 0 : 13);
-    }
+#endif
     int status;
     bool ok = waitpid(hal, &status, 0) == hal && WIFEXITED(status) && WEXITSTATUS(status) == 0;
     CHECK(kill(peer, SIGTERM) == 0 && waitpid(peer, &status, 0) == peer);
