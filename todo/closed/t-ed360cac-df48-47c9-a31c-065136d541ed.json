@@ -1,0 +1,19 @@
+{
+  "tadu": 2,
+  "id": "t-ed360cac-df48-47c9-a31c-065136d541ed",
+  "title": "Diagnose sporadic incomplete bootrk Linux path under host load",
+  "state": "done",
+  "category": "general",
+  "type": "task",
+  "priority": "high",
+  "created": "2026-12-21",
+  "started": "2026-12-21",
+  "assignees": [
+    "agent:codex"
+  ],
+  "closed": "2026-12-21",
+  "result": "Diagnose sporadic incomplete bootrk Linux path under host load",
+  "evidence": [
+    "Four isolated retries passed, one handoff consumed 1.742 s of the old 2 s budget. Original cause unconfirmed. Bound to 10 s with the same 5M guest instruction cap and strict path checks. Injected timeout is rejected before callback. Recovery frame and rootfs rerun passed under load."
+  ]
+}

@@ -58,6 +58,16 @@ class StockTest(unittest.TestCase):
         cls.code = load(Path(os.environ["SD_SELECTOR"]))
         cls.tree = Path(os.environ["STOCK_DTB"]).read_bytes()
 
+    def test_handoff_timeout_rejects_even_complete_path(self):
+        from unittest.mock import patch
+        from unicorn import Uc, UC_QUERY_TIMEOUT
+        jumps = []
+        with patch.object(Uc, "query", return_value=1) as query:
+            with self.assertRaisesRegex(ValueError, "host timeout during bootrk"):
+                relocate(self.code, self.tree, prepare=lambda _: self.tree, on_entry=jumps.append)
+        query.assert_called_once_with(UC_QUERY_TIMEOUT)
+        self.assertEqual(jumps, [])
+
     def test_nominal_and_lower_stack(self):
         self.assertEqual(len(self.tree), 79866)
         for sp, expected in ((0x65626800, 0x65600000), (0x656267f8, 0x65400000)):

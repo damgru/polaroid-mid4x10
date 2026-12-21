@@ -19,7 +19,7 @@ LEGACY = "initrd=0x62000000,0x00800000"
 def linux_entry(vm, stack, tree_size, ramdisk_size, move, address, ramdisk,
                 packed, result, stubs, initial_lmb, code=BASE, loaded_header=None):
     """Replay the stock bootrk tail in the same private Unicorn VM as the FDT fixups."""
-    from unicorn import UC_HOOK_BLOCK, UC_PROT_READ, UC_PROT_EXEC
+    from unicorn import UC_HOOK_BLOCK, UC_PROT_READ, UC_PROT_EXEC, UC_QUERY_TIMEOUT
     from unicorn.arm_const import (UC_ARM_REG_R0, UC_ARM_REG_R1, UC_ARM_REG_R2, UC_ARM_REG_R4,
                                    UC_ARM_REG_R7, UC_ARM_REG_R11, UC_ARM_REG_PC,
                                    UC_ARM_REG_LR, UC_ARM_REG_CPSR)
@@ -73,7 +73,10 @@ def linux_entry(vm, stack, tree_size, ramdisk_size, move, address, ramdisk,
         vm.mem_map(ENTRY, 4096, UC_PROT_READ | UC_PROT_EXEC)
     else:
         vm.mem_protect(ENTRY, 4096, UC_PROT_READ | UC_PROT_EXEC)
-    vm.emu_start(code + 0x18b18, ENTRY, timeout=2_000_000, count=5_000_000)
+    # The relocated recovery path runs Python block hooks under host load.
+    # Bound guest work independently of the host scheduling allowance.
+    vm.emu_start(code + 0x18b18, ENTRY, timeout=10_000_000, count=5_000_000)
+    require(not vm.query(UC_QUERY_TIMEOUT), "host timeout during bootrk Linux handoff")
     path = [0x5ce8, 0x1db18] + ([0x1d518] if move else []) + [0x1dc58, 0x1e064, 0x5a94, 0x5b28]
     require(seen == path,
             "incomplete bootrk Linux path")
