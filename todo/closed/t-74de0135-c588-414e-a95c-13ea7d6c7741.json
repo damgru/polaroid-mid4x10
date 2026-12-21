@@ -1,0 +1,19 @@
+{
+  "tadu": 2,
+  "id": "t-74de0135-c588-414e-a95c-13ea7d6c7741",
+  "title": "Verify Pine64 host reset and MiniLoader USB requests against a simulated RK3126 endpoint",
+  "state": "done",
+  "category": "general",
+  "type": "task",
+  "priority": "high",
+  "created": "2026-12-21",
+  "started": "2026-12-21",
+  "assignees": [
+    "agent:codex"
+  ],
+  "closed": "2026-12-21",
+  "result": "Verify Pine64 host reset and MiniLoader USB requests against a simulated RK3126 endpoint",
+  "evidence": [
+    "31 tests passed including sandboxed host CBW replay in factory ARM dispatcher, two USB payloads and negative transfer checks. No physical USB access."
+  ]
+}

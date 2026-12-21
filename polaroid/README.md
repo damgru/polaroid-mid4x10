@@ -1154,6 +1154,28 @@ the ROM consumes the flag, that a physical device re-enumerates, or
 that USB recovery works if the eMMC loader cannot start. No physical
 reset or flash test was performed here.
 
+### Isolated host protocol test
+
+On Debian-family x86-64 Linux, install bubblewrap, a C compiler,
+libusb development headers and Python Unicorn. Set `ROCKUSB_HOST` to
+the Debian Pine64 rkdeveloptool binary (1.32+pine64git20240226.17823e9-2),
+`MINI_LOADER` to the pinned 2.25 comparison file and `SD_SELECTOR` as
+above. Run `python3 -B -m unittest discover -v -s polaroid -p test_rockusb_host.py`.
+Missing fixtures skip the tests. Check that both cases ran.
+
+The client runs only in an isolated namespace with a synthetic /dev,
+a substitute libusb, a temporary trace file and no host USB bus.
+The mock advertises 2207:310d with synthetic bcdUSB values 0201 for
+Loader and 0200 for MaskROM. The two reset packets reproduced the ARM
+results above when injected at the command buffer. The simulated ROM
+received 4096 bytes at index 0x471 and 45056 at 0x472 in 4096-byte
+chunks, each stage followed by its own two-byte CRC. Both streams
+matched the USB entries byte for byte. The client exited with status 1
+on a failed reset response, a first-stage I/O error or a short transfer
+at the start of stage two. These are separate simulated sessions.
+They do not test physical re-enumeration, DDR initialization or execution
+of the USB plug on the board. Keep all traces private.
+
 ### Physical RockUSB recovery checks
 
 On the original Android 5.1.1 build the bootloader reboot argument

@@ -9,7 +9,7 @@ from check_sd_selector import BASE, load
 
 @unittest.skipUnless(os.getenv("SD_SELECTOR"), "requires private U-Boot and Unicorn")
 class ResetTest(unittest.TestCase):
-    def replay(self, mode):
+    def replay(self, mode, cbw=None):
         from unicorn import Uc, UC_ARCH_ARM, UC_MODE_ARM, UC_HOOK_CODE, UC_HOOK_MEM_WRITE
         from unicorn.arm_const import (UC_ARM_REG_R0 as R0, UC_ARM_REG_R4 as R4,
                                        UC_ARM_REG_R5 as R5, UC_ARM_REG_PC as PC,
@@ -35,7 +35,10 @@ class ResetTest(unittest.TestCase):
         self.assertEqual(word(driver), 0x20002)
         put(BASE + 0x83e80, driver)
         put(BASE + 0xa5764 + 248, BASE + 0xd0000)  # synthetic endpoint
-        vm.mem_write(command + 207, bytes((0xff, mode)))
+        if cbw is None:
+            vm.mem_write(command + 207, bytes((0xff, mode)))
+        else:
+            vm.mem_write(command + 192, cbw)
         vm.mem_write(command + 140, b"\xff")
         vm.reg_write(CPSR, 0x13)  # SVC with IRQ and FIQ initially enabled
         vm.reg_write(SP, stack)
