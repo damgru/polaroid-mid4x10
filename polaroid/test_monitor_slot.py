@@ -441,6 +441,26 @@ class SlotTest(unittest.TestCase):
         with self.assertRaisesRegex(ValueError, "rejected LVDS present"):
             check_lvds_present(log)
 
+    @unittest.skipUnless(os.getenv("DW_DELAYED_PWM_LOGS"), "requires dual CPU LVDS and USB consoles")
+    def test_delayed_pwm_after_focused_desktop(self):
+        from check_pwm import check_sweep
+        from monitor_slot import check_lvds_present, check_usb
+        from tee_image import verify_boot_completed, verify_desktop, verify_early_home
+
+        folder = Path(os.environ["DW_DELAYED_PWM_LOGS"])
+        log = (folder / "guest.log").read_bytes()
+        verify_boot_completed(log, (folder / "tee.log").read_bytes())
+        verify_early_home(log)
+        verify_desktop(log)
+        check_lvds_present(log)
+        check_usb(log)
+        step = log.split(b"\nMID4X10-result=0.5\r\n", 1)[1]
+        before, after = step.split(b"\nMID4X10-brightness-end\r\n", 1)
+        self.assertIn(b"  mScreenBrightness=0.7519685", before)
+        self.assertIn(b"MID4X10-PWM0 period=1856 duty=924 ctrl=11", after)
+        with self.assertRaisesRegex(ValueError, "missing PWM0 response to 0[.]5"):
+            check_sweep(log, require_boot=True)
+
     def test_dw_preload_acknowledgement(self):
         from monitor_slot import check_preload_setting
         pms = b"I/boot_progress_pms_ready(  609): 276935\r\n"
@@ -635,7 +655,7 @@ input() { [ "$*" = "keyevent WAKEUP" ]; }
 dumpsys() {
     case "$3" in
         power) if [ "$i" = 2 ]; then echo "  mBootCompleted=true"; fi ;;
-        display) echo "  mScreenState=ON" ;;
+        display) echo "  mScreenState=ON"; echo "  mScreenBrightness=$v" ;;
     esac
 }
 cmd() {
@@ -658,6 +678,18 @@ cmd() {
 
         self.assertIn(b"'*:F'", secure_guest.BRIGHTNESS)
         check_sweep(run(fixture), require_boot=True)
+        late = fixture.replace(b'echo "  mScreenBrightness=$v"',
+                               b'if [ "$wait_s" = 8 ]; then echo "  mScreenBrightness=0.1"; '
+                               b'else echo "  mScreenBrightness=$v"; fi')
+        check_sweep(run(late), require_boot=True)
+        for broken in (fixture.replace(b"mScreenBrightness=$v", b"mScreenBrightness=0.1"),
+                       fixture.replace(b'echo "  mScreenBrightness=$v"', b'echo "  mScreenBrightness=$v"; return 1'),
+                       fixture.replace(b'echo "  mScreenBrightness=$v"', b'echo "  mScreenBrightness=$v"; echo "DUMP TIMEOUT"')):
+            result = run(broken)
+            self.assertIn(b"MID4X10-brightness-timeout", result)
+            self.assertNotIn(b"MID4X10-request=0.75", result)
+            with self.assertRaises(ValueError):
+                check_sweep(result, require_boot=True)
         for early in (fixture.replace(b"echo 1;", b"echo 0;"),
                       fixture.replace(b"mBootCompleted=true", b"mBootCompleted=false")):
             result = run(early)

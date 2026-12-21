@@ -44,8 +44,18 @@ BRIGHTNESS_SWEEP = (
     b"if [ $ready = 1 ]; then echo MID4X10-power-boot-complete; "
     b"echo MID4X10-brightness-start; "
     b"for v in 0.25 0.75 0.5; do echo MID4X10-request=$v; "
-    b"cmd display set-brightness $v && sleep 8 && "
-    b"echo MID4X10-result=$(cmd display get-brightness); done; "
+    # The setting can change before DisplayPowerController applies it.
+    # Do not advance to the next level on a stale or failed display dump.
+    b'cmd display set-brightness "$v" || break; applied=0; '
+    b'for wait_s in 8 3 3 3; do sleep "$wait_s"; '
+    b'level=$(cmd display get-brightness) || continue; '
+    b'case "$v:$level" in 0.25:0.25|0.25:0.2519685|0.75:0.75|0.75:0.7519685|0.5:0.5) ;; '
+    b'*) continue;; esac; '
+    b'state=$({ dumpsys -t 20 display 2>&1 && echo ok; } | '
+    b'grep -E "^  mScreenState=|^  mScreenBrightness=|^ok$|DUMP TIMEOUT|Permission Denial|Permission denied"); '
+    b'[ "$state" = "$(printf "  mScreenState=ON\\n  mScreenBrightness=%s\\nok" "$level")" ] || continue; '
+    b'applied=1; echo MID4X10-result=$level; break; done; '
+    b'[ "$applied" = 1 ] || { echo MID4X10-brightness-timeout; break; }; done; '
     b"dumpsys -t 20 display | grep -iE 'BrightnessReason|mScreenBrightness=|mScreenState='; "
     b"else echo MID4X10-display-timeout; fi; echo MID4X10-brightness-end\n"
 )

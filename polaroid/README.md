@@ -2111,6 +2111,17 @@ actual readback. The final duties were 465, 1390 and 924. A kernel
 message interrupted one start marker. Replay handles this specific
 timestamped suffix on the start marker or a numeric result. No physical panel measurements were made.
 
+A dual CPU run with USB passed both Launcher3 focus checks, boot completion
+and the LVDS present check. Eight seconds after requesting 0.5 the setting
+was correct but the ON display still reported 0.7519685. PWM0 reached 924
+ticks after the end marker. Replay this negative control from polaroid with
+`DW_DELAYED_PWM_LOGS=/private/run python3 -B -m unittest test_monitor_slot.SlotTest.test_delayed_pwm_after_focused_desktop`
+using guest.log and tee.log. The sweep now checks the setting and the ON
+display's applied level after eight seconds and retries up to three times
+with three seconds between attempts. Dump execution adds to that time.
+A stale or failed read cannot advance to the next level. The independent
+PWM check still requires the expected duty inside each request window.
+
 To exercise the desktop in the same VM, add `--dw-desktop POWER_TEST_KO`
 to the extended brightness command. Build the fixture separately:
 
