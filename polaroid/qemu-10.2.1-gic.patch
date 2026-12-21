@@ -6,7 +6,7 @@
 +#include "qemu/timer.h"
  #include "qemu/datadir.h"
  #include "qemu/units.h"
-@@ -793,4 +794,496 @@
+@@ -793,4 +794,501 @@
  }
 
 +#include "qemu/guest-random.h"
@@ -88,7 +88,12 @@
 +    uint32_t *r = s->regs;
 +
 +    r[MID_RAW / 4] &= ~(MID_RX | MID_TX);
-+    if (s->remaining) {
++    /* Deliver an enabled command completion before raising the FIFO IRQ.
++     * Otherwise Linux drains the entire virtual FIFO in the same handler
++     * before it acknowledges CMD_DONE, racing the timer on another CPU.
++     * A masked completion must not block a polling or data-only client.
++     */
++    if (s->remaining && !(r[MID_RAW / 4] & r[MID_MASK / 4] & MID_DONE)) {
 +        r[MID_RAW / 4] |= s->writing ? MID_TX : MID_RX;
 +    }
 +    r[MID_PENDING / 4] = r[MID_RAW / 4] & r[MID_MASK / 4];
@@ -503,7 +508,7 @@
 +
  static void create_gic(VirtMachineState *vms, MemoryRegion *mem)
  {
-@@ -892,4 +1385,83 @@
+@@ -892,4 +1390,83 @@
      } else {
          sysbus_mmio_map(gicbusdev, 1, vms->memmap[VIRT_GIC_CPU].base);
 +        if (g_getenv("MID4X10_GIC_ALIAS")) {
@@ -587,7 +592,7 @@
 +        }
          if (vms->virt) {
              sysbus_mmio_map(gicbusdev, 2, vms->memmap[VIRT_GIC_HYP].base);
-@@ -2456,4 +3028,20 @@
+@@ -2456,4 +3033,20 @@
 
      create_gic(vms, sysmem);
 +    if (g_getenv("MID4X10_MINI_SRAM")) {

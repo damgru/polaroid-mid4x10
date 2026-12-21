@@ -1986,6 +1986,39 @@ Run from the repository root with `DW_DUAL_LOGS` set to that directory.
 PYTHONPATH=polaroid python3 -B -m unittest test_shared_monitor.SharedMonitorTransferTest.test_dual_dw_handoff
 ```
 
+#### DW command interrupt ordering in QEMU
+
+Rebuild the private emulator after changing `qemu-10.2.1-gic.patch`.
+The original model raised CMD_DONE and RXDR or TXDR together. Linux
+7.3.9 handles FIFO requests before CMD_DONE in `dw_mci_interrupt`.
+The simulated FIFO can stay ready for the entire transfer. Meanwhile
+another CPU can run `dw_mci_cto_timer` and observe a pending command
+interrupt. The resulting latency warning alone does not indicate
+a failed SD read.
+
+The model now delivers an enabled command completion first. Acknowledging
+it recalculates the interrupt level and exposes the pending FIFO request.
+Masking CMD_DONE leaves the data interrupt available. Linux timeout values,
+the SD guard and the physical device tree are unchanged.
+
+Use the dual DW LVDS run with the USB fixture. Save both consoles as
+above. The C test compiles the model from the patch. The replay requires
+two CPUs, the guarded Android slot and no DW latency warning through
+the first SurfaceFlinger start.
+
+```sh
+DW_IRQ_LOGS="$DW_DUAL_LOGS" PYTHONPATH=polaroid python3 -B -m unittest test_dw_irq
+```
+
+Through the first SurfaceFlinger PID announcement two controls had
+121 and 273 such warnings. Changing host affinity alone did not remove
+them. The rebuilt guest passed the same five handoffs, the SD slot
+checks and the replay with zero warnings up to that point. Zygote and
+SurfaceFlinger started at 235.5 and 244.7 guest seconds. These timings
+were slower than both controls on different host CPUs. This is an IRQ
+ordering result, not a throughput improvement. A separate single-thread
+TCG control timed out in the first negative boot and is excluded.
+
 #### Android framework brightness test on LVDS
 
 For a separate test through DisplayManager append `--dw-brightness`

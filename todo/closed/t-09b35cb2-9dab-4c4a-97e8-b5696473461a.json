@@ -1,0 +1,19 @@
+{
+  "tadu": 2,
+  "id": "t-09b35cb2-9dab-4c4a-97e8-b5696473461a",
+  "title": "Reduce DW MMC command interrupt latency on the two CPU LVDS guest",
+  "state": "done",
+  "category": "general",
+  "type": "task",
+  "priority": "high",
+  "created": "2026-12-21",
+  "started": "2026-12-21",
+  "assignees": [
+    "agent:codex"
+  ],
+  "closed": "2026-12-21",
+  "result": "Reduce DW MMC command interrupt latency on the two CPU LVDS guest",
+  "evidence": [
+    "QEMU 10.2.1 rebuilt from matched patched virt.c. C test passed for reads, writes, masks and completion. Two old dual USB LVDS captures rejected with 121 and 273 warnings through SurfaceFlinger. Rebuilt guest passed all five handoffs, verify_slot_boot and zero warnings to the same point. No speedup claimed."
+  ]
+}
