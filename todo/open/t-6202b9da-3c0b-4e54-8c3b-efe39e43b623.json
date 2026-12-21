@@ -1,0 +1,17 @@
+{
+  "tadu": 2,
+  "id": "t-6202b9da-3c0b-4e54-8c3b-efe39e43b623",
+  "title": "Reject and diagnose BAD_DISPLAY after the first DW WebView VP9 desktop run",
+  "state": "in_progress",
+  "category": "general",
+  "type": "task",
+  "priority": "high",
+  "created": "2026-12-21",
+  "started": "2026-12-21",
+  "assignees": [
+    "agent:codex"
+  ],
+  "notes": [
+    "First single-core VP9 sample passed both desktop checks. After provider startup sync_wait timed out, two commits hit EBUSY and display 0 reported BAD_DISPLAY. Replay rejects the combined run. Testing 2000 ms instead of 500 ms only in a disposable ARM composer."
+  ]
+}

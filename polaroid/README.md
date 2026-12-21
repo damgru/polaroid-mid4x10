@@ -2427,9 +2427,20 @@ VIDEO activity for user 0. The secondary logcat reader must include the
 buffered UserController callback from the same system_server, the shell
 trigger, activity creation, process start and main-thread Canvas events.
 Missing evidence fails the check. The original desktop checks remain
-mandatory. The controller passed synthetic logs. A complete run in
-this DW profile remains unverified. It cannot verify Chrome, YouTube,
-network streaming, audibility or sustained frame rate.
+mandatory. The single-core DW guest completed user 0 delivery and both
+focused desktop samples. The muted WebView video reported the first and
+last expected Canvas frames, time advancement and end of playback.
+Between provider startup and the recorded Canvas result, DRM HWC logged
+a fence timeout (errno 62), two EBUSY commits and a failed LVDS-1
+composition. SurfaceFlinger reported BAD_DISPLAY on display 0.
+The previous check only caught NOT_VALIDATED and unpresented validations.
+The corrected gate rejects any display 0 present failure. The overall
+run therefore fails even though the Canvas test passes. It cannot verify
+Chrome, YouTube, network streaming, audibility or sustained frame rate.
+
+From polaroid, replay with DW_VIDEO_BUSY_LOGS pointing to the private
+guest.log and tee.log directory and run
+`python3 -B -m unittest test_monitor_slot.SlotTest.test_video_canvas_despite_busy_display`.
 
 In the two-core USB control, Android completed the user 0 broadcast,
 but NotificationShade retained window focus in both samples despite

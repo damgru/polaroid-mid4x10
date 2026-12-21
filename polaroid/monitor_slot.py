@@ -331,7 +331,7 @@ def check_lvds_renderer(log):
 
 def check_lvds_present(log):
     """Do not certify a focused desktop with rejected display 0 presents."""
-    require(b"present failed for display 0: NOT_VALIDATED" not in log,
+    require(b"present failed for display 0:" not in log,
             "SurfaceFlinger rejected LVDS present")
     require(b"Previously validated composition was not presented" not in log,
             "unpresented validated LVDS composition")

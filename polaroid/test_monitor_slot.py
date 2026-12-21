@@ -352,6 +352,9 @@ class SlotTest(unittest.TestCase):
         check_lvds_present(b"E/SurfaceFlinger(  335): present failed for display 1: NOT_VALIDATED (7)")
         for record in (b"E/SurfaceFlinger(  335): presentAndGetReleaseFences: "
                        b"present failed for display 0: NOT_VALIDATED (7)",
+                       b"E/SurfaceFlinger(  348): presentAndGetReleaseFences: "
+                       b"present failed for display 0: BAD_DISPLAY (2)",
+                       b"present failed for display 0: UNKNOWN",
                        b"E/drmhwc  (  318): ValidateStagedComposition: "
                        b"Previously validated composition was not presented"):
             with self.subTest(record=record), self.assertRaises(ValueError):
@@ -662,6 +665,29 @@ cmd() { echo "$i $*"; }
         growing = [log.replace(b"example", b"example%d" % i) for i in range(7)]
         with self.assertRaises(TimeoutError):
             run(True, growing, [0, 2600, 3100, 3600, 4100, 4600, 5100, 5400], grace=True)
+
+    @unittest.skipUnless(os.getenv("DW_VIDEO_BUSY_LOGS"), "needs the VP9 LVDS presentation failure")
+    def test_video_canvas_despite_busy_display(self):
+        from monitor_slot import check_lvds_present
+        from tee_image import verify_boot_completed, verify_desktop, verify_early_home
+        from tee_webvideo import END, Video
+        folder = Path(os.environ["DW_VIDEO_BUSY_LOGS"])
+        log = (folder / "guest.log").read_bytes()
+        verify_boot_completed(log, (folder / "tee.log").read_bytes())
+        verify_early_home(log)
+        verify_desktop(log)
+        trace = Video()
+        trace.offset = END.search(log).end()
+        trace.verify(log)
+        check_lvds_present(log[:trace.offset])
+        pos = trace.offset
+        for event in (b"MidWebVideo: PROVIDER com.android.webview", b"sync_wait(fd=",
+                      b"returned: -1 (errno: 62)", b"Failed to commit pset ret=-16 errno=16",
+                      b"Composite failed for pipeline LVDS-1", b"present failed for display 0: BAD_DISPLAY",
+                      b"MidWebVideo: PASS VP9_WEBM_CANVAS"):
+            pos = log.index(event, pos) + len(event)
+        with self.assertRaisesRegex(ValueError, "rejected LVDS present"):
+            check_lvds_present(log)
 
     def test_dw_video_controller(self):
         from io import BytesIO
