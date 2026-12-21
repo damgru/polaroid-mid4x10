@@ -80,7 +80,35 @@ def replace_vm_egl(work, tmp, package):
             "VM EGL readback failed")
 
 
-def prepare(source, output, *, lvds_egl=None, low_rate=False):
+def add_preopt(work, tmp, out):
+    """Build against this exact image and attach the verified ARM artifacts."""
+    from android import build_apex_preopt as pre
+
+    software_guest(work)
+    dest = tmp / "preopt"
+    pre.generate(out.resolve(strict=True), work, dest)
+    files = {}
+    commands = []
+    for apk in pre.targets():
+        for suffix in (".odex", ".vdex"):
+            name = pre.stem(apk) + suffix
+            require(re.fullmatch(r"[a-zA-Z0-9_@.-]+", name), "unexpected preopt filename")
+            path = "/system/framework/oat/arm/" + name
+            files[path] = dest / "arm" / name
+            commands.extend([f"write {name} {path}", f"sif {path} mode 0100644",
+                             f'ea_set {path} security.selinux "u:object_r:system_file:s0\\000"'])
+    require(len(files) == 42, "incomplete APEX preopt files")
+    result = subprocess.run(["debugfs", "-w", "-f", "-", work.resolve()], cwd=dest / "arm",
+                            input="\n".join(commands) + "\n", capture_output=True, text=True, check=True)
+    require(not result.stderr.splitlines()[1:], "failed to install VM preopt files")
+    for path, source in files.items():
+        label = subprocess.check_output(["debugfs", "-R", f"ea_get -f /dev/stdout {path} security.selinux",
+                                         work], stderr=subprocess.PIPE)
+        require(label == b"u:object_r:system_file:s0\0" and pre.read_ext4(work, path) == source.read_bytes(),
+                "VM preopt readback failed")
+
+
+def prepare(source, output, *, lvds_egl=None, low_rate=False, preopt_out=None):
     parent = output.parent.resolve(strict=True)
     require(not parent.is_relative_to(Path(__file__).resolve().parents[1]),
             "choose a private output outside this checkout")
@@ -101,6 +129,8 @@ def prepare(source, output, *, lvds_egl=None, low_rate=False):
             replace_vm_egl(work, tmp, lvds_egl)
         if low_rate:
             add_indicator(work, tmp)
+        if preopt_out is not None:
+            add_preopt(work, tmp, preopt_out)
         subprocess.run(["e2fsck", "-fn", work], check=True, capture_output=True)
         # Same filesystem, atomic publication. Never overwrite another writer.
         os.link(work, output)
@@ -114,6 +144,8 @@ if __name__ == "__main__":
                         help="replace only VKMS EGL in a private nonsecure VM with Rockchip EGL")
     parser.add_argument("--low-rate", action="store_true",
                         help="add the silent 192x32 boot indicator to a software HAL VM without /system/media")
+    parser.add_argument("--preopt-out", type=Path, metavar="OUT",
+                        help="preverify 21 APEX apps using the matching Android build output")
     args = parser.parse_args()
-    prepare(args.source, args.output, lvds_egl=args.lvds_egl, low_rate=args.low_rate)
+    prepare(args.source, args.output, lvds_egl=args.lvds_egl, low_rate=args.low_rate, preopt_out=args.preopt_out)
     print("Private ext4 VM copy ready. Verify file contents again after edits.")

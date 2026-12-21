@@ -54,6 +54,25 @@ class PrivateCopyTest(unittest.TestCase):
             prepare(self.source, self.output, lvds_egl=self.source.parent)
         self.assertFalse(self.output.exists())
 
+    def test_preopt_needs_software_guest(self):
+        with self.assertRaisesRegex(ValueError, "gatekeeper.nonsecure"):
+            prepare(self.source, self.output, preopt_out=self.source.parent)
+        self.assertFalse(self.output.exists())
+
+    @unittest.skipUnless(os.getenv("DW_VKMS_SOURCE") and os.getenv("DW_VM_OUT"),
+                         "needs a private software VM with matching AOSP output")
+    def test_preopt_copy(self):
+        from android import build_apex_preopt as pre
+        source = Path(os.environ["DW_VKMS_SOURCE"])
+        out = Path(os.environ["DW_VM_OUT"])
+        prepare(source, self.output, preopt_out=out)
+        for apk in pre.targets():
+            path = "/system/framework/oat/arm/" + pre.stem(apk)
+            for ext in (".odex", ".vdex"):
+                self.assertTrue(pre.read_ext4(self.output, path + ext))
+                with self.assertRaisesRegex(ValueError, "cannot read"):
+                    pre.read_ext4(source, path + ext)
+
     def test_indicator_needs_software_guest(self):
         with self.assertRaisesRegex(ValueError, "gatekeeper.nonsecure"):
             prepare(self.source, self.output, low_rate=True)

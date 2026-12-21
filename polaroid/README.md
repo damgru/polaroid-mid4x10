@@ -2680,6 +2680,27 @@ This optional edit creates a silent 192×32 three-frame pulse with a
 archive contents. Existing media directories are rejected. The option
 also works alongside --lvds-egl on the VKMS input.
 
+A longer low-rate PL330 trial sampled dex2oat and the artd service
+exited successfully after 448.76 guest seconds. This is the service
+lifetime, not a measure of compiler CPU time. To prepare a comparison,
+generate the 21 APEX application pairs from the matching AOSP output.
+Use the OUT directory containing host, soong and target. Work only
+with trusted private inputs outside the checkout.
+
+```sh
+python3 -B polaroid/prepare_vm_copy.py "$lab/low.raw" "$lab/preverified.raw" \
+  --preopt-out "$OUT"
+DW_VM_OUT="$OUT" DW_VKMS_SOURCE="$VKMS_RAW" DW_LVDS_MESA="$MESA_VM_BUILD/mesa-package" \
+  python3 -B -m unittest discover -s polaroid -p test_prepare_vm_copy.py
+```
+
+The helper checks the software HAL profile and uses build_apex_preopt
+to verify image dependencies and embedded APKs. It installs 42 files
+in /system/framework/oat/arm and checks their contents and labels before
+the final e2fsck. A mismatched product failed the TelephonyProvider.odex
+comparison without publishing a copy. File presence cannot establish
+that ART reused them or that startup became faster.
+
 ```sh
 python3 -B polaroid/prepare_vm_copy.py "$VKMS_RAW" "$lab/lvds.raw" \
   --lvds-egl "$MESA_VM_BUILD/mesa-package"

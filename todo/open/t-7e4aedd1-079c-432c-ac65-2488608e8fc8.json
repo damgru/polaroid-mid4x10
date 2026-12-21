@@ -1,0 +1,17 @@
+{
+  "tadu": 2,
+  "id": "t-7e4aedd1-079c-432c-ac65-2488608e8fc8",
+  "title": "Preoptimize APEX apps on the single bank SD guest with software HALs and trace framework progress",
+  "state": "in_progress",
+  "category": "general",
+  "type": "task",
+  "priority": "high",
+  "created": "2026-12-21",
+  "started": "2026-12-21",
+  "assignees": [
+    "agent:codex"
+  ],
+  "notes": [
+    "The baseline sampled dex2oat and artd exited with status 0 after 448.76 guest seconds. Generated 21 matched APEX pairs and checked all 42 files and labels. Ten preparation tests passed. A mismatched product rejected TelephonyProvider.odex and published no file. PL330 comparison running."
+  ]
+}
