@@ -94,7 +94,10 @@ def check_sweep(log, *, require_boot=False):
         require(begin[1] == b"request=" + value and
                 end[1] in (b"result=" + value, b"result=" + synchronized),
                 "missing or incorrect Android brightness results")
-        writes = duties(log[begin.end():end.start()])
+        # Android can report the setting before the asynchronous panel
+        # update. Stop at the next request or the end of this sweep.
+        boundary = markers[3 + index * 2]
+        writes = duties(log[begin.end():boundary.start()])
         actual = float(end[1].split(b"=")[1])
         require(writes and writes[-1] == duty_ticks(actual),
                 f"missing PWM0 response to {value.decode()}")

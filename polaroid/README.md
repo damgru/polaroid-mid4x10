@@ -1942,7 +1942,12 @@ launcher requires a power readiness marker before the first request.
 The console asks Android for linear brightness 0.25, 0.75 and 0.5.
 The checker requires both
 the corresponding framework readback and a matching final PWM0 write
-for each request. QEMU stderr joins the normal console only for this
+for each request. The final write must precede the next request or
+the end of the sweep. It may follow the framework readback. In one
+LVDS boot the console reported 0.5 before PWM0 reached 924 ticks,
+then the display dump confirmed an ON screen at 0.5. A later change
+within that step to a different duty fails the check. Writes outside
+the step cannot satisfy it. QEMU stderr joins the normal console only for this
 test. Replay it with `python3 -B polaroid/check_pwm.py normal.log`.
 Standalone replay accepts old logs without the readiness marker.
 Both checks reject a boot override reported in the display dump.

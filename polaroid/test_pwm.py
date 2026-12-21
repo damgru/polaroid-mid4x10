@@ -59,6 +59,27 @@ class PwmTest(unittest.TestCase):
     def test_private_handoff(self):
         check_handoff(Path(os.environ["PWM_HANDOFF_LOG"]).read_bytes())
 
+    def test_async_pwm_response(self):
+        start = b"MID4X10-power-boot-complete\nMID4X10-brightness-start\n"
+        end = b"MID4X10-brightness-end\n"
+
+        def write(ticks):
+            return b"MID4X10-PWM0 period=1856 duty=%d ctrl=11\n" % ticks
+
+        def step(value):
+            return b"MID4X10-request=" + value + b"\nMID4X10-result=" + value + b"\n"
+
+        first = start + step(b"0.25")
+        rest = step(b"0.75") + write(1390) + step(b"0.5")
+        valid = first + write(458) + rest + write(924)
+        check_sweep(valid + end + write(87), require_boot=True)
+        for bad in (valid + write(87) + end,
+                    first + write(458) + rest + end + write(924),
+                    first + step(b"0.75") + write(458) + write(1390) +
+                    step(b"0.5") + write(924) + end):
+            with self.assertRaisesRegex(ValueError, "missing PWM0 response"):
+                check_sweep(bad, require_boot=True)
+
     def test_android_requests(self):
         log = b"MID4X10-brightness-start\n"
         for level, ticks in ((b"0.25", b"458"), (b"0.75", b"1390"), (b"0.5", b"924")):

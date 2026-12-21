@@ -1,0 +1,19 @@
+{
+  "tadu": 2,
+  "id": "t-30f6b282-43db-4ac6-9f36-e20d459f7850",
+  "title": "Validate delayed PWM0 updates after framework readback within the same brightness step",
+  "state": "done",
+  "category": "general",
+  "type": "task",
+  "priority": "high",
+  "created": "2026-12-21",
+  "started": "2026-12-21",
+  "assignees": [
+    "agent:codex"
+  ],
+  "closed": "2026-12-21",
+  "result": "Validate delayed PWM0 updates after framework readback within the same brightness step",
+  "evidence": [
+    "Three live LVDS logs replayed, including 924 ticks after framework readback. Negative controls reject a late wrong duty and crossing either step boundary. 352 tests passed."
+  ]
+}
