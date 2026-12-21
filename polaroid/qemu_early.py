@@ -72,7 +72,8 @@ TRUST_BASE = RAM + 132 * MIB
 TRUST_SIZE = 16 * MIB
 
 
-def snapshot(read, word, syms, mib, label, trust_gap=False):
+def snapshot(read, word, syms, mib, label, trust_gap=False, trust_nomap=False):
+    require(not trust_nomap or (mib == 1024 and not trust_gap), "conflicting trust memory profiles")
     end = RAM + mib * MIB
     ceiling = min(end, 0x90000000)
     memory = regions(read, syms["memblock"] + 8)
@@ -80,6 +81,9 @@ def snapshot(read, word, syms, mib, label, trust_gap=False):
         (RAM, 0x9dc00000, 0), (0x9dc00000, 0x9fc00000, 4), (0x9fc00000, end, 0)]
     if trust_gap:
         expected[:1] = [(RAM, TRUST_BASE, 0), (TRUST_BASE + TRUST_SIZE, expected[0][1], 0)]
+    if trust_nomap:
+        expected[:1] = [(RAM, TRUST_BASE, 0), (TRUST_BASE, TRUST_BASE + TRUST_SIZE, 4),
+                        (TRUST_BASE + TRUST_SIZE, expected[0][1], 0)]
     require(memory == expected, f"wrong RAM map or MEMBLOCK_NOMAP window {memory} expected {expected}")
     require(word("arm_lowmem_limit") == word("max_low_pfn") * PAGE_BYTES == ceiling
             and word("max_pfn") * PAGE_BYTES == end, "unexpected low/high memory split")
@@ -87,7 +91,7 @@ def snapshot(read, word, syms, mib, label, trust_gap=False):
     require(all(RAM <= a < b <= end for a, b, _ in reserved), "reservation outside board RAM")
     blocked = page_set(reserved)
     nomap = page_set([item for item in memory if item[2] & 4])
-    require(not blocked.intersection(nomap), "unexpected reservation inside logo window")
+    require(not blocked.intersection(nomap), "unexpected reservation inside no-map window")
     used = blocked | nomap
     if trust_gap:
         excluded = page_set([(TRUST_BASE, TRUST_BASE + TRUST_SIZE, 0)])
@@ -651,7 +655,7 @@ def android_mounts(entry, sock, syms, read, word, stop, sd_match=None, tablet=Fa
 def observe(sock, syms, base, blob, stale, mib=None, remap=None, timer=False, pid1=False, entry=None,
             uid=UID, sd_match=None, tablet=False, vkms=False, vkms_seconds=None, dual=False, rng=False,
             fdt_reservation=None, trust_gap=False, boot_cpu_only=False, guard_case=None,
-            check_seeder=False, builtin_rng=False):
+            check_seeder=False, builtin_rng=False, trust_nomap=False):
     def read(address, size):
         data = bytes.fromhex(request(sock, f"m{address:x},{size:x}").decode())
         require(len(data) == size, "short kernel memory read")
@@ -715,10 +719,10 @@ def observe(sock, syms, base, blob, stale, mib=None, remap=None, timer=False, pi
         require(b"mid4x10\0" in data and uid.encode() + b"\0" in data, "missing XBC values")
     print(f"FDT initrd={base:#x}, reserved={start:#x}+{size}, XBC nodes={nodes}, bytes={length}")
     if mib:
-        initial = snapshot(read, word, syms, mib, "post-XBC", trust_gap)
+        initial = snapshot(read, word, syms, mib, "post-XBC", trust_gap, trust_nomap)
         require(word("_totalram_pages") == 0, "unexpected early managed pages")
         stop(syms["init_IRQ"], armed=True)
-        final = snapshot(read, word, syms, mib, "pre-IRQ", trust_gap)
+        final = snapshot(read, word, syms, mib, "pre-IRQ", trust_gap, trust_nomap)
         require(final == word("_totalram_pages") <= initial, "unexpected managed page count")
         print(f"Pre-IRQ managed={final*4}KiB, additional reservation={(initial-final)*4}KiB")
 

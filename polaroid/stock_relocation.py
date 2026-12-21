@@ -30,7 +30,7 @@ def expected_image(source):
     return image + bytes(END - COPY)
 
 
-def exercise(cpu, payload, rom):
+def exercise(cpu, payload, rom, *, single_bank=False):
     from unicorn import UC_HOOK_CODE
     from unicorn.arm_const import (UC_ARM_REG_LR, UC_ARM_REG_PC, UC_ARM_REG_R0,
                                    UC_ARM_REG_R1, UC_ARM_REG_R9, UC_ARM_REG_SP)
@@ -41,6 +41,8 @@ def exercise(cpu, payload, rom):
         cpu.mem_map(page, 4096)
     cpu.mem_write(0x10103ff0, struct.pack("<I", rom))
     record = struct.pack("<II4Q", 2, 0, BASE, 0x69400000, 0x8400000, 0x36c00000)
+    if single_bank:
+        record = struct.pack("<IIQQ", 1, 0, BASE, 1 << 30)
     cpu.mem_write(PARAMS, record)
     skipped = []
 
@@ -62,8 +64,10 @@ def exercise(cpu, payload, rom):
                           (0x8c, 0xa0000000), (0xcc, INITRD), (0xd4, 0x659f0000)):
         require(struct.unpack_from("<I", gd, offset)[0] == value, f"wrong global data at {offset:#x}")
     banks = struct.pack("<II4Q", BASE, TOP - BASE, BASE, 0x8400000, 0x69400000, 0x36c00000)
+    if single_bank:
+        banks = struct.pack("<IIQQ", BASE, TOP - BASE, BASE, 1 << 30) + bytes(16)
     require(cpu.mem_read(PARAMS, len(record)) == record and cpu.mem_read(BOARD + 0x48, 40) == banks,
-            "lost OP-TEE exclusion")
+            "unexpected relocated memory banks")
     # The successful RAM size probe stores zero at the first word of RAM.
     source = cpu.mem_read(BASE, len(payload))
     require(source == bytes(4) + payload[4:], "unexpected source change after RAM probe")

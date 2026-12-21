@@ -7,6 +7,7 @@ import unittest
 from unittest.mock import patch
 
 import board_sd
+import qemu_early
 from check_sd_selector import headers
 from recover_boot_regions import SLOT, STARTS
 
@@ -24,6 +25,27 @@ TOKENS = (
 
 
 class BoardSdTest(unittest.TestCase):
+    def test_single_bank_memory_map(self):
+        ram, start = qemu_early.RAM, qemu_early.TRUST_BASE
+        end = start + qemu_early.TRUST_SIZE
+        low = 0x90000000
+        words = {"arm_lowmem_limit": low, "max_low_pfn": low >> 12, "max_pfn": 0xa0000}
+        memory = [(ram, start, 0), (start, end, 4), (end, 0x9dc00000, 0),
+                  (0x9dc00000, 0x9fc00000, 4), (0x9fc00000, 0xa0000000, 0)]
+        args = (None, words.get, {"memblock": 0}, 1024, "test")
+        with patch.object(qemu_early, "regions", side_effect=[memory, []]):
+            free = qemu_early.snapshot(*args, trust_nomap=True)
+            self.assertEqual(free, (1024 - 32 - 16) * 256)
+        with self.assertRaisesRegex(ValueError, "conflicting"):
+            qemu_early.snapshot(*args, trust_gap=True, trust_nomap=True)
+        for wrong in (memory[:1] + memory[2:], memory[:1] + [(start, end, 0)] + memory[2:]):
+            with patch.object(qemu_early, "regions", return_value=wrong), self.assertRaisesRegex(
+                    ValueError, "wrong RAM map"):
+                qemu_early.snapshot(*args, trust_nomap=True)
+        with patch.object(qemu_early, "regions", side_effect=[memory, [(start, start + 4096, 0)]]):
+            with self.assertRaisesRegex(ValueError, "inside no-map"):
+                qemu_early.snapshot(*args, trust_nomap=True)
+
     def test_stored_loader_requires_selector(self):
         with self.assertRaisesRegex(ValueError, "needs --selector-record"):
             board_sd.assemble(Namespace(store_uboot=Path("unused"), selector_record=False), None)

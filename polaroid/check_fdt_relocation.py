@@ -89,7 +89,9 @@ def linux_entry(vm, stack, tree_size, ramdisk_size, move, address, ramdisk,
 
 def relocate(payload, tree, *, stack=STACK, move=False, ramdisk_size=BOOT_RD_SIZE,
              prepare=None, memory_mib=1024, stale=False, parameter=None, excluded=None, storage=None, on_entry=None,
-             relocated=None, sd_image=None, selector_record=False, ddr_record=None):
+             relocated=None, sd_image=None, selector_record=False, ddr_record=None, single_bank=False):
+    require(not single_bank or (relocated and sd_image and memory_mib == 1024 and excluded is None),
+            "single bank requires relocated 1 GiB SD handoff without a firmware gap")
     require(ddr_record is None or (prepare is not None and relocated is None),
             "external DDR record requires linked FDT setup")
     require(not selector_record or sd_image is not None, "stored selector requires an SD image")
@@ -123,7 +125,7 @@ def relocate(payload, tree, *, stack=STACK, move=False, ramdisk_size=BOOT_RD_SIZ
     else:
         from stock_relocation import BOARD, DEST, NEW_GD
         require(on_entry and parameter and storage == (0x40000, 1) and not move and stack == STACK and
-                excluded == (0x68400000, 0x1000000), "relocated loader requires normal split SD boot")
+                (single_bank or excluded == (0x68400000, 0x1000000)), "relocated loader requires normal SD boot")
         vm, kernel, initrd = relocated
         code = DEST
         require(0 < len(kernel) <= 12 << 20 and len(initrd) == ramdisk_size and

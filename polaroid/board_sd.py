@@ -61,15 +61,20 @@ def check_args(line, uid):
                 "androidboot.storagemedia") for w in words), "unexpected boot override")
 
 
-def check_tree(path, uid):
+def check_tree(path, uid, *, single_bank=False):
     check_routing(path, require_cd_gpio=True)
     check_console(path)
     require(subprocess.check_output(["fdtget", "-l", path, "/cpus"]).split() == [b"cpu@f00"] and
             cells(path, "/cpus/cpu@f00", "reg") == (0xf00,), "expected isolated board CPU0")
     line = subprocess.check_output(["fdtget", "-ts", path, "/chosen", "bootargs"], text=True)
     check_args(line, uid)
-    require(cells(path, "/memory@60000000", "reg") ==
-            (0x60000000, 0x08400000, 0x69400000, 0x36c00000), "unexpected DRAM banks")
+    banks = (0x60000000, 0x08400000, 0x69400000, 0x36c00000)
+    if single_bank:
+        banks = (0x60000000, 1 << 30)
+        node = "/reserved-memory/optee@68400000"
+        require(cells(path, node, "reg") == (TRUST_BASE, TRUST_SIZE)
+                and cells(path, node, "no-map") == (), "missing trust no-map")
+    require(cells(path, "/memory@60000000", "reg") == banks, "unexpected DRAM banks")
     return line.rstrip("\n")
 
 
@@ -90,7 +95,7 @@ def assemble(args, tmp):
                                  recovery=args.recovery, stock_dtb=args.stock_dtb, stock_layout=record,
                                  selector=args.selector, full_ram=True, firmware_banks=True,
                                  boot_cpu_only=True, bootconfig=True, metadata=True, data_mib=1536,
-                                 sd_guard=True)
+                                 sd_guard=True, single_bank=args.single_bank)
     card, zimage, blob, _ = pack_card(options, tmp, args.system, [],
                                         selector_record=args.selector_record)
     uid = str(UUID(partition_table(card)[0]["uuid"]))
@@ -109,19 +114,20 @@ def assemble(args, tmp):
         for _ in range(2048):
             block = raw.read(MIB)
             require(len(block) == MIB and block == disk.read(MIB), "system partition readback failed")
-    cpu = run(args.monitor, args.selector, relocate=True, sd_payload=loader)
+    cpu = run(args.monitor, args.selector, relocate=True, sd_payload=loader, single_bank=args.single_bank)
     jumps = []
     # Keep the packed board tree unchanged before the firmware fixups.
     tree = (tmp / "sd.dtb").read_bytes()
     r2, base, result = relocate(loader, tree, move=False, ramdisk_size=len(blob),
                                 prepare=lambda fdt: fdt, parameter=parameter, storage=storage,
-                                excluded=(TRUST_BASE, TRUST_SIZE), on_entry=jumps.append,
+                                excluded=None if args.single_bank else (TRUST_BASE, TRUST_SIZE),
+                                single_bank=args.single_bank, on_entry=jumps.append,
                                 relocated=(cpu, kernel, blob), sd_image=card, selector_record=args.selector_record)
     require(jumps == [(0, 3066, 0x65600000, 0x6594eb34, 0x62000000)] and
             (r2, base) == (0x65600000, 0x65bf0000), "unexpected board Linux entry")
     handoff = tmp / "handoff.dtb"
     handoff.write_bytes(result)
-    line = check_tree(handoff, uid)
+    line = check_tree(handoff, uid, single_bank=args.single_bank)
     for field, value in (("start", base), ("end", base + len(blob))):
         require(cells(handoff, "/chosen", "linux,initrd-" + field) == (value,), "wrong initrd extent")
 
@@ -130,7 +136,8 @@ def assemble(args, tmp):
     syms = symbols(args.build / "vmlinux")
 
     def before_irq(sock):
-        observe(sock, syms, base, blob, False, mib=1024, uid=uid, trust_gap=True,
+        observe(sock, syms, base, blob, False, mib=1024, uid=uid, trust_gap=not args.single_bank,
+                trust_nomap=args.single_bank,
                 fdt_reservation=(r2, len(result) - 128))
         compare(sock, syms["boot_command_line"], line.encode("ascii") + b"\0")
 
@@ -157,6 +164,8 @@ if __name__ == "__main__":
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--selector-record", action="store_true",
                         help="include the SD selector record required by the optional boot stages")
+    parser.add_argument("--single-bank", action="store_true",
+                        help="reserve the test OP-TEE range in DT with a single 1 GiB firmware bank")
     parser.add_argument("--sd-idblock", type=Path, nargs=2, metavar=("RKDEV_SRC", "MINI_LOADER"),
                         help="include the pinned normal SD boot block in a private diagnostic only")
     parser.add_argument("--store-uboot", type=Path, metavar="RKBIN_INPUTS",

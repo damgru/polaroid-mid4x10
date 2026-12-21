@@ -1613,6 +1613,24 @@ ramdisk sectors and a 29681-byte board DTB from this same file. The
 kernel reached the pre-IRQ checkpoint with the board tree. This run
 stopped before Android init. Do not write the file to physical media.
 
+#### One firmware bank and a DT no-map region
+
+Add `--single-bank` to the private board command to use one contiguous
+1 GiB DDR record instead of the default two-bank handoff. This matches
+the layout produced by the DDR 2.03 model. The builder stores a
+`/reserved-memory/optee@68400000` node with a 16 MiB `no-map` range
+in the boot resource before packing. It checks the original RAM bank
+and reservation after the relocated factory ARM code updates the FDT.
+
+With the normal SD ID block and four stored U-Boot copies, bootrk
+loaded a 29737-byte board tree. Linux marked both the 16 MiB test
+region and the separate 32 MiB logo range MEMBLOCK_NOMAP after XBC
+processing and before IRQ initialization. The final managed count was
+940052 KiB. The checker rejects a missing region, an ordinary mapped
+range or overlapping Linux reservations. This keeps those pages out
+of normal Linux mapping. It does not configure the memory controller,
+prevent DMA access, install OP-TEE or prove hardware isolation.
+
 #### Private normal-mode SD boot block
 
 Add `--sd-idblock "$RKDEV_SRC" "$MINI_LOADER"` alongside

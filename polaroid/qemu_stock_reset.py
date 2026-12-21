@@ -53,7 +53,7 @@ def reset_snapshot(sock):
     return snapshot, stack
 
 
-def run(work, selector, *, clocks=False, relocate=False, sd_payload=None):
+def run(work, selector, *, clocks=False, relocate=False, sd_payload=None, single_bank=False):
     expected = load(selector)
     payload = expected if sd_payload is None else sd_payload
     require(payload == expected, "MiniLoader payload differs from verified U-Boot")
@@ -97,9 +97,11 @@ def run(work, selector, *, clocks=False, relocate=False, sd_payload=None):
         print("PASS simulated APLL/CPLL/GPLL lock waits, 300/400/594 MHz settings and initial global data")
         if relocate:
             from stock_relocation import exercise, linux_jump
-            exercise(cpu, payload, 0x33313043)
-            linux_jump(exercise(replay(payload, snapshot, stack), payload, 0x33313044))
-            print("PASS two synthetic ROM IDs, split DRAM and 2987 ARM relocations at 0x65949000")
+            options = {"single_bank": True} if single_bank else {}
+            exercise(cpu, payload, 0x33313043, **options)
+            linux_jump(exercise(replay(payload, snapshot, stack), payload, 0x33313044, **options))
+            layout_name = "one DRAM bank" if single_bank else "split DRAM"
+            print(f"PASS two synthetic ROM IDs, {layout_name} and 2987 ARM relocations at 0x65949000")
             print("PASS isolated relocated Linux call, LR=0x6594eb34. Hardware callbacks stubbed, kernel not run.")
             return cpu
         else:
