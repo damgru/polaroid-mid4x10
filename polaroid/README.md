@@ -2679,6 +2679,24 @@ Do not assume that this stock layout protects an OP-TEE payload there.
 The test does not determine hardware access protection or validate a
 monitor load on the physical board.
 
+With the same private inputs and the board QEMU binary, compare the
+interrupt controller mappings from polaroid:
+
+```sh
+RECOVERY_IRQ_QEMU="$IRQ_QEMU" python3 -B -m unittest test_stock_slot_reads.SlotReadTest.test_recovery_irq_mapping
+```
+
+Both diagnostic runs use two Cortex-A7 CPUs, no attached drive and
+the same unmodified guest kernel. They reach unflatten_device_tree,
+init_IRQ and gic_init_bases. Without the board aliases, the first data
+abort reports 0xfff00000. With the aliases, the GIC distributor and CPU
+interface initialization routines run and handle_arch_irq points to
+gic_handle_irq at time_init. This does not verify interrupt delivery.
+The guest warns about the missing boot CPU MPIDR in the DT and uses its
+fallback map. Continuing separately into clock registration exposed a
+NULL pointer during __clk_init. The diagnostic has not reached PID 1
+with this stock kernel.
+
 The test stubs fastboot setup, delays, logging and display/power checks.
 After preboot returns, the stored-record test calls the relocated
 `bootrk` handler with the compiled default command as its only argument.

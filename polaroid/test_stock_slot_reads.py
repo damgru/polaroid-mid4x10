@@ -220,7 +220,16 @@ class SlotReadTest(unittest.TestCase):
         from ram.build import build
         self.decompress_recovery(scan_tree=True, diagnostic=build(recovery_diagnostic=True))
 
-    def decompress_recovery(self, *, enter_linux=False, scan_tree=False, diagnostic=None):
+    @unittest.skipUnless(os.getenv("STOCK_RECOVERY") and os.getenv("STOCK_DTB") and
+                         os.getenv("RECOVERY_IRQ_QEMU"), "requires private inputs and GIC alias QEMU")
+    def test_recovery_irq_mapping(self):
+        from ram.build import build
+        diagnostic = build(recovery_diagnostic=True)
+        for enabled in (False, True):
+            with self.subTest(gic_alias=enabled):
+                self.decompress_recovery(scan_tree=True, diagnostic=diagnostic, irq_alias=enabled)
+
+    def decompress_recovery(self, *, enter_linux=False, scan_tree=False, diagnostic=None, irq_alias=None):
         import hashlib
         from qemu_handoff import run as decompress_arm
         from stock_kernel import decompress
@@ -236,11 +245,14 @@ class SlotReadTest(unittest.TestCase):
             from stock_kernel import kernel_symbols
             layout = (tree, base, len(initrd), args) if scan_tree else None
             observe = partial(self.observe_recovery_entry, symbols=dict(kernel_symbols(raw)), regs=regs,
-                              layout=layout)
+                              layout=layout, irq_alias=irq_alias)
+        irq = {}
+        if irq_alias is not None:
+            irq = dict(alias_qemu=Path(os.environ["RECOVERY_IRQ_QEMU"]), gic_alias=irq_alias, cpus=2)
         decompress_arm(regs[4], kernel, regs[2], raw, tree, after_image=observe,
-                       loader_regs=regs, external_ramdisk=(base, initrd))
+                       loader_regs=regs, external_ramdisk=(base, initrd), **irq)
 
-    def observe_recovery_entry(self, sock, *, symbols, regs, layout):
+    def observe_recovery_entry(self, sock, *, symbols, regs, layout, irq_alias):
         from qemu_handoff import IMAGE, compare, request
 
         # The first stop is physical. The next two require working page tables.
@@ -286,6 +298,24 @@ class SlotReadTest(unittest.TestCase):
 
         self.assertEqual(stop(symbols[b"paging_init"]), symbols[b"__mach_desc_RK3126_DT"])
         self.check_memblock(sock, symbols, phys_offset, regs[2], len(tree), base, size)
+
+        if irq_alias is None:
+            return
+
+        stop(symbols[b"unflatten_device_tree"])
+        stop(symbols[b"init_IRQ"])
+        stop(symbols[b"irqchip_init"])
+        self.assertEqual(stop(symbols[b"of_irq_init"]), symbols[b"__irqchip_begin"])
+        stop(symbols[b"gic_of_init"])
+        self.assertEqual(stop(symbols[b"gic_init_bases"]), 0)
+        if not irq_alias:
+            # Stop on the first unmapped distributor access, before the fault handler.
+            self.assertEqual(stop(symbols[b"do_DataAbort"]), 0xfff00000)
+            return
+        self.assertEqual(stop(symbols[b"gic_dist_init"]), symbols[b"gic_data"])
+        self.assertEqual(stop(symbols[b"gic_cpu_init"]), symbols[b"gic_data"])
+        stop(symbols[b"time_init"])
+        compare(sock, symbols[b"handle_arch_irq"], struct.pack("<I", symbols[b"gic_handle_irq"]))
 
     def check_memblock(self, sock, symbols, phys_offset, dtb, tree_size, base, size):
         from qemu_handoff import compare
