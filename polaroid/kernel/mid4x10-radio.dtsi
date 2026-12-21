@@ -46,7 +46,8 @@
 	no-mmc;
 	no-sd;
 	pinctrl-names = "default";
-	pinctrl-0 = <&sdio_pwren &sdio_cmd &sdio_clk &sdio_bus4>;
+	/* GPIO0_D6 is spk_ctl on this board. WLAN enable is AXP192 GPIO3. */
+	pinctrl-0 = <&sdio_cmd &sdio_clk &sdio_bus4>;
 	status = "disabled";
 };
 

@@ -595,6 +595,23 @@ The pin check compares bank, line, mux, group references and SDIO limits.
 It cannot verify electrical pulls. Do not boot this as a storage kernel.
 The RAM probe and Denver build do not include this configuration.
 
+The factory pinmux lists GPIO0_D6 (GPIO 30) under the SDIO PWREN
+group, while debugfs GPIO reports the same line as spk_ctl, low
+at idle. The vendor codec requests it as an active-high output and
+the matched mute callbacks toggle it. The stock SDIO function was
+enumerated at the time of the idle reading. This does not establish
+the electrical state of the mux or prove which rail powers the radio.
+
+Keep GPIO0_D6 out of SDIO. Both new radio and network DTBs select
+only CMD, CLK and DAT0–3. The AXP192 GPIO3 reset path stays disabled.
+The checker can still read older disabled four-group profiles after
+checking the vendor conflict. The SD packer removes the leading
+PWREN reference only in its working copy. It checks all six bus
+pins and rejects unexpected mappings. Rebuild both DTBs before
+testing the new source profiles with WLAN_TIMING=1. Older packers
+lack the migration, so rebuild the DTBs or update the packer before
+reusing legacy inputs. Neither version enables the disabled host.
+
 On Linux 7.3.9, the module aliases matched the SDIO ID and the Realtek
 H5 DT binding. In QEMU, the product Bionic child loaded libarc4, crc-ccitt,
 btrtl, hci_uart and r8723bs into the guest kernel. It resolved nl80211

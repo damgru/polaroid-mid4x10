@@ -35,6 +35,41 @@ def cells(tree, node, key):
     return tuple(map(int, raw.split()))
 
 
+def sdio_bus_pins(tree, *, migrate=False):
+    """Keep GPIO0_D6 out of the SDIO mux, even with a renamed pin group."""
+    node = "/mmc@10218000"
+    group = "/pinctrl/sdio/sdio-"
+    refs = cells(tree, node, "pinctrl-0")
+    require(subprocess.check_output(["fdtget", tree, node, "pinctrl-names"]).strip() == b"default",
+            "unexpected SDIO pin states")
+    expected = []
+    for name, pins in (("cmd", (0, 3, 2)), ("clk", (1, 0, 2)),
+                       ("bus4", (1, 1, 2, 1, 2, 2, 1, 4, 2, 1, 5, 2))):
+        values = cells(tree, group + name, "rockchip,pins")
+        require(len(values) % 4 == 0 and
+                tuple(v for i, v in enumerate(values) if i % 4 != 3) == pins,
+                "unexpected SDIO bus pins")
+        handle, = cells(tree, group + name, "phandle")
+        expected.append(handle)
+    require(len(expected) == len(set(expected)) == 3 and all(expected), "invalid SDIO phandles")
+    if len(refs) == 4:
+        # Legacy disabled profiles copied the vendor PWREN group. Only the
+        # disposable SD tree may be rewritten, never the source DTB.
+        power = group + "pwren"
+        pins = cells(tree, power, "rockchip,pins")
+        handle = subprocess.check_output(["fdtget", "-t", "u", "-d", "0", tree, power, "phandle"])
+        require(subprocess.check_output(["fdtget", tree, node, "status"]).strip() == b"disabled"
+                and int(handle) == refs[0] != 0 and refs[0] not in expected
+                and len(pins) == 4 and pins[:3] == (0, 30, 1), "unexpected legacy SDIO power pin")
+        refs = refs[1:]
+        require(refs == tuple(expected), "unexpected legacy SDIO bus")
+        if migrate:
+            subprocess.run(["fdtput", "-t", "u", tree, node, "pinctrl-0", *map(str, refs)], check=True)
+            refs = cells(tree, node, "pinctrl-0")
+    require(refs == tuple(expected), "unexpected SDIO pin groups")
+    return refs
+
+
 def check_pins(stock, radio):
     check_board(read_local(stock, 1024 * 1024))
     old = "/pinctrl@20008000/"
@@ -51,7 +86,7 @@ def check_pins(stock, radio):
     require(cells(radio, uart + "/bluetooth", "max-speed") == (1500000,), "BT speed mismatch")
     for source, target, groups in (
         (sdio, "/mmc@10218000", [("gpio0_sdio0/sdio0_" + x, "sdio/sdio-" + x)
-                                 for x in ("pwren", "cmd", "clk")] +
+                                 for x in ("cmd", "clk")] +
          [("gpio0_sdio0/sdio0-bus-width4", "sdio/sdio-bus4")]),
         (uart, uart, [("gpio1_uart1/uart1-" + x, "uart1/uart1-" + x)
                       for x in ("xfer", "cts", "rts")]),
@@ -59,7 +94,16 @@ def check_pins(stock, radio):
         old_refs = cells(stock, source, "pinctrl-0")
         if source == uart:
             old_refs += cells(stock, bt, "pinctrl-0")
-        new_refs = cells(radio, target, "pinctrl-0")
+            new_refs = cells(radio, target, "pinctrl-0")
+        else:
+            pwren = old + "gpio0_sdio0/sdio0_pwren"
+            gpio0 = cells(stock, old + "gpio0@2007c000", "phandle")
+            require(old_refs[:1] == cells(stock, pwren, "phandle") and
+                    cells(stock, pwren, "rockchip,pins") == (0xd61,) and
+                    cells(stock, "/codec@20030000", "spk_ctl_io") == (*gpio0, 30, 0),
+                    "unexpected stock SDIO and speaker routing")
+            old_refs = old_refs[1:]
+            new_refs = sdio_bus_pins(radio)
         require(len(old_refs) == len(new_refs) == len(groups), "unexpected pin group count")
         for (vendor, mainline), before, after in zip(groups, old_refs, new_refs):
             vendor, mainline = old + vendor, "/pinctrl/" + mainline

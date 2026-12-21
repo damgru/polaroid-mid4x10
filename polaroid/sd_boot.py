@@ -8,7 +8,7 @@ import subprocess
 import tempfile
 from uuid import UUID
 
-from check_radio import cells, check_sdio_voltage
+from check_radio import cells, check_sdio_voltage, sdio_bus_pins
 from check_sd_routing import check_console, check_routing
 from check_stock import BOOT, PAGE, RECOVERY, align, check_board, read_local, require
 from pack_probe import RESOURCE, pack, reproduce
@@ -115,6 +115,7 @@ def board_tree(source, path, boot_uuid, *, full_stock=None, firmware_banks=False
     check_sdio_voltage(path)
     check_console(path)
     if "radio-gpio" in children or "wlan-pwrseq" in children:
+        sdio_bus_pins(path, migrate=True)
         for node in ("/radio-gpio", "/wlan-pwrseq", "/i2c@20072000", "/i2c@20072000/pmic@34",
                      "/serial@20064000/bluetooth"):
             require(prop(node, "status") == "disabled", "unverified radio path enabled")

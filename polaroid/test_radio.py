@@ -30,6 +30,49 @@ class RadioTest(unittest.TestCase):
                 self.assertEqual(subprocess.check_output(["fdtget", tree, node, "compatible"]).strip(),
                                  b"mmc-pwrseq-simple")
 
+    @unittest.skipUnless(os.getenv("WLAN_TIMING"), "requires newly built radio and SD DTBs")
+    def test_speaker_pin_isolation(self):
+        from sd_boot import board_tree
+        from uuid import uuid4
+
+        node = "/mmc@10218000"
+        group = "/pinctrl/sdio/sdio-"
+        for key in ("RADIO_DTB", "NETWORK_DTB"):
+            tree = Path(os.environ[key])
+            refs = cells(tree, node, "pinctrl-0")
+            self.assertEqual(len(refs), 3)
+            for name in ("cmd", "clk", "bus4"):
+                values = cells(tree, group + name, "rockchip,pins")
+                self.assertNotIn((0, 30), zip(values[::4], values[1::4]))
+
+        tree = Path(os.environ["NETWORK_DTB"])
+        refs = cells(tree, node, "pinctrl-0")
+        with tempfile.TemporaryDirectory() as tmp:
+            src = Path(tmp) / "legacy.dtb"
+            out = Path(tmp) / "packed.dtb"
+            src.write_bytes(tree.read_bytes())
+
+            def put(path, key, *data):
+                subprocess.run(["fdtput", "-t", "u", src, path, key, *map(str, data)], check=True)
+
+            put(group + "pwren", "phandle", 65535)
+            put(node, "pinctrl-0", 65535, *refs)
+            before = src.read_bytes()
+            board_tree(src, out, str(uuid4()))
+            self.assertEqual(src.read_bytes(), before)
+            self.assertEqual(cells(out, node, "pinctrl-0"), refs)
+            self.assertEqual(subprocess.check_output(["fdtget", out, node, "status"]).strip(), b"disabled")
+            put(node, "pinctrl-0", refs[0], *refs)
+            with self.assertRaisesRegex(ValueError, "legacy SDIO power pin"):
+                board_tree(src, out, str(uuid4()))
+            put(node, "pinctrl-0", *refs)
+            for name in ("cmd", "clk", "bus4"):
+                values = cells(tree, group + name, "rockchip,pins")
+                put(group + name, "rockchip,pins", 0, 30, 1, *values[3:])
+                with self.subTest(name=name), self.assertRaisesRegex(ValueError, "SDIO bus pins"):
+                    board_tree(src, out, str(uuid4()))
+                put(group + name, "rockchip,pins", *values)
+
     def test_both_1500000_encodings(self):
         for speed in (0x04928002, 0x01128002):
             check_uart(config(b"\x20\0\x01\xff" + uart(speed)))
