@@ -61,6 +61,13 @@ class BoardSdTest(unittest.TestCase):
                 assemble.return_value.chmod.assert_not_called()
             self.assertFalse(output.exists())
 
+    def test_panel_requires_complete_sd_path(self):
+        full = dict(lvds=True, single_bank=True, dw_card=True, alias_qemu=True,
+                    store_uboot=True, sd_idblock=True, selector_record=True)
+        for option in ("single_bank", "dw_card", "store_uboot", "sd_idblock"):
+            with self.subTest(missing=option), self.assertRaisesRegex(ValueError, "LVDS requires"):
+                board_sd.assemble(Namespace(**{**full, option: False}), None)
+
     def test_dw_modes_are_exclusive(self):
         for card, empty, emulator in ((False, False, None), (True, True, "qemu"), (True, False, None)):
             args = Namespace(store_uboot=None, dw_services=True, dw_card=card,

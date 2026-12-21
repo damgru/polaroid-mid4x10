@@ -88,6 +88,9 @@ def assemble(args, tmp):
     require(not services or dw_card, "DW services require --dw-card")
     require(not dw_card or (not empty_slot and args.alias_qemu), "DW card requires --alias-qemu and a free slot")
     require(not empty_slot or args.alias_qemu, "empty slot requires --alias-qemu")
+    lvds = getattr(args, "lvds", False)
+    require(not lvds or (args.single_bank and dw_card and args.store_uboot and args.sd_idblock),
+            "LVDS requires single bank, DW card, stored U-Boot and SD ID block")
     block = None
     if args.sd_idblock:
         from sd_idblock import build as build_idblock
@@ -103,7 +106,7 @@ def assemble(args, tmp):
                                  recovery=args.recovery, stock_dtb=args.stock_dtb, stock_layout=record,
                                  selector=args.selector, full_ram=True, firmware_banks=True,
                                  boot_cpu_only=True, bootconfig=True, metadata=True, data_mib=1536,
-                                 sd_guard=True, single_bank=args.single_bank)
+                                 sd_guard=True, single_bank=args.single_bank, lvds=lvds)
     card, zimage, blob, _ = pack_card(options, tmp, args.system, [],
                                         selector_record=args.selector_record)
     uid = str(UUID(partition_table(card)[0]["uuid"]))
@@ -154,6 +157,10 @@ def assemble(args, tmp):
     handoff = tmp / "handoff.dtb"
     handoff.write_bytes(result)
     line = check_tree(handoff, uid, single_bank=args.single_bank)
+    if lvds:
+        from sd_panel import check_panel
+        check_panel(handoff)
+        print("PASS LVDS graph, VOP IOMMU and logo reservation at Linux entry")
     for field, value in (("start", base), ("end", base + len(blob))):
         require(cells(handoff, "/chosen", "linux,initrd-" + field) == (value,), "wrong initrd extent")
 
@@ -176,12 +183,12 @@ def assemble(args, tmp):
                     trust_nomap=args.single_bank, remap=mode, timer=mode is True,
                     pid1=mode is True, boot_cpu_only=True, guard_case=case, entry=entry if active else None,
                     fdt_reservation=(r2, len(result) - 128), board_cmdline=line,
-                    empty_slot=bool(mode and empty_slot), dw_mode=dw_mode if active else None)
+                    empty_slot=bool(mode and empty_slot), dw_mode=dw_mode if active else None, lvds=active and lvds)
 
         decompress(jumps[0][4], kernel, r2, image, result, external_ramdisk=(base, blob),
                    memory_mib=1536, loader_regs=jumps[0], after_image=observe_board,
                    alias_qemu=args.alias_qemu, gic_alias=mode is True,
-                   empty_slot=bool(mode and empty_slot), dw_card=card if active else None,
+                   empty_slot=bool(mode and empty_slot), dw_card=card if active else None, lvds=active and lvds,
                    cpus=2 if args.alias_qemu else 1, cntfrq=RATE if args.alias_qemu else None)
 
     def image_digest():
@@ -235,6 +242,8 @@ if __name__ == "__main__":
                         help="test an in-process jitter source in DW services, never export the image")
     parser.add_argument("--dw-services", action="store_true",
                         help="continue DW card boot beyond second-stage exec and fail on service crashes")
+    parser.add_argument("--lvds", action="store_true",
+                        help="enable the experimental Polaroid VOP, IOMMU, LVDS and backlight")
     parser.add_argument("--dw-card", action="store_true",
                         help="read the temporary board image via the emulated DesignWare SD host")
     parser.add_argument("--empty-slot", action="store_true",

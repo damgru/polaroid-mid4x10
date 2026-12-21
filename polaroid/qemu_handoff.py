@@ -102,7 +102,7 @@ def set_entry(regs, entry, expected_r2, loader_regs):
 
 def run(entry, payload, expected_r2, image, tree, *, external_ramdisk=None, after_image=None,
         loader_regs=None, alias_qemu=None, gic_alias=False, empty_slot=False, dw_card=None,
-        memory_mib=1024, cpus=1, cntfrq=None, synthetic_sd=None, virtio_rng=False):
+        memory_mib=1024, cpus=1, cntfrq=None, synthetic_sd=None, virtio_rng=False, lvds=False):
     require(loader_regs is None or external_ramdisk is not None, "loader handoff needs external DTB")
     require(cntfrq in (None, 24000000), "unsupported ARM counter rate")
     cpu = "cortex-a7" if cntfrq is None else f"cortex-a7,cntfrq={cntfrq}"
@@ -141,6 +141,10 @@ def run(entry, payload, expected_r2, image, tree, *, external_ramdisk=None, afte
         env.pop("MID4X10_GIC_ALIAS", None)
         env.pop("MID4X10_EMPTY_SLOT", None)
         env.pop("MID4X10_CARD", None)
+        env.pop("MID4X10_LVDS", None)
+        if lvds:
+            require(dw_card is not None, "LVDS requires the DW card guest")
+            env["MID4X10_LVDS"] = "1"
         if dw_card is not None:
             require(gic_alias and synthetic_sd is None and not empty_slot,
                     "DW card requires board IRQ aliases and a free slot")

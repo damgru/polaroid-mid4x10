@@ -19,13 +19,14 @@ class DebuggerTest(unittest.TestCase):
 
         qemu = Path(__file__).resolve()
         jump = (0, 3066, 0x65600000, 0x6594eb34, 0x62000000)
-        with patch.dict(os.environ, MID4X10_GIC_ALIAS="inherited", MID4X10_EMPTY_SLOT="1"), \
+        with patch.dict(os.environ, MID4X10_GIC_ALIAS="inherited", MID4X10_EMPTY_SLOT="1", MID4X10_LVDS="1"), \
                 patch("qemu_handoff.subprocess.Popen", side_effect=Probe) as start:
             for binary, enabled, slot in ((None, False, False), (qemu, False, False),
                                           (qemu, True, False), (qemu, True, True)):
                 with self.assertRaises(Probe):
                     run(jump[-1], b"probe", jump[2], b"", b"", external_ramdisk=(0x65bf0000, b""),
                         loader_regs=jump, alias_qemu=binary, gic_alias=enabled, empty_slot=slot)
+                self.assertNotIn("MID4X10_LVDS", start.call_args.kwargs["env"])
                 self.assertEqual(start.call_args.args[0][0], str(binary) if binary else "qemu-system-arm")
                 self.assertEqual(start.call_args.kwargs["env"].get("MID4X10_GIC_ALIAS"),
                                  "1" if enabled else None)
@@ -58,6 +59,11 @@ class DebuggerTest(unittest.TestCase):
             self.assertIn("sd-card,bus=mid-sd,drive=sys", args)
             self.assertNotIn("sdhci-pci,addr=01", args)
             self.assertEqual(start.call_args.kwargs["env"]["MID4X10_CARD"], "1")
+            with self.assertRaises(InterruptedError):
+                run(jump[-1], b"", jump[2], b"", b"", lvds=True, **opts)
+            self.assertEqual(start.call_args.kwargs["env"]["MID4X10_LVDS"], "1")
+            with self.assertRaisesRegex(ValueError, "LVDS requires"):
+                run(0, b"", 0, b"", b"", lvds=True)
 
     def test_relocated_entry_requires_the_checked_addresses(self):
         packet = bytearray(68)

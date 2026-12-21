@@ -1836,6 +1836,49 @@ and servicemanager. The conditioner timed out after prng_seeder opened
 while the system waited for android.security.maintenance. This path
 does not inject the virtual KeyMint used by the separate PCI SD guest.
 
+#### Rockchip DRM on the private SD image
+
+Rebuild the alias emulator from clean QEMU 10.2.1 with the current
+qemu-10.2.1-gic.patch. Use the Android SD kernel with the Polaroid
+[display patches](kernel/README.md#isolated-polaroid-display-build)
+including mid4x10-phy-power.patch. The default tree keeps the display
+off. The opt-in variant below changes only a private copy after the
+SD routing and memory checks. Keep this diagnostic file off hardware.
+
+```sh
+python3 -B polaroid/board_sd.py --lvds --dw-card --alias-qemu "$IRQ_QEMU" \
+    --single-bank --selector-record --store-uboot "$RKBIN_INPUTS" \
+    --sd-idblock "$RKDEV_SRC" "$MINI_LOADER" \
+    "$RNG_SD_OUT" "$PRODUCT" "$TABLET_RAW" "$STOCK_DTB" "$BOOT" \
+    "$RECOVERY" "$PARM" "$SD_SELECTOR" "$RKRAM_WORK" "$PRIVATE/lvds-test.raw"
+PANEL_BUILD="$RNG_SD_OUT" STOCK_DTB="$STOCK_DTB" PYTHONPATH=polaroid \
+    python3 -B -m unittest test_sd_panel
+```
+
+The packer enables the VOP, its IOMMU, display subsystem, LVDS, PHY,
+panel, fixed regulator, PWM0 and backlight. It rechecks their links
+after the firmware handoff. The 32 MiB logo reservation and 16 MiB
+trust reservation remain no-map. eMMC is absent. GPU, video codec,
+HDMI and DSI remain disabled. The two simulated boot paths delivered
+identical Linux inputs with the original 1 GiB memory bank.
+
+The previous emulator stalled in rockchip_pd_power polling a power
+status of 0xffffffff. Modeling the VIO handshake let Linux proceed,
+but the VOP IOMMU failed its directory register reset test and GPIO0
+reported an invalid version. Only the LVDS guest now supplies the
+PMU handshake, MMU directory, paging, reset and stall registers and
+memory-backed GPIO0, VOP, PWM and PHY windows. The VIO domain starts
+off. This model does not translate DMA, produce vblank interrupts,
+simulate panel voltages or render pixels.
+
+With these registers the ARM kernel added the VOP to an IOMMU group,
+bound VOP and LVDS and initialized Rockchip DRM on minor 0. Both
+planes warned about missing alpha blend mode configuration. The
+guest mounted system and metadata, passed selinux_setup and executed
+second_stage. The 4 GiB backing file remained unchanged. This test
+ends before Android composition. The bootloader framebuffer lifetime,
+translated scanout and panel sequencing still need hardware tests.
+
 #### DesignWare SD with a diagnostic in-process jitter source
 
 To repeat the no-monitor experiment above, add

@@ -1,6 +1,6 @@
 --- a/hw/arm/virt.c
 +++ b/hw/arm/virt.c
-@@ -793,4 +793,222 @@
+@@ -793,4 +793,308 @@
  }
 
 +#include "qemu/guest-random.h"
@@ -214,6 +214,92 @@
 +}
 +
 +
++/* RK312x PMU register handshake only. No physical power or timing model. */
++static uint64_t mid4x10_pmu_read(void *opaque, hwaddr off, unsigned size)
++{
++    uint32_t *reg = opaque;
++
++    switch (off) {
++    case 0x08: /* power-down status follows control */
++        return reg[0x04 / 4] & 0xf;
++    case 0x10: /* bus idle bits and acknowledgements */
++        return (reg[0x0c / 4] & 0x7f) * 0x10001;
++    default:
++        return reg[off / 4];
++    }
++}
++
++static void mid4x10_pmu_write(void *opaque, hwaddr off, uint64_t val,
++                             unsigned size)
++{
++    uint32_t *reg = opaque;
++
++    reg[off / 4] = val;
++}
++
++static const MemoryRegionOps mid4x10_pmu_ops = {
++    .read = mid4x10_pmu_read,
++    .write = mid4x10_pmu_write,
++    .endianness = DEVICE_LITTLE_ENDIAN,
++    .valid.min_access_size = 4,
++    .valid.max_access_size = 4,
++};
++
++/* VOP MMU control plane. No DMA, TLB or scanout in this model. */
++static uint64_t mid4x10_mmu_read(void *opaque, hwaddr off, unsigned size)
++{
++    uint32_t *reg = opaque;
++
++    return reg[off / 4];
++}
++
++static void mid4x10_mmu_write(void *opaque, hwaddr off, uint64_t val,
++                             unsigned size)
++{
++    uint32_t *reg = opaque;
++
++    if (off == 0) {
++        reg[0] = val & 0xfffff000;
++    } else if (off == 8) {
++        switch (val) {
++        case 0: /* enable paging */
++            reg[1] |= 1;
++            break;
++        case 1:
++            reg[1] &= ~1;
++            break;
++        case 2: /* stall */
++            reg[1] |= 4;
++            break;
++        case 3:
++            reg[1] &= ~4;
++            break;
++        case 6: /* force reset */
++            memset(reg, 0, 0x100);
++            break;
++        }
++    } else if (off == 0x1c) {
++        reg[off / 4] = val;
++    }
++}
++
++static const MemoryRegionOps mid4x10_mmu_ops = {
++    .read = mid4x10_mmu_read,
++    .write = mid4x10_mmu_write,
++    .endianness = DEVICE_LITTLE_ENDIAN,
++    .valid.min_access_size = 4,
++    .valid.max_access_size = 4,
++};
++
++static void mid4x10_panel_window(MemoryRegion *mem, const char *name,
++                                 hwaddr addr, uint64_t size)
++{
++    MemoryRegion *window = g_new0(MemoryRegion, 1);
++
++    memory_region_init_ram(window, NULL, name, size, &error_fatal);
++    memory_region_add_subregion_overlap(mem, addr, window, 1);
++}
++
 +static const MemoryRegionOps mid4x10_sd_ops = {
 +    .read = mid4x10_sd_read,
 +    .write = mid4x10_sd_write,
@@ -223,7 +309,7 @@
 +
  static void create_gic(VirtMachineState *vms, MemoryRegion *mem)
  {
-@@ -892,4 +1110,34 @@
+@@ -892,4 +1196,51 @@
      } else {
          sysbus_mmio_map(gicbusdev, 1, vms->memmap[VIRT_GIC_CPU].base);
 +        if (g_getenv("MID4X10_GIC_ALIAS")) {
@@ -234,6 +320,23 @@
 +                    sysbus_mmio_get_region(gicbusdev, i), 0, 0x1000);
 +                memory_region_add_subregion_overlap(mem, 0x10139000 + i * 0x1000,
 +                                                    alias, 1);
++            }
++            if (g_getenv("MID4X10_LVDS")) {
++                MemoryRegion *pmu = g_new0(MemoryRegion, 1);
++                MemoryRegion *mmu = g_new0(MemoryRegion, 1);
++                uint32_t *reg = g_new0(uint32_t, 0x1000 / 4);
++
++                reg[1] = 8; /* start with the VIO domain off */
++                memory_region_init_io(pmu, OBJECT(vms), &mid4x10_pmu_ops,
++                                      reg, "mid4x10-pmu", 0x1000);
++                memory_region_add_subregion_overlap(mem, 0x100a0000, pmu, 1);
++                memory_region_init_io(mmu, OBJECT(vms), &mid4x10_mmu_ops,
++                                      g_malloc0(0x100), "mid4x10-mmu", 0x100);
++                memory_region_add_subregion_overlap(mem, 0x1010e300, mmu, 1);
++                mid4x10_panel_window(mem, "mid4x10-vop", 0x1010e000, 0x300);
++                mid4x10_panel_window(mem, "mid4x10-gpio0", 0x2007c000, 0x1000);
++                mid4x10_panel_window(mem, "mid4x10-pwm0", 0x20050000, 0x10);
++                mid4x10_panel_window(mem, "mid4x10-phy", 0x20038000, 0x4000);
 +            }
 +            if (g_getenv("MID4X10_EMPTY_SLOT") || g_getenv("MID4X10_CARD")) {
 +                MidSD *sd = g_new0(MidSD, 1);
@@ -258,7 +361,7 @@
 +        }
          if (vms->virt) {
              sysbus_mmio_map(gicbusdev, 2, vms->memmap[VIRT_GIC_HYP].base);
-@@ -2456,4 +2704,20 @@
+@@ -2456,4 +2807,20 @@
 
      create_gic(vms, sysmem);
 +    if (g_getenv("MID4X10_MINI_SRAM")) {

@@ -208,6 +208,9 @@ def pack_card(args, tmp, system, modules, *, selector_record=False):
                               full_stock=args.stock_dtb if args.full_ram else None,
                               firmware_banks=getattr(args, "firmware_banks", False),
                               boot_cpu_only=getattr(args, "boot_cpu_only", False))
+    lvds = getattr(args, "lvds", False)
+    require(not lvds or (getattr(args, "single_bank", False) and args.boot_cpu_only),
+            "LVDS requires a single bank and isolated CPU")
     if getattr(args, "single_bank", False):
         require(args.full_ram and args.firmware_banks and guarded, "single bank needs guarded full RAM")
         path = tmp / "sd.dtb"
@@ -215,6 +218,9 @@ def pack_card(args, tmp, system, modules, *, selector_record=False):
         subprocess.run(["fdtput", "-c", path, node], check=True)
         subprocess.run(["fdtput", "-t", "x", path, node, "reg", "68400000", "1000000"], check=True)
         subprocess.run(["fdtput", path, node, "no-map"], check=True)
+        if lvds:
+            from sd_panel import enable_panel
+            enable_panel(path, args.build)
         tree = path.read_bytes()
     entries = RESOURCE["read_entries"](original[1])
     resource = RESOURCE["write_image"](original[1], [("rk-kernel.dtb", tree), entries[1]])

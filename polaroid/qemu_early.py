@@ -761,7 +761,7 @@ def trace_sd_guard(sock, syms, read, stop, case):
 
 
 def android_mounts(entry, sock, syms, read, word, stop, sd_match=None, tablet=False, vkms=False,
-                   vkms_seconds=None, check_seeder=False, dw_mode=None):
+                   vkms_seconds=None, check_seeder=False, dw_mode=None, lvds=False):
     require(request(sock, f"Z1,{syms['sys_reboot']:x},4") == b"OK", "cannot guard reboot")
     stop(entry)
     regs = struct.unpack("<17I", bytes.fromhex(request(sock, "g").decode()))
@@ -790,6 +790,10 @@ def android_mounts(entry, sock, syms, read, word, stop, sd_match=None, tablet=Fa
         log = b"".join(read(base + i, 1024) for i in range(0, size, 1024))
         if dw_mode:
             check_dw_card(log)
+            if lvds:
+                from sd_panel import check_drm
+                check_drm(log)
+                print("PASS Rockchip DRM minor 0 with VOP, LVDS and simulated MMU registers")
             print("PASS RK3126 DW-MMC PIO, matched SD UUID, /metadata rw and /system ro")
             if dw_mode in ("services", "jitter"):
                 return second_stage(sock, syms, read, stop, base, size, dw_services=dw_mode)
@@ -826,7 +830,7 @@ def android_mounts(entry, sock, syms, read, word, stop, sd_match=None, tablet=Fa
 def observe(sock, syms, base, blob, stale, mib=None, remap=None, timer=False, pid1=False, entry=None,
             uid=UID, sd_match=None, tablet=False, vkms=False, vkms_seconds=None, dual=False, rng=False,
             fdt_reservation=None, trust_gap=False, boot_cpu_only=False, guard_case=None,
-            check_seeder=False, builtin_rng=False, trust_nomap=False, board_cmdline=None, empty_slot=False, dw_mode=None):
+            check_seeder=False, builtin_rng=False, trust_nomap=False, board_cmdline=None, empty_slot=False, dw_mode=None, lvds=False):
     def read(address, size):
         data = bytes.fromhex(request(sock, f"m{address:x},{size:x}").decode())
         require(len(data) == size, "short kernel memory read")
@@ -1033,7 +1037,7 @@ def observe(sock, syms, base, blob, stale, mib=None, remap=None, timer=False, pi
                     if dual:
                         first = cpu_user_ns(syms, read)
                     result = android_mounts(entry, sock, syms, read, word, stop, sd_match,
-                                            tablet, vkms, vkms_seconds, check_seeder, dw_mode)
+                                            tablet, vkms, vkms_seconds, check_seeder, dw_mode, lvds)
                     if dual:
                         require(word("__cpu_online_mask") == 3, "CPU went offline during Android startup")
                         last = cpu_user_ns(syms, read)

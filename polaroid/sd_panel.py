@@ -1,0 +1,92 @@
+"""Opt-in RK3126 LCD path for the guarded single-bank SD experiment."""
+import subprocess
+
+from check_radio import cells
+from check_stock import require
+
+
+VOP = "/vop@1010e000"
+MMU = "/iommu@1010e300"
+PHY = "/phy@20038000"
+PWM = "/pwm@20050000"
+OUTPUTS = (VOP, MMU, PHY, PWM, "/display-subsystem", "/lvds", "/panel",
+           "/regulator-panel", "/backlight")
+
+
+def text(path, node, key):
+    return subprocess.check_output(["fdtget", "-ts", path, node, key], text=True).strip()
+
+
+def check_panel(path, *, active=True):
+    def handle(node):
+        value, = cells(path, node, "phandle")
+        require(0 < value < 0xffffffff, "invalid panel phandle")
+        return value
+
+    for node in OUTPUTS:
+        require(text(path, node, "status") == ("okay" if active else "disabled"),
+                f"unexpected LCD state at {node}")
+    for node in ("/gpu@10090000", "/hdmi@20034000", "/dsi@10110000",
+                 "/video-codec@10106000", "/iommu@10106800"):
+        require(text(path, node, "status") == "disabled", f"unexpected active device {node}")
+    for name, base, size in (("boot-logo", 0x9dc00000, 0x2000000), ("optee", 0x68400000, 0x1000000)):
+        node = f"/reserved-memory/{name}@{base:x}"
+        require(cells(path, node, "reg") == (base, size) and cells(path, node, "no-map") == (),
+                f"missing {name} reservation")
+
+    for node, key, target in (("/display-subsystem", "ports", VOP + "/port"),
+                              (VOP, "iommus", MMU), ("/lvds", "phys", PHY),
+                              ("/panel", "power-supply", "/regulator-panel"),
+                              ("/panel", "backlight", "/backlight"),
+                              (PWM, "pinctrl-0", "/pinctrl/pwm0/pwm0-pin")):
+        require(cells(path, node, key) == (handle(target),), f"wrong LCD link {node} {key}")
+    for a, b in ((VOP + "/port/endpoint@2", "/lvds/ports/port@0/endpoint"),
+                 ("/lvds/ports/port@1/endpoint", "/panel/port/endpoint")):
+        require(cells(path, a, "remote-endpoint") == (handle(b),) and
+                cells(path, b, "remote-endpoint") == (handle(a),), "broken LVDS graph")
+
+    domain = handle("/syscon@100a0000/power-controller"), 1
+    for node in (VOP, MMU, PHY, "/lvds"):
+        require(cells(path, node, "power-domains") == domain, "missing VIO domain")
+    cru = handle("/clock-controller@20000000")
+    require(text(path, PHY, "clock-names") == "ref pclk pclk_host h2p" and
+            cells(path, PHY, "clocks") == (cru, 148, cru, 370, cru, 325, cru, 469) and
+            cells(path, PHY, "resets") == (cru, 36), "unexpected LVDS bus clocks or reset")
+    require(cells(path, "/regulator-panel", "gpio") == (handle("/pinctrl/gpio@2007c000"), 27, 1)
+            and b"enable-active-high" not in subprocess.check_output(
+                ["fdtget", "-p", path, "/regulator-panel"]).split()
+            and cells(path, "/regulator-panel", "startup-delay-us") == (10000,),
+            "unexpected LCD supply")
+    require(cells(path, "/backlight", "pwms") == (handle(PWM), 0, 25000, 0)
+            and cells(path, "/pinctrl/pwm0/pwm0-pin", "rockchip,pins")[:3] == (0, 26, 1),
+            "unexpected backlight wiring")
+    require(text(path, "/panel", "data-mapping") == "jeida-18" and
+            all(cells(path, "/panel/panel-timing", key) == (value,) for key, value in
+                (("hactive", 1024), ("vactive", 600), ("clock-frequency", 39600000))),
+            "unexpected panel mode")
+
+
+def enable_panel(path, build):
+    config = set((build / ".config").read_text().splitlines())
+    for name in ("DRM_ROCKCHIP", "ROCKCHIP_VOP", "ROCKCHIP_LVDS", "DRM_PANEL_LVDS",
+                 "ROCKCHIP_IOMMU", "PHY_ROCKCHIP_INNO_DSIDPHY", "ROCKCHIP_PM_DOMAINS",
+                 "PWM_ROCKCHIP", "BACKLIGHT_PWM", "REGULATOR_FIXED_VOLTAGE"):
+        require(f"CONFIG_{name}=y" in config, f"missing built-in {name}")
+    require(b"failed to get host pclk" in (build / "arch/arm/boot/Image").read_bytes(),
+            "rebuild with the Polaroid PHY power patch")
+    check_panel(path, active=False)
+    for node in OUTPUTS:
+        subprocess.run(["fdtput", "-ts", path, node, "status", "okay"], check=True)
+    check_panel(path)
+
+
+def check_drm(log):
+    for message in (b"2007c000.gpio: probed", b"1010e000.vop: Adding to iommu group",
+                    b"rockchip-drm display-subsystem: bound 1010e000.vop ",
+                    b"rockchip-drm display-subsystem: bound lvds ",
+                    b"[drm] Initialized rockchip 1.0.0 for display-subsystem on minor 0"):
+        require(message in log, "missing " + message.decode())
+    for message in (b"Failed to attached device 1010e000.vop", b"1010e300.iommu: Error",
+                    b"request timed out", b"FORCE_RESET command timed out",
+                    b"Unable to handle kernel", b"Kernel panic"):
+        require(message not in log, "guest error: " + message.decode())
