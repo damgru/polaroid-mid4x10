@@ -1,0 +1,19 @@
+{
+  "tadu": 2,
+  "id": "t-041bf0e5-7bc9-4a70-96ab-ac09d236f0f7",
+  "title": "Model the RK3126 LCDC line flag polled by stock recovery during framebuffer setup",
+  "state": "done",
+  "category": "general",
+  "type": "task",
+  "priority": "high",
+  "created": "2026-12-21",
+  "started": "2026-12-21",
+  "assignees": [
+    "agent:codex"
+  ],
+  "closed": "2026-12-21",
+  "result": "Model the RK3126 LCDC line flag polled by stock recovery during framebuffer setup",
+  "evidence": [
+    "Rebuilt QEMU 10.2.1. Control polled the absent line flag. Diskless timing profile reached populate_rootfs returning 0 on stock Linux with a diagnostic archive. 404 tests passed. No physical panel access."
+  ]
+}

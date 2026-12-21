@@ -6,7 +6,7 @@
 +#include "qemu/timer.h"
  #include "qemu/datadir.h"
  #include "qemu/units.h"
-@@ -793,4 +794,501 @@
+@@ -793,4 +794,506 @@
  }
 
 +#include "qemu/guest-random.h"
@@ -263,6 +263,7 @@
 +    const uint8_t *ram;
 +    uint64_t base, size;
 +    unsigned observed;
++    bool stock_timing;
 +    uint32_t first[600][32], current[600][32];
 +    qemu_irq irq;
 +    QEMUTimer *frame;
@@ -348,6 +349,10 @@
 +    MidVop *v = opaque;
 +
 +    v->reg[0x10 / 4] |= BIT(1); /* frame start */
++    /* The stock driver polls line zero, acknowledged via bit 10. */
++    if (v->stock_timing && !extract32(v->reg[0x10 / 4], 12, 12)) {
++        v->reg[0x10 / 4] |= BIT(2);
++    }
 +    mid4x10_vop_update(v);
 +}
 +
@@ -508,7 +513,7 @@
 +
  static void create_gic(VirtMachineState *vms, MemoryRegion *mem)
  {
-@@ -892,4 +1390,83 @@
+@@ -892,4 +1395,91 @@
      } else {
          sysbus_mmio_map(gicbusdev, 1, vms->memmap[VIRT_GIC_CPU].base);
 +        if (g_getenv("MID4X10_GIC_ALIAS")) {
@@ -537,6 +542,14 @@
 +                memory_region_init_io(mmu, OBJECT(vms), &mid4x10_mmu_ops,
 +                                      vop->mmu, "mid4x10-mmu", 0x100);
 +                memory_region_add_subregion_overlap(mem, 0x1010e300, mmu, 1);
++                /* Model inherited panel timing only in the recovery VM. */
++                vop->stock_timing = g_getenv("MID4X10_STOCK_TIMING") != NULL;
++                if (vop->stock_timing) {
++                    vop->reg[0x6c / 4] = (1152 << 16) | 10;
++                    vop->reg[0x70 / 4] = (110 << 16) | 1134;
++                    vop->reg[0x74 / 4] = (616 << 16) | 2;
++                    vop->reg[0x78 / 4] = (10 << 16) | 610;
++                }
 +                vop->ram = memory_region_get_ram_ptr(MACHINE(vms)->ram);
 +                vop->base = vms->memmap[VIRT_MEM].base;
 +                vop->size = MACHINE(vms)->ram_size;
@@ -592,7 +605,7 @@
 +        }
          if (vms->virt) {
              sysbus_mmio_map(gicbusdev, 2, vms->memmap[VIRT_GIC_HYP].base);
-@@ -2456,4 +3033,20 @@
+@@ -2456,4 +3046,20 @@
 
      create_gic(vms, sysmem);
 +    if (g_getenv("MID4X10_MINI_SRAM")) {

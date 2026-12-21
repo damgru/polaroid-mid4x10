@@ -19,13 +19,15 @@ class DebuggerTest(unittest.TestCase):
 
         qemu = Path(__file__).resolve()
         jump = (0, 3066, 0x65600000, 0x6594eb34, 0x62000000)
-        with patch.dict(os.environ, MID4X10_GIC_ALIAS="inherited", MID4X10_EMPTY_SLOT="1", MID4X10_LVDS="1"), \
+        with patch.dict(os.environ, MID4X10_GIC_ALIAS="inherited", MID4X10_EMPTY_SLOT="1", MID4X10_LVDS="1",
+                        MID4X10_STOCK_TIMING="1"), \
                 patch("qemu_handoff.subprocess.Popen", side_effect=Probe) as start:
             for binary, enabled, slot in ((None, False, False), (qemu, False, False),
                                           (qemu, True, False), (qemu, True, True)):
                 with self.assertRaises(Probe):
                     run(jump[-1], b"probe", jump[2], b"", b"", external_ramdisk=(0x65bf0000, b""),
                         loader_regs=jump, alias_qemu=binary, gic_alias=enabled, empty_slot=slot)
+                self.assertNotIn("MID4X10_STOCK_TIMING", start.call_args.kwargs["env"])
                 self.assertNotIn("MID4X10_LVDS", start.call_args.kwargs["env"])
                 self.assertEqual(start.call_args.args[0][0], str(binary) if binary else "qemu-system-arm")
                 self.assertEqual(start.call_args.kwargs["env"].get("MID4X10_GIC_ALIAS"),
@@ -38,6 +40,9 @@ class DebuggerTest(unittest.TestCase):
             self.assertEqual(start.call_args.kwargs["env"]["MID4X10_LVDS"], "1")
             self.assertNotIn("-drive", start.call_args.args[0])
             self.assertNotIn("MID4X10_CARD", start.call_args.kwargs["env"])
+            self.assertNotIn("MID4X10_STOCK_TIMING", start.call_args.kwargs["env"])
+            with self.assertRaisesRegex(ValueError, "stock timing requires"):
+                run(0, b"", 0, b"", b"", stock_timing=True)
             with self.assertRaisesRegex(ValueError, "diskless board"):
                 run(0, b"", 0, b"", b"", diskless_board=True, gic_alias=True, dw_card=qemu)
             with self.assertRaisesRegex(ValueError, "empty slot requires"):

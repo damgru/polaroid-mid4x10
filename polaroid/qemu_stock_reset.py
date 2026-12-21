@@ -55,7 +55,7 @@ def reset_snapshot(sock):
 
 def boot_monitor(work, payload, observe, verify, *, qemu="qemu-system-arm", vectors=False):
     env = os.environ.copy()
-    for key in ("MID4X10_MINI_SRAM", "MID4X10_GIC_ALIAS", "MID4X10_CARD", "MID4X10_LVDS", "MID4X10_EMPTY_SLOT", "MID4X10_RNG"):
+    for key in ("MID4X10_MINI_SRAM", "MID4X10_GIC_ALIAS", "MID4X10_CARD", "MID4X10_LVDS", "MID4X10_STOCK_TIMING", "MID4X10_EMPTY_SLOT", "MID4X10_RNG"):
         env.pop(key, None)
     if vectors:
         env["MID4X10_MINI_SRAM"] = "1"

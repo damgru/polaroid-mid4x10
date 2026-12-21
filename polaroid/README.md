@@ -2688,8 +2688,9 @@ RECOVERY_IRQ_QEMU="$IRQ_QEMU" python3 -B -m unittest test_stock_slot_reads.SlotR
 
 Both diagnostic runs use two Cortex-A7 CPUs, no attached drive and
 the same unmodified guest kernel. They reach unflatten_device_tree,
-init_IRQ and gic_init_bases. Without the board aliases, the first data
-abort reports 0xfff00000. With the aliases, the GIC distributor and CPU
+init_IRQ and gic_init_bases. Without the board aliases, a physical
+read of GICD_TYPER returns 0xffffffff from the empty PCI window.
+With the aliases, the GIC distributor and CPU
 interface initialization routines run and handle_arch_irq points to
 gic_handle_irq at time_init. This does not verify interrupt delivery.
 The guest warns about the missing boot CPU MPIDR in the DT and uses its
@@ -2706,6 +2707,25 @@ reaches console_init, calibrate_delay, rest_init and kernel_init_freeable.
 The monitor reports a 24 MHz architected timer. This switches a group
 of device models together. It does not isolate a single clock register
 or demonstrate a working physical LCD, NAND or eMMC.
+
+For the next stage rebuild the board QEMU with the current
+`qemu-10.2.1-gic.patch`. Run `test_recovery_frame_and_rootfs` with
+RECOVERY_IRQ_QEMU pointing at that binary. The recovery tests now
+back the entire physical range 0x60000000 to 0xa0000000 with QEMU RAM.
+This requires 1536 MiB starting at 0x40000000 on virt. The DT still
+exposes only the board's 1024 MiB. A shorter mapping produced an
+external abort during memcpy after kernel_init_freeable.
+
+In the control, the stock LCDC polls bit 2 at offset 0x10 with zero
+timing registers. The diskless timing profile seeds the 1024x600 panel's
+1152x616 totals, sync lengths 10 and 2, and active intervals from the
+stock tree. It assumes bootloader display setup. At line zero each
+frame it latches bit 2, acknowledged with bit 10. This is a limited
+model of line zero, not arbitrary line interrupts. Only the diagnostic
+test requests this profile. Ordinary Android guests ignore any inherited
+MID4X10_STOCK_TIMING environment variable.
+The stock kernel entered populate_rootfs and returned zero to
+do_one_initcall. This is not a userspace or physical panel test.
 
 The test stubs fastboot setup, delays, logging and display/power checks.
 After preboot returns, the stored-record test calls the relocated

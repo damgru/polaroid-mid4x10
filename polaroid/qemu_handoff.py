@@ -103,7 +103,7 @@ def set_entry(regs, entry, expected_r2, loader_regs):
 def run(entry, payload, expected_r2, image, tree, *, external_ramdisk=None, after_image=None,
         loader_regs=None, alias_qemu=None, gic_alias=False, empty_slot=False, dw_card=None,
         memory_mib=1024, cpus=1, cntfrq=None, synthetic_sd=None, virtio_rng=False, lvds=False,
-        diskless_board=False):
+        diskless_board=False, stock_timing=False):
     require(loader_regs is None or external_ramdisk is not None, "loader handoff needs external DTB")
     require(cntfrq in (None, 24000000), "unsupported ARM counter rate")
     cpu = "cortex-a7" if cntfrq is None else f"cortex-a7,cntfrq={cntfrq}"
@@ -143,6 +143,10 @@ def run(entry, payload, expected_r2, image, tree, *, external_ramdisk=None, afte
         env.pop("MID4X10_EMPTY_SLOT", None)
         env.pop("MID4X10_CARD", None)
         env.pop("MID4X10_LVDS", None)
+        env.pop("MID4X10_STOCK_TIMING", None)
+        if stock_timing:
+            require(diskless_board, "stock timing requires a diskless board")
+            env["MID4X10_STOCK_TIMING"] = "1"
         if diskless_board:
             # The board emulator groups the CRU model with its panel registers.
             require(gic_alias and dw_card is None and synthetic_sd is None and not empty_slot and not lvds,

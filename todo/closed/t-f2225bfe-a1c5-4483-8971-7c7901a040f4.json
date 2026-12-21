@@ -1,0 +1,19 @@
+{
+  "tadu": 2,
+  "id": "t-f2225bfe-a1c5-4483-8971-7c7901a040f4",
+  "title": "Trace first unmapped destination in stock kernel_init_freeable before populate_rootfs",
+  "state": "done",
+  "category": "general",
+  "type": "task",
+  "priority": "high",
+  "created": "2026-12-21",
+  "started": "2026-12-21",
+  "assignees": [
+    "agent:codex"
+  ],
+  "closed": "2026-12-21",
+  "result": "Trace first unmapped destination in stock kernel_init_freeable before populate_rootfs",
+  "evidence": [
+    "Full 1536 MiB virt backing from 0x40000000 covers 1024 MiB board bank starting at 0x60000000. Earlier external abort during memcpy gone. Stock LCDC polling reached."
+  ]
+}
