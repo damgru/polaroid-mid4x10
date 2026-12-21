@@ -14,6 +14,7 @@
   "notes": [
     "Optional named overlay check after successful property observation. Full extraction caught Settings tombstone on one saved overlay and passed a distinct framework-stage control. Ten focused tests passed. Live integrated run pending.",
     "First named-overlay CLI timed out waiting for an init exec. Extended only this host debugger stage with restoration on error and a focused regression. The audit now also reports counts for known APEX cache files.",
-    "Both 42-file and zero-file controls have init records for crash_dump32. The latter shows SIGKILL even with empty diagnostic directories. Reject both in strict mode. 50 focused passes, six skips. Render trace reached property at sample 151 and passed all log checks through 173."
+    "Both 42-file and zero-file controls have init records for crash_dump32. The latter shows SIGKILL even with empty diagnostic directories. Reject both in strict mode. 50 focused passes, six skips. Render trace reached property at sample 151 and passed all log checks through 173.",
+    "A replay stopped at the first Zygote exit on sample 191. The snapshot observer now still runs on guest validation errors and preserves failures from both checks. Focused suite 56 passed, 9 skipped."
   ]
 }

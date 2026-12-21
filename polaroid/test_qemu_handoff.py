@@ -51,6 +51,41 @@ class DebuggerTest(unittest.TestCase):
                 run(0, b"", 0, b"", b"", alias_qemu=qemu, gic_alias=True)
             self.assertEqual(os.environ["MID4X10_GIC_ALIAS"], "inherited")
 
+    def test_failed_observation_still_checks_stopped_overlay(self):
+        jump = (0, 3066, 0x65600000, 0x6594eb34, 0x62000000)
+        before = bytearray(64)
+        struct.pack_into("<I", before, 60, jump[-1])
+        entered = before.copy()
+        set_entry(entered, jump[-1], jump[2], jump)
+        stopped = entered.copy()
+        struct.pack_into("<I", stopped, 60, IMAGE)
+        for disk_failed in (False, True):
+            with (tempfile.TemporaryDirectory() as tmp, patch("qemu_handoff.subprocess.run"),
+                  patch("qemu_handoff.subprocess.Popen") as popen, patch("qemu_handoff.connect_debugger"),
+                  patch("qemu_handoff.compare"), patch("qemu_handoff.request") as request,
+                  redirect_stdout(io.StringIO())):
+                card = Path(tmp) / "card"
+                with card.open("wb") as disk:
+                    disk.truncate(4 << 30)
+                vm = popen.return_value.__enter__.return_value
+                request.side_effect = [before.hex().encode(), before.hex().encode(), b"OK",
+                                       entered.hex().encode(), b"OK", b"T05", stopped.hex().encode()]
+
+                def inspect(directory):
+                    vm.wait.assert_called_once_with(timeout=10)
+                    self.assertTrue((directory / "sd.raw").samefile(card))
+                    if disk_failed:
+                        raise ValueError("DropBox crash")
+
+                check = Mock(side_effect=inspect)
+                with self.assertRaisesRegex(ValueError, "zygote exited") as caught:
+                    run(jump[-1], b"", jump[2], b"", b"", loader_regs=jump,
+                        external_ramdisk=(0x65bf0000, b""), dw_card=card,
+                        alias_qemu=Path(__file__), gic_alias=True, after_snapshot=check,
+                        after_image=Mock(side_effect=ValueError("zygote exited")))
+                check.assert_called_once()
+                self.assertEqual(str(caught.exception.__cause__), "DropBox crash" if disk_failed else "None")
+
     def test_dw_card_uses_a_private_snapshot(self):
         jump = (0, 3066, 0x65600000, 0x6594eb34, 0x62000000)
         with tempfile.TemporaryDirectory() as tmp, patch("qemu_handoff.subprocess.Popen",

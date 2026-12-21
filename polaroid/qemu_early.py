@@ -518,8 +518,15 @@ def check_vm_display(log):
             b"started service 'zygote' has pid " in log, "missing SurfaceFlinger or zygote start")
 
 
+def check_vm_process_exits(sample):
+    """Stop a long graphics trial as soon as its original service is lost."""
+    for service in (b"vendor.graphics.allocator", b"vendor.hwcomposer-3", b"surfaceflinger", b"zygote"):
+        require(b"init: Service '" + service + b"'" not in sample, service.decode() + " exited")
+
+
 def check_graphics_services(log, *, animation=False):
     """Match service PIDs across overlapping kernel snapshots."""
+    check_vm_process_exits(log)
     seen = set()
     for service, domain, interface in (
             (b"vendor.graphics.allocator", b"hal_graphics_allocator_default", b"graphics.allocator.IAllocator/default"),
@@ -527,7 +534,6 @@ def check_graphics_services(log, *, animation=False):
             (b"surfaceflinger", None, None), (b"zygote", None, None)):
         starts = set(re.findall(rb"started service '" + re.escape(service) + rb"' has pid ([1-9]\d*)\b", log))
         require(len(starts) == 1 and not seen.intersection(starts), "missing or repeated " + service.decode())
-        require(b"init: Service '" + service + b"'" not in log, service.decode() + " exited")
         seen.update(starts)
         if animation and service == b"surfaceflinger":
             callers = set(re.findall(rb"Processed ctl\.start for 'bootanim' from pid: ([1-9]\d*) "
@@ -716,6 +722,8 @@ def second_stage(sock, syms, read, stop, base, size, vkms=False, vkms_seconds=No
         require(reply.startswith((b"T02", b"S02")), "unexpected stop during Android startup")
         log.extend(b"\0")
         log.extend(b"".join(read(base + i, 1024) for i in range(0, size, 1024)))
+        if dw_services in ("vm-system-server", "vm-boot-property"):
+            check_vm_process_exits(log[-size:])
         if not rng and (failure := seeder_timeout(log)):
             print("Warning:", failure)
             rng = True

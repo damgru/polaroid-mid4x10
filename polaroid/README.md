@@ -2724,8 +2724,12 @@ a private qcow2 overlay, a 4 GiB raw copy and a 1536 MiB data partition.
 QEMU writes to a throwaway overlay. The strict check rejects init records
 for reaped crash_dump32 or crash_dump64 helpers, even on exit status zero.
 A dump request alone cannot establish the cause. The property-only check
-still reports its own milestone independently. After a successful observation and
-QEMU exit, the checker validates the overlay and partition layout,
+still reports its own milestone independently. The longer system_server
+and boot property trials stop at the first sampled allocator, composer,
+SurfaceFlinger or Zygote exit. After QEMU exits, the checker validates
+the overlay and partition layout even if the Linux observer reported
+a validation error. It preserves that error and chains any disk failure.
+The checker
 replays the journal on the extracted data copy, then rejects files in
 /tombstones or /anr and crash, watchdog, tombstone or ANR tags in
 /system/dropbox. Names and report contents stay private. The original

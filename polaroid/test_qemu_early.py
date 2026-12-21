@@ -20,6 +20,16 @@ from sd_boot import sd_bootconfig
 
 
 class InitTest(unittest.TestCase):
+    def test_stop_on_first_zygote_exit_sample(self):
+        from qemu_early import second_stage
+        record = b"init: Service 'zygote' (pid 320) received SIGKILL"
+        for profile in ("vm-boot-property", "vm-check-data", "vm-system-server"):
+            read = Mock(return_value=record.ljust(1024, b"\0"))
+            with patch("qemu_early.exec_second_stage"), patch("qemu_early.request", return_value=b"T02"):
+                with self.assertRaisesRegex(ValueError, "zygote exited"):
+                    second_stage(Mock(), {}, read, None, 4096, 1024, dw_services=profile)
+            read.assert_called_once_with(4096, 1024)
+
     def test_boot_property_restores_debugger_timeout(self):
         from qemu_early import second_stage
         for profile in ("vm-boot-property", "vm-check-data", "vm-system-server"):

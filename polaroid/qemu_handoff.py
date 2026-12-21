@@ -180,6 +180,7 @@ def run(entry, payload, expected_r2, image, tree, *, external_ramdisk=None, afte
         if gic_alias:
             require(alias_qemu and loader_regs and not synthetic_sd, "alias requires board QEMU")
             env["MID4X10_GIC_ALIAS"] = "1"
+        observation_error = None
         with subprocess.Popen(args, cwd=tmp, env=env, stdin=subprocess.DEVNULL) as vm:
             try:
                 connect_debugger(sock, vm, address)
@@ -208,7 +209,12 @@ def run(entry, payload, expected_r2, image, tree, *, external_ramdisk=None, afte
                       f"matched {len(image)} Image and {len(tree)} DTB bytes")
                 # An explicit observer can continue into early Linux.
                 if after_image is not None:
-                    after_image(sock)
+                    try:
+                        after_image(sock)
+                    except ValueError as exc:
+                        if after_snapshot is None:
+                            raise
+                        observation_error = exc
                 if virtio_rng:
                     check_rng_transfer((Path(tmp) / "rng.trace").read_bytes())
                     print("QEMU reported a positive virtio RNG transfer")
@@ -223,7 +229,14 @@ def run(entry, payload, expected_r2, image, tree, *, external_ramdisk=None, afte
                         vm.kill()
                         raise
         if after_snapshot is not None:
-            after_snapshot(Path(tmp))
+            try:
+                after_snapshot(Path(tmp))
+            except Exception as exc:
+                if observation_error is None:
+                    raise
+                raise observation_error from exc
+            if observation_error is not None:
+                raise observation_error
 
 
 if __name__ == "__main__":
