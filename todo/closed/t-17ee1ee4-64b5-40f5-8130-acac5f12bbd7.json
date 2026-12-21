@@ -1,0 +1,19 @@
+{
+  "tadu": 2,
+  "id": "t-17ee1ee4-64b5-40f5-8130-acac5f12bbd7",
+  "title": "Exercise RK3126 IRQ and timer init using QEMU register aliases without editing the board DTB",
+  "state": "done",
+  "category": "general",
+  "type": "task",
+  "priority": "high",
+  "created": "2026-12-21",
+  "started": "2026-12-21",
+  "assignees": [
+    "agent:codex"
+  ],
+  "closed": "2026-12-21",
+  "result": "Exercise RK3126 IRQ and timer init using QEMU register aliases without editing the board DTB",
+  "evidence": [
+    "QEMU 10.2.1 custom GIC aliases, same board DTB on both boots. Control 1020/ff rejected for active mode, live 288/01, 24 MHz ARM timer IRQ 26 jiffies +1. Original default pre-IRQ passed. 141 tests and README passed. No tablet IRQ claim."
+  ]
+}

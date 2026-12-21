@@ -1,0 +1,17 @@
+--- a/hw/arm/virt.c
++++ b/hw/arm/virt.c
+@@ -892,4 +892,14 @@
+     } else {
+         sysbus_mmio_map(gicbusdev, 1, vms->memmap[VIRT_GIC_CPU].base);
++        if (g_getenv("MID4X10_GIC_ALIAS")) {
++            for (int i = 0; i < 2; i++) {
++                MemoryRegion *alias = g_new0(MemoryRegion, 1);
++                memory_region_init_alias(alias, OBJECT(vms),
++                    i ? "mid4x10-gicc" : "mid4x10-gicd",
++                    sysbus_mmio_get_region(gicbusdev, i), 0, 0x1000);
++                memory_region_add_subregion_overlap(mem, 0x10139000 + i * 0x1000,
++                                                    alias, 1);
++            }
++        }
+         if (vms->virt) {
+             sysbus_mmio_map(gicbusdev, 2, vms->memmap[VIRT_GIC_HYP].base);

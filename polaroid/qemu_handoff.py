@@ -1,6 +1,7 @@
 #!/usr/bin/env python3
 """Run the ARM decompressor under QEMU TCG. The CLI stops before Linux executes."""
 import argparse
+import os
 from pathlib import Path
 import re
 import select
@@ -100,7 +101,7 @@ def set_entry(regs, entry, expected_r2, loader_regs):
 
 
 def run(entry, payload, expected_r2, image, tree, *, external_ramdisk=None, after_image=None,
-        loader_regs=None,
+        loader_regs=None, alias_qemu=None, gic_alias=False,
         memory_mib=1024, cpus=1, cntfrq=None, synthetic_sd=None, virtio_rng=False):
     require(loader_regs is None or external_ramdisk is not None, "loader handoff needs external DTB")
     require(cntfrq in (None, 24000000), "unsupported ARM counter rate")
@@ -135,7 +136,14 @@ def run(entry, payload, expected_r2, image, tree, *, external_ramdisk=None, afte
             for name, addr, blob in (("tree", expected_r2, tree), ("initrd", base, pattern)):
                 (Path(tmp) / name).write_bytes(blob)
                 args.extend(["-device", f"loader,file={name},force-raw=on,addr={addr:#x}"])
-        with subprocess.Popen(args, cwd=tmp, stdin=subprocess.DEVNULL) as vm:
+        env = os.environ.copy()
+        env.pop("MID4X10_GIC_ALIAS", None)
+        if alias_qemu:
+            args[0] = str(alias_qemu.resolve(strict=True))
+        if gic_alias:
+            require(alias_qemu and loader_regs and not synthetic_sd, "alias requires board QEMU")
+            env["MID4X10_GIC_ALIAS"] = "1"
+        with subprocess.Popen(args, cwd=tmp, env=env, stdin=subprocess.DEVNULL) as vm:
             try:
                 connect_debugger(sock, vm, address)
                 before = struct.unpack_from("<16I", bytes.fromhex(request(sock, "g").decode()))

@@ -12,6 +12,25 @@ from qemu_handoff import IMAGE, observe_monitor_entry, request, run, set_entry
 
 
 class DebuggerTest(unittest.TestCase):
+    def test_gic_alias_is_local_to_selected_board_run(self):
+        class Probe(Exception):
+            pass
+
+        qemu = Path(__file__).resolve()
+        jump = (0, 3066, 0x65600000, 0x6594eb34, 0x62000000)
+        with patch.dict(os.environ, MID4X10_GIC_ALIAS="inherited"), \
+                patch("qemu_handoff.subprocess.Popen", side_effect=Probe) as start:
+            for binary, enabled in ((None, False), (qemu, False), (qemu, True)):
+                with self.assertRaises(Probe):
+                    run(jump[-1], b"probe", jump[2], b"", b"", external_ramdisk=(0x65bf0000, b""),
+                        loader_regs=jump, alias_qemu=binary, gic_alias=enabled)
+                self.assertEqual(start.call_args.args[0][0], str(binary) if binary else "qemu-system-arm")
+                self.assertEqual(start.call_args.kwargs["env"].get("MID4X10_GIC_ALIAS"),
+                                 "1" if enabled else None)
+            with self.assertRaisesRegex(ValueError, "alias requires"):
+                run(0, b"", 0, b"", b"", alias_qemu=qemu, gic_alias=True)
+            self.assertEqual(os.environ["MID4X10_GIC_ALIAS"], "inherited")
+
     def test_relocated_entry_requires_the_checked_addresses(self):
         packet = bytearray(68)
         jump = (0, 3066, 0x65600000, 0x6594eb34, 0x62000000)

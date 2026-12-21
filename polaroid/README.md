@@ -1657,6 +1657,47 @@ The final DTB matched across all 32896 bytes. The last-copy regression
 also covers failed eMMC initialization, three failed U-Boot reads and
 a second synthetic ROM ID through relocation.
 
+#### Check IRQ delivery with the board DTB
+
+For a private emulator build, use a fresh
+[QEMU 10.2.1 source archive](https://download.qemu.org/qemu-10.2.1.tar.xz).
+The commands below assume a C toolchain, Python, Ninja, pkg-config,
+GLib, zlib and libfdt development files. Keep this build outside the
+repository. Set `PORT` to the absolute path of this checkout before
+changing directories.
+
+```sh
+echo 'a3717477d8e2c84d630bfffbc20f6cd3293eb45aa1e6dac6d0cc27689991c9e1  qemu-10.2.1.tar.xz' | sha256sum -c -
+tar xf qemu-10.2.1.tar.xz
+cd qemu-10.2.1
+patch -p1 < "$PORT/polaroid/qemu-10.2.1-gic.patch"
+printf 'CONFIG_%s=y\n' ARM_VIRT CXL PXB CXL_MEM_DEVICE PCIE_PORT GENERIC_LOADER >> configs/devices/arm-softmmu/default.mak
+mkdir build && cd build
+../configure --target-list=arm-softmmu --without-default-features \
+  --without-default-devices --enable-tcg --enable-fdt=system \
+  --disable-download --disable-debug-info --disable-tools --disable-docs \
+  --disable-guest-agent --disable-user --disable-werror
+ninja -j4 qemu-system-arm
+IRQ_QEMU="$PWD/qemu-system-arm"
+```
+
+Append `--alias-qemu "$IRQ_QEMU"` to the board command above. Keep
+the regular QEMU binary on PATH for the OP-TEE reset. The extra build
+is only used for the two Linux runs. Both receive the same board DTB,
+ramdisk and kernel. The second run exposes the first 4 KiB of the
+virtual GICv2 distributor and CPU interface at 0x10139000 and 0x1013a000.
+This overlays part of the virtual PCI window. Use it only for this
+diagnostic. Neither run changes the card's register descriptions.
+
+Both runs use two emulated GIC CPU interfaces. The DTB exposes only CPU0
+and the kernel command line keeps the secondary offline. With a single
+interface the CPU mask was zero and the check rejected the run. The
+unmapped control reported 1020 IDs and mask 0xff. With aliases Linux
+reported 288 IDs and mask 0x01. The 24 MHz ARM counter advanced, the
+physical timer PPI 14 reached hardware ID 30 and Linux IRQ 26, and one
+240000-cycle interval incremented CPU0 jiffies exactly once. This does
+not test a physical GIC, the Rockchip timer block or Android init.
+
 #### Private normal-mode SD boot block
 
 Add `--sd-idblock "$RKDEV_SRC" "$MINI_LOADER"` alongside

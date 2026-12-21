@@ -16,7 +16,8 @@ from check_sd_routing import check_console, check_routing
 from check_sd_selector import load
 from check_stock import BOOT, read_local, require
 from loader_cmdline import android_record
-from qemu_early import TRUST_BASE, TRUST_SIZE, android_entry, check_sd_medium, observe, verify_slot
+from qemu_early import (RATE, TRUST_BASE, TRUST_SIZE, android_entry, check_sd_medium,
+                        check_timer, gic_tree, observe, verify_slot)
 from qemu_handoff import compare, run as decompress
 from qemu_stock_reset import run
 from ram.sd_card import MIB, PRODUCT_FSTAB
@@ -149,19 +150,30 @@ def assemble(args, tmp):
     for field, value in (("start", base), ("end", base + len(blob))):
         require(cells(handoff, "/chosen", "linux,initrd-" + field) == (value,), "wrong initrd extent")
 
-    # No PCI, GIC, timer or console replacements. Stop before Linux
-    # initializes the physical interrupt controller absent from QEMU.
+    # Keep the byte-identical board tree even for the optional IRQ test.
     syms = symbols(args.build / "vmlinux")
-
-    def before_irq(sock):
-        observe(sock, syms, base, blob, False, mib=1024, uid=uid, trust_gap=not args.single_bank,
-                trust_nomap=args.single_bank,
-                fdt_reservation=(r2, len(result) - 128))
-        compare(sock, syms["boot_command_line"], line.encode("ascii") + b"\0")
-
     image = read_local(args.build / "arch/arm/boot/Image", 32 * MIB)
-    decompress(jumps[0][4], kernel, r2, image, result, external_ramdisk=(base, blob),
-               memory_mib=1536, loader_regs=jumps[0], after_image=before_irq)
+    if args.alias_qemu:
+        gic_tree(handoff, args.stock_dtb, False)
+        check_timer(handoff)
+
+    def boot(mode):
+        def observe_board(sock):
+            observe(sock, syms, base, blob, False, mib=1024, uid=uid, trust_gap=not args.single_bank,
+                    trust_nomap=args.single_bank, remap=mode, timer=mode is True,
+                    fdt_reservation=(r2, len(result) - 128))
+            compare(sock, syms["boot_command_line"], line.encode("ascii") + b"\0")
+
+        decompress(jumps[0][4], kernel, r2, image, result, external_ramdisk=(base, blob),
+                   memory_mib=1536, loader_regs=jumps[0], after_image=observe_board,
+                   alias_qemu=args.alias_qemu, gic_alias=mode is True,
+                   cpus=2 if args.alias_qemu else 1, cntfrq=RATE if args.alias_qemu else None)
+
+    if args.alias_qemu:
+        boot(False)
+        boot(True)
+    else:
+        boot(None)
     return card
 
 
@@ -180,6 +192,8 @@ def build(args):
 
 if __name__ == "__main__":
     parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("--alias-qemu", type=Path,
+                        help="compare unmapped and aliased RK3126 IRQ registers with a private QEMU build")
     parser.add_argument("--selector-record", action="store_true",
                         help="include the SD selector record required by the optional boot stages")
     parser.add_argument("--single-bank", action="store_true",
