@@ -1350,6 +1350,36 @@ nothing is sent over USB. Payload equality does not establish BootROM
 acceptance, storage side effects, a working MaskROM recovery route,
 the copy selected at reset or current eMMC readability.
 
+### MiniLoader storage decision before U-Boot
+
+Set `RKBIN_INPUTS` to the above private input directory and `MINI_CARD`
+to a regular diagnostic file from `board_sd.py --selector-record`.
+With Unicorn installed run
+`python3 -B -m unittest discover -v -s polaroid -p test_mini_storage.py`.
+Check that both tests ran. The pinned 2.25 FlashBoot code runs at its
+relocated address. Controller initialization, I/O, logging and board
+callbacks are simulated. The model assumes absent NAND. It runs the
+storage decision and medium getter, then separately exercises the header
+scan and the branch taken when a boot attempt returns.
+
+* The code tried NAND, eMMC port 2 and SD port 0. Both SD modes 0
+  and 1 selected type 4 with the expected marker. Blank media, mode 2,
+  SD initialization failure or a failed SD sector 64 read did not.
+  A failed SD sector 8064 read still allowed selection. With neither
+  eMMC nor SD available, the pointer retained the NAND default even
+  though initialization failed. A zero return alone is insufficient.
+* The stored card record selected SD both with a successful eMMC read
+  and with an injected eMMC sector 64 read failure. The separate scan
+  requested four sectors at each physical LBA 16384 through 23552 in
+  steps of 1024. None of the eight locations contained a LOADER header.
+* When the SD attempt was modeled as returning, the caller tried the
+  eMMC descriptor even if eMMC initialization had failed. That retry
+  does not establish a successful fallback. No payload was executed.
+
+This model starts after ROM and DDR setup and does not prove cold boot,
+media acceptance or recovery independent of eMMC. Keep the diagnostic
+image off physical media.
+
 ### Offline boot-region recovery
 
 Use only private, previously captured regular files. Keep the original

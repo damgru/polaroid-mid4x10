@@ -1,0 +1,19 @@
+{
+  "tadu": 2,
+  "id": "t-cda3b08a-8878-48da-bda7-8f9993e31236",
+  "title": "Replay RK3126 MiniLoader storage initialization decisions before U-Boot in isolated ARM memory",
+  "state": "done",
+  "category": "general",
+  "type": "task",
+  "priority": "high",
+  "created": "2026-12-21",
+  "started": "2026-12-21",
+  "assignees": [
+    "agent:codex"
+  ],
+  "closed": "2026-12-21",
+  "result": "Replay RK3126 MiniLoader storage initialization decisions before U-Boot in isolated ARM memory",
+  "evidence": [
+    "33 tests passed including 14 storage selection cases and 2 private card scans of 8 loader slots each. ARM model only."
+  ]
+}
