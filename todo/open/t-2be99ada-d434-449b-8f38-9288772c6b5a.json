@@ -1,0 +1,17 @@
+{
+  "tadu": 2,
+  "id": "t-2be99ada-d434-449b-8f38-9288772c6b5a",
+  "title": "Diagnose Launcher3 WindowContext finalizer timeout in the single CPU ARM guest",
+  "state": "in_progress",
+  "category": "general",
+  "type": "task",
+  "priority": "high",
+  "created": "2026-12-21",
+  "started": "2026-12-21",
+  "assignees": [
+    "agent:codex"
+  ],
+  "notes": [
+    "A single CPU guest passed the pre-completion focus sample, then Launcher3 hit a ten-second WindowContext.finalize timeout with ContextImpl.destroy calling getSimpleName. Original process death rejected by replay despite restart. Compare scheduler delay and finalizer timing without increasing the watchdog."
+  ]
+}

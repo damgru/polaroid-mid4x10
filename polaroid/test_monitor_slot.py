@@ -461,6 +461,38 @@ class SlotTest(unittest.TestCase):
         with self.assertRaisesRegex(ValueError, "missing PWM0 response to 0[.]5"):
             check_sweep(log, require_boot=True)
 
+    @unittest.skipUnless(os.getenv("DW_PHASE_LOGS"), "needs the single-CPU LVDS guest consoles")
+    def test_lvds_complete_phase_run(self):
+        from check_pwm import check_handoff, check_sweep
+        from monitor_slot import check_lvds_present, check_lvds_renderer
+        from sd_panel import check_android_panel
+        from tee_image import verify_boot_completed, verify_desktop, verify_early_home
+
+        folder = Path(os.environ["DW_PHASE_LOGS"])
+        log = (folder / "guest.log").read_bytes()
+        secure = (folder / "tee.log").read_bytes()
+        verify_slot_boot(log, secure, dw_card=True)
+        check_android_panel(log, backlight=True)
+        check_handoff(log)
+        check_sweep(log, require_boot=True)
+        check_lvds_renderer(log)
+        check_lvds_present(log)
+        verify_boot_completed(log, secure)
+        verify_early_home(log)
+        verify_desktop(log)
+
+    @unittest.skipUnless(os.getenv("DW_WEBVIEW_LOGS"), "needs the WindowContext failure control")
+    def test_lvds_timeout_after_focus(self):
+        from tee_image import verify_early_home
+
+        log = (Path(os.environ["DW_WEBVIEW_LOGS"]) / "guest.log").read_bytes()
+        before, after = log.split(b"\nMID4X10-early-window-end\r\n", 1)
+        self.assertIn(b"\nMID4X10-lock-check=ready\r\n", before)
+        verify_early_home(before + b"\nMID4X10-early-window-end\r\n")
+        self.assertIn(b"android.window.WindowContext.finalize() timed out after 10 seconds", after)
+        with self.assertRaisesRegex(ValueError, "desktop process exited|repeated start"):
+            verify_early_home(log)
+
     def test_dw_preload_acknowledgement(self):
         from monitor_slot import check_preload_setting
         pms = b"I/boot_progress_pms_ready(  609): 276935\r\n"
@@ -684,7 +716,9 @@ input() { [ "$*" = "keyevent WAKEUP" ]; }
 dumpsys() {
     case "$3" in
         power) if [ "$i" = 2 ]; then echo "  mBootCompleted=true"; fi ;;
-        display) echo "  mScreenState=ON"; echo "  mScreenBrightness=$v" ;;
+        display) echo "  mScreenState=ON"; echo "  mScreenBrightness=$v"
+                 echo "  mScreenUpdatePending=false"; echo "  mActualBacklight=$v"
+                 echo "  mBacklightChangeInProgress=false" ;;
     esac
 }
 cmd() {
@@ -711,6 +745,16 @@ cmd() {
                                b'if [ "$wait_s" = 8 ]; then echo "  mScreenBrightness=0.1"; '
                                b'else echo "  mScreenBrightness=$v"; fi')
         check_sweep(run(late), require_boot=True)
+        for field, stale in ((b"mScreenUpdatePending=false", b"mScreenUpdatePending=true"),
+                             (b"mActualBacklight=$v", b"mActualBacklight=0.1"),
+                             (b"mBacklightChangeInProgress=false", b"mBacklightChangeInProgress=true")):
+            result = run(fixture.replace(field, stale))
+            self.assertIn(b"MID4X10-brightness-timeout", result)
+            self.assertNotIn(b"MID4X10-request=0.75", result)
+        pending = fixture.replace(b'echo "  mBacklightChangeInProgress=false"',
+                                  b'if [ "$wait_s" = 8 ]; then echo "  mBacklightChangeInProgress=true"; '
+                                  b'else echo "  mBacklightChangeInProgress=false"; fi')
+        check_sweep(run(pending), require_boot=True)
         field = b'echo "  mScreenBrightness=$v"'
         for fault in (b'echo "  mScreenBrightness=0.1"',
                       field + b'; if [ -n "$v" ]; then return 1; fi',

@@ -1,0 +1,17 @@
+{
+  "tadu": 2,
+  "id": "t-c2960adc-272a-44bb-9f39-b5bb953d2a22",
+  "title": "Wait for Android photonic modulator before completing the DW brightness step",
+  "state": "in_progress",
+  "category": "general",
+  "type": "task",
+  "priority": "high",
+  "created": "2026-12-21",
+  "started": "2026-12-21",
+  "assignees": [
+    "agent:codex"
+  ],
+  "notes": [
+    "Dual USB trial returned mScreenBrightness=0.5 before actual duty 924 after the end marker. Added modulator checks with mock stale, pending and late responses. Live rerun in progress."
+  ]
+}

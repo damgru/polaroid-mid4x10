@@ -12,6 +12,7 @@
     "agent:codex"
   ],
   "notes": [
-    "Dual USB control completed BOOT_COMPLETED but both samples retained NotificationShade. The awake marker preceded wake-result=1 with no successful request. Preserve dumpsys status and emit bounded tags for timeout, denial, mismatch, failed or ready. Shell tests include correct-looking output followed by failure. 379 passed. Await fresh guest evidence."
+    "Dual USB control completed BOOT_COMPLETED but both samples retained NotificationShade. The awake marker preceded wake-result=1 with no successful request. Preserve dumpsys status and emit bounded tags for timeout, denial, mismatch, failed or ready. Shell tests include correct-looking output followed by failure. 379 passed. Await fresh guest evidence.",
+    "ARM single CPU guest emitted awake, lock-check=ready, requested and wake-result=0. Early focus passed before a later Launcher3 finalizer timeout. Await dual CPU USB control."
   ]
 }

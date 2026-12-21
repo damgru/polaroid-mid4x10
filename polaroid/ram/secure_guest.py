@@ -59,8 +59,12 @@ BRIGHTNESS_SWEEP = (
     b'case "$v:$level" in 0.25:0.25|0.25:0.2519685|0.75:0.75|0.75:0.7519685|0.5:0.5) ;; '
     b'*) continue;; esac; '
     b'state=$({ dumpsys -t 20 display 2>&1 && echo ok; } | '
-    b'grep -E "^  mScreenState=|^  mScreenBrightness=|^ok$|DUMP TIMEOUT|Permission Denial|Permission denied"); '
-    b'[ "$state" = "$(printf "  mScreenState=ON\\n  mScreenBrightness=%s\\nok" "$level")" ] || continue; '
+    # DisplayPowerState publishes mActualBacklight before requestDisplayState
+    # returns. Wait for the modulator to finish that call as well.
+    b'grep -E "^  m(ScreenState|ScreenBrightness|ScreenUpdatePending|ActualBacklight|'
+    b'BacklightChangeInProgress)=|^ok$|DUMP TIMEOUT|Permission Denial|Permission denied"); '
+    b'[ "$state" = "$(printf "  mScreenState=ON\\n  mScreenBrightness=%s\\n  mScreenUpdatePending=false'
+    b'\\n  mActualBacklight=%s\\n  mBacklightChangeInProgress=false\\nok" "$level" "$level")" ] || continue; '
     b'applied=1; echo MID4X10-result=$level; break; done; '
     b'[ "$applied" = 1 ] || { echo MID4X10-brightness-timeout; break; }; done; '
     b"dumpsys -t 20 display | grep -iE 'BrightnessReason|mScreenBrightness=|mScreenState='; "

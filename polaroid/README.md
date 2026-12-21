@@ -2125,6 +2125,29 @@ display. It discards partial dumps even when the expected field precedes
 the timeout. A stale or failed read cannot advance to the next level. The independent
 PWM check still requires the expected duty inside each request window.
 
+In a second dual-CPU USB trial, both the setting and mScreenBrightness
+reported 0.5 before PWM0 reached 924 ticks. DisplayPowerState updates
+mActualBacklight before the call that applies it returns. The test now
+requires matching mActualBacklight, no pending screen update and no
+backlight change in progress. This is a guest-side synchronization check.
+Only the independent PWM trace can confirm the duty in QEMU.
+
+One single-CPU run with asset timing enabled passed the full LVDS desktop
+test, including both focused Launcher3 samples, all three PWM steps and
+the user 0 boot completion callback. The screen enable event occurred at
+614243 ms of guest uptime. USB was disabled. A different single-CPU image
+with the WebView retry patch passed the initial credential and focus checks
+but the original Launcher3 later died. The watchdog reported a ten-second
+WindowContext.finalize timeout in ContextImpl.destroy at getSimpleName.
+The stack is a sample at timeout and cannot establish where the delay
+started. The later process restart invalidates that desktop result.
+Replay the successful and negative controls separately from polaroid:
+
+```sh
+DW_PHASE_LOGS=/private/phase python3 -B -m unittest test_monitor_slot.SlotTest.test_lvds_complete_phase_run
+DW_WEBVIEW_LOGS=/private/restart python3 -B -m unittest test_monitor_slot.SlotTest.test_lvds_timeout_after_focus
+```
+
 To exercise the desktop in the same VM, add `--dw-desktop POWER_TEST_KO`
 to the extended brightness command. Build the fixture separately:
 
