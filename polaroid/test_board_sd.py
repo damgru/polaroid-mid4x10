@@ -51,6 +51,52 @@ class BoardSdTest(unittest.TestCase):
                 from audit_image import Ext4
                 self.assertTrue(b" u0 NotificationShade}" in Ext4(data).contents("/local/tmp/windows.txt"))
 
+    @unittest.skipUnless(os.getenv("DW_WAKE_AUDIO"), "needs the late AudioFlinger timeout")
+    def test_audio_abort_despite_focused_desktop(self):
+        from audit_image import Ext4
+        folder = Path(os.environ["DW_WAKE_AUDIO"])
+        samples = (folder / "private.log").read_bytes()
+        data = folder / "data.raw"
+        log = board_sd.vm_logcat(data)
+        identity = board_sd.check_vm_user_boot(samples, log, wake=True)
+        fs = Ext4(data)
+        board_sd.check_vm_wake(samples, fs.contents("/local/tmp/wake.txt"),
+                               fs.contents("/local/tmp/windows.txt", limit=4 << 20), identity)
+        # The screen update did reach all three modules before the fatal
+        # report. The watchdog snapshot alone cannot establish HAL deadlock.
+        start = log.index(b"screen_toggled: 1", log.index(b"screen_toggled: 0"))
+        end = log.index(b"TimeCheck timeout for IAudioFlinger::setParameters", start)
+        for module in (b"default", b"r_submix", b"bluetooth"):
+            request = b'DeviceHalAidl: [' + module + b'] setParameters: parameters: "screen_state=on"'
+            start = log.index(request, start, end)
+            start = log.index(b"AHAL_Module: updateScreenState: " + module + b": 1", start, end)
+        self.assertIn(b"Blocked directly due to HAL call: DeviceHalAidl::setParameters", log)
+        with self.assertRaisesRegex(ValueError, "audioserver exited"):
+            qemu_early.check_vm_audio(samples)
+        with self.assertRaisesRegex(ValueError, "native crash"):
+            board_sd.check_vm_crashes(data)
+
+    @unittest.skipUnless(os.getenv("DW_WAKE_LATE"), "needs a first Launcher gain after wake")
+    def test_late_first_focus_despite_unlocked_desktop(self):
+        from audit_image import Ext4
+        from check_launch import check_keyguard
+        folder = Path(os.environ["DW_WAKE_LATE"])
+        samples = (folder / "private.log").read_bytes()
+        data = folder / "data.raw"
+        log = board_sd.vm_logcat(data)
+        qemu_early.check_vm_audio(samples)
+        board_sd.check_vm_crashes(data)
+        windows = Ext4(data).contents("/local/tmp/windows.txt", limit=4 << 20)
+        check_keyguard(windows)
+        self.assertRegex(windows, rb"mCurrentFocus=Window\{\w+ u0 com.android.launcher3/")
+        gains = [line for line in log.splitlines()
+                 if b"wm_on_top_resumed_gained_called:" in line and b"QuickstepLauncher" in line]
+        self.assertEqual(len(gains), 1)
+        wake = log.index(b"screen_toggled: 1", log.index(b"screen_toggled: 0"))
+        self.assertGreater(log.index(gains[0]), wake)
+        with self.assertRaisesRegex(ValueError, "missing initial Launcher3 resume"):
+            board_sd.check_vm_user_boot(samples, log, wake=True)
+
     @unittest.skipUnless(os.getenv("DW_WAKE_DESKTOP"), "needs the private post-broadcast wake trial")
     def test_post_boot_desktop(self):
         from audit_image import Ext4

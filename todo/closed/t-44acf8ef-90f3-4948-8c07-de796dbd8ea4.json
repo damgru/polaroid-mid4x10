@@ -1,0 +1,19 @@
+{
+  "tadu": 2,
+  "id": "t-44acf8ef-90f3-4948-8c07-de796dbd8ea4",
+  "title": "Replay post-wake AudioFlinger setParameters timeout and late first Launcher focus",
+  "state": "done",
+  "category": "general",
+  "type": "task",
+  "priority": "high",
+  "created": "2026-12-21",
+  "started": "2026-12-21",
+  "assignees": [
+    "agent:codex"
+  ],
+  "closed": "2026-12-21",
+  "result": "Replay post-wake AudioFlinger setParameters timeout and late first Launcher focus",
+  "evidence": [
+    "Two complete 480-sample QEMU failures replayed with separate negative controls. FIFO saw a setParameters timeout despite screen updates in all three audio modules. SCHED_OTHER saw Launcher gain top only after wake. Both negative controls and the successful desktop control passed."
+  ]
+}

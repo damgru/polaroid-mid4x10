@@ -2910,6 +2910,29 @@ these runs do not show a wake latency improvement. All three used the
 same RenderEngine option. Its effect on ART finalizer deadlines remains
 unproven. No physical suspend or wake was exercised.
 
+Two additional runs with the patched Bluetooth service failed different
+checks. Both finished with Launcher3 focused and the keyguard hidden.
+The final window alone would have given two false positives.
+
+* Default RenderEngine scheduling. All 74 samples that caught RenderEngine
+  on CPU showed SCHED_FIFO at RT priority 2. AudioFlinger timed out on
+  setParameters during wake. TimeCheck reported 12615.7 ms elapsed against
+  5000 ms, with DeviceHalAidl::setParameters pending. The default,
+  r_submix and bluetooth modules all logged the screen-on update before
+  the fatal report. The later stack showed the Binder thread pool. This
+  does not prove a deadlock inside the audio driver. Audioserver restarted
+  and left a native crash report.
+* Ordinary scheduling. All 49 RenderEngine observations showed SCHED_OTHER.
+  The audio process survived. Launcher3 resumed and paused without gaining
+  top state before wake. It gained top state only on the later launch.
+
+Each guest ran for 480 samples. These observations use the current task's
+policy and rt_priority fields from the matching kernel debug symbols.
+The comparison cannot establish why either failure occurred. To replay
+both negative controls set `DW_WAKE_AUDIO` and `DW_WAKE_LATE` respectively
+to the private trial directories and run `python3 -B -m unittest test_board_sd`
+from polaroid. Each directory needs private.log and data.raw.
+
 Replay with `DW_WAKE_DESKTOP` pointing to the private directory containing
 `private.log` and the journal-replayed `data.raw` from the same observation.
 Run `python3 -B -m unittest test_board_sd.BoardSdTest.test_post_boot_desktop`
