@@ -1033,7 +1033,7 @@ def early(build, *, memory=False, full_stock=None, irq=False, timer=False, pid1=
           boot_cpu_only=False, qemu_storage_trace=False, qemu_wakeup_stats=False, qemu_quad=False,
           check_seeder=False, loader_entry=False, relocated_entry=False, same_monitor=False,
           selector_record=False, check_generic_uprobes=False, store_uboot=None, single_bank=False, sd_idblock=None,
-          dw_monitor_qemu=None, dw_withhold_rng=False, dw_crypto_v1=None):
+          dw_monitor_qemu=None, dw_withhold_rng=False, dw_crypto_v1=None, check_all_uprobes=False):
     require(not dw_crypto_v1 or (dw_monitor_qemu and not dw_withhold_rng and not qemu_rng
                                  and not qemu_monitor_framework and not qemu_h5_client),
             "virtual Crypto v1 needs the early DW monitor guest without virtio RNG")
@@ -1047,7 +1047,7 @@ def early(build, *, memory=False, full_stock=None, irq=False, timer=False, pid1=
     require(sd_idblock is None or store_uboot, "SD ID block requires --store-uboot")
     require(store_uboot is None or (selector_record and stock_slot and loader_args == "android"),
             "stored U-Boot requires --selector-record, --stock-slot and --loader-args android")
-    require(not check_generic_uprobes or qemu_monitor, "generic uprobe check requires --qemu-monitor")
+    require(not (check_generic_uprobes or check_all_uprobes) or qemu_monitor, "uprobe check requires --qemu-monitor")
     require(not selector_record or (same_monitor and qemu_sd_guard and boot_cpu_only),
             "stored selector requires --same-monitor --qemu-sd-guard --boot-cpu-only")
     require(not same_monitor or relocated_entry, "same monitor needs --relocated-entry")
@@ -1398,10 +1398,10 @@ def early(build, *, memory=False, full_stock=None, irq=False, timer=False, pid1=
                                            dual=qemu_dual, quad=qemu_quad, storage_trace=qemu_storage_trace,
                                            wakeup_stats=qemu_wakeup_stats)
                 check_sd_medium(actual, normal)
-                if check_generic_uprobes:
+                if check_generic_uprobes or check_all_uprobes:
                     import check_uprobe
-                    check_uprobe.check(normal)
-                    print(check_uprobe.SUCCESS)
+                    check_uprobe.check(normal, all_objects=check_all_uprobes)
+                    print(check_uprobe.ALL_SUCCESS if check_all_uprobes else check_uprobe.SUCCESS)
                 if qemu_storage_trace:
                     from storage_trace import report
                     report(normal)
@@ -1538,6 +1538,8 @@ if __name__ == "__main__":
                         help="verify the VQ0 download with --qemu-h5 (default ROM 0)")
     parser.add_argument("--qemu-rom", type=int, choices=(0, 1), default=0,
                         help="select the simulated controller revision for --qemu-vq0")
+    parser.add_argument("--check-all-uprobes", action="store_true",
+                        help="require the complete Android 17 UprobeStats pin set")
     parser.add_argument("--check-generic-uprobes", action="store_true",
                         help="require both maps and all seven generic UprobeStats programs with --qemu-monitor")
     parser.add_argument("--qemu-sd-guard", action="store_true",
@@ -1588,7 +1590,7 @@ if __name__ == "__main__":
               selector_record=args.selector_record, store_uboot=args.store_uboot,
               single_bank=args.single_bank, sd_idblock=args.sd_idblock, dw_monitor_qemu=args.dw_monitor_qemu,
               dw_withhold_rng=args.dw_withhold_rng, dw_crypto_v1=args.dw_crypto_v1,
-              check_generic_uprobes=args.check_generic_uprobes,
+              check_generic_uprobes=args.check_generic_uprobes, check_all_uprobes=args.check_all_uprobes,
               loader_fdt=args.loader_fdt, loader_args=args.loader_args, trust_gap=args.trust_gap,
               qemu_monitor=args.qemu_monitor, qemu_radio=args.qemu_radio, qemu_h5=args.qemu_h5,
               qemu_vq0=args.qemu_vq0, qemu_rom=args.qemu_rom, qemu_h5_client=args.qemu_h5_client,

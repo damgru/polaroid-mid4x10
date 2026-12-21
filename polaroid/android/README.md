@@ -3295,6 +3295,77 @@ system readback and reached the pre-IRQ checkpoint with the board
 device tree. This stops before Android loads any APEX. The physical
 tablet has not run this image.
 
+#### ARM32 Quick entry probes
+
+The following patch extends the generic patch above on the board-specific
+Android 17 r1 tree. Apply it **after** mid4x10-uprobe32.patch. Build the
+entire APEX including its Rust bindings and daemon, then the system image.
+Both patches target a 32-bit kernel. Keep the unmodified source tree for
+the standalone test. Use Android Clang on PATH and a Linux host C compiler
+for the synthetic frames.
+
+```sh
+python3 -B polaroid/ram/quick_smoke.py "$CLEAN_AOSP"
+patch="$PWD/polaroid/android/mid4x10-quick32.patch"
+git -C "$AOSP/packages/modules/UprobeStats" apply --check "$patch"
+git -C "$AOSP/packages/modules/UprobeStats" apply "$patch"
+# In the configured Android build shell at the AOSP root:
+m com.android.uprobestats systemimage
+```
+
+The previous programs assumed ARM64 SP and PC offsets. The ARM32 frame
+places SP at byte 52 and PC at byte 60. For direct instance method entry,
+ART passes ArtMethod in R0, the receiver in R1 and the first two
+single-word parameters in R2 and R3. See GetStackOffsetOf in
+`art/compiler/optimizing/code_generator.h` and GetNextLocation in
+`code_generator_arm_vixl.cc`. Each preceding dex word reserves four
+bytes even if passed in registers, in addition to the method slot.
+These offsets are specific to the Android 17 signatures.
+
+| Method | Stack offsets in bytes at entry |
+| --- | --- |
+| updateDeviceIdleTempAllowlist | adding 16, duration 20–27, type 28, reason code 32, reason 36, calling UID 40 |
+| bindServiceLocked | intent 16, flags 28–35, calling package 56 |
+| setComponentEnabledSetting | calling package 24 |
+| startActivityAsUser | request code 36, flags 40, user ID 52, incoming user check 56 |
+
+A host fixture executes the patched C decoders with synthetic registers,
+stack words, strings and ring buffers. It exercises both halves of each
+64-bit value and the bind flag filter. Six event layouts were checked for
+ARM32, AArch64 and BPF with Android Clang r584948b and r596125. The
+allowlist, bind and activity records now use fixed-width fields and
+occupy 296, 656 and 160 bytes respectively. A producer-only update can
+make the old ARM daemon misinterpret samples. Updating the daemon alone
+leaves the old BPF context accesses incompatible. Install or revert
+the complete APEX as a unit. The original generic-only check remains
+available for older images.
+
+The private package passed host_apex_verifier, AVB verification and
+comparison of the outer signer with the product. The system image
+retained the APEX ownership, mode and label and 2660 other regular
+files were unchanged. In the virtual DesignWare SD guest with the
+Crypto v1 model, the Android loader pinned all seven objects' maps
+and programs before Zygote and SurfaceFlinger. A separate diagnostic
+card with the updated system reached second-stage init in QEMU.
+
+```sh
+python3 -B polaroid/check_uprobe.py --all-objects "$NEW_CONSOLE"
+UPROBE_LOG="$GENERIC_ONLY_CONSOLE" UPROBE_ALL_LOG="$NEW_CONSOLE" \
+  python3 -B -m unittest discover -s polaroid -p test_uprobe.py
+```
+
+The loader result does not establish attachment or telemetry delivery.
+The tested kernel has CONFIG_UPROBE_EVENTS unset. Linux 7.3.9
+`arch/arm/probes/uprobes/core.c` decodes ARM instructions and lacks
+Thumb support. The ARM ART compiler emits Thumb2. Also,
+GetNopUprobeMethodEntryHookAddress in
+`art/runtime/arch/arm/entrypoints_init_arm.cc` returns null. The
+startActivityAsUser test retains its existing map name but the
+ARM32 decoder expects direct AOT entry, never the ARM64 JIT stub.
+Managed object field offsets and runtime string decoding remain
+unverified. The BitmapAllocation, Binder and Accessibility record
+mismatches described above and the separate fuseMedia error remain open.
+
 #### ARM32 accounting experiment
 
 Use a dedicated Android 17 r1 source checkout for this board. This

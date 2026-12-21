@@ -1845,7 +1845,10 @@ a successful vdc earlyBootEnded at 26.2 s. The Tethering loader loaded
 all five expected BPF objects, netd1shot returned zero and netd
 started. Zygote and SurfaceFlinger started at 68.6 and 74.2 s.
 The kernel build still emitted resolve_btfids warnings. In the guest
-ArtTest, ProcessManagement and DisruptiveApp still failed to load.
+ArtTest, ProcessManagement and DisruptiveApp failed to load in that image.
+The subsequent [ARM32 Quick build](android/README.md#arm32-quick-entry-probes)
+loaded all seven objects. Replace `--check-generic-uprobes` with
+`--check-all-uprobes` to require all 15 maps and 25 programs.
 This run ends before boot completion and does not test a Wi-Fi link.
 
 #### Private normal-mode SD boot block
