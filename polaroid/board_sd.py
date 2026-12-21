@@ -81,26 +81,35 @@ def check_tree(path, uid, *, single_bank=False):
     return line.rstrip("\n")
 
 
+def vm_entries(data, directory):
+    result = subprocess.run(["debugfs", "-R", "ls -p " + directory, data],
+                            capture_output=True, check=True)
+    require(not result.stderr.splitlines()[1:], "cannot read guest diagnostic directory")
+    names = []
+    for line in result.stdout.splitlines():
+        if not line:
+            continue
+        fields = line.split(b"/")
+        require(len(fields) == 8 and fields[1].isdigit(), "invalid guest directory listing")
+        if int(fields[1]):
+            names.append(fields[5])
+    require(names[:2] == [b".", b".."], "missing guest directory")
+    return names[2:]
+
+
+def vm_art_cache(data):
+    """Count only generated artifacts belonging to the fixed APEX APK profile."""
+    from android import build_apex_preopt as pre
+    names = set(vm_entries(data, "/dalvik-cache/arm"))
+    expected = {pre.stem(apk).encode() + ext for apk in pre.targets() for ext in (b".dex", b".vdex")}
+    return len(expected & names)
+
+
 def check_vm_crashes(data):
     """Report only categories. Never print files or guest names."""
-    def entries(directory):
-        result = subprocess.run(["debugfs", "-R", "ls -p " + directory, data],
-                                capture_output=True, check=True)
-        require(not result.stderr.splitlines()[1:], "cannot read guest diagnostic directory")
-        names = []
-        for line in result.stdout.splitlines():
-            if not line:
-                continue
-            fields = line.split(b"/")
-            require(len(fields) == 8 and fields[1].isdigit(), "invalid guest directory listing")
-            if int(fields[1]):
-                names.append(fields[5])
-        require(names[:2] == [b".", b".."], "missing guest directory")
-        return names[2:]
-
-    require(not entries("/tombstones"), "guest native crash files present")
-    require(not entries("/anr"), "guest ANR files present")
-    for record in entries("/system/dropbox"):
+    require(not vm_entries(data, "/tombstones"), "guest native crash files present")
+    require(not vm_entries(data, "/anr"), "guest ANR files present")
+    for record in vm_entries(data, "/system/dropbox"):
         tag = record.partition(b"@")[0].lower()
         require(not re.search(rb"(?:^|_)(?:crash|anr|watchdog|tombstone)(?:_|$)", tag),
                 "guest DropBox crash, ANR or watchdog record")
@@ -119,6 +128,7 @@ def inspect_vm_data(tmp):
                     "count=1536", "conv=sparse,excl", "status=none"], cwd=tmp, check=True)
     require(data.stat().st_size == 1536 << 20, "short VM data copy")
     subprocess.run(["e2fsck", "-p", "-E", "journal_only", data], check=True, capture_output=True)
+    print(f"VM data contains {vm_art_cache(data)}/42 APEX application cache files")
     check_vm_crashes(data)
     print("PASS no tombstones, ANR files or DropBox crash markers on the sampled VM data")
 

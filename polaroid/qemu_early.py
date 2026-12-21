@@ -683,7 +683,17 @@ def exec_second_stage(sock, syms, read, stop):
 
 def second_stage(sock, syms, read, stop, base, size, vkms=False, vkms_seconds=None,
                  check_seeder=False, dw_services=None):
-    exec_second_stage(sock, syms, read, stop)
+    if dw_services == "vm-boot-property":
+        # A file-backed snapshot can take longer to reach the next exec
+        # under host I/O contention. Keep the guest clock and checks intact.
+        previous = sock.gettimeout()
+        try:
+            sock.settimeout(120)
+            exec_second_stage(sock, syms, read, stop)
+        finally:
+            sock.settimeout(previous)
+    else:
+        exec_second_stage(sock, syms, read, stop)
     if check_seeder:
         trace_seeder(sock, syms, read, stop)
     # Read-only samples of the guest log. Keep the reboot and panic guards armed.

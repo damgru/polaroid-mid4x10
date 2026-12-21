@@ -2742,6 +2742,26 @@ the final e2fsck. A mismatched product failed the TelephonyProvider.odex
 comparison without publishing a copy. File presence cannot establish
 that ART reused them or that startup became faster.
 
+In two PL330 trials of the same low-rate system without the render
+node, init handled sys.boot_completed=1 in sample 246 without preopt
+and in sample 153 with it. Samples are five seconds of host observation
+apart plus debugger overhead. The service lifetime reported for artd
+was 448.76 and 118.49 guest seconds respectively. The earlier control
+snapshot taken during startup had 42 matching .dex and .vdex names in
+/dalvik-cache/arm. The preverified run's stopped snapshot had none.
+The explicit data check counts only the 21 known APEX APK pairs.
+These are two observations at different times under shared host load,
+not a device benchmark. Both task traces include crash_dump32, even
+though the stopped preverified snapshot had no tombstone. Replay the
+comparison with DW_VM_BOOT_PROPERTY and DW_VM_PREOPT pointing at the
+corresponding private directories and run
+test_board_sd.BoardSdTest.test_preopt_data_comparison.
+
+The first named-overlay attempt timed out in the debugger while
+waiting for an init exec. The VM property profile now allows 120 seconds
+per debugger request only during the two init execs, then restores
+the original timeout. The guest watchdog is unchanged.
+
 ```sh
 python3 -B polaroid/prepare_vm_copy.py "$VKMS_RAW" "$lab/lvds.raw" \
   --lvds-egl "$MESA_VM_BUILD/mesa-package"

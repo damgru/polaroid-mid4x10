@@ -27,6 +27,24 @@ TOKENS = (
 
 
 class BoardSdTest(unittest.TestCase):
+    @unittest.skipUnless(os.getenv("DW_VM_BOOT_PROPERTY") and os.getenv("DW_VM_PREOPT"),
+                         "needs matched PL330 control and preverified application runs")
+    def test_preopt_data_comparison(self):
+        from check_vm_keystore import check_vm_snapshots
+        for key, expected, samples in (("DW_VM_BOOT_PROPERTY", 42, 246), ("DW_VM_PREOPT", 0, 153)):
+            root = Path(os.environ[key])
+            data = root / ("data.raw" if expected else "after/data.raw")
+            self.assertEqual(board_sd.vm_art_cache(data), expected)
+            log = (root / "private.log").read_bytes()
+            size = 128 << 10
+            self.assertEqual(len(log), samples * (size + 1))
+            check_vm_snapshots(log, size)
+            qemu_early.check_dw_seeder(log, jitter=True)
+            qemu_early.check_graphics_services(log, animation=True)
+            qemu_early.check_vm_system_server(log, size)
+            qemu_early.check_vm_boot_property(log, size)
+            self.assertTrue(b"crash_dump32" in (root / "tasks.log").read_bytes())
+
     def test_check_data_needs_boot_property(self):
         with self.assertRaisesRegex(ValueError, "VM data check needs"):
             board_sd.assemble(Namespace(store_uboot=None, dw_vm_check_data=True), None)
