@@ -1975,6 +1975,14 @@ Run the C regression and replay a private merged brightness trace with
 `WIN0_LOG=/path/to/normal.log python3 -B -m unittest discover -s polaroid -p test_vop_sample.py`.
 Without WIN0_LOG only the synthetic mappings are exercised.
 
+With the VM runtime profile and software Mesa, the composer attached
+LVDS-1 as the primary display and init started bootanim. Both WIN0
+markers followed the successful panel query. The private replay passed
+with 19,200 sampled pixels per buffer. The synthetic regression also
+rejects stale RGB with alpha changes, invalid page entries and
+out-of-range physical addresses. This observation requires neither a
+completed Android boot nor a successful framework brightness request.
+
 #### DesignWare SD with a diagnostic in-process jitter source
 
 To repeat the no-monitor experiment above, add

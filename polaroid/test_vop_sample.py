@@ -12,6 +12,8 @@ class VopSampleTest(unittest.TestCase):
         log = Path(os.environ["WIN0_LOG"]).read_bytes()
         from sd_panel import check_android_panel
         check_android_panel(log, backlight=True)
+        self.assertLess(log.index(b"init: ... started service 'bootanim' has pid "), log.index(b"MID4X10-WIN0"))
+        self.assertLess(log.index(b"MID4X10-panel-end"), log.index(b"MID4X10-WIN0"))
         traces = [line for line in log.splitlines() if b"MID4X10-WIN0" in line]
         self.assertEqual(traces, [b"MID4X10-WIN0 1024x600 varied=1", b"MID4X10-WIN0 1024x600 varied=2"])
 
