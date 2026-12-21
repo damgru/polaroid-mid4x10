@@ -518,15 +518,15 @@ def check_vm_display(log):
             b"started service 'zygote' has pid " in log, "missing SurfaceFlinger or zygote start")
 
 
-def check_vm_process_exits(sample):
+def check_vm_process_exits(sample, services=(b"vendor.graphics.allocator", b"vendor.hwcomposer-3",
+                                            b"surfaceflinger", b"zygote")):
     """Stop a long graphics trial as soon as its original service is lost."""
-    for service in (b"vendor.graphics.allocator", b"vendor.hwcomposer-3", b"surfaceflinger", b"zygote"):
+    for service in services:
         require(b"init: Service '" + service + b"'" not in sample, service.decode() + " exited")
 
 
 def check_graphics_services(log, *, animation=False):
     """Match service PIDs across overlapping kernel snapshots."""
-    check_vm_process_exits(log)
     seen = set()
     for service, domain, interface in (
             (b"vendor.graphics.allocator", b"hal_graphics_allocator_default", b"graphics.allocator.IAllocator/default"),
@@ -534,6 +534,7 @@ def check_graphics_services(log, *, animation=False):
             (b"surfaceflinger", None, None), (b"zygote", None, None)):
         starts = set(re.findall(rb"started service '" + re.escape(service) + rb"' has pid ([1-9]\d*)\b", log))
         require(len(starts) == 1 and not seen.intersection(starts), "missing or repeated " + service.decode())
+        check_vm_process_exits(log, (service,))
         seen.update(starts)
         if animation and service == b"surfaceflinger":
             callers = set(re.findall(rb"Processed ctl\.start for 'bootanim' from pid: ([1-9]\d*) "

@@ -162,6 +162,8 @@ class BoardSdTest(unittest.TestCase):
         self.assertTrue(b"started service 'surfaceflinger' has pid 332" in log[:-size])
         self.assertTrue(b"init: Service 'surfaceflinger' (pid 332) received SIGABRT" in log[-size:])
         self.assertTrue(b"started service 'surfaceflinger' has pid 549" in log[-size:])
+        with self.assertRaisesRegex(ValueError, "surfaceflinger exited"):
+            qemu_early.check_vm_process_exits(log[-size:])
         with self.assertRaisesRegex(ValueError, "missing or repeated surfaceflinger"):
             qemu_early.check_graphics_services(log, animation=True)
         # Match only the crashing thread. Do not print the private crash report.
