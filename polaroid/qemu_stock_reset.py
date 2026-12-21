@@ -116,6 +116,7 @@ def mini_snapshot(sock, image):
             require(regs[13] == 0x63284014 and regs[16] & 255 == 0x92, "wrong MiniLoader IRQ stack")
     require(regs[13] == 0x632b4014 and regs[16] & 255 == 0xb3, "unexpected nonsecure Thumb state")
     compare(sock, 0x63001000, image[0x3bc:0xf478])
+    return regs
 
 
 def verify_mini(trace, secure):

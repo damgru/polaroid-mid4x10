@@ -4,6 +4,7 @@ from importlib.util import find_spec
 from pathlib import Path
 import unittest
 
+from qemu_mini_irq import ENTRY, check_console, check_resume, run as run_irq
 from qemu_stock_reset import BASE, RESET_PATH, run, run_mini, verify_mini, verify_reset
 
 
@@ -28,6 +29,33 @@ class ResetTest(unittest.TestCase):
                          "needs single-core monitor, patched QEMU and pinned RK3126 MiniLoader")
     def test_mini_entry(self):
         run_mini(*(Path(os.environ[k]) for k in ("RKRAM_WORK", "MINI_QEMU", "RKBIN_INPUTS")))
+
+    @unittest.skipUnless(all(os.getenv(k) for k in ("RKRAM_WORK", "MINI_QEMU", "RKBIN_INPUTS")),
+                         "needs single-core monitor, patched QEMU and pinned RK3126 MiniLoader")
+    def test_irq_entry(self):
+        run_irq(*(Path(os.environ[k]) for k in ("RKRAM_WORK", "MINI_QEMU", "RKBIN_INPUTS")))
+
+    def test_irq_resume(self):
+        before = (*range(15), ENTRY, 0x600000b3)
+        after = (*range(5), 0x63000000, *range(6, 15), ENTRY + 2, before[16])
+        check_resume(before, after, after[5])
+        for i in range(17):
+            bad = list(after)
+            bad[i] ^= 1
+            with self.assertRaises(ValueError):
+                check_resume(before, tuple(bad), after[5])
+        with self.assertRaises(ValueError):
+            check_resume((*before[:16], 0xf3), (*after[:16], 0xf3), after[5])
+
+    def test_irq_console(self):
+        report = "E/TC: Mask unhandled interrupt (null):33\n"
+        check_console(report, True)
+        check_console("", False)
+        for bad in ("", report * 2, report.replace(":33", ":34"), report + "E/TC: unrelated"):
+            with self.assertRaises(ValueError):
+                check_console(bad, True)
+        with self.assertRaises(ValueError):
+            check_console(report, False)
 
     def test_reset_trace(self):
         secure = "I/TC: Primary CPU switching to normal world boot\n"

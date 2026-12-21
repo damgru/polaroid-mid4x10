@@ -428,9 +428,27 @@ The low CPSR byte was 0x93 in SVC and 0x92 in IRQ. Execution stopped
 at the relocated Thumb entry 0x6300d014 with 0xb3. The separate
 Unicorn run reaches that address with 0xf3. FIQ remains unmasked in
 the OP-TEE guest despite the MiniLoader mask request. Do not equate
-the two CPU states. No interrupt delivery or storage code was tested
-in this guest. Check interrupt ownership and routing before attempting
-a continuous monitor-to-loader run.
+the two CPU states.
+
+Run two additional guests to test interrupt routing at the Thumb entry.
+
+```sh
+python3 -B polaroid/qemu_mini_irq.py "$RKRAM_WORK" "$MINI_QEMU" "$RKBIN_INPUTS"
+```
+
+Use the matching OP-TEE 4.9 ELF with symbols and cross nm. Breakpoints
+depend on this build's instruction layout. At the monitor return the
+SCR operand is 5 (NS and FIQ set, FW clear). The debugger configures
+the virtual GICv2 and triggers PL011 TX interrupt 33 at Thumb entry.
+In group 1 the masked IRQ remains pending. In group 0 the monitor
+receives the FIQ, adjusts the return link to 0x6300d014 and dispatches
+ID 33. OP-TEE reports the unhandled source once, masks it and clears
+its active state. In both guests the first Thumb load changes only
+r5 and PC. The test compares r0 through r15 and CPSR.
+
+This stimulus uses QEMU virt addresses and interrupt groups. It does
+not establish physical interrupt routing, test storage access or
+demonstrate a complete monitor-to-Android boot.
 
 This tests a proposed ordering. The VM preloads RAM and starts the
 monitor itself. Neither the physical first stage nor the clock and
