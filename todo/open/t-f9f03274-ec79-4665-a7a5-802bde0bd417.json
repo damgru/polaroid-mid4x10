@@ -1,0 +1,17 @@
+{
+  "tadu": 2,
+  "id": "t-f9f03274-ec79-4665-a7a5-802bde0bd417",
+  "title": "Wait for drawn Launcher3 and StatusBar in the early LVDS probe",
+  "state": "in_progress",
+  "category": "general",
+  "type": "task",
+  "priority": "high",
+  "created": "2026-12-21",
+  "started": "2026-12-21",
+  "assignees": [
+    "agent:codex"
+  ],
+  "notes": [
+    "A focused Launcher3 and a focused home with pending StatusBar failed the strict surface check in separate recordings. Added up to three short preflight dumps before the full window observation. Shell fixtures and replay of both pending recordings followed by a drawn one passed. New QEMU trial launched."
+  ]
+}

@@ -151,7 +151,19 @@ DESKTOP = WAKE + WAKE_REPORT + WINDOW_SAMPLE
 # A full window dump exceeded dumpsys' default ten seconds on one vCPU.
 DW_WINDOW_SAMPLE = WINDOW_SAMPLE.replace(b"dumpsys window -a", b"dumpsys -t 90 window -a")
 DW_DESKTOP = WAKE + WAKE_REPORT + DW_WINDOW_SAMPLE
-EARLY_HOME = EARLY_WAKE + WAKE_REPORT + DW_WINDOW_SAMPLE.replace(b"MID4X10-window-", b"MID4X10-early-window-")
+# Focus can precede the first presented Launcher or StatusBar surface.
+# Use the short windows section for scheduling only. The independent
+# full dump still has to pass check_windows with matching owners and task.
+DRAW_WAIT = (
+    b'for draw_try in 1 2 3; do '
+    b'drawn=$(dumpsys -t 45 window windows | '
+    b"""sed -n '/^  Window #/h; /^      Surface: shown=true .*mDrawState=HAS_DRAWN /{x;p;x;}' ); """
+    b'case "$drawn" in *" u0 StatusBar}:"*) case "$drawn" in '
+    b'*" u0 com.android.launcher3/com.android.launcher3.uioverrides.QuickstepLauncher}:"*) break;; '
+    b'esac;; esac; echo MID4X10-draw-wait=$draw_try; sleep 10; done; '
+)
+EARLY_HOME = (EARLY_WAKE + WAKE_REPORT + DRAW_WAIT
+              + DW_WINDOW_SAMPLE.replace(b"MID4X10-window-", b"MID4X10-early-window-"))
 
 
 def early_home_server(log):

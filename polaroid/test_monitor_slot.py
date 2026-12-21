@@ -746,6 +746,50 @@ cmd() { echo "$i $*"; }
                 self.assertEqual(slot_observed(log, h5_client=False, framework=False, health=True,
                                                desktop=True, lvds=True, brightness=True), done)
 
+    @unittest.skipUnless(all(os.getenv(key) for key in
+                             ("DW_DRAW_PENDING_LOGS", "DW_PHASE_LOGS", "DW_WEB_PAGE_LOGS")),
+                         "needs early Launcher, StatusBar and fully drawn guest samples")
+    def test_early_draw_recordings(self):
+        import re
+        from tee_image import verify_early_home
+        with tempfile.TemporaryDirectory() as tmp:
+            for index, key in enumerate(("DW_DRAW_PENDING_LOGS", "DW_WEB_PAGE_LOGS", "DW_PHASE_LOGS"), 1):
+                log = (Path(os.environ[key]) / "guest.log").read_bytes()
+                dump, = re.findall(rb"^MID4X10-early-window-start\r*\n(.*?)^MID4X10-early-window-end\r*$",
+                                   log, re.M | re.S)
+                (Path(tmp) / str(index)).write_bytes(dump.replace(b"\r\n", b"\n"))
+                if index == 1:
+                    with self.assertRaisesRegex(ValueError, "unverified surface for com.android.launcher3"):
+                        verify_early_home(log)
+            # Pass guest data as files, never as shell source.
+            fixture = b'sleep() { :; }\ndumpsys() { cat "$draw_try"; }\n'
+            result = subprocess.check_output(["sh"], cwd=tmp, timeout=5,
+                                             input=fixture + secure_guest.DRAW_WAIT + b"echo sample\n")
+            self.assertEqual(result, b"MID4X10-draw-wait=1\nMID4X10-draw-wait=2\nsample\n")
+
+    def test_early_draw_wait(self):
+        launcher = b"com.android.launcher3/com.android.launcher3.uioverrides.QuickstepLauncher"
+        drawn = b"      Surface: shown=true      mDrawState=HAS_DRAWN       mLastHidden=false"
+        pending = b"      Surface: shown=false      mDrawState=DRAW_PENDING       mLastHidden=true"
+
+        def run(home, bar, title=launcher):
+            fixture = (b'sleep() { :; }\ndumpsys() {\n'
+                       b'[ "$*" = "-t 45 window windows" ] || return 1\n'
+                       b'echo "  Window #4 Window{cd7 u0 StatusBar}:"\necho "' + bar +
+                       b'"\necho "  Window #7 Window{abc u0 ' + title + b'}:"\n'
+                       b'if [ "$draw_try" = 1 ]; then echo "' + pending +
+                       b'"; else echo "' + home + b'"; fi\n'
+                       b'echo "  Window #8 Window{fff u0 Other}:"\necho "' + drawn + b'"\n}\n')
+            return subprocess.check_output(["sh"], input=fixture + secure_guest.DRAW_WAIT +
+                                           b"echo sample\n", timeout=5)
+
+        self.assertEqual(run(drawn, drawn), b"MID4X10-draw-wait=1\nsample\n")
+        for result in (run(drawn, pending), run(pending, drawn), run(drawn, drawn, launcher + b"2")):
+            self.assertEqual(result.count(b"MID4X10-draw-wait="), 3)
+            self.assertTrue(result.endswith(b"sample\n"))
+        self.assertLess(secure_guest.EARLY_HOME.index(secure_guest.DRAW_WAIT),
+                        secure_guest.EARLY_HOME.index(b"echo MID4X10-early-window-start"))
+
     def test_brightness_console(self):
         from check_pwm import check_sweep
 

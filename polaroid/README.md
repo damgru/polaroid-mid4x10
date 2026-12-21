@@ -2330,6 +2330,21 @@ after the callback without another dismissal. Both samples require a
 focused, drawn Launcher3 window and a visible status bar. A first sample
 alone cannot pass the full test.
 
+Focus preceded drawing in two single-CPU recordings. The first had a
+pending StatusBar, the second a pending Launcher3 surface. After the
+focus probe and activity start-info, the guest now polls the windows
+section up to three times, ten seconds apart. Each retry prints
+`MID4X10-draw-wait`. Both windows must report shown and HAS_DRAWN
+in the same poll to stop waiting early. After the wait the full dump
+still has to pass all original checks. A timeout does not waive them.
+Replay from polaroid with the three private guest.log directories.
+
+```sh
+DW_DRAW_PENDING_LOGS=/private/launcher DW_WEB_PAGE_LOGS=/private/statusbar \
+  DW_PHASE_LOGS=/private/drawn python3 -B -m unittest \
+  test_monitor_slot.SlotTest.test_early_draw_recordings
+```
+
 In the two-core USB control, Android completed the user 0 broadcast,
 but NotificationShade retained window focus in both samples despite
 QuickstepLauncher being the focused activity. The console reported
