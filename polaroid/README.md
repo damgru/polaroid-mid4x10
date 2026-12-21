@@ -2216,7 +2216,10 @@ The trace does not establish which component retained that value.
 The guest now retries once if the setting reads back as the preceding
 step or its synchronized equivalent. It logs MID4X10-reapply, keeps
 the same four polls and still requires the final display state and PWM
-duty for each step. The new retry has passed shell fixtures only.
+duty for each step. A fresh run passed all three levels with 465, 1390 and 924 ticks.
+The guest did not need the retry, so only shell fixtures exercised
+that branch. This run lacked the health HAL lookup in the console
+and did not pass the independent health check.
 
 One single-CPU run with asset timing enabled passed the full LVDS desktop
 test, including both focused Launcher3 samples, all three PWM steps and
@@ -2549,7 +2552,32 @@ matching libminigbm_gralloc.so. Replace the corresponding files under
 /system/vendor/lib in an unshared VM copy with mode 0644 and the
 same_process_hal_file label, then verify every byte and run e2fsck -fn.
 The original EGL library targeted VKMS. Four libraries differed between
-these two trials.
+these two trials. A fresh run using the new CLI passed the same checks
+and verified the 4 GiB backing image was unchanged.
+
+To isolate EGL, the next control kept the old Gallium, mapper and gralloc
+libraries byte-identical and replaced only libEGL_mid4x10.so. The 105
+samples passed the bootanim replay. After journal recovery on a copy
+of the disposable data partition the tombstone directory was empty.
+This does not prove that the graphics stack continued to make progress.
+
+Reproduce the EGL-only substitution with a trusted unshared or shared
+VKMS VM system as input and a fresh output outside the checkout.
+The input must contain both nonsecure APEX packages. The helper checks
+the ARM32 library, preserves the EGL SELinux label, checks the bytes
+and runs e2fsck before publishing the private output. The general
+copy command without the option does not change EGL.
+
+```sh
+python3 -B polaroid/prepare_vm_copy.py "$VKMS_RAW" "$lab/lvds.raw" \
+  --lvds-egl "$MESA_VM_BUILD/mesa-package"
+DW_VKMS_SOURCE="$VKMS_RAW" DW_LVDS_MESA="$MESA_VM_BUILD/mesa-package" \
+  python3 -B -m unittest discover -s polaroid -p test_prepare_vm_copy.py
+```
+
+The older userdebug image lacks service.sf.prime_shader_cache=0.
+The current VM product already sets it. Keep this difference in mind
+when comparing RenderEngine CPU usage. Leave the tablet default intact.
 
 Replay the positive ring trace and the second negative control from
 polaroid. The private crash directory holds private.log and the plain

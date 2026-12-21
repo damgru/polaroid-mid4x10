@@ -1,11 +1,13 @@
 """Exercise private ext4 copy preparation on throwaway host images."""
+import hashlib
+import os
 from pathlib import Path
 import subprocess
 import tempfile
 import unittest
 from unittest.mock import patch
 
-from prepare_vm_copy import prepare, shared
+from prepare_vm_copy import EGL, prepare, shared
 
 
 class PrivateCopyTest(unittest.TestCase):
@@ -46,3 +48,35 @@ class PrivateCopyTest(unittest.TestCase):
             with self.assertRaises(ValueError):
                 prepare(self.source, self.output)
         self.assertFalse(self.output.exists())
+
+    def test_missing_software_hals_not_published(self):
+        with self.assertRaisesRegex(ValueError, "gatekeeper.nonsecure"):
+            prepare(self.source, self.output, lvds_egl=self.source.parent)
+        self.assertFalse(self.output.exists())
+
+    @unittest.skipUnless(os.getenv("DW_VKMS_SOURCE") and os.getenv("DW_LVDS_MESA"),
+                         "needs a private software VM and Rockchip Mesa")
+    def test_egl_only(self):
+        from audit_image import Ext4
+        source = Path(os.environ["DW_VKMS_SOURCE"])
+        package = Path(os.environ["DW_LVDS_MESA"])
+
+        def digest():
+            with source.open("rb") as stream:
+                return hashlib.file_digest(stream, "sha256").digest()
+
+        before = digest()
+        prepare(source, self.output, lvds_egl=package)
+        self.assertEqual(digest(), before)
+        old, new = Ext4(source), Ext4(self.output)
+        self.assertTrue(b"vkms" in old.contents(EGL))
+        self.assertTrue(new.contents(EGL) == (package / "egl/libEGL_mid4x10.so").read_bytes())
+        self.assertEqual(new.label(EGL), old.label(EGL))
+        self.assertRegex(new.read("stat", EGL), rb"Mode:\s+0644\b")
+        for path in ("libgallium_dri.so", "hw/mapper.minigbm.so", "libminigbm_gralloc.so"):
+            name = "/system/vendor/lib/" + path
+            self.assertTrue(old.contents(name, limit=64 << 20) == new.contents(name, limit=64 << 20))
+        other = self.output.with_name("duplicate.raw")
+        with self.assertRaisesRegex(ValueError, "expected VM VKMS EGL"):
+            prepare(self.output, other, lvds_egl=package)
+        self.assertFalse(other.exists())
