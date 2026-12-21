@@ -1,0 +1,19 @@
+{
+  "tadu": 2,
+  "id": "t-12636eed-a2ea-4e7b-bde1-ad727772c38e",
+  "title": "Run guarded Android KeyMint and Zygote with single-bank DRAM and OP-TEE no-map from SD",
+  "state": "done",
+  "category": "general",
+  "type": "task",
+  "priority": "high",
+  "created": "2026-12-21",
+  "started": "2026-12-21",
+  "assignees": [
+    "agent:codex"
+  ],
+  "closed": "2026-12-21",
+  "result": "Run guarded Android KeyMint and Zygote with single-bank DRAM and OP-TEE no-map from SD",
+  "evidence": [
+    "QEMU guarded SD single-bank with 136-sector ID block, one OP-TEE startup, earlyBootEnded exit 0, Zygote and SurfaceFlinger. Four invalid mounts rejected. All 120 tests passed including historical monitor logs, README validated. No physical boot."
+  ]
+}

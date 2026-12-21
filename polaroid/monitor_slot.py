@@ -268,7 +268,7 @@ def slot_observed(log, *, h5_client, framework, health=False, usb=False, desktop
 
 def boot(tmp, build, work, card, path, r2, base, blob, *, radio=False, trace_rng=False, h5_client=False,
          framework=False, health=False, low_rate=False, usb=False, desktop=False, single_queue=False, dual=False,
-         storage_trace=False, wakeup_stats=False, quad=False, loader_regs=None, shared=None):
+         storage_trace=False, wakeup_stats=False, quad=False, loader_regs=None, shared=None, trust_nomap=False):
     require((r2, base) == (0x65600000, 0x65bf0000), "unexpected RK monitor handoff")
     ram = tmp / "ram.gz"
     ram.write_bytes(blob)
@@ -277,7 +277,7 @@ def boot(tmp, build, work, card, path, r2, base, blob, *, radio=False, trace_rng
     normal, secure = secure_guest.boot(tmp, work, build / "arch/arm/boot/zImage", ram, args,
                                        card=card, timeout=timeout, rng=True, split_monitor=True, dual=dual, quad=quad,
                                        relocated_tree=path.read_bytes(), trace_rng=trace_rng, loader_regs=loader_regs,
-                                       shared=shared,
+                                       shared=shared, trust_nomap=trust_nomap,
                                        framework=framework, health=health, low_rate=low_rate, usb=usb,
                                        desktop=desktop, single_queue=single_queue, storage_trace=storage_trace,
                                        wakeup_stats=wakeup_stats,

@@ -2541,6 +2541,24 @@ instance served stock reset and Android. The guest started Zygote at
 seven programs. Observation ended before boot completion. This test
 cannot validate cold boot or an independent recovery route on the tablet.
 
+To match the contiguous 1 GiB firmware bank, replace `--trust-gap` in
+the stored U-Boot test with `--single-bank`. Keep `--selector-record`,
+`--relocated-entry --same-monitor --qemu-sd-guard --boot-cpu-only` and
+`--store-uboot "$RKBIN_INPUTS"`. Add `--sd-idblock "$RKDEV_SRC" "$MINI_LOADER"`
+to include the 136-sector normal SD block. The test still starts with
+MiniLoader in RAM. It does not exercise BootROM selection or DDR training.
+
+Linux reported 937052 KiB available out of 1048576 KiB. It excluded
+16 MiB at 0x68400000 for OP-TEE and 32 MiB at 0x9dc00000 for the boot logo
+from its linear mapping in all five boots. This does not establish hardware
+isolation. Four invalid cards failed the mount checks. On the valid card
+the test KeyMint and keystore2 reached earlyBootEnded (exit 0 at 17.91 s).
+Zygote started at 52.42 s and SurfaceFlinger at 55.82 s of guest time.
+This run stopped there. To replay the log checks, set `SINGLE_BANK_LOGS`
+and `SD_GUARD_LOGS` to the private directory with normal.log, secure.log,
+wrong-card.log, wrong-medium.log, wrong-uuid.log and short-data.log and run
+`python3 -m unittest test_shared_monitor test_sd_guard` from polaroid/.
+
 For the relocated single-core path with an in-memory marker use
 `--relocated-entry --same-monitor --qemu-sd-guard`. The positive guest
 stays paused while four separate QEMU guests test rejection. These

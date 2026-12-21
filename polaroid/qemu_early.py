@@ -895,7 +895,10 @@ def early(build, *, memory=False, full_stock=None, irq=False, timer=False, pid1=
           qemu_monitor_desktop=False, qemu_compact_heap=False, qemu_single_queue=False, qemu_media_speed=False,
           boot_cpu_only=False, qemu_storage_trace=False, qemu_wakeup_stats=False, qemu_quad=False,
           check_seeder=False, loader_entry=False, relocated_entry=False, same_monitor=False,
-          selector_record=False, check_generic_uprobes=False, store_uboot=None):
+          selector_record=False, check_generic_uprobes=False, store_uboot=None, single_bank=False, sd_idblock=None):
+    require(not single_bank or (not trust_gap and selector_record and store_uboot),
+            "single bank requires stored U-Boot and selector without --trust-gap")
+    require(sd_idblock is None or store_uboot, "SD ID block requires --store-uboot")
     require(store_uboot is None or (selector_record and stock_slot and loader_args == "android"),
             "stored U-Boot requires --selector-record, --stock-slot and --loader-args android")
     require(not check_generic_uprobes or qemu_monitor, "generic uprobe check requires --qemu-monitor")
@@ -936,12 +939,12 @@ def early(build, *, memory=False, full_stock=None, irq=False, timer=False, pid1=
     require(qemu_h5 is None or qemu_radio, "H5 requires --qemu-radio")
     require(qemu_radio is None or qemu_monitor, "radio slot test requires --qemu-monitor")
     if qemu_monitor:
-        require(trust_gap and loader_args == "android" and stock_slot and product and
+        require((trust_gap or single_bank) and loader_args == "android" and stock_slot and product and
                 not (synthetic_sd or tablet_system or qemu_vkms),
                 "virtual monitor needs the Android stock slot and trust gap")
         import monitor_slot
         from tee_image import stage
-    require(not trust_gap or (loader_fdt is not None and full_stock is not None),
+    require(not (trust_gap or single_bank) or (loader_fdt is not None and full_stock is not None),
             "trust gap requires --loader-fdt and --full-stock")
     parameter = storage = None
     if loader_args is not None:
@@ -1047,7 +1050,8 @@ def early(build, *, memory=False, full_stock=None, irq=False, timer=False, pid1=
                     record = Path(tmp) / "android.parm"
                     record.write_bytes(edited)
                 options = argparse.Namespace(build=build, product=product, boot=boot, recovery=recovery,
-                                             stock_layout=record, stock_dtb=full_stock, full_ram=True, firmware_banks=trust_gap,
+                                             stock_layout=record, stock_dtb=full_stock, full_ram=True,
+                                             firmware_banks=trust_gap or single_bank, single_bank=single_bank,
                                              boot_cpu_only=boot_cpu_only,
                                              bootconfig=True, metadata=True, data_mib=1536, sd_guard=qemu_sd_guard,
                                              selector=loader_fdt if loader_args else None)
@@ -1055,8 +1059,10 @@ def early(build, *, memory=False, full_stock=None, irq=False, timer=False, pid1=
                     options, Path(tmp), tablet_system, modules, selector_record=selector_record)
                 if store_uboot is not None:
                     from check_mini_storage import store_uboot as populate
+                    from sd_idblock import build as build_idblock
+                    block = build_idblock(*sd_idblock) if sd_idblock else None
                     with card.open("r+b") as disk:
-                        loader_code = populate(disk, loader_fdt, store_uboot)
+                        loader_code = populate(disk, loader_fdt, store_uboot, idblock=block)
                 if loader_args:
                     with card.open("rb") as disk:
                         disk.seek(next(iter(parameter_slots())))
@@ -1144,7 +1150,7 @@ def early(build, *, memory=False, full_stock=None, irq=False, timer=False, pid1=
             if same_monitor:
                 from shared_monitor import start
                 shared = guests.enter_context(start(Path(tmp), work, loader_fdt, build, card,
-                                                    sd_payload=loader_code if store_uboot else None,
+                                                    sd_payload=loader_code if store_uboot else None, single_bank=single_bank,
                                                     trace_rng=qemu_rng is not None))
                 relocated = (shared.cpu, kernel, blob)
             elif relocated_entry:
@@ -1158,11 +1164,12 @@ def early(build, *, memory=False, full_stock=None, irq=False, timer=False, pid1=
                                           excluded=(TRUST_BASE, TRUST_SIZE) if trust_gap else None,
                                           on_entry=jumps.append if loader_entry else None, relocated=relocated,
                                           sd_image=card if relocated_entry else None,
-                                          selector_record=selector_record)
+                                          selector_record=selector_record, single_bank=single_bank)
                 require(len(jumps) == int(loader_entry), "missing or repeated bootrk entry")
                 if relocated_entry:
                     require(jumps[0][3] == 0x6594eb34, "expected relocated bootrk return address")
-                    print("PASS Unicorn bootrk preserved SD kernel, initrd and split DRAM before Linux entry")
+                    layout_name = "single DRAM bank" if single_bank else "split DRAM"
+                    print(f"PASS Unicorn bootrk preserved SD kernel, initrd and {layout_name} before Linux entry")
                 board_sd = loader_args == "android" and not qemu_monitor
                 if board_sd:
                     from check_sd_routing import check_console, check_routing, uses_cd_gpio
@@ -1187,8 +1194,12 @@ def early(build, *, memory=False, full_stock=None, irq=False, timer=False, pid1=
                     permissive = "androidboot.selinux=permissive" in words
                     require(permissive == (loader_args == "stock"), "unexpected SELinux argument")
                     print(f"ARM SD arguments from {loader_args} PARM, permissive requested={permissive}")
-                if trust_gap:
+                if trust_gap or single_bank:
                     require(not any(x.startswith("mem=") for x in actual.split()), "loader overrides RAM banks")
+                if single_bank:
+                    node = "/reserved-memory/optee@68400000"
+                    require(cells(path, node, "reg") == (TRUST_BASE, TRUST_SIZE)
+                            and cells(path, node, "no-map") == (), "missing trust no-map")
                 dram = (RAM, mib * MIB)
                 if trust_gap:
                     resume = TRUST_BASE + TRUST_SIZE
@@ -1220,9 +1231,9 @@ def early(build, *, memory=False, full_stock=None, irq=False, timer=False, pid1=
                     import sd_guard
                     sd_guard.check_rejection(Path(tmp), work, build, card, path, blob,
                                              dual=qemu_dual, quad=qemu_quad,
-                                             loader_regs=jumps[0] if shared is not None else None)
+                                             loader_regs=jumps[0] if shared is not None else None, trust_nomap=single_bank)
                 normal = monitor_slot.boot(Path(tmp), build, work, card, path, r2, base, blob,
-                                           loader_regs=jumps[0] if jumps else None, shared=shared,
+                                           loader_regs=jumps[0] if jumps else None, shared=shared, trust_nomap=single_bank,
                                            radio=bool(qemu_radio), trace_rng=qemu_rng is not None,
                                            h5_client=qemu_h5_client is not None,
                                            framework=qemu_monitor_framework, health=bool(qemu_monitor_health),
@@ -1317,6 +1328,10 @@ if __name__ == "__main__":
                         help="skip platform secondary reset preparation and check the limit before PID 1")
     parser.add_argument("--rockchip-fixups", action="store_true",
                         help="model Rockchip FDT and initrd reservations and check them before CMA")
+    parser.add_argument("--single-bank", action="store_true",
+                        help="use one firmware bank and the DT no-map range in a guarded monitor boot")
+    parser.add_argument("--sd-idblock", type=Path, nargs=2, metavar=("RKDEV_SRC", "MINI_LOADER"),
+                        help="include the pinned normal SD boot block in the temporary card")
     parser.add_argument("--store-uboot", type=Path, metavar="RKBIN_INPUTS",
                         help="read verified U-Boot from the temporary guarded Android SD image")
     parser.add_argument("--selector-record", action="store_true",
@@ -1400,6 +1415,7 @@ if __name__ == "__main__":
               qemu_rng=args.qemu_rng, stock_slot=args.stock_slot, rockchip_fixups=args.rockchip_fixups,
               loader_entry=args.loader_entry, relocated_entry=args.relocated_entry, same_monitor=args.same_monitor,
               selector_record=args.selector_record, store_uboot=args.store_uboot,
+              single_bank=args.single_bank, sd_idblock=args.sd_idblock,
               check_generic_uprobes=args.check_generic_uprobes,
               loader_fdt=args.loader_fdt, loader_args=args.loader_args, trust_gap=args.trust_gap,
               qemu_monitor=args.qemu_monitor, qemu_radio=args.qemu_radio, qemu_h5=args.qemu_h5,

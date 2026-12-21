@@ -76,7 +76,7 @@ class Guest:
 
 
 @contextmanager
-def start(tmp, work, selector, build, card, *, trace_rng, sd_payload=None):
+def start(tmp, work, selector, build, card, *, trace_rng, sd_payload=None, single_bank=False):
     expected = load(selector)
     payload = expected if sd_payload is None else sd_payload
     require(payload == expected, "MiniLoader payload differs from verified U-Boot")
@@ -96,7 +96,7 @@ def start(tmp, work, selector, build, card, *, trace_rng, sd_payload=None):
                 require(snapshot[15] == BASE + 0xf08 and snapshot[16] & 255 == 0x93,
                         "unexpected reset PC or CPSR")
                 cpu = replay(payload, snapshot, stack)
-                exercise(cpu, payload, 0x33313043)
+                exercise(cpu, payload, 0x33313043, single_bank=single_bank)
                 guest = Guest(vm, sock, cpu, tmp / "secure.log", snapshot)
                 guest.verify()
                 print("PASS stock reset breakpoints and Unicorn relocation with reset VM paused")

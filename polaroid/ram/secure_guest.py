@@ -47,7 +47,9 @@ def boot(tmp, bios, kernel, ram, bootargs, *, card=None, timeout=45, rng=False, 
          framework=False, dual=False, desktop=False, touch=None, split_monitor=False, relocated_tree=None,
          trace_rng=False, trace_dropbox=False, audio_wake=False, health=False, low_rate=False, usb=False,
          single_queue=False, storage_trace=False, wakeup_stats=False, quad=False, loop_watch=None,
-         loader_regs=None, shared=None):
+         loader_regs=None, shared=None, trust_nomap=False):
+    if trust_nomap and (not split_monitor or relocated_tree is None):
+        raise ValueError("trust no-map requires a relocated monitor tree")
     if loader_regs is not None and relocated_tree is None:
         raise ValueError("bootrk registers require the relocated SD tree")
     if quad and (dual or not split_monitor or relocated_tree is None):
@@ -216,7 +218,7 @@ def boot(tmp, bios, kernel, ram, bootargs, *, card=None, timeout=45, rng=False, 
         log = console.read_bytes()
     if split_monitor:
         rockchip_boot.verify_handoff(log, split=True, ram_base=rockchip_boot.memory_base(bios),
-                                     logo=relocated_tree is not None)
+                                     logo=relocated_tree is not None, trust_nomap=trust_nomap)
     return log, secure.read_bytes()
 
 

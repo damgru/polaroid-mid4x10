@@ -27,7 +27,9 @@ def memory_base(work):
     return layout(work)[0]
 
 
-def verify_handoff(log, *, split, ram_base=0x40000000, logo=False):
+def verify_handoff(log, *, split, ram_base=0x40000000, logo=False, trust_nomap=False):
+    if trust_nomap and not logo:
+        raise ValueError("trust no-map requires the RK3126 board layout")
     if not log.startswith(b"OPTEE UID CAPS SHM PASS\n") or b"OPTEE FAIL" in log:
         raise ValueError("nonsecure OP-TEE discovery failed")
     if logo and (not split or ram_base != 0x60000000):
@@ -39,9 +41,13 @@ def verify_handoff(log, *, split, ram_base=0x40000000, logo=False):
             if log.count(b"0x9dc00000..0x9fbfffff (32768 KiB) nomap non-reusable boot-logo@9dc00000") != 1:
                 raise ValueError("missing board logo reservation")
             expected[1:] = [(0x69400000, 0x9dbfffff), (0x9dc00000, 0x9fbfffff), (0x9fc00000, 0x9fffffff)]
+        if trust_nomap:
+            if log.count(b"0x68400000..0x693fffff (16384 KiB) nomap non-reusable optee@68400000") != 1:
+                raise ValueError("missing OP-TEE no-map reservation")
+            expected.insert(1, (0x68400000, 0x693fffff))
         if [(int(lo, 16), int(hi, 16)) for lo, hi in banks] != expected:
             raise ValueError("unexpected Linux memory banks")
-    total = b"K/1032192K available" if split else b"K/1048576K available"
+    total = b"K/1032192K available" if split and not trust_nomap else b"K/1048576K available"
     pos = 0
     markers = (total, b"optee: dynamic shared memory is enabled", b"optee: initialized driver")
     for marker in markers:

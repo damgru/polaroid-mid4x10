@@ -1,4 +1,5 @@
 """Shared OP-TEE monitor transfer and handoff guards."""
+import os
 from pathlib import Path
 import struct
 import unittest
@@ -63,6 +64,37 @@ class SharedMonitorTransferTest(unittest.TestCase):
                 with shared_monitor.start(None, None, None, None, None, trace_rng=False, sd_payload=b"other"):
                     self.fail("unexpected guest")
             command.assert_not_called()
+
+    def test_single_bank_arguments(self):
+        for options in ({}, {"selector_record": True}, {"store_uboot": Path("unused")},
+                        {"trust_gap": True, "selector_record": True, "store_uboot": Path("unused")}):
+            with self.subTest(options=options), self.assertRaisesRegex(ValueError, "single bank"):
+                qemu_early.early(Path("unused"), single_bank=True, **options)
+        with self.assertRaisesRegex(ValueError, "SD ID block requires"):
+            qemu_early.early(Path("unused"), sd_idblock=("a", "b"))
+
+    @unittest.skipUnless(os.getenv("SINGLE_BANK_LOGS"), "needs one-bank Android and secure console logs")
+    def test_single_bank_guest(self):
+        from monitor_slot import verify_slot_boot
+        from ram.rockchip_boot import verify_handoff
+
+        folder = Path(os.environ["SINGLE_BANK_LOGS"])
+        log = (folder / "normal.log").read_bytes()
+        secure = (folder / "secure.log").read_bytes()
+        options = dict(split=True, ram_base=0x60000000, logo=True)
+        verify_handoff(log, **options, trust_nomap=True)
+        verify_slot_boot(log, secure)
+        for case in ("wrong-medium", "wrong-card", "short-data", "wrong-uuid"):
+            with self.subTest(case=case):
+                verify_handoff((folder / f"{case}.log").read_bytes(), **options, trust_nomap=True)
+        self.assertEqual(secure.count(b"Primary CPU switching to normal world boot"), 1)
+        with self.assertRaisesRegex(ValueError, "banks"):
+            verify_handoff(log, **options)
+        for marker in (b"optee@68400000", b"0x00000000693fffff", b"0x68400000..0x693fffff",
+                       b"16384 KiB",
+                       b"1048576K available", b"boot-logo@9dc00000"):
+            with self.subTest(marker=marker), self.assertRaises(ValueError):
+                verify_handoff(log.replace(marker, b"wrong"), **options, trust_nomap=True)
 
     def test_same_monitor_requires_relocated_entry(self):
         with self.assertRaisesRegex(ValueError, "relocated-entry"):
