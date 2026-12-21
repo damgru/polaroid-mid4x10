@@ -1,0 +1,19 @@
+{
+  "tadu": 2,
+  "id": "t-28cc04a0-8672-403f-883d-2e58ef340eeb",
+  "title": "Replay the relocated stock reboot and key decision after real SD record selection",
+  "state": "done",
+  "category": "general",
+  "type": "task",
+  "priority": "high",
+  "created": "2026-12-21",
+  "started": "2026-12-21",
+  "assignees": [
+    "agent:codex"
+  ],
+  "closed": "2026-12-21",
+  "result": "Replay the relocated stock reboot and key decision after real SD record selection",
+  "evidence": [
+    "Relocated ARM preboot kept the selected driver, sampled idle ADC 30 times and read three blank misc sectors at LBA 24608. Recovery, key and misc controls stopped before alternate commands. Full stored-record diagnostic reached init_IRQ. 155 tests passed."
+  ]
+}

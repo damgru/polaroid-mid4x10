@@ -1420,6 +1420,28 @@ Linux checks below. These observations begin with U-Boot already in RAM.
 They do not establish how the BootROM handles this marker or whether
 an earlier stage can start without eMMC.
 
+With `--selector-record`, the relocated preboot code uses the driver
+pointer, mode and partition descriptors from that same ARM selection.
+It reads a simulated zero PMU reboot word, checks for SD update mode,
+samples the three keys and looks up `misc` in the legacy PARM table.
+There is no GPT partition named `misc`. The loader requested three
+sectors at physical LBA 24608, 32 sectors after the legacy start.
+The diagnostic requires the entire 1536-byte command area to be zero.
+Both VBUS states passed with 30 simulated idle ADC readings of 1023.
+
+The regression cases stop at alternate branches for a recovery reboot
+word, volume up, the fastboot ADC range with VBUS, and the commands
+`boot-recovery`, `boot-factory`, `bootloader` and `loader`. An unknown
+nonempty command fails the blank-area check. No command handler or
+write is needed. To repeat these tests, export `RKRAM_WORK`,
+`SD_SELECTOR` and `STOCK_PARM` and run
+`python3 -B -m unittest discover -s polaroid -p test_stock_slot_reads.py`.
+
+The test stubs fastboot setup, delays, logging and display/power checks.
+After preboot returns it supplies the partition name `boot` to bootrk.
+It does not prove which command a live U-Boot environment would run,
+whether the battery allows startup, or behavior after a failed boot.
+
 The builder checks ext4 read-only, verifies SDK 37 and the tablet fstab,
 and compares all 2 GiB of system after writing the private file. The
 4 GiB GPT has a 12 MiB boot slot, 1536 MiB of fresh data and 64 MiB of

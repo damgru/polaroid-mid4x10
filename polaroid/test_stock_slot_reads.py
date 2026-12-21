@@ -12,6 +12,7 @@ from loader_cmdline import android_record, command
 from pack_probe import RESOURCE, pack
 from qemu_stock_reset import run
 from recover_boot_regions import FW_BASE
+from stock_preboot import MISC, preboot
 from stock_slot_reads import BOOT_LBA, read_slot
 
 
@@ -71,7 +72,7 @@ class SlotReadTest(unittest.TestCase):
         requests.clear()
         self.replay(selector_record=True)
         self.assertEqual(requests, [(FW_BASE, 128), (64, 4), (FW_BASE, 128),
-                                    (BOOT_LBA, 4), (BOOT_LBA + 32, 33), (BOOT_LBA + 96, 8)])
+                                    (MISC, 3), (BOOT_LBA, 4), (BOOT_LBA + 32, 33), (BOOT_LBA + 96, 8)])
         self.disk.seek(64 * BLOCK)
         self.disk.write(update)
         with self.assertRaisesRegex(ValueError, "selector record"):
@@ -86,6 +87,34 @@ class SlotReadTest(unittest.TestCase):
         self.disk.write(b"x")
         with self.assertRaisesRegex(ValueError, "parameter window changed"):
             selection(self.payload, sectors, stock=False, sd_disk=self.disk)
+
+    def test_sd_preboot_decisions(self):
+        self.assertEqual(MISC, 24608)
+        self.disk.seek(64 * BLOCK)
+        self.disk.write(headers()[2])
+        for command, options, expected in (
+                (b"", dict(vbus=True), None),
+                (b"", dict(reboot=0x5242c303), "0xba70"),
+                (b"", dict(sample=1), "0xba70"),
+                (b"", dict(sample=1, vbus=True), "0x19754"),
+                (b"", dict(sample=175, vbus=True), "0xbab4"),
+                (b"boot-recovery", {}, "0x18474"),
+                (b"boot-factory", {}, "0x18474"),
+                (b"bootloader", {}, "0xa4ac"),
+                (b"loader", {}, "0xa4ac"),
+                (b"other", {}, "blank diagnostic misc")):
+            with self.subTest(command=command, options=options):
+                self.disk.seek(MISC * BLOCK)
+                self.disk.write(command.ljust(3 * BLOCK, b"\0"))
+                vm = run(Path(os.environ["RKRAM_WORK"]), self.loader, relocate=True)
+                self.disk.seek(FW_BASE * BLOCK)
+                selection(self.payload, self.disk.read(128 * BLOCK), stock=False,
+                          relocated_vm=vm, sd_disk=self.disk)
+                if expected is None:
+                    preboot(vm, self.disk, **options)
+                else:
+                    with self.assertRaisesRegex(ValueError, expected):
+                        preboot(vm, self.disk, **options)
 
     def test_bad_resource(self):
         from check_fdt_relocation import SOURCE

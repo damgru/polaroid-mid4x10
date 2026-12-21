@@ -21,6 +21,9 @@ def read_slot(vm, payload, disk, parameter, storage, kernel, initrd, *, resource
     parsed = selection(payload, disk.read(128 * BLOCK), stock=False, relocated_vm=vm,
                        sd_disk=disk if selector_record else None)
     require(parsed == (parameter, storage), "relocated SD selection differs from linked parser")
+    if selector_record:
+        from stock_preboot import preboot
+        preboot(vm, disk)
     require(kernel and initrd and PAGE + align(len(kernel)) + align(len(initrd)) <= BOOT,
             "payloads do not fit boot slot")
     kernel_lba = BOOT_LBA + PAGE // BLOCK

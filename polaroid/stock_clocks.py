@@ -72,8 +72,9 @@ def replay(payload, regs, stack, *, stuck=None):
                     value |= 0x400
             uc.mem_write(addr, struct.pack("<I", value))
 
-    for start in (CRU, TAG & ~4095):
-        cpu.hook_add(UC_HOOK_MEM_READ | UC_HOOK_MEM_WRITE, io, begin=start, end=start + 4095)
+    cpu.hook_add(UC_HOOK_MEM_READ | UC_HOOK_MEM_WRITE, io, begin=CRU, end=CRU + 4095)
+    grf = TAG & ~4095
+    hook = cpu.hook_add(UC_HOOK_MEM_READ | UC_HOOK_MEM_WRITE, io, begin=grf, end=grf + 4095)
     cpu.emu_start(regs[15], BASE + 0x8fc, count=5000)
     pc = cpu.reg_read(UC_ARM_REG_PC)
     expected = expected_io()
@@ -90,4 +91,6 @@ def replay(payload, regs, stack, *, stuck=None):
     data = bytearray(216)
     struct.pack_into("<I", data, 0x3c, 0xa6edc)
     require(cpu.mem_read(GD, 216) == data, "unexpected initial monitor length or global data")
+    # Later board code uses the same GRF page for USB PHY status.
+    cpu.hook_del(hook)
     return cpu
