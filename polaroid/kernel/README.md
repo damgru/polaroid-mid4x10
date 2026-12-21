@@ -2004,6 +2004,32 @@ python3 -B polaroid/ram/bionic_smoke.py "$AOSP" "$INPUT_BUILD/arch/arm/boot/zIma
     --product "$PROD" --first-stage --input "$INPUT_BUILD" --power
 ~~~
 
+To include the Linux 7.3.9 AXP192 MFD in the test, run the following
+after the same module build. The diskless QEMU virt guest needs clang,
+lld, fdtput and qemu-system-arm. Never ship the test modules.
+
+~~~sh
+python3 -B polaroid/ram/pmic_smoke.py "$INPUT_BUILD/arch/arm/boot/zImage" "$INPUT_BUILD/axp192"
+~~~
+
+The virtual adapter binds axp20x-i2c at 0x34 and the board monitor
+through its PMIC phandle. All IRQ enables and pending bits start set.
+The real regmap IRQ setup writes 01, 00, 04, 02 and 78 to registers
+40–43 and 4a respectively, interleaved with acknowledgements fe, ff,
+fb, fd and 87 to 44–47 and 4d (hex). The control without an IRQ makes
+no probe writes. This control is for comparison only. Keep the interrupt
+in the physical board description. Both runs change 0x32 from 0x13 to
+0x93 at poweroff. No other writes were observed in this configuration
+with the regulator and ADC child drivers disabled. Establish how to
+retain required wake and charging events before enabling the PMIC.
+
+The monitor reads 4127200 µV and 434000 µA before the emulated ADC
+enable bits disappear. The MFD caches register 0x82. A normal regmap
+read returned stale enables and the monitor kept reporting 4127200 µV.
+Bypassing the cache for this one register makes the voltage read return
+ENODATA in both boots. This test exercises the Linux control path,
+without measuring a physical cell or testing the board IRQ polarity.
+
 Only QEMU virt can start the simulated monitor. The ARM32 Bionic probe
 reads Linux power_supply sysfs files during charge, discharge, inactive
 charging, battery removal, disabled ADC, read failure and recovery.

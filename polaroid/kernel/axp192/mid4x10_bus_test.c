@@ -1,0 +1,87 @@
+// SPDX-License-Identifier: GPL-2.0-only
+/* QEMU virt only. Instantiate the actual Linux MFD on an in-memory bus. */
+#include <linux/i2c.h>
+#include <linux/module.h>
+#include <linux/of.h>
+
+static bool adc = true;
+module_param(adc, bool, 0600);
+
+/* All enable and pending bits set. Preserve unused bits on mask writes. */
+static u8 regs[256] = {
+	[0x00] = 0xf0, [0x01] = 0x60, [0x32] = 0x13,
+	[0x40 ... 0x47] = 0xff, [0x4a] = 0xff, [0x4d] = 0xff,
+	[0x78] = 0xea, [0x79] = 8, [0x7a] = 27, [0x7b] = 4,
+};
+
+static int test_xfer(struct i2c_adapter *bus, struct i2c_msg *msg, int count)
+{
+	unsigned int reg;
+	u8 value;
+
+	if (count < 1 || msg->addr != 0x34 || msg->flags & I2C_M_RD || !msg->len)
+		goto bad;
+	reg = msg->buf[0];
+	if (count == 2 && msg->len == 1 && msg[1].addr == 0x34 &&
+	    msg[1].flags & I2C_M_RD && msg[1].len <= sizeof(regs) - reg) {
+		regs[0x82] = READ_ONCE(adc) ? 0xc0 : 0;
+		memcpy(msg[1].buf, regs + reg, msg[1].len);
+		return 2;
+	}
+	if (count == 1 && msg->len == 2) {
+		value = msg->buf[1];
+		pr_notice("MID4X10 PMIC write %02x=%02x\n", reg, value);
+		if ((reg >= 0x44 && reg <= 0x47) || reg == 0x4d)
+			regs[reg] &= ~value;
+		else
+			regs[reg] = value;
+		return 1;
+	}
+bad:
+	pr_err("MID4X10 PMIC invalid transfer\n");
+	return -EIO;
+}
+
+static u32 functionality(struct i2c_adapter *bus)
+{
+	return I2C_FUNC_I2C;
+}
+
+static const struct i2c_algorithm algorithm = {
+	.xfer = test_xfer,
+	.xfer_atomic = test_xfer,
+	.functionality = functionality,
+};
+
+static struct i2c_adapter adapter = {
+	.owner = THIS_MODULE,
+	.name = "mid4x10-virtual-pmic",
+	.algo = &algorithm,
+};
+
+static int __init test_init(void)
+{
+	int ret;
+
+	if (!of_machine_is_compatible("linux,dummy-virt"))
+		return -ENODEV;
+	adapter.dev.of_node = of_find_node_by_path("/mid4x10-test-bus");
+	if (!adapter.dev.of_node)
+		return -ENODEV;
+	ret = i2c_add_adapter(&adapter);
+	if (ret)
+		of_node_put(adapter.dev.of_node);
+	return ret;
+}
+
+static void __exit test_exit(void)
+{
+	struct device_node *node = adapter.dev.of_node;
+
+	i2c_del_adapter(&adapter);
+	of_node_put(node);
+}
+module_init(test_init);
+module_exit(test_exit);
+MODULE_LICENSE("GPL");
+MODULE_DESCRIPTION("Diskless AXP192 probe and shutdown bus observer");

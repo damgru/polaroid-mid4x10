@@ -113,6 +113,41 @@ void _start(void)
     for (;;)
         syscall5(29, 0, 0, 0, 0, 0);
 }
+#elif defined(PMIC_BUS_TEST)
+// Only in the diskless test archive. No physical I2C controller.
+static int load_test_module(const char *file)
+{
+    long fd = syscall5(5, (word)file, 0, 0, 0, 0);
+    if (fd < 0)
+        return 0;
+    long ret = syscall5(379, fd, (word)"", 0, 0, 0);
+    syscall5(6, fd, 0, 0, 0, 0);
+    return ret == 0;
+}
+
+void _start(void)
+{
+    const char *voltage = "/sys/class/power_supply/battery/voltage_now";
+    if (syscall5(20, 0, 0, 0, 0, 0) != 1)
+        syscall5(1, 1, 0, 0, 0, 0);
+    if (syscall5(21, (word)"sysfs", (word)"/sys", (word)"sysfs", 14, 0) == 0 &&
+        load_test_module("/mid4x10_bus_test.ko") && load_test_module("/mid4x10_power.ko") &&
+        first_line(voltage) && first_line("/sys/class/power_supply/battery/current_now")) {
+        long control = syscall5(5, (word)"/sys/module/mid4x10_bus_test/parameters/adc", 1, 0, 0, 0);
+        if (control >= 0 && syscall5(4, control, (word)"0", 1, 0, 0) == 1) {
+            char buf[32];
+            long fd = syscall5(5, (word)voltage, 0, 0, 0, 0);
+            if (fd >= 0 && syscall5(3, fd, (word)buf, sizeof(buf), 0, 0) == -61)
+                say("MID4X10 PMIC ADC disabled ENODATA\n");
+            else
+                say("MID4X10 PMIC unexpected ADC result\n");
+        }
+        say("MID4X10 PMIC poweroff\n");
+        syscall5(88, 0xfee1dead, 672274793, 0x4321fedc, 0, 0);
+    }
+    for (;;)
+        syscall5(29, 0, 0, 0, 0, 0);
+}
 #else
 // Android 17 rootdir/init.rc mounts binderfs with stats=global and
 // expects these three device nodes. BINDER_VERSION is _IOWR('b', 9, int).

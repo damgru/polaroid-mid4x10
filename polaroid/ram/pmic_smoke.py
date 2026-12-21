@@ -1,0 +1,87 @@
+"""Diskless test of the actual AXP192 MFD and board monitor on an emulated I2C bus."""
+import argparse
+from pathlib import Path
+import re
+import subprocess
+import tempfile
+
+if __package__:
+    from .build import archive
+    from .smoke import run_guest
+else:
+    from build import archive
+    from smoke import run_guest
+
+
+def payload(tmp, modules):
+    init = tmp / "init"
+    subprocess.run(["clang", "--target=armv7a-linux-gnueabi", "-marm", "-DPMIC_BUS_TEST",
+                    "-mfloat-abi=soft", "-ffreestanding", "-fno-stack-protector", "-fno-pie",
+                    "-nostdlib", "-static", "-fuse-ld=lld", "-Oz", "-Wall", "-Wextra", "-Werror",
+                    Path(__file__).with_name("init.c"), "-o", init], check=True)
+    extra = [("sys", 0o40555, b"")]
+    for name in ("mid4x10_bus_test.ko", "mid4x10_power.ko"):
+        extra.append((name, 0o100400, (modules / name).read_bytes()))
+    return archive(init.read_bytes(), extra)
+
+
+def tree(tmp, irq):
+    dtb = tmp / "pmic.dtb"
+    subprocess.run(["qemu-system-arm", "-cpu", "cortex-a7", "-m", "1024", "-nodefaults",
+                    "-nographic", "-M", f"virt,dumpdtb={dtb}"], check=True, timeout=10)
+    bus = "/mid4x10-test-bus"
+    pmic = bus + "/pmic@34"
+    monitor = "/power-monitor"
+    subprocess.run(["fdtput", "-cp", dtb, pmic, monitor], check=True)
+
+    def put(name, key, kind, *args):
+        subprocess.run(["fdtput", "-t", kind, dtb, name, key, *args], check=True)
+
+    put(bus, "#address-cells", "u", "1")
+    put(bus, "#size-cells", "u", "0")
+    put(pmic, "compatible", "s", "x-powers,axp192")
+    put(pmic, "reg", "x", "34")
+    put(pmic, "phandle", "x", "10000")
+    if irq:
+        put(pmic, "interrupts", "u", "0", "120", "4")
+    put(monitor, "compatible", "s", "polaroid,mid4x10-power")
+    put(monitor, "pmic", "x", "10000")
+    return dtb
+
+
+def verify(log, irq):
+    if any(key in log for key in (b"WARNING:", b"BUG:", b"Kernel panic", b"invalid transfer")):
+        raise ValueError("kernel or bus error")
+    markers = (b"AXP20x variant AXP192 found", b"AXP20X driver loaded", b"\n4127200\n",
+               b"\n434000\n", b"MID4X10 PMIC ADC disabled ENODATA", b"MID4X10 PMIC poweroff",
+               b"reboot: Power down")
+    if any(log.count(key) != 1 for key in markers):
+        raise ValueError("missing or duplicate MFD, battery, ADC or poweroff evidence")
+    positions = [log.index(key) for key in markers]
+    if positions != sorted(positions):
+        raise ValueError("unexpected PMIC event order")
+    writes = list(re.finditer(rb"MID4X10 PMIC write ([0-9a-f]{2}=[0-9a-f]{2})$", log, re.M))
+    expected = b"40=01 44=fe 41=00 45=ff 42=04 46=fb 43=02 47=fd 4a=78 4d=87".split() if irq else []
+    if (log.count(b"MID4X10 PMIC write") != len(writes)
+            or [w[1] for w in writes] != expected + [b"32=93"]
+            or any(not positions[0] < w.start() < positions[1] for w in writes[:-1])
+            or writes[-1].start() < positions[-1]):
+        raise ValueError("unexpected probe, monitor or shutdown write")
+
+
+def run(kernel, modules):
+    with tempfile.TemporaryDirectory() as directory:
+        tmp = Path(directory)
+        image = payload(tmp, modules)
+        for irq in (False, True):
+            log = run_guest(kernel, image, 1024, dtb=tree(tmp, irq))
+            verify(log, irq)
+            print(f"PASS AXP192 IRQ={irq}, {10 if irq else 0} probe writes, ADC loss detected, one shutdown write")
+
+
+if __name__ == "__main__":
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("kernel", type=Path)
+    parser.add_argument("modules", type=Path)
+    args = parser.parse_args()
+    run(args.kernel, args.modules)

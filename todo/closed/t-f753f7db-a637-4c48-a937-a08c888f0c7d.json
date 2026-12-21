@@ -1,0 +1,19 @@
+{
+  "tadu": 2,
+  "id": "t-f753f7db-a637-4c48-a937-a08c888f0c7d",
+  "title": "Exercise Linux AXP192 MFD probe and shutdown writes using a simulated I2C bus",
+  "state": "done",
+  "category": "general",
+  "type": "task",
+  "priority": "high",
+  "created": "2026-12-21",
+  "started": "2026-12-21",
+  "assignees": [
+    "agent:codex"
+  ],
+  "closed": "2026-12-21",
+  "result": "Exercise Linux AXP192 MFD probe and shutdown writes using a simulated I2C bus",
+  "evidence": [
+    "Linux 7.3.9 QEMU ARM real MFD on virtual I2C. Ten probe writes with enabled and pending IRQs, zero without IRQ and one shutdown write in both. ADC loss reproduced stale voltage and fixed by reading 0x82 uncached. Six PMIC and RAM tests, Bionic power smoke and checkpatch passed."
+  ]
+}

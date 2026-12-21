@@ -42,7 +42,8 @@ static int read_adc(struct regmap *map, int bit, int reg, int low, int *out)
 	u8 data[2];
 	int ret;
 
-	ret = regmap_read(map, AXP20X_ADC_EN1, &enabled);
+	/* The MFD caches ADC_EN1 even if the PMIC lost its configuration. */
+	ret = regmap_read_bypassed(map, AXP20X_ADC_EN1, &enabled);
 	if (ret)
 		return ret;
 	if (!(enabled & BIT(bit)))
