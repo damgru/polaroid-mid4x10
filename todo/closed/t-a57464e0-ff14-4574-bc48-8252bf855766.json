@@ -1,0 +1,22 @@
+{
+  "tadu": 2,
+  "id": "t-a57464e0-ff14-4574-bc48-8252bf855766",
+  "title": "Check physical stock Android microSD host identity and card presence passively",
+  "state": "done",
+  "category": "general",
+  "type": "task",
+  "priority": "high",
+  "created": "2026-12-21",
+  "started": "2026-12-21",
+  "assignees": [
+    "agent:codex"
+  ],
+  "notes": [
+    "Synthetic sysfs probe passed 5 tests covering SD enumeration, missing host, missing disk, no detected card, wrong device and malformed records. Physical stock run and final review pending."
+  ],
+  "closed": "2026-12-21",
+  "result": "Check physical stock Android microSD host identity and card presence passively",
+  "evidence": [
+    "Five host tests pass. Live stock 5.1.1 via read-only adb returned the complete expected three-controller frame with MMC and SDIO, no SD on 10214000. No block device access."
+  ]
+}

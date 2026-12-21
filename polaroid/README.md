@@ -68,6 +68,28 @@ other. A recompiled DTS can preserve the profile while changing the bytes.
 It checks structure only. It cannot authenticate images, identify swapped
 ramdisks, validate compressed contents or prove bootability.
 
+### Check external SD detection on the running stock tablet
+
+Only run this when recovery work has stopped and the intended USB device
+is already running stock Android 5.1.1. Run from the repository root.
+
+```bash
+set -o pipefail
+probe=$(python3 -B polaroid/check_stock_sd_host.py --shell) &&
+    adb -d shell "$probe" | python3 -B polaroid/check_stock_sd_host.py
+```
+
+The probe reads properties and sysfs metadata only. The stock kernel calls
+controller `10214000` **mmc1**. The SD-only test kernel calls it **mmc0**.
+Never infer the medium from that number alone. The stock snapshot matched
+eMMC on `1021c000` and SDIO on `10218000` with no SD detected on `10214000`.
+
+Exit 0 reports an SD disk and its capacity. Exit 1 from the parser means
+no card was enumerated. An absent card and a detection fault can produce
+the same result. Exit 2 or a transport failure is inconclusive. Even a
+positive result leaves readability, BootROM selection and recovery untested.
+Do not write a card or reboot based on this check.
+
 ### Stock recovery is unsuitable for a read-only rescue
 
 Run this offline check against private files. It does not unpack files
