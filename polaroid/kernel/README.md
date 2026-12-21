@@ -407,6 +407,22 @@ the six-bit dither path stayed off. This control is not a Denver boot.
 The test assumes the Linux 7.3.9 ARM layout and checks instruction
 offsets before skipping setup. Confirm colors with ramps on hardware.
 
+The [RK312x field definitions](https://github.com/rockchip-linux/kernel/blob/6c04d006ae881944d32c19e68b992d0bd5ab4fde/drivers/video/rockchip/transmitter/rk31xx_lvds.h)
+and vendor transmitter above select the LCDC source (bit 0 clear),
+disable TTL (bit 7 clear) and enable lane 0 (bit 8 set). The original
+encoder inherited all three fields. For example, replaying its GRF
+requests from 0x0081 left 0x02cd. On Polaroid the power-on path now
+programs those fields every time. The test models the GRF upper-half
+write mask at the regmap boundary. Starting from 0, 0xffff, 0x0081
+and 0xa53a, the rebuilt encoder produced 0x034c under mask 0x03cf,
+preserving unrelated bits. The nonmatching control retained the
+original writes. This checks register requests, not electrical state.
+
+The same incremental ARM build passed the separate QEMU SD test with
+virtual OP-TEE and KeyMint, including 257 jitter client exchanges,
+Zygote and SurfaceFlinger startup. The physical panel was disabled.
+The test stopped before boot completion.
+
 The Innosilicon PHY has a second MSB control. The GRF write at 0x150
 does not program PHY offset 0x380. Rockchip U-Boot revision
 `1ab854d6bb36a46c10ef93f36a8040145faceb25` defines MSB_SEL at bit 0
@@ -421,11 +437,13 @@ with zero in the simulated register produced 0x04 at reset release.
 The Polaroid LVDS branch now sets bit 0 while the digital block is
 held in reset and leaves it set on release. The other machine branch
 retains its original sequence. This does not change the Denver patches.
-For an earlier private display export, apply the additional patch once
-before rebuilding the SD profile in a new directory. Fresh exports
-from build-display.sh already include it.
+For a private display export with only the original mid4x10-lvds.patch,
+apply the two additional patches below before rebuilding the SD profile
+in a new directory. Skip any previously applied patch. Fresh exports
+from build-display.sh already include both.
 
 ```sh
+git -C "$DISPLAY_WORK/linux" apply --unidiff-zero "$PWD/polaroid/kernel/mid4x10-lvds-grf.patch"
 git -C "$DISPLAY_WORK/linux" apply --unidiff-zero "$PWD/polaroid/kernel/mid4x10-lvds-phy.patch"
 ```
 

@@ -367,10 +367,20 @@ class PanelTest(unittest.TestCase):
                 start("rk312x_lvds_encoder_enable", encoder)
                 self.assertEqual(until("__pm_runtime_resume")[0], dev)
                 respond()
-                for mask, value in ((0x02400240, 0x02400240), (0x60006, 0x60000 | fmt << 1)):
+                match(enabled)
+                mode = (0x03c103c1, 0x03c10340) if enabled else (0x02400240, 0x02400240)
+                # Replay the GRF upper-half write enables, including probe MSBSEL.
+                words = [0, 0xffff, 0x0081, 0xa53a]
+                result = [initial | 8 for initial in words]
+                for mask, value in (mode, (0x60006, 0x60000 | fmt << 1)):
                     self.assertEqual(until("regmap_update_bits_base"), (grf, 0x150, mask))
                     self.assertEqual(vm.reg_read(R3), value)
+                    bits = value >> 16
+                    result = [(old & ~bits) | (value & bits) for old in result]
                     respond()
+                for initial, actual in zip(words, result):
+                    expected = ((initial & ~0x03cf) | 0x034c if enabled else initial | 0x024e)
+                    self.assertEqual(actual, expected)
                 until()
 
                 # Skip power and DMA setup between mutex_lock and vblank.

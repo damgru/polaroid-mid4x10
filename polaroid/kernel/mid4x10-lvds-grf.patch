@@ -1,0 +1,18 @@
+--- a/drivers/gpu/drm/rockchip/rockchip_lvds.c
++++ b/drivers/gpu/drm/rockchip/rockchip_lvds.c
+@@ -435,0 +436,2 @@
++	u32 mask = RK312X_LVDS_MODE_EN(1) | RK312X_LVDS_P2S_EN(1);
++	u32 val = mask;
+@@ -444,4 +446,8 @@
+-	/* Enable LVDS mode */
+-	ret = regmap_update_bits(lvds->grf, RK312X_LVDS_GRF_CON0,
+-				 RK312X_LVDS_MODE_EN(1) | RK312X_LVDS_P2S_EN(1),
+-				 RK312X_LVDS_MODE_EN(1) | RK312X_LVDS_P2S_EN(1));
++	/* Select LCDC, disable TTL and enable lane 0 on each resume. */
++	if (of_machine_is_compatible("polaroid,midb147pce51")) {
++		mask |= FIELD_PREP_WM16(BIT(0), 1) |
++			FIELD_PREP_WM16(BIT(7), 1) | FIELD_PREP_WM16(BIT(8), 1);
++		val |= FIELD_PREP_WM16(BIT(0), 0) | FIELD_PREP_WM16(BIT(7), 0) |
++		       FIELD_PREP_WM16(BIT(8), 1);
++	}
++	ret = regmap_update_bits(lvds->grf, RK312X_LVDS_GRF_CON0, mask, val);
