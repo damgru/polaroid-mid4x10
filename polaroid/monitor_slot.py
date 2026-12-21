@@ -282,7 +282,7 @@ def fallback_home_ms(log):
 def check_preload_setting(log, *, stock):
     """Match the server's acknowledgement, never the serial command echo."""
     starts = list(re.finditer(rb"^I/boot_progress_pms_ready\( *(\d+)\): \d+\r*$", log, re.M))
-    changes = list(re.finditer(rb"^I/ZygoteProcess *\( *(\d+)\): Changing app-zygote preload timeout "
+    changes = list(re.finditer(rb"^(?:console:/ \$ )?I/ZygoteProcess *\( *(\d+)\): Changing app-zygote preload timeout "
                                rb"to (\d+) ms\.\r*$", log, re.M))
     child = re.search(rb"^I/Zygote *\( *\d+\): Process \d+ created for webview_zygote\r*$", log, re.M)
     require(len(starts) == 1 and child and starts[0].end() < child.start(),

@@ -12,6 +12,7 @@
     "agent:codex"
   ],
   "notes": [
-    "Two DW profiles showed the activity service absent at PMS readiness. One caught an IOException reading the preload response then a system_server NPE. Bound shell retries to service discovery and require acknowledgement from the same server PID before WebView. Added a comparison without shell override. Isolated framework product rebuild in progress."
+    "Two DW profiles showed the activity service absent at PMS readiness. One caught an IOException reading the preload response then a system_server NPE. Bound shell retries to service discovery and require acknowledgement from the same server PID before WebView. Added a comparison without shell override. Isolated framework product rebuild in progress.",
+    "Second DW LVDS run confirmed timeout acknowledgement from the PMS server PID before WebView creation, successful preload and FallbackHome at 39613 ms launch duration. Accept an adjacent serial prompt while rejecting echoed commands."
   ]
 }

@@ -359,6 +359,9 @@ class SlotTest(unittest.TestCase):
         change = b"I/ZygoteProcess(  609): Changing app-zygote preload timeout to 90000 ms.\r\n"
         echo = b"cmd activity set-app-zygote-preload-timeout 90000\r\n"
         check_preload_setting(pms + echo + change + child, stock=False)
+        check_preload_setting(pms + b"console:/ $ " + change + child, stock=False)
+        with self.assertRaises(ValueError):
+            check_preload_setting(pms + b"console:/ $ echo " + change + child, stock=False)
         check_preload_setting(pms + child, stock=True)
         for log in (pms + echo + child, pms + child + change, pms + change * 2 + child,
                     pms + change.replace(b"609", b"777") + child, change + pms + child,
