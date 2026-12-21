@@ -12,15 +12,8 @@ HALS = (
 )
 
 
-def check_graphics_boot(log, *, frames=False, after_bootanim=False):
-    frames = frames or after_bootanim
-    log = log.replace(b"\r", b"")
-    require(log.count(b"Kernel command line:") == 1, "expected one boot")
-    policy = log.find(b"init: Loading SELinux policy")
-    require(policy > 0 and b"[drm] Initialized vkms " in log[:policy],
-            "missing VKMS or policy load")
-    require(not re.search(rb"avc:\s+denied|permissive=1|enforcing=0|selinux=permissive|Kernel panic", log),
-            "denial, permissive mode or kernel panic")
+def check_services(log, policy, *, require_composer):
+    """Match service launches and VINTF lookups within a single guest boot."""
     pids = set()
     checkpoint = policy
     for name, role, interface in (*HALS, (b"surfaceflinger", None, None)):
@@ -41,10 +34,23 @@ def check_graphics_boot(log, *, frames=False, after_bootanim=False):
         else:
             lookup = (b"servicemanager: Caller(pid=" + pid + b",uid=1000,sid=u:r:surfaceflinger:s0) Found "
                       b"android.hardware.graphics.composer3.IComposer/default in device VINTF manifest.")
-        if role or frames:
+        if role or require_composer:
             position = log.find(lookup, launch.end())
             require(position >= 0, f"missing {name.decode()} VINTF lookup")
             checkpoint = max(checkpoint, position + len(lookup))
+    return checkpoint
+
+
+def check_graphics_boot(log, *, frames=False, after_bootanim=False):
+    frames = frames or after_bootanim
+    log = log.replace(b"\r", b"")
+    require(log.count(b"Kernel command line:") == 1, "expected one boot")
+    policy = log.find(b"init: Loading SELinux policy")
+    require(policy > 0 and b"[drm] Initialized vkms " in log[:policy],
+            "missing VKMS or policy load")
+    require(not re.search(rb"avc:\s+denied|permissive=1|enforcing=0|selinux=permissive|Kernel panic", log),
+            "denial, permissive mode or kernel panic")
+    checkpoint = check_services(log, policy, require_composer=frames)
     if frames:
         pattern = re.compile(rb"MID4X10 VKMS 1024x600 planes=[1-9]\d* varied=1 crc=([0-9a-f]{8})$", re.MULTILINE)
         samples = set(pattern.findall(log, checkpoint))

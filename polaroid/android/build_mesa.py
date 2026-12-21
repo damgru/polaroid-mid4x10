@@ -11,7 +11,9 @@ def run(*args):
     subprocess.run(args, check=True)
 
 
-def mesa_source(aosp, out, *, vm_softpipe):
+def mesa_source(aosp, out, *, vm_softpipe, vm_lvds=False):
+    if vm_lvds and not vm_softpipe:
+        raise ValueError("the simulated Rockchip display requires VM Softpipe")
     source = aosp / "external/mesa3d"
     if not vm_softpipe:
         return source
@@ -42,6 +44,13 @@ def mesa_source(aosp, out, *, vm_softpipe):
     for name in ("mid4x10-vkms-egl.patch", "mid4x10-swrast-import.patch",
                  "mid4x10-vm-yv12.patch", "mid4x10-vm-mesa-options.patch"):
         run("git", "-C", private, "apply", "--unidiff-zero", Path(__file__).resolve().with_name(name))
+    if vm_lvds:
+        # Only the VM with the real Rockchip DRM driver has no Mali render node.
+        egl = private / target
+        data = egl.read_bytes()
+        if data.count(b'"vkms"') != 2:
+            raise ValueError("unexpected VM primary node fallback")
+        egl.write_bytes(data.replace(b'"vkms"', b'"rockchip"'))
     return private
 
 
@@ -145,7 +154,11 @@ def main():
         parser.add_argument(key, type=Path)
     parser.add_argument("--vm-softpipe", action="store_true",
                         help="also build software GLES for the disposable ARM guest")
+    parser.add_argument("--vm-lvds", action="store_true",
+                        help="select the simulated Rockchip primary node instead of VKMS with --vm-softpipe")
     args = parser.parse_args()
+    if args.vm_lvds and not args.vm_softpipe:
+        parser.error("--vm-lvds requires --vm-softpipe")
     drivers = "lima,softpipe" if args.vm_softpipe else "lima"
     aosp, product, out = args.aosp.resolve(), args.product.resolve(), args.out.resolve()
     for tree in (aosp, Path(__file__).resolve().parents[2], product.parents[2]):
@@ -154,7 +167,7 @@ def main():
     if any(ch.isspace() or ord(ch) in (34, 39, 92) for path in (aosp, product, out) for ch in str(path)):
         parser.error("Use paths without whitespace, quotes or backslashes")
     out.mkdir()
-    mesa = mesa_source(aosp, out, vm_softpipe=args.vm_softpipe)
+    mesa = mesa_source(aosp, out, vm_softpipe=args.vm_softpipe, vm_lvds=args.vm_lvds)
     config = configure(aosp, product, out)
     common = ["--cross-file", config, "--buildtype=minsize", "--wrap-mode=nodownload",
               "--libdir=lib", "-Dauto_features=disabled"]

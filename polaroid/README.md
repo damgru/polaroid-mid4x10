@@ -1868,8 +1868,8 @@ but the VOP IOMMU failed its directory register reset test and GPIO0
 reported an invalid version. Only the LVDS guest now supplies the
 PMU handshake, MMU directory, paging, reset and stall registers and
 memory-backed GPIO0, VOP, PWM and PHY windows. The VIO domain starts
-off. This model does not translate DMA, produce vblank interrupts,
-simulate panel voltages or render pixels.
+off. This model does not translate DMA, simulate panel voltages or
+render pixels.
 
 With these registers the ARM kernel added the VOP to an IOMMU group,
 bound VOP and LVDS and initialized Rockchip DRM on minor 0. Both
@@ -1878,6 +1878,38 @@ guest mounted system and metadata, passed selinux_setup and executed
 second_stage. The 4 GiB backing file remained unchanged. This test
 ends before Android composition. The bootloader framebuffer lifetime,
 translated scanout and panel sequencing still need hardware tests.
+
+For Android display discovery, rebuild QEMU with the current
+qemu-10.2.1-gic.patch. Use the kernel built with the panel drivers
+above and prepare the [two private graphics builds](android/README.md#rockchip-lvds-in-the-arm-guest).
+Append these arguments to the shared monitor test with KeyMint,
+`--dw-jitter` and `--check-all-uprobes` described below.
+
+```sh
+--dw-lvds --dw-lvds-mesa "$lab/lvds-mesa/mesa-package" \
+  --dw-lvds-gralloc "$lab/lvds-alloc/libminigbm_gralloc.so"
+```
+
+The runner validates the panel tree after the loader fixups, checks
+the four SD rejection cases, waits for SurfaceFlinger through Binder
+and reads both display dumps. The test requires the composer PID
+to attach LVDS-1 as primary and the same internal display to be on at
+1024×600, 55.80 Hz. Replay a saved private console with LVDS_GUEST_LOG
+and test_sd_panel.SdPanelTest.test_private_android_panel.
+
+In the control run with the product EGL libraries, initialization
+failed and SurfaceFlinger crashed in libEGL. With only the software
+Mesa override, the composer lacked DRM master and created a headless
+1024×768 display. With both overrides the composer attached LVDS-1
+but the original register-only VOP timed out waiting for vblank.
+The timing model uses the programmed horizontal and vertical totals,
+the panel's fixed 39.6 MHz pixel clock and SPI 9. The frame timer
+runs in virtual time while frame interrupts are enabled outside
+standby. Writing the clear bits acknowledges the pending sources.
+The next run passed the panel and jitter checks without the vblank
+warning. SELinux denied the composer read access to bl_power, and
+HWC logged missing display bounds during initialization. This test
+cannot validate DMA, pixel content or physical backlight.
 
 #### DesignWare SD with a diagnostic in-process jitter source
 

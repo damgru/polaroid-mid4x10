@@ -10,5 +10,8 @@
   "started": "2026-12-19",
   "assignees": [
     "agent:codex"
+  ],
+  "notes": [
+    "Android 17 DW guest with software Mesa, Rockchip master release and VOP timing attached LVDS-1 as primary at 1024x600 55.80 Hz. Controls failed EGL, fell back to 1024x768 or timed out on vblank. HWC denied bl_power. Actual panel, DMA, Mali and backlight unverified."
   ]
 }

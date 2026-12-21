@@ -248,13 +248,15 @@ def check_compact_heap(log):
             "missing or incorrect guest ART heap targets")
 
 
-def slot_observed(log, *, h5_client, framework, health=False, usb=False, desktop=False):
+def slot_observed(log, *, h5_client, framework, health=False, usb=False, desktop=False, lvds=False):
     if any(marker in log for marker in (b"Failed to load kernel modules", b"Reboot failed -- System halted",
                                         b"Kernel panic", b"init: Service 'zygote' (pid ",
                                         b"init: Service 'surfaceflinger' (pid ", b"FATAL EXCEPTION IN SYSTEM PROCESS")):
         return True
     if b"started service 'surfaceflinger' has pid " not in log:
         return False
+    if lvds:
+        return re.search(rb"^MID4X10-panel-end\r*$", log, re.M) is not None
     if h5_client and b"Service 'vendor.mid4x10-vm-hci' (pid " not in log:
         return False
     if health and re.search(rb"^MID4X10-battery-error\r*\n", log, re.M):
@@ -273,7 +275,7 @@ def slot_observed(log, *, h5_client, framework, health=False, usb=False, desktop
 
 def boot(tmp, build, work, card, path, r2, base, blob, *, radio=False, trace_rng=False, h5_client=False,
          framework=False, health=False, low_rate=False, usb=False, desktop=False, single_queue=False, dual=False,
-         storage_trace=False, wakeup_stats=False, quad=False, loader_regs=None, shared=None, trust_nomap=False, dw_card=False):
+         storage_trace=False, wakeup_stats=False, quad=False, loader_regs=None, shared=None, trust_nomap=False, dw_card=False, lvds=False):
     require((r2, base) == (0x65600000, 0x65bf0000), "unexpected RK monitor handoff")
     ram = tmp / "ram.gz"
     ram.write_bytes(blob)
@@ -282,12 +284,12 @@ def boot(tmp, build, work, card, path, r2, base, blob, *, radio=False, trace_rng
     normal, secure = secure_guest.boot(tmp, work, build / "arch/arm/boot/zImage", ram, args,
                                        card=card, timeout=timeout, rng=True, split_monitor=True, dual=dual, quad=quad,
                                        relocated_tree=path.read_bytes(), trace_rng=trace_rng, loader_regs=loader_regs,
-                                       shared=shared, trust_nomap=trust_nomap,
+                                       shared=shared, trust_nomap=trust_nomap, lvds=lvds,
                                        framework=framework, health=health, low_rate=low_rate, usb=usb,
                                        desktop=desktop, single_queue=single_queue, storage_trace=storage_trace,
                                        wakeup_stats=wakeup_stats,
                                        stop=lambda log: slot_observed(log, h5_client=h5_client, framework=framework,
-                                                                      health=health, usb=usb, desktop=desktop))
+                                                                      health=health, usb=usb, desktop=desktop, lvds=lvds))
     verify_slot_boot(normal, secure, h5_client=h5_client, usb=usb, dw_card=dw_card)
     if shared is not None:
         shared.verify()

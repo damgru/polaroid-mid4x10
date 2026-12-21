@@ -1081,7 +1081,12 @@ def early(build, *, memory=False, full_stock=None, irq=False, timer=False, pid1=
           check_seeder=False, loader_entry=False, relocated_entry=False, same_monitor=False,
           selector_record=False, check_generic_uprobes=False, store_uboot=None, single_bank=False, sd_idblock=None,
           dw_monitor_qemu=None, dw_withhold_rng=False, dw_crypto_v1=None, check_all_uprobes=False,
-          dw_jitter=None):
+          dw_jitter=None, dw_lvds=False, dw_lvds_mesa=None, dw_lvds_gralloc=None):
+    require(not dw_lvds_gralloc or dw_lvds_mesa, "Rockchip gralloc requires --dw-lvds-mesa")
+    require(not dw_lvds_mesa or dw_lvds, "VM Rockchip Mesa requires --dw-lvds")
+    require(not dw_lvds or (dw_monitor_qemu and dw_jitter and sd_idblock and stock_slot and
+                            not qemu_vkms and not qemu_monitor_graphics),
+            "LVDS requires DW jitter, SD loader and stock slot without VKMS")
     require(not dw_jitter or (dw_monitor_qemu and not dw_withhold_rng and not qemu_rng and not dw_crypto_v1
                               and not qemu_monitor_framework and not qemu_h5_client),
             "jitter requires an early DW monitor guest without other RNG providers")
@@ -1232,7 +1237,7 @@ def early(build, *, memory=False, full_stock=None, irq=False, timer=False, pid1=
                                   vm_runtime=bool(qemu_monitor_health), preopt=bool(qemu_monitor_health),
                                   low_rate=qemu_low_rate, usb=qemu_monitor_usb, vm_compact_heap=qemu_compact_heap,
                                   vm_single_queue=qemu_single_queue, vm_media_speed=qemu_media_speed,
-                                  vm_wakeup=qemu_wakeup_stats)
+                                  vm_wakeup=qemu_wakeup_stats, lvds_mesa=dw_lvds_mesa, lvds_gralloc=dw_lvds_gralloc)
             if dw_jitter:
                 script = Path(__file__).resolve().parent / "ram/build-jitter-init.sh"
                 subprocess.run(["bash", script, aosp.resolve(), dw_jitter.resolve(),
@@ -1257,7 +1262,7 @@ def early(build, *, memory=False, full_stock=None, irq=False, timer=False, pid1=
                 options = argparse.Namespace(build=build, product=product, boot=boot, recovery=recovery,
                                              stock_layout=record, stock_dtb=full_stock, full_ram=True,
                                              firmware_banks=trust_gap or single_bank, single_bank=single_bank,
-                                             boot_cpu_only=boot_cpu_only,
+                                             boot_cpu_only=boot_cpu_only, lvds=dw_lvds,
                                              bootconfig=True, metadata=True, data_mib=1536, sd_guard=qemu_sd_guard,
                                              selector=loader_fdt if loader_args else None)
                 card, packed_kernel, packed_blob, _ = pack_card(
@@ -1361,7 +1366,7 @@ def early(build, *, memory=False, full_stock=None, irq=False, timer=False, pid1=
                 shared = guests.enter_context(start(Path(tmp), work, loader_fdt, build, card,
                                                     sd_payload=loader_code if store_uboot else None, single_bank=single_bank,
                                                     trace_rng=qemu_rng is not None and not dw_withhold_rng,
-                                                    dw_qemu=dw_monitor_qemu, crypto=bool(dw_crypto_v1),
+                                                    dw_qemu=dw_monitor_qemu, crypto=bool(dw_crypto_v1), lvds=dw_lvds,
                                                     withhold_rng=dw_withhold_rng or bool(dw_crypto_v1 or dw_jitter)))
                 relocated = (shared.cpu, kernel, blob)
             elif relocated_entry:
@@ -1438,15 +1443,18 @@ def early(build, *, memory=False, full_stock=None, irq=False, timer=False, pid1=
                     require(len(tree) <= len(original) + 0x3000, "exceeded U-Boot FDT padding")
                     reservation = (r2, span)
             if qemu_monitor:
+                if dw_lvds:
+                    from sd_panel import check_panel
+                    check_panel(path)
                 if qemu_sd_guard:
                     import sd_guard
                     sd_guard.check_rejection(Path(tmp), work, build, card, path, blob,
                                              dual=qemu_dual, quad=qemu_quad,
                                              loader_regs=jumps[0] if shared is not None else None, trust_nomap=single_bank,
-                                             dw_qemu=dw_monitor_qemu)
+                                             dw_qemu=dw_monitor_qemu, lvds=dw_lvds)
                 normal = monitor_slot.boot(Path(tmp), build, work, card, path, r2, base, blob,
                                            loader_regs=jumps[0] if jumps else None, shared=shared, trust_nomap=single_bank,
-                                           dw_card=bool(dw_monitor_qemu),
+                                           dw_card=bool(dw_monitor_qemu), lvds=dw_lvds,
                                            radio=bool(qemu_radio), trace_rng=qemu_rng is not None and not dw_withhold_rng,
                                            h5_client=qemu_h5_client is not None,
                                            framework=qemu_monitor_framework, health=bool(qemu_monitor_health),
@@ -1454,6 +1462,10 @@ def early(build, *, memory=False, full_stock=None, irq=False, timer=False, pid1=
                                            desktop=qemu_monitor_desktop, single_queue=qemu_single_queue,
                                            dual=qemu_dual, quad=qemu_quad, storage_trace=qemu_storage_trace,
                                            wakeup_stats=qemu_wakeup_stats)
+                if dw_lvds:
+                    from sd_panel import check_android_panel
+                    check_android_panel(normal)
+                    print("PASS SurfaceFlinger reports the Rockchip LVDS display at 1024x600")
                 check_sd_medium(actual, normal)
                 if check_generic_uprobes or check_all_uprobes:
                     import check_uprobe
@@ -1556,6 +1568,9 @@ if __name__ == "__main__":
                         help="model Rockchip FDT and initrd reservations and check them before CMA")
     parser.add_argument("--dw-crypto-v1", type=Path, metavar="DRIVER",
                         help="build the virtual Crypto v1 provider from pinned Rockchip source")
+    parser.add_argument("--dw-lvds-gralloc", type=Path, help="private minigbm with Rockchip master release")
+    parser.add_argument("--dw-lvds-mesa", type=Path, help="private VM Rockchip Softpipe package")
+    parser.add_argument("--dw-lvds", action="store_true", help="probe Rockchip DRM in the shared DW guest")
     parser.add_argument("--dw-jitter", type=Path, metavar="LIBRARY",
                         help="exercise in-process jitter reseeding in the isolated DW monitor guest")
     parser.add_argument("--dw-withhold-rng", action="store_true",
@@ -1653,6 +1668,7 @@ if __name__ == "__main__":
               selector_record=args.selector_record, store_uboot=args.store_uboot,
               single_bank=args.single_bank, sd_idblock=args.sd_idblock, dw_monitor_qemu=args.dw_monitor_qemu,
               dw_withhold_rng=args.dw_withhold_rng, dw_crypto_v1=args.dw_crypto_v1, dw_jitter=args.dw_jitter,
+              dw_lvds=args.dw_lvds, dw_lvds_mesa=args.dw_lvds_mesa, dw_lvds_gralloc=args.dw_lvds_gralloc,
               check_generic_uprobes=args.check_generic_uprobes, check_all_uprobes=args.check_all_uprobes,
               loader_fdt=args.loader_fdt, loader_args=args.loader_args, trust_gap=args.trust_gap,
               qemu_monitor=args.qemu_monitor, qemu_radio=args.qemu_radio, qemu_h5=args.qemu_h5,

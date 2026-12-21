@@ -1,0 +1,12 @@
+--- a/cros_gralloc/cros_gralloc_driver.cc
++++ b/cros_gralloc/cros_gralloc_driver.cc
+@@ -112 +112,8 @@
+-	drv = drv_create(fd, NULL);
++	drv = drv_create(fd, NULL);
++	// The Rockchip display controller has a primary node. Leave modesetting to drm_hwcomposer
++	// even when the allocator or mapper is the first process to open it.
++	if (drv && !strcmp(drv_get_name(drv), "rockchip") && drmIsMaster(fd) && drmDropMaster(fd)) {
++		ALOGE("Failed to release Rockchip master");
++		drv_destroy(drv);
++		drv = nullptr;
++	}

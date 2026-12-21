@@ -1,0 +1,13 @@
+{
+  "tadu": 2,
+  "id": "t-fc62366a-28db-421c-96ed-32d5a2860a88",
+  "title": "Avoid SurfaceFlinger SIGSEGV after EGL_NOT_INITIALIZED in the Android 17 display wrapper",
+  "state": "pending",
+  "category": "general",
+  "type": "task",
+  "priority": "high",
+  "created": "2026-12-21",
+  "notes": [
+    "In the DW LVDS single-core VM without a Mali node the tablet Lima build returned EGL_NOT_INITIALIZED. SurfaceFlinger then received SIGSEGV in strchr via strstr in android::egl_display_t::initialize. Verify failure unwinding and safe retry in AOSP before changing the product."
+  ]
+}

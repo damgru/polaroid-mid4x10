@@ -22,6 +22,19 @@ RC = f"""service vendor.mid4x10-keymint /vendor/bin/hw/{tee_registry.SERVER}
 """
 
 
+def lvds_libraries(package):
+    """Use a private Softpipe build with the tablet's unmodified HWC."""
+    from ram.mesa_files import dependencies
+
+    for name, marker in (("egl/libEGL_mid4x10.so", b"rockchip"), ("libgallium_dri.so", b"softpipe")):
+        path = package / name
+        dependencies(path)
+        data = read_local(path, 64 << 20)
+        require(marker in data and (name != "egl/libEGL_mid4x10.so" or b"vkms" not in data),
+                "expected VM Rockchip Softpipe library " + name)
+        yield "lib/" + name, data
+
+
 def vkms_libraries(image):
     from audit_image import Ext4
 
@@ -153,7 +166,9 @@ def wakeup_guest_policy(policy):
 
 def stage(tmp, aosp, product, client, graphics=None, *, vm_runtime=False, odsign=False, vm_launcher=False,
           preopt=False, vm_audio=None, vm_compact_heap=False, vm_touch=None, h5_client=None, low_rate=False, usb=False,
-          vm_single_queue=False, vm_media_speed=False, vm_wakeup=False):
+          vm_single_queue=False, vm_media_speed=False, vm_wakeup=False, lvds_mesa=None, lvds_gralloc=None):
+    require(not lvds_gralloc or lvds_mesa, "LVDS allocator requires the VM Mesa profile")
+    require(not (graphics and lvds_mesa), "choose one VM display backend")
     require(not vm_media_speed or (vm_runtime and preopt), "media speed requires VM runtime and preopt")
     require(not vm_single_queue or vm_runtime, "single queue requires VM runtime")
     require(not vm_compact_heap or vm_runtime, "compact heap requires VM runtime")
@@ -299,13 +314,20 @@ def stage(tmp, aosp, product, client, graphics=None, *, vm_runtime=False, odsign
             rebuild_launcher_art(tmp, product, launcher)
         for path, data in launcher.items():
             add(path, data, "system_file", replace=True, system=True)
-    if graphics:
-        for path, data in vkms_libraries(graphics):
+    if lvds_gralloc:
+        from ram.mesa_files import dependencies
+        require(lvds_gralloc.name == "libminigbm_gralloc.so" and
+                "libdrm.so" in dependencies(lvds_gralloc), "expected ARM minigbm with DRM")
+        data = read_local(lvds_gralloc, 8 << 20)
+        require(b"Failed to release Rockchip master" in data, "missing Rockchip master handling")
+        add("lib/" + lvds_gralloc.name, data, "same_process_hal_file", replace=True)
+    if graphics or lvds_mesa:
+        for path, data in (lvds_libraries(lvds_mesa) if lvds_mesa else vkms_libraries(graphics)):
             add(path, data, "same_process_hal_file", replace=True)
     result = subprocess.run(["debugfs", "-w", "-f", "-", disk.resolve()], cwd=tmp,
                             input="\n".join(commands) + "\n", text=True, capture_output=True, check=True)
     require(not result.stderr.splitlines()[1:], result.stderr)
-    if graphics:
+    if graphics or lvds_mesa:
         # debugfs can leave stale free block counters after replacing large libraries.
         # Preen only this newly expanded copy, then require a clean read-only check.
         require(subprocess.run(["e2fsck", "-pf", disk]).returncode in (0, 1),

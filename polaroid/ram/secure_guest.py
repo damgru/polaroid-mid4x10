@@ -47,7 +47,7 @@ def boot(tmp, bios, kernel, ram, bootargs, *, card=None, timeout=45, rng=False, 
          framework=False, dual=False, desktop=False, touch=None, split_monitor=False, relocated_tree=None,
          trace_rng=False, trace_dropbox=False, audio_wake=False, health=False, low_rate=False, usb=False,
          single_queue=False, storage_trace=False, wakeup_stats=False, quad=False, loop_watch=None,
-         loader_regs=None, shared=None, trust_nomap=False, dw_qemu=None):
+         loader_regs=None, shared=None, trust_nomap=False, dw_qemu=None, lvds=False):
     if trust_nomap and (not split_monitor or relocated_tree is None):
         raise ValueError("trust no-map requires a relocated monitor tree")
     if loader_regs is not None and relocated_tree is None:
@@ -102,7 +102,7 @@ def boot(tmp, bios, kernel, ram, bootargs, *, card=None, timeout=45, rng=False, 
                 cmd.extend(["-S", "-gdb", f"unix:{directory}/entry,server=on,wait=off"])
             stream = resources.enter_context(console.open("wb"))
             vm = resources.enter_context(subprocess.Popen(
-                cmd, env=rockchip_boot.monitor_env(dw_qemu) if split_monitor else None,
+                cmd, env=rockchip_boot.monitor_env(dw_qemu, lvds=lvds) if split_monitor else None,
                 stdin=subprocess.PIPE if framework else subprocess.DEVNULL, stdout=stream))
         try:
             if shared is not None:
@@ -119,6 +119,17 @@ def boot(tmp, bios, kernel, ram, bootargs, *, card=None, timeout=45, rng=False, 
                 if loop_watch is not None:
                     loop_watch.observe(vm.pid)
                 current = console.read_bytes()
+                if lvds and shared is not None and not requested and b"started service 'surfaceflinger' has pid " in current:
+                    vm.stdin.write(
+                        b"logcat -b main -b system -b crash -v brief SurfaceFlinger:D HWComposer:D "
+                        b"drmhwc:D libEGL:D RenderEngine:D Gralloc4:D minigbm:D libc:F DEBUG:F '*:S' & "
+                        b"echo MID4X10-panel-start; echo /sys/class/drm/card*-LVDS-*; "
+                        b"for i in $(seq 1 36); do service check SurfaceFlinger | grep -q ': found' && break; "
+                        b"sleep 4; done; dumpsys -t 10 SurfaceFlinger --display-id; "
+                        b"dumpsys -t 10 SurfaceFlinger --displays; "
+                        b"echo MID4X10-panel-end\n")
+                    vm.stdin.flush()
+                    requested = True
                 if framework and not requested and b"started service 'surfaceflinger' has pid " in current:
                     # Use only the disposable userdebug VM's serial shell.
                     command = (

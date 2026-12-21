@@ -22,6 +22,8 @@ class MesaTest(unittest.TestCase):
             self.assertEqual(mesa_source(root, root, vm_softpipe=False), src)
             with self.assertRaisesRegex(ValueError, "Unexpected Mesa Android EGL"):
                 mesa_source(root, root, vm_softpipe=True)
+            with self.assertRaisesRegex(ValueError, "VM Softpipe"):
+                mesa_source(root, root, vm_softpipe=False, vm_lvds=True)
             self.assertFalse((root / "mesa-source").exists())
 
     @unittest.skipUnless(os.getenv("MESA_AOSP"), "requires Android 17 Mesa source")
@@ -96,6 +98,11 @@ class MesaTest(unittest.TestCase):
             self.assertIn(b'if (!force_pure_swrast)', patched[skip:normal])
             self.assertIn(b'&& !force_pure_swrast)', patched[normal:fallback])
             self.assertNotEqual(patched, before)
+            lvds = mesa_source(root, root / "lvds", vm_softpipe=True, vm_lvds=True)
+            self.assertEqual((lvds / path).read_bytes(), patched.replace(b'"vkms"', b'"rockchip"'))
+            self.assertIn(b'strcmp(version->name, "rockchip") == 0', (lvds / path).read_bytes())
+            self.assertEqual((private / path).read_bytes(), patched)
+            self.assertEqual(src.read_bytes(), before)
 
     @unittest.skipUnless(os.getenv("MESA_AOSP"), "requires pristine Android 17 minigbm source")
     def test_vkms_gralloc_patch(self):

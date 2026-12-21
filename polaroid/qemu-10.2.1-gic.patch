@@ -1,6 +1,12 @@
 --- a/hw/arm/virt.c
 +++ b/hw/arm/virt.c
-@@ -793,4 +793,308 @@
+@@ -30,4 +30,5 @@
+
+ #include "qemu/osdep.h"
++#include "qemu/timer.h"
+ #include "qemu/datadir.h"
+ #include "qemu/units.h"
+@@ -793,4 +794,371 @@
  }
 
 +#include "qemu/guest-random.h"
@@ -245,6 +251,69 @@
 +    .valid.max_access_size = 4,
 +};
 +
++/* RK3126 VOP timing only. No pixel fetching or DMA translation. */
++typedef struct MidVop {
++    uint32_t reg[0x300 / 4];
++    qemu_irq irq;
++    QEMUTimer *frame;
++} MidVop;
++
++static void mid4x10_vop_update(MidVop *v)
++{
++    uint32_t intr = v->reg[0x10 / 4];
++    uint32_t width = extract32(v->reg[0x6c / 4], 16, 13);
++    uint32_t height = extract32(v->reg[0x74 / 4], 16, 13);
++
++    qemu_set_irq(v->irq, !!(intr & (intr >> 4) & 0xf));
++    if (!(intr & BIT(5)) || (v->reg[0] & BIT(30)) || !width || !height) {
++        timer_del(v->frame);
++    } else if (!timer_pending(v->frame)) {
++        int64_t period = (int64_t)width * height * NANOSECONDS_PER_SECOND / 39600000;
++
++        timer_mod(v->frame, qemu_clock_get_ns(QEMU_CLOCK_VIRTUAL) +
++                  MAX(period, 1000000));
++    }
++}
++
++static void mid4x10_vop_frame(void *opaque)
++{
++    MidVop *v = opaque;
++
++    v->reg[0x10 / 4] |= BIT(1); /* frame start */
++    mid4x10_vop_update(v);
++}
++
++static uint64_t mid4x10_vop_read(void *opaque, hwaddr off, unsigned size)
++{
++    MidVop *v = opaque;
++
++    return v->reg[off / 4];
++}
++
++static void mid4x10_vop_write(void *opaque, hwaddr off, uint64_t val,
++                             unsigned size)
++{
++    MidVop *v = opaque;
++    uint32_t old = v->reg[off / 4];
++
++    if (off == 0x10) {
++        /* Status is read-only. Bits 8..11 acknowledge individual sources. */
++        val = (val & ~0xf0fU) | (old & 0xf & ~(val >> 8));
++    } else if (!off && (val & ~old & BIT(30))) {
++        v->reg[0x10 / 4] |= BIT(0); /* display hold valid */
++    }
++    v->reg[off / 4] = val;
++    mid4x10_vop_update(v);
++}
++
++static const MemoryRegionOps mid4x10_vop_ops = {
++    .read = mid4x10_vop_read,
++    .write = mid4x10_vop_write,
++    .endianness = DEVICE_LITTLE_ENDIAN,
++    .valid.min_access_size = 4,
++    .valid.max_access_size = 4,
++};
++
 +/* VOP MMU control plane. No DMA, TLB or scanout in this model. */
 +static uint64_t mid4x10_mmu_read(void *opaque, hwaddr off, unsigned size)
 +{
@@ -309,7 +378,7 @@
 +
  static void create_gic(VirtMachineState *vms, MemoryRegion *mem)
  {
-@@ -892,4 +1196,51 @@
+@@ -892,4 +1260,58 @@
      } else {
          sysbus_mmio_map(gicbusdev, 1, vms->memmap[VIRT_GIC_CPU].base);
 +        if (g_getenv("MID4X10_GIC_ALIAS")) {
@@ -322,6 +391,8 @@
 +                                                    alias, 1);
 +            }
 +            if (g_getenv("MID4X10_LVDS")) {
++                MidVop *vop = g_new0(MidVop, 1);
++                MemoryRegion *lcd = g_new0(MemoryRegion, 1);
 +                MemoryRegion *pmu = g_new0(MemoryRegion, 1);
 +                MemoryRegion *mmu = g_new0(MemoryRegion, 1);
 +                uint32_t *reg = g_new0(uint32_t, 0x1000 / 4);
@@ -333,7 +404,12 @@
 +                memory_region_init_io(mmu, OBJECT(vms), &mid4x10_mmu_ops,
 +                                      g_malloc0(0x100), "mid4x10-mmu", 0x100);
 +                memory_region_add_subregion_overlap(mem, 0x1010e300, mmu, 1);
-+                mid4x10_panel_window(mem, "mid4x10-vop", 0x1010e000, 0x300);
++                vop->irq = qdev_get_gpio_in(vms->gic, 9);
++                vop->frame = timer_new_ns(QEMU_CLOCK_VIRTUAL,
++                                          mid4x10_vop_frame, vop);
++                memory_region_init_io(lcd, OBJECT(vms), &mid4x10_vop_ops,
++                                      vop, "mid4x10-vop", 0x300);
++                memory_region_add_subregion_overlap(mem, 0x1010e000, lcd, 1);
 +                mid4x10_panel_window(mem, "mid4x10-gpio0", 0x2007c000, 0x1000);
 +                mid4x10_panel_window(mem, "mid4x10-pwm0", 0x20050000, 0x10);
 +                mid4x10_panel_window(mem, "mid4x10-phy", 0x20038000, 0x4000);
@@ -361,7 +437,7 @@
 +        }
          if (vms->virt) {
              sysbus_mmio_map(gicbusdev, 2, vms->memmap[VIRT_GIC_HYP].base);
-@@ -2456,4 +2807,20 @@
+@@ -2456,4 +2878,20 @@
 
      create_gic(vms, sysmem);
 +    if (g_getenv("MID4X10_MINI_SRAM")) {

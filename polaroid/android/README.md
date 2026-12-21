@@ -717,6 +717,29 @@ boundary by a single row in a disposable build failed the pixel check.
 The probe uses the vendor EGL entry points directly. It does not
 exercise Android window surfaces, physical Mali rendering or the LCD.
 
+### Rockchip LVDS in the ARM guest
+
+For the isolated DW SD test with the panel DT, use fresh directories
+outside the port and AOSP trees. Start from the built ARM product with
+the Soong Ninja graph, object files and retained linker response file
+for libminigbm_gralloc.so.
+
+```sh
+python3 -B polaroid/android/build_mesa.py --vm-softpipe --vm-lvds "$AOSP" "$PROD" "$lab/lvds-mesa"
+python3 -B polaroid/android/package_mesa.py "$AOSP" "$lab/lvds-mesa"
+python3 -B polaroid/android/build_lvds_gralloc.py "$AOSP" "$lab/lvds-alloc"
+```
+
+This guest has Rockchip DRM but no Mali render node. The VM build
+selects the Rockchip primary node for software EGL. Mesa for the
+tablet still uses Lima. The private allocator build checks the
+source hash, compiles a patched copy with the original Soong flags
+and relinks with the other objects from the same product. When
+minigbm opens the Rockchip primary node first it releases DRM master
+so drm_hwcomposer can perform modesetting. Leave these libraries
+outside the shipping product. They are inputs to the temporary copy
+made by qemu_early.py.
+
 ### Direct EGLImage import on VKMS
 
 The Android EGL device list skips DRM devices without a render node.

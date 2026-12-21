@@ -257,6 +257,17 @@ class SlotTest(unittest.TestCase):
                              (b"MID4X10-battery-end\r\n", True), (b"MID4X10-battery-error\n", True)):
             self.assertEqual(slot_observed(start + marker, h5_client=False, framework=True, health=True), done)
 
+    def test_lvds_stop(self):
+        for options in (dict(dw_lvds=True), dict(dw_lvds_mesa=Path("drivers")),
+                        dict(dw_lvds_gralloc=Path("allocator"))):
+            with self.assertRaisesRegex(ValueError, "LVDS|--dw-lvds"):
+                early(Path("unused"), **options)
+        launch = b"init: ... started service 'surfaceflinger' has pid 315\n"
+        end = b"MID4X10-panel-end\r\n"
+        for text, done in ((launch, False), (end, False), (launch + b"echo " + end, False),
+                           (launch + end, True), (launch + b"init: Service 'surfaceflinger' (pid 315)", True)):
+            self.assertEqual(slot_observed(text, h5_client=False, framework=False, lvds=True), done)
+
     def test_framework_stop(self):
         with self.assertRaisesRegex(ValueError, "requires --qemu-monitor-graphics"):
             early(Path("unused"), qemu_monitor_framework=True)

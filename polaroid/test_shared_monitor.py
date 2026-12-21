@@ -216,6 +216,8 @@ class SharedMonitorTransferTest(unittest.TestCase):
             self.assertEqual(env["MID4X10_GIC_ALIAS"], "1")
             self.assertNotIn("MID4X10_EMPTY_SLOT", env)
             self.assertNotIn("MID4X10_LVDS", env)
+            self.assertEqual(monitor_env(Path("qemu"), lvds=True)["MID4X10_LVDS"], "1")
+            self.assertNotIn("MID4X10_LVDS", monitor_env(None))
             self.assertNotIn("MID4X10_RNG", env)
             self.assertEqual(monitor_env(Path("qemu"), crypto=True)["MID4X10_RNG"], "1")
             for key in ("MID4X10_CARD", "MID4X10_EMPTY_SLOT", "MID4X10_GIC_ALIAS"):

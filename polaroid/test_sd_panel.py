@@ -7,7 +7,7 @@ import unittest
 from uuid import uuid4
 
 from sd_boot import board_tree
-from sd_panel import OUTPUTS, check_drm, check_panel, enable_panel, text
+from sd_panel import OUTPUTS, check_android_panel, check_drm, check_panel, enable_panel, text
 
 
 class SdPanelTest(unittest.TestCase):
@@ -24,6 +24,39 @@ class SdPanelTest(unittest.TestCase):
                       b"Failed to attached device 1010e000.vop to IOMMU_mapping"):
             with self.subTest(fault=fault), self.assertRaises(ValueError):
                 check_drm(b"\n".join(lines + [fault]))
+
+    def test_android_panel(self):
+        from test_graphics_boot import LOG
+
+        drm = b"""2007c000.gpio: probed
+1010e000.vop: Adding to iommu group 0
+rockchip-drm display-subsystem: bound 1010e000.vop (ops)
+rockchip-drm display-subsystem: bound lvds (ops)
+[drm] Initialized rockchip 1.0.0 for display-subsystem on minor 0"""
+        log = LOG.replace(LOG.splitlines()[1], drm) + (
+            b"servicemanager: Caller(pid=380,uid=1000,sid=u:r:surfaceflinger:s0) Found "
+            b"android.hardware.graphics.composer3.IComposer/default in device VINTF manifest.\n"
+            b"MID4X10-panel-start\n/sys/class/drm/card0-LVDS-1\n"
+            b"I/drmhwc  (  370): Attaching pipeline 'LVDS-1' to the display #0 (Primary)\n"
+            b"Display 0 (HWC display 0): no display identification data\nDisplay 0\n"
+            b"    connectionType=Internal\n    powerMode=On\n"
+            b"    activeMode={id=0, hwcId=2, resolution=1024x600, vsyncRate=55.80 Hz, dpi=159}\n"
+            b"MID4X10-panel-end\n")
+        check_android_panel(log.replace(b"\n", b"\r\n"))
+        for old, new in ((b"Display 0\n", b"Display 1\n"), (b"1024x600", b"1024x768"),
+                         (b"55.80", b"60.00"), (b"Internal", b"External"), (b"On", b"Off"),
+                         (b"  370)", b"  380)"), (b"card0", b"card1"), (b"pid=380", b"pid=381"),
+                         (b"panel-end", b"timeout"), (b"panel-start", b"panel-end")):
+            with self.subTest(old=old), self.assertRaises(ValueError):
+                check_android_panel(log.replace(old, new))
+        for error in (b"headless mode", b"vblank wait timed out", b"DRM/KMS master access required",
+                      b"init: Service 'vendor.hwcomposer-3' (pid 370) exited"):
+            with self.subTest(error=error), self.assertRaises(ValueError):
+                check_android_panel(log + error)
+
+    @unittest.skipUnless(os.getenv("LVDS_GUEST_LOG"), "needs the private DW LVDS console")
+    def test_private_android_panel(self):
+        check_android_panel(Path(os.environ["LVDS_GUEST_LOG"]).read_bytes())
 
     @unittest.skipUnless(os.getenv("PANEL_BUILD") and os.getenv("STOCK_DTB"), "needs SD build and stock DTB")
     def test_private_panel_tree(self):

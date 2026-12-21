@@ -1,4 +1,5 @@
 """Opt-in RK3126 LCD path for the guarded single-bank SD experiment."""
+import re
 import subprocess
 
 from check_radio import cells
@@ -90,3 +91,39 @@ def check_drm(log):
                     b"request timed out", b"FORCE_RESET command timed out",
                     b"Unable to handle kernel", b"Kernel panic"):
         require(message not in log, "guest error: " + message.decode())
+
+
+def check_android_panel(log):
+    """Distinguish a real HWC assignment from a process start or headless display."""
+    from check_graphics_boot import check_services
+
+    log = log.replace(b"\r", b"")
+    policy = log.find(b"init: Loading SELinux policy")
+    require(log.count(b"Kernel command line:") == 1 and policy > 0 and
+            b"Initialized vkms " not in log and b"vkms.ko" not in log, "expected one non-VKMS boot")
+    check_drm(log[:policy])
+    checkpoint = check_services(log, policy, require_composer=True)
+    require(not any(marker in log for marker in (b"DRM/KMS master access required", b"EGL_NOT_INITIALIZED",
+                                                b"Can't find service: SurfaceFlinger", b"Kernel panic")),
+            "graphics initialization failed")
+    require(b"headless mode" not in log and b"vblank wait timed out" not in log,
+            "fallback display or missing frame interrupt")
+    start = list(re.finditer(rb"^MID4X10-panel-start\n", log, re.M))
+    end = list(re.finditer(rb"^MID4X10-panel-end$", log, re.M))
+    require(len(start) == len(end) == 1 and policy < start[0].start() < end[0].start(),
+            "incomplete LVDS console result")
+    report = log[start[0].end():end[0].start()]
+    require(re.search(rb"^/sys/class/drm/card0-LVDS-1$", report, re.M), "missing LVDS connector")
+    pid = re.search(rb"init: \.\.\. started service 'vendor\.hwcomposer-3' has pid (\d+)", log)[1]
+    attach = (rb"^I/drmhwc *\( *" + pid +
+              rb"\): Attaching pipeline 'LVDS-1' to the display #0 \(Primary\)$")
+    pipeline = re.compile(attach, re.M).search(log, checkpoint, end[0].start())
+    require(pipeline, "composer did not attach LVDS")
+    dump = log[pipeline.end():end[0].start()]
+    ids = re.findall(rb"^Display (\d+) \(HWC display 0\):", dump, re.M)
+    require(len(ids) == 1 and re.findall(rb"^Display (\d+)$", dump, re.M) == ids,
+            "expected one matching primary display")
+    display = dump.split(b"\nDisplay " + ids[0] + b"\n", 1)[-1]
+    require(b"    connectionType=Internal\n" in display and b"    powerMode=On\n" in display and
+            re.search(rb"^ +activeMode=[^\n]*resolution=1024x600, vsyncRate=55\.80 Hz,", display, re.M),
+            "SurfaceFlinger did not report the active native mode")
