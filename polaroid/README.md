@@ -2348,6 +2348,27 @@ DW_DRAW_PENDING_LOGS=/private/launcher DW_WEB_PAGE_LOGS=/private/statusbar \
   test_monitor_slot.SlotTest.test_early_draw_recordings
 ```
 
+The pending Launcher recording subsequently failed again. During the
+user 0 broadcast the reference queue watchdog timed out while targeting
+HardwareRenderer$DestroyContextRunnable in Launcher3. The original process
+died and a new PID appeared. A sample at the early boundary and the full
+trace must therefore fail for different reasons. This is separate from
+the WindowContext.finalize timeout. Neither observation locates the
+underlying delay.
+
+To test local muted VP9 playback on this path, stage the private
+[WebView probe](android/README.md) with `--video-debug` in the disposable
+VM product, then add `--dw-web-video` to the `--dw-early-home` command.
+This option sets the initial guest timeout to 4500 seconds. After the
+final focused home sample it checks enforcing mode and requests one
+VIDEO activity for user 0. The secondary logcat reader must include the
+buffered UserController callback from the same system_server, the shell
+trigger, activity creation, process start and main-thread Canvas events.
+Missing evidence fails the check. The original desktop checks remain
+mandatory. The controller passed synthetic logs. A complete run in
+this DW profile remains unverified. It cannot verify Chrome, YouTube,
+network streaming, audibility or sustained frame rate.
+
 In the two-core USB control, Android completed the user 0 broadcast,
 but NotificationShade retained window focus in both samples despite
 QuickstepLauncher being the focused activity. The console reported

@@ -1,0 +1,17 @@
+{
+  "tadu": 2,
+  "id": "t-1dcde1a1-0428-48cf-ac20-b2d2d64f28e8",
+  "title": "Run WebView VP9 on the DW desktop after the final home sample",
+  "state": "in_progress",
+  "category": "general",
+  "type": "task",
+  "priority": "high",
+  "created": "2026-12-21",
+  "started": "2026-12-21",
+  "assignees": [
+    "agent:codex"
+  ],
+  "notes": [
+    "Added opt-in desktop controller with buffered user callback, matching server, explicit action, shell marker and full uid/threadtime VP9 evidence. Mock and JS tests passed. Live trial in progress. Earlier private runner did not capture all required activity metadata."
+  ]
+}

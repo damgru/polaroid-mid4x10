@@ -663,6 +663,36 @@ cmd() { echo "$i $*"; }
         with self.assertRaises(TimeoutError):
             run(True, growing, [0, 2600, 3100, 3600, 4100, 4600, 5100, 5400], grace=True)
 
+    def test_dw_video_controller(self):
+        from io import BytesIO
+        from tee_webvideo import Video, TRACE, START
+        from test_webview_probe import VIDEO, VIDEO_CREATE
+        with self.assertRaisesRegex(ValueError, "requires --dw-early-home"):
+            early(Path("unused"), dw_web_video=True)
+        end = b"MID4X10-window-end\r\n"
+        home = b"I/UserController( 98): Finished processing BOOT_COMPLETED for u0\r\n" + end
+        trace = Video()
+        stream = BytesIO()
+        self.assertTrue(trace.observe(b"Kernel panic\n", stream))
+        with self.assertRaises(ValueError):
+            trace.observe(home, stream)
+        self.assertEqual(stream.getvalue(), b"")
+        with patch("tee_image.verify_desktop") as verify:
+            self.assertFalse(trace.observe(home, stream))
+            self.assertFalse(trace.observe(home + VIDEO[:-1], stream))
+            self.assertTrue(trace.observe(home + VIDEO, stream))
+            verify.assert_called_once_with(home)
+        self.assertEqual(stream.getvalue(), TRACE + START)
+        self.assertIn(b"wm_create_activity:I", TRACE)
+        self.assertIn(b"UserController:I", TRACE)
+        self.assertEqual(START.count(b"cmd activity start --user 0"), 1)
+        trace.verify(home + VIDEO)
+        for bad in (home + VIDEO.replace(VIDEO_CREATE, b""), home.replace(b"98", b"97") + VIDEO,
+                    home + VIDEO + b"MID4X10-video-error\n", home + VIDEO.replace(b"PASS ", b"FAIL ")):
+            self.assertTrue(trace.observe(bad, stream))
+            with self.assertRaises(ValueError):
+                trace.verify(bad)
+
     def test_dw_desktop_commands(self):
         from io import BytesIO
         from unittest.mock import Mock
@@ -759,7 +789,15 @@ cmd() { echo "$i $*"; }
                                    log, re.M | re.S)
                 (Path(tmp) / str(index)).write_bytes(dump.replace(b"\r\n", b"\n"))
                 if index == 1:
+                    end = b"\nMID4X10-early-window-end\r\n"
+                    before, after = log.split(end)
                     with self.assertRaisesRegex(ValueError, "unverified surface for com.android.launcher3"):
+                        verify_early_home(before + end)
+                    self.assertTrue(b"ReferenceQueueDaemon timed out while targeting "
+                                    b"android.graphics.HardwareRenderer$DestroyContextRunnable" in after)
+                    self.assertTrue(b"am_proc_died(  655): [0,1832,com.android.launcher3," in after)
+                    self.assertTrue(b"am_proc_start(  655): [0,3225,10066,com.android.launcher3," in after)
+                    with self.assertRaisesRegex(ValueError, "missing or repeated start of com.android.launcher3"):
                         verify_early_home(log)
             # Pass guest data as files, never as shell source.
             fixture = b'sleep() { :; }\ndumpsys() { cat "$draw_try"; }\n'

@@ -1150,13 +1150,14 @@ def early(build, *, memory=False, full_stock=None, irq=False, timer=False, pid1=
           dw_monitor_qemu=None, dw_withhold_rng=False, dw_crypto_v1=None, check_all_uprobes=False,
           dw_jitter=None, dw_lvds=False, dw_lvds_mesa=None, dw_lvds_gralloc=None,
           dw_backlight=False, dw_brightness=False, dw_vm_runtime=False, dw_desktop=None, dw_lvds_mapper=None,
-          dw_stock_preload=False, dw_early_home=False):
+          dw_stock_preload=False, dw_early_home=False, dw_web_video=False):
     dw_dual = bool(dw_monitor_qemu and qemu_dual)
     require(not dw_dual or (not boot_cpu_only and not qemu_quad and dw_lvds),
             "dual DW needs LVDS without --boot-cpu-only or --qemu-quad")
     # Keep the stored board slot isolated. Only the virtual tree in RAM
     # gains CPU1 and PSCI, after the ARM resource reader verifies the slot.
     isolated_slot = boot_cpu_only or dw_dual
+    require(not dw_web_video or dw_early_home, "web video requires --dw-early-home")
     require(not dw_early_home or dw_desktop, "early home requires --dw-desktop")
     require(not dw_stock_preload or dw_desktop, "stock preload comparison requires --dw-desktop")
     require(not dw_lvds_mapper or (dw_desktop and dw_lvds_gralloc),
@@ -1550,6 +1551,7 @@ def early(build, *, memory=False, full_stock=None, irq=False, timer=False, pid1=
                                            loader_regs=jumps[0] if jumps else None, shared=shared, trust_nomap=single_bank,
                                            dw_card=bool(dw_monitor_qemu), lvds=dw_lvds,
                                            brightness=dw_brightness, stock_preload=dw_stock_preload, early_home=dw_early_home,
+                                           web_video=dw_web_video,
                                            radio=bool(qemu_radio), trace_rng=qemu_rng is not None and not dw_withhold_rng,
                                            h5_client=qemu_h5_client is not None,
                                            framework=qemu_monitor_framework, health=bool(qemu_monitor_health or dw_desktop),
@@ -1669,6 +1671,8 @@ if __name__ == "__main__":
                         help="model Rockchip FDT and initrd reservations and check them before CMA")
     parser.add_argument("--dw-crypto-v1", type=Path, metavar="DRIVER",
                         help="build the virtual Crypto v1 provider from pinned Rockchip source")
+    parser.add_argument("--dw-web-video", action="store_true",
+                        help="launch the private VP9 WebView probe after the final --dw-early-home check")
     parser.add_argument("--dw-early-home", action="store_true",
                         help="sample the unlocked LVDS desktop before and after the user boot callback")
     parser.add_argument("--dw-stock-preload", action="store_true",
@@ -1781,7 +1785,7 @@ if __name__ == "__main__":
               single_bank=args.single_bank, sd_idblock=args.sd_idblock, dw_monitor_qemu=args.dw_monitor_qemu,
               dw_withhold_rng=args.dw_withhold_rng, dw_crypto_v1=args.dw_crypto_v1, dw_jitter=args.dw_jitter,
               dw_vm_runtime=args.dw_vm_runtime, dw_desktop=args.dw_desktop, dw_lvds_mapper=args.dw_lvds_mapper,
-              dw_stock_preload=args.dw_stock_preload, dw_early_home=args.dw_early_home,
+              dw_stock_preload=args.dw_stock_preload, dw_early_home=args.dw_early_home, dw_web_video=args.dw_web_video,
               dw_brightness=args.dw_brightness, dw_backlight=args.dw_backlight, dw_lvds=args.dw_lvds,
               dw_lvds_mesa=args.dw_lvds_mesa, dw_lvds_gralloc=args.dw_lvds_gralloc,
               check_generic_uprobes=args.check_generic_uprobes, check_all_uprobes=args.check_all_uprobes,

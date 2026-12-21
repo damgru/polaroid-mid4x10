@@ -212,7 +212,7 @@ def boot(tmp, bios, kernel, ram, bootargs, *, card=None, timeout=45, rng=False, 
          trace_rng=False, trace_dropbox=False, audio_wake=False, health=False, low_rate=False, usb=False,
          single_queue=False, storage_trace=False, wakeup_stats=False, quad=False, loop_watch=None,
          loader_regs=None, shared=None, trust_nomap=False, dw_qemu=None, lvds=False, brightness=False, stock_preload=False,
-         early_home=False, skip_idle=False, receiver_grace=False):
+         early_home=False, skip_idle=False, receiver_grace=False, video=None):
     if trust_nomap and (not split_monitor or relocated_tree is None):
         raise ValueError("trust no-map requires a relocated monitor tree")
     if loader_regs is not None and relocated_tree is None:
@@ -228,6 +228,8 @@ def boot(tmp, bios, kernel, ram, bootargs, *, card=None, timeout=45, rng=False, 
     if usb and not health:
         raise ValueError("USB check needs the SD guest console")
     lvds_home = lvds and desktop
+    if video and not early_home:
+        raise ValueError("web video needs early home")
     if early_home and not lvds_home:
         raise ValueError("early home observation requires DW desktop")
     if stock_preload and not lvds_home:
@@ -444,6 +446,8 @@ def boot(tmp, bios, kernel, ram, bootargs, *, card=None, timeout=45, rng=False, 
                 if touch and checking_home and touch.observe(current, vm.stdin):
                     break
                 observed = stop(current) if callable(stop) else stop and stop in current
+                if observed and video and checking_home and b"reboot: Restarting system" not in current:
+                    observed = video.observe(current, vm.stdin)
                 if b"reboot: Restarting system" in current or observed:
                     break
                 wait_for_poll()
