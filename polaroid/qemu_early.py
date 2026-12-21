@@ -16,7 +16,7 @@ from check_boot_memory import RAM, check_build
 from check_radio import cells
 from check_stock import BOOT, check_board, read_local, require
 from qemu_external import ENTRY, modeled_layout
-from qemu_handoff import IMAGE, request, run
+from qemu_handoff import IMAGE, compare, request, run
 from ram.build import archive
 from sd_boot import board_tree, pack_card, sd_bootconfig
 
@@ -550,6 +550,16 @@ def second_stage(sock, syms, read, stop, base, size, vkms=False, vkms_seconds=No
     return log
 
 
+def check_sd_wait(sleep, read, stop, registers):
+    for _ in range(100):
+        ret = stop(sleep)
+        delay, remain = registers()[:2]
+        require(remain == 0 and read(delay, 8) == struct.pack("<II", 0, 100000000),
+                "unexpected SD enumeration interval")
+        stop(ret)
+        require(registers()[0] == 0, "SD enumeration sleep failed")
+
+
 def trace_sd_guard(sock, syms, read, stop, case):
     """Observe PID 1 directly because the hardware DT has no virtual console."""
     def registers():
@@ -559,7 +569,8 @@ def trace_sd_guard(sock, syms, read, stop, case):
         op = "Z" if enable else "z"
         require(request(sock, f"{op}1,{syms[name]:x},4") == b"OK", "cannot watch SD guard")
 
-    require(case in ("stock-emmc", "wrong-uuid", "wrong-card", "short-data", "accept"), "unknown SD guard case")
+    require(case in ("stock-emmc", "wrong-uuid", "wrong-card", "short-data", "missing-card", "accept"),
+            "unknown SD guard case")
     watch("sys_reboot")
     watch("sys_execve")
     watch("sys_pause")
@@ -576,7 +587,13 @@ def trace_sd_guard(sock, syms, read, stop, case):
         for addr, expected in ((source, fs), (target, path), (kind, fs)):
             require(read(addr, len(expected) + 1) == expected + b"\0", "unexpected guard mount")
         watch("sys_mount")
-        ret = stop(syms["sys_umount"])
+        missing = fs == b"sysfs" and case == "missing-card"
+        if missing:
+            watch("sys_umount")
+            check_sd_wait(syms["sys_nanosleep_time32"], read, stop, registers)
+            watch("sys_nanosleep_time32")
+            print("PASS PID 1 completed 100 SD enumeration waits of 100 ms")
+        ret = stop(syms["sys_umount"], armed=missing)
         addr, flags = registers()[:2]
         require(read(addr, len(path) + 1) == path + b"\0" and flags == 0, "unexpected guard unmount")
         stop(ret)
@@ -655,7 +672,7 @@ def android_mounts(entry, sock, syms, read, word, stop, sd_match=None, tablet=Fa
 def observe(sock, syms, base, blob, stale, mib=None, remap=None, timer=False, pid1=False, entry=None,
             uid=UID, sd_match=None, tablet=False, vkms=False, vkms_seconds=None, dual=False, rng=False,
             fdt_reservation=None, trust_gap=False, boot_cpu_only=False, guard_case=None,
-            check_seeder=False, builtin_rng=False, trust_nomap=False):
+            check_seeder=False, builtin_rng=False, trust_nomap=False, board_cmdline=None):
     def read(address, size):
         data = bytes.fromhex(request(sock, f"m{address:x},{size:x}").decode())
         require(len(data) == size, "short kernel memory read")
@@ -680,6 +697,9 @@ def observe(sock, syms, base, blob, stale, mib=None, remap=None, timer=False, pi
     require(request(sock, f"Z1,{syms['init_IRQ']:x},4") == b"OK", "cannot guard IRQ init")
     for key in ("__mmap_switched", "setup_arch", "setup_machine_fdt", "parse_early_param"):
         stop(syms[key])
+    if board_cmdline is not None:
+        # boot_command_line is __initdata. Check it before free_initmem.
+        compare(sock, syms["boot_command_line"], board_cmdline.encode("ascii") + b"\0")
     require(physical() == (base, len(blob)), "ARM did not import the FDT initrd")
     ret = stop(syms["reserve_initrd_mem"])
     start, size = STALE if stale else (base, len(blob))

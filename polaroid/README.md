@@ -1698,6 +1698,18 @@ physical timer PPI 14 reached hardware ID 30 and Linux IRQ 26, and one
 240000-cycle interval incremented CPU0 jiffies exactly once. This does
 not test a physical GIC, the Rockchip timer block or Android init.
 
+The aliased guest continues to PID 1. Check the command line during
+early parameter parsing because Linux frees its original buffer with
+the init sections. The test verifies both CPIO extents, successful
+unpacking of the external archive, a single online CPU, execution of
+`/init` and the read-only proc and sysfs mounts. The SD backing file
+serves the firmware model only. There is no emulated RK3126 SD host
+for Linux. The guard completed 100 successful nanosleeps of 100 ms,
+unmounted sysfs and paused without mounting any block device, starting
+`/init.android` or requesting a reboot. Unexpected mount, exec, reboot,
+early unmount or extra wait stops the test. This is the missing-card
+case, separate from the positive Android run with a virtual PCI SD host.
+
 #### Private normal-mode SD boot block
 
 Add `--sd-idblock "$RKDEV_SRC" "$MINI_LOADER"` alongside

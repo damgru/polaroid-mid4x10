@@ -18,7 +18,7 @@ from check_stock import BOOT, read_local, require
 from loader_cmdline import android_record
 from qemu_early import (RATE, TRUST_BASE, TRUST_SIZE, android_entry, check_sd_medium,
                         check_timer, gic_tree, observe, verify_slot)
-from qemu_handoff import compare, run as decompress
+from qemu_handoff import run as decompress
 from qemu_stock_reset import run
 from ram.sd_card import MIB, PRODUCT_FSTAB
 from ram.system_disk import first_stage
@@ -161,8 +161,8 @@ def assemble(args, tmp):
         def observe_board(sock):
             observe(sock, syms, base, blob, False, mib=1024, uid=uid, trust_gap=not args.single_bank,
                     trust_nomap=args.single_bank, remap=mode, timer=mode is True,
-                    fdt_reservation=(r2, len(result) - 128))
-            compare(sock, syms["boot_command_line"], line.encode("ascii") + b"\0")
+                    pid1=mode is True, boot_cpu_only=True, guard_case="missing-card" if mode else None,
+                    fdt_reservation=(r2, len(result) - 128), board_cmdline=line)
 
         decompress(jumps[0][4], kernel, r2, image, result, external_ramdisk=(base, blob),
                    memory_mib=1536, loader_regs=jumps[0], after_image=observe_board,

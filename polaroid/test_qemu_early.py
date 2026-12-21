@@ -11,7 +11,7 @@ import unittest
 from unittest.mock import Mock, patch
 
 from qemu_early import (FIRST_STAGE, INIT_PC, android_entry, check_first_stage, check_gic, check_sd,
-                        check_pid1, check_sched_clock, check_tick, early, page_set, policy_capability, regions, service_state,
+                        check_pid1, check_sched_clock, check_sd_wait, check_tick, early, page_set, policy_capability, regions, service_state,
                         check_vm_display, varied_frames, virt_sched_clock, virt_psci_tree,
                         check_user_time, cpu_user_ns, guest_modules, check_vm_rng, seeder_timeout, virt_rng_tree)
 from qemu_handoff import check_rng_transfer
@@ -339,6 +339,18 @@ class GicTest(unittest.TestCase):
                      (30, 26, 26, 4, 4), (30, 26, 26, 4, 6)):
             with self.assertRaises(ValueError):
                 check_tick(*args)
+
+    def test_missing_card_wait(self):
+        delay = struct.pack("<II", 0, 100000000)
+        read = Mock(return_value=delay)
+        stop = Mock(return_value=2)
+        regs = Mock(side_effect=[(3, 0), (0,)] * 100)
+        check_sd_wait(1, read, stop, regs)
+        self.assertEqual([call.args for call in stop.call_args_list], [(1,), (2,)] * 100)
+        self.assertEqual([call.args for call in read.call_args_list], [(3, 8)] * 100)
+        for data, remain, result in ((bytes(8), 0, 0), (delay, 1, 0), (delay, 0, 1)):
+            with self.assertRaisesRegex(ValueError, "SD enumeration"):
+                check_sd_wait(1, Mock(return_value=data), stop, Mock(side_effect=[(3, remain), (result,)]))
 
     def test_handler_alone_does_not_prove_a_live_controller(self):
         for remap, count, mask in ((True, 288, 1), (False, 1020, 255)):
