@@ -2454,6 +2454,14 @@ the ordinary wake probe retains 30 seconds. Shell tests still reject
 partial dumps, nonzero exit, denial, another user or a configured PIN.
 This changes only the host-driven guest observation.
 
+A fresh single-core guest with the 90-second limit reported awake, ready,
+one request and a successful focus check. The original SystemUI process
+completed OFF to LOCKSCREEN and LOCKSCREEN to GONE. The original Launcher3
+window and status bar were drawn. Replay with DW_LOCK_READY_LOGS pointing
+to that run and test_monitor_slot.SlotTest.test_early_lock_ready. It checks
+only the interval through the first window sample. Later crashes and
+user 0 delivery remain part of the full desktop check.
+
 A separate DW WebView trial reached a drawn home after one draw retry.
 Launcher3 then reported a ten-second ApkAssets.finalize timeout in
 nativeDestroy. The video observation cannot pass after this failure.

@@ -2,7 +2,7 @@
   "tadu": 2,
   "id": "t-6ea1d85b-c5d5-48af-a2e5-6095d9a6243e",
   "title": "Diagnose DW guest wake failures before the single keyguard dismissal",
-  "state": "in_progress",
+  "state": "done",
   "category": "general",
   "type": "task",
   "priority": "high",
@@ -16,5 +16,10 @@
     "ARM single CPU guest emitted awake, lock-check=ready, requested and wake-result=0. Early focus passed before a later Launcher3 finalizer timeout. Await dual CPU USB control.",
     "A dual CPU USB guest also reported awake, ready, requested, successful wake and passed both focus checks. The negative PWM result is separate. Original NotificationShade failure has not recurred with the additional markers.",
     "Two guest recordings reproduce awake then lock-check timeout, no dismissal request, wake-result=1 and NotificationShade over Launcher3. Both private replays passed. The early observation now allows one 90s read. Ordinary wake stays at 30s. Live comparison pending."
+  ],
+  "closed": "2026-12-21",
+  "result": "Diagnose DW guest wake failures before the single keyguard dismissal",
+  "evidence": [
+    "Two 30s lock_settings timeouts. Fresh 90s observation showed one ready response and one successful request, same SystemUI completed LOCKSCREEN to GONE, focused drawn Launcher3 in the early window. Both positive and timeout private replays passed."
   ]
 }

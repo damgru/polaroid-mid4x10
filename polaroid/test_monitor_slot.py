@@ -805,6 +805,31 @@ cmd() { echo "$i $*"; }
                                              input=fixture + secure_guest.DRAW_WAIT + b"echo sample\n")
             self.assertEqual(result, b"MID4X10-draw-wait=1\nMID4X10-draw-wait=2\nsample\n")
 
+    @unittest.skipUnless(os.getenv("DW_LOCK_READY_LOGS"), "needs the 90-second lock query control")
+    def test_early_lock_ready(self):
+        import re
+        from tee_image import verify_early_home, verify_first_user
+        folder = Path(os.environ["DW_LOCK_READY_LOGS"])
+        end = b"\nMID4X10-early-window-end\r\n"
+        before, marker, _ = (folder / "guest.log").read_bytes().partition(end)
+        self.assertEqual(marker, end)
+        # Later process failures are checked separately by the full desktop gate.
+        log = before + end
+        server, _ = verify_first_user(log, (folder / "tee.log").read_bytes())
+        verify_early_home(log)
+        ui, = re.findall(rb"^I/am_proc_start\( *" + server + rb"\): \[0,(\d+),\d+,com\.android\.systemui,",
+                         log, re.M)
+        events = re.findall(rb"^MID4X10-(awake|lock-check=[^\r\n]*|requested|wake-result=[^\r\n]*)(?=\r?$)",
+                            log, re.M)
+        self.assertEqual(events, [b"awake", b"lock-check=ready", b"requested", b"wake-result=0"])
+        transition = (rb"^I/KeyguardTransitionRepository *\( *" + ui
+                      + rb"\): FINISHED transition: TransitionStep\(from=(\w+), to=(\w+), "
+                      rb"value=1\.0, transitionState=FINISHED,")
+        before, after = log.split(b"\nMID4X10-requested\r\n")
+        self.assertIn((b"OFF", b"LOCKSCREEN"), re.findall(transition, before, re.M))
+        self.assertNotIn((b"LOCKSCREEN", b"GONE"), re.findall(transition, before, re.M))
+        self.assertEqual(re.findall(transition, after, re.M), [(b"LOCKSCREEN", b"GONE")])
+
     @unittest.skipUnless(os.getenv("DW_LOCK_TIMEOUT_LOGS"), "needs a private DW wake failure")
     def test_early_lock_timeout(self):
         from tee_image import verify_early_home
