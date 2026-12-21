@@ -89,6 +89,34 @@ test a write-free path. Use a separate diagnostic ramdisk with no
 storage mounts and a kernel that cannot write to eMMC. Keep the
 original firmware backups unmodified.
 
+### Diskless recovery diagnostic in QEMU
+
+The optional `build(recovery_diagnostic=True)` produces a standalone
+ARMv7 PID 1 that reports the kernel release and MemTotal on its inherited
+console and waits. It mounts proc read-only with nosuid, nodev and noexec.
+It does not start Android, configure USB, open block devices or request a
+restart. The normal probe retains its original behavior. The diagnostic
+rejects extra archive entries and first-stage or stock-disk modes.
+
+From polaroid, with clang, LLD and QEMU installed, use a separate ARM
+virt kernel with PL011 console and initramfs support. The second test
+also needs the private recovery replay inputs described below.
+
+```sh
+RECOVERY_VIRT_KERNEL=/private/virt/zImage python3 -B -m unittest test_ram_abi
+python3 -B -m unittest test_stock_slot_reads.SlotReadTest.test_recovery_diagnostic_layout
+```
+
+The first test ran the diagnostic under Linux 7.3.9 in a 1 GiB guest
+without storage or network. PID 1 printed MemTotal of 1015500 kB and
+waited until host termination. The second test repacks only a temporary
+fixture using the original 3.10 kernel and resources. The observed 862-byte
+ramdisk used two sectors instead of 5596. U-Boot fetched the tree from
+LBA 128771 and the stock kernel reserved the new ramdisk at 0x65bf0000.
+That test stops at paging_init before drivers or PID 1. The stock kernel
+still has storage drivers. Neither test establishes a write-free physical
+recovery path. No replacement partition image is published.
+
 Before considering any recovery-from-boot patch, compare the manufacturer's
 declared image pair with the local archives. Use only a private 2 GiB
 ext4 system image. The checker reads install-recovery.sh as data through

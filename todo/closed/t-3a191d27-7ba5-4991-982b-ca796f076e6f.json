@@ -1,0 +1,19 @@
+{
+  "tadu": 2,
+  "id": "t-3a191d27-7ba5-4991-982b-ca796f076e6f",
+  "title": "Replay a storage-free ARMv7 diagnostic initramfs with no reboot in the private recovery fixture",
+  "state": "done",
+  "category": "general",
+  "type": "task",
+  "priority": "high",
+  "created": "2026-12-21",
+  "started": "2026-12-21",
+  "assignees": [
+    "agent:codex"
+  ],
+  "closed": "2026-12-21",
+  "result": "Replay a storage-free ARMv7 diagnostic initramfs with no reboot in the private recovery fixture",
+  "evidence": [
+    "Reproducible diagnostic PID 1 reported 7.3.9 and 1015500 kB and waited on a diskless virt machine. Original ARM bootrk read two sectors and 3.10 reserved the 862-byte diagnostic through paging_init. 400 tests passed. No physical deployment."
+  ]
+}

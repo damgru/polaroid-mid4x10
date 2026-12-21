@@ -1,5 +1,9 @@
 """Check ARM entry point encoding inside the actual newc archive."""
 import gzip
+import os
+from pathlib import Path
+import subprocess
+import tempfile
 import shutil
 import struct
 import unittest
@@ -34,6 +38,38 @@ class RamAbiTest(unittest.TestCase):
                 self.assertEqual(binary[:6], b"\x7fELF\x01\x01")
                 self.assertEqual(struct.unpack_from("<H", binary, 18)[0], 40)
                 self.assertEqual(struct.unpack_from("<I", binary, 24)[0] & 1, int(thumb))
+
+    def test_recovery_diagnostic(self):
+        payload = build(recovery_diagnostic=True)
+        self.assertEqual(payload, build(recovery_diagnostic=True))
+        contents = dict(files(payload))
+        self.assertEqual(set(contents), {"init", "proc", "dev", "dev/console"})
+        binary = contents["init"]
+        self.assertIn(b"MID4X10: recovery diagnostic waiting", binary)
+        for marker in (b"/dev/block", b"/cache", b"/dev/ttyGS0", b"requesting reboot", b"binderfs"):
+            self.assertNotIn(marker, binary)
+        for option in (dict(first_stage=True), dict(stock_disk=True),
+                       dict(extra=[("etc", 0o40755, b"")])):
+            with self.assertRaises(ValueError):
+                build(recovery_diagnostic=True, **option)
+
+    @unittest.skipUnless(os.getenv("RECOVERY_VIRT_KERNEL"), "needs separate ARM virt kernel")
+    def test_recovery_diagnostic_console(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            archive = Path(tmp) / "init.gz"
+            archive.write_bytes(build(recovery_diagnostic=True))
+            command = ["qemu-system-arm", "-M", "virt", "-cpu", "cortex-a7", "-m", "1024",
+                       "-nodefaults", "-nographic", "-serial", "stdio", "-no-reboot", "-nic", "none",
+                       "-kernel", os.environ["RECOVERY_VIRT_KERNEL"], "-initrd", str(archive),
+                       "-append", "console=ttyAMA0 rdinit=/init"]
+            # PID 1 must stay alive. The host terminates the diskless VM.
+            with self.assertRaises(subprocess.TimeoutExpired) as result:
+                subprocess.run(command, stdin=subprocess.DEVNULL, capture_output=True, timeout=8)
+            log = (result.exception.stdout or b"").replace(b"\r", b"")
+            self.assertRegex(log, rb"MID4X10: recovery diagnostic entered\n[^\n]+\n"
+                                  rb"MemTotal:\s+[1-9]\d* kB\nMID4X10: recovery diagnostic waiting\n")
+            self.assertNotIn(b"Kernel panic", log)
+            self.assertNotIn(b"Restarting system", log)
 
     def test_optional_files_do_not_leak_into_normal_archive(self):
         extra = [("system", 0o40755, b""), ("system/file", 0o100644, b"example")]

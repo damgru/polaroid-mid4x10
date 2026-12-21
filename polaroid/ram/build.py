@@ -29,11 +29,14 @@ def archive(init, extra=()):
     return gzip.compress(data, compresslevel=9, mtime=0)
 
 
-def build(thumb=False, extra=(), first_stage=False, *, stock_disk=False):
+def build(thumb=False, extra=(), first_stage=False, *, stock_disk=False, recovery_diagnostic=False):
+    if recovery_diagnostic and (stock_disk or first_stage or extra):
+        raise ValueError("recovery diagnostic requires a standalone archive")
     with tempfile.TemporaryDirectory() as tmp:
         binary = Path(tmp) / "init"
         subprocess.run(["clang", "--target=armv7a-linux-gnueabi",
                         *(["-mthumb", "-fomit-frame-pointer"] if thumb else ["-marm"]),
+                        *(["-DRECOVERY_DIAGNOSTIC"] if recovery_diagnostic else []),
                         *(["-DFIRST_STAGE_TEST"] if first_stage else []),
                         *(["-DSTOCK_DISK_TEST"] if stock_disk else []),
                         *(["-DANDROID_TEST"] if extra else []),

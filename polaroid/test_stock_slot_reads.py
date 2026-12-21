@@ -214,12 +214,18 @@ class SlotReadTest(unittest.TestCase):
     def test_recovery_machine_selection(self):
         self.decompress_recovery(scan_tree=True)
 
-    def decompress_recovery(self, *, enter_linux=False, scan_tree=False):
+    @unittest.skipUnless(os.getenv("STOCK_RECOVERY") and os.getenv("STOCK_DTB"),
+                         "needs private recovery and matching board tree")
+    def test_recovery_diagnostic_layout(self):
+        from ram.build import build
+        self.decompress_recovery(scan_tree=True, diagnostic=build(recovery_diagnostic=True))
+
+    def decompress_recovery(self, *, enter_linux=False, scan_tree=False, diagnostic=None):
         import hashlib
         from qemu_handoff import run as decompress_arm
         from stock_kernel import decompress
 
-        regs, kernel, tree, base, initrd, args = self.recovery_handoff()
+        regs, kernel, tree, base, initrd, args = self.recovery_handoff(diagnostic)
         # Pin the executable wrapper as well as the embedded LZO stream.
         self.assertEqual(hashlib.sha256(kernel).hexdigest(),
                          "af01b047ac031c9144e2ec23b6f03ac6e8a6735eb007e3616dc6dbb17bacd283")
@@ -302,7 +308,7 @@ class SlotReadTest(unittest.TestCase):
         compare(sock, symbols[b"initrd_start"], struct.pack("<I", base - phys_offset))
         compare(sock, symbols[b"initrd_end"], struct.pack("<I", base + size - phys_offset))
 
-    def recovery_handoff(self):
+    def recovery_handoff(self, diagnostic=None):
         import subprocess
         from check_fdt_relocation import relocate
         from check_radio import cells
@@ -312,6 +318,10 @@ class SlotReadTest(unittest.TestCase):
 
         tree = read_local(Path(os.environ["STOCK_DTB"]), 0x20000)
         image = read_local(Path(os.environ["STOCK_RECOVERY"]), RECOVERY)
+        if diagnostic is not None:
+            from pack_probe import reproduce
+            stock_kernel, resource = reproduce(image, RECOVERY, tree)
+            image = pack(stock_kernel, diagnostic, resource, RECOVERY)
         kernel, _, size, _ = inspect(image, RECOVERY, tree)
         offset = PAGE + align(len(kernel))
         initrd = image[offset:offset + size]

@@ -53,6 +53,21 @@ static int first_line(const char *file)
     return 1;
 }
 
+#ifdef RECOVERY_DIAGNOSTIC
+// Disposable VM only. Report through the inherited console. No device
+// opens, storage mounts, Android services, USB configuration or reboot.
+void _start(void)
+{
+    if (syscall5(20, 0, 0, 0, 0, 0) != 1)
+        syscall5(1, 1, 0, 0, 0, 0);
+    say("MID4X10: recovery diagnostic entered\n");
+    int ready = syscall5(21, (word)"proc", (word)"/proc", (word)"proc", 15, 0) == 0 &&
+                first_line("/proc/sys/kernel/osrelease") && first_line("/proc/meminfo");
+    say(ready ? "MID4X10: recovery diagnostic waiting\n" : "MID4X10: diagnostic failed\n");
+    for (;;)
+        syscall5(29, 0, 0, 0, 0, 0);
+}
+#else
 // Android 17 rootdir/init.rc mounts binderfs with stats=global and
 // expects these three device nodes. BINDER_VERSION is _IOWR('b', 9, int).
 static int protocol8(const char *node)
@@ -151,3 +166,4 @@ void _start(void)
     for (;;)
         syscall5(29, 0, 0, 0, 0, 0);
 }
+#endif
