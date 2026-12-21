@@ -658,15 +658,26 @@ def second_stage(sock, syms, read, stop, base, size, vkms=False, vkms_seconds=No
     return log
 
 
-def check_dw_host(log, *, populated=False):
+def check_dw_host(log, *, populated=False, dma=False):
     """Match only the isolated microSD host with the private QEMU register model."""
     host = b"dwmmc_rockchip 10214000.mmc: "
     # The SPI is fixed at 14 in the board tree. Linux allocates a logical
     # IRQ dynamically depending on which devices have already registered.
     controllers = re.findall(re.escape(host) + rb"DW MMC controller at irq [1-9][0-9]*,32 bit host data width,256 deep fifo", log)
     require(len(controllers) == 1, "unexpected DesignWare controller registration")
+    mode = b"Using external DMA controller." if dma else b"Using PIO mode."
+    if dma:
+        provider = b"dma-pl330 20078000.dma-controller: Loaded driver for PL330"
+        require(log.count(provider) == 1 and log.index(provider) < log.find(host + mode),
+                "missing PL330 registration before SD probe")
+        for marker in (b"Using PIO mode.", b"Unable to initialize DMA Controller.",
+                       b"Failed to get external DMA channel.", b"Failed to config edmac.",
+                       b"Can't prepare slave sg."):
+            require(host + marker not in log, "SD DMA failure or fallback")
+    else:
+        require(host + b"Using external DMA controller." not in log, "unexpected external SD DMA")
     markers = (b"rockchip-gpio 20084000.gpio: probed /pinctrl/gpio@20084000",
-               host + b"Using PIO mode.", host + b"Version ID is 240a",
+               host + mode, host + b"Version ID is 240a",
                controllers[0],
                host + b"Got CD GPIO")
     cursor = 0
@@ -687,8 +698,8 @@ def check_empty_slot(log):
     check_dw_host(log)
 
 
-def check_dw_card(log):
-    check_dw_host(log, populated=True)
+def check_dw_card(log, *, dma=False):
+    check_dw_host(log, populated=True, dma=dma)
     require(not any(msg in log for msg in (*FIRST_STAGE[2:], b"Kernel panic", b"First stage mount skipped")),
             "unexpected DW card first-stage failure")
     card = re.search(rb"mmcblk0: mmc0:([0-9a-f]{4}) QEMU! 4\.00 GiB", log)
@@ -766,7 +777,7 @@ def trace_sd_guard(sock, syms, read, stop, case):
 
 
 def android_mounts(entry, sock, syms, read, word, stop, sd_match=None, tablet=False, vkms=False,
-                   vkms_seconds=None, check_seeder=False, dw_mode=None, lvds=False):
+                   vkms_seconds=None, check_seeder=False, dw_mode=None, lvds=False, dw_dma=False):
     require(request(sock, f"Z1,{syms['sys_reboot']:x},4") == b"OK", "cannot guard reboot")
     stop(entry)
     regs = struct.unpack("<17I", bytes.fromhex(request(sock, "g").decode()))
@@ -790,16 +801,25 @@ def android_mounts(entry, sock, syms, read, word, stop, sd_match=None, tablet=Fa
             for addr, value in zip(args, (device, path, b"ext4")):
                 require(read(addr, len(value) + 1) == value + b"\0", "unexpected SD mount")
             require(args[3] == flags, "unexpected SD mount flags")
+            if dw_dma:
+                stop(syms["dw_mci_edmac_start_dma"])
+                controller = request(sock, "g")[:8]
+                stop(syms["pl330_irq_handler"])
+                stop(syms["dw_mci_dmac_complete_dma"])
+                require(controller != b"00000000" and request(sock, "g")[:8] == controller,
+                        "SD DMA completion on a different host")
+                print("PASS PL330 interrupt and DW DMA completion during", path.decode())
             stop(ret)
             require(request(sock, "g").startswith(b"00000000"), "SD mount failed")
         log = b"".join(read(base + i, 1024) for i in range(0, size, 1024))
         if dw_mode:
-            check_dw_card(log)
+            check_dw_card(log, dma=dw_dma)
             if lvds:
                 from sd_panel import check_drm
                 check_drm(log)
                 print("PASS Rockchip DRM minor 0 with VOP, LVDS and simulated MMU registers")
-            print("PASS RK3126 DW-MMC PIO, matched SD UUID, /metadata rw and /system ro")
+            mode = "PL330" if dw_dma else "PIO"
+            print(f"PASS RK3126 DW-MMC {mode}, matched SD UUID, /metadata rw and /system ro")
             if dw_mode in ("services", "jitter"):
                 return second_stage(sock, syms, read, stop, base, size, dw_services=dw_mode)
             return exec_second_stage(sock, syms, read, stop)
@@ -835,7 +855,7 @@ def android_mounts(entry, sock, syms, read, word, stop, sd_match=None, tablet=Fa
 def observe(sock, syms, base, blob, stale, mib=None, remap=None, timer=False, pid1=False, entry=None,
             uid=UID, sd_match=None, tablet=False, vkms=False, vkms_seconds=None, dual=False, rng=False,
             fdt_reservation=None, trust_gap=False, boot_cpu_only=False, guard_case=None,
-            check_seeder=False, builtin_rng=False, trust_nomap=False, board_cmdline=None, empty_slot=False, dw_mode=None, lvds=False):
+            check_seeder=False, builtin_rng=False, trust_nomap=False, board_cmdline=None, empty_slot=False, dw_mode=None, lvds=False, dw_dma=False):
     def read(address, size):
         data = bytes.fromhex(request(sock, f"m{address:x},{size:x}").decode())
         require(len(data) == size, "short kernel memory read")
@@ -1042,7 +1062,7 @@ def observe(sock, syms, base, blob, stale, mib=None, remap=None, timer=False, pi
                     if dual:
                         first = cpu_user_ns(syms, read)
                     result = android_mounts(entry, sock, syms, read, word, stop, sd_match,
-                                            tablet, vkms, vkms_seconds, check_seeder, dw_mode, lvds)
+                                            tablet, vkms, vkms_seconds, check_seeder, dw_mode, lvds, dw_dma)
                     if dual:
                         require(word("__cpu_online_mask") == 3, "CPU went offline during Android startup")
                         last = cpu_user_ns(syms, read)

@@ -84,6 +84,8 @@ def assemble(args, tmp):
     require(not args.store_uboot or args.selector_record, "stored U-Boot needs --selector-record")
     empty_slot = getattr(args, "empty_slot", False)
     dw_card = getattr(args, "dw_card", False)
+    dw_dma = getattr(args, "dw_dma", False)
+    require(not dw_dma or dw_card, "DW DMA requires --dw-card")
     services = getattr(args, "dw_services", False)
     require(not services or dw_card, "DW services require --dw-card")
     require(not dw_card or (not empty_slot and args.alias_qemu), "DW card requires --alias-qemu and a free slot")
@@ -183,12 +185,14 @@ def assemble(args, tmp):
                     trust_nomap=args.single_bank, remap=mode, timer=mode is True,
                     pid1=mode is True, boot_cpu_only=True, guard_case=case, entry=entry if active else None,
                     fdt_reservation=(r2, len(result) - 128), board_cmdline=line,
-                    empty_slot=bool(mode and empty_slot), dw_mode=dw_mode if active else None, lvds=active and lvds)
+                    empty_slot=bool(mode and empty_slot), dw_mode=dw_mode if active else None,
+                    lvds=active and lvds, dw_dma=active and dw_dma)
 
         decompress(jumps[0][4], kernel, r2, image, result, external_ramdisk=(base, blob),
                    memory_mib=1536, loader_regs=jumps[0], after_image=observe_board,
                    alias_qemu=args.alias_qemu, gic_alias=mode is True,
-                   empty_slot=bool(mode and empty_slot), dw_card=card if active else None, lvds=active and lvds,
+                   empty_slot=bool(mode and empty_slot), dw_card=card if active else None,
+                   lvds=active and lvds, dw_dma=active and dw_dma,
                    cpus=2 if args.alias_qemu else 1, cntfrq=RATE if args.alias_qemu else None)
 
     def image_digest():
@@ -244,6 +248,8 @@ if __name__ == "__main__":
                         help="continue DW card boot beyond second-stage exec and fail on service crashes")
     parser.add_argument("--lvds", action="store_true",
                         help="enable the experimental Polaroid VOP, IOMMU, LVDS and backlight")
+    parser.add_argument("--dw-dma", action="store_true",
+                        help="trace a PL330 transfer while mounting the DW card in QEMU")
     parser.add_argument("--dw-card", action="store_true",
                         help="read the temporary board image via the emulated DesignWare SD host")
     parser.add_argument("--empty-slot", action="store_true",

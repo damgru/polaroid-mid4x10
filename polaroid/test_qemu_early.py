@@ -403,6 +403,17 @@ class GicTest(unittest.TestCase):
                 b"EXT4-fs (mmcblk0p4): mounted filesystem", b"EXT4-fs (mmcblk0p2): mounted filesystem")
         full = log + b"\0".join(card)
         check_dw_card(full)
+        provider = b"dma-pl330 20078000.dma-controller: Loaded driver for PL330"
+        external = host + b"Using external DMA controller."
+        dma = provider + full.replace(lines[1], external)
+        check_dw_card(dma, dma=True)
+        with self.assertRaises(ValueError):
+            check_dw_card(dma)
+        for bad in (full, dma.replace(provider, b""), dma.replace(provider, b"") + provider,
+                    dma + lines[1], dma + host + b"Failed to get external DMA channel.",
+                    dma + host + b"Can't prepare slave sg.", dma + host + b"Failed to config edmac."):
+            with self.assertRaises(ValueError):
+                check_dw_card(bad, dma=True)
         for marker in card:
             with self.assertRaises(ValueError):
                 check_dw_card(full.replace(marker, b""))

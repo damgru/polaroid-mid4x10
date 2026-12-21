@@ -68,6 +68,10 @@ class BoardSdTest(unittest.TestCase):
             with self.subTest(missing=option), self.assertRaisesRegex(ValueError, "LVDS requires"):
                 board_sd.assemble(Namespace(**{**full, option: False}), None)
 
+    def test_dma_requires_dw_card(self):
+        with self.assertRaisesRegex(ValueError, "DW DMA requires --dw-card"):
+            board_sd.assemble(Namespace(store_uboot=None, dw_dma=True), None)
+
     def test_dw_modes_are_exclusive(self):
         for card, empty, emulator in ((False, False, None), (True, True, "qemu"), (True, False, None)):
             args = Namespace(store_uboot=None, dw_services=True, dw_card=card,

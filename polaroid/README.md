@@ -1923,6 +1923,23 @@ read-only. The debugger verified both successful execs of
 /system/bin/init with selinux_setup and second_stage. The default
 `--dw-card` observation ends at that handoff.
 
+To exercise external DMA, build the board emulator with CONFIG_PL330
+and add `--dw-dma` alongside `--dw-card` in the LVDS command below.
+Keep the default PIO run as a separate control. The DMA profile sets
+the DesignWare HCON interface field to 1. Linux 7.3.9 uses the rx-tx
+DMA binding from the existing board tree. During each of the two ext4
+mounts the observer requires dw_mci_edmac_start_dma, pl330_irq_handler
+and dw_mci_dmac_complete_dma, in order, with the same nonzero host
+pointer on submission and completion. It rejects a PIO fallback.
+
+The one-core Android 17 diagnostic passed both mount traces, the DRM
+check and both execs of /system/bin/init. The 4 GiB backing digest
+remained unchanged. This covers a DMA transfer per mount in the model.
+It does not establish that all I/O used DMA or that the physical
+controller has this HCON value. The later desktop runs using PIO are
+separate. No secure monitor service or hardware entropy is required for
+this first-stage observation.
+
 Add `--dw-services` for the longer test. It currently fails and leaves
 no output image. Android mounted mmcblk0p3 at /data and started logd
 and servicemanager. The conditioner timed out after prng_seeder opened
@@ -2766,7 +2783,7 @@ The 4 KiB PL330 model also needs its PrimeCell IDs at the end of the
 16 KiB DT window. Without DMA flow control, the controller read the
 empty FIFO before ACMD13. The model now holds request 10 while DMA
 is disabled or no transfer is pending. Only event 0 and the abort IRQ
-are routed for this isolated client. Other guests keep the PIO model.
+are routed for this isolated client. The Android SD guest defaults to PIO unless --dw-dma is selected.
 
 The result covers one partition read. It does not test SD writes, a
 filesystem, physical signals, the Android 17 kernel's DMA support or

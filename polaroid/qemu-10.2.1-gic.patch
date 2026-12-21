@@ -6,7 +6,7 @@
 +#include "qemu/timer.h"
  #include "qemu/datadir.h"
  #include "qemu/units.h"
-@@ -793,4 +794,510 @@
+@@ -793,4 +794,511 @@
  }
 
 +#include "qemu/guest-random.h"
@@ -160,7 +160,8 @@
 +    case MID_VERSION:
 +        return 0x240a;
 +    case MID_CONFIG:
-+        return (3 << 16) | (1 << 7); /* PIO, 32-bit FIFO */
++        /* Stock 3.10 selects DMA by SoC. Mainline reads HCON. */
++        return ((s->dma_stop ? 1 : 3) << 16) | (1 << 7);
 +    case MID_FIFO:
 +        if (!s->remaining || s->writing || !sdbus_data_ready(s->bus)) {
 +            s->remaining = 0;
@@ -517,7 +518,7 @@
 +
  static void create_gic(VirtMachineState *vms, MemoryRegion *mem)
  {
-@@ -892,4 +1399,118 @@
+@@ -892,4 +1400,119 @@
      } else {
          sysbus_mmio_map(gicbusdev, 1, vms->memmap[VIRT_GIC_CPU].base);
 +        if (g_getenv("MID4X10_GIC_ALIAS")) {
@@ -600,7 +601,8 @@
 +                /* GPIO v1 version register is zero. GPIO2_A3 is active-low. */
 +                memory_region_init_ram(bank, NULL, "mid4x10-gpio2",
 +                                       0x1000, &error_fatal);
-+                if (g_getenv("MID4X10_STOCK_TIMING") && g_getenv("MID4X10_CARD")) {
++                if (g_strcmp0(g_getenv("MID4X10_CARD"), "dma") == 0 ||
++                    (g_getenv("MID4X10_STOCK_TIMING") && g_getenv("MID4X10_CARD"))) {
 +                    DeviceState *dma = qdev_new("pl330");
 +                    SysBusDevice *busdev = SYS_BUS_DEVICE(dma);
 +                    MemoryRegion *id = g_new0(MemoryRegion, 1);
@@ -636,7 +638,7 @@
 +        }
          if (vms->virt) {
              sysbus_mmio_map(gicbusdev, 2, vms->memmap[VIRT_GIC_HYP].base);
-@@ -2456,4 +3077,20 @@
+@@ -2456,4 +3079,20 @@
 
      create_gic(vms, sysmem);
 +    if (g_getenv("MID4X10_MINI_SRAM")) {

@@ -103,7 +103,8 @@ def set_entry(regs, entry, expected_r2, loader_regs):
 def run(entry, payload, expected_r2, image, tree, *, external_ramdisk=None, after_image=None,
         loader_regs=None, alias_qemu=None, gic_alias=False, empty_slot=False, dw_card=None,
         memory_mib=1024, cpus=1, cntfrq=None, synthetic_sd=None, virtio_rng=False, lvds=False,
-        diskless_board=False, stock_timing=False):
+        diskless_board=False, stock_timing=False, dw_dma=False):
+    require(not dw_dma or dw_card is not None, "DW DMA requires a card")
     require(loader_regs is None or external_ramdisk is not None, "loader handoff needs external DTB")
     require(cntfrq in (None, 24000000), "unsupported ARM counter rate")
     cpu = "cortex-a7" if cntfrq is None else f"cortex-a7,cntfrq={cntfrq}"
@@ -164,7 +165,7 @@ def run(entry, payload, expected_r2, image, tree, *, external_ramdisk=None, afte
             (Path(tmp) / "sd.raw").hardlink_to(dw_card)
             args.extend(["-drive", "if=none,id=sys,format=raw,snapshot=on,file=sd.raw",
                          "-device", "sd-card,bus=mid-sd,drive=sys"])
-            env["MID4X10_CARD"] = "1"
+            env["MID4X10_CARD"] = "dma" if dw_dma else "1"
         if empty_slot:
             require(gic_alias and synthetic_sd is None, "empty slot requires board IRQ aliases")
             env["MID4X10_EMPTY_SLOT"] = "1"

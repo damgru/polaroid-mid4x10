@@ -78,6 +78,12 @@ class DebuggerTest(unittest.TestCase):
             self.assertIn("sd-card,bus=mid-sd,drive=sys", args)
             self.assertNotIn("sdhci-pci,addr=01", args)
             self.assertEqual(start.call_args.kwargs["env"]["MID4X10_CARD"], "1")
+            with self.assertRaisesRegex(ValueError, "DW DMA requires a card"):
+                run(0, b"", 0, b"", b"", dw_dma=True)
+            with self.assertRaises(InterruptedError):
+                run(jump[-1], b"", jump[2], b"", b"", dw_dma=True, **opts)
+            self.assertEqual(start.call_args.kwargs["env"]["MID4X10_CARD"], "dma")
+            self.assertNotIn("MID4X10_STOCK_TIMING", start.call_args.kwargs["env"])
             with self.assertRaises(InterruptedError):
                 run(jump[-1], b"", jump[2], b"", b"", lvds=True, **opts)
             self.assertEqual(start.call_args.kwargs["env"]["MID4X10_LVDS"], "1")

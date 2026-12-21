@@ -1,0 +1,19 @@
+{
+  "tadu": 2,
+  "id": "t-2c60520a-7772-4f49-8f86-385ce4fe4e6c",
+  "title": "Run Android 17 first stage using PL330 instead of PIO over emulated RK3126 SD",
+  "state": "done",
+  "category": "general",
+  "type": "task",
+  "priority": "high",
+  "created": "2026-12-21",
+  "started": "2026-12-21",
+  "assignees": [
+    "agent:codex"
+  ],
+  "closed": "2026-12-21",
+  "result": "Run Android 17 first stage using PL330 instead of PIO over emulated RK3126 SD",
+  "evidence": [
+    "ARM Linux 7.3.9 first-stage init in QEMU registered PL330. Both metadata and system mounts encountered DW external DMA submission, PL330 IRQ and completion with matching host pointer. SELinux setup and second-stage exec succeeded. 4 GiB snapshot source unchanged. 406 tests passed."
+  ]
+}
