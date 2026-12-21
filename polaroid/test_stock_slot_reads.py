@@ -202,6 +202,14 @@ class SlotReadTest(unittest.TestCase):
     @unittest.skipUnless(os.getenv("STOCK_RECOVERY") and os.getenv("STOCK_DTB"),
                          "needs private recovery and matching board tree")
     def test_recovery_arm_decompression(self):
+        self.decompress_recovery()
+
+    @unittest.skipUnless(os.getenv("STOCK_RECOVERY") and os.getenv("STOCK_DTB"),
+                         "needs private recovery and matching board tree")
+    def test_recovery_start_kernel(self):
+        self.decompress_recovery(enter_linux=True)
+
+    def decompress_recovery(self, *, enter_linux=False):
         import hashlib
         from qemu_handoff import run as decompress_arm
         from stock_kernel import decompress
@@ -210,8 +218,33 @@ class SlotReadTest(unittest.TestCase):
         # Pin the executable wrapper as well as the embedded LZO stream.
         self.assertEqual(hashlib.sha256(kernel).hexdigest(),
                          "af01b047ac031c9144e2ec23b6f03ac6e8a6735eb007e3616dc6dbb17bacd283")
-        decompress_arm(regs[4], kernel, regs[2], decompress(kernel), tree,
+        raw = decompress(kernel)
+        observe = None
+        if enter_linux:
+            from functools import partial
+            from stock_kernel import kernel_symbols
+            observe = partial(self.observe_recovery_entry, symbols=dict(kernel_symbols(raw)), regs=regs)
+        decompress_arm(regs[4], kernel, regs[2], raw, tree, after_image=observe,
                        loader_regs=regs, external_ramdisk=(base, initrd))
+
+    def observe_recovery_entry(self, sock, *, symbols, regs):
+        from qemu_handoff import IMAGE, compare, request
+
+        # The first stop is physical. The next two require working page tables.
+        self.assertEqual(request(sock, f"z1,{IMAGE:x},4"), b"OK")
+        phys_offset = IMAGE - symbols[b"stext"]
+        for pc in (symbols[b"__turn_mmu_on"] + phys_offset,
+                   symbols[b"__mmap_switched"], symbols[b"start_kernel"]):
+            self.assertEqual(request(sock, f"Z1,{pc:x},4"), b"OK")
+            self.assertTrue(request(sock, "c", interrupt_after=5).startswith((b"T05", b"S05")))
+            registers = bytes.fromhex(request(sock, "g").decode())
+            self.assertEqual(struct.unpack_from("<I", registers, 15 * 4)[0], pc)
+            self.assertEqual(request(sock, f"z1,{pc:x},4"), b"OK")
+        compare(sock, symbols[b"__machine_arch_type"], struct.pack("<I", regs[1]))
+        compare(sock, symbols[b"__atags_pointer"], struct.pack("<I", regs[2]))
+        midr = bytes.fromhex(request(sock, f"m{symbols[b'processor_id']:x},4").decode())
+        # ARM implementer and Cortex-A7 part, independent of revision.
+        self.assertEqual(struct.unpack("<I", midr)[0] & 0xff00fff0, 0x4100c070)
 
     def recovery_handoff(self):
         import subprocess

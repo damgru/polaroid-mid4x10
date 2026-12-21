@@ -188,7 +188,7 @@ def run(entry, payload, expected_r2, image, tree, *, external_ramdisk=None, afte
                     print(f"Matched {len(pattern)} external ramdisk bytes at {base:#x}")
                 print(f"Stopped at pc={regs[15]:#x} r2={regs[2]:#x}, "
                       f"matched {len(image)} Image and {len(tree)} DTB bytes")
-                # Only qemu_early opts into continuing beyond the decompressor.
+                # An explicit observer can continue into early Linux.
                 if after_image is not None:
                     after_image(sock)
                 if virtio_rng:

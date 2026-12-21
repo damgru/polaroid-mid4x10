@@ -2566,6 +2566,14 @@ matched the host lzop result, R0 through R2 were preserved and the
 82048-byte DTB and 2864840-byte ramdisk remained intact. The VM does
 not inherit physical DDR, caches or controller state from U-Boot.
 
+With the same inputs, `test_recovery_start_kernel` continues through
+the stock ARM 3.10 assembly entry. Breakpoints derived from the stock
+kernel symbols hit the physical MMU switch at 0x608b95e8, then virtual
+`__mmap_switched` at 0xc0c252bc and `start_kernel` at 0xc0c257e8.
+Before executing that C function, the kernel globals contained machine
+ID 3066, DTB pointer 0x65600000 and the Cortex-A7 processor ID. No
+drivers or recovery userspace have been exercised by this check.
+
 The test stubs fastboot setup, delays, logging and display/power checks.
 After preboot returns, the stored-record test calls the relocated
 `bootrk` handler with the compiled default command as its only argument.
