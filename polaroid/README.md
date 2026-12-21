@@ -1350,6 +1350,31 @@ nothing is sent over USB. Payload equality does not establish BootROM
 acceptance, storage side effects, a working MaskROM recovery route,
 the copy selected at reset or current eMMC readability.
 
+### DDR 2.03 entry and memory handoff
+
+With Unicorn, `RKBIN_INPUTS`, `SD_SELECTOR` and `SD_DTB` set to the
+pinned inputs, private factory loader and board SD tree, run
+`python3 -B -m unittest discover -v -s polaroid -p test_ddr_entry.py`.
+This separate Cortex-A7 simulation starts after the four-byte platform
+tag at a synthetic SRAM address. It uses chip tag 0x3136 and models ROM
+delay, UART status, controller setup, training and size probes.
+
+The GRF OS_REG0 value captured from the factory MaskROM reset path
+caused an early return of 1 with no PLL requests or RAM table writes.
+Ordinary reset with initially clear GRF requested 300 and 600 for
+PLL indices 0 and 1 and reported DDR3 300 MHz. Even with both lock
+bits held clear, 2000 delay calls led to the same success return when
+the simulated memory checks passed. Do not infer PLL stability from
+this return. A zero capacity or failed final probe reached the failure
+loop without publishing a bank.
+
+For 512 MiB and 1 GiB the executable emitted one bank at 0x62000000.
+Feeding the 1 GiB record directly to the factory ARM parser and FDT
+fixup produced a single range starting at 0x60000000. The record
+cannot satisfy the two-bank OP-TEE configuration. This checks the
+record format without running intervening MiniLoader board setup.
+It does not establish physical RAM training or ROM reset behavior.
+
 ### MiniLoader storage decision before U-Boot
 
 Set `RKBIN_INPUTS` to the above private input directory and `MINI_CARD`

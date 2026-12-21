@@ -89,7 +89,9 @@ def linux_entry(vm, stack, tree_size, ramdisk_size, move, address, ramdisk,
 
 def relocate(payload, tree, *, stack=STACK, move=False, ramdisk_size=BOOT_RD_SIZE,
              prepare=None, memory_mib=1024, stale=False, parameter=None, excluded=None, storage=None, on_entry=None,
-             relocated=None, sd_image=None, selector_record=False):
+             relocated=None, sd_image=None, selector_record=False, ddr_record=None):
+    require(ddr_record is None or (prepare is not None and relocated is None),
+            "external DDR record requires linked FDT setup")
     require(not selector_record or sd_image is not None, "stored selector requires an SD image")
     require(sd_image is None or relocated is not None, "SD reads require relocated bootrk")
     loaded_header = None
@@ -211,6 +213,9 @@ def relocate(payload, tree, *, stack=STACK, move=False, ramdisk_size=BOOT_RD_SIZ
         params = 0x62000000
         record = struct.pack("<II", len(banks), 0)
         record += b"".join(struct.pack("<Q", value) for column in zip(*banks) for value in column)
+        if ddr_record is not None:
+            require(ddr_record == record, "DDR record disagrees with requested banks")
+            record = ddr_record
         expected_bd = struct.pack("<II", BASE, TOP - BASE)
         expected_bd += b"".join(struct.pack("<QQ", *bank) for bank in banks) + bytes(16)
         if relocated is None:

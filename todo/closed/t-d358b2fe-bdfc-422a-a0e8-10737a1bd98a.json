@@ -1,0 +1,19 @@
+{
+  "tadu": 2,
+  "id": "t-d358b2fe-bdfc-422a-a0e8-10737a1bd98a",
+  "title": "Replay RK3126 DDR 2.03 entry, reset marker decision and clock request ahead of MiniLoader",
+  "state": "done",
+  "category": "general",
+  "type": "task",
+  "priority": "high",
+  "created": "2026-12-21",
+  "started": "2026-12-21",
+  "assignees": [
+    "agent:codex"
+  ],
+  "closed": "2026-12-21",
+  "result": "Replay RK3126 DDR 2.03 entry, reset marker decision and clock request ahead of MiniLoader",
+  "evidence": [
+    "83 tests and 15 FDT tests passed. Pinned DDR 2.03 consumed the simulated factory reset flag and produced a contiguous bank after modeled RAM checks. Stock ARM FDT fixup retained the one-bank layout."
+  ]
+}
