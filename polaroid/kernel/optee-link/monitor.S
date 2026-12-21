@@ -33,6 +33,9 @@ _start:
     cmp \reg, r4
     bne fail
 .endm
+.ifdef SHARED_BOOT
+    push {r4-r7}
+.endif
     mov r7, #0
     ldr r0, =0xbf00ff01  /* CALLS_UID */
     smc #0
@@ -58,6 +61,12 @@ _start:
     expect r3, 1
     adr r1, ok
     bl print
+.ifdef SHARED_BOOT
+    /* Resume after the cache callback. The relocated bootrk tail reads
+     * r2 from the image descriptor and r1 from the loader stack. */
+    pop {r4-r7}
+    ldr pc, =(BOOTRK_LR - 0x2c)
+.else
     mov r0, #0
 .ifdef BOOTRK_LR
     /* Only restore Linux inputs after the last SMC and console call. */
@@ -68,6 +77,7 @@ _start:
 .endif
     ldr r2, =DTB_ADDR
     ldr pc, =KERNEL_ADDR
+.endif
 fail:
     adr r1, error
     bl print

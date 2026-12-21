@@ -32,6 +32,27 @@ def verify_reset(trace, secure):
             "unexpected ARM security state or interrupt mask")
 
 
+def reset_snapshot(sock):
+    for offset in (0, 0x528, 0x554, 0x760, 0xf08):
+        pc = BASE + offset
+        point = f"1,{pc:x},4"
+        require(request(sock, "Z" + point) == b"OK", "cannot arm reset breakpoint")
+        require(request(sock, "c").startswith((b"T05", b"S05")), "reset did not stop")
+        regs = struct.unpack_from("<16I", bytes.fromhex(request(sock, "g").decode()))
+        require(regs[15] == pc, "wrong reset PC")
+        if offset == 0x528:
+            require(regs[0] == BASE + 0x220, "wrong vector base")
+        require(request(sock, "z" + point) == b"OK", "cannot clear reset breakpoint")
+    require(regs[8] == 0x67ffff28 and regs[13:15] == (0x67ffff20, BASE + 0x77c),
+            "unexpected board setup stack or link")
+    require(request(sock, "m67ffff24,4") == struct.pack("<I", BASE + 0x534).hex().encode(),
+            "wrong saved return address")
+    snapshot = struct.unpack("<17I", bytes.fromhex(request(sock, "g").decode()))
+    require(snapshot[:16] == regs, "reset registers changed while stopped")
+    stack = bytes.fromhex(request(sock, "m67ffff20,e0").decode())
+    return snapshot, stack
+
+
 def run(work, selector, *, clocks=False, relocate=False):
     payload = load(selector)
     check_virtual_gic(work)
@@ -61,24 +82,7 @@ def run(work, selector, *, clocks=False, relocate=False):
         with socket.socket(socket.AF_UNIX) as sock, subprocess.Popen(cmd, cwd=tmp, stdin=subprocess.DEVNULL) as vm:
             try:
                 connect_debugger(sock, vm, str(tmp / "stop"))
-                for offset in (0, 0x528, 0x554, 0x760, 0xf08):
-                    pc = BASE + offset
-                    point = f"1,{pc:x},4"
-                    require(request(sock, "Z" + point) == b"OK", "cannot arm reset breakpoint")
-                    require(request(sock, "c").startswith((b"T05", b"S05")), "reset did not stop")
-                    regs = struct.unpack_from("<16I", bytes.fromhex(request(sock, "g").decode()))
-                    require(regs[15] == pc, "wrong reset PC")
-                    if offset == 0x528:
-                        require(regs[0] == BASE + 0x220, "wrong vector base")
-                    require(request(sock, "z" + point) == b"OK", "cannot clear reset breakpoint")
-                require(regs[8] == 0x67ffff28 and regs[13:15] == (0x67ffff20, BASE + 0x77c),
-                        "unexpected board setup stack or link")
-                require(request(sock, "m67ffff24,4") == struct.pack("<I", BASE + 0x534).hex().encode(),
-                        "wrong saved return address")
-                if clocks or relocate:
-                    snapshot = struct.unpack("<17I", bytes.fromhex(request(sock, "g").decode()))
-                    require(snapshot[:16] == regs, "reset registers changed while stopped")
-                    stack = bytes.fromhex(request(sock, "m67ffff20,e0").decode())
+                snapshot, stack = reset_snapshot(sock)
             finally:
                 if vm.poll() is None:
                     vm.kill()

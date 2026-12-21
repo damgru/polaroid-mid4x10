@@ -65,16 +65,25 @@ def observe_monitor_entry(vm, address, loader_regs):
     """Observe the nonsecure guest without injecting registers through GDB."""
     with socket.socket(socket.AF_UNIX) as sock:
         connect_debugger(sock, vm, address)
-        for pc in (loader_regs[4], IMAGE):
-            point = f"1,{pc:x},4"
-            require(request(sock, "Z" + point) == b"OK", "cannot arm monitor breakpoint")
-            require(request(sock, "c").startswith((b"T05", b"S05")), "no monitor breakpoint stop")
-            regs = struct.unpack_from("<16I", bytes.fromhex(request(sock, "g").decode()))
-            require(regs[15] == pc and regs[:3] == loader_regs[:3], f"wrong Linux inputs at {pc:#x}")
-            if pc != IMAGE:
-                require(regs[14] == loader_regs[3], "wrong bootrk return address")
-            require(request(sock, "z" + point) == b"OK", "cannot remove monitor breakpoint")
-        require(request(sock, "D") == b"OK", "cannot detach from monitor guest")
+        observe_linux(sock, loader_regs)
+
+
+def observe_linux(sock, loader_regs, *, blx=False):
+    points = (loader_regs[4], IMAGE)
+    if blx:
+        points = (loader_regs[3] - 4, *points)
+    for pc in points:
+        point = f"1,{pc:x},4"
+        require(request(sock, "Z" + point) == b"OK", "cannot arm monitor breakpoint")
+        require(request(sock, "c").startswith((b"T05", b"S05")), "no monitor breakpoint stop")
+        regs = struct.unpack_from("<16I", bytes.fromhex(request(sock, "g").decode()))
+        require(regs[15] == pc and regs[:3] == loader_regs[:3], f"wrong Linux inputs at {pc:#x}")
+        if pc == loader_regs[3] - 4:
+            require(regs[6] == loader_regs[4], "wrong bootrk BLX target")
+        elif pc != IMAGE:
+            require(regs[14] == loader_regs[3], "wrong bootrk return address")
+        require(request(sock, "z" + point) == b"OK", "cannot remove monitor breakpoint")
+    require(request(sock, "D") == b"OK", "cannot detach from monitor guest")
     print("PASS bootrk registers after OP-TEE and Linux inputs after decompression")
 
 

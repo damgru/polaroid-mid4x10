@@ -1,6 +1,7 @@
 #!/usr/bin/env python3
 """Exercise ARM early initrd reservation and XBC parsing and optional GIC setup in QEMU."""
 import argparse
+from contextlib import ExitStack
 import json
 from functools import partial
 from pathlib import Path
@@ -885,7 +886,8 @@ def early(build, *, memory=False, full_stock=None, irq=False, timer=False, pid1=
           qemu_sd_guard=False, qemu_monitor_health=None, qemu_low_rate=False, qemu_monitor_usb=False,
           qemu_monitor_desktop=False, qemu_compact_heap=False, qemu_single_queue=False, qemu_media_speed=False,
           boot_cpu_only=False, qemu_storage_trace=False, qemu_wakeup_stats=False, qemu_quad=False,
-          check_seeder=False, loader_entry=False, relocated_entry=False):
+          check_seeder=False, loader_entry=False, relocated_entry=False, same_monitor=False):
+    require(not same_monitor or relocated_entry, "same monitor needs --relocated-entry")
     require(not relocated_entry or (qemu_monitor and not qemu_dual and not qemu_quad),
             "relocated entry needs the single-core virtual monitor")
     loader_entry = loader_entry or relocated_entry
@@ -1005,7 +1007,7 @@ def early(build, *, memory=False, full_stock=None, irq=False, timer=False, pid1=
         payload = first_stage(init, sd=True, metadata=True, extra=modules)
     else:
         payload = archive(probe_init() if pid1 else b"unused").ljust(1260000, b"\0")
-    with tempfile.TemporaryDirectory() as tmp:
+    with tempfile.TemporaryDirectory() as tmp, ExitStack() as guests:
         card, uid = None, UID
         if qemu_monitor:
             work, aosp, client = qemu_monitor
@@ -1116,8 +1118,13 @@ def early(build, *, memory=False, full_stock=None, irq=False, timer=False, pid1=
 
             reservation = None
             jumps = []
-            relocated = None
-            if relocated_entry:
+            relocated = shared = None
+            if same_monitor:
+                from shared_monitor import start
+                shared = guests.enter_context(start(Path(tmp), work, loader_fdt, build, card,
+                                                    trace_rng=qemu_rng is not None))
+                relocated = (shared.cpu, kernel, blob)
+            elif relocated_entry:
                 from qemu_stock_reset import run as reset_loader
                 relocated_vm = reset_loader(work, loader_fdt, relocate=True)
                 require(relocated_vm is not None, "missing relocated loader")
@@ -1131,7 +1138,7 @@ def early(build, *, memory=False, full_stock=None, irq=False, timer=False, pid1=
                 require(len(jumps) == int(loader_entry), "missing or repeated bootrk entry")
                 if relocated_entry:
                     require(jumps[0][3] == 0x6594eb34, "expected relocated bootrk return address")
-                    print("PASS Unicorn bootrk preserved SD kernel, initrd and split DRAM before separate QEMU launch")
+                    print("PASS Unicorn bootrk preserved SD kernel, initrd and split DRAM before Linux entry")
                 board_sd = loader_args == "android" and not qemu_monitor
                 if board_sd:
                     from check_sd_routing import check_console, check_routing, uses_cd_gpio
@@ -1189,7 +1196,7 @@ def early(build, *, memory=False, full_stock=None, irq=False, timer=False, pid1=
                     import sd_guard
                     sd_guard.check_rejection(Path(tmp), work, build, card, path, blob, dual=qemu_dual, quad=qemu_quad)
                 normal = monitor_slot.boot(Path(tmp), build, work, card, path, r2, base, blob,
-                                           loader_regs=jumps[0] if jumps else None,
+                                           loader_regs=jumps[0] if jumps else None, shared=shared,
                                            radio=bool(qemu_radio), trace_rng=qemu_rng is not None,
                                            h5_client=qemu_h5_client is not None,
                                            framework=qemu_monitor_framework, health=bool(qemu_monitor_health),
@@ -1280,6 +1287,8 @@ if __name__ == "__main__":
                         help="skip platform secondary reset preparation and check the limit before PID 1")
     parser.add_argument("--rockchip-fixups", action="store_true",
                         help="model Rockchip FDT and initrd reservations and check them before CMA")
+    parser.add_argument("--same-monitor", action="store_true",
+                        help="continue --relocated-entry in the paused reset VM via the private debugger")
     parser.add_argument("--relocated-entry", action="store_true",
                         help="include --loader-entry using the relocated single-core OP-TEE reset guest")
     parser.add_argument("--loader-entry", action="store_true",
@@ -1353,7 +1362,7 @@ if __name__ == "__main__":
               synthetic_sd=args.synthetic_sd, tablet_system=args.tablet_system, check_seeder=args.check_seeder_args,
               qemu_vkms=args.qemu_vkms, vkms_seconds=args.vkms_seconds, qemu_dual=args.qemu_dual,
               qemu_rng=args.qemu_rng, stock_slot=args.stock_slot, rockchip_fixups=args.rockchip_fixups,
-              loader_entry=args.loader_entry, relocated_entry=args.relocated_entry,
+              loader_entry=args.loader_entry, relocated_entry=args.relocated_entry, same_monitor=args.same_monitor,
               loader_fdt=args.loader_fdt, loader_args=args.loader_args, trust_gap=args.trust_gap,
               qemu_monitor=args.qemu_monitor, qemu_radio=args.qemu_radio, qemu_h5=args.qemu_h5,
               qemu_vq0=args.qemu_vq0, qemu_rom=args.qemu_rom, qemu_h5_client=args.qemu_h5_client,

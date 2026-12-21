@@ -2030,7 +2030,7 @@ sector, a wrong byte length within the same sector count and a change
 to the final DTB byte. The complete fixture produced the same final
 tree as the linked replay.
 
-The Android guest starts in a separate QEMU process with the resulting
+By default the Android guest starts in a separate QEMU process with the resulting
 tree and registers including LR 0x6594eb34. The original linked mode
 still expects 0x60005b34. Only the single-core virtual monitor supports
 the relocated experiment. It does not execute the full board init loop,
@@ -2039,6 +2039,30 @@ state across the simulator boundary. With a 1605632-byte ramdisk,
 the one-core guest passed both breakpoints, the kernel command line
 comparison, virtual RNG and KeyMint checks, and reached Zygote and
 SurfaceFlinger. This run ended before boot completion.
+
+To keep one OP-TEE instance, add both `--relocated-entry --same-monitor`
+to the single-core command above. Include `--qemu-rng "$VIRT_RNG"` for
+a modular virtual RNG. The separate reset test remains useful for the
+instruction trace, simulated PLL timeouts and alternate ROM word.
+
+1. Start the SD guest with the stock payload at 0x60000000. Observe
+   five reset breakpoints and pause at 0x60000f08. Pass the registers
+   and 224 stack bytes to Unicorn for board setup and SD replay.
+2. Write the checked kernel, initrd, final FDT, relocated loader and
+   two stack fields into the paused guest through a private Unix GDB
+   socket. Read every block back. Restore r4-r6 and SP from the replay
+   and redirect PC to the virtual SMC checks at 0x63000000.
+3. After the checks, resume stock code at 0x6594eb08. It loads the FDT
+   address from the image descriptor and the machine ID from the stack.
+   Check r0-r2 and r6 at BLX, then verify the resulting LR 0x6594eb34
+   at zImage and the Linux arguments after decompression. Detach and
+   check that the secure console contains exactly one normal-world start.
+
+Two runs with the relocated argument loads reached the diagnostic
+KeyMint, keystore2, Zygote and SurfaceFlinger with a positive virtio RNG
+transfer. The test stops there. Board setup still runs outside QEMU.
+No physical controller state or cache state is transferred. This
+does not establish OP-TEE availability on the tablet or autonomous boot.
 
 For two CPUs, substitute the separate
 [dual monitor build](kernel/README.md#android-sd-kernel-with-the-op-tee-client-built-in)

@@ -60,7 +60,7 @@ def check_virtual_gic(work):
 
 
 def command(work, tmp, kernel, ram, args, card=None, *, product_boot=False, touch=False,
-            relocated_tree=None, trace_rng=False, dual=False, quad=False, loader_regs=None):
+            relocated_tree=None, trace_rng=False, dual=False, quad=False, loader_regs=None, stock_reset=None):
     check_virtual_gic(work)
     ram_base, split, base, size, shm, console = layout(work)
     rkram = ram_base == 0x60000000
@@ -107,10 +107,15 @@ def command(work, tmp, kernel, ram, args, card=None, *, product_boot=False, touc
         # window ends below the nonsecure trampoline at 0x63000000.
         _, machine_id, _, link, kernel_addr = loader_regs
         symbols = ["--defsym", f"BOOTRK_LR={link}", "--defsym", f"MACHINE_ID={machine_id}"]
+    if stock_reset is not None:
+        if (count != 1 or "CFG_TEE_CORE_NB_CORE=1" not in cores or
+                loader_regs != (0, 3066, dtb_addr, 0x6594eb34, 0x62000000)):
+            raise ValueError("stock reset requires single-core relocated bootrk")
+        symbols.extend(["--defsym", "SHARED_BOOT=1"])
     obj = tmp / "monitor.o"
     subprocess.run([prefix + "as", *symbols, *(["--defsym", "DUAL=1"] if dual or quad else []),
                     "--defsym", f"TEE_BASE={base}", "--defsym", f"SHM_BASE={shm}",
-                    "--defsym", f"NS_ENTRY={entry}", "--defsym", f"DTB_ADDR={dtb_addr}",
+                    "--defsym", f"NS_ENTRY={ram_base if stock_reset is not None else entry}", "--defsym", f"DTB_ADDR={dtb_addr}",
                     "--defsym", f"KERNEL_ADDR={kernel_addr}", SOURCE / "monitor.S", "-o", obj], check=True)
     for section in ("text", "nonsecure"):
         subprocess.run([prefix + "objcopy", "-j", "." + section, "-O", "binary",
@@ -143,7 +148,8 @@ def command(work, tmp, kernel, ram, args, card=None, *, product_boot=False, touc
     ram_limit = base - initrd_base if rkram else 0x8000000
     if relocated_tree is not None:
         # Keep the loader's header, reservations and XBC addresses unchanged.
-        tree.write_bytes(relocated_tree)
+        if stock_reset is None:
+            tree.write_bytes(relocated_tree)
     else:
         subprocess.run([*cmd, "-M", f"{machine},dumpdtb={tree}"], check=True, timeout=10)
         if split:
@@ -160,9 +166,13 @@ def command(work, tmp, kernel, ram, args, card=None, *, product_boot=False, touc
         for key, value in (("compatible", "linaro,optee-tz"), ("method", "smc")):
             subprocess.run(["fdtput", "-p", "-ts", tree, "/firmware/optee", key, value], check=True)
     cmd.extend(["-M", machine, "-bios", tmp / "text"])
-    for path, addr, limit in ((core, base, size), (tmp / "nonsecure", entry, 0x100000),
-                              (kernel, kernel_addr, 0xc00000 if rkram else 0x2000000), (tree, dtb_addr, 0x100000),
-                              (ram, initrd_base, ram_limit)):
+    loads = [(core, base, size), (tmp / "nonsecure", entry, 0x100000)]
+    if stock_reset is not None:
+        loads.append((stock_reset, ram_base, 0x100000))
+    else:
+        loads.extend([(kernel, kernel_addr, 0xc00000 if rkram else 0x2000000),
+                      (tree, dtb_addr, 0x100000), (ram, initrd_base, ram_limit)])
+    for path, addr, limit in loads:
         if not path.is_file() or not 0 < path.stat().st_size <= limit or "," in str(path):
             raise ValueError("invalid virtual loader input")
         cmd.extend(["-device", f"loader,file={path},addr={addr:#x},force-raw=on"])

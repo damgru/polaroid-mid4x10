@@ -1,0 +1,19 @@
+{
+  "tadu": 2,
+  "id": "t-ded49e49-9c89-4573-bd6e-bb442b526cab",
+  "title": "Keep one QEMU OP-TEE instance across stock reset and Android SD handoff",
+  "state": "done",
+  "category": "general",
+  "type": "task",
+  "priority": "high",
+  "created": "2026-12-21",
+  "started": "2026-12-21",
+  "assignees": [
+    "agent:codex"
+  ],
+  "closed": "2026-12-21",
+  "result": "Keep one QEMU OP-TEE instance across stock reset and Android SD handoff",
+  "evidence": [
+    "Two single-core QEMU runs passed reset, relocated U-Boot argument loads, BLX, zImage, Image, single OP-TEE startup and early Android 17 services through SurfaceFlinger. 106 tests passed with private fixtures. Board initialization and storage callbacks remain simulated."
+  ]
+}
