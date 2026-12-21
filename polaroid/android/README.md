@@ -940,6 +940,35 @@ h="$OUT/host/linux-x86/lib64"
 "$lab/test-pwm"
 ```
 
+#### LVDS idle refresh experiment
+
+In a disposable VM checkout with the PWM unblank patch and without the
+brightness probe, apply the following change before building the product.
+
+```sh
+git -C "$AOSP/external/drm_hwcomposer" apply "$PORT/polaroid/android/mid4x10-vm-flatten.patch"
+# From the configured AOSP build shell
+m android.hardware.composer.hwc3-service.drm drm_hwcomposer_unittests
+```
+
+The stock one-second idle timer starts during validation. A slow client
+can still be drawing when the callback requests a refresh. HWC3 then
+requires another validation before presentation. The experiment consumes
+a pending flatten request once, pauses the timer during validation and
+starts it after a successful presentation using multiple planes. It leaves
+the HWC3 validation guard, HDCP retries and the timer duration unchanged.
+
+The ARMv7 service linked against the Android 17 product objects. All nine
+FlatteningController tests passed on the host using the actual worker
+thread with stubbed Android logging, display handle, thread annotations
+and stats reporter. The new SlowClientDoesNotInvalidatePendingFrame case
+holds a frame for three idle periods before simulating presentation.
+No tablet result is implied. Compare the DW LVDS run with USB and early
+home sampling against the same profile without this patch. Count rejected
+presents and unpresented validations and verify Launcher3 focus separately.
+
+#### Isolated brightness probe
+
 For an isolated ARM test only, apply
 `mid4x10-vm-pwm-probe.patch` in a **second, disposable** drm_hwcomposer
 checkout with the controller patch. Never ship this probe. It calls

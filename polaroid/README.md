@@ -2081,7 +2081,8 @@ The 2700-second observation expired without the final window dump.
 There were 65 rejected presents on display 0 and 65 reports of a
 previously validated composition left unpresented. HWC3 can reject a
 present after a refresh invalidates validation. The capture does not
-identify the refresh source.
+identify the refresh source. The [idle refresh experiment](android/README.md#lvds-idle-refresh-experiment)
+tests one possible source without bypassing the validation check.
 
 The DW desktop runner starts with 2700 host seconds. Once a minute
 after launch it checks for new broadcast processes started and bound

@@ -1,0 +1,87 @@
+--- a/compositor/FlatteningController.h
++++ b/compositor/FlatteningController.h
+@@ -47,4 +47,7 @@
+   void DisableFlattening();
+
++  // Suspend the idle timer while the client prepares this frame.
++  void BeginFrame();
++
+   // Registers a new frame by updating the flattening state as needed and
+   // resetting the idle timer.
+@@ -60,7 +63,7 @@
+     // Thread is active. Waiting for timeout.
+     kActive,
+-    // Callback has been triggered but NewFrame has not yet been called.
++    // Callback has been triggered but not consumed.
+     kTriggeredCallback,
+-    // Callback was triggered and NewFrame was called once.
++    // The current frame consumes a flattening request.
+     kFlattened,
+     // Thread will exit without any further processing or state update.
+--- a/compositor/FlatteningController.cpp
++++ b/compositor/FlatteningController.cpp
+@@ -64,4 +64,12 @@
+ }
+
++void FlatteningController::BeginFrame() {
++  auto lock = std::lock_guard<std::mutex>(mutex_);
++  // Consume a pending idle refresh exactly once. A slow client render
++  // must not itself trigger a refresh between validation and present.
++  SetState(state_ == State::kTriggeredCallback ? State::kFlattened
++                                              : State::kDisabled);
++}
++
+ void FlatteningController::NewFrame() {
+   auto lock = std::lock_guard<std::mutex>(mutex_);
+--- a/compositor/FlatteningControllerTests.cpp
++++ b/compositor/FlatteningControllerTests.cpp
+@@ -69,4 +69,23 @@
+ }
+
++TEST_F(FlatteningControllerTest, SlowClientDoesNotInvalidatePendingFrame) {
++  StrictMock<MockFlatConCallbacks> mock_cb;
++  FlatConCallbacks cbks = {.trigger = [&]() { mock_cb.Trigger(); }};
++  FlatteningController controller(kHandle, cbks, kTestTimeout);
++
++  controller.NewFrame();
++  controller.BeginFrame();
++  std::this_thread::sleep_for(3 * kTestTimeout);
++  EXPECT_FALSE(controller.ShouldFlatten());
++
++  EXPECT_CALL(mock_cb, Trigger()).Times(1);
++  controller.NewFrame();
++  std::this_thread::sleep_for(kTestTimeout + kTimeoutEpsilon);
++  controller.BeginFrame();
++  EXPECT_TRUE(controller.ShouldFlatten());
++  controller.BeginFrame();
++  EXPECT_FALSE(controller.ShouldFlatten());
++}
++
+ TEST_F(FlatteningControllerTest, DisabledAfterCallingDisable) {
+   FlatConCallbacks cbks = {.trigger = EmptyTrigger};
+--- a/hwc/HwcDisplay.cpp
++++ b/hwc/HwcDisplay.cpp
+@@ -308,9 +308,9 @@
+   }
+
+-  // Notify the flattening controller of a new frame.
++  // Stop the idle timer before planning this frame.
+   if (layers_.size() <= 1) {
+     flatcon_->DisableFlattening();
+   } else {
+-    flatcon_->NewFrame();
++    flatcon_->BeginFrame();
+   }
+
+@@ -459,4 +459,11 @@
+   }
+
++  // Only a successful multi-plane scanout can benefit from flattening.
++  if (stats.used_plane_count > 1) {
++    flatcon_->NewFrame();
++  } else {
++    flatcon_->DisableFlattening();
++  }
++
+   attributes.present_failed = false;
+   comp_stats_[attributes] += stats;

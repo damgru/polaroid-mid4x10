@@ -10,5 +10,8 @@
   "started": "2026-12-21",
   "assignees": [
     "agent:codex"
+  ],
+  "notes": [
+    "A 65-pair NOT_VALIDATED baseline led to a VM-only idle timer patch. Nine real controller tests passed on the host with Android dependencies stubbed. ARMv7 service linked and ext4 readback, file mode, label and e2fsck passed. Compare USB plus early focus with the original profile before deciding on product use."
   ]
 }
