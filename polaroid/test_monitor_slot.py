@@ -759,7 +759,9 @@ settings() { [ "$*" = "put system screen_off_timeout 600000" ]; }
 input() { [ "$*" = "keyevent WAKEUP" ]; }
 dumpsys() {
     case "$3" in
-        power) if [ "$i" = 2 ]; then echo "  mBootCompleted=true"; fi ;;
+        power) echo "Power Manager State:"
+               if [ "$i" = 2 ]; then echo "  mBootCompleted=true"; fi
+               echo "  mSystemReady=true" ;;
         display) echo "  mScreenState=ON"; echo "  mScreenBrightness=$v"
                  echo "  mScreenUpdatePending=false"; echo "  mActualBacklight=$v"
                  echo "  mBacklightChangeInProgress=false" ;;
@@ -809,6 +811,19 @@ cmd() {
             self.assertNotIn(b"MID4X10-request=0.75", result)
             with self.assertRaises(ValueError):
                 check_sweep(result, require_boot=True)
+        # The battery saver can lag the power service and report a different value.
+        end = b'echo "  mSystemReady=true"'
+        two = fixture.replace(end, end + b'; echo "Battery saver:"; echo "  mBootCompleted=false"')
+        check_sweep(run(two), require_boot=True)
+        for malformed in (two.replace(b'mBootCompleted=true', b'mBootCompleted=false').replace(
+                b'Battery saver:"; echo "  mBootCompleted=false', b'Battery saver:"; echo "  mBootCompleted=true'),
+                two.replace(end, b':'), two.replace(b'Power Manager State:', b'Other:'),
+                two.replace(b'mBootCompleted=true"', b'mBootCompleted=true"; echo "  mBootCompleted=true"'),
+                two.replace(end, end + b'; echo "DUMP TIMEOUT"'),
+                two.replace(end, end + b'; echo "Permission Denial"')):
+            result = run(malformed)
+            self.assertIn(b"MID4X10-display-timeout", result)
+            self.assertNotIn(b"MID4X10-request", result)
         # These partial dumps contain the desired fields but never complete.
         long_poll = fixture.replace(b"echo 1 2;", b"command seq 1 40;").replace(
             b"sleep() { :;", b"sleep() { echo retry-delay;").replace(

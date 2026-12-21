@@ -2185,13 +2185,17 @@ ticks after the end marker. Replay this negative control from polaroid with
 using guest.log and tee.log. The sweep now checks the setting and the ON
 display's applied level after eight seconds and retries up to three times
 with three seconds between attempts. Dump execution adds to that time.
-One single-core run received 12 consecutive mBootCompleted=false
-responses after sys.boot_completed became 1. The probe stopped before
-the video activity could start. The loop now allows up to 30 attempts
-after that property, with at most 12 failed probes. Only a complete,
-successful dump with exactly one mBootCompleted=false field counts as
-pending. Partial dumps, duplicate fields and timeouts consume the failure
-budget even if the expected field appears before the error. A stale or failed read cannot advance to the next level. The independent
+The loop allows up to 30 attempts after sys.boot_completed becomes 1,
+with at most 12 failed probes. A single-core video trial stopped before
+launch after 12 dumps contained both mBootCompleted=true and
+mBootCompleted=false. PowerManagerService prints the first field under
+Power Manager State. BatterySaverStateMachine prints another later in
+the same dump. The probe now reads the power service section through
+mSystemReady=true. It requires exactly one boot flag in that section.
+A complete pending response uses only the overall attempt budget.
+A missing or duplicate field, partial dump, permission failure or
+timeout consumes a failed probe. A stale or failed read cannot advance
+to the next level. The independent
 PWM check still requires the expected duty inside each request window.
 
 In a second dual-CPU USB trial, both the setting and mScreenBrightness

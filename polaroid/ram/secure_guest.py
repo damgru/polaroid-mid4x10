@@ -41,10 +41,15 @@ BRIGHTNESS_SWEEP = (
     b'if [ "$(getprop sys.boot_completed)" = 1 ]; then '
     b'probes=$((probes+1)); '
     b'power=$({ dumpsys -t 20 power 2>&1 && echo ok; } | '
-    b'grep -E "^  mBootCompleted=|^ok$|DUMP TIMEOUT|Permission Denial|Permission denied"); '
-    b'if [ "$power" != "$(printf "  mBootCompleted=true\\nok")" ]; then '
+    # BatterySaverStateMachine prints another mBootCompleted later in the dump.
+    # Require the PowerManagerService section and keep errors from the whole dump.
+    b"""sed -n -e '/^Power Manager State:$/,/^  mSystemReady=/p' """
+    b"""-e '/^ok$/p' -e '/DUMP TIMEOUT/p' -e '/Permission Denial/p' -e '/Permission denied/p' | """
+    b'grep -E "^Power Manager State:$|^  mBootCompleted=|^  mSystemReady=|^ok$|DUMP TIMEOUT|Permission Denial|Permission denied"); '
+    b'if [ "$power" != "$(printf "Power Manager State:\\n  mBootCompleted=true\\n  mSystemReady=true\\nok")" ]; then '
     b'case "$power" in *"DUMP TIMEOUT"*) reason=power-timeout;; '
-    b'"$(printf "  mBootCompleted=false\\nok")") reason=power-pending;; *) reason=power-dump;; esac; '
+    b'"$(printf "Power Manager State:\\n  mBootCompleted=false\\n  mSystemReady=true\\nok")") reason=power-pending;; '
+    b'*) reason=power-dump;; esac; '
     b'elif ! settings put system screen_off_timeout 600000; then reason=settings; '
     b'elif ! input keyevent WAKEUP; then reason=input; else '
     b'state=$({ dumpsys -t 20 display 2>&1 && echo ok; } | '
