@@ -2241,6 +2241,14 @@ The guest did not need the retry, so only shell fixtures exercised
 that branch. This run lacked the health HAL lookup in the console
 and did not pass the independent health check.
 
+Another single-CPU run exercised the retry. After the 0.75 readback
+the guest requested 0.5, logged one `MID4X10-reapply=0.5`, reached
+924 ticks and read back 0.5. The matching PWM write must follow
+the retry. An extra retry, a retry outside its step or one at the first
+level fails validation. The same run passed the simulated Health and
+panel checks. Replay this section independently from polaroid with
+`DW_PWM_RETRY=/private/guest.log python3 -B -m unittest test_pwm.PwmTest.test_single_retry_after_stale_level`.
+
 One single-CPU run with asset timing enabled passed the full LVDS desktop
 test, including both focused Launcher3 samples, all three PWM steps and
 the user 0 boot completion callback. The screen enable event occurred at

@@ -87,6 +87,7 @@ def check_sweep(log, *, require_boot=False):
     levels = (b"0.25", b"0.75", b"0.5")
     require(len(markers) == 8 and markers[0][1] == b"brightness-start" and
             markers[-1][1] == b"brightness-end", "missing Android brightness cycle")
+    retries = list(re.finditer(rb"^MID4X10-reapply(.*)$", log, re.M))
     for index, value in enumerate(levels):
         begin, end = markers[1 + index * 2:3 + index * 2]
         rounded = int(254 * float(value) + 0.5) / 254
@@ -97,10 +98,16 @@ def check_sweep(log, *, require_boot=False):
         # Android can report the setting before the asynchronous panel
         # update. Stop at the next request or the end of this sweep.
         boundary = markers[3 + index * 2]
-        writes = duties(log[begin.end():boundary.start()])
+        offset = begin.end()
+        if retries and offset < retries[0].start() < end.start():
+            retry = retries.pop(0)
+            require(index > 0 and retry[1] == b"=" + value, "unexpected brightness retry")
+            offset = retry.end()
+        writes = duties(log[offset:boundary.start()])
         actual = float(end[1].split(b"=")[1])
         require(writes and writes[-1] == duty_ticks(actual),
                 f"missing PWM0 response to {value.decode()}")
+    require(not retries, "repeated or misplaced brightness retry")
 
 
 if __name__ == "__main__":

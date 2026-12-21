@@ -2,7 +2,7 @@
   "tadu": 2,
   "id": "t-c2960adc-272a-44bb-9f39-b5bb953d2a22",
   "title": "Wait for Android photonic modulator before completing the DW brightness step",
-  "state": "in_progress",
+  "state": "done",
   "category": "general",
   "type": "task",
   "priority": "high",
@@ -16,5 +16,10 @@
     "First dual modulator run ended with display-timeout before the first request. Added bounded per-stage readiness tags to distinguish power and display dumps, settings and input. Rerunning.",
     "A single-core run reached 465 and 1390 ticks but timed out at 0.5 with mScreenBrightness=0.7519685. Retry a readback matching the preceding step once within four polls. Shell tests pass for recovered, stuck and invalid settings. Fresh QEMU trial in progress.",
     "A fresh single-core guest passed all three readbacks and the PWM trace at 465, 1390, 924. The retry did not fire. Separate health check lacks the HAL caller."
+  ],
+  "closed": "2026-12-21",
+  "result": "Wait for Android photonic modulator before completing the DW brightness step",
+  "evidence": [
+    "Two complete PWM sweeps after the boot section fix. The second showed a 0.75 readback, 0.5 request, single reapply, then PWM duty 924 and 0.5 result. Fresh Health and panel checks passed. Synthetic and private replay controls reject duplicate, misplaced or stale writes."
   ]
 }

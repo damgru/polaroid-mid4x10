@@ -80,6 +80,19 @@ class PwmTest(unittest.TestCase):
             with self.assertRaisesRegex(ValueError, "missing PWM0 response"):
                 check_sweep(bad, require_boot=True)
 
+    @unittest.skipUnless(os.getenv("DW_PWM_RETRY"), "requires a private LVDS brightness trace")
+    def test_single_retry_after_stale_level(self):
+        raw = Path(os.environ["DW_PWM_RETRY"]).read_bytes()
+        end = b"\nMID4X10-brightness-end\r\n"
+        before, _ = raw.split(end)
+        sample = before + end
+        check_sweep(sample, require_boot=True)
+        self.assertEqual(re.findall(rb"^MID4X10-reapply=([^\r\n]+)", sample, re.M), [b"0.5"])
+        retry = b"\nMID4X10-reapply=0.5\r\n"
+        first, last = sample.split(retry)
+        with self.assertRaisesRegex(ValueError, "missing PWM0 response"):
+            check_sweep(first + retry + last.replace(b"duty=924 ", b"duty=1390 "), require_boot=True)
+
     def test_android_requests(self):
         log = b"MID4X10-brightness-start\n"
         for level, ticks in ((b"0.25", b"458"), (b"0.75", b"1390"), (b"0.5", b"924")):
@@ -89,6 +102,15 @@ class PwmTest(unittest.TestCase):
         check_sweep(log.replace(b"\n", b"\r\n"))
         ready = b"MID4X10-power-boot-complete\n"
         check_sweep(ready + log, require_boot=True)
+        last = b"MID4X10-request=0.5\n"
+        retry = b"MID4X10-reapply=0.5\n"
+        check_sweep(log.replace(last, last + retry))
+        for bad in (retry + log, log + retry, log.replace(last, last + retry * 2),
+                    log.replace(last, last + retry.replace(b"0.5", b"0.75")),
+                    log.replace(b"MID4X10-result=0.5", retry + b"MID4X10-result=0.5"),
+                    log.replace(b"request=0.25\n", b"request=0.25\nMID4X10-reapply=0.25\n")):
+            with self.assertRaises(ValueError):
+                check_sweep(bad)
         merged = log.replace(b"MID4X10-PWM0 period=1856 duty=458 ctrl=11\n",
                              b"W/PackageManager(  598): Skipping app data"
                              b"MID4X10-PWM0 period=1856 duty=458 ctrl=11\n\r\n")
