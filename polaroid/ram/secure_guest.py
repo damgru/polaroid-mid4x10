@@ -18,10 +18,20 @@ BRIGHTNESS = (
     b"SystemServer:I AndroidRuntime:E Watchdog:W DisplayPowerController:D "
     b"Zygote:I boot_progress_preload_start:I boot_progress_preload_end:I "
     b"boot_progress_pms_ready:I BootAnimation:D ArtService:I artd:I PackageManager:I "
-    b"DisplayManagerService:I boot_progress_system_run:I boot_progress_ams_ready:I '*:S' &\n"
-    b"ready=0; for i in $(seq 1 140); do service check display | grep -q ': found' && "
-    b"dumpsys -t 10 display | grep -q 'mScreenState=ON' && { ready=1; break; }; sleep 8; done; "
-    b"if [ $ready = 1 ]; then "
+    # Native aborts during class preload can precede both the Zygote
+    # process rename and a usable crash_dump. Retain fatal tags too.
+    b"DisplayManagerService:I boot_progress_system_run:I boot_progress_ams_ready:I "
+    b"boot_progress_enable_screen:I UserController:I ActivityManager:W PowerManagerService:I "
+    b"main:W art:W zygote:W ZygoteInit:W crash_dump32:E '*:F' &\n"
+    # PowerManager overrides brightness until PHASE_BOOT_COMPLETED, even
+    # when DisplayManager reports ON and echoes the requested setting.
+    b"ready=0; for i in $(seq 1 300); do "
+    b"if [ \"$(getprop sys.boot_completed)\" = 1 ] && "
+    b"dumpsys -t 20 power | grep -q '^  mBootCompleted=true$'; then "
+    b"settings put system screen_off_timeout 600000 && input keyevent WAKEUP && "
+    b"dumpsys -t 20 display | grep -q '^  mScreenState=ON$' && { ready=1; break; }; "
+    b"fi; sleep 8; done; "
+    b"if [ $ready = 1 ]; then echo MID4X10-power-boot-complete; "
     b"echo MID4X10-brightness-start; "
     b"for v in 0.25 0.75 0.5; do echo MID4X10-request=$v; "
     b"cmd display set-brightness $v && sleep 8 && "

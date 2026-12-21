@@ -1476,7 +1476,7 @@ def early(build, *, memory=False, full_stock=None, irq=False, timer=False, pid1=
                     check_android_panel(normal, backlight=dw_backlight)
                     if dw_brightness:
                         from check_pwm import check_sweep
-                        check_sweep(normal)
+                        check_sweep(normal, require_boot=True)
                         print("PASS Android framework and PWM0 brightness sweep")
                     if dw_backlight:
                         print("PASS HWC associated the PWM backlight with display 0")

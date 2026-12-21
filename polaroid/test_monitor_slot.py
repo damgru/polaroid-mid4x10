@@ -303,8 +303,15 @@ class SlotTest(unittest.TestCase):
 logcat() { :; }
 sleep() { :; }
 seq() { echo 1 2; }
-service() { echo "Service display: found"; }
-dumpsys() { if [ "$i" = 2 ]; then echo mScreenState=ON; fi; }
+getprop() { [ "$1" = sys.boot_completed ] && echo 1; }
+settings() { [ "$*" = "put system screen_off_timeout 600000" ]; }
+input() { [ "$*" = "keyevent WAKEUP" ]; }
+dumpsys() {
+    case "$3" in
+        power) if [ "$i" = 2 ]; then echo "  mBootCompleted=true"; fi ;;
+        display) echo "  mScreenState=ON" ;;
+    esac
+}
 cmd() {
     case "$2" in
         set-brightness)
@@ -323,7 +330,13 @@ cmd() {
         def run(script):
             return subprocess.check_output(["sh"], input=script + secure_guest.BRIGHTNESS, timeout=5)
 
-        check_sweep(run(fixture))
+        self.assertIn(b"'*:F'", secure_guest.BRIGHTNESS)
+        check_sweep(run(fixture), require_boot=True)
+        for early in (fixture.replace(b"echo 1;", b"echo 0;"),
+                      fixture.replace(b"mBootCompleted=true", b"mBootCompleted=false")):
+            result = run(early)
+            self.assertIn(b"MID4X10-display-timeout", result)
+            self.assertNotIn(b"MID4X10-request", result)
         with self.assertRaisesRegex(ValueError, "framework stopped"):
             check_sweep(run(fixture) + b"*** WATCHDOG KILLING SYSTEM PROCESS: blocked")
         timeout = run(fixture.replace(b"mScreenState=ON", b"mScreenState=OFF"))

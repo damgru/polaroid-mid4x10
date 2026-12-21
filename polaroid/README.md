@@ -1934,11 +1934,18 @@ It leaves the Android watchdog timeout unchanged. The emulated primary
 node needs the boot animation permissions from the VM profile. Keep those
 out of the hardware policy.
 
-After checking the display state the userdebug console asks Android to
-set linear brightness to 0.25, 0.75 and 0.5. The checker requires both
+The userdebug console waits for both sys.boot_completed=1 and
+mBootCompleted=true in dumpsys power. Only on the disposable VM, it
+sets the screen timeout to ten minutes, sends WAKEUP and requires
+mScreenState=ON. The host allows 2700 seconds for this test. The
+launcher requires a power readiness marker before the first request.
+The console asks Android for linear brightness 0.25, 0.75 and 0.5.
+The checker requires both
 the corresponding framework readback and a matching final PWM0 write
 for each request. QEMU stderr joins the normal console only for this
 test. Replay it with `python3 -B polaroid/check_pwm.py normal.log`.
+Standalone replay accepts old logs without the readiness marker.
+Both checks reject a boot override reported in the display dump.
 A timeout, framework restart or missing duty transition is a failure.
 The regular `--dw-backlight` stop at discovery remains available.
 
@@ -1972,6 +1979,20 @@ VM profile on the disposable SD copy only. It sets
 notrim for metadata and data. Android applies the multiplier to
 standard Watchdog checkers. This is a separate diagnostic and changes
 more than one variable. Keep the default run as a control.
+
+With the VM runtime profile, Android reached boot_progress_ams_ready
+and returned all three requested settings during startup. The panel
+was ON but dumpsys display showed mBrightnessReason=override(boot)
+and mScreenBrightness=0.39763778, matching the unchanged 735 active
+ticks. PowerManagerService holds the default brightness until
+PHASE_BOOT_COMPLETED. An ON display alone starts the test too early.
+
+In two standard-timeout trials Zygote received SIGABRT during class
+preload, once with each animation. Both runs showed two distinct
+WIN0 samples. The low-rate run also passed the playback PID check.
+The logs did not identify the abort cause. The serial filter now
+retains fatal messages regardless of tag and warnings from ART and
+the main process. Keep these logs private.
 
 #### Checking the WIN0 framebuffer in QEMU
 

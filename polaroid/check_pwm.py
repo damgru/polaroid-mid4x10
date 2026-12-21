@@ -42,7 +42,7 @@ def check_hwc(log, trace):
             f"unexpected PWM0 cycle {observed}")
 
 
-def check_sweep(log):
+def check_sweep(log, *, require_boot=False):
     """Match Android framework readback and the final PWM duty for each request."""
     log = log.replace(b"\r", b"")
     require(b"*** WATCHDOG KILLING SYSTEM PROCESS:" not in log and
@@ -50,6 +50,12 @@ def check_sweep(log):
             b"init: Service 'zygote' (pid " not in log, "Android framework stopped")
     require(b"SecurityException" not in log and b"MID4X10-HWC level=" not in log,
             "permission failure or instrumented composer")
+    require(b"mBrightnessReason=override(boot)" not in log, "boot brightness override still active")
+    if require_boot:
+        ready = list(re.finditer(rb"^MID4X10-power-boot-complete$", log, re.M))
+        start = re.search(rb"^MID4X10-brightness-start$", log, re.M)
+        require(len(ready) == 1 and start and ready[0].end() < start.start(),
+                "missing power service boot completion before brightness requests")
     markers = list(re.finditer(rb"^MID4X10-(brightness-start|request=.*|result=.*|brightness-end)$", log, re.M))
     levels = (b"0.25", b"0.75", b"0.5")
     expected = [b"brightness-start"]

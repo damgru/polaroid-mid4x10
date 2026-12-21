@@ -21,6 +21,12 @@ class PwmTest(unittest.TestCase):
                     b" ctrl=11\nMID4X10-result=" + level + b"\n")
         log += b"MID4X10-brightness-end\n"
         check_sweep(log.replace(b"\n", b"\r\n"))
+        ready = b"MID4X10-power-boot-complete\n"
+        check_sweep(ready + log, require_boot=True)
+        for invalid in (log, log + ready, ready + ready + log, b"echo " + ready + log,
+                        ready + log + b"  mBrightnessReason=override(boot)\n"):
+            with self.assertRaises(ValueError):
+                check_sweep(invalid, require_boot=True)
         for bad in (log + log, log + b"java.lang.SecurityException", log + b"MID4X10-HWC level=25",
                     log.replace(b"duty=924", b"duty=1390"), log.replace(b"result=0.25", b"result=0.5"),
                     log.replace(b"request=0.75", b"request=0.5"), log.replace(b"PWM0", b"PWM1"),

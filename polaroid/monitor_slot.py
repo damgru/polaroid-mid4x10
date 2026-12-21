@@ -287,7 +287,7 @@ def boot(tmp, build, work, card, path, r2, base, blob, *, radio=False, trace_rng
     ram = tmp / "ram.gz"
     ram.write_bytes(blob)
     args = subprocess.check_output(["fdtget", "-ts", path, "/chosen", "bootargs"], text=True).strip()
-    timeout = 2700 if desktop else 1800 if health or brightness else 720 if framework else 360
+    timeout = 2700 if desktop or brightness else 1800 if health else 720 if framework else 360
     normal, secure = secure_guest.boot(tmp, work, build / "arch/arm/boot/zImage", ram, args,
                                        card=card, timeout=timeout, rng=True, split_monitor=True, dual=dual, quad=quad,
                                        relocated_tree=path.read_bytes(), trace_rng=trace_rng, loader_regs=loader_regs,
