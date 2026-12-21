@@ -35,6 +35,27 @@ def check_vm_keystore(log):
         require(b"init: Service '" + service + b"'" not in early, f"{name} exited during startup")
 
 
+def check_vm_snapshots(log, size):
+    """Require one complete sequence without stitching overlapping kernel ring samples."""
+    require(size > 0 and log and len(log) % (size + 1) == 0, "incomplete VM kernel sample")
+    for service, _, _ in SERVICES:
+        tag = re.escape(b"'" + service + b"'")
+        starts = set(re.findall(rb"init: \.\.\. started service " + tag + rb" has pid (\d+)\b", log))
+        require(len(starts) == 1 and b"init: Service '" + service + b"'" not in log,
+                "missing or restarted VM security service")
+    complete = False
+    for offset in range(0, len(log), size + 1):
+        require(log[offset] == 0, "missing VM sample delimiter")
+        sample = log[offset + 1:offset + 1 + size]
+        if not complete:
+            try:
+                check_vm_keystore(sample)
+            except ValueError:
+                continue  # The ring may wrap or the command may still be running.
+            complete = True
+    require(complete, "no complete VM keystore handoff in one kernel sample")
+
+
 if __name__ == "__main__":
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("console", type=Path)

@@ -2448,6 +2448,38 @@ FIFO test covers reseeding of the original service. It does not cover
 reseeding of this modified binary. Do not deploy this diagnostic or
 infer physical entropy quality from guest timing.
 
+#### Software KeyMint without a monitor in the Linux guest
+
+Use only a disposable ARM VM with synthetic identifiers and no personal
+data. Start with the LVDS board command above. Replace TABLET_RAW with
+a private 2 GiB raw system from the userdebug polaroid_mid4x10_vm build
+and add these switches to the same invocation.
+
+```sh
+--dw-dma --dw-services --dw-jitter "$AOSP" "$lab/jent" --dw-vm-keystore
+```
+
+The test used an older VM image with the AOSP nonsecure Gatekeeper and
+Rust KeyMint APEX packages under /system/vendor/apex. In a private
+unshared copy, the system fstab and system_ext init override were
+synchronized with the current fstab.mid4x10 and mid4x10-prng.rc.
+Both had mode 0644 and the system_file label. Check the copy with
+`e2fsck -fn` first. The disposable jitter path never exports a card.
+
+The firmware replay still uses a virtual monitor for the earlier
+U-Boot comparison. The separate Linux guest boots without an OP-TEE
+service or virtio RNG. With ordinary printk rate limiting, HAL lookups
+were visible but init service starts were missing. The VM keystore
+option adds printk.devkmsg=on to the temporary DT. The check requires
+all three service starts, matching VINTF lookup PIDs and SELinux domains,
+then a successful vdc keymaster earlyBootEnded exit within one kernel
+ring sample. It rejects a second PID or exit of a security service in
+any sample. The guest also mounted data and completed the initial
+Jitterentropy client exchange. This observation ends before a desktop
+check. It says nothing about secure storage, hardware-backed keys or
+entropy quality on the physical board. Keep this profile out of tablet
+images.
+
 #### DesignWare SD with a virtual secure monitor
 
 Build the patched QEMU above with VIRTIO_RNG enabled. Use a private

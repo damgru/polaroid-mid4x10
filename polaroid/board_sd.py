@@ -86,6 +86,8 @@ def assemble(args, tmp):
     dw_card = getattr(args, "dw_card", False)
     dw_dma = getattr(args, "dw_dma", False)
     require(not dw_dma or dw_card, "DW DMA requires --dw-card")
+    vm_keys = getattr(args, "dw_vm_keystore", False)
+    require(not vm_keys or getattr(args, "dw_jitter", None), "VM keystore needs disposable --dw-jitter")
     services = getattr(args, "dw_services", False)
     require(not services or dw_card, "DW services require --dw-card")
     require(not dw_card or (not empty_slot and args.alias_qemu), "DW card requires --alias-qemu and a free slot")
@@ -108,7 +110,7 @@ def assemble(args, tmp):
                                  recovery=args.recovery, stock_dtb=args.stock_dtb, stock_layout=record,
                                  selector=args.selector, full_ram=True, firmware_banks=True,
                                  boot_cpu_only=True, bootconfig=True, metadata=True, data_mib=1536,
-                                 sd_guard=True, single_bank=args.single_bank, lvds=lvds)
+                                 sd_guard=True, single_bank=args.single_bank, lvds=lvds, vm_kmsg=vm_keys)
     card, zimage, blob, _ = pack_card(options, tmp, args.system, [],
                                         selector_record=args.selector_record)
     uid = str(UUID(partition_table(card)[0]["uuid"]))
@@ -178,7 +180,7 @@ def assemble(args, tmp):
         case = "accept" if active else "missing-card" if mode else None
         dw_mode = "services" if services else "mounts"
         if getattr(args, "dw_jitter", None):
-            dw_mode = "jitter"
+            dw_mode = "vm-keystore" if vm_keys else "jitter"
 
         def observe_board(sock):
             observe(sock, syms, base, blob, False, mib=1024, uid=uid, trust_gap=not args.single_bank,
@@ -244,6 +246,8 @@ if __name__ == "__main__":
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--dw-jitter", nargs=2, type=Path, metavar=("AOSP", "LIBRARY"),
                         help="test an in-process jitter source in DW services, never export the image")
+    parser.add_argument("--dw-vm-keystore", action="store_true",
+                        help="require the disposable AOSP software HALs and a successful earlyBootEnded with --dw-jitter")
     parser.add_argument("--dw-services", action="store_true",
                         help="continue DW card boot beyond second-stage exec and fail on service crashes")
     parser.add_argument("--lvds", action="store_true",

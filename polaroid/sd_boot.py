@@ -97,7 +97,8 @@ def isolate_boot_cpu(path):
             "unexpected secondary CPU node")
 
 
-def board_tree(source, path, boot_uuid, *, full_stock=None, firmware_banks=False, boot_cpu_only=False):
+def board_tree(source, path, boot_uuid, *, full_stock=None, firmware_banks=False, boot_cpu_only=False,
+               vm_kmsg=False):
     path.write_bytes(read_local(source, BOOT))
 
     def prop(node, key):
@@ -154,6 +155,8 @@ def board_tree(source, path, boot_uuid, *, full_stock=None, firmware_banks=False
         args.append("firmware_class.path=/vendor/firmware")
     cmdline = " ".join(args + ["androidboot.hardware=mid4x10",
                                "androidboot.boot_part_uuid=" + boot_uuid])
+    if vm_kmsg:
+        cmdline += " printk.devkmsg=on"
     subprocess.run(["fdtput", "-t", "s", path, "/chosen", "bootargs", cmdline], check=True)
     require(prop("/chosen", "bootargs") == cmdline, "DT boot arguments lost")
     return path.read_bytes(), cmdline
@@ -208,7 +211,8 @@ def pack_card(args, tmp, system, modules, *, selector_record=False):
     tree, cmdline = board_tree(args.build / "rk3126-midb147pce51-sd.dtb", tmp / "sd.dtb", uuid,
                               full_stock=args.stock_dtb if args.full_ram else None,
                               firmware_banks=getattr(args, "firmware_banks", False),
-                              boot_cpu_only=getattr(args, "boot_cpu_only", False))
+                              boot_cpu_only=getattr(args, "boot_cpu_only", False),
+                              vm_kmsg=getattr(args, "vm_kmsg", False))
     lvds = getattr(args, "lvds", False)
     require(not lvds or (getattr(args, "single_bank", False) and args.boot_cpu_only),
             "LVDS requires a single bank and isolated CPU")

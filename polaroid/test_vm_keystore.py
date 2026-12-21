@@ -1,10 +1,10 @@
 import unittest
 
-from check_vm_keystore import SERVICES, check_vm_keystore
+from check_vm_keystore import SERVICES, check_vm_keystore, check_vm_snapshots
 
 
 class VmKeystoreTest(unittest.TestCase):
-    def test_require_live_services_and_successful_exit(self):
+    def fixture(self):
         starts, calls = [], []
         for pid, (name, domain, interface) in enumerate(SERVICES, 123):
             number = str(pid).encode()
@@ -12,6 +12,10 @@ class VmKeystoreTest(unittest.TestCase):
             calls.append(b"servicemanager: Caller(pid=" + number + b",uid=1000,sid=u:r:" +
                          domain + b":s0) Found " + interface + b" in device VINTF manifest.")
         end = b"init: Service 'exec 5 (/system/bin/vdc keymaster earlyBootEnded)' (pid 247) exited with status 0"
+        return starts, calls, end
+
+    def test_require_live_services_and_successful_exit(self):
+        starts, calls, end = self.fixture()
         log = b"\r\n".join(starts + calls + [end])
         check_vm_keystore(log)
         for line in starts + calls + [end]:
@@ -23,3 +27,17 @@ class VmKeystoreTest(unittest.TestCase):
                     log.replace(calls[0], b"") + b"\n" + calls[0]):
             with self.assertRaises(ValueError):
                 check_vm_keystore(bad)
+
+    def test_overlapping_kernel_samples(self):
+        starts, calls, end = self.fixture()
+
+        def sample(*lines):
+            return b"\0" + b"\0".join(lines).ljust(2048, b"\0")
+
+        complete = sample(*starts, *calls, end)
+        check_vm_snapshots(sample(*starts) + complete * 2, 2048)
+        for bad in (complete[:-1], b"X" + complete[1:], sample(*starts, *calls) + sample(end),
+                    complete + sample(starts[0].replace(b"123", b"223")),
+                    complete + sample(b"init: Service 'keystore2' (pid 123) received SIGABRT")):
+            with self.assertRaises(ValueError):
+                check_vm_snapshots(bad, 2048)

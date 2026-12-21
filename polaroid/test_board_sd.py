@@ -61,6 +61,11 @@ class BoardSdTest(unittest.TestCase):
                 assemble.return_value.chmod.assert_not_called()
             self.assertFalse(output.exists())
 
+    def test_vm_keystore_needs_disposable_guest(self):
+        with self.assertRaisesRegex(ValueError, "VM keystore needs disposable"):
+            board_sd.assemble(Namespace(store_uboot=None, dw_vm_keystore=True, dw_card=True,
+                                        dw_services=True, alias_qemu="qemu"), None)
+
     def test_panel_requires_complete_sd_path(self):
         full = dict(lvds=True, single_bank=True, dw_card=True, alias_qemu=True,
                     store_uboot=True, sd_idblock=True, selector_record=True)

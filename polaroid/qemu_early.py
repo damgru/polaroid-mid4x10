@@ -636,11 +636,15 @@ def second_stage(sock, syms, read, stop, base, size, vkms=False, vkms_seconds=No
             services = True
         if state == "blocked":
             break
-    if dw_services == "jitter":
+    if dw_services in ("jitter", "vm-keystore"):
         check_dw_seeder(log, jitter=True)
         print("PASS DW Android init jitter 192 bytes, client received 496 bytes and EOF")
     if state == "blocked":
         raise TabletBlocked("BLOCKED: repeated keystore2 SIGABRT while waiting for android.security.maintenance")
+    if dw_services == "vm-keystore":
+        from check_vm_keystore import check_vm_snapshots
+        check_vm_snapshots(log, size)
+        print("PASS VM-only AOSP software KeyMint, Gatekeeper, keystore2 and earlyBootEnded")
     if dw_services == "services":
         check_dw_seeder(log)
     require(services, "missing second-stage services or data partition")
@@ -820,7 +824,7 @@ def android_mounts(entry, sock, syms, read, word, stop, sd_match=None, tablet=Fa
                 print("PASS Rockchip DRM minor 0 with VOP, LVDS and simulated MMU registers")
             mode = "PL330" if dw_dma else "PIO"
             print(f"PASS RK3126 DW-MMC {mode}, matched SD UUID, /metadata rw and /system ro")
-            if dw_mode in ("services", "jitter"):
+            if dw_mode in ("services", "jitter", "vm-keystore"):
                 return second_stage(sock, syms, read, stop, base, size, dw_services=dw_mode)
             return exec_second_stage(sock, syms, read, stop)
         check_sd(log, True)
