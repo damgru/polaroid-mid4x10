@@ -1270,11 +1270,39 @@ The 2.19 and 2.20 files both failed the active loader check. Version
 2.20 even has identical FlashData to 2.25 but different FlashBoot.
 Do not restore the older package or copy an ID block to SD.
 
-The public digest identifies the comparison input, without establishing
-vendor provenance. The two USB entries are separate from FlashData and
-FlashBoot. Neither was validated against an independent 2.25 source
-or run on hardware. The comparison does not establish a working
-MaskROM path, the copy selected at reset or current eMMC readability.
+#### Independent Rockchip payload comparison
+
+Rockchip's [2.25 release](https://github.com/rockchip-linux/rkbin/commit/554424a6101a4b4c9716ba54af9599dde7189ae2)
+specifies DDR 2.05. Rebuilding with those inputs matched USB plug and
+FlashBoot but differed in both DDR sections. With the earlier
+[DDR 2.03 release](https://github.com/rockchip-linux/rkbin/commit/b9c1492f7b3d04afdaf6d979e5b0f6fa2f87bcfb)
+all four stored sections matched, including the 4096-byte USB DDR and
+45056-byte USB plug entries. The reference package and the rebuilt
+container differ in merger version, timestamp, header flag at offset
+44, first transfer delay, USB plug label and CRC. Do not treat them
+as interchangeable.
+
+To repeat offline, place these seven original files in one private
+directory with unchanged names and line endings.
+
+* From [rkbin 2.25](https://github.com/rockchip-linux/rkbin/tree/554424a6101a4b4c9716ba54af9599dde7189ae2),
+  take `RKBOOT/RK3126MINIALL.ini` and three files from `bin/rk31`:
+  `RK3126_DDR3_300M_V2.05.bin`, `rk3126usbplug.bin` and
+  `rk312xminiloaderall.bin`.
+* From [rkbin b9c1492](https://github.com/rockchip-linux/rkbin/tree/b9c1492f7b3d04afdaf6d979e5b0f6fa2f87bcfb),
+  take `RK3126_DDR3_300M_V2.03.bin` from the root.
+* From [Rockchip U-Boot tools](https://github.com/rockchip-linux/u-boot/tree/1ab854d6bb36a46c10ef93f36a8040145faceb25/tools),
+  take `boot_merger.c` and `boot_merger.h`.
+
+```sh
+python3 -B polaroid/check_rkbin.py "$RKBIN_INPUTS" "$MINI_LOADER"
+```
+
+The check pins all input digests before compiling the host tool with
+GCC. The temporary packages are discarded. No target code runs and
+nothing is sent over USB. Payload equality does not establish BootROM
+acceptance, storage side effects, a working MaskROM recovery route,
+the copy selected at reset or current eMMC readability.
 
 ### Offline boot-region recovery
 
