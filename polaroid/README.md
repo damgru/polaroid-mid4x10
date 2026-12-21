@@ -1130,6 +1130,30 @@ zero to the list. This does not cover a stalled read, the intervening
 callbacks, or getting U-Boot into RAM in the first place. This route
 cannot substitute for verified independent recovery from failed eMMC.
 
+### RockUSB reset in isolated ARM memory
+
+Run `python3 -B -m unittest discover -s polaroid -p test_rockusb_reset.py`
+with Unicorn and `SD_SELECTOR` pointing to the verified factory U-Boot
+partition. The test begins at the stock command dispatcher with an
+in-memory request and endpoint. It checks status preparation and
+resumes at the reset check without issuing a USB transfer.
+
+For mode 3, the stock ARM code cleared the request and wrote the
+MaskROM marker to the loader flag and GRF OS_REG0. This agrees with
+the public [RockUSB reset branch](https://github.com/rockchip-linux/u-boot/blob/1ab854d6bb36a46c10ef93f36a8040145faceb25/common/cmd_rockusb.c#L1515-L1523)
+and [RK3126 flag setter](https://github.com/rockchip-linux/u-boot/blob/1ab854d6bb36a46c10ef93f36a8040145faceb25/board/rockchip/common/platform/chipDepend.c#L60-L67).
+Mode 0 requested reset without those marker writes. In both paths the
+code masked IRQ and FIQ, selected the eMMC teardown callback which
+returned immediately, and wrote the GRF and CRU reset registers. The
+test stops just after the CRU write. It stubs delay and cache calls.
+Mode 1 exited this decision without reset, unlike the later public
+source. Do not extrapolate other modes from the reference code.
+
+These observations require a running U-Boot. They do not prove that
+the ROM consumes the flag, that a physical device re-enumerates, or
+that USB recovery works if the eMMC loader cannot start. No physical
+reset or flash test was performed here.
+
 ### Physical RockUSB recovery checks
 
 On the original Android 5.1.1 build the bootloader reboot argument
