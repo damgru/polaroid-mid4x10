@@ -134,6 +134,11 @@ class BoardSdTest(unittest.TestCase):
         unlocked = b"    isKeyguardShowing=false\n"
         final = WINDOWS.replace(b"  mSleeping", unlocked + b"  mSleeping")
         board_sd.check_vm_wake(samples * 2, report, final, owners)
+        second = b"sleeping\nasleep\n" + report.split(b"\n", 2)[2]
+        board_sd.check_vm_wake(samples, second, final, owners, second=True)
+        for bad in (report, second.replace(b"asleep", b"awake"), second.replace(b"done", b"")):
+            with self.assertRaises(ValueError):
+                board_sd.check_vm_wake(samples, bad, final, owners, second=True)
         for state in (b"", b"    isKeyguardShowing=true\n", unlocked * 2):
             with self.assertRaisesRegex(ValueError, "lock screen"):
                 board_sd.check_vm_wake(samples, report, final.replace(unlocked, state), owners)

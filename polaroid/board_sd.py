@@ -138,7 +138,7 @@ def check_vm_user_boot(samples, log, *, wake=False):
     return server, check_launch(samples, events, server, None, user_boot=True)
 
 
-def check_vm_wake(samples, report, windows, identity):
+def check_vm_wake(samples, report, windows, identity, *, second=False):
     """Match both window dumps to the same user 0 task and processes."""
     from check_launch import check_keyguard, check_windows
     pids = set(re.findall(rb"init: \.\.\. started service 'vm-wake' has pid ([1-9]\d*)\b", samples))
@@ -148,10 +148,14 @@ def check_vm_wake(samples, report, windows, identity):
             "VM wake helper did not exit cleanly")
     server, owners = identity
     rows = report.splitlines()
-    require(len(rows) >= 2 and rows[0] == b"waiting"
-            and re.fullmatch(rb"I/UserController *\( *" + server + rb"\): Finished processing BOOT_COMPLETED for u0",
-                             rows[1]), "wake did not wait for the observed user broadcast")
-    markers = [b"waiting", b"MID4X10-awake", b"MID4X10-lock-check=ready", b"MID4X10-requested",
+    if second:
+        require(rows[:2] == [b"sleeping", b"asleep"], "missing second sleep evidence")
+    else:
+        require(len(rows) >= 2 and rows[0] == b"waiting"
+                and re.fullmatch(rb"I/UserController *\( *" + server
+                                 + rb"\): Finished processing BOOT_COMPLETED for u0", rows[1]),
+                "wake did not wait for the observed user broadcast")
+    markers = [b"sleeping" if second else b"waiting", b"MID4X10-awake", b"MID4X10-lock-check=ready", b"MID4X10-requested",
                b"MID4X10-wake-result=0", b"MID4X10-early-window-start", b"MID4X10-early-window-end", b"done"]
     require([row for row in rows if row in markers] == markers and rows[-1] == b"done"
             and len([row for row in rows if row.startswith(b"MID4X10-wake-result=")]) == 1,
@@ -162,7 +166,7 @@ def check_vm_wake(samples, report, windows, identity):
     check_keyguard(windows)
 
 
-def inspect_vm_data(tmp, *, samples=None, wake=False):
+def inspect_vm_data(tmp, *, samples=None, wake=False, repeat=False):
     """Check a stopped machine's private overlay without touching its backing disk."""
     subprocess.run(["qemu-img", "check", "-q", "-f", "qcow2", "guest.qcow2"], cwd=tmp, check=True)
     subprocess.run(["qemu-img", "convert", "-f", "qcow2", "-O", "raw", "guest.qcow2", "disk.raw"],
@@ -187,12 +191,16 @@ def inspect_vm_data(tmp, *, samples=None, wake=False):
             from audit_image import Ext4
             from check_launch import check_wake_transition
             from monitor_slot import check_lvds_present
-            check_wake_transition(log, *identity)
+            check_wake_transition(log, *identity, repeat=repeat)
             check_lvds_present(log)
             fs = Ext4(data)
             check_vm_wake(samples, fs.contents("/local/tmp/wake.txt"),
                           fs.contents("/local/tmp/windows.txt", limit=4 << 20), identity)
             print("PASS focused Launcher3 and drawn status bar in both post-wake window dumps")
+            if repeat:
+                check_vm_wake(samples, fs.contents("/local/tmp/repeat.txt"),
+                              fs.contents("/local/tmp/repeat-windows.txt", limit=4 << 20), identity, second=True)
+                print("PASS explicit second sleep and return to the same desktop")
 
 
 def assemble(args, tmp):
@@ -218,6 +226,8 @@ def assemble(args, tmp):
     vm_render = getattr(args, "dw_vm_render", False)
     user_boot = getattr(args, "dw_vm_user_boot", False)
     wake = getattr(args, "dw_vm_wake", False)
+    repeat = getattr(args, "dw_vm_repeat", False)
+    require(not repeat or wake, "repeat needs --dw-vm-wake")
     require(not wake or user_boot, "VM wake needs --dw-vm-user-boot")
     require(not user_boot or (check_data and vm_render), "user boot needs --dw-vm-check-data and --dw-vm-render")
     require(not vm_render or vm_graphics, "VM render node needs --dw-vm-graphics")
@@ -324,7 +334,7 @@ def assemble(args, tmp):
 
         def audit_snapshot(directory):
             require(not user_boot or samples is not None, "missing VM console")
-            inspect_vm_data(directory, samples=samples if user_boot else None, wake=wake)
+            inspect_vm_data(directory, samples=samples if user_boot else None, wake=wake, repeat=repeat)
 
         def observe_board(sock):
             nonlocal samples
@@ -393,6 +403,8 @@ if __name__ == "__main__":
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--dw-jitter", nargs=2, type=Path, metavar=("AOSP", "LIBRARY"),
                         help="test an in-process jitter source in DW services, never export the image")
+    parser.add_argument("--dw-vm-repeat", action="store_true",
+                        help="require a second sleep and wake with --dw-vm-wake and --vm-repeat")
     parser.add_argument("--dw-vm-wake", action="store_true",
                         help="require two post-wake desktop samples on a fresh --vm-wake guest")
     parser.add_argument("--dw-vm-user-boot", action="store_true",

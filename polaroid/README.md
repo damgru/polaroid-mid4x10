@@ -2855,6 +2855,18 @@ one audioserver PID across overlapping kernel samples and no recorded
 exit, even if a crash report does not reach the overlay. This checks
 service lifetime only. Playback and capture require separate tests.
 
+For a second explicit display cycle, add `--vm-repeat` to `--vm-wake`
+during image preparation and `--dw-vm-repeat` to `--dw-vm-wake` during
+observation. These flags are paired and specific to the disposable VM.
+The helper checks the first full dump for focused Launcher3, sends SLEEP,
+waits for DisplayManager to report OFF and repeats the wake and lock checks.
+It writes a separate repeat.txt and repeat-windows.txt under /data/local/tmp.
+The host requires four window samples, the same desktop task and process,
+two distinct foreground losses and recoveries, and a hidden keyguard in
+both final dumps. The single-cycle checker rejects an additional cycle.
+This exercises screen state changes. It cannot verify SoC suspend or
+physical power use.
+
 For the optional post-boot desktop trial, use `prepare_vm_copy.py --vm-wake`
 instead of `--vm-logcat`. Add `--dw-vm-wake` to the full user boot command
 above. Use a fresh, empty VM data overlay. The helper runs once as shell.

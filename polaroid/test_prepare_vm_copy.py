@@ -162,6 +162,18 @@ class PrivateCopyTest(unittest.TestCase):
         self.assertFalse(Ext4(source).read("stat", WAKE_PATH))
         self.assertLess(wake_script().index(b"CredentialType: NONE"), wake_script().index(b"dismiss-keyguard"))
 
+    def test_repeat_script(self):
+        from prepare_vm_copy import wake_script
+        with self.assertRaisesRegex(ValueError, "repeat needs"):
+            prepare(self.source, self.output, vm_repeat=True)
+        script = wake_script(repeat=True)
+        subprocess.run(["sh", "-n"], input=script, check=True)
+        self.assertTrue(script.startswith(wake_script()))
+        self.assertLess(script.index(b"mCurrentFocus=Window.*"), script.index(b"input keyevent SLEEP"))
+        self.assertLess(script.index(b"mScreenState=OFF"), script.rindex(b"input keyevent WAKEUP"))
+        self.assertEqual(script.count(b"CredentialType: NONE"), 2)
+        self.assertLess(script.rindex(b"CredentialType: NONE"), script.rindex(b"dismiss-keyguard"))
+
     def test_indicator_needs_software_guest(self):
         with self.assertRaisesRegex(ValueError, "gatekeeper.nonsecure"):
             prepare(self.source, self.output, low_rate=True)

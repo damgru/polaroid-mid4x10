@@ -72,14 +72,27 @@ on property:sys.boot_completed=1
 """
 
 
-def wake_script():
+def wake_script(*, repeat=False):
     from ram.secure_guest import EARLY_HOME
     # EARLY_HOME requires user 0 with no credential before requesting dismissal.
-    return (b"exec >/data/local/tmp/wake.txt 2>&1 || exit 1\necho waiting\n"
+    first = (b"exec >/data/local/tmp/wake.txt 2>&1 || exit 1\necho waiting\n"
             b"logcat -b system -b main -v brief -m 1 -e 'Finished processing BOOT_COMPLETED for u0' "
             b"-s UserController:I '*:S' | grep -E '^I/UserController *\\( *[0-9]+\\): "
             b"Finished processing BOOT_COMPLETED for u0$' || exit 1\n"
             + EARLY_HOME + b"\nsleep 90\ndumpsys -t 90 window -a >/data/local/tmp/windows.txt && echo done\n")
+    if not repeat:
+        return first
+    return first + (
+        b'[ "$ready" = 0 ] && grep -qE "^  mCurrentFocus=Window.* u0 com[.]android[.]launcher3/" /data/local/tmp/windows.txt || exit 1\n'
+        b'exec >/data/local/tmp/repeat.txt 2>&1 || exit 1\n'
+        b'echo sleeping\ninput keyevent SLEEP || exit 1\n'
+        b'for i in 1 2 3 4 5 6; do sleep 5; '
+        b'dumpsys -t 25 display | grep -qx "  mScreenState=OFF" && { echo asleep; break; }; '
+        b'[ "$i" != 6 ] || exit 1; done\n'
+        + EARLY_HOME
+        + b'\n[ "$ready" = 0 ] || exit 1\nsleep 90\n'
+        b'dumpsys -t 90 window -a >/data/local/tmp/repeat-windows.txt && echo done\n'
+    )
 
 
 
@@ -111,7 +124,7 @@ def ordinary_render_thread(work, tmp):
             "VM build.prop readback failed")
 
 
-def add_vm_logcat(work, tmp, *, wake=False):
+def add_vm_logcat(work, tmp, *, wake=False, repeat=False):
     """Capture boot evidence inside a disposable userdebug guest's data overlay."""
     fs = software_guest(work)
     require(re.findall(rb"^ro\.build\.type=(.*)$", fs.contents("/system/build.prop"), re.M)
@@ -129,7 +142,7 @@ def add_vm_logcat(work, tmp, *, wake=False):
     if wake:
         require(b"vm-wake" not in rc and not fs.read("stat", WAKE_PATH), "existing VM wake service")
         updated += WAKE_SERVICE
-        (tmp / "wake.sh").write_bytes(wake_script())
+        (tmp / "wake.sh").write_bytes(wake_script(repeat=repeat))
     (tmp / "init.rc").write_bytes(updated)
     (tmp / "init-label").write_bytes(label)
     commands = (f"rm {path}\nwrite init.rc {path}\nsif {path} mode 0100644\n"
@@ -143,7 +156,7 @@ def add_vm_logcat(work, tmp, *, wake=False):
     if wake:
         require(re.search(mode, fs.read("stat", WAKE_PATH))
                 and fs.label(WAKE_PATH).rstrip(b"\0") == b"u:object_r:system_file:s0"
-                and fs.contents(WAKE_PATH) == wake_script(), "VM wake script readback failed")
+                and fs.contents(WAKE_PATH) == wake_script(repeat=repeat), "VM wake script readback failed")
     require(re.search(mode, fs.read("stat", path)) and fs.label(path) == label
             and fs.contents(path) == updated, "VM init readback failed")
 
@@ -226,7 +239,8 @@ def add_preopt(work, tmp, out):
 
 
 def prepare(source, output, *, lvds_egl=None, low_rate=False, preopt_out=None, widgets=None,
-            vm_logcat=False, vm_wake=False, vm_render_other=False):
+            vm_logcat=False, vm_wake=False, vm_render_other=False, vm_repeat=False):
+    require(not vm_repeat or vm_wake, "repeat needs --vm-wake")
     parent = output.parent.resolve(strict=True)
     require(not parent.is_relative_to(Path(__file__).resolve().parents[1]),
             "choose a private output outside this checkout")
@@ -250,7 +264,7 @@ def prepare(source, output, *, lvds_egl=None, low_rate=False, preopt_out=None, w
         if vm_render_other:
             ordinary_render_thread(work, tmp)
         if vm_logcat or vm_wake:
-            add_vm_logcat(work, tmp, wake=vm_wake)
+            add_vm_logcat(work, tmp, wake=vm_wake, repeat=vm_repeat)
         if low_rate:
             add_indicator(work, tmp)
         if preopt_out is not None:
@@ -276,10 +290,12 @@ if __name__ == "__main__":
                         help="record boot logs under /data/misc/logd in a disposable userdebug software VM")
     parser.add_argument("--vm-wake", action="store_true",
                         help="include VM logcat and a one-shot shell wake test on a fresh disposable guest")
+    parser.add_argument("--vm-repeat", action="store_true",
+                        help="add explicit sleep and wake after the first focused --vm-wake desktop")
     parser.add_argument("--vm-render-other", action="store_true",
                         help="request SCHED_OTHER for RenderEngine in a software-rendered userdebug VM")
     args = parser.parse_args()
     prepare(args.source, args.output, lvds_egl=args.lvds_egl, low_rate=args.low_rate,
             preopt_out=args.preopt_out, widgets=args.widgets, vm_logcat=args.vm_logcat, vm_wake=args.vm_wake,
-            vm_render_other=args.vm_render_other)
+            vm_render_other=args.vm_render_other, vm_repeat=args.vm_repeat)
     print("Private ext4 VM copy ready. Verify file contents again after edits.")

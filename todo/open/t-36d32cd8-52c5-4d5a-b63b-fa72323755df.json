@@ -1,0 +1,17 @@
+{
+  "tadu": 2,
+  "id": "t-36d32cd8-52c5-4d5a-b63b-fa72323755df",
+  "title": "Exercise a second explicit sleep after confirmed Launcher3 focus in DW guest",
+  "state": "in_progress",
+  "category": "general",
+  "type": "task",
+  "priority": "high",
+  "created": "2026-12-21",
+  "started": "2026-12-21",
+  "assignees": [
+    "agent:codex"
+  ],
+  "notes": [
+    "Added opt-in VM-only second sleep with display OFF, strict lifecycle and four window samples. 88 host tests passed, 12 skipped. Live guest started before host verifier was reloaded. Retain private stopped overlay for separate replay."
+  ]
+}

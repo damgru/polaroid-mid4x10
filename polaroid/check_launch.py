@@ -109,24 +109,32 @@ def check_processes(log, server):
     return system
 
 
-def check_wake_transition(log, server, owners):
+def check_wake_transition(log, server, owners, *, repeat=False):
     """Distinguish a post-broadcast wake from an already awake desktop."""
     system = check_processes(log, server)
     _, (pid, uid), token, _ = owners
     events = list(re.finditer(system + rb"(screen_toggled: [01]|UserController: Finished processing "
                               rb"BOOT_COMPLETED for u0)\r?$", log, re.M))
-    require([m[1] for m in events] == [b"screen_toggled: 1", b"screen_toggled: 0",
-                                      b"UserController: Finished processing BOOT_COMPLETED for u0",
-                                      b"screen_toggled: 1"], "expected one sleep and post-broadcast wake")
+    expected = [b"screen_toggled: 1", b"screen_toggled: 0",
+                b"UserController: Finished processing BOOT_COMPLETED for u0", b"screen_toggled: 1"]
+    if repeat:
+        expected.extend([b"screen_toggled: 0", b"screen_toggled: 1"])
+    require([m[1] for m in events] == expected, "unexpected sleep and post-broadcast wake sequence")
     launcher = STAMP + uid + rb" +" + pid + rb" +" + pid + rb" I "
     lifecycle = re.compile(launcher + rb"wm_on_(resume|top_resumed_gained|top_resumed_lost|paused|stop|destroy)"
                            rb"_called: \[" + token + b"," + re.escape(CLASS) + rb",[^\n]*\]\r?$", re.M)
     # A slow first launch can happen after screen-off. Its callbacks must
     # still be distinct from those used to prove the post-wake resume.
-    before = [state for state in lifecycle.findall(log, 0, events[-1].start())
+    before = [state for state in lifecycle.findall(log, 0, events[3].start())
               if state in (b"top_resumed_gained", b"top_resumed_lost")]
     require(before[-2:] == [b"top_resumed_gained", b"top_resumed_lost"],
             "missing Launcher3 gain and loss before wake")
+    if repeat:
+        first = lifecycle.findall(log, events[3].end(), events[4].start())
+        require(first[-2:] == [b"resume", b"top_resumed_gained"], "missing first desktop before second sleep")
+        asleep = lifecycle.findall(log, events[4].end(), events[5].start())
+        require([state for state in asleep if state.startswith(b"top_resumed")] == [b"top_resumed_lost"],
+                "missing Launcher3 loss during second sleep")
     after = lifecycle.findall(log, events[-1].end())
     require(after[-2:] == [b"resume", b"top_resumed_gained"],
             "Launcher3 did not resume and regain top state after wake")

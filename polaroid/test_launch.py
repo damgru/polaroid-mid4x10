@@ -58,7 +58,14 @@ class LaunchTests(unittest.TestCase):
         boot = on + off + LOG.replace(gained, gained + lost)
         wake = on + resume + gained
         check_wake_transition(boot + wake, b"680", owners)
-        for bad in (LOG + wake, on + off + on + LOG, boot + on,
+        two = boot + wake + off + lost + wake
+        check_wake_transition(two, b"680", owners, repeat=True)
+        for bad in (boot + wake, boot + on + off + lost + wake, boot + wake + off + wake,
+                    boot + wake + off + lost + on, two + off,
+                    boot + wake + off + lost + wake.replace(b"703", b"704")):
+            with self.assertRaises(ValueError):
+                check_wake_transition(bad, b"680", owners, repeat=True)
+        for bad in (two, LOG + wake, on + off + on + LOG, boot + on,
                     boot.replace(lost, b"") + wake, boot.replace(gained, b"") + wake,
                     boot.replace(resume + gained + lost, b"") + wake,
                     boot + on + gained, boot + wake + resume,
