@@ -14,6 +14,7 @@
   "notes": [
     "A 65-pair NOT_VALIDATED baseline led to a VM-only idle timer patch. Nine real controller tests passed on the host with Android dependencies stubbed. ARMv7 service linked and ext4 readback, file mode, label and e2fsck passed. Compare USB plus early focus with the original profile before deciding on product use.",
     "Matched single-core USB early-home consoles through completed OFF to LOCKSCREEN and LOCKSCREEN to GONE show 7/7 then 20/20 errors on control, 0/0 at both points with timer patch. Patched PWM and USB passed but early window dumps timed out twice. Keep monitoring through full callback and focused Launcher3.",
-    "After dispatch started, the original Launcher3 PID hit the ApkAssets.finalize watchdog in nativeDestroy. The timer patch alone does not establish a stable desktop."
+    "After dispatch started, the original Launcher3 PID hit the ApkAssets.finalize watchdog in nativeDestroy. The timer patch alone does not establish a stable desktop.",
+    "Software HAL guest reached user 0 completion with one display 0 NOT_VALIDATED present failure. Comparing the same private image with only the composer changed."
   ]
 }

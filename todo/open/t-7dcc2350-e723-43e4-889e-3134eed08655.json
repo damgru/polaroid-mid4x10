@@ -1,0 +1,14 @@
+{
+  "tadu": 2,
+  "id": "t-7dcc2350-e723-43e4-889e-3134eed08655",
+  "title": "Prove focused Launcher3 after wake on disposable software KeyMint SD guest without OP-TEE",
+  "state": "in_progress",
+  "category": "general",
+  "type": "task",
+  "priority": "high",
+  "created": "2026-12-21",
+  "started": "2026-12-21",
+  "assignees": [
+    "agent:codex"
+  ]
+}

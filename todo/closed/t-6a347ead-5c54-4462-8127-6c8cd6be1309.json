@@ -2,7 +2,7 @@
   "tadu": 2,
   "id": "t-6a347ead-5c54-4462-8127-6c8cd6be1309",
   "title": "Verify sys.boot_completed in the single-bank PL330 guest without OP-TEE",
-  "state": "in_progress",
+  "state": "done",
   "category": "general",
   "type": "task",
   "priority": "high",
@@ -13,5 +13,10 @@
   ],
   "notes": [
     "Recorded normal bootanim exit and exact init property in sample 246. Full private trace passed and removing its last sample failed. Settings crashed before that point. Full CLI comparison running with render node and preopt."
+  ],
+  "closed": "2026-12-21",
+  "result": "Verify sys.boot_completed in the single-bank PL330 guest without OP-TEE",
+  "evidence": [
+    "Full 360-sample PL330 software HAL run reached the init property at sample 102, normal animation exit and completed user 0 broadcast confirmed from the matching guest log."
   ]
 }

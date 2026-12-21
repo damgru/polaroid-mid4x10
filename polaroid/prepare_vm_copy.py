@@ -58,6 +58,32 @@ def add_widgets(work, tmp, aosp):
             "widget declaration readback failed")
 
 
+def add_vm_logcat(work, tmp):
+    """Capture boot evidence inside a disposable userdebug guest's data overlay."""
+    fs = software_guest(work)
+    require(re.findall(rb"^ro\.build\.type=(.*)$", fs.contents("/system/build.prop"), re.M)
+            == [b"userdebug"], "VM logcat requires userdebug")
+    fs.regular("/system/bin/logcatd", executable=True)
+    path = "/system/etc/init/hw/init.rc"
+    rc = fs.contents(path)
+    label = fs.label(path)
+    mode = rb"regular\s+Mode:\s+0644\b"
+    require(label and re.search(mode, fs.read("stat", path)), "unexpected VM init metadata")
+    anchor = b"    exec - system system -- /system/bin/vdc keymaster earlyBootEnded"
+    require(rc.splitlines().count(anchor) == 1 and rc.count(anchor) == 1, "unexpected VM init trigger")
+    require(not re.search(rb"^\s*start\s+logcatd\b", rc, re.M), "existing logcatd start")
+    updated = rc.replace(anchor, b"    mkdir /data/misc/logd 0750 logd log\n    start logcatd\n" + anchor)
+    (tmp / "init.rc").write_bytes(updated)
+    (tmp / "init-label").write_bytes(label)
+    commands = (f"rm {path}\nwrite init.rc {path}\nsif {path} mode 0100644\n"
+                f"ea_set -f init-label {path} security.selinux\n")
+    result = subprocess.run(["debugfs", "-w", "-f", "-", work.resolve()], cwd=tmp,
+                            input=commands, capture_output=True, text=True, check=True)
+    require(not result.stderr.splitlines()[1:], "debugfs failed to enable VM logcat")
+    require(re.search(mode, fs.read("stat", path)) and fs.label(path) == label
+            and fs.contents(path) == updated, "VM init readback failed")
+
+
 def add_indicator(work, tmp):
     from check_audio_boot import low_rate_clip
 
@@ -135,7 +161,8 @@ def add_preopt(work, tmp, out):
                 "VM preopt readback failed")
 
 
-def prepare(source, output, *, lvds_egl=None, low_rate=False, preopt_out=None, widgets=None):
+def prepare(source, output, *, lvds_egl=None, low_rate=False, preopt_out=None, widgets=None,
+            vm_logcat=False):
     parent = output.parent.resolve(strict=True)
     require(not parent.is_relative_to(Path(__file__).resolve().parents[1]),
             "choose a private output outside this checkout")
@@ -156,6 +183,8 @@ def prepare(source, output, *, lvds_egl=None, low_rate=False, preopt_out=None, w
             replace_vm_egl(work, tmp, lvds_egl)
         if widgets is not None:
             add_widgets(work, tmp, widgets)
+        if vm_logcat:
+            add_vm_logcat(work, tmp)
         if low_rate:
             add_indicator(work, tmp)
         if preopt_out is not None:
@@ -177,7 +206,9 @@ if __name__ == "__main__":
                         help="preverify 21 APEX apps using the matching Android build output")
     parser.add_argument("--widgets", type=Path, metavar="AOSP",
                         help="restore the platform app_widgets declaration on an older software VM")
+    parser.add_argument("--vm-logcat", action="store_true",
+                        help="record boot logs under /data/misc/logd in a disposable userdebug software VM")
     args = parser.parse_args()
     prepare(args.source, args.output, lvds_egl=args.lvds_egl, low_rate=args.low_rate,
-            preopt_out=args.preopt_out, widgets=args.widgets)
+            preopt_out=args.preopt_out, widgets=args.widgets, vm_logcat=args.vm_logcat)
     print("Private ext4 VM copy ready. Verify file contents again after edits.")

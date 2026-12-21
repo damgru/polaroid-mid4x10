@@ -2,7 +2,7 @@
   "tadu": 2,
   "id": "t-40e1fc66-199c-41c1-9415-970020693133",
   "title": "Reject native crash dumps and ANRs on the disposable SD snapshot after the Android boot property",
-  "state": "in_progress",
+  "state": "done",
   "category": "general",
   "type": "task",
   "priority": "high",
@@ -17,5 +17,10 @@
     "Both 42-file and zero-file controls have init records for crash_dump32. The latter shows SIGKILL even with empty diagnostic directories. Reject both in strict mode. 50 focused passes, six skips. Render trace reached property at sample 151 and passed all log checks through 173.",
     "A replay stopped at the first Zygote exit on sample 191. The snapshot observer now still runs on guest validation errors and preserves failures from both checks. Focused suite 56 passed, 9 skipped.",
     "A broader run exposed one diagnostic mismatch on an archived SurfaceFlinger restart. Restore the original multi-sample PID check before reporting exits and separately require exit on the single sample. Both assertions passed. All 519 tests passed on rerun."
+  ],
+  "closed": "2026-12-21",
+  "result": "Reject native crash dumps and ANRs on the disposable SD snapshot after the Android boot property",
+  "evidence": [
+    "Strict CLI passed all 360 samples, zero generated APEX caches, no sampled crash helper, tombstone, ANR or DropBox crash. Negative controls rejected. Unchanged 4 GiB backing image."
   ]
 }

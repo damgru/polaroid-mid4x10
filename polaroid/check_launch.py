@@ -25,6 +25,11 @@ def fork(console, log):
     require(console.count(b"Kernel command line:") == 1 and b"Kernel panic" not in console,
             "expected one kernel boot")
     zygote = service_pid(console, b"zygote")
+    return server_fork(zygote, log)
+
+
+def server_fork(zygote, log):
+    require(re.fullmatch(PID, zygote), "invalid zygote PID")
     starts = list(re.finditer(STAMP + rb"(?:root|0) +" + zygote + rb" +" + zygote
                               + rb" I Zygote +: System server process ("
                               + PID + rb") has been created\r?$", log, re.M))
@@ -150,9 +155,9 @@ def check_windows(raw, ui, launcher, token, task):
 
 
 def check_launch(console, log, server, windows, *, search_widget=False, resumed_window=False,
-                 retained=False, recreated=False):
-    require(sum((search_widget, resumed_window, retained, recreated)) <= 1, "choose a single diagnostic")
-    require((windows is None) == search_widget, "expected window dump or explicit search widget mode")
+                 retained=False, recreated=False, user_boot=False):
+    require(sum((search_widget, resumed_window, retained, recreated, user_boot)) <= 1, "choose a single diagnostic")
+    require((windows is None) == (search_widget or user_boot), "expected window dump or explicit diagnostic")
     system = check_processes(log, server)
     check_widgets(log, server)
 
@@ -178,7 +183,7 @@ def check_launch(console, log, server, windows, *, search_widget=False, resumed_
         return pid, uid, main, bound.end()
 
     launcher = process(HOME)
-    if search_widget:
+    if search_widget or user_boot:
         # Fresh user 0 and AOSP's default search provider. This checks the
         # widget crash regression independently of display or input state.
         provider = rb"ComponentInfo\{com\.android\.quicksearchbox/com\.android\.quicksearchbox\.SearchWidgetProvider\}"
@@ -189,7 +194,8 @@ def check_launch(console, log, server, windows, *, search_widget=False, resumed_
                 rb"AppWidgetProviderInfo\(UserHandle\{0\}/" + provider + rb"\)\r?$")
         require(re.compile(view, re.M).search(log, binding.end()),
                 "Launcher did not attach the search provider")
-        return
+        if search_widget:
+            return
 
     post = event(rb"UserController: Posting BOOT_COMPLETED user #0", unlocked.end())
     if not resumed_window:
@@ -204,6 +210,17 @@ def check_launch(console, log, server, windows, *, search_widget=False, resumed_
                     unlocked.end())
     token, task = restart.groups()
     after = max(launcher[3], restart.end())
+    if user_boot:
+        # A sleeping VM may stop Launcher before broadcast delivery completes.
+        # Check the initial transition only. Never infer visibility from it.
+        fallback = event(rb"wm_activity_launch_time: \[0,\d+,com\.android\.settings/\.FallbackHome,[1-9]\d*\]")
+        require(fallback.end() < restart.start(), "expected FallbackHome before Launcher3")
+        activity = rb"_called: \[" + token + b"," + re.escape(CLASS) + rb",[^\n]*\]\r?$"
+        callbacks = re.compile(launcher[2] + rb"wm_on_(resume|top_resumed_gained|paused|stop|destroy)"
+                               + activity, re.M)
+        states = [m[1] for m in callbacks.finditer(log, after)]
+        require(states[:2] == [b"resume", b"top_resumed_gained"], "missing initial Launcher3 resume")
+        return
     if resumed_window or retained or recreated:
         # A stopped launch may have no cold-start timing. Require direct
         # evidence of the later wakeup instead, only in this diagnostic.

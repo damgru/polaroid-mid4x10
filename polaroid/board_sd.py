@@ -115,7 +115,30 @@ def check_vm_crashes(data):
                 "guest DropBox crash, ANR or watchdog record")
 
 
-def inspect_vm_data(tmp):
+def vm_logcat(data):
+    from audit_image import Ext4
+    names = vm_entries(data, "/misc/logd")
+    logs = sorted(name for name in names if name not in (b"logcat.id", b"event-log-tags"))
+    require(1 <= len(logs) <= 8 and logs == [b"logcat"] + [b"logcat.%03d" % i for i in range(1, len(logs))],
+            "missing or unexpected VM logcat rotation")
+    fs = Ext4(data)
+    return b"".join(fs.contents("/misc/logd/" + name.decode(), limit=8 << 20) for name in reversed(logs))
+
+
+def check_vm_user_boot(samples, log):
+    from check_launch import check_launch, server_fork
+    from qemu_early import VM_SAMPLES, check_vm_system_server
+    stride, remainder = divmod(len(samples), VM_SAMPLES["vm-boot-property"])
+    require(not remainder and stride > 1 and (stride - 1) % 1024 == 0, "missing full VM sample window")
+    server = check_vm_system_server(samples, stride - 1)
+    parents = set(re.findall(rb"init: \.\.\. started service 'zygote' has pid ([1-9]\d*)\b", samples))
+    require(len(parents) == 1, "expected one sampled Zygote PID")
+    child, events = server_fork(parents.pop(), log)
+    require(child == server, "logcat and sampled system_server differ")
+    check_launch(samples, events, server, None, user_boot=True)
+
+
+def inspect_vm_data(tmp, *, samples=None):
     """Check a stopped machine's private overlay without touching its backing disk."""
     subprocess.run(["qemu-img", "check", "-q", "-f", "qcow2", "guest.qcow2"], cwd=tmp, check=True)
     subprocess.run(["qemu-img", "convert", "-f", "qcow2", "-O", "raw", "guest.qcow2", "disk.raw"],
@@ -131,6 +154,11 @@ def inspect_vm_data(tmp):
     print(f"VM data contains {vm_art_cache(data)}/42 APEX application cache files")
     check_vm_crashes(data)
     print("PASS no tombstones, ANR files or DropBox crash markers on the sampled VM data")
+    if samples is not None:
+        log = vm_logcat(data)
+        check_vm_user_boot(samples, log)
+        print("PASS user 0 BOOT_COMPLETED, SystemUI startup, Launcher3 initial resume and search widget")
+        print("Display 0 present failures in logcat:", log.count(b"present failed for display 0:"))
 
 
 def assemble(args, tmp):
@@ -154,6 +182,8 @@ def assemble(args, tmp):
     require(not check_data or vm_property, "VM data check needs --dw-vm-boot-property")
     require(not vm_property or vm_server, "VM boot property needs --dw-vm-system-server")
     vm_render = getattr(args, "dw_vm_render", False)
+    user_boot = getattr(args, "dw_vm_user_boot", False)
+    require(not user_boot or (check_data and vm_render), "user boot needs --dw-vm-check-data and --dw-vm-render")
     require(not vm_render or vm_graphics, "VM render node needs --dw-vm-graphics")
     require(not vm_server or vm_animation, "VM system server needs --dw-vm-animation")
     require(not vm_animation or vm_graphics, "VM animation needs --dw-vm-graphics")
@@ -254,20 +284,28 @@ def assemble(args, tmp):
             if check_data:
                 dw_mode = "vm-check-data"
 
+        samples = b""
+
+        def audit_snapshot(directory):
+            require(not user_boot or samples is not None, "missing VM console")
+            inspect_vm_data(directory, samples=samples if user_boot else None)
+
         def observe_board(sock):
-            observe(sock, syms, base, blob, False, mib=1024, uid=uid, trust_gap=not args.single_bank,
-                    trust_nomap=args.single_bank, remap=mode, timer=mode is True,
-                    pid1=mode is True, boot_cpu_only=True, guard_case=case, entry=entry if active else None,
-                    fdt_reservation=(r2, len(result) - 128), board_cmdline=line,
-                    empty_slot=bool(mode and empty_slot), dw_mode=dw_mode if active else None,
-                    lvds=active and lvds, dw_dma=active and dw_dma, vm_render=active and vm_render)
+            nonlocal samples
+            samples = observe(
+                sock, syms, base, blob, False, mib=1024, uid=uid, trust_gap=not args.single_bank,
+                trust_nomap=args.single_bank, remap=mode, timer=mode is True,
+                pid1=mode is True, boot_cpu_only=True, guard_case=case, entry=entry if active else None,
+                fdt_reservation=(r2, len(result) - 128), board_cmdline=line,
+                empty_slot=bool(mode and empty_slot), dw_mode=dw_mode if active else None,
+                lvds=active and lvds, dw_dma=active and dw_dma, vm_render=active and vm_render)
 
         decompress(jumps[0][4], kernel, r2, image, result, external_ramdisk=(base, blob),
                    memory_mib=1536, loader_regs=jumps[0], after_image=observe_board,
                    alias_qemu=args.alias_qemu, gic_alias=mode is True,
                    empty_slot=bool(mode and empty_slot), dw_card=card if active else None,
                    lvds=active and lvds, dw_dma=active and dw_dma,
-                   after_snapshot=inspect_vm_data if active and check_data else None,
+                   after_snapshot=audit_snapshot if active and check_data else None,
                    cpus=2 if args.alias_qemu else 1, cntfrq=RATE if args.alias_qemu else None)
 
     def image_digest():
@@ -319,6 +357,8 @@ if __name__ == "__main__":
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--dw-jitter", nargs=2, type=Path, metavar=("AOSP", "LIBRARY"),
                         help="test an in-process jitter source in DW services, never export the image")
+    parser.add_argument("--dw-vm-user-boot", action="store_true",
+                        help="check the initial Launcher3 resume and user 0 broadcast in VM logcatd files")
     parser.add_argument("--dw-vm-check-data", action="store_true",
                         help="check the discarded VM data copy for native crashes, ANRs and DropBox failures")
     parser.add_argument("--dw-vm-boot-property", action="store_true",

@@ -571,6 +571,7 @@ def check_vm_system_server(log, size):
         if all(item in sample for item in lookups):
             complete = True
     require(complete, "missing system_server power and health lookups in one sample")
+    return pid
 
 
 def check_vm_dump_activity(log):

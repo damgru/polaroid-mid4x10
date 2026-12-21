@@ -2,7 +2,7 @@
   "tadu": 2,
   "id": "t-a34dc8f3-ade7-4599-b553-90dcc02d358b",
   "title": "Restore FallbackHome buffer imports on the isolated software KeyMint LVDS guest without primary DRM access",
-  "state": "in_progress",
+  "state": "done",
   "category": "general",
   "type": "task",
   "priority": "high",
@@ -14,5 +14,10 @@
   "notes": [
     "Journal replay on a private qcow2 copy found Settings RenderThread SIGABRT in FallbackHome, failed import and primary card0 denial. Disabled by default, --dw-vm-render reached the marker and second stage with the separate render client. Need to check guest data after framework startup.",
     "Non-render control DropBox includes two Settings no-surface aborts plus both Launcher3 components failing at GraphicsUtils.generateIconShape line 206. Render trace passed boot property so far. Check overlay after QEMU exits."
+  ],
+  "closed": "2026-12-21",
+  "result": "Restore FallbackHome buffer imports on the isolated software KeyMint LVDS guest without primary DRM access",
+  "evidence": [
+    "Render guest FallbackHome launch recorded in 33436 guest ms, no Settings crash or import failure. No primary DRM access added. No inference about the physical GPU."
   ]
 }

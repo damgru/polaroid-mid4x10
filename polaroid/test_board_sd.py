@@ -27,6 +27,36 @@ TOKENS = (
 
 
 class BoardSdTest(unittest.TestCase):
+    def test_vm_logcat_rotations(self):
+        for names in ([], [b"logcat.001"], [b"logcat", b"logcat.002"],
+                      [b"logcat", b"logcat.001", b"logcat.001"], [b"logcat", b"../other"]):
+            with patch.object(board_sd, "vm_entries", return_value=names):
+                with self.assertRaisesRegex(ValueError, "rotation"):
+                    board_sd.vm_logcat(None)
+
+    def test_user_boot_needs_disk_and_render(self):
+        for render, data in ((False, True), (True, False)):
+            args = Namespace(store_uboot=False, dw_vm_user_boot=True, dw_vm_render=render,
+                             dw_vm_check_data=data, dw_vm_boot_property=True, dw_vm_system_server=True)
+            with self.assertRaisesRegex(ValueError, "user boot needs"):
+                board_sd.assemble(args, None)
+
+    @unittest.skipUnless(os.getenv("DW_VM_USER_LOGS"), "needs the private render guest snapshot")
+    def test_vm_user_boot(self):
+        folder = Path(os.environ["DW_VM_USER_LOGS"])
+        samples = (folder / "private.log").read_bytes()
+        log = board_sd.vm_logcat(folder / "data.raw")
+        board_sd.check_vm_user_boot(samples, log)
+        for marker in (b"Finished processing BOOT_COMPLETED for u0", b"SystemUIService: Topological",
+                       b"OseWidgetView: setAppWidget", b"com.android.settings/.FallbackHome,",
+                       b"wm_on_top_resumed_gained_called: [", b"Zygote  : System server process"):
+            with self.subTest(marker=marker):
+                self.assertTrue(marker in log)
+                with self.assertRaises(ValueError):
+                    board_sd.check_vm_user_boot(samples, log.replace(marker, marker + b"X"))
+        with self.assertRaisesRegex(ValueError, "sample window"):
+            board_sd.check_vm_user_boot(samples[:-1], log)
+
     @unittest.skipUnless(os.getenv("DW_VM_BOOT_PROPERTY") and os.getenv("DW_VM_PREOPT"),
                          "needs matched PL330 control and preverified application runs")
     def test_preopt_data_comparison(self):

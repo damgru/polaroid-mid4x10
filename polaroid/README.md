@@ -2796,6 +2796,33 @@ A separate framework-stage control had empty diagnostic directories.
 A clean sample cannot rule out events still buffered by the guest,
 disabled reporting, later failures or a nonfunctional desktop.
 
+#### User 0 on the disposable software HAL guest
+
+Use the matched userdebug software HAL image with the WebView retry
+patch, widget declaration, Rockchip EGL and preverified apps from the
+same build. Pass `--vm-logcat` to `prepare_vm_copy.py` when making the
+private copy. This starts logcatd before the earlyBootEnded call.
+Keep the copy and all logs outside the checkout. Never deploy this image.
+Add `--dw-vm-render --dw-vm-check-data --dw-vm-user-boot` to the
+`board_sd.py --dw-vm-boot-property` trial with the render kernel.
+The observer reads up to eight consecutive logcat files from the same
+overlay, oldest first, and checks the Zygote fork against the PID
+requesting both HALs in the sampled kernel log. Missing rotations,
+wrong activity tokens, missing search widget attachment or incomplete
+user 0 broadcast delivery fail the check. The separate desktop tests
+still require window evidence.
+
+The PL330 run without virtual OP-TEE reached the init property in sample
+102 of 360. The full crash check passed and no additional ART files for
+the 21 preverified apps appeared in the data cache. Replaying the same
+overlay and kernel samples confirmed Settings FallbackHome launch timing
+(33436 guest ms), SystemUI startup, Launcher3 search widget attachment,
+initial top-resumed callback and completed BOOT_COMPLETED delivery.
+The display timed out and Launcher3 later stopped. Logcat recorded one
+NOT_VALIDATED present failure on display 0. This test reports the present
+failure count separately and makes no claim of sustained visibility,
+successful hardware acceleration or secure key storage.
+
 To isolate EGL, the next control kept the old Gallium, mapper and gralloc
 libraries byte-identical and replaced only libEGL_mid4x10.so. The 105
 samples passed the bootanim replay. After journal recovery on a copy

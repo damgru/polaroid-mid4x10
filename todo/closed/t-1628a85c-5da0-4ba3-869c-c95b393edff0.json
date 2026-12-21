@@ -2,7 +2,7 @@
   "tadu": 2,
   "id": "t-1628a85c-5da0-4ba3-869c-c95b393edff0",
   "title": "Restore the platform app_widgets feature on archived Android VM copies and retest Launcher3 on the render guest",
-  "state": "in_progress",
+  "state": "done",
   "category": "general",
   "type": "task",
   "priority": "high",
@@ -14,5 +14,10 @@
   "notes": [
     "Render sample 191 stopped on Zygote SIGKILL. DropBox Launcher3 CustomWidgetManager.java line 182 null AppWidgetManager. The separate system_server crash file is empty. Added optional platform XML restoration for older software guests. Duplicate, mutated XML, wrong profile and valid private image tested. Two new live runs pending.",
     "StartAppWidgetService completed in 146 guest ms with restored declaration. Old framework crashed in WebViewZygote before Launcher3 proof. Repeat with matched patched framework and preopt."
+  ],
+  "closed": "2026-12-21",
+  "result": "Restore the platform app_widgets feature on archived Android VM copies and retest Launcher3 on the render guest",
+  "evidence": [
+    "Matched render guest started AppWidgetService and uniquely bound Launcher3 process attached the user 0 QuickSearchBox provider. Replay rejects missing attachment."
   ]
 }

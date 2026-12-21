@@ -100,6 +100,30 @@ class PrivateCopyTest(unittest.TestCase):
             prepare(self.output, other, widgets=aosp)
         self.assertFalse(other.exists())
 
+    def test_logcat_needs_software_guest(self):
+        with self.assertRaisesRegex(ValueError, "gatekeeper.nonsecure"):
+            prepare(self.source, self.output, vm_logcat=True)
+        self.assertFalse(self.output.exists())
+
+    @unittest.skipUnless(os.getenv("DW_VKMS_SOURCE"), "needs a private software VM")
+    def test_logcat_copy(self):
+        from audit_image import Ext4
+        source = Path(os.environ["DW_VKMS_SOURCE"])
+        old, new = Ext4(source), Ext4(self.output)
+        path = "/system/etc/init/hw/init.rc"
+        before = old.contents(path)
+        anchor = b"    exec - system system -- /system/bin/vdc keymaster earlyBootEnded"
+        prefix = b"    mkdir /data/misc/logd 0750 logd log\n    start logcatd\n"
+        prepare(source, self.output, vm_logcat=True)
+        self.assertEqual(old.contents(path), before)
+        self.assertEqual(new.contents(path), before.replace(anchor, prefix + anchor))
+        self.assertEqual(new.label(path), old.label(path))
+        self.assertRegex(new.read("stat", path), rb"Mode:\s+0644\b")
+        other = self.output.with_name("duplicate.raw")
+        with self.assertRaisesRegex(ValueError, "existing logcatd"):
+            prepare(self.output, other, vm_logcat=True)
+        self.assertFalse(other.exists())
+
     def test_indicator_needs_software_guest(self):
         with self.assertRaisesRegex(ValueError, "gatekeeper.nonsecure"):
             prepare(self.source, self.output, low_rate=True)
