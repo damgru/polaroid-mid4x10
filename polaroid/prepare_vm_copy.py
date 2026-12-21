@@ -31,6 +31,33 @@ def software_guest(work):
     return fs
 
 
+WIDGETS = "/system/vendor/etc/permissions/android.software.app_widgets.xml"
+
+
+def add_widgets(work, tmp, aosp):
+    """Bring an older software HAL image in line with both product definitions."""
+    import hashlib
+
+    fs = software_guest(work)
+    require(not fs.read("stat", WIDGETS), "existing widget declaration")
+    source = aosp / "frameworks/native/data/etc/android.software.app_widgets.xml"
+    data = source.read_bytes()
+    require(hashlib.sha256(data).hexdigest() ==
+            "69aed08347767f009fe5aef9ed239ad91000e5ed56f7bd06d0e83391eb7d7578",
+            "unexpected Android 17 widget declaration")
+    label = b"u:object_r:vendor_configs_file:s0\0"
+    (tmp / "widgets.xml").write_bytes(data)
+    (tmp / "widget-label").write_bytes(label)
+    commands = (f"write widgets.xml {WIDGETS}\nsif {WIDGETS} mode 0100644\n"
+                f"ea_set -f widget-label {WIDGETS} security.selinux\n")
+    result = subprocess.run(["debugfs", "-w", "-f", "-", work.resolve()], cwd=tmp,
+                            input=commands, capture_output=True, text=True, check=True)
+    require(not result.stderr.splitlines()[1:], "debugfs failed to add widget declaration")
+    require(re.search(rb"regular\s+Mode:\s+0644\b", fs.read("stat", WIDGETS))
+            and fs.label(WIDGETS) == label and fs.contents(WIDGETS) == data,
+            "widget declaration readback failed")
+
+
 def add_indicator(work, tmp):
     from check_audio_boot import low_rate_clip
 
@@ -108,7 +135,7 @@ def add_preopt(work, tmp, out):
                 "VM preopt readback failed")
 
 
-def prepare(source, output, *, lvds_egl=None, low_rate=False, preopt_out=None):
+def prepare(source, output, *, lvds_egl=None, low_rate=False, preopt_out=None, widgets=None):
     parent = output.parent.resolve(strict=True)
     require(not parent.is_relative_to(Path(__file__).resolve().parents[1]),
             "choose a private output outside this checkout")
@@ -127,6 +154,8 @@ def prepare(source, output, *, lvds_egl=None, low_rate=False, preopt_out=None):
         require(work.stat().st_size == raw.stat().st_size, "unexpected size change")
         if lvds_egl is not None:
             replace_vm_egl(work, tmp, lvds_egl)
+        if widgets is not None:
+            add_widgets(work, tmp, widgets)
         if low_rate:
             add_indicator(work, tmp)
         if preopt_out is not None:
@@ -146,6 +175,9 @@ if __name__ == "__main__":
                         help="add the silent 192x32 boot indicator to a software HAL VM without /system/media")
     parser.add_argument("--preopt-out", type=Path, metavar="OUT",
                         help="preverify 21 APEX apps using the matching Android build output")
+    parser.add_argument("--widgets", type=Path, metavar="AOSP",
+                        help="restore the platform app_widgets declaration on an older software VM")
     args = parser.parse_args()
-    prepare(args.source, args.output, lvds_egl=args.lvds_egl, low_rate=args.low_rate, preopt_out=args.preopt_out)
+    prepare(args.source, args.output, lvds_egl=args.lvds_egl, low_rate=args.low_rate,
+            preopt_out=args.preopt_out, widgets=args.widgets)
     print("Private ext4 VM copy ready. Verify file contents again after edits.")

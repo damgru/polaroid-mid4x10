@@ -2776,6 +2776,23 @@ the final e2fsck. A mismatched product failed the TelephonyProvider.odex
 comparison without publishing a copy. File presence cannot establish
 that ART reused them or that startup became faster.
 
+With the render node enabled on the preverified copy, sample 151
+contained the boot property and bootanim exit. Sample 191 contained
+SIGKILL for Zygote. No dump helper appeared, but DropBox recorded a
+Launcher3 exception at CustomWidgetManager.getAndAddInfo line 182.
+AppWidgetManager was null. The system_server crash report was empty,
+so its cause remains unknown. The archived software HAL image lacks
+the app_widgets declaration already included by both current products.
+
+To restore that one file on this old image, use the matching AOSP tree.
+The opt-in copy checks the platform XML digest, metadata and contents
+and rejects an existing declaration. The current products need no edit.
+
+```sh
+python3 -B polaroid/prepare_vm_copy.py "$lab/preverified.raw" "$lab/widgets.raw" --widgets "$AOSP"
+DW_WIDGET_AOSP="$AOSP" DW_VKMS_SOURCE="$VKMS_RAW" python3 -B -m unittest discover -s polaroid -p test_prepare_vm_copy.py
+```
+
 In two PL330 trials of the same low-rate system without the render
 node, init handled sys.boot_completed=1 in sample 246 without preopt
 and in sample 153 with it. Samples are five seconds of host observation

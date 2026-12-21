@@ -73,6 +73,33 @@ class PrivateCopyTest(unittest.TestCase):
                 with self.assertRaisesRegex(ValueError, "cannot read"):
                     pre.read_ext4(source, path + ext)
 
+    def test_widgets_need_software_guest(self):
+        with self.assertRaisesRegex(ValueError, "gatekeeper.nonsecure"):
+            prepare(self.source, self.output, widgets=self.source.parent)
+        self.assertFalse(self.output.exists())
+
+    @unittest.skipUnless(os.getenv("DW_VKMS_SOURCE") and os.getenv("DW_WIDGET_AOSP"),
+                         "needs a private software VM without widgets and matching AOSP")
+    def test_widgets_copy(self):
+        from audit_image import Ext4
+        from prepare_vm_copy import WIDGETS
+        source = Path(os.environ["DW_VKMS_SOURCE"])
+        aosp = Path(os.environ["DW_WIDGET_AOSP"])
+        xml = Path("frameworks/native/data/etc/android.software.app_widgets.xml")
+        bad = self.source.parent / xml
+        bad.parent.mkdir(parents=True)
+        bad.write_bytes((aosp / xml).read_bytes().replace(b"app_widgets", b"app_invalid"))
+        with self.assertRaisesRegex(ValueError, "unexpected Android 17 widget"):
+            prepare(source, self.output, widgets=self.source.parent)
+        self.assertFalse(self.output.exists())
+        prepare(source, self.output, widgets=aosp)
+        self.assertFalse(Ext4(source).read("stat", WIDGETS))
+        self.assertEqual(Ext4(self.output).contents(WIDGETS), (aosp / xml).read_bytes())
+        other = self.output.with_name("duplicate.raw")
+        with self.assertRaisesRegex(ValueError, "existing widget"):
+            prepare(self.output, other, widgets=aosp)
+        self.assertFalse(other.exists())
+
     def test_indicator_needs_software_guest(self):
         with self.assertRaisesRegex(ValueError, "gatekeeper.nonsecure"):
             prepare(self.source, self.output, low_rate=True)
