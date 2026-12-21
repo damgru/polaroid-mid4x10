@@ -574,6 +574,13 @@ def check_vm_system_server(log, size):
     return pid
 
 
+def check_vm_audio(log):
+    """Repeated copies of a kernel ring must describe one audioserver."""
+    check_vm_process_exits(log, (b"audioserver",))
+    pids = set(re.findall(rb"init: \.\.\. started service 'audioserver' has pid ([1-9]\d*)\b", log))
+    require(len(pids) == 1, "missing or repeated audioserver")
+
+
 def check_vm_dump_activity(log):
     """Reject an observed dump helper even when the guest lost the report."""
     require(not re.search(rb"init: Untracked process \(pid: [1-9]\d* name: \(crash_dump(?:32|64)\)", log),
@@ -758,6 +765,8 @@ def second_stage(sock, syms, read, stop, base, size, vkms=False, vkms_seconds=No
         check_vm_boot_property(log, size)
         print("PASS bootanim exited normally and init processed sys.boot_completed=1")
         if check_data:
+            check_vm_audio(log)
+            print("PASS one audioserver PID without a sampled exit")
             check_vm_dump_activity(log)
             print("PASS no crash dump helper seen in sampled init records")
     if dw_services == "services":

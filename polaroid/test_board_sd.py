@@ -47,6 +47,7 @@ class BoardSdTest(unittest.TestCase):
         samples = (folder / "private.log").read_bytes()
         log = board_sd.vm_logcat(folder / "data.raw")
         board_sd.check_vm_user_boot(samples, log)
+        qemu_early.check_vm_audio(samples)
         for marker in (b"Finished processing BOOT_COMPLETED for u0", b"SystemUIService: Topological",
                        b"OseWidgetView: setAppWidget", b"com.android.settings/.FallbackHome,",
                        b"wm_on_top_resumed_gained_called: [", b"Zygote  : System server process"):
@@ -76,6 +77,28 @@ class BoardSdTest(unittest.TestCase):
             self.assertTrue(b"crash_dump32" in (root / "tasks.log").read_bytes())
             with self.assertRaisesRegex(ValueError, "dump helper"):
                 qemu_early.check_vm_dump_activity(log)
+
+    def test_audio_continuity(self):
+        start = b"init: ... started service 'audioserver' has pid 346\n"
+        qemu_early.check_vm_audio(start * 3)
+        for record in (b"", start.replace(b"audioserver", b"audioserver2"),
+                       start + start.replace(b"346", b"982"),
+                       start + b"init: Service 'audioserver' (pid 346) received SIGABRT",
+                       start + b"init: Service 'audioserver' (pid 346) exited with status 0"):
+            with self.assertRaisesRegex(ValueError, "audioserver"):
+                qemu_early.check_vm_audio(record)
+
+    @unittest.skipUnless(os.getenv("DW_VM_AUDIO_ABORT"), "needs the private PL330 audio restart trace")
+    def test_audio_abort_before_user_completion(self):
+        root = Path(os.environ["DW_VM_AUDIO_ABORT"])
+        samples = (root / "private.log").read_bytes()
+        log = board_sd.vm_logcat(root / "data.raw")
+        board_sd.check_vm_user_boot(samples, log)
+        self.assertTrue(b"TimeCheck timeout for IAudioFlinger::registerClient" in log)
+        with self.assertRaisesRegex(ValueError, "audioserver exited"):
+            qemu_early.check_vm_audio(samples)
+        with self.assertRaisesRegex(ValueError, "repeated audioserver"):
+            qemu_early.check_vm_audio(samples.replace(b"init: Service 'audioserver'", b""))
 
     def test_dump_activity(self):
         record = b"init: Untracked process (pid: 1550 name: (crash_dump32) ppid: 1 pgrp: 1544 state: Z) "

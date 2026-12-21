@@ -2823,6 +2823,16 @@ NOT_VALIDATED present failure on display 0. This test reports the present
 failure count separately and makes no claim of sustained visibility,
 successful hardware acceleration or secure key storage.
 
+Changing only the private composer to the VM idle timer variant cleared
+the observed display 0 present error in one run. User 0 completed boot,
+but the strict data check failed. The registerClient Binder transaction
+took 5911 ms against the default 3000 + 2000 ms TimeCheck budget.
+Audioserver received SIGABRT and init started a second PID. No causal
+link to the composer has been established. The strict check now requires
+one audioserver PID across overlapping kernel samples and no recorded
+exit, even if a crash report does not reach the overlay. This checks
+service lifetime only. Playback and capture require separate tests.
+
 To isolate EGL, the next control kept the old Gallium, mapper and gralloc
 libraries byte-identical and replaced only libEGL_mid4x10.so. The 105
 samples passed the bootanim replay. After journal recovery on a copy

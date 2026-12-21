@@ -1,0 +1,19 @@
+{
+  "tadu": 2,
+  "id": "t-a846c5d5-10e5-4ca3-bc2a-244f5321e6f5",
+  "title": "Catch audioserver death on software HAL render guest before guest report flush",
+  "state": "done",
+  "category": "general",
+  "type": "task",
+  "priority": "high",
+  "created": "2026-12-21",
+  "started": "2026-12-21",
+  "assignees": [
+    "agent:codex"
+  ],
+  "closed": "2026-12-21",
+  "result": "Catch audioserver death on software HAL render guest before guest report flush",
+  "evidence": [
+    "Strict data check rejects recorded exits and changes of audioserver PID across overlapping snapshots. Actual PL330 guest completed user 0 and failed the audio check even when its exit line was removed. Original stable guest passed."
+  ]
+}
