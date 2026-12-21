@@ -146,6 +146,18 @@ class InitTest(unittest.TestCase):
         check_vm_display(log)
         lvds = log.split(b"vkms.ko\n", 1)[1]
         check_graphics_services(lvds + b"\0" + lvds)
+        animation = (lvds + b"\0init: ... started service 'bootanim' has pid 467\0"
+                     b"init: Control message: Processed ctl.start for 'bootanim' from pid: 331 "
+                     b"(/system/bin/surfaceflinger)\0")
+        check_graphics_services(animation * 2, animation=True)
+        for bad in (lvds, animation.replace(b"pid: 331", b"pid: 332"),
+                    animation.replace(b"pid 467", b"pid 312"),
+                    animation.replace(b"/system/bin/surfaceflinger", b"/vendor/bin/other"),
+                    animation + b"started service 'bootanim' has pid 510",
+                    animation + b"init: Service 'bootanim' (pid 467) received SIGABRT",
+                    animation + b"init: Service 'bootanim' (pid 467) exited with status 1"):
+            with self.assertRaises(ValueError):
+                check_graphics_services(bad, animation=True)
         for bad in (lvds.replace(b"allocator_default", b"composer_default"),
                     lvds.replace(b"pid=317", b"pid=318"), lvds.replace(b"zygote", b"missing"),
                     lvds.replace(b"pid 331", b"pid 312"), lvds + b"\0started service 'zygote' has pid 640",

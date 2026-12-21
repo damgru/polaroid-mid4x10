@@ -518,7 +518,7 @@ def check_vm_display(log):
             b"started service 'zygote' has pid " in log, "missing SurfaceFlinger or zygote start")
 
 
-def check_graphics_services(log):
+def check_graphics_services(log, *, animation=False):
     """Match service PIDs across overlapping kernel snapshots."""
     seen = set()
     for service, domain, interface in (
@@ -529,11 +529,21 @@ def check_graphics_services(log):
         require(len(starts) == 1 and not seen.intersection(starts), "missing or repeated " + service.decode())
         require(b"init: Service '" + service + b"'" not in log, service.decode() + " exited")
         seen.update(starts)
+        if animation and service == b"surfaceflinger":
+            callers = set(re.findall(rb"Processed ctl\.start for 'bootanim' from pid: ([1-9]\d*) "
+                                     rb"\(/system/bin/surfaceflinger\)", log))
+            require(callers == starts, "missing or conflicting bootanim requester")
         if interface:
             pid, = starts
             require(re.search(rb"servicemanager: Caller\(pid=" + pid + rb",uid=1000,sid=u:r:" +
                               domain + rb":s0\) Found android.hardware\." + re.escape(interface) +
                               rb" in device VINTF manifest", log), "missing graphics HAL lookup")
+
+    if animation:
+        pids = set(re.findall(rb"started service 'bootanim' has pid ([1-9]\d*)\b", log))
+        require(len(pids) == 1 and not seen.intersection(pids), "missing or repeated bootanim")
+        require(not re.search(rb"init: Service 'bootanim' [^\0\n]*?(?:received SIG|exited with status [1-9])", log),
+                "bootanim failed")
 
 
 class TabletBlocked(RuntimeError):
@@ -642,6 +652,8 @@ def second_stage(sock, syms, read, stop, base, size, vkms=False, vkms_seconds=No
     samples = (vkms_seconds or 150) // 5 if vkms else 12
     if dw_services == "vm-graphics":
         samples = 36
+    elif dw_services == "vm-animation":
+        samples = 105
     for _ in range(samples):
         reply = request(sock, "c", interrupt_after=5)
         require(reply.startswith((b"T02", b"S02")), "unexpected stop during Android startup")
@@ -657,17 +669,19 @@ def second_stage(sock, syms, read, stop, base, size, vkms=False, vkms_seconds=No
             services = True
         if state == "blocked":
             break
-    if dw_services in ("jitter", "vm-keystore", "vm-graphics"):
+    if dw_services in ("jitter", "vm-keystore", "vm-graphics", "vm-animation"):
         check_dw_seeder(log, jitter=True)
         print("PASS DW Android init jitter 192 bytes, client received 496 bytes and EOF")
     if state == "blocked":
         raise TabletBlocked("BLOCKED: repeated keystore2 SIGABRT while waiting for android.security.maintenance")
-    if dw_services in ("vm-keystore", "vm-graphics"):
+    if dw_services in ("vm-keystore", "vm-graphics", "vm-animation"):
         from check_vm_keystore import check_vm_snapshots
         check_vm_snapshots(log, size)
         print("PASS VM-only AOSP software KeyMint, Gatekeeper, keystore2 and earlyBootEnded")
-    if dw_services == "vm-graphics":
-        check_graphics_services(log)
+    if dw_services in ("vm-graphics", "vm-animation"):
+        check_graphics_services(log, animation=dw_services == "vm-animation")
+        if dw_services == "vm-animation":
+            print("PASS bootanim service start requested by SurfaceFlinger")
         print("PASS LVDS allocator and composer HAL lookups, SurfaceFlinger and Zygote starts")
     if dw_services == "services":
         check_dw_seeder(log)
@@ -848,7 +862,7 @@ def android_mounts(entry, sock, syms, read, word, stop, sd_match=None, tablet=Fa
                 print("PASS Rockchip DRM minor 0 with VOP, LVDS and simulated MMU registers")
             mode = "PL330" if dw_dma else "PIO"
             print(f"PASS RK3126 DW-MMC {mode}, matched SD UUID, /metadata rw and /system ro")
-            if dw_mode in ("services", "jitter", "vm-keystore", "vm-graphics"):
+            if dw_mode in ("services", "jitter", "vm-keystore", "vm-graphics", "vm-animation"):
                 return second_stage(sock, syms, read, stop, base, size, dw_services=dw_mode)
             return exec_second_stage(sock, syms, read, stop)
         check_sd(log, True)

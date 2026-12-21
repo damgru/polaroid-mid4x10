@@ -2515,6 +2515,37 @@ Each sample in that recording is a NUL delimiter followed by the raw
 128 KiB kernel ring. Keep those snapshots outside the repository.
 The signal alone does not identify the cause.
 
+In another negative control, sample 55 showed SurfaceFlinger exiting
+with SIGABRT and a second PID starting. A disposable copy retained
+guest writes for postmortem analysis, while the original 4 GiB card
+remained unchanged. The matching RenderEngine thread in the tombstone
+reports an invalid writable 384 by 384 RGBA texture. The stack reaches
+GaneshBackendTexture from Cache::primeShaderCache. This matches the
+buffer requested in AOSP frameworks/native/libs/renderengine/skia/Cache.cpp.
+The report alone does not identify the failing driver.
+
+Add `--dw-vm-animation` alongside `--dw-vm-graphics` for 105 samples.
+Require one bootanim PID distinct from the existing services and a start
+request from the observed SurfaceFlinger PID and executable. Continue
+checking for exits and restarts through the last sample. This checks
+process startup only. A successful replay used the private LVDS Softpipe
+build from tee_image.lvds_libraries, the tested LVDS Mapper5 and the
+matching libminigbm_gralloc.so. Replace the corresponding files under
+/system/vendor/lib in an unshared VM copy with mode 0644 and the
+same_process_hal_file label, then verify every byte and run e2fsck -fn.
+The original EGL library targeted VKMS. Four libraries differed between
+these two trials.
+
+Replay the positive ring trace and the second negative control from
+polaroid. The private crash directory holds private.log and the plain
+text tombstone from /data/tombstones/tombstone_00 in the disposable VM.
+
+```sh
+DW_VM_ANIMATION=/private/ring.bin DW_VM_RENDER_ABORT=/private/crash \
+  python3 -B -m unittest test_board_sd.BoardSdTest.test_vm_animation \
+  test_board_sd.BoardSdTest.test_vm_render_abort
+```
+
 #### DesignWare SD with a virtual secure monitor
 
 Build the patched QEMU above with VIRTIO_RNG enabled. Use a private

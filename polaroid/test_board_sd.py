@@ -75,12 +75,47 @@ class BoardSdTest(unittest.TestCase):
         check_vm_snapshots(log, size)
         qemu_early.check_dw_seeder(log, jitter=True)
         before = log[:34 * (size + 1)]
-        qemu_early.check_graphics_services(before)
+        qemu_early.check_graphics_services(before, animation=True)
         self.assertTrue(b"started service 'surfaceflinger' has pid 328" in before)
         self.assertTrue(b"Processed ctl.start for 'bootanim' from pid: 328 (/system/bin/surfaceflinger)" in before)
         self.assertTrue(b"init: Service 'surfaceflinger' (pid 328) received SIGABRT" in log[len(before):])
         with self.assertRaisesRegex(ValueError, "surfaceflinger exited"):
-            qemu_early.check_graphics_services(log)
+            qemu_early.check_graphics_services(log, animation=True)
+
+    @unittest.skipUnless(os.getenv("DW_VM_RENDER_ABORT"), "requires private PL330 crash evidence")
+    def test_vm_render_abort(self):
+        root = Path(os.environ["DW_VM_RENDER_ABORT"])
+        log = (root / "private.log").read_bytes()
+        size = (128 << 10) + 1
+        self.assertEqual(len(log), 55 * size)
+        qemu_early.check_graphics_services(log[:-size], animation=True)
+        self.assertTrue(b"started service 'surfaceflinger' has pid 332" in log[:-size])
+        self.assertTrue(b"init: Service 'surfaceflinger' (pid 332) received SIGABRT" in log[-size:])
+        self.assertTrue(b"started service 'surfaceflinger' has pid 549" in log[-size:])
+        with self.assertRaisesRegex(ValueError, "missing or repeated surfaceflinger"):
+            qemu_early.check_graphics_services(log, animation=True)
+        # Match only the crashing thread. Do not print the private crash report.
+        first = (root / "tombstone").read_bytes().split(b"Cmdline: ")[1]
+        self.assertTrue(first.startswith(b"/system/bin/surfaceflinger\n"))
+        for marker in (b"pid: 332, ppid: 1, tid: 452, name: RenderEngine ",
+                       b"signal 6 (SIGABRT)", b"Failed to create a valid texture.",
+                       b":[384,384] isProtected:0 isWriteable:1 format:1",
+                       b"GaneshBackendTexture::GaneshBackendTexture", b"Cache::primeShaderCache"):
+            self.assertTrue(marker in first, "missing RenderEngine abort evidence")
+
+    def test_animation_needs_vm_graphics(self):
+        with self.assertRaisesRegex(ValueError, "VM animation needs"):
+            board_sd.assemble(Namespace(store_uboot=None, dw_vm_animation=True), None)
+
+    @unittest.skipUnless(os.getenv("DW_VM_ANIMATION"), "requires private PL330 guest ring samples")
+    def test_vm_animation(self):
+        from check_vm_keystore import check_vm_snapshots
+        log = Path(os.environ["DW_VM_ANIMATION"]).read_bytes()
+        size = 128 << 10
+        self.assertEqual(len(log), 105 * (size + 1))
+        check_vm_snapshots(log, size)
+        qemu_early.check_dw_seeder(log, jitter=True)
+        qemu_early.check_graphics_services(log, animation=True)
 
     def test_vm_graphics_requires_lvds_and_software_keystore(self):
         for lvds, keys in ((False, True), (True, False)):

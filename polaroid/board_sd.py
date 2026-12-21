@@ -94,6 +94,8 @@ def assemble(args, tmp):
     require(not empty_slot or args.alias_qemu, "empty slot requires --alias-qemu")
     lvds = getattr(args, "lvds", False)
     vm_graphics = getattr(args, "dw_vm_graphics", False)
+    vm_animation = getattr(args, "dw_vm_animation", False)
+    require(not vm_animation or vm_graphics, "VM animation needs --dw-vm-graphics")
     require(not vm_graphics or (vm_keys and lvds), "VM graphics needs --dw-vm-keystore and --lvds")
     require(not lvds or (args.single_bank and dw_card and args.store_uboot and args.sd_idblock),
             "LVDS requires single bank, DW card, stored U-Boot and SD ID block")
@@ -184,7 +186,7 @@ def assemble(args, tmp):
         if getattr(args, "dw_jitter", None):
             dw_mode = "vm-keystore" if vm_keys else "jitter"
         if vm_graphics:
-            dw_mode = "vm-graphics"
+            dw_mode = "vm-animation" if vm_animation else "vm-graphics"
 
         def observe_board(sock):
             observe(sock, syms, base, blob, False, mib=1024, uid=uid, trust_gap=not args.single_bank,
@@ -250,6 +252,8 @@ if __name__ == "__main__":
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--dw-jitter", nargs=2, type=Path, metavar=("AOSP", "LIBRARY"),
                         help="test an in-process jitter source in DW services, never export the image")
+    parser.add_argument("--dw-vm-animation", action="store_true",
+                        help="extend --dw-vm-graphics to 105 samples and require SurfaceFlinger to start bootanim")
     parser.add_argument("--dw-vm-graphics", action="store_true",
                         help="follow --dw-vm-keystore through graphics HAL lookups and Zygote on LVDS")
     parser.add_argument("--dw-vm-keystore", action="store_true",
