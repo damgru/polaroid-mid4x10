@@ -1,0 +1,19 @@
+{
+  "tadu": 2,
+  "id": "t-a5559bc3-8570-4a22-9890-831058ba0b4b",
+  "title": "Execute the relocated stock RSCE lookup and compare the Android SD tree before VM edits",
+  "state": "done",
+  "category": "general",
+  "type": "task",
+  "priority": "high",
+  "created": "2026-12-21",
+  "started": "2026-12-21",
+  "assignees": [
+    "agent:codex"
+  ],
+  "closed": "2026-12-21",
+  "result": "Execute the relocated stock RSCE lookup and compare the Android SD tree before VM edits",
+  "evidence": [
+    "Relocated ARM selected rk-kernel.dtb at LBA 110435, 60 sectors, all 30221 bytes matched before guest edits. Separate QEMU guest reached KeyMint, Zygote and SurfaceFlinger. Six damaged-resource controls rejected, 85 tests passed, 16 skipped."
+  ]
+}

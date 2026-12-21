@@ -1999,12 +1999,24 @@ test image produced these requests with 512-byte sectors.
 | Kernel | 90144 | 17146 | 0x62000000 (replaces DDR record) |
 | Ramdisk | 107296 | 3136 | 0x65bf0000 |
 
+The relocated resource reader then rereads the four header sectors.
+It derives the second component from the page-aligned kernel and
+ramdisk sizes and searches the two-entry RSCE index for `rk-kernel.dtb`.
+For this slot the header was at LBA 110432, the two index sectors
+started at 110433 and the tree occupied 60 sectors from 110435.
+The reader returned 30221 bytes at the simulated allocation address
+0x60108000. Its logical sector, byte length, buffer pointer and all
+tree bytes must match the packed board tree. No host tree is preloaded
+there. The stock FDT allocator consumes this buffer before the harness
+applies virtual device edits to the relocated tree.
+
 The argument builder reuses the selected driver, mode and parsed
 command line. The final Linux call uses the header modified by bootrk.
-Both payloads must still match the checked slot after the call. The
-host supplies the verified tree separately, including VM device edits.
-This test stops the storage replay before the second-stage resource
-lookup. Controller initialization and sector transfers are simulated.
+Both payloads must still match the checked slot after the call.
+Controller initialization, sector transfers and heap allocations are
+simulated. The replay stops at the embedded tree lookup and resumes
+at argument construction. It does not test the separate resource
+partition fallback or intermediate firmware policy decisions.
 
 Run `python3 -B -m unittest discover -s polaroid -p test_stock_slot_reads.py`
 with `RKRAM_WORK`, `SD_SELECTOR`, `STOCK_PARM` and `SD_DTB` exported.
@@ -2012,8 +2024,11 @@ A sparse fixture with a 16385-byte kernel requires 33 sectors but
 advances 64 sectors to the ramdisk. The stock reader recovered from
 one error or two short reads with simulated successful controller
 resets. Three short reads reached the bootrk error branch. Bad magic
-and altered ramdisk bytes also failed the test. The complete fixture
-produced the same final tree as the linked replay.
+and altered ramdisk bytes also failed the test. The RSCE checks reject
+a short resource extent, damaged magic, a renamed entry, a shifted
+sector, a wrong byte length within the same sector count and a change
+to the final DTB byte. The complete fixture produced the same final
+tree as the linked replay.
 
 The Android guest starts in a separate QEMU process with the resulting
 tree and registers including LR 0x6594eb34. The original linked mode

@@ -1072,8 +1072,9 @@ def early(build, *, memory=False, full_stock=None, irq=False, timer=False, pid1=
         if not qemu_monitor and (qemu_vkms is not None or qemu_rng is not None):
             args += " printk.devkmsg=on"
         cases = ((False, False, None), (True, False, None), (False, True, None))
-        if timer:
-            check_timer(path)
+
+        def prepare_devices():
+            nonlocal args
             if tablet:
                 virt_sched_clock(path)
                 if qemu_monitor:
@@ -1084,6 +1085,11 @@ def early(build, *, memory=False, full_stock=None, irq=False, timer=False, pid1=
                     virt_rng_tree(path)
                 if qemu_dual and not qemu_monitor:
                     virt_psci_tree(path)
+
+        if timer:
+            check_timer(path)
+            if not relocated_entry:
+                prepare_devices()
             cases = ((False, False, True),)
         elif irq:
             cases = ((False, False, False), (False, False, True))
@@ -1096,6 +1102,10 @@ def early(build, *, memory=False, full_stock=None, irq=False, timer=False, pid1=
                 # Restore the pre-fixup tree on every pass.
                 if source is not None:
                     path.write_bytes(source)
+                if relocated_entry:
+                    # Use the tree the ARM resource reader supplied to the
+                    # allocator, then apply only the virtual hardware edits.
+                    prepare_devices()
                 if irq:
                     gic_tree(path, full_stock, remap)
                 if card is not None:

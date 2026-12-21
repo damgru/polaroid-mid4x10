@@ -11,10 +11,11 @@ HEADER = 0x60300000
 BOOT_LBA = STARTS[NAMES.index(b"boot")]
 
 
-def read_slot(vm, payload, disk, parameter, storage, kernel, initrd):
+def read_slot(vm, payload, disk, parameter, storage, kernel, initrd, *, resource=None):
     from unicorn import UC_HOOK_BLOCK
     from unicorn.arm_const import (UC_ARM_REG_R0, UC_ARM_REG_R1, UC_ARM_REG_R2, UC_ARM_REG_R3,
-                                   UC_ARM_REG_R4, UC_ARM_REG_R5, UC_ARM_REG_PC, UC_ARM_REG_LR, UC_ARM_REG_SP)
+                                   UC_ARM_REG_R4, UC_ARM_REG_R5, UC_ARM_REG_R6,
+                                   UC_ARM_REG_PC, UC_ARM_REG_LR, UC_ARM_REG_SP)
 
     disk.seek(FW_BASE * BLOCK)
     parsed = selection(payload, disk.read(128 * BLOCK), stock=False, relocated_vm=vm)
@@ -25,20 +26,42 @@ def read_slot(vm, payload, disk, parameter, storage, kernel, initrd):
     ramdisk_lba = kernel_lba + align(len(kernel)) // BLOCK
     expected = [(BOOT_LBA, 4, HEADER), (kernel_lba, (len(kernel) + BLOCK - 1) // BLOCK, ENTRY),
                 (ramdisk_lba, (len(initrd) + BLOCK - 1) // BLOCK, INITRD)]
+    allocations = [(HEADER, 4 * BLOCK)]
+    stop = 0x186a4
+    if resource is not None:
+        tree, target = resource
+        require(40 <= len(tree) <= 0x20000 and tree[:8] == struct.pack(">II", 0xd00dfeed, len(tree)),
+                "invalid reference DTB")
+        second = ramdisk_lba + align(len(initrd)) // BLOCK
+        count = (len(tree) + BLOCK - 1) // BLOCK
+        require(second + 3 + count <= BOOT_LBA + BOOT // BLOCK, "DTB outside boot slot")
+        # A second header buffer, a two-sector index and the DTB itself.
+        # The RSCE header uses a 64-byte aligned temporary on the stock stack.
+        other, index = HEADER + 4096, HEADER + 8192
+        allocations.extend([(other, 4 * BLOCK), (index, 2 * BLOCK), (target, count * BLOCK)])
+        expected.extend([(BOOT_LBA, 4, other), (second, 1, STACK - 0x360),
+                         (second + 1, 2, index), (second + 3, count, target)])
+        stop = 0x186d4
     reads = []
-    allocated = False
+    allocated = 0
+    released = False
     retry = False
 
     def step(cpu, pc, size, unused):
-        nonlocal allocated, retry
+        nonlocal allocated, released, retry
         off = pc - DEST
-        if off not in (0x1d1f4, 0xeb2c, 0xf534, 0x1858c, 0x18698):
+        if off not in (0x1d1f4, 0x1c480, 0xeb2c, 0xf534, 0x1858c, 0x18698, 0x1be94, 0x1be54):
             return
         a, b, c, d = (cpu.reg_read(reg) for reg in (UC_ARM_REG_R0, UC_ARM_REG_R1, UC_ARM_REG_R2, UC_ARM_REG_R3))
         if off == 0x1d1f4:
-            require(not allocated and (a, b) == (64, 4 * BLOCK), "unexpected header allocation")
-            allocated = True
-            result = HEADER
+            require(allocated < len(allocations) and (a, b) == (64, allocations[allocated][1]),
+                    "unexpected bootrk allocation")
+            result = allocations[allocated][0]
+            allocated += 1
+        elif off == 0x1c480:
+            require(resource is not None and not released and a == index, "unexpected RSCE release")
+            released = True
+            result = 0
         elif off == 0xf534:
             # A failed transfer makes the stock reader reinitialize SD.
             # Model a successful controller reset without touching hardware.
@@ -46,7 +69,7 @@ def read_slot(vm, payload, disk, parameter, storage, kernel, initrd):
             retry = False
             result = 0
         elif off == 0xeb2c:
-            require(a == 0 and not retry and len(reads) < 3 and (b, c, d) == expected[len(reads)],
+            require(a == 0 and not retry and len(reads) < len(expected) and (b, c, d) == expected[len(reads)],
                     "unexpected bootrk sector request")
             try:
                 disk.seek(b * BLOCK)
@@ -58,10 +81,15 @@ def read_slot(vm, payload, disk, parameter, storage, kernel, initrd):
                 retry = True
                 result = 1
             else:
-                if not reads:
+                if b == BOOT_LBA:
                     require(struct.unpack_from("<I", data, 8)[0] == len(kernel) and
                             struct.unpack_from("<I", data, 16)[0] == len(initrd) and
                             struct.unpack_from("<I", data, 36)[0] == PAGE, "unexpected bootrk header sizes")
+                    if resource is not None:
+                        length, = struct.unpack_from("<I", data, 24)
+                        require(3 * BLOCK + len(tree) <= length and
+                                (second - BOOT_LBA) * BLOCK + align(length) <= BOOT,
+                                "invalid bootrk resource extent")
                 cpu.mem_write(d, data)
                 reads.append((b, c, d))
                 result = 0
@@ -76,14 +104,20 @@ def read_slot(vm, payload, disk, parameter, storage, kernel, initrd):
     vm.reg_write(UC_ARM_REG_R5, HEADER - 64)
     hook = vm.hook_add(UC_HOOK_BLOCK, step)
     try:
-        vm.emu_start(DEST + 0x18508, DEST + 0x186a4, count=50000)
+        vm.emu_start(DEST + 0x18508, DEST + stop, count=50000)
     finally:
         vm.hook_del(hook)
         vm.ctl_remove_cache(DEST, DEST + 0x44000)
-    require(vm.reg_read(UC_ARM_REG_PC) == DEST + 0x186a4 and vm.reg_read(UC_ARM_REG_SP) == STACK and
-            vm.reg_read(UC_ARM_REG_R4) == HEADER and allocated and reads == expected,
+    require(vm.reg_read(UC_ARM_REG_PC) == DEST + stop and vm.reg_read(UC_ARM_REG_SP) == STACK and
+            vm.reg_read(UC_ARM_REG_R4) == HEADER and allocated == len(allocations) and reads == expected,
             "incomplete bootrk read sequence")
     require(vm.mem_read(ENTRY, len(kernel)) == kernel and vm.mem_read(INITRD, len(initrd)) == initrd,
             "bootrk payload differs from verified slot")
+    if resource is not None:
+        descriptor = struct.unpack("<III", vm.mem_read(STACK + 0x124, 12))
+        require(released and descriptor == (second + 3 - FW_BASE, len(tree), target) and
+                vm.reg_read(UC_ARM_REG_R6) == target, "wrong bootrk DTB descriptor")
+        require(vm.mem_read(target, len(tree)) == tree, "RSCE tree differs from packed board tree")
+        print(f"PASS relocated ARM loaded {len(tree)} DTB bytes from RSCE before VM edits")
     print("PASS relocated bootrk simulated SD reads (LBA, sectors):", [(b, c) for b, c, _ in reads])
     return HEADER

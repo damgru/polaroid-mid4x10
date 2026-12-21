@@ -1,13 +1,14 @@
 """Private ARM integration checks over a synthetic sparse SD file."""
 import os
 from pathlib import Path
+import struct
 import tempfile
 import unittest
 
 from check_sd_selector import load
 from check_stock import BLOCK, BOOT, PAGE
 from loader_cmdline import android_record, command
-from pack_probe import pack
+from pack_probe import RESOURCE, pack
 from qemu_stock_reset import run
 from recover_boot_regions import FW_BASE
 from stock_slot_reads import BOOT_LBA, read_slot
@@ -30,15 +31,40 @@ class SlotReadTest(unittest.TestCase):
         self.disk.seek(BOOT_LBA * BLOCK)
         self.disk.write(pack(self.kernel, self.ram, b"resource", BOOT))
 
-    def replay(self):
+    def resource_slot(self, tree):
+        header = struct.pack("<4s4x3BxI", b"RSCE", 1, 1, 1, 2).ljust(BLOCK, b"\0")
+        second = RESOURCE["write_image"](header, [("rk-kernel.dtb", tree), ("logo.bmp", b"logo")])
+        self.disk.seek(BOOT_LBA * BLOCK)
+        self.disk.write(pack(self.kernel, self.ram, second, BOOT))
+
+    def replay(self, resource=None):
         vm = run(Path(os.environ["RKRAM_WORK"]), self.loader, relocate=True)
-        read_slot(vm, self.payload, self.disk, self.line, (0x40000, 1), self.kernel, self.ram)
+        read_slot(vm, self.payload, self.disk, self.line, (0x40000, 1), self.kernel, self.ram, resource=resource)
+
+    def test_bad_resource(self):
+        from check_fdt_relocation import SOURCE
+        tree = struct.pack(">II", 0xd00dfeed, 513).ljust(513, b"\0")
+        start = 4 * PAGE
+        for offset, data, error in (
+                (24, struct.pack("<I", 3 * BLOCK), "resource extent"),
+                (start, b"XXXX", "rejected Android slot"),
+                (start + BLOCK + 4, b"wrong", "rejected Android slot"),
+                (start + BLOCK + 260, struct.pack("<I", 4), "sector request"),
+                (start + BLOCK + 264, struct.pack("<I", 514), "DTB descriptor"),
+                (start + 3 * BLOCK + 512, b"X", "tree differs")):
+            with self.subTest(offset=offset):
+                self.resource_slot(tree)
+                self.disk.seek(BOOT_LBA * BLOCK + offset)
+                self.disk.write(data)
+                with self.assertRaisesRegex(ValueError, error):
+                    self.replay((tree, SOURCE))
 
     @unittest.skipUnless(os.getenv("SD_DTB"), "needs the board SD tree")
     def test_sd_entry_matches_linked_loader(self):
         from check_fdt_relocation import relocate
         from qemu_early import TRUST_BASE, TRUST_SIZE
         tree = Path(os.environ["SD_DTB"]).read_bytes()
+        self.resource_slot(tree)
         jumps = []
         options = dict(prepare=lambda _: tree, parameter=self.line, storage=(0x40000, 1),
                        ramdisk_size=len(self.ram), excluded=(TRUST_BASE, TRUST_SIZE), on_entry=jumps.append)
@@ -47,7 +73,7 @@ class SlotReadTest(unittest.TestCase):
         with tempfile.TemporaryDirectory() as directory:
             image = Path(directory) / "card"
             with image.open("wb") as target:
-                for lba, size in ((FW_BASE, 128 * BLOCK), (BOOT_LBA, 4 * PAGE)):
+                for lba, size in ((FW_BASE, 128 * BLOCK), (BOOT_LBA, BOOT)):
                     self.disk.seek(lba * BLOCK)
                     target.seek(lba * BLOCK)
                     target.write(self.disk.read(size))

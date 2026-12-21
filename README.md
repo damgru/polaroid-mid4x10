@@ -26,7 +26,7 @@ Każdy wynik dotyczy środowiska wskazanego w tabeli. **Na Polaroidzie przetesto
 
 | Obszar | Stan | Potwierdzony wynik i ograniczenie |
 | --- | --- | --- |
-| Podstawy Androida 17 | 🟢 Działa w QEMU | W QEMU z 1 GB RAM zarówno dwa, jak i cztery rdzenie wystarczyły do ukończenia rozruchu i wyświetlenia pulpitu. Na jednym rdzeniu Android uruchomił wczesne usługi po odczycie jądra i ramdisku przez kod U-Boota z obrazu karty SD. Wystąpiły przestoje RCU. Na tablecie pozostaje Android 5.1.1. |
+| Podstawy Androida 17 | 🟢 Działa w QEMU | W QEMU z 1 GB RAM zarówno dwa, jak i cztery rdzenie wystarczyły do ukończenia rozruchu i wyświetlenia pulpitu. Na jednym rdzeniu Android uruchomił wczesne usługi po odczycie jądra, ramdisku i drzewa urządzeń przez U-Boota z obrazu karty SD. Wystąpiły przestoje RCU. Na tablecie pozostaje Android 5.1.1. |
 | Pamięć i pliki | 🟡 Częściowo | W QEMU dane przetrwały restart. Na czterech rdzeniach po dwóch nieudanych próbach montowania system ostatecznie udostępnił katalog użytkownika 0 przez FUSE. Powiadomienie o stanie woluminu zawiodło. |
 | Grafika i pulpit | 🟡 Częściowo | W QEMU działa Launcher3. Mali-400 wyrenderował poprawne klatki 1024×600 na systemie fabrycznym. Pozostaje uruchomić akcelerację na Androidzie 17. |
 | Głośniki, słuchawki i mikrofon | 🟡 Częściowo | Na tablecie sprawdzono zasilanie toru audio podczas odtwarzania ciszy. W QEMU pakiet z obsługą mikrofonu i odtwarzania dotarł do pulpitu bez restartu usług audio. Brakuje prób odsłuchu i nagrania na Androidzie 17. |
@@ -50,7 +50,7 @@ Każdy wynik dotyczy środowiska wskazanego w tabeli. **Na Polaroidzie przetesto
 
 **4. Uruchomić nowy system na fizycznej płycie.** W symulacji kod fabrycznego U-Boota odczytał z pamięci laptopa pełne kopie partycji boot (12 MiB) i recovery (32 MiB). Test wykrył przesunięcie i skrócenie danych o sektor. Próba zaczyna się już po starcie U-Boota. Rozruch tabletu z karty i powrót do fabrycznego systemu pozostają niepotwierdzone.
 
-**Odczyt z obrazu karty SD.** Po przeniesieniu w pamięci U-Boot odszukał partycję `boot` i zażądał 17 146 sektorów jądra oraz 3136 sektorów ramdisku. Oba odczyty zgadzały się z przygotowanym obrazem Androida. W teście z symulowanym kontrolerem trzeci niepełny odczyt zakończył się błędem. Fizyczny kontroler i rozruch z karty pozostają niesprawdzone.
+**Odczyt z obrazu karty SD.** Po przeniesieniu w pamięci U-Boot odszukał partycję `boot` i zażądał 17 146 sektorów jądra oraz 3136 sektorów ramdisku. W indeksie zasobów odnalazł też `rk-kernel.dtb` i odczytał 60 sektorów. Wszystkie 30 221 bajtów drzewa urządzeń zgadzało się z obrazem przed dostosowaniem do QEMU. W teście z symulowanym kontrolerem trzeci niepełny odczyt zakończył się błędem. Fizyczny kontroler i rozruch z karty pozostają niesprawdzone.
 
 **Przekazanie sterowania do jądra.** Po wyjściu z wirtualnego OP-TEE procesor wykonał 47 instrukcji fabrycznego U-Boota. Emulator Unicorn przejął rejestry i stos. Kod skonfigurował trzy symulowane zegary, przeniósł się pod adres `0x65949000` i przygotował parametry startu Androida. Sprawdzono 2987 poprawek adresów. Przy braku gotowości dowolnego z zegarów kod czekał do końca próby.
 

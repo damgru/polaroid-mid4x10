@@ -131,7 +131,8 @@ def relocate(payload, tree, *, stack=STACK, move=False, ramdisk_size=BOOT_RD_SIZ
         vm.mem_protect(BASE, TOP - BASE, UC_PROT_READ | UC_PROT_WRITE)
         vm.mem_protect(code, 0x45000, UC_PROT_READ | UC_PROT_EXEC)
         vm.ctl_remove_cache(BASE, TOP)
-    vm.mem_write(SOURCE, tree)
+    if sd_image is None:
+        vm.mem_write(SOURCE, tree)
     vm.mem_write(ARGS, struct.pack("<II", SOURCE, len(tree)))
     # 32-bit struct lmb_region, nine entries, one memory bank, two exclusions.
     guard = stack - 65536
@@ -228,7 +229,8 @@ def relocate(payload, tree, *, stack=STACK, move=False, ramdisk_size=BOOT_RD_SIZ
                 from stock_slot_reads import read_slot
                 require(sd_image.is_file() and not sd_image.is_symlink(), "expected private regular SD image")
                 with sd_image.open("rb") as disk:
-                    loaded_header = read_slot(vm, payload, disk, parameter, storage, kernel, initrd)
+                    loaded_header = read_slot(vm, payload, disk, parameter, storage, kernel, initrd,
+                                              resource=(tree, SOURCE))
                 vm.hook_add(UC_HOOK_BLOCK, step)
         require(vm.mem_read(bd + 0x48, len(expected_bd)) == expected_bd,
                 "unexpected stock DRAM bank handoff")
