@@ -223,6 +223,11 @@ cmd() { test "$*" = "window dismiss-keyguard" && echo request; }
                 self.assertEqual(run.returncode == 0, not change, run.stderr)
                 self.assertEqual(run.stdout.splitlines().count(b"request"), int(not change or "FOCUS" in change))
 
+        for command, seconds in ((WAKE, b"30"), (EARLY_WAKE, b"90")):
+            self.assertEqual(command.count(b" lock_settings "), 1)
+            self.assertIn(b"dumpsys -t " + seconds + b" lock_settings ", command)
+            self.assertEqual(command.count(b"cmd window dismiss-keyguard"), 1)
+
         # Even two correct-looking lines cannot authorize a partial dump.
         for extra, tag in ((b"return 1", b"failed"), (b"echo 'DUMP TIMEOUT' >&2", b"timeout"),
                            (b"echo 'Permission Denial' >&2", b"denied"),
@@ -274,6 +279,13 @@ cmd() { test "$*" = "window dismiss-keyguard" && echo request; }
                  + dump.replace(b"MID4X10-window-", b"MID4X10-early-window-"))
         self.assertEqual(verify_early_home(first.replace(b"\n", b"\r\n")), 1305)
         self.assertEqual(verify_desktop(first + callback + dump), 1305)
+        for pid in (b"701", b"703"):
+            error = b"E/AndroidRuntime( " + pid + b"): FATAL EXCEPTION: FinalizerWatchdogDaemon\r\n"
+            with self.assertRaisesRegex(ValueError, "fatal desktop exception"):
+                verify_early_home(first + error)
+            with self.assertRaisesRegex(ValueError, "fatal desktop exception"):
+                verify_desktop(first + error + callback + dump)
+            self.assertEqual(verify_early_home(first + error.replace(pid, pid + b"0")), 1305)
         with self.assertRaises(ValueError):
             verify_desktop(first + callback)
         for bad in (first.replace(b"MID4X10-early-window-end", b"DUMP TIMEOUT\nMID4X10-early-window-end"),

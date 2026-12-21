@@ -805,6 +805,32 @@ cmd() { echo "$i $*"; }
                                              input=fixture + secure_guest.DRAW_WAIT + b"echo sample\n")
             self.assertEqual(result, b"MID4X10-draw-wait=1\nMID4X10-draw-wait=2\nsample\n")
 
+    @unittest.skipUnless(os.getenv("DW_LOCK_TIMEOUT_LOGS"), "needs a private DW wake failure")
+    def test_early_lock_timeout(self):
+        from tee_image import verify_early_home
+        log = (Path(os.environ["DW_LOCK_TIMEOUT_LOGS"]) / "guest.log").read_bytes()
+        before, dump = log.split(b"\nMID4X10-early-window-start\r\n")
+        dump = dump.split(b"\nMID4X10-early-window-end\r\n")[0]
+        import re
+        events = re.findall(rb"^MID4X10-(?:awake|lock-check=[a-z]+|requested|wake-result=[0-9]+)(?=\r?$)",
+                            before, re.M)
+        self.assertEqual(events, [b"MID4X10-awake", b"MID4X10-lock-check=timeout", b"MID4X10-wake-result=1"])
+        self.assertTrue(b" u0 NotificationShade}" in dump and b" u0 com.android.launcher3/" in dump)
+        with self.assertRaisesRegex(ValueError, "early focus check failed"):
+            verify_early_home(log)
+
+    @unittest.skipUnless(os.getenv("DW_DRAW_FATAL_LOGS"), "needs the private post-draw crash")
+    def test_fatal_after_draw(self):
+        from tee_image import verify_early_home
+        log = (Path(os.environ["DW_DRAW_FATAL_LOGS"]) / "guest.log").read_bytes()
+        fatal = b"E/AndroidRuntime( 1907): FATAL EXCEPTION: FinalizerWatchdogDaemon"
+        before, after = log.split(fatal, 1)
+        self.assertTrue(b"\nMID4X10-draw-wait=1\r\n" in before)
+        self.assertTrue(b"android.content.res.ApkAssets.finalize() timed out after 10 seconds" in after)
+        verify_early_home(before)
+        with self.assertRaisesRegex(ValueError, "fatal desktop exception"):
+            verify_early_home(before + fatal + b"\r\n")
+
     def test_early_draw_wait(self):
         launcher = b"com.android.launcher3/com.android.launcher3.uioverrides.QuickstepLauncher"
         drawn = b"      Surface: shown=true      mDrawState=HAS_DRAWN       mLastHidden=false"

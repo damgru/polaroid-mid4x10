@@ -99,7 +99,7 @@ LVDS_DESKTOP_LOG = BRIGHTNESS_LOG.replace(
 
 # Serial shell in a fresh QEMU snapshot only. The keyguard's own display
 # timeout can expire before SystemUI finishes its first transition.
-WAKE_REQUEST = (
+_WAKE_TEMPLATE = (
     b'[ "$(getprop sys.boot_completed)" = 1 ] && '
     b'settings put global stay_on_while_plugged_in 7 && '
     b'input keyevent WAKEUP && '
@@ -112,7 +112,7 @@ WAKE_REQUEST = (
     b'echo MID4X10-awake && '
     # A partial dump can already contain the expected two lines. Preserve
     # dumpsys status through grep and report only a fixed diagnostic tag.
-    b'kind=$({ dumpsys -t 30 lock_settings 2>&1; echo "rc=$?"; } | '
+    b'kind=$({ dumpsys -t %d lock_settings 2>&1; echo "rc=$?"; } | '
     b'grep -E "^  User [0-9]+$|^    CredentialType: |DUMP TIMEOUT|Permission Denial|Permission denied|^rc=") && '
     b'(case "$kind" in '
     b'*"DUMP TIMEOUT"*) echo MID4X10-lock-check=timeout; exit 1;; '
@@ -132,10 +132,13 @@ def focus_probe(attempts):
     )
 
 
+WAKE_REQUEST = _WAKE_TEMPLATE % 30
 WAKE = WAKE_REQUEST + focus_probe(8)
 # The first DW dismissal took ~267 guest seconds to reach GONE.
 # Keep one dismissal, then allow the original home activity to resume.
-EARLY_WAKE = WAKE_REQUEST + focus_probe(16)
+# The first user broadcast can overlap a slow lock_settings dump.
+# Give that single read more time. Partial dumps still fail closed.
+EARLY_WAKE = (_WAKE_TEMPLATE % 90) + focus_probe(16)
 WINDOWS = (
     b"dumpsys window -a | grep -E '^(WINDOW MANAGER |  Display: |  mSleeping=|"
     b"  mFocusedApp=|  mCurrentFocus=|    mAwake=|  Window #|    mDisplayId=|"

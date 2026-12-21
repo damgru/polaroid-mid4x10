@@ -13,6 +13,8 @@
   ],
   "notes": [
     "A single CPU guest passed the pre-completion focus sample, then Launcher3 hit a ten-second WindowContext.finalize timeout with ContextImpl.destroy calling getSimpleName. Original process death rejected by replay despite restart. Compare scheduler delay and finalizer timing without increasing the watchdog.",
-    "Separate failure in an early pending Launcher run. ReferenceQueueDaemon timed out targeting HardwareRenderer DestroyContextRunnable and the Launcher PID changed. Verified the full trace is rejected independently of early drawing. No watchdog changes."
+    "Separate failure in an early pending Launcher run. ReferenceQueueDaemon timed out targeting HardwareRenderer DestroyContextRunnable and the Launcher PID changed. Verified the full trace is rejected independently of early drawing. No watchdog changes.",
+    "Three fresh DW VM deaths sampled different cleanup paths. Launcher3 ReferenceQueueDaemon targeted HardwareRenderer DestroyContextRunnable, Launcher3 timed out in ApkAssets.nativeDestroy, and SystemUI timed out in VirtualRefBasePtr.nDecStrong. Compare a private runtime-only ART timeout control, never count it as device stability.",
+    "After one draw retry the early desktop passed before a Launcher3 ApkAssets.finalize fatal exception. New negative replay rejects that PID immediately before death is reported. The animation and early sample alone cannot prove stability."
   ]
 }

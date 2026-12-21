@@ -681,6 +681,9 @@ def _desktop_sample(log, server, dump):
                           + rb"\]\r*$", log[starts[0].end():dump.start()], re.M), "missing process binding")
         require(not re.search(rb"^I/am_proc_died" + child + rb"\[0," + pid + rb",", log, re.M),
                 "desktop process exited")
+        # A fatal log can precede ActivityManager reporting the process death.
+        require(not re.search(rb"^E/AndroidRuntime\( *" + pid + rb"\): FATAL EXCEPTION:",
+                              log[starts[0].end():], re.M), "fatal desktop exception")
         return pid, uid
 
     ui, launcher = process(UI), process(HOME)

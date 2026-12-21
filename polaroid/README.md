@@ -2419,6 +2419,26 @@ dismissal. A complete dump for a single user 0 with no credential yields
 The original credential dump stays out of the console. These markers
 do not establish window focus.
 
+Two single-core traces now reproduce the failure. Both reported awake,
+lock-check=timeout and wake-result=1 without a dismissal request.
+NotificationShade retained focus while QuickstepLauncher was the
+focused activity. Use DW_LOCK_TIMEOUT_LOGS pointing to either private
+guest.log directory with test_monitor_slot.SlotTest.test_early_lock_timeout.
+The early probe now allows 90 seconds for one lock_settings read while
+the ordinary wake probe retains 30 seconds. Shell tests still reject
+partial dumps, nonzero exit, denial, another user or a configured PIN.
+This changes only the host-driven guest observation.
+
+A separate DW WebView trial reached a drawn home after one draw retry.
+Launcher3 then reported a ten-second ApkAssets.finalize timeout in
+nativeDestroy. The video observation cannot pass after this failure.
+The desktop checker rejects a fatal AndroidRuntime exception from the
+original Launcher3 or SystemUI PID even before am_proc_died arrives.
+Replay the boundary with DW_DRAW_FATAL_LOGS and
+test_monitor_slot.SlotTest.test_fatal_after_draw. A different run
+logged a SystemUI timeout in VirtualRefBasePtr.nDecStrong. Neither
+stack alone distinguishes CPU starvation from blocked native cleanup.
+
 In the first early trial, SystemUI completed LOCKSCREEN to GONE about
 267 guest seconds after the dismissal request. The display was fully
 awake and the focused app was QuickstepLauncher, but mCurrentFocus was
