@@ -1239,6 +1239,43 @@ integrity of the rest of the flash. Keep the independent recovery requirement.
 The host checker now verifies both owner records for this specific
 snapshot before the private restoration rehearsal.
 
+### Offline early loader identification
+
+Use the original 8 MiB prefix, parameter reference and 64 MiB backup
+partition capture. The comparison input is the 117070-byte
+`rk3126MiniLoaderAll(L)_V2.25.bin` from the
+[third-party RK3126 archive](https://github.com/Fast0n/Rockchip_RK3126_Bootloader/tree/56d055ba7e90da0c9f0a454e6979d7f376f9a5f6).
+Keep all inputs outside the checkout. The checker only reads local
+files. It does not execute, extract or upload any loader.
+
+```sh
+python3 -B polaroid/check_miniloader.py "$CAPTURES/mmcblk0.raw" \
+    "$REFERENCES/param2.bin" "$MINI_LOADER" --backup "$CAPTURES/mmcblk0p7.raw"
+```
+
+The [ID metadata layout](https://github.com/rockchip-linux/u-boot/blob/1ab854d6bb36a46c10ef93f36a8040145faceb25/board/rockchip/common/rkloader/idblock.h#L84-L113)
+and [BCD fields](https://github.com/rockchip-linux/u-boot/blob/1ab854d6bb36a46c10ef93f36a8040145faceb25/board/rockchip/common/rkloader/idblock.c#L239-L250)
+identify version 2.25 dated 2015-05-27. The checker compares all five
+512 KiB copies at physical sectors 64, 1088, 2112, 3136 and 4160.
+It checks the [BOOT directory](https://github.com/rockchip-linux/u-boot/blob/1ab854d6bb36a46c10ef93f36a8040145faceb25/board/rockchip/common/rkloader/rkimage.h#L39-L64),
+CRC and pinned public file digest. Each copy matches FlashData at
+relative sectors 4–11 (4096 bytes) and FlashBoot at 12–135 (63488
+bytes). This compares the stored bytes directly. The information
+sector at relative offset 136 and four header sectors are excluded
+from the payload comparison.
+
+The complete BOOT file at byte 4096 of the backup partition matches
+the archive's **2.19** package dated 2014-10-31, including its CRC.
+The 2.19 and 2.20 files both failed the active loader check. Version
+2.20 even has identical FlashData to 2.25 but different FlashBoot.
+Do not restore the older package or copy an ID block to SD.
+
+The public digest identifies the comparison input, without establishing
+vendor provenance. The two USB entries are separate from FlashData and
+FlashBoot. Neither was validated against an independent 2.25 source
+or run on hardware. The comparison does not establish a working
+MaskROM path, the copy selected at reset or current eMMC readability.
+
 ### Offline boot-region recovery
 
 Use only private, previously captured regular files. Keep the original

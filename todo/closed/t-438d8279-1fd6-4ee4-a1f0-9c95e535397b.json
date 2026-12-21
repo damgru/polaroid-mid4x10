@@ -1,0 +1,19 @@
+{
+  "tadu": 2,
+  "id": "t-438d8279-1fd6-4ee4-a1f0-9c95e535397b",
+  "title": "Verify five RK3126 early loader records and version metadata in the private eMMC recovery snapshot",
+  "state": "done",
+  "category": "general",
+  "type": "task",
+  "priority": "high",
+  "created": "2026-12-21",
+  "started": "2026-12-21",
+  "assignees": [
+    "agent:codex"
+  ],
+  "closed": "2026-12-21",
+  "result": "Verify five RK3126 early loader records and version metadata in the private eMMC recovery snapshot",
+  "evidence": [
+    "All five ID blocks give 2015-05-27 v2.25 with 4096 FlashData and 63488 FlashBoot bytes equal to the pinned public file. Backup at byte 4096 exactly matches older 2.19. Rejected 2.19 and 2.20 as active references. 21 tests passed. No USB code run."
+  ]
+}
