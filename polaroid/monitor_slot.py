@@ -354,7 +354,7 @@ def boot(tmp, build, work, card, path, r2, base, blob, *, radio=False, trace_rng
                                        brightness=brightness, stock_preload=stock_preload, early_home=early_home,
                                        framework=framework, health=health, low_rate=low_rate, usb=usb,
                                        desktop=desktop, single_queue=single_queue, storage_trace=storage_trace,
-                                       wakeup_stats=wakeup_stats,
+                                       wakeup_stats=wakeup_stats, skip_idle=lvds and desktop,
                                        stop=lambda log: slot_observed(log, h5_client=h5_client, framework=framework,
                                                                       health=health, usb=usb, desktop=desktop, lvds=lvds,
                                                                       brightness=brightness))

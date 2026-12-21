@@ -1,0 +1,19 @@
+{
+  "tadu": 2,
+  "id": "t-6aaf06a8-7d62-467f-86cc-63da29057464",
+  "title": "Reduce repeated host scans of idle Android LVDS console logs during concurrent QEMU boots",
+  "state": "done",
+  "category": "general",
+  "type": "task",
+  "priority": "high",
+  "created": "2026-12-21",
+  "started": "2026-12-21",
+  "assignees": [
+    "agent:codex"
+  ],
+  "closed": "2026-12-21",
+  "result": "Reduce repeated host scans of idle Android LVDS console logs during concurrent QEMU boots",
+  "evidence": [
+    "Median process CPU time across three replays of 40 polls on the same 1027960-byte console fell from 1.3391 to 0.0758 seconds, without reducing poll frequency. Equal-size replacement, idle deadlines and loop watcher covered. 351 tests passed."
+  ]
+}

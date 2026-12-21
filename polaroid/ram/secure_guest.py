@@ -118,7 +118,7 @@ def boot(tmp, bios, kernel, ram, bootargs, *, card=None, timeout=45, rng=False, 
          trace_rng=False, trace_dropbox=False, audio_wake=False, health=False, low_rate=False, usb=False,
          single_queue=False, storage_trace=False, wakeup_stats=False, quad=False, loop_watch=None,
          loader_regs=None, shared=None, trust_nomap=False, dw_qemu=None, lvds=False, brightness=False, stock_preload=False,
-         early_home=False):
+         early_home=False, skip_idle=False):
     if trust_nomap and (not split_monitor or relocated_tree is None):
         raise ValueError("trust no-map requires a relocated monitor tree")
     if loader_regs is not None and relocated_tree is None:
@@ -195,10 +195,24 @@ def boot(tmp, bios, kernel, ram, bootargs, *, card=None, timeout=45, rng=False, 
             sampled_early = False
             preload_requested = False
             checking_usb = False
+            previous = None
+
+            def wait_for_poll():
+                if time.monotonic() >= deadline:
+                    raise TimeoutError("guest observation deadline reached")
+                time.sleep(0.1)
+
             while vm.poll() is None:
                 if loop_watch is not None:
                     loop_watch.observe(vm.pid)
                 current = console.read_bytes()
+                # Only opt in with a log-only stop predicate. Timed input
+                # probes must still run even if the guest console is silent.
+                if skip_idle and touch is None:
+                    if current == previous:
+                        wait_for_poll()
+                        continue
+                    previous = current
                 if lvds and shared is not None and not requested and b"started service 'surfaceflinger' has pid " in current:
                     vm.stdin.write(
                         b"logcat -b main -b system -b crash -v brief SurfaceFlinger:D HWComposer:D "
@@ -322,9 +336,7 @@ def boot(tmp, bios, kernel, ram, bootargs, *, card=None, timeout=45, rng=False, 
                 observed = stop(current) if callable(stop) else stop and stop in current
                 if b"reboot: Restarting system" in current or observed:
                     break
-                if time.monotonic() >= deadline:
-                    raise TimeoutError("guest observation deadline reached")
-                time.sleep(0.1)
+                wait_for_poll()
         finally:
             if vm.poll() is None:
                 vm.kill()

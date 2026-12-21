@@ -411,6 +411,44 @@ cmd() { echo "$i $*"; }
         with self.assertRaisesRegex(ValueError, "requires --dw-desktop"):
             early(Path("unused"), dw_stock_preload=True)
 
+    def test_idle_console_poll(self):
+        from unittest.mock import Mock
+
+        def run(skip, snapshots, clock):
+            with tempfile.TemporaryDirectory() as tmp:
+                root = Path(tmp)
+                console = root / "normal.log"
+                (root / "secure.log").touch()
+                shared = Mock()
+                watch = Mock()
+                seen = []
+
+                def poll():
+                    if snapshots:
+                        console.write_bytes(snapshots.pop(0))
+                    return None
+
+                def observe(log):
+                    seen.append(log)
+                    return log == b"done"
+
+                shared.vm.poll.side_effect = poll
+                with patch("ram.rockchip_boot.memory_base"), patch("ram.rockchip_boot.verify_handoff"), \
+                        patch("ram.secure_guest.time.sleep"), patch("ram.secure_guest.time.monotonic", side_effect=clock):
+                    normal, _ = secure_guest.boot(root, None, None, None, "", shared=shared, loader_regs=(),
+                                                  relocated_tree=root, split_monitor=True, rng=True, lvds=True,
+                                                  health=True, desktop=True, brightness=True, stop=observe,
+                                                  skip_idle=skip, timeout=5, loop_watch=watch)
+                self.assertEqual(normal, b"done")
+                self.assertEqual(watch.observe.call_count, 4)
+                return seen
+
+        snapshots = [b"", b"wait", b"wait", b"done"]
+        self.assertEqual(run(False, snapshots.copy(), [0, 1, 2, 3]), snapshots)
+        self.assertEqual(run(True, snapshots.copy(), [0, 1, 2, 3]), [b"", b"wait", b"done"])
+        with self.assertRaisesRegex(TimeoutError, "deadline"):
+            run(True, [b"wait", b"wait"], [0, 1, 5])
+
     def test_dw_desktop_commands(self):
         from io import BytesIO
         from unittest.mock import Mock
@@ -451,7 +489,7 @@ cmd() { echo "$i $*"; }
                     secure_guest.boot(root, None, None, None, "", shared=shared, loader_regs=(),
                                       relocated_tree=root, split_monitor=True, rng=True, lvds=True,
                                       health=True, desktop=True, brightness=True, stop=b"done",
-                                      stock_preload=stock, early_home=sample, usb=sample)
+                                      stock_preload=stock, early_home=sample, usb=sample, skip_idle=True)
                 self.assertEqual(sent[1], b"")
                 self.assertIn(b"am_proc_bound:I", sent[2])
                 preload = b"cmd activity set-app-zygote-preload-timeout 90000"
