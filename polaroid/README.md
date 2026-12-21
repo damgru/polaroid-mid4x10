@@ -2856,6 +2856,21 @@ regained top state after activity recreation. Observation stopped after
 452 of 480 samples without both window dumps. The disk audit found no
 crash reports, but the desktop result remains unverified.
 
+A fresh replay from the saved Linux handoff stopped after 203 samples.
+User 0 finished booting, then system_server reported a ten-second
+ApkAssets.finalize timeout in nativeDestroy and Zygote exited. The
+last nine samples before the final sample all observed RenderEngine
+on the boot CPU. Sampling cannot establish uninterrupted execution
+or prove that scheduling caused the timeout.
+
+To compare software rendering on a single virtual CPU, add
+`--vm-render-other` to the private copy command. This requests
+`debug.sf.disable_sched_fifo_re=true` before SurfaceFlinger starts.
+AOSP FlagManager reads that property and RenderEngineThreaded selects
+SCHED_OTHER instead of SCHED_FIFO. No ART watchdog limit changes.
+The option is restricted to the userdebug software HAL copy. Keep the
+physical product unchanged until scheduling and frame latency are measured.
+
 To isolate EGL, the next control kept the old Gallium, mapper and gralloc
 libraries byte-identical and replaced only libEGL_mid4x10.so. The 105
 samples passed the bootanim replay. After journal recovery on a copy

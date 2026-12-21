@@ -100,6 +100,30 @@ class PrivateCopyTest(unittest.TestCase):
             prepare(self.output, other, widgets=aosp)
         self.assertFalse(other.exists())
 
+    def test_render_scheduling_requires_software_guest(self):
+        with self.assertRaisesRegex(ValueError, "gatekeeper.nonsecure"):
+            prepare(self.source, self.output, vm_render_other=True)
+        self.assertFalse(self.output.exists())
+
+    @unittest.skipUnless(os.getenv("DW_VKMS_SOURCE"), "needs a private software VM")
+    def test_render_scheduling(self):
+        from audit_image import Ext4
+        source = Path(os.environ["DW_VKMS_SOURCE"])
+        before = Ext4(source)
+        path = "/system/build.prop"
+        old = before.contents(path)
+        prepare(source, self.output, vm_render_other=True)
+        after = Ext4(self.output)
+        self.assertTrue(after.contents(path) == old + b"\ndebug.sf.disable_sched_fifo_re=true\n")
+        self.assertTrue(before.contents(path) == old)
+        self.assertEqual(before.label(path), after.label(path))
+        self.assertEqual(before.read("stat", path).split(b"Mode:")[1].split()[0],
+                         after.read("stat", path).split(b"Mode:")[1].split()[0])
+        other = self.output.with_name("duplicate.raw")
+        with self.assertRaisesRegex(ValueError, "existing RenderEngine"):
+            prepare(self.output, other, vm_render_other=True)
+        self.assertFalse(other.exists())
+
     def test_logcat_needs_software_guest(self):
         with self.assertRaisesRegex(ValueError, "gatekeeper.nonsecure"):
             prepare(self.source, self.output, vm_logcat=True)

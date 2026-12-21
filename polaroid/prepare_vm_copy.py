@@ -83,6 +83,34 @@ def wake_script():
 
 
 
+RE_SCHED = b"debug.sf.disable_sched_fifo_re"
+
+
+def ordinary_render_thread(work, tmp):
+    """Keep RenderEngine out of SCHED_FIFO in a single-CPU software-rendered VM."""
+    fs = software_guest(work)
+    path = "/system/build.prop"
+    data = fs.contents(path)
+    require(re.findall(rb"^ro\.build\.type=(.*)$", data, re.M) == [b"userdebug"],
+            "RenderEngine scheduling test requires userdebug")
+    require(RE_SCHED not in data, "existing RenderEngine scheduling property")
+    label = fs.label(path)
+    mode = rb"regular\s+Mode:\s+(0600|0644)\b"
+    original = re.search(mode, fs.read("stat", path))
+    require(label and original, "unexpected build.prop metadata")
+    permissions = original[1].decode()
+    updated = data + b"\n" + RE_SCHED + b"=true\n"
+    (tmp / "props").write_bytes(updated)
+    (tmp / "prop-label").write_bytes(label)
+    commands = (f"rm {path}\nwrite props {path}\nsif {path} mode 010{permissions}\n"
+                f"ea_set -f prop-label {path} security.selinux\n")
+    result = subprocess.run(["debugfs", "-w", "-f", "-", work.resolve()], cwd=tmp,
+                            input=commands, capture_output=True, text=True, check=True)
+    require(not result.stderr.splitlines()[1:] and fs.contents(path) == updated
+            and fs.label(path) == label and re.findall(mode, fs.read("stat", path)) == [original[1]],
+            "VM build.prop readback failed")
+
+
 def add_vm_logcat(work, tmp, *, wake=False):
     """Capture boot evidence inside a disposable userdebug guest's data overlay."""
     fs = software_guest(work)
@@ -198,7 +226,7 @@ def add_preopt(work, tmp, out):
 
 
 def prepare(source, output, *, lvds_egl=None, low_rate=False, preopt_out=None, widgets=None,
-            vm_logcat=False, vm_wake=False):
+            vm_logcat=False, vm_wake=False, vm_render_other=False):
     parent = output.parent.resolve(strict=True)
     require(not parent.is_relative_to(Path(__file__).resolve().parents[1]),
             "choose a private output outside this checkout")
@@ -219,6 +247,8 @@ def prepare(source, output, *, lvds_egl=None, low_rate=False, preopt_out=None, w
             replace_vm_egl(work, tmp, lvds_egl)
         if widgets is not None:
             add_widgets(work, tmp, widgets)
+        if vm_render_other:
+            ordinary_render_thread(work, tmp)
         if vm_logcat or vm_wake:
             add_vm_logcat(work, tmp, wake=vm_wake)
         if low_rate:
@@ -246,7 +276,10 @@ if __name__ == "__main__":
                         help="record boot logs under /data/misc/logd in a disposable userdebug software VM")
     parser.add_argument("--vm-wake", action="store_true",
                         help="include VM logcat and a one-shot shell wake test on a fresh disposable guest")
+    parser.add_argument("--vm-render-other", action="store_true",
+                        help="request SCHED_OTHER for RenderEngine in a software-rendered userdebug VM")
     args = parser.parse_args()
     prepare(args.source, args.output, lvds_egl=args.lvds_egl, low_rate=args.low_rate,
-            preopt_out=args.preopt_out, widgets=args.widgets, vm_logcat=args.vm_logcat, vm_wake=args.vm_wake)
+            preopt_out=args.preopt_out, widgets=args.widgets, vm_logcat=args.vm_logcat, vm_wake=args.vm_wake,
+            vm_render_other=args.vm_render_other)
     print("Private ext4 VM copy ready. Verify file contents again after edits.")
