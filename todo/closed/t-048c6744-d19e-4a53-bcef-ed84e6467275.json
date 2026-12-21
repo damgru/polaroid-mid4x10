@@ -1,0 +1,19 @@
+{
+  "tadu": 2,
+  "id": "t-048c6744-d19e-4a53-bcef-ed84e6467275",
+  "title": "Execute stock MMC FIFO checks and SD mux through relocated Android PARM and boot slot reads",
+  "state": "done",
+  "category": "general",
+  "type": "task",
+  "priority": "high",
+  "created": "2026-12-21",
+  "started": "2026-12-21",
+  "assignees": [
+    "agent:codex"
+  ],
+  "closed": "2026-12-21",
+  "result": "Execute stock MMC FIFO checks and SD mux through relocated Android PARM and boot slot reads",
+  "evidence": [
+    "183 regressions passed. Linked and relocated PARM replay now cover the stock board callback, GPIO mux, retries and both FIFO reset outcomes. The UART2 mutation stopped before PARM. Private 4 GiB DW card reached second_stage and passed stored ID block readback. Separate no-monitor services run reached logd and servicemanager but still timed out in prng_seeder and stopped on repeated keystore2 SIGABRT. No physical boot claimed."
+  ]
+}

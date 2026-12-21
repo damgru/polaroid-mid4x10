@@ -1,6 +1,7 @@
 #!/usr/bin/env python3
 """Exercise the stock U-Boot media selector in an isolated ARM emulator, with synthetic media."""
 import argparse
+from contextlib import contextmanager
 import hashlib
 from pathlib import Path
 import struct
@@ -29,23 +30,17 @@ def checked_loader(data):
     return payload
 
 
-def exercise(payload, card, *, present=True, read_error=False, disk=None, expected=None, failed_sectors=0,
-             emmc_init_error=False, fifo=("empty", "empty")):
-    from unicorn import Uc, UC_ARCH_ARM, UC_MODE_ARM, UC_HOOK_CODE, UC_HOOK_MEM_WRITE, UC_HOOK_MEM_READ
-    from unicorn.arm_const import (UC_ARM_REG_R0, UC_ARM_REG_R1, UC_ARM_REG_R2, UC_ARM_REG_R3,
-                                   UC_ARM_REG_PC, UC_ARM_REG_SP, UC_ARM_REG_LR)
+CONTROLLER_CODE = ((0xf4ac, 0xf534), (0x87c0, 0x87d0), (0x1b68, 0x1d4c),
+                   (0xd90c, 0xd924), (0xd2f0, 0xd35c))
 
-    require(hashlib.sha256(payload).hexdigest() == BUILD and len(card) == 4 * BLOCK,
-            "unexpected emulator input")
-    require(type(failed_sectors) is int and 0 <= failed_sectors <= 4 and
-            (not failed_sectors or (present and read_error)), "invalid failed transfer length")
-    cpu = Uc(UC_ARCH_ARM, UC_MODE_ARM)
-    cpu.mem_map(BASE, 0x100000)
-    cpu.mem_write(BASE, payload)
-    cpu.mem_map(0x20008000, 4096)  # Simulated GRF, no hardware access.
-    cpu.reg_write(UC_ARM_REG_SP, BASE + 0xff000)
-    init, reads, messages = [], [], []
-    grf, hosts, resets = [], [], []
+
+@contextmanager
+def storage_registers(cpu, code, fifo):
+    """Observe the same storage callback before and after ARM relocation."""
+    from unicorn import UC_HOOK_CODE, UC_HOOK_MEM_READ, UC_HOOK_MEM_WRITE
+    from unicorn.arm_const import UC_ARM_REG_R0
+
+    grf, hosts, resets, returns = [], [], [], []
     controllers = (0x10214000, 0x1021c000)
     require(len(fifo) == 2 and all(state in ("empty", "reset", "stuck") for state in fifo),
             "invalid FIFO model")
@@ -71,17 +66,67 @@ def exercise(payload, card, *, present=True, read_error=False, disk=None, expect
         require(address in states and size == 4 and value == 2, "unexpected MMC control write")
         resets.append(address)
 
-    for base in controllers:
-        cpu.mem_map(base, 4096)
-        cpu.hook_add(UC_HOOK_MEM_READ, controller_read, begin=base, end=base + 4095)
-        cpu.hook_add(UC_HOOK_MEM_WRITE, controller_write, begin=base, end=base + 4095)
-
-
     def register_write(vm, access, address, size, value, _):
         require(size == 4, "unexpected GRF access width")
         grf.append((address - 0x20008000, value))
 
-    cpu.hook_add(UC_HOOK_MEM_WRITE, register_write, begin=0x20008000, end=0x20008fff)
+    def reset_return(vm, address, size, _):
+        base = hosts[-1]
+        returns.append(base)
+        count, result = {"empty": (0, 0), "reset": (3, 0), "stuck": (10002, 0x1000)}[states[base]]
+        require((polls[base], vm.reg_read(UC_ARM_REG_R0)) == (count, result),
+                "unexpected FIFO reset outcome")
+
+    def verify(present, emmc, emmc_init_error, tag, mode):
+        # Every attempt checks both DW FIFOs, including eMMC on an SD-only
+        # boot. A controller initialization failure retries twice.
+        attempts = (1 if present else 3) + ((3 if emmc_init_error else 1) if emmc else 0)
+        require(returns == hosts == list(controllers) * attempts and
+                resets == [host for host in hosts if states[host] != "empty"], "unexpected FIFO sequence")
+        # GRF writes use high-half masks. PB6..7 and PC0..5 are the SD
+        # group. None of these writes target the GPIO0_A3, GPIO0_D6 or GPIO1_A SDIO pins.
+        expected_grf = [(0x140, 0x01000000), (0xbc, 0xf0005000), (0xc0, 0x0fff0555)]
+        if present and tag != struct.pack("<I", 0xfcdc8c3b):
+            expected_grf.extend([(0x140, 0x01000100), (0xc0, 0x00f000a0)])
+        # The outer callback restores UART whenever the mode is zero,
+        # even if the driver actually selected SD with an unknown mode.
+        if mode == 0:
+            expected_grf.append((0xc0, 0x00f000a0))
+        require(grf == expected_grf, "unexpected storage pin selection")
+
+    hooks, pages = [], []
+    try:
+        for base in controllers:
+            cpu.mem_map(base, 4096)
+            pages.append(base)
+            for access, fn in ((UC_HOOK_MEM_READ, controller_read), (UC_HOOK_MEM_WRITE, controller_write)):
+                hooks.append(cpu.hook_add(access, fn, begin=base, end=base + 4095))
+        hooks.append(cpu.hook_add(UC_HOOK_MEM_WRITE, register_write, begin=0x20008000, end=0x20008fff))
+        hooks.append(cpu.hook_add(UC_HOOK_CODE, reset_return, begin=code + 0xd354, end=code + 0xd354))
+        yield verify
+    finally:
+        for hook in hooks:
+            cpu.hook_del(hook)
+        for base in pages:
+            cpu.mem_unmap(base, 4096)
+
+
+def exercise(payload, card, *, present=True, read_error=False, disk=None, expected=None, failed_sectors=0,
+             emmc_init_error=False, fifo=("empty", "empty")):
+    from unicorn import Uc, UC_ARCH_ARM, UC_MODE_ARM, UC_HOOK_CODE
+    from unicorn.arm_const import (UC_ARM_REG_R0, UC_ARM_REG_R1, UC_ARM_REG_R2, UC_ARM_REG_R3,
+                                   UC_ARM_REG_PC, UC_ARM_REG_SP, UC_ARM_REG_LR)
+
+    require(hashlib.sha256(payload).hexdigest() == BUILD and len(card) == 4 * BLOCK,
+            "unexpected emulator input")
+    require(type(failed_sectors) is int and 0 <= failed_sectors <= 4 and
+            (not failed_sectors or (present and read_error)), "invalid failed transfer length")
+    cpu = Uc(UC_ARCH_ARM, UC_MODE_ARM)
+    cpu.mem_map(BASE, 0x100000)
+    cpu.mem_write(BASE, payload)
+    cpu.mem_map(0x20008000, 4096)  # Simulated GRF, no hardware access.
+    cpu.reg_write(UC_ARM_REG_SP, BASE + 0xff000)
+    init, reads, messages = [], [], []
     status, reports = [], []
     if emmc_init_error:
         # The third driver follows a pointer supplied by an earlier stage.
@@ -110,14 +155,9 @@ def exercise(payload, card, *, present=True, read_error=False, disk=None, expect
         a, b, c, d = (vm.reg_read(reg) for reg in
                       (UC_ARM_REG_R0, UC_ARM_REG_R1, UC_ARM_REG_R2, UC_ARM_REG_R3))
         result = 0
-        if off == 0xd354:
-            base = hosts[-1]
-            count, result = {"empty": (0, 0), "reset": (3, 0), "stuck": (10002, 0x1000)}[states[base]]
-            require((polls[base], a) == (count, result), "unexpected FIFO reset outcome")
         if off == 0xf4ac:
             init.append(MEDIA[a])
-        if (0xf4ac <= off < 0xf534 or 0x87c0 <= off < 0x87d0 or
-                0x1b68 <= off < 0x1d4c or 0xd90c <= off < 0xd924 or 0xd2f0 <= off < 0xd35c):
+        if any(lo <= off < hi for lo, hi in CONTROLLER_CODE):
             return
         if off == 0x2b3a4:  # memset
             require(b == 0 and c in (11, 20), "unexpected clear")
@@ -169,23 +209,10 @@ def exercise(payload, card, *, present=True, read_error=False, disk=None, expect
 
     # The outer board callback always returns zero. Capture both nested
     # returns before the caller overwrites them, and check the active driver.
-    call(0x13970)
-    # Every attempt checks both DW FIFOs, including eMMC on an SD-only
-    # boot. A controller initialization failure retries twice.
-    attempts = (1 if present else 3) + ((3 if emmc_init_error else 1) if "eMMC" in init else 0)
-    require(hosts == list(controllers) * attempts and
-            resets == [host for host in hosts if states[host] != "empty"], "unexpected FIFO sequence")
-    # GRF writes use high-half masks. PB6..7 and PC0..5 are the SD
-    # group. None of these writes target the GPIO0_A3, GPIO0_D6 or GPIO1_A SDIO pins.
-    expected_grf = [(0x140, 0x01000000), (0xbc, 0xf0005000), (0xc0, 0x0fff0555)]
-    tag = card[:4] if not read_error or failed_sectors else b""
-    if present and tag != struct.pack("<I", 0xfcdc8c3b):
-        expected_grf.extend([(0x140, 0x01000100), (0xc0, 0x00f000a0)])
-    # The outer callback restores UART whenever the mode is zero,
-    # even if the driver actually selected SD with an unknown mode.
-    if word(0x83788) == 0:
-        expected_grf.append((0xc0, 0x00f000a0))
-    require(grf == expected_grf, "unexpected storage pin selection")
+    with storage_registers(cpu, BASE, fifo) as verify:
+        call(0x13970)
+        tag = card[:4] if not read_error or failed_sectors else b""
+        verify(present, "eMMC" in init, emmc_init_error, tag, word(0x83788))
     if init == ["SD", "eMMC", "descriptor"]:
         require(status == [0xffffffff, 0xffffffff] and reports == [b"storage init fail!"],
                 "missing storage initialization failure")

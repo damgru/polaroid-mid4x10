@@ -2,7 +2,7 @@
 import hashlib
 import struct
 
-from check_sd_selector import BASE, BUILD, headers
+from check_sd_selector import BASE, BUILD, CONTROLLER_CODE, headers, storage_registers
 from check_stock import read_local, require
 from recover_boot_regions import BLOCK, FW_BASE, NAMES, STARTS, check_prefix
 from loader_cmdline import command
@@ -10,7 +10,8 @@ from loader_cmdline import command
 GET_PARAM, CHECK_PARAM, CHECK_CRC, PARSE_PARAM = 0x8be0, 0x8b60, 0x6194, 0x8c70
 BOOT_INFO = 0x4aa74
 # Only normal storage selection, read, parameter handling and associated library routines.
-CODE = ((0x109a0, 0x10a14), (0x10a80, 0x10a90), (0x10b1c, 0x10b50), (0xfa68, 0xfa74),
+CODE = CONTROLLER_CODE + ((0x13970, 0x13980), (0x10b98, 0x10bdc),
+        (0x109a0, 0x10a14), (0x10a80, 0x10a90), (0x10b1c, 0x10b50), (0xfa68, 0xfa74),
         (0xf534, 0xf660), (0xf810, 0xf878), (0x1077c, 0x107bc),
         (0x8814, 0x9408), (0x6194, 0x61e8), (0x2af18, 0x2c300))
 
@@ -40,7 +41,7 @@ def probe(payload, sectors, *, stock=True, emmc=None):
 
 
 def selection(payload, sectors, *, stock=True, emmc=None, failed_sectors=None, gpt_window=None,
-              relocated_vm=None, sd_disk=None):
+              relocated_vm=None, sd_disk=None, fifo=("reset", "reset")):
     """Return parsed CMDLINE and the actual driver word and SD mode for bootrk replay."""
     from unicorn import Uc, UC_ARCH_ARM, UC_MODE_ARM, UC_HOOK_BLOCK, UC_PROT_READ, UC_PROT_WRITE, UC_PROT_EXEC
     from unicorn.arm_const import (UC_ARM_REG_R0, UC_ARM_REG_R1, UC_ARM_REG_R2, UC_ARM_REG_R3,
@@ -88,6 +89,8 @@ def selection(payload, sectors, *, stock=True, emmc=None, failed_sectors=None, g
     vm.reg_write(UC_ARM_REG_SP, stack)
     reads, phases, events, devices = [], [], [], []
 
+    present = bool(boot_sd or prefix)
+    statuses, sd_tags = [], []
     request = (0, buf, 128)
 
     def word(off):
@@ -99,13 +102,21 @@ def selection(payload, sectors, *, stock=True, emmc=None, failed_sectors=None, g
             phases.append(off)
         if off == 0x1077c:
             require(tuple(v.reg_read(r) for r in REGS[:3]) == request, "wrong logical read request")
+        if off in (0x10ba0, 0x13978):
+            statuses.append(v.reg_read(UC_ARM_REG_R0))
+        if off == 0xf4ac:
+            devices.append(v.reg_read(UC_ARM_REG_R0))
         if any(lo <= off < hi for lo, hi in CODE):
             return
         a, b, c, d = (v.reg_read(r) for r in REGS)
         result = 0
-        if off == 0xf4ac:  # Controller initialization
-            devices.append(a)
-            result = int(not boot_sd and not prefix and a == 0)
+        if off == 0xf3b8:  # Successful interrupt setup.
+            require(a in (0, 2), "unknown MMC controller")
+            result = 1
+        elif off == 0xecdc and a == 0:
+            host, = struct.unpack("<I", v.mem_read(b, 4))
+            require(host == devices[-1], "wrong MMC probe")
+            result = int(host == 0 and not present)
         elif off == 0xeb2c:  # SD/MMC controller read
             reads.append((a, b, c))
             if sd_disk is not None:
@@ -137,6 +148,8 @@ def selection(payload, sectors, *, stock=True, emmc=None, failed_sectors=None, g
                     data = windows.get(b)
                     require(data is not None and len(data) == c * BLOCK, "missing sector window")
                     v.mem_write(d, data)
+            if (a, b, c) == (0, 64, 4):
+                sd_tags.append(bytes(v.mem_read(d, 4)))
         elif off == 0x1d1f4:  # memalign
             require((a, b) == (64, 524288), "unexpected allocation")
             result = buf
@@ -144,7 +157,7 @@ def selection(payload, sectors, *, stock=True, emmc=None, failed_sectors=None, g
         elif off == 0x1c480:  # free
             require(a == buf, "unexpected release")
             events.append("free")
-        elif off not in (0xecdc, 0x1b68, 0x10970, 0x1be94):  # Capacity, pins, flash info, console.
+        elif off not in (0xecdc, 0xea84, 0xead4, 0x10970, 0x1be94):  # Capacity, host setup, flash info, console.
             raise ValueError(f"unexpected call during PARM test at {off:#x}")
         v.reg_write(UC_ARM_REG_R0, result)
         v.reg_write(UC_ARM_REG_PC, v.reg_read(UC_ARM_REG_LR))
@@ -160,7 +173,11 @@ def selection(payload, sectors, *, stock=True, emmc=None, failed_sectors=None, g
                 "incomplete loader call")
         return vm.reg_read(UC_ARM_REG_R0)
 
-    require(call(0x109a0) == 0 and call(0x10b1c) == 0, "storage init or boot mode")
+    with storage_registers(vm, code, fifo) as verify:
+        require(call(0x13970) == 0 and statuses == [0, 0], "storage initialization failed")
+        require(len(sd_tags) == int(present), "unexpected SD identification reads")
+        verify(present, not boot_sd, False, sd_tags[0] if present else b"", word(0x83788))
+    require(call(0x10b1c) == 0, "unexpected update mode")
     state = word(word(0x83e80) - code), word(0x83788)
     if not boot_sd:
         mode = 0 if not failed_sectors else (2 if failed_sectors == 1 else 1)

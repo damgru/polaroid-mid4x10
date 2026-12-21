@@ -1907,9 +1907,9 @@ MiniLoader executable already loaded in DRAM. ROM media choice, DDR
 training and hardware handoff are untested. Keep the image private and
 off physical media.
 
-With the stored record the factory code selected SD mode 1 and never
-requested eMMC initialization, including when its simulated eMMC
-callback was configured to fail. The blank control selected eMMC or
+With the stored record the factory code selected SD mode 1 without
+trying the eMMC media driver, including when its simulated probe
+was configured to fail. The SD path still checks the eMMC FIFO. The blank control selected eMMC or
 returned no active driver on eMMC failure. Both profiles passed the
 Linux checks below. These observations begin with U-Boot already in RAM.
 They do not establish how the BootROM handles this marker or whether
@@ -2569,6 +2569,23 @@ stack ceiling and two-bank descriptor. The relocated selector uses
 a synthetic SD marker at LBA 64, reads 128 sectors of PARM data from
 the private card image at LBA 8192 and checks the partition table
 against the separate linked parser. By default the marker exists only in RAM.
+
+Both the linked and relocated PARM tests now enter the board storage
+callback at offset 0x13970. They check both nested return values and
+the ARM pin writes before allowing the partition read. Both modeled
+controller FIFOs start nonempty and complete a reset by default.
+The SD tag is taken from the actual simulated transfer buffer. The
+storage register hooks and controller pages are released before
+preboot. Interrupt setup, card responses and sector transfers remain
+simulated. The model assumes register accesses complete.
+
+With `RKRAM_WORK`, `SD_SELECTOR` and `STOCK_PARM` set, run
+`PYTHONPATH=polaroid python3 -B -m unittest test_stock_slot_reads test_sd_selector`
+with Unicorn. Separate relocated trials held each FIFO reset bit high
+through timeout and still reached the normal preboot decision with
+successful simulated SD responses. A control redirected GPIO1_C2/C3
+to UART2 in the relocated RAM copy. The harness rejected this after
+the four identification sectors and before reading PARM.
 
 The relocated bootrk code looks up `boot`, checks Android magic,
 overrides both load addresses, rounds transfer sizes to sectors and

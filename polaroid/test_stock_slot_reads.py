@@ -79,6 +79,32 @@ class SlotReadTest(unittest.TestCase):
         with self.assertRaisesRegex(ValueError, "selector record"):
             self.replay(selector_record=True)
 
+    def test_relocated_mmc_timeout_and_mux(self):
+        self.disk.seek(64 * BLOCK)
+        self.disk.write(headers()[2])
+        self.disk.seek(FW_BASE * BLOCK)
+        sectors = self.disk.read(128 * BLOCK)
+        for fifo in (("empty", "stuck"), ("stuck", "reset")):
+            with self.subTest(fifo=fifo):
+                vm = run(Path(os.environ["RKRAM_WORK"]), self.loader, relocate=True)
+                self.assertEqual(selection(self.payload, sectors, stock=False, sd_disk=self.disk,
+                                           relocated_vm=vm, fifo=fifo), (self.line, (0x40000, 1)))
+                # The storage model must release its pages before later callbacks.
+                for base in (0x10214000, 0x1021c000):
+                    self.assertFalse(any(lo <= base <= hi for lo, hi, _ in vm.mem_regions()))
+                preboot(vm, self.disk)
+
+        vm = run(Path(os.environ["RKRAM_WORK"]), self.loader, relocate=True)
+        # Change only the relocated PC2/PC3 mux literal to UART2. The
+        # simulated disk must never serve PARM with those pins stolen.
+        mux = DEST + 0x1d84
+        self.assertEqual(vm.mem_read(mux, 4), struct.pack("<I", 0x0fff0555))
+        vm.mem_write(mux, struct.pack("<I", 0x0fff05a5))
+        self.disk.seek(0)
+        with self.assertRaisesRegex(ValueError, "storage pin selection"):
+            selection(self.payload, sectors, stock=False, sd_disk=self.disk, relocated_vm=vm)
+        self.assertEqual(self.disk.tell(), 68 * BLOCK)
+
     def test_stored_parameter_window_must_match(self):
         self.disk.seek(64 * BLOCK)
         self.disk.write(headers()[2])
