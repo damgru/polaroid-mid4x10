@@ -1,0 +1,17 @@
+{
+  "tadu": 2,
+  "id": "t-4a22ca77-22e7-4477-85c4-0836d244e3c1",
+  "title": "Reduce idle CPU consumption of virtual Bluetooth HAL in Android 17 ARM guest",
+  "state": "in_progress",
+  "category": "general",
+  "type": "task",
+  "priority": "high",
+  "created": "2026-12-21",
+  "started": "2026-12-21",
+  "assignees": [
+    "agent:codex"
+  ],
+  "notes": [
+    "Matched HAL main thread to init and Android UID. 516.07 CPU seconds in 612.62 guest seconds without a controller. Patched Android 17 service builds for Cortex-A7. Original fails quiet socket test, patched code passes delayed attach, fallback, exact match and EOF. Measuring a fresh DW guest."
+  ]
+}

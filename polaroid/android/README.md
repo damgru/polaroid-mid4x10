@@ -2892,6 +2892,38 @@ without the Android service manager or enforcing HAL domain. The product
 still needs a full boot with SELinux enforcing, service registration, BR/EDR
 pairing, BLE discovery, file transfer, HID input and A2DP playback tests.
 
+### Waiting for a missing controller on ARMv7
+
+On the single-core DW guest without a controller, the main thread of
+`vendor.bluetooth-default` spent 516.07 CPU seconds in 612.62 guest seconds
+between samples 360 and 480 (84.2% of one core). We matched the init PID to
+the UID-bearing logcat and read the thread's user and system counters from
+the guest kernel. The last HAL message was waiting for HCI index 0.
+
+The default AOSP loop requests the management index list again immediately
+after each empty reply. A 500 ms poll timeout alone never throttles replies
+already in the queue. The following optional change keeps listening for
+Index Added and refreshes the list on timeout. It retains exact-index
+preference and larger-index fallback. A disconnected socket ends the wait.
+Initialization still requires a real controller or a QEMU fixture.
+
+From the fork root, first test against unmodified Android 17 sources.
+Apply only in a separate build checkout and rebuild the vendor service.
+
+```sh
+sh polaroid/android/bluetooth_vm/check_wait.sh "$AOSP"
+git -C "$AOSP/hardware/interfaces" apply --check "$PWD/polaroid/android/mid4x10-bluetooth-wait.patch"
+git -C "$AOSP/hardware/interfaces" apply "$PWD/polaroid/android/mid4x10-bluetooth-wait.patch"
+```
+
+With the Polaroid lunch environment selected in that checkout, run
+`m android.hardware.bluetooth-service.default`. Preserve the existing
+vendor executable mode, owner and SELinux context in any disposable copy.
+The host test links the management implementation to local packet sockets.
+It checks quiet waiting after an empty response, delayed attachment, timeout
+recovery, controller selection and EOF. The original source failed the quiet
+wait check. This test does not exercise UART, radio power or pairing.
+
 ### Bluetooth HCI over Binder in QEMU
 
 For a serial controller use the [H5 client procedure](../README.md#android-hci-client-over-h5).

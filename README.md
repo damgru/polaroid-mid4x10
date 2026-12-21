@@ -86,6 +86,8 @@ Pakiet audio ARMv7 z obsługą wbudowanego mikrofonu przeszedł weryfikację pod
 
 #### Wi-Fi i Bluetooth
 
+W osobnej próbie QEMU bez kontrolera Bluetooth główny wątek usługi zużył 516,07 s czasu procesora w ciągu 612,62 s, czyli 84,2% jednego rdzenia. Po każdej pustej odpowiedzi natychmiast ponawiał zapytanie. Poprawiona usługa ARMv7 czeka na zdarzenie i ponawia zapytanie po 500 ms ciszy. Test na komputerze potwierdził też wykrycie kontrolera podłączonego z opóźnieniem. Test radia na tablecie pozostaje do wykonania.
+
 Na tablecie sterownik SDIO zgłaszał GPIO 30 jako linię zasilania, a sterownik głośnika używał jej jako wyjścia. W nowych konfiguracjach SDIO zachowaliśmy tylko zegar, polecenia i cztery linie danych. Przy pakowaniu starszych konfiguracji usuwamy przypisanie GPIO 30 do SDIO z kopii drzewa urządzeń. Kontroler pozostaje wyłączony.
 
 Odtworzyliśmy inicjalizację Wi-Fi z fabrycznego jądra na symulowanym ARM. Dla RK3126 sterownik pomija wpis `sdio_vref` o wartości 1800 mV. Napięcie na płytce pozostaje nieznane. Narzędzie do budowania obrazu SD odrzuca próby przeniesienia tego ustawienia do nowego systemu.

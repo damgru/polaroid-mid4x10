@@ -1,0 +1,38 @@
+--- a/bluetooth/aidl/default/net_bluetooth_mgmt.cpp
++++ b/bluetooth/aidl/default/net_bluetooth_mgmt.cpp
+@@ -122,6 +122,9 @@
+     };
+
+-    for (;;) {
+-        if (write(fd, &cmd, 6) != 6) {
++    // An empty index list completes immediately. Wait for Index Added
++    // instead of issuing another command on every response. Recheck the
++    // list on timeout in case an event was missed.
++    for (bool query = true;;) {
++        if (query && write(fd, &cmd, 6) != 6) {
+             ALOGE("error writing mgmt command: %s", strerror(errno));
+             goto end;
+@@ -141,7 +144,10 @@
+         }
+
+-        // Spurious wakeup, try again.
+-        if (ret == 0 || (pollfd.revents & POLLIN) == 0) {
+-            continue;
++        query = ret == 0;
++        if (query) continue;
++        if (!(pollfd.revents & POLLIN)) {
++            ALOGE("unexpected mgmt poll events: %x", pollfd.revents);
++            ret = -1;
++            break;
+         }
+
+@@ -149,6 +155,7 @@
+         struct mgmt_pkt ev{};
+         ret = read(fd, &ev, sizeof(ev));
+-        if (ret < 0) {
+-            ALOGE("error reading mgmt event: %s", strerror(errno));
++        if (ret <= 0) {
++            ALOGE("error reading mgmt event: %s", ret ? strerror(errno) : "EOF");
++            ret = -1;
+             goto end;
+         }
