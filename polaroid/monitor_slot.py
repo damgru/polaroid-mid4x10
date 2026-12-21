@@ -309,6 +309,14 @@ def check_lvds_renderer(log):
                           rb'name="(?:card\d+|renderD\d+)"', log), "HWUI DRM access denied")
 
 
+def check_lvds_present(log):
+    """Do not certify a focused desktop with rejected display 0 presents."""
+    require(b"present failed for display 0: NOT_VALIDATED" not in log,
+            "SurfaceFlinger rejected LVDS present")
+    require(b"Previously validated composition was not presented" not in log,
+            "unpresented validated LVDS composition")
+
+
 def slot_observed(log, *, h5_client, framework, health=False, usb=False, desktop=False, lvds=False, brightness=False):
     if any(marker in log for marker in (b"Failed to load kernel modules", b"Reboot failed -- System halted",
                                         b"Kernel panic", b"init: Service 'zygote' (pid ",
@@ -409,6 +417,8 @@ def boot(tmp, build, work, card, path, r2, base, blob, *, radio=False, trace_rng
             verify_early_home(normal)
             print("PASS focused LVDS Launcher3 before BOOT_COMPLETED finished")
         delay = verify_desktop(normal)
+        if lvds:
+            check_lvds_present(normal)
         if delay is not None:
             print("Launcher3 first frame delay (ms):", delay)
         print(f"PASS SD screen enabled at {enabled} ms, BOOT_COMPLETED and focused Launcher3")

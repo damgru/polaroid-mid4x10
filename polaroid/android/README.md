@@ -994,6 +994,31 @@ No tablet result is implied. Compare the DW LVDS run with USB and early
 home sampling against the same profile without this patch. Count rejected
 presents and unpresented validations and verify Launcher3 focus separately.
 
+Two single-core runs with the same USB and early home profile gave
+these cumulative counts. Each entry lists SurfaceFlinger display 0
+`NOT_VALIDATED` failures and DRM HWC unpresented validations.
+
+| Completed SystemUI transition | Control | Timer patch |
+| --- | --- | --- |
+| OFF to LOCKSCREEN | 7 / 7 | 0 / 0 |
+| LOCKSCREEN to GONE | 20 / 20 | 0 / 0 |
+
+Compare at the same transition because guest boot times varied. These
+are log counts from one pair of runs, not measured frame rates. The
+patched guest passed the PWM sweep and USB checks, but two early window
+dumps timed out at ten seconds. After user 0 BOOT_COMPLETED dispatch
+started, Launcher3 hit the ten-second ApkAssets.finalize timeout in
+nativeDestroy. Neither reaching GONE nor zero errors
+establishes Launcher3 focus. The LVDS desktop check also rejects either
+error anywhere in the captured run, including after unlock.
+
+Save the two private consoles as `control.log` and `patched.log` under
+`DW_PRESENT_LOGS`. Replay from the repository root with
+
+```sh
+PYTHONPATH=polaroid python3 -B -m unittest test_monitor_slot.SlotTest.test_lvds_present_until_unlock
+```
+
 #### Isolated brightness probe
 
 For an isolated ARM test only, apply

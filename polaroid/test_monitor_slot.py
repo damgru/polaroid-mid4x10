@@ -346,6 +346,38 @@ class SlotTest(unittest.TestCase):
             with self.assertRaises(ValueError):
                 check_lvds_renderer(record + b"\r\nMID4X10-window-end\r\n")
 
+    def test_lvds_present(self):
+        from monitor_slot import check_lvds_present
+
+        check_lvds_present(b"E/SurfaceFlinger(  335): present failed for display 1: NOT_VALIDATED (7)")
+        for record in (b"E/SurfaceFlinger(  335): presentAndGetReleaseFences: "
+                       b"present failed for display 0: NOT_VALIDATED (7)",
+                       b"E/drmhwc  (  318): ValidateStagedComposition: "
+                       b"Previously validated composition was not presented"):
+            with self.subTest(record=record), self.assertRaises(ValueError):
+                check_lvds_present(record + b"\r\nMID4X10-window-end\r\n")
+
+    @unittest.skipUnless(os.getenv("DW_PRESENT_LOGS"), "needs control and patched LVDS consoles")
+    def test_lvds_present_until_unlock(self):
+        from monitor_slot import check_lvds_present
+
+        folder = Path(os.environ["DW_PRESENT_LOGS"])
+        for name in ("control", "patched"):
+            log = (folder / (name + ".log")).read_bytes()
+            previous = -1
+            for transition in (b"from=OFF, to=LOCKSCREEN", b"from=LOCKSCREEN, to=GONE"):
+                marker = (b"FINISHED transition: TransitionStep(" + transition +
+                          b", value=1.0, transitionState=FINISHED")
+                self.assertEqual(log.count(marker), 1)
+                end = log.index(marker)
+                self.assertGreater(end, previous)
+                previous = end
+                if name == "patched":
+                    check_lvds_present(log[:end])
+                else:
+                    self.assertIn(b"present failed for display 0: NOT_VALIDATED", log[:end])
+                    self.assertIn(b"Previously validated composition was not presented", log[:end])
+
     def test_fallback_home(self):
         from monitor_slot import fallback_home_ms
         log = (b"I/boot_progress_ams_ready(  598): 320144\n"

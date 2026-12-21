@@ -2147,7 +2147,7 @@ present after a refresh invalidates validation. The capture does not
 identify the refresh source. The [idle refresh experiment](android/README.md#lvds-idle-refresh-experiment)
 tests one possible source without bypassing the validation check.
 
-The DW desktop runner starts with 2700 host seconds. Once a minute
+The DW desktop runner starts with 2700 host seconds. On a single CPU, once a minute
 after launch it checks for new broadcast processes started and bound
 after the user 0 BOOT_COMPLETED dispatch. Both events must match the AMS
 server, user, process name and PID. Each new name allows up to 600 seconds
