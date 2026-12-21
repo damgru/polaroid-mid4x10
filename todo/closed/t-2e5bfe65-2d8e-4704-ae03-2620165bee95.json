@@ -1,0 +1,19 @@
+{
+  "tadu": 2,
+  "id": "t-2e5bfe65-2d8e-4704-ae03-2620165bee95",
+  "title": "Verify recovery physical memory reservations at paging_init before driver startup",
+  "state": "done",
+  "category": "general",
+  "type": "task",
+  "priority": "high",
+  "created": "2026-12-21",
+  "started": "2026-12-21",
+  "assignees": [
+    "agent:codex"
+  ],
+  "closed": "2026-12-21",
+  "result": "Verify recovery physical memory reservations at paging_init before driver startup",
+  "evidence": [
+    "Verified early 3.10 memory and six reservations in QEMU at paging_init. Full DTB, initrd and kernel ranges match. No reservation spans the virtual OP-TEE address. Not proof of physical isolation."
+  ]
+}

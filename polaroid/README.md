@@ -2607,6 +2607,25 @@ into 512 MiB of low memory starting at 0x60000000 and 512 MiB of high
 memory starting at 0x80000000. These are Linux 3.10 mappings before
 reservations. They do not measure free memory or physical DRAM health.
 
+At paging_init the kernel passed the RK3126 descriptor again. The
+test checks the 32-bit memblock header, both tables and the virtual
+initrd bounds. Physical RAM is one continuous range at this point.
+The six early reservations in this single-bank simulation are:
+
+| Start | End (exclusive) | Contents |
+| --- | --- | --- |
+| 0x60004000 | 0x60008000 | Early page tables |
+| 0x60008280 | 0x60ecb9fc | Kernel from _stext |
+| 0x65600000 | 0x65614080 | Relocated device tree |
+| 0x65bf0000 | 0x65eab6c8 | Recovery initrd |
+| 0x7f000000 | 0x80000000 | 16 MiB reservation |
+| 0x9d400000 | 0x9fc00000 | 40 MiB reservation |
+
+None covers the virtual monitor experiment's 16 MiB at 0x68400000.
+Do not assume that this stock layout protects an OP-TEE payload there.
+The test does not determine hardware access protection or validate a
+monitor load on the physical board.
+
 The test stubs fastboot setup, delays, logging and display/power checks.
 After preboot returns, the stored-record test calls the relocated
 `bootrk` handler with the compiled default command as its only argument.

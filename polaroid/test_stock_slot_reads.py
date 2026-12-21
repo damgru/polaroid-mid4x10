@@ -278,6 +278,30 @@ class SlotReadTest(unittest.TestCase):
         compare(sock, symbols[b"meminfo"], struct.pack("<7I", 2, 0x60000000, 512 << 20, 0,
                                                        0x80000000, 512 << 20, 1))
 
+        self.assertEqual(stop(symbols[b"paging_init"]), symbols[b"__mach_desc_RK3126_DT"])
+        self.check_memblock(sock, symbols, phys_offset, regs[2], len(tree), base, size)
+
+    def check_memblock(self, sock, symbols, phys_offset, dtb, tree_size, base, size):
+        from qemu_handoff import compare
+
+        # Pinned 32-bit 3.10 layout. Check both table pointers and totals
+        # before comparing the actual intervals. No guest pointers followed.
+        memory = [(0x60000000, 1 << 30)]
+        code = symbols[b"_stext"] + phys_offset
+        reserved = [(0x60004000, 0x4000), (code, 0x60ecb9fc - code),
+                    (dtb, tree_size), (base, size),
+                    (0x7f000000, 16 << 20), (0x9d400000, 40 << 20)]
+        header = struct.pack("<I", 0x80000000)
+        tables = ((b"memblock_memory_init_regions", memory),
+                  (b"memblock_reserved_init_regions", reserved))
+        for key, regions in tables:
+            header += struct.pack("<4I", len(regions), 128, sum(n for _, n in regions), symbols[key])
+        compare(sock, symbols[b"memblock"], header)
+        for key, regions in tables:
+            compare(sock, symbols[key], b"".join(struct.pack("<II", *region) for region in regions))
+        compare(sock, symbols[b"initrd_start"], struct.pack("<I", base - phys_offset))
+        compare(sock, symbols[b"initrd_end"], struct.pack("<I", base + size - phys_offset))
+
     def recovery_handoff(self):
         import subprocess
         from check_fdt_relocation import relocate
