@@ -2119,7 +2119,10 @@ ticks after the end marker. Replay this negative control from polaroid with
 using guest.log and tee.log. The sweep now checks the setting and the ON
 display's applied level after eight seconds and retries up to three times
 with three seconds between attempts. Dump execution adds to that time.
-A stale or failed read cannot advance to the next level. The independent
+After sys.boot_completed becomes 1, the readiness loop allows at most
+12 attempts to confirm both completed power initialization and an ON
+display. It discards partial dumps even when the expected field precedes
+the timeout. A stale or failed read cannot advance to the next level. The independent
 PWM check still requires the expected duty inside each request window.
 
 To exercise the desktop in the same VM, add `--dw-desktop POWER_TEST_KO`

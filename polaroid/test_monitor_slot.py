@@ -711,14 +711,26 @@ cmd() {
                                b'if [ "$wait_s" = 8 ]; then echo "  mScreenBrightness=0.1"; '
                                b'else echo "  mScreenBrightness=$v"; fi')
         check_sweep(run(late), require_boot=True)
-        for broken in (fixture.replace(b"mScreenBrightness=$v", b"mScreenBrightness=0.1"),
-                       fixture.replace(b'echo "  mScreenBrightness=$v"', b'echo "  mScreenBrightness=$v"; return 1'),
-                       fixture.replace(b'echo "  mScreenBrightness=$v"', b'echo "  mScreenBrightness=$v"; echo "DUMP TIMEOUT"')):
+        field = b'echo "  mScreenBrightness=$v"'
+        for fault in (b'echo "  mScreenBrightness=0.1"',
+                      field + b'; if [ -n "$v" ]; then return 1; fi',
+                      field + b'; if [ -n "$v" ]; then echo "DUMP TIMEOUT"; fi'):
+            broken = fixture.replace(field, fault)
             result = run(broken)
             self.assertIn(b"MID4X10-brightness-timeout", result)
             self.assertNotIn(b"MID4X10-request=0.75", result)
             with self.assertRaises(ValueError):
                 check_sweep(result, require_boot=True)
+        # These partial dumps contain the desired fields but never complete.
+        long_poll = fixture.replace(b"echo 1 2;", b"command seq 1 40;").replace(
+            b"sleep() { :;", b"sleep() { echo retry-delay;").replace(
+            b'[ "$i" = 2 ]', b'[ "$i" -ge 1 ]')
+        for field in (b'mBootCompleted=true"', b'mScreenState=ON"'):
+            stalled = long_poll.replace(field, field + b'; echo "DUMP TIMEOUT"; return 1')
+            result = run(stalled)
+            self.assertIn(b"MID4X10-display-timeout", result)
+            self.assertNotIn(b"MID4X10-request", result)
+            self.assertEqual(result.count(b"retry-delay"), 11)
         for early in (fixture.replace(b"echo 1;", b"echo 0;"),
                       fixture.replace(b"mBootCompleted=true", b"mBootCompleted=false")):
             result = run(early)

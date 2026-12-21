@@ -1,0 +1,19 @@
+{
+  "tadu": 2,
+  "id": "t-cd8d95de-1e3d-4fd9-958f-e466d4d0d269",
+  "title": "Bound readiness polling for virtual panel when Android dumpsys repeatedly times out",
+  "state": "done",
+  "category": "general",
+  "type": "task",
+  "priority": "normal",
+  "created": "2026-12-21",
+  "started": "2026-12-21",
+  "assignees": [
+    "agent:codex"
+  ],
+  "closed": "2026-12-21",
+  "result": "Bound readiness polling for virtual panel when Android dumpsys repeatedly times out",
+  "evidence": [
+    "Readiness now permits twelve expensive attempts after boot property, rejects partial power and display dumps on errors, and stops before requests on exhaustion. Tested both repeated failures and late success."
+  ]
+}
