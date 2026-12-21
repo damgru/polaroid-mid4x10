@@ -1,0 +1,11 @@
+--- a/hwc/HwcDisplay.cpp
++++ b/hwc/HwcDisplay.cpp
+@@ -736,4 +736,8 @@
+         ALOGI("Associated backlight %s with display %d", name.c_str(),
+               static_cast<int>(handle_));
++        for (const float level : {0.25F, 0.75F, -1.0F, 0.5F}) {
++          const bool ok = SetBrightness(level);
++          ALOGI("MID4X10-HWC level=%d ok=%d", static_cast<int>(level * 100), ok);
++        }
+         break;
+       }

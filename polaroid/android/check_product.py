@@ -195,6 +195,15 @@ def check_touch(root):
         extract_touch.validate(extract_touch.read_local(source, 39072))
 
 
+def check_panel_controller(root):
+    composer = root / "external/drm_hwcomposer"
+    if b"MID4X10-HWC level=" in (composer / "hwc/HwcDisplay.cpp").read_bytes():
+        raise SystemExit("Remove the VM brightness probe before building the tablet product")
+    subprocess.run(["git", "apply", "--reverse", "--check",
+                    Path(__file__).resolve().with_name("mid4x10-pwm-unblank.patch")],
+                   cwd=composer, check=True)
+
+
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("aosp", type=Path)
@@ -234,6 +243,8 @@ def main():
     variables.extend(["PRODUCT_PACKAGES", "PRODUCT_PACKAGES_DEBUG"])
     if args.full:
         from ram.mesa_files import DRIVERS, dependencies
+        if not args.vm:
+            check_panel_controller(root)
         mesa = root / BOARD / "mesa"
         if not graphics or not (mesa / "Android.bp").is_file():
             raise SystemExit("Missing private Mesa package")

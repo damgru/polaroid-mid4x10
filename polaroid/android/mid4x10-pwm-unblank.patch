@@ -1,0 +1,45 @@
+--- a/utils/SysfsBacklightController.cpp
++++ b/utils/SysfsBacklightController.cpp
+@@ -154,10 +154,11 @@
+   if (brightness == std::nullopt) {
+     if (powered_) {
+-      powered_ = false;
+       if (!file_intf_->WriteStringToFile(std::to_string(FB_BLANK_POWERDOWN),
+                                          power_path)) {
+         ALOGW("Failed to turn backlight off at %s (%d)", power_path.c_str(),
+               errno);
++        return false;
+       }
++      powered_ = false;
+     }
+     return true;
+@@ -169,13 +170,6 @@
+   }
+
+-  if (!powered_) {
+-    if (!file_intf_->WriteStringToFile(std::to_string(FB_BLANK_UNBLANK),
+-                                       power_path)) {
+-      ALOGW("Failed to turn backlight on at %s (%d)", power_path.c_str(),
+-            errno);
+-    }
+-    powered_ = true;
+-  }
+-
++  // Prepare the requested duty cycle while blanked. Unblanking first
++  // would briefly restore the previous level on the RK3126 PWM panel.
+   float val = hw_handles_encoding_ ? *brightness : HlgOetf(*brightness);
+
+@@ -191,4 +185,13 @@
+     return false;
+   }
++  if (!powered_) {
++    if (!file_intf_->WriteStringToFile(std::to_string(FB_BLANK_UNBLANK),
++                                       power_path)) {
++      ALOGW("Failed to turn backlight on at %s (%d)", power_path.c_str(),
++            errno);
++      return false;
++    }
++    powered_ = true;
++  }
+   return true;
+ }

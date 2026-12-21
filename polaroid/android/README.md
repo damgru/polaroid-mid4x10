@@ -24,6 +24,14 @@ mkdir -p "$AOSP/device/polaroid"
 mkdir "$AOSP/device/polaroid/mid4x10" &&
     cp -R polaroid/android/mid4x10/. "$AOSP/device/polaroid/mid4x10/"
 # Apply once in the dedicated Android 17 checkout.
+PORT=$PWD
+D="$AOSP/external/drm_hwcomposer"
+(
+    set -e
+    cd "$D"
+    echo "8689b0021a7b9a8a43aa700bcd5f6aca5a1505f8ee5304e4490341986a4c028c  utils/SysfsBacklightController.cpp" | sha256sum -c -
+    git apply "$PORT/polaroid/android/mid4x10-pwm-unblank.patch"
+)
 git -C "$AOSP/system/core" apply --check "$PWD/polaroid/android/system-core-zygote32.patch" &&
     git -C "$AOSP/system/core" apply "$PWD/polaroid/android/system-core-zygote32.patch"
 git -C "$AOSP/external/boringssl" apply --check "$PWD/polaroid/android/external-boringssl-zygote32.patch" &&
@@ -766,6 +774,54 @@ The check also rejects access by the allocator to the controls,
 composer writes to the range and scale, and access to a second
 backlight's brightness. It does not exercise kernel permissions or
 measure light output.
+
+### Restore brightness before enabling the PWM output
+
+Apply the controller patch in the Polaroid Android 17 checkout before
+building the product. A failed power write must leave the cached state
+unchanged so a retry still writes bl_power. The new level is staged
+while blanked to avoid restoring an earlier, brighter value.
+
+```sh
+D="$AOSP/external/drm_hwcomposer"
+OUT="$AOSP/out-mid4x10"
+```
+
+The checkout instructions above apply this patch. For the host test
+use the Android 17 host tools from this product build.
+The test injects write failures without touching host backlight devices.
+
+```sh
+h="$OUT/host/linux-x86/lib64"
+"$AOSP/prebuilts/clang/host/linux-x86/clang-r584948b/bin/clang++" \
+  -std=c++17 -stdlib=libc++ -O2 -Wall -Wextra -Werror \
+  -I"$D" -I"$D/utils" -I"$AOSP/system/libbase/include" -include dirent.h -include sstream \
+  "$D/utils/BacklightController.cpp" "$D/utils/SysfsBacklightController.cpp" \
+  polaroid/android/test_pwm_unblank.cpp -L"$h" -Wl,-rpath,"$h" -lbase -llog -o "$lab/test-pwm"
+"$lab/test-pwm"
+```
+
+For an isolated ARM test only, apply
+`mid4x10-vm-pwm-probe.patch` in a **second, disposable** drm_hwcomposer
+checkout with the controller patch. Never ship this probe. It calls
+SetBrightness at 25%, 75%, power down and 50% during discovery.
+Build the instrumented android.hardware.composer.hwc3-service.drm in
+that VM product. Use the DW LVDS run with `--dw-backlight`, redirect
+both stdout and stderr of the unbuffered launcher to the same log and
+retain the final guest normal.log before the temporary directory closes.
+Verify the pair outside the checkout.
+
+```sh
+python3 -B polaroid/check_pwm.py "$lab/normal.log" --hwc-trace "$lab/launcher.log"
+```
+
+The check requires successful calls in the same HWC PID and the exact
+sequence of enabled PWM0 duty values. It includes the initial zero and
+rejects stale duty even if every SetBrightness call succeeded.
+The unpatched trace was 0, 931, 458, 1390, 0, 1390, 924 at a period
+of 1856. With the patch the trace was 0, 458, 1390, 0, 924.
+The host test also rejected the old power-first order. Neither
+test measures the duration of a visible flash or the panel's luminance.
 
 ### Direct EGLImage import on VKMS
 

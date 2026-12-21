@@ -1,0 +1,19 @@
+{
+  "tadu": 2,
+  "id": "t-37fadd60-f52a-4a9a-bf06-c2b821faf433",
+  "title": "Prevent stale PWM brightness during Android panel power-up in drm_hwcomposer",
+  "state": "done",
+  "category": "general",
+  "type": "task",
+  "priority": "high",
+  "created": "2026-12-21",
+  "started": "2026-12-21",
+  "assignees": [
+    "agent:codex"
+  ],
+  "closed": "2026-12-21",
+  "result": "Prevent stale PWM brightness during Android panel power-up in drm_hwcomposer",
+  "evidence": [
+    "Host AOSP controller test rejected power-first and passed retries for brightness, unblank and blank write failures. ARM guest with actual drm_hwcomposer SetBrightness calls and PWM0 MMIO trace changed from 0,931,458,1390,0,1390,924 to 0,458,1390,0,924 with unchanged 1856 period. Physical light output remains untested."
+  ]
+}
