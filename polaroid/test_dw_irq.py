@@ -75,6 +75,21 @@ int main(void) {
         r[MID_CTRL / 4] = 0;
         mid4x10_irq(&s);
         assert(!level);
+
+        bool stopped = false;
+        s.dma_stop = &stopped;
+        mid4x10_irq(&s);
+        assert(stopped); /* PIO */
+        r[MID_CTRL / 4] = 32;
+        s.remaining = 0;
+        mid4x10_irq(&s);
+        assert(stopped); /* DMA armed before the data command */
+        s.remaining = 64;
+        mid4x10_irq(&s);
+        assert(!stopped);
+        s.remaining = 0;
+        mid4x10_irq(&s);
+        assert(stopped);
     }
 }
 """

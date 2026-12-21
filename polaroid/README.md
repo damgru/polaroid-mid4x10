@@ -1836,7 +1836,7 @@ echo 'a3717477d8e2c84d630bfffbc20f6cd3293eb45aa1e6dac6d0cc27689991c9e1  qemu-10.
 tar xf qemu-10.2.1.tar.xz
 cd qemu-10.2.1
 patch -p1 < "$PORT/polaroid/qemu-10.2.1-gic.patch"
-printf 'CONFIG_%s=y\n' ARM_VIRT CXL PXB CXL_MEM_DEVICE PCIE_PORT GENERIC_LOADER SD VIRTIO_RNG >> configs/devices/arm-softmmu/default.mak
+printf 'CONFIG_%s=y\n' ARM_VIRT CXL PXB CXL_MEM_DEVICE PCIE_PORT GENERIC_LOADER SD PL330 VIRTIO_RNG >> configs/devices/arm-softmmu/default.mak
 mkdir build && cd build
 ../configure --target-list=arm-softmmu --without-default-features \
   --without-default-devices --enable-tcg --enable-fdt=system \
@@ -2742,6 +2742,37 @@ The checks observe buffers on entry to sys_write. They do not prove
 that a physical console received output. No storage was attached to
 Linux. The original factory recovery application never ran. This does
 not establish a hardware rollback path or a boot of Android 17.
+
+#### Stock Linux SD partition discovery
+
+Build the patched ARM QEMU with CONFIG_PL330=y as shown above. From
+polaroid, with the same private recovery inputs, run
+
+```sh
+RECOVERY_SD_QEMU="$IRQ_QEMU" python3 -B -m unittest -v test_stock_slot_reads.SlotReadTest.test_recovery_sd_partition
+```
+
+Check that the test ran. This attaches a separate sparse 4 GiB file
+under snapshot mode only to the Linux phase. Its only populated sector
+is a synthetic MBR. U-Boot's earlier virtual SD reads use the original
+fixture. The test stops at pl330_probe, dw_mci_edmac_init, mmc_blk_probe
+and msdos_partition. At add_partition the guest passed partition 1,
+start 9024 and length 17835 in 512-byte sectors. It then ran the same
+diagnostic PID 1 and reached sys_pause. The MBR stayed unchanged.
+
+The stock driver chose external DMA even with the PIO host configuration.
+Without a channel it dereferenced NULL at dw_mci_edmac_init+0x68.
+The 4 KiB PL330 model also needs its PrimeCell IDs at the end of the
+16 KiB DT window. Without DMA flow control, the controller read the
+empty FIFO before ACMD13. The model now holds request 10 while DMA
+is disabled or no transfer is pending. Only event 0 and the abort IRQ
+are routed for this isolated client. Other guests keep the PIO model.
+
+The result covers one partition read. It does not test SD writes, a
+filesystem, physical signals, the Android 17 kernel's DMA support or
+the BootROM's choice of boot medium.
+
+#### Stored boot record continuation
 
 The test stubs fastboot setup, delays, logging and display/power checks.
 After preboot returns, the stored-record test calls the relocated

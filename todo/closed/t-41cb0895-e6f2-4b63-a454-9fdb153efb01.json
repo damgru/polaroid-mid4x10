@@ -1,0 +1,22 @@
+{
+  "tadu": 2,
+  "id": "t-41cb0895-e6f2-4b63-a454-9fdb153efb01",
+  "title": "Probe the original RK3126 SD driver with a disposable DesignWare card after recovery boot",
+  "state": "done",
+  "category": "general",
+  "type": "task",
+  "priority": "high",
+  "created": "2026-12-21",
+  "started": "2026-12-21",
+  "assignees": [
+    "agent:codex"
+  ],
+  "notes": [
+    "A 4 GiB synthetic snapshot with an MBR reached add_partition(1,9024,17835) and PID 1 on Linux 3.10 after connecting PL330 request 10. The missing controller faulted in dw_mci_edmac_init. Without WFP gating the driver drained an empty FIFO before CMD13."
+  ],
+  "closed": "2026-12-21",
+  "result": "Probe the original RK3126 SD driver with a disposable DesignWare card after recovery boot",
+  "evidence": [
+    "Synthetic MBR read by Linux 3.10. Observed the ARM call to add_partition with the expected number, start and length, followed by PID 1 reaching pause. DMA gate unit regression and 405 tests passed. No hardware writes."
+  ]
+}

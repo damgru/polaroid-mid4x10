@@ -249,8 +249,25 @@ class SlotReadTest(unittest.TestCase):
                 self.decompress_recovery(scan_tree=True, diagnostic=diagnostic, irq_alias=True,
                                          board_registers=True, timing=timing)
 
+    @unittest.skipUnless(os.getenv("STOCK_RECOVERY") and os.getenv("STOCK_DTB") and
+                         os.getenv("RECOVERY_SD_QEMU"), "requires private inputs and PL330 board QEMU")
+    def test_recovery_sd_partition(self):
+        from ram.build import build
+        with tempfile.TemporaryDirectory() as tmp:
+            card = Path(tmp) / "blank.raw"
+            mbr = bytearray(512)
+            struct.pack_into("<4xB3xII", mbr, 446, 0x83, 0x2340, 0x45ab)
+            mbr[510:] = b"\x55\xaa"
+            with card.open("xb") as disk:
+                disk.write(mbr)
+                disk.truncate(4 << 30)
+            self.decompress_recovery(scan_tree=True, diagnostic=build(recovery_diagnostic=True),
+                                     irq_alias=True, board_registers=True, timing=True, card=card)
+            with card.open("rb") as disk:
+                self.assertEqual(disk.read(512), mbr)
+
     def decompress_recovery(self, *, enter_linux=False, scan_tree=False, diagnostic=None, irq_alias=None,
-                            board_registers=None, timing=None):
+                            board_registers=None, timing=None, card=None):
         import hashlib
         from qemu_handoff import run as decompress_arm
         from stock_kernel import decompress
@@ -267,15 +284,17 @@ class SlotReadTest(unittest.TestCase):
             layout = (tree, base, len(initrd), args) if scan_tree else None
             observe = partial(self.observe_recovery_entry, symbols=dict(kernel_symbols(raw)), regs=regs,
                               layout=layout, irq_alias=irq_alias, board_registers=board_registers,
-                              timing=timing)
+                              timing=timing, sd=card is not None)
         irq = {}
         if irq_alias is not None:
-            irq = dict(alias_qemu=Path(os.environ["RECOVERY_IRQ_QEMU"]), gic_alias=irq_alias, cpus=2,
-                       diskless_board=bool(board_registers), stock_timing=bool(timing))
+            binary = "RECOVERY_SD_QEMU" if card else "RECOVERY_IRQ_QEMU"
+            irq = dict(alias_qemu=Path(os.environ[binary]), gic_alias=irq_alias, cpus=2,
+                       dw_card=card, lvds=card is not None,
+                       diskless_board=bool(board_registers) and card is None, stock_timing=bool(timing))
         decompress_arm(regs[4], kernel, regs[2], raw, tree, after_image=observe,
                        loader_regs=regs, external_ramdisk=(base, initrd), memory_mib=1536, **irq)
 
-    def observe_recovery_entry(self, sock, *, symbols, regs, layout, irq_alias, board_registers, timing):
+    def observe_recovery_entry(self, sock, *, symbols, regs, layout, irq_alias, board_registers, timing, sd):
         from qemu_handoff import IMAGE, compare, request
 
         # The first stop is physical. The next two require working page tables.
@@ -382,6 +401,14 @@ class SlotReadTest(unittest.TestCase):
 
         # The kernel copies DDR routines to the DT's executable SRAM.
         # Without backing for that bank, ddrfreq_init faults before exec.
+        if sd:
+            for name in (b"pl330_probe", b"dw_mci_edmac_init", b"mmc_blk_probe", b"msdos_partition"):
+                stop(symbols[name], timeout=20)
+            stop(symbols[b"add_partition"])
+            regs = struct.unpack_from("<16I", bytes.fromhex(request(sock, "g").decode()))
+            # ARM EABI passes the first sector in r2:r3 and the length on the stack.
+            self.assertEqual(regs[1:4], (1, 0x2340, 0))
+            compare(sock, regs[13], struct.pack("<Q", 0x45ab))
         stop(symbols[b"ddrfreq_init"], timeout=20)
         compare(sock, stop(symbols[b"run_init_process"], timeout=20), b"/init\0")
 

@@ -6,7 +6,7 @@
 +#include "qemu/timer.h"
  #include "qemu/datadir.h"
  #include "qemu/units.h"
-@@ -793,4 +794,506 @@
+@@ -793,4 +794,510 @@
  }
 
 +#include "qemu/guest-random.h"
@@ -64,13 +64,13 @@
 +
 +#include "hw/sd/sd.h"
 +
-+/* Private RK3126 test profile. The host implements PIO via a disposable SD snapshot. */
++/* Private RK3126 test profile. Disposable snapshot, PIO or stock SD DMA. */
 +typedef struct MidSD {
 +    uint32_t regs[0x4000 / 4];
 +    uint32_t remaining;
 +    bool writing;
 +    SDBus *bus;
-+    qemu_irq irq;
++    qemu_irq irq, dma_stop;
 +} MidSD;
 +
 +enum {
@@ -97,6 +97,10 @@
 +        r[MID_RAW / 4] |= s->writing ? MID_TX : MID_RX;
 +    }
 +    r[MID_PENDING / 4] = r[MID_RAW / 4] & r[MID_MASK / 4];
++    if (s->dma_stop) {
++        /* PL330 WFP must wait for a data command, even with DMA enabled. */
++        qemu_set_irq(s->dma_stop, !s->remaining || !(r[MID_CTRL / 4] & 32));
++    }
 +    qemu_set_irq(s->irq, (r[MID_CTRL / 4] & 16) && r[MID_PENDING / 4]);
 +}
 +
@@ -513,7 +517,7 @@
 +
  static void create_gic(VirtMachineState *vms, MemoryRegion *mem)
  {
-@@ -892,4 +1395,97 @@
+@@ -892,4 +1399,118 @@
      } else {
          sysbus_mmio_map(gicbusdev, 1, vms->memmap[VIRT_GIC_CPU].base);
 +        if (g_getenv("MID4X10_GIC_ALIAS")) {
@@ -596,6 +600,27 @@
 +                /* GPIO v1 version register is zero. GPIO2_A3 is active-low. */
 +                memory_region_init_ram(bank, NULL, "mid4x10-gpio2",
 +                                       0x1000, &error_fatal);
++                if (g_getenv("MID4X10_STOCK_TIMING") && g_getenv("MID4X10_CARD")) {
++                    DeviceState *dma = qdev_new("pl330");
++                    SysBusDevice *busdev = SYS_BUS_DEVICE(dma);
++                    MemoryRegion *id = g_new0(MemoryRegion, 1);
++
++                    object_property_set_link(OBJECT(dma), "memory", OBJECT(mem),
++                                             &error_fatal);
++                    qdev_prop_set_uint8(dma, "num_events", 8);
++                    qdev_prop_set_uint8(dma, "num_periph_req", 32);
++                    sysbus_realize_and_unref(busdev, &error_fatal);
++                    sysbus_mmio_map_overlap(busdev, 0, 0x20078000, 1);
++                    /* AMBA reads PrimeCell IDs at the end of the DT's 16 KiB. */
++                    memory_region_init_alias(id, OBJECT(vms), "mid4x10-pl330-id",
++                                             sysbus_mmio_get_region(busdev, 0),
++                                             0xfe0, 0x20);
++                    memory_region_add_subregion_overlap(mem, 0x2007bfe0, id, 1);
++                    /* The isolated SD test uses request 10 and event 0 only. */
++                    sd->dma_stop = qdev_get_gpio_in(dma, 10);
++                    sysbus_connect_irq(busdev, 0, qdev_get_gpio_in(vms->gic, 1));
++                    sysbus_connect_irq(busdev, 1, qdev_get_gpio_in(vms->gic, 0));
++                }
 +                sd->irq = qdev_get_gpio_in(vms->gic, 14);
 +                if (g_getenv("MID4X10_CARD")) {
 +                    sd->bus = SD_BUS(qbus_new(TYPE_SD_BUS, vms->gic, "mid-sd"));
@@ -611,7 +636,7 @@
 +        }
          if (vms->virt) {
              sysbus_mmio_map(gicbusdev, 2, vms->memmap[VIRT_GIC_HYP].base);
-@@ -2456,4 +3052,20 @@
+@@ -2456,4 +3077,20 @@
 
      create_gic(vms, sysmem);
 +    if (g_getenv("MID4X10_MINI_SRAM")) {

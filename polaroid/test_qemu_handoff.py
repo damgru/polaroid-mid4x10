@@ -67,6 +67,12 @@ class DebuggerTest(unittest.TestCase):
                 run(jump[-1], b"", jump[2], b"", b"", empty_slot=True, **opts)
             with self.assertRaises(InterruptedError):
                 run(jump[-1], b"", jump[2], b"", b"", **opts)
+            self.assertNotIn("MID4X10_STOCK_TIMING", start.call_args.kwargs["env"])
+            with self.assertRaisesRegex(ValueError, "stock timing requires"):
+                run(jump[-1], b"", jump[2], b"", b"", stock_timing=True, **opts)
+            with self.assertRaises(InterruptedError):
+                run(jump[-1], b"", jump[2], b"", b"", lvds=True, stock_timing=True, **opts)
+            self.assertEqual(start.call_args.kwargs["env"]["MID4X10_STOCK_TIMING"], "1")
             args = start.call_args.args[0]
             self.assertIn("if=none,id=sys,format=raw,snapshot=on,file=sd.raw", args)
             self.assertIn("sd-card,bus=mid-sd,drive=sys", args)

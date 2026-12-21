@@ -145,7 +145,8 @@ def run(entry, payload, expected_r2, image, tree, *, external_ramdisk=None, afte
         env.pop("MID4X10_LVDS", None)
         env.pop("MID4X10_STOCK_TIMING", None)
         if stock_timing:
-            require(diskless_board, "stock timing requires a diskless board")
+            require(diskless_board or (lvds and dw_card is not None),
+                    "stock timing requires the diskless board or a DW card with LVDS")
             env["MID4X10_STOCK_TIMING"] = "1"
         if diskless_board:
             # The board emulator groups the CRU model with its panel registers.
