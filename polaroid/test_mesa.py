@@ -168,6 +168,26 @@ class MesaTest(unittest.TestCase):
                            b"Rockchip client rejected invalid or unsupported DMA-BUF"):
                 self.assertEqual(marker in data, enabled)
 
+    def test_lima_selection(self):
+        src = Path(__file__).parent / "android/test_lima_client.cc"
+        with tempfile.TemporaryDirectory() as tmp:
+            executable = Path(tmp) / "selector"
+            subprocess.run(["g++", "-std=c++17", "-Wall", "-Wextra", "-Werror", src, "-o", executable],
+                           check=True)
+            subprocess.run([executable], check=True)
+
+    @unittest.skipUnless(os.getenv("LIMA_ALLOC") and os.getenv("VKMS_PAIR_ALLOC"),
+                         "requires both private split node builds")
+    def test_split_allocators(self):
+        for env, tag in (("LIMA_ALLOC", b"Lima render client"), ("VKMS_PAIR_ALLOC", b"VKMS split test")):
+            lib = Path(os.environ[env]) / "libminigbm_gralloc.so"
+            self.assertIn("libdrm.so", dependencies(lib))
+            data = lib.read_bytes()
+            for name in (b"Lima render client", b"VKMS split test", b"QEMU Rockchip render client"):
+                self.assertEqual(name + b": guarded PRIME imports" in data, name == tag)
+            self.assertIn(b"drmGetCap", data)
+            self.assertIn(b"Failed to release Rockchip master", data)
+
     def test_mapper_requires_explicit_selection(self):
         from android.build_lvds_gralloc import build
         from qemu_early import early

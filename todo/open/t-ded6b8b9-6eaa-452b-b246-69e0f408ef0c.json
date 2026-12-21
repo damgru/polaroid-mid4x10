@@ -1,0 +1,17 @@
+{
+  "tadu": 2,
+  "id": "t-ded6b8b9-6eaa-452b-b246-69e0f408ef0c",
+  "title": "Enable Lima render-only PRIME imports with a separate Rockchip primary allocator",
+  "state": "in_progress",
+  "category": "general",
+  "type": "task",
+  "priority": "high",
+  "created": "2026-12-21",
+  "started": "2026-12-21",
+  "assignees": [
+    "agent:codex"
+  ],
+  "notes": [
+    "ARM allocator and import-only client passed VKMS role test with both metadata backings. Board build refused VKMS. Real Rockchip to Lima DMA-BUF import and GPU rendering still unverified."
+  ]
+}

@@ -834,6 +834,32 @@ checks the tested binary digest before replacing the library on the
 temporary image. Repeat the ARM probes before updating that digest
 for a new product. This check is independent of Launcher3 and EGL.
 
+### Rockchip display and Lima render clients
+
+The board has separate DRM drivers. Stock minigbm has no Lima backend.
+Use the standard Rockchip dumb backend for the allocator and share its
+linear layout rules with import-only clients. The allocator service must
+open a Rockchip primary node with PRIME export. Other processes must open
+a Lima render node with PRIME import. The existing node scan can skip a
+wrong driver without assuming card order. Device permissions remain the
+access boundary. The process name only selects the role.
+
+```sh
+python3 -B polaroid/android/build_lvds_gralloc.py --lima "$AOSP" "$lab/lima"
+python3 -B polaroid/android/build_lvds_gralloc.py --vkms-pair "$AOSP" "$lab/vkms-pair"
+python3 -B polaroid/ram/mapper_render.py --aosp "$AOSP" --product "$PRODUCT_OUT" \
+  --kernel "$VM_BUILD/arch/arm/boot/zImage" --driver "$lab/vkms-pair/libminigbm_gralloc.so" \
+  --mapper "$lab/lvds-mapper/mapper.minigbm.so" --require-reserved
+```
+
+Only the test build accepts VKMS for both roles. The ARM test passed with
+both metadata backings, a 64-byte client region and bidirectional pixel
+checks at 1024×600 and 1×1. Substituting the Lima build on VKMS failed at
+gralloc_open as expected. Keep both builds outside the product pending
+a real two-device test. VKMS cannot establish cross-driver attachment,
+GPU synchronization, Mesa rendering or physical scanout. Never install
+the VKMS test library on hardware.
+
 ### PWM backlight policy
 
 The class directory lets drm_hwcomposer enumerate devices. The actual
