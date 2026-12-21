@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Build a private, loaderless RK3126 Android SD diagnostic. Never open a device for writing."""
+"""Build a private RK3126 Android SD diagnostic. Never open a device for writing."""
 import argparse
 import os
 from pathlib import Path
@@ -13,7 +13,7 @@ from check_fdt_relocation import relocate
 from check_radio import cells
 from check_sd_parm import selection
 from check_sd_routing import check_console, check_routing
-from check_sd_selector import load
+from check_sd_selector import checked_loader, headers, load
 from check_stock import BOOT, read_local, require
 from loader_cmdline import android_record
 from qemu_early import TRUST_BASE, TRUST_SIZE, android_entry, check_sd_medium, observe, verify_slot
@@ -21,6 +21,7 @@ from qemu_handoff import compare, run as decompress
 from qemu_stock_reset import run
 from ram.sd_card import MIB, PRODUCT_FSTAB
 from ram.system_disk import first_stage
+from recover_boot_regions import SLOT, STARTS
 from sd_boot import pack_card, parameter_slots
 from sd_guard import geometry, partition_table
 
@@ -72,7 +73,37 @@ def check_tree(path, uid):
     return line.rstrip("\n")
 
 
+def store_uboot(disk, selector, inputs):
+    """Populate only the existing U-Boot extent of a new private diagnostic."""
+    from check_mini_storage import replay
+
+    partition = read_local(selector, 4 * SLOT)
+    expected = checked_loader(partition)
+    disk.seek(64 * 512)
+    record = disk.read(2048)
+    require(record == headers()[2], "expected SD boot selector")
+    disk.seek(8064 * 512)
+    tail = disk.read(8192)
+    require(tail == bytes(8192), "unexpected SD metadata")
+    start = STARTS[0] * 512
+    require(start + len(partition) == STARTS[1] * 512, "U-Boot extent mismatch")
+    disk.seek(start)
+    require(disk.read(len(partition)) == bytes(len(partition)), "occupied U-Boot extent")
+    disk.seek(start)
+    require(disk.write(partition) == len(partition), "short U-Boot write")
+    disk.seek(start)
+    require(disk.read(len(partition)) == partition, "U-Boot readback failed")
+    for failed in range(5):
+        payload = replay(inputs, record, tail=tail, card=disk, stored=True, failed=failed)
+        require(payload == (expected if failed < 4 else bytes(len(expected))), "wrong SD payload")
+        if failed == 0:
+            first = payload
+    print("PASS MiniLoader SD reads of four U-Boot copies and exhausted retry path")
+    return first
+
+
 def assemble(args, tmp):
+    require(not args.store_uboot or args.selector_record, "stored U-Boot needs --selector-record")
     check_system(args.system)
     kernel, _ = check_build(args.build)
     init = read_local(args.product / "ramdisk/init", 8 * MIB)
@@ -89,7 +120,11 @@ def assemble(args, tmp):
     uid = str(UUID(partition_table(card)[0]["uuid"]))
     payload = first_stage(init, sd=True, metadata=True, sd_guard_uuid=uid, sd_extents=geometry(card))
     verify_slot(kernel, payload, uid, read_local(zimage, BOOT), blob)
-    loader = load(args.selector)
+    if args.store_uboot:
+        with card.open("r+b") as disk:
+            loader = store_uboot(disk, args.selector, args.store_uboot)
+    else:
+        loader = load(args.selector)
     with card.open("rb") as disk, args.system.open("rb") as raw:
         disk.seek(next(iter(parameter_slots())))
         parameter, storage = selection(loader, disk.read(128 * 512), stock=False,
@@ -98,7 +133,7 @@ def assemble(args, tmp):
         for _ in range(2048):
             block = raw.read(MIB)
             require(len(block) == MIB and block == disk.read(MIB), "system partition readback failed")
-    cpu = run(args.monitor, args.selector, relocate=True)
+    cpu = run(args.monitor, args.selector, relocate=True, sd_payload=loader)
     jumps = []
     # Keep the packed board tree unchanged before the firmware fixups.
     tree = (tmp / "sd.dtb").read_bytes()
@@ -146,6 +181,8 @@ if __name__ == "__main__":
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--selector-record", action="store_true",
                         help="include the stock SD selector fixture in the private file, without an early loader")
+    parser.add_argument("--store-uboot", type=Path, metavar="RKBIN_INPUTS",
+                        help="include verified private U-Boot copies and replay the pinned MiniLoader reads")
     for name in ("build", "product", "system", "stock_dtb", "boot", "recovery",
                  "parm", "selector", "monitor", "output"):
         parser.add_argument(name, type=Path)

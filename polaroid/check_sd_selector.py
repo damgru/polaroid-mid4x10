@@ -15,7 +15,11 @@ MEDIA = {0: "SD", 2: "eMMC"}
 
 
 def load(path):
-    data = read_local(path, 4 * SLOT)
+    return checked_loader(read_local(path, 4 * SLOT))
+
+
+def checked_loader(data):
+    require(len(data) == 4 * SLOT, "expected a complete U-Boot partition")
     slot = data[:SLOT]
     require(data == slot * 4, "expected the four matching locally recovered slots")
     check_slot(slot)

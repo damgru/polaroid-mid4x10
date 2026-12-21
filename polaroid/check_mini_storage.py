@@ -1,0 +1,128 @@
+"""RK3126 MiniLoader 2.25 storage selection after relocation, simulated I/O only."""
+from check_rkbin import pinned
+from check_stock import require
+from recover_boot_regions import SLOT
+
+BASE = 0x63001000 - 0x3bc
+NAND, EMMC, SD = 0x6300ff5c, 0x6300ffa0, 0x6300ffe4
+
+
+def replay(inputs, record, *, emmc=True, sd_error=None, emmc_error=False, tail=bytes(8192),
+           card=None, overlay=None, failed=0, stored=False):
+    from unicorn import Uc, UC_ARCH_ARM, UC_MODE_THUMB, UC_HOOK_CODE
+    from unicorn.arm_const import (UC_ARM_REG_R0 as R0, UC_ARM_REG_R1 as R1,
+                                   UC_ARM_REG_R2 as R2, UC_ARM_REG_R3 as R3,
+                                   UC_ARM_REG_PC as PC, UC_ARM_REG_SP as SP,
+                                   UC_ARM_REG_LR as LR)
+
+    image = pinned(inputs, "rk312xminiloaderall.bin")
+    require(not (stored and overlay is not None), "cannot overlay a populated card")
+    scan = stored or overlay is not None
+    require(not scan or card is not None, "missing card for MiniLoader scan")
+    require(0 <= failed <= 4, "invalid copy failure count")
+    cpu = Uc(UC_ARCH_ARM, UC_MODE_THUMB)
+    cpu.mem_map(0x63000000, 0x300000)
+    cpu.mem_write(BASE + 0x3bc, image[0x3bc:])
+    if scan:
+        cpu.mem_map(0x60000000, SLOT)
+    stop = 0x632ff000
+    reads = []
+    probes = []
+    attempts = []
+    slots = []
+
+    def word(address):
+        return int.from_bytes(cpu.mem_read(address, 4), "little")
+
+    def hook(vm, address, size, context):
+        offset = address - BASE
+        port = vm.reg_read(R0)
+        result = 0
+        if offset == 0x9838:  # no NAND on this board
+            probes.append("nand")
+            result = 1
+        elif offset == 0x3f34:  # controller initialization
+            probes.append(port)
+            result = int((port == 2 and not emmc) or (port == 0 and sd_error == "init"))
+        elif offset == 0x3ae8:  # sector read
+            sector, count, buf = (vm.reg_read(r) for r in (R1, R2, R3))
+            if sector >= 16384:
+                require(port == 0, "unexpected medium for U-Boot read")
+                require(count in (4, 642), "unexpected U-Boot sector count")
+                if count == 642:
+                    require(buf == 0x60000000, "wrong U-Boot destination")
+                slots.append(sector)
+                require(card is not None, "missing SD backing")
+                start = (sector - 16384) * 512
+                if count == 642 and start < failed * SLOT:
+                    vm.reg_write(R0, 1)
+                    vm.reg_write(PC, vm.reg_read(LR))
+                    return
+                if overlay is not None:
+                    data = overlay[start:start + count * 512]
+                else:
+                    card.seek(sector * 512)
+                    data = card.read(count * 512)
+                require(len(data) == count * 512, "short MiniLoader read")
+                vm.mem_write(buf, data)
+                vm.reg_write(R0, 0)
+                vm.reg_write(PC, vm.reg_read(LR))
+                return
+            reads.append((port, sector, count))
+            require((sector, count) in [(64, 4), (8064, 16)], "unexpected probe read")
+            result = int(port == 0 and sector == sd_error)
+            if port == 2 and sector == 64 and emmc_error:
+                result = 1
+            if not result:
+                data = record if port == 0 and sector == 64 else bytes(count * 512)
+                if port == 0 and sector == 8064:
+                    data = tail
+                require(len(data) == count * 512, "short MiniLoader read")
+                vm.mem_write(buf, data)
+        elif offset == 0x46bc:  # simulate return to caller without booting
+            attempts.append(word(0x63010028))
+            result = 0xffffffff
+        elif offset == 0x4720 and not scan:
+            raise ValueError("unexpected LOADER header on diagnostic card")
+        elif offset == 0x3b70:
+            raise ValueError("unexpected storage write")
+        elif offset not in (0x3c00, 0xcac, 0xce0, 0x8e0, 0xb9be, 0x87e):
+            return
+        vm.reg_write(R0, result)
+        vm.reg_write(PC, vm.reg_read(LR))
+
+    cpu.hook_add(UC_HOOK_CODE, hook)
+    cpu.reg_write(SP, stop - 4096)
+    for offset in (0xc370, 0xc310):
+        cpu.reg_write(LR, stop | 1)
+        cpu.emu_start(BASE + offset + 1, stop, count=10000)
+        require(cpu.reg_read(PC) == stop, "storage call did not return")
+        if offset == 0xc370:
+            require(cpu.reg_read(R0) == 0, "storage init failed")
+    require(probes == ["nand", 2, 0], "unexpected probe order")
+    chosen = word(0x63010028)
+    kind = cpu.reg_read(R0)
+    if card is not None:
+        if scan:
+            require((chosen, kind, word(SD + 4)) == (SD, 4, 1), "MiniLoader did not select SD")
+        # Stop before payload validation or execution. Retry failed sector reads.
+        end = BASE + (0x474e if scan and failed < 4 else 0x4716)
+        cpu.reg_write(SP, stop - 8192)
+        cpu.emu_start(BASE + 0x46e3, end, count=10000)
+        require(cpu.reg_read(PC) == end, "wrong scan exit")
+        if scan:
+            expected = []
+            for i in range(4):
+                start = 16384 + i * 2048
+                expected.append(start)
+                if i == failed:
+                    expected.append(start + 4)
+                    break
+                expected.extend([start + 4] * 3 + [start + 1024])
+            require(slots == expected, "wrong U-Boot copy or retry sequence")
+            return bytes(cpu.mem_read(0x60000000, 328604))
+        require(slots == list(range(16384, 24576, 1024)), "incomplete empty scan")
+    cpu.emu_start(BASE + 0xc445, BASE + 0xc462, count=100)
+    require(cpu.reg_read(PC) == BASE + 0xc462, "unexpected retry exit")
+    require(attempts == ([SD, EMMC] if chosen == SD else [chosen]), "wrong fallback")
+    return (chosen, kind, word(EMMC + 4), word(SD + 4), reads)

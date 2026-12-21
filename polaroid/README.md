@@ -1535,12 +1535,13 @@ a device or infer that the board can cold boot without working eMMC.
 
 ### Private board SD diagnostic without virtual device edits
 
-`board_sd.py` creates a **loaderless diagnostic file only**. Never
+`board_sd.py` creates a **private diagnostic file only**. Never
 write it to a tablet or card. By default the stock selector chooses eMMC
 when it reads the blank sectors at LBA 64. In this default profile only
 the simulator supplies the SD marker. The virtual monitor provides
 the initial reset snapshot and simulated split RAM description. It
-is absent from the output, as are U-Boot and DDR initialization code.
+is absent from the output. The default omits U-Boot. All profiles omit
+DDR initialization and MiniLoader code.
 
 Use the Linux 7.3.9 SD build with GPIO2_A3 detection, the matching
 product ramdisk, a raw Android 17 tablet system, and the private inputs
@@ -1563,6 +1564,23 @@ The record has no executable loader. Both the linked and the relocated
 ARM controller callbacks now read the record and PARM from the same
 file as the boot slot. A missing, truncated, update or modified record
 fails this profile. The parameter window must match its initial read.
+
+For a third private profile add both `--selector-record` and
+`--store-uboot "$RKBIN_INPUTS"` to the build command with a new output
+name. The input directory must contain the pinned MiniLoader used for
+the storage test above. The builder requires a blank U-Boot extent,
+then stores and reads back the four matching local copies at LBA 16384
+through 24575. Keep this image private. It contains factory binaries.
+
+On this file the simulated MiniLoader reader recovered each U-Boot
+copy in turn and exhausted its scan with four unreadable copies.
+The first normal read supplied the bytes for a separate virtual OP-TEE
+reset after an exact match against the pinned factory payload. These
+are separate CPU runs. They do not exercise MiniLoader authentication
+or its handoff. Relocated bootrk fetched 17146 kernel sectors, 3104
+ramdisk sectors and a 29681-byte board DTB from this same file. The
+kernel reached the pre-IRQ checkpoint with the board tree. This run
+stopped before Android init. Do not write the file to physical media.
 
 With the stored record the factory code selected SD mode 1 and never
 requested eMMC initialization, including when its simulated eMMC

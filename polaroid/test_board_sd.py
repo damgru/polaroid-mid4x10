@@ -22,6 +22,51 @@ TOKENS = (
 
 
 class BoardSdTest(unittest.TestCase):
+    def test_stored_loader_requires_selector(self):
+        with self.assertRaisesRegex(ValueError, "needs --selector-record"):
+            board_sd.assemble(Namespace(store_uboot=Path("unused"), selector_record=False), None)
+
+    @unittest.skipUnless(os.getenv("SD_SELECTOR"), "needs private U-Boot")
+    def test_reject_unsafe_loader_layout(self):
+        selector = Path(os.environ["SD_SELECTOR"])
+        start = board_sd.STARTS[0] * 512
+        for offset, reason in ((64 * 512, "boot selector"), (8064 * 512, "metadata"),
+                               (start + 3 * board_sd.SLOT, "occupied")):
+            with self.subTest(offset=offset), tempfile.TemporaryFile() as disk:
+                disk.truncate(board_sd.STARTS[1] * 512)
+                disk.seek(64 * 512)
+                disk.write(board_sd.headers()[2])
+                disk.seek(offset)
+                disk.write(b"X")
+                disk.seek(start)
+                before = disk.read()
+                with self.assertRaisesRegex(ValueError, reason):
+                    board_sd.store_uboot(disk, selector, None)
+                disk.seek(start)
+                self.assertTrue(disk.read() == before)
+
+    @unittest.skipUnless(os.getenv("SD_SELECTOR"), "needs private U-Boot")
+    def test_reject_mismatched_reset_payload(self):
+        with self.assertRaisesRegex(ValueError, "MiniLoader payload differs"):
+            board_sd.run(None, Path(os.environ["SD_SELECTOR"]), sd_payload=b"bad")
+
+    @unittest.skipUnless(os.getenv("SD_SELECTOR") and os.getenv("RKBIN_INPUTS"),
+                         "needs factory U-Boot, pinned MiniLoader and Unicorn")
+    def test_stored_loader_replay(self):
+        selector = Path(os.environ["SD_SELECTOR"])
+        inputs = Path(os.environ["RKBIN_INPUTS"])
+        start, end = (sector * 512 for sector in board_sd.STARTS[:2])
+        with tempfile.TemporaryFile() as disk:
+            disk.seek(64 * 512)
+            disk.write(board_sd.headers()[2])
+            for offset in (start - 1, end):
+                disk.seek(offset)
+                disk.write(b"X")
+            payload = board_sd.store_uboot(disk, selector, inputs)
+            self.assertTrue(payload == board_sd.load(selector))
+            disk.seek(start - 1)
+            self.assertTrue(disk.read() == b"X" + selector.read_bytes() + b"X")
+
     def test_system_rejects_wrong_size(self):
         with tempfile.TemporaryDirectory() as tmp:
             path = Path(tmp) / "system.raw"

@@ -53,8 +53,10 @@ def reset_snapshot(sock):
     return snapshot, stack
 
 
-def run(work, selector, *, clocks=False, relocate=False):
-    payload = load(selector)
+def run(work, selector, *, clocks=False, relocate=False, sd_payload=None):
+    expected = load(selector)
+    payload = expected if sd_payload is None else sd_payload
+    require(payload == expected, "MiniLoader payload differs from verified U-Boot")
     check_virtual_gic(work)
     ram, split, base, size, shm, console = layout(work)
     require(ram == BASE and split and console and "CFG_TEE_CORE_NB_CORE=1" in
