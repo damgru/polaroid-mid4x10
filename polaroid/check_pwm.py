@@ -42,9 +42,17 @@ def check_hwc(log, trace):
             f"unexpected PWM0 cycle {observed}")
 
 
+def console_lines(log):
+    # QEMU writes LF directly. Its register record can interrupt logcat
+    # immediately before the guest's CRLF. Keep the entire write for duties().
+    log = re.sub(rb"^([VDIWEF]/[\w.-]+ *\( *\d+\): [^\r\n]*?)(MID4X10-PWM0 [^\r\n]+)\n\r\n",
+                 rb"\1\n\2\n", log, flags=re.M)
+    return log.replace(b"\r", b"")
+
+
 def check_handoff(log):
     """Check only the initial LVDS handoff through ActivityManager readiness."""
-    log = log.replace(b"\r", b"")
+    log = console_lines(log)
     panel = list(re.finditer(rb"^MID4X10-panel-start$", log, re.M))
     ready = list(re.finditer(rb"^I/boot_progress_ams_ready *\( *(\d+)\): \d+$", log, re.M))
     require(len(panel) == len(ready) == 1, "missing or repeated panel or AMS startup")
@@ -59,7 +67,7 @@ def check_handoff(log):
 
 def check_sweep(log, *, require_boot=False):
     """Match Android framework readback and the final PWM duty for each request."""
-    log = log.replace(b"\r", b"")
+    log = console_lines(log)
     # printk can run between the shell writing a marker and its newline.
     log = re.sub(rb"^(MID4X10-(?:brightness-start|result=0\.\d+))(?=\[ *\d+\.\d+\] )", rb"\1\n", log, flags=re.M)
     require(b"*** WATCHDOG KILLING SYSTEM PROCESS:" not in log and

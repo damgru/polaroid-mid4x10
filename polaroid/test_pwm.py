@@ -68,6 +68,15 @@ class PwmTest(unittest.TestCase):
         check_sweep(log.replace(b"\n", b"\r\n"))
         ready = b"MID4X10-power-boot-complete\n"
         check_sweep(ready + log, require_boot=True)
+        merged = log.replace(b"MID4X10-PWM0 period=1856 duty=458 ctrl=11\n",
+                             b"W/PackageManager(  598): Skipping app data"
+                             b"MID4X10-PWM0 period=1856 duty=458 ctrl=11\n\r\n")
+        check_sweep(merged)
+        for bad in (merged.replace(b"\n\r\n", b"\r\n"), merged.replace(b"duty=458", b"duty=459"),
+                    merged.replace(b"ctrl=11", b"ctrl=12", 1),
+                    merged.replace(b"W/PackageManager(  598): ", b"echo ")):
+            with self.assertRaises(ValueError):
+                check_sweep(bad)
         synced = log.replace(b"result=0.25", b"result=0.2519685").replace(b"duty=458", b"duty=465")
         synced = synced.replace(b"result=0.75", b"result=0.7519685")
         check_sweep(ready + synced.replace(b"start", b"start[  513.328054] binder: release"), require_boot=True)
