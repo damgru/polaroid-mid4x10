@@ -140,7 +140,7 @@ def check_vm_user_boot(samples, log, *, wake=False):
 
 def check_vm_wake(samples, report, windows, identity):
     """Match both window dumps to the same user 0 task and processes."""
-    from check_launch import check_windows
+    from check_launch import check_keyguard, check_windows
     pids = set(re.findall(rb"init: \.\.\. started service 'vm-wake' has pid ([1-9]\d*)\b", samples))
     require(len(pids) == 1, "missing or repeated VM wake helper")
     pid = pids.pop()
@@ -159,6 +159,7 @@ def check_vm_wake(samples, report, windows, identity):
     first = b"\n".join(rows[rows.index(markers[5]) + 1:rows.index(markers[6])]) + b"\n"
     check_windows(first, *owners)
     check_windows(windows, *owners)
+    check_keyguard(windows)
 
 
 def inspect_vm_data(tmp, *, samples=None, wake=False):

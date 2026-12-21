@@ -85,16 +85,21 @@ class BoardSdTest(unittest.TestCase):
                   b"MID4X10-awake\nMID4X10-lock-check=ready\nMID4X10-requested\n"
                   b"MID4X10-wake-result=0\nMID4X10-early-window-start\n" + WINDOWS
                   + b"MID4X10-early-window-end\ndone\n")
-        board_sd.check_vm_wake(samples * 2, report, WINDOWS, owners)
+        unlocked = b"    isKeyguardShowing=false\n"
+        final = WINDOWS.replace(b"  mSleeping", unlocked + b"  mSleeping")
+        board_sd.check_vm_wake(samples * 2, report, final, owners)
+        for state in (b"", b"    isKeyguardShowing=true\n", unlocked * 2):
+            with self.assertRaisesRegex(ValueError, "lock screen"):
+                board_sd.check_vm_wake(samples, report, final.replace(unlocked, state), owners)
         for bad in (report.replace(b"680", b"681"), report.replace(b"ready", b"timeout"), report.replace(b"result=0", b"result=1"),
                     report.replace(b"done", b""), report.replace(b"HAS_DRAWN", b"NO_SURFACE")):
             with self.assertRaises(ValueError):
-                board_sd.check_vm_wake(samples, bad, WINDOWS, owners)
+                board_sd.check_vm_wake(samples, bad, final, owners)
         for key in (b"taskId=3", b"mOwnerUid=10030", b"mCurrentFocus", b"mAwake=true"):
             with self.assertRaises(ValueError):
-                board_sd.check_vm_wake(samples, report, WINDOWS.replace(key, b"wrong"), owners)
+                board_sd.check_vm_wake(samples, report, final.replace(key, b"wrong"), owners)
         with self.assertRaises(ValueError):
-            board_sd.check_vm_wake(samples.replace(b"(pid 222)", b"(pid 223)"), report, WINDOWS, owners)
+            board_sd.check_vm_wake(samples.replace(b"(pid 222)", b"(pid 223)"), report, final, owners)
 
     def test_vm_logcat_rotations(self):
         for names in ([], [b"logcat.001"], [b"logcat", b"logcat.002"],

@@ -2905,7 +2905,9 @@ Replay with `DW_WAKE_DESKTOP` pointing to the private directory containing
 `private.log` and the journal-replayed `data.raw` from the same observation.
 Run `python3 -B -m unittest test_board_sd.BoardSdTest.test_post_boot_desktop`
 from the polaroid directory. The test also rejects a missing focus record
-or a truncated sample window.
+or a truncated sample window. The same Launcher3 instance must gain and
+lose the foreground before wake, then resume and regain it after wake.
+The final window dump must explicitly show the keyguard as hidden.
 
 To isolate EGL, the next control kept the old Gallium, mapper and gralloc
 libraries byte-identical and replaced only libEGL_mid4x10.so. The 105

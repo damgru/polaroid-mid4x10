@@ -53,12 +53,17 @@ class LaunchTests(unittest.TestCase):
         on = system + b"screen_toggled: 1\n"
         off = system + b"screen_toggled: 0\n"
         gained = next(row for row in LOG.splitlines(True) if b"wm_on_top_resumed_gained" in row)
-        boot = on + off + LOG
-        check_wake_transition(boot + on + gained, b"680", owners)
-        for bad in (LOG + on + gained, on + off + on + LOG, boot + on,
-                    boot + on + gained.replace(b"143", b"144"),
-                    boot + on + gained.replace(b"703", b"704"), boot + on + gained + off,
-                    boot + on + gained + gained.replace(b"gained", b"lost")):
+        resume = next(row for row in LOG.splitlines(True) if b"wm_on_resume_called" in row)
+        lost = gained.replace(b"gained", b"lost")
+        boot = on + off + LOG.replace(gained, gained + lost)
+        wake = on + resume + gained
+        check_wake_transition(boot + wake, b"680", owners)
+        for bad in (LOG + wake, on + off + on + LOG, boot + on,
+                    boot.replace(lost, b"") + wake, boot.replace(gained, b"") + wake,
+                    boot.replace(resume + gained + lost, b"") + wake,
+                    boot + on + gained, boot + wake + resume,
+                    boot + wake.replace(b"143", b"144"), boot + wake.replace(b"703", b"704"),
+                    boot + wake + off, boot + wake + lost):
             with self.assertRaises(ValueError):
                 check_wake_transition(bad, b"680", owners)
 

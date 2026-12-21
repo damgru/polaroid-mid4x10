@@ -119,10 +119,22 @@ def check_wake_transition(log, server, owners):
                                       b"UserController: Finished processing BOOT_COMPLETED for u0",
                                       b"screen_toggled: 1"], "expected one sleep and post-broadcast wake")
     launcher = STAMP + uid + rb" +" + pid + rb" +" + pid + rb" I "
-    transitions = re.findall(launcher + rb"wm_on_(top_resumed_gained|top_resumed_lost|paused|stop|destroy)"
-                             rb"_called: \[" + token + b"," + re.escape(CLASS) + rb",[^\n]*\]\r?$",
-                             log[events[-1].end():], re.M)
-    require(transitions[-1:] == [b"top_resumed_gained"], "Launcher3 did not regain top state after wake")
+    lifecycle = re.compile(launcher + rb"wm_on_(resume|top_resumed_gained|top_resumed_lost|paused|stop|destroy)"
+                           rb"_called: \[" + token + b"," + re.escape(CLASS) + rb",[^\n]*\]\r?$", re.M)
+    # A slow first launch can happen after screen-off. Its callbacks must
+    # still be distinct from those used to prove the post-wake resume.
+    before = [state for state in lifecycle.findall(log, 0, events[-1].start())
+              if state in (b"top_resumed_gained", b"top_resumed_lost")]
+    require(before[-2:] == [b"top_resumed_gained", b"top_resumed_lost"],
+            "missing Launcher3 gain and loss before wake")
+    after = lifecycle.findall(log, events[-1].end())
+    require(after[-2:] == [b"resume", b"top_resumed_gained"],
+            "Launcher3 did not resume and regain top state after wake")
+
+
+def check_keyguard(windows):
+    require(re.findall(rb"^    isKeyguardShowing=(\w+)\r?$", windows, re.M) == [b"false"],
+            "lock screen visibility unconfirmed")
 
 
 def check_windows(raw, ui, launcher, token, task):
@@ -245,8 +257,7 @@ def check_launch(console, log, server, windows, *, search_widget=False, resumed_
                           rb"TransitionStep\(from=LOCKSCREEN, to=GONE, value=1\.0, "
                           rb"transitionState=FINISHED,", re.M).search(log, max(post.end(), stopped.end(), ui[3]))
         require(gone, "missing completed lock screen transition")
-        require(re.findall(rb"^    isKeyguardShowing=(\w+)\r?$", windows, re.M) == [b"false"],
-                "lock screen visibility unconfirmed")
+        check_keyguard(windows)
         if recreated:
             relaunch = event(rb"wm_relaunch_resume_activity: \[0," + token + b"," + task + b","
                              + re.escape(SHORT) + rb",[0-9a-fA-F]+\]", max(post.end(), stopped.end()))

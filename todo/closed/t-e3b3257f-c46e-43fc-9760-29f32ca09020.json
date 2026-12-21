@@ -1,0 +1,22 @@
+{
+  "tadu": 2,
+  "id": "t-e3b3257f-c46e-43fc-9760-29f32ca09020",
+  "title": "Reject false desktop wake from late first launch or visible keyguard",
+  "state": "done",
+  "category": "general",
+  "type": "task",
+  "priority": "high",
+  "created": "2026-12-21",
+  "started": "2026-12-21",
+  "assignees": [
+    "agent:codex"
+  ],
+  "notes": [
+    "VM687 replay and synthetic tests passed including rejection of late first launch, missing post-wake resume, and missing, duplicated or visible final keyguard. Early dump still accepts absence of keyguard state."
+  ],
+  "closed": "2026-12-21",
+  "result": "Reject false desktop wake from late first launch or visible keyguard",
+  "evidence": [
+    "Earlier 480-sample desktop replay passes with matching Launcher lifecycle and hidden keyguard. Negative controls reject a late first launch, missing resume and missing, duplicated or visible keyguard. 90 tests passed and 12 skipped."
+  ]
+}
