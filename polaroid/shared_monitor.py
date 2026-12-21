@@ -76,7 +76,8 @@ class Guest:
 
 
 @contextmanager
-def start(tmp, work, selector, build, card, *, trace_rng, sd_payload=None, single_bank=False, dw_qemu=None):
+def start(tmp, work, selector, build, card, *, trace_rng, sd_payload=None, single_bank=False,
+          dw_qemu=None, withhold_rng=False):
     expected = load(selector)
     payload = expected if sd_payload is None else sd_payload
     require(payload == expected, "MiniLoader payload differs from verified U-Boot")
@@ -84,7 +85,9 @@ def start(tmp, work, selector, build, card, *, trace_rng, sd_payload=None, singl
     stock.write_bytes(payload)
     cmd, _ = command(work, tmp, build / "arch/arm/boot/zImage", None, "", card,
                      product_boot=True, relocated_tree=b"", trace_rng=trace_rng,
-                     loader_regs=INPUTS, stock_reset=stock, dw_qemu=dw_qemu)
+                     loader_regs=INPUTS, stock_reset=stock, dw_qemu=dw_qemu, withhold_rng=withhold_rng)
+    if withhold_rng:
+        require(not any("virtio-rng-device" in str(item) for item in cmd), "unexpected RNG in control guest")
     with tempfile.TemporaryDirectory(dir="/tmp") as directory, socket.socket(socket.AF_UNIX) as sock:
         address = directory + "/entry"
         cmd.extend(["-S", "-gdb", f"unix:{address},server=on,wait=off"])

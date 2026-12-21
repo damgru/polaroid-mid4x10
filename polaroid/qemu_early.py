@@ -392,6 +392,19 @@ def seeder_timeout(log):
     return None
 
 
+def check_withheld_rng(log, trace):
+    markers = (b"Loaded kernel module /lib/modules/virtio-rng.ko",
+               b"init: Switching root",
+               b"init: ... started service 'prng_seeder' has pid ",
+               b"prng_seeder: Hanging forever because setup failed: Timed out initializing conditioner")
+    require(not trace.exists(), "unexpected virtual RNG trace")
+    previous = -1
+    for marker in markers:
+        position = log.find(marker)
+        require(position > previous and log.count(marker) == 1, "unexpected RNG control sequence")
+        previous = position
+
+
 def check_vm_rng(log, *, builtin_rng=False):
     core = log.find(b"Loaded kernel module /lib/modules/rng-core.ko")
     rng = log.find(b"Loaded kernel module /lib/modules/virtio-rng.ko")
@@ -977,7 +990,9 @@ def early(build, *, memory=False, full_stock=None, irq=False, timer=False, pid1=
           boot_cpu_only=False, qemu_storage_trace=False, qemu_wakeup_stats=False, qemu_quad=False,
           check_seeder=False, loader_entry=False, relocated_entry=False, same_monitor=False,
           selector_record=False, check_generic_uprobes=False, store_uboot=None, single_bank=False, sd_idblock=None,
-          dw_monitor_qemu=None):
+          dw_monitor_qemu=None, dw_withhold_rng=False):
+    require(not dw_withhold_rng or (dw_monitor_qemu and not qemu_monitor_framework and not qemu_h5_client),
+            "withholding RNG requires the early DW monitor test")
     require(not dw_monitor_qemu or (single_bank and qemu_rng and qemu_monitor and same_monitor
                                     and qemu_sd_guard and boot_cpu_only and not qemu_monitor_usb),
             "DW monitor requires the guarded single-bank shared monitor, boot CPU and virtual RNG")
@@ -1239,7 +1254,8 @@ def early(build, *, memory=False, full_stock=None, irq=False, timer=False, pid1=
                 from shared_monitor import start
                 shared = guests.enter_context(start(Path(tmp), work, loader_fdt, build, card,
                                                     sd_payload=loader_code if store_uboot else None, single_bank=single_bank,
-                                                    trace_rng=qemu_rng is not None, dw_qemu=dw_monitor_qemu))
+                                                    trace_rng=qemu_rng is not None and not dw_withhold_rng,
+                                                    dw_qemu=dw_monitor_qemu, withhold_rng=dw_withhold_rng))
                 relocated = (shared.cpu, kernel, blob)
             elif relocated_entry:
                 from qemu_stock_reset import run as reset_loader
@@ -1324,7 +1340,7 @@ def early(build, *, memory=False, full_stock=None, irq=False, timer=False, pid1=
                 normal = monitor_slot.boot(Path(tmp), build, work, card, path, r2, base, blob,
                                            loader_regs=jumps[0] if jumps else None, shared=shared, trust_nomap=single_bank,
                                            dw_card=bool(dw_monitor_qemu),
-                                           radio=bool(qemu_radio), trace_rng=qemu_rng is not None,
+                                           radio=bool(qemu_radio), trace_rng=qemu_rng is not None and not dw_withhold_rng,
                                            h5_client=qemu_h5_client is not None,
                                            framework=qemu_monitor_framework, health=bool(qemu_monitor_health),
                                            low_rate=qemu_low_rate, usb=qemu_monitor_usb,
@@ -1362,7 +1378,10 @@ def early(build, *, memory=False, full_stock=None, irq=False, timer=False, pid1=
                         print(f"PASS H5 VQ0 ROM {qemu_rom} download and HCI reset on simulated serdev")
                     print("PASS RTL8723BS H5 SYNC and CONFIG on simulated serdev")
                 print("PASS kernel command line matches ARM SD selection and /chosen")
-                if qemu_rng is not None:
+                if dw_withhold_rng:
+                    check_withheld_rng(normal, Path(tmp) / "rng.trace")
+                    print("CONTROL: prng_seeder conditioner timed out without the virtual RNG device")
+                elif qemu_rng is not None:
                     from qemu_handoff import check_rng_transfer
                     check_vm_rng(normal, builtin_rng=builtin_rng)
                     check_rng_transfer((Path(tmp) / "rng.trace").read_bytes())
@@ -1418,6 +1437,8 @@ if __name__ == "__main__":
                         help="skip platform secondary reset preparation and check the limit before PID 1")
     parser.add_argument("--rockchip-fixups", action="store_true",
                         help="model Rockchip FDT and initrd reservations and check them before CMA")
+    parser.add_argument("--dw-withhold-rng", action="store_true",
+                        help="negative control: keep the RNG module but omit the DW monitor guest RNG device")
     parser.add_argument("--dw-monitor-qemu", type=Path,
                         help="use a patched QEMU DesignWare host for the shared OP-TEE SD guest")
     parser.add_argument("--single-bank", action="store_true",
@@ -1508,6 +1529,7 @@ if __name__ == "__main__":
               loader_entry=args.loader_entry, relocated_entry=args.relocated_entry, same_monitor=args.same_monitor,
               selector_record=args.selector_record, store_uboot=args.store_uboot,
               single_bank=args.single_bank, sd_idblock=args.sd_idblock, dw_monitor_qemu=args.dw_monitor_qemu,
+              dw_withhold_rng=args.dw_withhold_rng,
               check_generic_uprobes=args.check_generic_uprobes,
               loader_fdt=args.loader_fdt, loader_args=args.loader_args, trust_gap=args.trust_gap,
               qemu_monitor=args.qemu_monitor, qemu_radio=args.qemu_radio, qemu_h5=args.qemu_h5,

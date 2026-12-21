@@ -100,6 +100,40 @@ class SharedMonitorTransferTest(unittest.TestCase):
         with self.assertRaisesRegex(ValueError, "DW monitor requires"):
             qemu_early.early(Path("unused"), dw_monitor_qemu=Path("unused"))
 
+    def test_withheld_rng_is_opt_in(self):
+        from ram.rockchip_boot import command
+        for options in ({}, {"dw_monitor_qemu": Path("qemu"), "qemu_monitor_framework": True}):
+            with self.assertRaisesRegex(ValueError, "withholding RNG"):
+                qemu_early.early(Path("unused"), dw_withhold_rng=True, **options)
+        with self.assertRaisesRegex(ValueError, "RNG control"):
+            command(None, None, None, None, "", withhold_rng=True, trace_rng=True,
+                    dw_qemu=Path("qemu"), stock_reset=Path("stock"))
+
+    def test_withheld_rng_requires_ordered_timeout(self):
+        trace = Mock()
+        trace.exists.return_value = False
+        events = [b"Loaded kernel module /lib/modules/virtio-rng.ko", b"init: Switching root",
+                  b"init: ... started service 'prng_seeder' has pid 14",
+                  b"prng_seeder: Hanging forever because setup failed: Timed out initializing conditioner"]
+        log = b"\n".join(events)
+        qemu_early.check_withheld_rng(log, trace)
+        for bad in (log + events[-1], log.replace(events[0], b""), b"\n".join(reversed(events))):
+            with self.assertRaises(ValueError):
+                qemu_early.check_withheld_rng(bad, trace)
+        trace.exists.return_value = True
+        with self.assertRaisesRegex(ValueError, "unexpected virtual RNG trace"):
+            qemu_early.check_withheld_rng(log, trace)
+
+    @unittest.skipUnless(os.getenv("DW_CONTROL_LOGS"), "needs guest logs without virtio RNG device")
+    def test_withheld_rng_guest(self):
+        from monitor_slot import verify_slot_boot
+        folder = Path(os.environ["DW_CONTROL_LOGS"])
+        log = (folder / "normal.log").read_bytes()
+        verify_slot_boot(log, (folder / "secure.log").read_bytes(), dw_card=True)
+        qemu_early.check_withheld_rng(log, folder / "rng.trace")
+        with self.assertRaisesRegex(ValueError, "prng_seeder failed"):
+            qemu_early.check_vm_rng(log, builtin_rng=True)
+
     def test_dw_environment_is_private_to_guest(self):
         from ram.rockchip_boot import monitor_env
         with patch.dict(os.environ, MID4X10_EMPTY_SLOT="1", MID4X10_CARD="0", MID4X10_GIC_ALIAS="0"):

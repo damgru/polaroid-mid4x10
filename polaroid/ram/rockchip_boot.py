@@ -75,7 +75,10 @@ def monitor_env(dw_qemu):
 
 
 def command(work, tmp, kernel, ram, args, card=None, *, product_boot=False, touch=False,
-            relocated_tree=None, trace_rng=False, dual=False, quad=False, loader_regs=None, stock_reset=None, dw_qemu=None):
+            relocated_tree=None, trace_rng=False, dual=False, quad=False, loader_regs=None, stock_reset=None,
+            dw_qemu=None, withhold_rng=False):
+    if withhold_rng and (not dw_qemu or not stock_reset or trace_rng):
+        raise ValueError("RNG control requires a DW shared monitor without tracing")
     check_virtual_gic(work)
     ram_base, split, base, size, shm, console = layout(work)
     rkram = ram_base == 0x60000000
@@ -151,7 +154,7 @@ def command(work, tmp, kernel, ram, args, card=None, *, product_boot=False, touc
             cmd.extend(["-object", "rng-random,id=entropy,filename=/dev/urandom",
                         "-device", "virtio-rng-device,rng=entropy,bus=virtio-mmio-bus.0",
                         "-trace", "enable=virtio_rng_pushed,file=" + str(tmp / "rng.trace")])
-        else:
+        elif not withhold_rng:
             cmd.extend(["-device", "virtio-rng-device"])
     if touch:
         cmd.extend(["-global", "virtio-mmio.force-legacy=false",

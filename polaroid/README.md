@@ -1797,9 +1797,26 @@ consumed the bytes. With test KeyMint,
 SurfaceFlinger started at 63.4 and 67.1 s of guest uptime. This
 comparison changes both the secure environment and the RNG. It cannot
 isolate the cause of the earlier failure or establish hardware support.
+
+To isolate the virtual RNG, append `--dw-withhold-rng` to the same
+command, keeping `--qemu-rng` so the driver stays in the initramfs.
+Only the shared guest omits the virtio-rng device and its trace. This
+negative control requires the driver load, root switch, seeder start
+and explicit conditioner timeout in order. The regular RNG check
+rejects this log. Neither test changes the tablet.
+
+In the control guest, the seeder reported it would hang at 24.2 s.
+The test KeyMint still confirmed early boot ended, vdc exited with
+status zero at 27.5 s, and Zygote and SurfaceFlinger started at 75.4
+and 80.9 s. The missing virtual device reproduces the seeder failure
+without reproducing the keystore2 crash in this configuration.
+This does not validate any other entropy source or a secure device boot.
+
 For replay with test_shared_monitor, set DW_MONITOR_LOGS to a private
 directory with normal.log, secure.log, rng.trace and the four rejection
 logs named wrong-medium.log, wrong-uuid.log, wrong-card.log and short-data.log.
+Set DW_CONTROL_LOGS to a separate directory with normal.log and secure.log
+from the control run.
 
 #### Private normal-mode SD boot block
 
