@@ -1,0 +1,19 @@
+{
+  "tadu": 2,
+  "id": "t-44d04790-5d23-48a4-8d19-e3ace0131fa4",
+  "title": "Build the fixed Mapper5 for the LVDS guest from the tablet Soong graph",
+  "state": "done",
+  "category": "general",
+  "type": "task",
+  "priority": "high",
+  "created": "2026-12-21",
+  "started": "2026-12-21",
+  "assignees": [
+    "agent:codex"
+  ],
+  "closed": "2026-12-21",
+  "result": "Build the fixed Mapper5 for the LVDS guest from the tablet Soong graph",
+  "evidence": [
+    "Two identical ARMv7 Mapper5 builds from the tablet Soong graph. ARM VKMS control failed reserved region with both memory types. New mapper passed --require-reserved for heap and memfd, and passed both pixel sizes. Pinned library staged in disposable LVDS SD image with e2fsck and readback."
+  ]
+}

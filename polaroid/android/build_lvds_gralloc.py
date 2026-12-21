@@ -11,19 +11,31 @@ DIGEST = "98e9054d5f98c3d107c25be6ac240c0b4bb858717860657641479595d3ec3103"
 LIB = "libminigbm_gralloc.so"
 
 
-def build(aosp, dest, *, render=False):
+def build(aosp, dest, *, render=False, mapper=False):
+    if mapper and render:
+        raise ValueError("choose a single library")
+    if mapper:
+        source = "external/minigbm/cros_gralloc/mapper_stablec/Mapper.cpp"
+        digest = "1654d05e943bf07040285904173af8ca8adf710771fc2ecc79f7fa87a169a482"
+        module = "cros_gralloc/mapper_stablec/mapper.minigbm"
+        library = "mapper.minigbm.so"
+        patch_name = "mid4x10-mapper-reserved.patch"
+    else:
+        source, digest, library = SOURCE, DIGEST, LIB
+        module = "libminigbm_gralloc"
+        patch_name = "mid4x10-lvds-gralloc.patch"
     if dest.is_relative_to(aosp) or dest.is_relative_to(Path(__file__).resolve().parents[2]):
         raise ValueError("use a new private directory outside the source trees")
-    if hashlib.sha256((aosp / SOURCE).read_bytes()).hexdigest() != DIGEST:
+    if hashlib.sha256((aosp / source).read_bytes()).hexdigest() != digest:
         raise ValueError("unexpected minigbm source")
-    base = ("out-mid4x10/soong/.intermediates/external/minigbm/libminigbm_gralloc/"
+    base = (f"out-mid4x10/soong/.intermediates/external/minigbm/{module}/"
             "android_vendor_arm_armv7-a-neon_cortex-a7_shared/")
-    obj = base + "obj/external/minigbm/cros_gralloc/cros_gralloc_driver.o"
-    target = base + "unstripped/" + LIB
+    obj = base + "obj/" + str(Path(source).with_suffix(".o"))
+    target = base + "unstripped/" + library
     commands = subprocess.check_output(["prebuilts/build-tools/linux-x86/bin/ninja", "-f",
                                         "out-mid4x10/combined-polaroid_mid4x10.ninja",
                                         "-t", "commands", target], cwd=aosp, text=True)
-    compile_cmd, = [shlex.split(line) for line in commands.splitlines() if line.endswith(" " + SOURCE)]
+    compile_cmd, = [shlex.split(line) for line in commands.splitlines() if line.endswith(" " + source)]
     link_cmd = shlex.split(commands.splitlines()[-1])
     if compile_cmd[0] == "PWD=/proc/self/cwd":
         compile_cmd.pop(0)
@@ -34,10 +46,10 @@ def build(aosp, dest, *, render=False):
     if rsp.count(obj) != 1 or compile_cmd[compile_cmd.index("-MF") + 1] != obj + ".d":
         raise ValueError("unexpected object or dependency layout")
     dest.mkdir()
-    src = dest / "cros_gralloc_driver.cc"
-    src.write_bytes((aosp / SOURCE).read_bytes())
-    subprocess.run(["git", "apply", "--unidiff-zero", "-p2",
-                    Path(__file__).with_name("mid4x10-lvds-gralloc.patch").resolve()], cwd=dest, check=True)
+    src = dest / Path(source).name
+    src.write_bytes((aosp / source).read_bytes())
+    subprocess.run(["git", "apply", "--unidiff-zero", "-p3" if mapper else "-p2",
+                    Path(__file__).with_name(patch_name).resolve()], cwd=dest, check=True)
     if render:
         base_dir = Path(__file__).resolve().parent
         patch = (base_dir / "mid4x10-vkms-render.patch").read_bytes()
@@ -46,14 +58,18 @@ def build(aosp, dest, *, render=False):
         subprocess.run(["git", "apply", "--unidiff-zero", "-p2", "-"], cwd=dest, input=patch, check=True)
         compile_cmd.extend(["-iquote", str(base_dir / "vkms")])
     outputs = {obj: str(dest / "driver.o"), obj + ".d": str(dest / "driver.d"),
-               SOURCE: str(src), target: str(dest / LIB)}
-    compile_cmd.extend(["-iquote", str(Path(SOURCE).parent), f"-ffile-prefix-map={dest}=private-gralloc"])
+               source: str(src), target: str(dest / library)}
+    compile_cmd.extend(["-iquote", str(Path(source).parent), f"-ffile-prefix-map={dest}=private-gralloc"])
     pos = link_cmd.index("@" + target + ".rsp")
     link_cmd[pos:pos + 1] = rsp
     for cmd in (compile_cmd, link_cmd):
         subprocess.run([outputs.get(arg, arg) for arg in cmd], cwd=aosp, check=True)
     strip = Path(link_cmd[0]).with_name("llvm-strip")
-    subprocess.run([strip, "--strip-unneeded", dest / LIB], cwd=aosp, check=True)
+    subprocess.run([strip, "--strip-unneeded", dest / library], cwd=aosp, check=True)
+    if mapper:
+        if b"AIMapper_loadIMapper" not in (dest / library).read_bytes():
+            raise ValueError("missing Mapper5 entry point")
+        return
     binary = (dest / LIB).read_bytes()
     if (b"QEMU Rockchip render client: guarded PRIME imports" in binary) != render:
         raise ValueError("unexpected render client selection")
@@ -65,6 +81,8 @@ if __name__ == "__main__":
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("aosp", type=Path)
     parser.add_argument("output", type=Path)
-    parser.add_argument("--render", action="store_true", help="VM-only Rockchip render node imports")
+    mode = parser.add_mutually_exclusive_group()
+    mode.add_argument("--mapper", action="store_true", help="rebuild Mapper5 with the reserved region fix")
+    mode.add_argument("--render", action="store_true", help="VM-only Rockchip render node imports")
     args = parser.parse_args()
-    build(args.aosp.resolve(), args.output.resolve(), render=args.render)
+    build(args.aosp.resolve(), args.output.resolve(), render=args.render, mapper=args.mapper)

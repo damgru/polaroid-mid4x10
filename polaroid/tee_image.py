@@ -164,9 +164,19 @@ def wakeup_guest_policy(policy):
     return policy + b"\n" + b"\n".join(children) + b"\n"
 
 
+def lvds_mapper_bytes(path):
+    # This pinned private ARM build passed both reserved-region probes.
+    require(path.name == "mapper.minigbm.so", "expected Mapper5 library")
+    data = read_local(path, 8 << 20)
+    require(hashlib.sha256(data).hexdigest() == "b2f7e3bd7c1b3fa6ee5dd91b733667d90540fafa80cf333a6834f5856976a003",
+            "untested LVDS Mapper5 build")
+    return data
+
+
 def stage(tmp, aosp, product, client, graphics=None, *, vm_runtime=False, odsign=False, vm_launcher=False,
           preopt=False, vm_audio=None, vm_compact_heap=False, vm_touch=None, h5_client=None, low_rate=False, usb=False,
-          vm_single_queue=False, vm_media_speed=False, vm_wakeup=False, lvds_mesa=None, lvds_gralloc=None):
+          vm_single_queue=False, vm_media_speed=False, vm_wakeup=False, lvds_mesa=None, lvds_gralloc=None, lvds_mapper=None):
+    require(not lvds_mapper or lvds_gralloc, "LVDS mapper requires the VM allocator")
     require(not lvds_gralloc or lvds_mesa, "LVDS allocator requires the VM Mesa profile")
     require(not (graphics and lvds_mesa), "choose one VM display backend")
     require(not vm_media_speed or (vm_runtime and preopt), "media speed requires VM runtime and preopt")
@@ -321,6 +331,8 @@ def stage(tmp, aosp, product, client, graphics=None, *, vm_runtime=False, odsign
         data = read_local(lvds_gralloc, 8 << 20)
         require(b"Failed to release Rockchip master" in data, "missing Rockchip master handling")
         add("lib/" + lvds_gralloc.name, data, "same_process_hal_file", replace=True)
+    if lvds_mapper:
+        add("lib/hw/mapper.minigbm.so", lvds_mapper_bytes(lvds_mapper), "same_process_hal_file", replace=True)
     if graphics or lvds_mesa:
         for path, data in (lvds_libraries(lvds_mesa) if lvds_mesa else vkms_libraries(graphics)):
             add(path, data, "same_process_hal_file", replace=True)

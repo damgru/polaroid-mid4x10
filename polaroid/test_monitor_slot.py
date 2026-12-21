@@ -340,6 +340,7 @@ class SlotTest(unittest.TestCase):
                 shared = Mock()
                 stream = shared.vm.stdin = BytesIO()
                 records = [b"", b"started service 'surfaceflinger' has pid 315\n",
+                           b"I/boot_progress_pms_ready(  624): 259000\n"
                            b"I/boot_progress_ams_ready(  624): 327076\n", first, last, b"done\n"]
                 sent = []
                 def poll():
@@ -357,6 +358,10 @@ class SlotTest(unittest.TestCase):
                                       health=True, desktop=True, brightness=True, stop=b"done")
                 self.assertEqual(sent[1], b"")
                 self.assertIn(b"am_proc_bound:I", sent[2])
+                preload = b"cmd activity set-app-zygote-preload-timeout 90000"
+                self.assertNotIn(preload, sent[2])
+                self.assertEqual(stream.getvalue().count(preload), 1)
+                self.assertLess(sent[3].index(preload), sent[3].index(b"dumpsys -t 45 battery"))
                 self.assertNotIn(b"set-brightness", sent[2])
                 self.assertLess(sent[3].index(b"dumpsys -t 45 battery"), sent[3].index(b"set-brightness"))
                 self.assertNotIn(secure_guest.DESKTOP, sent[4])

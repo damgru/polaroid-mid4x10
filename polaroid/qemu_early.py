@@ -1087,7 +1087,9 @@ def early(build, *, memory=False, full_stock=None, irq=False, timer=False, pid1=
           selector_record=False, check_generic_uprobes=False, store_uboot=None, single_bank=False, sd_idblock=None,
           dw_monitor_qemu=None, dw_withhold_rng=False, dw_crypto_v1=None, check_all_uprobes=False,
           dw_jitter=None, dw_lvds=False, dw_lvds_mesa=None, dw_lvds_gralloc=None,
-          dw_backlight=False, dw_brightness=False, dw_vm_runtime=False, dw_desktop=None):
+          dw_backlight=False, dw_brightness=False, dw_vm_runtime=False, dw_desktop=None, dw_lvds_mapper=None):
+    require(not dw_lvds_mapper or (dw_desktop and dw_lvds_gralloc),
+            "VM Mapper5 requires --dw-desktop and --dw-lvds-gralloc")
     require(not dw_desktop or (dw_vm_runtime and not qemu_monitor_health and not qemu_monitor_desktop),
             "DW desktop requires --dw-vm-runtime without the VKMS Health or desktop options")
     require(not dw_vm_runtime or (dw_brightness and dw_lvds_mesa),
@@ -1252,7 +1254,8 @@ def early(build, *, memory=False, full_stock=None, irq=False, timer=False, pid1=
                                   preopt=bool(qemu_monitor_health or dw_brightness),
                                   low_rate=qemu_low_rate, usb=qemu_monitor_usb, vm_compact_heap=qemu_compact_heap,
                                   vm_single_queue=qemu_single_queue, vm_media_speed=qemu_media_speed,
-                                  vm_wakeup=qemu_wakeup_stats, lvds_mesa=dw_lvds_mesa, lvds_gralloc=dw_lvds_gralloc)
+                                  vm_wakeup=qemu_wakeup_stats, lvds_mesa=dw_lvds_mesa, lvds_gralloc=dw_lvds_gralloc,
+                                  lvds_mapper=dw_lvds_mapper)
             if dw_jitter:
                 script = Path(__file__).resolve().parent / "ram/build-jitter-init.sh"
                 subprocess.run(["bash", script, aosp.resolve(), dw_jitter.resolve(),
@@ -1597,6 +1600,7 @@ if __name__ == "__main__":
                         help="use the extended VM timeouts and storage profile for the LVDS brightness test")
     parser.add_argument("--dw-brightness", action="store_true", help="request display brightness changes in the DW VM")
     parser.add_argument("--dw-backlight", action="store_true", help="require HWC backlight detection with --dw-lvds")
+    parser.add_argument("--dw-lvds-mapper", type=Path, help="pinned ARM Mapper5 with client metadata fix")
     parser.add_argument("--dw-lvds-gralloc", type=Path, help="private minigbm with Rockchip master release")
     parser.add_argument("--dw-lvds-mesa", type=Path, help="private VM Rockchip Softpipe package")
     parser.add_argument("--dw-lvds", action="store_true", help="probe Rockchip DRM in the shared DW guest")
@@ -1697,7 +1701,7 @@ if __name__ == "__main__":
               selector_record=args.selector_record, store_uboot=args.store_uboot,
               single_bank=args.single_bank, sd_idblock=args.sd_idblock, dw_monitor_qemu=args.dw_monitor_qemu,
               dw_withhold_rng=args.dw_withhold_rng, dw_crypto_v1=args.dw_crypto_v1, dw_jitter=args.dw_jitter,
-              dw_vm_runtime=args.dw_vm_runtime, dw_desktop=args.dw_desktop,
+              dw_vm_runtime=args.dw_vm_runtime, dw_desktop=args.dw_desktop, dw_lvds_mapper=args.dw_lvds_mapper,
               dw_brightness=args.dw_brightness, dw_backlight=args.dw_backlight, dw_lvds=args.dw_lvds,
               dw_lvds_mesa=args.dw_lvds_mesa, dw_lvds_gralloc=args.dw_lvds_gralloc,
               check_generic_uprobes=args.check_generic_uprobes, check_all_uprobes=args.check_all_uprobes,

@@ -168,6 +168,28 @@ class MesaTest(unittest.TestCase):
                            b"Rockchip client rejected invalid or unsupported DMA-BUF"):
                 self.assertEqual(marker in data, enabled)
 
+    def test_mapper_requires_explicit_selection(self):
+        from android.build_lvds_gralloc import build
+        from qemu_early import early
+        from tee_image import lvds_mapper_bytes
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            lib = root / "mapper.minigbm.so"
+            lib.write_bytes(b"untested")
+            with self.assertRaisesRegex(ValueError, "untested LVDS"):
+                lvds_mapper_bytes(lib)
+            with self.assertRaisesRegex(ValueError, "VM Mapper5 requires"):
+                early(root, dw_lvds_mapper=lib)
+            with self.assertRaisesRegex(ValueError, "single library"):
+                build(root, root, mapper=True, render=True)
+
+    @unittest.skipUnless(os.getenv("LVDS_MAPPER"), "requires private Android ARM Mapper5")
+    def test_lvds_mapper(self):
+        from tee_image import lvds_mapper_bytes
+        lib = Path(os.environ["LVDS_MAPPER"])
+        self.assertIn(b"AIMapper_loadIMapper", lvds_mapper_bytes(lib))
+        self.assertIn("libminigbm_gralloc.so", dependencies(lib))
+
     def test_module_layout(self):
         for driver in DRIVERS:
             with self.subTest(driver=driver):

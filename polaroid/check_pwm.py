@@ -61,7 +61,7 @@ def check_sweep(log, *, require_boot=False):
     """Match Android framework readback and the final PWM duty for each request."""
     log = log.replace(b"\r", b"")
     # printk can run between the shell writing a marker and its newline.
-    log = re.sub(rb"^(MID4X10-brightness-start)\[ *\d+\.\d+\] [^\n]*$", rb"\1", log, flags=re.M)
+    log = re.sub(rb"^(MID4X10-(?:brightness-start|result=0\.\d+))(?=\[ *\d+\.\d+\] )", rb"\1\n", log, flags=re.M)
     require(b"*** WATCHDOG KILLING SYSTEM PROCESS:" not in log and
             b"FATAL EXCEPTION IN SYSTEM PROCESS" not in log and
             b"init: Service 'zygote' (pid " not in log, "Android framework stopped")

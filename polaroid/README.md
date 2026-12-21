@@ -1999,7 +1999,7 @@ Math.round, so 0.25 can return as 64/254 (0.2519685) and 0.75 as
 its exact synchronized representation and requires the duty for the
 actual readback. The final duties were 465, 1390 and 924. A kernel
 message interrupted one start marker. Replay handles this specific
-timestamped suffix. No physical panel measurements were made.
+timestamped suffix on the start marker or a numeric result. No physical panel measurements were made.
 
 To exercise the desktop in the same VM, add `--dw-desktop POWER_TEST_KO`
 to the extended brightness command. Build the fixture separately:
@@ -2029,6 +2029,13 @@ alone is insufficient. The desktop test now rejects fatal HWUI and
 RenderThread failures even if a replacement process draws a window.
 The [isolated render experiment](android/README.md#isolated-lvds-render-node-experiment)
 booted to LVDS discovery with the Rockchip render node enabled.
+After AMS readiness system_server crashed with a NullPointerException
+in WebViewZygote.getProcess. The log did not prove a socket timeout.
+For this disposable DW desktop profile only, the serial shell now
+requests a 90000 ms app-zygote preload timeout after package manager
+readiness. Check the ZygoteProcess log from system_server before
+attributing any difference to this setting. It does not repair the
+framework exception. The physical build keeps its original timeout.
 
 In two standard-timeout trials Zygote received SIGABRT during class
 preload, once with each animation. Both runs showed two distinct

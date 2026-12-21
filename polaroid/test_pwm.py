@@ -71,7 +71,10 @@ class PwmTest(unittest.TestCase):
         synced = log.replace(b"result=0.25", b"result=0.2519685").replace(b"duty=458", b"duty=465")
         synced = synced.replace(b"result=0.75", b"result=0.7519685")
         check_sweep(ready + synced.replace(b"start", b"start[  513.328054] binder: release"), require_boot=True)
-        for invalid in (ready + synced.replace(b"duty=465", b"duty=458"),
+        interrupted = synced.replace(b"result=0.7519685", b"result=0.7519685[  589.348382] read descriptors")
+        check_sweep(ready + interrupted, require_boot=True)
+        for invalid in (ready + interrupted.replace(b"0.7519685", b"0.7519686"),
+                        ready + synced.replace(b"duty=465", b"duty=458"),
                         ready + synced.replace(b"0.2519685", b"0.2519686"),
                         ready + synced.replace(b"start", b"start corrupted"),
                         log, log + ready, ready + ready + log, b"echo " + ready + log,

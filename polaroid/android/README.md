@@ -810,6 +810,30 @@ Render clients share the VKMS experiment's buffer validation and CPU
 synchronization. The primary device policy for apps stays unchanged.
 The stock build of the helper omits this client code.
 
+#### Verify the guest Mapper5 reserved region
+
+The tablet build used for the LVDS experiment still had the old
+Mapper5 entry point. With that binary, both heap and memfd passed
+standard metadata but failed the reserved region check. Use the same
+Soong inputs as the allocator. Rebuild only Mapper.cpp and relink in
+a new private directory. Use the VKMS kernel and render client from
+the isolated ARM test for the independent check.
+
+```sh
+python3 -B polaroid/android/build_lvds_gralloc.py --mapper "$AOSP" "$lab/lvds-mapper"
+python3 -B polaroid/ram/mapper_render.py --aosp "$AOSP" --product "$PRODUCT_OUT" \
+  --kernel "$VM_BUILD/arch/arm/boot/zImage" --driver "$VKMS_RENDER_DRIVER" \
+  --mapper "$lab/lvds-mapper/mapper.minigbm.so" --require-reserved
+```
+
+The corrected build passed the 64-byte client region check with both
+backings and the 1024×600 and 1×1 pixel checks. Two private rebuilds
+were byte-identical. Add `--dw-lvds-mapper "$lab/lvds-mapper/mapper.minigbm.so"`
+to the DW desktop command with the Rockchip allocator. The runner
+checks the tested binary digest before replacing the library on the
+temporary image. Repeat the ARM probes before updating that digest
+for a new product. This check is independent of Launcher3 and EGL.
+
 ### PWM backlight policy
 
 The class directory lets drm_hwcomposer enumerate devices. The actual

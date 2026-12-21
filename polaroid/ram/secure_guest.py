@@ -46,7 +46,7 @@ BRIGHTNESS_SWEEP = (
 BRIGHTNESS = BRIGHTNESS_LOG + BRIGHTNESS_SWEEP
 LVDS_DESKTOP_LOG = BRIGHTNESS_LOG.replace(
     b"ActivityManager:W", b"ActivityManager:I LockSettingsService:I uc_send_user_broadcast:I HWUI:W libEGL:W "
-    b"minigbm:I gralloc4:W "
+    b"minigbm:I gralloc4:W WebViewZygoteInit:I WebViewZygote:W ZygoteProcess:I "
     b"am_proc_start:I am_proc_bound:I am_proc_died:I wm_restart_activity:I "
     b"wm_on_top_resumed_gained_called:I wm_activity_launch_time:I KeyguardTransitionRepository:I"
 )
@@ -157,6 +157,7 @@ def boot(tmp, bios, kernel, ram, bootargs, *, card=None, timeout=45, rng=False, 
             requested = False
             checking_battery = False
             checking_home = False
+            preload_requested = False
             checking_usb = False
             while vm.poll() is None:
                 if loop_watch is not None:
@@ -229,6 +230,13 @@ def boot(tmp, bios, kernel, ram, bootargs, *, card=None, timeout=45, rng=False, 
                                    b"$(getprop init.svc.adbd),$(getprop ro.adb.secure)\n")
                     vm.stdin.flush()
                     checking_usb = True
+                # The child socket timeout is independent of hw_timeout_multiplier.
+                # Only tune the disposable extended-timeout DW desktop guest.
+                if lvds_home and requested and not preload_requested and re.search(
+                        rb"^I/boot_progress_pms_ready\( *\d+\): \d+\r*\n", current, re.M):
+                    vm.stdin.write(b"cmd activity set-app-zygote-preload-timeout 90000\n")
+                    vm.stdin.flush()
+                    preload_requested = True
                 if health and requested and not checking_battery and re.search(
                         rb"^I/boot_progress_ams_ready\( *\d+\): \d+\r*\n", current, re.M):
                     if desktop:
