@@ -2131,6 +2131,10 @@ mActualBacklight before the call that applies it returns. The test now
 requires matching mActualBacklight, no pending screen update and no
 backlight change in progress. This is a guest-side synchronization check.
 Only the independent PWM trace can confirm the duty in QEMU.
+Replay the second control from polaroid with
+`DW_PENDING_PWM_LOGS=/private/dual python3 -B -m unittest test_monitor_slot.SlotTest.test_late_pwm_despite_matching_screen_level`.
+The same run passed both focus checks, USB, lock status and clean WebView
+warmup without the shell timeout override.
 
 One single-CPU run with asset timing enabled passed the full LVDS desktop
 test, including both focused Launcher3 samples, all three PWM steps and

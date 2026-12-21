@@ -443,11 +443,26 @@ class SlotTest(unittest.TestCase):
 
     @unittest.skipUnless(os.getenv("DW_DELAYED_PWM_LOGS"), "requires dual CPU LVDS and USB consoles")
     def test_delayed_pwm_after_focused_desktop(self):
+        self.check_late_pwm("DW_DELAYED_PWM_LOGS", b"0.7519685")
+
+    @unittest.skipUnless(os.getenv("DW_PENDING_PWM_LOGS"), "needs the asynchronous PWM trace")
+    def test_late_pwm_despite_matching_screen_level(self):
+        from monitor_slot import check_preload_setting, check_webview_warmup
+        from tee_image import verify_first_user
+        folder = Path(os.environ["DW_PENDING_PWM_LOGS"])
+        log = (folder / "guest.log").read_bytes()
+        server, _ = verify_first_user(log, (folder / "tee.log").read_bytes())
+        check_preload_setting(log, stock=True)
+        check_webview_warmup(log, server)
+        self.assertIn(b"\nMID4X10-lock-check=ready\r\n", log)
+        self.check_late_pwm("DW_PENDING_PWM_LOGS", b"0.5")
+
+    def check_late_pwm(self, variable, reported):
         from check_pwm import check_sweep
         from monitor_slot import check_lvds_present, check_usb
         from tee_image import verify_boot_completed, verify_desktop, verify_early_home
 
-        folder = Path(os.environ["DW_DELAYED_PWM_LOGS"])
+        folder = Path(os.environ[variable])
         log = (folder / "guest.log").read_bytes()
         verify_boot_completed(log, (folder / "tee.log").read_bytes())
         verify_early_home(log)
@@ -456,7 +471,7 @@ class SlotTest(unittest.TestCase):
         check_usb(log)
         step = log.split(b"\nMID4X10-result=0.5\r\n", 1)[1]
         before, after = step.split(b"\nMID4X10-brightness-end\r\n", 1)
-        self.assertIn(b"  mScreenBrightness=0.7519685", before)
+        self.assertIn(b"  mScreenBrightness=" + reported + b"\r\n", before)
         self.assertIn(b"MID4X10-PWM0 period=1856 duty=924 ctrl=11", after)
         with self.assertRaisesRegex(ValueError, "missing PWM0 response to 0[.]5"):
             check_sweep(log, require_boot=True)
