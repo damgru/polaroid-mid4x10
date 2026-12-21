@@ -137,6 +137,7 @@ def run(entry, payload, expected_r2, image, tree, *, external_ramdisk=None, afte
                 (Path(tmp) / name).write_bytes(blob)
                 args.extend(["-device", f"loader,file={name},force-raw=on,addr={addr:#x}"])
         env = os.environ.copy()
+        env.pop("MID4X10_MINI_SRAM", None)
         env.pop("MID4X10_GIC_ALIAS", None)
         env.pop("MID4X10_EMPTY_SLOT", None)
         env.pop("MID4X10_CARD", None)

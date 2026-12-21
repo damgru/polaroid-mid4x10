@@ -67,6 +67,7 @@ def check_virtual_gic(work):
 
 def monitor_env(dw_qemu, *, crypto=False):
     env = os.environ.copy()
+    env.pop("MID4X10_MINI_SRAM", None)
     for key in ("MID4X10_GIC_ALIAS", "MID4X10_EMPTY_SLOT", "MID4X10_CARD", "MID4X10_RNG"):
         env.pop(key, None)
     if dw_qemu:

@@ -258,9 +258,17 @@
 +        }
          if (vms->virt) {
              sysbus_mmio_map(gicbusdev, 2, vms->memmap[VIRT_GIC_HYP].base);
-@@ -2456,4 +2704,12 @@
+@@ -2456,4 +2704,20 @@
 
      create_gic(vms, sysmem);
++    if (g_getenv("MID4X10_MINI_SRAM")) {
++        MemoryRegion *vectors = g_new0(MemoryRegion, 1);
++
++        /* The MiniLoader copies 224 bytes before the OS SRAM window. */
++        memory_region_init_ram(vectors, NULL, "mid4x10-vectors",
++                               0x400, &error_fatal);
++        memory_region_add_subregion_overlap(sysmem, 0x10080000, vectors, 1);
++    }
 +    if (g_getenv("MID4X10_RNG")) {
 +        MidRNG *rng = g_new0(MidRNG, 1);
 +        qemu_fdt_setprop_cell(MACHINE(vms)->fdt, "/chosen", "mid4x10,virtual-crypto-v1",

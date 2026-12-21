@@ -403,6 +403,35 @@ operand was 0x60000220. The initial stack top at 0x68000000 is
 4 MiB below the virtual private region. SP reached 0x67ffff20 with
 0x60000534 saved at SP+4.
 
+To check the earlier MiniLoader entry separately, build QEMU 10.2.1
+using the GIC patch below. Supply the pinned RK3126 input directory.
+The command starts two independent guests, first MiniLoader and then
+the ordinary U-Boot reset test.
+
+```sh
+python3 -B polaroid/qemu_stock_reset.py "$RKRAM_WORK" "$SD_SELECTOR" \
+    --mini "$MINI_QEMU" "$RKBIN_INPUTS"
+PYTHONPATH=polaroid python3 -B -m unittest test_qemu_stock_reset
+```
+
+Only the first guest requests MID4X10_MINI_SRAM. It maps a synthetic
+1 KiB window at 0x10080000 immediately below the stock DT SRAM node
+at 0x10080400. Its initial contents are zero. OP-TEE returns to the
+unmodified pinned MiniLoader 2.25 at 0x60000000. The debugger checks
+the entire input, VBAR operand, 224 copied vector bytes, remaining
+800 untouched bytes, IRQ stack 0x63284014 and SVC stack 0x632b4014.
+The code at 0x63001000 matches input offsets [0x3bc, 0xf478).
+Unpatched QEMU failed the SRAM comparison.
+
+All 33 traced ARM instructions outside the copy loops ran nonsecure.
+The low CPSR byte was 0x93 in SVC and 0x92 in IRQ. Execution stopped
+at the relocated Thumb entry 0x6300d014 with 0xb3. The separate
+Unicorn run reaches that address with 0xf3. FIQ remains unmasked in
+the OP-TEE guest despite the MiniLoader mask request. Do not equate
+the two CPU states. No interrupt delivery or storage code was tested
+in this guest. Check interrupt ownership and routing before attempting
+a continuous monitor-to-loader run.
+
 This tests a proposed ordering. The VM preloads RAM and starts the
 monitor itself. Neither the physical first stage nor the clock and
 memory controller setup is exercised. The later bootrk replay is a

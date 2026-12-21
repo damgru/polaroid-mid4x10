@@ -61,6 +61,7 @@ def run_guest(kernel, payload, memory, cmdline="rdinit=/init", *, system_disk=No
     if crypto_v1_qemu and (virtio_rng or dtb or system_disk or network or touch_once or power_key or sd):
         raise ValueError("Crypto v1 requires an isolated diskless guest without virtio RNG")
     env = os.environ.copy()
+    env.pop("MID4X10_MINI_SRAM", None)
     env.pop("MID4X10_RNG", None)
     if crypto_v1_qemu:
         env["MID4X10_RNG"] = "1"

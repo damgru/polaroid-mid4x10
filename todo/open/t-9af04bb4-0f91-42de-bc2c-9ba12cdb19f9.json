@@ -1,0 +1,13 @@
+{
+  "tadu": 2,
+  "id": "t-9af04bb4-0f91-42de-bc2c-9ba12cdb19f9",
+  "title": "Verify interrupt routing and FIQ ownership after OP-TEE returns to RK3126 MiniLoader",
+  "state": "pending",
+  "category": "general",
+  "type": "task",
+  "priority": "high",
+  "created": "2026-12-21",
+  "notes": [
+    "The QEMU guest reached Thumb with CPSR low byte 0xb3 versus standalone Unicorn 0xf3. Check monitor SCR_NS and SCR_FIQ at return (sm_a32.S) and guest SCR_FW handling before exercising actual virtual IRQ and FIQ delivery. Physical monitor entry and isolation unverified."
+  ]
+}

@@ -4,10 +4,31 @@ from importlib.util import find_spec
 from pathlib import Path
 import unittest
 
-from qemu_stock_reset import BASE, RESET_PATH, run, verify_reset
+from qemu_stock_reset import BASE, RESET_PATH, run, run_mini, verify_mini, verify_reset
 
 
 class ResetTest(unittest.TestCase):
+    def test_mini_trace(self):
+        secure = "I/TC: Primary CPU switching to normal world boot\n"
+        trace = ""
+        for pc in (0, *range(0x20c, 0x28c, 4)):
+            mode = "92 -ZC- A NS irq32" if 0x26c <= pc <= 0x278 else "93 -ZC- A NS svc32"
+            trace += f"R15={BASE + pc:08x}\nPSR=600000{mode}\n"
+        verify_mini(trace, secure)
+        for bad in (trace.replace(" NS ", " S ", 1), trace.replace("0093", "00d3", 1),
+                    trace.replace("irq32", "svc32", 1), trace.replace("60000278", "60000274"),
+                    trace + trace, trace[:-6]):
+            with self.assertRaises(ValueError):
+                verify_mini(bad, secure)
+        for bad in ("", secure * 2, secure + "Panic"):
+            with self.assertRaisesRegex(ValueError, "OP-TEE return"):
+                verify_mini(trace, bad)
+
+    @unittest.skipUnless(all(os.getenv(k) for k in ("RKRAM_WORK", "MINI_QEMU", "RKBIN_INPUTS")),
+                         "needs single-core monitor, patched QEMU and pinned RK3126 MiniLoader")
+    def test_mini_entry(self):
+        run_mini(*(Path(os.environ[k]) for k in ("RKRAM_WORK", "MINI_QEMU", "RKBIN_INPUTS")))
+
     def test_reset_trace(self):
         secure = "I/TC: Primary CPU switching to normal world boot\n"
         trace = "".join(f"R15={BASE + offset:08x}\nPSR=60000093 -ZC- A NS svc32\n"
