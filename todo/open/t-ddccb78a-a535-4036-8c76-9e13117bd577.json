@@ -2,12 +2,18 @@
   "tadu": 2,
   "id": "t-ddccb78a-a535-4036-8c76-9e13117bd577",
   "title": "Confirm Polaroid SDIO electrical supply and bootloader pin state before enabling RTL8723BS",
-  "state": "pending",
+  "state": "in_progress",
   "category": "general",
   "type": "task",
   "priority": "high",
   "created": "2026-12-21",
+  "started": "2026-12-21",
+  "assignees": [
+    "agent:codex"
+  ],
   "notes": [
-    "Trace RK3126 SDIO pad setup in the loader and confirm the physical I/O supply before enabling the host. Stock WLAN ignores sdio_vref on RK3126. Stock ADB shell lacks access to mmc2/ios."
+    "Trace RK3126 SDIO pad setup in the loader and confirm the physical I/O supply before enabling the host. Stock WLAN ignores sdio_vref on RK3126. Stock ADB shell lacks access to mmc2/ios.",
+    "Executed the captured U-Boot storage callback through mux selection and both FIFO reset checks. No SDIO pad mux changes in this path. Unknown SD mode returns DAT0 and DAT1 to UART2. Other setup callbacks and actual supply remain unverified.",
+    "181 regression tests passed. The private 4 GiB diagnostic image selected SD and matched 12652544 bytes via logical reads with empty FIFOs, both resets completing and an eMMC FIFO reset timeout. A blocked MMIO bus is outside this model."
   ]
 }

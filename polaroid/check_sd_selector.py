@@ -30,8 +30,8 @@ def checked_loader(data):
 
 
 def exercise(payload, card, *, present=True, read_error=False, disk=None, expected=None, failed_sectors=0,
-             emmc_init_error=False):
-    from unicorn import Uc, UC_ARCH_ARM, UC_MODE_ARM, UC_HOOK_CODE
+             emmc_init_error=False, fifo=("empty", "empty")):
+    from unicorn import Uc, UC_ARCH_ARM, UC_MODE_ARM, UC_HOOK_CODE, UC_HOOK_MEM_WRITE, UC_HOOK_MEM_READ
     from unicorn.arm_const import (UC_ARM_REG_R0, UC_ARM_REG_R1, UC_ARM_REG_R2, UC_ARM_REG_R3,
                                    UC_ARM_REG_PC, UC_ARM_REG_SP, UC_ARM_REG_LR)
 
@@ -45,6 +45,43 @@ def exercise(payload, card, *, present=True, read_error=False, disk=None, expect
     cpu.mem_map(0x20008000, 4096)  # Simulated GRF, no hardware access.
     cpu.reg_write(UC_ARM_REG_SP, BASE + 0xff000)
     init, reads, messages = [], [], []
+    grf, hosts, resets = [], [], []
+    controllers = (0x10214000, 0x1021c000)
+    require(len(fifo) == 2 and all(state in ("empty", "reset", "stuck") for state in fifo),
+            "invalid FIFO model")
+    states = dict(zip(controllers, fifo))
+    polls = {}
+
+    def controller_read(vm, access, address, size, value, _):
+        base = address & ~4095
+        require(size == 4 and address in (base, base + 0x48), "unexpected MMC register read")
+        if address == base + 0x48:
+            hosts.append(base)
+            polls[base] = 0
+            value = 4 if states[base] == "empty" else 0
+        else:
+            polls[base] += 1
+            # CTRL is initially clear. After a reset request, expose
+            # one busy poll before completion or keep it busy.
+            busy = polls[base] == 2 or (polls[base] > 2 and states[base] == "stuck")
+            value = 2 if busy else 0
+        vm.mem_write(address, struct.pack("<I", value))
+
+    def controller_write(vm, access, address, size, value, _):
+        require(address in states and size == 4 and value == 2, "unexpected MMC control write")
+        resets.append(address)
+
+    for base in controllers:
+        cpu.mem_map(base, 4096)
+        cpu.hook_add(UC_HOOK_MEM_READ, controller_read, begin=base, end=base + 4095)
+        cpu.hook_add(UC_HOOK_MEM_WRITE, controller_write, begin=base, end=base + 4095)
+
+
+    def register_write(vm, access, address, size, value, _):
+        require(size == 4, "unexpected GRF access width")
+        grf.append((address - 0x20008000, value))
+
+    cpu.hook_add(UC_HOOK_MEM_WRITE, register_write, begin=0x20008000, end=0x20008fff)
     status, reports = [], []
     if emmc_init_error:
         # The third driver follows a pointer supplied by an earlier stage.
@@ -58,13 +95,12 @@ def exercise(payload, card, *, present=True, read_error=False, disk=None, expect
 
     def step(vm, address, size, _):
         off = address - BASE
-        if emmc_init_error:
-            if off == 0xfd24:
-                init.append("descriptor")
-            if off in (0x10ba0, 0x13978):
-                status.append(vm.reg_read(UC_ARM_REG_R0))
-            if (0xfd24 <= off < 0xfd78 or 0x10b98 <= off < 0x10bdc or 0x13970 <= off < 0x13980):
-                return
+        if off == 0xfd24:
+            init.append("descriptor")
+        if off in (0x10ba0, 0x13978):
+            status.append(vm.reg_read(UC_ARM_REG_R0))
+        if (0xfd24 <= off < 0xfd78 or 0x10b98 <= off < 0x10bdc or 0x13970 <= off < 0x13980):
+            return
         # StorageInit, SdmmcInit, SdmmcBootReadLBA and the read-only
         # media flag, SD mode and update predicate routines.
         if (0x10a80 <= off < 0x10a90 or 0xfa68 <= off < 0xfa74 or 0x10b1c <= off < 0x10b50):
@@ -74,13 +110,26 @@ def exercise(payload, card, *, present=True, read_error=False, disk=None, expect
         a, b, c, d = (vm.reg_read(reg) for reg in
                       (UC_ARM_REG_R0, UC_ARM_REG_R1, UC_ARM_REG_R2, UC_ARM_REG_R3))
         result = 0
+        if off == 0xd354:
+            base = hosts[-1]
+            count, result = {"empty": (0, 0), "reset": (3, 0), "stuck": (10002, 0x1000)}[states[base]]
+            require((polls[base], a) == (count, result), "unexpected FIFO reset outcome")
+        if off == 0xf4ac:
+            init.append(MEDIA[a])
+        if (0xf4ac <= off < 0xf534 or 0x87c0 <= off < 0x87d0 or
+                0x1b68 <= off < 0x1d4c or 0xd90c <= off < 0xd924 or 0xd2f0 <= off < 0xd35c):
+            return
         if off == 0x2b3a4:  # memset
             require(b == 0 and c in (11, 20), "unexpected clear")
             vm.mem_write(a, bytes(c))
             result = a
-        elif off == 0xf4ac:  # Controller initialization
-            init.append(MEDIA[a])
-            result = int((a == 0 and not present) or (a == 2 and emmc_init_error))
+        elif off == 0xf3b8:  # Successful interrupt setup.
+            require(a in MEDIA, "unknown interrupt source")
+            result = 1
+        elif off == 0xecdc and a == 0:
+            device = struct.unpack("<I", vm.mem_read(b, 4))[0]
+            require(MEDIA[device] == init[-1], "wrong controller probe")
+            result = int((device == 0 and not present) or (device == 2 and emmc_init_error))
         elif off == 0xeb2c:  # Sector read
             reads.append((MEDIA[a], b, c))
             if b == 64 and c == 4:
@@ -100,12 +149,12 @@ def exercise(payload, card, *, present=True, read_error=False, disk=None, expect
                 vm.mem_write(d, data)
         elif off == 0x1be94:
             message = bytes(vm.mem_read(a, 32)).split(b"\0")[0].strip()
-            if emmc_init_error and message in (b"storage init fail!", b"storage init OK!"):
+            if message in (b"storage init fail!", b"storage init OK!"):
                 reports.append(message)
             else:
                 require(message in (b"SDCard Boot.", b"SDCard Update."), "unknown mode")
                 messages.append(message)
-        elif off not in (0xecdc, 0x1b68, 0x10970):  # Capacity, pin restore and flash info
+        elif off not in (0xecdc, 0xea84, 0xead4, 0x10970):  # Capacity, host setup and flash info
             raise ValueError("unexpected call outside storage selection")
         vm.reg_write(UC_ARM_REG_R0, result)
         vm.reg_write(UC_ARM_REG_PC, vm.reg_read(UC_ARM_REG_LR))
@@ -114,27 +163,43 @@ def exercise(payload, card, *, present=True, read_error=False, disk=None, expect
 
     def call(offset, result=0):
         cpu.reg_write(UC_ARM_REG_LR, sentinel)
-        cpu.emu_start(BASE + offset, sentinel, count=500)
+        cpu.emu_start(BASE + offset, sentinel, count=1100000 if "stuck" in fifo else 1500)
         require(cpu.reg_read(UC_ARM_REG_PC) == sentinel and cpu.reg_read(UC_ARM_REG_R0) == result,
                 f"unexpected storage result at {offset:#x}")
 
     # The outer board callback always returns zero. Capture both nested
     # returns before the caller overwrites them, and check the active driver.
-    call(0x13970 if emmc_init_error else 0x109a0)
-    if emmc_init_error:
-        if init == ["SD", "eMMC", "descriptor"]:
-            require(status == [0xffffffff, 0xffffffff] and reports == [b"storage init fail!"],
-                    "missing storage initialization failure")
-            require(word(0x83e80) == BASE + 0x45e38 and word(0x45e38) == 0xffff
-                    and word(0x45e3c) == 0, "missing inactive driver")
-            require(disk is None and expected is None, "no active storage for readback")
-            probes = reads.copy()
-            call(0x10a80, 0)
-            call(0x10b1c, 0)
-            require(reads == probes, "inactive media query issued a read")
-            return None, init, probes, word(0x83788), messages
-        require(init == ["SD"] and status == [0, 0] and reports == [b"storage init OK!"],
-                "unexpected storage initialization path")
+    call(0x13970)
+    # Every attempt checks both DW FIFOs, including eMMC on an SD-only
+    # boot. A controller initialization failure retries twice.
+    attempts = (1 if present else 3) + ((3 if emmc_init_error else 1) if "eMMC" in init else 0)
+    require(hosts == list(controllers) * attempts and
+            resets == [host for host in hosts if states[host] != "empty"], "unexpected FIFO sequence")
+    # GRF writes use high-half masks. PB6..7 and PC0..5 are the SD
+    # group. None of these writes target the GPIO0_A3, GPIO0_D6 or GPIO1_A SDIO pins.
+    expected_grf = [(0x140, 0x01000000), (0xbc, 0xf0005000), (0xc0, 0x0fff0555)]
+    tag = card[:4] if not read_error or failed_sectors else b""
+    if present and tag != struct.pack("<I", 0xfcdc8c3b):
+        expected_grf.extend([(0x140, 0x01000100), (0xc0, 0x00f000a0)])
+    # The outer callback restores UART whenever the mode is zero,
+    # even if the driver actually selected SD with an unknown mode.
+    if word(0x83788) == 0:
+        expected_grf.append((0xc0, 0x00f000a0))
+    require(grf == expected_grf, "unexpected storage pin selection")
+    if init == ["SD", "eMMC", "descriptor"]:
+        require(status == [0xffffffff, 0xffffffff] and reports == [b"storage init fail!"],
+                "missing storage initialization failure")
+        require(word(0x83e80) == BASE + 0x45e38 and word(0x45e38) == 0xffff
+                and word(0x45e3c) == 0, "missing inactive driver")
+        require(disk is None and expected is None, "no active storage for readback")
+        probes = reads.copy()
+        call(0x10a80, 0)
+        call(0x10b1c, 0)
+        require(reads == probes, "inactive media query issued a read")
+        return None, init, probes, word(0x83788), messages
+    require((not emmc_init_error or init == ["SD"]) and
+            status == [0, 0] and reports == [b"storage init OK!"],
+            "unexpected storage initialization path")
     driver = word(0x83e80) - BASE
     selected = MEDIA[word(driver) & 0xffff]
     require(word(driver + 4) == 1 and word(driver + 24) == BASE + 0xf810, "invalid selected driver")
@@ -154,6 +219,11 @@ def exercise(payload, card, *, present=True, read_error=False, disk=None, expect
         require(reads[-1] == (selected, FW_BASE + sector, count), "wrong firmware offset")
         return cpu.mem_read(BASE + 0xb0000, count * BLOCK)
 
+    # A tag with a nonstandard mode leaves SD selected after UART2
+    # steals DAT0/DAT1. Do not let the sector stub hide that conflict.
+    if selected == "SD" and word(0x83788) == 0:
+        require(disk is None and expected is None, "SD data pins restored to UART2")
+        return selected, init, probes, 0, messages
     if expected is None:
         for sector in (0, 81920, 106496, 606208):
             read(sector, 1)
@@ -230,7 +300,8 @@ def audit(payload):
     ):
         result = exercise(payload, card, **options)
         require(result == expected, f"unexpected media result for {name}")
-        print(f"{name}: {result[0]}, mode {result[3]}, firmware offsets verified")
+        detail = "UART2 restored, no readback" if name == "unknown" else "firmware offsets verified"
+        print(f"{name}: {result[0]}, mode {result[3]}, {detail}")
 
 
 if __name__ == "__main__":

@@ -1503,8 +1503,9 @@ SD_SELECTOR="$PRIVATE/uboot-verified.private" \
 
 The December 2015 binary's storage loop tries SD controller 0 before
 eMMC controller 2. The test executes the original ARM instructions for
-storage selection, card identification and logical sector translation.
-Controller initialization, sector reads, capacity queries, pin restore,
+the board storage callback, pin selection, FIFO polling, controller
+retries, card identification and logical sector translation. Interrupt
+setup, host setup, card responses, sector reads, capacity queries,
 flash information and console output are simulated. The reference
 [storage table and loop](https://github.com/rockchip-linux/u-boot/blob/1ab854d6bb36a46c10ef93f36a8040145faceb25/board/rockchip/common/storage/storage.c#L192-L238)
 and [LBA reader](https://github.com/rockchip-linux/u-boot/blob/1ab854d6bb36a46c10ef93f36a8040145faceb25/board/rockchip/common/mediaboot/sdmmcBoot.c#L293-L316)
@@ -1524,6 +1525,29 @@ and update predicate after selection. The getter returned 2 for eMMC
 and 4 for SD. Only the update case returned true from the predicate.
 Neither query issued another sector read.
 
+The GRF trace sets GPIO1_B6/B7 and GPIO1_C0..C5 to function 1. This
+covers the stock SD power pin as well as command, clock, detect and data.
+No captured write in this storage path selects the WLAN SDIO pads.
+A zero mode makes the outer callback select UART2 on GPIO1_C2/C3
+(DAT0/DAT1). This also happens with a recognized tag and an unknown
+mode even though the SD driver remains selected. The harness stops
+before logical readback in that case. Modes 2, 256 and 0xffffffff in
+the on-disk field all triggered this guard. Use 1 for normal boot.
+
+Before each modeled card initialization attempt, the original code
+checks both DesignWare FIFO status registers at offset 0x48, first
+SD (0x10214000), then eMMC (0x1021c000). A nonempty FIFO causes a
+controller reset request on CTRL bit 1. If this bit stays set, the
+routine returns 0x1000 after 10,001 polls. The caller still tries
+the card. The test forces this timeout independently on each host.
+With a successful simulated card response the selector still chose SD.
+Three read-only runs against the private 4 GiB diagnostic image matched
+12,652,544 bytes per run (PARM window, boot slot and system header)
+with both FIFOs empty, both resetting, or the eMMC reset stuck.
+This assumes register reads return. A bus stall, hardware reset effects
+and actual SD transfers remain untested. Disabling eMMC in the Linux
+tree cannot prevent earlier U-Boot controller accesses.
+
 In all four partial or late failures the SD controller returned an error
 after copying the indicated prefix. The first sector contains the tag,
 but the mode byte is in the second sector. With only one sector transferred,
@@ -1542,7 +1566,7 @@ inactive placeholder and the medium getter returned zero. Even the
 partial transfers that announced SD boot or update left no usable
 medium. With a successful synthetic SD boot or update response the
 same callback returned zero, both nested calls succeeded and only SD
-was probed. Check the driver and nested status before interpreting
+received a sector read. Check the driver and nested status before interpreting
 a successful board callback. The emulator stops before any subsequent
 writes. It does not establish the descriptor supplied on the tablet,
 BootROM behavior or a working recovery path.

@@ -24,6 +24,28 @@ class SelectorTest(unittest.TestCase):
                 load(path)
 
     @unittest.skipUnless(os.getenv("SD_SELECTOR"), "requires private U-Boot and Unicorn")
+    def test_unknown_mode_loses_sd_data_pins(self):
+        payload = load(Path(os.environ["SD_SELECTOR"]))
+        boot = headers()[2]
+        disk = BytesIO(bytes(8192 * 512 + 512))
+        for mode in (2, 256, 0xffffffff):
+            card = boot[:616] + mode.to_bytes(4, "little") + boot[620:]
+            with self.subTest(mode=mode), self.assertRaisesRegex(ValueError, "UART2"):
+                exercise(payload, card, disk=disk, expected=[(0, bytes(512))])
+            self.assertEqual(disk.tell(), 0)
+
+    @unittest.skipUnless(os.getenv("SD_SELECTOR"), "requires private U-Boot and Unicorn")
+    def test_sd_boot_fifo_reset(self):
+        payload = load(Path(os.environ["SD_SELECTOR"]))
+        boot = headers()[2]
+        for fifo in (("reset", "reset"), ("stuck", "empty"), ("empty", "stuck")):
+            with self.subTest(fifo=fifo):
+                self.assertEqual(exercise(payload, boot, fifo=fifo),
+                                 ("SD", ["SD"], [("SD", 64, 4)], 1, [b"SDCard Boot."]))
+        with self.assertRaisesRegex(ValueError, "invalid FIFO"):
+            exercise(payload, boot, fifo=("empty", "invalid"))
+
+    @unittest.skipUnless(os.getenv("SD_SELECTOR"), "requires private U-Boot and Unicorn")
     def test_failed_emmc_initialization(self):
         payload = load(Path(os.environ["SD_SELECTOR"]))
         blank, _, boot = headers()
