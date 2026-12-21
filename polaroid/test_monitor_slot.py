@@ -790,6 +790,16 @@ cmd() {
             self.assertIn(b"MID4X10-display-timeout", result)
             self.assertNotIn(b"MID4X10-request", result)
             self.assertEqual(result.count(b"retry-delay"), 11)
+            reason = b"power-timeout" if b"BootCompleted" in field else b"display-timeout"
+            self.assertEqual(result.splitlines().count(b"MID4X10-panel-wait=" + reason), 12)
+        for tag, broken in ((b"settings", fixture.replace(b"settings() {", b"settings() { return 1;")),
+                            (b"input", fixture.replace(b"input() {", b"input() { return 1;")),
+                            (b"screen-off", fixture.replace(b"mScreenState=ON", b"mScreenState=OFF")),
+                            (b"power-dump", fixture.replace(b"mBootCompleted=true", b"unrelated")),
+                            (b"display-dump", fixture.replace(b"mScreenState=ON", b"unrelated"))):
+            result = run(broken)
+            self.assertIn(b"MID4X10-panel-wait=" + tag, result.splitlines())
+            self.assertNotIn(b"MID4X10-request", result)
         for early in (fixture.replace(b"echo 1;", b"echo 0;"),
                       fixture.replace(b"mBootCompleted=true", b"mBootCompleted=false")):
             result = run(early)

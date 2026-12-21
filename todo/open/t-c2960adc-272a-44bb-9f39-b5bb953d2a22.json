@@ -12,6 +12,7 @@
     "agent:codex"
   ],
   "notes": [
-    "Dual USB trial returned mScreenBrightness=0.5 before actual duty 924 after the end marker. Added modulator checks with mock stale, pending and late responses. Live rerun in progress."
+    "Dual USB trial returned mScreenBrightness=0.5 before actual duty 924 after the end marker. Added modulator checks with mock stale, pending and late responses. Live rerun in progress.",
+    "First dual modulator run ended with display-timeout before the first request. Added bounded per-stage readiness tags to distinguish power and display dumps, settings and input. Rerunning."
   ]
 }
