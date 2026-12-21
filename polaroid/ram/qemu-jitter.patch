@@ -45,20 +45,24 @@
 +    ensure!(cli.source == Path::new("qemu-jitter"), "expected diagnostic source");
 +    let conditioner_builder = ConditionerBuilder::new()?;
 +    println!("jent-init conditioned 192 bytes");
-@@ -164,0 +131,2 @@
-+                    } else {
-+                        println!("jent-init wrote {} bytes", new_bytes.len());
-@@ -197,0 +166,12 @@
-+    if std::env::args().skip(1).eq(["--qemu-client"]) {
+@@ -197,0 +164,19 @@
++    let reseed = std::env::args().skip(1).eq(["--qemu-reseed"]);
++    if reseed || std::env::args().skip(1).eq(["--qemu-client"]) {
 +        use std::io::Read;
 +        use std::os::unix::net::UnixStream;
 +        use zeroize::Zeroizing;
-+        let mut stream = UnixStream::connect("/dev/socket/prng_seeder").expect("connect");
-+        stream.set_read_timeout(Some(std::time::Duration::from_secs(30))).expect("timeout");
-+        let mut block = Zeroizing::new([0u8; 496]);
-+        stream.read_exact(&mut block[..]).expect("read");
-+        assert_eq!(stream.read(&mut block[..1]).expect("eof"), 0);
-+        println!("jent-init client received 496 bytes and EOF");
++        for i in 1..=if reseed { 257 } else { 1 } {
++            let mut stream = UnixStream::connect("/dev/socket/prng_seeder").expect("connect");
++            stream.set_read_timeout(Some(std::time::Duration::from_secs(30))).expect("timeout");
++            let mut block = Zeroizing::new([0u8; 496]);
++            stream.read_exact(&mut block[..]).expect("read");
++            assert_eq!(stream.read(&mut block[..1]).expect("eof"), 0);
++            if i == 1 {
++                println!("jent-init client received 496 bytes and EOF");
++            } else if i == 257 {
++                println!("jent-init completed 257 connections with 496 bytes and EOF each");
++            }
++        }
 +        return;
 +    }
 --- a/conditioner.rs
@@ -105,3 +109,5 @@
 -                condition_entropy(&raw_sample).context("Failed to condition entropy in reseed")?;
 -            raw_sample.zeroize();
 +            let mut et = get_conditioned_entropy()?;
+@@ -115,0 +118 @@
++            println!("jent-init reseeded after 256 requests");

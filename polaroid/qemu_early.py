@@ -476,6 +476,28 @@ def check_dw_seeder(log, jitter=False):
     check_seeder_alive(log)
 
 
+def check_monitor_jitter(log, trace):
+    require(not trace.exists() and not any(marker in log for marker in (
+        b"virtio-rng", b"rk_rng_guest.ko", b"MID4X10 RNG: seeder read ")),
+        "unexpected virtual RNG in jitter guest")
+    check_dw_seeder(log, jitter=True)
+    events = (b"init: Switching root", b"init: ... started service 'prng_seeder' has pid ",
+              b"jent-init conditioned 192 bytes", b"jent-init client received 496 bytes and EOF",
+              b"jent-init reseeded after 256 requests",
+              b"jent-init completed 257 connections with 496 bytes and EOF each",
+              b"started service 'surfaceflinger' has pid ")
+    previous = -1
+    for event in events:
+        pos = log.find(event)
+        require(pos > previous and log.count(event) == 1, "missing, duplicate or late jitter event")
+        previous = pos
+    for command in (rb"jitter_client", rb"exec [0-9]+ \(/system/bin/vdc keymaster earlyBootEnded\)"):
+        exits = re.findall(rb"init: Service '" + command + rb"' \(pid [0-9]+\) exited with status ([0-9]+)",
+                           log[:previous])
+        require(exits == [b"0"], "missing clean jitter client or earlyBootEnded exit")
+    require(b"Service 'keystore2' (pid " not in log, "keystore2 exited during jitter boot")
+
+
 def check_vm_display(log):
     require(b"[drm] Initialized vkms 1.0.0 for vkms on minor 0" in log and
             b"Loaded kernel module /lib/modules/vkms.ko" in log, "missing VKMS initialization")
@@ -1054,15 +1076,19 @@ def early(build, *, memory=False, full_stock=None, irq=False, timer=False, pid1=
           boot_cpu_only=False, qemu_storage_trace=False, qemu_wakeup_stats=False, qemu_quad=False,
           check_seeder=False, loader_entry=False, relocated_entry=False, same_monitor=False,
           selector_record=False, check_generic_uprobes=False, store_uboot=None, single_bank=False, sd_idblock=None,
-          dw_monitor_qemu=None, dw_withhold_rng=False, dw_crypto_v1=None, check_all_uprobes=False):
+          dw_monitor_qemu=None, dw_withhold_rng=False, dw_crypto_v1=None, check_all_uprobes=False,
+          dw_jitter=None):
+    require(not dw_jitter or (dw_monitor_qemu and not dw_withhold_rng and not qemu_rng and not dw_crypto_v1
+                              and not qemu_monitor_framework and not qemu_h5_client),
+            "jitter requires an early DW monitor guest without other RNG providers")
     require(not dw_crypto_v1 or (dw_monitor_qemu and not dw_withhold_rng and not qemu_rng
                                  and not qemu_monitor_framework and not qemu_h5_client),
             "virtual Crypto v1 needs the early DW monitor guest without virtio RNG")
     require(not dw_withhold_rng or (dw_monitor_qemu and not qemu_monitor_framework and not qemu_h5_client),
             "withholding RNG requires the early DW monitor test")
-    require(not dw_monitor_qemu or (single_bank and (qemu_rng or dw_crypto_v1) and qemu_monitor and same_monitor
+    require(not dw_monitor_qemu or (single_bank and (qemu_rng or dw_crypto_v1 or dw_jitter) and qemu_monitor and same_monitor
                                     and qemu_sd_guard and boot_cpu_only and not qemu_monitor_usb),
-            "DW monitor requires the guarded single-bank shared monitor, boot CPU and virtual RNG")
+            "DW monitor requires the guarded single-bank shared monitor, boot CPU and RNG selection")
     require(not single_bank or (not trust_gap and selector_record and store_uboot),
             "single bank requires stored U-Boot and selector without --trust-gap")
     require(sd_idblock is None or store_uboot, "SD ID block requires --store-uboot")
@@ -1203,6 +1229,12 @@ def early(build, *, memory=False, full_stock=None, irq=False, timer=False, pid1=
                                   low_rate=qemu_low_rate, usb=qemu_monitor_usb, vm_compact_heap=qemu_compact_heap,
                                   vm_single_queue=qemu_single_queue, vm_media_speed=qemu_media_speed,
                                   vm_wakeup=qemu_wakeup_stats)
+            if dw_jitter:
+                script = Path(__file__).resolve().parent / "ram/build-jitter-init.sh"
+                subprocess.run(["bash", script, aosp.resolve(), dw_jitter.resolve(),
+                                tablet_system.resolve(), "reseed"], cwd=tmp, check=True)
+                tablet_system = Path(tmp) / "jitter/system.raw"
+                subprocess.run(["e2fsck", "-fn", tablet_system], check=True)
         if tablet:
             from ram.sd_card import make_card
             require(not tablet_system.is_symlink() and tablet_system.is_file() and
@@ -1326,7 +1358,7 @@ def early(build, *, memory=False, full_stock=None, irq=False, timer=False, pid1=
                                                     sd_payload=loader_code if store_uboot else None, single_bank=single_bank,
                                                     trace_rng=qemu_rng is not None and not dw_withhold_rng,
                                                     dw_qemu=dw_monitor_qemu, crypto=bool(dw_crypto_v1),
-                                                    withhold_rng=dw_withhold_rng or bool(dw_crypto_v1)))
+                                                    withhold_rng=dw_withhold_rng or bool(dw_crypto_v1 or dw_jitter)))
                 relocated = (shared.cpu, kernel, blob)
             elif relocated_entry:
                 from qemu_stock_reset import run as reset_loader
@@ -1449,10 +1481,14 @@ def early(build, *, memory=False, full_stock=None, irq=False, timer=False, pid1=
                         print(f"PASS H5 VQ0 ROM {qemu_rom} download and HCI reset on simulated serdev")
                     print("PASS RTL8723BS H5 SYNC and CONFIG on simulated serdev")
                 print("PASS kernel command line matches ARM SD selection and /chosen")
-                if dw_crypto_v1:
+                if dw_crypto_v1 or dw_jitter:
                     from check_network_boot import check_network_boot
                     check_network_boot(normal)
                     print("PASS Tethering BPF objects, netd1shot and netd start")
+                if dw_jitter:
+                    check_monitor_jitter(normal, Path(tmp) / "rng.trace")
+                    print("PASS jitter reseed and 257 successful Android socket connections before SurfaceFlinger")
+                elif dw_crypto_v1:
                     check_crypto_rng(normal)
                     print("PASS prng_seeder read 192 bytes from virtual Crypto v1 before SurfaceFlinger")
                 elif dw_withhold_rng:
@@ -1516,6 +1552,8 @@ if __name__ == "__main__":
                         help="model Rockchip FDT and initrd reservations and check them before CMA")
     parser.add_argument("--dw-crypto-v1", type=Path, metavar="DRIVER",
                         help="build the virtual Crypto v1 provider from pinned Rockchip source")
+    parser.add_argument("--dw-jitter", type=Path, metavar="LIBRARY",
+                        help="exercise in-process jitter reseeding in the isolated DW monitor guest")
     parser.add_argument("--dw-withhold-rng", action="store_true",
                         help="negative control: keep the RNG module but omit the DW monitor guest RNG device")
     parser.add_argument("--dw-monitor-qemu", type=Path,
@@ -1610,7 +1648,7 @@ if __name__ == "__main__":
               loader_entry=args.loader_entry, relocated_entry=args.relocated_entry, same_monitor=args.same_monitor,
               selector_record=args.selector_record, store_uboot=args.store_uboot,
               single_bank=args.single_bank, sd_idblock=args.sd_idblock, dw_monitor_qemu=args.dw_monitor_qemu,
-              dw_withhold_rng=args.dw_withhold_rng, dw_crypto_v1=args.dw_crypto_v1,
+              dw_withhold_rng=args.dw_withhold_rng, dw_crypto_v1=args.dw_crypto_v1, dw_jitter=args.dw_jitter,
               check_generic_uprobes=args.check_generic_uprobes, check_all_uprobes=args.check_all_uprobes,
               loader_fdt=args.loader_fdt, loader_args=args.loader_args, trust_gap=args.trust_gap,
               qemu_monitor=args.qemu_monitor, qemu_radio=args.qemu_radio, qemu_h5=args.qemu_h5,

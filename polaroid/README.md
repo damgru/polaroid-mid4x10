@@ -1923,6 +1923,33 @@ logs named wrong-medium.log, wrong-uuid.log, wrong-card.log and short-data.log.
 Set DW_CONTROL_LOGS to a separate directory with normal.log and secure.log
 from the control run.
 
+#### DesignWare SD with test KeyMint and jitter reseeding
+
+In the qemu_early.py shared monitor command above, replace
+`--qemu-rng "$RNG_OUT"` with `--dw-jitter "$lab/jent"` and use
+`--check-all-uprobes` with the updated product. This command already
+receives the AOSP path from --qemu-monitor. Use the same build inputs
+as the [single exchange test](#designware-sd-with-a-diagnostic-in-process-jitter-source).
+Do not combine it with --dw-crypto-v1 or --dw-withhold-rng.
+
+The accepted guest uses the virtual OP-TEE test HAL. The launcher
+omits the virtio RNG device and virtual Rockchip Crypto provider.
+The temporary client opens 257 connections to the socket created
+by Android init. For each one it reads exactly 496 bytes, checks EOF
+and clears the reply on drop. The in-process service obtains a fresh
+192-byte input for the reseed after request 256. The reseed marker
+is emitted only after the DRBG accepts that input. No bytes are logged.
+
+One ARMv7 trace recorded the first reply at 23.55 s, reseed at
+28.83 s and completion of the 257th exchange at 28.83 s of guest
+uptime. The client and vdc earlyBootEnded exited with status zero.
+Zygote and SurfaceFlinger started at 71.83 and 75.37 s. The test stops
+at service startup. It does not show rendered frames, verify a physical
+KeyMint implementation or qualify timing noise as an entropy source.
+No product files or physical firmware are changed. To replay private
+normal.log and secure.log captures, set DW_JITTER_LOGS to their directory
+and run test_shared_monitor with PYTHONPATH=polaroid.
+
 #### DesignWare SD with the virtual Crypto v1 provider
 
 Rebuild the patched IRQ emulator and use a complete local Linux build,

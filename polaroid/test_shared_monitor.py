@@ -134,6 +134,48 @@ class SharedMonitorTransferTest(unittest.TestCase):
         with self.assertRaisesRegex(ValueError, "prng_seeder failed"):
             qemu_early.check_vm_rng(log, builtin_rng=True)
 
+    def test_monitor_jitter_exclusive(self):
+        for other in ({"dw_monitor_qemu": None}, {"qemu_rng": Path("virt-rng")},
+                      {"dw_withhold_rng": True}, {"dw_crypto_v1": Path("driver")},
+                      {"qemu_monitor_framework": True}, {"qemu_h5_client": Path("client")}):
+            options = {"dw_monitor_qemu": Path("qemu"), **other}
+            with self.assertRaisesRegex(ValueError, "jitter requires"):
+                qemu_early.early(Path("unused"), dw_jitter=Path("lib"), **options)
+
+    def test_monitor_jitter_exchange(self):
+        events = [b"init: Switching root", b"init: ... started service 'prng_seeder' has pid 22",
+                  b"jent-init conditioned 192 bytes", b"jent-init client received 496 bytes and EOF",
+                  b"jent-init reseeded after 256 requests",
+                  b"jent-init completed 257 connections with 496 bytes and EOF each",
+                  b"init: Service 'jitter_client' (pid 51) exited with status 0",
+                  b"init: Service 'exec 5 (/system/bin/vdc keymaster earlyBootEnded)' (pid 74) exited with status 0",
+                  b"init: ... started service 'surfaceflinger' has pid 89"]
+        trace = Mock()
+        trace.exists.return_value = False
+        log = b"\n".join(events)
+        qemu_early.check_monitor_jitter(log, trace)
+        for event in events:
+            with self.assertRaises(ValueError):
+                qemu_early.check_monitor_jitter(log.replace(event, b""), trace)
+        for bad in (log.replace(b"status 0", b"status 1"), log + events[4],
+                    log.replace(events[4], b"") + events[4], log + b"virtio-rng",
+                    log + b"rk_rng_guest.ko", log + b"Service 'keystore2' (pid 2) received SIGABRT"):
+            with self.assertRaises(ValueError):
+                qemu_early.check_monitor_jitter(bad, trace)
+        trace.exists.return_value = True
+        with self.assertRaises(ValueError):
+            qemu_early.check_monitor_jitter(log, trace)
+
+    @unittest.skipUnless(os.getenv("DW_JITTER_LOGS"), "needs the DW jitter monitor guest")
+    def test_monitor_jitter_guest(self):
+        from monitor_slot import verify_slot_boot
+        from check_network_boot import check_network_boot
+        folder = Path(os.environ["DW_JITTER_LOGS"])
+        log = (folder / "normal.log").read_bytes()
+        verify_slot_boot(log, (folder / "secure.log").read_bytes(), dw_card=True)
+        check_network_boot(log)
+        qemu_early.check_monitor_jitter(log, folder / "rng.trace")
+
     def test_crypto_provider_is_exclusive(self):
         for options in ({}, {"dw_monitor_qemu": Path("qemu"), "qemu_rng": Path("virt-rng")},
                         {"dw_monitor_qemu": Path("qemu"), "dw_withhold_rng": True}):

@@ -59,6 +59,9 @@ debugfs -R "cat $rc" "$system" | cmp - "$here/../android/mid4x10/mid4x10-prng.rc
 sed 's@/system/bin/prng_seeder .*@/system/bin/prng_seeder --source qemu-jitter@' \
     "$here/../android/mid4x10/mid4x10-prng.rc" > probe.rc
 cat "$here/jitter_client.rc" >> probe.rc
+if [[ ${4:-} == reseed ]]; then
+    sed -i "s/--qemu-client/--qemu-reseed/" probe.rc
+fi
 cp --reflink=auto "$system" system.raw
 chmod 600 system.raw
 debugfs -w -f - system.raw <<END
