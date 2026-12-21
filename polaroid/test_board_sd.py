@@ -103,6 +103,60 @@ class BoardSdTest(unittest.TestCase):
                        b"GaneshBackendTexture::GaneshBackendTexture", b"Cache::primeShaderCache"):
             self.assertTrue(marker in first, "missing RenderEngine abort evidence")
 
+    @unittest.skipUnless(os.getenv("DW_VM_STALLED"), "requires private pre-timer1 kernel samples")
+    def test_bootanim_without_system_server(self):
+        from check_vm_keystore import check_vm_snapshots
+        log = Path(os.environ["DW_VM_STALLED"]).read_bytes()
+        size = 128 << 10
+        self.assertEqual(len(log), 165 * (size + 1))
+        check_vm_snapshots(log, size)
+        qemu_early.check_dw_seeder(log, jitter=True)
+        qemu_early.check_graphics_services(log, animation=True)
+        with self.assertRaisesRegex(ValueError, "missing or repeated system_server"):
+            qemu_early.check_vm_system_server(log, size)
+
+    @unittest.skipUnless(os.getenv("DW_VM_POWER") and os.getenv("DW_VM_PIO_POWER"),
+                         "requires private PL330 and PIO kernel samples")
+    def test_power_without_health(self):
+        from check_vm_keystore import check_vm_snapshots
+        for key in ("DW_VM_POWER", "DW_VM_PIO_POWER"):
+            with self.subTest(key=key):
+                log = Path(os.environ[key]).read_bytes()
+                size = 128 << 10
+                self.assertEqual(len(log), 165 * (size + 1))
+                check_vm_snapshots(log, size)
+                qemu_early.check_dw_seeder(log, jitter=True)
+                qemu_early.check_graphics_services(log, animation=True)
+                self.assertTrue(b"uid=1000,sid=u:r:system_server:s0) Found android.hardware.power.IPower/default"
+                                in log)
+                self.assertTrue(b"sid=u:r:hal_health_default:s0) Found android.hardware.health.IHealth/default"
+                                in log)
+                with self.assertRaisesRegex(ValueError, "power and health lookups"):
+                    qemu_early.check_vm_system_server(log, size)
+
+    def test_system_server_needs_animation(self):
+        with self.assertRaisesRegex(ValueError, "VM system server needs"):
+            board_sd.assemble(Namespace(store_uboot=None, dw_vm_system_server=True), None)
+
+    def test_server_lookups_share_a_snapshot(self):
+        prefix = b"servicemanager: Caller(pid=680,uid=1000,sid=u:r:system_server:s0) Found android.hardware."
+        suffix = b"/default in device VINTF manifest."
+        power = prefix + b"power.IPower" + suffix
+        health = prefix + b"health.IHealth" + suffix
+
+        def sample(data):
+            return b"\0" + data.ljust(512, b"\0")
+
+        complete = sample(power + b"\0" + health)
+        qemu_early.check_vm_system_server(sample(health) + complete * 2, 512)
+        for bad in (sample(power) + sample(health), complete[:-1], b"x" + complete[1:],
+                    complete.replace(b"1000", b"1001", 1), complete.replace(b"680", b"681", 1),
+                    complete.replace(b"system_server", b"other", 1), complete.replace(b"default", b"other"),
+                    complete + sample(b"started service 'zygote' has pid 680"),
+                    complete + sample(health.replace(b"680", b"683"))):
+            with self.assertRaises(ValueError):
+                qemu_early.check_vm_system_server(bad, 512)
+
     def test_animation_needs_vm_graphics(self):
         with self.assertRaisesRegex(ValueError, "VM animation needs"):
             board_sd.assemble(Namespace(store_uboot=None, dw_vm_animation=True), None)

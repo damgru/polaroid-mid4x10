@@ -15,6 +15,7 @@
     "A longer CPU0 run using the old VM graphics libraries requested bootanim then SurfaceFlinger PID 328 received SIGABRT. The existing checker rejected this trace. Comparing the tested LVDS Mesa, allocator and mapper set in a private copy.",
     "Older software VM image reached boot animation request before SurfaceFlinger PID 328 aborted in sample 35. Private regression confirms rejection of the full trace. Comparing the LVDS libraries and collecting a private guest crash disk.",
     "A second old-image failure in sample 55 produced a matching RenderEngine tombstone at GaneshBackendTexture during shader cache priming. LVDS Mesa, mapper and gralloc passed a 105-sample bootanim replay. Added optional animation verification. 428 tests plus separate crash replay passed. EGL-only comparison and live CLI run underway.",
-    "Fresh CLI run passed 105 samples with updated LVDS set. Replacing only the VKMS EGL library also passed the replay and left no tombstones. Added an atomic private EGL copy helper and verified the source SHA256 and three untouched libraries. Tracing the older VM RenderEngine and comparing current VM shader cache settings."
+    "Fresh CLI run passed 105 samples with updated LVDS set. Replacing only the VKMS EGL library also passed the replay and left no tombstones. Added an atomic private EGL copy helper and verified the source SHA256 and three untouched libraries. Tracing the older VM RenderEngine and comparing current VM shader cache settings.",
+    "Timer1 with PL330 and PIO reached distinct WIN0 samples and system_server power VINTF lookup in 165 snapshots. The health HAL lookup by its own process is insufficient. New 300 sample paired gate running. 461 tests passed plus focused negative replays."
   ]
 }

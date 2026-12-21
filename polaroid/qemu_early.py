@@ -546,6 +546,29 @@ def check_graphics_services(log, *, animation=False):
                 "bootanim failed")
 
 
+def check_vm_system_server(log, size):
+    """Match both VINTF requests within a single overlapping kernel sample."""
+    require(size > 0 and log and len(log) % (size + 1) == 0, "incomplete VM kernel sample")
+    caller = rb"servicemanager: Caller\(pid=([1-9]\d*),uid=1000,sid=u:r:system_server:s0\) "
+    servers = set(re.findall(caller, log))
+    require(len(servers) == 1, "missing or repeated system_server")
+    pid, = servers
+    require(not re.search(rb"started service '[^'\0\n]+' has pid " + pid + rb"\b", log),
+            "system_server reused an init service PID")
+    prefix = b"servicemanager: Caller(pid=" + pid + b",uid=1000,sid=u:r:system_server:s0) Found android.hardware."
+    lookups = [prefix + name + b"/default in device VINTF manifest." for name in (b"power.IPower", b"health.IHealth")]
+    complete = False
+    for start in range(0, len(log), size + 1):
+        require(log[start] == 0, "missing VM sample delimiter")
+        sample = log[start + 1:start + 1 + size]
+        if all(item in sample for item in lookups):
+            complete = True
+    require(complete, "missing system_server power and health lookups in one sample")
+
+
+VM_SAMPLES = {"vm-keystore": 12, "vm-graphics": 36, "vm-animation": 105, "vm-system-server": 300}
+
+
 class TabletBlocked(RuntimeError):
     """Reached Android second stage but observed a service failure."""
 
@@ -650,10 +673,7 @@ def second_stage(sock, syms, read, stop, base, size, vkms=False, vkms_seconds=No
     services = rng = False
     state = None
     samples = (vkms_seconds or 150) // 5 if vkms else 12
-    if dw_services == "vm-graphics":
-        samples = 36
-    elif dw_services == "vm-animation":
-        samples = 105
+    samples = VM_SAMPLES.get(dw_services, samples)
     for _ in range(samples):
         reply = request(sock, "c", interrupt_after=5)
         require(reply.startswith((b"T02", b"S02")), "unexpected stop during Android startup")
@@ -669,20 +689,24 @@ def second_stage(sock, syms, read, stop, base, size, vkms=False, vkms_seconds=No
             services = True
         if state == "blocked":
             break
-    if dw_services in ("jitter", "vm-keystore", "vm-graphics", "vm-animation"):
+    if dw_services == "jitter" or dw_services in VM_SAMPLES:
         check_dw_seeder(log, jitter=True)
         print("PASS DW Android init jitter 192 bytes, client received 496 bytes and EOF")
     if state == "blocked":
         raise TabletBlocked("BLOCKED: repeated keystore2 SIGABRT while waiting for android.security.maintenance")
-    if dw_services in ("vm-keystore", "vm-graphics", "vm-animation"):
+    if dw_services in VM_SAMPLES:
         from check_vm_keystore import check_vm_snapshots
         check_vm_snapshots(log, size)
         print("PASS VM-only AOSP software KeyMint, Gatekeeper, keystore2 and earlyBootEnded")
-    if dw_services in ("vm-graphics", "vm-animation"):
-        check_graphics_services(log, animation=dw_services == "vm-animation")
-        if dw_services == "vm-animation":
+    if dw_services in VM_SAMPLES and dw_services != "vm-keystore":
+        animation = dw_services in ("vm-animation", "vm-system-server")
+        check_graphics_services(log, animation=animation)
+        if animation:
             print("PASS bootanim service start requested by SurfaceFlinger")
         print("PASS LVDS allocator and composer HAL lookups, SurfaceFlinger and Zygote starts")
+    if dw_services == "vm-system-server":
+        check_vm_system_server(log, size)
+        print("PASS one system_server PID requested the power and health HALs")
     if dw_services == "services":
         check_dw_seeder(log)
     require(services, "missing second-stage services or data partition")
@@ -862,7 +886,7 @@ def android_mounts(entry, sock, syms, read, word, stop, sd_match=None, tablet=Fa
                 print("PASS Rockchip DRM minor 0 with VOP, LVDS and simulated MMU registers")
             mode = "PL330" if dw_dma else "PIO"
             print(f"PASS RK3126 DW-MMC {mode}, matched SD UUID, /metadata rw and /system ro")
-            if dw_mode in ("services", "jitter", "vm-keystore", "vm-graphics", "vm-animation"):
+            if dw_mode in ("services", "jitter") or dw_mode in VM_SAMPLES:
                 return second_stage(sock, syms, read, stop, base, size, dw_services=dw_mode)
             return exec_second_stage(sock, syms, read, stop)
         check_sd(log, True)

@@ -2613,6 +2613,24 @@ The original EGL library targeted VKMS. Four libraries differed between
 these two trials. A fresh run using the new CLI passed the same checks
 and verified the 4 GiB backing image was unchanged.
 
+For the longer framework test, add `--dw-vm-system-server` to the
+animation command. This collects 300 kernel snapshots five seconds apart.
+A single system_server PID must appear as UID 1000 in the system_server
+SELinux domain. Require both IPower/default and IHealth/default VINTF
+lookups by that caller in one snapshot. A health HAL finding its own
+declaration is insufficient. Neither lookup proves a working sensor,
+a successful binder transaction or completed boot.
+
+In the 165-snapshot control before timer1 emulation, bootanim started
+but no system_server caller was visible. With the corrected scheduler
+clock, both PL330 and PIO showed two distinct nonuniform WIN0 samples
+and system_server found IPower. The health HAL saw its own declaration.
+Neither trace passed the paired lookup check. For private regression
+tests set DW_VM_STALLED, DW_VM_POWER and DW_VM_PIO_POWER to the three
+respective captures (each record is a zero byte then 128 KiB from the
+kernel ring). These single-core runs used the LVDS software renderer,
+disabled shader cache priming and VM-only software key services.
+
 To isolate EGL, the next control kept the old Gallium, mapper and gralloc
 libraries byte-identical and replaced only libEGL_mid4x10.so. The 105
 samples passed the bootanim replay. After journal recovery on a copy

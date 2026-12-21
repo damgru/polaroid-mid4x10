@@ -95,6 +95,8 @@ def assemble(args, tmp):
     lvds = getattr(args, "lvds", False)
     vm_graphics = getattr(args, "dw_vm_graphics", False)
     vm_animation = getattr(args, "dw_vm_animation", False)
+    vm_server = getattr(args, "dw_vm_system_server", False)
+    require(not vm_server or vm_animation, "VM system server needs --dw-vm-animation")
     require(not vm_animation or vm_graphics, "VM animation needs --dw-vm-graphics")
     require(not vm_graphics or (vm_keys and lvds), "VM graphics needs --dw-vm-keystore and --lvds")
     require(not lvds or (args.single_bank and dw_card and args.store_uboot and args.sd_idblock),
@@ -187,6 +189,8 @@ def assemble(args, tmp):
             dw_mode = "vm-keystore" if vm_keys else "jitter"
         if vm_graphics:
             dw_mode = "vm-animation" if vm_animation else "vm-graphics"
+        if vm_server:
+            dw_mode = "vm-system-server"
 
         def observe_board(sock):
             observe(sock, syms, base, blob, False, mib=1024, uid=uid, trust_gap=not args.single_bank,
@@ -252,6 +256,8 @@ if __name__ == "__main__":
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--dw-jitter", nargs=2, type=Path, metavar=("AOSP", "LIBRARY"),
                         help="test an in-process jitter source in DW services, never export the image")
+    parser.add_argument("--dw-vm-system-server", action="store_true",
+                        help="extend --dw-vm-animation through system_server power and health HAL lookups")
     parser.add_argument("--dw-vm-animation", action="store_true",
                         help="extend --dw-vm-graphics to 105 samples and require SurfaceFlinger to start bootanim")
     parser.add_argument("--dw-vm-graphics", action="store_true",
