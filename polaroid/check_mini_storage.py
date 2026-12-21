@@ -1,4 +1,4 @@
-"""RK3126 MiniLoader 2.25 storage selection after relocation, simulated I/O only."""
+"""RK3126 MiniLoader 2.25 ARM startup and storage selection, simulated I/O only."""
 import os
 import stat
 
@@ -11,24 +11,45 @@ BASE = 0x63001000 - 0x3bc
 NAND, EMMC, SD = 0x6300ff5c, 0x6300ffa0, 0x6300ffe4
 
 
+def startup(inputs):
+    """Begin with the vendor executable in initialized DRAM, after ROM and DDR."""
+    from unicorn import Uc, UC_ARCH_ARM, UC_MODE_ARM
+    from unicorn.arm_const import (UC_CPU_ARM_CORTEX_A7, UC_ARM_REG_CP_REG,
+                                   UC_ARM_REG_CPSR, UC_ARM_REG_PC, UC_ARM_REG_SP)
+
+    image = pinned(inputs, "rk312xminiloaderall.bin")
+    cpu = Uc(UC_ARCH_ARM, UC_MODE_ARM)
+    cpu.ctl_set_cpu_model(UC_CPU_ARM_CORTEX_A7)
+    cpu.mem_map(0x60000000, SLOT)
+    cpu.mem_map(0x10080000, 4096)
+    cpu.mem_map(0x63000000, 0x300000)
+    cpu.mem_write(0x60000000, image)
+    target = BASE + 0xc3d0
+    cpu.emu_start(0x60000000, target, count=80000)
+    require(cpu.reg_read(UC_ARM_REG_PC) == target and cpu.reg_read(UC_ARM_REG_CPSR) & 255 == 0xf3
+            and cpu.reg_read(UC_ARM_REG_SP) == 0x632b4014, "unexpected MiniLoader Thumb entry")
+    require(cpu.reg_read(UC_ARM_REG_CP_REG, (15, 0, 0, 12, 0, 0, 0)) == 0x10080000
+            and cpu.mem_read(0x10080000, 224) == image[0x2dc:0x3bc], "wrong MiniLoader vectors")
+    require(cpu.mem_read(0x63001000, 0xf0bc) == image[0x3bc:0xf478],
+            "MiniLoader relocation mismatch")
+    return cpu
+
+
 def replay(inputs, record, *, emmc=True, sd_error=None, emmc_error=False, tail=bytes(8192),
            card=None, overlay=None, failed=0, stored=False):
-    from unicorn import Uc, UC_ARCH_ARM, UC_MODE_THUMB, UC_HOOK_CODE
+    from unicorn import UC_HOOK_CODE
     from unicorn.arm_const import (UC_ARM_REG_R0 as R0, UC_ARM_REG_R1 as R1,
                                    UC_ARM_REG_R2 as R2, UC_ARM_REG_R3 as R3,
                                    UC_ARM_REG_PC as PC, UC_ARM_REG_SP as SP,
                                    UC_ARM_REG_LR as LR)
 
-    image = pinned(inputs, "rk312xminiloaderall.bin")
     require(not (stored and overlay is not None), "cannot overlay a populated card")
     scan = stored or overlay is not None
     require(not scan or card is not None, "missing card for MiniLoader scan")
     require(0 <= failed <= 4, "invalid copy failure count")
-    cpu = Uc(UC_ARCH_ARM, UC_MODE_THUMB)
-    cpu.mem_map(0x63000000, 0x300000)
-    cpu.mem_write(BASE + 0x3bc, image[0x3bc:])
-    if scan:
-        cpu.mem_map(0x60000000, SLOT)
+    cpu = startup(inputs)
+    # The U-Boot destination still contains the original MiniLoader on failure.
+    before = cpu.mem_read(0x60000000, 328604) if scan else None
     stop = 0x632ff000
     reads = []
     probes = []
@@ -96,7 +117,7 @@ def replay(inputs, record, *, emmc=True, sd_error=None, emmc_error=False, tail=b
         vm.reg_write(PC, vm.reg_read(LR))
 
     cpu.hook_add(UC_HOOK_CODE, hook)
-    cpu.reg_write(SP, stop - 4096)
+    # Resume in the storage routine, omitting platform setup after Thumb entry.
     for offset in (0xc370, 0xc310):
         cpu.reg_write(LR, stop | 1)
         cpu.emu_start(BASE + offset + 1, stop, count=10000)
@@ -124,7 +145,11 @@ def replay(inputs, record, *, emmc=True, sd_error=None, emmc_error=False, tail=b
                     break
                 expected.extend([start + 4] * 3 + [start + 1024])
             require(slots == expected, "wrong U-Boot copy or retry sequence")
-            return bytes(cpu.mem_read(0x60000000, 328604))
+            after = cpu.mem_read(0x60000000, len(before))
+            if failed == 4:
+                require(after == before, "failed reads changed U-Boot destination")
+                return None
+            return bytes(after)
         require(slots == list(range(16384, 24576, 1024)), "incomplete empty scan")
     cpu.emu_start(BASE + 0xc445, BASE + 0xc462, count=100)
     require(cpu.reg_read(PC) == BASE + 0xc462, "unexpected retry exit")
@@ -166,7 +191,7 @@ def store_uboot(disk, selector, inputs, *, idblock=None):
     require(disk.read(len(partition)) == partition, "U-Boot readback failed")
     for failed in range(5):
         payload = replay(inputs, record, tail=tail, card=disk, stored=True, failed=failed)
-        require(payload == (expected if failed < 4 else bytes(len(expected))), "wrong SD payload")
+        require(payload == (expected if failed < 4 else None), "wrong SD payload")
         if failed == 0:
             first = payload
     print("PASS MiniLoader SD reads of four U-Boot copies and exhausted retry path")

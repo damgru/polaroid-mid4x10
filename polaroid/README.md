@@ -1357,8 +1357,13 @@ to a regular diagnostic file from `board_sd.py --selector-record`.
 With Unicorn installed run
 `python3 -B -m unittest discover -v -s polaroid -p test_mini_storage.py`.
 For the third test set `SD_SELECTOR` to the verified factory U-Boot
-partition. Check that all three tests ran. The pinned 2.25 FlashBoot code runs at its
-relocated address. Controller initialization, I/O, logging and board
+partition. Check that all three tests ran. The pinned 2.25 executable
+starts at 0x60000000 on an emulated Cortex-A7 with initialized RAM.
+Its ARM entry sets VBAR and copies 224 bytes to 0x10080000 and 61628
+bytes to 0x63001000. The harness verifies both ranges, Thumb SVC state,
+SP 0x632b4014 and entry at 0x6300d014. The same CPU then resumes
+directly at storage initialization, omitting intervening board setup.
+Controller initialization, I/O, logging and board
 callbacks are simulated. The model assumes absent NAND. It runs the
 storage decision and medium getter, then separately exercises the header
 scan and the branch taken when a boot attempt returns.
@@ -1384,7 +1389,8 @@ the four header sectors and placed the expected 328604 payload bytes
 at 0x60000000. Each injected payload failure resulted in three attempts
 before moving on. With the first three copies unreadable the fourth
 still matched. With all four unreadable the scan exhausted all eight
-positions and the destination remained empty. The simulation stops
+positions and the destination retained the original MiniLoader bytes.
+The reader returns no U-Boot payload in this case. The simulation stops
 before payload validation or execution. Neither input file is modified.
 
 This model starts after ROM and DDR setup and does not prove cold boot,
@@ -1609,9 +1615,9 @@ To check the finished file, export `RKDEV_SRC`, `MINI_LOADER`,
 with Unicorn installed. Check for skipped tests. The final file passed
 both simulated eMMC initialization states. Six mutations including
 the last byte of FlashBoot were rejected. The normal SD path passed
-the board pre-IRQ test. Execution starts in the already relocated
-MiniLoader storage code. ROM media choice, DDR training, MiniLoader
-startup and hardware handoff are untested. Keep the image private and
+the board pre-IRQ test. The emulator starts with the separate pinned
+MiniLoader executable already loaded in DRAM. ROM media choice, DDR
+training and hardware handoff are untested. Keep the image private and
 off physical media.
 
 With the stored record the factory code selected SD mode 1 and never

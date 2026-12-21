@@ -48,7 +48,7 @@ class MiniStorage(unittest.TestCase):
             for failed in range(5):
                 with self.subTest(unreadable_copies=failed):
                     data = self.replay(record, tail=tail, card=disk, overlay=partition, failed=failed)
-                    self.assertTrue(data == (payload if failed < 4 else bytes(len(payload))))
+                    self.assertTrue(data == (payload if failed < 4 else None))
 
     def test_selection(self):
         blank, update, boot = headers()
