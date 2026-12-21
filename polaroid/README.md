@@ -1428,15 +1428,16 @@ Set `RKBIN_INPUTS` to the above private input directory and `MINI_CARD`
 to a regular diagnostic file from `board_sd.py --selector-record`.
 With Unicorn installed run
 `python3 -B -m unittest discover -v -s polaroid -p test_mini_storage.py`.
-For the third test set `SD_SELECTOR` to the verified factory U-Boot
-partition. Check that all three tests ran. The pinned 2.25 executable
+Set `SD_SELECTOR` to the verified factory U-Boot partition and
+`RK_SD_DIAGNOSTIC` to a separate private image with four verified
+U-Boot copies. Check that all seven tests ran. The pinned 2.25 executable
 starts at 0x60000000 on an emulated Cortex-A7 with initialized RAM.
 Its ARM entry sets VBAR and copies 224 bytes to 0x10080000 and 61628
 bytes to 0x63001000. The harness verifies both ranges, Thumb SVC state,
 SP 0x632b4014 and entry at 0x6300d014. The same CPU then resumes
 directly at storage initialization, omitting intervening board setup.
-Controller initialization, I/O, logging and board
-callbacks are simulated. The model assumes absent NAND. It runs the
+The baseline simulates controller initialization, I/O, logging and board
+callbacks. The model assumes absent NAND. It runs the
 storage decision and medium getter, then separately exercises the header
 scan and the branch taken when a boot attempt returns.
 
@@ -1453,6 +1454,24 @@ scan and the branch taken when a boot attempt returns.
 * When the SD attempt was modeled as returning, the caller tried the
   eMMC descriptor even if eMMC initialization had failed. That retry
   does not establish a successful fallback. No payload was executed.
+
+The two controller timeout tests also execute the MiniLoader port-2
+initialization and command dispatcher. Simulated DesignWare registers
+self-clear reset bits. The synthetic timer advances 24000 ticks per read
+during that call, so the counts below do not measure real wait times.
+SD initialization and sector reads still use the host model.
+
+| Injected eMMC fault | Observed ARM path |
+| --- | --- |
+| START stays set on the first clock update | 3004 command register reads across three attempts, return 0x1000 |
+| Controller accepts commands but reports response timeout | Three rounds of three clock updates, CMD0 and three attempts each at CMD8, CMD5, CMD55 and CMD1, return 0x20 |
+
+Both faults left the eMMC descriptor inactive. The code only requested
+sectors on SD, selected the normal SD record, and reached the U-Boot
+reset routine from copy four with the first three payloads unreadable.
+A blank SD record or failed SD initialization left the inactive NAND
+default. These cases start **after** MiniLoader reaches RAM. They cannot
+recover from a failure to load MiniLoader itself.
 
 A separate in-memory overlay supplied the verified 4 MiB U-Boot
 partition in place of the empty range. Four 1 MiB copies aligned with
@@ -1641,6 +1660,23 @@ lists SDMMC as a BootROM source. The [Rockchip storage guide, §4.3](https://blo
 lists eMMC ahead of SD0 for RK3126(B). The exact ROM revision and
 fallback behavior on this board are unknown. If ROM accepts the eMMC
 loader and that loader stalls, ROM might never try the card.
+
+A passive stock Android 5.1.1 check at 166508 seconds of uptime found
+mmc0 on 1021c000 (MMC), mmc1 on 10214000 (no enumerated child), and
+mmc2 on 10218000 (SDIO). Only mmcblk0 was visible and /data was mounted
+read-write. This does not distinguish an empty slot from a detection
+failure. Match controller addresses across kernels, since the DW guest
+numbers the SD host mmc0. In the verified stock shell, inspect the
+symlinks and child types without reading any media or card identifiers.
+
+```sh
+for h in /sys/class/mmc_host/mmc*; do
+    readlink "$h"
+    for t in "$h"/mmc*:*/type; do
+        if [ -r "$t" ]; then cat "$t"; fi
+    done
+done
+```
 
 The selector test establishes priority **after U-Boot is running**. BootROM,
 DDR setup, early loader availability with failing eMMC, physical card

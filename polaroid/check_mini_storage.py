@@ -35,7 +35,65 @@ def startup(inputs):
     return cpu
 
 
-def replay(inputs, record, *, emmc=True, sd_error=None, emmc_error=False, tail=bytes(8192),
+class EmmcTimeout:
+    """Let the pinned port-2 routine run, with only synthetic MMIO responses."""
+
+    def __init__(self, cpu, fault):
+        from unicorn import UC_HOOK_MEM_READ, UC_HOOK_MEM_WRITE
+
+        self.fault = fault
+        self.commands = []
+        self.status = 0
+        self.polls = 0
+        self.return_pc = None
+        self.pages = (0x10139000, 0x1013a000, 0x1021c000, 0x20000000, 0x20008000)
+        for page in self.pages:
+            cpu.mem_map(page, 4096)
+        self.trace = cpu.hook_add(UC_HOOK_MEM_READ | UC_HOOK_MEM_WRITE, self.access,
+                                  begin=0x1021c000, end=0x1021cfff)
+
+    def access(self, cpu, access, address, size, value, _):
+        from unicorn import UC_MEM_WRITE
+
+        offset = address - 0x1021c000
+        require(size == 4 and offset < 0x200, "unexpected eMMC controller access")
+        if access == UC_MEM_WRITE:
+            if offset == 0x2c:
+                self.commands.append(value)
+                # CMD_DONE, plus response timeout for commands expecting a reply.
+                if self.fault == "response" and not value & (1 << 21):
+                    self.status = 4 | (0x100 if value & (1 << 6) else 0)
+            elif offset == 0x44:
+                self.status &= ~value
+            return
+        if offset == 0x44:
+            cpu.mem_write(address, self.status.to_bytes(4, "little"))
+        elif offset in (0, 0x2c):
+            current = int.from_bytes(cpu.mem_read(address, 4), "little")
+            if offset == 0x2c and self.fault == "command":
+                self.polls += 1
+                return
+            # Reset bits self-clear. The command start bit clears on acceptance.
+            mask = 7 if offset == 0 else 1 << 31
+            cpu.mem_write(address, (current & ~mask).to_bytes(4, "little"))
+
+    def finish(self, cpu, result):
+        clock = 0x80202000
+        if self.fault == "command":
+            require(result == 0x1000 and self.commands == [clock] and self.polls == 3004,
+                    "unexpected stuck eMMC command sequence")
+        else:
+            # CMD0 then three attempts each at CMD8, CMD5, CMD55 and CMD1.
+            requests = (0xa0002148, 0xa0002045, 0xa0002177, 0xa0002041)
+            probe = [0xa0008100] + [cmd for cmd in requests for _ in range(3)]
+            require(result == 0x20 and self.commands == ([clock] * 3 + probe) * 3,
+                    "unexpected eMMC response timeout sequence")
+        cpu.hook_del(self.trace)
+        for page in self.pages:
+            cpu.mem_unmap(page, 4096)
+
+
+def replay(inputs, record, *, emmc=True, sd_error=None, emmc_error=False, emmc_fault=None, tail=bytes(8192),
            card=None, overlay=None, failed=0, stored=False, transfer=False, on_reset=None):
     from unicorn import UC_HOOK_CODE
     from unicorn.arm_const import (UC_ARM_REG_R0 as R0, UC_ARM_REG_R1 as R1,
@@ -53,12 +111,16 @@ def replay(inputs, record, *, emmc=True, sd_error=None, emmc_error=False, tail=b
         card.seek(STARTS[0] * 512)
         partition = card.read(4 * SLOT)
         expected_code = checked_loader(partition)
+    require(emmc_fault in (None, "command", "response"), "unknown MiniLoader eMMC fault")
+    require(emmc_fault is None or (emmc and not emmc_error), "conflicting eMMC fault models")
     cpu = startup(inputs)
+    controller = EmmcTimeout(cpu, emmc_fault) if emmc_fault else None
+    if transfer or controller:
+        cpu.mem_map(0x20044000, 4096)
     if transfer:
         # Unprovisioned virtual efuse controller and a 24 MHz downcounter.
         # No physical fuse values or live peripherals are used.
         cpu.mem_map(0x20090000, 4096)
-        cpu.mem_map(0x20044000, 4096)
         saved = cpu.mem_read(0x60000010, 504)
     # The U-Boot destination still contains the original MiniLoader on failure.
     before = cpu.mem_read(0x60000000, 328604) if scan else None
@@ -75,15 +137,27 @@ def replay(inputs, record, *, emmc=True, sd_error=None, emmc_error=False, tail=b
         offset = address - BASE
         port = vm.reg_read(R0)
         result = 0
-        if transfer and offset == 0xc4a:
-            ticks = (word(0x20044008) - 24) & 0xffffffff
+        if controller and address == controller.return_pc:
+            controller.finish(vm, port)
+            controller.return_pc = None
+            return
+        if (transfer or controller) and offset == 0xc4a:
+            # Accelerate only the port-2 waits. Keep transfer timing intact.
+            step = 24000 if controller and controller.return_pc else 24
+            ticks = (word(0x20044008) - step) & 0xffffffff
             vm.mem_write(0x20044008, ticks.to_bytes(4, "little"))
+            return
+        if controller and controller.return_pc and offset == 0x3c00:
+            # Execute the lower command dispatcher during eMMC init only.
             return
         if offset == 0x9838:  # no NAND on this board
             probes.append("nand")
             result = 1
         elif offset == 0x3f34:  # controller initialization
             probes.append(port)
+            if port == 2 and controller:
+                controller.return_pc = vm.reg_read(LR) & ~1
+                return
             result = int((port == 2 and not emmc) or (port == 0 and sd_error == "init"))
         elif offset == 0x3ae8:  # sector read
             sector, count, buf = (vm.reg_read(r) for r in (R1, R2, R3))
@@ -138,11 +212,14 @@ def replay(inputs, record, *, emmc=True, sd_error=None, emmc_error=False, tail=b
     # Resume in the storage routine, omitting platform setup after Thumb entry.
     for offset in (0xc370, 0xc310):
         cpu.reg_write(LR, stop | 1)
-        cpu.emu_start(BASE + offset + 1, stop, count=10000)
+        cpu.emu_start(BASE + offset + 1, stop, count=500000 if controller else 10000)
         require(cpu.reg_read(PC) == stop, "storage call did not return")
         if offset == 0xc370:
             require(cpu.reg_read(R0) == 0, "storage init failed")
     require(probes == ["nand", 2, 0], "unexpected probe order")
+    if controller:
+        require(controller.return_pc is None and not word(EMMC + 4)
+                and all(port == 0 for port, _, _ in reads), "unexpected eMMC fallback")
     chosen = word(0x63010028)
     kind = cpu.reg_read(R0)
     if card is not None:

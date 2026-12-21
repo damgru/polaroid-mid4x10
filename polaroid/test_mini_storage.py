@@ -81,6 +81,34 @@ class MiniStorage(unittest.TestCase):
                         transfer=True, on_reset=continue_reset)
         self.assertEqual(observed, [0xd3])
 
+    def test_controller_timeout(self):
+        blank, _, boot = headers()
+        for fault in ("command", "response"):
+            with self.subTest(fault=fault):
+                self.assertEqual(self.replay(boot, emmc_fault=fault),
+                                 (SD, 4, 0, 1, [(0, 64, 4), (0, 8064, 16)]))
+                self.assertEqual(self.replay(blank, emmc_fault=fault),
+                                 (NAND, 1, 0, 0, [(0, 64, 4)]))
+                self.assertEqual(self.replay(boot, emmc_fault=fault, sd_error="init"),
+                                 (NAND, 1, 0, 0, []))
+        for bad in (dict(emmc_fault="other"), dict(emmc_fault="command", emmc=False),
+                    dict(emmc_fault="response", emmc_error=True)):
+            with self.assertRaisesRegex(ValueError, "eMMC fault"):
+                self.replay(boot, **bad)
+
+    @unittest.skipUnless(os.getenv("RK_SD_DIAGNOSTIC"), "needs populated private SD file")
+    def test_controller_timeout_last_copy(self):
+        path = Path(os.environ["RK_SD_DIAGNOSTIC"])
+        self.assertTrue(path.is_file() and not path.is_symlink())
+        for fault in ("command", "response"):
+            with self.subTest(fault=fault), path.open("rb") as card:
+                card.seek(64 * 512)
+                seen = []
+                payload = self.replay(card.read(2048), emmc_fault=fault, card=card, stored=True,
+                                      failed=3, transfer=True, on_reset=lambda cpu, code: seen.append(code))
+                self.assertEqual(len(payload), 328604)
+                self.assertEqual(seen, [payload])
+
     def test_selection(self):
         blank, update, boot = headers()
         invalid = bytearray(boot)
