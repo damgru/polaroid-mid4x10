@@ -2,7 +2,7 @@
   "tadu": 2,
   "id": "t-1dcde1a1-0428-48cf-ac20-b2d2d64f28e8",
   "title": "Run WebView VP9 on the DW desktop after the final home sample",
-  "state": "in_progress",
+  "state": "done",
   "category": "general",
   "type": "task",
   "priority": "high",
@@ -15,5 +15,10 @@
     "Added opt-in desktop controller with buffered user callback, matching server, explicit action, shell marker and full uid/threadtime VP9 evidence. Mock and JS tests passed. Live trial in progress. Earlier private runner did not capture all required activity metadata.",
     "Real ARM WebView passed VP9_WEBM_CANVAS after the desktop. Overall display check now rejects BAD_DISPLAY despite successful playback. Require a clean repeat.",
     "A 60s finalizer control passed the corrected full two-log replay. The live reader had rejected the complete early marker adjacent to the kernel USB line. Added a reusable DW replay CLI and tests. No error-free normal-timeout repeat yet."
+  ],
+  "closed": "2026-12-21",
+  "result": "Run WebView VP9 on the DW desktop after the final home sample",
+  "evidence": [
+    "Default ART and DRM timeouts on dual ARM: live and replay verified both home samples, user 0 callback, PWM and muted VP9 first/last Canvas frames. One sync_wait before brightness, no rejected present. No physical or online claim."
   ]
 }

@@ -2457,7 +2457,24 @@ reader accepted the same saved bytes. The START to PASS log interval was
 389 seconds in guest time, including WebView initialization. The final
 Canvas events were logged together. They cannot measure playback speed
 or frame timing. The experimental finalizer limit is absent from the
-tablet product. A normal-timeout repeat remains necessary.
+tablet product.
+
+A two-core repeat with the original 500 ms DRM fence waits and default
+ART finalizer timeout passed live and in replay. Use the two-core monitor
+and replace --boot-cpu-only with --qemu-dual. The trace confirmed user 0,
+both focused home samples, the PWM sweep and muted VP9 Canvas playback.
+One sync_wait timed out before the brightness sweep. There were no
+failed DRM commits or rejected presents in the trace. START to PASS
+took 124 guest seconds including WebView initialization. Replay this
+specific observation with DW_VIDEO_DUAL_LOGS and
+test_monitor_slot.SlotTest.test_dual_video_after_early_fence_timeout.
+
+In a single-core diagnostic with both DRM waits extended to 2000 ms,
+Launcher3 died in ApkAssets.finalize before the video. This cannot
+establish an effect on fence timeouts. Neither wait changed in the
+product. To save time, long LVDS desktop runs now stop on an exact
+user 0 SystemUI or Launcher3 death event matching a prior start by
+system_server. A replacement process cannot satisfy this check.
 
 In the two-core USB control, Android completed the user 0 broadcast,
 but NotificationShade retained window focus in both samples despite

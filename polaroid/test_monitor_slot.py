@@ -705,6 +705,20 @@ cmd() { echo "$i $*"; }
             with self.assertRaises(ValueError):
                 replay(bad, secure)
 
+    @unittest.skipUnless(os.getenv("DW_VIDEO_DUAL_LOGS"), "needs the dual-core stock-timeout LVDS run")
+    def test_dual_video_after_early_fence_timeout(self):
+        from tee_webvideo import replay
+        folder = Path(os.environ["DW_VIDEO_DUAL_LOGS"])
+        log = (folder / "guest.log").read_bytes()
+        secure = (folder / "tee.log").read_bytes()
+        check_dual_monitor(log, secure)
+        self.assertNotIn(b"MID4X10-control-ms=", log)
+        before, after = log.split(b"\nMID4X10-brightness-start\r\n")
+        self.assertEqual(before.count(b"sync_wait(fd="), 1)
+        self.assertNotIn(b"sync_wait(fd=", after)
+        self.assertNotIn(b"Failed to commit pset", log)
+        replay(log, secure)
+
     def test_dw_video_controller(self):
         from io import BytesIO
         from tee_webvideo import Video, TRACE, START
@@ -799,6 +813,24 @@ cmd() { echo "$i $*"; }
                     self.assertEqual(sent[5].count(secure_guest.DW_DESKTOP), 1)
                 self.assertEqual(stream.getvalue(), sent[5])
                 self.assertNotIn(b"bluetooth_manager", sent[5])
+
+    def test_dw_desktop_stop_after_matched_process_death(self):
+        surface = b"init: ... started service 'surfaceflinger' has pid 315\n"
+        start = b"I/am_proc_start(  611): [0,1609,10066,com.android.launcher3,bound-service,{}]\r\n"
+        died = b"I/am_proc_died(  611): [0,1609,com.android.launcher3,0,5]\r\n"
+
+        def stop(events):
+            return slot_observed(surface + events, h5_client=False, framework=False, health=True,
+                                 desktop=True, lvds=True, brightness=True)
+
+        self.assertTrue(stop(start + died))
+        self.assertTrue(stop((start + died).replace(b"launcher3", b"systemui")))
+        self.assertFalse(stop((start + died).replace(b"launcher3", b"settings")))
+        self.assertFalse(stop(died + start))
+        self.assertFalse(stop(start + died[:-1]))
+        for old, new in ((b"611", b"610"), (b"1609", b"16090"), (b"[0,", b"[1,"),
+                         (b"launcher3", b"systemui"), (b"launcher3", b"launcher3:other")):
+            self.assertFalse(stop(start + died.replace(old, new)))
 
     def test_dw_desktop_brightness_stop_policy(self):
         surface = b"init: ... started service 'surfaceflinger' has pid 315\n"

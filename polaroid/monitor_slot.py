@@ -337,6 +337,21 @@ def check_lvds_present(log):
             "unpresented validated LVDS composition")
 
 
+def desktop_process_lost(log):
+    """Match a complete death event to an earlier user 0 desktop start."""
+    if b"I/am_proc_died" not in log:
+        return False
+    start = (rb"^I/am_proc_start\( *(\d+)\): \[0,([1-9]\d*),\d+,"
+             rb"(com\.android\.(?:systemui|launcher3)),")
+    for event in re.finditer(start, log, re.M):
+        server, pid, package = event.groups()
+        died = (rb"^I/am_proc_died\( *" + server + rb"\): \[0," + pid + b"," + re.escape(package)
+                + rb",-?\d+,-?\d+\]\r*\n")
+        if re.search(died, log[event.end():], re.M):
+            return True
+    return False
+
+
 def slot_observed(log, *, h5_client, framework, health=False, usb=False, desktop=False, lvds=False, brightness=False):
     if any(marker in log for marker in (b"Failed to load kernel modules", b"Reboot failed -- System halted",
                                         b"Kernel panic", b"init: Service 'zygote' (pid ",
@@ -349,6 +364,8 @@ def slot_observed(log, *, h5_client, framework, health=False, usb=False, desktop
         # Let it finish the diagnostic before stopping the VM.
         if b"*** WATCHDOG KILLING SYSTEM PROCESS:" in log:
             return b"*** GOODBYE!" in log.rsplit(b"*** WATCHDOG KILLING SYSTEM PROCESS:", 1)[1]
+        if lvds and desktop and desktop_process_lost(log):
+            return True
         if not desktop:
             return re.search(rb"^MID4X10-brightness-end\r*$", log, re.M) is not None
         if re.search(rb"^MID4X10-display-timeout\r*\n", log, re.M):
@@ -400,6 +417,8 @@ def boot(tmp, build, work, card, path, r2, base, blob, *, radio=False, trace_rng
                                        stop=lambda log: slot_observed(log, h5_client=h5_client, framework=framework,
                                                                       health=health, usb=usb, desktop=desktop, lvds=lvds,
                                                                       brightness=brightness))
+    if lvds and desktop:
+        require(not desktop_process_lost(normal), "desktop process exited during LVDS observation")
     if video:
         video.verify(normal)
         print("PASS local muted WebView VP9 playback with first and last Canvas samples")
