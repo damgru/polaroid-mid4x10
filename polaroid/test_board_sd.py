@@ -66,6 +66,13 @@ class BoardSdTest(unittest.TestCase):
             board_sd.assemble(Namespace(store_uboot=None, dw_vm_keystore=True, dw_card=True,
                                         dw_services=True, alias_qemu="qemu"), None)
 
+    def test_vm_graphics_requires_lvds_and_software_keystore(self):
+        for lvds, keys in ((False, True), (True, False)):
+            args = Namespace(store_uboot=None, dw_vm_graphics=True, dw_vm_keystore=keys,
+                             dw_card=True, alias_qemu="qemu", lvds=lvds, dw_jitter=["a", "b"])
+            with self.assertRaisesRegex(ValueError, "VM graphics needs"):
+                board_sd.assemble(args, None)
+
     def test_panel_requires_complete_sd_path(self):
         full = dict(lvds=True, single_bank=True, dw_card=True, alias_qemu=True,
                     store_uboot=True, sd_idblock=True, selector_record=True)

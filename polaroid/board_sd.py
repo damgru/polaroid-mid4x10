@@ -93,6 +93,8 @@ def assemble(args, tmp):
     require(not dw_card or (not empty_slot and args.alias_qemu), "DW card requires --alias-qemu and a free slot")
     require(not empty_slot or args.alias_qemu, "empty slot requires --alias-qemu")
     lvds = getattr(args, "lvds", False)
+    vm_graphics = getattr(args, "dw_vm_graphics", False)
+    require(not vm_graphics or (vm_keys and lvds), "VM graphics needs --dw-vm-keystore and --lvds")
     require(not lvds or (args.single_bank and dw_card and args.store_uboot and args.sd_idblock),
             "LVDS requires single bank, DW card, stored U-Boot and SD ID block")
     block = None
@@ -181,6 +183,8 @@ def assemble(args, tmp):
         dw_mode = "services" if services else "mounts"
         if getattr(args, "dw_jitter", None):
             dw_mode = "vm-keystore" if vm_keys else "jitter"
+        if vm_graphics:
+            dw_mode = "vm-graphics"
 
         def observe_board(sock):
             observe(sock, syms, base, blob, False, mib=1024, uid=uid, trust_gap=not args.single_bank,
@@ -246,6 +250,8 @@ if __name__ == "__main__":
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--dw-jitter", nargs=2, type=Path, metavar=("AOSP", "LIBRARY"),
                         help="test an in-process jitter source in DW services, never export the image")
+    parser.add_argument("--dw-vm-graphics", action="store_true",
+                        help="follow --dw-vm-keystore through graphics HAL lookups and Zygote on LVDS")
     parser.add_argument("--dw-vm-keystore", action="store_true",
                         help="require the disposable AOSP software HALs and a successful earlyBootEnded with --dw-jitter")
     parser.add_argument("--dw-services", action="store_true",

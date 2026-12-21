@@ -2480,6 +2480,22 @@ check. It says nothing about secure storage, hardware-backed keys or
 entropy quality on the physical board. Keep this profile out of tablet
 images.
 
+To continue the software HAL trial, add `--dw-vm-graphics` to the same
+command with `--lvds` and `--dw-vm-keystore`. This takes 36 kernel log
+samples at five-second execution intervals. Sampling overhead is extra.
+The check requires a single observed PID for each of Zygote,
+SurfaceFlinger, the allocator and the composer. It matches both graphics
+HAL lookups to their PIDs and SELinux domains. It rejects exits and
+restarts observed during sampling. The earlier DRM check still requires
+the Rockchip VOP and LVDS path.
+
+One private run also recorded the bootanim start request from the
+SurfaceFlinger PID. The older VM fixture still logged UprobeStats load
+errors and a missing fuseMedia program type. This test checks process
+startup and HAL lookups only. It cannot verify buffer presentation,
+Launcher focus or completion of boot. Sampling may miss messages that
+leave the kernel ring between reads.
+
 #### DesignWare SD with a virtual secure monitor
 
 Build the patched QEMU above with VIRTIO_RNG enabled. Use a private

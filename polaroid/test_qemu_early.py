@@ -12,7 +12,7 @@ from unittest.mock import Mock, patch
 
 from qemu_early import (FIRST_STAGE, INIT_PC, android_entry, check_dw_card, check_empty_slot, check_first_stage, check_gic, check_sd,
                         check_pid1, check_sched_clock, check_sd_wait, check_tick, early, page_set, policy_capability, regions, service_state,
-                        check_vm_display, varied_frames, virt_sched_clock, virt_psci_tree,
+                        check_graphics_services, check_vm_display, varied_frames, virt_sched_clock, virt_psci_tree,
                         check_user_time, cpu_user_ns, guest_modules, check_vm_rng, seeder_timeout, virt_rng_tree)
 from qemu_handoff import check_rng_transfer
 from qemu_early import check_dw_seeder, check_seeder_exec, trace_seeder, UID, rockchip_fdt, verify_slot
@@ -144,6 +144,14 @@ class InitTest(unittest.TestCase):
                b"android.hardware.graphics.composer3.IComposer/default in device VINTF manifest.\n"
                b"started service 'surfaceflinger' has pid 331\nstarted service 'zygote' has pid 312")
         check_vm_display(log)
+        lvds = log.split(b"vkms.ko\n", 1)[1]
+        check_graphics_services(lvds + b"\0" + lvds)
+        for bad in (lvds.replace(b"allocator_default", b"composer_default"),
+                    lvds.replace(b"pid=317", b"pid=318"), lvds.replace(b"zygote", b"missing"),
+                    lvds.replace(b"pid 331", b"pid 312"), lvds + b"\0started service 'zygote' has pid 640",
+                    lvds + b"\0init: Service 'surfaceflinger' (pid 331) received SIGABRT"):
+            with self.assertRaises(ValueError):
+                check_graphics_services(bad)
         for marker in (b"minor 0", b"vkms.ko", b"pid=314", b"IComposer", b"surfaceflinger", b"zygote"):
             with self.assertRaises(ValueError):
                 check_vm_display(log.replace(marker, b"wrong"))
