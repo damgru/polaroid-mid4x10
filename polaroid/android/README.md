@@ -3218,6 +3218,49 @@ coexist with the following separate failures in the 7.3.9 guest.
   140 and AccessibilityEvent 288 versus 276. Validate both ends before
   using the telemetry.
 
+#### ARM32 generic UprobeStats samples
+
+The Android 17 r1 UprobeStats checkout at `7cffa93ccbe6` builds BPF
+with eight-byte longs. The ARM32 daemon uses four-byte longs. This
+also affects CallResult (88 versus 44 bytes) and CallTimestamp (16
+versus 8). GenericInstrumentation reads an eight-byte value at offset
+72, outside the ARM register frame. Its loop also attempts eleven
+writes into ten register slots.
+
+Run from the repository root with an unmodified AOSP module, Android
+Clang and llvm-objcopy on PATH and a QEMU virt compatible ARM kernel
+with BPF_SYSCALL and BPF_EVENTS. The runner patches a temporary copy.
+
+```sh
+python3 -B polaroid/ram/uprobe_smoke.py "$AOSP" "$TEE_SD_OUT/arch/arm/boot/zImage"
+```
+
+The test checks the two record sizes and field offsets for BPF, ARM32
+and AArch64. On Linux 7.3.9 in a diskless Cortex-A7 guest the verifier
+rejected the original detail program at offset 72. It accepted the
+patched detail program and six timestamp programs with a temporary
+ring buffer. No probes were attached. Separate ARMv7 builds of the
+regenerated bindings and libuprobestats_core succeeded.
+
+To try the patch in a dedicated RK3126 Android source tree, save the
+absolute path first and rebuild the whole UprobeStats APEX. Package
+the daemon and BPF objects together. Do not mix the old ARM consumer
+with the new producer. The compiler flag assumes an ARM32 kernel.
+
+```sh
+patch="$PWD/polaroid/android/mid4x10-uprobe32.patch"
+git -C "$AOSP/packages/modules/UprobeStats" apply --check "$patch"
+git -C "$AOSP/packages/modules/UprobeStats" apply "$patch"
+```
+
+The raw sample contains r0 through r9 and PC from r15. ARM Quick
+can pass arguments in register pairs, on the stack or in floating
+point registers. On ARM32 the handler rejects requests to turn
+positions alone into Java argument values. This guard has compiled
+but still needs a daemon runtime test. No patched APEX has booted yet.
+ArtTest, ProcessManagement and DisruptiveApp still require separate
+work, as do the other event records above.
+
 #### ARM32 accounting experiment
 
 Use a dedicated Android 17 r1 source checkout for this board. This

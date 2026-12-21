@@ -1,0 +1,66 @@
+--- a/bpf_progs/Android.bp
++++ b/bpf_progs/Android.bp
+@@ -14,2 +14,3 @@
+     srcs: ["GenericInstrumentation.c"],
++    cflags: ["-DMID4X10_RK3126_KERNEL32"],
+     include_dirs: ["packages/modules/UprobeStats/bpf/headers/include"],
+--- a/bpf/headers/include/uprobestats_bpf_structs.h
++++ b/bpf/headers/include/uprobestats_bpf_structs.h
+@@ -59,3 +59,3 @@
+   unsigned int event;
+-  unsigned long timestampNs;
++  uint64_t timestampNs;
+ };
+@@ -63,4 +63,4 @@
+ struct CallResult {
+-  unsigned long pc;
+-  unsigned long regs[10];
++  uint64_t pc;
++  uint64_t regs[10];
+ };
+--- a/bpf_progs/GenericInstrumentation.c
++++ b/bpf_progs/GenericInstrumentation.c
+@@ -34,8 +34,22 @@
+
++#ifdef MID4X10_RK3126_KERNEL32
++// ARM EABI pt_regs: r0-r15, CPSR, orig_r0. Only use this for raw samples.
++struct arm32_context {
++  uint32_t regs[15];
++  uint32_t pc;
++  uint32_t cpsr;
++  uint32_t orig_r0;
++};
++_Static_assert(sizeof(struct arm32_context) == 72, "ARM register frame");
++#endif
++
+ DEFINE_BPF_PROG("uprobe/call_detail", AID_UPROBESTATS, AID_UPROBESTATS,
+                 BPF_KPROBE11)
++#ifdef MID4X10_RK3126_KERNEL32
++(struct arm32_context *ctx) {
++#else
+ (struct pt_regs_x86_supported *ctx) {
++#endif
+   struct CallResult result;
+-  // for whatever reason, reading past register 10 causes bpf verifier to fail
+-  for (int i = 0; i < 11; i++) {
++  for (unsigned i = 0; i < sizeof(result.regs) / sizeof(result.regs[0]); i++) {
+     result.regs[i] = ctx->regs[i];
+--- a/daemon/core/bpf_handler/generic_instrumentation.rs
++++ b/daemon/core/bpf_handler/generic_instrumentation.rs
+@@ -82,2 +82,7 @@
+
++        // ARM Quick passes some arguments in register pairs, VFP or on the stack.
++        // Positions alone cannot tell us how to decode these samples.
++        if cfg!(target_arch = "arm") && !statsd_logging_config.primitive_argument_positions.is_empty() {
++            return Err(anyhow!("ARM32 argument capture needs an ART signature"));
++        }
+         let mut fields = Vec::new();
+@@ -170,3 +175,8 @@
+         data.regs[JAVA_ARGUMENT_REGISTER_OFFSET as usize + 3] = 103;
++        if cfg!(target_arch = "arm") {
++            assert!(handler.on_item(&task, &data).is_err());
++            assert!(handler.writer.written.is_empty());
++            return Ok(());
++        }
+
+         handler.on_item(&task, &data)?;

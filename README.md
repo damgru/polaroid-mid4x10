@@ -26,7 +26,7 @@ Każdy wynik dotyczy środowiska wskazanego w tabeli. **Na Polaroidzie przetesto
 
 | Obszar | Stan | Potwierdzony wynik i ograniczenie |
 | --- | --- | --- |
-| Podstawy Androida 17 | 🟢 Działa w QEMU | W QEMU z 1 GB RAM zarówno dwa, jak i cztery rdzenie wystarczyły do ukończenia rozruchu i wyświetlenia pulpitu. Na jednym rdzeniu ta sama instancja OP-TEE obsłużyła start U-Boota i usługi Androida do Zygote i SurfaceFlingera. Część rozruchu nadal wymaga symulacji i debuggera. Wystąpiły przestoje RCU. Na tablecie pozostaje Android 5.1.1. |
+| Podstawy Androida 17 | 🟢 Działa w QEMU | W QEMU z 1 GB RAM zarówno dwa, jak i cztery rdzenie wystarczyły do ukończenia rozruchu i wyświetlenia pulpitu. Na jednym rdzeniu ta sama instancja OP-TEE obsłużyła start U-Boota i usługi Androida do Zygote i SurfaceFlingera. Część rozruchu nadal wymaga symulacji i debuggera. Wystąpiły przestoje RCU. W osobnym teście jądro przyjęło 7 programów BPF z poprawionego modułu GenericInstrumentation. Pełny obraz nadal zawiera starszą wersję. Na tablecie pozostaje Android 5.1.1. |
 | Pamięć i pliki | 🟡 Częściowo | W QEMU dane przetrwały restart. Na czterech rdzeniach po dwóch nieudanych próbach montowania system ostatecznie udostępnił katalog użytkownika 0 przez FUSE. Powiadomienie o stanie woluminu zawiodło. |
 | Grafika i pulpit | 🟡 Częściowo | W QEMU działa Launcher3. Mali-400 wyrenderował poprawne klatki 1024×600 na systemie fabrycznym. Pozostaje uruchomić akcelerację na Androidzie 17. |
 | Głośniki, słuchawki i mikrofon | 🟡 Częściowo | Na tablecie sprawdzono zasilanie toru audio podczas odtwarzania ciszy. W QEMU pakiet z obsługą mikrofonu i odtwarzania dotarł do pulpitu bez restartu usług audio. Brakuje prób odsłuchu i nagrania na Androidzie 17. |
