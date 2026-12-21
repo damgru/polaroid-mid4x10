@@ -1,0 +1,107 @@
+--- a/main.rs
++++ b/main.rs
+@@ -86,34 +85,0 @@
+-// Retry for a limited time based on the CLI argument
+-// If it fails after the timeout, we propagate the error so run() can park the thread.
+-fn wait_for_hwrng(
+-    source: &Path,
+-    timeout: std::time::Duration,
+-    retry_interval: std::time::Duration,
+-) -> Result<ConditionerBuilder> {
+-    let start_time = std::time::Instant::now();
+-
+-    loop {
+-        match std::fs::File::open(source) {
+-            Ok(hwrng) => {
+-                // File opened, try to initialize conditioner
+-                match ConditionerBuilder::new(hwrng) {
+-                    Ok(cb) => return Ok(cb),
+-                    Err(e) => {
+-                        if start_time.elapsed() > timeout {
+-                            return Err(e).context("Timed out initializing conditioner");
+-                        }
+-                        info!("Conditioner init failed: {e}. Retrying...");
+-                    }
+-                }
+-            }
+-            Err(e) => {
+-                if start_time.elapsed() > timeout {
+-                    return Err(e).context(format!("Timed out opening hwrng {}", source.display()));
+-                }
+-                info!("Unable to open hwrng {}: {e}. Retrying...", source.display());
+-            }
+-        }
+-        std::thread::sleep(retry_interval);
+-    }
+-}
+-
+@@ -124 +90 @@
+-    let retry_interval_ms = if cli.retry_interval_ms < MIN_RETRY_INTERVAL_MS {
++    let _retry_interval_ms = if cli.retry_interval_ms < MIN_RETRY_INTERVAL_MS {
+@@ -146,3 +112,3 @@
+-    let timeout = std::time::Duration::from_millis(cli.timeout_ms);
+-    let retry_interval = std::time::Duration::from_millis(retry_interval_ms);
+-    let conditioner_builder = wait_for_hwrng(&cli.source, timeout, retry_interval)?;
++    ensure!(cli.source == Path::new("qemu-jitter"), "expected diagnostic source");
++    let conditioner_builder = ConditionerBuilder::new()?;
++    println!("jent-init conditioned 192 bytes");
+@@ -164,0 +131,2 @@
++                    } else {
++                        println!("jent-init wrote {} bytes", new_bytes.len());
+@@ -197,0 +166,12 @@
++    if std::env::args().skip(1).eq(["--qemu-client"]) {
++        use std::io::Read;
++        use std::os::unix::net::UnixStream;
++        use zeroize::Zeroizing;
++        let mut stream = UnixStream::connect("/dev/socket/prng_seeder").expect("connect");
++        stream.set_read_timeout(Some(std::time::Duration::from_secs(30))).expect("timeout");
++        let mut block = Zeroizing::new([0u8; 496]);
++        stream.read_exact(&mut block[..]).expect("read");
++        assert_eq!(stream.read(&mut block[..1]).expect("eof"), 0);
++        println!("jent-init client received 496 bytes and EOF");
++        return;
++    }
+--- a/conditioner.rs
++++ b/conditioner.rs
+@@ -17 +17 @@
+-use std::{fs::File, io::Read};
++
+@@ -21 +21 @@
+-use tokio::io::AsyncReadExt;
++
+@@ -34 +33,0 @@
+-    hwrng: File,
+@@ -72 +71,5 @@
+-fn get_conditioned_entropy(hwrng: &mut impl Read) -> Result<drbg::Entropy> {
++extern "C" {
++    fn mid4x10_sample(sample: *mut u8, len: usize) -> i32;
++}
++
++fn get_conditioned_entropy() -> Result<drbg::Entropy> {
+@@ -74 +77,6 @@
+-    hwrng.read_exact(&mut raw_sample).context("HWRNG read failed")?;
++    // SAFETY: the C collector writes at most len bytes and retains no references.
++    let rc = unsafe { mid4x10_sample(raw_sample.as_mut_ptr(), raw_sample.len()) };
++    if rc != 0 {
++        raw_sample.zeroize();
++        anyhow::bail!("QEMU jitter sample failed {rc}");
++    }
+@@ -81,2 +89,2 @@
+-    pub fn new(mut hwrng: File) -> Result<ConditionerBuilder> {
+-        let mut et = get_conditioned_entropy(&mut hwrng)
++    pub fn new() -> Result<ConditionerBuilder> {
++        let mut et = get_conditioned_entropy()
+@@ -86 +94 @@
+-        Ok(ConditionerBuilder { hwrng, rg })
++        Ok(ConditionerBuilder { rg })
+@@ -91 +98,0 @@
+-            hwrng: tokio::fs::File::from_std(self.hwrng),
+@@ -99 +105,0 @@
+-    hwrng: tokio::fs::File,
+@@ -108,5 +114 @@
+-            let mut raw_sample = [0u8; RAW_ENTROPY_SAMPLE_LEN];
+-            self.hwrng.read_exact(&mut raw_sample).await.context("HWRNG read failed in reseed")?;
+-            let mut et =
+-                condition_entropy(&raw_sample).context("Failed to condition entropy in reseed")?;
+-            raw_sample.zeroize();
++            let mut et = get_conditioned_entropy()?;

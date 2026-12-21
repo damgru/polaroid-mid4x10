@@ -15,7 +15,7 @@ from qemu_early import (FIRST_STAGE, INIT_PC, android_entry, check_dw_card, chec
                         check_vm_display, varied_frames, virt_sched_clock, virt_psci_tree,
                         check_user_time, cpu_user_ns, guest_modules, check_vm_rng, seeder_timeout, virt_rng_tree)
 from qemu_handoff import check_rng_transfer
-from qemu_early import check_seeder_exec, trace_seeder, UID, rockchip_fdt, verify_slot
+from qemu_early import check_dw_seeder, check_seeder_exec, trace_seeder, UID, rockchip_fdt, verify_slot
 from sd_boot import sd_bootconfig
 
 
@@ -235,6 +235,25 @@ class GicTest(unittest.TestCase):
         self.assertIsNone(seeder_timeout(b"Conditioner init failed: retrying"))
         self.assertIn("timed out on", seeder_timeout(b"Timed out opening hwrng /dev/hw_random"))
         self.assertIn("opened /dev/hw_random", seeder_timeout(b"Timed out initializing conditioner"))
+
+    def test_dw_seeder(self):
+        start = b"init: ... started service 'prng_seeder' has pid 220\n"
+        check_dw_seeder(start * 2)
+        for log in (b"", start + start.replace(b"220", b"244"),
+                    start + b"init: cannot execv('/system/bin/prng_seeder'). Permission denied",
+                    start + b"init: Service 'prng_seeder' (pid 220) exited with status 127",
+                    start + b"Timed out initializing conditioner"):
+            with self.assertRaises(ValueError):
+                check_dw_seeder(log)
+
+    def test_dw_jitter(self):
+        init = b"jent-init conditioned 192 bytes"
+        client = b"jent-init client received 496 bytes and EOF"
+        check_dw_seeder(init + client, jitter=True)
+        for log in (init, client, init + client.replace(b"496", b"495"),
+                    init + client + b"prng_seeder: launch terminated"):
+            with self.assertRaises(ValueError):
+                check_dw_seeder(log, jitter=True)
 
     def test_virtual_rng_evidence(self):
         core = b"Loaded kernel module /lib/modules/rng-core.ko\n"

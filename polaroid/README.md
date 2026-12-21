@@ -1836,6 +1836,40 @@ and servicemanager. The conditioner timed out after prng_seeder opened
 while the system waited for android.security.maintenance. This path
 does not inject the virtual KeyMint used by the separate PCI SD guest.
 
+#### DesignWare SD with a diagnostic in-process jitter source
+
+To repeat the no-monitor experiment above, add
+`--dw-card --dw-services --dw-jitter "$AOSP" "$lab/jent"` to the
+board_sd.py command with the private alias emulator. Use the clean
+[Jitterentropy 3.7.0 checkout](kernel/README.md#cpu-jitter-timing-on-the-physical-rk3126)
+and an already built ARM product in AOSP/out-mid4x10 with the final
+Rust linker response file retained. Use a private path without spaces.
+The output argument still selects the parent of the temporary directory.
+The jitter experiment never exports a card, even on success.
+
+The script checks three AOSP source hashes, patches only temporary
+copies and replays the final ARM binary build with the pinned library
+at -O0. The private system copy keeps the service UID, socket, file
+labels and SELinux policy. A separate wrapper previously failed with
+an execute_no_trans denial. The diagnostic binary instead runs the
+collector in process, requires --source qemu-jitter and fails on a
+short read or library error. It uses no hardware RNG fallback and
+does not credit entropy to the kernel. The normal product is unchanged.
+
+Android early-init created the service socket. During init a oneshot
+client connected to /dev/socket/prng_seeder. The service conditioned
+192 bytes and the client confirmed 496 bytes followed by EOF. Neither
+sample nor reply is printed. The full test still fails when keystore2
+repeatedly aborts waiting for android.security.maintenance. A control
+with mode 0700 instead of 0755 caused status 127 and repeated starts.
+The DW services test now rejects a missing startup, failed exec or
+restart even if other services appear healthy.
+
+This tests a single exchange under emulation. The separate diskless
+FIFO test covers reseeding of the original service. It does not cover
+reseeding of this modified binary. Do not deploy this diagnostic or
+infer physical entropy quality from guest timing.
+
 #### DesignWare SD with a virtual secure monitor
 
 Build the patched QEMU above with VIRTIO_RNG enabled. Use a private

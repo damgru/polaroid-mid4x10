@@ -463,6 +463,19 @@ def check_seeder_alive(log):
         "prng_seeder failed or exited")
 
 
+def check_dw_seeder(log, jitter=False):
+    # Repeated snapshots may contain the same PID. A restart is a failure.
+    starts = set(re.findall(rb"init: \.\.\. started service 'prng_seeder' has pid (\d+)", log))
+    if jitter:
+        # Early PID messages can roll out of the ring before the first sample.
+        require(len(starts) <= 1 and b"jent-init conditioned 192 bytes" in log and
+                b"jent-init client received 496 bytes and EOF" in log, "missing jitter exchange or restart")
+    else:
+        require(len(starts) == 1, "missing or repeated DW prng_seeder start")
+    require(b"cannot execv('/system/bin/prng_seeder')" not in log, "prng_seeder exec denied")
+    check_seeder_alive(log)
+
+
 def check_vm_display(log):
     require(b"[drm] Initialized vkms 1.0.0 for vkms on minor 0" in log and
             b"Loaded kernel module /lib/modules/vkms.ko" in log, "missing VKMS initialization")
@@ -573,13 +586,14 @@ def exec_second_stage(sock, syms, read, stop):
 
 
 def second_stage(sock, syms, read, stop, base, size, vkms=False, vkms_seconds=None,
-                 check_seeder=False):
+                 check_seeder=False, dw_services=None):
     exec_second_stage(sock, syms, read, stop)
     if check_seeder:
         trace_seeder(sock, syms, read, stop)
     # Read-only samples of the guest log. Keep the reboot and panic guards armed.
     log = bytearray()
     services = rng = False
+    state = None
     for _ in range((vkms_seconds or 150) // 5 if vkms else 12):
         reply = request(sock, "c", interrupt_after=5)
         require(reply.startswith((b"T02", b"S02")), "unexpected stop during Android startup")
@@ -594,7 +608,14 @@ def second_stage(sock, syms, read, stop, base, size, vkms=False, vkms_seconds=No
             print("Android second stage confirmed: data partition mounted, servicemanager and logd observed")
             services = True
         if state == "blocked":
-            raise TabletBlocked("BLOCKED: repeated keystore2 SIGABRT while waiting for android.security.maintenance")
+            break
+    if dw_services == "jitter":
+        check_dw_seeder(log, jitter=True)
+        print("PASS DW Android init jitter 192 bytes, client received 496 bytes and EOF")
+    if state == "blocked":
+        raise TabletBlocked("BLOCKED: repeated keystore2 SIGABRT while waiting for android.security.maintenance")
+    if dw_services == "services":
+        check_dw_seeder(log)
     require(services, "missing second-stage services or data partition")
     if vkms:
         check_vm_display(log)
@@ -748,8 +769,8 @@ def android_mounts(entry, sock, syms, read, word, stop, sd_match=None, tablet=Fa
         if dw_mode:
             check_dw_card(log)
             print("PASS RK3126 DW-MMC PIO, matched SD UUID, /metadata rw and /system ro")
-            if dw_mode == "services":
-                return second_stage(sock, syms, read, stop, base, size)
+            if dw_mode in ("services", "jitter"):
+                return second_stage(sock, syms, read, stop, base, size, dw_services=dw_mode)
             return exec_second_stage(sock, syms, read, stop)
         check_sd(log, True)
         if tablet:

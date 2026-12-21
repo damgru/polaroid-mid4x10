@@ -1,0 +1,10 @@
+
+on init
+    start jitter_client
+
+service jitter_client /system/bin/prng_seeder --qemu-client
+    disabled
+    oneshot
+    user prng_seeder
+    group prng_seeder
+    stdio_to_kmsg

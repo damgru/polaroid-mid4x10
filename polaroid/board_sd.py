@@ -168,6 +168,8 @@ def assemble(args, tmp):
         active = mode and dw_card
         case = "accept" if active else "missing-card" if mode else None
         dw_mode = "services" if services else "mounts"
+        if getattr(args, "dw_jitter", None):
+            dw_mode = "jitter"
 
         def observe_board(sock):
             observe(sock, syms, base, blob, False, mib=1024, uid=uid, trust_gap=not args.single_bank,
@@ -208,7 +210,20 @@ def build(args):
             "choose a private directory outside the repository")
     require(not output.exists() and not output.is_symlink(), "expected a new private output")
     with tempfile.TemporaryDirectory(dir=parent) as directory:
+        jitter = getattr(args, "dw_jitter", None)
+        if jitter:
+            require(args.dw_services and args.dw_card and args.alias_qemu,
+                    "jitter requires a DW services guest")
+            check_system(args.system)
+            script = Path(__file__).resolve().parent / "ram/build-jitter-init.sh"
+            subprocess.run(["bash", script, *(p.resolve() for p in jitter), args.system.resolve()],
+                           cwd=directory, check=True)
+            args = argparse.Namespace(**vars(args))
+            args.system = Path(directory) / "jitter/system.raw"
         card = assemble(args, Path(directory))
+        if jitter:
+            print("Discarding QEMU-only jitter image")
+            return
         card.chmod(0o400)
         os.link(card, output)
     print("PASS private guarded SD layout and simulated board handoff. BootROM and hardware untested.")
@@ -216,6 +231,8 @@ def build(args):
 
 if __name__ == "__main__":
     parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("--dw-jitter", nargs=2, type=Path, metavar=("AOSP", "LIBRARY"),
+                        help="test an in-process jitter source in DW services, never export the image")
     parser.add_argument("--dw-services", action="store_true",
                         help="continue DW card boot beyond second-stage exec and fail on service crashes")
     parser.add_argument("--dw-card", action="store_true",

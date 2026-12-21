@@ -46,6 +46,21 @@ class BoardSdTest(unittest.TestCase):
             with self.assertRaisesRegex(ValueError, "inside no-map"):
                 qemu_early.snapshot(*args, trust_nomap=True)
 
+    def test_jitter_never_exports_an_image(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            output = Path(tmp) / "card"
+            args = Namespace(output=output, system=output, dw_jitter=[output, output],
+                             dw_services=False, dw_card=True, alias_qemu="qemu")
+            with self.assertRaisesRegex(ValueError, "DW services"):
+                board_sd.build(args)
+            args.dw_services = True
+            with patch.object(board_sd, "check_system"), patch.object(board_sd.subprocess, "run"), \
+                    patch.object(board_sd, "assemble") as assemble:
+                board_sd.build(args)
+                self.assertEqual(assemble.call_args.args[0].system.name, "system.raw")
+                assemble.return_value.chmod.assert_not_called()
+            self.assertFalse(output.exists())
+
     def test_dw_modes_are_exclusive(self):
         for card, empty, emulator in ((False, False, None), (True, True, "qemu"), (True, False, None)):
             args = Namespace(store_uboot=None, dw_services=True, dw_card=card,
