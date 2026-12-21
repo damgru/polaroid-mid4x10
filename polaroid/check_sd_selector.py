@@ -164,7 +164,7 @@ def exercise(payload, card, *, present=True, read_error=False, disk=None, expect
 
 
 def headers():
-    # Only the four simulated sectors requested by the controller exist in memory.
+    # Minimal selector records, without DDR code, ID block payloads or private data.
     blank = bytes(4 * BLOCK)
     record = bytearray(blank)
     struct.pack_into("<I", record, 0, 0xfcdc8c3b)
@@ -173,16 +173,21 @@ def headers():
     return blank, update, bytes(record)
 
 
-def check_card(loader, disk, parameter, slot, system):
+def check_card(loader, disk, parameter, slot, system, *, selector_record=False):
     payload = load(loader)
     blank, _, boot = headers()
     disk.seek(64 * BLOCK)
-    require(disk.read(len(blank)) == blank, "test card must have a blank loader area")
-    require(exercise(payload, blank)[0] == "eMMC", "unexpected blank-card selection")
-    result = exercise(payload, boot, disk=disk,
+    window = disk.read(len(blank))
+    if selector_record:
+        require(window == boot, "expected the complete normal SD selector record")
+    else:
+        require(window == blank, "test card must have a blank loader area")
+        require(exercise(payload, window)[0] == "eMMC", "unexpected blank-card selection")
+    result = exercise(payload, window if selector_record else boot, disk=disk,
                       expected=((0, parameter), (81920, slot), (606208, system)))
     require(result == ("SD", ["SD"], [("SD", 64, 4)], 1, [b"SDCard Boot."]), "wrong SD mode")
-    print("Stock selector emulation read PARM, boot slot and system header using a RAM-only SD marker")
+    print("Stock selector emulation read PARM, boot slot and system header using",
+          "the stored SD record" if selector_record else "a RAM-only SD marker")
 
 
 def audit(payload):

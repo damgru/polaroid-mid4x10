@@ -89,7 +89,8 @@ def linux_entry(vm, stack, tree_size, ramdisk_size, move, address, ramdisk,
 
 def relocate(payload, tree, *, stack=STACK, move=False, ramdisk_size=BOOT_RD_SIZE,
              prepare=None, memory_mib=1024, stale=False, parameter=None, excluded=None, storage=None, on_entry=None,
-             relocated=None, sd_image=None):
+             relocated=None, sd_image=None, selector_record=False):
+    require(not selector_record or sd_image is not None, "stored selector requires an SD image")
     require(sd_image is None or relocated is not None, "SD reads require relocated bootrk")
     loaded_header = None
     require(hashlib.sha256(payload).hexdigest() == BUILD, "unsupported loader")
@@ -230,7 +231,7 @@ def relocate(payload, tree, *, stack=STACK, move=False, ramdisk_size=BOOT_RD_SIZ
                 require(sd_image.is_file() and not sd_image.is_symlink(), "expected private regular SD image")
                 with sd_image.open("rb") as disk:
                     loaded_header = read_slot(vm, payload, disk, parameter, storage, kernel, initrd,
-                                              resource=(tree, SOURCE))
+                                              resource=(tree, SOURCE), selector_record=selector_record)
                 vm.hook_add(UC_HOOK_BLOCK, step)
         require(vm.mem_read(bd + 0x48, len(expected_bd)) == expected_bd,
                 "unexpected stock DRAM bank handoff")

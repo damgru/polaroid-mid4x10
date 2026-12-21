@@ -1,0 +1,22 @@
+{
+  "tadu": 2,
+  "id": "t-cb04637b-2cbd-4edd-a24a-50e9f02bf560",
+  "title": "Exercise stock ARM SD selection from the same private image as PARM and bootrk without a read overlay",
+  "state": "done",
+  "category": "general",
+  "type": "task",
+  "priority": "high",
+  "created": "2026-12-21",
+  "started": "2026-12-21",
+  "assignees": [
+    "agent:codex"
+  ],
+  "notes": [
+    "The selector replay reached the ARM DTB load but the following decompression test failed with AF_UNIX path too long under the private TMPDIR. Keep its GDB socket separate from the large scratch files and rerun there."
+  ],
+  "closed": "2026-12-21",
+  "result": "Exercise stock ARM SD selection from the same private image as PARM and bootrk without a read overlay",
+  "evidence": [
+    "Built both private profiles. Stock ARM selected SD mode 1 from the file without probing eMMC, while blank sectors selected eMMC or no active driver on simulated eMMC failure. Both probes reached init_IRQ. Replayed 152 tests without skips, including altered marker, changed PARM and legacy decompressor tests. No BootROM boot."
+  ]
+}

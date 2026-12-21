@@ -180,7 +180,7 @@ def mismatched_card(payload):
     return sd_bootconfig(payload[:-20-length], str(other)), str(correct)
 
 
-def pack_card(args, tmp, system, modules):
+def pack_card(args, tmp, system, modules, *, selector_record=False):
     use_config = getattr(args, "bootconfig", False)
     guarded = getattr(args, "sd_guard", False)
     require(not guarded or use_config, "SD guard requires bootconfig")
@@ -189,6 +189,8 @@ def pack_card(args, tmp, system, modules):
         require("CONFIG_BOOT_CONFIG=y" in settings and "CONFIG_BOOT_CONFIG_FORCE=y" in settings,
                 "rebuild the SD kernel with forced bootconfig support")
     selector = getattr(args, "selector", None)
+    require(not selector_record or (selector and guarded and getattr(args, "boot_cpu_only", False)),
+            "stored selector requires guarded CPU0 board profile and private U-Boot")
     require(not selector or args.stock_layout, "--selector needs --stock-layout")
     stock = read_local(args.stock_dtb, BOOT)
     check_board(stock)
@@ -232,12 +234,21 @@ def pack_card(args, tmp, system, modules):
             require(mapped == layout, "GPT and legacy offsets disagree")
             offset = mapped.boot
             print("Verified eight PARM copies, blank loader area and stock-aligned GPT")
+            if selector_record:
+                # The output is a newly created regular file in a private directory.
+                from check_sd_selector import headers
+                marker = headers()[2]
+                disk.seek(64 * sd_card.SECTOR)
+                disk.write(marker)
+                disk.seek(64 * sd_card.SECTOR)
+                length = (FW_BASE - 64) * sd_card.SECTOR
+                require(disk.read(length) == marker.ljust(length, b"\0"), "unexpected SD prefix")
         disk.seek(offset)
         slot = disk.read(BOOT)
     if selector:
         from check_sd_selector import check_card
         with card.open("rb") as disk, system.open("rb") as filesystem:
-            check_card(selector, disk, record, slot, filesystem.read(4096))
+            check_card(selector, disk, record, slot, filesystem.read(4096), selector_record=selector_record)
     embedded, _ = reproduce(slot, BOOT, tree)
     start = PAGE + align(len(embedded))
     size, = struct.unpack_from("<I", slot, 16)

@@ -107,12 +107,16 @@ def run(entry, payload, expected_r2, image, tree, *, external_ramdisk=None, afte
     cpu = "cortex-a7" if cntfrq is None else f"cortex-a7,cntfrq={cntfrq}"
     require(cpus in (1, 2), "unsupported QEMU CPU count")
     require(memory_mib in (1024, 1536), "unsupported QEMU RAM size")
-    with tempfile.TemporaryDirectory() as tmp, socket.socket(socket.AF_UNIX) as sock:
+    # Preserve TMPDIR for the SD hard link, but keep the private socket
+    # below the Unix address limit even in a deeply nested build tree.
+    with (tempfile.TemporaryDirectory() as tmp, tempfile.TemporaryDirectory(dir="/tmp") as debug,
+          socket.socket(socket.AF_UNIX) as sock):
+        address = str(Path(debug) / "stop")
         (Path(tmp) / "probe").write_bytes(payload)
         machine = "virt" if synthetic_sd is None else "virt,highmem=off"
         args = ["qemu-system-arm", "-M", machine, "-cpu", cpu, "-accel", "tcg",
                 "-m", str(memory_mib), "-smp", str(cpus), "-nodefaults", "-display", "none",
-                "-nic", "none", "-no-reboot", "-S", "-gdb", "unix:stop,server=on,wait=off",
+                "-nic", "none", "-no-reboot", "-S", "-gdb", f"unix:{address},server=on,wait=off",
                 "-device", f"loader,file=probe,force-raw=on,addr={entry:#x},cpu-num=0"]
         if virtio_rng:
             require(synthetic_sd is not None, "virtual RNG requires the QEMU SD guest")
@@ -133,7 +137,7 @@ def run(entry, payload, expected_r2, image, tree, *, external_ramdisk=None, afte
                 args.extend(["-device", f"loader,file={name},force-raw=on,addr={addr:#x}"])
         with subprocess.Popen(args, cwd=tmp, stdin=subprocess.DEVNULL) as vm:
             try:
-                connect_debugger(sock, vm, str(Path(tmp) / "stop"))
+                connect_debugger(sock, vm, address)
                 before = struct.unpack_from("<16I", bytes.fromhex(request(sock, "g").decode()))
                 require(before[15] == entry and before[2] == 0, "unexpected initial PC or r2")
                 if external_ramdisk is not None:

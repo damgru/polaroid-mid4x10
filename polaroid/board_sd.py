@@ -84,14 +84,16 @@ def assemble(args, tmp):
                                  selector=args.selector, full_ram=True, firmware_banks=True,
                                  boot_cpu_only=True, bootconfig=True, metadata=True, data_mib=1536,
                                  sd_guard=True)
-    card, zimage, blob, _ = pack_card(options, tmp, args.system, [])
+    card, zimage, blob, _ = pack_card(options, tmp, args.system, [],
+                                        selector_record=args.selector_record)
     uid = str(UUID(partition_table(card)[0]["uuid"]))
     payload = first_stage(init, sd=True, metadata=True, sd_guard_uuid=uid, sd_extents=geometry(card))
     verify_slot(kernel, payload, uid, read_local(zimage, BOOT), blob)
     loader = load(args.selector)
     with card.open("rb") as disk, args.system.open("rb") as raw:
         disk.seek(next(iter(parameter_slots())))
-        parameter, storage = selection(loader, disk.read(128 * 512), stock=False)
+        parameter, storage = selection(loader, disk.read(128 * 512), stock=False,
+                                       sd_disk=disk if args.selector_record else None)
         disk.seek(geometry(card)[2] * 512)
         for _ in range(2048):
             block = raw.read(MIB)
@@ -103,7 +105,7 @@ def assemble(args, tmp):
     r2, base, result = relocate(loader, tree, move=False, ramdisk_size=len(blob),
                                 prepare=lambda fdt: fdt, parameter=parameter, storage=storage,
                                 excluded=(TRUST_BASE, TRUST_SIZE), on_entry=jumps.append,
-                                relocated=(cpu, kernel, blob), sd_image=card)
+                                relocated=(cpu, kernel, blob), sd_image=card, selector_record=args.selector_record)
     require(jumps == [(0, 3066, 0x65600000, 0x6594eb34, 0x62000000)] and
             (r2, base) == (0x65600000, 0x65bf0000), "unexpected board Linux entry")
     handoff = tmp / "handoff.dtb"
@@ -142,6 +144,8 @@ def build(args):
 
 if __name__ == "__main__":
     parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("--selector-record", action="store_true",
+                        help="include the stock SD selector fixture in the private file, without an early loader")
     for name in ("build", "product", "system", "stock_dtb", "boot", "recovery",
                  "parm", "selector", "monitor", "output"):
         parser.add_argument(name, type=Path)

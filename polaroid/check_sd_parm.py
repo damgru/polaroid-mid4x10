@@ -40,7 +40,7 @@ def probe(payload, sectors, *, stock=True, emmc=None):
 
 
 def selection(payload, sectors, *, stock=True, emmc=None, failed_sectors=None, gpt_window=None,
-              relocated_vm=None):
+              relocated_vm=None, sd_disk=None):
     """Return parsed CMDLINE and the actual driver word and SD mode for bootrk replay."""
     from unicorn import Uc, UC_ARCH_ARM, UC_MODE_ARM, UC_HOOK_BLOCK, UC_PROT_READ, UC_PROT_WRITE, UC_PROT_EXEC
     from unicorn.arm_const import (UC_ARM_REG_R0, UC_ARM_REG_R1, UC_ARM_REG_R2, UC_ARM_REG_R3,
@@ -59,7 +59,10 @@ def selection(payload, sectors, *, stock=True, emmc=None, failed_sectors=None, g
                               and gpt_window == bytes(4 * BLOCK)), "expected blank GPT selector window and eMMC")
     prefix = [(0, 64, 4)] if failed or data_card else []
     device = 0 if boot_sd else 2
-    if emmc is None:
+    if sd_disk is not None:
+        require(boot_sd and not stock and emmc is None, "stored selector needs Android SD")
+        windows, references = {}, {}
+    elif emmc is None:
         windows = {64: headers()[2 if boot_sd else 0], FW_BASE: sectors}
         references = {}
     else:
@@ -103,9 +106,20 @@ def selection(payload, sectors, *, stock=True, emmc=None, failed_sectors=None, g
         if off == 0xf4ac:  # Controller initialization
             devices.append(a)
             result = int(not boot_sd and not prefix and a == 0)
-        elif off == 0xeb2c:  # Physical reads only, same SD marker as check_sd_selector.
+        elif off == 0xeb2c:  # SD/MMC controller read
             reads.append((a, b, c))
-            if data_card and a == 0:
+            if sd_disk is not None:
+                # Read both transfers at the time the stock driver requests them.
+                require(a == 0 and ((b, c) == (64, 4) or (b - FW_BASE, d, c) == request),
+                        "unexpected stored SD read")
+                sd_disk.seek(b * BLOCK)
+                data = sd_disk.read(c * BLOCK)
+                if b == 64:
+                    require(data == headers()[2], "expected the complete normal SD selector record")
+                else:
+                    require(data == sectors, "SD parameter window changed")
+                v.mem_write(d, data)
+            elif data_card and a == 0:
                 require(reads == prefix, "unexpected data card read")
                 v.mem_write(d, gpt_window)
             elif failed and a == 0:

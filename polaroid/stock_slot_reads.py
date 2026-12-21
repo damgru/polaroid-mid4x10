@@ -11,14 +11,15 @@ HEADER = 0x60300000
 BOOT_LBA = STARTS[NAMES.index(b"boot")]
 
 
-def read_slot(vm, payload, disk, parameter, storage, kernel, initrd, *, resource=None):
+def read_slot(vm, payload, disk, parameter, storage, kernel, initrd, *, resource=None, selector_record=False):
     from unicorn import UC_HOOK_BLOCK
     from unicorn.arm_const import (UC_ARM_REG_R0, UC_ARM_REG_R1, UC_ARM_REG_R2, UC_ARM_REG_R3,
                                    UC_ARM_REG_R4, UC_ARM_REG_R5, UC_ARM_REG_R6,
                                    UC_ARM_REG_PC, UC_ARM_REG_LR, UC_ARM_REG_SP)
 
     disk.seek(FW_BASE * BLOCK)
-    parsed = selection(payload, disk.read(128 * BLOCK), stock=False, relocated_vm=vm)
+    parsed = selection(payload, disk.read(128 * BLOCK), stock=False, relocated_vm=vm,
+                       sd_disk=disk if selector_record else None)
     require(parsed == (parameter, storage), "relocated SD selection differs from linked parser")
     require(kernel and initrd and PAGE + align(len(kernel)) + align(len(initrd)) <= BOOT,
             "payloads do not fit boot slot")

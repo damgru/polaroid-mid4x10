@@ -1384,9 +1384,9 @@ a device or infer that the board can cold boot without working eMMC.
 ### Private board SD diagnostic without virtual device edits
 
 `board_sd.py` creates a **loaderless diagnostic file only**. Never
-write it to a tablet or card. The stock selector chooses eMMC when
-it reads the blank sectors at LBA 64. The SD branch below relies on
-a marker supplied only by the simulator. The virtual monitor provides
+write it to a tablet or card. By default the stock selector chooses eMMC
+when it reads the blank sectors at LBA 64. In this default profile only
+the simulator supplies the SD marker. The virtual monitor provides
 the initial reset snapshot and simulated split RAM description. It
 is absent from the output, as are U-Boot and DDR initialization code.
 
@@ -1402,6 +1402,23 @@ python3 -B polaroid/board_sd.py "$TEE_SD_OUT" "$PRODUCT" "$TABLET_RAW" \
     "$RKRAM_WORK" "$PRIVATE/board-diagnostic.raw"
 BOARD_SYSTEM="$TABLET_RAW" python3 -B -m unittest discover -s polaroid -p test_board_sd.py
 ```
+
+For the second diagnostic profile add `--selector-record` and choose a
+different private output name. After confirming that the loader area
+is blank, the builder stores a four-sector normal-mode test record at
+LBA 64 and checks that the remaining space up to PARM is still zero.
+The record has no executable loader. Both the linked and the relocated
+ARM controller callbacks now read the record and PARM from the same
+file as the boot slot. A missing, truncated, update or modified record
+fails this profile. The parameter window must match its initial read.
+
+With the stored record the factory code selected SD mode 1 and never
+requested eMMC initialization, including when its simulated eMMC
+callback was configured to fail. The blank control selected eMMC or
+returned no active driver on eMMC failure. Both profiles passed the
+Linux checks below. These observations begin with U-Boot already in RAM.
+They do not establish how the BootROM handles this marker or whether
+an earlier stage can start without eMMC.
 
 The builder checks ext4 read-only, verifies SDK 37 and the tablet fstab,
 and compares all 2 GiB of system after writing the private file. The

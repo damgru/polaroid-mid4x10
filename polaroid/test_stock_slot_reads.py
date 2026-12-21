@@ -5,7 +5,8 @@ import struct
 import tempfile
 import unittest
 
-from check_sd_selector import load
+from check_sd_parm import selection
+from check_sd_selector import headers, load
 from check_stock import BLOCK, BOOT, PAGE
 from loader_cmdline import android_record, command
 from pack_probe import RESOURCE, pack
@@ -37,9 +38,54 @@ class SlotReadTest(unittest.TestCase):
         self.disk.seek(BOOT_LBA * BLOCK)
         self.disk.write(pack(self.kernel, self.ram, second, BOOT))
 
-    def replay(self, resource=None):
+    def replay(self, resource=None, *, selector_record=False):
         vm = run(Path(os.environ["RKRAM_WORK"]), self.loader, relocate=True)
-        read_slot(vm, self.payload, self.disk, self.line, (0x40000, 1), self.kernel, self.ram, resource=resource)
+        read_slot(vm, self.payload, self.disk, self.line, (0x40000, 1), self.kernel, self.ram,
+                  resource=resource, selector_record=selector_record)
+
+    def test_stored_selector_reads_and_rejection(self):
+        blank, update, boot = headers()
+        self.disk.seek(FW_BASE * BLOCK)
+        sectors = self.disk.read(128 * BLOCK)
+        read = self.disk.read
+        requests = []
+
+        def observe(length):
+            requests.append((self.disk.tell() // BLOCK, length // BLOCK))
+            return read(length)
+
+        self.disk.read = observe
+        for record in (blank, update, boot[:BLOCK] + blank[BLOCK:], boot[:-1] + b"x"):
+            self.disk.seek(64 * BLOCK)
+            self.disk.write(record)
+            requests.clear()
+            with self.assertRaisesRegex(ValueError, "selector record"):
+                selection(self.payload, sectors, stock=False, sd_disk=self.disk)
+            self.assertEqual(requests, [(64, 4)])
+        self.disk.seek(64 * BLOCK)
+        self.disk.write(boot)
+        requests.clear()
+        self.assertEqual(selection(self.payload, sectors, stock=False, sd_disk=self.disk),
+                         (self.line, (0x40000, 1)))
+        self.assertEqual(requests, [(64, 4), (FW_BASE, 128)])
+        requests.clear()
+        self.replay(selector_record=True)
+        self.assertEqual(requests, [(FW_BASE, 128), (64, 4), (FW_BASE, 128),
+                                    (BOOT_LBA, 4), (BOOT_LBA + 32, 33), (BOOT_LBA + 96, 8)])
+        self.disk.seek(64 * BLOCK)
+        self.disk.write(update)
+        with self.assertRaisesRegex(ValueError, "selector record"):
+            self.replay(selector_record=True)
+
+    def test_stored_parameter_window_must_match(self):
+        self.disk.seek(64 * BLOCK)
+        self.disk.write(headers()[2])
+        self.disk.seek(FW_BASE * BLOCK)
+        sectors = self.disk.read(128 * BLOCK)
+        self.disk.seek(FW_BASE * BLOCK + 4096)
+        self.disk.write(b"x")
+        with self.assertRaisesRegex(ValueError, "parameter window changed"):
+            selection(self.payload, sectors, stock=False, sd_disk=self.disk)
 
     def test_bad_resource(self):
         from check_fdt_relocation import SOURCE
