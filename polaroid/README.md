@@ -2077,6 +2077,11 @@ BOOT_COMPLETED for user 0 between kernel messages at 2550.997 and
 checks. The guest used the 90000 ms WebView preload override. SurfaceFlinger
 also reported repeated `NOT_VALIDATED` present failures. The callback
 alone cannot confirm a focused desktop or successful frame presentation.
+The 2700-second observation expired without the final window dump.
+There were 65 rejected presents on display 0 and 65 reports of a
+previously validated composition left unpresented. HWC3 can reject a
+present after a refresh invalidates validation. The capture does not
+identify the refresh source.
 
 The DW desktop runner starts with 2700 host seconds. Once a minute
 after launch it checks for new broadcast processes started and bound
@@ -3752,7 +3757,16 @@ monitor, the same interval contained one pair and one High Speed
 enumeration at 287.53 s. The cold bind check passed. The two bcdVersion
 compatibility warnings remained. The trials differed in timing and
 monitor configuration. This is a count of setup attempts, not a speed
-comparison. UsbDeviceManager still requires a separate framework check.
+comparison.
+
+In the same DW guest after AMS readiness, UsbDeviceManager reported
+current_functions_applied, connected and configured as true. The active
+function was adb, adbd was running and ro.adb.secure was 1. Three setup
+pairs matched ADB followed by MTP and PTP control opens. Replay with
+`SD_USB_LOG=/private/normal.log python3 -B -m unittest test_monitor_slot.SlotTest.test_usb_trace`
+from polaroid. The independent brightness test failed. The final
+setting read back as 0.5 while the ON display still reported 0.75.
+PWM0 reached 924 ticks only after the end marker.
 This setup cannot qualify the tablet's
 DWC2 PHY, connector, authentication exchange or file transfers.
 

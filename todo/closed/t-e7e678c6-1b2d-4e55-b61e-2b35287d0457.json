@@ -2,7 +2,7 @@
   "tadu": 2,
   "id": "t-e7e678c6-1b2d-4e55-b61e-2b35287d0457",
   "title": "Run dummy_hcd with DesignWare SD LVDS desktop and verify a single Android ADB enumeration",
-  "state": "in_progress",
+  "state": "done",
   "category": "general",
   "type": "task",
   "priority": "high",
@@ -13,5 +13,10 @@
   ],
   "notes": [
     "Loaded dummy_hcd before the power fixture in the guarded DW guest. Verified one adbd bind and High Speed discovery at 287.53 s. Three no-host runs recorded 158, 139 and 120 descriptor pairs by 290 s against one in this trial. 350 regression tests passed. Await the framework report before closing."
+  ],
+  "closed": "2026-12-21",
+  "result": "Run dummy_hcd with DesignWare SD LVDS desktop and verify a single Android ADB enumeration",
+  "evidence": [
+    "One High Speed enumeration in the DW LVDS guest, three expected FunctionFS setup pairs, all three UsbDeviceManager fields true and adb,running,1. test_usb_trace and check_usb passed. This does not qualify hardware USB or file transfer. PWM check independently failed."
   ]
 }
