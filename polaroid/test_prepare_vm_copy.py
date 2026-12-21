@@ -168,11 +168,27 @@ class PrivateCopyTest(unittest.TestCase):
             prepare(self.source, self.output, vm_repeat=True)
         script = wake_script(repeat=True)
         subprocess.run(["sh", "-n"], input=script, check=True)
-        self.assertTrue(script.startswith(wake_script()))
+        self.assertTrue(script.startswith(wake_script().replace(b"grep -qx ", b"grep -x >/dev/null ")))
+        self.assertNotIn(b"display | grep -q", script)
+        self.assertIn(b"display 2>&1 && echo ok", script)
         self.assertLess(script.index(b"mCurrentFocus=Window.*"), script.index(b"input keyevent SLEEP"))
         self.assertLess(script.index(b"mScreenState=OFF"), script.rindex(b"input keyevent WAKEUP"))
         self.assertEqual(script.count(b"CredentialType: NONE"), 2)
         self.assertLess(script.rindex(b"CredentialType: NONE"), script.rindex(b"dismiss-keyguard"))
+
+    def test_sleep_requires_complete_display_dump(self):
+        from prepare_vm_copy import wake_script
+        script = wake_script(repeat=True).split(b"input keyevent SLEEP || exit 1\n")[1].splitlines()[0]
+        for output, status, expected in (("  mScreenState=OFF", 0, True),
+                                         ("  mScreenState=OFF", 1, False),
+                                         ("  mScreenState=ON", 0, False),
+                                         ("  mScreenState=OFF\nDUMP TIMEOUT", 0, False),
+                                         ("  mScreenState=OFF\n  mScreenState=ON", 0, False)):
+            with self.subTest(output=output, status=status):
+                stub = f"sleep() {{ :; }}\ndumpsys() {{ echo '{output}'; return {status}; }}\n"
+                run = subprocess.run(["sh"], input=stub.encode() + script, capture_output=True)
+                self.assertEqual(run.returncode, 0 if expected else 1)
+                self.assertEqual(run.stdout, b"asleep\n" if expected else b"")
 
     def test_indicator_needs_software_guest(self):
         with self.assertRaisesRegex(ValueError, "gatekeeper.nonsecure"):

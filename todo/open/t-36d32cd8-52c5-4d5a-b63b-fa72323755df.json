@@ -12,6 +12,7 @@
     "agent:codex"
   ],
   "notes": [
-    "Added opt-in VM-only second sleep with display OFF, strict lifecycle and four window samples. 88 host tests passed, 12 skipped. Live guest started before host verifier was reloaded. Retain private stopped overlay for separate replay."
+    "Added opt-in VM-only second sleep with display OFF, strict lifecycle and four window samples. 88 host tests passed, 12 skipped. Live guest started before host verifier was reloaded. Retain private stopped overlay for separate replay.",
+    "First complete 480-sample repeat showed four matching window samples but a truncated display dump. Foreground loss came 65 ms after sleep request and 313 ms before OFF. Updated timing boundary, drain dumps before testing state and reject partial output. 89 passed, 12 skipped. Fresh repeat running."
   ]
 }

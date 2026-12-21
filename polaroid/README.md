@@ -2864,6 +2864,14 @@ It writes a separate repeat.txt and repeat-windows.txt under /data/local/tmp.
 The host requires four window samples, the same desktop task and process,
 two distinct foreground losses and recoveries, and a hidden keyguard in
 both final dumps. The single-cycle checker rejects an additional cycle.
+In the first two-cycle guest the sleep button request preceded the loss
+of foreground by 65 ms. The screen-off event followed the loss by 313 ms.
+Use the sleep request from the same system_server as the start of this
+transition. A loss before the request still fails. All four window samples
+matched but the first run failed because early pipe closure interrupted
+the display dump. The revised helper consumes the full output and requires
+one OFF state and successful completion before requesting wake.
+
 This exercises screen state changes. It cannot verify SoC suspend or
 physical power use.
 

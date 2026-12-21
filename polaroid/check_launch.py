@@ -130,9 +130,14 @@ def check_wake_transition(log, server, owners, *, repeat=False):
     require(before[-2:] == [b"top_resumed_gained", b"top_resumed_lost"],
             "missing Launcher3 gain and loss before wake")
     if repeat:
-        first = lifecycle.findall(log, events[3].end(), events[4].start())
+        # Activity focus can change before the panel confirms OFF.
+        sleep = list(re.finditer(system + rb"PowerManagerService: Going to sleep due to sleep_button "
+                                 rb"\(uid 1000,", log, re.M))
+        require(len(sleep) == 1 and events[3].end() < sleep[0].start() < events[4].start(),
+                "missing or misplaced second sleep request")
+        first = lifecycle.findall(log, events[3].end(), sleep[0].start())
         require(first[-2:] == [b"resume", b"top_resumed_gained"], "missing first desktop before second sleep")
-        asleep = lifecycle.findall(log, events[4].end(), events[5].start())
+        asleep = lifecycle.findall(log, sleep[0].end(), events[5].start())
         require([state for state in asleep if state.startswith(b"top_resumed")] == [b"top_resumed_lost"],
                 "missing Launcher3 loss during second sleep")
     after = lifecycle.findall(log, events[-1].end())

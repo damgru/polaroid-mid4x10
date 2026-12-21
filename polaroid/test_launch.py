@@ -58,11 +58,15 @@ class LaunchTests(unittest.TestCase):
         boot = on + off + LOG.replace(gained, gained + lost)
         wake = on + resume + gained
         check_wake_transition(boot + wake, b"680", owners)
-        two = boot + wake + off + lost + wake
+        sleep = system + b"PowerManagerService: Going to sleep due to sleep_button (uid 1000, ...)\n"
+        two = boot + wake + sleep + off + lost + wake
+        check_wake_transition(boot + wake + sleep + lost + off + wake, b"680", owners, repeat=True)
         check_wake_transition(two, b"680", owners, repeat=True)
-        for bad in (boot + wake, boot + on + off + lost + wake, boot + wake + off + wake,
-                    boot + wake + off + lost + on, two + off,
-                    boot + wake + off + lost + wake.replace(b"703", b"704")):
+        for bad in (boot + wake, boot + on + sleep + off + lost + wake, boot + wake + sleep + off + wake,
+                    two.replace(sleep, b""), two.replace(sleep, sleep * 2),
+                    boot + wake + lost + sleep + off + wake,
+                    boot + wake + sleep + off + lost + on, two + off,
+                    boot + wake + sleep + off + lost + wake.replace(b"703", b"704")):
             with self.assertRaises(ValueError):
                 check_wake_transition(bad, b"680", owners, repeat=True)
         for bad in (two, LOG + wake, on + off + on + LOG, boot + on,

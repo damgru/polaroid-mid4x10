@@ -74,12 +74,14 @@ on property:sys.boot_completed=1
 
 def wake_script(*, repeat=False):
     from ram.secure_guest import EARLY_HOME
+    # Non-quiet grep consumes the complete dump even after a match.
+    home = EARLY_HOME.replace(b"grep -qx ", b"grep -x >/dev/null ") if repeat else EARLY_HOME
     # EARLY_HOME requires user 0 with no credential before requesting dismissal.
     first = (b"exec >/data/local/tmp/wake.txt 2>&1 || exit 1\necho waiting\n"
             b"logcat -b system -b main -v brief -m 1 -e 'Finished processing BOOT_COMPLETED for u0' "
             b"-s UserController:I '*:S' | grep -E '^I/UserController *\\( *[0-9]+\\): "
             b"Finished processing BOOT_COMPLETED for u0$' || exit 1\n"
-            + EARLY_HOME + b"\nsleep 90\ndumpsys -t 90 window -a >/data/local/tmp/windows.txt && echo done\n")
+            + home + b"\nsleep 90\ndumpsys -t 90 window -a >/data/local/tmp/windows.txt && echo done\n")
     if not repeat:
         return first
     return first + (
@@ -87,9 +89,13 @@ def wake_script(*, repeat=False):
         b'exec >/data/local/tmp/repeat.txt 2>&1 || exit 1\n'
         b'echo sleeping\ninput keyevent SLEEP || exit 1\n'
         b'for i in 1 2 3 4 5 6; do sleep 5; '
-        b'dumpsys -t 25 display | grep -qx "  mScreenState=OFF" && { echo asleep; break; }; '
+        # Drain dumpsys before checking the state. grep -q can close the
+        # pipe early and leave a truncated display report.
+        b'display=$({ dumpsys -t 25 display 2>&1 && echo ok; } | '
+        b'grep -E "^  mScreenState=|^ok$|DUMP TIMEOUT|Permission Denial|Permission denied"); '
+        b'[ "$display" = "$(printf "  mScreenState=OFF\\nok")" ] && { echo asleep; break; }; '
         b'[ "$i" != 6 ] || exit 1; done\n'
-        + EARLY_HOME
+        + home
         + b'\n[ "$ready" = 0 ] || exit 1\nsleep 90\n'
         b'dumpsys -t 90 window -a >/data/local/tmp/repeat-windows.txt && echo done\n'
     )
