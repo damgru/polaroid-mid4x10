@@ -12,7 +12,7 @@ from check_stock import require
 from qemu_external import ENTRY, INITRD, STACK
 from qemu_handoff import compare, connect_debugger, observe_linux, request
 from qemu_stock_reset import reset_snapshot
-from ram.rockchip_boot import command
+from ram.rockchip_boot import command, monitor_env
 from stock_clocks import replay
 from stock_relocation import DEST, END, exercise
 
@@ -76,7 +76,7 @@ class Guest:
 
 
 @contextmanager
-def start(tmp, work, selector, build, card, *, trace_rng, sd_payload=None, single_bank=False):
+def start(tmp, work, selector, build, card, *, trace_rng, sd_payload=None, single_bank=False, dw_qemu=None):
     expected = load(selector)
     payload = expected if sd_payload is None else sd_payload
     require(payload == expected, "MiniLoader payload differs from verified U-Boot")
@@ -84,12 +84,12 @@ def start(tmp, work, selector, build, card, *, trace_rng, sd_payload=None, singl
     stock.write_bytes(payload)
     cmd, _ = command(work, tmp, build / "arch/arm/boot/zImage", None, "", card,
                      product_boot=True, relocated_tree=b"", trace_rng=trace_rng,
-                     loader_regs=INPUTS, stock_reset=stock)
+                     loader_regs=INPUTS, stock_reset=stock, dw_qemu=dw_qemu)
     with tempfile.TemporaryDirectory(dir="/tmp") as directory, socket.socket(socket.AF_UNIX) as sock:
         address = directory + "/entry"
         cmd.extend(["-S", "-gdb", f"unix:{address},server=on,wait=off"])
         with (tmp / "normal.log").open("wb") as stream, subprocess.Popen(
-                cmd, stdin=subprocess.PIPE, stdout=stream) as vm:
+                cmd, env=monitor_env(dw_qemu), stdin=subprocess.PIPE, stdout=stream) as vm:
             try:
                 connect_debugger(sock, vm, address)
                 snapshot, stack = reset_snapshot(sock)

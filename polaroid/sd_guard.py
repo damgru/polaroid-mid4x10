@@ -110,7 +110,7 @@ def changed_card(card, negative, uid):
     return disk
 
 
-def check_rejection(tmp, work, build_dir, card, path, blob, *, dual=False, quad=False, loader_regs=None, trust_nomap=False):
+def check_rejection(tmp, work, build_dir, card, path, blob, *, dual=False, quad=False, loader_regs=None, trust_nomap=False, dw_qemu=None):
     from sd_boot import mismatched_card
 
     # Change one input per negative control. QEMU uses disposable overlays.
@@ -140,7 +140,7 @@ def check_rejection(tmp, work, build_dir, card, path, blob, *, dual=False, quad=
         ram.write_bytes(swapped if wrong_uuid else blob)
         log, _ = secure_guest.boot(negative, work, build_dir / "arch/arm/boot/zImage", ram, args,
                                    card=disk, timeout=60, rng=True, split_monitor=True, dual=dual, quad=quad,
-                                   relocated_tree=tree.read_bytes(), loader_regs=loader_regs, trust_nomap=trust_nomap,
+                                   relocated_tree=tree.read_bytes(), loader_regs=loader_regs, trust_nomap=trust_nomap, dw_qemu=dw_qemu,
                                    stop=lambda data: REJECT in data or ACCEPT in data or b"Kernel panic" in data)
         verify(log, accepted=False, wrong_uuid=wrong_uuid, wrong_card=case in ("wrong-card", "short-data"), live=True)
     print("PASS SD guard rejected separately:", ", ".join(cases))

@@ -96,6 +96,40 @@ class SharedMonitorTransferTest(unittest.TestCase):
             with self.subTest(marker=marker), self.assertRaises(ValueError):
                 verify_handoff(log.replace(marker, b"wrong"), **options, trust_nomap=True)
 
+    def test_dw_monitor_requires_guarded_boot(self):
+        with self.assertRaisesRegex(ValueError, "DW monitor requires"):
+            qemu_early.early(Path("unused"), dw_monitor_qemu=Path("unused"))
+
+    def test_dw_environment_is_private_to_guest(self):
+        from ram.rockchip_boot import monitor_env
+        with patch.dict(os.environ, MID4X10_EMPTY_SLOT="1", MID4X10_CARD="0", MID4X10_GIC_ALIAS="0"):
+            env = monitor_env(Path("qemu"))
+            self.assertEqual(env["MID4X10_CARD"], "1")
+            self.assertEqual(env["MID4X10_GIC_ALIAS"], "1")
+            self.assertNotIn("MID4X10_EMPTY_SLOT", env)
+            for key in ("MID4X10_CARD", "MID4X10_EMPTY_SLOT", "MID4X10_GIC_ALIAS"):
+                self.assertNotIn(key, monitor_env(None))
+            self.assertEqual(os.environ["MID4X10_CARD"], "0")
+
+    @unittest.skipUnless(os.getenv("DW_MONITOR_LOGS"), "needs DesignWare shared monitor guest logs")
+    def test_dw_monitor_guest(self):
+        from monitor_slot import verify_slot_boot
+        from qemu_handoff import check_rng_transfer
+        from ram.rockchip_boot import verify_handoff
+
+        folder = Path(os.environ["DW_MONITOR_LOGS"])
+        log = (folder / "normal.log").read_bytes()
+        secure = (folder / "secure.log").read_bytes()
+        verify_slot_boot(log, secure, dw_card=True)
+        qemu_early.check_vm_rng(log, builtin_rng=True)
+        check_rng_transfer((folder / "rng.trace").read_bytes())
+        with self.assertRaises(ValueError):
+            verify_slot_boot(log, secure)
+        for name in ("normal", "wrong-medium", "wrong-card", "short-data", "wrong-uuid"):
+            with self.subTest(name=name):
+                verify_handoff((folder / f"{name}.log").read_bytes(), split=True,
+                               ram_base=0x60000000, logo=True, trust_nomap=True)
+
     def test_same_monitor_requires_relocated_entry(self):
         with self.assertRaisesRegex(ValueError, "relocated-entry"):
             qemu_early.early(Path("unused"), same_monitor=True)

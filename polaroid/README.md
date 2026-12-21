@@ -1671,7 +1671,7 @@ echo 'a3717477d8e2c84d630bfffbc20f6cd3293eb45aa1e6dac6d0cc27689991c9e1  qemu-10.
 tar xf qemu-10.2.1.tar.xz
 cd qemu-10.2.1
 patch -p1 < "$PORT/polaroid/qemu-10.2.1-gic.patch"
-printf 'CONFIG_%s=y\n' ARM_VIRT CXL PXB CXL_MEM_DEVICE PCIE_PORT GENERIC_LOADER SD >> configs/devices/arm-softmmu/default.mak
+printf 'CONFIG_%s=y\n' ARM_VIRT CXL PXB CXL_MEM_DEVICE PCIE_PORT GENERIC_LOADER SD VIRTIO_RNG >> configs/devices/arm-softmmu/default.mak
 mkdir build && cd build
 ../configure --target-list=arm-softmmu --without-default-features \
   --without-default-devices --enable-tcg --enable-fdt=system \
@@ -1724,7 +1724,7 @@ host's storage. No new devices are added to the DTB.
   returned -ENODEV. This is a simulator result.
 * With both windows active, the synthetic DesignWare 2.40a controller
   completed reset. Linux reported PIO, a 32-bit interface, 256 FIFO
-  entries, IRQ 38 and GPIO card detection. The driver returned success
+  entries, logical IRQ 38 in this run and GPIO card detection. The driver returned success
   and the MMC core ran mmc_rescan. The only active host was mmc0.
   PID 1 still waited for media and paused. The test checks the kernel log
   before exec and rejects reset errors, unexpected hosts and block media.
@@ -1764,6 +1764,42 @@ and servicemanager. The conditioner timed out after prng_seeder opened
 /dev/hw_random. Two distinct keystore2 processes received SIGABRT
 while the system waited for android.security.maintenance. This path
 does not inject the virtual KeyMint used by the separate PCI SD guest.
+
+#### DesignWare SD with a virtual secure monitor
+
+Build the patched QEMU above with VIRTIO_RNG enabled. Use a private
+product containing the updated UprobeStats package and the built-in RNG
+core kernel. Run the following from the repository root with the shared
+monitor inputs and SD ID block prerequisites described below.
+
+```sh
+python3 -B polaroid/qemu_early.py "$EARLY_QEMU_BUILD" \
+  --full-stock "$STOCK_DTB" --rockchip-fixups --loader-fdt "$SD_SELECTOR" \
+  --dw-monitor-qemu "$IRQ_QEMU" --single-bank --sd-idblock "$RKDEV_SRC" "$MINI_LOADER" \
+  --product "$PRODUCT" --qemu-monitor "$WORK" "$AOSP" "$CLIENT" \
+  --stock-slot "$STOCK_BOOT" "$STOCK_RECOVERY" "$STOCK_PARM" --loader-args android \
+  --qemu-rng "$RNG_OUT" --boot-cpu-only --relocated-entry --same-monitor \
+  --qemu-sd-guard --selector-record --store-uboot "$RKBIN_INPUTS" --check-generic-uprobes
+```
+
+This temporary guest keeps the board GIC addresses through aliases,
+routes SPI 14 to the SD host and uses GPIO2_A3 for card detection.
+Linux assigned different logical IRQs across boots. Each guest attaches
+the private 4 GiB card to mid-sd with snapshot writes. The default
+monitor path still uses PCI SDHCI. The wrong medium, UUID, card and
+short data partition were rejected in separate boots.
+
+With one OP-TEE startup across the stock reset and Android handoff,
+the trace showed a positive transfer to virtio-rng. The seeder stayed
+running through SurfaceFlinger. The trace cannot identify which process
+consumed the bytes. With test KeyMint,
+`vdc keymaster earlyBootEnded` returned 0 at 27.7 s. Zygote and
+SurfaceFlinger started at 63.4 and 67.1 s of guest uptime. This
+comparison changes both the secure environment and the RNG. It cannot
+isolate the cause of the earlier failure or establish hardware support.
+For replay with test_shared_monitor, set DW_MONITOR_LOGS to a private
+directory with normal.log, secure.log, rng.trace and the four rejection
+logs named wrong-medium.log, wrong-uuid.log, wrong-card.log and short-data.log.
 
 #### Private normal-mode SD boot block
 

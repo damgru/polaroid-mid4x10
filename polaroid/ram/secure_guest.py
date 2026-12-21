@@ -47,7 +47,7 @@ def boot(tmp, bios, kernel, ram, bootargs, *, card=None, timeout=45, rng=False, 
          framework=False, dual=False, desktop=False, touch=None, split_monitor=False, relocated_tree=None,
          trace_rng=False, trace_dropbox=False, audio_wake=False, health=False, low_rate=False, usb=False,
          single_queue=False, storage_trace=False, wakeup_stats=False, quad=False, loop_watch=None,
-         loader_regs=None, shared=None, trust_nomap=False):
+         loader_regs=None, shared=None, trust_nomap=False, dw_qemu=None):
     if trust_nomap and (not split_monitor or relocated_tree is None):
         raise ValueError("trust no-map requires a relocated monitor tree")
     if loader_regs is not None and relocated_tree is None:
@@ -82,7 +82,7 @@ def boot(tmp, bios, kernel, ram, bootargs, *, card=None, timeout=45, rng=False, 
         if shared is None:
             cmd, _ = rockchip_boot.command(bios, tmp, kernel, ram, bootargs, card,
                                             product_boot=True, touch=bool(touch), relocated_tree=relocated_tree,
-                                            trace_rng=trace_rng, dual=dual, quad=quad, loader_regs=loader_regs)
+                                            trace_rng=trace_rng, dual=dual, quad=quad, loader_regs=loader_regs, dw_qemu=dw_qemu)
         elif dual or quad or touch or loader_regs is None:
             raise ValueError("shared monitor needs a single-core bootrk guest")
     else:
@@ -102,7 +102,8 @@ def boot(tmp, bios, kernel, ram, bootargs, *, card=None, timeout=45, rng=False, 
                 cmd.extend(["-S", "-gdb", f"unix:{directory}/entry,server=on,wait=off"])
             stream = resources.enter_context(console.open("wb"))
             vm = resources.enter_context(subprocess.Popen(
-                cmd, stdin=subprocess.PIPE if framework else subprocess.DEVNULL, stdout=stream))
+                cmd, env=rockchip_boot.monitor_env(dw_qemu) if split_monitor else None,
+                stdin=subprocess.PIPE if framework else subprocess.DEVNULL, stdout=stream))
         try:
             if shared is not None:
                 shared.resume(loader_regs, relocated_tree, kernel, ram)

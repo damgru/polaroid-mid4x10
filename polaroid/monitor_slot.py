@@ -10,7 +10,7 @@ from ram import secure_guest, system_disk
 from tee_image import frames, framework_start, verify
 
 
-def prepare(path, args, *, radio=False, h5=False, vq0=False, rom=0, dual=False, quad=False, isolated=False):
+def prepare(path, args, *, radio=False, h5=False, vq0=False, rom=0, dual=False, quad=False, isolated=False, dw_card=False):
     """Add virtual PL011 and OP-TEE before the loader's final FDT fixups."""
     require(not (dual and quad), "choose a single CPU profile")
     if isolated:
@@ -45,10 +45,11 @@ def prepare(path, args, *, radio=False, h5=False, vq0=False, rom=0, dual=False, 
         compatible = subprocess.check_output(["fdtget", "-ts", path, "/", "compatible"], text=True).split()
         put("/", "compatible", *compatible, "linux,dummy-virt")
 
-    # QEMU does not implement these RK controllers. The SD copy is on PCI.
+    # Leave the board SD host enabled only for the DesignWare model.
     for node in ("/mmc@10214000", "/i2c@2005a000"):
         require(cells(path, node, "reg")[0] == int(node.split("@")[1], 16), "unexpected RK bus")
-        put(node, "status", "disabled")
+        if not (dw_card and node == "/mmc@10214000"):
+            put(node, "status", "disabled")
     put(clock, "compatible", "fixed-clock")
     put(clock, "#clock-cells", 0)
     put(clock, "clock-frequency", 24000000)
@@ -268,7 +269,7 @@ def slot_observed(log, *, h5_client, framework, health=False, usb=False, desktop
 
 def boot(tmp, build, work, card, path, r2, base, blob, *, radio=False, trace_rng=False, h5_client=False,
          framework=False, health=False, low_rate=False, usb=False, desktop=False, single_queue=False, dual=False,
-         storage_trace=False, wakeup_stats=False, quad=False, loader_regs=None, shared=None, trust_nomap=False):
+         storage_trace=False, wakeup_stats=False, quad=False, loader_regs=None, shared=None, trust_nomap=False, dw_card=False):
     require((r2, base) == (0x65600000, 0x65bf0000), "unexpected RK monitor handoff")
     ram = tmp / "ram.gz"
     ram.write_bytes(blob)
@@ -283,7 +284,7 @@ def boot(tmp, build, work, card, path, r2, base, blob, *, radio=False, trace_rng
                                        wakeup_stats=wakeup_stats,
                                        stop=lambda log: slot_observed(log, h5_client=h5_client, framework=framework,
                                                                       health=health, usb=usb, desktop=desktop))
-    verify_slot_boot(normal, secure, h5_client=h5_client, usb=usb)
+    verify_slot_boot(normal, secure, h5_client=h5_client, usb=usb, dw_card=dw_card)
     if shared is not None:
         shared.verify()
         print("PASS single OP-TEE startup across stock reset and Android slot")
@@ -331,7 +332,7 @@ def boot(tmp, build, work, card, path, r2, base, blob, *, radio=False, trace_rng
     return normal
 
 
-def verify_slot_boot(normal, secure, *, h5_client=False, usb=False):
+def verify_slot_boot(normal, secure, *, h5_client=False, usb=False, dw_card=False):
     verify(normal, secure)
     warnings = [line for line in normal.splitlines() if b"WARNING:" in line]
     if h5_client:
@@ -348,13 +349,17 @@ def verify_slot_boot(normal, secure, *, h5_client=False, usb=False):
             warnings.clear()
     require(b"DT missing boot CPU" not in normal and not warnings,
             "unexpected board initialization warning")
+    if dw_card:
+        from qemu_early import check_dw_card
+        check_dw_card(normal)
     # QEMU chooses a new SD relative card address (RCA) on reset.
     cards = re.findall(rb"mmcblk0: mmc0:([0-9a-f]{4}) QEMU! 4\.00 GiB", normal)
     require(len(cards) == 1, "expected one virtual SD card")
     events = (b"Machine model: Polaroid MIDB147PCE51.112 microSD test",
               b"Load bootconfig: 102 bytes 5 nodes",
               b"optee: initialized driver",
-              b"init: Boot device 3f000000.pcie/pci0000:00/0000:00:01.0/mmc_host/mmc0/mmc0:"
+              (b"init: Boot device 10214000.mmc/mmc_host/mmc0/mmc0:" if dw_card else
+               b"init: Boot device 3f000000.pcie/pci0000:00/0000:00:01.0/mmc_host/mmc0/mmc0:")
               + cards[0] + b" found via partition UUID",
               b"EXT4-fs (mmcblk0p4): mounted filesystem",
               b"EXT4-fs (mmcblk0p2): mounted filesystem",

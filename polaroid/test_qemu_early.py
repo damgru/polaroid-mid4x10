@@ -348,6 +348,12 @@ class GicTest(unittest.TestCase):
                  host + b"Got CD GPIO", b"mmc_host mmc0: Bus speed = 187500Hz"]
         log = b"\0".join(lines)
         check_empty_slot(log)
+        for irq in (b"37", b"39"):
+            check_empty_slot(log.replace(b"irq 38", b"irq " + irq))
+        for bad in (log.replace(b"irq 38", b"irq 0"), log.replace(b"32 bit", b"16 bit"),
+                    log + lines[3].replace(b"irq 38", b"irq 39")):
+            with self.assertRaises(ValueError):
+                check_empty_slot(bad)
         card = (b"mmc0: new high speed SDHC card at address 1234",
                 b"mmcblk0: mmc0:1234 QEMU! 4.00 GiB", b"mmcblk0: p1 p2 p3 p4",
                 FIRST_STAGE[0], b"init: Boot device 10214000.mmc/mmc_host/mmc0/mmc0:1234 found via partition UUID",

@@ -65,8 +65,17 @@ def check_virtual_gic(work):
         raise ValueError("requires a virtual GIC, never use a board ELF")
 
 
+def monitor_env(dw_qemu):
+    env = os.environ.copy()
+    for key in ("MID4X10_GIC_ALIAS", "MID4X10_EMPTY_SLOT", "MID4X10_CARD"):
+        env.pop(key, None)
+    if dw_qemu:
+        env.update(MID4X10_GIC_ALIAS="1", MID4X10_CARD="1")
+    return env
+
+
 def command(work, tmp, kernel, ram, args, card=None, *, product_boot=False, touch=False,
-            relocated_tree=None, trace_rng=False, dual=False, quad=False, loader_regs=None, stock_reset=None):
+            relocated_tree=None, trace_rng=False, dual=False, quad=False, loader_regs=None, stock_reset=None, dw_qemu=None):
     check_virtual_gic(work)
     ram_base, split, base, size, shm, console = layout(work)
     rkram = ram_base == 0x60000000
@@ -147,9 +156,17 @@ def command(work, tmp, kernel, ram, args, card=None, *, product_boot=False, touc
     if touch:
         cmd.extend(["-global", "virtio-mmio.force-legacy=false",
                     "-device", "virtio-keyboard-device,id=touchgate"])
+    if dw_qemu:
+        if not (card and product_boot and relocated_tree is not None and loader_regs
+                and card.is_file() and not card.is_symlink() and card.stat().st_size == 4 << 30):
+            raise ValueError("DW monitor needs private board media and bootrk registers")
+        cmd[0] = str(dw_qemu.resolve(strict=True))
     if card is not None:
-        cmd.extend(["-drive", f"if=none,id=sys,format=raw,snapshot=on,file={card}",
-                    "-device", "sdhci-pci", "-device", "sd-card,drive=sys"])
+        cmd.extend(["-drive", f"if=none,id=sys,format=raw,snapshot=on,file={card}"])
+        if dw_qemu:
+            cmd.extend(["-device", "sd-card,bus=mid-sd,drive=sys"])
+        else:
+            cmd.extend(["-device", "sdhci-pci", "-device", "sd-card,drive=sys"])
     initrd_base = 0x65bf0000 if rkram else (0x4a000000 if split else 0x48000000)
     ram_limit = base - initrd_base if rkram else 0x8000000
     if relocated_tree is not None:

@@ -557,9 +557,13 @@ def second_stage(sock, syms, read, stop, base, size, vkms=False, vkms_seconds=No
 def check_dw_host(log, *, populated=False):
     """Match only the isolated microSD host with the private QEMU register model."""
     host = b"dwmmc_rockchip 10214000.mmc: "
+    # The SPI is fixed at 14 in the board tree. Linux allocates a logical
+    # IRQ dynamically depending on which devices have already registered.
+    controllers = re.findall(re.escape(host) + rb"DW MMC controller at irq [1-9][0-9]*,32 bit host data width,256 deep fifo", log)
+    require(len(controllers) == 1, "unexpected DesignWare controller registration")
     markers = (b"rockchip-gpio 20084000.gpio: probed /pinctrl/gpio@20084000",
                host + b"Using PIO mode.", host + b"Version ID is 240a",
-               host + b"DW MMC controller at irq 38,32 bit host data width,256 deep fifo",
+               controllers[0],
                host + b"Got CD GPIO")
     cursor = 0
     for marker in markers:
@@ -972,7 +976,11 @@ def early(build, *, memory=False, full_stock=None, irq=False, timer=False, pid1=
           qemu_monitor_desktop=False, qemu_compact_heap=False, qemu_single_queue=False, qemu_media_speed=False,
           boot_cpu_only=False, qemu_storage_trace=False, qemu_wakeup_stats=False, qemu_quad=False,
           check_seeder=False, loader_entry=False, relocated_entry=False, same_monitor=False,
-          selector_record=False, check_generic_uprobes=False, store_uboot=None, single_bank=False, sd_idblock=None):
+          selector_record=False, check_generic_uprobes=False, store_uboot=None, single_bank=False, sd_idblock=None,
+          dw_monitor_qemu=None):
+    require(not dw_monitor_qemu or (single_bank and qemu_rng and qemu_monitor and same_monitor
+                                    and qemu_sd_guard and boot_cpu_only and not qemu_monitor_usb),
+            "DW monitor requires the guarded single-bank shared monitor, boot CPU and virtual RNG")
     require(not single_bank or (not trust_gap and selector_record and store_uboot),
             "single bank requires stored U-Boot and selector without --trust-gap")
     require(sd_idblock is None or store_uboot, "SD ID block requires --store-uboot")
@@ -1185,7 +1193,7 @@ def early(build, *, memory=False, full_stock=None, irq=False, timer=False, pid1=
                 if qemu_monitor:
                     virt_psci_tree(path, single=not (qemu_dual or qemu_quad), secure=True, quad=qemu_quad,
                                    isolated=selector_record)
-                    args = monitor_slot.prepare(path, args, isolated=selector_record,
+                    args = monitor_slot.prepare(path, args, isolated=selector_record, dw_card=bool(dw_monitor_qemu),
                                                 radio=bool(qemu_radio), dual=qemu_dual,
                                                 quad=qemu_quad, h5=qemu_h5 is not None, vq0=qemu_vq0, rom=qemu_rom)
                 if qemu_rng is not None:
@@ -1214,8 +1222,11 @@ def early(build, *, memory=False, full_stock=None, irq=False, timer=False, pid1=
                     # allocator, then apply only the virtual hardware edits.
                     prepare_devices()
                 if irq:
-                    gic_tree(path, full_stock, remap)
-                if card is not None:
+                    gic_tree(path, full_stock, remap and not dw_monitor_qemu)
+                if dw_monitor_qemu:
+                    from check_sd_routing import check_routing
+                    check_routing(path, require_cd_gpio=True)
+                elif card is not None:
                     pci_tree(path)
                 cmdline = args if loader_fdt is not None else args + extra
                 subprocess.run(["fdtput", "-ts", path, "/chosen", "bootargs", cmdline], check=True)
@@ -1228,7 +1239,7 @@ def early(build, *, memory=False, full_stock=None, irq=False, timer=False, pid1=
                 from shared_monitor import start
                 shared = guests.enter_context(start(Path(tmp), work, loader_fdt, build, card,
                                                     sd_payload=loader_code if store_uboot else None, single_bank=single_bank,
-                                                    trace_rng=qemu_rng is not None))
+                                                    trace_rng=qemu_rng is not None, dw_qemu=dw_monitor_qemu))
                 relocated = (shared.cpu, kernel, blob)
             elif relocated_entry:
                 from qemu_stock_reset import run as reset_loader
@@ -1308,9 +1319,11 @@ def early(build, *, memory=False, full_stock=None, irq=False, timer=False, pid1=
                     import sd_guard
                     sd_guard.check_rejection(Path(tmp), work, build, card, path, blob,
                                              dual=qemu_dual, quad=qemu_quad,
-                                             loader_regs=jumps[0] if shared is not None else None, trust_nomap=single_bank)
+                                             loader_regs=jumps[0] if shared is not None else None, trust_nomap=single_bank,
+                                             dw_qemu=dw_monitor_qemu)
                 normal = monitor_slot.boot(Path(tmp), build, work, card, path, r2, base, blob,
                                            loader_regs=jumps[0] if jumps else None, shared=shared, trust_nomap=single_bank,
+                                           dw_card=bool(dw_monitor_qemu),
                                            radio=bool(qemu_radio), trace_rng=qemu_rng is not None,
                                            h5_client=qemu_h5_client is not None,
                                            framework=qemu_monitor_framework, health=bool(qemu_monitor_health),
@@ -1405,6 +1418,8 @@ if __name__ == "__main__":
                         help="skip platform secondary reset preparation and check the limit before PID 1")
     parser.add_argument("--rockchip-fixups", action="store_true",
                         help="model Rockchip FDT and initrd reservations and check them before CMA")
+    parser.add_argument("--dw-monitor-qemu", type=Path,
+                        help="use a patched QEMU DesignWare host for the shared OP-TEE SD guest")
     parser.add_argument("--single-bank", action="store_true",
                         help="use one firmware bank and the DT no-map range in a guarded monitor boot")
     parser.add_argument("--sd-idblock", type=Path, nargs=2, metavar=("RKDEV_SRC", "MINI_LOADER"),
@@ -1492,7 +1507,7 @@ if __name__ == "__main__":
               qemu_rng=args.qemu_rng, stock_slot=args.stock_slot, rockchip_fixups=args.rockchip_fixups,
               loader_entry=args.loader_entry, relocated_entry=args.relocated_entry, same_monitor=args.same_monitor,
               selector_record=args.selector_record, store_uboot=args.store_uboot,
-              single_bank=args.single_bank, sd_idblock=args.sd_idblock,
+              single_bank=args.single_bank, sd_idblock=args.sd_idblock, dw_monitor_qemu=args.dw_monitor_qemu,
               check_generic_uprobes=args.check_generic_uprobes,
               loader_fdt=args.loader_fdt, loader_args=args.loader_args, trust_gap=args.trust_gap,
               qemu_monitor=args.qemu_monitor, qemu_radio=args.qemu_radio, qemu_h5=args.qemu_h5,
