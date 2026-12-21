@@ -2450,6 +2450,39 @@ Keep the diagnostic out of the system image. Before considering integration,
 evaluate the target timer and source under early boot conditions and verify
 the actual memory budget and health checks on the target kernel.
 
+#### Android 17 seeder input and reseed boundaries
+
+Using the same clean library checkout as above, run a diskless guest
+with the ARM product and the SD kernel. No tablet, SD file, hardware
+RNG module, virtual Crypto device or virtio RNG is required.
+
+```sh
+python3 -B polaroid/ram/jitter_smoke.py "$AOSP" "$PROD" \
+    "$RNG_SD_OUT/arch/arm/boot/zImage" "$lab/jent"
+PYTHONPATH=polaroid python3 -B -m unittest test_stock_jitter test_seeder
+```
+
+The test launches the unchanged product prng_seeder with a temporary
+FIFO passed via --source and the board retry arguments. Both the ARM
+Bionic producer and service run as UID 1092 with a 64 KiB memory lock
+limit. The guest uses one virtual Cortex-A7 and 1 GiB RAM. Its test
+init provides the listening socket. The production init files and
+/dev/hw_random are unchanged.
+
+Two checked Linux 7.3.9 trials each served 512 connections. Each client
+received 496 bytes followed by EOF. The probe cleared the buffers in
+guest memory. At connections 1, 257 and 513 the FIFO drained 191 bytes
+and the client remained pending for the 250 ms observation. Providing
+byte 192 allowed the first two batches to proceed. Closing the FIFO
+instead on the third batch caused an early EOF during reseeding.
+The service exited with status 255 without serving client 513.
+
+An open FIFO can block inside a read even with a configured open retry
+timeout. This diagnostic bounds the guest run on the host. It does
+not install a FIFO provider or test Android init recovery, SELinux
+policy, entropy quality or target boot timing. Keep the hardware
+provider requirement open.
+
 #### Rockchip Crypto v1 error paths in guest RAM
 
 The 3.10.104 [RK3126 include](https://github.com/rockchip-linux/kernel/blob/6c04d006ae881944d32c19e68b992d0bd5ab4fde/arch/arm/boot/dts/rk3126.dtsi#L1-L39)

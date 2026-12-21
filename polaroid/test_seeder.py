@@ -98,3 +98,39 @@ class SeederTest(unittest.TestCase):
                     LOG.replace(ERROR, b"") + ERROR * 2):
             with self.subTest(log=log), self.assertRaises(ValueError):
                 check_log(log)
+
+
+class JitterSeederTest(unittest.TestCase):
+    def test_guest_requires_exact_reseed_boundaries(self):
+        from ram.jitter_smoke import check_log as check_jitter
+
+        log = b"""binderfs protocol 8 x3 ready
+jitter waiting client=1
+jitter partial client=1 consumed=191
+jitter served client=1 bytes=496
+jitter served client=256 bytes=496
+jitter waiting client=257
+jitter partial client=257 consumed=191
+jitter served client=257 bytes=496
+jitter served client=512 bytes=496
+jitter waiting client=513
+jitter partial client=513 consumed=191
+prng_seeder: launch terminated: Err(HWRNG read failed in reseed
+
+Caused by:
+    early eof)
+jitter rejected client=513 exit=255
+Android child exited cleanly
+reboot: Restarting system
+"""
+        check_jitter(log)
+        for line in log.splitlines():
+            if line.startswith(b"jitter "):
+                with self.subTest(line=line), self.assertRaises(ValueError):
+                    check_jitter(log.replace(line, b""))
+        for bad in (log.replace(b"early eof", b"other error"), log.replace(b"exit=255", b"exit=0"),
+                    log.replace(b"client=257", b"client=256"), log + b"Kernel panic",
+                    log + b"jitter served client=513 bytes=496", log + b"launch terminated",
+                    log.replace(b"consumed=191", b"consumed=192"), log.replace(b"bytes=496", b"bytes=495")):
+            with self.assertRaises(ValueError):
+                check_jitter(bad)
