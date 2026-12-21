@@ -1,0 +1,19 @@
+{
+  "tadu": 2,
+  "id": "t-3b4cecb0-6e7f-49b7-8719-317748a3dd41",
+  "title": "Replay the SD boot-recovery BCB through stock ARM recovery slot and RSCE reads",
+  "state": "done",
+  "category": "general",
+  "type": "task",
+  "priority": "high",
+  "created": "2026-12-21",
+  "started": "2026-12-21",
+  "assignees": [
+    "agent:codex"
+  ],
+  "closed": "2026-12-21",
+  "result": "Replay the SD boot-recovery BCB through stock ARM recovery slot and RSCE reads",
+  "evidence": [
+    "Real bootrk recovery call, nested stack and seven checked ARM SD reads matched the private recovery kernel, ramdisk and 79866-byte DTB. Rejected blank, unknown, factory and three corrupt payload cases. 378 tests passed. No hardware writes or kernel entry."
+  ]
+}

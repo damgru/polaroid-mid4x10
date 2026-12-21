@@ -2482,6 +2482,23 @@ write is needed. To repeat these tests, export `RKRAM_WORK`,
 `SD_SELECTOR` and `STOCK_PARM` and run
 `python3 -B -m unittest discover -s polaroid -p test_stock_slot_reads.py`.
 
+For the separate recovery test also export `STOCK_RECOVERY` and
+`STOCK_DTB` pointing to the private matching images. The fixture
+places the recovery capture in a temporary sparse file and writes a
+synthetic `boot-recovery` command only in that file. Never put this
+fixture on a device. The default card test still requires blank misc.
+
+The relocated ARM code called `bootrk recovery` directly from preboot.
+The test continues with the original argument pointers and nested stack.
+It checks the header at LBA 114688, kernel at 114720 (14014 sectors),
+ramdisk at 128736 (5596 sectors), second header read, RSCE header and
+index at 134336 and 134337, then the 79866-byte tree at 134339.
+It compares the kernel, ramdisk and tree in emulated RAM to the private
+inputs. Blank, unknown and factory commands fail this recovery-specific
+check, as do separate one-byte changes to each payload. The test stops
+before kernel entry. It does not show that the ROM selects SD, that
+recovery starts on hardware or that restoration from failed eMMC works.
+
 The test stubs fastboot setup, delays, logging and display/power checks.
 After preboot returns, the stored-record test calls the relocated
 `bootrk` handler with the compiled default command as its only argument.

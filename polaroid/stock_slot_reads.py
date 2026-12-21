@@ -2,33 +2,40 @@
 import struct
 
 from check_sd_parm import selection
-from check_stock import BLOCK, BOOT, PAGE, align, require
+from check_stock import BLOCK, BOOT, PAGE, RECOVERY, align, require
 from qemu_external import ENTRY, INITRD, STACK
 from recover_boot_regions import FW_BASE, NAMES, STARTS
 from stock_relocation import BASE, DEST, NEW_GD, TOP
 
 HEADER = 0x60300000
+RECOVERY_LBA = STARTS[NAMES.index(b"recovery")]
 BOOT_LBA = STARTS[NAMES.index(b"boot")]
 
 
-def read_slot(vm, payload, disk, parameter, storage, kernel, initrd, *, resource=None, selector_record=False):
+def read_slot(vm, payload, disk, parameter, storage, kernel, initrd, *, resource=None, selector_record=False,
+              recovery=False):
     from unicorn import UC_HOOK_BLOCK
     from unicorn.arm_const import (UC_ARM_REG_R0, UC_ARM_REG_R1, UC_ARM_REG_R2, UC_ARM_REG_R3,
                                    UC_ARM_REG_R4, UC_ARM_REG_R5, UC_ARM_REG_R6,
                                    UC_ARM_REG_PC, UC_ARM_REG_LR, UC_ARM_REG_SP)
 
+    require(not recovery or (selector_record and resource is not None),
+            "recovery requires SD preboot and reference resource")
+    slot, capacity = (RECOVERY_LBA, RECOVERY) if recovery else (BOOT_LBA, BOOT)
     disk.seek(FW_BASE * BLOCK)
     parsed = selection(payload, disk.read(128 * BLOCK), stock=False, relocated_vm=vm,
                        sd_disk=disk if selector_record else None)
     require(parsed == (parameter, storage), "relocated SD selection differs from linked parser")
     if selector_record:
         from stock_preboot import preboot
-        preboot(vm, disk)
-    require(kernel and initrd and PAGE + align(len(kernel)) + align(len(initrd)) <= BOOT,
+        preboot(vm, disk, recovery=recovery)
+    # Recovery calls bootrk inside preboot with a live nested stack.
+    stack = vm.reg_read(UC_ARM_REG_SP) - 640 if recovery else STACK
+    require(kernel and initrd and PAGE + align(len(kernel)) + align(len(initrd)) <= capacity,
             "payloads do not fit boot slot")
-    kernel_lba = BOOT_LBA + PAGE // BLOCK
+    kernel_lba = slot + PAGE // BLOCK
     ramdisk_lba = kernel_lba + align(len(kernel)) // BLOCK
-    expected = [(BOOT_LBA, 4, HEADER), (kernel_lba, (len(kernel) + BLOCK - 1) // BLOCK, ENTRY),
+    expected = [(slot, 4, HEADER), (kernel_lba, (len(kernel) + BLOCK - 1) // BLOCK, ENTRY),
                 (ramdisk_lba, (len(initrd) + BLOCK - 1) // BLOCK, INITRD)]
     allocations = [(HEADER, 4 * BLOCK)]
     stop = 0x186a4
@@ -38,12 +45,12 @@ def read_slot(vm, payload, disk, parameter, storage, kernel, initrd, *, resource
                 "invalid reference DTB")
         second = ramdisk_lba + align(len(initrd)) // BLOCK
         count = (len(tree) + BLOCK - 1) // BLOCK
-        require(second + 3 + count <= BOOT_LBA + BOOT // BLOCK, "DTB outside boot slot")
+        require(second + 3 + count <= slot + capacity // BLOCK, "DTB outside boot slot")
         # A second header buffer, a two-sector index and the DTB itself.
         # The RSCE header uses a 64-byte aligned temporary on the stock stack.
         other, index = HEADER + 4096, HEADER + 8192
         allocations.extend([(other, 4 * BLOCK), (index, 2 * BLOCK), (target, count * BLOCK)])
-        expected.extend([(BOOT_LBA, 4, other), (second, 1, STACK - 0x360),
+        expected.extend([(slot, 4, other), (second, 1, (stack - 0x380 + 63) & ~63),
                          (second + 1, 2, index), (second + 3, count, target)])
         stop = 0x186d4
     reads = []
@@ -85,14 +92,14 @@ def read_slot(vm, payload, disk, parameter, storage, kernel, initrd, *, resource
                 retry = True
                 result = 1
             else:
-                if b == BOOT_LBA:
+                if b == slot:
                     require(struct.unpack_from("<I", data, 8)[0] == len(kernel) and
                             struct.unpack_from("<I", data, 16)[0] == len(initrd) and
                             struct.unpack_from("<I", data, 36)[0] == PAGE, "unexpected bootrk header sizes")
                     if resource is not None:
                         length, = struct.unpack_from("<I", data, 24)
                         require(3 * BLOCK + len(tree) <= length and
-                                (second - BOOT_LBA) * BLOCK + align(length) <= BOOT,
+                                (second - slot) * BLOCK + align(length) <= capacity,
                                 "invalid bootrk resource extent")
                 cpu.mem_write(d, data)
                 reads.append((b, c, d))
@@ -103,7 +110,7 @@ def read_slot(vm, payload, disk, parameter, storage, kernel, initrd, *, resource
         cpu.reg_write(UC_ARM_REG_PC, cpu.reg_read(UC_ARM_REG_LR))
 
     if selector_record:
-        start_bootrk(vm)
+        start_bootrk(vm, recovery=recovery)
     else:
         vm.mem_write(HEADER - 64, b"boot\0")
         vm.reg_write(UC_ARM_REG_R5, HEADER - 64)
@@ -113,13 +120,13 @@ def read_slot(vm, payload, disk, parameter, storage, kernel, initrd, *, resource
     finally:
         vm.hook_del(hook)
         vm.ctl_remove_cache(DEST, DEST + 0x44000)
-    require(vm.reg_read(UC_ARM_REG_PC) == DEST + stop and vm.reg_read(UC_ARM_REG_SP) == STACK and
+    require(vm.reg_read(UC_ARM_REG_PC) == DEST + stop and vm.reg_read(UC_ARM_REG_SP) == stack and
             vm.reg_read(UC_ARM_REG_R4) == HEADER and allocated == len(allocations) and reads == expected,
             "incomplete bootrk read sequence")
     require(vm.mem_read(ENTRY, len(kernel)) == kernel and vm.mem_read(INITRD, len(initrd)) == initrd,
             "bootrk payload differs from verified slot")
     if resource is not None:
-        descriptor = struct.unpack("<III", vm.mem_read(STACK + 0x124, 12))
+        descriptor = struct.unpack("<III", vm.mem_read(stack + 0x124, 12))
         require(released and descriptor == (second + 3 - FW_BASE, len(tree), target) and
                 vm.reg_read(UC_ARM_REG_R6) == target, "wrong bootrk DTB descriptor")
         require(vm.mem_read(target, len(tree)) == tree, "RSCE tree differs from packed board tree")
@@ -128,22 +135,28 @@ def read_slot(vm, payload, disk, parameter, storage, kernel, initrd, *, resource
     return HEADER
 
 
-def start_bootrk(vm):
-    """Invoke the default factory command with no environment overrides."""
+def start_bootrk(vm, *, recovery=False):
+    """Continue the BCB call or invoke the default command without environment overrides."""
     from unicorn import UC_HOOK_CODE
     from unicorn.arm_const import (UC_ARM_REG_R0, UC_ARM_REG_R1, UC_ARM_REG_R2, UC_ARM_REG_R3,
                                    UC_ARM_REG_R5, UC_ARM_REG_R8, UC_ARM_REG_R9,
                                    UC_ARM_REG_PC, UC_ARM_REG_LR, UC_ARM_REG_SP)
 
-    command = DEST + 0x3f745
-    require(vm.mem_read(command, 15) == b"bootcmd=bootrk\0", "unexpected default boot command")
-    argv = HEADER - 64
-    vm.mem_write(argv, struct.pack("<II", command + 8, 0))
-    vm.reg_write(UC_ARM_REG_SP, STACK + 640)
-    vm.reg_write(UC_ARM_REG_R0, 0)
-    vm.reg_write(UC_ARM_REG_R1, 0)
-    vm.reg_write(UC_ARM_REG_R2, 1)
-    vm.reg_write(UC_ARM_REG_R3, argv)
+    if recovery:
+        require(vm.reg_read(UC_ARM_REG_PC) == DEST + 0x18474 and vm.reg_read(UC_ARM_REG_SP) == STACK - 1632,
+                "missing recovery call frame")
+    else:
+        command = DEST + 0x3f745
+        require(vm.mem_read(command, 15) == b"bootcmd=bootrk\0", "unexpected default boot command")
+        argv = HEADER - 64
+        vm.mem_write(argv, struct.pack("<II", command + 8, 0))
+        vm.reg_write(UC_ARM_REG_SP, STACK + 640)
+        vm.reg_write(UC_ARM_REG_R0, 0)
+        vm.reg_write(UC_ARM_REG_R1, 0)
+        vm.reg_write(UC_ARM_REG_R2, 1)
+        vm.reg_write(UC_ARM_REG_R3, argv)
+    stack = vm.reg_read(UC_ARM_REG_SP) - 640
+    name = b"recovery\0" if recovery else b"boot\0"
     keys = []
 
     def getenv(cpu, address, size, data):
@@ -160,12 +173,13 @@ def start_bootrk(vm):
         vm.ctl_remove_cache(DEST, DEST + 0x44000)
     # The loader keeps both nested stack reservations as distinct entries.
     memory = struct.pack("<4I", 1, 0, BASE, TOP - BASE)
-    reserved = struct.pack("<8I", 3, 0, BASE, 56 << 20, STACK - 65536, TOP - STACK + 65536,
-                           STACK - 4096, TOP - STACK + 4096)
-    require(vm.mem_read(STACK + 0x1c0, 160) == memory.ljust(80, b"\0") + reserved.ljust(80, b"\0"),
+    reserved = struct.pack("<8I", 3, 0, BASE, 56 << 20, stack - 65536, TOP - stack + 65536,
+                           stack - 4096, TOP - stack + 4096)
+    require(vm.mem_read(stack + 0x1c0, 160) == memory.ljust(80, b"\0") + reserved.ljust(80, b"\0"),
             "unexpected bootrk memory reservations")
     require(keys == [b"bootm_low", b"bootm_size", b"bootm_low"] and
-            vm.reg_read(UC_ARM_REG_PC) == DEST + 0x18508 and vm.reg_read(UC_ARM_REG_SP) == STACK and
+            vm.reg_read(UC_ARM_REG_PC) == DEST + 0x18508 and vm.reg_read(UC_ARM_REG_SP) == stack and
             vm.reg_read(UC_ARM_REG_R9) == NEW_GD and vm.reg_read(UC_ARM_REG_R8) == 0 and
-            vm.mem_read(vm.reg_read(UC_ARM_REG_R5), 5) == b"boot\0", "unexpected bootrk defaults")
-    print("PASS relocated bootrk: default boot partition, one memory bank and three reservations")
+            vm.mem_read(vm.reg_read(UC_ARM_REG_R5), len(name)) == name, "unexpected bootrk defaults")
+    print("PASS relocated bootrk:", "BCB recovery" if recovery else "default boot",
+          "partition, one memory bank and three reservations")

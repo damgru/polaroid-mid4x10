@@ -154,6 +154,46 @@ class SlotReadTest(unittest.TestCase):
                     with self.assertRaisesRegex(ValueError, expected):
                         preboot(vm, self.disk, **options)
 
+    @unittest.skipUnless(os.getenv("STOCK_RECOVERY") and os.getenv("STOCK_DTB"),
+                         "needs private recovery and matching board tree")
+    def test_recovery_bcb_reads(self):
+        from check_fdt_relocation import SOURCE
+        from check_stock import RECOVERY, align, inspect, read_local
+        from stock_slot_reads import RECOVERY_LBA
+
+        tree = read_local(Path(os.environ["STOCK_DTB"]), 0x20000)
+        data = read_local(Path(os.environ["STOCK_RECOVERY"]), RECOVERY)
+        kernel, _, size, _ = inspect(data, RECOVERY, tree)
+        offset = PAGE + align(len(kernel))
+        ramdisk = data[offset:offset + size]
+        self.assertEqual(RECOVERY_LBA, 114688)
+        self.disk.seek(64 * BLOCK)
+        self.disk.write(headers()[2])
+        self.disk.seek(RECOVERY_LBA * BLOCK)
+        self.disk.write(data)
+
+        def replay_bcb(command):
+            self.disk.seek(MISC * BLOCK)
+            self.disk.write(command.ljust(3 * BLOCK, b"\0"))
+            vm = run(Path(os.environ["RKRAM_WORK"]), self.loader, relocate=True)
+            read_slot(vm, self.payload, self.disk, self.line, (0x40000, 1), kernel, ramdisk,
+                      resource=(tree, SOURCE), selector_record=True, recovery=True)
+
+        replay_bcb(b"boot-recovery")
+        for command, error in ((b"", "expected recovery bootrk"), (b"other", "expected recovery bootrk"),
+                               (b"boot-factory", "unexpected recovery BCB")):
+            with self.subTest(command=command), self.assertRaisesRegex(ValueError, error):
+                replay_bcb(command)
+        for pos, error in ((PAGE, "payload differs"), (offset, "payload differs"),
+                           (offset + align(size) + 3 * BLOCK, "tree differs")):
+            with self.subTest(pos=pos):
+                self.disk.seek(RECOVERY_LBA * BLOCK + pos)
+                self.disk.write(bytes([data[pos] ^ 1]))
+                with self.assertRaisesRegex(ValueError, error):
+                    replay_bcb(b"boot-recovery")
+                self.disk.seek(RECOVERY_LBA * BLOCK + pos)
+                self.disk.write(data[pos:pos + 1])
+
     def test_bad_resource(self):
         from check_fdt_relocation import SOURCE
         tree = struct.pack(">II", 0xd00dfeed, 513).ljust(513, b"\0")

@@ -11,7 +11,7 @@ MISC = STARTS[NAMES.index(b"misc")] + 32
 PMU, USB, ADC = 0x100a0000, 0x10180000, 0x2006c000
 
 
-def preboot(vm, disk, *, reboot=0, sample=1023, vbus=False):
+def preboot(vm, disk, *, reboot=0, sample=1023, vbus=False, recovery=False):
     from unicorn import UC_HOOK_CODE, UC_HOOK_MEM_READ, UC_HOOK_MEM_WRITE, UC_MEM_READ
     from unicorn.arm_const import (UC_ARM_REG_R0 as R0, UC_ARM_REG_R1 as R1, UC_ARM_REG_R2 as R2,
                                    UC_ARM_REG_R3 as R3, UC_ARM_REG_PC as PC, UC_ARM_REG_LR as LR,
@@ -47,6 +47,9 @@ def preboot(vm, disk, *, reboot=0, sample=1023, vbus=False):
 
     def step(cpu, pc, size, unused):
         offset = pc - DEST
+        if recovery and offset == 0x18474:
+            cpu.emu_stop()
+            return
         if offset in stops:
             raise ValueError(f"unexpected alternate boot route at {offset:#x}")
         if offset in expected:
@@ -83,9 +86,20 @@ def preboot(vm, disk, *, reboot=0, sample=1023, vbus=False):
         done = DEST + 0x44000
         vm.reg_write(LR, done)
         vm.emu_start(DEST + 0xbf50, done, count=5000)
-        require(vm.reg_read(PC) == done and vm.reg_read(SP) == STACK and
-                tuple(path) == expected and phy and len(samples) == 30, "unexpected preboot decision")
-        require(reads == [bytes(3 * BLOCK)], "expected blank diagnostic misc command")
+        require(phy and len(samples) == 30, "unexpected preboot inputs")
+        if recovery:
+            require(vm.reg_read(PC) == DEST + 0x18474 and vm.reg_read(LR) == DEST + 0xa494 and
+                    tuple(path) == expected[:-2], "expected recovery bootrk call")
+            require(reads == [b"boot-recovery".ljust(3 * BLOCK, b"\0")], "unexpected recovery BCB")
+            argv = vm.reg_read(R3)
+            require(vm.reg_read(SP) == STACK - 1632 and argv == STACK - 1632 and
+                    (vm.reg_read(R0), vm.reg_read(R1), vm.reg_read(R2)) == (0, 0, 2) and
+                    vm.mem_read(word(argv), 7) == b"bootrk\0" and
+                    vm.mem_read(word(argv + 4), 9) == b"recovery\0", "wrong recovery arguments")
+        else:
+            require(vm.reg_read(PC) == done and vm.reg_read(SP) == STACK and
+                    tuple(path) == expected, "unexpected preboot decision")
+            require(reads == [bytes(3 * BLOCK)], "expected blank diagnostic misc command")
         require(word(DEST + 0x83e80) == driver and word(DEST + 0x83788) == 1,
                 "preboot changed SD selection")
     finally:
@@ -94,4 +108,7 @@ def preboot(vm, disk, *, reboot=0, sample=1023, vbus=False):
         vm.ctl_remove_cache(DEST, DEST + 0x44000)
         for page in (PMU, USB, ADC):
             vm.mem_unmap(page, 4096)
+    if recovery:
+        print(f"PASS relocated SD preboot: recovery command from LBA {MISC}")
+        return
     print(f"PASS relocated SD preboot: idle keys and blank misc at LBA {MISC}, no recovery request")
