@@ -2209,6 +2209,15 @@ Replay the second control from polaroid with
 The same run passed both focus checks, USB, lock status and clean WebView
 warmup without the shell timeout override.
 
+A later single-CPU run reached the power milestone and reported
+0.2519685 and 0.75 with PWM duties 465 and 1390. The final request for
+0.5 timed out. A subsequent display dump still showed 0.7519685.
+The trace does not establish which component retained that value.
+The guest now retries once if the setting reads back as the preceding
+step or its synchronized equivalent. It logs MID4X10-reapply, keeps
+the same four polls and still requires the final display state and PWM
+duty for each step. The new retry has passed shell fixtures only.
+
 One single-CPU run with asset timing enabled passed the full LVDS desktop
 test, including both focused Launcher3 samples, all three PWM steps and
 the user 0 boot completion callback. The screen enable event occurred at

@@ -13,6 +13,7 @@
   ],
   "notes": [
     "Dual USB trial returned mScreenBrightness=0.5 before actual duty 924 after the end marker. Added modulator checks with mock stale, pending and late responses. Live rerun in progress.",
-    "First dual modulator run ended with display-timeout before the first request. Added bounded per-stage readiness tags to distinguish power and display dumps, settings and input. Rerunning."
+    "First dual modulator run ended with display-timeout before the first request. Added bounded per-stage readiness tags to distinguish power and display dumps, settings and input. Rerunning.",
+    "A single-core run reached 465 and 1390 ticks but timed out at 0.5 with mScreenBrightness=0.7519685. Retry a readback matching the preceding step once within four polls. Shell tests pass for recovered, stuck and invalid settings. Fresh QEMU trial in progress."
   ]
 }

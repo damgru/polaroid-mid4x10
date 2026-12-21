@@ -787,6 +787,21 @@ cmd() {
 
         self.assertIn(b"'*:F'", secure_guest.BRIGHTNESS)
         check_sweep(run(fixture), require_boot=True)
+        readback = b'get-brightness) echo "$v"'
+        for previous in (b"0.75", b"0.7519685"):
+            delayed = fixture.replace(readback, b'get-brightness) if [ "$v:$retried" = 0.5:0 ]; '
+                                      b'then echo ' + previous + b'; else echo "$v"; fi')
+            result = run(delayed)
+            self.assertEqual(result.count(b"MID4X10-reapply=0.5"), 1)
+            check_sweep(result, require_boot=True)
+            stuck = run(delayed.replace(b'"$v:$retried" = 0.5:0', b'"$v" = 0.5'))
+            self.assertEqual(stuck.count(b"MID4X10-reapply=0.5"), 1)
+            self.assertIn(b"MID4X10-brightness-timeout", stuck)
+            with self.assertRaises(ValueError):
+                check_sweep(stuck, require_boot=True)
+        invalid = run(fixture.replace(readback, b'get-brightness) echo 0.1'))
+        self.assertNotIn(b"MID4X10-reapply", invalid)
+        self.assertIn(b"MID4X10-brightness-timeout", invalid)
         late = fixture.replace(b'echo "  mScreenBrightness=$v"',
                                b'if [ "$wait_s" = 8 ]; then echo "  mScreenBrightness=0.1"; '
                                b'else echo "  mScreenBrightness=$v"; fi')

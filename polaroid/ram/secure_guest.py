@@ -64,10 +64,15 @@ BRIGHTNESS_SWEEP = (
     b"for v in 0.25 0.75 0.5; do echo MID4X10-request=$v; "
     # The setting can change before DisplayPowerController applies it.
     # Do not advance to the next level on a stale or failed display dump.
-    b'cmd display set-brightness "$v" || break; applied=0; '
+    b'cmd display set-brightness "$v" || break; applied=0; retried=0; '
     b'for wait_s in 8 3 3 3; do sleep "$wait_s"; '
     b'level=$(cmd display get-brightness) || continue; '
     b'case "$v:$level" in 0.25:0.25|0.25:0.2519685|0.75:0.75|0.75:0.7519685|0.5:0.5) ;; '
+    # A late update may restore the previous step, including its rounded
+    # value. Retry only that case once, within the original polling budget.
+    b'0.75:0.25|0.75:0.2519685|0.5:0.75|0.5:0.7519685) '
+    b'if [ "$retried" = 0 ]; then retried=1; echo MID4X10-reapply=$v; '
+    b'cmd display set-brightness "$v" || break; fi; continue;; '
     b'*) continue;; esac; '
     b'state=$({ dumpsys -t 20 display 2>&1 && echo ok; } | '
     # DisplayPowerState publishes mActualBacklight before requestDisplayState
