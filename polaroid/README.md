@@ -2899,8 +2899,17 @@ samples from the saved Linux handoff. User 0 broadcast delivery took
 Launcher3 activity regained top state after another 25.65 seconds.
 Both window dumps showed the focused home task and drawn status bar.
 No rejected display 0 presents, audioserver restarts, dump helpers,
-ANRs, tombstones or DropBox crash records were observed. One successful
-run does not isolate a scheduling effect or establish physical readiness.
+ANRs, tombstones or DropBox crash records were observed.
+
+Two more fresh overlays passed the same 480-sample checks, including the
+stricter launcher lifecycle and lock screen checks. The unmodified Bluetooth
+repeat took 146.35 guest seconds to deliver BOOT_COMPLETED and 31.01 seconds
+from wake to Launcher3 gaining top state. With the Bluetooth wait patch the
+times were 162.13 and 42.81 seconds. CPU use fell while waiting for HCI, but
+these runs do not show a wake latency improvement. All three used the
+same RenderEngine option. Its effect on ART finalizer deadlines remains
+unproven. No physical suspend or wake was exercised.
+
 Replay with `DW_WAKE_DESKTOP` pointing to the private directory containing
 `private.log` and the journal-replayed `data.raw` from the same observation.
 Run `python3 -B -m unittest test_board_sd.BoardSdTest.test_post_boot_desktop`

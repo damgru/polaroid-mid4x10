@@ -18,6 +18,7 @@
     "After one draw retry the early desktop passed before a Launcher3 ApkAssets.finalize fatal exception. New negative replay rejects that PID immediately before death is reported. The animation and early sample alone cannot prove stability.",
     "Default-timeout software HAL PL330 guest lost Launcher3 at XmlBlock.Parser.finalize after 10 s during early wake. A replacement process acquired focus, so checking the window alone is insufficient.",
     "A fresh VM replay stopped after 203 samples due to system_server ApkAssets.finalize timeout in nativeDestroy. RenderEngine observed on CPU at samples 194 through 202. Added private SCHED_OTHER comparison with default ART watchdog, verified build.prop contents and SELinux label on the same image.",
-    "First single-core software HAL run requesting SCHED_OTHER passed the complete wake check with default ART watchdog, no rejected presents or crash reports. Repeat before attributing the result to priority. No physical change."
+    "First single-core software HAL run requesting SCHED_OTHER passed the complete wake check with default ART watchdog, no rejected presents or crash reports. Repeat before attributing the result to priority. No physical change.",
+    "Three fresh 480-sample overlays with SCHED_OTHER and regular ART deadlines passed desktop wake including explicit keyguard and activity checks. Last run also reduced HCI waiting CPU. No claim of causality for sporadic ART finalizer errors."
   ]
 }

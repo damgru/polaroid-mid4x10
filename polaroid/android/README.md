@@ -2924,6 +2924,24 @@ It checks quiet waiting after an empty response, delayed attachment, timeout
 recovery, controller selection and EOF. The original source failed the quiet
 wait check. This test does not exercise UART, radio power or pairing.
 
+The full Android 17 single-core DW guest used a fresh data overlay each
+time. All three passed both desktop checks. Only the vendor service changed
+for the third run. The controller was absent in all three. No adapter
+connection or power savings on hardware can be inferred.
+
+| Samples 360 to 480 | Elapsed guest s | HAL main thread CPU s | Core idle s |
+| --- | ---: | ---: | ---: |
+| Original | 612.62 | 516.07 | 0.00 |
+| Original repeat | 612.49 | 513.17 | 0.00 |
+| Patched | 610.35 | 0.54 | 507.22 |
+
+Use the same kernel's debug symbols to locate the task by PID in the
+`init_task.tasks` list. Take the difference of `utime + stime` for its
+leader and separately of `kernel_cpustat.cpustat[CPUTIME_IDLE]` on CPU 0.
+These are nanoseconds. Divide by the elapsed `jiffies_64` difference
+converted with CONFIG_HZ=100. The patched leader used 0.09% of the core
+and idle time was 83.1%. These guest counters exclude host emulation cost.
+
 ### Bluetooth HCI over Binder in QEMU
 
 For a serial controller use the [H5 client procedure](../README.md#android-hci-client-over-h5).
