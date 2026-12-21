@@ -77,3 +77,16 @@ standalone Java test does not establish a successful boot.
 To remove this optional change before rebuilding the VM, use
 `git -C "$AOSP/frameworks/base" apply --reverse --check "$patch_file"`
 and then repeat with `--reverse` alone if the patch is still intact.
+
+
+## ARMv7 image check
+
+The separate MID4X10 build completed the system image target. After
+expanding the sparse image, e2fsck passed and the extracted
+`/system/framework/framework.jar` matched the product output byte for
+byte. The SDK dexdump disassembly showed WebViewZygote invoking
+`ZygoteProcess.preloadWebViewApp`, the provider error and retry messages,
+and the hardware timeout multiplier in the dedicated method. This
+checks packaging only. Use `--dw-stock-preload` in the DW desktop
+test to leave the shell override unset. Verify provider startup and a
+real page separately before drawing conclusions about the runtime.

@@ -2207,6 +2207,19 @@ after the callback without another dismissal. Both samples require a
 focused, drawn Launcher3 window and a visible status bar. A first sample
 alone cannot pass the full test.
 
+In the two-core USB control, Android completed the user 0 broadcast,
+but NotificationShade retained window focus in both samples despite
+QuickstepLauncher being the focused activity. The console reported
+an awake display and no successful dismissal request. That trace
+cannot distinguish the credential check from a failed window command.
+
+The guest now reports `MID4X10-lock-check` with a fixed result only.
+A timeout, denial, unsuccessful dump or mismatch stops the probe before
+dismissal. A complete dump for a single user 0 with no credential yields
+`ready`. Only a successful window command then yields `MID4X10-requested`.
+The original credential dump stays out of the console. These markers
+do not establish window focus.
+
 In the first early trial, SystemUI completed LOCKSCREEN to GONE about
 267 guest seconds after the dismissal request. The display was fully
 awake and the focused app was QuickstepLauncher, but mCurrentFocus was

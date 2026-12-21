@@ -223,6 +223,18 @@ cmd() { test "$*" = "window dismiss-keyguard" && echo request; }
                 self.assertEqual(run.returncode == 0, not change, run.stderr)
                 self.assertEqual(run.stdout.splitlines().count(b"request"), int(not change or "FOCUS" in change))
 
+        # Even two correct-looking lines cannot authorize a partial dump.
+        for extra, tag in ((b"return 1", b"failed"), (b"echo 'DUMP TIMEOUT' >&2", b"timeout"),
+                           (b"echo 'Permission Denial' >&2", b"denied"),
+                           (b"echo '  User 10'", b"mismatch"), (b":", b"ready")):
+            with self.subTest(tag=tag):
+                script = mock.replace(b'CredentialType: $KIND";;', b'CredentialType: $KIND"; ' + extra + b';;')
+                run = subprocess.run(["sh"], input=script + EARLY_WAKE, env=env, capture_output=True)
+                self.assertIn(b"MID4X10-lock-check=" + tag, run.stdout.splitlines())
+                self.assertNotIn(b"CredentialType", run.stdout + run.stderr)
+                self.assertEqual(run.returncode == 0, tag == b"ready")
+                self.assertEqual(run.stdout.splitlines().count(b"request"), int(tag == b"ready"))
+
         # A late focus change must not require a second dismissal.
         delayed = mock.replace(b'echo "  mCurrentFocus=', b'[ "$i" = 12 ] && echo "  mCurrentFocus=')
         for command, expected in ((WAKE, False), (EARLY_WAKE, True)):

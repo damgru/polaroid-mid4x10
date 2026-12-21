@@ -73,8 +73,16 @@ WAKE_REQUEST = (
     b'grep -qF "FINISHED transition: TransitionStep(from=OFF, to=LOCKSCREEN, value=1.0, transitionState=FINISHED" '
     b'&& exit 0; done; exit 1) && '
     b'echo MID4X10-awake && '
-    b'kind=$(dumpsys -t 30 lock_settings | grep -E "^  User [0-9]+$|^    CredentialType: |DUMP TIMEOUT|Permission Denial|Permission denied") && '
-    b'[ "$kind" = "$(printf "  User 0\\n    CredentialType: NONE")" ] && '
+    # A partial dump can already contain the expected two lines. Preserve
+    # dumpsys status through grep and report only a fixed diagnostic tag.
+    b'kind=$({ dumpsys -t 30 lock_settings 2>&1; echo "rc=$?"; } | '
+    b'grep -E "^  User [0-9]+$|^    CredentialType: |DUMP TIMEOUT|Permission Denial|Permission denied|^rc=") && '
+    b'(case "$kind" in '
+    b'*"DUMP TIMEOUT"*) echo MID4X10-lock-check=timeout; exit 1;; '
+    b'*"Permission Denial"*|*"Permission denied"*) echo MID4X10-lock-check=denied; exit 1;; '
+    b'*"rc=0") [ "$kind" = "$(printf "  User 0\\n    CredentialType: NONE\\nrc=0")" ] || '
+    b'{ echo MID4X10-lock-check=mismatch; exit 1; };; '
+    b'*) echo MID4X10-lock-check=failed; exit 1;; esac; echo MID4X10-lock-check=ready) && '
     b'cmd window dismiss-keyguard && echo MID4X10-requested && '
 )
 

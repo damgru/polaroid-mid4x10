@@ -1,0 +1,17 @@
+{
+  "tadu": 2,
+  "id": "t-6ea1d85b-c5d5-48af-a2e5-6095d9a6243e",
+  "title": "Diagnose DW guest wake failures before the single keyguard dismissal",
+  "state": "in_progress",
+  "category": "general",
+  "type": "task",
+  "priority": "high",
+  "created": "2026-12-21",
+  "started": "2026-12-21",
+  "assignees": [
+    "agent:codex"
+  ],
+  "notes": [
+    "Dual USB control completed BOOT_COMPLETED but both samples retained NotificationShade. The awake marker preceded wake-result=1 with no successful request. Preserve dumpsys status and emit bounded tags for timeout, denial, mismatch, failed or ready. Shell tests include correct-looking output followed by failure. 379 passed. Await fresh guest evidence."
+  ]
+}
