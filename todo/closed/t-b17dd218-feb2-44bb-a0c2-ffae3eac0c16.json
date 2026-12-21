@@ -1,0 +1,19 @@
+{
+  "tadu": 2,
+  "id": "t-b17dd218-feb2-44bb-a0c2-ffae3eac0c16",
+  "title": "Verify linked ARM RK3126 LVDS format and RGB666 dithering for the Polaroid panel",
+  "state": "done",
+  "category": "general",
+  "type": "task",
+  "priority": "high",
+  "created": "2026-12-21",
+  "started": "2026-12-21",
+  "assignees": [
+    "agent:codex"
+  ],
+  "closed": "2026-12-21",
+  "result": "Verify linked ARM RK3126 LVDS format and RGB666 dithering for the Polaroid panel",
+  "evidence": [
+    "14 tests passed. Linked ARM32 RK3126 LVDS probe, bind, atomic check and encoder with DT data and synthetic dependencies requested GRF format 2 and P888. VOP output block wrote FRC RGB666, LVDS clock inversion, timing ranges and line flag with AXI MMU bit preserved. Machine mismatch kept format 3 and disabled dithering. Physical scanout untested."
+  ]
+}

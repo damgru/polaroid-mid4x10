@@ -392,7 +392,20 @@ passes the format directly to GRF. The [LCDC](https://github.com/rockchip-linux/
 uses P888 with RGB666 dithering and selector 1. The Polaroid patch
 therefore translates the three-lane jeida-18 mapping to GRF format 2
 and selects FRC dithering. These sources document the vendor convention.
-Confirm the result with color ramps on the actual panel.
+The optional test_lvds_output feeds the compiled SD properties into
+the linked ARM32 encoder and the converted DRM mode into the VOP.
+It substitutes device discovery, DRM registration, runtime power and
+PHY calls, checks GRF requests and runs the VOP output block with
+memory-backed registers. Power and DMA initialization are skipped.
+The probe and encoder requested MSB selection and format 2 at GRF
+0x150. The VOP enabled and inverted the LVDS clock at AXI_BUS_CTRL
+bits 26 and 27 while retaining the seeded MMU bit. DSP_CTRL0 bits
+27, 11 and 10 were set. The test also checks the active ranges
+[110, 1134) and [10, 610), line flag 610 and 39.6 MHz clock request.
+With the machine match forced false, format 3 remained selected and
+the six-bit dither path stayed off. This control is not a Denver boot.
+The test assumes the Linux 7.3.9 ARM layout and checks instruction
+offsets before skipping setup. Confirm colors with ramps on hardware.
 
 Use a Linux Git clone containing v7.3.9, the probe tools and a built
 Android product. Set DISPLAY_WORK to a new path outside both checkouts.

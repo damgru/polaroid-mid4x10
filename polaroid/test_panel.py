@@ -119,23 +119,12 @@ class PanelTest(unittest.TestCase):
         self.assertEqual(cells(tree, light, "brightness-levels"), [0, 255])
         self.assertEqual(cell(tree, light, "num-interpolated-steps"), 255)
 
-    @unittest.skipUnless(os.getenv("PANEL_BUILD"), "requires ARM SD build and Unicorn")
-    def test_lvds_connector(self):
-        """Exercise the linked DRM mode conversion and LVDS connector update."""
-        import struct
+    def arm_calls(self, vm, symbols):
         from unicorn.arm_const import (UC_ARM_REG_R0 as R0, UC_ARM_REG_R1 as R1,
                                        UC_ARM_REG_R2 as R2, UC_ARM_REG_LR as LR,
                                        UC_ARM_REG_PC as PC, UC_ARM_REG_SP as SP)
 
-        build = Path(os.environ["PANEL_BUILD"])
-        tree = build / "rk3126-midb147pce51-sd.dtb"
-        mode = {k: cell(tree, "/panel/panel-timing", k) for k in self.mode}
-        self.assertEqual(mode, self.mode)
-        self.assertEqual(subprocess.check_output(["fdtget", tree, "/panel", "status"]).strip(), b"disabled")
-        vm, symbols = arm_image(build)
-        panel, connector, copy, node, stop = 0x10000, 0x11000, 0x12000, 0x13000, 0x14000
-        # Linux 7.3.9 ARM32 panel_lvds embeds dmode at +68 and bus_flags at +180.
-        dmode = panel + 68
+        stop = 0x14000
 
         def start(name, *args):
             for reg, value in zip((R0, R1, R2), args):
@@ -154,6 +143,15 @@ class PanelTest(unittest.TestCase):
             vm.reg_write(R0, value)
             vm.reg_write(PC, vm.reg_read(LR))
 
+        return start, until, respond
+
+    def read_panel_mode(self, vm, tree, panel, node, start, until, respond):
+        import struct
+
+        dmode = panel + 68
+        mode = {k: cell(tree, "/panel/panel-timing", k) for k in self.mode}
+        self.assertEqual(mode, self.mode)
+        self.assertEqual(subprocess.check_output(["fdtget", tree, "/panel", "status"]).strip(), b"disabled")
         start("of_get_drm_panel_display_mode", node, dmode, panel + 180)
         np, key, ptr = until("of_get_display_timing")
         self.assertEqual((np, bytes(vm.mem_read(key, 13))), (node, b"panel-timing\0"))
@@ -174,6 +172,181 @@ class PanelTest(unittest.TestCase):
         self.assertEqual(until()[0], 0)
         self.assertEqual(struct.unpack("<I10H", vm.mem_read(dmode, 24)),
                          (39600, 1024, 1042, 1052, 1152, 0, 600, 606, 608, 616, 0))
+        self.assertEqual(struct.unpack("<I", vm.mem_read(dmode + 24, 4))[0], 0xa)
+        return bytes(vm.mem_read(dmode, 28))
+
+    @unittest.skipUnless(os.getenv("PANEL_BUILD"), "requires ARM SD build and Unicorn")
+    def test_lvds_output(self):
+        """Follow the RK3126 encoder and VOP dither writes with fake devices."""
+        from unicorn import UC_HOOK_MEM_WRITE
+        from unicorn.arm_const import (UC_ARM_REG_R3 as R3, UC_ARM_REG_R10 as R10,
+                                       UC_ARM_REG_PC as PC, UC_ARM_REG_SP as SP)
+        import struct
+
+        build = Path(os.environ["PANEL_BUILD"])
+        tree = build / "rk3126-midb147pce51-sd.dtb"
+
+        def prop(node, key):
+            return subprocess.check_output(["fdtget", "-ts", tree, node, key]).strip()
+
+        board = prop("/", "compatible").split()[0]
+        self.assertEqual(board, b"polaroid,midb147pce51")
+        output = prop("/lvds", "rockchip,output")
+        mapping = prop("/panel", "data-mapping")
+        self.assertEqual((output, mapping), (b"lvds", b"jeida-18"))
+        dev, lvds, panel, drm, bridge, grf = 0x10000, 0x10400, 0x10800, 0x10c00, 0x11000, 0x11400
+        state, vop, atomic, shadow, regs = 0x11800, 0x12000, 0x13000, 0x15000, 0x16000
+        encoder = lvds + 48
+        vm, symbols = arm_image(build)
+        start, until, respond = self.arm_calls(vm, symbols)
+
+        def put(ptr, *values):
+            vm.mem_write(ptr, struct.pack(f"<{len(values)}I", *values))
+
+        def word(ptr):
+            return int.from_bytes(vm.mem_read(ptr, 4), "little")
+
+        def match(enabled):
+            table = until("of_machine_compatible_match")[0]
+            self.assertEqual(bytes(vm.mem_read(word(table), len(board) + 1)), board + b"\0")
+            self.assertEqual(word(table + 4), 0)
+            respond(int(enabled))
+
+        # Linux 7.3.9 ARM32 device, drm_panel and rockchip_lvds offsets.
+        put(dev + 64, lvds)
+        put(dev + 432, dev + 512)
+        put(panel, panel + 64)
+        put(panel + 64 + 432, panel + 640)
+        put(lvds, dev)
+        put(lvds + 8, grf)
+        put(lvds + 20, symbols["rk312x_lvds_data"])
+        put(vop + 1128, state)
+        put(vop + 1340, symbols["rk3126_vop"], shadow, regs)
+        put(atomic + 20, atomic + 64)
+        # Test the actual MSB selection. Substitute the external PHY calls.
+        phy = 0x13900
+        start("rk312x_lvds_probe", dev - 16, lvds)
+        self.assertEqual(until("regmap_update_bits_base"), (grf, 0x150, 0x80008))
+        self.assertEqual(vm.reg_read(R3), 0x80008)
+        respond()
+        device, name, _ = until("devm_phy_get")
+        self.assertEqual((device, bytes(vm.mem_read(name, 5))), (dev, b"dphy\0"))
+        respond(phy)
+        self.assertEqual(until("phy_init")[0], phy)
+        respond()
+        self.assertEqual(until("phy_set_mode_ext"), (phy, 18, 0))
+        respond()
+        self.assertEqual(until("phy_power_on")[0], phy)
+        respond()
+        self.assertEqual(until()[0], 0)
+
+        # Pass the actual DRM conversion to the synthetic CRTC state.
+        adjusted = self.read_panel_mode(vm, tree, panel, 0x13a00, start, until, respond)
+        vm.mem_write(state + 20, adjusted)
+        writes = []
+        vm.hook_add(UC_HOOK_MEM_WRITE, lambda _, access, addr, size, val, data:
+                    writes.append((addr - regs, size, val)), begin=regs, end=regs + 4095)
+        for enabled, fmt in ((False, 3), (True, 2)):
+            with self.subTest(polaroid=enabled):
+                start("rockchip_lvds_bind", dev, 0, drm)
+                self.assertEqual(until("of_graph_get_port_by_id")[:2], (dev + 512, 1))
+                respond(0x13600)
+                until("of_get_next_child")
+                respond(0x13700)
+                until("of_property_read_variable_u32_array")
+                respond(-22)  # single endpoint, no reg
+                self.assertEqual(until("drm_of_find_panel_or_bridge"), (dev + 512, 1, 0))
+                put(vm.reg_read(R3), panel)
+                respond()
+                for node, key, value in ((dev + 512, b"rockchip,output", output),
+                                         (panel + 640, b"data-mapping", mapping)):
+                    np, name, ptr = until("of_property_read_string")
+                    self.assertEqual((np, bytes(vm.mem_read(name, len(key) + 1))), (node, key + b"\0"))
+                    vm.mem_write(node, value + b"\0")
+                    put(ptr, node)
+                    respond()
+                match(enabled)
+                until("drm_of_find_possible_crtcs")
+                respond(1)
+                self.assertEqual(until("drm_encoder_init")[:2], (drm, encoder))
+                respond()
+                self.assertEqual(until("drm_panel_bridge_add_typed")[:2], (panel, 7))
+                respond(bridge)
+                until("drm_panel_put")
+                respond()
+                self.assertEqual(until("drm_bridge_attach"), (encoder, bridge, 0))
+                respond()
+                until("drm_bridge_connector_init")
+                respond(0x13800)
+                until("pm_runtime_enable")
+                respond()
+                self.assertEqual(until()[0], 0)
+                self.assertEqual((word(lvds + 24), word(lvds + 28), word(lvds + 36)), (1, fmt, 0))
+
+                put(state + 304, 0, 0xffffffff, 0)
+                start("rockchip_lvds_encoder_atomic_check", encoder, state, 0)
+                match(enabled)
+                self.assertEqual(until()[0], 0)
+                self.assertEqual((word(state + 304), word(state + 308), word(state + 312)),
+                                 (7, 0, 6 if enabled else 0))
+                start("rk312x_lvds_encoder_enable", encoder)
+                self.assertEqual(until("__pm_runtime_resume")[0], dev)
+                respond()
+                for mask, value in ((0x02400240, 0x02400240), (0x60006, 0x60000 | fmt << 1)):
+                    self.assertEqual(until("regmap_update_bits_base"), (grf, 0x150, mask))
+                    self.assertEqual(vm.reg_read(R3), value)
+                    respond()
+                until()
+
+                # Skip power and DMA setup between mutex_lock and vblank.
+                # Preserve the prologue's vtotal spill across that gap.
+                start("vop_crtc_atomic_enable", vop, atomic)
+                until("mutex_lock")
+                code = symbols["vop_crtc_atomic_enable"]
+                self.assertEqual(word(code + 0x218), 0xe58da00c)
+                self.assertEqual(word(code + 0x404), 0xe59b053c)
+                put(vm.reg_read(SP) + 12, vm.reg_read(R10))
+                vm.reg_write(PC, code + 0x404)
+                initial = 0xa000080f if not enabled else 0xa000000f
+                put(shadow + 4, initial | 0xf0)
+                put(shadow + 0x2c, 1 << 10)  # preserve AXI MMU enable
+                writes.clear()
+
+                def skip_unused():
+                    until("__drm_dev_dbg")
+                    respond()
+
+                skip_unused()  # mipi_dual_channel_en
+                skip_unused()  # pre_dither_down
+                if enabled:
+                    match(True)
+                skip_unused()  # hpost_st_end
+                skip_unused()  # vpost_st_end
+                self.assertEqual(until("clk_set_rate")[1], 39600000)
+                colors = ([0xa800000f, 0xa800040f, 0xa8000c0f, 0xa8000c00]
+                          if enabled else [0xa000000f, 0xa0000000])
+                # DSP_CTRL0, LVDS polarity and gate, dither, P888, timings, line flag.
+                expected = [(4, initial), (0x2c, 0x08000400), (0x2c, 0x0c000400)]
+                expected.extend((4, value) for value in colors)
+                expected.extend([(0x6c, 1152 << 16 | 10), (0x70, 110 << 16 | 1134),
+                                 (0x74, 616 << 16 | 2), (0x78, 10 << 16 | 610), (0x10, 610 << 12)])
+                self.assertEqual(writes, [(offset, 4, value) for offset, value in expected])
+                for offset, value in dict(expected).items():
+                    self.assertEqual((word(shadow + offset), word(regs + offset)), (value, value))
+
+    @unittest.skipUnless(os.getenv("PANEL_BUILD"), "requires ARM SD build and Unicorn")
+    def test_lvds_connector(self):
+        """Exercise the linked DRM mode conversion and LVDS connector update."""
+        import struct
+        build = Path(os.environ["PANEL_BUILD"])
+        tree = build / "rk3126-midb147pce51-sd.dtb"
+        vm, symbols = arm_image(build)
+        panel, connector, copy, node = 0x10000, 0x11000, 0x12000, 0x13000
+        # Linux 7.3.9 ARM32 panel_lvds embeds dmode at +68 and bus_flags at +180.
+        dmode = panel + 68
+
+        start, until, respond = self.arm_calls(vm, symbols)
+        self.read_panel_mode(vm, tree, panel, node, start, until, respond)
         # Substitute DRM allocation and registration, keeping the actual
         # panel callback responsible for the preferred flag and both bounds.
         start("panel_lvds_get_modes", panel, connector)
