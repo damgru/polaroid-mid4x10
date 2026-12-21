@@ -2,10 +2,34 @@
 """Compare the radio DTB and local RTL8723BS UART configuration with the stock board."""
 import argparse
 from pathlib import Path
+import re
 import struct
 import subprocess
 
 from check_stock import check_board, read_local, require
+
+
+def check_stock_idle(data):
+    """Check only the filtered 5.1.1 idle radio observation, never dump raw data."""
+    lines = [b" ".join(line.split()) for line in data.splitlines()]
+    require(len(lines) == 19 and len(set(lines)) == 19, "incomplete or duplicate idle records")
+    require(b"SDIO" in lines and b"sdio:c07v024CdB723" in lines, "unexpected SDIO function")
+    for clock, counts in ((b"clk_sdio", b"1 1 74250000"), (b"g_hclk_sdio", b"1 1 148500000"),
+                          (b"clk_uart1", b"0 0 24000000"), (b"g_pclk_uart1", b"0 0 74250000")):
+        require(clock + b" " + counts in lines, "different controller clock state")
+    for pin, group in ((3, "sdio0_cmd"), (30, "sdio0_pwren"), (32, "sdio0_clk"),
+                       *((n, "sdio0-bus-width4") for n in (33, 34, 36, 37)),
+                       (40, "uart1-cts"), (41, "uart1-xfer"), (42, "uart1-xfer"), (43, "uart1-rts")):
+        bank, index = divmod(pin, 32)
+        owner = "10218000.rksdmmc" if pin < 40 else "20064000.serial"
+        claim = "gpio0:30" if pin == 30 else "(GPIO UNCLAIMED)"
+        function = "gpio0_sdio0" if pin < 40 else "gpio1_uart1"
+        if pin == 43:
+            owner, claim = "wireless-bluetooth.19", "gpio1:43"
+        record = (f"pin {pin} (gpio{bank}-{index}): {owner} {claim} function {function} group {group}")
+        require(record.encode() in lines, f"unexpected idle pin {pin}")
+    for record in (rb"gpio-30 \(spk_ctl *\) out lo", rb"gpio-43 \(ap6335_rts *\) out hi"):
+        require(any(re.fullmatch(record, line) for line in lines), "unexpected speaker or RTS state")
 
 
 def check_uart(data):
@@ -166,7 +190,11 @@ if __name__ == "__main__":
     parser.add_argument("radio_dtb", type=Path)
     parser.add_argument("bt_config", type=Path)
     parser.add_argument("--power", action="store_true", help="verify the disabled AXP192 wiring")
+    parser.add_argument("--stock-idle", type=Path, help="filtered private factory radio observation")
     args = parser.parse_args()
+    if args.stock_idle:
+        check_stock_idle(read_local(args.stock_idle, 4096))
+        print("Matched stock SDIO and idle UART1 clocks, pin owners and GPIO reports")
     check_pins(args.stock_dtb, args.radio_dtb)
     if args.power:
         check_power(args.stock_dtb, args.radio_dtb)

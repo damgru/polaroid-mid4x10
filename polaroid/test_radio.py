@@ -73,6 +73,18 @@ class RadioTest(unittest.TestCase):
                     board_tree(src, out, str(uuid4()))
                 put(group + name, "rockchip,pins", *values)
 
+    @unittest.skipUnless(os.getenv("STOCK_RADIO_IDLE"), "needs the filtered private idle observation")
+    def test_stock_idle(self):
+        from check_radio import check_stock_idle
+        data = Path(os.environ["STOCK_RADIO_IDLE"]).read_bytes()
+        check_stock_idle(data)
+        check_stock_idle(data.replace(b"\r\n", b"\n"))
+        for old, new in ((b"B723", b"B724"), (b"74250000", b"0"), (b"sdio0_clk", b"sdio0_cmd"),
+                         (b"wireless-bluetooth.19", b"20064000.serial"), (b"spk_ctl", b"pwren"),
+                         (b"out hi", b"out lo"), (b"SDIO", b"SDIO\nSDIO")):
+            with self.subTest(field=old), self.assertRaises(ValueError):
+                check_stock_idle(data.replace(old, new, 1))
+
     def test_both_1500000_encodings(self):
         for speed in (0x04928002, 0x01128002):
             check_uart(config(b"\x20\0\x01\xff" + uart(speed)))

@@ -15,6 +15,7 @@
     "Trace RK3126 SDIO pad setup in the loader and confirm the physical I/O supply before enabling the host. Stock WLAN ignores sdio_vref on RK3126. Stock ADB shell lacks access to mmc2/ios.",
     "Executed the captured U-Boot storage callback through mux selection and both FIFO reset checks. No SDIO pad mux changes in this path. Unknown SD mode returns DAT0 and DAT1 to UART2. Other setup callbacks and actual supply remain unverified.",
     "181 regression tests passed. The private 4 GiB diagnostic image selected SD and matched 12652544 bytes via logical reads with empty FIFOs, both resets completing and an eMMC FIFO reset timeout. A blocked MMIO bus is outside this model.",
-    " Passive stock pinmux listed SDIO PWREN on GPIO0_D6 while GPIO debugfs showed spk_ctl low and the SDIO function present. Removed this group from new radio and SD profiles. Packer strips the verified old mapping from its working copy. 312 tests passed. Rebuilt 4 GiB LVDS SD diagnostic reached second-stage init with snapshot unchanged. Actual SDIO supply remains unknown."
+    " Passive stock pinmux listed SDIO PWREN on GPIO0_D6 while GPIO debugfs showed spk_ctl low and the SDIO function present. Removed this group from new radio and SD profiles. Packer strips the verified old mapping from its working copy. 312 tests passed. Rebuilt 4 GiB LVDS SD diagnostic reached second-stage init with snapshot unchanged. Actual SDIO supply remains unknown.",
+    "Two passive 5.1.1 observations matched the SDIO alias, six bus lines and PWREN conflict. SDIO and HCLK enabled at 74.25 and 148.5 MHz. UART1 clocks gated, GPIO43 Bluetooth RTS reported high. Nine radio tests passed including seven idle record mutations. Voltage and RTS transition remain unverified."
   ]
 }

@@ -631,6 +631,38 @@ describes shared function control, open-drain outputs and alternate
 charger functions. The board-specific GPIO module below handles only the two radio lines.
 No PMIC settings were written during these tests.
 
+### Passive stock radio check
+
+On the idle MID4X10 running the matched factory 5.1.1 build, two
+observations over four minutes apart matched. The SDIO function reported
+`sdio:c07v024CdB723`. The SDIO clock and HCLK were enabled at 74.25
+and 148.5 MHz. Both UART1 clocks had zero enable and prepare counts.
+The UART1 serial driver owned CTS and both transfer pins. The Bluetooth
+node owned RTS on GPIO1_B3. GPIO debugfs reported RTS high and the
+speaker line low. The legacy ap6335_rts consumer label does not identify
+the radio silicon. These observations cannot establish the RTS pulse,
+I/O voltage, actual bus rate or state during BootROM. The shell lacked
+permission to read mmc2/ios.
+
+With no ongoing recovery, a single verified USB tablet and a private
+output outside the repository, collect only these fields. This is an
+idle-state regression check for that build. Do not toggle a radio to
+make the check pass.
+
+```sh
+test "$(adb -d shell getprop ro.product.model | tr -d '\r')" = MID4X10 || exit 1
+adb -d shell '
+cat /sys/bus/mmc/devices/mmc2:*/type /sys/bus/sdio/devices/mmc2:*/modalias
+cat /sys/kernel/debug/clk/clk_summary | grep -E " (clk_sdio|g_hclk_sdio|clk_uart1|g_pclk_uart1) "
+cat /sys/kernel/debug/pinctrl/*/pinmux-pins | grep -E "^pin (3|30|32|33|34|36|37|40|41|42|43) "
+cat /sys/kernel/debug/gpio | grep -E "gpio-(30|43) "
+' > "$STOCK_RADIO_IDLE"
+python3 -B polaroid/check_radio.py "$STOCK_DTB" "$RADIO_DTB" "$BT_CONFIG" --stock-idle "$STOCK_RADIO_IDLE"
+```
+
+Export STOCK_RADIO_IDLE to include the replay and its negative controls
+in the following suite.
+
 ### Stock WLAN and Bluetooth power timing
 
 Use the matched private kernel images, Unicorn, fdtget and newly built
