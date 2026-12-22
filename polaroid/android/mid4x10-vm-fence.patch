@@ -1,0 +1,62 @@
+--- a/drm/DrmAtomicStateManager.cpp
++++ b/drm/DrmAtomicStateManager.cpp
+@@ -76,9 +76,12 @@
+       ALOGE("sync_wait(fd=%i) returned: %i (errno: %i)", *present_fence, err,
+             errno);
++      // A timeout does not retire the framebuffer. Keep the fence for
++      // the next foreground wait, including the one before submission.
++      return;
+     }
+
+     // Lock again in case the helper thread cleaned this up while sync_waiting.
+     std::lock_guard lock(mutex_);
+-    if (last_present_fence_) {
++    if (last_present_fence_ == present_fence) {
+       CleanupPriorFrameResources();
+     }
+@@ -141,4 +144,11 @@
+
+   WaitLastFrame();
++  {
++    const std::lock_guard lock(mutex_);
++    if (last_present_fence_) {
++      ALOGE("Prior frame still pending, skipping atomic commit");
++      return std::nullopt;
++    }
++  }
+
+   bool nonblock = !args.blocking && !args.power_mode;
+@@ -609,12 +619,11 @@
+       std::unique_lock lk(mutex_);
+       base::ScopedLockAssertion lock_assertion(mutex_);
+-      cv_.wait(lk);
++      // Submission or shutdown can race with the preceding sync_wait.
++      while (!exit_thread_ && frames_staged_ <= tracking_at_the_moment)
++        cv_.wait(lk);
+
+       if (exit_thread_)
+         break;
+
+-      if (frames_staged_ <= tracking_at_the_moment)
+-        continue;
+-
+       tracking_at_the_moment = frames_staged_;
+
+@@ -632,4 +641,7 @@
+         ALOGE("sync_wait(fd=%i) returned: %i (errno: %i)", *present_fence, err,
+               errno);
++        // Wait for the next submission or shutdown. Only a successful
++        // waiter may release the previous frame.
++        continue;
+       }
+     }
+@@ -675,4 +687,9 @@
+   ALOGE("Composite failed for pipeline %s",
+         pipe_->connector->Get()->GetName().c_str());
++  {
++    const std::lock_guard lock(mutex_);
++    if (last_present_fence_)
++      return std::nullopt;
++  }
+   CleanFailedCommit();
+   return std::nullopt;

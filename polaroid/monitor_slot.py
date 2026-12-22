@@ -333,6 +333,9 @@ def check_lvds_present(log):
     """Do not certify a focused desktop with rejected display 0 presents."""
     require(b"present failed for display 0:" not in log,
             "SurfaceFlinger rejected LVDS present")
+    require(b"Prior frame still pending, skipping atomic commit" not in log
+            and b"Composite failed for pipeline LVDS-1" not in log,
+            "composer rejected LVDS present")
     require(b"Previously validated composition was not presented" not in log,
             "unpresented validated LVDS composition")
 

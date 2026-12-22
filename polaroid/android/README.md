@@ -996,6 +996,42 @@ The ARMv7 control rebuild differed from the guest library only in its
 The tablet variant audit rejects the timing tag in libandroid_runtime.so.
 Rebuild from clean sources before producing a hardware image.
 
+#### LVDS present fence experiment
+
+On the single-core DW guest the VP9 Canvas test completed even though
+the composer logged a 500 ms fence timeout, two EBUSY returns and a
+failed LVDS-1 composition. The log does not identify which waiter
+timed out. In Android 17 drm_hwcomposer at
+`87daba89b05fabc7f1e9316e3f283f19fd0c45cd`, the foreground and worker
+paths both called CleanupPriorFrameResources after a failed sync_wait.
+This drops the previous buffer references and clears the pending fence.
+
+The optional VM patch retains both until a successful wait. The worker
+goes idle after an error. The foreground can wait again before submitting
+a new frame. Each wait still has a 500 ms limit. A pending fence blocks
+submission and cleanup commits. A persistent failure can still prevent
+presentation and a retained buffer can remain until the next present
+or teardown. The log checker rejects a skipped commit even if the
+SurfaceFlinger error line is missing.
+
+Run the host comparison against an unmodified checkout. It compiles the
+actual wait, cleanup, worker and stop methods and the pre-submit check
+with simulated fences and no DRM ioctl. Both original timeout cases
+retire the previous buffer too soon. The candidate also exercises a
+concurrent successful wait and shutdown during a timeout.
+
+```sh
+FENCE_AOSP="$PRISTINE_AOSP" PYTHONPATH=polaroid python3 -B -m unittest test_drm_fence
+# Apply only to the disposable VM build alongside the idle refresh experiment.
+git -C "$AOSP/external/drm_hwcomposer" apply "$PORT/polaroid/android/mid4x10-vm-fence.patch"
+# From the configured AOSP build shell
+m android.hardware.composer.hwc3-service.drm
+```
+
+The ARMv7 service linked against the Android 17 product objects. A fresh
+single-core `--dw-web-video` run with this binary is still needed. The
+older dual-core playback and extended finalizer runs are controls only.
+
 #### LVDS idle refresh experiment
 
 In a disposable VM checkout with the PWM unblank patch and without the

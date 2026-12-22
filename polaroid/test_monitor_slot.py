@@ -355,6 +355,8 @@ class SlotTest(unittest.TestCase):
                        b"E/SurfaceFlinger(  348): presentAndGetReleaseFences: "
                        b"present failed for display 0: BAD_DISPLAY (2)",
                        b"present failed for display 0: UNKNOWN",
+                       b"Prior frame still pending, skipping atomic commit",
+                       b"Composite failed for pipeline LVDS-1",
                        b"E/drmhwc  (  318): ValidateStagedComposition: "
                        b"Previously validated composition was not presented"):
             with self.subTest(record=record), self.assertRaises(ValueError):
