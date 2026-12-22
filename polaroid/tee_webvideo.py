@@ -53,7 +53,25 @@ class Video:
                 "missing or failed post-desktop WebView VP9 sequence")
 
 
-def replay(log, secure, *, window=False, usb=False, audio_continuity=False):
+def check_skipped_pulse(log, system):
+    """Pair a supplied diagnostic system with evidence through screen enable."""
+    from prepare_vm_copy import pulse_properties
+    from tee_image import framework_start
+
+    require(system.is_file() and not system.is_symlink(), "expected a private raw system file")
+    pulse_properties(system, skipped=True)
+    ready = framework_start(log, ams_ready=True)
+    launches = list(re.finditer(rb"init: \.\.\. started service 'surfaceflinger' has pid [1-9]\d*\b", log))
+    server = re.search(rb"^I/boot_progress_ams_ready\( *([1-9]\d*)\): \d+\r*$", log, re.M)
+    screens = list(re.finditer(rb"^I/boot_progress_enable_screen\( *(\d+)\): (\d+)\r*$", log, re.M))
+    require(len(launches) == 1 and server and len(screens) == 1 and screens[0][1] == server[1]
+            and launches[0].end() < server.start() < screens[0].start() and int(screens[0][2]) >= ready,
+            "incomplete startup without animation")
+    require(not re.search(rb"init: [^\r\n]*service 'bootanim'|BootAnimation[^\n]*Playing files =", log, re.I),
+            "unexpected boot animation activity")
+
+
+def replay(log, secure, *, window=False, usb=False, audio_continuity=False, skip_pulse_system=None):
     """Check a saved DW guest through the muted video and LVDS presentation."""
     from check_pwm import check_handoff, check_sweep
     from check_sd_health import verify_sd_health
@@ -75,7 +93,10 @@ def replay(log, secure, *, window=False, usb=False, audio_continuity=False):
         require(b"TimeCheck timeout for IAudio" not in log,
                 "audio service timeout during boot or WebView playback")
     check_preload_setting(log, stock=True)
-    check_animation(log)
+    if skip_pulse_system is None:
+        check_animation(log)
+    else:
+        check_skipped_pulse(log, skip_pulse_system)
     verify_sd_health(log)
     check_android_panel(log, backlight=True)
     check_handoff(log)
@@ -96,6 +117,8 @@ if __name__ == "__main__":
     from check_stock import read_local
 
     parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("--skip-pulse-system", type=Path,
+                        help="verify the supplied --vm-skip-pulse system and absence of bootanim activity")
     parser.add_argument("--window", action="store_true", help="require both window PixelCopy results")
     parser.add_argument("--usb", action="store_true", help="require dummy_hcd enumeration and USB manager state")
     parser.add_argument("--audio-continuity", action="store_true",
@@ -105,7 +128,9 @@ if __name__ == "__main__":
     args = parser.parse_args()
     guest = read_local(args.guest, 16 << 20)
     replay(guest, read_local(args.secure, 8 << 20), window=args.window,
-           usb=args.usb, audio_continuity=args.audio_continuity)
+           usb=args.usb, audio_continuity=args.audio_continuity, skip_pulse_system=args.skip_pulse_system)
+    if args.skip_pulse_system is not None:
+        print("PASS supplied VM system disables pulse and the log shows no boot animation launch")
     if args.usb:
         print("PASS dummy_hcd enumeration and configured ADB with authorization enabled")
     if args.audio_continuity:

@@ -1132,9 +1132,41 @@ in seconds. Both used the same AudioPortVector change.
 
 The elapsed time from system server run to activity manager ready was
 140.440 s and 96.489 s. The runs already differed before SurfaceFlinger
-could start the animation. Repeat before attributing a speedup. Check
-audio service continuity and launcher focus separately after wake.
-The tablet build retains its animation settings.
+could start the animation.
+
+A second pair ran concurrently from fresh snapshots. The card contents
+outside the system partition, ramdisk, audio policy library, audioserver,
+SurfaceFlinger and pulse clip matched byte for byte. The system property
+files differed by the requested override in system/build.prop.
+
+| Event (guest seconds) | Pulse | Animation skipped |
+| --- | ---: | ---: |
+| SurfaceFlinger started by init | 94.377 | 91.884 |
+| Zygote preload start | 168.329 | 159.253 |
+| System server run | 213.862 | 203.479 |
+| Package manager ready | 280.095 | 261.701 |
+| Activity manager ready | 345.762 | 324.018 |
+| Enable screen | 443.100 | 413.930 |
+
+The screen-enable difference dropped from 108.495 to 29.170 seconds.
+Neither repeat logged an audio service timeout before that event.
+Keep the tablet animation unchanged. Neither sample establishes a
+stable speedup, launcher focus or audio continuity after wake.
+
+For the skipped run only, replay the complete capture with the private
+raw ext4 system used to populate that card.
+
+```sh
+python3 -B polaroid/tee_webvideo.py --usb --window --audio-continuity \
+  --skip-pulse-system "$SKIP_SYSTEM" "$GUEST" "$SECURE"
+```
+
+This checks the supplied VM properties, original pulse clip, one
+SurfaceFlinger launch and screen enable by the same system server after
+activity manager readiness. It rejects bootanim launches or playback.
+The log alone cannot identify the supplied image. Retain the card
+readback comparison. Omitting the option still requires pulse playback.
+The USB, desktop, audio, LVDS and video requirements are unchanged.
 
 #### Timing native APK cleanup in a disposable VM
 

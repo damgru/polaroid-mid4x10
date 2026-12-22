@@ -13,6 +13,7 @@
     "agent:codex"
   ],
   "notes": [
-    "First single-core USB guest pair with the same audio library reached enable-screen at 471.733 s with pulse and 363.238 s without. Timing already differs before SurfaceFlinger starts. Launched two fresh snapshots together to repeat, pending audio continuity and desktop checks. VM copy passed e2fsck and readback. 69 tests passed and 45 optional tests skipped."
+    "First single-core USB guest pair with the same audio library reached enable-screen at 471.733 s with pulse and 363.238 s without. Timing already differs before SurfaceFlinger starts. Launched two fresh snapshots together to repeat, pending audio continuity and desktop checks. VM copy passed e2fsck and readback. 69 tests passed and 45 optional tests skipped.",
+    "Concurrent control and skipped VM boots reached enable screen at 443.100 and 413.930 s. Matching ramdisks, non-system sectors, audio policy, audio and SurfaceFlinger binaries, pulse clip and all other partition build.prop files. No audio timeout through screen enable. Replayed both skipped systems with override and no-launch checks. 99 passed, 48 skipped. Desktop and later audio continuity still under observation."
   ]
 }

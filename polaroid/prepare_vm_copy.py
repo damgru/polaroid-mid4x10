@@ -137,8 +137,8 @@ def ordinary_render_thread(work, tmp, *, timed=False):
     append_property(work, tmp, fs, path, data, RE_SCHED + b"=true")
 
 
-def skip_pulse(work, tmp):
-    """Suppress SurfaceFlinger's animation start in an existing VM pulse image."""
+def pulse_properties(work, *, skipped=False):
+    """Check the VM clip and all property files before staging or replay."""
     from audit_image import Ext4, PROP_ROOTS
     from check_audio_boot import low_rate_clip
 
@@ -151,13 +151,28 @@ def skip_pulse(work, tmp):
                 "expected MID4X10 userdebug VM properties")
     require(fs.contents("/system/media/bootanimation.zip") == low_rate_clip(),
             "expected original VM pulse animation")
+    overrides = []
     for root in PROP_ROOTS:
         for suffix in ("/build.prop", "/etc/build.prop"):
             props = root + suffix
             if props == path or fs.read("stat", props):
                 content = data if props == path else fs.contents(props)
-                require(not re.search(rb"^\s*debug\.sf\.(?:nobootanimation|boot_animation)\s*\??=", content, re.M),
-                        "existing boot animation setting")
+                for line in content.splitlines():
+                    key, sep, _ = line.partition(b"=")
+                    if sep and key.strip().rstrip(b"?").strip() in (
+                            b"debug.sf.nobootanimation", b"debug.sf.boot_animation"):
+                        overrides.append((props, line))
+    if skipped:
+        require(overrides == [(path, b"debug.sf.nobootanimation=1")],
+                "expected one VM boot animation override")
+    else:
+        require(not overrides, "existing boot animation setting")
+    return fs, path, data
+
+
+def skip_pulse(work, tmp):
+    """Suppress SurfaceFlinger's animation start in an existing VM pulse image."""
+    fs, path, data = pulse_properties(work)
     append_property(work, tmp, fs, path, data, b"debug.sf.nobootanimation=1")
 
 

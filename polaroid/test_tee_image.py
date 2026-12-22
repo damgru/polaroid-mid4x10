@@ -377,6 +377,28 @@ MID4X10-end-info
                        b"I/boot_progress_ams_ready(  512): 400000\r\n")
         return log, ready
 
+    def test_skipped_boot_animation(self):
+        from unittest.mock import patch
+        from tee_webvideo import check_skipped_pulse
+        _, ready = self.framework_log()
+        sf = b"init: ... started service 'surfaceflinger' has pid 304\r\n"
+        screen = b"I/boot_progress_enable_screen(  512): 411000\r\n"
+        log = sf + ready + screen
+        with patch("prepare_vm_copy.pulse_properties") as props:
+            system = Path(__file__)
+            check_skipped_pulse(log, system)
+            props.assert_called_once_with(system, skipped=True)
+            for bad in (ready + screen, sf + log, sf + ready, log + screen, sf + screen + ready,
+                        log.replace(b"411000", b"399999"), log.replace(b"512): 411", b"513): 411"),
+                        log + b"init: starting service 'bootanim'...\r\n",
+                        log + b"init: ... started service 'bootanim' has pid 440\r\n",
+                        log + b"D/BootAnimation(  440): Playing files = /system/media/bootanimation.zip/pulse\n"):
+                with self.subTest(tail=bad[-80:]), self.assertRaises(ValueError):
+                    check_skipped_pulse(bad, system)
+            props.side_effect = ValueError("wrong VM")
+            with self.assertRaisesRegex(ValueError, "wrong VM"):
+                check_skipped_pulse(log, system)
+
     def test_idle_poll_trace(self):
         cmd = b"[    0.000000] Kernel command line: console=ttyAMA0 nohlt rdinit=/init\r\n"
         verify_idle_poll(cmd + b"[ 1.0] rcu: Hierarchical SRCU implementation.\n")

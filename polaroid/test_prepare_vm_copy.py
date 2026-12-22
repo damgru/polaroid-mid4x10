@@ -141,7 +141,7 @@ class PrivateCopyTest(unittest.TestCase):
                 ([props.replace(b"userdebug", b"user")], "userdebug"),
                 ([props.replace(b"multiplier=50", b"multiplier=1")], "userdebug"),
                 ([props, b"different"], "original VM pulse"),
-                ([props + b"debug.sf.nobootanimation=0", clip], "existing boot animation"),
+                ([props + b"debug.sf.nobootanimation=0", clip, b""], "existing boot animation"),
                 ([props, clip, b" debug.sf.boot_animation ?=true"], "existing boot animation"),
             ):
                 fs.contents.side_effect = fields
@@ -155,12 +155,18 @@ class PrivateCopyTest(unittest.TestCase):
 
     @unittest.skipUnless(os.getenv("DW_PULSE_IMAGE"), "requires a private pulse guest")
     def test_skip_pulse_copy(self):
+        from prepare_vm_copy import pulse_properties
         from audit_image import Ext4
         source = Path(os.environ["DW_PULSE_IMAGE"])
         before = Ext4(source)
         path = "/system/build.prop"
         old = before.contents(path)
+        with self.assertRaisesRegex(ValueError, "expected one VM"):
+            pulse_properties(source, skipped=True)
         prepare(source, self.output, vm_skip_pulse=True)
+        pulse_properties(self.output, skipped=True)
+        with self.assertRaisesRegex(ValueError, "existing boot animation"):
+            pulse_properties(self.output)
         after = Ext4(self.output)
         self.assertEqual(after.contents(path), old + b"\ndebug.sf.nobootanimation=1\n")
         self.assertEqual(before.contents(path), old)
