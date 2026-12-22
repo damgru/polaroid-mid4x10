@@ -188,8 +188,29 @@ read error invalidates that connection. A new probe connection must
 supply its own report. The observer restores the terminal settings
 on close if the interface is still present. Missing tty read
 permission or enumeration alone cannot produce a pass. It also requires
-the stock USB identity to reappear. Check the original build fingerprint
-and sys.boot_completed separately once ADB returns.
+the stock USB identity to reappear. Validate the factory build separately. With one authorized USB tablet
+on the same port and no recovery work running, take a private baseline
+just before a separately approved trial. Keep the same shell open.
+
+```sh
+umask 077
+check=polaroid/check_stock_return.py
+query=$(python3 -B "$check" --shell)
+baseline=$(mktemp /tmp/mid4x10-before.XXXXXXXX)
+adb -d shell "$query" > "$baseline" && python3 -B "$check" --baseline < "$baseline"
+```
+
+Stop on failure. After the probe and the return of authorized ADB, run
+
+```sh
+adb -d shell "$query" | python3 -B "$check" --before "$baseline"
+```
+
+Keep the baseline private. The comparison requires the same build
+fingerprint, a different Linux boot ID and sys.boot_completed=1. It
+rejects an unchanged ADB session and an incomplete boot. It cannot
+identify a unique tablet, validate eMMC integrity, or prove that the
+probe ran. Keep the serial report and this check separate.
 
 The probe attempts to report once per second for 20 seconds, then
 requests a normal restart. QEMU verifies the restart with -no-reboot.

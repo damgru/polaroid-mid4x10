@@ -1,0 +1,19 @@
+{
+  "tadu": 2,
+  "id": "t-b3a6e009-22a3-4ad1-bf22-d0bf40410922",
+  "title": "Check factory Android boot completion and identity across a RAM trial",
+  "state": "done",
+  "category": "general",
+  "type": "task",
+  "priority": "high",
+  "created": "2026-12-22",
+  "started": "2026-12-22",
+  "assignees": [
+    "agent:codex"
+  ],
+  "closed": "2026-12-22",
+  "result": "Check factory Android boot completion and identity across a RAM trial",
+  "evidence": [
+    "Four offline tests passed. A live read-only MID4X10 baseline passed and a second observation in the same session correctly failed. No hardware reboot performed."
+  ]
+}
