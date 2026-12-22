@@ -5837,6 +5837,27 @@ must show the rotated pattern. Look for `WINDOW_FIRST`, `WINDOW_LAST`
 and `PASS VP9_WEBM_WINDOW` in order. This measures the app window only.
 Display presentation and physical panel output require separate checks.
 
+In the single-core DW trial the first decoded frame passed the Canvas
+check. All 60 focused window reads succeeded but returned nonuniform
+samples outside the expected pattern. The clip stayed paused. A separate
+Canvas-only boot with the same renderer reached EOS and passed the audio
+service continuity check. Neither result proves correct window pixels.
+
+The window APK now logs up to four changes of `MidWebPixels` classification
+per phase. Only a fixed name and the phase leave the app. No bitmap or
+individual color value is logged. A signature is a diagnostic hint only.
+The original four-color match still controls playback and the verdict.
+With a JDK, Node.js and FFmpeg on PATH, run from the project root
+
+```sh
+python3 -B -m unittest discover -s polaroid -p test_webview_video.py
+```
+
+The host decodes all eight fixture frames unmodified and through eight
+FFmpeg filters. Only the original passes. The Java matcher distinguishes
+red/blue and U/V swaps, full-range and BT.709 conversion, horizontal and
+vertical flips, half and quarter turns on both patterns.
+
 For the repeated test build with `--video-repeat` instead of
 `--video-debug`. Launch the same VIDEO action once. After the first
 ended event the Activity destroys the WebView, waits 120 seconds and

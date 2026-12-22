@@ -55,6 +55,8 @@ public final class Probe extends Activity {
     private int lastError;
     private int mismatches;
     private int uniformSamples;
+    private String previousMismatch;
+    private int mismatchLogs;
     private boolean redrawRequested;
 
     private int lastWidth, lastHeight;
@@ -276,6 +278,8 @@ public final class Probe extends Activity {
                 while (reported < stage) Log.i(tag, STAGES[reported++]);
                 if (videoWindow && (first || stage == STAGES.length)) {
                     attempts = 0;
+                    previousMismatch = null;
+                    mismatchLogs = 0;
                     web.postInvalidateOnAnimation();
                     main.postDelayed(this::capture, 500);
                 } else if (stage == STAGES.length) completedVideo();
@@ -323,6 +327,15 @@ public final class Probe extends Activity {
                     match = videoWindow && reported == STAGES.length
                             ? Tiles.match(br, tl, tr, bl) : Tiles.match(tl, tr, bl, br);
                     if (Tiles.uniform(tl, tr, bl, br)) uniformSamples++;
+                    if (videoWindow && !match && mismatchLogs < 4) {
+                        boolean last = reported == STAGES.length;
+                        String reason = Tiles.windowFailure(last, tl, tr, bl, br);
+                        if (!reason.equals(previousMismatch)) {
+                            Log.i("MidWebPixels", (last ? "last=" : "first=") + reason);
+                            previousMismatch = reason;
+                            mismatchLogs++;
+                        }
+                    }
                 }
                 bmp.recycle();
                 if (done) return;

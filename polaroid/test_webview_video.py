@@ -2,6 +2,7 @@
 import json
 import shutil
 import subprocess
+import tempfile
 import unittest
 
 from android.build_webview_probe import SOURCE, video_fixture
@@ -37,6 +38,34 @@ class WebVideoTest(unittest.TestCase):
                 self.assertEqual(len(rgb[offset:offset+3]), 3)
                 for actual, ref in zip(rgb[offset:offset+3], expected):
                     self.assertLessEqual(abs(actual - ref), 14)
+
+    @unittest.skipUnless(all(shutil.which(x) for x in ("ffmpeg", "javac", "java")), "requires FFmpeg and JDK")
+    def test_window_diagnostics(self):
+        if b"libvpx-vp9" not in subprocess.check_output(["ffmpeg", "-v", "error", "-encoders"]):
+            self.skipTest("requires libvpx VP9")
+        payload = video_fixture()["fixture.webm"]
+        # Independently transform decoded video, including the second tile order.
+        filters = {"OK": "null", "SWAP_RB": "format=gbrp,shuffleplanes=0:2:1",
+                   "SWAP_UV": "swapuv", "FULL_RANGE": "scale=in_range=full",
+                   "BT709": "scale=in_color_matrix=bt709", "FLIP_X": "hflip", "FLIP_Y": "vflip",
+                   "ROTATE_180": "vflip,hflip", "QUARTER_TURN": "transpose=clock"}
+        samples = bytearray()
+        for name, effect in filters.items():
+            data = subprocess.check_output([
+                "ffmpeg", "-v", "error", "-threads", "1", "-i", "pipe:0", "-filter_threads", "1",
+                "-vf", effect, "-threads", "1", "-pix_fmt", "argb", "-f", "rawvideo", "pipe:1"],
+                input=payload)
+            w, h = (96, 160) if name == "QUARTER_TURN" else (160, 96)
+            self.assertEqual(len(data), 8 * w * h * 4)
+            for frame in range(8):
+                for y in (h // 4, 3 * h // 4):
+                    for x in (w // 4, 3 * w // 4):
+                        offset = 4 * ((frame * h + y) * w + x)
+                        samples.extend(data[offset:offset+4])
+        with tempfile.TemporaryDirectory() as out:
+            subprocess.run(["javac", "-d", out, SOURCE / "Tiles.java", SOURCE / "TilesTest.java"], check=True)
+            subprocess.run(["java", "-ea", "-cp", out, "org.mid4x10.webprobe.TilesTest", *filters],
+                           input=samples, check=True)
 
     @unittest.skipUnless(shutil.which("node"), "requires Node.js")
     def test_video_events(self):

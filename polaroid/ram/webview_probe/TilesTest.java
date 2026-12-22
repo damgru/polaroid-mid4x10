@@ -1,8 +1,36 @@
 package org.mid4x10.webprobe;
 
 public class TilesTest {
-    public static void main(String[] args) {
+    public static void main(String[] args) throws java.io.IOException {
+        if (args.length > 0) {
+            java.io.DataInputStream samples = new java.io.DataInputStream(System.in);
+            for (String expected : args) {
+                for (int frame = 0; frame < 8; frame++) {
+                    int tl = samples.readInt(), tr = samples.readInt();
+                    int bl = samples.readInt(), br = samples.readInt();
+                    boolean last = frame >= 4;
+                    boolean match = last ? Tiles.match(br, tl, tr, bl) : Tiles.match(tl, tr, bl, br);
+                    String result = match ? "OK" : Tiles.windowFailure(last, tl, tr, bl, br);
+                    assert expected.equals(result) : frame + " expected " + expected + " got " + result;
+                }
+            }
+            assert samples.read() == -1;
+        }
         int red = 0xffff0000, green = 0xff00ff00, blue = 0xff0000ff, yellow = 0xffffff00;
+        assert Tiles.windowFailure(false, blue, green, red, 0xff00ffff).equals("SWAP_RB");
+        assert Tiles.windowFailure(true, green, red, 0xff00ffff, blue).equals("SWAP_RB");
+        assert Tiles.windowFailure(false, 0xff0f3fff, 0xff20f700, 0xffd00000, 0xff2fffff).equals("SWAP_UV");
+        assert Tiles.windowFailure(false, 0xffee0e0e, 0xff0dee0e, 0xff100fef, 0xffebec0c).equals("FULL_RANGE");
+        assert Tiles.windowFailure(false, 0xffff1800, 0xff00d800, 0xff000fff, 0xfffff000).equals("BT709");
+        assert Tiles.windowFailure(false, 0xffff1800, 0xff00d800, 0xff000fff, red).equals("UNKNOWN");
+        assert Tiles.windowFailure(true, red, green, blue, yellow).equals("OTHER_FRAME");
+        assert Tiles.windowFailure(false, green, blue, yellow, red).equals("OTHER_FRAME");
+        assert Tiles.windowFailure(false, blue, yellow, red, green).equals("FLIP_Y");
+        assert Tiles.windowFailure(true, blue, green, red, yellow).equals("FLIP_X");
+        assert Tiles.windowFailure(false, yellow, blue, green, red).equals("ROTATE_180");
+        assert Tiles.windowFailure(false, blue, red, yellow, green).equals("QUARTER_TURN");
+        assert Tiles.windowFailure(false, red, green, blue, 0x00ffff00).equals("ALPHA");
+        assert Tiles.windowFailure(false, red, red, red, red).equals("UNIFORM");
         assert Tiles.uniform(red, red, red, red);
         assert Tiles.uniform(0, 0, 0, 0);
         assert !Tiles.uniform(red, red, red, green);
