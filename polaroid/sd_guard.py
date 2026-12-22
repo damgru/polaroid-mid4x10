@@ -41,7 +41,13 @@ def geometry_flags(extents):
     return ["-DSD_GEOMETRY={" + ",".join(f'"{n}"' for n in extents) + "}"]
 
 
-def build(uid, *, extents=None):
+def build(uid, *, extents=None, sectors=None):
+    flags = geometry_flags(extents)
+    if sectors is not None:
+        from fit_sd_image import check_sectors
+        check_sectors(sectors)
+        require(extents and extents[-2] + extents[-1] <= sectors - 33, "SD capacity needs fitting extents")
+        flags.append(f'-DSD_SECTORS="{sectors}"')
     parsed = UUID(uid)
     require(str(parsed) == uid and parsed.int, "expected a canonical nonzero SD boot UUID")
     with tempfile.TemporaryDirectory() as tmp:
@@ -50,7 +56,7 @@ def build(uid, *, extents=None):
                         "-ffreestanding", "-fno-stack-protector", "-fno-pie", "-nostdlib", "-static",
                         "-fuse-ld=lld", "-Wl,--build-id=none,-s,-z,max-page-size=4096",
                         "-Oz", "-Wall", "-Wextra", "-Werror", f'-DSD_BOOT_UUID="{uid}"',
-                        *geometry_flags(extents), SOURCE, "-o", binary], check=True)
+                        *flags, SOURCE, "-o", binary], check=True)
         return binary.read_bytes()
 
 

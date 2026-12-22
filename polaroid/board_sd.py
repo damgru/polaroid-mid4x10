@@ -228,6 +228,12 @@ def assemble(args, tmp):
     empty_slot = getattr(args, "empty_slot", False)
     dw_card = getattr(args, "dw_card", False)
     dw_gib = getattr(args, "dw_gib", 4)
+    exact = getattr(args, "dw_sectors", None)
+    if exact is not None:
+        from fit_sd_image import check_sectors
+        check_sectors(exact)
+        require(dw_gib == 4 and dw_card and args.sd_idblock and args.alias_qemu,
+                "sector count needs --dw-card, --sd-idblock and --alias-qemu without --dw-gib")
     require(dw_gib == 4 or (dw_gib == 8 and dw_card and args.sd_idblock and args.alias_qemu),
             "8 GiB requires --dw-card, --sd-idblock and --alias-qemu")
     dw_dma = getattr(args, "dw_dma", False)
@@ -281,13 +287,15 @@ def assemble(args, tmp):
                                  selector=args.selector, full_ram=True, firmware_banks=True,
                                  boot_cpu_only=True, bootconfig=True, metadata=True, data_mib=1536,
                                  sd_guard=True, single_bank=args.single_bank, lvds=lvds, vm_kmsg=vm_keys,
-                                 vm_render=vm_render)
+                                 vm_render=vm_render, sd_sectors=exact)
     card, zimage, blob, _ = pack_card(options, tmp, args.system, [],
                                         selector_record=args.selector_record)
     uid = str(UUID(partition_table(card)[0]["uuid"]))
-    payload = first_stage(init, sd=True, metadata=True, sd_guard_uuid=uid, sd_extents=geometry(card))
+    payload = first_stage(init, sd=True, metadata=True, sd_guard_uuid=uid, sd_extents=geometry(card),
+                          sd_sectors=exact)
     verify_slot(kernel, payload, uid, read_local(zimage, BOOT), blob)
     live = []
+    control = None
     fallback = args.single_bank and args.sd_idblock is not None
 
     def continue_reset(cpu, code):
@@ -299,11 +307,16 @@ def assemble(args, tmp):
     if args.store_uboot:
         with card.open("r+b") as disk:
             expected = populate_uboot(disk, args.selector, args.store_uboot, idblock=block)
-        if dw_gib == 8:
+        if exact is not None or dw_gib == 8:
             from fit_sd_image import fit
             card.chmod(0o400)
-            fitted = tmp / "sd8.raw"
-            fit(card, fitted, (dw_gib << 30) // 512)
+            if exact is not None:
+                # The same guard, UUID, extents and payloads, one C_SIZE unit off.
+                control = tmp / "wrong-capacity.raw"
+                adjacent = exact + 1024 if exact < (32 << 21) else exact - 1024
+                fit(card, control, adjacent)
+            fitted = tmp / "expanded.raw"
+            fit(card, fitted, exact or (dw_gib << 21))
             card = fitted
         with card.open("rb") as disk:
             loader = replay_stored(disk, args.store_uboot, expected,
@@ -360,9 +373,11 @@ def assemble(args, tmp):
         gic_tree(handoff, args.stock_dtb, False)
         check_timer(handoff)
 
-    def boot(mode):
+    def boot(mode, *, wrong_capacity=False):
         active = mode and dw_card
         case = "accept" if active else "missing-card" if mode else None
+        if wrong_capacity:
+            case = "wrong-capacity"
         dw_mode = "services" if services else "mounts"
         if getattr(args, "dw_jitter", None):
             dw_mode = "vm-keystore" if vm_keys else "jitter"
@@ -383,7 +398,7 @@ def assemble(args, tmp):
         def observe_board(sock):
             nonlocal samples
             trace = nullcontext()
-            if active and trace_path is not None:
+            if active and not wrong_capacity and trace_path is not None:
                 from vm_audio_sched import AudioTrace
                 trace = AudioTrace(args.build / "vmlinux", trace_path)
             with trace as audio_trace:
@@ -394,14 +409,15 @@ def assemble(args, tmp):
                     fdt_reservation=(r2, len(result) - 128), board_cmdline=line,
                     empty_slot=bool(mode and empty_slot), dw_mode=dw_mode if active else None,
                     lvds=active and lvds, dw_dma=active and dw_dma, vm_render=active and vm_render,
-                    audio_trace=audio_trace, dw_gib=dw_gib)
+                    audio_trace=audio_trace, dw_gib=dw_gib,
+                    dw_sectors=adjacent if wrong_capacity else exact)
 
         decompress(jumps[0][4], kernel, r2, image, result, external_ramdisk=(base, blob),
                    memory_mib=1536, loader_regs=jumps[0], after_image=observe_board,
                    alias_qemu=args.alias_qemu, gic_alias=mode is True,
-                   empty_slot=bool(mode and empty_slot), dw_card=card if active else None,
+                   empty_slot=bool(mode and empty_slot), dw_card=control if wrong_capacity else card if active else None,
                    lvds=active and lvds, dw_dma=active and dw_dma,
-                   after_snapshot=audit_snapshot if active and check_data else None,
+                   after_snapshot=audit_snapshot if active and check_data and not wrong_capacity else None,
                    cpus=2 if args.alias_qemu else 1, cntfrq=RATE if args.alias_qemu else None)
 
     def image_digest():
@@ -413,11 +429,14 @@ def assemble(args, tmp):
         if dw_card:
             before = image_digest()
         try:
+            if control is not None:
+                boot(True, wrong_capacity=True)
             boot(True)
         finally:
             if dw_card:
                 require(image_digest() == before, "DW guest changed the backing image")
-                print(f"PASS all {dw_gib} GiB unchanged after SD snapshot")
+                amount = f"{exact} sectors" if exact else f"{dw_gib} GiB"
+                print(f"PASS all {amount} unchanged after SD snapshot")
     else:
         boot(None)
     return card
@@ -453,7 +472,9 @@ if __name__ == "__main__":
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--dw-jitter", nargs=2, type=Path, metavar=("AOSP", "LIBRARY"),
                         help="test an in-process jitter source in DW services, never export the image")
-    parser.add_argument("--dw-gib", type=int, choices=(4, 8), default=4,
+    sizes = parser.add_mutually_exclusive_group()
+    sizes.add_argument("--dw-sectors", type=int, help="bind PID 1 to an exact larger SD sector count")
+    sizes.add_argument("--dw-gib", type=int, choices=(4, 8), default=4,
                         help="disk size for both the stored loader rehearsal and DW guest")
     parser.add_argument("--dw-vm-audio-trace", type=Path, metavar="PRIVATE_JSONL",
                         help="sample the ARM guest audioserver run queue during --dw-vm-wake")

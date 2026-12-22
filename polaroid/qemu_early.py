@@ -833,16 +833,35 @@ def check_empty_slot(log):
     check_dw_host(log)
 
 
-def check_dw_card(log, *, dma=False, gib=4):
+def sd_size_label(sectors):
+    # Linux string_get_size reduces to whole MiB before rounding to three significant digits.
+    gib, mib = divmod(sectors // 2048, 1024)
+    precision = 2 if gib < 10 else 1
+    scale = 10 ** precision
+    total = gib * scale + (mib * scale + 512) // 1024
+    return f"{total // scale}.{total % scale:0{precision}d} GiB".encode()
+
+
+def dw_medium(log, *, dma, gib, sectors):
     check_dw_host(log, populated=True, dma=dma)
     require(not any(msg in log for msg in (*FIRST_STAGE[2:], b"Kernel panic", b"First stage mount skipped")),
             "unexpected DW card first-stage failure")
     require(gib in (4, 8), "unsupported DW guest size")
-    card = re.search(rb"mmcblk0: mmc0:([0-9a-f]{4}) QEMU! " + str(gib).encode() + rb"\.00 GiB", log)
-    require(card and b"mmc0: new high speed SDHC card" in log[:card.start()], "missing SDHC card")
-    cursor = card.end()
-    for marker in (b"mmcblk0: p1 p2 p3 p4", FIRST_STAGE[0],
-                   b"init: Boot device 10214000.mmc/mmc_host/mmc0/mmc0:" + card[1] + b" found via partition UUID",
+    label = sd_size_label(sectors if sectors is not None else gib << 21)
+    card = re.search(rb"mmcblk0: mmc0:([0-9a-f]{4}) QEMU! " + re.escape(label), log)
+    # Linux mmc/core/sd.c sets extended capacity at C_SIZE >= 0xffff.
+    kind = b"SDXC" if sectors is not None and sectors >= (1 << 26) else b"SDHC"
+    require(card and b"mmc0: new high speed " + kind + b" card" in log[:card.start()],
+            f"missing {kind.decode()} card")
+    partitions = log.find(b"mmcblk0: p1 p2 p3 p4", card.end())
+    require(partitions >= 0, "missing DW card partitions")
+    return card[1], partitions
+
+
+def check_dw_card(log, *, dma=False, gib=4, sectors=None):
+    address, cursor = dw_medium(log, dma=dma, gib=gib, sectors=sectors)
+    for marker in (FIRST_STAGE[0],
+                   b"init: Boot device 10214000.mmc/mmc_host/mmc0/mmc0:" + address + b" found via partition UUID",
                    b"EXT4-fs (mmcblk0p4): mounted filesystem", b"EXT4-fs (mmcblk0p2): mounted filesystem"):
         pos = log.find(marker, cursor)
         require(pos >= 0, "missing or out-of-order DW card evidence")
@@ -868,7 +887,7 @@ def trace_sd_guard(sock, syms, read, stop, case):
         op = "Z" if enable else "z"
         require(request(sock, f"{op}1,{syms[name]:x},4") == b"OK", "cannot watch SD guard")
 
-    require(case in ("stock-emmc", "wrong-uuid", "wrong-card", "short-data", "missing-card", "accept"),
+    require(case in ("stock-emmc", "wrong-uuid", "wrong-card", "short-data", "missing-card", "wrong-capacity", "accept"),
             "unknown SD guard case")
     watch("sys_reboot")
     watch("sys_execve")
@@ -914,7 +933,7 @@ def trace_sd_guard(sock, syms, read, stop, case):
 
 def android_mounts(entry, sock, syms, read, word, stop, sd_match=None, tablet=False, vkms=False,
                    vkms_seconds=None, check_seeder=False, dw_mode=None, lvds=False, dw_dma=False, vm_render=False,
-                   audio_trace=None, dw_gib=4):
+                   audio_trace=None, dw_gib=4, dw_sectors=None):
     require(request(sock, f"Z1,{syms['sys_reboot']:x},4") == b"OK", "cannot guard reboot")
     stop(entry)
     regs = struct.unpack("<17I", bytes.fromhex(request(sock, "g").decode()))
@@ -950,7 +969,7 @@ def android_mounts(entry, sock, syms, read, word, stop, sd_match=None, tablet=Fa
             require(request(sock, "g").startswith(b"00000000"), "SD mount failed")
         log = b"".join(read(base + i, 1024) for i in range(0, size, 1024))
         if dw_mode:
-            check_dw_card(log, dma=dw_dma, gib=dw_gib)
+            check_dw_card(log, dma=dw_dma, gib=dw_gib, sectors=dw_sectors)
             if lvds:
                 from sd_panel import check_drm
                 check_drm(log)
@@ -998,7 +1017,7 @@ def observe(sock, syms, base, blob, stale, mib=None, remap=None, timer=False, pi
             uid=UID, sd_match=None, tablet=False, vkms=False, vkms_seconds=None, dual=False, rng=False,
             fdt_reservation=None, trust_gap=False, boot_cpu_only=False, guard_case=None,
             check_seeder=False, builtin_rng=False, trust_nomap=False, board_cmdline=None, empty_slot=False,
-            dw_mode=None, lvds=False, dw_dma=False, vm_render=False, audio_trace=None, dw_gib=4):
+            dw_mode=None, lvds=False, dw_dma=False, vm_render=False, audio_trace=None, dw_gib=4, dw_sectors=None):
     def read(address, size):
         data = bytes.fromhex(request(sock, f"m{address:x},{size:x}").decode())
         require(len(data) == size, "short kernel memory read")
@@ -1202,6 +1221,15 @@ def observe(sock, syms, base, blob, stale, mib=None, remap=None, timer=False, pi
                 stop(syms["load_elf_binary"])
                 if guard_case:
                     trace_sd_guard(sock, syms, read, stop, guard_case)
+                    if guard_case == "wrong-capacity":
+                        addr, span = word("log_buf"), word("log_buf_len")
+                        require(addr >= 0xc0000000 and 1024 <= span <= MIB and span % 1024 == 0,
+                                "unexpected kernel log buffer")
+                        log = b"".join(read(addr + i, 1024) for i in range(0, span, 1024))
+                        dw_medium(log, dma=dw_dma, gib=dw_gib, sectors=dw_sectors)
+                        require(FIRST_STAGE[0] not in log and b"EXT4-fs (mmcblk" not in log,
+                                "wrong-capacity card reached Android or mounted ext4")
+                        print("PASS wrong-capacity control enumerated all four partitions")
                     if guard_case != "accept":
                         return
                 if entry is not None:
@@ -1209,7 +1237,7 @@ def observe(sock, syms, base, blob, stale, mib=None, remap=None, timer=False, pi
                         first = cpu_user_ns(syms, read)
                     result = android_mounts(entry, sock, syms, read, word, stop, sd_match,
                                             tablet, vkms, vkms_seconds, check_seeder, dw_mode, lvds, dw_dma, vm_render,
-                                            audio_trace=audio_trace, dw_gib=dw_gib)
+                                            audio_trace=audio_trace, dw_gib=dw_gib, dw_sectors=dw_sectors)
                     if dual:
                         require(word("__cpu_online_mask") == 3, "CPU went offline during Android startup")
                         last = cpu_user_ns(syms, read)

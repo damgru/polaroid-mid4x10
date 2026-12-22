@@ -98,6 +98,28 @@ class GuardTest(unittest.TestCase):
             with self.assertRaisesRegex(ValueError, "fresh negative"):
                 shortened_data(card, directory)
 
+    def test_exact_capacity(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            lib = Path(tmp) / "guard.so"
+            subprocess.run(["cc", "-Wall", "-Wextra", "-Werror", "-fPIC", "-shared", "-DSD_GUARD_HOST",
+                            f'-DSD_BOOT_UUID="{UID}"', '-DSD_SECTORS="15523840"', SOURCE, "-o", lib],
+                           check=True)
+            capacity = ctypes.CDLL(str(lib)).sd_guard_capacity
+            capacity.argtypes = [ctypes.c_char_p, ctypes.c_ulong]
+            self.assertTrue(capacity(b"15523840\n", 9))
+            for bad in (b"", b"8388608\n", b"15524864\n", b"15523840", b"015523840\n",
+                        b"15523840\n0\n", b"15523840\0\n", b"42949672960\n"):
+                self.assertFalse(capacity(bad, len(bad)))
+        layout = (32, 8, 40, 128, 168, 64, 232, 32)
+        normal = build(UID, extents=layout)
+        fitted = build(UID, extents=layout, sectors=15523840)
+        self.assertNotIn(b"/sys/block/mmcblk0/size", normal)
+        self.assertIn(b"/sys/block/mmcblk0/size", fitted)
+        self.assertIn(b"15523840", fitted)
+        for extents in (None, layout[:-2] + (15523800, 32)):
+            with self.assertRaisesRegex(ValueError, "fitting extents"):
+                build(UID, extents=extents, sectors=15523840)
+
     def test_compiled_layout(self):
         layout = (32, 8, 40, 128, 168, 64, 232, 32)
         self.assertEqual(geometry_flags(layout),

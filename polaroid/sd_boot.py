@@ -245,7 +245,8 @@ def pack_card(args, tmp, system, modules, *, selector_record=False):
         from sd_guard import geometry
     payload = system_disk.first_stage((args.product / "ramdisk/init").read_bytes(), sd=True,
                                       extra=modules, metadata=metadata, sd_guard_uuid=uuid if guarded else None,
-                                      sd_extents=geometry(card) if guarded else None)
+                                      sd_extents=geometry(card) if guarded else None,
+                                      sd_sectors=getattr(args, "sd_sectors", None))
     if use_config:
         payload = sd_bootconfig(payload, uuid)
         # Model firmware dropping both Android properties, keeping VM hardware options.

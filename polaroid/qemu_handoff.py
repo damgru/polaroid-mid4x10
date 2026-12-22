@@ -161,11 +161,12 @@ def run(entry, payload, expected_r2, image, tree, *, external_ramdisk=None, afte
         if dw_card is not None:
             require(gic_alias and synthetic_sd is None and not empty_slot,
                     "DW card requires board IRQ aliases and a free slot")
-            require(not dw_card.is_symlink() and dw_card.is_file() and dw_card.stat().st_size in (4 << 30, 8 << 30),
-                    "expected private 4 or 8 GiB board image")
-            if dw_card.stat().st_size == 8 << 30:
-                from fit_sd_image import inspect
-                inspect(dw_card, 8 << 21)
+            require(not dw_card.is_symlink() and dw_card.is_file(), "expected private DW board image")
+            length = dw_card.stat().st_size
+            if length != 4 << 30:
+                from fit_sd_image import check_sectors, inspect
+                check_sectors(length // 512)
+                inspect(dw_card, length // 512)
             (Path(tmp) / "sd.raw").hardlink_to(dw_card)
             drive = "format=raw,snapshot=on,file=sd.raw"
             if after_snapshot is not None:

@@ -1,4 +1,4 @@
-"""Fit the private 4 GiB board diagnostic to a larger SDHC image file only."""
+"""Fit the private 4 GiB board diagnostic to a larger SD image file only."""
 import argparse
 import os
 from pathlib import Path
@@ -61,9 +61,13 @@ def inspect(path, sectors):
     return guid, entries
 
 
-def fit(source, output, sectors):
+def check_sectors(sectors):
     require(type(sectors) is int and BASE < sectors <= (32 << 30) // BLOCK and sectors % 1024 == 0,
-            "expected a larger SDHC sector count in units of 1024 sectors")
+            "expected a larger SD sector count in units of 1024 sectors")
+
+
+def fit(source, output, sectors):
+    check_sectors(sectors)
     require(not output.resolve().is_relative_to(Path(__file__).resolve().parents[1]),
             "choose a private output outside this checkout")
     require(not os.path.lexists(output), "output already exists")

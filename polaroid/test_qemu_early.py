@@ -445,6 +445,17 @@ class GicTest(unittest.TestCase):
         check_dw_card(full)
         larger = full.replace(b"4.00 GiB", b"8.00 GiB")
         check_dw_card(larger, gib=8)
+        for sectors, label in ((15523840, b"7.40 GiB"), (31116288, b"14.8 GiB"), (67107840, b"32.0 GiB")):
+            check_dw_card(full.replace(b"4.00 GiB", label), sectors=sectors)
+            with self.assertRaisesRegex(ValueError, "missing SDHC"):
+                check_dw_card(full, sectors=sectors)
+        boundary = full.replace(b"4.00 GiB", b"32.0 GiB")
+        extended = boundary.replace(b"SDHC card", b"SDXC card")
+        check_dw_card(extended, sectors=67108864)
+        with self.assertRaisesRegex(ValueError, "missing SDXC"):
+            check_dw_card(boundary, sectors=67108864)
+        with self.assertRaisesRegex(ValueError, "missing SDHC"):
+            check_dw_card(extended, sectors=67107840)
         with self.assertRaisesRegex(ValueError, "missing SDHC"):
             check_dw_card(full, gib=8)
         with self.assertRaisesRegex(ValueError, "missing SDHC"):

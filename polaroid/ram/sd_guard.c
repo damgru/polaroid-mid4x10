@@ -125,6 +125,14 @@ int sd_guard_type(const char *buf, word size)
     return buf && size == 3 && equal(buf, size, "SD\n");
 }
 
+#ifdef SD_SECTORS
+int sd_guard_capacity(const char *buf, word size)
+{
+    return buf && size >= 2 && size <= LIMIT && buf[size - 1] == '\n' &&
+           equal(buf, size - 1, SD_SECTORS);
+}
+#endif
+
 #ifdef SD_GEOMETRY
 // Linux exposes partition start and size in 512-byte sectors. Compare
 // canonical decimal text directly, avoiding overflow on 32-bit ARM.
@@ -181,6 +189,10 @@ static int card_matches(char *buf)
 #endif
     if (!sd_guard_type(buf, read_file("/sys/block/mmcblk0/device/type", buf)))
         return 0;
+#ifdef SD_SECTORS
+    if (!sd_guard_capacity(buf, read_file("/sys/block/mmcblk0/size", buf)))
+        return 0;
+#endif
     for (word part = 1; part <= 4; ++part) {
         const word digit = sizeof(path) - sizeof("/uevent") - 1;
         path[digit] = '0' + part;

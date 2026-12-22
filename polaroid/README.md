@@ -3356,6 +3356,39 @@ sizes. Only one Linux run is needed per matching handoff. This starts
 with MiniLoader in RAM and cannot establish BootROM fallback or DDR
 training. The sector count is simulated, not read from a real card.
 
+#### Checking the exact capacity before Android starts
+
+For a capacity-bound private test, replace `--dw-gib 8` with
+`--dw-sectors 15523840` on the same board command. The switches are
+mutually exclusive. Use a fresh output and the full ID block profile.
+The count is in 512-byte sectors. QEMU 10.2.1 accepts these SD lengths
+in multiples of 512 KiB. The example uses a synthetic capacity.
+
+Only this option compiles the decimal sector count into the ARM
+ramdisk. After confirming media type SD, PID 1 reads
+`/sys/block/mmcblk0/size` on read-only sysfs. It requires an exact
+match before checking all four extents, names and the boot UUID.
+The Linux display string rounds capacity to three significant digits
+and cannot serve as this check. Earlier images and the existing
+`--dw-gib` profiles retain their original partition checks. Copying an
+old image with fit_sd_image.py does not add a new PID 1 check.
+Rebuild with the desired count to change a bound image.
+
+The builder also boots a control with the same partition entries,
+boot UUID and payloads but a different disk length and corrected GPT.
+It adds 1024 sectors, subtracting them at the 32 GiB upper limit. The
+test requires enumeration of all four partitions and PID 1 in pause
+before Android exec or ext4 mounts. The matching disk must reach
+Android second-stage init via the normal guard. No real card is used.
+
+The 15,523,840 and 67,108,864 sector images both reached second-stage
+init with PL330 DMA, writable metadata and read-only system. Both
+controls stopped before mounting the partitions. Linux reported
+32.0 GiB for both 67,107,840 and 67,108,864 sectors. The former is
+SDHC and the latter SDXC because the Linux MMC driver sets extended
+capacity at C_SIZE 0xffff. The log check requires the corresponding
+card type even when the displayed capacities match.
+
 #### Private normal-mode SD boot block
 
 Add `--sd-idblock "$RKDEV_SRC" "$MINI_LOADER"` alongside

@@ -1,0 +1,19 @@
+{
+  "tadu": 2,
+  "id": "t-d621c775-e667-4d56-89b8-0b81397b3e20",
+  "title": "Boot a non-power-of-two SDHC image through the emulated DesignWare controller using sector counts",
+  "state": "done",
+  "category": "general",
+  "type": "task",
+  "priority": "high",
+  "created": "2026-12-22",
+  "started": "2026-12-22",
+  "assignees": [
+    "agent:codex"
+  ],
+  "closed": "2026-12-22",
+  "result": "Boot a non-power-of-two SDHC image through the emulated DesignWare controller using sector counts",
+  "evidence": [
+    "ARM PID 1 stopped both 512 KiB capacity mismatches after four partitions enumerated. QEMU 15523840 and 67108864 sector matches and legacy 4/8 GiB reached Android second stage with unchanged snapshots. GPT verified, 192 tests passed and 22 skipped. No hardware boot."
+  ]
+}
