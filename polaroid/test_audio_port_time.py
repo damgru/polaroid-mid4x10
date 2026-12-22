@@ -29,8 +29,9 @@ class PortTimingTest(unittest.TestCase):
             positions = [body.index(text) for text in (
                 "entry = sample()", "waiting = sample()", "lock_guard _l(mMutex)",
                 "locked = sample()", "mAudioPolicyManager->listAudioPorts(",
-                "copied = sample()", "mustAnonymizeBluetoothAddress(", "convertRange(",
-                "done = sample()", "ALOGI(")]
+                "copied = sample()", "unlocked = sample()", "mustAnonymizeBluetoothAddress(",
+                "checked = sample()", "if (redact)", "anonymizePortBluetoothAddress(",
+                "masked = sample()", "convertRange(", "done = sample()", "ALOGI(")]
             self.assertEqual(positions, sorted(positions))
             harness = r"""
 #include <cstdio>
@@ -42,7 +43,7 @@ class PortTimingTest(unittest.TestCase):
 struct Status { static int ok() { return 0; } };
 int step, fail;
 int readClock(clockid_t id, timespec* out) {
-    if (fail == 1 && step == 1) return -1;
+    if ((fail == 1 && step == 1) || (fail == 3 && step == 5)) return -1;
     const int us = id == CLOCK_MONOTONIC ? 999990 + step * step * 100 : step * 10;
     *out = {us / 1000000, us % 1000000 * 1000L};
     return 0;
@@ -62,15 +63,23 @@ int measure() {
     ++step; waiting = sample();
     ++step; locked = sample();
     ++step; copied = sample();
+    ++step; const Sample unlocked = sample();
+    ++step; const Sample checked = sample();
+    ++step; const Sample masked = sample();
     ++step;
 """ + report + """
 }
 int main() {
-    for (fail = 0; fail <= 2; ++fail) if (measure() != 0) return 1;
+    for (fail = 0; fail <= 3; ++fail) if (measure() != 0) return 1;
 }
 """
             subprocess.run(["c++", "-std=c++20", "-Wall", "-Wextra", "-Werror", "-x", "c++",
                             "-", "-o", "measure"], input=harness, text=True, cwd=root, check=True)
+            total = ("MidPorts tid=73 start=999990 wall=100,300,500,4000 cpu=10,10,10,40 "
+                     "major=7 switches=14,21")
+            tail = ("MidPortsTail tid=73 start=999990 wall=700,900,1100,1300 cpu=10,10,10,10 "
+                    "major=1,1,1,1")
+            # Failed aggregate reads suppress both records. A failed tail
+            # sample preserves the original aggregate and suppresses only the tail.
             self.assertEqual(subprocess.check_output(["./measure"], cwd=root, text=True),
-                             "MidPorts tid=73 start=999990 wall=100,300,500,700 cpu=10,10,10,10 "
-                             "major=4 switches=8,12")
+                             total + tail + total)

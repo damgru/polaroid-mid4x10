@@ -2963,6 +2963,27 @@ are outside these intervals. The measurements add work, including two
 counter samples under the lock. Keep the original TimeCheck deadline
 and compare to an uninstrumented run.
 
+In a single-core USB guest with the pulse disabled, one service thread
+recorded wall times of 85,240, 387, 2,333,659 and 55,681,686 µs.
+The last interval accounted for only 157,335 µs of thread CPU. The
+whole call included 15 major faults and 1 voluntary and 27 involuntary
+context switches. TimeCheck reported 5,149 ms against the original
+5,000 ms deadline for the same PID and TID. The timer expired before
+the full interval had elapsed. The process received SIGABRT and init
+started a new audioserver. The measurement does not distinguish sleep,
+page-in time and runnable time waiting for the CPU.
+
+Updated builds retain the four aggregate fields and add a separate
+`MidPortsTail` line. Pair it by PID, TID and monotonic start. Its four
+wall, CPU and major fault deltas cover lock release, the Bluetooth
+address permission decision, any redaction loop and conversion to
+AIDL including generation. The four wall and CPU deltas must sum to
+their respective fourth aggregate intervals. The major faults cover
+only this tail. No addresses, caller identity or permission result
+are logged. A failed extra sample suppresses only the tail. Earlier
+guests lack it. To upgrade, use the unpatched Android 17 file or
+reverse the previous timing patch first.
+
 The ARMv7 control rebuild differed from the guest executable only by
 the 16-byte build ID. The instrumented binary had the same dynamic
 dependencies. A private VM copy retained the original mode, owner,

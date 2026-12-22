@@ -36,11 +36,26 @@
          audio_utils::lock_guard _l(mMutex);
 +        locked = sample();
          if (mAudioPolicyManager == NULL) {
-@@ -1884,2 +1910,3 @@
+@@ -1884,5 +1910,9 @@
                          role, type, ports, &generation)));
+-    }
+-
+-    if (mustAnonymizeBluetoothAddress(attributionSource, getPermissionProvider())) {
 +        copied = sample();
++    }
++
++    const Sample unlocked = sample();
++    const bool redact = mustAnonymizeBluetoothAddress(attributionSource, getPermissionProvider());
++    const Sample checked = sample();
++    if (redact) {
+         for (auto& port : ports) {
+@@ -1891,3 +1921,4 @@
      }
-@@ -1896,2 +1923,14 @@
+-
++
++    const Sample masked = sample();
+     RETURN_IF_BINDER_ERROR(binderStatusFromStatusT(
+@@ -1896,2 +1927,25 @@
      *_aidl_return = VALUE_OR_RETURN_BINDER_STATUS(convertIntegral<int32_t>(generation));
 +    const Sample done = sample();
 +    for (const Sample& point : {entry, waiting, locked, copied, done}) {
@@ -54,4 +69,15 @@
 +          copied.cpuUs - locked.cpuUs, done.cpuUs - copied.cpuUs,
 +          done.major - entry.major, done.voluntary - entry.voluntary,
 +          done.involuntary - entry.involuntary);
++    if (unlocked.wallUs >= 0 && checked.wallUs >= 0 && masked.wallUs >= 0) {
++        ALOGI("MidPortsTail tid=%d start=%lld wall=%lld,%lld,%lld,%lld cpu=%lld,%lld,%lld,%lld "
++              "major=%ld,%ld,%ld,%ld",
++              gettid(), entry.wallUs, unlocked.wallUs - copied.wallUs,
++              checked.wallUs - unlocked.wallUs, masked.wallUs - checked.wallUs,
++              done.wallUs - masked.wallUs, unlocked.cpuUs - copied.cpuUs,
++              checked.cpuUs - unlocked.cpuUs, masked.cpuUs - checked.cpuUs,
++              done.cpuUs - masked.cpuUs, unlocked.major - copied.major,
++              checked.major - unlocked.major, masked.major - checked.major,
++              done.major - masked.major);
++    }
      return Status::ok();
