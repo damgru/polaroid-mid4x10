@@ -1,0 +1,19 @@
+{
+  "tadu": 2,
+  "id": "t-1e3a442b-74f6-4343-8276-d5bf26735ca0",
+  "title": "Reject contradictory USB probe profiles within one ACM connection",
+  "state": "done",
+  "category": "general",
+  "type": "task",
+  "priority": "high",
+  "created": "2026-12-22",
+  "started": "2026-12-22",
+  "assignees": [
+    "agent:codex"
+  ],
+  "closed": "2026-12-22",
+  "result": "Reject contradictory USB probe profiles within one ACM connection",
+  "evidence": [
+    "12 contradictory streams accepted before fix, rejected after. All 23 observer, ARM USB loopback and SD readback tests passed including re-enumeration and PMIC. Both private SD references passed, stale and mixed slots rejected. No physical device."
+  ]
+}

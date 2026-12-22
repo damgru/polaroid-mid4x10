@@ -436,7 +436,10 @@ For the matching diskless SD variant add `--sd-wait` to the observer.
 It requires two complete SD WAIT reports on the same connection. It
 announces that milestone while continuing to wait for stock USB.
 An automatic return is not expected. Neither mode accepts the other
-mode's success line. Use the separate stock baseline check in both cases.
+mode's success line. A mix of RAM, SD WAIT or AXP192 reports on a
+single connection invalidates the result even after the expected lines
+arrive. Each PID 1 build emits only one profile. Use the separate stock
+baseline check in both cases.
 
 This observer issues no boot commands. It watches only the specified
 port for the Linux serial gadget (0525:a4a7), opens its ttyACM node

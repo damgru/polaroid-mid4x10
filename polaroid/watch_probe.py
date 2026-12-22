@@ -104,9 +104,13 @@ def watch(port, timeout, *, sd_wait=False, snapshot=False):
                         report = False
                     lines = pending.split(b"\n")
                     pending = lines.pop()
+                    lines = [line.removesuffix(b"\r") for line in lines]
+                    # Each PID 1 build emits exactly one profile for its lifetime.
+                    if any((line in (OK, SD_OK) and (snapshot or line != expected))
+                           or (line.startswith(SNAPSHOT) and not snapshot) for line in lines):
+                        report = False
                     if snapshot:
                         for line in lines:
-                            line = line.removesuffix(b"\r")
                             if not line.startswith(SNAPSHOT):
                                 continue
                             if not SAMPLE.fullmatch(line) or sample not in (None, line):
@@ -119,14 +123,14 @@ def watch(port, timeout, *, sd_wait=False, snapshot=False):
                             print(sample.decode("ascii"), flush=True)
                             print("No automatic reboot. Waiting for stock USB.", flush=True)
                     elif report is None:
-                        matches += sum(line.removesuffix(b"\r") == expected for line in lines)
+                        matches += lines.count(expected)
                         if matches >= required:
                             report = True
                             if sd_wait:
                                 print("Two SD WAIT reports received. No automatic reboot. "
                                       "Waiting for stock USB.", flush=True)
                     # A truncated tail must never turn into a complete success line.
-                    if len(pending) > (64 if snapshot else len(expected) + 1):
+                    if len(pending) > 64:
                         pending = b"!" + pending[-len(FAIL):]
             elif seen and current == STOCK:
                 if report is True:

@@ -85,6 +85,22 @@ class WatchTest(unittest.TestCase):
             self.assertEqual(self.run_trace([w.PROBE, w.STOCK], [data], snapshot=True), 1)
         self.assertEqual(self.run_trace([w.PROBE, w.STOCK], [frame * 2], sd_wait=True), 1)
 
+    def test_mixed_profiles_invalidate_one_connection(self):
+        frames = (w.OK, w.SD_OK, w.SNAPSHOT + b"REG95=85 REG96=0d")
+        for index, frame in enumerate(frames):
+            mode = dict(sd_wait=index == 1, snapshot=index == 2)
+            good = (frame + b"\n") * 2
+            for other in frames:
+                if other == frame:
+                    continue
+                wrong = other + b"\r\n"
+                for chunks in ([wrong + good], [good, wrong[:13], wrong[13:-1], b"\n"]):
+                    with self.subTest(index=index, other=other, reads=len(chunks)):
+                        events = [w.PROBE] * len(chunks) + [w.STOCK]
+                        self.assertEqual(self.run_trace(events, chunks, **mode), 1)
+                self.assertEqual(self.run_trace([w.PROBE, None, w.PROBE, w.STOCK],
+                                                [wrong + good, good], **mode), 0)
+
     def test_receive_without_echo_and_restore(self):
         master, slave = pty.openpty()
         self.addCleanup(os.close, master)
