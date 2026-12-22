@@ -113,8 +113,26 @@ rockchip-drm display-subsystem: bound lvds (ops)
                     ("/regulator-panel", "enable-active-high", "u", "1"),
                     ("/backlight", "default-brightness-level", "u", "255"),
                     ("/backlight", "num-interpolated-steps", "u", "1"),
+                    ("/panel", "data-mirror", "u", "0"),
+                    ("/panel/panel-timing", "interlaced", "u", "0"),
+                    ("/panel/panel-timing", "doubleclk", "u", "0"),
+                    ("/panel/panel-timing", "doublescan", "u", "0"),
+                    ("/panel/panel-timing", "hsync-len", "u", "9"),
+                    ("/panel/panel-timing", "vsync-len", "u", "3"),
+                    ("/panel/panel-timing", "de-active", "u", "1"),
+                    ("/panel/panel-timing", "hsync-active", "u", "1"),
+                    ("/panel/panel-timing", "vsync-active", "u", "1"),
+                    ("/panel/panel-timing", "pixelclk-active", "u", "1"),
                     ("/panel/panel-timing", "clock-frequency", "u", "42000000")):
                 tree.write_bytes(active)
                 subprocess.run(["fdtput", "-t", kind, tree, node, key, value], check=True)
-                with self.subTest(node=node), self.assertRaises(ValueError):
+                with self.subTest(node=node, key=key), self.assertRaises(ValueError):
+                    check_panel(tree)
+            # A shifted image can retain exactly the same clock, size and refresh rate.
+            for axis, front, back in (("h", 19, 99), ("v", 7, 7)):
+                tree.write_bytes(active)
+                for side, value in (("front", front), ("back", back)):
+                    subprocess.run(["fdtput", "-tu", tree, "/panel/panel-timing",
+                                    axis + side + "-porch", str(value)], check=True)
+                with self.subTest(axis=axis), self.assertRaisesRegex(ValueError, "panel mode"):
                     check_panel(tree)

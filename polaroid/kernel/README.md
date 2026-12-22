@@ -297,8 +297,17 @@ readback marker in Linux 7.3.9. The host then walked the emulated VOP
 page tables, checked 600 distinct RAM pages and verified 614,400 pixels
 against the success pattern. GPIO0_D3 was configured as an output
 and driven low in the model. PWM0 reported period 1856, duty 931 and
-control 11. The red failure pattern and corrupted reads were tested on
-the host. Physical panel timing, color order and backlight are untested.
+control 11.
+
+At that same checkpoint the VOP had 1152 clocks per line and 616
+lines per frame. The horizontal and vertical sync widths were 10 and 2.
+The active intervals were [110, 1134) and [10, 610) with line flag 610.
+The observer also checks LVDS routing, clock polarity, blanking and
+six-bit dithering before comparing pixels. The tree check rejects
+shifted porches even if resolution and refresh rate stay constant.
+In host tests, changing any of 20 selected register bits invalidated
+a complete image. Changing the live IRQ status did not. The red
+failure pattern and corrupted reads were tested on the host. Physical panel timing, color order and backlight are untested.
 For replay set WAIT_PANEL_BUILD and WAIT_PANEL_IMAGE to the panel build
 and boot payload, with SD_WAIT_QEMU and the loader inputs for test_probe_sd.
 

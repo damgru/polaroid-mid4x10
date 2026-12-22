@@ -1,0 +1,19 @@
+{
+  "tadu": 2,
+  "id": "t-a31063ec-925f-4c27-b92f-1cc63cd614ba",
+  "title": "Boot Android SD with LVDS PHY power and zero panic timeout on the exact capacity DW card",
+  "state": "done",
+  "category": "general",
+  "type": "task",
+  "priority": "high",
+  "created": "2026-12-22",
+  "started": "2026-12-22",
+  "assignees": [
+    "agent:codex"
+  ],
+  "closed": "2026-12-22",
+  "result": "Boot Android SD with LVDS PHY power and zero panic timeout on the exact capacity DW card",
+  "evidence": [
+    "Fresh zero-timeout ARM board kernel with PHY power fixes. All 34 tests passed including emulated VOP timing, 614400 pixel readback, forced panic and 20 output bit mutations. QEMU LVDS 31116288-sector card verified four zero-timeout checkpoints, rejected wrong capacity and data UUID, bound DRM, mounted using PL330 and reached Android second stage with unchanged backing. No hardware run."
+  ]
+}

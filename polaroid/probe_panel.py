@@ -32,10 +32,23 @@ def verify_frame(read):
 
     vop = 0x1010e000
     mmu = vop + 0x300
-    require(reg(mmu + 4) & 5 == 1 and reg(vop + 0x2c) & (1 << 10), "VOP MMU inactive")
+    axi = reg(vop + 0x2c)
+    require(reg(mmu + 4) & 5 == 1 and axi & (1 << 10), "VOP MMU inactive")
     require(reg(vop) & 0x40000039 == 1 and reg(vop + 0x30) & 0xffff == 1024 and
             reg(vop + 0x34) & 0x1fff1fff == (599 << 16 | 1023) and
             reg(vop + 0x38) & 0x0fff0fff == (599 << 16 | 1023), "unexpected WIN0 mode")
+    # RK3126 shares RK3036 timing fields. Ignore reserved bits and live IRQ status.
+    for offset, expected in ((0x6c, 1152 << 16 | 10), (0x70, 110 << 16 | 1134),
+                             (0x74, 616 << 16 | 2), (0x78, 10 << 16 | 610)):
+        require(reg(vop + offset) & 0x1fff1fff == expected, "unexpected VOP panel timing")
+    require((reg(vop + 0x10) >> 12) & 0xfff == 610, "unexpected VOP line flag")
+    # LVDS enabled with inverted pixel clock, no HDMI, parallel RGB or MIPI output.
+    lvds = (1 << 26) | (1 << 27)
+    other_outputs = (1 << 22) | (1 << 24) | (1 << 28)
+    require(axi & (lvds | other_outputs) == lvds, "unexpected VOP output route")
+    # DSP_CTRL0 selects P888, negative sync polarity and dithering to six bits.
+    require(reg(vop + 4) & 0x08000cff == 0x08000c00 and not reg(vop + 8) & (1 << 24),
+            "unexpected VOP polarity, dither or blanking")
     # GPIO0_D3 is the factory active-low lcd_en signal.
     require(reg(0x2007c004) & (1 << 27) and not reg(0x2007c000) & (1 << 27),
             "LCD enable must be an active-low output")
@@ -65,4 +78,4 @@ def check_scanout(sock, read):
         verify_frame(read)
     finally:
         require(request(sock, "Qqemu.PhyMemMode:0") == b"OK", "cannot restore virtual VM reads")
-    print("PASS simulated LCD enable, PWM0 and all 614400 mapped WIN0 pixels")
+    print("PASS simulated LCD enable, LVDS timing, PWM0 and all 614400 mapped WIN0 pixels")

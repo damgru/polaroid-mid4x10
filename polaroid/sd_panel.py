@@ -65,9 +65,18 @@ def check_panel(path, *, active=True):
             and cells(path, "/pinctrl/pwm0/pwm0-pin", "rockchip,pins")[:3] == (0, 26, 1),
             "unexpected backlight wiring")
     require(text(path, "/panel", "data-mapping") == "jeida-18" and
-            all(cells(path, "/panel/panel-timing", key) == (value,) for key, value in
-                (("hactive", 1024), ("vactive", 600), ("clock-frequency", 39600000))),
-            "unexpected panel mode")
+            b"data-mirror" not in subprocess.check_output(["fdtget", "-p", path, "/panel"]).split(),
+            "unexpected LVDS data mapping")
+    # Keep sync widths and both porches, even when the totals are unchanged.
+    timing = {"clock-frequency": 39600000,
+              "hactive": 1024, "hfront-porch": 18, "hsync-len": 10, "hback-porch": 100,
+              "vactive": 600, "vfront-porch": 6, "vsync-len": 2, "vback-porch": 8,
+              "hsync-active": 0, "vsync-active": 0, "de-active": 0, "pixelclk-active": 0}
+    for key, value in timing.items():
+        require(cells(path, "/panel/panel-timing", key) == (value,), f"unexpected panel mode {key}")
+    flags = subprocess.check_output(["fdtget", "-p", path, "/panel/panel-timing"]).split()
+    require(not {b"interlaced", b"doublescan", b"doubleclk"}.intersection(flags),
+            "unexpected panel scan flags")
 
 
 def enable_panel(path, build):

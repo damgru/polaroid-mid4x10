@@ -108,7 +108,10 @@ int run(int ok, __typeof__(syscall5) call) {
 class MappingTest(unittest.TestCase):
     def setUp(self):
         self.words = {0x2007c004: 1 << 27, 0x2007c000: 0,
-                      0x1010e000: 1, 0x1010e020: 0, 0x1010e02c: 1024, 0x1010e030: 1024,
+                      0x1010e000: 1, 0x1010e020: 0, 0x1010e02c: 0x0c000400, 0x1010e030: 1024,
+                      0x1010e004: 0x08000c00, 0x1010e008: 0, 0x1010e010: 0x262020,
+                      0x1010e06c: 0x0480000a, 0x1010e070: 0x006e046e,
+                      0x1010e074: 0x02680002, 0x1010e078: 0x000a0262,
                       0x1010e034: 599 << 16 | 1023, 0x1010e038: 599 << 16 | 1023,
                       0x1010e300: 0x61000000, 0x1010e304: 1, 0x61000000: 0x62000001,
                       0x20050004: 1856, 0x20050008: 931, 0x2005000c: 11}
@@ -127,6 +130,20 @@ class MappingTest(unittest.TestCase):
         self.frame = self.frame[:-1] + bytes([1])
         with self.assertRaisesRegex(ValueError, "row 599"):
             verify_frame(self.read)
+
+    def test_panel_output_with_intact_pixels(self):
+        for offset, bits in ((4, (0, 4, 10, 11, 27)), (8, (24,)), (0x10, (12,)),
+                             (0x2c, (22, 24, 26, 27, 28)),
+                             (0x6c, (0, 16)), (0x70, (0, 16)),
+                             (0x74, (0, 16)), (0x78, (0, 16))):
+            addr = 0x1010e000 + offset
+            for bit in bits:
+                self.words[addr] ^= 1 << bit
+                with self.subTest(offset=offset, bit=bit), self.assertRaisesRegex(ValueError, "VOP"):
+                    verify_frame(self.read)
+                self.words[addr] ^= 1 << bit
+        self.words[0x1010e010] ^= 0xff
+        verify_frame(self.read)
 
     def test_reject_bad_routes(self):
         for addr, value in ((0x2007c004, 0), (0x2007c000, 1 << 27),

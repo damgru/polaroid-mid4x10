@@ -2211,6 +2211,18 @@ PANEL_BUILD="$RNG_SD_OUT" STOCK_DTB="$STOCK_DTB" PYTHONPATH=polaroid \
     python3 -B -m unittest test_sd_panel
 ```
 
+For the combined board check, append
+`--dw-dma --dw-sectors 31116288 --dw-data-mib 4096` to this LVDS command.
+With the zero-timeout Android kernel and all three display fixes, the
+two invalid cards paused before mounts. The accepted card reached
+Rockchip DRM minor 0 with the VOP and LVDS bound. The observer saw
+PL330 and DW DMA completion on metadata and system, then Android 17
+SELinux setup and second-stage init. The backing image was unchanged.
+All four IRQ initialization samples had panic_timeout zero. This check
+stops before Android selects a display mode. See the separate
+[diskless panel test](kernel/README.md#optional-diskless-lvds-indicator)
+for the simulated register and pixel checks.
+
 The packer enables the VOP, its IOMMU, display subsystem, LVDS, PHY,
 panel, fixed regulator, PWM0 and backlight. It rechecks their links
 after the firmware handoff. The 32 MiB logo reservation and 16 MiB
