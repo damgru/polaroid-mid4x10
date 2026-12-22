@@ -1,0 +1,19 @@
+{
+  "tadu": 2,
+  "id": "t-9319729d-c464-44fb-97ff-b5856ad06b78",
+  "title": "Handle five simultaneous GSL contacts and bound inverted coordinates on the Polaroid ARM input path",
+  "state": "done",
+  "category": "general",
+  "type": "task",
+  "priority": "high",
+  "created": "2026-12-22",
+  "started": "2026-12-22",
+  "assignees": [
+    "agent:codex"
+  ],
+  "closed": "2026-12-22",
+  "result": "Handle five simultaneous GSL contacts and bound inverted coordinates on the Polaroid ARM input path",
+  "evidence": [
+    "18 input, stock and extraction tests passed with rebuilt DTB. ARM Linux 7.3.9 Bionic verified 24-byte five-contact corner and centre frames including excess count. Removing the clamp reproduced X=-1. Prior profiles and both mixed module pairs passed. Patches reapplied on clean source and compared."
+  ]
+}

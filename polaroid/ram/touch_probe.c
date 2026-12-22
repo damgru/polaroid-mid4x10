@@ -134,6 +134,53 @@ static int cycle(int fd)
 }
 #endif
 
+#ifdef TOUCH_FIVE
+static int check_edges(int fd, const char *action)
+{
+    int trigger = open("/sys/module/mid4x10_touch_test/parameters/contact", O_WRONLY);
+    if (trigger < 0)
+        return 0;
+    ssize_t size = strlen(action);
+    ssize_t sent = write(trigger, action, size);
+    close(trigger);
+    if (sent != size)
+        return 0;
+
+    struct input_event ev;
+    int count = 0, down = 0;
+    while (read(fd, &ev, sizeof(ev)) == sizeof(ev)) {
+        if (ev.type == EV_KEY && ev.code == BTN_TOUCH)
+            down = ev.value;
+        if (ev.type == EV_ABS && ev.code == ABS_MT_TRACKING_ID && ev.value >= 0)
+            ++count;
+        if (ev.type != EV_SYN)
+            continue;
+        int ids[11] = {ABS_MT_TRACKING_ID};
+        int x[11] = {ABS_MT_POSITION_X}, y[11] = {ABS_MT_POSITION_Y};
+        if (ev.code != SYN_REPORT || !down || count != 5 ||
+            ioctl(fd, EVIOCGMTSLOTS(sizeof(ids)), ids) < 0 ||
+            ioctl(fd, EVIOCGMTSLOTS(sizeof(x)), x) < 0 ||
+            ioctl(fd, EVIOCGMTSLOTS(sizeof(y)), y) < 0)
+            return 0;
+        unsigned int seen = 0;
+        for (int i = 1; i <= 10; ++i) {
+            if (ids[i] < 0)
+                continue;
+            if (x[i] == MAX_X / 2 && y[i] == MAX_Y / 2)
+                seen |= 16;
+            else if ((x[i] == 0 || x[i] == MAX_X) && (y[i] == 0 || y[i] == MAX_Y))
+                seen |= 1U << ((x[i] != 0) + 2 * (y[i] != 0));
+            else {
+                dprintf(1, "Silead unexpected edge (%d,%d)\n", x[i], y[i]);
+                return 0;
+            }
+        }
+        return seen == 31 && frame(fd, 0);
+    }
+    return 0;
+}
+#endif
+
 int touch_ready(void)
 {
     static const char ok[] = "MIDB147PCE51: Silead simulated press and release via evdev\n";
@@ -153,6 +200,11 @@ int touch_ready(void)
             return 0;
     if (write(1, pass, sizeof(pass) - 1) != sizeof(pass) - 1)
         return 0;
+#endif
+#ifdef TOUCH_FIVE
+    if (!check_edges(fd, "edges") || !check_edges(fd, "excess"))
+        return 0;
+    dprintf(1, "Silead five positions in 24 bytes verified\n");
 #endif
 #ifdef TOUCH_RAW
     dprintf(1, "Silead inverted raw axes verified\n");

@@ -1,0 +1,42 @@
+--- a/drivers/input/touchscreen/silead.c
++++ b/drivers/input/touchscreen/silead.c
+@@ -74,0 +75 @@
++	u32 frame_contacts;
+@@ -249,0 +251 @@
++	unsigned int length = SILEAD_TS_DATA_LEN;
+@@ -251,0 +254,2 @@
++	if (data->frame_contacts)
++		length = (1 + data->frame_contacts) * SILEAD_POINT_DATA_LEN;
+@@ -253 +257 @@
+-					      SILEAD_TS_DATA_LEN, buf);
++					      length, buf);
+@@ -259,5 +263,4 @@
+-	if (buf[0] > SILEAD_MAX_FINGERS) {
+-		dev_warn(dev, "More touches reported then supported %d > %d\n",
+-			 buf[0], SILEAD_MAX_FINGERS);
+-		buf[0] = SILEAD_MAX_FINGERS;
+-	}
++	/* SMBus may return fewer bytes than requested. Count complete records. */
++	if (error < SILEAD_POINT_DATA_LEN)
++		return;
++	buf[0] = min_t(unsigned int, buf[0], error / SILEAD_POINT_DATA_LEN - 1);
+@@ -270,0 +274,2 @@
++		unsigned int x, y;
++
+@@ -292,3 +297,8 @@
+-		touchscreen_set_mt_pos(&data->pos[touch_nr], &data->prop,
+-			get_unaligned_le16(&bufp[SILEAD_POINT_X_OFF]) & 0xfff,
+-			get_unaligned_le16(&bufp[SILEAD_POINT_Y_OFF]) & 0xfff);
++		x = get_unaligned_le16(&bufp[SILEAD_POINT_X_OFF]) & 0xfff;
++		y = get_unaligned_le16(&bufp[SILEAD_POINT_Y_OFF]) & 0xfff;
++		if (data->frame_contacts) {
++			/* Bound edge overshoot before unsigned axis inversion. */
++			x = min(x, data->prop.max_x);
++			y = min(y, data->prop.max_y);
++		}
++		touchscreen_set_mt_pos(&data->pos[touch_nr], &data->prop, x, y);
+@@ -598,0 +609,4 @@
++
++	if (!device_property_read_u32(dev, "silead,max-fingers", &data->frame_contacts) &&
++	    data->frame_contacts > 5)
++		data->frame_contacts = 0;

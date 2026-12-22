@@ -45,6 +45,15 @@ static const u8 raw_frames[][12] = {
 	{ 1, 0, 0, 0, 240, 0, 144, 1 }, /* (400, 240) */
 	{ 2, 0, 0, 0, 192, 1, 64, 3, 0, 1, 0, 2 }, /* (832, 448), (512, 256) */
 };
+/* Four corners with one-unit overshoot on both axes, then centre. */
+static const u8 edges[] = {
+	5, 0, 0, 0,
+	0, 0, 0, 0,
+	0, 0, 129, 6,
+	129, 3, 0, 0,
+	129, 3, 129, 6,
+	192, 1, 64, 3,
+};
 static unsigned int records, ready_reads, lost_reads;
 #define FW_RECORDS (148 * 33)
 
@@ -110,8 +119,17 @@ static int transfer(struct i2c_adapter *bus, struct i2c_msg *msg, int count)
 		memset(msg[1].buf, 0x5a, 4);
 	} else if (reg == 0x80 && msg[1].len >= sizeof(frames[0])) {
 		const u8 (*samples)[12] = raw_axes ? raw_frames : frames;
+		unsigned int index = READ_ONCE(frame);
 
-		memcpy(msg[1].buf, samples[READ_ONCE(frame)], sizeof(frames[0]));
+		if (raw_axes && index >= ARRAY_SIZE(raw_frames)) {
+			if (msg[1].len != sizeof(edges))
+				return -EINVAL;
+			memcpy(msg[1].buf, edges, sizeof(edges));
+			if (index == ARRAY_SIZE(raw_frames) + 1)
+				msg[1].buf[0] = 6; /* No sixth record on the wire. */
+		} else {
+			memcpy(msg[1].buf, samples[index], sizeof(frames[0]));
+		}
 	} else if (reg != 0xfc || msg[1].len != 4) {
 		return -EINVAL;
 	}
@@ -143,6 +161,7 @@ static const struct property_entry props[] = {
 
 static const struct property_entry raw_props[] = {
 	PROPERTY_ENTRY_STRING("firmware-name", "midb147pce51.fw"),
+	PROPERTY_ENTRY_U32("silead,max-fingers", 5),
 	PROPERTY_ENTRY_U32("touchscreen-size-x", 1665),
 	PROPERTY_ENTRY_U32("touchscreen-size-y", 897),
 	PROPERTY_ENTRY_BOOL("touchscreen-inverted-x"),
@@ -215,7 +234,11 @@ static int trigger(const char *value, const struct kernel_param *param)
 		return -EINVAL;
 	if (sysfs_streq(value, "cycle"))
 		return cycle_contacts();
-	if (sysfs_streq(value, "pair"))
+	if (raw_axes && sysfs_streq(value, "edges"))
+		WRITE_ONCE(frame, ARRAY_SIZE(raw_frames));
+	else if (raw_axes && sysfs_streq(value, "excess"))
+		WRITE_ONCE(frame, ARRAY_SIZE(raw_frames) + 1);
+	else if (sysfs_streq(value, "pair"))
 		WRITE_ONCE(frame, 2);
 	else if (!kstrtobool(value, &down))
 		WRITE_ONCE(frame, down);

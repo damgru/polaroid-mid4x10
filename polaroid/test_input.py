@@ -70,6 +70,7 @@ class InputTreeTest(unittest.TestCase):
         self.assertEqual(cells(BOARD, new, "interrupt-parent"),
                          cells(BOARD, "/pinctrl/gpio@2007c000", "phandle"))
         self.assertEqual(cells(BOARD, new, "interrupts"), [2, 4])  # IRQ_TYPE_LEVEL_HIGH
+        self.assertEqual(cells(BOARD, new, "silead,max-fingers"), [5])
         for axis, maximum in (("x", 800), ("y", 480)):
             self.assertEqual(cells(BOARD, new, "touchscreen-size-" + axis), [maximum + 1])
         props = subprocess.check_output(["fdtget", "-p", BOARD, new], text=True).split()

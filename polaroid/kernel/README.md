@@ -1094,6 +1094,34 @@ before and after each resume, using the same two synthetic inputs as
 the stock IRQ test. The original profile remains the default. Neither
 the Android display transform nor the vendor filter runs in this test.
 
+For five contacts, start with a private Linux 7.3.9 export and apply
+both patches in order from the project root (skip the first if already
+applied). Rebuild Silead and the test module, then add `--touch-five`
+to the command with `--touch-cycle --touch-raw`.
+
+```sh
+for change in resume frames; do
+    git -C "$LINUX" apply --unidiff-zero \
+        "$PWD/polaroid/kernel/mid4x10-silead-$change.patch" || exit 1
+done
+```
+
+The stock IRQ handler reads a four-byte header and five four-byte
+records. The mainline driver requests 44 bytes through an SMBus helper
+limited to 32 bytes. The frames patch counts only complete records in
+the returned length. For devices with `silead,max-fingers` from 1 to 5
+it also sizes reads to the declared capacity and bounds coordinates
+before inversion. The disabled board node and the raw fixture declare
+five. This retains ten tracking slots and uses 24 bytes on the bus.
+The previous raw pair test passed with either module updated alone.
+The five-contact test needs both updated modules.
+
+The ARM Bionic test checks four corners and the centre via evdev.
+A one-unit overshoot produced X = -1 without bounding. With the patch
+all five positions matched, including when the count indicated a sixth
+contact without a corresponding record. Physical contact capacity,
+axis ranges and controller identity still need measurement.
+
 The test module requires QEMU's linux,dummy-virt machine. It creates a
 virtual I2C adapter with a simulated gsl3670 client. The adapter verifies
 all 148 page selectors, register order, both axis values and the final
