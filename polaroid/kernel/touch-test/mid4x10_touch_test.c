@@ -23,6 +23,9 @@ module_param(resume_test, bool, 0400);
 static bool resume_fault;
 module_param(resume_fault, bool, 0400);
 static bool fail_reset;
+static bool stock_resume;
+module_param(stock_resume, bool, 0400);
+static unsigned int power_writes;
 static bool replay;
 module_param(replay, bool, 0400);
 static bool qmp_once;
@@ -90,7 +93,19 @@ static int transfer(struct i2c_adapter *bus, struct i2c_msg *msg, int count)
 		return -EINVAL;
 	reg = msg[0].buf[0];
 	if (count == 1) {
-		if (fail_reset && msg[0].len == 2 && reg == 0xe0 && msg[0].buf[1] == 0x88) {
+		if (stock_resume && reg == 0xbc && ready_reads) {
+			if (msg[0].len != 5 || get_unaligned_le32(msg[0].buf + 1)) {
+				pr_err("mid4x10: expected four zero bytes at 0xbc on resume\n");
+				return -EINVAL;
+			}
+			power_writes++;
+			if (fail_reset) {
+				fail_reset = false;
+				return -EIO;
+			}
+			return 1;
+		}
+		if (!stock_resume && fail_reset && msg[0].len == 2 && reg == 0xe0 && msg[0].buf[1] == 0x88) {
 			fail_reset = false;
 			return -EIO;
 		}
@@ -158,6 +173,15 @@ static const struct property_entry props[] = {
 	PROPERTY_ENTRY_U32("touchscreen-size-y", 481),
 	{}
 };
+
+static const struct property_entry stock_props[] = {
+	PROPERTY_ENTRY_STRING("firmware-name", "midb147pce51.fw"),
+	PROPERTY_ENTRY_U32("touchscreen-size-x", 801),
+	PROPERTY_ENTRY_U32("touchscreen-size-y", 481),
+	PROPERTY_ENTRY_BOOL("polaroid,resume-power-word"),
+	{}
+};
+static const struct software_node stock_node = { .properties = stock_props };
 
 static const struct property_entry raw_props[] = {
 	PROPERTY_ENTRY_STRING("firmware-name", "midb147pce51.fw"),
@@ -420,6 +444,11 @@ static int __init touch_test_init(void)
 
 	if (!of_machine_is_compatible("linux,dummy-virt"))
 		return -ENODEV;
+	if (stock_resume) {
+		if (!resume_test || raw_axes)
+			return -EINVAL;
+		info.swnode = &stock_node;
+	}
 	if (raw_axes && (qmp_once || replay))
 		return -EINVAL;
 	if ((qmp_once && replay) || (resume_fault && !resume_test))
@@ -443,6 +472,14 @@ static int __init touch_test_init(void)
 			device_unlock(&client->dev);
 			if (ret)
 				goto drop_adapter;
+		}
+		if (stock_resume) {
+			/* Retained, lost, reload retry, optional fault and recovery. */
+			if (power_writes != (resume_fault ? 5 : 3)) {
+				ret = -EINVAL;
+				goto drop_adapter;
+			}
+			pr_info("mid4x10: %u four-byte resume writes at 0xbc\n", power_writes);
 		}
 		if (replay)
 			schedule_delayed_work(&gesture, msecs_to_jiffies(100));

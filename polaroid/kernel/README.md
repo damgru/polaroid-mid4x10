@@ -1202,6 +1202,22 @@ four zero bytes at register 0xbc and startup before checking 0xb0.
 Linux 7.3.9 writes one zero byte at 0xbc. The physical controller's
 requirements are still unknown.
 
+For a virtual comparison, after the resume and frames patches below, run
+`git -C "$LINUX" apply --unidiff-zero "$PWD/polaroid/kernel/mid4x10-silead-power-word.patch"`
+from the project root and rebuild both modules. Load the test module on
+QEMU virt with `qmp_once=1 resume_test=1 stock_resume=1` (omit raw axes).
+Only the test software node requests `polaroid,resume-power-word`.
+Probe and other clients keep the single-byte write.
+
+Without the patch this test rejected the first short resume write.
+With the patch the adapter counted three four-byte writes across the
+retained and lost firmware cases, including the reload retry. Adding
+`resume_fault=1` produced five attempts including a simulated I/O error
+at 0xbc and a successful recovery. Omitting `stock_resume` still tests
+failure at 0xe0. In all three patched runs two F12 triggers produced
+one gesture with five synchronization events and three contact starts
+and releases. These runs do not establish the physical reset sequence.
+
 The IRQ test lets the stock driver size its buffer (24 bytes), then
 simulates the work queue and reads of register 0x80. The ARM worker
 and vendor tracking algorithm process five identical frames followed

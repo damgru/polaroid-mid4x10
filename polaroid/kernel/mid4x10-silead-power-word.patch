@@ -1,0 +1,24 @@
+--- a/drivers/input/touchscreen/silead.c
++++ b/drivers/input/touchscreen/silead.c
+@@ -361 +361 @@
+-static int silead_ts_reset(struct i2c_client *client)
++static int silead_ts_reset(struct i2c_client *client, bool resume)
+@@ -377,2 +377,10 @@
+-	error = i2c_smbus_write_byte_data(client, SILEAD_REG_POWER,
+-					  SILEAD_CMD_START);
++	if (resume && device_property_read_bool(&client->dev,
++						"polaroid,resume-power-word")) {
++		const u8 zeros[4] = {};
++
++		error = i2c_smbus_write_i2c_block_data(client, SILEAD_REG_POWER,
++						       sizeof(zeros), zeros);
++	} else {
++		error = i2c_smbus_write_byte_data(client, SILEAD_REG_POWER,
++						  SILEAD_CMD_START);
++	}
+@@ -564 +572 @@
+-	error = silead_ts_reset(client);
++	error = silead_ts_reset(client, false);
+@@ -770 +778 @@
+-	error = silead_ts_reset(client);
++	error = silead_ts_reset(client, true);
