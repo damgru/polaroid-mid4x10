@@ -184,6 +184,7 @@ class PrivateCopyTest(unittest.TestCase):
         subprocess.run(["sh", "-n"], input=script, check=True)
         self.assertTrue(script.startswith(wake_script(repeat=True)))
         self.assertEqual(script.count(b"input touchscreen swipe"), 1)
+        self.assertIn(b"input touchscreen swipe 512 405 512 35 900 || exit 1", script)
         self.assertLess(script.index(b"capture before"), script.index(b"input touchscreen swipe"))
         self.assertLess(script.index(b"capture apps"), script.index(b"input keyevent BACK"))
         self.assertLess(script.index(b"input keyevent BACK"), script.index(b"capture return"))

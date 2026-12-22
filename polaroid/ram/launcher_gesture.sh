@@ -5,7 +5,7 @@ capture() {
 }
 capture before
 echo swipe
-input touchscreen swipe 512 490 512 80 350 || exit 1
+input touchscreen swipe 512 405 512 35 900 || exit 1
 sleep 30
 capture apps
 echo back

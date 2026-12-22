@@ -118,6 +118,36 @@ class BoardSdTest(unittest.TestCase):
     def test_post_wake_gesture(self):
         self.replay_desktop("DW_WAKE_GESTURE", repeat=True, gesture=True)
 
+    @unittest.skipUnless(os.getenv("DW_GESTURE_SEARCH"), "needs the private search misfire trial")
+    def test_search_is_not_all_apps(self):
+        from audit_image import Ext4
+        from check_launch import check_gesture
+        folder = Path(os.environ["DW_GESTURE_SEARCH"])
+        data = folder / "data.raw"
+        fs = Ext4(data)
+        samples = (folder / "private.log").read_bytes()
+        log = board_sd.vm_logcat(data)
+        _, owners = board_sd.check_vm_user_boot(samples, log, wake=True)
+        dumps = [fs.contents(f"/local/tmp/gesture-{stage}.txt", limit=4 << 20)
+                 for stage in ("before", "apps", "return")]
+        self.assertIn(b"ACTIVITY com.android.quicksearchbox/.SearchActivity ", dumps[1])
+        with self.assertRaisesRegex(ValueError, "gesture task or activity mismatch"):
+            check_gesture(fs.contents("/local/tmp/gesture.txt"), dumps, owners)
+
+    @unittest.skipUnless(os.getenv("DW_SLEEP_AUDIO"), "needs the private screen-off audio abort")
+    def test_audio_abort_before_wake(self):
+        folder = Path(os.environ["DW_SLEEP_AUDIO"])
+        samples = (folder / "private.log").read_bytes()
+        log = board_sd.vm_logcat(folder / "data.raw")
+        start = log.index(b"screen_toggled: 0")
+        wake = log.index(b"screen_toggled: 1", start)
+        timeout = log.index(b"TimeCheck timeout for IAudioFlinger::setParameters", start, wake)
+        for module in (b"default", b"r_submix", b"bluetooth"):
+            start = log.index(b"AHAL_Module: updateScreenState: " + module + b": 0", start, timeout)
+        self.assertIn(b"Fatal signal 6 (SIGABRT)", log[timeout:wake])
+        with self.assertRaisesRegex(ValueError, "audioserver exited"):
+            qemu_early.check_vm_audio(samples)
+
     def replay_desktop(self, key, *, repeat, gesture=False):
         from audit_image import Ext4
         from check_launch import check_wake_transition

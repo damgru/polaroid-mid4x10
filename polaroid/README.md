@@ -2903,7 +2903,7 @@ using the updated lock check passed both cycles. Their input times were
 For a functional gesture test add `--vm-gesture` during preparation and
 `--dw-vm-gesture` during observation, retaining both repeat flags and all
 wake prerequisites. Only the disposable guest runs the script. It sends a
-350 ms touchscreen swipe from (512, 490) to (512, 80) on the 1024×600
+900 ms touchscreen swipe from (512, 405) to (512, 35) on the 1024×600
 display, then Back. The three private activity dumps must identify the
 same Launcher task, token, user, UID and PID as the boot trace. The
 workspace must be loaded and transitions complete in Normal, AllApps
@@ -2918,7 +2918,16 @@ the exact settings readback in the private data image. Omitting both
 options preserves the previous script. Discard these overlays after
 analysis. Earlier crashes cannot be attributed to this setting.
 
-One 480-sample trial passed the gesture and both wake cycles. Android
+The original 350 ms swipe from (512, 490) to (512, 80) opened
+QuickSearchBox in both animator trials. The search widget spans
+x=109–914 in the hotseat starting at y=443. The revised swipe starts
+above that area. Replay either failure with `DW_GESTURE_SEARCH`.
+The control also lost audioserver during the first screen-off, before
+the animator setting. All three HAL modules logged the off state before
+the fatal AudioFlinger timeout. Replay this trace with `DW_SLEEP_AUDIO`.
+Neither trial establishes an effect of animator settings on latency.
+
+One earlier 480-sample trial with the original swipe passed the gesture and both wake cycles. Android
 logged both inputs against the same focused window. From input dispatch
 to LauncherStateManager transition end, opening took 0.573 guest seconds
 and returning took 13.927 seconds. InteractionJankMonitor and FrameTracker
