@@ -1,0 +1,19 @@
+{
+  "tadu": 2,
+  "id": "t-49802e99-9d8a-4081-9f1f-5fbba02b99da",
+  "title": "Replay RK3126 stock RTL8723B firmware selection and verify ARM NIC transfer",
+  "state": "done",
+  "category": "general",
+  "type": "task",
+  "priority": "high",
+  "created": "2026-12-22",
+  "started": "2026-12-22",
+  "assignees": [
+    "agent:codex"
+  ],
+  "closed": "2026-12-22",
+  "result": "Replay RK3126 stock RTL8723B firmware selection and verify ARM NIC transfer",
+  "evidence": [
+    "Executed both ARM firmware routines in Unicorn. Matching 8019 word writes over eight pages. Staged and product images matched stock. Linux retried page-three fault from start and returned failure for missing file and MCU ready timeout. 14 tests passed including SELinux contexts. No physical writes."
+  ]
+}

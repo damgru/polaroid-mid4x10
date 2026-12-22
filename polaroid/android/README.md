@@ -4004,6 +4004,33 @@ contains other images. The match does not establish which one the old
 driver selected at runtime. The optional product copy supplies the NIC
 file under /vendor/firmware/rtlwifi for requests after switch_root.
 
+### Comparing ARM Wi-Fi downloads
+
+Run the private comparison with Unicorn, LLVM tools, ld.lld and lzop.
+Use the Clang 21 ARM Linux 7.3.9 SD build, stock images and product
+with the optional NIC file installed. Run from the repository root.
+
+```sh
+STOCK_DTB="$PRIVATE/MIDB147PCE51.dtb" STOCK_BOOT="$PRIVATE/boot.img" \
+STOCK_RECOVERY="$PRIVATE/recovery.fixed" WIFI_PRODUCT="$PROD" \
+RADIO_PRIVATE="$RADIO_PRIVATE" \
+WIFI_ARM_OBJECT="$USB_BUILD/drivers/staging/rtl8723bs/hal/rtl8723b_hal_init.o" \
+    PYTHONPATH=polaroid python3 -B -m unittest -v test_wifi_transfer
+```
+
+With a simulated RTL8723B adapter in ordinary station mode, the stock
+ARM download routine selected the NIC array. The new ARM driver requested
+`rtlwifi/rtl8723bs_nic.bin`. The staged file and installed vendor copy
+matched the stock image. Both routines skipped the 32-byte header and
+issued the same 8,019 word writes across eight pages. On a simulated
+failure at the start of page three, Linux restarted from page one and
+completed the transfer. Missing firmware or a missing MCU ready bit
+returned failure. Register access, timing, allocation and device replies
+are simulated. No firmware ran on the radio. This cannot establish the
+physical boot mode, SDIO reliability, antenna setup or association.
+
+### Early radio firmware loading
+
 The ramdisk supplies the three Realtek inputs and signed regulatory
 database under /lib/firmware before /vendor exists. Android first-stage
 init loads the AXP192 GPIO provider, hci_uart and r8723bs. Its libmodprobe
