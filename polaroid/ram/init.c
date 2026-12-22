@@ -215,8 +215,19 @@ void _start(void)
 #endif
         if (devices && usb < 0)
             usb = syscall5(5, (word)"/dev/ttyGS0", 1 | 0400 | 04000, 0, 0, 0);
-        if (usb >= 0)
-            emit(usb, ready && binder ? ok : "MIDB147PCE51: probe failed\n");
+        if (usb >= 0) {
+            const char *report = ready && binder ? ok : "MIDB147PCE51: probe failed\n";
+#ifdef SD_WAIT
+            // tty_hangup leaves the old gadget descriptor returning EIO.
+            // Keep it open on transient backpressure to avoid close drain.
+            if (emit(usb, report) == -5) {
+                syscall5(6, usb, 0, 0, 0, 0);
+                usb = -1;
+            }
+#else
+            emit(usb, report);
+#endif
+        }
 #ifdef SD_WAIT_PANEL
         if (devices && panel_attempts > 0) {
             panel_attempts--;

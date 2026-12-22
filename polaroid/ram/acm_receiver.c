@@ -2,7 +2,7 @@
 // host side of dummy_hcd in a separate process. Never send tty input.
 #include "arm_io.h"
 
-static void receiver(void)
+static int receive_pair(void)
 {
     static const long long interval[] = {0, 100000000};
     long fd = -1;
@@ -11,16 +11,17 @@ static void receiver(void)
         fd = syscall5(5, (word)"/dev/ttyACM0", 0400 | 04000, 0, 0, 0);
     }
     if (fd < 0)
-        return;
+        return 0;
 
     // ARM TCGETS and TCSETS. Keep canonical lines but disable local echo.
     unsigned int settings[16];
     if (syscall5(54, fd, 0x5401, (word)settings, 0, 0) < 0)
-        return;
+        return 0;
     settings[3] &= ~(8U | 64U); // ECHO, ECHONL
     if (syscall5(54, fd, 0x5402, (word)settings, 0, 0) < 0)
-        return;
+        return 0;
     say("ACM receiver ready\n");
+    int reports = 0;
     for (int i = 0; i < 100; i++) {
         char line[256];
         long count = syscall5(3, fd, (word)line, sizeof(line) - 1, 0, 0);
@@ -28,10 +29,40 @@ static void receiver(void)
             line[count] = 0;
             say("ACM RX ");
             say(line);
+            if (line[0] == 'M' && ++reports == 2) {
+                syscall5(6, fd, 0, 0, 0, 0);
+                return 1;
+            }
         } else {
             syscall5(407, 1, 0, (word)interval, 0, 0);
         }
     }
+    return 0;
+}
+
+static int link_state(const char *command, long size)
+{
+    const char *path = "/sys/devices/platform/dummy_hcd.0/usb1/1-1/authorized";
+    long fd = syscall5(5, (word)path, 1, 0, 0, 0);
+    if (fd < 0)
+        return 0;
+    long sent = syscall5(4, fd, (word)command, size, 0, 0);
+    syscall5(6, fd, 0, 0, 0, 0);
+    return sent == size;
+}
+
+static void receiver(void)
+{
+    static const long long pause[] = {2, 0};
+    if (!receive_pair() ||
+        syscall5(21, (word)"sysfs", (word)"/sys", (word)"sysfs", 14, 0) < 0 ||
+        !link_state("0", 1))
+        return;
+    say("ACM disconnected\n");
+    if (syscall5(407, 1, 0, (word)pause, 0, 0) < 0 || !link_state("1", 1))
+        return;
+    say("ACM reconnect requested\n");
+    receive_pair();
 }
 
 void _start(void)

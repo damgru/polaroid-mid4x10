@@ -16,7 +16,7 @@ static long syscall5(word nr, word a, word b, word c, word d, word e)
     return (long)r0;
 }
 
-static void emit(long fd, const char *text)
+static long emit(long fd, const char *text)
 {
     word size = 0;
     while (text[size])
@@ -24,10 +24,11 @@ static void emit(long fd, const char *text)
     while (size) {
         long written = syscall5(4, fd, (word)text, size, 0, 0);
         if (written <= 0)
-            break;
+            return written;
         text += written;
         size -= written;
     }
+    return 1;
 }
 
 static void say(const char *text)

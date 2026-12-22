@@ -188,7 +188,7 @@ The 31,116,288-sector test exercised both normal selection and an eMMC
 response timeout with three failed SD copies. Simulated ARM code used
 boot at LBA 90112 in both cases. U-Boot supplied identical registers,
 ramdisk location and device tree. QEMU decompressed the 5,839,552-byte
-Image and preserved all 28,800 tree bytes and 1,306 initramfs bytes.
+Image and preserved all 28,800 tree bytes and 1,324 initramfs bytes.
 With the loader's tree Linux limited RAM to 512 MiB and excluded the
 16 MiB trust window. The debugger observed PID 1 issuing console writes
 for Binder protocol 8 on all three devices followed by three one-second
@@ -251,8 +251,19 @@ SD_ACM_KERNEL="$acm/arch/arm/boot/zImage" python3 -B -m unittest discover -s pol
 The test-only initramfs starts a reader and executes the original
 SD WAIT binary as PID 1. Linux 7.3.9 connected g_serial to cdc_acm via
 dummy_hcd. Within the 15-second QEMU test the reader on ttyACM0 saw
-at least two full reports from ttyGS0. Console output alone fails the
-test. The SD WAIT packer rejects the virtual host kernel. Keep this
+two full reports from ttyGS0, deauthorized the emulated USB device
+for two seconds, then authorized it and reopened ttyACM0. Before the
+fix, the second connection delivered no reports. The SD WAIT loop now
+closes the hung-up ttyGS0 descriptor on EIO and retries the open on
+the next tick. The test requires two further reports on the second
+connection. Console output alone fails the test. This exercises USB
+reconfiguration. A separate dummy UDC soft disconnect attempt failed
+to enumerate again with error -71 before ACM could reconnect.
+
+Rebuild both SD WAIT images before packing cards. Archive verification
+expects the current PID 1 binary. The report format and host observer
+are unchanged. The ordinary timed reboot archive remained byte-identical.
+The SD WAIT packer rejects the virtual host kernel. Keep this
 separate from the board replay, which checks the real DTB but has no
 emulated USB cable. Neither test confirms the board PHY or stock return.
 

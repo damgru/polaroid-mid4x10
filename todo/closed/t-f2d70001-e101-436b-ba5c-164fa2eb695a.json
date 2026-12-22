@@ -1,0 +1,19 @@
+{
+  "tadu": 2,
+  "id": "t-f2d70001-e101-436b-ba5c-164fa2eb695a",
+  "title": "Restore diskless SD wait USB reports after CDC ACM gadget reconnect",
+  "state": "done",
+  "category": "general",
+  "type": "task",
+  "priority": "high",
+  "created": "2026-12-22",
+  "started": "2026-12-22",
+  "assignees": [
+    "agent:codex"
+  ],
+  "closed": "2026-12-22",
+  "result": "Restore diskless SD wait USB reports after CDC ACM gadget reconnect",
+  "evidence": [
+    "Reproduced missing reports after reauthorizing dummy_hcd USB. On EIO reopen ttyGS0, two host reports before and after. Separate UDC soft disconnect failed enumeration -71. 17 tests passed. Rebuilt both private SD images and replayed to PID1 and Binder, including panel. Default reboot archive byte-identical."
+  ]
+}
