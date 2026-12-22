@@ -1,0 +1,19 @@
+{
+  "tadu": 2,
+  "id": "t-fa614c3f-9af8-419b-a112-b0f16df6acc6",
+  "title": "Stop RK3126 SRAM handoff when secondary reset fails in Linux ARM lab kernel",
+  "state": "done",
+  "category": "general",
+  "type": "task",
+  "priority": "high",
+  "created": "2026-12-22",
+  "started": "2026-12-22",
+  "assignees": [
+    "agent:codex"
+  ],
+  "closed": "2026-12-22",
+  "result": "Stop RK3126 SRAM handoff when secondary reset fails in Linux ARM lab kernel",
+  "evidence": [
+    "Linux 7.3.9 ARM lab kernel, 12 control failures eliminated in Unicorn, 5 SMP tests and panic test passed. Unchanged config and DTB. Guarded 31116288-sector LVDS PL330 Android VM reached second-stage init with both negative controls stopping and source unchanged. No board SMP claim."
+  ]
+}

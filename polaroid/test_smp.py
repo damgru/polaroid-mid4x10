@@ -57,6 +57,47 @@ class WaitIsolationTest(unittest.TestCase):
 
 @unittest.skipUnless(all(os.getenv(k) for k in FILES), "needs private pair and ARM Linux build")
 class SecondaryBootTest(unittest.TestCase):
+    def test_core_rom_and_internal_memory_gates(self):
+        """Compare compiled ARM clock descriptors against the factory DT."""
+        build = Path(os.environ["SMP_BUILD"])
+        stock = Path(os.environ["STOCK_DTB"])
+        self.assertEqual(cells(stock, "/clocks", "ranges"), (0, 0x20000000, 0x1f0))
+        expected = {}
+        for offset, entries in (
+                (0xd0, {"pclk_dbg": ("pclk_dbg",), "clk_core": ("apll_core", "gpll_div2_core"),
+                        "aclk_core_pre": ("armcore",)}),
+                (0xe0, {"g_aclk_intmem": ("aclk_initmem",)}),
+                (0xe4, {"g_hclk_rom": ("hclk_rom",)})):
+            node = f"/clocks/clock_regs/clk_gate_cons/gate-clk@{offset:04x}"
+            self.assertEqual(cells(stock, node, "reg"), (offset, 4))
+            names = subprocess.check_output(["fdtget", "-ts", stock, node, "clock-output-names"],
+                                            text=True).split()
+            for old, aliases in entries.items():
+                self.assertEqual(names.count(old), 1)
+                for name in aliases:
+                    expected[name] = (offset, names.index(old))
+
+        image = (build / "arch/arm/boot/Image").read_bytes()
+        rows = [line.split() for line in subprocess.check_output(["nm", "-S", build / "vmlinux"]).splitlines()]
+        base, = [int(row[0], 16) for row in rows if row[-1] == b"_text"]
+        table, = [row for row in rows if row[-1] == b"common_clk_branches"]
+        start, size = int(table[0], 16) - base, int(table[1], 16)
+        # Linux 7.3.9 ARM32 struct rockchip_clk_branch, including trailing padding.
+        branch = struct.Struct("<8xI8xI24xiBB14x")
+        self.assertEqual(size % branch.size, 0)
+        self.assertTrue(0 <= start < start + size <= len(image))
+        actual = {}
+        for pointer, flags, offset, bit, mode in branch.iter_unpack(image[start:start + size]):
+            self.assertTrue(base <= pointer < base + len(image))
+            pos = pointer - base
+            name = image[pos:pos + 64].split(b"\0")[0].decode("ascii")
+            if name in expected:
+                self.assertNotIn(name, actual)
+                self.assertEqual(mode, 3)  # high-word mask and set-to-disable
+                self.assertTrue(flags & 8)  # CLK_IGNORE_UNUSED, not forced on
+                actual[name] = (offset, bit)
+        self.assertEqual(actual, expected)
+
     def test_handoff(self):
         dtb, boot, recovery, build, source = (Path(os.environ[k]) for k in FILES)
         raw = decompress(matched_kernel(dtb, boot, recovery))
@@ -117,7 +158,16 @@ class SecondaryBootTest(unittest.TestCase):
         self.assertEqual(release_pc, symbols[b"rockchip_softrst_deassert"])
         return controller, {"assert": assert_pc, "release": release_pc}
 
-    def replay(self, image, symbols, ids):
+    @unittest.skipUnless(os.getenv("SMP_RESET_BUILD"), "needs the reset-error lab kernel")
+    def test_reset_errors(self):
+        build = Path(os.environ["SMP_RESET_BUILD"])
+        image = (build / "arch/arm/boot/Image").read_bytes()
+        symbols = {name: int(addr, 16) for addr, _, name in
+                   map(bytes.split, (build / "System.map").read_bytes().splitlines())}
+        ids = reset_ids(build / "rk3126-midb147pce51-sd.dtb")
+        self.replay(image, symbols, ids, faults=True)
+
+    def replay(self, image, symbols, ids, *, faults=False):
         from unicorn import Uc, UC_ARCH_ARM, UC_MODE_ARM, UC_HOOK_CODE, UC_HOOK_MEM_WRITE
         from unicorn.arm_const import (UC_CPU_ARM_CORTEX_A7, UC_ARM_REG_R0 as R0,
                                        UC_ARM_REG_R1 as R1, UC_ARM_REG_PC as PC,
@@ -146,6 +196,7 @@ class SecondaryBootTest(unittest.TestCase):
         self.assertEqual(patched, [4] if stock else [4, 8])
 
         events = []
+        fault = None
 
         def write(cpu, access, addr, size, value, arg):
             self.assertEqual(size, 4)
@@ -160,7 +211,17 @@ class SecondaryBootTest(unittest.TestCase):
             elif kind in ("assert", "release"):
                 # Dispatch the DT reset ID to the linked controller callback.
                 handle = cpu.reg_read(R0)
+                if not handle:
+                    # Generic reset API accepts NULL as an optional control.
+                    cpu.reg_write(R0, 0)
+                    cpu.reg_write(PC, cpu.reg_read(LR))
+                    return
                 self.assertIn(handle, (1, 2, 3))
+                if fault == (kind, handle):
+                    events.append(fault)
+                    cpu.reg_write(R0, 0xfffffffb)  # -EIO
+                    cpu.reg_write(PC, cpu.reg_read(LR))
+                    return
                 cpu.reg_write(R0, controller)
                 cpu.reg_write(R1, ids[handle - 1])
                 cpu.reg_write(PC, callbacks[kind])
@@ -210,6 +271,87 @@ class SecondaryBootTest(unittest.TestCase):
                         expected = ([(g, 0xffff0000) for g in GATES] + expected +
                                     [(g, 0xffff1234 + i) for i, g in enumerate(GATES)])
                     self.assertEqual(events, expected)
+
+        if not faults:
+            return
+
+        def invoke(name, core):
+            events.clear()
+            vm.reg_write(SP, 0x11000)
+            vm.reg_write(LR, 0x10000)
+            vm.reg_write(R0, core)
+            vm.emu_start(symbols[name], 0x10000, count=2000)
+            self.assertEqual(vm.reg_read(PC), 0x10000)
+            return vm.reg_read(R0)
+
+        # Simulate the CPU discovery APIs. Replace only the L2CTLR read in
+        # the private ARM image with MOV Rd, #(3 << 24) for four cores.
+        prepare = symbols[b"rockchip_smp_prepare_cpus"]
+        reads = [(prepare + 4*i, op & 0xf000) for i, op in
+                 enumerate(struct.unpack("<96I", vm.mem_read(prepare, 384)))
+                 if op & 0xffff0fff == 0xee390f50]
+        self.assertEqual(len(reads), 1)
+        vm.mem_write(reads[0][0], word(0xe3a00403 | reads[0][1]))
+
+        handles = []
+
+        def discover(cpu, pc, size, name):
+            value = 0
+            if name == b"of_find_compatible_node":
+                value = 0x10100
+            elif name == b"of_iomap":
+                value = SRAM
+            elif name == b"of_get_cpu_node":
+                handles.append(cpu.reg_read(R0))
+                value = 0x10500 + 32 * handles[-1]
+            elif name == b"__fwnode_reset_control_get":
+                value = handles[-1]
+            cpu.reg_write(R0, value)
+            cpu.reg_write(PC, cpu.reg_read(LR))
+
+        for name in (b"of_find_compatible_node", b"of_iomap", b"get_cpu_device",
+                     b"of_get_cpu_node", b"__fwnode_reset_control_get", b"_printk"):
+            pc = symbols[name]
+            vm.hook_add(UC_HOOK_CODE, discover, name, begin=pc, end=pc)
+
+        for core in range(1, 4):
+            with self.subTest(release=core):
+                fault = ("release", core)
+                result = invoke(b"rockchip_boot_secondary", core)
+                self.assertEqual(events, [fault])
+                self.assertEqual(result, 0xfffffffb)
+            with self.subTest(kill=core):
+                fault = ("assert", core)
+                result = invoke(b"rockchip_cpu_kill", core)
+                self.assertEqual(events, [("delay", 0xccccb60), fault])
+                self.assertEqual(result, 0)
+
+            slot = symbols[b"cpu_rstc"] + 4 * core
+            for missing, errno in ((0, 19), (0xfffffffe, 2)):
+                with self.subTest(core=core, missing=missing):
+                    vm.mem_write(slot, word(missing))
+                    result = invoke(b"rockchip_boot_secondary", core)
+                    self.assertEqual(events, [])
+                    self.assertEqual(result, (1 << 32) - errno)
+                vm.mem_write(slot, word(core))
+
+        for failed in (1, 2, 3, None):
+            with self.subTest(prepare=failed):
+                handles.clear()
+                fault = ("assert", failed) if failed else None
+                invoke(b"rk3036_smp_prepare_cpus", 4)
+                self.assertEqual(handles, [0, 1, 2, 3])
+                expected = [(RESET, 0x10001 << bit) for bit in ids[:(failed or 4) - 1]]
+                self.assertEqual(events, expected + ([fault] if failed else []))
+                self.assertEqual(vm.mem_read(symbols[b"ncores"], 4), word(1 if failed else 4))
+                for core in range(1, 4):
+                    result = invoke(b"rockchip_boot_secondary", core)
+                    if failed:
+                        self.assertEqual(events, [])
+                        self.assertEqual(result, 0xfffffffa)  # -ENXIO
+                    else:
+                        self.assertEqual(result, 0)
+                        self.assertEqual(events[-2:], [(SRAM + 8, entry), (SRAM + 4, 0xdeadbeaf)])
 
     def test_prepare_with_four_possible_cores(self):
         """QEMU virt falls back to one possible core. Force four for this comparison."""

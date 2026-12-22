@@ -2849,6 +2849,71 @@ configuration and linked symbol tables were checked separately. Both
 contain the reset driver but lack the four startup symbols checked in
 the Android SD control. Do not use a WAIT build as SMP_BUILD.
 
+### Reset errors in the isolated ARM SMP build
+
+The factory clock tree and the linked Linux 7.3.9 ARM32 clock table
+agree on the following CRU locations. The test reads the factory DTB
+and the compiled common clock descriptors, including the high-word
+write mask and set-to-disable flags.
+
+| Factory name | Linux name | CRU offset | Bit |
+| --- | --- | --- | --- |
+| pclk_dbg | pclk_dbg | 0xd0 | 0 |
+| clk_core | apll_core and gpll_div2_core | 0xd0 | 6 |
+| aclk_core_pre | armcore | 0xd0 | 7 |
+| g_aclk_intmem | aclk_initmem | 0xe0 | 12 |
+| g_hclk_rom | hclk_rom | 0xe4 | 6 |
+
+Linux marks these entries CLK_IGNORE_UNUSED. This does not guarantee
+the loader enabled them. The optional patch below leaves clock gates,
+the startup delay, the CRU reset IDs and the board DT unchanged. It
+does not replicate the vendor's temporary enable of eleven clock banks.
+
+Use a separate private Linux 7.3.9 tree prepared as for the Android
+SD build. Keep the existing unpatched output as a control. The patch
+changes the reset-only Rockchip path selected by rk3036-smp. No build
+script applies it automatically. Keep it off hardware.
+
+```sh
+git -C "$LAB_LINUX" apply --unidiff-zero \
+    "$PWD/polaroid/kernel/mid4x10-smp-reset-errors.patch"
+polaroid/kernel/build-sd.sh --android-vdpu-tee-rng-btf "$LAB_LINUX" "$LAB_OUT"
+export SMP_SOURCE="$LAB_LINUX" SMP_BUILD="$LAB_OUT" SMP_RESET_BUILD="$LAB_OUT"
+# Set the three STOCK inputs and both WAIT builds as above.
+PYTHONPATH=polaroid python3 -B -m unittest -v test_smp
+```
+
+For the negative control point only SMP_RESET_BUILD at the unmodified
+kernel and run test_smp.SecondaryBootTest.test_reset_errors. The test
+supplies a four-core L2CTLR value in emulator memory, substitutes the
+DT lookup and injects errors at the generic reset API. Each successful
+reset still goes through the compiled controller. The control failed
+twelve cases across CPUs 1–3. With a failed release or a deliberately
+absent handle it still published the shared SRAM entry. A failed
+assertion during preparation left all four cores eligible for startup,
+and the CPU kill callback reported success after an assertion error.
+The explicit error-pointer control already stopped startup correctly.
+These injected faults do not establish that the board has encountered
+any of them. The reset driver itself cannot detect a write silently
+ignored by the physical CRU.
+
+With the patch, all five SMP tests passed, including the twelve
+previously failing cases. A failed reset during preparation limits
+the platform to CPU0. Later secondary requests then return ENXIO
+without touching the mailbox. Failed release propagates EIO and a
+missing handle returns ENODEV. A failed hotplug assertion now returns
+zero from the kill callback. The successful four-core control still
+published the entry and marker for CPUs 1–3. Neither this test nor the
+separate CPU0-only boot runs code on a physical secondary core.
+
+The rebuilt Android SD kernel retained the same config and DTB as
+the unpatched control. The build reported the same unresolved BTF ID
+warnings. In the 31,116,288-sector LVDS and PL330 simulation, wrong
+capacity and wrong userdata UUID stopped before mounts. The accepted
+card reached SELinux setup and second-stage init on CPU0, with all
+backing sectors unchanged. The separate missing-init panic test stopped
+for the full 16 seconds and the explicit panic=1 control rebooted.
+
 ### Rehearsing a CPU0-only SD boot
 
 For the initial board experiment use the explicit isolation profile.
