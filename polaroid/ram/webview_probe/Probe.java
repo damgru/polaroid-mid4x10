@@ -60,7 +60,7 @@ public final class Probe extends Activity {
     private boolean redrawRequested;
 
     private int lastWidth, lastHeight;
-    private boolean canvasDiagnostic;
+    private boolean canvasDiagnostic, softwareVideo, softwareDrawn;
     private boolean windowControl, showingControl;
     private int controlSamples;
     private boolean visualReady;
@@ -89,8 +89,9 @@ public final class Probe extends Activity {
         videoDebug = video && enabled("video.marker");
         videoWindow = videoDebug && enabled("window.marker");
         windowControl = videoWindow && enabled("control.marker");
+        softwareVideo = videoWindow && enabled("software.marker");
         repeat = videoDebug && enabled("repeat.marker");
-        if (videoWindow && repeat) end("FAIL profile");
+        if (videoWindow && (repeat || (softwareVideo && windowControl))) end("FAIL profile");
         else openPage();
     }
 
@@ -98,12 +99,17 @@ public final class Probe extends Activity {
         if (done) return;
         main.postDelayed(timeout, 600000);
         try {
-            web = !canvasDiagnostic ? new WebView(this) : new WebView(this) {
+            web = !canvasDiagnostic && !softwareVideo ? new WebView(this) : new WebView(this) {
                 @Override protected void onDraw(Canvas canvas) {
                     super.onDraw(canvas);
+                    if (softwareVideo && !softwareDrawn && !canvas.isHardwareAccelerated()) {
+                        softwareDrawn = true;
+                        Log.i("MidWebPixels", "layer=software");
+                    }
                     if (visualReady && !done) drawnAfterVisual = true;
                 }
             };
+            if (softwareVideo) web.setLayerType(WebView.LAYER_TYPE_SOFTWARE, null);
             PackageInfo provider = WebView.getCurrentWebViewPackage();
             if (provider == null || !"com.android.webview".equals(provider.packageName)) {
                 end("FAIL provider");
@@ -423,6 +429,10 @@ public final class Probe extends Activity {
     }
 
     private void windowMatched() {
+        if (softwareVideo && (!softwareDrawn || web.getLayerType() != WebView.LAYER_TYPE_SOFTWARE)) {
+            end("FAIL layer");
+            return;
+        }
         if (reported == STAGES.length) {
             Log.i(tag, "WINDOW_LAST");
             end("PASS VP9_WEBM_WINDOW");

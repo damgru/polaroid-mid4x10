@@ -52,8 +52,10 @@ def video_fixture():
 
 
 def build(aosp, product, out, *, video=False, video_debug=False, video_repeat=False, video_window=False,
-          video_window_control=False):
-    video_window = video_window or video_window_control
+          video_window_control=False, video_window_software=False):
+    if video_window_software and video_window_control:
+        raise ValueError("Software video and Canvas control are separate profiles")
+    video_window = video_window or video_window_control or video_window_software
     if video_repeat and video_window:
         raise ValueError("Window sampling requires a single playback")
     video_debug = video_debug or video_repeat or video_window
@@ -62,6 +64,8 @@ def build(aosp, product, out, *, video=False, video_debug=False, video_repeat=Fa
         assets["video.marker"] = b"1"
     if video_window:
         assets["window.marker"] = b"1"
+    if video_window_software:
+        assets["software.marker"] = b"1"
     if video_window_control:
         assets["control.marker"] = b"1"
     if video_repeat:
@@ -127,6 +131,8 @@ if __name__ == "__main__":
     modes.add_argument("--video", action="store_true", help="include the optional VP9 WebM fixture")
     modes.add_argument("--video-debug", action="store_true", help="trace and kick-start the local VP9 fixture")
     modes.add_argument("--video-window", action="store_true", help="check the VP9 window through PixelCopy")
+    modes.add_argument("--video-window-software", action="store_true",
+                       help="draw the video WebView layer in software and verify the actual window")
     modes.add_argument("--video-window-control", action="store_true",
                        help="compare a failed first video frame with visible Canvas, never accept playback")
     modes.add_argument("--video-repeat", action="store_true", help="recreate WebView and replay the VP9 fixture")
@@ -146,6 +152,7 @@ if __name__ == "__main__":
                           {"canvas.marker": b"1"})
         else:
             build(*paths, video=args.video, video_debug=args.video_debug, video_repeat=args.video_repeat,
-                  video_window=args.video_window, video_window_control=args.video_window_control)
+                  video_window=args.video_window, video_window_control=args.video_window_control,
+                  video_window_software=args.video_window_software)
     except (ValueError, OSError, subprocess.CalledProcessError) as error:
         parser.error(str(error))

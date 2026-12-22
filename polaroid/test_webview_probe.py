@@ -234,6 +234,7 @@ class WindowVideoTest(unittest.TestCase):
                 patch("android.build_webview_probe.build_fixture") as package:
             for options, markers in (
                     (dict(video_window_control=True), {"video", "window", "control"}),
+                    (dict(video_window_software=True), {"video", "window", "software"}),
                     (dict(video_window=True), {"video", "window"}),
                     (dict(video_repeat=True), {"video", "repeat"}),
                     (dict(video_debug=True), {"video"}),
@@ -242,6 +243,25 @@ class WindowVideoTest(unittest.TestCase):
                 self.assertEqual(package.call_args.args[-1], {m + ".marker": b"1" for m in markers})
             with self.assertRaisesRegex(ValueError, "single playback"):
                 build(None, None, None, video_repeat=True, video_window_control=True)
+
+            with self.assertRaisesRegex(ValueError, "separate profiles"):
+                build(None, None, None, video_window_software=True, video_window_control=True)
+
+    def test_software_video_layer(self):
+        layer = STAMP + b"10075 182 182 I MidWebPixels: layer=software\n"
+        first = STAMP + b"10075 182 182 I MidWebPixels: committed=first\n"
+        last = first.replace(b"first", b"last")
+        trace = WINDOW.replace(WINDOW_ROWS[8], layer + first + WINDOW_ROWS[8]).replace(
+            WINDOW_ROWS[12], last + WINDOW_ROWS[12])
+        self.assertTrue(passed(trace, video_window_software=True))
+        self.assertTrue(video_passed(trace, window=True))
+        self.assertFalse(passed(trace, video_repeat=True, video_window_software=True))
+        for bad in (b"", layer * 2, layer.replace(b"182 182", b"182 183"),
+                    layer.replace(b"software", b"hardware"), layer.replace(b"10075", b"10076")):
+            self.assertFalse(passed(trace.replace(layer, bad), video_window_software=True))
+        for row in (first, last, WINDOW_ROWS[8], WINDOW_ROWS[12]):
+            self.assertFalse(passed(trace.replace(row, b""), video_window_software=True))
+        self.assertFalse(passed(trace.replace(layer + first, first + layer), video_window_software=True))
 
     def test_window_commit_order(self):
         first = STAMP + b"10075 182 182 I MidWebPixels: committed=first\n"
@@ -275,7 +295,15 @@ class WindowVideoTest(unittest.TestCase):
             cmd = [sys.executable, "-B", script, "--video-window"]
             result = subprocess.run([*cmd, path], capture_output=True, check=True)
             self.assertEqual(result.stdout, b"PASS VP9_WEBM_WINDOW\n")
-            for flag in ("--video", "--video-repeat"):
+            software = [sys.executable, "-B", script, "--video-window-software", path]
+            self.assertEqual(subprocess.run(software, capture_output=True).returncode, 2)
+            line = STAMP + b"10075 182 182 I MidWebPixels: "
+            path.write_bytes(WINDOW.replace(WINDOW_ROWS[8], line + b"layer=software\n" +
+                                             line + b"committed=first\n" + WINDOW_ROWS[8]).replace(
+                WINDOW_ROWS[12], line + b"committed=last\n" + WINDOW_ROWS[12]))
+            result = subprocess.run(software, capture_output=True, check=True)
+            self.assertEqual(result.stdout, b"PASS VP9_WEBM_WINDOW software layer\n")
+            for flag in ("--video", "--video-repeat", "--video-window-software"):
                 result = subprocess.run([*cmd, flag, path], capture_output=True)
                 self.assertEqual(result.returncode, 2)
                 self.assertIn(b"not allowed", result.stderr)

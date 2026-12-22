@@ -6184,6 +6184,23 @@ must show the rotated pattern. Look for `WINDOW_FIRST`, `WINDOW_LAST`
 and `PASS VP9_WEBM_WINDOW` in order. This measures the app window only.
 Display presentation and physical panel output require separate checks.
 
+To isolate WebView layer rendering, use a separate APK in a fresh VM.
+
+```sh
+python3 -B polaroid/android/build_webview_probe.py --video-window-software "$AOSP" "$PRODUCT" "$OUT"
+# Install this APK in the private guest and launch VIDEO as above.
+python3 -B polaroid/check_webview_probe.py --video-window-software "$LOGCAT"
+```
+
+This changes only the WebView layer to software rendering. The window
+still requires hardware acceleration, two frame commits and two matching
+PixelCopy samples. The video element stays visible throughout playback.
+The software-specific checker requires one draw on a software Canvas
+from the same activity thread after provider selection and before the
+first commit. The generic window checker still accepts older logs without
+layer or commit diagnostics. Neither test establishes GPU acceleration
+or hardware decoding. The initial software-layer boot is under test.
+
 In the single-core DW trial the first decoded frame passed the Canvas
 check. All 60 focused window reads succeeded but returned nonuniform
 samples outside the expected pattern. The clip stayed paused. A separate
