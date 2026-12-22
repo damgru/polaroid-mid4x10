@@ -285,7 +285,8 @@ def add_preopt(work, tmp, out):
 
 def prepare(source, output, *, lvds_egl=None, low_rate=False, preopt_out=None, widgets=None,
             vm_logcat=False, vm_wake=False, vm_render_other=False, vm_repeat=False, vm_gesture=False,
-            vm_animator_scale=None, vm_install_codec=None):
+            vm_animator_scale=None, vm_install_codec=None, vm_codec_memfd=False):
+    require(not vm_codec_memfd or vm_install_codec is not None, "memfd test requires --vm-install-codec")
     require(vm_install_codec is None or (vm_wake and not vm_repeat),
             "codec installation requires a single --vm-wake")
     require(vm_animator_scale is None or vm_gesture, "animator scale needs --vm-gesture")
@@ -316,6 +317,9 @@ def prepare(source, output, *, lvds_egl=None, low_rate=False, preopt_out=None, w
         if vm_logcat or vm_wake:
             add_vm_logcat(work, tmp, wake=vm_wake, repeat=vm_repeat, gesture=vm_gesture,
                           animator_scale=vm_animator_scale, codec=vm_install_codec)
+        if vm_codec_memfd:
+            from vm_codec_policy import prepare_policy
+            prepare_policy(work, tmp, vm_install_codec[1])
         if low_rate:
             add_indicator(work, tmp)
         if preopt_out is not None:
@@ -343,6 +347,8 @@ if __name__ == "__main__":
                         help="include VM logcat and a one-shot shell wake test on a fresh disposable guest")
     parser.add_argument("--vm-install-codec", nargs=2, type=Path, metavar=("AOSP", "PRODUCT"),
                         help="build a signed AVC test app and install it after the first --vm-wake")
+    parser.add_argument("--vm-codec-memfd", action="store_true",
+                        help="rebuild the 202604 userdebug VM policy with memfd_class for --vm-install-codec")
     parser.add_argument("--vm-animator-scale", choices=("0.0", "1.0"),
                         help="set and read back the guest animator scale just before --vm-gesture")
     parser.add_argument("--vm-gesture", action="store_true",
@@ -355,5 +361,6 @@ if __name__ == "__main__":
     prepare(args.source, args.output, lvds_egl=args.lvds_egl, low_rate=args.low_rate,
             preopt_out=args.preopt_out, widgets=args.widgets, vm_logcat=args.vm_logcat, vm_wake=args.vm_wake,
             vm_render_other=args.vm_render_other, vm_repeat=args.vm_repeat, vm_gesture=args.vm_gesture,
-            vm_animator_scale=args.vm_animator_scale, vm_install_codec=args.vm_install_codec)
+            vm_animator_scale=args.vm_animator_scale, vm_install_codec=args.vm_install_codec,
+            vm_codec_memfd=args.vm_codec_memfd)
     print("Private ext4 VM copy ready. Verify file contents again after edits.")

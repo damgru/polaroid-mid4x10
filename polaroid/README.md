@@ -2911,6 +2911,25 @@ conflicting or duplicated assignments fail the check. The board test
 also checks the property before boot. Recreate earlier VM copies with
 the installation option. Other profiles and existing images are unchanged.
 
+With AIDL the installed user app selected c2.android.avc.decoder.
+The first codec configuration buffer failed with error 14. The enforcing
+guest denied mediaswcodec read and write access to memfd:MessageQueue
+labelled appdomain_tmpfs. No frame passed. Set `DW_INSTALL_AIDL` to
+the private system.raw and data.raw directory for test_vm_codec_policy.
+
+For the matching Linux 7.3.9 software VM only, add `--vm-codec-memfd`
+alongside `--vm-install-codec` during preparation. Use the Android 17
+202604 userdebug profile with matching secilc and sepolicy-analyze in
+the product output. This option recompiles the image's CIL with
+neverallow checks and requires a byte-identical baseline. It adds
+the same policycap as android/mid4x10-vm-memfd.patch, requires only
+the expected capability bit to change and checks that the permissive
+domain list remains limited to userdebug su. It updates the platform
+CIL, precompiled policy and corresponding digest pair together on the
+temporary copy. Keep the option off for other VM tests. This changes
+classification for all memfd users and requires separate assessment
+before use on the physical board.
+
 #### Repeat the display cycle
 
 For a second explicit display cycle, add `--vm-repeat` to `--vm-wake`

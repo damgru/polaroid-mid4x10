@@ -1,0 +1,70 @@
+"""Test the VM-only MessageQueue policy build and its one-bit limit."""
+import os
+from pathlib import Path
+import tempfile
+import unittest
+from unittest.mock import Mock, patch
+
+import vm_codec_policy as policy
+from prepare_vm_copy import prepare, software_guest
+
+
+class PolicyTest(unittest.TestCase):
+    def test_requires_codec_vm(self):
+        with self.assertRaisesRegex(ValueError, "requires --vm-install-codec"):
+            prepare(None, None, vm_codec_memfd=True)
+
+    def test_exact_delta(self):
+        original = bytes(16) + (30).to_bytes(4, "little") + bytes(60)
+        candidate = bytearray(original)
+        candidate[49] = 32
+        fs = Mock()
+        fs.contents.return_value = original
+        plat = policy.PLAT + "plat_sepolicy.cil"
+        sources = {plat: b"(class memfd_file (read write))\n", policy.PLAT + "mapping/202604.cil": b"mapping"}
+
+        def run(base, compiled):
+            with patch.object(policy, "inputs", return_value=sources.copy()), \
+                    patch.object(policy, "compile_policy", side_effect=[base, compiled]):
+                return policy.changes(fs, None, None)
+
+        changes = run(original, bytes(candidate))
+        self.assertEqual(changes[plat], sources[plat] + policy.CAP + b"\n")
+        self.assertEqual(changes[policy.PLAT + policy.DIGEST], changes[policy.BINARY + "." + policy.DIGEST])
+        with self.assertRaisesRegex(ValueError, "reproduce"):
+            run(original[:-1], bytes(candidate))
+        for bad in (original, candidate[:-1], candidate + b"x", candidate[:-1] + b"x"):
+            with self.assertRaisesRegex(ValueError, "unexpected policy changes"):
+                run(original, bad)
+
+    @unittest.skipUnless(os.getenv("DW_INSTALL_AIDL"), "needs the failed MessageQueue trial")
+    def test_input_denial(self):
+        from board_sd import vm_logcat
+        from check_codec_probe import check_package, passed
+        from prepare_vm_copy import CODEC_PATH
+        root = Path(os.environ["DW_INSTALL_AIDL"])
+        fs = software_guest(root / "system.raw")
+        data = root / "data.raw"
+        log = vm_logcat(data)
+        check_package(data, fs.contents(CODEC_PATH), log)
+        self.assertNotIn(policy.CAP, policy.inputs(fs)[policy.PLAT + "plat_sepolicy.cil"])
+        self.assertIn(b"MidCodecProbe: DECODER c2.android.avc.decoder", log)
+        self.assertIn(b"queueCSDInputBuffer failed w/ error 14", log)
+        path = b"/memfd:MessageQueue (deleted)".hex().upper().encode()
+        self.assertTrue(any(b"path=" + path in line and b"scontext=u:r:mediaswcodec:s0" in line
+                            and b"tcontext=u:object_r:appdomain_tmpfs:" in line
+                            and b"permissive=0 app=org.mid4x10.codecprobe" in line
+                            for line in log.splitlines()))
+        self.assertIn(b"MidCodecProbe: FAIL input CodecException", log)
+        self.assertFalse(passed(log))
+
+    @unittest.skipUnless(os.getenv("DW_INSTALL_AIDL") and os.getenv("DW_VM_OUT"),
+                         "needs the archived AIDL userdebug VM and its host tools")
+    def test_policy_rebuild(self):
+        root = Path(os.environ["DW_INSTALL_AIDL"])
+        fs = software_guest(root / "system.raw")
+        tools = Path(os.environ["DW_VM_OUT"]) / "host/linux-x86/bin"
+        with tempfile.TemporaryDirectory() as tmp:
+            changes = policy.changes(fs, Path(tmp), tools)
+        self.assertEqual(len(changes), 4)
+        self.assertIn(policy.CAP, changes[policy.PLAT + "plat_sepolicy.cil"])
