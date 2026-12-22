@@ -27,7 +27,7 @@ from ram.sd_card import MIB, PRODUCT_FSTAB
 from ram.system_disk import first_stage
 from check_mini_storage import populate_uboot, replay_stored, store_uboot
 from sd_boot import pack_card, parameter_slots
-from sd_guard import geometry, partition_table
+from sd_guard import geometry, guard_layout, partition_table
 
 
 def check_system(path):
@@ -311,8 +311,8 @@ def assemble(args, tmp):
     card, zimage, blob, _ = pack_card(options, tmp, args.system, [],
                                         selector_record=args.selector_record)
     uid = str(UUID(partition_table(card)[0]["uuid"]))
-    payload = first_stage(init, sd=True, metadata=True, sd_guard_uuid=uid, sd_extents=geometry(card),
-                          sd_sectors=exact)
+    payload = first_stage(init, sd=True, metadata=True, sd_guard_uuid=uid, sd_sectors=exact,
+                          **guard_layout(card))
     verify_slot(kernel, payload, uid, read_local(zimage, BOOT), blob)
     live = []
     control = None
@@ -393,11 +393,11 @@ def assemble(args, tmp):
         gic_tree(handoff, args.stock_dtb, False)
         check_timer(handoff)
 
-    def boot(mode, *, wrong_capacity=False):
+    def boot(mode, *, negative=None, test_card=None):
         active = mode and dw_card
         case = "accept" if active else "missing-card" if mode else None
-        if wrong_capacity:
-            case = "wrong-capacity"
+        if negative:
+            case = negative
         dw_mode = "services" if services else "mounts"
         if getattr(args, "dw_jitter", None):
             dw_mode = "vm-keystore" if vm_keys else "jitter"
@@ -418,7 +418,7 @@ def assemble(args, tmp):
         def observe_board(sock):
             nonlocal samples
             trace = nullcontext()
-            if active and not wrong_capacity and trace_path is not None:
+            if active and not negative and trace_path is not None:
                 from vm_audio_sched import AudioTrace
                 trace = AudioTrace(args.build / "vmlinux", trace_path)
             with trace as audio_trace:
@@ -430,14 +430,14 @@ def assemble(args, tmp):
                     empty_slot=bool(mode and empty_slot), dw_mode=dw_mode if active else None,
                     lvds=active and lvds, dw_dma=active and dw_dma, vm_render=active and vm_render,
                     audio_trace=audio_trace, dw_gib=dw_gib,
-                    dw_sectors=adjacent if wrong_capacity else exact)
+                    dw_sectors=adjacent if negative == "wrong-capacity" else exact)
 
         decompress(jumps[0][4], kernel, r2, image, result, external_ramdisk=(base, blob),
                    memory_mib=1536, loader_regs=jumps[0], after_image=observe_board,
                    alias_qemu=args.alias_qemu, gic_alias=mode is True,
-                   empty_slot=bool(mode and empty_slot), dw_card=control if wrong_capacity else card if active else None,
+                   empty_slot=bool(mode and empty_slot), dw_card=test_card if negative else card if active else None,
                    lvds=active and lvds, dw_dma=active and dw_dma, dw_data_mib=data_mib,
-                   after_snapshot=audit_snapshot if active and check_data and not wrong_capacity else None,
+                   after_snapshot=audit_snapshot if active and check_data and not negative else None,
                    cpus=2 if args.alias_qemu else 1, cntfrq=RATE if args.alias_qemu else None)
 
     def image_digest():
@@ -450,7 +450,9 @@ def assemble(args, tmp):
             before = image_digest()
         try:
             if control is not None:
-                boot(True, wrong_capacity=True)
+                from sd_guard import changed_card
+                boot(True, negative="wrong-capacity", test_card=control)
+                boot(True, negative="wrong-data-uuid", test_card=changed_card(card, tmp, uid, part=3))
             boot(True)
         finally:
             if dw_card:

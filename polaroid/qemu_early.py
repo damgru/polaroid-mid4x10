@@ -887,7 +887,8 @@ def trace_sd_guard(sock, syms, read, stop, case):
         op = "Z" if enable else "z"
         require(request(sock, f"{op}1,{syms[name]:x},4") == b"OK", "cannot watch SD guard")
 
-    require(case in ("stock-emmc", "wrong-uuid", "wrong-card", "short-data", "missing-card", "wrong-capacity", "accept"),
+    require(case in ("stock-emmc", "wrong-uuid", "wrong-card", "short-data", "missing-card",
+                     "wrong-capacity", "wrong-data-uuid", "accept"),
             "unknown SD guard case")
     watch("sys_reboot")
     watch("sys_execve")
@@ -1221,15 +1222,15 @@ def observe(sock, syms, base, blob, stale, mib=None, remap=None, timer=False, pi
                 stop(syms["load_elf_binary"])
                 if guard_case:
                     trace_sd_guard(sock, syms, read, stop, guard_case)
-                    if guard_case == "wrong-capacity":
+                    if guard_case in ("wrong-capacity", "wrong-data-uuid"):
                         addr, span = word("log_buf"), word("log_buf_len")
                         require(addr >= 0xc0000000 and 1024 <= span <= MIB and span % 1024 == 0,
                                 "unexpected kernel log buffer")
                         log = b"".join(read(addr + i, 1024) for i in range(0, span, 1024))
                         dw_medium(log, dma=dw_dma, gib=dw_gib, sectors=dw_sectors)
                         require(FIRST_STAGE[0] not in log and b"EXT4-fs (mmcblk" not in log,
-                                "wrong-capacity card reached Android or mounted ext4")
-                        print("PASS wrong-capacity control enumerated all four partitions")
+                                f"{guard_case} card reached Android or mounted ext4")
+                        print(f"PASS {guard_case} control enumerated all four partitions")
                     if guard_case != "accept":
                         return
                 if entry is not None:
@@ -1510,9 +1511,9 @@ def early(build, *, memory=False, full_stock=None, irq=False, timer=False, pid1=
                 uid = str(UUID(table["partitions"][0]["uuid"]))
                 packed_kernel = read_local(packed_kernel, BOOT)
                 if qemu_sd_guard:
-                    from sd_guard import geometry
+                    from sd_guard import guard_layout
                     payload = first_stage(init, sd=True, metadata=True, extra=modules,
-                                          sd_guard_uuid=uid, sd_extents=geometry(card))
+                                          sd_guard_uuid=uid, **guard_layout(card))
                 verify_slot(kernel, payload, uid, packed_kernel, packed_blob)
                 kernel = packed_kernel
         elif synthetic_sd:

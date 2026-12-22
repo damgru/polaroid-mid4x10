@@ -3401,7 +3401,7 @@ in multiples of 512 KiB. The example uses a synthetic capacity.
 Only this option compiles the decimal sector count into the ARM
 ramdisk. After confirming media type SD, PID 1 reads
 `/sys/block/mmcblk0/size` on read-only sysfs. It requires an exact
-match before checking all four extents, names and the boot UUID.
+match before checking all four extents, names and partition UUIDs.
 The Linux display string rounds capacity to three significant digits
 and cannot serve as this check. Earlier images and the existing
 `--dw-gib` profiles retain their original partition checks. Copying an
@@ -3422,6 +3422,14 @@ controls stopped before mounting the partitions. Linux reported
 SDHC and the latter SDXC because the Linux MMC driver sets extended
 capacity at C_SIZE 0xffff. The log check requires the corresponding
 card type even when the displayed capacities match.
+
+The exact-size board test also changes a single bit of partition 3's
+UUID in a separate private copy. It verifies both GPT copies and checks
+the remaining partition fields. On the 15,523,840-sector image with
+4 GiB userdata, Linux enumerated all four partitions. PID 1 paused
+before ext4 mounts or Android exec. The original image reached second
+stage with an unchanged backing file. This detects a mixed partition
+table but cannot detect payload replacement under identical UUIDs.
 
 #### More space for Android apps on a private SD image
 
@@ -4502,19 +4510,19 @@ For a separate check inside PID 1, append `--qemu-sd-guard` to the
 Android monitor command. The [CPU0-only SD test](kernel/README.md#checking-the-card-before-mounting-data)
 also supports this check with the board CPU description and no virtual monitor. This requires clang and lld. It adds a static
 ARM program at /init only in this test ramdisk and preserves the AOSP
-binary as /init.android. The expected boot partition UUID is compiled
-into the program after GPT creation. It mounts proc read-only, checks
+binary as /init.android. After GPT creation the packer compiles all four
+distinct, nonzero partition UUIDs into the program. It mounts proc read-only, checks
 the kernel arguments and the two fields in /proc/bootconfig, unmounts
 proc and mounts sysfs read-only. This profile expects the only storage
 card at mmcblk0. The guard allows 100 retries at 100 ms intervals for
 Linux to discover the SD card. It checks the kernel card type (SD),
 the four partition names in order (boot, system, mid4x10-data,
-mid4x10-meta) and the actual boot PARTUUID from the partition uevent.
+mid4x10-meta) and the matching PARTUUID in each partition uevent.
 For guarded card images the packer also embeds the four start sectors
 and lengths from the generated, checked GPT. PID 1 compares the kernel's
 decimal sysfs start and size attributes in 512-byte sectors. Rebuild
-the guarded ramdisk after resizing or moving a partition. Existing
-images retain their previous checks. The CPU0-only test shortens data
+the guarded ramdisk after resizing, moving or regenerating any GPT
+partition identity. Existing images retain their previous checks. The CPU0-only test shortens data
 by one sector on a disposable disk, confirms that all other partition
 fields match, then checks that PID 1 pauses before mounting anything
 from that disk. The layout check cannot identify a bit-for-bit clone,

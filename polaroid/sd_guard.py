@@ -41,8 +41,26 @@ def geometry_flags(extents):
     return ["-DSD_GEOMETRY={" + ",".join(f'"{n}"' for n in extents) + "}"]
 
 
-def build(uid, *, extents=None, sectors=None):
-    flags = geometry_flags(extents)
+def guard_layout(card):
+    parts = partition_table(card)
+    return dict(sd_extents=tuple(p[k] for p in parts for k in ("start", "size")),
+                sd_uuids=tuple(str(UUID(p["uuid"])) for p in parts))
+
+
+def uuid_flags(uid, uuids):
+    if uuids is None:
+        return []  # Older standalone guard callers only supplied the boot UUID.
+    require(isinstance(uuids, (tuple, list)) and len(uuids) == 4 and all(isinstance(v, str) for v in uuids)
+            and uuids[0] == uid and len(set(uuids)) == 4,
+            "expected four distinct SD partition UUIDs starting with boot")
+    for value in uuids:
+        parsed = UUID(value)
+        require(parsed.int and str(parsed) == value, "invalid SD partition UUID")
+    return ["-DSD_PART_UUIDS={" + ",".join(f'"PARTUUID={v}"' for v in uuids) + "}"]
+
+
+def build(uid, *, extents=None, sectors=None, uuids=None):
+    flags = geometry_flags(extents) + uuid_flags(uid, uuids)
     if sectors is not None:
         from fit_sd_image import check_sectors
         check_sectors(sectors)
@@ -101,18 +119,28 @@ def shortened_data(card, negative):
     return disk
 
 
-def changed_card(card, negative, uid):
-    disk = negative / "changed.raw"
-    # Keep the loader, XBC and initramfs identical. Only the private
-    # copy of the GPT gets a different boot partition UUID.
-    require(card.is_file() and not card.is_symlink(), "expected a regular SD image")
+def changed_card(card, negative, uid, *, part=1):
+    """Keep the original boot slot and all GPT fields except one partition UUID."""
+    require(part in (1, 3), "expected boot or data UUID control")
+    disk = negative / ("changed.raw" if part == 1 else "wrong-data-uuid.raw")
+    expected = partition_table(card)
+    require(UUID(expected[0]["uuid"]) == UUID(uid), "wrong source boot UUID")
+    changed = UUID(int=UUID(expected[part - 1]["uuid"]).int ^ 1)
+    require(changed.int and all(changed != UUID(p["uuid"]) for p in expected), "control UUID collision")
+    require(not disk.exists() and not disk.is_symlink(), "expected fresh negative control")
     subprocess.run(["cp", "--reflink=auto", "--sparse=always", card, disk], check=True)
-    changed = UUID(int=UUID(uid).int ^ 1)
-    subprocess.run(["sfdisk", "--no-reread", "--no-tell-kernel", "--part-uuid", disk, "1",
+    disk.chmod(0o600)
+    subprocess.run(["sfdisk", "--no-reread", "--no-tell-kernel", "--part-uuid", disk, str(part),
                     str(changed)], check=True, stdout=subprocess.DEVNULL)
-    for image, expected in ((card, UUID(uid)), (disk, changed)):
-        value = subprocess.check_output(["sfdisk", "--part-uuid", image, "1"], text=True)
-        require(UUID(value.strip()) == expected, "wrong boot UUID after GPT edit")
+    subprocess.run(["sfdisk", "--verify", disk], check=True, capture_output=True)
+    require(partition_table(card) == expected, "source GPT changed")
+    expected[part - 1]["uuid"] = str(changed)
+    actual = partition_table(disk)
+    for entry in expected + actual:
+        entry.pop("node", None)
+        entry["uuid"] = str(UUID(entry["uuid"]))
+    require(actual == expected, "UUID control changed other GPT fields")
+    disk.chmod(0o400)
     return disk
 
 

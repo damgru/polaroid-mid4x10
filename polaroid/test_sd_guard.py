@@ -9,10 +9,11 @@ import tempfile
 import unittest
 
 from ram.system_disk import first_stage
-from sd_guard import ACCEPT, PROBE, REJECT, SOURCE, build, geometry, geometry_flags, shortened_data, verify
+from sd_guard import ACCEPT, PROBE, REJECT, SOURCE, build, geometry, geometry_flags, shortened_data, uuid_flags, verify
 
 
 UID = "12345678-9abc-4def-8123-456789abcdef"
+UUIDS = tuple(str(i) + UID[1:] for i in range(1, 5))
 CMD = b"console=ttyGS0  rdinit=/init storagemedia=sd\n"
 HW = b'androidboot.hardware = "mid4x10"\n'
 BOOT = f'androidboot.boot_part_uuid = "{UID}"\n'.encode()
@@ -92,11 +93,64 @@ class GuardTest(unittest.TestCase):
             subprocess.run(["sfdisk", "--no-reread", "--no-tell-kernel", card],
                            input=table, text=True, stdout=subprocess.PIPE, check=True)
             original = geometry(card)
+            from sd_guard import changed_card, guard_layout
+            ids = guard_layout(card)["sd_uuids"]
+            card.chmod(0o400)
+            for part in (1, 3):
+                control = changed_card(card, directory, ids[0], part=part)
+                other = guard_layout(control)["sd_uuids"]
+                self.assertEqual(geometry(control), original)
+                self.assertEqual([i for i in range(4) if ids[i] != other[i]], [part - 1])
+                self.assertEqual(guard_layout(card)["sd_uuids"], ids)
+                with self.assertRaisesRegex(ValueError, "fresh negative"):
+                    changed_card(card, directory, ids[0], part=part)
+            card.chmod(0o600)
             disk = shortened_data(card, directory)
             self.assertEqual(geometry(card), original)
             self.assertEqual(geometry(disk), original[:5] + (original[5] - 1,) + original[6:])
             with self.assertRaisesRegex(ValueError, "fresh negative"):
                 shortened_data(card, directory)
+
+    def test_uuid_flags(self):
+        self.assertEqual(uuid_flags(UID, None), [])
+        self.assertTrue(uuid_flags(UID, UUIDS))
+        for bad in ((), UUIDS[:-1], UUIDS + ("5" + UID[1:],), ("5" + UID[1:],) + UUIDS[1:]):
+            with self.subTest(uuids=bad), self.assertRaises(ValueError):
+                uuid_flags(UID, bad)
+        for index, uid in enumerate(UUIDS):
+            for invalid in (None, 42, "", "invalid", "00000000-0000-0000-0000-000000000000",
+                            uid.upper(), uid.replace("-", ""), UUIDS[index - 1]):
+                with self.subTest(index=index, invalid=invalid), self.assertRaises(ValueError):
+                    uuid_flags(UID, UUIDS[:index] + (invalid,) + UUIDS[index + 1:])
+
+    def test_ramdisk_partition_uuids(self):
+        args = dict(sd=True, metadata=True, sd_uuids=UUIDS)
+        with self.assertRaises(ValueError):
+            first_stage(b"original", **args)
+        payload = gzip.decompress(first_stage(b"original", sd_guard_uuid=UID, **args))
+        for uid in UUIDS:
+            self.assertIn(f"PARTUUID={uid}".encode(), payload)
+
+    def test_partition_uuids(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            lib = Path(tmp) / "guard.so"
+            subprocess.run(["cc", "-Wall", "-Wextra", "-Werror", "-fPIC", "-shared", "-DSD_GUARD_HOST",
+                            f'-DSD_BOOT_UUID="{UID}"', *uuid_flags(UID, UUIDS), SOURCE, "-o", lib], check=True)
+            partition = ctypes.CDLL(str(lib)).sd_guard_partition
+            partition.argtypes = [ctypes.c_ulong, ctypes.c_char_p, ctypes.c_ulong]
+            names = ("boot", "system", "mid4x10-data", "mid4x10-meta")
+            for number, (name, uid) in enumerate(zip(names, UUIDS), 1):
+                prefix = f"MAJOR=179\nPARTNAME={name}\n".encode()
+                field = f"PARTUUID={uid}\n".encode()
+                other = f"PARTUUID={UUIDS[number % 4]}\n".encode()
+                event = prefix + field
+                for index in range(6):
+                    with self.subTest(number=number, index=index):
+                        self.assertEqual(bool(partition(index, event, len(event))), number == index)
+                for bad in (b"", other, field + field, field + other, other + field, field[:-1],
+                            b"OTHER" + field, field.replace(b"abcdef", b"abcdee")):
+                    with self.subTest(number=number, bad=bad):
+                        self.assertFalse(partition(number, prefix + bad, len(prefix + bad)))
 
     def test_exact_capacity(self):
         with tempfile.TemporaryDirectory() as tmp:

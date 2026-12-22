@@ -115,9 +115,16 @@ int sd_guard_partition(word part, const char *buf, word size)
     static const char *const names[] = {
         "PARTNAME=boot", "PARTNAME=system", "PARTNAME=mid4x10-data", "PARTNAME=mid4x10-meta"
     };
-    return part >= 1 && part <= 4 && buf && size && size <= LIMIT &&
-           field(buf, size, "PARTNAME", names[part - 1]) &&
-           (part != 1 || field(buf, size, "PARTUUID", "PARTUUID=" SD_BOOT_UUID));
+    if (part < 1 || part > 4 || !buf || !size || size > LIMIT ||
+        !field(buf, size, "PARTNAME", names[part - 1]))
+        return 0;
+#ifdef SD_PART_UUIDS
+    static const char *const uuids[] = SD_PART_UUIDS;
+    _Static_assert(sizeof(uuids) / sizeof(*uuids) == 4, "expected four partition UUIDs");
+    return field(buf, size, "PARTUUID", uuids[part - 1]);
+#else
+    return part != 1 || field(buf, size, "PARTUUID", "PARTUUID=" SD_BOOT_UUID);
+#endif
 }
 
 int sd_guard_type(const char *buf, word size)

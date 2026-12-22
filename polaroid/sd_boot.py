@@ -243,11 +243,11 @@ def pack_card(args, tmp, system, modules, *, selector_record=False):
     require(len(kernel) >= 48 and struct.unpack_from("<III", kernel, 36) ==
             (0x016f2818, 0, len(kernel)), "invalid zImage")
     if guarded:
-        from sd_guard import geometry
+        from sd_guard import guard_layout
     payload = system_disk.first_stage((args.product / "ramdisk/init").read_bytes(), sd=True,
                                       extra=modules, metadata=metadata, sd_guard_uuid=uuid if guarded else None,
-                                      sd_extents=geometry(card) if guarded else None,
-                                      sd_sectors=getattr(args, "sd_sectors", None))
+                                      sd_sectors=getattr(args, "sd_sectors", None),
+                                      **(guard_layout(card) if guarded else {}))
     if use_config:
         payload = sd_bootconfig(payload, uuid)
         # Model firmware dropping both Android properties, keeping VM hardware options.

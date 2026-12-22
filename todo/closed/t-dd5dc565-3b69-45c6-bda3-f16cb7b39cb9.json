@@ -1,0 +1,19 @@
+{
+  "tadu": 2,
+  "id": "t-dd5dc565-3b69-45c6-bda3-f16cb7b39cb9",
+  "title": "Reject mismatched system, data and metadata GPT UUIDs in Android SD PID 1",
+  "state": "done",
+  "category": "general",
+  "type": "task",
+  "priority": "high",
+  "created": "2026-12-22",
+  "started": "2026-12-22",
+  "assignees": [
+    "agent:codex"
+  ],
+  "closed": "2026-12-22",
+  "result": "Reject mismatched system, data and metadata GPT UUIDs in Android SD PID 1",
+  "evidence": [
+    "All four PARTUUIDs compiled and checked. Host parser cases for missing, duplicate and changed fields, plus real ARM QEMU rejection of a one-bit data UUID change with four enumerated partitions and no ext4. Matching image reached second stage. 207 passed and 24 skipped."
+  ]
+}
