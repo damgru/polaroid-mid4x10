@@ -867,6 +867,36 @@ a Rockchip-to-Lima test. Two VKMS instances cannot prove cross-driver
 compatibility, GPU synchronization, Mesa rendering or physical scanout.
 Never install the VKMS test library on hardware.
 
+### Diskless Rockchip export to a VKMS render client
+
+Use the Android SD kernel with the LVDS and PHY patches, modular VKMS
+and no synthetic Rockchip render node. Supply the inactive DTB from
+the wait-panel build and the private QEMU with GIC aliases and LVDS.
+Keep the module and both libraries outside all product images.
+
+```sh
+bash polaroid/kernel/build-qemu-vkms.sh "$ANDROID_SD_BUILD" "$lab/vkms-peer"
+python3 -B polaroid/android/build_lvds_gralloc.py --rockchip-vkms "$AOSP" "$lab/rockchip-vkms"
+python3 -B polaroid/rockchip_mapper.py --aosp "$AOSP" --product "$PRODUCT_OUT" \
+  --build "$ANDROID_SD_BUILD" --qemu "$IRQ_QEMU" \
+  --panel-tree "$WAIT_PANEL_BUILD/rk3126-midb147pce51-wait.dtb" \
+  --driver "$lab/rockchip-vkms/libminigbm_gralloc.so" \
+  --mapper "$lab/lvds-mapper/mapper.minigbm.so" --vkms "$lab/vkms-peer/vkms.ko"
+```
+
+This one-core, 512 MiB Linux guest starts directly at a RAM trampoline.
+The temporary tree uses the virtual CPU ID, ARM timer, PL011 and PSCI
+reset via HVC. Without that reset interface the first guest halted
+after reporting a failed reboot. QEMU exits on reset with `-no-reboot`.
+No bootloader, storage, network or Android framework participates.
+
+Rockchip bound VOP and LVDS on card0 before VKMS registered on minor 1.
+The ARM client used renderD128 under UID 10064 and could not open card0.
+The two processes verified 1024×600 and 1×1 pixels with legacy handles
+and both metadata backings, including the reserved region. This checks
+the kernel exporter and CPU mapping across different DRM drivers.
+Lima import, GPU execution and physical scanout remain untested here.
+
 ### PWM backlight policy
 
 The class directory lets drm_hwcomposer enumerate devices. The actual

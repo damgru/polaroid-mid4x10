@@ -19,6 +19,8 @@ static struct driver *mid4x10_driver(int fd)
         return nullptr;
 #ifdef MID4X10_TEST_VKMS_PAIR
     const char *expected = "vkms";
+#elif defined(MID4X10_TEST_ROCKCHIP_VKMS)
+    const char *expected = allocator ? "rockchip" : "vkms";
 #else
     const char *expected = allocator ? "rockchip" : "lima";
 #endif

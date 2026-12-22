@@ -191,6 +191,35 @@ MIDB147PCE51: Android child exited cleanly
         with self.assertRaises(ValueError):
             verify(log, True, split=True)
 
+    def test_rockchip_mapper_requires_driver_order_and_reset(self):
+        from rockchip_mapper import verify
+
+        log = b"""2007c000.gpio: probed
+1010e000.vop: Adding to iommu group 0
+rockchip-drm display-subsystem: bound 1010e000.vop (ops)
+rockchip-drm display-subsystem: bound lvds (ops)
+[drm] Initialized rockchip 1.0.0 for display-subsystem on minor 0
+[drm] Initialized vkms 1.0.0 for vkms on minor 1
+VKMS separate devices card0 renderD128 verified
+VKMS Mapper5 uid=10064 card0=EACCES renderD128 1024x600 CPU pixels verified
+VKMS card0 readback confirmed 1024x600 pixels=614400
+VKMS Mapper5 uid=10064 card0=EACCES renderD128 1x1 CPU pixels verified
+VKMS card0 readback confirmed 1x1 pixels=1
+VKMS mapper PASS
+MIDB147PCE51: Android child exited cleanly
+reboot: Restarting system
+"""
+        verify(log, None)
+        lines = log.splitlines()
+        for bad in (b"\n".join(lines[:4] + [lines[5], lines[4]] + lines[6:]),
+                    log.replace(b"minor 1", b"minor 0"), log.replace(b"renderD128", b"renderD129"),
+                    log.replace(b"614400", b"614399"), log + b"Reboot failed",
+                    log + b"QEMU Rockchip render node enabled", log + b"1010e300.iommu: Error"):
+            with self.subTest(log=bad), self.assertRaises(ValueError):
+                verify(bad, None)
+        with self.assertRaises(ValueError):
+            verify(log, "heap")
+
     def test_lima_selection(self):
         src = Path(__file__).parent / "android/test_lima_client.cc"
         with tempfile.TemporaryDirectory() as tmp:
@@ -225,6 +254,8 @@ MIDB147PCE51: Android child exited cleanly
                 early(root, dw_lvds_mapper=lib)
             with self.assertRaisesRegex(ValueError, "single library"):
                 build(root, root, mapper=True, render=True)
+            with self.assertRaisesRegex(ValueError, "single library"):
+                build(root, root, lima=True, rockchip_vkms=True)
 
     @unittest.skipUnless(os.getenv("LVDS_MAPPER"), "requires private Android ARM Mapper5")
     def test_lvds_mapper(self):

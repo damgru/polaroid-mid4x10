@@ -13,6 +13,7 @@
   ],
   "notes": [
     "ARM allocator and import-only client passed VKMS role test with both metadata backings. Board build refused VKMS. Real Rockchip to Lima DMA-BUF import and GPU rendering still unverified.",
-    "Six isolated ARM boots passed across single and separate VKMS devices. The split client used renderD129 without access to card0, read back 1024x600 and 1x1 with legacy, heap and memfd handles. Both metadata modes verified the reserved region. Lima correctly rejected VKMS. Real Rockchip to Lima transfer remains outstanding."
+    "Six isolated ARM boots passed across single and separate VKMS devices. The split client used renderD129 without access to card0, read back 1024x600 and 1x1 with legacy, heap and memfd handles. Both metadata modes verified the reserved region. Lima correctly rejected VKMS. Real Rockchip to Lima transfer remains outstanding.",
+    "A diskless ARM guest now exports from real Rockchip DRM card0 with VOP and LVDS to VKMS renderD128 on a separate device. All three handle modes and PSCI reset passed, along with three two-VKMS regression boots and 15 graphics tests. Lima GPU import and physical scanout still outstanding."
   ]
 }

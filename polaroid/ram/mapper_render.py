@@ -78,7 +78,7 @@ def compile_metadata(aosp, system, library):
     ], check=True)
 
 
-def payload(system, executable, library, control, mode=None, mapper=None, *, split=False):
+def payload(system, executable, library, control, mode=None, mapper=None, *, split=False, vkms=None):
     vendor = system / "vendor/lib"
     roots = (system / "lib/bootstrap", vendor, system / "lib", system / "system_ext/lib")
     files = {"libminigbm_gralloc.so": library}
@@ -107,6 +107,10 @@ def payload(system, executable, library, control, mode=None, mapper=None, *, spl
         ("system/bin/linker", 0o100755, (system / "bin/bootstrap/linker").read_bytes()),
         ("system/bin/probe", 0o100755, executable.read_bytes()),
     ])
+    if vkms:
+        if split or control:
+            raise ValueError("the Rockchip exporter requires a dedicated VKMS peer")
+        entries.append(("vkms.ko", 0o100400, vkms.read_bytes()))
     if split:
         entries.append(("split", 0o100444, b""))
     if control:
@@ -120,12 +124,16 @@ def payload(system, executable, library, control, mode=None, mapper=None, *, spl
     return build(thumb=True, extra=entries, first_stage=True)
 
 
-def verify(log, control, mode=None, require_reserved=False, *, split=False):
+def verify(log, control, mode=None, require_reserved=False, *, split=False, rockchip=False):
     reserved = True
+    if rockchip and (split or control):
+        raise ValueError("the Rockchip exporter requires a dedicated VKMS peer")
     if split and control:
         raise ValueError("the legacy control requires a single device")
     render = b"renderD129" if split else b"renderD128"
-    expected = [b"VKMS separate devices card0 renderD129 verified"] if split else []
+    expected = []
+    if split or rockchip:
+        expected.append(b"VKMS separate devices card0 " + render + b" verified")
     if control:
         expected.append(b"VKMS control: renderD128 imported 1024x600, valid lock rejected")
         expected.append(b"VKMS control PASS")

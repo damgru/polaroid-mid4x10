@@ -11,9 +11,10 @@ DIGEST = "98e9054d5f98c3d107c25be6ac240c0b4bb858717860657641479595d3ec3103"
 LIB = "libminigbm_gralloc.so"
 
 
-def build(aosp, dest, *, render=False, mapper=False, lima=False, vkms_pair=False):
-    if sum((render, mapper, lima, vkms_pair)) > 1:
+def build(aosp, dest, *, render=False, mapper=False, lima=False, vkms_pair=False, rockchip_vkms=False):
+    if sum((render, mapper, lima, vkms_pair, rockchip_vkms)) > 1:
         raise ValueError("choose a single library")
+    split = lima or vkms_pair or rockchip_vkms
     if mapper:
         source = "external/minigbm/cros_gralloc/mapper_stablec/Mapper.cpp"
         digest = "1654d05e943bf07040285904173af8ca8adf710771fc2ecc79f7fa87a169a482"
@@ -35,7 +36,7 @@ def build(aosp, dest, *, render=False, mapper=False, lima=False, vkms_pair=False
     commands = subprocess.check_output(["prebuilts/build-tools/linux-x86/bin/ninja", "-f",
                                         "out-mid4x10/combined-polaroid_mid4x10.ninja",
                                         "-t", "commands", target], cwd=aosp, text=True)
-    if (lima or vkms_pair) and "-DDRV_ROCKCHIP" in commands:
+    if split and "-DDRV_ROCKCHIP" in commands:
         raise ValueError("the split driver requires the standard Rockchip dumb backend")
     compile_cmd, = [shlex.split(line) for line in commands.splitlines() if line.endswith(" " + source)]
     link_cmd = shlex.split(commands.splitlines()[-1])
@@ -52,20 +53,23 @@ def build(aosp, dest, *, render=False, mapper=False, lima=False, vkms_pair=False
     src.write_bytes((aosp / source).read_bytes())
     subprocess.run(["git", "apply", "--unidiff-zero", "-p3" if mapper else "-p2",
                     Path(__file__).with_name(patch_name).resolve()], cwd=dest, check=True)
-    if render or lima or vkms_pair:
+    if render or split:
         base_dir = Path(__file__).resolve().parent
         patch = (base_dir / "mid4x10-vkms-render.patch").read_bytes()
         patch = (patch.replace(b"VKMS only exposes", b"The Rockchip display controller has")
                  .replace(b'"vkms"', b'"rockchip"').replace(b"VKMS", b"Rockchip"))
         subprocess.run(["git", "apply", "--unidiff-zero", "-p2", "-"], cwd=dest, input=patch, check=True)
         compile_cmd.extend(["-iquote", str(base_dir / "vkms")])
-        if lima or vkms_pair:
+        if split:
             data = src.read_bytes()
             create = b"drv = drv_create(fd, NULL);"
             marker = b"QEMU Rockchip render client"
             if data.count(create) != 1 or data.count(marker) != 1:
                 raise ValueError("unexpected render client initialization")
             role = b"VKMS split test" if vkms_pair else b"Lima render client"
+            if rockchip_vkms:
+                role = b"Rockchip to VKMS test"
+                compile_cmd.append("-DMID4X10_TEST_ROCKCHIP_VKMS")
             src.write_bytes(data.replace(b'#include "vm_import.h"', b'#include "lima_client.h"\n#include "vm_import.h"')
                             .replace(create, b"drv = mid4x10_driver(fd);").replace(marker, role))
             compile_cmd.extend(["-iquote", str(base_dir)])
@@ -86,7 +90,7 @@ def build(aosp, dest, *, render=False, mapper=False, lima=False, vkms_pair=False
         return
     binary = (dest / LIB).read_bytes()
     for tag, enabled in ((b"QEMU Rockchip render client", render), (b"Lima render client", lima),
-                         (b"VKMS split test", vkms_pair)):
+                         (b"VKMS split test", vkms_pair), (b"Rockchip to VKMS test", rockchip_vkms)):
         if (tag + b": guarded PRIME imports" in binary) != enabled:
             raise ValueError("unexpected render client selection")
     if b"Failed to release Rockchip master" not in binary:
@@ -100,8 +104,9 @@ if __name__ == "__main__":
     mode = parser.add_mutually_exclusive_group()
     mode.add_argument("--lima", action="store_true", help="Rockchip allocator and Lima import clients")
     mode.add_argument("--vkms-pair", action="store_true", help="test both node roles on VKMS only")
+    mode.add_argument("--rockchip-vkms", action="store_true", help="VM-only Rockchip export to VKMS")
     mode.add_argument("--mapper", action="store_true", help="rebuild Mapper5 with the reserved region fix")
     mode.add_argument("--render", action="store_true", help="VM-only Rockchip render node imports")
     args = parser.parse_args()
     build(args.aosp.resolve(), args.output.resolve(), render=args.render, mapper=args.mapper,
-          lima=args.lima, vkms_pair=args.vkms_pair)
+          lima=args.lima, vkms_pair=args.vkms_pair, rockchip_vkms=args.rockchip_vkms)
