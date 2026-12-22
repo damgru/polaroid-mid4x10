@@ -99,6 +99,18 @@ LVDS_DESKTOP_LOG = BRIGHTNESS_LOG.replace(
 
 # Serial shell in a fresh QEMU snapshot only. The keyguard's own display
 # timeout can expire before SystemUI finishes its first transition.
+BOOT_LOCK = (
+    b'logcat -b main -d -s KeyguardTransitionRepository:I "*:S" | '
+    b'grep -qF "FINISHED transition: TransitionStep(from=OFF, to=LOCKSCREEN, value=1.0, transitionState=FINISHED" '
+)
+REPEAT_LOCK = (
+    b'logcat -b main -d -v raw -s KeyguardTransitionRepository:I "*:S" | '
+    b'grep -F "FINISHED transition: TransitionStep(" | '
+    b'sed -n "/from=LOCKSCREEN, to=GONE,/,\\$p" | tail -n 1 | '
+    b'grep -Eq "^FINISHED transition: TransitionStep[(]from=(DOZING|AOD|OFF), '
+    b'to=LOCKSCREEN, value=1[.]0, transitionState=FINISHED," '
+)
+
 _WAKE_TEMPLATE = (
     b'[ "$(getprop sys.boot_completed)" = 1 ] && '
     b'settings put global stay_on_while_plugged_in 7 && '
@@ -106,8 +118,7 @@ _WAKE_TEMPLATE = (
     b'(for i in 1 2 3 4 5 6 7 8; do sleep 10; '
     b'dumpsys -t 25 power | grep -qx "  mStayOn=true" || continue; '
     b'dumpsys -t 35 window displays | grep -qx "    mAwake=true mScreenOnEarly=true mScreenOnFully=true" || continue; '
-    b'logcat -b main -d -s KeyguardTransitionRepository:I "*:S" | '
-    b'grep -qF "FINISHED transition: TransitionStep(from=OFF, to=LOCKSCREEN, value=1.0, transitionState=FINISHED" '
+    + BOOT_LOCK +
     b'&& exit 0; done; exit 1) && '
     b'echo MID4X10-awake && '
     # A partial dump can already contain the expected two lines. Preserve

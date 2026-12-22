@@ -37,6 +37,11 @@ def server_fork(zygote, log):
     return starts[0][1], log[starts[0].end():]
 
 
+def stamp(match):
+    date, time = match[0].split()[:2]
+    return datetime.strptime((b"2000-" + date + b" " + time).decode(), "%Y-%m-%d %H:%M:%S.%f")
+
+
 def dismissal_timing(log, server, *, startup=False):
     """Diagnose the specific VM timeout race without accepting a launcher boot."""
     def one(pattern, label):
@@ -53,10 +58,6 @@ def dismissal_timing(log, server, *, startup=False):
     invoke = one(uid + rb" +" + pid + rb" +" + pid +
                  rb" I LegacyActivityStarterInternalImpl: Invoking dismissKeyguardThenExecute, "
                  rb"afterKeyguardGone: false", "SystemUI invocation")
-    def stamp(match):
-        date, time = match[0].split()[:2]
-        return datetime.strptime((b"2000-" + date + b" " + time).decode(), "%Y-%m-%d %H:%M:%S.%f")
-
     def elapsed(event):
         value = (stamp(event) - stamp(request)).total_seconds()
         require(0 <= value < 3600, "discontinuous VM clock")
@@ -143,6 +144,30 @@ def check_wake_transition(log, server, owners, *, repeat=False):
     after = lifecycle.findall(log, events[-1].end())
     require(after[-2:] == [b"resume", b"top_resumed_gained"],
             "Launcher3 did not resume and regain top state after wake")
+
+
+def check_repeat_input(log, server, owners):
+    """Time the Launcher window callback separately from the top activity."""
+    system = check_processes(log, server)
+    _, (pid, uid), _, _ = owners
+    component = re.escape(HOME + b"/" + CLASS)
+    wakes = list(re.finditer(system + rb"screen_toggled: 1\r?$", log, re.M))
+    require(len(wakes) == 3, "missing two wake events")
+    enter = re.compile(system + rb"input_focus: \[Focus entering [0-9a-f]+ " + component + rb",reason=", re.M)
+    callback = re.compile(STAMP + uid + rb" +" + pid + rb" +" + pid
+                          + rb" I input_focus: ViewRootImpl focus=(true|false) for " + component + rb"\r?$", re.M)
+    sleep = re.search(system + rb"PowerManagerService: Going to sleep due to sleep_button ", log, re.M)
+    require(sleep and wakes[1].end() < sleep.start() < wakes[2].start(), "missing second sleep")
+    timings = []
+    for wake, end in ((wakes[1], sleep.start()), (wakes[2], len(log))):
+        entries = list(enter.finditer(log, wake.end(), end))
+        states = list(callback.finditer(log, wake.end(), end))
+        require(entries and states and states[-1][1] == b"true" and entries[-1].start() < states[-1].start(),
+                "missing Launcher3 input focus confirmation")
+        elapsed = (stamp(states[-1]) - stamp(wake)).total_seconds()
+        require(0 <= elapsed < 3600, "discontinuous VM input clock")
+        timings.append(elapsed)
+    return tuple(timings)
 
 
 def check_keyguard(windows):

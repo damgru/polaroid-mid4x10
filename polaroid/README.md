@@ -2881,6 +2881,18 @@ request and the simulated PWM reached zero twice. The event timestamps
 alone do not measure time asleep. No audio restart, display 0 present
 failure, ANR, tombstone or DropBox crash was observed over 480 samples.
 
+The repeated wake check also pairs each system_server input focus transfer
+with the matching Launcher3 main thread's ViewRootImpl callback. On replay
+the input delays from the two screen-on events were 56.66 and 72.45 guest
+seconds. After the second wake NotificationShade took focus. SystemUI
+finished LOCKSCREEN to GONE at 59.44 s. The Launcher window got input
+35.85 s after the activity's final top-state gain. These times measure
+window focus only. A physical touch and its response remain untested.
+
+The second dismissal now waits for the latest completed transition to end
+at LOCKSCREEN after the first LOCKSCREEN to GONE. A boot-time OFF to
+LOCKSCREEN record alone would be stale. Missing history stops the helper.
+
 To replay from polaroid, set `DW_WAKE_REPEAT` to the private directory
 with the matching private.log and journal-replayed data.raw and run
 `python3 -B -m unittest test_board_sd.BoardSdTest.test_repeated_desktop`.

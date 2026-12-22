@@ -1,0 +1,17 @@
+{
+  "tadu": 2,
+  "id": "t-f4a65ac3-7e2b-4917-bee7-ced764f30a7c",
+  "title": "Verify Android input focus after repeated screen wake and avoid stale lock transitions",
+  "state": "in_progress",
+  "category": "general",
+  "type": "task",
+  "priority": "high",
+  "created": "2026-12-22",
+  "started": "2026-12-22",
+  "assignees": [
+    "agent:codex"
+  ],
+  "notes": [
+    "Replayed both server and app input focus confirmations at 56.66 and 72.45 guest seconds. Guard against reusing boot keyguard state during second dismissal. Synthetic state tests and original successful trial replay pass, 91 tests passed and 12 skipped. Separate private restore test verified 833 entries in virtual ARM only."
+  ]
+}

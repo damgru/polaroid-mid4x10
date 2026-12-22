@@ -73,7 +73,7 @@ on property:sys.boot_completed=1
 
 
 def wake_script(*, repeat=False):
-    from ram.secure_guest import EARLY_HOME
+    from ram.secure_guest import BOOT_LOCK, EARLY_HOME, REPEAT_LOCK
     # Non-quiet grep consumes the complete dump even after a match.
     home = EARLY_HOME.replace(b"grep -qx ", b"grep -x >/dev/null ") if repeat else EARLY_HOME
     # EARLY_HOME requires user 0 with no credential before requesting dismissal.
@@ -84,6 +84,10 @@ def wake_script(*, repeat=False):
             + home + b"\nsleep 90\ndumpsys -t 90 window -a >/data/local/tmp/windows.txt && echo done\n")
     if not repeat:
         return first
+    # The boot OFF -> LOCKSCREEN entry remains in logcat during the
+    # second wake. Only use the latest completed transition for this gate.
+    second = home.replace(BOOT_LOCK, REPEAT_LOCK)
+    require(second != home, "missing lock screen readiness check")
     return first + (
         b'[ "$ready" = 0 ] && grep -qE "^  mCurrentFocus=Window.* u0 com[.]android[.]launcher3/" /data/local/tmp/windows.txt || exit 1\n'
         b'exec >/data/local/tmp/repeat.txt 2>&1 || exit 1\n'
@@ -95,7 +99,7 @@ def wake_script(*, repeat=False):
         b'grep -E "^  mScreenState=|^ok$|DUMP TIMEOUT|Permission Denial|Permission denied"); '
         b'[ "$display" = "$(printf "  mScreenState=OFF\\nok")" ] && { echo asleep; break; }; '
         b'[ "$i" != 6 ] || exit 1; done\n'
-        + home
+        + second
         + b'\n[ "$ready" = 0 ] || exit 1\nsleep 90\n'
         b'dumpsys -t 90 window -a >/data/local/tmp/repeat-windows.txt && echo done\n'
     )

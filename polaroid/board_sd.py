@@ -198,6 +198,9 @@ def inspect_vm_data(tmp, *, samples=None, wake=False, repeat=False):
                           fs.contents("/local/tmp/windows.txt", limit=4 << 20), identity)
             print("PASS focused Launcher3 and drawn status bar in both post-wake window dumps")
             if repeat:
+                from check_launch import check_repeat_input
+                times = check_repeat_input(log, *identity)
+                print("Launcher input focus after each screen-on (guest seconds):", *times)
                 check_vm_wake(samples, fs.contents("/local/tmp/repeat.txt"),
                               fs.contents("/local/tmp/repeat-windows.txt", limit=4 << 20), identity, second=True)
                 print("PASS explicit second sleep and return to the same desktop")

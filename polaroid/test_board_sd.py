@@ -1,6 +1,7 @@
 """Validate the guarded Android SD system image and kernel arguments."""
 from argparse import Namespace
 import os
+import re
 import shutil
 import subprocess
 from pathlib import Path
@@ -121,6 +122,15 @@ class BoardSdTest(unittest.TestCase):
         identity = board_sd.check_vm_user_boot(samples, log, wake=True)
         check_wake_transition(log, *identity, repeat=repeat)
         if repeat:
+            from check_launch import check_repeat_input
+            self.assertEqual(len(check_repeat_input(log, *identity)), 2)
+            for marker in (rb"input_focus: \[Focus entering [0-9a-f]+ com\.android\.launcher3/",
+                           rb"input_focus: ViewRootImpl focus=true for com\.android\.launcher3/"):
+                matches = list(re.finditer(marker, log))
+                self.assertGreaterEqual(len(matches), 2)
+                for hit in (matches[0], matches[-1]):
+                    with self.assertRaisesRegex(ValueError, "input focus"):
+                        check_repeat_input(log[:hit.start()] + b"missing" + log[hit.end():], *identity)
             with self.assertRaisesRegex(ValueError, "wake sequence"):
                 check_wake_transition(log, *identity)
             second = fs.contents("/local/tmp/repeat.txt")

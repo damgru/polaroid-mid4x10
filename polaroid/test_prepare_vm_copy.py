@@ -176,6 +176,19 @@ class PrivateCopyTest(unittest.TestCase):
         self.assertEqual(script.count(b"CredentialType: NONE"), 2)
         self.assertLess(script.rindex(b"CredentialType: NONE"), script.rindex(b"dismiss-keyguard"))
 
+    def test_repeat_ignores_boot_lock(self):
+        from ram.secure_guest import REPEAT_LOCK
+        def step(src, dst):
+            return (f"FINISHED transition: TransitionStep(from={src}, to={dst}, value=1.0, "
+                    "transitionState=FINISHED, ownerName=test)\n").encode()
+        boot = step("OFF", "LOCKSCREEN")
+        gone = step("LOCKSCREEN", "GONE")
+        asleep = boot + gone + step("GONE", "DOZING")
+        ready = asleep + step("DOZING", "LOCKSCREEN")
+        for log, ok in ((boot, False), (asleep, False), (ready, True), (ready + gone, False)):
+            run = subprocess.run(["sh", "-c", b"logcat() { cat; }; " + REPEAT_LOCK], input=log)
+            self.assertEqual(run.returncode, 0 if ok else 1)
+
     def test_sleep_requires_complete_display_dump(self):
         from prepare_vm_copy import wake_script
         script = wake_script(repeat=True).split(b"input keyevent SLEEP || exit 1\n")[1].splitlines()[0]
