@@ -66,6 +66,12 @@ class ProbeConfigTest(unittest.TestCase):
             with self.subTest(key=key), self.assertRaisesRegex(ValueError, key.decode()):
                 check_probe_kernel(self.image(self.embedded(bad)), sd_wait=True)
 
+    def test_exclude_virtual_usb_host(self):
+        for value in (b"m", b"y"):
+            with self.assertRaisesRegex(ValueError, "virtual USB host"):
+                check_probe_kernel(self.image(self.embedded(self.CONFIG + b"CONFIG_USB_DUMMY_HCD=" + value)),
+                                   sd_wait=True)
+
     def test_sd_wait_log(self):
         good = (b"MIDB147PCE51: PID1 ready\r\nMIDB147PCE51: binderfs protocol 8 x3 ready\r\n"
                 b"MIDB147PCE51: diskless SD wait entered\r\n")

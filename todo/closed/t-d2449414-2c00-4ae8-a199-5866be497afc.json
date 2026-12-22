@@ -1,0 +1,19 @@
+{
+  "tadu": 2,
+  "id": "t-d2449414-2c00-4ae8-a199-5866be497afc",
+  "title": "Verify diskless wait PID1 over loopback ACM with a test-only ARM USB host",
+  "state": "done",
+  "category": "general",
+  "type": "task",
+  "priority": "high",
+  "created": "2026-12-22",
+  "started": "2026-12-22",
+  "assignees": [
+    "agent:codex"
+  ],
+  "closed": "2026-12-22",
+  "result": "Verify diskless wait PID1 over loopback ACM with a test-only ARM USB host",
+  "evidence": [
+    "51/51 tests passed with the dedicated Linux 7.3.9 ARM virtual USB host and private SD fixtures. ACM reader received repeated SD WAIT reports. Both normal and waiting probe archives remain byte-identical. No physical DWC2 test."
+  ]
+}

@@ -163,6 +163,28 @@ sleep calls. This is a staged replay with modeled hardware and debugger
 handoff. It omits BootROM selection, physical DDR initialization, USB
 transport, power cycling and recovery on the tablet.
 
+### Receive the SD WAIT reports over virtual USB
+
+Use a separate, new kernel output directory. With the Linux source path
+and probe build from above, run these commands from the repository root.
+
+```sh
+acm=$(mktemp -d)
+cp "$lab/out/.config" "$acm/.config"
+"$lab/linux/scripts/config" --file "$acm/.config" -e USB -e USB_ACM -e USB_DUMMY_HCD
+make -s -C "$lab/linux" O="$acm" ARCH=arm LLVM=1 olddefconfig
+make -s -C "$lab/linux" O="$acm" ARCH=arm LLVM=1 -j4 zImage
+SD_ACM_KERNEL="$acm/arch/arm/boot/zImage" python3 -B -m unittest discover -s polaroid -p test_probe_acm.py
+```
+
+The test-only initramfs starts a reader and executes the original
+SD WAIT binary as PID 1. Linux 7.3.9 connected g_serial to cdc_acm via
+dummy_hcd. Within the 15-second QEMU test the reader on ttyACM0 saw
+at least two full reports from ttyGS0. Console output alone fails the
+test. The SD WAIT packer rejects the virtual host kernel. Keep this
+separate from the board replay, which checks the real DTB but has no
+emulated USB cable. Neither test confirms the board PHY or stock return.
+
 ## Before hardware tests
 
 On the physical tablet, the fastboot reboot argument selected USB

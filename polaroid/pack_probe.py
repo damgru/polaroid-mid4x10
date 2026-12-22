@@ -78,6 +78,8 @@ def check_probe_kernel(kernel, *, sd_wait=False):
     require(b"CONFIG_IKCONFIG=y" in config and b"CONFIG_KERNEL_GZIP=y" in config,
             "unexpected probe IKCONFIG")
     if sd_wait:
+        require(not any(line.startswith(b"CONFIG_USB_DUMMY_HCD=") for line in config),
+                "keep the virtual USB host out of the probe")
         for key in (b"CONFIG_DEVTMPFS", b"CONFIG_USB_DWC2", b"CONFIG_USB_DWC2_PERIPHERAL",
                     b"CONFIG_USB_G_SERIAL", b"CONFIG_USB_U_SERIAL", b"CONFIG_ANDROID_BINDER_IPC",
                     b"CONFIG_ANDROID_BINDERFS", b"CONFIG_COMMON_CLK_ROCKCHIP", b"CONFIG_CLK_RK312X",
