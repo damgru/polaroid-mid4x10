@@ -1,0 +1,22 @@
+--- a/iconloaderlib/src/com/android/launcher3/icons/GraphicsUtils.kt
++++ b/iconloaderlib/src/com/android/launcher3/icons/GraphicsUtils.kt
+@@ -190,6 +190,6 @@
+                 Math.round(size * (1 - ICON_VISIBLE_AREA_FACTOR) / 2),
+             )
+-        val shadowLayer =
+-            BitmapRenderer.createHardwareBitmap(size, size) { canvas: Canvas ->
++        val drawShadow =
++            BitmapRenderer { canvas: Canvas ->
+                 canvas.transformed {
+                     canvas.translate(offset.toFloat(), offset.toFloat())
+@@ -199,4 +199,10 @@
+                 }
+             }
++
++        // HWUI may return null if the image reader has no frame. Only replay this
++        // path-only drawing operation, since other icons may use hardware bitmaps.
++        val shadowLayer =
++            BitmapRenderer.createHardwareBitmap(size, size, drawShadow)
++                ?: BitmapRenderer.createSoftwareBitmap(size, size, drawShadow)
+
+         val roundRectEstimation = RoundRectEstimator.estimateRadius(shapePath, size.toFloat())

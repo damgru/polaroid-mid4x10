@@ -18,6 +18,8 @@
     "Reproduced premature retirement on both original Android 17 wait paths. Disposable ARMv7 service linked and four patched host cases passed including stop and concurrent completion. Replayed failed single-core and two controls. Still need fresh single-core DW VP9 run with candidate service.",
     "Two disposable single-CPU boots with unchanged timeouts and the new fence service are running. Add explicit VM-only service selection and check both the input and staged executable for reproducible follow-up trials.",
     "Fixed late signal cleanup race and exercised failed and successful blocking replacement for a broken sync fd. Linked ARMv7 service. Eight host checks passed. Verified matching service and SELinux label in a separately staged copy. Two first revision runs and one corrected revision run started in isolated single-CPU guests. Await playback before claiming a fix.",
-    "Low-rate single-core v1 stopped before playback. Launcher3 failed in GraphicsUtils.generateIconShape after HWUI image error -30001."
+    "Low-rate single-core v1 stopped before playback. Launcher3 failed in GraphicsUtils.generateIconShape after HWUI image error -30001.",
+    "The second low-rate run with the revised fence handler also stopped in Launcher3 before video. HWUI image reader -30001 followed by generateIconShape NPE in the same process, plus separate fatal no-surface errors.",
+    "Initial runs lacked the virtual render node and matching client from the historical comparison. Started matched render kernel and allocator tests with original launcher for Canvas and PixelCopy."
   ]
 }

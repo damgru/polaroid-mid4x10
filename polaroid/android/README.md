@@ -1594,6 +1594,39 @@ runs. The window snapshot in the latter run was taken **before** the
 probe. Earlier 512 MiB runs exhausted the retry budget. These trials do
 not establish a benefit from enlarging zRAM or prove browser stability.
 
+### Launcher3 icon shadow on ARM
+
+Two single-core low-rate Android 17 runs with different experimental DRM
+composer builds stopped before the WebView test. In each Launcher3 process
+HWUI logged image reader status -30001 (no buffer available), then
+QuickstepLauncher failed in GraphicsUtils.generateIconShape at line 206.
+The JNI hardware bitmap path returns null after a failed image acquisition.
+This sequence does not establish why the buffer was missing.
+Both runs used the non-render kernel and allocator. Keep them separate
+from the earlier VP9 comparison that used the virtual render node.
+For a matched fence test use the [render kernel and allocator](#isolated-lvds-render-node-experiment)
+together and verify the kernel announcement. The app-only control
+keeps the original non-render pair to reproduce the failure.
+
+Run the Kotlin check on the unmodified Android 17 r1 sources. It applies
+the change in a temporary directory, extracts the shadow drawing code and
+simulates success, a null image and success again. Apply the patch in a
+private build tree alongside the taskbar change below.
+
+```sh
+python3 -B polaroid/android/launcher/check_shadow.py "$AOSP"
+git -C "$PRIVATE_AOSP/frameworks/libs/systemui" apply --check "$PWD/polaroid/android/launcher/icon-shadow.patch"
+git -C "$PRIVATE_AOSP/frameworks/libs/systemui" apply "$PWD/polaroid/android/launcher/icon-shadow.patch"
+```
+
+Rebuild Launcher3QuickStep with the same signing configuration and
+regenerate the corresponding ARM odex and vdex against the target boot
+classpath. Keep this package separate from the pinned `--vm-launcher`
+fixture. The fallback redraws just the path shadow on an ARGB_8888 bitmap
+if hardware rendering returns null. A general software replay could try
+to draw a hardware bitmap on a software canvas. The test does not check
+visual quality, other uses of HWUI or a full Android boot.
+
 ### Launcher3 crash after taskbar teardown
 
 In a standalone WebView trial, Launcher3 removed the taskbar when the

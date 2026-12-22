@@ -1,0 +1,17 @@
+{
+  "tadu": 2,
+  "id": "t-e4efcb1d-7e0e-4d83-a0ff-a30fb8499c3a",
+  "title": "Recover Launcher3 icon shadows when HWUI returns no bitmap on Android 17 ARM",
+  "state": "in_progress",
+  "category": "general",
+  "type": "task",
+  "priority": "high",
+  "created": "2026-12-22",
+  "started": "2026-12-22",
+  "assignees": [
+    "agent:codex"
+  ],
+  "notes": [
+    "Kotlin null image test passed with recovery on the next draw. Built Launcher3QuickStep with lifecycle and shadow patches in an isolated overlay. Verified matching signing certificate and recompiled ARM ART files against the target. Staged and checked ext4 copy for the non-render control."
+  ]
+}
