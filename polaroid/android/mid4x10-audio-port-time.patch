@@ -1,0 +1,57 @@
+--- a/services/audiopolicy/service/AudioPolicyInterfaceImpl.cpp
++++ b/services/audiopolicy/service/AudioPolicyInterfaceImpl.cpp
+@@ -26,2 +26,5 @@
+ #include <binder/Enums.h>
++#include <sys/resource.h>
++#include <time.h>
++#include <unistd.h>
+ #include <com_android_media_audio.h>
+@@ -1864,2 +1867,23 @@
+                                           int32_t* _aidl_return) {
++    // Private VM diagnostic. Defer logging until after releasing mMutex.
++    struct Sample {
++        long long wallUs;
++        long long cpuUs;
++        long major;
++        long voluntary;
++        long involuntary;
++    };
++    const auto sample = []() -> Sample {
++        timespec wall{}, cpu{};
++        rusage usage{};
++        if (clock_gettime(CLOCK_MONOTONIC, &wall) ||
++            clock_gettime(CLOCK_THREAD_CPUTIME_ID, &cpu) || getrusage(RUSAGE_THREAD, &usage)) {
++            return {-1, -1, -1, -1, -1};
++        }
++        return {wall.tv_sec * 1000000LL + wall.tv_nsec / 1000,
++                cpu.tv_sec * 1000000LL + cpu.tv_nsec / 1000,
++                usage.ru_majflt, usage.ru_nvcsw, usage.ru_nivcsw};
++    };
++    const Sample entry = sample();
++    Sample waiting{}, locked{}, copied{};
+     audio_port_role_t role = VALUE_OR_RETURN_BINDER_STATUS(
+@@ -1875,3 +1899,5 @@
+     {
++        waiting = sample();
+         audio_utils::lock_guard _l(mMutex);
++        locked = sample();
+         if (mAudioPolicyManager == NULL) {
+@@ -1884,2 +1910,3 @@
+                         role, type, ports, &generation)));
++        copied = sample();
+     }
+@@ -1896,2 +1923,14 @@
+     *_aidl_return = VALUE_OR_RETURN_BINDER_STATUS(convertIntegral<int32_t>(generation));
++    const Sample done = sample();
++    for (const Sample& point : {entry, waiting, locked, copied, done}) {
++        if (point.wallUs < 0) return Status::ok();
++    }
++    ALOGI("MidPorts tid=%d start=%lld wall=%lld,%lld,%lld,%lld cpu=%lld,%lld,%lld,%lld "
++          "major=%ld switches=%ld,%ld",
++          gettid(), entry.wallUs, waiting.wallUs - entry.wallUs, locked.wallUs - waiting.wallUs,
++          copied.wallUs - locked.wallUs, done.wallUs - copied.wallUs,
++          waiting.cpuUs - entry.cpuUs, locked.cpuUs - waiting.cpuUs,
++          copied.cpuUs - locked.cpuUs, done.cpuUs - copied.cpuUs,
++          done.major - entry.major, done.voluntary - entry.voluntary,
++          done.involuntary - entry.involuntary);
+     return Status::ok();

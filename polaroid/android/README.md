@@ -2891,6 +2891,49 @@ the manager. The sample cannot distinguish descheduling, a page fault or
 lock contention. Measure Binder thread scheduling and lock acquisition
 before attributing this timeout to vector growth.
 
+#### Timing audio port queries in the VM
+
+Two more single-core USB runs with the vector patch and pulse disabled
+timed out in listAudioPorts at 5026.62 and 5176.89 ms. Both sampled
+threads were already in joinThreadPool via ioctl. This does not isolate
+a slow manager operation.
+
+Apply the timing patch only in a disposable Android 17 VM build tree.
+It is independent of the optional port vector patch. Keep the same
+manager library in both arms of a comparison.
+
+```sh
+PYTHONPATH=polaroid python3 -B -m unittest test_audio_port_time test_audio_port_vector
+git -C "$AOSP/frameworks/av" apply --check "$PORT/polaroid/android/mid4x10-audio-port-time.patch"
+git -C "$AOSP/frameworks/av" apply "$PORT/polaroid/android/mid4x10-audio-port-time.patch"
+# In the configured VM build shell
+m audioserver systemimage
+```
+
+The LVDS desktop console collects AudioPolicyInterfaceImpl at info level.
+Match each MidPorts line to the audioserver PID and Binder thread ID.
+The start value is monotonic microseconds. Both wall and thread CPU
+intervals are in microseconds, in this order.
+
+1. Entry to the service method through argument and caller preparation.
+2. Entering the policy mutex, including any scheduling delay.
+3. Manager lookup and copying ports under the lock.
+4. Unlocking, permission handling, anonymization and AIDL conversion.
+
+Major faults and voluntary and involuntary context switches cover the
+whole measured interval. Logging happens after unlocking. An interrupted
+call, error return or failed counter read produces no measurement.
+Dispatch before entry, reply serialization and the log write itself
+are outside these intervals. The measurements add work, including two
+counter samples under the lock. Keep the original TimeCheck deadline
+and compare to an uninstrumented run.
+
+The ARMv7 control rebuild differed from the guest executable only by
+the 16-byte build ID. The instrumented binary had the same dynamic
+dependencies. A private VM copy retained the original mode, owner,
+group and SELinux label. The filesystem passed read-only e2fsck and
+the full 2 GiB system partition matched the staged copy.
+
 ### Private QEMU AudioRecord input probe
 
 Build a separate fixture for a disposable ARM virt VM with only
@@ -6138,6 +6181,15 @@ the video matched before the switch. Bounds, state, surface, resize, script
 errors or a timeout leave the comparison inconclusive. The control never
 resumes playback and deliberately fails video acceptance even on a Canvas
 match. Keep the ordinary `--video-window` APK for playback tests.
+
+In the single-core window control, the first focused PixelCopy disagreed
+with the first decoded frame. It did not match a known error signature.
+The timeout expired before three mismatches, so no visible Canvas was
+tested. A separate USB run with pulse disabled recorded 32 nonuniform
+mismatches and no copy errors before timeout. The software-layer trial
+lost Launcher3 in ReferenceQueueDaemon during renderer destruction.
+The pause-on-kick trial lost system_server in ApkAssets.nativeDestroy.
+Both stopped before the video probe started.
 
 For the repeated test build with `--video-repeat` instead of
 `--video-debug`. Launch the same VIDEO action once. After the first
