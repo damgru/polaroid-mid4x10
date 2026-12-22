@@ -396,6 +396,42 @@ class BoardSdTest(unittest.TestCase):
             with self.assertRaisesRegex(ValueError, "inside no-map"):
                 qemu_early.snapshot(*args, trust_nomap=True)
 
+    def test_touch_requires_lvds_and_never_exports_an_image(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            output = Path(tmp) / "card"
+            args = Namespace(output=output, store_uboot=None, dw_touch=Path(tmp) / "private.fw")
+            with self.assertRaisesRegex(ValueError, "DW touch requires --lvds"):
+                board_sd.build(args)
+            with patch.object(board_sd, "assemble") as assemble:
+                board_sd.build(args)
+                assemble.return_value.chmod.assert_not_called()
+            self.assertFalse(output.exists())
+
+    def test_touch_cycle_requires_complete_ordered_driver_evidence(self):
+        records = [
+            b"Loaded kernel module /lib/modules/silead.ko",
+            b"mid4x10: firmware profile 0x3670, axes 800x480, 4884 writes",
+            b"mid4x10: resume retained firmware, IRQ restored",
+            b"mid4x10: resume reloaded firmware, IRQ restored",
+            b"mid4x10: reset failed, IRQ masked",
+            b"mid4x10: next resume restored IRQ after reset error",
+            b"mid4x10: 5 four-byte resume writes at 0xbc",
+            b"Loaded kernel module /lib/modules/mid4x10_touch_test.ko",
+        ]
+        qemu_early.check_dw_touch(b"\0".join(records))
+        for i in range(len(records)):
+            with self.subTest(missing=i), self.assertRaisesRegex(ValueError, "DW touch"):
+                qemu_early.check_dw_touch(b"\0".join(records[:i] + records[i+1:]))
+        records[4], records[5] = records[5], records[4]
+        with self.assertRaisesRegex(ValueError, "DW touch"):
+            qemu_early.check_dw_touch(b"\0".join(records))
+
+    def test_stock_touch_excludes_replay(self):
+        for options in ({}, dict(touch="file", touch_once=True), dict(touch="file", touch_resume=True),
+                        dict(touch="file", touch_fault=True)):
+            with self.assertRaisesRegex(ValueError, "Stock touch cycle"):
+                board_sd.input_modules(None, touch_stock_cycle=True, **options)
+
     def test_jitter_never_exports_an_image(self):
         with tempfile.TemporaryDirectory() as tmp:
             output = Path(tmp) / "card"

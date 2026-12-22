@@ -1,0 +1,19 @@
+{
+  "tadu": 2,
+  "id": "t-b3c96a5b-8247-414a-bbc2-6b0503d3f4f8",
+  "title": "Boot LVDS and Silead together in the Android 17 DW SD guest",
+  "state": "done",
+  "category": "general",
+  "type": "task",
+  "priority": "high",
+  "created": "2026-12-22",
+  "started": "2026-12-22",
+  "assignees": [
+    "agent:codex"
+  ],
+  "closed": "2026-12-22",
+  "result": "Boot LVDS and Silead together in the Android 17 DW SD guest",
+  "evidence": [
+    "DW PL330 LVDS guests at 4 GiB and 31116288 sectors passed Silead fault recovery and second-stage init, backing unchanged. Unpatched 4 GiB control stopped at panic. 90 tests passed and 26 private cases skipped. No physical panel claim."
+  ]
+}

@@ -932,9 +932,26 @@ def trace_sd_guard(sock, syms, read, stop, case):
     print("PASS SD guard: read-only proc and sysfs removed before Android exec")
 
 
+def check_dw_touch(log):
+    markers = (b"Loaded kernel module /lib/modules/silead.ko",
+               b"mid4x10: firmware profile 0x3670, axes 800x480, 4884 writes",
+               b"mid4x10: resume retained firmware, IRQ restored",
+               b"mid4x10: resume reloaded firmware, IRQ restored",
+               b"mid4x10: reset failed, IRQ masked",
+               b"mid4x10: next resume restored IRQ after reset error",
+               b"mid4x10: 5 four-byte resume writes at 0xbc",
+               b"Loaded kernel module /lib/modules/mid4x10_touch_test.ko")
+    offset = 0
+    for marker in markers:
+        index = log.find(marker, offset)
+        require(index >= 0, "missing DW touch evidence: " + marker.decode())
+        offset = index + len(marker)
+    print("PASS Silead firmware, IRQ recovery and four-byte resume writes on virtual I2C")
+
+
 def android_mounts(entry, sock, syms, read, word, stop, sd_match=None, tablet=False, vkms=False,
                    vkms_seconds=None, check_seeder=False, dw_mode=None, lvds=False, dw_dma=False, vm_render=False,
-                   audio_trace=None, dw_gib=4, dw_sectors=None):
+                   audio_trace=None, dw_gib=4, dw_sectors=None, dw_touch=False):
     require(request(sock, f"Z1,{syms['sys_reboot']:x},4") == b"OK", "cannot guard reboot")
     stop(entry)
     regs = struct.unpack("<17I", bytes.fromhex(request(sock, "g").decode()))
@@ -974,6 +991,8 @@ def android_mounts(entry, sock, syms, read, word, stop, sd_match=None, tablet=Fa
             if lvds:
                 from sd_panel import check_drm
                 check_drm(log)
+                if dw_touch:
+                    check_dw_touch(log)
                 if vm_render:
                     require(b"MID4X10 QEMU Rockchip render node enabled" in log,
                             "missing VM Rockchip render node")
@@ -1019,7 +1038,7 @@ def observe(sock, syms, base, blob, stale, mib=None, remap=None, timer=False, pi
             fdt_reservation=None, trust_gap=False, boot_cpu_only=False, guard_case=None,
             check_seeder=False, builtin_rng=False, trust_nomap=False, board_cmdline=None, empty_slot=False,
             dw_mode=None, lvds=False, dw_dma=False, vm_render=False, audio_trace=None, dw_gib=4, dw_sectors=None,
-            check_panic_stop=False):
+            check_panic_stop=False, dw_touch=False):
     def read(address, size):
         data = bytes.fromhex(request(sock, f"m{address:x},{size:x}").decode())
         require(len(data) == size, "short kernel memory read")
@@ -1242,7 +1261,8 @@ def observe(sock, syms, base, blob, stale, mib=None, remap=None, timer=False, pi
                         first = cpu_user_ns(syms, read)
                     result = android_mounts(entry, sock, syms, read, word, stop, sd_match,
                                             tablet, vkms, vkms_seconds, check_seeder, dw_mode, lvds, dw_dma, vm_render,
-                                            audio_trace=audio_trace, dw_gib=dw_gib, dw_sectors=dw_sectors)
+                                            audio_trace=audio_trace, dw_gib=dw_gib, dw_sectors=dw_sectors,
+                                            dw_touch=dw_touch)
                     if dual:
                         require(word("__cpu_online_mask") == 3, "CPU went offline during Android startup")
                         last = cpu_user_ns(syms, read)

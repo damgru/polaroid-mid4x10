@@ -2223,6 +2223,32 @@ stops before Android selects a display mode. See the separate
 [diskless panel test](kernel/README.md#optional-diskless-lvds-indicator)
 for the simulated register and pixel checks.
 
+**Disposable Silead integration test.** Before building the Android SD
+kernel above, apply the three driver patches to a fresh private Linux
+7.3.9 tree with the LVDS fixes. Keep the firmware outside the repository.
+
+```sh
+for change in resume frames power-word; do
+    git -C "$LINUX" apply --unidiff-zero \
+        "$PWD/polaroid/kernel/mid4x10-silead-$change.patch" || exit 1
+done
+touch_dir=$(mktemp -d "$PRIVATE/touch.XXXXXX")
+python3 -B polaroid/extract_touch.py "$STOCK_DTB" "$BOOT" "$RECOVERY" "$touch_dir"
+```
+
+Append `--dw-touch "$touch_dir/midb147pce51.fw" --dw-dma` to the LVDS
+command. The default 4 GiB guest and the larger variant with
+`--dw-sectors 31116288 --dw-data-mib 4096` both reached second-stage init.
+Use a fresh output name even though the packer discards this VM image.
+Only this disposable test and the existing VM render option add the
+dummy-virt compatible string to the LVDS tree. Physical I2C touch stays
+disabled. The fixture checks firmware retained and reloaded, masks the
+IRQ on a reset error and checks recovery on the next resume. The driver
+must issue five four-byte power writes across these callbacks. This
+exercises driver callbacks during module load, without system sleep or
+touch injection. A 4 GiB control with the original Linux Silead module
+stopped at kernel panic before the mount checks completed.
+
 The packer enables the VOP, its IOMMU, display subsystem, LVDS, PHY,
 panel, fixed regulator, PWM0 and backlight. It rechecks their links
 after the firmware handoff. The 32 MiB logo reservation and 16 MiB

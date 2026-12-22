@@ -230,7 +230,7 @@ def pack_card(args, tmp, system, modules, *, selector_record=False):
         if lvds:
             from sd_panel import enable_panel
             enable_panel(path, args.build)
-            if vm_render:
+            if vm_render or getattr(args, "vm_touch", False):
                 board = ["polaroid,midb147pce51", "rockchip,rk3126"]
                 actual = subprocess.check_output(["fdtget", "-ts", path, "/", "compatible"], text=True)
                 require(actual.split() == board, "unexpected LVDS VM board")

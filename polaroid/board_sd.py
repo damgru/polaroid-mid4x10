@@ -24,7 +24,7 @@ from qemu_early import (RATE, TRUST_BASE, TRUST_SIZE, android_entry, check_sd_me
 from qemu_handoff import run as decompress
 from qemu_stock_reset import run
 from ram.sd_card import MIB, PRODUCT_FSTAB
-from ram.system_disk import first_stage
+from ram.system_disk import first_stage, input_modules
 from check_mini_storage import populate_uboot, replay_stored, store_uboot
 from sd_boot import pack_card, parameter_slots
 from sd_guard import geometry, guard_layout, partition_table
@@ -268,6 +268,8 @@ def assemble(args, tmp):
     require(not dw_card or (not empty_slot and args.alias_qemu), "DW card requires --alias-qemu and a free slot")
     require(not empty_slot or args.alias_qemu, "empty slot requires --alias-qemu")
     lvds = getattr(args, "lvds", False)
+    touch = getattr(args, "dw_touch", None)
+    require(not touch or lvds, "DW touch requires --lvds")
     vm_graphics = getattr(args, "dw_vm_graphics", False)
     vm_animation = getattr(args, "dw_vm_animation", False)
     vm_server = getattr(args, "dw_vm_system_server", False)
@@ -326,11 +328,12 @@ def assemble(args, tmp):
                                  boot_cpu_only=True, bootconfig=True, metadata=True, data_mib=data_mib,
                                  compact=data_mib == 4096,
                                  sd_guard=True, single_bank=args.single_bank, lvds=lvds, vm_kmsg=vm_keys,
-                                 vm_render=vm_render, sd_sectors=exact)
-    card, zimage, blob, _ = pack_card(options, tmp, args.system, [],
+                                 vm_render=vm_render, vm_touch=bool(touch), sd_sectors=exact)
+    modules = input_modules(args.build, touch=touch, touch_stock_cycle=True) if touch else []
+    card, zimage, blob, _ = pack_card(options, tmp, args.system, modules,
                                         selector_record=args.selector_record)
     uid = str(UUID(partition_table(card)[0]["uuid"]))
-    payload = first_stage(init, sd=True, metadata=True, sd_guard_uuid=uid, sd_sectors=exact,
+    payload = first_stage(init, extra=modules, sd=True, metadata=True, sd_guard_uuid=uid, sd_sectors=exact,
                           **guard_layout(card))
     verify_slot(kernel, payload, uid, read_local(zimage, BOOT), blob)
     live = []
@@ -447,7 +450,7 @@ def assemble(args, tmp):
                     trust_nomap=args.single_bank, remap=mode, timer=mode is True,
                     pid1=mode is True, boot_cpu_only=True, guard_case=case, entry=entry if active else None,
                     fdt_reservation=(r2, len(result) - 128), board_cmdline=line,
-                    check_panic_stop=check_panic_stop,
+                    check_panic_stop=check_panic_stop, dw_touch=active and bool(touch),
                     empty_slot=bool(mode and empty_slot), dw_mode=dw_mode if active else None,
                     lvds=active and lvds, dw_dma=active and dw_dma, vm_render=active and vm_render,
                     audio_trace=audio_trace, dw_gib=dw_gib,
@@ -503,6 +506,9 @@ def build(args):
             args = argparse.Namespace(**vars(args))
             args.system = Path(directory) / "jitter/system.raw"
         card = assemble(args, Path(directory))
+        if getattr(args, "dw_touch", None):
+            print("Discarding QEMU-only touch image")
+            return
         if jitter:
             print("Discarding QEMU-only jitter image")
             return
@@ -553,6 +559,8 @@ if __name__ == "__main__":
                         help="require the disposable AOSP software HALs and a successful earlyBootEnded with --dw-jitter")
     parser.add_argument("--dw-services", action="store_true",
                         help="continue DW card boot beyond second-stage exec and fail on service crashes")
+    parser.add_argument("--dw-touch", type=Path, metavar="FIRMWARE",
+                        help="exercise Silead resume in a disposable LVDS VM, never export the image")
     parser.add_argument("--lvds", action="store_true",
                         help="enable the experimental Polaroid VOP, IOMMU, LVDS and backlight")
     parser.add_argument("--dw-dma", action="store_true",
