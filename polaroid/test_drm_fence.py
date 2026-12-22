@@ -7,6 +7,18 @@ import unittest
 
 
 class ComposerImageTest(unittest.TestCase):
+    def test_render_pair(self):
+        from qemu_early import check_render_pair, early
+        kernel = b"MID4X10 QEMU Rockchip render node enabled"
+        client = b"QEMU Rockchip render client: guarded PRIME imports"
+        check_render_pair(kernel, client)
+        for image, library in ((b"", client), (kernel, b""), (b"", b""),
+                               (kernel, b"Lima render client: guarded PRIME imports")):
+            with self.assertRaises(ValueError):
+                check_render_pair(image, library)
+        with self.assertRaisesRegex(ValueError, "render check requires"):
+            early(Path("unused"), dw_require_render=True)
+
     def test_isolation(self):
         from qemu_early import early
         from tee_image import stage

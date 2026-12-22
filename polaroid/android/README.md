@@ -1036,6 +1036,13 @@ git -C "$AOSP/external/drm_hwcomposer" apply "$PORT/polaroid/android/mid4x10-vm-
 m android.hardware.composer.hwc3-service.drm
 ```
 
+For comparison with the previous VP9 render tests, use the isolated
+LVDS render kernel and its matching gralloc built with `--render`.
+Pass `--dw-require-render` to check the uncompressed kernel and client
+markers before staging the disk and the boot message after execution.
+This opt-in check leaves non-render controls available. It cannot
+establish successful buffer imports or hardware acceleration.
+
 For the existing private VP9 product, append
 `--dw-fence-composer "$FENCE_BINARY"` to the DW desktop command with
 `--dw-stock-preload --qemu-low-rate --dw-early-home --dw-web-video`.

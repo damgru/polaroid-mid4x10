@@ -1271,6 +1271,12 @@ def check_sd_medium(cmdline, log=None):
                 "kernel command line differs from loader arguments")
 
 
+def check_render_pair(image, gralloc):
+    """Match the two VM-only build variants before preparing the guest disk."""
+    require(b"MID4X10 QEMU Rockchip render node enabled" in image, "missing VM render kernel")
+    require(b"QEMU Rockchip render client: guarded PRIME imports" in gralloc, "missing VM render client")
+
+
 def early(build, *, memory=False, full_stock=None, irq=False, timer=False, pid1=False, product=None,
           synthetic_sd=False, tablet_system=None, qemu_vkms=None, vkms_seconds=None, qemu_dual=False,
           qemu_rng=None, stock_slot=None, rockchip_fixups=False, loader_fdt=None, loader_args=None,
@@ -1285,7 +1291,9 @@ def early(build, *, memory=False, full_stock=None, irq=False, timer=False, pid1=
           dw_jitter=None, dw_lvds=False, dw_lvds_mesa=None, dw_lvds_gralloc=None,
           dw_backlight=False, dw_brightness=False, dw_vm_runtime=False, dw_desktop=None, dw_lvds_mapper=None,
           dw_stock_preload=False, dw_early_home=False, dw_web_video=False, dw_fence_composer=None,
-          dw_web_window=False):
+          dw_web_window=False, dw_require_render=False):
+    require(not dw_require_render or (dw_desktop and dw_lvds_gralloc),
+            "render check requires --dw-desktop and --dw-lvds-gralloc")
     require(not dw_web_window or dw_web_video, "window samples require --dw-web-video")
     require(not dw_fence_composer or dw_desktop, "fence composer requires --dw-desktop")
     dw_dual = bool(dw_monitor_qemu and qemu_dual)
@@ -1442,6 +1450,8 @@ def early(build, *, memory=False, full_stock=None, irq=False, timer=False, pid1=
                 {"__entry_task", "__per_cpu_offset", "bprm_execve"} <= syms.keys(),
                 "seeder exec trace needs ARM current task tracking and bprm_execve")
     image = read_local(build / "arch/arm/boot/Image", 0x2000000)
+    if dw_require_render:
+        check_render_pair(image, read_local(dw_lvds_gralloc, 8 << 20))
     entry = None
     if product is not None:
         from ram.system_disk import first_stage
@@ -1696,6 +1706,9 @@ def early(build, *, memory=False, full_stock=None, irq=False, timer=False, pid1=
                                            desktop=bool(qemu_monitor_desktop or dw_desktop), single_queue=qemu_single_queue,
                                            dual=qemu_dual, quad=qemu_quad, storage_trace=qemu_storage_trace,
                                            wakeup_stats=qemu_wakeup_stats)
+                if dw_require_render:
+                    require(b"MID4X10 QEMU Rockchip render node enabled" in normal,
+                            "missing VM Rockchip render node at boot")
                 if dw_lvds:
                     from sd_panel import check_android_panel
                     check_android_panel(normal, backlight=dw_backlight)
@@ -1808,6 +1821,8 @@ if __name__ == "__main__":
                         help="model Rockchip FDT and initrd reservations and check them before CMA")
     parser.add_argument("--dw-crypto-v1", type=Path, metavar="DRIVER",
                         help="build the virtual Crypto v1 provider from pinned Rockchip source")
+    parser.add_argument("--dw-require-render", action="store_true",
+                        help="require the VM Rockchip render kernel, client and boot announcement")
     parser.add_argument("--dw-fence-composer", type=Path,
                         help="stage the pinned ARM fence experiment in a temporary LVDS desktop VM")
     parser.add_argument("--dw-web-window", action="store_true",
@@ -1928,7 +1943,7 @@ if __name__ == "__main__":
               dw_vm_runtime=args.dw_vm_runtime, dw_desktop=args.dw_desktop, dw_lvds_mapper=args.dw_lvds_mapper,
               dw_fence_composer=args.dw_fence_composer,
               dw_stock_preload=args.dw_stock_preload, dw_early_home=args.dw_early_home, dw_web_video=args.dw_web_video,
-              dw_web_window=args.dw_web_window,
+              dw_web_window=args.dw_web_window, dw_require_render=args.dw_require_render,
               dw_brightness=args.dw_brightness, dw_backlight=args.dw_backlight, dw_lvds=args.dw_lvds,
               dw_lvds_mesa=args.dw_lvds_mesa, dw_lvds_gralloc=args.dw_lvds_gralloc,
               check_generic_uprobes=args.check_generic_uprobes, check_all_uprobes=args.check_all_uprobes,
