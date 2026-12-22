@@ -2872,6 +2872,20 @@ matched but the first run failed because early pipe closure interrupted
 the display dump. The revised helper consumes the full output and requires
 one OFF state and successful completion before requesting wake.
 
+A fresh overlay passed both cycles after the reader fix. The same Launcher3
+task and status bar were drawn in four samples. The second screen-on event
+was followed by a gain at 0.54 s, a loss at 15.46 s and a final gain at
+36.60 s in Android log time. The two screen toggle events were only 4.7 ms
+apart in logcat. The display service had reported OFF before the WAKEUP
+request and the simulated PWM reached zero twice. The event timestamps
+alone do not measure time asleep. No audio restart, display 0 present
+failure, ANR, tombstone or DropBox crash was observed over 480 samples.
+
+To replay from polaroid, set `DW_WAKE_REPEAT` to the private directory
+with the matching private.log and journal-replayed data.raw and run
+`python3 -B -m unittest test_board_sd.BoardSdTest.test_repeated_desktop`.
+The original single-cycle check rejects this trace.
+
 This exercises screen state changes. It cannot verify SoC suspend or
 physical power use.
 

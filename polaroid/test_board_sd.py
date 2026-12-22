@@ -99,10 +99,17 @@ class BoardSdTest(unittest.TestCase):
 
     @unittest.skipUnless(os.getenv("DW_WAKE_DESKTOP"), "needs the private post-broadcast wake trial")
     def test_post_boot_desktop(self):
+        self.replay_desktop("DW_WAKE_DESKTOP", repeat=False)
+
+    @unittest.skipUnless(os.getenv("DW_WAKE_REPEAT"), "needs the private two-cycle wake trial")
+    def test_repeated_desktop(self):
+        self.replay_desktop("DW_WAKE_REPEAT", repeat=True)
+
+    def replay_desktop(self, key, *, repeat):
         from audit_image import Ext4
         from check_launch import check_wake_transition
         from monitor_slot import check_lvds_present
-        folder = Path(os.environ["DW_WAKE_DESKTOP"])
+        folder = Path(os.environ[key])
         samples = (folder / "private.log").read_bytes()
         data = folder / "data.raw"
         fs = Ext4(data)
@@ -112,7 +119,16 @@ class BoardSdTest(unittest.TestCase):
         qemu_early.check_vm_boot_property(samples, 128 << 10)
         board_sd.check_vm_crashes(data)
         identity = board_sd.check_vm_user_boot(samples, log, wake=True)
-        check_wake_transition(log, *identity)
+        check_wake_transition(log, *identity, repeat=repeat)
+        if repeat:
+            with self.assertRaisesRegex(ValueError, "wake sequence"):
+                check_wake_transition(log, *identity)
+            second = fs.contents("/local/tmp/repeat.txt")
+            final = fs.contents("/local/tmp/repeat-windows.txt", limit=4 << 20)
+            board_sd.check_vm_wake(samples, second, final, identity, second=True)
+            with self.assertRaisesRegex(ValueError, "second sleep"):
+                board_sd.check_vm_wake(samples, second.replace(b"asleep", b"unknown"), final,
+                                       identity, second=True)
         check_lvds_present(log)
         report = fs.contents("/local/tmp/wake.txt")
         windows = fs.contents("/local/tmp/windows.txt", limit=4 << 20)
