@@ -106,7 +106,11 @@ class BoardSdTest(unittest.TestCase):
     def test_repeated_desktop(self):
         self.replay_desktop("DW_WAKE_REPEAT", repeat=True)
 
-    def replay_desktop(self, key, *, repeat):
+    @unittest.skipUnless(os.getenv("DW_WAKE_GESTURE"), "needs the private post-wake gesture trial")
+    def test_post_wake_gesture(self):
+        self.replay_desktop("DW_WAKE_GESTURE", repeat=True, gesture=True)
+
+    def replay_desktop(self, key, *, repeat, gesture=False):
         from audit_image import Ext4
         from check_launch import check_wake_transition
         from monitor_slot import check_lvds_present
@@ -139,6 +143,19 @@ class BoardSdTest(unittest.TestCase):
             with self.assertRaisesRegex(ValueError, "second sleep"):
                 board_sd.check_vm_wake(samples, second.replace(b"asleep", b"unknown"), final,
                                        identity, second=True)
+        if gesture:
+            from check_launch import check_gesture, gesture_times
+            self.assertEqual(len(gesture_times(log, *identity)), 2)
+            for marker in (b"input_interaction: Interaction with:", b"LAUNCHER_ALLAPPS_OPEN_UP",
+                           b"LAUNCHER_ALLAPPS_EXIT", b"StateManager.onStateTransitionEnd: state: Normal"):
+                with self.assertRaises(ValueError):
+                    gesture_times(log.replace(marker, b"missing"), *identity)
+            dumps = [fs.contents(f"/local/tmp/gesture-{stage}.txt", limit=4 << 20)
+                     for stage in ("before", "apps", "return")]
+            commands = fs.contents("/local/tmp/gesture.txt")
+            check_gesture(commands, dumps, identity[1])
+            with self.assertRaisesRegex(ValueError, "gesture state"):
+                check_gesture(commands, [dumps[0], dumps[0], dumps[2]], identity[1])
         check_lvds_present(log)
         report = fs.contents("/local/tmp/wake.txt")
         windows = fs.contents("/local/tmp/windows.txt", limit=4 << 20)

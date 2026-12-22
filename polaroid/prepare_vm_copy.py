@@ -72,7 +72,8 @@ on property:sys.boot_completed=1
 """
 
 
-def wake_script(*, repeat=False):
+def wake_script(*, repeat=False, gesture=False):
+    require(not gesture or repeat, "gesture needs --vm-repeat")
     from ram.secure_guest import BOOT_LOCK, EARLY_HOME, REPEAT_LOCK
     # Non-quiet grep consumes the complete dump even after a match.
     home = EARLY_HOME.replace(b"grep -qx ", b"grep -x >/dev/null ") if repeat else EARLY_HOME
@@ -88,7 +89,7 @@ def wake_script(*, repeat=False):
     # second wake. Only use the latest completed transition for this gate.
     second = home.replace(BOOT_LOCK, REPEAT_LOCK)
     require(second != home, "missing lock screen readiness check")
-    return first + (
+    script = first + (
         b'[ "$ready" = 0 ] && grep -qE "^  mCurrentFocus=Window.* u0 com[.]android[.]launcher3/" /data/local/tmp/windows.txt || exit 1\n'
         b'exec >/data/local/tmp/repeat.txt 2>&1 || exit 1\n'
         b'echo sleeping\ninput keyevent SLEEP || exit 1\n'
@@ -103,7 +104,9 @@ def wake_script(*, repeat=False):
         + b'\n[ "$ready" = 0 ] || exit 1\nsleep 90\n'
         b'dumpsys -t 90 window -a >/data/local/tmp/repeat-windows.txt && echo done\n'
     )
-
+    if gesture:
+        script += (Path(__file__).parent / "ram/launcher_gesture.sh").read_bytes()
+    return script
 
 
 RE_SCHED = b"debug.sf.disable_sched_fifo_re"
@@ -134,7 +137,7 @@ def ordinary_render_thread(work, tmp):
             "VM build.prop readback failed")
 
 
-def add_vm_logcat(work, tmp, *, wake=False, repeat=False):
+def add_vm_logcat(work, tmp, *, wake=False, repeat=False, gesture=False):
     """Capture boot evidence inside a disposable userdebug guest's data overlay."""
     fs = software_guest(work)
     require(re.findall(rb"^ro\.build\.type=(.*)$", fs.contents("/system/build.prop"), re.M)
@@ -152,7 +155,7 @@ def add_vm_logcat(work, tmp, *, wake=False, repeat=False):
     if wake:
         require(b"vm-wake" not in rc and not fs.read("stat", WAKE_PATH), "existing VM wake service")
         updated += WAKE_SERVICE
-        (tmp / "wake.sh").write_bytes(wake_script(repeat=repeat))
+        (tmp / "wake.sh").write_bytes(wake_script(repeat=repeat, gesture=gesture))
     (tmp / "init.rc").write_bytes(updated)
     (tmp / "init-label").write_bytes(label)
     commands = (f"rm {path}\nwrite init.rc {path}\nsif {path} mode 0100644\n"
@@ -166,7 +169,7 @@ def add_vm_logcat(work, tmp, *, wake=False, repeat=False):
     if wake:
         require(re.search(mode, fs.read("stat", WAKE_PATH))
                 and fs.label(WAKE_PATH).rstrip(b"\0") == b"u:object_r:system_file:s0"
-                and fs.contents(WAKE_PATH) == wake_script(repeat=repeat), "VM wake script readback failed")
+                and fs.contents(WAKE_PATH) == wake_script(repeat=repeat, gesture=gesture), "VM wake script readback failed")
     require(re.search(mode, fs.read("stat", path)) and fs.label(path) == label
             and fs.contents(path) == updated, "VM init readback failed")
 
@@ -249,7 +252,8 @@ def add_preopt(work, tmp, out):
 
 
 def prepare(source, output, *, lvds_egl=None, low_rate=False, preopt_out=None, widgets=None,
-            vm_logcat=False, vm_wake=False, vm_render_other=False, vm_repeat=False):
+            vm_logcat=False, vm_wake=False, vm_render_other=False, vm_repeat=False, vm_gesture=False):
+    require(not vm_gesture or vm_repeat, "gesture needs --vm-repeat")
     require(not vm_repeat or vm_wake, "repeat needs --vm-wake")
     parent = output.parent.resolve(strict=True)
     require(not parent.is_relative_to(Path(__file__).resolve().parents[1]),
@@ -274,7 +278,7 @@ def prepare(source, output, *, lvds_egl=None, low_rate=False, preopt_out=None, w
         if vm_render_other:
             ordinary_render_thread(work, tmp)
         if vm_logcat or vm_wake:
-            add_vm_logcat(work, tmp, wake=vm_wake, repeat=vm_repeat)
+            add_vm_logcat(work, tmp, wake=vm_wake, repeat=vm_repeat, gesture=vm_gesture)
         if low_rate:
             add_indicator(work, tmp)
         if preopt_out is not None:
@@ -300,6 +304,8 @@ if __name__ == "__main__":
                         help="record boot logs under /data/misc/logd in a disposable userdebug software VM")
     parser.add_argument("--vm-wake", action="store_true",
                         help="include VM logcat and a one-shot shell wake test on a fresh disposable guest")
+    parser.add_argument("--vm-gesture", action="store_true",
+                        help="swipe to All Apps and return after --vm-repeat")
     parser.add_argument("--vm-repeat", action="store_true",
                         help="add explicit sleep and wake after the first focused --vm-wake desktop")
     parser.add_argument("--vm-render-other", action="store_true",
@@ -307,5 +313,5 @@ if __name__ == "__main__":
     args = parser.parse_args()
     prepare(args.source, args.output, lvds_egl=args.lvds_egl, low_rate=args.low_rate,
             preopt_out=args.preopt_out, widgets=args.widgets, vm_logcat=args.vm_logcat, vm_wake=args.vm_wake,
-            vm_render_other=args.vm_render_other, vm_repeat=args.vm_repeat)
+            vm_render_other=args.vm_render_other, vm_repeat=args.vm_repeat, vm_gesture=args.vm_gesture)
     print("Private ext4 VM copy ready. Verify file contents again after edits.")

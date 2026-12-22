@@ -2896,7 +2896,29 @@ LOCKSCREEN record alone would be stale. Missing history stops the helper.
 To replay from polaroid, set `DW_WAKE_REPEAT` to the private directory
 with the matching private.log and journal-replayed data.raw and run
 `python3 -B -m unittest test_board_sd.BoardSdTest.test_repeated_desktop`.
-The original single-cycle check rejects this trace.
+The original single-cycle check rejects this trace. Two fresh overlays
+using the updated lock check passed both cycles. Their input times were
+70.46 and 58.62 seconds, then 66.94 and 66.69 seconds.
+
+For a functional gesture test add `--vm-gesture` during preparation and
+`--dw-vm-gesture` during observation, retaining both repeat flags and all
+wake prerequisites. Only the disposable guest runs the script. It sends a
+350 ms touchscreen swipe from (512, 490) to (512, 80) on the 1024×600
+display, then Back. The three private activity dumps must identify the
+same Launcher task, token, user, UID and PID as the boot trace. The
+workspace must be loaded and transitions complete in Normal, AllApps
+and Normal respectively. Keep the dumps private.
+
+One 480-sample trial passed the gesture and both wake cycles. Android
+logged both inputs against the same focused window. From input dispatch
+to LauncherStateManager transition end, opening took 0.573 guest seconds
+and returning took 13.927 seconds. InteractionJankMonitor and FrameTracker
+reported timeouts. This demonstrates navigation through the framework
+without validating frame pacing or the Silead controller. Replay with
+`DW_WAKE_GESTURE` pointing to the matching private directory and run
+`python3 -B -m unittest test_board_sd.BoardSdTest.test_post_wake_gesture`
+from polaroid. The test rejects missing dispatches, incomplete actions
+and reused home dumps in place of AllApps.
 
 This exercises screen state changes. It cannot verify SoC suspend or
 physical power use.

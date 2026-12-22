@@ -170,6 +170,64 @@ def check_repeat_input(log, server, owners):
     return tuple(timings)
 
 
+def gesture_times(log, server, owners):
+    """Correlate the last focused Launcher window with both input dispatches."""
+    system = check_processes(log, server)
+    _, (pid, uid), _, _ = owners
+    app = STAMP + uid + rb" +" + pid + rb" +" + pid + rb" D "
+    component = re.escape(HOME + b"/" + CLASS)
+    entries = list(re.finditer(system + rb"input_focus: \[Focus entering ([0-9a-f]+) "
+                               + component + rb",reason=", log, re.M))
+    require(entries, "missing Launcher input window")
+    target = entries[-1][1] + b" " + component
+    interactions = list(re.compile(system + rb"input_interaction: Interaction with: \[" + target
+                                   + rb"(?:,[^\n]*)?\], on displayId 0\r?$", re.M)
+                        .finditer(log, entries[-1].end()))
+    require(len(interactions) == 2, "expected swipe and Back on the focused window")
+    result = []
+    for event, end, state, action in ((interactions[0], interactions[1].start(), b"AllApps", b"OPEN_UP"),
+                                      (interactions[1], len(log), b"Normal", b"EXIT")):
+        transitions = list(re.compile(app + rb"LauncherStateManager: StateManager\.onStateTransitionEnd: "
+                                      rb"state: (\w+)\r?$", re.M).finditer(log, event.end(), end))
+        require(len(transitions) == 1 and transitions[0][1] == state
+                and re.compile(app + rb"StatsLog: LAUNCHER_ALLAPPS_" + action + rb"\r?$", re.M)
+                .search(log, event.end(), end), "missing Launcher gesture confirmation")
+        elapsed = (stamp(transitions[0]) - stamp(event)).total_seconds()
+        require(0 <= elapsed < 3600, "discontinuous gesture clock")
+        result.append(elapsed)
+    return tuple(result)
+
+
+def check_gesture(report, dumps, owners):
+    """Match three stable Launcher3 states to the original task on display zero."""
+    _, (pid, uid), token, task = owners
+    require(len(dumps) == 3, "missing gesture dumps")
+    activity = (b"  ACTIVITY " + SHORT + b" " + format(int(token), "x").encode()
+                + b" pid=" + pid + b" userId=0 uid=" + uid)
+    summary = []
+    for dump, expected, marker in zip(dumps, (b"Normal", b"AllApps", b"Normal"),
+                                      (b"swipe", b"back", b"done")):
+        task_line = rb"TASK [^\n]+ id=" + task + rb" userId=0"
+        display = rb" displayId=0\(type=[A-Z_]+\)"
+        require(len(re.findall(rb"^TASK ", dump, re.M)) == 1
+                and len(re.findall(rb"^  ACTIVITY ", dump, re.M)) == 1
+                and re.search(rb"^" + task_line + display + rb"\n" + re.escape(activity)
+                              + display + rb"$", dump, re.M), "gesture task or activity mismatch")
+        require(not re.search(rb"TIMEOUT|Permission Denial|Permission denied|Failure while dumping", dump),
+                "failed gesture dump")
+        rows = [line.strip() for line in dump.splitlines()]
+        require(rows.count(b"StateManager:") == 1 and rows.count(b"mWorkspaceLoading=false") == 1,
+                "Launcher not ready")
+        index = rows.index(b"StateManager:")
+        fields = rows[index + 1:index + 6]
+        require(len(fields) == 5 and fields[1:3] == [b"mCurrentStableState:" + expected, b"mState:" + expected]
+                and fields[4] == b"isInTransition:false", "unexpected Launcher gesture state")
+        summary.extend(line for line in dump.splitlines()
+                       if re.search(rb"ACTIVITY |mCurrentStableState:|mState:|isInTransition:|mWorkspaceLoading=", line))
+        summary.append(marker)
+    require(report.splitlines() == summary, "gesture report or command order mismatch")
+
+
 def check_keyguard(windows):
     require(re.findall(rb"^    isKeyguardShowing=(\w+)\r?$", windows, re.M) == [b"false"],
             "lock screen visibility unconfirmed")

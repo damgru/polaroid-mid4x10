@@ -1,6 +1,6 @@
 """Synthetic Android 17 records, not evidence that a guest booted."""
 import unittest
-from check_launch import check_wake_transition, check_launch, check_widgets, dismissal_timing, fork
+from check_launch import check_gesture, check_wake_transition, check_launch, check_widgets, dismissal_timing, fork
 
 CONSOLE = b"[ 1223.100000] init: processing action (sys.boot_completed=1) from (/system/etc/init/hw/init.rc:999)\r\n"
 LOG = b"""1000 680 680 D SystemServerTiming: StartAppWidgetService
@@ -47,6 +47,34 @@ WINDOW MANAGER WINDOWS (dumpsys window windows)
 
 
 class LaunchTests(unittest.TestCase):
+    def test_launcher_gesture(self):
+        owners = ((b"701", b"10030"), (b"703", b"10044"), b"143", b"3")
+        base = b"""TASK com.android.launcher3 id=3 userId=0 displayId=0(type=INTERNAL)
+  ACTIVITY com.android.launcher3/.uioverrides.QuickstepLauncher 8f pid=703 userId=0 uid=10044 displayId=0(type=INTERNAL)
+    mWorkspaceLoading=false
+    StateManager:
+        mLastStableState:Normal
+        mCurrentStableState:Normal
+        mState:Normal
+        mRestState:null
+        isInTransition:false
+"""
+        apps = base.replace(b"State:Normal", b"State:AllApps")
+        dumps = [base, apps, base]
+        report = b""
+        for dump, marker in zip(dumps, (b"swipe", b"back", b"done")):
+            rows = dump.splitlines()
+            report += b"\n".join([rows[1], rows[2], rows[5], rows[6], rows[8], marker]) + b"\n"
+        check_gesture(report, dumps, owners)
+        for before, after in ((b"8f", b"90"), (b"id=3 ", b"id=4 "), (b"pid=703", b"pid=704"),
+                              (b"uid=10044", b"uid=10045"), (b"AllApps", b"Normal"),
+                              (b"displayId=0", b"displayId=1"), (b"false", b"true"),
+                              (b"mState:AllApps", b"mState:Normal"), (b"StateManager:", b"DUMP TIMEOUT")):
+            with self.subTest(field=before), self.assertRaises(ValueError):
+                check_gesture(report.replace(before, after), [base, apps.replace(before, after), base], owners)
+        with self.assertRaises(ValueError):
+            check_gesture(report.replace(b"back", b"swipe"), dumps, owners)
+
     def test_post_broadcast_wake(self):
         owners = ((b"701", b"10030"), (b"703", b"10044"), b"143", b"3")
         system = STAMP + b"1000 680 691 I "

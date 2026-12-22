@@ -176,6 +176,18 @@ class PrivateCopyTest(unittest.TestCase):
         self.assertEqual(script.count(b"CredentialType: NONE"), 2)
         self.assertLess(script.rindex(b"CredentialType: NONE"), script.rindex(b"dismiss-keyguard"))
 
+    def test_post_wake_gesture_script(self):
+        from prepare_vm_copy import wake_script
+        with self.assertRaisesRegex(ValueError, "gesture needs"):
+            prepare(self.source, self.output, vm_gesture=True)
+        script = wake_script(repeat=True, gesture=True)
+        subprocess.run(["sh", "-n"], input=script, check=True)
+        self.assertTrue(script.startswith(wake_script(repeat=True)))
+        self.assertEqual(script.count(b"input touchscreen swipe"), 1)
+        self.assertLess(script.index(b"capture before"), script.index(b"input touchscreen swipe"))
+        self.assertLess(script.index(b"capture apps"), script.index(b"input keyevent BACK"))
+        self.assertLess(script.index(b"input keyevent BACK"), script.index(b"capture return"))
+
     def test_repeat_ignores_boot_lock(self):
         from ram.secure_guest import REPEAT_LOCK
         def step(src, dst):

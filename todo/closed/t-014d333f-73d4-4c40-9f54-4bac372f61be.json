@@ -1,0 +1,19 @@
+{
+  "tadu": 2,
+  "id": "t-014d333f-73d4-4c40-9f54-4bac372f61be",
+  "title": "Exercise Launcher3 All Apps swipe and Back through Android input after wake",
+  "state": "done",
+  "category": "general",
+  "type": "task",
+  "priority": "high",
+  "created": "2026-12-22",
+  "started": "2026-12-22",
+  "assignees": [
+    "agent:codex"
+  ],
+  "closed": "2026-12-22",
+  "result": "Exercise Launcher3 All Apps swipe and Back through Android input after wake",
+  "evidence": [
+    "Two-cycle QEMU guest passed Android touchscreen swipe and Back through the same focused Launcher window. Stable task identity across Normal, AllApps and Normal. 0.573 s opening and 13.927 s returning with frame monitor timeouts. 94 tests passed and 12 skipped. Hardware touch not tested."
+  ]
+}
