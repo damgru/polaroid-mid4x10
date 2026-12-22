@@ -1,5 +1,6 @@
 """Synthetic ARM AVC probe log, including a separate decoding thread."""
 from pathlib import Path
+import os
 import subprocess
 import sys
 import tempfile
@@ -48,6 +49,48 @@ class CodecLogTest(unittest.TestCase):
                     check_install(data, b"fixture", log)
             with self.assertRaisesRegex(ValueError, "differs"):
                 check_install(data, b"changed", boot + GOOD)
+
+    def test_android_shell_install_stdin(self):
+        # Android 17 parses an explicit trailing "-" as an unknown option.
+        script = (Path(__file__).parent / "ram/install_codec.sh").read_text()
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            (root / "windows.txt").write_text("  mCurrentFocus=Window{1 u0 com.android.launcher3/.Launcher}\n")
+            (root / "fixture").write_bytes(b"fixture")
+            body = script.replace("/data/local/tmp/", "./").replace("/system/etc/mid4x10-codec.bin", "./fixture")
+            shim = """ready=0
+getenforce() { echo Enforcing; }
+getprop() { echo 37; }
+id() { echo 2000; }
+am() { echo 0; }
+cmd() {
+    case "$*" in
+        "package list packages --user 0 org.mid4x10.codecprobe") return 0 ;;
+        "package install --user 0 -S 7") cmp - fixture || return 1; echo Success ;;
+        "package path --user 0 org.mid4x10.codecprobe") echo package:fixture ;;
+        "activity start --user 0 -n org.mid4x10.codecprobe/.Probe") echo started ;;
+        *) return 1 ;;
+    esac
+}
+"""
+            subprocess.run(["sh"], input=shim + body, text=True, cwd=root, check=True)
+            self.assertEqual((root / "install-codec.txt").read_text().splitlines(),
+                             ["installing", "Success", "package:fixture", "launching", "started", "dispatched"])
+
+    @unittest.skipUnless(os.getenv("DW_INSTALL_REJECT"), "needs the failed ARM package install guest")
+    def test_install_option_rejection_after_audio_timeout(self):
+        from audit_image import Ext4
+        from board_sd import vm_logcat
+        data = Path(os.environ["DW_INSTALL_REJECT"]) / "data.raw"
+        report = Ext4(data).contents("/local/tmp/install-codec.txt")
+        self.assertIn(b"IllegalArgumentException: Unknown option -\n", report)
+        with self.assertRaises(ValueError):
+            installed_path(report)
+        log = vm_logcat(data)
+        timeout = log.index(b"TimeCheck timeout for IAudioPolicyService::setStreamVolumeIndex")
+        abort = log.index(b"Fatal signal 6", timeout)
+        self.assertLess(abort, log.index(b"Finished processing BOOT_COMPLETED for u0"))
+        self.assertNotIn(b"MidCodecProbe: START", log)
 
     def test_valid(self):
         self.assertTrue(passed(GOOD))

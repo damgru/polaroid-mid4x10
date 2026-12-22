@@ -8,7 +8,7 @@ found=$(cmd package list packages --user 0 "$pkg") || exit 1
 [ -z "$found" ] || exit 1
 echo installing
 size=$(stat -c %s "$apk") || exit 1
-cat "$apk" | cmd package install --user 0 -S "$size" - || exit 1
+cat "$apk" | cmd package install --user 0 -S "$size" || exit 1
 cmd package path --user 0 "$pkg" || exit 1
 echo launching
 cmd activity start --user 0 -n "$pkg/.Probe" || exit 1

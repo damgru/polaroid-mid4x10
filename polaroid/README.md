@@ -2887,6 +2887,17 @@ and end of stream from its decoder thread. A successful install alone
 cannot pass this test. Software AVC does not exercise Hantro, Surface
 presentation, Google services or online playback.
 
+On the first 4 GiB userdata run, Android reached boot completion
+and the wake helper reached installation. PackageManager rejected a
+trailing `-` as an unknown option before creating a session. Supply
+`-S` and the byte count without a pathname so Android 17 selects
+standard input internally. The helper now uses that syntax.
+Earlier in the same boot, the audio policy volume call exceeded
+the 5 s TimeCheck limit at 5.146 s. The audio service aborted and
+restarted before user 0 completed boot. Replay both failures with
+`DW_INSTALL_REJECT` pointing to the private folder containing the
+stopped data.raw and run test_codec_log.
+
 #### Repeat the display cycle
 
 For a second explicit display cycle, add `--vm-repeat` to `--vm-wake`
