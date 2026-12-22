@@ -117,6 +117,7 @@ def wake_script(*, repeat=False, gesture=False, animator_scale=None):
 
 
 RE_SCHED = b"debug.sf.disable_sched_fifo_re"
+SF_SCHED = b"debug.sf.disable_sched_fifo_sf"
 
 
 def ordinary_render_thread(work, tmp, *, timed=False):
@@ -137,7 +138,7 @@ def ordinary_render_thread(work, tmp, *, timed=False):
     append_property(work, tmp, fs, path, data, RE_SCHED + b"=true")
 
 
-def pulse_properties(work, *, skipped=False):
+def pulse_properties(work, *, skipped=False, check_fifo=False):
     """Check the VM clip and all property files before staging or replay."""
     from audit_image import Ext4, PROP_ROOTS
     from check_audio_boot import low_rate_clip
@@ -159,7 +160,11 @@ def pulse_properties(work, *, skipped=False):
                 content = data if props == path else fs.contents(props)
                 for line in content.splitlines():
                     key, sep, _ = line.partition(b"=")
-                    if sep and key.strip().rstrip(b"?").strip() in (
+                    key = key.strip().rstrip(b"?").strip()
+                    if check_fifo and sep:
+                        require(not key.startswith(b"debug.sf.disable_sched_fifo_"),
+                                "existing graphics scheduling setting")
+                    if sep and key in (
                             b"debug.sf.nobootanimation", b"debug.sf.boot_animation"):
                         overrides.append((props, line))
     if skipped:
@@ -168,6 +173,14 @@ def pulse_properties(work, *, skipped=False):
     else:
         require(not overrides, "existing boot animation setting")
     return fs, path, data
+
+
+def ordinary_surfaceflinger(work, tmp):
+    """Change only the main SurfaceFlinger thread policy in the no-pulse VM."""
+    fs, path, data = pulse_properties(work, skipped=True, check_fifo=True)
+    require(SF_SCHED + b"\0" in fs.contents("/system/bin/surfaceflinger", limit=32 << 20),
+            "missing SurfaceFlinger scheduling flag")
+    append_property(work, tmp, fs, path, data, SF_SCHED + b"=true")
 
 
 def skip_pulse(work, tmp):
@@ -383,7 +396,9 @@ def add_preopt(work, tmp, out):
 def prepare(source, output, *, lvds_egl=None, low_rate=False, preopt_out=None, widgets=None,
             vm_logcat=False, vm_wake=False, vm_render_other=False, vm_repeat=False, vm_gesture=False,
             vm_animator_scale=None, vm_install_codec=None, vm_codec_memfd=False, vm_codec_surface=False,
-            vm_timed_render_other=False, vm_skip_pulse=False, vm_launcher_speed=None):
+            vm_timed_render_other=False, vm_skip_pulse=False, vm_launcher_speed=None, vm_sf_other=False):
+    require(not vm_sf_other or not (vm_render_other or vm_timed_render_other or low_rate or vm_skip_pulse),
+            "SurfaceFlinger comparison requires an existing no-pulse VM with default RenderEngine")
     require(not (low_rate and vm_skip_pulse), "skip pulse requires an existing animation")
     require(not (vm_render_other and vm_timed_render_other), "choose one RenderEngine profile")
     require(not vm_codec_surface or vm_install_codec is not None, "Surface needs --vm-install-codec")
@@ -415,6 +430,8 @@ def prepare(source, output, *, lvds_egl=None, low_rate=False, preopt_out=None, w
             add_widgets(work, tmp, widgets)
         if vm_render_other or vm_timed_render_other:
             ordinary_render_thread(work, tmp, timed=vm_timed_render_other)
+        if vm_sf_other:
+            ordinary_surfaceflinger(work, tmp)
         if vm_launcher_speed is not None:
             speed_launcher(work, tmp, vm_launcher_speed)
         if vm_skip_pulse:
@@ -466,6 +483,8 @@ if __name__ == "__main__":
                         help="request SCHED_OTHER for RenderEngine in a software-rendered userdebug VM")
     parser.add_argument("--vm-timed-render-other", action="store_true",
                         help="request SCHED_OTHER only on a userdebug copy with the AssetManager queue probe")
+    parser.add_argument("--vm-sf-other", action="store_true",
+                        help="request SCHED_OTHER for SurfaceFlinger itself on a VM with pulse already disabled")
     parser.add_argument("--vm-launcher-speed", type=Path, metavar="PRODUCT",
                         help="AOT compile the pinned VM Launcher3 against a matching ARM product")
     parser.add_argument("--vm-skip-pulse", action="store_true",
@@ -475,7 +494,7 @@ if __name__ == "__main__":
             preopt_out=args.preopt_out, widgets=args.widgets, vm_logcat=args.vm_logcat, vm_wake=args.vm_wake,
             vm_render_other=args.vm_render_other, vm_timed_render_other=args.vm_timed_render_other,
             vm_repeat=args.vm_repeat, vm_gesture=args.vm_gesture, vm_skip_pulse=args.vm_skip_pulse,
-            vm_launcher_speed=args.vm_launcher_speed,
+            vm_launcher_speed=args.vm_launcher_speed, vm_sf_other=args.vm_sf_other,
             vm_animator_scale=args.vm_animator_scale, vm_install_codec=args.vm_install_codec,
             vm_codec_memfd=args.vm_codec_memfd, vm_codec_surface=args.vm_codec_surface)
     print("Private ext4 VM copy ready. Verify file contents again after edits.")

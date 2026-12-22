@@ -1096,6 +1096,38 @@ had zero occurrences. The ordinary guest had nine in SystemUI and
 three in Settings. A focused launcher sample can coexist with buffer
 timeouts. These counts do not measure lost frames or establish causality.
 
+#### Compare SurfaceFlinger main thread priorities
+
+Start with a no-animation VM copy from the next section. Use its
+unchanged system for the control. Keep the kernel, CPU count, audio
+instrumentation and RenderEngine settings fixed. Use fresh snapshots.
+
+```sh
+python3 -B polaroid/prepare_vm_copy.py "$DW_SF_BASE" "$SF_SYSTEM" --vm-sf-other
+```
+
+The optional profile checks the VM properties, pulse clip, disabled
+animation and scheduling key in the guest binary. It rejects existing
+FIFO overrides and adds only `debug.sf.disable_sched_fifo_sf=true`.
+In both guests run the policy capture above with the getprop argument
+changed to `debug.sf.disable_sched_fifo_sf`. Use the full serial logs.
+
+```sh
+DW_SF_BASE="$DW_SF_BASE" DW_SF_DEFAULT="$CONTROL_LOG" DW_SF_OTHER="$SF_LOG" \
+  PYTHONPATH=polaroid python3 -B -m unittest test_prepare_vm_copy
+```
+
+Check the main thread by matching both PID and TID to init's service
+PID. Check RenderEngine separately. Compare timeouts and desktop focus
+only after validating both scheduling policies.
+
+In the paired single-CPU USB guests the control had an empty property
+and the main thread reported policy 1, RT priority 2. With the property
+set to true it reported policy 0 and no RT priority. RenderEngine
+retained policy 1, RT priority 2 in both boots. This confirms the
+requested change to the main thread. It does not show that the
+launcher survives or that other threads never change policy.
+
 #### Boot animation and USB guest startup
 
 For an A/B run, start with the same private MID4X10 userdebug VM system
@@ -6542,6 +6574,12 @@ Launcher3 ODEX with filter `speed`. The two matching controls reported
 Launcher3. Only MidWebProbe required compilation. The artd inspection
 reports `executable 'false'`. It identifies the artifact, without proving
 which pages the running launcher executed.
+
+Neither speed run yielded a comparable first-draw duration. With the
+pulse, the first StatusBar sample was still DRAW_PENDING. Without it
+Launcher3 held focus at the first check, then its ApkAssets.finalize()
+exceeded the 10-second deadline in nativeDestroy. The process death
+event matched the launcher PID. Keep that failure even if HOME restarts.
 
 For the private serial log, validate the first-boot batch before AMS
 readiness and match its server to the focused desktop. Use `verify` for

@@ -214,6 +214,52 @@ class PrivateCopyTest(unittest.TestCase):
         clip = "/system/media/bootanimation.zip"
         self.assertEqual(before.contents(clip), after.contents(clip))
 
+    def test_surfaceflinger_only(self):
+        from check_audio_boot import low_rate_clip
+        from prepare_vm_copy import ordinary_surfaceflinger, SF_SCHED
+        for other in ("vm_render_other", "vm_timed_render_other", "low_rate", "vm_skip_pulse"):
+            with self.subTest(other=other), self.assertRaisesRegex(ValueError, "default RenderEngine"):
+                prepare(self.source, self.output, vm_sf_other=True, **{other: True})
+        props = (b"ro.product.system.device=mid4x10\nro.build.type=userdebug\n"
+                 b"ro.hw_timeout_multiplier=50\nservice.sf.prime_shader_cache=0\n"
+                 b"debug.sf.nobootanimation=1\n")
+        clip = low_rate_clip()
+        with patch("audit_image.Ext4") as ext, patch("prepare_vm_copy.append_property") as append:
+            fs = ext.return_value
+            fs.read.side_effect = lambda _, path: path == "/system/vendor/etc/build.prop"
+            for fields, reason in (
+                ([props + SF_SCHED + b"=true", clip], "existing graphics"),
+                ([props, clip, b" debug.sf.disable_sched_fifo_re ?=false"], "existing graphics"),
+                ([props, clip, b"", SF_SCHED + b"_binder\0"], "missing SurfaceFlinger"),
+                ([props.replace(b"nobootanimation=1", b"nobootanimation=0"), clip, b""], "expected one VM"),
+            ):
+                fs.contents.side_effect = fields
+                with self.subTest(reason=reason), self.assertRaisesRegex(ValueError, reason):
+                    ordinary_surfaceflinger(self.source, self.source.parent)
+            append.assert_not_called()
+            fs.contents.side_effect = [props, clip, b"", SF_SCHED + b"\0"]
+            ordinary_surfaceflinger(self.source, self.source.parent)
+            append.assert_called_once_with(self.source, self.source.parent, fs, "/system/build.prop",
+                                           props, b"debug.sf.disable_sched_fifo_sf=true")
+
+    @unittest.skipUnless(os.getenv("DW_SF_BASE"), "requires a private no-pulse VM")
+    def test_surfaceflinger_copy(self):
+        from audit_image import Ext4, audit_variant
+        source = Path(os.environ["DW_SF_BASE"])
+        before = Ext4(source)
+        path = "/system/build.prop"
+        old = before.contents(path)
+        prepare(source, self.output, vm_sf_other=True)
+        after = Ext4(self.output)
+        self.assertEqual(after.contents(path), old + b"\ndebug.sf.disable_sched_fifo_sf=true\n")
+        self.assertEqual(before.contents(path), old)
+        self.assertEqual(after.label(path), before.label(path))
+        for binary in ("surfaceflinger", "audioserver"):
+            self.assertEqual(after.contents("/system/bin/" + binary, limit=32 << 20),
+                             before.contents("/system/bin/" + binary, limit=32 << 20))
+        with self.assertRaises(ValueError):
+            audit_variant(after, "tablet")
+
     def test_timed_render_requires_queue_probe(self):
         from prepare_vm_copy import ordinary_render_thread
         with self.assertRaisesRegex(ValueError, "one RenderEngine"):
@@ -249,8 +295,17 @@ class PrivateCopyTest(unittest.TestCase):
     @unittest.skipUnless(os.getenv("DW_RENDER_DEFAULT") and os.getenv("DW_RENDER_OTHER"),
                          "requires two private OP-TEE VM policy captures")
     def test_render_policy_on_guest(self):
-        for name, value, policy in (("DW_RENDER_DEFAULT", b"", [b"1", b"2"]),
-                                    ("DW_RENDER_OTHER", b"true", [b"0", b"-"])):
+        self.check_policy_pair("DW_RENDER", main=False)
+
+    @unittest.skipUnless(os.getenv("DW_SF_DEFAULT") and os.getenv("DW_SF_OTHER"),
+                         "requires two private SurfaceFlinger policy captures")
+    def test_sf_policy_on_guest(self):
+        self.check_policy_pair("DW_SF", main=True)
+
+    def check_policy_pair(self, prefix, *, main):
+        realtime = [b"1", b"2"]
+        for name, value, policy in ((prefix + "_DEFAULT", b"", realtime),
+                                    (prefix + "_OTHER", b"true", [b"0", b"-"])):
             with self.subTest(name=name):
                 lines = Path(os.environ[name]).read_bytes().splitlines()
                 launches = [line.split()[-1] for line in lines
@@ -261,14 +316,19 @@ class PrivateCopyTest(unittest.TestCase):
                 self.assertEqual(lines.count(b"MID4X10-policy-end"), 1)
                 data = lines[lines.index(b"MID4X10-policy-start") + 1:lines.index(b"MID4X10-policy-end")]
                 self.assertTrue(data)
+                # The serial shell may echo the next USB query before getprop returns.
+                if data[0].startswith(b"echo MID4X10-usb-start; dumpsys -t 45 usb | "):
+                    data = data[1:]
+                self.assertTrue(data)
                 self.assertEqual(data[0], value)
                 rows = [line.split() for line in data[1:] if line.split()[:1] == [pid]]
-                self.assertIn([pid, pid, b"1", b"2", b"surfaceflinger"], rows)
+                primary = [row for row in rows if row[:2] == [pid, pid]]
+                self.assertEqual(primary, [[pid, pid, *(policy if main else realtime), b"surfaceflinger"]])
                 engine = [row for row in rows if row[-1] == b"RenderEngine"]
                 self.assertEqual(len(engine), 1)
                 self.assertNotEqual(engine[0][1], pid)
                 self.assertTrue(engine[0][1].isdigit())
-                self.assertEqual(engine[0][2:-1], policy)
+                self.assertEqual(engine[0][2:-1], realtime if main else policy)
 
     def test_logcat_needs_software_guest(self):
         with self.assertRaisesRegex(ValueError, "gatekeeper.nonsecure"):
