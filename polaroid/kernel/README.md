@@ -2815,7 +2815,9 @@ uncompressed Image and System.map from that same build.
 
 ```sh
 export STOCK_DTB STOCK_BOOT STOCK_RECOVERY SMP_BUILD SMP_SOURCE
-# SMP_BUILD is the hardware output directory, SMP_SOURCE the Linux source.
+# SMP_BUILD is the SMP Android SD output, SMP_SOURCE the Linux source.
+# For the isolation check also supply the two separate SD WAIT builds.
+export WAIT_USB_BUILD WAIT_PANEL_BUILD
 PYTHONPATH=polaroid python3 -B -m unittest -v test_smp
 ```
 
@@ -2830,12 +2832,22 @@ RK3128 tree selects bits 5–7. The test compiles mid4x10-cpu-reset-lab.dtsi
 separately to select SRST_CORE1_PO through SRST_CORE3_PO. No shipped
 target includes this fragment.
 
-Linux reset framework calls are intercepted and translated using DT IDs
-and the CRU hiword mask. Delay and heavy barrier callbacks are stubbed.
-This checks ordering and arguments only. Matching the bits leaves clock
+The emulator runs the linked Rockchip controller setup with the RK3128
+arguments (nine banks at CRU +0x110, no lookup table, high-word mask).
+It substitutes zeroed RAM for allocation and stops at generic controller
+registration. At the reset API it forwards the DT ID to the actual ARM
+assert or deassert callback read from the registered operations table.
+The simulated CRU records the writes. With each ID shifted by four in
+a negative control, all twelve Linux cases failed. Generic reset handle
+lookup, delay and heavy barriers remain simulated. Matching the bits leaves clock
 handling, timing and the BootROM response unverified. Keep the initial
 hardware probe single-core until a recoverable boot is available. The
 factory OS reported CPUs 0–3 present and 0,2–3 online during sampling.
+
+The two SD WAIT builds have SMP compiled out. Their embedded kernel
+configuration and linked symbol tables were checked separately. Both
+contain the reset driver but lack the four startup symbols checked in
+the Android SD control. Do not use a WAIT build as SMP_BUILD.
 
 ### Rehearsing a CPU0-only SD boot
 

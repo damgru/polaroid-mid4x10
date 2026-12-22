@@ -33,6 +33,28 @@ def reset_ids(tree):
     return ids
 
 
+class WaitIsolationTest(unittest.TestCase):
+    @unittest.skipUnless(all(os.getenv(k) for k in ("WAIT_USB_BUILD", "WAIT_PANEL_BUILD", "SMP_BUILD")),
+                         "needs both diagnostic kernels and the SMP Android build")
+    def test_wait_excludes_secondary_startup(self):
+        from check_appended import symbols
+        from pack_probe import check_probe_kernel
+
+        startup = {"rk3036_smp_prepare_cpus", "rockchip_boot_secondary",
+                   "smp_prepare_cpus", "secondary_startup"}
+        resets = {"rockchip_softrst_assert", "rockchip_softrst_deassert"}
+        control = symbols(Path(os.environ["SMP_BUILD"]) / "vmlinux")
+        self.assertFalse((startup | resets) - control.keys())
+        for name in ("WAIT_USB_BUILD", "WAIT_PANEL_BUILD"):
+            with self.subTest(build=name):
+                root = Path(os.environ[name])
+                kernel = (root / "arch/arm/boot/zImage").read_bytes()
+                check_probe_kernel(kernel, sd_wait=True, panel=name == "WAIT_PANEL_BUILD")
+                linked = symbols(root / "vmlinux")
+                self.assertFalse(resets - linked.keys())
+                self.assertFalse(startup & linked.keys())
+
+
 @unittest.skipUnless(all(os.getenv(k) for k in FILES), "needs private pair and ARM Linux build")
 class SecondaryBootTest(unittest.TestCase):
     def test_handoff(self):
@@ -60,6 +82,40 @@ class SecondaryBootTest(unittest.TestCase):
         self.replay(raw, stock, None)
         for ids in (default, candidate):
             self.replay(linux, symbols, ids)
+
+    def register_resets(self, vm, symbols):
+        """Run RK3128 controller setup up to the generic reset framework."""
+        from unicorn.arm_const import (UC_ARM_REG_R0 as R0, UC_ARM_REG_R1 as R1,
+                                       UC_ARM_REG_R2 as R2, UC_ARM_REG_R3 as R3,
+                                       UC_ARM_REG_PC as PC, UC_ARM_REG_SP as SP,
+                                       UC_ARM_REG_LR as LR)
+
+        # clk-rk3128.c registers nine banks without a lookup table. The
+        # fifth AAPCS argument is ROCKCHIP_SOFTRST_HIWORD_MASK on the stack.
+        vm.reg_write(R0, 0x10100)
+        vm.reg_write(R1, 0)
+        vm.reg_write(R2, 9)
+        vm.reg_write(R3, RESET)
+        vm.reg_write(SP, 0x10ff8)
+        vm.mem_write(0x10ff8, word(1))
+        alloc = symbols[b"__kmalloc_cache_noprof"]
+        vm.emu_start(symbols[b"rockchip_register_softrst_lut"], alloc, count=100)
+        self.assertEqual(vm.reg_read(PC), alloc)
+        # Supply zeroed private RAM in place of kzalloc.
+        controller = 0x10200
+        self.assertTrue(0 < vm.reg_read(R2) <= 512)
+        vm.mem_write(controller, bytes(512))
+        vm.reg_write(R0, controller)
+        register = symbols[b"reset_controller_register"]
+        vm.emu_start(vm.reg_read(LR), register, count=100)
+        self.assertEqual(vm.reg_read(PC), register)
+        self.assertEqual(vm.reg_read(R0), controller)
+        ops, = struct.unpack("<I", vm.mem_read(controller, 4))
+        self.assertEqual(ops, symbols[b"rockchip_softrst_ops"])
+        assert_pc, release_pc = struct.unpack("<II", vm.mem_read(ops + 4, 8))
+        self.assertEqual(assert_pc, symbols[b"rockchip_softrst_assert"])
+        self.assertEqual(release_pc, symbols[b"rockchip_softrst_deassert"])
+        return controller, {"assert": assert_pc, "release": release_pc}
 
     def replay(self, image, symbols, ids):
         from unicorn import Uc, UC_ARCH_ARM, UC_MODE_ARM, UC_HOOK_CODE, UC_HOOK_MEM_WRITE
@@ -102,11 +158,13 @@ class SecondaryBootTest(unittest.TestCase):
             if kind == "delay":
                 events.append(("delay", cpu.reg_read(R0)))
             elif kind in ("assert", "release"):
-                # Model the RK3128 CRU hiword-mask driver at the reset API.
+                # Dispatch the DT reset ID to the linked controller callback.
                 handle = cpu.reg_read(R0)
                 self.assertIn(handle, (1, 2, 3))
-                events.append((RESET, (0x10001 if kind == "assert" else 0x10000)
-                               << ids[handle - 1]))
+                cpu.reg_write(R0, controller)
+                cpu.reg_write(R1, ids[handle - 1])
+                cpu.reg_write(PC, callbacks[kind])
+                return
             cpu.reg_write(R0, 0)
             cpu.reg_write(PC, cpu.reg_read(LR))
 
@@ -119,6 +177,7 @@ class SecondaryBootTest(unittest.TestCase):
             vm.emu_start(symbols[b"rk3036_smp_prepare_cpus"],
                          symbols[b"rockchip_smp_prepare_cpus"], count=12)
             self.assertEqual(vm.reg_read(PC), symbols[b"rockchip_smp_prepare_cpus"])
+            controller, callbacks = self.register_resets(vm, symbols)
             vm.mem_write(symbols[b"sram_base_addr"], word(SRAM))
             for i in range(1, 4):
                 vm.mem_write(symbols[b"cpu_rstc"] + 4 * i, word(i))

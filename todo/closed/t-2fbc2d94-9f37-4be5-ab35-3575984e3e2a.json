@@ -1,0 +1,19 @@
+{
+  "tadu": 2,
+  "id": "t-2fbc2d94-9f37-4be5-ab35-3575984e3e2a",
+  "title": "Execute the linked Linux Rockchip soft reset driver for secondary CPU handoff",
+  "state": "done",
+  "category": "general",
+  "type": "task",
+  "priority": "high",
+  "created": "2026-12-22",
+  "started": "2026-12-22",
+  "assignees": [
+    "agent:codex"
+  ],
+  "closed": "2026-12-22",
+  "result": "Execute the linked Linux Rockchip soft reset driver for secondary CPU handoff",
+  "evidence": [
+    "Unicorn executed linked controller setup and ARM callbacks for all three secondary cores on two Android kernel builds. Shifted-ID negative control rejected all 12 Linux cases. USB and panel WAIT embedded configs and linked startup exclusion verified separately. No hardware reset."
+  ]
+}
