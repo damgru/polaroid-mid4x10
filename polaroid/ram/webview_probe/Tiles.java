@@ -51,6 +51,37 @@ final class Tiles {
         return "UNKNOWN";
     }
 
+    // Nine points per tile, away from scaling seams. Never used for acceptance.
+    static String gridFailure(boolean last, int[] pixels) {
+        if (pixels.length != 64 * 64) throw new IllegalArgumentException("Expected 64x64 window");
+        int[] centers = new int[4];
+        int[] expected = {0xffff0000, 0xff00ff00, 0xff0000ff, 0xffffff00};
+        int[] luma = {76, 150, 29, 226};
+        boolean gray = true, lumaOnly = true, sameHue = true;
+        for (int i = 0; i < 4; i++) {
+            int x = 16 + 32 * (i % 2), y = 16 + 32 * (i / 2);
+            int center = centers[i] = pixels[y * 64 + x];
+            for (int dy = -8; dy <= 8; dy += 8) {
+                for (int dx = -8; dx <= 8; dx += 8) {
+                    if (!near(pixels[(y + dy) * 64 + x + dx], center)) return "PATCHY";
+                }
+            }
+            int tile = (i + (last ? 1 : 0)) % 4;
+            int r = (center >>> 16) & 255, g = (center >>> 8) & 255, b = center & 255;
+            gray &= Math.max(r, Math.max(g, b)) - Math.min(r, Math.min(g, b)) <= 8;
+            lumaOnly &= near(center, 0xff000000 | luma[tile] * 0x010101);
+            sameHue &= (center & 0x808080) == (expected[tile] & 0x808080);
+        }
+        if (gray && lumaOnly) return "LUMA_ONLY";
+        if (gray) return "GRAY";
+        for (int i = 0; i < centers.length; i++) {
+            for (int j = 0; j < i; j++) {
+                if (near(centers[i], centers[j])) return "REPEATED";
+            }
+        }
+        return sameHue ? "COLOR_DRIFT" : "FOUR_OTHER";
+    }
+
     private static boolean phase(boolean last, int tl, int tr, int bl, int br) {
         return last ? match(br, tl, tr, bl) : match(tl, tr, bl, br);
     }

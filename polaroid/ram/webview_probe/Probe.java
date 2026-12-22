@@ -342,6 +342,11 @@ public final class Probe extends Activity {
                     if (videoWindow && !showingControl && !match && mismatchLogs < 4) {
                         boolean last = reported == STAGES.length;
                         String reason = Tiles.windowFailure(last, tl, tr, bl, br);
+                        if ("UNKNOWN".equals(reason)) {
+                            int[] pixels = new int[64 * 64];
+                            bmp.getPixels(pixels, 0, 64, 0, 0, 64, 64);
+                            reason = Tiles.gridFailure(last, pixels);
+                        }
                         if (!reason.equals(previousMismatch)) {
                             Log.i("MidWebPixels", (last ? "last=" : "first=") + reason);
                             previousMismatch = reason;

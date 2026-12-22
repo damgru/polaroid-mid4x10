@@ -6251,10 +6251,28 @@ With a JDK, Node.js and FFmpeg on PATH, run from the project root
 python3 -B -m unittest discover -s polaroid -p test_webview_video.py
 ```
 
-The host decodes all eight fixture frames unmodified and through eight
-FFmpeg filters. Only the original passes. The Java matcher distinguishes
+The host decodes all eight fixture frames unmodified and through fourteen
+FFmpeg filter chains, then scales each to the 64×64 window sample size. Only the original passes. The Java matcher distinguishes
 red/blue and U/V swaps, full-range and BT.709 conversion, horizontal and
 vertical flips, half and quarter turns on both patterns.
+
+If the four center pixels fail without a known signature, the probe
+checks nine points inside each tile at offsets −8, 0 and +8 in both
+directions. The following names describe the sampled image only.
+
+| Name | Observation |
+| --- | --- |
+| PATCHY | At least one interior point differs from its center by more than 16 in a channel. |
+| LUMA_ONLY | Neutral centers track the four expected grayscale levels in the current phase. |
+| GRAY | Neutral centers differ from the expected grayscale pattern. |
+| REPEATED | Two or more centers are within the per-channel tolerance. |
+| COLOR_DRIFT | Four distinct centers retain the expected high and low RGB channel pattern. |
+| FOUR_OTHER | Four distinct centers have a different channel pattern. |
+
+These observations do not identify a faulty decoder or surface by
+themselves. They never qualify a failed sample for playback. FFmpeg
+tests cover a localized patch, desaturation, inverted gray, duplicated
+columns, reduced RGB intensity and inversion in both fixture phases.
 
 To isolate first-frame window mismatches, build a separate diagnostic APK
 in a fresh private output directory and use it in a copy of the guest image.

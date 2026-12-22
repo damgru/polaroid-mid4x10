@@ -48,20 +48,19 @@ class WebVideoTest(unittest.TestCase):
         filters = {"OK": "null", "SWAP_RB": "format=gbrp,shuffleplanes=0:2:1",
                    "SWAP_UV": "swapuv", "FULL_RANGE": "scale=in_range=full",
                    "BT709": "scale=in_color_matrix=bt709", "FLIP_X": "hflip", "FLIP_Y": "vflip",
-                   "ROTATE_180": "vflip,hflip", "QUARTER_TURN": "transpose=clock"}
+                   "ROTATE_180": "vflip,hflip", "QUARTER_TURN": "transpose=clock",
+                   "LUMA_ONLY": "hue=s=0", "GRAY": "hue=s=0,negate",
+                   "COLOR_DRIFT": "format=rgb24,colorchannelmixer=rr=0.75:gg=0.75:bb=0.75",
+                   "FOUR_OTHER": "negate", "REPEATED": "crop=80:96:0:0,split[a][b];[a][b]hstack",
+                   "PATCHY": "hue=s=0,drawbox=x=10:y=6:w=20:h=12:c=white:t=fill"}
         samples = bytearray()
         for name, effect in filters.items():
             data = subprocess.check_output([
                 "ffmpeg", "-v", "error", "-threads", "1", "-i", "pipe:0", "-filter_threads", "1",
-                "-vf", effect, "-threads", "1", "-pix_fmt", "argb", "-f", "rawvideo", "pipe:1"],
+                "-vf", effect + ",scale=64:64:flags=neighbor", "-threads", "1", "-pix_fmt", "argb", "-f", "rawvideo", "pipe:1"],
                 input=payload)
-            w, h = (96, 160) if name == "QUARTER_TURN" else (160, 96)
-            self.assertEqual(len(data), 8 * w * h * 4)
-            for frame in range(8):
-                for y in (h // 4, 3 * h // 4):
-                    for x in (w // 4, 3 * w // 4):
-                        offset = 4 * ((frame * h + y) * w + x)
-                        samples.extend(data[offset:offset+4])
+            self.assertEqual(len(data), 8 * 64 * 64 * 4)
+            samples.extend(data)
         with tempfile.TemporaryDirectory() as out:
             subprocess.run(["javac", "-d", out, SOURCE / "Tiles.java", SOURCE / "TilesTest.java"], check=True)
             subprocess.run(["java", "-ea", "-cp", out, "org.mid4x10.webprobe.TilesTest", *filters],

@@ -6,11 +6,14 @@ public class TilesTest {
             java.io.DataInputStream samples = new java.io.DataInputStream(System.in);
             for (String expected : args) {
                 for (int frame = 0; frame < 8; frame++) {
-                    int tl = samples.readInt(), tr = samples.readInt();
-                    int bl = samples.readInt(), br = samples.readInt();
+                    int[] pixels = new int[64 * 64];
+                    for (int i = 0; i < pixels.length; i++) pixels[i] = samples.readInt();
+                    int tl = pixels[16 * 64 + 16], tr = pixels[16 * 64 + 48];
+                    int bl = pixels[48 * 64 + 16], br = pixels[48 * 64 + 48];
                     boolean last = frame >= 4;
                     boolean match = last ? Tiles.match(br, tl, tr, bl) : Tiles.match(tl, tr, bl, br);
                     String result = match ? "OK" : Tiles.windowFailure(last, tl, tr, bl, br);
+                    if ("UNKNOWN".equals(result)) result = Tiles.gridFailure(last, pixels);
                     assert expected.equals(result) : frame + " expected " + expected + " got " + result;
                 }
             }
