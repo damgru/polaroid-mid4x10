@@ -2567,6 +2567,15 @@ trace must therefore fail for different reasons. This is separate from
 the WindowContext.finalize timeout. Neither observation locates the
 underlying delay.
 
+The serial shell sometimes leaves its idle prompt immediately before
+a complete logcat event. In the USB guest with the experimental audio
+port library, this hid the Launcher3 restart activity record. Replay
+accepts one literal user prompt before restart or top-resumed records
+and still checks the server and launcher PIDs, component, token, task,
+focus and draw state. Both desktop observations then passed. The live
+test had already stopped before VIDEO. The audio service restart still
+fails continuity in the corrected replay.
+
 To test local muted VP9 playback on this path, stage the private
 [WebView probe](android/README.md) with `--video-debug` in the disposable
 VM product, then add `--dw-web-video` to the `--dw-early-home` command.

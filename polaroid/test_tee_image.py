@@ -278,6 +278,19 @@ cmd() { test "$*" = "window dismiss-keyguard" && echo request; }
         first = (ready + before + draw + b"MID4X10-wake-result=0\n"
                  + dump.replace(b"MID4X10-window-", b"MID4X10-early-window-"))
         self.assertEqual(verify_early_home(first.replace(b"\n", b"\r\n")), 1305)
+        restart = b"I/wm_restart_activity(  680): "
+        prompt = b"console:/ $ "
+        prompted = first.replace(b"I/wm_", prompt + b"I/wm_", 2)
+        self.assertEqual(verify_early_home(prompted.replace(b"\n", b"\r\n")), 1305)
+        self.assertEqual(verify_desktop(prompted + callback + dump), 1305)
+        for prefix in (prompt + b"echo " + restart, prompt + prompt + restart,
+                       b"console:/ # " + restart, prompt + restart.replace(b"680", b"681")):
+            invalid = first.replace(restart, prefix)
+            with self.subTest(prefix=prefix):
+                with self.assertRaisesRegex(ValueError, "missing home activity"):
+                    verify_early_home(invalid)
+                with self.assertRaisesRegex(ValueError, "missing home activity"):
+                    verify_desktop(invalid + callback + dump)
         marker = b"MID4X10-early-window-end"
         usb = b"[ 2590.369940] read descriptors"
         self.assertEqual(verify_early_home(first.replace(marker, marker + usb)), 1305)

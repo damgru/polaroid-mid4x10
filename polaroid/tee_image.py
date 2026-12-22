@@ -745,11 +745,14 @@ def _desktop_sample(log, server, dump):
 
     ui, launcher = process(UI), process(HOME)
     require(len({server, ui[0], launcher[0]}) == 3, "reused PID")
-    activities = list(re.finditer(rb"^I/wm_restart_activity" + child + rb"\[0,(\d+),(\d+),"
+    # The serial shell may leave its idle prompt immediately before logcat.
+    # Accept only that literal prefix, never echoed command text.
+    wm = rb"^(?:console:/ \$ )?I/wm_"
+    activities = list(re.finditer(wm + rb"restart_activity" + child + rb"\[0,(\d+),(\d+),"
                                   + re.escape(SHORT) + rb"\]\r*$", log[:dump.start()], re.M))
     require(activities, "missing home activity")
     token, task = activities[-1].groups()
-    require(re.search(rb"^I/wm_on_top_resumed_gained_called\( *" + launcher[0] + rb"\): \[" + token
+    require(re.search(wm + rb"on_top_resumed_gained_called\( *" + launcher[0] + rb"\): \[" + token
                       + b"," + re.escape(CLASS) + b",", log[activities[-1].end():dump.start()], re.M),
             "missing top-resumed launcher")
     check_windows(dump[1], ui, launcher, token, task)
