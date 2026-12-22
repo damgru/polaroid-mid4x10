@@ -43,7 +43,19 @@ def read_at(stream, sector, length):
     return data
 
 
-def inspect(path, sectors):
+def profile(data_mib):
+    if data_mib == 1536:
+        return BASE, EXTENTS
+    require(data_mib == 4096, "unsupported Android data size")
+    # Compact staging file ends one MiB past metadata, including backup GPT.
+    size = 4096 * 2048
+    meta = EXTENTS[4] + size
+    return meta + EXTENTS[7] + 2048, (*EXTENTS[:5], size, meta, EXTENTS[7])
+
+
+def inspect(path, sectors, *, data_mib=1536):
+    base, extents = profile(data_mib)
+    require(sectors >= base, "SD too small for Android data")
     require(not path.is_symlink() and path.is_file() and path.stat().st_size == sectors * BLOCK,
             "expected a regular SD diagnostic of the specified size")
     with path.open("rb") as disk:
@@ -52,12 +64,12 @@ def inspect(path, sectors):
         primary, backup = gpt(sectors, guid, entries)
         require(read_at(disk, 0, len(primary)) == primary, "invalid protective MBR or primary GPT")
         require(read_at(disk, sectors - 33, len(backup)) == backup, "invalid backup GPT")
-        if sectors > BASE:
-            require(not any(read_at(disk, BASE - 33, len(backup))), "obsolete backup GPT area in use")
+        if sectors > base:
+            require(not any(read_at(disk, base - 33, len(backup))), "obsolete backup GPT area in use")
         sd_idblock.verify(read_at(disk, 64, sd_idblock.SIZE))
         checked_loader(read_at(disk, STARTS[0], 4 * SLOT))
         require(not any(read_at(disk, STARTS[1] + 32, 3 * BLOCK)), "nonempty legacy misc command")
-    require(geometry(path) == EXTENTS, "unexpected guarded partition geometry")
+    require(geometry(path) == extents, "unexpected guarded partition geometry")
     return guid, entries
 
 
@@ -66,14 +78,16 @@ def check_sectors(sectors):
             "expected a larger SD sector count in units of 1024 sectors")
 
 
-def fit(source, output, sectors):
+def fit(source, output, sectors, *, data_mib=1536):
     check_sectors(sectors)
     require(not output.resolve().is_relative_to(Path(__file__).resolve().parents[1]),
             "choose a private output outside this checkout")
     require(not os.path.lexists(output), "output already exists")
     require(not source.is_symlink() and source.is_file() and source.stat().st_mode & 0o777 == 0o400,
             "expected a private read-only source")
-    guid, entries = inspect(source, BASE)
+    base, _ = profile(data_mib)
+    require(sectors > base, "SD too small for Android data")
+    guid, entries = inspect(source, base, data_mib=data_mib)
     primary, backup = gpt(sectors, guid, entries)
     with tempfile.TemporaryDirectory(dir=output.parent) as tmp:
         staged = Path(tmp) / "fitted.raw"
@@ -81,12 +95,12 @@ def fit(source, output, sectors):
             new.write(primary)
             old.seek(len(primary))
             # Exclude the old backup array and header entirely, leaving a sparse zero gap.
-            length = BASE * BLOCK - len(primary) - len(backup)
+            length = base * BLOCK - len(primary) - len(backup)
             copy_sparse(old, new, length)
             new.seek(sectors * BLOCK - len(backup))
             new.write(backup)
         staged.chmod(0o400)
-        require(inspect(staged, sectors) == (guid, entries), "partition identities changed")
+        require(inspect(staged, sectors, data_mib=data_mib) == (guid, entries), "partition identities changed")
         subprocess.run(["cmp", "-n", str(length), "-i", str(len(primary)), "--", source, staged],
                        check=True, stdout=subprocess.PIPE)
         subprocess.run(["sfdisk", "--verify", staged], check=True, capture_output=True)

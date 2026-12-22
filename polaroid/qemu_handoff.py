@@ -101,7 +101,7 @@ def set_entry(regs, entry, expected_r2, loader_regs):
 
 
 def run(entry, payload, expected_r2, image, tree, *, external_ramdisk=None, after_image=None,
-        loader_regs=None, alias_qemu=None, gic_alias=False, empty_slot=False, dw_card=None,
+        loader_regs=None, alias_qemu=None, gic_alias=False, empty_slot=False, dw_card=None, dw_data_mib=1536,
         memory_mib=1024, cpus=1, cntfrq=None, synthetic_sd=None, virtio_rng=False, lvds=False,
         diskless_board=False, stock_timing=False, dw_dma=False, after_snapshot=None):
     require(after_snapshot is None or dw_card is not None, "snapshot check requires a DW card")
@@ -163,10 +163,10 @@ def run(entry, payload, expected_r2, image, tree, *, external_ramdisk=None, afte
                     "DW card requires board IRQ aliases and a free slot")
             require(not dw_card.is_symlink() and dw_card.is_file(), "expected private DW board image")
             length = dw_card.stat().st_size
-            if length != 4 << 30:
+            if length != 4 << 30 or dw_data_mib != 1536:
                 from fit_sd_image import check_sectors, inspect
                 check_sectors(length // 512)
-                inspect(dw_card, length // 512)
+                inspect(dw_card, length // 512, data_mib=dw_data_mib)
             (Path(tmp) / "sd.raw").hardlink_to(dw_card)
             drive = "format=raw,snapshot=on,file=sd.raw"
             if after_snapshot is not None:

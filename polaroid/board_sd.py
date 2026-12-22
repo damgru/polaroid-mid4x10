@@ -172,18 +172,18 @@ def check_animator_scale(report, expected):
             "unexpected guest animator scale")
 
 
-def inspect_vm_data(tmp, *, samples=None, wake=False, repeat=False, gesture=False, animator_scale=None):
+def inspect_vm_data(tmp, *, data_mib=1536, samples=None, wake=False, repeat=False, gesture=False, animator_scale=None):
     """Check a stopped machine's private overlay without touching its backing disk."""
     subprocess.run(["qemu-img", "check", "-q", "-f", "qcow2", "guest.qcow2"], cwd=tmp, check=True)
     subprocess.run(["qemu-img", "convert", "-f", "qcow2", "-O", "raw", "guest.qcow2", "disk.raw"],
                    cwd=tmp, check=True)
     from sd_guard import partition_table
     part = partition_table(tmp / "disk.raw")[2]
-    require(part["start"] % 2048 == 0 and part["size"] == 1536 * 2048, "unexpected VM data extent")
+    require(part["start"] % 2048 == 0 and part["size"] == data_mib * 2048, "unexpected VM data extent")
     data = tmp / "data.raw"
     subprocess.run(["dd", "if=disk.raw", "of=data.raw", "bs=1M", f"skip={part['start'] // 2048}",
-                    "count=1536", "conv=sparse,excl", "status=none"], cwd=tmp, check=True)
-    require(data.stat().st_size == 1536 << 20, "short VM data copy")
+                    f"count={data_mib}", "conv=sparse,excl", "status=none"], cwd=tmp, check=True)
+    require(data.stat().st_size == data_mib << 20, "short VM data copy")
     subprocess.run(["e2fsck", "-p", "-E", "journal_only", data], check=True, capture_output=True)
     print(f"VM data contains {vm_art_cache(data)}/42 APEX application cache files")
     check_vm_crashes(data)
@@ -229,6 +229,11 @@ def assemble(args, tmp):
     dw_card = getattr(args, "dw_card", False)
     dw_gib = getattr(args, "dw_gib", 4)
     exact = getattr(args, "dw_sectors", None)
+    data_mib = getattr(args, "dw_data_mib", 1536)
+    if data_mib != 1536:
+        from fit_sd_image import profile
+        base, _ = profile(data_mib)
+        require(exact is not None and exact > base, "4 GiB userdata needs sufficient --dw-sectors")
     if exact is not None:
         from fit_sd_image import check_sectors
         check_sectors(exact)
@@ -285,7 +290,8 @@ def assemble(args, tmp):
     options = argparse.Namespace(build=args.build, product=args.product, boot=args.boot,
                                  recovery=args.recovery, stock_dtb=args.stock_dtb, stock_layout=record,
                                  selector=args.selector, full_ram=True, firmware_banks=True,
-                                 boot_cpu_only=True, bootconfig=True, metadata=True, data_mib=1536,
+                                 boot_cpu_only=True, bootconfig=True, metadata=True, data_mib=data_mib,
+                                 compact=data_mib == 4096,
                                  sd_guard=True, single_bank=args.single_bank, lvds=lvds, vm_kmsg=vm_keys,
                                  vm_render=vm_render, sd_sectors=exact)
     card, zimage, blob, _ = pack_card(options, tmp, args.system, [],
@@ -314,9 +320,9 @@ def assemble(args, tmp):
                 # The same guard, UUID, extents and payloads, one C_SIZE unit off.
                 control = tmp / "wrong-capacity.raw"
                 adjacent = exact + 1024 if exact < (32 << 21) else exact - 1024
-                fit(card, control, adjacent)
+                fit(card, control, adjacent, data_mib=data_mib)
             fitted = tmp / "expanded.raw"
-            fit(card, fitted, exact or (dw_gib << 21))
+            fit(card, fitted, exact or (dw_gib << 21), data_mib=data_mib)
             card = fitted
         with card.open("rb") as disk:
             loader = replay_stored(disk, args.store_uboot, expected,
@@ -392,8 +398,8 @@ def assemble(args, tmp):
 
         def audit_snapshot(directory):
             require(not user_boot or samples is not None, "missing VM console")
-            inspect_vm_data(directory, samples=samples if user_boot else None, wake=wake, repeat=repeat,
-                            gesture=gesture, animator_scale=animator_scale)
+            inspect_vm_data(directory, data_mib=data_mib, samples=samples if user_boot else None,
+                            wake=wake, repeat=repeat, gesture=gesture, animator_scale=animator_scale)
 
         def observe_board(sock):
             nonlocal samples
@@ -416,7 +422,7 @@ def assemble(args, tmp):
                    memory_mib=1536, loader_regs=jumps[0], after_image=observe_board,
                    alias_qemu=args.alias_qemu, gic_alias=mode is True,
                    empty_slot=bool(mode and empty_slot), dw_card=control if wrong_capacity else card if active else None,
-                   lvds=active and lvds, dw_dma=active and dw_dma,
+                   lvds=active and lvds, dw_dma=active and dw_dma, dw_data_mib=data_mib,
                    after_snapshot=audit_snapshot if active and check_data and not wrong_capacity else None,
                    cpus=2 if args.alias_qemu else 1, cntfrq=RATE if args.alias_qemu else None)
 
@@ -472,6 +478,8 @@ if __name__ == "__main__":
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--dw-jitter", nargs=2, type=Path, metavar=("AOSP", "LIBRARY"),
                         help="test an in-process jitter source in DW services, never export the image")
+    parser.add_argument("--dw-data-mib", type=int, choices=(1536, 4096), default=1536,
+                        help="create fresh Android userdata (4096 requires --dw-sectors)")
     sizes = parser.add_mutually_exclusive_group()
     sizes.add_argument("--dw-sectors", type=int, help="bind PID 1 to an exact larger SD sector count")
     sizes.add_argument("--dw-gib", type=int, choices=(4, 8), default=4,

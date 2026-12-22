@@ -10,12 +10,49 @@ import unittest
 
 import board_sd
 from check_sd_selector import checked_loader, exercise
-from fit_sd_image import BASE, BLOCK, EXTENTS, fit, gpt, inspect, read_at
+from fit_sd_image import BASE, BLOCK, EXTENTS, fit, gpt, inspect, profile, read_at
 from recover_boot_regions import FW_BASE, SLOT, STARTS
 from sd_guard import geometry
 
 
 class FitTest(unittest.TestCase):
+    def test_compact_userdata(self):
+        from ram.sd_card import Layout, MIB, copy_sparse, make_card
+        self.assertEqual(profile(1536), (BASE, EXTENTS))
+        base, extents = profile(4096)
+        self.assertEqual(extents, (90112, 24576, 614400, 4194304, 4939776, 8388608, 13328384, 131072))
+        with tempfile.TemporaryDirectory() as work:
+            folder = Path(work)
+            source = folder / "system"
+            source.write_bytes(bytes(4096))
+            layout = Layout(*(n * BLOCK for n in EXTENTS[:5]))
+            card, _ = make_card(folder, source, layout=layout, data_size=4096 * MIB,
+                                metadata=True, compact=True)
+            self.assertEqual(card.stat().st_size, base * BLOCK)
+            self.assertEqual(geometry(card), extents)
+            with card.open("rb") as disk:
+                for start, size, label in ((extents[4], extents[5], b"mid4x10-data"),
+                                           (extents[6], extents[7], b"mid4x10-meta")):
+                    volume = folder / label.decode()
+                    with volume.open("xb") as out:
+                        out.truncate(size * BLOCK)
+                        disk.seek(start * BLOCK)
+                        copy_sparse(disk, out, size * BLOCK)
+                    subprocess.run(["e2fsck", "-fn", volume], check=True, capture_output=True)
+                    with volume.open("rb") as fs:
+                        sb = read_at(fs, 2, 1024)
+                    self.assertEqual(sb[120:136].rstrip(b"\0"), label)
+                    self.assertEqual(int.from_bytes(sb[4:8], "little") * 4096, size * BLOCK)
+
+    def test_large_data_requires_space(self):
+        base, _ = profile(4096)
+        for sectors in (None, BASE + 1024, base - 1024, base):
+            args = argparse.Namespace(store_uboot=None, dw_data_mib=4096, dw_sectors=sectors)
+            with self.assertRaisesRegex(ValueError, "userdata needs"):
+                board_sd.assemble(args, None)
+        with self.assertRaisesRegex(ValueError, "unsupported Android"):
+            profile(4097)
+
     def test_capacity_limits(self):
         for size in (BASE, BASE - 1024, BASE + 1, (32 << 21) + 1024, 8.0):
             with self.assertRaisesRegex(ValueError, "sector count"):

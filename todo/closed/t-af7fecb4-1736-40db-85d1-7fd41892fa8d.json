@@ -1,0 +1,19 @@
+{
+  "tadu": 2,
+  "id": "t-af7fecb4-1736-40db-85d1-7fd41892fa8d",
+  "title": "Build guarded SD diagnostics with 4 GiB Android userdata for app installation",
+  "state": "done",
+  "category": "general",
+  "type": "task",
+  "priority": "high",
+  "created": "2026-12-22",
+  "started": "2026-12-22",
+  "assignees": [
+    "agent:codex"
+  ],
+  "closed": "2026-12-22",
+  "result": "Build guarded SD diagnostics with 4 GiB Android userdata for app installation",
+  "evidence": [
+    "Verified fresh 4096 MiB data and relocated metadata with e2fsck on the final 15523840 sector image. QEMU rejected adjacent capacity, reached Android second stage on match, mounted data and passed software keystore checks in separate disposable VM. 216 tests with 22 skips plus 10 handoff tests with 2 skips. No physical boot or app install."
+  ]
+}

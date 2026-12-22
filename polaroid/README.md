@@ -3389,6 +3389,30 @@ SDHC and the latter SDXC because the Linux MMC driver sets extended
 capacity at C_SIZE 0xffff. The log check requires the corresponding
 card type even when the displayed capacities match.
 
+#### More space for Android apps on a private SD image
+
+For a fresh build, add `--dw-data-mib 4096 --dw-sectors 15523840`
+to the same board command in place of `--dw-gib`. This creates an
+empty 4 GiB ext4 userdata partition. Its usable space is smaller due
+to filesystem overhead and Android files. Boot and system offsets
+stay fixed. Metadata moves to sector 13,328,384. The builder binds
+the new extents and exact card size into the ramdisk together.
+
+The staging file ends 1 MiB after metadata. The final sector count
+must exceed 13,461,504 in steps of 1,024 sectors, up to 67,108,864.
+The default remains 1,536 MiB of data. Existing images are unchanged.
+This option cannot migrate user files or grow an existing filesystem.
+Use only private regular files. Do not copy these diagnostics to media.
+
+The 15,523,840-sector image reached second-stage init over DW-MMC
+and PL330. Both ext4 volumes extracted from the finished image passed
+`e2fsck -fn`. Before first use, data had 1,011,372 free 4 KiB blocks
+including 52,428 reserved blocks. The adjacent-size control stopped
+before block mounts. A separate disposable VM with the jitter and
+software keystore options mounted mmcblk0p3 and started servicemanager
+and logd. Software KeyMint, Gatekeeper, keystore2 and earlyBootEnded
+passed in that VM. Neither run tested app installation or physical storage.
+
 #### Private normal-mode SD boot block
 
 Add `--sd-idblock "$RKDEV_SRC" "$MINI_LOADER"` alongside

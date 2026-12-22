@@ -94,10 +94,13 @@ class DebuggerTest(unittest.TestCase):
             path.touch()
             opts = dict(loader_regs=jump, external_ramdisk=(0x65bf0000, b""),
                         dw_card=path, alias_qemu=Path(__file__), gic_alias=True)
-            with self.assertRaisesRegex(ValueError, "4 GiB"):
+            with self.assertRaisesRegex(ValueError, "sector count"):
                 run(jump[-1], b"", jump[2], b"", b"", **opts)
             with path.open("wb") as disk:
                 disk.truncate(4 << 30)
+            with self.assertRaisesRegex(ValueError, "sector count"):
+                run(jump[-1], b"", jump[2], b"", b"", dw_data_mib=4096, **opts)
+            start.assert_not_called()
             with self.assertRaisesRegex(ValueError, "free slot"):
                 run(jump[-1], b"", jump[2], b"", b"", empty_slot=True, **opts)
             with self.assertRaises(InterruptedError):

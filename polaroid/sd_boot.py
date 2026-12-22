@@ -206,7 +206,8 @@ def pack_card(args, tmp, system, modules, *, selector_record=False):
     layout = stock_layout(record) if record else None
     data_size = args.data_mib * sd_card.MIB
     metadata = getattr(args, "metadata", False)
-    card, uuid = sd_card.make_card(tmp, system, layout=layout, data_size=data_size, metadata=metadata)
+    card, uuid = sd_card.make_card(tmp, system, layout=layout, data_size=data_size, metadata=metadata,
+                                   compact=getattr(args, "compact", False))
     offset = layout.boot if layout else sd_card.BOOT_START
     tree, cmdline = board_tree(args.build / "rk3126-midb147pce51-sd.dtb", tmp / "sd.dtb", uuid,
                               full_stock=args.stock_dtb if args.full_ram else None,

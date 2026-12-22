@@ -91,7 +91,7 @@ def _label_metadata_root(meta):
         raise ValueError("Invalid SELinux label on metadata root")
 
 
-def make_card(tmp, system, *, layout=None, data_size=DATA_SIZE, quota=True, metadata=False):
+def make_card(tmp, system, *, layout=None, data_size=DATA_SIZE, quota=True, metadata=False, compact=False):
     """Leave a blank boot slot for device discovery. QEMU supplies the kernel."""
     if system.is_symlink() or not system.is_file():
         raise ValueError("Expected a regular raw test system image")
@@ -107,7 +107,8 @@ def make_card(tmp, system, *, layout=None, data_size=DATA_SIZE, quota=True, meta
     if not DATA_SIZE <= data_size <= 4096 * MIB or data_size % MIB:
         raise ValueError("Expected 32 to 4096 whole MiB of external data")
     meta_start = layout.data + data_size
-    capacity = 1 << (meta_start + (META_SIZE if metadata else 0) + MIB - 1).bit_length()
+    minimum = meta_start + (META_SIZE if metadata else 0) + MIB
+    capacity = minimum if compact else 1 << (minimum - 1).bit_length()
     card = Path(tmp) / "sd.raw"
     with card.open("xb") as out:
         out.truncate(capacity)
