@@ -25,6 +25,8 @@ static int test_xfer(struct i2c_adapter *bus, struct i2c_msg *msg, int count)
 	if (count == 2 && msg->len == 1 && msg[1].addr == 0x34 &&
 	    msg[1].flags & I2C_M_RD && msg[1].len <= sizeof(regs) - reg) {
 		regs[0x82] = READ_ONCE(adc) ? 0xc0 : 0;
+		if (reg == 0x95)
+			pr_notice("MID4X10 PMIC mode %02x\n", regs[reg]);
 		memcpy(msg[1].buf, regs + reg, msg[1].len);
 		return 2;
 	}
@@ -68,6 +70,10 @@ static int __init test_init(void)
 	adapter.dev.of_node = of_find_node_by_path("/mid4x10-test-bus");
 	if (!adapter.dev.of_node)
 		return -ENODEV;
+	/* Start with WLAN released and BT held low. Keep input bits set. */
+	regs[0x96] = 0x0d;
+	if (of_property_read_bool(adapter.dev.of_node, "test-open-drain"))
+		regs[0x95] = 0x85;
 	ret = i2c_add_adapter(&adapter);
 	if (ret)
 		of_node_put(adapter.dev.of_node);

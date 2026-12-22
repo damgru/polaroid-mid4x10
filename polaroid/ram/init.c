@@ -102,6 +102,7 @@ void _start(void)
         syscall5(1, 1, 0, 0, 0, 0);
     if (syscall5(21, (word)"sysfs", (word)"/sys", (word)"sysfs", 14, 0) == 0 &&
         load_test_module("/mid4x10_bus_test.ko") && load_test_module("/mid4x10_power.ko") &&
+        load_test_module("/mid4x10_gpio.ko") &&
         first_line(voltage) && first_line("/sys/class/power_supply/battery/current_now")) {
         long control = syscall5(5, (word)"/sys/module/mid4x10_bus_test/parameters/adc", 1, 0, 0, 0);
         if (control >= 0 && syscall5(4, control, (word)"0", 1, 0, 0) == 1) {

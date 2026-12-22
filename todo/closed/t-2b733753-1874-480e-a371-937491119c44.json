@@ -1,0 +1,22 @@
+{
+  "tadu": 2,
+  "id": "t-2b733753-1874-480e-a371-937491119c44",
+  "title": "Verify radio GPIO ownership and shared latch via real AXP192 MFD on QEMU I2C bus",
+  "state": "done",
+  "category": "general",
+  "type": "task",
+  "priority": "high",
+  "created": "2026-12-22",
+  "started": "2026-12-22",
+  "assignees": [
+    "agent:codex"
+  ],
+  "notes": [
+    "Used test-only GPIO hogs with the actual board provider and monitor on the shared MFD. Cold boot mode still needs hardware evidence."
+  ],
+  "closed": "2026-12-22",
+  "result": "Verify radio GPIO ownership and shared latch via real AXP192 MFD on QEMU I2C bus",
+  "evidence": [
+    "Four ARM QEMU boots with IRQ present or absent and REG95H 00 or 85. Mode 00 refused, mode 85 recorded REG96H 0d to 0c to 0e. All three PMIC tests passed and README structure checked."
+  ]
+}

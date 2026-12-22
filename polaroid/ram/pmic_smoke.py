@@ -20,12 +20,12 @@ def payload(tmp, modules):
                     "-nostdlib", "-static", "-fuse-ld=lld", "-Oz", "-Wall", "-Wextra", "-Werror",
                     Path(__file__).with_name("init.c"), "-o", init], check=True)
     extra = [("sys", 0o40555, b"")]
-    for name in ("mid4x10_bus_test.ko", "mid4x10_power.ko"):
+    for name in ("mid4x10_bus_test.ko", "mid4x10_power.ko", "mid4x10_gpio.ko"):
         extra.append((name, 0o100400, (modules / name).read_bytes()))
     return archive(init.read_bytes(), extra)
 
 
-def tree(tmp, irq):
+def tree(tmp, irq, ready):
     dtb = tmp / "pmic.dtb"
     subprocess.run(["qemu-system-arm", "-cpu", "cortex-a7", "-m", "1024", "-nodefaults",
                     "-nographic", "-M", f"virt,dumpdtb={dtb}"], check=True, timeout=10)
@@ -46,10 +46,25 @@ def tree(tmp, irq):
         put(pmic, "interrupts", "u", "0", "120", "4")
     put(monitor, "compatible", "s", "polaroid,mid4x10-power")
     put(monitor, "pmic", "x", "10000")
+    radio = "/radio-gpio"
+    subprocess.run(["fdtput", "-cp", dtb, radio], check=True)
+    put(radio, "compatible", "s", "polaroid,mid4x10-radio-gpio")
+    put(radio, "pmic", "x", "10000")
+    put(radio, "gpio-controller", "u")
+    put(radio, "#gpio-cells", "u", "2")
+    if ready:
+        put(bus, "test-open-drain", "u")
+    # fdtput prepends nodes. Request WLAN low first, then BT high.
+    for offset, level in ((1, "high"), (0, "low")):
+        node = f"{radio}/hog-{offset}"
+        subprocess.run(["fdtput", "-c", dtb, node], check=True)
+        put(node, "gpio-hog", "u")
+        put(node, "gpios", "u", str(offset), "0")
+        put(node, "output-" + level, "u")
     return dtb
 
 
-def verify(log, irq):
+def verify(log, irq, ready):
     if any(key in log for key in (b"WARNING:", b"BUG:", b"Kernel panic", b"invalid transfer")):
         raise ValueError("kernel or bus error")
     markers = (b"AXP20x variant AXP192 found", b"AXP20X driver loaded", b"\n4127200\n",
@@ -62,11 +77,17 @@ def verify(log, irq):
         raise ValueError("unexpected PMIC event order")
     writes = list(re.finditer(rb"MID4X10 PMIC write ([0-9a-f]{2}=[0-9a-f]{2})$", log, re.M))
     expected = b"40=01 44=fe 41=00 45=ff 42=04 46=fb 43=02 47=fd 4a=78 4d=87".split() if irq else []
+    radio = [b"96=0c", b"96=0e"] if ready else []
     if (log.count(b"MID4X10 PMIC write") != len(writes)
-            or [w[1] for w in writes] != expected + [b"32=93"]
-            or any(not positions[0] < w.start() < positions[1] for w in writes[:-1])
+            or [w[1] for w in writes] != expected + radio + [b"32=93"]
+            or any(not positions[0] < w.start() < positions[1] for w in writes[:len(expected)])
             or writes[-1].start() < positions[-1]):
         raise ValueError("unexpected probe, monitor or shutdown write")
+    events = re.findall(rb"MID4X10 PMIC (mode .*|write .*)$", log[positions[1]:positions[-1]], re.M)
+    sequence = ([b"mode 85", b"mode 85", b"write 96=0c", b"mode 85", b"write 96=0e"]
+                if ready else [b"mode 00"])
+    if events != sequence or log.count(b"AXP192 radio outputs unavailable") != int(not ready):
+        raise ValueError("unexpected radio mode check or GPIO sequence")
 
 
 def run(kernel, modules):
@@ -74,9 +95,11 @@ def run(kernel, modules):
         tmp = Path(directory)
         image = payload(tmp, modules)
         for irq in (False, True):
-            log = run_guest(kernel, image, 1024, dtb=tree(tmp, irq))
-            verify(log, irq)
-            print(f"PASS AXP192 IRQ={irq}, {10 if irq else 0} probe writes, ADC loss detected, one shutdown write")
+            for ready in (False, True):
+                log = run_guest(kernel, image, 1024, dtb=tree(tmp, irq, ready))
+                verify(log, irq, ready)
+                print(f"PASS AXP192 IRQ={irq}, {10 if irq else 0} probe writes, "
+                      f"{2 if ready else 0} radio writes, ADC loss detected, one shutdown write")
 
 
 if __name__ == "__main__":

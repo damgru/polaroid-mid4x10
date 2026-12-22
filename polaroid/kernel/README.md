@@ -2339,8 +2339,16 @@ The real regmap IRQ setup writes 01, 00, 04, 02 and 78 to registers
 40–43 and 4a respectively, interleaved with acknowledgements fe, ff,
 fb, fd and 87 to 44–47 and 4d (hex). The control without an IRQ makes
 no probe writes. This control is for comparison only. Keep the interrupt
-in the physical board description. Both runs change 0x32 from 0x13 to
-0x93 at poweroff. No other writes were observed in this configuration
+in the physical board description.
+
+For each IRQ configuration the test also binds mid4x10_gpio.ko to
+the same MFD and requests WLAN low followed by Bluetooth high via
+test-only GPIO hogs. At REG95H = 00 the driver refuses the pins and
+leaves REG96H untouched. At REG95H = 85 it reads the mode on probe
+and before each update. REG96H changes from 0d to 0c to 0e. Neither
+case writes REG95H. These are injected modes, not measurements of the
+cold boot state. All four runs change 0x32 from 0x13 to 0x93 at poweroff.
+No other writes were observed in this configuration
 with the regulator and ADC child drivers disabled. Establish how to
 retain required wake and charging events before enabling the PMIC.
 
