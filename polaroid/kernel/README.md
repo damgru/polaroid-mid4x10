@@ -1015,10 +1015,24 @@ The original radio builds remain available from an unmodified tree.
 patch="$PWD/polaroid/kernel/mid4x10-h5-power.patch"
 git -C "$MMU_SRC" apply --check --unidiff-zero "$patch"
 git -C "$MMU_SRC" apply --unidiff-zero "$patch"
+# Optional UART checks, on top of the power patch
+patch="$PWD/polaroid/kernel/mid4x10-h5-uart.patch"
+git -C "$MMU_SRC" apply --check --unidiff-zero "$patch"
+git -C "$MMU_SRC" apply --unidiff-zero "$patch"
+export H5_UART_CHECK=1
 # After building the Android SD (--android) profile with Clang 21
 H5_ARM_OBJECT="$ANDROID_SD_BUILD/drivers/bluetooth/hci_h5.o" PYTHONPATH=polaroid \
   python3 -B -m unittest test_h5_power
 ```
+
+For a power-only build omit the optional block and unset `H5_UART_CHECK`.
+With both patches, a parity error or zero baud result at 115200 aborts
+before power-up and SYNC. A zero result at 1500000 after the controller
+speed command releases the Realtek state and skips firmware download.
+The ARM replay covers 12 open failures and both VQ0 speed codes with
+failed and successful switches. A nonzero return cannot prove the
+physical UART clock rate. QEMU verified the transfer and HCI reset
+with simulated ROM 0 (88 fragments) and ROM 1 (96 fragments).
 
 The test needs Unicorn and LLVM tools. Its ARM32 structure offsets are
 specific to the tested SD kernel configuration. It runs the compiled H5

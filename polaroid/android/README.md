@@ -1634,6 +1634,13 @@ if hardware rendering returns null. A general software replay could try
 to draw a hardware bitmap on a software canvas. The test does not check
 visual quality, other uses of HWUI or a full Android boot.
 
+In the single-core non-render control, the rebuilt QuickstepLauncher
+logged two more -30001 errors and reached the top-resumed callback
+in the same process without the generateIconShape exception. After
+further image reader failures HWUI aborted that process with
+`drawRenderNode called on a context with no surface!`. This run
+did not pass desktop stability or video playback checks.
+
 ### Launcher3 crash after taskbar teardown
 
 In a standalone WebView trial, Launcher3 removed the taskbar when the

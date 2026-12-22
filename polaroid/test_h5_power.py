@@ -22,7 +22,8 @@ class H5PowerTest(unittest.TestCase):
         cls.calls = {cls.base + int(offset, 16): name for offset, name in re.findall(
             r"^([0-9a-f]+) R_ARM_(?:CALL|JUMP24)\s+(\S+)$", section, re.M)}
 
-    def replay(self, fail, cleanup_fail, wake, runtime_pm, *, sleep=None, allocation_error=False):
+    def replay(self, fail, cleanup_fail, wake, runtime_pm, *, sleep=None, allocation_error=False,
+               uart_error=None):
         from unicorn import Uc, UC_ARCH_ARM, UC_MODE_ARM, UC_HOOK_CODE
         from unicorn.arm_const import (UC_ARM_REG_R0, UC_ARM_REG_R1, UC_ARM_REG_R2,
                                        UC_ARM_REG_LR,
@@ -64,7 +65,7 @@ class H5PowerTest(unittest.TestCase):
                 uart.append((name.removeprefix("serdev_device_set_"), b))
             if name == "_set_bit":
                 bits.append((a, b))
-            if name == "h5_close":
+            if name in ("h5_close", "h5_reset_rx"):
                 vm.reg_write(UC_ARM_REG_LR, pc + 4)
                 vm.reg_write(UC_ARM_REG_PC, self.func[name])
                 return
@@ -88,11 +89,13 @@ class H5PowerTest(unittest.TestCase):
             elif name == "msleep":
                 sleeps.append(a)
             elif name == "serdev_device_set_baudrate":
-                result = b
+                result = 0 if uart_error == "baud" else b
+            elif name == "serdev_device_set_parity":
+                result = -22 if uart_error == "parity" else 0
             else:
                 self.assertIn(name, {"_set_bit", "_clear_bit", "timer_init_key", "timer_delete_sync",
                                      "mod_timer", "skb_queue_purge_reason", "sk_skb_reason_drop",
-                                     "serdev_device_set_flow_control", "serdev_device_set_parity",
+                                     "serdev_device_set_flow_control",
                                      "__pm_runtime_set_status", "__pm_runtime_use_autosuspend",
                                      "pm_runtime_set_autosuspend_delay", "pm_runtime_enable",
                                      "__pm_runtime_disable", "_dev_warn"})
@@ -107,18 +110,22 @@ class H5PowerTest(unittest.TestCase):
         cpu.reg_write(UC_ARM_REG_LR, done)
         cpu.emu_start(self.func["h5_open"], done, count=1000)
         self.assertEqual(cpu.reg_read(UC_ARM_REG_PC), done)
-        self.assertEqual(cpu.reg_read(UC_ARM_REG_R0), 0xfffffffb if fail else 0)
-        self.assertEqual(struct.unpack("<I", cpu.mem_read(hu + 0x6c, 4))[0], 0 if fail else h5)
-        self.assertEqual(uart, [("flow_control", 0), ("parity", 1), ("baudrate", 115200)])
-        self.assertEqual(bits.count((3, hu + 16)), int(not fail))  # HCI_UART_INIT_PENDING
+        error = -22 if uart_error == "parity" else -5 if fail or uart_error else 0
+        self.assertEqual(cpu.reg_read(UC_ARM_REG_R0), error & 0xffffffff)
+        self.assertEqual(struct.unpack("<I", cpu.mem_read(hu + 0x6c, 4))[0], 0 if error else h5)
+        expected_uart = [("flow_control", 0), ("parity", 1)]
+        if uart_error != "parity":
+            expected_uart.append(("baudrate", 115200))
+        self.assertEqual(uart, expected_uart)
+        self.assertEqual(bits.count((3, hu + 16)), int(not error))  # HCI_UART_INIT_PENDING
         sequence = [(1, 0), (wake, 0), (1, 1), (wake, 1)]
-        self.assertEqual(writes, sequence[:fail] + [(wake, 0), (1, 0)] if fail else sequence)
-        self.assertEqual(sleeps, ([] if fail <= 2 else [100]) if fail else [100, 500])
-        self.assertEqual(calls.count("mod_timer"), int(not fail))
-        self.assertEqual(calls.count("timer_delete_sync"), int(bool(fail)))
-        self.assertEqual(calls.count("skb_queue_purge_reason"), 3 if fail else 0)
+        self.assertEqual(writes, sequence[:fail] + [(wake, 0), (1, 0)] if error else sequence)
+        self.assertEqual(sleeps, ([] if fail <= 2 else [100]) if error else [100, 500])
+        self.assertEqual(calls.count("mod_timer"), int(not error))
+        self.assertEqual(calls.count("timer_delete_sync"), int(bool(error)))
+        self.assertEqual(calls.count("skb_queue_purge_reason"), 3 if error else 0)
         self.assertEqual(calls.count("pm_runtime_enable"), int(runtime_pm))
-        self.assertEqual(calls.count("__pm_runtime_disable"), int(runtime_pm and bool(fail)))
+        self.assertEqual(calls.count("__pm_runtime_disable"), int(runtime_pm and bool(error)))
         self.assertEqual(calls.count("_dev_warn"), (2 if wake else 1) if cleanup_fail else 0)
 
         if sleep is None:
@@ -182,3 +189,85 @@ class H5PowerTest(unittest.TestCase):
                 for cleanup_fail in ((False, True) if fail else (False,)):
                     with self.subTest(wake=wake, pm=runtime_pm, fail=fail, rollback=cleanup_fail):
                         self.replay(fail, cleanup_fail, wake, runtime_pm)
+
+    @unittest.skipUnless(os.getenv("H5_UART_CHECK"), "requires the additional UART patch")
+    def test_open_uart_errors(self):
+        for wake, runtime_pm in ((0, False), (2, False), (2, True)):
+            for fault in ("baud", "parity"):
+                for rollback in (False, True):
+                    with self.subTest(wake=wake, pm=runtime_pm, fault=fault, rollback=rollback):
+                        self.replay(0, rollback, wake, runtime_pm, uart_error=fault)
+
+    @unittest.skipUnless(os.getenv("H5_UART_CHECK"), "requires the additional UART patch")
+    def test_vq0_baud_change(self):
+        for code in (0x04928002, 0x01128002):
+            for accepted in (False, True):
+                with self.subTest(code=code, accepted=accepted):
+                    self.setup_uart(code, accepted)
+
+    def setup_uart(self, code, accepted):
+        from unicorn import Uc, UC_ARCH_ARM, UC_MODE_ARM, UC_HOOK_CODE
+        from unicorn.arm_const import (UC_ARM_REG_R0, UC_ARM_REG_R1, UC_ARM_REG_R2, UC_ARM_REG_R3,
+                                       UC_ARM_REG_LR, UC_ARM_REG_PC, UC_ARM_REG_SP)
+
+        cpu = Uc(UC_ARCH_ARM, UC_MODE_ARM)
+        cpu.mem_map(self.base, 0x10000)
+        cpu.mem_write(self.base, self.code)
+        cpu.mem_map(0, 4096)  # unresolved stack guard
+        cpu.mem_map(0x20000, 0x8000)
+        hu, serdev, h5, hdev, done, info, skb = range(0x20000, 0x27000, 4096)
+
+        def put(ptr, value):
+            cpu.mem_write(ptr, struct.pack("<I", value))
+
+        put(h5 + 0xdc, hu)
+        put(hu + 4, serdev)
+        put(hu + 8, hdev)
+        calls = []
+
+        def step(vm, pc, size, data):
+            name = self.calls.get(pc)
+            if name is None:
+                return
+            calls.append(name)
+            a, b, c, d = (vm.reg_read(r) for r in (UC_ARM_REG_R0, UC_ARM_REG_R1, UC_ARM_REG_R2, UC_ARM_REG_R3))
+            result = 0
+            if name == "btrtl_initialize":
+                self.assertEqual(a, hdev)
+                result = info
+            elif name == "btrtl_get_uart_settings":
+                self.assertEqual((a, b), (hdev, info))
+                put(c, 1500000)
+                put(d, code)
+                flow, = struct.unpack("<I", vm.mem_read(vm.reg_read(UC_ARM_REG_SP), 4))
+                vm.mem_write(flow, b"\x01")
+            elif name == "__hci_cmd_sync":
+                self.assertEqual((a, b, c), (hdev, 0xfc17, 4))
+                self.assertEqual(vm.mem_read(d, 4), struct.pack("<I", code))
+                result = skb
+            elif name == "serdev_device_set_baudrate":
+                self.assertEqual((a, b), (serdev, 1500000))
+                result = b if accepted else 0
+            elif name == "serdev_device_set_flow_control":
+                self.assertEqual((a, b), (serdev, 1))
+            elif name == "btrtl_free":
+                self.assertEqual(a, info)
+            elif name == "btrtl_download_firmware":
+                self.assertEqual((a, b), (hdev, info))
+            vm.reg_write(UC_ARM_REG_R0, result)
+            tail = (vm.mem_read(pc, 4)[3] & 15) == 10
+            vm.reg_write(UC_ARM_REG_PC, vm.reg_read(UC_ARM_REG_LR) if tail else pc + 4)
+
+        cpu.hook_add(UC_HOOK_CODE, step)
+        cpu.reg_write(UC_ARM_REG_R0, h5)
+        cpu.reg_write(UC_ARM_REG_SP, 0x28000)
+        cpu.reg_write(UC_ARM_REG_LR, done)
+        cpu.emu_start(self.func["h5_btrtl_setup"], done, count=1000)
+        self.assertEqual(cpu.reg_read(UC_ARM_REG_PC), done)
+        expected = ["btrtl_initialize", "btrtl_get_uart_settings", "__hci_cmd_sync",
+                    "sk_skb_reason_drop", "usleep_range_state", "serdev_device_set_baudrate"]
+        if accepted:
+            expected += ["serdev_device_set_flow_control", "_set_bit", "btrtl_download_firmware",
+                         "usleep_range_state", "btrtl_set_quirks"]
+        self.assertEqual(calls, expected + ["btrtl_free"])
+        self.assertEqual(cpu.reg_read(UC_ARM_REG_R0), 0 if accepted else 0xfffffffb)

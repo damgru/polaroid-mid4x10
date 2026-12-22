@@ -1,0 +1,19 @@
+{
+  "tadu": 2,
+  "id": "t-d0683f74-e6c4-4364-b550-721335f43147",
+  "title": "Stop H5 synchronization and RTL8723BS firmware transfer on rejected UART setup",
+  "state": "done",
+  "category": "general",
+  "type": "task",
+  "priority": "high",
+  "created": "2026-12-22",
+  "started": "2026-12-22",
+  "assignees": [
+    "agent:codex"
+  ],
+  "closed": "2026-12-22",
+  "result": "Stop H5 synchronization and RTL8723BS firmware transfer on rejected UART setup",
+  "evidence": [
+    "Power-only ARM object failed 14 UART fault cases including two unwanted download calls. Patched ARM module passed 14 radio tests. Both simulated VQ0 ROMs completed H5 download and reset before SurfaceFlinger, verified by two guest log tests. Physical UART still untested."
+  ]
+}

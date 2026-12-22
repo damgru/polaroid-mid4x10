@@ -1,0 +1,23 @@
+--- a/drivers/bluetooth/hci_h5.c
++++ b/drivers/bluetooth/hci_h5.c
+@@ -979 +979,4 @@
+-	serdev_device_set_baudrate(h5->hu->serdev, controller_baudrate);
++	if (!serdev_device_set_baudrate(h5->hu->serdev, controller_baudrate)) {
++		err = -EIO;
++		goto out_free;
++	}
+@@ -1011,5 +1013,0 @@
+-	/* Devices always start with these fixed parameters */
+-	serdev_device_set_flow_control(h5->hu->serdev, false);
+-	serdev_device_set_parity(h5->hu->serdev, SERDEV_PARITY_EVEN);
+-	serdev_device_set_baudrate(h5->hu->serdev, 115200);
+-
+@@ -1022,0 +1021,8 @@
++
++	/* Run after PM setup so the common close path can unwind it. */
++	serdev_device_set_flow_control(h5->hu->serdev, false);
++	err = serdev_device_set_parity(h5->hu->serdev, SERDEV_PARITY_EVEN);
++	if (err)
++		return err;
++	if (!serdev_device_set_baudrate(h5->hu->serdev, 115200))
++		return -EIO;
