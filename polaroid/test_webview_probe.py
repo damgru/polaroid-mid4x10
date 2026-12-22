@@ -243,6 +243,18 @@ class WindowVideoTest(unittest.TestCase):
             with self.assertRaisesRegex(ValueError, "single playback"):
                 build(None, None, None, video_repeat=True, video_window_control=True)
 
+    def test_window_commit_order(self):
+        first = STAMP + b"10075 182 182 I MidWebPixels: committed=first\n"
+        last = first.replace(b"first", b"last")
+        trace = WINDOW.replace(WINDOW_ROWS[8], first + WINDOW_ROWS[8]).replace(
+            WINDOW_ROWS[12], last + WINDOW_ROWS[12])
+        self.assertTrue(video_passed(trace, window=True))
+        for row in (first, last):
+            for replacement in (b"", row * 2, row.replace(b"182 182", b"182 183")):
+                self.assertFalse(video_passed(trace.replace(row, replacement), window=True))
+            self.assertFalse(video_passed(trace.replace(row, b"") + row, window=True))
+        self.assertFalse(video_passed(trace.replace(WINDOW_ROWS[8], b""), window=True))
+
     def test_control_never_proves_playback(self):
         for result in (b"MATCH", b"MISMATCH", b"VIDEO_MATCH", b"VIDEO_BOUNDS", b"CANVAS_BOUNDS"):
             trace = (b"".join(WINDOW_ROWS[:8]) + STAMP + b"10075 182 182 I MidWebPixels: control="

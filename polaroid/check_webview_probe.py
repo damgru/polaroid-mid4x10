@@ -66,6 +66,18 @@ def video_passed(log, *, repeat=False, window=False):
         return False
     if any(m.groups()[:5] != (uid, pid, pid, b"I", b"MidWebVideo") for m in markers):
         return False
+    # Older APKs lack frame callbacks. If present, both must come from
+    # the video Activity between the corresponding decode and window read.
+    commits = list(re.finditer(STAMP + rb"(\S+) +(\d+) +(\d+) (\w) MidWebPixels *: committed=([^\r\n]*)",
+                               log, re.M))
+    if commits:
+        if not window or [m[5] for m in commits] != [b"first", b"last"]:
+            return False
+        for commit, event in zip(commits, (b"WINDOW_FIRST", b"WINDOW_LAST")):
+            index = expected.index(event)
+            if (commit.groups()[:4] != (uid, pid, pid, b"I")
+                    or not markers[index - 1].end() < commit.start() < markers[index].start()):
+                return False
     if repeat:
         # The isolated renderer can exit after WebView.destroy(). The hosting
         # Activity and application process must survive between both documents.

@@ -6223,6 +6223,21 @@ lost Launcher3 in ReferenceQueueDaemon during renderer destruction.
 The pause-on-kick trial lost system_server in ApkAssets.nativeDestroy.
 Both stopped before the video probe started.
 
+On two cores the paused video produced three mismatches followed by
+`control=MATCH` when the same window displayed the checked Canvas.
+The parallel video-only run recorded 60 mismatches. Neither run
+reported copy errors, loss of focus or uniform samples. Both failed
+video acceptance. This localizes a difference between the two rendering
+paths without establishing its cause.
+
+New window builds wait for a WebView visual state callback and a
+hardware frame commit before the first PixelCopy of each pattern.
+These callbacks do not prove video presentation. A successful log
+still needs both window matches. When present, `committed=first` and
+`committed=last` must both come from the same main thread just before
+the corresponding window verdict. Older logs without either marker
+retain their original checks.
+
 For the repeated test build with `--video-repeat` instead of
 `--video-debug`. Launch the same VIDEO action once. After the first
 ended event the Activity destroys the WebView, waits 120 seconds and

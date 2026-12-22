@@ -283,8 +283,7 @@ public final class Probe extends Activity {
                     attempts = 0;
                     previousMismatch = null;
                     mismatchLogs = 0;
-                    web.postInvalidateOnAnimation();
-                    main.postDelayed(this::capture, 500);
+                    awaitWindowFrame(first ? 3 : 4);
                 } else if (stage == STAGES.length) completedVideo();
                 else main.postDelayed(this::pollVideo, 1000);
             });
@@ -394,23 +393,33 @@ public final class Probe extends Activity {
                     return;
                 }
                 showingControl = true;
-                web.postVisualStateCallback(2, new WebView.VisualStateCallback() {
-                    @Override public void onComplete(long id) {
-                        if (done) return;
-                        if (!web.isAttachedToWindow() || !web.isHardwareAccelerated()) {
-                            controlResult("NO_SURFACE");
-                            return;
-                        }
-                        web.getViewTreeObserver().registerFrameCommitCallback(() -> {
-                            if (!done) main.postDelayed(Probe.this::capture, 500);
-                        });
-                        web.postInvalidateOnAnimation();
-                    }
-                });
+                awaitWindowFrame(2);
             });
         } catch (RuntimeException error) {
             controlResult("SCRIPT");
         }
+    }
+
+    // A Canvas readback can finish before the WebView submits a frame.
+    // Submission is only a sampling barrier. PixelCopy must still match.
+    private void awaitWindowFrame(long request) {
+        web.postVisualStateCallback(request, new WebView.VisualStateCallback() {
+            @Override public void onComplete(long id) {
+                if (done) return;
+                if (!web.isAttachedToWindow() || !web.isHardwareAccelerated()) {
+                    if (showingControl) controlResult("NO_SURFACE");
+                    else end("FAIL surface");
+                    return;
+                }
+                web.getViewTreeObserver().registerFrameCommitCallback(() -> {
+                    if (done) return;
+                    if (!showingControl) Log.i("MidWebPixels",
+                            reported == STAGES.length ? "committed=last" : "committed=first");
+                    main.postDelayed(Probe.this::capture, 500);
+                });
+                web.postInvalidateOnAnimation();
+            }
+        });
     }
 
     private void windowMatched() {
