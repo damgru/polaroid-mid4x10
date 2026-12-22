@@ -1696,6 +1696,29 @@ SD_SELECTOR="$PRIVATE/uboot-verified.private" \
     python3 -B -m unittest discover -s polaroid -p test_sd_selector.py
 ~~~
 
+To exercise the separate host setup path using the same private input, run
+
+~~~sh
+SD_SELECTOR="$PRIVATE/uboot-verified.private" \
+    python3 -B -m unittest discover -s polaroid -p test_sd_host_setup.py
+~~~
+
+Starting at the SD initialization entry with a simulated 594 MHz GPLL,
+the ARM code selected a CRU divisor of 62 and wrote 24 to DW CLKDIV.
+It disabled the card clock, changed the divider and enabled the clock
+with three update commands. The first card command calls were CMD0 and
+CMD8 with argument 0x1aa for CMD8. The harness returns success for CMD0
+and stops before submitting CMD8. Holding START high separately on each
+clock update produced 1000 delay calls and status 0x1000 at the first
+attempt boundary, before any card command. Registers, interrupts, FIFO,
+timing and command responses are simulated.
+
+The SD path wrote zero to PWREN twice and left it clear up to CMD8.
+Linux 7.3.9 sets bit 0 at MMC_POWER_UP in drivers/mmc/host/dw_mmc.c.
+The Linux test tree omits the power pin from its SD pin group. Check
+slot power across handoff before changing pinmux or enabling a regulator.
+Neither the register value nor this test establishes physical voltage.
+
 The December 2015 binary's storage loop tries SD controller 0 before
 eMMC controller 2. The test executes the original ARM instructions for
 the board storage callback, pin selection, FIFO polling, controller

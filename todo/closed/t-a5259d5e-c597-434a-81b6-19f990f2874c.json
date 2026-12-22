@@ -1,0 +1,19 @@
+{
+  "tadu": 2,
+  "id": "t-a5259d5e-c597-434a-81b6-19f990f2874c",
+  "title": "Replay RK3126 stock SD host power and clock setup up to the first card commands",
+  "state": "done",
+  "category": "general",
+  "type": "task",
+  "priority": "high",
+  "created": "2026-12-22",
+  "started": "2026-12-22",
+  "assignees": [
+    "agent:codex"
+  ],
+  "closed": "2026-12-22",
+  "result": "Replay RK3126 stock SD host power and clock setup up to the first card commands",
+  "evidence": [
+    "15 host, selector, stock detect and sysfs tests passed with private ARM inputs. CMD0 and CMD8 calls reached, each of three stuck clock updates returned 0x1000 before CMD0. No hardware voltage inference."
+  ]
+}
