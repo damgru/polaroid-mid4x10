@@ -1,0 +1,19 @@
+{
+  "tadu": 2,
+  "id": "t-6f15b3cc-09f0-4b47-8b55-ce7b424e5b40",
+  "title": "Replay factory Linux microSD power switching and PWREN writes on RK3126",
+  "state": "done",
+  "category": "general",
+  "type": "task",
+  "priority": "high",
+  "created": "2026-12-22",
+  "started": "2026-12-22",
+  "assignees": [
+    "agent:codex"
+  ],
+  "closed": "2026-12-22",
+  "result": "Replay factory Linux microSD power switching and PWREN writes on RK3126",
+  "evidence": [
+    "17 tests passed with matched images. Stock power-up, on and off verified with preserved unrelated bits. Four Linux 7.3.9 QEMU traces set PWREN before CMD0. Pin routing and voltage require separate tests."
+  ]
+}

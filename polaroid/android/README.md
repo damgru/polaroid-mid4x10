@@ -1603,13 +1603,13 @@ not establish a benefit from enlarging zRAM or prove browser stability.
 
 ### Launcher3 icon shadow on ARM
 
-Two single-core low-rate Android 17 runs with different experimental DRM
+Four single-core Android 17 runs with two experimental DRM
 composer builds stopped before the WebView test. In each Launcher3 process
 HWUI logged image reader status -30001 (no buffer available), then
 QuickstepLauncher failed in GraphicsUtils.generateIconShape at line 206.
 The JNI hardware bitmap path returns null after a failed image acquisition.
 This sequence does not establish why the buffer was missing.
-Both runs used the non-render kernel and allocator. Keep them separate
+All four used the non-render kernel and allocator. Keep them separate
 from the earlier VP9 comparison that used the virtual render node.
 For a matched fence test use the [render kernel and allocator](#isolated-lvds-render-node-experiment)
 together and verify the kernel announcement. The app-only control

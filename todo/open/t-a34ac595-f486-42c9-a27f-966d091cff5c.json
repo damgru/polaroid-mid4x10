@@ -12,6 +12,7 @@
     "agent:codex"
   ],
   "notes": [
-    "Built the ARM guest probe, checked the copied ext4 image and launched the single-core DW test. Host tests cover pause, one-shot resume, stale frames and incompatible log sequences. Awaiting guest window evidence."
+    "Built the ARM guest probe, checked the copied ext4 image and launched the single-core DW test. Host tests cover pause, one-shot resume, stale frames and incompatible log sequences. Awaiting guest window evidence.",
+    "First window guest stopped in Launcher3 generateIconShape before VIDEO launch without the render pair. The paired run confirmed the kernel render node."
   ]
 }

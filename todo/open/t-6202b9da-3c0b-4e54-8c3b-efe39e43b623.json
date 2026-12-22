@@ -21,6 +21,7 @@
     "Low-rate single-core v1 stopped before playback. Launcher3 failed in GraphicsUtils.generateIconShape after HWUI image error -30001.",
     "The second low-rate run with the revised fence handler also stopped in Launcher3 before video. HWUI image reader -30001 followed by generateIconShape NPE in the same process, plus separate fatal no-surface errors.",
     "Initial runs lacked the virtual render node and matching client from the historical comparison. Started matched render kernel and allocator tests with original launcher for Canvas and PixelCopy.",
-    "Both fresh comparison guests announced the Rockchip render node. The optional preflight accepted only the render pair among four combinations of actual kernel and gralloc builds. Eight fence, image and playback tests passed."
+    "Both fresh comparison guests announced the Rockchip render node. The optional preflight accepted only the render pair among four combinations of actual kernel and gralloc builds. Eight fence, image and playback tests passed.",
+    "The other initial guest without the render pair also failed in generateIconShape before launching VIDEO. Four non-render controls failed at this point."
   ]
 }

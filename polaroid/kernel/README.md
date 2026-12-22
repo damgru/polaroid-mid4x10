@@ -1364,6 +1364,38 @@ then 0. Forcing polling returned 1 twice. This did not test GPIO probe
 or physical insertion. The packer still accepts earlier native-detect
 trees. The build script requires GPIO detection on newly compiled trees.
 
+#### microSD slot power
+
+Run the factory MMC core and DesignWare callback against simulated
+registers using the same private inputs as the card detection test.
+
+```sh
+STOCK_DTB=/private/board.dtb STOCK_BOOT=/private/boot.img \
+  STOCK_RECOVERY=/private/recovery.fixed \
+  python3 -B -m unittest discover -s polaroid -p test_stock_sd_power.py -v
+```
+
+With a simulated card present and no board power callback, the factory
+`mmc_power_up` called the stock `dw_mci_set_ios` through `dw_mci_ops`.
+The driver set PWREN bit 0 at POWER_UP. The core requested signal mode 0,
+a 10 ms sleep, POWER_ON at the configured 400 kHz and another 10 ms sleep.
+Power-off cleared bit 0. Repeated calls at the same state caused no
+further writes. Clock programming, voltage switching, delays and locking
+were simulated. The separate U-Boot test stops at CMD8 with PWREN clear.
+
+In four QEMU storage rejection runs (wrong medium, UUID, card and
+short data), `memory_region_ops_write` showed Linux 7.3.9 writing 1 to
+0x10214004 before three clock updates, CMD0 and CMD8 with 0x1aa.
+The first multiblock read followed the switch to four-bit mode.
+The old virtual machine routed GPIO1_B/C writes to gpex_mmio_window,
+so the command trace alone cannot verify the pin selection.
+
+The stock default pin group omits GPIO1_B6. The idle group lists it as
+GPIO and the separate sdmmc0-pwren group specifies function 1. With no
+card enumerated the running stock kernel reported both mux and GPIO
+unclaimed for pin 46. This does not reveal the electrical level or
+exclude an inherited bootloader mux. Keep the SD test pin group unchanged.
+
 Stock RK818 probe failed and mmc1 ran without a vmmc regulator.
 The test omits the unverified RK818 LDO9 supply, limits signaling to
 non-UHS operation and leaves power configuration to firmware. Check
