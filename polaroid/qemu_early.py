@@ -704,7 +704,7 @@ def exec_second_stage(sock, syms, read, stop):
 
 
 def second_stage(sock, syms, read, stop, base, size, vkms=False, vkms_seconds=None,
-                 check_seeder=False, dw_services=None):
+                 check_seeder=False, dw_services=None, audio_trace=None):
     wake = dw_services == "vm-wake"
     check_data = wake or dw_services == "vm-check-data"
     if check_data:
@@ -728,9 +728,14 @@ def second_stage(sock, syms, read, stop, base, size, vkms=False, vkms_seconds=No
     state = None
     samples = (vkms_seconds or 150) // 5 if vkms else 12
     samples = VM_WAKE_SAMPLES if wake else VM_SAMPLES.get(dw_services, samples)
+    require(audio_trace is None or wake, "audio tracing needs a VM wake run")
+    steps = 10 if audio_trace is not None else 1
     for _ in range(samples):
-        reply = request(sock, "c", interrupt_after=5)
-        require(reply.startswith((b"T02", b"S02")), "unexpected stop during Android startup")
+        for _step in range(steps):
+            reply = request(sock, "c", interrupt_after=5 / steps)
+            require(reply.startswith((b"T02", b"S02")), "unexpected stop during Android startup")
+            if audio_trace is not None:
+                audio_trace.record(read, syms)
         log.extend(b"\0")
         log.extend(b"".join(read(base + i, 1024) for i in range(0, size, 1024)))
         if dw_services in ("vm-system-server", "vm-boot-property"):
@@ -907,7 +912,7 @@ def trace_sd_guard(sock, syms, read, stop, case):
 
 
 def android_mounts(entry, sock, syms, read, word, stop, sd_match=None, tablet=False, vkms=False,
-                   vkms_seconds=None, check_seeder=False, dw_mode=None, lvds=False, dw_dma=False, vm_render=False):
+                   vkms_seconds=None, check_seeder=False, dw_mode=None, lvds=False, dw_dma=False, vm_render=False, audio_trace=None):
     require(request(sock, f"Z1,{syms['sys_reboot']:x},4") == b"OK", "cannot guard reboot")
     stop(entry)
     regs = struct.unpack("<17I", bytes.fromhex(request(sock, "g").decode()))
@@ -955,7 +960,8 @@ def android_mounts(entry, sock, syms, read, word, stop, sd_match=None, tablet=Fa
             mode = "PL330" if dw_dma else "PIO"
             print(f"PASS RK3126 DW-MMC {mode}, matched SD UUID, /metadata rw and /system ro")
             if dw_mode in ("services", "jitter", "vm-check-data", "vm-wake") or dw_mode in VM_SAMPLES:
-                return second_stage(sock, syms, read, stop, base, size, dw_services=dw_mode)
+                return second_stage(sock, syms, read, stop, base, size, dw_services=dw_mode,
+                                    audio_trace=audio_trace)
             return exec_second_stage(sock, syms, read, stop)
         check_sd(log, True)
         if tablet:
@@ -989,7 +995,7 @@ def android_mounts(entry, sock, syms, read, word, stop, sd_match=None, tablet=Fa
 def observe(sock, syms, base, blob, stale, mib=None, remap=None, timer=False, pid1=False, entry=None,
             uid=UID, sd_match=None, tablet=False, vkms=False, vkms_seconds=None, dual=False, rng=False,
             fdt_reservation=None, trust_gap=False, boot_cpu_only=False, guard_case=None,
-            check_seeder=False, builtin_rng=False, trust_nomap=False, board_cmdline=None, empty_slot=False, dw_mode=None, lvds=False, dw_dma=False, vm_render=False):
+            check_seeder=False, builtin_rng=False, trust_nomap=False, board_cmdline=None, empty_slot=False, dw_mode=None, lvds=False, dw_dma=False, vm_render=False, audio_trace=None):
     def read(address, size):
         data = bytes.fromhex(request(sock, f"m{address:x},{size:x}").decode())
         require(len(data) == size, "short kernel memory read")
@@ -1199,7 +1205,8 @@ def observe(sock, syms, base, blob, stale, mib=None, remap=None, timer=False, pi
                     if dual:
                         first = cpu_user_ns(syms, read)
                     result = android_mounts(entry, sock, syms, read, word, stop, sd_match,
-                                            tablet, vkms, vkms_seconds, check_seeder, dw_mode, lvds, dw_dma, vm_render)
+                                            tablet, vkms, vkms_seconds, check_seeder, dw_mode, lvds, dw_dma, vm_render,
+                                            audio_trace=audio_trace)
                     if dual:
                         require(word("__cpu_online_mask") == 3, "CPU went offline during Android startup")
                         last = cpu_user_ns(syms, read)

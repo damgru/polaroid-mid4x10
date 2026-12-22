@@ -1,6 +1,7 @@
 #!/usr/bin/env python3
 """Build a private RK3126 Android SD diagnostic. Never open a device for writing."""
 import argparse
+from contextlib import nullcontext
 import hashlib
 import os
 import re
@@ -244,6 +245,8 @@ def assemble(args, tmp):
     vm_render = getattr(args, "dw_vm_render", False)
     user_boot = getattr(args, "dw_vm_user_boot", False)
     wake = getattr(args, "dw_vm_wake", False)
+    trace_path = getattr(args, "dw_vm_audio_trace", None)
+    require(trace_path is None or wake, "audio trace needs --dw-vm-wake")
     repeat = getattr(args, "dw_vm_repeat", False)
     gesture = getattr(args, "dw_vm_gesture", False)
     animator_scale = getattr(args, "dw_vm_animator_scale", None)
@@ -361,13 +364,19 @@ def assemble(args, tmp):
 
         def observe_board(sock):
             nonlocal samples
-            samples = observe(
-                sock, syms, base, blob, False, mib=1024, uid=uid, trust_gap=not args.single_bank,
-                trust_nomap=args.single_bank, remap=mode, timer=mode is True,
-                pid1=mode is True, boot_cpu_only=True, guard_case=case, entry=entry if active else None,
-                fdt_reservation=(r2, len(result) - 128), board_cmdline=line,
-                empty_slot=bool(mode and empty_slot), dw_mode=dw_mode if active else None,
-                lvds=active and lvds, dw_dma=active and dw_dma, vm_render=active and vm_render)
+            trace = nullcontext()
+            if active and trace_path is not None:
+                from vm_audio_sched import AudioTrace
+                trace = AudioTrace(args.build / "vmlinux", trace_path)
+            with trace as audio_trace:
+                samples = observe(
+                    sock, syms, base, blob, False, mib=1024, uid=uid, trust_gap=not args.single_bank,
+                    trust_nomap=args.single_bank, remap=mode, timer=mode is True,
+                    pid1=mode is True, boot_cpu_only=True, guard_case=case, entry=entry if active else None,
+                    fdt_reservation=(r2, len(result) - 128), board_cmdline=line,
+                    empty_slot=bool(mode and empty_slot), dw_mode=dw_mode if active else None,
+                    lvds=active and lvds, dw_dma=active and dw_dma, vm_render=active and vm_render,
+                    audio_trace=audio_trace)
 
         decompress(jumps[0][4], kernel, r2, image, result, external_ramdisk=(base, blob),
                    memory_mib=1536, loader_regs=jumps[0], after_image=observe_board,
@@ -426,6 +435,8 @@ if __name__ == "__main__":
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--dw-jitter", nargs=2, type=Path, metavar=("AOSP", "LIBRARY"),
                         help="test an in-process jitter source in DW services, never export the image")
+    parser.add_argument("--dw-vm-audio-trace", type=Path, metavar="PRIVATE_JSONL",
+                        help="sample the ARM guest audioserver run queue during --dw-vm-wake")
     parser.add_argument("--dw-vm-animator-scale", choices=("0.0", "1.0"),
                         help="require the expected animator setting for --dw-vm-gesture")
     parser.add_argument("--dw-vm-gesture", action="store_true",

@@ -2979,6 +2979,26 @@ SCHED_OTHER instead of SCHED_FIFO. No ART watchdog limit changes.
 The option is restricted to the userdebug software HAL copy. Keep the
 physical product unchanged until scheduling and frame latency are measured.
 
+For a scheduling diagnostic, add
+`--dw-vm-audio-trace "$private/audio.jsonl"` to a single-CPU
+`--dw-vm-wake` run. Use a fresh path outside the repository. This
+requires bpftool and the matching ARMv7 vmlinux with BTF, SCHED_INFO
+and the tested task and timekeeper layouts. The host checks offsets
+before sampling. During each five-second interval the debugger pauses
+QEMU ten times instead of once. Compare to an uninstrumented run.
+The original boot checks, crash checks and audio timeout still apply.
+
+Each private line contains guest wall time in nanoseconds, the
+audioserver PID and per-TID counters. Match the thread named in
+TimeCheck, not the reporting watchdog thread. Only compare adjacent
+samples from the same process and thread across a continuous clock.
+Android advances the clock to the build date during startup. The
+timekeeper reading can lag the event by a kernel tick. CPU time and
+run-queue delay are cumulative nanoseconds. Delay can be charged at
+the end of a wait spanning multiple samples. Use the queued and state
+fields and context-switch counts as corroboration. A sampled wait
+cannot by itself identify a stalled HAL or prove why a timeout fired.
+
 The single-CPU software HAL replay with that property passed all 480
 samples from the saved Linux handoff. User 0 broadcast delivery took
 175.91 guest seconds. The screen came on 4.13 seconds later. The same

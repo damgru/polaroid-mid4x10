@@ -20,6 +20,7 @@
     "Removed the asynchronous MID reset that could overwrite live DAI and mixer settings. Retained a 3 s clock settling wait before component registration. Probe failure injection at four writes, ARM module load, 44.1/48 kHz guest loopback and 247 regression tests passed. Physical timing and live stream resume still unverified.",
     "Dual virtual ARM desktop completed user 0 boot, Launcher3 focus, status bar and audio continuity with signed playback and capture APEX. RCU stall and manual serial diagnostic during boot. No stream test on tablet.",
     "A PL330 render guest without OP-TEE hit IAudioFlinger registerClient at 5911 ms against default 3+2 s. A matched VM pair is testing default and emulator-only 6+4 s without disabling TimeCheck.",
-    "A fresh single-core SCHED_OTHER control lost audioserver on first screen-off before the wake script changed animator settings. All three HAL updates preceded the fatal TimeCheck. Capture per-thread scheduling delay before attributing this to HAL."
+    "A fresh single-core SCHED_OTHER control lost audioserver on first screen-off before the wake script changed animator settings. All three HAL updates preceded the fatal TimeCheck. Capture per-thread scheduling delay before attributing this to HAL.",
+    "Optional QEMU wake sampler checks ARM BTF and records private per-TID CPU, run delay, state, run queue and context switches at 0.5 s intervals. First 133 observations included 11 audio threads without decreasing counters. 117 tests ran, 12 skipped. Await full sampled trace alongside two uninstrumented trials."
   ]
 }
