@@ -22,6 +22,7 @@
     "The second low-rate run with the revised fence handler also stopped in Launcher3 before video. HWUI image reader -30001 followed by generateIconShape NPE in the same process, plus separate fatal no-surface errors.",
     "Initial runs lacked the virtual render node and matching client from the historical comparison. Started matched render kernel and allocator tests with original launcher for Canvas and PixelCopy.",
     "Both fresh comparison guests announced the Rockchip render node. The optional preflight accepted only the render pair among four combinations of actual kernel and gralloc builds. Eight fence, image and playback tests passed.",
-    "The other initial guest without the render pair also failed in generateIconShape before launching VIDEO. Four non-render controls failed at this point."
+    "The other initial guest without the render pair also failed in generateIconShape before launching VIDEO. Four non-render controls failed at this point.",
+    "Three interrupted render-pair trials passed early focus, panel, Health and PWM checks without detected rejected presents. The final window and user callback were absent and VP9 replay rejected each log. Restarted all three on snapshots with byte-matched loader, kernel and guest DTB."
   ]
 }

@@ -1094,6 +1094,15 @@ not substitute a composer. The ARMv7 service linked against the Android
 17 product objects. The earlier dual-core playback and extended
 finalizer runs are controls only.
 
+Three interrupted single-core runs with the render pair passed the first
+focused Launcher3 and StatusBar sample, simulated Health, and the PWM
+sweep. No rejected LVDS present or desktop process death appeared before
+the logs ended at roughly 1683, 1679 and 1226 seconds of guest uptime.
+None reached the user 0 broadcast callback or the final window sample.
+The video verifier rejected all three logs. New snapshot boots reused
+the same SD images and matched the original kernel, U-Boot payload and
+final DTB byte for byte. These are fresh boots without saved CPU state.
+
 #### LVDS idle refresh experiment
 
 In a disposable VM checkout with the PWM unblank patch and without the
