@@ -108,6 +108,24 @@ def audit_fstab(fs, variant=None):
     raise ValueError(f"stale copy /{FSTAB_DEST} for {variant or 'either variant'}")
 
 
+CODEC2_AIDL = ("/system/vendor/build.prop", b"media.c2.hal.selection=aidl")
+PROP_ROOTS = ("/system", "/system/product", "/system/system_ext", "/system/vendor", "/system/vendor/odm")
+
+
+def codec2_properties(fs):
+    selectors = []
+    for root in PROP_ROOTS:
+        for path in ("/build.prop", "/etc/build.prop"):
+            props = root + path
+            if not fs.read("stat", props):
+                continue
+            for line in fs.contents(props).splitlines():
+                key, sep, _ = line.partition(b"=")
+                if sep and key.strip().rstrip(b"?").strip() == b"media.c2.hal.selection":
+                    selectors.append((props, line))
+    return selectors
+
+
 def audit_variant(fs, variant, *, codec2_aidl=False, adb_auth=False):
     """Distinguish our two userdebug products even when built into the same output path."""
     require(variant in ("tablet", "vm"), "unknown image variant")
@@ -120,9 +138,8 @@ def audit_variant(fs, variant, *, codec2_aidl=False, adb_auth=False):
     found = set()
     timeouts = []
     priming = []
-    codec2 = []
     adb = []
-    for root in ("/system", "/system/product", "/system/system_ext", "/system/vendor", "/system/vendor/odm"):
+    for root in PROP_ROOTS:
         for path in ("/build.prop", "/etc/build.prop"):
             props = root + path
             if props != "/system/build.prop" and not fs.read("stat", props):
@@ -131,8 +148,6 @@ def audit_variant(fs, variant, *, codec2_aidl=False, adb_auth=False):
                 key, sep, value = line.partition(b"=")
                 if sep and key.strip().rstrip(b"?").strip() == b"ro.adb.secure":
                     adb.append((props, line))
-                if sep and key.strip().rstrip(b"?") == b"media.c2.hal.selection":
-                    codec2.append((props, line))
                 if sep and key.strip() == b"ro.hw_timeout_multiplier":
                     timeouts.append((props, value.strip()))
                 if sep and key.strip() == b"service.sf.prime_shader_cache":
@@ -163,7 +178,7 @@ def audit_variant(fs, variant, *, codec2_aidl=False, adb_auth=False):
                 "expected one ro.adb.secure=1 in system/build.prop")
         print("ADB host authentication requested in system properties")
     if codec2_aidl:
-        require(codec2 == [("/system/vendor/build.prop", b"media.c2.hal.selection=aidl")],
+        require(codec2_properties(fs) == [CODEC2_AIDL],
                 "expected one AIDL Codec2 selection in vendor/build.prop")
         print("Codec2 client configured for AIDL")
     audit_fstab(fs, variant)

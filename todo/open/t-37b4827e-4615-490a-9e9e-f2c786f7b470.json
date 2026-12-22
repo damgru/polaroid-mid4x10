@@ -13,6 +13,7 @@
   ],
   "notes": [
     "Built a fresh signed API 37 AVC fixture with four synthetic frames. AOSP VM staging, signature and filesystem checks passed. Host tests passed including negative controls for process identity, APK content and path substitution. First 4 GiB userdata VM trial reached second stage and services. Actual installation, launch and frame output still require the stopped guest audit.",
-    "First private 4 GiB data run confirmed sys.boot_completed and reached the install command. Android 17 rejected a lone trailing dash before PackageManager session creation. Use -S SIZE with no positional argument. Replayed failure and checked the stdin command with a strict host shell stub. Retry with scheduling trace started."
+    "First private 4 GiB data run confirmed sys.boot_completed and reached the install command. Android 17 rejected a lone trailing dash before PackageManager session creation. Use -S SIZE with no positional argument. Replayed failure and checked the stdin command with a strict host shell stub. Retry with scheduling trace started.",
+    "Signed test APK installed under /data/app and launched after user boot. Byte comparison passed. A standalone replay caught missing c2.android.avc.decoder from the older HIDL-default VM. The private preparation step now supplies the AIDL property if absent and rejects conflicting selectors. Same signed APK rerunning with AIDL. 87 tests passed, 15 skipped."
   ]
 }

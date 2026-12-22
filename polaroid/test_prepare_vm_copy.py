@@ -193,6 +193,8 @@ class PrivateCopyTest(unittest.TestCase):
         product = Path(os.environ["DW_VM_OUT"]) / "target/product/mid4x10"
         prepare(source, self.output, vm_wake=True, vm_install_codec=(Path(os.environ["DW_WIDGET_AOSP"]), product))
         fs = software_guest(self.output)
+        from audit_image import CODEC2_AIDL, codec2_properties
+        self.assertEqual(codec2_properties(fs), [CODEC2_AIDL])
         self.assertFalse(software_guest(source).read("stat", CODEC_PATH))
         script = fs.contents(WAKE_PATH)
         self.assertTrue(script.startswith(wake_script()))

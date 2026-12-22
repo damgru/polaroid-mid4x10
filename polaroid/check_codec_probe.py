@@ -75,7 +75,7 @@ def installed_path(report):
     return match[1].decode("ascii")
 
 
-def check_install(data, fixture, log):
+def check_package(data, fixture, log):
     """Compare the user APK to the private input and follow its new process."""
     from audit_image import Ext4
     fs = Ext4(data)
@@ -85,6 +85,10 @@ def check_install(data, fixture, log):
                            rb"Finished processing BOOT_COMPLETED for u0$", log, re.M))
     activity = activity_start(log, PACKAGE)
     require(len(boot) == 1 and activity and boot[0].end() < activity[2], "expected post-boot codec activity")
+
+
+def check_install(data, fixture, log):
+    check_package(data, fixture, log)
     require(passed(log), "incomplete installed Android AVC decoder test")
 
 

@@ -291,8 +291,10 @@ def assemble(args, tmp):
     check_system(args.system)
     codec = None
     if install_codec:
+        from audit_image import CODEC2_AIDL, codec2_properties
         from prepare_vm_copy import CODEC_PATH, WAKE_PATH, software_guest, wake_script
         fs = software_guest(args.system)
+        require(codec2_properties(fs) == [CODEC2_AIDL], "missing or conflicting AIDL Codec2 selection")
         require(fs.contents(WAKE_PATH) == wake_script() + (Path(__file__).parent / "ram/install_codec.sh").read_bytes(),
                 "missing VM install script")
         codec = fs.contents(CODEC_PATH)

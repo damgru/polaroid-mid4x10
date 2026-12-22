@@ -2898,6 +2898,19 @@ restarted before user 0 completed boot. Replay both failures with
 `DW_INSTALL_REJECT` pointing to the private folder containing the
 stopped data.raw and run test_codec_log.
 
+The next trial reached Launcher3, installed the same signed APK under
+/data/app, launched the Activity and logged its START marker. The
+audioserver PID was unchanged in 3,482 scheduler samples. The decoder
+lookup failed. This older VM lacked `media.c2.hal.selection=aidl`.
+Only __ApexCodecs__ was visible to the app. Replay this negative control
+with `DW_INSTALL_NO_AIDL` pointing to its system.raw and data.raw.
+
+For this installation trial only, prepare_vm_copy adds the product's
+AIDL selector to the private vendor build.prop if absent. Existing
+conflicting or duplicated assignments fail the check. The board test
+also checks the property before boot. Recreate earlier VM copies with
+the installation option. Other profiles and existing images are unchanged.
+
 #### Repeat the display cycle
 
 For a second explicit display cycle, add `--vm-repeat` to `--vm-wake`

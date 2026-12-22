@@ -127,12 +127,16 @@ def ordinary_render_thread(work, tmp):
     require(re.findall(rb"^ro\.build\.type=(.*)$", data, re.M) == [b"userdebug"],
             "RenderEngine scheduling test requires userdebug")
     require(RE_SCHED not in data, "existing RenderEngine scheduling property")
+    append_property(work, tmp, fs, path, data, RE_SCHED + b"=true")
+
+
+def append_property(work, tmp, fs, path, data, setting):
     label = fs.label(path)
     mode = rb"regular\s+Mode:\s+(0600|0644)\b"
     original = re.search(mode, fs.read("stat", path))
     require(label and original, "unexpected build.prop metadata")
     permissions = original[1].decode()
-    updated = data + b"\n" + RE_SCHED + b"=true\n"
+    updated = data + b"\n" + setting + b"\n"
     (tmp / "props").write_bytes(updated)
     (tmp / "prop-label").write_bytes(label)
     commands = (f"rm {path}\nwrite props {path}\nsif {path} mode 010{permissions}\n"
@@ -166,6 +170,12 @@ def add_vm_logcat(work, tmp, *, wake=False, repeat=False, gesture=False, animato
         script = wake_script(repeat=repeat, gesture=gesture, animator_scale=animator_scale)
         if codec is not None:
             from android import build_codec_probe as probe
+            from audit_image import CODEC2_AIDL, codec2_properties
+            # Earlier VM builds default to HIDL and cannot discover the software decoder.
+            if not codec2_properties(fs):
+                vendor, setting = CODEC2_AIDL
+                append_property(work, tmp, fs, vendor, fs.contents(vendor), setting)
+            require(codec2_properties(fs) == [CODEC2_AIDL], "conflicting Codec2 selection")
             require(not fs.read("stat", CODEC_PATH), "existing codec fixture")
             probe.build(*codec, tmp / "apk")
             script += (Path(__file__).parent / "ram/install_codec.sh").read_bytes()

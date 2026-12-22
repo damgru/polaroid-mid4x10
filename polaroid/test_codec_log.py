@@ -92,6 +92,25 @@ cmd() {
         self.assertLess(abort, log.index(b"Finished processing BOOT_COMPLETED for u0"))
         self.assertNotIn(b"MidCodecProbe: START", log)
 
+    @unittest.skipUnless(os.getenv("DW_INSTALL_NO_AIDL"), "needs the pre-AIDL software VM trial")
+    def test_installed_activity_without_avc(self):
+        from audit_image import Ext4, codec2_properties
+        from board_sd import vm_logcat
+        from check_codec_probe import check_package
+        from prepare_vm_copy import CODEC_PATH
+        root = Path(os.environ["DW_INSTALL_NO_AIDL"])
+        source = Ext4(root / "system.raw")
+        self.assertEqual(codec2_properties(source), [])
+        fixture = source.contents(CODEC_PATH)
+        data = root / "data.raw"
+        log = vm_logcat(data)
+        check_package(data, fixture, log)
+        self.assertIn(b"MidCodecProbe: START", log)
+        self.assertIn(b"Codec with name 'c2.android.avc.decoder' is not found", log)
+        self.assertIn(b"MidCodecProbe: FAIL configure IllegalArgumentException", log)
+        with self.assertRaisesRegex(ValueError, "decoder test"):
+            check_install(data, fixture, log)
+
     def test_valid(self):
         self.assertTrue(passed(GOOD))
         self.assertTrue(passed(GOOD.replace(b"next-top-activity", b"activity")
