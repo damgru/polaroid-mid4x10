@@ -173,9 +173,28 @@ def lvds_mapper_bytes(path):
     return data
 
 
+FENCE_SERVICE = "bin/hw/android.hardware.composer.hwc3-service.drm"
+FENCE_LABEL = "hal_graphics_composer_default_exec"
+FENCE_BASE = "788f997f00a1b37081f75e8ef802977db7708d596065f666b5ef8a877003856f"
+FENCE_CANDIDATE = "97f9da82ab8fb20126e606e6bd9c414ddb40dca2c1b0d539dadde1948c191aa3"
+
+
+def fence_service_bytes(fs, path):
+    """Only substitute the known ARM service in the matching private VM image."""
+    target = "/system/vendor/" + FENCE_SERVICE
+    require(hashlib.sha256(fs.contents(target)).hexdigest() == FENCE_BASE, "different VM composer base")
+    require(fs.label(target) == f"u:object_r:{FENCE_LABEL}:s0".encode(), "unexpected composer label")
+    require(not path.is_symlink(), "expected regular composer")
+    data = read_local(path, 1 << 20)
+    require(hashlib.sha256(data).hexdigest() == FENCE_CANDIDATE, "different fence candidate")
+    return data
+
+
 def stage(tmp, aosp, product, client, graphics=None, *, vm_runtime=False, odsign=False, vm_launcher=False,
           preopt=False, vm_audio=None, vm_compact_heap=False, vm_touch=None, h5_client=None, low_rate=False, usb=False,
-          vm_single_queue=False, vm_media_speed=False, vm_wakeup=False, lvds_mesa=None, lvds_gralloc=None, lvds_mapper=None):
+          vm_single_queue=False, vm_media_speed=False, vm_wakeup=False, lvds_mesa=None, lvds_gralloc=None, lvds_mapper=None,
+          fence_composer=None):
+    require(not fence_composer or (vm_runtime and lvds_mesa), "fence experiment requires LVDS VM runtime")
     require(not lvds_mapper or lvds_gralloc, "LVDS mapper requires the VM allocator")
     require(not lvds_gralloc or lvds_mesa, "LVDS allocator requires the VM Mesa profile")
     require(not (graphics and lvds_mesa), "choose one VM display backend")
@@ -220,6 +239,9 @@ def stage(tmp, aosp, product, client, graphics=None, *, vm_runtime=False, odsign
                          f"ea_set {target} security.selinux u:object_r:{label}:s0"])
         expected[target] = data
 
+    if fence_composer:
+        from audit_image import Ext4
+        add(FENCE_SERVICE, fence_service_bytes(Ext4(disk), fence_composer), FENCE_LABEL, "755", replace=True)
     add("bin/hw/" + tee_registry.SERVER, (tmp / "bin" / tee_registry.SERVER).read_bytes(),
         "hal_keymint_default_exec", "755")
     add("lib/libhal_check.so", client.read_bytes(), "vendor_file")
@@ -344,6 +366,11 @@ def stage(tmp, aosp, product, client, graphics=None, *, vm_runtime=False, odsign
         # Preen only this newly expanded copy, then require a clean read-only check.
         require(subprocess.run(["e2fsck", "-pf", disk]).returncode in (0, 1),
                 "failed to reconcile VM filesystem")
+    if fence_composer:
+        fs = Ext4(disk)
+        target = "/system/vendor/" + FENCE_SERVICE
+        fs.regular(target, executable=True)
+        require(fs.label(target) == f"u:object_r:{FENCE_LABEL}:s0".encode(), "lost composer label")
     if original_wifi:
         expected["/system/" + wifi] = original_wifi
     for path, data in expected.items():

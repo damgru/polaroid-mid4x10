@@ -3,6 +3,7 @@
 #include <cerrno>
 #include <condition_variable>
 #include <future>
+#include <functional>
 #include <memory>
 #include <mutex>
 #include <optional>
@@ -11,7 +12,8 @@
 #include <thread>
 
 #define ATRACE_NAME(...) ((void)0)
-#define ALOGE(...) ((void)0)
+#define ALOGE(message, ...) on_error(message)
+#define ALOGW(...) ((void)0)
 #define ALOGI(...) ((void)0)
 namespace base {
 struct ScopedLockAssertion {
@@ -24,6 +26,13 @@ static const auto main_thread = std::this_thread::get_id();
 static std::promise<void> entered;
 static std::promise<bool> release;
 static bool signalled;
+static int wait_error = ETIME;
+static std::function<void()> late_signal;
+
+static void on_error(const std::string& message) {
+    if (late_signal && message.find("skipping atomic commit") != std::string::npos)
+        late_signal();
+}
 static thread_local bool waited;
 
 // Force one initial wake on the unpatched worker. Wait until it has
@@ -48,9 +57,15 @@ static int sync_wait(int fd, int timeout) {
         entered.set_value();
         if (release.get_future().get()) return 0;
     }
-    errno = ETIME;
+    errno = wait_error;
     return -1;
 }
+
+struct AtomicCommitArgs {
+    bool blocking = false;
+    bool HasInputs() const { return true; }
+};
+using AtomicCommitResult = int;
 
 struct DrmAtomicStateManager {
     std::mutex mutex_;
@@ -63,9 +78,25 @@ struct DrmAtomicStateManager {
     void StopThread();
     void ThreadFn();
     void CleanupPriorFrameResources();
-    std::optional<int> submit() {
-#include "submit.inc"
+    int WaitForPresent();
+    std::optional<int> ExecuteAtomicCommit(AtomicCommitArgs&);
+    int submits = 0, cleanups = 0;
+    bool fail = false;
+    void CleanFailedCommit() { ++cleanups; }
+    std::optional<int> CommitFrame(AtomicCommitArgs& args, bool test_only) {
+        assert(!test_only);
+        ++submits;
+        if (fail) return std::nullopt;
+        if (args.blocking) {
+            struct Request { int used_kms_objects; } request{3};
+            auto* atomic_request = &request;
+#include "blocking.inc"
+        }
         return 1;
+    }
+    bool submit() {
+        AtomicCommitArgs args;
+        return ExecuteAtomicCommit(args).has_value();
     }
     bool pending() {
         std::lock_guard lock(mutex_);
@@ -79,6 +110,16 @@ int main(int argc, char** argv) {
     assert(argc == 2);
     const std::string mode(argv[1]);
     DrmAtomicStateManager manager;
+    if (mode == "invalid") {
+        wait_error = EINVAL;
+        manager.fail = true;
+        assert(!manager.submit() && manager.pending() && manager.cleanups == 0);
+        manager.fail = false;
+        assert(manager.submit() && manager.submits == 2);
+        assert(manager.frames_tracked_ == 1 && !manager.last_present_fence_);
+        assert(manager.frame_objects_.size() == 1 && manager.frame_objects_.front() == 3);
+        return 0;
+    }
     if (mode == "foreground") {
         manager.WaitLastFrame();
         if (!manager.pending()) return 10;  // Unpatched manager discarded frame 1.
@@ -91,6 +132,19 @@ int main(int argc, char** argv) {
             release.set_value(false);
             helper.join();
             assert(manager.pending());
+            return 0;
+        }
+        if (mode == "late") {
+            auto idle = manager.cv_.idle.get_future();
+            late_signal = [&] {
+                release.set_value(true);
+                idle.wait();
+            };
+            assert(!manager.submit());
+            manager.StopThread();
+            helper.join();
+            assert(manager.cleanups == 0 && manager.submits == 0);
+            assert(manager.frames_tracked_ == 1 && !manager.last_present_fence_);
             return 0;
         }
         if (mode == "race") {

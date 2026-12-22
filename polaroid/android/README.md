@@ -1006,19 +1006,27 @@ timed out. In Android 17 drm_hwcomposer at
 paths both called CleanupPriorFrameResources after a failed sync_wait.
 This drops the previous buffer references and clears the pending fence.
 
-The optional VM patch retains both until a successful wait. The worker
-goes idle after an error. The foreground can wait again before submitting
-a new frame. Each wait still has a 500 ms limit. A pending fence blocks
-submission and cleanup commits. A persistent failure can still prevent
-presentation and a retained buffer can remain until the next present
-or teardown. The log checker rejects a skipped commit even if the
-SurfaceFlinger error line is missing.
+The optional VM patch keeps the pending fence and buffer references
+on timeout. The worker goes idle after an error. The foreground can
+wait again before submitting a new frame. Each wait still has a 500 ms
+limit. If the fence is still pending, the foreground skips submission
+and returns directly. A late signal from the worker cannot trigger
+a cleanup commit that disables the active plane. A persistent timeout
+can still prevent presentation. The log checker rejects a skipped
+commit even if the SurfaceFlinger error line is missing.
 
-Run the host comparison against an unmodified checkout. It compiles the
-actual wait, cleanup, worker and stop methods and the pre-submit check
+Android libsync returns EINVAL for POLLERR or POLLNVAL. For a wait
+error other than ETIME the next request uses a blocking KMS commit.
+Only a successful replacement resets the queue and advances the
+tracking counter. A blocking ioctl can itself stall on a broken display.
+This is experimental and must stay out of the tablet product.
+
+Run the host comparison against an unmodified checkout. It compiles
+the actual wait, cleanup, worker, stop and ExecuteAtomicCommit methods
 with simulated fences and no DRM ioctl. Both original timeout cases
-retire the previous buffer too soon. The candidate also exercises a
-concurrent successful wait and shutdown during a timeout.
+retire the previous buffer too soon. The candidate tests concurrent
+completion, shutdown, late signals, and failed then successful blocking
+replacement.
 
 ```sh
 FENCE_AOSP="$PRISTINE_AOSP" PYTHONPATH=polaroid python3 -B -m unittest test_drm_fence
@@ -1028,9 +1036,19 @@ git -C "$AOSP/external/drm_hwcomposer" apply "$PORT/polaroid/android/mid4x10-vm-
 m android.hardware.composer.hwc3-service.drm
 ```
 
-The ARMv7 service linked against the Android 17 product objects. A fresh
-single-core `--dw-web-video` run with this binary is still needed. The
-older dual-core playback and extended finalizer runs are controls only.
+For the existing private VP9 product, append
+`--dw-fence-composer "$FENCE_BINARY"` to the DW desktop command with
+`--dw-stock-preload --qemu-low-rate --dw-early-home --dw-web-video`.
+This optional substitution requires the matching base and stripped
+candidate hashes in tee_image.py. A different toolchain can produce a
+different binary. Validate a new build independently before changing
+either pin. Export FENCE_IMAGE pointing to the original raw system.img
+and FENCE_BINARY pointing to the candidate to include the image checks
+above. Staging preserves the original product and checks the temporary
+copy's executable, contents and SELinux label. The default path does
+not substitute a composer. The ARMv7 service linked against the Android
+17 product objects. The earlier dual-core playback and extended
+finalizer runs are controls only.
 
 #### LVDS idle refresh experiment
 

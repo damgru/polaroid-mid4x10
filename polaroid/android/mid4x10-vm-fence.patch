@@ -1,11 +1,23 @@
 --- a/drm/DrmAtomicStateManager.cpp
 +++ b/drm/DrmAtomicStateManager.cpp
-@@ -76,9 +76,12 @@
+@@ -61,4 +61,8 @@
+
+ void DrmAtomicStateManager::WaitLastFrame() {
++  WaitForPresent();
++}
++
++int DrmAtomicStateManager::WaitForPresent() {
+   SharedFd present_fence;
+   {
+@@ -74,14 +78,18 @@
+     const int err = sync_wait(*present_fence, kTimeoutMs);
+     if (err != 0) {
++      const int error = errno;
        ALOGE("sync_wait(fd=%i) returned: %i (errno: %i)", *present_fence, err,
-             errno);
-+      // A timeout does not retire the framebuffer. Keep the fence for
-+      // the next foreground wait, including the one before submission.
-+      return;
+-            errno);
++            error);
++      const std::lock_guard lock(mutex_);
++      return last_present_fence_ == present_fence ? error : 0;
      }
 
      // Lock again in case the helper thread cleaned this up while sync_waiting.
@@ -14,19 +26,25 @@
 +    if (last_present_fence_ == present_fence) {
        CleanupPriorFrameResources();
      }
-@@ -141,4 +144,11 @@
+   }
++  return 0;
+ }
 
-   WaitLastFrame();
-+  {
-+    const std::lock_guard lock(mutex_);
-+    if (last_present_fence_) {
-+      ALOGE("Prior frame still pending, skipping atomic commit");
-+      return std::nullopt;
-+    }
-+  }
+@@ -140,6 +148,4 @@
+   }
 
+-  WaitLastFrame();
+-
    bool nonblock = !args.blocking && !args.power_mode;
-@@ -609,12 +619,11 @@
+
+@@ -196,4 +202,6 @@
+   } else {
+     const std::lock_guard lock(mutex_);
++    // A successful blocking replacement also supersedes a broken fence.
++    frames_tracked_ = frames_staged_;
+     last_present_fence_ = {};
+     frame_objects_ = {};
+@@ -609,12 +617,11 @@
        std::unique_lock lk(mutex_);
        base::ScopedLockAssertion lock_assertion(mutex_);
 -      cv_.wait(lk);
@@ -42,7 +60,7 @@
 -
        tracking_at_the_moment = frames_staged_;
 
-@@ -632,4 +641,7 @@
+@@ -632,4 +639,7 @@
          ALOGE("sync_wait(fd=%i) returned: %i (errno: %i)", *present_fence, err,
                errno);
 +        // Wait for the next submission or shutdown. Only a successful
@@ -50,13 +68,32 @@
 +        continue;
        }
      }
-@@ -675,4 +687,9 @@
-   ALOGE("Composite failed for pipeline %s",
-         pipe_->connector->Get()->GetName().c_str());
-+  {
-+    const std::lock_guard lock(mutex_);
-+    if (last_present_fence_)
-+      return std::nullopt;
+@@ -668,4 +678,19 @@
+ std::optional<AtomicCommitResult> DrmAtomicStateManager::ExecuteAtomicCommit(
+     AtomicCommitArgs &args) {
++  // Decide before submitting. A late signal must not turn a skipped
++  // request into a failed-commit cleanup that disables the active plane.
++  const int error = args.HasInputs() ? WaitForPresent() : 0;
++  if (error == ETIME) {
++    ALOGE("Prior frame still pending, skipping atomic commit");
++    return std::nullopt;
 +  }
-   CleanFailedCommit();
-   return std::nullopt;
++  if (error != 0) {
++    // A bad sync fd may never signal. Keep the references until KMS
++    // completes a synchronous replacement. Do not clear on failure.
++    ALOGW("Present fence error %d, requesting blocking replacement", error);
++    args.blocking = true;
++    return CommitFrame(args, /* test_only */ false);
++  }
++
+   auto result = CommitFrame(args, /* test_only */ false);
+   if (result) {
+--- a/drm/DrmAtomicStateManager.h
++++ b/drm/DrmAtomicStateManager.h
+@@ -103,5 +103,6 @@
+   };
+
++  int WaitForPresent();
+   void StopThread();
+
+   void ThreadFn();

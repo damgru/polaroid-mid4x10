@@ -6,6 +6,39 @@ import tempfile
 import unittest
 
 
+class ComposerImageTest(unittest.TestCase):
+    def test_isolation(self):
+        from qemu_early import early
+        from tee_image import stage
+        with self.assertRaisesRegex(ValueError, "requires --dw-desktop"):
+            early(Path("unused"), dw_fence_composer=Path("hwc"))
+        with self.assertRaisesRegex(ValueError, "LVDS VM runtime"):
+            stage(None, None, None, None, fence_composer=Path("hwc"))
+
+    @unittest.skipUnless(os.getenv("FENCE_IMAGE") and os.getenv("FENCE_BINARY"),
+                         "needs the original VM image and experimental service")
+    def test_candidate(self):
+        from audit_image import Ext4
+        from tee_image import fence_service_bytes
+        from unittest.mock import patch
+        fs = Ext4(Path(os.environ["FENCE_IMAGE"]))
+        path = Path(os.environ["FENCE_BINARY"])
+        data = fence_service_bytes(fs, path)
+        self.assertIn(b"Prior frame still pending", data)
+        self.assertIn(b"requesting blocking replacement", data)
+        with patch.object(fs, "label", return_value=b"u:object_r:vendor_file:s0"):
+            with self.assertRaisesRegex(ValueError, "label"):
+                fence_service_bytes(fs, path)
+        with patch.object(fs, "contents", return_value=data):
+            with self.assertRaisesRegex(ValueError, "base"):
+                fence_service_bytes(fs, path)
+        with tempfile.TemporaryDirectory() as output:
+            changed = Path(output) / "hwc"
+            changed.write_bytes(data[:-1])
+            with self.assertRaisesRegex(ValueError, "candidate"):
+                fence_service_bytes(fs, changed)
+
+
 @unittest.skipUnless(os.getenv("FENCE_AOSP"), "set FENCE_AOSP to the pristine Android 17 checkout")
 class FenceTest(unittest.TestCase):
     def test_retirement(self):
@@ -17,6 +50,7 @@ class FenceTest(unittest.TestCase):
             copy = work / relative
             copy.parent.mkdir()
             copy.write_bytes(source.read_bytes())
+            copy.with_suffix(".h").write_bytes(source.with_suffix(".h").read_bytes())
             for patched in (False, True):
                 if patched:
                     subprocess.run(["git", "apply", helpers / "mid4x10-vm-fence.patch"], cwd=work, check=True)
@@ -25,14 +59,19 @@ class FenceTest(unittest.TestCase):
                 clean = text.index("void DrmAtomicStateManager::CleanFailedCommit()", wait)
                 stop = text.index("void DrmAtomicStateManager::StopThread()")
                 test = text.index("bool DrmAtomicStateManager::TestAtomicCommit(", stop)
-                (work / "methods.inc").write_text(text[wait:clean] + text[stop:test])
-                # Keep the actual pre-submit check. Replace only the KMS submission.
-                start = text.index("  WaitLastFrame();", clean)
-                end = text.index("  bool nonblock =", start)
-                (work / "submit.inc").write_text(text[start:end])
+                execute = text.index("std::optional<AtomicCommitResult> DrmAtomicStateManager::ExecuteAtomicCommit(")
+                end = text.index("bool DrmAtomicStateManager::IsActive()", execute)
+                (work / "methods.inc").write_text(text[wait:clean] + text[stop:test] + text[execute:end])
+                # Keep the actual resource replacement after a successful blocking ioctl.
+                start = text.index("  } else {", text.index("    cv_.notify_all();", clean))
+                end = text.index("  return result;", start)
+                (work / "blocking.inc").write_text(text[start + len("  } else "):end])
                 subprocess.run(["c++", "-std=c++17", "-Wall", "-Wextra", "-Werror", "-pthread",
                                 "-I", work, helpers / "test_drm_fence.cpp", "-o", work / "fence"], check=True)
-                for case in (["foreground", "helper", "race", "stop"] if patched else ["foreground", "helper"]):
+                cases = ["foreground", "helper"]
+                if patched:
+                    cases += ["race", "stop", "late", "invalid"]
+                for case in cases:
                     with self.subTest(patched=patched, case=case):
                         result = subprocess.run([work / "fence", case], timeout=5)
                         self.assertEqual(result.returncode, 0 if patched else 10)

@@ -1284,7 +1284,8 @@ def early(build, *, memory=False, full_stock=None, irq=False, timer=False, pid1=
           dw_monitor_qemu=None, dw_withhold_rng=False, dw_crypto_v1=None, check_all_uprobes=False,
           dw_jitter=None, dw_lvds=False, dw_lvds_mesa=None, dw_lvds_gralloc=None,
           dw_backlight=False, dw_brightness=False, dw_vm_runtime=False, dw_desktop=None, dw_lvds_mapper=None,
-          dw_stock_preload=False, dw_early_home=False, dw_web_video=False):
+          dw_stock_preload=False, dw_early_home=False, dw_web_video=False, dw_fence_composer=None):
+    require(not dw_fence_composer or dw_desktop, "fence composer requires --dw-desktop")
     dw_dual = bool(dw_monitor_qemu and qemu_dual)
     require(not dw_dual or (not boot_cpu_only and not qemu_quad and dw_lvds),
             "dual DW needs LVDS without --boot-cpu-only or --qemu-quad")
@@ -1464,7 +1465,7 @@ def early(build, *, memory=False, full_stock=None, irq=False, timer=False, pid1=
                                   low_rate=qemu_low_rate, usb=qemu_monitor_usb, vm_compact_heap=qemu_compact_heap,
                                   vm_single_queue=qemu_single_queue, vm_media_speed=qemu_media_speed,
                                   vm_wakeup=qemu_wakeup_stats, lvds_mesa=dw_lvds_mesa, lvds_gralloc=dw_lvds_gralloc,
-                                  lvds_mapper=dw_lvds_mapper)
+                                  lvds_mapper=dw_lvds_mapper, fence_composer=dw_fence_composer)
             if dw_jitter:
                 script = Path(__file__).resolve().parent / "ram/build-jitter-init.sh"
                 subprocess.run(["bash", script, aosp.resolve(), dw_jitter.resolve(),
@@ -1805,6 +1806,8 @@ if __name__ == "__main__":
                         help="model Rockchip FDT and initrd reservations and check them before CMA")
     parser.add_argument("--dw-crypto-v1", type=Path, metavar="DRIVER",
                         help="build the virtual Crypto v1 provider from pinned Rockchip source")
+    parser.add_argument("--dw-fence-composer", type=Path,
+                        help="stage the pinned ARM fence experiment in a temporary LVDS desktop VM")
     parser.add_argument("--dw-web-video", action="store_true",
                         help="launch the private VP9 WebView probe after the final --dw-early-home check")
     parser.add_argument("--dw-early-home", action="store_true",
@@ -1919,6 +1922,7 @@ if __name__ == "__main__":
               single_bank=args.single_bank, sd_idblock=args.sd_idblock, dw_monitor_qemu=args.dw_monitor_qemu,
               dw_withhold_rng=args.dw_withhold_rng, dw_crypto_v1=args.dw_crypto_v1, dw_jitter=args.dw_jitter,
               dw_vm_runtime=args.dw_vm_runtime, dw_desktop=args.dw_desktop, dw_lvds_mapper=args.dw_lvds_mapper,
+              dw_fence_composer=args.dw_fence_composer,
               dw_stock_preload=args.dw_stock_preload, dw_early_home=args.dw_early_home, dw_web_video=args.dw_web_video,
               dw_brightness=args.dw_brightness, dw_backlight=args.dw_backlight, dw_lvds=args.dw_lvds,
               dw_lvds_mesa=args.dw_lvds_mesa, dw_lvds_gralloc=args.dw_lvds_gralloc,

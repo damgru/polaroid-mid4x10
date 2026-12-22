@@ -15,6 +15,8 @@
     "First single-core VP9 sample passed both desktop checks. After provider startup sync_wait timed out, two commits hit EBUSY and display 0 reported BAD_DISPLAY. Replay rejects the combined run. Testing 2000 ms instead of 500 ms only in a disposable ARM composer.",
     "Single CPU with 2s experimental waits stopped on Launcher3 ApkAssets.finalize timeout. Dual CPU default waits passed playback with one early fence timeout, no failed commits. Matched process death now ends long desktop runs. Single CPU root cause unresolved.",
     "Both DrmAtomicStateManager wait paths clean up unsignalled frame resources on ETIME. Reproduce deterministically against Android 17 sources and build a candidate with deferred cleanup and bounded foreground waits.",
-    "Reproduced premature retirement on both original Android 17 wait paths. Disposable ARMv7 service linked and four patched host cases passed including stop and concurrent completion. Replayed failed single-core and two controls. Still need fresh single-core DW VP9 run with candidate service."
+    "Reproduced premature retirement on both original Android 17 wait paths. Disposable ARMv7 service linked and four patched host cases passed including stop and concurrent completion. Replayed failed single-core and two controls. Still need fresh single-core DW VP9 run with candidate service.",
+    "Two disposable single-CPU boots with unchanged timeouts and the new fence service are running. Add explicit VM-only service selection and check both the input and staged executable for reproducible follow-up trials.",
+    "Fixed late signal cleanup race and exercised failed and successful blocking replacement for a broken sync fd. Linked ARMv7 service. Eight host checks passed. Verified matching service and SELinux label in a separately staged copy. Two first revision runs and one corrected revision run started in isolated single-CPU guests. Await playback before claiming a fix."
   ]
 }
