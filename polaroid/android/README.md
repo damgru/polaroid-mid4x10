@@ -6048,6 +6048,20 @@ samples outside the expected pattern. The clip stayed paused. A separate
 Canvas-only boot with the same renderer reached EOS and passed the audio
 service continuity check. Neither result proves correct window pixels.
 
+One single-core run with the AssetManager timing probe finished boot
+and reached the player. Its deferred play request ran (`kick=1`).
+The probe reported `FAIL first` before any window sample. This is
+a separate failure from the focused PixelCopy mismatches above.
+
+The window test previously paused only after reading back the Canvas.
+A Node regression advanced the active player from 0.1 to 2.1 seconds
+during a slow draw and reproduced `FAIL first`. The window test now
+pauses a running player before drawing and requires the position to
+stay within the first half-second, without a seek or rewind. It checks
+again after sampling and before resuming or replacing the video. The
+Canvas-only profile still plays without a hold. This removes a race
+in the test. The guest log does not establish that it caused the failure.
+
 The window APK now logs up to four changes of `MidWebPixels` classification
 per phase. Only a fixed name and the phase leave the app. No bitmap or
 individual color value is logged. A signature is a diagnostic hint only.

@@ -30,6 +30,8 @@
         return true;
     }
     let holding = false;
+    const heldFirstFrame = () => v.paused && Number.isFinite(v.currentTime) &&
+        v.currentTime >= firstTime && v.currentTime < 0.5 && !v.seeking && !v.error;
     if (sampleWindow) {
         v.style.cssText = 'position:fixed;inset:0;width:100%;height:100%;object-fit:fill';
         if (control) {
@@ -42,7 +44,7 @@
                     document.elementFromPoint(window.innerWidth / 2, window.innerHeight / 2) === element;
             };
             window.midControl = () => {
-                if (!holding || state !== 2 || !v.paused || v.currentTime >= 0.5) return 'STATE';
+                if (!holding || state !== 2 || !heldFirstFrame()) return 'STATE';
                 if (!fillsWindow(v)) return 'VIDEO_BOUNDS';
                 holding = false;
                 // Reuse the already checked pixels. Never redraw or resume the video.
@@ -52,7 +54,7 @@
             };
         }
         window.midResume = () => {
-            if (!holding || state !== 2 || !v.paused || v.currentTime >= 0.5) return false;
+            if (!holding || state !== 2 || !heldFirstFrame()) return false;
             holding = false;
             v.playbackRate = 1;
             v.play().catch(() => fail('play'));
@@ -73,13 +75,19 @@
             !Number.isFinite(v.duration) || Math.abs(v.duration - 4) > 0.02) return fail('metadata');
         state = 1;
         try {
+            // A deferred decoder may already be playing. Stop the clock
+            // before drawImage and the four synchronous Canvas readbacks.
+            if (sampleWindow) {
+                if (kick) v.pause();
+                if (!heldFirstFrame()) return fail('metadata');
+                holding = true;
+            }
             if (!check(0)) return fail('first');
+            if (sampleWindow && !heldFirstFrame()) return fail('metadata');
             previous = firstTime;
             state = 2;
-            if (sampleWindow) {
-                holding = true;
-                v.pause();
-            } else if (kick) v.playbackRate = 1;
+            if (sampleWindow) return;
+            if (kick) v.playbackRate = 1;
             else v.play().catch(() => fail('play'));
         } catch (_) { fail('canvas'); }
     }

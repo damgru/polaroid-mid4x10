@@ -15,6 +15,12 @@ function run(mode, debug = false, sampleWindow = false, control = false, bounds 
         drawImage(source) {
             assert.equal(source, video);
             draws++;
+            // A slow synchronous readback can outlast the first media frame.
+            if (mode === 'kickSlowDraw' && draws === 1 && !source.paused) {
+                source.currentTime = 2.1;
+                tileShift = 1;
+            }
+            if (mode === 'kickAdvanceDuringRead') source.currentTime = 0.5;
             if (mode === 'tainted') throw Error();
         },
         getImageData(x, y) {
@@ -40,7 +46,10 @@ function run(mode, debug = false, sampleWindow = false, control = false, bounds 
             assert.equal(elem.style.cssText, this.style.cssText);
             visible = elem;
         },
-        pause() { this.paused = true; },
+        pause() {
+            if (mode === 'kickPauseLate') this.currentTime = 0.5;
+            if (mode !== 'kickNoPause') this.paused = true;
+        },
         networkState: 2,
         load() { loads++; },
         currentTime: 0, duration: mode === 'duration' ? Infinity : 4,
@@ -109,6 +118,9 @@ function run(mode, debug = false, sampleWindow = false, control = false, bounds 
     if (sampleWindow && window.midVideo() === 2) {
         assert.equal(video.paused, true);
         assert.equal(plays, mode.startsWith('kick') ? 1 : 0);
+        if (mode === 'kickRewind') video.currentTime = 0;
+        if (mode === 'invalidTime') video.currentTime = NaN;
+        if (mode === 'seeking') video.seeking = true;
         if (control) {
             if (mode === 'lateControl') video.currentTime = 0.5;
             if (mode === 'unpaused') video.paused = false;
@@ -123,8 +135,8 @@ function run(mode, debug = false, sampleWindow = false, control = false, bounds 
             assert.equal(plays, mode.startsWith('kick') ? 1 : 0);
             return result;
         }
-        if (mode === 'lateResume') {
-            video.currentTime = 0.5;
+        if (['lateResume', 'kickRewind', 'invalidTime', 'seeking'].includes(mode)) {
+            if (mode === 'lateResume') video.currentTime = 0.5;
             return window.midResume();
         }
         assert.equal(window.midResume(), true);
@@ -164,18 +176,24 @@ for (const [mode, verdict] of Object.entries({
     kick: 5, kickLate: 'metadata', kickWrong: 'first', kickNoData: 5, ready: 5,
 })) assert.equal(run(mode, true), verdict, mode);
 
-for (const mode of ['ok', 'kick', 'kickNoData', 'ready']) {
+for (const mode of ['ok', 'kick', 'kickNoData', 'kickSlowDraw', 'ready']) {
     assert.equal(run(mode, true, true), 5, mode);
 }
-assert.equal(run('lateResume', true, true), false);
+for (const mode of ['kickLate', 'kickPauseLate', 'kickNoPause', 'kickAdvanceDuringRead']) {
+    assert.equal(run(mode, true, true), 'metadata', mode);
+}
+assert.equal(run('kickWrong', true, true), 'first');
+for (const mode of ['lateResume', 'kickRewind', 'invalidTime', 'seeking']) {
+    assert.equal(run(mode, true, true), false, mode);
+}
 assert.equal(run('stale', true, true), 'last');
 assert.equal(run('blocked', true, true), 'play');
 
 assert.equal(run('ok', true, false, true), 5);
-for (const mode of ['ok', 'kick', 'kickNoData', 'ready']) {
+for (const mode of ['ok', 'kick', 'kickNoData', 'kickSlowDraw', 'ready']) {
     assert.equal(run(mode, true, true, true), 'READY', mode);
 }
-for (const mode of ['lateControl', 'unpaused']) {
+for (const mode of ['lateControl', 'unpaused', 'kickRewind', 'invalidTime', 'seeking']) {
     assert.equal(run(mode, true, true, true), 'STATE', mode);
 }
 for (const element of ['video', 'canvas']) {
