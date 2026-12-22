@@ -994,6 +994,16 @@ The get callback reports the latch. A released pin does not confirm
 the actual rail voltage. The mode check and output update are separate
 I2C operations and require exclusive ownership of the pin functions.
 
+Linux 7.3.9 mmc-pwrseq-simple ignores the GPIO array setter's return
+value. The board provider therefore retries a failed WLAN update once
+after 1–2 ms for EIO, EREMOTEIO or ETIMEDOUT. The retry checks the
+pin mode again and reads the volatile latch under the regmap lock.
+It preserves intervening Bluetooth updates and avoids a second write
+if the first succeeded despite a lost acknowledgement. Persistent
+failures are rate-limited in the kernel log and returned to the caller.
+MMC can still attempt enumeration after a persistent failure. H5 keeps
+its own Bluetooth error handling. The 100 ms board delays are unchanged.
+
 The board DT keeps I2C0, PMIC, radio GPIOs, WLAN power sequence, SDIO,
 UART1 and Bluetooth disabled. Before enabling any of them verify the
 bootloader's pin setup, the interrupt line (stock GPIO2_B1), rail

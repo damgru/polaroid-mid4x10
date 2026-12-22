@@ -1,0 +1,19 @@
+{
+  "tadu": 2,
+  "id": "t-b6564f20-5947-4f91-8849-3cb88a8d19d5",
+  "title": "Retry transient Wi-Fi power errors through the AXP192 GPIO provider without toggling Bluetooth",
+  "state": "done",
+  "category": "general",
+  "type": "task",
+  "priority": "high",
+  "created": "2026-12-22",
+  "started": "2026-12-22",
+  "assignees": [
+    "agent:codex"
+  ],
+  "closed": "2026-12-22",
+  "result": "Retry transient Wi-Fi power errors through the AXP192 GPIO provider without toggling Bluetooth",
+  "evidence": [
+    "ARM QEMU failed WLAN GPIO recovery before the change. Bionic and Linux 7.3.9 GPIO array tests passed transient mode and latch reads, three write errors in both directions, lost ACK, BT changes, charger mode and persistent failure. Production modules built separately. 22 radio tests passed including live filtered stock pin and clock checks."
+  ]
+}

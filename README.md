@@ -92,6 +92,8 @@ W osobnej próbie QEMU bez kontrolera Bluetooth główny wątek usługi zużył 
 
 Na tablecie sterownik SDIO zgłaszał GPIO 30 jako linię zasilania, a sterownik głośnika używał jej jako wyjścia. W nowych konfiguracjach SDIO zachowaliśmy tylko zegar, polecenia i cztery linie danych. Przy pakowaniu starszych konfiguracji usuwamy przypisanie GPIO 30 do SDIO z kopii drzewa urządzeń. Kontroler pozostaje wyłączony.
 
+W QEMU sterownik zasilania Wi-Fi po pojedynczym błędzie I²C ponowił operację, zachowując zmianę stanu Bluetooth. Po utracie potwierdzenia zapisu sprawdził stan wyjścia i uniknął powtórnego zapisu. Gdy układ przełączył piny na sterowanie ładowarką, sterownik przerwał próbę. Do sprawdzenia na płycie pozostają napięcia i stan pinów po włączeniu tabletu.
+
 Odtworzyliśmy inicjalizację Wi-Fi z fabrycznego jądra na symulowanym ARM. Dla RK3126 sterownik pomija wpis `sdio_vref` o wartości 1800 mV. Napięcie na płytce pozostaje nieznane. Narzędzie do budowania obrazu SD odrzuca próby przeniesienia tego ustawienia do nowego systemu.
 
 W teście ARM sterownik Bluetooth zgłaszał udane uśpienie nawet po błędzie wyłączenia radia. Po poprawce przekazuje błąd do systemu i przywraca wcześniej włączone sterowanie przepływem UART. Dwie z 16 prób błędów dotyczą bezpośrednio okablowania Polaroida. Pozostałe sprawdzają wspólny kod sterownika. Po wznowieniu sterownik zleca ponowne wykrycie RTL8723BS. Powrót połączenia z fizycznym urządzeniem pozostaje do sprawdzenia.

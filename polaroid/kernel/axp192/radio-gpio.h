@@ -2,6 +2,7 @@
 #ifndef MID4X10_RADIO_GPIO_H
 #define MID4X10_RADIO_GPIO_H
 
+#include <linux/delay.h>
 #include <linux/gpio/driver.h>
 #include <linux/mfd/axp20x.h>
 #include <linux/module.h>
@@ -38,9 +39,8 @@ static int radio_get(struct gpio_chip *gc, unsigned int offset)
 	return !!(state & BIT(offset));
 }
 
-static int radio_set(struct gpio_chip *gc, unsigned int offset, int value)
+static int radio_update(struct regmap *map, unsigned int offset, int value)
 {
-	struct regmap *map = gpiochip_get_data(gc);
 	int ret = radio_check_mode(map);
 
 	if (ret)
@@ -48,6 +48,27 @@ static int radio_set(struct gpio_chip *gc, unsigned int offset, int value)
 	/* Output latch: 0 sinks current, 1 releases to the board pull-up. */
 	return regmap_update_bits(map, AXP192_GPIO4_3_STATE, BIT(offset),
 				  value ? BIT(offset) : 0);
+}
+
+static int radio_set(struct gpio_chip *gc, unsigned int offset, int value)
+{
+	struct regmap *map = gpiochip_get_data(gc);
+	int ret = radio_update(map, offset, value);
+
+	/* H5 handles Bluetooth errors itself. MMC power callbacks are void. */
+	if (offset || !ret)
+		return ret;
+	if (ret == -EIO || ret == -EREMOTEIO || ret == -ETIMEDOUT) {
+		/* Recheck mode and reread the volatile latch. The first write
+		 * may have succeeded or the Bluetooth state may have changed.
+		 */
+		usleep_range(1000, 2000);
+		ret = radio_update(map, offset, value);
+	}
+	if (ret)
+		dev_err_ratelimited(gc->parent, "WLAN enable level %d failed: %d\n",
+				    value, ret);
+	return ret;
 }
 
 static int radio_setup(struct gpio_chip *gc, struct device *dev, struct regmap *map)

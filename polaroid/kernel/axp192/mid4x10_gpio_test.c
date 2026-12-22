@@ -11,13 +11,22 @@ struct fake_pmic {
 	unsigned int state;
 	unsigned int writes;
 	unsigned int fail_read;
+	unsigned int fail_read_once;
 	bool fail_write;
+	int first_error;
+	bool lost_ack;
+	bool change_mode;
+	bool change_bt;
 };
 
 static int fake_read(void *ctx, unsigned int reg, unsigned int *val)
 {
 	struct fake_pmic *pmic = ctx;
 
+	if (reg == pmic->fail_read_once) {
+		pmic->fail_read_once = 0;
+		return -EIO;
+	}
 	if (reg == pmic->fail_read)
 		return -EIO;
 	if (reg == AXP192_GPIO4_3_CTRL)
@@ -36,6 +45,15 @@ static int fake_write(void *ctx, unsigned int reg, unsigned int val)
 	pmic->writes++;
 	if (reg != AXP192_GPIO4_3_STATE)
 		return -EINVAL;
+	if (pmic->writes == 1 && pmic->first_error) {
+		if (pmic->lost_ack)
+			pmic->state = val;
+		if (pmic->change_mode)
+			pmic->mode = 0;
+		if (pmic->change_bt)
+			pmic->state ^= BIT(1);
+		return pmic->first_error;
+	}
 	if (pmic->fail_write)
 		return -EIO;
 	pmic->state = val;
@@ -114,6 +132,62 @@ static int exercise(struct fake_pmic *pmic, struct gpio_desc *wlan, struct gpio_
 	return 0;
 }
 
+/* Use the same GPIO array API as mmc-pwrseq-simple. */
+static int wlan_recovery(struct fake_pmic *pmic, struct gpio_desc *wlan)
+{
+	static const int errors[] = { -EIO, -EREMOTEIO, -ETIMEDOUT };
+	static const unsigned int regs[] = { AXP192_GPIO4_3_CTRL, AXP192_GPIO4_3_STATE };
+	unsigned int i, reset;
+	unsigned long bits;
+
+	for (i = 0; i < ARRAY_SIZE(regs); i++) {
+		*pmic = (struct fake_pmic) {
+			.mode = 0x85, .state = 2, .fail_read_once = regs[i],
+		};
+		bits = 0;
+		if (gpiod_set_array_value_cansleep(1, &wlan, NULL, &bits) ||
+		    pmic->fail_read_once || pmic->writes != 1 || pmic->state != 3)
+			return -EINVAL;
+	}
+
+	for (reset = 0; reset < 2; reset++) {
+		for (i = 0; i < ARRAY_SIZE(errors); i++) {
+			*pmic = (struct fake_pmic) {
+				.mode = 0x85, .state = 0xa2 | reset,
+				.first_error = errors[i], .change_bt = true,
+			};
+			bits = reset;
+			if (gpiod_set_array_value_cansleep(1, &wlan, NULL, &bits) ||
+			    pmic->writes != 2 || pmic->state != (0xa0 | !reset))
+				return -EINVAL;
+		}
+
+		/* The first write reached the chip despite the lost ACK. */
+		*pmic = (struct fake_pmic) {
+			.mode = 0x85, .state = 0xa2 | reset,
+			.first_error = -EIO, .lost_ack = true,
+		};
+		bits = reset;
+		if (gpiod_set_array_value_cansleep(1, &wlan, NULL, &bits) ||
+		    pmic->writes != 1 || pmic->state != (0xa2 | !reset))
+			return -EINVAL;
+	}
+
+	*pmic = (struct fake_pmic) {
+		.mode = 0x85, .state = 2, .first_error = -EIO, .change_mode = true,
+	};
+	bits = 0;
+	if (gpiod_set_array_value_cansleep(1, &wlan, NULL, &bits) != -EPERM ||
+	    pmic->writes != 1 || pmic->state != 2)
+		return -EINVAL;
+	*pmic = (struct fake_pmic) { .mode = 0x85, .state = 2, .fail_write = true };
+	bits = 0;
+	if (gpiod_set_array_value_cansleep(1, &wlan, NULL, &bits) != -EIO ||
+	    pmic->writes != 2 || pmic->state != 2)
+		return -EINVAL;
+	return 0;
+}
+
 static int __init test_init(void)
 {
 	struct fake_pmic pmic = { .mode = 0x85 };
@@ -159,6 +233,11 @@ static int __init test_init(void)
 		goto free_wlan;
 	}
 	ret = exercise(&pmic, wlan, bt);
+	if (!ret) {
+		ret = wlan_recovery(&pmic, wlan);
+		if (ret)
+			pr_err("MID4X10: WLAN GPIO recovery failed\n");
+	}
 	gpiochip_free_own_desc(bt);
 free_wlan:
 	gpiochip_free_own_desc(wlan);
