@@ -700,7 +700,7 @@
 +                    memory_region_add_subregion_overlap(mem, 0x200080bc, mux, 1);
 +                }
 +
-+                /* GPIO v1 version register is zero. GPIO2_A3 is active-low. */
++                /* GPIO2_B2 idles high. GPIO2_A3 goes low with a card. */
 +                memory_region_init_ram(bank, NULL, "mid4x10-gpio2",
 +                                       0x1000, &error_fatal);
 +                if (g_strcmp0(g_getenv("MID4X10_CARD"), "dma") == 0 ||
@@ -728,9 +728,9 @@
 +                sd->irq = qdev_get_gpio_in(vms->gic, 14);
 +                if (g_getenv("MID4X10_CARD")) {
 +                    sd->bus = SD_BUS(qbus_new(TYPE_SD_BUS, vms->gic, "mid-sd"));
-+                } else {
-+                    stl_le_p((uint8_t *)memory_region_get_ram_ptr(bank) + 0x50, 8);
 +                }
++                stl_le_p((uint8_t *)memory_region_get_ram_ptr(bank) + 0x50,
++                         (1u << 10) | (sd->bus ? 0 : (1u << 3)));
 +                memory_region_add_subregion_overlap(mem, 0x20084000, bank, 1);
 +
 +                memory_region_init_io(host, OBJECT(vms), &mid4x10_sd_ops,

@@ -2027,7 +2027,13 @@ Clock updates remain possible before enabling the bus. The model
 does not infer voltage from B6 or simulate the power rail.
 
 To check the binary directly, set `DW_MUX_QEMU` to its absolute path.
-The qtest uses a paused CPU and a disposable sparse 4 GiB file.
+The qtest uses a paused CPU with an empty slot and with a disposable
+sparse 4 GiB card. On the old DW model, GPIO2_EXT_PORT at 0x20084050
+reported bit 10 low in both cases. This represented a held KEY_POWER
+on the active-low GPIO2_B2 input. The corrected model leaves bit 10
+high while bit 3 (card detect) follows media presence. The test checks
+both mux modes with a card and checks CMD0 separately. It does not
+simulate button edges or prove physical wakeup.
 To check the Linux writes, add the following argument to QEMU for
 each of the four negative SD guard cases, substituting the case name
 from the parent directory of its secure.log. Use a private trace directory.

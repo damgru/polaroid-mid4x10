@@ -34,15 +34,20 @@ class DwIrqTest(unittest.TestCase):
                 card.truncate(4 << 30)
             cmd = [binary, "-machine", "virt,secure=on,gic-version=2,highmem=off", "-cpu", "cortex-a7",
                    "-m", "1024", "-nodefaults", "-nic", "none", "-display", "none", "-monitor", "none",
-                   "-S", "-qtest", "stdio", "-qtest-log", os.devnull, "-drive",
-                   "if=none,id=sys,format=raw,snapshot=on,file=card.raw", "-device", "sd-card,bus=mid-sd,drive=sys"]
-            for strict in (False, True):
+                   "-S", "-qtest", "stdio", "-qtest-log", os.devnull]
+            media = ["-drive", "if=none,id=sys,format=raw,snapshot=on,file=card.raw",
+                     "-device", "sd-card,bus=mid-sd,drive=sys"]
+            for present, strict in ((False, False), (True, False), (True, True)):
                 env = monitor_env(binary)
                 env["MID4X10_SD_MUX"] = str(int(strict))
-                with subprocess.Popen(cmd, cwd=tmp, env=env, stdin=subprocess.PIPE, stdout=subprocess.PIPE,
-                                      bufsize=0) as vm:
+                if not present:
+                    del env["MID4X10_CARD"]
+                    env["MID4X10_EMPTY_SLOT"] = "1"
+                with self.subTest(present=present, strict=strict), subprocess.Popen(
+                        cmd + (media if present else []), cwd=tmp, env=env, stdin=subprocess.PIPE, stdout=subprocess.PIPE,
+                        bufsize=0) as vm:
                     try:
-                        self.probe_cmd0(vm, strict)
+                        self.probe_gpio_and_cmd0(vm, present, strict)
                     finally:
                         vm.terminate()
                         try:
@@ -51,7 +56,7 @@ class DwIrqTest(unittest.TestCase):
                             vm.kill()
                             raise
 
-    def probe_cmd0(self, vm, strict):
+    def probe_gpio_and_cmd0(self, vm, present, strict):
         def access(address, value=None):
             request = f"readl {address:#x}" if value is None else f"writel {address:#x} {value:#x}"
             vm.stdin.write((request + "\n").encode())
@@ -60,6 +65,13 @@ class DwIrqTest(unittest.TestCase):
             self.assertEqual(reply[:1], [b"OK"], request)
             if value is None:
                 return int(reply[1], 16)
+
+        # GPIO2_B2 (KEY_POWER) and GPIO2_A3 (card detect) are active low.
+        pins = access(0x20084050)
+        self.assertTrue(pins & (1 << 10), "power key held at reset")
+        self.assertEqual(bool(pins & (1 << 3)), not present)
+        if not present:
+            return
 
         def cmd0(expected):
             access(0x10214044, 0xffffffff)

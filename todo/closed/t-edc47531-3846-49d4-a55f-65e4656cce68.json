@@ -1,0 +1,19 @@
+{
+  "tadu": 2,
+  "id": "t-edc47531-3846-49d4-a55f-65e4656cce68",
+  "title": "Release active-low GPIO2_B2 at reset in the DW microSD guest and verify both card states",
+  "state": "done",
+  "category": "general",
+  "type": "task",
+  "priority": "high",
+  "created": "2026-12-22",
+  "started": "2026-12-22",
+  "assignees": [
+    "agent:codex"
+  ],
+  "closed": "2026-12-22",
+  "result": "Release active-low GPIO2_B2 at reset in the DW microSD guest and verify both card states",
+  "evidence": [
+    "All three qtest cases reproduced the held power input before the patch. Rebuilt QEMU 10.2.1 passed empty slot, inserted card with and without mux guard, CMD0 and four trace replays. 22 tests passed and 8 skipped."
+  ]
+}
