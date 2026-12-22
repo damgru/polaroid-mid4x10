@@ -119,9 +119,16 @@ def wake_script(*, repeat=False, gesture=False, animator_scale=None):
 RE_SCHED = b"debug.sf.disable_sched_fifo_re"
 
 
-def ordinary_render_thread(work, tmp):
+def ordinary_render_thread(work, tmp, *, timed=False):
     """Keep RenderEngine out of SCHED_FIFO in a single-CPU software-rendered VM."""
-    fs = software_guest(work)
+    if timed:
+        from audit_image import Ext4
+        fs = Ext4(work)
+        library = fs.contents("/system/lib/libandroid_runtime.so", limit=32 << 20)
+        require(b"AssetManagerTime\0" in library and b"runqueue_us=%lld margin_us=%lld" in library,
+                "expected VM AssetManager scheduler instrumentation")
+    else:
+        fs = software_guest(work)
     path = "/system/build.prop"
     data = fs.contents(path)
     require(re.findall(rb"^ro\.build\.type=(.*)$", data, re.M) == [b"userdebug"],
@@ -296,7 +303,9 @@ def add_preopt(work, tmp, out):
 
 def prepare(source, output, *, lvds_egl=None, low_rate=False, preopt_out=None, widgets=None,
             vm_logcat=False, vm_wake=False, vm_render_other=False, vm_repeat=False, vm_gesture=False,
-            vm_animator_scale=None, vm_install_codec=None, vm_codec_memfd=False, vm_codec_surface=False):
+            vm_animator_scale=None, vm_install_codec=None, vm_codec_memfd=False, vm_codec_surface=False,
+            vm_timed_render_other=False):
+    require(not (vm_render_other and vm_timed_render_other), "choose one RenderEngine profile")
     require(not vm_codec_surface or vm_install_codec is not None, "Surface needs --vm-install-codec")
     require(not vm_codec_memfd or vm_install_codec is not None, "memfd test requires --vm-install-codec")
     require(vm_install_codec is None or (vm_wake and not vm_repeat),
@@ -324,8 +333,8 @@ def prepare(source, output, *, lvds_egl=None, low_rate=False, preopt_out=None, w
             replace_vm_egl(work, tmp, lvds_egl)
         if widgets is not None:
             add_widgets(work, tmp, widgets)
-        if vm_render_other:
-            ordinary_render_thread(work, tmp)
+        if vm_render_other or vm_timed_render_other:
+            ordinary_render_thread(work, tmp, timed=vm_timed_render_other)
         if vm_logcat or vm_wake:
             add_vm_logcat(work, tmp, wake=vm_wake, repeat=vm_repeat, gesture=vm_gesture,
                           animator_scale=vm_animator_scale, codec=vm_install_codec, codec_surface=vm_codec_surface)
@@ -371,10 +380,13 @@ if __name__ == "__main__":
                         help="add explicit sleep and wake after the first focused --vm-wake desktop")
     parser.add_argument("--vm-render-other", action="store_true",
                         help="request SCHED_OTHER for RenderEngine in a software-rendered userdebug VM")
+    parser.add_argument("--vm-timed-render-other", action="store_true",
+                        help="request SCHED_OTHER only on a userdebug copy with the AssetManager queue probe")
     args = parser.parse_args()
     prepare(args.source, args.output, lvds_egl=args.lvds_egl, low_rate=args.low_rate,
             preopt_out=args.preopt_out, widgets=args.widgets, vm_logcat=args.vm_logcat, vm_wake=args.vm_wake,
-            vm_render_other=args.vm_render_other, vm_repeat=args.vm_repeat, vm_gesture=args.vm_gesture,
+            vm_render_other=args.vm_render_other, vm_timed_render_other=args.vm_timed_render_other,
+            vm_repeat=args.vm_repeat, vm_gesture=args.vm_gesture,
             vm_animator_scale=args.vm_animator_scale, vm_install_codec=args.vm_install_codec,
             vm_codec_memfd=args.vm_codec_memfd, vm_codec_surface=args.vm_codec_surface)
     print("Private ext4 VM copy ready. Verify file contents again after edits.")

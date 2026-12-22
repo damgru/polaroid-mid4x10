@@ -1,6 +1,7 @@
 """Exercise private ext4 copy preparation on throwaway host images."""
 import hashlib
 import os
+import re
 from pathlib import Path
 import subprocess
 import tempfile
@@ -123,6 +124,62 @@ class PrivateCopyTest(unittest.TestCase):
         with self.assertRaisesRegex(ValueError, "existing RenderEngine"):
             prepare(self.output, other, vm_render_other=True)
         self.assertFalse(other.exists())
+
+    def test_timed_render_requires_queue_probe(self):
+        from prepare_vm_copy import ordinary_render_thread
+        with self.assertRaisesRegex(ValueError, "one RenderEngine"):
+            prepare(self.source, self.output, vm_render_other=True, vm_timed_render_other=True)
+        with patch("audit_image.Ext4") as ext:
+            for marker in (b"AssetManagerTime\0", b"runqueue_us=%lld margin_us=%lld"):
+                ext.return_value.contents.return_value = marker
+                with self.subTest(marker=marker), self.assertRaisesRegex(ValueError, "instrumentation"):
+                    ordinary_render_thread(self.source, self.source.parent, timed=True)
+            ext.return_value.contents.side_effect = [
+                b"AssetManagerTime\0runqueue_us=%lld margin_us=%lld", b"ro.build.type=user\n"]
+            with self.assertRaisesRegex(ValueError, "userdebug"):
+                ordinary_render_thread(self.source, self.source.parent, timed=True)
+        self.assertFalse(self.output.exists())
+
+    @unittest.skipUnless(os.getenv("DW_ASSETMANAGER_IMAGE"), "requires a private timed VM image")
+    def test_timed_render_copy(self):
+        from audit_image import Ext4, audit_variant
+        source = Path(os.environ["DW_ASSETMANAGER_IMAGE"])
+        before = Ext4(source)
+        path = "/system/build.prop"
+        old = before.contents(path)
+        prepare(source, self.output, vm_timed_render_other=True)
+        after = Ext4(self.output)
+        self.assertEqual(after.contents(path), old + b"\ndebug.sf.disable_sched_fifo_re=true\n")
+        self.assertEqual(before.contents(path), old)
+        self.assertEqual(before.label(path), after.label(path))
+        with self.assertRaisesRegex(ValueError, "VM AssetManager timing probe"):
+            audit_variant(after, "tablet")
+        with self.assertRaisesRegex(ValueError, "existing RenderEngine"):
+            prepare(self.output, self.output.with_name("duplicate.raw"), vm_timed_render_other=True)
+
+    @unittest.skipUnless(os.getenv("DW_RENDER_DEFAULT") and os.getenv("DW_RENDER_OTHER"),
+                         "requires two private OP-TEE VM policy captures")
+    def test_render_policy_on_guest(self):
+        for name, value, policy in (("DW_RENDER_DEFAULT", b"", [b"1", b"2"]),
+                                    ("DW_RENDER_OTHER", b"true", [b"0", b"-"])):
+            with self.subTest(name=name):
+                lines = Path(os.environ[name]).read_bytes().splitlines()
+                launches = [line.split()[-1] for line in lines
+                            if re.search(rb"started service 'surfaceflinger' has pid [1-9]\d*$", line)]
+                self.assertEqual(len(launches), 1)
+                pid = launches[0]
+                self.assertEqual(lines.count(b"MID4X10-policy-start"), 1)
+                self.assertEqual(lines.count(b"MID4X10-policy-end"), 1)
+                data = lines[lines.index(b"MID4X10-policy-start") + 1:lines.index(b"MID4X10-policy-end")]
+                self.assertTrue(data)
+                self.assertEqual(data[0], value)
+                rows = [line.split() for line in data[1:] if line.split()[:1] == [pid]]
+                self.assertIn([pid, pid, b"1", b"2", b"surfaceflinger"], rows)
+                engine = [row for row in rows if row[-1] == b"RenderEngine"]
+                self.assertEqual(len(engine), 1)
+                self.assertNotEqual(engine[0][1], pid)
+                self.assertTrue(engine[0][1].isdigit())
+                self.assertEqual(engine[0][2:-1], policy)
 
     def test_logcat_needs_software_guest(self):
         with self.assertRaisesRegex(ValueError, "gatekeeper.nonsecure"):

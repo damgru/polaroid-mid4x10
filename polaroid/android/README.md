@@ -1039,6 +1039,55 @@ After subtracting the 784 us margin, 2,140,924 us remained. This
 explains the delay in this sample. The earlier fatal deletion never
 returned and has no corresponding measurement.
 
+For a paired single-core experiment, use the same timed userdebug
+system with OP-TEE and a fresh SD snapshot for each boot. The second
+copy requests ordinary scheduling only for RenderEngine. It keeps
+the system image labels and the original VM timeout settings. The
+older --vm-render-other option still requires nonsecure software HALs.
+
+```sh
+python3 -B polaroid/prepare_vm_copy.py "$TIMED_SYSTEM" "$OTHER_SYSTEM" --vm-timed-render-other
+DW_ASSETMANAGER_IMAGE="$TIMED_SYSTEM" DW_ASSETMANAGER_LOG="$GUEST" PYTHONPATH=polaroid \
+  python3 -B -m unittest test_assetmanager_time test_prepare_vm_copy
+```
+
+Check the actual thread policy in a separate guest boot after the
+SurfaceFlinger display query. Match the first column to the PID from
+init. The property alone does not establish that the call succeeded.
+
+```sh
+echo MID4X10-policy-start
+getprop debug.sf.disable_sched_fifo_re
+ps -AT -o PID,TID,SCH,RTPRIO,CMD | grep -E ' (RenderEngine|surfaceflinger) *$'
+echo MID4X10-policy-end
+```
+
+In two separate boots, RenderEngine had policy 1 and RT priority 2
+with the property unset, and policy 0 without RT priority with it set
+to true. The main thread of SurfaceFlinger retained policy 1 and RT
+priority 2 in both cases. To check the captures, supply full console
+logs containing the service PID and the delimited command output.
+
+```sh
+DW_RENDER_DEFAULT="$DEFAULT_LOG" DW_RENDER_OTHER="$OTHER_LOG" PYTHONPATH=polaroid \
+  python3 -B -m unittest test_prepare_vm_copy.PrivateCopyTest.test_render_policy_on_guest
+```
+
+In the longer single-core boots, compare only system_server records
+between boot_progress_ams_ready and boot_progress_enable_screen for
+the same PID. Both runs reported two completed deletions over 250 ms
+in this interval.
+
+| RenderEngine setting | AMS ready (s) | Enable screen (s) | Deletion times (ms) | Minimum queue delay (ms) |
+| --- | ---: | ---: | --- | --- |
+| Default | 305.534 | 404.310 | 2142.035, 859.754 | 2140.924, 858.375 |
+| Ordinary | 346.141 | 435.624 | 395.726, 313.474 | 394.756, 312.529 |
+
+The second guest reached AMS readiness later. Its shorter interval
+did not offset that delay. With one boot per setting these samples
+cannot establish a speedup or explain all watchdog failures. Screen
+enable alone does not establish a focused launcher or working audio.
+
 #### Timing native APK cleanup in a disposable VM
 
 Apply this patch only to a separate frameworks/base checkout for the

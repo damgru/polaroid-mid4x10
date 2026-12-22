@@ -1,0 +1,20 @@
+{
+  "tadu": 2,
+  "id": "t-48d3eecb-7e36-4657-b83e-886a20fbabc8",
+  "title": "Compare RenderEngine CPU scheduling with measured AssetManager queue delay in the OP-TEE VM",
+  "state": "in_progress",
+  "category": "general",
+  "type": "task",
+  "priority": "high",
+  "created": "2026-12-22",
+  "started": "2026-12-22",
+  "assignees": [
+    "agent:codex"
+  ],
+  "related": [
+    "t-e611d4ab-35ef-4f81-89e7-493cf30dc2b1"
+  ],
+  "notes": [
+    "Two short ARMv7 OP-TEE captures confirmed RenderEngine FIFO 2 vs OTHER, SurfaceFlinger main FIFO 2 unchanged. Matched AMS-ready to screen-enable windows in the two longer boots contained two slow completed system_server deletions each. Maximum fell from 2142035 to 395726 us, screen enable was 31.314 s later in the second run. Await full launcher, audio and video before recommending changes. 84 tests passed and 46 conditional checks skipped."
+  ]
+}
