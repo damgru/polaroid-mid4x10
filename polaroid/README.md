@@ -2972,6 +2972,18 @@ boot. Use `DW_INSTALL_SURFACE` with the same three files as above for
 replay. Each replay rejects the other launch mode. PixelCopy checks
 the decoder's SurfaceView buffers independently of the physical panel.
 
+The 360-sample single-core ARMv7 run with 1 GiB RAM reached Launcher3
+after wake, installed the signed APK and launched the SURFACE action.
+PixelCopy returned four 320×192 frames from c2.android.avc.decoder with
+the expected timestamps and EOS. Across the four frames, 237,632 pixels
+matched with alpha 255 and tolerance 6 per RGB channel. The check omits
+four rows and four columns at internal color boundaries. START to PASS
+took 19.72 seconds in the guest, including activity setup, codec startup
+and readback. This is a correctness test and gives no playback rate.
+All 3,478 scheduler samples showed one audioserver PID. No crash markers
+or display present failures were found. The backing SD image was unchanged.
+Physical scanout, hardware decoding and streaming remain untested.
+
 #### Repeat the display cycle
 
 For a second explicit display cycle, add `--vm-repeat` to `--vm-wake`
