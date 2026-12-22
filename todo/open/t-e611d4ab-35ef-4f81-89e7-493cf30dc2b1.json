@@ -14,6 +14,7 @@
   "notes": [
     "Early launcher passed. Before user 0 BOOT_COMPLETED finished the matching system_server hit a 10s AssetManager.finalize timeout in nativeDestroy. Reproduced the diagnostic in live and replay checks. Instrumented libandroid_runtime built with unchanged exported symbol set, guest in progress. Compare wall and thread CPU times before drawing conclusions.",
     "Extended tablet audit to reject the AssetManagerTime library in addition to ApkAssetsTime. Verified the new rejection against the temporary ARM image and passed all 10 image tests.",
-    "DW single core system_server completed two deletions in 6365004 and 3590557 us with 409 and 166 us thread CPU. Need separate runnable and blocked times."
+    "DW single core system_server completed two deletions in 6365004 and 3590557 us with 409 and 166 us thread CPU. Need separate runnable and blocked times.",
+    "Android 17 ARMv7 instrumented guest after AMS ready measured 2142035 us wall, 299 us thread CPU, 2141708 us runnable delay, 784 us total margin. At least 2140924 us waiting for CPU in that completed sample. Updated probe retained 2309 dynamic exports and failed tablet audit as required. Original timed-out call never returned."
   ]
 }

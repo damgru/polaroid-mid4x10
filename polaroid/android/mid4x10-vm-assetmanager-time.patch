@@ -1,33 +1,61 @@
 --- a/core/jni/android_util_AssetManager.cpp
 +++ b/core/jni/android_util_AssetManager.cpp
-@@ -20,4 +20,7 @@
+@@ -20,4 +20,8 @@
  #include "android_runtime/android_util_AssetManager.h"
 
 +#include <atomic>
++#include <fcntl.h>
 +#include <log/log.h>
 +#include <time.h>
  #include <errno.h>
  #include <inttypes.h>
-@@ -312,3 +315,22 @@
+@@ -312,3 +316,49 @@
  static void NativeDestroy(JNIEnv* /*env*/, jclass /*clazz*/, jlong ptr) {
 +  // Disposable diagnostic guest only. Do not log paths or object addresses.
 +  static std::atomic<pid_t> lastPid{0};
 +  const pid_t pid = getpid();
 +  const bool first = lastPid.exchange(pid, std::memory_order_relaxed) != pid;
-+  timespec start{}, cpu{}, finish{}, used{};
++  // schedstat field two counts runnable delay in nanoseconds. A zero
++  // dispatch count also covers kernels with scheduling statistics off.
++  const auto runDelay = []() -> long long {
++    const int fd = open("/proc/thread-self/schedstat", O_RDONLY | O_CLOEXEC);
++    if (fd < 0) return -1;
++    char data[96]{};
++    const ssize_t len = read(fd, data, sizeof(data) - 1);
++    close(fd);
++    long long delay;
++    unsigned long count;
++    if (len <= 0 || data[len - 1] != '\n' ||
++        sscanf(data, "%*s %lld %lu", &delay, &count) != 2 || count == 0) {
++      return -1;
++    }
++    return delay;
++  };
++  timespec outerStart{}, start{}, cpu{}, finish{}, used{}, outerFinish{};
++  const bool timed = clock_gettime(CLOCK_MONOTONIC, &outerStart) == 0;
++  const auto before = runDelay();
 +  const bool sampled = clock_gettime(CLOCK_MONOTONIC, &start) == 0 &&
 +                       clock_gettime(CLOCK_THREAD_CPUTIME_ID, &cpu) == 0;
    delete reinterpret_cast<GuardedAssetManager*>(ptr);
 +  if (sampled && clock_gettime(CLOCK_THREAD_CPUTIME_ID, &used) == 0 &&
 +      clock_gettime(CLOCK_MONOTONIC, &finish) == 0) {
-+    const auto micros = [](const timespec& end, const timespec& begin) {
++    const auto nanos = [](const timespec& end, const timespec& begin) {
 +      return ((static_cast<long long>(end.tv_sec) - begin.tv_sec) * 1000000000LL +
-+              end.tv_nsec - begin.tv_nsec) / 1000LL;
++              end.tv_nsec - begin.tv_nsec);
 +    };
-+    const auto elapsed = micros(finish, start);
++    const auto elapsed = nanos(finish, start) / 1000LL;
 +    if (first || elapsed >= 250000) {
-+      ALOG(LOG_WARN, "AssetManagerTime", "first=%d wall_us=%lld cpu_us=%lld",
-+           first, elapsed, micros(used, cpu));
++      const auto after = runDelay();
++      const bool valid = timed && before >= 0 && after >= before &&
++                         clock_gettime(CLOCK_MONOTONIC, &outerFinish) == 0;
++      // The scheduler samples bracket both clock readings and the delete.
++      // Charge the entire outside interval against any apparent queue delay.
++      const auto margin = valid ? (nanos(start, outerStart) + nanos(outerFinish, finish) +
++                                   999LL) / 1000LL : 0LL;
++      ALOG(LOG_WARN, "AssetManagerTime",
++           "first=%d wall_us=%lld cpu_us=%lld runqueue_us=%lld margin_us=%lld",
++           first, elapsed, nanos(used, cpu) / 1000LL,
++           valid ? (after - before) / 1000LL : -1LL, margin);
 +    }
 +  }
  }

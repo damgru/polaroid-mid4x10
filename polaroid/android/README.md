@@ -1010,6 +1010,35 @@ took 6,365,004 and 3,590,557 us with just 409 and 166 us of thread CPU
 time respectively. Neither crossed the 10 s finalizer deadline.
 These clocks alone cannot distinguish runnable delay from lock waits.
 
+The updated probe reads the second field of /proc/thread-self/schedstat
+on either side of the timed interval. A missing counter or zero dispatch
+count produces runqueue_us=-1. The parser subtracts the full time outside
+the measured interval, rounded up to microseconds, from the queue delta
+rounded down. The result is a conservative estimate of time spent ready
+to run on the guest CPU. It cannot identify the competing thread or
+measure host scheduling. Neither probe changes the watchdog deadline.
+The instrumented ARMv7 library retained all 2309 dynamic exports.
+The tablet image audit rejected the instrumented ext4 image.
+
+Run the following on a complete serial capture. Each command selects
+the slowest completed deletion of at least 250 ms in its own process.
+The Launcher3 check requires one original launcher with no PID reuse.
+An older log can still supply wall and thread CPU times. In that case
+min_wait_us is unavailable.
+
+```sh
+python3 -B polaroid/check_assetmanager_time.py "$GUEST"
+python3 -B polaroid/check_assetmanager_time.py --launcher "$GUEST"
+```
+
+In the original guest, the slowest observed Launcher3 deletion took
+5,228,210 us with 768 us of CPU time. In a separate instrumented boot,
+after ActivityManager readiness, system_server reported a 2,142,035 us
+deletion with 299 us of CPU time and 2,141,708 us of runnable delay.
+After subtracting the 784 us margin, 2,140,924 us remained. This
+explains the delay in this sample. The earlier fatal deletion never
+returned and has no corresponding measurement.
+
 #### Timing native APK cleanup in a disposable VM
 
 Apply this patch only to a separate frameworks/base checkout for the

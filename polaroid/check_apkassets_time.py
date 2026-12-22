@@ -16,8 +16,8 @@ class Timing(NamedTuple):
     release_us: int
 
 
-def slowest(log):
-    """Report only samples attributable to the original AMS and Launcher3."""
+def process_starts(log):
+    """Match the original AMS and Launcher3 and reject restarts."""
     ready = list(re.finditer(rb"^I/boot_progress_ams_ready\( *([1-9]\d*)\): \d+\r*$", log, re.M))
     require(len(ready) == 1, "expected one AMS startup")
     server = ready[0][1]
@@ -28,9 +28,15 @@ def slowest(log):
     launcher = starts[0][2]
     require(not re.search(rb"^I/am_proc_(?:start|died)\( *\d+\): \[\d+," + launcher + rb",",
                           log[starts[0].end():], re.M), "Launcher3 exited or PID reused")
+    return (server, ready[0].end()), (launcher, starts[0].end())
+
+
+def slowest(log):
+    """Report only samples attributable to the original AMS and Launcher3."""
+    (server, ready), (launcher, start) = process_starts(log)
     result = {}
-    for name, pid, offset in (("system_server", server, ready[0].end()),
-                              ("Launcher3", launcher, starts[0].end())):
+    for name, pid, offset in (("system_server", server, ready),
+                              ("Launcher3", launcher, start)):
         samples = []
         for record in re.finditer(rb"^W/ApkAssetsTime\( *" + pid + rb"\): ([^\r\n]*)\r*$", log[offset:], re.M):
             fields = re.fullmatch(rb"first=([01]) wall_us=(\d+) cpu_us=(\d+) enter_us=(\d+) "
