@@ -29,6 +29,10 @@ def video_passed(log, *, repeat=False, window=False):
     """Require one boot, one explicit VIDEO Activity launch and one main thread."""
     if repeat and window:
         return False
+    # A diagnostic Canvas can replace the video element only in the
+    # separate control APK. Its observations never prove playback.
+    if re.search(STAMP + rb"\S+ +\d+ +\d+ I MidWebPixels *: control=", log, re.M):
+        return False
     system = STAMP + rb"1000 +([1-9]\d*) +[1-9]\d* I "
     boots = list(re.finditer(system + rb"UserController *: Finished processing BOOT_COMPLETED for u0\r?$",
                              log, re.M))

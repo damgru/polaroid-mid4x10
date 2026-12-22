@@ -1,5 +1,5 @@
 // Only called by the VIDEO action with an in-package VP9 fixture.
-((encoded, debug = false, sampleWindow = false) => {
+((encoded, debug = false, sampleWindow = false, control = false) => {
     const v = document.createElement('video');
     const canvas = document.createElement('canvas');
     canvas.width = v.width = 160;
@@ -32,6 +32,25 @@
     let holding = false;
     if (sampleWindow) {
         v.style.cssText = 'position:fixed;inset:0;width:100%;height:100%;object-fit:fill';
+        if (control) {
+            const fillsWindow = element => {
+                const r = element.getBoundingClientRect();
+                return r.width > 0 && r.height > 0 &&
+                    Math.abs(r.left) <= 1 && Math.abs(r.top) <= 1 &&
+                    Math.abs(r.width - window.innerWidth) <= 1 &&
+                    Math.abs(r.height - window.innerHeight) <= 1 &&
+                    document.elementFromPoint(window.innerWidth / 2, window.innerHeight / 2) === element;
+            };
+            window.midControl = () => {
+                if (!holding || state !== 2 || !v.paused || v.currentTime >= 0.5) return 'STATE';
+                if (!fillsWindow(v)) return 'VIDEO_BOUNDS';
+                holding = false;
+                // Reuse the already checked pixels. Never redraw or resume the video.
+                canvas.style.cssText = v.style.cssText;
+                v.replaceWith(canvas);
+                return fillsWindow(canvas) ? 'READY' : 'CANVAS_BOUNDS';
+            };
+        }
         window.midResume = () => {
             if (!holding || state !== 2 || !v.paused || v.currentTime >= 0.5) return false;
             holding = false;

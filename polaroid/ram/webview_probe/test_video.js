@@ -3,14 +3,18 @@ const assert = require('node:assert/strict');
 const script = require('node:fs').readFileSync(__dirname + '/video.js', 'utf8');
 const colors = [[255, 0, 0], [0, 255, 0], [0, 0, 255], [255, 255, 0]];
 
-function run(mode, debug = false, sampleWindow = false) {
+function run(mode, debug = false, sampleWindow = false, control = false, bounds = {}) {
     let timer, loads = 0, plays = 0;
-    const window = {};
-    let tileShift = 0;
+    const window = {innerWidth: 1024, innerHeight: 600};
+    const viewport = {left: 0, top: 0, width: window.innerWidth, height: window.innerHeight};
+    let visible;
+    const hits = [];
+    let tileShift = 0, draws = 0;
     const context = {
         clearRect() {},
         drawImage(source) {
             assert.equal(source, video);
+            draws++;
             if (mode === 'tainted') throw Error();
         },
         getImageData(x, y) {
@@ -21,9 +25,21 @@ function run(mode, debug = false, sampleWindow = false) {
             return {data: [...rgb, mode === 'alpha' ? 254 : 255]};
         },
     };
+    const canvas = {
+        style: {},
+        getContext: () => context,
+        getBoundingClientRect: () => ({...viewport, ...bounds.canvas}),
+    };
     const video = {
         videoWidth: 160, videoHeight: 96, readyState: 2, paused: true, ended: false,
         style: {},
+        getBoundingClientRect: () => ({...viewport, ...bounds.video}),
+        replaceWith(elem) {
+            assert.equal(visible, video);
+            assert.equal(elem, canvas);
+            assert.equal(elem.style.cssText, this.style.cssText);
+            visible = elem;
+        },
         pause() { this.paused = true; },
         networkState: 2,
         load() { loads++; },
@@ -36,19 +52,30 @@ function run(mode, debug = false, sampleWindow = false) {
         },
     };
     const document = {
-        createElement: name => name === 'video' ? video : {getContext: () => context},
-        body: {appendChild: elem => assert.equal(elem, video)},
+        createElement: name => name === 'video' ? video : canvas,
+        body: {appendChild(elem) { assert.equal(elem, video); visible = elem; }},
+        elementFromPoint(x, y) {
+            assert(Math.abs(x - window.innerWidth / 2) <= 1);
+            assert(Math.abs(y - window.innerHeight / 2) <= 1);
+            const name = visible === video ? 'video' : 'canvas';
+            hits.push(name);
+            return name === bounds.covered ? null : visible;
+        },
     };
     const URL = {createObjectURL: blob => {
         assert.equal(blob.type, 'video/webm');
         return 'blob:test';
     }};
     const init = new Function('document', 'window', 'URL', 'setTimeout',
-                              script + "('AA=='," + debug + "," + sampleWindow + ")");
+                              script + "('AA=='," + debug + "," + sampleWindow + "," + control + ")");
     init(document, window, URL, (cb, ms) => {
         assert.equal(ms, 15000);
         timer = cb;
     });
+    if (sampleWindow && control) {
+        assert.equal(window.midControl(), 'STATE');
+        assert.equal(visible, video);
+    } else assert.equal(window.midControl, undefined);
     if (mode === 'unsupported') return window.midVideo();
     assert.equal(video.src, 'blob:test');
     assert.equal(loads, debug ? 1 : 0);
@@ -82,6 +109,20 @@ function run(mode, debug = false, sampleWindow = false) {
     if (sampleWindow && window.midVideo() === 2) {
         assert.equal(video.paused, true);
         assert.equal(plays, mode.startsWith('kick') ? 1 : 0);
+        if (control) {
+            if (mode === 'lateControl') video.currentTime = 0.5;
+            if (mode === 'unpaused') video.paused = false;
+            const result = window.midControl();
+            assert.equal(draws, 1);
+            if (result === 'READY' || result === 'CANVAS_BOUNDS') {
+                assert.equal(visible, canvas);
+                assert.equal(window.midControl(), 'STATE');
+                assert.equal(window.midResume(), false);
+            } else assert.equal(visible, video);
+            if (result === 'READY') assert.deepEqual(hits, ['video', 'canvas']);
+            assert.equal(plays, mode.startsWith('kick') ? 1 : 0);
+            return result;
+        }
         if (mode === 'lateResume') {
             video.currentTime = 0.5;
             return window.midResume();
@@ -129,3 +170,21 @@ for (const mode of ['ok', 'kick', 'kickNoData', 'ready']) {
 assert.equal(run('lateResume', true, true), false);
 assert.equal(run('stale', true, true), 'last');
 assert.equal(run('blocked', true, true), 'play');
+
+assert.equal(run('ok', true, false, true), 5);
+for (const mode of ['ok', 'kick', 'kickNoData', 'ready']) {
+    assert.equal(run(mode, true, true, true), 'READY', mode);
+}
+for (const mode of ['lateControl', 'unpaused']) {
+    assert.equal(run(mode, true, true, true), 'STATE', mode);
+}
+for (const element of ['video', 'canvas']) {
+    const expected = element.toUpperCase() + '_BOUNDS';
+    assert.equal(run('ok', true, true, true, {covered: element}), expected);
+    for (const [field, value] of Object.entries({left: 0, top: 0, width: 1024, height: 600})) {
+        for (const delta of [-2, -1, 1, 2]) {
+            const result = run('ok', true, true, true, {[element]: {[field]: value + delta}});
+            assert.equal(result, Math.abs(delta) === 1 ? 'READY' : expected, element + '.' + field);
+        }
+    }
+}

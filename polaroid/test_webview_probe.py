@@ -4,6 +4,7 @@ import subprocess
 import sys
 import tempfile
 import unittest
+from unittest.mock import patch
 
 from android.build_webview_probe import build
 from check_webview_probe import passed, video_passed
@@ -227,6 +228,32 @@ class WindowVideoTest(unittest.TestCase):
             self.assertFalse(passed(log, video=True, video_repeat=True))
             self.assertFalse(passed(log, video=True, video_window=True))
             self.assertFalse(passed(log, video_repeat=True, video_window=True))
+
+    def test_control_is_opt_in(self):
+        with patch("android.build_webview_probe.video_fixture", side_effect=dict), \
+                patch("android.build_webview_probe.build_fixture") as package:
+            for options, markers in (
+                    (dict(video_window_control=True), {"video", "window", "control"}),
+                    (dict(video_window=True), {"video", "window"}),
+                    (dict(video_repeat=True), {"video", "repeat"}),
+                    (dict(video_debug=True), {"video"}),
+                    (dict(video=True), set())):
+                build(None, None, None, **options)
+                self.assertEqual(package.call_args.args[-1], {m + ".marker": b"1" for m in markers})
+            with self.assertRaisesRegex(ValueError, "single playback"):
+                build(None, None, None, video_repeat=True, video_window_control=True)
+
+    def test_control_never_proves_playback(self):
+        for result in (b"MATCH", b"MISMATCH", b"VIDEO_MATCH", b"VIDEO_BOUNDS", b"CANVAS_BOUNDS"):
+            trace = (b"".join(WINDOW_ROWS[:8]) + STAMP + b"10075 182 182 I MidWebPixels: control="
+                     + result + b"\n" + VIDEO_MAIN + b"FAIL window control\n")
+            self.assertFalse(video_passed(trace, window=True))
+            self.assertFalse(video_passed(trace))
+            self.assertFalse(video_passed(trace, repeat=True))
+            control = STAMP + b"10075 182 182 I MidWebPixels: control=" + result + b"\n"
+            self.assertFalse(video_passed(WINDOW + control, window=True))
+        retry = STAMP + b"10075 182 182 I MidWebPixels: first=UNKNOWN\n"
+        self.assertTrue(video_passed(WINDOW.replace(WINDOW_ROWS[8], retry + WINDOW_ROWS[8]), window=True))
 
     def test_window_cli(self):
         with tempfile.TemporaryDirectory() as temp:

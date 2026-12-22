@@ -61,6 +61,8 @@ public final class Probe extends Activity {
 
     private int lastWidth, lastHeight;
     private boolean canvasDiagnostic;
+    private boolean windowControl, showingControl;
+    private int controlSamples;
     private boolean visualReady;
     private boolean drawnAfterVisual;
     private volatile boolean committedAfterVisual;
@@ -86,6 +88,7 @@ public final class Probe extends Activity {
         canvasDiagnostic = enabled("canvas.marker");
         videoDebug = video && enabled("video.marker");
         videoWindow = videoDebug && enabled("window.marker");
+        windowControl = videoWindow && enabled("control.marker");
         repeat = videoDebug && enabled("repeat.marker");
         if (videoWindow && repeat) end("FAIL profile");
         else openPage();
@@ -226,7 +229,7 @@ public final class Probe extends Activity {
             String program = new String(js.readAllBytes(), StandardCharsets.UTF_8);
             String data = Base64.encodeToString(stream.readAllBytes(), Base64.NO_WRAP);
             if (videoDebug) Log.i(DIAG, "EVALUATE");
-            web.evaluateJavascript(program + "('" + data + "'," + videoDebug + "," + videoWindow + ")", ignored -> {
+            web.evaluateJavascript(program + "('" + data + "'," + videoDebug + "," + videoWindow + "," + windowControl + ")", ignored -> {
                 if (done) return;
                 if (videoDebug) Log.i(DIAG, "EVALUATED");
                 pollVideo();
@@ -316,6 +319,10 @@ public final class Probe extends Activity {
         web.getLocationInWindow(pos);
         int width = web.getWidth(), height = web.getHeight();
         Rect src = new Rect(pos[0], pos[1], pos[0] + width, pos[1] + height);
+        if (showingControl && (width != lastWidth || height != lastHeight)) {
+            controlResult("RESIZED");
+            return;
+        }
         Bitmap bmp = Bitmap.createBitmap(64, 64, Bitmap.Config.ARGB_8888);
         try {
             PixelCopy.request(getWindow(), src, bmp, status -> {
@@ -327,7 +334,7 @@ public final class Probe extends Activity {
                     match = videoWindow && reported == STAGES.length
                             ? Tiles.match(br, tl, tr, bl) : Tiles.match(tl, tr, bl, br);
                     if (Tiles.uniform(tl, tr, bl, br)) uniformSamples++;
-                    if (videoWindow && !match && mismatchLogs < 4) {
+                    if (videoWindow && !showingControl && !match && mismatchLogs < 4) {
                         boolean last = reported == STAGES.length;
                         String reason = Tiles.windowFailure(last, tl, tr, bl, br);
                         if (!reason.equals(previousMismatch)) {
@@ -339,7 +346,12 @@ public final class Probe extends Activity {
                 }
                 bmp.recycle();
                 if (done) return;
-                if (match && videoWindow) windowMatched();
+                if (showingControl && focused && status == PixelCopy.SUCCESS) {
+                    if (match) controlResult("MATCH");
+                    else if (++controlSamples >= 5) controlResult("MISMATCH");
+                    else retry();
+                } else if (match && windowControl) controlResult("VIDEO_MATCH");
+                else if (match && videoWindow) windowMatched();
                 else if (match) end("PASS DOM_PIXELCOPY");
                 else {
                     if (status != PixelCopy.SUCCESS) {
@@ -350,6 +362,10 @@ public final class Probe extends Activity {
                         mismatches++;
                         lastWidth = width;
                         lastHeight = height;
+                        if (windowControl && !showingControl && mismatches == 3) {
+                            showControl();
+                            return;
+                        }
                     }
                     retry();
                 }
@@ -358,6 +374,42 @@ public final class Probe extends Activity {
             bmp.recycle();
             rejected++;
             retry();
+        }
+    }
+
+    // This profile deliberately stops on the first frame. Even a matching
+    // Canvas in the same window is not a successful video playback.
+    private void controlResult(String result) {
+        Log.i("MidWebPixels", "control=" + result);
+        end("FAIL window control");
+    }
+
+    private void showControl() {
+        try {
+            web.evaluateJavascript("window.midControl()", result -> {
+                if (done) return;
+                if (!"\"READY\"".equals(result)) {
+                    controlResult("\"VIDEO_BOUNDS\"".equals(result) ? "VIDEO_BOUNDS"
+                            : "\"CANVAS_BOUNDS\"".equals(result) ? "CANVAS_BOUNDS" : "STATE");
+                    return;
+                }
+                showingControl = true;
+                web.postVisualStateCallback(2, new WebView.VisualStateCallback() {
+                    @Override public void onComplete(long id) {
+                        if (done) return;
+                        if (!web.isAttachedToWindow() || !web.isHardwareAccelerated()) {
+                            controlResult("NO_SURFACE");
+                            return;
+                        }
+                        web.getViewTreeObserver().registerFrameCommitCallback(() -> {
+                            if (!done) main.postDelayed(Probe.this::capture, 500);
+                        });
+                        web.postInvalidateOnAnimation();
+                    }
+                });
+            });
+        } catch (RuntimeException error) {
+            controlResult("SCRIPT");
         }
     }
 

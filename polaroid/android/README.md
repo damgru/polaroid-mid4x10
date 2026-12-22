@@ -6015,6 +6015,25 @@ FFmpeg filters. Only the original passes. The Java matcher distinguishes
 red/blue and U/V swaps, full-range and BT.709 conversion, horizontal and
 vertical flips, half and quarter turns on both patterns.
 
+To isolate first-frame window mismatches, build a separate diagnostic APK
+in a fresh private output directory and use it in a copy of the guest image.
+
+```sh
+python3 -B polaroid/android/build_webview_probe.py --video-window-control "$AOSP" "$PRODUCT" "$OUT"
+```
+
+Run the same window test. After three successful, focused PixelCopy reads
+that disagree with the paused video, the page replaces the video with the
+already checked Canvas. The probe checks viewport coverage and center hit
+testing, waits for visual state and frame commit, then samples the same
+window up to five times with focus and unchanged dimensions.
+`MidWebPixels: control=MATCH` means the visible Canvas reproduced the
+pattern. `MISMATCH` means all five samples disagreed. `VIDEO_MATCH` means
+the video matched before the switch. Bounds, state, surface, resize, script
+errors or a timeout leave the comparison inconclusive. The control never
+resumes playback and deliberately fails video acceptance even on a Canvas
+match. Keep the ordinary `--video-window` APK for playback tests.
+
 For the repeated test build with `--video-repeat` instead of
 `--video-debug`. Launch the same VIDEO action once. After the first
 ended event the Activity destroys the WebView, waits 120 seconds and
