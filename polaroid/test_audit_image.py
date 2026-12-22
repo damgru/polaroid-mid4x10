@@ -204,6 +204,11 @@ service vendor.power-default /vendor/bin/hw/android.hardware.power-service.examp
         self.put("system/vendor/apex/com.android.hardware.audio.apex")
         fstab = self.put("system/etc/fstab.mid4x10", (BOARD_DIR / "fstab.mid4x10").read_bytes())
         audit_variant(self.disk(), "tablet")
+        hwui = self.put("system/lib/libhwui.so", b"\x7fELF\x00MidRenderDelete\x00")
+        with self.assertRaisesRegex(ValueError, "VM RenderProxy timing probe"):
+            audit_variant(self.disk(), "tablet")
+        hwui.write_bytes(b"\x7fELF\x00RenderProxy\x00")
+        audit_variant(self.disk(), "tablet")
         runtime = self.put("system/lib/libandroid_runtime.so", b"\x7fELF\x00ApkAssetsTime\x00")
         with self.assertRaisesRegex(ValueError, "VM ApkAssets timing probe"):
             audit_variant(self.disk(), "tablet")

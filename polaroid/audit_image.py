@@ -130,6 +130,10 @@ def audit_variant(fs, variant, *, codec2_aidl=False, adb_auth=False):
     """Distinguish our two userdebug products even when built into the same output path."""
     require(variant in ("tablet", "vm"), "unknown image variant")
     vm = variant == "vm"
+    hwui = "/system/lib/libhwui.so"
+    if not vm and fs.read("stat", hwui):
+        require(b"MidRenderDelete" not in fs.contents(hwui, limit=32 * 2**20),
+                "VM RenderProxy timing probe in tablet image")
     runtime = "/system/lib/libandroid_runtime.so"
     if not vm and fs.read("stat", runtime):
         library = fs.contents(runtime, limit=32 * 2**20)

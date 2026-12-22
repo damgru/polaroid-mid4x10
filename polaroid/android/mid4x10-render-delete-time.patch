@@ -1,0 +1,40 @@
+--- a/libs/hwui/renderthread/RenderProxy.cpp
++++ b/libs/hwui/renderthread/RenderProxy.cpp
+@@ -23,0 +24,2 @@
++#include <android/log.h>
++#include <time.h>
+@@ -75,0 +78,7 @@
++        // VM only. Retain the synchronous fence and the original ownership.
++        const auto micros = [](clockid_t id) -> long long {
++            timespec now{};
++            if (clock_gettime(id, &now)) return -1;
++            return now.tv_sec * 1000000LL + now.tv_nsec / 1000;
++        };
++        const auto start = micros(CLOCK_MONOTONIC);
+@@ -77,3 +86,14 @@
+-        // This is also a fence as we need to be certain that there are no
+-        // outstanding mDrawFrame tasks posted before it is destroyed
+-        mRenderThread.queue().runSync([this]() { delete mContext; });
++        const auto submit = micros(CLOCK_MONOTONIC);
++        struct Timing {
++            long long begin, cpuBegin, cpuEnd, end;
++        };
++        // This is also a fence for all outstanding draw tasks.
++        const Timing render = mRenderThread.queue().runSync([this, micros]() {
++            Timing t{};
++            t.begin = micros(CLOCK_MONOTONIC);
++            t.cpuBegin = micros(CLOCK_THREAD_CPUTIME_ID);
++            delete mContext;
++            t.cpuEnd = micros(CLOCK_THREAD_CPUTIME_ID);
++            t.end = micros(CLOCK_MONOTONIC);
++            return t;
++        });
+@@ -80,0 +101,8 @@
++        const auto finish = micros(CLOCK_MONOTONIC);
++        if (start >= 0 && submit >= start && render.begin >= submit && render.end >= render.begin &&
++            finish >= render.end && render.cpuBegin >= 0 && render.cpuEnd >= render.cpuBegin) {
++            __android_log_print(ANDROID_LOG_INFO, "MidRenderDelete",
++                                "start=%lld detach=%lld queue=%lld destroy=%lld return=%lld cpu=%lld",
++                                start, submit - start, render.begin - submit, render.end - render.begin,
++                                finish - render.end, render.cpuEnd - render.cpuBegin);
++        }

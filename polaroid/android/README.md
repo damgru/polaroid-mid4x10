@@ -994,26 +994,6 @@ git -C "$AOSP/frameworks/base" apply "$PORT/polaroid/android/mid4x10-vm-assetman
 m libandroid_runtime systemimage
 ```
 
-The first paired single-core boot sample had 9,039 µs elapsed and
-3,231 µs thread CPU after copying. In the order above the four elapsed
-intervals were 4,147 / 202 / 93 / 4,597 µs and the CPU intervals were
-398 / 193 / 91 / 2,549 µs. Both sums matched the aggregate and none
-of the four reported a major fault. This fast startup call does not
-explain the earlier 55-second delay under load.
-
-In the separate single-core SurfaceFlinger scheduling trial, TimeCheck
-reported registerClient at 5,119 ms and listAudioPorts at 15,487 ms on
-the same Binder thread. The requests were scheduled 6.438 s apart.
-The two captured listAudioPorts PCs matched the older instrumented
-audioserver build ID. Clearing the Thumb bit and using
-`llvm-addr2line -i` mapped them to the CPU clock reads before taking
-the mutex and after copying the list under the mutex. A registerClient
-abort message can thus accompany a stack from a later request. Neither
-snapshot measures time spent in clock_gettime. The service restarted
-and the video test timed out after two mismatched reads. The matched
-control without the scheduling change also failed the window test,
-with 60 mismatches and no observed audio policy timeout.
-
 The ARMv7 control rebuild differed from the guest library only in the
 16-byte build ID. The instrumented version kept all 2309 exported dynamic
 symbols. Match `W/AssetManagerTime` against the system_server PID from
@@ -1115,6 +1095,44 @@ their PIDs using `am_proc_start` in the same log. The default guest
 had zero occurrences. The ordinary guest had nine in SystemUI and
 three in Settings. A focused launcher sample can coexist with buffer
 timeouts. These counts do not measure lost frames or establish causality.
+
+#### Timing the RenderProxy fence in a disposable VM
+
+In a single-core USB guest with the boot animation disabled, Launcher3
+resumed twice before the reference queue watchdog reported a timeout in
+HardwareRenderer$DestroyContextRunnable. The desktop process died before
+the video probe started. The stack alone does not establish whether the
+caller, the render queue or context destruction was slow.
+
+Use a separate Android 17 frameworks/base checkout for the guest build.
+Run the host test against the unmodified source first.
+
+```sh
+AOSP="$AOSP" PYTHONPATH=polaroid python3 -B -m unittest -v test_render_delete_time
+git -C "$AOSP/frameworks/base" apply --unidiff-zero \
+    "$PORT/polaroid/android/mid4x10-render-delete-time.patch"
+# From the configured VM build shell
+m libhwui systemimage
+```
+
+The desktop log filter includes MidRenderDelete at INFO. Match the PID
+against the corresponding am_proc_start, allowing for restarts. Completed
+calls report monotonic start and four elapsed intervals in microseconds.
+Detach covers clearing the draw task context. Queue includes submission,
+scheduling and waiting for earlier render work. Destroy includes deletion
+on RenderThread. Return includes delivery of the result and caller
+rescheduling. CPU measures thread time around deletion alone. The probe
+retains runSync, including its fence for outstanding draw tasks. It does
+not change watchdog settings. Failed clock reads and unfinished calls
+produce no timing record. A missing record cannot prove a fast return.
+
+The control rebuilt from the local ARMv7 ThinLTO commands had identical
+.text bytes to the guest library. The instrumented version retained the
+exported symbol names, types, bindings and visibility. The tablet audit
+rejected the actual instrumented VM image. The host test runs the patched
+method with a synthetic context and the AOSP WorkQueue on another thread.
+It holds a prior draw open, checks one deletion after release, and repeats
+with each of seven clock reads failing independently.
 
 #### Compare SurfaceFlinger main thread priorities
 
@@ -3003,6 +3021,26 @@ only this tail. No addresses, caller identity or permission result
 are logged. A failed extra sample suppresses only the tail. Earlier
 guests lack it. To upgrade, use the unpatched Android 17 file or
 reverse the previous timing patch first.
+
+The first paired single-core boot sample had 9,039 µs elapsed and
+3,231 µs thread CPU after copying. In the order above the four elapsed
+intervals were 4,147 / 202 / 93 / 4,597 µs and the CPU intervals were
+398 / 193 / 91 / 2,549 µs. Both sums matched the aggregate and none
+of the four reported a major fault. This fast startup call does not
+explain the earlier 55-second delay under load.
+
+In the separate single-core SurfaceFlinger scheduling trial, TimeCheck
+reported registerClient at 5,119 ms and listAudioPorts at 15,487 ms on
+the same Binder thread. The requests were scheduled 6.438 s apart.
+The two captured listAudioPorts PCs matched the older instrumented
+audioserver build ID. Clearing the Thumb bit and using
+`llvm-addr2line -i` mapped them to the CPU clock reads before taking
+the mutex and after copying the list under the mutex. A registerClient
+abort message can thus accompany a stack from a later request. Neither
+snapshot measures time spent in clock_gettime. The service restarted
+and the video test timed out after two mismatched reads. The matched
+control without the scheduling change also failed the window test,
+with 60 mismatches and no observed audio policy timeout.
 
 The ARMv7 control rebuild differed from the guest executable only by
 the 16-byte build ID. The instrumented binary had the same dynamic
