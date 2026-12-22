@@ -207,7 +207,10 @@ service vendor.power-default /vendor/bin/hw/android.hardware.power-service.examp
         runtime = self.put("system/lib/libandroid_runtime.so", b"\x7fELF\x00ApkAssetsTime\x00")
         with self.assertRaisesRegex(ValueError, "VM ApkAssets timing probe"):
             audit_variant(self.disk(), "tablet")
-        runtime.write_bytes(b"\x7fELF\x00ApkAssets\x00")
+        runtime.write_bytes(b"\x7fELF\x00AssetManagerTime\x00")
+        with self.assertRaisesRegex(ValueError, "VM AssetManager timing probe"):
+            audit_variant(self.disk(), "tablet")
+        runtime.write_bytes(b"\x7fELF\x00ApkAssets\x00AssetManager\x00")
         audit_variant(self.disk(), "tablet")
         config = self.put("system/etc/init/mid4x10-vm-minigbm.rc",
                           (BOARD_DIR / "mid4x10-vm-minigbm.rc").read_bytes())

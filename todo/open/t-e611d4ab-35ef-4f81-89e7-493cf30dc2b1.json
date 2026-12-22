@@ -12,6 +12,7 @@
     "agent:codex"
   ],
   "notes": [
-    "Early launcher passed. Before user 0 BOOT_COMPLETED finished the matching system_server hit a 10s AssetManager.finalize timeout in nativeDestroy. Reproduced the diagnostic in live and replay checks. Instrumented libandroid_runtime built with unchanged exported symbol set, guest in progress. Compare wall and thread CPU times before drawing conclusions."
+    "Early launcher passed. Before user 0 BOOT_COMPLETED finished the matching system_server hit a 10s AssetManager.finalize timeout in nativeDestroy. Reproduced the diagnostic in live and replay checks. Instrumented libandroid_runtime built with unchanged exported symbol set, guest in progress. Compare wall and thread CPU times before drawing conclusions.",
+    "Extended tablet audit to reject the AssetManagerTime library in addition to ApkAssetsTime. Verified the new rejection against the temporary ARM image and passed all 10 image tests."
   ]
 }

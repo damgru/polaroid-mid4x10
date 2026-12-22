@@ -1001,7 +1001,9 @@ symbols. Match `W/AssetManagerTime` against the system_server PID from
 completed deletions lasting at least 250 ms report wall and thread CPU
 microseconds. The difference includes preemption and blocking. No sample
 is emitted for a deletion that never returns. The probe leaves the ART
-timeout unchanged. Do not include it in the tablet build.
+timeout unchanged. The tablet image audit rejects both timing probes
+in libandroid_runtime. The AssetManager rejection was verified on the
+temporary ARM image used as a VM-only fixture.
 
 #### Timing native APK cleanup in a disposable VM
 

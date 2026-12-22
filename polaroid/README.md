@@ -2568,6 +2568,14 @@ audio services before the first Canvas frame. The audio check rejected
 this log. This observation does not establish a hardware stall or
 prove that WebView caused the restart. The clip is muted.
 
+In a separate single-core trial with dummy_hcd the High Speed device
+enumerated at 119.27 s. USB state, audio continuity, the PWM sweep,
+both desktop checks and LVDS presentation passed through the final
+window sample. After WebView reported its provider, listAudioPorts
+hit the same 5000 ms deadline at 5041.77 ms. The TimeCheck call stack
+was empty. The matching audioserver thread received SIGABRT and the
+combined replay rejected the run with the audio continuity flag.
+
 
 This option sets the initial guest timeout to 4500 seconds. After the
 final focused home sample it checks enforcing mode and requests one
