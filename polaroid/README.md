@@ -3012,6 +3012,24 @@ the end of a wait spanning multiple samples. Use the queued and state
 fields and context-switch counts as corroboration. A sampled wait
 cannot by itself identify a stalled HAL or prove why a timeout fired.
 
+A traced repeat of the 1.0 control passed both wakes and navigation.
+There were 4,630 private samples for one audioserver PID with up to
+13 threads. The first screen-off request took 351 ms from the default
+DeviceHalAidl log to the Bluetooth module update. The surrounding
+scheduler observations spanned 1,020 ms.
+The issuing thread accumulated 15.2 ms of CPU time and 246.6 ms of
+run-queue delay in that window. These are different intervals. All
+five screen updates reached all three modules. The previous abort
+did not recur. Opening and returning took 26.610 and 8.948 guest
+seconds. One pair cannot isolate the overhead of tracing.
+
+Replay from polaroid with `DW_AUDIO_TRACE` pointing at the private
+directory with sched.jsonl, private.log and data.raw. Set
+`DW_AUDIO_VMLINUX` to the corresponding kernel ELF and run
+`python3 -B -m unittest test_vm_audio_sched`. The replay matches each
+screen change to the guest PID and TID, checks the module sequence
+and rejects a clock jump inside a measurement window.
+
 The single-CPU software HAL replay with that property passed all 480
 samples from the saved Linux handoff. User 0 broadcast delivery took
 175.91 guest seconds. The screen came on 4.13 seconds later. The same

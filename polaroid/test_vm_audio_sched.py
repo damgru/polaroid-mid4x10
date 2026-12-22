@@ -95,3 +95,57 @@ class TraceTest(unittest.TestCase):
     def test_reject_incomplete_layout(self):
         with self.assertRaisesRegex(ValueError, "BTF"):
             audio.check_layout("")
+
+
+@unittest.skipUnless(os.getenv("DW_AUDIO_TRACE"), "needs the sampled ARM wake guest")
+class GuestTraceTest(unittest.TestCase):
+    def test_screen_updates_on_measured_threads(self):
+        import datetime
+        import re
+        from board_sd import vm_logcat
+        from qemu_early import check_vm_audio
+
+        folder = Path(os.environ["DW_AUDIO_TRACE"])
+        check_vm_audio((folder / "private.log").read_bytes())
+        log = vm_logcat(folder / "data.raw").decode(errors="replace")
+        with (folder / "sched.jsonl").open() as stream:
+            rows = [json.loads(line) for line in stream]
+        self.assertGreater(len(rows), 4000)
+        self.assertEqual(len({r["pid"] for r in rows}), 1)
+        self.assertNotIn("TimeCheck timeout for IAudioFlinger", log)
+
+        # Logcat omits the year. Use the build-time adjustment in this
+        # run instead of using the host year or the initial 1970 clock.
+        utc = datetime.timezone.utc
+        epoch = re.search(r"SystemClockTime: Setting time of day to sec=(\d+)", log)
+        self.assertIsNotNone(epoch)
+        year = datetime.datetime.fromtimestamp(int(epoch[1]), utc).year
+
+        def timestamp(match):
+            stamp = datetime.datetime.strptime(f"{year}-{match[1]}", "%Y-%m-%d %H:%M:%S.%f")
+            return stamp.replace(tzinfo=utc).timestamp()
+
+        prefix = r"^(\d\d-\d\d [0-9:.]+) +1041 +"
+        calls = list(re.finditer(prefix + r"(\d+) +(\d+) D DeviceHalAidl: \[default\] "
+                                r'setParameters: parameters: "screen_state=(on|off)"$', log, re.M))
+        self.assertEqual([m[4] for m in calls], ["on", "off", "on", "off", "on"])
+        for index, event in enumerate(calls):
+            stop = calls[index + 1].start() if index + 1 < len(calls) else len(log)
+            updates = list(re.compile(prefix + r"\d+ +\d+ D AHAL_Module: updateScreenState: "
+                                      r"(\w+): ([01])$", re.M).finditer(log, event.end(), stop))
+            self.assertEqual([m[2] for m in updates], ["default", "r_submix", "bluetooth"])
+            self.assertEqual([m[3] for m in updates], ["1" if event[4] == "on" else "0"] * 3)
+            start, end = timestamp(event), timestamp(updates[-1])
+            self.assertLessEqual(start, end)
+            left = max(i for i, row in enumerate(rows) if row["wall_ns"] / 1e9 < start)
+            right = min(i for i, row in enumerate(rows) if row["wall_ns"] / 1e9 > end)
+            self.assertLess(left, right)
+            window = rows[left:right + 1]
+            for row in window:
+                self.assertEqual(row["pid"], int(event[2]))
+                self.assertIn(event[3], row["threads"])
+            for prev, cur in zip(window, window[1:]):
+                self.assertTrue(0 < cur["wall_ns"] - prev["wall_ns"] < 10**9)
+                for counter in ("cpu_ns", "delay_ns", "voluntary", "involuntary"):
+                    self.assertGreaterEqual(cur["threads"][event[3]][counter],
+                                            prev["threads"][event[3]][counter])
