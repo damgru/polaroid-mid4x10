@@ -1,0 +1,10 @@
+--- a/drivers/usb/gadget/udc/core.c
++++ b/drivers/usb/gadget/udc/core.c
+@@ -1818 +1818,6 @@
+-		usb_gadget_udc_start_locked(udc);
++		ret = usb_gadget_udc_start_locked(udc);
++		if (ret) {
++			mutex_unlock(&udc->connect_lock);
++			goto out;
++		}
++		usb_gadget_enable_async_callbacks(udc);

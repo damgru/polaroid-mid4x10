@@ -257,8 +257,34 @@ fix, the second connection delivered no reports. The SD WAIT loop now
 closes the hung-up ttyGS0 descriptor on EIO and retries the open on
 the next tick. The test requires two further reports on the second
 connection. Console output alone fails the test. This exercises USB
-reconfiguration. A separate dummy UDC soft disconnect attempt failed
-to enumerate again with error -71 before ACM could reconnect.
+reconfiguration.
+
+To test a full software disconnect, use a second Linux 7.3.9 export.
+Keep this patch confined to the virtual USB test kernel. It changes
+the UDC core's soft connect operation and is not required by the
+physical DWC2 build.
+
+```sh
+loop=$(mktemp -d)
+mkdir "$loop/linux" "$loop/out"
+git -C "$lab/linux" archive HEAD | tar -x -C "$loop/linux"
+git -C "$loop/linux" apply --unidiff-zero "$PWD/polaroid/kernel/mid4x10-acm-loop.patch"
+cp "$acm/.config" "$loop/out/.config"
+make -s -C "$loop/linux" O="$loop/out" ARCH=arm LLVM=1 olddefconfig
+make -s -C "$loop/linux" O="$loop/out" ARCH=arm LLVM=1 -j4 zImage
+SD_ACM_KERNEL="$acm/arch/arm/boot/zImage" \
+SD_ACM_REPLUG_KERNEL="$loop/out/arch/arm/boot/zImage" \
+    python3 -B -m unittest discover -s polaroid -p test_probe_acm.py
+```
+
+On unmodified Linux, stopping dummy_udc cleared ints_enabled. The
+soft connect path restarted the controller without enabling callbacks,
+so find_endpoint rejected even endpoint zero and the host got -71.
+The test patch enables callbacks after a successful restart, as at
+initial bind. With identical kernel configurations, the patched guest
+enumerated USB device 2, disconnected it, then enumerated device 3.
+Two complete SD WAIT reports arrived on each connection in both runs.
+This does not test a physical cable or tablet power transitions.
 
 Rebuild both SD WAIT images before packing cards. Archive verification
 expects the current PID 1 binary. The report format and host observer

@@ -40,9 +40,17 @@ static int receive_pair(void)
     return 0;
 }
 
-static int link_state(const char *command, long size)
+static int link_state(int connected)
 {
+#ifdef ACM_SOFT_CONNECT
+    const char *path = "/sys/class/udc/dummy_udc.0/soft_connect";
+    const char *command = connected ? "connect" : "disconnect";
+    long size = connected ? 7 : 10;
+#else
     const char *path = "/sys/devices/platform/dummy_hcd.0/usb1/1-1/authorized";
+    const char *command = connected ? "1" : "0";
+    long size = 1;
+#endif
     long fd = syscall5(5, (word)path, 1, 0, 0, 0);
     if (fd < 0)
         return 0;
@@ -56,10 +64,10 @@ static void receiver(void)
     static const long long pause[] = {2, 0};
     if (!receive_pair() ||
         syscall5(21, (word)"sysfs", (word)"/sys", (word)"sysfs", 14, 0) < 0 ||
-        !link_state("0", 1))
+        !link_state(0))
         return;
     say("ACM disconnected\n");
-    if (syscall5(407, 1, 0, (word)pause, 0, 0) < 0 || !link_state("1", 1))
+    if (syscall5(407, 1, 0, (word)pause, 0, 0) < 0 || !link_state(1))
         return;
     say("ACM reconnect requested\n");
     receive_pair();

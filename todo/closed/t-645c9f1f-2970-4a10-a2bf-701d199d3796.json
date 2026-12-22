@@ -1,0 +1,19 @@
+{
+  "tadu": 2,
+  "id": "t-645c9f1f-2970-4a10-a2bf-701d199d3796",
+  "title": "Exercise USB re-enumeration after full UDC disconnect on ARM dummy_hcd",
+  "state": "done",
+  "category": "general",
+  "type": "task",
+  "priority": "high",
+  "created": "2026-12-22",
+  "started": "2026-12-22",
+  "assignees": [
+    "agent:codex"
+  ],
+  "closed": "2026-12-22",
+  "result": "Exercise USB re-enumeration after full UDC disconnect on ARM dummy_hcd",
+  "evidence": [
+    "Stock Linux 7.3.9 dummy UDC restart reproduced -71. With identical config and test-only callback fix, two runs re-enumerated device 2 as 3 and delivered two complete reports per connection. 19 tests passed, including original authorization cycle. No changes to board kernel."
+  ]
+}
