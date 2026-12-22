@@ -142,13 +142,17 @@ def compiler_filter(path, media_speed):
 
 
 def verify(ref, odex, vdex, path, stored, *, media_speed=False):
+    verify_art(ref, odex, vdex, path, stored, compiler_filter(path, media_speed))
+
+
+def verify_art(ref, odex, vdex, path, stored, expected_filter):
     require(odex.startswith(b"\x7fELF\x01\x01") and odex[16:20] == b"\x03\0\x28\0"
             and vdex.startswith(b"vdex") and path.encode() in odex, "invalid ARM pair")
     for name in ("bootclasspath", "bootclasspath-checksums", "apex-versions",
                  "concurrent-copying", "assume-value-sdk-int"):
         require(tag(ref, name) == tag(odex, name), "different ART key " + name)
     require(tag(ref, "compiler-filter") == "verify"
-            and tag(odex, "compiler-filter") == compiler_filter(path, media_speed)
+            and tag(odex, "compiler-filter") == expected_filter
             and tag(odex, "compilation-reason") == "prebuilt", "invalid compilation")
     require(tag(odex, "classpath") == stored, "class loader context mismatch")
 

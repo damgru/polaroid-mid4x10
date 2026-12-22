@@ -6438,6 +6438,40 @@ compiler filter, APK and VDEX.
 TEE_PRODUCT="$PRODUCT" TEE_VM_RAW="$VM_RAW" TEE_STAGED_RAW="$PRIVATE_STAGED_COPY" python3 -B -m unittest discover -s polaroid -p test_tee_image.py
 ```
 
+#### Compile Launcher3 ahead of time in an isolated ARM guest
+
+In the first USB guest without a boot animation, ART selected the
+up-to-date Launcher3QuickStep ODEX with filter `verify`. The initial
+focused desktop check passed and the matching HOME launch event reported
+88,565 ms to first draw. That interval starts at activity launch, not
+kernel entry. The earlier pulse guest had no unambiguous draw time.
+
+Use the product directory of the pinned VM build, including the matching
+host dex2oat and Soong inputs under its original OUT. The tablet build
+has different boot image checksums. Start from the private VM system
+with the original Launcher3 APK, ODEX and VDEX.
+
+```sh
+python3 -B polaroid/prepare_vm_copy.py "$DW_LAUNCHER_BASE" "$DW_LAUNCHER_SPEED" \
+  --vm-launcher-speed "$VM_PRODUCT"
+DW_LAUNCHER_BASE="$DW_LAUNCHER_BASE" DW_LAUNCHER_SPEED="$DW_LAUNCHER_SPEED" \
+  PYTHONPATH=polaroid python3 -B -m unittest test_prepare_vm_copy
+```
+
+This optional profile changes only the Launcher3 ODEX on an unshared
+copy. It compares boot images, window libraries, Wi-Fi ODEX and launcher
+inputs with the product before compiling for Cortex-A7. Two compilations
+yielded identical ARM code files. ODEX size rose from 164,448 to
+30,803,660 bytes. The signed APK, 412,580-byte VDEX and Wi-Fi ODEX
+matched the original after staging. This is a storage cost, not a RAM
+measurement. The default compiler filter remains unchanged.
+
+For a matching second pair use `--vm-skip-pulse` on both inputs before
+card assembly. Run fresh snapshots, check ART's selected filter and
+compare `verify_early_home` results only for successful, unambiguous
+launcher samples. Check audio and later focus independently. A completed
+build or a boot event alone does not establish a performance improvement.
+
 #### Why staging must unshare ext4 blocks
 
 The original Android sparse image has the ext4 shared_blocks feature.

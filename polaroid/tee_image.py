@@ -71,7 +71,7 @@ def launcher_files(fs):
         yield path, data
 
 
-def rebuild_launcher_art(tmp, product, files):
+def rebuild_launcher_art(tmp, product, files, *, speed=False):
     """Compile the pinned APK against the tablet boot images, keeping its signature intact."""
     from android import build_apex_preopt as pre
 
@@ -85,14 +85,15 @@ def rebuild_launcher_art(tmp, product, files):
     work.mkdir()
     dest = work / "Launcher3QuickStep.odex"
     with pre.memory_file(files[apk]) as (source, fds):
-        cmd = [*pre.flags(product.parents[2], system, ref),
+        compiler = "speed" if speed else "verify"
+        cmd = [*pre.flags(product.parents[2], system, ref, compiler=compiler),
                "--dex-file=" + source, "--dex-location=" + location,
                "--oat-file=" + str(dest), "--class-loader-context=" + pre.context(libs),
                "--stored-class-loader-context=" + pre.context(["/system" + name for name in pre.WINDOW])]
         subprocess.run(cmd, pass_fds=fds, cwd=work, timeout=300, check=True, capture_output=True,
                        env={**os.environ, "TMPDIR": str(work), "ANDROID_DATA": str(work)})
     odex, vdex = dest.read_bytes(), dest.with_suffix(".vdex").read_bytes()
-    pre.verify(ref, odex, vdex, location, pre.tag(ref, "classpath"))
+    pre.verify_art(ref, odex, vdex, location, pre.tag(ref, "classpath"), compiler)
     files[prefix + "oat/arm/Launcher3QuickStep.odex"] = odex
     files[prefix + "oat/arm/Launcher3QuickStep.vdex"] = vdex
 

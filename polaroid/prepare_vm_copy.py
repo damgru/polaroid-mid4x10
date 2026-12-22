@@ -312,6 +312,46 @@ def replace_vm_egl(work, tmp, package):
             "VM EGL readback failed")
 
 
+def speed_launcher(work, tmp, product):
+    """Compile just the pinned Launcher3 APK for the matched ARM VM."""
+    from android import build_apex_preopt as pre
+    from audit_image import Ext4
+    from tee_image import launcher_files, rebuild_launcher_art
+
+    product = product.resolve()
+    system = product / "system"
+    fs = Ext4(work)
+    files = dict(launcher_files(fs))
+    wifi = "framework/oat/arm/apex@com.android.wifi@javalib@service-wifi.jar@classes.odex"
+    deps = [wifi, *("framework/arm/" + v for v in pre.BOOT),
+            *(pre.jar_path(v) for v in pre.WINDOW)]
+    for rel in [*deps, *files]:
+        require(pre.read_ext4(work, "/system/" + rel) == (system / rel).read_bytes(),
+                "different launcher dependency: " + rel)
+    rebuild_launcher_art(tmp, product, files, speed=True)
+    # The VDEX must be identical. Keep its original inode, as well as the APK.
+    name = "Launcher3QuickStep"
+    rel = f"system_ext/priv-app/{name}/oat/arm/{name}.odex"
+    path = "/system/" + rel
+    require(not shared(work), "shared launcher blocks")
+    label = b"u:object_r:system_file:s0\0"
+    mode = rb"Type: regular\s+Mode:\s+0644\b"
+    require(fs.label(path) == label and re.search(mode, fs.read("stat", path)),
+            "unexpected launcher ODEX metadata")
+    (tmp / "launcher-label").write_bytes(label)
+    (tmp / "launcher.odex").write_bytes(files[rel])
+    commands = (f"rm {path}\nwrite launcher.odex {path}\nsif {path} mode 0100644\n"
+                f"ea_set -f launcher-label {path} security.selinux\n")
+    result = subprocess.run(["debugfs", "-w", "-f", "-", work.resolve()], cwd=tmp,
+                            input=commands, capture_output=True, text=True, check=True)
+    require(not result.stderr.splitlines()[1:] and fs.label(path) == label
+            and re.search(mode, fs.read("stat", path)), "launcher ODEX staging failed")
+    for rel, data in files.items():
+        require(fs.contents("/system/" + rel, limit=128 << 20) == data, "launcher readback mismatch")
+    require(pre.read_ext4(work, "/system/" + wifi) == (system / wifi).read_bytes(),
+            "Wi-Fi ODEX changed during launcher staging")
+
+
 def add_preopt(work, tmp, out):
     """Build against this exact image and attach the verified ARM artifacts."""
     from android import build_apex_preopt as pre
@@ -343,7 +383,7 @@ def add_preopt(work, tmp, out):
 def prepare(source, output, *, lvds_egl=None, low_rate=False, preopt_out=None, widgets=None,
             vm_logcat=False, vm_wake=False, vm_render_other=False, vm_repeat=False, vm_gesture=False,
             vm_animator_scale=None, vm_install_codec=None, vm_codec_memfd=False, vm_codec_surface=False,
-            vm_timed_render_other=False, vm_skip_pulse=False):
+            vm_timed_render_other=False, vm_skip_pulse=False, vm_launcher_speed=None):
     require(not (low_rate and vm_skip_pulse), "skip pulse requires an existing animation")
     require(not (vm_render_other and vm_timed_render_other), "choose one RenderEngine profile")
     require(not vm_codec_surface or vm_install_codec is not None, "Surface needs --vm-install-codec")
@@ -375,6 +415,8 @@ def prepare(source, output, *, lvds_egl=None, low_rate=False, preopt_out=None, w
             add_widgets(work, tmp, widgets)
         if vm_render_other or vm_timed_render_other:
             ordinary_render_thread(work, tmp, timed=vm_timed_render_other)
+        if vm_launcher_speed is not None:
+            speed_launcher(work, tmp, vm_launcher_speed)
         if vm_skip_pulse:
             skip_pulse(work, tmp)
         if vm_logcat or vm_wake:
@@ -424,6 +466,8 @@ if __name__ == "__main__":
                         help="request SCHED_OTHER for RenderEngine in a software-rendered userdebug VM")
     parser.add_argument("--vm-timed-render-other", action="store_true",
                         help="request SCHED_OTHER only on a userdebug copy with the AssetManager queue probe")
+    parser.add_argument("--vm-launcher-speed", type=Path, metavar="PRODUCT",
+                        help="AOT compile the pinned VM Launcher3 against a matching ARM product")
     parser.add_argument("--vm-skip-pulse", action="store_true",
                         help="suppress boot animation in a userdebug VM copy with an existing pulse clip")
     args = parser.parse_args()
@@ -431,6 +475,7 @@ if __name__ == "__main__":
             preopt_out=args.preopt_out, widgets=args.widgets, vm_logcat=args.vm_logcat, vm_wake=args.vm_wake,
             vm_render_other=args.vm_render_other, vm_timed_render_other=args.vm_timed_render_other,
             vm_repeat=args.vm_repeat, vm_gesture=args.vm_gesture, vm_skip_pulse=args.vm_skip_pulse,
+            vm_launcher_speed=args.vm_launcher_speed,
             vm_animator_scale=args.vm_animator_scale, vm_install_codec=args.vm_install_codec,
             vm_codec_memfd=args.vm_codec_memfd, vm_codec_surface=args.vm_codec_surface)
     print("Private ext4 VM copy ready. Verify file contents again after edits.")

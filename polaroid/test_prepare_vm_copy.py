@@ -125,6 +125,46 @@ class PrivateCopyTest(unittest.TestCase):
             prepare(self.output, other, vm_render_other=True)
         self.assertFalse(other.exists())
 
+    def test_launcher_speed_rejects_missing_apk(self):
+        with self.assertRaisesRegex(ValueError, "missing or empty regular file"):
+            prepare(self.source, self.output, vm_launcher_speed=self.source.parent)
+        self.assertFalse(self.output.exists())
+
+    def test_launcher_speed_rejects_mixed_build_before_compiling(self):
+        from prepare_vm_copy import speed_launcher
+        with patch("tee_image.launcher_files", return_value=[]), \
+                patch("tee_image.rebuild_launcher_art") as build, \
+                patch("android.build_apex_preopt.read_ext4", side_effect=[b"wifi", b"guest"]), \
+                patch.object(Path, "read_bytes", side_effect=[b"wifi", b"other"]):
+            with self.assertRaisesRegex(ValueError, "different launcher dependency: framework/arm/boot.art"):
+                speed_launcher(self.source, self.source.parent, self.source.parent)
+            build.assert_not_called()
+
+    @unittest.skipUnless(os.getenv("DW_LAUNCHER_BASE") and os.getenv("DW_LAUNCHER_SPEED"),
+                         "needs private original and compiled launcher systems")
+    def test_launcher_speed_readback(self):
+        from android.build_apex_preopt import read_ext4, tag, verify_art
+        from audit_image import Ext4
+        from tee_image import launcher_files
+        before = Ext4(Path(os.environ["DW_LAUNCHER_BASE"]))
+        after = Ext4(Path(os.environ["DW_LAUNCHER_SPEED"]))
+        original = dict(launcher_files(before))
+        root = "system_ext/priv-app/Launcher3QuickStep/"
+        apk = root + "Launcher3QuickStep.apk"
+        oat = root + "oat/arm/Launcher3QuickStep.odex"
+        vdex = oat.removesuffix(".odex") + ".vdex"
+        wifi = "framework/oat/arm/apex@com.android.wifi@javalib@service-wifi.jar@classes.odex"
+        for path in (apk, vdex, wifi):
+            target = "/system/" + path
+            self.assertTrue(read_ext4(before.path, target) == read_ext4(after.path, target))
+        self.assertFalse(shared(after.path))
+        target = "/system/" + oat
+        self.assertEqual(after.label(target), before.label(target))
+        speed = after.contents(target, limit=128 << 20)
+        verify_art(original[oat], speed, original[vdex], "/system/" + apk, tag(original[oat], "classpath"), "speed")
+        with self.assertRaisesRegex(ValueError, "invalid compilation"):
+            verify_art(original[oat], speed, original[vdex], "/system/" + apk, tag(original[oat], "classpath"), "verify")
+
     def test_skip_pulse_requires_unambiguous_guest(self):
         from check_audio_boot import low_rate_clip
         from prepare_vm_copy import skip_pulse
