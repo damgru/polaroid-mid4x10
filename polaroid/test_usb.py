@@ -44,6 +44,31 @@ class UsbTest(unittest.TestCase):
         self.assertCountEqual(requests, modes)
         self.assertCountEqual(starts, [f"{event} && {mode}" for mode in modes])
 
+    def test_adbd_bind_wait(self):
+        prop = "sys.usb.adb.disabled"
+        context = (BOARD / "sepolicy/system_ext/property_contexts").read_text()
+        self.assertIn(f"{prop} u:object_r:ffs_config_prop:s0 exact bool", context.splitlines())
+        self.assertNotIn("vendor.sys.usb.adb.disabled", RC)
+        pause = f"    setprop {prop} 1"
+        release = f"    setprop {prop} 0"
+        self.assertEqual(RC.count(pause), 2)
+        self.assertEqual(RC.count(release), 3)
+        blocks = RC.split("\non ")[1:]
+        initial, reset = blocks[:2]
+        self.assertTrue(initial.startswith("init\n"))
+        self.assertLess(initial.index(pause), initial.index("setprop sys.usb.configfs 2"))
+        self.assertTrue(reset.startswith("property:sys.usb.config=none "))
+        self.assertLess(reset.index("stop adbd"), reset.index(pause))
+        self.assertLess(reset.index(pause), reset.index("setprop sys.usb.state none"))
+        for mode in MODES:
+            block, = [b for b in blocks if b.startswith(f"property:sys.usb.config={mode} ")
+                      and "UDC ${sys.usb.controller}" in b]
+            if "adb" in mode.split(","):
+                self.assertLess(block.index("UDC ${sys.usb.controller}"), block.index(release))
+                self.assertLess(block.index(release), block.index(f"setprop sys.usb.state {mode}"))
+            else:
+                self.assertNotIn(prop, block)
+
     def test_functionfs(self):
         self.assertIn("mid4x10-usb.rc:$(TARGET_COPY_OUT_SYSTEM)/etc/init/mid4x10-usb.rc",
                       (BOARD / "polaroid_mid4x10.mk").read_text())

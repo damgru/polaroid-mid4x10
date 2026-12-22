@@ -1,5 +1,7 @@
 """Reject partial Android USB snapshots even when dumpsys exits successfully."""
 import hashlib
+import os
+import re
 from pathlib import Path
 import tempfile
 import unittest
@@ -35,6 +37,32 @@ class UsbManagerTest(unittest.TestCase):
             (self.root / (name + ext)).write_bytes(data)
             manifest.append(f"{hashlib.sha256(data).hexdigest()}  {name}{ext}\n")
         (self.root / (name + ".sha256")).write_text("".join(manifest))
+
+    @unittest.skipUnless(os.getenv("USB_NO_UDC_LOG") and os.getenv("USB_DUMMY_LOG"),
+                         "needs early DW serial logs without and with dummy_hcd")
+    def test_wait_for_controller(self):
+        for host, key in enumerate(("USB_NO_UDC_LOG", "USB_DUMMY_LOG")):
+            with self.subTest(key=key):
+                log = Path(os.environ[key]).read_bytes()
+                stamps = list(re.finditer(rb"^\[ *([0-9]+\.[0-9]+)\] ", log, re.M))
+                first = next((m for m in stamps if log.startswith(b"read descriptors", m.end())), None)
+                self.assertIsNotNone(first, "missing initial FunctionFS descriptors")
+                end = next((m for m in stamps if float(m[1]) >= float(first[1]) + 60), None)
+                self.assertIsNotNone(end, "incomplete first minute after descriptor setup")
+                early = log[:end.start()]
+                self.assertEqual(early.count(b"init: starting service 'adbd'..."), 1)
+                self.assertIn(b"init: ... started service 'adbd' has pid", early[:first.start()])
+                self.assertNotIn(b"init: Service 'adbd' (pid ", early)
+                self.assertNotIn(b"Kernel panic", early)
+                self.assertNotRegex(early, rb"mid4x10-usb.rc:[^\n]*failed")
+                self.assertEqual(re.findall(rb"\] read (descriptors|strings)\r*$", early, re.M),
+                                 [b"descriptors", b"strings"])
+                if host:
+                    check_bind(early)
+                else:
+                    self.assertNotIn(b"dummy_hcd", early)
+                    self.assertNotIn(b"sys.usb.controller=*", early)
+                    self.assertNotIn(b"setprop sys.usb.adb.disabled 0", early)
 
     def test_cold_bind(self):
         mode = b"sys.usb.config=adb && sys.usb.configfs=2"

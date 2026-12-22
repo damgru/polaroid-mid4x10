@@ -1,0 +1,19 @@
+{
+  "tadu": 2,
+  "id": "t-6031e032-f917-47e4-bc07-cb6765d7efd9",
+  "title": "Pause adbd FunctionFS retries before Android detects a USB device controller",
+  "state": "done",
+  "category": "general",
+  "type": "task",
+  "priority": "high",
+  "created": "2026-12-22",
+  "started": "2026-12-22",
+  "assignees": [
+    "agent:codex"
+  ],
+  "closed": "2026-12-22",
+  "result": "Pause adbd FunctionFS retries before Android detects a USB device controller",
+  "evidence": [
+    "Android 17 DW guest on a private ext4 copy logged one FunctionFS setup in 60 s without a UDC versus 50 in control, and one with dummy_hcd plus High Speed discovery at 116.59 s. Both early ARM boots finished, host_init_verifier and 14 USB tests passed. Old serial log failed the new check. Physical transfer remains unverified."
+  ]
+}

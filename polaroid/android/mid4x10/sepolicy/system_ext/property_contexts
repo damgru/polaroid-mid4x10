@@ -1,0 +1,1 @@
+sys.usb.adb.disabled u:object_r:ffs_config_prop:s0 exact bool

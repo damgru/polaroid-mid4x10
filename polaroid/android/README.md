@@ -3755,8 +3755,22 @@ at 153.70 s. Both locked and unlocked manager snapshots from that
 same boot passed the combined check below. This tests initial setup
 only. Host authorization and reconnection remain unverified.
 
-This ordering can vary. A later stall can still cause a
-retry. For a fresh guest without mode switches or reconnects, use
+The Polaroid RC now sets `sys.usb.adb.disabled=1` during init and
+after stopping adbd in mode `none`. Android 17 adbd opens FunctionFS
+and signals readiness before checking this property. Its USB thread
+then waits without starting the one-second bind timeout. All three
+ADB compositions clear the flag after the UDC write attempt. An
+unsuccessful write can still cause retries. Leave ADB authorization
+enabled. No TCP listener or persistent setting is added.
+
+Install the RC and `sepolicy/system_ext/property_contexts` together
+in the device tree before building the system image. The exact boolean
+property uses the existing `ffs_config_prop` read permission in adbd.
+The previous RC ignores this new label. An older daemon without the
+property wait can still retry. This board has no separate vendor USB
+role switch controlling the same flag.
+
+For a fresh guest without mode switches or reconnects, use
 
 ```sh
 python3 -B polaroid/check_usb_manager.py "$PRIVATE_SNAPSHOT_DIRECTORY" \
@@ -3767,6 +3781,24 @@ The optional serial check requires one daemon start, one deferred
 board action, one bind action and one dummy host enumeration. It
 rejects failed board commands even after enumeration. Init may omit
 fast successful command lines. The two manager reports remain required.
+
+To replay the first minute after the initial ADB descriptor write,
+capture the early DW serial console twice with the same system image,
+first without a UDC and then with `--qemu-monitor-usb`. Retain at least
+60 seconds of kernel timestamps after the first descriptor line,
+before the framework opens the MTP and PTP control endpoints.
+
+```sh
+USB_NO_UDC_LOG=/private/no-controller.log USB_DUMMY_LOG=/private/host.log \
+    PYTHONPATH=polaroid python3 -B -m unittest test_usb_manager.UsbManagerTest.test_wait_for_controller
+```
+
+A private ext4 copy of the DW guest with the new RC and property
+context passed both cases. In the first minute the same guest without
+a controller previously logged 50 descriptor sets. It now logged one.
+With dummy_hcd the guest logged one set and enumerated at High Speed
+at 116.59 s. Both compatibility warnings about bcdVersion remain in
+each ADB setup. The test stops before user unlock and file transfers.
 
 ### Remaining ARM32 BPF compatibility issues
 

@@ -223,6 +223,7 @@ def main():
         import rtl_vq0
         rtl_vq0.pair(rtl)
     for src in (board / "sepolicy/system_ext/mediacodeclist_generator.te",
+                board / "sepolicy/system_ext/property_contexts",
                 *board.glob("sepolicy/vm/*"), *board.glob("sepolicy/vm_system_ext/*"),
                 *board.glob("overlay/**/*.xml"), *board.glob("sensors/*"), board / "sepolicy/vendor/sensors.te",
                 board / "sepolicy/vendor/genfs_contexts", *board.glob("*.mk"), board / "mid4x10-storage.rc",

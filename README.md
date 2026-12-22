@@ -140,6 +140,8 @@ Fabryczny system wykrywa przedni aparat. Odczyt identyfikatora tylnego nie powi�
 
 #### USB i microSD
 
+**Start ADB.** W Androidzie 17 bez wirtualnego kontrolera USB konfiguracja ADB powtarzała się 50 razy w pierwszej minucie od otwarcia FunctionFS. Po poprawce w tym samym czasie wystąpiła jedna próba. Z wirtualnym kontrolerem host rozpoznał urządzenie w trybie High Speed po jednej konfiguracji. Autoryzacja komputera i przesyłanie plików na tablecie pozostają do sprawdzenia.
+
 **Kontrola karty przed rozruchem.** [Narzędzie do porównania odczytu](polaroid/kernel/README.md#read-only-comparison-after-reinserting-a-microsd) sprawdza każdy sektor po ponownym włożeniu karty do czytnika. W próbie na plikach obie kopie obrazów diagnostycznych (USB oraz USB z ekranem) zgadzały się we wszystkich 31 116 288 sektorach. Po zmianie ostatniego bajtu każdej kopii narzędzie wskazało sektor 31 116 287. Test z fizyczną kartą pozostaje do wykonania.
 
 **Zasilanie microSD.** W symulacji sterownik fabrycznego Androida ustawił bit zasilania kontrolera przed przejściem na 400 kHz i wyzerował go przy wyłączeniu. W czterech próbach QEMU jądro portu również ustawiło ten bit przed pierwszą komendą karty. Po dodaniu obsługi pinów w QEMU Linux przełączył linie UART2 na dane microSD i rozpoczął odczyt czterobitowy. Prawidłowy obraz dotarł do drugiego etapu `init`. Emulator odrzucił komendy przy wyłączonym zegarze lub zasilaniu kontrolera. Na tablecie bez wykrytej karty linia GPIO1_B6 była nieprzypisana. Nadal nie znamy napięcia w gnieździe po włożeniu karty.

@@ -18,12 +18,16 @@ on init
     mount functionfs adb /dev/usb-ffs/adb nodev noexec nosuid rmode=0770,fmode=0660,uid=2000,gid=2000
     mount functionfs mtp /dev/usb-ffs/mtp nodev noexec nosuid rmode=0770,fmode=0660,uid=1024,gid=1024,no_disconnect=1
     mount functionfs ptp /dev/usb-ffs/ptp nodev noexec nosuid rmode=0770,fmode=0660,uid=1024,gid=1024,no_disconnect=1
+    # adbd publishes descriptors before waiting on this property. Keep
+    # its one-second bind timeout off until init has written the UDC.
+    setprop sys.usb.adb.disabled 1
     setprop sys.usb.configfs 2
 
 # Mainline Linux unbinds on a single newline. Leave the token unquoted.
 on property:sys.usb.config=none && property:sys.usb.configfs=2
     write /config/usb_gadget/g1/UDC \n
     stop adbd
+    setprop sys.usb.adb.disabled 1
     setprop sys.usb.ffs.ready 0
     rm /config/usb_gadget/g1/configs/b.1/f2
     rm /config/usb_gadget/g1/configs/b.1/f1
@@ -53,6 +57,7 @@ on property:sys.usb.config=adb && property:sys.usb.configfs=2 && property:sys.us
     write /config/usb_gadget/g1/idProduct 0x0006
     symlink /config/usb_gadget/g1/functions/ffs.adb /config/usb_gadget/g1/configs/b.1/f1
     write /config/usb_gadget/g1/UDC ${sys.usb.controller}
+    setprop sys.usb.adb.disabled 0
     setprop sys.usb.state adb
 
 on property:sys.usb.config=mtp && property:sys.usb.configfs=2 && property:sys.usb.controller=*
@@ -66,6 +71,7 @@ on property:sys.usb.config=mtp,adb && property:sys.usb.configfs=2 && property:sy
     symlink /config/usb_gadget/g1/functions/ffs.mtp /config/usb_gadget/g1/configs/b.1/f1
     symlink /config/usb_gadget/g1/functions/ffs.adb /config/usb_gadget/g1/configs/b.1/f2
     write /config/usb_gadget/g1/UDC ${sys.usb.controller}
+    setprop sys.usb.adb.disabled 0
     setprop sys.usb.state mtp,adb
 
 on property:sys.usb.config=ptp && property:sys.usb.configfs=2 && property:sys.usb.controller=*
@@ -79,4 +85,5 @@ on property:sys.usb.config=ptp,adb && property:sys.usb.configfs=2 && property:sy
     symlink /config/usb_gadget/g1/functions/ffs.ptp /config/usb_gadget/g1/configs/b.1/f1
     symlink /config/usb_gadget/g1/functions/ffs.adb /config/usb_gadget/g1/configs/b.1/f2
     write /config/usb_gadget/g1/UDC ${sys.usb.controller}
+    setprop sys.usb.adb.disabled 0
     setprop sys.usb.state ptp,adb
