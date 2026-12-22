@@ -1088,6 +1088,14 @@ did not offset that delay. With one boot per setting these samples
 cannot establish a speedup or explain all watchdog failures. Screen
 enable alone does not establish a focused launcher or working audio.
 
+Both logs passed `verify_early_home`. From boot through the first
+`MID4X10-early-window-end`, count HWUI messages containing
+`dequeueBuffer failed, error = -110; switching to fallback` and map
+their PIDs using `am_proc_start` in the same log. The default guest
+had zero occurrences. The ordinary guest had nine in SystemUI and
+three in Settings. A focused launcher sample can coexist with buffer
+timeouts. These counts do not measure lost frames or establish causality.
+
 #### Timing native APK cleanup in a disposable VM
 
 Apply this patch only to a separate frameworks/base checkout for the

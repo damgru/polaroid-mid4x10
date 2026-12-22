@@ -15,6 +15,7 @@
     "t-e611d4ab-35ef-4f81-89e7-493cf30dc2b1"
   ],
   "notes": [
-    "Two short ARMv7 OP-TEE captures confirmed RenderEngine FIFO 2 vs OTHER, SurfaceFlinger main FIFO 2 unchanged. Matched AMS-ready to screen-enable windows in the two longer boots contained two slow completed system_server deletions each. Maximum fell from 2142035 to 395726 us, screen enable was 31.314 s later in the second run. Await full launcher, audio and video before recommending changes. 84 tests passed and 46 conditional checks skipped."
+    "Two short ARMv7 OP-TEE captures confirmed RenderEngine FIFO 2 vs OTHER, SurfaceFlinger main FIFO 2 unchanged. Matched AMS-ready to screen-enable windows in the two longer boots contained two slow completed system_server deletions each. Maximum fell from 2142035 to 395726 us, screen enable was 31.314 s later in the second run. Await full launcher, audio and video before recommending changes. 84 tests passed and 46 conditional checks skipped.",
+    "Both early launcher samples passed. Through first early-window-end, HWUI dequeue timeout fallback counts default 0 vs ordinary 12 (9 SystemUI and 3 Settings). Keep default policy. Ordinary guest also passed both desktop and audio checks on replay with corrected prompt handling."
   ]
 }
