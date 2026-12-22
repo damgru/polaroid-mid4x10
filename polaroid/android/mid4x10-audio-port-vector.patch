@@ -1,0 +1,67 @@
+--- a/services/audiopolicy/managerdefault/AudioPolicyManager.cpp
++++ b/services/audiopolicy/managerdefault/AudioPolicyManager.cpp
+@@ -5592,40 +5592,48 @@
+     ALOGVV("listAudioPorts() role %d type %d", role, type);
+     ports.clear();
+-    if (type == AUDIO_PORT_TYPE_NONE || type == AUDIO_PORT_TYPE_DEVICE) {
++    // Bound the allocation by the requested role and type. Stub devices and
++    // duplicated outputs are still filtered by the original loops below.
++    const bool sinks = role == AUDIO_PORT_ROLE_SINK || role == AUDIO_PORT_ROLE_NONE;
++    const bool sources = role == AUDIO_PORT_ROLE_SOURCE || role == AUDIO_PORT_ROLE_NONE;
++    const bool devices = type == AUDIO_PORT_TYPE_NONE || type == AUDIO_PORT_TYPE_DEVICE;
++    const bool mixes = type == AUDIO_PORT_TYPE_NONE || type == AUDIO_PORT_TYPE_MIX;
++    ports.reserve((devices && sinks ? mAvailableOutputDevices.size() : 0) +
++                  (devices && sources ? mAvailableInputDevices.size() : 0) +
++                  (mixes && sinks ? mInputs.size() : 0) +
++                  (mixes && sources ? mOutputs.size() : 0));
++    if (devices) {
+         // do not report devices with type AUDIO_DEVICE_IN_STUB or AUDIO_DEVICE_OUT_STUB
+         // as they are used by stub HALs by convention
+-        if (role == AUDIO_PORT_ROLE_SINK || role == AUDIO_PORT_ROLE_NONE) {
++        if (sinks) {
+             for (const auto& dev : mAvailableOutputDevices) {
+                 if (dev->type() == AUDIO_DEVICE_OUT_STUB) {
+                     continue;
+                 }
+-                ports.push_back(audio_port_v7{});
++                ports.emplace_back();
+                 dev->toAudioPort(&ports.back());
+             }
+         }
+-        if (role == AUDIO_PORT_ROLE_SOURCE || role == AUDIO_PORT_ROLE_NONE) {
++        if (sources) {
+             for (const auto& dev : mAvailableInputDevices) {
+                 if (dev->type() == AUDIO_DEVICE_IN_STUB) {
+                     continue;
+                 }
+-                ports.push_back(audio_port_v7{});
++                ports.emplace_back();
+                 dev->toAudioPort(&ports.back());
+             }
+         }
+     }
+-    if (type == AUDIO_PORT_TYPE_NONE || type == AUDIO_PORT_TYPE_MIX) {
+-        if (role == AUDIO_PORT_ROLE_SINK || role == AUDIO_PORT_ROLE_NONE) {
++    if (mixes) {
++        if (sinks) {
+             for (size_t i = 0; i < mInputs.size(); i++) {
+-                audio_port_v7 port;
+-                mInputs[i]->toAudioPort(&port);
+-                ports.push_back(port);
+-            }
+-        }
+-        if (role == AUDIO_PORT_ROLE_SOURCE || role == AUDIO_PORT_ROLE_NONE) {
++                ports.emplace_back();
++                mInputs[i]->toAudioPort(&ports.back());
++            }
++        }
++        if (sources) {
+             for (size_t i = 0; i < mOutputs.size(); i++) {
+                 if (!mOutputs[i]->isDuplicated()) {
+-                    audio_port_v7 port;
+-                    mOutputs[i]->toAudioPort(&port);
+-                    ports.push_back(port);
++                    ports.emplace_back();
++                    mOutputs[i]->toAudioPort(&ports.back());
+                 }
+             }

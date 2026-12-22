@@ -1,0 +1,17 @@
+{
+  "tadu": 2,
+  "id": "t-58a117f8-3702-4b2e-b1a7-3cb3ebb66cb5",
+  "title": "Reduce repeated audio_port_v7 copies and allocations during listAudioPorts on ARMv7",
+  "state": "in_progress",
+  "category": "general",
+  "type": "task",
+  "priority": "high",
+  "created": "2026-12-22",
+  "started": "2026-12-22",
+  "assignees": [
+    "agent:codex"
+  ],
+  "notes": [
+    "ARMv7 CFI build verified, 260 exported dynamic symbols unchanged. Five-port host comparison gave 4 vs 1 vector allocations. ARM stack frame decreased from 11112 to 64 bytes. Combined USB and VP9 trial started with the new library and unchanged timeout. Check full audio continuity before crediting a runtime improvement."
+  ]
+}

@@ -2671,6 +2671,47 @@ status zero. All 100 indexed blocks arrived in order without repetition.
 One XRUN began 46,012 frames after the signal ended (1.043 s at 44.1 kHz),
 after requestStop returned. The stricter --reject-xruns check still failed.
 
+### ARMv7 audio port enumeration
+
+The single-core WebView guest hit the 5 s audio watchdog twice while
+listing audio ports. One stack sampled device conversion. The other
+was empty. A large temporary object and repeated vector growth are
+avoidable work under the policy lock. Neither stack establishes why
+the deadline expired.
+
+Run the differential test against the unmodified Android 17 checkout
+before applying the patch in a separate build tree. From the port root
+
+```sh
+PORT=$PWD
+AOSP="$AOSP" python3 -B -m unittest discover -s polaroid -p test_audio_port_vector.py
+git -C "$AOSP/frameworks/av" apply "$PORT/polaroid/android/mid4x10-audio-port-vector.patch"
+# In the configured Android build shell
+m libaudiopolicymanagerdefault systemimage
+```
+
+The test compiles both implementations with host endpoint doubles.
+It checks role and type filters, skipped stubs and duplicated outputs,
+order, generation, null generation pointers, empty lists and reuse.
+For five returned ports the first query made four vector allocations
+before the patch and one after it. The next identical query reused
+storage. The reservation includes filtered stubs and duplicates, so
+capacity may exceed the final number of ports.
+
+On the Cortex-A7 target one audio_port_v7 occupies 11,044 bytes.
+The linked Thumb function saved nine registers in both builds. Local
+stack adjustment fell from 11,076 to 28 bytes. This excludes callees.
+The function grew from 1,680 to 2,944 bytes. All 260 exported dynamic
+symbol names, types and bindings matched. The unmodified control
+rebuild differed from the guest library only in the 16-byte build ID.
+No Binder interface, permission check, HAL or TimeCheck limit changed.
+
+For the combined test use the same DW desktop, dummy_hcd and VP9
+window fixture. Replay the complete log with
+`python3 -B polaroid/tee_webvideo.py --window --usb --audio-continuity GUEST SECURE`.
+The host allocation check cannot establish audio continuity, latency
+or playback on the tablet.
+
 ### Private QEMU AudioRecord input probe
 
 Build a separate fixture for a disposable ARM virt VM with only
