@@ -13,6 +13,19 @@ from ram.build import build
 
 
 class WaitCardTest(unittest.TestCase):
+    @unittest.skipUnless(all(os.getenv(k) for k in ("SD_SELECTOR", "STOCK_DTB", "NETWORK_DTB")),
+                         "needs matched U-Boot, stock DTB and network DTB")
+    def test_power_selection(self):
+        from stock_pmic import fallback
+        selector = Path(os.environ["SD_SELECTOR"])
+        stock = Path(os.environ["STOCK_DTB"]).read_bytes()
+        network = Path(os.environ["NETWORK_DTB"]).read_bytes()
+        # The stock tree enables RK818. Only that run should try address 0x1c.
+        writes = fallback(selector, stock, stock=True)
+        self.assertEqual(fallback(selector, network), writes)
+        with self.assertRaisesRegex(ValueError, "unexpected PMIC probe path"):
+            fallback(selector, stock)
+
     def test_panic_override(self):
         line = "console=ttyGS0 rdinit=/init mem=512M storagemedia=sd"
         probe_sd.check_wait_args(line)
@@ -70,14 +83,14 @@ class WaitCardTest(unittest.TestCase):
             probe_sd.unpack(image, tree)
         with self.assertRaisesRegex(ValueError, "no-reboot"):
             probe_sd.unpack(pack(kernel, build(sd_wait=True), resource, BOOT), tree, panel=True)
-        self.simulated_card(True)
+        self.simulated_card(True, pmic_fallback=True)
 
-    def simulated_card(self, panel):
+    def simulated_card(self, panel, *, pmic_fallback=False):
         env = os.environ
         with tempfile.TemporaryDirectory() as tmp:
             output = Path(tmp) / "probe.raw"
             probe_sd.save(SimpleNamespace(
-                panel=panel, build=Path(env["WAIT_PANEL_BUILD" if panel else "PROBE_BUILD"]),
+                panel=panel, pmic_fallback=pmic_fallback, build=Path(env["WAIT_PANEL_BUILD" if panel else "PROBE_BUILD"]),
                 probe=Path(env["WAIT_PANEL_IMAGE" if panel else "SD_WAIT_IMAGE"]), parm=Path(env["STOCK_PARM"]),
                 selector=Path(env["SD_SELECTOR"]), inputs=Path(env["RKBIN_INPUTS"]), source=Path(env["RKDEV_SRC"]),
                 package=Path(env["MINI_LOADER"]), alias_qemu=Path(env["SD_WAIT_QEMU"]),

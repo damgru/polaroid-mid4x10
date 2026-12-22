@@ -1,0 +1,19 @@
+{
+  "tadu": 2,
+  "id": "t-8d55f995-3280-4c7e-a2a7-eb614da94a03",
+  "title": "Replay RK3126 stock U-Boot PMIC selection before Android radio power setup",
+  "state": "done",
+  "category": "general",
+  "type": "task",
+  "priority": "high",
+  "created": "2026-12-22",
+  "started": "2026-12-22",
+  "assignees": [
+    "agent:codex"
+  ],
+  "closed": "2026-12-22",
+  "result": "Replay RK3126 stock U-Boot PMIC selection before Android radio power setup",
+  "evidence": [
+    "Replayed stock U-Boot PMIC and fuel gauge selectors on four DTBs. Simulated RK818 NACK on stock only. No AXP192 selection. Verified nine fallback APLL writes in both QEMU boots, byte-identical SD card outputs and 18 tests."
+  ]
+}

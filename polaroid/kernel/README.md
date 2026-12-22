@@ -196,6 +196,31 @@ sleep calls. This is a staged replay with modeled hardware and debugger
 handoff. It omits BootROM selection, physical DDR initialization, USB
 transport, power cycling and recovery on the tablet.
 
+### Stock PMIC fallback before the kernel
+
+Add `--pmic-fallback` to either diskless `probe_sd.py` command for an
+additional ARM replay. The default profile and card contents stay
+unchanged. Use a new private output path. With SD_SELECTOR, STOCK_DTB
+and NETWORK_DTB set, run the stock comparison separately with Unicorn.
+
+```sh
+PYTHONPATH=polaroid python3 -B -m unittest test_probe_sd.WaitCardTest.test_power_selection
+```
+
+This separate execution starts at the relocated power callbacks with
+the specified DTB in global data. The stock tree led to an I2C probe
+at 0x1c for RK818. With a simulated negative response, the selector
+reported no PMIC. With the network and both diagnostic trees it made
+no I2C probe. The seven PMIC lookups omit AXP192, even with its node
+present in the factory tree. Other boot stages and the actual early
+tree selection remain unverified. Keep the GPIO mode check in place.
+
+After the initial 300 MHz APLL setup, the no-PMIC path requests
+600 MHz (24 MHz × 75 / 3 / 1). The replay models PLL lock and forwards
+nine clock writes to the QEMU CRU before Linux entry. Both diagnostic
+profiles passed register readback and booted to the wait loop. QEMU
+does not reproduce clock settling, CPU speed or supply voltage.
+
 ### Optional diskless LVDS indicator
 
 Use a separate kernel built from the same MMU_SRC as the VOP IOMMU

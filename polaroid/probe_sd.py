@@ -59,7 +59,7 @@ def check_handoff(path, base, size):
         require(cells(path, "/chosen", "linux,initrd-" + field) == (value,), "wrong probe ramdisk")
 
 
-def observe(sock, syms, *, panel=False):
+def observe(sock, syms, *, panel=False, clocks=()):
     """Trace PID 1 in an isolated board VM, without substituting a virt DTB."""
     def read(addr, n):
         value = bytes.fromhex(request(sock, f"m{addr:x},{n:x}").decode())
@@ -69,6 +69,16 @@ def observe(sock, syms, *, panel=False):
     def change(cmd, addr):
         require(request(sock, f"{cmd}1,{addr:x},4") == b"OK", "cannot change probe breakpoint")
 
+    if clocks:
+        from stock_clocks import CRU
+        for offset, value in clocks:
+            command = f"M{CRU + offset:x},4:" + struct.pack("<I", value).hex()
+            require(request(sock, command) == b"OK", "cannot replay APLL write")
+        for offset, expected in ((0, 0x304b), (4, 0x1441), (8, 0), (0x40, 0x1001),
+                                 (0x44, 0x300), (0x48, 0x1113)):
+            require(read(CRU + offset, 4) == struct.pack("<I", expected),
+                    f"unexpected fallback CRU value at {offset:#x}")
+        print("PASS simulated U-Boot PMIC fallback and APLL 600 MHz register readback")
     change("z", IMAGE)
     stages = ["init_IRQ", "time_init", "rest_init", "run_init_process"]
     keys = [*stages, "panic", "sys_reboot", "sys_pause", "sys_write", "sys_clock_nanosleep"]
@@ -148,6 +158,10 @@ def assemble(args, tmp):
     panel = getattr(args, "panel", False)
     name = "rk3126-midb147pce51-wait.dtb" if panel else "rk3126-midb147pce51-probe.dtb"
     tree = wait_tree(read_local(args.build / name, BOOT), panel_build=args.build if panel else None)
+    clocks = ()
+    if getattr(args, "pmic_fallback", False):
+        from stock_pmic import fallback
+        clocks = fallback(args.selector, tree)
     image = read_local(args.probe, BOOT)
     kernel, ramdisk = unpack(image, tree, panel=panel)
     require(kernel == read_local(args.build / "arch/arm/boot/zImage", BOOT), "probe kernel mismatch")
@@ -202,7 +216,7 @@ def assemble(args, tmp):
     decompress(jumps[0][4], kernel, r2, raw, blob, external_ramdisk=(base, ramdisk),
                memory_mib=1536, loader_regs=jumps[0], alias_qemu=args.alias_qemu,
                gic_alias=True, diskless_board=True, cntfrq=24000000,
-               after_image=lambda sock: observe(sock, syms, panel=panel))
+               after_image=lambda sock: observe(sock, syms, panel=panel, clocks=clocks))
     return card
 
 
@@ -218,6 +232,8 @@ def save(args):
 if __name__ == "__main__":
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--panel", action="store_true", help="verify the LVDS diagnostic framebuffer")
+    parser.add_argument("--pmic-fallback", action="store_true",
+                        help="simulate U-Boot PMIC selection and apply its APLL writes to QEMU")
     parser.add_argument("--alias-qemu", type=Path, required=True)
     parser.add_argument("--sectors", type=int, required=True)
     for name in ("build", "probe", "parm", "selector", "inputs", "source", "package", "output"):
