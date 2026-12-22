@@ -219,11 +219,13 @@ class SharedMonitorTransferTest(unittest.TestCase):
     def test_dw_environment_is_private_to_guest(self):
         from ram.rockchip_boot import monitor_env
         with patch.dict(os.environ, MID4X10_EMPTY_SLOT="1", MID4X10_CARD="0", MID4X10_GIC_ALIAS="0",
-                        MID4X10_LVDS="1", MID4X10_RNG="1"):
+                        MID4X10_LVDS="1", MID4X10_RNG="1", MID4X10_POWER_KEY="1"):
             env = monitor_env(Path("qemu"))
             self.assertEqual(env["MID4X10_CARD"], "1")
             self.assertEqual(env["MID4X10_GIC_ALIAS"], "1")
             self.assertNotIn("MID4X10_EMPTY_SLOT", env)
+            self.assertNotIn("MID4X10_POWER_KEY", env)
+            self.assertNotIn("MID4X10_POWER_KEY", monitor_env(None))
             self.assertNotIn("MID4X10_LVDS", env)
             self.assertEqual(monitor_env(Path("qemu"), lvds=True)["MID4X10_LVDS"], "1")
             self.assertNotIn("MID4X10_LVDS", monitor_env(None))

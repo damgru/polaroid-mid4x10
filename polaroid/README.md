@@ -2044,6 +2044,41 @@ On a separate boot with that binary, mux checks, a card and dummy_hcd,
 `dumpsys -t 90 input` after BatteryService listed both gpio-keys and
 adc-keys in the input reader with zero keys down. This is a snapshot
 of Android input state, not evidence of delivery of either edge.
+
+For an active press, enable `MID4X10_POWER_KEY=1` only in the DW QEMU
+process with the GIC alias and card or empty slot. The regular monitor
+clears inherited values. This redirects the 100 ms QMP power button
+from PL061 to GPIO2_B2 and models the v1 level interrupt for that pin
+only. Leave virtio-mmio transport 22 unused because it shares SPI 38.
+The register test checks the mask, raw status, EOI, both polarity
+changes and GIC pending bit. No OS or disk is needed for this part.
+
+For the separate Android capture use a disposable SD guest only.
+In that copy add `input` to the console service groups in
+`/system/etc/init/hw/init.rc` before building the image. Keep the shell
+UID and SELinux policy. The stock console groups yielded permission
+denied on both event nodes. Give QEMU a private Unix QMP socket and
+run the following line on the guest serial console.
+
+```sh
+echo MID4X10-key-ready; timeout 60 getevent -lt -c 4 && echo MID4X10-key-end
+```
+
+After the ready line and gpio-keys device announcement, negotiate
+qmp_capabilities and issue system_powerdown once on that VM socket.
+Replay the captured serial output together with the register test.
+
+```sh
+DW_KEY_QEMU="$IRQ_QEMU" DW_KEY_LOG="$PRIVATE/normal.log" PYTHONPATH=polaroid \
+  python3 -B -m unittest test_dw_irq.DwIrqTest.test_power_key_bank_irq \
+    test_power_key.DwPowerKeyTest
+```
+
+In the ARMv7 SD guest with OP-TEE the gpio-keys device reported
+KEY_POWER DOWN at 157.544368 s and UP at 157.644659 s, each followed
+by SYN_REPORT. This tests evdev delivery. Framework sleep, resume and
+physical switch behavior remain unverified.
+
 To check the Linux writes, add the following argument to QEMU for
 each of the four negative SD guard cases, substituting the case name
 from the parent directory of its secure.log. Use a private trace directory.

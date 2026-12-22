@@ -1,7 +1,10 @@
 """Compile the virtual DW-MMC IRQ logic and exercise command/data ordering."""
+import json
 import os
 import re
 import select
+import socket
+import time
 from pathlib import Path
 import subprocess
 import tempfile
@@ -56,7 +59,7 @@ class DwIrqTest(unittest.TestCase):
                             vm.kill()
                             raise
 
-    def probe_gpio_and_cmd0(self, vm, present, strict):
+    def registers(self, vm):
         def access(address, value=None):
             request = f"readl {address:#x}" if value is None else f"writel {address:#x} {value:#x}"
             vm.stdin.write((request + "\n").encode())
@@ -66,6 +69,10 @@ class DwIrqTest(unittest.TestCase):
             if value is None:
                 return int(reply[1], 16)
 
+        return access
+
+    def probe_gpio_and_cmd0(self, vm, present, strict):
+        access = self.registers(vm)
         # GPIO2_B2 (KEY_POWER) and GPIO2_A3 (card detect) are active low.
         pins = access(0x20084050)
         self.assertTrue(pins & (1 << 10), "power key held at reset")
@@ -97,6 +104,79 @@ class DwIrqTest(unittest.TestCase):
             cmd0(timeout)
             access(reg, 1)
             cmd0(done)
+
+    @unittest.skipUnless(os.getenv("DW_KEY_QEMU"), "requires the RK3126 GPIO key model")
+    def test_power_key_bank_irq(self):
+        from ram.rockchip_boot import monitor_env
+        binary = Path(os.environ["DW_KEY_QEMU"]).resolve(strict=True)
+        env = monitor_env(binary)
+        env["MID4X10_POWER_KEY"] = "1"
+        with tempfile.TemporaryDirectory(dir="/tmp") as tmp:
+            # No disk or OS. Spin in ARM state while the 100 ms key timer runs.
+            (Path(tmp) / "spin").write_bytes(bytes.fromhex("feffffea"))
+            cmd = [binary, "-machine", "virt,secure=off,gic-version=2,highmem=off", "-cpu", "cortex-a7",
+                   "-m", "1024", "-nodefaults", "-nic", "none", "-display", "none", "-monitor", "none",
+                   "-S", "-qtest", "stdio", "-qtest-log", os.devnull, "-bios", "spin",
+                   "-qmp", "unix:qmp,server=on,wait=off"]
+            with subprocess.Popen(cmd, cwd=tmp, env=env, stdin=subprocess.PIPE, stdout=subprocess.PIPE,
+                                  bufsize=0) as vm:
+                try:
+                    access = self.registers(vm)
+                    self.assertEqual(access(0x20084050), 1 << 10)
+                    with socket.socket(socket.AF_UNIX) as sock:
+                        sock.settimeout(5)
+                        sock.connect(str(Path(tmp) / "qmp"))
+                        with sock.makefile("rb") as stream:
+                            self.assertIn("QMP", json.loads(stream.readline()))
+                            self.exercise_key(access, sock, stream)
+                finally:
+                    vm.terminate()
+                    try:
+                        vm.wait(timeout=5)
+                    except subprocess.TimeoutExpired:
+                        vm.kill()
+                        raise
+
+    def exercise_key(self, access, sock, stream):
+        def command(name):
+            sock.sendall(json.dumps({"execute": name}).encode() + b"\n")
+            for _ in range(32):
+                reply = json.loads(stream.readline())
+                if "event" not in reply:
+                    self.assertIn("return", reply)
+                    return
+            self.fail("missing QMP response")
+
+        bank, key = 0x20084000, 1 << 10
+        # SPI 38 maps to INTID 70, bit 6 in GICD_ISPENDR2. The qtest
+        # reader uses nonsecure transactions, hence secure=off above.
+        def check(high, raw, pending):
+            until = time.monotonic() + 3
+            while access(bank + 0x50) != high and time.monotonic() < until:
+                time.sleep(0.01)
+            self.assertEqual(access(bank + 0x50), high)
+            self.assertEqual(access(bank + 0x44), raw)
+            self.assertEqual(access(bank + 0x40), pending)
+            self.assertEqual(access(0x10139208) & 64, 64 if pending else 0)
+
+        command("qmp_capabilities")
+        access(0x10139108, 64)
+        access(bank + 0x30, key)
+        check(key, 0, 0)
+        command("system_powerdown")
+        check(0, key, 0)
+        access(bank + 0x34, 0xffffffff ^ key)
+        check(0, key, key)
+        access(bank + 0x4c, key)
+        check(0, key, key)
+        # Match the polarity reversal in Linux rockchip_irq_demux.
+        access(bank + 0x3c, key)
+        check(0, 0, 0)
+        command("cont")
+        check(key, key, key)
+        command("stop")
+        access(bank + 0x3c, 0)
+        check(key, 0, 0)
 
     @unittest.skipUnless(os.getenv("DW_MUX_TRACES"), "needs the four private SD guard write traces")
     def test_sd_linux_handoff(self):

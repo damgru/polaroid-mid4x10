@@ -1,0 +1,19 @@
+{
+  "tadu": 2,
+  "id": "t-5074ecef-0c87-47d4-af73-8e28e32e7273",
+  "title": "Exercise GPIO2_B2 power key edges and RK3126 GPIO bank interrupts on the SD guest",
+  "state": "done",
+  "category": "general",
+  "type": "task",
+  "priority": "high",
+  "created": "2026-12-22",
+  "started": "2026-12-22",
+  "assignees": [
+    "agent:codex"
+  ],
+  "closed": "2026-12-22",
+  "result": "Exercise GPIO2_B2 power key edges and RK3126 GPIO bank interrupts on the SD guest",
+  "evidence": [
+    "QEMU 10.2.1 register test passed for masked and unmasked GPIO2_B2 and SPI 38. Android 17 OP-TEE DW card guest, shell with input group on a disposable image, getevent received DOWN and UP 100291 us apart with both SYN_REPORT frames. 42 tests passed, 14 skipped. No physical input or suspend claim."
+  ]
+}
