@@ -13,6 +13,7 @@
   ],
   "notes": [
     "ARMv7 CFI build verified, 260 exported dynamic symbols unchanged. Five-port host comparison gave 4 vs 1 vector allocations. ARM stack frame decreased from 11112 to 64 bytes. Combined USB and VP9 trial started with the new library and unchanged timeout. Check full audio continuity before crediting a runtime improvement.",
-    "Patched ARM guest still lost audioserver to setStreamVolumeIndex at 5006.79 ms before VP9. Sampled thread in joinThreadPool ioctl. No listAudioPorts latency conclusion."
+    "Patched ARM guest still lost audioserver to setStreamVolumeIndex at 5006.79 ms before VP9. Sampled thread in joinThreadPool ioctl. No listAudioPorts latency conclusion.",
+    "Original-library WebView control aborted at 6450.9727 ms in listAudioPorts. Matched baseline build ID and Thumb PC 0x65238 to manager entry before stack allocation. Binder dispatch and service mutex acquisition are in the timeout scope."
   ]
 }

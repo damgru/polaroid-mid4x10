@@ -69,10 +69,15 @@ BRIEF = re.compile(r"^[ID]/(?P<tag>PackageManager|ArtService|artd) *\( *(?P<pid>
 
 TOUCH_APK = "/system/app/MidTouchProbe/MidTouchProbe.apk"
 TOUCH_PACKAGE = "org.mid4x10.touchprobe"
+WEB_APK = "/system/app/MidWebProbe/MidWebProbe.apk"
+LAUNCHER = "/system/system_ext/priv-app/Launcher3QuickStep"
+HOME_APK = LAUNCHER + "/Launcher3QuickStep.apk"
 
 
-def audit(lines, candidate, *, brief=False, touch=False, media_speed=False):
+def audit(lines, candidate, *, brief=False, touch=False, media_speed=False, web_launcher=None):
     """Brief serial traces supply order only. Never infer an elapsed time from them."""
+    if web_launcher is not None:
+        check(candidate and not touch and web_launcher in ("verify", "speed"), "invalid WebView launcher profile")
     check(not media_speed or candidate, "media speed requires prebuilt artifacts")
     check(len(PATHS) == len(TARGETS) == 21, "invalid target table")
     start = batch = last = None
@@ -82,10 +87,16 @@ def audit(lines, candidate, *, brief=False, touch=False, media_speed=False):
     seen = set()
     started = set()
     names = {path: name for name, path in TARGETS.items()}
+    probe = None
     if touch:
-        names[TOUCH_APK] = TOUCH_PACKAGE
+        probe = TOUCH_APK
+        names[probe] = TOUCH_PACKAGE
+    elif web_launcher:
+        probe = WEB_APK
+        names[probe] = "org.mid4x10.webprobe"
+        names[HOME_APK] = "com.android.launcher3"
     expected_paths = set(names)
-    batch_size = 98 if touch else 97
+    batch_size = 98 if probe else 97
     codes = {encoded(path): path for path in PATHS}
     wall = 0
     for i, line in enumerate(lines, 1):
@@ -114,8 +125,10 @@ def audit(lines, candidate, *, brief=False, touch=False, media_speed=False):
                   reason + "unexpected or repeated ART batch")
             batch = position
         elif tag == "artd" and body.startswith("GetBestInfo: "):
-            if touch and TOUCH_APK in body:
-                target = TOUCH_APK
+            if probe and probe in body:
+                target = probe
+            elif web_launcher and LAUNCHER + "/" in body:
+                target = HOME_APK
             else:
                 if "apex@" not in body and "/apex/" not in body:
                     continue
@@ -126,6 +139,9 @@ def audit(lines, candidate, *, brief=False, touch=False, media_speed=False):
                 continue
             expected = (selected(target, media_speed=media_speed) if candidate and target in PATHS else
                         "GetBestInfo: " + target + " has no usable artifacts")
+            if target == HOME_APK:
+                expected = (f"GetBestInfo: odex next to the dex file ({LAUNCHER}/oat/arm/Launcher3QuickStep.odex)"
+                            f" is kOatUpToDate with filter '{web_launcher}' executable 'false'")
             if brief and body.startswith(expected):
                 suffix = body[len(expected):]
                 if re.fullmatch(r"\[ *\d+\.\d{6}\] read (?:descriptors|strings)", suffix):
@@ -141,7 +157,7 @@ def audit(lines, candidate, *, brief=False, touch=False, media_speed=False):
             args = body.split()
             paths = [arg.split("=", 1)[1] for arg in args if arg.startswith("--zip-location=")]
             check(len(paths) == 1 and paths[0] in seen - started
-                  and (not candidate or (touch and paths[0] == TOUCH_APK))
+                  and (not candidate or paths[0] == probe)
                   and paths[0] not in results and "--compiler-filter=verify" in args
                   and "--instruction-set=arm" in args and "--compilation-reason=first-boot" in args,
                   reason + "unexpected dex2oat invocation")
@@ -157,7 +173,7 @@ def audit(lines, candidate, *, brief=False, touch=False, media_speed=False):
             if path in expected_paths:
                 check(pkg == names[path] and not flags and path in seen and proof_time[path] <= position,
                       reason + "missing matching ART evidence for " + names[path])
-                if not candidate or path == TOUCH_APK:
+                if not candidate or path == probe:
                     check(path in started and status == "PERFORMED" and int(ms) > 0
                           and int(size) > 0 and before == "0", reason + "missing fresh dexopt")
                     wall += int(ms)
@@ -167,7 +183,7 @@ def audit(lines, candidate, *, brief=False, touch=False, media_speed=False):
             else:
                 check(path.startswith("/system/") and not flags and pkg not in TARGETS,
                       reason + "unexpected profile")
-            if path not in expected_paths or (candidate and path in PATHS):
+            if path not in expected_paths or (candidate and path != probe):
                 check(status == "SKIPPED" and ms == cpu == size == before == "0",
                       reason + "not a zero-cost SKIPPED result")
             results[path] = pkg
@@ -176,15 +192,16 @@ def audit(lines, candidate, *, brief=False, touch=False, media_speed=False):
     check(seen == expected_paths and expected_paths <= results.keys() and NO_CODE in results
           and len(results) == batch_size, "incomplete batch: %d/%d results, %d/%d ART paths" %
           (len(results), batch_size, len(seen), len(expected_paths)))
+    from_system = len(expected_paths - {probe}) if candidate else 0
     if brief:
-        return results, {"apk_performed": len(started), "apk_from_system": 21 if candidate else 0,
+        return results, {"apk_performed": len(started), "apk_from_system": from_system,
                          "dex2oat_wall_sum_ms": wall, "batch_to_last_result_s": None}
 
     def stamp(v):
         return datetime.datetime.strptime("2000-" + v, "%Y-%m-%d %H:%M:%S.%f")
     elapsed = (stamp(last) - stamp(batch)).total_seconds()
     check(stamp(start) <= stamp(batch) and 0 <= elapsed < 86400, "invalid timestamps")
-    return results, {"apk_performed": len(started), "apk_from_system": 21 if candidate else 0,
+    return results, {"apk_performed": len(started), "apk_from_system": from_system,
                      "dex2oat_wall_sum_ms": wall, "batch_to_last_result_s": round(elapsed, 6)}
 
 

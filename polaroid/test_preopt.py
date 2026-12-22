@@ -63,6 +63,31 @@ class AuditTests(unittest.TestCase):
         with self.assertRaises(ValueError):
             audit([line.replace("filter 'verify'", "filter 'speed'") for line in rows], True, media_speed=True)
 
+    def test_web_probe_requires_matching_prebuilt_launcher(self):
+        for mode in ("verify", "speed"):
+            rows = [r.replace("MidTouchProbe", "MidWebProbe").replace("touchprobe", "webprobe")
+                    for r in fixture(True, touch=True)]
+            index = next(i for i, r in enumerate(rows) if "sample.app0]" in r)
+            root = "/system/system_ext/priv-app/Launcher3QuickStep"
+            rows[index] = rows[index].replace("sample.app0", "com.android.launcher3").replace(
+                "/system/app/Sample0/Sample0.apk", root + "/Launcher3QuickStep.apk")
+            rows.insert(index, rows[index].split("ArtService")[0] + "artd    : GetBestInfo: odex next to the dex file ("
+                        + root + f"/oat/arm/Launcher3QuickStep.odex) is kOatUpToDate with filter '{mode}' executable 'false'")
+            _, stats = audit(rows, True, web_launcher=mode)
+            self.assertEqual((stats["apk_performed"], stats["apk_from_system"]), (1, 22))
+            for wrong in (None, "speed" if mode == "verify" else "verify", "unknown"):
+                with self.assertRaises(ValueError):
+                    audit(rows, True, web_launcher=wrong)
+            with self.assertRaises(ValueError):
+                audit(rows, True, touch=True, web_launcher=mode)
+            for i, old, new in ((index, "kOatUpToDate", "kOatOutOfDate"), (index, "697", "777"),
+                                (index + 1, "SKIPPED", "PERFORMED"), (index + 1, "sizeBytes=0", "sizeBytes=1"),
+                                (index + 1, "com.android.launcher3", "sample.app0")):
+                bad = rows.copy()
+                bad[i] = bad[i].replace(old, new)
+                with self.assertRaises(ValueError):
+                    audit(bad, True, web_launcher=mode)
+
     def test_only_explicit_touch_build_compiles_one_extra_apk(self):
         rows = fixture(True, touch=True)
         results, stats = audit(rows, True, touch=True)

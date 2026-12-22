@@ -706,7 +706,7 @@ def verify_desktop(log):
     return _desktop_sample(log, server, dump)
 
 
-def verify_early_home(log):
+def verify_early_home(log, *, web_launcher=None):
     """A second independent window sample, never a substitute for user boot completion."""
     from ram.secure_guest import early_home_server
     # A kernel USB message can arrive between the last byte of the
@@ -722,6 +722,14 @@ def verify_early_home(log):
     server = early_home_server(log[:wake[0].start()])
     require(server and not re.search(rb"^I/UserController *\( *\d+\): Finished processing BOOT_COMPLETED for u0\r*$",
                                      log[:dump.end()], re.M), "missing early home interval")
+    if web_launcher is not None:
+        from check_preopt import audit
+        ready = list(re.finditer(rb"^I/boot_progress_ams_ready\( *(\d+)\): \d+\r*$", log, re.M))
+        require(len(ready) == 1 and ready[0][1] == server, "ambiguous AMS readiness")
+        prefix = log[:ready[0].start()]
+        require(re.search(rb"^I/PackageManager *\( *" + server + rb"\): Starting boot dexopt for reason first-boot\r*$",
+                          prefix, re.M), "launcher dexopt belongs to a different server")
+        audit(prefix.decode(errors="replace").splitlines(), True, brief=True, web_launcher=web_launcher)
     return _desktop_sample(log, server, dump)
 
 

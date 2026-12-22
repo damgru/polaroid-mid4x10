@@ -2880,6 +2880,17 @@ Before the video test, setStreamVolumeIndex timed out at 5006.79 ms.
 The sampled Binder thread was already in joinThreadPool via ioctl.
 This stack does not locate the delay or measure listAudioPorts speed.
 
+In a separate WebView window control run with the original library,
+TimeCheck reported 6450.9727 ms elapsed for listAudioPorts and audioserver
+aborted. The library build ID matched the baseline. The top frame at
+0x65238 was the first Thumb instruction (register save) in the manager,
+before stack allocation. AudioPolicyService.cpp starts TimeCheck before
+Binder dispatch to the implementation. AudioPolicyInterfaceImpl.cpp
+converts arguments, obtains attribution and acquires mMutex before calling
+the manager. The sample cannot distinguish descheduling, a page fault or
+lock contention. Measure Binder thread scheduling and lock acquisition
+before attributing this timeout to vector growth.
+
 ### Private QEMU AudioRecord input probe
 
 Build a separate fixture for a disposable ARM virt VM with only
@@ -6471,6 +6482,28 @@ card assembly. Run fresh snapshots, check ART's selected filter and
 compare `verify_early_home` results only for successful, unambiguous
 launcher samples. Check audio and later focus independently. A completed
 build or a boot event alone does not establish a performance improvement.
+
+Both USB guests (pulse enabled and skipped) reported an up-to-date
+Launcher3 ODEX with filter `speed`. The two matching controls reported
+`verify`. In all four batches of 98 packages ArtService reported
+`actualCompilerFilter=verify` and `SKIPPED` with zero dex2oat work for
+Launcher3. Only MidWebProbe required compilation. The artd inspection
+reports `executable 'false'`. It identifies the artifact, without proving
+which pages the running launcher executed.
+
+For the private serial log, validate the first-boot batch before AMS
+readiness and match its server to the focused desktop. Use `verify` for
+a control and `speed` for a precompiled guest. A missing duration remains
+`None` and must be excluded from timing comparisons.
+
+```sh
+PYTHONPATH=polaroid python3 -B - "$GUEST" speed <<'PY'
+from pathlib import Path
+import sys
+from tee_image import verify_early_home
+print(verify_early_home(Path(sys.argv[1]).read_bytes(), web_launcher=sys.argv[2]))
+PY
+```
 
 #### Why staging must unshare ext4 blocks
 
