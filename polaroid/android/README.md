@@ -994,6 +994,26 @@ git -C "$AOSP/frameworks/base" apply "$PORT/polaroid/android/mid4x10-vm-assetman
 m libandroid_runtime systemimage
 ```
 
+The first paired single-core boot sample had 9,039 µs elapsed and
+3,231 µs thread CPU after copying. In the order above the four elapsed
+intervals were 4,147 / 202 / 93 / 4,597 µs and the CPU intervals were
+398 / 193 / 91 / 2,549 µs. Both sums matched the aggregate and none
+of the four reported a major fault. This fast startup call does not
+explain the earlier 55-second delay under load.
+
+In the separate single-core SurfaceFlinger scheduling trial, TimeCheck
+reported registerClient at 5,119 ms and listAudioPorts at 15,487 ms on
+the same Binder thread. The requests were scheduled 6.438 s apart.
+The two captured listAudioPorts PCs matched the older instrumented
+audioserver build ID. Clearing the Thumb bit and using
+`llvm-addr2line -i` mapped them to the CPU clock reads before taking
+the mutex and after copying the list under the mutex. A registerClient
+abort message can thus accompany a stack from a later request. Neither
+snapshot measures time spent in clock_gettime. The service restarted
+and the video test timed out after two mismatched reads. The matched
+control without the scheduling change also failed the window test,
+with 60 mismatches and no observed audio policy timeout.
+
 The ARMv7 control rebuild differed from the guest library only in the
 16-byte build ID. The instrumented version kept all 2309 exported dynamic
 symbols. Match `W/AssetManagerTime` against the system_server PID from
