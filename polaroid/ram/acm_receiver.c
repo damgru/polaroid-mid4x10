@@ -76,6 +76,13 @@ static void receiver(void)
 void _start(void)
 {
     if (syscall5(20, 0, 0, 0, 0, 0) == 1) {
+#ifdef ACM_PMIC_BUS
+        // Only the test wrapper loads the virtual adapter. PID 1 loads its own client.
+        long fd = syscall5(5, (word)"/mid4x10_bus_test.ko", 0, 0, 0, 0);
+        if (fd < 0 || syscall5(379, fd, (word)"", 0, 0, 0))
+            syscall5(1, 1, 0, 0, 0, 0);
+        syscall5(6, fd, 0, 0, 0, 0);
+#endif
         long pid = syscall5(2, 0, 0, 0, 0, 0);
         if (pid > 0) {
             const char *args[] = {"/init", 0};

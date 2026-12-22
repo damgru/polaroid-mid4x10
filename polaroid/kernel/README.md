@@ -866,6 +866,32 @@ does not accept them. Verify the pull-up supply and cold boot conditions
 before considering hardware use. Input-high readings on the running
 factory kernel establish neither voltage nor cold boot power sequencing.
 
+To run the same snapshot PID 1 with a virtual AXP192 and both ends of
+the USB connection in a single ARM guest, reuse the patched Linux export
+and loopback configuration from the full software disconnect test above.
+Keep the combined build separate from all board kernels.
+
+~~~sh
+combined=$(mktemp -d)
+cp "$loop/out/.config" "$combined/.config"
+"$loop/linux/scripts/config" --file "$combined/.config" -e MODULES -e I2C -e POWER_SUPPLY
+make -s -C "$loop/linux" O="$combined" ARCH=arm LLVM=1 olddefconfig
+make -s -C "$loop/linux" O="$combined" ARCH=arm LLVM=1 -j4 zImage modules
+make -s -C "$loop/linux" O="$combined" ARCH=arm LLVM=1 \
+    M="$PWD/polaroid/kernel/axp192" MO="$combined/axp192" MID4X10_TEST=1 modules
+SD_ACM_SNAPSHOT_BUILD="$combined" PYTHONPATH=polaroid \
+    python3 -B -m unittest -v test_probe_acm.ACMTest.test_snapshot_replug
+~~~
+
+The virtual adapter is loaded by the test wrapper before it executes
+the diagnostic init. The test checks the two single-byte reads, rejects
+register writes and requires at least two matching ttyACM0 reports on
+each side of a full dummy_udc disconnect with distinct USB device
+numbers. The inputs are REG95H 85 and 00 with REG96H 0d, then a failed
+second read. In the last case both connections must report unavailable.
+This tests the cached report path independently of RK3126 electrical
+timing, the physical USB controller and boot media.
+
 ### SDIO and speaker pin ownership
 
 The factory pinmux lists GPIO0_D6 (GPIO 30) under the SDIO PWREN

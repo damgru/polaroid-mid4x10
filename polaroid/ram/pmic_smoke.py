@@ -97,7 +97,7 @@ def verify(log, irq, ready):
         raise ValueError("unexpected radio mode check or GPIO sequence")
 
 
-def verify_snapshot(log, ready, fail_state):
+def verify_snapshot_bus(log, ready, fail_state):
     if any(key in log for key in (b"WARNING:", b"BUG:", b"Kernel panic", b"invalid transfer",
                                   b"AXP20x variant", b"AXP20X driver loaded", b"MID4X10 PMIC write")):
         raise ValueError("unexpected kernel error, MFD probe or register write")
@@ -106,14 +106,18 @@ def verify_snapshot(log, ready, fail_state):
         raise ValueError("unexpected snapshot reads")
     mode = b"85" if ready else b"00"
     expected = [] if fail_state else [b"REG95=" + mode + b" REG96=0d"]
-    report = b"unavailable" if fail_state else expected[0]
+    if (re.findall(rb"AXP192 snapshot (.*)$", log, re.M) != expected
+            or log.count(b"AXP192 state read failed") != int(fail_state)):
+        raise ValueError("unexpected snapshot result")
+    return b"unavailable" if fail_state else expected[0]
+
+
+def verify_snapshot(log, ready, fail_state):
+    report = verify_snapshot_bus(log, ready, fail_state)
     if re.findall(rb"MIDB147PCE51: AXP192 (.*)$", log, re.M) != [report, report]:
         raise ValueError("unexpected cached snapshot reports")
-    if (re.findall(rb"AXP192 snapshot (.*)$", log, re.M) != expected
-            or log.count(b"AXP192 state read failed") != int(fail_state)
-            or log.count(b"MID4X10 snapshot poweroff") != 1
-            or log.count(b"reboot: Power down") != 1):
-        raise ValueError("unexpected snapshot result")
+    if log.count(b"MID4X10 snapshot poweroff") != 1 or log.count(b"reboot: Power down") != 1:
+        raise ValueError("unexpected snapshot shutdown")
 
 
 def run(kernel, modules):

@@ -1,0 +1,22 @@
+{
+  "tadu": 2,
+  "id": "t-f68969fb-ed58-4b73-846a-a3b8cbe1e4dc",
+  "title": "Exercise real ARM snapshot PID 1 with virtual I2C and USB re-enumeration together",
+  "state": "done",
+  "category": "general",
+  "type": "task",
+  "priority": "high",
+  "created": "2026-12-22",
+  "started": "2026-12-22",
+  "assignees": [
+    "agent:codex"
+  ],
+  "notes": [
+    "Combined the dummy UDC restart test with the virtual adapter. Keep the extra adapter in the QEMU wrapper only."
+  ],
+  "closed": "2026-12-22",
+  "result": "Exercise real ARM snapshot PID 1 with virtual I2C and USB re-enumeration together",
+  "evidence": [
+    "20 baseline tests passed plus one separately executed integration test with three ARM guest boots. Two matching ttyACM0 reports before and after new enumeration for 85/0d, 00/0d and unavailable. Two single-byte reads per boot and zero register writes. README check passed."
+  ]
+}
