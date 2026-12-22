@@ -101,6 +101,29 @@ class SeederTest(unittest.TestCase):
 
 
 class JitterSeederTest(unittest.TestCase):
+    def test_queued_requests(self):
+        from ram.seeder_queue import check_log as check_queue
+        log = b"""binderfs protocol 8 x3 ready
+queue pending before exec=16
+jent-init conditioned 192 bytes
+queue startup complete=16
+jent-init reseeded after 256 requests
+jent-init reseeded after 256 requests
+queue complete=513 bytes=496 EOF each
+Android child exited cleanly
+reboot: Restarting system
+"""
+        check_queue(log.replace(b"\n", b"\r\n"))
+        for line in log.splitlines(keepends=True):
+            with self.subTest(line=line), self.assertRaises(ValueError):
+                check_queue(log.replace(line, b"", 1))
+        lines = log.splitlines(keepends=True)
+        for bad in (log + lines[4], log + b"queue failed", log + b"Kernel panic",
+                    log.replace(b"exec=16", b"exec=160"), log.replace(b"496", b"495"),
+                    b"".join(lines[:1] + [lines[2], lines[1]] + lines[3:])):
+            with self.assertRaises(ValueError):
+                check_queue(bad)
+
     def test_guest_requires_exact_reseed_boundaries(self):
         from ram.jitter_smoke import check_log as check_jitter
 
