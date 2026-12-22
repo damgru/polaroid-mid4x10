@@ -41,13 +41,23 @@ static int radio_get(struct gpio_chip *gc, unsigned int offset)
 
 static int radio_update(struct regmap *map, unsigned int offset, int value)
 {
+	unsigned int state;
+	bool changed;
 	int ret = radio_check_mode(map);
 
 	if (ret)
 		return ret;
 	/* Output latch: 0 sinks current, 1 releases to the board pull-up. */
-	return regmap_update_bits(map, AXP192_GPIO4_3_STATE, BIT(offset),
-				  value ? BIT(offset) : 0);
+	ret = regmap_update_bits_check(map, AXP192_GPIO4_3_STATE, BIT(offset),
+				       value ? BIT(offset) : 0, &changed);
+	if (ret || offset || !changed)
+		return ret;
+
+	/* Verify only the WLAN latch. Bluetooth can change between transfers. */
+	ret = regmap_read(map, AXP192_GPIO4_3_STATE, &state);
+	if (ret)
+		return ret;
+	return !!(state & BIT(offset)) == !!value ? 0 : -EIO;
 }
 
 static int radio_set(struct gpio_chip *gc, unsigned int offset, int value)

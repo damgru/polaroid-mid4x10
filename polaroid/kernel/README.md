@@ -1140,8 +1140,14 @@ value. The board provider therefore retries a failed WLAN update once
 after 1–2 ms for EIO, EREMOTEIO or ETIMEDOUT. The retry checks the
 pin mode again and reads the volatile latch under the regmap lock.
 It preserves intervening Bluetooth updates and avoids a second write
-if the first succeeded despite a lost acknowledgement. Persistent
-failures are rate-limited in the kernel log and returned to the caller.
+if the first succeeded despite a lost acknowledgement.
+
+After a successful WLAN write, the provider reads volatile REG96H and
+checks GPIO3 alone. A stale latch returns EIO through the same bounded
+retry path. An update that already sees the requested bit needs no
+extra read. The Bluetooth setter retains its original behavior.
+The readback does not establish a voltage or detect a missing pull-up.
+Persistent failures are rate-limited in the kernel log and returned to the caller.
 MMC can still attempt enumeration after a persistent failure. H5 keeps
 its own Bluetooth error handling. The 100 ms board delays are unchanged.
 
@@ -1164,8 +1170,15 @@ python3 -B polaroid/ram/bionic_smoke.py "$AOSP" "$RADIO/arch/arm/boot/zImage" \
 The test module mid4x10_gpio_test exercises the same GPIO callbacks
 through Linux GPIO descriptors with an in-memory regmap. It tests both
 polarities, preservation of adjacent bits across all 256 initial bytes,
-unsafe modes including a stale cache, and simulated I/O failures. Keep
-the test module out of deployable images. QEMU does not exercise the
+unsafe modes including a stale cache, and simulated I/O failures.
+With the old provider the ARM test failed when the simulated PMIC
+acknowledged a write but retained the previous bit. For each reset
+polarity the rebuilt module recovered from one dropped update while
+preserving a concurrent Bluetooth change, returned EIO after two dropped
+updates and avoided rewriting after a failed verification read. In four
+additional emulated I²C boots the active mode still needed two radio
+writes and the unsafe mode allowed none, with and without the PMIC IRQ.
+Keep the test module out of deployable images. QEMU does not exercise the
 physical PMIC binding, power rails or radio hardware.
 
 ### Silead touch input

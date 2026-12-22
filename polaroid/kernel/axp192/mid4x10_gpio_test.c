@@ -13,6 +13,8 @@ struct fake_pmic {
 	unsigned int fail_read;
 	unsigned int fail_read_once;
 	bool fail_write;
+	unsigned int dropped_writes;
+	bool fail_readback;
 	int first_error;
 	bool lost_ack;
 	bool change_mode;
@@ -56,7 +58,14 @@ static int fake_write(void *ctx, unsigned int reg, unsigned int val)
 	}
 	if (pmic->fail_write)
 		return -EIO;
+	if (pmic->writes <= pmic->dropped_writes) {
+		if (pmic->change_bt)
+			pmic->state ^= BIT(1);
+		return 0;
+	}
 	pmic->state = val;
+	if (pmic->fail_readback)
+		pmic->fail_read_once = AXP192_GPIO4_3_STATE;
 	return 0;
 }
 
@@ -161,6 +170,33 @@ static int wlan_recovery(struct fake_pmic *pmic, struct gpio_desc *wlan)
 			    pmic->writes != 2 || pmic->state != (0xa0 | !reset))
 				return -EINVAL;
 		}
+
+		/* An acknowledged write can leave the WLAN latch unchanged. */
+		*pmic = (struct fake_pmic) {
+			.mode = 0x85, .state = 0xa2 | reset,
+			.dropped_writes = 1, .change_bt = true,
+		};
+		bits = reset;
+		if (gpiod_set_array_value_cansleep(1, &wlan, NULL, &bits) ||
+		    pmic->writes != 2 || pmic->state != (0xa0 | !reset))
+			return -EINVAL;
+
+		*pmic = (struct fake_pmic) {
+			.mode = 0x85, .state = 0xa2 | reset, .dropped_writes = 2,
+		};
+		bits = reset;
+		if (gpiod_set_array_value_cansleep(1, &wlan, NULL, &bits) != -EIO ||
+		    pmic->writes != 2 || pmic->state != (0xa2 | reset))
+			return -EINVAL;
+
+		/* A failed readback must not force a second, redundant write. */
+		*pmic = (struct fake_pmic) {
+			.mode = 0x85, .state = 0xa2 | reset, .fail_readback = true,
+		};
+		bits = reset;
+		if (gpiod_set_array_value_cansleep(1, &wlan, NULL, &bits) ||
+		    pmic->fail_read_once || pmic->writes != 1 || pmic->state != (0xa2 | !reset))
+			return -EINVAL;
 
 		/* The first write reached the chip despite the lost ACK. */
 		*pmic = (struct fake_pmic) {
