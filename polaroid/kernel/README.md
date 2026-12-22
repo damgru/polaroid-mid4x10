@@ -196,6 +196,27 @@ sleep calls. This is a staged replay with modeled hardware and debugger
 handoff. It omits BootROM selection, physical DDR initialization, USB
 transport, power cycling and recovery on the tablet.
 
+### Read-only comparison after reinserting a microSD
+
+For a separately prepared card, remove and reinsert it before reading
+so cached writes cannot stand in for readback. Identify the whole reader
+disk independently, leave all partitions unmounted and use its Linux
+name without `/dev/`. The private reference must be the exact validated
+image for that capacity, mode 0400. Use the same command for panel.raw.
+
+```sh
+python3 -B polaroid/check_sd_readback.py "$lab/wait.raw" "$READER_NAME"
+```
+
+The check requires 512-byte logical sectors, a normal SD ID block in
+the reference, matching geometry and a stable Linux disk sequence.
+It opens the reader read-only and exclusively. An unavailable or busy
+reader, short read, extra bytes or a mismatch fails the check. It compares
+the entire disk, including all sparse gaps and the last sector, and
+reports the first differing LBA without showing data. The stock Android
+geometry check retains its larger userdata requirement. A match cannot
+establish card identity, BootROM selection or recovery readiness.
+
 ### Stock PMIC fallback before the kernel
 
 Add `--pmic-fallback` to either diskless `probe_sd.py` command for an

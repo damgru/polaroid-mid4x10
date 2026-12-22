@@ -56,7 +56,7 @@ def sectors(snapshot):
     return int(match[1]) if match[1] else None
 
 
-def match_reader(count, name, root=Path("/sys/class/block")):
+def match_reader(count, name, root=Path("/sys/class/block"), *, android=True):
     """Check geometry only. Do not open the disk or infer identity from size."""
     from fit_sd_image import check_sectors, profile
     if not re.fullmatch(r"sd[a-z]+|mmcblk[0-9]+", name):
@@ -76,7 +76,7 @@ def match_reader(count, name, root=Path("/sys/class/block")):
     if field("queue/logical_block_size") != "512" or field("size") != str(count):
         raise ValueError("reader geometry differs from the tablet")
     check_sectors(count)
-    if count <= profile(4096)[0]:
+    if android and count <= profile(4096)[0]:
         raise ValueError("insufficient capacity for 4 GiB userdata")
     return count
 

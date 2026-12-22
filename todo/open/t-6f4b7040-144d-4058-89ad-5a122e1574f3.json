@@ -1,0 +1,17 @@
+{
+  "tadu": 2,
+  "id": "t-6f4b7040-144d-4058-89ad-5a122e1574f3",
+  "title": "Compare every sector of a reinserted rescue microSD with its private image before physical boot",
+  "state": "in_progress",
+  "category": "general",
+  "type": "task",
+  "priority": "high",
+  "created": "2026-12-22",
+  "started": "2026-12-22",
+  "assignees": [
+    "agent:codex"
+  ],
+  "notes": [
+    "Implemented exclusive read-only verification and tested two 31116288-sector private reference copies including last-byte corruption. All 17 tests passed. Physical reinserted reader verification remains pending."
+  ]
+}
