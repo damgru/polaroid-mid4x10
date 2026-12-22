@@ -12,6 +12,7 @@
     "agent:codex"
   ],
   "notes": [
-    "ARMv7 CFI build verified, 260 exported dynamic symbols unchanged. Five-port host comparison gave 4 vs 1 vector allocations. ARM stack frame decreased from 11112 to 64 bytes. Combined USB and VP9 trial started with the new library and unchanged timeout. Check full audio continuity before crediting a runtime improvement."
+    "ARMv7 CFI build verified, 260 exported dynamic symbols unchanged. Five-port host comparison gave 4 vs 1 vector allocations. ARM stack frame decreased from 11112 to 64 bytes. Combined USB and VP9 trial started with the new library and unchanged timeout. Check full audio continuity before crediting a runtime improvement.",
+    "Patched ARM guest still lost audioserver to setStreamVolumeIndex at 5006.79 ms before VP9. Sampled thread in joinThreadPool ioctl. No listAudioPorts latency conclusion."
   ]
 }

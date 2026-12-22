@@ -13,6 +13,7 @@
   ],
   "notes": [
     "Started the single-core DW window guest on a private copy with updated USB RC, ffs_config_prop, dummy_hcd and VM-only UDC label. Split policy compiled, enumeration at 119.27 s. Awaiting manager snapshot and post-boot frames. Optional USB and audio replay implemented. 28 tests passed.",
-    "High Speed enumeration at 119.27 s, successful USB manager state, PWM, LVDS, both home samples and audio through the final desktop observation. After WebView provider startup listAudioPorts timed out at 5041.77 ms with an empty TimeCheck stack. SIGABRT matched the audio server and thread. The combined replay correctly fails audio continuity."
+    "High Speed enumeration at 119.27 s, successful USB manager state, PWM, LVDS, both home samples and audio through the final desktop observation. After WebView provider startup listAudioPorts timed out at 5041.77 ms with an empty TimeCheck stack. SIGABRT matched the audio server and thread. The combined replay correctly fails audio continuity.",
+    "With dummy_hcd the first Canvas frame passed but 49 nonuniform PixelCopy samples mismatched, zero copy errors, VP9 timed out paused. Audio continuity replay failed."
   ]
 }

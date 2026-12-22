@@ -1005,6 +1005,11 @@ timeout unchanged. The tablet image audit rejects both timing probes
 in libandroid_runtime. The AssetManager rejection was verified on the
 temporary ARM image used as a VM-only fixture.
 
+In the single-core DW guest, two completed deletions in system_server
+took 6,365,004 and 3,590,557 us with just 409 and 166 us of thread CPU
+time respectively. Neither crossed the 10 s finalizer deadline.
+These clocks alone cannot distinguish runnable delay from lock waits.
+
 #### Timing native APK cleanup in a disposable VM
 
 Apply this patch only to a separate frameworks/base checkout for the
@@ -2711,6 +2716,11 @@ window fixture. Replay the complete log with
 `python3 -B polaroid/tee_webvideo.py --window --usb --audio-continuity GUEST SECURE`.
 The host allocation check cannot establish audio continuity, latency
 or playback on the tablet.
+
+With the patched library the single-core guest still lost audioserver.
+Before the video test, setStreamVolumeIndex timed out at 5006.79 ms.
+The sampled Binder thread was already in joinThreadPool via ioctl.
+This stack does not locate the delay or measure listAudioPorts speed.
 
 ### Private QEMU AudioRecord input probe
 

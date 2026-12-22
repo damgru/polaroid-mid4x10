@@ -2575,6 +2575,9 @@ window sample. After WebView reported its provider, listAudioPorts
 hit the same 5000 ms deadline at 5041.77 ms. The TimeCheck call stack
 was empty. The matching audioserver thread received SIGABRT and the
 combined replay rejected the run with the audio continuity flag.
+Canvas then reached FRAME_FIRST, but all 49 PixelCopy comparisons
+failed despite focus and zero copy errors. No sample was uniform.
+The paused clip timed out before playback resumed.
 
 
 This option sets the initial guest timeout to 4500 seconds. After the
