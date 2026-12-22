@@ -132,7 +132,7 @@ Fabryczny system wykrywa przedni aparat. Odczyt identyfikatora tylnego nie powi�
 
 #### USB i microSD
 
-**Zasilanie microSD.** W symulacji sterownik fabrycznego Androida ustawił bit zasilania kontrolera przed przejściem na 400 kHz i wyzerował go przy wyłączeniu. W czterech próbach QEMU jądro portu również ustawiło ten bit przed pierwszą komendą karty. Na tablecie bez wykrytej karty linia GPIO1_B6 była nieprzypisana. Nadal nie znamy napięcia w gnieździe po włożeniu karty.
+**Zasilanie microSD.** W symulacji sterownik fabrycznego Androida ustawił bit zasilania kontrolera przed przejściem na 400 kHz i wyzerował go przy wyłączeniu. W czterech próbach QEMU jądro portu również ustawiło ten bit przed pierwszą komendą karty. Po dodaniu obsługi pinów w QEMU Linux przełączył linie UART2 na dane microSD i rozpoczął odczyt czterobitowy. Prawidłowy obraz dotarł do drugiego etapu `init`. Emulator odrzucił komendy przy wyłączonym zegarze lub zasilaniu kontrolera. Na tablecie bez wykrytej karty linia GPIO1_B6 była nieprzypisana. Nadal nie znamy napięcia w gnieździe po włożeniu karty.
 
 Na komputerze sprawdziliśmy odbiór komunikatu o starcie PID 1 i Bindera. Odbiornik wyłącza echo portu szeregowego i wymaga pełnej linii zgodnej z programem w obrazie ARM. Testy obejmują podział wiadomości między odczyty, uszkodzony komunikat, błąd odczytu i ponowne połączenie. Na tablecie trzeba jeszcze potwierdzić ten komunikat i osobno sprawdzić powrót fabrycznego Androida.
 

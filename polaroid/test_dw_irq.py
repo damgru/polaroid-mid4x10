@@ -1,5 +1,7 @@
 """Compile the virtual DW-MMC IRQ logic and exercise command/data ordering."""
 import os
+import re
+import select
 from pathlib import Path
 import subprocess
 import tempfile
@@ -22,6 +24,109 @@ class DwIrqTest(unittest.TestCase):
         warning = b"dwmmc_rockchip 10214000.mmc: Unexpected interrupt latency"
         self.assertEqual(normal.count(warning, 0, end), 0, "delayed DW command interrupts")
 
+    @unittest.skipUnless(os.getenv("DW_MUX_QEMU"), "needs the patched QEMU system emulator")
+    def test_command_gate(self):
+        # Paused CPU, synthetic sparse card. Issue CMD0 via the real MMIO dispatch.
+        from ram.rockchip_boot import monitor_env
+        binary = Path(os.environ["DW_MUX_QEMU"]).resolve(strict=True)
+        with tempfile.TemporaryDirectory() as tmp:
+            with open(Path(tmp) / "card.raw", "xb") as card:
+                card.truncate(4 << 30)
+            cmd = [binary, "-machine", "virt,secure=on,gic-version=2,highmem=off", "-cpu", "cortex-a7",
+                   "-m", "1024", "-nodefaults", "-nic", "none", "-display", "none", "-monitor", "none",
+                   "-S", "-qtest", "stdio", "-qtest-log", os.devnull, "-drive",
+                   "if=none,id=sys,format=raw,snapshot=on,file=card.raw", "-device", "sd-card,bus=mid-sd,drive=sys"]
+            for strict in (False, True):
+                env = monitor_env(binary)
+                env["MID4X10_SD_MUX"] = str(int(strict))
+                with subprocess.Popen(cmd, cwd=tmp, env=env, stdin=subprocess.PIPE, stdout=subprocess.PIPE,
+                                      bufsize=0) as vm:
+                    try:
+                        self.probe_cmd0(vm, strict)
+                    finally:
+                        vm.terminate()
+                        try:
+                            vm.wait(timeout=5)
+                        except subprocess.TimeoutExpired:
+                            vm.kill()
+                            raise
+
+    def probe_cmd0(self, vm, strict):
+        def access(address, value=None):
+            request = f"readl {address:#x}" if value is None else f"writel {address:#x} {value:#x}"
+            vm.stdin.write((request + "\n").encode())
+            self.assertTrue(select.select([vm.stdout], [], [], 5)[0], request)
+            reply = vm.stdout.readline().split()
+            self.assertEqual(reply[:1], [b"OK"], request)
+            if value is None:
+                return int(reply[1], 16)
+
+        def cmd0(expected):
+            access(0x10214044, 0xffffffff)
+            access(0x1021402c, 0x80000000)
+            self.assertEqual(access(0x10214044), expected)
+
+        done, timeout = 4, 0x100
+        if not strict:
+            cmd0(done)
+            return
+        self.assertEqual(access(0x200080bc), 0x1000)
+        self.assertEqual(access(0x200080c0), 0xa0)
+        access(0x10214004, 1)
+        access(0x10214010, 1)
+        cmd0(timeout)
+        access(0x200080bc, 0xc0004000)
+        self.assertEqual(access(0x200080bc), 0x5000)
+        cmd0(timeout)
+        access(0x200080c0, 0x0fff0555)
+        cmd0(done)
+        for reg in (0x10214004, 0x10214010):
+            access(reg, 0)
+            cmd0(timeout)
+            access(reg, 1)
+            cmd0(done)
+
+    @unittest.skipUnless(os.getenv("DW_MUX_TRACES"), "needs the four private SD guard write traces")
+    def test_sd_linux_handoff(self):
+        writes = re.compile(rb"memory_region_ops_write cpu 0 mr 0x[0-9a-f]+ addr (0x[0-9a-f]+) "
+                            rb"value (0x[0-9a-f]+) size 4 name '(mid4x10-sd(?:-mux)?)'")
+        for case in ("wrong-medium", "wrong-uuid", "wrong-card", "short-data"):
+            with self.subTest(case=case):
+                mux = {0x200080bc: 0x1000, 0x200080c0: 0xa0}
+                power = clock = width = arg = 0
+                commands = []
+                path = Path(os.environ["DW_MUX_TRACES"]) / (case + ".trace")
+                with path.open("rb") as trace:
+                    for line in trace:
+                        if b"name 'mid4x10-sd" not in line:
+                            continue
+                        entry = writes.fullmatch(line.rstrip())
+                        self.assertIsNotNone(entry)
+                        address, value = (int(entry[i], 16) for i in (1, 2))
+                        if entry[3] == b"mid4x10-sd-mux":
+                            mask = value >> 16
+                            if address == 0x200080bc:
+                                self.assertEqual(mask & 0x3000, 0, "power pin remuxed")
+                            mux[address] = (mux[address] & ~mask) | (value & mask)
+                        elif address == 0x10214004:
+                            power = value
+                        elif address == 0x10214010:
+                            clock = value
+                        elif address == 0x10214018:
+                            width = value
+                        elif address == 0x10214028:
+                            arg = value
+                        elif address == 0x1021402c and value & (1 << 31) and not value & (1 << 21):
+                            self.assertEqual(mux, {0x200080bc: 0x5000, 0x200080c0: 0x555})
+                            self.assertTrue(power & clock & 1)
+                            commands.append((value & 63, arg))
+                            if value & 63 == 18:
+                                self.assertEqual(width, 1)
+                                self.assertTrue(value & (1 << 9))
+                                break
+                self.assertEqual(commands[:2], [(0, 0), (8, 0x1aa)])
+                self.assertEqual(commands[-1][0], 18)
+
     def test_command_before_fifo(self):
         patch = Path(__file__).with_name("qemu-10.2.1-gic.patch").read_text()
         added = "\n".join(line[1:] for line in patch.splitlines() if line.startswith("+"))
@@ -43,7 +148,48 @@ static void qemu_set_irq(qemu_irq irq, int level) { *irq = level; }
 """
 
 CASES = r"""
+static void check_pins(void) {
+    MidSD s = {0};
+    uint32_t mux[] = {0x1000, 0x00a0};
+    uint32_t read = 0xa0002352, write = 0xa0002759;
+    assert(mid4x10_sd_ready(&s, read)); /* original profile */
+    s.mux = mux;
+    s.regs[0x04 / 4] = 1;
+    s.regs[0x10 / 4] = 0x10001;
+    assert(!mid4x10_sd_ready(&s, 0));
+    mux[0] |= 0x4000;
+    assert(!mid4x10_sd_ready(&s, 0)); /* no CLK */
+    mux[1] |= 1;
+    assert(mid4x10_sd_ready(&s, 0));
+    assert(!mid4x10_sd_ready(&s, read)); /* UART2 owns DAT0 */
+    mux[1] = 0x11;
+    assert(mid4x10_sd_ready(&s, read));
+    s.regs[0x18 / 4] = 1;
+    assert(!mid4x10_sd_ready(&s, read));
+    mux[1] = 0x555;
+    for (int bit = 4; bit <= 10; bit += 2) {
+        mux[1] ^= 1U << bit;
+        assert(!mid4x10_sd_ready(&s, read));
+        assert(!mid4x10_sd_ready(&s, write));
+        mux[1] ^= 1U << bit;
+    }
+    mux[0] = 0x4000; /* no assumption about B6 */
+    assert(mid4x10_sd_ready(&s, read) && mid4x10_sd_ready(&s, write));
+    mux[0] = 0x1000;
+    assert(!mid4x10_sd_ready(&s, read));
+    mux[0] = 0x5000;
+    s.regs[0x18 / 4] = 1 << 16;
+    assert(!mid4x10_sd_ready(&s, read));
+    s.regs[0x18 / 4] = 1;
+    s.regs[0x04 / 4] = 0;
+    assert(!mid4x10_sd_ready(&s, read));
+    s.regs[0x04 / 4] = 1;
+    s.regs[0x10 / 4] = 0x10000;
+    assert(!mid4x10_sd_ready(&s, read));
+}
+
 int main(void) {
+    check_pins();
     for (int write = 0; write <= 1; ++write) {
         bool level = false;
         MidSD s = { .remaining = 512, .writing = write, .irq = &level };

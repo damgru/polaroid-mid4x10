@@ -2011,6 +2011,44 @@ host's storage. No new devices are added to the DTB.
 The controller version, clock rate and IRQ number are simulated.
 GPIO edge interrupts, DMA and physical transfers remain untested.
 
+#### Check Linux SD pin selection and power
+
+Rebuild QEMU 10.2.1 with the current GIC patch. For a single-core DW
+Linux guest, set `MID4X10_SD_MUX=1` in the QEMU environment. The feature
+is off by default. This is a Linux handoff test only. The stock loader
+uses different power sequencing. Older emulators ignore the variable.
+
+The model maps GPIO1_B and GPIO1_C at 0x200080bc and 0x200080c0 with
+upper-half write masks. The synthetic initial state leaves B6 on function
+1, puts UART2 on C2/C3 and starts the other pins as GPIO. Commands time
+out without PWREN bit 0, CLKENA bit 0, CLK or CMD routing. Data commands
+also need DAT0 in one-bit mode or DAT0 through DAT3 in four-bit mode.
+Clock updates remain possible before enabling the bus. The model
+does not infer voltage from B6 or simulate the power rail.
+
+To check the binary directly, set `DW_MUX_QEMU` to its absolute path.
+The qtest uses a paused CPU and a disposable sparse 4 GiB file.
+To check the Linux writes, add the following argument to QEMU for
+each of the four negative SD guard cases, substituting the case name
+from the parent directory of its secure.log. Use a private trace directory.
+The cases are wrong-medium, wrong-uuid, wrong-card and short-data.
+
+```sh
+-trace "enable=memory_region_ops_write,file=$DW_MUX_TRACES/$case.trace"
+```
+
+```sh
+DW_MUX_QEMU="$IRQ_QEMU" DW_MUX_TRACES="$PRIVATE/traces" PYTHONPATH=polaroid \
+  python3 -B -m unittest test_dw_irq.DwIrqTest.test_command_gate \
+    test_dw_irq.DwIrqTest.test_sd_linux_handoff
+```
+
+The four traces reached the first CMD18 with B6 preserved, four-bit
+mode active and UART2 replaced by SD data pins. All four malformed
+media tests still rejected the inputs. The valid guest reported 400 kHz
+then 37.125 MHz, recognized SDHC, accepted the slot and entered Android
+second-stage init. These are simulated rates.
+
 #### Android first stage through the DesignWare SD host
 
 Use the revised patch on a clean source tree and include CONFIG_SD

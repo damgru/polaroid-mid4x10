@@ -6,7 +6,7 @@
 +#include "qemu/timer.h"
  #include "qemu/datadir.h"
  #include "qemu/units.h"
-@@ -793,4 +794,570 @@
+@@ -793,4 +794,591 @@
  }
 
 +#include "qemu/guest-random.h"
@@ -66,6 +66,7 @@
 +
 +/* Private RK3126 test profile. Disposable snapshot, PIO or stock SD DMA. */
 +typedef struct MidSD {
++    uint32_t *mux; /* Optional Linux-only GPIO1_B/C register pair. */
 +    uint32_t regs[0x4000 / 4];
 +    uint32_t remaining;
 +    bool writing;
@@ -104,6 +105,26 @@
 +    qemu_set_irq(s->irq, (r[MID_CTRL / 4] & 16) && r[MID_PENDING / 4]);
 +}
 +
++static bool mid4x10_sd_ready(MidSD *s, uint32_t cmd)
++{
++    uint32_t *r = s->regs;
++    uint32_t mask = 3; /* GPIO1_C0 CLK */
++
++    if (!s->mux) {
++        return true;
++    }
++    if (cmd & (1 << 9)) {
++        /* C2 DAT0 or C2..5 DAT0..3. No eight-bit bus on this slot. */
++        if (r[0x18 / 4] > 1) {
++            return false;
++        }
++        mask |= r[0x18 / 4] ? 0xff0 : 0x30;
++    }
++    return (r[0x04 / 4] & 1) && (r[0x10 / 4] & 1) &&
++           (s->mux[0] & 0xc000) == 0x4000 && /* GPIO1_B7 CMD */
++           (s->mux[1] & mask) == (0x555 & mask);
++}
++
 +static void mid4x10_cmd(MidSD *s, uint32_t val)
 +{
 +    uint32_t *r = s->regs;
@@ -114,7 +135,7 @@
 +    if (val & (1 << 21)) { /* update clock */
 +        return;
 +    }
-+    if (!s->bus) {
++    if (!s->bus || !mid4x10_sd_ready(s, val)) {
 +        r[MID_RAW / 4] |= MID_TIMEOUT;
 +        return;
 +    }
@@ -577,7 +598,7 @@
 +
  static void create_gic(VirtMachineState *vms, MemoryRegion *mem)
  {
-@@ -892,4 +1459,127 @@
+@@ -892,4 +1480,141 @@
      } else {
          sysbus_mmio_map(gicbusdev, 1, vms->memmap[VIRT_GIC_CPU].base);
 +        if (g_getenv("MID4X10_GIC_ALIAS")) {
@@ -665,6 +686,20 @@
 +                MemoryRegion *bank = g_new0(MemoryRegion, 1);
 +                MemoryRegion *host = g_new0(MemoryRegion, 1);
 +
++                if (g_strcmp0(g_getenv("MID4X10_SD_MUX"), "1") == 0) {
++                    MemoryRegion *mux = g_new0(MemoryRegion, 1);
++
++                    /* Two masked registers. Start with B6 inherited from
++                     * the loader, UART2 on C2/C3 and the other pins GPIO.
++                     * B6 is deliberately not a proxy for slot voltage. */
++                    sd->mux = g_new0(uint32_t, 2);
++                    sd->mux[0] = 0x1000;
++                    sd->mux[1] = 0x00a0;
++                    memory_region_init_io(mux, OBJECT(vms), &mid4x10_cru_ops,
++                                          sd->mux, "mid4x10-sd-mux", 8);
++                    memory_region_add_subregion_overlap(mem, 0x200080bc, mux, 1);
++                }
++
 +                /* GPIO v1 version register is zero. GPIO2_A3 is active-low. */
 +                memory_region_init_ram(bank, NULL, "mid4x10-gpio2",
 +                                       0x1000, &error_fatal);
@@ -705,7 +740,7 @@
 +        }
          if (vms->virt) {
              sysbus_mmio_map(gicbusdev, 2, vms->memmap[VIRT_GIC_HYP].base);
-@@ -2456,4 +3146,20 @@
+@@ -2456,4 +3181,20 @@
 
      create_gic(vms, sysmem);
 +    if (g_getenv("MID4X10_MINI_SRAM")) {

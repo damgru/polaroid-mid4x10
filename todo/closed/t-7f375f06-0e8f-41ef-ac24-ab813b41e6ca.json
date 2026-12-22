@@ -1,0 +1,19 @@
+{
+  "tadu": 2,
+  "id": "t-7f375f06-0e8f-41ef-ac24-ab813b41e6ca",
+  "title": "Model SD pin mux and controller power for Linux DW card command tests",
+  "state": "done",
+  "category": "general",
+  "type": "task",
+  "priority": "high",
+  "created": "2026-12-22",
+  "started": "2026-12-22",
+  "assignees": [
+    "agent:codex"
+  ],
+  "closed": "2026-12-22",
+  "result": "Model SD pin mux and controller power for Linux DW card command tests",
+  "evidence": [
+    "Built QEMU 10.2.1, checked patch reapplication and ran 24 tests. Paused qtest verified legacy CMD0 and opt-in timeout and recovery for routing, PWREN and CLKENA. Four negative guards reached four-bit CMD18 and rejected media. Valid guest reached second stage."
+  ]
+}
