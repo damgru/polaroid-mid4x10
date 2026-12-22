@@ -24,6 +24,7 @@
     "Both fresh comparison guests announced the Rockchip render node. The optional preflight accepted only the render pair among four combinations of actual kernel and gralloc builds. Eight fence, image and playback tests passed.",
     "The other initial guest without the render pair also failed in generateIconShape before launching VIDEO. Four non-render controls failed at this point.",
     "Three interrupted render-pair trials passed early focus, panel, Health and PWM checks without detected rejected presents. The final window and user callback were absent and VP9 replay rejected each log. Restarted all three on snapshots with byte-matched loader, kernel and guest DTB.",
-    "All three restarted ARM guests passed focused home before and after the user broadcast and PWM sweep. Single-core Canvas playback with the render pair reached EOS and passed replay with audio continuity, no rejected presents. Separate window boot failed its pixel check and audio continuity. Further runs pending."
+    "All three restarted ARM guests passed focused home before and after the user broadcast and PWM sweep. Single-core Canvas playback with the render pair reached EOS and passed replay with audio continuity, no rejected presents. Separate window boot failed its pixel check and audio continuity. Further runs pending.",
+    "Second single-core Canvas trial with SD mux simulation completed VP9 playback. Independent replay passed audio continuity, early and final desktop, PWM and LVDS presentation. Two Canvas passes do not resolve the separate PixelCopy failure."
   ]
 }
