@@ -58,9 +58,13 @@ def host_tests(jdk):
         subprocess.run([jdk / "java", "-ea", "-cp", temp, "org.mid4x10.codecprobe.FramesTest"], check=True)
 
 
+def build(aosp, product, out):
+    build_fixture(aosp, product, out, SOURCE, APK, "Frames.java", host_tests, fixture())
+
+
 if __name__ == "__main__":
     parser = argparse.ArgumentParser(description=__doc__)
     for key in ("aosp", "product", "out"):
         parser.add_argument(key, type=Path)
     args = parser.parse_args()
-    build_fixture(args.aosp, args.product, args.out, SOURCE, APK, "Frames.java", host_tests, fixture())
+    build(args.aosp, args.product, args.out)

@@ -58,6 +58,7 @@ def add_widgets(work, tmp, aosp):
             "widget declaration readback failed")
 
 
+CODEC_PATH = "/system/etc/mid4x10-codec.bin"
 WAKE_PATH = "/system/etc/mid4x10-vm-wake.sh"
 WAKE_SERVICE = b"""
 service vm-wake /system/bin/sh /system/etc/mid4x10-vm-wake.sh
@@ -143,8 +144,9 @@ def ordinary_render_thread(work, tmp):
             "VM build.prop readback failed")
 
 
-def add_vm_logcat(work, tmp, *, wake=False, repeat=False, gesture=False, animator_scale=None):
+def add_vm_logcat(work, tmp, *, wake=False, repeat=False, gesture=False, animator_scale=None, codec=None):
     """Capture boot evidence inside a disposable userdebug guest's data overlay."""
+    require(codec is None or (wake and not repeat), "codec installation requires a single --vm-wake")
     fs = software_guest(work)
     require(re.findall(rb"^ro\.build\.type=(.*)$", fs.contents("/system/build.prop"), re.M)
             == [b"userdebug"], "VM logcat requires userdebug")
@@ -162,6 +164,11 @@ def add_vm_logcat(work, tmp, *, wake=False, repeat=False, gesture=False, animato
         require(b"vm-wake" not in rc and not fs.read("stat", WAKE_PATH), "existing VM wake service")
         updated += WAKE_SERVICE
         script = wake_script(repeat=repeat, gesture=gesture, animator_scale=animator_scale)
+        if codec is not None:
+            from android import build_codec_probe as probe
+            require(not fs.read("stat", CODEC_PATH), "existing codec fixture")
+            probe.build(*codec, tmp / "apk")
+            script += (Path(__file__).parent / "ram/install_codec.sh").read_bytes()
         (tmp / "wake.sh").write_bytes(script)
     (tmp / "init.rc").write_bytes(updated)
     (tmp / "init-label").write_bytes(label)
@@ -170,9 +177,17 @@ def add_vm_logcat(work, tmp, *, wake=False, repeat=False, gesture=False, animato
     if wake:
         commands += (f"write wake.sh {WAKE_PATH}\nsif {WAKE_PATH} mode 0100644\n"
                      f"ea_set {WAKE_PATH} security.selinux u:object_r:system_file:s0\n")
+    if codec is not None:
+        commands += (f"write apk/{probe.APK} {CODEC_PATH}\nsif {CODEC_PATH} mode 0100644\n"
+                     f"ea_set {CODEC_PATH} security.selinux u:object_r:system_file:s0\n")
     result = subprocess.run(["debugfs", "-w", "-f", "-", work.resolve()], cwd=tmp,
                             input=commands, capture_output=True, text=True, check=True)
     require(not result.stderr.splitlines()[1:], "debugfs failed to enable VM logcat")
+    if codec is not None:
+        require(re.search(mode, fs.read("stat", CODEC_PATH))
+                and fs.label(CODEC_PATH).rstrip(b"\0") == b"u:object_r:system_file:s0"
+                and fs.contents(CODEC_PATH) == (tmp / "apk" / probe.APK).read_bytes(),
+                "codec fixture readback failed")
     if wake:
         require(re.search(mode, fs.read("stat", WAKE_PATH))
                 and fs.label(WAKE_PATH).rstrip(b"\0") == b"u:object_r:system_file:s0"
@@ -260,7 +275,9 @@ def add_preopt(work, tmp, out):
 
 def prepare(source, output, *, lvds_egl=None, low_rate=False, preopt_out=None, widgets=None,
             vm_logcat=False, vm_wake=False, vm_render_other=False, vm_repeat=False, vm_gesture=False,
-            vm_animator_scale=None):
+            vm_animator_scale=None, vm_install_codec=None):
+    require(vm_install_codec is None or (vm_wake and not vm_repeat),
+            "codec installation requires a single --vm-wake")
     require(vm_animator_scale is None or vm_gesture, "animator scale needs --vm-gesture")
     require(not vm_gesture or vm_repeat, "gesture needs --vm-repeat")
     require(not vm_repeat or vm_wake, "repeat needs --vm-wake")
@@ -288,7 +305,7 @@ def prepare(source, output, *, lvds_egl=None, low_rate=False, preopt_out=None, w
             ordinary_render_thread(work, tmp)
         if vm_logcat or vm_wake:
             add_vm_logcat(work, tmp, wake=vm_wake, repeat=vm_repeat, gesture=vm_gesture,
-                          animator_scale=vm_animator_scale)
+                          animator_scale=vm_animator_scale, codec=vm_install_codec)
         if low_rate:
             add_indicator(work, tmp)
         if preopt_out is not None:
@@ -314,6 +331,8 @@ if __name__ == "__main__":
                         help="record boot logs under /data/misc/logd in a disposable userdebug software VM")
     parser.add_argument("--vm-wake", action="store_true",
                         help="include VM logcat and a one-shot shell wake test on a fresh disposable guest")
+    parser.add_argument("--vm-install-codec", nargs=2, type=Path, metavar=("AOSP", "PRODUCT"),
+                        help="build a signed AVC test app and install it after the first --vm-wake")
     parser.add_argument("--vm-animator-scale", choices=("0.0", "1.0"),
                         help="set and read back the guest animator scale just before --vm-gesture")
     parser.add_argument("--vm-gesture", action="store_true",
@@ -326,5 +345,5 @@ if __name__ == "__main__":
     prepare(args.source, args.output, lvds_egl=args.lvds_egl, low_rate=args.low_rate,
             preopt_out=args.preopt_out, widgets=args.widgets, vm_logcat=args.vm_logcat, vm_wake=args.vm_wake,
             vm_render_other=args.vm_render_other, vm_repeat=args.vm_repeat, vm_gesture=args.vm_gesture,
-            vm_animator_scale=args.vm_animator_scale)
+            vm_animator_scale=args.vm_animator_scale, vm_install_codec=args.vm_install_codec)
     print("Private ext4 VM copy ready. Verify file contents again after edits.")

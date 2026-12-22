@@ -1,0 +1,17 @@
+{
+  "tadu": 2,
+  "id": "t-37b4827e-4615-490a-9e9e-f2c786f7b470",
+  "title": "Install and launch an APK through PackageManager on Android 17 ARM SD VM",
+  "state": "in_progress",
+  "category": "general",
+  "type": "task",
+  "priority": "high",
+  "created": "2026-12-22",
+  "started": "2026-12-22",
+  "assignees": [
+    "agent:codex"
+  ],
+  "notes": [
+    "Built a fresh signed API 37 AVC fixture with four synthetic frames. AOSP VM staging, signature and filesystem checks passed. Host tests passed including negative controls for process identity, APK content and path substitution. First 4 GiB userdata VM trial reached second stage and services. Actual installation, launch and frame output still require the stopped guest audit."
+  ]
+}

@@ -5,7 +5,7 @@ import sys
 import tempfile
 import unittest
 
-from check_codec_probe import passed
+from check_codec_probe import check_install, installed_path, passed
 
 
 STAMP = b"01-02 01:02:03.123456  "
@@ -20,6 +20,35 @@ GOOD = START + MAIN + b"".join(ROWS)
 
 
 class CodecLogTest(unittest.TestCase):
+    def test_install_from_user_data(self):
+        boot = STAMP + b"1000 98 99 I UserController: Finished processing BOOT_COMPLETED for u0\n"
+        folder = "/app/~~" + "A" * 22 + "==/org.mid4x10.codecprobe-" + "B" * 22 + "=="
+        report = (b"installing\nSuccess\npackage:/data" + folder.encode() + b"/base.apk\nlaunching\n"
+                  b"Starting: Intent { cmp=org.mid4x10.codecprobe/.Probe }\ndispatched\n")
+        self.assertEqual(installed_path(report), folder + "/base.apk")
+        for bad in (report.replace(b"Success", b"Failure"), report.replace(b"/data/", b"/system/"),
+                    report.replace(b"~~AA", b"~~.."), report.replace(b".Probe", b".Other"),
+                    report.replace(b"dispatched", b""), report * 2):
+            with self.assertRaises(ValueError):
+                installed_path(bad)
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            data = root / "data.raw"
+            image = root / "volume"
+            apk = image / folder[1:] / "base.apk"
+            apk.parent.mkdir(parents=True)
+            apk.write_bytes(b"fixture")
+            status = image / "local/tmp/install-codec.txt"
+            status.parent.mkdir(parents=True)
+            status.write_bytes(report)
+            subprocess.run(["mkfs.ext4", "-q", "-d", image, data, "16M"], check=True, capture_output=True)
+            check_install(data, b"fixture", boot + GOOD)
+            for log in (GOOD, GOOD + boot, boot + GOOD + START, boot + GOOD.replace(b"PASS", b"FAIL")):
+                with self.assertRaises(ValueError):
+                    check_install(data, b"fixture", log)
+            with self.assertRaisesRegex(ValueError, "differs"):
+                check_install(data, b"changed", boot + GOOD)
+
     def test_valid(self):
         self.assertTrue(passed(GOOD))
         self.assertTrue(passed(GOOD.replace(b"next-top-activity", b"activity")

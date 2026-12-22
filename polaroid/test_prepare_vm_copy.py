@@ -176,6 +176,35 @@ class PrivateCopyTest(unittest.TestCase):
         self.assertEqual(script.count(b"CredentialType: NONE"), 2)
         self.assertLess(script.rindex(b"CredentialType: NONE"), script.rindex(b"dismiss-keyguard"))
 
+    def test_codec_requires_one_wake(self):
+        for wake, repeat in ((False, False), (True, True)):
+            with self.assertRaisesRegex(ValueError, "single --vm-wake"):
+                prepare(self.source, self.output, vm_install_codec=(self.source, self.source),
+                        vm_wake=wake, vm_repeat=repeat)
+            self.assertFalse(self.output.exists())
+
+    @unittest.skipUnless(all(os.getenv(k) for k in ("DW_VKMS_SOURCE", "DW_WIDGET_AOSP", "DW_VM_OUT")),
+                         "needs a private software VM with AOSP build tools")
+    def test_private_codec_install(self):
+        from prepare_vm_copy import CODEC_PATH, WAKE_PATH, software_guest, wake_script
+        import io
+        import zipfile
+        source = Path(os.environ["DW_VKMS_SOURCE"])
+        product = Path(os.environ["DW_VM_OUT"]) / "target/product/mid4x10"
+        prepare(source, self.output, vm_wake=True, vm_install_codec=(Path(os.environ["DW_WIDGET_AOSP"]), product))
+        fs = software_guest(self.output)
+        self.assertFalse(software_guest(source).read("stat", CODEC_PATH))
+        script = fs.contents(WAKE_PATH)
+        self.assertTrue(script.startswith(wake_script()))
+        self.assertIn(b"cmd package install --user 0", script)
+        self.assertIn(b"cmd activity start --user 0", script)
+        self.assertIn(CODEC_PATH.encode(), script)
+        subprocess.run(["sh", "-n"], input=script, check=True)
+        with zipfile.ZipFile(io.BytesIO(fs.contents(CODEC_PATH))) as apk:
+            self.assertTrue(apk.read("classes.dex"))
+            self.assertEqual(sorted(n for n in apk.namelist() if n.startswith("assets/frame")),
+                             [f"assets/frame{i}" for i in range(4)])
+
     def test_post_wake_gesture_script(self):
         from prepare_vm_copy import wake_script
         with self.assertRaisesRegex(ValueError, "gesture needs"):

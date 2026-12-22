@@ -172,7 +172,8 @@ def check_animator_scale(report, expected):
             "unexpected guest animator scale")
 
 
-def inspect_vm_data(tmp, *, data_mib=1536, samples=None, wake=False, repeat=False, gesture=False, animator_scale=None):
+def inspect_vm_data(tmp, *, data_mib=1536, samples=None, wake=False, repeat=False, gesture=False,
+                    animator_scale=None, codec=None):
     """Check a stopped machine's private overlay without touching its backing disk."""
     subprocess.run(["qemu-img", "check", "-q", "-f", "qcow2", "guest.qcow2"], cwd=tmp, check=True)
     subprocess.run(["qemu-img", "convert", "-f", "qcow2", "-O", "raw", "guest.qcow2", "disk.raw"],
@@ -203,6 +204,10 @@ def inspect_vm_data(tmp, *, data_mib=1536, samples=None, wake=False, repeat=Fals
             check_vm_wake(samples, fs.contents("/local/tmp/wake.txt"),
                           fs.contents("/local/tmp/windows.txt", limit=4 << 20), identity)
             print("PASS focused Launcher3 and drawn status bar in both post-wake window dumps")
+            if codec is not None:
+                from check_codec_probe import check_install
+                check_install(data, codec, log)
+                print("PASS signed user APK in /data/app and four software AVC frames through EOS")
             if repeat:
                 from check_launch import check_repeat_input
                 times = check_repeat_input(log, *identity)
@@ -264,6 +269,8 @@ def assemble(args, tmp):
     require(trace_path is None or wake, "audio trace needs --dw-vm-wake")
     repeat = getattr(args, "dw_vm_repeat", False)
     gesture = getattr(args, "dw_vm_gesture", False)
+    install_codec = getattr(args, "dw_vm_install_codec", False)
+    require(not install_codec or (wake and not repeat), "codec installation requires one --dw-vm-wake")
     animator_scale = getattr(args, "dw_vm_animator_scale", None)
     require(animator_scale is None or gesture, "animator scale needs --dw-vm-gesture")
     require(not gesture or repeat, "gesture needs --dw-vm-repeat")
@@ -282,6 +289,13 @@ def assemble(args, tmp):
         require(args.store_uboot, "SD ID block requires --store-uboot")
         block = build_idblock(*args.sd_idblock)
     check_system(args.system)
+    codec = None
+    if install_codec:
+        from prepare_vm_copy import CODEC_PATH, WAKE_PATH, software_guest, wake_script
+        fs = software_guest(args.system)
+        require(fs.contents(WAKE_PATH) == wake_script() + (Path(__file__).parent / "ram/install_codec.sh").read_bytes(),
+                "missing VM install script")
+        codec = fs.contents(CODEC_PATH)
     kernel, _ = check_build(args.build)
     init = read_local(args.product / "ramdisk/init", 8 * MIB)
     entry = android_entry(init)
@@ -399,7 +413,7 @@ def assemble(args, tmp):
         def audit_snapshot(directory):
             require(not user_boot or samples is not None, "missing VM console")
             inspect_vm_data(directory, data_mib=data_mib, samples=samples if user_boot else None,
-                            wake=wake, repeat=repeat, gesture=gesture, animator_scale=animator_scale)
+                            wake=wake, repeat=repeat, gesture=gesture, animator_scale=animator_scale, codec=codec)
 
         def observe_board(sock):
             nonlocal samples
@@ -492,6 +506,8 @@ if __name__ == "__main__":
                         help="require stable Launcher3 All Apps and return after --dw-vm-repeat")
     parser.add_argument("--dw-vm-repeat", action="store_true",
                         help="require a second sleep and wake with --dw-vm-wake and --vm-repeat")
+    parser.add_argument("--dw-vm-install-codec", action="store_true",
+                        help="verify the installed test APK and software AVC decode after --dw-vm-wake")
     parser.add_argument("--dw-vm-wake", action="store_true",
                         help="require two post-wake desktop samples on a fresh --vm-wake guest")
     parser.add_argument("--dw-vm-user-boot", action="store_true",

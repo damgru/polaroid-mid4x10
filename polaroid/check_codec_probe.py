@@ -4,7 +4,7 @@ import argparse
 from pathlib import Path
 import re
 
-from check_stock import read_local
+from check_stock import read_local, require
 from check_webview_probe import STAMP
 
 
@@ -62,6 +62,30 @@ def passed(log, *, basic_input=False, surface=False):
         if marker.groups()[:4] != (uid, pid, worker if i else pid, b"I"):
             return False
     return True
+
+
+def installed_path(report):
+    """Accept only PackageManager's two random 16-byte tokens on internal data."""
+    token = rb"[a-zA-Z0-9_-]{22}=="
+    match = re.fullmatch(
+        rb"installing\nSuccess\npackage:/data(/app/~~" + token + rb"/" + PACKAGE + rb"-" + token
+        + rb"/base\.apk)\nlaunching\nStarting: Intent \{ [^\n]*cmp=" + PACKAGE
+        + rb"/(?:org\.mid4x10\.codecprobe)?\.Probe \}\ndispatched\n", report)
+    require(match, "incomplete user APK installation or launch")
+    return match[1].decode("ascii")
+
+
+def check_install(data, fixture, log):
+    """Compare the user APK to the private input and follow its new process."""
+    from audit_image import Ext4
+    fs = Ext4(data)
+    path = installed_path(fs.contents("/local/tmp/install-codec.txt"))
+    require(fixture and fs.contents(path) == fixture, "installed APK differs from the signed fixture")
+    boot = list(re.finditer(STAMP + rb"1000 +\d+ +\d+ I UserController *: "
+                           rb"Finished processing BOOT_COMPLETED for u0$", log, re.M))
+    activity = activity_start(log, PACKAGE)
+    require(len(boot) == 1 and activity and boot[0].end() < activity[2], "expected post-boot codec activity")
+    require(passed(log), "incomplete installed Android AVC decoder test")
 
 
 if __name__ == "__main__":

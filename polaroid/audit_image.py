@@ -36,7 +36,8 @@ class Ext4:
     def read(self, command, path, suffix=""):
         # Only internal, fixed Android paths are queried. debugfs reports missing
         # files on stderr but can return success, so validate the result too.
-        require(re.fullmatch(r"/[a-zA-Z0-9_./-]+", path), "invalid image path")
+        # Android app directories also include ~~ and URL-safe Base64 padding.
+        require(re.fullmatch(r"/[a-zA-Z0-9_./~=-]+", path), "invalid image path")
         return subprocess.check_output(["debugfs", "-R", f"{command} {path}{suffix}", self.path],
                                        stderr=subprocess.PIPE, env=dict(os.environ, LC_ALL="C"))
 

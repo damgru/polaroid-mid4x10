@@ -2855,6 +2855,40 @@ one audioserver PID across overlapping kernel samples and no recorded
 exit, even if a crash report does not reach the overlay. This checks
 service lifetime only. Playback and capture require separate tests.
 
+#### Install a user APK and check software AVC on the SD guest
+
+Use an unmodified private software HAL VM input with no prior wake
+helper or logcat override. Add the following options to the private
+copy step, with the matching AOSP root and its ARM product directory.
+
+```sh
+--vm-wake --vm-install-codec "$AOSP" "$PRODUCT"
+```
+
+This builds the repository's API 37 MidCodecProbe with a fresh
+temporary signer. FFmpeg and libx264 generate four synthetic frames.
+The APK is stored as a data file under /system/etc outside the package
+scan directories. Keep this copy private and out of tablet builds.
+
+Add the following to the full DW user boot command with the software
+HALs, jitter and render node. Omit the repeat, gesture and GiB options.
+
+```sh
+--dw-vm-wake --dw-vm-install-codec --dw-sectors 15523840 --dw-data-mib 4096
+```
+
+After user 0 finishes booting and Launcher3 has focus, the VM shell
+requires enforcing SELinux, API 37, shell UID and no matching package.
+It streams the APK through PackageManager, records the user install
+path and starts the test Activity. The stopped guest audit compares
+the installed base.apk with the original fixture byte for byte. It
+also requires one new activity process and checks the four timestamps
+and end of stream from its decoder thread. A successful install alone
+cannot pass this test. Software AVC does not exercise Hantro, Surface
+presentation, Google services or online playback.
+
+#### Repeat the display cycle
+
 For a second explicit display cycle, add `--vm-repeat` to `--vm-wake`
 during image preparation and `--dw-vm-repeat` to `--dw-vm-wake` during
 observation. These flags are paired and specific to the disposable VM.
