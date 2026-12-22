@@ -49,11 +49,29 @@ class WaitCardTest(unittest.TestCase):
     @unittest.skipUnless(all(os.getenv(k) for k in ("PROBE_BUILD", "SD_WAIT_IMAGE", "SD_SELECTOR", "STOCK_PARM",
                          "RKDEV_SRC", "MINI_LOADER", "RKBIN_INPUTS", "SD_WAIT_QEMU")), "needs private SD fixtures")
     def test_simulated_card(self):
+        self.simulated_card(False)
+
+    @unittest.skipUnless(all(os.getenv(k) for k in ("WAIT_PANEL_BUILD", "WAIT_PANEL_IMAGE", "SD_SELECTOR",
+                         "STOCK_PARM", "RKDEV_SRC", "MINI_LOADER", "RKBIN_INPUTS", "SD_WAIT_QEMU")),
+                         "needs diskless panel kernel, packed probe and board QEMU")
+    def test_simulated_panel(self):
+        root = Path(os.environ["WAIT_PANEL_BUILD"])
+        image = read_local(Path(os.environ["WAIT_PANEL_IMAGE"]), BOOT)
+        tree = wait_tree(read_local(root / "rk3126-midb147pce51-wait.dtb", BOOT), panel_build=root)
+        kernel, resource = probe_sd.reproduce(image, BOOT, tree)
+        with self.assertRaisesRegex(ValueError, "no-reboot"):
+            probe_sd.unpack(image, tree)
+        with self.assertRaisesRegex(ValueError, "no-reboot"):
+            probe_sd.unpack(pack(kernel, build(sd_wait=True), resource, BOOT), tree, panel=True)
+        self.simulated_card(True)
+
+    def simulated_card(self, panel):
         env = os.environ
         with tempfile.TemporaryDirectory() as tmp:
             output = Path(tmp) / "probe.raw"
             probe_sd.save(SimpleNamespace(
-                build=Path(env["PROBE_BUILD"]), probe=Path(env["SD_WAIT_IMAGE"]), parm=Path(env["STOCK_PARM"]),
+                panel=panel, build=Path(env["WAIT_PANEL_BUILD" if panel else "PROBE_BUILD"]),
+                probe=Path(env["WAIT_PANEL_IMAGE" if panel else "SD_WAIT_IMAGE"]), parm=Path(env["STOCK_PARM"]),
                 selector=Path(env["SD_SELECTOR"]), inputs=Path(env["RKBIN_INPUTS"]), source=Path(env["RKDEV_SRC"]),
                 package=Path(env["MINI_LOADER"]), alias_qemu=Path(env["SD_WAIT_QEMU"]),
                 sectors=31116288, output=output))

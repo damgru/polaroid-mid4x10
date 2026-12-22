@@ -58,7 +58,7 @@ def _inflate(data, limit):
     return result
 
 
-def check_probe_kernel(kernel, *, sd_wait=False):
+def check_probe_kernel(kernel, *, sd_wait=False, panel=False):
     """Check the actual ARM payload before packaging, independent of the build directory."""
     require(len(kernel) >= 60 and struct.unpack_from("<III", kernel, 36) ==
             (0x016f2818, 0, len(kernel)), "invalid probe zImage")
@@ -77,6 +77,12 @@ def check_probe_kernel(kernel, *, sd_wait=False):
     config = _inflate(image[start:image.index(b"IKCFG_ED")], 1 << 20).splitlines()
     require(b"CONFIG_IKCONFIG=y" in config and b"CONFIG_KERNEL_GZIP=y" in config,
             "unexpected probe IKCONFIG")
+    if panel:
+        require(sd_wait, "panel requires SD wait")
+        for key in (b"CONFIG_ROCKCHIP_IOMMU", b"CONFIG_DRM_FBDEV_EMULATION", b"CONFIG_FB_DEVICE",
+                    b"CONFIG_DRM_CLIENT_DEFAULT_FBDEV"):
+            require(config.count(key + b"=y") == 1, f"missing panel option {key.decode()}")
+        require(b"# CONFIG_MODULES is not set" in config, "expected a built-in panel kernel")
     if sd_wait:
         require(not any(line.startswith(b"CONFIG_USB_DUMMY_HCD=") for line in config),
                 "keep the virtual USB host out of the probe")
@@ -92,7 +98,7 @@ def check_probe_kernel(kernel, *, sd_wait=False):
                 f"probe must disable {key.decode()}")
 
 
-def wait_tree(tree):
+def wait_tree(tree, *, panel_build=None):
     """Keep UART2 off the two shared SD data pins in the probe kernel."""
     from check_sd_routing import check_console
     with tempfile.TemporaryDirectory() as tmp:
@@ -119,6 +125,13 @@ def wait_tree(tree):
         subprocess.run(["fdtput", path, reserved, "ranges"], check=True)
         subprocess.run(["fdtput", "-tx", path, trust, "reg", "68400000", "1000000"], check=True)
         subprocess.run(["fdtput", path, trust, "no-map"], check=True)
+        if panel_build is not None:
+            from sd_panel import enable_panel
+            logo = reserved + "/boot-logo@9dc00000"
+            subprocess.run(["fdtput", "-c", path, logo], check=True)
+            subprocess.run(["fdtput", "-tx", path, logo, "reg", "9dc00000", "2000000"], check=True)
+            subprocess.run(["fdtput", path, logo, "no-map"], check=True)
+            enable_panel(path, panel_build)
         check_console(path)
         require(subprocess.check_output(["fdtget", "-ts", path, uart, "status"]).strip() == b"disabled",
                 "UART2 overlaps microSD")
@@ -134,8 +147,8 @@ def check_wait_log(log):
         require(marker not in log, "SD wait probe failed or restarted")
 
 
-def smoke_wait(kernel, payload):
-    require(payload == build(sd_wait=True), "unexpected SD wait archive")
+def smoke_wait(kernel, payload, *, panel=False):
+    require(payload == build(sd_wait=True, panel=panel), "unexpected SD wait archive")
     with tempfile.TemporaryDirectory() as tmp:
         archive = Path(tmp) / "wait.gz"
         archive.write_bytes(payload)
@@ -161,8 +174,9 @@ def make_probe(args):
     print("Both stock containers reproduced byte for byte")
     kernel = read_local(args.build / "arch/arm/boot/zImage", BOOT)
     sd_wait = getattr(args, "sd_wait", False)
-    check_probe_kernel(kernel, sd_wait=sd_wait)
-    path = args.build / "rk3126-midb147pce51-probe.dtb"
+    panel = getattr(args, "panel", False)
+    check_probe_kernel(kernel, sd_wait=sd_wait, panel=panel)
+    path = args.build / ("rk3126-midb147pce51-wait.dtb" if panel else "rk3126-midb147pce51-probe.dtb")
     tree = read_local(path, BOOT)
     for node, key, expected in [
         ("/", "compatible", "polaroid,midb147pce51 rockchip,rk3126"),
@@ -173,11 +187,11 @@ def make_probe(args):
         result = subprocess.check_output(["fdtget", "-t", "s", path, node, key])
         require(result.strip() == expected.encode(), f"unexpected probe {node} {key}")
     if sd_wait:
-        tree = wait_tree(tree)
+        tree = wait_tree(tree, panel_build=args.build if panel else None)
     entries = RESOURCE["read_entries"](boot[1])
     second = RESOURCE["write_image"](boot[1], [("rk-kernel.dtb", tree), entries[1]])
     check_resource(second, tree)
-    image = pack(kernel, build(sd_wait=sd_wait), second, BOOT)
+    image = pack(kernel, build(sd_wait=sd_wait, panel=panel), second, BOOT)
     embedded, _ = reproduce(image, BOOT, tree)
     start = PAGE + align(len(embedded))
     size, = struct.unpack_from("<I", image, 16)
@@ -185,7 +199,7 @@ def make_probe(args):
         zimage = Path(tmp) / "zImage"
         zimage.write_bytes(embedded)
         if sd_wait:
-            smoke_wait(zimage, image[start:start + size])
+            smoke_wait(zimage, image[start:start + size], panel=panel)
         else:
             smoke(zimage, True, image[start:start + size], memory=512)
     return image
@@ -196,6 +210,7 @@ if __name__ == "__main__":
     for name in ("dtb", "boot", "recovery", "build", "output"):
         parser.add_argument(name, type=Path)
     parser.add_argument("--sd-wait", action="store_true", help="repeat USB status without automatic reboot")
+    parser.add_argument("--panel", action="store_true", help="enable the diskless LVDS status pattern with --sd-wait")
     args = parser.parse_args()
     try:
         require(ROOT not in args.output.resolve().parents, "output must be outside checkout")

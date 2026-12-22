@@ -1,0 +1,5 @@
+// SPDX-License-Identifier: GPL-2.0+
+#include "rk3126-midb147pce51-display.dts"
+#include "mid4x10-vop-mmu.dtsi"
+
+&gpu { status = "disabled"; };

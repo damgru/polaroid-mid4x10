@@ -1,5 +1,8 @@
 // Freestanding ARM EABI PID 1. Diskless by default.
 #include "arm_io.h"
+#ifdef SD_WAIT_PANEL
+#include "wait_panel.h"
+#endif
 
 static int first_line(const char *file)
 {
@@ -201,6 +204,9 @@ void _start(void)
 #ifdef SD_WAIT
     // A restart with the same removable medium can select this probe again.
     const char *ok = "MIDB147PCE51: PID1 and Binder 8 x3 OK SD WAIT\n";
+#ifdef SD_WAIT_PANEL
+    int panel_attempts = 5;
+#endif
     say("MIDB147PCE51: diskless SD wait entered\n");
     for (;;) {
 #else
@@ -211,6 +217,17 @@ void _start(void)
             usb = syscall5(5, (word)"/dev/ttyGS0", 1 | 0400 | 04000, 0, 0, 0);
         if (usb >= 0)
             emit(usb, ready && binder ? ok : "MIDB147PCE51: probe failed\n");
+#ifdef SD_WAIT_PANEL
+        if (devices && panel_attempts > 0) {
+            panel_attempts--;
+            if (show_wait_panel(ready && binder)) {
+                say("MIDB147PCE51: panel readback OK\n");
+                panel_attempts = 0;
+            } else if (!panel_attempts) {
+                say("MIDB147PCE51: panel unavailable\n");
+            }
+        }
+#endif
         if (syscall5(407, 1, 0, (word)interval, 0, 0) < 0)
             break;
     }

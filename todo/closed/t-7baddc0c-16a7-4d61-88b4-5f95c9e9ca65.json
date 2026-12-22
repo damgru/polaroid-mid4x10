@@ -1,0 +1,19 @@
+{
+  "tadu": 2,
+  "id": "t-7baddc0c-16a7-4d61-88b4-5f95c9e9ca65",
+  "title": "Display Binder and PID 1 result on the diskless SD wait diagnostic using LVDS",
+  "state": "done",
+  "category": "general",
+  "type": "task",
+  "priority": "high",
+  "created": "2026-12-22",
+  "started": "2026-12-22",
+  "assignees": [
+    "agent:codex"
+  ],
+  "closed": "2026-12-22",
+  "result": "Display Binder and PID 1 result on the diskless SD wait diagnostic using LVDS",
+  "evidence": [
+    "57 tests passed including both simulated diskless card boots. Independent VOP MMU readback verified all 614400 pixels and PWM0. Physical output unverified."
+  ]
+}

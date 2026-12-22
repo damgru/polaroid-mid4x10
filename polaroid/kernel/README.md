@@ -163,6 +163,43 @@ sleep calls. This is a staged replay with modeled hardware and debugger
 handoff. It omits BootROM selection, physical DDR initialization, USB
 transport, power cycling and recovery on the tablet.
 
+### Optional diskless LVDS indicator
+
+Use a separate kernel built from the same MMU_SRC as the VOP IOMMU
+instructions below. Keep the USB-only build as the first diagnostic.
+This second profile enables panel power, backlight, the LVDS PHY and
+the display controller. It needs no storage driver or user input.
+Keep the tablet disconnected from this procedure.
+
+```sh
+polaroid/kernel/build-wait-panel.sh "$MMU_SRC" "$lab/panel"
+python3 -B polaroid/pack_probe.py --sd-wait --panel "$STOCK_DTB" \
+  "$STOCK_BOOT" "$STOCK_RECOVERY" "$lab/panel" "$lab/panel.img"
+python3 -B polaroid/probe_sd.py --panel --sectors 31116288 --alias-qemu "$BOARD_QEMU" \
+  "$lab/panel" "$lab/panel.img" "$STOCK_PARM" "$SD_SELECTOR" "$RKBIN_INPUTS" \
+  "$RKDEV_SRC" "$MINI_LOADER" "$lab/panel.raw"
+```
+
+The two panel switches select a different tree and ramdisk. A mismatch
+fails validation. The USB report keeps its original meaning. PID 1
+attempts the display separately up to five times. It accepts a 1024×600
+XRGB8888 fbdev view starting at zero with a 4096-byte stride. It writes
+and reads back 600 rows, without using a firmware framebuffer address.
+
+The top bars run red, green, blue and white from left to right. A green
+check means the PID 1 and three Binder checks passed. A red cross means
+they failed. A blank display is inconclusive. The symbol stays static
+and does not prove that the system remains responsive.
+
+The board rehearsal checked both loader paths and reached the display
+readback marker in Linux 7.3.9. The host then walked the emulated VOP
+page tables, checked 600 distinct RAM pages and verified 614,400 pixels
+against the success pattern. PWM0 reported period 1856, duty 931 and
+control 11. The red failure pattern and corrupted reads were tested on
+the host. Physical panel timing, color order and backlight are untested.
+For replay set WAIT_PANEL_BUILD and WAIT_PANEL_IMAGE to the panel build
+and boot payload, with SD_WAIT_QEMU and the loader inputs for test_probe_sd.
+
 ### Receive the SD WAIT reports over virtual USB
 
 Use a separate, new kernel output directory. With the Linux source path

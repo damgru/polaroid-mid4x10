@@ -58,6 +58,17 @@ class RamAbiTest(unittest.TestCase):
             with self.assertRaises(ValueError):
                 build(sd_wait=True, **option)
 
+    def test_wait_panel_opt_in(self):
+        with self.assertRaisesRegex(ValueError, "requires SD wait"):
+            build(panel=True)
+        for thumb in (True, False):
+            plain = dict(files(build(sd_wait=True, thumb=thumb)))["init"]
+            panel = dict(files(build(sd_wait=True, panel=True, thumb=thumb)))["init"]
+            self.assertNotIn(b"/dev/fb0", plain)
+            self.assertIn(b"/dev/fb0", panel)
+            self.assertIn(watch_probe.SD_OK, panel)
+            self.assertNotIn(b"requesting reboot", panel)
+
     def test_recovery_diagnostic(self):
         payload = build(recovery_diagnostic=True)
         self.assertEqual(payload, build(recovery_diagnostic=True))

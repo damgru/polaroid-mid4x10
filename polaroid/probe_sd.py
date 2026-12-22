@@ -27,13 +27,13 @@ from stock_relocation import exercise
 from stock_slot_reads import BOOT_LBA
 
 
-def unpack(image, tree):
+def unpack(image, tree, *, panel=False):
     kernel, _ = reproduce(image, BOOT, tree)
-    check_probe_kernel(kernel, sd_wait=True)
+    check_probe_kernel(kernel, sd_wait=True, panel=panel)
     size = inspect(image, BOOT, tree)[2]
     start = PAGE + align(len(kernel))
     ramdisk = image[start:start + size]
-    require(ramdisk == build(sd_wait=True), "expected standalone no-reboot probe")
+    require(ramdisk == build(sd_wait=True, panel=panel), "expected standalone no-reboot probe")
     return kernel, ramdisk
 
 
@@ -53,7 +53,7 @@ def check_handoff(path, base, size):
         require(cells(path, "/chosen", "linux,initrd-" + field) == (value,), "wrong probe ramdisk")
 
 
-def observe(sock, syms):
+def observe(sock, syms, *, panel=False):
     """Trace PID 1 in an isolated board VM, without substituting a virt DTB."""
     def read(addr, n):
         value = bytes.fromhex(request(sock, f"m{addr:x},{n:x}").decode())
@@ -72,6 +72,11 @@ def observe(sock, syms):
         change("Z", addr)
     output = bytearray()
     sleeps = 0
+    panel_fd = None
+    panel_seek = False
+    panel_marker = b"MIDB147PCE51: panel readback OK\n"
+    if panel:
+        points[syms["sys_lseek"]] = "sys_lseek"
     for _ in range(40):
         require(request(sock, "c", interrupt_after=10).startswith((b"T05", b"S05")), "probe stopped")
         regs = struct.unpack_from("<16I", bytes.fromhex(request(sock, "g").decode()))
@@ -89,19 +94,39 @@ def observe(sock, syms):
             continue
         if key == "sys_write":
             fd, address, length = regs[:3]
-            require(fd == 1 and 0 < length <= 128, "unexpected diskless console write")
+            if panel and length == 4096:
+                # The guest can have no console descriptors, making fb0 fd 0.
+                require(panel_fd is None and output.endswith(b"diskless SD wait entered\n"),
+                        "unexpected panel write")
+                panel_fd = fd
+                change("z", pc)
+                change("Z", syms["sys_lseek"])
+                continue
+            require(fd == 1 and 0 < length <= 128, f"unexpected diskless console write {fd=} {length=}")
             output.extend(read(address, length))
+        elif key == "sys_lseek" and panel_fd is not None:
+            require(regs[:3] == (panel_fd, 0, 0), "unexpected panel seek")
+            panel_seek = True
+            change("z", pc)
+            change("Z", syms["sys_write"])
+            continue
         else:
             require(key == "sys_clock_nanosleep", "probe failed before wait")
+            report = output.removesuffix(panel_marker) if panel else output
             require(re.fullmatch(rb"MIDB147PCE51: ARM init entered\n7\.3\.9[^\n]*\n"
                                  rb"MemTotal:\s+[1-9]\d* kB\nMIDB147PCE51: PID1 ready\n"
                                  rb"MIDB147PCE51: binderfs protocol 8 x3 ready\n"
-                                 rb"MIDB147PCE51: diskless SD wait entered\n", output),
+                                 rb"MIDB147PCE51: diskless SD wait entered\n", report),
                     "missing PID 1 or Binder report")
             require(regs[:2] == (1, 0) and read(regs[2], 16) == struct.pack("<QQ", 1, 0),
                     "unexpected wait interval")
             sleeps += 1
-            if sleeps == 3:
+            if sleeps >= 3 and panel and panel_seek and output.endswith(panel_marker):
+                from probe_panel import check_scanout
+                check_scanout(sock, read)
+                return
+            require(sleeps < 6, "panel readback unavailable")
+            if sleeps == 3 and not panel:
                 print("PASS 512 MiB with trust excluded, PID 1, Binder x3 and three wait calls")
                 return
         change("z", pc)
@@ -112,9 +137,11 @@ def observe(sock, syms):
 
 def assemble(args, tmp):
     check_sectors(args.sectors)
-    tree = wait_tree(read_local(args.build / "rk3126-midb147pce51-probe.dtb", BOOT))
+    panel = getattr(args, "panel", False)
+    name = "rk3126-midb147pce51-wait.dtb" if panel else "rk3126-midb147pce51-probe.dtb"
+    tree = wait_tree(read_local(args.build / name, BOOT), panel_build=args.build if panel else None)
     image = read_local(args.probe, BOOT)
-    kernel, ramdisk = unpack(image, tree)
+    kernel, ramdisk = unpack(image, tree, panel=panel)
     require(kernel == read_local(args.build / "arch/arm/boot/zImage", BOOT), "probe kernel mismatch")
     record = android_record(read_local(args.parm, 4096))
     block = sd_idblock.build(args.source, args.package)
@@ -158,13 +185,16 @@ def assemble(args, tmp):
     handoff = tmp / "handoff.dtb"
     handoff.write_bytes(blob)
     check_handoff(handoff, base, len(ramdisk))
+    if panel:
+        from sd_panel import check_panel
+        check_panel(handoff)
     raw = read_local(args.build / "arch/arm/boot/Image", 32 << 20)
     syms = {row[2]: int(row[0], 16) for line in (args.build / "System.map").read_text().splitlines()
             if len(row := line.split()) == 3}
     decompress(jumps[0][4], kernel, r2, raw, blob, external_ramdisk=(base, ramdisk),
                memory_mib=1536, loader_regs=jumps[0], alias_qemu=args.alias_qemu,
                gic_alias=True, diskless_board=True, cntfrq=24000000,
-               after_image=lambda sock: observe(sock, syms))
+               after_image=lambda sock: observe(sock, syms, panel=panel))
     return card
 
 
@@ -179,6 +209,7 @@ def save(args):
 
 if __name__ == "__main__":
     parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("--panel", action="store_true", help="verify the LVDS diagnostic framebuffer")
     parser.add_argument("--alias-qemu", type=Path, required=True)
     parser.add_argument("--sectors", type=int, required=True)
     for name in ("build", "probe", "parm", "selector", "inputs", "source", "package", "output"):
