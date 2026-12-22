@@ -188,6 +188,23 @@ class PrivateCopyTest(unittest.TestCase):
         self.assertLess(script.index(b"capture apps"), script.index(b"input keyevent BACK"))
         self.assertLess(script.index(b"input keyevent BACK"), script.index(b"capture return"))
 
+    def test_gesture_animator_scale(self):
+        from prepare_vm_copy import wake_script
+        with self.assertRaisesRegex(ValueError, "scale needs"):
+            prepare(self.source, self.output, vm_animator_scale="0.0")
+        with self.assertRaisesRegex(ValueError, "invalid animator"):
+            wake_script(repeat=True, gesture=True, animator_scale="0.0; exit")
+        default = wake_script(repeat=True, gesture=True)
+        self.assertNotIn(b"animator_duration_scale", default)
+        for value in ("0.0", "1.0"):
+            script = wake_script(repeat=True, gesture=True, animator_scale=value)
+            subprocess.run(["sh", "-n"], input=script, check=True)
+            self.assertTrue(script.startswith(wake_script(repeat=True)))
+            put = script.index(b"settings put global animator_duration_scale " + value.encode())
+            read = script.index(b"settings get global animator_duration_scale")
+            self.assertLess(put, read)
+            self.assertLess(read, script.index(b"capture before"))
+
     def test_repeat_ignores_boot_lock(self):
         from ram.secure_guest import REPEAT_LOCK
         def step(src, dst):

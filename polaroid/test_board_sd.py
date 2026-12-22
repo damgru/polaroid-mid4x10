@@ -28,6 +28,14 @@ TOKENS = (
 
 
 class BoardSdTest(unittest.TestCase):
+    def test_animator_scale_readback(self):
+        from board_sd import check_animator_scale
+        for expected in ("1.0", "0.0"):
+            check_animator_scale(expected.encode() + b"\n", expected)
+        for report in (b"", b"null\n", b"1.0\n", b"0.0\n0.0\n", b"0.0"):
+            with self.assertRaisesRegex(ValueError, "animator scale"):
+                check_animator_scale(report, "0.0")
+
     def test_vm_wake_needs_user_boot(self):
         with self.assertRaisesRegex(ValueError, "VM wake needs"):
             board_sd.assemble(Namespace(store_uboot=False, dw_vm_wake=True), None)

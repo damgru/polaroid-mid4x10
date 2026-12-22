@@ -2909,6 +2909,15 @@ same Launcher task, token, user, UID and PID as the boot trace. The
 workspace must be loaded and transitions complete in Normal, AllApps
 and Normal respectively. Keep the dumps private.
 
+To compare animator settings, use separate fresh guest overlays.
+Pass `--vm-animator-scale 1.0` for the control and `--vm-animator-scale 0.0`
+for the comparison. Supply the matching `--dw-vm-animator-scale` value
+during observation. Each setting applies only after the second wake
+dump, ten guest seconds before gesture capture. The observer checks
+the exact settings readback in the private data image. Omitting both
+options preserves the previous script. Discard these overlays after
+analysis. Earlier crashes cannot be attributed to this setting.
+
 One 480-sample trial passed the gesture and both wake cycles. Android
 logged both inputs against the same focused window. From input dispatch
 to LauncherStateManager transition end, opening took 0.573 guest seconds

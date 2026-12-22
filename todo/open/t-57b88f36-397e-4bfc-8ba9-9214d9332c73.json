@@ -12,6 +12,7 @@
     "agent:codex"
   ],
   "notes": [
-    "First paired fresh overlays running with 1.0 and 0.0 animator duration scale applied only after the second wake. The control restarted audioserver during the first wake before the comparison. Preserve both traces for separate functional and stability checks. Physical stock check still shows no SD on 10214000. Verified matched stock kernel lacks kexec_load."
+    "First paired fresh overlays running with 1.0 and 0.0 animator duration scale applied only after the second wake. The control restarted audioserver during the first wake before the comparison. Preserve both traces for separate functional and stability checks. Physical stock check still shows no SD on 10214000. Verified matched stock kernel lacks kexec_load.",
+    "Both guest scripts reproduced byte for byte with the new optional flags. Regression ran 108 tests with 12 skipped. No product defaults changed."
   ]
 }

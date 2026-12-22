@@ -166,7 +166,12 @@ def check_vm_wake(samples, report, windows, identity, *, second=False):
     check_keyguard(windows)
 
 
-def inspect_vm_data(tmp, *, samples=None, wake=False, repeat=False, gesture=False):
+def check_animator_scale(report, expected):
+    require(expected in ("0.0", "1.0") and report == expected.encode() + b"\n",
+            "unexpected guest animator scale")
+
+
+def inspect_vm_data(tmp, *, samples=None, wake=False, repeat=False, gesture=False, animator_scale=None):
     """Check a stopped machine's private overlay without touching its backing disk."""
     subprocess.run(["qemu-img", "check", "-q", "-f", "qcow2", "guest.qcow2"], cwd=tmp, check=True)
     subprocess.run(["qemu-img", "convert", "-f", "qcow2", "-O", "raw", "guest.qcow2", "disk.raw"],
@@ -206,6 +211,9 @@ def inspect_vm_data(tmp, *, samples=None, wake=False, repeat=False, gesture=Fals
                 print("PASS explicit second sleep and return to the same desktop")
                 if gesture:
                     from check_launch import check_gesture, gesture_times
+                    if animator_scale is not None:
+                        check_animator_scale(fs.contents("/local/tmp/scale.txt"), animator_scale)
+                        print("Guest animator duration scale:", animator_scale)
                     dumps = [fs.contents(f"/local/tmp/gesture-{stage}.txt", limit=4 << 20)
                              for stage in ("before", "apps", "return")]
                     check_gesture(fs.contents("/local/tmp/gesture.txt"), dumps, identity[1])
@@ -238,6 +246,8 @@ def assemble(args, tmp):
     wake = getattr(args, "dw_vm_wake", False)
     repeat = getattr(args, "dw_vm_repeat", False)
     gesture = getattr(args, "dw_vm_gesture", False)
+    animator_scale = getattr(args, "dw_vm_animator_scale", None)
+    require(animator_scale is None or gesture, "animator scale needs --dw-vm-gesture")
     require(not gesture or repeat, "gesture needs --dw-vm-repeat")
     require(not repeat or wake, "repeat needs --dw-vm-wake")
     require(not wake or user_boot, "VM wake needs --dw-vm-user-boot")
@@ -346,7 +356,8 @@ def assemble(args, tmp):
 
         def audit_snapshot(directory):
             require(not user_boot or samples is not None, "missing VM console")
-            inspect_vm_data(directory, samples=samples if user_boot else None, wake=wake, repeat=repeat, gesture=gesture)
+            inspect_vm_data(directory, samples=samples if user_boot else None, wake=wake, repeat=repeat,
+                            gesture=gesture, animator_scale=animator_scale)
 
         def observe_board(sock):
             nonlocal samples
@@ -415,6 +426,8 @@ if __name__ == "__main__":
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--dw-jitter", nargs=2, type=Path, metavar=("AOSP", "LIBRARY"),
                         help="test an in-process jitter source in DW services, never export the image")
+    parser.add_argument("--dw-vm-animator-scale", choices=("0.0", "1.0"),
+                        help="require the expected animator setting for --dw-vm-gesture")
     parser.add_argument("--dw-vm-gesture", action="store_true",
                         help="require stable Launcher3 All Apps and return after --dw-vm-repeat")
     parser.add_argument("--dw-vm-repeat", action="store_true",
