@@ -1036,6 +1036,19 @@ four zero bytes at register 0xbc and startup before checking 0xb0.
 Linux 7.3.9 writes one zero byte at 0xbc. The physical controller's
 requirements are still unknown.
 
+The IRQ test lets the stock driver size its buffer (24 bytes), then
+simulates the work queue and reads of register 0x80. The ARM worker
+and vendor tracking algorithm process five identical frames followed
+by five empty frames. With zero header flags and no contact IDs,
+(400, 240) maps to (611, 354). Two simultaneous points (832, 448)
+and (512, 256) settle at (400, 240) and (557, 345).
+Across 364 synthetic points spaced 64 units apart starting at (32, 32),
+reversing both axes and scaling 1664 to 800 and 896 to 480 with
+nearest rounding differs from stock by up to 6 X and 4 Y units.
+These are candidate input spans. The virtual Silead gesture starts
+with normalized coordinates. Verify raw ranges and orientation on
+hardware before applying any inversion or scaling to the board.
+
 The [Android MotionEvent probe](../ram/touch_probe/README.md) uses
 an optional one-shot trigger. In a separate diskless ARMv7 QEMU test
 with virtio-rng, the controller stayed idle for 1.5 seconds, then two

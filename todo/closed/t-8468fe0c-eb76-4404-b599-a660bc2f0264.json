@@ -1,0 +1,19 @@
+{
+  "tadu": 2,
+  "id": "t-8468fe0c-eb76-4404-b599-a660bc2f0264",
+  "title": "Replay stock GSL IRQ frames through the vendor coordinate algorithm for comparison with Silead",
+  "state": "done",
+  "category": "general",
+  "type": "task",
+  "priority": "high",
+  "created": "2026-12-22",
+  "started": "2026-12-22",
+  "assignees": [
+    "agent:codex"
+  ],
+  "closed": "2026-12-22",
+  "result": "Replay stock GSL IRQ frames through the vendor coordinate algorithm for comparison with Silead",
+  "evidence": [
+    "Eight tests passed with matched private images. Stock IRQ worker replay covered two contacts, releases and 364 synthetic positions. Raw hardware range remains unverified."
+  ]
+}
