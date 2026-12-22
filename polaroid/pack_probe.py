@@ -58,8 +58,8 @@ def _inflate(data, limit):
     return result
 
 
-def check_probe_kernel(kernel, *, sd_wait=False, panel=False):
-    """Check the actual ARM payload before packaging, independent of the build directory."""
+def embedded_config(kernel):
+    """Extract IKCONFIG from the ARM zImage independent of the build directory."""
     require(len(kernel) >= 60 and struct.unpack_from("<III", kernel, 36) ==
             (0x016f2818, 0, len(kernel)), "invalid probe zImage")
     # ARM head.S points to a size table. Its size word is the last four
@@ -77,6 +77,12 @@ def check_probe_kernel(kernel, *, sd_wait=False, panel=False):
     config = _inflate(image[start:image.index(b"IKCFG_ED")], 1 << 20).splitlines()
     require(b"CONFIG_IKCONFIG=y" in config and b"CONFIG_KERNEL_GZIP=y" in config,
             "unexpected probe IKCONFIG")
+    return config
+
+
+def check_probe_kernel(kernel, *, sd_wait=False, panel=False):
+    """Check the actual ARM payload before packaging, independent of the build directory."""
+    config = embedded_config(kernel)
     if panel:
         require(sd_wait, "panel requires SD wait")
         for key in (b"CONFIG_ROCKCHIP_IOMMU", b"CONFIG_DRM_FBDEV_EMULATION", b"CONFIG_FB_DEVICE",

@@ -1018,7 +1018,8 @@ def observe(sock, syms, base, blob, stale, mib=None, remap=None, timer=False, pi
             uid=UID, sd_match=None, tablet=False, vkms=False, vkms_seconds=None, dual=False, rng=False,
             fdt_reservation=None, trust_gap=False, boot_cpu_only=False, guard_case=None,
             check_seeder=False, builtin_rng=False, trust_nomap=False, board_cmdline=None, empty_slot=False,
-            dw_mode=None, lvds=False, dw_dma=False, vm_render=False, audio_trace=None, dw_gib=4, dw_sectors=None):
+            dw_mode=None, lvds=False, dw_dma=False, vm_render=False, audio_trace=None, dw_gib=4, dw_sectors=None,
+            check_panic_stop=False):
     def read(address, size):
         data = bytes.fromhex(request(sock, f"m{address:x},{size:x}").decode())
         require(len(data) == size, "short kernel memory read")
@@ -1088,6 +1089,9 @@ def observe(sock, syms, base, blob, stale, mib=None, remap=None, timer=False, pi
         initial = snapshot(read, word, syms, mib, "post-XBC", trust_gap, trust_nomap)
         require(word("_totalram_pages") == 0, "unexpected early managed pages")
         stop(syms["init_IRQ"], armed=True)
+        if check_panic_stop:
+            require(word("panic_timeout") == 0, "automatic restart after Android SD kernel panic")
+            print("Verified panic_timeout=0 after kernel parameter parsing")
         final = snapshot(read, word, syms, mib, "pre-IRQ", trust_gap, trust_nomap)
         require(final == word("_totalram_pages") <= initial, "unexpected managed page count")
         print(f"Pre-IRQ managed={final*4}KiB, additional reservation={(initial-final)*4}KiB")

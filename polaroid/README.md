@@ -1864,6 +1864,48 @@ python3 -B polaroid/board_sd.py "$TEE_SD_OUT" "$PRODUCT" "$TABLET_RAW" \
 BOARD_SYSTEM="$TABLET_RAW" python3 -B -m unittest discover -s polaroid -p test_board_sd.py
 ```
 
+Rebuild older Android board kernels with the same non-VM Android
+profile of `kernel/build-sd.sh` before using this command. These builds
+now set `CONFIG_PANIC_TIMEOUT=0` so that a panic does not schedule another
+boot from the inserted card. The default builder checks the embedded
+configuration inside zImage and reads `panic_timeout` at `init_IRQ` after
+Linux has parsed the loader arguments. It rejects a panic override in
+the final device tree. For archived `--alias-qemu` runs only,
+the builder also accepts the previous 10-second setting, warns
+and skips the zero-timeout assertion for those kernels.
+
+To exercise the kernel independently, supply its build directory.
+This runs a broken initramfs on QEMU virt without storage. The positive
+reset control passes `panic=1` directly to QEMU. No card is involved.
+
+```sh
+SD_ANDROID_BUILD="$TEE_SD_OUT" PYTHONPATH=polaroid \
+  python3 -B -m unittest test_probe_panic.PanicTest.test_android_sd
+```
+
+With the Android VDPU, TEE and RNG profile, the previous kernel announced
+a reboot after 10 seconds and exited QEMU with `-no-reboot`. The updated
+kernel reached the same missing-init panic, stayed in QEMU through the
+16-second observation and exited on the one-second control. The diskless
+USB and panel kernels passed the same checks. In a separate board replay
+with one RAM bank and a stored ID block, Linux reported a zero timeout
+at IRQ initialization. The 4 GiB DW-MMC replay also verified the value,
+observed PL330 transfers for both partitions and reached Android 17
+second-stage init. The original backing file remained unchanged.
+
+For the 31,116,288-sector run, use the stored ID block profile with
+`--single-bank --alias-qemu "$IRQ_QEMU" --dw-card --dw-dma --dw-sectors 31116288 --dw-data-mib 4096`.
+All four pre-IRQ samples read zero. Both the adjacent-capacity control
+and the altered data UUID reached partition enumeration and paused
+before block mounts. The accepted card reached SELinux setup and
+second-stage init with read-only system and writable metadata.
+All sectors in the backing image matched after the run. The emulator
+supplies the interrupt controller, timer and storage model.
+
+This setting does not prevent power loss, an external watchdog reset,
+a firmware reset or an explicit Android reboot. It does not establish
+a recovery route.
+
 For the second diagnostic profile add `--selector-record` and choose a
 different private output name. After confirming that the loader area
 is blank, the builder stores a four-sector normal-mode test record at

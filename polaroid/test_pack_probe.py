@@ -54,6 +54,22 @@ class ProbeConfigTest(unittest.TestCase):
     def test_single_core_ram_only(self):
         check_probe_kernel(self.image(b"Linux" + self.embedded(self.CONFIG) + b"tail"))
 
+    def test_android_sd_panic_policy(self):
+        from board_sd import check_panic_policy
+        timeout = b"CONFIG_PANIC_TIMEOUT=0\n"
+        good = self.image(self.embedded(self.CONFIG + timeout))
+        self.assertTrue(check_panic_policy(good))
+        self.assertTrue(check_panic_policy(good, alias_vm=True))
+        for setting in (b"", b"CONFIG_PANIC_TIMEOUT=10\n", b"CONFIG_PANIC_TIMEOUT=-1\n", timeout * 2):
+            kernel = self.image(self.embedded(self.CONFIG + setting))
+            with self.subTest(setting=setting), self.assertRaisesRegex(ValueError, "PANIC_TIMEOUT"):
+                check_panic_policy(kernel)
+            if setting == b"CONFIG_PANIC_TIMEOUT=10\n":
+                self.assertFalse(check_panic_policy(kernel, alias_vm=True))
+            else:
+                with self.assertRaisesRegex(ValueError, "PANIC_TIMEOUT"):
+                    check_panic_policy(kernel, alias_vm=True)
+
     def test_sd_wait_needs_usb_and_binder(self):
         keys = (b"CONFIG_DEVTMPFS", b"CONFIG_USB_DWC2", b"CONFIG_USB_DWC2_PERIPHERAL",
                 b"CONFIG_USB_G_SERIAL", b"CONFIG_USB_U_SERIAL", b"CONFIG_ANDROID_BINDER_IPC",

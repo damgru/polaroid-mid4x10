@@ -41,6 +41,12 @@ class PanicTest(unittest.TestCase):
         self.assertNotIn(reboot, report)
         self.assertTrue(running)
 
+    @unittest.skipUnless(os.getenv("SD_ANDROID_BUILD"), "needs the Android SD board kernel")
+    def test_android_sd(self):
+        from board_sd import check_panic_policy
+        check_panic_policy((Path(os.environ["SD_ANDROID_BUILD"]) / "arch/arm/boot/zImage").read_bytes())
+        self.exercise("SD_ANDROID_BUILD")
+
     @unittest.skipUnless(os.getenv("WAIT_USB_BUILD"), "needs the SD wait kernel")
     def test_wait_usb(self):
         self.exercise("WAIT_USB_BUILD")

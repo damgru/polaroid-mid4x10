@@ -73,6 +73,11 @@ fi
 mkdir "$out"
 sed '/^# ARMv7 RAM-only/d; /^# CONFIG_\(MMC\|BLOCK\) is not set/d' "$here/probe.config" > "$out/sd.config"
 cat "$here"/{android-block,zram,sd}.config >> "$out/sd.config"
+# The removable card may be selected again after a panic.
+if $android && ! $vm; then
+    sed -i 's/^CONFIG_PANIC_TIMEOUT=.*/CONFIG_PANIC_TIMEOUT=0/' "$out/sd.config"
+    grep -Fxq CONFIG_PANIC_TIMEOUT=0 "$out/sd.config"
+fi
 targets=(zImage)
 cpp=()
 if $graphics; then

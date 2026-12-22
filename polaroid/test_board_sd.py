@@ -736,7 +736,8 @@ class BoardSdTest(unittest.TestCase):
                 board_sd.check_args(line, UID)
 
     def test_kernel_arguments_reject_forbidden_overrides(self):
-        for token in ("mem=768M", "initrd=0x65bf0000,0x1000", "androidboot.selinux=permissive"):
+        for token in ("mem=768M", "initrd=0x65bf0000,0x1000", "androidboot.selinux=permissive",
+                      "panic=10", "panic=-1", 'panic="1"', '"panic=10"', "panic=0"):
             with self.subTest(token=token), self.assertRaises(ValueError):
                 board_sd.check_args(" ".join((*TOKENS, token)), UID)
 

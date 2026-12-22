@@ -1,0 +1,19 @@
+{
+  "tadu": 2,
+  "id": "t-8b491183-d9f1-4f19-89f4-3bd3616df9f0",
+  "title": "Keep the Android SD board kernel stopped on panic and reject restart overrides",
+  "state": "done",
+  "category": "general",
+  "type": "task",
+  "priority": "high",
+  "created": "2026-12-22",
+  "started": "2026-12-22",
+  "assignees": [
+    "agent:codex"
+  ],
+  "closed": "2026-12-22",
+  "result": "Keep the Android SD board kernel stopped on panic and reject restart overrides",
+  "evidence": [
+    "Old Android SD kernel reboot reproduced at 10 s and rejected before image creation. Three forced panic profiles stayed stopped through 16 s and rebooted with explicit 1 s controls. Linux 7.3.9 board and DW PL330 replays sampled panic_timeout zero. Android 17 reached second stage on unchanged 4 GiB and 31116288-sector snapshots. Wrong capacity and data UUID paused before mounts. 74 active host tests passed, 29 skipped. Hardware untested."
+  ]
+}

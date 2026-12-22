@@ -52,15 +52,28 @@ def check_system(path):
     require(cat("etc/fstab.mid4x10") == PRODUCT_FSTAB, "system and ramdisk fstab differ")
 
 
+def check_panic_policy(kernel, *, alias_vm=False):
+    from pack_probe import embedded_config
+    config = embedded_config(kernel)
+    values = [line for line in config if line.startswith(b"CONFIG_PANIC_TIMEOUT=")]
+    if alias_vm and values == [b"CONFIG_PANIC_TIMEOUT=10"]:
+        print("Legacy QEMU-only kernel with automatic restart after panic")
+        return False
+    require(values == [b"CONFIG_PANIC_TIMEOUT=0"], "rebuild Android SD with CONFIG_PANIC_TIMEOUT=0")
+    return True
+
+
 def check_args(line, uid):
     check_sd_medium(line)
     require(str(UUID(uid)) == uid and UUID(uid).int, "invalid SD boot UUID")
+    # Linux next_arg also accepts a quoted whole argument, e.g. "panic=10".
+    require('"' not in line, "unexpected quoted boot argument")
     words = line.split()
     for arg in ("console=ttyGS0", "rdinit=/init", "maxcpus=0", "nr_cpus=1",
                 "androidboot.hardware=mid4x10", "androidboot.boot_part_uuid=" + uid):
         require([w for w in words if w.partition("=")[0] == arg.partition("=")[0]] == [arg],
                 "missing or conflicting board boot argument")
-    require(not any(w.partition("=")[0] in ("mem", "initrd", "init", "androidboot.selinux",
+    require(not any(w.partition("=")[0] in ("mem", "initrd", "init", "panic", "androidboot.selinux",
                 "androidboot.boot_device", "androidboot.bootdevice", "androidboot.boot_devices",
                 "androidboot.storagemedia") for w in words), "unexpected boot override")
 
@@ -301,6 +314,8 @@ def assemble(args, tmp):
                 "missing VM install script")
         codec = fs.contents(CODEC_PATH)
     kernel, _ = check_build(args.build)
+    # Archived alias-machine experiments use older kernels with automatic reset.
+    check_panic_stop = check_panic_policy(kernel, alias_vm=bool(args.alias_qemu))
     init = read_local(args.product / "ramdisk/init", 8 * MIB)
     entry = android_entry(init)
     record = tmp / "android.parm"
@@ -432,6 +447,7 @@ def assemble(args, tmp):
                     trust_nomap=args.single_bank, remap=mode, timer=mode is True,
                     pid1=mode is True, boot_cpu_only=True, guard_case=case, entry=entry if active else None,
                     fdt_reservation=(r2, len(result) - 128), board_cmdline=line,
+                    check_panic_stop=check_panic_stop,
                     empty_slot=bool(mode and empty_slot), dw_mode=dw_mode if active else None,
                     lvds=active and lvds, dw_dma=active and dw_dma, vm_render=active and vm_render,
                     audio_trace=audio_trace, dw_gib=dw_gib,
