@@ -316,7 +316,7 @@ def transfer_to_reset(cpu, end, hook, payload, saved):
             "wrong U-Boot board setup stack")
 
 
-def store_uboot(disk, selector, inputs, *, idblock=None, on_reset=None):
+def populate_uboot(disk, selector, inputs, *, idblock=None):
     """Populate U-Boot and optionally the SD boot block in a new private file."""
     require(stat.S_ISREG(os.fstat(disk.fileno()).st_mode), "expected regular diagnostic file")
     partition = read_local(selector, 4 * SLOT)
@@ -348,11 +348,35 @@ def store_uboot(disk, selector, inputs, *, idblock=None, on_reset=None):
     require(disk.write(partition) == len(partition), "short U-Boot write")
     disk.seek(start)
     require(disk.read(len(partition)) == partition, "U-Boot readback failed")
+    return expected
+
+
+def replay_stored(disk, inputs, expected, *, on_reset=None, on_fallback=None):
+    """Read the final media again after any GPT relocation, before ARM startup."""
+    require(stat.S_ISREG(os.fstat(disk.fileno()).st_mode), "expected regular diagnostic file")
+    disk.seek(64 * 512)
+    record = disk.read(2048)
+    if on_fallback is not None or record != headers()[2]:
+        from sd_idblock import verify_record
+        verify_record(disk, record)
+    disk.seek(8064 * 512)
+    tail = disk.read(8192)
+    require(tail == bytes(8192), "unexpected final SD metadata")
     for failed in range(5):
         payload = replay(inputs, record, tail=tail, card=disk, stored=True, failed=failed,
                          transfer=failed < 4, on_reset=on_reset if failed == 0 else None)
         require(payload == (expected if failed < 4 else None), "wrong SD payload")
         if failed == 0:
             first = payload
+    if on_fallback is not None:
+        payload = replay(inputs, record, tail=tail, card=disk, stored=True, failed=3,
+                         transfer=True, emmc_fault="response", on_reset=on_fallback)
+        require(payload == expected, "wrong fallback payload")
+        print("PASS MiniLoader eMMC response timeout and fourth SD copy reached U-Boot")
     print("PASS MiniLoader SD reads, ARM transfer and reset from four U-Boot copies and exhausted retry path")
     return first
+
+
+def store_uboot(disk, selector, inputs, *, idblock=None, on_reset=None):
+    expected = populate_uboot(disk, selector, inputs, idblock=idblock)
+    return replay_stored(disk, inputs, expected, on_reset=on_reset)

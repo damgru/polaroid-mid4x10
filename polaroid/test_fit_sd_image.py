@@ -1,5 +1,7 @@
 """Private Rockchip image growth and ARM sector readback."""
 import argparse
+from contextlib import redirect_stdout
+import io
 import os
 from pathlib import Path
 import subprocess
@@ -75,6 +77,11 @@ class FitTest(unittest.TestCase):
                 checks = [(lba - FW_BASE, read_at(old, lba, size)) for lba, size in
                           ((FW_BASE, 4096), (STARTS[1] + 32, 1536), (EXTENTS[0], 12 << 20),
                            (EXTENTS[2], 4096))]
+                from check_sd_parm import selection
+                output = io.StringIO()
+                with redirect_stdout(output):
+                    selection(loader, read_at(old, FW_BASE, 128 * BLOCK), stock=False, sd_disk=disk)
+                self.assertIn("physical 15523840, firmware-relative 15515648", output.getvalue())
                 for fault in (False, True):
                     selected = exercise(loader, marker, disk=disk, expected=checks, emmc_init_error=fault)
                     self.assertEqual(selected, ("SD", ["SD"], [("SD", 64, 4)], 1, [b"SDCard Boot."]))

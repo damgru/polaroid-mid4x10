@@ -1,0 +1,19 @@
+{
+  "tadu": 2,
+  "id": "t-d07b5184-43d4-42f0-a035-84c5f58d0308",
+  "title": "Carry the final expanded board image through MiniLoader, relocated U-Boot and DW Android init",
+  "state": "done",
+  "category": "general",
+  "type": "task",
+  "priority": "high",
+  "created": "2026-12-22",
+  "started": "2026-12-22",
+  "assignees": [
+    "agent:codex"
+  ],
+  "closed": "2026-12-22",
+  "result": "Carry the final expanded board image through MiniLoader, relocated U-Boot and DW Android init",
+  "evidence": [
+    "Full 4 and 8 GiB single-bank DW builds matched the Linux handoff from the normal and fourth-copy timeout paths. ARM capacity getter verified on both and on 15523840 sectors. Both reached Android second stage with unchanged backing files. 194 regression tests ran, 21 skipped. Four DDR and loader tests passed separately on 8 GiB."
+  ]
+}

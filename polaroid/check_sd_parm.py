@@ -12,7 +12,7 @@ BOOT_INFO = 0x4aa74
 # Only normal storage selection, read, parameter handling and associated library routines.
 CODE = CONTROLLER_CODE + ((0x13970, 0x13980), (0x10b98, 0x10bdc),
         (0x109a0, 0x10a14), (0x10a80, 0x10a90), (0x10b1c, 0x10b50), (0xfa68, 0xfa74),
-        (0xf534, 0xf660), (0xf810, 0xf878), (0x1077c, 0x107bc),
+        (0xf534, 0xf660), (0xf810, 0xf878), (0xf98c, 0xf9a8), (0x1077c, 0x107bc),
         (0x8814, 0x9408), (0x6194, 0x61e8), (0x2af18, 0x2c300))
 
 
@@ -65,6 +65,11 @@ def selection(payload, sectors, *, stock=True, emmc=None, failed_sectors=None, g
     device = 0 if boot_sd else 2
     if sd_disk is not None:
         require(boot_sd and not stock and emmc is None, "stored selector needs Android SD")
+        position = sd_disk.tell()
+        size = sd_disk.seek(0, 2)
+        sd_disk.seek(position)
+        require(size % BLOCK == 0 and FW_BASE < size // BLOCK <= 0xffffffff, "invalid SD capacity")
+        sd_sectors = size // BLOCK
         windows, references = {}, {}
     elif emmc is None:
         windows = {64: headers()[2 if boot_sd else 0], FW_BASE: sectors}
@@ -120,6 +125,11 @@ def selection(payload, sectors, *, stock=True, emmc=None, failed_sectors=None, g
             host, = struct.unpack("<I", v.mem_read(b, 4))
             require(host == devices[-1], "wrong MMC probe")
             result = int(host == 0 and not present)
+        elif off == 0xecdc and a == 7 and sd_disk is not None:
+            # The pinned controller query returns the physical sector count
+            # in the second word of the SD host request.
+            require(bytes(v.mem_read(b, 8)) == bytes(8), "unexpected SD capacity query")
+            v.mem_write(b + 4, struct.pack("<I", sd_sectors))
         elif off == 0xeb2c:  # SD/MMC controller read
             reads.append((a, b, c))
             if sd_disk is not None:
@@ -191,6 +201,11 @@ def selection(payload, sectors, *, stock=True, emmc=None, failed_sectors=None, g
             return None, state
     else:
         require(call(0x10a80) == 4 and devices == [0] and word(0x83788) == 1, "expected normal SD")
+    if sd_disk is not None:
+        # Ask the original ARM getter for its firmware-relative capacity.
+        usable = call(0xf98c, 0)
+        require(usable == sd_sectors - FW_BASE, "wrong U-Boot logical SD capacity")
+        print(f"PASS U-Boot SD sectors: physical {sd_sectors}, firmware-relative {usable}")
     require(call(0x9374) == 0, "load_disk_partitions failed")
     require(reads == prefix + [(device, 64, 4), (device, FW_BASE, 128)], "unexpected sector reads")
     require(events == ["alloc", "free"], "scratch mismatch")

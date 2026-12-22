@@ -7,7 +7,7 @@ import unittest
 
 from check_miniloader import flash_sections
 from check_rkbin import audit, pinned
-from check_mini_storage import replay as replay_mini
+from check_mini_storage import replay as replay_mini, replay_stored
 from check_sd_selector import checked_loader
 from check_stock import BLOCK, require
 from recover_boot_regions import SLOT, STARTS
@@ -34,9 +34,12 @@ class SdChainInputs(unittest.TestCase):
         expected = build(self.rkdev, self.package_path)
         self.assertEqual(len(expected), SIZE)
         require(self.card_path.is_file() and not self.card_path.is_symlink() and
-                self.card_path.stat().st_size == 4 << 30 and
+                self.card_path.stat().st_size in (4 << 30, 8 << 30) and
                 self.card_path.stat().st_mode & 0o222 == 0,
-                "expected read-only 4 GiB diagnostic SD image")
+                "expected read-only 4 or 8 GiB diagnostic SD image")
+        if self.card_path.stat().st_size == 8 << 30:
+            from fit_sd_image import inspect
+            inspect(self.card_path, 8 << 21)
         with self.card_path.open("rb") as card:
             card.seek(64 * BLOCK)
             stored = card.read(SIZE)
@@ -84,6 +87,18 @@ class SdChainInputs(unittest.TestCase):
         wrong = handoff[:-1] + bytes([handoff[-1] ^ 1])
         with self.assertRaisesRegex(ValueError, "DDR record disagrees"):
             relocate(payload, tree, prepare=lambda _: tree, ddr_record=wrong)
+
+    @unittest.skipUnless(os.getenv("SD_SELECTOR"), "needs verified local U-Boot")
+    def test_final_card_retry_callbacks(self):
+        from check_sd_selector import load
+        loader = load(Path(os.environ["SD_SELECTOR"]))
+        stages = []
+        with self.card_path.open("rb") as card:
+            actual = replay_stored(card, self.inputs, loader,
+                                   on_reset=lambda cpu, code: stages.append(("normal", code)),
+                                   on_fallback=lambda cpu, code: stages.append(("fallback", code)))
+        self.assertTrue(actual == loader)
+        self.assertTrue(stages == [("normal", loader), ("fallback", loader)])
 
     def test_reject_short_bank_record(self):
         from check_mini_storage import startup

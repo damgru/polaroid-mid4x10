@@ -25,7 +25,7 @@ from qemu_handoff import run as decompress
 from qemu_stock_reset import run
 from ram.sd_card import MIB, PRODUCT_FSTAB
 from ram.system_disk import first_stage
-from check_mini_storage import store_uboot
+from check_mini_storage import populate_uboot, replay_stored, store_uboot
 from sd_boot import pack_card, parameter_slots
 from sd_guard import geometry, partition_table
 
@@ -288,6 +288,7 @@ def assemble(args, tmp):
     payload = first_stage(init, sd=True, metadata=True, sd_guard_uuid=uid, sd_extents=geometry(card))
     verify_slot(kernel, payload, uid, read_local(zimage, BOOT), blob)
     live = []
+    fallback = args.single_bank and args.sd_idblock is not None
 
     def continue_reset(cpu, code):
         from stock_clocks import configure
@@ -297,8 +298,17 @@ def assemble(args, tmp):
 
     if args.store_uboot:
         with card.open("r+b") as disk:
-            loader = store_uboot(disk, args.selector, args.store_uboot, idblock=block,
-                                 on_reset=continue_reset if args.single_bank else None)
+            expected = populate_uboot(disk, args.selector, args.store_uboot, idblock=block)
+        if dw_gib == 8:
+            from fit_sd_image import fit
+            card.chmod(0o400)
+            fitted = tmp / "sd8.raw"
+            fit(card, fitted, (dw_gib << 30) // 512)
+            card = fitted
+        with card.open("rb") as disk:
+            loader = replay_stored(disk, args.store_uboot, expected,
+                                   on_reset=continue_reset if args.single_bank else None,
+                                   on_fallback=continue_reset if fallback else None)
     else:
         loader = load(args.selector)
     with card.open("rb") as disk, args.system.open("rb") as raw:
@@ -326,8 +336,12 @@ def assemble(args, tmp):
 
     (r2, base, result), jumps = linux_entry(cpu)
     if args.single_bank and args.store_uboot:
-        require(len(live) == 1 and linux_entry(live[0]) == ((r2, base, result), jumps),
-                "MiniLoader and virtual monitor disagree at Linux entry")
+        require(len(live) == (2 if fallback else 1), "missing MiniLoader continuation")
+        for session in live:
+            require(linux_entry(session) == ((r2, base, result), jumps),
+                    "MiniLoader and virtual monitor disagree at Linux entry")
+        if fallback:
+            print("PASS matching Linux handoff after eMMC timeout and three failed SD copies")
         print("PASS identical Linux registers, ramdisk base and DTB from MiniLoader and virtual monitor")
     handoff = tmp / "handoff.dtb"
     handoff.write_bytes(result)
@@ -397,12 +411,6 @@ def assemble(args, tmp):
     if args.alias_qemu:
         boot(False)
         if dw_card:
-            if dw_gib == 8:
-                from fit_sd_image import fit
-                card.chmod(0o400)
-                fitted = tmp / "sd8.raw"
-                fit(card, fitted, (dw_gib << 30) // 512)
-                card = fitted
             before = image_digest()
         try:
             boot(True)
@@ -446,7 +454,7 @@ if __name__ == "__main__":
     parser.add_argument("--dw-jitter", nargs=2, type=Path, metavar=("AOSP", "LIBRARY"),
                         help="test an in-process jitter source in DW services, never export the image")
     parser.add_argument("--dw-gib", type=int, choices=(4, 8), default=4,
-                        help="DW guest disk size after the original 4 GiB loader rehearsal")
+                        help="disk size for both the stored loader rehearsal and DW guest")
     parser.add_argument("--dw-vm-audio-trace", type=Path, metavar="PRIVATE_JSONL",
                         help="sample the ARM guest audioserver run queue during --dw-vm-wake")
     parser.add_argument("--dw-vm-animator-scale", choices=("0.0", "1.0"),

@@ -3330,13 +3330,31 @@ not a real controller's capacity response.
 For QEMU add `--dw-gib 8` to the stored-ID-block `--dw-card` command.
 Set `TMPDIR="$PRIVATE"` and export it before launching so the temporary
 SD hard link and backing file share a filesystem. Use the current
-timer1-capable emulator. The loader rehearsal uses the 4 GiB source.
-Only the DW guest receives the expanded 8 GiB snapshot. The rebuilt
+timer1-capable emulator. The builder now grows the image before
+MiniLoader starts. It reopens that file read-only for the boot block,
+metadata, four U-Boot copies, PARM, misc, kernel, ramdisk and device
+tree. The DW snapshot uses the same backing file. The rebuilt
 guest reported 8.00 GiB, matched the boot UUID, used PL330 for metadata
 and system, and reached the Android second-stage exec. The backing
 file digest was unchanged. The existing
 4 GiB-only tests still require the original source. Both files are
 private diagnostics. Neither qualifies a physical card for a restart.
+
+The stored controller model supplies the file length in sectors for
+request 7. The pinned ARM routine at offset 0xf98c returns the sector
+count minus the 8192-sector firmware offset. This additional diagnostic
+call checks the result in both the linked and relocated U-Boot. For
+4 and 8 GiB the returned counts were 8,380,416 and 16,769,024. The
+15,523,840-sector file returned 15,515,648 in the linked parser.
+
+With a single bank and a full ID block the builder also runs the
+MiniLoader with an eMMC response timeout and three unreadable SD copies
+of U-Boot. The fourth copy continued through clock setup, relocation,
+preboot and bootrk. Linux registers, ramdisk address and final tree
+matched the normal path and the separate monitor handoff for both
+sizes. Only one Linux run is needed per matching handoff. This starts
+with MiniLoader in RAM and cannot establish BootROM fallback or DDR
+training. The sector count is simulated, not read from a real card.
 
 #### Private normal-mode SD boot block
 

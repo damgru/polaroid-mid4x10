@@ -105,6 +105,17 @@ class SlotReadTest(unittest.TestCase):
             selection(self.payload, sectors, stock=False, sd_disk=self.disk, relocated_vm=vm)
         self.assertEqual(self.disk.tell(), 68 * BLOCK)
 
+    def test_invalid_capacity_before_identification(self):
+        self.disk.seek(FW_BASE * BLOCK)
+        sectors = self.disk.read(128 * BLOCK)
+        for size in (FW_BASE * BLOCK, (4 << 30) + 1):
+            with self.subTest(size=size):
+                self.disk.truncate(size)
+                self.disk.seek(0)
+                with self.assertRaisesRegex(ValueError, "invalid SD capacity"):
+                    selection(self.payload, sectors, stock=False, sd_disk=self.disk)
+                self.assertEqual(self.disk.tell(), 0)
+
     def test_stored_parameter_window_must_match(self):
         self.disk.seek(64 * BLOCK)
         self.disk.write(headers()[2])
