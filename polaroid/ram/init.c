@@ -100,8 +100,15 @@ void _start(void)
     const char *voltage = "/sys/class/power_supply/battery/voltage_now";
     if (syscall5(20, 0, 0, 0, 0, 0) != 1)
         syscall5(1, 1, 0, 0, 0, 0);
-    if (syscall5(21, (word)"sysfs", (word)"/sys", (word)"sysfs", 14, 0) == 0 &&
-        load_test_module("/mid4x10_bus_test.ko") && load_test_module("/mid4x10_power.ko") &&
+    if (syscall5(21, (word)"sysfs", (word)"/sys", (word)"sysfs", 14, 0) != 0 ||
+        !load_test_module("/mid4x10_bus_test.ko"))
+        goto wait;
+    if (load_test_module("/mid4x10_snapshot.ko")) {
+        say("MID4X10 snapshot poweroff\n");
+        syscall5(88, 0xfee1dead, 672274793, 0x4321fedc, 0, 0);
+        goto wait;
+    }
+    if (load_test_module("/mid4x10_power.ko") &&
         load_test_module("/mid4x10_gpio.ko") &&
         first_line(voltage) && first_line("/sys/class/power_supply/battery/current_now")) {
         long control = syscall5(5, (word)"/sys/module/mid4x10_bus_test/parameters/adc", 1, 0, 0, 0);
@@ -116,6 +123,7 @@ void _start(void)
         say("MID4X10 PMIC poweroff\n");
         syscall5(88, 0xfee1dead, 672274793, 0x4321fedc, 0, 0);
     }
+wait:
     for (;;)
         syscall5(29, 0, 0, 0, 0, 0);
 }

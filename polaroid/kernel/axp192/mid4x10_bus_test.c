@@ -4,6 +4,7 @@
 #include <linux/module.h>
 #include <linux/of.h>
 
+static bool snapshot, fail_state;
 static bool adc = true;
 module_param(adc, bool, 0600);
 
@@ -24,6 +25,11 @@ static int test_xfer(struct i2c_adapter *bus, struct i2c_msg *msg, int count)
 	reg = msg->buf[0];
 	if (count == 2 && msg->len == 1 && msg[1].addr == 0x34 &&
 	    msg[1].flags & I2C_M_RD && msg[1].len <= sizeof(regs) - reg) {
+		if (snapshot) {
+			pr_notice("MID4X10 snapshot read %02x len %u\n", reg, msg[1].len);
+			if (fail_state && reg == 0x96)
+				return -EREMOTEIO;
+		}
 		regs[0x82] = READ_ONCE(adc) ? 0xc0 : 0;
 		if (reg == 0x95)
 			pr_notice("MID4X10 PMIC mode %02x\n", regs[reg]);
@@ -70,6 +76,8 @@ static int __init test_init(void)
 	adapter.dev.of_node = of_find_node_by_path("/mid4x10-test-bus");
 	if (!adapter.dev.of_node)
 		return -ENODEV;
+	snapshot = of_property_read_bool(adapter.dev.of_node, "test-snapshot");
+	fail_state = of_property_read_bool(adapter.dev.of_node, "test-fail-state");
 	/* Start with WLAN released and BT held low. Keep input bits set. */
 	regs[0x96] = 0x0d;
 	if (of_property_read_bool(adapter.dev.of_node, "test-open-drain"))

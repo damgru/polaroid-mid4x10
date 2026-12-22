@@ -88,6 +88,8 @@ Pakiet audio ARMv7 z obsługą wbudowanego mikrofonu przeszedł weryfikację pod
 
 #### Wi-Fi i Bluetooth
 
+Moduł diagnostyczny odczytuje tryb i stan wyjść AXP192 bez uruchamiania głównego sterownika. W trzech próbach QEMU nie zapisał żadnego rejestru i odrzucił niepełny pomiar po błędzie I²C. Na tablecie magistrala w obrazie diagnostycznym pozostaje wyłączona.
+
 W czterech próbach QEMU sterowniki zasilania radia i baterii korzystały z tego samego sterownika AXP192 w Linuksie. Przy trybie pinów `0x00` sterownik odmówił sterowania radiem. Przy `0x85` ustawił niski poziom na linii Wi-Fi i zwolnił linię Bluetooth na symulowanej magistrali. W obu przypadkach pozostawił tryb pinów bez zmian. Nadal trzeba odczytać ten tryb po zimnym starcie tabletu, zanim włączymy sterowanie radiem.
 
 W osobnej próbie QEMU bez kontrolera Bluetooth główny wątek usługi zużył 516,07 s czasu procesora w ciągu 612,62 s, czyli 84,2% jednego rdzenia. Po każdej pustej odpowiedzi natychmiast ponawiał zapytanie. Poprawiona usługa ARMv7 czeka na zdarzenie i ponawia zapytanie po 500 ms ciszy. W krótkim teście ARMv7 z opóźnionym wykryciem kontrolera obciążenie spadło z 91,9% do 1,4% rdzenia. Dla obu symulowanych wersji ROM układu RTL8723BS sprawdziliśmy przesłanie firmware’u VQ0, dwa resety HCI i wymianę pakietów ACL. W pełnym Androidzie 17 po wybudzeniu główny wątek Bluetooth zużył przed poprawką 513,17 s czasu procesora przez 612,49 s, a po poprawce 0,54 s przez 610,35 s. Wirtualny rdzeń był wtedy bezczynny przez 83,1% czasu. Test radia na tablecie pozostaje do wykonania.

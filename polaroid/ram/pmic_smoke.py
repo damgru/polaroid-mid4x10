@@ -13,19 +13,20 @@ else:
     from smoke import run_guest
 
 
-def payload(tmp, modules):
+def payload(tmp, modules, snapshot=False):
     init = tmp / "init"
     subprocess.run(["clang", "--target=armv7a-linux-gnueabi", "-marm", "-DPMIC_BUS_TEST",
                     "-mfloat-abi=soft", "-ffreestanding", "-fno-stack-protector", "-fno-pie",
                     "-nostdlib", "-static", "-fuse-ld=lld", "-Oz", "-Wall", "-Wextra", "-Werror",
                     Path(__file__).with_name("init.c"), "-o", init], check=True)
     extra = [("sys", 0o40555, b"")]
-    for name in ("mid4x10_bus_test.ko", "mid4x10_power.ko", "mid4x10_gpio.ko"):
+    drivers = ("mid4x10_snapshot.ko",) if snapshot else ("mid4x10_power.ko", "mid4x10_gpio.ko")
+    for name in ("mid4x10_bus_test.ko", *drivers):
         extra.append((name, 0o100400, (modules / name).read_bytes()))
     return archive(init.read_bytes(), extra)
 
 
-def tree(tmp, irq, ready):
+def tree(tmp, irq, ready, *, snapshot=False, fail_state=False):
     dtb = tmp / "pmic.dtb"
     subprocess.run(["qemu-system-arm", "-cpu", "cortex-a7", "-m", "1024", "-nodefaults",
                     "-nographic", "-M", f"virt,dumpdtb={dtb}"], check=True, timeout=10)
@@ -39,8 +40,16 @@ def tree(tmp, irq, ready):
 
     put(bus, "#address-cells", "u", "1")
     put(bus, "#size-cells", "u", "0")
-    put(pmic, "compatible", "s", "x-powers,axp192")
     put(pmic, "reg", "x", "34")
+    if ready:
+        put(bus, "test-open-drain", "u")
+    if snapshot:
+        put(bus, "test-snapshot", "u")
+        if fail_state:
+            put(bus, "test-fail-state", "u")
+        put(pmic, "compatible", "s", "polaroid,mid4x10-axp192-snapshot")
+        return dtb
+    put(pmic, "compatible", "s", "x-powers,axp192")
     put(pmic, "phandle", "x", "10000")
     if irq:
         put(pmic, "interrupts", "u", "0", "120", "4")
@@ -52,8 +61,6 @@ def tree(tmp, irq, ready):
     put(radio, "pmic", "x", "10000")
     put(radio, "gpio-controller", "u")
     put(radio, "#gpio-cells", "u", "2")
-    if ready:
-        put(bus, "test-open-drain", "u")
     # fdtput prepends nodes. Request WLAN low first, then BT high.
     for offset, level in ((1, "high"), (0, "low")):
         node = f"{radio}/hog-{offset}"
@@ -90,9 +97,31 @@ def verify(log, irq, ready):
         raise ValueError("unexpected radio mode check or GPIO sequence")
 
 
+def verify_snapshot(log, ready, fail_state):
+    if any(key in log for key in (b"WARNING:", b"BUG:", b"Kernel panic", b"invalid transfer",
+                                  b"AXP20x variant", b"AXP20X driver loaded", b"MID4X10 PMIC write")):
+        raise ValueError("unexpected kernel error, MFD probe or register write")
+    reads = re.findall(rb"MID4X10 snapshot read (.*)$", log, re.M)
+    if reads != [b"95 len 1", b"96 len 1"]:
+        raise ValueError("unexpected snapshot reads")
+    mode = b"85" if ready else b"00"
+    expected = [] if fail_state else [b"REG95=" + mode + b" REG96=0d"]
+    if (re.findall(rb"AXP192 snapshot (.*)$", log, re.M) != expected
+            or log.count(b"AXP192 state read failed") != int(fail_state)
+            or log.count(b"MID4X10 snapshot poweroff") != 1
+            or log.count(b"reboot: Power down") != 1):
+        raise ValueError("unexpected snapshot result")
+
+
 def run(kernel, modules):
     with tempfile.TemporaryDirectory() as directory:
         tmp = Path(directory)
+        image = payload(tmp, modules, snapshot=True)
+        for ready, fail in ((False, False), (True, False), (True, True)):
+            dtb = tree(tmp, False, ready, snapshot=True, fail_state=fail)
+            log = run_guest(kernel, image, 1024, dtb=dtb)
+            verify_snapshot(log, ready, fail)
+            print(f"PASS snapshot open-drain={ready}, state failure={fail}, zero register writes")
         image = payload(tmp, modules)
         for irq in (False, True):
             for ready in (False, True):

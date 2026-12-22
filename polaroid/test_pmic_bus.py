@@ -3,7 +3,7 @@ import os
 from pathlib import Path
 import unittest
 
-from ram.pmic_smoke import run, verify
+from ram.pmic_smoke import run, verify, verify_snapshot
 
 
 POLL = b"""AXP20x variant AXP192 found
@@ -20,6 +20,25 @@ MID4X10 PMIC write 32=93
 
 
 class PmicBusTest(unittest.TestCase):
+    def test_snapshot_scope(self):
+        log = b"""MID4X10 snapshot read 95 len 1
+MID4X10 snapshot read 96 len 1
+AXP192 snapshot REG95=85 REG96=0d
+MID4X10 snapshot poweroff
+reboot: Power down
+"""
+        verify_snapshot(log, True, False)
+        for bad in (log.replace(b"96 len 1", b"96 len 2"),
+                    log.replace(b"REG95=85", b"REG95=00"),
+                    b"MID4X10 PMIC write 40=01\n" + log,
+                    b"AXP20X driver loaded\n" + log):
+            with self.assertRaises(ValueError):
+                verify_snapshot(bad, True, False)
+        failed = log.replace(b"AXP192 snapshot REG95=85 REG96=0d", b"AXP192 state read failed")
+        verify_snapshot(failed, True, True)
+        with self.assertRaises(ValueError):
+            verify_snapshot(failed + b"AXP192 snapshot REG95=85 REG96=00\n", True, True)
+
     def test_transaction_scope(self):
         verify(POLL, False, False)
         with self.assertRaisesRegex(ValueError, "write"):

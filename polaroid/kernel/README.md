@@ -2333,7 +2333,23 @@ lld, fdtput and qemu-system-arm. Never ship the test modules.
 python3 -B polaroid/ram/pmic_smoke.py "$INPUT_BUILD/arch/arm/boot/zImage" "$INPUT_BUILD/axp192"
 ~~~
 
-The virtual adapter binds axp20x-i2c at 0x34 and the board monitor
+The first three boots use a separate diagnostic DT with only
+`polaroid,mid4x10-axp192-snapshot` at 0x34, without an interrupt or
+an `x-powers,axp192` fallback. The test build of mid4x10_snapshot.ko
+reads REG95H and REG96H once each through SMBus byte-data reads.
+The I2C register address phase carries no register value. The simulated
+bus records no register writes even at shutdown. A failed second
+read must suppress the entire result. These two sequential samples
+record mode and latch state, without measuring the physical voltages.
+
+Keep this module out of normal images. It replaces the MFD for a
+diagnostic boot and provides no charging, IRQ or shutdown services.
+On hardware first verify the I2C pinmux and bus supply, confirm the
+device address and establish a way to capture the kernel log. Do not
+load the simulated adapter or the QEMU poweroff harness on the tablet.
+The current SD probes leave the physical bus disabled.
+
+In the next four boots the virtual adapter binds axp20x-i2c at 0x34 and the board monitor
 through its PMIC phandle. All IRQ enables and pending bits start set.
 The real regmap IRQ setup writes 01, 00, 04, 02 and 78 to registers
 40–43 and 4a respectively, interleaved with acknowledgements fe, ff,

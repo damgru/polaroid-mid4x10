@@ -1,0 +1,22 @@
+{
+  "tadu": 2,
+  "id": "t-56cfa242-1d9a-466f-8355-4bc3ebad5631",
+  "title": "Capture AXP192 radio mode before MFD writes with an isolated diagnostic I2C driver",
+  "state": "done",
+  "category": "general",
+  "type": "task",
+  "priority": "high",
+  "created": "2026-12-22",
+  "started": "2026-12-22",
+  "assignees": [
+    "agent:codex"
+  ],
+  "notes": [
+    "Dedicated I2C compatible excludes the MFD. No physical DT enabled. Verify bus pinmux, supply and log capture before hardware use."
+  ],
+  "closed": "2026-12-22",
+  "result": "Capture AXP192 radio mode before MFD writes with an isolated diagnostic I2C driver",
+  "evidence": [
+    "Four tests passed including seven ARM boots. Three snapshot runs with zero register writes including second-read EREMOTEIO. Production build excludes snapshot module. README check passed."
+  ]
+}
