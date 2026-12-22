@@ -1,0 +1,17 @@
+{
+  "tadu": 2,
+  "id": "t-57b88f36-397e-4bfc-8ba9-9214d9332c73",
+  "title": "Reduce Launcher3 All Apps Back latency and skipped frames after wake",
+  "state": "in_progress",
+  "category": "general",
+  "type": "task",
+  "priority": "high",
+  "created": "2026-12-22",
+  "started": "2026-12-22",
+  "assignees": [
+    "agent:codex"
+  ],
+  "notes": [
+    "First paired fresh overlays running with 1.0 and 0.0 animator duration scale applied only after the second wake. The control restarted audioserver during the first wake before the comparison. Preserve both traces for separate functional and stability checks. Physical stock check still shows no SD on 10214000. Verified matched stock kernel lacks kexec_load."
+  ]
+}
