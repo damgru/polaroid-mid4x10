@@ -5,6 +5,8 @@ import os
 from pathlib import Path
 import re
 import time
+import termios
+import tty
 
 USB = Path("/sys/bus/usb/devices")
 STOCK = ("2207", "0011")
@@ -20,13 +22,35 @@ def identity(port):
         return None
 
 
+def receive_only(path):
+    # A default tty line discipline echoes bytes even on an O_RDONLY fd.
+    fd = os.open(path, os.O_RDONLY | os.O_NONBLOCK | os.O_NOCTTY)
+    try:
+        attrs = termios.tcgetattr(fd)
+        tty.setraw(fd, termios.TCSANOW)
+        return fd, attrs
+    except BaseException:
+        os.close(fd)
+        raise
+
+
+def close_console(console):
+    fd, attrs = console
+    try:
+        termios.tcsetattr(fd, termios.TCSANOW, attrs)
+    except (OSError, termios.error):
+        pass  # The USB interface normally disappears on reboot.
+    finally:
+        os.close(fd)
+
+
 def open_console(port):
     # Match the ACM node to this exact interface, even with other ACM devices.
     for node in Path("/sys/class/tty").glob("ttyACM*"):
         if port.resolve() in node.resolve().parents:
             try:
-                return os.open("/dev/" + node.name, os.O_RDONLY | os.O_NONBLOCK | os.O_NOCTTY)
-            except OSError:
+                return receive_only("/dev/" + node.name)
+            except (OSError, termios.error):
                 continue
     return None
 
@@ -36,15 +60,15 @@ def watch(port, timeout):
     seen = False
     report = None
     pending = b""
-    fd = None
+    console = None
     deadline = time.monotonic() + timeout
     try:
         while time.monotonic() < deadline:
             current = identity(port)
             if current != previous:
-                if previous == PROBE and fd is not None:
-                    os.close(fd)
-                    fd = None
+                if previous == PROBE and console is not None:
+                    close_console(console)
+                    console = None
                 if current == PROBE:
                     pending = b""
                     report = None
@@ -53,23 +77,29 @@ def watch(port, timeout):
                 previous = current
             if current == PROBE:
                 seen = True
-                if fd is None:
-                    fd = open_console(port)
-                if fd is not None:
+                if console is None:
+                    console = open_console(port)
+                if console is not None:
                     try:
-                        data = os.read(fd, 4096)
+                        data = os.read(console[0], 4096)
                     except BlockingIOError:
                         data = b""
                     except OSError:
-                        os.close(fd)
-                        fd = None
+                        close_console(console)
+                        console = None
+                        pending = b""
+                        report = False
                         data = b""
                     pending += data
                     if FAIL in pending:
                         report = False
-                    elif OK in pending and report is None:
+                    lines = pending.split(b"\n")
+                    pending = lines.pop()
+                    if report is None and any(line.removesuffix(b"\r") == OK for line in lines):
                         report = True
-                    pending = pending[-max(len(OK), len(FAIL)):]
+                    # A truncated tail must never turn into a complete success line.
+                    if len(pending) > len(OK) + 1:
+                        pending = b"!" + pending[-len(FAIL):]
             elif seen and current == STOCK:
                 if report is True:
                     print("Probe reported PID1 and Binder success. Verify Android boot separately.")
@@ -78,8 +108,8 @@ def watch(port, timeout):
                 return 1
             time.sleep(0.1)
     finally:
-        if fd is not None:
-            os.close(fd)
+        if console is not None:
+            close_console(console)
     print("Timed out before seeing both CDC ACM and stock USB")
     return 2
 

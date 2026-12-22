@@ -9,6 +9,7 @@ import struct
 import unittest
 
 from ram.build import build
+import watch_probe
 
 
 def files(payload):
@@ -35,6 +36,8 @@ class RamAbiTest(unittest.TestCase):
                 contents = dict(files(build(thumb=thumb)))
                 self.assertEqual(set(contents), {"init", "proc", "dev", "dev/console"})
                 binary = contents["init"]
+                for marker in (watch_probe.OK, watch_probe.FAIL):
+                    self.assertIn(marker + b"\n\0", binary)
                 self.assertEqual(binary[:6], b"\x7fELF\x01\x01")
                 self.assertEqual(struct.unpack_from("<H", binary, 18)[0], 40)
                 self.assertEqual(struct.unpack_from("<I", binary, 24)[0] & 1, int(thumb))

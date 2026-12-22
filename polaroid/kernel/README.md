@@ -182,7 +182,11 @@ python3 -B polaroid/watch_probe.py 1-2.3 --timeout 180
 
 This observer issues no boot commands. It watches only the specified
 port for the Linux serial gadget (0525:a4a7), opens its ttyACM node
-read-only and looks for the PID1 and Binder result. Missing tty read
+read-only and disables terminal echo while listening. Only a complete
+PID1 and Binder success line (LF or CRLF) counts. A failure marker or
+read error invalidates that connection. A new probe connection must
+supply its own report. The observer restores the terminal settings
+on close if the interface is still present. Missing tty read
 permission or enumeration alone cannot produce a pass. It also requires
 the stock USB identity to reappear. Check the original build fingerprint
 and sys.boot_completed separately once ADB returns.

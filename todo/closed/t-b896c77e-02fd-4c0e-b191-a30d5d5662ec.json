@@ -1,0 +1,19 @@
+{
+  "tadu": 2,
+  "id": "t-b896c77e-02fd-4c0e-b191-a30d5d5662ec",
+  "title": "Verify exact USB RAM probe reports without echoing console input",
+  "state": "done",
+  "category": "general",
+  "type": "task",
+  "priority": "high",
+  "created": "2026-12-22",
+  "started": "2026-12-22",
+  "assignees": [
+    "agent:codex"
+  ],
+  "closed": "2026-12-22",
+  "result": "Verify exact USB RAM probe reports without echoing console input",
+  "evidence": [
+    "10 receiver and RAM ABI tests passed including ARM and Thumb payloads, local PTY no echo and restored settings, read errors and QEMU recovery console. No device restart."
+  ]
+}
