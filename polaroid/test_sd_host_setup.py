@@ -1,4 +1,5 @@
 """Run the pinned U-Boot SD setup through the first card command calls."""
+from itertools import product
 import os
 from pathlib import Path
 import struct
@@ -15,7 +16,7 @@ PWREN, CLKDIV, CLKENA, CTYPE, CMD = 4, 8, 16, 24, 44
 
 @unittest.skipUnless(os.getenv("SD_SELECTOR"), "requires private U-Boot and Unicorn")
 class StockHostTest(unittest.TestCase):
-    def replay(self, stuck_update=0):
+    def replay(self, failures=()):
         from unicorn import Uc, UC_ARCH_ARM, UC_MODE_ARM, UC_HOOK_CODE, UC_HOOK_MEM_READ, UC_HOOK_MEM_WRITE
         from unicorn.arm_const import (UC_ARM_REG_R0, UC_ARM_REG_R1, UC_ARM_REG_R2, UC_ARM_REG_R9,
                                        UC_ARM_REG_PC, UC_ARM_REG_SP, UC_ARM_REG_LR)
@@ -35,6 +36,10 @@ class StockHostTest(unittest.TestCase):
         cpu.reg_write(UC_ARM_REG_SP, BASE + 0xff000)
         cpu.reg_write(UC_ARM_REG_R0, 0)  # SD controller index.
         writes, commands, waits = [], [], []
+        attempts = []
+        attempt_start = 0
+        sentinel = BASE + 0xffff0
+        cpu.reg_write(UC_ARM_REG_LR, sentinel)
 
         def write(vm, access, addr, size, value, _):
             self.assertEqual(size, 4)
@@ -48,8 +53,8 @@ class StockHostTest(unittest.TestCase):
             elif addr == SD:
                 put(addr, 0)  # reset completed
             elif addr == SD + CMD:
-                updates = writes.count((addr, 0x80202000))
-                if not stuck_update or updates != stuck_update:
+                updates = writes.count((addr, 0x80202000)) - attempt_start
+                if len(attempts) >= len(failures) or updates != failures[len(attempts)]:
                     put(addr, 0)  # clear START on successful clock update
             elif addr == CRU + 0x70:
                 # CRU uses masked writes. Rebuild the low half for reads.
@@ -63,7 +68,13 @@ class StockHostTest(unittest.TestCase):
                 self.assertIn(addr, (GRF + 0x300, 0x1013A000, 0x1013982C))
 
         def call(vm, addr, size, _):
+            nonlocal attempt_start
             offset = addr - BASE
+            if offset == 0xF504:  # Let the original retry loop handle a failed attempt.
+                updates = writes.count((SD + CMD, 0x80202000))
+                attempts.append((vm.reg_read(UC_ARM_REG_R0), waits.count(1), updates - attempt_start))
+                attempt_start = updates
+                return
             if offset == 0xE98C:  # stop at CMD8, simulate success for CMD0
                 commands.append(tuple(vm.reg_read(r) for r in (UC_ARM_REG_R0, UC_ARM_REG_R1, UC_ARM_REG_R2)))
                 if len(commands) == 2:
@@ -76,18 +87,24 @@ class StockHostTest(unittest.TestCase):
 
         for event, hook in ((UC_HOOK_MEM_READ, read), (UC_HOOK_MEM_WRITE, write)):
             cpu.hook_add(event, hook, begin=0x10139000, end=GRF + 4095)
-        for offset in (0xF3B8, 0xF1A4, 0x2B584, 0xE98C):
+        for offset in (0xF3B8, 0xF1A4, 0x2B584, 0xE98C, 0xF504):
             cpu.hook_add(UC_HOOK_CODE, call, begin=BASE + offset, end=BASE + offset)
-        cpu.emu_start(BASE + 0xF4AC, BASE + 0xF504, count=50000)
-        self.assertEqual([v for a, v in writes if a == SD + PWREN], [0, 0] if not stuck_update else [0]*3)
-        if stuck_update:
-            self.assertEqual(cpu.reg_read(UC_ARM_REG_PC), BASE + 0xF504)
+        cpu.emu_start(BASE + 0xF4AC, sentinel, count=150000)
+        self.assertEqual(attempts, [(0x1000, 1000 * n, update)
+                                    for n, update in enumerate(failures, 1)])
+        self.assertEqual([v for a, v in writes if a == SD + PWREN], [0] * (2 + len(failures)))
+        self.assertEqual(waits.count(1), 1000 * len(failures))
+        delays = [10, 100, 200] * (1 + len(failures))
+        if len(failures) == 3:
+            self.assertEqual(cpu.reg_read(UC_ARM_REG_PC), sentinel)
             self.assertEqual(cpu.reg_read(UC_ARM_REG_R0), 0x1000)
-            self.assertEqual(waits.count(1), 1000)
             self.assertEqual(commands, [])
         else:
+            self.assertEqual(cpu.reg_read(UC_ARM_REG_PC), BASE + 0xE98C)
+            self.assertEqual(writes.count((SD + CMD, 0x80202000)) - attempt_start, 3)
             self.assertEqual(commands, [(0, 0x8100, 0), (0, 0x2148, 0x1AA)])
-            self.assertEqual(waits, [10, 100, 200, 500, 1000])
+            delays += [500, 1000]
+        self.assertEqual([delay for delay in waits if delay != 1], delays)
         return writes
 
     def test_sd_setup(self):
@@ -99,7 +116,9 @@ class StockHostTest(unittest.TestCase):
                           (CLKDIV, 24), (CMD, 0x80202000), (CLKENA, 1), (CMD, 0x80202000)])
 
     def test_clock_update_timeout(self):
-        for index in (1, 2, 3):
-            with self.subTest(update=index):
-                writes = self.replay(index)
-                self.assertEqual(writes.count((SD + CMD, 0x80202000)), index)
+        # Each failed attempt can stall at clock disable, divider update
+        # or re-enable. With fewer than three stalls the next attempt succeeds.
+        for count in (1, 2, 3):
+            for failures in product((1, 2, 3), repeat=count):
+                with self.subTest(failures=failures):
+                    self.replay(failures)

@@ -1708,12 +1708,17 @@ the ARM code selected a CRU divisor of 62 and wrote 24 to DW CLKDIV.
 It disabled the card clock, changed the divider and enabled the clock
 with three update commands. The first card command calls were CMD0 and
 CMD8 with argument 0x1aa for CMD8. The harness returns success for CMD0
-and stops before submitting CMD8. Holding START high separately on each
-clock update produced 1000 delay calls and status 0x1000 at the first
-attempt boundary, before any card command. Registers, interrupts, FIFO,
+and stops before submitting CMD8. The original ARM retry loop runs with START
+held high at one selected clock update per failed attempt. Each failure
+produced 1000 delay calls and status 0x1000. All 12 combinations with
+one or two failures reached CMD0 and CMD8 on the next attempt. All 27
+three-failure combinations returned 0x1000 to the caller without issuing
+a card command. These are deterministic fault injections, not measured
+failure rates. Registers, interrupts, FIFO,
 timing and command responses are simulated.
 
-The SD path wrote zero to PWREN twice and left it clear up to CMD8.
+The SD path wrote zero to PWREN twice plus once per failed attempt.
+It left the register clear up to CMD8 or the final error return.
 Linux 7.3.9 sets bit 0 at MMC_POWER_UP in drivers/mmc/host/dw_mmc.c.
 The Linux test tree omits the power pin from its SD pin group. Check
 slot power across handoff before changing pinmux or enabling a regulator.

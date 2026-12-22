@@ -1,0 +1,19 @@
+{
+  "tadu": 2,
+  "id": "t-9c575ec2-2aa1-40b7-a7b4-9919c742de7b",
+  "title": "Exercise all three stock U-Boot microSD clock attempts including recovery on the final attempt",
+  "state": "done",
+  "category": "general",
+  "type": "task",
+  "priority": "high",
+  "created": "2026-12-22",
+  "started": "2026-12-22",
+  "assignees": [
+    "agent:codex"
+  ],
+  "closed": "2026-12-22",
+  "result": "Exercise all three stock U-Boot microSD clock attempts including recovery on the final attempt",
+  "evidence": [
+    "All 17 SD tests passed with local firmware. Original U-Boot ARM retry loop reached CMD8 after every one- and two-failure combination (12) and returned 0x1000 before CMD0 in all 27 persistent cases. PWREN stayed clear."
+  ]
+}
