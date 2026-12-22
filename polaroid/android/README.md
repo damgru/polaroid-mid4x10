@@ -5703,6 +5703,15 @@ the return to Launcher3, Activity destruction and isolated renderer
 exit. A single playback does not establish reuse
 of the context, smooth playback or recovery after a reload.
 
+For one playback with Android window samples, build with `--video-window`
+instead of `--video-debug`. Launch VIDEO as before and check the log with
+`check_webview_probe.py --video-window`. The player pauses on the first
+Canvas sample. PixelCopy must find all four expected tiles in the focused
+window before the player resumes. After the ended event the second copy
+must show the rotated pattern. Look for `WINDOW_FIRST`, `WINDOW_LAST`
+and `PASS VP9_WEBM_WINDOW` in order. This measures the app window only.
+Display presentation and physical panel output require separate checks.
+
 For the repeated test build with `--video-repeat` instead of
 `--video-debug`. Launch the same VIDEO action once. After the first
 ended event the Activity destroys the WebView, waits 120 seconds and

@@ -395,7 +395,8 @@ def boot(tmp, build, work, card, path, r2, base, blob, *, radio=False, trace_rng
          framework=False, health=False, low_rate=False, usb=False, desktop=False, single_queue=False, dual=False,
          storage_trace=False, wakeup_stats=False, quad=False, loader_regs=None, shared=None,
          trust_nomap=False, dw_card=False, lvds=False, brightness=False, stock_preload=False, early_home=False,
-         web_video=False):
+         web_video=False, web_window=False):
+    require(not web_window or web_video, "window sampling requires video")
     require((r2, base) == (0x65600000, 0x65bf0000), "unexpected RK monitor handoff")
     ram = tmp / "ram.gz"
     ram.write_bytes(blob)
@@ -405,7 +406,7 @@ def boot(tmp, build, work, card, path, r2, base, blob, *, radio=False, trace_rng
     if web_video:
         from tee_webvideo import Video
         require(early_home and desktop and lvds, "web video needs the early DW desktop")
-        video = Video()
+        video = Video(window=web_window)
         timeout = 4500
     normal, secure = secure_guest.boot(tmp, work, build / "arch/arm/boot/zImage", ram, args,
                                        card=card, timeout=timeout, rng=True, split_monitor=True, dual=dual, quad=quad,
@@ -424,6 +425,8 @@ def boot(tmp, build, work, card, path, r2, base, blob, *, radio=False, trace_rng
         require(not desktop_process_lost(normal), "desktop process exited during LVDS observation")
     if video:
         video.verify(normal)
+        if web_window:
+            print("PASS first and last VP9 window samples through PixelCopy")
         print("PASS local muted WebView VP9 playback with first and last Canvas samples")
     verify_slot_boot(normal, secure, h5_client=h5_client, usb=usb, dw_card=dw_card)
     if shared is not None:

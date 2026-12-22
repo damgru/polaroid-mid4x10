@@ -1,0 +1,17 @@
+{
+  "tadu": 2,
+  "id": "t-a34ac595-f486-42c9-a27f-966d091cff5c",
+  "title": "Verify first and last VP9 frames in the Android WebView window through PixelCopy",
+  "state": "in_progress",
+  "category": "general",
+  "type": "task",
+  "priority": "high",
+  "created": "2026-12-22",
+  "started": "2026-12-22",
+  "assignees": [
+    "agent:codex"
+  ],
+  "notes": [
+    "Built the ARM guest probe, checked the copied ext4 image and launched the single-core DW test. Host tests cover pause, one-shot resume, stale frames and incompatible log sequences. Awaiting guest window evidence."
+  ]
+}

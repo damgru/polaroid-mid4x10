@@ -1284,7 +1284,9 @@ def early(build, *, memory=False, full_stock=None, irq=False, timer=False, pid1=
           dw_monitor_qemu=None, dw_withhold_rng=False, dw_crypto_v1=None, check_all_uprobes=False,
           dw_jitter=None, dw_lvds=False, dw_lvds_mesa=None, dw_lvds_gralloc=None,
           dw_backlight=False, dw_brightness=False, dw_vm_runtime=False, dw_desktop=None, dw_lvds_mapper=None,
-          dw_stock_preload=False, dw_early_home=False, dw_web_video=False, dw_fence_composer=None):
+          dw_stock_preload=False, dw_early_home=False, dw_web_video=False, dw_fence_composer=None,
+          dw_web_window=False):
+    require(not dw_web_window or dw_web_video, "window samples require --dw-web-video")
     require(not dw_fence_composer or dw_desktop, "fence composer requires --dw-desktop")
     dw_dual = bool(dw_monitor_qemu and qemu_dual)
     require(not dw_dual or (not boot_cpu_only and not qemu_quad and dw_lvds),
@@ -1686,7 +1688,7 @@ def early(build, *, memory=False, full_stock=None, irq=False, timer=False, pid1=
                                            loader_regs=jumps[0] if jumps else None, shared=shared, trust_nomap=single_bank,
                                            dw_card=bool(dw_monitor_qemu), lvds=dw_lvds,
                                            brightness=dw_brightness, stock_preload=dw_stock_preload, early_home=dw_early_home,
-                                           web_video=dw_web_video,
+                                           web_video=dw_web_video, web_window=dw_web_window,
                                            radio=bool(qemu_radio), trace_rng=qemu_rng is not None and not dw_withhold_rng,
                                            h5_client=qemu_h5_client is not None,
                                            framework=qemu_monitor_framework, health=bool(qemu_monitor_health or dw_desktop),
@@ -1808,6 +1810,8 @@ if __name__ == "__main__":
                         help="build the virtual Crypto v1 provider from pinned Rockchip source")
     parser.add_argument("--dw-fence-composer", type=Path,
                         help="stage the pinned ARM fence experiment in a temporary LVDS desktop VM")
+    parser.add_argument("--dw-web-window", action="store_true",
+                        help="require PixelCopy of both VP9 frames during --dw-web-video")
     parser.add_argument("--dw-web-video", action="store_true",
                         help="launch the private VP9 WebView probe after the final --dw-early-home check")
     parser.add_argument("--dw-early-home", action="store_true",
@@ -1924,6 +1928,7 @@ if __name__ == "__main__":
               dw_vm_runtime=args.dw_vm_runtime, dw_desktop=args.dw_desktop, dw_lvds_mapper=args.dw_lvds_mapper,
               dw_fence_composer=args.dw_fence_composer,
               dw_stock_preload=args.dw_stock_preload, dw_early_home=args.dw_early_home, dw_web_video=args.dw_web_video,
+              dw_web_window=args.dw_web_window,
               dw_brightness=args.dw_brightness, dw_backlight=args.dw_backlight, dw_lvds=args.dw_lvds,
               dw_lvds_mesa=args.dw_lvds_mesa, dw_lvds_gralloc=args.dw_lvds_gralloc,
               check_generic_uprobes=args.check_generic_uprobes, check_all_uprobes=args.check_all_uprobes,

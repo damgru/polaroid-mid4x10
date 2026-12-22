@@ -2458,6 +2458,12 @@ underlying delay.
 To test local muted VP9 playback on this path, stage the private
 [WebView probe](android/README.md) with `--video-debug` in the disposable
 VM product, then add `--dw-web-video` to the `--dw-early-home` command.
+For window verification, build the APK with `--video-window` instead
+and run the same command with both `--dw-web-video --dw-web-window`.
+Use `python3 polaroid/tee_webvideo.py --window GUEST SECURE` to replay
+the saved low-rate logs. The original and window profiles each require
+their own APK and matching log sequence.
+
 This option sets the initial guest timeout to 4500 seconds. After the
 final focused home sample it checks enforcing mode and requests one
 VIDEO activity for user 0. The secondary logcat reader must include the

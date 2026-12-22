@@ -14,6 +14,10 @@ VIDEO_EXPECTED = [b"START", b"PROVIDER com.android.webview", b"VP9_READY", b"FRA
                   b"TIME_ADVANCED", b"FRAME_LAST", b"ENDED", b"PASS VP9_WEBM_CANVAS"]
 
 
+WINDOW_EXPECTED = [
+    *VIDEO_EXPECTED[:4], b"WINDOW_FIRST", *VIDEO_EXPECTED[4:-1],
+    b"WINDOW_LAST", b"PASS VP9_WEBM_WINDOW",
+]
 REPEAT_EXPECTED = [
     *VIDEO_EXPECTED[:2], b"DOCUMENT 1", *VIDEO_EXPECTED[2:-1],
     b"CLOSED 1", b"REOPEN 2", VIDEO_EXPECTED[1], b"DOCUMENT 2", *VIDEO_EXPECTED[2:-1],
@@ -21,8 +25,10 @@ REPEAT_EXPECTED = [
 ]
 
 
-def video_passed(log, *, repeat=False):
+def video_passed(log, *, repeat=False, window=False):
     """Require one boot, one explicit VIDEO Activity launch and one main thread."""
+    if repeat and window:
+        return False
     system = STAMP + rb"1000 +([1-9]\d*) +[1-9]\d* I "
     boots = list(re.finditer(system + rb"UserController *: Finished processing BOOT_COMPLETED for u0\r?$",
                              log, re.M))
@@ -50,6 +56,8 @@ def video_passed(log, *, repeat=False):
     markers = list(re.finditer(STAMP + rb"(\S+) +(\d+) +(\d+) (\w) (MidWeb(?:Video|Probe|Canvas)) *: ([^\r\n]*)",
                                log, re.M))
     expected = REPEAT_EXPECTED if repeat else VIDEO_EXPECTED
+    if window:
+        expected = WINDOW_EXPECTED
     if [m[6] for m in markers] != expected or markers[0].start() <= start.end():
         return False
     if any(m.groups()[:5] != (uid, pid, pid, b"I", b"MidWebVideo") for m in markers):
@@ -66,9 +74,11 @@ def video_passed(log, *, repeat=False):
     return not re.search(rb"am_(?:crash|anr) *: \[\d+,\d+," + PACKAGE + rb",", log)
 
 
-def passed(log, *, video=False, video_repeat=False):
-    if video or video_repeat:
-        return video_passed(log, repeat=video_repeat)
+def passed(log, *, video=False, video_repeat=False, video_window=False):
+    if video and (video_repeat or video_window):
+        return False
+    if video or video_repeat or video_window:
+        return video_passed(log, repeat=video_repeat, window=video_window)
     starts = list(re.finditer(STAMP + rb"1000 +\d+ +\d+ I am_proc_start: "
                               rb"\[0,([1-9]\d*),(1\d{4})," + PACKAGE + rb",([^\r\n]*)", log, re.M))
     if len(starts) != 1:
@@ -88,16 +98,19 @@ if __name__ == "__main__":
     parser = argparse.ArgumentParser(description=__doc__)
     modes = parser.add_mutually_exclusive_group()
     modes.add_argument("--video-repeat", action="store_true", help="require two fresh documents in one Activity")
+    modes.add_argument("--video-window", action="store_true", help="require both VP9 frames in the window")
     modes.add_argument("--video", action="store_true", help="require the explicit VP9 WebM canvas test")
     parser.add_argument("logcat", nargs="+", type=Path)
     args = parser.parse_args()
     try:
         ok = passed(b"\n".join(read_local(p, 8 << 20) for p in args.logcat),
-                    video=args.video, video_repeat=args.video_repeat)
+                    video=args.video, video_repeat=args.video_repeat, video_window=args.video_window)
     except (OSError, ValueError):
         parser.error("Expected nonempty regular logcat files up to 8 MiB each")
     result = "PASS VP9_WEBM_CANVAS" if args.video else "PASS DOM_PIXELCOPY"
     if args.video_repeat:
         result = "PASS VP9_WEBM_CANVAS_REPEAT"
+    if args.video_window:
+        result = "PASS VP9_WEBM_WINDOW"
     print(result if ok else "Incomplete or failed WebView test")
     raise SystemExit(0 if ok else 2)

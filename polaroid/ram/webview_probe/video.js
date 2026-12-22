@@ -1,5 +1,5 @@
 // Only called by the VIDEO action with an in-package VP9 fixture.
-((encoded, debug = false) => {
+((encoded, debug = false, sampleWindow = false) => {
     const v = document.createElement('video');
     const canvas = document.createElement('canvas');
     canvas.width = v.width = 160;
@@ -29,6 +29,17 @@
         }
         return true;
     }
+    let holding = false;
+    if (sampleWindow) {
+        v.style.cssText = 'position:fixed;inset:0;width:100%;height:100%;object-fit:fill';
+        window.midResume = () => {
+            if (!holding || state !== 2 || !v.paused || v.currentTime >= 0.5) return false;
+            holding = false;
+            v.playbackRate = 1;
+            v.play().catch(() => fail('play'));
+            return true;
+        };
+    }
     v.muted = true;
     v.playsInline = true;
     v.preload = 'auto';
@@ -46,14 +57,17 @@
             if (!check(0)) return fail('first');
             previous = firstTime;
             state = 2;
-            if (kick) v.playbackRate = 1;
+            if (sampleWindow) {
+                holding = true;
+                v.pause();
+            } else if (kick) v.playbackRate = 1;
             else v.play().catch(() => fail('play'));
         } catch (_) { fail('canvas'); }
     }
     v.onloadeddata = () => { data = true; first(); };
     v.onplaying = () => {
         if (kick && v.readyState >= 2) first();
-        playing = true;
+        if (!holding) playing = true;
     };
     v.ontimeupdate = () => {
         if (!playing || (state !== 2 && state !== 3)) return;
@@ -83,7 +97,9 @@
             kick = true;
             try {
                 v.playbackRate = 0.125;
-                v.play().catch(() => fail('play'));
+                v.play().catch(error => {
+                    if (!holding || error.name !== 'AbortError') fail('play');
+                });
             } catch (_) { fail('play'); }
         }, 15000);
     }

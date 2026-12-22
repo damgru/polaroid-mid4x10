@@ -721,6 +721,24 @@ cmd() { echo "$i $*"; }
         self.assertNotIn(b"Failed to commit pset", log)
         replay(log, secure)
 
+    def test_dw_video_window(self):
+        from io import BytesIO
+        from tee_webvideo import Video
+        from test_webview_probe import VIDEO, WINDOW
+        with self.assertRaisesRegex(ValueError, "require --dw-web-video"):
+            early(Path("unused"), dw_web_window=True)
+        home = (b"I/UserController( 98): Finished processing BOOT_COMPLETED for u0\r\n"
+                b"MID4X10-window-end\r\n")
+        for window, good, wrong in ((True, WINDOW, VIDEO), (False, VIDEO, WINDOW)):
+            trace = Video(window=window)
+            stream = BytesIO()
+            with patch("tee_image.verify_desktop"):
+                self.assertFalse(trace.observe(home, stream))
+            self.assertTrue(trace.observe(home + good, stream))
+            trace.verify(home + good)
+            with self.assertRaises(ValueError):
+                trace.verify(home + wrong)
+
     def test_dw_video_controller(self):
         from io import BytesIO
         from tee_webvideo import Video, TRACE, START

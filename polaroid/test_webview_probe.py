@@ -6,7 +6,7 @@ import tempfile
 import unittest
 
 from android.build_webview_probe import build
-from check_webview_probe import passed
+from check_webview_probe import passed, video_passed
 
 
 STAMP = b"01-02 01:02:03.123456  "
@@ -193,3 +193,50 @@ class RepeatVideoTest(unittest.TestCase):
             result = subprocess.run([sys.executable, "-B", script, "--video-repeat", path],
                                     capture_output=True, check=True)
             self.assertEqual(result.stdout, b"PASS VP9_WEBM_CANVAS_REPEAT\n")
+
+
+WINDOW_ROWS = VIDEO_ROWS[:4] + [VIDEO_MAIN + msg + b"\n" for msg in (
+    b"START", b"PROVIDER com.android.webview", b"VP9_READY", b"FRAME_FIRST", b"WINDOW_FIRST",
+    b"TIME_ADVANCED", b"FRAME_LAST", b"ENDED", b"WINDOW_LAST", b"PASS VP9_WEBM_WINDOW")]
+WINDOW = b"".join(WINDOW_ROWS)
+
+
+class WindowVideoTest(unittest.TestCase):
+    def test_exact_window(self):
+        self.assertTrue(video_passed(WINDOW, window=True))
+        self.assertTrue(passed(WINDOW, video_window=True))
+        for row in WINDOW_ROWS:
+            self.assertFalse(passed(WINDOW.replace(row, b""), video_window=True))
+            self.assertFalse(passed(WINDOW.replace(row, row + row), video_window=True))
+        for a, b in zip(WINDOW_ROWS, WINDOW_ROWS[1:]):
+            self.assertFalse(passed(WINDOW.replace(a + b, b + a), video_window=True))
+        for old, new in ((b"WINDOW_FIRST", b"FAIL pixels"), (b".VIDEO,", b".WINDOW,"),
+                         (b"182 182 I MidWebVideo: WINDOW_LAST", b"182 189 I MidWebVideo: WINDOW_LAST"),
+                         (b"MidWebVideo: WINDOW_FIRST", b"MidWebCanvas: WINDOW_FIRST"),
+                         (b"PASS VP9_WEBM_WINDOW", b"PASS VP9_WEBM_CANVAS")):
+            self.assertFalse(passed(WINDOW.replace(old, new), video_window=True))
+
+    def test_distinct_modes(self):
+        for log in (LOG, VIDEO, REPEAT, VIDEO.replace(b"CANVAS", b"WINDOW")):
+            self.assertFalse(passed(log, video_window=True))
+        self.assertFalse(passed(WINDOW))
+        self.assertFalse(passed(WINDOW, video=True))
+        self.assertFalse(passed(WINDOW, video_repeat=True))
+        for log in (VIDEO, REPEAT, WINDOW):
+            self.assertFalse(video_passed(log, repeat=True, window=True))
+            self.assertFalse(passed(log, video=True, video_repeat=True))
+            self.assertFalse(passed(log, video=True, video_window=True))
+            self.assertFalse(passed(log, video_repeat=True, video_window=True))
+
+    def test_window_cli(self):
+        with tempfile.TemporaryDirectory() as temp:
+            path = Path(temp) / "window"
+            path.write_bytes(WINDOW)
+            script = Path(__file__).with_name("check_webview_probe.py")
+            cmd = [sys.executable, "-B", script, "--video-window"]
+            result = subprocess.run([*cmd, path], capture_output=True, check=True)
+            self.assertEqual(result.stdout, b"PASS VP9_WEBM_WINDOW\n")
+            for flag in ("--video", "--video-repeat"):
+                result = subprocess.run([*cmd, flag, path], capture_output=True)
+                self.assertEqual(result.returncode, 2)
+                self.assertIn(b"not allowed", result.stderr)

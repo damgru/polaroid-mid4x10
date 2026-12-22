@@ -51,11 +51,15 @@ def video_fixture():
         return {"fixture.webm": path.read_bytes(), "video.js": (SOURCE / "video.js").read_bytes()}
 
 
-def build(aosp, product, out, *, video=False, video_debug=False, video_repeat=False):
-    video_debug = video_debug or video_repeat
+def build(aosp, product, out, *, video=False, video_debug=False, video_repeat=False, video_window=False):
+    if video_repeat and video_window:
+        raise ValueError("Window sampling requires a single playback")
+    video_debug = video_debug or video_repeat or video_window
     assets = video_fixture() if video or video_debug else {}
     if video_debug:
         assets["video.marker"] = b"1"
+    if video_window:
+        assets["window.marker"] = b"1"
     if video_repeat:
         assets["repeat.marker"] = b"1"
     build_fixture(aosp, product, out, SOURCE, APK, "Tiles.java", host_tests, assets)
@@ -118,6 +122,7 @@ if __name__ == "__main__":
     modes = parser.add_mutually_exclusive_group()
     modes.add_argument("--video", action="store_true", help="include the optional VP9 WebM fixture")
     modes.add_argument("--video-debug", action="store_true", help="trace and kick-start the local VP9 fixture")
+    modes.add_argument("--video-window", action="store_true", help="check the VP9 window through PixelCopy")
     modes.add_argument("--video-repeat", action="store_true", help="recreate WebView and replay the VP9 fixture")
     modes.add_argument("--canvas", action="store_true", help="build MidWebCanvas.apk for post-failure diagnosis")
     modes.add_argument("--host-only", action="store_true", help="use a host JDK from JAVA_HOME or PATH")
@@ -134,6 +139,7 @@ if __name__ == "__main__":
             build_fixture(*paths, SOURCE, "MidWebCanvas.apk", "Tiles.java", host_tests,
                           {"canvas.marker": b"1"})
         else:
-            build(*paths, video=args.video, video_debug=args.video_debug, video_repeat=args.video_repeat)
+            build(*paths, video=args.video, video_debug=args.video_debug, video_repeat=args.video_repeat,
+                  video_window=args.video_window)
     except (ValueError, OSError, subprocess.CalledProcessError) as error:
         parser.error(str(error))

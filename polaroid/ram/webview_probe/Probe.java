@@ -25,7 +25,7 @@ import java.nio.charset.StandardCharsets;
 /** Offline WebView test for an isolated ARM Android 17 guest. Never accepts external content. */
 public final class Probe extends Activity {
     private String tag = "MidWebProbe";
-    private boolean video, videoDebug, repeat;
+    private boolean video, videoDebug, repeat, videoWindow;
     private int run = 1;
     private final Runnable timeout = () -> end("FAIL timeout");
     private static final String DIAG = "MidVideoDiag";
@@ -83,8 +83,10 @@ public final class Probe extends Activity {
         }
         canvasDiagnostic = enabled("canvas.marker");
         videoDebug = video && enabled("video.marker");
+        videoWindow = videoDebug && enabled("window.marker");
         repeat = videoDebug && enabled("repeat.marker");
-        openPage();
+        if (videoWindow && repeat) end("FAIL profile");
+        else openPage();
     }
 
     private void openPage() {
@@ -222,7 +224,7 @@ public final class Probe extends Activity {
             String program = new String(js.readAllBytes(), StandardCharsets.UTF_8);
             String data = Base64.encodeToString(stream.readAllBytes(), Base64.NO_WRAP);
             if (videoDebug) Log.i(DIAG, "EVALUATE");
-            web.evaluateJavascript(program + "('" + data + "'," + videoDebug + ")", ignored -> {
+            web.evaluateJavascript(program + "('" + data + "'," + videoDebug + "," + videoWindow + ")", ignored -> {
                 if (done) return;
                 if (videoDebug) Log.i(DIAG, "EVALUATED");
                 pollVideo();
@@ -266,8 +268,17 @@ public final class Probe extends Activity {
                     return;
                 }
                 int stage = result.charAt(0) - '0';
+                if (videoWindow && reported < 2 && stage > 2) {
+                    end("FAIL missed first frame");
+                    return;
+                }
+                boolean first = reported < 2 && stage == 2;
                 while (reported < stage) Log.i(tag, STAGES[reported++]);
-                if (stage == STAGES.length) completedVideo();
+                if (videoWindow && (first || stage == STAGES.length)) {
+                    attempts = 0;
+                    web.postInvalidateOnAnimation();
+                    main.postDelayed(this::capture, 500);
+                } else if (stage == STAGES.length) completedVideo();
                 else main.postDelayed(this::pollVideo, 1000);
             });
         } catch (RuntimeException error) {
@@ -309,12 +320,14 @@ public final class Probe extends Activity {
                 if (!done && status == PixelCopy.SUCCESS && focused) {
                     int tl = bmp.getPixel(16, 16), tr = bmp.getPixel(48, 16);
                     int bl = bmp.getPixel(16, 48), br = bmp.getPixel(48, 48);
-                    match = Tiles.match(tl, tr, bl, br);
+                    match = videoWindow && reported == STAGES.length
+                            ? Tiles.match(br, tl, tr, bl) : Tiles.match(tl, tr, bl, br);
                     if (Tiles.uniform(tl, tr, bl, br)) uniformSamples++;
                 }
                 bmp.recycle();
                 if (done) return;
-                if (match) end("PASS DOM_PIXELCOPY");
+                if (match && videoWindow) windowMatched();
+                else if (match) end("PASS DOM_PIXELCOPY");
                 else {
                     if (status != PixelCopy.SUCCESS) {
                         copyErrors++;
@@ -332,6 +345,24 @@ public final class Probe extends Activity {
             bmp.recycle();
             rejected++;
             retry();
+        }
+    }
+
+    private void windowMatched() {
+        if (reported == STAGES.length) {
+            Log.i(tag, "WINDOW_LAST");
+            end("PASS VP9_WEBM_WINDOW");
+            return;
+        }
+        Log.i(tag, "WINDOW_FIRST");
+        try {
+            web.evaluateJavascript("window.midResume()", result -> {
+                if (done) return;
+                if ("true".equals(result)) pollVideo();
+                else end("FAIL resume");
+            });
+        } catch (RuntimeException error) {
+            end("FAIL resume");
         }
     }
 
