@@ -1,0 +1,22 @@
+{
+  "tadu": 2,
+  "id": "t-e1658cec-abea-4d48-a19a-f5d2199b3259",
+  "title": "Prepare isolated RK3126 I2C0 device tree for read-only AXP192 radio measurements",
+  "state": "done",
+  "category": "general",
+  "type": "task",
+  "priority": "high",
+  "created": "2026-12-22",
+  "started": "2026-12-22",
+  "assignees": [
+    "agent:codex"
+  ],
+  "notes": [
+    "Include delivery of the cached sample through the diskless USB wait loop. Preserve both existing wait profiles."
+  ],
+  "closed": "2026-12-22",
+  "result": "Prepare isolated RK3126 I2C0 device tree for read-only AXP192 radio measurements",
+  "evidence": [
+    "Full radio kernel built, previous radio DTB byte-identical. Factory I2C0 SCL and SDA confirmed on GPIO0_A0 and A1. 43 tests passed including virtual USB re-enumeration with missing PMIC and both original SD boots. Three separate QEMU boots with radio kernel, snapshot PID1 and simulated adapter showed 85/0d, 00/0d and unavailable with two reads and zero data writes each. Physical cold start untested."
+  ]
+}

@@ -13,6 +13,8 @@ STOCK = ("2207", "0011")
 PROBE = ("0525", "a4a7")
 OK = b"MIDB147PCE51: PID1 and Binder 8 x3 OK"
 SD_OK = OK + b" SD WAIT"
+SNAPSHOT = b"MIDB147PCE51: AXP192 "
+SAMPLE = re.compile(SNAPSHOT + rb"REG95=[0-9a-f]{2} REG96=[0-9a-f]{2}")
 FAIL = b"MIDB147PCE51: probe failed"
 
 
@@ -56,9 +58,11 @@ def open_console(port):
     return None
 
 
-def watch(port, timeout, *, sd_wait=False):
+def watch(port, timeout, *, sd_wait=False, snapshot=False):
+    if snapshot and sd_wait:
+        raise ValueError("choose a single probe profile")
     expected = SD_OK if sd_wait else OK
-    required = 2 if sd_wait else 1
+    required = 2 if sd_wait or snapshot else 1
     previous = None
     seen = False
     report = None
@@ -76,6 +80,7 @@ def watch(port, timeout, *, sd_wait=False):
                     pending = b""
                     report = None
                     matches = 0
+                    sample = None
                 state = {STOCK: "stock USB", PROBE: "CDC ACM", None: "disconnected"}
                 print(state.get(current, "other USB mode"), flush=True)
                 previous = current
@@ -99,7 +104,21 @@ def watch(port, timeout, *, sd_wait=False):
                         report = False
                     lines = pending.split(b"\n")
                     pending = lines.pop()
-                    if report is None:
+                    if snapshot:
+                        for line in lines:
+                            line = line.removesuffix(b"\r")
+                            if not line.startswith(SNAPSHOT):
+                                continue
+                            if not SAMPLE.fullmatch(line) or sample not in (None, line):
+                                report = False
+                                break
+                            sample = line
+                            matches += 1
+                        if report is None and matches >= required:
+                            report = True
+                            print(sample.decode("ascii"), flush=True)
+                            print("No automatic reboot. Waiting for stock USB.", flush=True)
+                    elif report is None:
                         matches += sum(line.removesuffix(b"\r") == expected for line in lines)
                         if matches >= required:
                             report = True
@@ -107,11 +126,14 @@ def watch(port, timeout, *, sd_wait=False):
                                 print("Two SD WAIT reports received. No automatic reboot. "
                                       "Waiting for stock USB.", flush=True)
                     # A truncated tail must never turn into a complete success line.
-                    if len(pending) > len(expected) + 1:
+                    if len(pending) > (64 if snapshot else len(expected) + 1):
                         pending = b"!" + pending[-len(FAIL):]
             elif seen and current == STOCK:
                 if report is True:
-                    print("Probe reported PID1 and Binder success. Verify Android boot separately.")
+                    if snapshot:
+                        print("Verified two identical AXP192 reports and stock USB return.")
+                    else:
+                        print("Probe reported PID1 and Binder success. Verify Android boot separately.")
                     return 0
                 print("Probe reported failure" if report is False else "No verified serial report")
                 return 1
@@ -127,9 +149,11 @@ if __name__ == "__main__":
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("port", help="Linux USB topology, e.g. 1-2.3")
     parser.add_argument("--timeout", type=int, default=180)
-    parser.add_argument("--sd-wait", action="store_true",
+    mode = parser.add_mutually_exclusive_group()
+    mode.add_argument("--snapshot", action="store_true", help="require two identical AXP192 samples")
+    mode.add_argument("--sd-wait", action="store_true",
                         help="require two SD WAIT reports on one connection before stock USB returns")
     args = parser.parse_args()
     if not re.fullmatch(r"[0-9]+-[0-9]+(?:\.[0-9]+)*", args.port) or args.timeout < 1:
         parser.error("invalid USB port or timeout")
-    raise SystemExit(watch(USB / args.port, args.timeout, sd_wait=args.sd_wait))
+    raise SystemExit(watch(USB / args.port, args.timeout, sd_wait=args.sd_wait, snapshot=args.snapshot))

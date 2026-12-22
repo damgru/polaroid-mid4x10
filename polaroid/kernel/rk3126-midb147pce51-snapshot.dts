@@ -1,0 +1,17 @@
+// SPDX-License-Identifier: GPL-2.0+
+#include "rk3126-midb147pce51-probe.dts"
+
+/ {
+	model = "Polaroid MIDB147PCE51.112 AXP192 snapshot";
+};
+
+/* Diagnostic only. Do not include radio, camera or power consumer nodes. */
+&i2c0 {
+	status = "okay";
+	clock-frequency = <100000>;
+
+	pmic@34 {
+		compatible = "polaroid,mid4x10-axp192-snapshot";
+		reg = <0x34>;
+	};
+};

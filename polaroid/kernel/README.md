@@ -835,6 +835,39 @@ The pin check compares bank, line, mux, group references and SDIO limits.
 It cannot verify electrical pulls. Do not boot this as a storage kernel.
 The RAM probe and Denver build do not include this configuration.
 
+### Isolated AXP192 measurement
+
+The radio build also emits a separate snapshot DTB and module. The
+running factory kernel identifies 0-0034 as axp192. The pinmux assigns
+GPIO0_A0 (SCL) and GPIO0_A1 (SDA) to 20072000.i2c. Both inputs read high
+at idle. The reported g_pclk_i2c0 rate was 74.25 MHz with enable count
+zero. This is the peripheral clock, not the bus speed. The snapshot
+requests 100 kHz on I2C0 with internal bias disabled. The stock pin
+order in the DT is SDA then SCL. Linux lists SCL first.
+
+~~~sh
+export SNAPSHOT_DTB="$RADIO/rk3126-midb147pce51-snapshot.dtb"
+PYTHONPATH=polaroid python3 -B -m unittest test_snapshot test_watch_probe
+python3 -B polaroid/ram/build.py "$RADIO/snapshot.cpio.gz" \
+    --snapshot-module "$RADIO/axp192/mid4x10_snapshot.ko"
+~~~
+
+The diagnostic DT excludes other I2C0 clients, the regular MFD, PMIC
+interrupts and all MMC hosts. Its archive loads only the matching
+snapshot module. PID 1 reads its cached pair through read-only sysfs,
+unmounts sysfs and repeats the result over ttyGS0. No automatic reboot
+is requested. Use `watch_probe.py PORT --snapshot` on the host for this
+profile only. It prints two matching reports as one sample, rejects
+conflicting values or an unavailable reading and waits for stock USB
+to return. Existing probes and their receiver modes are unchanged.
+
+These are separate lab artifacts. The normal SD packer intentionally
+does not accept them. Verify the pull-up supply and cold boot conditions
+before considering hardware use. Input-high readings on the running
+factory kernel establish neither voltage nor cold boot power sequencing.
+
+### SDIO and speaker pin ownership
+
 The factory pinmux lists GPIO0_D6 (GPIO 30) under the SDIO PWREN
 group, while debugfs GPIO reports the same line as spk_ctl, low
 at idle. The vendor codec requests it as an active-high output and

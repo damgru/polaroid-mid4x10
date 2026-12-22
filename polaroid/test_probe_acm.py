@@ -9,10 +9,10 @@ import unittest
 from pack_probe import check_probe_kernel
 from ram.build import archive, build
 from test_ram_abi import files
-from watch_probe import SD_OK, FAIL
+from watch_probe import SD_OK, FAIL, SNAPSHOT
 
 
-def check(log, *, soft_connect=False):
+def check(log, *, soft_connect=False, expected=SD_OK):
     lines = log.replace(b"\r\n", b"\n").splitlines()
     if any(tag in log for tag in (FAIL, b"Kernel panic", b"Restarting system", b"requesting reboot")):
         raise ValueError("unsuccessful guest")
@@ -41,7 +41,7 @@ def check(log, *, soft_connect=False):
         if b"error -71" in log or b"WARNING:" in log:
             raise ValueError("failed transfer or kernel warning during re-enumeration")
     for session in (before, after):
-        if session.count(b"ACM RX " + SD_OK) < 2:
+        if session.count(b"ACM RX " + expected) < 2:
             raise ValueError("missing repeated SD wait report on a connection")
 
 
@@ -82,7 +82,11 @@ class ACMTest(unittest.TestCase):
     def test_soft_connect(self):
         self.run_guest(Path(os.environ["SD_ACM_REPLUG_KERNEL"]), soft_connect=True)
 
-    def run_guest(self, kernel, *, soft_connect=False):
+    @unittest.skipUnless(os.getenv("SD_ACM_REPLUG_KERNEL"), "needs loopback UDC restart patch")
+    def test_snapshot_without_pmic(self):
+        self.run_guest(Path(os.environ["SD_ACM_REPLUG_KERNEL"]), soft_connect=True, missing=True)
+
+    def run_guest(self, kernel, *, soft_connect=False, missing=False):
         with self.assertRaisesRegex(ValueError, "virtual USB host"):
             check_probe_kernel(kernel.read_bytes(), sd_wait=True)
         with tempfile.TemporaryDirectory() as tmp:
@@ -92,7 +96,8 @@ class ACMTest(unittest.TestCase):
                             "-fno-stack-protector", "-fno-pie", "-nostdlib", "-static", "-fuse-ld=lld",
                             "-Wall", "-Wextra", "-Werror", Path(__file__).parent / "ram/acm_receiver.c",
                             "-o", binary], check=True)
-            init = dict(files(build(sd_wait=True)))["init"]
+            # Exercise the unchanged snapshot PID 1 with no module on the virtual host.
+            init = dict(files(build(sd_wait=True, snapshot=b"absent" if missing else None)))["init"]
             payload = Path(tmp) / "test.gz"
             payload.write_bytes(archive(init, [("sys", 0o40555, b""), ("receiver", 0o100755, binary.read_bytes())]))
             with self.assertRaises(subprocess.TimeoutExpired) as result:
@@ -102,6 +107,6 @@ class ACMTest(unittest.TestCase):
                                timeout=15, stdin=subprocess.DEVNULL, capture_output=True)
             log = result.exception.stdout or b""
             try:
-                check(log, soft_connect=soft_connect)
+                check(log, soft_connect=soft_connect, expected=SNAPSHOT + b"unavailable" if missing else SD_OK)
             except ValueError as exc:
                 self.fail(f"{exc}: {log[-1200:]!r}")

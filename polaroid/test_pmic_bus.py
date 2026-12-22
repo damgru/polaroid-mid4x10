@@ -24,6 +24,8 @@ class PmicBusTest(unittest.TestCase):
         log = b"""MID4X10 snapshot read 95 len 1
 MID4X10 snapshot read 96 len 1
 AXP192 snapshot REG95=85 REG96=0d
+MIDB147PCE51: AXP192 REG95=85 REG96=0d
+MIDB147PCE51: AXP192 REG95=85 REG96=0d
 MID4X10 snapshot poweroff
 reboot: Power down
 """
@@ -35,6 +37,7 @@ reboot: Power down
             with self.assertRaises(ValueError):
                 verify_snapshot(bad, True, False)
         failed = log.replace(b"AXP192 snapshot REG95=85 REG96=0d", b"AXP192 state read failed")
+        failed = failed.replace(b"REG95=85 REG96=0d", b"unavailable")
         verify_snapshot(failed, True, True)
         with self.assertRaises(ValueError):
             verify_snapshot(failed + b"AXP192 snapshot REG95=85 REG96=00\n", True, True)

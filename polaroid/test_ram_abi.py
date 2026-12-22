@@ -58,6 +58,17 @@ class RamAbiTest(unittest.TestCase):
             with self.assertRaises(ValueError):
                 build(sd_wait=True, **option)
 
+    def test_snapshot_only(self):
+        for options in ({}, {"sd_wait": True, "panel": True}, {"sd_wait": True, "first_stage": True}):
+            with self.assertRaises(ValueError):
+                build(snapshot=b"fixture", **options)
+        contents = dict(files(build(sd_wait=True, snapshot=b"fixture")))
+        self.assertEqual(set(contents), {"init", "proc", "dev", "dev/console", "sys", "mid4x10_snapshot.ko"})
+        self.assertEqual(contents["mid4x10_snapshot.ko"], b"fixture")
+        self.assertIn(b"/sys/bus/i2c/devices/0-0034/snapshot", contents["init"])
+        for marker in (b"requesting reboot", b"/dev/mmc", watch_probe.SD_OK, b"mid4x10_bus_test"):
+            self.assertNotIn(marker, contents["init"])
+
     def test_wait_panel_opt_in(self):
         with self.assertRaisesRegex(ValueError, "requires SD wait"):
             build(panel=True)

@@ -11,14 +11,14 @@ import watch_probe as w
 
 
 class WatchTest(unittest.TestCase):
-    def run_trace(self, events, data, *, sd_wait=False):
+    def run_trace(self, events, data, *, sd_wait=False, snapshot=False):
         with patch.object(w, "identity", side_effect=events), \
              patch.object(w, "open_console", return_value=(42, [])), \
              patch.object(w.os, "read", side_effect=data), \
              patch.object(w, "close_console") as close, \
              patch.object(w.time, "sleep"), \
              contextlib.redirect_stdout(io.StringIO()) as output:
-            result = w.watch(None, 1, sd_wait=sd_wait)
+            result = w.watch(None, 1, sd_wait=sd_wait, snapshot=snapshot)
         self.output = output.getvalue()
         close.assert_called_with((42, []))
         return result
@@ -72,6 +72,18 @@ class WatchTest(unittest.TestCase):
         with patch.object(w.time, "monotonic", side_effect=[0, 0, 2]):
             self.assertEqual(self.run_trace([w.PROBE], [pair], sd_wait=True), 2)
         self.assertIn("No automatic reboot", self.output)
+
+    def test_snapshot_must_repeat_on_one_connection(self):
+        frame = w.SNAPSHOT + b"REG95=85 REG96=0d\r\n"
+        self.assertEqual(self.run_trace([w.PROBE, w.PROBE, w.STOCK],
+                                        [frame[:9], frame[9:] + frame], snapshot=True), 0)
+        self.assertEqual(self.output.count("REG95=85 REG96=0d"), 1)
+        self.assertEqual(self.run_trace([w.PROBE, None, w.PROBE, w.STOCK],
+                                        [frame, frame], snapshot=True), 1)
+        for data in (frame, (w.SD_OK + b"\n") * 2, frame * 2 + w.SNAPSHOT + b"unavailable\n",
+                     frame * 2 + frame.replace(b"0d", b"00"), frame.replace(b"85", b"zz") * 2):
+            self.assertEqual(self.run_trace([w.PROBE, w.STOCK], [data], snapshot=True), 1)
+        self.assertEqual(self.run_trace([w.PROBE, w.STOCK], [frame * 2], sd_wait=True), 1)
 
     def test_receive_without_echo_and_restore(self):
         master, slave = pty.openpty()

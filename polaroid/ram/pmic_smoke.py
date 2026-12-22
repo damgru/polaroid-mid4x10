@@ -106,6 +106,9 @@ def verify_snapshot(log, ready, fail_state):
         raise ValueError("unexpected snapshot reads")
     mode = b"85" if ready else b"00"
     expected = [] if fail_state else [b"REG95=" + mode + b" REG96=0d"]
+    report = b"unavailable" if fail_state else expected[0]
+    if re.findall(rb"MIDB147PCE51: AXP192 (.*)$", log, re.M) != [report, report]:
+        raise ValueError("unexpected cached snapshot reports")
     if (re.findall(rb"AXP192 snapshot (.*)$", log, re.M) != expected
             or log.count(b"AXP192 state read failed") != int(fail_state)
             or log.count(b"MID4X10 snapshot poweroff") != 1

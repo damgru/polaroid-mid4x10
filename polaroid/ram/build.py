@@ -30,7 +30,9 @@ def archive(init, extra=()):
 
 
 def build(thumb=False, extra=(), first_stage=False, *, stock_disk=False, recovery_diagnostic=False,
-          recovery_sd=False, sd_wait=False, panel=False):
+          recovery_sd=False, sd_wait=False, panel=False, snapshot=None):
+    if snapshot is not None and (not sd_wait or panel or not snapshot):
+        raise ValueError("the PMIC snapshot requires its own SD wait archive and module")
     if panel and not sd_wait:
         raise ValueError("the panel diagnostic requires SD wait")
     if sd_wait and (recovery_diagnostic or first_stage or stock_disk or extra):
@@ -43,6 +45,7 @@ def build(thumb=False, extra=(), first_stage=False, *, stock_disk=False, recover
         binary = Path(tmp) / "init"
         subprocess.run(["clang", "--target=armv7a-linux-gnueabi",
                         *(["-mthumb", "-fomit-frame-pointer"] if thumb else ["-marm"]),
+                        *(["-DSD_WAIT_SNAPSHOT"] if snapshot is not None else []),
                         *(["-DSD_WAIT_PANEL"] if panel else []),
                         *(["-DSD_WAIT"] if sd_wait else []),
                         *(["-DRECOVERY_DIAGNOSTIC"] if recovery_diagnostic else []),
@@ -55,6 +58,8 @@ def build(thumb=False, extra=(), first_stage=False, *, stock_disk=False, recover
                         "-Wl,--build-id=none,-s,-z,max-page-size=4096",
                         "-Oz", "-Wall", "-Wextra", "-Werror",
                         Path(__file__).with_name("init.c"), "-o", binary], check=True)
+        if snapshot is not None:
+            extra = (("sys", 0o40555, b""), ("mid4x10_snapshot.ko", 0o100400, snapshot))
         if recovery_sd:
             extra = (("sys", 0o40555, b""),)
         return archive(binary.read_bytes(), extra)
@@ -64,8 +69,10 @@ if __name__ == "__main__":
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("output", type=Path)
     parser.add_argument("--thumb", action="store_true", help="use Thumb-2 for PID 1")
+    parser.add_argument("--snapshot-module", type=Path, help="build standalone AXP192 USB wait archive")
     args = parser.parse_args()
-    payload = build(thumb=args.thumb)
+    module = args.snapshot_module.read_bytes() if args.snapshot_module else None
+    payload = build(thumb=args.thumb, sd_wait=module is not None, snapshot=module)
     with args.output.open("xb") as out:
         out.write(payload)
     print(f"ARMv7 initramfs: {len(payload)} bytes")

@@ -88,7 +88,7 @@ Pakiet audio ARMv7 z obsługą wbudowanego mikrofonu przeszedł weryfikację pod
 
 #### Wi-Fi i Bluetooth
 
-Moduł diagnostyczny odczytuje tryb i stan wyjść AXP192 bez uruchamiania głównego sterownika. W trzech próbach QEMU nie zapisał żadnego rejestru i odrzucił niepełny pomiar po błędzie I²C. Na tablecie magistrala w obrazie diagnostycznym pozostaje wyłączona.
+Na działającym tablecie potwierdziliśmy AXP192 na I²C0 pod adresem `0x34` oraz piny GPIO0_A0 i GPIO0_A1. Osobny profil diagnostyczny odczytuje tryb i stan wyjść bez uruchamiania głównego sterownika zasilania. W QEMU program startowy odebrał oba symulowane warianty i odrzucił niepełny pomiar bez zapisu rejestrów. Profil nie jest częścią pierwszego obrazu SD. Przed próbą na płycie trzeba potwierdzić zasilanie magistrali po zimnym starcie.
 
 W czterech próbach QEMU sterowniki zasilania radia i baterii korzystały z tego samego sterownika AXP192 w Linuksie. Przy trybie pinów `0x00` sterownik odmówił sterowania radiem. Przy `0x85` ustawił niski poziom na linii Wi-Fi i zwolnił linię Bluetooth na symulowanej magistrali. W obu przypadkach pozostawił tryb pinów bez zmian. Nadal trzeba odczytać ten tryb po zimnym starcie tabletu, zanim włączymy sterowanie radiem.
 
