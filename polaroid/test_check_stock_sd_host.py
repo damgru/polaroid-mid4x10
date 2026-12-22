@@ -75,3 +75,27 @@ getprop() {
         self.card(1, "MMC")
         with self.assertRaises(ValueError):
             sectors(self.probe())
+
+    def test_match_reader_geometry(self):
+        from check_stock_sd_host import match_reader
+        for name in ("sdb", "mmcblk0"):
+            disk = self.root / name
+            (disk / "queue").mkdir(parents=True)
+            (disk / "device").mkdir()
+            sizes = {"queue/logical_block_size": "512", "size": "31116288"}
+            sizes.update({"removable": "1"} if name == "sdb" else {"device/type": "SD"})
+            for key, value in sizes.items():
+                (disk / key).write_text(value + "\n")
+            self.assertEqual(match_reader(31116288, name, self.root), 31116288)
+            for key, value in sizes.items():
+                (disk / key).write_text("0" if key != "device/type" else "MMC")
+                with self.subTest(key=key), self.assertRaises(ValueError):
+                    match_reader(31116288, name, self.root)
+                (disk / key).write_text(value)
+            for count in (13461504, 31116289, 67109888):
+                (disk / "size").write_text(str(count))
+                with self.subTest(count=count), self.assertRaises(ValueError):
+                    match_reader(count, name, self.root)
+        for name in ("sdb1", "mmcblk0p1", "/dev/sdb", "../sdb", "nvme0n1"):
+            with self.subTest(name=name), self.assertRaises(ValueError):
+                match_reader(31116288, name, self.root)

@@ -1,0 +1,19 @@
+{
+  "tadu": 2,
+  "id": "t-689480a6-4445-40ed-8ca7-b4ec83264ddb",
+  "title": "Match stock microSD capacity to a Linux reader before testing a 16 GB class virtual boot",
+  "state": "done",
+  "category": "general",
+  "type": "task",
+  "priority": "high",
+  "created": "2026-12-22",
+  "started": "2026-12-22",
+  "assignees": [
+    "agent:codex"
+  ],
+  "closed": "2026-12-22",
+  "result": "Match stock microSD capacity to a Linux reader before testing a 16 GB class virtual boot",
+  "evidence": [
+    "22 host tests passed, 2 skipped. The simulated 31116288-sector card reached second-stage Android init. Both capacity and UUID controls paused before mounts. No physical SD enumerated."
+  ]
+}

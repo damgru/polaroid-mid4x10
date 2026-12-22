@@ -90,6 +90,21 @@ the same result. Exit 2 or a transport failure is inconclusive. Even a
 positive result leaves readability, BootROM selection and recovery untested.
 Do not write a card or reboot based on this check.
 
+For a 4 GiB userdata simulation, save the complete stock snapshot
+outside the checkout. After moving the same spare card to a Linux
+reader, compare the two reported capacities. Supply a whole removable
+disk name such as `sdb` or a native SD name such as `mmcblk0`. The
+optional comparison reads host sysfs only.
+
+```bash
+count=$(python3 -B polaroid/check_stock_sd_host.py --reader "$READER" < "$PRIVATE/stock-mmc.txt") &&
+    printf 'QEMU options  --dw-data-mib 4096 --dw-sectors %s\n' "$count"
+```
+
+Only matching geometry with 512-byte logical sectors in the supported
+range produces a sector count. Equal capacity cannot establish card
+identity, data integrity, bootability or permission to overwrite media.
+
 ### Stock recovery is unsuitable for a read-only rescue
 
 Run this offline check against private files. It does not unpack files
@@ -3500,6 +3515,12 @@ the remaining partition fields. On the 15,523,840-sector image with
 before ext4 mounts or Android exec. The original image reached second
 stage with an unchanged backing file. This detects a mixed partition
 table but cannot detect payload replacement under identical UUIDs.
+
+With a synthetic 31,116,288-sector SDHC card and 4 GiB userdata, both
+the capacity and data UUID controls stopped before mounts. The matching
+image reached second-stage init over PL330 with writable metadata and
+read-only system. All sectors of the backing file remained unchanged.
+The size was an example, independent of the physical tablet and reader.
 
 #### More space for Android apps on a private SD image
 

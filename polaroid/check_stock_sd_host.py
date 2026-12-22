@@ -5,6 +5,7 @@ without options. Exit 0 means SD enumerated, 1 means none enumerated, 2 means
 inconclusive. Enumeration says nothing about readability or safe installation.
 """
 import argparse
+from pathlib import Path
 import re
 import sys
 
@@ -55,19 +56,50 @@ def sectors(snapshot):
     return int(match[1]) if match[1] else None
 
 
+def match_reader(count, name, root=Path("/sys/class/block")):
+    """Check geometry only. Do not open the disk or infer identity from size."""
+    from fit_sd_image import check_sectors, profile
+    if not re.fullmatch(r"sd[a-z]+|mmcblk[0-9]+", name):
+        raise ValueError("expected a whole reader disk name")
+    disk = root / name
+    if (disk / "partition").exists():
+        raise ValueError("expected a whole disk")
+
+    def field(key):
+        return (disk / key).read_text(encoding="ascii").strip()
+
+    if name.startswith("sd"):
+        if field("removable") != "1":
+            raise ValueError("not a removable reader")
+    elif field("device/type") != "SD":
+        raise ValueError("not an SD card")
+    if field("queue/logical_block_size") != "512" or field("size") != str(count):
+        raise ValueError("reader geometry differs from the tablet")
+    check_sectors(count)
+    if count <= profile(4096)[0]:
+        raise ValueError("insufficient capacity for 4 GiB userdata")
+    return count
+
+
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("--shell", action="store_true", help="print the read-only adb shell command")
-    if parser.parse_args().shell:
+    options = parser.add_mutually_exclusive_group()
+    options.add_argument("--reader", help="match a Linux reader name against the stock snapshot for 4 GiB userdata")
+    options.add_argument("--shell", action="store_true", help="print the read-only adb shell command")
+    args = parser.parse_args()
+    if args.shell:
         print(SHELL)
         return 0
     try:
         count = sectors(sys.stdin.buffer.read(1024))
-    except ValueError as exc:
+        if args.reader is not None and count is not None:
+            print(match_reader(count, args.reader))
+            return 0
+    except (ValueError, OSError) as exc:
         print(f"UNKNOWN {exc}", file=sys.stderr)
         return 2
     if count is None:
-        print("No microSD enumerated on stock mmc1 (10214000)")
+        print("No microSD enumerated on stock mmc1 (10214000)", file=sys.stderr if args.reader is not None else sys.stdout)
         return 1
     print(f"microSD enumerated on stock mmc1 (10214000), {count * 512} bytes")
     return 0
