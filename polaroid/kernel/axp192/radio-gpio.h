@@ -39,6 +39,11 @@ static int radio_get(struct gpio_chip *gc, unsigned int offset)
 	return !!(state & BIT(offset));
 }
 
+static bool radio_transient(int ret)
+{
+	return ret == -EIO || ret == -EREMOTEIO || ret == -ETIMEDOUT;
+}
+
 static int radio_update(struct regmap *map, unsigned int offset, int value)
 {
 	unsigned int state;
@@ -50,11 +55,16 @@ static int radio_update(struct regmap *map, unsigned int offset, int value)
 	/* Output latch: 0 sinks current, 1 releases to the board pull-up. */
 	ret = regmap_update_bits_check(map, AXP192_GPIO4_3_STATE, BIT(offset),
 				       value ? BIT(offset) : 0, &changed);
-	if (ret || offset || !changed)
+	if (ret || !changed)
 		return ret;
 
-	/* Verify only the WLAN latch. Bluetooth can change between transfers. */
+	/* Only check this output. The other radio may change independently. */
 	ret = regmap_read(map, AXP192_GPIO4_3_STATE, &state);
+	if (offset && radio_transient(ret)) {
+		/* H5 owns the reset sequence. Retry the read, never the pulse. */
+		usleep_range(1000, 2000);
+		ret = regmap_read(map, AXP192_GPIO4_3_STATE, &state);
+	}
 	if (ret)
 		return ret;
 	return !!(state & BIT(offset)) == !!value ? 0 : -EIO;
@@ -68,7 +78,7 @@ static int radio_set(struct gpio_chip *gc, unsigned int offset, int value)
 	/* H5 handles Bluetooth errors itself. MMC power callbacks are void. */
 	if (offset || !ret)
 		return ret;
-	if (ret == -EIO || ret == -EREMOTEIO || ret == -ETIMEDOUT) {
+	if (radio_transient(ret)) {
 		/* Recheck mode and reread the volatile latch. The first write
 		 * may have succeeded or the Bluetooth state may have changed.
 		 */

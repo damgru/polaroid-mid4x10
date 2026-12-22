@@ -1,0 +1,20 @@
+{
+  "tadu": 2,
+  "id": "t-64e70c4f-9c9c-4c3e-9b67-96e1c3d43ca8",
+  "title": "Verify AXP192 GPIO4 latch changes on Bluetooth enable and suspend with error-aware H5",
+  "state": "done",
+  "category": "general",
+  "type": "task",
+  "priority": "high",
+  "kind": "task",
+  "created": "2026-12-22",
+  "started": "2026-12-22",
+  "assignees": [
+    "agent:codex"
+  ],
+  "closed": "2026-12-22",
+  "result": "Verify AXP192 GPIO4 latch changes on Bluetooth enable and suspend with error-aware H5",
+  "evidence": [
+    "Old GPIO provider failed an acknowledged dropped BT write. Rebuilt ARM guest checked 256 initial bytes for dropped writes, transient verification faults with concurrent WLAN changes, and sustained failures with exactly one BT write each. Seven PMIC boots and 14 radio checks passed. Five H5 ARM tests passed on both the object and staged hci_uart.ko, unpatched module failed 50 subtests. No physical RF or voltage claim."
+  ]
+}

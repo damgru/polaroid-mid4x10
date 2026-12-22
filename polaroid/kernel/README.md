@@ -1064,9 +1064,19 @@ git -C "$MMU_SRC" apply --check --unidiff-zero "$patch"
 git -C "$MMU_SRC" apply --unidiff-zero "$patch"
 export H5_UART_CHECK=1
 # After building the Android SD (--android) profile with Clang 21
-H5_ARM_OBJECT="$ANDROID_SD_BUILD/drivers/bluetooth/hci_h5.o" PYTHONPATH=polaroid \
-  python3 -B -m unittest test_h5_power
+for artifact in hci_h5.o hci_uart.ko; do
+    H5_ARM_OBJECT="$ANDROID_SD_BUILD/drivers/bluetooth/$artifact" PYTHONPATH=polaroid \
+        python3 -B -m unittest test_h5_power || exit 1
+done
 ```
+
+Run the second check on the unstripped module selected for the ramdisk.
+An object from a different build cannot establish which callbacks are
+in that module. With both patches the five ARM replay tests passed on
+the object and on the module bytes from the private first-stage file
+list. The unpatched 7.3.9 module failed 50 subtests. Existing builds
+without the patches still load but can ignore GPIO errors. Rebuild and
+stage hci_uart alongside the new GPIO provider for error propagation.
 
 For a power-only build omit the optional block and unset `H5_UART_CHECK`.
 With both patches, a parity error or zero baud result at 115200 aborts
@@ -1145,7 +1155,18 @@ if the first succeeded despite a lost acknowledgement.
 After a successful WLAN write, the provider reads volatile REG96H and
 checks GPIO3 alone. A stale latch returns EIO through the same bounded
 retry path. An update that already sees the requested bit needs no
-extra read. The Bluetooth setter retains its original behavior.
+extra read.
+
+Bluetooth writes also check REG96H, comparing only GPIO4. A transient
+I²C read error triggers one more read after 1–2 ms. Neither a mismatch
+nor a failed read causes a second Bluetooth write. A mismatch returns
+EIO to the GPIO consumer. A persistent read error leaves the output
+unknown even though the write was acknowledged. H5 owns any rollback.
+For all 256 initial register values, a diskless ARM guest exercised
+three separate cases. It rejected an acknowledged but dropped change,
+accepted a successful reread despite an intervening change to Wi-Fi,
+and reported a persistent I/O failure. Each case issued one write.
+The old provider failed the dropped-change test.
 The readback does not establish a voltage or detect a missing pull-up.
 Persistent failures are rate-limited in the kernel log and returned to the caller.
 MMC can still attempt enumeration after a persistent failure. H5 keeps

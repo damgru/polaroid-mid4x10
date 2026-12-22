@@ -15,6 +15,8 @@ struct fake_pmic {
 	bool fail_write;
 	unsigned int dropped_writes;
 	bool fail_readback;
+	bool persistent_readback;
+	bool toggle_wlan;
 	int first_error;
 	bool lost_ack;
 	bool change_mode;
@@ -66,6 +68,10 @@ static int fake_write(void *ctx, unsigned int reg, unsigned int val)
 	pmic->state = val;
 	if (pmic->fail_readback)
 		pmic->fail_read_once = AXP192_GPIO4_3_STATE;
+	if (pmic->persistent_readback)
+		pmic->fail_read = AXP192_GPIO4_3_STATE;
+	if (pmic->toggle_wlan)
+		pmic->state ^= BIT(0);
 	return 0;
 }
 
@@ -136,6 +142,39 @@ static int exercise(struct fake_pmic *pmic, struct gpio_desc *wlan, struct gpio_
 		pmic->fail_write = false;
 		if (gpiod_set_value_cansleep(bt, 0) ||
 		    pmic->writes != 2 || pmic->state != (state & ~2U))
+			return -EINVAL;
+	}
+	return 0;
+}
+
+/* H5 must see failures without the provider repeating a Bluetooth pulse. */
+static int bt_readback(struct fake_pmic *pmic, struct gpio_desc *bt)
+{
+	unsigned int state, target;
+
+	for (state = 0; state < 256; state++) {
+		target = !(state & BIT(1));
+		*pmic = (struct fake_pmic) {
+			.mode = 0x85, .state = state, .dropped_writes = 1,
+		};
+		if (gpiod_set_value_cansleep(bt, target) != -EIO ||
+		    pmic->writes != 1 || pmic->state != state)
+			return -EINVAL;
+
+		*pmic = (struct fake_pmic) {
+			.mode = 0x85, .state = state, .fail_readback = true,
+			.toggle_wlan = true,
+		};
+		if (gpiod_set_value_cansleep(bt, target) ||
+		    pmic->fail_read_once || pmic->writes != 1 ||
+		    pmic->state != (state ^ BIT(1) ^ BIT(0)))
+			return -EINVAL;
+
+		*pmic = (struct fake_pmic) {
+			.mode = 0x85, .state = state, .persistent_readback = true,
+		};
+		if (gpiod_set_value_cansleep(bt, target) != -EIO ||
+		    pmic->writes != 1 || pmic->state != (state ^ BIT(1)))
 			return -EINVAL;
 	}
 	return 0;
@@ -269,6 +308,11 @@ static int __init test_init(void)
 		goto free_wlan;
 	}
 	ret = exercise(&pmic, wlan, bt);
+	if (!ret) {
+		ret = bt_readback(&pmic, bt);
+		if (ret)
+			pr_err("MID4X10: Bluetooth GPIO readback failed\n");
+	}
 	if (!ret) {
 		ret = wlan_recovery(&pmic, wlan);
 		if (ret)
