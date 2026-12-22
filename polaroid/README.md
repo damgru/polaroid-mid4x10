@@ -3298,6 +3298,46 @@ loaded all seven objects. Replace `--check-generic-uprobes` with
 `--check-all-uprobes` to require all 15 maps and 25 programs.
 This run ends before boot completion and does not test a Wi-Fi link.
 
+#### Sizing the private board image for SDHC
+
+The default diagnostic stays at 4 GiB. Merely extending that file
+leaves a short protective MBR and a secondary GPT at the wrong LBA.
+In a sparse-file experiment, sfdisk relocation fixed the active GPT
+but left the old secondary signature at the 4 GiB boundary.
+
+For a file-only capacity rehearsal use the exact count of 512-byte
+sectors, not the advertised capacity. The example is a synthetic size.
+Use a private directory outside the checkout. The input must be the
+0400 board diagnostic with the normal SD ID block, four checked U-Boot
+copies, empty legacy misc command and the four stock-aligned extents.
+
+```sh
+python3 -B polaroid/fit_sd_image.py "$RK_SD_DIAGNOSTIC" "$PRIVATE/fitted.raw" --sectors 15523840
+sfdisk --verify "$PRIVATE/fitted.raw"
+python3 -B -m unittest discover -s polaroid -p test_fit_sd_image.py -v
+```
+
+The supported range is above 4 GiB through 32 GiB in 1024-sector
+increments. The tool creates a new sparse file. It moves the backup
+GPT to the last 33 sectors, updates both headers and the protective
+MBR, keeps all partition entries and compares the intervening bytes
+with the original. Additional space stays unallocated. In particular
+the SD guard still expects the original data length. The 15,523,840
+sector image passed the ARM selector replay with the eMMC probe set
+to both success and failure. This tests sector reads from the file,
+not a real controller's capacity response.
+
+For QEMU add `--dw-gib 8` to the stored-ID-block `--dw-card` command.
+Set `TMPDIR="$PRIVATE"` and export it before launching so the temporary
+SD hard link and backing file share a filesystem. Use the current
+timer1-capable emulator. The loader rehearsal uses the 4 GiB source.
+Only the DW guest receives the expanded 8 GiB snapshot. The rebuilt
+guest reported 8.00 GiB, matched the boot UUID, used PL330 for metadata
+and system, and reached the Android second-stage exec. The backing
+file digest was unchanged. The existing
+4 GiB-only tests still require the original source. Both files are
+private diagnostics. Neither qualifies a physical card for a restart.
+
 #### Private normal-mode SD boot block
 
 Add `--sd-idblock "$RKDEV_SRC" "$MINI_LOADER"` alongside

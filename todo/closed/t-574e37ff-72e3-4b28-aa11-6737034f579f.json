@@ -1,0 +1,19 @@
+{
+  "tadu": 2,
+  "id": "t-574e37ff-72e3-4b28-aa11-6737034f579f",
+  "title": "Fit protected Rockchip SD diagnostic GPT to real SDHC sector counts without shifting Android partitions",
+  "state": "done",
+  "category": "general",
+  "type": "task",
+  "priority": "high",
+  "created": "2026-12-22",
+  "started": "2026-12-22",
+  "assignees": [
+    "agent:codex"
+  ],
+  "closed": "2026-12-22",
+  "result": "Fit protected Rockchip SD diagnostic GPT to real SDHC sector counts without shifting Android partitions",
+  "evidence": [
+    "Verified GPT growth at 15523840 sectors with stock ARM reads in both eMMC conditions. Rebuilt 8 GiB board diagnostic reached Android second stage with PL330 and timer1 QEMU. Digest unchanged. 163 tests ran, 9 skipped. No physical SD access."
+  ]
+}

@@ -227,6 +227,9 @@ def assemble(args, tmp):
     require(not args.store_uboot or args.selector_record, "stored U-Boot needs --selector-record")
     empty_slot = getattr(args, "empty_slot", False)
     dw_card = getattr(args, "dw_card", False)
+    dw_gib = getattr(args, "dw_gib", 4)
+    require(dw_gib == 4 or (dw_gib == 8 and dw_card and args.sd_idblock and args.alias_qemu),
+            "8 GiB requires --dw-card, --sd-idblock and --alias-qemu")
     dw_dma = getattr(args, "dw_dma", False)
     require(not dw_dma or dw_card, "DW DMA requires --dw-card")
     vm_keys = getattr(args, "dw_vm_keystore", False)
@@ -377,7 +380,7 @@ def assemble(args, tmp):
                     fdt_reservation=(r2, len(result) - 128), board_cmdline=line,
                     empty_slot=bool(mode and empty_slot), dw_mode=dw_mode if active else None,
                     lvds=active and lvds, dw_dma=active and dw_dma, vm_render=active and vm_render,
-                    audio_trace=audio_trace)
+                    audio_trace=audio_trace, dw_gib=dw_gib)
 
         decompress(jumps[0][4], kernel, r2, image, result, external_ramdisk=(base, blob),
                    memory_mib=1536, loader_regs=jumps[0], after_image=observe_board,
@@ -394,13 +397,19 @@ def assemble(args, tmp):
     if args.alias_qemu:
         boot(False)
         if dw_card:
+            if dw_gib == 8:
+                from fit_sd_image import fit
+                card.chmod(0o400)
+                fitted = tmp / "sd8.raw"
+                fit(card, fitted, (dw_gib << 30) // 512)
+                card = fitted
             before = image_digest()
         try:
             boot(True)
         finally:
             if dw_card:
                 require(image_digest() == before, "DW guest changed the backing image")
-                print("PASS all 4 GiB unchanged after SD snapshot")
+                print(f"PASS all {dw_gib} GiB unchanged after SD snapshot")
     else:
         boot(None)
     return card
@@ -436,6 +445,8 @@ if __name__ == "__main__":
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--dw-jitter", nargs=2, type=Path, metavar=("AOSP", "LIBRARY"),
                         help="test an in-process jitter source in DW services, never export the image")
+    parser.add_argument("--dw-gib", type=int, choices=(4, 8), default=4,
+                        help="DW guest disk size after the original 4 GiB loader rehearsal")
     parser.add_argument("--dw-vm-audio-trace", type=Path, metavar="PRIVATE_JSONL",
                         help="sample the ARM guest audioserver run queue during --dw-vm-wake")
     parser.add_argument("--dw-vm-animator-scale", choices=("0.0", "1.0"),

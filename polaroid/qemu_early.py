@@ -833,11 +833,12 @@ def check_empty_slot(log):
     check_dw_host(log)
 
 
-def check_dw_card(log, *, dma=False):
+def check_dw_card(log, *, dma=False, gib=4):
     check_dw_host(log, populated=True, dma=dma)
     require(not any(msg in log for msg in (*FIRST_STAGE[2:], b"Kernel panic", b"First stage mount skipped")),
             "unexpected DW card first-stage failure")
-    card = re.search(rb"mmcblk0: mmc0:([0-9a-f]{4}) QEMU! 4\.00 GiB", log)
+    require(gib in (4, 8), "unsupported DW guest size")
+    card = re.search(rb"mmcblk0: mmc0:([0-9a-f]{4}) QEMU! " + str(gib).encode() + rb"\.00 GiB", log)
     require(card and b"mmc0: new high speed SDHC card" in log[:card.start()], "missing SDHC card")
     cursor = card.end()
     for marker in (b"mmcblk0: p1 p2 p3 p4", FIRST_STAGE[0],
@@ -912,7 +913,8 @@ def trace_sd_guard(sock, syms, read, stop, case):
 
 
 def android_mounts(entry, sock, syms, read, word, stop, sd_match=None, tablet=False, vkms=False,
-                   vkms_seconds=None, check_seeder=False, dw_mode=None, lvds=False, dw_dma=False, vm_render=False, audio_trace=None):
+                   vkms_seconds=None, check_seeder=False, dw_mode=None, lvds=False, dw_dma=False, vm_render=False,
+                   audio_trace=None, dw_gib=4):
     require(request(sock, f"Z1,{syms['sys_reboot']:x},4") == b"OK", "cannot guard reboot")
     stop(entry)
     regs = struct.unpack("<17I", bytes.fromhex(request(sock, "g").decode()))
@@ -948,7 +950,7 @@ def android_mounts(entry, sock, syms, read, word, stop, sd_match=None, tablet=Fa
             require(request(sock, "g").startswith(b"00000000"), "SD mount failed")
         log = b"".join(read(base + i, 1024) for i in range(0, size, 1024))
         if dw_mode:
-            check_dw_card(log, dma=dw_dma)
+            check_dw_card(log, dma=dw_dma, gib=dw_gib)
             if lvds:
                 from sd_panel import check_drm
                 check_drm(log)
@@ -995,7 +997,8 @@ def android_mounts(entry, sock, syms, read, word, stop, sd_match=None, tablet=Fa
 def observe(sock, syms, base, blob, stale, mib=None, remap=None, timer=False, pid1=False, entry=None,
             uid=UID, sd_match=None, tablet=False, vkms=False, vkms_seconds=None, dual=False, rng=False,
             fdt_reservation=None, trust_gap=False, boot_cpu_only=False, guard_case=None,
-            check_seeder=False, builtin_rng=False, trust_nomap=False, board_cmdline=None, empty_slot=False, dw_mode=None, lvds=False, dw_dma=False, vm_render=False, audio_trace=None):
+            check_seeder=False, builtin_rng=False, trust_nomap=False, board_cmdline=None, empty_slot=False,
+            dw_mode=None, lvds=False, dw_dma=False, vm_render=False, audio_trace=None, dw_gib=4):
     def read(address, size):
         data = bytes.fromhex(request(sock, f"m{address:x},{size:x}").decode())
         require(len(data) == size, "short kernel memory read")
@@ -1206,7 +1209,7 @@ def observe(sock, syms, base, blob, stale, mib=None, remap=None, timer=False, pi
                         first = cpu_user_ns(syms, read)
                     result = android_mounts(entry, sock, syms, read, word, stop, sd_match,
                                             tablet, vkms, vkms_seconds, check_seeder, dw_mode, lvds, dw_dma, vm_render,
-                                            audio_trace=audio_trace)
+                                            audio_trace=audio_trace, dw_gib=dw_gib)
                     if dual:
                         require(word("__cpu_online_mask") == 3, "CPU went offline during Android startup")
                         last = cpu_user_ns(syms, read)

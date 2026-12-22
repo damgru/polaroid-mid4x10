@@ -443,6 +443,12 @@ class GicTest(unittest.TestCase):
                 b"EXT4-fs (mmcblk0p4): mounted filesystem", b"EXT4-fs (mmcblk0p2): mounted filesystem")
         full = log + b"\0".join(card)
         check_dw_card(full)
+        larger = full.replace(b"4.00 GiB", b"8.00 GiB")
+        check_dw_card(larger, gib=8)
+        with self.assertRaisesRegex(ValueError, "missing SDHC"):
+            check_dw_card(full, gib=8)
+        with self.assertRaisesRegex(ValueError, "missing SDHC"):
+            check_dw_card(larger)
         provider = b"dma-pl330 20078000.dma-controller: Loaded driver for PL330"
         external = host + b"Using external DMA controller."
         dma = provider + full.replace(lines[1], external)
