@@ -977,6 +977,32 @@ h="$OUT/host/linux-x86/lib64"
 "$lab/test-pwm"
 ```
 
+#### Timing AssetManager destruction in a disposable VM
+
+A single-core DW LVDS run passed the early desktop check, then reported
+a fatal FinalizerWatchdogDaemon exception in system_server after
+BOOT_COMPLETED dispatch and before the callback. The 10-second timeout
+named AssetManager.finalize and sampled AssetManager.nativeDestroy.
+The VP9 probe had not started. Live verification and saved-log replay
+now check for the crash before requiring a final window sample.
+
+For this case use a separate Android 17 frameworks/base tree and run
+
+```sh
+git -C "$AOSP/frameworks/base" apply "$PORT/polaroid/android/mid4x10-vm-assetmanager-time.patch"
+# From the configured AOSP build shell
+m libandroid_runtime systemimage
+```
+
+The ARMv7 control rebuild differed from the guest library only in the
+16-byte build ID. The instrumented version kept all 2309 exported dynamic
+symbols. Match `W/AssetManagerTime` against the system_server PID from
+`boot_progress_system_run`. The first measured deletion per process and
+completed deletions lasting at least 250 ms report wall and thread CPU
+microseconds. The difference includes preemption and blocking. No sample
+is emitted for a deletion that never returns. The probe leaves the ART
+timeout unchanged. Do not include it in the tablet build.
+
 #### Timing native APK cleanup in a disposable VM
 
 Apply this patch only to a separate frameworks/base checkout for the

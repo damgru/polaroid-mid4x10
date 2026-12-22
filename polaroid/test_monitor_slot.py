@@ -762,6 +762,28 @@ cmd() { echo "$i $*"; }
             with self.assertRaises(ValueError):
                 trace.verify(home + wrong)
 
+    def test_system_crash_before_video(self):
+        from tee_webvideo import Video, replay
+        from tee_image import check_system_crash
+        start = b"I/boot_progress_system_run( 527): 12345\r\n"
+        prefix = b"E/AndroidRuntime(  527): "
+        failure = (prefix + b"*** FATAL EXCEPTION IN SYSTEM PROCESS: FinalizerWatchdogDaemon\r\n"
+                   + prefix + b"java.util.concurrent.TimeoutException: android.content.res.AssetManager.finalize() "
+                   b"timed out after 10 seconds\r\n"
+                   + prefix + b"\tat android.content.res.AssetManager.nativeDestroy(Native Method)\r\n")
+        for name in (b"AssetManager", b"ApkAssets"):
+            log = start + failure.replace(b"AssetManager", name)
+            for check in (Video(window=True).verify, lambda data: replay(data, b"", window=True)):
+                with self.assertRaisesRegex(ValueError, "system_server crashed during " + name.decode()):
+                    check(log)
+        for log in (failure, failure + start, start + failure.replace(b"527", b"521", 1),
+                    start + failure.replace(b"AssetManager", b"ApkAssets", 1),
+                    start + failure.replace(b"10 seconds", b"60 seconds"), start + failure[:-7]):
+            with self.assertRaisesRegex(ValueError, "^system_server crashed$"):
+                check_system_crash(log)
+        with self.assertRaisesRegex(ValueError, "video never requested"):
+            Video().verify(start)
+
     def test_dw_video_controller(self):
         from io import BytesIO
         from tee_webvideo import Video, TRACE, START
@@ -838,6 +860,7 @@ cmd() { echo "$i $*"; }
                 self.assertEqual(sent[1], b"")
                 self.assertIn(b"am_proc_bound:I", sent[2])
                 self.assertIn(b"ApkAssetsTime:W", sent[2])
+                self.assertIn(b"AssetManagerTime:W", sent[2])
                 preload = b"cmd activity set-app-zygote-preload-timeout 90000"
                 self.assertNotIn(preload, sent[2])
                 self.assertEqual(stream.getvalue().count(preload), 0 if stock else 1)

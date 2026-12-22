@@ -40,6 +40,8 @@ class Video:
                     or b"init: Service 'surfaceflinger' (pid " in tail)
 
     def verify(self, log):
+        from tee_image import check_system_crash
+        check_system_crash(log)
         require(self.offset is not None, "video never requested")
         before, tail = log[:self.offset], log[self.offset:]
         desktop = re.findall(rb"^I/UserController *\( *(\d+)\): Finished processing BOOT_COMPLETED for u0\r*$",
@@ -58,8 +60,9 @@ def replay(log, secure, *, window=False, usb=False, audio_continuity=False):
     from monitor_slot import (check_animation, check_lvds_present, check_lvds_renderer, check_usb,
                               check_preload_setting, verify_slot_boot)
     from sd_panel import check_android_panel
-    from tee_image import verify_audio, verify_boot_completed, verify_desktop, verify_early_home
+    from tee_image import check_system_crash, verify_audio, verify_boot_completed, verify_desktop, verify_early_home
 
+    check_system_crash(log)
     ends = list(END.finditer(log))
     require(len(ends) == 1, "expected one final window boundary")
     verify_slot_boot(log, secure, dw_card=True, usb=usb)

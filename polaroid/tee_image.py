@@ -489,6 +489,24 @@ def verify(normal, secure):
     require(b"apexd: Marking APEXd as activated" in normal, "APEX activation missing")
 
 
+def check_system_crash(log):
+    """Report a known Android crash before checking later boot milestones."""
+    if b"FATAL EXCEPTION IN SYSTEM PROCESS" not in log:
+        return
+    # Match the same process and adjacent exception lines. Never relay
+    # arbitrary exception text, package paths or application data.
+    timeout = re.search(
+        rb"^E/AndroidRuntime\( *(\d+)\): \*\*\* FATAL EXCEPTION IN SYSTEM PROCESS: FinalizerWatchdogDaemon\r*\n"
+        rb"E/AndroidRuntime\( *\1\): java\.util\.concurrent\.TimeoutException: android\.content\.res\."
+        rb"(AssetManager|ApkAssets)\.finalize\(\) timed out after 10 seconds\r*\n"
+        rb"E/AndroidRuntime\( *\1\): \s*at android\.content\.res\.\2\.nativeDestroy\(Native Method\)\r*$",
+        log, re.M)
+    if timeout and re.search(rb"^I/boot_progress_system_run\( *" + timeout[1] + rb"\): \d+\r*$",
+                             log[:timeout.start()], re.M):
+        raise ValueError(f"system_server crashed during {timeout[2].decode()}.finalize (10s timeout in nativeDestroy)")
+    raise ValueError("system_server crashed")
+
+
 def framework_start(log, *, ams_ready=False):
     """Match events from init's Zygote and its own system_server child."""
     def one(pattern):
@@ -508,7 +526,7 @@ def framework_start(log, *, ams_ready=False):
     run = one(rb"^I/boot_progress_system_run" + child + rb"(\d+)\r*$")
     require(init.start() < start.start() < end.start() < fork.start() < entered.start() < run.start()
             and int(start[1]) < int(end[1]) <= int(run[1]), "out-of-order framework events")
-    require(b"FATAL EXCEPTION IN SYSTEM PROCESS" not in log, "system_server crashed")
+    check_system_crash(log)
     if ams_ready:
         packages = one(rb"^I/boot_progress_pms_ready" + child + rb"(\d+)\r*$")
         ready = one(rb"^I/ActivityManager *" + child + rb"System now ready\r*$")

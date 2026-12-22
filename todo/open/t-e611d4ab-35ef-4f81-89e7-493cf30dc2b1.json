@@ -1,0 +1,17 @@
+{
+  "tadu": 2,
+  "id": "t-e611d4ab-35ef-4f81-89e7-493cf30dc2b1",
+  "title": "Preserve system_server fatal error before VP9 launch and diagnose AssetManager finalizer stalls",
+  "state": "in_progress",
+  "category": "general",
+  "type": "task",
+  "priority": "high",
+  "created": "2026-12-22",
+  "started": "2026-12-22",
+  "assignees": [
+    "agent:codex"
+  ],
+  "notes": [
+    "Early launcher passed. Before user 0 BOOT_COMPLETED finished the matching system_server hit a 10s AssetManager.finalize timeout in nativeDestroy. Reproduced the diagnostic in live and replay checks. Instrumented libandroid_runtime built with unchanged exported symbol set, guest in progress. Compare wall and thread CPU times before drawing conclusions."
+  ]
+}

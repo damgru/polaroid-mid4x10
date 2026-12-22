@@ -2039,6 +2039,11 @@ on the active-low GPIO2_B2 input. The corrected model leaves bit 10
 high while bit 3 (card detect) follows media presence. The test checks
 both mux modes with a card and checks CMD0 separately. It does not
 simulate button edges or prove physical wakeup.
+
+On a separate boot with that binary, mux checks, a card and dummy_hcd,
+`dumpsys -t 90 input` after BatteryService listed both gpio-keys and
+adc-keys in the input reader with zero keys down. This is a snapshot
+of Android input state, not evidence of delivery of either edge.
 To check the Linux writes, add the following argument to QEMU for
 each of the four negative SD guard cases, substituting the case name
 from the parent directory of its secure.log. Use a private trace directory.
