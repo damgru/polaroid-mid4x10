@@ -1,0 +1,19 @@
+{
+  "tadu": 2,
+  "id": "t-bb661d1b-4ffe-424a-b272-f9f2e2d1237d",
+  "title": "Test SD readback diskseq changes before and during comparison",
+  "state": "done",
+  "category": "general",
+  "type": "task",
+  "priority": "normal",
+  "created": "2026-12-22",
+  "started": "2026-12-22",
+  "assignees": [
+    "agent:codex"
+  ],
+  "closed": "2026-12-22",
+  "result": "Test SD readback diskseq changes before and during comparison",
+  "evidence": [
+    "python3 -B -m unittest discover -s polaroid -p test_sd_readback.py ran 5 tests successfully. Synthetic disk with stable device number and size rejected diskseq changes before and during comparison and passed with unchanged sequence."
+  ]
+}

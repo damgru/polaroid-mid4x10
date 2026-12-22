@@ -2,7 +2,9 @@
 from io import BytesIO
 import os
 from pathlib import Path
+import stat
 import tempfile
+from types import SimpleNamespace
 import unittest
 from unittest.mock import patch
 
@@ -46,6 +48,34 @@ class ReadbackTest(unittest.TestCase):
             (disk / "diskseq").write_text("0")
             with self.assertRaises(ValueError):
                 identity("sdc", count, root)
+
+    def test_diskseq_at_each_readback_boundary(self):
+        count = 200
+        data = bytes(count * 512)
+        device = os.makedev(8, 32)
+        info = SimpleNamespace(st_mode=stat.S_IFBLK, st_rdev=device)
+        with tempfile.TemporaryDirectory() as work:
+            path = Path(work) / "probe.raw"
+            path.write_bytes(data)
+            path.chmod(0o400)
+            for sequences, error in (((18, 19), "reader changed before readback"),
+                                     ((18, 18, 19), "reader changed during readback"),
+                                     ((18, 18, 18), None)):
+                reader = BytesIO(data)
+                with self.subTest(sequences=sequences), patch("check_sd_readback.check_sectors"), \
+                        patch("check_sd_readback.sd_idblock.verify"), \
+                        patch("check_sd_readback.identity", side_effect=[(device, n) for n in sequences]), \
+                        patch("check_sd_readback.os.open", return_value=-1), \
+                        patch("check_sd_readback.os.fdopen", return_value=reader), \
+                        patch("check_sd_readback.os.fstat", side_effect=[path.stat(), info, path.stat()]), \
+                        patch("check_sd_readback.compare", wraps=compare) as comparison:
+                    if error:
+                        with self.assertRaisesRegex(ValueError, error):
+                            verify(path, "sdc")
+                    else:
+                        self.assertEqual(verify(path, "sdc"), count)
+                    self.assertEqual(comparison.call_count, int(len(sequences) == 3))
+                    self.assertTrue(reader.closed)
 
     def test_open_only_after_valid_reference(self):
         with tempfile.TemporaryDirectory() as work:
