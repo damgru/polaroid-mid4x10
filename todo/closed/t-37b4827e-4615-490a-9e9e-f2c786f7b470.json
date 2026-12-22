@@ -2,7 +2,7 @@
   "tadu": 2,
   "id": "t-37b4827e-4615-490a-9e9e-f2c786f7b470",
   "title": "Install and launch an APK through PackageManager on Android 17 ARM SD VM",
-  "state": "in_progress",
+  "state": "done",
   "category": "general",
   "type": "task",
   "priority": "high",
@@ -16,5 +16,10 @@
     "First private 4 GiB data run confirmed sys.boot_completed and reached the install command. Android 17 rejected a lone trailing dash before PackageManager session creation. Use -S SIZE with no positional argument. Replayed failure and checked the stdin command with a strict host shell stub. Retry with scheduling trace started.",
     "Signed test APK installed under /data/app and launched after user boot. Byte comparison passed. A standalone replay caught missing c2.android.avc.decoder from the older HIDL-default VM. The private preparation step now supplies the AIDL property if absent and rejects conflicting selectors. Same signed APK rerunning with AIDL. 87 tests passed, 15 skipped.",
     "AIDL selected c2.android.avc.decoder but SELinux denied mediaswcodec MessageQueue access before the first frame. Added a private VM-only 202604 CIL recompile option. Verified byte-identical baseline and single-bit memfd_class change with unchanged permissive domains. Independent image comparison and e2fsck passed. Kernel reported memfd_class=1. 91 tests passed and 15 skipped."
+  ],
+  "closed": "2026-12-22",
+  "result": "Install and launch an APK through PackageManager on Android 17 ARM SD VM",
+  "evidence": [
+    "After three reproduced failures, Android 17 ARM QEMU installed and launched the byte-identical user APK on 4 GiB userdata. AIDL and memfd_class=1 with enforcing SELinux. All 368640 YUV samples, four timestamps and EOS passed. No sampled process exits or crash files, 3462 same-PID audio records. All 16 targeted replay and decoder tests passed. No physical or online playback claim."
   ]
 }

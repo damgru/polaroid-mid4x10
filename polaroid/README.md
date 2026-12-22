@@ -2930,6 +2930,22 @@ temporary copy. Keep the option off for other VM tests. This changes
 classification for all memfd users and requires separate assessment
 before use on the physical board.
 
+In a subsequent single-core ARMv7 trial with 1 GiB RAM and the same
+signed APK, the kernel reported memfd_class=1. The 360-sample run
+completed user boot, wake and Launcher3 focus. The installed base.apk
+matched the signed input. The app opened c2.android.avc.decoder and
+verified all 368,640 visible YUV samples across four 320×192 frames,
+timestamps 1.0 through 1.3 seconds and EOS. No crash markers or display
+present failures were found. All 3,462 audio scheduler records had
+one audioserver PID. This does not resolve earlier audio timeouts.
+The backing SD image remained unchanged.
+
+For replay, set `DW_INSTALL_MEMFD` to a private directory containing
+the staged system.raw, the stopped and journal-replayed data.raw and
+the host board.log. Run test_vm_codec_policy from polaroid. Keep these
+artifacts outside the checkout. The default wake window stays at 480
+samples.
+
 #### Repeat the display cycle
 
 For a second explicit display cycle, add `--vm-repeat` to `--vm-wake`

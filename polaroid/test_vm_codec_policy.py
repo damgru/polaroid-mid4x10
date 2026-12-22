@@ -37,6 +37,23 @@ class PolicyTest(unittest.TestCase):
             with self.assertRaisesRegex(ValueError, "unexpected policy changes"):
                 run(original, bad)
 
+    @unittest.skipUnless(os.getenv("DW_INSTALL_MEMFD"), "needs the installed AVC app on the SD guest")
+    def test_installed_decode(self):
+        from audit_image import CODEC2_AIDL, codec2_properties
+        from board_sd import check_vm_crashes, vm_logcat
+        from check_codec_probe import check_install
+        from prepare_vm_copy import CODEC_PATH
+        root = Path(os.environ["DW_INSTALL_MEMFD"])
+        fs = software_guest(root / "system.raw")
+        data = root / "data.raw"
+        check_vm_crashes(data)
+        log = vm_logcat(data)
+        self.assertEqual(codec2_properties(fs), [CODEC2_AIDL])
+        self.assertIn(policy.CAP, policy.inputs(fs)[policy.PLAT + "plat_sepolicy.cil"].splitlines())
+        self.assertIn(b"SELinux policy capability memfd_class=1", (root / "board.log").read_bytes())
+        check_install(data, fs.contents(CODEC_PATH), log)
+        self.assertNotIn(b"MidCodecProbe: FAIL", log)
+
     @unittest.skipUnless(os.getenv("DW_INSTALL_AIDL"), "needs the failed MessageQueue trial")
     def test_input_denial(self):
         from board_sd import vm_logcat
