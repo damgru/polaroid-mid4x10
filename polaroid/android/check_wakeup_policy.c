@@ -6,7 +6,7 @@
 
 #define CHECK(x) do { if (!(x)) { fprintf(stderr, "Failed at %d: %s\n", __LINE__, #x); exit(1); } } while (0)
 
-static void check_file(const char *supply, const char *suffix, int wakeup)
+static void check_file(const char *source_path, const char *suffix, int wakeup)
 {
     char path[256];
     const char domain[] = "u:r:system_suspend:s0";
@@ -17,7 +17,7 @@ static void check_file(const char *supply, const char *suffix, int wakeup)
     sepol_security_context_t label;
     size_t len;
 
-    snprintf(path, sizeof(path), "/devices/platform/power-monitor/power_supply/%s/%s", supply, suffix);
+    snprintf(path, sizeof(path), "/devices/platform/%s/%s", source_path, suffix);
     CHECK(!sepol_string_to_security_class("file", &file));
     CHECK(!sepol_string_to_av_perm(file, "read", &read_bit));
     CHECK(!sepol_string_to_av_perm(file, "write", &write_bit));
@@ -37,7 +37,7 @@ static void check_file(const char *supply, const char *suffix, int wakeup)
 
 int main(int argc, char **argv)
 {
-    CHECK(argc == 2);
+    CHECK(argc == 2 || (argc == 3 && !strcmp(argv[2], "--power-key")));
     FILE *f = fopen(argv[1], "rb");
     CHECK(f && !fseek(f, 0, SEEK_END));
     long length = ftell(f);
@@ -48,22 +48,28 @@ int main(int argc, char **argv)
     fclose(f);
     CHECK(!sepol_load_policy(data, length));
     free(data);
-    const char *supplies[] = {"battery", "ac", "usb"};
+    const char *sources[] = {
+        "power-monitor/power_supply/battery", "power-monitor/power_supply/ac",
+        "power-monitor/power_supply/usb", "gpio-keys",
+    };
     // WakeLockEntryList.cpp FIELDS in Android 17, including the source name.
     const char *fields[] = {
         "name", "active_count", "last_change_ms", "max_time_ms", "total_time_ms",
         "active_time_ms", "event_count", "expire_count", "prevent_suspend_time_ms", "wakeup_count",
     };
-    for (size_t i = 0; i < 3; i++) {
+    for (size_t i = 0; i < (argc == 3 ? 4u : 3u); i++) {
         char suffix[96];
         for (size_t j = 0; j < sizeof(fields) / sizeof(fields[0]); j++) {
             snprintf(suffix, sizeof(suffix), "wakeup%zu/%s", i, fields[j]);
-            check_file(supplies[i], suffix, 1);
+            check_file(sources[i], suffix, 1);
         }
-        check_file(supplies[i], "wakeup123/expire_count", 1);
-        check_file(supplies[i], i ? "online" : "capacity", 0);
+        check_file(sources[i], "wakeup123/expire_count", 1);
+        if (i < 3)
+            check_file(sources[i], i ? "online" : "capacity", 0);
     }
-    check_file("other", "wakeup0/wakeup_count", 0);
+    check_file("power-monitor/power_supply/other", "wakeup0/wakeup_count", 0);
     puts("PASS system_suspend read-only access to the three supply wakeup sources");
+    if (argc == 3)
+        puts("PASS system_suspend read-only access to the power key wakeup source");
     return 0;
 }

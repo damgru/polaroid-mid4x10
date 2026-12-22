@@ -1348,7 +1348,8 @@ def early(build, *, memory=False, full_stock=None, irq=False, timer=False, pid1=
     require(not check_seeder or (tablet_system and not qemu_dual and not qemu_sd_guard),
             "seeder exec trace requires single-core --tablet-system without the SD guard")
     require(not qemu_quad or (qemu_monitor and not qemu_dual), "quad requires a dedicated --qemu-monitor")
-    require(not qemu_wakeup_stats or qemu_monitor_health, "wakeup statistics require --qemu-monitor-health")
+    require(not qemu_wakeup_stats or qemu_monitor_health or dw_desktop,
+            "wakeup statistics require --qemu-monitor-health or --dw-desktop")
     require(not qemu_storage_trace or qemu_monitor_desktop, "storage trace requires --qemu-monitor-desktop")
     require(not boot_cpu_only or selector_record or ((pid1 or product is not None) and not qemu_monitor and not qemu_dual),
             "boot CPU isolation needs PID 1 without the virtual monitor or dual mode")
@@ -1898,7 +1899,7 @@ if __name__ == "__main__":
     parser.add_argument("--qemu-monitor-health", type=Path, metavar="POWER_TEST_KO",
                         help="read a simulated AXP192 through Android BatteryService with VM runtime and preopt")
     parser.add_argument("--qemu-wakeup-stats", action="store_true",
-                        help="stage supply wakeup labels and check live BatteryStats in the SD Health guest")
+                        help="stage supply wakeup labels and check live BatteryStats in SD Health or DW desktop")
     parser.add_argument("--qemu-storage-trace", action="store_true",
                         help="trace storage session timing on the disposable SD desktop")
     parser.add_argument("--qemu-media-speed", action="store_true",

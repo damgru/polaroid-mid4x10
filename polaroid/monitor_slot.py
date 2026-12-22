@@ -428,7 +428,8 @@ def boot(tmp, build, work, card, path, r2, base, blob, *, radio=False, trace_rng
         if web_window:
             print("PASS first and last VP9 window samples through PixelCopy")
         print("PASS local muted WebView VP9 playback with first and last Canvas samples")
-    verify_slot_boot(normal, secure, h5_client=h5_client, usb=usb, dw_card=dw_card)
+    verify_slot_boot(normal, secure, h5_client=h5_client, usb=usb, dw_card=dw_card,
+                     wakeup_stats=wakeup_stats)
     if shared is not None:
         shared.verify()
         print("PASS single OP-TEE startup across stock reset and Android slot")
@@ -459,7 +460,7 @@ def boot(tmp, build, work, card, path, r2, base, blob, *, radio=False, trace_rng
         verify_sd_health(normal)
         if wakeup_stats:
             from check_sd_health import verify_wakeup_stats
-            verify_wakeup_stats(normal)
+            verify_wakeup_stats(normal, power_key=dw_card and lvds)
             print("PASS BatteryStats reported battery, ac and usb kernel wakeup sources")
         print("PASS simulated AXP192 through Health and Java BatteryService")
     if desktop:
@@ -485,7 +486,7 @@ def boot(tmp, build, work, card, path, r2, base, blob, *, radio=False, trace_rng
     return normal
 
 
-def verify_slot_boot(normal, secure, *, h5_client=False, usb=False, dw_card=False):
+def verify_slot_boot(normal, secure, *, h5_client=False, usb=False, dw_card=False, wakeup_stats=False):
     verify(normal, secure)
     warnings = [line for line in normal.splitlines() if b"WARNING:" in line]
     if h5_client:
@@ -494,7 +495,7 @@ def verify_slot_boot(normal, secure, *, h5_client=False, usb=False, dw_card=Fals
                 normal.count(b"started service 'vendor.graphics.allocator' has pid ") == 1 and
                 b"init: Service 'vendor.graphics.allocator' (pid " not in normal,
                 "missing VKMS or unstable graphics allocator")
-    if (h5_client or usb) and b"init: Compiling SELinux policy" in normal:
+    if (h5_client or usb or wakeup_stats) and b"init: Compiling SELinux policy" in normal:
         # Guest secilc runs before Android generates the linker configuration.
         early = (b'init: /system/bin/secilc: WARNING: linker: Warning: failed to find generated '
                  b'linker configuration from "/linkerconfig/ld.config.txt"')

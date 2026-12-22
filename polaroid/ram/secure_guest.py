@@ -425,8 +425,9 @@ def boot(tmp, bios, kernel, ram, bootargs, *, card=None, timeout=45, rng=False, 
                         vm.stdin.write(b"dumpsys -t 45 activity broadcasts | "
                                        b"grep 'bcast_max_running_process_queues='\n")
                     if wakeup_stats:
+                        sources = b"battery|ac|usb|gpio-keys" if lvds else b"battery|ac|usb"
                         vm.stdin.write(b"echo MID4X10-wakeup-start; dumpsys -t 90 batterystats -c | "
-                                       b"grep -E '^[0-9]+,0,l,kwl,\"(battery|ac|usb)\",'; "
+                                       b"grep -E '^[0-9]+,0,l,kwl,\"(" + sources + b")\",'; "
                                        b"echo MID4X10-wakeup-end\n")
                     vm.stdin.write(b"echo MID4X10-battery-start; dumpsys -t 45 battery && "
                                    b"echo MID4X10-battery-end || echo MID4X10-battery-error\n")

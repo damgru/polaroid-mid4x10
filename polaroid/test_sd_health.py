@@ -47,6 +47,12 @@ class SdHealthTest(unittest.TestCase):
         verify_sd_health(log)
         verify_wakeup_stats(log)
 
+    @unittest.skipUnless(os.getenv("DW_WAKEUP_LOG"), "requires DW guest wakeup log")
+    def test_dw_wakeup_log(self):
+        log = Path(os.environ["DW_WAKEUP_LOG"]).read_bytes()
+        verify_sd_health(log)
+        verify_wakeup_stats(log, power_key=True)
+
     def test_supply_timer_evidence(self):
         rows = [b'9,0,l,kwl,"' + name + b'",0,0,-1,-1\n' for name in (b"usb", b"battery", b"ac")]
         start = b"MID4X10-wakeup-start\n"
@@ -62,6 +68,19 @@ class SdHealthTest(unittest.TestCase):
                     valid.replace(b",0,0,-1,-1", b",0,0")):
             with self.assertRaises(ValueError):
                 verify_wakeup_stats(bad)
+
+    def test_dw_power_key_timer(self):
+        supply = (b'MID4X10-wakeup-start\n9,0,l,kwl,"battery",0,0,-1,-1\n'
+                  b'9,0,l,kwl,"ac",0,0,-1,-1\n9,0,l,kwl,"usb",0,0,-1,-1\n')
+        key = b'9,0,l,kwl,"gpio-keys",0,0,-1,-1\n'
+        end = b"MID4X10-wakeup-end\nMID4X10-battery-start\n"
+        denial = (b'avc: denied { read } name="total_time_ms" scontext=u:r:system_suspend:s0 '
+                  b'tcontext=u:object_r:sysfs:s0\n')
+        verify_wakeup_stats(supply + key + end, power_key=True)
+        for log in (supply + end, supply + key * 2 + end, supply + key + end + denial,
+                    supply + key.replace(b"gpio-keys", b"gpio") + end):
+            with self.assertRaises(ValueError):
+                verify_wakeup_stats(log, power_key=True)
 
     def test_wakeup_probe_requires_health(self):
         from qemu_early import early
@@ -84,6 +103,16 @@ class SdHealthTest(unittest.TestCase):
         updated = wakeup_guest_policy(base)
         self.assertEqual(set(updated.splitlines()), expected)
         self.assertEqual(wakeup_guest_policy(updated), updated)
+        key = b'(genfscon sysfs "/devices/platform/gpio-keys/wakeup" (u object_r sysfs_wakeup ((s0) (s0))))'
+        self.assertIn("genfscon sysfs /devices/platform/gpio-keys/wakeup u:object_r:sysfs_wakeup:s0",
+                      board.read_text().splitlines())
+        dw = wakeup_guest_policy(base, power_key=True)
+        self.assertEqual(dw, updated + key + b"\n")
+        self.assertEqual(wakeup_guest_policy(dw, power_key=True), dw)
+        self.assertEqual(wakeup_guest_policy(updated, power_key=True), dw)
+        for bad in (dw + key, dw.replace(key, key.replace(b"sysfs_wakeup", b"sysfs"))):
+            with self.assertRaisesRegex(ValueError, "power key"):
+                wakeup_guest_policy(bad, power_key=True)
         for bad in (b"", base + b"\n" + base, updated.replace(b"/ac/", b"/other/"),
                     updated.replace(b"sysfs_wakeup", b"sysfs"), updated.splitlines()[0] + b"\n" +
                     updated.splitlines()[1]):

@@ -17,6 +17,20 @@ from ram.rockchip_boot import verify_handoff
 
 
 class SlotTest(unittest.TestCase):
+    def test_wakeup_policy_compiler_warning(self):
+        compile_line = b"init: Compiling SELinux policy\n"
+        warning = (b'init: /system/bin/secilc: WARNING: linker: Warning: failed to find generated '
+                   b'linker configuration from "/linkerconfig/ld.config.txt"\n')
+        with patch("monitor_slot.verify"):
+            # Only the exact compiler warning may pass the warning check.
+            with self.assertRaisesRegex(ValueError, "expected one virtual SD card"):
+                verify_slot_boot(compile_line + warning, b"", wakeup_stats=True)
+            for log, enabled in ((compile_line + warning, False), (warning, True),
+                                 (compile_line + warning * 2, True),
+                                 (compile_line + warning.replace(b"secilc", b"init"), True)):
+                with self.assertRaisesRegex(ValueError, "unexpected board initialization warning"):
+                    verify_slot_boot(log, b"", wakeup_stats=enabled)
+
     def test_kernel_sd_handoff(self):
         args = "rdinit=/init storagemedia=sd loader.timestamp=test"
         line = b"[    0.000000] Kernel command line: " + args.encode() + b"\r\n"
@@ -819,7 +833,8 @@ cmd() { echo "$i $*"; }
                     secure_guest.boot(root, None, None, None, "", shared=shared, loader_regs=(),
                                       relocated_tree=root, split_monitor=True, rng=True, lvds=True,
                                       health=True, desktop=True, brightness=True, stop=b"done",
-                                      stock_preload=stock, early_home=sample, usb=sample, skip_idle=True)
+                                      stock_preload=stock, early_home=sample, usb=sample,
+                                      wakeup_stats=sample, skip_idle=True)
                 self.assertEqual(sent[1], b"")
                 self.assertIn(b"am_proc_bound:I", sent[2])
                 self.assertIn(b"ApkAssetsTime:W", sent[2])
@@ -828,6 +843,11 @@ cmd() { echo "$i $*"; }
                 self.assertEqual(stream.getvalue().count(preload), 0 if stock else 1)
                 if not stock:
                     self.assertLess(sent[3].index(preload), sent[3].index(b"dumpsys -t 45 battery"))
+                timers = b"dumpsys -t 90 batterystats -c"
+                self.assertEqual(sent[3].count(timers), int(sample))
+                if sample:
+                    self.assertIn(b"(battery|ac|usb|gpio-keys)", sent[3])
+                    self.assertLess(sent[3].index(timers), sent[3].index(b"dumpsys -t 45 battery"))
                 self.assertNotIn(b"set-brightness", sent[2])
                 self.assertLess(sent[3].index(b"dumpsys -t 45 battery"), sent[3].index(b"set-brightness"))
                 self.assertNotIn(secure_guest.DW_DESKTOP, sent[4])

@@ -2541,6 +2541,10 @@ cc -Wall -Wextra -Werror -I"$AOSP/external/selinux/libsepol/include" \
 "$PRIVATE/check-wakeup" "$PROD/system/vendor/etc/selinux/precompiled_sepolicy"
 ~~~
 
+Append `--power-key` after the policy filename to test all ten fields on
+`/devices/platform/gpio-keys/wakeupN` as well. This check failed on the
+three-supply policy and passed with the additional label in the DW guest.
+
 The old policy failed this check. The new genfs entries compiled with
 checkpolicy and linked with the original product CIL via secilc. The
 result granted system_suspend read access to all ten fields per supply, denied

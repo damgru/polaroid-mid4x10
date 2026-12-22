@@ -1,6 +1,7 @@
 genfscon sysfs /devices/platform/2005a000.i2c/i2c-2/2-003d/iio:device u:object_r:vendor_mid4x10_accel:s0
 genfscon sysfs /devices/platform/power-monitor/power_supply u:object_r:sysfs_batteryinfo:s0
 # Linux adds a dynamic numeric suffix to each wakeup source.
+genfscon sysfs /devices/platform/gpio-keys/wakeup u:object_r:sysfs_wakeup:s0
 genfscon sysfs /devices/platform/power-monitor/power_supply/battery/wakeup u:object_r:sysfs_wakeup:s0
 genfscon sysfs /devices/platform/power-monitor/power_supply/ac/wakeup u:object_r:sysfs_wakeup:s0
 genfscon sysfs /devices/platform/power-monitor/power_supply/usb/wakeup u:object_r:sysfs_wakeup:s0

@@ -148,7 +148,7 @@ def usb_guest_policy(policy):
     return policy + b"\n" + label.replace(board, guest) + b"\n"
 
 
-def wakeup_guest_policy(policy):
+def wakeup_guest_policy(policy, *, power_key=False):
     """Update an older disposable SD fixture without changing permissions."""
     prefix = b"/devices/platform/power-monitor/power_supply"
     def label(path, kind):
@@ -158,10 +158,18 @@ def wakeup_guest_policy(policy):
     children = [label(prefix + b"/" + name + b"/wakeup", b"sysfs_wakeup")
                 for name in (b"battery", b"usb", b"ac")]
     existing = [line for line in policy.splitlines() if prefix in line]
-    if sorted(existing) == sorted([parent, *children]):
-        return policy
-    require(existing == [parent], "unexpected power supply labels")
-    return policy + b"\n" + b"\n".join(children) + b"\n"
+    if existing == [parent]:
+        policy += b"\n" + b"\n".join(children) + b"\n"
+    else:
+        require(sorted(existing) == sorted([parent, *children]), "unexpected power supply labels")
+    if power_key:
+        path = b"/devices/platform/gpio-keys/wakeup"
+        key = label(path, b"sysfs_wakeup")
+        found = [line for line in policy.splitlines() if path in line]
+        require(not found or found == [key], "unexpected power key wakeup label")
+        if not found:
+            policy = policy.rstrip(b"\n") + b"\n" + key + b"\n"
+    return policy
 
 
 def lvds_mapper_bytes(path):
@@ -271,7 +279,7 @@ def stage(tmp, aosp, product, client, graphics=None, *, vm_runtime=False, odsign
                                            stderr=subprocess.DEVNULL)
         require(original and b"vendor_mid4x10_hci" not in original, "unexpected Bluetooth client policy")
         if vm_wakeup:
-            original = wakeup_guest_policy(original)
+            original = wakeup_guest_policy(original, power_key=bool(lvds_mesa))
         if usb:
             original = usb_guest_policy(original)
         if h5_client:

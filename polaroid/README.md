@@ -5056,6 +5056,18 @@ of individual kernel fields or physical suspend and resume.
 The separate host policy test checks read access and rejects write
 access for all ten WakeLockEntryList fields on each supply.
 
+With `--dw-desktop POWER_TEST_KO`, add `--qemu-wakeup-stats` to require
+the fourth timer, `gpio-keys`. The board tree marks KEY_POWER as a wake
+source. Only its wakeup subtree receives the extra sysfs_wakeup label.
+The host can replay this check with `DW_WAKEUP_LOG=/private/normal.log
+PYTHONPATH=polaroid python3 -B -m unittest test_sd_health.SdHealthTest.test_dw_wakeup_log`.
+
+In a single-core DesignWare SD guest with LVDS and dummy_hcd the three
+supply labels left ten denied fields on one source per sampling pass.
+After adding the GPIO key label, Android 17 reported all four timers at
+zero with no system_suspend denials through the BatteryService report.
+No physical wake event was generated.
+
 The dual Cortex-A7 SD guest reached AMS readiness at 357,152 ms.
 The staged CIL lines matched the compiled policy additions byte for
 byte. All three kernel timers appeared with zero counts. No matching
