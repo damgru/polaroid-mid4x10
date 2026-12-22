@@ -1124,9 +1124,12 @@ only after validating both scheduling policies.
 In the paired single-CPU USB guests the control had an empty property
 and the main thread reported policy 1, RT priority 2. With the property
 set to true it reported policy 0 and no RT priority. RenderEngine
-retained policy 1, RT priority 2 in both boots. This confirms the
-requested change to the main thread. It does not show that the
-launcher survives or that other threads never change policy.
+retained policy 1, RT priority 2 in both boots. Both passed the early
+focused desktop check without HWUI buffer dequeue timeouts up to that
+sample. The control reported screen enable at 497.363 seconds and a
+Launcher draw interval of 156.062 seconds. The changed guest reported
+screen enable at 524.450 seconds without an unambiguous draw interval.
+Neither sustained stability nor a speedup follows from these samples.
 
 #### Boot animation and USB guest startup
 
