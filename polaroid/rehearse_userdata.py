@@ -12,6 +12,7 @@ import tarfile
 import tempfile
 import zipfile
 
+from check_capture import check_sources
 from check_stock import require
 from check_userdata import validate, verify
 from ram.build import archive
@@ -52,9 +53,12 @@ def compile_init(aosp, output):
                     Path(__file__).parent / "ram/restore_data.c"], check=True)
 
 
-def exercise(aosp, kernel, folder):
+def exercise(aosp, kernel, folder, check_captures=False):
     first, second = (folder / f"logical/userdata-{suffix}.tar" for suffix in "ab")
     verify(first, second, folder / "MEDIA.SHA256")
+    if check_captures:
+        check_sources(folder / "logical", first)
+        print("Original COPY streams and four metadata inventories match the PAX pair")
     with tempfile.TemporaryDirectory() as work:
         tmp = Path(work)
         init, disk, ram = (tmp / name for name in ("init", "blank.ext4", "ram.gz"))
@@ -88,6 +92,8 @@ def exercise(aosp, kernel, folder):
 
 if __name__ == "__main__":
     parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("--check-captures", action="store_true",
+                        help="compare against the six original collector files before starting QEMU")
     for key in ("aosp", "kernel", "folder"):
         parser.add_argument(key, type=Path)
     try:

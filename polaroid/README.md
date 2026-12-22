@@ -4381,6 +4381,24 @@ python3 -B polaroid/rehearse_userdata.py "$AOSP" \
     "$VIRT_STOCK/arch/arm/boot/zImage" "$CAPTURES"
 ~~~
 
+When the original collector files are available, append
+`--check-captures` to the rehearsal command. This requires
+`logical/checksums.private` and six separate files under `logical/`
+(`first` and `second`, each with `.before`, `.copy` and `.after`).
+The checklist covers the collector files, not the derived tar archives.
+The tool checks all six SHA-256 digests, requires identical passes and
+compares the two matching archives against the source contents and
+metadata in collector order. One runtime socket is omitted. No paths
+from the checksum file are used as restore destinations. Keep these
+files private. The checklist detects accidental changes but does not
+authenticate the backup.
+
+Both source passes and all four inventories matched in the local trial.
+The two ARM boots then restored and verified 833 entries with clean
+filesystem checks. This snapshot predates the journal failure and
+cannot recover later changes. To include the collector check in tests,
+set `USERDATA_COLLECTOR="$CAPTURES/logical"` for `test_capture.py`.
+
 On this host, direct tar import with mke2fs 1.47.2 left the data directory
 without its SELinux label. Instead the tool builds an ARM musl PID 1 and
 creates a fresh 256 MiB ext4 file. The first QEMU boot writes the contents

@@ -1,0 +1,19 @@
+{
+  "tadu": 2,
+  "id": "t-2c597ca1-aa5b-496f-8f95-b73111546941",
+  "title": "Verify both userdata archives against capture-time checksums during ARM recovery rehearsal",
+  "state": "done",
+  "category": "general",
+  "type": "task",
+  "priority": "high",
+  "created": "2026-12-22",
+  "started": "2026-12-22",
+  "assignees": [
+    "agent:codex"
+  ],
+  "closed": "2026-12-22",
+  "result": "Verify both userdata archives against capture-time checksums during ARM recovery rehearsal",
+  "evidence": [
+    "Six capture digests and raw metadata agreed with PAX. Two ARM boots restored and compared 833 entries with clean ext4 checks. Nine tests passed including deliberate content and label mismatches. Hardware rollback remains unverified."
+  ]
+}
