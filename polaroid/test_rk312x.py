@@ -116,6 +116,32 @@ class ProbeBoardTest(unittest.TestCase):
                      "acm_bind", "gserial_init", "gs_console_init"):
             self.assertIn(name, symbols)
 
+    def test_wait_probe_console(self):
+        from check_sd_routing import check_console
+        from pack_probe import wait_tree
+        original = self.probe.read_bytes()
+        with tempfile.TemporaryDirectory() as tmp:
+            dt = Path(tmp) / "probe.dtb"
+            dt.write_bytes(wait_tree(original))
+            check_console(dt)
+            trust = "/reserved-memory/optee@68400000"
+            self.assertEqual(cells(dt, trust, "reg"), (0x68400000, 0x1000000))
+            self.assertEqual(cells(dt, trust, "no-map"), ())
+            for node in ("serial@20068000", "mmc@10214000", "mmc@10218000", "mmc@1021c000"):
+                self.assertEqual(subprocess.check_output(
+                    ["fdtget", dt, "/" + node, "status"]).strip(), b"disabled")
+            self.assertEqual(subprocess.check_output(
+                ["fdtget", dt, "/usb@10180000", "status"]).strip(), b"okay")
+            dt.write_bytes(original)
+            subprocess.run(["fdtput", "-ts", dt, "/timer@20044040", "status", "okay"], check=True)
+            with self.assertRaisesRegex(ValueError, "timer routing"):
+                wait_tree(dt.read_bytes())
+            dt.write_bytes(original)
+            subprocess.run(["fdtput", "-ts", dt, "/usb@10180000", "status", "disabled"], check=True)
+            with self.assertRaisesRegex(ValueError, "USB peripheral"):
+                wait_tree(dt.read_bytes())
+        self.assertEqual(self.probe.read_bytes(), original)
+
     def test_clock_tree_and_stock_interrupts(self):
         dt, stock = self.probe, self.stock
         uart, usb = "/serial@20068000", "/usb@10180000"

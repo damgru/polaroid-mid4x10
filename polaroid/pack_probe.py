@@ -58,7 +58,7 @@ def _inflate(data, limit):
     return result
 
 
-def check_probe_kernel(kernel):
+def check_probe_kernel(kernel, *, sd_wait=False):
     """Check the actual ARM payload before packaging, independent of the build directory."""
     require(len(kernel) >= 60 and struct.unpack_from("<III", kernel, 36) ==
             (0x016f2818, 0, len(kernel)), "invalid probe zImage")
@@ -77,10 +77,77 @@ def check_probe_kernel(kernel):
     config = _inflate(image[start:image.index(b"IKCFG_ED")], 1 << 20).splitlines()
     require(b"CONFIG_IKCONFIG=y" in config and b"CONFIG_KERNEL_GZIP=y" in config,
             "unexpected probe IKCONFIG")
+    if sd_wait:
+        for key in (b"CONFIG_DEVTMPFS", b"CONFIG_USB_DWC2", b"CONFIG_USB_DWC2_PERIPHERAL",
+                    b"CONFIG_USB_G_SERIAL", b"CONFIG_USB_U_SERIAL", b"CONFIG_ANDROID_BINDER_IPC",
+                    b"CONFIG_ANDROID_BINDERFS", b"CONFIG_COMMON_CLK_ROCKCHIP", b"CONFIG_CLK_RK312X",
+                    b"CONFIG_RESET_CONTROLLER"):
+            require([line for line in config if line.startswith(key + b"=")] == [key + b"=y"],
+                    f"SD wait needs built-in {key.decode()}")
     for key in (b"CONFIG_BLOCK", b"CONFIG_MMC", b"CONFIG_SMP"):
         require(config.count(b"# " + key + b" is not set") == 1
                 and not any(line.startswith(key + b"=") for line in config),
                 f"probe must disable {key.decode()}")
+
+
+def wait_tree(tree):
+    """Keep UART2 off the two shared SD data pins in the probe kernel."""
+    from check_sd_routing import check_console
+    with tempfile.TemporaryDirectory() as tmp:
+        path = Path(tmp) / "wait.dtb"
+        path.write_bytes(tree)
+        for i in range(6):
+            timer = f"/timer@{0x20044000 + i * 32:x}"
+            status = subprocess.check_output(["fdtget", "-d", "okay", path, timer, "status"]).strip()
+            require(status == (b"okay" if i < 2 else b"disabled"), "unexpected probe timer routing")
+        uart = "/serial@20068000"
+        usb = "/usb@10180000"
+        require(subprocess.check_output(["fdtget", "-ts", path, usb, "status"]).strip() == b"okay",
+                "USB peripheral disabled")
+        subprocess.run(["fdtput", "-ts", path, uart, "status", "disabled"], check=True)
+        subprocess.run(["fdtput", "-d", path, "/chosen", "stdout-path"], check=True)
+        args = "console=ttyGS0 rdinit=/init mem=512M clk_ignore_unused pd_ignore_unused"
+        subprocess.run(["fdtput", "-ts", path, "/chosen", "bootargs", args], check=True)
+        # Firmware can replace the RAM banks with one contiguous bank.
+        reserved = "/reserved-memory"
+        trust = reserved + "/optee@68400000"
+        subprocess.run(["fdtput", "-c", path, reserved, trust], check=True)
+        for key in ("#address-cells", "#size-cells"):
+            subprocess.run(["fdtput", "-tx", path, reserved, key, "1"], check=True)
+        subprocess.run(["fdtput", path, reserved, "ranges"], check=True)
+        subprocess.run(["fdtput", "-tx", path, trust, "reg", "68400000", "1000000"], check=True)
+        subprocess.run(["fdtput", path, trust, "no-map"], check=True)
+        check_console(path)
+        require(subprocess.check_output(["fdtget", "-ts", path, uart, "status"]).strip() == b"disabled",
+                "UART2 overlaps microSD")
+        return path.read_bytes()
+
+
+def check_wait_log(log):
+    lines = log.replace(b"\r", b"").splitlines()
+    markers = (b"MIDB147PCE51: PID1 ready", b"MIDB147PCE51: binderfs protocol 8 x3 ready",
+               b"MIDB147PCE51: diskless SD wait entered")
+    require([line for line in lines if line in markers] == list(markers), "missing SD wait sequence")
+    for marker in (b"Kernel panic", b"Restarting system", b"requesting reboot", b"probe failed"):
+        require(marker not in log, "SD wait probe failed or restarted")
+
+
+def smoke_wait(kernel, payload):
+    require(payload == build(sd_wait=True), "unexpected SD wait archive")
+    with tempfile.TemporaryDirectory() as tmp:
+        archive = Path(tmp) / "wait.gz"
+        archive.write_bytes(payload)
+        # Observe beyond the original 20-second automatic reboot window.
+        try:
+            subprocess.run(["qemu-system-arm", "-M", "virt", "-cpu", "cortex-a7", "-m", "512",
+                            "-nodefaults", "-nographic", "-serial", "stdio", "-no-reboot", "-nic", "none",
+                            "-kernel", kernel, "-initrd", archive, "-append", "console=ttyAMA0 rdinit=/init"],
+                           timeout=30, stdin=subprocess.DEVNULL, capture_output=True)
+        except subprocess.TimeoutExpired as exc:
+            check_wait_log(exc.stdout or b"")
+            print("Diskless PID1 and Binder ready, QEMU still running at 30 seconds")
+            return
+        raise ValueError("SD wait VM exited early")
 
 
 def make_probe(args):
@@ -91,7 +158,8 @@ def make_probe(args):
     require(boot == recovery, "stock kernel or RSCE mismatch")
     print("Both stock containers reproduced byte for byte")
     kernel = read_local(args.build / "arch/arm/boot/zImage", BOOT)
-    check_probe_kernel(kernel)
+    sd_wait = getattr(args, "sd_wait", False)
+    check_probe_kernel(kernel, sd_wait=sd_wait)
     path = args.build / "rk3126-midb147pce51-probe.dtb"
     tree = read_local(path, BOOT)
     for node, key, expected in [
@@ -102,17 +170,22 @@ def make_probe(args):
     ]:
         result = subprocess.check_output(["fdtget", "-t", "s", path, node, key])
         require(result.strip() == expected.encode(), f"unexpected probe {node} {key}")
+    if sd_wait:
+        tree = wait_tree(tree)
     entries = RESOURCE["read_entries"](boot[1])
     second = RESOURCE["write_image"](boot[1], [("rk-kernel.dtb", tree), entries[1]])
     check_resource(second, tree)
-    image = pack(kernel, build(), second, BOOT)
+    image = pack(kernel, build(sd_wait=sd_wait), second, BOOT)
     embedded, _ = reproduce(image, BOOT, tree)
     start = PAGE + align(len(embedded))
     size, = struct.unpack_from("<I", image, 16)
     with tempfile.TemporaryDirectory() as tmp:
         zimage = Path(tmp) / "zImage"
         zimage.write_bytes(embedded)
-        smoke(zimage, True, image[start:start + size], memory=512)
+        if sd_wait:
+            smoke_wait(zimage, image[start:start + size])
+        else:
+            smoke(zimage, True, image[start:start + size], memory=512)
     return image
 
 
@@ -120,6 +193,7 @@ if __name__ == "__main__":
     parser = argparse.ArgumentParser(description=__doc__)
     for name in ("dtb", "boot", "recovery", "build", "output"):
         parser.add_argument(name, type=Path)
+    parser.add_argument("--sd-wait", action="store_true", help="repeat USB status without automatic reboot")
     args = parser.parse_args()
     try:
         require(ROOT not in args.output.resolve().parents, "output must be outside checkout")

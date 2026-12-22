@@ -11,14 +11,15 @@ import watch_probe as w
 
 
 class WatchTest(unittest.TestCase):
-    def run_trace(self, events, data):
+    def run_trace(self, events, data, *, sd_wait=False):
         with patch.object(w, "identity", side_effect=events), \
              patch.object(w, "open_console", return_value=(42, [])), \
              patch.object(w.os, "read", side_effect=data), \
              patch.object(w, "close_console") as close, \
              patch.object(w.time, "sleep"), \
-             contextlib.redirect_stdout(io.StringIO()):
-            result = w.watch(None, 1)
+             contextlib.redirect_stdout(io.StringIO()) as output:
+            result = w.watch(None, 1, sd_wait=sd_wait)
+        self.output = output.getvalue()
         close.assert_called_with((42, []))
         return result
 
@@ -44,6 +45,33 @@ class WatchTest(unittest.TestCase):
                 self.assertEqual(self.run_trace([w.PROBE] * len(data) + [w.STOCK], data), 1)
         self.assertEqual(self.run_trace([w.PROBE, w.PROBE, w.STOCK],
                                         [b"noise\n" + w.OK + b"\r", b"\n"]), 0)
+
+    def test_sd_wait_reports_are_distinct_from_legacy(self):
+        pair = (w.SD_OK + b"\n") * 2
+        self.assertEqual(self.run_trace([w.PROBE, w.STOCK], [pair]), 1)
+        self.assertEqual(self.run_trace([w.PROBE, w.STOCK], [pair], sd_wait=True), 0)
+        self.assertEqual(self.output.count("No automatic reboot"), 1)
+        self.assertLess(self.output.index("No automatic reboot"), self.output.index("stock USB\n"))
+        for frame in ((w.OK + b"\n") * 2, w.SD_OK + b"\n", w.SD_OK + b"\n" + w.SD_OK):
+            with self.subTest(frame=frame):
+                self.assertEqual(self.run_trace([w.PROBE, w.STOCK], [frame], sd_wait=True), 1)
+                self.assertNotIn("No automatic reboot", self.output)
+
+    def test_sd_wait_fragmented_and_reconnected(self):
+        self.assertEqual(self.run_trace([w.PROBE] * 3 + [w.STOCK],
+                                        [w.SD_OK + b"\r", b"\n" + w.SD_OK, b"\n"], sd_wait=True), 0)
+        for first_count in (1, 2):
+            line = w.SD_OK + b"\n"
+            self.assertEqual(self.run_trace([w.PROBE, None, w.PROBE, w.STOCK],
+                                            [line * first_count, line], sd_wait=True), 1)
+
+    def test_sd_wait_late_failure_or_timeout(self):
+        pair = (w.SD_OK + b"\n") * 2
+        for error in (w.FAIL, OSError()):
+            self.assertEqual(self.run_trace([w.PROBE, w.PROBE, w.STOCK], [pair, error], sd_wait=True), 1)
+        with patch.object(w.time, "monotonic", side_effect=[0, 0, 2]):
+            self.assertEqual(self.run_trace([w.PROBE], [pair], sd_wait=True), 2)
+        self.assertIn("No automatic reboot", self.output)
 
     def test_receive_without_echo_and_restore(self):
         master, slave = pty.openpty()

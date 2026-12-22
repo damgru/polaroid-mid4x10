@@ -231,19 +231,28 @@ void _start(void)
     // Keep the descriptor open to avoid blocking on the gadget close drain.
     long usb = -1;
     static const long long interval[] = {1, 0};
+#ifdef SD_WAIT
+    // A restart with the same removable medium can select this probe again.
+    const char *ok = "MIDB147PCE51: PID1 and Binder 8 x3 OK SD WAIT\n";
+    say("MIDB147PCE51: diskless SD wait entered\n");
+    for (;;) {
+#else
+    const char *ok = "MIDB147PCE51: PID1 and Binder 8 x3 OK\n";
     for (int i = 0; i < 20; i++) {
+#endif
         if (devices && usb < 0)
             usb = syscall5(5, (word)"/dev/ttyGS0", 1 | 0400 | 04000, 0, 0, 0);
         if (usb >= 0)
-            emit(usb, ready && binder ? "MIDB147PCE51: PID1 and Binder 8 x3 OK\n" :
-                                       "MIDB147PCE51: probe failed\n");
+            emit(usb, ready && binder ? ok : "MIDB147PCE51: probe failed\n");
         if (syscall5(407, 1, 0, (word)interval, 0, 0) < 0)
             break;
     }
 #endif
+#ifndef SD_WAIT
     say("MIDB147PCE51: requesting reboot\n");
     syscall5(88, 0xfee1dead, 672274793, 0x01234567, 0, 0);
     say("MIDB147PCE51: reboot failed\n");
+#endif
     for (;;)
         syscall5(29, 0, 0, 0, 0, 0);
 }

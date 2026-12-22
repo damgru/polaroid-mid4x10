@@ -1,0 +1,19 @@
+{
+  "tadu": 2,
+  "id": "t-15305746-5b7a-4806-87bc-d70617795974",
+  "title": "Prevent automatic reboot on removable SD PID1 USB diagnostic and verify Binder report",
+  "state": "done",
+  "category": "general",
+  "type": "task",
+  "priority": "high",
+  "created": "2026-12-22",
+  "started": "2026-12-22",
+  "assignees": [
+    "agent:codex"
+  ],
+  "closed": "2026-12-22",
+  "result": "Prevent automatic reboot on removable SD PID1 USB diagnostic and verify Binder report",
+  "evidence": [
+    "30 tests passed with rebuilt probe DT. Diskless Linux 7.3.9 reached Binder x3 and waited through 30 s. Default reboot passed separately. Serial observer tested on synthetic reports and PTY only."
+  ]
+}

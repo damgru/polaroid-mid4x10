@@ -42,6 +42,22 @@ class RamAbiTest(unittest.TestCase):
                 self.assertEqual(struct.unpack_from("<H", binary, 18)[0], 40)
                 self.assertEqual(struct.unpack_from("<I", binary, 24)[0] & 1, int(thumb))
 
+    def test_sd_wait(self):
+        for thumb in (False, True):
+            payload = build(thumb=thumb, sd_wait=True)
+            self.assertEqual(payload, build(thumb=thumb, sd_wait=True))
+            contents = dict(files(payload))
+            self.assertEqual(set(contents), {"init", "proc", "dev", "dev/console"})
+            binary = contents["init"]
+            for marker in (watch_probe.SD_OK, watch_probe.FAIL):
+                self.assertIn(marker + b"\n\0", binary)
+            for marker in (b"requesting reboot", b"/dev/block", b"/dev/mmc", watch_probe.OK + b"\n"):
+                self.assertNotIn(marker, binary)
+        for option in (dict(first_stage=True), dict(stock_disk=True), dict(recovery_diagnostic=True),
+                       dict(recovery_sd=True), dict(extra=[("etc", 0o40755, b"")])):
+            with self.assertRaises(ValueError):
+                build(sd_wait=True, **option)
+
     def test_recovery_diagnostic(self):
         payload = build(recovery_diagnostic=True)
         self.assertEqual(payload, build(recovery_diagnostic=True))

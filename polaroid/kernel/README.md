@@ -109,6 +109,27 @@ padding. Before saving, the packer boots the embedded kernel and ramdisk
 in QEMU virt with 512 MiB and requires all three Binder checks. This
 does not execute U-Boot or the physical DTB. No device write is performed.
 
+### Diskless probe for removable media
+
+A card left in place can be selected again after the default probe's
+automatic reboot. For a removable-media rehearsal add `--sd-wait` to
+the packer above and use a new private output filename. The result is a
+boot partition payload only. It is not a complete SD image.
+
+This variant checks the built-in clock, USB and Binder drivers and rejects
+older probe trees with timers 2–5 enabled. In a private copy it disables
+UART2, removes the serial stdout path, keeps ttyGS0 and reserves 16 MiB
+at 0x68400000 for firmware. UART2 shares GPIO1_C2/C3 with SD data.
+The kernel still has no block layer or MMC driver. The diagnostic sends
+its result once per second while the USB port is available. It issues
+no reboot request, even on failure. Plan an independent way to power
+down and return to stock before using removable media.
+
+With Linux 7.3.9, the 3,309,568-byte payload passed the QEMU virt test.
+PID 1 checked three Binder protocol versions and remained alive through
+the 30-second observation. The default probe still requested a restart.
+This test uses the virtual PL011 console and does not check physical USB.
+
 ## Before hardware tests
 
 On the physical tablet, the fastboot reboot argument selected USB
@@ -179,6 +200,12 @@ Before a RAM boot, use the physical Linux USB port path of the stock
 ```sh
 python3 -B polaroid/watch_probe.py 1-2.3 --timeout 180
 ```
+
+For the matching diskless SD variant add `--sd-wait` to the observer.
+It requires two complete SD WAIT reports on the same connection. It
+announces that milestone while continuing to wait for stock USB.
+An automatic return is not expected. Neither mode accepts the other
+mode's success line. Use the separate stock baseline check in both cases.
 
 This observer issues no boot commands. It watches only the specified
 port for the Linux serial gadget (0525:a4a7), opens its ttyACM node

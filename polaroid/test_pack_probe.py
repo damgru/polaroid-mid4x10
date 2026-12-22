@@ -3,7 +3,7 @@ import struct
 import unittest
 
 from check_stock import BOOT, PAGE
-from pack_probe import check_probe_kernel, pack, reproduce
+from pack_probe import check_probe_kernel, check_wait_log, pack, reproduce
 from test_check_stock import synthetic_layout
 
 
@@ -53,6 +53,27 @@ class ProbeConfigTest(unittest.TestCase):
 
     def test_single_core_ram_only(self):
         check_probe_kernel(self.image(b"Linux" + self.embedded(self.CONFIG) + b"tail"))
+
+    def test_sd_wait_needs_usb_and_binder(self):
+        keys = (b"CONFIG_DEVTMPFS", b"CONFIG_USB_DWC2", b"CONFIG_USB_DWC2_PERIPHERAL",
+                b"CONFIG_USB_G_SERIAL", b"CONFIG_USB_U_SERIAL", b"CONFIG_ANDROID_BINDER_IPC",
+                b"CONFIG_ANDROID_BINDERFS", b"CONFIG_COMMON_CLK_ROCKCHIP", b"CONFIG_CLK_RK312X",
+                b"CONFIG_RESET_CONTROLLER")
+        config = self.CONFIG + b"".join(k + b"=y\n" for k in keys)
+        check_probe_kernel(self.image(self.embedded(config)), sd_wait=True)
+        for key in keys:
+            bad = config.replace(key + b"=y", key + b"=m")
+            with self.subTest(key=key), self.assertRaisesRegex(ValueError, key.decode()):
+                check_probe_kernel(self.image(self.embedded(bad)), sd_wait=True)
+
+    def test_sd_wait_log(self):
+        good = (b"MIDB147PCE51: PID1 ready\r\nMIDB147PCE51: binderfs protocol 8 x3 ready\r\n"
+                b"MIDB147PCE51: diskless SD wait entered\r\n")
+        check_wait_log(good)
+        for bad in (good * 2, good.replace(b"8 x3", b"7 x3"), good + b"requesting reboot",
+                    good + b"Kernel panic", good + b"probe failed", good + b"Restarting system"):
+            with self.assertRaises(ValueError):
+                check_wait_log(bad)
 
     def test_storage_and_smp(self):
         for key in (b"CONFIG_BLOCK", b"CONFIG_MMC", b"CONFIG_SMP"):

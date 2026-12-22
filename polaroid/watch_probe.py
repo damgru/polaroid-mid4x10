@@ -12,6 +12,7 @@ USB = Path("/sys/bus/usb/devices")
 STOCK = ("2207", "0011")
 PROBE = ("0525", "a4a7")
 OK = b"MIDB147PCE51: PID1 and Binder 8 x3 OK"
+SD_OK = OK + b" SD WAIT"
 FAIL = b"MIDB147PCE51: probe failed"
 
 
@@ -55,7 +56,9 @@ def open_console(port):
     return None
 
 
-def watch(port, timeout):
+def watch(port, timeout, *, sd_wait=False):
+    expected = SD_OK if sd_wait else OK
+    required = 2 if sd_wait else 1
     previous = None
     seen = False
     report = None
@@ -72,6 +75,7 @@ def watch(port, timeout):
                 if current == PROBE:
                     pending = b""
                     report = None
+                    matches = 0
                 state = {STOCK: "stock USB", PROBE: "CDC ACM", None: "disconnected"}
                 print(state.get(current, "other USB mode"), flush=True)
                 previous = current
@@ -95,10 +99,15 @@ def watch(port, timeout):
                         report = False
                     lines = pending.split(b"\n")
                     pending = lines.pop()
-                    if report is None and any(line.removesuffix(b"\r") == OK for line in lines):
-                        report = True
+                    if report is None:
+                        matches += sum(line.removesuffix(b"\r") == expected for line in lines)
+                        if matches >= required:
+                            report = True
+                            if sd_wait:
+                                print("Two SD WAIT reports received. No automatic reboot. "
+                                      "Waiting for stock USB.", flush=True)
                     # A truncated tail must never turn into a complete success line.
-                    if len(pending) > len(OK) + 1:
+                    if len(pending) > len(expected) + 1:
                         pending = b"!" + pending[-len(FAIL):]
             elif seen and current == STOCK:
                 if report is True:
@@ -118,7 +127,9 @@ if __name__ == "__main__":
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("port", help="Linux USB topology, e.g. 1-2.3")
     parser.add_argument("--timeout", type=int, default=180)
+    parser.add_argument("--sd-wait", action="store_true",
+                        help="require two SD WAIT reports on one connection before stock USB returns")
     args = parser.parse_args()
     if not re.fullmatch(r"[0-9]+-[0-9]+(?:\.[0-9]+)*", args.port) or args.timeout < 1:
         parser.error("invalid USB port or timeout")
-    raise SystemExit(watch(USB / args.port, args.timeout))
+    raise SystemExit(watch(USB / args.port, args.timeout, sd_wait=args.sd_wait))
