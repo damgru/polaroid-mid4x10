@@ -173,7 +173,7 @@ def check_animator_scale(report, expected):
 
 
 def inspect_vm_data(tmp, *, data_mib=1536, samples=None, wake=False, repeat=False, gesture=False,
-                    animator_scale=None, codec=None):
+                    animator_scale=None, codec=None, codec_surface=False):
     """Check a stopped machine's private overlay without touching its backing disk."""
     subprocess.run(["qemu-img", "check", "-q", "-f", "qcow2", "guest.qcow2"], cwd=tmp, check=True)
     subprocess.run(["qemu-img", "convert", "-f", "qcow2", "-O", "raw", "guest.qcow2", "disk.raw"],
@@ -206,7 +206,7 @@ def inspect_vm_data(tmp, *, data_mib=1536, samples=None, wake=False, repeat=Fals
             print("PASS focused Launcher3 and drawn status bar in both post-wake window dumps")
             if codec is not None:
                 from check_codec_probe import check_install
-                check_install(data, codec, log)
+                check_install(data, codec, log, surface=codec_surface)
                 print("PASS signed user APK in /data/app and four software AVC frames through EOS")
             if repeat:
                 from check_launch import check_repeat_input
@@ -270,6 +270,8 @@ def assemble(args, tmp):
     repeat = getattr(args, "dw_vm_repeat", False)
     gesture = getattr(args, "dw_vm_gesture", False)
     install_codec = getattr(args, "dw_vm_install_codec", False)
+    codec_surface = getattr(args, "dw_vm_codec_surface", False)
+    require(not codec_surface or install_codec, "Surface needs --dw-vm-install-codec")
     require(not install_codec or (wake and not repeat), "codec installation requires one --dw-vm-wake")
     animator_scale = getattr(args, "dw_vm_animator_scale", None)
     require(animator_scale is None or gesture, "animator scale needs --dw-vm-gesture")
@@ -292,10 +294,10 @@ def assemble(args, tmp):
     codec = None
     if install_codec:
         from audit_image import CODEC2_AIDL, codec2_properties
-        from prepare_vm_copy import CODEC_PATH, WAKE_PATH, software_guest, wake_script
+        from prepare_vm_copy import CODEC_PATH, WAKE_PATH, codec_script, software_guest, wake_script
         fs = software_guest(args.system)
         require(codec2_properties(fs) == [CODEC2_AIDL], "missing or conflicting AIDL Codec2 selection")
-        require(fs.contents(WAKE_PATH) == wake_script() + (Path(__file__).parent / "ram/install_codec.sh").read_bytes(),
+        require(fs.contents(WAKE_PATH) == wake_script() + codec_script(surface=codec_surface),
                 "missing VM install script")
         codec = fs.contents(CODEC_PATH)
     kernel, _ = check_build(args.build)
@@ -415,7 +417,8 @@ def assemble(args, tmp):
         def audit_snapshot(directory):
             require(not user_boot or samples is not None, "missing VM console")
             inspect_vm_data(directory, data_mib=data_mib, samples=samples if user_boot else None,
-                            wake=wake, repeat=repeat, gesture=gesture, animator_scale=animator_scale, codec=codec)
+                            wake=wake, repeat=repeat, gesture=gesture, animator_scale=animator_scale,
+                            codec=codec, codec_surface=codec_surface)
 
         def observe_board(sock):
             nonlocal samples
@@ -510,6 +513,8 @@ if __name__ == "__main__":
                         help="require stable Launcher3 All Apps and return after --dw-vm-repeat")
     parser.add_argument("--dw-vm-repeat", action="store_true",
                         help="require a second sleep and wake with --dw-vm-wake and --vm-repeat")
+    parser.add_argument("--dw-vm-codec-surface", action="store_true",
+                        help="require the installed AVC probe to verify all four frames by PixelCopy")
     parser.add_argument("--dw-vm-install-codec", action="store_true",
                         help="verify the installed test APK and software AVC decode after --dw-vm-wake")
     parser.add_argument("--dw-vm-wake", action="store_true",

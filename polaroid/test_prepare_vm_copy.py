@@ -176,6 +176,11 @@ class PrivateCopyTest(unittest.TestCase):
         self.assertEqual(script.count(b"CredentialType: NONE"), 2)
         self.assertLess(script.rindex(b"CredentialType: NONE"), script.rindex(b"dismiss-keyguard"))
 
+    def test_surface_requires_installation(self):
+        with self.assertRaisesRegex(ValueError, "Surface needs --vm-install-codec"):
+            prepare(self.source, self.output, vm_codec_surface=True, vm_wake=True)
+        self.assertFalse(self.output.exists())
+
     def test_codec_requires_one_wake(self):
         for wake, repeat in ((False, False), (True, True)):
             with self.assertRaisesRegex(ValueError, "single --vm-wake"):

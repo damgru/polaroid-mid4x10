@@ -1,0 +1,17 @@
+{
+  "tadu": 2,
+  "id": "t-0f59e6dc-be9f-4495-8aa3-48bc752cde7e",
+  "title": "Verify installed AVC app Surface output using PixelCopy on RK3126 DW SD guest",
+  "state": "in_progress",
+  "category": "general",
+  "type": "task",
+  "priority": "high",
+  "created": "2026-12-22",
+  "started": "2026-12-22",
+  "assignees": [
+    "agent:codex"
+  ],
+  "notes": [
+    "Added paired Surface action flags for the installed APK and YUV compatibility checks. Running a fresh boot for PixelCopy replay."
+  ]
+}

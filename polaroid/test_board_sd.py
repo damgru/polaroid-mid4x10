@@ -323,6 +323,10 @@ class BoardSdTest(unittest.TestCase):
         with self.assertRaisesRegex(ValueError, "repeated audioserver"):
             qemu_early.check_vm_audio(samples.replace(b"init: Service 'audioserver'", b""))
 
+    def test_surface_requires_install_audit(self):
+        with self.assertRaisesRegex(ValueError, "Surface needs --dw-vm-install-codec"):
+            board_sd.assemble(Namespace(store_uboot=None, dw_vm_codec_surface=True), None)
+
     def test_dump_activity(self):
         record = b"init: Untracked process (pid: 1550 name: (crash_dump32) ppid: 1 pgrp: 1544 state: Z) "
         for suffix in (b"received SIGKILL", b"exited with status 0"):

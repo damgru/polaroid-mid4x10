@@ -148,7 +148,18 @@ def append_property(work, tmp, fs, path, data, setting):
             "VM build.prop readback failed")
 
 
-def add_vm_logcat(work, tmp, *, wake=False, repeat=False, gesture=False, animator_scale=None, codec=None):
+def codec_script(*, surface=False):
+    script = (Path(__file__).parent / "ram/install_codec.sh").read_bytes()
+    if surface:
+        launch = b'cmd activity start --user 0 -n "$pkg/.Probe"'
+        require(script.count(launch) == 1, "unexpected codec launch command")
+        script = script.replace(launch, b"log -t VMcheck 'starting surface probe on AIDL' || exit 1\n"
+                                + launch + b' -a "$pkg.SURFACE"')
+    return script
+
+
+def add_vm_logcat(work, tmp, *, wake=False, repeat=False, gesture=False, animator_scale=None,
+                  codec=None, codec_surface=False):
     """Capture boot evidence inside a disposable userdebug guest's data overlay."""
     require(codec is None or (wake and not repeat), "codec installation requires a single --vm-wake")
     fs = software_guest(work)
@@ -178,7 +189,7 @@ def add_vm_logcat(work, tmp, *, wake=False, repeat=False, gesture=False, animato
             require(codec2_properties(fs) == [CODEC2_AIDL], "conflicting Codec2 selection")
             require(not fs.read("stat", CODEC_PATH), "existing codec fixture")
             probe.build(*codec, tmp / "apk")
-            script += (Path(__file__).parent / "ram/install_codec.sh").read_bytes()
+            script += codec_script(surface=codec_surface)
         (tmp / "wake.sh").write_bytes(script)
     (tmp / "init.rc").write_bytes(updated)
     (tmp / "init-label").write_bytes(label)
@@ -285,7 +296,8 @@ def add_preopt(work, tmp, out):
 
 def prepare(source, output, *, lvds_egl=None, low_rate=False, preopt_out=None, widgets=None,
             vm_logcat=False, vm_wake=False, vm_render_other=False, vm_repeat=False, vm_gesture=False,
-            vm_animator_scale=None, vm_install_codec=None, vm_codec_memfd=False):
+            vm_animator_scale=None, vm_install_codec=None, vm_codec_memfd=False, vm_codec_surface=False):
+    require(not vm_codec_surface or vm_install_codec is not None, "Surface needs --vm-install-codec")
     require(not vm_codec_memfd or vm_install_codec is not None, "memfd test requires --vm-install-codec")
     require(vm_install_codec is None or (vm_wake and not vm_repeat),
             "codec installation requires a single --vm-wake")
@@ -316,7 +328,7 @@ def prepare(source, output, *, lvds_egl=None, low_rate=False, preopt_out=None, w
             ordinary_render_thread(work, tmp)
         if vm_logcat or vm_wake:
             add_vm_logcat(work, tmp, wake=vm_wake, repeat=vm_repeat, gesture=vm_gesture,
-                          animator_scale=vm_animator_scale, codec=vm_install_codec)
+                          animator_scale=vm_animator_scale, codec=vm_install_codec, codec_surface=vm_codec_surface)
         if vm_codec_memfd:
             from vm_codec_policy import prepare_policy
             prepare_policy(work, tmp, vm_install_codec[1])
@@ -347,6 +359,8 @@ if __name__ == "__main__":
                         help="include VM logcat and a one-shot shell wake test on a fresh disposable guest")
     parser.add_argument("--vm-install-codec", nargs=2, type=Path, metavar=("AOSP", "PRODUCT"),
                         help="build a signed AVC test app and install it after the first --vm-wake")
+    parser.add_argument("--vm-codec-surface", action="store_true",
+                        help="use SurfaceView and PixelCopy in the installed AVC probe")
     parser.add_argument("--vm-codec-memfd", action="store_true",
                         help="rebuild the 202604 userdebug VM policy with memfd_class for --vm-install-codec")
     parser.add_argument("--vm-animator-scale", choices=("0.0", "1.0"),
@@ -362,5 +376,5 @@ if __name__ == "__main__":
             preopt_out=args.preopt_out, widgets=args.widgets, vm_logcat=args.vm_logcat, vm_wake=args.vm_wake,
             vm_render_other=args.vm_render_other, vm_repeat=args.vm_repeat, vm_gesture=args.vm_gesture,
             vm_animator_scale=args.vm_animator_scale, vm_install_codec=args.vm_install_codec,
-            vm_codec_memfd=args.vm_codec_memfd)
+            vm_codec_memfd=args.vm_codec_memfd, vm_codec_surface=args.vm_codec_surface)
     print("Private ext4 VM copy ready. Verify file contents again after edits.")

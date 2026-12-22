@@ -2946,6 +2946,17 @@ the host board.log. Run test_vm_codec_policy from polaroid. Keep these
 artifacts outside the checkout. The default wake window stays at 480
 samples.
 
+#### Installed AVC app with SurfaceView
+
+Keep the wake, installation and memfd options above. Add
+`--vm-codec-surface` when preparing the private copy and
+`--dw-vm-codec-surface` when running the board test. These select the
+SURFACE action in the same signed APK. Without both switches the
+default pair still tests YUV output and a mismatched pair fails before
+boot. Use `DW_INSTALL_SURFACE` with the same three files as above for
+replay. Each replay rejects the other launch mode. PixelCopy checks
+the decoder's SurfaceView buffers independently of the physical panel.
+
 #### Repeat the display cycle
 
 For a second explicit display cycle, add `--vm-repeat` to `--vm-wake`

@@ -27,6 +27,12 @@ class CodecLogTest(unittest.TestCase):
         report = (b"installing\nSuccess\npackage:/data" + folder.encode() + b"/base.apk\nlaunching\n"
                   b"Starting: Intent { cmp=org.mid4x10.codecprobe/.Probe }\ndispatched\n")
         self.assertEqual(installed_path(report), folder + "/base.apk")
+        surface = report.replace(b"cmp=", b"act=org.mid4x10.codecprobe.SURFACE cmp=")
+        self.assertEqual(installed_path(surface, surface=True), folder + "/base.apk")
+        with self.assertRaises(ValueError):
+            installed_path(surface)
+        with self.assertRaises(ValueError):
+            installed_path(report, surface=True)
         for bad in (report.replace(b"Success", b"Failure"), report.replace(b"/data/", b"/system/"),
                     report.replace(b"~~AA", b"~~.."), report.replace(b".Probe", b".Other"),
                     report.replace(b"dispatched", b""), report * 2):
@@ -50,9 +56,22 @@ class CodecLogTest(unittest.TestCase):
             with self.assertRaisesRegex(ValueError, "differs"):
                 check_install(data, b"changed", boot + GOOD)
 
+            status.write_bytes(surface)
+            surface_data = root / "surface.raw"
+            subprocess.run(["mkfs.ext4", "-q", "-d", image, surface_data, "16M"], check=True, capture_output=True)
+            request = STAMP + b"shell 163 163 I VMcheck : starting surface probe on AIDL\n"
+            rendered = GOOD.replace(b"MidCodecProbe", b"MidSurfaceProbe").replace(
+                b"AVC_YUV420_EOS", b"AVC_SURFACE_PIXELCOPY_EOS")
+            check_install(surface_data, b"fixture", boot + request + rendered, surface=True)
+            for log in (boot + rendered, boot + request + GOOD, boot + request + rendered.replace(b"PASS", b"FAIL")):
+                with self.assertRaises(ValueError):
+                    check_install(surface_data, b"fixture", log, surface=True)
+
     def test_android_shell_install_stdin(self):
         # Android 17 parses an explicit trailing "-" as an unknown option.
-        script = (Path(__file__).parent / "ram/install_codec.sh").read_text()
+        from prepare_vm_copy import codec_script
+        script = codec_script().decode()
+        self.assertEqual(script, (Path(__file__).parent / "ram/install_codec.sh").read_text())
         with tempfile.TemporaryDirectory() as tmp:
             root = Path(tmp)
             (root / "windows.txt").write_text("  mCurrentFocus=Window{1 u0 com.android.launcher3/.Launcher}\n")
@@ -69,6 +88,7 @@ cmd() {
         "package install --user 0 -S 7") cmp - fixture || return 1; echo Success ;;
         "package path --user 0 org.mid4x10.codecprobe") echo package:fixture ;;
         "activity start --user 0 -n org.mid4x10.codecprobe/.Probe") echo started ;;
+        "activity start --user 0 -n org.mid4x10.codecprobe/.Probe -a org.mid4x10.codecprobe.SURFACE") echo surface ;;
         *) return 1 ;;
     esac
 }
@@ -76,6 +96,13 @@ cmd() {
             subprocess.run(["sh"], input=shim + body, text=True, cwd=root, check=True)
             self.assertEqual((root / "install-codec.txt").read_text().splitlines(),
                              ["installing", "Success", "package:fixture", "launching", "started", "dispatched"])
+
+            body = codec_script(surface=True).decode().replace("/data/local/tmp/", "./").replace(
+                "/system/etc/mid4x10-codec.bin", "./fixture")
+            shim += 'log() { [ "$*" = "-t VMcheck starting surface probe on AIDL" ] && echo request; }\n'
+            subprocess.run(["sh"], input=shim + body, text=True, cwd=root, check=True)
+            self.assertEqual((root / "install-codec.txt").read_text().splitlines(),
+                             ["installing", "Success", "package:fixture", "launching", "request", "surface", "dispatched"])
 
     @unittest.skipUnless(os.getenv("DW_INSTALL_REJECT"), "needs the failed ARM package install guest")
     def test_install_option_rejection_after_audio_timeout(self):
