@@ -1083,6 +1083,17 @@ produced no release frame. The updated driver passed all three cycles
 and the original press/release test. The additional fixture commands
 are unavailable during automatic replay or the one-shot QMP profile.
 
+For candidate raw coordinates, rebuild the virtual touch module and
+add `--touch-cycle --touch-raw` to the Bionic command. The unrelated
+`--radio-gpio` check can be omitted if the GPIO fixture is unavailable.
+The module accepts `raw_axes=1` only with manual input. It advertises
+inclusive maxima 1664 and 896 and inverts both axes through standard
+touchscreen properties. The test expects (400, 240) to reach evdev as
+(1264, 656). It queries both active slots for (832, 448) and (1152, 640)
+before and after each resume, using the same two synthetic inputs as
+the stock IRQ test. The original profile remains the default. Neither
+the Android display transform nor the vendor filter runs in this test.
+
 The test module requires QEMU's linux,dummy-virt machine. It creates a
 virtual I2C adapter with a simulated gsl3670 client. The adapter verifies
 all 148 page selectors, register order, both axis values and the final

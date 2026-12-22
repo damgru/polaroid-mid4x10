@@ -27,6 +27,8 @@ static bool replay;
 module_param(replay, bool, 0400);
 static bool qmp_once;
 module_param(qmp_once, bool, 0400);
+static bool raw_axes;
+module_param(raw_axes, bool, 0400);
 
 // GSL reports little-endian Y, X with a four-bit contact number.
 // Reverse contact order during motion, then lift only the left finger.
@@ -36,6 +38,12 @@ static const u8 frames[][12] = {
 	{ 2, 0, 0, 0, 100, 0, 100, 0x10, 124, 1, 188, 0x22 },
 	{ 2, 0, 0, 0, 224, 1, 32, 0x23, 0, 0, 0, 0x10 },
 	{ 1, 0, 0, 0, 210, 1, 12, 0x23 },
+};
+/* Synthetic GSL inputs used by the stock ARM IRQ replay, without IDs. */
+static const u8 raw_frames[][12] = {
+	{ 0 },
+	{ 1, 0, 0, 0, 240, 0, 144, 1 }, /* (400, 240) */
+	{ 2, 0, 0, 0, 192, 1, 64, 3, 0, 1, 0, 2 }, /* (832, 448), (512, 256) */
 };
 static unsigned int records, ready_reads, lost_reads;
 #define FW_RECORDS (148 * 33)
@@ -101,7 +109,9 @@ static int transfer(struct i2c_adapter *bus, struct i2c_msg *msg, int count)
 			pr_info("mid4x10: firmware profile 0x3670, axes 800x480, %u writes\n", records);
 		memset(msg[1].buf, 0x5a, 4);
 	} else if (reg == 0x80 && msg[1].len >= sizeof(frames[0])) {
-		memcpy(msg[1].buf, frames[READ_ONCE(frame)], sizeof(frames[0]));
+		const u8 (*samples)[12] = raw_axes ? raw_frames : frames;
+
+		memcpy(msg[1].buf, samples[READ_ONCE(frame)], sizeof(frames[0]));
 	} else if (reg != 0xfc || msg[1].len != 4) {
 		return -EINVAL;
 	}
@@ -131,6 +141,16 @@ static const struct property_entry props[] = {
 	{}
 };
 
+static const struct property_entry raw_props[] = {
+	PROPERTY_ENTRY_STRING("firmware-name", "midb147pce51.fw"),
+	PROPERTY_ENTRY_U32("touchscreen-size-x", 1665),
+	PROPERTY_ENTRY_U32("touchscreen-size-y", 897),
+	PROPERTY_ENTRY_BOOL("touchscreen-inverted-x"),
+	PROPERTY_ENTRY_BOOL("touchscreen-inverted-y"),
+	{}
+};
+
+static const struct software_node raw_node = { .properties = raw_props };
 static const struct software_node node = { .properties = props };
 static struct irq_chip chip = { .name = "mid4x10-test" };
 
@@ -370,13 +390,15 @@ static int __init touch_test_init(void)
 {
 	struct i2c_board_info info = {
 		I2C_BOARD_INFO("gsl3670", 0x40), // simulated model only
-		.swnode = &node,
+		.swnode = raw_axes ? &raw_node : &node,
 	};
 	struct i2c_client *client;
 	int ret;
 
 	if (!of_machine_is_compatible("linux,dummy-virt"))
 		return -ENODEV;
+	if (raw_axes && (qmp_once || replay))
+		return -EINVAL;
 	if ((qmp_once && replay) || (resume_fault && !resume_test))
 		return -EINVAL;
 	if (qmp_once && (!IS_REACHABLE(CONFIG_VIRTIO) || IS_ENABLED(CONFIG_VIRTIO_INPUT)))

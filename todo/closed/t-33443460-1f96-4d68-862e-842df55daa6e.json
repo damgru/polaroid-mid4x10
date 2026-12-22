@@ -1,0 +1,19 @@
+{
+  "tadu": 2,
+  "id": "t-33443460-1f96-4d68-862e-842df55daa6e",
+  "title": "Replay raw GSL coordinates with inverted axes in ARM Silead driver",
+  "state": "done",
+  "category": "general",
+  "type": "task",
+  "priority": "high",
+  "created": "2026-12-22",
+  "started": "2026-12-22",
+  "assignees": [
+    "agent:codex"
+  ],
+  "closed": "2026-12-22",
+  "result": "Replay raw GSL coordinates with inverted axes in ARM Silead driver",
+  "evidence": [
+    "ARM QEMU Linux 7.3.9 Bionic evdev raw pair positions passed three suspend cycles. Removing X inversion gave 400 instead of 1264 as expected. Default press and cycle profiles passed. Eight stock tests and README checks passed."
+  ]
+}

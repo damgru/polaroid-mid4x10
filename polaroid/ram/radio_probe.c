@@ -18,7 +18,12 @@ static int load_modules(void)
     };
     for (unsigned i = 0; i < sizeof(paths) / sizeof(paths[0]); ++i) {
         int fd = open(paths[i], O_RDONLY);
-        if (fd < 0 || syscall(__NR_finit_module, fd, "", 0) != 0) {
+        const char *args = "";
+#ifdef TOUCH_RAW
+        if (!__builtin_strcmp(paths[i], "/mid4x10_touch_test.ko"))
+            args = "raw_axes=1";
+#endif
+        if (fd < 0 || syscall(__NR_finit_module, fd, args, 0) != 0) {
             write(1, paths[i], __builtin_strlen(paths[i]));
             return 0;
         }

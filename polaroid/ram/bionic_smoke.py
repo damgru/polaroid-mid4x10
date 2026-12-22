@@ -92,6 +92,7 @@ def main():
     parser.add_argument("--usb", type=Path, help="QEMU only: USB build with dummy_hcd")
     parser.add_argument("--camera", action="store_true", help="test GC0329 V4L2 with --input")
     parser.add_argument("--power", action="store_true", help="test simulated AXP192 supplies with --input")
+    parser.add_argument("--touch-raw", action="store_true", help="exercise inverted raw axes with --touch-cycle")
     parser.add_argument("--touch-cycle", action="store_true", help="check suspended contacts with --touch")
     parser.add_argument("--touch", type=Path, help="QEMU only: verified private Silead table")
     parser.add_argument("--vkms-prime", action="store_true", help="QEMU only: built-in VKMS render node and DMA-BUF")
@@ -163,6 +164,8 @@ def main():
         parser.error("--dma-heap requires --display")
     if args.display and (args.radio or not args.first_stage):
         parser.error("--display requires --first-stage and its own kernel without --radio")
+    if args.touch_raw and not args.touch_cycle:
+        parser.error("--touch-raw requires --touch-cycle")
     if args.touch_cycle and not args.touch:
         parser.error("--touch-cycle requires --touch")
     if args.touch:
@@ -276,6 +279,8 @@ def main():
     if args.touch:
         if args.touch_cycle:
             sources.append("-DTOUCH_CYCLE")
+        if args.touch_raw:
+            sources.append("-DTOUCH_RAW")
         sources.extend(["-DTOUCH_TEST", Path(__file__).with_name("touch_probe.c")])
     if args.radio_gpio:
         sources.append("-DRADIO_GPIO_TEST")
@@ -496,6 +501,8 @@ def main():
             markers.append(b"MID4X10: simulated AXP192 GPIO tests passed")
         if args.touch:
             markers.append(b"Silead simulated press and release via evdev")
+            if args.touch_raw:
+                markers.append(b"Silead inverted raw axes verified")
             if args.touch_cycle:
                 markers.append(b"Silead pair released on suspend and fresh IDs after resume")
         if args.display:

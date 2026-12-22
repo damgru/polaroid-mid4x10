@@ -9,6 +9,12 @@
 #include <sys/sysmacros.h>
 #include <unistd.h>
 
+#ifdef TOUCH_RAW
+enum { MAX_X = 1664, MAX_Y = 896, PRESS_X = 1264, PRESS_Y = 656 };
+#else
+enum { MAX_X = 800, MAX_Y = 480, PRESS_X = 400, PRESS_Y = 240 };
+#endif
+
 static int frame(int fd, int down)
 {
     int trigger = open("/sys/module/mid4x10_touch_test/parameters/contact", O_WRONLY);
@@ -28,8 +34,13 @@ static int frame(int fd, int down)
             if (ev.code == ABS_MT_POSITION_Y)
                 y = ev.value;
         }
-        if (ev.type == EV_SYN && ev.code == SYN_REPORT)
-            return tracking && button == down && (!down || (x == 400 && y == 240));
+        if (ev.type == EV_SYN && ev.code == SYN_REPORT) {
+            if (down && (x != PRESS_X || y != PRESS_Y)) {
+                dprintf(1, "Silead press (%d,%d), expected (%d,%d)\n", x, y, PRESS_X, PRESS_Y);
+                return 0;
+            }
+            return tracking && button == down;
+        }
     }
     return 0;
 }
@@ -64,6 +75,13 @@ static int pair_frame(int fd, const char *action, int down, int ids[2])
             int slots[11] = {ABS_MT_TRACKING_ID};
             if (ioctl(fd, EVIOCGMTSLOTS(sizeof(slots)), slots) < 0)
                 return 0;
+#ifdef TOUCH_RAW
+            int x[11] = {ABS_MT_POSITION_X}, y[11] = {ABS_MT_POSITION_Y};
+            if (ioctl(fd, EVIOCGMTSLOTS(sizeof(x)), x) < 0 ||
+                ioctl(fd, EVIOCGMTSLOTS(sizeof(y)), y) < 0)
+                return 0;
+            int positions = 0;
+#endif
             int seen = 0;
             for (int i = 1; i <= 10; ++i) {
                 if (slots[i] < 0)
@@ -74,7 +92,17 @@ static int pair_frame(int fd, const char *action, int down, int ids[2])
                 if (seen & bit)
                     return 0;
                 seen |= bit;
+#ifdef TOUCH_RAW
+                if (x[i] == 832 && y[i] == 448)
+                    positions |= 1;
+                if (x[i] == 1152 && y[i] == 640)
+                    positions |= 2;
+#endif
             }
+#ifdef TOUCH_RAW
+            if (down && positions != 3)
+                return 0;
+#endif
             return seen == (down ? 3 : 0) &&
                    read(fd, &ev, sizeof(ev)) == -1 && errno == EAGAIN;
         }
@@ -115,7 +143,7 @@ int touch_ready(void)
     struct input_absinfo x, y;
     if (fd < 0 || ioctl(fd, EVIOCGABS(ABS_MT_POSITION_X), &x) ||
         ioctl(fd, EVIOCGABS(ABS_MT_POSITION_Y), &y) ||
-        x.minimum != 0 || x.maximum != 800 || y.minimum != 0 || y.maximum != 480 ||
+        x.minimum != 0 || x.maximum != MAX_X || y.minimum != 0 || y.maximum != MAX_Y ||
         !frame(fd, 1) || !frame(fd, 0))
         return 0;
 #ifdef TOUCH_CYCLE
@@ -125,6 +153,9 @@ int touch_ready(void)
             return 0;
     if (write(1, pass, sizeof(pass) - 1) != sizeof(pass) - 1)
         return 0;
+#endif
+#ifdef TOUCH_RAW
+    dprintf(1, "Silead inverted raw axes verified\n");
 #endif
     close(fd);
     return write(1, ok, sizeof(ok) - 1) == sizeof(ok) - 1;
