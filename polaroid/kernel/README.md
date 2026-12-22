@@ -130,6 +130,39 @@ PID 1 checked three Binder protocol versions and remained alive through
 the 30-second observation. The default probe still requested a restart.
 This test uses the virtual PL011 console and does not check physical USB.
 
+### Rehearse the diskless SD boot chain
+
+Keep the output of `pack_probe.py --sd-wait` and the matching build
+directory together. Use the same private loader inputs as the Android
+SD build, Python with Unicorn, and the timer1-capable board emulator.
+This example creates a new sparse file in a private directory. Use
+the exact 512-byte sector count for other simulated capacities.
+
+```sh
+python3 -B polaroid/probe_sd.py --sectors 31116288 --alias-qemu "$BOARD_QEMU" \
+  "$lab/out" "$lab/wait.img" "$STOCK_PARM" "$SD_SELECTOR" "$RKBIN_INPUTS" \
+  "$RKDEV_SRC" "$MINI_LOADER" "$lab/wait.raw"
+```
+
+This separate file has a normal-mode SD ID block, eight adjusted PARM
+records, four U-Boot copies and only a boot payload. There is no GPT,
+system, userdata or recovery payload. Writing this file over another
+medium would destroy existing data. The builder never opens a device
+for output. It publishes the private read-only file only after validation.
+Do not flash it or use it to restore eMMC.
+
+The 31,116,288-sector test exercised both normal selection and an eMMC
+response timeout with three failed SD copies. Simulated ARM code used
+boot at LBA 90112 in both cases. U-Boot supplied identical registers,
+ramdisk location and device tree. QEMU decompressed the 5,839,552-byte
+Image and preserved all 28,800 tree bytes and 1,306 initramfs bytes.
+With the loader's tree Linux limited RAM to 512 MiB and excluded the
+16 MiB trust window. The debugger observed PID 1 issuing console writes
+for Binder protocol 8 on all three devices followed by three one-second
+sleep calls. This is a staged replay with modeled hardware and debugger
+handoff. It omits BootROM selection, physical DDR initialization, USB
+transport, power cycling and recovery on the tablet.
+
 ## Before hardware tests
 
 On the physical tablet, the fastboot reboot argument selected USB

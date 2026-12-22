@@ -1,0 +1,19 @@
+{
+  "tadu": 2,
+  "id": "t-7e603019-b474-435b-a655-3b4570f5175e",
+  "title": "Replay the diskless SD wait probe through stored MiniLoader and U-Boot up to the kernel entry",
+  "state": "done",
+  "category": "general",
+  "type": "task",
+  "priority": "high",
+  "created": "2026-12-22",
+  "started": "2026-12-22",
+  "assignees": [
+    "agent:codex"
+  ],
+  "closed": "2026-12-22",
+  "result": "Replay the diskless SD wait probe through stored MiniLoader and U-Boot up to the kernel entry",
+  "evidence": [
+    "Normal and eMMC-timeout SD handoffs matched on 31116288 sectors. Full ARM decompression, trust no-map, Binder x3 and three timed waits observed. 41 checks passed, 7 optional skips."
+  ]
+}
