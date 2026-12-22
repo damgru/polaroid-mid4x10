@@ -107,7 +107,8 @@ int run(int ok, __typeof__(syscall5) call) {
 
 class MappingTest(unittest.TestCase):
     def setUp(self):
-        self.words = {0x1010e000: 1, 0x1010e020: 0, 0x1010e02c: 1024, 0x1010e030: 1024,
+        self.words = {0x2007c004: 1 << 27, 0x2007c000: 0,
+                      0x1010e000: 1, 0x1010e020: 0, 0x1010e02c: 1024, 0x1010e030: 1024,
                       0x1010e034: 599 << 16 | 1023, 0x1010e038: 599 << 16 | 1023,
                       0x1010e300: 0x61000000, 0x1010e304: 1, 0x61000000: 0x62000001,
                       0x20050004: 1856, 0x20050008: 931, 0x2005000c: 11}
@@ -128,7 +129,8 @@ class MappingTest(unittest.TestCase):
             verify_frame(self.read)
 
     def test_reject_bad_routes(self):
-        for addr, value in ((0x1010e304, 0), (0x1010e030, 512), (0x20050008, 0),
+        for addr, value in ((0x2007c004, 0), (0x2007c000, 1 << 27),
+                            (0x1010e304, 0), (0x1010e030, 512), (0x20050008, 0),
                             (0x61000000, 0), (0x62000000, 0x68400003), (0x62000000, 0x1010e003),
                             (0x62000000, 0x70000001), (0x62000004, 0x70000003)):
             old = self.words[addr]

@@ -2,12 +2,16 @@
 # Build outside the Linux source tree and the Polaroid checkout.
 set -euo pipefail
 stock=false
+sd_wait=false
 if [[ ${1:-} == --stock-compat ]]; then
     stock=true
     shift
+elif [[ ${1:-} == --sd-wait ]]; then
+    sd_wait=true
+    shift
 fi
 if [[ $# != 2 ]]; then
-    echo "Usage: $0 [--stock-compat] LINUX_SOURCE OUTPUT_DIR" >&2
+    echo "Usage: $0 [--stock-compat|--sd-wait] LINUX_SOURCE OUTPUT_DIR" >&2
     exit 2
 fi
 src=$(realpath "$1")
@@ -20,8 +24,14 @@ if [[ "$out/" == "$src/"* || "$out/" == "$(realpath "$here/../..")/"* ]]; then
 fi
 build=(make -s -C "$src" O="$out" ARCH=arm LLVM=1)
 cat "$here/probe.config" "$here/rk312x.config" > "$out/combined.config"
+if $sd_wait; then
+    sed -i 's/^CONFIG_PANIC_TIMEOUT=.*/CONFIG_PANIC_TIMEOUT=0/' "$out/combined.config"
+fi
 "${build[@]}" KCONFIG_ALLCONFIG="$out/combined.config" allnoconfig
 "$here/check-rk312x.sh" config "$out"
+if $sd_wait; then
+    grep -Fxq CONFIG_PANIC_TIMEOUT=0 "$out/.config"
+fi
 if $stock; then
     "$src/scripts/config" --file "$out/.config" --enable KUSER_HELPERS
     "${build[@]}" olddefconfig

@@ -59,7 +59,13 @@ class ProbeConfigTest(unittest.TestCase):
                 b"CONFIG_USB_G_SERIAL", b"CONFIG_USB_U_SERIAL", b"CONFIG_ANDROID_BINDER_IPC",
                 b"CONFIG_ANDROID_BINDERFS", b"CONFIG_COMMON_CLK_ROCKCHIP", b"CONFIG_CLK_RK312X",
                 b"CONFIG_RESET_CONTROLLER")
-        config = self.CONFIG + b"".join(k + b"=y\n" for k in keys)
+        timeout = b"CONFIG_PANIC_TIMEOUT=0\n"
+        config = self.CONFIG + timeout + b"".join(k + b"=y\n" for k in keys)
+        for setting in (b"", b"CONFIG_PANIC_TIMEOUT=10\n", b"CONFIG_PANIC_TIMEOUT=-1\n", timeout * 2):
+            image = self.image(self.embedded(config.replace(timeout, setting)))
+            check_probe_kernel(image)
+            with self.subTest(setting=setting), self.assertRaisesRegex(ValueError, "PANIC_TIMEOUT"):
+                check_probe_kernel(image, sd_wait=True)
         check_probe_kernel(self.image(self.embedded(config)), sd_wait=True)
         for key in keys:
             bad = config.replace(key + b"=y", key + b"=m")

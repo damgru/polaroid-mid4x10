@@ -112,9 +112,42 @@ does not execute U-Boot or the physical DTB. No device write is performed.
 ### Diskless probe for removable media
 
 A card left in place can be selected again after the default probe's
-automatic reboot. For a removable-media rehearsal add `--sd-wait` to
-the packer above and use a new private output filename. The result is a
-boot partition payload only. It is not a complete SD image.
+automatic reboot. For a removable-media rehearsal build a separate
+kernel and use the matching packer option. The result is a boot
+partition payload only.
+
+```sh
+polaroid/kernel/build-probe.sh --sd-wait "$lab/linux" "$lab/wait"
+python3 -B polaroid/pack_probe.py --sd-wait "$STOCK_DTB" \
+  "$STOCK_BOOT" "$STOCK_RECOVERY" "$lab/wait" "$lab/wait.img"
+```
+
+Rebuild both USB and panel SD WAIT kernels and regenerate their boot
+payloads and card files. Earlier builds inherited a 10-second panic
+restart even though PID 1 never requested a reboot. The SD WAIT packer
+now requires CONFIG_PANIC_TIMEOUT=0 in the embedded kernel configuration.
+The card replay rejects a panic argument and checks the live timeout
+after argument parsing. An older packer cannot enforce these controls.
+The ordinary RAM probe and its intended restart behavior are unchanged.
+This precaution cannot prevent a watchdog or power reset. The original
+DT has the watchdog at 0x2004c000 disabled. That does not prove that
+earlier firmware left the hardware inactive.
+
+Run the fault tests only with the separate diskless VM kernels.
+
+```sh
+WAIT_USB_BUILD="$lab/wait" WAIT_PANEL_BUILD="$lab/panel" \
+  python3 -B -m unittest discover -s polaroid -p test_probe_panic.py
+```
+
+With a broken temporary ramdisk, both ARM guests reported a missing
+init panic and were still running when the host stopped them after
+16 seconds. An explicit one-second panic reboot in the control guest
+terminated QEMU for both kernels. The older USB kernel restarted after
+its default 10-second countdown. Both normal SD replays also reported
+a zero live timeout at interrupt initialization. For the board tests
+set PROBE_BUILD to the same directory as WAIT_USB_BUILD and set
+SD_WAIT_IMAGE to the new USB-only boot payload.
 
 This variant checks the built-in clock, USB and Binder drivers and rejects
 older probe trees with timers 2–5 enabled. In a private copy it disables
@@ -126,7 +159,7 @@ no reboot request, even on failure. Plan an independent way to power
 down and return to stock before using removable media.
 
 With Linux 7.3.9, the 3,309,568-byte payload passed the QEMU virt test.
-PID 1 checked three Binder protocol versions and remained alive through
+PID 1 verified protocol 8 on three Binder devices and remained alive through
 the 30-second observation. The default probe still requested a restart.
 This test uses the virtual PL011 console and does not check physical USB.
 
@@ -140,7 +173,7 @@ the exact 512-byte sector count for other simulated capacities.
 
 ```sh
 python3 -B polaroid/probe_sd.py --sectors 31116288 --alias-qemu "$BOARD_QEMU" \
-  "$lab/out" "$lab/wait.img" "$STOCK_PARM" "$SD_SELECTOR" "$RKBIN_INPUTS" \
+  "$lab/wait" "$lab/wait.img" "$STOCK_PARM" "$SD_SELECTOR" "$RKBIN_INPUTS" \
   "$RKDEV_SRC" "$MINI_LOADER" "$lab/wait.raw"
 ```
 
@@ -194,7 +227,8 @@ and does not prove that the system remains responsive.
 The board rehearsal checked both loader paths and reached the display
 readback marker in Linux 7.3.9. The host then walked the emulated VOP
 page tables, checked 600 distinct RAM pages and verified 614,400 pixels
-against the success pattern. PWM0 reported period 1856, duty 931 and
+against the success pattern. GPIO0_D3 was configured as an output
+and driven low in the model. PWM0 reported period 1856, duty 931 and
 control 11. The red failure pattern and corrupted reads were tested on
 the host. Physical panel timing, color order and backlight are untested.
 For replay set WAIT_PANEL_BUILD and WAIT_PANEL_IMAGE to the panel build

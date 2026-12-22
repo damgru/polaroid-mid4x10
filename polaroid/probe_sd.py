@@ -37,12 +37,18 @@ def unpack(image, tree, *, panel=False):
     return kernel, ramdisk
 
 
+def check_wait_args(line):
+    check_sd_medium(line)
+    require(not any(w.strip('"').partition("=")[0] == "panic" for w in line.split()),
+            "unexpected panic timeout override")
+    words = [w for w in line.split() if w.partition("=")[0] in ("init", "rdinit", "mem", "initrd")]
+    require(words == ["rdinit=/init", "mem=512M"], "unexpected probe init or RAM limit")
+
+
 def check_handoff(path, base, size):
     check_console(path)
     line = subprocess.check_output(["fdtget", "-ts", path, "/chosen", "bootargs"], text=True)
-    check_sd_medium(line)
-    words = [w for w in line.split() if w.partition("=")[0] in ("init", "rdinit", "mem", "initrd")]
-    require(words == ["rdinit=/init", "mem=512M"], "unexpected probe init or RAM limit")
+    check_wait_args(line)
     for node in ("serial@20068000", "mmc@10214000", "mmc@10218000", "mmc@1021c000"):
         require(subprocess.check_output(["fdtget", path, "/" + node, "status"]).strip() == b"disabled",
                 "unexpected UART2 or storage controller")
@@ -85,6 +91,8 @@ def observe(sock, syms, *, panel=False):
         if stages:
             require(key == stages.pop(0), "unexpected Linux startup path")
             if key == "init_IRQ":
+                require(read(syms["panic_timeout"], 4) == bytes(4), "automatic panic restart enabled")
+                print("PASS live panic_timeout=0 after loader arguments")
                 require(regions(read, syms["memblock"] + 8) == [
                     (0x60000000, 0x68400000, 0), (0x68400000, 0x69400000, 4),
                     (0x69400000, 0x80000000, 0)], "expected 512 MiB with trust excluded")

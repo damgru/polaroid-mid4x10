@@ -13,6 +13,13 @@ from ram.build import build
 
 
 class WaitCardTest(unittest.TestCase):
+    def test_panic_override(self):
+        line = "console=ttyGS0 rdinit=/init mem=512M storagemedia=sd"
+        probe_sd.check_wait_args(line)
+        for option in ("panic=10", "panic=-1", "panic=0 panic=10", '"panic=1"'):
+            with self.assertRaises(ValueError):
+                probe_sd.check_wait_args(line + " " + option)
+
     def test_refuse_existing_output_and_symlink(self):
         with tempfile.TemporaryDirectory() as tmp:
             root = Path(tmp)

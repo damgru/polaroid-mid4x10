@@ -36,6 +36,9 @@ def verify_frame(read):
     require(reg(vop) & 0x40000039 == 1 and reg(vop + 0x30) & 0xffff == 1024 and
             reg(vop + 0x34) & 0x1fff1fff == (599 << 16 | 1023) and
             reg(vop + 0x38) & 0x0fff0fff == (599 << 16 | 1023), "unexpected WIN0 mode")
+    # GPIO0_D3 is the factory active-low lcd_en signal.
+    require(reg(0x2007c004) & (1 << 27) and not reg(0x2007c000) & (1 << 27),
+            "LCD enable must be an active-low output")
     require([reg(0x20050000 + off) for off in (4, 8, 12)] == [1856, 931, 11],
             "unexpected PWM0 clock or brightness")
     directory = page(reg(mmu))
@@ -62,4 +65,4 @@ def check_scanout(sock, read):
         verify_frame(read)
     finally:
         require(request(sock, "Qqemu.PhyMemMode:0") == b"OK", "cannot restore virtual VM reads")
-    print("PASS simulated PWM0 and all 614400 mapped WIN0 pixels")
+    print("PASS simulated LCD enable, PWM0 and all 614400 mapped WIN0 pixels")

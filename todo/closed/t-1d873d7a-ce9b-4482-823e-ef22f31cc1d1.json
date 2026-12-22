@@ -1,0 +1,19 @@
+{
+  "tadu": 2,
+  "id": "t-1d873d7a-ce9b-4482-823e-ef22f31cc1d1",
+  "title": "Prevent automatic restart on kernel panic during SD wait",
+  "state": "done",
+  "category": "general",
+  "type": "task",
+  "priority": "high",
+  "created": "2026-12-22",
+  "started": "2026-12-22",
+  "assignees": [
+    "agent:codex"
+  ],
+  "closed": "2026-12-22",
+  "result": "Prevent automatic restart on kernel panic during SD wait",
+  "evidence": [
+    "60 tests passed. Old ARM USB guest reproduced 10-second restart. Both new diskless guests survived the missing-init panic until the 16-second host cutoff, exited with panic=1 and exposed live panic_timeout=0 in normal board boot. Older kernels refused by SD wait packer."
+  ]
+}

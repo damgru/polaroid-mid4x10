@@ -86,6 +86,8 @@ def check_probe_kernel(kernel, *, sd_wait=False, panel=False):
     if sd_wait:
         require(not any(line.startswith(b"CONFIG_USB_DUMMY_HCD=") for line in config),
                 "keep the virtual USB host out of the probe")
+        require([line for line in config if line.startswith(b"CONFIG_PANIC_TIMEOUT=")]
+                == [b"CONFIG_PANIC_TIMEOUT=0"], "rebuild SD wait with CONFIG_PANIC_TIMEOUT=0")
         for key in (b"CONFIG_DEVTMPFS", b"CONFIG_USB_DWC2", b"CONFIG_USB_DWC2_PERIPHERAL",
                     b"CONFIG_USB_G_SERIAL", b"CONFIG_USB_U_SERIAL", b"CONFIG_ANDROID_BINDER_IPC",
                     b"CONFIG_ANDROID_BINDERFS", b"CONFIG_COMMON_CLK_ROCKCHIP", b"CONFIG_CLK_RK312X",

@@ -1,0 +1,19 @@
+{
+  "tadu": 2,
+  "id": "t-deaac912-e205-48d1-baec-93b76a27604f",
+  "title": "Verify active-low LCD power enable GPIO in the diskless LVDS board test",
+  "state": "done",
+  "category": "general",
+  "type": "task",
+  "priority": "high",
+  "created": "2026-12-22",
+  "started": "2026-12-22",
+  "assignees": [
+    "agent:codex"
+  ],
+  "closed": "2026-12-22",
+  "result": "Verify active-low LCD power enable GPIO in the diskless LVDS board test",
+  "evidence": [
+    "Board VM showed GPIO0_D3 output low, 1856/931 PWM and 614400 mapped pixels. Both wrong-direction and inactive-level controls refused. Electrical behavior still untested."
+  ]
+}

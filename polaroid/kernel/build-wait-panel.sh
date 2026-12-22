@@ -19,12 +19,14 @@ if grep -Fq 'MID4X10 QEMU Rockchip render node enabled' "$drm/rockchip_drm_drv.c
 fi
 mkdir "$out"
 cat "$here"/{probe,rk312x}.config > "$out/wait.config"
+sed -i 's/^CONFIG_PANIC_TIMEOUT=.*/CONFIG_PANIC_TIMEOUT=0/' "$out/wait.config"
 grep -vE '^CONFIG_(MODULES|DRM_VKMS)=' "$here/display.config" >> "$out/wait.config"
 printf '%s\n' CONFIG_IOMMU_SUPPORT=y CONFIG_ROCKCHIP_IOMMU=y CONFIG_DRM_FBDEV_EMULATION=y \
     CONFIG_FB_DEVICE=y CONFIG_DRM_CLIENT_DEFAULT_FBDEV=y >> "$out/wait.config"
 build=(make -s -C "$src" O="$out" ARCH=arm LLVM=1)
 "${build[@]}" KCONFIG_ALLCONFIG="$out/wait.config" allnoconfig
 "$here/check-rk312x.sh" config "$out"
+grep -Fxq CONFIG_PANIC_TIMEOUT=0 "$out/.config"
 for key in BLOCK MMC MODULES SMP; do
     grep -Fxq "# CONFIG_$key is not set" "$out/.config" || { echo "Unexpected $key"; exit 1; }
 done
