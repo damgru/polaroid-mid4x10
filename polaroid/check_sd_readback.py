@@ -8,6 +8,7 @@ import argparse
 import os
 from pathlib import Path
 import stat
+import subprocess
 
 from check_stock import BLOCK, require
 from check_stock_sd_host import match_reader
@@ -38,7 +39,8 @@ def identity(name, count, root=Path("/sys/class/block")):
     return os.makedev(int(major), int(minor)), sequence
 
 
-def verify(path, name):
+def verify(path, name, *, probe=None, panel=False):
+    require(probe is not None or (name is not None and not panel), "missing probe inputs")
     require(path.is_file() and not path.is_symlink(), "expected a regular image")
     with path.open("rb") as image:
         before = os.fstat(image.fileno())
@@ -49,19 +51,24 @@ def verify(path, name):
         require(not tail, "unaligned image")
         image.seek(64 * BLOCK)
         sd_idblock.verify(image.read(sd_idblock.SIZE))
-        image.seek(0)
-        device, sequence = identity(name, count)
-        # Exclusive block-device open fails for mounted media. Never write,
-        # unmount, flush caches or accept a path supplied in place of a name.
-        fd = os.open(Path("/dev") / name, os.O_RDONLY | os.O_EXCL | os.O_NOFOLLOW)
-        with os.fdopen(fd, "rb", buffering=0) as reader:
-            info = os.fstat(fd)
-            require(stat.S_ISBLK(info.st_mode) and info.st_rdev == device, "reader changed")
-            require(identity(name, count) == (device, sequence), "reader changed before readback")
-            require(reader.seek(0, os.SEEK_END) == before.st_size, "unexpected device length")
-            reader.seek(0)
-            compare(image, reader, count)
-            require(identity(name, count) == (device, sequence), "reader changed during readback")
+        if probe is not None:
+            from probe_sd import validated_probe, check_slots
+            _, payload, _, _, record = validated_probe(*probe, panel=panel)
+            check_slots(image, payload, record)
+        if name is not None:
+            image.seek(0)
+            device, sequence = identity(name, count)
+            # Exclusive block-device open fails for mounted media. Never write,
+            # unmount, flush caches or accept a path supplied in place of a name.
+            fd = os.open(Path("/dev") / name, os.O_RDONLY | os.O_EXCL | os.O_NOFOLLOW)
+            with os.fdopen(fd, "rb", buffering=0) as reader:
+                info = os.fstat(fd)
+                require(stat.S_ISBLK(info.st_mode) and info.st_rdev == device, "reader changed")
+                require(identity(name, count) == (device, sequence), "reader changed before readback")
+                require(reader.seek(0, os.SEEK_END) == before.st_size, "unexpected device length")
+                reader.seek(0)
+                compare(image, reader, count)
+                require(identity(name, count) == (device, sequence), "reader changed during readback")
         after = os.fstat(image.fileno())
         require((before.st_ctime_ns, before.st_mtime_ns) == (after.st_ctime_ns, after.st_mtime_ns)
                 and os.path.samestat(before, path.lstat()), "reference changed during readback")
@@ -71,10 +78,21 @@ def verify(path, name):
 if __name__ == "__main__":
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("image", type=Path)
-    parser.add_argument("reader", help="whole disk name from /sys/class/block")
+    parser.add_argument("--probe", nargs=3, type=Path, metavar=("BUILD", "IMG", "PARM"),
+                        help="validate the diskless SD wait kernel, PID 1 and boot slots before reader access")
+    parser.add_argument("--panel", action="store_true", help="expect the LVDS probe with --probe")
+    parser.add_argument("--reference-only", action="store_true", help="check --probe without a device")
+    parser.add_argument("reader", nargs="?", help="whole disk name from /sys/class/block")
     args = parser.parse_args()
+    if args.reference_only != (args.reader is None):
+        parser.error("provide either a reader or --reference-only")
+    if (args.reference_only or args.panel) and not args.probe:
+        parser.error("--reference-only and --panel require --probe")
     try:
-        count = verify(args.image, args.reader)
-    except (OSError, ValueError) as error:
+        count = verify(args.image, args.reader, probe=args.probe, panel=args.panel)
+    except (OSError, ValueError, ImportError, subprocess.CalledProcessError) as error:
         parser.exit(1, f"Readback failed: {error}\n")
-    print(f"Matched all {count} sectors. Physical boot and recovery remain unverified.")
+    if args.reference_only:
+        print("Checked reference ID block, parameters and probe slot only. No reader accessed.")
+    else:
+        print(f"Matched all {count} sectors. Physical boot and recovery remain unverified.")

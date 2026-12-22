@@ -12,7 +12,8 @@ from check_fdt_relocation import relocate
 from check_mini_storage import populate_uboot, replay_stored
 from check_radio import cells
 from check_sd_routing import check_console
-from check_sd_selector import headers
+from check_sd_selector import checked_loader, headers
+from recover_boot_regions import SLOT, STARTS
 from check_stock import BLOCK, BOOT, PAGE, align, inspect, read_local, require
 from fit_sd_image import check_sectors
 from loader_cmdline import android_record, command
@@ -153,19 +154,40 @@ def observe(sock, syms, *, panel=False, clocks=()):
     raise ValueError("missing repeated probe waits")
 
 
+def validated_probe(build_dir, probe, parm, *, panel=False):
+    name = "rk3126-midb147pce51-wait.dtb" if panel else "rk3126-midb147pce51-probe.dtb"
+    tree = wait_tree(read_local(build_dir / name, BOOT), panel_build=build_dir if panel else None)
+    image = read_local(probe, BOOT)
+    kernel, ramdisk = unpack(image, tree, panel=panel)
+    require(kernel == read_local(build_dir / "arch/arm/boot/zImage", BOOT), "probe kernel mismatch")
+    return tree, image, kernel, ramdisk, android_record(read_local(parm, 4096))
+
+
+def check_slots(disk, image, record):
+    # verify_parameters checks for an empty loader area before assembly.
+    # A finished card already contains the ID block and U-Boot.
+    from sd_boot import stock_layout
+    disk.seek(8064 * BLOCK)
+    require(disk.read(8192) == bytes(8192), "unexpected final SD metadata")
+    disk.seek(STARTS[0] * BLOCK)
+    checked_loader(disk.read(4 * SLOT))
+    require(stock_layout(record).boot == BOOT_LBA * BLOCK, "unexpected boot offset")
+    for offset in parameter_slots():
+        disk.seek(offset)
+        require(disk.read(len(record)) == record, "probe parameter copy mismatch")
+    disk.seek(BOOT_LBA * BLOCK)
+    require(disk.read(BOOT) == image.ljust(BOOT, bytes(1)), "unexpected boot slot")
+
+
 def assemble(args, tmp):
     check_sectors(args.sectors)
     panel = getattr(args, "panel", False)
-    name = "rk3126-midb147pce51-wait.dtb" if panel else "rk3126-midb147pce51-probe.dtb"
-    tree = wait_tree(read_local(args.build / name, BOOT), panel_build=args.build if panel else None)
+    tree, image, kernel, ramdisk, record = validated_probe(
+        args.build, args.probe, args.parm, panel=panel)
     clocks = ()
     if getattr(args, "pmic_fallback", False):
         from stock_pmic import fallback
         clocks = fallback(args.selector, tree)
-    image = read_local(args.probe, BOOT)
-    kernel, ramdisk = unpack(image, tree, panel=panel)
-    require(kernel == read_local(args.build / "arch/arm/boot/zImage", BOOT), "probe kernel mismatch")
-    record = android_record(read_local(args.parm, 4096))
     block = sd_idblock.build(args.source, args.package)
     card = tmp / "probe.raw"
     with card.open("x+b") as disk:
@@ -188,8 +210,7 @@ def assemble(args, tmp):
         sessions.append(exercise(cpu, code, 0x33313043, single_bank=True, live_mini=True))
 
     with card.open("rb") as disk:
-        disk.seek(BOOT_LBA * BLOCK)
-        require(disk.read(BOOT) == image.ljust(BOOT, bytes(1)), "unexpected boot slot")
+        check_slots(disk, image, record)
         loader = replay_stored(disk, args.inputs, expected, on_reset=reset, on_fallback=reset)
     require(len(sessions) == 2, "missing normal or fallback MiniLoader reset")
     results = []

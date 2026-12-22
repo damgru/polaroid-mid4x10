@@ -198,6 +198,23 @@ transport, power cycling and recovery on the tablet.
 
 ### Read-only comparison after reinserting a microSD
 
+Before using a diskless diagnostic, check the private reference without
+a reader. Use the same build tools, Python with Unicorn, and input paths
+as for `probe_sd.py`. For the LVDS variant add `--panel` and substitute
+the matching panel build directory, packed image and raw card file.
+
+```sh
+python3 -B polaroid/check_sd_readback.py --reference-only \
+  --probe "$lab/wait" "$lab/wait.img" "$STOCK_PARM" "$lab/wait.raw"
+```
+
+This checks the SD ID block, loader metadata at sector 8064, four matching
+U-Boot slots with the pinned payload, eight parameter copies and the full
+boot slot including padding. The kernel must match the build and have
+`CONFIG_PANIC_TIMEOUT=0`. The packed ramdisk must reproduce the current
+diskless PID 1. This partial check does not compare the rest of the disk
+or simulate BootROM selection. Keep the original assembly and handoff tests.
+
 For a separately prepared card, remove and reinsert it before reading
 so cached writes cannot stand in for readback. Identify the whole reader
 disk independently, leave all partitions unmounted and use its Linux
@@ -205,8 +222,13 @@ name without `/dev/`. The private reference must be the exact validated
 image for that capacity, mode 0400. Use the same command for panel.raw.
 
 ```sh
-python3 -B polaroid/check_sd_readback.py "$lab/wait.raw" "$READER_NAME"
+python3 -B polaroid/check_sd_readback.py \
+  --probe "$lab/wait" "$lab/wait.img" "$STOCK_PARM" "$lab/wait.raw" "$READER_NAME"
 ```
+
+With `--probe`, reference checks run before looking up the reader.
+The original two positional arguments alone still perform generic
+readback without checking the diagnostic kernel or ramdisk.
 
 The check requires 512-byte logical sectors, a normal SD ID block in
 the reference, matching geometry and a stable Linux disk sequence.

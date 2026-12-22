@@ -33,6 +33,57 @@ class WaitCardTest(unittest.TestCase):
             with self.assertRaises(ValueError):
                 probe_sd.check_wait_args(line + " " + option)
 
+    def test_checked_reference_before_reader(self):
+        from check_sd_readback import verify
+        record = b"P" * 4096
+        payload = b"probe"
+        boot = probe_sd.BOOT_LBA * probe_sd.BLOCK
+        offsets = list(probe_sd.parameter_slots())
+        self.assertEqual(len(offsets), 8)
+        with tempfile.TemporaryDirectory() as tmp:
+            path = Path(tmp) / "probe.raw"
+            with path.open("w+b") as disk:
+                disk.truncate(boot + BOOT)
+                for pos in offsets:
+                    disk.seek(pos)
+                    disk.write(record)
+                disk.seek(boot)
+                disk.write(payload)
+                disk.flush()
+                path.chmod(0o400)
+                with patch("check_sd_readback.check_sectors"), patch("sd_idblock.verify"), \
+                        patch("check_sd_readback.identity") as reader, \
+                        patch.object(probe_sd, "checked_loader") as loader, \
+                        patch("sd_boot.stock_layout", return_value=SimpleNamespace(boot=boot)), \
+                        patch.object(probe_sd, "validated_probe",
+                                     return_value=(None, payload, None, None, record)) as validate:
+                    inputs = ("build", "image", "parm")
+                    self.assertEqual(verify(path, None, probe=inputs, panel=True),
+                                     (boot + BOOT) // probe_sd.BLOCK)
+                    validate.assert_called_once_with(*inputs, panel=True)
+                    loader.assert_called_once_with(bytes(4 * probe_sd.SLOT))
+                    loader.side_effect = ValueError("invalid U-Boot")
+                    with self.assertRaisesRegex(ValueError, "invalid U-Boot"):
+                        verify(path, "sdc", probe=inputs)
+                    loader.side_effect = None
+                    for pos in offsets + [boot, boot + BOOT - 1]:
+                        with self.subTest(offset=pos):
+                            disk.seek(pos)
+                            old = disk.read(1)
+                            disk.seek(pos)
+                            disk.write(b"!")
+                            disk.flush()
+                            error = "parameter copy" if pos < boot else "boot slot"
+                            with self.assertRaisesRegex(ValueError, error):
+                                verify(path, "sdc", probe=inputs)
+                            disk.seek(pos)
+                            disk.write(old)
+                            disk.flush()
+                    validate.side_effect = ValueError("stale kernel")
+                    with self.assertRaisesRegex(ValueError, "stale kernel"):
+                        verify(path, "sdc", probe=inputs)
+                    reader.assert_not_called()
+
     def test_refuse_existing_output_and_symlink(self):
         with tempfile.TemporaryDirectory() as tmp:
             root = Path(tmp)
