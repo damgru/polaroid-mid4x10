@@ -217,8 +217,9 @@ def inspect_vm_data(tmp, *, samples=None, wake=False, repeat=False, gesture=Fals
                         print("Guest animator duration scale:", animator_scale)
                     dumps = [fs.contents(f"/local/tmp/gesture-{stage}.txt", limit=4 << 20)
                              for stage in ("before", "apps", "return")]
+                    transitions = gesture_times(log, *identity)
                     check_gesture(fs.contents("/local/tmp/gesture.txt"), dumps, identity[1])
-                    print("Swipe and Back transition times (guest seconds):", *gesture_times(log, *identity))
+                    print("Swipe and Back transition times (guest seconds):", *transitions)
                     print("PASS Launcher3 swipe to All Apps and Back on the same task")
 
 

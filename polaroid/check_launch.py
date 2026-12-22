@@ -184,6 +184,9 @@ def gesture_times(log, server, owners):
                                    + rb"(?:,[^\n]*)?\], on displayId 0\r?$", re.M)
                         .finditer(log, entries[-1].end()))
     require(len(interactions) == 2, "expected swipe and Back on the focused window")
+    require(not re.compile(app + rb"StatsLog: LAUNCHER_WORKSPACE_LONGPRESS\r?$", re.M)
+            .search(log, interactions[0].end(), interactions[1].start()),
+            "Launcher received workspace long press instead of swipe")
     result = []
     for event, end, state, action in ((interactions[0], interactions[1].start(), b"AllApps", b"OPEN_UP"),
                                       (interactions[1], len(log), b"Normal", b"EXIT")):

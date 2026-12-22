@@ -2927,6 +2927,19 @@ the animator setting. All three HAL modules logged the off state before
 the fatal AudioFlinger timeout. Replay this trace with `DW_SLEEP_AUDIO`.
 Neither trial establishes an effect of animator settings on latency.
 
+The first pair with the revised swipe completed both wake cycles and
+480 samples per run. At 1.0, Launcher opened All Apps in 28.333 guest
+seconds and returned in 7.269. At 0.0 it logged
+`LAUNCHER_WORKSPACE_LONGPRESS` between the two input dispatches.
+All three activity dumps showed Normal. Replay this rejection with
+`DW_GESTURE_HOLD`. The control's second wake took 91.924 seconds to
+deliver window focus. Neither trial reported a display present failure.
+In this AOSP build, InputShellCommand injects each motion event with
+WAIT_FOR_FINISH and measures the swipe duration from before DOWN.
+A slow DOWN can leave too little time for MOVE events. These traces
+do not establish the individual event delivery times or prove that
+the animator setting caused the long press.
+
 One earlier 480-sample trial with the original swipe passed the gesture and both wake cycles. Android
 logged both inputs against the same focused window. From input dispatch
 to LauncherStateManager transition end, opening took 0.573 guest seconds

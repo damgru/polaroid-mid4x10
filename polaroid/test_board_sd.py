@@ -148,6 +148,23 @@ class BoardSdTest(unittest.TestCase):
         with self.assertRaisesRegex(ValueError, "audioserver exited"):
             qemu_early.check_vm_audio(samples)
 
+    @unittest.skipUnless(os.getenv("DW_GESTURE_HOLD"), "needs the private workspace long press")
+    def test_long_press_is_not_swipe(self):
+        from audit_image import Ext4
+        from check_launch import check_gesture, gesture_times
+        folder = Path(os.environ["DW_GESTURE_HOLD"])
+        data = folder / "data.raw"
+        fs = Ext4(data)
+        log = board_sd.vm_logcat(data)
+        identity = board_sd.check_vm_user_boot((folder / "private.log").read_bytes(), log, wake=True)
+        board_sd.check_animator_scale(fs.contents("/local/tmp/scale.txt"), "0.0")
+        with self.assertRaisesRegex(ValueError, "workspace long press"):
+            gesture_times(log, *identity)
+        dumps = [fs.contents(f"/local/tmp/gesture-{stage}.txt", limit=4 << 20)
+                 for stage in ("before", "apps", "return")]
+        with self.assertRaisesRegex(ValueError, "gesture state"):
+            check_gesture(fs.contents("/local/tmp/gesture.txt"), dumps, identity[1])
+
     def replay_desktop(self, key, *, repeat, gesture=False):
         from audit_image import Ext4
         from check_launch import check_wake_transition
