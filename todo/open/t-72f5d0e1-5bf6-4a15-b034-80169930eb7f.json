@@ -1,0 +1,17 @@
+{
+  "tadu": 2,
+  "id": "t-72f5d0e1-5bf6-4a15-b034-80169930eb7f",
+  "title": "Verify Android 17 WebView video with USB manager and a bound ADB controller in the same SD boot",
+  "state": "in_progress",
+  "category": "general",
+  "type": "task",
+  "priority": "high",
+  "created": "2026-12-22",
+  "started": "2026-12-22",
+  "assignees": [
+    "agent:codex"
+  ],
+  "notes": [
+    "Started the single-core DW window guest on a private copy with updated USB RC, ffs_config_prop, dummy_hcd and VM-only UDC label. Split policy compiled, enumeration at 119.27 s. Awaiting manager snapshot and post-boot frames. Optional USB and audio replay implemented. 28 tests passed."
+  ]
+}

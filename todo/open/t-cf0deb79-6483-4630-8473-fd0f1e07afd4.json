@@ -23,6 +23,7 @@
     "A fresh single-core SCHED_OTHER control lost audioserver on first screen-off before the wake script changed animator settings. All three HAL updates preceded the fatal TimeCheck. Capture per-thread scheduling delay before attributing this to HAL.",
     "Optional QEMU wake sampler checks ARM BTF and records private per-TID CPU, run delay, state, run queue and context switches at 0.5 s intervals. First 133 observations included 11 audio threads without decreasing counters. 117 tests ran, 12 skipped. Await full sampled trace alongside two uninstrumented trials.",
     "A 480-sample ARM control passed both wakes with 4630 scheduler observations. Five updates matched one audioserver PID and their issuing threads across midnight. First off showed 246.6 ms queue delay over a 1020 ms window. No timeout reproduced. Matched kernel and nine replay checks passed.",
-    "In the 4 GiB user APK trial the initial IAudioPolicyService setStreamVolumeIndex timed out at 5146 ms with 3000 plus 2000 ms TimeCheck. SIGABRT and a second audioserver preceded user boot completion. Volume timeout preceded the install attempt. No causal link to the APK."
+    "In the 4 GiB user APK trial the initial IAudioPolicyService setStreamVolumeIndex timed out at 5146 ms with 3000 plus 2000 ms TimeCheck. SIGABRT and a second audioserver preceded user boot completion. Volume timeout preceded the install attempt. No causal link to the APK.",
+    "Single-core render-pair WebView run hit IAudioPolicyService::listAudioPorts TimeCheck after 5015.9 ms. Stack in DeviceDescriptorBase::toAudioPortInternal, no pending HAL call identified. Audioserver SIGABRT and audio HAL restart preceded first VP9 Canvas frame. Earlier two-core Canvas replay passed audio continuity."
   ]
 }

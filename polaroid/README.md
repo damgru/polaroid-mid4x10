@@ -2525,6 +2525,34 @@ Use `python3 polaroid/tee_webvideo.py --window GUEST SECURE` to replay
 the saved low-rate logs. The original and window profiles each require
 their own APK and matching log sequence.
 
+For a combined run add `--qemu-monitor-usb` to the guest command.
+The dummy host, UDC state label and split policy compilation are
+VM-only. Replay the two consoles from that same boot with
+
+```sh
+python3 -B polaroid/tee_webvideo.py --window --usb --audio-continuity GUEST SECURE
+```
+
+The optional USB check requires a single ADB bind and enumeration,
+the manager's applied, connected and configured flags and a running
+daemon with authorization enabled before the final desktop boundary.
+It also rejects unexpected new FunctionFS setup attempts during video.
+The audio check requires the original core HAL, effects HAL and
+audioserver processes throughout the log, including after desktop
+startup. It rejects audio Binder TimeCheck timeouts. Neither option
+changes the original video-only replay. MidVideoDiag contains fixed
+page events and numeric player state, which cannot replace frame samples.
+
+The earlier dual-core Canvas log passed with `--audio-continuity`.
+In a single-core PixelCopy trial after WebView provider startup, the
+5 s TimeCheck for `IAudioPolicyService::listAudioPorts` expired at
+5015.9 ms. The captured stack was converting a device descriptor to
+an audio port. Audioserver received SIGABRT and init restarted the
+audio services before the first Canvas frame. The audio check rejected
+this log. This observation does not establish a hardware stall or
+prove that WebView caused the restart. The clip is muted.
+
+
 This option sets the initial guest timeout to 4500 seconds. After the
 final focused home sample it checks enforcing mode and requests one
 VIDEO activity for user 0. The secondary logcat reader must include the

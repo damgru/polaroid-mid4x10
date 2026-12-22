@@ -8,7 +8,7 @@ from check_webview_probe import STAMP, video_passed
 # identities and cannot substantiate the user, action and process sequence.
 TRACE = (b"logcat -b events -b system -b main -v threadtime -v uid -v usec "
          b"UserController:I VMcheck:I wm_create_activity:I am_proc_start:I am_crash:I am_anr:I "
-         b"MidWebVideo:I MidWebProbe:I MidWebCanvas:I MidWebPixels:I '*:S' &\n")
+         b"MidWebVideo:I MidWebProbe:I MidWebCanvas:I MidWebPixels:I MidVideoDiag:I '*:S' &\n")
 START = (b'test "$(getenforce)" = Enforcing && '
          b"log -p i -t VMcheck 'starting web video probe after BOOT_COMPLETED' && "
          b"cmd activity start --user 0 -n org.mid4x10.webprobe/.Probe "
@@ -51,18 +51,26 @@ class Video:
                 "missing or failed post-desktop WebView VP9 sequence")
 
 
-def replay(log, secure, *, window=False):
+def replay(log, secure, *, window=False, usb=False, audio_continuity=False):
     """Check a saved DW guest through the muted video and LVDS presentation."""
     from check_pwm import check_handoff, check_sweep
     from check_sd_health import verify_sd_health
-    from monitor_slot import (check_animation, check_lvds_present, check_lvds_renderer,
+    from monitor_slot import (check_animation, check_lvds_present, check_lvds_renderer, check_usb,
                               check_preload_setting, verify_slot_boot)
     from sd_panel import check_android_panel
-    from tee_image import verify_boot_completed, verify_desktop, verify_early_home
+    from tee_image import verify_audio, verify_boot_completed, verify_desktop, verify_early_home
 
     ends = list(END.finditer(log))
     require(len(ends) == 1, "expected one final window boundary")
-    verify_slot_boot(log, secure, dw_card=True)
+    verify_slot_boot(log, secure, dw_card=True, usb=usb)
+    if usb:
+        check_usb(log)
+        require(re.search(rb"^MID4X10-usb=adb,running,1\r?\n", log[:ends[0].start()], re.M),
+                "USB state reported after desktop observation")
+    if audio_continuity:
+        verify_audio(log)
+        require(b"TimeCheck timeout for IAudio" not in log,
+                "audio service timeout during boot or WebView playback")
     check_preload_setting(log, stock=True)
     check_animation(log)
     verify_sd_health(log)
@@ -86,11 +94,19 @@ if __name__ == "__main__":
 
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--window", action="store_true", help="require both window PixelCopy results")
+    parser.add_argument("--usb", action="store_true", help="require dummy_hcd enumeration and USB manager state")
+    parser.add_argument("--audio-continuity", action="store_true",
+                        help="require uninterrupted audio services through the muted video test")
     parser.add_argument("guest", type=Path)
     parser.add_argument("secure", type=Path)
     args = parser.parse_args()
     guest = read_local(args.guest, 16 << 20)
-    replay(guest, read_local(args.secure, 8 << 20), window=args.window)
+    replay(guest, read_local(args.secure, 8 << 20), window=args.window,
+           usb=args.usb, audio_continuity=args.audio_continuity)
+    if args.usb:
+        print("PASS dummy_hcd enumeration and configured ADB with authorization enabled")
+    if args.audio_continuity:
+        print("PASS audio services remained up during muted video playback")
     if re.search(rb"^MID4X10-control-ms=", guest, re.M):
         print("Diagnostic VM with a finalizer timeout override")
     if args.window:

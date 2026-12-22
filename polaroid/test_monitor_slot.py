@@ -702,6 +702,15 @@ cmd() { echo "$i $*"; }
         secure = (folder / "tee.log").read_bytes()
         self.assertIn(b"\nMID4X10-control-ms=60000\r\n", log)
         replay(log, secure)
+        replay(log, secure, audio_continuity=True)
+        with self.assertRaisesRegex(ValueError, "virtual USB controller"):
+            replay(log, secure, usb=True)
+        with self.assertRaisesRegex(ValueError, "audioserver stopped"):
+            replay(log + b"\ninit: Service 'audioserver' (pid 111) received SIGABRT\n",
+                   secure, audio_continuity=True)
+        with self.assertRaisesRegex(ValueError, "audio service timeout"):
+            replay(log + b"\nF/TimeCheck(  111): TimeCheck timeout for IAudioPolicyService::listAudioPorts\n",
+                   secure, audio_continuity=True)
         for bad in (log + b"\nMID4X10-window-end\n", log.replace(b"FRAME_LAST", b"SKIPPED"),
                     log + b"\npresent failed for display 0: BAD_DISPLAY (2)\n"):
             with self.assertRaises(ValueError):
@@ -760,6 +769,7 @@ cmd() { echo "$i $*"; }
             verify.assert_called_once_with(home)
         self.assertEqual(stream.getvalue(), TRACE + START)
         self.assertIn(b"wm_create_activity:I", TRACE)
+        self.assertIn(b"MidVideoDiag:I", TRACE)
         self.assertIn(b"UserController:I", TRACE)
         self.assertEqual(START.count(b"cmd activity start --user 0"), 1)
         trace.verify(home + VIDEO)
