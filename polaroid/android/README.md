@@ -1096,6 +1096,46 @@ had zero occurrences. The ordinary guest had nine in SystemUI and
 three in Settings. A focused launcher sample can coexist with buffer
 timeouts. These counts do not measure lost frames or establish causality.
 
+#### Boot animation and USB guest startup
+
+For an A/B run, start with the same private MID4X10 userdebug VM system
+containing the low-rate pulse clip. Keep the kernel, ramdisk, SD layout,
+virtual USB, audio libraries, watchdog settings and RenderEngine policy
+identical. Use a fresh snapshot for each run.
+
+```sh
+python3 -B polaroid/prepare_vm_copy.py "$PULSE_SYSTEM" "$SKIP_SYSTEM" --vm-skip-pulse
+DW_PULSE_IMAGE="$PULSE_SYSTEM" PYTHONPATH=polaroid python3 -B -m unittest test_prepare_vm_copy
+```
+
+The option checks the original clip and VM defaults, then appends
+`debug.sf.nobootanimation=1` to the copy's system properties. Existing
+animation settings conflict with this test. The clip stays installed.
+Use the normal pulse playback check for the control. For the other run
+omit the request to stage or verify pulse playback (`low_rate=False` in
+`monitor_slot.boot`). In this AOSP build SurfaceFlinger checks the property
+before starting the process. Verify one SurfaceFlinger launch and no
+bootanim service start through screen enable. A message from the skipped
+process itself cannot be required.
+
+Two initial single-core ARMv7 OP-TEE runs gave these guest timestamps
+in seconds. Both used the same AudioPortVector change.
+
+| Event | Pulse | Animation skipped |
+| --- | ---: | ---: |
+| SurfaceFlinger started by init | 106.512 | 83.909 |
+| Zygote preload start | 194.219 | 149.340 |
+| System server run | 245.225 | 184.934 |
+| Package manager ready | 320.953 | 233.916 |
+| Activity manager ready | 385.665 | 281.423 |
+| Enable screen | 471.733 | 363.238 |
+
+The elapsed time from system server run to activity manager ready was
+140.440 s and 96.489 s. The runs already differed before SurfaceFlinger
+could start the animation. Repeat before attributing a speedup. Check
+audio service continuity and launcher focus separately after wake.
+The tablet build retains its animation settings.
+
 #### Timing native APK cleanup in a disposable VM
 
 Apply this patch only to a separate frameworks/base checkout for the

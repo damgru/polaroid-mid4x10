@@ -1,0 +1,18 @@
+{
+  "tadu": 2,
+  "id": "t-709aa574-053a-4c23-b360-ebd07a2d4b05",
+  "title": "Compare startup without the pulse animation on the single-core ARM Android USB guest",
+  "state": "in_progress",
+  "category": "general",
+  "type": "task",
+  "priority": "high",
+  "kind": "task",
+  "created": "2026-12-22",
+  "started": "2026-12-22",
+  "assignees": [
+    "agent:codex"
+  ],
+  "notes": [
+    "First single-core USB guest pair with the same audio library reached enable-screen at 471.733 s with pulse and 363.238 s without. Timing already differs before SurfaceFlinger starts. Launched two fresh snapshots together to repeat, pending audio continuity and desktop checks. VM copy passed e2fsck and readback. 69 tests passed and 45 optional tests skipped."
+  ]
+}

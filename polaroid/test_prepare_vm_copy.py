@@ -125,6 +125,49 @@ class PrivateCopyTest(unittest.TestCase):
             prepare(self.output, other, vm_render_other=True)
         self.assertFalse(other.exists())
 
+    def test_skip_pulse_requires_unambiguous_guest(self):
+        from check_audio_boot import low_rate_clip
+        from prepare_vm_copy import skip_pulse
+        with self.assertRaisesRegex(ValueError, "existing animation"):
+            prepare(self.source, self.output, low_rate=True, vm_skip_pulse=True)
+        self.assertFalse(self.output.exists())
+        props = (b"ro.product.system.device=mid4x10\nro.build.type=userdebug\n"
+                 b"ro.hw_timeout_multiplier=50\nservice.sf.prime_shader_cache=0\n")
+        clip = low_rate_clip()
+        with patch("audit_image.Ext4") as ext, patch("prepare_vm_copy.append_property") as append:
+            fs = ext.return_value
+            fs.read.side_effect = lambda _, path: path == "/system/vendor/etc/build.prop"
+            for fields, reason in (
+                ([props.replace(b"userdebug", b"user")], "userdebug"),
+                ([props.replace(b"multiplier=50", b"multiplier=1")], "userdebug"),
+                ([props, b"different"], "original VM pulse"),
+                ([props + b"debug.sf.nobootanimation=0", clip], "existing boot animation"),
+                ([props, clip, b" debug.sf.boot_animation ?=true"], "existing boot animation"),
+            ):
+                fs.contents.side_effect = fields
+                with self.subTest(reason=reason), self.assertRaisesRegex(ValueError, reason):
+                    skip_pulse(self.source, self.source.parent)
+            append.assert_not_called()
+            fs.contents.side_effect = [props, clip, b"# debug.sf.boot_animation=1"]
+            skip_pulse(self.source, self.source.parent)
+            append.assert_called_once_with(self.source, self.source.parent, fs, "/system/build.prop",
+                                           props, b"debug.sf.nobootanimation=1")
+
+    @unittest.skipUnless(os.getenv("DW_PULSE_IMAGE"), "requires a private pulse guest")
+    def test_skip_pulse_copy(self):
+        from audit_image import Ext4
+        source = Path(os.environ["DW_PULSE_IMAGE"])
+        before = Ext4(source)
+        path = "/system/build.prop"
+        old = before.contents(path)
+        prepare(source, self.output, vm_skip_pulse=True)
+        after = Ext4(self.output)
+        self.assertEqual(after.contents(path), old + b"\ndebug.sf.nobootanimation=1\n")
+        self.assertEqual(before.contents(path), old)
+        self.assertEqual(before.label(path), after.label(path))
+        clip = "/system/media/bootanimation.zip"
+        self.assertEqual(before.contents(clip), after.contents(clip))
+
     def test_timed_render_requires_queue_probe(self):
         from prepare_vm_copy import ordinary_render_thread
         with self.assertRaisesRegex(ValueError, "one RenderEngine"):

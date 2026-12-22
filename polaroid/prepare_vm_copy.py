@@ -137,6 +137,30 @@ def ordinary_render_thread(work, tmp, *, timed=False):
     append_property(work, tmp, fs, path, data, RE_SCHED + b"=true")
 
 
+def skip_pulse(work, tmp):
+    """Suppress SurfaceFlinger's animation start in an existing VM pulse image."""
+    from audit_image import Ext4, PROP_ROOTS
+    from check_audio_boot import low_rate_clip
+
+    fs = Ext4(work)
+    path = "/system/build.prop"
+    data = fs.contents(path)
+    for key, expected in ((b"ro.build.type", b"userdebug"), (b"ro.product.system.device", b"mid4x10"),
+                          (b"ro.hw_timeout_multiplier", b"50"), (b"service.sf.prime_shader_cache", b"0")):
+        require(re.findall(rb"^" + re.escape(key) + rb"=(.*)$", data, re.M) == [expected],
+                "expected MID4X10 userdebug VM properties")
+    require(fs.contents("/system/media/bootanimation.zip") == low_rate_clip(),
+            "expected original VM pulse animation")
+    for root in PROP_ROOTS:
+        for suffix in ("/build.prop", "/etc/build.prop"):
+            props = root + suffix
+            if props == path or fs.read("stat", props):
+                content = data if props == path else fs.contents(props)
+                require(not re.search(rb"^\s*debug\.sf\.(?:nobootanimation|boot_animation)\s*\??=", content, re.M),
+                        "existing boot animation setting")
+    append_property(work, tmp, fs, path, data, b"debug.sf.nobootanimation=1")
+
+
 def append_property(work, tmp, fs, path, data, setting):
     label = fs.label(path)
     mode = rb"regular\s+Mode:\s+(0600|0644)\b"
@@ -304,7 +328,8 @@ def add_preopt(work, tmp, out):
 def prepare(source, output, *, lvds_egl=None, low_rate=False, preopt_out=None, widgets=None,
             vm_logcat=False, vm_wake=False, vm_render_other=False, vm_repeat=False, vm_gesture=False,
             vm_animator_scale=None, vm_install_codec=None, vm_codec_memfd=False, vm_codec_surface=False,
-            vm_timed_render_other=False):
+            vm_timed_render_other=False, vm_skip_pulse=False):
+    require(not (low_rate and vm_skip_pulse), "skip pulse requires an existing animation")
     require(not (vm_render_other and vm_timed_render_other), "choose one RenderEngine profile")
     require(not vm_codec_surface or vm_install_codec is not None, "Surface needs --vm-install-codec")
     require(not vm_codec_memfd or vm_install_codec is not None, "memfd test requires --vm-install-codec")
@@ -335,6 +360,8 @@ def prepare(source, output, *, lvds_egl=None, low_rate=False, preopt_out=None, w
             add_widgets(work, tmp, widgets)
         if vm_render_other or vm_timed_render_other:
             ordinary_render_thread(work, tmp, timed=vm_timed_render_other)
+        if vm_skip_pulse:
+            skip_pulse(work, tmp)
         if vm_logcat or vm_wake:
             add_vm_logcat(work, tmp, wake=vm_wake, repeat=vm_repeat, gesture=vm_gesture,
                           animator_scale=vm_animator_scale, codec=vm_install_codec, codec_surface=vm_codec_surface)
@@ -382,11 +409,13 @@ if __name__ == "__main__":
                         help="request SCHED_OTHER for RenderEngine in a software-rendered userdebug VM")
     parser.add_argument("--vm-timed-render-other", action="store_true",
                         help="request SCHED_OTHER only on a userdebug copy with the AssetManager queue probe")
+    parser.add_argument("--vm-skip-pulse", action="store_true",
+                        help="suppress boot animation in a userdebug VM copy with an existing pulse clip")
     args = parser.parse_args()
     prepare(args.source, args.output, lvds_egl=args.lvds_egl, low_rate=args.low_rate,
             preopt_out=args.preopt_out, widgets=args.widgets, vm_logcat=args.vm_logcat, vm_wake=args.vm_wake,
             vm_render_other=args.vm_render_other, vm_timed_render_other=args.vm_timed_render_other,
-            vm_repeat=args.vm_repeat, vm_gesture=args.vm_gesture,
+            vm_repeat=args.vm_repeat, vm_gesture=args.vm_gesture, vm_skip_pulse=args.vm_skip_pulse,
             vm_animator_scale=args.vm_animator_scale, vm_install_codec=args.vm_install_codec,
             vm_codec_memfd=args.vm_codec_memfd, vm_codec_surface=args.vm_codec_surface)
     print("Private ext4 VM copy ready. Verify file contents again after edits.")
