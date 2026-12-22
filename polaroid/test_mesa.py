@@ -168,6 +168,29 @@ class MesaTest(unittest.TestCase):
                            b"Rockchip client rejected invalid or unsupported DMA-BUF"):
                 self.assertEqual(marker in data, enabled)
 
+    def test_split_mapper_requires_distinct_devices_and_both_readbacks(self):
+        from ram.mapper_render import verify
+
+        log = b"""VKMS separate devices card0 renderD129 verified
+VKMS Mapper5 uid=10064 card0=EACCES renderD129 1024x600 CPU pixels verified
+VKMS card0 readback confirmed 1024x600 pixels=614400
+VKMS Mapper5 uid=10064 card0=EACCES renderD129 1x1 CPU pixels verified
+VKMS card0 readback confirmed 1x1 pixels=1
+VKMS mapper PASS
+MIDB147PCE51: Android child exited cleanly
+"""
+        self.assertTrue(verify(log, False, split=True))
+        single = log.split(b"\n", 1)[1].replace(b"renderD129", b"renderD128")
+        self.assertTrue(verify(single, False))
+        for bad in (single, log.split(b"\n", 1)[1], log.replace(b"129 1x1", b"128 1x1"),
+                    log.replace(b"614400", b"614399"), log + b"Kernel panic"):
+            with self.subTest(log=bad), self.assertRaises(ValueError):
+                verify(bad, False, split=True)
+        with self.assertRaises(ValueError):
+            verify(log, False)
+        with self.assertRaises(ValueError):
+            verify(log, True, split=True)
+
     def test_lima_selection(self):
         src = Path(__file__).parent / "android/test_lima_client.cc"
         with tempfile.TemporaryDirectory() as tmp:

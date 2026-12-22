@@ -78,7 +78,7 @@ def compile_metadata(aosp, system, library):
     ], check=True)
 
 
-def payload(system, executable, library, control, mode=None, mapper=None):
+def payload(system, executable, library, control, mode=None, mapper=None, *, split=False):
     vendor = system / "vendor/lib"
     roots = (system / "lib/bootstrap", vendor, system / "lib", system / "system_ext/lib")
     files = {"libminigbm_gralloc.so": library}
@@ -107,6 +107,8 @@ def payload(system, executable, library, control, mode=None, mapper=None):
         ("system/bin/linker", 0o100755, (system / "bin/bootstrap/linker").read_bytes()),
         ("system/bin/probe", 0o100755, executable.read_bytes()),
     ])
+    if split:
+        entries.append(("split", 0o100444, b""))
     if control:
         entries.append(("control", 0o100444, b""))
     if mode:
@@ -118,9 +120,12 @@ def payload(system, executable, library, control, mode=None, mapper=None):
     return build(thumb=True, extra=entries, first_stage=True)
 
 
-def verify(log, control, mode=None, require_reserved=False):
+def verify(log, control, mode=None, require_reserved=False, *, split=False):
     reserved = True
-    expected = []
+    if split and control:
+        raise ValueError("the legacy control requires a single device")
+    render = b"renderD129" if split else b"renderD128"
+    expected = [b"VKMS separate devices card0 renderD129 verified"] if split else []
     if control:
         expected.append(b"VKMS control: renderD128 imported 1024x600, valid lock rejected")
         expected.append(b"VKMS control PASS")
@@ -134,7 +139,7 @@ def verify(log, control, mode=None, require_reserved=False):
                 else:
                     expected.append(prefix + b"verified")
             expected.extend([
-                b"VKMS Mapper5 uid=10064 card0=EACCES renderD128 " + size + b" CPU pixels verified",
+                b"VKMS Mapper5 uid=10064 card0=EACCES " + render + b" " + size + b" CPU pixels verified",
                 b"VKMS card0 readback confirmed " + size + b" pixels=" + count,
             ])
             if mode:
@@ -154,6 +159,8 @@ def main():
     parser.add_argument("--product", type=Path, required=True, help="OUT/target/product/mid4x10")
     parser.add_argument("--kernel", type=Path, required=True, help="ARM zImage with built-in VKMS render node")
     parser.add_argument("--driver", type=Path, action="append", required=True)
+    parser.add_argument("--split", action="store_true",
+                        help="force PRIME imports on a separate VKMS device via configfs")
     parser.add_argument("--negative-driver", type=Path)
     parser.add_argument("--metadata", action="store_true", help="test shared standard metadata")
     parser.add_argument("--require-reserved", action="store_true",
@@ -161,6 +168,8 @@ def main():
     parser.add_argument("--mapper", type=Path, help="override product mapper.minigbm.so")
     parser.add_argument("--timeout", type=int, default=60)
     args = parser.parse_args()
+    if args.split and args.negative_driver:
+        parser.error("--negative-driver requires a single device")
     if args.timeout <= 0:
         parser.error("timeout must be positive")
     if args.mapper and (args.mapper.is_symlink() or not args.mapper.is_file()):
@@ -180,16 +189,16 @@ def main():
             if not control and (args.metadata or args.require_reserved):
                 compile_metadata(args.aosp.resolve(), system, library)
                 for mode in ("heap", "memfd"):
-                    image = payload(system, executable, library, control, mode, args.mapper)
+                    image = payload(system, executable, library, control, mode, args.mapper, split=args.split)
                     log = run_guest(args.kernel, image, 512, cpus=1, timeout=args.timeout)
-                    ok = verify(log, control, mode, args.require_reserved)
+                    ok = verify(log, control, mode, args.require_reserved, split=args.split)
                     print(f"Case {index} {mode} standard metadata passed.",
                           "Reserved region verified." if ok else "WARNING getReservedRegion failed.")
-            image = payload(system, executable, library, control, mapper=args.mapper)
+            image = payload(system, executable, library, control, mapper=args.mapper, split=args.split)
             log = run_guest(args.kernel, image, 512, cpus=1, timeout=args.timeout)
-            verify(log, control)
+            verify(log, control, split=args.split)
             print(f"Case {index} passed:", "expected MAP_DUMB lock rejection" if control else
-                  "Mapper5 renderD128 + card0 readback, 1024x600 and 1x1")
+                  f"Mapper5 renderD{129 if args.split else 128} + card0 readback, 1024x600 and 1x1")
 
 
 if __name__ == "__main__":

@@ -3,6 +3,7 @@
 #include <hardware/gralloc.h>
 #include <dlfcn.h>
 #include <sys/stat.h>
+#include <sys/mount.h>
 #include <sys/socket.h>
 #include <dirent.h>
 #include <sys/sysmacros.h>
@@ -86,9 +87,36 @@ static void transfer(int sock, Packet& p, bool sending, int count) {
 // CPU-render a coordinate-dependent RGBA pattern. No EGL or SurfaceFlinger here.
 static uint32_t color(int x, int y) { return 0xff000000u | ((x * 237 + y * 1337) ^ 0x43ac2f); }
 
-static void client(int sock, bool control, int count) {
+// A second VKMS instance forces PRIME attachment instead of the same-device
+// GEM shortcut. Expose only its render node, never the producer's render node.
+static void second_device() {
+    CHECK(mkdir("/vkms-test", 0700) == 0);
+    CHECK(mount("none", "/vkms-test", "configfs", MS_NODEV | MS_NOSUID | MS_NOEXEC, nullptr) == 0);
+    CHECK(mkdir("/vkms-test/vkms/peer", 0700) == 0);
+    CHECK(chdir("/vkms-test/vkms/peer") == 0);
+    CHECK(!mkdir("planes/p0", 0700) && !mkdir("crtcs/c0", 0700));
+    CHECK(!mkdir("encoders/e0", 0700) && !mkdir("connectors/out0", 0700));
+    const char* crtc = "/vkms-test/vkms/peer/crtcs/c0";
+    CHECK(!symlink(crtc, "planes/p0/possible_crtcs/c0"));
+    CHECK(!symlink(crtc, "encoders/e0/possible_crtcs/c0"));
+    CHECK(!symlink("/vkms-test/vkms/peer/encoders/e0", "connectors/out0/possible_encoders/e0"));
+    auto enable = [](const char* path) {
+        int fd = open(path, O_WRONLY);
+        CHECK(fd >= 0 && write(fd, "1", 1) == 1 && !close(fd));
+    };
+    enable("planes/p0/type");
+    enable("enabled");
+    CHECK(!chdir("/"));
+    struct stat display{}, render{};
+    CHECK(!stat("/sys/class/drm/card0/device", &display));
+    CHECK(!stat("/sys/class/drm/renderD129/device", &render));
+    CHECK(display.st_dev == render.st_dev && display.st_ino != render.st_ino);
+    dprintf(1, "VKMS separate devices card0 renderD129 verified\n");
+}
+
+static void client(int sock, bool control, int count, unsigned render) {
     CHECK(setgroups(0, nullptr) == 0 && setgid(10064) == 0 && setuid(10064) == 0);
-    CHECK(geteuid() == 10064 && !holds(0) && !holds(128));
+    CHECK(geteuid() == 10064 && !holds(0) && !holds(128) && !holds(129));
     CHECK(open("/dev/dri/card0", O_RDWR) == -1 && errno == EACCES);
     char marker;
     CHECK(read(sock, &marker, 1) == 1 && marker == 'R');
@@ -127,7 +155,7 @@ static void client(int sock, bool control, int count) {
             region = check(&api, imported, p.w, p.h, p.stride, access("/heap", F_OK) == 0);
             CHECK(region >= 0);
         }
-        CHECK(!holds(0) && holds(128));
+        CHECK(!holds(0) && holds(render) && !holds(render == 129 ? 128 : 129));
         void* v = nullptr;
         CHECK(api.lock(imported, kCpu, {0, 0, p.w + 1, p.h}, -1, &v) == AIMAPPER_ERROR_BAD_VALUE);
         AIMapper_Error rc = api.lock(imported, kCpu, {0, 0, p.w, p.h}, -1, &v);
@@ -152,9 +180,9 @@ static void client(int sock, bool control, int count) {
         for (int y = 0; y < p.h; ++y)
             for (int x = 0; x < p.w; ++x) CHECK(pixels[y * p.stride + x] == color(x, y));
         CHECK(!api.unlock(imported, &fence) && fence == -1 && !api.freeBuffer(imported));
-        CHECK(!holds(0) && holds(128));
-        dprintf(1, "VKMS Mapper5 uid=10064 card0=EACCES renderD128 %dx%d CPU pixels verified\n",
-                p.w, p.h);
+        CHECK(!holds(0) && holds(render) && !holds(render == 129 ? 128 : 129));
+        dprintf(1, "VKMS Mapper5 uid=10064 card0=EACCES renderD%u %dx%d CPU pixels verified\n",
+                render, p.w, p.h);
         CHECK(write(sock, region ? "Y" : "R", 1) == 1);
     }
     _exit(0);
@@ -176,14 +204,20 @@ extern "C" void _start() {
     }
     // The control predates allocator role detection. Only expose the render
     // node after its producer has opened card0. Client sees both in all runs.
-    if (!control) CHECK(mknod("/dev/dri/renderD128", S_IFCHR | 0666, makedev(226, 128)) == 0);
+    bool split = access("/split", F_OK) == 0;
+    if (split) second_device();
+    unsigned render = split ? 129 : 128;
+    if (!control) {
+        const char* node = split ? "/dev/dri/renderD129" : "/dev/dri/renderD128";
+        CHECK(mknod(node, S_IFCHR | 0666, makedev(226, render)) == 0);
+    }
     int s[2];
     CHECK(!socketpair(AF_UNIX, SOCK_SEQPACKET, 0, s));
     pid_t pid = fork();
     CHECK(pid >= 0);
     if (!pid) {
         close(s[0]);
-        client(s[1], control, count);
+        client(s[1], control, count, render);
     }
     close(s[1]);
     setprogname("android.hardware.graphics.allocator-service.minigbm");
@@ -191,7 +225,7 @@ extern "C" void _start() {
         dlsym(load("gralloc.minigbm.so"), HAL_MODULE_INFO_SYM_AS_STR));
     alloc_device_t* alloc = nullptr;
     CHECK(hal && !gralloc_open(&hal->common, &alloc) && alloc);
-    CHECK(holds(0) && !holds(128));
+    CHECK(holds(0) && !holds(128) && !holds(129));
     if (control) CHECK(mknod("/dev/dri/renderD128", S_IFCHR | 0666, makedev(226, 128)) == 0);
     CHECK(write(s[0], "R", 1) == 1);
     for (int n = 0; n < 2; ++n) {

@@ -852,13 +852,20 @@ python3 -B polaroid/ram/mapper_render.py --aosp "$AOSP" --product "$PRODUCT_OUT"
   --mapper "$lab/lvds-mapper/mapper.minigbm.so" --require-reserved
 ```
 
-Only the test build accepts VKMS for both roles. The ARM test passed with
-both metadata backings, a 64-byte client region and bidirectional pixel
-checks at 1024×600 and 1×1. Substituting the Lima build on VKMS failed at
-gralloc_open as expected. Keep both builds outside the product pending
-a real two-device test. VKMS cannot establish cross-driver attachment,
-GPU synchronization, Mesa rendering or physical scanout. Never install
-the VKMS test library on hardware.
+Only the test build accepts VKMS for both roles. Repeat the command with
+`--split` on a VM kernel with configfs and VKMS render support. The probe
+creates a second VKMS device via configfs and checks that the sysfs
+parents of card0 and renderD129 are distinct. It exposes no renderD128.
+This exercises PRIME import between devices instead of reusing a GEM
+object on the same device. The legacy negative control needs one device.
+
+Both modes passed ARM Mapper5 CPU write and readback at 1024×600 and 1×1,
+with and without metadata. Both DMA heap and memfd runs checked the
+64-byte reserved region. The Lima library refused VKMS at gralloc_open
+in the two-device guest. Keep both builds outside the product pending
+a Rockchip-to-Lima test. Two VKMS instances cannot prove cross-driver
+compatibility, GPU synchronization, Mesa rendering or physical scanout.
+Never install the VKMS test library on hardware.
 
 ### PWM backlight policy
 
