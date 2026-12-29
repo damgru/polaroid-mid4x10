@@ -1414,6 +1414,9 @@ cmd() {
         invalid = run(fixture.replace(readback, b'get-brightness) echo 0.1'))
         self.assertNotIn(b"MID4X10-reapply", invalid)
         self.assertIn(b"MID4X10-brightness-timeout", invalid)
+        self.assertIn(b"MID4X10-brightness-wait=setting\n", invalid)
+        self.assertNotIn(b"MID4X10-brightness-wait=", run(fixture))
+        self.assertLess(max(map(len, secure_guest.BRIGHTNESS_SWEEP.splitlines())), 4096)
         late = fixture.replace(b'echo "  mScreenBrightness=$v"',
                                b'if [ "$wait_s" = 8 ]; then echo "  mScreenBrightness=0.1"; '
                                b'else echo "  mScreenBrightness=$v"; fi')
@@ -1422,6 +1425,9 @@ cmd() {
                              (b"mActualBacklight=$v", b"mActualBacklight=0.1"),
                              (b"mBacklightChangeInProgress=false", b"mBacklightChangeInProgress=true")):
             result = run(fixture.replace(field, stale))
+            reason = {b"mScreenUpdatePending=false": b"pending", b"mActualBacklight=$v": b"backlight",
+                      b"mBacklightChangeInProgress=false": b"changing"}[field]
+            self.assertIn(b"MID4X10-brightness-wait=" + reason + b"\n", result)
             self.assertIn(b"MID4X10-brightness-timeout", result)
             self.assertNotIn(b"MID4X10-request=0.75", result)
         pending = fixture.replace(b'echo "  mBacklightChangeInProgress=false"',

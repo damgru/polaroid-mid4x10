@@ -66,7 +66,7 @@ BRIGHTNESS_SWEEP = (
     # Do not advance to the next level on a stale or failed display dump.
     b'cmd display set-brightness "$v" || break; applied=0; retried=0; '
     b'for wait_s in 8 3 3 3; do sleep "$wait_s"; '
-    b'level=$(cmd display get-brightness) || continue; '
+    b'reason=readback; level=$(cmd display get-brightness) || continue; reason=setting; '
     b'case "$v:$level" in 0.25:0.25|0.25:0.2519685|0.75:0.75|0.75:0.7519685|0.5:0.5) ;; '
     # A late update may restore the previous step, including its rounded
     # value. Retry only that case once, within the original polling budget.
@@ -79,10 +79,19 @@ BRIGHTNESS_SWEEP = (
     # returns. Wait for the modulator to finish that call as well.
     b'grep -E "^  m(ScreenState|ScreenBrightness|ScreenUpdatePending|ActualBacklight|'
     b'BacklightChangeInProgress)=|^ok$|DUMP TIMEOUT|Permission Denial|Permission denied"); '
+    # Report only fixed categories on timeout. Never print raw display dumps.
+    b'case "$state" in *"DUMP TIMEOUT"*) reason=dump-timeout;; '
+    b'*"Permission Denial"*|*"Permission denied"*) reason=permission;; '
+    b'*"mScreenState=OFF"*) reason=off;; '
+    b'*"mScreenUpdatePending=true"*) reason=pending;; '
+    b'*"mBacklightChangeInProgress=true"*) reason=changing;; '
+    b'*"mScreenBrightness=$level"[[:space:]]*"mActualBacklight=$level"[[:space:]]*) reason=dump;; '
+    b'*"mScreenBrightness=$level"[[:space:]]*) reason=backlight;; '
+    b'*"mScreenBrightness="*) reason=display-level;; *) reason=dump;; esac; '
     b'[ "$state" = "$(printf "  mScreenState=ON\\n  mScreenBrightness=%s\\n  mScreenUpdatePending=false'
     b'\\n  mActualBacklight=%s\\n  mBacklightChangeInProgress=false\\nok" "$level" "$level")" ] || continue; '
     b'applied=1; echo MID4X10-result=$level; break; done; '
-    b'[ "$applied" = 1 ] || { echo MID4X10-brightness-timeout; break; }; done; '
+    b'[ "$applied" = 1 ] || { echo MID4X10-brightness-timeout; echo MID4X10-brightness-wait=$reason; break; }; done; '
     b"dumpsys -t 20 display | grep -iE 'BrightnessReason|mScreenBrightness=|mScreenState='; "
     b"else echo MID4X10-display-timeout; fi; echo MID4X10-brightness-end\n"
 )

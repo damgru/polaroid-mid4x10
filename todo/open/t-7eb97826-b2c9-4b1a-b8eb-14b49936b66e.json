@@ -12,6 +12,7 @@
     "agent:codex"
   ],
   "notes": [
-    "First memfd boot resumed AudioTrack with 1472460 frames, 330 bursts. AudioTrack releaseBuffer counts client frames, not unique PCM. Compare repeat and instrument the sink."
+    "First memfd boot resumed AudioTrack with 1472460 frames, 330 bursts. AudioTrack releaseBuffer counts client frames, not unique PCM. Compare repeat and instrument the sink.",
+    "New client measurement confirmed 330 and 331 bursts of 4462 frames on repeat. Need independent sink measurement and comparison to source tone sequence."
   ]
 }

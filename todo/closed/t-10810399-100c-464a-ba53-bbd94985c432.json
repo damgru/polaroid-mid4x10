@@ -2,7 +2,7 @@
   "tadu": 2,
   "id": "t-10810399-100c-464a-ba53-bbd94985c432",
   "title": "Enable memfd_class for split VM audio policy WebView control block",
-  "state": "in_progress",
+  "state": "done",
   "category": "general",
   "type": "task",
   "priority": "high",
@@ -13,5 +13,10 @@
   ],
   "notes": [
     "Both strategy boots failed in enforcing mode with app write denial for audioserver_tmpfs:file. Extended trace shows AudioTrack control block failure and AAudio error. Split VM compiler validated one-bit delta, guest reports memfd_class=1. Verify Opus playback and watch for other denied clients."
+  ],
+  "closed": "2026-12-29",
+  "result": "Enable memfd_class for split VM audio policy WebView control block",
+  "evidence": [
+    "Two consecutive split-policy boots confirmed memfd_class=1, no audio shared memory denial and successful AAudio open and start after resume. Application callback intermittent and sink fidelity unverified, tracked separately."
   ]
 }

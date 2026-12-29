@@ -7397,6 +7397,28 @@ The board checker now distinguishes Chromium C++ warnings in post-desktop
 uid/threadtime logcat from kernel warnings. The observed DNS configuration
 warning still matters for future internet tests.
 
+A second boot with the same system also reached both window samples,
+HTTP 206 and Opus decoding. AAudio opened and started after resume and
+AudioTrack reported 1476922 frames (331 bursts). No media callback
+was observed this time, so the Activity failed. To compare the resumed
+client across extended traces with AAudio:V and AudioTrack:V use
+
+```sh
+python3 -B polaroid/check_web_audio.py "$LOGS/normal.log"
+```
+
+This reports the legacy stream burst size, client frame count and
+callback presence between the two window markers. It checks the app
+UID, PID, audio worker TID and AAudio stream number and rejects ambiguous
+clients. It does not replace the strict playback or boot checks.
+
+The repeated 50 percent brightness timeout occurred with a final dump
+showing 0.5 but the PWM write again arrived after the test. Future
+sweeps add a fixed MID4X10-brightness-wait category on timeout for
+the last readback, setting, display dump or pending backlight state.
+The observation budget and pass criteria remain unchanged. The new
+categories have been exercised with simulated Android commands only.
+
 #### First complete VP9 window run in the four-core VM
 
 The first sRGB run passed on four virtual ARMv7 cores with 1 GiB RAM,
