@@ -15,6 +15,7 @@
     "First memfd guest passed 25 and 75 percent. Final dump showed 0.7519685 after timeout. PWM 924 arrived after end. Repeating without deadline changes.",
     "Repeated timeout with final mScreenBrightness=0.5 but PWM 924 after end. Added host-tested fixed wait categories. Collect category on next guest.",
     "First mixer boot reported changing at 25 percent. PWM duty 458 followed the timeout. The last display dump is insufficient to identify where the modulator waited.",
-    "Observed changing at 25 and 75 percent in separate boots. Added two conditional read-only probes only on exact target dumps with a busy backlight modulator. Host shell tests pass including stalled transitions, stale targets and late PWM rejection. Need new guest sweep."
+    "Observed changing at 25 and 75 percent in separate boots. Added two conditional read-only probes only on exact target dumps with a busy backlight modulator. Host shell tests pass including stalled transitions, stale targets and late PWM rejection. Need new guest sweep.",
+    "Replayed 75 percent timeout. Kernel cgroup printk split the complete HWC association from CRLF. Recover both records only with both terminators. Panel and handoff now pass on that log, full sweep still correctly fails. 200 tests passed, 67 skipped."
   ]
 }

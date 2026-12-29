@@ -60,7 +60,13 @@ rockchip-drm display-subsystem: bound lvds (ops)
                 b"I/drmhwc  (  370): Associated backlight backlight with display 0\n")
         lit = log.replace(b"Display 0 (", info + b"Display 0 (")
         check_android_panel(lit, backlight=True)
-        for bad in (log, lit.replace(b"max=255", b"max=1"), lit.replace(b"370): Associated", b"371): Associated"),
+        event = b"[  265.542675] libprocessgroup: Created cgroup /sys/fs/cgroup/system/uid_1000/pid_474"
+        mixed = lit.replace(b"with display 0\n", b"with display 0" + event + b"\r\n\r\n")
+        check_android_panel(mixed, backlight=True)
+        for bad in (mixed.replace(b"\r\n\r\n", b"\r\n"), mixed.replace(event, event + b" truncated"),
+                    mixed.replace(b"370): Associated", b"371): Associated"),
+                    mixed.replace(b"with display 0", b"with display 1"),
+                    log, lit.replace(b"max=255", b"max=1"), lit.replace(b"370): Associated", b"371): Associated"),
                     lit + b' avc: denied { read } name="bl_power" scontext=u:r:hal_graphics_composer_default:s0',
                     lit + b" permissive=1", lit.replace(b"with display 0", b"with display 1")):
             with self.assertRaises(ValueError):

@@ -109,6 +109,12 @@ def check_android_panel(log, *, backlight=False):
     """Distinguish a real HWC assignment from a process start or headless display."""
     from check_graphics_boot import check_services
 
+    # The kernel can print a cgroup event between a complete HWC
+    # association and its CRLF. Require both terminators and keep the event.
+    if backlight:
+        log = re.sub(rb"^(I/drmhwc *\( *\d+\): Associated backlight backlight with display 0)"
+                     rb"(\[ *\d+\.\d{6}\] libprocessgroup: Created cgroup /sys/fs/cgroup/system/"
+                     rb"uid_\d+/pid_\d+)\r\n\r\n", rb"\1\n\2\n", log, flags=re.M)
     log = log.replace(b"\r", b"")
     policy = log.find(b"init: Loading SELinux policy")
     require(log.count(b"Kernel command line:") == 1 and policy > 0 and
