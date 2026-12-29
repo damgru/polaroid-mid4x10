@@ -415,6 +415,26 @@ def desktop_exit_report(log):
                 if re.compile(timeout, re.M).search(log, event.end(), death.start()):
                     detail += " after " + resource.split(b".")[-1].decode("ascii") + " finalizer timeout"
                     break
+            # SIGKILL alone does not distinguish memory pressure from framework action.
+            parents = re.findall(rb"init: \.\.\. started service 'zygote' has pid ([1-9]\d*)\r*$",
+                                 log[:event.start()], re.M)
+            if len(parents) == 1:
+                signal = (rb"^I/Zygote *\( *" + parents[0] + rb"\): Process " + pid
+                          + rb" exited due to signal 9 \(Killed\)\r*\n")
+                if re.compile(signal, re.M).search(*bounds):
+                    detail += " (SIGKILL)"
+            am = (rb"^I/am_kill *\( *" + server + rb"\): \[0," + pid + b"," + re.escape(package)
+                  + rb",-?\d+,[^\r\n]+,-?\d+\]\r*\n")
+            if re.compile(am, re.M).search(*bounds):
+                detail += " with ActivityManager kill event"
+            killers = re.findall(rb"init: \.\.\. started service 'lmkd' has pid ([1-9]\d*)\r*$",
+                                 log[:event.start()], re.M)
+            if len(killers) == 1:
+                lmk = (rb"^I/lowmemorykiller *\( *" + killers[0] + rb"\): Kill '" + re.escape(package)
+                       + rb"' \(" + pid + rb"\), uid " + uid + rb", oom_score_adj -?\d+ to free \d+kB rss,"
+                       + rb" [^\r\n]+\r*\n")
+                if re.compile(lmk, re.M).search(*bounds):
+                    detail += " with lmkd kill event"
             return "desktop process exited during LVDS observation: " + detail
     return None
 

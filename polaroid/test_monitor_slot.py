@@ -1150,6 +1150,31 @@ cmd() { echo "$i $*"; }
                          (b"launcher3", b"systemui"), (b"launcher3", b"launcher3:other")):
             self.assertFalse(stop(start + died.replace(old, new)))
 
+    def test_desktop_exit_kill_evidence(self):
+        from monitor_slot import desktop_exit_report
+        for tag in (b"am_kill:I", b"lowmemorykiller:I"):
+            self.assertIn(tag, secure_guest.LVDS_DESKTOP_LOG.split())
+        services = (b"init: ... started service 'zygote' has pid 346\r\n"
+                    b"init: ... started service 'lmkd' has pid 236\r\n")
+        start = b"I/am_proc_start( 611): [0,1609,10066,com.android.launcher3,bound-service,{}]\n"
+        died = b"I/am_proc_died( 611): [0,1609,com.android.launcher3,0,5]\n"
+        signal = b"I/Zygote  ( 346): Process 1609 exited due to signal 9 (Killed)\r\n"
+        am = b"I/am_kill ( 611): [0,1609,com.android.launcher3,0,private reason,256]\n"
+        lmk = (b"I/lowmemorykiller( 236): Kill 'com.android.launcher3' (1609), uid 10066, "
+               b"oom_score_adj 0 to free 4321kB rss, 200kB anon rss, 0kb swap\n")
+        basic = "desktop process exited during LVDS observation: com.android.launcher3"
+
+        def report(events):
+            return desktop_exit_report(services + start + events + died)
+
+        self.assertEqual(report(signal), basic + " (SIGKILL)")
+        self.assertEqual(report(am + signal), basic + " (SIGKILL) with ActivityManager kill event")
+        self.assertEqual(report(lmk + signal), basic + " (SIGKILL) with lmkd kill event")
+        for record, field in ((signal, b"346"), (am, b"611"), (lmk, b"236"), (lmk, b"10066"),
+                              (am, b"launcher3"), (lmk, b"launcher3"), (signal, b"1609")):
+            self.assertEqual(report(record.replace(field, b"other")), basic)
+            self.assertEqual(desktop_exit_report(services + record + start + died + record), basic)
+
     def test_desktop_exit_anr_attribution(self):
         from monitor_slot import desktop_exit_report
         start = b"I/am_proc_start(  611): [0,1609,10066,com.android.systemui,bound-service,{}]\r\n"

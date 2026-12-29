@@ -7416,8 +7416,13 @@ The repeated 50 percent brightness timeout occurred with a final dump
 showing 0.5 but the PWM write again arrived after the test. Future
 sweeps add a fixed MID4X10-brightness-wait category on timeout for
 the last readback, setting, display dump or pending backlight state.
-The observation budget and pass criteria remain unchanged. The new
-categories have been exercised with simulated Android commands only.
+The observation budget and pass criteria remain unchanged. Host tests cover the wait categories. During the first mixer boot the
+25 percent step reported changing, then PWM duty 458 after the timeout.
+Launcher3 exited before the measurement. The matching Zygote reported
+SIGKILL. This trace cannot identify the sender. The LVDS filter for
+subsequent boots includes am_kill and lowmemorykiller records. The
+desktop report separates the signal from matching ActivityManager
+and lmkd events without copying free-form reasons.
 
 #### Measure the WebView fixture at the AudioFlinger mixer
 

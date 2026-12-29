@@ -13,6 +13,7 @@
   ],
   "notes": [
     "First memfd guest passed 25 and 75 percent. Final dump showed 0.7519685 after timeout. PWM 924 arrived after end. Repeating without deadline changes.",
-    "Repeated timeout with final mScreenBrightness=0.5 but PWM 924 after end. Added host-tested fixed wait categories. Collect category on next guest."
+    "Repeated timeout with final mScreenBrightness=0.5 but PWM 924 after end. Added host-tested fixed wait categories. Collect category on next guest.",
+    "First mixer boot reported changing at 25 percent. PWM duty 458 followed the timeout. The last display dump is insufficient to identify where the modulator waited."
   ]
 }

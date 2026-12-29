@@ -1,0 +1,17 @@
+{
+  "tadu": 2,
+  "id": "t-219bbfdb-82f6-4b72-9cb1-00fcc7e9f211",
+  "title": "Diagnose Launcher3 SIGKILL during four-core boot before desktop",
+  "state": "in_progress",
+  "category": "general",
+  "type": "task",
+  "priority": "high",
+  "created": "2026-12-29",
+  "started": "2026-12-29",
+  "assignees": [
+    "agent:codex"
+  ],
+  "notes": [
+    "First mixer boot rejected before playback. Zygote confirms Launcher3 SIGKILL without sender evidence. Added LMKD and ActivityManager kill tags and process matching for subsequent VM runs."
+  ]
+}

@@ -101,7 +101,7 @@ BRIGHTNESS = BRIGHTNESS_LOG + BRIGHTNESS_SWEEP
 LVDS_DESKTOP_LOG = BRIGHTNESS_LOG.replace(
     b"ActivityManager:W", b"ActivityManager:I AudioPolicyInterfaceImpl:I LockSettingsService:I uc_send_user_broadcast:I HWUI:W MidRenderDelete:I MidRenderRetire:I libEGL:W "
     b"minigbm:I gralloc4:W WebViewZygoteInit:I WebViewZygote:W ZygoteProcess:I "
-    b"am_proc_start:I am_proc_bound:I am_proc_died:I wm_restart_activity:I "
+    b"am_proc_start:I am_proc_bound:I am_proc_died:I am_kill:I lowmemorykiller:I wm_restart_activity:I "
     b"ApkAssetsTime:W AssetManagerTime:W wm_resume_activity:I wm_set_resumed_activity:I wm_on_top_resumed_gained_called:I "
     b"wm_activity_launch_time:I KeyguardTransitionRepository:I"
 )
