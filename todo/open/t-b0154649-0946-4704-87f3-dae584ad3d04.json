@@ -14,6 +14,7 @@
   "notes": [
     "First HTTP VM fatal stack identifies a 10 s Bluetooth coroutine timeout. Matching PID, adjacent cause and negative controls pass. Next trace ServerBinder queue and execution latency separately. No deadline changes.",
     "A fresh boot of the same four-core system passed through BOOT_COMPLETED and VP9. The timeout remains intermittent.",
-    "A second phase 1000 crash showed the same 10 s nested Bluetooth timeout before WebView. Built the diagnostic ServerBinder against the Android 17 APEX classpath. JVM tests distinguish timeout before entry from timeout inside the call, preserving exception propagation. Need timing from a rebuilt VM APEX."
+    "A second phase 1000 crash showed the same 10 s nested Bluetooth timeout before WebView. Built the diagnostic ServerBinder against the Android 17 APEX classpath. JVM tests distinguish timeout before entry from timeout inside the call, preserving exception propagation. Need timing from a rebuilt VM APEX.",
+    "Rebuilt and verified private com.android.bt APEX and ARM service ODEX/VDEX. Control pair reproduced byte for byte with matching boot image and services.jar. Running new guest with and without ALSA loopback."
   ]
 }

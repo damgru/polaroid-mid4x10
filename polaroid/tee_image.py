@@ -797,6 +797,25 @@ def _desktop_sample(log, server, dump):
                + rb"Slow operation: [0-9]+ms so far, now at attachApplicationLocked: "
                rb"after updateLruProcessLocked\r?\n\r?\n)")
     windows = re.sub(warning, rb"\g<0>\n", dump[1], flags=re.M)
+    # A cached-process eviction can interrupt both fields during the same
+    # dump. Match the child PID across Zygote, ActivityManager and events.
+    # Preserve the records and refuse to reconstruct a desktop process death.
+    zygotes = re.findall(rb"^I/boot_progress_preload_start\( *(\d+)\): \d+\r*$", log[:dump.start()], re.M)
+    if len(zygotes) == 1:
+        focus = (rb"^  mCurrentFocus=Window\{[a-f0-9]+ u0 " + re.escape(HOME + b"/" + CLASS)
+                 + rb"\}(?=I/Zygote *\( *" + zygotes[0] + rb"\): Process ([1-9]\d*) "
+                 rb"exited due to signal 9 \(Killed\)\r?\n\r?\n)")
+        exits = list(re.finditer(focus, windows, re.M))
+        if len(exits) == 1 and exits[0][1] not in (server, ui[0], launcher[0], zygotes[0]):
+            pid = exits[0][1]
+            visible = (rb"^    isVisible=true(?=I/ActivityManager" + child
+                       + rb"Process ([\w.:]+) \(pid " + pid + rb"\) has died: cch +(?:\+\d+ )?CEM *\r?\n"
+                       rb"I/am_proc_died" + child + rb"\[0," + pid + rb",\1,9\d\d,19\]\r?\n"
+                       rb"(?:I/(?:ActivityManager|am_proc_died)" + child + rb"[^\r\n]+\r?\n){0,2}\r?\n)")
+            deaths = list(re.finditer(visible, windows, re.M))
+            if len(deaths) == 1 and deaths[0][1] not in (UI, HOME) and exits[0].end() < deaths[0].start():
+                for match in (deaths[0], exits[0]):
+                    windows = windows[:match.end()] + b"\n" + windows[match.end():]
     check_windows(windows, ui, launcher, token, task)
 
     # Only warm and cold transitions emit the event. An independent

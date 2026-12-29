@@ -305,6 +305,23 @@ cmd() { test "$*" = "window dismiss-keyguard" && echo request; }
         dump = b"MID4X10-window-start\n" + filtered + b"MID4X10-window-end\n"
         log = events + dump
         self.assertIsNone(verify_desktop(log.replace(b"\n", b"\r\n")))
+        zygote = b"I/boot_progress_preload_start(  350): 1000\n"
+        death = b"I/Zygote  (  350): Process 808 exited due to signal 9 (Killed)\n"
+        cached = (b"I/ActivityManager(  680): Process com.example (pid 808) has died: cch  +75 CEM \n"
+                  b"I/am_proc_died(  680): [0,808,com.example,975,19]\n")
+        focus = b"QuickstepLauncher}"
+        mixed = zygote + log.replace(focus + b"\n", focus + death + b"\n", 1)
+        mixed = mixed.replace(b"isVisible=true\n", b"isVisible=true" + cached + b"\n", 1)
+        self.assertIn(death, mixed)
+        self.assertIsNone(verify_desktop(mixed.replace(b"\n", b"\r\n")))
+        for bad in (mixed.replace(b"808", b"701"), mixed.replace(b"808", b"703"),
+                    mixed.replace(b"0,808", b"0,809"), mixed.replace(b"com.example", b"com.android.systemui"),
+                    mixed.replace(cached, cached.rstrip()), mixed.replace(death, death.rstrip()),
+                    mixed.replace(b"975,19", b"100,19"), mixed.replace(b"350): Process", b"351): Process"),
+                    mixed.replace(cached, cached + b"\n    isVisible=false\n"),
+                    mixed.replace(b"isVisible=true", b"isVisible=false")):
+            with self.assertRaises(ValueError):
+                verify_desktop(bad)
         draw = b"I/wm_activity_launch_time(  680): [0,143,com.android.launcher3/.uioverrides.QuickstepLauncher,1305]\n"
         ready = (b"I/boot_progress_ams_ready(  680): 300000\n"
                  b"[  500.123456] init: processing action (sys.boot_completed=1) from (init.rc:1237)\n"

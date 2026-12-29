@@ -1,0 +1,19 @@
+{
+  "tadu": 2,
+  "id": "t-e0515485-b2b7-4ba5-8662-6a686ee84eaa",
+  "title": "Recover complete VM desktop fields interrupted by unrelated cached process deaths",
+  "state": "done",
+  "category": "general",
+  "type": "task",
+  "priority": "high",
+  "created": "2026-12-29",
+  "started": "2026-12-29",
+  "assignees": [
+    "agent:codex"
+  ],
+  "closed": "2026-12-29",
+  "result": "Recover complete VM desktop fields interrupted by unrelated cached process deaths",
+  "evidence": [
+    "Early and final desktop and full PWM checks passed on the interrupted 1 GiB guest log. Synthetic cases reject mismatched PIDs, malformed records, duplicate visibility and desktop deaths. Suite 201 passed, 67 skipped."
+  ]
+}

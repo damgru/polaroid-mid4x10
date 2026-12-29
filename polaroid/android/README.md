@@ -7147,6 +7147,13 @@ return within the 60 second host guard. The dispatcher must run to
 unwind cancellation in this test. These results do not identify which
 call timed out in the Android guest.
 
+The isolated VM package passed host APEX verification. The signer,
+public payload key and manifest matched the control. Only the service
+JAR changed inside the payload. Recompiling the original JAR against
+the VM boot images reproduced the original ODEX and VDEX byte for byte.
+The rebuilt system changed only the Bluetooth APEX and this ARM pair.
+All 152 desktop ODEX boot classpath checks passed.
+
 In the dual-core grid trial the first committed video sample was
 `PATCHY`. All 60 reads missed with no copy errors or focus loss.
 The player reported readyState 4 without a play request. To test whether
@@ -7460,6 +7467,17 @@ requested level, no pending screen update and a busy backlight modulator.
 The guest logs MID4X10-brightness-settling for each such check. It still
 requires the modulator to finish. The host checks PWM duty before the
 next request or end of the sweep. Earlier timeouts remain failures.
+With ALSA loopback the 75 percent step consumed both additional checks.
+Duty 1390 appeared before timeout but the last dump still reported a
+busy modulator. This is a failed sweep.
+
+The control without a card passed the three PWM steps. Its final window
+dump overlapped the death of a cached process. The desktop checker now
+separates the Zygote signal from the complete focus field and the
+ActivityManager message from the complete visibility field only when
+the cached PID matches across both messages and the death event.
+Both desktop checks passed on replay. The original guest stopped before
+the video probe.
 
 #### Measure the WebView fixture at the AudioFlinger mixer
 
