@@ -3389,6 +3389,23 @@ is two buffer durations capped at 200 ms. The command thread still
 reports a drop on expiry. Host tests exercise partial writes, deadline,
 shutdown, async bypass and errors. A live VM comparison remains necessary.
 
+For a separate VM comparison with the playback-only route from 28150fa,
+apply the transfer and sink patches above and then
+`git -C "$AOSP/hardware/interfaces" apply --unidiff-zero "$PWD/polaroid/android/mid4x10-audio-output.patch"`
+from the repository root. Start from clean audio sources. Omit the
+indexed PCM experiment below. This variant restores the original
+StreamAlsaMonoPipe header and drop message. It retries only the unwritten
+suffix for one buffer duration capped at 100 ms. Shutdown still stops
+retries. Unlike the two-buffer variant, a PCM error does not terminate
+the retry loop early. Check ALSA errors separately.
+
+Run `PYTHONPATH=polaroid python3 -B -m unittest test_audio_output test_audio_boot`.
+The host harness exercises the patched call site, a partial write and
+a delayed drain. With 4096 frames at 44.1 kHz, the retry budget expires
+just before a 93 ms drain. The private ARMv7 build linked with the
+original class layout and passed host APEX and vendor policy checks.
+Measure actual losses in the guest before drawing playback conclusions.
+
 For the VM-only indexed output experiment, apply
 `mid4x10-audio-pcm.patch` after the transfer and sink patches above,
 then rebuild the audio APEX. Do not mix the modified implementation

@@ -1,0 +1,23 @@
+--- a/audio/aidl/default/alsa/StreamAlsaMonoPipe.cpp
++++ b/audio/aidl/default/alsa/StreamAlsaMonoPipe.cpp
+@@ -125 +124,0 @@
+-    mPcmWriteFailed = false;
+@@ -160 +159 @@
+-            // Allow two stream buffers, capped at 200 ms. Preserve the AOSP
++            // Allow one stream buffer, capped at 100 ms. Preserve the AOSP
+@@ -165 +164 @@
+-                        200000000, 2000000000LL * static_cast<int64_t>(mBufferSizeFrames) / mSampleRate);
++                        100000000, 1000000000LL * static_cast<int64_t>(mBufferSizeFrames) / mSampleRate);
+@@ -169 +168 @@
+-                    [this] { return mIoThreadIsRunning && !mPcmWriteFailed; },
++                    [this] { return mIoThreadIsRunning.load(); },
+@@ -176,2 +175 @@
+-                             << framesLost << " frames, running=" << mIoThreadIsRunning.load()
+-                             << ", pcmWriteFailed=" << mPcmWriteFailed.load();
++                             << framesLost << " frames";
+@@ -239 +236,0 @@
+-            if (mSinks.size() == 1) mPcmWriteFailed = ret != 0;
+--- a/audio/aidl/default/include/core-impl/StreamAlsaMonoPipe.h
++++ b/audio/aidl/default/include/core-impl/StreamAlsaMonoPipe.h
+@@ -59 +58,0 @@
+-    std::atomic<bool> mPcmWriteFailed = false;

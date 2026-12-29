@@ -17,6 +17,7 @@
     "Opt-in ARM AudioFlinger probe classifies 100 ms stereo output blocks without exporting PCM. Host fixture yielded 20 low and 20 high blocks. Suite 173 passed 60 skipped. VM started with only audioserver changed.",
     "A 1 GiB WebView run reached WINDOW_LAST and active media, 1396606 client frames, 319 ambiguous mixer writes. Rebuilt ARMv7 audioserver with float pipe metering and explicit write status. Compare otherwise matching VM boots with and without ALSA loopback.",
     "First ALSA WebView interval confirmed direct 44100 PCM16, 774144 frames, 19 low and 18 high blocks, 133 silent blocks and 5 other. Last 120 complete blocks all silent. 44 HAL skips of 4096 frames. Compare new transfer variant and determine whether client or mixer supplies silence.",
-    "Guest with independent callback reached active media, both tones and ENDED but expired before final window. Verified 14 short writes losing 57344 frames and no deliberate skips. Timeout diagnostic preserves failing exit."
+    "Guest with independent callback reached active media, both tones and ENDED but expired before final window. Verified 14 short writes losing 57344 frames and no deliberate skips. Timeout diagnostic preserves failing exit.",
+    "Built a private ARMv7 HAL with the original MonoPipe class layout and one-buffer bounded suffix retries. APEX and policy verification passed. Host test covered late drain and bypass paths. Guest loss count pending."
   ]
 }
