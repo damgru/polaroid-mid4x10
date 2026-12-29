@@ -6,7 +6,7 @@ import subprocess
 import unittest
 from xml.etree import ElementTree
 
-from check_pwm import check_handoff, check_hwc, check_sweep, duties, duty_ticks
+from check_pwm import check_handoff, check_hwc, check_sweep, console_lines, duties, duty_ticks
 
 
 class PwmTest(unittest.TestCase):
@@ -49,7 +49,13 @@ class PwmTest(unittest.TestCase):
         old = write.replace(b"931", b"735")
         log = start + write + screen + ready
         check_handoff(log.replace(b"\n", b"\r\n") + old)
-        for bad in (log + log, start + screen + write + ready, log.replace(b" 618", b" 777", 1),
+        audit = b"[ 1106.032405] type=1400 audit(1000.850:34): avc:  denied  { read } for  tclass=file"
+        joined = log.replace(screen, screen[:-1] + audit + b"\r\n\r\n")
+        self.assertEqual(console_lines(joined), start + write + screen + audit + b"\n" + ready)
+        check_handoff(joined)
+        for bad in (joined.replace(b"\r\n\r\n", b"\r\n"), joined.replace(b"complete", b"incomplete"),
+                    joined.replace(b" 618", b" 777", 1), joined.replace(b"type=1400", b"other"),
+                    joined.replace(write, old), log + log, start + screen + write + ready, log.replace(b" 618", b" 777", 1),
                     log.replace(ready, old + write + ready), log.replace(write, b""),
                     log.replace(ready, b"MID4X10-PWM0 period=1856 duty=0 ctrl=8\n" + ready)):
             with self.assertRaises(ValueError):

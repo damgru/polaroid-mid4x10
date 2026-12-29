@@ -4196,8 +4196,25 @@ Only the APK and ARM ODEX/VDEX contents changed among regular files
 on the new desktop copy. The pair reproduced byte for byte and all 152
 boot references matched. The virtual SD image matched the control outside
 the 2 GiB system partition at 300 MiB. The four-core guest registered the
-Rockchip render node. This is still a boot experiment. Compare against
-the same Launcher3 and kernel without the WebProbe preopt change.
+Rockchip render node. The control, preverified WebProbe and low RAM
+SystemUI guests all passed the early wake and final desktop checks,
+user 0 completion, LVDS presentation, PWM sweep and dummy USB checks.
+No RCU stall was reported through the final window observation in
+these three runs. This does not isolate a speedup from the icon change.
+
+In the low RAM guest a kernel audit denial interrupted logcat immediately
+after the complete screenTurningOn record. The PWM reader keeps both
+records when both terminators are present. The denied system_suspend
+read of total_time_ms remains visible. This desktop vendor CIL contains
+only the parent sysfs_batteryinfo rule for power-monitor. The separate
+AXP192 wakeup label trial used newer rules. The packaged brightness
+test must use framework-res.apk from the staged image (129), as the
+build tree used for ART tools still contained the original value (102).
+Both earlier video runs failed after the desktop. The control had 60
+first-frame mismatches and the preverified probe timed out without a
+confirmed window sample. The low RAM guest also lost audioserver after
+the provider loaded. Its listAudioPorts sample measured 6378921 us
+elapsed, 162514 us of thread CPU and 11 major faults.
 
 ### SystemUI and Bluetooth LE Audio in QEMU
 

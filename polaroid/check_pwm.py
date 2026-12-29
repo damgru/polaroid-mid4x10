@@ -47,6 +47,11 @@ def console_lines(log):
     # immediately before the guest's CRLF. Keep the entire write for duties().
     log = re.sub(rb"^([VDIWEF]/[\w.-]+ *\( *\d+\): [^\r\n]*?)(MID4X10-PWM0 [^\r\n]+)\n\r\n",
                  rb"\1\n\2\n", log, flags=re.M)
+    # printk can insert an AVC after the complete message but before its
+    # CRLF. Require both line endings and keep the denial as a separate row.
+    log = re.sub(rb"^(I/DisplayPowerController *\( *\d+\): Window Manager Policy screenTurningOn complete)"
+                 rb"(\[ *\d+\.\d{6}\] type=1400 audit\(\d+\.\d+:\d+\): avc: +denied +[^\r\n]+)"
+                 rb"\r\n\r\n", rb"\1\n\2\n", log, flags=re.M)
     return log.replace(b"\r", b"")
 
 

@@ -1,0 +1,19 @@
+{
+  "tadu": 2,
+  "id": "t-2bdfaa83-9788-47de-9688-8e1b97d4fae6",
+  "title": "Preserve an interleaved kernel AVC after the LVDS screen transition in the quad guest",
+  "state": "done",
+  "category": "general",
+  "type": "task",
+  "priority": "high",
+  "created": "2026-12-29",
+  "started": "2026-12-29",
+  "assignees": [
+    "agent:codex"
+  ],
+  "closed": "2026-12-29",
+  "result": "Preserve an interleaved kernel AVC after the LVDS screen transition in the quad guest",
+  "evidence": [
+    "Nine tests passed using the actual guest APK and saved PWM logs. Three quad traces pass through both focus checks, SD health, brightness, USB and presentation with no RCU stall through the desktop. AVC retained."
+  ]
+}
