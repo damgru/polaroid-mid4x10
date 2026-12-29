@@ -1,0 +1,12 @@
+--- a/values/config.xml
++++ b/values/config.xml
+@@ -5,3 +5,9 @@
+     <!-- Framework 1..255 maps to 0..1. HWC truncates 255 * (129-1)/254 to PWM level 128. -->
+     <integer name="config_screenBrightnessSettingDefault">129</integer>
++    <!-- Optional ARM32 VM trial. Keep the system server's global pin quota unchanged. -->
++    <string-array translatable="false" name="config_defaultPinnerServiceFiles">
++        <item>/system/lib/libaudiopolicymanagerdefault.so</item>
++        <item>/system/lib/libaudiopolicycomponents.so</item>
++        <item>/system/lib/libaudioclient_aidl_conversion.so</item>
++    </string-array>
+ </resources>

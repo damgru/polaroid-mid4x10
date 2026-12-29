@@ -1,0 +1,17 @@
+{
+  "tadu": 2,
+  "id": "t-828e8e2f-ba48-43a7-92b9-241fbca62767",
+  "title": "Evaluate a small PinnerService budget for audio policy code under ARM WebView memory pressure",
+  "state": "in_progress",
+  "category": "general",
+  "type": "task",
+  "priority": "high",
+  "created": "2026-12-29",
+  "started": "2026-12-29",
+  "assignees": [
+    "agent:codex"
+  ],
+  "notes": [
+    "Reproduced original framework-res.apk byte for byte. Matching signer, only resources.arsc changed and complete aapt2 delta is the three audio library paths. 1318912 bytes requested with 4 KiB pages. Seven tests passed. Quad guest started from scheduling probe control with an extra dumpsys pinner snapshot."
+  ]
+}

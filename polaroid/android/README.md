@@ -3557,6 +3557,46 @@ control copy. Ownership, mode and SELinux context matched and all 152
 boot references passed. The host test also exercises all five missing
 or unusable scheduler counter cases.
 
+#### Small audio pinning trial on the 1 GiB ARM desktop
+
+The three four-core boots each reported 11 or 12 major faults during
+the post-provider listAudioPorts sample. To test whether keeping policy
+and conversion code resident helps, use a separate userdebug build
+with the same audioserver timing probes. In a disposable source tree
+apply the resource patch from the overlay res directory. Keep the
+original pin quotas, WebView and SELinux configuration.
+
+```sh
+res="$AOSP/device/polaroid/mid4x10/overlay/frameworks/base/core/res/res"
+(cd "$res" && patch --dry-run -p1 < "$PORT/polaroid/android/mid4x10-vm-pin-audio.patch")
+(cd "$res" && patch -p1 < "$PORT/polaroid/android/mid4x10-vm-pin-audio.patch")
+m framework-res systemimage
+```
+
+Use raw ext4 copies. The control must have the same brightness overlay,
+including default 129. The check compares the complete aapt2 resource
+dump and library contents. It assumes 4096-byte pages and a 1.5 MiB
+limit for this experiment. A pinned page cannot be reclaimed while held.
+
+```sh
+python3 -B polaroid/check_audio_pins.py "$CONTROL" "$TRIAL" "$OUT/host/linux-x86/bin/aapt2"
+PYTHONPATH=polaroid python3 -B -m unittest test_audio_pins test_audio_port_time
+```
+
+In the private VM driver prepend check_audio_pins.PROBE to
+secure_guest.EARLY_HOME before boot. Run the same check with
+--guest "$GUEST" to require the three pinned byte counts and group
+total from dumpsys pinner. The snapshot covers the period before
+WebView launch. Compare major faults, runnable delay, CPU time and
+audioserver survival with an otherwise identical unpinned guest.
+
+The control rebuild reproduced the original framework-res.apk byte
+for byte. The signed trial changed only resources.arsc in that APK.
+No other regular file changed. All 152 desktop ODEX references matched.
+The three library mappings request 557056, 483328 and 278528 bytes
+after page rounding, a total of 1318912 bytes. A resource change alone
+does not demonstrate that mlock succeeded or reduced latency.
+
 ### Private QEMU AudioRecord input probe
 
 Build a separate fixture for a disposable ARM virt VM with only
