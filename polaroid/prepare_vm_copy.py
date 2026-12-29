@@ -416,7 +416,7 @@ def prepare(source, output, *, lvds_egl=None, low_rate=False, preopt_out=None, w
             vm_logcat=False, vm_wake=False, vm_render_other=False, vm_repeat=False, vm_gesture=False,
             vm_animator_scale=None, vm_install_codec=None, vm_codec_memfd=False, vm_codec_surface=False,
             vm_timed_render_other=False, vm_skip_pulse=False, vm_launcher_speed=None, vm_sf_other=False,
-            vm_layout_launcher=None, vm_shadow_layout_launcher=None):
+            vm_layout_launcher=None, vm_shadow_layout_launcher=None, vm_systemui=None):
     variants = (vm_launcher_speed, vm_layout_launcher, vm_shadow_layout_launcher)
     require(sum(v is not None for v in variants) <= 1, "choose one launcher experiment")
     require(not vm_sf_other or not (vm_render_other or vm_timed_render_other or low_rate or vm_skip_pulse),
@@ -460,6 +460,9 @@ def prepare(source, output, *, lvds_egl=None, low_rate=False, preopt_out=None, w
         if shadow or vm_layout_launcher is not None:
             product, layout = vm_shadow_layout_launcher if shadow else vm_layout_launcher
             stage_launcher(work, tmp, product, layout=layout, shadow=shadow)
+        if vm_systemui is not None:
+            from stage_systemui import stage
+            stage(work, tmp, *vm_systemui)
         if vm_skip_pulse:
             skip_pulse(work, tmp)
         if vm_logcat or vm_wake:
@@ -517,6 +520,8 @@ if __name__ == "__main__":
                         help="replace Launcher3 with the verified layout XML build and regenerate ARM ART files")
     parser.add_argument("--vm-shadow-layout-launcher", type=Path, nargs=2, metavar=("PRODUCT", "APK"),
                         help="use the verified layout XML build with software fallback for missing icon shadows")
+    parser.add_argument("--vm-systemui", type=Path, nargs=3, metavar=("PRODUCT", "APK", "APKSIGNER_JAR"),
+                        help="replace SystemUI and regenerate its ARM pair on the priority VM")
     parser.add_argument("--vm-skip-pulse", action="store_true",
                         help="suppress boot animation in a userdebug VM copy with an existing pulse clip")
     args = parser.parse_args()
@@ -525,6 +530,7 @@ if __name__ == "__main__":
             vm_render_other=args.vm_render_other, vm_timed_render_other=args.vm_timed_render_other,
             vm_repeat=args.vm_repeat, vm_gesture=args.vm_gesture, vm_skip_pulse=args.vm_skip_pulse,
             vm_launcher_speed=args.vm_launcher_speed, vm_sf_other=args.vm_sf_other,
+            vm_systemui=args.vm_systemui,
             vm_layout_launcher=args.vm_layout_launcher, vm_shadow_layout_launcher=args.vm_shadow_layout_launcher,
             vm_animator_scale=args.vm_animator_scale, vm_install_codec=args.vm_install_codec,
             vm_codec_memfd=args.vm_codec_memfd, vm_codec_surface=args.vm_codec_surface)

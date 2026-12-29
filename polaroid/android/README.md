@@ -4019,6 +4019,31 @@ dex2oat produced byte-identical ODEX and VDEX using package.odex and
 --generate-build-id. Without these options the ODEX differed in size by
 60 bytes. File checks alone cannot confirm which process Android started.
 
+To stage a trusted local SystemUI build on a fresh copy of the priority
+desktop, provide the private product, APK and SDK apksigner jar. Keep the
+original card and system untouched. Use the same Launcher3 in both trials.
+
+```sh
+python3 -B polaroid/prepare_vm_copy.py "$PRIORITY_DESKTOP" "$UI_DESKTOP" \
+  --vm-systemui "$PRIORITY_PRODUCT" "$LOCAL_SYSTEMUI_APK" \
+  "$AOSP/prebuilts/sdk/tools/linux/lib/apksigner.jar"
+python3 -B polaroid/check_systemui_art.py "$UI_DESKTOP" "$LOCAL_SYSTEMUI_APK"
+python3 -B polaroid/check_finalizer_image.py "$UI_DESKTOP" trial --desktop
+```
+
+This option expects the original VM APK and its priority ODEX. It verifies
+both signatures and requires identical signer certificates and manifests.
+It rebuilds the ARM pair, checks all three files, ownership, 0644 modes and
+SELinux labels and publishes the private copy only after e2fsck. Supply
+only trusted build outputs. A matching test certificate does not identify
+the source changes in a build.
+
+A rehearsal used the signed older-graph SystemUI control on a disposable
+copy of the shadow Launcher3 desktop. Only SystemUI.apk, SystemUI.odex
+and SystemUI.vdex changed among regular files. All 152 boot references
+matched. An unchanged APK was rejected without creating the output.
+The rehearsal does not include the low RAM icon patch.
+
 ### SystemUI and Bluetooth LE Audio in QEMU
 
 The AOSP 17 SettingsLib audio sharing check reads the dynamic switcher
@@ -7173,7 +7198,7 @@ original ART files and cannot be combined with this option.
 ```sh
 python3 -B polaroid/prepare_vm_copy.py "$PRIORITY_SYSTEM" "$SHADOW_SYSTEM" \
   --vm-shadow-layout-launcher "$PRIORITY_PRODUCT" "$SHADOW_APK"
-DW_LAUNCHER_BASE="$PRIORITY_SYSTEM" DW_LAUNCHER_SHADOW_LAYOUT="$SHADOW_SYSTEM" \
+DW_LAUNCHER_PRIORITY_BASE="$PRIORITY_SYSTEM" DW_LAUNCHER_SHADOW_LAYOUT="$SHADOW_SYSTEM" \
   PYTHONPATH=polaroid python3 -B -m unittest \
   test_prepare_vm_copy.PrivateCopyTest.test_shadow_layout_launcher_readback
 ```

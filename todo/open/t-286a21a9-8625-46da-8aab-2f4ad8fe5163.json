@@ -13,6 +13,7 @@
   ],
   "notes": [
     "The two-core SystemUI provider ANR sampled DeviceEntryIconView inflation under AnimatedVectorDrawable and PathParser. Patched Kotlin initializer and transition method requested 10, 0, 10 resources across regular, low RAM and regular inputs. Checked all 36 vector paths in ten XML resources. Runtime impact unverified.",
-    "Verified preinstalled SystemUI against two VM systems and rejected the mixed boot image ODEX. Reproduced the baseline SystemUI ODEX and VDEX byte-for-byte with package.odex and --generate-build-id. 12 tests passed. Rebuilding the new SystemUI separately."
+    "Verified preinstalled SystemUI against two VM systems and rejected the mixed boot image ODEX. Reproduced the baseline SystemUI ODEX and VDEX byte-for-byte with package.odex and --generate-build-id. 12 tests passed. Rebuilding the new SystemUI separately.",
+    "SystemUI staging rehearsal on the private shadow Launcher3 image changed only APK, ODEX and VDEX. All 152 desktop references matched. Rejected unchanged APK without publication. Split priority fixture from original layout and speed fixtures. 33 tests passed and 13 skipped. Low RAM package build continues."
   ]
 }

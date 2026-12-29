@@ -158,7 +158,8 @@ class PrivateCopyTest(unittest.TestCase):
         from prepare_vm_copy import LAYOUT_APK
         self.check_launcher("DW_LAUNCHER_LAYOUT", LAYOUT_APK, priority=False)
 
-    @unittest.skipUnless(os.getenv("DW_LAUNCHER_BASE") and os.getenv("DW_LAUNCHER_SHADOW_LAYOUT"),
+    @unittest.skipUnless((os.getenv("DW_LAUNCHER_PRIORITY_BASE") or os.getenv("DW_LAUNCHER_BASE"))
+                         and os.getenv("DW_LAUNCHER_SHADOW_LAYOUT"),
                          "needs private priority and shadow launcher systems")
     def test_shadow_layout_launcher_readback(self):
         from prepare_vm_copy import SHADOW_LAYOUT_APK
@@ -168,7 +169,8 @@ class PrivateCopyTest(unittest.TestCase):
         from android.build_apex_preopt import tag, verify_art
         from audit_image import Ext4
         from tee_image import launcher_files
-        before = Ext4(Path(os.environ["DW_LAUNCHER_BASE"]))
+        base = os.getenv("DW_LAUNCHER_PRIORITY_BASE") if priority else None
+        before = Ext4(Path(base or os.environ["DW_LAUNCHER_BASE"]))
         after = Ext4(Path(os.environ[image]))
         original = dict(launcher_files(before, priority=priority))
         root = "system_ext/priv-app/Launcher3QuickStep/"
