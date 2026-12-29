@@ -5310,7 +5310,15 @@ changed only vendor_sepolicy.cil, adding four genfs labels without
 adding allow rules. The rebuilt policy passed read and denied write
 for ten fields per source. Reapplying the option failed before publication.
 The option rejects precompiled images. Android init still compiles the
-split policy at boot. Check the live timers as well.
+split policy at boot.
+
+Two quad desktop logs before the upgrade had 40 system_suspend denials
+each through the end of the battery report, 30 on sysfs_batteryinfo and
+10 on sysfs. The upgraded quad guest had zero over the same interval.
+BatteryStats listed gpio-keys, ac, usb and battery once each with zero
+counts. BatteryService still reported 97 percent and 4127 mV. All 12
+health tests passed including the older three-source SD log. This
+covers access to kernel statistics. No physical wake event was tested.
 
 The dual Cortex-A7 SD guest reached AMS readiness at 357,152 ms.
 The staged CIL lines matched the compiled policy additions byte for

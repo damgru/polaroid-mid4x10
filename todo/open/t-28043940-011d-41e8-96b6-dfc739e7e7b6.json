@@ -19,6 +19,7 @@
     "MFD setup masks and acknowledges IRQs with pending events in QEMU. Both profiles register poweroff. Check IRQ routing and event ownership before physical activation. Monitor now rejects stale cached ADC enables.",
     "Rebuilt ARM monitor passed Health AIDL V5 transitions, HealthLoop automatic updates, BPF filter, PL031 s2idle and three wakeup counters. The real MFD bus test is separate from the simulated Health guest.",
     "The low RAM desktop uses only the older parent power-monitor sysfs_batteryinfo CIL rule and logs a denied total_time_ms read. Carry the prior three wakeup labels into a fresh desktop copy and replay enforcing suspend statistics.",
-    "Added optional staging on split-policy dummy USB desktops. Original host policy failed battery/wakeup0/name. Only vendor CIL changed on the VM copy, four labels added. libsepol confirmed read and denied write across 40 fields. Duplicate upgrade rejected. 38 tests passed, 20 skipped. Quad guest started with wakeup statistics enabled."
+    "Added optional staging on split-policy dummy USB desktops. Original host policy failed battery/wakeup0/name. Only vendor CIL changed on the VM copy, four labels added. libsepol confirmed read and denied write across 40 fields. Duplicate upgrade rejected. 38 tests passed, 20 skipped. Quad guest started with wakeup statistics enabled.",
+    "Two older quad desktops had 40 system_suspend read denials each through battery-end. Upgraded quad had zero. Four unique BatteryStats sources, 97 percent and 4127 mV. All 12 tests passed including three-source compatibility. Physical wake and charging remain untested."
   ]
 }
