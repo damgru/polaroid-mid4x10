@@ -3532,6 +3532,31 @@ later stacks were in Binder ioctl. These logs do not identify the caller
 or apportion off-CPU time between scheduling and page faults. Keep the
 deadline unchanged and measure runnable delay across the same phases.
 
+For a second, more intrusive VM experiment apply the following **after**
+the port timing patch in the private tree. Build the same target.
+
+```sh
+git -C "$AOSP/frameworks/av" apply --check "$PORT/polaroid/android/mid4x10-audio-port-wait.patch"
+git -C "$AOSP/frameworks/av" apply "$PORT/polaroid/android/mid4x10-audio-port-wait.patch"
+m audioserver systemimage
+```
+
+This opens /proc/thread-self/schedstat once per call and samples runnable
+delay at the eight measurement points. The additional MidPortsWait row
+gives seven deltas in nanoseconds for preparation, lock acquisition,
+manager and copy, unlock, permission check, redaction and conversion.
+The timeout parser reports total, manager and conversion delays only
+with a matching row. Missing counters do not mean zero wait. Disabled
+statistics, failed reads, a truncated line or a counter decrease suppress
+the row while retaining the original timing output. Reads under lock
+add overhead. The watchdog and SELinux rules are unchanged.
+
+The ARMv7 executable linked with unchanged dynamic dependencies. Only
+/system/bin/audioserver changed among regular files on the disposable
+control copy. Ownership, mode and SELinux context matched and all 152
+boot references passed. The host test also exercises all five missing
+or unusable scheduler counter cases.
+
 ### Private QEMU AudioRecord input probe
 
 Build a separate fixture for a disposable ARM virt VM with only

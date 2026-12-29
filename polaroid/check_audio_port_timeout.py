@@ -41,10 +41,17 @@ def report(data):
     parts, work, faults = map(values, tail.groups()[1:])
     require(sum(parts) == wall[3] and sum(work) == cpu[3] and sum(faults) <= int(total[4]),
             "inconsistent audio port counters")
-    return {"wall_us": sum(wall), "cpu_us": sum(cpu), "major_faults": int(total[4]),
-            "manager_wall_us": wall[2], "manager_cpu_us": cpu[2],
-            "conversion_wall_us": parts[3], "conversion_cpu_us": work[3],
-            "conversion_major_faults": faults[3]}
+    result = {"wall_us": sum(wall), "cpu_us": sum(cpu), "major_faults": int(total[4]),
+              "manager_wall_us": wall[2], "manager_cpu_us": cpu[2],
+              "conversion_wall_us": parts[3], "conversion_cpu_us": work[3],
+              "conversion_major_faults": faults[3]}
+    wait = prefix + "Wait" + r" tid=" + tid + " "
+    if re.search(wait, interval, re.M):
+        record = one(wait + r"start=(\d+) ns=(\d+(?:,\d+){6})$", interval, "runnable delay")
+        require(record.start() > tail.end() and record[1] == total[1], "unpaired runnable delay")
+        delays = values(record[2])
+        result.update(wait_ns=sum(delays), manager_wait_ns=delays[2], conversion_wait_ns=delays[6])
+    return result
 
 
 if __name__ == "__main__":

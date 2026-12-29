@@ -1,0 +1,57 @@
+--- a/services/audiopolicy/service/AudioPolicyInterfaceImpl.cpp
++++ b/services/audiopolicy/service/AudioPolicyInterfaceImpl.cpp
+@@ -25,4 +25,7 @@
+ #include <android_media_audio.h>
+ #include <binder/Enums.h>
++#include <android-base/unique_fd.h>
++#include <fcntl.h>
++#include <stdio.h>
+ #include <sys/resource.h>
+ #include <time.h>
+@@ -1873,15 +1876,28 @@
+         long voluntary;
+         long involuntary;
++        long long waitNs;
+     };
+-    const auto sample = []() -> Sample {
++    // Optional VM probe. Sample one thread, never the process-wide counters.
++    android::base::unique_fd stats(open("/proc/thread-self/schedstat", O_RDONLY | O_CLOEXEC));
++    const auto runDelay = [&stats]() -> long long {
++        if (stats.get() < 0) return -1;
++        char data[96]{};
++        const ssize_t len = pread(stats.get(), data, sizeof(data) - 1, 0);
++        long long delay;
++        unsigned long count;
++        if (len <= 0 || data[len - 1] != '\n' ||
++            sscanf(data, "%*s %lld %lu", &delay, &count) != 2 || count == 0) return -1;
++        return delay;
++    };
++    const auto sample = [&runDelay]() -> Sample {
+         timespec wall{}, cpu{};
+         rusage usage{};
+         if (clock_gettime(CLOCK_MONOTONIC, &wall) ||
+             clock_gettime(CLOCK_THREAD_CPUTIME_ID, &cpu) || getrusage(RUSAGE_THREAD, &usage)) {
+-            return {-1, -1, -1, -1, -1};
++            return {-1, -1, -1, -1, -1, -1};
+         }
+         return {wall.tv_sec * 1000000LL + wall.tv_nsec / 1000,
+                 cpu.tv_sec * 1000000LL + cpu.tv_nsec / 1000,
+-                usage.ru_majflt, usage.ru_nvcsw, usage.ru_nivcsw};
++                usage.ru_majflt, usage.ru_nvcsw, usage.ru_nivcsw, runDelay()};
+     };
+     const Sample entry = sample();
+@@ -1948,4 +1964,14 @@
+               checked.major - unlocked.major, masked.major - checked.major,
+               done.major - masked.major);
++        long long previous = 0;
++        for (const Sample& point : {entry, waiting, locked, copied, unlocked, checked, masked, done}) {
++            if (point.waitNs < previous) return Status::ok();
++            previous = point.waitNs;
++        }
++        ALOGI("MidPortsWait tid=%d start=%lld ns=%lld,%lld,%lld,%lld,%lld,%lld,%lld",
++              gettid(), entry.wallUs, waiting.waitNs - entry.waitNs,
++              locked.waitNs - waiting.waitNs, copied.waitNs - locked.waitNs,
++              unlocked.waitNs - copied.waitNs, checked.waitNs - unlocked.waitNs,
++              masked.waitNs - checked.waitNs, done.waitNs - masked.waitNs);
+     }
+     return Status::ok();
