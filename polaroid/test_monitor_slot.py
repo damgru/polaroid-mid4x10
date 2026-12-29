@@ -862,7 +862,12 @@ cmd() { echo "$i $*"; }
     def test_dw_video_http(self):
         self.check_srgb_guest("DW_VIDEO_HTTP", http=True)
 
-    def check_srgb_guest(self, prefix, *, http):
+    @unittest.skipUnless(os.getenv("DW_VIDEO_OPUS_SYSTEM") and os.getenv("DW_VIDEO_OPUS_LOGS"),
+                         "needs the private Opus HTTP VM image and both consoles")
+    def test_dw_video_opus(self):
+        self.check_srgb_guest("DW_VIDEO_OPUS", http=True, opus=True)
+
+    def check_srgb_guest(self, prefix, *, http, opus=False):
         import hashlib
         from io import BytesIO
         import zipfile
@@ -881,26 +886,31 @@ cmd() { echo "$i $*"; }
             expected = ["assets/video.marker", "assets/window.marker", "assets/viewport.marker"]
             if http:
                 expected.append("assets/http.marker")
+            if opus:
+                expected.append("assets/opus.marker")
             self.assertCountEqual(flags, expected)
             self.assertEqual("res/xml/loopback.xml" in archive.namelist(), http)
-            for name, data in video_fixture(srgb=True).items():
+            for name, data in video_fixture(srgb=True, opus=opus).items():
                 actual = archive.read("assets/" + name)
-                # Retain replay of the original pre-HTTP sRGB APK.
-                if name == "video.js" and not http and actual != data:
-                    self.assertEqual(hashlib.sha256(actual).hexdigest(),
-                                     "39cc2e4fe5095fa1d27a60399eb4c224ca1a085e4b3d369ed82c0e55bd4ec059")
+                # Retain replay of the original muted sRGB and HTTP APKs.
+                if name == "video.js" and not opus and actual != data:
+                    original = ("ad23717f2a8c2ae2a93fbcc372fbd82b577869c2e0b999d8428ae4db1445fec8" if http else
+                                "39cc2e4fe5095fa1d27a60399eb4c224ca1a085e4b3d369ed82c0e55bd4ec059")
+                    self.assertEqual(hashlib.sha256(actual).hexdigest(), original)
                 else:
                     self.assertEqual(actual, data)
         self.assertEqual(log.count(b"MidVideoDiag: DEVICE_VIEWPORT"), 1)
         first_frame_report(log)
-        replay(log, secure, window=True, http=http, usb=True, audio_continuity=True, skip_pulse_system=system)
+        replay(log, secure, window=True, http=http, opus=opus, usb=True, audio_continuity=True, skip_pulse_system=system)
         markers = [b"committed=first", b"committed=last", b"WINDOW_FIRST", b"WINDOW_LAST"]
         if http:
             markers.append(b"HTTP_206_COMPLETE")
+        if opus:
+            markers.extend([b"OPUS_MEDIA_ACTIVE", b"OPUS_DECODED"])
         for marker in markers:
             self.assertEqual(log.count(marker), 1)
             with self.assertRaisesRegex(ValueError, "VP9 sequence"):
-                replay(log.replace(marker, b"missing"), secure, window=True, http=http, usb=True,
+                replay(log.replace(marker, b"missing"), secure, window=True, http=http, opus=opus, usb=True,
                        audio_continuity=True, skip_pulse_system=system)
 
     def test_dw_video_window(self):

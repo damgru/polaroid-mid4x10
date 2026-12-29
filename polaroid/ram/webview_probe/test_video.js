@@ -3,7 +3,7 @@ const assert = require('node:assert/strict');
 const script = require('node:fs').readFileSync(__dirname + '/video.js', 'utf8');
 const colors = [[255, 0, 0], [0, 255, 0], [0, 0, 255], [255, 255, 0]];
 
-function run(mode, debug = false, sampleWindow = false, control = false, bounds = {}, playFirst = false, frameFirst = false, http = false) {
+function run(mode, debug = false, sampleWindow = false, control = false, bounds = {}, playFirst = false, frameFirst = false, http = false, opus = false) {
     let timer, loads = 0, plays = 0;
     const window = {innerWidth: 1024, innerHeight: 600};
     const viewport = {left: 0, top: 0, width: window.innerWidth, height: window.innerHeight};
@@ -82,7 +82,7 @@ function run(mode, debug = false, sampleWindow = false, control = false, bounds 
         return 'blob:test';
     }};
     const init = new Function('document', 'window', 'URL', 'setTimeout',
-                              script + "(" + (http ? "null" : "'AA=='") + "," + debug + "," + sampleWindow + "," + control + "," + playFirst + "," + frameFirst + ")");
+                              script + "(" + (http ? "null" : "'AA=='") + "," + debug + "," + sampleWindow + "," + control + "," + playFirst + "," + frameFirst + "," + opus + ")");
     init(document, window, URL, (cb, ms) => {
         assert.equal(ms, 15000);
         timer = cb;
@@ -92,6 +92,7 @@ function run(mode, debug = false, sampleWindow = false, control = false, bounds 
         assert.equal(visible, video);
     } else assert.equal(window.midControl, undefined);
     if (mode === 'unsupported') return window.midVideo();
+    assert.equal(video.muted, !opus);
     assert.equal(video.src, http ? '/fixture.webm' : 'blob:test');
     assert.equal(loads, debug ? 1 : 0);
     if (sampleWindow) {
@@ -189,6 +190,16 @@ function run(mode, debug = false, sampleWindow = false, control = false, bounds 
     }
     tileShift = mode === 'stale' ? 0 : 1;
     video.currentTime = mode === 'early' ? 2 : 4;
+    if (opus) {
+        if (mode !== 'missingCount') video.webkitAudioDecodedByteCount = mode === 'empty' ? 0 : 28000;
+        if (mode === 'muted') video.muted = true;
+        if (mode === 'zeroVolume') video.volume = 0;
+        if (mode === 'briefMute') {
+            video.muted = true;
+            video.onvolumechange();
+            video.muted = false;
+        }
+    }
     video.ended = true;
     if (mode !== 'noEnd') video.onended();
     return window.midVideo();
@@ -251,3 +262,8 @@ for (const [mode, verdict] of Object.entries({
 
 assert.equal(run('ok', true, true, false, {}, false, false, true), 5);
 assert.equal(run('blocked', true, true, false, {}, false, false, true), 'play');
+
+for (const mode of ['ok', 'missingCount', 'empty', 'muted', 'zeroVolume', 'briefMute']) {
+    assert.equal(run(mode, true, true, false, {}, false, false, true, true),
+                 mode === 'ok' ? 5 : 'audio', mode);
+}

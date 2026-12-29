@@ -18,9 +18,10 @@ RESULT = re.compile(STAMP + rb"\S+ +\d+ +\d+ [IEW] MidWebVideo *: (?:PASS|FAIL) 
 
 
 class Video:
-    def __init__(self, *, window=False, frame=False, http=False):
-        self.http = http
-        self.window = window or frame or http
+    def __init__(self, *, window=False, frame=False, http=False, opus=False):
+        self.opus = opus
+        self.http = http or opus
+        self.window = window or frame or self.http
         self.frame = frame
         self.offset = None
 
@@ -57,7 +58,7 @@ class Video:
         replay = re.findall(STAMP + callback, tail, re.M)
         require(len(desktop) == 1 and replay == desktop, "different video boot callback")
         require(not re.search(rb"^MID4X10-video-error\r*$", tail, re.M)
-                and video_passed(tail, window=self.window, frame=self.frame, http=self.http),
+                and video_passed(tail, window=self.window, frame=self.frame, http=self.http, opus=self.opus),
                 "missing or failed post-desktop WebView VP9 sequence")
 
 
@@ -79,8 +80,8 @@ def check_skipped_pulse(log, system):
             "unexpected boot animation activity")
 
 
-def replay(log, secure, *, window=False, frame=False, http=False, usb=False, audio_continuity=False, skip_pulse_system=None):
-    """Check a saved DW guest through the muted video and LVDS presentation."""
+def replay(log, secure, *, window=False, frame=False, http=False, opus=False, usb=False, audio_continuity=False, skip_pulse_system=None):
+    """Check a saved DW guest through the video and LVDS presentation."""
     from check_pwm import check_handoff, check_sweep
     from check_sd_health import verify_sd_health
     from monitor_slot import (check_animation, check_lvds_present, check_lvds_renderer, check_usb,
@@ -113,7 +114,7 @@ def replay(log, secure, *, window=False, frame=False, http=False, usb=False, aud
     verify_boot_completed(log, secure)
     verify_early_home(log)
     verify_desktop(log)
-    video = Video(window=window, frame=frame, http=http)
+    video = Video(window=window, frame=frame, http=http, opus=opus)
     video.offset = ends[0].end()
     video.verify(log)
     check_lvds_present(log)
@@ -128,31 +129,36 @@ if __name__ == "__main__":
     parser.add_argument("--skip-pulse-system", type=Path,
                         help="verify the supplied --vm-skip-pulse system and absence of bootanim activity")
     parser.add_argument("--window", action="store_true", help="require both window PixelCopy results")
+    parser.add_argument("--window-opus", action="store_true",
+                        help="require HTTP VP9, Opus decoding and active media playback")
     parser.add_argument("--window-http", action="store_true",
                         help="require loopback HTTP 206 delivery, both commits and both window samples")
     parser.add_argument("--window-frame", action="store_true",
                         help="require the video frame callback, both commits and both window samples")
     parser.add_argument("--usb", action="store_true", help="require dummy_hcd enumeration and USB manager state")
     parser.add_argument("--audio-continuity", action="store_true",
-                        help="require uninterrupted audio services through the muted video test")
+                        help="require uninterrupted audio services through the video test")
     parser.add_argument("guest", type=Path)
     parser.add_argument("secure", type=Path)
     args = parser.parse_args()
     guest = read_local(args.guest, 16 << 20)
     replay(guest, read_local(args.secure, 8 << 20), window=args.window, frame=args.window_frame,
-           http=args.window_http, usb=args.usb, audio_continuity=args.audio_continuity, skip_pulse_system=args.skip_pulse_system)
+           http=args.window_http, opus=args.window_opus, usb=args.usb,
+           audio_continuity=args.audio_continuity, skip_pulse_system=args.skip_pulse_system)
     if args.skip_pulse_system is not None:
         print("PASS supplied VM system disables pulse and the log shows no boot animation launch")
     if args.usb:
         print("PASS dummy_hcd enumeration and configured ADB with authorization enabled")
     if args.audio_continuity:
-        print("PASS audio services remained up during muted video playback")
+        print("PASS audio services remained up during video playback")
     if re.search(rb"^MID4X10-control-ms=", guest, re.M):
         print("Diagnostic VM with a finalizer timeout override")
     if args.window_frame:
         print("PASS first video frame callback and both window commits")
-    if args.window_http:
+    if args.window_opus:
+        print("PASS unmuted Opus decode and Android media playback callback")
+    if args.window_http or args.window_opus:
         print("PASS complete loopback HTTP 206 delivery and both window commits")
-    if args.window or args.window_frame or args.window_http:
+    if args.window or args.window_frame or args.window_http or args.window_opus:
         print("PASS first and last VP9 window samples")
-    print("PASS DW guest desktop, local muted VP9 Canvas and no rejected LVDS present observed")
+    print("PASS DW guest desktop, local VP9 Canvas and no rejected LVDS present observed")

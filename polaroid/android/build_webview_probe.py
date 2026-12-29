@@ -25,7 +25,7 @@ def host_tests(jdk):
     java_tests(jdk, SOURCE, "org.mid4x10.webprobe", "Tiles")
 
 
-def video_fixture(*, srgb=False):
+def video_fixture(*, srgb=False, opus=False):
     # 4 seconds at 2 fps. Two long holds tolerate dropped intermediate frames.
     colors = ((81, 90, 240), (145, 54, 34), (41, 240, 110), (210, 16, 146))
     raw = bytearray()
@@ -39,24 +39,39 @@ def video_fixture(*, srgb=False):
     with tempfile.TemporaryDirectory() as tmp:
         path = Path(tmp) / "fixture.webm"
         color = ["-vf", "setparams=color_primaries=bt709:color_trc=iec61966-2-1"] if srgb else []
+        audio = []
+        if opus:
+            # The pitch changes with the tile order. Preserve the VP9 timestamps
+            # even though Opus pre-skip starts the audio packets before zero.
+            audio = ["-f", "lavfi", "-i",
+                     "sine=f=440:r=48000:d=2[a];sine=f=880:r=48000:d=2[b];[a][b]concat=n=2:v=0:a=1",
+                     "-c:a", "libopus", "-b:a", "32k", "-flags:a", "+bitexact", "-avoid_negative_ts", "disabled"]
         subprocess.run([*ffmpeg, "-f", "rawvideo", "-pixel_format", "yuv420p",
-                        "-video_size", "160x96", "-framerate", "2", "-i", "pipe:0",
+                        "-video_size", "160x96", "-framerate", "2", "-i", "pipe:0", *audio,
                         "-c:v", "libvpx-vp9", "-threads", "1", "-lossless", "1",
                         "-g", "4", "-auto-alt-ref", "0", "-lag-in-frames", "0",
                         "-colorspace", "smpte170m", "-color_range", "tv", *color,
                         "-fflags", "+bitexact", "-flags:v", "+bitexact", path],
                        input=raw, check=True)
-        decoded = subprocess.check_output([*ffmpeg, "-i", path, "-threads", "1",
+        # WebM already frames each packet. Avoid FFmpeg 8.0.1 re-parsing
+        # the Opus stream on probe flush, which reports a spurious header error.
+        demux = ["-fflags", "+noparse+nofillin"] if opus else []
+        decoded = subprocess.check_output([*ffmpeg, *demux, "-i", path, "-threads", "1",
                                            "-pix_fmt", "yuv420p", "-f", "rawvideo", "pipe:1"])
         if decoded != raw:
             raise ValueError("Host VP9 decode differed from synthetic frames")
+        if opus:
+            pcm = subprocess.check_output([*ffmpeg, *demux, "-i", path, "-map", "0:a:0", "-f", "s16le", "pipe:1"])
+            if len(pcm) != 4 * 48000 * 2:
+                raise ValueError("Host Opus decode differed from four seconds of mono PCM")
         return {"fixture.webm": path.read_bytes(), "video.js": (SOURCE / "video.js").read_bytes()}
 
 
 def build(aosp, product, out, *, video=False, video_debug=False, video_repeat=False, video_window=False,
           video_window_control=False, video_window_software=False, video_window_play=False,
           video_window_frame=False, video_window_viewport=False, video_window_srgb=False,
-          video_window_http=False):
+          video_window_http=False, video_window_opus=False):
+    video_window_http = video_window_http or video_window_opus
     video_window_srgb = video_window_srgb or video_window_http
     video_window_viewport = video_window_viewport or video_window_srgb
     if video_window_viewport and (video_window_frame or video_window_play or video_window_control
@@ -75,7 +90,10 @@ def build(aosp, product, out, *, video=False, video_debug=False, video_repeat=Fa
         raise ValueError("Window sampling requires a single playback")
     video_debug = video_debug or video_repeat or video_window
     assets = {}
-    if video or video_debug:
+    if video_window_opus:
+        assets = video_fixture(srgb=True, opus=True)
+        assets["opus.marker"] = b"1"
+    elif video or video_debug:
         assets = video_fixture(srgb=True) if video_window_srgb else video_fixture()
     if video_debug:
         assets["video.marker"] = b"1"
@@ -183,6 +201,8 @@ if __name__ == "__main__":
                        help="hold the first VP9 frame on requestVideoFrameCallback")
     modes.add_argument("--video-window-viewport", action="store_true",
                        help="sample video at device width with a magenta page background")
+    modes.add_argument("--video-window-opus", action="store_true",
+                       help="play unmuted VP9 and Opus over loopback HTTP and check active media playback")
     modes.add_argument("--video-window-http", action="store_true",
                        help="require a complete loopback HTTP range response for sRGB window playback")
     modes.add_argument("--video-window-srgb", action="store_true",
@@ -209,6 +229,7 @@ if __name__ == "__main__":
                   video_window=args.video_window, video_window_control=args.video_window_control,
                   video_window_software=args.video_window_software, video_window_play=args.video_window_play,
                   video_window_frame=args.video_window_frame, video_window_viewport=args.video_window_viewport,
-                  video_window_srgb=args.video_window_srgb, video_window_http=args.video_window_http)
+                  video_window_srgb=args.video_window_srgb, video_window_http=args.video_window_http,
+                  video_window_opus=args.video_window_opus)
     except (ValueError, OSError, subprocess.CalledProcessError) as error:
         parser.error(str(error))

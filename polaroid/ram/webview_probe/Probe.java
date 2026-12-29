@@ -5,6 +5,9 @@ import android.content.pm.PackageInfo;
 import android.graphics.Bitmap;
 import android.graphics.Canvas;
 import android.graphics.Rect;
+import android.media.AudioAttributes;
+import android.media.AudioManager;
+import android.media.AudioPlaybackConfiguration;
 import android.os.Build;
 import android.os.Bundle;
 import android.os.Handler;
@@ -45,6 +48,20 @@ public final class Probe extends Activity {
             + "getComputedStyle(t[i]).backgroundColor==='rgb('+s+')'&&t[i].offsetHeight>0)})()";
     private final Handler main = new Handler(Looper.getMainLooper());
     private WebView web;
+    private boolean opus, mediaActive;
+    private AudioManager audio;
+    private final AudioManager.AudioPlaybackCallback playback = new AudioManager.AudioPlaybackCallback() {
+        @Override public void onPlaybackConfigChanged(java.util.List<AudioPlaybackConfiguration> configs) {
+            if (done || mediaActive || reported < 2) return;
+            for (AudioPlaybackConfiguration config : configs) {
+                if (config.getAudioAttributes().getUsage() == AudioAttributes.USAGE_MEDIA) {
+                    mediaActive = true;
+                    Log.i(DIAG, "OPUS_MEDIA_ACTIVE");
+                    return;
+                }
+            }
+        }
+    };
     private Loopback server;
     private boolean done;
     private boolean loaded;
@@ -94,6 +111,7 @@ public final class Probe extends Activity {
         windowControl = videoWindow && enabled("control.marker");
         softwareVideo = videoWindow && enabled("software.marker");
         viewport = videoWindow && enabled("viewport.marker");
+        opus = viewport && enabled("http.marker") && enabled("opus.marker");
         repeat = videoDebug && enabled("repeat.marker");
         int profiles = (softwareVideo ? 1 : 0) + (windowControl ? 1 : 0)
                 + (playFirst ? 1 : 0) + (frameFirst ? 1 : 0) + (viewport ? 1 : 0);
@@ -274,7 +292,7 @@ public final class Probe extends Activity {
                     "'" + Base64.encodeToString(stream.readAllBytes(), Base64.NO_WRAP) + "'";
             if (videoDebug) Log.i(DIAG, "EVALUATE");
             web.evaluateJavascript(program + "(" + data + "," + videoDebug + "," + videoWindow + "," + windowControl
-                    + "," + playFirst + "," + frameFirst + ")", ignored -> {
+                    + "," + playFirst + "," + frameFirst + "," + opus + ")", ignored -> {
                 if (done) return;
                 if (videoDebug) Log.i(DIAG, "EVALUATED");
                 pollVideo();
@@ -309,7 +327,7 @@ public final class Probe extends Activity {
                     }
                     result = result.substring(1, split);
                 }
-                if (result != null && result.matches("\"(media|seek|metadata|first|play|canvas|time|end|last|unsupported|callback)\"")) {
+                if (result != null && result.matches("\"(media|seek|metadata|first|play|canvas|time|end|last|unsupported|callback|audio)\"")) {
                     end("FAIL " + result.substring(1, result.length() - 1));
                     return;
                 }
@@ -487,12 +505,27 @@ public final class Probe extends Activity {
                     return;
                 }
                 Log.i(DIAG, "HTTP_206_COMPLETE");
+                if (opus) {
+                    Log.i(DIAG, "OPUS_DECODED");
+                    if (!mediaActive) {
+                        end("FAIL media inactive");
+                        return;
+                    }
+                }
             }
             end("PASS VP9_WEBM_WINDOW");
             return;
         }
         Log.i(tag, "WINDOW_FIRST");
         try {
+            if (opus) {
+                audio = getSystemService(AudioManager.class);
+                if (!audio.getActivePlaybackConfigurations().isEmpty()) {
+                    end("FAIL busy audio");
+                    return;
+                }
+                audio.registerAudioPlaybackCallback(playback, main);
+            }
             web.evaluateJavascript("window.midResume()", result -> {
                 if (done) return;
                 if ("true".equals(result)) pollVideo();
@@ -553,6 +586,7 @@ public final class Probe extends Activity {
         if (!done) Log.i(tag, "FAIL interrupted");
         done = true;
         if (server != null) server.close();
+        if (audio != null) audio.unregisterAudioPlaybackCallback(playback);
         main.removeCallbacksAndMessages(null);
         closePage();
         super.onDestroy();

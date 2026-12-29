@@ -25,8 +25,9 @@ REPEAT_EXPECTED = [
 ]
 
 
-def video_passed(log, *, repeat=False, window=False, software=False, frame=False, http=False):
+def video_passed(log, *, repeat=False, window=False, software=False, frame=False, http=False, opus=False):
     """Require one boot, one explicit VIDEO Activity launch and one main thread."""
+    http = http or opus
     window = window or software or frame or http
     if repeat and window:
         return False
@@ -84,6 +85,16 @@ def video_passed(log, *, repeat=False, window=False, software=False, frame=False
         if (response.groups() != (uid, pid, pid, b"I", b"206_COMPLETE")
                 or not markers[-2].end() < response.start() < markers[-1].start()):
             return False
+    sounds = list(re.finditer(STAMP + rb"(\S+) +(\d+) +(\d+) (\w) MidVideoDiag *: OPUS_([^\r\n]*)",
+                              log, re.M))
+    if opus or sounds:
+        if len(responses) != 1 or [m[5] for m in sounds] != [b"MEDIA_ACTIVE", b"DECODED"]:
+            return False
+        if any(m.groups()[:4] != (uid, pid, pid, b"I") for m in sounds):
+            return False
+        if not (markers[4].end() < sounds[0].start() < markers[-2].start()
+                and response.end() < sounds[1].start() < markers[-1].start()):
+            return False
     if frame or callbacks:
         if not window or software or layers or not commits or len(callbacks) != 1:
             return False
@@ -119,13 +130,13 @@ def video_passed(log, *, repeat=False, window=False, software=False, frame=False
 
 
 def passed(log, *, video=False, video_repeat=False, video_window=False, video_window_software=False,
-           video_window_frame=False, video_window_http=False):
-    video_window = video_window or video_window_software or video_window_frame or video_window_http
+           video_window_frame=False, video_window_http=False, video_window_opus=False):
+    video_window = video_window or video_window_software or video_window_frame or video_window_http or video_window_opus
     if video and (video_repeat or video_window):
         return False
     if video or video_repeat or video_window:
         return video_passed(log, repeat=video_repeat, window=video_window, software=video_window_software,
-                            frame=video_window_frame, http=video_window_http)
+                            frame=video_window_frame, http=video_window_http, opus=video_window_opus)
     starts = list(re.finditer(STAMP + rb"1000 +\d+ +\d+ I am_proc_start: "
                               rb"\[0,([1-9]\d*),(1\d{4})," + PACKAGE + rb",([^\r\n]*)", log, re.M))
     if len(starts) != 1:
@@ -146,6 +157,8 @@ if __name__ == "__main__":
     modes = parser.add_mutually_exclusive_group()
     modes.add_argument("--video-repeat", action="store_true", help="require two fresh documents in one Activity")
     modes.add_argument("--video-window", action="store_true", help="require both VP9 frames in the window")
+    modes.add_argument("--video-window-opus", action="store_true",
+                       help="also require Opus decode and an Android media playback callback")
     modes.add_argument("--video-window-http", action="store_true",
                        help="also require complete loopback range delivery before the verdict")
     modes.add_argument("--video-window-frame", action="store_true",
@@ -159,7 +172,7 @@ if __name__ == "__main__":
         ok = passed(b"\n".join(read_local(p, 8 << 20) for p in args.logcat),
                     video=args.video, video_repeat=args.video_repeat, video_window=args.video_window,
                     video_window_software=args.video_window_software, video_window_frame=args.video_window_frame,
-                    video_window_http=args.video_window_http)
+                    video_window_http=args.video_window_http, video_window_opus=args.video_window_opus)
     except (OSError, ValueError):
         parser.error("Expected nonempty regular logcat files up to 8 MiB each")
     result = "PASS VP9_WEBM_CANVAS" if args.video else "PASS DOM_PIXELCOPY"
@@ -167,6 +180,8 @@ if __name__ == "__main__":
         result = "PASS VP9_WEBM_CANVAS_REPEAT"
     if args.video_window:
         result = "PASS VP9_WEBM_WINDOW"
+    if args.video_window_opus:
+        result = "PASS VP9_WEBM_WINDOW HTTP 206 Opus"
     if args.video_window_http:
         result = "PASS VP9_WEBM_WINDOW HTTP 206"
     if args.video_window_frame:

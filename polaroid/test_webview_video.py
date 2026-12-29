@@ -1,6 +1,8 @@
 """Exercise the local VP9 fixture and the real JS event handler without a guest."""
 import json
+import math
 import shutil
+import struct
 import subprocess
 import tempfile
 import unittest
@@ -55,6 +57,46 @@ class WebVideoTest(unittest.TestCase):
                 self.assertEqual(len(rgb[offset:offset+3]), 3)
                 for actual, ref in zip(rgb[offset:offset+3], expected):
                     self.assertLessEqual(abs(actual - ref), 14)
+
+    @unittest.skipUnless(shutil.which("ffmpeg") and shutil.which("ffprobe"), "requires FFmpeg")
+    def test_video_opus_fixture(self):
+        encoders = subprocess.check_output(["ffmpeg", "-v", "error", "-encoders"])
+        if b"libvpx-vp9" not in encoders or b"libopus" not in encoders:
+            self.skipTest("requires libvpx VP9 and libopus")
+        payload = video_fixture(srgb=True, opus=True)["fixture.webm"]
+        self.assertEqual(payload, video_fixture(srgb=True, opus=True)["fixture.webm"])
+        demux = ["-v", "error", "-threads", "1", "-fflags", "+noparse+nofillin"]
+
+        def video_packets(data):
+            return json.loads(subprocess.check_output([
+                "ffprobe", *demux, "-select_streams", "v", "-show_entries",
+                "stream=codec_name,color_primaries,color_transfer:packet=pts_time,data_hash",
+                "-show_data_hash", "sha256", "-of", "json", "pipe:0"], input=data))
+
+        video = video_packets(payload)
+        self.assertEqual(video, video_packets(video_fixture(srgb=True)["fixture.webm"]))
+        self.assertEqual([float(p["pts_time"]) for p in video["packets"]], [i / 2 for i in range(8)])
+        audio = json.loads(subprocess.check_output([
+            "ffprobe", *demux, "-select_streams", "a", "-show_entries",
+            "stream=codec_name,sample_rate,channels:format=duration", "-of", "json", "pipe:0"], input=payload))
+        self.assertEqual(audio["streams"], [dict(codec_name="opus", sample_rate="48000", channels=1)])
+        self.assertAlmostEqual(float(audio["format"]["duration"]), 4, delta=0.02)
+        pcm = subprocess.check_output(["ffmpeg", *demux, "-xerror", "-i", "pipe:0",
+                                       "-map", "0:a:0", "-f", "s16le", "pipe:1"], input=payload)
+        samples = struct.unpack("<192000h", pcm)
+        # Each 100 ms window contains an integer number of cycles at both pitches.
+        # Compare amplitudes without assuming the lossy codec preserves phase.
+        for start in range(0, len(samples), 4800):
+            block = samples[start:start + 4800]
+            for hz in (440, 880):
+                phase = math.tau * hz / 48000
+                power = sum(sum(x * trig(i * phase) for i, x in enumerate(block)) ** 2
+                            for trig in (math.sin, math.cos))
+                amplitude = 2 * math.sqrt(power) / len(block)
+                if hz == (440 if start < 96000 else 880):
+                    self.assertGreater(amplitude, 3000)
+                else:
+                    self.assertLess(amplitude, 300)
 
     @unittest.skipUnless(all(shutil.which(x) for x in ("ffmpeg", "javac", "java")), "requires FFmpeg and JDK")
     def test_window_diagnostics(self):

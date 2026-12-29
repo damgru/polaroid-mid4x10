@@ -7276,6 +7276,35 @@ presentation was observed. The interval from START to PASS was 468.16 s
 on the guest clock including the frame holds. This is a functional test,
 not a real-time playback benchmark.
 
+#### VP9 and Opus in the same WebView
+
+The separate unmuted profile uses the loopback HTTP setup above.
+FFmpeg needs libopus in addition to libvpx. The video packets and their
+timestamps stay identical to the sRGB clip. The mono 48 kHz audio
+changes from 440 Hz to 880 Hz when the tiles rotate at two seconds.
+Host tests compare both frequencies in all forty 100 ms blocks of
+decoded PCM. The host checks rely on WebM packet boundaries because
+the extra FFmpeg 8.0.1 parser also reports an Opus header error when
+probing a standalone synthetic tone. Both native and libopus decoders
+produced 192000 samples with demuxer boundaries.
+
+```sh
+python3 -B polaroid/android/build_webview_probe.py --video-window-opus "$AOSP" "$PRODUCT" "$NEW_DIR"
+PYTHONPATH=polaroid python3 -B polaroid/tee_webvideo.py --window-opus --usb \
+  --audio-continuity --skip-pulse-system "$SYSTEM" "$LOGS/normal.log" "$LOGS/secure.log"
+DW_VIDEO_OPUS_SYSTEM="$SYSTEM" DW_VIDEO_OPUS_LOGS="$LOGS" \
+  PYTHONPATH=polaroid python3 -B -m unittest test_monitor_slot.SlotTest.test_dw_video_opus
+```
+
+Only run this test in an isolated guest. Before resuming after the first
+window sample the Activity requires no other active players. It listens
+for Android's media playback callback and requires an unmuted video
+element at full volume with a positive decoded audio byte count at end.
+Use check_webview_probe.py --video-window-opus for separate logcat files.
+The public callback is anonymized and cannot attribute a track to a
+specific UID. Neither the callback nor the byte counter proves output
+at the HAL, speaker or headphones. The pitch check runs on the host.
+
 #### First complete VP9 window run in the four-core VM
 
 The first sRGB run passed on four virtual ARMv7 cores with 1 GiB RAM,

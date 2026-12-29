@@ -1,5 +1,5 @@
 // Only called by the VIDEO action with an in-package VP9 fixture.
-((encoded, debug = false, sampleWindow = false, control = false, playFirst = false, frameFirst = false) => {
+((encoded, debug = false, sampleWindow = false, control = false, playFirst = false, frameFirst = false, opus = false) => {
     const v = document.createElement('video');
     const canvas = document.createElement('canvas');
     canvas.width = v.width = 160;
@@ -61,7 +61,13 @@
             return true;
         };
     }
-    v.muted = true;
+    v.muted = !opus;
+    if (opus) {
+        v.volume = 1;
+        v.onvolumechange = () => {
+            if (v.muted || v.volume !== 1) fail('audio');
+        };
+    }
     v.playsInline = true;
     v.preload = 'auto';
     v.onerror = () => fail('media');
@@ -108,11 +114,13 @@
         if (state !== 3 || !v.ended || !Number.isFinite(v.currentTime) ||
             Math.abs(v.currentTime - 4) > 0.02 || v.currentTime < previous) return fail('end');
         try {
+            if (opus && (v.muted || v.volume !== 1 || !Number.isSafeInteger(v.webkitAudioDecodedByteCount)
+                    || v.webkitAudioDecodedByteCount <= 0)) return fail('audio');
             if (!check(1)) return fail('last');
             state = 5;
         } catch (_) { fail('canvas'); }
     };
-    if (!v.canPlayType('video/webm; codecs="vp9"')) return fail('unsupported');
+    if (!v.canPlayType(opus ? 'video/webm; codecs="vp9, opus"' : 'video/webm; codecs="vp9"')) return fail('unsupported');
     document.body.appendChild(v);
     if (encoded === null) {
         v.src = '/fixture.webm';

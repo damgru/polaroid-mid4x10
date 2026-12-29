@@ -238,6 +238,30 @@ class WindowVideoTest(unittest.TestCase):
             self.assertFalse(passed(log, video=True, video_window=True))
             self.assertFalse(passed(log, video_repeat=True, video_window=True))
 
+    def test_opus_requires_media_activity_and_decode(self):
+        trace, callback, first, last = frame_window_trace()
+        diag = STAMP + b"10075 182 182 I MidVideoDiag: "
+        proof = diag + b"HTTP_206_COMPLETE\n"
+        active = diag + b"OPUS_MEDIA_ACTIVE\n"
+        decoded = diag + b"OPUS_DECODED\n"
+        local = trace.replace(callback, b"")
+        http = local.replace(WINDOW_ROWS[-1], proof + WINDOW_ROWS[-1])
+        valid = http.replace(last, active + last).replace(proof, proof + decoded)
+        self.assertTrue(passed(valid, video_window_opus=True))
+        self.assertTrue(passed(valid, video_window_http=True))
+        for bad in (http, valid + active, valid.replace(proof, b""), valid.replace(decoded, b""),
+                    valid.replace(active, b""), valid.replace(active, active.replace(b"182", b"192")),
+                    valid.replace(decoded, decoded.replace(b"10075", b"10076")),
+                    valid.replace(proof + decoded, decoded + proof),
+                    valid.replace(active, b"").replace(first, active + first)):
+            self.assertFalse(passed(bad, video_window_opus=True))
+        with patch("android.build_webview_probe.video_fixture", return_value={}) as fixture, \
+                patch("android.build_webview_probe.build_fixture") as package:
+            build(None, None, None, video_window_opus=True)
+            fixture.assert_called_once_with(srgb=True, opus=True)
+            self.assertEqual(package.call_args.args[-1], {name + ".marker": b"1" for name in
+                                                         ("window", "video", "viewport", "http", "opus")})
+
     def test_http_requires_delivery_and_both_commits(self):
         trace, callback, first, last = frame_window_trace()
         local = trace.replace(callback, b"")

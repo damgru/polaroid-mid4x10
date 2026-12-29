@@ -1,0 +1,17 @@
+{
+  "tadu": 2,
+  "id": "t-9069a1d9-899b-4c8f-a80d-b57192a09ad2",
+  "title": "Verify unmuted VP9 Opus HTTP playback in Android WebView",
+  "state": "in_progress",
+  "category": "general",
+  "type": "task",
+  "priority": "high",
+  "created": "2026-12-29",
+  "started": "2026-12-29",
+  "assignees": [
+    "agent:codex"
+  ],
+  "notes": [
+    "Built signed opt-in Opus APK and validated single-file ext4 delta. Host verified both tones across 40 blocks and identical VP9 packets. Regression suite 138 passed and 42 skipped including old sRGB and HTTP traces in passing set. Four-core guest launched."
+  ]
+}
