@@ -1,7 +1,7 @@
 """Portable fixtures. No private log files required."""
 import os
 import unittest
-from check_preopt import audit, TARGETS, NO_CODE, PREFIX, encoded
+from check_preopt import audit, compare_web, TARGETS, NO_CODE, PREFIX, encoded
 
 
 def fixture(candidate, touch=False):
@@ -110,7 +110,23 @@ class AuditTests(unittest.TestCase):
             self.assertEqual(len(packages), 98)
             self.assertEqual((stats["apk_performed"], stats["apk_from_system"], stats["dex2oat_wall_sum_ms"]),
                              (0, 23, 0))
-            brief = ["I/" + line.split(" I ", 1)[1].replace(": ", "(  697): ", 1) for line in rows]
+            def console(lines):
+                return ["I/" + line.split(" I ", 1)[1].replace(": ", "(  697): ", 1) for line in lines]
+
+            brief = console(rows)
+            before = console(control)
+            if mode == "verify":
+                report = compare_web(before, brief)
+                self.assertEqual(report["packages"], 98)
+                self.assertEqual(report["before"]["dex2oat_wall_sum_ms"], 1)
+                self.assertEqual(report["after"]["dex2oat_wall_sum_ms"], 0)
+                with self.assertRaisesRegex(ValueError, "package lists differ"):
+                    compare_web(before, [line.replace("sample.app1]", "another.app1]") for line in brief])
+                with self.assertRaises(ValueError):
+                    compare_web(brief, before)
+            else:
+                with self.assertRaises(ValueError):
+                    compare_web(before, brief)
             self.assertEqual(audit(brief, True, brief=True, **kwargs)[1]["apk_from_system"], 23)
             with self.assertRaises(ValueError):
                 audit(rows, True, web_launcher=mode)

@@ -7444,23 +7444,29 @@ PYTHONPATH=polaroid WEB_PREOPT_SYSTEM="$PREVERIFIED" python3 -B -m unittest test
 
 The staging test left the APK intact. Only MidWebProbe.odex and
 MidWebProbe.vdex were added among regular files. All 153 ODEX references
-matched. The unmodified desktop profile still requires 152. To confirm
-reuse independently of a later window failure, check the guest console.
+matched. The unmodified desktop profile still requires 152. Compare
+two brief guest console logs using the same verify Launcher3 build.
 
 ```sh
-PYTHONPATH=polaroid python3 -B - "$GUEST" <<'PY'
-from pathlib import Path
-import sys
-from check_preopt import audit, stream
-print(audit(stream([Path(sys.argv[1])]), True, brief=True,
-            web_launcher="verify", web_preopt=True)[1])
-PY
+python3 -B polaroid/check_preopt.py --web-preopt --before "$CONTROL_LOG" --after "$PREVERIFIED_LOG"
 ```
 
-This comparison requires the probe ODEX next to the APK, its verify
-filter, zero dex2oat work and a complete batch. Use the same two keyword
-arguments with verify_early_home to also require a focused desktop.
-Passing the file checks does not prove ART reuse or VP9 playback.
+The optional profile checks both full package maps, probe path, ARM
+compiler filter and actual dex2oat activity. Without the option the
+original timestamped 97-package comparison remains unchanged.
+
+| Four virtual cores with restored Rockchip render node | Control | Preverified |
+| --- | ---: | ---: |
+| Matching first-boot results | 98 | 98 |
+| Tracked APKs with current system artifacts | 22 | 23 |
+| dex2oat invocations for MidWebProbe | 1 | 0 |
+| dex2oat wall time for MidWebProbe in ms | 13246 | 0 |
+
+ART reported PERFORMED on the control and SKIPPED with kOatUpToDate on
+the trial. The brief console omits timestamps, so the batch duration
+remains unknown. This comparison does not measure total boot time or
+video playback. To require a focused desktop as well, pass
+web_launcher="verify" and web_preopt=True to verify_early_home on the trial.
 
 #### Why staging must unshare ext4 blocks
 

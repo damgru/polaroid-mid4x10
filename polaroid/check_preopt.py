@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Compare two ARMv7 first-boot logcat streams for this 21-APK VM profile."""
+"""Compare two ARMv7 first-boot logcat streams for the original or WebProbe VM profile."""
 import argparse
 import datetime
 import json
@@ -221,12 +221,27 @@ def stream(files):
             yield from data
 
 
+def compare_web(before, after):
+    """Match the two first-boot console batches even if no desktop appears."""
+    control, old = audit(before, True, brief=True, web_launcher="verify")
+    trial, new = audit(after, True, brief=True, web_launcher="verify", web_preopt=True)
+    check(control == trial, "package lists differ")
+    return {"result": "PASS", "packages": len(control), "before": old, "after": new}
+
+
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--before", nargs="+", required=True, type=Path, help="oldest first")
     parser.add_argument("--after", nargs="+", type=Path, help="oldest first")
+    parser.add_argument("--web-preopt", action="store_true",
+                        help="compare two brief console logs with verify Launcher3 and only the second probe prebuilt")
     args = parser.parse_args()
+    if args.web_preopt and not args.after:
+        parser.error("--web-preopt requires --after")
     try:
+        if args.web_preopt:
+            print(json.dumps(compare_web(stream(args.before), stream(args.after)), indent=2))
+            return 0
         index, before = audit(stream(args.before), False)
         report = {"result": "BASELINE_ONLY", "before": before}
         if args.after:
