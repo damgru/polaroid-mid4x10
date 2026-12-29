@@ -202,6 +202,15 @@ WINDOW_ROWS = VIDEO_ROWS[:4] + [VIDEO_MAIN + msg + b"\n" for msg in (
 WINDOW = b"".join(WINDOW_ROWS)
 
 
+def frame_window_trace():
+    callback = STAMP + b"10075 182 182 I MidVideoDiag: FRAME_CALLBACK\n"
+    first = STAMP + b"10075 182 182 I MidWebPixels: committed=first\n"
+    last = first.replace(b"first", b"last")
+    trace = WINDOW.replace(WINDOW_ROWS[6], callback + WINDOW_ROWS[6]).replace(
+        WINDOW_ROWS[8], first + WINDOW_ROWS[8]).replace(WINDOW_ROWS[12], last + WINDOW_ROWS[12])
+    return trace, callback, first, last
+
+
 class WindowVideoTest(unittest.TestCase):
     def test_exact_window(self):
         self.assertTrue(video_passed(WINDOW, window=True))
@@ -258,11 +267,7 @@ class WindowVideoTest(unittest.TestCase):
             build(None, None, None, video_window_frame=True, video_window_play=True)
 
     def test_frame_callback(self):
-        callback = STAMP + b"10075 182 182 I MidVideoDiag: FRAME_CALLBACK\n"
-        first = STAMP + b"10075 182 182 I MidWebPixels: committed=first\n"
-        last = first.replace(b"first", b"last")
-        trace = WINDOW.replace(WINDOW_ROWS[6], callback + WINDOW_ROWS[6]).replace(
-            WINDOW_ROWS[8], first + WINDOW_ROWS[8]).replace(WINDOW_ROWS[12], last + WINDOW_ROWS[12])
+        trace, callback, first, last = frame_window_trace()
         self.assertTrue(passed(trace, video_window_frame=True))
         self.assertTrue(video_passed(trace, window=True))
         self.assertFalse(passed(trace, video_window_frame=True, video_window_software=True))

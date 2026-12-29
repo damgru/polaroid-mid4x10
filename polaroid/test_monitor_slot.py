@@ -821,6 +821,20 @@ cmd() { echo "$i $*"; }
             with self.assertRaises(ValueError):
                 trace.verify(home + wrong)
 
+    def test_dw_video_requires_frame_callback_and_commits(self):
+        from tee_webvideo import Video
+        from test_webview_probe import WINDOW, frame_window_trace
+        home = (b"I/UserController( 98): Finished processing BOOT_COMPLETED for u0\r\n"
+                b"MID4X10-window-end\r\n")
+        video = Video(frame=True)
+        video.offset = len(home)
+        good, callback, first, last = frame_window_trace()
+        video.verify(home + good)
+        for bad in (WINDOW, good.replace(callback, b""), good.replace(first, b""),
+                    good.replace(last, b""), good.replace(callback, callback * 2)):
+            with self.assertRaisesRegex(ValueError, "VP9 sequence"):
+                video.verify(home + bad)
+
     def test_prompt_before_buffered_video_callback(self):
         from tee_webvideo import Video
         from test_webview_probe import VIDEO_BOOT, WINDOW

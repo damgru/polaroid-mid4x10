@@ -3634,6 +3634,15 @@ python3 -B polaroid/check_audio_port_timeout.py "$TRIAL_LOG" --through-first-fra
 | Major faults | 13 | 4 |
 | Original audio services through first frame | Restarted | Uninterrupted |
 
+In the pinned guest, the first Canvas check passed. PixelCopy returned
+60 color mismatches with no copy errors or loss of focus. Playback
+stopped at the first window check. For the separate APK built with
+`--video-window-frame`, replay the guest with
+`python3 -B polaroid/tee_webvideo.py --window-frame GUEST SECURE`.
+This requires a main-thread frame callback and both window commits
+in addition to the two pixel checks. The regular `--window` profile
+still accepts older probes without callback logging.
+
 The first-frame mode rejected five previous logs with audio restarts.
 It accepts a failed pixel check independently of audio survival. This
 is a single pair with different host load and an extra pinner dump
