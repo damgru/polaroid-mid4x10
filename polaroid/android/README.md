@@ -1512,6 +1512,16 @@ through the complete sample and labels the subsequent events as excluded.
 It never certifies desktop stability. The default comparison still rejects
 a later desktop death. Keep the independent boot monitor result.
 
+The two- and four-core trials both measured nice 0 for the three
+finalizers using the automatic snapshot. The single-core control
+measured nice 4. Use --sample-only for this comparison because the
+control later lost SystemUI. Both trials sent BOOT_COMPLETED and
+reported Launcher3 as mCurrentFocus and mFocusedApp in the early
+window dump. On four cores ActivityManager subsequently reported a
+NotificationShade input ANR after 250007 guest ms waiting for
+FocusEvent(hasFocus=true) and killed SystemUI. This does not establish
+a causal link to the earlier RCU stalls or the priority change.
+
 #### DownloadProvider during desktop boot
 
 With the trial image on two and four Cortex-A7 vCPUs, the virtual DW SD

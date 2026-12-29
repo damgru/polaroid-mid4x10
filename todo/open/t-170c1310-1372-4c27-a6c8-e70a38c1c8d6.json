@@ -1,0 +1,13 @@
+{
+  "tadu": 2,
+  "id": "t-170c1310-1372-4c27-a6c8-e70a38c1c8d6",
+  "title": "Diagnose NotificationShade focus timeout on the quad-core Android 17 guest",
+  "state": "pending",
+  "category": "general",
+  "type": "task",
+  "priority": "high",
+  "created": "2026-12-29",
+  "notes": [
+    "After Launcher3 gained focus, ActivityManager reported an input ANR after 250007 guest ms waiting for FocusEvent(true) and killed SystemUI. Inspect the stopped private VM ANR alongside the independent TLB stall comparison."
+  ]
+}

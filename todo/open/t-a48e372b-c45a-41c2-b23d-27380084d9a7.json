@@ -17,6 +17,7 @@
     "Optional VM console probe compares FinalizerDaemon nice across AMS, SystemUI and Launcher. Host AOSP Toybox matched the native thread ID and its nice value. Eight focused tests passed. Guest comparison pending.",
     "Confirmed the branch in hidden API encoded DEX and paired the real ART APEX with ARM OAT, VDEX and ART in both builds. Rejected all 30 mismatches. Checked sparse control and two raw guest systems. Started an independent baseline with a pre-unlock priority snapshot. Complete patched image and guest comparison pending.",
     "Older VM graph missed PRNG, BoringSSL and USB integration. Preserved the private SD desktop profile with standalone test KeyMint. Rebuilt 28 service and app groups and 21 APEX pairs. Corrected 30 old ODEX references. Both assembled systems have 152 matching ODEX files, passed USB, power, BoringSSL and policy inputs. Both QEMU guests launched.",
-    "Assisted single-core trial measured nice 0 versus 4 for all three finalizers. system_server then failed in AssetManager.finalize after 10s. No video result. Same ART image now running with two CPUs and the corrected unlock trigger."
+    "Assisted single-core trial measured nice 0 versus 4 for all three finalizers. system_server then failed in AssetManager.finalize after 10s. No video result. Same ART image now running with two CPUs and the corrected unlock trigger.",
+    "Automatic dual and quad samples each measured nice 0 for all three finalizers versus nice 4 in the single-core control. Both sent BOOT_COMPLETED and focused Launcher3. Dual had a provider ANR, quad lost SystemUI after a NotificationShade input timeout. These are sample-only comparisons."
   ]
 }
