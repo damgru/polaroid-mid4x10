@@ -15,6 +15,7 @@
     "Compare CPU delay, desktop stability and audio in a private VM without changing finalization or watchdog settings.",
     "Single-vCPU control reached focus but lost SystemUI at PathData. Completed Launcher APK cleanup includes at least 2986491 us runnable delay. Host branch test and core-libart DEX build passed. VM image build started separately from Launcher layout comparison.",
     "Optional VM console probe compares FinalizerDaemon nice across AMS, SystemUI and Launcher. Host AOSP Toybox matched the native thread ID and its nice value. Eight focused tests passed. Guest comparison pending.",
-    "Confirmed the branch in hidden API encoded DEX and paired the real ART APEX with ARM OAT, VDEX and ART in both builds. Rejected all 30 mismatches. Checked sparse control and two raw guest systems. Started an independent baseline with a pre-unlock priority snapshot. Complete patched image and guest comparison pending."
+    "Confirmed the branch in hidden API encoded DEX and paired the real ART APEX with ARM OAT, VDEX and ART in both builds. Rejected all 30 mismatches. Checked sparse control and two raw guest systems. Started an independent baseline with a pre-unlock priority snapshot. Complete patched image and guest comparison pending.",
+    "Older VM graph missed PRNG, BoringSSL and USB integration. Preserved the private SD desktop profile with standalone test KeyMint. Rebuilt 28 service and app groups and 21 APEX pairs. Corrected 30 old ODEX references. Both assembled systems have 152 matching ODEX files, passed USB, power, BoringSSL and policy inputs. Both QEMU guests launched."
   ]
 }

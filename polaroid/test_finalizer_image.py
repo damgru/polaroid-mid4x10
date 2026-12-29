@@ -3,10 +3,12 @@ import io
 import itertools
 import os
 from pathlib import Path
+import struct
 import unittest
+from unittest.mock import Mock, patch
 import zipfile
 
-from check_finalizer_image import member, memory_file, read_ext4, verify
+from check_finalizer_image import boot_key, member, memory_file, read_ext4, verify, verify_desktop
 
 
 def artifacts(root):
@@ -19,6 +21,28 @@ def artifacts(root):
 
 
 class FinalizerImageTest(unittest.TestCase):
+    def test_desktop_rejects_one_stale_file(self):
+        headers = [struct.pack("<8s6I", b"art\n119\0", 0, count, 0, 0, checksum, 0)
+                   for count, checksum in ((14, 1), (38, 0xabcdef98))]
+        key = boot_key(headers)
+        self.assertEqual(key, "i;14/00000001:i;38/abcdef98")
+        for bad in (headers[::-1], headers[:1], [headers[0], b""]):
+            with self.assertRaises(ValueError):
+                boot_key(bad)
+        fs = Mock()
+        fs.contents.side_effect = headers * 3
+        entries = [f"/{n}/100644/0/0/lib@{n}.odex/123/\n".encode() for n in range(1, 153)]
+        fs.read.return_value = b"".join(entries)
+        good = b"\0bootclasspath-checksums\0" + key.encode() + b"\0"
+        with patch("check_finalizer_image.read_ext4", return_value=good) as read:
+            verify_desktop(fs)
+            read.side_effect = [good] * 151 + [good.replace(b"abcdef98", b"abcdef97")]
+            with self.assertRaisesRegex(ValueError, "stale boot classpath"):
+                verify_desktop(fs)
+            fs.read.return_value = b"".join(entries[:-1])
+            with self.assertRaisesRegex(ValueError, "152-file"):
+                verify_desktop(fs)
+
     def test_member_bounds(self):
         data = io.BytesIO()
         with zipfile.ZipFile(data, "w") as archive:

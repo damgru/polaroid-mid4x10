@@ -1407,6 +1407,35 @@ roots and run `python3 -B -m unittest discover -s polaroid -p test_finalizer_ima
 This checks a single boot component. Keep the rest of each complete build
 together and compare the remaining VM settings before drawing conclusions.
 
+The older VM build graph produced a complete trial system.img with the
+new ART component but omitted the PRNG and BoringSSL init files and
+lacked the framework USB controller changes. Do not boot that output as
+the matched desktop trial. For the private SD pair retain the working
+desktop hardware configuration, patched framework and test KeyMint
+service in both copies. The generic VM HAL inventory rejects this
+standalone service. Neither image is a tablet installation candidate.
+
+The 52 DEX boot inputs differed only in core-libart. Rebuild both boot
+image groups, the ART APEX and dependent preoptimization outputs together.
+For the desktop trial, 28 services and applications used the baseline
+DEX inputs and the trial boot images. Regenerate the 21 APEX application
+pairs with build_apex_preopt.py. Include the standalone framework jars
+under both system and system_ext. The first staging pass left 30 ODEX
+files pointing at the old boot images. After matching their source jars
+and replacing those ODEX files, both private images passed these checks.
+
+```sh
+python3 -B polaroid/check_finalizer_image.py "$CONTROL_DESKTOP" control --desktop
+python3 -B polaroid/check_finalizer_image.py "$TRIAL_DESKTOP" trial --desktop
+```
+
+The optional desktop check derives the two component counts and image
+checksums from the ART 119 headers and checks all 152 ODEX references.
+The two images had the same 2,708 regular file paths. Changes were confined
+to the ART APEX, boot profile and compiled artifacts. Both passed the USB
+framework, BoringSSL init, split policy digest and power queue checks.
+These results do not establish that the launcher survives.
+
 For both private VM harnesses, prepend this optional read-only sample
 before invoking the boot monitor. It runs before the first unlock request.
 The default console protocol remains unchanged.
