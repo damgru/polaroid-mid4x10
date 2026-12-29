@@ -1388,14 +1388,33 @@ produced core-libart bytecode. Actual guest priority, desktop survival,
 audio service continuity and video playback still need verification
 against an otherwise identical control.
 
-For both private VM harnesses, append this optional read-only sample
-before invoking the boot monitor. It runs after the early window dump.
+Check each raw or sparse system image from the pinned CP2A.260605.016
+VM build before starting the private harness. Put the AOSP host tools
+including simg2img on PATH and install e2fsprogs.
+
+```sh
+python3 -B polaroid/check_finalizer_image.py "$CONTROL_IMAGE" control
+python3 -B polaroid/check_finalizer_image.py "$TRIAL_IMAGE" trial
+```
+
+This reads core-libart from the ART APEX and matches the expected DEX
+against the ARM OAT location record, VDEX checksum and ART reference to
+the OAT. The trial DEX was disassembled to confirm the type and sign
+checks before the nice request. Both sets of build outputs passed, and
+all 30 wrong combinations of variant and artifacts failed. Reproduce
+that test with CONTROL_OUT and TRIAL_OUT set to the two build output
+roots and run `python3 -B -m unittest discover -s polaroid -p test_finalizer_image.py`.
+This checks a single boot component. Keep the rest of each complete build
+together and compare the remaining VM settings before drawing conclusions.
+
+For both private VM harnesses, prepend this optional read-only sample
+before invoking the boot monitor. It runs before the first unlock request.
 The default console protocol remains unchanged.
 
 ```python
 from ram import secure_guest
 from check_finalizer_priority import PROBE
-secure_guest.EARLY_HOME += PROBE
+secure_guest.EARLY_HOME = PROBE + secure_guest.EARLY_HOME
 ```
 
 ```sh
