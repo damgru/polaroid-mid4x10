@@ -2,7 +2,7 @@ import os
 from pathlib import Path
 import unittest
 
-from check_apkassets_time import slowest
+from check_apkassets_time import before_launcher_timeout, slowest
 
 
 AMS = b"I/boot_progress_ams_ready(  641): 482793\r\n"
@@ -16,6 +16,26 @@ NEXT = (b"W/ApkAssetsTime( 1803): first=0 wall_us=8424692 cpu_us=23344 "
 
 
 class TimingTest(unittest.TestCase):
+    def test_before_launcher_timeout(self):
+        fatal = (b"E/AndroidRuntime( 1803): FATAL EXCEPTION: FinalizerWatchdogDaemon\r\n"
+                 b"E/AndroidRuntime( 1803): Process: com.android.launcher3, PID: 1803\r\n"
+                 b"E/AndroidRuntime( 1803): java.util.concurrent.TimeoutException: "
+                 b"android.content.res.ApkAssets.finalize() timed out after 10 seconds\r\n"
+                 b"E/AndroidRuntime( 1803): \tat android.content.res.ApkAssets.nativeDestroy(Native Method)\r\n")
+        death = b"I/am_proc_died( 641): [0,1803,com.android.launcher3,0,0]\n"
+        prefix = AMS + SYSTEM + HOME + NEXT
+        log = prefix + fatal + FIRST + death + HOME
+        with self.assertRaises(ValueError):
+            slowest(log)
+        self.assertEqual(before_launcher_timeout(log), prefix)
+        self.assertEqual(slowest(before_launcher_timeout(log))["Launcher3"].wall_us, 8424692)
+        for bad in (death + fatal, HOME + fatal, fatal.replace(b"1803", b"1810"),
+                    fatal.replace(b"PID: 1803", b"PID: 12"), fatal.replace(b"nativeDestroy", b"close"),
+                    fatal.replace(b"launcher3", b"systemui"), fatal.replace(b"ApkAssets", b"AssetManager"),
+                    b"E/AndroidRuntime( 1803): FATAL EXCEPTION: main\n" + fatal, b""):
+            with self.assertRaises(ValueError):
+                before_launcher_timeout(prefix + bad)
+
     def test_slowest_per_process(self):
         log = AMS + FIRST + SYSTEM + HOME + NEXT
         self.assertEqual(slowest(log)["Launcher3"].wall_us, 8424692)

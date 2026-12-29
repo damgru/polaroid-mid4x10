@@ -43,6 +43,26 @@ def process_starts(log):
     return (server, ready[0].end()), (launcher, starts[0].end())
 
 
+def before_launcher_timeout(log):
+    """Select only completed samples logged before the original Launcher's fatal report."""
+    start = re.search(rb"^I/am_proc_start\( *\d+\): \[0,([1-9]\d*),\d+,com\.android\.launcher3,",
+                      log, re.M)
+    require(start, "missing Launcher3 startup")
+    pid = start[1]
+    line = rb"^E/AndroidRuntime\( *" + pid + rb"\): "
+    fatal = re.compile(line + rb"FATAL EXCEPTION: ", re.M).search(log, start.end())
+    require(fatal, "missing Launcher3 crash")
+    stack = (rb"FinalizerWatchdogDaemon\r*\n"
+             + line + rb"Process: com\.android\.launcher3, PID: " + pid + rb"\r*\n"
+             + line + rb"java\.util\.concurrent\.TimeoutException: android\.content\.res\."
+             rb"ApkAssets\.finalize\(\) timed out after 10 seconds\r*\n"
+             + line + rb"[ \t]+at android\.content\.res\.ApkAssets\.nativeDestroy\(Native Method\)\r*\n")
+    require(re.compile(stack, re.M).match(log, fatal.end()), "unexpected Launcher3 crash")
+    prefix = log[:fatal.start()]
+    process_starts(prefix)
+    return prefix
+
+
 def slowest(log, *, scheduler=False):
     """Report only samples attributable to the original AMS and Launcher3."""
     (server, ready), (launcher, start) = process_starts(log)
@@ -77,8 +97,14 @@ if __name__ == "__main__":
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("console", type=Path)
     parser.add_argument("--scheduler", action="store_true", help="include runnable delay when recorded")
+    parser.add_argument("--before-launcher-timeout", action="store_true",
+                        help="report completed samples before a Launcher3 ApkAssets fatal exception")
     args = parser.parse_args()
-    for process, timing in slowest(read_local(args.console, 128 << 20), scheduler=args.scheduler).items():
+    log = read_local(args.console, 128 << 20)
+    if args.before_launcher_timeout:
+        log = before_launcher_timeout(log)
+        print("Launcher3 ApkAssets watchdog failure, samples before fatal report only")
+    for process, timing in slowest(log, scheduler=args.scheduler).items():
         if args.scheduler:
             print(process, timing, f"min_wait_us={timing.min_wait_us}")
         else:

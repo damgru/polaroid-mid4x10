@@ -6837,8 +6837,27 @@ labels before publishing a private copy. The previous speed experiment
 retains its original APK and VDEX. Both copies passed readback on the
 2 GiB guest system. A separate signed build with the icon shadow change
 was rejected by this comparison as intended. No build artifacts are
-distributed. Closing XML parsers does not establish that ApkAssets
-finalizer timeouts are fixed.
+distributed.
+
+The single-vCPU layout trial failed the early focus check. The window
+dump showed null focus and Launcher3 reported a fatal ten-second
+ApkAssets finalizer timeout at nativeDestroy. AMS recorded the death of
+the same Launcher3 process before the video check. To inspect completed
+samples even if a subsequent process death invalidates the usual report,
+run the following command on the private console.
+
+```sh
+python3 -B polaroid/check_apkassets_time.py --scheduler --before-launcher-timeout "$GUEST"
+```
+
+The reader matches the first Launcher3 fatal report by PID, package,
+exception and native frame and checks startup and PID continuity up to
+that point. The longest completed Launcher3 cleanup before that report
+took 27,694,309 us including 60,349 us of thread CPU time. The measured
+run queue delta was 27,633,618 us with a 1,903 us margin. At least
+27,631,715 us were spent runnable. The sample has no object identifier
+linking it to the watchdog report. This trial does not establish that
+closing the parsers caused the failure or prevented other failures.
 
 #### Preverify APEX APKs for the secure product copy
 
