@@ -1,13 +1,14 @@
 #!/usr/bin/env python3
 """Make a private, unshared ext4 working copy of a trusted Android VM image."""
 import argparse
+import hashlib
 import os
 import re
 from pathlib import Path
 import subprocess
 import tempfile
 
-from check_stock import require
+from check_stock import read_local, require
 from image_boot import raw_system
 
 
@@ -36,8 +37,6 @@ WIDGETS = "/system/vendor/etc/permissions/android.software.app_widgets.xml"
 
 def add_widgets(work, tmp, aosp):
     """Bring an older software HAL image in line with both product definitions."""
-    import hashlib
-
     fs = software_guest(work)
     require(not fs.read("stat", WIDGETS), "existing widget declaration")
     source = aosp / "frameworks/native/data/etc/android.software.app_widgets.xml"
@@ -325,8 +324,15 @@ def replace_vm_egl(work, tmp, package):
             "VM EGL readback failed")
 
 
+LAYOUT_APK = "740102b4cf22d290e8bf5b33f653243ab5ed893192c8bd1492af35c5c836c8e3"
+
+
 def speed_launcher(work, tmp, product):
-    """Compile just the pinned Launcher3 APK for the matched ARM VM."""
+    stage_launcher(work, tmp, product, layout=None)
+
+
+def stage_launcher(work, tmp, product, *, layout):
+    """Keep verify compilation for the XML experiment. Only the speed control uses AOT."""
     from android import build_apex_preopt as pre
     from audit_image import Ext4
     from tee_image import launcher_files, rebuild_launcher_art
@@ -341,24 +347,34 @@ def speed_launcher(work, tmp, product):
     for rel in [*deps, *files]:
         require(pre.read_ext4(work, "/system/" + rel) == (system / rel).read_bytes(),
                 "different launcher dependency: " + rel)
-    rebuild_launcher_art(tmp, product, files, speed=True)
-    # The VDEX must be identical. Keep its original inode, as well as the APK.
-    name = "Launcher3QuickStep"
-    rel = f"system_ext/priv-app/{name}/oat/arm/{name}.odex"
-    path = "/system/" + rel
+    base = "system_ext/priv-app/Launcher3QuickStep/"
+    if layout is not None:
+        apk = read_local(layout, 32 << 20)
+        require(hashlib.sha256(apk).hexdigest() == LAYOUT_APK, "unexpected layout launcher APK")
+        files[base + "Launcher3QuickStep.apk"] = apk
+    rebuild_launcher_art(tmp, product, files, speed=layout is None)
+    # The speed comparison preserves the original APK and VDEX inodes.
+    replace = list(files) if layout is not None else [base + "oat/arm/Launcher3QuickStep.odex"]
     require(not shared(work), "shared launcher blocks")
     label = b"u:object_r:system_file:s0\0"
     mode = rb"Type: regular\s+Mode:\s+0644\b"
-    require(fs.label(path) == label and re.search(mode, fs.read("stat", path)),
-            "unexpected launcher ODEX metadata")
     (tmp / "launcher-label").write_bytes(label)
-    (tmp / "launcher.odex").write_bytes(files[rel])
-    commands = (f"rm {path}\nwrite launcher.odex {path}\nsif {path} mode 0100644\n"
-                f"ea_set -f launcher-label {path} security.selinux\n")
+    commands = []
+    for rel in replace:
+        path = "/system/" + rel
+        require(fs.label(path) == label and re.search(mode, fs.read("stat", path)),
+                "unexpected launcher artifact metadata")
+        name = Path(rel).name
+        (tmp / name).write_bytes(files[rel])
+        commands.extend((f"rm {path}", f"write {name} {path}", f"sif {path} mode 0100644",
+                         f"ea_set -f launcher-label {path} security.selinux"))
     result = subprocess.run(["debugfs", "-w", "-f", "-", work.resolve()], cwd=tmp,
-                            input=commands, capture_output=True, text=True, check=True)
-    require(not result.stderr.splitlines()[1:] and fs.label(path) == label
-            and re.search(mode, fs.read("stat", path)), "launcher ODEX staging failed")
+                            input="\n".join(commands) + "\n", capture_output=True, text=True, check=True)
+    require(not result.stderr.splitlines()[1:], "launcher staging failed")
+    for rel in replace:
+        path = "/system/" + rel
+        require(fs.label(path) == label and re.search(mode, fs.read("stat", path)),
+                "launcher metadata readback failed")
     for rel, data in files.items():
         require(fs.contents("/system/" + rel, limit=128 << 20) == data, "launcher readback mismatch")
     require(pre.read_ext4(work, "/system/" + wifi) == (system / wifi).read_bytes(),
@@ -396,7 +412,9 @@ def add_preopt(work, tmp, out):
 def prepare(source, output, *, lvds_egl=None, low_rate=False, preopt_out=None, widgets=None,
             vm_logcat=False, vm_wake=False, vm_render_other=False, vm_repeat=False, vm_gesture=False,
             vm_animator_scale=None, vm_install_codec=None, vm_codec_memfd=False, vm_codec_surface=False,
-            vm_timed_render_other=False, vm_skip_pulse=False, vm_launcher_speed=None, vm_sf_other=False):
+            vm_timed_render_other=False, vm_skip_pulse=False, vm_launcher_speed=None, vm_sf_other=False,
+            vm_layout_launcher=None):
+    require(vm_layout_launcher is None or vm_launcher_speed is None, "choose one launcher experiment")
     require(not vm_sf_other or not (vm_render_other or vm_timed_render_other or low_rate or vm_skip_pulse),
             "SurfaceFlinger comparison requires an existing no-pulse VM with default RenderEngine")
     require(not (low_rate and vm_skip_pulse), "skip pulse requires an existing animation")
@@ -434,6 +452,9 @@ def prepare(source, output, *, lvds_egl=None, low_rate=False, preopt_out=None, w
             ordinary_surfaceflinger(work, tmp)
         if vm_launcher_speed is not None:
             speed_launcher(work, tmp, vm_launcher_speed)
+        if vm_layout_launcher is not None:
+            product, layout = vm_layout_launcher
+            stage_launcher(work, tmp, product, layout=layout)
         if vm_skip_pulse:
             skip_pulse(work, tmp)
         if vm_logcat or vm_wake:
@@ -487,6 +508,8 @@ if __name__ == "__main__":
                         help="request SCHED_OTHER for SurfaceFlinger itself on a VM with pulse already disabled")
     parser.add_argument("--vm-launcher-speed", type=Path, metavar="PRODUCT",
                         help="AOT compile the pinned VM Launcher3 against a matching ARM product")
+    parser.add_argument("--vm-layout-launcher", type=Path, nargs=2, metavar=("PRODUCT", "APK"),
+                        help="replace Launcher3 with the verified layout XML build and regenerate ARM ART files")
     parser.add_argument("--vm-skip-pulse", action="store_true",
                         help="suppress boot animation in a userdebug VM copy with an existing pulse clip")
     args = parser.parse_args()
@@ -495,6 +518,7 @@ if __name__ == "__main__":
             vm_render_other=args.vm_render_other, vm_timed_render_other=args.vm_timed_render_other,
             vm_repeat=args.vm_repeat, vm_gesture=args.vm_gesture, vm_skip_pulse=args.vm_skip_pulse,
             vm_launcher_speed=args.vm_launcher_speed, vm_sf_other=args.vm_sf_other,
+            vm_layout_launcher=args.vm_layout_launcher,
             vm_animator_scale=args.vm_animator_scale, vm_install_codec=args.vm_install_codec,
             vm_codec_memfd=args.vm_codec_memfd, vm_codec_surface=args.vm_codec_surface)
     print("Private ext4 VM copy ready. Verify file contents again after edits.")

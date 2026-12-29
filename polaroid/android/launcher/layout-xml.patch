@@ -1,0 +1,77 @@
+--- a/src/com/android/launcher3/AutoInstallsLayout.java
++++ b/src/com/android/launcher3/AutoInstallsLayout.java
+@@ -177,4 +177,6 @@
+     protected final SourceResources mSourceRes;
+     protected final Callable<XmlElement> mInitialLayoutSupplier;
++    private int mLayoutResource;
++    private String mLayoutRootTag;
+
+     private final Map<String, Long> mUserTypeToSerial;
+@@ -195,4 +197,6 @@
+         this(context, appWidgetHolder, callback, SourceResources.wrap(res),
+                 () -> getRootElement(res.getXml(layoutId), rootTag));
++        mLayoutResource = layoutId;
++        mLayoutRootTag = rootTag;
+     }
+
+@@ -233,4 +237,7 @@
+         mDb = db;
+         try {
++            if (mLayoutResource != 0) {
++                return parseResourceLayout(mLayoutResource, mLayoutRootTag);
++            }
+             return parseLayout(mInitialLayoutSupplier.call());
+         } catch (Exception e) {
+@@ -240,4 +247,12 @@
+     }
+
++    private int parseResourceLayout(int id, String rootTag)
++            throws XmlPullParserException, IOException {
++        // XmlElement reads children lazily. Keep the parser alive through recursion.
++        try (XmlResourceParser parser = mSourceRes.getXml(id)) {
++            return parseLayout(getRootElement(parser, rootTag));
++        }
++    }
++
+     /**
+      * Parses the layout and returns the number of elements added on the homescreen.
+@@ -288,5 +303,5 @@
+             if (resId != 0) {
+                 // recursively load some more favorites, why not?
+-                return parseLayout(getRootElement(mSourceRes.getXml(resId)));
++                return parseResourceLayout(resId, null);
+             } else {
+                 return 0;
+--- a/src/com/android/launcher3/DefaultLayoutParser.java
++++ b/src/com/android/launcher3/DefaultLayoutParser.java
+@@ -12,4 +12,5 @@
+ import android.content.pm.ResolveInfo;
+ import android.content.res.Resources;
++import android.content.res.XmlResourceParser;
+ import android.os.Bundle;
+ import android.text.TextUtils;
+@@ -226,7 +227,8 @@
+                 final int resId = partner.getXmlResId(RES_PARTNER_FOLDER);
+                 if (resId != 0) {
+-                    XmlElement partnerElement =
+-                            getRootElement(partner.getResources().getXml(resId), TAG_FOLDER);
+-                    return new FolderParser(getFolderElementsMap()).parseAndAdd(partnerElement);
++                    try (XmlResourceParser parser = partner.getResources().getXml(resId)) {
++                        XmlElement partnerElement = getRootElement(parser, TAG_FOLDER);
++                        return new FolderParser(getFolderElementsMap()).parseAndAdd(partnerElement);
++                    }
+                 }
+             }
+@@ -245,6 +247,10 @@
+                 IOException {
+             final int resId = element.getResource(ATTR_FOLDER_ITEMS, 0);
+-            return super.parseAndAdd(
+-                    resId != 0 ? getRootElement(mSourceRes.getXml(resId), TAG_FOLDER) : element);
++            if (resId == 0) {
++                return super.parseAndAdd(element);
++            }
++            try (XmlResourceParser parser = mSourceRes.getXml(resId)) {
++                return super.parseAndAdd(getRootElement(parser, TAG_FOLDER));
++            }
+         }
+     }

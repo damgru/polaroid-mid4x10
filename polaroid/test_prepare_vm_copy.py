@@ -125,6 +125,50 @@ class PrivateCopyTest(unittest.TestCase):
             prepare(self.output, other, vm_render_other=True)
         self.assertFalse(other.exists())
 
+    def test_layout_launcher_rejects_mixed_options_and_unpinned_apk(self):
+        product = self.source.parent
+        request = (product, self.source)
+        with self.assertRaisesRegex(ValueError, "choose one launcher"):
+            prepare(self.source, self.output, vm_layout_launcher=request, vm_launcher_speed=product)
+        with self.assertRaisesRegex(ValueError, "missing or empty regular file"):
+            prepare(self.source, self.output, vm_layout_launcher=request)
+        with patch("tee_image.launcher_files", return_value=[]), \
+                patch("tee_image.rebuild_launcher_art") as build, \
+                patch("android.build_apex_preopt.read_ext4", return_value=b"matched"), \
+                patch.object(Path, "read_bytes", return_value=b"matched"), \
+                patch("prepare_vm_copy.read_local", return_value=b"untrusted"):
+            with self.assertRaisesRegex(ValueError, "unexpected layout launcher APK"):
+                prepare(self.source, self.output, vm_layout_launcher=request)
+            build.assert_not_called()
+        self.assertFalse(self.output.exists())
+
+    @unittest.skipUnless(os.getenv("DW_LAUNCHER_BASE") and os.getenv("DW_LAUNCHER_LAYOUT"),
+                         "needs private original and XML launcher systems")
+    def test_layout_launcher_readback(self):
+        from android.build_apex_preopt import tag, verify_art
+        from audit_image import Ext4
+        from prepare_vm_copy import LAYOUT_APK
+        from tee_image import launcher_files
+        before = Ext4(Path(os.environ["DW_LAUNCHER_BASE"]))
+        after = Ext4(Path(os.environ["DW_LAUNCHER_LAYOUT"]))
+        original = dict(launcher_files(before))
+        root = "system_ext/priv-app/Launcher3QuickStep/"
+        apk = root + "Launcher3QuickStep.apk"
+        oat = root + "oat/arm/Launcher3QuickStep.odex"
+        vdex = oat.removesuffix(".odex") + ".vdex"
+        current = {}
+        for rel, data in original.items():
+            path = "/system/" + rel
+            current[rel] = after.contents(path, limit=32 << 20)
+            self.assertTrue(current[rel] != data)
+            self.assertEqual(after.label(path), before.label(path))
+            self.assertRegex(after.read("stat", path), rb"Mode:\s+0644\b")
+        self.assertEqual(hashlib.sha256(current[apk]).hexdigest(), LAYOUT_APK)
+        verify_art(original[oat], current[oat], current[vdex], "/system/" + apk,
+                   tag(original[oat], "classpath"), "verify")
+        with self.assertRaises(ValueError):
+            dict(launcher_files(after))
+
     def test_launcher_speed_rejects_missing_apk(self):
         with self.assertRaisesRegex(ValueError, "missing or empty regular file"):
             prepare(self.source, self.output, vm_launcher_speed=self.source.parent)

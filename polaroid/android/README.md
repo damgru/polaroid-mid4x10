@@ -6743,6 +6743,50 @@ build requires rechecking the APK and both ARM ART files together.
 Only the temporary expansion is changed. The default retains the
 original launcher.
 
+#### Launcher3 layout XML ownership
+
+Android 17 Launcher3 at `c612e6e` iterates XML children lazily. Reading a
+root tag alone is too early to release the parser. In a separate build
+with the bubble lifecycle patch, apply the following change before
+building Launcher3QuickStep. Leave the icon shadow patch out of this
+comparison. Use an unmodified AOSP tree for the test.
+
+```sh
+AOSP="$AOSP" PYTHONPATH=polaroid python3 -B -m unittest -v test_launcher_layout
+git -C "$PRIVATE_AOSP/packages/apps/Launcher3" apply "$PWD/polaroid/android/launcher/layout-xml.patch"
+# From the configured Android 17 build shell
+m Launcher3QuickStep
+```
+
+The change closes parsers opened for the resource-backed layout, nested
+includes, partner folders and external folder items on return or failure.
+The externally supplied layout and inline folder remain caller-owned.
+The host test exercises the patched methods with lazy parser doubles.
+Compiling both Java files against the Android 17 classpath preserved
+public and protected signatures across 19 classes.
+
+Use the original VM product and raw system with the pinned bubble fix.
+Pass the new APK separately. The experiment is optional and mutually
+exclusive with `--vm-launcher-speed`.
+
+```sh
+python3 -B polaroid/prepare_vm_copy.py "$DW_SYSTEM" "$LAYOUT_SYSTEM" \
+  --vm-layout-launcher "$VM_PRODUCT" "$LAYOUT_APK"
+DW_LAUNCHER_BASE="$DW_SYSTEM" DW_LAUNCHER_LAYOUT="$LAYOUT_SYSTEM" PYTHONPATH=polaroid \
+  python3 -B -m unittest test_prepare_vm_copy.PrivateCopyTest.test_layout_launcher_readback
+```
+
+The new APK matched the original manifest and signing certificate.
+The tool accepts only the checked build, verifies the source launcher
+and boot dependencies and regenerates ARM ODEX and VDEX with the
+original verify filter. It checks all three files, modes and SELinux
+labels before publishing a private copy. The previous speed experiment
+retains its original APK and VDEX. Both copies passed readback on the
+2 GiB guest system. A separate signed build with the icon shadow change
+was rejected by this comparison as intended. No build artifacts are
+distributed. Closing XML parsers does not establish that ApkAssets
+finalizer timeouts are fixed.
+
 #### Preverify APEX APKs for the secure product copy
 
 Use the expanded ODSign test with a trusted local Android 17 product at

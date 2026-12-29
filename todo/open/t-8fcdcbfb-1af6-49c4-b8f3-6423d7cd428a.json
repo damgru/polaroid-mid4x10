@@ -1,0 +1,18 @@
+{
+  "tadu": 2,
+  "id": "t-8fcdcbfb-1af6-49c4-b8f3-6423d7cd428a",
+  "title": "Close Launcher3 XML parsers after consuming lazy layout resources",
+  "state": "in_progress",
+  "category": "general",
+  "type": "task",
+  "priority": "high",
+  "created": "2026-12-29",
+  "started": "2026-12-29",
+  "assignees": [
+    "agent:codex"
+  ],
+  "notes": [
+    "Limit parser finalization on ARMv7 without changing caller-owned XML streams. Check the Android 17 sources and parser ownership on success and failures.",
+    "Compiled full ARMv7 Launcher3QuickStep with the lifecycle and XML changes. Verified manifest, signer, public API, lazy parser success and failure cases, paired ART readback, previous speed variant and rejection of the separate shadow build. Guest runtime verification pending."
+  ]
+}
