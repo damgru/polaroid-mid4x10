@@ -1,0 +1,30 @@
+--- a/arch/arm/kernel/smp_tlb.c
++++ b/arch/arm/kernel/smp_tlb.c
+@@ -6,2 +6,4 @@
+  */
++#include <linux/init.h>
++#include <linux/of.h>
+ #include <linux/preempt.h>
+@@ -235,2 +237,22 @@
++static bool mid4x10_virt_tlb __ro_after_init;
++
++static int __init mid4x10_virt_tlb_init(void)
++{
++	if (of_machine_is_compatible("linux,dummy-virt") &&
++	    of_machine_is_compatible("polaroid,midb147pce51")) {
++		WRITE_ONCE(mid4x10_virt_tlb, true);
++		pr_info("MID4X10 QEMU kernel TLB range limit enabled\n");
++	}
++	return 0;
++}
++early_initcall(mid4x10_virt_tlb_init);
++
+ void flush_tlb_kernel_range(unsigned long start, unsigned long end)
+ {
++	/* Avoid thousands of synchronous per-page invalidations under TCG. */
++	if (READ_ONCE(mid4x10_virt_tlb) && end > start &&
++	    end - start >= 256UL * PAGE_SIZE) {
++		flush_tlb_all();
++		return;
++	}
++

@@ -1,0 +1,17 @@
+{
+  "tadu": 2,
+  "id": "t-d6a1d60d-b2ee-4c44-b84a-b8c95123b039",
+  "title": "Bound ARMv7 kernel TLB range work during quad-core virtual Android boot",
+  "state": "in_progress",
+  "category": "general",
+  "type": "task",
+  "priority": "high",
+  "created": "2026-12-29",
+  "started": "2026-12-29",
+  "assignees": [
+    "agent:codex"
+  ],
+  "notes": [
+    "Two guest RCU samples 10.49 s apart show CPU 0 making progress inside v7wbi_flush_kern_tlb_range during deferred BPF cleanup. QEMU-only comparison patch selects flush_tlb_all from 256 pages. Identical 7.3.9 config, ARM object built with expected 1 MiB comparison, 30 tests passed and 7 skipped. Verify zImage and compare a new quad run for stalls and desktop progress."
+  ]
+}

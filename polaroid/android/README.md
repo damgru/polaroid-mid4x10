@@ -782,6 +782,33 @@ so drm_hwcomposer can perform modesetting. Leave these libraries
 outside the shipping product. They are inputs to the temporary copy
 made by qemu_early.py.
 
+#### Quad-core virtual TLB experiment
+
+In the four-core DW SD run with the trial finalizer priority, two RCU
+stall samples 10.49 guest seconds apart showed CPU 0 in
+`v7wbi_flush_kern_tlb_range` under `__purge_vmap_area_lazy` on a
+deferred BPF cleanup worker. The current address advanced while the end
+address stayed fixed. The VM continued. There is no physical RK3126
+measurement for this path.
+
+For the comparison only, apply the following to the separate LVDS
+render source below before building into a fresh output directory.
+
+```sh
+git -C "$VM_LINUX" apply --unidiff-zero "$base/kernel/mid4x10-qemu-tlb.patch"
+python3 -B -m unittest discover -s polaroid -p test_qemu_tlb.py
+```
+
+With both Polaroid and dummy-virt compatibility strings, the SMP kernel
+announces `MID4X10 QEMU kernel TLB range limit enabled`. At 256 pages
+(1 MiB) or more the kernel uses its existing full TLB flush, including
+the architecture broadcast handling. Shorter kernel ranges and user
+ranges keep their existing paths. This experimental threshold trades
+extra TLB refills for fewer per-page operations under emulation.
+The host test covers the selection logic only. Compare the same SD
+image, four CPUs, boot events, RCU reports and launcher focus before
+drawing conclusions. Keep the patch out of hardware builds.
+
 #### Isolated LVDS render node experiment
 
 Use a separate copy of the prepared Linux source and a fresh output
