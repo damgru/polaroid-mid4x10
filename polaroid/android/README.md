@@ -4118,6 +4118,28 @@ and SystemUI.vdex changed among regular files. All 152 boot references
 matched. An unchanged APK was rejected without creating the output.
 The rehearsal does not include the low RAM icon patch.
 
+The subsequent signed ARM build included the entry patch and lazy LE
+Audio check. In the optimized DeviceEntryIconView constructor, seven
+addState calls preceded isLowRamDeviceStatic. Its nonzero result jumped
+over ten getDrawable and ten addTransition calls to the accessibility
+delegate. The control constructor had no low RAM branch. Inspect the
+constructor again after changing the build graph or optimizer.
+
+```sh
+"$AOSP/prebuilts/sdk/tools/linux/bin/dexdump" -d "$LOCAL_SYSTEMUI_APK" |
+  awk '/\] com.android.systemui.keyguard.ui.view.DeviceEntryIconView\.<init>:/{show=1}
+       show && /^    #/{show=0} show'
+python3 -B polaroid/check_systemui_art.py "$UI_DESKTOP" "$LOCAL_SYSTEMUI_APK" \
+  --rebuild "$PRIORITY_PRODUCT"
+```
+
+Only the APK and ARM ODEX/VDEX contents changed among regular files
+on the new desktop copy. The pair reproduced byte for byte and all 152
+boot references matched. The virtual SD image matched the control outside
+the 2 GiB system partition at 300 MiB. The four-core guest registered the
+Rockchip render node. This is still a boot experiment. Compare against
+the same Launcher3 and kernel without the WebProbe preopt change.
+
 ### SystemUI and Bluetooth LE Audio in QEMU
 
 The AOSP 17 SettingsLib audio sharing check reads the dynamic switcher
