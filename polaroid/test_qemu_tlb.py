@@ -88,3 +88,22 @@ class TlbTimingTest(unittest.TestCase):
                     trial + b"Kernel panic"):
             with self.subTest(tail=bad[-45:]), self.assertRaises(ValueError):
                 samples(bad, True)
+
+    def test_heap_requires_kernel_limit_in_both_profiles(self):
+        from compare_tlb import MARKER, USER_MARKER, samples
+        rows = b"".join(f"MID4X10-heap-test run={i} pages={pages} checked=4 us={i + 1}\n".encode()
+                        for i, pages in enumerate((64, 1024, 1024, 1024)))
+        control = (b"[ 0.000] Linux version 7.3.9\n[ 0.100] " + MARKER +
+                   b"\n[ 0.111] smp: Brought up 1 node, 4 CPUs\n" + rows +
+                   b"MID4X10-heap-test PASS\n[ 1.111] reboot: Restarting system\n")
+        trial = control.replace(MARKER, USER_MARKER + b"\n[ 0.101] " + MARKER)
+        for log, profile in ((control, False), (trial, True)):
+            self.assertEqual(samples(log, profile, heap=True), [1, 2, 3, 4])
+            with self.assertRaises(ValueError):
+                samples(log, not profile, heap=True)
+            with self.assertRaises(ValueError):
+                samples(log, profile)
+            for bad in (log.replace(MARKER, b""), log.replace(b"checked=4", b"checked=3"),
+                        log.replace(b"heap-test", b"unmap"), log.replace(b"PASS", b"FAIL")):
+                with self.assertRaises(ValueError):
+                    samples(bad, profile, heap=True)

@@ -873,6 +873,39 @@ All six guests completed the data checks without RCU warnings. This
 measures the cost of releasing kernel mappings in TCG. It does not
 predict hardware speed or demonstrate a fix for SystemUI.
 
+#### User TLB range comparison
+
+During the Android trial with only the kernel range limit, CPU 2
+reported CPU 0 stalled at 1731.85 guest seconds. The interrupted
+HeapTaskDaemon was in v7wbi_flush_user_tlb_range under tlb_flush_mmu.
+The kernel range limit does not cover this path. This trial fails the
+RCU check independently of any later launcher focus.
+
+To compare a separate VM-only variant, copy the kernel-range source
+to a new tree, apply the additional patch and build into an empty output
+directory. Use the same configuration. The user range limit reuses
+flush_tlb_mm for spans of at least 256 pages so ARM retains the existing
+address-space and cross-CPU handling. Both board identifiers are still
+required. Do not apply either patch to the tablet build.
+
+```sh
+git -C "$USER_LINUX" apply --unidiff-zero "$base/kernel/mid4x10-qemu-user-tlb.patch"
+mkdir "$USER_OUT"
+cp "$TRIAL_OUT/.config" "$USER_OUT/.config"
+make -C "$USER_LINUX" O="$USER_OUT" ARCH=arm LLVM=1 olddefconfig
+make -C "$USER_LINUX" O="$USER_OUT" ARCH=arm LLVM=1 -j3 zImage modules
+python3 -B polaroid/compare_tlb.py "$TRIAL_OUT" "$USER_OUT" --heap --qemu "$QEMU_ARM"
+```
+
+The heap test needs static ARM libc and pthread support. Add
+`--sysroot "$ARM_SYSROOT"` for a relocated GNU toolchain. A diskless
+PID 1 pins a thread to each of four virtual CPUs. All threads verify
+one word per page before MADV_DONTNEED and zero on refault at the same
+addresses. Only the syscall on CPU 0 is timed. The first 64-page
+discard warms up each guest. The next three cover 1024 pages each.
+The test exercises anonymous discard, without reproducing the exact
+ART workload or measuring Android startup.
+
 #### Isolated LVDS render node experiment
 
 Use a separate copy of the prepared Linux source and a fresh output

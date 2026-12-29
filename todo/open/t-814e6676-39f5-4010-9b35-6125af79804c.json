@@ -1,0 +1,17 @@
+{
+  "tadu": 2,
+  "id": "t-814e6676-39f5-4010-9b35-6125af79804c",
+  "title": "Bound ARMv7 user TLB ranges during Android heap reclamation under QEMU",
+  "state": "in_progress",
+  "category": "general",
+  "type": "task",
+  "priority": "high",
+  "created": "2026-12-29",
+  "started": "2026-12-29",
+  "assignees": [
+    "agent:codex"
+  ],
+  "notes": [
+    "Heap probe passed on four virtual CPUs with the kernel-only control. Repeated the kernel unmap regression over nine samples per variant (48434 vs 1747 us). ARM user-range kernel is building."
+  ]
+}

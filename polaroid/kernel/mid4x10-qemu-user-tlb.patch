@@ -1,0 +1,24 @@
+--- a/arch/arm/kernel/smp_tlb.c
++++ b/arch/arm/kernel/smp_tlb.c
+@@ -222,3 +222,12 @@
++static bool mid4x10_virt_tlb __ro_after_init;
++
+ void flush_tlb_range(struct vm_area_struct *vma,
+                      unsigned long start, unsigned long end)
+ {
++	/* Keep the architecture's mm-specific ASID and broadcast handling. */
++	if (READ_ONCE(mid4x10_virt_tlb) && end > start &&
++	    end - start >= 256UL * PAGE_SIZE) {
++		flush_tlb_mm(vma->vm_mm);
++		return;
++	}
++
+@@ -237,4 +246,2 @@
+-static bool mid4x10_virt_tlb __ro_after_init;
+-
+ static int __init mid4x10_virt_tlb_init(void)
+ {
+@@ -244,1 +251,2 @@
+-		pr_info("MID4X10 QEMU kernel TLB range limit enabled\n");
++		pr_info("MID4X10 QEMU user TLB range limit enabled\n");
++		pr_info("MID4X10 QEMU kernel TLB range limit enabled\n");
