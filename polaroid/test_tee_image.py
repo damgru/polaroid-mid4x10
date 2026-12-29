@@ -317,6 +317,18 @@ cmd() { test "$*" = "window dismiss-keyguard" && echo request; }
         first = (ready + before + draw + b"MID4X10-wake-result=0\n"
                  + dump.replace(b"MID4X10-window-", b"MID4X10-early-window-"))
         self.assertEqual(verify_early_home(first.replace(b"\n", b"\r\n")), 1305)
+        field = b"    isOnScreen=true"
+        warning = (b"W/ActivityManager(  680): Slow operation: 150ms so far, now at "
+                   b"attachApplicationLocked: after updateLruProcessLocked\n")
+        mixed = first.replace(field, field + warning, 1)
+        self.assertEqual(verify_early_home(mixed), 1305)
+        self.assertEqual(verify_early_home(mixed.replace(b"\n", b"\r\n")), 1305)
+        for bad in (warning.replace(b"680", b"681"), warning.rstrip(),
+                    warning.replace(b"Locked\n", b"Locked extra\n"),
+                    warning + b"\n" + field,
+                    warning + b"\n    isOnScreen=false"):
+            with self.assertRaisesRegex(ValueError, "unverified surface"):
+                verify_early_home(first.replace(field, field + bad, 1))
         restart = b"I/wm_restart_activity(  680): "
         prompt = b"console:/ $ "
         prompted = first.replace(b"I/wm_", prompt + b"I/wm_", 2)

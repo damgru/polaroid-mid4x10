@@ -12,6 +12,7 @@
     "agent:codex"
   ],
   "notes": [
-    "A focused Launcher3 and a focused home with pending StatusBar failed the strict surface check in separate recordings. Added up to three short preflight dumps before the full window observation. Shell fixtures and replay of both pending recordings followed by a drawn one passed. New QEMU trial launched."
+    "A focused Launcher3 and a focused home with pending StatusBar failed the strict surface check in separate recordings. Added up to three short preflight dumps before the full window observation. Shell fixtures and replay of both pending recordings followed by a drawn one passed. New QEMU trial launched.",
+    "A repeat play boot had isOnScreen=true joined to a full same-server attachApplicationLocked slow-operation warning before the delayed newline. Both focus samples pass after splitting these two exact records. Tests reject a foreign PID, missing newline, extra text and duplicate fields. 88 passed and 34 skipped."
   ]
 }

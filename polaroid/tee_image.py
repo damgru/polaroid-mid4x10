@@ -782,7 +782,13 @@ def _desktop_sample(log, server, dump):
     require(re.search(wm + rb"on_top_resumed_gained_called\( *" + launcher[0] + rb"\): \[" + token
                       + b"," + re.escape(CLASS) + b",", log[activities[-1].end():dump.start()], re.M),
             "missing top-resumed launcher")
-    check_windows(dump[1], ui, launcher, token, task)
+    # A complete server warning can land before the shell's newline.
+    # Require the displaced newline too. Keep the warning and any duplicate fields.
+    warning = (rb"^    isOnScreen=true(?=W/ActivityManager" + child
+               + rb"Slow operation: [0-9]+ms so far, now at attachApplicationLocked: "
+               rb"after updateLruProcessLocked\r?\n\r?\n)")
+    windows = re.sub(warning, rb"\g<0>\n", dump[1], flags=re.M)
+    check_windows(windows, ui, launcher, token, task)
 
     # Only warm and cold transitions emit the event. An independent
     # ApplicationStartInfo record may retain a first-frame timestamp.
