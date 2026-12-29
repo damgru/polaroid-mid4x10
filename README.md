@@ -234,6 +234,8 @@ W jednej próbie na pojedynczym wirtualnym rdzeniu WebView zdekodował film VP9,
 
 **Dźwięk po wznowieniu filmu.** W QEMU z 1 GB RAM mikser przyjął 774 144 ramki stereo PCM16 przy 44,1 kHz. Wśród 175 pełnych bloków po 100 ms wykryliśmy 19 z tonem 440 Hz, 18 z tonem 880 Hz, 133 z ciszą oraz 5 innych. Oba tony wystąpiły w pierwszych pięciu sekundach. Usługa audio zgłosiła pominięcie 180 224 ramek. Nie wiemy, ile z nich zawierało sygnał. Obraz przeszedł obie kontrole, ale brak potwierdzenia aktywnego odtwarzacza oznacza niezaliczony test.
 
+W kolejnej próbie QEMU osobny wątek odebrał potwierdzenie aktywnego odtwarzacza. Mikser ponownie wykrył oba tony. Po wyłączeniu celowego pomijania transferów kolejka wyjściowa nadal odrzuciła 14 bloków po 4096 ramek. Odtwarzacz zgłosił koniec filmu, ale upłynął limit czasu przed kontrolą ostatniego obrazu na ekranie. Test pozostaje niezaliczony.
+
 **Film ze ścieżką Opus.** Przygotowaliśmy osobny test WebView bez wyciszenia filmu. Na komputerze po dekodowaniu sprawdziliśmy 192 000 próbek i zmianę tonu z 440 na 880 Hz po dwóch sekundach. Odtwarzanie przez głośniki i słuchawki wymaga osobnego testu na tablecie.
 
 **VP9 przez HTTP w QEMU.** W drugiej próbie po starcie pulpitu WebView pobrał cały wyciszony film z serwera na `127.0.0.1` w odpowiedzi HTTP 206. Pierwsza i ostatnia klatka w oknie miały poprawne kolory. Próba od uruchomienia aplikacji do wyniku trwała około 468 sekund czasu emulowanego z oczekiwaniem na pomiary. Nie sprawdziliśmy płynności ani połączenia z internetem.

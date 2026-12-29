@@ -42,7 +42,7 @@ def mixer_report(phase, pid):
     return result
 
 
-def hal_report(phase, pid, output):
+def hal_report(phase, pid, output, *, diagnose=False):
     """Count reported skips on the primary worker, without inferring audible frames."""
     require(output.get("pipe") is False, "expected direct mixer writes")
     prefix = STAMP + rb"1041 +" + pid + rb" +([1-9]\d*) D AHAL_"
@@ -55,25 +55,46 @@ def hal_report(phase, pid, output):
             all(r[1] == close[0][1] and r.end() < close[0].start() for r in skips), "unverified HAL skip")
     frames = sum(int(r[2]) for r in skips)
     require(frames <= output["frames"], "more skips than mixer submissions")
-    require(not re.search(rb"incomplete data sent, dropping|Error writing into ALSA|"
+    drops = list(re.finditer(
+        prefix.replace(b" D AHAL_", b" W AHAL_") +
+        rb"StreamAlsaMonoPipe: transfer: sink 0 incomplete data sent, dropping ([1-9]\d*) frames\r?$",
+        phase, re.M))
+    require(len(drops) == phase.count(b"incomplete data sent, dropping") and
+            all(r[1] == close[0][1] and r.end() < close[0].start() for r in drops), "unverified HAL drop")
+    require(diagnose or not drops, "additional HAL loss")
+    require(not re.search(rb"Error writing into ALSA|"
                           rb"Error while reading from the pipe|Error writing into the pipe", phase),
             "additional HAL loss or IO error")
-    return dict(reported_skips=len(skips), reported_skipped_frames=frames)
+    report = dict(reported_skips=len(skips), reported_skipped_frames=frames)
+    if diagnose:
+        lost = sum(int(r[2]) for r in drops)
+        require(lost + frames <= output["frames"], "more losses than mixer submissions")
+        report.update(reported_drops=len(drops), reported_dropped_frames=lost)
+    return report
 
 
-def measure(log, *, mixer=False, hal=False):
+def measure(log, *, mixer=False, hal=False, timeout=False):
     def one(pattern, data):
         matches = list(re.finditer(pattern + rb"\r?$", data, re.M))
         require(len(matches) == 1, "missing or ambiguous WebView audio evidence")
         return matches[0]
 
-    uid, pid = one(STAMP + rb"(1\d{4}) +([1-9]\d*) +\2 I MidWebVideo: START", log).groups()
+    start = one(STAMP + rb"(1\d{4}) +([1-9]\d*) +\2 I MidWebVideo: START", log)
+    uid, pid = start.groups()
     app = STAMP + uid + rb" +" + pid + rb" +"
     main = app + pid + rb" I "
     first = one(main + rb"MidWebVideo: WINDOW_FIRST", log)
-    last = one(main + rb"MidWebVideo: WINDOW_LAST", log)
-    decoded = one(main + rb"MidVideoDiag: OPUS_DECODED", log)
-    require(first.end() < last.start() < decoded.start(), "invalid video boundaries")
+    require(start.end() < first.start(), "missing video start")
+    if timeout:
+        ended = one(main + rb"MidWebVideo: ENDED", log)
+        last = one(main + rb"MidWebVideo: FAIL timeout", log)
+        require(first.end() < ended.start() < last.start() and
+                not re.search(app + rb"\d+ I (?:MidWebVideo: WINDOW_LAST|MidVideoDiag: OPUS_DECODED)", log, re.M),
+                "expected timeout before final window")
+    else:
+        last = one(main + rb"MidWebVideo: WINDOW_LAST", log)
+        decoded = one(main + rb"MidVideoDiag: OPUS_DECODED", log)
+        require(first.end() < last.start() < decoded.start(), "invalid video boundaries")
     phase = log[first.end():last.start()]
     opened = one(app + rb"([1-9]\d*) I AAudio +: AAudioStreamBuilder_openStream\(\) "
                  rb"returns 0 = AAUDIO_OK for s#([1-9]\d*) -+", phase)
@@ -95,11 +116,15 @@ def measure(log, *, mixer=False, hal=False):
             and len(re.findall(app + rb"\d+ D AudioTrack: stop\(", phase, re.M)) == 1,
             "ambiguous audio clients during resume")
     result = {"burst_frames": int(burst[1]), "released_frames": int(frames[1]), "media_callback": bool(active)}
+    if timeout:
+        result["failure"] = "timeout before final window"
+        hal = True
     if mixer or hal:
         from check_framework_boot import service_pid
         result["mixer"] = mixer_report(phase, service_pid(log, b"audioserver"))
         if hal:
-            result["hal"] = hal_report(phase, service_pid(log, b"vendor.audio-hal-aidl"), result["mixer"])
+            result["hal"] = hal_report(phase, service_pid(log, b"vendor.audio-hal-aidl"), result["mixer"],
+                                       diagnose=timeout)
     return result
 
 
@@ -108,5 +133,10 @@ if __name__ == "__main__":
     parser.add_argument("console", type=Path)
     parser.add_argument("--mixer", action="store_true", help="also require one complete MidTone output interval")
     parser.add_argument("--hal", action="store_true", help="include mixer and reported HAL skips through PCM close")
+    parser.add_argument("--diagnose-timeout", action="store_true",
+                        help="report losses after ENDED without a final window and exit with failure")
     args = parser.parse_args()
-    print(json.dumps(measure(read_local(args.console, 16 << 20), mixer=args.mixer, hal=args.hal)))
+    print(json.dumps(measure(read_local(args.console, 16 << 20), mixer=args.mixer, hal=args.hal,
+                             timeout=args.diagnose_timeout)))
+    if args.diagnose_timeout:
+        raise SystemExit(1)

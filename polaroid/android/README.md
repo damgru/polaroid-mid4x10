@@ -7611,6 +7611,21 @@ exercises the listener with a queued handler substitute. It cannot
 establish why a previous guest callback was missing. The rebuilt APK
 contains the same WebM bytes as the main-looper control.
 
+With the separate callback and no deliberate skips, the VM logged
+OPUS_MEDIA_ACTIVE and 802,489 client frames. The mixer accepted 872,448
+PCM16 frames with 18 low, 19 high, 154 silent and six other blocks.
+The output worker dropped 14 blocks of 4,096 frames before PCM close.
+FRAME_LAST and ENDED preceded the timeout, with neither WINDOW_LAST nor
+OPUS_DECODED. This trial failed. The log cannot identify which tones
+reached the virtual card or isolate the effect of the two changes.
+
+For this failure only, run
+`python3 -B polaroid/check_web_audio.py --diagnose-timeout "$LOGS/normal.log"`.
+The command prints the counters and exits with status 1. It requires a
+complete mixer interval and checks the service and worker through PCM
+close. The regular --hal check still rejects short writes and missing
+window or decoder evidence.
+
 #### First complete VP9 window run in the four-core VM
 
 The first sRGB run passed on four virtual ARMv7 cores with 1 GiB RAM,

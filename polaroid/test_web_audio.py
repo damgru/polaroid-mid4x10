@@ -70,6 +70,28 @@ class WebAudioTest(unittest.TestCase):
             with self.assertRaises(ValueError):
                 report_hal(bad)
 
+        drop = (hal.replace(b" D ", b" W ") +
+                b"StreamAlsaMonoPipe: transfer: sink 0 incomplete data sent, dropping 4096 frames\r\n")
+        timeout = main + b"MidWebVideo: ENDED\n" + main + b"MidWebVideo: FAIL timeout\n"
+        rows = direct + begin + skip + drop * 2 + progress + end + close
+        failed = vendor + server + before + good.replace(stop, rows + stop) + timeout
+        result = measure(failed, timeout=True)
+        self.assertIn("failure", result)
+        self.assertEqual(result["hal"], dict(reported_skips=1, reported_skipped_frames=4096,
+                                             reported_drops=2, reported_dropped_frames=8192))
+        with self.assertRaises(ValueError):
+            measure(failed, hal=True)
+        with self.assertRaises(ValueError):
+            report_hal(rows)
+        for bad in (failed + after, failed.replace(b"ENDED", b"OTHER"),
+                    failed.replace(drop, drop.replace(b" 79 ", b" 77 ")),
+                    failed.replace(drop, drop.replace(b" 42 ", b" 41 ")),
+                    failed.replace(drop, drop.replace(b"sink 0", b"sink 1")),
+                    failed.replace(drop, drop.replace(b"4096", b"25000")),
+                    failed.replace(close, close + drop)):
+            with self.assertRaises(ValueError):
+                measure(bad, timeout=True)
+
         for bad in (trace + sink, sink + sink + trace, sink.replace(b" 71 ", b" 72 ") + trace,
                     sink.replace(b"0x5", b"0x1") + trace, sink.replace(b"16384", b"16385") + trace,
                     sink.replace(b"16384", b"65536") + trace, sink.replace(b"16384", b"-5") + trace,
