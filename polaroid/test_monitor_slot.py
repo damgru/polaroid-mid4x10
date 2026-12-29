@@ -845,6 +845,15 @@ cmd() { echo "$i $*"; }
     @unittest.skipUnless(os.getenv("DW_VIDEO_SRGB_SYSTEM") and os.getenv("DW_VIDEO_SRGB_LOGS"),
                          "needs the private sRGB VM image and both consoles")
     def test_dw_video_srgb(self):
+        self.check_srgb_guest("DW_VIDEO_SRGB", http=False)
+
+    @unittest.skipUnless(os.getenv("DW_VIDEO_HTTP_SYSTEM") and os.getenv("DW_VIDEO_HTTP_LOGS"),
+                         "needs the private loopback HTTP VM image and both consoles")
+    def test_dw_video_http(self):
+        self.check_srgb_guest("DW_VIDEO_HTTP", http=True)
+
+    def check_srgb_guest(self, prefix, *, http):
+        import hashlib
         from io import BytesIO
         import zipfile
         from android.build_webview_probe import video_fixture
@@ -852,23 +861,36 @@ cmd() { echo "$i $*"; }
         from check_audio_port_timeout import first_frame_report
         from tee_webvideo import replay
 
-        system = Path(os.environ["DW_VIDEO_SRGB_SYSTEM"])
-        folder = Path(os.environ["DW_VIDEO_SRGB_LOGS"])
+        system = Path(os.environ[prefix + "_SYSTEM"])
+        folder = Path(os.environ[prefix + "_LOGS"])
         log = (folder / "normal.log").read_bytes()
         secure = (folder / "secure.log").read_bytes()
         apk = Ext4(system).contents("/system/app/MidWebProbe/MidWebProbe.apk", limit=8 << 20)
         with zipfile.ZipFile(BytesIO(apk)) as archive:
             flags = [name for name in archive.namelist() if name.endswith(".marker")]
-            self.assertCountEqual(flags, ["assets/video.marker", "assets/window.marker", "assets/viewport.marker"])
+            expected = ["assets/video.marker", "assets/window.marker", "assets/viewport.marker"]
+            if http:
+                expected.append("assets/http.marker")
+            self.assertCountEqual(flags, expected)
+            self.assertEqual("res/xml/loopback.xml" in archive.namelist(), http)
             for name, data in video_fixture(srgb=True).items():
-                self.assertEqual(archive.read("assets/" + name), data)
+                actual = archive.read("assets/" + name)
+                # Retain replay of the original pre-HTTP sRGB APK.
+                if name == "video.js" and not http and actual != data:
+                    self.assertEqual(hashlib.sha256(actual).hexdigest(),
+                                     "39cc2e4fe5095fa1d27a60399eb4c224ca1a085e4b3d369ed82c0e55bd4ec059")
+                else:
+                    self.assertEqual(actual, data)
         self.assertEqual(log.count(b"MidVideoDiag: DEVICE_VIEWPORT"), 1)
         first_frame_report(log)
-        replay(log, secure, window=True, usb=True, audio_continuity=True, skip_pulse_system=system)
-        for marker in (b"committed=first", b"committed=last", b"WINDOW_FIRST", b"WINDOW_LAST"):
+        replay(log, secure, window=True, http=http, usb=True, audio_continuity=True, skip_pulse_system=system)
+        markers = [b"committed=first", b"committed=last", b"WINDOW_FIRST", b"WINDOW_LAST"]
+        if http:
+            markers.append(b"HTTP_206_COMPLETE")
+        for marker in markers:
             self.assertEqual(log.count(marker), 1)
             with self.assertRaisesRegex(ValueError, "VP9 sequence"):
-                replay(log.replace(marker, b"missing"), secure, window=True, usb=True,
+                replay(log.replace(marker, b"missing"), secure, window=True, http=http, usb=True,
                        audio_continuity=True, skip_pulse_system=system)
 
     def test_dw_video_window(self):

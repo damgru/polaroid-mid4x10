@@ -45,6 +45,7 @@ public final class Probe extends Activity {
             + "getComputedStyle(t[i]).backgroundColor==='rgb('+s+')'&&t[i].offsetHeight>0)})()";
     private final Handler main = new Handler(Looper.getMainLooper());
     private WebView web;
+    private Loopback server;
     private boolean done;
     private boolean loaded;
     private int attempts;
@@ -97,7 +98,28 @@ public final class Probe extends Activity {
         int profiles = (softwareVideo ? 1 : 0) + (windowControl ? 1 : 0)
                 + (playFirst ? 1 : 0) + (frameFirst ? 1 : 0) + (viewport ? 1 : 0);
         if (videoWindow && (repeat || profiles > 1)) end("FAIL profile");
+        else if (viewport && enabled("http.marker")) startServer();
         else openPage();
+    }
+
+    private void startServer() {
+        main.postDelayed(timeout, 600000);
+        new Thread(() -> {
+            try (InputStream stream = getAssets().open("fixture.webm")) {
+                Loopback listener = new Loopback(stream.readAllBytes());
+                main.post(() -> {
+                    if (done) {
+                        listener.close();
+                        return;
+                    }
+                    main.removeCallbacks(timeout);
+                    server = listener;
+                    openPage();
+                });
+            } catch (IOException | RuntimeException error) {
+                main.post(() -> end("FAIL listener"));
+            }
+        }, "VP9Loopback").start();
     }
 
     private void openPage() {
@@ -122,7 +144,8 @@ public final class Probe extends Activity {
             }
             Log.i(tag, "PROVIDER com.android.webview");
             WebSettings settings = web.getSettings();
-            settings.setBlockNetworkLoads(true);
+            settings.setBlockNetworkLoads(server == null);
+            if (server != null) settings.setCacheMode(WebSettings.LOAD_NO_CACHE);
             settings.setAllowFileAccess(false);
             settings.setAllowContentAccess(false);
             settings.setJavaScriptEnabled(true);
@@ -136,7 +159,7 @@ public final class Probe extends Activity {
                 @Override public void onPageFinished(WebView view, String url) {
                     if (done || view != web || loaded) return;
                     if (videoDebug) Log.i(DIAG, url.startsWith("data:") ? "PAGE" : "OTHER_PAGE");
-                    if (!url.startsWith("data:")) return;
+                    if (server == null ? !url.startsWith("data:") : !server.origin().equals(url)) return;
                     loaded = true;
                     if (video) {
                         if (repeat) verifyDocument(view);
@@ -177,6 +200,10 @@ public final class Probe extends Activity {
             }
             if (repeat) page = "<!doctype html><body id='playback" + run + "'></body>";
             if (videoDebug) Log.i(DIAG, "LOAD");
+            if (server != null) {
+                web.loadDataWithBaseURL(server.origin(), page, "text/html", "UTF-8", server.origin());
+                return;
+            }
             web.loadData(Base64.encodeToString(page.getBytes(StandardCharsets.UTF_8),
                     Base64.NO_WRAP), "text/html", "base64");
         } catch (RuntimeException | LinkageError error) {
@@ -241,11 +268,12 @@ public final class Probe extends Activity {
 
     private void startVideo() {
         try (InputStream js = getAssets().open("video.js");
-                InputStream stream = getAssets().open("fixture.webm")) {
+                InputStream stream = server == null ? getAssets().open("fixture.webm") : null) {
             String program = new String(js.readAllBytes(), StandardCharsets.UTF_8);
-            String data = Base64.encodeToString(stream.readAllBytes(), Base64.NO_WRAP);
+            String data = stream == null ? "null" :
+                    "'" + Base64.encodeToString(stream.readAllBytes(), Base64.NO_WRAP) + "'";
             if (videoDebug) Log.i(DIAG, "EVALUATE");
-            web.evaluateJavascript(program + "('" + data + "'," + videoDebug + "," + videoWindow + "," + windowControl
+            web.evaluateJavascript(program + "(" + data + "," + videoDebug + "," + videoWindow + "," + windowControl
                     + "," + playFirst + "," + frameFirst + ")", ignored -> {
                 if (done) return;
                 if (videoDebug) Log.i(DIAG, "EVALUATED");
@@ -453,6 +481,13 @@ public final class Probe extends Activity {
         }
         if (reported == STAGES.length) {
             Log.i(tag, "WINDOW_LAST");
+            if (server != null) {
+                if (!server.delivered()) {
+                    end("FAIL HTTP range");
+                    return;
+                }
+                Log.i(DIAG, "HTTP_206_COMPLETE");
+            }
             end("PASS VP9_WEBM_WINDOW");
             return;
         }
@@ -491,6 +526,7 @@ public final class Probe extends Activity {
     private void end(String result) {
         if (done) return;
         done = true;
+        if (server != null) server.close();
         // Keep the four acceptance markers separate. No bitmap or page data in logs.
         if (attempts > 0) {
             Log.i("MidWebPixels", "notReady=" + notReady + " noFocus=" + noFocus
@@ -516,6 +552,7 @@ public final class Probe extends Activity {
     @Override protected void onDestroy() {
         if (!done) Log.i(tag, "FAIL interrupted");
         done = true;
+        if (server != null) server.close();
         main.removeCallbacksAndMessages(null);
         closePage();
         super.onDestroy();

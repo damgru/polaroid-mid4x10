@@ -3,7 +3,7 @@ const assert = require('node:assert/strict');
 const script = require('node:fs').readFileSync(__dirname + '/video.js', 'utf8');
 const colors = [[255, 0, 0], [0, 255, 0], [0, 0, 255], [255, 255, 0]];
 
-function run(mode, debug = false, sampleWindow = false, control = false, bounds = {}, playFirst = false, frameFirst = false) {
+function run(mode, debug = false, sampleWindow = false, control = false, bounds = {}, playFirst = false, frameFirst = false, http = false) {
     let timer, loads = 0, plays = 0;
     const window = {innerWidth: 1024, innerHeight: 600};
     const viewport = {left: 0, top: 0, width: window.innerWidth, height: window.innerHeight};
@@ -82,7 +82,7 @@ function run(mode, debug = false, sampleWindow = false, control = false, bounds 
         return 'blob:test';
     }};
     const init = new Function('document', 'window', 'URL', 'setTimeout',
-                              script + "('AA=='," + debug + "," + sampleWindow + "," + control + "," + playFirst + "," + frameFirst + ")");
+                              script + "(" + (http ? "null" : "'AA=='") + "," + debug + "," + sampleWindow + "," + control + "," + playFirst + "," + frameFirst + ")");
     init(document, window, URL, (cb, ms) => {
         assert.equal(ms, 15000);
         timer = cb;
@@ -92,7 +92,7 @@ function run(mode, debug = false, sampleWindow = false, control = false, bounds 
         assert.equal(visible, video);
     } else assert.equal(window.midControl, undefined);
     if (mode === 'unsupported') return window.midVideo();
-    assert.equal(video.src, 'blob:test');
+    assert.equal(video.src, http ? '/fixture.webm' : 'blob:test');
     assert.equal(loads, debug ? 1 : 0);
     if (sampleWindow) {
         assert.match(video.style.cssText, /object-fit:fill/);
@@ -248,3 +248,6 @@ for (const [mode, verdict] of Object.entries({
     late: 'callback', negative: 'callback', invalid: 'callback', empty: 'callback',
     kickLate: 'metadata', kickNoPause: 'metadata', stale: 'last', wrong: 'first',
 })) assert.equal(run(mode, true, true, false, {}, false, true), verdict, mode);
+
+assert.equal(run('ok', true, true, false, {}, false, false, true), 5);
+assert.equal(run('blocked', true, true, false, {}, false, false, true), 'play');

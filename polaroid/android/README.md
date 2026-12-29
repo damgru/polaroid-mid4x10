@@ -7222,6 +7222,39 @@ themselves. They never qualify a failed sample for playback. FFmpeg
 tests cover a localized patch, desaturation, inverted gray, duplicated
 columns, reduced RGB intensity and inversion in both fixture phases.
 
+#### WebView HTTP range test in an isolated VM
+
+Build a separate APK outside the tree and stage it in the same disposable
+VM as the sRGB window probe. Use a fresh data partition for each signer.
+
+```sh
+python3 -B polaroid/android/build_webview_probe.py --video-window-http "$AOSP" "$PRODUCT" "$NEW_DIR"
+```
+
+This variant adds INTERNET and permits cleartext only to 127.0.0.1.
+An ephemeral listener serves the same generated WebM at /fixture.webm
+for at most 32 connections. The page uses that origin, disables cache
+and receives no embedded media. A full HTTP 200 response or a partial
+slice alone cannot pass. The Activity checks that the listener flushed
+a 206 response to the open-ended range starting at zero. It reports
+HTTP_206_COMPLETE after the final window sample. The window checker
+also requires both frame commits and the matching Activity thread.
+The local sRGB profile keeps its original permissions and Blob source.
+
+Use the normal DW desktop video launch with window sampling. For the
+private no-pulse desktop with USB and audio checks, replay with
+
+```sh
+PYTHONPATH=polaroid python3 -B polaroid/tee_webvideo.py --window-http --usb \
+  --audio-continuity --skip-pulse-system "$SYSTEM" "$LOGS/normal.log" "$LOGS/secure.log"
+DW_VIDEO_HTTP_SYSTEM="$SYSTEM" DW_VIDEO_HTTP_LOGS="$LOGS" \
+  PYTHONPATH=polaroid python3 -B -m unittest test_monitor_slot.SlotTest.test_dw_video_http
+```
+
+For separate uid/threadtime logcat files use check_webview_probe.py
+with --video-window-http. Loopback does not exercise the Wi-Fi driver,
+external routing, TLS, adaptive streaming, sound output or YouTube.
+
 #### First complete VP9 window run in the four-core VM
 
 The first sRGB run passed on four virtual ARMv7 cores with 1 GiB RAM,

@@ -1,0 +1,17 @@
+{
+  "tadu": 2,
+  "id": "t-ead03543-d583-4464-b795-509565ac140b",
+  "title": "Play VP9 over loopback HTTP in Android WebView",
+  "state": "in_progress",
+  "category": "general",
+  "type": "task",
+  "priority": "high",
+  "created": "2026-12-29",
+  "started": "2026-12-29",
+  "assignees": [
+    "agent:codex"
+  ],
+  "notes": [
+    "Built separate opt-in HTTP and local APKs and checked permissions with aapt2. Host suite 135 passed 42 skipped including historical sRGB replay in the passing set. Four-core VM started, full HTTP replay pending."
+  ]
+}

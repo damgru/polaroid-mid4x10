@@ -238,6 +238,24 @@ class WindowVideoTest(unittest.TestCase):
             self.assertFalse(passed(log, video=True, video_window=True))
             self.assertFalse(passed(log, video_repeat=True, video_window=True))
 
+    def test_http_requires_delivery_and_both_commits(self):
+        trace, callback, first, last = frame_window_trace()
+        local = trace.replace(callback, b"")
+        proof = STAMP + b"10075 182 182 I MidVideoDiag: HTTP_206_COMPLETE\n"
+        valid = local.replace(WINDOW_ROWS[-1], proof + WINDOW_ROWS[-1])
+        self.assertTrue(passed(valid, video_window_http=True))
+        self.assertTrue(passed(valid, video_window=True))
+        for bad in (local, local + proof, valid + proof, valid.replace(first, b""),
+                    valid.replace(last, b""), valid.replace(proof, proof.replace(b"182", b"183")),
+                    valid.replace(b"206", b"200"), valid.replace(proof, callback + proof)):
+            self.assertFalse(passed(bad, video_window_http=True))
+        with patch("android.build_webview_probe.video_fixture", return_value={}) as fixture, \
+                patch("android.build_webview_probe.build_fixture") as package:
+            build(None, None, None, video_window_http=True)
+            fixture.assert_called_once_with(srgb=True)
+            self.assertEqual(package.call_args.args[-1], {name + ".marker": b"1" for name in
+                                                         ("window", "video", "viewport", "http")})
+
     def test_explicit_srgb_keeps_viewport_profile(self):
         with patch("android.build_webview_probe.video_fixture", return_value={}) as fixture, \
                 patch("android.build_webview_probe.build_fixture") as package:

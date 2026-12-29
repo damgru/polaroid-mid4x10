@@ -114,8 +114,12 @@
     };
     if (!v.canPlayType('video/webm; codecs="vp9"')) return fail('unsupported');
     document.body.appendChild(v);
-    const bytes = Uint8Array.from(atob(encoded), c => c.charCodeAt(0));
-    v.src = URL.createObjectURL(new Blob([bytes], {type:'video/webm'}));
+    if (encoded === null) {
+        v.src = '/fixture.webm';
+    } else {
+        const bytes = Uint8Array.from(atob(encoded), c => c.charCodeAt(0));
+        v.src = URL.createObjectURL(new Blob([bytes], {type:'video/webm'}));
+    }
     if (debug) {
         v.load();
         const startSlowly = () => {

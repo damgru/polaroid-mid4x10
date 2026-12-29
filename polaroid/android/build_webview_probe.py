@@ -6,6 +6,7 @@ from pathlib import Path
 import secrets
 import subprocess
 import tempfile
+import xml.etree.ElementTree as ET
 import zipfile
 
 
@@ -54,7 +55,9 @@ def video_fixture(*, srgb=False):
 
 def build(aosp, product, out, *, video=False, video_debug=False, video_repeat=False, video_window=False,
           video_window_control=False, video_window_software=False, video_window_play=False,
-          video_window_frame=False, video_window_viewport=False, video_window_srgb=False):
+          video_window_frame=False, video_window_viewport=False, video_window_srgb=False,
+          video_window_http=False):
+    video_window_srgb = video_window_srgb or video_window_http
     video_window_viewport = video_window_viewport or video_window_srgb
     if video_window_viewport and (video_window_frame or video_window_play or video_window_control
                                   or video_window_software):
@@ -80,6 +83,8 @@ def build(aosp, product, out, *, video=False, video_debug=False, video_repeat=Fa
         assets["window.marker"] = b"1"
     if video_window_viewport:
         assets["viewport.marker"] = b"1"
+    if video_window_http:
+        assets["http.marker"] = b"1"
     if video_window_frame:
         assets["frame.marker"] = b"1"
     elif video_window_play:
@@ -109,6 +114,12 @@ def build_fixture(aosp, product, out, source, apk, helper, tests, assets):
     api = (tree / "soong/.intermediates/frameworks/base/api/android_stubs_current"
            / "android_common/turbine-combined/android_stubs_current.jar")
     tests(jdk)
+    extra = []
+    http = source == SOURCE and "http.marker" in assets
+    if source == SOURCE:
+        extra.append(source / "Loopback.java")
+    if http:
+        java_tests(jdk, SOURCE, "org.mid4x10.webprobe", "Loopback")
     with tempfile.TemporaryDirectory(dir=out) as temp:
         work = Path(temp)
         classes = work / "classes"
@@ -120,12 +131,25 @@ def build_fixture(aosp, product, out, source, apk, helper, tests, assets):
 
         run(jdk / "javac", "-J-XX:ActiveProcessorCount=1", "-Xlint:-options", "-source", "8",
             "-target", "8", "-bootclasspath", f"{sdk}/core-lambda-stubs.jar:{api}",
-            "-d", classes, source / "Probe.java", source / helper)
+            "-d", classes, source / "Probe.java", source / helper, *extra)
         # This D8 supports up to 36. The public stubs, framework and APK require API 37.
         run(*java, "-cp", host / "framework/d8.jar", "com.android.tools.r8.D8", "--min-api", "36",
             "--thread-count", "1", "--lib", api, "--output", ".", *sorted(classes.rglob("*.class")))
+        manifest = source / "AndroidManifest.xml"
+        resources = []
+        if http:
+            ns = "{http://schemas.android.com/apk/res/android}"
+            doc = ET.parse(manifest)
+            doc.find("application").set(ns + "networkSecurityConfig", "@xml/loopback")
+            doc.getroot().insert(1, ET.Element("uses-permission", {ns + "name": "android.permission.INTERNET"}))
+            manifest = work / "AndroidManifest.xml"
+            doc.write(manifest)
+            (work / "xml").mkdir()
+            (work / "xml/loopback.xml").write_bytes((source / "loopback.xml").read_bytes())
+            run(host / "bin/aapt2", "compile", "xml/loopback.xml", "-o", ".")
+            resources.append("xml_loopback.xml.flat")
         run(host / "bin/aapt2", "link", "-I", product / "system/framework/framework-res.apk",
-            "--manifest", source / "AndroidManifest.xml", "-o", "base.apk")
+            "--manifest", manifest, "-o", "base.apk", *resources)
         with zipfile.ZipFile(work / "base.apk", "a") as archive:
             archive.write(work / "classes.dex", "classes.dex")
             for name, data in assets.items():
@@ -159,6 +183,8 @@ if __name__ == "__main__":
                        help="hold the first VP9 frame on requestVideoFrameCallback")
     modes.add_argument("--video-window-viewport", action="store_true",
                        help="sample video at device width with a magenta page background")
+    modes.add_argument("--video-window-http", action="store_true",
+                       help="require a complete loopback HTTP range response for sRGB window playback")
     modes.add_argument("--video-window-srgb", action="store_true",
                        help="viewport trial with explicit BT.709 primaries and sRGB transfer metadata")
     modes.add_argument("--video-window-control", action="store_true",
@@ -183,6 +209,6 @@ if __name__ == "__main__":
                   video_window=args.video_window, video_window_control=args.video_window_control,
                   video_window_software=args.video_window_software, video_window_play=args.video_window_play,
                   video_window_frame=args.video_window_frame, video_window_viewport=args.video_window_viewport,
-                  video_window_srgb=args.video_window_srgb)
+                  video_window_srgb=args.video_window_srgb, video_window_http=args.video_window_http)
     except (ValueError, OSError, subprocess.CalledProcessError) as error:
         parser.error(str(error))
