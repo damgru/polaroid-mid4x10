@@ -417,7 +417,8 @@ def prepare(source, output, *, lvds_egl=None, low_rate=False, preopt_out=None, w
             vm_animator_scale=None, vm_install_codec=None, vm_codec_memfd=False, vm_codec_surface=False,
             vm_timed_render_other=False, vm_skip_pulse=False, vm_launcher_speed=None, vm_sf_other=False,
             vm_layout_launcher=None, vm_shadow_layout_launcher=None, vm_systemui=None,
-            vm_web_preopt=None):
+            vm_web_preopt=None, vm_wakeup_labels=False):
+    require(not (vm_wakeup_labels and vm_codec_memfd), "incompatible split and precompiled policies")
     variants = (vm_launcher_speed, vm_layout_launcher, vm_shadow_layout_launcher)
     require(sum(v is not None for v in variants) <= 1, "choose one launcher experiment")
     require(not vm_sf_other or not (vm_render_other or vm_timed_render_other or low_rate or vm_skip_pulse),
@@ -472,6 +473,9 @@ def prepare(source, output, *, lvds_egl=None, low_rate=False, preopt_out=None, w
         if vm_logcat or vm_wake:
             add_vm_logcat(work, tmp, wake=vm_wake, repeat=vm_repeat, gesture=vm_gesture,
                           animator_scale=vm_animator_scale, codec=vm_install_codec, codec_surface=vm_codec_surface)
+        if vm_wakeup_labels:
+            from vm_codec_policy import prepare_wakeup
+            prepare_wakeup(work, tmp)
         if vm_codec_memfd:
             from vm_codec_policy import prepare_policy
             prepare_policy(work, tmp, vm_install_codec[1])
@@ -504,6 +508,8 @@ if __name__ == "__main__":
                         help="build a signed AVC test app and install it after the first --vm-wake")
     parser.add_argument("--vm-codec-surface", action="store_true",
                         help="use SurfaceView and PixelCopy in the installed AVC probe")
+    parser.add_argument("--vm-wakeup-labels", action="store_true",
+                        help="add power supply and key wakeup labels to an older split-policy USB desktop")
     parser.add_argument("--vm-codec-memfd", action="store_true",
                         help="rebuild the 202604 userdebug VM policy with memfd_class for --vm-install-codec")
     parser.add_argument("--vm-animator-scale", choices=("0.0", "1.0"),
@@ -539,5 +545,6 @@ if __name__ == "__main__":
             vm_systemui=args.vm_systemui, vm_web_preopt=args.vm_web_preopt,
             vm_layout_launcher=args.vm_layout_launcher, vm_shadow_layout_launcher=args.vm_shadow_layout_launcher,
             vm_animator_scale=args.vm_animator_scale, vm_install_codec=args.vm_install_codec,
-            vm_codec_memfd=args.vm_codec_memfd, vm_codec_surface=args.vm_codec_surface)
+            vm_codec_memfd=args.vm_codec_memfd, vm_codec_surface=args.vm_codec_surface,
+            vm_wakeup_labels=args.vm_wakeup_labels)
     print("Private ext4 VM copy ready. Verify file contents again after edits.")

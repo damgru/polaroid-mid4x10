@@ -18,6 +18,7 @@
     "Guarded ARM SD simulation reached ActivityManager at 508492 ms. Health read simulated 4127 mV and 434000 uA. Java BatteryService reported attached AC and USB, charging, 97% and 4127 mV. Calibration, temperature and physical validation remain open.",
     "MFD setup masks and acknowledges IRQs with pending events in QEMU. Both profiles register poweroff. Check IRQ routing and event ownership before physical activation. Monitor now rejects stale cached ADC enables.",
     "Rebuilt ARM monitor passed Health AIDL V5 transitions, HealthLoop automatic updates, BPF filter, PL031 s2idle and three wakeup counters. The real MFD bus test is separate from the simulated Health guest.",
-    "The low RAM desktop uses only the older parent power-monitor sysfs_batteryinfo CIL rule and logs a denied total_time_ms read. Carry the prior three wakeup labels into a fresh desktop copy and replay enforcing suspend statistics."
+    "The low RAM desktop uses only the older parent power-monitor sysfs_batteryinfo CIL rule and logs a denied total_time_ms read. Carry the prior three wakeup labels into a fresh desktop copy and replay enforcing suspend statistics.",
+    "Added optional staging on split-policy dummy USB desktops. Original host policy failed battery/wakeup0/name. Only vendor CIL changed on the VM copy, four labels added. libsepol confirmed read and denied write across 40 fields. Duplicate upgrade rejected. 38 tests passed, 20 skipped. Quad guest started with wakeup statistics enabled."
   ]
 }

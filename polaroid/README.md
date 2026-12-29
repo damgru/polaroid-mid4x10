@@ -5283,6 +5283,35 @@ After adding the GPIO key label, Android 17 reported all four timers at
 zero with no system_suspend denials through the BatteryService report.
 No physical wake event was generated.
 
+For an **already staged** userdebug desktop with dummy USB and split
+policy, repair an older private system copy before starting a fresh
+guest. For a fresh build keep the existing --qemu-wakeup-stats path.
+
+~~~sh
+python3 -B polaroid/prepare_vm_copy.py "$OLD_DESKTOP" "$NEW_DESKTOP" --vm-wakeup-labels
+PYTHONPATH=polaroid python3 -B - "$NEW_DESKTOP" "$OUT" "$PRIVATE" <<'PY'
+import sys
+from pathlib import Path
+from tempfile import TemporaryDirectory
+from audit_image import Ext4
+from vm_codec_policy import compile_policy, inputs
+disk, out, private = map(Path, sys.argv[1:])
+with TemporaryDirectory(dir=private) as tmp:
+    policy = compile_policy(Path(tmp), out / "host/linux-x86/bin", inputs(Ext4(disk)), "policy")
+with (private / "wakeup.policy").open("xb") as target:
+    target.write(policy)
+PY
+"$PRIVATE/check-wakeup" "$PRIVATE/wakeup.policy" --power-key
+~~~
+
+Build check-wakeup as described in the kernel README. On the old quad
+desktop, the host checker failed at battery/wakeup0/name. The new copy
+changed only vendor_sepolicy.cil, adding four genfs labels without
+adding allow rules. The rebuilt policy passed read and denied write
+for ten fields per source. Reapplying the option failed before publication.
+The option rejects precompiled images. Android init still compiles the
+split policy at boot. Check the live timers as well.
+
 The dual Cortex-A7 SD guest reached AMS readiness at 357,152 ms.
 The staged CIL lines matched the compiled policy additions byte for
 byte. All three kernel timers appeared with zero counts. No matching

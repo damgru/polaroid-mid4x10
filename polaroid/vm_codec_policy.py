@@ -1,4 +1,4 @@
-"""Rebuild the Android 17 software VM policy for Codec2 MessageQueue on Linux 7.3.9."""
+"""Compile and stage policy changes on disposable Android 17 VM copies."""
 import hashlib
 import re
 import subprocess
@@ -72,16 +72,55 @@ def prepare_policy(work, tmp, product):
     with tempfile.TemporaryDirectory(dir=tmp) as folder:
         directory = Path(folder)
         updates = changes(fs, directory, tools)
-        for path, content in updates.items():
-            label = fs.label(path)
-            require(label and re.search(rb"regular\s+Mode:\s+0644\b", fs.read("stat", path)),
-                    "unexpected VM policy metadata")
-            (directory / "label").write_bytes(label)
-            (directory / "payload").write_bytes(content)
-            commands = (f"rm {path}\nwrite payload {path}\nsif {path} mode 0100644\n"
-                        f"ea_set -f label {path} security.selinux\n")
-            result = subprocess.run(["debugfs", "-w", "-f", "-", work.resolve()], cwd=directory,
-                                    input=commands, capture_output=True, text=True, check=True)
-            require(not result.stderr.splitlines()[1:] and fs.label(path) == label
-                    and fs.contents(path, limit=8 << 20) == content, "VM policy readback failed")
-        audit_policy_inputs(fs)
+        install(work, fs, directory, updates)
+
+
+def install(work, fs, directory, updates):
+    for path, content in updates.items():
+        label = fs.label(path)
+        require(label and re.search(rb"regular\s+Mode:\s+0644\b", fs.read("stat", path)),
+                "unexpected VM policy metadata")
+        (directory / "label").write_bytes(label)
+        (directory / "payload").write_bytes(content)
+        commands = (f"rm {path}\nwrite payload {path}\nsif {path} mode 0100644\n"
+                    f"ea_set -f label {path} security.selinux\n")
+        result = subprocess.run(["debugfs", "-w", "-f", "-", work.resolve()], cwd=directory,
+                                input=commands, capture_output=True, text=True, check=True)
+        require(not result.stderr.splitlines()[1:] and fs.label(path) == label
+                and fs.contents(path, limit=8 << 20) == content, "VM policy readback failed")
+    audit_policy_inputs(fs)
+
+def wakeup_changes(fs):
+    """Only update a split userdebug policy on the dummy USB desktop."""
+    from tee_image import wakeup_guest_policy
+    path = VENDOR + "vendor_sepolicy.cil"
+    require(not fs.read("stat", BINARY), "expected split policy without precompiled binary")
+    require(re.findall(rb"^ro\.build\.type=(.*)$", fs.contents("/system/build.prop"), re.M)
+            == [b"userdebug"], "expected userdebug VM")
+    data = inputs(fs)[path]
+    dummy = b'(genfscon sysfs "/devices/platform/dummy_udc.0/udc/dummy_udc.0/state" (u object_r sysfs_udc ((s0) (s0))))'
+    require(data.splitlines().count(dummy) == 1, "expected dummy USB controller")
+    updated = wakeup_guest_policy(data, power_key=True)
+    require(updated != data, "wakeup labels already installed")
+    return {path: updated}
+
+
+def prepare_wakeup(work, tmp):
+    from audit_image import Ext4
+    fs = Ext4(work)
+    updates = wakeup_changes(fs)
+    path, = updates
+
+    def metadata():
+        info = fs.read("stat", path)
+        label = b"u:object_r:vendor_configs_file:s0"
+        require(fs.label(path) in (label, label + b"\0")
+                and re.search(rb"User:\s+0\s+Group:\s+0\b", info)
+                and re.search(rb"Links:\s+1\b", info)
+                and re.search(rb"Type: regular\s+Mode:\s+0644\b", info),
+                "unexpected vendor CIL metadata")
+
+    metadata()
+    with tempfile.TemporaryDirectory(dir=tmp) as folder:
+        install(work, fs, Path(folder), updates)
+    metadata()

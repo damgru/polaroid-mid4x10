@@ -14,6 +14,35 @@ class PolicyTest(unittest.TestCase):
         with self.assertRaisesRegex(ValueError, "requires --vm-install-codec"):
             prepare(None, None, vm_codec_memfd=True)
 
+    def test_split_wakeup_upgrade(self):
+        path = policy.VENDOR + "vendor_sepolicy.cil"
+        dummy = b'(genfscon sysfs "/devices/platform/dummy_udc.0/udc/dummy_udc.0/state" (u object_r sysfs_udc ((s0) (s0))))'
+        parent = b'(genfscon sysfs "/devices/platform/power-monitor/power_supply" (u object_r sysfs_batteryinfo ((s0) (s0))))'
+        base = dummy + b"\n" + parent + b"\n"
+        fs = Mock()
+        fs.read.return_value = b""
+        fs.contents.return_value = b"ro.build.type=userdebug\n"
+
+        def run(data):
+            with patch.object(policy, "inputs", return_value={path: data}):
+                return policy.wakeup_changes(fs)
+
+        changes = run(base)
+        self.assertEqual(list(changes), [path])
+        self.assertTrue(changes[path].startswith(base))
+        self.assertEqual(changes[path].count(b"sysfs_wakeup"), 4)
+        for bad in (changes[path], parent, dummy + b"\n" + base, base + parent):
+            with self.assertRaises(ValueError):
+                run(bad)
+        fs.contents.return_value = b"ro.build.type=user\n"
+        with self.assertRaisesRegex(ValueError, "userdebug"):
+            run(base)
+        fs.read.return_value = b"Inode: 10"
+        with self.assertRaisesRegex(ValueError, "split policy"):
+            run(base)
+        with self.assertRaisesRegex(ValueError, "incompatible"):
+            prepare(None, None, vm_codec_memfd=True, vm_wakeup_labels=True)
+
     def test_exact_delta(self):
         original = bytes(16) + (30).to_bytes(4, "little") + bytes(60)
         candidate = bytearray(original)
