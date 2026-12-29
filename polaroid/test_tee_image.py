@@ -1,5 +1,7 @@
 """Reject partial secure and normal world traces from the product VM."""
 import hashlib
+import json
+import sys
 import os
 from pathlib import Path
 import subprocess
@@ -76,7 +78,7 @@ class ProductTest(unittest.TestCase):
                 stage(tmp, tmp, tmp, tmp, graphics=tmp, preopt=True, vm_audio=tmp / "candidate")
             generate.assert_not_called()
 
-    def test_audio_continuity(self):
+    def audio_lines(self):
         core = "core.IModule/default"
         effects = "effect.IFactory/default"
         lines = []
@@ -88,7 +90,10 @@ class ProductTest(unittest.TestCase):
             for interface in interfaces:
                 lines.append(f"servicemanager: Caller(pid={pid},uid=1041,sid=u:r:{domain}:s0) "
                              f"Found android.hardware.audio.{interface} in device VINTF manifest.")
-        lines.extend(["MID4X10-window-start", "MID4X10-window-end"])
+        return lines + ["MID4X10-window-start", "MID4X10-window-end"]
+
+    def test_audio_continuity(self):
+        lines = self.audio_lines()
         log = "\n".join(lines).encode()
         verify_audio(log)
         for invalid in [log.replace(line.encode(), b"") for line in lines] + [
@@ -97,6 +102,36 @@ class ProductTest(unittest.TestCase):
                 log + b"\ninit: Service 'audioserver' (pid 52) received signal 6"]:
             with self.assertRaises(ValueError):
                 verify_audio(invalid)
+
+    def test_audio_through_video_frame(self):
+        from check_audio_port_timeout import first_frame_report, report
+
+        video = "12-20 04:01:02.345678 10047  321  321 I MidWebVideo: "
+        audio = "I/AudioPolicyInterfaceImpl(  52): MidPorts"
+        total = audio + " tid=55 start=21 wall=1,2,3,10 cpu=1,1,1,4 major=3 switches=0,2"
+        tail = audio + "Tail tid=55 start=21 wall=1,2,3,4 cpu=1,1,1,1 major=1,0,0,1"
+        wait = audio + "Wait tid=55 start=21 ns=1,2,3,4,5,6,7"
+        rows = [*self.audio_lines(), video + "START", video + "PROVIDER com.android.webview",
+                total, tail, wait, video + "VP9_READY", video + "FRAME_FIRST", video + "FAIL pixels"]
+        data = "\r\n".join(rows).encode()
+        # A failed pixel test and uninterrupted service are independent.
+        self.assertEqual(first_frame_report(data)["wait_ns"], 28)
+        with tempfile.TemporaryDirectory() as tmp:
+            guest = Path(tmp) / "guest.log"
+            guest.write_bytes(data)
+            script = Path(__file__).with_name("check_audio_port_timeout.py")
+            output = subprocess.check_output([sys.executable, "-B", script, guest, "--through-first-frame"])
+            self.assertEqual(json.loads(output), first_frame_report(data))
+        with self.assertRaises(ValueError):
+            report(data)
+        for old, new in ((b"FRAME_FIRST", b"OTHER"), (b"(  52)", b"(  50)"),
+                         (b"321 I MidWebVideo: VP9", b"322 I MidWebVideo: VP9"),
+                         (b"FAIL pixels", b"TimeCheck timeout for IAudioPolicyService::listAudioPorts"),
+                         (b"FAIL pixels", b"Fatal signal 6 (SIGABRT) in pid 52 (audioserver)"),
+                         (b"FAIL pixels", b"init: Service 'audioserver' (pid 52) received signal 6"),
+                         (total.encode(), (total + "\n" + total).encode())):
+            with self.subTest(field=old), self.assertRaises(ValueError):
+                first_frame_report(data.replace(old, new))
 
     def test_audio_wake(self):
         def dispatch(state):

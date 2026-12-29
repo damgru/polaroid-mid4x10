@@ -3613,6 +3613,33 @@ The three library mappings request 557056, 483328 and 278528 bytes
 after page rounding, a total of 1318912 bytes. A resource change alone
 does not demonstrate that mlock succeeded or reduced latency.
 
+In the first trial dumpsys pinner confirmed all three sizes and the
+1318912-byte system group total before the early window check. Both
+guests completed user 0 boot and passed both Launcher3 focus checks.
+Use the normal timeout report on the control. For the other run require
+one instrumented call between provider startup and FRAME_FIRST, one
+video main thread, unchanged audio services and no audio timeout.
+
+```sh
+python3 -B polaroid/check_audio_port_timeout.py "$CONTROL_LOG"
+python3 -B polaroid/check_audio_port_timeout.py "$TRIAL_LOG" --through-first-frame
+```
+
+| Four virtual cores, 1 GiB | Control | Audio pins |
+| --- | ---: | ---: |
+| Service wall time (µs) | 4410340 | 785141 |
+| Thread CPU (µs) | 212130 | 114266 |
+| Manager and copy (µs) | 3435959 | 556773 |
+| Runnable delay (ns) | 42317501 | 10218125 |
+| Major faults | 13 | 4 |
+| Original audio services through first frame | Restarted | Uninterrupted |
+
+The first-frame mode rejected five previous logs with audio restarts.
+It accepts a failed pixel check independently of audio survival. This
+is a single pair with different host load and an extra pinner dump
+on the trial. It cannot establish causality or audible playback from
+the muted clip. The default product overlay remains unchanged.
+
 ### Private QEMU AudioRecord input probe
 
 Build a separate fixture for a disposable ARM virt VM with only

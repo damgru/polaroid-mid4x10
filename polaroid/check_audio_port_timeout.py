@@ -1,4 +1,4 @@
-"""Measure the instrumented listAudioPorts call near a WebView guest timeout."""
+"""Measure a listAudioPorts timeout or a continuous WebView first-frame interval."""
 import argparse
 import json
 from pathlib import Path
@@ -11,6 +11,29 @@ def one(pattern, text, label):
     matches = list(re.finditer(pattern, text, re.M))
     require(len(matches) == 1, "expected exactly one " + label)
     return matches[0]
+
+
+def first_frame_report(data):
+    """Measure service continuity only. FRAME_FIRST does not verify window pixels."""
+    from check_framework_boot import service_pid
+    from tee_image import verify_audio
+
+    verify_audio(data)
+    pid = service_pid(data, b"audioserver").decode()
+    text = data.decode(errors="replace").replace("\r", "")
+    require("TimeCheck timeout for IAudio" not in text and
+            not re.search(r"Fatal signal .*\(audioserver\)", text), "audio failure during guest run")
+    window = one(r"^MID4X10-window-end$", text, "final window")
+    pattern = r"^\d\d-\d\d \d\d:\d\d:\d\d\.\d+ +(\d+) +(\d+) +(\d+) I MidWebVideo: "
+    events = [one(pattern + label + "$", text, label)
+              for label in ("START", r"PROVIDER com\.android\.webview", "VP9_READY", "FRAME_FIRST")]
+    require(window.end() < events[0].start() and
+            all(a.end() < b.start() and a.groups() == b.groups() for a, b in zip(events, events[1:]))
+            and events[0][2] == events[0][3], "wrong video process or event order")
+    interval = text[events[1].end():events[-1].start()]
+    call = one(r"^I/AudioPolicyInterfaceImpl\( *(\d+)\): MidPorts tid=(\d+) ", interval, "port query")
+    require(call[1] == pid, "query from different audioserver")
+    return counters(interval, pid, call[2])
 
 
 def report(data):
@@ -27,7 +50,10 @@ def report(data):
     require(abort, "missing matching audioserver abort")
 
     # The same Binder thread can also query ports much earlier during boot.
-    interval = text[provider.end():timeout.start()]
+    return counters(text[provider.end():timeout.start()], pid, tid)
+
+
+def counters(interval, pid, tid):
     prefix = r"^I/AudioPolicyInterfaceImpl\( *" + pid + r"\): MidPorts"
     stamps = r" tid=" + tid + r" start=(\d+) wall=(\d+,\d+,\d+,\d+) cpu=(\d+,\d+,\d+,\d+) major="
     total = one(prefix + stamps + r"(\d+) switches=\d+,\d+$", interval, "aggregate")
@@ -57,4 +83,8 @@ def report(data):
 if __name__ == "__main__":
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("guest", type=Path)
-    print(json.dumps(report(read_local(parser.parse_args().guest, 128 << 20)), indent=2))
+    parser.add_argument("--through-first-frame", action="store_true",
+                        help="require uninterrupted audio services and one query before FRAME_FIRST")
+    args = parser.parse_args()
+    measure = first_frame_report if args.through_first_frame else report
+    print(json.dumps(measure(read_local(args.guest, 128 << 20)), indent=2))
