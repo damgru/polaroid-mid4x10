@@ -913,6 +913,19 @@ cmd() { echo "$i $*"; }
                 replay(log.replace(marker, b"missing"), secure, window=True, http=http, opus=opus, usb=True,
                        audio_continuity=True, skip_pulse_system=system)
 
+    def test_opus_audio_shared_memory(self):
+        from tee_webvideo import check_audio_memory
+        denial = (b"avc:  denied  { write } for  comm=worker scontext=u:r:untrusted_app:s0:c1,c2 "
+                  b"tcontext=u:object_r:audioserver_tmpfs:s0 tclass=file permissive=0\r\n")
+        for bad in (denial, denial.replace(b"object_r:audioserver_tmpfs:s0 tclass=file",
+                                          b"r:audioserver:s0 tclass=memfd_file")):
+            with self.assertRaisesRegex(ValueError, "audio shared memory"):
+                check_audio_memory(bad)
+        for other in (denial.replace(b"write", b"read"), denial.replace(b"audioserver", b"other"),
+                      denial.replace(b"untrusted_app", b"other"), denial.replace(b"0\r", b"1\r"),
+                      denial.replace(b"for ", b"for\n")):
+            check_audio_memory(other)
+
     def test_dw_video_window(self):
         from io import BytesIO
         from tee_webvideo import Video

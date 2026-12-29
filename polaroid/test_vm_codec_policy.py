@@ -43,6 +43,42 @@ class PolicyTest(unittest.TestCase):
         with self.assertRaisesRegex(ValueError, "incompatible"):
             prepare(None, None, vm_codec_memfd=True, vm_wakeup_labels=True)
 
+    def test_split_memfd_only_updates_platform_and_digests(self):
+        with self.assertRaisesRegex(ValueError, "incompatible"):
+            prepare(None, None, vm_codec_memfd=True, vm_split_memfd=Path("unused"))
+        fs = Mock()
+        fs.read.return_value = b""
+        fs.contents.return_value = b"ro.build.type=userdebug\n"
+        plat = policy.PLAT + "plat_sepolicy.cil"
+        vendor = policy.VENDOR + "vendor_sepolicy.cil"
+        sources = {plat: b"(class memfd_file (read write))\n", vendor: policy.DUMMY_UDC + b"\n",
+                   policy.PLAT + "mapping/202604.cil": b"mapping"}
+        original = bytes(16) + (30).to_bytes(4, "little") + bytes(60)
+        changed = original[:49] + b"\x20" + original[50:]
+
+        def run(candidate=changed):
+            with patch.object(policy, "inputs", return_value=sources.copy()), \
+                    patch.object(policy, "compile_policy", side_effect=[original, candidate]):
+                return policy.changes(fs, None, None, split=True)
+
+        updated = run()
+        self.assertEqual(set(updated), {plat, policy.PLAT + policy.DIGEST, policy.BINARY + "." + policy.DIGEST})
+        self.assertEqual(updated[plat], sources[plat] + policy.CAP + b"\n")
+        self.assertEqual(updated[policy.PLAT + policy.DIGEST], updated[policy.BINARY + "." + policy.DIGEST])
+        with self.assertRaisesRegex(ValueError, "unexpected policy changes"):
+            run(changed[:-1] + b"x")
+        sources[plat] = updated[plat]
+        self.assertEqual(run(), {})
+        sources[vendor] = b""
+        with self.assertRaisesRegex(ValueError, "dummy USB"):
+            run()
+        fs.contents.return_value = b"ro.build.type=user\n"
+        with self.assertRaisesRegex(ValueError, "userdebug"):
+            run()
+        fs.read.return_value = b"Inode: 10"
+        with self.assertRaisesRegex(ValueError, "split policy"):
+            run()
+
     def test_exact_delta(self):
         original = bytes(16) + (30).to_bytes(4, "little") + bytes(60)
         candidate = bytearray(original)

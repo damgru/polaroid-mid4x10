@@ -17,6 +17,14 @@ END = re.compile(rb"^MID4X10-window-end\r*\n", re.M)
 RESULT = re.compile(STAMP + rb"\S+ +\d+ +\d+ [IEW] MidWebVideo *: (?:PASS|FAIL) [^\n]*\n", re.M)
 
 
+def check_audio_memory(tail):
+    """Reject denied app access to the audioserver control region in this isolated VM."""
+    denied = re.search(rb"avc: +denied +\{ [^}]*\bwrite\b[^}]*\}[^\r\n]*"
+                       rb" scontext=u:r:untrusted_app:s0[^ ]* tcontext=u:(?:object_r:audioserver_tmpfs:s0"
+                       rb" tclass=file|r:audioserver:s0 tclass=memfd_file) permissive=0\b", tail)
+    require(not denied, "SELinux denied WebView guest app write to audio shared memory")
+
+
 class Video:
     def __init__(self, *, window=False, frame=False, http=False, opus=False):
         self.opus = opus
@@ -47,6 +55,8 @@ class Video:
         check_system_crash(log)
         require(self.offset is not None, "video never requested")
         before, tail = log[:self.offset], log[self.offset:]
+        if self.opus:
+            check_audio_memory(tail)
         desktop = re.findall(rb"^I/UserController *\( *(\d+)\): Finished processing BOOT_COMPLETED for u0\r*$",
                              before, re.M)
         # The background logcat can start on the same line as the shell

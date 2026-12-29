@@ -13,6 +13,7 @@ VENDOR = "/system/vendor/etc/selinux/"
 BINARY = VENDOR + "precompiled_sepolicy"
 DIGEST = "plat_sepolicy_and_mapping.sha256"
 CAP = b"(policycap memfd_class)"
+DUMMY_UDC = b'(genfscon sysfs "/devices/platform/dummy_udc.0/udc/dummy_udc.0/state" (u object_r sysfs_udc ((s0) (s0))))'
 
 
 def inputs(fs):
@@ -42,13 +43,24 @@ def compile_policy(directory, tools, sources, name):
     return output.read_bytes()
 
 
-def changes(fs, directory, tools):
+def split_inputs(fs):
+    require(not fs.read("stat", BINARY), "expected split policy without precompiled binary")
+    require(re.findall(rb"^ro\.build\.type=(.*)$", fs.contents("/system/build.prop"), re.M)
+            == [b"userdebug"], "expected userdebug VM")
     sources = inputs(fs)
+    require(sources[VENDOR + "vendor_sepolicy.cil"].splitlines().count(DUMMY_UDC) == 1,
+            "expected dummy USB controller")
+    return sources
+
+
+def changes(fs, directory, tools, *, split=False):
+    sources = split_inputs(fs) if split else inputs(fs)
     plat = PLAT + "plat_sepolicy.cil"
     data = sources[plat]
     require(b"(class memfd_file " in data and data.endswith(b"\n"), "missing memfd class definition")
     original = compile_policy(directory, tools, sources, "original")
-    require(original == fs.contents(BINARY, limit=8 << 20), "cannot reproduce the VM policy")
+    if not split:
+        require(original == fs.contents(BINARY, limit=8 << 20), "cannot reproduce the VM policy")
     if CAP in data.splitlines():
         return {}
     sources[plat] = data + CAP + b"\n"
@@ -60,18 +72,23 @@ def changes(fs, directory, tools):
             and [(i, a ^ b) for i, (a, b) in enumerate(zip(original, candidate)) if a != b] == [(49, 32)]
             and candidate[49] & 32, "unexpected policy changes")
     digest = hashlib.sha256(sources[plat] + sources[PLAT + "mapping/202604.cil"]).hexdigest().encode() + b"\n"
-    return {plat: sources[plat], BINARY: candidate, PLAT + DIGEST: digest, BINARY + "." + DIGEST: digest}
+    updates = {plat: sources[plat], PLAT + DIGEST: digest, BINARY + "." + DIGEST: digest}
+    if not split:
+        updates[BINARY] = candidate
+    return updates
 
 
-def prepare_policy(work, tmp, product):
+def prepare_policy(work, tmp, product, *, split=False):
     from prepare_vm_copy import software_guest
-    fs = software_guest(work)
-    require(re.findall(rb"^ro\.build\.type=(.*)$", fs.contents("/system/build.prop"), re.M)
-            == [b"userdebug"], "expected userdebug VM")
+    from audit_image import Ext4
+    fs = Ext4(work) if split else software_guest(work)
+    if not split:
+        require(re.findall(rb"^ro\.build\.type=(.*)$", fs.contents("/system/build.prop"), re.M)
+                == [b"userdebug"], "expected userdebug VM")
     tools = product.resolve().parents[2] / "host/linux-x86/bin"
     with tempfile.TemporaryDirectory(dir=tmp) as folder:
         directory = Path(folder)
-        updates = changes(fs, directory, tools)
+        updates = changes(fs, directory, tools, split=split)
         install(work, fs, directory, updates)
 
 
@@ -94,12 +111,7 @@ def wakeup_changes(fs):
     """Only update a split userdebug policy on the dummy USB desktop."""
     from tee_image import wakeup_guest_policy
     path = VENDOR + "vendor_sepolicy.cil"
-    require(not fs.read("stat", BINARY), "expected split policy without precompiled binary")
-    require(re.findall(rb"^ro\.build\.type=(.*)$", fs.contents("/system/build.prop"), re.M)
-            == [b"userdebug"], "expected userdebug VM")
-    data = inputs(fs)[path]
-    dummy = b'(genfscon sysfs "/devices/platform/dummy_udc.0/udc/dummy_udc.0/state" (u object_r sysfs_udc ((s0) (s0))))'
-    require(data.splitlines().count(dummy) == 1, "expected dummy USB controller")
+    data = split_inputs(fs)[path]
     updated = wakeup_guest_policy(data, power_key=True)
     require(updated != data, "wakeup labels already installed")
     return {path: updated}

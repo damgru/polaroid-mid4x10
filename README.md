@@ -226,6 +226,8 @@ W jednej próbie na pojedynczym wirtualnym rdzeniu WebView zdekodował film VP9,
 
 **Rozruch z testem Opus.** W pierwszej próbie jeszcze przed uruchomieniem WebView usługa `audioserver` przekroczyła limit 5 sekund podczas pobierania strategii audio. Android uruchomił usługę ponownie. W kolejnym rozruchu ze skróconą blokadą zapytanie zajęło około 25 ms i usługi audio nie zrestartowały się. Jedna próba nie rozstrzyga, czy zmiana usuwa problem.
 
+**Pamięć współdzielona audio.** W dwóch próbach QEMU SELinux zablokował zapis aplikacji do pamięci usługi audio. W rozszerzonym logu `AudioTrack` nie uzyskał bloku sterującego i AAudio nie otworzyło strumienia. Testujemy obsługę osobnej klasy `memfd` z aktywnym wymuszaniem reguł SELinux.
+
 **Film ze ścieżką Opus.** Przygotowaliśmy osobny test WebView bez wyciszenia filmu. Na komputerze po dekodowaniu sprawdziliśmy 192 000 próbek i zmianę tonu z 440 na 880 Hz po dwóch sekundach. Odtwarzanie przez głośniki i słuchawki wymaga osobnego testu na tablecie.
 
 **VP9 przez HTTP w QEMU.** W drugiej próbie po starcie pulpitu WebView pobrał cały wyciszony film z serwera na `127.0.0.1` w odpowiedzi HTTP 206. Pierwsza i ostatnia klatka w oknie miały poprawne kolory. Próba od uruchomienia aplikacji do wyniku trwała około 468 sekund czasu emulowanego z oczekiwaniem na pomiary. Nie sprawdziliśmy płynności ani połączenia z internetem.

@@ -7351,6 +7351,35 @@ strategy query spent 1120 µs acquiring the lock, 6401 µs copying through
 unlock and 17773 µs converting, with zero major faults. This single
 run cannot establish a fix for intermittent audioserver restarts.
 
+#### Shared AudioTrack memory on the split-policy desktop
+
+A second boot of the same snapshot image reproduced FAIL media inactive.
+The strategy query took 18990 µs. Both traces show an enforcing denial
+of an app write to audioserver_tmpfs:file during WebView playback with
+memfd_class=0. In the extended trace the denial for MemoryHeapBase was
+followed by AudioTrack failing to retrieve its control block and AAudio
+returning AAUDIO_ERROR_INTERNAL. To capture those errors on a private
+guest, include AudioTrack:V AAudio:V AudioStreamTrack:V in the video
+logcat filter. Keep raw logs private. The --window-opus replay now
+reports the shared memory denial before checking playback markers.
+
+For a new disposable split-policy userdebug VM with dummy USB use
+
+```sh
+PYTHONPATH=polaroid python3 -B -m unittest test_vm_codec_policy
+python3 -B polaroid/prepare_vm_copy.py "$SYSTEM" "$NEW_SYSTEM" --vm-split-memfd "$PRODUCT"
+```
+
+This profile uses the platform memfd_file rules for the kernel's
+dedicated class. It does not add an app allow rule. The host compiles
+both policy variants with neverallow checks, compares the single
+capability bit and verifies permissive domains. Only plat_sepolicy.cil
+and its two digests changed in the test image. Init still compiles
+the split policy on boot. Check for memfd_class=1 and repeat the
+Opus test. This option is separate from --vm-codec-memfd for precompiled
+policy images. Keep both experiments off the tablet until other memfd
+clients have been checked.
+
 #### First complete VP9 window run in the four-core VM
 
 The first sRGB run passed on four virtual ARMv7 cores with 1 GiB RAM,
