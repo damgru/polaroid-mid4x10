@@ -13,6 +13,7 @@
   ],
   "notes": [
     "Compare CPU delay, desktop stability and audio in a private VM without changing finalization or watchdog settings.",
-    "Single-vCPU control reached focus but lost SystemUI at PathData. Completed Launcher APK cleanup includes at least 2986491 us runnable delay. Host branch test and core-libart DEX build passed. VM image build started separately from Launcher layout comparison."
+    "Single-vCPU control reached focus but lost SystemUI at PathData. Completed Launcher APK cleanup includes at least 2986491 us runnable delay. Host branch test and core-libart DEX build passed. VM image build started separately from Launcher layout comparison.",
+    "Optional VM console probe compares FinalizerDaemon nice across AMS, SystemUI and Launcher. Host AOSP Toybox matched the native thread ID and its nice value. Eight focused tests passed. Guest comparison pending."
   ]
 }

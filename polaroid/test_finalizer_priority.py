@@ -4,6 +4,7 @@ from pathlib import Path
 import subprocess
 import tempfile
 import unittest
+from check_finalizer_priority import PROBE, compare, snapshot
 
 
 SOURCE = Path("libart/src/main/java/java/lang/Daemons.java")
@@ -68,3 +69,41 @@ class Daemon {
     }
 }
 """
+
+
+CONTROL = b"""I/boot_progress_ams_ready( 11): 900
+I/am_proc_start( 11): [0,22,10065,com.android.systemui,service]
+I/am_proc_start( 11): [0,33,10066,com.android.launcher3,service]
+MID4X10-nice-start
+ 11  12  -2 FinalizerDaemon
+ 22  23   4 FinalizerDaemon
+ 33  34   4 FinalizerDaemon
+ 44  45   1 FinalizerDaemon
+MID4X10-nice-end
+"""
+TRIAL = CONTROL.replace(b" 4 Finalizer", b" 0 Finalizer")
+
+
+class PrioritySnapshotTest(unittest.TestCase):
+    def test_compare(self):
+        before, after = compare(CONTROL, TRIAL.replace(b"\n", b"\r\r\n"))
+        self.assertEqual(before, {"system_server": -2, "SystemUI": 4, "Launcher3": 4})
+        self.assertEqual(after, {"system_server": -2, "SystemUI": 0, "Launcher3": 0})
+        for control, trial in ((TRIAL, TRIAL), (CONTROL, CONTROL), (CONTROL, TRIAL.replace(b"-2", b"0"))):
+            with self.assertRaises(ValueError):
+                compare(control, trial)
+
+    def test_bad_evidence(self):
+        for log in (TRIAL + b"I/am_proc_died( 11): [0,22,com.android.systemui]\n",
+                    TRIAL.replace(b" 23 ", b" 34 "), TRIAL.replace(b" 23 ", b" 22 "),
+                    TRIAL.replace(b"-2", b"-21"), TRIAL.replace(b"nice-end", b"nice-error"),
+                    TRIAL.replace(b" 44 ", b" 33 "), TRIAL.replace(b" 22 ", b" 99 ")):
+            with self.assertRaises(ValueError):
+                snapshot(log)
+
+    def test_probe_filter(self):
+        rows = b" 11 12   0 FinalizerDaemon\n 13 14  -5 FinalizerDaemon\n"
+        cmd = b'ps() { cat; }\n' + PROBE
+        out = subprocess.check_output(["sh", "-c", cmd], input=rows +
+                                      b" 1 2 3 FinalizerDaemonX\n 2 4 5 unrelated\n")
+        self.assertEqual(out, b"MID4X10-nice-start\n" + rows + b"MID4X10-nice-end\n")

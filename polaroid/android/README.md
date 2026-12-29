@@ -1388,6 +1388,26 @@ produced core-libart bytecode. Actual guest priority, desktop survival,
 audio service continuity and video playback still need verification
 against an otherwise identical control.
 
+For both private VM harnesses, append this optional read-only sample
+before invoking the boot monitor. It runs after the early window dump.
+The default console protocol remains unchanged.
+
+```python
+from ram import secure_guest
+from check_finalizer_priority import PROBE
+secure_guest.EARLY_HOME += PROBE
+```
+
+```sh
+python3 -B polaroid/check_finalizer_priority.py "$CONTROL_LOG" "$TRIAL_LOG"
+```
+
+The check requires separate finalizer threads in system_server, SystemUI
+and Launcher3. It rejects ambiguous startup, desktop exits and controls
+without a positive nice value. A match confirms one priority snapshot.
+Compare cleanup timing and check boot and audio separately. Older captures
+without the optional sample still work with the original desktop monitor.
+
 #### LVDS present fence experiment
 
 On the single-core DW guest the VP9 Canvas test completed even though
