@@ -821,6 +821,25 @@ cmd() { echo "$i $*"; }
             with self.assertRaises(ValueError):
                 trace.verify(home + wrong)
 
+    def test_prompt_before_buffered_video_callback(self):
+        from tee_webvideo import Video
+        from test_webview_probe import VIDEO_BOOT, WINDOW
+        home = (b"I/UserController( 98): Finished processing BOOT_COMPLETED for u0\r\n"
+                b"MID4X10-window-end\r\n")
+        trace = Video(window=True)
+        trace.offset = len(home)
+        prompt = b"console:/ $ "
+        trace.verify(home + prompt + WINDOW.replace(b"\n", b"\r\n"))
+        for bad in (b"extra " + prompt + WINDOW, prompt + b"echo " + WINDOW,
+                    prompt + WINDOW.replace(b"1000 98 99", b"1000 97 99"),
+                    prompt + WINDOW.replace(b"1000 98 99", b"1001 98 99"),
+                    prompt + WINDOW.replace(b"for u0", b"for u1"),
+                    prompt + VIDEO_BOOT + WINDOW, WINDOW + prompt + VIDEO_BOOT):
+            with self.assertRaisesRegex(ValueError, "different video boot callback"):
+                trace.verify(home + bad)
+        with self.assertRaisesRegex(ValueError, "failed post-desktop"):
+            trace.verify(home + prompt + WINDOW.replace(b"PASS ", b"FAIL "))
+
     def test_system_crash_before_video(self):
         from tee_webvideo import Video, replay
         from tee_image import check_system_crash

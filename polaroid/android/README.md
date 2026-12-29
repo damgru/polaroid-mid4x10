@@ -3557,6 +3557,22 @@ control copy. Ownership, mode and SELinux context matched and all 152
 boot references passed. The host test also exercises all five missing
 or unusable scheduler counter cases.
 
+The unpinned four-core guest measured 22881 us for an early query
+with no major faults. After the WebView provider started, the service
+interval was 4410340 us, thread CPU 212130 us and runnable delay
+42317501 ns. The manager and copy phase alone took 3435959 us with
+39118500 ns runnable delay. The entire call recorded 13 major faults.
+The 5000 ms deadline covers more than these intervals. TimeCheck
+reported 5009.98 ms and audioserver aborted. Runnable delay accounts
+for less than one percent of the measured service time in this run.
+
+The video log had the same system_server PID in the early and buffered
+BOOT_COMPLETED records. The buffered line began immediately after the
+QEMU shell prompt. The VM reader now removes that exact prompt from
+a complete callback before validating its PID and the full sequence.
+It still rejects duplicates and all four failed video trials, including
+the timeout after FRAME_FIRST in this guest.
+
 #### Small audio pinning trial on the 1 GiB ARM desktop
 
 The three four-core boots each reported 11 or 12 major faults during

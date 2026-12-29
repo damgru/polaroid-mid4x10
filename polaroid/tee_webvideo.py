@@ -46,8 +46,13 @@ class Video:
         before, tail = log[:self.offset], log[self.offset:]
         desktop = re.findall(rb"^I/UserController *\( *(\d+)\): Finished processing BOOT_COMPLETED for u0\r*$",
                              before, re.M)
-        replay = re.findall(STAMP + rb"1000 +(\d+) +\d+ I UserController *: Finished processing BOOT_COMPLETED for u0\r?$",
-                            tail, re.M)
+        # The background logcat can start on the same line as the shell
+        # prompt. Only unwrap a complete buffered user 0 callback. Keep
+        # duplicates visible to both the PID and video sequence checks.
+        callback = rb"1000 +(\d+) +\d+ I UserController *: Finished processing BOOT_COMPLETED for u0\r?$"
+        tail = re.sub(rb"^console:/ \$ (?=" + STAMP.removeprefix(b"^") + callback + rb"\n)",
+                      b"", tail, flags=re.M)
+        replay = re.findall(STAMP + callback, tail, re.M)
         require(len(desktop) == 1 and replay == desktop, "different video boot callback")
         require(not re.search(rb"^MID4X10-video-error\r*$", tail, re.M) and video_passed(tail, window=self.window),
                 "missing or failed post-desktop WebView VP9 sequence")
