@@ -1,0 +1,19 @@
+{
+  "tadu": 2,
+  "id": "t-797a0fcf-9f88-40f5-9a54-d3e782158e8c",
+  "title": "Compare large kernel unmap latency on four virtual Cortex-A7 CPUs",
+  "state": "done",
+  "category": "general",
+  "type": "task",
+  "priority": "high",
+  "created": "2026-12-29",
+  "started": "2026-12-29",
+  "assignees": [
+    "agent:codex"
+  ],
+  "closed": "2026-12-29",
+  "result": "Compare large kernel unmap latency on four virtual Cortex-A7 CPUs",
+  "evidence": [
+    "Six diskless four-core Cortex-A7 guests verified per-page patterns and completed nine 4 MiB unmaps per kernel. Median vfree plus alias purge 40949 us control, 1667 us trial. No RCU reports in the microbenchmark. Negative replay checks passed."
+  ]
+}

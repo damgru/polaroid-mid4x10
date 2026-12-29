@@ -840,6 +840,39 @@ The host test covers the selection logic only. Compare the same SD
 image, four CPUs, boot events, RCU reports and launcher focus before
 drawing conclusions. Keep the patch out of hardware builds.
 
+The replacement zImage was 8776552 bytes. The ARM bounds check reported
+1512000 bytes of decompression margin before the assumed ramdisk.
+The control and trial had identical .config, kernel release, ramdisk,
+RSCE resource, final handoff DTB and SD bytes outside the boot slot.
+The trial emitted the range limit marker, brought up four CPUs through
+PSCI and OP-TEE and switched to /system in Android init.
+
+For a separate diskless comparison, use matching builds from the same
+source revision with only the TLB patch differing. Use the same QEMU
+binary for both. The build host needs LLVM, the ARM GNU compiler,
+fdtput and the kernel build dependencies. Keep the module out of all
+tablet and Android images.
+
+```sh
+python3 -B polaroid/compare_tlb.py "$CONTROL_OUT" "$TRIAL_OUT" --qemu "$QEMU_ARM"
+python3 -B -m unittest discover -s polaroid -p test_qemu_tlb.py
+```
+
+The runner builds a temporary module and initramfs once and reuses a
+single virt DTB. It runs control, trial, trial, control, control, trial.
+Each guest allocates 64 pages for warmup and then 1024 pages three
+times. Before each release all four CPUs check a different pattern per
+allocation, one word per page. The measured interval covers vfree and
+vm_unmap_aliases together. The test does not require the allocator to
+reuse virtual addresses.
+
+With QEMU 10.2.1, four Cortex-A7 CPUs, 1 GiB and Linux 7.3.9, the nine
+4 MiB measurements per variant had medians of 40949 and 1667 guest
+microseconds respectively. Ranges were 37229–47485 and 1173–2585.
+All six guests completed the data checks without RCU warnings. This
+measures the cost of releasing kernel mappings in TCG. It does not
+predict hardware speed or demonstrate a fix for SystemUI.
+
 #### Isolated LVDS render node experiment
 
 Use a separate copy of the prepared Linux source and a fresh output

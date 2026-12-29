@@ -63,3 +63,28 @@ int main(void) {
     return 0;
 }
 """
+
+
+class TlbTimingTest(unittest.TestCase):
+    def test_guest_output(self):
+        from compare_tlb import MARKER, samples
+        prefix = (b"[ 0.000] Linux version 7.3.9\r\n"
+                  b"[ 0.110] smp: Brought up 1 node, 4 CPUs\r\n")
+        rows = b"".join(f"[ 1.0] MID4X10-unmap run={i} pages={pages} checked=4 us={i + 1}\r\n".encode()
+                        for i, pages in enumerate((64, 1024, 1024, 1024)))
+        end = b"MID4X10-unmap PASS\r\n[ 1.1] reboot: Restarting system\r\n"
+        log = prefix + rows + end
+        trial = MARKER + b"\n" + log
+        self.assertEqual(samples(log, False), [1, 2, 3, 4])
+        self.assertEqual(samples(trial, True), [1, 2, 3, 4])
+        with self.assertRaises(ValueError):
+            samples(trial, False)
+        for bad in (log, trial * 2, trial.replace(b"checked=4", b"checked=3", 1),
+                    trial.replace(b"4 CPUs", b"2 CPUs"), trial.replace(b"run=1", b"run=3"),
+                    trial.replace(b"us=1", b"us=0"), trial.replace(b"pages=1024", b"pages=64"),
+                    trial.replace(b"PASS", b"FAIL"), trial.replace(end, b""),
+                    trial.replace(rows, rows * 2), trial.replace(b"Restarting", b"Powering"),
+                    trial + b"rcu: INFO: rcu_sched detected expedited stalls on CPUs/tasks:",
+                    trial + b"Kernel panic"):
+            with self.subTest(tail=bad[-45:]), self.assertRaises(ValueError):
+                samples(bad, True)
