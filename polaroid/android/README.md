@@ -7266,6 +7266,16 @@ For separate uid/threadtime logcat files use check_webview_probe.py
 with --video-window-http. Loopback does not exercise the Wi-Fi driver,
 external routing, TLS, adaptive streaming, sound output or YouTube.
 
+The first HTTP boot ended in the Bluetooth timeout described above.
+On a fresh run of the identical system the desktop passed both Launcher3
+checks. The probe recorded a full HTTP 206 transfer and both window
+commits. PixelCopy matched both patterns without rejected samples,
+focus loss, copy errors or color mismatches. The audio services survived
+and the post-provider port query took 275947 µs. No rejected LVDS
+presentation was observed. The interval from START to PASS was 468.16 s
+on the guest clock including the frame holds. This is a functional test,
+not a real-time playback benchmark.
+
 #### First complete VP9 window run in the four-core VM
 
 The first sRGB run passed on four virtual ARMv7 cores with 1 GiB RAM,

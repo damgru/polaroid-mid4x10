@@ -2,7 +2,7 @@
   "tadu": 2,
   "id": "t-ead03543-d583-4464-b795-509565ac140b",
   "title": "Play VP9 over loopback HTTP in Android WebView",
-  "state": "in_progress",
+  "state": "done",
   "category": "general",
   "type": "task",
   "priority": "high",
@@ -14,5 +14,10 @@
   "notes": [
     "Built separate opt-in HTTP and local APKs and checked permissions with aapt2. Host suite 135 passed 42 skipped including historical sRGB replay in the passing set. Four-core VM started, full HTTP replay pending.",
     "First VM stopped before launch on Bluetooth timeout tracked in t-b0154649. Identical system retry started."
+  ],
+  "closed": "2026-12-29",
+  "result": "Play VP9 over loopback HTTP in Android WebView",
+  "evidence": [
+    "Second identical four-core Android 17 boot passed tee_webvideo --window-http --usb --audio-continuity with first and last PixelCopy, complete HTTP 206 and no mismatches. Private image replay and negative tests passed. 136 passed 41 skipped. Loopback only."
   ]
 }

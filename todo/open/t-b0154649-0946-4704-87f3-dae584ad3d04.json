@@ -12,6 +12,7 @@
     "agent:codex"
   ],
   "notes": [
-    "First HTTP VM fatal stack identifies a 10 s Bluetooth coroutine timeout. Matching PID, adjacent cause and negative controls pass. Next trace ServerBinder queue and execution latency separately. No deadline changes."
+    "First HTTP VM fatal stack identifies a 10 s Bluetooth coroutine timeout. Matching PID, adjacent cause and negative controls pass. Next trace ServerBinder queue and execution latency separately. No deadline changes.",
+    "A fresh boot of the same four-core system passed through BOOT_COMPLETED and VP9. The timeout remains intermittent."
   ]
 }
