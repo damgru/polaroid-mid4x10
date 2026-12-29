@@ -715,6 +715,16 @@ cmd() { echo "$i $*"; }
                 else:
                     sleep.assert_not_called()
                     self.assertEqual(normal, start + fatal)
+        frame = b"E/AndroidRuntime(  761): \tat android.os.Looper.loop(Looper.java:397)\r\n"
+        cause = (b"E/AndroidRuntime(  761): Caused by: com.android.server.bluetooth.jarjar.kotlinx.coroutines."
+                 b"TimeoutCancellationException: Timed out waiting for 10000 ms\r\n")
+        with self.assertRaisesRegex(ValueError, "Bluetooth coroutine timeout after 10s"):
+            check_system_crash(start + fatal + detail + frame * 12 + cause)
+        for tail in (frame + cause.replace(b"761", b"762"), frame + cause.replace(b"10000", b"1000"),
+                     frame + cause.replace(b" ms", b" ms private"), frame + b"unrelated\n" + cause,
+                     frame.replace(b"761", b"762") + cause, frame * 65 + cause, cause):
+            with self.assertRaisesRegex(ValueError, "boot phase 1000$"):
+                check_system_crash(start + fatal + detail + tail)
         for log in (fatal + detail, start + fatal + detail.replace(b"761", b"762"),
                     start + fatal + detail.replace(b"1000", b"10000"),
                     start + fatal + detail.replace(b"1000", b"1000 private"),

@@ -102,6 +102,8 @@ Pakiet audio ARMv7 z obsługą wbudowanego mikrofonu przeszedł weryfikację pod
 
 #### Wi-Fi i Bluetooth
 
+W czterordzeniowym QEMU podczas kończenia rozruchu kod Bluetooth przekroczył limit 10 sekund. Proces `system_server` zakończył się przed uruchomieniem testu HTTP w WebView. Kontrola logów rozpoznaje ten błąd. Przyczyna opóźnienia pozostaje otwarta.
+
 W sterowniku Bluetooth na ARM sprawdziliśmy 14 przypadków błędnej konfiguracji UART. Po poprawce sterownik przerywa start po odmowie ustawienia parzystości lub braku prędkości początkowej. Gdy nie udaje się przełączyć na 1,5 Mb/s, nie wysyła firmware. W QEMU obie symulowane wersje ROM przyjęły komplet danych i odebrały reset HCI. Fizyczny kontroler pozostaje do sprawdzenia pod Androidem 17.
 
 Na działającym tablecie potwierdziliśmy AXP192 na I²C0 pod adresem `0x34` oraz piny GPIO0_A0 i GPIO0_A1. Osobny profil diagnostyczny odczytuje tryb i stan wyjść bez uruchamiania głównego sterownika zasilania. W trzech rozruchach QEMU odbiornik USB dostał po dwa zgodne raporty przed odłączeniem i po ponownym podłączeniu. Przy błędzie drugiego odczytu oba połączenia zgłosiły brak pomiaru. W każdym rozruchu sterownik wykonał tylko dwa odczyty I²C i nie zapisał żadnego rejestru. Profil nie jest częścią pierwszego obrazu SD. Przed próbą na płycie trzeba potwierdzić zasilanie magistrali po zimnym starcie.

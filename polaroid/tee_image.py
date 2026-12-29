@@ -521,7 +521,16 @@ def check_system_crash(log):
         log, re.M)
     if connectivity and re.search(rb"^I/boot_progress_system_run\( *" + connectivity[1] + rb"\): \d+\r*$",
                                   log[:connectivity.start()], re.M):
-        raise ValueError("system_server crashed during ConnectivityServiceInitializer boot phase 1000")
+        message = "system_server crashed during ConnectivityServiceInitializer boot phase 1000"
+        prefix = rb"E/AndroidRuntime\( *" + connectivity[1] + rb"\): "
+        # Stay inside this exact exception. Truncated and interleaved stacks
+        # can prove the boot phase but cannot attribute the timeout.
+        if re.match(rb"\n(?:" + prefix + rb"\tat [^\r\n]+\r*\n){1,64}" + prefix
+                    + rb"Caused by: com\.android\.server\.bluetooth\.jarjar\.kotlinx\.coroutines\."
+                      rb"TimeoutCancellationException: Timed out waiting for 10000 ms\r*$",
+                    log[connectivity.end():], re.M):
+            message += " (Bluetooth coroutine timeout after 10s)"
+        raise ValueError(message)
     raise ValueError("system_server crashed")
 
 

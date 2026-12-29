@@ -7072,6 +7072,17 @@ during that interval. The summary identifies the service only for the
 matching system_server PID and adjacent exception, without relaying
 arbitrary exception messages.
 
+The first four-core HTTP guest stopped in the same phase before the
+probe ran. This time the console captured a nested timeout from the
+Bluetooth coroutine library after 10000 ms. check_system_crash reports
+it only for a contiguous stack from the same PID. It cannot retroactively
+identify the cause of the earlier truncated crash. In this source tree
+ConnectivityServiceInitializer forwards the phase to NearbyService,
+which initializes the Bluetooth adapter at PHASE_BOOT_COMPLETED.
+Bluetooth ServerBinder.runOnServerThread has a 10 s dispatcher deadline.
+The stack does not identify a specific Binder method. Trace queue delay
+and execution time separately before changing scheduling or timeouts.
+
 In the dual-core grid trial the first committed video sample was
 `PATCHY`. All 60 reads missed with no copy errors or focus loss.
 The player reported readyState 4 without a play request. To test whether

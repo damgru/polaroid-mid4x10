@@ -1,0 +1,17 @@
+{
+  "tadu": 2,
+  "id": "t-b0154649-0946-4704-87f3-dae584ad3d04",
+  "title": "Identify Bluetooth timeout during ConnectivityServiceInitializer boot phase 1000",
+  "state": "in_progress",
+  "category": "general",
+  "type": "task",
+  "priority": "high",
+  "created": "2026-12-29",
+  "started": "2026-12-29",
+  "assignees": [
+    "agent:codex"
+  ],
+  "notes": [
+    "First HTTP VM fatal stack identifies a 10 s Bluetooth coroutine timeout. Matching PID, adjacent cause and negative controls pass. Next trace ServerBinder queue and execution latency separately. No deadline changes."
+  ]
+}

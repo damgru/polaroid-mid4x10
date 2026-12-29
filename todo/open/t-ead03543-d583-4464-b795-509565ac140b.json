@@ -12,6 +12,7 @@
     "agent:codex"
   ],
   "notes": [
-    "Built separate opt-in HTTP and local APKs and checked permissions with aapt2. Host suite 135 passed 42 skipped including historical sRGB replay in the passing set. Four-core VM started, full HTTP replay pending."
+    "Built separate opt-in HTTP and local APKs and checked permissions with aapt2. Host suite 135 passed 42 skipped including historical sRGB replay in the passing set. Four-core VM started, full HTTP replay pending.",
+    "First VM stopped before launch on Bluetooth timeout tracked in t-b0154649. Identical system retry started."
   ]
 }
