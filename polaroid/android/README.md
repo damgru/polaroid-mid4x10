@@ -3498,6 +3498,40 @@ dependencies. A private VM copy retained the original mode, owner,
 group and SELinux label. The filesystem passed read-only e2fsck and
 the full 2 GiB system partition matched the staged copy.
 
+#### Audio port timeout after WebView provider startup
+
+Two four-core virtual SD boots with the restored Rockchip render node
+passed the early and final Launcher3 window checks, user 0 completion,
+brightness sweep and dummy USB checks. One added the MidWebProbe preopt
+pair. Each subsequently logged the WebView provider, a listAudioPorts
+timeout and SIGABRT in audioserver. Run the following on each private
+console to isolate the matching PID and Binder thread after the provider.
+
+```sh
+python3 -B polaroid/check_audio_port_timeout.py "$GUEST"
+PYTHONPATH=polaroid python3 -B -m unittest test_audio_port_time test_audio_port_vector
+```
+
+| Measurement in microseconds except faults | Control | Preverified |
+| --- | ---: | ---: |
+| Service elapsed | 7898195 | 5152266 |
+| Thread CPU | 269927 | 221403 |
+| Manager and copy elapsed | 4699849 | 2793679 |
+| Manager and copy CPU | 94322 | 73985 |
+| AIDL conversion and generation elapsed | 2648757 | 1178460 |
+| AIDL conversion and generation CPU | 149399 | 118787 |
+| Major faults during the call | 12 | 11 |
+| Major faults during conversion | 4 | 3 |
+
+The parser requires one matching aggregate and breakdown, equal monotonic
+start values and consistent counters. The preverified run had a second,
+earlier measurement on the same thread before the provider started.
+TimeCheck reported 5042.95 and 5326.40 ms elapsed against a 5000 ms
+deadline. The watchdog and service measure different intervals. Both
+later stacks were in Binder ioctl. These logs do not identify the caller
+or apportion off-CPU time between scheduling and page faults. Keep the
+deadline unchanged and measure runnable delay across the same phases.
+
 ### Private QEMU AudioRecord input probe
 
 Build a separate fixture for a disposable ARM virt VM with only

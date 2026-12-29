@@ -1,0 +1,53 @@
+"""Measure the instrumented listAudioPorts call near a WebView guest timeout."""
+import argparse
+import json
+from pathlib import Path
+import re
+
+from check_stock import read_local, require
+
+
+def one(pattern, text, label):
+    matches = list(re.finditer(pattern, text, re.M))
+    require(len(matches) == 1, "expected exactly one " + label)
+    return matches[0]
+
+
+def report(data):
+    text = data.decode(errors="replace").replace("\r", "")
+    window = one(r"^MID4X10-window-end$", text, "final window")
+    provider = one(r"^\d\d-\d\d [\d:.]+ +\d+ +\d+ +\d+ I MidWebVideo: PROVIDER com\.android\.webview$",
+                   text, "WebView provider")
+    timeout = one(r"^F/TimeCheck\( *(\d+)\): TimeCheck timeout for IAudioPolicyService::listAudioPorts "
+                  r"scheduled [\d:.]+ on thread (\d+)$", text, "listAudioPorts timeout")
+    pid, tid = timeout.groups()
+    require(window.end() < provider.start() < timeout.start(), "wrong observation order")
+    abort = re.search(r"^F/libc +\( *" + pid + r"\): Fatal signal 6 \(SIGABRT\).* in tid " + tid
+                      + r" \([^()]+\), pid " + pid + r" \(audioserver\)$", text[timeout.end():], re.M)
+    require(abort, "missing matching audioserver abort")
+
+    # The same Binder thread can also query ports much earlier during boot.
+    interval = text[provider.end():timeout.start()]
+    prefix = r"^I/AudioPolicyInterfaceImpl\( *" + pid + r"\): MidPorts"
+    stamps = r" tid=" + tid + r" start=(\d+) wall=(\d+,\d+,\d+,\d+) cpu=(\d+,\d+,\d+,\d+) major="
+    total = one(prefix + stamps + r"(\d+) switches=\d+,\d+$", interval, "aggregate")
+    tail = one(prefix + "Tail" + stamps + r"(\d+,\d+,\d+,\d+)$", interval, "breakdown")
+    require(total.end() < tail.start() and total[1] == tail[1], "unpaired audio port measurements")
+
+    def values(field):
+        return list(map(int, field.split(",")))
+
+    wall, cpu = values(total[2]), values(total[3])
+    parts, work, faults = map(values, tail.groups()[1:])
+    require(sum(parts) == wall[3] and sum(work) == cpu[3] and sum(faults) <= int(total[4]),
+            "inconsistent audio port counters")
+    return {"wall_us": sum(wall), "cpu_us": sum(cpu), "major_faults": int(total[4]),
+            "manager_wall_us": wall[2], "manager_cpu_us": cpu[2],
+            "conversion_wall_us": parts[3], "conversion_cpu_us": work[3],
+            "conversion_major_faults": faults[3]}
+
+
+if __name__ == "__main__":
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("guest", type=Path)
+    print(json.dumps(report(read_local(parser.parse_args().guest, 128 << 20)), indent=2))

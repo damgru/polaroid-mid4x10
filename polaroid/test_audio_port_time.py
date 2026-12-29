@@ -83,3 +83,33 @@ int main() {
             # sample preserves the original aggregate and suppresses only the tail.
             self.assertEqual(subprocess.check_output(["./measure"], cwd=root, text=True),
                              total + tail + total)
+
+
+class PortTimeoutTest(unittest.TestCase):
+    def test_only_the_matching_post_provider_sample(self):
+        from check_audio_port_timeout import report
+
+        prefix = "I/AudioPolicyInterfaceImpl(  42): MidPorts"
+        total = prefix + " tid=55 start=21 wall=1,2,3,10 cpu=1,1,1,4 major=3 switches=0,2"
+        tail = prefix + "Tail tid=55 start=21 wall=1,2,3,4 cpu=1,1,1,1 major=1,0,0,1"
+        rows = [total, tail, "MID4X10-window-end",
+                "12-20 04:01:02.345678 10047  321  321 I MidWebVideo: PROVIDER com.android.webview",
+                total, tail, "F/TimeCheck( 42): TimeCheck timeout for IAudioPolicyService::listAudioPorts "
+                "scheduled 04:01:03.123 on thread 55",
+                "F/libc    ( 42): Fatal signal 6 (SIGABRT), code -1 (SI_QUEUE) in tid 55 (binder:42_2), "
+                "pid 42 (audioserver)"]
+
+        def read(lines):
+            return report("\r\n".join(lines).encode())
+
+        self.assertEqual(read(rows), dict(wall_us=16, cpu_us=7, major_faults=3, manager_wall_us=3,
+                                          manager_cpu_us=1, conversion_wall_us=4, conversion_cpu_us=1,
+                                          conversion_major_faults=1))
+        for old, new in (("tid=55", "tid=56"), ("(  42)", "(  43)"), ("start=21", "start=22"),
+                         ("3,4", "3,5"), ("cpu=1", "cpu=2"), ("major=1", "major=3")):
+            with self.subTest(field=old), self.assertRaises(ValueError):
+                read(rows[:5] + [tail.replace(old, new)] + rows[6:])
+        for bad in (rows[:-1], rows[:5] + rows[4:], rows[:4] + rows[6:], rows[3:],
+                    rows[:-1] + [rows[-1].replace("tid 55", "tid 56")]):
+            with self.assertRaises(ValueError):
+                read(bad)
