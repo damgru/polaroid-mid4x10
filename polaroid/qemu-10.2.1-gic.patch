@@ -6,7 +6,7 @@
 +#include "qemu/timer.h"
  #include "qemu/datadir.h"
  #include "qemu/units.h"
-@@ -793,4 +794,652 @@
+@@ -793,4 +794,705 @@
  }
 
 +#include "qemu/guest-random.h"
@@ -350,6 +350,8 @@
 +    const uint8_t *ram;
 +    uint64_t base, size;
 +    unsigned observed;
++    bool video_tiles;
++    unsigned video_seen;
 +    bool stock_timing;
 +    uint32_t first[600][32], current[600][32];
 +    qemu_irq irq;
@@ -368,6 +370,36 @@
 +    return v->ram + offset;
 +}
 +
++/* Only report the two synthetic VP9 tile layouts. Never emit pixels.
++ * A match is a scanout diagnostic, not proof of video playback. */
++static bool mid4x10_tiles(MidVop *v, unsigned phase, bool swap)
++{
++    static const uint32_t colors[] = { 0xff0000, 0x00ff00, 0x0000ff, 0xffff00 };
++
++    for (unsigned tile = 0; tile < 4; tile++) {
++        unsigned x = 6 + (tile % 2) * 16;
++        unsigned y = 125 + (tile / 2) * 300;
++        uint32_t rgb = colors[(tile + phase) % 4];
++
++        for (unsigned i = y; i <= y + 50; i += 25) {
++            for (unsigned j = x; j <= x + 4; j += 2) {
++                uint32_t value = v->current[i][j];
++
++                for (unsigned k = 0; k < 3; k++) {
++                    int channel = (value >> (8 * k)) & 255;
++                    int expected = (rgb >> (8 * (swap ? 2 - k : k))) & 255;
++                    int delta = channel - expected;
++
++                    if (delta < -16 || delta > 16) {
++                        return false;
++                    }
++                }
++            }
++        }
++    }
++    return true;
++}
++
 +static void mid4x10_sample(MidVop *v)
 +{
 +    uint32_t start = v->reg[0x20 / 4];
@@ -375,7 +407,8 @@
 +    const uint8_t *dir = mid4x10_page(v, v->mmu[0]);
 +    bool varied = false;
 +
-+    if (v->observed == 2 || !dir || (v->mmu[1] & 5) != 1 ||
++    if ((v->observed == 2 && (!v->video_tiles || v->video_seen == 3)) ||
++        !dir || (v->mmu[1] & 5) != 1 ||
 +        !(v->reg[0x2c / 4] & BIT(10)) ||
 +        (v->reg[0] & (BIT(30) | 0x39)) != 1 ||
 +        (v->reg[0x30 / 4] & 0xffff) != 1024 ||
@@ -401,12 +434,32 @@
 +        if (!row || (pte & 3) != 3) {
 +            return;
 +        }
++        if (v->observed == 2 &&
++            (y % 300 < 125 || y % 300 > 175 || y % 25 != 0)) {
++            continue;
++        }
 +        for (unsigned x = 0; x < 32; x++) {
 +            sample[y][x] = ldl_le_p(row + x * 128) & 0xffffff;
 +            varied |= sample[y][x] != sample[0][0];
 +        }
 +    }
-+    if (varied && (!v->observed || memcmp(sample, v->first, sizeof(v->first)))) {
++    if (v->video_tiles) {
++        for (unsigned phase = 0; phase < 2; phase++) {
++            if (v->video_seen & BIT(phase)) {
++                continue;
++            }
++            for (unsigned swap = 0; swap < 2; swap++) {
++                if (mid4x10_tiles(v, phase, swap)) {
++                    fprintf(stderr, "MID4X10-TILES phase=%u order=%s\n",
++                            phase, swap ? "BGR" : "RGB");
++                    v->video_seen |= BIT(phase);
++                    break;
++                }
++            }
++        }
++    }
++    if (v->observed < 2 && varied &&
++        (!v->observed || memcmp(sample, v->first, sizeof(v->first)))) {
 +        if (!v->observed) {
 +            memcpy(v->first, sample, sizeof(v->first));
 +        }
@@ -659,7 +712,7 @@
 +
  static void create_gic(VirtMachineState *vms, MemoryRegion *mem)
  {
-@@ -892,4 +1541,154 @@
+@@ -892,4 +1594,155 @@
      } else {
          sysbus_mmio_map(gicbusdev, 1, vms->memmap[VIRT_GIC_CPU].base);
 +        if (g_getenv("MID4X10_GIC_ALIAS")) {
@@ -697,6 +750,7 @@
 +                                      vop->mmu, "mid4x10-mmu", 0x100);
 +                memory_region_add_subregion_overlap(mem, 0x1010e300, mmu, 1);
 +                /* Model inherited panel timing only in the recovery VM. */
++                vop->video_tiles = g_strcmp0(g_getenv("MID4X10_VIDEO_TILES"), "1") == 0;
 +                vop->stock_timing = g_getenv("MID4X10_STOCK_TIMING") != NULL;
 +                if (vop->stock_timing) {
 +                    MemoryRegion *sram = g_new0(MemoryRegion, 1);
@@ -814,7 +868,7 @@
 +        }
          if (vms->virt) {
              sysbus_mmio_map(gicbusdev, 2, vms->memmap[VIRT_GIC_HYP].base);
-@@ -1071,7 +1870,7 @@
+@@ -1071,7 +1924,7 @@
                               uint32_t phandle)
  {
 -    gpio_key_dev = sysbus_create_simple("gpio-key", -1,
@@ -825,7 +879,7 @@
 +    gpio_key_dev = sysbus_create_simple("gpio-key", -1, power);
 
      qemu_fdt_add_subnode(fdt, "/gpio-keys");
-@@ -2456,4 +3255,20 @@
+@@ -2456,4 +3309,20 @@
 
      create_gic(vms, sysmem);
 +    if (g_getenv("MID4X10_MINI_SRAM")) {

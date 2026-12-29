@@ -1,0 +1,17 @@
+{
+  "tadu": 2,
+  "id": "t-6bed4520-c1f9-432b-9e26-09bbcf31b143",
+  "title": "Observe synthetic VP9 tile phases at the virtual RK3126 WIN0 output",
+  "state": "in_progress",
+  "category": "general",
+  "type": "task",
+  "priority": "high",
+  "created": "2026-12-29",
+  "started": "2026-12-29",
+  "assignees": [
+    "agent:codex"
+  ],
+  "notes": [
+    "Rebuilt QEMU 10.2.1 and booted a copy of the dual-core WebView grid control through OP-TEE and Android init with LVDS and tile observation enabled. 103 focused tests passed including C mappings and a private WIN0 brightness replay, 39 skipped. Awaiting guest window and WIN0 comparison."
+  ]
+}

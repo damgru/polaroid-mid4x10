@@ -2902,6 +2902,21 @@ Run the C regression and replay a private merged brightness trace with
 `WIN0_LOG=/path/to/normal.log python3 -B -m unittest discover -s polaroid -p test_vop_sample.py`.
 Without WIN0_LOG only the synthetic mappings are exercised.
 
+For the WebView window test, rebuild QEMU with the current GIC patch
+and set `MID4X10_VIDEO_TILES=1` in the environment of the DW SD monitor
+with LVDS enabled. This keeps checking WIN0 after the two counters.
+Each commit must still map all 600 rows. The additional check reads
+six rows and compares nine interior points per quadrant against the
+first and last synthetic VP9 layouts with a tolerance of 16 per RGB
+channel. Alpha is ignored. A match emits `MID4X10-TILES phase=0 order=RGB`
+or the corresponding phase 1 or BGR variant once per layout. BGR means
+the red and blue channels are exchanged relative to the expected RGB
+word. Compare the log sequence with the window probe and any Canvas
+control. Either source can produce these layouts. The markers alone
+establish neither frame order nor playback. A missing marker can also
+mean that the guest never reached the probe. PixelCopy acceptance
+criteria are unchanged.
+
 With the VM runtime profile and software Mesa, the composer attached
 LVDS-1 as the primary display and init started bootanim. Both WIN0
 markers followed the successful panel query. The private replay passed
