@@ -87,17 +87,25 @@ def odex_paths(fs):
                 yield path
 
 
-def verify_desktop(fs):
+def verify_desktop(fs, *, web_preopt=False):
     expected = boot_key([fs.contents("/system/framework/arm/" + name, limit=64 << 20)
                          for name in BOOT])
     paths = list(odex_paths(fs))
-    require(len(set(paths)) == len(paths) == 152, "expected the 152-file desktop ODEX profile")
+    if web_preopt:
+        from preopt_webprobe import OAT, TARGET, WEB_APK, verify as verify_probe
+        require(paths.count(TARGET + ".odex") == 1, "missing WebProbe ODEX")
+        apk = fs.contents(WEB_APK, limit=8 << 20)
+        verify_probe(apk, fs.contents(OAT, limit=16 << 20),
+                     fs.contents(TARGET + ".odex"), fs.contents(TARGET + ".vdex"))
+    count = 153 if web_preopt else 152
+    require(len(set(paths)) == len(paths) == count, f"expected the {count}-file desktop ODEX profile")
     for path in paths:
         require(tag(read_ext4(fs.path, path), "bootclasspath-checksums") == expected,
                 "stale boot classpath in " + path)
 
 
-def check_image(image, variant, *, desktop=False):
+def check_image(image, variant, *, desktop=False, web_preopt=False):
+    require(not web_preopt or desktop, "WebProbe preopt requires the desktop profile")
     with tempfile.TemporaryDirectory() as work:
         fs = Ext4(raw_system(image, Path(work)))
         apex = fs.contents("/system/apex/com.android.art.apex", limit=64 << 20)
@@ -108,7 +116,7 @@ def check_image(image, variant, *, desktop=False):
         verify(variant, jar, fs.contents(base + ".oat"),
                fs.contents("/system/framework/boot-core-libart.vdex"), fs.contents(base + ".art"))
         if desktop:
-            verify_desktop(fs)
+            verify_desktop(fs, web_preopt=web_preopt)
 
 
 if __name__ == "__main__":
@@ -116,8 +124,9 @@ if __name__ == "__main__":
     parser.add_argument("image", type=Path)
     parser.add_argument("variant", choices=DEX)
     parser.add_argument("--desktop", action="store_true", help="check the 152 desktop ODEX references")
+    parser.add_argument("--web-preopt", action="store_true", help="expect the additional MidWebProbe ARM pair")
     args = parser.parse_args()
-    check_image(args.image, args.variant, desktop=args.desktop)
+    check_image(args.image, args.variant, desktop=args.desktop, web_preopt=args.web_preopt)
     if args.desktop:
-        print("Matched all 152 desktop ODEX boot classpath references")
+        print(f"Matched all {152 + int(args.web_preopt)} desktop ODEX boot classpath references")
     print("Matched ARM core-libart DEX, OAT, VDEX and ART for", args.variant)

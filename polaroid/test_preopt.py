@@ -37,6 +37,18 @@ def fixture(candidate, touch=False):
     return rows
 
 
+def web_fixture(mode):
+    rows = [r.replace("MidTouchProbe", "MidWebProbe").replace("touchprobe", "webprobe")
+            for r in fixture(True, touch=True)]
+    index = next(i for i, r in enumerate(rows) if "sample.app0]" in r)
+    root = "/system/system_ext/priv-app/Launcher3QuickStep"
+    rows[index] = rows[index].replace("sample.app0", "com.android.launcher3").replace(
+        "/system/app/Sample0/Sample0.apk", root + "/Launcher3QuickStep.apk")
+    rows.insert(index, rows[index].split("ArtService")[0] + "artd    : GetBestInfo: odex next to the dex file ("
+                + root + f"/oat/arm/Launcher3QuickStep.odex) is kOatUpToDate with filter '{mode}' executable 'false'")
+    return rows, index
+
+
 class AuditTests(unittest.TestCase):
     @unittest.skipUnless(os.getenv("LVDS_PREOPT_LOG"), "requires a private LVDS brightness log")
     def test_private_lvds_preopt(self):
@@ -65,14 +77,7 @@ class AuditTests(unittest.TestCase):
 
     def test_web_probe_requires_matching_prebuilt_launcher(self):
         for mode in ("verify", "speed"):
-            rows = [r.replace("MidTouchProbe", "MidWebProbe").replace("touchprobe", "webprobe")
-                    for r in fixture(True, touch=True)]
-            index = next(i for i, r in enumerate(rows) if "sample.app0]" in r)
-            root = "/system/system_ext/priv-app/Launcher3QuickStep"
-            rows[index] = rows[index].replace("sample.app0", "com.android.launcher3").replace(
-                "/system/app/Sample0/Sample0.apk", root + "/Launcher3QuickStep.apk")
-            rows.insert(index, rows[index].split("ArtService")[0] + "artd    : GetBestInfo: odex next to the dex file ("
-                        + root + f"/oat/arm/Launcher3QuickStep.odex) is kOatUpToDate with filter '{mode}' executable 'false'")
+            rows, index = web_fixture(mode)
             _, stats = audit(rows, True, web_launcher=mode)
             self.assertEqual((stats["apk_performed"], stats["apk_from_system"]), (1, 22))
             for wrong in (None, "speed" if mode == "verify" else "verify", "unknown"):
@@ -87,6 +92,37 @@ class AuditTests(unittest.TestCase):
                 bad[i] = bad[i].replace(old, new)
                 with self.assertRaises(ValueError):
                     audit(bad, True, web_launcher=mode)
+
+    def test_prebuilt_web_probe_never_runs_dex2oat(self):
+        for mode in ("verify", "speed"):
+            control, _ = web_fixture(mode)
+            kwargs = dict(web_launcher=mode, web_preopt=True)
+            with self.assertRaises(ValueError):
+                audit(control, True, **kwargs)
+            rows = control[:-3]
+            info = (control[-3].split("GetBestInfo:")[0] + "GetBestInfo: odex next to the dex file "
+                    "(/system/app/MidWebProbe/oat/arm/MidWebProbe.odex)"
+                    " is kOatUpToDate with filter 'verify' executable 'false'")
+            result = control[-1].replace("PERFORMED", "SKIPPED").replace("Millis=1", "Millis=0").replace(
+                "sizeBytes=1", "sizeBytes=0")
+            rows += [info, result]
+            packages, stats = audit(rows, True, **kwargs)
+            self.assertEqual(len(packages), 98)
+            self.assertEqual((stats["apk_performed"], stats["apk_from_system"], stats["dex2oat_wall_sum_ms"]),
+                             (0, 23, 0))
+            brief = ["I/" + line.split(" I ", 1)[1].replace(": ", "(  697): ", 1) for line in rows]
+            self.assertEqual(audit(brief, True, brief=True, **kwargs)[1]["apk_from_system"], 23)
+            with self.assertRaises(ValueError):
+                audit(rows, True, web_launcher=mode)
+            with self.assertRaises(ValueError):
+                audit(rows, True, web_preopt=True)
+            for tail in ([result], [info, control[-2], result], [info, info, result],
+                         [info.replace("verify", "speed"), result], [info.replace("arm/", "arm64/"), result],
+                         [info.replace("kOatUpToDate", "kOatOutOfDate"), result],
+                         [info, result.replace("SKIPPED", "PERFORMED")],
+                         [info, result.replace("sizeBytes=0", "sizeBytes=1")]):
+                with self.assertRaises(ValueError):
+                    audit(rows[:-2] + tail, True, **kwargs)
 
     def test_only_explicit_touch_build_compiles_one_extra_apk(self):
         rows = fixture(True, touch=True)

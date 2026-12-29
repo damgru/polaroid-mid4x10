@@ -7331,6 +7331,41 @@ print(verify_early_home(Path(sys.argv[1]).read_bytes(), web_launcher=sys.argv[2]
 PY
 ```
 
+#### First-boot verification of the private video probe
+
+In two four-core virtual SD boots, first-boot ART reported one PERFORMED
+result among 98 packages. It compiled the existing MidWebProbe APK with
+PCL[] and verify. The respective dex2oat wall times were 54,939 ms and
+50,713 ms. These are individual guest operations, not predicted boot
+time savings. Keep the original desktop as the control.
+
+```sh
+python3 -B polaroid/prepare_vm_copy.py "$SHADOW_SYSTEM" "$PREVERIFIED" \
+  --vm-web-preopt "$PRIORITY_PRODUCT"
+python3 -B polaroid/check_finalizer_image.py "$PREVERIFIED" trial --desktop --web-preopt
+PYTHONPATH=polaroid WEB_PREOPT_SYSTEM="$PREVERIFIED" python3 -B -m unittest test_web_preopt test_preopt
+```
+
+The staging test left the APK intact. Only MidWebProbe.odex and
+MidWebProbe.vdex were added among regular files. All 153 ODEX references
+matched. The unmodified desktop profile still requires 152. To confirm
+reuse independently of a later window failure, check the guest console.
+
+```sh
+PYTHONPATH=polaroid python3 -B - "$GUEST" <<'PY'
+from pathlib import Path
+import sys
+from check_preopt import audit, stream
+print(audit(stream([Path(sys.argv[1])]), True, brief=True,
+            web_launcher="verify", web_preopt=True)[1])
+PY
+```
+
+This comparison requires the probe ODEX next to the APK, its verify
+filter, zero dex2oat work and a complete batch. Use the same two keyword
+arguments with verify_early_home to also require a focused desktop.
+Passing the file checks does not prove ART reuse or VP9 playback.
+
 #### Why staging must unshare ext4 blocks
 
 The original Android sparse image has the ext4 shared_blocks feature.

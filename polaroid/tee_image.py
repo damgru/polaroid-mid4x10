@@ -714,9 +714,10 @@ def verify_desktop(log):
     return _desktop_sample(log, server, dump)
 
 
-def verify_early_home(log, *, web_launcher=None):
+def verify_early_home(log, *, web_launcher=None, web_preopt=False):
     """A second independent window sample, never a substitute for user boot completion."""
     from ram.secure_guest import early_home_server
+    require(not web_preopt or web_launcher is not None, "WebProbe audit requires launcher profile")
     # A kernel USB message can arrive between the last byte of the
     # complete shell marker and its newline. Preserve both records.
     log = re.sub(rb"^(MID4X10-early-window-end)(?=\[ *\d+\.\d{6}\] read descriptors\r?$)",
@@ -737,7 +738,8 @@ def verify_early_home(log, *, web_launcher=None):
         prefix = log[:ready[0].start()]
         require(re.search(rb"^I/PackageManager *\( *" + server + rb"\): Starting boot dexopt for reason first-boot\r*$",
                           prefix, re.M), "launcher dexopt belongs to a different server")
-        audit(prefix.decode(errors="replace").splitlines(), True, brief=True, web_launcher=web_launcher)
+        audit(prefix.decode(errors="replace").splitlines(), True, brief=True, web_launcher=web_launcher,
+              web_preopt=web_preopt)
     return _desktop_sample(log, server, dump)
 
 

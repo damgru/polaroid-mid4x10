@@ -1,0 +1,17 @@
+{
+  "tadu": 2,
+  "id": "t-5b20e979-c90b-4db0-8854-1b84ca898720",
+  "title": "Preverify MidWebProbe APK before Android 17 ARM desktop boot",
+  "state": "in_progress",
+  "category": "general",
+  "type": "task",
+  "priority": "high",
+  "created": "2026-12-29",
+  "started": "2026-12-29",
+  "assignees": [
+    "agent:codex"
+  ],
+  "notes": [
+    "Two first-boot controls spent 54939 and 50713 ms in MidWebProbe dex2oat. Prepared its PCL[] verify artifacts and checked all 153 desktop ODEX references. No APK changes. 64 tests passed and 16 skipped. Trial queued behind current guest for an ART reuse check."
+  ]
+}
