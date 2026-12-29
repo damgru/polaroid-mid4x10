@@ -12,6 +12,7 @@
     "agent:codex"
   ],
   "notes": [
-    "Rebuilt QEMU 10.2.1 and booted a copy of the dual-core WebView grid control through OP-TEE and Android init with LVDS and tile observation enabled. 103 focused tests passed including C mappings and a private WIN0 brightness replay, 39 skipped. Awaiting guest window and WIN0 comparison."
+    "Rebuilt QEMU 10.2.1 and booted a copy of the dual-core WebView grid control through OP-TEE and Android init with LVDS and tile observation enabled. 103 focused tests passed including C mappings and a private WIN0 brightness replay, 39 skipped. Awaiting guest window and WIN0 comparison.",
+    "The baseline tile observer emitted both WIN0 variation counters then SystemUI exited after a ContentProvider ANR before video. No playback inference. Second dual-core VM is running with the longer bounded observation interval."
   ]
 }

@@ -1553,6 +1553,22 @@ NotificationShade input ANR after 250007 guest ms waiting for
 FocusEvent(hasFocus=true) and killed SystemUI. This does not establish
 a causal link to the earlier RCU stalls or the priority change.
 
+A second dual-core VM with the WIN0 tile observer focused Launcher3
+but lost SystemUI following a ContentProvider ANR before the video
+started. The provider identity is unknown. This is separate from the
+android.process.media failure below. Both SystemUI traces show stack
+collection for the affected PID before the wake confirmation marker.
+The ANR report arrived after launcher focus. This orders the logged
+events without dating the fault or proving wakeup caused it.
+
+To replay both exits set DW_SHADE_LOG and DW_UI_PROVIDER_LOG to the
+respective private merged logs and run
+`python3 -B -m unittest discover -s polaroid -p test_monitor_slot.py`.
+The focus diagnosis requires the same window token, display 0, user 0,
+SystemUI owner UID and session PID. A missing window still fails the
+desktop check with a generic process exit. The order annotation requires
+a single matching temporary stack collection and wake confirmation.
+
 #### DownloadProvider during desktop boot
 
 With the trial image on two and four Cortex-A7 vCPUs, the virtual DW SD

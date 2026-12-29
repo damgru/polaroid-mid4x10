@@ -13,6 +13,7 @@
   ],
   "notes": [
     "After Launcher3 gained focus, ActivityManager reported an input ANR after 250007 guest ms waiting for FocusEvent(true) and killed SystemUI. Inspect the stopped private VM ANR alongside the independent TLB stall comparison.",
-    "The stopped four-core overlay passed qemu-img check but guest journal recovery failed and ANR fragments are incomplete. Repeat with orderly QEMU shutdown before assigning a stack to the input delay."
+    "The stopped four-core overlay passed qemu-img check but guest journal recovery failed and ANR fragments are incomplete. Repeat with orderly QEMU shutdown before assigning a stack to the input delay.",
+    "Matched the quad focus event to both NotificationShade dumps via window token, session PID and SystemUI owner UID. The quad and independent dual provider reports followed launcher focus but stack collection began before the wake confirmation. Both private replays passed along with synthetic negative controls."
   ]
 }

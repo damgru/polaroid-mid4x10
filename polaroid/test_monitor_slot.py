@@ -1003,6 +1003,43 @@ cmd() { echo "$i $*"; }
                          (b"not responding", b"not responding in private data")):
             self.assertEqual(desktop_exit_report(start + anr.replace(old, new) + died), basic)
 
+    def test_shade_focus_timeout(self):
+        from monitor_slot import desktop_exit_report
+        start = b"I/am_proc_start(  611): [0,1609,10066,com.android.systemui,bound-service,{}]\n"
+        died = b"I/am_proc_died(  611): [0,1609,com.android.systemui,-800,0]\n"
+        stack = b"I/ActivityManager(  611): Collecting stacks for pid 1609 into temporary file temp_anr_42.txt\n"
+        awake = b"MID4X10-awake\n"
+        window = (b"  Window #2 Window{a7f u0 NotificationShade}:\n"
+                  b"    mDisplayId=0 mSession=Session{fb 1609:u0a10066} mClient=private\n"
+                  b"    mOwnerUid=10066 showForAllUsers=true package=com.android.systemui appop=NONE\n")
+        tag = b"E/ActivityManager(  611): "
+        anr = (tag + b"ANR in com.android.systemui\n" + tag + b"PID: 1609\n"
+               + tag + b"Reason: Input dispatching timed out (a7f NotificationShade is not responding. "
+               b"Waited 250007ms for FocusEvent(hasFocus=true)).\n")
+        basic = "desktop process exited during LVDS observation: com.android.systemui"
+        focus = basic + " after NotificationShade focus ANR"
+        self.assertEqual(desktop_exit_report(start + stack + awake + window + anr + died),
+                         focus + " (stack collection before wake confirmation)")
+        for markers in (b"", awake + stack, stack * 2 + awake, stack + awake * 2,
+                        stack.replace(b"1609", b"16") + awake, stack.replace(b"611", b"612") + awake):
+            self.assertEqual(desktop_exit_report(start + markers + window + anr + died), focus)
+        for old, new in ((b"a7f", b"ba7f"), (b"u0 ", b"u1 "), (b"1609:", b"160:"),
+                         (b"=10066", b"=10067"), (b"=0 ", b"=1 "), (b"systemui ", b"systemui.x ")):
+            self.assertEqual(desktop_exit_report(start + window.replace(old, new) + anr + died), basic)
+        for old, new in ((b"true", b"false"), (b"250007ms", b"0ms"), (b"611", b"612"),
+                         (b"1609", b"16090"), (b")).", b")). private")):
+            self.assertEqual(desktop_exit_report(start + window + anr.replace(old, new) + died), basic)
+        self.assertEqual(desktop_exit_report(start + anr + window + died), basic)
+        self.assertIsNone(desktop_exit_report(start + window + anr))
+
+    @unittest.skipUnless(os.getenv("DW_SHADE_LOG") and os.getenv("DW_UI_PROVIDER_LOG"), "private SystemUI traces")
+    def test_private_shade_and_provider(self):
+        from monitor_slot import desktop_exit_report
+        for key, reason in (("DW_SHADE_LOG", "NotificationShade focus"), ("DW_UI_PROVIDER_LOG", "ContentProvider")):
+            log = Path(os.environ[key]).read_bytes()
+            self.assertEqual(desktop_exit_report(log), "desktop process exited during LVDS observation: "
+                             f"com.android.systemui after {reason} ANR (stack collection before wake confirmation)")
+
     def test_desktop_exit_finalizer_attribution(self):
         from monitor_slot import desktop_exit_report
         start = b"I/am_proc_start(  611): [0,1609,10066,com.android.launcher3,bound-service,{}]\n"

@@ -341,14 +341,38 @@ def check_lvds_present(log):
             "unpresented validated LVDS composition")
 
 
+def _shade_timeout(log, begin, end, anr, pid, uid):
+    """Require the virtual display's actual user-0 SystemUI window."""
+    reason = (anr + rb"Input dispatching timed out \(([0-9a-f]{1,8}) NotificationShade is not responding\. "
+              rb"Waited [1-9]\d*ms for FocusEvent\(hasFocus=true\)\)\.\r*\n")
+    match = re.compile(reason, re.M).search(log, begin, end)
+    if not match:
+        return None
+    window = (rb"^  Window #\d+ Window\{" + match[1] + rb" u0 NotificationShade\}:\r*\n"
+              rb"    mDisplayId=0 mSession=Session\{[0-9a-f]+ " + pid + rb":u0a\d+\} [^\r\n]*\r*\n"
+              rb"    mOwnerUid=" + uid + rb" [^\r\n]*\bpackage=com\.android\.systemui(?: |$)")
+    if re.compile(window, re.M).search(log, begin, match.start()):
+        return match
+    return None
+
+
+def _stack_before_wake(log, begin, end, server, pid):
+    """Report order of console markers only, without dating the fault."""
+    stack = (rb"^I/ActivityManager *\( *" + server + rb"\): Collecting stacks for pid "
+             + pid + rb" into temporary file temp_anr_\d+\.txt\r*\n")
+    stacks = list(re.compile(stack, re.M).finditer(log, begin, end))
+    awake = list(re.compile(rb"^MID4X10-awake\r*\n", re.M).finditer(log, begin, end))
+    return len(stacks) == len(awake) == 1 and stacks[0].end() <= awake[0].start()
+
+
 def desktop_exit_report(log):
     """Match a complete death event to an earlier user 0 desktop start."""
     if b"I/am_proc_died" not in log:
         return None
-    start = (rb"^I/am_proc_start\( *(\d+)\): \[0,([1-9]\d*),\d+,"
+    start = (rb"^I/am_proc_start\( *(\d+)\): \[0,([1-9]\d*),(\d+),"
              rb"(com\.android\.(?:systemui|launcher3)),")
     for event in re.finditer(start, log, re.M):
-        server, pid, package = event.groups()
+        server, pid, uid, package = event.groups()
         died = (rb"^I/am_proc_died\( *" + server + rb"\): \[0," + pid + b"," + re.escape(package)
                 + rb",-?\d+,-?\d+\]\r*\n")
         death = re.compile(died, re.M).search(log, event.end())
@@ -362,11 +386,20 @@ def desktop_exit_report(log):
             provider = anr + rb"ContentProvider not responding\r*\n"
             keyguard = (anr + rb"executing service com\.android\.systemui/\.keyguard\.KeyguardService,"
                         rb" waited [1-9]\d*ms\r*\n")
-            if re.compile(provider, re.M).search(log, event.end(), death.start()):
+            bounds = (log, event.end(), death.start())
+            report = re.compile(provider, re.M).search(*bounds)
+            if report:
                 detail += " after ContentProvider ANR"
-            elif package == b"com.android.systemui" and re.compile(keyguard, re.M).search(
-                    log, event.end(), death.start()):
-                detail += " after KeyguardService ANR"
+            elif package == b"com.android.systemui":
+                report = re.compile(keyguard, re.M).search(*bounds)
+                if report:
+                    detail += " after KeyguardService ANR"
+                else:
+                    report = _shade_timeout(*bounds, anr, pid, uid)
+                    if report:
+                        detail += " after NotificationShade focus ANR"
+            if report and _stack_before_wake(log, event.end(), report.start(), server, pid):
+                detail += " (stack collection before wake confirmation)"
             runtime = rb"^E/AndroidRuntime\( *" + pid + rb"\): "
             header = (runtime + rb"FATAL EXCEPTION: FinalizerWatchdogDaemon\r*\n"
                       + runtime + rb"Process: " + re.escape(package) + rb", PID: " + pid + rb"\r*\n"
