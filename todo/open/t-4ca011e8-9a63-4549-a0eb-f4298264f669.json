@@ -1,0 +1,17 @@
+{
+  "tadu": 2,
+  "id": "t-4ca011e8-9a63-4549-a0eb-f4298264f669",
+  "title": "Diagnose KeyguardService ANR during single-core ARMv7 desktop boot",
+  "state": "in_progress",
+  "category": "general",
+  "type": "task",
+  "priority": "high",
+  "created": "2026-12-29",
+  "started": "2026-12-29",
+  "assignees": [
+    "agent:codex"
+  ],
+  "notes": [
+    "Single-core control measured nice 4 for the finalizer in all three processes. AMS recorded KeyguardService ANR after 1048357 guest ms and a matching SystemUI death. Matched this private log, kept strict verification and added a labeled snapshot-only comparison. Investigate guest pressure and service latency."
+  ]
+}

@@ -93,6 +93,16 @@ class PrioritySnapshotTest(unittest.TestCase):
             with self.assertRaises(ValueError):
                 compare(control, trial)
 
+    def test_priority_before_later_desktop_failure(self):
+        death = b"I/am_proc_died( 11): [0,22,com.android.systemui,-800,1]\n"
+        with self.assertRaises(ValueError):
+            compare(CONTROL + death, TRIAL)
+        self.assertEqual(compare(CONTROL + death, TRIAL, sample_only=True), compare(CONTROL, TRIAL))
+        for bad in (CONTROL.replace(b"MID4X10-nice-end", death + b"MID4X10-nice-end"),
+                    CONTROL + CONTROL, CONTROL[:-1], CONTROL + b"MID4X10-nice-start\n"):
+            with self.assertRaises(ValueError):
+                compare(bad, TRIAL, sample_only=True)
+
     def test_bad_evidence(self):
         for log in (TRIAL + b"I/am_proc_died( 11): [0,22,com.android.systemui]\n",
                     TRIAL.replace(b" 23 ", b" 34 "), TRIAL.replace(b" 23 ", b" 22 "),

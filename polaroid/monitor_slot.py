@@ -356,10 +356,16 @@ def desktop_exit_report(log):
             tag = rb"^E/ActivityManager *\( *" + server + rb"\): "
             anr = (tag + rb"ANR in " + re.escape(package) + rb"\r*\n"
                    + tag + rb"PID: " + pid + rb"\r*\n"
-                   + tag + rb"Reason: ContentProvider not responding\r*\n")
+                   + tag + rb"Reason: ")
             detail = package.decode("ascii")
-            if re.compile(anr, re.M).search(log, event.end(), death.start()):
+            provider = anr + rb"ContentProvider not responding\r*\n"
+            keyguard = (anr + rb"executing service com\.android\.systemui/\.keyguard\.KeyguardService,"
+                        rb" waited [1-9]\d*ms\r*\n")
+            if re.compile(provider, re.M).search(log, event.end(), death.start()):
                 detail += " after ContentProvider ANR"
+            elif package == b"com.android.systemui" and re.compile(keyguard, re.M).search(
+                    log, event.end(), death.start()):
+                detail += " after KeyguardService ANR"
             runtime = rb"^E/AndroidRuntime\( *" + pid + rb"\): "
             header = (runtime + rb"FATAL EXCEPTION: FinalizerWatchdogDaemon\r*\n"
                       + runtime + rb"Process: " + re.escape(package) + rb", PID: " + pid + rb"\r*\n"

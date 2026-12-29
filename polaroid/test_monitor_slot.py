@@ -918,6 +918,13 @@ cmd() { echo "$i $*"; }
         basic = "desktop process exited during LVDS observation: com.android.systemui"
         self.assertIsNone(desktop_exit_report(start + anr))
         self.assertEqual(desktop_exit_report(start + anr + died), basic + " after ContentProvider ANR")
+        keyguard = anr.replace(b"ContentProvider not responding",
+                               b"executing service com.android.systemui/.keyguard.KeyguardService, waited 1048357ms")
+        self.assertEqual(desktop_exit_report(start + keyguard + died), basic + " after KeyguardService ANR")
+        self.assertIsNone(desktop_exit_report(start + keyguard))
+        for old, new in ((b"611", b"612"), (b"1609", b"16090"), (b"systemui/", b"launcher3/"),
+                         (b"1048357ms", b"1048357ms private"), (b"1048357ms", b"0ms")):
+            self.assertEqual(desktop_exit_report(start + keyguard.replace(old, new) + died), basic)
         self.assertEqual(desktop_exit_report(anr + start + died), basic)
         self.assertEqual(desktop_exit_report(start + died + anr), basic)
         for old, new in ((b"611", b"612"), (b"1609", b"16090"), (b"systemui", b"launcher3"),

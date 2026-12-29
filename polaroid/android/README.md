@@ -1456,6 +1456,21 @@ without a positive nice value. A match confirms one priority snapshot.
 Compare cleanup timing and check boot and audio separately. Older captures
 without the optional sample still work with the original desktop monitor.
 
+The single-core control measured nice 4 for all three finalizer threads.
+After the snapshot, AMS reported an ANR while executing KeyguardService
+after 1,048,357 guest milliseconds and recorded the death of that SystemUI
+process. The monitor requires the same AMS, package and PID for the service
+diagnosis and a matching death. The guest reported CPU pressure
+`some avg10=99.72` and memory pressure `full avg10=20.10` in the ANR
+report. These are guest metrics. The cause of the service delay remains
+open. The priority trial reached package manager startup.
+
+For a diagnostic comparison after a later crash, add `--sample-only`
+to check_finalizer_priority.py. This option checks process continuity
+through the complete sample and labels the subsequent events as excluded.
+It never certifies desktop stability. The default comparison still rejects
+a later desktop death. Keep the independent boot monitor result.
+
 #### LVDS present fence experiment
 
 On the single-core DW guest the VP9 Canvas test completed even though

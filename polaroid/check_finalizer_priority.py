@@ -43,8 +43,17 @@ def snapshot(log):
     return result
 
 
-def compare(control, trial):
-    before, after = snapshot(control), snapshot(trial)
+def at_sample(log):
+    """Report one completed observation even if the desktop later crashed."""
+    ends = list(re.finditer(rb"^MID4X10-nice-end\r*\n", log, re.M))
+    require(len(ends) == 1 and len(re.findall(rb"^MID4X10-nice-start\r*$", log, re.M)) == 1,
+            "ambiguous or incomplete snapshot")
+    return snapshot(log[:ends[0].end()])
+
+
+def compare(control, trial, *, sample_only=False):
+    read = at_sample if sample_only else snapshot
+    before, after = read(control), read(trial)
     require(any(value > 0 for value in before.values()), "no positive nice value in control")
     require(after == {name: min(0, value) for name, value in before.items()},
             "guest finalizer priorities differ from prediction")
@@ -55,7 +64,10 @@ if __name__ == "__main__":
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("control", type=Path)
     parser.add_argument("trial", type=Path)
+    parser.add_argument("--sample-only", action="store_true", help="ignore events after the priority snapshot")
     args = parser.parse_args()
+    if args.sample_only:
+        print("Priority samples only, subsequent desktop failures are excluded")
     for label, values in zip(("control", "trial"), compare(
-            read_local(args.control, 128 << 20), read_local(args.trial, 128 << 20))):
+            read_local(args.control, 128 << 20), read_local(args.trial, 128 << 20), sample_only=args.sample_only)):
         print(label, values)
