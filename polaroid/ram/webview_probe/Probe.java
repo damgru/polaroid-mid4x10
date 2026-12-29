@@ -61,7 +61,7 @@ public final class Probe extends Activity {
 
     private int lastWidth, lastHeight;
     private boolean canvasDiagnostic, softwareVideo, softwareDrawn;
-    private boolean windowControl, showingControl;
+    private boolean windowControl, showingControl, playFirst;
     private int controlSamples;
     private boolean visualReady;
     private boolean drawnAfterVisual;
@@ -88,10 +88,12 @@ public final class Probe extends Activity {
         canvasDiagnostic = enabled("canvas.marker");
         videoDebug = video && enabled("video.marker");
         videoWindow = videoDebug && enabled("window.marker");
+        playFirst = videoWindow && enabled("play.marker");
         windowControl = videoWindow && enabled("control.marker");
         softwareVideo = videoWindow && enabled("software.marker");
         repeat = videoDebug && enabled("repeat.marker");
-        if (videoWindow && (repeat || (softwareVideo && windowControl))) end("FAIL profile");
+        if (videoWindow && (repeat || (softwareVideo && windowControl)
+                || (playFirst && (softwareVideo || windowControl)))) end("FAIL profile");
         else openPage();
     }
 
@@ -235,7 +237,8 @@ public final class Probe extends Activity {
             String program = new String(js.readAllBytes(), StandardCharsets.UTF_8);
             String data = Base64.encodeToString(stream.readAllBytes(), Base64.NO_WRAP);
             if (videoDebug) Log.i(DIAG, "EVALUATE");
-            web.evaluateJavascript(program + "('" + data + "'," + videoDebug + "," + videoWindow + "," + windowControl + ")", ignored -> {
+            web.evaluateJavascript(program + "('" + data + "'," + videoDebug + "," + videoWindow + "," + windowControl
+                    + "," + playFirst + ")", ignored -> {
                 if (done) return;
                 if (videoDebug) Log.i(DIAG, "EVALUATED");
                 pollVideo();

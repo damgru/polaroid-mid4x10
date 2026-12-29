@@ -3,7 +3,7 @@ const assert = require('node:assert/strict');
 const script = require('node:fs').readFileSync(__dirname + '/video.js', 'utf8');
 const colors = [[255, 0, 0], [0, 255, 0], [0, 0, 255], [255, 255, 0]];
 
-function run(mode, debug = false, sampleWindow = false, control = false, bounds = {}) {
+function run(mode, debug = false, sampleWindow = false, control = false, bounds = {}, playFirst = false) {
     let timer, loads = 0, plays = 0;
     const window = {innerWidth: 1024, innerHeight: 600};
     const viewport = {left: 0, top: 0, width: window.innerWidth, height: window.innerHeight};
@@ -76,7 +76,7 @@ function run(mode, debug = false, sampleWindow = false, control = false, bounds 
         return 'blob:test';
     }};
     const init = new Function('document', 'window', 'URL', 'setTimeout',
-                              script + "('AA=='," + debug + "," + sampleWindow + "," + control + ")");
+                              script + "('AA=='," + debug + "," + sampleWindow + "," + control + "," + playFirst + ")");
     init(document, window, URL, (cb, ms) => {
         assert.equal(ms, 15000);
         timer = cb;
@@ -94,9 +94,21 @@ function run(mode, debug = false, sampleWindow = false, control = false, bounds 
     }
     if (debug) {
         video.onloadedmetadata();
-        assert.equal(window.midTrace(), 12210000);
+        if (!playFirst) assert.equal(window.midTrace(), 12210000);
     }
-    if (mode.startsWith('kick')) {
+    if (playFirst) {
+        assert.equal(timer, undefined);
+        assert.equal(plays, 1);
+        assert.equal(video.playbackRate, 0.125);
+        if (mode === 'blocked') return window.midVideo();
+        video.onloadeddata();
+        assert.equal(window.midVideo(), 0);
+        assert.equal(draws, 0);
+        if (mode === 'noPlaying') return window.midVideo();
+        video.currentTime = mode === 'kickLate' ? 0.5 : 0.1;
+        video.onplaying();
+        video.onloadeddata();
+    } else if (mode.startsWith('kick')) {
         video.readyState = 1;
         timer();
         assert.equal(plays, 1);
@@ -117,7 +129,7 @@ function run(mode, debug = false, sampleWindow = false, control = false, bounds 
     assert(plays <= 1);
     if (sampleWindow && window.midVideo() === 2) {
         assert.equal(video.paused, true);
-        assert.equal(plays, mode.startsWith('kick') ? 1 : 0);
+        assert.equal(plays, playFirst || mode.startsWith('kick') ? 1 : 0);
         if (mode === 'kickRewind') video.currentTime = 0;
         if (mode === 'invalidTime') video.currentTime = NaN;
         if (mode === 'seeking') video.seeking = true;
@@ -132,7 +144,7 @@ function run(mode, debug = false, sampleWindow = false, control = false, bounds 
                 assert.equal(window.midResume(), false);
             } else assert.equal(visible, video);
             if (result === 'READY') assert.deepEqual(hits, ['video', 'canvas']);
-            assert.equal(plays, mode.startsWith('kick') ? 1 : 0);
+            assert.equal(plays, playFirst || mode.startsWith('kick') ? 1 : 0);
             return result;
         }
         if (['lateResume', 'kickRewind', 'invalidTime', 'seeking'].includes(mode)) {
@@ -206,3 +218,8 @@ for (const element of ['video', 'canvas']) {
         }
     }
 }
+
+for (const [mode, verdict] of Object.entries({
+    ok: 5, noPlaying: 0, blocked: 'play', kickSlowDraw: 5, stale: 'last',
+    kickLate: 'metadata', kickNoPause: 'metadata', kickAdvanceDuringRead: 'metadata',
+})) assert.equal(run(mode, true, true, false, {}, true), verdict, mode);

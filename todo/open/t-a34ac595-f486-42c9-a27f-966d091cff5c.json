@@ -20,6 +20,7 @@
     "The window control expired after one unknown first-frame mismatch before Canvas. USB without pulse expired after 32 mismatches. Launcher3 renderer and system_server ApkAssets finalizer crashes prevented two other trials. Dual OP-TEE started both CPUs for the control and pause-on-kick images.",
     "Two cores: visible Canvas matched after three failed paused-video reads, parallel video had 60 mismatches. Both failed as expected. Wait for visual state and hardware frame submission before both video samples. Verified APK round trip and started matched dual guest. 81 active tests passed, 37 skipped.",
     "Dual-core frame commit barrier reached first commit with 60 focused mismatches. Built a separate software WebView layer APK, booted dual-core VM with original video element and unchanged PixelCopy requirements. 81 tests passed, 38 skipped. Guest result pending.",
-    "A second dual-core guest runs the default layer with a 36-point interior classifier for previously unknown mismatches. FFmpeg and Java checked 120 frames across the original and 14 altered variants, only original accepted. No individual RGB samples logged."
+    "A second dual-core guest runs the default layer with a 36-point interior classifier for previously unknown mismatches. FFmpeg and Java checked 120 frames across the original and 14 altered variants, only original accepted. No individual RGB samples logged.",
+    "Dual-core VP9 grid reported PATCHY and 60 misses. Added an opt-in play-first profile with unchanged strict window checks and started a fresh ARMv7 guest."
   ]
 }

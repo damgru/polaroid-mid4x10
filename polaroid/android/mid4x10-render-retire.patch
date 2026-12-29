@@ -1,0 +1,32 @@
+--- a/libs/hwui/renderthread/RenderProxy.h
++++ b/libs/hwui/renderthread/RenderProxy.h
+@@ -81,0 +82 @@
++    void retireFromCleaner();
+--- a/libs/hwui/renderthread/RenderProxy.cpp
++++ b/libs/hwui/renderthread/RenderProxy.cpp
+@@ -16,0 +17,2 @@
++#include <android/log.h>
++#include <utils/Timers.h>
+@@ -67,0 +70,17 @@
++}
++
++// Consumes the sole JNI owner. Keep the entire proxy alive through earlier draws.
++void RenderProxy::retireFromCleaner() {
++    const auto start = systemTime(SYSTEM_TIME_MONOTONIC);
++    mRenderThread.queue().post([this, start]() {
++        const auto begin = systemTime(SYSTEM_TIME_MONOTONIC);
++        if (mContext) {
++            mDrawFrameTask.setContext(nullptr, nullptr, nullptr);
++            delete mContext;
++            mContext = nullptr;  // Destructor must not call runSync on RenderThread.
++        }
++        delete this;
++        const auto end = systemTime(SYSTEM_TIME_MONOTONIC);
++        __android_log_print(ANDROID_LOG_INFO, "MidRenderRetire", "queue=%lld destroy=%lld",
++                            (begin - start) / 1000LL, (end - begin) / 1000LL);
++    });
+--- a/libs/hwui/jni/android_graphics_HardwareRenderer.cpp
++++ b/libs/hwui/jni/android_graphics_HardwareRenderer.cpp
+@@ -202 +202 @@
+-    delete proxy;
++    if (proxy) proxy->retireFromCleaner();

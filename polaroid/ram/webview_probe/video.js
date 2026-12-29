@@ -1,5 +1,5 @@
 // Only called by the VIDEO action with an in-package VP9 fixture.
-((encoded, debug = false, sampleWindow = false, control = false) => {
+((encoded, debug = false, sampleWindow = false, control = false, playFirst = false) => {
     const v = document.createElement('video');
     const canvas = document.createElement('canvas');
     canvas.width = v.width = 160;
@@ -91,7 +91,7 @@
             else v.play().catch(() => fail('play'));
         } catch (_) { fail('canvas'); }
     }
-    v.onloadeddata = () => { data = true; first(); };
+    v.onloadeddata = () => { data = true; if (!playFirst) first(); };
     v.onplaying = () => {
         if (kick && v.readyState >= 2) first();
         if (!holding) playing = true;
@@ -117,17 +117,24 @@
     v.src = URL.createObjectURL(new Blob([bytes], {type:'video/webm'}));
     if (debug) {
         v.load();
-        setTimeout(() => {
-            if (state !== 0) return;
-            if (v.readyState >= 2) return first();
-            // Some mobile players defer decoding until play(), despite preload.
+        const startSlowly = () => {
             kick = true;
             try {
                 v.playbackRate = 0.125;
                 v.play().catch(error => {
-                    if (!holding || error.name !== 'AbortError') fail('play');
+                    if (!holding || !error || error.name !== 'AbortError') fail('play');
                 });
             } catch (_) { fail('play'); }
-        }, 15000);
+        };
+        if (playFirst) {
+            // Wait for playing rather than sampling the pre-playback poster.
+            startSlowly();
+        } else {
+            setTimeout(() => {
+                if (state !== 0) return;
+                if (v.readyState >= 2) return first();
+                startSlowly();
+            }, 15000);
+        }
     }
 })

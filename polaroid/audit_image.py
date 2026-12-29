@@ -132,7 +132,9 @@ def audit_variant(fs, variant, *, codec2_aidl=False, adb_auth=False):
     vm = variant == "vm"
     hwui = "/system/lib/libhwui.so"
     if not vm and fs.read("stat", hwui):
-        require(b"MidRenderDelete" not in fs.contents(hwui, limit=32 * 2**20),
+        library = fs.contents(hwui, limit=32 * 2**20)
+        require(b"MidRenderRetire" not in library, "VM RenderProxy retirement in tablet image")
+        require(b"MidRenderDelete" not in library,
                 "VM RenderProxy timing probe in tablet image")
     runtime = "/system/lib/libandroid_runtime.so"
     if not vm and fs.read("stat", runtime):

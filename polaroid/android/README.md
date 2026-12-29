@@ -1134,6 +1134,36 @@ method with a synthetic context and the AOSP WorkQueue on another thread.
 It holds a prior draw open, checks one deletion after release, and repeats
 with each of seven clock reads failing independently.
 
+The single-core follow-up captured 18 completed Launcher3 calls. The
+slowest took 37,875,801 µs including 37,826,993 µs in the queue interval
+and 48,184 µs in the destructor. This run reached the video test. It
+does not establish the cause of the earlier watchdog timeout.
+
+#### Deferring Cleaner deletion in a disposable VM
+
+Use a fresh guest checkout without the timing patch above.
+
+```sh
+AOSP="$AOSP" PYTHONPATH=polaroid python3 -B -m unittest -v test_render_retire
+git -C "$AOSP/frameworks/base" apply --unidiff-zero \
+    "$PORT/polaroid/android/mid4x10-render-retire.patch"
+m libhwui systemimage
+```
+
+Only the Java Cleaner transfers ownership to a queued task. Earlier
+immediate draws run first. The task deletes the context on RenderThread
+and clears the pointer before deleting the proxy to avoid a nested
+synchronous wait. Other callers retain the original synchronous path.
+The host test holds a draw open and interleaves 64 queued draws and
+deletions. It also checks the null handle and ordinary native deletion.
+
+The ARMv7 build retained the control's exported symbol names, types,
+bindings and visibility. The tablet audit rejected the modified guest
+image. MidRenderRetire logs queue and destruction times in microseconds
+only for completed tasks. A stalled thread can retain multiple contexts.
+Compare Launcher3 restarts, memory pressure and progress to the video
+test before considering wider use. Keep this experiment out of tablet builds.
+
 #### Compare SurfaceFlinger main thread priorities
 
 Start with a no-animation VM copy from the next section. Use its
@@ -6242,6 +6272,15 @@ must show the rotated pattern. Look for `WINDOW_FIRST`, `WINDOW_LAST`
 and `PASS VP9_WEBM_WINDOW` in order. This measures the app window only.
 Display presentation and physical panel output require separate checks.
 
+In the dual-core grid trial the first committed video sample was
+`PATCHY`. All 60 reads missed with no copy errors or focus loss.
+The player reported readyState 4 without a play request. To test whether
+starting playback changes the first frame, build with `--video-window-play`
+and check with `--video-window`. This profile calls play at 0.125× and
+pauses on the playing event. It rejects a sample outside [0, 0.5) seconds
+and retains both Canvas and window checks. A playing event alone does
+not prove presentation. Use a separate APK for each layer control.
+
 To isolate WebView layer rendering, use a separate APK in a fresh VM.
 
 ```sh
@@ -6257,7 +6296,14 @@ The software-specific checker requires one draw on a software Canvas
 from the same activity thread after provider selection and before the
 first commit. The generic window checker still accepts older logs without
 layer or commit diagnostics. Neither test establishes GPU acceleration
-or hardware decoding. The initial software-layer boot is under test.
+or hardware decoding.
+
+The first dual-core software-layer trial recorded the draw marker and
+the first commit. The matched default and software-layer boots each
+reported 60 nonuniform mismatches, zero copy errors and zero unfocused
+samples. Both stopped before resuming the video. Neither identified a
+known color signature in the original four-point classifier. The
+software layer alone did not correct the window output. Keep it opt-in.
 
 In the single-core DW trial the first decoded frame passed the Canvas
 check. All 60 focused window reads succeeded but returned nonuniform

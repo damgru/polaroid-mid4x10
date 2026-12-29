@@ -234,6 +234,7 @@ class WindowVideoTest(unittest.TestCase):
                 patch("android.build_webview_probe.build_fixture") as package:
             for options, markers in (
                     (dict(video_window_control=True), {"video", "window", "control"}),
+                    (dict(video_window_play=True), {"video", "window", "play"}),
                     (dict(video_window_software=True), {"video", "window", "software"}),
                     (dict(video_window=True), {"video", "window"}),
                     (dict(video_repeat=True), {"video", "repeat"}),
@@ -246,6 +247,10 @@ class WindowVideoTest(unittest.TestCase):
 
             with self.assertRaisesRegex(ValueError, "separate profiles"):
                 build(None, None, None, video_window_software=True, video_window_control=True)
+
+        for other in ("video_window_control", "video_window_software", "video_repeat"):
+            with self.assertRaises(ValueError):
+                build(None, None, None, video_window_play=True, **{other: True})
 
     def test_software_video_layer(self):
         layer = STAMP + b"10075 182 182 I MidWebPixels: layer=software\n"

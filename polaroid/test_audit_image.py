@@ -207,6 +207,9 @@ service vendor.power-default /vendor/bin/hw/android.hardware.power-service.examp
         hwui = self.put("system/lib/libhwui.so", b"\x7fELF\x00MidRenderDelete\x00")
         with self.assertRaisesRegex(ValueError, "VM RenderProxy timing probe"):
             audit_variant(self.disk(), "tablet")
+        hwui.write_bytes(b"\x7fELF\x00MidRenderRetire\x00")
+        with self.assertRaisesRegex(ValueError, "VM RenderProxy retirement"):
+            audit_variant(self.disk(), "tablet")
         hwui.write_bytes(b"\x7fELF\x00RenderProxy\x00")
         audit_variant(self.disk(), "tablet")
         runtime = self.put("system/lib/libandroid_runtime.so", b"\x7fELF\x00ApkAssetsTime\x00")
