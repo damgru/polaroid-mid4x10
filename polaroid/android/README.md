@@ -7340,6 +7340,17 @@ The public callback is anonymized and cannot attribute a track to a
 specific UID. Neither the callback nor the byte counter proves output
 at the HAL, speaker or headphones. The pitch check runs on the host.
 
+The first Opus run after the audio restart failed 60 first-window
+samples despite a valid Canvas frame. The first grid was PATCHY with
+all 36 points outside the palette. The test stopped before resume.
+With the strategy snapshot patch the next run completed HTTP 206,
+both Canvas and window checks with zero mismatches, and audio decoding.
+It ended with FAIL media inactive. No USAGE_MEDIA callback was seen.
+The service continuity check passed independently. The single observed
+strategy query spent 1120 µs acquiring the lock, 6401 µs copying through
+unlock and 17773 µs converting, with zero major faults. This single
+run cannot establish a fix for intermittent audioserver restarts.
+
 #### First complete VP9 window run in the four-core VM
 
 The first sRGB run passed on four virtual ARMv7 cores with 1 GiB RAM,

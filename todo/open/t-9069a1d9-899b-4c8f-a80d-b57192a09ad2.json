@@ -12,6 +12,7 @@
     "agent:codex"
   ],
   "notes": [
-    "Built signed opt-in Opus APK and validated single-file ext4 delta. Host verified both tones across 40 blocks and identical VP9 packets. Regression suite 138 passed and 42 skipped including old sRGB and HTTP traces in passing set. Four-core guest launched."
+    "Built signed opt-in Opus APK and validated single-file ext4 delta. Host verified both tones across 40 blocks and identical VP9 packets. Regression suite 138 passed and 42 skipped including old sRGB and HTTP traces in passing set. Four-core guest launched.",
+    "First guest failed all 60 first window reads. Second verified HTTP, decoded audio and both frames with zero mismatches but failed media inactive. Third boot started with audio logs."
   ]
 }

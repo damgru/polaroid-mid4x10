@@ -12,6 +12,7 @@
     "agent:codex"
   ],
   "notes": [
-    "First Opus guest lost audioserver during boot at 5004.958 ms. New optional VM patch copies under lock and converts after unlocking. ARMv7 ELF built, only audioserver changed, five host tests passed. Second VM started with instrumentation."
+    "First Opus guest lost audioserver during boot at 5004.958 ms. New optional VM patch copies under lock and converts after unlocking. ARMv7 ELF built, only audioserver changed, five host tests passed. Second VM started with instrumentation.",
+    "First snapshot trial measured 1120,6401,17773 us and zero major faults. Audio continuity passed through playback. Repeat needed for variability."
   ]
 }
