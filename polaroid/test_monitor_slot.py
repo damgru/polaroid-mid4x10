@@ -908,6 +908,22 @@ cmd() { echo "$i $*"; }
                          (b"launcher3", b"systemui"), (b"launcher3", b"launcher3:other")):
             self.assertFalse(stop(start + died.replace(old, new)))
 
+    def test_desktop_exit_anr_attribution(self):
+        from monitor_slot import desktop_exit_report
+        start = b"I/am_proc_start(  611): [0,1609,10066,com.android.systemui,bound-service,{}]\r\n"
+        died = b"I/am_proc_died(  611): [0,1609,com.android.systemui,-800,0]\r\n"
+        tag = b"E/ActivityManager(  611): "
+        anr = (tag + b"ANR in com.android.systemui\r\n" + tag + b"PID: 1609\r\n"
+               + tag + b"Reason: ContentProvider not responding\r\n")
+        basic = "desktop process exited during LVDS observation: com.android.systemui"
+        self.assertIsNone(desktop_exit_report(start + anr))
+        self.assertEqual(desktop_exit_report(start + anr + died), basic + " after ContentProvider ANR")
+        self.assertEqual(desktop_exit_report(anr + start + died), basic)
+        self.assertEqual(desktop_exit_report(start + died + anr), basic)
+        for old, new in ((b"611", b"612"), (b"1609", b"16090"), (b"systemui", b"launcher3"),
+                         (b"not responding", b"not responding in private data")):
+            self.assertEqual(desktop_exit_report(start + anr.replace(old, new) + died), basic)
+
     def test_dw_desktop_brightness_stop_policy(self):
         surface = b"init: ... started service 'surfaceflinger' has pid 315\n"
         sweep = b"MID4X10-brightness-end\r\n"

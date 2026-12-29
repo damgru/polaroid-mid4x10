@@ -22,6 +22,7 @@
     "Dual-core frame commit barrier reached first commit with 60 focused mismatches. Built a separate software WebView layer APK, booted dual-core VM with original video element and unchanged PixelCopy requirements. 81 tests passed, 38 skipped. Guest result pending.",
     "A second dual-core guest runs the default layer with a 36-point interior classifier for previously unknown mismatches. FFmpeg and Java checked 120 frames across the original and 14 altered variants, only original accepted. No individual RGB samples logged.",
     "Dual-core VP9 grid reported PATCHY and 60 misses. Added an opt-in play-first profile with unchanged strict window checks and started a fresh ARMv7 guest.",
-    "Added a distinct requestVideoFrameCallback APK and same-thread log checker. Host tests reject absent, malformed and late frames. A separate dual-core guest started with the verified APK."
+    "Added a distinct requestVideoFrameCallback APK and same-thread log checker. Host tests reject absent, malformed and late frames. A separate dual-core guest started with the verified APK.",
+    "Play-first dual-core guest reached a focused Launcher3 but timed out before FRAME_FIRST with a listAudioPorts watchdog restart. The callback guest lost SystemUI before playback. Added desktop ANR attribution and verified both logs. No new window pixel verdict."
   ]
 }

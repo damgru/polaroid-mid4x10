@@ -6299,6 +6299,24 @@ one FRAME_CALLBACK from the activity thread before FRAME_FIRST, both
 frame commits and the complete window playback sequence. Old logs can
 still be checked with the generic window option.
 
+Both dual-core timing trials stopped before the first window read.
+
+* The play-first guest completed the boot broadcast and focused Launcher3.
+  The probe requested playback but timed out without FRAME_FIRST. Its
+  last diagnostic showed readyState 0 and no metadata. During this run
+  TimeCheck reported 5442.8989 ms for listAudioPorts and init restarted
+  audioserver after SIGABRT. Earlier, android.process.media had a provider
+  ANR and restarted. Its launch record identified DownloadProvider.
+* The callback guest focused Launcher3 but SystemUI stopped responding
+  before the video launch. ActivityManager reported a ContentProvider ANR
+  and terminated SystemUI. This gives no evidence about callback support.
+
+The LVDS monitor still rejects a matched desktop process death. It adds
+a ContentProvider ANR diagnosis only if the server, process and PID match
+a complete report between that start and exit. It prints no free-form
+guest reason. Recheck both profiles on a guest with continuous audio
+service and a surviving desktop before comparing first-frame timing.
+
 To isolate WebView layer rendering, use a separate APK in a fresh VM.
 
 ```sh

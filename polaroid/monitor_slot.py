@@ -340,19 +340,32 @@ def check_lvds_present(log):
             "unpresented validated LVDS composition")
 
 
-def desktop_process_lost(log):
+def desktop_exit_report(log):
     """Match a complete death event to an earlier user 0 desktop start."""
     if b"I/am_proc_died" not in log:
-        return False
+        return None
     start = (rb"^I/am_proc_start\( *(\d+)\): \[0,([1-9]\d*),\d+,"
              rb"(com\.android\.(?:systemui|launcher3)),")
     for event in re.finditer(start, log, re.M):
         server, pid, package = event.groups()
         died = (rb"^I/am_proc_died\( *" + server + rb"\): \[0," + pid + b"," + re.escape(package)
                 + rb",-?\d+,-?\d+\]\r*\n")
-        if re.search(died, log[event.end():], re.M):
-            return True
-    return False
+        death = re.compile(died, re.M).search(log, event.end())
+        if death:
+            # Only expose an allowlisted diagnosis. Do not copy arbitrary guest log data.
+            tag = rb"^E/ActivityManager *\( *" + server + rb"\): "
+            anr = (tag + rb"ANR in " + re.escape(package) + rb"\r*\n"
+                   + tag + rb"PID: " + pid + rb"\r*\n"
+                   + tag + rb"Reason: ContentProvider not responding\r*\n")
+            detail = package.decode("ascii")
+            if re.compile(anr, re.M).search(log, event.end(), death.start()):
+                detail += " after ContentProvider ANR"
+            return "desktop process exited during LVDS observation: " + detail
+    return None
+
+
+def desktop_process_lost(log):
+    return desktop_exit_report(log) is not None
 
 
 def slot_observed(log, *, h5_client, framework, health=False, usb=False, desktop=False, lvds=False, brightness=False):
@@ -422,7 +435,9 @@ def boot(tmp, build, work, card, path, r2, base, blob, *, radio=False, trace_rng
                                                                       health=health, usb=usb, desktop=desktop, lvds=lvds,
                                                                       brightness=brightness))
     if lvds and desktop:
-        require(not desktop_process_lost(normal), "desktop process exited during LVDS observation")
+        failure = desktop_exit_report(normal)
+        if failure:
+            raise ValueError(failure)
     if video:
         video.verify(normal)
         if web_window:
