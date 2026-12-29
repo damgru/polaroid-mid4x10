@@ -2481,6 +2481,42 @@ check. StartServices completed in 261.759 s and 162.278 s respectively.
 This is a small sample under different host loads. It does not rule
 out another delayed start.
 
+### Optional shared WM Shell thread in the VM
+
+In a fresh viewport guest, SystemUI died before launching WebView.
+The installed APK matched the original SystemUI build byte for byte.
+Using its matching R8 map, SystemUIInitializer.init at position 122
+resolved to setupWmComponent line 167. This is the RuntimeException
+after the five-second runWithScissors wait for WMComponent construction.
+It is distinct from the Choreographer case above.
+
+Test the existing main-thread path on a separate VM checkout with the
+same SettingsLib change as the control. From this repository run
+
+```sh
+git -C "$PRIVATE_AOSP/frameworks/base" apply --check "$PWD/polaroid/android/systemui/shared-shell.patch"
+git -C "$PRIVATE_AOSP/frameworks/base" apply "$PWD/polaroid/android/systemui/shared-shell.patch"
+```
+
+Rebuild SystemUI and use `--vm-systemui` as described below. Compare
+`aapt2 dump resources` on both APKs. Only config_enableShellMainThread
+changed from true to false in the trial. R8 also regenerated the three
+DEX files, so retain the matching mapping and regenerate ARM ODEX/VDEX.
+Only these two ART files and SystemUI.apk changed in the private image.
+The ARM checks and all 152 desktop boot classpath checks passed.
+After startup sample `ps -AT -o PID,TID,CMD` for the original SystemUI
+PID. Look for wmshell.anim and FinalizerDaemon with no wmshell.main.
+Recheck process survival and Launcher3 focus. Sharing the main looper
+can increase UI contention. Keep this experiment outside the product.
+
+A separate four-core video callback run completed both launcher checks
+and then reported a NotificationShade focus ANR (250003 ms). The
+SystemUI trace had begun before the wake confirmation. Its main thread
+was in HardwareRenderer.nSyncAndDrawFrame. The RenderThread PC resolved
+with the matching Gallium build ID to the RGBA8 float packer. This is
+one sample, not a time profile. The WebView trial timed out without a
+frame callback.
+
 For Android 17 minigbm the original Mapper5 getReservedRegion collected
 the address and size but returned success without assigning the outputs.
 The two-line mapper patch above fixes both assignments. Retest after
