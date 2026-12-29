@@ -7527,6 +7527,36 @@ A pipe write only confirms submission to FastMixer. The reader accepts
 old traces without MidSink and checks stream identity and byte alignment
 when present. Any rejected write invalidates the interval.
 
+For the ALSA loopback comparison, include snd-timer and snd-aloop in
+the VM ramdisk via input_modules(audio_loopback=True). Keep the same
+synthetic HTTP fixture. Add AHAL_StreamPrimary:V and
+AHAL_StreamAlsaMonoPipe:V to the video log filter, then run
+
+```sh
+python3 -B polaroid/check_web_audio.py --hal "$LOGS/normal.log"
+```
+
+This includes the mixer checks and requires one direct interval and a
+matching HAL worker through PCM close. It counts logged skips only.
+Zero logged skips cannot establish continuous playback. Do not subtract
+them from tone counts or assume which samples reached the virtual card.
+
+On the first loopback run with both video windows, the client reported
+695,491 frames. The mixer accepted 774,144 stereo PCM16 frames at
+44.1 kHz. Of 175 complete blocks, 19 matched 440 Hz, 18 matched 880 Hz,
+133 were silent and five were unclassified. The remaining 2,394 frames
+did not form a block. All 120 complete blocks after the first five
+seconds were silent. The HAL logged 44 skipped transfers of 4,096 frames.
+WebView decoded Opus and reached the last window but reported inactive
+media. The strict playback check failed. The oversized output includes
+a long silent tail. Client and mixer clocks and rates differ.
+
+For a separate trial, rebuild the routed HAL with
+mid4x10-audio-transfer.patch as described above. The private test uses
+the playback route and header from 28150fa. The package passed APEX
+and vendor SELinux label checks. Only the audio service executable
+changed in the payload. This experiment does not test the microphone.
+
 #### First complete VP9 window run in the four-core VM
 
 The first sRGB run passed on four virtual ARMv7 cores with 1 GiB RAM,

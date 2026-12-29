@@ -49,6 +49,27 @@ class WebAudioTest(unittest.TestCase):
         direct = sink.replace(b"0x5", b"0x1").replace(b"size=8", b"size=4").replace(b"pipe=1", b"pipe=0")
         self.assertEqual(check(direct + trace)["mixer"]["format"], "pcm16")
         self.assertFalse(check(direct + trace)["mixer"]["pipe"])
+        vendor = b"init: ... started service 'vendor.audio-hal-aidl' has pid 42\n"
+        hal = b"12-21 07:51:03.123456 1041 42 79 D AHAL_"
+        skip = hal + b"StreamPrimary: transfer: skipping transfer (4096 frames)\n"
+        close = hal + b"StreamAlsaMonoPipe: teardownIo: closing PCM devices\n"
+
+        def report_hal(rows):
+            return measure(vendor + server + skip + before + good.replace(stop, rows + stop) + after,
+                           hal=True)["hal"]
+
+        self.assertEqual(report_hal(direct + trace + close)["reported_skips"], 0)
+        self.assertEqual(report_hal(direct + begin + skip * 2 + progress + end + close),
+                         dict(reported_skips=2, reported_skipped_frames=8192))
+        for bad in (sink + trace + close, direct + trace, direct + trace + close * 2,
+                    direct + trace + close + skip, direct + close + trace,
+                    direct + trace + skip.replace(b" 79 ", b" 77 ") + close,
+                    direct + trace + skip.replace(b" 42 ", b" 43 ") + close,
+                    direct + trace + skip.replace(b"4096", b"60000") + close,
+                    direct + trace + b"Error writing into ALSA\n" + close):
+            with self.assertRaises(ValueError):
+                report_hal(bad)
+
         for bad in (trace + sink, sink + sink + trace, sink.replace(b" 71 ", b" 72 ") + trace,
                     sink.replace(b"0x5", b"0x1") + trace, sink.replace(b"16384", b"16385") + trace,
                     sink.replace(b"16384", b"65536") + trace, sink.replace(b"16384", b"-5") + trace,

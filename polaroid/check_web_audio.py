@@ -42,7 +42,26 @@ def mixer_report(phase, pid):
     return result
 
 
-def measure(log, *, mixer=False):
+def hal_report(phase, pid, output):
+    """Count reported skips on the primary worker, without inferring audible frames."""
+    require(output.get("pipe") is False, "expected direct mixer writes")
+    prefix = STAMP + rb"1041 +" + pid + rb" +([1-9]\d*) D AHAL_"
+    close = list(re.finditer(prefix + rb"StreamAlsaMonoPipe: teardownIo: closing PCM devices\r?$", phase, re.M))
+    require(len(close) == 1 and close[0].start() > phase.index(b"MidTone standby ")
+            and phase.count(b"teardownIo: closing PCM devices") == 1, "missing or ambiguous HAL shutdown")
+    skips = list(re.finditer(prefix + rb"StreamPrimary: transfer: skipping transfer \(([1-9]\d*) frames\)\r?$",
+                             phase, re.M))
+    require(len(skips) == phase.count(b"skipping transfer") and
+            all(r[1] == close[0][1] and r.end() < close[0].start() for r in skips), "unverified HAL skip")
+    frames = sum(int(r[2]) for r in skips)
+    require(frames <= output["frames"], "more skips than mixer submissions")
+    require(not re.search(rb"incomplete data sent, dropping|Error writing into ALSA|"
+                          rb"Error while reading from the pipe|Error writing into the pipe", phase),
+            "additional HAL loss or IO error")
+    return dict(reported_skips=len(skips), reported_skipped_frames=frames)
+
+
+def measure(log, *, mixer=False, hal=False):
     def one(pattern, data):
         matches = list(re.finditer(pattern + rb"\r?$", data, re.M))
         require(len(matches) == 1, "missing or ambiguous WebView audio evidence")
@@ -76,9 +95,11 @@ def measure(log, *, mixer=False):
             and len(re.findall(app + rb"\d+ D AudioTrack: stop\(", phase, re.M)) == 1,
             "ambiguous audio clients during resume")
     result = {"burst_frames": int(burst[1]), "released_frames": int(frames[1]), "media_callback": bool(active)}
-    if mixer:
+    if mixer or hal:
         from check_framework_boot import service_pid
         result["mixer"] = mixer_report(phase, service_pid(log, b"audioserver"))
+        if hal:
+            result["hal"] = hal_report(phase, service_pid(log, b"vendor.audio-hal-aidl"), result["mixer"])
     return result
 
 
@@ -86,5 +107,6 @@ if __name__ == "__main__":
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("console", type=Path)
     parser.add_argument("--mixer", action="store_true", help="also require one complete MidTone output interval")
+    parser.add_argument("--hal", action="store_true", help="include mixer and reported HAL skips through PCM close")
     args = parser.parse_args()
-    print(json.dumps(measure(read_local(args.console, 16 << 20), mixer=args.mixer)))
+    print(json.dumps(measure(read_local(args.console, 16 << 20), mixer=args.mixer, hal=args.hal)))
