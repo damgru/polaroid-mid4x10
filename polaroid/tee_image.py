@@ -784,8 +784,12 @@ def _desktop_sample(log, server, dump):
     # The serial shell may leave its idle prompt immediately before logcat.
     # Accept only that literal prefix, never echoed command text.
     wm = rb"^(?:console:/ \$ )?I/wm_"
-    activities = list(re.finditer(wm + rb"restart_activity" + child + rb"\[0,(\d+),(\d+),"
-                                  + re.escape(SHORT) + rb"\]\r*$", log[:dump.start()], re.M))
+    # printk can insert a full audit rate-limit pair before the event's
+    # newline. Do not recover partial activities or consume the audit records.
+    audit = (rb"\[ *\d+\.\d{6}\] audit: audit_lost=\d+ audit_rate_limit=\d+ audit_backlog_limit=\d+\r?\n"
+             rb"\[ *\d+\.\d{6}\] audit: rate limit exceeded\r?\n")
+    restart = wm + rb"restart_activity" + child + rb"\[0,(\d+),(\d+)," + re.escape(SHORT) + rb"\]"
+    activities = list(re.finditer(restart + rb"(?=(?:" + audit + rb")?\r*$)", log[:dump.start()], re.M))
     require(activities, "missing home activity")
     token, task = activities[-1].groups()
     require(re.search(wm + rb"on_top_resumed_gained_called\( *" + launcher[0] + rb"\): \[" + token

@@ -305,6 +305,15 @@ cmd() { test "$*" = "window dismiss-keyguard" && echo request; }
         dump = b"MID4X10-window-start\n" + filtered + b"MID4X10-window-end\n"
         log = events + dump
         self.assertIsNone(verify_desktop(log.replace(b"\n", b"\r\n")))
+        audit = (b"[ 1809.133032] audit: audit_lost=22 audit_rate_limit=5 audit_backlog_limit=64\n"
+                 b"[ 1809.133551] audit: rate limit exceeded\n")
+        home = b"com.android.launcher3/.uioverrides.QuickstepLauncher]"
+        interrupted = log.replace(home, home + audit, 1)
+        self.assertIsNone(verify_desktop(interrupted.replace(b"\n", b"\r\n")))
+        for bad in (audit.rstrip(), audit.splitlines(keepends=True)[0], audit + b"extra",
+                    audit.replace(b"exceeded", b"unrelated")):
+            with self.assertRaisesRegex(ValueError, "missing home activity"):
+                verify_desktop(interrupted.replace(audit, bad))
         zygote = b"I/boot_progress_preload_start(  350): 1000\n"
         death = b"I/Zygote  (  350): Process 808 exited due to signal 9 (Killed)\n"
         cached = (b"I/ActivityManager(  680): Process com.example (pid 808) has died: cch  +75 CEM \n"

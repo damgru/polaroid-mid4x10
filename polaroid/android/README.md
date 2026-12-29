@@ -7154,6 +7154,24 @@ the VM boot images reproduced the original ODEX and VDEX byte for byte.
 The rebuilt system changed only the Bluetooth APEX and this ARM pair.
 All 152 desktop ODEX boot classpath checks passed.
 
+Two boots with this package completed the user broadcast. Each reported
+three successful registerAdapter calls and one isBleScanAvailable call
+before the desktop check. The longest took 374,157 us in total, including
+292,847 us before entering the dispatcher block. Neither boot reproduced
+the earlier Bluetooth timeout. On the guest without a sound card, a
+kernel audit rate-limit pair interrupted the home restart event. The
+desktop reader requires the complete event and both audit lines before
+the displaced newline. Both window samples passed on replay.
+
+In the loopback guest the three pinned audio mappings totaled 1,318,912
+bytes before WebView. A later listAudioPorts query still triggered
+SIGABRT at 5033 ms. The timed service section lasted 3,454,497 us with
+215,422 us of CPU time, six major faults and 2,015,327,157 ns of runnable
+delay. Conversion accounted for 1,742,403,699 ns of that delay.
+These are guest scheduler counters from a parallel VM run. The watchdog
+covers a longer interval. Do not infer physical board latency or attribute
+all remaining time to storage.
+
 In the dual-core grid trial the first committed video sample was
 `PATCHY`. All 60 reads missed with no copy errors or focus loss.
 The player reported readyState 4 without a play request. To test whether
