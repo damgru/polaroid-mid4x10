@@ -2,7 +2,7 @@
   "tadu": 2,
   "id": "t-a34ac595-f486-42c9-a27f-966d091cff5c",
   "title": "Verify first and last VP9 frames in the Android WebView window through PixelCopy",
-  "state": "in_progress",
+  "state": "done",
   "category": "general",
   "type": "task",
   "priority": "high",
@@ -29,5 +29,10 @@
     "Frame callback guest passed both Launcher3 checks, then reported a 250003ms NotificationShade focus ANR, lost SystemUI and failed video timeout before callback. Separate viewport trial failed WM Shell startup before video.",
     "Replayed first ten quad render-restored trials. Eight reached two launcher focus checks plus brightness and USB, seven reached FRAME_FIRST, three failed 60 pixel mismatches, five timed out and two stopped before WebView. Six of eight video boots restarted audioserver.",
     "Viewport first mismatch COLOR_DRIFT 9 correct 0 misplaced 0 magenta 27 other. Failed all 60. Play repeat failed timeout before first commit. Added sRGB viewport profile, verified ffprobe metadata and all 8 packet hashes and times. Only fixture.webm changed among non-signature APK entries. 27 tests passed."
+  ],
+  "closed": "2026-12-29",
+  "result": "Verify first and last VP9 frames in the Android WebView window through PixelCopy",
+  "evidence": [
+    "Four-core ARMv7 1 GiB Android 17 sRGB viewport trial passed muted VP9 to ENDED, Canvas, first and last committed PixelCopy samples with zero mismatches, USB and uninterrupted audio. Full private image and console replay passed. Four negative marker controls rejected. Physical playback still untested."
   ]
 }

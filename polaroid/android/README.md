@@ -7222,6 +7222,43 @@ themselves. They never qualify a failed sample for playback. FFmpeg
 tests cover a localized patch, desaturation, inverted gray, duplicated
 columns, reduced RGB intensity and inversion in both fixture phases.
 
+#### First complete VP9 window run in the four-core VM
+
+The first sRGB run passed on four virtual ARMv7 cores with 1 GiB RAM,
+OP-TEE, shared WM Shell, audio pins, the original scalar Mesa build
+and the diagnostic system without the pulse animation.
+It used the same SystemUI APK as the failed viewport run. The additional
+thread listing was omitted and host load differed. This pair does not
+isolate the cause of the earlier color drift.
+
+Both Launcher3 samples, user 0 boot completion, USB enumeration and
+brightness passed. The post-provider port query took 688058 µs inside
+the service. The original audio services remained up. After a hardware
+commit for each pattern, PixelCopy matched the first and last frames
+without a mismatched sample, focus loss or copy error. The four-second
+muted WebM at 160×96 and 2 fps took 410.56 guest seconds from Activity
+START through PASS including WebView initialization and the first-frame
+hold. No LVDS present rejection was observed. This does not measure
+real-time playback, audible output, streaming or the physical panel.
+
+Replay the paired private raw system and console directory. Use the same
+FFmpeg build as the APK builder for byte comparison. The environment
+variables below refer to the system partition and the directory holding
+normal.log and secure.log. Do not publish these artifacts.
+
+```sh
+python3 -B polaroid/tee_webvideo.py --window --usb --audio-continuity \
+  --skip-pulse-system "$DW_VIDEO_SRGB_SYSTEM" \
+  "$DW_VIDEO_SRGB_LOGS/normal.log" "$DW_VIDEO_SRGB_LOGS/secure.log"
+export DW_VIDEO_SRGB_SYSTEM DW_VIDEO_SRGB_LOGS
+PYTHONPATH=polaroid python3 -B -m unittest test_monitor_slot.SlotTest.test_dw_video_srgb
+```
+
+The separate NEON callback trial reached Launcher3 twice but timed out
+in listAudioPorts and restarted audio. The player reported FAIL end
+without a first-frame marker. The successful sRGB trial used neither
+the NEON experiment nor the callback profile.
+
 To isolate first-frame window mismatches, build a separate diagnostic APK
 in a fresh private output directory and use it in a copy of the guest image.
 

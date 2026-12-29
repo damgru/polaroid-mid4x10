@@ -842,6 +842,35 @@ cmd() { echo "$i $*"; }
         self.assertNotIn(b"Failed to commit pset", log)
         replay(log, secure)
 
+    @unittest.skipUnless(os.getenv("DW_VIDEO_SRGB_SYSTEM") and os.getenv("DW_VIDEO_SRGB_LOGS"),
+                         "needs the private sRGB VM image and both consoles")
+    def test_dw_video_srgb(self):
+        from io import BytesIO
+        import zipfile
+        from android.build_webview_probe import video_fixture
+        from audit_image import Ext4
+        from check_audio_port_timeout import first_frame_report
+        from tee_webvideo import replay
+
+        system = Path(os.environ["DW_VIDEO_SRGB_SYSTEM"])
+        folder = Path(os.environ["DW_VIDEO_SRGB_LOGS"])
+        log = (folder / "normal.log").read_bytes()
+        secure = (folder / "secure.log").read_bytes()
+        apk = Ext4(system).contents("/system/app/MidWebProbe/MidWebProbe.apk", limit=8 << 20)
+        with zipfile.ZipFile(BytesIO(apk)) as archive:
+            flags = [name for name in archive.namelist() if name.endswith(".marker")]
+            self.assertCountEqual(flags, ["assets/video.marker", "assets/window.marker", "assets/viewport.marker"])
+            for name, data in video_fixture(srgb=True).items():
+                self.assertEqual(archive.read("assets/" + name), data)
+        self.assertEqual(log.count(b"MidVideoDiag: DEVICE_VIEWPORT"), 1)
+        first_frame_report(log)
+        replay(log, secure, window=True, usb=True, audio_continuity=True, skip_pulse_system=system)
+        for marker in (b"committed=first", b"committed=last", b"WINDOW_FIRST", b"WINDOW_LAST"):
+            self.assertEqual(log.count(marker), 1)
+            with self.assertRaisesRegex(ValueError, "VP9 sequence"):
+                replay(log.replace(marker, b"missing"), secure, window=True, usb=True,
+                       audio_continuity=True, skip_pulse_system=system)
+
     def test_dw_video_window(self):
         from io import BytesIO
         from tee_webvideo import Video

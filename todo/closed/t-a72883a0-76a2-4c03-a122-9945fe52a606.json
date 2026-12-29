@@ -2,7 +2,7 @@
   "tadu": 2,
   "id": "t-a72883a0-76a2-4c03-a122-9945fe52a606",
   "title": "Measure an opt-in ARMv7 NEON RGBA8 packer against Mesa softpipe scalar output in emulation",
-  "state": "in_progress",
+  "state": "done",
   "category": "general",
   "type": "task",
   "priority": "normal",
@@ -14,5 +14,10 @@
   "notes": [
     "Mapped the affected ARM RenderThread sample to the RGBA8 packer. Added private --vm-neon-pack and ARM differential benchmark. Clang and GCC byte parity passed. Clang mixed median 3220.09 to 1055.82 CPU ms per eight frames in QEMU user mode. Built and packaged Android Mesa, verified NEON disassembly and only Gallium changed in EGL system.",
     "Fresh enforcing ARM32 guest with only Gallium changed passed standard and full padded EGL comparisons. Swapped chroma control failed as expected. Started same callback desktop image with only new Gallium."
+  ],
+  "closed": "2026-12-29",
+  "result": "Measure an opt-in ARMv7 NEON RGBA8 packer against Mesa softpipe scalar output in emulation",
+  "evidence": [
+    "Clang and GCC scalar parity, measured QEMU conversion times and passed guest EGL. Full NEON desktop passed both focus checks but audio restarted and callback video failed end. Kept experimental and off by default."
   ]
 }

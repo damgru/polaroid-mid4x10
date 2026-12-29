@@ -2,7 +2,7 @@
   "tadu": 2,
   "id": "t-05004725-7875-40e2-8a10-1015dfdb50e0",
   "title": "Evaluate shared main thread for WM Shell after a confirmed SystemUI component startup timeout",
-  "state": "in_progress",
+  "state": "done",
   "category": "general",
   "type": "task",
   "priority": "high",
@@ -14,5 +14,10 @@
   "notes": [
     "Confirmed R8 map and byte-identical APK for the failed viewport trial. Position 122 resolves to SystemUIInitializer.setupWmComponent line 167. Switched config_enableShellMainThread only in private resource trial. Regenerated three DEX and ARM pair. Checked image has only SystemUI trio changed, started VM with thread sample.",
     "First shared thread guest showed original SystemUI with FinalizerDaemon and wmshell.anim and no wmshell.main. Passed both desktop checks plus audio to first VP9 Canvas. Insufficient evidence to change the product."
+  ],
+  "closed": "2026-12-29",
+  "result": "Evaluate shared main thread for WM Shell after a confirmed SystemUI component startup timeout",
+  "evidence": [
+    "Two separate shared WM Shell boots passed both focus checks and retained audio. First confirmed animation thread without wmshell.main. Second passed complete sRGB window playback. Results do not isolate performance or stability, so no change to default product."
   ]
 }
