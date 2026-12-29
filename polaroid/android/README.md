@@ -1531,6 +1531,16 @@ roots and run `python3 -B -m unittest discover -s polaroid -p test_finalizer_ima
 This checks a single boot component. Keep the rest of each complete build
 together and compare the remaining VM settings before drawing conclusions.
 
+The complete control and trial systems from the older graph both passed
+the ART component test, including rejection of all 30 mixed assemblies.
+Comparing 2,662 regular files per expanded image by path, SHA-256, mode,
+UID and GID found 149 content changes. These were the ART APEX,
+boot-image.prof, 131 ODEX, 12 ART, three OAT and one VDEX file. All
+131 ODEX files on each side referenced that image's two ART roots.
+Both contained the same SystemUI APK, with matching multidex records.
+This comparison excludes symlinks, directory metadata and extended
+attributes. Keep the 152-file desktop check separate.
+
 The older VM build graph produced a complete trial system.img with the
 new ART component but omitted the PRNG and BoringSSL init files and
 lacked the framework USB controller changes. Do not boot that output as
