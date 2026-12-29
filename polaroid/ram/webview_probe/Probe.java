@@ -11,6 +11,7 @@ import android.media.AudioPlaybackConfiguration;
 import android.os.Build;
 import android.os.Bundle;
 import android.os.Handler;
+import android.os.HandlerThread;
 import android.os.Looper;
 import android.os.Process;
 import android.util.Base64;
@@ -50,13 +51,22 @@ public final class Probe extends Activity {
     private WebView web;
     private boolean opus, mediaActive;
     private AudioManager audio;
+    private HandlerThread playbackThread;
+    private boolean playbackRegistered;
+
+    private void reportMediaActive() {
+        if (done || mediaActive || reported < 2) return;
+        mediaActive = true;
+        Log.i(DIAG, "OPUS_MEDIA_ACTIVE");
+    }
+
     private final AudioManager.AudioPlaybackCallback playback = new AudioManager.AudioPlaybackCallback() {
         @Override public void onPlaybackConfigChanged(java.util.List<AudioPlaybackConfiguration> configs) {
-            if (done || mediaActive || reported < 2) return;
+            // AudioManager coalesces pending configurations on its handler.
+            // Keep WebView work off this queue and post only positive evidence.
             for (AudioPlaybackConfiguration config : configs) {
                 if (config.getAudioAttributes().getUsage() == AudioAttributes.USAGE_MEDIA) {
-                    mediaActive = true;
-                    Log.i(DIAG, "OPUS_MEDIA_ACTIVE");
+                    main.post(Probe.this::reportMediaActive);
                     return;
                 }
             }
@@ -524,7 +534,10 @@ public final class Probe extends Activity {
                     end("FAIL busy audio");
                     return;
                 }
-                audio.registerAudioPlaybackCallback(playback, main);
+                playbackThread = new HandlerThread("MidPlayback");
+                playbackThread.start();
+                audio.registerAudioPlaybackCallback(playback, new Handler(playbackThread.getLooper()));
+                playbackRegistered = true;
             }
             web.evaluateJavascript("window.midResume()", result -> {
                 if (done) return;
@@ -586,7 +599,11 @@ public final class Probe extends Activity {
         if (!done) Log.i(tag, "FAIL interrupted");
         done = true;
         if (server != null) server.close();
-        if (audio != null) audio.unregisterAudioPlaybackCallback(playback);
+        try {
+            if (playbackRegistered) audio.unregisterAudioPlaybackCallback(playback);
+        } finally {
+            if (playbackThread != null) playbackThread.quit();
+        }
         main.removeCallbacksAndMessages(null);
         closePage();
         super.onDestroy();

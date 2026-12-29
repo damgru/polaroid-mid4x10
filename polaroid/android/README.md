@@ -7557,6 +7557,21 @@ the playback route and header from 28150fa. The package passed APEX
 and vendor SELinux label checks. Only the audio service executable
 changed in the payload. This experiment does not test the microphone.
 
+In Android 17 AudioManager.dispatchPlaybackConfigChange removes pending
+configuration messages before posting a new one. With playback callbacks
+on WebView's main looper, an inactive update can replace a pending active
+update. The Opus probe now registers a separate HandlerThread only after
+the first window and the idle check. It forwards positive media evidence
+to the main queue. Lifecycle state, deduplication and verdict logging stay
+on the activity thread. The observer stops on destruction. The original
+HTTP, window and media verdict requirements remain in place.
+
+Run `PYTHONPATH=polaroid python3 -B -m unittest test_web_playback test_web_audio test_webview_probe`
+to check positive, duplicate, inactive and late events. The JVM harness
+exercises the listener with a queued handler substitute. It cannot
+establish why a previous guest callback was missing. The rebuilt APK
+contains the same WebM bytes as the main-looper control.
+
 #### First complete VP9 window run in the four-core VM
 
 The first sRGB run passed on four virtual ARMv7 cores with 1 GiB RAM,

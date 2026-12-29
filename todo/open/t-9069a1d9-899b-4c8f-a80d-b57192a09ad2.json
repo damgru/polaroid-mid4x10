@@ -16,6 +16,7 @@
     "First guest failed all 60 first window reads. Second verified HTTP, decoded audio and both frames with zero mismatches but failed media inactive. Third boot started with audio logs.",
     "First split memfd run passed standalone WebView, audio continuity and both window checks. Combined replay failed brightness.",
     "Second memfd guest passed both frames and Opus decode but missed the public callback despite resumed AAudio success. Trace playback monitor dispatch before changing the verdict.",
-    "With loopback both windows and OPUS_DECODED appeared but media callback missing. First measured tone output still has 44 HAL skips. Rebuilt ARMv7 transfer service in a separate VM."
+    "With loopback both windows and OPUS_DECODED appeared but media callback missing. First measured tone output still has 44 HAL skips. Rebuilt ARMv7 transfer service in a separate VM.",
+    "Android AudioManager removes pending messages before posting the latest configuration. New Opus APK uses a separate HandlerThread, forwards positive media evidence to main and retains the original checks. JVM ordering test and 27 reader tests passed. WebM byte comparison passed."
   ]
 }
