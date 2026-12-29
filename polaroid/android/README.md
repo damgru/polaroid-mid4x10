@@ -4362,6 +4362,26 @@ transition drawables. This measures calls only. Check lock and unlock
 states, accessibility, input, wake and SystemUI survival in Android before
 drawing conclusions about responsiveness.
 
+In a later 1 GiB four-core trial with shared WM Shell, Android killed
+SystemUI after a ContentProvider ANR before WebView started. The main
+thread was opening an XML drawable inside AnimatedVectorDrawable.inflate
+during DeviceEntryIconView construction. The trace alone cannot identify
+the slow provider or prove that icon inflation caused the timeout.
+The installed shared Shell control matched its own signed build, but
+its constructor lacked the low RAM branch. The separate low RAM build
+contained it. Apply entry.patch and shared-shell.patch together in the
+private source tree to test both changes.
+
+Verify the optimized constructor in the actual Android 17 APK before
+staging. This check is specific to the current R8 instruction layout.
+Omit --shared-shell for the standalone low RAM control.
+
+```sh
+python3 -B polaroid/check_entry_apk.py "$LOCAL_SYSTEMUI_APK" \
+  "$AOSP/prebuilts/sdk/tools/linux/bin/dexdump" --shared-shell "$OUT/host/linux-x86/bin/aapt2"
+PYTHONPATH=polaroid python3 -B -m unittest test_entry_apk test_stage_systemui
+```
+
 Before boot, compare the installed APK with the expected signed output.
 This check targets the three-DEX Android 17 ARM VM build. Pass a matching
 private product directory to regenerate the pair in a temporary directory.
@@ -4395,7 +4415,8 @@ python3 -B polaroid/check_systemui_art.py "$UI_DESKTOP" "$LOCAL_SYSTEMUI_APK"
 python3 -B polaroid/check_finalizer_image.py "$UI_DESKTOP" trial --desktop
 ```
 
-This option expects the original VM APK and its priority ODEX. It verifies
+This option accepts the original VM APK or the shared Shell control,
+each only with its own matching priority ODEX. It verifies
 both signatures and requires identical signer certificates and manifests.
 It rebuilds the ARM pair, checks all three files, ownership, 0644 modes and
 SELinux labels and publishes the private copy only after e2fsck. Supply

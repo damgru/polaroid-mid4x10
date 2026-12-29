@@ -38,6 +38,7 @@ class StageTest(unittest.TestCase):
         digest = lambda data: hashlib.sha256(data).hexdigest()
         with tempfile.TemporaryDirectory() as work, patch("stage_systemui.Ext4") as ext, \
                 patch("stage_systemui.check"), patch("stage_systemui.metadata"), \
+                patch("stage_systemui.SHARED_SHELL", (digest(b"shared"), digest(b"shared-oat"))), \
                 patch("stage_systemui.SOURCE", digest(b"original")), \
                 patch("stage_systemui.PRIORITY_ODEX", digest(b"oat")), \
                 patch("stage_systemui.read_local", return_value=b"replacement") as read, \
@@ -45,11 +46,15 @@ class StageTest(unittest.TestCase):
                 patch("stage_systemui.certificate", side_effect=[b"old", b"other"]), \
                 patch("stage_systemui.rebuild") as build:
             args = ("disk", Path(work), "product", "apk", "signer")
-            ext.return_value.contents.side_effect = [b"original", b"stale", b"original", b"oat",
+            for mixed in ([b"shared", b"oat"], [b"original", b"shared-oat"]):
+                ext.return_value.contents.side_effect = mixed
+                with self.assertRaisesRegex(ValueError, "priority VM"):
+                    ui.stage(*args)
+            ext.return_value.contents.side_effect = [b"original", b"stale", b"shared", b"shared-oat",
                                                      b"original", b"oat", b"original", b"oat"]
             with self.assertRaisesRegex(ValueError, "priority VM"):
                 ui.stage(*args)
-            read.return_value = b"original"
+            read.return_value = b"shared"
             with self.assertRaisesRegex(ValueError, "unchanged"):
                 ui.stage(*args)
             read.return_value = b"replacement"

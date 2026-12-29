@@ -11,6 +11,10 @@ from check_systemui_art import APK, OAT, VDEX, check, rebuild
 
 SOURCE = "6f57edb844b760edeba449dd2a1b8f9846e73f2b06a5630ba36a43a9a6bb6cc5"
 PRIORITY_ODEX = "2260135f0f2875065270e0f0f72dc84c4d62696159b68ebafe094bd01354fa82"
+SHARED_SHELL = (
+    "63d355edbdf4ac4ce13a0cc9c695823eab0b3987144e14ac8ef19d85101fca7f",
+    "197a897a62bc7e4509051bd29a33972b5ae52bd498a5fb7fdc57b03a67aa53a6",
+)
 LABEL = b"u:object_r:system_file:s0\0"
 
 
@@ -33,8 +37,8 @@ def stage(work, tmp, product, candidate, signer):
     fs = Ext4(work)
     original = fs.contents(APK, limit=64 << 20)
     ref = fs.contents(OAT, limit=16 << 20)
-    require(hashlib.sha256(original).hexdigest() == SOURCE and
-            hashlib.sha256(ref).hexdigest() == PRIORITY_ODEX, "expected priority VM SystemUI")
+    pair = hashlib.sha256(original).hexdigest(), hashlib.sha256(ref).hexdigest()
+    require(pair in ((SOURCE, PRIORITY_ODEX), SHARED_SHELL), "expected priority VM SystemUI")
     check(fs, original)
     for path in (APK, OAT, VDEX):
         metadata(fs, path)
