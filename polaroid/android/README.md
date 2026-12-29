@@ -1485,6 +1485,33 @@ through the complete sample and labels the subsequent events as excluded.
 It never certifies desktop stability. The default comparison still rejects
 a later desktop death. Keep the independent boot monitor result.
 
+#### DownloadProvider during desktop boot
+
+With the trial image on two and four Cortex-A7 vCPUs, the virtual DW SD
+and LVDS boots reached sys.boot_completed=1 and USER_UNLOCKED. Both
+passed monitor_slot.check_usb with dummy_hcd and reported brightness
+near 25%, 75% and 50%. The property precedes completion of all user
+broadcasts. It cannot certify desktop readiness.
+
+On two cores ActivityManager reported a content provider ANR after
+PRE_BOOT_COMPLETED and killed android.process.media. A complete ANR
+record recovered from the running guest's private snapshot contained
+a synchronous Binder insert at 13678 ms. Its runnable DownloadProvider
+worker was scheduling a job and reading the recommended mobile download
+limit through Settings. The thread had accumulated 852 ms CPU time and
+18264 ms runnable wait over its lifetime. These counters span more than
+the transaction. The trace cannot attribute the delay to Settings or
+prove that this insert triggered the ANR. The live filesystem copy did
+not pass journal recovery, so verify against a stopped guest as well.
+
+Run `python3 -B polaroid/check_download_anr.py /private/path/to/anr`
+on one extracted report. The checker pairs the incoming transaction
+with the receiver TID and ordered stack. It emits only timings and
+fixed labels. Set DW_DOWNLOAD_ANR to the original dual-core report
+for `python3 -B -m unittest discover -s polaroid -p test_check_download_anr.py`.
+Compare the same provider on four cores before changing scheduling
+or network policy.
+
 #### LVDS present fence experiment
 
 On the single-core DW guest the VP9 Canvas test completed even though

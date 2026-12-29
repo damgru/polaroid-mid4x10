@@ -1,0 +1,17 @@
+{
+  "tadu": 2,
+  "id": "t-04a94e28-53b8-445c-876e-7055686766b2",
+  "title": "Diagnose DownloadProvider process ANR on the dual-core ARMv7 desktop guest",
+  "state": "in_progress",
+  "category": "general",
+  "type": "task",
+  "priority": "high",
+  "created": "2026-12-29",
+  "started": "2026-12-29",
+  "assignees": [
+    "agent:codex"
+  ],
+  "notes": [
+    "A dual-core VM report extracted from a live overlay matched a synchronous insert at 13678 ms on a runnable DownloadProvider worker reading the recommended mobile limit. Thread lifetime CPU 852 ms and runnable wait 18264 ms. Private replay and synthetic tests passed. Recheck the stopped overlay because live journal recovery failed, then compare four cores before assigning cause."
+  ]
+}
