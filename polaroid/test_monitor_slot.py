@@ -1459,6 +1459,29 @@ cmd() {
                                   b'if [ "$wait_s" = 8 ]; then echo "  mBacklightChangeInProgress=true"; '
                                   b'else echo "  mBacklightChangeInProgress=false"; fi')
         check_sweep(run(pending), require_boot=True)
+        changing = b'echo "  mBacklightChangeInProgress=true"'
+        stable = b'echo "  mBacklightChangeInProgress=false"'
+        settling = b"MID4X10-brightness-settling="
+        fifth = fixture.replace(stable, b'if [ "$wait_s" = 6 ]; then ' + stable + b'; else ' + changing + b'; fi')
+        result = run(fifth)
+        self.assertEqual(result.count(settling), 3)
+        check_sweep(result, require_boot=True)
+        stuck = fixture.replace(stable, changing)
+        self.assertEqual(run(stuck).count(settling), 2)
+        for invalid in (stuck.replace(b"mActualBacklight=$v", b"mActualBacklight=0.1"),
+                        stuck.replace(b"mScreenUpdatePending=false", b"mScreenUpdatePending=true"),
+                        stuck.replace(changing, changing + b'; if [ -n "$v" ]; then return 1; fi')):
+            result = run(invalid)
+            self.assertNotIn(settling, result)
+            self.assertIn(b"MID4X10-brightness-timeout", result)
+        reverted = run(fifth.replace(readback, b'get-brightness) if [ "$v:$wait_s" = 0.75:6 ]; '
+                                     b'then echo 0.25; else echo "$v"; fi'))
+        self.assertNotIn(b"MID4X10-reapply", reverted)
+        self.assertIn(b"MID4X10-brightness-timeout", reverted)
+        duty = b"MID4X10-PWM0 period=1856 duty=924 ctrl=11"
+        late_pwm = run(fifth).replace(duty, b"") + duty + b"\n"
+        with self.assertRaises(ValueError):
+            check_sweep(late_pwm, require_boot=True)
         field = b'echo "  mScreenBrightness=$v"'
         for fault in (b'echo "  mScreenBrightness=0.1"',
                       field + b'; if [ -n "$v" ]; then return 1; fi',

@@ -65,13 +65,17 @@ BRIGHTNESS_SWEEP = (
     # The setting can change before DisplayPowerController applies it.
     # Do not advance to the next level on a stale or failed display dump.
     b'cmd display set-brightness "$v" || break; applied=0; retried=0; '
-    b'for wait_s in 8 3 3 3; do sleep "$wait_s"; '
+    # Only a complete dump at the target with a busy modulator earns
+    # another read. Never send a new request during these last two probes.
+    b'settling=0; for wait_s in 8 3 3 3 6 6; do '
+    b'if [ "$wait_s" = 6 ]; then [ "$settling" = 1 ] || break; '
+    b'echo MID4X10-brightness-settling=$v; fi; settling=0; sleep "$wait_s"; '
     b'reason=readback; level=$(cmd display get-brightness) || continue; reason=setting; '
     b'case "$v:$level" in 0.25:0.25|0.25:0.2519685|0.75:0.75|0.75:0.7519685|0.5:0.5) ;; '
     # A late update may restore the previous step, including its rounded
     # value. Retry only that case once, within the original polling budget.
     b'0.75:0.25|0.75:0.2519685|0.5:0.75|0.5:0.7519685) '
-    b'if [ "$retried" = 0 ]; then retried=1; echo MID4X10-reapply=$v; '
+    b'if [ "$retried" = 0 ] && [ "$wait_s" != 6 ]; then retried=1; echo MID4X10-reapply=$v; '
     b'cmd display set-brightness "$v" || break; fi; continue;; '
     b'*) continue;; esac; '
     b'state=$({ dumpsys -t 20 display 2>&1 && echo ok; } | '
@@ -88,8 +92,10 @@ BRIGHTNESS_SWEEP = (
     b'*"mScreenBrightness=$level"[[:space:]]*"mActualBacklight=$level"[[:space:]]*) reason=dump;; '
     b'*"mScreenBrightness=$level"[[:space:]]*) reason=backlight;; '
     b'*"mScreenBrightness="*) reason=display-level;; *) reason=dump;; esac; '
-    b'[ "$state" = "$(printf "  mScreenState=ON\\n  mScreenBrightness=%s\\n  mScreenUpdatePending=false'
-    b'\\n  mActualBacklight=%s\\n  mBacklightChangeInProgress=false\\nok" "$level" "$level")" ] || continue; '
+    b'expected=$(printf "  mScreenState=ON\\n  mScreenBrightness=%s\\n  mScreenUpdatePending=false'
+    b'\\n  mActualBacklight=%s\\n  mBacklightChangeInProgress=" "$level" "$level"); '
+    b'if [ "$state" = "$expected$(printf "true\\nok")" ]; then settling=1; continue; fi; '
+    b'[ "$state" = "$expected$(printf "false\\nok")" ] || continue; '
     b'applied=1; echo MID4X10-result=$level; break; done; '
     b'[ "$applied" = 1 ] || { echo MID4X10-brightness-timeout; echo MID4X10-brightness-wait=$reason; break; }; done; '
     b"dumpsys -t 20 display | grep -iE 'BrightnessReason|mScreenBrightness=|mScreenState='; "

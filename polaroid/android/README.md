@@ -7416,13 +7416,21 @@ The repeated 50 percent brightness timeout occurred with a final dump
 showing 0.5 but the PWM write again arrived after the test. Future
 sweeps add a fixed MID4X10-brightness-wait category on timeout for
 the last readback, setting, display dump or pending backlight state.
-The observation budget and pass criteria remain unchanged. Host tests cover the wait categories. During the first mixer boot the
+Host tests cover the wait categories. During the first mixer boot the
 25 percent step reported changing, then PWM duty 458 after the timeout.
 Launcher3 exited before the measurement. The matching Zygote reported
 SIGKILL. This trace cannot identify the sender. The LVDS filter for
 subsequent boots includes am_kill and lowmemorykiller records. The
 desktop report separates the signal from matching ActivityManager
 and lmkd events without copying free-form reasons.
+
+After late writes at three brightness levels, the VM sweep now allows
+two extra read-only checks six seconds apart. Each requires a preceding
+complete display dump with the screen on, both brightness values at the
+requested level, no pending screen update and a busy backlight modulator.
+The guest logs MID4X10-brightness-settling for each such check. It still
+requires the modulator to finish. The host checks PWM duty before the
+next request or end of the sweep. Earlier timeouts remain failures.
 
 #### Measure the WebView fixture at the AudioFlinger mixer
 
