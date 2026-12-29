@@ -1264,6 +1264,36 @@ had zero occurrences. The ordinary guest had nine in SystemUI and
 three in Settings. A focused launcher sample can coexist with buffer
 timeouts. These counts do not measure lost frames or establish causality.
 
+#### Failed EGL window recreation in HWUI
+
+In the four-core guest missing the Rockchip render node, Settings
+FallbackHome and Launcher3 reported a failed scratch allocation followed
+by a fatal getFrame call without a surface. The missing driver makes this
+a failure case, not a graphics performance control.
+
+SkiaOpenGLPipeline::makeCurrent ignored the result of setSurface when
+restoring a native window. A surfaceless EGL bind can still succeed or
+report an already-current context. The optional patch returns Failed on
+that branch, allowing CanvasContext to clear the lost surface. It leaves
+hardware buffer rendering, intentional surfaceless contexts and the
+getFrame assertion unchanged.
+
+```sh
+python3 -B polaroid/android/check_egl_recreate.py "$AOSP"
+git -C "$PRIVATE_AOSP/frameworks/base" apply --check "$PWD/polaroid/android/mid4x10-egl-recreate.patch"
+git -C "$PRIVATE_AOSP/frameworks/base" apply "$PWD/polaroid/android/mid4x10-egl-recreate.patch"
+```
+
+Build libhwui in a private VM tree with the same RenderProxy and JNI
+changes as the control. The C++ host test extracts the recreation branch
+and CanvasContext::makeCurrent. A substitute EGL path reproduced the
+missing-surface success before the patch and checked failure, reattachment,
+stopped and offscreen cases afterwards. The ARM build retained the 168
+exported symbol entries of the control. Only /system/lib/libhwui.so
+changed among regular files on the private staging copy. Readback and
+e2fsck passed. The two corrected render-node boots use the original HWUI.
+Recovery on a real lost EGL surface remains unverified.
+
 #### Timing the RenderProxy fence in a disposable VM
 
 In a single-core USB guest with the boot animation disabled, Launcher3

@@ -1,0 +1,17 @@
+{
+  "tadu": 2,
+  "id": "t-fc4e4ac2-c0a5-4d4f-8561-72da45de5718",
+  "title": "Propagate EGL surface recreation failure before Settings FallbackHome HWUI draw",
+  "state": "in_progress",
+  "category": "general",
+  "type": "task",
+  "priority": "high",
+  "created": "2026-12-29",
+  "started": "2026-12-29",
+  "assignees": [
+    "agent:codex"
+  ],
+  "notes": [
+    "Reproduced ignored setSurface failure with the original C++ branch and simulated EGL, tested loss and reattachment with the patch. ARM library retained 168 exports, only libhwui.so changed on the staged copy. The affected guest lacked the render driver. Both corrected graphics boots use the original library. Runtime benefit remains unverified."
+  ]
+}

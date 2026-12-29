@@ -1,0 +1,10 @@
+--- a/libs/hwui/pipeline/skia/SkiaOpenGLPipeline.cpp
++++ b/libs/hwui/pipeline/skia/SkiaOpenGLPipeline.cpp
+@@ -65,3 +65,6 @@
+     } else if (!isSurfaceReady() && mNativeWindow) {
+-        setSurface(mNativeWindow.get(), mSwapBehavior);
++        if (!setSurface(mNativeWindow.get(), mSwapBehavior)) {
++            // A surfaceless EGL context cannot supply the next window frame.
++            return MakeCurrentResult::Failed;
++        }
+     }
