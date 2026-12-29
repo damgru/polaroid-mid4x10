@@ -557,6 +557,9 @@ class SlotTest(unittest.TestCase):
         unlock = b"I/uc_send_user_broadcast(  123): [0,android.intent.action.USER_UNLOCKED]\r\n"
         warm = child + start + begin + done
         check_webview_warmup(warm + unlock, b"123")
+        check_webview_warmup(warm + b"console:/ $ " + unlock, b"123")
+        with self.assertRaises(ValueError):
+            check_webview_warmup(warm + b"console:/ $ echo " + unlock, b"123")
         for bad in (warm, child + warm + unlock, warm + unlock.replace(b"123", b"456"),
                     warm.replace(done, done.replace(b"321", b"456")) + unlock,
                     warm.replace(b"Process 321", b"Process 654") + unlock,
@@ -814,6 +817,19 @@ cmd() { echo "$i $*"; }
             self.assertTrue(trace.observe(bad, stream))
             with self.assertRaises(ValueError):
                 trace.verify(bad)
+
+    def test_prompt_before_user_unlock(self):
+        from ram.secure_guest import early_home_server
+        ready = (b"I/boot_progress_ams_ready(  667): 123\n"
+                 b"[  500.010203] init: processing action (sys.boot_completed=1) from (init.rc:1237)\n"
+                 b"MID4X10-brightness-end\n"
+                 b"I/KeyguardTransitionRepository(  1219): FINISHED transition: TransitionStep("
+                 b"from=OFF, to=LOCKSCREEN, value=1.0, transitionState=FINISHED, ownerName=)\n")
+        event = b"console:/ $ I/uc_send_user_broadcast(  667): [0,android.intent.action.USER_UNLOCKED]\r\r\n"
+        self.assertEqual(early_home_server(ready + event), b"667")
+        for bad in (event[:-1], event.replace(b"667", b"6670"), event.replace(b"[0,", b"[1,"),
+                    event.replace(b"$ ", b"$ echo "), b"extra " + event, event.replace(b"]", b"] extra")):
+            self.assertIsNone(early_home_server(ready + bad))
 
     def test_dw_desktop_commands(self):
         from io import BytesIO

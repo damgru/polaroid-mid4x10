@@ -180,6 +180,13 @@ EARLY_HOME = (EARLY_WAKE + WAKE_REPORT + DRAW_WAIT
               + DW_WINDOW_SAMPLE.replace(b"MID4X10-window-", b"MID4X10-early-window-"))
 
 
+def user_unlock(log, pid, *, live=False):
+    """Match one AMS event even when logcat shares the shell prompt's line."""
+    end = rb"\r*\n" if live else rb"\r*$"
+    return re.search(rb"^(?:console:/ \$ )?I/uc_send_user_broadcast\( *" + re.escape(pid)
+                     + rb"\): \[0,android\.intent\.action\.USER_UNLOCKED\]" + end, log, re.M)
+
+
 def early_home_server(log):
     """Match the unlocked user and virtual lockscreen before background boot finishes."""
     if b"to=LOCKSCREEN, value=1.0, transitionState=FINISHED" not in log:
@@ -191,8 +198,7 @@ def early_home_server(log):
     after = log[ams.end():]
     if (not re.search(rb"^\[ *\d+\.\d+\] init: processing action \(sys\.boot_completed=1\) from ", after, re.M)
             or not re.search(rb"^MID4X10-brightness-end\r*\n", after, re.M)
-            or not re.search(rb"^I/uc_send_user_broadcast\( *" + pid +
-                             rb"\): \[0,android\.intent\.action\.USER_UNLOCKED\]\r*\n", after, re.M)
+            or not user_unlock(after, pid, live=True)
             or not re.search(rb"^I/KeyguardTransitionRepository *\( *\d+\): FINISHED transition: "
                              rb"TransitionStep\(from=OFF, to=LOCKSCREEN, value=1\.0, transitionState=FINISHED,",
                              after, re.M)):

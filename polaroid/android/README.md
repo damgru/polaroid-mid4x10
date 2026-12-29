@@ -1463,7 +1463,21 @@ process. The monitor requires the same AMS, package and PID for the service
 diagnosis and a matching death. The guest reported CPU pressure
 `some avg10=99.72` and memory pressure `full avg10=20.10` in the ANR
 report. These are guest metrics. The cause of the service delay remains
-open. The priority trial reached package manager startup.
+open.
+
+The single-vCPU trial reached the lockscreen. The shell prompt shared
+the line with the USER_UNLOCKED event, so the original harness missed
+the trigger. The priority and early window commands were manually sent
+to this disposable QEMU console. This was an assisted run. All three
+finalizers measured nice 0. The system process subsequently crashed at
+AssetManager.nativeDestroy with a ten-second AssetManager.finalize
+timeout before video verification. The observed priority change alone
+was insufficient. The different crash sites do not prove causation.
+
+The live monitor, WebView warmup and boot completion checks now accept
+the exact optional `console:/ $ ` prefix before the unlock event. A
+different AMS, user, extra command text or incomplete live line cannot
+trigger this observation. Replay matched both private consoles.
 
 For a diagnostic comparison after a later crash, add `--sample-only`
 to check_finalizer_priority.py. This option checks process continuity

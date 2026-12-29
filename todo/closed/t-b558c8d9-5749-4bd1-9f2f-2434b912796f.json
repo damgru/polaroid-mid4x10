@@ -1,0 +1,19 @@
+{
+  "tadu": 2,
+  "id": "t-b558c8d9-5749-4bd1-9f2f-2434b912796f",
+  "title": "Recognize USER_UNLOCKED after the QEMU console prompt",
+  "state": "done",
+  "category": "general",
+  "type": "task",
+  "priority": "high",
+  "created": "2026-12-29",
+  "started": "2026-12-29",
+  "assignees": [
+    "agent:codex"
+  ],
+  "closed": "2026-12-29",
+  "result": "Recognize USER_UNLOCKED after the QEMU console prompt",
+  "evidence": [
+    "Exact optional QEMU shell prompt recognized by the unlock checks. Replayed both private consoles and rejected wrong user, process, extra text and incomplete events. Regression suite 231 tests, 56 skipped."
+  ]
+}

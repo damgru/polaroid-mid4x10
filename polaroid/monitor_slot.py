@@ -315,8 +315,7 @@ def check_webview_warmup(log, server):
     require(not re.search(rb"^[WEF]/WebViewZygote(?:Init)? *\(", log, re.M),
             "WebView warmup reported an error or retry")
     done = re.search(prefix + rb"Application preload done\r*$", log, re.M)
-    unlocked = re.search(rb"^I/uc_send_user_broadcast\( *" + server +
-                         rb"\): \[0,android\.intent\.action\.USER_UNLOCKED\]\r*$", log, re.M)
+    unlocked = secure_guest.user_unlock(log, server)
     require(unlocked and child.end() < done.start() < unlocked.start(),
             "missing same-server unlock after WebView warmup")
 

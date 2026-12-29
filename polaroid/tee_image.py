@@ -599,8 +599,7 @@ def verify_boot_completed(log, secure):
     pid, initialized = verify_first_user(log, secure)
     child = rb"\( *" + pid + rb"\): "
     screen = re.search(rb"^I/boot_progress_enable_screen" + child + rb"(\d+)\r*$", log, re.M)
-    user = re.search(rb"^I/uc_send_user_broadcast" + child
-                     + rb"\[0,android\.intent\.action\.USER_UNLOCKED\]\r*$", log, re.M)
+    user = secure_guest.user_unlock(log, pid)
     completed = re.search(rb"^I/UserController *" + child
                           + rb"Finished processing BOOT_COMPLETED for u0\r*$", log, re.M)
     require(screen and user and completed and initialized < user.start() < completed.start()
