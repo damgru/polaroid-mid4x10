@@ -7118,6 +7118,35 @@ Bluetooth ServerBinder.runOnServerThread has a 10 s dispatcher deadline.
 The stack does not identify a specific Binder method. Trace queue delay
 and execution time separately before changing scheduling or timeouts.
 
+A second timeout with the same nested cause stopped the 1 GiB guest
+with ALSA loopback after screen enable, before the WebView probe.
+To trace the Bluetooth dispatcher, use a separate Android 17 VM build
+tree and a fresh snapshot. Keep the 10 second deadline unchanged.
+
+```sh
+AOSP="$AOSP" PYTHONPATH=polaroid python3 -B -m unittest test_bt_timing
+git -C "$AOSP/packages/modules/Bluetooth" apply --check "$PORT/polaroid/android/mid4x10-vm-bt-timing.patch"
+git -C "$AOSP/packages/modules/Bluetooth" apply "$PORT/polaroid/android/mid4x10-vm-bt-timing.patch"
+# In the configured VM build shell
+m com.android.bt systemimage
+```
+
+The desktop log filter includes MidBt. Match the system_server PID
+and the calling thread when available. queueUs includes coroutine setup
+through entry on the service dispatcher. workUs includes suspension
+inside the call. totalUs also includes return dispatch and cancellation.
+All are elapsed microseconds. A pair of -1 values means that the block
+never started. A missing line cannot establish whether a call completed.
+The probe emits only static method names, outcomes and timings.
+
+The patched ServerBinder compiled against the ARM product's APEX
+classpath. A JVM test uses the same method with a single-thread executor.
+A blocked executor released after 12 seconds delivered the timeout
+without entering the operation. A permanently blocked executor did not
+return within the 60 second host guard. The dispatcher must run to
+unwind cancellation in this test. These results do not identify which
+call timed out in the Android guest.
+
 In the dual-core grid trial the first committed video sample was
 `PATCHY`. All 60 reads missed with no copy errors or focus loss.
 The player reported readyState 4 without a play request. To test whether

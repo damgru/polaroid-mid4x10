@@ -1,0 +1,125 @@
+--- a/service/src/ServerBinder.kt
++++ b/service/src/ServerBinder.kt
+@@ -74,10 +74,34 @@
+
+-    private fun <T> runOnServerThread(block: suspend () -> T): T {
+-        // Blocks the current Binder thread  until the coroutine completes
+-        return runBlocking {
+-            // Any method should most likely be done in under 1 seconds.
+-            // But real life shows that the system server thread may sometimes be unwillingly busy.
+-            // By putting a 10 seconds timeout we make sure this will generate an ANR (on purpose).
+-            // ANR will be investigated and fixed
+-            withTimeout(10_000L) { withContext(serviceDispatcher) { block() } }
++    // VM diagnostic. Report only fixed method names and elapsed time.
++    private fun <T> runOnServerThread(method: String, block: suspend () -> T): T {
++        val start = System.nanoTime()
++        var entered = -1L
++        var finished = -1L
++        var outcome = "error"
++        try {
++            val result = runBlocking {
++                withTimeout(10_000L) {
++                    withContext(serviceDispatcher) {
++                        entered = System.nanoTime() - start
++                        try {
++                            block()
++                        } finally {
++                            finished = System.nanoTime() - start
++                        }
++                    }
++                }
++            }
++            outcome = "ok"
++            return result
++        } catch (e: kotlinx.coroutines.TimeoutCancellationException) {
++            outcome = "timeout"
++            throw e
++        } finally {
++            val total = System.nanoTime() - start
++            val queue = if (entered < 0) -1 else entered / 1000
++            val work = if (finished < 0) -1 else (finished - entered) / 1000
++            android.util.Log.i(
++                "MidBt",
++                "method=$method status=$outcome queueUs=$queue workUs=$work totalUs=${total / 1000}",
++            )
+         }
+@@ -86,3 +110,3 @@
+     override fun registerAdapter(callback: IBluetoothManagerCallback): IBinder? {
+-        return runOnServerThread { api.registerAdapter(callback) }
++        return runOnServerThread("registerAdapter") { api.registerAdapter(callback) }
+     }
+@@ -90,3 +114,3 @@
+     override fun unregisterAdapter(callback: IBluetoothManagerCallback) {
+-        runOnServerThread { api.unregisterAdapter(callback) }
++        runOnServerThread("unregisterAdapter") { api.unregisterAdapter(callback) }
+     }
+@@ -98,3 +122,3 @@
+             checker.getAddressAllowed(source)
+-            runOnServerThread { api.getAddress() }
++            runOnServerThread("getAddress") { api.getAddress() }
+         } catch (e: PermissionChecker.BluetoothPermissionException) {
+@@ -113,3 +137,3 @@
+
+-            runOnServerThread { api.setName(name) }
++            runOnServerThread("setName") { api.setName(name) }
+         } catch (e: PermissionChecker.BluetoothPermissionException) {
+@@ -122,3 +146,3 @@
+             checker.getNameAllowed(source)
+-            runOnServerThread { api.getName() }
++            runOnServerThread("getName") { api.getName() }
+         } catch (e: PermissionChecker.BluetoothPermissionException) {
+@@ -129,3 +153,3 @@
+
+-    override fun isBleScanAvailable() = runOnServerThread { api.isBleScanAvailable() }
++    override fun isBleScanAvailable() = runOnServerThread("isBleScanAvailable") { api.isBleScanAvailable() }
+
+@@ -135,3 +159,3 @@
+             val callerIdentity = getCallerIdentity(source)
+-            runOnServerThread {
++            runOnServerThread("enable") {
+                 api.enable(ENABLE_DISABLE_REASON_APPLICATION_REQUEST, callerIdentity)
+@@ -148,3 +172,3 @@
+             val callerIdentity = getCallerIdentity(source)
+-            runOnServerThread { api.enableBle(callerIdentity, token) }
++            runOnServerThread("enableBle") { api.enableBle(callerIdentity, token) }
+         } catch (e: PermissionChecker.BluetoothPermissionException) {
+@@ -162,3 +186,3 @@
+             val callerIdentity = getCallerIdentity(source)
+-            runOnServerThread { api.enableNoAutoConnect(callerIdentity) }
++            runOnServerThread("enableNoAutoConnect") { api.enableNoAutoConnect(callerIdentity) }
+         } catch (e: PermissionChecker.BluetoothPermissionException) {
+@@ -176,3 +200,3 @@
+             val callerIdentity = getCallerIdentity(source)
+-            runOnServerThread { api.disable(callerIdentity, persist) }
++            runOnServerThread("disable") { api.disable(callerIdentity, persist) }
+         } catch (e: PermissionChecker.BluetoothPermissionException) {
+@@ -187,3 +211,3 @@
+             val callerIdentity = getCallerIdentity(source)
+-            runOnServerThread { api.disableBle(callerIdentity, token) }
++            runOnServerThread("disableBle") { api.disableBle(callerIdentity, token) }
+         } catch (e: PermissionChecker.BluetoothPermissionException) {
+@@ -199,3 +223,3 @@
+             checker.factoryResetAllowed(source)
+-            runOnServerThread { api.factoryReset() }
++            runOnServerThread("factoryReset") { api.factoryReset() }
+         } catch (e: PermissionChecker.BluetoothPermissionException) {
+@@ -244,3 +268,3 @@
+         checker.enforcePrivileged()
+-        return runOnServerThread { api.isAutoOnSupported() }
++        return runOnServerThread("isAutoOnSupported") { api.isAutoOnSupported() }
+     }
+@@ -249,3 +273,3 @@
+         checker.enforcePrivileged()
+-        return runOnServerThread { api.isAutoOnEnabled() }
++        return runOnServerThread("isAutoOnEnabled") { api.isAutoOnEnabled() }
+     }
+@@ -254,3 +278,3 @@
+         checker.enforcePrivileged()
+-        return runOnServerThread { api.setAutoOnEnabled(status) }
++        return runOnServerThread("setAutoOnEnabled") { api.setAutoOnEnabled(status) }
+     }
+@@ -269,3 +293,3 @@
+         checker.enforceDump()
+-        runOnServerThread { api.dump(fd, writer, args) }
++        runOnServerThread("dump") { api.dump(fd, writer, args) }
+     }
