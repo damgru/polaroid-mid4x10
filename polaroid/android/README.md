@@ -906,6 +906,22 @@ discard warms up each guest. The next three cover 1024 pages each.
 The test exercises anonymous discard, without reproducing the exact
 ART workload or measuring Android startup.
 
+Six diskless four-core boots alternated kernel-only and combined
+patches in control, trial, trial, control, control, trial order. All
+four threads passed the pattern and zero checks. The nine 4 MiB
+discards per kernel produced these guest times in microseconds.
+
+| Linux 7.3.9 in QEMU | Minimum | Median | Maximum |
+| --- | ---: | ---: | ---: |
+| Kernel range limit | 32566 | 41706 | 59570 |
+| Kernel and user range limits | 7258 | 10273 | 15339 |
+
+The full virtual SD comparison used the shadow Launcher3 image and
+changed only the kernel in the boot slot. The original ramdisk, RSCE
+data and card bytes outside the slot matched. Both TLB markers appeared
+before four CPUs came online. Android init started after OP-TEE.
+The microbenchmark cannot establish whether the RCU stall is resolved.
+
 #### Isolated LVDS render node experiment
 
 Use a separate copy of the prepared Linux source and a fresh output

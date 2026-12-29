@@ -12,6 +12,7 @@
     "agent:codex"
   ],
   "notes": [
-    "Heap probe passed on four virtual CPUs with the kernel-only control. Repeated the kernel unmap regression over nine samples per variant (48434 vs 1747 us). ARM user-range kernel is building."
+    "Heap probe passed on four virtual CPUs with the kernel-only control. Repeated the kernel unmap regression over nine samples per variant (48434 vs 1747 us). ARM user-range kernel is building.",
+    "Six four-core boots passed all pattern and zero checks. Nine 4 MiB discards per kernel measured median 41706 vs 10273 us. Full comparison started with both range markers, four CPUs and Android init after OP-TEE, card identical outside boot to the shadow Launcher3 control."
   ]
 }
