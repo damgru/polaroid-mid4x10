@@ -636,7 +636,7 @@ cmd() { echo "$i $*"; }
                 root = Path(tmp)
                 console = root / "normal.log"
                 (root / "secure.log").touch()
-                shared = Mock(dual=False)
+                shared = Mock(dual=False, quad=False)
                 watch = Mock()
                 seen = []
 
@@ -850,7 +850,7 @@ cmd() { echo "$i $*"; }
                 root = Path(tmp)
                 console = root / "normal.log"
                 (root / "secure.log").touch()
-                shared = Mock(dual=False)
+                shared = Mock(dual=False, quad=False)
                 stream = shared.vm.stdin = BytesIO()
                 if sample:
                     first += b"MID4X10-battery-end\r\n"
@@ -1271,6 +1271,16 @@ cmd() {
                     command(work, work, None, None, "", card=work / "sd.raw", product_boot=True,
                             relocated_tree=b"tree", dual=dual, quad=quad)
 
+    def test_shared_cpu_profile_mismatch(self):
+        from unittest.mock import Mock
+        for guest, requested in ((False, True), (True, False)):
+            shared = Mock(dual=False, quad=guest)
+            with self.assertRaisesRegex(ValueError, "shared monitor"):
+                secure_guest.boot(Path("."), None, None, None, "", quad=requested,
+                                  shared=shared, split_monitor=True, rng=True,
+                                  loader_regs=(0,), relocated_tree=b"tree")
+            shared.resume.assert_not_called()
+
     def test_quad_requires_secure_slot(self):
         for args in ({}, {"qemu_monitor": ("monitor",), "qemu_dual": True}):
             with self.assertRaisesRegex(ValueError, "quad requires"):
@@ -1377,6 +1387,30 @@ cmd() {
         for key in required:
             with self.subTest(key=key), self.assertRaisesRegex(ValueError, "stored selector"):
                 early(Path("."), selector_record=True, **(required | {key: False}))
+
+    @unittest.skipUnless(os.getenv("EARLY_QEMU_BUILD"), "requires private SD kernel tree")
+    def test_dw_quad_monitor_cpu(self):
+        from sd_boot import isolate_boot_cpu
+        src = Path(os.environ["EARLY_QEMU_BUILD"]) / "rk3126-midb147pce51-sd.dtb"
+        with tempfile.TemporaryDirectory() as tmp:
+            tree = Path(tmp) / "sd.dtb"
+            shutil.copyfile(src, tree)
+            isolate_boot_cpu(tree)
+            args = "console=ttyGS0 maxcpus=0 nr_cpus=1"
+            with self.assertRaisesRegex(ValueError, "four virtual DW CPUs"):
+                prepare(tree, args, isolated=True, quad=True, dw_card=True)
+            virt_psci_tree(tree, secure=True, isolated=True, quad=True)
+            for i in range(4):
+                self.assertEqual(subprocess.check_output(
+                    ["fdtget", "-tu", tree, f"/cpus/cpu@{i}", "reg"]).strip(), str(i).encode())
+            self.assertEqual(subprocess.check_output(["fdtget", "-ts", tree, "/psci", "method"]).strip(), b"smc")
+            with self.assertRaisesRegex(ValueError, "four virtual DW CPUs"):
+                prepare(tree, args, isolated=True, quad=True)
+            with self.assertRaisesRegex(ValueError, "two virtual DW CPUs"):
+                prepare(tree, args, isolated=True, dual=True, dw_card=True)
+            result = prepare(tree, args, isolated=True, quad=True, dw_card=True, power_test=True)
+            self.assertEqual([x for x in result.split() if x.startswith(("maxcpus=", "nr_cpus="))],
+                             ["maxcpus=4", "nr_cpus=4"])
 
     @unittest.skipUnless(os.getenv("EARLY_QEMU_BUILD"), "requires private SD kernel tree")
     def test_dw_dual_monitor_cpu(self):

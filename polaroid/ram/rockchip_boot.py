@@ -156,7 +156,7 @@ def command(work, tmp, kernel, ram, args, card=None, *, product_boot=False, touc
         _, machine_id, _, link, kernel_addr = loader_regs
         symbols = ["--defsym", f"BOOTRK_LR={link}", "--defsym", f"MACHINE_ID={machine_id}"]
     if stock_reset is not None:
-        if (quad or (dual and not dw_qemu) or f"CFG_TEE_CORE_NB_CORE={count}" not in cores or
+        if (((dual or quad) and not dw_qemu) or f"CFG_TEE_CORE_NB_CORE={count}" not in cores or
                 loader_regs != (0, 3066, dtb_addr, 0x6594eb34, 0x62000000)):
             raise ValueError("stock reset requires matching relocated bootrk monitor")
         symbols.extend(["--defsym", "SHARED_BOOT=1"])

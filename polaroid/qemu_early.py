@@ -175,7 +175,7 @@ def check_sched_clock(start, end):
 
 def virt_psci_tree(path, *, single=False, secure=False, quad=False, isolated=False):
     if isolated:
-        require(not quad and secure and subprocess.check_output(
+        require(secure and subprocess.check_output(
             ["fdtget", "-l", path, "/cpus"]).split() == [b"cpu@f00"], "expected isolated boot CPU")
     require(not quad or (secure and not single), "quad requires the secure SMP monitor")
     def dt(option, *args):
@@ -1323,9 +1323,12 @@ def early(build, *, memory=False, full_stock=None, irq=False, timer=False, pid1=
     dw_dual = bool(dw_monitor_qemu and qemu_dual)
     require(not dw_dual or (not boot_cpu_only and not qemu_quad and dw_lvds),
             "dual DW needs LVDS without --boot-cpu-only or --qemu-quad")
+    dw_quad = bool(dw_monitor_qemu and qemu_quad)
+    require(not dw_quad or (not boot_cpu_only and dw_lvds),
+            "quad DW needs LVDS without --boot-cpu-only")
     # Keep the stored board slot isolated. Only the virtual tree in RAM
-    # gains CPU1 and PSCI, after the ARM resource reader verifies the slot.
-    isolated_slot = boot_cpu_only or dw_dual
+    # gains secondary CPUs and PSCI after the resource reader verifies the slot.
+    isolated_slot = boot_cpu_only or dw_dual or dw_quad
     require(not dw_web_video or dw_early_home, "web video requires --dw-early-home")
     require(not dw_early_home or dw_desktop, "early home requires --dw-desktop")
     require(not dw_stock_preload or dw_desktop, "stock preload comparison requires --dw-desktop")
@@ -1362,10 +1365,10 @@ def early(build, *, memory=False, full_stock=None, irq=False, timer=False, pid1=
             "stored U-Boot requires --selector-record, --stock-slot and --loader-args android")
     require(not (check_generic_uprobes or check_all_uprobes) or qemu_monitor, "uprobe check requires --qemu-monitor")
     require(not selector_record or (same_monitor and qemu_sd_guard and isolated_slot),
-            "stored selector requires --same-monitor --qemu-sd-guard and boot CPU isolation or dual DW")
+            "stored selector requires --same-monitor --qemu-sd-guard and boot CPU isolation or SMP DW")
     require(not same_monitor or relocated_entry, "same monitor needs --relocated-entry")
-    require(not relocated_entry or (qemu_monitor and (not qemu_dual or dw_dual) and not qemu_quad),
-            "relocated entry needs the single-core virtual monitor or dual DW")
+    require(not relocated_entry or (qemu_monitor and (not qemu_dual or dw_dual) and (not qemu_quad or dw_quad)),
+            "relocated entry needs the single-core virtual monitor or SMP DW")
     loader_entry = loader_entry or relocated_entry
     require(not loader_entry or (loader_fdt and (not qemu_sd_guard or same_monitor)),
             "loader entry requires --loader-fdt and guarded entry needs --same-monitor")
@@ -1632,7 +1635,7 @@ def early(build, *, memory=False, full_stock=None, irq=False, timer=False, pid1=
                                                     sd_payload=loader_code if store_uboot else None, single_bank=single_bank,
                                                     trace_rng=qemu_rng is not None and not dw_withhold_rng,
                                                     dw_qemu=dw_monitor_qemu, crypto=bool(dw_crypto_v1), lvds=dw_lvds,
-                                                    brightness=dw_brightness, dual=dw_dual,
+                                                    brightness=dw_brightness, dual=dw_dual, quad=dw_quad,
                                                     withhold_rng=dw_withhold_rng or bool(dw_crypto_v1 or dw_jitter)))
                 relocated = (shared.cpu, kernel, blob)
             elif relocated_entry:
@@ -1665,6 +1668,8 @@ def early(build, *, memory=False, full_stock=None, irq=False, timer=False, pid1=
                 if isolated_slot:
                     limits = [x for x in actual.split() if x.startswith(("maxcpus=", "nr_cpus="))]
                     expected = ["maxcpus=2", "nr_cpus=2"] if dw_dual else ["maxcpus=0", "nr_cpus=1"]
+                    if dw_quad:
+                        expected = ["maxcpus=4", "nr_cpus=4"]
                     require(limits == expected, "loader changed CPU limits")
                 if parameter is None:
                     require(actual.rstrip("\n") == args + (" " + LEGACY if stale else ""), "wrong loader command line")
@@ -1947,7 +1952,7 @@ if __name__ == "__main__":
                         help="include the RTL8723BS modules and verify private firmware in --qemu-monitor")
     parser.add_argument("--qemu-rng", type=Path, help="private virt-rng directory for --tablet-system or --qemu-monitor")
     parser.add_argument("--qemu-quad", action="store_true",
-                        help="use four virtual Cortex-A7 CPUs with a quad SD monitor")
+                        help="use four Cortex-A7 CPUs via PSCI. For DW LVDS replace --boot-cpu-only with this flag")
     parser.add_argument("--qemu-dual", action="store_true",
                         help="use two virt CPUs via PSCI. For DW LVDS replace --boot-cpu-only with this flag")
     parser.add_argument("--qemu-vkms", type=Path, help="instrumented vkms.ko for a private VM system only")

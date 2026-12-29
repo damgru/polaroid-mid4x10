@@ -74,6 +74,22 @@ class SharedMonitorTransferTest(unittest.TestCase):
             with shared_monitor.start(None, None, None, None, None, trace_rng=False, dual=True):
                 self.fail("unexpected guest")
 
+    def test_quad_dw_profile_guards(self):
+        for bad in (dict(boot_cpu_only=True), dict(dw_lvds=False)):
+            options = dict(dw_monitor_qemu=Path("unused"), qemu_quad=True, dw_lvds=True)
+            with self.subTest(bad=bad), self.assertRaisesRegex(ValueError, "quad DW"):
+                qemu_early.early(Path("unused"), **(options | bad))
+        for bad in (dict(dual=True), dict(single_bank=False), dict(lvds=False),
+                    dict(sd_payload=None), dict(dw_qemu=None)):
+            options = dict(quad=True, single_bank=True, lvds=True, sd_payload=b"test", dw_qemu=Path("unused"))
+            with self.subTest(bad=bad), self.assertRaises(ValueError):
+                with shared_monitor.start(None, None, None, None, None, trace_rng=False, **(options | bad)):
+                    self.fail("unexpected guest")
+
+    @unittest.skipUnless(os.getenv("DW_QUAD_LOGS"), "needs the shared four-core DW consoles")
+    def test_quad_dw_handoff(self):
+        self.check_dw_handoff(Path(os.environ["DW_QUAD_LOGS"]), quad=True)
+
     def test_single_bank_arguments(self):
         for options in ({}, {"selector_record": True}, {"store_uboot": Path("unused")},
                         {"trust_gap": True, "selector_record": True, "store_uboot": Path("unused")}):
@@ -237,21 +253,26 @@ class SharedMonitorTransferTest(unittest.TestCase):
 
     @unittest.skipUnless(os.getenv("DW_DUAL_LOGS"), "needs dual DW reset and SD guard logs")
     def test_dual_dw_handoff(self):
+        self.check_dw_handoff(Path(os.environ["DW_DUAL_LOGS"]), quad=False)
+
+    def check_dw_handoff(self, folder, *, quad):
         from monitor_slot import check_dual_monitor
         from ram.rockchip_boot import verify_handoff
         import sd_guard
 
-        folder = Path(os.environ["DW_DUAL_LOGS"])
+        count = 4 if quad else 2
         for case in ("", "wrong-medium", "wrong-uuid", "wrong-card", "short-data"):
             with self.subTest(case=case or "accepted"):
                 prefix = case + "-" if case else ""
                 normal = (folder / (prefix + "guest.log")).read_bytes()
                 secure = (folder / (prefix + "tee.log")).read_bytes()
-                check_dual_monitor(normal, secure)
+                check_dual_monitor(normal, secure, quad=quad)
+                with self.assertRaises(ValueError):
+                    check_dual_monitor(normal, secure, quad=not quad)
                 verify_handoff(normal, split=True, ram_base=0x60000000, logo=True, trust_nomap=True)
                 args = normal.split(b"Kernel command line: ", 1)[1].splitlines()[0].split()
                 self.assertEqual([x for x in args if x.startswith((b"maxcpus=", b"nr_cpus="))],
-                                 [b"maxcpus=2", b"nr_cpus=2"])
+                                 [f"maxcpus={count}".encode(), f"nr_cpus={count}".encode()])
                 sd_guard.verify(normal, accepted=not case, live=True, wrong_uuid=case == "wrong-uuid",
                                 wrong_card=case in ("wrong-card", "short-data"))
 

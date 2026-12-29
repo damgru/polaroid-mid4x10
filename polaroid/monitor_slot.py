@@ -14,14 +14,16 @@ def prepare(path, args, *, radio=False, h5=False, vq0=False, rom=0, dual=False, 
             dw_card=False, crypto=False, power_test=False):
     """Add virtual PL011 and OP-TEE before the loader's final FDT fixups."""
     require(not (dual and quad), "choose a single CPU profile")
+    count = 4 if quad else 2 if dual else 1
     if isolated:
         limits = [x for x in args.split() if x.startswith(("maxcpus=", "nr_cpus="))]
-        require(not quad and limits == ["maxcpus=0", "nr_cpus=1"], "expected boot CPU isolation")
-        if dual:
-            require(dw_card and subprocess.check_output(["fdtget", "-l", path, "/cpus"]).split()
-                    == [b"cpu@0", b"cpu@1"], "expected two virtual DW CPUs")
-            args = args.replace("maxcpus=0", "maxcpus=2").replace("nr_cpus=1", "nr_cpus=2")
-    limit = ("maxcpus=2" if dual else "maxcpus=0") if isolated else "maxcpus=4"
+        require(limits == ["maxcpus=0", "nr_cpus=1"], "expected boot CPU isolation")
+        if dual or quad:
+            nodes = [f"cpu@{i}".encode() for i in range(count)]
+            require(dw_card and subprocess.check_output(["fdtget", "-l", path, "/cpus"]).split() == nodes,
+                    "expected four virtual DW CPUs" if quad else "expected two virtual DW CPUs")
+            args = args.replace("maxcpus=0", f"maxcpus={count}").replace("nr_cpus=1", f"nr_cpus={count}")
+    limit = f"maxcpus={count if dual or quad else 0}" if isolated else "maxcpus=4"
     require("console=ttyGS0" in args.split() and limit in args.split(), "unexpected SD console or CPU limit")
     clock = "/qemu-clock"
     port = "/uart@9000000"
@@ -72,7 +74,6 @@ def prepare(path, args, *, radio=False, h5=False, vq0=False, rom=0, dual=False, 
     put(port, "clock-names", "uartclk", "apb_pclk")
     put("/firmware/optee", "compatible", "linaro,optee-tz")
     put("/firmware/optee", "method", "smc")
-    count = 4 if quad else 2 if dual else 1
     args = args.replace("console=ttyGS0", "console=ttyAMA0,115200n8").replace("maxcpus=4", f"maxcpus={count}")
     return args + " printk.devkmsg=on loglevel=8 panic=1 earlycon=pl011,0x09000000"
 
@@ -450,7 +451,7 @@ def boot(tmp, build, work, card, path, r2, base, blob, *, radio=False, trace_rng
                                        framework=framework, health=health, low_rate=low_rate, usb=usb,
                                        desktop=desktop, single_queue=single_queue, storage_trace=storage_trace,
                                        wakeup_stats=wakeup_stats, skip_idle=lvds and desktop,
-                                       receiver_grace=lvds and desktop and not dual,
+                                       receiver_grace=lvds and desktop and not (dual or quad),
                                        stop=lambda log: slot_observed(log, h5_client=h5_client, framework=framework,
                                                                       health=health, usb=usb, desktop=desktop, lvds=lvds,
                                                                       brightness=brightness))

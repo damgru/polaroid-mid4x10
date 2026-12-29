@@ -1,0 +1,19 @@
+{
+  "tadu": 2,
+  "id": "t-1b537729-25f8-47ff-9bdb-760fe1163170",
+  "title": "Enable four virtual Cortex-A7 CPUs for DW SD LVDS with shared bootrk",
+  "state": "done",
+  "category": "general",
+  "type": "task",
+  "priority": "high",
+  "created": "2026-12-29",
+  "started": "2026-12-29",
+  "assignees": [
+    "agent:codex"
+  ],
+  "closed": "2026-12-29",
+  "result": "Enable four virtual Cortex-A7 CPUs for DW SD LVDS with shared bootrk",
+  "evidence": [
+    "Virtual four-core shared reset and relocated bootrk reached Android init with OP-TEE, LVDS and accepted DW card. Confirmed Linux SMP and secure handoffs on the valid card and four separate rejected controls. Replayed all five dual and all five quad cases. No physical hardware result."
+  ]
+}

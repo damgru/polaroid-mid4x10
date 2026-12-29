@@ -2344,6 +2344,31 @@ Run from the repository root with `DW_DUAL_LOGS` set to that directory.
 PYTHONPATH=polaroid python3 -B -m unittest test_shared_monitor.SharedMonitorTransferTest.test_dual_dw_handoff
 ```
 
+#### Four virtual CPUs with the shared DW monitor and LVDS
+
+In the same guarded single-bank DW LVDS command replace
+`--boot-cpu-only` or `--qemu-dual` with `--qemu-quad` and select the
+separate `--virt-rkram-quad` build as the first argument of
+`--qemu-monitor`. Use a kernel built with `CONFIG_NR_CPUS=4`. Keep
+the stored one-CPU device tree unchanged. Only the virtual copy after
+the ARM resource read receives four CPU nodes, PSCI over SMC and
+`maxcpus=4 nr_cpus=4`. The loader checks both limits again.
+
+On the private finalizer trial image, the shared reset and relocated
+bootrk path reached Android init. OP-TEE logged three secondary handoffs
+and Linux brought four CPUs online. The four separate rejection runs
+used the relocated tree and bootrk registers with the same virtual
+monitor profile. Each reached SMP and refused the invalid card or boot
+configuration. This verifies the virtual boot path only. Physical RK3126
+secondary startup and desktop stability remain unverified.
+
+Save the five pairs with the same filenames as for the dual run and
+set `DW_QUAD_LOGS` to that private directory.
+
+```sh
+PYTHONPATH=polaroid python3 -B -m unittest test_shared_monitor.SharedMonitorTransferTest.test_quad_dw_handoff
+```
+
 #### DW command interrupt ordering in QEMU
 
 Rebuild the private emulator after changing `qemu-10.2.1-gic.patch`.

@@ -238,7 +238,7 @@ def boot(tmp, bios, kernel, ram, bootargs, *, card=None, timeout=45, rng=False, 
     if loader_regs is not None and relocated_tree is None:
         raise ValueError("bootrk registers require the relocated SD tree")
     if quad and (dual or not split_monitor or relocated_tree is None):
-        raise ValueError("four CPUs require a dedicated SD monitor and relocated tree")
+        raise ValueError("four CPUs require a matching SD monitor and relocated tree")
     if wakeup_stats and not health:
         raise ValueError("wakeup statistics need the SD Health guest")
     if storage_trace and not (framework and desktop and health):
@@ -277,7 +277,7 @@ def boot(tmp, bios, kernel, ram, bootargs, *, card=None, timeout=45, rng=False, 
             cmd, _ = rockchip_boot.command(bios, tmp, kernel, ram, bootargs, card,
                                             product_boot=True, touch=bool(touch), relocated_tree=relocated_tree,
                                             trace_rng=trace_rng, dual=dual, quad=quad, loader_regs=loader_regs, dw_qemu=dw_qemu)
-        elif quad or touch or loader_regs is None or shared.dual != dual:
+        elif touch or loader_regs is None or shared.dual != dual or getattr(shared, "quad", False) != quad:
             raise ValueError("shared monitor needs a matching bootrk CPU profile")
     else:
         cmd = tfa_command(tmp, bios, kernel, ram, bootargs, card, rng, dual, touch)
