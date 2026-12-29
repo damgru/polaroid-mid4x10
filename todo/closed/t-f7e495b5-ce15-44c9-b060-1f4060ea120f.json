@@ -1,0 +1,19 @@
+{
+  "tadu": 2,
+  "id": "t-f7e495b5-ce15-44c9-b060-1f4060ea120f",
+  "title": "Exercise stock U-Boot SD card negotiation past CMD8 with simulated responses",
+  "state": "done",
+  "category": "general",
+  "type": "task",
+  "priority": "high",
+  "created": "2026-12-29",
+  "started": "2026-12-29",
+  "assignees": [
+    "agent:codex"
+  ],
+  "closed": "2026-12-29",
+  "result": "Exercise stock U-Boot SD card negotiation past CMD8 with simulated responses",
+  "evidence": [
+    "Three private ARM tests passed including all 39 clock fault combinations, four ready OCR variants, narrower voltage mask and the 1020 poll boundary. README table and Denver section verified."
+  ]
+}

@@ -1707,7 +1707,7 @@ Starting at the SD initialization entry with a simulated 594 MHz GPLL,
 the ARM code selected a CRU divisor of 62 and wrote 24 to DW CLKDIV.
 It disabled the card clock, changed the divider and enabled the clock
 with three update commands. The first card command calls were CMD0 and
-CMD8 with argument 0x1aa for CMD8. The harness returns success for CMD0
+CMD8 with argument 0x1aa for CMD8. The clock test returns success for CMD0
 and stops before submitting CMD8. The original ARM retry loop runs with START
 held high at one selected clock update per failed attempt. Each failure
 produced 1000 delay calls and status 0x1000. All 12 combinations with
@@ -1718,7 +1718,24 @@ failure rates. Registers, interrupts, FIFO,
 timing and command responses are simulated.
 
 The SD path wrote zero to PWREN twice plus once per failed attempt.
-It left the register clear up to CMD8 or the final error return.
+It left the register clear through the first CMD2 call or the tested failure.
+
+The separate negotiation test emulates individual transfers while retaining
+both stock retry loops. A CMD8 echo of 0x1aa and three CMD5 timeouts led
+to CMD55 and ACMD41 with argument 0x40ff8000. With APP_CMD set in the
+CMD55 reply, the last of 1020 polls could still reach CMD2. A card busy
+through all 1020 polls exited the routine before CMD2.
+
+| Simulated ready OCR after two busy replies | Stock U-Boot observation |
+| --- | --- |
+| 0xc0ff8000 or 0xc0ff8080 | Requested CMD2 |
+| 0x80ff8000 or 0x80ff8080 | Requested CMD2 |
+| 0xc0ff0000 | Exited before CMD2 despite overlap with requested voltage window |
+
+If a physical card stalls here, compare the actual ACMD41 reply with
+these values. The test stops before returning a CID. It cannot verify
+the card, physical bus, block reads or BootROM selection.
+
 Linux 7.3.9 sets bit 0 at MMC_POWER_UP in drivers/mmc/host/dw_mmc.c.
 The Linux test tree omits the power pin from its SD pin group. Check
 slot power across handoff before changing pinmux or enabling a regulator.

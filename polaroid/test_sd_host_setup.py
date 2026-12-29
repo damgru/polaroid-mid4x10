@@ -16,9 +16,9 @@ PWREN, CLKDIV, CLKENA, CTYPE, CMD = 4, 8, 16, 24, 44
 
 @unittest.skipUnless(os.getenv("SD_SELECTOR"), "requires private U-Boot and Unicorn")
 class StockHostTest(unittest.TestCase):
-    def replay(self, failures=()):
+    def replay(self, failures=(), *, ocr=None, busy=0, identify=True):
         from unicorn import Uc, UC_ARCH_ARM, UC_MODE_ARM, UC_HOOK_CODE, UC_HOOK_MEM_READ, UC_HOOK_MEM_WRITE
-        from unicorn.arm_const import (UC_ARM_REG_R0, UC_ARM_REG_R1, UC_ARM_REG_R2, UC_ARM_REG_R9,
+        from unicorn.arm_const import (UC_ARM_REG_R0, UC_ARM_REG_R1, UC_ARM_REG_R2, UC_ARM_REG_R3, UC_ARM_REG_R9,
                                        UC_ARM_REG_PC, UC_ARM_REG_SP, UC_ARM_REG_LR)
 
         cpu = Uc(UC_ARCH_ARM, UC_MODE_ARM)
@@ -67,27 +67,54 @@ class StockHostTest(unittest.TestCase):
             else:
                 self.assertIn(addr, (GRF + 0x300, 0x1013A000, 0x1013982C))
 
+        # Exercise both retry wrappers. Only the single transfer is simulated.
+        prefix = [(0, 0x8100, 0), (0, 0x2148, 0x1AA)] + [(0, 0x2045, 0)] * 3
+        poll = [(0, 0x2177, 0), (0, 0x2069, 0x40FF8000)]
+
+        def transfer(vm):
+            command = tuple(vm.reg_read(r) for r in (UC_ARM_REG_R0, UC_ARM_REG_R1, UC_ARM_REG_R2))
+            commands.append(command)
+            # Stop at CMD8 for the clock tests or at CMD2 before reading a CID.
+            if command == (prefix[1] if ocr is None else (0, 0x21C2, 0)):
+                vm.emu_stop()
+                return
+            status = 0
+            response = vm.reg_read(UC_ARM_REG_R3)
+            if command == prefix[1]:
+                put(response, 0x1AA)
+            elif command == prefix[2]:
+                status = 0x20  # CMD5 response timeout on a memory-only card
+            elif command == poll[0]:
+                put(response, 0x20)  # APP_CMD
+            elif command == poll[1]:
+                count = (len(commands) - len(prefix)) // 2
+                put(response, ocr & 0x7FFFFFFF if count <= busy else ocr)
+            else:
+                self.assertEqual(command, prefix[0])
+            vm.reg_write(UC_ARM_REG_R0, status)
+            vm.reg_write(UC_ARM_REG_PC, vm.reg_read(UC_ARM_REG_LR))
+
         def call(vm, addr, size, _):
             nonlocal attempt_start
             offset = addr - BASE
+            if offset == 0xDCD0:
+                return transfer(vm)
+            if offset == 0xD2DC:  # negotiation exits without requesting CID
+                vm.emu_stop()
+                return
             if offset == 0xF504:  # Let the original retry loop handle a failed attempt.
                 updates = writes.count((SD + CMD, 0x80202000))
                 attempts.append((vm.reg_read(UC_ARM_REG_R0), waits.count(1), updates - attempt_start))
                 attempt_start = updates
                 return
-            if offset == 0xE98C:  # stop at CMD8, simulate success for CMD0
-                commands.append(tuple(vm.reg_read(r) for r in (UC_ARM_REG_R0, UC_ARM_REG_R1, UC_ARM_REG_R2)))
-                if len(commands) == 2:
-                    vm.emu_stop()
-                    return
-            elif offset in (0xF1A4, 0x2B584):
+            if offset in (0xF1A4, 0x2B584):
                 waits.append(vm.reg_read(UC_ARM_REG_R0))
             vm.reg_write(UC_ARM_REG_R0, int(offset == 0xF3B8))  # interrupt registration
             vm.reg_write(UC_ARM_REG_PC, vm.reg_read(UC_ARM_REG_LR))
 
         for event, hook in ((UC_HOOK_MEM_READ, read), (UC_HOOK_MEM_WRITE, write)):
             cpu.hook_add(event, hook, begin=0x10139000, end=GRF + 4095)
-        for offset in (0xF3B8, 0xF1A4, 0x2B584, 0xE98C, 0xF504):
+        for offset in (0xF3B8, 0xF1A4, 0x2B584, 0xF504, 0xDCD0, 0xD2DC):
             cpu.hook_add(UC_HOOK_CODE, call, begin=BASE + offset, end=BASE + offset)
         cpu.emu_start(BASE + 0xF4AC, sentinel, count=150000)
         self.assertEqual(attempts, [(0x1000, 1000 * n, update)
@@ -95,14 +122,21 @@ class StockHostTest(unittest.TestCase):
         self.assertEqual([v for a, v in writes if a == SD + PWREN], [0] * (2 + len(failures)))
         self.assertEqual(waits.count(1), 1000 * len(failures))
         delays = [10, 100, 200] * (1 + len(failures))
-        if len(failures) == 3:
+        if ocr is not None:
+            self.assertEqual(cpu.reg_read(UC_ARM_REG_PC), BASE + (0xDCD0 if identify else 0xD2DC))
+            expected = prefix + poll * min(1020, busy + 1)
+            if identify:
+                expected.append((0, 0x21C2, 0))
+            self.assertEqual(commands, expected)
+            delays += [500, 1000]
+        elif len(failures) == 3:
             self.assertEqual(cpu.reg_read(UC_ARM_REG_PC), sentinel)
             self.assertEqual(cpu.reg_read(UC_ARM_REG_R0), 0x1000)
             self.assertEqual(commands, [])
         else:
-            self.assertEqual(cpu.reg_read(UC_ARM_REG_PC), BASE + 0xE98C)
+            self.assertEqual(cpu.reg_read(UC_ARM_REG_PC), BASE + 0xDCD0)
             self.assertEqual(writes.count((SD + CMD, 0x80202000)) - attempt_start, 3)
-            self.assertEqual(commands, [(0, 0x8100, 0), (0, 0x2148, 0x1AA)])
+            self.assertEqual(commands, prefix[:2])
             delays += [500, 1000]
         self.assertEqual([delay for delay in waits if delay != 1], delays)
         return writes
@@ -122,3 +156,13 @@ class StockHostTest(unittest.TestCase):
             for failures in product((1, 2, 3), repeat=count):
                 with self.subTest(failures=failures):
                     self.replay(failures)
+
+    def test_sd_ocr(self):
+        for ready in (0xC0FF8000, 0x80FF8000):
+            for extra in (0, 0x80):
+                with self.subTest(ready=ready, extra=extra):
+                    self.replay(ocr=ready | extra, busy=2)
+        # A narrower voltage window still overlaps the request.
+        self.replay(ocr=0xC0FF0000, identify=False)
+        self.replay(ocr=0xC0FF8000, busy=1019)
+        self.replay(ocr=0xC0FF8000, busy=1020, identify=False)
