@@ -1,0 +1,15 @@
+--- a/libart/src/main/java/java/lang/Daemons.java
++++ b/libart/src/main/java/java/lang/Daemons.java
+@@ -128,6 +128,10 @@
+                 // priority. We (may) use a native priority that doesn't have a corresponding
+                 // java.lang.Thread-level priority (Java priorities are more coarse-grained.)
+-                Thread.currentThread().setPosixNicenessInternal(
+-                    VMRuntime.getRuntime().getSystemDaemonNiceness());
++                int nice = VMRuntime.getRuntime().getSystemDaemonNiceness();
++                // ARMv7 VM trial. Leave GC, reference processing and watchdog priorities alone.
++                if (this instanceof FinalizerDaemon && nice > 0) {
++                    nice = 0;
++                }
++                Thread.currentThread().setPosixNicenessInternal(nice);
+             }
+             zygoteStartLatch.countDown();

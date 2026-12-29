@@ -1355,6 +1355,39 @@ The default report retains its existing fields. The new option prints
 reader rejects inconsistent totals and still requires one surviving
 launcher and a slow completed sample from each process.
 
+In the single-vCPU control with deferred HWUI cleanup, Launcher3 gained
+focus and survived the capture. The slowest completed APK releases after
+AMS startup were as follows (microseconds).
+
+| Process | Wall | Thread CPU | Run queue | Margin | Minimum runnable delay |
+|---|---:|---:|---:|---:|---:|
+| system_server | 7728417 | 14699 | 7713670 | 1183 | 7712487 |
+| Launcher3 | 3023987 | 36228 | 2987654 | 1163 | 2986491 |
+
+SystemUI died before the video check. Its ten-second watchdog report
+named `PathParser$PathData.finalize()` with `PathParser.nFinalize` on top.
+The monitor matches both names, process, PID and subsequent death. The
+APK probe does not time that native frame. These measurements establish
+guest scheduling delay for completed APK releases only.
+
+#### VM experiment with finalizer scheduling
+
+Apply the optional change in an isolated Android 17 checkout (libcore
+`4ebfb39`). Keep the Launcher XML experiment separate for comparison.
+
+```sh
+git -C "$PRIVATE_AOSP/libcore" apply "$PORT/polaroid/android/mid4x10-vm-finalizer-priority.patch"
+```
+
+Rebuild the VM system image including its matching ART APEX and boot
+images together. Never substitute a standalone core-libart jar on the
+tablet. After zygote fork only FinalizerDaemon requests nice 0 when the
+system daemon default is positive. Other priorities and watchdog limits
+stay unchanged. The host test exercises the branch and the Android build
+produced core-libart bytecode. Actual guest priority, desktop survival,
+audio service continuity and video playback still need verification
+against an otherwise identical control.
+
 #### LVDS present fence experiment
 
 On the single-core DW guest the VP9 Canvas test completed even though

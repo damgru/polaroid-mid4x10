@@ -1,0 +1,18 @@
+{
+  "tadu": 2,
+  "id": "t-a48e372b-c45a-41c2-b23d-27380084d9a7",
+  "title": "Compare ordinary priority for FinalizerDaemon after Zygote fork on ARMv7",
+  "state": "in_progress",
+  "category": "general",
+  "type": "task",
+  "priority": "high",
+  "created": "2026-12-29",
+  "started": "2026-12-29",
+  "assignees": [
+    "agent:codex"
+  ],
+  "notes": [
+    "Compare CPU delay, desktop stability and audio in a private VM without changing finalization or watchdog settings.",
+    "Single-vCPU control reached focus but lost SystemUI at PathData. Completed Launcher APK cleanup includes at least 2986491 us runnable delay. Host branch test and core-libart DEX build passed. VM image build started separately from Launcher layout comparison."
+  ]
+}

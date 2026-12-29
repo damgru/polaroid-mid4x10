@@ -942,6 +942,14 @@ cmd() { echo "$i $*"; }
                          (b"ApkAssets", b"AssetManager"), (b"nativeDestroy", b"other")):
             self.assertEqual(desktop_exit_report(start + failure.replace(old, new, 1) + died), basic)
         self.assertEqual(desktop_exit_report(start + died + failure), basic)
+        path_failure = failure.replace(b"android.content.res.ApkAssets.nativeDestroy",
+                                       b"android.util.PathParser.nFinalize").replace(
+            b"android.content.res.ApkAssets", b"android.util.PathParser$PathData")
+        sample = (start + path_failure + died).replace(b"launcher3", b"systemui")
+        systemui = basic.replace("launcher3", "systemui")
+        self.assertEqual(desktop_exit_report(sample), systemui + " after PathParser$PathData finalizer timeout")
+        for field in (b"PathParser$PathData", b"nFinalize"):
+            self.assertEqual(desktop_exit_report(sample.replace(field, b"other")), systemui)
 
     def test_dw_desktop_brightness_stop_policy(self):
         surface = b"init: ... started service 'surfaceflinger' has pid 315\n"

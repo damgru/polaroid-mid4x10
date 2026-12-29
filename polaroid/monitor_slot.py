@@ -361,14 +361,20 @@ def desktop_exit_report(log):
             if re.compile(anr, re.M).search(log, event.end(), death.start()):
                 detail += " after ContentProvider ANR"
             runtime = rb"^E/AndroidRuntime\( *" + pid + rb"\): "
-            timeout = (runtime + rb"FATAL EXCEPTION: FinalizerWatchdogDaemon\r*\n"
-                       + runtime + rb"Process: " + re.escape(package) + rb", PID: " + pid + rb"\r*\n"
-                       + runtime + rb"java\.util\.concurrent\.TimeoutException: android\.content\.res\."
-                       rb"(ApkAssets|AssetManager)\.finalize\(\) timed out after 10 seconds\r*\n"
-                       + runtime + rb"[ \t]+at android\.content\.res\.\1\.nativeDestroy\(Native Method\)\r*\n")
-            match = re.compile(timeout, re.M).search(log, event.end(), death.start())
-            if match:
-                detail += " after " + match[1].decode("ascii") + " finalizer timeout"
+            header = (runtime + rb"FATAL EXCEPTION: FinalizerWatchdogDaemon\r*\n"
+                      + runtime + rb"Process: " + re.escape(package) + rb", PID: " + pid + rb"\r*\n"
+                      + runtime + rb"java\.util\.concurrent\.TimeoutException: ")
+            native_frames = (
+                (b"android.content.res.ApkAssets", b"android.content.res.ApkAssets.nativeDestroy"),
+                (b"android.content.res.AssetManager", b"android.content.res.AssetManager.nativeDestroy"),
+                (b"android.util.PathParser$PathData", b"android.util.PathParser.nFinalize"),
+            )
+            for resource, method in native_frames:
+                timeout = (header + re.escape(resource) + rb"\.finalize\(\) timed out after 10 seconds\r*\n"
+                           + runtime + rb"[ \t]+at " + re.escape(method) + rb"\(Native Method\)\r*\n")
+                if re.compile(timeout, re.M).search(log, event.end(), death.start()):
+                    detail += " after " + resource.split(b".")[-1].decode("ascii") + " finalizer timeout"
+                    break
             return "desktop process exited during LVDS observation: " + detail
     return None
 
