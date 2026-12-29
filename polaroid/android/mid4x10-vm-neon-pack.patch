@@ -1,0 +1,51 @@
+--- a/src/util/format/u_format_pack.py
++++ b/src/util/format/u_format_pack.py
+@@ -670,5 +670,40 @@
+         print('      const %s *src = src_row;' % (src_native_type))
+         print('      uint8_t *dst = dst_row;')
+-        print('      for(x = 0; x < width; x += %u) {' % (format.block_width,))
++        if name == 'r8g8b8a8_unorm' and src_suffix == 'rgba_float':
++            print('''      x = 0;
++#if defined(__arm__) && defined(__ARM_NEON) && !UTIL_ARCH_BIG_ENDIAN
++      for (; width - x >= 4; x += 4) {
++         uint32x4_t pixel[4];
++         uint32x4_t bits = vdupq_n_u32(0);
++         for (unsigned i = 0; i < 4; ++i) {
++            pixel[i] = vreinterpretq_u32_f32(vld1q_f32(src + 4 * i));
++            bits = vorrq_u32(bits, pixel[i]);
++         }
++         if (!vget_lane_u64(vreinterpret_u64_u32(
++               vorr_u32(vget_low_u32(bits), vget_high_u32(bits))), 0)) {
++            vst1q_u8(dst, vdupq_n_u8(0));
++            src += 16;
++            dst += 16;
++            continue;
++         }
++         for (unsigned i = 0; i < 4; ++i) {
++            /* Negative values and all NaNs become zero. */
++            uint32x4_t valid = vcleq_u32(pixel[i], vdupq_n_u32(0x7f800000));
++            uint32x4_t clamped = vminq_u32(vandq_u32(valid, pixel[i]), vdupq_n_u32(0x3f800000));
++            float32x4_t f = vreinterpretq_f32_u32(clamped);
++            /* Keep Mesa float_to_ubyte rounding, including halfway cases. */
++            pixel[i] = vreinterpretq_u32_f32(vmlaq_n_f32(
++                  vdupq_n_f32(32768), f, 255.0f / 256.0f));
++         }
++         uint16x8_t lo = vcombine_u16(vmovn_u32(pixel[0]), vmovn_u32(pixel[1]));
++         uint16x8_t hi = vcombine_u16(vmovn_u32(pixel[2]), vmovn_u32(pixel[3]));
++         vst1q_u8(dst, vcombine_u8(vmovn_u16(lo), vmovn_u16(hi)));
++         src += 16;
++         dst += 16;
++      }
++#endif
++      for (; x < width; ++x) {''')
++        else:
++            print('      for(x = 0; x < width; x += %u) {' % (format.block_width,))
+
+         generate_pack_kernel(format, src_channel, src_native_type)
+@@ -722,3 +757,6 @@
+     print('#include "u_format_zs.h"')
+     print('#include "u_format_pack.h"')
++    print('#if defined(__arm__) && defined(__ARM_NEON) && !UTIL_ARCH_BIG_ENDIAN')
++    print('#include <arm_neon.h>')
++    print('#endif')
+     print()

@@ -11,7 +11,9 @@ def run(*args):
     subprocess.run(args, check=True)
 
 
-def mesa_source(aosp, out, *, vm_softpipe, vm_lvds=False):
+def mesa_source(aosp, out, *, vm_softpipe, vm_lvds=False, vm_neon_pack=False):
+    if vm_neon_pack and not vm_softpipe:
+        raise ValueError("the ARMv7 packing experiment requires VM Softpipe")
     if vm_lvds and not vm_softpipe:
         raise ValueError("the simulated Rockchip display requires VM Softpipe")
     source = aosp / "external/mesa3d"
@@ -39,11 +41,18 @@ def mesa_source(aosp, out, *, vm_softpipe, vm_lvds=False):
     digest = "14ddf4c7883f07f390d13464fba5dd53dba3f0db432f5899b500c9bc9414e74d"
     if not options.is_file() or hashlib.sha256(options.read_bytes()).hexdigest() != digest:
         raise ValueError("Unexpected Mesa option lookup source")
+    if vm_neon_pack:
+        generator = source / "src/util/format/u_format_pack.py"
+        digest = "a4a2510d443c84059d25f2346c521d28d503c1744b76b2aa3079198ecc33f2bc"
+        if not generator.is_file() or hashlib.sha256(generator.read_bytes()).hexdigest() != digest:
+            raise ValueError("Unexpected Mesa RGBA pack generator")
     private = out / "mesa-source"
     shutil.copytree(source, private, ignore=shutil.ignore_patterns(".git"), symlinks=True)
     for name in ("mid4x10-vkms-egl.patch", "mid4x10-swrast-import.patch",
                  "mid4x10-vm-yv12.patch", "mid4x10-vm-mesa-options.patch"):
         run("git", "-C", private, "apply", "--unidiff-zero", Path(__file__).resolve().with_name(name))
+    if vm_neon_pack:
+        run("git", "-C", private, "apply", Path(__file__).resolve().with_name("mid4x10-vm-neon-pack.patch"))
     if vm_lvds:
         # Only the VM with the real Rockchip DRM driver has no Mali render node.
         egl = private / target
@@ -156,7 +165,11 @@ def main():
                         help="also build software GLES for the disposable ARM guest")
     parser.add_argument("--vm-lvds", action="store_true",
                         help="select the simulated Rockchip primary node instead of VKMS with --vm-softpipe")
+    parser.add_argument("--vm-neon-pack", action="store_true",
+                        help="try ARMv7 NEON RGBA8 conversion in the private --vm-softpipe build")
     args = parser.parse_args()
+    if args.vm_neon_pack and not args.vm_softpipe:
+        parser.error("--vm-neon-pack requires --vm-softpipe")
     if args.vm_lvds and not args.vm_softpipe:
         parser.error("--vm-lvds requires --vm-softpipe")
     drivers = "lima,softpipe" if args.vm_softpipe else "lima"
@@ -167,7 +180,8 @@ def main():
     if any(ch.isspace() or ord(ch) in (34, 39, 92) for path in (aosp, product, out) for ch in str(path)):
         parser.error("Use paths without whitespace, quotes or backslashes")
     out.mkdir()
-    mesa = mesa_source(aosp, out, vm_softpipe=args.vm_softpipe, vm_lvds=args.vm_lvds)
+    mesa = mesa_source(aosp, out, vm_softpipe=args.vm_softpipe, vm_lvds=args.vm_lvds,
+                       vm_neon_pack=args.vm_neon_pack)
     config = configure(aosp, product, out)
     common = ["--cross-file", config, "--buildtype=minsize", "--wrap-mode=nodownload",
               "--libdir=lib", "-Dauto_features=disabled"]

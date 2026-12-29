@@ -24,6 +24,8 @@ class MesaTest(unittest.TestCase):
                 mesa_source(root, root, vm_softpipe=True)
             with self.assertRaisesRegex(ValueError, "VM Softpipe"):
                 mesa_source(root, root, vm_softpipe=False, vm_lvds=True)
+            with self.assertRaisesRegex(ValueError, "VM Softpipe"):
+                mesa_source(root, root, vm_softpipe=False, vm_neon_pack=True)
             self.assertFalse((root / "mesa-source").exists())
 
     @unittest.skipUnless(os.getenv("MESA_AOSP"), "requires Android 17 Mesa source")
@@ -58,7 +60,19 @@ class MesaTest(unittest.TestCase):
             with self.assertRaisesRegex(ValueError, "Unexpected Mesa option lookup"):
                 mesa_source(root, root, vm_softpipe=True)
             lookup.write_bytes((aosp / "external/mesa3d" / options).read_bytes())
+            generator = Path("src/util/format/u_format_pack.py")
+            local = root / "external/mesa3d" / generator
+            local.parent.mkdir(parents=True)
+            local.write_text("changed generator")
+            with self.assertRaisesRegex(ValueError, "Unexpected Mesa RGBA"):
+                mesa_source(root, root, vm_softpipe=True, vm_neon_pack=True)
+            original_pack = (aosp / "external/mesa3d" / generator).read_bytes()
+            local.write_bytes(original_pack)
             private = mesa_source(root, root, vm_softpipe=True)
+            self.assertEqual((private / generator).read_bytes(), original_pack)
+            neon = mesa_source(root, root / "neon", vm_softpipe=True, vm_neon_pack=True)
+            self.assertIn(b"vmlaq_n_f32", (neon / generator).read_bytes())
+            self.assertEqual(local.read_bytes(), original_pack)
             self.assertIn(b'prefices[] = { "debug.", "vendor.", "" }', lookup.read_bytes())
             self.assertIn(b'prefices[] = { "debug.", "" }', (private / options).read_bytes())
             self.assertNotIn(b'"vendor."', (private / options).read_bytes())

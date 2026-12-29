@@ -759,6 +759,45 @@ software Mesa, the private allocator and the updated production HWC
 without its probe passed the LVDS and backlight detection checks.
 This pair does not exercise a real Mali device.
 
+### Optional ARMv7 RGBA8 packer for software rendering
+
+A SystemUI RenderThread sample during a focus ANR resolved to
+`util_format_r8g8b8a8_unorm_pack_rgba_float`. To isolate conversion
+cost, compare two private Mesa trees at the same AOSP revision.
+The extra flag requires `--vm-softpipe`. It changes only the private
+generator and leaves the default build and tablet path unchanged.
+
+```sh
+python3 -B polaroid/android/build_mesa.py --vm-softpipe --vm-lvds "$AOSP" "$PROD" "$lab/scalar"
+python3 -B polaroid/android/build_mesa.py --vm-softpipe --vm-lvds --vm-neon-pack "$AOSP" "$PROD" "$lab/neon"
+python3 -B polaroid/android/package_mesa.py "$AOSP" "$lab/neon"
+sh polaroid/android/test_vm_pack.sh "$lab/scalar" "$lab/neon"
+```
+
+The test needs qemu-arm and a static ARM hard-float Linux toolchain
+supporting `-Oz`. Set QEMU_ARM and ARM_CC to override their paths.
+PACK_CC optionally selects a separate compiler wrapper targeting the
+same ABI for the extracted packers. The harness compiles the generated
+functions with the source tree's float_to_ubyte. It checks row guards,
+unaligned byte destinations, widths 0 through 131, rounding boundaries,
+infinities, NaNs and full 1024×600 frames. Both Clang and GCC 15 passed
+byte comparisons on QEMU Cortex-A7. The vector loop handles four pixels
+at a time with a shortcut for all-zero blocks and keeps the scalar tail.
+
+Median process CPU milliseconds per eight frames across four alternating
+runs under QEMU user mode with AOSP Clang and the Linux ARM sysroot
+
+| Input | Scalar | NEON |
+| --- | ---: | ---: |
+| Mixed normalized samples and arbitrary float bits | 3220.09 | 1055.82 |
+| All zero | 1060.16 | 190.07 |
+| All one | 2106.90 | 967.75 |
+
+These timings cover one conversion in isolation. They do not measure
+Android frame rate, the cost of the full rendering path or physical
+Mali performance. Check the actual ARM library for NEON instructions
+and repeat the guest EGL tests before trying the launcher.
+
 ### Rockchip LVDS in the ARM guest
 
 For the isolated DW SD test with the panel DT, use fresh directories

@@ -1,0 +1,17 @@
+{
+  "tadu": 2,
+  "id": "t-a72883a0-76a2-4c03-a122-9945fe52a606",
+  "title": "Measure an opt-in ARMv7 NEON RGBA8 packer against Mesa softpipe scalar output in emulation",
+  "state": "in_progress",
+  "category": "general",
+  "type": "task",
+  "priority": "normal",
+  "created": "2026-12-29",
+  "started": "2026-12-29",
+  "assignees": [
+    "agent:codex"
+  ],
+  "notes": [
+    "Mapped the affected ARM RenderThread sample to the RGBA8 packer. Added private --vm-neon-pack and ARM differential benchmark. Clang and GCC byte parity passed. Clang mixed median 3220.09 to 1055.82 CPU ms per eight frames in QEMU user mode. Built and packaged Android Mesa, verified NEON disassembly and only Gallium changed in EGL system."
+  ]
+}
