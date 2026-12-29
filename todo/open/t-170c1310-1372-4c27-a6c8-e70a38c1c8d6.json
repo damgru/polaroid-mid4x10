@@ -2,12 +2,17 @@
   "tadu": 2,
   "id": "t-170c1310-1372-4c27-a6c8-e70a38c1c8d6",
   "title": "Diagnose NotificationShade focus timeout on the quad-core Android 17 guest",
-  "state": "pending",
+  "state": "in_progress",
   "category": "general",
   "type": "task",
   "priority": "high",
   "created": "2026-12-29",
+  "started": "2026-12-29",
+  "assignees": [
+    "agent:codex"
+  ],
   "notes": [
-    "After Launcher3 gained focus, ActivityManager reported an input ANR after 250007 guest ms waiting for FocusEvent(true) and killed SystemUI. Inspect the stopped private VM ANR alongside the independent TLB stall comparison."
+    "After Launcher3 gained focus, ActivityManager reported an input ANR after 250007 guest ms waiting for FocusEvent(true) and killed SystemUI. Inspect the stopped private VM ANR alongside the independent TLB stall comparison.",
+    "The stopped four-core overlay passed qemu-img check but guest journal recovery failed and ANR fragments are incomplete. Repeat with orderly QEMU shutdown before assigning a stack to the input delay."
   ]
 }

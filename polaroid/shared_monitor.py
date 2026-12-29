@@ -12,7 +12,7 @@ from check_stock import require
 from qemu_external import ENTRY, INITRD, STACK
 from qemu_handoff import compare, connect_debugger, observe_linux, request
 from qemu_stock_reset import reset_snapshot
-from ram.rockchip_boot import command, monitor_env
+from ram.rockchip_boot import command, monitor_env, stop_snapshot
 from stock_clocks import replay
 from stock_relocation import DEST, END, exercise
 
@@ -114,5 +114,4 @@ def start(tmp, work, selector, build, card, *, trace_rng, sd_payload=None, singl
                 print("PASS stock reset breakpoints and Unicorn relocation with reset VM paused")
                 yield guest
             finally:
-                if vm.poll() is None:
-                    vm.kill()
+                stop_snapshot(vm)

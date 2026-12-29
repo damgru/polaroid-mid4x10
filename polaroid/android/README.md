@@ -782,6 +782,28 @@ so drm_hwcomposer can perform modesetting. Leave these libraries
 outside the shipping product. They are inputs to the temporary copy
 made by qemu_early.py.
 
+#### Preserving guest SD diagnostics
+
+The split ARM monitor now requests QEMU termination and waits up to
+ten seconds before forcing exit. The shared reset monitor uses the
+same cleanup on early failure. The SD drive remains in snapshot mode.
+This gives QEMU time to write overlay metadata. It does not shut down
+Android, guarantee filesystem consistency, or keep the temporary
+overlay after exit. Preserve a private handle before exit when needed.
+
+With a paused QEMU 10.2.1 ARM guest, three completed synthetic writes
+were absent from the converted overlay after SIGKILL. All three were
+present after SIGTERM and the base remained byte-identical. The earlier
+four-core overlay failed guest journal recovery despite a successful
+qemu-img check. Its incomplete traces cannot establish which operation
+blocked SystemUI. Repeat the guest before relying on its ANR files.
+
+On Linux with qemu-img installed, set DW_SNAPSHOT_QEMU to the path of
+qemu-system-arm and run
+`timeout 60 python3 -B -m unittest discover -s polaroid -p test_snapshot_exit.py`.
+The optional test uses an empty temporary 8 MiB disk with QMP on stdio
+and reads the process's own temporary overlay through procfs.
+
 #### Quad-core virtual TLB experiment
 
 In the four-core DW SD run with the trial finalizer priority, two RCU

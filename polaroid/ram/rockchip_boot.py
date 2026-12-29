@@ -89,6 +89,18 @@ def check_virtual_gic(work, *, dw_alias=False):
         raise ValueError("missing linked RK GIC addresses")
 
 
+def stop_snapshot(vm):
+    """Give QEMU time to flush the disposable SD overlay before reaping it."""
+    if vm.poll() is None:
+        vm.terminate()
+        try:
+            vm.wait(timeout=10)
+            return
+        except subprocess.TimeoutExpired:
+            vm.kill()
+    vm.wait()
+
+
 def monitor_env(dw_qemu, *, crypto=False, lvds=False):
     env = os.environ.copy()
     env.pop("MID4X10_MINI_SRAM", None)

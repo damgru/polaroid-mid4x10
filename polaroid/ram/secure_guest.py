@@ -473,9 +473,12 @@ def boot(tmp, bios, kernel, ram, bootargs, *, card=None, timeout=45, rng=False, 
                     break
                 wait_for_poll()
         finally:
-            if vm.poll() is None:
-                vm.kill()
-            vm.wait()
+            if split_monitor and card is not None:
+                rockchip_boot.stop_snapshot(vm)
+            else:
+                if vm.poll() is None:
+                    vm.kill()
+                vm.wait()
         log = console.read_bytes()
     if split_monitor:
         rockchip_boot.verify_handoff(log, split=True, ram_base=rockchip_boot.memory_base(bios),
