@@ -12,6 +12,7 @@
     "agent:codex"
   ],
   "notes": [
-    "Implemented exclusive read-only verification and tested two 31116288-sector private reference copies including last-byte corruption. All 17 tests passed. Physical reinserted reader verification remains pending."
+    "Implemented exclusive read-only verification and tested two 31116288-sector private reference copies including last-byte corruption. All 17 tests passed. Physical reinserted reader verification remains pending.",
+    "Optional full zero-gap scan passed on USB and LVDS diagnostic references of 31116288 sectors each. Rejected a changed last byte at LBA 31116287 and a dirty parameter gap before reader access. Physical readback still pending."
   ]
 }

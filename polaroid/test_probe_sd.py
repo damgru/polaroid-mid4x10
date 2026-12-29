@@ -62,6 +62,18 @@ class WaitCardTest(unittest.TestCase):
                                      (boot + BOOT) // probe_sd.BLOCK)
                     validate.assert_called_once_with(*inputs, panel=True)
                     loader.assert_called_once_with(bytes(4 * probe_sd.SLOT))
+                    verify(path, None, probe=inputs, zero_gaps=True)
+                    gap = offsets[-1] + len(record)
+                    disk.seek(gap)
+                    disk.write(b"x")
+                    disk.flush()
+                    verify(path, None, probe=inputs)
+                    with self.assertRaisesRegex(ValueError, f"LBA {gap // probe_sd.BLOCK}$"):
+                        verify(path, "sdc", probe=inputs, zero_gaps=True)
+                    reader.assert_not_called()
+                    disk.seek(gap)
+                    disk.write(bytes(1))
+                    disk.flush()
                     loader.side_effect = ValueError("invalid U-Boot")
                     with self.assertRaisesRegex(ValueError, "invalid U-Boot"):
                         verify(path, "sdc", probe=inputs)

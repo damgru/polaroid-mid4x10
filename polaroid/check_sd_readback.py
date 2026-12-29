@@ -6,6 +6,7 @@ equality, not bootability, device identity or successful recovery.
 """
 import argparse
 import os
+import re
 from pathlib import Path
 import stat
 import subprocess
@@ -30,6 +31,24 @@ def compare(image, reader, count):
     require(not image.read(1) and not reader.read(1), "unexpected trailing data")
 
 
+def check_gaps(image, size, regions):
+    """Read every byte outside the validated probe regions, including sparse holes."""
+    zero = bytes(8192 * BLOCK)
+    pos = 0
+    for start, length in sorted(regions) + [(size, 0)]:
+        require(pos <= start and 0 <= length <= size - start, "invalid probe region")
+        image.seek(pos)
+        while pos < start:
+            chunk = min(len(zero), start - pos)
+            data = image.read(chunk)
+            require(len(data) == chunk, f"short reference at LBA {(pos + len(data)) // BLOCK}")
+            if data != zero[:chunk]:
+                index = re.search(rb"[^\x00]", data).start()
+                raise ValueError(f"unexpected probe data at LBA {(pos + index) // BLOCK}")
+            pos += chunk
+        pos = start + length
+
+
 def identity(name, count, root=Path("/sys/class/block")):
     match_reader(count, name, root, android=False)
     disk = root / name
@@ -39,8 +58,9 @@ def identity(name, count, root=Path("/sys/class/block")):
     return os.makedev(int(major), int(minor)), sequence
 
 
-def verify(path, name, *, probe=None, panel=False):
+def verify(path, name, *, probe=None, panel=False, zero_gaps=False):
     require(probe is not None or (name is not None and not panel), "missing probe inputs")
+    require(not zero_gaps or probe is not None, "gap checks require probe inputs")
     require(path.is_file() and not path.is_symlink(), "expected a regular image")
     with path.open("rb") as image:
         before = os.fstat(image.fileno())
@@ -55,6 +75,12 @@ def verify(path, name, *, probe=None, panel=False):
             from probe_sd import validated_probe, check_slots
             _, payload, _, _, record = validated_probe(*probe, panel=panel)
             check_slots(image, payload, record)
+            if zero_gaps:
+                from probe_sd import BOOT, BOOT_LBA, SLOT, STARTS, parameter_slots
+                regions = [(64 * BLOCK, sd_idblock.SIZE), (STARTS[0] * BLOCK, 4 * SLOT),
+                           (BOOT_LBA * BLOCK, BOOT)]
+                regions.extend((offset, len(record)) for offset in parameter_slots())
+                check_gaps(image, before.st_size, regions)
         if name is not None:
             image.seek(0)
             device, sequence = identity(name, count)
@@ -80,19 +106,23 @@ if __name__ == "__main__":
     parser.add_argument("image", type=Path)
     parser.add_argument("--probe", nargs=3, type=Path, metavar=("BUILD", "IMG", "PARM"),
                         help="validate the diskless SD wait kernel, PID 1 and boot slots before reader access")
+    parser.add_argument("--zero-gaps", action="store_true",
+                        help="also check every unused byte in the diskless probe reference")
     parser.add_argument("--panel", action="store_true", help="expect the LVDS probe with --probe")
     parser.add_argument("--reference-only", action="store_true", help="check --probe without a device")
     parser.add_argument("reader", nargs="?", help="whole disk name from /sys/class/block")
     args = parser.parse_args()
     if args.reference_only != (args.reader is None):
         parser.error("provide either a reader or --reference-only")
-    if (args.reference_only or args.panel) and not args.probe:
-        parser.error("--reference-only and --panel require --probe")
+    if (args.reference_only or args.panel or args.zero_gaps) and not args.probe:
+        parser.error("--reference-only, --zero-gaps and --panel require --probe")
     try:
-        count = verify(args.image, args.reader, probe=args.probe, panel=args.panel)
+        count = verify(args.image, args.reader, probe=args.probe, panel=args.panel, zero_gaps=args.zero_gaps)
     except (OSError, ValueError, ImportError, subprocess.CalledProcessError) as error:
         parser.exit(1, f"Readback failed: {error}\n")
-    if args.reference_only:
+    if args.reference_only and args.zero_gaps:
+        print(f"Checked probe regions and empty gaps across {count} sectors. No reader accessed.")
+    elif args.reference_only:
         print("Checked reference ID block, parameters and probe slot only. No reader accessed.")
     else:
         print(f"Matched all {count} sectors. Physical boot and recovery remain unverified.")

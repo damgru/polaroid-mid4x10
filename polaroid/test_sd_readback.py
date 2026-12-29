@@ -8,11 +8,36 @@ from types import SimpleNamespace
 import unittest
 from unittest.mock import patch
 
-from check_sd_readback import compare, identity, verify
+from check_sd_readback import check_gaps, compare, identity, verify
 from check_stock_sd_host import match_reader
 
 
 class ReadbackTest(unittest.TestCase):
+    def test_probe_gaps(self):
+        size = 8195 * 512
+        data = bytearray(size)
+        regions = [(size - 512, 16), (512, 8)]
+        for start, length in regions:
+            data[start:start + length] = b"x" * length
+        check_gaps(BytesIO(data), size, regions)
+        for index in (0, 511, 520, 1024, 520 + 8192 * 512, size - 513, size - 496, size - 1):
+            with self.subTest(index=index):
+                data[index] = 1
+                with self.assertRaisesRegex(ValueError, f"LBA {index // 512}$"):
+                    check_gaps(BytesIO(data), size, regions)
+                data[index] = 0
+        with self.assertRaisesRegex(ValueError, "short reference"):
+            check_gaps(BytesIO(data[:-1]), size, regions)
+
+    def test_gap_bounds(self):
+        for regions in ([(-1, 1)], [(1, -1)], [(7, 2)], [(1, 3), (3, 1)]):
+            with self.assertRaisesRegex(ValueError, "invalid probe region"):
+                check_gaps(BytesIO(bytes(8)), 8, regions)
+        with patch("check_sd_readback.identity") as reader:
+            with self.assertRaisesRegex(ValueError, "require probe"):
+                verify(Path("unused"), "sdc", zero_gaps=True)
+            reader.assert_not_called()
+
     def test_exact_sector(self):
         count = 8193
         reference = bytes(count * 512)

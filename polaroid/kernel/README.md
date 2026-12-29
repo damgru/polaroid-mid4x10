@@ -204,7 +204,7 @@ as for `probe_sd.py`. For the LVDS variant add `--panel` and substitute
 the matching panel build directory, packed image and raw card file.
 
 ```sh
-python3 -B polaroid/check_sd_readback.py --reference-only \
+python3 -B polaroid/check_sd_readback.py --reference-only --zero-gaps \
   --probe "$lab/wait" "$lab/wait.img" "$STOCK_PARM" "$lab/wait.raw"
 ```
 
@@ -212,8 +212,15 @@ This checks the SD ID block, loader metadata at sector 8064, four matching
 U-Boot slots with the pinned payload, eight parameter copies and the full
 boot slot including padding. The kernel must match the build and have
 `CONFIG_PANIC_TIMEOUT=0`. The packed ramdisk must reproduce the current
-diskless PID 1. This partial check does not compare the rest of the disk
-or simulate BootROM selection. Keep the original assembly and handoff tests.
+diskless PID 1. The optional `--zero-gaps` scan reads the rest of the
+reference and requires zeros outside the SD ID block, U-Boot partition,
+parameter records and boot slot. Use it only with `--probe`. Omitting it
+preserves the original partial check. Neither mode simulates BootROM
+selection. Keep the original assembly and handoff tests.
+
+The USB and LVDS references each passed across 31,116,288 sectors.
+Changing the final byte of a private copy triggered rejection at LBA
+31,116,287. This exercise used files only. It did not test a reader.
 
 For a separately prepared card, remove and reinsert it before reading
 so cached writes cannot stand in for readback. Identify the whole reader
@@ -222,7 +229,7 @@ name without `/dev/`. The private reference must be the exact validated
 image for that capacity, mode 0400. Use the same command for panel.raw.
 
 ```sh
-python3 -B polaroid/check_sd_readback.py \
+python3 -B polaroid/check_sd_readback.py --zero-gaps \
   --probe "$lab/wait" "$lab/wait.img" "$STOCK_PARM" "$lab/wait.raw" "$READER_NAME"
 ```
 
