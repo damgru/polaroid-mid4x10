@@ -459,6 +459,34 @@ def slot_observed(log, *, h5_client, framework, health=False, usb=False, desktop
             and len(frames(log)) >= 2)
 
 
+TLB_MARKER = b"MID4X10 QEMU kernel TLB range limit enabled"
+RENDER_MARKER = b"MID4X10 QEMU Rockchip render node enabled"
+
+
+def check_tlb_desktop(build):
+    """The TLB comparison needs the same LVDS render driver as the desktop control."""
+    import zlib
+
+    root = build / "arch/arm/boot"
+    image = root / "Image"
+    if not image.is_file():
+        return False  # Older prepackaged guests only provide zImage.
+    raw = read_local(image, 64 << 20)
+    if TLB_MARKER not in raw:
+        return False
+    require(RENDER_MARKER in raw, "missing Rockchip render node in TLB desktop kernel")
+    compressed = read_local(root / "zImage", 32 << 20)
+    offset = compressed.find(b"\x1f\x8b\x08")
+    require(offset >= 0, "expected gzip TLB desktop kernel")
+    stream = zlib.decompressobj(31)
+    try:
+        actual = stream.decompress(compressed[offset:], len(raw) + 1)
+    except zlib.error as exc:
+        raise ValueError("invalid compressed TLB desktop kernel") from exc
+    require(stream.eof and actual == raw, "stale TLB desktop zImage")
+    return True
+
+
 def boot(tmp, build, work, card, path, r2, base, blob, *, radio=False, trace_rng=False, h5_client=False,
          framework=False, health=False, low_rate=False, usb=False, desktop=False, single_queue=False, dual=False,
          storage_trace=False, wakeup_stats=False, quad=False, loader_regs=None, shared=None,
@@ -466,6 +494,7 @@ def boot(tmp, build, work, card, path, r2, base, blob, *, radio=False, trace_rng
          web_video=False, web_window=False):
     require(not web_window or web_video, "window sampling requires video")
     require((r2, base) == (0x65600000, 0x65bf0000), "unexpected RK monitor handoff")
+    check_render = lvds and desktop and check_tlb_desktop(build)
     ram = tmp / "ram.gz"
     ram.write_bytes(blob)
     args = subprocess.check_output(["fdtget", "-ts", path, "/chosen", "bootargs"], text=True).strip()
@@ -494,6 +523,9 @@ def boot(tmp, build, work, card, path, r2, base, blob, *, radio=False, trace_rng
         if failure:
             raise ValueError(failure)
         require(not RCU_STALL.search(normal), "RCU stall in LVDS desktop guest")
+        if check_render:
+            require(TLB_MARKER in normal and RENDER_MARKER in normal,
+                    "missing TLB or Rockchip render marker at desktop boot")
     if video:
         video.verify(normal)
         if web_window:

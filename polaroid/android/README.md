@@ -840,6 +840,16 @@ The host test covers the selection logic only. Compare the same SD
 image, four CPUs, boot events, RCU reports and launcher focus before
 drawing conclusions. Keep the patch out of hardware builds.
 
+**Correction to the initial SD comparison.** The original control used
+a Clang VFS overlay for rockchip_drm_drv.c. Copying its source directory
+without that overlay dropped the virtual render node in both TLB builds.
+The first kernel-only guest and the later shadow Launcher3 guest had
+card0 denials and scratch allocation failures. Settings aborted twice
+and Launcher3 aborted once in the latter. The first combined-patch boot
+was stopped after confirming the missing marker. Exclude these boots
+from graphics and desktop stability comparisons. The earlier diskless
+tests did not use DRM.
+
 The replacement zImage was 8776552 bytes. The ARM bounds check reported
 1512000 bytes of decompression margin before the assumed ramdisk.
 The control and trial had identical .config, kernel release, ramdisk,
@@ -921,6 +931,24 @@ changed only the kernel in the boot slot. The original ramdisk, RSCE
 data and card bytes outside the slot matched. Both TLB markers appeared
 before four CPUs came online. Android init started after OP-TEE.
 The microbenchmark cannot establish whether the RCU stall is resolved.
+
+For both corrected kernels, apply mid4x10-lvds-render-test.patch to
+the VM sources as described below, even when copying an existing TLB
+source tree. An alternative is the same patched file supplied via a
+per-object Clang overlay. Verify the **output**, not just the sources.
+For an LVDS desktop with the TLB marker in Image, monitor_slot checks
+the render marker and compares the embedded gzip stream in zImage to
+Image. It also requires both markers in the completed boot log. Older
+guests without an uncompressed Image do not get this additional check.
+
+The guard rejected both original TLB builds and accepted both repaired
+ones. A second six-boot diskless heap test with the render driver built
+into both kernels measured 55,597 vs 10,075 microseconds for the median
+4 MiB discard. Both new Android boots used the combined TLB patch,
+unchanged HWUI and shadow Launcher3. The second added only the two
+MidWebProbe artifacts to the system. Each log included both TLB
+messages and the Rockchip render marker before Android service startup.
+This establishes driver registration only. No SELinux rules changed.
 
 #### Isolated LVDS render node experiment
 

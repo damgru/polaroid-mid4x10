@@ -87,3 +87,31 @@ class FenceTest(unittest.TestCase):
                     with self.subTest(patched=patched, case=case):
                         result = subprocess.run([work / "fence", case], timeout=5)
                         self.assertEqual(result.returncode, 0 if patched else 10)
+
+
+class TlbDesktopTest(unittest.TestCase):
+    def test_require_render_in_selected_kernel_and_compressed_payload(self):
+        import gzip
+        from monitor_slot import RENDER_MARKER, TLB_MARKER, check_tlb_desktop
+
+        with tempfile.TemporaryDirectory() as directory:
+            build = Path(directory)
+            root = build / "arch/arm/boot"
+            root.mkdir(parents=True)
+            image = root / "Image"
+            zimage = root / "zImage"
+            self.assertFalse(check_tlb_desktop(build))
+            image.write_bytes(b"older guest")
+            self.assertFalse(check_tlb_desktop(build))
+            image.write_bytes(TLB_MARKER)
+            with self.assertRaisesRegex(ValueError, "missing Rockchip render node"):
+                check_tlb_desktop(build)
+            raw = TLB_MARKER + b"\0" + RENDER_MARKER
+            image.write_bytes(raw)
+            for stale in (b"other", gzip.compress(raw)[:-4], gzip.compress(TLB_MARKER),
+                          gzip.compress(raw + b"extra")):
+                zimage.write_bytes(b"ARM boot stub" + stale)
+                with self.assertRaises(ValueError):
+                    check_tlb_desktop(build)
+            zimage.write_bytes(b"ARM boot stub" + gzip.compress(raw) + b"tail")
+            self.assertTrue(check_tlb_desktop(build))
