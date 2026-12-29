@@ -405,6 +405,7 @@ MID4X10-end-info
         for bad in (cmd * 2, cmd.replace(b"nohlt", b"nohlt=1"), cmd.replace(b"nohlt", b"nohlt hlt"),
                     cmd + b'Unknown kernel command line parameters "nohlt", will be passed to user space.',
                     cmd + b"rcu: INFO: rcu_sched detected stalls on CPUs/tasks:",
+                    cmd + b"rcu: INFO: rcu_sched detected expedited stalls on CPUs/tasks:",
                     cmd + b"rcu: INFO: rcu_sched self-detected stall on CPU",
                     cmd + b"rcu: rcu_sched kthread timer wakeup didn't happen for 7979 jiffies!",
                     cmd + b"rcu: rcu_sched kthread starved for 29314 jiffies!"):

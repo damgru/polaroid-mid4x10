@@ -1,5 +1,6 @@
 """Distinguish host main thread inactivity from guest kernel stall reports."""
 import os
+from pathlib import Path
 import unittest
 
 from ram.loop_watch import MainLoop
@@ -38,7 +39,23 @@ class WatchTest(unittest.TestCase):
         watch.sample(0, 100)
         watch.sample(1, 200)
         for marker in (b"INFO: rcu_sched self-detected stall on CPU",
+                       b"INFO: rcu_sched detected expedited stalls on CPUs/tasks:",
+                       b"INFO: rcu_preempt detected expedited stalls, but suppressed full report",
                        b"rcu_sched kthread starved for 10193 jiffies!",
                        b"rcu_sched kthread timer wakeup didn't happen for 2100 jiffies!"):
             with self.assertRaisesRegex(ValueError, "RCU stall"):
                 watch.verify(b"[  976.5] rcu: " + marker)
+
+    @unittest.skipUnless(os.getenv("DW_RCU_QUAD_LOG"), "private four-core stall trace")
+    def test_quad_stalls(self):
+        from ram.loop_watch import RCU_STALL
+        log = Path(os.environ["DW_RCU_QUAD_LOG"]).read_bytes()
+        reports = [line for line in log.splitlines() if RCU_STALL.search(line)]
+        self.assertEqual(len(reports), 3)
+        self.assertEqual([b"expedited" in line for line in reports], [False, True, False])
+        watch = MainLoop()
+        watch.sample(0, 100)
+        watch.sample(1, 200)
+        for report in reports:
+            with self.assertRaisesRegex(ValueError, "RCU stall"):
+                watch.verify(report)

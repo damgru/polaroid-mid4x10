@@ -11,6 +11,7 @@ import tempfile
 from check_stock import read_local, require
 from prepare_vm_copy import prepare, shared
 from ram import sd_card, secure_guest, system_disk, tee_registry
+from ram.loop_watch import RCU_STALL
 
 
 RC = f"""service vendor.mid4x10-keymint /vendor/bin/hw/{tee_registry.SERVER}
@@ -556,7 +557,7 @@ def verify_idle_poll(log):
             and b"hlt" not in lines[0].split(), "expected one VM nohlt option")
     require(not re.search(rb"Unknown kernel command line parameters.*\bnohlt\b", log),
             "guest kernel rejected nohlt")
-    require(not re.search(rb"rcu: .*?(?:detected stall|timer wakeup didn't happen|kthread starved)", log),
+    require(not RCU_STALL.search(log),
             "RCU stall in idle polling guest")
 
 

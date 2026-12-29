@@ -7,6 +7,7 @@ import subprocess
 from check_radio import cells
 from check_stock import read_local, require
 from ram import secure_guest, system_disk
+from ram.loop_watch import RCU_STALL
 from tee_image import frames, framework_start, verify
 
 
@@ -459,6 +460,7 @@ def boot(tmp, build, work, card, path, r2, base, blob, *, radio=False, trace_rng
         failure = desktop_exit_report(normal)
         if failure:
             raise ValueError(failure)
+        require(not RCU_STALL.search(normal), "RCU stall in LVDS desktop guest")
     if video:
         video.verify(normal)
         if web_window:

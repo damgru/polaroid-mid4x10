@@ -4,6 +4,10 @@ import re
 import time
 
 
+# Linux emits separate messages for ordinary and expedited grace periods.
+RCU_STALL = re.compile(rb"rcu: .*?(?:detected (?:expedited )?stall|timer wakeup didn't happen|kthread starved)")
+
+
 class MainLoop:
     def __init__(self):
         self.counter = None
@@ -30,7 +34,7 @@ class MainLoop:
         if self.samples < 2:
             raise ValueError("Missing QEMU main thread samples")
         print(f"QEMU main thread: {self.samples} samples, longest unchanged interval {self.longest:.2f} s")
-        if re.search(rb"rcu: .*?(?:detected stall|timer wakeup didn't happen|kthread starved)", log):
+        if RCU_STALL.search(log):
             raise ValueError("RCU stall in observed guest")
         if self.longest >= 3:
             raise ValueError("QEMU main thread unscheduled for at least 3 s")

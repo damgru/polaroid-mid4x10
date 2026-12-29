@@ -810,8 +810,17 @@ In the four-core DW SD run with the trial finalizer priority, two RCU
 stall samples 10.49 guest seconds apart showed CPU 0 in
 `v7wbi_flush_kern_tlb_range` under `__purge_vmap_area_lazy` on a
 deferred BPF cleanup worker. The current address advanced while the end
-address stayed fixed. The VM continued. There is no physical RK3126
-measurement for this path.
+address stayed fixed. A third report at 3514.04 guest seconds showed
+the same worker and stack with a different end address. The VM continued.
+There is no physical RK3126 measurement for this path.
+
+The LVDS desktop verdict rejects RCU stalls after collecting the trace.
+A desktop process exit retains its specific error. Both the host loop
+watch and idle polling replay also recognize expedited stalls, including
+the shortened report when a full stack cannot be printed. For the
+private baseline set DW_RCU_QUAD_LOG to the merged console and run
+`python3 -B -m unittest discover -s polaroid -p test_loop_watch.py`.
+The replay checks each of the three messages independently.
 
 For the comparison only, apply the following to the separate LVDS
 render source below before building into a fresh output directory.

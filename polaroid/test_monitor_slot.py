@@ -627,6 +627,20 @@ cmd() { echo "$i $*"; }
         with self.assertRaisesRegex(ValueError, "requires --dw-desktop"):
             early(Path("unused"), dw_stock_preload=True)
 
+    def test_lvds_expedited_stall(self):
+        from monitor_slot import boot
+        log = b"[ 2984.8] rcu: INFO: rcu_sched detected expedited stalls on CPUs/tasks:\r\n"
+        with tempfile.TemporaryDirectory() as tmp, patch("monitor_slot.subprocess.check_output", return_value=""), \
+                patch("ram.secure_guest.boot", return_value=(log, b"")), \
+                patch("monitor_slot.verify_slot_boot") as verify:
+            root = Path(tmp)
+            tree = root / "sd.dtb"
+            tree.touch()
+            with self.assertRaisesRegex(ValueError, "RCU stall"):
+                boot(root, root, root, None, tree, 0x65600000, 0x65bf0000, b"ramdisk",
+                     lvds=True, desktop=True)
+            verify.assert_not_called()
+
     def test_video_budget(self):
         from unittest.mock import Mock
         from tee_webvideo import Video, START
