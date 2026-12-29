@@ -24,7 +24,7 @@ def host_tests(jdk):
     java_tests(jdk, SOURCE, "org.mid4x10.webprobe", "Tiles")
 
 
-def video_fixture():
+def video_fixture(*, srgb=False):
     # 4 seconds at 2 fps. Two long holds tolerate dropped intermediate frames.
     colors = ((81, 90, 240), (145, 54, 34), (41, 240, 110), (210, 16, 146))
     raw = bytearray()
@@ -37,11 +37,12 @@ def video_fixture():
     ffmpeg = ["ffmpeg", "-v", "error", "-xerror", "-threads", "1"]
     with tempfile.TemporaryDirectory() as tmp:
         path = Path(tmp) / "fixture.webm"
+        color = ["-vf", "setparams=color_primaries=bt709:color_trc=iec61966-2-1"] if srgb else []
         subprocess.run([*ffmpeg, "-f", "rawvideo", "-pixel_format", "yuv420p",
                         "-video_size", "160x96", "-framerate", "2", "-i", "pipe:0",
                         "-c:v", "libvpx-vp9", "-threads", "1", "-lossless", "1",
                         "-g", "4", "-auto-alt-ref", "0", "-lag-in-frames", "0",
-                        "-colorspace", "smpte170m", "-color_range", "tv",
+                        "-colorspace", "smpte170m", "-color_range", "tv", *color,
                         "-fflags", "+bitexact", "-flags:v", "+bitexact", path],
                        input=raw, check=True)
         decoded = subprocess.check_output([*ffmpeg, "-i", path, "-threads", "1",
@@ -53,7 +54,8 @@ def video_fixture():
 
 def build(aosp, product, out, *, video=False, video_debug=False, video_repeat=False, video_window=False,
           video_window_control=False, video_window_software=False, video_window_play=False,
-          video_window_frame=False, video_window_viewport=False):
+          video_window_frame=False, video_window_viewport=False, video_window_srgb=False):
+    video_window_viewport = video_window_viewport or video_window_srgb
     if video_window_viewport and (video_window_frame or video_window_play or video_window_control
                                   or video_window_software):
         raise ValueError("use separate profiles for viewport and other window experiments")
@@ -69,7 +71,9 @@ def build(aosp, product, out, *, video=False, video_debug=False, video_repeat=Fa
     if video_repeat and video_window:
         raise ValueError("Window sampling requires a single playback")
     video_debug = video_debug or video_repeat or video_window
-    assets = video_fixture() if video or video_debug else {}
+    assets = {}
+    if video or video_debug:
+        assets = video_fixture(srgb=True) if video_window_srgb else video_fixture()
     if video_debug:
         assets["video.marker"] = b"1"
     if video_window:
@@ -155,6 +159,8 @@ if __name__ == "__main__":
                        help="hold the first VP9 frame on requestVideoFrameCallback")
     modes.add_argument("--video-window-viewport", action="store_true",
                        help="sample video at device width with a magenta page background")
+    modes.add_argument("--video-window-srgb", action="store_true",
+                       help="viewport trial with explicit BT.709 primaries and sRGB transfer metadata")
     modes.add_argument("--video-window-control", action="store_true",
                        help="compare a failed first video frame with visible Canvas, never accept playback")
     modes.add_argument("--video-repeat", action="store_true", help="recreate WebView and replay the VP9 fixture")
@@ -176,6 +182,7 @@ if __name__ == "__main__":
             build(*paths, video=args.video, video_debug=args.video_debug, video_repeat=args.video_repeat,
                   video_window=args.video_window, video_window_control=args.video_window_control,
                   video_window_software=args.video_window_software, video_window_play=args.video_window_play,
-                  video_window_frame=args.video_window_frame, video_window_viewport=args.video_window_viewport)
+                  video_window_frame=args.video_window_frame, video_window_viewport=args.video_window_viewport,
+                  video_window_srgb=args.video_window_srgb)
     except (ValueError, OSError, subprocess.CalledProcessError) as error:
         parser.error(str(error))

@@ -27,6 +27,7 @@
     "First four-core pinned audio guest passed first Canvas but failed 60 focused window reads with no copy errors. Added --window-frame to DW replay for strict callback and both commits. Built fresh frame and play probes with only the APK delta, e2fsck and 152 ODEX checks passed in both. Started two private boots.",
     "Added opt-in viewport plus magenta background profile and 36-point aggregate coverage diagnostics. Ran FFmpeg/JDK fixtures and window replay tests. 79 passed, 32 skipped. Verified APK marker set, single-file image delta and 152 ODEX references.",
     "Frame callback guest passed both Launcher3 checks, then reported a 250003ms NotificationShade focus ANR, lost SystemUI and failed video timeout before callback. Separate viewport trial failed WM Shell startup before video.",
-    "Replayed first ten quad render-restored trials. Eight reached two launcher focus checks plus brightness and USB, seven reached FRAME_FIRST, three failed 60 pixel mismatches, five timed out and two stopped before WebView. Six of eight video boots restarted audioserver."
+    "Replayed first ten quad render-restored trials. Eight reached two launcher focus checks plus brightness and USB, seven reached FRAME_FIRST, three failed 60 pixel mismatches, five timed out and two stopped before WebView. Six of eight video boots restarted audioserver.",
+    "Viewport first mismatch COLOR_DRIFT 9 correct 0 misplaced 0 magenta 27 other. Failed all 60. Play repeat failed timeout before first commit. Added sRGB viewport profile, verified ffprobe metadata and all 8 packet hashes and times. Only fixture.webm changed among non-signature APK entries. 27 tests passed."
   ]
 }

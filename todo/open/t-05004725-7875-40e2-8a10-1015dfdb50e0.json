@@ -12,6 +12,7 @@
     "agent:codex"
   ],
   "notes": [
-    "Confirmed R8 map and byte-identical APK for the failed viewport trial. Position 122 resolves to SystemUIInitializer.setupWmComponent line 167. Switched config_enableShellMainThread only in private resource trial. Regenerated three DEX and ARM pair. Checked image has only SystemUI trio changed, started VM with thread sample."
+    "Confirmed R8 map and byte-identical APK for the failed viewport trial. Position 122 resolves to SystemUIInitializer.setupWmComponent line 167. Switched config_enableShellMainThread only in private resource trial. Regenerated three DEX and ARM pair. Checked image has only SystemUI trio changed, started VM with thread sample.",
+    "First shared thread guest showed original SystemUI with FinalizerDaemon and wmshell.anim and no wmshell.main. Passed both desktop checks plus audio to first VP9 Canvas. Insufficient evidence to change the product."
   ]
 }

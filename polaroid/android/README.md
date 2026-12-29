@@ -2552,6 +2552,12 @@ PID. Look for wmshell.anim and FinalizerDaemon with no wmshell.main.
 Recheck process survival and Launcher3 focus. Sharing the main looper
 can increase UI contention. Keep this experiment outside the product.
 
+In the first shared-thread run the original SystemUI process had
+FinalizerDaemon and wmshell.anim without a separate wmshell.main.
+The early and final Launcher3 samples, boot broadcast, brightness,
+USB and audio continuity through the first Canvas frame passed.
+One run does not establish a stability improvement.
+
 A separate four-core video callback run completed both launcher checks
 and then reported a NotificationShade focus ANR (250003 ms). The
 SystemUI trace had begun before the wake confirmation. Its main thread
@@ -7194,6 +7200,22 @@ and `other` counts all remaining points. These are aggregate color
 observations only. No raw image data is logged. At most four changing
 signatures are reported per phase. Magenta can also occur in a
 corrupted video frame, so the count alone cannot prove a layout issue.
+
+The shared-thread viewport run reached the first window commit.
+The first mismatch was COLOR_DRIFT with 9 correct points, 0 misplaced,
+0 magenta and 27 other. All 60 window copies missed without errors or
+focus loss. The separate repeat of the play-first profile passed both
+desktop checks and reached the first Canvas sample. Its 600 s deadline
+expired before the first window commit. Neither run restarted audio.
+
+Use `--video-window-srgb` to repeat the viewport experiment with explicit
+BT.709 primaries and the IEC 61966-2-1 transfer function. This keeps the
+SMPTE 170M matrix and limited range. On the host, ffprobe verified the
+new fields and identical payload hashes and timestamps for all eight
+packets. Among APK entries outside META-INF only assets/fixture.webm
+changed. The video, viewport and window markers are shared. Keep the
+APK with the private test record because the console alone cannot
+distinguish the two streams. Use the same `--video-window` checks.
 
 These observations do not identify a faulty decoder or surface by
 themselves. They never qualify a failed sample for playback. FFmpeg

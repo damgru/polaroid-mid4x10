@@ -238,6 +238,18 @@ class WindowVideoTest(unittest.TestCase):
             self.assertFalse(passed(log, video=True, video_window=True))
             self.assertFalse(passed(log, video_repeat=True, video_window=True))
 
+    def test_explicit_srgb_keeps_viewport_profile(self):
+        with patch("android.build_webview_probe.video_fixture", return_value={}) as fixture, \
+                patch("android.build_webview_probe.build_fixture") as package:
+            build(None, None, None, video_window_srgb=True)
+            fixture.assert_called_once_with(srgb=True)
+            self.assertEqual(package.call_args.args[-1], {"window.marker": b"1", "video.marker": b"1",
+                                                        "viewport.marker": b"1"})
+        for other in ("video_window_control", "video_window_software", "video_repeat",
+                      "video_window_frame", "video_window_play"):
+            with self.assertRaises(ValueError):
+                build(None, None, None, video_window_srgb=True, **{other: True})
+
     def test_control_is_opt_in(self):
         with patch("android.build_webview_probe.video_fixture", side_effect=dict), \
                 patch("android.build_webview_probe.build_fixture") as package:

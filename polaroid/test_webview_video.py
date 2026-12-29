@@ -24,6 +24,23 @@ class WebVideoTest(unittest.TestCase):
             "-of", "json", "pipe:0"], input=payload))
         self.assertEqual(probe["streams"], [dict(codec_name="vp9", width=160, height=96,
                                                   color_range="tv", color_space="smpte170m")])
+        tagged = video_fixture(srgb=True)
+        self.assertEqual(assets["video.js"], tagged["video.js"])
+
+        def packets(data):
+            return json.loads(subprocess.check_output([
+                "ffprobe", "-v", "error", "-show_entries",
+                "stream=color_space,color_range,color_primaries,color_transfer:packet=pts_time,data_hash",
+                "-show_data_hash", "sha256", "-of", "json", "pipe:0"], input=data))
+
+        original = packets(payload)
+        explicit = packets(tagged["fixture.webm"])
+        self.assertEqual(explicit["streams"], [dict(color_space="smpte170m", color_range="tv",
+                                                     color_primaries="bt709", color_transfer="iec61966-2-1")])
+        self.assertEqual(len(original["packets"]), 8)
+        for packet in original["packets"]:
+            self.assertRegex(packet["data_hash"], r"^SHA256:[0-9a-f]{64}$")
+        self.assertEqual(explicit["packets"], original["packets"])
         self.assertEqual(float(probe["format"]["duration"]), 4)
         self.assertEqual([float(frame["pts_time"]) for frame in probe["frames"]], [i / 2 for i in range(8)])
         rgb = subprocess.check_output(["ffmpeg", "-v", "error", "-threads", "1", "-i", "pipe:0",
