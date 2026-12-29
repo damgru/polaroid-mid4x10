@@ -3640,14 +3640,14 @@ python3 -B polaroid/check_audio_port_timeout.py "$CONTROL_LOG"
 python3 -B polaroid/check_audio_port_timeout.py "$TRIAL_LOG" --through-first-frame
 ```
 
-| Four virtual cores, 1 GiB | Control | Audio pins |
-| --- | ---: | ---: |
-| Service wall time (µs) | 4410340 | 785141 |
-| Thread CPU (µs) | 212130 | 114266 |
-| Manager and copy (µs) | 3435959 | 556773 |
-| Runnable delay (ns) | 42317501 | 10218125 |
-| Major faults | 13 | 4 |
-| Original audio services through first frame | Restarted | Uninterrupted |
+| Four virtual cores, 1 GiB | Control | Audio pins | Audio pins repeat |
+| --- | ---: | ---: | ---: |
+| Service wall time (µs) | 4410340 | 785141 | 2780518 |
+| Thread CPU (µs) | 212130 | 114266 | 235676 |
+| Manager and copy (µs) | 3435959 | 556773 | 969421 |
+| Runnable delay (ns) | 42317501 | 10218125 | 678506498 |
+| Major faults | 13 | 4 | 5 |
+| Original audio services through first frame | Restarted | Uninterrupted | Restarted |
 
 In the pinned guest, the first Canvas check passed. PixelCopy returned
 60 color mismatches with no copy errors or loss of focus. Playback
@@ -3659,10 +3659,14 @@ in addition to the two pixel checks. The regular `--window` profile
 still accepts older probes without callback logging.
 
 The first-frame mode rejected five previous logs with audio restarts.
-It accepts a failed pixel check independently of audio survival. This
-is a single pair with different host load and an extra pinner dump
-on the trial. It cannot establish causality or audible playback from
-the muted clip. The default product overlay remains unchanged.
+It accepts a failed pixel check independently of audio survival.
+The repeat confirmed the same 1318912 pinned bytes and passed the
+desktop checks. TimeCheck still reported 5041.5464 ms elapsed. The
+instrumented interval covers only part of the call. The original
+audioserver aborted and both audio HALs also restarted before the first
+Canvas sample. The continuity check rejected the repeat. Pinning these
+libraries alone does not reliably prevent the timeout. Host load varies
+and the clip is muted. The default product overlay remains unchanged.
 
 ### Private QEMU AudioRecord input probe
 

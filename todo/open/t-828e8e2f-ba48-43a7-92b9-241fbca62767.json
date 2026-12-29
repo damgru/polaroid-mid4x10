@@ -14,6 +14,7 @@
   "notes": [
     "Reproduced original framework-res.apk byte for byte. Matching signer, only resources.arsc changed and complete aapt2 delta is the three audio library paths. 1318912 bytes requested with 4 KiB pages. Seven tests passed. Quad guest started from scheduling probe control with an extra dumpsys pinner snapshot.",
     "First quad PinnerService snapshot confirmed 1318912 bytes, port call 785141 us versus 4410340 us, 4 versus 13 major faults, no audio restart through first muted VP9 frame. 26 tests passed, two skipped. Five prior restarted traces rejected. Repetition launched with identical disk.",
-    "First pinned guest retained audio through the end of the failed PixelCopy check. Started a repeat from the same base."
+    "First pinned guest retained audio through the end of the failed PixelCopy check. Started a repeat from the same base.",
+    "Repeat passed pinned total 1318912 and desktop. Service 2780518 us, 5 major faults. TimeCheck 5041.5464 ms and SIGABRT. Both HALs and audioserver restarted before FRAME_FIRST. Pinning alone insufficient, leave product unchanged."
   ]
 }
