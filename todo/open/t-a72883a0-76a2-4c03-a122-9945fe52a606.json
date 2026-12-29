@@ -12,6 +12,7 @@
     "agent:codex"
   ],
   "notes": [
-    "Mapped the affected ARM RenderThread sample to the RGBA8 packer. Added private --vm-neon-pack and ARM differential benchmark. Clang and GCC byte parity passed. Clang mixed median 3220.09 to 1055.82 CPU ms per eight frames in QEMU user mode. Built and packaged Android Mesa, verified NEON disassembly and only Gallium changed in EGL system."
+    "Mapped the affected ARM RenderThread sample to the RGBA8 packer. Added private --vm-neon-pack and ARM differential benchmark. Clang and GCC byte parity passed. Clang mixed median 3220.09 to 1055.82 CPU ms per eight frames in QEMU user mode. Built and packaged Android Mesa, verified NEON disassembly and only Gallium changed in EGL system.",
+    "Fresh enforcing ARM32 guest with only Gallium changed passed standard and full padded EGL comparisons. Swapped chroma control failed as expected. Started same callback desktop image with only new Gallium."
   ]
 }

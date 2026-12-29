@@ -795,8 +795,12 @@ runs under QEMU user mode with AOSP Clang and the Linux ARM sysroot
 
 These timings cover one conversion in isolation. They do not measure
 Android frame rate, the cost of the full rendering path or physical
-Mali performance. Check the actual ARM library for NEON instructions
-and repeat the guest EGL tests before trying the launcher.
+Mali performance. The packaged ARM library contained vector min and
+narrow instructions in the selected function. Only libgallium_dri.so
+changed on the disposable EGL image. The enforcing ARM guest passed
+the baseline and padded YV12 tests, including the negative swapped
+chroma control. These checks cover EGL output. They do not prove the
+amount of time spent in the new conversion loop.
 
 ### Rockchip LVDS in the ARM guest
 
