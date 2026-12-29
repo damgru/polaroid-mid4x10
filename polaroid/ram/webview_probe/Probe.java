@@ -61,7 +61,7 @@ public final class Probe extends Activity {
 
     private int lastWidth, lastHeight;
     private boolean canvasDiagnostic, softwareVideo, softwareDrawn;
-    private boolean windowControl, showingControl, playFirst;
+    private boolean windowControl, showingControl, playFirst, frameFirst;
     private int controlSamples;
     private boolean visualReady;
     private boolean drawnAfterVisual;
@@ -88,12 +88,13 @@ public final class Probe extends Activity {
         canvasDiagnostic = enabled("canvas.marker");
         videoDebug = video && enabled("video.marker");
         videoWindow = videoDebug && enabled("window.marker");
+        frameFirst = videoWindow && enabled("frame.marker");
         playFirst = videoWindow && enabled("play.marker");
         windowControl = videoWindow && enabled("control.marker");
         softwareVideo = videoWindow && enabled("software.marker");
         repeat = videoDebug && enabled("repeat.marker");
         if (videoWindow && (repeat || (softwareVideo && windowControl)
-                || (playFirst && (softwareVideo || windowControl)))) end("FAIL profile");
+                || (playFirst && frameFirst) || ((playFirst || frameFirst) && (softwareVideo || windowControl)))) end("FAIL profile");
         else openPage();
     }
 
@@ -238,7 +239,7 @@ public final class Probe extends Activity {
             String data = Base64.encodeToString(stream.readAllBytes(), Base64.NO_WRAP);
             if (videoDebug) Log.i(DIAG, "EVALUATE");
             web.evaluateJavascript(program + "('" + data + "'," + videoDebug + "," + videoWindow + "," + windowControl
-                    + "," + playFirst + ")", ignored -> {
+                    + "," + playFirst + "," + frameFirst + ")", ignored -> {
                 if (done) return;
                 if (videoDebug) Log.i(DIAG, "EVALUATED");
                 pollVideo();
@@ -273,7 +274,7 @@ public final class Probe extends Activity {
                     }
                     result = result.substring(1, split);
                 }
-                if (result != null && result.matches("\"(media|seek|metadata|first|play|canvas|time|end|last|unsupported)\"")) {
+                if (result != null && result.matches("\"(media|seek|metadata|first|play|canvas|time|end|last|unsupported|callback)\"")) {
                     end("FAIL " + result.substring(1, result.length() - 1));
                     return;
                 }
@@ -287,6 +288,7 @@ public final class Probe extends Activity {
                     return;
                 }
                 boolean first = reported < 2 && stage == 2;
+                if (first && frameFirst) Log.i(DIAG, "FRAME_CALLBACK");
                 while (reported < stage) Log.i(tag, STAGES[reported++]);
                 if (videoWindow && (first || stage == STAGES.length)) {
                     attempts = 0;

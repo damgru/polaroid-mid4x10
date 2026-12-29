@@ -3,7 +3,7 @@ const assert = require('node:assert/strict');
 const script = require('node:fs').readFileSync(__dirname + '/video.js', 'utf8');
 const colors = [[255, 0, 0], [0, 255, 0], [0, 0, 255], [255, 255, 0]];
 
-function run(mode, debug = false, sampleWindow = false, control = false, bounds = {}, playFirst = false) {
+function run(mode, debug = false, sampleWindow = false, control = false, bounds = {}, playFirst = false, frameFirst = false) {
     let timer, loads = 0, plays = 0;
     const window = {innerWidth: 1024, innerHeight: 600};
     const viewport = {left: 0, top: 0, width: window.innerWidth, height: window.innerHeight};
@@ -36,7 +36,13 @@ function run(mode, debug = false, sampleWindow = false, control = false, bounds 
         getContext: () => context,
         getBoundingClientRect: () => ({...viewport, ...bounds.canvas}),
     };
+    let callback;
     const video = {
+        requestVideoFrameCallback: mode === "missing" ? undefined : cb => {
+            assert.equal(plays, 0);
+            if (mode === "throws") throw new Error();
+            callback = cb;
+        },
         videoWidth: 160, videoHeight: 96, readyState: 2, paused: true, ended: false,
         style: {},
         getBoundingClientRect: () => ({...viewport, ...bounds.video}),
@@ -76,7 +82,7 @@ function run(mode, debug = false, sampleWindow = false, control = false, bounds 
         return 'blob:test';
     }};
     const init = new Function('document', 'window', 'URL', 'setTimeout',
-                              script + "('AA=='," + debug + "," + sampleWindow + "," + control + "," + playFirst + ")");
+                              script + "('AA=='," + debug + "," + sampleWindow + "," + control + "," + playFirst + "," + frameFirst + ")");
     init(document, window, URL, (cb, ms) => {
         assert.equal(ms, 15000);
         timer = cb;
@@ -94,9 +100,22 @@ function run(mode, debug = false, sampleWindow = false, control = false, bounds 
     }
     if (debug) {
         video.onloadedmetadata();
-        if (!playFirst) assert.equal(window.midTrace(), 12210000);
+        if (!playFirst && !frameFirst) assert.equal(window.midTrace(), 12210000);
     }
-    if (playFirst) {
+    if (frameFirst) {
+        if (mode === 'missing' || mode === 'throws') return window.midVideo();
+        assert.equal(plays, 1);
+        assert.equal(video.playbackRate, 0.125);
+        video.onloadeddata();
+        if (mode !== 'beforePlaying') video.onplaying();
+        assert.equal(draws, 0);
+        assert.equal(window.midVideo(), 0);
+        if (mode === 'pending') return window.midVideo();
+        video.currentTime = mode === 'kickLate' ? 0.5 : 0.1;
+        const times = {late: 0.5, negative: -1, invalid: NaN};
+        callback(0, mode === 'empty' ? null : {mediaTime: times[mode] ?? 0});
+        if (mode === 'beforePlaying') video.onplaying();
+    } else if (playFirst) {
         assert.equal(timer, undefined);
         assert.equal(plays, 1);
         assert.equal(video.playbackRate, 0.125);
@@ -129,7 +148,7 @@ function run(mode, debug = false, sampleWindow = false, control = false, bounds 
     assert(plays <= 1);
     if (sampleWindow && window.midVideo() === 2) {
         assert.equal(video.paused, true);
-        assert.equal(plays, playFirst || mode.startsWith('kick') ? 1 : 0);
+        assert.equal(plays, playFirst || frameFirst || mode.startsWith('kick') ? 1 : 0);
         if (mode === 'kickRewind') video.currentTime = 0;
         if (mode === 'invalidTime') video.currentTime = NaN;
         if (mode === 'seeking') video.seeking = true;
@@ -144,7 +163,7 @@ function run(mode, debug = false, sampleWindow = false, control = false, bounds 
                 assert.equal(window.midResume(), false);
             } else assert.equal(visible, video);
             if (result === 'READY') assert.deepEqual(hits, ['video', 'canvas']);
-            assert.equal(plays, playFirst || mode.startsWith('kick') ? 1 : 0);
+            assert.equal(plays, playFirst || frameFirst || mode.startsWith('kick') ? 1 : 0);
             return result;
         }
         if (['lateResume', 'kickRewind', 'invalidTime', 'seeking'].includes(mode)) {
@@ -223,3 +242,9 @@ for (const [mode, verdict] of Object.entries({
     ok: 5, noPlaying: 0, blocked: 'play', kickSlowDraw: 5, stale: 'last',
     kickLate: 'metadata', kickNoPause: 'metadata', kickAdvanceDuringRead: 'metadata',
 })) assert.equal(run(mode, true, true, false, {}, true), verdict, mode);
+
+for (const [mode, verdict] of Object.entries({
+    ok: 5, beforePlaying: 5, pending: 0, missing: 'callback', throws: 'callback',
+    late: 'callback', negative: 'callback', invalid: 'callback', empty: 'callback',
+    kickLate: 'metadata', kickNoPause: 'metadata', stale: 'last', wrong: 'first',
+})) assert.equal(run(mode, true, true, false, {}, false, true), verdict, mode);

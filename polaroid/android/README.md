@@ -6281,6 +6281,24 @@ pauses on the playing event. It rejects a sample outside [0, 0.5) seconds
 and retains both Canvas and window checks. A playing event alone does
 not prove presentation. Use a separate APK for each layer control.
 
+To separate the playing event from submission to the compositor, use
+a third APK in another fresh guest.
+
+```sh
+python3 -B polaroid/android/build_webview_probe.py --video-window-frame "$AOSP" "$PRODUCT" "$OUT"
+# Install this APK in the private guest and launch VIDEO as above.
+python3 -B polaroid/check_webview_probe.py --video-window-frame "$LOGCAT"
+```
+
+This variant registers requestVideoFrameCallback before play. Neither
+loadeddata nor playing can start the readback. The callback must report
+a finite mediaTime in [0, 0.5) seconds. The paused player must still be
+in that interval before and after the Canvas check. A missing API, late
+frame or timeout leaves presentation unverified. The checker requires
+one FRAME_CALLBACK from the activity thread before FRAME_FIRST, both
+frame commits and the complete window playback sequence. Old logs can
+still be checked with the generic window option.
+
 To isolate WebView layer rendering, use a separate APK in a fresh VM.
 
 ```sh

@@ -1,5 +1,5 @@
 // Only called by the VIDEO action with an in-package VP9 fixture.
-((encoded, debug = false, sampleWindow = false, control = false, playFirst = false) => {
+((encoded, debug = false, sampleWindow = false, control = false, playFirst = false, frameFirst = false) => {
     const v = document.createElement('video');
     const canvas = document.createElement('canvas');
     canvas.width = v.width = 160;
@@ -80,6 +80,7 @@
             if (sampleWindow) {
                 if (kick) v.pause();
                 if (!heldFirstFrame()) return fail('metadata');
+                if (frameFirst) playing = false;
                 holding = true;
             }
             if (!check(0)) return fail('first');
@@ -91,9 +92,9 @@
             else v.play().catch(() => fail('play'));
         } catch (_) { fail('canvas'); }
     }
-    v.onloadeddata = () => { data = true; if (!playFirst) first(); };
+    v.onloadeddata = () => { data = true; if (!playFirst && !frameFirst) first(); };
     v.onplaying = () => {
-        if (kick && v.readyState >= 2) first();
+        if (!frameFirst && kick && v.readyState >= 2) first();
         if (!holding) playing = true;
     };
     v.ontimeupdate = () => {
@@ -126,7 +127,17 @@
                 });
             } catch (_) { fail('play'); }
         };
-        if (playFirst) {
+        if (frameFirst) {
+            if (typeof v.requestVideoFrameCallback !== 'function') return fail('callback');
+            try {
+                v.requestVideoFrameCallback((_, frame) => {
+                    if (!frame || !Number.isFinite(frame.mediaTime) ||
+                        frame.mediaTime < 0 || frame.mediaTime >= 0.5) return fail('callback');
+                    first();
+                });
+            } catch (_) { return fail('callback'); }
+            startSlowly();
+        } else if (playFirst) {
             // Wait for playing rather than sampling the pre-playback poster.
             startSlowly();
         } else {

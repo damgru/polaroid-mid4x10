@@ -234,6 +234,7 @@ class WindowVideoTest(unittest.TestCase):
                 patch("android.build_webview_probe.build_fixture") as package:
             for options, markers in (
                     (dict(video_window_control=True), {"video", "window", "control"}),
+                    (dict(video_window_frame=True), {"video", "window", "frame"}),
                     (dict(video_window_play=True), {"video", "window", "play"}),
                     (dict(video_window_software=True), {"video", "window", "software"}),
                     (dict(video_window=True), {"video", "window"}),
@@ -251,6 +252,38 @@ class WindowVideoTest(unittest.TestCase):
         for other in ("video_window_control", "video_window_software", "video_repeat"):
             with self.assertRaises(ValueError):
                 build(None, None, None, video_window_play=True, **{other: True})
+            with self.assertRaises(ValueError):
+                build(None, None, None, video_window_frame=True, **{other: True})
+        with self.assertRaises(ValueError):
+            build(None, None, None, video_window_frame=True, video_window_play=True)
+
+    def test_frame_callback(self):
+        callback = STAMP + b"10075 182 182 I MidVideoDiag: FRAME_CALLBACK\n"
+        first = STAMP + b"10075 182 182 I MidWebPixels: committed=first\n"
+        last = first.replace(b"first", b"last")
+        trace = WINDOW.replace(WINDOW_ROWS[6], callback + WINDOW_ROWS[6]).replace(
+            WINDOW_ROWS[8], first + WINDOW_ROWS[8]).replace(WINDOW_ROWS[12], last + WINDOW_ROWS[12])
+        self.assertTrue(passed(trace, video_window_frame=True))
+        self.assertTrue(video_passed(trace, window=True))
+        self.assertFalse(passed(trace, video_window_frame=True, video_window_software=True))
+        for row in (callback, first, last):
+            self.assertFalse(passed(trace.replace(row, b""), video_window_frame=True))
+        for bad in (callback * 2, callback.replace(b"182 182", b"182 183"),
+                    callback.replace(b"10075", b"10076"), callback.replace(b" I ", b" W "),
+                    first.replace(b"committed=first", b"layer=software") + callback):
+            self.assertFalse(passed(trace.replace(callback, bad), video_window_frame=True))
+        for index in (4, 8):
+            late = trace.replace(callback, b"").replace(WINDOW_ROWS[index], callback + WINDOW_ROWS[index])
+            self.assertFalse(passed(late, video_window_frame=True))
+        with tempfile.TemporaryDirectory() as temp:
+            path = Path(temp) / "window"
+            path.write_bytes(trace)
+            script = Path(__file__).with_name("check_webview_probe.py")
+            cmd = [sys.executable, "-B", script, "--video-window-frame", path]
+            result = subprocess.run(cmd, capture_output=True, check=True)
+            self.assertEqual(result.stdout, b"PASS VP9_WEBM_WINDOW frame callback\n")
+            path.write_bytes(WINDOW)
+            self.assertEqual(subprocess.run(cmd, capture_output=True).returncode, 2)
 
     def test_software_video_layer(self):
         layer = STAMP + b"10075 182 182 I MidWebPixels: layer=software\n"
