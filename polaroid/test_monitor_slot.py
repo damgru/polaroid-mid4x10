@@ -924,6 +924,25 @@ cmd() { echo "$i $*"; }
                          (b"not responding", b"not responding in private data")):
             self.assertEqual(desktop_exit_report(start + anr.replace(old, new) + died), basic)
 
+    def test_desktop_exit_finalizer_attribution(self):
+        from monitor_slot import desktop_exit_report
+        start = b"I/am_proc_start(  611): [0,1609,10066,com.android.launcher3,bound-service,{}]\n"
+        died = b"I/am_proc_died(  611): [0,1609,com.android.launcher3,0,2]\n"
+        tag = b"E/AndroidRuntime( 1609): "
+        failure = (tag + b"FATAL EXCEPTION: FinalizerWatchdogDaemon\r\n"
+                   + tag + b"Process: com.android.launcher3, PID: 1609\r\n"
+                   + tag + b"java.util.concurrent.TimeoutException: android.content.res.ApkAssets.finalize()"
+                   b" timed out after 10 seconds\r\n"
+                   + tag + b"\tat android.content.res.ApkAssets.nativeDestroy(Native Method)\r\n")
+        basic = "desktop process exited during LVDS observation: com.android.launcher3"
+        for resource in (b"ApkAssets", b"AssetManager"):
+            log = start + failure.replace(b"ApkAssets", resource) + died
+            self.assertEqual(desktop_exit_report(log), basic + " after " + resource.decode() + " finalizer timeout")
+        for old, new in ((b"1609", b"1610"), (b"launcher3", b"systemui"), (b"10 seconds", b"1 second"),
+                         (b"ApkAssets", b"AssetManager"), (b"nativeDestroy", b"other")):
+            self.assertEqual(desktop_exit_report(start + failure.replace(old, new, 1) + died), basic)
+        self.assertEqual(desktop_exit_report(start + died + failure), basic)
+
     def test_dw_desktop_brightness_stop_policy(self):
         surface = b"init: ... started service 'surfaceflinger' has pid 315\n"
         sweep = b"MID4X10-brightness-end\r\n"

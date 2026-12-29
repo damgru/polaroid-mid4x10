@@ -360,6 +360,15 @@ def desktop_exit_report(log):
             detail = package.decode("ascii")
             if re.compile(anr, re.M).search(log, event.end(), death.start()):
                 detail += " after ContentProvider ANR"
+            runtime = rb"^E/AndroidRuntime\( *" + pid + rb"\): "
+            timeout = (runtime + rb"FATAL EXCEPTION: FinalizerWatchdogDaemon\r*\n"
+                       + runtime + rb"Process: " + re.escape(package) + rb", PID: " + pid + rb"\r*\n"
+                       + runtime + rb"java\.util\.concurrent\.TimeoutException: android\.content\.res\."
+                       rb"(ApkAssets|AssetManager)\.finalize\(\) timed out after 10 seconds\r*\n"
+                       + runtime + rb"[ \t]+at android\.content\.res\.\1\.nativeDestroy\(Native Method\)\r*\n")
+            match = re.compile(timeout, re.M).search(log, event.end(), death.start())
+            if match:
+                detail += " after " + match[1].decode("ascii") + " finalizer timeout"
             return "desktop process exited during LVDS observation: " + detail
     return None
 

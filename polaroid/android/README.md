@@ -1164,6 +1164,17 @@ only for completed tasks. A stalled thread can retain multiple contexts.
 Compare Launcher3 restarts, memory pressure and progress to the video
 test before considering wider use. Keep this experiment out of tablet builds.
 
+In the first single-core guest, Launcher3 gained focus and logged four
+completed retirements. The longest queue interval was 670,843 µs and the
+longest destruction took 961,619 µs. Launcher3 subsequently died before
+the boot broadcast finished. FinalizerWatchdogDaemon reported a ten-second
+ApkAssets.finalize timeout with nativeDestroy at the top of the stack.
+This run did not contain ApkAssets timing samples for that process. The
+stack cannot separate scheduling delays from CPU work. The monitor now
+matches the process name, PID, exception and native frame between process
+start and death. Repeat with ApkAssets timing enabled and one guest at
+a time before drawing performance conclusions.
+
 #### Compare SurfaceFlinger main thread priorities
 
 Start with a no-animation VM copy from the next section. Use its
