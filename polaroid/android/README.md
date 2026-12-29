@@ -7419,6 +7419,40 @@ the last readback, setting, display dump or pending backlight state.
 The observation budget and pass criteria remain unchanged. The new
 categories have been exercised with simulated Android commands only.
 
+#### Measure the WebView fixture at the AudioFlinger mixer
+
+This diagnostic is for a disposable VM playing only the synthetic
+440 Hz and 880 Hz test clip. Use a separate Android 17 build tree with
+the same audio strategy patch and split memfd policy as the control.
+
+```sh
+PYTHONPATH=polaroid python3 -B -m unittest test_tone_meter test_web_audio
+cp "$PORT/polaroid/android/MidToneMeter.h" "$AOSP/frameworks/av/services/audioflinger/"
+git -C "$AOSP/frameworks/av" apply --check "$PORT/polaroid/android/mid4x10-vm-tone.patch"
+git -C "$AOSP/frameworks/av" apply "$PORT/polaroid/android/mid4x10-vm-tone.patch"
+# In the configured VM build shell
+m audioserver systemimage
+```
+
+Include AudioFlinger:I, AAudio:V and AudioTrack:V in the private
+uid/threadtime video logcat filter. After the resumed Opus trial run
+
+```sh
+python3 -B polaroid/check_web_audio.py --mixer "$LOGS/normal.log"
+```
+
+The optional meter counts frames accepted by the normal playback sink
+on one 44.1 kHz stereo PCM16 thread. It classifies complete 4410-frame
+blocks by energy at both test frequencies. Silence means exact zeros.
+An incomplete tail is reported separately. It logs cumulative counts
+at one-second audio intervals and standby, without exporting PCM.
+The host fixture decodes to 20 low and 20 high blocks. Leading silence
+or timing shifts can move a transition inside a block. Other audio,
+different channel levels and distortion can also fail classification.
+Only use the totals with one complete mixer interval between the two
+window markers. The diagnostic adds CPU cost on the mixer thread.
+It cannot measure hardware output, unique samples or lip sync.
+
 #### First complete VP9 window run in the four-core VM
 
 The first sRGB run passed on four virtual ARMv7 cores with 1 GiB RAM,

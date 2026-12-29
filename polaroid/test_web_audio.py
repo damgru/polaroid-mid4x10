@@ -28,3 +28,23 @@ class WebAudioTest(unittest.TestCase):
                     good + worker + b"E AudioTrack: failure\n"):
             with self.assertRaises(ValueError):
                 measure(before + bad + after)
+
+        server = b"init: ... started service 'audioserver' has pid 35\n"
+        prefix = b"12-21 07:51:03.123456 1041 35 71 I AudioFlinger: MidTone "
+        begin = prefix + b"begin frames=0 low=0 high=0 silence=0 other=0\n"
+        progress = prefix + b"progress frames=44100 low=5 high=0 silence=4 other=1\n"
+        end = prefix + b"standby frames=52921 low=5 high=2 silence=4 other=1\n"
+        trace = begin + progress + end
+
+        def check(rows):
+            return measure(server + before + good.replace(stop, rows + stop) + after, mixer=True)
+
+        self.assertEqual(check(trace)["mixer"], dict(frames=52921, low=5, high=2, silence=4, other=1,
+                                                    partial_frames=1))
+        for bad in (trace + end, begin + end, progress + end, begin + progress, trace + trace,
+                    trace.replace(b" 35 ", b" 36 "), trace.replace(b"52921", b"52919"),
+                    trace.replace(end, end.replace(b" 71 ", b" 72 ")),
+                    trace.replace(b"low=5 high=2", b"low=4 high=3"),
+                    trace + b"MidTone unsupported or failed write\n"):
+            with self.assertRaises(ValueError):
+                check(bad)

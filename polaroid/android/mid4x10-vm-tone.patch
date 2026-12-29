@@ -1,0 +1,60 @@
+--- a/services/audioflinger/Threads.cpp
++++ b/services/audioflinger/Threads.cpp
+@@ -24,2 +24,3 @@
+ #include "Threads.h"
++#include "MidToneMeter.h"
+
+@@ -3659,2 +3660,38 @@
+ // shared by MIXER and DIRECT, overridden by DUPLICATING
++// Disposable VM only. Each playback thread owns an independent output stream.
++namespace {
++struct MidOutput {
++    MidToneMeter meter;
++    unsigned frames = 0;
++    unsigned low = 0, high = 0, silence = 0, other = 0;
++
++    void report(const char* event) const {
++        ALOGI("MidTone %s frames=%u low=%u high=%u silence=%u other=%u",
++              event, frames, low, high, silence, other);
++    }
++
++    void accept(const int16_t* data, size_t count) {
++        if (!frames) report("begin");
++        for (size_t i = 0; i < count; ++i) {
++            ++frames;
++            using Tone = MidToneMeter::Tone;
++            switch (meter.push(data[2 * i], data[2 * i + 1])) {
++                case Tone::Pending: continue;
++                case Tone::Low: ++low; break;
++                case Tone::High: ++high; break;
++                case Tone::Silence: ++silence; break;
++                case Tone::Other: ++other; break;
++            }
++            if ((low + high + silence + other) % 10 == 0) report("progress");
++        }
++    }
++
++    void finish() {
++        if (frames) report("standby");
++        *this = MidOutput{};
++    }
++};
++thread_local MidOutput midOutput;
++}
++
+ ssize_t PlaybackThread::threadLoop_write()
+@@ -3719,2 +3756,10 @@
+
++    if (bytesWritten > 0 && static_cast<size_t>(bytesWritten) <= mBytesRemaining &&
++            mSampleRate == 44100 && mChannelCount == 2 && mFormat == AUDIO_FORMAT_PCM_16_BIT &&
++            mFrameSize == 4 && offset % 4 == 0 && bytesWritten % 4 == 0) {
++        midOutput.accept(static_cast<const int16_t*>(mSinkBuffer) + offset / 2, bytesWritten / 4);
++    } else if (bytesWritten != 0) {
++        midOutput.finish();
++        ALOGW("MidTone unsupported or failed write");
++    }
+     mNumWrites++;
+@@ -5524,2 +5569,3 @@
+ {
++    midOutput.finish();
+     mLocalLog.log("threadLoop_standby");

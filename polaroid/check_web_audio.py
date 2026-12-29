@@ -8,7 +8,29 @@ from check_stock import read_local, require
 from check_webview_probe import STAMP
 
 
-def measure(log):
+def mixer_report(phase, pid):
+    """Count complete 100 ms blocks on one 44.1 kHz PCM16 output thread."""
+    prefix = STAMP + rb"1041 +" + pid + rb" +([1-9]\d*) I AudioFlinger *: MidTone "
+    rows = list(re.finditer(prefix + rb"(begin|progress|standby) frames=(\d+) low=(\d+) high=(\d+) "
+                            rb"silence=(\d+) other=(\d+)\r?$", phase, re.M))
+    require(len(rows) >= 2 and phase.count(b"MidTone ") == len(rows), "missing or invalid mixer trace")
+    require(rows[0][2] == b"begin" and rows[-1][2] == b"standby", "incomplete mixer interval")
+    previous = [0] * 4
+    for index, row in enumerate(rows):
+        frames, *counts = map(int, row.groups()[2:])
+        require(row[1] == rows[0][1] and sum(counts) == frames // 4410 and
+                all(x >= y for x, y in zip(counts, previous)), "inconsistent mixer counters")
+        if index < len(rows) - 1:
+            require(row[2] == (b"begin" if index == 0 else b"progress") and frames == index * 44100,
+                    "missing or repeated mixer interval")
+        else:
+            require(frames > 0 and frames // 44100 == index - 1, "inconsistent mixer end")
+        previous = counts
+    return dict(frames=frames, low=counts[0], high=counts[1], silence=counts[2],
+                other=counts[3], partial_frames=frames % 4410)
+
+
+def measure(log, *, mixer=False):
     def one(pattern, data):
         matches = list(re.finditer(pattern + rb"\r?$", data, re.M))
         require(len(matches) == 1, "missing or ambiguous WebView audio evidence")
@@ -41,10 +63,16 @@ def measure(log):
     require(len(re.findall(app + rb"\d+ I AAudio +: AAudioStreamBuilder_openStream\(\) returns ", phase, re.M)) == 1
             and len(re.findall(app + rb"\d+ D AudioTrack: stop\(", phase, re.M)) == 1,
             "ambiguous audio clients during resume")
-    return {"burst_frames": int(burst[1]), "released_frames": int(frames[1]), "media_callback": bool(active)}
+    result = {"burst_frames": int(burst[1]), "released_frames": int(frames[1]), "media_callback": bool(active)}
+    if mixer:
+        from check_framework_boot import service_pid
+        result["mixer"] = mixer_report(phase, service_pid(log, b"audioserver"))
+    return result
 
 
 if __name__ == "__main__":
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("console", type=Path)
-    print(json.dumps(measure(read_local(parser.parse_args().console, 16 << 20))))
+    parser.add_argument("--mixer", action="store_true", help="also require one complete MidTone output interval")
+    args = parser.parse_args()
+    print(json.dumps(measure(read_local(args.console, 16 << 20), mixer=args.mixer)))
