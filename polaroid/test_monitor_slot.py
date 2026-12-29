@@ -683,6 +683,45 @@ cmd() { echo "$i $*"; }
         with self.assertRaises(TimeoutError):
             run([0, 4500], [b"booting"])
 
+    def test_fatal_console_tail(self):
+        from unittest.mock import Mock
+        from tee_image import check_system_crash
+
+        start = b"I/boot_progress_system_run(  761): 649298\r\n"
+        fatal = b"E/AndroidRuntime(  761): *** FATAL EXCEPTION IN SYSTEM PROCESS: android.display\r\n"
+        detail = (b"E/AndroidRuntime(  761): java.lang.RuntimeException: Failed to boot service "
+                  b"com.android.server.ConnectivityServiceInitializer: onBootPhase threw an exception during phase 1000\r\n")
+        for now, delay in ((1, 3), (4.75, 0.25), (5, 0)):
+            with tempfile.TemporaryDirectory() as tmp:
+                root = Path(tmp)
+                console = root / "normal.log"
+                console.write_bytes(start + fatal)
+                (root / "secure.log").touch()
+                shared = Mock(dual=False, quad=False)
+                shared.vm.poll.return_value = None
+                with patch("ram.rockchip_boot.memory_base"), patch("ram.rockchip_boot.verify_handoff"), \
+                        patch("ram.secure_guest.time.monotonic", side_effect=[0, now]), \
+                        patch("ram.secure_guest.time.sleep",
+                              side_effect=lambda _: console.write_bytes(start + fatal + detail)) as sleep:
+                    normal, _ = secure_guest.boot(root, None, None, None, "", shared=shared, loader_regs=(),
+                                                  relocated_tree=root, split_monitor=True, rng=True, lvds=True,
+                                                  health=True, desktop=True, brightness=True, stop=fatal,
+                                                  skip_idle=True, timeout=5)
+                shared.vm.stdin.write.assert_not_called()
+                if delay:
+                    sleep.assert_called_once_with(delay)
+                    with self.assertRaisesRegex(ValueError, "ConnectivityServiceInitializer boot phase 1000"):
+                        check_system_crash(normal)
+                else:
+                    sleep.assert_not_called()
+                    self.assertEqual(normal, start + fatal)
+        for log in (fatal + detail, start + fatal + detail.replace(b"761", b"762"),
+                    start + fatal + detail.replace(b"1000", b"10000"),
+                    start + fatal + detail.replace(b"1000", b"1000 private"),
+                    start + fatal + b"unrelated\n" + detail):
+            with self.assertRaisesRegex(ValueError, "^system_server crashed$"):
+                check_system_crash(log)
+
     def test_idle_console_poll(self):
         from unittest.mock import Mock
 

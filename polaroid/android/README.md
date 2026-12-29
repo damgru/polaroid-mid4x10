@@ -6972,6 +6972,17 @@ must show the rotated pattern. Look for `WINDOW_FIRST`, `WINDOW_LAST`
 and `PASS VP9_WEBM_WINDOW` in order. This measures the app window only.
 Display presentation and physical panel output require separate checks.
 
+One four-core `--video-window-play` guest failed before video launch.
+The display thread of system_server reported a boot phase 1000 failure
+in ConnectivityServiceInitializer. The captured stack ended before
+the nested cause and the private snapshot lacked a crash record.
+This is a boot failure and gives no playback result. The LVDS desktop
+monitor now allows up to three seconds within the existing deadline for
+the fatal stack to reach the serial log. It sends no additional probes
+during that interval. The summary identifies the service only for the
+matching system_server PID and adjacent exception, without relaying
+arbitrary exception messages.
+
 In the dual-core grid trial the first committed video sample was
 `PATCHY`. All 60 reads missed with no copy errors or focus loss.
 The player reported readyState 4 without a play request. To test whether

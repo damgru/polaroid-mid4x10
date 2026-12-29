@@ -514,6 +514,14 @@ def check_system_crash(log):
     if timeout and re.search(rb"^I/boot_progress_system_run\( *" + timeout[1] + rb"\): \d+\r*$",
                              log[:timeout.start()], re.M):
         raise ValueError(f"system_server crashed during {timeout[2].decode()}.finalize (10s timeout in nativeDestroy)")
+    connectivity = re.search(
+        rb"^E/AndroidRuntime\( *(\d+)\): \*\*\* FATAL EXCEPTION IN SYSTEM PROCESS: android\.display\r*\n"
+        rb"E/AndroidRuntime\( *\1\): java\.lang\.RuntimeException: Failed to boot service "
+        rb"com\.android\.server\.ConnectivityServiceInitializer: onBootPhase threw an exception during phase 1000\r*$",
+        log, re.M)
+    if connectivity and re.search(rb"^I/boot_progress_system_run\( *" + connectivity[1] + rb"\): \d+\r*$",
+                                  log[:connectivity.start()], re.M):
+        raise ValueError("system_server crashed during ConnectivityServiceInitializer boot phase 1000")
     raise ValueError("system_server crashed")
 
 

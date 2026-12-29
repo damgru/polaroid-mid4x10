@@ -468,6 +468,13 @@ def boot(tmp, bios, kernel, ram, bootargs, *, card=None, timeout=45, rng=False, 
                 if touch and checking_home and touch.observe(current, vm.stdin):
                     break
                 observed = stop(current) if callable(stop) else stop and stop in current
+                if observed and lvds_home and b"FATAL EXCEPTION IN SYSTEM PROCESS" in current:
+                    # Serial logcat can write the cause after the fatal header.
+                    # Keep the original stop decision and send no more probes.
+                    remaining = min(3.0, deadline - time.monotonic())
+                    if remaining > 0 and b"reboot: Restarting system" not in current:
+                        time.sleep(remaining)
+                    break
                 if observed and video and checking_home and b"reboot: Restarting system" not in current:
                     observed = video.observe(current, vm.stdin)
                     # Only the first successful desktop verification can start
