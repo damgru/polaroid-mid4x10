@@ -3988,6 +3988,27 @@ transition drawables. This measures calls only. Check lock and unlock
 states, accessibility, input, wake and SystemUI survival in Android before
 drawing conclusions about responsiveness.
 
+Before boot, compare the installed APK with the expected signed output.
+This check targets the three-DEX Android 17 ARM VM build. Pass a matching
+private product directory to regenerate the pair in a temporary directory.
+The product must have the boot images, window libraries, boot classpath
+inputs and dex2oatd64 host tool from the same build.
+
+```sh
+python3 -B polaroid/check_systemui_art.py "$VM_SYSTEM" "$EXPECTED_SYSTEMUI_APK" \
+  --rebuild "$VM_PRODUCT"
+UI_CONTROL="$CONTROL_SYSTEM" UI_PRIORITY="$PRIORITY_SYSTEM" PYTHONPATH=polaroid \
+  python3 -B -m unittest test_systemui_art
+```
+
+The two private control images had identical SystemUI APKs. Each passed
+the ordered OAT 275 location, DEX signature, VDEX 027 checksum and boot
+image checks. Substituting the old ODEX on the priority image failed the
+boot checksum check. With the original SystemUI and priority boot images,
+dex2oat produced byte-identical ODEX and VDEX using package.odex and
+--generate-build-id. Without these options the ODEX differed in size by
+60 bytes. File checks alone cannot confirm which process Android started.
+
 ### SystemUI and Bluetooth LE Audio in QEMU
 
 The AOSP 17 SettingsLib audio sharing check reads the dynamic switcher
