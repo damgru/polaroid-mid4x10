@@ -627,6 +627,48 @@ cmd() { echo "$i $*"; }
         with self.assertRaisesRegex(ValueError, "requires --dw-desktop"):
             early(Path("unused"), dw_stock_preload=True)
 
+    def test_video_budget(self):
+        from unittest.mock import Mock
+        from tee_webvideo import Video, START
+
+        ready = (b"started service 'surfaceflinger' has pid 4\n"
+                 b"I/boot_progress_ams_ready(  598): 12345\n"
+                 b"MID4X10-brightness-end\n"
+                 b"I/UserController(  598): Finished processing BOOT_COMPLETED for u0\n"
+                 b"MID4X10-window-end\n")
+
+        def run(times, logs):
+            with tempfile.TemporaryDirectory() as tmp:
+                root = Path(tmp)
+                (root / "secure.log").touch()
+                shared = Mock(dual=False, quad=False)
+                def poll():
+                    if logs:
+                        (root / "normal.log").write_bytes(logs.pop(0))
+                    return None
+                shared.vm.poll.side_effect = poll
+                with patch("ram.rockchip_boot.memory_base"), patch("ram.rockchip_boot.verify_handoff"), \
+                        patch("ram.secure_guest.early_home_server", return_value=b"598"), \
+                        patch("tee_image.verify_desktop"), patch("ram.secure_guest.time.sleep"), \
+                        patch("ram.secure_guest.time.monotonic", side_effect=times):
+                    secure_guest.boot(root, None, None, None, "", shared=shared, loader_regs=(),
+                                      relocated_tree=root, split_monitor=True, rng=True, lvds=True,
+                                      health=True, desktop=True, brightness=True, early_home=True,
+                                      stop=lambda log: ready in log, video=Video(), timeout=4500)
+                sent = shared.vm.stdin.write.call_args_list
+                self.assertEqual(sum(call.args[0].endswith(START) for call in sent), 1)
+
+        # A late launch has time for a terminal failure marker, not a pass.
+        done = ready + b"MID4X10-video-error\n"
+        run([0, 4400, 4501], [ready, done])
+        run([0, 100, 4400], [ready, done])
+        with self.assertRaises(TimeoutError):
+            run([0, 4400, 4501, 5300], [ready, ready + b"progress\n"])
+        with self.assertRaises(TimeoutError):
+            run([0, 4500, 4500], [ready])
+        with self.assertRaises(TimeoutError):
+            run([0, 4500], [b"booting"])
+
     def test_idle_console_poll(self):
         from unittest.mock import Mock
 

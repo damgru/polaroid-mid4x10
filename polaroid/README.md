@@ -2729,8 +2729,15 @@ failed despite focus and zero copy errors. No sample was uniform.
 The paused clip timed out before playback resumed.
 
 
-This option sets the initial guest timeout to 4500 seconds. After the
-final focused home sample it checks enforcing mode and requests one
+This option sets the initial guest timeout to 4500 seconds. A dual-core
+trial reached the final focused desktop and logged MidWebVideo START,
+but the host deadline expired during WebView startup. The monitor now
+reserves up to 900 seconds from the first verified video request if
+the existing deadline would be earlier. The original hard limit of
+twice the initial timeout still applies. Retries and log traffic cannot
+renew this allowance. Guest timeouts and frame checks are unchanged.
+
+After the final focused home sample it checks enforcing mode and requests one
 VIDEO activity for user 0. The secondary logcat reader must include the
 buffered UserController callback from the same system_server, the shell
 trigger, activity creation, process start and main-thread Canvas events.

@@ -308,6 +308,7 @@ def boot(tmp, bios, kernel, ram, bootargs, *, card=None, timeout=45, rng=False, 
             requested = False
             checking_battery = False
             checking_home = False
+            video_started = False
             sampled_early = False
             preload_requested = False
             checking_usb = False
@@ -469,6 +470,13 @@ def boot(tmp, bios, kernel, ram, bootargs, *, card=None, timeout=45, rng=False, 
                 observed = stop(current) if callable(stop) else stop and stop in current
                 if observed and video and checking_home and b"reboot: Restarting system" not in current:
                     observed = video.observe(current, vm.stdin)
+                    # Only the first successful desktop verification can start
+                    # the probe. Repeated polls must not slide the deadline.
+                    if not observed and not video_started:
+                        video_started = True
+                        now = time.monotonic()
+                        if now < deadline:
+                            deadline = min(hard_limit, max(deadline, now + 900))
                 if b"reboot: Restarting system" in current or observed:
                     break
                 wait_for_poll()

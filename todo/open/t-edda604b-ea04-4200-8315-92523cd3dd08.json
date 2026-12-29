@@ -1,0 +1,17 @@
+{
+  "tadu": 2,
+  "id": "t-edda604b-ea04-4200-8315-92523cd3dd08",
+  "title": "Reserve a bounded post-desktop WebView observation interval",
+  "state": "in_progress",
+  "category": "general",
+  "type": "task",
+  "priority": "high",
+  "created": "2026-12-29",
+  "started": "2026-12-29",
+  "assignees": [
+    "agent:codex"
+  ],
+  "notes": [
+    "Dual trial finished BOOT_COMPLETED and started WebView, but 4500 seconds expired before a result. Reserve up to 900 seconds once after the verified launch without changing Android deadlines. 105 tests passed, 36 skipped. Repeating on an identical private SD image with the WIN0 tile observer and graceful overlay shutdown."
+  ]
+}

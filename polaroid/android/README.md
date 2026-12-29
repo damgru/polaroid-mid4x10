@@ -1560,8 +1560,9 @@ worker was scheduling a job and reading the recommended mobile download
 limit through Settings. The thread had accumulated 852 ms CPU time and
 18264 ms runnable wait over its lifetime. These counters span more than
 the transaction. The trace cannot attribute the delay to Settings or
-prove that this insert triggered the ANR. The live filesystem copy did
-not pass journal recovery, so verify against a stopped guest as well.
+prove that this insert triggered the ANR. The complete 31728-byte report also matched
+byte for byte in the stopped overlay. Journal recovery failed on both
+copies, so this check covers only that record.
 
 Run `python3 -B polaroid/check_download_anr.py /private/path/to/anr`
 on one extracted report. The checker pairs the incoming transaction
