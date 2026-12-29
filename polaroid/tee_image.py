@@ -62,8 +62,16 @@ LAUNCHER = {
 }
 
 
-def launcher_files(fs):
-    for name, digest in LAUNCHER.items():
+# Same signed APK and VDEX after rebuilding the priority experiment boot classpath.
+PRIORITY_LAUNCHER = {
+    **LAUNCHER,
+    "oat/arm/Launcher3QuickStep.odex": "cb644747ea04c9527e816c45b39a34bab06d4542275d4cf421ca2f4afb4e0c8f",
+}
+
+
+def launcher_files(fs, *, priority=False):
+    expected = PRIORITY_LAUNCHER if priority else LAUNCHER
+    for name, digest in expected.items():
         path = "system_ext/priv-app/Launcher3QuickStep/" + name
         source = "/system/" + path
         require(0 < fs.regular(source) <= 32 << 20, "invalid launcher artifact size")

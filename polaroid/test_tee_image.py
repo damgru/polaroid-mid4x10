@@ -8,7 +8,7 @@ import unittest
 from unittest.mock import patch
 
 from tee_image import (AUDIO_HASHES, AUDIO_PATH, audio_package, compact_heap, verify_audio, verify_audio_wake,
-                       LAUNCHER, frames, framework_start, launcher_files, poll_cpu_report, verify,
+                       LAUNCHER, PRIORITY_LAUNCHER, frames, framework_start, launcher_files, poll_cpu_report, verify,
                        verify_boot_completed, verify_desktop, verify_dropbox, verify_first_user, verify_hmac, verify_idle_poll, verify_odsign)
 
 
@@ -130,12 +130,16 @@ class ProductTest(unittest.TestCase):
         image = Image()
         prefix = "/system/system_ext/priv-app/Launcher3QuickStep/"
         fixture = {name: hashlib.sha256((prefix + name).encode()).hexdigest() for name in LAUNCHER}
-        with patch.dict(LAUNCHER, fixture):
-            self.assertEqual(len(list(launcher_files(image))), 3)
-            for name in fixture:
-                image.broken = name
-                with self.subTest(name=name), self.assertRaises(ValueError):
-                    list(launcher_files(image))
+        for priority, pins in ((False, LAUNCHER), (True, PRIORITY_LAUNCHER)):
+            with patch.dict(pins, fixture):
+                image.broken = None
+                self.assertEqual(len(list(launcher_files(image, priority=priority))), 3)
+                with self.assertRaises(ValueError):
+                    list(launcher_files(image, priority=not priority))
+                for name in fixture:
+                    image.broken = name
+                    with self.subTest(name=name, priority=priority), self.assertRaises(ValueError):
+                        list(launcher_files(image, priority=priority))
 
     @unittest.skipUnless(os.getenv("TEE_PRODUCT") and os.getenv("TEE_VM_RAW"),
                          "needs tablet product and the patched VM launcher")

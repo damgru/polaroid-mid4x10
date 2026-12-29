@@ -7094,6 +7094,44 @@ retains its original APK and VDEX. Both copies passed readback on the
 was rejected by this comparison as intended. No build artifacts are
 distributed.
 
+The four-core SD trial with the kernel TLB change used the original
+taskbar-fixed APK, confirmed by extracting it from the guest system.
+HWUI reported image reader error -30001. Launcher3 then died in
+TouchInteractionService with a null reference in generateIconShape at
+GraphicsUtils.kt line 206. In a separate two-core trial the watchdog
+reported WindowContext.finalize after ten seconds. Its stack sampled
+ContextImpl.destroy calling Class.getSimpleNameNative. This sample does
+not measure time spent in the native method.
+
+For a separate comparison keep the four-core kernel, loader and priority
+experiment. Build with both layout-xml.patch and icon-shadow.patch in
+addition to the taskbar lifecycle fix. The priority product must include
+the regenerated service-wifi ODEX from the services step. Use a private
+product copy. The original XML-only and speed options still require their
+original ART files and cannot be combined with this option.
+
+```sh
+python3 -B polaroid/prepare_vm_copy.py "$PRIORITY_SYSTEM" "$SHADOW_SYSTEM" \
+  --vm-shadow-layout-launcher "$PRIORITY_PRODUCT" "$SHADOW_APK"
+DW_LAUNCHER_BASE="$PRIORITY_SYSTEM" DW_LAUNCHER_SHADOW_LAYOUT="$SHADOW_SYSTEM" \
+  PYTHONPATH=polaroid python3 -B -m unittest \
+  test_prepare_vm_copy.PrivateCopyTest.test_shadow_layout_launcher_readback
+```
+
+The signed combined APK matched the original manifest and certificate.
+DEX disassembly showed a null check after createHardwareBitmap and the
+conditional createSoftwareBitmap call. The private 2 GiB ext4 system
+passed e2fsck and readback of APK, ARM ODEX and VDEX including file
+modes and SELinux labels. Bytes outside the system partition matched the
+previous virtual SD card before launch. This only checks staging.
+
+For copies with shared ext4 blocks, put the system e2fsck before the
+AOSP host tools on PATH. On the 16 MiB test fixture the AOSP binary
+left the shared_blocks feature set after unshare_blocks. Selecting
+only /usr/sbin/e2fsck fixed the test with all other tools unchanged.
+Both binaries reported 1.47.2. The copy tool rejects any remaining
+shared blocks.
+
 The single-vCPU layout trial failed the early focus check. The window
 dump showed null focus and Launcher3 reported a fatal ten-second
 ApkAssets finalizer timeout at nativeDestroy. AMS recorded the death of

@@ -324,6 +324,7 @@ def replace_vm_egl(work, tmp, package):
             "VM EGL readback failed")
 
 
+SHADOW_LAYOUT_APK = "c4501de5037dfe114279e762dd224a79d919e9a6bf4532cb182dfa1088040ac9"
 LAYOUT_APK = "740102b4cf22d290e8bf5b33f653243ab5ed893192c8bd1492af35c5c836c8e3"
 
 
@@ -331,8 +332,9 @@ def speed_launcher(work, tmp, product):
     stage_launcher(work, tmp, product, layout=None)
 
 
-def stage_launcher(work, tmp, product, *, layout):
-    """Keep verify compilation for the XML experiment. Only the speed control uses AOT."""
+def stage_launcher(work, tmp, product, *, layout, shadow=False):
+    """Only the speed control uses AOT. Both signed launcher variants use verify."""
+    require(not shadow or layout is not None, "shadow comparison needs a launcher APK")
     from android import build_apex_preopt as pre
     from audit_image import Ext4
     from tee_image import launcher_files, rebuild_launcher_art
@@ -340,7 +342,7 @@ def stage_launcher(work, tmp, product, *, layout):
     product = product.resolve()
     system = product / "system"
     fs = Ext4(work)
-    files = dict(launcher_files(fs))
+    files = dict(launcher_files(fs, priority=shadow))
     wifi = "framework/oat/arm/apex@com.android.wifi@javalib@service-wifi.jar@classes.odex"
     deps = [wifi, *("framework/arm/" + v for v in pre.BOOT),
             *(pre.jar_path(v) for v in pre.WINDOW)]
@@ -350,7 +352,8 @@ def stage_launcher(work, tmp, product, *, layout):
     base = "system_ext/priv-app/Launcher3QuickStep/"
     if layout is not None:
         apk = read_local(layout, 32 << 20)
-        require(hashlib.sha256(apk).hexdigest() == LAYOUT_APK, "unexpected layout launcher APK")
+        expected = SHADOW_LAYOUT_APK if shadow else LAYOUT_APK
+        require(hashlib.sha256(apk).hexdigest() == expected, "unexpected layout launcher APK")
         files[base + "Launcher3QuickStep.apk"] = apk
     rebuild_launcher_art(tmp, product, files, speed=layout is None)
     # The speed comparison preserves the original APK and VDEX inodes.
@@ -413,8 +416,9 @@ def prepare(source, output, *, lvds_egl=None, low_rate=False, preopt_out=None, w
             vm_logcat=False, vm_wake=False, vm_render_other=False, vm_repeat=False, vm_gesture=False,
             vm_animator_scale=None, vm_install_codec=None, vm_codec_memfd=False, vm_codec_surface=False,
             vm_timed_render_other=False, vm_skip_pulse=False, vm_launcher_speed=None, vm_sf_other=False,
-            vm_layout_launcher=None):
-    require(vm_layout_launcher is None or vm_launcher_speed is None, "choose one launcher experiment")
+            vm_layout_launcher=None, vm_shadow_layout_launcher=None):
+    variants = (vm_launcher_speed, vm_layout_launcher, vm_shadow_layout_launcher)
+    require(sum(v is not None for v in variants) <= 1, "choose one launcher experiment")
     require(not vm_sf_other or not (vm_render_other or vm_timed_render_other or low_rate or vm_skip_pulse),
             "SurfaceFlinger comparison requires an existing no-pulse VM with default RenderEngine")
     require(not (low_rate and vm_skip_pulse), "skip pulse requires an existing animation")
@@ -452,9 +456,10 @@ def prepare(source, output, *, lvds_egl=None, low_rate=False, preopt_out=None, w
             ordinary_surfaceflinger(work, tmp)
         if vm_launcher_speed is not None:
             speed_launcher(work, tmp, vm_launcher_speed)
-        if vm_layout_launcher is not None:
-            product, layout = vm_layout_launcher
-            stage_launcher(work, tmp, product, layout=layout)
+        shadow = vm_shadow_layout_launcher is not None
+        if shadow or vm_layout_launcher is not None:
+            product, layout = vm_shadow_layout_launcher if shadow else vm_layout_launcher
+            stage_launcher(work, tmp, product, layout=layout, shadow=shadow)
         if vm_skip_pulse:
             skip_pulse(work, tmp)
         if vm_logcat or vm_wake:
@@ -510,6 +515,8 @@ if __name__ == "__main__":
                         help="AOT compile the pinned VM Launcher3 against a matching ARM product")
     parser.add_argument("--vm-layout-launcher", type=Path, nargs=2, metavar=("PRODUCT", "APK"),
                         help="replace Launcher3 with the verified layout XML build and regenerate ARM ART files")
+    parser.add_argument("--vm-shadow-layout-launcher", type=Path, nargs=2, metavar=("PRODUCT", "APK"),
+                        help="use the verified layout XML build with software fallback for missing icon shadows")
     parser.add_argument("--vm-skip-pulse", action="store_true",
                         help="suppress boot animation in a userdebug VM copy with an existing pulse clip")
     args = parser.parse_args()
@@ -518,7 +525,7 @@ if __name__ == "__main__":
             vm_render_other=args.vm_render_other, vm_timed_render_other=args.vm_timed_render_other,
             vm_repeat=args.vm_repeat, vm_gesture=args.vm_gesture, vm_skip_pulse=args.vm_skip_pulse,
             vm_launcher_speed=args.vm_launcher_speed, vm_sf_other=args.vm_sf_other,
-            vm_layout_launcher=args.vm_layout_launcher,
+            vm_layout_launcher=args.vm_layout_launcher, vm_shadow_layout_launcher=args.vm_shadow_layout_launcher,
             vm_animator_scale=args.vm_animator_scale, vm_install_codec=args.vm_install_codec,
             vm_codec_memfd=args.vm_codec_memfd, vm_codec_surface=args.vm_codec_surface)
     print("Private ext4 VM copy ready. Verify file contents again after edits.")

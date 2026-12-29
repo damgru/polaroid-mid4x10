@@ -130,6 +130,9 @@ class PrivateCopyTest(unittest.TestCase):
         request = (product, self.source)
         with self.assertRaisesRegex(ValueError, "choose one launcher"):
             prepare(self.source, self.output, vm_layout_launcher=request, vm_launcher_speed=product)
+        for other in ({"vm_layout_launcher": request}, {"vm_launcher_speed": product}):
+            with self.assertRaisesRegex(ValueError, "choose one launcher"):
+                prepare(self.source, self.output, vm_shadow_layout_launcher=request, **other)
         with self.assertRaisesRegex(ValueError, "missing or empty regular file"):
             prepare(self.source, self.output, vm_layout_launcher=request)
         with patch("tee_image.launcher_files", return_value=[]), \
@@ -139,19 +142,35 @@ class PrivateCopyTest(unittest.TestCase):
                 patch("prepare_vm_copy.read_local", return_value=b"untrusted"):
             with self.assertRaisesRegex(ValueError, "unexpected layout launcher APK"):
                 prepare(self.source, self.output, vm_layout_launcher=request)
+            from prepare_vm_copy import LAYOUT_APK, SHADOW_LAYOUT_APK
+            for option, wrong in (("vm_shadow_layout_launcher", LAYOUT_APK),
+                                  ("vm_layout_launcher", SHADOW_LAYOUT_APK)):
+                with patch("prepare_vm_copy.hashlib.sha256") as digest:
+                    digest.return_value.hexdigest.return_value = wrong
+                    with self.assertRaisesRegex(ValueError, "unexpected layout launcher APK"):
+                        prepare(self.source, self.output, **{option: request})
             build.assert_not_called()
         self.assertFalse(self.output.exists())
 
     @unittest.skipUnless(os.getenv("DW_LAUNCHER_BASE") and os.getenv("DW_LAUNCHER_LAYOUT"),
                          "needs private original and XML launcher systems")
     def test_layout_launcher_readback(self):
+        from prepare_vm_copy import LAYOUT_APK
+        self.check_launcher("DW_LAUNCHER_LAYOUT", LAYOUT_APK, priority=False)
+
+    @unittest.skipUnless(os.getenv("DW_LAUNCHER_BASE") and os.getenv("DW_LAUNCHER_SHADOW_LAYOUT"),
+                         "needs private priority and shadow launcher systems")
+    def test_shadow_layout_launcher_readback(self):
+        from prepare_vm_copy import SHADOW_LAYOUT_APK
+        self.check_launcher("DW_LAUNCHER_SHADOW_LAYOUT", SHADOW_LAYOUT_APK, priority=True)
+
+    def check_launcher(self, image, expected, *, priority):
         from android.build_apex_preopt import tag, verify_art
         from audit_image import Ext4
-        from prepare_vm_copy import LAYOUT_APK
         from tee_image import launcher_files
         before = Ext4(Path(os.environ["DW_LAUNCHER_BASE"]))
-        after = Ext4(Path(os.environ["DW_LAUNCHER_LAYOUT"]))
-        original = dict(launcher_files(before))
+        after = Ext4(Path(os.environ[image]))
+        original = dict(launcher_files(before, priority=priority))
         root = "system_ext/priv-app/Launcher3QuickStep/"
         apk = root + "Launcher3QuickStep.apk"
         oat = root + "oat/arm/Launcher3QuickStep.odex"
@@ -163,11 +182,11 @@ class PrivateCopyTest(unittest.TestCase):
             self.assertTrue(current[rel] != data)
             self.assertEqual(after.label(path), before.label(path))
             self.assertRegex(after.read("stat", path), rb"Mode:\s+0644\b")
-        self.assertEqual(hashlib.sha256(current[apk]).hexdigest(), LAYOUT_APK)
+        self.assertEqual(hashlib.sha256(current[apk]).hexdigest(), expected)
         verify_art(original[oat], current[oat], current[vdex], "/system/" + apk,
                    tag(original[oat], "classpath"), "verify")
         with self.assertRaises(ValueError):
-            dict(launcher_files(after))
+            dict(launcher_files(after, priority=priority))
 
     def test_launcher_speed_rejects_missing_apk(self):
         with self.assertRaisesRegex(ValueError, "missing or empty regular file"):
