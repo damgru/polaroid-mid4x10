@@ -96,12 +96,13 @@ static void checked_munmap(void *addr, size_t size)
 #include "actual.inc"
 #undef close
 
+#define LAYOUT(w, h) vm_yv12_layout(w, h, DRM_FORMAT_YVU420, 0, fds, 3, strides, offsets)
+
 static void layout(int fd, int unrelated)
 {
     int fds[] = {fd, dup(fd), dup(fd)};
     int offsets[] = {0, 73728, 92160};
     int strides[] = {384, 192, 192};
-#define LAYOUT(w, h) vm_yv12_layout(w, h, DRM_FORMAT_YVU420, 0, fds, 3, strides, offsets)
     assert(!ftruncate(fd, 122880));
     assert(LAYOUT(384, 192));
     assert(!LAYOUT(385, 192) && !LAYOUT(384, 191) && !LAYOUT(0, 192));
@@ -124,6 +125,47 @@ static void layout(int fd, int unrelated)
     assert(!LAYOUT(384, 192));
     close(fds[2]);
 }
+
+static void padded_video(int fd)
+{
+    int fds[] = {fd, fd, fd};
+    int strides[] = {192, 96, 96};
+    int offsets[] = {0, 18432, 23040};
+    assert(!ftruncate(fd, 36864) && LAYOUT(160, 96));
+    for (int i = 0; i < 3; i++) {
+        unsigned width = i ? 80 : 160, height = i ? 48 : 96;
+        unsigned pitch = strides[i];
+        strides[i] = width;
+        assert(!LAYOUT(160, 96));
+        strides[i] = pitch;
+        struct sw_winsys ws = {dri_sw_displaytarget_unmap};
+        struct pipe_resource t = {width, height, PIPE_BIND_SAMPLER_VIEW, PIPE_FORMAT_R8_UNORM};
+        struct winsys_handle h = {.type = WINSYS_HANDLE_TYPE_FD, .handle = fd, .offset = offsets[i],
+                                  .stride = pitch, .plane = i, .format = PIPE_FORMAT_IYUV};
+        for (int pass = 0; pass < 2; pass++) {
+            uint8_t row[192];
+            memset(row, pass ? 255 : 0, pitch);
+            for (unsigned y = 0; y < height; y++) {
+                memset(row, y + 1, width);
+                assert(pwrite(fd, row, pitch, offsets[i] + y * pitch) == pitch);
+            }
+            unsigned stride = 0;
+            struct sw_displaytarget *dt = dri_sw_displaytarget_from_handle(&ws, &t, &h, &stride);
+            assert(dt && stride == pitch);
+            uint8_t *bytes = dri_sw_displaytarget_map(&ws, dt, PIPE_MAP_READ);
+            assert(bytes);
+            for (unsigned y = 0; y < height; y++) {
+                memset(row, y + 1, width);
+                assert(!memcmp(bytes + y * stride, row, pitch));
+            }
+            dri_sw_displaytarget_unmap(&ws, dt);
+            dri_sw_displaytarget_destroy(&ws, dt);
+            assert(!duplicates && !mappings && !active);
+        }
+    }
+}
+
+#undef LAYOUT
 
 static void exercise(int fd, unsigned plane, unsigned offset, unsigned pitch, unsigned height)
 {
@@ -182,6 +224,7 @@ int main(void)
     int unrelated = memfd_create("other", MFD_CLOEXEC);
     assert(fd >= 0 && unrelated >= 0);
     layout(fd, unrelated);
+    padded_video(fd);
     exercise(fd, 0, 0, 384, 192);
     exercise(fd, 1, 73728, 192, 96);
     exercise(fd, 2, 92160, 192, 96);

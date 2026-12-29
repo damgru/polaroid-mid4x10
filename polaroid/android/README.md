@@ -2022,6 +2022,21 @@ libgallium_dri.so passed both the positive and swapped-chroma checks
 with SELinux enforcing. A 2×2 pbuffer samples four tile centers per
 frame. This test does not run MediaCodec, SurfaceView or PixelCopy.
 
+Run `/system/bin/yv12 padding` as shell to check the WebView fixture
+dimensions independently of the browser. Require four FRAME lines,
+`PASS YV12_EGL_PADDING` and exit status 0. Each 160×96 YV12 buffer
+has row strides 192/96/96. For each of four patterns the test uses two
+separate allocations with identical visible samples and fills the
+remaining bytes of every row with 0x00 and then 0xff. It checks every
+pixel of the 160×96 pbuffer against the expected pattern (RGB tolerance
+6, exact alpha) and requires byte-identical RGBA within each pair.
+
+On the four-core ARMv7 VM with SELinux enforcing, all 122880 pixels
+passed and all four pairs matched exactly. The original control passed
+and `swap` failed at the color comparison as expected. The host test
+also exercised padded mappings at Y/V/U byte offsets 0/18432/23040.
+The browser's actual texture format and sampling path remain unknown.
+
 In a synthetic synchronous ANativeWindow queue, three real CrOS gralloc
 buffers rotate through ten alternating red and green frames. After each
 swap the probe waits for any release fence and compares every pixel through

@@ -25,8 +25,12 @@ static GLuint compile(GLenum type, const char *src)
 int main(int argc, char **argv)
 {
     int swap = argc == 2 && !strcmp(argv[1], "swap");
+    int padded = argc == 2 && !strcmp(argv[1], "padding");
+    int width = padded ? 160 : 320, height = padded ? 96 : 192;
+    int pitch = padded ? 192 : 384;
+    int w = padded ? width : 2, h = padded ? height : 2;
     // Run as shell. UID 0/graphics can use another winsys and mask regressions.
-    CHECK(geteuid() == 2000 && (argc == 1 || swap));
+    CHECK(geteuid() == 2000 && (argc == 1 || swap || padded));
     EGLDisplay display = eglGetDisplay(EGL_DEFAULT_DISPLAY);
     CHECK(display != EGL_NO_DISPLAY && eglInitialize(display, NULL, NULL));
     EGLint config_attrs[] = { EGL_SURFACE_TYPE, EGL_PBUFFER_BIT,
@@ -35,7 +39,7 @@ int main(int argc, char **argv)
     EGLConfig config;
     EGLint count = 0;
     CHECK(eglChooseConfig(display, config_attrs, &config, 1, &count) && count == 1);
-    EGLint size[] = { EGL_WIDTH, 2, EGL_HEIGHT, 2, EGL_NONE };
+    EGLint size[] = { EGL_WIDTH, w, EGL_HEIGHT, h, EGL_NONE };
     EGLSurface target = eglCreatePbufferSurface(display, config, size);
     EGLint version[] = { EGL_CONTEXT_CLIENT_VERSION, 2, EGL_NONE };
     EGLContext context = eglCreateContext(display, config, EGL_NO_CONTEXT, version);
@@ -53,7 +57,8 @@ int main(int argc, char **argv)
     GLuint fs = compile(GL_FRAGMENT_SHADER,
         "#extension GL_OES_EGL_image_external : require\n"
         "precision mediump float; uniform samplerExternalOES tex;"
-        "void main(){gl_FragColor=texture2D(tex,gl_FragCoord.xy*vec2(160./384.,0.5));}");
+        "uniform vec2 scale;"
+        "void main(){gl_FragColor=texture2D(tex,gl_FragCoord.xy*scale);}");
     CHECK(vs && fs);
     GLuint program = glCreateProgram();
     glAttachShader(program, vs);
@@ -64,14 +69,20 @@ int main(int argc, char **argv)
     glGetProgramiv(program, GL_LINK_STATUS, &ok);
     CHECK(ok);
     glUseProgram(program);
-    glViewport(0, 0, 2, 2);
+    GLint scale = glGetUniformLocation(program, "scale");
+    CHECK(scale >= 0);
+    glUniform2f(scale, padded ? 1.f / w : 160.f / 384.f, 1.f / h);
+    glViewport(0, 0, w, h);
     const GLfloat quad[] = {-1,-1, 1,-1, -1,1, 1,1};
     glVertexAttribPointer(0, 2, GL_FLOAT, GL_FALSE, 0, quad);
     glEnableVertexAttribArray(0);
     CHECK(glGetError() == GL_NO_ERROR);
-    AHardwareBuffer_Desc desc = {.width=384, .height=192, .layers=1,
+    AHardwareBuffer_Desc desc = {.width=padded ? width : pitch, .height=height, .layers=1,
         .format=0x32315659, /* platform YV12 */ .usage=0x933};
-    for (int frame = 0; frame < 4; frame++) {
+    static uint8_t rgba[160 * 96][4], reference[160 * 96][4];
+    for (int pass = 0; pass < (padded ? 8 : 4); pass++) {
+        int frame = padded ? pass / 2 : pass;
+        int padding = padded && (pass & 1) ? 255 : 0;
         AHardwareBuffer *buffer = NULL;
         CHECK(AHardwareBuffer_allocate(&desc, &buffer) == 0 && buffer);
         AHardwareBuffer_Planes planes;
@@ -82,12 +93,12 @@ int main(int argc, char **argv)
             AHardwareBuffer_Plane p = planes.planes[i];
             int channel = (swap && i) ? 3 - i : i;
             int sub = i ? 2 : 1;
-            CHECK(p.data && p.pixelStride == 1 && p.rowStride == 384u / sub);
-            for (int y = 0; y < 192 / sub; y++) {
+            CHECK(p.data && p.pixelStride == 1 && p.rowStride == (unsigned)pitch / sub);
+            for (int y = 0; y < height / sub; y++) {
                 uint8_t *row = (uint8_t *)p.data + y * p.rowStride;
-                memset(row, 0, p.rowStride);
-                for (int x = 0; x < 320 / sub; x++) {
-                    int q = (x * sub / 160) + 2 * (y * sub / 96);
+                memset(row, padding, p.rowStride);
+                for (int x = 0; x < width / sub; x++) {
+                    int q = (x * sub >= width / 2) + 2 * (y * sub >= height / 2);
                     row[x] = 32 + 48 * ((frame + channel + q) % 4);
                 }
             }
@@ -109,19 +120,24 @@ int main(int argc, char **argv)
         glClear(GL_COLOR_BUFFER_BIT);
         glDrawArrays(GL_TRIANGLE_STRIP, 0, 4);
         CHECK(glGetError() == GL_NO_ERROR);
-        uint8_t rgba[4][4] = {0};
         const int expected[4][4] = {{19,37,0,255},{151,35,75,255},{0,190,227,255},{110,255,0,255}};
-        glReadPixels(0, 0, 2, 2, GL_RGBA, GL_UNSIGNED_BYTE, rgba);
+        glReadPixels(0, 0, w, h, GL_RGBA, GL_UNSIGNED_BYTE, rgba);
         CHECK(glGetError() == GL_NO_ERROR);
-        for (int q = 0; q < 4; q++)
+        for (int i = 0; i < w * h; i++) {
+            int q = (i % w >= w / 2) + 2 * (i / w >= h / 2);
             for (int c = 0; c < 4; c++)
-                CHECK(abs(rgba[q][c] - expected[(q + frame) % 4][c]) <= (c == 3 ? 0 : 6));
+                CHECK(abs(rgba[i][c] - expected[(q + frame) % 4][c]) <= (c == 3 ? 0 : 6));
+        }
+        if (padded) {
+            if (padding) CHECK(!memcmp(rgba, reference, sizeof rgba));
+            else memcpy(reference, rgba, sizeof rgba);
+        }
         glDeleteTextures(1, &tex);
         CHECK(destroy(display, image));
         AHardwareBuffer_release(buffer);
-        dprintf(1, "FRAME %d\n", frame);
+        if (!padded || padding) dprintf(1, "FRAME %d\n", frame);
     }
     CHECK(!swap);
-    dprintf(1, "PASS YV12_EGL_RGB\n");
+    dprintf(1, "PASS %s\n", padded ? "YV12_EGL_PADDING" : "YV12_EGL_RGB");
     return 0;
 }

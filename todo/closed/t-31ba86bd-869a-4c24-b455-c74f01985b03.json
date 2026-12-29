@@ -1,0 +1,19 @@
+{
+  "tadu": 2,
+  "id": "t-31ba86bd-869a-4c24-b455-c74f01985b03",
+  "title": "Check Android EGL sampling with changing row padding at WebView VP9 dimensions",
+  "state": "done",
+  "category": "general",
+  "type": "task",
+  "priority": "high",
+  "created": "2026-12-29",
+  "started": "2026-12-29",
+  "assignees": [
+    "agent:codex"
+  ],
+  "closed": "2026-12-29",
+  "result": "Check Android EGL sampling with changing row padding at WebView VP9 dimensions",
+  "evidence": [
+    "Host Mesa mapping validated Y/V/U offsets 0/18432/23040, 9 tests passed and 6 skipped. ARM32 Android 17 enforcing VM UID 2000 passed standard and padding on 122880 pixels including exact pair comparisons. Swap failed at expected RGBA check."
+  ]
+}
