@@ -1,0 +1,17 @@
+{
+  "tadu": 2,
+  "id": "t-375f674d-f494-427d-96c8-a49ba81a9a41",
+  "title": "Diagnose audioserver listAudioProductStrategies boot timeout",
+  "state": "in_progress",
+  "category": "general",
+  "type": "task",
+  "priority": "high",
+  "created": "2026-12-29",
+  "started": "2026-12-29",
+  "assignees": [
+    "agent:codex"
+  ],
+  "notes": [
+    "First Opus guest lost audioserver during boot at 5004.958 ms. New optional VM patch copies under lock and converts after unlocking. ARMv7 ELF built, only audioserver changed, five host tests passed. Second VM started with instrumentation."
+  ]
+}

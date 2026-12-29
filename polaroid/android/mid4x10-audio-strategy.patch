@@ -1,0 +1,43 @@
+--- a/services/audiopolicy/service/AudioPolicyInterfaceImpl.cpp
++++ b/services/audiopolicy/service/AudioPolicyInterfaceImpl.cpp
+@@ -2606,6 +2606,25 @@
+
++    // VM diagnostic. Measure only this Binder thread, without extending the deadline.
++    struct Point { long long wall; long long cpu; long major; };
++    const auto sample = []() -> Point {
++        timespec wall{}, cpu{};
++        rusage usage{};
++        if (clock_gettime(CLOCK_MONOTONIC, &wall) ||
++            clock_gettime(CLOCK_THREAD_CPUTIME_ID, &cpu) || getrusage(RUSAGE_THREAD, &usage)) {
++            return {-1, -1, -1};
++        }
++        return {wall.tv_sec * 1000000LL + wall.tv_nsec / 1000,
++                cpu.tv_sec * 1000000LL + cpu.tv_nsec / 1000, usage.ru_majflt};
++    };
+     AudioProductStrategyVector strategies;
+-    audio_utils::lock_guard _l(mMutex);
+-    RETURN_IF_BINDER_ERROR(
+-            binderStatusFromStatusT(mAudioPolicyManager->listAudioProductStrategies(strategies)));
++    const Point entry = sample();
++    Point locked{};
++    {
++        audio_utils::lock_guard _l(mMutex);
++        locked = sample();
++        RETURN_IF_BINDER_ERROR(
++                binderStatusFromStatusT(mAudioPolicyManager->listAudioProductStrategies(strategies)));
++    }
++    // The local vector owns the names and volume group attributes.
++    const Point copied = sample();
+     *_aidl_return = VALUE_OR_RETURN_BINDER_STATUS(
+@@ -2614,2 +2633,11 @@
+                     legacy2aidl_AudioProductStrategy));
++    const Point converted = sample();
++    if (entry.wall >= 0 && locked.wall >= entry.wall && copied.wall >= locked.wall &&
++            converted.wall >= copied.wall && locked.cpu >= entry.cpu && copied.cpu >= locked.cpu &&
++            converted.cpu >= copied.cpu && converted.major >= entry.major) {
++        ALOGI("MidStrategies tid=%d start=%lld wall=%lld,%lld,%lld cpu=%lld,%lld,%lld major=%ld",
++              gettid(), entry.wall, locked.wall - entry.wall, copied.wall - locked.wall,
++              converted.wall - copied.wall, locked.cpu - entry.cpu, copied.cpu - locked.cpu,
++              converted.cpu - copied.cpu, converted.major - entry.major);
++    }
+     return Status::ok();

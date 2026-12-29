@@ -3514,6 +3514,41 @@ the manager. The sample cannot distinguish descheduling, a page fault or
 lock contention. Measure Binder thread scheduling and lock acquisition
 before attributing this timeout to vector growth.
 
+#### Audio strategy snapshot in the VM
+
+During the first unmuted WebView boot, listAudioProductStrategies
+exceeded the 5 s Binder deadline before WebView started. TimeCheck
+measured 5004.958 ms. The thread was back in the Binder pool when
+sampled. Init recorded SIGABRT and restarted audioserver and its HALs.
+This fails audio continuity even if a subsequent media request succeeds.
+The stack alone cannot split the elapsed time between the manager,
+lock contention, conversion and scheduling.
+
+For a separate disposable build, apply the port timing and wait patches
+described below, then apply the strategy patch. Keep the 5 s limit.
+
+```sh
+AOSP="$AOSP" PYTHONPATH=polaroid python3 -B -m unittest test_audio_strategy
+git -C "$AOSP/frameworks/av" apply --check "$PORT/polaroid/android/mid4x10-audio-strategy.patch"
+git -C "$AOSP/frameworks/av" apply "$PORT/polaroid/android/mid4x10-audio-strategy.patch"
+# In the configured VM build shell
+m audioserver systemimage
+```
+
+EngineBase fills a local vector of strategies owning the name, volume
+group attributes, ID and zone ID. The patch keeps this snapshot under
+the policy mutex and converts the owned values to AIDL after unlock.
+The host test checks the method against a mock manager and a checked
+mutex, including missing manager, both error paths and clock failures.
+The Binder interface stays unchanged.
+
+Match MidStrategies to the audioserver PID. Wall and thread CPU times
+are microseconds for lock acquisition, manager snapshot through unlock,
+then conversion. Major faults span all three intervals. Logging follows
+successful conversion and valid measurements. These counters omit
+Binder dispatch, reply serialization and logging itself. A missing row
+cannot establish that a failed call was quick.
+
 #### Timing audio port queries in the VM
 
 Two more single-core USB runs with the vector patch and pulse disabled
