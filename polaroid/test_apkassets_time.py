@@ -23,6 +23,25 @@ class TimingTest(unittest.TestCase):
         self.assertEqual(samples["system_server"].wall_us, 3045584)
         self.assertEqual(samples["Launcher3"].enter_us, 6998538)
 
+    def test_scheduler_margin_and_legacy_samples(self):
+        def measured(queue, margin):
+            suffix = f" runqueue_us={queue} margin_us={margin}\r\n".encode()
+            return AMS + SYSTEM + HOME + NEXT + FIRST.rstrip() + suffix
+
+        original = slowest(AMS + SYSTEM + HOME + FIRST)
+        self.assertEqual(slowest(measured(9010000, 5000)), original)
+        result = slowest(measured(9010000, 5000), scheduler=True)
+        self.assertIsNone(result["system_server"].min_wait_us)
+        self.assertEqual(result["Launcher3"].min_wait_us, 9005000)
+        self.assertEqual(result["Launcher3"].cleanup, original["Launcher3"])
+        for queue, margin, expected in ((-1, 0, None), (120, 400, 0), (0, 0, 0), (9021102, 0, 9021102)):
+            sample = slowest(measured(queue, margin), scheduler=True)["Launcher3"]
+            self.assertEqual(sample.min_wait_us, expected)
+        for bad in (measured(-2, 0), measured(1, -1), measured(9021103, 0),
+                    measured(1, 0).replace(b" margin_us=0", b""), measured(9022110, 0)):
+            with self.assertRaises(ValueError):
+                slowest(bad)
+
     def test_reject_ambiguous_or_incomplete_timing(self):
         log = AMS + SYSTEM + HOME + FIRST
         for bad in (log + HOME, AMS + log, log + b"I/am_proc_died( 641): [0,1803,app,0,0]\n",

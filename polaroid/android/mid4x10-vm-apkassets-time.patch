@@ -1,16 +1,18 @@
 --- a/core/jni/android_content_res_ApkAssets.cpp
 +++ b/core/jni/android_content_res_ApkAssets.cpp
-@@ -19,5 +19,9 @@
+@@ -19,5 +19,11 @@
  #include "android_content_res_ApkAssets.h"
 
 +#include <atomic>
++#include <fcntl.h>
++#include <stdio.h>
 +#include <log/log.h>
  #include <mutex>
 +#include <time.h>
 +#include <unistd.h>
 
  #include "android-base/logging.h"
-@@ -91,6 +95,13 @@
+@@ -91,6 +97,13 @@
  }
 
 -static void DeleteGuardedApkAssets(Guarded<AssetManager2::ApkAssetsPtr>& apk_assets) {
@@ -26,13 +28,13 @@
 +    sample.valid = clock_gettime(CLOCK_MONOTONIC, &sample.entered) == 0;
      if (!assets) {
        ALOGW("ApkAssets: Double delete of native assets object %p, ignored", &apk_assets);
-@@ -111,4 +122,5 @@
+@@ -111,4 +124,5 @@
        }
      }
 +    sample.valid = sample.valid && clock_gettime(CLOCK_MONOTONIC, &sample.leaving) == 0;
    });
    delete &apk_assets;
-@@ -480,4 +492,26 @@
+@@ -480,4 +494,56 @@
 
  static void NativeDestroy(JNIEnv* /*env*/, jclass /*clazz*/, jlong ptr) {
 -  DeleteGuardedApkAssets(ApkAssetsFromLong(ptr));
@@ -40,23 +42,53 @@
 +  static std::atomic<pid_t> lastPid{0};
 +  const pid_t pid = getpid();
 +  const bool first = lastPid.exchange(pid, std::memory_order_relaxed) != pid;
-+  timespec start{}, cpu{}, finish{}, used{};
++  // schedstat field two counts runnable delay in nanoseconds. A zero
++  // dispatch count also covers kernels with scheduling statistics off.
++  const auto runDelay = []() -> long long {
++    const int fd = open("/proc/thread-self/schedstat", O_RDONLY | O_CLOEXEC);
++    if (fd < 0) return -1;
++    char data[96]{};
++    const ssize_t len = read(fd, data, sizeof(data) - 1);
++    close(fd);
++    long long delay;
++    unsigned long count;
++    if (len <= 0 || data[len - 1] != '\n' ||
++        sscanf(data, "%*s %lld %lu", &delay, &count) != 2 || count == 0) {
++      return -1;
++    }
++    return delay;
++  };
++  timespec outerStart{}, start{}, cpu{}, finish{}, used{}, outerFinish{};
++  const bool timed = clock_gettime(CLOCK_MONOTONIC, &outerStart) == 0;
++  const auto before = runDelay();
 +  const bool sampled = clock_gettime(CLOCK_MONOTONIC, &start) == 0 &&
 +                       clock_gettime(CLOCK_THREAD_CPUTIME_ID, &cpu) == 0;
 +  CleanupSample sample;
 +  DeleteGuardedApkAssets(ApkAssetsFromLong(ptr), sample);
 +  if (sampled && sample.valid && clock_gettime(CLOCK_THREAD_CPUTIME_ID, &used) == 0 &&
 +      clock_gettime(CLOCK_MONOTONIC, &finish) == 0) {
++    const auto nanos = [](const timespec& end, const timespec& begin) {
++      return ((static_cast<long long>(end.tv_sec) - begin.tv_sec) * 1000000000LL +
++              end.tv_nsec - begin.tv_nsec);
++    };
 +    const auto micros = [](const timespec& end, const timespec& begin) {
 +      return (static_cast<long long>(end.tv_sec) - begin.tv_sec) * 1000000LL +
 +             (end.tv_nsec - begin.tv_nsec) / 1000LL;
 +    };
 +    const auto elapsed = micros(finish, start);
 +    if (first || elapsed >= 250000) {
++      const auto after = runDelay();
++      const bool valid = timed && before >= 0 && after >= before &&
++                         clock_gettime(CLOCK_MONOTONIC, &outerFinish) == 0;
++      // The scheduler samples bracket both clock readings and the delete.
++      // Charge the entire outside interval against any apparent queue delay.
++      const auto margin = valid ? (nanos(start, outerStart) + nanos(outerFinish, finish) +
++                                   999LL) / 1000LL : 0LL;
 +      ALOG(LOG_WARN, "ApkAssetsTime", "first=%d wall_us=%lld cpu_us=%lld "
-+           "enter_us=%lld callback_us=%lld release_us=%lld",
++           "enter_us=%lld callback_us=%lld release_us=%lld runqueue_us=%lld margin_us=%lld",
 +           first, elapsed, micros(used, cpu), micros(sample.entered, start),
-+           micros(sample.leaving, sample.entered), micros(finish, sample.leaving));
++           micros(sample.leaving, sample.entered), micros(finish, sample.leaving),
++           valid ? (after - before) / 1000LL : -1LL, margin);
 +    }
 +  }
  }

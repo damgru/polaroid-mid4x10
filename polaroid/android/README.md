@@ -1338,6 +1338,23 @@ The ARMv7 control rebuild differed from the guest library only in its
 The tablet variant audit rejects the timing tag in libandroid_runtime.so.
 Rebuild from clean sources before producing a hardware image.
 
+The updated VM patch brackets native cleanup with two reads of
+`/proc/thread-self/schedstat`. Apply it to clean sources. The log adds
+`runqueue_us` and `margin_us` after the original three phases. The
+scheduler delta includes time outside the cleanup interval. Subtracting
+that entire margin gives a lower bound on guest runnable delay, clamped
+to zero. A missing counter or zero dispatch count produces -1. Neither
+the lock owner nor the host scheduler can be inferred from this value.
+
+```sh
+python3 -B polaroid/check_apkassets_time.py --scheduler "$GUEST"
+```
+
+The default report retains its existing fields. The new option prints
+`min_wait_us=None` for older captures and unavailable counters. The
+reader rejects inconsistent totals and still requires one surviving
+launcher and a slow completed sample from each process.
+
 #### LVDS present fence experiment
 
 On the single-core DW guest the VP9 Canvas test completed even though
