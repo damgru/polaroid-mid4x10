@@ -244,6 +244,7 @@ class WindowVideoTest(unittest.TestCase):
             for options, markers in (
                     (dict(video_window_control=True), {"video", "window", "control"}),
                     (dict(video_window_frame=True), {"video", "window", "frame"}),
+                    (dict(video_window_viewport=True), {"video", "window", "viewport"}),
                     (dict(video_window_play=True), {"video", "window", "play"}),
                     (dict(video_window_software=True), {"video", "window", "software"}),
                     (dict(video_window=True), {"video", "window"}),
@@ -258,6 +259,10 @@ class WindowVideoTest(unittest.TestCase):
             with self.assertRaisesRegex(ValueError, "separate profiles"):
                 build(None, None, None, video_window_software=True, video_window_control=True)
 
+        for other in ("video_window_control", "video_window_software", "video_repeat",
+                      "video_window_frame", "video_window_play"):
+            with self.assertRaises(ValueError):
+                build(None, None, None, video_window_viewport=True, **{other: True})
         for other in ("video_window_control", "video_window_software", "video_repeat"):
             with self.assertRaises(ValueError):
                 build(None, None, None, video_window_play=True, **{other: True})

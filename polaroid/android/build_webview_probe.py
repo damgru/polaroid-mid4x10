@@ -53,7 +53,11 @@ def video_fixture():
 
 def build(aosp, product, out, *, video=False, video_debug=False, video_repeat=False, video_window=False,
           video_window_control=False, video_window_software=False, video_window_play=False,
-          video_window_frame=False):
+          video_window_frame=False, video_window_viewport=False):
+    if video_window_viewport and (video_window_frame or video_window_play or video_window_control
+                                  or video_window_software):
+        raise ValueError("use separate profiles for viewport and other window experiments")
+    video_window = video_window or video_window_viewport
     if video_window_frame and video_window_play:
         raise ValueError("Select one first-frame trigger")
     video_window_play = video_window_play or video_window_frame
@@ -70,6 +74,8 @@ def build(aosp, product, out, *, video=False, video_debug=False, video_repeat=Fa
         assets["video.marker"] = b"1"
     if video_window:
         assets["window.marker"] = b"1"
+    if video_window_viewport:
+        assets["viewport.marker"] = b"1"
     if video_window_frame:
         assets["frame.marker"] = b"1"
     elif video_window_play:
@@ -147,6 +153,8 @@ if __name__ == "__main__":
                        help="play immediately and hold the first VP9 frame on the playing event")
     modes.add_argument("--video-window-frame", action="store_true",
                        help="hold the first VP9 frame on requestVideoFrameCallback")
+    modes.add_argument("--video-window-viewport", action="store_true",
+                       help="sample video at device width with a magenta page background")
     modes.add_argument("--video-window-control", action="store_true",
                        help="compare a failed first video frame with visible Canvas, never accept playback")
     modes.add_argument("--video-repeat", action="store_true", help="recreate WebView and replay the VP9 fixture")
@@ -168,6 +176,6 @@ if __name__ == "__main__":
             build(*paths, video=args.video, video_debug=args.video_debug, video_repeat=args.video_repeat,
                   video_window=args.video_window, video_window_control=args.video_window_control,
                   video_window_software=args.video_window_software, video_window_play=args.video_window_play,
-                  video_window_frame=args.video_window_frame)
+                  video_window_frame=args.video_window_frame, video_window_viewport=args.video_window_viewport)
     except (ValueError, OSError, subprocess.CalledProcessError) as error:
         parser.error(str(error))

@@ -24,6 +24,7 @@
     "Dual-core VP9 grid reported PATCHY and 60 misses. Added an opt-in play-first profile with unchanged strict window checks and started a fresh ARMv7 guest.",
     "Added a distinct requestVideoFrameCallback APK and same-thread log checker. Host tests reject absent, malformed and late frames. A separate dual-core guest started with the verified APK.",
     "Play-first dual-core guest reached a focused Launcher3 but timed out before FRAME_FIRST with a listAudioPorts watchdog restart. The callback guest lost SystemUI before playback. Added desktop ANR attribution and verified both logs. No new window pixel verdict.",
-    "First four-core pinned audio guest passed first Canvas but failed 60 focused window reads with no copy errors. Added --window-frame to DW replay for strict callback and both commits. Built fresh frame and play probes with only the APK delta, e2fsck and 152 ODEX checks passed in both. Started two private boots."
+    "First four-core pinned audio guest passed first Canvas but failed 60 focused window reads with no copy errors. Added --window-frame to DW replay for strict callback and both commits. Built fresh frame and play probes with only the APK delta, e2fsck and 152 ODEX checks passed in both. Started two private boots.",
+    "Added opt-in viewport plus magenta background profile and 36-point aggregate coverage diagnostics. Ran FFmpeg/JDK fixtures and window replay tests. 79 passed, 32 skipped. Verified APK marker set, single-file image delta and 152 ODEX references."
   ]
 }

@@ -7089,6 +7089,18 @@ directions. The following names describe the sampled image only.
 | COLOR_DRIFT | Four distinct centers retain the expected high and low RGB channel pattern. |
 | FOUR_OTHER | Four distinct centers have a different channel pattern. |
 
+Build a separate APK with `--video-window-viewport` to test a page
+with device width, initial scale 1, no margin and a magenta background.
+Check for `MidVideoDiag: DEVICE_VIEWPORT` in the probe process and run
+the regular `--video-window` check. The playback logic is unchanged.
+For a mismatch, the four counts cover the same 36 interior points.
+`correct` counts the expected tile color, `misplaced` counts one of
+the other three fixture colors, `magenta` counts the background color
+and `other` counts all remaining points. These are aggregate color
+observations only. No raw image data is logged. At most four changing
+signatures are reported per phase. Magenta can also occur in a
+corrupted video frame, so the count alone cannot prove a layout issue.
+
 These observations do not identify a faulty decoder or surface by
 themselves. They never qualify a failed sample for playback. FFmpeg
 tests cover a localized patch, desaturation, inverted gray, duplicated

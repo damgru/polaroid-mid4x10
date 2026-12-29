@@ -61,7 +61,7 @@ public final class Probe extends Activity {
 
     private int lastWidth, lastHeight;
     private boolean canvasDiagnostic, softwareVideo, softwareDrawn;
-    private boolean windowControl, showingControl, playFirst, frameFirst;
+    private boolean windowControl, showingControl, playFirst, frameFirst, viewport;
     private int controlSamples;
     private boolean visualReady;
     private boolean drawnAfterVisual;
@@ -92,9 +92,11 @@ public final class Probe extends Activity {
         playFirst = videoWindow && enabled("play.marker");
         windowControl = videoWindow && enabled("control.marker");
         softwareVideo = videoWindow && enabled("software.marker");
+        viewport = videoWindow && enabled("viewport.marker");
         repeat = videoDebug && enabled("repeat.marker");
-        if (videoWindow && (repeat || (softwareVideo && windowControl)
-                || (playFirst && frameFirst) || ((playFirst || frameFirst) && (softwareVideo || windowControl)))) end("FAIL profile");
+        int profiles = (softwareVideo ? 1 : 0) + (windowControl ? 1 : 0)
+                + (playFirst ? 1 : 0) + (frameFirst ? 1 : 0) + (viewport ? 1 : 0);
+        if (videoWindow && (repeat || profiles > 1)) end("FAIL profile");
         else openPage();
     }
 
@@ -168,6 +170,11 @@ public final class Probe extends Activity {
             });
             setContentView(web);
             String page = video ? "<!doctype html><body></body>" : HTML;
+            if (viewport) {
+                page = "<!doctype html><meta name='viewport' content='width=device-width,initial-scale=1'>"
+                        + "<style>html,body{margin:0;background:#f0f}</style><body></body>";
+                Log.i(DIAG, "DEVICE_VIEWPORT");
+            }
             if (repeat) page = "<!doctype html><body id='playback" + run + "'></body>";
             if (videoDebug) Log.i(DIAG, "LOAD");
             web.loadData(Base64.encodeToString(page.getBytes(StandardCharsets.UTF_8),
@@ -347,10 +354,11 @@ public final class Probe extends Activity {
                     if (videoWindow && !showingControl && !match && mismatchLogs < 4) {
                         boolean last = reported == STAGES.length;
                         String reason = Tiles.windowFailure(last, tl, tr, bl, br);
-                        if ("UNKNOWN".equals(reason)) {
+                        if (viewport || "UNKNOWN".equals(reason)) {
                             int[] pixels = new int[64 * 64];
                             bmp.getPixels(pixels, 0, 64, 0, 0, 64, 64);
-                            reason = Tiles.gridFailure(last, pixels);
+                            if ("UNKNOWN".equals(reason)) reason = Tiles.gridFailure(last, pixels);
+                            if (viewport) reason += Tiles.coverage(last, pixels);
                         }
                         if (!reason.equals(previousMismatch)) {
                             Log.i("MidWebPixels", (last ? "last=" : "first=") + reason);

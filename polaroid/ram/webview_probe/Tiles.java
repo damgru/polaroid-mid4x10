@@ -51,11 +51,32 @@ final class Tiles {
         return "UNKNOWN";
     }
 
+    private static final int[] COLORS = {0xffff0000, 0xff00ff00, 0xff0000ff, 0xffffff00};
+
+    // Aggregate synthetic test colors only. No raw image or pixel values leave the probe.
+    static String coverage(boolean last, int[] pixels) {
+        if (pixels.length != 64 * 64) throw new IllegalArgumentException("Expected 64x64 window");
+        int correct = 0, misplaced = 0, magenta = 0, other = 0;
+        for (int y = 8; y < 64; y += 8) {
+            if (y == 32) continue;
+            for (int x = 8; x < 64; x += 8) {
+                if (x == 32) continue;
+                int tile = (x / 32 + 2 * (y / 32) + (last ? 1 : 0)) % 4;
+                int color = pixels[y * 64 + x];
+                if (near(color, COLORS[tile])) correct++;
+                else if (near(color, 0xffff00ff)) magenta++;
+                else if (near(color, COLORS[0]) || near(color, COLORS[1])
+                        || near(color, COLORS[2]) || near(color, COLORS[3])) misplaced++;
+                else other++;
+            }
+        }
+        return " correct=" + correct + " misplaced=" + misplaced + " magenta=" + magenta + " other=" + other;
+    }
+
     // Nine points per tile, away from scaling seams. Never used for acceptance.
     static String gridFailure(boolean last, int[] pixels) {
         if (pixels.length != 64 * 64) throw new IllegalArgumentException("Expected 64x64 window");
         int[] centers = new int[4];
-        int[] expected = {0xffff0000, 0xff00ff00, 0xff0000ff, 0xffffff00};
         int[] luma = {76, 150, 29, 226};
         boolean gray = true, lumaOnly = true, sameHue = true;
         for (int i = 0; i < 4; i++) {
@@ -70,7 +91,7 @@ final class Tiles {
             int r = (center >>> 16) & 255, g = (center >>> 8) & 255, b = center & 255;
             gray &= Math.max(r, Math.max(g, b)) - Math.min(r, Math.min(g, b)) <= 8;
             lumaOnly &= near(center, 0xff000000 | luma[tile] * 0x010101);
-            sameHue &= (center & 0x808080) == (expected[tile] & 0x808080);
+            sameHue &= (center & 0x808080) == (COLORS[tile] & 0x808080);
         }
         if (gray && lumaOnly) return "LUMA_ONLY";
         if (gray) return "GRAY";

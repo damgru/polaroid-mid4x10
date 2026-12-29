@@ -14,6 +14,14 @@ public class TilesTest {
                     boolean match = last ? Tiles.match(br, tl, tr, bl) : Tiles.match(tl, tr, bl, br);
                     String result = match ? "OK" : Tiles.windowFailure(last, tl, tr, bl, br);
                     if ("UNKNOWN".equals(result)) result = Tiles.gridFailure(last, pixels);
+                    if ("OK".equals(expected)) {
+                        assert Tiles.coverage(last, pixels).equals(" correct=36 misplaced=0 magenta=0 other=0");
+                        assert Tiles.coverage(!last, pixels).equals(" correct=0 misplaced=36 magenta=0 other=0");
+                        pixels[8 * 64 + 8] = 0xffff00ff;
+                        pixels[56 * 64 + 56] = 0xff121212;
+                        pixels[32 * 64 + 32] = 0xffff00ff;
+                        assert Tiles.coverage(last, pixels).equals(" correct=34 misplaced=0 magenta=1 other=1");
+                    }
                     assert expected.equals(result) : frame + " expected " + expected + " got " + result;
                 }
             }
