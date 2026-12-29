@@ -7447,7 +7447,8 @@ python3 -B polaroid/check_web_audio.py --mixer "$LOGS/normal.log"
 ```
 
 The optional meter counts frames accepted by the normal playback sink
-on one 44.1 kHz stereo PCM16 thread. It classifies complete 4410-frame
+on one 44.1 kHz stereo thread. It reads PCM16 directly and converts
+float samples to PCM16 in a private 64-frame buffer. It classifies complete 4410-frame
 blocks by energy at both test frequencies. Silence means exact zeros.
 An incomplete tail is reported separately. It logs cumulative counts
 at one-second audio intervals and standby, without exporting PCM.
@@ -7457,6 +7458,19 @@ different channel levels and distortion can also fail classification.
 Only use the totals with one complete mixer interval between the two
 window markers. The diagnostic adds CPU cost on the mixer thread.
 It cannot measure hardware output, unique samples or lip sync.
+
+In a 1 GiB guest with no ALSA card, the PCM16-only version recorded
+319 unsupported or failed writes and no accepted interval. WebView
+reached the last window with Opus decoding and an active media callback.
+AudioTrack reported 1,396,606 frames after resume. The independent
+brightness test timed out while changing to 75 percent, before duty 1390.
+
+The updated probe logs the first write of each kind with format, frame
+size, byte counts and pipe selection. A negative result indicates a
+write error. A positive result can still use an unsupported format.
+A pipe write only confirms submission to FastMixer. The reader accepts
+old traces without MidSink and checks stream identity and byte alignment
+when present. Any rejected write invalidates the interval.
 
 #### First complete VP9 window run in the four-core VM
 

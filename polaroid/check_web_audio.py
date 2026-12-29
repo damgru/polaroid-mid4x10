@@ -9,7 +9,7 @@ from check_webview_probe import STAMP
 
 
 def mixer_report(phase, pid):
-    """Count complete 100 ms blocks on one 44.1 kHz PCM16 output thread."""
+    """Count complete 100 ms blocks on one 44.1 kHz stereo output thread."""
     prefix = STAMP + rb"1041 +" + pid + rb" +([1-9]\d*) I AudioFlinger *: MidTone "
     rows = list(re.finditer(prefix + rb"(begin|progress|standby) frames=(\d+) low=(\d+) high=(\d+) "
                             rb"silence=(\d+) other=(\d+)\r?$", phase, re.M))
@@ -26,8 +26,20 @@ def mixer_report(phase, pid):
         else:
             require(frames > 0 and frames // 44100 == index - 1, "inconsistent mixer end")
         previous = counts
-    return dict(frames=frames, low=counts[0], high=counts[1], silence=counts[2],
-                other=counts[3], partial_frames=frames % 4410)
+    result = dict(frames=frames, low=counts[0], high=counts[1], silence=counts[2],
+                  other=counts[3], partial_frames=frames % 4410)
+    # Older PCM16-only meters did not report sink metadata.
+    if b"MidSink " in phase:
+        sink = re.search(prefix.removesuffix(b"MidTone ") +
+                         rb"MidSink rate=44100 format=(0x[15]) channels=2 size=([48]) "
+                         rb"requested=(\d+) written=(\d+) pipe=([01])\r?$", phase, re.M)
+        require(phase.count(b"MidSink ") == 1 and sink and sink.end() < rows[0].start()
+                and sink[1] == rows[0][1], "ambiguous mixer sink")
+        size, requested, written = map(int, sink.groups()[2:5])
+        require(size == (4 if sink[2] == b"0x1" else 8) and 0 < written <= requested
+                and written % size == 0 and written // size <= frames, "invalid mixer write")
+        result.update(format="pcm16" if size == 4 else "float", pipe=sink[6] == b"1")
+    return result
 
 
 def measure(log, *, mixer=False):

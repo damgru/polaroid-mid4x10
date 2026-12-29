@@ -41,7 +41,18 @@ class WebAudioTest(unittest.TestCase):
 
         self.assertEqual(check(trace)["mixer"], dict(frames=52921, low=5, high=2, silence=4, other=1,
                                                     partial_frames=1))
-        for bad in (trace + end, begin + end, progress + end, begin + progress, trace + trace,
+        sink = (prefix.removesuffix(b"MidTone ") +
+                b"MidSink rate=44100 format=0x5 channels=2 size=8 requested=32768 written=16384 pipe=1\r\n")
+        report = check(sink + trace)["mixer"]
+        self.assertEqual(report["format"], "float")
+        self.assertTrue(report["pipe"])
+        direct = sink.replace(b"0x5", b"0x1").replace(b"size=8", b"size=4").replace(b"pipe=1", b"pipe=0")
+        self.assertEqual(check(direct + trace)["mixer"]["format"], "pcm16")
+        self.assertFalse(check(direct + trace)["mixer"]["pipe"])
+        for bad in (trace + sink, sink + sink + trace, sink.replace(b" 71 ", b" 72 ") + trace,
+                    sink.replace(b"0x5", b"0x1") + trace, sink.replace(b"16384", b"16385") + trace,
+                    sink.replace(b"16384", b"65536") + trace, sink.replace(b"16384", b"-5") + trace,
+                    trace + b"MidTone rejected=1\n", trace + end, begin + end, progress + end, begin + progress, trace + trace,
                     trace.replace(b" 35 ", b" 36 "), trace.replace(b"52921", b"52919"),
                     trace.replace(end, end.replace(b" 71 ", b" 72 ")),
                     trace.replace(b"low=5 high=2", b"low=4 high=3"),
