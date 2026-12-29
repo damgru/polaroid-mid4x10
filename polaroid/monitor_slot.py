@@ -591,7 +591,20 @@ def boot(tmp, build, work, card, path, r2, base, blob, *, radio=False, trace_rng
 
 def verify_slot_boot(normal, secure, *, h5_client=False, usb=False, dw_card=False, wakeup_stats=False):
     verify(normal, secure)
-    warnings = [line for line in normal.splitlines() if b"WARNING:" in line]
+    # Extended uid/threadtime logcat includes Chromium C++ warnings from
+    # the post-desktop app. Keep kernel and interleaved warnings fatal.
+    chromium = re.compile(rb"\d\d-\d\d \d\d:\d\d:\d\d\.\d{6} +[1-9]\d{4} +[1-9]\d* +[1-9]\d* "
+                          rb"W chromium: \[WARNING:[a-zA-Z0-9_./-]+\.cc:\d+\] [^\r\n]+")
+    warnings = []
+    desktop_done = False
+    for line in normal.splitlines():
+        if line == b"MID4X10-window-end":
+            desktop_done = True
+        if b"WARNING:" not in line:
+            continue
+        if desktop_done and line.count(b"WARNING:") == 1 and chromium.fullmatch(line):
+            continue
+        warnings.append(line)
     if h5_client:
         vkms = normal.find(b"Loaded kernel module /lib/modules/vkms.ko")
         require(0 <= vkms < normal.find(b"init: Switching root") and

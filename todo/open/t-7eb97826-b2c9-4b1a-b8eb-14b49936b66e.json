@@ -1,0 +1,17 @@
+{
+  "tadu": 2,
+  "id": "t-7eb97826-b2c9-4b1a-b8eb-14b49936b66e",
+  "title": "Trace oversized AudioTrack delivery count after WebView VP9 Opus resume",
+  "state": "in_progress",
+  "category": "general",
+  "type": "task",
+  "priority": "high",
+  "created": "2026-12-29",
+  "started": "2026-12-29",
+  "assignees": [
+    "agent:codex"
+  ],
+  "notes": [
+    "First memfd boot resumed AudioTrack with 1472460 frames, 330 bursts. AudioTrack releaseBuffer counts client frames, not unique PCM. Compare repeat and instrument the sink."
+  ]
+}

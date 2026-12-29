@@ -31,6 +31,20 @@ class SlotTest(unittest.TestCase):
                 with self.assertRaisesRegex(ValueError, "unexpected board initialization warning"):
                     verify_slot_boot(log, b"", wakeup_stats=enabled)
 
+    def test_post_desktop_chromium_is_not_a_board_warning(self):
+        desktop = b"MID4X10-window-end\r\n"
+        app = (b"12-21 07:47:40.269745 10047  2682  2727 W chromium: "
+               b"[WARNING:net/dns/dns_config_service_android.cc:69] Failed to read DnsConfig.\r\n")
+        kernel = b"[ 1803.001000] WARNING: CPU: 1 PID: 120 at drivers/test.c:12\n"
+        with patch("monitor_slot.verify"):
+            with self.assertRaisesRegex(ValueError, "expected one virtual SD card"):
+                verify_slot_boot(desktop + app, b"")
+            for bad in (app + desktop, desktop + kernel, desktop + app + kernel,
+                        desktop + app.rstrip() + kernel, desktop + app.replace(b"W chromium", b"E chromium"),
+                        desktop + app.replace(b"10047", b"1000"), desktop + app.replace(b".cc:", b".c:")):
+                with self.assertRaisesRegex(ValueError, "unexpected board initialization warning"):
+                    verify_slot_boot(bad, b"")
+
     def test_kernel_sd_handoff(self):
         args = "rdinit=/init storagemedia=sd loader.timestamp=test"
         line = b"[    0.000000] Kernel command line: " + args.encode() + b"\r\n"

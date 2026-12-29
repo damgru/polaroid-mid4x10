@@ -7380,6 +7380,23 @@ Opus test. This option is separate from --vm-codec-memfd for precompiled
 policy images. Keep both experiments off the tablet until other memfd
 clients have been checked.
 
+The first split-policy boot with memfd_class=1 passed the standalone
+video check with both PixelCopy samples, Opus decoding, active media,
+HTTP 206 and uninterrupted audio services. AAudio opened and started
+the resumed stream in the WebView process. AudioTrack.stop reported
+1472460 frames after resume, exactly 330 bursts of 4462. In this build
+AudioTrack.releaseBuffer increments mReleased and stop logs its value.
+It counts client submissions, including possible silence, and cannot
+prove how many unique frames reached the output. The guest supplied
+no independent sink capture for this run.
+
+The combined replay still failed the 50 percent brightness step.
+The last display dump showed 0.7519685 and the 924 tick PWM write
+arrived after the sweep ended. Do not count it as an in-time response.
+The board checker now distinguishes Chromium C++ warnings in post-desktop
+uid/threadtime logcat from kernel warnings. The observed DNS configuration
+warning still matters for future internet tests.
+
 #### First complete VP9 window run in the four-core VM
 
 The first sRGB run passed on four virtual ARMv7 cores with 1 GiB RAM,

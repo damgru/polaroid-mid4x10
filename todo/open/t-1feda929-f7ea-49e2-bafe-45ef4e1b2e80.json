@@ -1,0 +1,17 @@
+{
+  "tadu": 2,
+  "id": "t-1feda929-f7ea-49e2-bafe-45ef4e1b2e80",
+  "title": "Investigate late 50 percent PWM write after brightness sweep timeout on Opus desktop",
+  "state": "in_progress",
+  "category": "general",
+  "type": "task",
+  "priority": "high",
+  "created": "2026-12-29",
+  "started": "2026-12-29",
+  "assignees": [
+    "agent:codex"
+  ],
+  "notes": [
+    "First memfd guest passed 25 and 75 percent. Final dump showed 0.7519685 after timeout. PWM 924 arrived after end. Repeating without deadline changes."
+  ]
+}

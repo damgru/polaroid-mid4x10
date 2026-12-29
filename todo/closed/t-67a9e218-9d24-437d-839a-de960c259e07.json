@@ -1,0 +1,19 @@
+{
+  "tadu": 2,
+  "id": "t-67a9e218-9d24-437d-839a-de960c259e07",
+  "title": "Classify Chromium warnings separately from kernel board warnings during post-boot WebView",
+  "state": "done",
+  "category": "general",
+  "type": "task",
+  "priority": "high",
+  "created": "2026-12-29",
+  "started": "2026-12-29",
+  "assignees": [
+    "agent:codex"
+  ],
+  "closed": "2026-12-29",
+  "result": "Classify Chromium warnings separately from kernel board warnings during post-boot WebView",
+  "evidence": [
+    "Verified full UID/threadtime Chromium warning records after desktop separately. Negative kernel, early, interleaved and malformed warning tests passed. Existing brightness gate still rejected late PWM."
+  ]
+}
