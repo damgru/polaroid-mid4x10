@@ -1,0 +1,10 @@
+--- a/packages/SystemUI/src/com/android/systemui/keyguard/ui/view/DeviceEntryIconView.kt
++++ b/packages/SystemUI/src/com/android/systemui/keyguard/ui/view/DeviceEntryIconView.kt
+@@ -68,3 +68,6 @@
+         setupIconStates()
+-        setupIconTransitions()
++        // State drawables work without inflating the animated transitions.
++        if (!android.app.ActivityManager.isLowRamDeviceStatic()) {
++            setupIconTransitions()
++        }
+         setupAccessibilityDelegate()

@@ -3959,6 +3959,35 @@ after the restart. The controller then confirmed scan disable 69 ms
 after the application reported its stop. Only the test scan permission
 was granted. No location or Bluetooth connect permission was needed.
 
+### Lockscreen icon transitions on low RAM builds
+
+A two-core virtual SD guest reported a ContentProvider ANR for SystemUI.
+The captured main thread was constructing DeviceEntryIconView while
+adding the default entry section. The stack included AnimatedVectorDrawable,
+VectorDrawable and PathParser.nCreatePathDataFromString. A snapshot does
+not establish which operation consumed the timeout. A separate Launcher3
+watchdog crash in the same boot involved WindowContext.finalize.
+
+In a private Polaroid source tree, keep the SettingsLib patch below and
+apply this optional change before building SystemUI. It skips registration
+of animated transitions only when ActivityManager reports low RAM.
+The VM sets ro.config.low_ram=true. State registration, accessibility,
+touch handling and authentication remain on their existing paths.
+
+```sh
+python3 -B polaroid/android/systemui/check_entry.py "$AOSP"
+git -C "$PRIVATE_AOSP/frameworks/base" apply --check "$PWD/polaroid/android/systemui/entry.patch"
+git -C "$PRIVATE_AOSP/frameworks/base" apply "$PWD/polaroid/android/systemui/entry.patch"
+```
+
+The host test compiles the patched Kotlin initializer and transition method
+with counting substitutes. It checks the unmodified order of setup calls
+and reads the ten source XML resources containing 36 vector paths.
+Ordinary, low RAM and ordinary configurations requested 10, 0 and 10
+transition drawables. This measures calls only. Check lock and unlock
+states, accessibility, input, wake and SystemUI survival in Android before
+drawing conclusions about responsiveness.
+
 ### SystemUI and Bluetooth LE Audio in QEMU
 
 The AOSP 17 SettingsLib audio sharing check reads the dynamic switcher

@@ -1,0 +1,17 @@
+{
+  "tadu": 2,
+  "id": "t-286a21a9-8625-46da-8aab-2f4ad8fe5163",
+  "title": "Avoid eager lockscreen transition inflation in low RAM Polaroid SystemUI",
+  "state": "in_progress",
+  "category": "general",
+  "type": "task",
+  "priority": "high",
+  "created": "2026-12-29",
+  "started": "2026-12-29",
+  "assignees": [
+    "agent:codex"
+  ],
+  "notes": [
+    "The two-core SystemUI provider ANR sampled DeviceEntryIconView inflation under AnimatedVectorDrawable and PathParser. Patched Kotlin initializer and transition method requested 10, 0, 10 resources across regular, low RAM and regular inputs. Checked all 36 vector paths in ten XML resources. Runtime impact unverified."
+  ]
+}
