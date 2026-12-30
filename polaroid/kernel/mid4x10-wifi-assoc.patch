@@ -1,0 +1,80 @@
+--- a/drivers/staging/rtl8723bs/os_dep/ioctl_cfg80211.c
++++ b/drivers/staging/rtl8723bs/os_dep/ioctl_cfg80211.c
+@@ -393,0 +394,27 @@
++static const u8 *rtw_assoc_ies(const u8 *frame, size_t len, bool request,
++			       size_t *ie_len)
++{
++	const struct ieee80211_mgmt *mgmt = (const void *)frame;
++	size_t offset;
++
++	*ie_len = 0;
++	if (!frame || len < sizeof(mgmt->frame_control))
++		return NULL;
++
++	if (request && ieee80211_is_assoc_req(mgmt->frame_control))
++		offset = offsetof(struct ieee80211_mgmt, u.assoc_req.variable);
++	else if (request && ieee80211_is_reassoc_req(mgmt->frame_control))
++		offset = offsetof(struct ieee80211_mgmt, u.reassoc_req.variable);
++	else if (!request && (ieee80211_is_assoc_resp(mgmt->frame_control) ||
++			      ieee80211_is_reassoc_resp(mgmt->frame_control)))
++		offset = offsetof(struct ieee80211_mgmt, u.assoc_resp.variable);
++	else
++		return NULL;
++
++	if (len <= offset)
++		return NULL;
++
++	*ie_len = len - offset;
++	return frame + offset;
++}
++
+@@ -398,0 +426,2 @@
++	const u8 *req_ie, *resp_ie;
++	size_t req_len, resp_len;
+@@ -431,0 +461,5 @@
++	req_ie = rtw_assoc_ies(pmlmepriv->assoc_req, pmlmepriv->assoc_req_len,
++			       true, &req_len);
++	resp_ie = rtw_assoc_ies(pmlmepriv->assoc_rsp, pmlmepriv->assoc_rsp_len,
++				false, &resp_len);
++
+@@ -445,8 +479,4 @@
+-		roam_info.req_ie =
+-			pmlmepriv->assoc_req + sizeof(struct ieee80211_hdr_3addr) + 2;
+-		roam_info.req_ie_len =
+-			pmlmepriv->assoc_req_len - sizeof(struct ieee80211_hdr_3addr) - 2;
+-		roam_info.resp_ie =
+-			pmlmepriv->assoc_rsp + sizeof(struct ieee80211_hdr_3addr) + 6;
+-		roam_info.resp_ie_len =
+-			pmlmepriv->assoc_rsp_len - sizeof(struct ieee80211_hdr_3addr) - 6;
++		roam_info.req_ie = req_ie;
++		roam_info.req_ie_len = req_len;
++		roam_info.resp_ie = resp_ie;
++		roam_info.resp_ie_len = resp_len;
+@@ -455,6 +485,3 @@
+-		cfg80211_connect_result(padapter->pnetdev, cur_network->network.mac_address
+-			, pmlmepriv->assoc_req + sizeof(struct ieee80211_hdr_3addr) + 2
+-			, pmlmepriv->assoc_req_len - sizeof(struct ieee80211_hdr_3addr) - 2
+-			, pmlmepriv->assoc_rsp + sizeof(struct ieee80211_hdr_3addr) + 6
+-			, pmlmepriv->assoc_rsp_len - sizeof(struct ieee80211_hdr_3addr) - 6
+-			, WLAN_STATUS_SUCCESS, GFP_ATOMIC);
++		cfg80211_connect_result(padapter->pnetdev, cur_network->network.mac_address,
++					req_ie, req_len, resp_ie, resp_len,
++					WLAN_STATUS_SUCCESS, GFP_ATOMIC);
+--- a/drivers/staging/rtl8723bs/core/rtw_mlme_ext.c
++++ b/drivers/staging/rtl8723bs/core/rtw_mlme_ext.c
+@@ -2789 +2788,0 @@
+-	int ret = _FAIL;
+@@ -2949,0 +2949,3 @@
++	/* Transmission takes ownership of both the frame and its buffer. */
++	rtw_buf_update(&pmlmepriv->assoc_req, &pmlmepriv->assoc_req_len,
++		       (u8 *)pwlanhdr, pattrib->pktlen);
+@@ -2951,2 +2953 @@
+-
+-	ret = _SUCCESS;
++	return;
+@@ -2955,4 +2956 @@
+-	if (ret == _SUCCESS)
+-		rtw_buf_update(&pmlmepriv->assoc_req, &pmlmepriv->assoc_req_len, (u8 *)pwlanhdr, pattrib->pktlen);
+-	else
+-		rtw_buf_free(&pmlmepriv->assoc_req, &pmlmepriv->assoc_req_len);
++	rtw_buf_free(&pmlmepriv->assoc_req, &pmlmepriv->assoc_req_len);

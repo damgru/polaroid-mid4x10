@@ -2247,8 +2247,9 @@ and build r8723bs for the same kernel with the
 [resume](kernel/README.md#rtl8723bs-sdio-resume-errors),
 [station address](kernel/README.md#rtl8723bs-station-address-before-first-open),
 [probe rollback](kernel/README.md#rtl8723bs-sdio-probe-rollback),
-[scan](kernel/README.md#rtl8723bs-cfg80211-scans) and
-[station join](kernel/README.md#rtl8723bs-station-join-and-retry) patches.
+[scan](kernel/README.md#rtl8723bs-cfg80211-scans),
+[station join](kernel/README.md#rtl8723bs-station-join-and-retry) and
+[association notification](kernel/README.md#rtl8723bs-association-notifications) patches.
 The packer strips debug information from in-memory module
 copies with llvm-objcopy. It checks module metadata, not patch provenance.
 Keep this diagnostic image private. It sets `printk.devkmsg=on` because
@@ -2259,7 +2260,8 @@ wrong capacity and wrong data UUID stopped boot before mounting.
 With the matching card, init loaded all six drivers and dependencies
 in order before confirming the boot partition and reaching second stage.
 We compared 13 ramdisk files with the prepared inputs and reran the ARM
-join, scan, probe, resume and address tests on the extracted r8723bs.ko.
+association, join, scan, probe, resume and address tests on the extracted
+r8723bs.ko.
 The loader handoff keeps radio SDIO and UART disabled. Unlike the
 synthetic radio test, this run loads no test module and proves neither
 firmware requests nor a working wireless link.

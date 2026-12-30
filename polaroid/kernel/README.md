@@ -1230,6 +1230,39 @@ All twelve passed with the join patch. No keys are used. Command queue
 and hardware calls are simulated. Association, key exchange and IP
 connectivity on the tablet remain untested.
 
+### RTL8723BS association notifications
+
+Apply the sixth Wi-Fi patch after the join patch in the private
+Linux 7.3.9 source tree, before building the Android SD profile.
+
+```sh
+patch="$PWD/polaroid/kernel/mid4x10-wifi-assoc.patch"
+git -C "$MMU_SRC" apply --check --unidiff-zero "$patch"
+git -C "$MMU_SRC" apply --unidiff-zero "$patch"
+# After rebuilding, with WIFI_ARM_MODULE and WIFI_ARM_ETH as above
+PYTHONPATH=polaroid python3 -B -m unittest -v test_wifi_assoc test_wifi_join \
+    test_wifi_scan test_wifi_probe test_wifi_address test_wifi_resume
+```
+
+The driver now saves the association request before handing the frame
+to TX. It uses the Linux management frame layout to locate information
+elements for connect and roam events. The request starts its elements
+at byte offset 28, after both capabilities and listen interval. A
+reassociation request includes six additional bytes for the current AP.
+Both response types use offset 30. A missing copy, short fixed header,
+empty payload or unexpected subtype yields a null pointer and zero
+length for that side of the exchange.
+
+The ARM test runs issue_assocreq with a synthetic station and observes
+the arguments passed to cfg80211_connect_done and cfg80211_roamed.
+The previous module reported ten bytes for an eight-byte SSID and rates
+payload and lost the request when TX immediately reused the buffer.
+Nine cases per notification passed after the patch, including allocation
+failure and a missing response. A separate control checked that losing
+an established link reports a disconnect while a failed join reports
+a connection failure. The observers replace kernel callbacks and RF
+transmission. Delivery to Android and live roaming still need hardware.
+
 ### Realtek H5 reset errors
 
 For the patched radio or network SD build, use a private Linux 7.3.9

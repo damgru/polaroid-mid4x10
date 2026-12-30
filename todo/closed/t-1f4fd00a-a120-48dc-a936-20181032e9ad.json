@@ -1,0 +1,19 @@
+{
+  "tadu": 2,
+  "id": "t-1f4fd00a-a120-48dc-a936-20181032e9ad",
+  "title": "Pass exact RTL8723BS association information elements to cfg80211 on connect and roam",
+  "state": "done",
+  "category": "kernel",
+  "type": "bug",
+  "priority": "high",
+  "created": "2026-12-30",
+  "started": "2026-12-30",
+  "assignees": [
+    "agent:codex"
+  ],
+  "closed": "2026-12-30",
+  "result": "Pass exact RTL8723BS association information elements to cfg80211 on connect and roam",
+  "evidence": [
+    "18 connect and roam cases failed on previous ARM module and passed after patch. Disconnect vs failed join control passed. All six patches reproduced the compiled source. QEMU reached Android 17 second stage. Compared 13 ramdisk files and passed 13 ARM test methods on extracted module. No physical RF test."
+  ]
+}
