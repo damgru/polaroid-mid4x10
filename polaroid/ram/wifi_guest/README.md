@@ -289,3 +289,40 @@ The framework requested power saving after the ACK and the supplicant
 reported an external scan before the loss. Neither proves causality.
 An earlier RCU stall during system service startup ended well before
 the Wi-Fi request. No physical radio was involved.
+
+A second fresh Android VM used the same system image, AP credentials,
+peer and radio backend with diagnostic mac80211 and hwsim modules.
+After BOOT_COMPLETED and the idle gate the AIDL supplicant negotiated
+WPA2-PSK and CCMP. NetworkStack finished initial DHCP and Android
+entered ConnectedState. The IPv4 echo succeeded. The independent ARM
+server verified the exact IPv6 HTTP request and the Android client
+verified the response. The first snapshot had the server reply but
+lacked the Android HTTP markers. A later snapshot passed the full
+`--wpa2 --no-iwifi --after-boot --http-peer` check.
+
+For the optional test in test_wifi_guest.py, export WIFI_WPA2_CONSOLE,
+WIFI_WPA2_FOLDER, WIFI_WPA2_PEER and WIFI_WPA2_LOGS using the same
+layout as the open capture. The two sets are independent. The protected
+test also requires rejection by the default open checker. It does not
+enable the separate five-minute link check.
+
+Neither protected VM loaded the virtual Bluetooth transport. The
+Bluetooth test controller exited with status 1. These runs cannot
+establish coexistence, physical RTL8723BS operation or Internet access.
+
+The 2,700-second host budget included boot. We ended the second VM at
+about 2,678 seconds. The exported data partition still had journaled
+updates. Before journal replay, logcat stopped before the Android HTTP
+confirmation. Replaying only the ext4 journal on a disposable copy
+restored it and confirmed the live observations. The recovered logs
+passed all protected HTTP checks. Adding `--link-window` failed only
+that extra check. There were 86 matching signal polls over 267.439
+seconds after HTTP, at most 5.343 seconds apart, with no disconnect.
+Allow a longer runtime for a repeat without tracing.
+
+The driver logged six positive ACK notifications following post-scan
+probes with the original 500 ms timer. One arrived 644.124 ms after
+arming. The simulated driver's TX status for the corresponding awake
+frame appeared 647.170 ms after submission, in a batch with four other
+frames. The notification itself has no frame ID. Neither timing proves
+which frame triggered it or why the earlier untraced run disconnected.

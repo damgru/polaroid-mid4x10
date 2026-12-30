@@ -369,6 +369,24 @@ class GuestTests(unittest.TestCase):
         self.assertEqual(result.returncode, 2)
         self.assertEqual(result.stdout.splitlines()[-1], b"Missing or failed: no_iwifi_branch")
 
+    @unittest.skipUnless(all(os.getenv("WIFI_WPA2_" + name) for name in ("CONSOLE", "FOLDER", "PEER", "LOGS")),
+                         "needs matched Android WPA2 and peer evidence")
+    def test_protected_android_http(self):
+        folder = Path(os.environ["WIFI_WPA2_FOLDER"])
+        traces = os.environ["WIFI_WPA2_LOGS"].split(os.pathsep)
+        command = [sys.executable, "-B", Path(__file__).with_name("check_wifi_guest.py"),
+                   "--wpa2", "--after-boot", folder / "mid4x10-vm-check",
+                   "--http-peer", os.environ["WIFI_WPA2_PEER"], "--no-iwifi",
+                   os.environ["WIFI_WPA2_CONSOLE"], folder / "mid4x10-vm-join", *traces]
+        result = subprocess.run(command, capture_output=True)
+        self.assertEqual(result.returncode, 0)
+        self.assertIn(b"wpa2_ccmp", result.stdout)
+        self.assertIn(b"peer_http", result.stdout)
+        command.remove("--wpa2")
+        result = subprocess.run(command, capture_output=True)
+        self.assertEqual(result.returncode, 2)
+        self.assertIn(b"midlab_link", result.stdout.splitlines()[-1])
+
     def test_optional_no_iwifi_branch(self):
         branch = b"WifiNative: Vendor Hal not supported, ignoring createStaIface."
         found = (b"servicemanager: Caller(pid=680,uid=1000,sid=u:r:system_server:s0) Found "

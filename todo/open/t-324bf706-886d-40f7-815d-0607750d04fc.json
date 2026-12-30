@@ -1,0 +1,13 @@
+{
+  "tadu": 2,
+  "id": "t-324bf706-886d-40f7-815d-0607750d04fc",
+  "title": "Repeat protected Android Wi-Fi HTTP and verify five minutes of PSK polls without mac80211 tracing",
+  "state": "pending",
+  "category": "general",
+  "type": "task",
+  "priority": "high",
+  "created": "2026-12-31",
+  "notes": [
+    "Use a fresh private VM and a longer host deadline than 2700 s, allowing a full 300 s after HTTP. Preserve the 500 ms probe timer. With tracing one post-scan MLME ACK notification came 644.124 ms after arming. Frame 517 received TX status after 647.170 ms in a batch with four other frames. Investigate guest scheduling and medium queue timestamps separately. Do not infer the original disconnect cause from a successful link."
+  ]
+}
