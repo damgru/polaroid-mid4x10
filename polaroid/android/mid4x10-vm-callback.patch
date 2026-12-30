@@ -1,0 +1,39 @@
+--- a/media/libaaudio/src/legacy/AudioStreamLegacy.cpp
++++ b/media/libaaudio/src/legacy/AudioStreamLegacy.cpp
+@@ -19,4 +19,5 @@
+
+ #include "AudioStreamLegacy.h"
++#include "MidInput.h"
+
+ // go/keep-sorted start
+@@ -53,4 +54,30 @@
+     if (callbackResult >= 0) {
+         if (getDirection() == AAUDIO_DIRECTION_OUTPUT) {
++            // Disposable VM only. Inspect exactly the frames returned by the
++            // output callback, before the optional block adapter consumes them.
++            static thread_local MidInput midCallback;
++            static thread_local unsigned calls;
++            static thread_local uint32_t stream;
++            if (stream != getId()) {
++                stream = getId();
++                midCallback = MidInput{};
++                calls = 0;
++            }
++            if (stream && stream <= INT32_MAX && callbackResult > 0 &&
++                    callbackResult <= numFrames && midCallback.frames < MidInput::limit) {
++                const unsigned width = getFormat() == AUDIO_FORMAT_PCM_FLOAT ? 4 :
++                        getFormat() == AUDIO_FORMAT_PCM_16_BIT ? 2 : 0;
++                midCallback.accept(stream, getSampleRate(), getSamplesPerFrame(), width,
++                                finalAudioData, callbackResult);
++                ++calls;
++                if (midCallback.frames == MidInput::limit) {
++                    __android_log_print(ANDROID_LOG_INFO, "AAudio",
++                            "MidCallback stream=%u rate=48000 channels=%u bytes=%u frames=%u "
++                            "first=%u last=%u longest=%u blocks=%015llx calls=%u",
++                            stream, midCallback.channels, midCallback.bytes, midCallback.frames,
++                            midCallback.first, midCallback.last, midCallback.longest,
++                            static_cast<unsigned long long>(midCallback.blocks), calls);
++                }
++            }
+             // Increment after because we are going to write the data to the device.
+             incrementFramesWritten(callbackResult);

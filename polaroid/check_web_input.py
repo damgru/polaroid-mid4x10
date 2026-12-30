@@ -65,15 +65,20 @@ def measure(log, *, timeout=False):
     return report
 
 
-if __name__ == "__main__":
-    parser = argparse.ArgumentParser(description=__doc__)
+def check_console(description, reader):
+    """Apply the same playback verdict to both PCM observation points."""
+    parser = argparse.ArgumentParser(description=description)
     parser.add_argument("console", type=Path)
     parser.add_argument("--diagnose-timeout", action="store_true",
                         help="report an ended clip missing its final window and exit with failure")
     args = parser.parse_args()
-    report = measure(read_local(args.console, 16 << 20), timeout=args.diagnose_timeout)
+    report = reader(read_local(args.console, 16 << 20), timeout=args.diagnose_timeout)
     print(json.dumps(report))
     if (args.diagnose_timeout or report["mixer"]["minimum_interior_silence_ms"]
             or report["hal"]["reported_skips"] or report["hal"]["reported_drops"]
             or report["input"]["longest"] >= BLOCK):
         raise SystemExit(1)
+
+
+if __name__ == "__main__":
+    check_console(__doc__, measure)

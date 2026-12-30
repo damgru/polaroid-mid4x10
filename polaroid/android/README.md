@@ -7813,6 +7813,36 @@ prove sample identity or explain the full AudioTrack delivery totals
 Compare against a run without the initial rate transition while keeping
 the same window checks, audio format and timeout.
 
+#### Comparing the AAudio callback with the mixer input
+
+Use a disposable VM with the three AudioFlinger measurements above.
+Keep the same WebView APK and audio policy. The optional fourth patch
+runs inside the application process. It observes successful legacy
+AAudio output callbacks before the block adapter and never reads the
+recording path. The scan and one log write on the audio thread can
+affect timing. Omit all four patches from a device build.
+
+```sh
+cp "$PORT/polaroid/android/MidInput.h" "$AOSP/frameworks/av/media/libaaudio/src/legacy/"
+git -C "$AOSP/frameworks/av" apply --check "$PORT/polaroid/android/mid4x10-vm-callback.patch"
+git -C "$AOSP/frameworks/av" apply "$PORT/polaroid/android/mid4x10-vm-callback.patch"
+m libaaudio_internal_legacy systemimage
+PYTHONPATH=polaroid python3 -B -m unittest test_web_callback test_web_input test_web_feed test_web_audio
+python3 -B polaroid/check_web_callback.py "$LOGS/normal.log"
+```
+
+Include AAudio:V in the existing log filter. Each callback thread keeps
+counters for one stream at a time. A stream change resets them. The
+first 288000 returned frames at 48 kHz must match the consumed track
+in format, first and last nonzero positions, longest interior zero run
+and 100 ms silence mask. The call count includes the callback that
+completed the window. Matching summaries cannot prove bitwise equality.
+A divergence requires checking the two frame origins and any adapter
+buffering before assigning a cause. Missing or ambiguous reports fail.
+The same continuity and HAL checks apply as in check_web_input.py.
+Use --diagnose-timeout only after ENDED without WINDOW_LAST. It still
+exits with failure.
+
 #### First complete VP9 window run in the four-core VM
 
 The first sRGB run passed on four virtual ARMv7 cores with 1 GiB RAM,
