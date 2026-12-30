@@ -2,7 +2,7 @@
   "tadu": 2,
   "id": "t-9c201b2b-e630-4286-a49a-db061699e0d1",
   "title": "Diagnose MediaProvider quota type update failure on SD guest",
-  "state": "in_progress",
+  "state": "done",
   "category": "general",
   "type": "task",
   "priority": "high",
@@ -16,5 +16,10 @@
     "Guest shell created and read four extension probes and removed all of them. CRC32C-checked inode copies agree on user 0 projects 1000 through 1003. Root EPERM unresolved. Running overlay replay inconsistent, verify quota charges with an orderly offline data image.",
     "Two exact StorageStats charge and release runs on the Android 17 OP-TEE VM. Payload plus 4 KiB per file, plus 8 KiB directory matched st_blocks. The provider reported EPERM for the user root, Android and Android/media, all owned by 1023 in the shell view. Confirm the provider namespace and directory project IDs before changing behavior.",
     "Replayed the ARMv7 runtime build with only the 16-byte ELF build ID differing on the control. Added a VM-only four-directory probe using fstat and the project attrs from the same descriptor before FSSETXATTR. All 2309 defined dynamic symbols matched. The tablet audit rejects the marker in the actual rebuilt library. Need runtime evidence from the user 0 provider PID."
+  ],
+  "closed": "2026-12-30",
+  "result": "Diagnose MediaProvider quota type update failure on SD guest",
+  "evidence": [
+    "ARMv7 VM control showed project 0 and EPERM on three media_rw directories. Paired vold and runtime changes showed project 1000, no inheritance or EPERM. StorageStats returned to 131072 bytes after cleanup. The shared parent lacks a user volume and remains unchanged. Directory log comparison and 16 host tests passed."
   ]
 }

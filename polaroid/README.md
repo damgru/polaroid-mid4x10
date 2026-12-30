@@ -5837,13 +5837,36 @@ StorageStats reported 106,496 bytes initially, 1,114,112 with all files,
 after cleanup. The media counters were 135,168, 266,240 and 528,384
 bytes and returned to zero. Each file used one extra 4 KiB block.
 
-In this same boot the shell saw UID 1023 on /storage/emulated/0, Android
-and Android/media. The provider reported EPERM setting project IDs on
-all three directories. Download belonged to the provider UID. This
-distinction is consistent with the kernel ownership check. No change
-was made to owners, capabilities or SELinux. The provider's own view
-of these directories and its project IDs still need confirmation.
+Two subsequent Android 17 ARMv7 boots captured the project ID on the
+same descriptor that MediaProvider used for each update. Both logs
+identified the provider by its process start, binding, PID and UID.
 
+| Directory under /storage/emulated | Owner | Control project | Patched project |
+| --- | --- | --- | --- |
+| 0 | media_rw (1023) | 0, EPERM | 1000 |
+| 0/Android | media_rw (1023) | 0, EPERM | 1000 |
+| 0/Android/media | media_rw (1023) | 0, EPERM | 1000 |
+| 0/Download | provider | 0 | 0 |
+
+All four requests were for project 1000 with inheritance off. The
+values above precede the JNI write. Download still needs the ordinary
+provider update. With vold preparing the first three directories and
+JNI skipping redundant writes, all three permission errors disappeared.
+Both builds still warned about /storage/emulated itself. That parent
+lacks the user component needed to identify a user volume. StorageManager
+returns before the project ioctl and the shared parent remains untouched.
+
+The control capture ended after the directory checks. The patched guest
+reached BOOT_COMPLETED and Launcher3, but missed the separate early-home
+observation window. Its StorageStats totals in bytes were 131,072 initially,
+1,138,688 with all four files, 208,896 with text only, 139,264 with the
+empty directory and 131,072 after cleanup. These measurements cover the
+disposable VM only.
+
+~~~sh
+python3 polaroid/check_storage_projects.py control.log patched.log
+python3 polaroid/check_media_quota.py patched.log
+~~~
 
 Two Downloads runs in the same VM passed the pixel comparison in both
 the publishing process and a different process after force-stop. The

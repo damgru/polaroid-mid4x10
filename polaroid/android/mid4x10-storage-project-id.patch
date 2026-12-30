@@ -1,0 +1,9 @@
+--- a/core/jni/android_os_storage_StorageManager.cpp
++++ b/core/jni/android_os_storage_StorageManager.cpp
+@@ -61,3 +61,5 @@
+
+-    fsx.fsx_projid = projectId;
++    // No attribute write is needed when the requested project is already set.
++    if (projectId >= 0 && fsx.fsx_projid == projectId) return JNI_TRUE;
++    fsx.fsx_projid = static_cast<uint32_t>(projectId);
+     ret = ioctl(fd, FS_IOC_FSSETXATTR, &fsx);

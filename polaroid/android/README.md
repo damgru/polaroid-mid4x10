@@ -5634,6 +5634,49 @@ filesystem integrity, stale staging files or final free space. Plan additional
 space for filesystem metadata, ART compilation, updates, apps and user data.
 The small init test disk does not establish that the full product fits.
 
+### Project IDs on the primary emulated volume
+
+On this product, vold prepares the user 0 root, Android and Android/media
+with UID 1023. The MediaProvider UID cannot set attributes on those
+directories. Apply the following pair to a separate Android 17 checkout
+before building the product. For an instrumented QEMU comparison only,
+apply the [VM diagnostic patch](#mediaprovider-directory-ownership-in-a-disposable-vm)
+**first** in both builds. Leave out the pair in the control.
+
+~~~sh
+patches="$PWD/polaroid/android"
+git -C "$AOSP/system/vold" apply --check "$patches/mid4x10-vold-media-projects.patch" &&
+git -C "$AOSP/frameworks/base" apply --check "$patches/mid4x10-storage-project-id.patch" &&
+git -C "$AOSP/system/vold" apply "$patches/mid4x10-vold-media-projects.patch" &&
+git -C "$AOSP/frameworks/base" apply "$patches/mid4x10-storage-project-id.patch"
+# In the configured Android 17 build shell
+m vold libandroid_runtime systemimage
+~~~
+
+Before mounting FUSE, vold walks those three directories relative to
+open directory descriptors. It checks the device and owner, rejects
+symlinks and assigns project 1000 only to unassigned directories without
+project inheritance. It preserves other projects, Android/data and
+Android/obb. No owner, SELinux rule or capability changes. A failure
+logs a warning and leaves the normal mount path available. Earlier
+successful assignments survive a later failure. The next mount can
+retry. Removing the patches leaves existing project IDs on disk.
+
+The runtime skips FS_IOC_FSSETXATTR when the descriptor already has the
+requested project. An older runtime with new vold still attempts that
+write and may log EPERM. A newer runtime with old vold still needs to
+change unassigned directories and cannot do so as MediaProvider. Ship
+both in the same system image. The JNI signature and on-disk format
+are unchanged.
+
+From the fork root run the host test against **unpatched** source files.
+It applies the patches to temporary copies and exercises real directory
+traversal with simulated ownership and quota ioctls.
+
+~~~sh
+DW_WIDGET_AOSP="$AOSP" PYTHONPATH=polaroid python3 -B -m unittest test_storage_projects
+~~~
+
 ### MediaProvider directory ownership in a disposable VM
 
 For the Android 17 ARMv7 userdebug guest only, use a separate checkout

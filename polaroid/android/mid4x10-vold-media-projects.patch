@@ -1,0 +1,71 @@
+--- a/model/EmulatedVolume.cpp
++++ b/model/EmulatedVolume.cpp
+@@ -27,6 +27,9 @@
+ #include <android-base/stringprintf.h>
+ #include <cutils/fs.h>
+ #include <private/android_filesystem_config.h>
++#include <private/android_projectid_config.h>
++#include <linux/fs.h>
++#include <sys/ioctl.h>
+ #include <utils/Timers.h>
+
+ #include <fcntl.h>
+@@ -45,6 +48,46 @@
+ namespace android {
+ namespace vold {
+
++// These three directories belong to media_rw. MediaProvider can classify
++// files it owns but cannot set the project on these directories.
++static void prepareMid4x10MediaProjects() {
++    const int flags = O_DIRECTORY | O_NOFOLLOW | O_CLOEXEC;
++    base::unique_fd parent(open("/data/media", O_PATH | flags));
++    struct stat root {};
++    if (parent.get() < 0 || fstat(parent.get(), &root) != 0) {
++        PLOG(WARNING) << "Cannot inspect emulated storage root";
++        return;
++    }
++    for (const char* name : {"0", "Android", "media"}) {
++        base::unique_fd dir(openat(parent.get(), name, O_RDONLY | flags));
++        struct stat st {};
++        if (dir.get() < 0 || fstat(dir.get(), &st) != 0) {
++            PLOG(WARNING) << "Cannot inspect media directory " << name;
++            return;
++        }
++        if (st.st_uid != AID_MEDIA_RW || st.st_dev != root.st_dev) {
++            LOG(WARNING) << "Unexpected media directory owner or device at " << name;
++            return;
++        }
++        struct fsxattr attr {};
++        if (ioctl(dir.get(), FS_IOC_FSGETXATTR, &attr) != 0) {
++            PLOG(WARNING) << "Cannot read media project at " << name;
++            return;
++        }
++        if (attr.fsx_projid == 0 && !(attr.fsx_xflags & FS_XFLAG_PROJINHERIT)) {
++            attr.fsx_projid = PROJECT_ID_EXT_DEFAULT;
++            if (ioctl(dir.get(), FS_IOC_FSSETXATTR, &attr) != 0) {
++                PLOG(WARNING) << "Cannot set media project at " << name;
++                return;
++            }
++        } else if (attr.fsx_projid != PROJECT_ID_EXT_DEFAULT) {
++            LOG(WARNING) << "Preserving non-default media project at " << name;
++            return;
++        }
++        parent = std::move(dir);
++    }
++}
++
+ static const char* kSdcardFsPath = "/system/bin/sdcard";
+
+ EmulatedVolume::EmulatedVolume(const std::string& rawPath, int userId)
+@@ -442,6 +485,11 @@
+             return res;
+         }
+
++        if (!mUseSdcardFs && user_id == 0 && volumeRoot == "/data/media/0" &&
++            base::GetProperty("ro.product.device", "") == "mid4x10") {
++            prepareMid4x10MediaProjects();
++        }
++
+         res = MountUserFuse(user_id, getInternalPath(), label, &fd);
+         if (res != 0) {
+             PLOG(ERROR) << "Failed to mount emulated fuse volume";
