@@ -39,3 +39,9 @@ Przed skopiowaniem PNG do tego katalogu sprawdź pełny obraz i odpowiadający
 mu etap w logu. Pomiń klatki z danymi użytkownika, identyfikatorami lub
 powiadomieniami prywatnymi. Pliki robocze, logi i obrazy dysków pozostają
 poza repozytorium.
+
+Po dodaniu zrzutów uruchom z katalogu głównego projektu
+`PYTHONPATH=polaroid python3 -B -m unittest test_gallery`. Test sprawdza
+odnośniki do pełnych obrazów, rozmiar i format klatek, sumy kontrolne,
+powtórzone obrazy oraz brak dodatkowych bloków metadanych PNG. Treść
+widoczną na ekranie trzeba nadal sprawdzić ręcznie.
