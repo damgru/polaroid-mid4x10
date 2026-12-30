@@ -19,6 +19,7 @@
     "Low RAM arm guest passed user 0 boot, early and final Launcher3 focus, LVDS presentation, PWM and USB. No RCU stall through desktop. WebView still triggered audioserver abort after the desktop. No startup speed attribution.",
     "A 1 GiB shared Shell guest died after a SystemUI provider ANR during lockscreen icon loading. Actual APK has no low RAM branch. New DEX reader rejects this control and accepts the earlier low RAM constructor. Stage permits the exact shared Shell source and ODEX pair, not mixed versions. Rebuilding both options together.",
     "Combined low RAM and shared shell APK validated on disk with matching ARM pair. Four-core 1 GiB guest completed boot. NotificationShade retained early focus until the later LOCKSCREEN to GONE transition. Final desktop independently valid, wake failure preserved and WebView not launched. 34 tests passed, two skipped.",
-    "Between dismissal and LOCKSCREEN to GONE in the late VM, 15 of 19 logged process starts were for broadcasts. Added an opt-in single ordinary queue to existing low RAM desktop copies. Private ext4 comparison changed only build.prop, all 152 boot references matched. 103 tests passed, 51 skipped."
+    "Between dismissal and LOCKSCREEN to GONE in the late VM, 15 of 19 logged process starts were for broadcasts. Added an opt-in single ordinary queue to existing low RAM desktop copies. Private ext4 comparison changed only build.prop, all 152 boot references matched. 103 tests passed, 51 skipped.",
+    "Ordinary queue A/B on four virtual cores. Default passed both HOME checks with 3 starts during dismissal. Single queue verified twice, 22 starts, 50 percent PWM late, only final HOME valid. Keep defaults."
   ]
 }

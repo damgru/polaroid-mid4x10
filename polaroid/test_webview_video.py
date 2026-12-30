@@ -11,6 +11,17 @@ from android.build_webview_probe import SOURCE, video_fixture
 
 
 class WebVideoTest(unittest.TestCase):
+    @unittest.skipUnless(all(shutil.which(x) for x in ("node", "java", "javac")), "requires Node and JDK")
+    def test_inline_player(self):
+        with tempfile.TemporaryDirectory() as work:
+            subprocess.run(["javac", "-d", work, SOURCE / "Loopback.java", SOURCE / "LoopbackTest.java"],
+                           check=True)
+            page = subprocess.check_output(["java", "-ea", "-cp", work, "org.mid4x10.webprobe.LoopbackTest",
+                                            SOURCE / "video.js"])
+        script = (SOURCE / "video.js").read_bytes() + b"(null,true,true,false,false,false,true)"
+        self.assertEqual(page, b"<!doctype html><body><script>" + script + b"</script></body>")
+        subprocess.run(["node", "--check"], input=script, check=True)
+
     @unittest.skipUnless(shutil.which("ffmpeg") and shutil.which("ffprobe"), "requires FFmpeg")
     def test_video_fixture(self):
         if b"libvpx-vp9" not in subprocess.check_output(["ffmpeg", "-v", "error", "-encoders"]):

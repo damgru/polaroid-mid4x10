@@ -21,6 +21,21 @@ public class LoopbackTest {
     }
 
     public static void main(String[] args) throws IOException {
+        String page = "<!doctype html><body></body>";
+        assert Loopback.opusPage(page, "play").equals("<!doctype html><body><script>"
+                + "play(null,true,true,false,false,false,true)</script></body>");
+        if (args.length == 1) {
+            String program = new String(java.nio.file.Files.readAllBytes(java.nio.file.Paths.get(args[0])),
+                                        StandardCharsets.UTF_8);
+            System.out.print(Loopback.opusPage(page, program));
+            return;
+        }
+        for (String invalid : new String[]{"", "test</ScRiPt >", "<!--"}) {
+            try {
+                Loopback.opusPage(page, invalid);
+                throw new AssertionError("Invalid script accepted");
+            } catch (IllegalArgumentException expected) {}
+        }
         byte[] fixture = "abcdef".getBytes(StandardCharsets.US_ASCII);
         URI uri;
         try (Loopback server = new Loopback(fixture)) {

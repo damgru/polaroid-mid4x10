@@ -27,6 +27,17 @@ final class Loopback implements AutoCloseable {
         new Thread(this::serve, "WebM-loopback").start();
     }
 
+    static String opusPage(String page, String program) {
+        // Only the in-package source is allowed here. Never interpolate a URL or media bytes.
+        if (!page.endsWith("<body></body>") || program.isEmpty()
+                || program.toLowerCase(java.util.Locale.ROOT).contains("</script")
+                || program.contains("<!--")) {
+            throw new IllegalArgumentException("Invalid player asset");
+        }
+        return page.substring(0, page.length() - "</body>".length()) + "<script>" + program
+                + "(null,true,true,false,false,false,true)</script></body>";
+    }
+
     String origin() { return "http://" + authority + "/"; }
     boolean delivered() { return delivered; }
 

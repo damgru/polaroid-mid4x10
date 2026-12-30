@@ -4410,7 +4410,7 @@ LOCKSCREEN to GONE transition before BOOT_COMPLETED finished. The
 original desktop processes and final window sample passed independently.
 The wake failure remains fatal. The live check now identifies a valid
 final desktop in this case. Replay still fails the early focus check.
-WebView never ran, so the one-buffer audio experiment remains unmeasured.
+WebView never ran during this first attempt.
 
 Before boot, compare the installed APK with the expected signed output.
 This check targets the three-DEX Android 17 ARM VM build. Pass a matching
@@ -7656,6 +7656,24 @@ complete mixer interval and checks the service and worker through PCM
 close. The regular --hal check still rejects short writes and missing
 window or decoder evidence.
 
+In the repeat with the one-buffer retry HAL, both HOME samples passed.
+AudioTrack reported 713,920 frames after resume and the mixer accepted
+790,528 frames. There were 19 blocks of each tone, 136 silent blocks,
+five other blocks and 1,138 trailing frames. The HAL worker reported
+zero skips and zero dropped frames through PCM close. OPUS_MEDIA_ACTIVE
+arrived. The clip reached ENDED but missed the last window before the
+timeout. This is a failed playback run with no evidence of a short
+write. It cannot establish continuity, synchronization or audible output.
+
+The gap between EVALUATE and EVALUATED was 56.3 guest seconds. Only
+43.0 seconds separated ENDED and FAIL timeout, while the initial window
+had taken 103.0 seconds from FRAME_FIRST. The Opus profile now embeds
+the packaged video.js in the initial document. It still polls only
+after the expected loopback page finishes and requires the same HTTP
+range, decoder, callback and window checks. Other profiles still inject
+video.js after navigation. Rebuild with --video-window-opus. Compare
+the WebM bytes and look for INLINE_PLAYER in the new guest.
+
 #### First complete VP9 window run in the four-core VM
 
 The first sRGB run passed on four virtual ARMv7 cores with 1 GiB RAM,
@@ -8347,6 +8365,16 @@ focus checks, the user completion callback and the original timeout.
 Compare process starts and watch for MediaProvider ANRs. The restored
 image should differ only at /system/build.prop. The board and the
 default VM retain their original queue policy.
+
+In one four-core pair, the default guest passed both HOME checks
+with three process starts (two for broadcasts) during the wait. The
+limited guest reported both limits as one. It logged 22 starts (18
+for broadcasts) in the same event interval. It timed out waiting for
+the 50% display level, then showed duty 924 of 1856. NotificationShade
+retained early focus. Only the final HOME window passed and WebView
+did not start. Neither log showed an am_anr event. The intervals had
+different lengths. These counts do not measure throughput. Keep the
+default policy until a repeatable benefit is demonstrated.
 
 In a single-core SD guest with one normal broadcast queue, Launcher3
 started as a Quickstep service before the warm HOME activity. The first

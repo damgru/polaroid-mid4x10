@@ -190,7 +190,8 @@ public final class Probe extends Activity {
                     if (server == null ? !url.startsWith("data:") : !server.origin().equals(url)) return;
                     loaded = true;
                     if (video) {
-                        if (repeat) verifyDocument(view);
+                        if (opus) pollVideo();
+                        else if (repeat) verifyDocument(view);
                         else startVideo();
                         return;
                     }
@@ -224,6 +225,14 @@ public final class Probe extends Activity {
             if (viewport) {
                 page = "<!doctype html><meta name='viewport' content='width=device-width,initial-scale=1'>"
                         + "<style>html,body{margin:0;background:#f0f}</style><body></body>";
+                if (opus) {
+                    // Start the packaged player while parsing the page. Only the WebM
+                    // travels over HTTP. Still wait for the exact origin before polling.
+                    try (InputStream js = getAssets().open("video.js")) {
+                        page = Loopback.opusPage(page, new String(js.readAllBytes(), StandardCharsets.UTF_8));
+                    }
+                    Log.i(DIAG, "INLINE_PLAYER");
+                }
                 Log.i(DIAG, "DEVICE_VIEWPORT");
             }
             if (repeat) page = "<!doctype html><body id='playback" + run + "'></body>";
@@ -234,7 +243,7 @@ public final class Probe extends Activity {
             }
             web.loadData(Base64.encodeToString(page.getBytes(StandardCharsets.UTF_8),
                     Base64.NO_WRAP), "text/html", "base64");
-        } catch (RuntimeException | LinkageError error) {
+        } catch (IOException | RuntimeException | LinkageError error) {
             end("FAIL init");
         }
     }
