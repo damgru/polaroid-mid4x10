@@ -53,6 +53,8 @@ def main():
     parser.add_argument("--power", action="store_true", help="include board AXP192 monitor")
     parser.add_argument("--silead", type=Path, metavar="FIRMWARE",
                         help="reproduce the board-only Silead module and firmware as well")
+    parser.add_argument("--rejoin", action="store_true",
+                        help="include disconnect checks and retry station selection after queue refusal")
     parser.add_argument("--disconnect", action="store_true",
                         help="require allocation-free direct disconnect and queued command cleanup")
     parser.add_argument("--h5", action="store_true", help="also require Bluetooth H5 power and UART fixes")
@@ -69,8 +71,10 @@ def main():
         env = dict(os.environ, WIFI_ARM_MODULE=str(wifi.resolve()), WIFI_ARM_ETH=str(eth))
         tests = ["test_wifi_resume", "test_wifi_address", "test_wifi_probe", "test_wifi_scan",
                  "test_wifi_join", "test_wifi_assoc"]
-        if args.disconnect:
+        if args.disconnect or args.rejoin:
             tests.append("test_wifi_disconnect")
+        if args.rejoin:
+            tests.append("test_wifi_rejoin")
         if args.h5:
             uart = Path(tmp) / "hci_uart.ko"
             uart.write_bytes(modules["lib/modules/hci_uart.ko"])

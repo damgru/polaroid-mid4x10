@@ -1,0 +1,19 @@
+{
+  "tadu": 2,
+  "id": "t-b6c7ce01-b716-4809-8bab-169c52047092",
+  "title": "Preserve the RTL8723BS station link if queued disconnect fails during candidate selection",
+  "state": "done",
+  "category": "general",
+  "type": "task",
+  "priority": "high",
+  "created": "2026-12-30",
+  "started": "2026-12-30",
+  "assignees": [
+    "agent:codex"
+  ],
+  "closed": "2026-12-30",
+  "result": "Preserve the RTL8723BS station link if queued disconnect fails during candidate selection",
+  "evidence": [
+    "Six ARMv7 cases failed on previous SD readback. The patched driver preserved the linked flag and resources on failed disconnect submission and allowed retry for immediate and post-survey joins. Both cards pass the original 22 tests. New card passes 24 tests with --rejoin --h5 and boots to second-stage init in QEMU. RF continuity untested."
+  ]
+}

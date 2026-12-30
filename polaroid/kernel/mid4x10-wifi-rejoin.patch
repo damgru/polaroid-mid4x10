@@ -1,0 +1,27 @@
+--- a/drivers/staging/rtl8723bs/core/rtw_ioctl_set.c
++++ b/drivers/staging/rtl8723bs/core/rtw_ioctl_set.c
+@@ -41,0 +42 @@
++	int previous_join = pmlmepriv->cur_network.join_res;
+@@ -78,0 +80,8 @@
++		if (select_ret == -EIO) {
++			/* The previous link is still active. Do not retry via survey. */
++			pmlmepriv->cur_network.join_res = previous_join;
++			_clr_fwstate_(pmlmepriv, _FW_UNDER_LINKING);
++			pmlmepriv->to_join = false;
++			ret = _FAIL;
++			goto exit;
++		}
+--- a/drivers/staging/rtl8723bs/core/rtw_mlme.c
++++ b/drivers/staging/rtl8723bs/core/rtw_mlme.c
+@@ -735,0 +736,4 @@
++			if (s_ret == -EIO) {
++				_clr_fwstate_(pmlmepriv, _FW_UNDER_LINKING);
++				goto unlock;
++			}
+@@ -1830 +1834,5 @@
+-		rtw_disassoc_cmd(adapter, 0, true);
++		if (rtw_disassoc_cmd(adapter, 0, true) != _SUCCESS) {
++			/* Distinguish a refused disconnect from an empty scan. */
++			ret = -EIO;
++			goto exit;
++		}
