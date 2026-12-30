@@ -45,6 +45,11 @@ wlan0: CTRL-EVENT-CONNECTED - Connection to 02:00:00:00:01:00 completed [id=0 id
 peer-http-verified""".splitlines()
         end = lines[-1]
         check_wpa2(lines, end)
+        check_wpa2(lines[:3] + lines[1:], end)
+        for retry in (lines[1:2], lines[2:3], lines[2:0:-1], lines[3:5],
+                      [lines[1].replace(b"01:00", b"02:00"), lines[2]]):
+            with self.assertRaises(ValueError):
+                check_wpa2(lines[:3] + retry + lines[3:], end)
         for i in range(len(lines)):
             with self.assertRaises(ValueError):
                 check_wpa2(lines[:i] + lines[i+1:], end)

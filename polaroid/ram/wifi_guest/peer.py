@@ -152,7 +152,14 @@ def check_wpa2(lines, transfer):
         b"wlan0: CTRL-EVENT-CONNECTED - Connection to " + ap + b" completed [id=0 id_str=]",
         transfer,
     ]
-    if [line for line in lines if line in events] != events:
+    # Under load the AP can repeat message 1 before it receives message 2.
+    # Only complete 1/2 pairs may repeat, in the same association before 3.
+    observed = [line for line in lines if line == transfer or line.startswith((
+        b"wlan0: Associated with ", b"wlan0: WPA: RX message ", b"wlan0: RSN: RX message ",
+        b"wlan0: WPA: Sending EAPOL-Key ", b"wlan0: WPA: Key negotiation completed with ",
+        b"wlan0: CTRL-EVENT-CONNECTED "))]
+    pairs = observed.count(events[1])
+    if not pairs or observed != events[:1] + events[1:3] * pairs + events[3:]:
         raise ValueError("Expected one ordered RSN handshake and CCMP transfer")
     if any(line.startswith(b"wlan0: CTRL-EVENT-DISCONNECTED") for line in lines[:lines.index(transfer)]):
         raise ValueError("Station disconnected before HTTP completed")

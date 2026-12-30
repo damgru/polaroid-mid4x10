@@ -269,3 +269,23 @@ WPA handshake, a stale negotiation before a disconnect and a key
 event from another PID. The NetworkStack and shell checks still apply.
 With `--link-window`, every poll must report WifiInfo security type 2
 for PSK. The open test continues to require type 0.
+
+The first enforcing Android 17 ARMv7 run completed the user 0 broadcast
+and idle gate. The Wi-Fi AIDL supplicant reported RSN and negotiated
+CCMP for both keys. The station and the independent ARM peer each
+reported messages 1 and 2 twice, then 3 and 4 once. The peer checker
+allows complete 1/2 retries only before message 3. It still requires a
+single association and an exact HTTP exchange.
+
+NetworkStack completed initial DHCP and assigned 192.0.2.2/24. Android
+entered ConnectedState 780 ms after the ACK confirmation. Two subsequent
+signal polls showed PSK and the assigned address. The shell began echo
+7.430 seconds after confirmation. The supplicant reported beacon loss at
+9.326 seconds and a local disconnect with reason 4 at 10.040 seconds.
+The echo marker recorded failure. The peer was listening but received
+no HTTP request. The complete run fails lease retention as expected.
+
+The framework requested power saving after the ACK and the supplicant
+reported an external scan before the loss. Neither proves causality.
+An earlier RCU stall during system service startup ended well before
+the Wi-Fi request. No physical radio was involved.
