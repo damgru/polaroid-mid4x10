@@ -18,6 +18,7 @@
     "Observed changing at 25 and 75 percent in separate boots. Added two conditional read-only probes only on exact target dumps with a busy backlight modulator. Host shell tests pass including stalled transitions, stale targets and late PWM rejection. Need new guest sweep.",
     "Replayed 75 percent timeout. Kernel cgroup printk split the complete HWC association from CRLF. Recover both records only with both terminators. Panel and handoff now pass on that log, full sweep still correctly fails. 200 tests passed, 67 skipped.",
     "Both conditional checks triggered at 75 percent. PWM reached duty 1390 before timeout, modulator still busy at final sample. Need trace of requestDisplayState return.",
-    "The inline Opus guest used both settling reads at 75 percent successfully, then 50 percent timed out while changing. Duty 1099 and 924 followed the end of the sweep. Full replay fails as intended."
+    "The inline Opus guest used both settling reads at 75 percent successfully, then 50 percent timed out while changing. Duty 1099 and 924 followed the end of the sweep. Full replay fails as intended.",
+    "With the same inline APK and mixer feed counters, all three PWM targets passed and full guest replay passed. Earlier intermittent 50 percent timeouts remain open."
   ]
 }

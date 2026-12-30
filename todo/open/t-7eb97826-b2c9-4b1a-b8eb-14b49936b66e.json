@@ -21,6 +21,7 @@
     "Built a private ARMv7 HAL with the original MonoPipe class layout and one-buffer bounded suffix retries. APEX and policy verification passed. Host test covered late drain and bypass paths. Guest loss count pending.",
     "One-buffer VM logged zero dropped frames and zero skips through PCM close, both tones and active playback. Last PixelCopy still timed out. Built inline player with identical WebM to remove the 56 second post-load injection delay.",
     "Inline guest passed VP9 HTTP Opus with both desktop and window samples. 19 blocks of each tone. No skips or short writes, but new conservative gap test detects 400 ms interior silence in mixer versus 300 ms previously. Same WebM host decode had no all-zero 100 ms blocks. Trace client and mixer underruns next.",
-    "Added VM-only counters for accepted mixes and underruns by the first six output seconds, including the input port checked against AudioTrack.stop. ARMv7 private build changed only audioserver and preserved all 152 ODEX references. 41 host tests passed."
+    "Added VM-only counters for accepted mixes and underruns by the first six output seconds, including the input port checked against AudioTrack.stop. ARMv7 private build changed only audioserver and preserved all 152 ODEX references. 41 host tests passed.",
+    "First instrumented four-core run passed full desktop/brightness/USB/Health and Opus HTTP replay. Feed test failed. Second second had 11 full mixes, 0 underrun decisions and 200 ms silence. Later one sink write dropped 4096 frames. Next inspect client PCM before release. 244 tests passed including private replay, 68 skipped."
   ]
 }

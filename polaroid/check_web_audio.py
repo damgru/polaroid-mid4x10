@@ -83,7 +83,7 @@ def hal_report(phase, pid, output, *, diagnose=False):
     return report
 
 
-def measure(log, *, mixer=False, hal=False, timeout=False, gaps=False):
+def measure(log, *, mixer=False, hal=False, timeout=False, gaps=False, report_losses=False):
     def one(pattern, data):
         matches = list(re.finditer(pattern + rb"\r?$", data, re.M))
         require(len(matches) == 1, "missing or ambiguous WebView audio evidence")
@@ -129,12 +129,14 @@ def measure(log, *, mixer=False, hal=False, timeout=False, gaps=False):
     if timeout:
         result["failure"] = "timeout before final window"
         hal = True
+    if report_losses:
+        hal = True
     if mixer or hal or gaps:
         from check_framework_boot import service_pid
         result["mixer"] = mixer_report(phase, service_pid(log, b"audioserver"), gaps=gaps)
         if hal:
             result["hal"] = hal_report(phase, service_pid(log, b"vendor.audio-hal-aidl"), result["mixer"],
-                                       diagnose=timeout)
+                                       diagnose=timeout or report_losses)
     return result
 
 

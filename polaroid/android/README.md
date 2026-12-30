@@ -7731,9 +7731,34 @@ and thread, the interval and the order through HAL shutdown. Multiple
 ports or rate changes during the six seconds invalidate the sample.
 A buffer can cross a second boundary. Use the per-second silence deltas
 to find correlations only. An empty bucket does not prove continuity.
-The command returns failure for confirmed interior silence. Use
+The command reports the counts and returns failure on confirmed
+interior silence, skipped transfers or short writes. Use
 --diagnose-timeout only for an ended clip missing its final window.
 Keep the independent boot and window checks even when this test passes.
+
+In the first instrumented four-core run only audioserver changed.
+The original Opus replay passed including the simulated Health report,
+all three PWM targets, USB, both HOME samples, the HTTP response and
+both VP9 windows. Audio service continuity checks for process survival.
+The separate feed test failed on silence and one dropped transfer.
+
+| Output second | Accepted | Short subset | Empty | Partial | Silent blocks (100 ms) |
+| --- | ---: | ---: | ---: | ---: | ---: |
+| 1 | 10 | 0 | 2 | 0 | 3 |
+| 2 | 11 | 0 | 0 | 0 | 2 |
+| 3 | 11 | 0 | 0 | 0 | 0 |
+| 4 | 11 | 0 | 0 | 0 | 0 |
+| 5 | 10 | 0 | 0 | 0 | 2 |
+| 6 | 11 | 0 | 0 | 0 | 10 |
+
+AudioTrack reported 722,844 frames on the same input port. The mixer
+accepted 798,720 frames, including 19 blocks of each tone. The second
+interval contained at least 200 ms of interior silence despite full
+input availability at each recorded decision. The HAL reported a
+4,096-frame drop after the second progress record and before the third.
+That downstream event cannot explain earlier all-zero mixer output.
+Measure client-side PCM before release to distinguish supplied silence
+from changes inside the mixer. The port check alone cannot do this.
 
 #### First complete VP9 window run in the four-core VM
 

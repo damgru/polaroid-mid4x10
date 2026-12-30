@@ -83,12 +83,33 @@ class WebFeedTest(unittest.TestCase):
         with self.assertRaises(ValueError):
             measure(fixture().replace(b"stop(9)", b"stop(0)"))
 
-    def test_timeout_remains_failure(self):
+    def without_gaps(self):
         # Move the four inner zero blocks to unknown content, isolating the
         # timeout exit code from the independent gap failure.
         clean = re.sub(rb"silence=(5|15|25) other=0",
                        lambda m: f"silence={int(m[1])-4} other=4".encode(), fixture())
-        log = clean.replace(LAST, TIMEOUT)
+        return clean
+
+    def test_loss_without_mid_clip_silence(self):
+        from check_web_audio import measure as audio
+        drop = STAMP + b"1041 42 79 W AHAL_StreamAlsaMonoPipe: transfer: sink 0 incomplete data sent, dropping 4096 frames\n"
+        log = self.without_gaps().replace(FEED[0], drop + FEED[0])
+        with self.assertRaisesRegex(ValueError, "additional HAL loss"):
+            audio(log, hal=True)
+        with self.assertRaises(ValueError):
+            measure(log.replace(b" 42 79 W", b" 42 80 W"))
+        with tempfile.TemporaryDirectory() as work:
+            path = Path(work) / "console"
+            path.write_bytes(log)
+            result = subprocess.run([sys.executable, "-B", Path(__file__).with_name("check_web_feed.py"),
+                                     path], capture_output=True, timeout=10)
+        self.assertEqual(result.returncode, 1)
+        report = json.loads(result.stdout)
+        self.assertEqual(report["mixer"]["minimum_interior_silence_ms"], 0)
+        self.assertEqual(report["hal"]["reported_dropped_frames"], 4096)
+
+    def test_timeout_remains_failure(self):
+        log = self.without_gaps().replace(LAST, TIMEOUT)
         with self.assertRaises(ValueError):
             measure(fixture(), timeout=True)
         report = measure(log, timeout=True)

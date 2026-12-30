@@ -16,7 +16,7 @@ from check_webview_probe import STAMP
 
 def measure(log, *, timeout=False):
     """Report the first six full seconds of the verified resumed mixer interval."""
-    report = measure_audio(log, hal=True, gaps=True, timeout=timeout)
+    report = measure_audio(log, gaps=True, timeout=timeout, report_losses=True)
     # Reuse the unique activity, boundaries and stop validated by measure_audio.
     start = re.search(STAMP + rb"(1\d{4}) +([1-9]\d*) +\2 I MidWebVideo: START\r?$", log, re.M)
     uid, pid = start.groups()
@@ -63,5 +63,6 @@ if __name__ == "__main__":
     args = parser.parse_args()
     report = measure(read_local(args.console, 16 << 20), timeout=args.diagnose_timeout)
     print(json.dumps(report))
-    if args.diagnose_timeout or report["mixer"]["minimum_interior_silence_ms"]:
+    if (args.diagnose_timeout or report["mixer"]["minimum_interior_silence_ms"]
+            or report["hal"]["reported_skips"] or report["hal"]["reported_drops"]):
         raise SystemExit(1)
