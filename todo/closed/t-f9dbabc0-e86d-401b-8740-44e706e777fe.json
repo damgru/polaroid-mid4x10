@@ -1,0 +1,19 @@
+{
+  "tadu": 2,
+  "id": "t-f9dbabc0-e86d-401b-8740-44e706e777fe",
+  "title": "Propagate RTL8723BS station join failures and balance power holds on retry",
+  "state": "done",
+  "category": "kernel",
+  "type": "bug",
+  "priority": "high",
+  "created": "2026-12-30",
+  "started": "2026-12-30",
+  "assignees": [
+    "agent:codex"
+  ],
+  "closed": "2026-12-30",
+  "result": "Propagate RTL8723BS station join failures and balance power holds on retry",
+  "evidence": [
+    "Eight of twelve ARMv7 station scenarios failed before the patch. All passed after rebuilding, including eight retries on the same adapter and WPA2 candidate selection. Five patches reproduced the compiled source. QEMU reached Android 17 second stage. Verified 13 ramdisk files and 11 test methods on extracted module. No physical RF or authentication."
+  ]
+}

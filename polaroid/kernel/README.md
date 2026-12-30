@@ -1196,6 +1196,40 @@ request and repeats completion to check ownership. This covers the
 command boundary only. It does not measure RF behavior or discover
 a real access point.
 
+### RTL8723BS station join and retry
+
+Apply the join patch after the four preceding Wi-Fi patches in the
+private Linux 7.3.9 source tree, before building the Android SD profile.
+
+```sh
+patch="$PWD/polaroid/kernel/mid4x10-wifi-join.patch"
+git -C "$MMU_SRC" apply --check --unidiff-zero "$patch"
+git -C "$MMU_SRC" apply --unidiff-zero "$patch"
+# After rebuilding, with WIFI_ARM_MODULE and WIFI_ARM_ETH as above
+PYTHONPATH=polaroid python3 -B -m unittest -v test_wifi_join test_wifi_scan \
+    test_wifi_probe test_wifi_address test_wifi_resume
+```
+
+The previous station callback could proceed after the authentication
+mode command failed. It could also leave power saving inhibited and
+disconnect reporting suppressed on a group cipher error. A blocked
+request now exits before acquiring a power hold. A competing join
+detected under the MLME lock no longer looks like a successful request.
+Candidate selection compares all bytes of a nonempty SSID, including
+an initial zero byte.
+
+The ARM test enters cfg80211_rtw_connect with three synthetic scan
+results. It runs the driver's candidate selection and checks the
+selected entry at the join command boundary. Eight refusal cases each
+retry on the same adapter. Four selection cases cover signal strength,
+a specified BSSID, a binary SSID and WPA2-PSK with CCMP. The last case
+checks the copied RSN element, both cipher fields and selection of the
+weaker protected candidate over a stronger open one with the same SSID.
+Eight cases failed on the scan-only baseline with the earlier fixes.
+All twelve passed with the join patch. No keys are used. Command queue
+and hardware calls are simulated. Association, key exchange and IP
+connectivity on the tablet remain untested.
+
 ### Realtek H5 reset errors
 
 For the patched radio or network SD build, use a private Linux 7.3.9

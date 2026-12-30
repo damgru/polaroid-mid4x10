@@ -1,0 +1,46 @@
+--- a/drivers/staging/rtl8723bs/os_dep/ioctl_cfg80211.c
++++ b/drivers/staging/rtl8723bs/os_dep/ioctl_cfg80211.c
+@@ -1613,6 +1613,2 @@
+-	padapter->mlmepriv.not_indic_disco = true;
+-
+-	if (adapter_wdev_data(padapter)->block) {
+-		ret = -EBUSY;
+-		goto exit;
+-	}
++	if (adapter_wdev_data(padapter)->block)
++		return -EBUSY;
+@@ -1619,0 +1616 @@
++	pmlmepriv->not_indic_disco = true;
+@@ -1729 +1726 @@
+-		return ret;
++		goto exit;
+@@ -1738,6 +1735,2 @@
+-	rtw_set_802_11_authentication_mode(padapter, authmode);
+-
+-	/* rtw_set_802_11_encryption_mode(padapter, padapter->securitypriv.ndisencryptstatus); */
+-
+-	if (!rtw_set_802_11_connect(padapter, (u8 *)sme->bssid, &ndis_ssid)) {
+-		ret = -1;
++	if (!rtw_set_802_11_authentication_mode(padapter, authmode)) {
++		ret = -EIO;
+@@ -1745,0 +1739,3 @@
++
++	if (!rtw_set_802_11_connect(padapter, (u8 *)sme->bssid, &ndis_ssid))
++		ret = -EIO;
+--- a/drivers/staging/rtl8723bs/core/rtw_mlme.c
++++ b/drivers/staging/rtl8723bs/core/rtw_mlme.c
+@@ -1759 +1759 @@
+-	if (mlme->assoc_ssid.ssid[0] && mlme->assoc_ssid.ssid_length) {
++	if (mlme->assoc_ssid.ssid_length) {
+--- a/drivers/staging/rtl8723bs/core/rtw_ioctl_set.c
++++ b/drivers/staging/rtl8723bs/core/rtw_ioctl_set.c
+@@ -245,3 +245,2 @@
+-	if (check_fwstate(pmlmepriv, _FW_UNDER_SURVEY))
+-		goto handle_tkip_countermeasure;
+-	else if (check_fwstate(pmlmepriv, _FW_UNDER_LINKING))
++	if (check_fwstate(pmlmepriv, _FW_UNDER_LINKING)) {
++		status = _FAIL;
+@@ -248,0 +248 @@
++	}
+@@ -250 +249,0 @@
+-handle_tkip_countermeasure:
