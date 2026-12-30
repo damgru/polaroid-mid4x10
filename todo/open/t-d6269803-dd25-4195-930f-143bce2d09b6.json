@@ -1,0 +1,17 @@
+{
+  "tadu": 2,
+  "id": "t-d6269803-dd25-4195-930f-143bce2d09b6",
+  "title": "Maintain a README gallery of real Polaroid Android boot, desktop and app captures",
+  "state": "in_progress",
+  "category": "general",
+  "type": "task",
+  "priority": "high",
+  "created": "2026-12-30",
+  "started": "2026-12-30",
+  "assignees": [
+    "agent:codex"
+  ],
+  "notes": [
+    "First direct captures from the running WIN0 plane. BootAnimation pulse and FallbackHome startup indicator inspected at full resolution. No raw buffers retained in repo. Still collect launcher, app and playback evidence as available."
+  ]
+}

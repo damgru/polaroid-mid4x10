@@ -6,6 +6,16 @@
 - **W emulatorze** Android 17 na czterech rdzeniach ARMv7 z 1 GB RAM i OP-TEE uruchomił pulpit i odtworzył w WebView lokalny film VP9 z dźwiękiem Opus przez HTTP. W dwóch kolejnych próbach do miksera trafiło 1,09 i 1,22 s ciągłej ciszy. W obu film dobiegł końca, ale upłynął limit na sprawdzenie ostatniej klatki w oknie. Stabilność nadal wymaga testów.
 - **Przed pierwszym rozruchem na płycie** trzeba sprawdzić drogę powrotu do systemu fabrycznego niezależną od zawodnej eMMC. Po poprzednim przejściu przez tryb Loader tablet wymagał naprawy, żeby znów się uruchomić. Na płycie pozostaje do sprawdzenia sprzętowa ochrona kluczy. Obraz 2 GiB przeszedł kontrolę systemu plików, usług USB, konfiguracji ADB, kodeków i reguł SELinux.
 
+## Galeria · Android 17 w QEMU
+
+Zrzuty z różnych prób na ARMv7 z 1 GB RAM. Kliknij obraz, żeby zobaczyć pełne 1024×600 pikseli.
+
+| Animacja rozruchowa | Uruchamianie sesji Androida |
+| --- | --- |
+| [![Trzy punkty animacji startowej, podświetlony prawy punkt](polaroid/gallery/boot.png)](polaroid/gallery/boot.png) | [![Komunikat Tablet is starting i pasek postępu](polaroid/gallery/start.png)](polaroid/gallery/start.png) |
+
+[Jak przechwytujemy i aktualizujemy zrzuty](polaroid/gallery/README.md)
+
 <!-- Przy każdym nowym wyniku testu portu aktualizuj datę, etap i właściwy wiersz.
      Odróżniaj QEMU, system fabryczny i Androida 17 na urządzeniu. -->
 ## Postęp do pierwszego uruchomienia na tablecie
