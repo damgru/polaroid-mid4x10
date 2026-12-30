@@ -1158,9 +1158,30 @@ policy changed in the test image. At runtime the eight denials disappeared
 but drm_hwcomposer reported `DRM/KMS master access required` and created
 a null display. SurfaceFlinger reported power mode 2 on that logical
 display without attaching LVDS-1. We stopped that guest before the
-desktop test. The vendor change stays out of the target. Trace ownership
-of card0 after DRM platform discovery before retrying. Require the LVDS
-pipeline and actual changing WIN0 buffers before claiming screen output.
+desktop test. We kept the original target policy.
+
+A repeat with the experimental read permission showed SurfaceFlinger
+holding DRM master on card0. The composer had only a renderD128 client.
+To reproduce the ownership check on a private VM, match each service
+PID from init to the DRM clients on the same device. Walk
+`drm_device.filelist` with symbols from the running kernel. Check both
+`drm_file.is_master` and equality of its non-null master pointer with
+`drm_device.master`. Check the minor on each file and repeat the sample.
+Open primary and render descriptors can coexist in this list.
+
+For `--vm-softpipe --vm-lvds`, forced software EGL now skips generic
+DRM discovery in droid_open_device. The VM display process uses the
+existing card0 path that verifies the rockchip driver and drops DRM
+master before probing. Other software clients still use pure swrast.
+Hardware probing and VKMS keep their previous behavior.
+
+We reproduced the original ARM EGL library byte for byte, then replaced
+only libEGL_mid4x10.so on each of two private images. With the extra
+read permission and with stock VM policy, drm_hwcomposer held master
+and attached LVDS-1. SurfaceFlinger kept a non-master primary descriptor
+in both boots. Confirm changing WIN0 buffers separately before counting
+visible output. The VM render node cannot verify hardware Lima on the
+tablet.
 
 ### Align the Android boot level with PWM0
 

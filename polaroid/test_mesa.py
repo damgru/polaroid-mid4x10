@@ -113,8 +113,14 @@ class MesaTest(unittest.TestCase):
             self.assertIn(b'&& !force_pure_swrast)', patched[normal:fallback])
             self.assertNotEqual(patched, before)
             lvds = mesa_source(root, root / "lvds", vm_softpipe=True, vm_lvds=True)
-            self.assertEqual((lvds / path).read_bytes(), patched.replace(b'"vkms"', b'"rockchip"'))
-            self.assertIn(b'strcmp(version->name, "rockchip") == 0', (lvds / path).read_bytes())
+            rockchip = (lvds / path).read_bytes()
+            start = rockchip.index(b'if (disp->Options.ForceSoftware && !vm_display_process())')
+            end = rockchip.index(b'if ((!device_opened && disp->Options.ForceSoftware)', start)
+            (root / "selection.inc").write_bytes(rockchip[start:end])
+            subprocess.run(["cc", "-std=c17", "-Wall", "-Werror", "-O1", "-I", root,
+                            harness.with_name("test_vm_egl.c"), "-o", root / "test_egl"], check=True)
+            subprocess.run([root / "test_egl"], check=True)
+            self.assertIn(b'strcmp(version->name, "rockchip") == 0', rockchip)
             self.assertEqual((private / path).read_bytes(), patched)
             self.assertEqual(src.read_bytes(), before)
 

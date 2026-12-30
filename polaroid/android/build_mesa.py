@@ -54,11 +54,15 @@ def mesa_source(aosp, out, *, vm_softpipe, vm_lvds=False, vm_neon_pack=False):
     if vm_neon_pack:
         run("git", "-C", private, "apply", Path(__file__).resolve().with_name("mid4x10-vm-neon-pack.patch"))
     if vm_lvds:
-        # Only the VM with the real Rockchip DRM driver has no Mali render node.
+        # Rockchip may be enumerated when libdrm can read its platform
+        # uevent. For software EGL always use the guarded card0 path below:
+        # the generic primary-node open can retain DRM master before HWC.
         egl = private / target
         data = egl.read_bytes()
-        if data.count(b'"vkms"') != 2:
+        gate = b'if (!force_pure_swrast)'
+        if data.count(b'"vkms"') != 2 or data.count(gate) != 1:
             raise ValueError("unexpected VM primary node fallback")
+        data = data.replace(gate, b'if (!force_pure_swrast && !disp->Options.ForceSoftware)')
         egl.write_bytes(data.replace(b'"vkms"', b'"rockchip"'))
     return private
 

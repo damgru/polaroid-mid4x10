@@ -12,7 +12,7 @@
 +
 @@ -1190,0 +1196,20 @@
 +
-+   /* The VM has only a VKMS primary node, absent from EGL render devices. */
++   /* Release DRM master on the VM primary node before probing software EGL. */
 +   bool vkms = false;
 +   if (!device_opened && disp->Options.ForceSoftware && !force_pure_swrast) {
 +      int fd = loader_open_device("/dev/dri/card0");

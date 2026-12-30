@@ -107,7 +107,7 @@ Wirtualna microSD, trwałe dane po restarcie, SQLite, FUSE, limity dysku i zRAM.
 
 #### Grafika i pulpit
 
-**Identyfikacja wyświetlacza w QEMU.** W dwóch próbach system dołączył panel LVDS mimo ośmiu odmów odczytu pliku `display-subsystem/uevent` w każdej z nich. W osobnej próbie po udostępnieniu tego pliku usłudze SurfaceFlinger odmowy zniknęły, ale kompozytor nie uzyskał kontroli nad kartą graficzną. Android zgłosił włączenie ekranu bez podłączonego panelu. Pozostawiliśmy dotychczasowe uprawnienia.
+**Sterowanie ekranem w QEMU.** Po przyznaniu usłudze SurfaceFlinger odczytu pliku `display-subsystem/uevent` usługa zatrzymywała kontrolę nad `card0`. Android zgłaszał włączony ekran, choć kompozytor nie mógł podłączyć panelu. Po poprawce Mesa kompozytor przejął kontrolę i podłączył LVDS w obu próbach, z dodatkowym uprawnieniem i bez niego. Na tablecie trzeba to sprawdzić osobno z Mali-400.
 
 Po powtórzeniu trzech prób z poprawionym kompozytorem i wirtualnym węzłem renderowania Android zakończył rozsyłanie `BOOT_COMPLETED` dla użytkownika 0. We wszystkich trzech próbach potwierdziliśmy aktywne okno Launcher3 przed zakończeniem rozsyłania i po nim, trzy zmiany jasności i start WebView. Android zgłosił włączenie ekranu po 395–403 s w QEMU. To pomiar na jednym emulowanym rdzeniu.
 
