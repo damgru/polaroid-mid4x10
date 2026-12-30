@@ -7791,6 +7791,28 @@ second number alone cannot locate a specific client buffer on the output
 timeline. A gap here establishes that zeros reached AudioFlinger through
 the track. It cannot identify which upstream component supplied them.
 
+Two four-core boots of the same ARMv7 image reached WINDOW_FIRST and
+ENDED, then timed out before WINDOW_LAST. Run the following on each log.
+Exit status 1 is expected even when the diagnostic report is available.
+
+```sh
+python3 -B polaroid/check_web_input.py --diagnose-timeout "$LOGS/normal.log"
+```
+
+| Run | Mono float first / last index | Longest interior zero run at 48 kHz | Minimum mixed silence |
+| --- | --- | --- | --- |
+| RCU stall during bootstrap | 1 / 244511 | 52513 frames (1094 ms) | 800 ms |
+| Brightness cycle timeout | 1 / 250787 | 58789 frames (1225 ms) | 900 ms |
+
+The WebM extracted from the installed APK matched the generated fixture
+byte for byte. Host FFmpeg produced 192000 frames with no float zeros
+and at most one consecutive PCM16 zero. In both guests the inclusive
+active span minus the longest gap was 191998 frames. This does not
+prove sample identity or explain the full AudioTrack delivery totals
+(744532 and 753448 frames). Both runs used the slow-start fallback.
+Compare against a run without the initial rate transition while keeping
+the same window checks, audio format and timeout.
+
 #### First complete VP9 window run in the four-core VM
 
 The first sRGB run passed on four virtual ARMv7 cores with 1 GiB RAM,

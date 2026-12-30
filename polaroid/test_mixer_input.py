@@ -19,16 +19,21 @@ class MixerInputTest(unittest.TestCase):
 #include "MidInput.h"
 #include <cassert>
 #include <cstdio>
+#include <cstring>
 #include <vector>
 
-int main(int argc, char**) {
+int main(int argc, char** argv) {
     MidInput in;
     if (argc > 1) {
-        int16_t pcm[4462];
+        assert(argc == 2);
+        const size_t width = std::strcmp(argv[1], "f32le") == 0 ? 4 : 2;
+        assert(width == 4 || std::strcmp(argv[1], "s16le") == 0);
+        uint8_t pcm[4462 * 4];
         size_t n;
-        while ((n = fread(pcm, sizeof(int16_t), 4462, stdin)) != 0)
-            in.accept(9, 48000, 1, 2, pcm, n);
-        assert(!ferror(stdin) && in.frames == 192000 && in.longest < 4800 && !in.blocks);
+        while ((n = fread(pcm, width, 4462, stdin)) != 0)
+            in.accept(9, 48000, 1, width, pcm, n);
+        assert(!ferror(stdin) && in.frames == 192000 && !in.blocks);
+        assert(in.first < 4800 && in.last >= 192000 - 4800 && in.longest < 4800);
         return 0;
     }
     // A nonzero right channel immediately before and after a gap that
@@ -73,7 +78,10 @@ int main(int argc, char**) {
         if b"libvpx-vp9" not in encoders or b"libopus" not in encoders:
             self.skipTest("requires VP9 and Opus")
         fixture = video_fixture(srgb=True, opus=True)["fixture.webm"]
-        pcm = subprocess.check_output(["ffmpeg", "-v", "error", "-xerror", "-fflags",
-                                       "+noparse+nofillin", "-i", "pipe:0", "-map", "0:a:0",
-                                       "-f", "s16le", "pipe:1"], input=fixture)
-        subprocess.run([self.binary, "opus"], check=True, input=pcm)
+        for fmt in ("s16le", "f32le"):
+            with self.subTest(fmt=fmt):
+                pcm = subprocess.check_output([
+                    "ffmpeg", "-v", "error", "-xerror", "-fflags", "+noparse+nofillin",
+                    "-i", "pipe:0", "-map", "0:a:0", "-f", fmt, "pipe:1",
+                ], input=fixture)
+                subprocess.run([self.binary, fmt], check=True, input=pcm)
