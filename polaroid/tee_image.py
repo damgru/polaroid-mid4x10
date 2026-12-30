@@ -725,6 +725,10 @@ def verify_desktop(log):
     require(dump and completed[0].end() < dump.start(), "missing final window observation")
 
     wake = re.findall(rb"^MID4X10-wake-result=(.*)$", log, re.M)
+    if len(wake) == 1 and wake[0].rstrip(b"\r") == b"1":
+        # The original wake failure remains fatal even when HOME catches up.
+        _desktop_sample(log, server, dump)
+        raise ValueError("VM wake or focus check failed despite a valid final desktop")
     if wake:
         require(len(wake) == 1 and wake[0].rstrip(b"\r") == b"0", "VM wake or focus check failed")
 

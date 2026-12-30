@@ -305,6 +305,15 @@ cmd() { test "$*" = "window dismiss-keyguard" && echo request; }
         dump = b"MID4X10-window-start\n" + filtered + b"MID4X10-window-end\n"
         log = events + dump
         self.assertIsNone(verify_desktop(log.replace(b"\n", b"\r\n")))
+        late = b"MID4X10-wake-result=1\n" + log
+        with self.assertRaisesRegex(ValueError, "despite a valid final desktop"):
+            verify_desktop(late.replace(b"\n", b"\r\n"))
+        for bad in (late.replace(b"mCurrentFocus", b"missingFocus"),
+                    late.replace(b"com.android.systemui,service", b"other,service"),
+                    b"MID4X10-wake-result=0\n" + late):
+            with self.assertRaises(ValueError) as error:
+                verify_desktop(bad)
+            self.assertNotIn("valid final desktop", str(error.exception))
         audit = (b"[ 1809.133032] audit: audit_lost=22 audit_rate_limit=5 audit_backlog_limit=64\n"
                  b"[ 1809.133551] audit: rate limit exceeded\n")
         home = b"com.android.launcher3/.uioverrides.QuickstepLauncher]"

@@ -4399,6 +4399,19 @@ python3 -B polaroid/check_entry_apk.py "$LOCAL_SYSTEMUI_APK" \
 PYTHONPATH=polaroid python3 -B -m unittest test_entry_apk test_stage_systemui
 ```
 
+The combined APK passed both checks. Staging changed only SystemUI.apk
+and its ARM ODEX and VDEX. All 152 desktop references matched again
+after installing the one-buffer audio APEX. In a four-core 1 GiB guest,
+the brightness sweep reached 25%, 75% and 50%. The single dismissal
+request passed the credential check but all 16 focus polls expired.
+The early dump still showed NotificationShade with a keyguard sleep
+token and Launcher3 as the focused app. SystemUI then logged the
+LOCKSCREEN to GONE transition before BOOT_COMPLETED finished. The
+original desktop processes and final window sample passed independently.
+The wake failure remains fatal. The live check now identifies a valid
+final desktop in this case. Replay still fails the early focus check.
+WebView never ran, so the one-buffer audio experiment remains unmeasured.
+
 Before boot, compare the installed APK with the expected signed output.
 This check targets the three-DEX Android 17 ARM VM build. Pass a matching
 private product directory to regenerate the pair in a temporary directory.
