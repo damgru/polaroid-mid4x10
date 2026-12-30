@@ -53,7 +53,9 @@ def input_modules(build, *, stream=False, touch=None, radio=None, check_radio=Fa
                   wifi_hwsim=False, bluetooth_vhci=False, virtio_rng=False, touch_once=False, sensor_pose=None,
                   usb_dummy=False, touch_resume=False, builtin_rng=False, touch_fault=False,
                   touch_stock_cycle=False, touch_driver_only=False, power=False, pmic_test=None,
-                  discharge=False):
+                  discharge=False, power_cycle=False):
+    if power_cycle and (discharge or not pmic_test):
+        raise ValueError("Power cycle requires a virtual PMIC starting on external power")
     if discharge and not pmic_test:
         raise ValueError("Discharge simulation requires a virtual PMIC")
     if pmic_test and not (power and touch_stock_cycle):
@@ -109,7 +111,7 @@ def input_modules(build, *, stream=False, touch=None, radio=None, check_radio=Fa
         if pmic_test:
             if pmic_test.name != "mid4x10_bus_test.ko" or pmic_test.is_symlink():
                 raise ValueError("expected virtual PMIC bus")
-            add(pmic_test.resolve(), "discharge=1" if discharge else "")
+            add(pmic_test.resolve(), "cycle=1" if power_cycle else "discharge=1" if discharge else "")
         add("axp192/mid4x10_power.ko")
     if touch or radio:
         entries.append(("lib/firmware", 0o40755, b""))

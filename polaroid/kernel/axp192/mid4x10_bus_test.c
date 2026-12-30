@@ -3,8 +3,11 @@
 #include <linux/i2c.h>
 #include <linux/module.h>
 #include <linux/of.h>
+#include <linux/sched.h>
 
 static bool snapshot, fail_state;
+static bool cycle;
+module_param(cycle, bool, 0400);
 static bool discharge;
 module_param(discharge, bool, 0400);
 static bool adc = true;
@@ -12,10 +15,44 @@ module_param(adc, bool, 0600);
 
 /* All enable and pending bits set. Preserve unused bits on mask writes. */
 static u8 regs[256] = {
-	[0x00] = 0xf0, [0x01] = 0x60, [0x32] = 0x13,
+	[0x32] = 0x13,
 	[0x40 ... 0x47] = 0xff, [0x4a] = 0xff, [0x4d] = 0xff,
-	[0x78] = 0xea, [0x79] = 8, [0x7a] = 27, [0x7b] = 4,
 };
+
+static void set_input(bool plugged)
+{
+	/* 3752 or 3500 steps at 1.1 mV. Each current step is 0.5 mA. */
+	regs[0x00] = plugged ? 0xf0 : 0;
+	regs[0x01] = plugged ? 0x60 : 0x20;
+	regs[0x78] = plugged ? 0xea : 0xda;
+	regs[0x79] = plugged ? 8 : 12;
+	regs[0x7a] = plugged ? 27 : 0;
+	regs[0x7b] = plugged ? 4 : 0;
+	regs[0x7c] = plugged ? 0 : 15;
+	regs[0x7d] = plugged ? 0 : 22;
+}
+
+/* The adapter lock serializes transfers. Change only the emulated inputs.
+ * The board driver's normal poll must detect each edge and notify Android.
+ */
+static void cycle_input(unsigned int reg)
+{
+	static unsigned long deadline;
+	static unsigned int phase;
+
+	if (!phase && reg == 0x7c && current->mm && current->tgid > 1 &&
+	    strcmp(current->comm, "ueventd") && strcmp(current->comm, "init")) {
+		pr_notice("MID4X10 PMIC cycle reader %d.\n", current->tgid);
+		deadline = jiffies + 10 * HZ;
+		phase = 1;
+	} else if (reg == 0 && (phase == 1 || phase == 2) &&
+		   time_after_eq(jiffies, deadline)) {
+		set_input(phase == 2);
+		pr_notice("MID4X10 PMIC cycle %s.\n", phase == 1 ? "unplug" : "reconnect");
+		deadline = jiffies + 15 * HZ;
+		phase++;
+	}
+}
 
 static int test_xfer(struct i2c_adapter *bus, struct i2c_msg *msg, int count)
 {
@@ -27,6 +64,8 @@ static int test_xfer(struct i2c_adapter *bus, struct i2c_msg *msg, int count)
 	reg = msg->buf[0];
 	if (count == 2 && msg->len == 1 && msg[1].addr == 0x34 &&
 	    msg[1].flags & I2C_M_RD && msg[1].len <= sizeof(regs) - reg) {
+		if (cycle)
+			cycle_input(reg);
 		if (snapshot) {
 			pr_notice("MID4X10 snapshot read %02x len %u\n", reg, msg[1].len);
 			if (fail_state && reg == 0x96)
@@ -79,6 +118,8 @@ static int __init test_init(void)
 {
 	int ret;
 
+	if (cycle && discharge)
+		return -EINVAL;
 	if (!of_machine_is_compatible("linux,dummy-virt"))
 		return -ENODEV;
 	adapter.dev.of_node = of_find_node_by_path("/mid4x10-test-bus");
@@ -86,17 +127,7 @@ static int __init test_init(void)
 		return -ENODEV;
 	snapshot = of_property_read_bool(adapter.dev.of_node, "test-snapshot");
 	fail_state = of_property_read_bool(adapter.dev.of_node, "test-fail-state");
-	if (discharge) {
-		/* No external input, cell present, 3500 * 1.1 mV, 502 * -0.5 mA. */
-		regs[0x00] = 0;
-		regs[0x01] = 0x20;
-		regs[0x78] = 0xda;
-		regs[0x79] = 12;
-		regs[0x7a] = 0;
-		regs[0x7b] = 0;
-		regs[0x7c] = 15;
-		regs[0x7d] = 22;
-	}
+	set_input(!discharge);
 	/* Start with WLAN released and BT held low. Keep input bits set. */
 	regs[0x96] = 0x0d;
 	if (of_property_read_bool(adapter.dev.of_node, "test-open-drain"))

@@ -274,11 +274,11 @@ def check_power_tree(tree, simulated):
     require(("mid4x10-test-bus" in nodes) == simulated, "unexpected PMIC bus")
 
 
-def board_modules(build, touch, radio, *, silead=None, power=False, pmic_test=None, discharge=False):
+def board_modules(build, touch, radio, *, silead=None, power=False, pmic_test=None, discharge=False, power_cycle=False):
     require(not (touch and silead), "choose board Silead or simulated touch")
     entries = input_modules(build, touch=touch or silead, touch_stock_cycle=bool(touch),
                             touch_driver_only=bool(silead), radio=radio, power=power, pmic_test=pmic_test,
-                            discharge=discharge)
+                            discharge=discharge, power_cycle=power_cycle)
     if radio or silead or power:
         from monitor_slot import compact_radio_modules
         entries = compact_radio_modules(build, entries)
@@ -400,7 +400,7 @@ def assemble(args, tmp):
                                  vm_kmsg=vm_keys or bool(radio or silead),
                                  vm_render=vm_render, vm_touch=bool(touch), vm_pmic=bool(pmic_test), sd_sectors=exact)
     modules = board_modules(args.build, touch, radio, silead=silead, power=power,
-                            pmic_test=pmic_test, discharge=vm_health == "discharge")
+                            pmic_test=pmic_test, discharge=vm_health == "discharge", power_cycle=vm_health == "cycle")
     card, zimage, blob, _ = pack_card(options, tmp, args.system, modules,
                                         selector_record=args.selector_record)
     uid = str(UUID(partition_table(card)[0]["uuid"]))
@@ -638,7 +638,7 @@ if __name__ == "__main__":
                         help="extend --dw-vm-graphics to 105 samples and require SurfaceFlinger to start bootanim")
     parser.add_argument("--dw-vm-graphics", action="store_true",
                         help="follow --dw-vm-keystore through graphics HAL lookups and Zygote on LVDS")
-    parser.add_argument("--dw-vm-health", choices=("charge", "discharge"),
+    parser.add_argument("--dw-vm-health", choices=("charge", "discharge", "cycle"),
                         help="check the Health HAL battery sample in the disposable AXP192 guest")
     parser.add_argument("--dw-vm-keystore", action="store_true",
                         help="require the disposable AOSP software HALs and a successful earlyBootEnded with --dw-jitter")

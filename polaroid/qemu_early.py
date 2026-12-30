@@ -605,7 +605,7 @@ def check_vm_boot_property(log, size):
 
 
 VM_WAKE_SAMPLES = 480
-VM_SAMPLES = {"vm-keystore": 12, "vm-health-charge": 24, "vm-health-discharge": 24,
+VM_SAMPLES = {"vm-keystore": 12, "vm-health-charge": 24, "vm-health-discharge": 24, "vm-health-cycle": 30,
               "vm-graphics": 36, "vm-animation": 105,
               "vm-system-server": 300, "vm-boot-property": 360}
 
@@ -760,7 +760,11 @@ def second_stage(sock, syms, read, stop, base, size, vkms=False, vkms_seconds=No
         from check_vm_keystore import check_vm_snapshots
         check_vm_snapshots(log, size)
         print("PASS VM-only AOSP software KeyMint, Gatekeeper, keystore2 and earlyBootEnded")
-    if dw_services in ("vm-health-charge", "vm-health-discharge"):
+    if dw_services == "vm-health-cycle":
+        from check_sd_health import verify_pmic_cycle
+        verify_pmic_cycle(log, size)
+        print("PASS AXP192 Health HAL saw unplug and reconnect in one boot")
+    elif dw_services in ("vm-health-charge", "vm-health-discharge"):
         from check_sd_health import verify_pmic_snapshots
         discharge = dw_services == "vm-health-discharge"
         verify_pmic_snapshots(log, size, discharge=discharge)

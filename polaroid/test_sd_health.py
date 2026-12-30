@@ -3,7 +3,8 @@ import os
 from pathlib import Path
 import unittest
 
-from check_sd_health import DISCHARGE_SAMPLE, SAMPLE, verify_pmic_snapshots, verify_sd_health, verify_wakeup_stats
+from check_sd_health import (DISCHARGE_SAMPLE, SAMPLE, verify_pmic_cycle, verify_pmic_snapshots,
+                             verify_sd_health, verify_wakeup_stats)
 
 
 LOG = b"""[    2.135000] init: Loaded kernel module /lib/modules/mid4x10_power_test.ko
@@ -81,6 +82,42 @@ class SdHealthTest(unittest.TestCase):
                     good + snapshot(b"mid4x10_power_test.ko")):
             with self.assertRaises(ValueError):
                 verify_pmic_snapshots(bad, 1024)
+
+    def test_pmic_cycle(self):
+        def snapshot(*records):
+            data = bytearray()
+            for ident, text in records:
+                data.extend((ident % (1 << 30)).to_bytes(4, "little"))
+                data.extend(text + b"\n")
+                data.extend(bytes(-len(data) % 4))
+            return b"\0" + data.ljust(1024, b"\0")
+
+        start, caller = (row.split(b"] ", 1)[1] for row in LOG.splitlines()[1:3])
+        reader = b"MID4X10 PMIC cycle reader 123.23"
+        unplug = b"MID4X10 PMIC cycle unplug."
+        reconnect = b"MID4X10 PMIC cycle reconnect."
+        initial = snapshot((-2, reader), (-1, SAMPLE), (-5, start), (-4, caller))
+        offline = snapshot((-1, SAMPLE), (1, unplug), (3, DISCHARGE_SAMPLE), (4, DISCHARGE_SAMPLE))
+        online = snapshot((9, SAMPLE), (4, DISCHARGE_SAMPLE), (6, reconnect))
+        verify_pmic_cycle(initial * 2 + offline * 2 + online * 2, 1024)
+        for bad in (initial + offline + initial, initial + online,
+                    initial.replace(b"123.23", b"123123") + offline + online,
+                    initial.replace(b"reader 123", b"reader 124") + offline + online,
+                    initial + offline + snapshot((3, SAMPLE)) + online,
+                    initial + offline + snapshot((5, SAMPLE)) + online,
+                    initial + offline + online.replace(b"434000", b"435000"),
+                    initial + offline + online + snapshot((10, unplug)),
+                    initial + offline + online + snapshot((10, b"MID4X10 PMIC write 96=0e"))):
+            with self.assertRaises(ValueError):
+                verify_pmic_cycle(bad, 1024)
+
+    @unittest.skipUnless(os.getenv("DW_PMIC_CYCLE_LOG"), "requires live PMIC transition snapshots")
+    def test_pmic_cycle_guest(self):
+        log = Path(os.environ["DW_PMIC_CYCLE_LOG"]).read_bytes()
+        verify_pmic_cycle(log, 1 << 17)
+        for discharge in (False, True):
+            with self.assertRaises(ValueError):
+                verify_pmic_snapshots(log, 1 << 17, discharge=discharge)
 
     @unittest.skipUnless(os.getenv("DW_PMIC_HEALTH_LOG"), "requires private kernel ring snapshots")
     def test_pmic_guest(self):

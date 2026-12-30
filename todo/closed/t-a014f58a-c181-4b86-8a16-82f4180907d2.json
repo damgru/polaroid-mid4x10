@@ -1,0 +1,19 @@
+{
+  "tadu": 2,
+  "id": "t-a014f58a-c181-4b86-8a16-82f4180907d2",
+  "title": "Track live unplug and reconnect through AXP192 and Android Health during a single SD boot",
+  "state": "done",
+  "category": "general",
+  "type": "task",
+  "priority": "high",
+  "created": "2026-12-30",
+  "started": "2026-12-30",
+  "assignees": [
+    "agent:codex"
+  ],
+  "closed": "2026-12-30",
+  "result": "Track live unplug and reconnect through AXP192 and Android Health during a single SD boot",
+  "evidence": [
+    "Three guarded ARMv7 Android 17 LVDS boots passed with the rebuilt virtual PMIC. One Health process reported 97 percent 4127 mV +434 mA online, 56 percent 3850 mV -251 mA offline, then a distinct online reading. Corrected stale printk digits with a reader delimiter. Both static controls passed, all 31116288 sectors unchanged in each run. Regression 229 passed 77 skipped, gallery and audio 40 passed. Physical battery and UI untested."
+  ]
+}

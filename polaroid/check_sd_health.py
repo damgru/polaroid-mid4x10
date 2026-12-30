@@ -26,8 +26,12 @@ FIELDS = (
 
 
 def verify_pmic_snapshots(log, size, *, discharge=False):
-    """Match the AXP192 Health HAL within one Android kernel ring snapshot."""
     expected = DISCHARGE_SAMPLE if discharge else SAMPLE
+    _pmic_reports(log, size, expected, cycle=False)
+
+
+def _pmic_reports(log, size, expected, *, cycle):
+    """Match the AXP192 Health HAL within one Android kernel ring snapshot."""
     require(size > 0 and log and len(log) % (size + 1) == 0, "incomplete Health sample")
     service = rb"init: \.\.\. started service 'vendor\.health-default' has pid ([1-9]\d*)\n"
     caller = (rb"servicemanager: Caller\(pid=([1-9]\d*),uid=1000,sid=u:r:hal_health_default:s0\) "
@@ -53,11 +57,24 @@ def verify_pmic_snapshots(log, size, *, discharge=False):
 
     complete = False
     launches = set()
+    events = {}
+
+    def remember(match, event):
+        ident = record_id(match)
+        require(events.setdefault(ident, event) == event, "inconsistent PMIC record across samples")
+
     for offset in range(0, len(log), size + 1):
         require(log[offset] == 0, "missing Health sample delimiter")
         sample = log[offset + 1:offset + 1 + size]
         readings = list(re.finditer(rb"healthd: battery [^\n\0]*\n", sample))
-        require(all(m[0] == expected + b"\n" for m in readings), "unexpected AXP192 Health reading")
+        if cycle:
+            # printk text can retain digits after the final byte of a record.
+            for marker in re.finditer(rb"MID4X10 PMIC cycle (reader [1-9]\d*|unplug|reconnect)\.", sample):
+                remember(marker, marker[1])
+            for reading in readings:
+                remember(reading, reading[0][:-1])
+        else:
+            require(all(m[0] == expected + b"\n" for m in readings), "unexpected AXP192 Health reading")
         launch = list(re.finditer(service, sample))
         require(len(launch) <= 1, "duplicate Health start")
         if launch:
@@ -67,9 +84,27 @@ def verify_pmic_snapshots(log, size, *, discharge=False):
             lookups = [(record_id(m) - first) & mask for m in re.finditer(caller, sample)]
             for reading in readings:
                 distance = (record_id(reading) - first) & mask
-                if any(0 < lookup < distance < size // 4 for lookup in lookups):
+                if reading[0] == expected + b"\n" and any(0 < lookup < distance < size // 4 for lookup in lookups):
                     complete = True
     require(complete, "missing ordered Health start, lookup and reading in one sample")
+
+    return launches.pop(), starts.pop(), events
+
+
+def verify_pmic_cycle(log, size):
+    """Match both edges to new reports in the original Health process."""
+    first, pid, events = _pmic_reports(log, size, SAMPLE, cycle=True)
+    mask = (1 << 30) - 1
+    # A repeated snapshot of the first measurement cannot prove reconnect.
+    ordered = sorted(((ident - first) & mask, event) for ident, event in events.items())
+    require(all(0 < distance < (1 << 29) for distance, _ in ordered), "PMIC event outside Health lifetime")
+    steps = []
+    for _, event in ordered:
+        if event in (SAMPLE, DISCHARGE_SAMPLE) and steps and event == steps[-1]:
+            continue
+        steps.append(event)
+    require(steps == [b"reader " + pid, SAMPLE, b"unplug", DISCHARGE_SAMPLE, b"reconnect", SAMPLE],
+            "missing or out-of-order PMIC cycle events")
 
 
 def verify_sd_health(log: bytes) -> None:

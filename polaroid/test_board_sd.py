@@ -399,6 +399,10 @@ class BoardSdTest(unittest.TestCase):
     def test_power_needs_guarded_radio_and_separate_test_bus(self):
         with self.assertRaisesRegex(ValueError, "power requires --dw-radio"):
             board_sd.assemble(Namespace(store_uboot=None, dw_power=True), None)
+        with self.assertRaisesRegex(ValueError, "Power cycle requires"):
+            board_sd.board_modules(Path("unused"), None, None, power_cycle=True)
+        with self.assertRaisesRegex(ValueError, "Power cycle requires"):
+            board_sd.board_modules(Path("unused"), None, None, pmic_test=Path("bus"), discharge=True, power_cycle=True)
         with self.assertRaisesRegex(ValueError, "Discharge simulation requires"):
             board_sd.board_modules(Path("unused"), None, None, power=True, discharge=True)
         with self.assertRaisesRegex(ValueError, "PMIC test requires"):
@@ -439,6 +443,10 @@ class BoardSdTest(unittest.TestCase):
         self.assertFalse(any("test" in path for path in files))
         unplugged = board_sd.board_modules(build, fw, folder, power=True, pmic_test=bus, discharge=True)
         options = "lib/modules/modules.options"
+        cycle = board_sd.board_modules(build, fw, folder, power=True, pmic_test=bus, power_cycle=True)
+        self.assertEqual([path for path, _, data in cycle if simulated[path] != data], [options])
+        self.assertIn(b"options mid4x10_bus_test cycle=1", next(data for path, _, data in cycle
+                                                                if path == options).splitlines())
         self.assertNotIn(b"discharge=", simulated[options])
         self.assertEqual([path for path, _, data in unplugged if simulated[path] != data], [options])
         self.assertIn(b"options mid4x10_bus_test discharge=1", next(data for path, _, data in unplugged

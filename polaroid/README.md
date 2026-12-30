@@ -2325,11 +2325,25 @@ establish periodic updates.
 | Charging | 97% | 4127 mV | +434 mA | Both online |
 | Discharging | 56% | 3850 mV | −251 mA | Both offline |
 
+For a live unplug and reconnect test, rebuild the virtual bus module
+and use `--dw-vm-health cycle` with the same arguments. This sets
+`cycle=1` on the QEMU bus only. The first userspace discharge-current
+read outside init and ueventd arms the trial. Its process ID must match
+the Health service. The next input-status read at least ten guest seconds
+later switches the emulated inputs to battery power. After at least
+another fifteen seconds an input-status read restores external power.
+No host USB device is involved. The simulator does not notify Android
+directly or override BatteryService. The board monitor polls every
+five seconds.
+
+The cycle check uses 30 samples. It requires the initial Health lookup
+and reading together, then a new matching report after each input change.
+Repeated snapshots of a single printk record count only once.
 Replay private 128 KiB kernel ring captures (each sample prefixed with
-one zero byte) with `DW_PMIC_HEALTH_LOG` and `DW_PMIC_DISCHARGE_LOG` set
-when running `test_sd_health.py`. Do not publish the captures.
-This checks Health HAL startup and sensor reporting only. BatteryService,
-live plug transitions and charging hardware need separate evidence.
+one zero byte) with `DW_PMIC_HEALTH_LOG`, `DW_PMIC_DISCHARGE_LOG` and
+`DW_PMIC_CYCLE_LOG` set when running `test_sd_health.py`.
+Do not publish the captures. These tests cover Health HAL reporting.
+BatteryService, the status bar and charging hardware need separate checks.
 
 **Disposable Silead integration test.** Before building the Android SD
 kernel above, apply the three driver patches to a fresh private Linux
