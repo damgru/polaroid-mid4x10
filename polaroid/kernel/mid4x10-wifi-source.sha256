@@ -1,3 +1,4 @@
+b5ab2b399f116c69fa725742d3472c0e8202e4994371ff7aa93f2b122c2efc21  drivers/staging/rtl8723bs/core/rtw_cmd.c
 0fc3354fc4fc7340ed274b64f8ef3d265a5dbf056dc5a36c8f39c7c75fa7e766  drivers/staging/rtl8723bs/core/rtw_ioctl_set.c
 ea2fa0ff44c12aba963f32e5d947c4f3f82374b31095435a3477abe316deda0b  drivers/staging/rtl8723bs/core/rtw_mlme.c
 28f18b30784274d9733a9976b224af792ebc4abe3f8ed0c33f2abab4b865d04d  drivers/staging/rtl8723bs/core/rtw_mlme_ext.c

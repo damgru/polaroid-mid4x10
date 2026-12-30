@@ -94,7 +94,7 @@ if [[ -n "$radio_profile" ]]; then
     mkdir "$copy"
     cp -a --reflink=auto "$src/." "$copy/"
     src="$copy"
-    for patch in resume address probe scan join assoc; do
+    for patch in resume address probe scan join assoc disconnect; do
         git -C "$src" apply --unidiff-zero "$here/mid4x10-wifi-$patch.patch"
     done
     if [[ $radio_profile != wifi ]]; then

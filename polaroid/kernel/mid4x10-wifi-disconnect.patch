@@ -1,0 +1,55 @@
+--- a/drivers/staging/rtl8723bs/core/rtw_cmd.c
++++ b/drivers/staging/rtl8723bs/core/rtw_cmd.c
+@@ -798,6 +798,10 @@
+-	struct cmd_obj *cmdobj = NULL;
+-	struct disconnect_parm *param = NULL;
+-	struct cmd_priv *cmdpriv = &padapter->cmdpriv;
+-	u8 res = _SUCCESS;
+-
+-	/* prepare cmd parameter */
++	struct disconnect_parm *param;
++	struct cmd_obj *cmdobj;
++
++	if (!enqueue) {
++		struct disconnect_parm direct = { .deauth_timeout_ms = deauth_timeout_ms };
++
++		return disconnect_hdl(padapter, (u8 *)&direct) == H2C_SUCCESS ?
++			_SUCCESS : _FAIL;
++	}
++
+@@ -805,4 +809,2 @@
+-	if (!param) {
+-		res = _FAIL;
+-		goto exit;
+-	}
++	if (!param)
++		return _FAIL;
+@@ -811,14 +813,2 @@
+-	if (enqueue) {
+-		/* need enqueue, prepare cmd_obj and enqueue */
+-		cmdobj = kzalloc_obj(*cmdobj);
+-		if (!cmdobj) {
+-			res = _FAIL;
+-			kfree(param);
+-			goto exit;
+-		}
+-		init_h2fwcmd_w_parm_no_rsp(cmdobj, param, DISCONNECT_CMD);
+-		res = rtw_enqueue_cmd(cmdpriv, cmdobj);
+-	} else {
+-		/* no need to enqueue, do the cmd hdl directly and free cmd parameter */
+-		if (disconnect_hdl(padapter, (u8 *)param) != H2C_SUCCESS)
+-			res = _FAIL;
++	cmdobj = kzalloc_obj(*cmdobj);
++	if (!cmdobj) {
+@@ -826,4 +816,4 @@
+-	}
+-
+-exit:
+-	return res;
++		return _FAIL;
++	}
++	init_h2fwcmd_w_parm_no_rsp(cmdobj, param, DISCONNECT_CMD);
++	return rtw_enqueue_cmd(&padapter->cmdpriv, cmdobj);
+@@ -1817,2 +1806,0 @@
+-
+-		return;

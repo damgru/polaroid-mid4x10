@@ -1,0 +1,19 @@
+{
+  "tadu": 2,
+  "id": "t-42ea3985-411f-41d6-a9c7-ac9dd0ac313c",
+  "title": "Avoid skipped RTL8723BS disconnects on allocation failure and free failed queued commands",
+  "state": "done",
+  "category": "general",
+  "type": "task",
+  "priority": "high",
+  "created": "2026-12-30",
+  "started": "2026-12-30",
+  "assignees": [
+    "agent:codex"
+  ],
+  "closed": "2026-12-30",
+  "result": "Avoid skipped RTL8723BS disconnects on allocation failure and free failed queued commands",
+  "evidence": [
+    "ARMv7 replay reproduced a skipped synchronous handler at 0 and 500 ms and both leaked objects on a dropped command. Rebuilt driver passed all 22 packed SD checks including H5. Both images still pass the original 18 checks. Mixed readback rejected. QEMU reached second-stage init, no SD sector changes. Physical RF untested."
+  ]
+}

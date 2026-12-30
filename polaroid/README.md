@@ -2245,7 +2245,8 @@ to the combined DW card command above. Use the
 [private firmware and module layout](android/README.md#rtl8723bs-first-stage-modules-and-firmware)
 and the [combined radio kernel build](kernel/README.md#combined-wi-fi-and-bluetooth-sd-build).
 Pass its output directly to board_sd.py. Keep the same output for
-`check_wifi_sd.py --h5` after packing to verify both drivers in the card image.
+`check_wifi_sd.py --h5 --disconnect` after packing to verify both drivers
+in the card image. Omit `--disconnect` for pre-fix RTL8723BS images.
 The packer strips debug information from in-memory module
 copies with llvm-objcopy. It checks module metadata, not patch provenance.
 Keep this diagnostic image private. It sets `printk.devkmsg=on` because
