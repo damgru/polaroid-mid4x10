@@ -1,0 +1,122 @@
+diff --git a/jni/FuseDaemon.cpp b/jni/FuseDaemon.cpp
+index 1a506ec..ec4676d 100644
+--- a/jni/FuseDaemon.cpp
++++ b/jni/FuseDaemon.cpp
+@@ -1434,8 +1434,9 @@ static void pf_rmdir(fuse_req_t req, fuse_ino_t parent, const char* name) {
+     if (child_node) {
+         child_node->SetDeleted();
+     }
+
++    fuse->mp->OnDirectoryRemoved(child_path);
+     fuse_reply_err(req, 0);
+ }
+ /*
+ static void pf_symlink(fuse_req_t req, const char* link, fuse_ino_t parent,
+diff --git a/jni/MediaProviderWrapper.cpp b/jni/MediaProviderWrapper.cpp
+index 2b93631..364f300 100644
+--- a/jni/MediaProviderWrapper.cpp
++++ b/jni/MediaProviderWrapper.cpp
+@@ -247,8 +247,9 @@ MediaProviderWrapper::MediaProviderWrapper(JNIEnv* env, jobject media_provider)
+     mid_rename_ = CacheMethod(env, "rename", "(Ljava/lang/String;Ljava/lang/String;I)I");
+     mid_is_uid_allowed_access_to_data_or_obb_path_ =
+             CacheMethod(env, "isUidAllowedAccessToDataOrObbPath", "(ILjava/lang/String;)Z");
+     mid_on_file_created_ = CacheMethod(env, "onFileCreated", "(Ljava/lang/String;)V");
++    mid_on_directory_removed_ = CacheMethod(env, "onDirectoryRemoved", "(Ljava/lang/String;)V");
+     mid_should_allow_lookup_ = CacheMethod(env, "shouldAllowLookup", "(II)Z");
+     mid_is_app_clone_user_ = CacheMethod(env, "isAppCloneUser", "(I)Z");
+     mid_transform_ = CacheMethod(env, "transform", "(Ljava/lang/String;Ljava/lang/String;IIIII)Z");
+     mid_file_lookup_ =
+@@ -471,8 +472,18 @@ int MediaProviderWrapper::Rename(const string& old_path, const string& new_path,
+
+     return renameInternal(env, media_provider_object_, mid_rename_, old_path, new_path, uid);
+ }
+
++void MediaProviderWrapper::OnDirectoryRemoved(const string& path) {
++    JNIEnv* env = MaybeAttachCurrentThread();
++    ScopedLocalRef<jstring> j_path(env, env->NewStringUTF(path.c_str()));
++    if (CheckForJniException(env) || !j_path.get()) return;
++    ScopedUtfChars encoded(env, j_path.get());
++    if (CheckForJniException(env) || !encoded.c_str() || path != encoded.c_str()) return;
++    env->CallVoidMethod(media_provider_object_, mid_on_directory_removed_, j_path.get());
++    CheckForJniException(env);
++}
++
+ void MediaProviderWrapper::OnFileCreated(const string& path) {
+     JNIEnv* env = MaybeAttachCurrentThread();
+
+     return onFileCreatedInternal(env, media_provider_object_, mid_on_file_created_, path);
+diff --git a/jni/MediaProviderWrapper.h b/jni/MediaProviderWrapper.h
+index 0103f8f..1f0a993 100644
+--- a/jni/MediaProviderWrapper.h
++++ b/jni/MediaProviderWrapper.h
+@@ -219,8 +219,9 @@ class MediaProviderWrapper final {
+      *
+      * @param path path of the file that has been created.
+      */
+     void OnFileCreated(const std::string& path);
++    void OnDirectoryRemoved(const std::string& path);
+
+     /**
+      * Returns FileLookupResult to determine transform info for a path and uid.
+      */
+@@ -269,8 +270,9 @@ class MediaProviderWrapper final {
+     jmethodID mid_get_files_in_dir_;
+     jmethodID mid_rename_;
+     jmethodID mid_is_uid_allowed_access_to_data_or_obb_path_;
+     jmethodID mid_on_file_created_;
++    jmethodID mid_on_directory_removed_;
+     jmethodID mid_should_allow_lookup_;
+     jmethodID mid_is_app_clone_user_;
+     jmethodID mid_transform_;
+     jmethodID mid_file_lookup_;
+diff --git a/src/com/android/providers/media/MediaProvider.java b/src/com/android/providers/media/MediaProvider.java
+index 119d8e7..76d0451 100644
+--- a/src/com/android/providers/media/MediaProvider.java
++++ b/src/com/android/providers/media/MediaProvider.java
+@@ -2505,8 +2505,46 @@ public class MediaProvider extends ContentProvider {
+             updateQuotaTypeForFileInternal(file, mediaType);
+         });
+     }
+
++    /** Called by FUSE only after rmdir succeeds, including for shell callers. */
++    @Keep
++    public void onDirectoryRemovedForFuse(@NonNull String path) {
++        if (!isDownload(path) || !VOLUME_EXTERNAL_PRIMARY.equals(extractVolumeName(path))) {
++            return;
++        }
++        // Never block a FUSE worker on a database writer or a lookup through FUSE.
++        sBackgroundThreadExecutor.execute(() -> {
++            try {
++                mExternalDatabase.runWithTransaction(db -> {
++                    try {
++                        Os.lstat(path);
++                        return 0; // Recreated while the notification was queued.
++                    } catch (ErrnoException e) {
++                        if (e.errno != OsConstants.ENOENT) return 0;
++                    }
++                    // Match the indexed path first, then reject case aliases. Never touch
++                    // file contents, app-owned rows, or parents still referenced by children.
++                    final int removed = db.delete("files",
++                            "_data=? AND _data COLLATE BINARY=? AND format=?"
++                                    + " AND owner_package_name IS NULL AND is_download=1"
++                                    + " AND is_trashed=0 AND is_pending=0 AND "
++                                    + ID_NOT_PARENT_CLAUSE,
++                            new String[] {path, path, Integer.toString(
++                                    MtpConstants.FORMAT_ASSOCIATION)});
++                    if (removed > 0) {
++                        synchronized (mDirectoryCache) {
++                            mDirectoryCache.clear();
++                        }
++                    }
++                    return removed;
++                });
++            } catch (RuntimeException e) {
++                Log.w(TAG, "Failed to reconcile removed Downloads directory", e);
++            }
++        });
++    }
++
+     private boolean isAppCloneUserPair(int userId1, int userId2) {
+         UserHandle user1 = UserHandle.of(userId1);
+         UserHandle user2 = UserHandle.of(userId2);
+         if (SdkLevel.isAtLeastS()) {

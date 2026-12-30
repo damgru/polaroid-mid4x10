@@ -59,8 +59,9 @@ class MediaQuotaTest(unittest.TestCase):
             image = Path(tmp) / "quota.raw"
             prepare(source, image, vm_media_quota=roots)
             fs = Ext4(image)
-            self.assertEqual(fs.contents("/system/etc/media_quota.bin"),
-                             Path(__file__).with_name("ram").joinpath("media_quota.sh").read_bytes())
+            for driver in ("media_quota", "media_rmdir"):
+                self.assertEqual(fs.contents(f"/system/etc/{driver}.bin"),
+                                 Path(__file__).with_name("ram").joinpath(driver + ".sh").read_bytes())
             with ZipFile(BytesIO(fs.contents("/system/etc/media-quota.jar"))) as jar:
                 dex = jar.read("classes.dex")
                 self.assertEqual(dex[:4], b"dex\n")

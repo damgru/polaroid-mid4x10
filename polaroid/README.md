@@ -5857,8 +5857,50 @@ DocumentsUI and MediaStore. A volume scan removed the stale rows while
 preserving the new PNG. A separate single-directory trial reproduced
 the stale entry and removed it by calling scan_file on just that missing
 path. The quota script uses this targeted cleanup and checks for an
-empty query result. This addresses test cleanup only. Automatic removal
-by the provider remains to be investigated.
+empty query result. This addresses test cleanup only.
+
+#### Downloads directory removal in the Android 17 VM
+
+In MediaProvider `773ea53100eeb1e97c223826ca59054a58cd74ff`, the native
+`pf_rmdir` marks its FUSE node deleted after a successful syscall. It
+does not report that success to the database. Root and shell bypass the
+preflight Java access check, so a change there would miss the shell test.
+
+For an isolated build of this product, apply the following change before
+building the system and preparing ART files. Run from the fork root.
+
+~~~sh
+module="$AOSP/packages/providers/MediaProvider"
+patch="$PWD/polaroid/android/mid4x10-mediaprovider-rmdir.patch"
+git -C "$module" apply --check "$patch" && git -C "$module" apply "$patch"
+~~~
+
+Build `com.android.mediaprovider` with the product. Keep the Java class and
+the ARMv7 JNI library together in the same signed APK and APEX. JNI caches
+the new method at startup. Mixing the old class with the new library would
+fail that lookup. Regenerate the APK's ODEX and VDEX against the guest boot
+images. No change to public app interfaces or the database schema is needed.
+
+After a successful removal a background task checks the primary Downloads
+path inside a database transaction. A replacement visible to lstat or any
+error except ENOENT stops the deletion. The SQL predicate limits it to the
+exact unowned directory with no indexed children. Pending and trashed rows
+are excluded. A successful deletion clears the parent ID cache. This does
+not reconcile an entire subtree, fix pre-existing rows or guarantee atomic
+ordering with concurrent filesystem changes.
+
+The optional `--vm-media-quota` staging step above also copies an independent
+test. Run it in the same kind of fresh disposable QEMU shell after boot.
+
+~~~sh
+sh /system/etc/media_rmdir.bin
+~~~
+
+Require `MID4X10-rmdir-nonempty` then `MID4X10-rmdir-removed` for rounds
+1 and 2, followed by `MID4X10-rmdir-pass`. The test recreates the same
+directory, checks a sibling's contents and row ID and requires its own
+cleanup to succeed. It polls up to five times at two-second intervals
+without requesting a rescan. Discard the snapshot on any failure.
 
 #### SD desktop boot observations
 

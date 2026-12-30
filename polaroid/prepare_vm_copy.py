@@ -340,15 +340,17 @@ def add_split_probe(work, tmp, roots):
 
 
 def add_media_quota(work, tmp, roots):
-    """Stage an inert framework query and its shell driver on a disposable image."""
+    """Stage the quota query and independent FUSE removal test on a disposable image."""
     fs = probe_guest(work)
     files = {"quota/media-quota.jar": "/system/etc/media-quota.jar",
-             "media_quota.sh": "/system/etc/media_quota.bin"}
+             "media_quota.sh": "/system/etc/media_quota.bin",
+             "media_rmdir.sh": "/system/etc/media_rmdir.bin"}
     for path in files.values():
         require(not fs.read("stat", path), "existing media quota probe")
     ram = Path(__file__).resolve().parent / "ram"
     subprocess.run(["bash", ram / "build-media-quota.sh", *roots, tmp / "quota"], check=True)
-    (tmp / "media_quota.sh").write_bytes((ram / "media_quota.sh").read_bytes())
+    for driver in ("media_quota.sh", "media_rmdir.sh"):
+        (tmp / driver).write_bytes((ram / driver).read_bytes())
     write_probe(work, tmp, fs, files)
 
 
@@ -612,7 +614,7 @@ if __name__ == "__main__":
     parser.add_argument("--vm-download-probe", nargs=2, type=Path, metavar=("AOSP", "PRODUCT"),
                         help="stage the scoped Downloads APK in a disposable QEMU image")
     parser.add_argument("--vm-media-quota", nargs=2, type=Path, metavar=("AOSP", "OUT"),
-                        help="stage the user 0 StorageStats query in a disposable QEMU image")
+                        help="stage StorageStats and Downloads directory tests in a disposable QEMU image")
     parser.add_argument("--vm-split-probe", nargs=2, type=Path, metavar=("AOSP", "PRODUCT"),
                         help="stage a split APK test for manual launch in a QEMU snapshot only")
     parser.add_argument("--vm-install-codec", nargs=2, type=Path, metavar=("AOSP", "PRODUCT"),
