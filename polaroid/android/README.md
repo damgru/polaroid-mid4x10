@@ -7870,6 +7870,21 @@ The same continuity and HAL checks apply as in check_web_input.py.
 Use --diagnose-timeout only after ENDED without WINDOW_LAST. It still
 exits with failure.
 
+The first guest with callback measurement passed VP9_WEBM_WINDOW and
+check_web_callback.py. Over 36 callbacks the first 288000 mono float
+frames matched the track summary (first 1, last 191999, no interior
+zeros). The mixer saw both tones with no confirmed interior gap. The
+HAL reported no losses. AudioTrack still reported 691610 frames at
+stop, so the full trailing interval remains unexplained. BOOT_COMPLETED
+finished inside the early window dump. Both dumps showed Launcher3
+focus but strict early timing failed.
+
+The comparison APK changed the initial fallback rate to 1. Its log
+showed kick=0 at FRAME_FIRST, so the modified branch did not execute.
+The Canvas check passed while the actual WIN0 capture still showed
+the play poster. PixelCopy rejected all 60 attempts. The rate hypothesis
+remains untested. See the [native captures](../gallery/README.md).
+
 #### First complete VP9 window run in the four-core VM
 
 The first sRGB run passed on four virtual ARMv7 cores with 1 GiB RAM,
