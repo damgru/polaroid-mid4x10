@@ -7702,6 +7702,39 @@ Decoding the same APK asset on the host at 44.1 kHz stereo produced
 176,400 frames without an all-zero 100 ms block. Trace the client and
 mixer timing before attributing silence to decoding or underruns.
 
+#### Correlating mixer decisions with silent output
+
+For the optional ARMv7 VM diagnostic, start with the tone patch above
+and apply the feed patch to that same private source. Keep all other
+audio policy and HAL settings fixed. No raw samples are logged.
+
+```sh
+cp "$PORT/polaroid/android/MidFeed.h" "$AOSP/frameworks/av/services/audioflinger/"
+git -C "$AOSP/frameworks/av" apply --check "$PORT/polaroid/android/mid4x10-vm-feed.patch"
+git -C "$AOSP/frameworks/av" apply "$PORT/polaroid/android/mid4x10-vm-feed.patch"
+m audioserver systemimage
+PYTHONPATH=polaroid python3 -B -m unittest test_mixer_feed test_web_feed test_web_audio
+python3 -B polaroid/check_web_feed.py "$LOGS/normal.log"
+```
+
+The optional meter counts ordinary mixer decisions by the number of
+44.1 kHz output frames submitted before each decision. Six seconds of
+output are required. The counters are printed at standby. Each second
+reports accepted decisions (mixed), the subset with fewer input frames
+than desired (short), and underrun decisions with zero (empty) or some
+(partial) input. Repeated decisions may concern the same data. The
+counters cannot be converted into lost frames or milliseconds.
+
+The reader checks the 48 kHz input port against AudioTrack.stop, which
+logs mPortId in this AOSP version. It checks the original mixer process
+and thread, the interval and the order through HAL shutdown. Multiple
+ports or rate changes during the six seconds invalidate the sample.
+A buffer can cross a second boundary. Use the per-second silence deltas
+to find correlations only. An empty bucket does not prove continuity.
+The command returns failure for confirmed interior silence. Use
+--diagnose-timeout only for an ended clip missing its final window.
+Keep the independent boot and window checks even when this test passes.
+
 #### First complete VP9 window run in the four-core VM
 
 The first sRGB run passed on four virtual ARMv7 cores with 1 GiB RAM,

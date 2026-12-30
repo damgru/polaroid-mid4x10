@@ -20,6 +20,7 @@
     "Guest with independent callback reached active media, both tones and ENDED but expired before final window. Verified 14 short writes losing 57344 frames and no deliberate skips. Timeout diagnostic preserves failing exit.",
     "Built a private ARMv7 HAL with the original MonoPipe class layout and one-buffer bounded suffix retries. APEX and policy verification passed. Host test covered late drain and bypass paths. Guest loss count pending.",
     "One-buffer VM logged zero dropped frames and zero skips through PCM close, both tones and active playback. Last PixelCopy still timed out. Built inline player with identical WebM to remove the 56 second post-load injection delay.",
-    "Inline guest passed VP9 HTTP Opus with both desktop and window samples. 19 blocks of each tone. No skips or short writes, but new conservative gap test detects 400 ms interior silence in mixer versus 300 ms previously. Same WebM host decode had no all-zero 100 ms blocks. Trace client and mixer underruns next."
+    "Inline guest passed VP9 HTTP Opus with both desktop and window samples. 19 blocks of each tone. No skips or short writes, but new conservative gap test detects 400 ms interior silence in mixer versus 300 ms previously. Same WebM host decode had no all-zero 100 ms blocks. Trace client and mixer underruns next.",
+    "Added VM-only counters for accepted mixes and underruns by the first six output seconds, including the input port checked against AudioTrack.stop. ARMv7 private build changed only audioserver and preserved all 152 ODEX references. 41 host tests passed."
   ]
 }

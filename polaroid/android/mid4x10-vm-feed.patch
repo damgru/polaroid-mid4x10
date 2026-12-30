@@ -1,0 +1,40 @@
+--- a/services/audioflinger/Threads.cpp
++++ b/services/audioflinger/Threads.cpp
+@@ -24,4 +24,5 @@
+ #include "Threads.h"
+ #include "MidToneMeter.h"
++#include "MidFeed.h"
+
+ #include "Client.h"
+@@ -3663,4 +3664,5 @@
+ struct MidOutput {
+     MidToneMeter meter;
++    MidFeed feed;
+     unsigned frames = 0, rejected = 0;
+     unsigned low = 0, high = 0, silence = 0, other = 0;
+@@ -3689,4 +3691,11 @@
+     void finish() {
+         if (frames) report("standby");
++        if (frames >= 44100 * MidFeed::seconds) {
++            for (unsigned i = 0; i < MidFeed::seconds; ++i) {
++                const auto& b = feed.buckets[i];
++                ALOGI("MidFeed second=%u port=%d rate=%u mixed=%u short=%u empty=%u partial=%u",
++                      i + 1, feed.port, feed.rate, b.mixed, b.shortMix, b.empty, b.partial);
++            }
++        }
+         if (rejected) ALOGW("MidTone rejected=%u", rejected);
+         *this = MidOutput{};
+@@ -6096,4 +6105,6 @@
+             ALOGVV("track(%d) s=%08x [OK] on thread %p", trackId, cblk->mServer, this);
+
++            midOutput.feed.observe(midOutput.frames, track->portId(), sampleRate,
++                                   framesReady, desiredFrames, true);
+             mixedTracks++;
+
+@@ -6401,4 +6412,6 @@
+                 ALOGV("track(%d) underrun, track state %s  framesReady(%zu) < framesDesired(%zd)",
+                         trackId, track->getTrackStateAsString(), framesReady, desiredFrames);
++                midOutput.feed.observe(midOutput.frames, track->portId(), sampleRate,
++                                       framesReady, desiredFrames, false);
+                 underrunFrames = desiredFrames;
+             }
