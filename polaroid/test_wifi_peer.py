@@ -1,0 +1,42 @@
+"""Regression tests for the two-station ARM hwsim fixture."""
+import os
+import unittest
+
+from ram.wifi_guest.peer import HERE, check_wpa2, protected_config
+
+
+class PeerTest(unittest.TestCase):
+    def test_only_rsn_ccmp(self):
+        key = os.urandom(32)
+        for name in ("ap.conf", "sta.conf"):
+            template = (HERE.parent / "wifi" / name).read_bytes()
+            config = protected_config(template, key)
+            self.assertNotIn(b"key_mgmt=NONE", config)
+            for line in (b" key_mgmt=WPA-PSK", b" proto=RSN", b" pairwise=CCMP",
+                         b" group=CCMP", b" psk=" + key.hex().encode()):
+                self.assertEqual(config.splitlines().count(line), 1)
+            for bad in (config, template + template):
+                with self.assertRaises(ValueError):
+                    protected_config(bad, key)
+            with self.assertRaises(ValueError):
+                protected_config(template, key[:-1])
+
+    def test_no_open_or_interrupted_transfer(self):
+        lines = b"""wlan0: Associated with 02:00:00:00:01:00
+wlan0: WPA: RX message 1 of 4-Way Handshake from 02:00:00:00:01:00 (ver=2)
+wlan0: WPA: Sending EAPOL-Key 2/4
+wlan0: RSN: RX message 3 of 4-Way Handshake from 02:00:00:00:01:00 (ver=2)
+wlan0: WPA: Sending EAPOL-Key 4/4
+wlan0: WPA: Key negotiation completed with 02:00:00:00:01:00 [PTK=CCMP GTK=CCMP]
+wlan0: CTRL-EVENT-CONNECTED - Connection to 02:00:00:00:01:00 completed [id=0 id_str=]
+peer-http-verified""".splitlines()
+        end = lines[-1]
+        check_wpa2(lines, end)
+        for i in range(len(lines)):
+            with self.assertRaises(ValueError):
+                check_wpa2(lines[:i] + lines[i+1:], end)
+        for invalid in (lines + lines, lines[:1] + lines[-2:], lines[::-1],
+                        lines[:-1] + [b"wlan0: CTRL-EVENT-DISCONNECTED", end],
+                        [line.replace(b"GTK=CCMP", b"GTK=TKIP") for line in lines]):
+            with self.assertRaises(ValueError):
+                check_wpa2(invalid, end)

@@ -63,7 +63,15 @@ def host(aosp):
            check=True)
 
 
-def guests(aosp, system, kernel, wpa):
+def protected_config(content, psk):
+    marker = b" key_mgmt=NONE\n"
+    if content.count(marker) != 1 or len(psk) != 32:
+        raise ValueError("Expected the open lab template and one 256-bit PSK")
+    return content.replace(marker, b" key_mgmt=WPA-PSK\n proto=RSN\n pairwise=CCMP\n"
+                           b" group=CCMP\n psk=" + psk.hex().encode() + b"\n")
+
+
+def guests(aosp, system, kernel, wpa, *, wpa2=False):
     clang = aosp / "prebuilts/clang/host/linux-x86/clang-r584948"
     libc = aosp / "bionic/libc"
     crt = libc / "arch-common/bionic"
@@ -81,10 +89,15 @@ def guests(aosp, system, kernel, wpa):
     for name in ("libc", "libm", "libdl", "libnl", "libc++"):
         folder = lib / "bootstrap" if name in ("libc", "libm", "libdl") else lib
         files.append((f"system/lib/{name}.so", 0o100644, (folder / f"{name}.so").read_bytes()))
+    if wpa2:
+        psk = os.urandom(32)
+        files.append(("ccm.ko", 0o100400, (kernel / "crypto/ccm.ko").read_bytes()))
     for path in (kernel / "lib/crypto/libarc4.ko", kernel / "net/mac80211/mac80211.ko",
                  kernel / "drivers/net/wireless/virtual/mac80211_hwsim.ko",
                  HERE.parent / "wifi/ap.conf", HERE.parent / "wifi/sta.conf"):
         content = path.read_bytes()
+        if wpa2 and path.suffix == ".conf":
+            content = protected_config(content, psk)
         if path.name == "sta.conf":
             # Keep scan randomization separate from the association address.
             content = b"preassoc_mac_addr=1\n" + content
@@ -103,7 +116,25 @@ def guests(aosp, system, kernel, wpa):
         Path(role + ".gz").write_bytes(build(thumb=True, first_stage=True, extra=files + extra))
 
 
-def smoke(kernel):
+def check_wpa2(lines, transfer):
+    ap = b"02:00:00:00:01:00"
+    events = [
+        b"wlan0: Associated with " + ap,
+        b"wlan0: WPA: RX message 1 of 4-Way Handshake from " + ap + b" (ver=2)",
+        b"wlan0: WPA: Sending EAPOL-Key 2/4",
+        b"wlan0: RSN: RX message 3 of 4-Way Handshake from " + ap + b" (ver=2)",
+        b"wlan0: WPA: Sending EAPOL-Key 4/4",
+        b"wlan0: WPA: Key negotiation completed with " + ap + b" [PTK=CCMP GTK=CCMP]",
+        b"wlan0: CTRL-EVENT-CONNECTED - Connection to " + ap + b" completed [id=0 id_str=]",
+        transfer,
+    ]
+    if [line for line in lines if line in events] != events:
+        raise ValueError("Expected one ordered RSN handshake and CCMP transfer")
+    if any(line.startswith(b"wlan0: CTRL-EVENT-DISCONNECTED") for line in lines[:lines.index(transfer)]):
+        raise ValueError("Station disconnected before HTTP completed")
+
+
+def smoke(kernel, *, wpa2=False):
     jobs = []
 
     def start(name, cmd):
@@ -140,6 +171,8 @@ def smoke(kernel):
                                         "peer-forward-present", "peer-http-verified"]),
                                ("peer", ["Radio ACK 0", "PEER134 listening", "PEER134 exact request and reply"])):
             lines = Path(role + ".log").read_bytes().splitlines()
+            if wpa2:
+                check_wpa2(lines, expected[-1].encode())
             if b"PEER134 FAIL" in lines or b"Kernel panic" in b"\n".join(lines):
                 raise ValueError(f"{role} failed")
             for text in expected + ["PEER134 PASS 0", "MIDB147PCE51: Android child exited cleanly"]:
@@ -160,10 +193,12 @@ def smoke(kernel):
 
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
-    for name in ("aosp", "product", "kernel", "wpa", "work"):
+    inputs = ("aosp", "product", "kernel", "wpa", "work")
+    for name in inputs:
         parser.add_argument(name, type=Path)
+    parser.add_argument("--wpa2", action="store_true", help="require RSN with CCMP on both stations")
     args = parser.parse_args()
-    aosp, product, kernel, wpa, work = (p.resolve() for p in vars(args).values())
+    aosp, product, kernel, wpa, work = (getattr(args, name).resolve() for name in inputs)
     if os.geteuid() == 0 or any(work.is_relative_to(r) for r in (HERE.parents[2], aosp, product, kernel)):
         parser.error("Use an unprivileged user and a new private work directory outside all inputs")
     os.umask(0o077)
@@ -171,8 +206,10 @@ def main():
     os.chdir(work)
     os.environ["TMPDIR"] = str(work)
     host(aosp)
-    guests(aosp, product / "system", kernel, wpa)
-    smoke(kernel)
+    guests(aosp, product / "system", kernel, wpa, wpa2=args.wpa2)
+    smoke(kernel, wpa2=args.wpa2)
+    if args.wpa2:
+        print("Both stations completed WPA2-PSK with CCMP before HTTP.")
     print("Both isolated ARM guests verified HTTP over hwsim.")
 
 

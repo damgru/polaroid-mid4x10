@@ -1,0 +1,19 @@
+{
+  "tadu": 2,
+  "id": "t-438e9a7f-c097-4d24-a6e3-a5391c2e4427",
+  "title": "Verify WPA2 association and HTTP over isolated ARM hwsim",
+  "state": "done",
+  "category": "general",
+  "type": "task",
+  "priority": "high",
+  "created": "2026-12-30",
+  "started": "2026-12-30",
+  "assignees": [
+    "agent:codex"
+  ],
+  "closed": "2026-12-30",
+  "result": "Verify WPA2 association and HTTP over isolated ARM hwsim",
+  "evidence": [
+    "Two isolated Cortex-A7 runs each passed both stations' four-way RSN handshakes, negotiated CCMP and exact HTTP exchange. An open run passed HTTP but both logs failed the WPA2 gate. 23 host tests passed, one optional Android capture test skipped."
+  ]
+}

@@ -125,6 +125,7 @@ int main(void)
     check(!if_nametoindex("wlan0") && !if_nametoindex("wlan1"));
     int ispeer = !access("/peer", F_OK);
     module("/libarc4.ko", "");
+    if (!access("/ccm.ko", F_OK)) module("/ccm.ko", "");
     module("/mac80211.ko", "");
     module("/mac80211_hwsim.ko", ispeer ? "radios=0" : "radios=2");
     if (ispeer) {

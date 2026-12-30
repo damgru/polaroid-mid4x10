@@ -1,7 +1,7 @@
 # HTTP between isolated ARM guests
 
 This diskless smoke test gives each side its own Linux TCP/IP stack. The first
-guest hosts the open hwsim AP on wlan1 and a station on wlan0. The second
+guest hosts the hwsim AP on wlan1 and a station on wlan0. The second
 station has a distinct permanent MAC and an IPv6 link-local HTTP server.
 The stations request random pre-association addresses. The medium tracks
 each automatic radio by its stable hwsim transmitter ID (42 prefix) and
@@ -42,3 +42,27 @@ private dut.log, peer.log and medium.log under the run directory if needed.
 This exercises the transport with minimal Linux guests. A full Android
 run must independently verify its DHCP lease, echo, SELinux behavior and
 the client marker. The link-local exchange cannot establish Internet access.
+
+## WPA2-Personal
+
+The default run still uses an open network. To exercise WPA2, use the
+same build and a new work directory. The kernel build must also provide
+crypto/ccm.ko and its built-in dependencies.
+
+~~~sh
+python3 -B "$D/wifi_guest/peer.py" "$AOSP" "$PRODUCT" "$KERNEL_OUT" \
+    "$W/wpa/src/wpa_supplicant/wpa_supplicant" "$W/rsn" --wpa2
+~~~
+
+Each run generates one random 256-bit PSK shared by the AP and both
+stations. Keep the two initramfs files private. The configurations allow
+only RSN with PSK and CCMP for pairwise and group traffic. Both station
+logs must show one ordered four-way handshake, the expected AP and
+negotiated CCMP before the HTTP result. A disconnect before the transfer
+fails the check. The AP shuts down after the client exits, so the server
+may report beacon loss after replying.
+
+Two Cortex-A7 runs passed with the standalone AOSP supplicant and Linux
+7.3.9. An open control passed HTTP and both of its station logs failed
+the WPA2 check as expected. This covers neither the Android framework
+credential path nor the tablet's SDIO radio.
