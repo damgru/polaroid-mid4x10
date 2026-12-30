@@ -1,0 +1,22 @@
+{
+  "tadu": 2,
+  "id": "t-3d4d8de3-a8f6-4c76-9d97-5089182a2b3f",
+  "title": "Capture intermittent cached AXP192 snapshot report mismatch on simulated I2C failure",
+  "state": "done",
+  "category": "general",
+  "type": "bug",
+  "priority": "normal",
+  "created": "2026-12-30",
+  "started": "2026-12-30",
+  "assignees": [
+    "agent:codex"
+  ],
+  "notes": [
+    "One test_arm_mfd run reached the failed-state-read case and rejected cached snapshot reports. The repeat suite and ten isolated retries passed. Capture the next failed serial trace privately and distinguish a split console line from an actual cached value mismatch. Keep strict two-report checks."
+  ],
+  "closed": "2026-12-30",
+  "result": "Capture intermittent cached AXP192 snapshot report mismatch on simulated I2C failure",
+  "evidence": [
+    "Captured one mismatch in 60 independent ARM runs. Five timestamped printk records from the failed probe preempted the first report before its newline. Replayed both captured forms successfully with exact block recognition, tested eight malformed variants and all five PMIC tests including seven QEMU cases. No change to snapshot values or bus requirements."
+  ]
+}

@@ -42,6 +42,23 @@ reboot: Power down
         with self.assertRaises(ValueError):
             verify_snapshot(failed + b"AXP192 snapshot REG95=85 REG96=00\n", True, True)
 
+    def test_failed_probe_preempts_report_newline(self):
+        report = b"MIDB147PCE51: AXP192 unavailable"
+        block = b"""[    0.710001] MID4X10 snapshot read 95 len 1
+[    0.710002] MID4X10 PMIC mode 85
+[    0.710003] MID4X10 snapshot read 96 len 1
+[    0.710004] mid4x10-snapshot 0-0034: error -121: AXP192 state read failed
+[    0.710005] mid4x10-snapshot 0-0034: probe with driver mid4x10-snapshot failed with error -121
+"""
+        log = report + block + b"\n" + report + b"\nMID4X10 snapshot poweroff\nreboot: Power down\n"
+        verify_snapshot(log, True, True)
+        for bad in (log.replace(b"\n\n", b"\n"), log.replace(b"mode 85", b"mode 00"),
+                    log.replace(b"0.710001", b"no-time"), log.replace(b"unavailable", b"unavailable!", 1),
+                    log.replace(block, b"ignored" + block), log.replace(report, b"", 1),
+                    log + report + b"\n", log + b"MID4X10 PMIC write 96=0e\n"):
+            with self.assertRaises(ValueError):
+                verify_snapshot(bad, True, True)
+
     def test_transaction_scope(self):
         verify(POLL, False, False)
         with self.assertRaisesRegex(ValueError, "write"):

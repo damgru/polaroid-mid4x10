@@ -114,6 +114,17 @@ def verify_snapshot_bus(log, ready, fail_state):
 
 def verify_snapshot(log, ready, fail_state):
     report = verify_snapshot_bus(log, ready, fail_state)
+    if fail_state:
+        # ttyAMA0 can emit pending printk lines between PID 1's last
+        # character and its newline. Only accept the complete failed
+        # probe block, including the displaced newline. Keep all records.
+        stamp = rb"\[ *[0-9]+\.[0-9]{6}\] "
+        records = (rb"MID4X10 snapshot read 95 len 1", rb"MID4X10 PMIC mode " + (b"85" if ready else b"00"),
+                   rb"MID4X10 snapshot read 96 len 1",
+                   rb"mid4x10-snapshot 0-0034: error -121: AXP192 state read failed",
+                   rb"mid4x10-snapshot 0-0034: probe with driver mid4x10-snapshot failed with error -121")
+        block = b"".join(stamp + line + rb"\n" for line in records)
+        log = re.sub(rb"^(MIDB147PCE51: AXP192 unavailable)(" + block + rb")\n", rb"\1\n\2", log, flags=re.M)
     if re.findall(rb"MIDB147PCE51: AXP192 (.*)$", log, re.M) != [report, report]:
         raise ValueError("unexpected cached snapshot reports")
     if log.count(b"MID4X10 snapshot poweroff") != 1 or log.count(b"reboot: Power down") != 1:
