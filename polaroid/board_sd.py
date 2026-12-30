@@ -258,13 +258,36 @@ def check_silead_tree(tree):
         require(key in props and cells(tree, node, key) == value, "unexpected Silead " + key)
 
 
-def board_modules(build, touch, radio, *, silead=None):
+def check_power_tree(tree, simulated):
+    monitor = "/power-monitor"
+    bus = "/mid4x10-test-bus" if simulated else "/i2c@20072000"
+    pmic = bus + "/pmic@34"
+
+    def string(node, key):
+        return subprocess.check_output(["fdtget", "-ts", tree, node, key], text=True).strip()
+
+    require(string(monitor, "compatible") == "polaroid,mid4x10-power" and
+            string(monitor, "status") == ("okay" if simulated else "disabled") and
+            string(pmic, "compatible") == "x-powers,axp192" and cells(tree, pmic, "reg") == (0x34,) and
+            cells(tree, monitor, "pmic") == cells(tree, pmic, "phandle"), "wrong AXP192 monitor binding")
+    nodes = subprocess.check_output(["fdtget", "-l", tree, "/"], text=True).split()
+    require(("mid4x10-test-bus" in nodes) == simulated, "unexpected PMIC bus")
+
+
+def board_modules(build, touch, radio, *, silead=None, power=False, pmic_test=None):
     require(not (touch and silead), "choose board Silead or simulated touch")
     entries = input_modules(build, touch=touch or silead, touch_stock_cycle=bool(touch),
-                            touch_driver_only=bool(silead), radio=radio)
-    if radio or silead:
+                            touch_driver_only=bool(silead), radio=radio, power=power, pmic_test=pmic_test)
+    if radio or silead or power:
         from monitor_slot import compact_radio_modules
         entries = compact_radio_modules(build, entries)
+        if power:
+            files = {path: data for path, _, data in entries}
+            require(b"polaroid,mid4x10-power\0" in files["lib/modules/mid4x10_power.ko"],
+                    "wrong AXP192 monitor")
+            if pmic_test:
+                bus = files["lib/modules/mid4x10_bus_test.ko"]
+                require(b"linux,dummy-virt\0" in bus and b"/mid4x10-test-bus\0" in bus, "wrong PMIC test bus")
         if silead:
             driver = next(data for path, _, data in entries if path == "lib/modules/silead.ko")
             require(b"polaroid,resume-power-word\0" in driver and b"silead,max-fingers\0" in driver,
@@ -305,6 +328,10 @@ def assemble(args, tmp):
     touch = getattr(args, "dw_touch", None)
     require(not touch or lvds, "DW touch requires --lvds")
     silead = getattr(args, "dw_silead", None)
+    power = getattr(args, "dw_power", False)
+    pmic_test = getattr(args, "dw_pmic_test", None)
+    require(not power or radio, "board power requires --dw-radio")
+    require(not pmic_test or (power and touch), "PMIC test requires --dw-power and disposable --dw-touch")
     require(not silead or dw_card, "board Silead requires --dw-card")
     require(not (touch and silead), "choose board Silead or simulated touch")
     vm_graphics = getattr(args, "dw_vm_graphics", False)
@@ -367,8 +394,8 @@ def assemble(args, tmp):
                                  # Module loading exceeds the default devkmsg burst before UUID discovery.
                                  sd_guard=True, single_bank=args.single_bank, lvds=lvds,
                                  vm_kmsg=vm_keys or bool(radio or silead),
-                                 vm_render=vm_render, vm_touch=bool(touch), sd_sectors=exact)
-    modules = board_modules(args.build, touch, radio, silead=silead)
+                                 vm_render=vm_render, vm_touch=bool(touch), vm_pmic=bool(pmic_test), sd_sectors=exact)
+    modules = board_modules(args.build, touch, radio, silead=silead, power=power, pmic_test=pmic_test)
     card, zimage, blob, _ = pack_card(options, tmp, args.system, modules,
                                         selector_record=args.selector_record)
     uid = str(UUID(partition_table(card)[0]["uuid"]))
@@ -443,6 +470,8 @@ def assemble(args, tmp):
     if silead:
         check_silead_tree(handoff)
         print("PASS Silead firmware name, axes and disabled I2C device at Linux entry")
+    if power:
+        check_power_tree(handoff, bool(pmic_test))
     if radio:
         check_radio_power(args.stock_dtb, handoff)
         print("PASS radio power, SDIO and UART disabled at Linux entry")
@@ -497,6 +526,7 @@ def assemble(args, tmp):
                     fdt_reservation=(r2, len(result) - 128), board_cmdline=line,
                     check_panic_stop=check_panic_stop, dw_touch=active and bool(touch), dw_radio=active and bool(radio),
                     dw_silead=active and bool(silead),
+                    dw_power=("test" if pmic_test else "board") if active and power else None,
                     empty_slot=bool(mode and empty_slot), dw_mode=dw_mode if active else None,
                     lvds=active and lvds, dw_dma=active and dw_dma, vm_render=active and vm_render,
                     audio_trace=audio_trace, dw_gib=dw_gib,
@@ -605,6 +635,9 @@ if __name__ == "__main__":
                         help="require the disposable AOSP software HALs and a successful earlyBootEnded with --dw-jitter")
     parser.add_argument("--dw-services", action="store_true",
                         help="continue DW card boot beyond second-stage exec and fail on service crashes")
+    parser.add_argument("--dw-power", action="store_true", help="load the AXP192 monitor with --dw-radio")
+    parser.add_argument("--dw-pmic-test", type=Path, metavar="BUS_MODULE",
+                        help="simulate AXP192 on the disposable --dw-touch image")
     parser.add_argument("--dw-radio", type=Path, metavar="RADIO_PRIVATE",
                         help="pack private radio firmware and verify driver loads with SDIO and UART disabled")
     parser.add_argument("--dw-silead", type=Path, metavar="FIRMWARE",

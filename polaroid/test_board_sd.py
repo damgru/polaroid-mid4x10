@@ -396,6 +396,61 @@ class BoardSdTest(unittest.TestCase):
             with self.assertRaisesRegex(ValueError, "inside no-map"):
                 qemu_early.snapshot(*args, trust_nomap=True)
 
+    def test_power_needs_guarded_radio_and_separate_test_bus(self):
+        with self.assertRaisesRegex(ValueError, "power requires --dw-radio"):
+            board_sd.assemble(Namespace(store_uboot=None, dw_power=True), None)
+        with self.assertRaisesRegex(ValueError, "PMIC test requires"):
+            board_sd.assemble(Namespace(store_uboot=None, dw_pmic_test=Path("unused")), None)
+        with self.assertRaisesRegex(ValueError, "disposable"):
+            board_sd.board_modules(Path("unused"), None, None, power=True, pmic_test=Path("bus"))
+
+    def test_power_monitor_evidence(self):
+        load = b"Loaded kernel module /lib/modules/"
+        driver = load + b"mid4x10_power.ko\n"
+        bus = load + b"mid4x10_bus_test.ko\n"
+        events = [b"AXP20x variant AXP192 found", b"AXP20X driver loaded", bus,
+                  b"MID4X10 PMIC voltage read", driver, b"MID4X10 PMIC charge read",
+                  b"MID4X10 PMIC discharge read"]
+        log = b"\n".join(events)
+        qemu_early.check_dw_power(driver, "board")
+        qemu_early.check_dw_power(log, "test")
+        for bad in (log, bus + driver, driver * 2, driver + b"mid4x10_power_test.ko"):
+            with self.assertRaises(ValueError):
+                qemu_early.check_dw_power(bad, "board")
+        for bad in [log.replace(event, b"") for event in events] + [
+                log + driver, log + bus, log + b"MID4X10 PMIC write 96=0e",
+                log + b"MID4X10 PMIC invalid transfer", driver + log.replace(driver, b"")]:
+            with self.assertRaises(ValueError):
+                qemu_early.check_dw_power(bad, "test")
+
+    @unittest.skipUnless(all(os.getenv(k) for k in ("RADIO_KERNEL", "RADIO_PRIVATE", "SILEAD_BOARD_FW",
+                                                    "PMIC_TEST_MODULES")), "requires private combined SD build")
+    def test_power_payload_and_binding(self):
+        from sd_boot import virtual_pmic
+        build, folder, fw, modules = (Path(os.environ[k]) for k in
+                                      ("RADIO_KERNEL", "RADIO_PRIVATE", "SILEAD_BOARD_FW", "PMIC_TEST_MODULES"))
+        bus = modules / "mid4x10_bus_test.ko"
+        board = board_sd.board_modules(build, None, folder, silead=fw, power=True)
+        vm = board_sd.board_modules(build, fw, folder, power=True, pmic_test=bus)
+        files = {path: data for path, _, data in board}
+        simulated = {path: data for path, _, data in vm}
+        self.assertFalse(any("test" in path for path in files))
+        self.assertTrue(simulated["lib/modules/mid4x10_bus_test.ko"] == bus.read_bytes())
+        for name in ("mid4x10_gpio.ko", "mid4x10_power.ko"):
+            key = "lib/modules/" + name
+            self.assertTrue(files[key] == simulated[key] == (modules / name).read_bytes())
+        with tempfile.TemporaryDirectory() as tmp:
+            tree = Path(tmp) / "power.dtb"
+            shutil.copyfile(build / "rk3126-midb147pce51-sd.dtb", tree)
+            board_sd.check_power_tree(tree, False)
+            virtual_pmic(tree)
+            board_sd.check_power_tree(tree, True)
+            with self.assertRaises(ValueError):
+                board_sd.check_power_tree(tree, False)
+            subprocess.run(["fdtput", "-tu", tree, "/power-monitor", "pmic", "0"], check=True)
+            with self.assertRaises(ValueError):
+                board_sd.check_power_tree(tree, True)
+
     def test_board_silead_requires_card_and_no_fixture(self):
         fw = Path("unused")
         with self.assertRaisesRegex(ValueError, "Silead requires --dw-card"):

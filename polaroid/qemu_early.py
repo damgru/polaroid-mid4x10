@@ -858,13 +858,30 @@ def dw_medium(log, *, dma, gib, sectors):
     return card[1], partitions
 
 
-def check_dw_card(log, *, dma=False, gib=4, sectors=None, radio=False, silead=False):
+def check_dw_power(log, mode):
+    driver = b"Loaded kernel module /lib/modules/mid4x10_power.ko"
+    bus = b"Loaded kernel module /lib/modules/mid4x10_bus_test.ko"
+    require(log.count(driver) == 1 and b"mid4x10_power_test.ko" not in log, "wrong AXP192 monitor load")
+    require(b"MID4X10 PMIC write" not in log and b"MID4X10 PMIC invalid transfer" not in log,
+            "unexpected PMIC transaction")
+    if mode == "board":
+        require(bus not in log and b"AXP20x variant" not in log, "unexpected PMIC probe")
+        return
+    require(mode == "test" and log.count(bus) == 1 and log.index(bus) < log.index(driver), "wrong PMIC bus load")
+    for marker in (b"AXP20x variant AXP192 found", b"AXP20X driver loaded", b"MID4X10 PMIC voltage read",
+                   b"MID4X10 PMIC charge read", b"MID4X10 PMIC discharge read"):
+        require(marker in log, "missing PMIC evidence " + marker.decode())
+
+
+def check_dw_card(log, *, dma=False, gib=4, sectors=None, radio=False, silead=False, power=None):
     address, cursor = dw_medium(log, dma=dma, gib=gib, sectors=sectors)
     device = b"init: Boot device 10214000.mmc/mmc_host/mmc0/mmc0:" + address + b" found via partition UUID"
     for marker in (FIRST_STAGE[0], device,
                    b"EXT4-fs (mmcblk0p4): mounted filesystem", b"EXT4-fs (mmcblk0p2): mounted filesystem"):
         pos = log.find(marker, cursor)
         require(pos >= 0, "missing or out-of-order DW card evidence")
+        if power and marker == device:
+            check_dw_power(log[cursor:pos], power)
         if silead and marker == device:
             loaded = re.findall(rb"Loaded kernel module /lib/modules/silead\.ko(?=[\r\n\0]|$)", log[cursor:pos])
             require(len(loaded) == 1 and b"mid4x10_touch_test.ko" not in log,
@@ -958,7 +975,7 @@ def check_dw_touch(log):
 
 def android_mounts(entry, sock, syms, read, word, stop, sd_match=None, tablet=False, vkms=False,
                    vkms_seconds=None, check_seeder=False, dw_mode=None, lvds=False, dw_dma=False, vm_render=False,
-                   audio_trace=None, dw_gib=4, dw_sectors=None, dw_touch=False, dw_radio=False, dw_silead=False):
+                   audio_trace=None, dw_gib=4, dw_sectors=None, dw_touch=False, dw_radio=False, dw_silead=False, dw_power=None):
     require(request(sock, f"Z1,{syms['sys_reboot']:x},4") == b"OK", "cannot guard reboot")
     stop(entry)
     regs = struct.unpack("<17I", bytes.fromhex(request(sock, "g").decode()))
@@ -994,7 +1011,9 @@ def android_mounts(entry, sock, syms, read, word, stop, sd_match=None, tablet=Fa
             require(request(sock, "g").startswith(b"00000000"), "SD mount failed")
         log = b"".join(read(base + i, 1024) for i in range(0, size, 1024))
         if dw_mode:
-            check_dw_card(log, dma=dw_dma, gib=dw_gib, sectors=dw_sectors, radio=dw_radio, silead=dw_silead)
+            check_dw_card(log, dma=dw_dma, gib=dw_gib, sectors=dw_sectors, radio=dw_radio, silead=dw_silead, power=dw_power)
+            if dw_power:
+                print("PASS first-stage AXP192 monitor", dw_power)
             if dw_silead:
                 print("PASS first-stage Silead driver loaded without a simulated controller")
             if dw_radio:
@@ -1049,7 +1068,7 @@ def observe(sock, syms, base, blob, stale, mib=None, remap=None, timer=False, pi
             fdt_reservation=None, trust_gap=False, boot_cpu_only=False, guard_case=None,
             check_seeder=False, builtin_rng=False, trust_nomap=False, board_cmdline=None, empty_slot=False,
             dw_mode=None, lvds=False, dw_dma=False, vm_render=False, audio_trace=None, dw_gib=4, dw_sectors=None,
-            check_panic_stop=False, dw_touch=False, dw_radio=False, dw_silead=False):
+            check_panic_stop=False, dw_touch=False, dw_radio=False, dw_silead=False, dw_power=None):
     def read(address, size):
         data = bytes.fromhex(request(sock, f"m{address:x},{size:x}").decode())
         require(len(data) == size, "short kernel memory read")
@@ -1273,7 +1292,7 @@ def observe(sock, syms, base, blob, stale, mib=None, remap=None, timer=False, pi
                     result = android_mounts(entry, sock, syms, read, word, stop, sd_match,
                                             tablet, vkms, vkms_seconds, check_seeder, dw_mode, lvds, dw_dma, vm_render,
                                             audio_trace=audio_trace, dw_gib=dw_gib, dw_sectors=dw_sectors,
-                                            dw_touch=dw_touch, dw_radio=dw_radio, dw_silead=dw_silead)
+                                            dw_touch=dw_touch, dw_radio=dw_radio, dw_silead=dw_silead, dw_power=dw_power)
                     if dual:
                         require(word("__cpu_online_mask") == 3, "CPU went offline during Android startup")
                         last = cpu_user_ns(syms, read)

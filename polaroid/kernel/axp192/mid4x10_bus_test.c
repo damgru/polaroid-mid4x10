@@ -30,6 +30,12 @@ static int test_xfer(struct i2c_adapter *bus, struct i2c_msg *msg, int count)
 			if (fail_state && reg == 0x96)
 				return -EREMOTEIO;
 		}
+		if (!snapshot && reg == 0x78)
+			pr_notice_once("MID4X10 PMIC voltage read\n");
+		if (!snapshot && reg == 0x7a)
+			pr_notice_once("MID4X10 PMIC charge read\n");
+		if (!snapshot && reg == 0x7c)
+			pr_notice_once("MID4X10 PMIC discharge read\n");
 		regs[0x82] = READ_ONCE(adc) ? 0xc0 : 0;
 		if (reg == 0x95)
 			pr_notice("MID4X10 PMIC mode %02x\n", regs[reg]);

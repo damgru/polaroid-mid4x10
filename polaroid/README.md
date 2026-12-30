@@ -2272,6 +2272,31 @@ controller. Its ID, power sequence and coordinate mapping need hardware
 verification. Use a separate output with `--dw-touch` in place of
 `--dw-silead` to exercise the driver on a virtual bus.
 
+**AXP192 battery monitor in the combined SD image.** Add `--dw-power`
+to the `--dw-radio` command above. This loads the board monitor before
+the radio modules. The physical PMIC, I2C0 and monitor nodes stay disabled.
+To reproduce the ramdisk on readback add `--power` to `check_wifi_sd.py`,
+retaining `--h5` and `--silead` when testing the combined image.
+
+To exercise the same monitor on a virtual AXP192, build a separate test
+bus against the same Android kernel. Keep the original module output.
+
+```sh
+pmic_out=$(mktemp -d "$PRIVATE/pmic.XXXXXX")
+make -C "$RNG_SD_OUT" ARCH=arm LLVM=1 M="$PWD/polaroid/kernel/axp192" \
+    MO="$pmic_out" MID4X10_TEST=1 modules
+```
+
+For this disposable run replace `--dw-silead` with `--dw-touch`, keep its
+firmware argument and append `--dw-pmic-test "$pmic_out/mid4x10_bus_test.ko"`.
+Keep `--dw-power` and `--dw-radio`. Only the test monitor is redirected to
+the virtual supplier. The radio GPIO provider still points to the disabled
+physical PMIC. With no simulated IRQ, the Linux MFD and monitor must
+read the voltage and both current channels without PMIC writes between
+first-stage init and boot partition discovery. The separate IRQ test in
+`ram/pmic_smoke.py` expects MFD interrupt mask and status writes.
+The combined test stops before Health or BatteryService reads the supplies.
+
 **Disposable Silead integration test.** Before building the Android SD
 kernel above, apply the three driver patches to a fresh private Linux
 7.3.9 tree with the LVDS fixes. Keep the firmware outside the repository.

@@ -1,0 +1,19 @@
+{
+  "tadu": 2,
+  "id": "t-384dccae-d53e-45a6-8e7a-9fe92f0726f0",
+  "title": "Load AXP192 battery monitor beside Silead and radio drivers in guarded Android SD boot",
+  "state": "done",
+  "category": "general",
+  "type": "task",
+  "priority": "high",
+  "created": "2026-12-30",
+  "started": "2026-12-30",
+  "assignees": [
+    "agent:codex"
+  ],
+  "closed": "2026-12-30",
+  "result": "Load AXP192 battery monitor beside Silead and radio drivers in guarded Android SD boot",
+  "evidence": [
+    "Both 31116288-sector LVDS DMA boots reached Android second-stage init. Physical I2C0 and radio stayed disabled. Disposable I2C AXP192 MFD reported voltage, charge and discharge reads without PMIC writes before UUID discovery. Same stripped ARM power and GPIO modules passed seven separate bus runs including IRQ and ADC loss. Full ramdisk matched, missing monitor rejected, 18 radio checks passed. Regression 210 passed 74 skipped, gallery and audio 40 passed. Physical battery and combined Android Health readings still unverified."
+  ]
+}

@@ -185,6 +185,18 @@ def mismatched_card(payload):
     return sd_bootconfig(payload[:-20-length], str(other)), str(correct)
 
 
+def virtual_pmic(path):
+    bus = "/mid4x10-test-bus"
+    pmic = bus + "/pmic@34"
+    monitor = "/power-monitor"
+    subprocess.run(["fdtput", "-cp", path, pmic], check=True)
+    for node, key, kind, value in ((bus, "#address-cells", "u", "1"), (bus, "#size-cells", "u", "0"),
+                                   (pmic, "compatible", "s", "x-powers,axp192"), (pmic, "reg", "x", "34"),
+                                   (pmic, "phandle", "x", "10000"), (monitor, "pmic", "x", "10000"),
+                                   (monitor, "status", "s", "okay")):
+        subprocess.run(["fdtput", "-t", kind, path, node, key, value], check=True)
+
+
 def pack_card(args, tmp, system, modules, *, selector_record=False):
     use_config = getattr(args, "bootconfig", False)
     guarded = getattr(args, "sd_guard", False)
@@ -236,6 +248,9 @@ def pack_card(args, tmp, system, modules, *, selector_record=False):
                 require(actual.split() == board, "unexpected LVDS VM board")
                 subprocess.run(["fdtput", "-ts", path, "/", "compatible", *board, "linux,dummy-virt"],
                                check=True)
+        if getattr(args, "vm_pmic", False):
+            require(lvds and args.vm_touch, "PMIC bus requires disposable LVDS guest")
+            virtual_pmic(path)
         tree = path.read_bytes()
     entries = RESOURCE["read_entries"](original[1])
     resource = RESOURCE["write_image"](original[1], [("rk-kernel.dtb", tree), entries[1]])
