@@ -2,7 +2,7 @@
 import re
 
 from check_stock import require
-from check_webview_probe import STAMP, video_passed
+from check_webview_probe import PACKAGE, STAMP, video_passed
 
 # Include the buffered user callback. The brief console logger lacks thread
 # identities and cannot substantiate the user, action and process sequence.
@@ -59,12 +59,14 @@ class Video:
             check_audio_memory(tail)
         desktop = re.findall(rb"^I/UserController *\( *(\d+)\): Finished processing BOOT_COMPLETED for u0\r*$",
                              before, re.M)
-        # The background logcat can start on the same line as the shell
-        # prompt. Only unwrap a complete buffered user 0 callback. Keep
-        # duplicates visible to both the PID and video sequence checks.
+        # The shell prompt can share a line with a buffered boot callback
+        # or the probe process start. Preserve all records for sequence,
+        # duplicate, component and identity checks in video_passed.
         callback = rb"1000 +(\d+) +\d+ I UserController *: Finished processing BOOT_COMPLETED for u0\r?$"
-        tail = re.sub(rb"^console:/ \$ (?=" + STAMP.removeprefix(b"^") + callback + rb"\n)",
-                      b"", tail, flags=re.M)
+        launch = (rb"1000 +\d+ +\d+ I am_proc_start *: \[\d+,\d+,\d+," + PACKAGE
+                  + rb",[^\r\n]*\]\r?$")
+        event = STAMP.removeprefix(b"^") + rb"(?:" + callback + rb"|" + launch + rb")\n"
+        tail = re.sub(rb"^console:/ \$ (?=" + event + rb")", b"", tail, flags=re.M)
         replay = re.findall(STAMP + callback, tail, re.M)
         require(len(desktop) == 1 and replay == desktop, "different video boot callback")
         require(not re.search(rb"^MID4X10-video-error\r*$", tail, re.M)

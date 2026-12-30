@@ -7197,6 +7197,18 @@ must show the rotated pattern. Look for `WINDOW_FIRST`, `WINDOW_LAST`
 and `PASS VP9_WEBM_WINDOW` in order. This measures the app window only.
 Display presentation and physical panel output require separate checks.
 
+Two four-core LVDS boots with the updated software EGL path passed
+the separate desktop and WebView checks, including HTTP and Opus.
+One opened Settings and Display and returned home before the video.
+In this guest the shell prompt shared a line with the probe's
+`am_proc_start` event. The serial monitor now removes that exact prompt
+before the timestamped process record and retains all PID, UID, launch
+order and duplicate checks. Both original logs passed
+`check_web_audio.py --hal --gaps` with no confirmed interior silent
+blocks and no reported HAL skips. The detailed AAudio callback trace
+was unavailable. Both runs missed the early home interval. The first
+focus probe succeeded after the boot broadcast had already finished.
+
 One four-core `--video-window-play` guest failed before video launch.
 The display thread of system_server reported a boot phase 1000 failure
 in ConnectivityServiceInitializer. The captured stack ended before

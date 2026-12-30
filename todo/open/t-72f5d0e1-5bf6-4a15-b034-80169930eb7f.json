@@ -17,6 +17,7 @@
     "With dummy_hcd the first Canvas frame passed but 49 nonuniform PixelCopy samples mismatched, zero copy errors, VP9 timed out paused. Audio continuity replay failed.",
     "A separate GPIO idle-high SD run with the new VP9 diagnostic lost Launcher3 to a ten-second ApkAssets.finalize timeout in nativeDestroy after early window capture, before VP9 launch.",
     "The audio vector trial finished BOOT_COMPLETED and both desktop checks pass in replay after handling a literal idle serial prompt before the launch event. USB passed. Live VIDEO was not started because the uncorrected parser stopped. Audio continuity still failed on a second HAL launch.",
-    "Two quad boots with render restored passed both focus checks, user 0 completion, dummy USB and brightness. Both then hit listAudioPorts TimeCheck after the provider loaded. Playback and audio continuity remain blocked."
+    "Two quad boots with render restored passed both focus checks, user 0 completion, dummy USB and brightness. Both then hit listAudioPorts TimeCheck after the provider loaded. Playback and audio continuity remain blocked.",
+    " After returning home from Settings the shell prompt preceded the WebView process start event. Fixed parsing and tested duplicate, UID, PID, component and prefix rejection. Both original LVDS logs passed independent desktop, VP9 window, HTTP, Opus and mixer/HAL gap checks. Both missed early focus before BOOT_COMPLETED. No detailed callback trace."
   ]
 }

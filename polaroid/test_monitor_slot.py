@@ -991,6 +991,24 @@ cmd() { echo "$i $*"; }
         with self.assertRaisesRegex(ValueError, "failed post-desktop"):
             trace.verify(home + prompt + WINDOW.replace(b"PASS ", b"FAIL "))
 
+    def test_prompt_before_video_process_start(self):
+        from tee_webvideo import Video
+        from test_webview_probe import LAUNCH, WINDOW
+        home = (b"I/UserController( 98): Finished processing BOOT_COMPLETED for u0\r\n"
+                b"MID4X10-window-end\r\n")
+        trace = Video(window=True)
+        trace.offset = len(home)
+        prompt = b"console:/ $ "
+        launch = LAUNCH.replace(b"top-activity", b"next-top-activity")
+        trace.verify(home + WINDOW.replace(LAUNCH, prompt + launch).replace(b"\n", b"\r\n"))
+        for bad in (b"extra " + prompt + launch, prompt + b"echo " + launch,
+                    prompt + launch.replace(b"   98 ", b"   97 "),
+                    prompt + launch.replace(b"10075", b"10076"),
+                    prompt + launch.replace(b".Probe}", b".Other}"),
+                    prompt + launch + LAUNCH, LAUNCH + prompt + launch):
+            with self.assertRaisesRegex(ValueError, "VP9 sequence"):
+                trace.verify(home + WINDOW.replace(LAUNCH, bad))
+
     def test_system_crash_before_video(self):
         from tee_webvideo import Video, replay
         from tee_image import check_system_crash
