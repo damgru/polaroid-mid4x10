@@ -1,0 +1,121 @@
+--- a/drivers/staging/rtl8723bs/os_dep/os_intfs.c
++++ b/drivers/staging/rtl8723bs/os_dep/os_intfs.c
+@@ -466,2 +465,0 @@
+-	u32 _status = _SUCCESS;
+-
+@@ -470 +468 @@
+-		_status = _FAIL;
++		return _FAIL;
+@@ -473,4 +471,5 @@
+-	if (IS_ERR(padapter->cmdThread))
+-		_status = _FAIL;
+-	else
+-		wait_for_completion(&padapter->cmdpriv.terminate_cmdthread_comp); /* wait for cmd_thread to run */
++	if (IS_ERR(padapter->cmdThread)) {
++		padapter->cmdThread = NULL;
++		goto stop_xmit;
++	}
++	wait_for_completion(&padapter->cmdpriv.terminate_cmdthread_comp);
+@@ -482 +481,2 @@
+-		_status = _FAIL;
++		rtw_stop_cmd_thread(padapter);
++		goto stop_xmit;
+@@ -485 +485,7 @@
+-	return _status;
++	return _SUCCESS;
++
++stop_xmit:
++	padapter->driver_stopped = true;
++	complete(&padapter->xmitpriv.xmit_comp);
++	wait_for_completion(&padapter->xmitpriv.terminate_xmitthread_comp);
++	return _FAIL;
+@@ -810 +816,2 @@
+-		if (status == _FAIL)
++		if (status == _FAIL) {
++			rtw_hal_deinit(padapter);
+@@ -811,0 +819 @@
++		}
+@@ -835 +843 @@
+-
++	padapter->driver_stopped = true;
+@@ -849,0 +858 @@
++	/* A failed resume leaves SDIO offline until the next PM retry. */
+@@ -851 +860 @@
+-		return 0;
++		return -EBUSY;
+@@ -1122,6 +1131 @@
+-	int ret = _SUCCESS;
+-
+-	if (!padapter) {
+-		ret = -1;
+-		goto exit;
+-	}
++	int ret;
+@@ -1136 +1140 @@
+-			goto exit;
++			return ret;
+@@ -1139,5 +1143,3 @@
+-	/* if (sdio_alloc_irq(adapter_to_dvobj(padapter)) != _SUCCESS) */
+-	if ((padapter->intf_alloc_irq) && (padapter->intf_alloc_irq(adapter_to_dvobj(padapter)) != _SUCCESS)) {
+-		ret = -1;
+-		goto exit;
+-	}
++	if (padapter->intf_alloc_irq &&
++	    padapter->intf_alloc_irq(adapter_to_dvobj(padapter)) != _SUCCESS)
++		goto disable_sdio;
+@@ -1149,2 +1151,3 @@
+-		ret = -1;
+-		goto exit;
++		padapter->driver_stopped = true;
++		rtw_cancel_all_timer(padapter);
++		goto disable_sdio;
+@@ -1166,2 +1169,6 @@
+-exit:
+-	return ret;
++	return 0;
++
++disable_sdio:
++	if (padapter->intf_deinit)
++		padapter->intf_deinit(adapter_to_dvobj(padapter));
++	return -EIO;
+@@ -1172 +1179 @@
+-	int ret = 0;
++	int ret;
+@@ -1178 +1185,3 @@
+-	rtw_resume_process_normal(padapter);
++	ret = rtw_resume_process_normal(padapter);
++	if (ret)
++		return ret;
+--- a/drivers/staging/rtl8723bs/os_dep/sdio_intf.c
++++ b/drivers/staging/rtl8723bs/os_dep/sdio_intf.c
+@@ -150 +150 @@
+-		if (dvobj->irq_alloc)
++		if (dvobj->irq_alloc) {
+@@ -151,0 +152,2 @@
++			dvobj->irq_alloc = 0;
++		}
+@@ -420 +422 @@
+-	if (padapter->driver_stopped)
++	if (padapter->driver_stopped || !padapter->bup || padapter->bSurpriseRemoved)
+@@ -431,10 +432,0 @@
+-static int rtw_resume_process(struct adapter *padapter)
+-{
+-	struct pwrctrl_priv *pwrpriv = adapter_to_pwrctl(padapter);
+-
+-	if (!pwrpriv->bInSuspend)
+-		return -1;
+-
+-	return rtw_resume_common(padapter);
+-}
+-
+@@ -447 +439,4 @@
+-	int ret = 0;
++	int ret;
++
++	if (!adapter_to_pwrctl(padapter)->bInSuspend)
++		return 0;
+@@ -449 +444,3 @@
+-	ret = rtw_resume_process(padapter);
++	ret = rtw_resume_common(padapter);
++	if (ret)
++		return ret;

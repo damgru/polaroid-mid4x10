@@ -1067,6 +1067,42 @@ The Linux 7.3.9 H5 Realtek open path waits 100 ms low and 500 ms high.
 The need for the separate RTS pulse on the board is still unverified.
 The replay models delays and GPIO calls, not measured voltage or timing.
 
+### RTL8723BS SDIO resume errors
+
+Apply the Wi-Fi patch to a private Linux 7.3.9 source export before
+building the Android SD kernel. It is independent of the H5 patches.
+The original tree still builds the old driver. Use a fresh output
+directory, then repack the first-stage ramdisk with the module from
+that same kernel build. No firmware or Android service changes are needed.
+
+```sh
+patch="$PWD/polaroid/kernel/mid4x10-wifi-resume.patch"
+git -C "$MMU_SRC" apply --check --unidiff-zero "$patch"
+git -C "$MMU_SRC" apply --unidiff-zero "$patch"
+# After build-sd.sh --android with Clang 21
+export WIFI_ARM_MODULE="$ANDROID_SD_BUILD/drivers/staging/rtl8723bs/r8723bs.ko"
+PYTHONPATH=polaroid python3 -B -m unittest -v test_wifi_resume
+```
+
+The ARM test uses LLVM and Unicorn. Keep the module unstripped.
+It runs the SDIO PM callbacks, interface setup and worker startup
+code. It simulates host transactions, timer operations, HAL, network
+queues, thread scheduling and completion. The offsets match the
+ARMv7 SD configuration. Recheck them when changing the kernel ABI.
+
+The original module returned zero on all eight injected failures
+and returned an error for an idle interface that had skipped suspend.
+The patched module propagated both SDIO timeouts. IRQ allocation,
+mutex acquisition, HAL initialization and three worker creation
+failures returned EIO. After each failure the harness observed
+no active IRQ or enabled function, EBUSY on an intervening open
+and a successful second suspend/resume cycle after clearing the fault.
+The driver keeps the suspended state until resume succeeds. It does
+not schedule an automatic retry. A normal active resume and an idle
+cycle also passed. The test does not exercise real worker concurrency,
+power sequencing, firmware execution or reconnection to an access point.
+Keep SDIO disabled until the electrical checks above pass.
+
 ### Realtek H5 reset errors
 
 For the patched radio or network SD build, use a private Linux 7.3.9

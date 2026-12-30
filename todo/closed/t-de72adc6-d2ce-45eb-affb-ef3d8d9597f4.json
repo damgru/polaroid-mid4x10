@@ -1,0 +1,19 @@
+{
+  "tadu": 2,
+  "id": "t-de72adc6-d2ce-45eb-affb-ef3d8d9597f4",
+  "title": "Propagate RTL8723BS SDIO Wi-Fi resume failures after suspend",
+  "state": "done",
+  "category": "general",
+  "type": "task",
+  "priority": "high",
+  "created": "2026-12-30",
+  "started": "2026-12-30",
+  "assignees": [
+    "agent:codex"
+  ],
+  "closed": "2026-12-30",
+  "result": "Propagate RTL8723BS SDIO Wi-Fi resume failures after suspend",
+  "evidence": [
+    "Original Linux 7.3.9 ARM r8723bs.ko returned success on all eight injected failures. Rebuilt module from first-stage file list passed all eight rollback, open refusal and PM retry cases plus active and idle controls in Unicorn. Physical reconnection remains unverified."
+  ]
+}
