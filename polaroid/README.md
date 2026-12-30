@@ -2243,9 +2243,9 @@ for the simulated register and pixel checks.
 **First-stage radio drivers on the SD image.** Add `--dw-radio "$RADIO_PRIVATE"`
 to the combined DW card command above. Use the
 [private firmware and module layout](android/README.md#rtl8723bs-first-stage-modules-and-firmware)
-and the [integrated Wi-Fi kernel build](kernel/README.md#integrated-android-sd-wi-fi-build).
+and the [combined radio kernel build](kernel/README.md#combined-wi-fi-and-bluetooth-sd-build).
 Pass its output directly to board_sd.py. Keep the same output for
-check_wifi_sd.py after packing to verify the driver in the card image.
+`check_wifi_sd.py --h5` after packing to verify both drivers in the card image.
 The packer strips debug information from in-memory module
 copies with llvm-objcopy. It checks module metadata, not patch provenance.
 Keep this diagnostic image private. It sets `printk.devkmsg=on` because
@@ -5133,7 +5133,17 @@ the checkout. Keep the kernel's toolchain and environment.
 
 ```sh
 make -C "$TEE_SD_OUT" ARCH=arm LLVM=1 M="$PWD/polaroid/kernel/h5-test" MO="$H5_OUT" modules
-llvm-strip --strip-debug "$H5_OUT/mid4x10_h5_test.ko"
+```
+
+When the H5 guest includes DWARF, the monitor packer strips debug
+information from in-memory copies using the same routine as board_sd.py.
+The original modules stay intact. To compare all six board modules
+between the two payloads, run
+
+```sh
+RADIO_KERNEL="$TEE_SD_OUT" RADIO_PRIVATE="$RADIO_PRIVATE" \
+    H5_TEST_MODULE="$H5_OUT/mid4x10_h5_test.ko" PYTHONPATH=polaroid \
+    python3 -B -m unittest test_monitor_slot.SlotTest.test_h5_matches_board_drivers
 ```
 
 Append `--qemu-radio "$RADIO_PRIVATE" --qemu-h5 "$H5_OUT/mid4x10_h5_test.ko"`

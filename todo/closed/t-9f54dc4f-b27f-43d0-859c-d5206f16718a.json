@@ -1,0 +1,19 @@
+{
+  "tadu": 2,
+  "id": "t-9f54dc4f-b27f-43d0-859c-d5206f16718a",
+  "title": "Build patched Bluetooth H5 and Wi-Fi together in the Android SD radio profile",
+  "state": "done",
+  "category": "kernel",
+  "type": "task",
+  "priority": "high",
+  "created": "2026-12-30",
+  "started": "2026-12-30",
+  "assignees": [
+    "agent:codex"
+  ],
+  "closed": "2026-12-30",
+  "result": "Build patched Bluetooth H5 and Wi-Fi together in the Android SD radio profile",
+  "evidence": [
+    "Combined in-tree build passed 18 ARM tests on the matched card payload. Wi-Fi-only baseline failed 50 H5 cases. DW SD reached second init stage, all sectors unchanged. Both monitor guests with identical six board drivers verified H5 SYNC/CONFIG, VQ0 ROM 0/1 transfers, HCI Reset and reached Zygote and SurfaceFlinger. Physical radios untested."
+  ]
+}

@@ -1067,6 +1067,42 @@ The Linux 7.3.9 H5 Realtek open path waits 100 ms low and 500 ms high.
 The need for the separate RTS pulse on the board is still unverified.
 The replay models delays and GPIO calls, not measured voltage or timing.
 
+### Combined Wi-Fi and Bluetooth SD build
+
+For the Android board kernel, use the `--radio` prefix in place of
+`--wifi` to include the Realtek H5 power and UART fixes alongside the
+six Wi-Fi patches. Use a fresh VDPU source export with the other board
+fixes already present and neither radio driver patched. Choose a new
+private output and leave `$RNG_SD_OUT.radio-linux` free for its source
+copy. Both prefixes check the Wi-Fi inputs. Only `--radio` checks the
+original hci_h5.c against mid4x10-h5-source.sha256 and applies the H5
+patches. The original source tree and previous profiles remain usable.
+
+```sh
+JOBS=4 polaroid/kernel/build-sd.sh --radio --android-vdpu-tee-rng-btf \
+    "$VDPU_SRC" "$RNG_SD_OUT"
+polaroid/kernel/check-rk312x.sh android "$RNG_SD_OUT"
+# After the exact-capacity board_sd.py --dw-radio diagnostic
+python3 -B polaroid/check_wifi_sd.py --h5 "$PRIVATE/lvds-test.raw" \
+    "$RNG_SD_OUT" "$PRODUCT" "$RADIO_PRIVATE"
+```
+
+The optional `--h5` check replays the Bluetooth callbacks on the same
+debug-stripped hci_uart.ko used to reproduce the boot ramdisk. An older
+Wi-Fi-only kernel passed all 13 Wi-Fi tests but failed 50 Bluetooth
+subtests with this option. Without it, the checker retains its Wi-Fi-only
+behavior. Keep the synthetic H5 controller out of the card. Neither
+profile enables the physical radio pins.
+
+The combined build passed all 18 ARM tests on the reproduced ramdisk.
+The guarded DW image used 11,321,344 of 12,582,912 boot bytes and
+reached second-stage init in QEMU. Separate monitor guests used the
+same six board modules plus two simulation modules. Both reached Zygote
+and SurfaceFlinger and verified H5 SYNC, CONFIG, VQ0 transfer and HCI
+reset for their selected ROM. The simulated peer acknowledged 88
+fragments for ROM 0 and 96 for ROM 1 without executing the payload.
+No physical UART exchange, pairing or full Android boot was tested here.
+
 ### Integrated Android SD Wi-Fi build
 
 Use a private Linux 7.3.9 export prepared for the selected board profile.

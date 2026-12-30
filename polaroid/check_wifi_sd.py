@@ -24,7 +24,7 @@ def check_payload(slot, kernel, payload, uid):
     verify_slot(kernel, payload, uid, slot[PAGE:PAGE + kernel_size], slot[start:start + size])
 
 
-def check_card(card, build, product, radio):
+def checked_modules(card, build, product, radio):
     layout = guard_layout(card)
     uid = layout["sd_uuids"][0]
     start, count = layout["sd_extents"][:2]
@@ -41,25 +41,36 @@ def check_card(card, build, product, radio):
     check_payload(slot, kernel, payload, uid)
     # The complete compressed archive matched byte for byte. Test the stripped
     # input used to reproduce it, leaving the original build and card untouched.
-    return next(data for path, _, data in modules if path == "lib/modules/r8723bs.ko")
+    return {path: data for path, _, data in modules if path.endswith(".ko")}
+
+
+def check_card(card, build, product, radio):
+    return checked_modules(card, build, product, radio)["lib/modules/r8723bs.ko"]
 
 
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("--h5", action="store_true", help="also require Bluetooth H5 power and UART fixes")
     for name in ("card", "build", "product", "radio"):
         parser.add_argument(name, type=Path)
     args = parser.parse_args()
-    module = check_card(args.card, args.build, args.product, args.radio)
+    modules = checked_modules(args.card, args.build, args.product, args.radio)
     eth = args.build.resolve() / "net/ethernet/eth.o"
     require(eth.is_file(), "need the full kernel output including net/ethernet/eth.o")
     print("PASS matching zImage and complete guarded radio ramdisk", flush=True)
     with tempfile.TemporaryDirectory() as tmp:
         wifi = Path(tmp) / "r8723bs.ko"
-        wifi.write_bytes(module)
+        wifi.write_bytes(modules["lib/modules/r8723bs.ko"])
         env = dict(os.environ, WIFI_ARM_MODULE=str(wifi.resolve()), WIFI_ARM_ETH=str(eth))
-        subprocess.run([sys.executable, "-B", "-m", "unittest", "-v", "test_wifi_resume",
-                        "test_wifi_address", "test_wifi_probe", "test_wifi_scan", "test_wifi_join",
-                        "test_wifi_assoc"], cwd=Path(__file__).resolve().parent, env=env, check=True)
+        tests = ["test_wifi_resume", "test_wifi_address", "test_wifi_probe", "test_wifi_scan",
+                 "test_wifi_join", "test_wifi_assoc"]
+        if args.h5:
+            uart = Path(tmp) / "hci_uart.ko"
+            uart.write_bytes(modules["lib/modules/hci_uart.ko"])
+            env.update(H5_ARM_OBJECT=str(uart.resolve()), H5_UART_CHECK="1")
+            tests.append("test_h5_power")
+        subprocess.run([sys.executable, "-B", "-m", "unittest", "-v", *tests],
+                       cwd=Path(__file__).resolve().parent, env=env, check=True)
 
 
 if __name__ == "__main__":

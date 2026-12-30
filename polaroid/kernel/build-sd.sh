@@ -1,8 +1,10 @@
 #!/usr/bin/env bash
 # Standalone microSD build. No eMMC controller in the board tree.
 set -euo pipefail
-wifi=false
-if [[ ${1:-} == --wifi ]]; then wifi=true; shift; fi
+radio_profile=
+case ${1:-} in
+    --wifi|--radio) radio_profile=${1#--}; shift ;;
+esac
 android=false
 vm=false
 btf=false
@@ -38,7 +40,7 @@ if $audio; then codec=true; fi
 if $codec; then iommu=true; fi
 if $iommu; then graphics=true; fi
 if [[ $# != 2 ]]; then
-    echo "Usage: $0 [--wifi] [--graphics|--graphics-iommu|--video|--audio|--network|--input|--camera|--usb|--android|--android-vm|--android-btf|--android-vdpu-btf|--android-vdpu-tee-btf|--android-vdpu-tee-rng-btf|--android-vm-btf] LINUX_SOURCE NEW_SD_OUTPUT_DIR" >&2
+    echo "Usage: $0 [--wifi|--radio] [--graphics|--graphics-iommu|--video|--audio|--network|--input|--camera|--usb|--android|--android-vm|--android-btf|--android-vdpu-btf|--android-vdpu-tee-btf|--android-vdpu-tee-rng-btf|--android-vm-btf] LINUX_SOURCE NEW_SD_OUTPUT_DIR" >&2
     exit 2
 fi
 src=$(realpath "$1")
@@ -72,9 +74,9 @@ elif grep -Fqs "MID4X10 VKMS" "$src/drivers/gpu/drm/vkms/vkms_composer.c" ||
     echo "The instrumented VKMS source is for --android-vm only" >&2
     exit 1
 fi
-if $wifi; then
+if [[ -n "$radio_profile" ]]; then
     if ! $android || $vm; then
-        echo "--wifi requires a non-VM Android SD profile" >&2
+        echo "--$radio_profile requires a non-VM Android SD profile" >&2
         exit 2
     fi
     # Zero-context patches depend on the exact Linux 7.3.9 driver layout.
@@ -82,12 +84,21 @@ if $wifi; then
     [[ ! -e "$out" && ! -L "$out" ]] || { echo "SD output already exists" >&2; exit 1; }
     [[ ! -e "$src/.git" ]] || { echo "Use a clean Linux export without .git" >&2; exit 1; }
     (cd "$src" && sha256sum --check "$here/mid4x10-wifi-source.sha256")
-    mkdir "$out.wifi-linux"
-    cp -a --reflink=auto "$src/." "$out.wifi-linux/"
-    src="$out.wifi-linux"
+    if [[ $radio_profile == radio ]]; then
+        (cd "$src" && sha256sum --check "$here/mid4x10-h5-source.sha256")
+    fi
+    copy="$out.$radio_profile-linux"
+    mkdir "$copy"
+    cp -a --reflink=auto "$src/." "$copy/"
+    src="$copy"
     for patch in resume address probe scan join assoc; do
         git -C "$src" apply --unidiff-zero "$here/mid4x10-wifi-$patch.patch"
     done
+    if [[ $radio_profile == radio ]]; then
+        for patch in power uart; do
+            git -C "$src" apply --unidiff-zero "$here/mid4x10-h5-$patch.patch"
+        done
+    fi
 fi
 mkdir "$out"
 sed '/^# ARMv7 RAM-only/d; /^# CONFIG_\(MMC\|BLOCK\) is not set/d' "$here/probe.config" > "$out/sd.config"

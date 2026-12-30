@@ -244,13 +244,8 @@ def inspect_vm_data(tmp, *, data_mib=1536, samples=None, wake=False, repeat=Fals
 def board_modules(build, touch, radio):
     entries = input_modules(build, touch=touch, touch_stock_cycle=bool(touch), radio=radio)
     if radio:
-        from monitor_slot import check_radio_modules
-        # Discard DWARF from the in-memory copies only. Keep the unstripped
-        # build for the ARM callback tests and preserve module metadata.
-        entries = [(path, mode, subprocess.check_output(
-            ["llvm-objcopy", "--strip-debug", "-", "-"], input=data) if path.endswith(".ko") else data)
-                   for path, mode, data in entries]
-        check_radio_modules(build, entries)
+        from monitor_slot import compact_radio_modules
+        return compact_radio_modules(build, entries)
     return entries
 
 

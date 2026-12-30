@@ -136,6 +136,21 @@ class SlotTest(unittest.TestCase):
                     return_value=[(path, mode, data.replace(old, new))]), self.assertRaisesRegex(ValueError, error):
                 radio_modules(build, folder)
 
+    @unittest.skipUnless(all(os.getenv(k) for k in ("RADIO_PRIVATE", "RADIO_KERNEL", "H5_TEST_MODULE")),
+                         "requires board radio inputs and matching virtual H5 controller")
+    def test_h5_matches_board_drivers(self):
+        from board_sd import board_modules
+        build, folder, h5 = (Path(os.environ[k]) for k in ("RADIO_KERNEL", "RADIO_PRIVATE", "H5_TEST_MODULE"))
+        board = {p: data for p, _, data in board_modules(build, None, folder) if p.endswith(".ko")}
+        guest = {p: data for p, _, data in radio_modules(build, folder, h5=h5) if p.endswith(".ko")}
+        self.assertEqual(len(board), 6)
+        self.assertEqual(guest.keys() - board.keys(), {"lib/modules/mid4x10_h5_test.ko",
+                                                      "lib/modules/mid4x10_radio_test.ko"})
+        for name, data in board.items():
+            self.assertTrue(data == guest[name], name)
+        for name, data in guest.items():
+            self.assertFalse(b".debug_info" in data, name)
+
     def test_trace_requires_slot(self):
         with self.assertRaisesRegex(ValueError, "relocated slot"):
             secure_guest.boot(Path("."), None, None, None, "", trace_rng=True)

@@ -93,6 +93,17 @@ def health_modules(build, module):
             ("lib/modules/modules.load", 0o100644, (name + "\n").encode())]
 
 
+def compact_radio_modules(build, entries):
+    """Keep the original Kbuild outputs intact for ARM callback tests."""
+    packed = []
+    for path, mode, data in entries:
+        if path.endswith(".ko"):
+            data = subprocess.check_output(["llvm-objcopy", "--strip-debug", "-", "-"], input=data)
+        packed.append((path, mode, data))
+    check_radio_modules(build, packed)
+    return packed
+
+
 def radio_modules(build, directory, *, h5=None):
     entries = system_disk.input_modules(build, radio=directory, check_radio=True)
     if h5 is not None:
@@ -105,6 +116,8 @@ def radio_modules(build, directory, *, h5=None):
                  "lib/modules/modules.load": (name + "\n").encode()}
         entries = [(path, mode, data + extra.get(path, b"")) for path, mode, data in entries]
         entries.append(("lib/modules/" + name, 0o100644, module))
+        if any(path.endswith(".ko") and b".debug_info" in data for path, _, data in entries):
+            return compact_radio_modules(build, entries)
     check_radio_modules(build, entries)
     return entries
 
