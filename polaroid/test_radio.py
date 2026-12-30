@@ -144,6 +144,8 @@ class RadioTest(unittest.TestCase):
                 subprocess.run(["fdtput", "-t", "s", changed, node, "status", "okay"], check=True)
                 with self.subTest(node=node), self.assertRaises(ValueError):
                     board_tree(changed, output, identity)
+                with self.subTest(handoff=node), self.assertRaisesRegex(ValueError, "active node"):
+                    check_radio_power(stock, changed)
 
             for key, values in (("sdio_vref", ["1800"]), ("vqmmc-supply", ["1"]),
                                 ("vqmmc2-supply", ["1"]), ("voltage-ranges", ["1700", "1950"]),

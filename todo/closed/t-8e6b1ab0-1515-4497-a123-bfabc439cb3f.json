@@ -1,0 +1,19 @@
+{
+  "tadu": 2,
+  "id": "t-8e6b1ab0-1515-4497-a123-bfabc439cb3f",
+  "title": "Verify patched RTL8723BS in guarded Android board SD first stage with DW-MMC",
+  "state": "done",
+  "category": "general",
+  "type": "task",
+  "priority": "high",
+  "created": "2026-12-30",
+  "started": "2026-12-30",
+  "assignees": [
+    "agent:codex"
+  ],
+  "closed": "2026-12-30",
+  "result": "Verify patched RTL8723BS in guarded Android board SD first stage with DW-MMC",
+  "evidence": [
+    "Guarded DW SD with patched RTL8723BS loaded six modules before boot UUID and reached Android 17 second stage in QEMU. Both invalid cards paused. All 31116288 sectors unchanged. Compared 13 packed files, replayed ARM driver tests on extracted module. 158 passed, 63 skipped plus 40 gallery and media checks passed. Physical radios disabled and untested."
+  ]
+}

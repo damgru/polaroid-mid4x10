@@ -396,6 +396,32 @@ class BoardSdTest(unittest.TestCase):
             with self.assertRaisesRegex(ValueError, "inside no-map"):
                 qemu_early.snapshot(*args, trust_nomap=True)
 
+    def test_radio_requires_dw_card(self):
+        with self.assertRaisesRegex(ValueError, "DW radio requires --dw-card"):
+            board_sd.assemble(Namespace(store_uboot=None, dw_radio=Path("unused")), None)
+        self.assertEqual(board_sd.board_modules(Path("unused"), None, None), [])
+
+    @unittest.skipUnless(os.getenv("RADIO_PRIVATE") and os.getenv("RADIO_KERNEL"), "requires radio staging")
+    def test_radio_board_payload(self):
+        build, folder = (Path(os.environ[key]) for key in ("RADIO_KERNEL", "RADIO_PRIVATE"))
+        entries = board_sd.board_modules(build, None, folder)
+        files = {path: data for path, _, data in entries}
+        self.assertEqual(len(files), len(entries))
+        self.assertFalse(any("test" in path for path in files))
+        self.assertEqual(files["lib/modules/modules.load"].splitlines(),
+                         [b"mid4x10_gpio.ko", b"hci_uart.ko", b"r8723bs.ko"])
+        self.assertIn(b"r8723bs.ko: libarc4.ko", files["lib/modules/modules.dep"])
+        self.assertEqual(files["lib/firmware/rtlwifi/rtl8723bs_nic.bin"],
+                         (folder / "rtlwifi/rtl8723bs_nic.bin").read_bytes())
+        wifi = build / "drivers/staging/rtl8723bs/r8723bs.ko"
+        packed = files["lib/modules/r8723bs.ko"]
+        self.assertNotIn(b".debug_info", packed)
+        for section in (".text", ".modinfo"):
+            command = ["llvm-objcopy", "-O", "binary", "-j", section]
+            expected = subprocess.check_output([*command, wifi, "-"])
+            self.assertTrue(expected)
+            self.assertEqual(subprocess.check_output([*command, "-", "-"], input=packed), expected)
+
     def test_touch_requires_lvds_and_never_exports_an_image(self):
         with tempfile.TemporaryDirectory() as tmp:
             output = Path(tmp) / "card"

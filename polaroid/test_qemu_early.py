@@ -443,6 +443,16 @@ class GicTest(unittest.TestCase):
                 b"EXT4-fs (mmcblk0p4): mounted filesystem", b"EXT4-fs (mmcblk0p2): mounted filesystem")
         full = log + b"\0".join(card)
         check_dw_card(full)
+        loads = [b"init: Loaded kernel module /lib/modules/" + name + b".ko\n" for name in
+                 (b"mid4x10_gpio", b"crc-ccitt", b"btrtl", b"hci_uart", b"libarc4", b"r8723bs")]
+        radio = b"".join(loads)
+        valid = full.replace(card[4], radio + card[4])
+        check_dw_card(valid, radio=True)
+        for bad in (full, radio + full, full + radio, valid.replace(loads[5], loads[5] * 2),
+                    valid.replace(b"r8723bs.ko", b"r8723bs.ko.old"),
+                    valid.replace(loads[4] + loads[5], loads[5] + loads[4])):
+            with self.assertRaisesRegex(ValueError, "radio module"):
+                check_dw_card(bad, radio=True)
         larger = full.replace(b"4.00 GiB", b"8.00 GiB")
         check_dw_card(larger, gib=8)
         for sectors, label in ((15523840, b"7.40 GiB"), (31116288, b"14.8 GiB"), (67107840, b"32.0 GiB")):

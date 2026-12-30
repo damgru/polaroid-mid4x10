@@ -858,13 +858,16 @@ def dw_medium(log, *, dma, gib, sectors):
     return card[1], partitions
 
 
-def check_dw_card(log, *, dma=False, gib=4, sectors=None):
+def check_dw_card(log, *, dma=False, gib=4, sectors=None, radio=False):
     address, cursor = dw_medium(log, dma=dma, gib=gib, sectors=sectors)
-    for marker in (FIRST_STAGE[0],
-                   b"init: Boot device 10214000.mmc/mmc_host/mmc0/mmc0:" + address + b" found via partition UUID",
+    device = b"init: Boot device 10214000.mmc/mmc_host/mmc0/mmc0:" + address + b" found via partition UUID"
+    for marker in (FIRST_STAGE[0], device,
                    b"EXT4-fs (mmcblk0p4): mounted filesystem", b"EXT4-fs (mmcblk0p2): mounted filesystem"):
         pos = log.find(marker, cursor)
         require(pos >= 0, "missing or out-of-order DW card evidence")
+        if radio and marker == device:
+            from ram.system_disk import verify_radio_modules
+            verify_radio_modules(log[cursor:pos])
         cursor = pos + len(marker)
 
 
@@ -951,7 +954,7 @@ def check_dw_touch(log):
 
 def android_mounts(entry, sock, syms, read, word, stop, sd_match=None, tablet=False, vkms=False,
                    vkms_seconds=None, check_seeder=False, dw_mode=None, lvds=False, dw_dma=False, vm_render=False,
-                   audio_trace=None, dw_gib=4, dw_sectors=None, dw_touch=False):
+                   audio_trace=None, dw_gib=4, dw_sectors=None, dw_touch=False, dw_radio=False):
     require(request(sock, f"Z1,{syms['sys_reboot']:x},4") == b"OK", "cannot guard reboot")
     stop(entry)
     regs = struct.unpack("<17I", bytes.fromhex(request(sock, "g").decode()))
@@ -987,7 +990,9 @@ def android_mounts(entry, sock, syms, read, word, stop, sd_match=None, tablet=Fa
             require(request(sock, "g").startswith(b"00000000"), "SD mount failed")
         log = b"".join(read(base + i, 1024) for i in range(0, size, 1024))
         if dw_mode:
-            check_dw_card(log, dma=dw_dma, gib=dw_gib, sectors=dw_sectors)
+            check_dw_card(log, dma=dw_dma, gib=dw_gib, sectors=dw_sectors, radio=dw_radio)
+            if dw_radio:
+                print("PASS first-stage RTL8723BS SDIO and UART driver loads before switch-root")
             if lvds:
                 from sd_panel import check_drm
                 check_drm(log)
@@ -1038,7 +1043,7 @@ def observe(sock, syms, base, blob, stale, mib=None, remap=None, timer=False, pi
             fdt_reservation=None, trust_gap=False, boot_cpu_only=False, guard_case=None,
             check_seeder=False, builtin_rng=False, trust_nomap=False, board_cmdline=None, empty_slot=False,
             dw_mode=None, lvds=False, dw_dma=False, vm_render=False, audio_trace=None, dw_gib=4, dw_sectors=None,
-            check_panic_stop=False, dw_touch=False):
+            check_panic_stop=False, dw_touch=False, dw_radio=False):
     def read(address, size):
         data = bytes.fromhex(request(sock, f"m{address:x},{size:x}").decode())
         require(len(data) == size, "short kernel memory read")
@@ -1262,7 +1267,7 @@ def observe(sock, syms, base, blob, stale, mib=None, remap=None, timer=False, pi
                     result = android_mounts(entry, sock, syms, read, word, stop, sd_match,
                                             tablet, vkms, vkms_seconds, check_seeder, dw_mode, lvds, dw_dma, vm_render,
                                             audio_trace=audio_trace, dw_gib=dw_gib, dw_sectors=dw_sectors,
-                                            dw_touch=dw_touch)
+                                            dw_touch=dw_touch, dw_radio=dw_radio)
                     if dual:
                         require(word("__cpu_online_mask") == 3, "CPU went offline during Android startup")
                         last = cpu_user_ns(syms, read)

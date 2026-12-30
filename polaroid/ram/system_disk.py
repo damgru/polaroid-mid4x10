@@ -139,9 +139,22 @@ def verify_radio(log):
         raise ValueError("Missing or invalid regulatory database")
     if not 0 <= checked < loaded("mid4x10_radio_test.ko") < log.find(b"Switching root"):
         raise ValueError("Missing first-stage RTL8723BS firmware readback")
+    verify_radio_modules(log[:checked])
+
+
+def verify_radio_modules(log):
+    loaded_at = {}
+    for match in re.finditer(rb"Loaded kernel module /lib/modules/([\w-]+\.ko)(?=[\r\n\0]|$)", log):
+        name = match[1].decode("ascii")
+        loaded_at.setdefault(name, []).append(match.start())
+
+    def loaded(name):
+        positions = loaded_at.get(name, [])
+        return positions[0] if len(positions) == 1 else -1
+
     for path, deps in RADIO_MODULES:
         pos = loaded(Path(path).name)
-        if not 0 <= pos < checked or any(not 0 <= loaded(dep) < pos for dep in deps):
+        if pos < 0 or any(not 0 <= loaded(dep) < pos for dep in deps):
             raise ValueError(f"Missing or misordered radio module: {path}")
 
 

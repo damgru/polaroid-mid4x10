@@ -13,7 +13,7 @@ from uuid import UUID
 from check_appended import symbols
 from check_boot_memory import check_build
 from check_fdt_relocation import relocate
-from check_radio import cells
+from check_radio import cells, check_radio_power
 from check_sd_parm import selection
 from check_sd_routing import check_console, check_routing
 from check_sd_selector import load
@@ -241,6 +241,19 @@ def inspect_vm_data(tmp, *, data_mib=1536, samples=None, wake=False, repeat=Fals
                     print("PASS Launcher3 swipe to All Apps and Back on the same task")
 
 
+def board_modules(build, touch, radio):
+    entries = input_modules(build, touch=touch, touch_stock_cycle=bool(touch), radio=radio)
+    if radio:
+        from monitor_slot import check_radio_modules
+        # Discard DWARF from the in-memory copies only. Keep the unstripped
+        # build for the ARM callback tests and preserve module metadata.
+        entries = [(path, mode, subprocess.check_output(
+            ["llvm-objcopy", "--strip-debug", "-", "-"], input=data) if path.endswith(".ko") else data)
+                   for path, mode, data in entries]
+        check_radio_modules(build, entries)
+    return entries
+
+
 def assemble(args, tmp):
     require(not args.store_uboot or args.selector_record, "stored U-Boot needs --selector-record")
     empty_slot = getattr(args, "empty_slot", False)
@@ -268,6 +281,8 @@ def assemble(args, tmp):
     require(not dw_card or (not empty_slot and args.alias_qemu), "DW card requires --alias-qemu and a free slot")
     require(not empty_slot or args.alias_qemu, "empty slot requires --alias-qemu")
     lvds = getattr(args, "lvds", False)
+    radio = getattr(args, "dw_radio", None)
+    require(not radio or dw_card, "DW radio requires --dw-card")
     touch = getattr(args, "dw_touch", None)
     require(not touch or lvds, "DW touch requires --lvds")
     vm_graphics = getattr(args, "dw_vm_graphics", False)
@@ -327,9 +342,11 @@ def assemble(args, tmp):
                                  selector=args.selector, full_ram=True, firmware_banks=True,
                                  boot_cpu_only=True, bootconfig=True, metadata=True, data_mib=data_mib,
                                  compact=data_mib == 4096,
-                                 sd_guard=True, single_bank=args.single_bank, lvds=lvds, vm_kmsg=vm_keys,
+                                 # Module loading exceeds the default devkmsg burst before UUID discovery.
+                                 sd_guard=True, single_bank=args.single_bank, lvds=lvds,
+                                 vm_kmsg=vm_keys or bool(radio),
                                  vm_render=vm_render, vm_touch=bool(touch), sd_sectors=exact)
-    modules = input_modules(args.build, touch=touch, touch_stock_cycle=True) if touch else []
+    modules = board_modules(args.build, touch, radio)
     card, zimage, blob, _ = pack_card(options, tmp, args.system, modules,
                                         selector_record=args.selector_record)
     uid = str(UUID(partition_table(card)[0]["uuid"]))
@@ -401,6 +418,9 @@ def assemble(args, tmp):
     handoff = tmp / "handoff.dtb"
     handoff.write_bytes(result)
     line = check_tree(handoff, uid, single_bank=args.single_bank)
+    if radio:
+        check_radio_power(args.stock_dtb, handoff)
+        print("PASS radio power, SDIO and UART disabled at Linux entry")
     if lvds:
         from sd_panel import check_panel
         check_panel(handoff)
@@ -450,7 +470,7 @@ def assemble(args, tmp):
                     trust_nomap=args.single_bank, remap=mode, timer=mode is True,
                     pid1=mode is True, boot_cpu_only=True, guard_case=case, entry=entry if active else None,
                     fdt_reservation=(r2, len(result) - 128), board_cmdline=line,
-                    check_panic_stop=check_panic_stop, dw_touch=active and bool(touch),
+                    check_panic_stop=check_panic_stop, dw_touch=active and bool(touch), dw_radio=active and bool(radio),
                     empty_slot=bool(mode and empty_slot), dw_mode=dw_mode if active else None,
                     lvds=active and lvds, dw_dma=active and dw_dma, vm_render=active and vm_render,
                     audio_trace=audio_trace, dw_gib=dw_gib,
@@ -559,6 +579,8 @@ if __name__ == "__main__":
                         help="require the disposable AOSP software HALs and a successful earlyBootEnded with --dw-jitter")
     parser.add_argument("--dw-services", action="store_true",
                         help="continue DW card boot beyond second-stage exec and fail on service crashes")
+    parser.add_argument("--dw-radio", type=Path, metavar="RADIO_PRIVATE",
+                        help="pack private radio firmware and verify driver loads with SDIO and UART disabled")
     parser.add_argument("--dw-touch", type=Path, metavar="FIRMWARE",
                         help="exercise Silead resume in a disposable LVDS VM, never export the image")
     parser.add_argument("--lvds", action="store_true",

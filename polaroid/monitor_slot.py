@@ -94,7 +94,6 @@ def health_modules(build, module):
 
 
 def radio_modules(build, directory, *, h5=None):
-    release = (build / "include/config/kernel.release").read_bytes().strip()
     entries = system_disk.input_modules(build, radio=directory, check_radio=True)
     if h5 is not None:
         name = "mid4x10_h5_test.ko"
@@ -106,6 +105,12 @@ def radio_modules(build, directory, *, h5=None):
                  "lib/modules/modules.load": (name + "\n").encode()}
         entries = [(path, mode, data + extra.get(path, b"")) for path, mode, data in entries]
         entries.append(("lib/modules/" + name, 0o100644, module))
+    check_radio_modules(build, entries)
+    return entries
+
+
+def check_radio_modules(build, entries):
+    release = (build / "include/config/kernel.release").read_bytes().strip()
     for path, _, data in entries:
         if path.endswith(".ko"):
             name = Path(path).stem.replace("-", "_").encode()
@@ -115,7 +120,6 @@ def radio_modules(build, directory, *, h5=None):
                     struct.unpack_from("<HH", data, 16) == (1, 40) and
                     b"name=" + name + b"\0" in data and b"vermagic=" + release + b" " in data,
                     "wrong ARM radio module " + path)
-    return entries
 
 
 def verify_h5(log, *, vq0=False, rom=0):
