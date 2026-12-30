@@ -9,7 +9,7 @@ import subprocess
 import tempfile
 
 from check_stock import read_local, require
-from prepare_vm_copy import prepare, shared
+from prepare_vm_copy import prepare, shared, single_broadcast_queue
 from ram import sd_card, secure_guest, system_disk, tee_registry
 from ram.loop_watch import RCU_STALL
 
@@ -141,12 +141,6 @@ def compact_heap(props):
     require(not any(line.partition(b"=")[0].strip() in HEAP_TARGETS for line in lines),
             "existing heap target")
     return props + b"\n" + b"".join(k + b"=" + v + b"\n" for k, v in HEAP_TARGETS.items())
-
-
-def single_broadcast_queue(props):
-    key = b"activity_manager_native_boot.bcast_max_running_process_queues"
-    require(key not in props, "existing broadcast queue setting")
-    return props + b"\npersist.sys." + key + b"=1\n"
 
 
 def usb_guest_policy(policy):

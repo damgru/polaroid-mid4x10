@@ -279,6 +279,46 @@ class PrivateCopyTest(unittest.TestCase):
         clip = "/system/media/bootanimation.zip"
         self.assertEqual(before.contents(clip), after.contents(clip))
 
+    def test_single_queue_requires_low_ram_and_no_override(self):
+        from check_audio_boot import low_rate_clip
+        from prepare_vm_copy import ordinary_broadcast_queue, BROADCAST_KEY, SINGLE_QUEUE
+
+        props = (b"ro.product.system.device=mid4x10\nro.build.type=userdebug\n"
+                 b"ro.hw_timeout_multiplier=50\nservice.sf.prime_shader_cache=0\n"
+                 b"debug.sf.nobootanimation=1\n")
+        low = b"ro.config.low_ram=true\n"
+        clip = low_rate_clip()
+        with patch("audit_image.Ext4") as ext, patch("prepare_vm_copy.append_property") as append:
+            fs = ext.return_value
+            fs.read.side_effect = lambda _, path: path == "/system/vendor/build.prop"
+            for vendor in (b"", low * 2, b"ro.config.low_ram=false", low + SINGLE_QUEUE,
+                           low + b" persist.device_config." + BROADCAST_KEY + b" ?=2"):
+                fs.contents.side_effect = [props, clip, vendor]
+                with self.subTest(vendor=vendor), self.assertRaises(ValueError):
+                    ordinary_broadcast_queue(self.source, self.source.parent)
+            append.assert_not_called()
+            fs.contents.side_effect = [props, clip, low, props + b"\n" + SINGLE_QUEUE + b"\n"]
+            ordinary_broadcast_queue(self.source, self.source.parent)
+            append.assert_called_once_with(self.source, self.source.parent, fs, "/system/build.prop",
+                                           props, SINGLE_QUEUE)
+
+    @unittest.skipUnless(os.getenv("DW_QUEUE_IMAGE"), "requires a private low RAM no-pulse VM")
+    def test_single_queue_copy(self):
+        from audit_image import Ext4
+        from prepare_vm_copy import single_broadcast_queue
+
+        source = Path(os.environ["DW_QUEUE_IMAGE"])
+        path = "/system/build.prop"
+        old = Ext4(source).contents(path)
+        prepare(source, self.output, vm_single_queue=True)
+        self.assertEqual(Ext4(self.output).contents(path), single_broadcast_queue(old))
+        self.assertEqual(Ext4(source).contents(path), old)
+        self.assertEqual(Ext4(source).label(path), Ext4(self.output).label(path))
+        duplicate = self.output.with_name("duplicate.raw")
+        with self.assertRaisesRegex(ValueError, "existing broadcast queue"):
+            prepare(self.output, duplicate, vm_single_queue=True)
+        self.assertFalse(duplicate.exists())
+
     def test_surfaceflinger_only(self):
         from check_audio_boot import low_rate_clip
         from prepare_vm_copy import ordinary_surfaceflinger, SF_SCHED

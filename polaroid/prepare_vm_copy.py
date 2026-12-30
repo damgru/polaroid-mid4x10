@@ -137,7 +137,7 @@ def ordinary_render_thread(work, tmp, *, timed=False):
     append_property(work, tmp, fs, path, data, RE_SCHED + b"=true")
 
 
-def pulse_properties(work, *, skipped=False, check_fifo=False):
+def pulse_properties(work, *, skipped=False, check_fifo=False, check_queue=False):
     """Check the VM clip and all property files before staging or replay."""
     from audit_image import Ext4, PROP_ROOTS
     from check_audio_boot import low_rate_clip
@@ -152,6 +152,7 @@ def pulse_properties(work, *, skipped=False, check_fifo=False):
     require(fs.contents("/system/media/bootanimation.zip") == low_rate_clip(),
             "expected original VM pulse animation")
     overrides = []
+    low_ram = []
     for root in PROP_ROOTS:
         for suffix in ("/build.prop", "/etc/build.prop"):
             props = root + suffix
@@ -160,18 +161,42 @@ def pulse_properties(work, *, skipped=False, check_fifo=False):
                 for line in content.splitlines():
                     key, sep, _ = line.partition(b"=")
                     key = key.strip().rstrip(b"?").strip()
+                    if check_queue and sep and not key.startswith(b"#"):
+                        require(not key.endswith(BROADCAST_KEY),
+                                "existing broadcast queue setting")
+                        if key == b"ro.config.low_ram":
+                            low_ram.append(line)
                     if check_fifo and sep:
                         require(not key.startswith(b"debug.sf.disable_sched_fifo_"),
                                 "existing graphics scheduling setting")
                     if sep and key in (
                             b"debug.sf.nobootanimation", b"debug.sf.boot_animation"):
                         overrides.append((props, line))
+    if check_queue:
+        require(low_ram == [b"ro.config.low_ram=true"], "expected one low RAM declaration")
     if skipped:
         require(overrides == [(path, b"debug.sf.nobootanimation=1")],
                 "expected one VM boot animation override")
     else:
         require(not overrides, "existing boot animation setting")
     return fs, path, data
+
+
+BROADCAST_KEY = b"activity_manager_native_boot.bcast_max_running_process_queues"
+SINGLE_QUEUE = b"persist.sys." + BROADCAST_KEY + b"=1"
+
+
+def single_broadcast_queue(props):
+    require(BROADCAST_KEY not in props, "existing broadcast queue setting")
+    return props + b"\n" + SINGLE_QUEUE + b"\n"
+
+
+def ordinary_broadcast_queue(work, tmp):
+    """Reuse the SD guest override on an existing no-pulse desktop copy."""
+    fs, path, data = pulse_properties(work, skipped=True, check_queue=True)
+    updated = single_broadcast_queue(data)
+    append_property(work, tmp, fs, path, data, SINGLE_QUEUE)
+    require(fs.contents(path) == updated, "unexpected broadcast override readback")
 
 
 def ordinary_surfaceflinger(work, tmp):
@@ -417,7 +442,7 @@ def prepare(source, output, *, lvds_egl=None, low_rate=False, preopt_out=None, w
             vm_animator_scale=None, vm_install_codec=None, vm_codec_memfd=False, vm_codec_surface=False,
             vm_timed_render_other=False, vm_skip_pulse=False, vm_launcher_speed=None, vm_sf_other=False,
             vm_layout_launcher=None, vm_shadow_layout_launcher=None, vm_systemui=None,
-            vm_web_preopt=None, vm_wakeup_labels=False, vm_split_memfd=None):
+            vm_web_preopt=None, vm_wakeup_labels=False, vm_split_memfd=None, vm_single_queue=False):
     require(not ((vm_wakeup_labels or vm_split_memfd is not None) and vm_codec_memfd),
             "incompatible split and precompiled policies")
     variants = (vm_launcher_speed, vm_layout_launcher, vm_shadow_layout_launcher)
@@ -469,6 +494,8 @@ def prepare(source, output, *, lvds_egl=None, low_rate=False, preopt_out=None, w
         if vm_web_preopt is not None:
             import preopt_webprobe
             preopt_webprobe.stage(work, tmp, vm_web_preopt)
+        if vm_single_queue:
+            ordinary_broadcast_queue(work, tmp)
         if vm_skip_pulse:
             skip_pulse(work, tmp)
         if vm_logcat or vm_wake:
@@ -542,11 +569,14 @@ if __name__ == "__main__":
                         help="preverify the installed MidWebProbe APK for a private ARM VM")
     parser.add_argument("--vm-skip-pulse", action="store_true",
                         help="suppress boot animation in a userdebug VM copy with an existing pulse clip")
+    parser.add_argument("--vm-single-queue", action="store_true",
+                        help="limit ordinary broadcasts in an existing low RAM no-pulse userdebug VM")
     args = parser.parse_args()
     prepare(args.source, args.output, lvds_egl=args.lvds_egl, low_rate=args.low_rate,
             preopt_out=args.preopt_out, widgets=args.widgets, vm_logcat=args.vm_logcat, vm_wake=args.vm_wake,
             vm_render_other=args.vm_render_other, vm_timed_render_other=args.vm_timed_render_other,
             vm_repeat=args.vm_repeat, vm_gesture=args.vm_gesture, vm_skip_pulse=args.vm_skip_pulse,
+            vm_single_queue=args.vm_single_queue,
             vm_launcher_speed=args.vm_launcher_speed, vm_sf_other=args.vm_sf_other,
             vm_systemui=args.vm_systemui, vm_web_preopt=args.vm_web_preopt,
             vm_layout_launcher=args.vm_layout_launcher, vm_shadow_layout_launcher=args.vm_shadow_layout_launcher,

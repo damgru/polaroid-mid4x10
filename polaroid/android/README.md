@@ -8320,6 +8320,34 @@ multiple activity records are ambiguous. A service start, missing or
 duplicate timestamps, a cancelled transition or conflicting durations
 cannot establish first-frame latency.
 
+#### Comparing ordinary broadcast concurrency in a private desktop VM
+
+During the late four-core unlock described above, ActivityManager
+logged 19 process starts between the dismissal request and the first
+LOCKSCREEN to GONE transition. Fifteen were for broadcast receivers.
+These events overlap the wait and do not establish its cause. In this
+Android 17 tree, BroadcastConstants defaults to two ordinary queues on
+low RAM devices. Urgent dispatch has its own extra capacity.
+
+To compare one ordinary queue with the same existing no-pulse VM,
+use a new output outside the checkout. The source must have the VM
+timeout and shader settings, one low RAM declaration and no queue
+override in any of the checked property files.
+
+```sh
+python3 -B polaroid/prepare_vm_copy.py "$BASE_VM" "$QUEUE_VM" --vm-single-queue
+DW_QUEUE_IMAGE="$BASE_VM" PYTHONPATH=polaroid python3 -B -m unittest test_prepare_vm_copy
+```
+
+Use the same kernel and fresh data for both runs. For the limited
+guest pass `single_queue=True` to `monitor_slot.boot` with health and
+desktop enabled. Its ActivityManager check requires both foreground
+and background limits to read back as one. Keep the early and final
+focus checks, the user completion callback and the original timeout.
+Compare process starts and watch for MediaProvider ANRs. The restored
+image should differ only at /system/build.prop. The board and the
+default VM retain their original queue policy.
+
 In a single-core SD guest with one normal broadcast queue, Launcher3
 started as a Quickstep service before the warm HOME activity. The first
 HOME record had only key 0. While the virtual display reported awake
