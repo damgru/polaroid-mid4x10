@@ -5368,7 +5368,9 @@ healthd readings and the framework report. Reproduce the parser tests
 with `python3 -B -m unittest discover -s polaroid -p test_sd_health.py`.
 Set `SD_HEALTH_LOG` to a saved serial log to include the full guest check.
 
-**Board monitor on the LVDS desktop.** The DW guest can also run the
+#### Board monitor on the LVDS desktop
+
+The DW guest can also run the
 Linux AXP192 MFD and board monitor against simulated registers instead
 of the older direct supply fixture. Build the two modules together
 against the desktop kernel. In the extended LVDS brightness command,

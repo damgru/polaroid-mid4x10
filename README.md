@@ -22,6 +22,10 @@ Zrzuty z różnych prób na ARMv7 z 1 GB RAM. Kliknij obraz, żeby zobaczyć pe�
 | --- | --- |
 | [![Wyszukiwarka i kategorie ustawień Androida 17](polaroid/gallery/settings.png)](polaroid/gallery/settings.png) | [![Jasność 87%, wygaszanie po 10 minutach i opcja ciemnego motywu](polaroid/gallery/display.png)](polaroid/gallery/display.png) |
 
+| Ładowanie · 97% w Ustawieniach | Praca na baterii · 56% na ekranie blokady |
+| --- | --- |
+| [![Widok Battery z napisem Charging i zieloną ikoną 97%](polaroid/gallery/battery-charge.png)](polaroid/gallery/battery-charge.png) | [![Ekran blokady po wybudzeniu z ikoną baterii 56% w prawym górnym rogu](polaroid/gallery/battery-lock.png)](polaroid/gallery/battery-lock.png) |
+
 | Otwieranie aplikacji testowej | WebView · nieudana próba odtwarzania |
 | --- | --- |
 | [![Ekran startowy aplikacji MidWebProbe z ikoną Androida](polaroid/gallery/webview-start.png)](polaroid/gallery/webview-start.png) | [![Przycisk odtwarzania pozostał na ekranie mimo dekodowania filmu](polaroid/gallery/video-poster.png)](polaroid/gallery/video-poster.png) |
@@ -30,7 +34,7 @@ Zrzuty z różnych prób na ARMv7 z 1 GB RAM. Kliknij obraz, żeby zobaczyć pe�
 | --- | --- |
 | [![Początkowy wzór VP9 z czerwonym polem w lewym górnym rogu](polaroid/gallery/video-first.png)](polaroid/gallery/video-first.png) | [![Końcowy wzór VP9 z czerwonym polem w prawym dolnym rogu](polaroid/gallery/video-last.png)](polaroid/gallery/video-last.png) |
 
-Oba widoki Ustawień otworzyliśmy poleceniami Androida. Widoczne opcje Wi-Fi i Bluetooth nie potwierdzają działania modułów radiowych.
+Ustawienia otworzyliśmy poleceniami Androida. Odczyty 97% i 56% pochodzą z dwóch uruchomień z symulowanym układem AXP192. Powiadomienie o debugowaniu dotyczy wirtualnego USB, które działa niezależnie od symulacji ładowania. Widoczne opcje Wi-Fi i Bluetooth nie potwierdzają działania modułów radiowych.
 
 W nieudanej próbie WebView zdekodował pierwszą klatkę, ale w oknie pozostał przycisk odtwarzania. W drugim teście odtwarzacz wyświetlił lokalny film VP9 z dźwiękiem Opus. Kolorowe pola pozwalają sprawdzić, czy obraz zmienia się w trakcie odtwarzania. Chrome i YouTube czekają na osobne próby.
 
@@ -262,7 +266,7 @@ Na tablecie fabryczny system zgłosił typ `MMC` dla `mmcblk0`. Sprawdzony na ko
 
 **Odczyt przez Androida 17.** W dwóch osobnych uruchomieniach QEMU z ekranem LVDS sterownik płyty odczytał napięcie i prądy przez wirtualną magistralę I²C. Usługa Health i raport `dumpsys battery` potwierdziły oba stany z tabeli. W pierwszej próbie Android wykrył zasilacz i USB, w drugiej oba źródła były odłączone. Test nie wymuszał poziomu baterii poleceniami Androida.
 
-Poziom baterii jest szacunkiem na podstawie napięcia. Do sprawdzenia pozostają wskazanie na pasku stanu oraz ładowanie fizycznego ogniwa. Temperatura 0°C i stan zdrowia baterii „nieznany” to wartości zastępcze.
+Poziom baterii jest szacunkiem na podstawie napięcia. Pasek stanu w QEMU pokazał 97% z ikoną ładowania oraz 56% bez niej. Ładowanie fizycznego ogniwa wymaga próby na płycie. Temperatura 0°C i stan zdrowia baterii „nieznany” to wartości zastępcze.
 
 **Wcześniejszy test sterowników podczas startu z karty SD.** W QEMU oba warianty obrazu 15,93 GB dotarły do drugiego etapu `init` Androida 17. Pierwszy załadował monitor baterii przy wyłączonej magistrali I²C0. Drugi podłączył ten sam sterownik do symulowanego AXP192 bez linii przerwania. Od rozpoczęcia pierwszego etapu `init` do wykrycia partycji startowej po UUID zarejestrowaliśmy odczyty napięcia oraz prądu ładowania i rozładowania bez zapisu do układu. Ta próba kończy się przed odczytem przez usługę Health. Działanie ładowarki i dokładność pomiaru na tablecie wymagają osobnego sprawdzenia.
 

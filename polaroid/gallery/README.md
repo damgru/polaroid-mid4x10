@@ -61,3 +61,38 @@ cmd activity start -W --user 0 -a android.settings.DISPLAY_SETTINGS
 Android może potwierdzić start aktywności, gdy widać jeszcze pustą
 powierzchnię okna. Oba zrzuty pokazują interfejs. Próba nie obejmuje
 obsługi dotyku ani zmiany ustawień.
+
+## Bateria i wybudzanie
+
+Użyj dwóch osobnych migawek QEMU z wirtualnym AXP192 zgodnie z opisem
+[próby LVDS](../README.md#board-monitor-on-the-lvds-desktop).
+Wybierz kolejno `--dw-pmic-state charge` i `--dw-pmic-state discharge`.
+Po uruchomieniu ActivityManagera włącz procent na pasku w konsoli gościa.
+
+```sh
+settings put system status_bar_show_battery_percent 1
+dumpsys -t 45 battery
+```
+
+W próbie bez zasilacza ekran blokady wygasił się jeszcze podczas rozruchu.
+Na czas obserwacji w jednorazowej maszynie użyj poniższych poleceń.
+Zapisz `battery-lock.png`, gdy widać zegar, tapetę i ikonę 56%.
+
+```sh
+cmd power set-wakelock acquire SCREEN_BRIGHT_WAKE_LOCK
+input keyevent WAKEUP
+```
+
+Po przejściu do pulpitu otwórz widok baterii.
+Poczekaj na załadowanie opisu pod paskiem. Dla `battery-charge.png`
+sprawdź napis „Charging”, 97% i zieloną ikonę z błyskawicą.
+
+```sh
+cmd activity start -W --user 0 -a android.intent.action.POWER_USAGE_SUMMARY
+dumpsys -t 45 battery
+```
+
+Jeśli blokada wygaszania była włączana ręcznie, zwolnij ją poleceniem
+`cmd power set-wakelock release SCREEN_BRIGHT_WAKE_LOCK`.
+Porównaj każdy zrzut z raportem BatteryService. Nie wymuszaj odczytów
+przez `cmd battery set`. Poziom zależy od napięcia na wirtualnej magistrali.
