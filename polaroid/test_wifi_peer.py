@@ -1,11 +1,24 @@
 """Regression tests for the two-station ARM hwsim fixture."""
+import hashlib
 import os
+import re
 import unittest
 
-from ram.wifi_guest.peer import HERE, check_wpa2, protected_config
+from ram.wifi_guest.peer import HERE, android_pair, check_wpa2, protected_config
 
 
 class PeerTest(unittest.TestCase):
+    def test_android_credentials_and_guards(self):
+        psk, ap, join = android_pair()
+        self.assertNotEqual(psk, android_pair()[0])
+        self.assertEqual(ap.count(b" beacon_int=300\n"), 1)
+        self.assertEqual(ap.count(b" psk=" + psk.hex().encode() + b"\n"), 1)
+        passwords = re.findall(rb"cmd wifi connect-network midlab wpa2 ([a-f0-9]{32}) -r none", join)
+        self.assertEqual(len(passwords), 1)
+        self.assertEqual(hashlib.pbkdf2_hmac("sha1", passwords[0], b"midlab", 4096, 32), psk)
+        original = (HERE / "mid4x10-vm-join.sh").read_bytes()
+        self.assertEqual(join.replace(b"wpa2 " + passwords[0], b"open"), original)
+
     def test_only_rsn_ccmp(self):
         key = os.urandom(32)
         for name in ("ap.conf", "sta.conf"):

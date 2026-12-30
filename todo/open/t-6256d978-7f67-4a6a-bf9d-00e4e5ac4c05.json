@@ -1,0 +1,17 @@
+{
+  "tadu": 2,
+  "id": "t-6256d978-7f67-4a6a-bf9d-00e4e5ac4c05",
+  "title": "Exercise WPA2 through Android 17 framework and DHCP on isolated hwsim",
+  "state": "in_progress",
+  "category": "general",
+  "type": "task",
+  "priority": "high",
+  "created": "2026-12-30",
+  "started": "2026-12-30",
+  "assignees": [
+    "agent:codex"
+  ],
+  "notes": [
+    "WPA2 Android pair preflight passed HTTP and CCMP on both standalone ARM stations with the 300 TU AP. Booted a fresh disposable copy of the enforcing Android VM with a matched AP and framework join command. Awaiting Android lease and HTTP evidence."
+  ]
+}

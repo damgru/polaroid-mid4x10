@@ -66,3 +66,35 @@ Two Cortex-A7 runs passed with the standalone AOSP supplicant and Linux
 7.3.9. An open control passed HTTP and both of its station logs failed
 the WPA2 check as expected. This covers neither the Android framework
 credential path nor the tablet's SDIO radio.
+
+## Matching Android 17 guest
+
+Pass both `--wpa2 --android-pair` on a new run to prepare the protected
+version of the [after-boot HTTP fixture](README.md). The preflight uses
+two minimal Linux guests. After their HTTP check succeeds, the runner
+writes two private replacements under `WORK/android/`.
+
+| File | Destination inside the disposable Android VM |
+| --- | --- |
+| mid4x10-vm-ap.conf | /vendor/etc/wifi/mid4x10-vm-ap.conf |
+| mid4x10-vm-join.sh | /system/etc/mid4x10-vm-join.sh |
+
+Install the two files together in a fresh image, preserving owner, mode
+and SELinux labels. Keep the existing guarded AP, DHCP service, Wi-Fi
+AIDL supplicant and post-broadcast shell gate. Use the same run's
+`peer.gz` for the independent station. Do not start `dut.gz` alongside
+Android. Android now provides the two radios previously used by that
+guest. Use a new private medium socket and separate logs for this boot.
+
+The generator uses a fresh 32-character hexadecimal passphrase. Android
+receives it through `cmd wifi connect-network`. The standalone test
+supplicant has passphrase support disabled, so the AP and peer receive
+the corresponding 256-bit PSK for midlab. The AP uses a 300 TU beacon
+interval. The data partition, shell script, AP configuration, logs and
+both initramfs files may contain credentials. Keep them private and
+never copy the fixture to the tablet.
+
+Omitting both switches retains the open network. Using only `--wpa2`
+retains the diskless test without any Android staging. An older runner
+must be updated before using the pair option. Mixing open and protected
+profiles or combining credentials from separate runs prevents association.

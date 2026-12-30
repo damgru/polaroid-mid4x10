@@ -1,8 +1,10 @@
 #!/usr/bin/env python3
 """Build a one-shot HTTP test with two diskless ARM guests on a private Unix socket."""
 import argparse
+import hashlib
 import os
 from pathlib import Path
+import secrets
 import subprocess as sp
 import sys
 import time
@@ -71,7 +73,22 @@ def protected_config(content, psk):
                            b" group=CCMP\n psk=" + psk.hex().encode() + b"\n")
 
 
-def guests(aosp, system, kernel, wpa, *, wpa2=False):
+def android_pair():
+    """Generate only the two private replacements for the guarded after-boot fixture."""
+    password = secrets.token_hex(16).encode("ascii")
+    psk = hashlib.pbkdf2_hmac("sha1", password, b"midlab", 4096, 32)
+    ap = (HERE.parent / "wifi/ap.conf").read_bytes()
+    script = (HERE / "mid4x10-vm-join.sh").read_bytes()
+    request = b"cmd wifi connect-network midlab open -r none"
+    if (script.count(request) != 1 or ap.count(b' ssid="midlab"\n') != 1
+            or ap.count(b" mode=2\n") != 1 or b"beacon_int=" in ap):
+        raise ValueError("Unexpected Android hwsim template")
+    ap = ap.replace(b" mode=2\n", b" mode=2\n beacon_int=300\n")
+    join = script.replace(request, b"cmd wifi connect-network midlab wpa2 " + password + b" -r none")
+    return psk, protected_config(ap, psk), join
+
+
+def guests(aosp, system, kernel, wpa, *, wpa2=False, android=False):
     clang = aosp / "prebuilts/clang/host/linux-x86/clang-r584948"
     libc = aosp / "bionic/libc"
     crt = libc / "arch-common/bionic"
@@ -89,15 +106,20 @@ def guests(aosp, system, kernel, wpa, *, wpa2=False):
     for name in ("libc", "libm", "libdl", "libnl", "libc++"):
         folder = lib / "bootstrap" if name in ("libc", "libm", "libdl") else lib
         files.append((f"system/lib/{name}.so", 0o100644, (folder / f"{name}.so").read_bytes()))
+    if android and not wpa2:
+        raise ValueError("The Android pair requires WPA2")
     if wpa2:
-        psk = os.urandom(32)
+        if android:
+            psk, ap, join = android_pair()
+        else:
+            psk = os.urandom(32)
         files.append(("ccm.ko", 0o100400, (kernel / "crypto/ccm.ko").read_bytes()))
     for path in (kernel / "lib/crypto/libarc4.ko", kernel / "net/mac80211/mac80211.ko",
                  kernel / "drivers/net/wireless/virtual/mac80211_hwsim.ko",
                  HERE.parent / "wifi/ap.conf", HERE.parent / "wifi/sta.conf"):
         content = path.read_bytes()
         if wpa2 and path.suffix == ".conf":
-            content = protected_config(content, psk)
+            content = ap if android and path.name == "ap.conf" else protected_config(content, psk)
         if path.name == "sta.conf":
             # Keep scan randomization separate from the association address.
             content = b"preassoc_mac_addr=1\n" + content
@@ -114,6 +136,8 @@ def guests(aosp, system, kernel, wpa, *, wpa2=False):
         files.append(("system/bin/" + dest, 0o100755, Path(dest).read_bytes()))
     for role, extra in (("dut", []), ("peer", [("peer", 0o100400, b"1")])):
         Path(role + ".gz").write_bytes(build(thumb=True, first_stage=True, extra=files + extra))
+    if android:
+        return ap, join
 
 
 def check_wpa2(lines, transfer):
@@ -197,7 +221,11 @@ def main():
     for name in inputs:
         parser.add_argument(name, type=Path)
     parser.add_argument("--wpa2", action="store_true", help="require RSN with CCMP on both stations")
+    parser.add_argument("--android-pair", action="store_true",
+                        help="also stage matching private AP and Android join files after a successful WPA2 run")
     args = parser.parse_args()
+    if args.android_pair and not args.wpa2:
+        parser.error("--android-pair requires --wpa2")
     aosp, product, kernel, wpa, work = (getattr(args, name).resolve() for name in inputs)
     if os.geteuid() == 0 or any(work.is_relative_to(r) for r in (HERE.parents[2], aosp, product, kernel)):
         parser.error("Use an unprivileged user and a new private work directory outside all inputs")
@@ -206,8 +234,13 @@ def main():
     os.chdir(work)
     os.environ["TMPDIR"] = str(work)
     host(aosp)
-    guests(aosp, product / "system", kernel, wpa, wpa2=args.wpa2)
+    pair = guests(aosp, product / "system", kernel, wpa, wpa2=args.wpa2, android=args.android_pair)
     smoke(kernel, wpa2=args.wpa2)
+    if pair:
+        stage = work / "android"
+        stage.mkdir(mode=0o700)
+        for name, data in zip(("mid4x10-vm-ap.conf", "mid4x10-vm-join.sh"), pair):
+            (stage / name).write_bytes(data)
     if args.wpa2:
         print("Both stations completed WPA2-PSK with CCMP before HTTP.")
     print("Both isolated ARM guests verified HTTP over hwsim.")
