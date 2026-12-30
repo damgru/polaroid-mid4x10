@@ -1,0 +1,19 @@
+{
+  "tadu": 2,
+  "id": "t-9d094739-98ab-4a0b-b7fb-76a9e86c02a0",
+  "title": "Verify actual board AXP192 driver through Java BatteryService in the Android LVDS desktop",
+  "state": "done",
+  "category": "general",
+  "type": "task",
+  "priority": "high",
+  "created": "2026-12-30",
+  "started": "2026-12-30",
+  "assignees": [
+    "agent:codex"
+  ],
+  "closed": "2026-12-30",
+  "result": "Verify actual board AXP192 driver through Java BatteryService in the Android LVDS desktop",
+  "evidence": [
+    "Two 1 GiB quad ARMv7 LVDS guest logs passed driver, Health and Java BatteryService checks at 97% 4127 mV and 56% 3850 mV. Modules and tree verified in booted images. Wake probe shell tests cover unplugged power. QEMU only."
+  ]
+}

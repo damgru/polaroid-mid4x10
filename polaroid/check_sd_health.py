@@ -107,8 +107,15 @@ def verify_pmic_cycle(log, size):
             "missing or out-of-order PMIC cycle events")
 
 
-def verify_sd_health(log: bytes) -> None:
-    """Require scenario zero from module load through a live framework dump."""
+def verify_sd_health(log: bytes, *, pmic_state=None) -> None:
+    """Check a live BatteryService dump against the selected supply source."""
+    require(pmic_state in (None, "charge", "discharge"), "unknown desktop PMIC state")
+    discharge = pmic_state == "discharge"
+    expected = DISCHARGE_SAMPLE if discharge else SAMPLE
+    fields = dict(FIELDS)
+    if discharge:
+        fields.update({b"AC powered": b"false", b"USB powered": b"false", b"status": b"3",
+                       b"level": b"56", b"voltage": b"3850"})
     # Do not let an echoed shell command or a partial last line count.
     log = re.sub(rb"\r+\n", b"\n", log)
     timestamp = rb"\[ *\d+\.\d+\] "
@@ -133,8 +140,21 @@ def verify_sd_health(log: bytes) -> None:
         require(len(matches) == 1, "expected exactly one " + label)
         return matches[0]
 
-    module = one(kernel + rb"init: Loaded kernel module /lib/modules/mid4x10_power_test\.ko",
-                 "AXP192 test module load")
+    if pmic_state is None:
+        module = one(kernel + rb"init: Loaded kernel module /lib/modules/mid4x10_power_test\.ko",
+                     "AXP192 test module load")
+    else:
+        require(b"mid4x10_power_test.ko" not in log and b"MID4X10 PMIC write" not in log and
+                b"MID4X10 PMIC invalid transfer" not in log, "unexpected supply fixture or PMIC transfer")
+        options = b"discharge=1" if discharge else b""
+        bus = one(kernel + rb"init: Loading module /lib/modules/mid4x10_bus_test\.ko with args '" +
+                  options + b"'", "AXP192 bus setup")
+        found = one(kernel + rb"axp20x-i2c (\d+-0034): AXP20x variant AXP192 found", "AXP192 detection")
+        bound = one(kernel + rb"axp20x-i2c " + found[1] + rb": AXP20X driver loaded", "AXP192 binding")
+        loaded = one(kernel + rb"init: Loaded kernel module /lib/modules/mid4x10_bus_test\.ko", "virtual bus")
+        module = one(kernel + rb"init: Loaded kernel module /lib/modules/mid4x10_power\.ko", "board monitor")
+        require(bus.end() <= found.start() < bound.start() < loaded.start() < module.start(),
+                "unexpected AXP192 probe order")
     service = one(kernel + rb"init: \.\.\. started service 'vendor\.health-default' has pid ([1-9]\d*)",
                   "Health service launch")
     require(not re.search(kernel + rb"init: (?:Service |Sending SIG\w+ to service )'vendor\.health-default'",
@@ -155,9 +175,13 @@ def verify_sd_health(log: bytes) -> None:
     hal = lookup(b"hal_health_default", service[1])
     server = lookup(b"system_server", ready[1])
     samples = list(re.finditer(kernel + rb"(healthd: battery [^\n]*)\n", log, re.M))
-    require(samples and all(m[1] == SAMPLE for m in samples)
+    require(samples and all(m[1] == expected for m in samples)
             and b"healthd: No battery devices found" not in log, "unexpected healthd battery state")
 
+    if pmic_state is not None:
+        for channel in (b"voltage", b"charge", b"discharge"):
+            read = one(kernel + rb"MID4X10 PMIC " + channel + rb" read", channel.decode() + " read")
+            require(loaded.end() <= read.start() < samples[0].start(), "ADC read outside initial probe")
     require(not re.search(rb"^MID4X10-battery-error$", log, re.M), "battery dump command failed")
     start = one(rb"^MID4X10-battery-start", "battery start marker")
     end = one(rb"^MID4X10-battery-end", "battery end marker")
@@ -169,7 +193,7 @@ def verify_sd_health(log: bytes) -> None:
             "missing or overridden BatteryService report")
     # Ignore AOSP's dynamic broadcast timings and unrelated console records.
     index = dump.index(heading)
-    for name, value in FIELDS:
+    for name, value in fields.items():
         prefix = b"  " + name + b":"
         lines = [i for i, line in enumerate(dump) if line.startswith(prefix)]
         require(len(lines) == 1 and lines[0] > index and dump[lines[0]] == prefix + b" " + value,

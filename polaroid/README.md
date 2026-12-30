@@ -5368,6 +5368,49 @@ healthd readings and the framework report. Reproduce the parser tests
 with `python3 -B -m unittest discover -s polaroid -p test_sd_health.py`.
 Set `SD_HEALTH_LOG` to a saved serial log to include the full guest check.
 
+**Board monitor on the LVDS desktop.** The DW guest can also run the
+Linux AXP192 MFD and board monitor against simulated registers instead
+of the older direct supply fixture. Build the two modules together
+against the desktop kernel. In the extended LVDS brightness command,
+replace the original `--dw-desktop` argument as follows.
+
+```sh
+pmic_out=$(mktemp -d "$PRIVATE/desktop-pmic.XXXXXX")
+make -C "$OUT" ARCH=arm LLVM=1 M="$PWD/polaroid/kernel/axp192" \
+    MO="$pmic_out" MID4X10_TEST=1 modules
+# Arguments for polaroid/qemu_early.py
+# --dw-desktop "$pmic_out/mid4x10_bus_test.ko" --dw-pmic-state charge
+```
+
+Repeat with `--dw-pmic-state discharge`. The two modules are loaded in
+bus-first order. The test redirects only the guest power monitor to the
+virtual I²C bus. The battery check requires the AXP192 probe, both ADC
+current channels, the voltage channel, the Health service, the framework
+IHealth lookup and the Java battery report. It rejects a stopped battery
+simulation, a substituted supply fixture and any unexpected PMIC write.
+The older `--dw-desktop mid4x10_power_test.ko` profile retains its original
+checks when `--dw-pmic-state` is absent.
+
+The wake probe checks PowerManager's effective `mStayOn` value. On battery
+it expects false even with `stay_on_while_plugged_in=7`. The same screen,
+credential and Launcher3 checks still apply.
+
+Two quad ARMv7, 1 GiB LVDS guests booted from private SD snapshots with
+the board modules. The capture runs used custom console commands in
+place of the full brightness and home checks. We compared the packaged
+modules and their options against the active ramdisks and checked the
+virtual PMIC reference in each boot tree. The first Java report showed
+97% at 4127 mV with AC and USB online, the second 56% at 3850 mV with
+both offline. Health logged +434000 and -251000 µA respectively.
+
+For offline replay use a private directory containing
+`online/dummy/normal.log` and `offline/dummy/normal.log`. Set
+`DW_PMIC_FRAMEWORK` to that directory. Set `DW_PMIC_BUILD` to the guest
+kernel output and `DW_PMIC_BUS` to the bus module above to include the
+module packaging tests. From `polaroid/`, run
+`python3 -B -m unittest test_monitor_slot.SlotTest.test_pmic_desktop_modules test_sd_health`
+with Unicorn installed.
+
 The SD guest passed with the guard, virtual OP-TEE, H5 ROM 1 and VKMS.
 ActivityManager reported readiness at 508,492 ms. Health logged 4,127 mV
 and +434,000 µA. Java BatteryService reported AC and USB online, charging,

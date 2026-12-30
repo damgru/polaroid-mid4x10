@@ -236,7 +236,7 @@ class ProductTest(unittest.TestCase):
             verify_client(secure, log)
 
     def test_wake_waits_for_screen_and_refuses_credentials(self):
-        from ram.secure_guest import EARLY_WAKE, WAKE
+        from ram.secure_guest import EARLY_WAKE, WAKE, WAKE_REPORT, lvds_wake_command
 
         mock = b"""
 getprop() { echo 1; }
@@ -261,6 +261,19 @@ cmd() { test "$*" = "window dismiss-keyguard" && echo request; }
                 run = subprocess.run(["sh"], input=mock + WAKE, env={**env, **change}, capture_output=True)
                 self.assertEqual(run.returncode == 0, not change, run.stderr)
                 self.assertEqual(run.stdout.splitlines().count(b"request"), int(not change or "FOCUS" in change))
+
+        for early, wake in ((False, WAKE), (True, EARLY_WAKE)):
+            self.assertTrue(lvds_wake_command(early=early, discharging=False).startswith(wake))
+            command = lvds_wake_command(early=early, discharging=True)
+            self.assertEqual(command.count(b"mStayOn=false"), 1)
+            self.assertNotIn(b"mStayOn=true", command)
+            probe = command.split(WAKE_REPORT, 1)[0]
+            for power, kind, expected in (("false", "NONE", True), ("true", "NONE", False),
+                                          ("false", "PIN", False)):
+                run = subprocess.run(["sh"], input=mock + probe,
+                                     env=dict(env, POWER=power, KIND=kind), capture_output=True)
+                self.assertEqual(run.returncode == 0, expected, run.stderr)
+                self.assertEqual(run.stdout.splitlines().count(b"request"), int(expected))
 
         for command, seconds in ((WAKE, b"30"), (EARLY_WAKE, b"90")):
             self.assertEqual(command.count(b" lock_settings "), 1)

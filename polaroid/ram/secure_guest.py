@@ -195,6 +195,15 @@ EARLY_HOME = (EARLY_WAKE + WAKE_REPORT + DRAW_WAIT
               + DW_WINDOW_SAMPLE.replace(b"MID4X10-window-", b"MID4X10-early-window-"))
 
 
+def lvds_wake_command(*, early, discharging):
+    """Match PowerManager's effective stay-on state for this guest."""
+    command = EARLY_HOME if early else DW_DESKTOP
+    if discharging:
+        # The global setting only takes effect when a charger is connected.
+        return command.replace(b"mStayOn=true", b"mStayOn=false")
+    return command
+
+
 def user_unlock(log, pid, *, live=False):
     """Match one AMS event even when logcat shares the shell prompt's line."""
     end = rb"\r*\n" if live else rb"\r*$"
@@ -247,7 +256,7 @@ def boot(tmp, bios, kernel, ram, bootargs, *, card=None, timeout=45, rng=False, 
          trace_rng=False, trace_dropbox=False, audio_wake=False, health=False, low_rate=False, usb=False,
          single_queue=False, storage_trace=False, wakeup_stats=False, quad=False, loop_watch=None,
          loader_regs=None, shared=None, trust_nomap=False, dw_qemu=None, lvds=False, brightness=False, stock_preload=False,
-         early_home=False, skip_idle=False, receiver_grace=False, video=None):
+         early_home=False, skip_idle=False, receiver_grace=False, video=None, discharging=False):
     if trust_nomap and (not split_monitor or relocated_tree is None):
         raise ValueError("trust no-map requires a relocated monitor tree")
     if loader_regs is not None and relocated_tree is None:
@@ -263,6 +272,8 @@ def boot(tmp, bios, kernel, ram, bootargs, *, card=None, timeout=45, rng=False, 
     if usb and not health:
         raise ValueError("USB check needs the SD guest console")
     lvds_home = lvds and desktop
+    if discharging and not (lvds_home and health):
+        raise ValueError("discharge needs the LVDS Health desktop")
     if video and not early_home:
         raise ValueError("web video needs early home")
     if early_home and not lvds_home:
@@ -460,7 +471,7 @@ def boot(tmp, bios, kernel, ram, bootargs, *, card=None, timeout=45, rng=False, 
                 home_ready = not lvds_home or re.search(rb"^MID4X10-brightness-end\r*\n", current, re.M)
                 if (early_home and checking_battery and home_ready and not sampled_early
                         and early_home_server(current)):
-                    vm.stdin.write(EARLY_HOME)
+                    vm.stdin.write(lvds_wake_command(early=True, discharging=discharging))
                     vm.stdin.flush()
                     sampled_early = True
                 if desktop and home_ready and requested and not checking_home and re.search(
@@ -475,7 +486,7 @@ def boot(tmp, bios, kernel, ram, bootargs, *, card=None, timeout=45, rng=False, 
                             raise ValueError("boot finished before early home observation")
                         vm.stdin.write(DW_WINDOW_SAMPLE)
                     elif lvds_home:
-                        vm.stdin.write(DW_DESKTOP)
+                        vm.stdin.write(lvds_wake_command(early=False, discharging=discharging))
                     else:
                         vm.stdin.write((b"sleep 100 && " if audio_wake else b"") + DESKTOP)
                     vm.stdin.flush()

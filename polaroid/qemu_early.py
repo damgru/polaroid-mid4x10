@@ -341,7 +341,9 @@ def virt_rng_tree(path):
         require(cells(path, node, prop) == values, "unexpected virtual RNG transport")
 
 
-def guest_modules(build, vkms=None, rng=None, *, radio=None, h5=None, health=None, usb=False, builtin_rng=False):
+def guest_modules(build, vkms=None, rng=None, *, radio=None, h5=None, health=None, usb=False, builtin_rng=False,
+                  pmic_state=None):
+    require(pmic_state is None or health is not None, "PMIC state requires a bus module")
     require(h5 is None or radio is not None, "H5 requires the radio fixture")
     entries = vkms_entries(build, vkms) if vkms is not None else []
     if usb:
@@ -354,7 +356,7 @@ def guest_modules(build, vkms=None, rng=None, *, radio=None, h5=None, health=Non
         if not entries:
             entries.extend([("lib", 0o40755, b""), ("lib/modules", 0o40755, b""),
                             ("lib/modules/modules.options", 0o100644, b"")])
-        entries.extend(health_modules(build, health))
+        entries.extend(health_modules(build, health, pmic_state=pmic_state))
     if radio is not None:
         from monitor_slot import radio_modules
         entries.extend(radio_modules(build, radio, h5=h5))
@@ -1357,7 +1359,9 @@ def early(build, *, memory=False, full_stock=None, irq=False, timer=False, pid1=
           dw_jitter=None, dw_lvds=False, dw_lvds_mesa=None, dw_lvds_gralloc=None,
           dw_backlight=False, dw_brightness=False, dw_vm_runtime=False, dw_desktop=None, dw_lvds_mapper=None,
           dw_stock_preload=False, dw_early_home=False, dw_web_video=False, dw_fence_composer=None,
-          dw_web_window=False, dw_require_render=False):
+          dw_web_window=False, dw_require_render=False, dw_pmic_state=None):
+    require(dw_pmic_state is None or (dw_pmic_state in ("charge", "discharge") and dw_desktop and dw_lvds),
+            "PMIC state requires --dw-desktop with a bus module and --dw-lvds")
     require(not dw_require_render or (dw_desktop and dw_lvds_gralloc),
             "render check requires --dw-desktop and --dw-lvds-gralloc")
     require(not dw_web_window or dw_web_video, "window samples require --dw-web-video")
@@ -1529,7 +1533,7 @@ def early(build, *, memory=False, full_stock=None, irq=False, timer=False, pid1=
         entry = android_entry(init)
         display = qemu_monitor_graphics[0] if qemu_monitor_graphics else qemu_vkms
         modules = guest_modules(build, display, qemu_rng, radio=qemu_radio, h5=qemu_h5,
-                                health=qemu_monitor_health or dw_desktop, usb=qemu_monitor_usb,
+                                health=qemu_monitor_health or dw_desktop, usb=qemu_monitor_usb, pmic_state=dw_pmic_state,
                                 builtin_rng=builtin_rng)
         if dw_crypto_v1:
             modules = merge_modules(crypto_modules(build, dw_crypto_v1, dw_monitor_qemu) + modules)
@@ -1632,6 +1636,11 @@ def early(build, *, memory=False, full_stock=None, irq=False, timer=False, pid1=
                                                 crypto=bool(dw_crypto_v1), power_test=bool(dw_desktop),
                                                 radio=bool(qemu_radio), dual=qemu_dual,
                                                 quad=qemu_quad, h5=qemu_h5 is not None, vq0=qemu_vq0, rom=qemu_rom)
+                    if dw_pmic_state:
+                        from sd_boot import virtual_pmic
+                        from board_sd import check_power_tree
+                        virtual_pmic(path)
+                        check_power_tree(path, True)
                 if qemu_rng is not None:
                     virt_rng_tree(path)
                 if qemu_dual and not qemu_monitor:
@@ -1771,6 +1780,7 @@ def early(build, *, memory=False, full_stock=None, irq=False, timer=False, pid1=
                                            dw_card=bool(dw_monitor_qemu), lvds=dw_lvds,
                                            brightness=dw_brightness, stock_preload=dw_stock_preload, early_home=dw_early_home,
                                            web_video=dw_web_video, web_window=dw_web_window,
+                                           pmic_state=dw_pmic_state,
                                            radio=bool(qemu_radio), trace_rng=qemu_rng is not None and not dw_withhold_rng,
                                            h5_client=qemu_h5_client is not None,
                                            framework=qemu_monitor_framework, health=bool(qemu_monitor_health or dw_desktop),
@@ -1905,6 +1915,8 @@ if __name__ == "__main__":
                         help="sample the unlocked LVDS desktop before and after the user boot callback")
     parser.add_argument("--dw-stock-preload", action="store_true",
                         help="leave the app-zygote preload timeout untouched in the DW desktop guest")
+    parser.add_argument("--dw-pmic-state", choices=("charge", "discharge"),
+                        help="use --dw-desktop mid4x10_bus_test.ko with the sibling board monitor")
     parser.add_argument("--dw-desktop", type=Path, metavar="POWER_TEST_KO",
                         help="check simulated Health and Launcher3 in the DW brightness guest")
     parser.add_argument("--dw-vm-runtime", action="store_true",
@@ -2013,7 +2025,7 @@ if __name__ == "__main__":
               single_bank=args.single_bank, sd_idblock=args.sd_idblock, dw_monitor_qemu=args.dw_monitor_qemu,
               dw_withhold_rng=args.dw_withhold_rng, dw_crypto_v1=args.dw_crypto_v1, dw_jitter=args.dw_jitter,
               dw_vm_runtime=args.dw_vm_runtime, dw_desktop=args.dw_desktop, dw_lvds_mapper=args.dw_lvds_mapper,
-              dw_fence_composer=args.dw_fence_composer,
+              dw_fence_composer=args.dw_fence_composer, dw_pmic_state=args.dw_pmic_state,
               dw_stock_preload=args.dw_stock_preload, dw_early_home=args.dw_early_home, dw_web_video=args.dw_web_video,
               dw_web_window=args.dw_web_window, dw_require_render=args.dw_require_render,
               dw_brightness=args.dw_brightness, dw_backlight=args.dw_backlight, dw_lvds=args.dw_lvds,

@@ -333,6 +333,34 @@ class SlotTest(unittest.TestCase):
         with self.assertRaisesRegex(ValueError, "brightness sweep requires --dw-backlight"):
             early(Path("unused"), dw_vm_runtime=True, dw_brightness=True, dw_lvds_mesa=Path("mesa"))
 
+    def test_pmic_desktop_requirements(self):
+        for kwargs in ({}, {"dw_lvds": True}, {"dw_desktop": Path("unused")}):
+            with self.assertRaisesRegex(ValueError, "PMIC state requires"):
+                early(Path("unused"), dw_pmic_state="charge", **kwargs)
+        with self.assertRaisesRegex(ValueError, "requires a bus"):
+            guest_modules(Path("unused"), pmic_state="discharge")
+        with self.assertRaisesRegex(ValueError, "expected virtual"):
+            guest_modules(Path("unused"), health=Path("mid4x10_power_test.ko"), pmic_state="charge")
+
+    @unittest.skipUnless(os.getenv("DW_PMIC_BUILD") and os.getenv("DW_PMIC_BUS"), "needs ARM bus and monitor")
+    def test_pmic_desktop_modules(self):
+        build, bus = Path(os.environ["DW_PMIC_BUILD"]), Path(os.environ["DW_PMIC_BUS"])
+        for usb in (False, True):
+            for state in ("charge", "discharge"):
+                entries = guest_modules(build, health=bus, usb=usb, pmic_state=state)
+                files = {path: data for path, _, data in entries}
+                self.assertEqual(len(entries), len(files))
+                self.assertNotIn("lib/modules/mid4x10_power_test.ko", files)
+                names = ([b"dummy_hcd.ko"] if usb else []) + [b"mid4x10_bus_test.ko", b"mid4x10_power.ko"]
+                self.assertEqual(files["lib/modules/modules.load"].splitlines(), names)
+                self.assertEqual(files["lib/modules/modules.dep"].splitlines(), [n + b":" for n in names])
+                self.assertEqual(files["lib/modules/modules.options"],
+                                 b"options mid4x10_bus_test discharge=1\n" if state == "discharge" else b"")
+                for name in names[-2:]:
+                    expected = subprocess.check_output(["llvm-objcopy", "--strip-debug",
+                                                        bus.with_name(name.decode()), "-"])
+                    self.assertTrue(files["lib/modules/" + name.decode()] == expected)
+
     def test_health_stop(self):
         with self.assertRaisesRegex(ValueError, "Health needs"):
             early(Path("unused"), qemu_monitor_health=Path("unused"))

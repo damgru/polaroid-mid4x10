@@ -208,6 +208,42 @@ class SdHealthTest(unittest.TestCase):
             with self.assertRaises(ValueError):
                 wakeup_guest_policy(bad)
 
+    def test_board_monitor_framework(self):
+        bus = b"""[    1.100000] init: Loading module /lib/modules/mid4x10_bus_test.ko with args ''
+[    1.101000] axp20x-i2c 4-0034: AXP20x variant AXP192 found
+[    1.102000] axp20x-i2c 4-0034: AXP20X driver loaded
+[    1.103000] init: Loaded kernel module /lib/modules/mid4x10_bus_test.ko
+[    1.104000] MID4X10 PMIC voltage read
+[    1.105000] init: Loaded kernel module /lib/modules/mid4x10_power.ko
+[    1.106000] MID4X10 PMIC charge read
+[    1.107000] MID4X10 PMIC discharge read
+"""
+        charge = bus + LOG.split(b"\n", 1)[1]
+        discharge = charge.replace(b"args ''", b"args 'discharge=1'").replace(SAMPLE, DISCHARGE_SAMPLE)
+        for key, value in ((b"powered: true", b"powered: false"), (b"status: 2", b"status: 3"),
+                           (b"level: 97", b"level: 56"), (b"voltage: 4127", b"voltage: 3850")):
+            discharge = discharge.replace(key, value)
+        verify_sd_health(charge, pmic_state="charge")
+        verify_sd_health(discharge, pmic_state="discharge")
+        adc = b"[    1.107000] MID4X10 PMIC discharge read\n"
+        for bad in (charge, LOG, discharge.replace(adc, b"") + adc,
+                    discharge.replace(b"args 'discharge=1'", b"args ''"),
+                    discharge.replace(b"4-0034: AXP20X", b"7-0034: AXP20X"),
+                    discharge.replace(b"PMIC voltage read", b"PMIC missing"),
+                    discharge.replace(b"level: 56", b"level: 97"), discharge.replace(DISCHARGE_SAMPLE, SAMPLE),
+                    discharge + b"MID4X10 PMIC write 96=0e", discharge + b"mid4x10_power_test.ko"):
+            with self.assertRaises(ValueError):
+                verify_sd_health(bad, pmic_state="discharge")
+        with self.assertRaises(ValueError):
+            verify_sd_health(charge)
+
+    @unittest.skipUnless(os.getenv("DW_PMIC_FRAMEWORK"), "requires both private LVDS desktop logs")
+    def test_board_monitor_framework_guest(self):
+        root = Path(os.environ["DW_PMIC_FRAMEWORK"])
+        for directory, state in (("online", "charge"), ("offline", "discharge")):
+            with self.subTest(state=state):
+                verify_sd_health((root / directory / "dummy/normal.log").read_bytes(), pmic_state=state)
+
     @unittest.skipUnless(os.getenv("SD_HEALTH_LOG"), "requires a private QEMU Health console")
     def test_framework_report(self):
         verify_sd_health(Path(os.environ["SD_HEALTH_LOG"]).read_bytes())

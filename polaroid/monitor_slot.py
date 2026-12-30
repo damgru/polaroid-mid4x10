@@ -79,7 +79,25 @@ def prepare(path, args, *, radio=False, h5=False, vq0=False, rom=0, dual=False, 
     return args + " printk.devkmsg=on loglevel=8 panic=1 earlycon=pl011,0x09000000"
 
 
-def health_modules(build, module):
+def health_modules(build, module, *, pmic_state=None):
+    if pmic_state is not None:
+        require(pmic_state in ("charge", "discharge"), "unknown AXP192 desktop state")
+        require(module.name == "mid4x10_bus_test.ko", "expected virtual AXP192 bus module")
+        driver = module.with_name("mid4x10_power.ko")
+        require(not module.is_symlink() and not driver.is_symlink(), "unexpected AXP192 symlink")
+        bus = read_local(module, 2 << 20)
+        monitor = read_local(driver, 2 << 20)
+        require(b"linux,dummy-virt\0" in bus and b"/mid4x10-test-bus\0" in bus and
+                b"parmtype=discharge:bool\0" in bus and b"polaroid,mid4x10-power\0" in monitor,
+                "wrong virtual bus or board monitor")
+        options = b"options mid4x10_bus_test discharge=1\n" if pmic_state == "discharge" else b""
+        return compact_radio_modules(build, [
+            ("lib/modules/" + module.name, 0o100644, bus),
+            ("lib/modules/" + driver.name, 0o100644, monitor),
+            ("lib/modules/modules.dep", 0o100644, b"mid4x10_bus_test.ko:\nmid4x10_power.ko:\n"),
+            ("lib/modules/modules.load", 0o100644, b"mid4x10_bus_test.ko\nmid4x10_power.ko\n"),
+            ("lib/modules/modules.options", 0o100644, options)])
+
     name = "mid4x10_power_test.ko"
     require(module.name == name and not module.is_symlink(), "expected simulated power module")
     data = read_local(module, 2 << 20)
@@ -528,7 +546,7 @@ def boot(tmp, build, work, card, path, r2, base, blob, *, radio=False, trace_rng
          framework=False, health=False, low_rate=False, usb=False, desktop=False, single_queue=False, dual=False,
          storage_trace=False, wakeup_stats=False, quad=False, loader_regs=None, shared=None,
          trust_nomap=False, dw_card=False, lvds=False, brightness=False, stock_preload=False, early_home=False,
-         web_video=False, web_window=False):
+         web_video=False, web_window=False, pmic_state=None):
     require(not web_window or web_video, "window sampling requires video")
     require((r2, base) == (0x65600000, 0x65bf0000), "unexpected RK monitor handoff")
     check_render = lvds and desktop and check_tlb_desktop(build)
@@ -547,7 +565,7 @@ def boot(tmp, build, work, card, path, r2, base, blob, *, radio=False, trace_rng
                                        relocated_tree=path.read_bytes(), trace_rng=trace_rng, loader_regs=loader_regs,
                                        shared=shared, trust_nomap=trust_nomap, lvds=lvds,
                                        brightness=brightness, stock_preload=stock_preload, early_home=early_home,
-                                       video=video,
+                                       video=video, discharging=pmic_state == "discharge",
                                        framework=framework, health=health, low_rate=low_rate, usb=usb,
                                        desktop=desktop, single_queue=single_queue, storage_trace=storage_trace,
                                        wakeup_stats=wakeup_stats, skip_idle=lvds and desktop,
@@ -597,7 +615,7 @@ def boot(tmp, build, work, card, path, r2, base, blob, *, radio=False, trace_rng
     if health:
         from check_sd_health import verify_sd_health
         framework_start(normal, ams_ready=True)
-        verify_sd_health(normal)
+        verify_sd_health(normal, pmic_state=pmic_state)
         if wakeup_stats:
             from check_sd_health import verify_wakeup_stats
             verify_wakeup_stats(normal, power_key=dw_card and lvds)
