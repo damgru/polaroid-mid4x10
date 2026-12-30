@@ -4,10 +4,25 @@ import os
 import re
 import unittest
 
-from ram.wifi_guest.peer import HERE, android_pair, check_wpa2, protected_config
+from ram.wifi_guest.peer import HERE, android_pair, check_wpa2, protected_config, webm_ranges
 
 
 class PeerTest(unittest.TestCase):
+    def test_webm_ranges(self):
+        blob = b"\x1aE\xdf\xa3" + bytes(range(256)) * 40
+        tail, head = webm_ranges(blob)
+        for (request, response), start, end in ((tail, 4096, 10243), (head, 0, 4095)):
+            self.assertIn(f"\r\nRange: bytes={start}-{end}\r\n", request)
+            headers, body = response.split(b"\r\n\r\n", 1)
+            self.assertTrue(headers.startswith(b"HTTP/1.1 206 Partial Content\r\n"))
+            self.assertIn(b"Content-Type: video/webm", headers)
+            self.assertIn(f"Content-Range: bytes {start}-{end}/10244".encode(), headers)
+            self.assertIn(f"Content-Length: {len(body)}\r\n".encode(), headers)
+            self.assertEqual(body, blob[start:end+1])
+        for bad in (blob[:4096], blob * 7, blob[1:]):
+            with self.assertRaises(ValueError):
+                list(webm_ranges(bad))
+
     def test_android_credentials_and_guards(self):
         psk, ap, join = android_pair()
         self.assertNotEqual(psk, android_pair()[0])

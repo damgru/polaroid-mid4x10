@@ -98,3 +98,25 @@ Omitting both switches retains the open network. Using only `--wpa2`
 retains the diskless test without any Android staging. An older runner
 must be updated before using the pair option. Mixing open and protected
 profiles or combining credentials from separate runs prevents association.
+
+## Binary range transfer
+
+Use FFmpeg with libvpx-vp9 and libopus and a new private directory.
+
+~~~sh
+python3 -B "$D/wifi_guest/peer.py" "$AOSP" "$PRODUCT" "$KERNEL_OUT" \
+    "$W/wpa/src/wpa_supplicant/wpa_supplicant" "$W/media" --wpa2 --webm
+~~~
+
+The builder generates the WebView probe's four-second sRGB tile and tone
+clip, checks the decoded frames and PCM length on the host and compiles
+two fixed HTTP/1.1 exchanges into both guests. The client requests byte
+4096 through the end, then bytes 0 through 4095 on a fresh TCP connection.
+It checks each 206 response including headers, binary body and EOF.
+The server accepts only these requests in this order.
+
+The ARM pair verified all 25,730 bytes in this run. Encoded sizes may
+vary with FFmpeg. This measures transport only. Android playback and
+Internet access are separate tests. The new option requires both helpers
+from this build and cannot be combined with Android staging. Without
+`--webm` the helpers still use the original eight-byte HTTP/1.0 exchange.

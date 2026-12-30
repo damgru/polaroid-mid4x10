@@ -1,0 +1,19 @@
+{
+  "tadu": 2,
+  "id": "t-4d4dc272-066a-408a-ae7b-2027cdb85fed",
+  "title": "Transfer VP9 Opus fixture by HTTP over WPA2 between independent ARM stations",
+  "state": "done",
+  "category": "general",
+  "type": "task",
+  "priority": "high",
+  "created": "2026-12-31",
+  "started": "2026-12-31",
+  "assignees": [
+    "agent:codex"
+  ],
+  "closed": "2026-12-31",
+  "result": "Transfer VP9 Opus fixture by HTTP over WPA2 between independent ARM stations",
+  "evidence": [
+    "Two diskless ARMv7 guests verified both HTTP 206 ranges over WPA2 CCMP and all 25730 WebM bytes. Open and Android-staging diskless regressions, host C and 35 Python tests passed. No playback in this transfer."
+  ]
+}

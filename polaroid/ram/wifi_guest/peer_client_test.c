@@ -66,10 +66,14 @@ static ssize_t reply(int fd, void *data, size_t size, int flags)
                             "Content-Length: 8\r\nConnection: close\r\n\r\nmid4x10\n";
     assert(fd == 43 && !flags);
     if (fail(16, EAGAIN)) return -1;
-    if (calls++) return 0;
-    assert(size == sizeof(response));
-    memcpy(data, response, size);
-    return fault == 17 ? (ssize_t)size : (ssize_t)size - 1;
+    size_t total = sizeof(response) - 1 + (fault == 17) - (fault == 18);
+    size_t offset = calls++ * 7;
+    if (offset >= total) return 0;
+    size_t chunk = total - offset < 7 ? total - offset : 7;
+    assert(size >= chunk);
+    memcpy(data, response + offset, chunk);
+    if (fault == 19 && offset == 7) ((char *)data)[0] ^= 1;
+    return (ssize_t)chunk;
 }
 
 #define if_nametoindex(name) (fail(1, ENODEV) ? 0u : 8u)
@@ -96,10 +100,10 @@ int main(void)
         "wlan1-linklocal-missing", "invalid-destination", "wlan0-linklocal-multiple",
         "forward-socket-failed", "forward-bind-failed", "forward-unreachable", "tcp-socket-errno-",
         "tcp-timeout-option-errno-", "tcp-interface-errno-", "tcp-bind-errno-", "tcp-connect-errno-",
-        "tcp-send-errno-", "tcp-recv-errno-", "http-response"
+        "tcp-send-errno-", "tcp-recv-errno-", "http-response", "http-response", "http-response"
     };
-    const int codes[] = {0,20,20,20,20,20,20,21,21,21,11,12,12,12,13,14,15,16};
-    for (fault = 0; fault < 18; ++fault) {
+    const int codes[] = {0,20,20,20,20,20,20,21,21,21,11,12,12,12,13,14,15,16,16,16};
+    for (fault = 0; fault < 20; ++fault) {
         output[0] = 0;
         calls = 0;
         assert(run() == codes[fault]);

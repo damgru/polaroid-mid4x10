@@ -15,6 +15,7 @@
 #include <sys/time.h>
 #include <sys/wait.h>
 #include <unistd.h>
+#include "peer_http.h"
 
 #define BIT(n) (1U << (n))
 typedef uint8_t u8;
@@ -72,9 +73,6 @@ static void start(const char *dev, const char *config, int output)
 
 static void serve(void)
 {
-    static const char request[] = "GET /mid4x10 HTTP/1.0\r\n\r\n";
-    static const char response[] = "HTTP/1.0 200 OK\r\nContent-Type: text/plain\r\n"
-                                   "Content-Length: 8\r\nConnection: close\r\n\r\nmid4x10\n";
     unsigned index = if_nametoindex("wlan0");
     struct sockaddr_in6 local = {.sin6_family = AF_INET6, .sin6_scope_id = index,
                                  .sin6_port = htons(18080)};
@@ -88,28 +86,37 @@ static void serve(void)
     }
     check(!listen(fd, 1));
     puts("PEER134 listening");
-    struct sockaddr_in6 from = {0};
-    socklen_t len = sizeof(from);
-    int conn = accept(fd, (void *)&from, &len);
-    check(conn >= 0 && len == sizeof(from) && from.sin6_scope_id == index &&
-          IN6_IS_ADDR_LINKLOCAL(&from.sin6_addr) &&
-          !IN6_ARE_ADDR_EQUAL(&from.sin6_addr, &local.sin6_addr));
-    struct timeval timeout = {.tv_sec = 10};
-    check(!setsockopt(conn, SOL_SOCKET, SO_RCVTIMEO, &timeout, sizeof(timeout)));
-    check(!setsockopt(conn, SOL_SOCKET, SO_SNDTIMEO, &timeout, sizeof(timeout)));
-    char data[sizeof(request)];
-    size_t used = 0;
-    while (used < sizeof(request) - 1) {
-        ssize_t n = recv(conn, data + used, sizeof(data) - used, 0);
-        check(n > 0);
-        used += (size_t)n;
-        check(used < sizeof(request) && !memcmp(data, request, used));
+    for (size_t i = 0; i < EXCHANGE_COUNT; ++i) {
+        const struct exchange *tx = &exchanges[i];
+        size_t length = strlen(tx->request);
+        struct sockaddr_in6 from = {0};
+        socklen_t len = sizeof(from);
+        int conn = accept(fd, (void *)&from, &len);
+        check(conn >= 0 && len == sizeof(from) && from.sin6_scope_id == index &&
+              IN6_IS_ADDR_LINKLOCAL(&from.sin6_addr) &&
+              !IN6_ARE_ADDR_EQUAL(&from.sin6_addr, &local.sin6_addr));
+        struct timeval timeout = {.tv_sec = 10};
+        check(!setsockopt(conn, SOL_SOCKET, SO_RCVTIMEO, &timeout, sizeof(timeout)));
+        check(!setsockopt(conn, SOL_SOCKET, SO_SNDTIMEO, &timeout, sizeof(timeout)));
+        char data[256];
+        check(length < sizeof(data));
+        size_t used = 0;
+        while (used < length) {
+            ssize_t n = recv(conn, data + used, sizeof(data) - used, 0);
+            check(n > 0);
+            used += (size_t)n;
+            check(used <= length && !memcmp(data, tx->request, used));
+        }
+        for (size_t sent = 0; sent < tx->size;) {
+            ssize_t n = send(conn, tx->response + sent, tx->size - sent, MSG_NOSIGNAL);
+            check(n > 0);
+            sent += (size_t)n;
+        }
+        check(!shutdown(conn, SHUT_WR));
+        close(conn);
     }
-    check(send(conn, response, sizeof(response) - 1, MSG_NOSIGNAL) == sizeof(response) - 1);
-    check(!shutdown(conn, SHUT_WR));
     puts("PEER134 exact request and reply");
     sleep(3);
-    close(conn);
     close(fd);
 }
 

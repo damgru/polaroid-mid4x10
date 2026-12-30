@@ -88,7 +88,38 @@ def android_pair():
     return psk, protected_config(ap, psk), join
 
 
-def guests(aosp, system, kernel, wpa, *, wpa2=False, android=False):
+def webm_ranges(data):
+    """Two separate TCP connections, with the tail requested first."""
+    total = len(data)
+    if not 8192 <= total <= 65536 or not data.startswith(b"\x1aE\xdf\xa3"):
+        raise ValueError("Unexpected WebM fixture")
+    for start, end in ((4096, total - 1), (0, 4095)):
+        request = (f"GET /fixture.webm HTTP/1.1\r\nHost: midlab\r\nRange: bytes={start}-{end}\r\n"
+                   "Connection: close\r\n\r\n")
+        header = ("HTTP/1.1 206 Partial Content\r\nContent-Type: video/webm\r\n"
+                  f"Content-Range: bytes {start}-{end}/{total}\r\nContent-Length: {end-start+1}\r\n"
+                  "Connection: close\r\n\r\n")
+        yield request, header.encode() + data[start:end+1]
+
+
+def webm_header():
+    sys.path.insert(0, str(HERE.parents[1]))
+    from android.build_webview_probe import video_fixture
+    data = video_fixture(srgb=True, opus=True)["fixture.webm"]
+    entries = []
+    with Path("peer_webm.h").open("x") as header:
+        for i, (request, response) in enumerate(webm_ranges(data)):
+            print(f"static const unsigned char part{i}[] = {{", file=header)
+            for pos in range(0, len(response), 32):
+                print(",".join(map(str, response[pos:pos+32])) + ",", file=header)
+            print("};", file=header)
+            escaped = request.replace("\r\n", "\\r\\n")
+            entries.append(f'    {{"{escaped}", part{i}, sizeof(part{i})}},')
+        print("static const struct exchange exchanges[] = {", *entries, "};", sep="\n", file=header)
+    return len(data)
+
+
+def guests(aosp, system, kernel, wpa, *, wpa2=False, android=False, webm=False):
     clang = aosp / "prebuilts/clang/host/linux-x86/clang-r584948"
     libc = aosp / "bionic/libc"
     crt = libc / "arch-common/bionic"
@@ -126,6 +157,7 @@ def guests(aosp, system, kernel, wpa, *, wpa2=False, android=False):
         files.append((path.name, 0o100400, content))
     for dest, sources in (("probe", ["peer_server.c"]), ("mid4x10-vm-http6", ["peer_client.c", "guard.c"])):
         sp.run([clang / "bin/clang", "--target=armv7a-linux-androideabi37", "-mcpu=cortex-a7",
+                *(["-DMID_WEBM", "-I", "."] if webm else []),
                 "-marm", "-fPIE", "-Os", "-D_GNU_SOURCE", "-nostdlibinc", "-I", libc,
                 *[arg for h in headers for arg in ("-isystem", libc / h)],
                 "-I", aosp / "external/libnl/include", "-I", kernel / "source/drivers/net/wireless/virtual",
@@ -165,7 +197,7 @@ def check_wpa2(lines, transfer):
         raise ValueError("Station disconnected before HTTP completed")
 
 
-def smoke(kernel, *, wpa2=False):
+def smoke(kernel, *, wpa2=False, webm=False):
     jobs = []
 
     def start(name, cmd):
@@ -202,6 +234,8 @@ def smoke(kernel, *, wpa2=False):
                                         "peer-forward-present", "peer-http-verified"]),
                                ("peer", ["Radio ACK 0", "PEER134 listening", "PEER134 exact request and reply"])):
             lines = Path(role + ".log").read_bytes().splitlines()
+            if webm and role == "dut":
+                expected.insert(-1, "peer-webm-ranges-verified")
             if wpa2:
                 check_wpa2(lines, expected[-1].encode())
             if b"PEER134 FAIL" in lines or b"Kernel panic" in b"\n".join(lines):
@@ -230,7 +264,10 @@ def main():
     parser.add_argument("--wpa2", action="store_true", help="require RSN with CCMP on both stations")
     parser.add_argument("--android-pair", action="store_true",
                         help="also stage matching private AP and Android join files after a successful WPA2 run")
+    parser.add_argument("--webm", action="store_true", help="verify two WPA2 HTTP ranges of synthetic VP9/Opus")
     args = parser.parse_args()
+    if args.webm and (not args.wpa2 or args.android_pair):
+        parser.error("--webm requires --wpa2 and a diskless pair")
     if args.android_pair and not args.wpa2:
         parser.error("--android-pair requires --wpa2")
     aosp, product, kernel, wpa, work = (getattr(args, name).resolve() for name in inputs)
@@ -241,8 +278,13 @@ def main():
     os.chdir(work)
     os.environ["TMPDIR"] = str(work)
     host(aosp)
-    pair = guests(aosp, product / "system", kernel, wpa, wpa2=args.wpa2, android=args.android_pair)
-    smoke(kernel, wpa2=args.wpa2)
+    if args.webm:
+        size = webm_header()
+    pair = guests(aosp, product / "system", kernel, wpa, wpa2=args.wpa2,
+                  android=args.android_pair, webm=args.webm)
+    smoke(kernel, wpa2=args.wpa2, webm=args.webm)
+    if args.webm:
+        print(f"Verified both WebM ranges ({size} bytes).")
     if pair:
         stage = work / "android"
         stage.mkdir(mode=0o700)
