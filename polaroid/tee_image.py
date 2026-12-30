@@ -620,8 +620,7 @@ def verify_boot_completed(log, secure):
     child = rb"\( *" + pid + rb"\): "
     screen = re.search(rb"^I/boot_progress_enable_screen" + child + rb"(\d+)\r*$", log, re.M)
     user = secure_guest.user_unlock(log, pid)
-    completed = re.search(rb"^I/UserController *" + child
-                          + rb"Finished processing BOOT_COMPLETED for u0\r*$", log, re.M)
+    completed = next(secure_guest.boot_callbacks(log, pid), None)
     require(screen and user and completed and initialized < user.start() < completed.start()
             and screen.start() < completed.start(), "incomplete user 0 boot")
     require(b"init: processing action (sys.boot_completed=1) from " in log[:completed.start()],
@@ -662,7 +661,7 @@ def verify_audio_wake(log):
     from check_framework_boot import service_pid
 
     pid = service_pid(log, b"audioserver")
-    done = re.search(rb"^I/UserController *\( *\d+\): Finished processing BOOT_COMPLETED for u0\r?$", log, re.M)
+    done = next(secure_guest.boot_callbacks(log), None)
     awake = re.search(rb"^MID4X10-awake\r?$", log, re.M)
     require(done and awake and done.end() < awake.start(), "missing audio wake boundaries")
     for state, segment in ((b"off", log[:done.start()]), (b"on", log[done.end():awake.start()])):
@@ -711,8 +710,7 @@ def launcher_frame_ms(log, pid, uid):
 
 def verify_desktop(log):
     """Check the final window dump after verify_boot_completed has passed."""
-    completed = list(re.finditer(rb"^I/UserController *\( *(\d+)\): Finished processing BOOT_COMPLETED for u0\r*$",
-                                log, re.M))
+    completed = list(secure_guest.boot_callbacks(log))
     require(len(completed) == 1, "expected one user 0 callback")
     server = completed[0][1]
     dump = re.search(rb"^MID4X10-window-start\r*\n(.*?)^MID4X10-window-end\r*$", log, re.M | re.S)
@@ -744,8 +742,8 @@ def verify_early_home(log, *, web_launcher=None, web_preopt=False):
     wake = list(re.finditer(rb"^MID4X10-wake-result=0\r*$", log[:dump.start()], re.M))
     require(len(wake) == 1, "early focus check failed")
     server = early_home_server(log[:wake[0].start()])
-    require(server and not re.search(rb"^I/UserController *\( *\d+\): Finished processing BOOT_COMPLETED for u0\r*$",
-                                     log[:dump.end()], re.M), "missing early home interval")
+    require(server and not next(secure_guest.boot_callbacks(log[:dump.end()]), None),
+            "missing early home interval")
     if web_launcher is not None:
         from check_preopt import audit
         ready = list(re.finditer(rb"^I/boot_progress_ams_ready\( *(\d+)\): \d+\r*$", log, re.M))

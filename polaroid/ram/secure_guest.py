@@ -221,6 +221,14 @@ def user_unlock(log, pid, *, live=False):
                      + rb"\): \[0,android\.intent\.action\.USER_UNLOCKED\]" + end, log, re.M)
 
 
+def boot_callbacks(log, pid=None, *, live=False):
+    """Match complete user 0 callbacks, including an idle serial prompt."""
+    server = rb"\d+" if pid is None else re.escape(pid)
+    end = rb"\r*\n" if live else rb"\r*$"
+    return re.finditer(rb"^(?:console:/ \$ )?I/UserController *\( *(" + server
+                       + rb")\): Finished processing BOOT_COMPLETED for u0" + end, log, re.M)
+
+
 def early_home_server(log):
     """Match the unlocked user and virtual lockscreen before background boot finishes."""
     if b"to=LOCKSCREEN, value=1.0, transitionState=FINISHED" not in log:
@@ -486,9 +494,8 @@ def boot(tmp, bios, kernel, ram, bootargs, *, card=None, timeout=45, rng=False, 
                     vm.stdin.write(lvds_wake_command(early=True, discharging=discharging))
                     vm.stdin.flush()
                     sampled_early = True
-                if desktop and home_ready and requested and not checking_home and re.search(
-                        rb"^I/UserController *\( *\d+\): Finished processing BOOT_COMPLETED for u0\r*\n",
-                        current, re.M):
+                if (desktop and home_ready and requested and not checking_home
+                        and next(boot_callbacks(current, live=True), None)):
                     if health and not lvds_home:
                         vm.stdin.write(b"echo MID4X10-bt-start; dumpsys -t 45 bluetooth_manager | "
                                        b"grep -E '^  State: |^Bluetooth crashed [0-9]+ times?$'; "

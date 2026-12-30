@@ -301,6 +301,18 @@ cmd() { test "$*" = "window dismiss-keyguard" && echo request; }
             self.assertEqual(run.returncode == 0, expected, run.stderr)
             self.assertEqual(run.stdout.splitlines().count(b"request"), 1)
 
+    def test_boot_callback_prompt(self):
+        from ram.secure_guest import boot_callbacks
+        event = b"I/UserController(  546): Finished processing BOOT_COMPLETED for u0"
+        for prefix in (b"", b"console:/ $ "):
+            line = prefix + event
+            self.assertEqual(next(boot_callbacks(line))[1], b"546")
+            self.assertFalse(list(boot_callbacks(line, live=True)))
+            self.assertTrue(list(boot_callbacks(line + b"\r\n", b"546", live=True)))
+            self.assertFalse(list(boot_callbacks(line + b"\n", b"547")))
+        for bad in (b"echo " + event, b"console:/ $ echo " + event, event + b"1", event + b" extra"):
+            self.assertFalse(list(boot_callbacks(bad + b"\n")))
+
     def test_desktop_requires_original_processes_and_focused_drawn_windows(self):
         from test_launch import WINDOWS
         from tee_image import verify_early_home

@@ -239,8 +239,7 @@ def check_media_process(log):
     child = rb"\( *" + server + rb"\): "
     bound = list(re.finditer(rb"^I/am_proc_bound" + child + rb"\[0," + pid + b"," + package + rb"\]\r?$",
                              log, re.M))
-    done = list(re.finditer(rb"^I/UserController *" + child + rb"Finished processing BOOT_COMPLETED for u0\r?$",
-                            log, re.M))
+    done = list(secure_guest.boot_callbacks(log, server))
     require(len(bound) == len(done) == 1 and starts[0].end() < bound[0].start() < done[0].start(),
             "missing MediaProvider binding before boot completion")
     require(not re.search(rb"^I/am_proc_died" + child + rb"\[0," + pid + rb",", log, re.M),

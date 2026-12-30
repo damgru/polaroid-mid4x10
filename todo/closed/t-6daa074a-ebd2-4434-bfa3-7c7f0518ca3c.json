@@ -1,0 +1,19 @@
+{
+  "tadu": 2,
+  "id": "t-6daa074a-ebd2-4434-bfa3-7c7f0518ca3c",
+  "title": "Accept the exact idle QEMU prompt on the Android user 0 BOOT_COMPLETED log line",
+  "state": "done",
+  "category": "general",
+  "type": "task",
+  "priority": "high",
+  "created": "2026-12-30",
+  "started": "2026-12-30",
+  "assignees": [
+    "agent:codex"
+  ],
+  "closed": "2026-12-30",
+  "result": "Accept the exact idle QEMU prompt on the Android user 0 BOOT_COMPLETED log line",
+  "evidence": [
+    "Replayed the raw Android 17 DW-MMC console with BOOT_COMPLETED following the idle prompt. User boot, both Launcher3 observations and the original MediaProvider process passed. Synthetic tests reject command echoes, partial live events, extra suffixes and wrong PIDs."
+  ]
+}
