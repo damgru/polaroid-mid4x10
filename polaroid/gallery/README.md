@@ -45,3 +45,19 @@ Po dodaniu zrzutów uruchom z katalogu głównego projektu
 odnośniki do pełnych obrazów, rozmiar i format klatek, sumy kontrolne,
 powtórzone obrazy oraz brak dodatkowych bloków metadanych PNG. Treść
 widoczną na ekranie trzeba nadal sprawdzić ręcznie.
+
+## Ustawienia i ekran
+
+Po wybudzeniu Launcher3 w maszynie testowej uruchom w jej konsoli
+pierwsze polecenie. Poczekaj na `Status: ok` i widoczną listę kategorii.
+Przechwyć `settings.png`. Następnie wykonaj drugie polecenie i po
+wyświetleniu opcji jasności przechwyć `display.png`.
+
+```sh
+cmd activity start -W --user 0 -a android.settings.SETTINGS
+cmd activity start -W --user 0 -a android.settings.DISPLAY_SETTINGS
+```
+
+Android może potwierdzić start aktywności, gdy widać jeszcze pustą
+powierzchnię okna. Oba zrzuty pokazują interfejs. Próba nie obejmuje
+obsługi dotyku ani zmiany ustawień.

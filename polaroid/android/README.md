@@ -1179,9 +1179,11 @@ We reproduced the original ARM EGL library byte for byte, then replaced
 only libEGL_mid4x10.so on each of two private images. With the extra
 read permission and with stock VM policy, drm_hwcomposer held master
 and attached LVDS-1. SurfaceFlinger kept a non-master primary descriptor
-in both boots. Confirm changing WIN0 buffers separately before counting
-visible output. The VM render node cannot verify hardware Lima on the
-tablet.
+in both boots. Both produced changing WIN0 buffers at 1024×600 and
+focused Launcher3. Both window samples came after the user 0
+BOOT_COMPLETED callback, so neither boot proves early focus. Keep
+the early-home interval check enabled. The VM render node cannot
+verify hardware Lima on the tablet.
 
 ### Align the Android boot level with PWM0
 

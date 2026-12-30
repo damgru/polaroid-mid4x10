@@ -14,6 +14,7 @@
   "notes": [
     "First direct captures from the running WIN0 plane. BootAnimation pulse and FallbackHome startup indicator inspected at full resolution. No raw buffers retained in repo. Still collect launcher, app and playback evidence as available.",
     "Published eight inspected native 1024x600 PNGs for boot pulse, FallbackHome, system navigation, Launcher3, opening MidWebProbe, failed poster and both VP9 tile layouts. Validated every PNG and rendered Markdown links. Refresh after visible changes. Add Chrome, YouTube and physical captures only after actual launches.",
-    " Added repeatable native PNG and full-size README link checks. Ran all eight gallery and WIN0 tests against the boot animation guest trace. Separate negative checks rejected broken links, duplicate screens, bad CRC and trailing data."
+    " Added repeatable native PNG and full-size README link checks. Ran all eight gallery and WIN0 tests against the boot animation guest trace. Separate negative checks rejected broken links, duplicate screens, bad CRC and trailing data.",
+    " Added Settings homepage and Display from the four-core stock-policy ARM guest after both activities rendered. Confirmed each against activity output. All ten full-size links and 40 tests passed. Both boots collected early focus too late, after BOOT_COMPLETED."
   ]
 }
