@@ -1,6 +1,6 @@
 """One private hwsim VM console, copied mid4x10-vm-join folder and uid logcat oldest first.
 
-Require the latest open midlab association, Android DHCP exchange and address
+Require the latest midlab association (open by default, WPA2 with --wpa2), Android DHCP exchange and address
 assignment. Use --reconfirm only for a cached INIT-REBOOT lease.
 Nothing here proves Internet access, physical Wi-Fi or later uptime.
 """
@@ -47,11 +47,13 @@ def fixture(console):
     return result
 
 
-def exchange(console, log, *, reconfirm=False, echo=False):
+def exchange(console, log, *, reconfirm=False, echo=False, wpa2=False):
     """Tie all DHCP stages to one NetworkStack thread following the last association."""
     steps = ("cached_lease", "reboot_request", "packet_ack") if reconfirm else ("discover", "offer", "request")
     checks = dict.fromkeys(("stack_bound", "ap_seen", "midlab_link", *steps, "ack",
                             "wlan0_address", "lease_retained", "framework_ip", "connected_state"), False)
+    if wpa2:
+        checks["wpa2_ccmp"] = False
     if echo:
         checks["echo_after_dhcp"] = False
     servers = re.findall(STAMP + rb"(?:root|0) +\d+ +\d+ I Zygote +: System server process "
@@ -82,10 +84,28 @@ def exchange(console, log, *, reconfirm=False, echo=False):
     links = list(re.finditer(wpa + rb"I wpa_supplicant: wlan0: CTRL-EVENT-CONNECTED ([^\r\n]*)", log, re.M))
     if not links or links[-1].start() < match.end():
         return checks
-    peer = re.match(rb"- Connection to (\S+) completed \[id=\d+ id_str=[^ ]*%5C%22midlab%5C%22NONE%22", links[-1][1])
+    security = b"WPA_PSK" if wpa2 else b"NONE"
+    peer = re.match(rb"- Connection to (\S+) completed \[id=\d+ id_str=[^ ]*%5C%22midlab%5C%22"
+                    + security + b"%22", links[-1][1])
     if not peer or not any(m[1] == peer[1] and m.end() < links[-1].start() for m in discoveries):
         return checks
     checks["midlab_link"] = True
+    if wpa2:
+        # Android PSK profiles allow WPA and RSN. Match the RSN-specific
+        # third message in the same association as the CCMP result.
+        ap = b"02:00:00:00:01:00"
+        first = next(m.end() for m in discoveries if m[1] == peer[1])
+        events = re.findall(wpa + rb"I wpa_supplicant: wlan0: (Associated with [^\r\n]*|"
+                            rb"(?:WPA|RSN): RX message 3 of [^\r\n]*|"
+                            rb"WPA: Key negotiation completed with [^\r\n]*|"
+                            rb"CTRL-EVENT-(?:CONNECTED|DISCONNECTED) [^\r\n]*)",
+                            log[max(first, match.end()):links[-1].start()], re.M)
+        if peer[1] != ap or events[-3:] != [
+                b"Associated with " + ap,
+                b"RSN: RX message 3 of 4-Way Handshake from " + ap + b" (ver=2)",
+                b"WPA: Key negotiation completed with " + ap + b" [PTK=CCMP GTK=CCMP]"]:
+            return checks
+        checks["wpa2_ccmp"] = True
     net = STAMP + rb"1073 +" + pid + rb" +([1-9]\d*) D (DhcpClient|IpClient/wlan0) *: ([^\r\n]*)"
     stage, thread = 0, None
     for row in re.compile(net, re.M).finditer(log, links[-1].end()):
@@ -182,7 +202,7 @@ def http_peer(log, folder, proof):
             and marker(proof.parent, proof.name, b"peer-listening\npeer-replied"))
 
 
-def link_window(log):
+def link_window(log, *, wpa2=False):
     """Five minutes of Android station polls after HTTP in the single-AP lab."""
     servers = re.findall(STAMP + rb"(?:root|0) +\d+ +\d+ I Zygote +: System server process "
                          rb"([1-9]\d*) has been created\b", log, re.M)
@@ -201,12 +221,14 @@ def link_window(log):
         return datetime.strptime("2000-" + b" ".join(prefix[:2]).decode("ascii"), "%Y-%m-%d %H:%M:%S.%f")
 
     poll = STAMP + rb"1000 +" + servers[0] + rb" +\d+ D WifiScoreCard *: BSSID update SIGNAL_POLL ([^\r\n]*)"
+    security = b"2" if wpa2 else b"0"  # WifiInfo.SECURITY_TYPE_PSK or OPEN
     identity = None
     try:
         start = previous = stamp(replies[0])
         for row in re.finditer(poll, tail, re.M):
             state = re.match(rb'ID: (-?\d+) SSID: "midlab", BSSID: 02:00:00:00:01:00, MAC: <none>, '
-                             rb'IP: /192\.0\.2\.2, Security type: 0, Supplicant state: COMPLETED,', row[1])
+                             rb'IP: /192\.0\.2\.2, Security type: '
+                             + security + rb', Supplicant state: COMPLETED,', row[1])
             current = stamp(row)
             if (not state or identity not in (None, state[1])
                     or not previous < current <= previous + timedelta(seconds=15)):
@@ -293,10 +315,10 @@ def after_boot(console, log, folder):
     return b"Broadcasting DHCPDISCOVER" in log[pos:]
 
 
-def assess(console, log, folder, *, reconfirm=False, echo=False):
+def assess(console, log, folder, *, reconfirm=False, echo=False, wpa2=False):
     checks = analyze(console, log)
     checks.update(fixture(console))
-    checks.update(exchange(console, log, reconfirm=reconfirm, echo=echo))
+    checks.update(exchange(console, log, reconfirm=reconfirm, echo=echo, wpa2=wpa2))
     if echo:
         checks["shell_echo"] = marker(folder, "echo4", b"replied")
     for key, name, value in (("shell_request", "request", b"0"), ("shell_link", "state", b"associated"),
@@ -324,6 +346,8 @@ if __name__ == "__main__":
     parser.add_argument("console", type=Path)
     parser.add_argument("join_dir", type=Path)
     parser.add_argument("logcat", nargs="+", type=Path)
+    parser.add_argument("--wpa2", action="store_true",
+                        help="Require a WPA_PSK profile, RSN handshake and CCMP on the lab AP")
     parser.add_argument("--reconfirm", action="store_true",
                         help="Require a cached INIT-REBOOT request and packet ACK instead of initial DHCP")
     parser.add_argument("--echo", action="store_true",
@@ -347,7 +371,7 @@ if __name__ == "__main__":
         console = read_local(args.console, 64 << 20)
         traces = [read_local(p, 8 << 20) for p in args.logcat if not p.is_file() or p.stat().st_size]
         log = b"\n".join(traces)
-        checks = assess(console, log, args.join_dir, reconfirm=args.reconfirm,
+        checks = assess(console, log, args.join_dir, reconfirm=args.reconfirm, wpa2=args.wpa2,
                         echo=args.echo or args.after_boot is not None or args.http_peer is not None)
         if args.after_boot:
             checks["after_boot"] = after_boot(console, log, args.after_boot)
@@ -360,7 +384,7 @@ if __name__ == "__main__":
     if args.ipclient:
         print("IpClient:", ipclient_status(args.join_dir, checks))
     if args.link_window:
-        checks["link_window"] = link_window(log)
+        checks["link_window"] = link_window(log, wpa2=args.wpa2)
     print("Confirmed:", ", ".join(key for key in checks if checks[key]) or "-")
     print("Missing or failed:", ", ".join(key for key in checks if not checks[key]) or "-")
     raise SystemExit(0 if all(checks.values()) else 2)

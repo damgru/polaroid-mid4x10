@@ -12,6 +12,7 @@
     "agent:codex"
   ],
   "notes": [
-    "WPA2 Android pair preflight passed HTTP and CCMP on both standalone ARM stations with the 300 TU AP. Booted a fresh disposable copy of the enforcing Android VM with a matched AP and framework join command. Awaiting Android lease and HTTP evidence."
+    "WPA2 Android pair preflight passed HTTP and CCMP on both standalone ARM stations with the 300 TU AP. Booted a fresh disposable copy of the enforcing Android VM with a matched AP and framework join command. Awaiting Android lease and HTTP evidence.",
+    "Guest checker now requires a WPA_PSK profile, the RSN-specific third message and pairwise and group CCMP in one association. All 31 Wi-Fi tests passed with the earlier real open capture. The protected check rejected that capture. Full VM entered Launcher3 after one RCU stall. The protected Android exchange remains unverified."
   ]
 }

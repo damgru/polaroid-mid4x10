@@ -56,6 +56,41 @@ class GuestTests(unittest.TestCase):
     def valid(self, log=GOOD, console=BOOT):
         return all(assess(console, log, self.root).values())
 
+    def test_wpa2_requires_matching_profile_and_ccmp(self):
+        ap = b"02:00:00:00:01:00"
+        header = STAMP + b"wifi 904 904 I wpa_supplicant: wlan0: "
+        associated = header + b"Associated with " + ap + b"\n"
+        rsn = header + b"RSN: RX message 3 of 4-Way Handshake from " + ap + b" (ver=2)\n"
+        keys = header + b"WPA: Key negotiation completed with " + ap + b" [PTK=CCMP GTK=CCMP]\n"
+        connected = LINK.replace(b"NONE", b"WPA_PSK").replace(b"example", ap)
+        prefix = LOG + START + BOUND + BSS.replace(b"example", ap)
+
+        def valid(events):
+            return all(assess(BOOT, prefix + events + RESULT, self.root, wpa2=True).values())
+
+        secure = associated + rsn + keys + connected
+        self.assertTrue(valid(secure))
+        self.assertFalse(self.valid(prefix + secure + RESULT))
+        self.assertFalse(all(assess(BOOT, GOOD, self.root, wpa2=True).values()))
+        for bad in (keys + associated + rsn + connected, associated + rsn + connected,
+                    associated + keys + connected, secure.replace(b"RSN:", b"WPA:"),
+                    secure.replace(b"(ver=2)", b"(ver=1)"),
+                    rsn + WPA + b"DISCONNECTED reason=3\n" + associated + keys + connected,
+                    associated + rsn + keys.replace(ap, b"example") + connected,
+                    associated + rsn + keys.replace(b"904 904", b"905 904") + connected,
+                    associated + rsn + keys + WPA + b"DISCONNECTED reason=3\n" + connected,
+                    secure + connected, secure.replace(b"WPA_PSK", b"NONE"),
+                    secure.replace(b"PTK=CCMP", b"PTK=TKIP"), secure.replace(b"GTK=CCMP", b"GTK=TKIP")):
+            self.assertFalse(valid(bad))
+        console, trace = self.root / "console", self.root / "capture"
+        console.write_bytes(BOOT)
+        trace.write_bytes(prefix + secure + RESULT)
+        script = Path(__file__).with_name("check_wifi_guest.py")
+        for flags, code in (([], 2), (["--wpa2"], 0)):
+            result = subprocess.run([sys.executable, "-B", script, *flags, console, self.root, trace],
+                                    capture_output=True)
+            self.assertEqual(result.returncode, code)
+
     def test_reconfirm(self):
         def valid(result):
             log = GOOD.replace(RESULT, result)
@@ -142,6 +177,11 @@ class GuestTests(unittest.TestCase):
                     b'Supplicant state: COMPLETED, Wi-Fi standard: 11n\n')
         rows = b"".join(poll(s) for s in range(15, 301, 15))
         self.assertTrue(link_window(reply + rows))
+        protected = rows.replace(b"Security type: 0", b"Security type: 2")
+        self.assertTrue(link_window(reply + protected, wpa2=True))
+        self.assertFalse(link_window(reply + protected))
+        self.assertFalse(link_window(reply + rows, wpa2=True))
+        self.assertFalse(link_window(reply + protected.replace(b"type: 2", b"type: 0", 1), wpa2=True))
         for bad in (b"", rows[:-len(poll(300))], rows.replace(poll(30), b""),
                     rows + WPA + b"DISCONNECTED\n", rows + WPA + b"CONNECTED\n",
                     rows + poll(299), rows + poll(301).replace(b"COMPLETED", b"DISCONNECTED")):

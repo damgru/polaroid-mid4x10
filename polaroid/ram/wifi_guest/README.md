@@ -247,3 +247,25 @@ image repeated the full test without the extra tracing. The last matching
 station poll was 305.863 seconds after the HTTP response. Both runs also
 passed the separate Android Bluetooth ON check in the same boot. Neither
 run measured simultaneous Bluetooth payload traffic or physical radios.
+
+### WPA2 on the Android station
+
+Use the [matched Android files and peer](peer.md#matching-android-17-guest)
+with a fresh after-boot guest. Add `--wpa2` to the guest checker. For
+example, after setting the positional parameters to the rotated logcat
+paths from oldest to newest, run
+
+~~~sh
+python3 -B polaroid/check_wifi_guest.py --wpa2 --no-iwifi \
+    --after-boot "$CHECK_DIR" --http-peer "$PEER_PROOF" \
+    "$CONSOLE" "$JOIN" "$@"
+~~~
+
+The default still expects the original open profile. The protected
+check requires the WPA_PSK profile and the Android supplicant's
+association, RSN third handshake message and CCMP negotiation for
+both pairwise and group traffic on the same lab BSSID. It rejects a
+WPA handshake, a stale negotiation before a disconnect and a key
+event from another PID. The NetworkStack and shell checks still apply.
+With `--link-window`, every poll must report WifiInfo security type 2
+for PSK. The open test continues to require type 0.

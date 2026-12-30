@@ -4159,7 +4159,9 @@ address assignment and WifiClientModeImpl connection state. The guest
 observer must also have exited successfully with request=0,
 state=associated and ipv4=assigned from cmd wifi status. A stale
 association or timed-out observer fails. The check prints only the
-names of conditions. It does not test Internet connectivity or WPA2.
+names of conditions. The default test uses an open network. The optional
+[WPA2 check](../ram/wifi_guest/README.md#wpa2-on-the-android-station)
+requires a separate protected run. Neither profile tests Internet access.
 
 A separate run with the earlier responder reconnected using an
 unexpired lease. In this case Android requested the cached address
