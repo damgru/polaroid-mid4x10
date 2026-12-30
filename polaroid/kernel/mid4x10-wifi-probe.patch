@@ -1,0 +1,73 @@
+--- a/drivers/staging/rtl8723bs/os_dep/ioctl_cfg80211.c
++++ b/drivers/staging/rtl8723bs/os_dep/ioctl_cfg80211.c
+@@ -2714,0 +2715,4 @@
++	if (!wiphy->bands[NL80211_BAND_2GHZ]) {
++		ret = -ENOMEM;
++		goto free_wiphy;
++	}
+@@ -2756 +2760,2 @@
+- free_wiphy:
++free_wiphy:
++	kfree(wiphy->bands[NL80211_BAND_2GHZ]);
+--- a/drivers/staging/rtl8723bs/os_dep/os_intfs.c
++++ b/drivers/staging/rtl8723bs/os_dep/os_intfs.c
+@@ -761 +760,0 @@
+-	int ret = _SUCCESS;
+@@ -770,15 +769,2 @@
+-	/* Tell the network stack we exist */
+-	if (register_netdev(pnetdev) != 0) {
+-		ret = _FAIL;
+-		goto error_register_netdev;
+-	}
+-
+-	return ret;
+-
+-error_register_netdev:
+-
+-	rtw_free_drv_sw(padapter);
+-
+-	rtw_free_netdev(pnetdev);
+-
+-	return ret;
++	/* Probe owns the adapter until registration succeeds. */
++	return register_netdev(pnetdev) ? _FAIL : _SUCCESS;
+--- a/drivers/staging/rtl8723bs/os_dep/sdio_intf.c
++++ b/drivers/staging/rtl8723bs/os_dep/sdio_intf.c
+@@ -221,0 +222,2 @@
++static void rtw_sdio_if1_deinit(struct adapter *if1);
++
+@@ -281 +283,4 @@
+-	rtw_wdev_alloc(padapter, dvobj_to_dev(dvobj));
++	if (rtw_wdev_alloc(padapter, dvobj_to_dev(dvobj))) {
++		rtw_sdio_if1_deinit(padapter);
++		return NULL;
++	}
+@@ -358 +363,2 @@
+-	if (status != _SUCCESS)
++	if (status != _SUCCESS) {
++		rtw_wdev_unregister(if1->rtw_wdev);
+@@ -359,0 +366 @@
++	}
+@@ -362,4 +369,2 @@
+-	if (status != _SUCCESS)
+-		goto free_netdev;
+-
+-	status = _SUCCESS;
++	if (status == _SUCCESS)
++		return 0;
+@@ -367,3 +372 @@
+-free_netdev:
+-	if (status != _SUCCESS)
+-		rtw_unregister_netdevs(dvobj);
++	rtw_unregister_netdevs(dvobj);
+@@ -371,2 +374 @@
+-	if (status != _SUCCESS && if1)
+-		rtw_sdio_if1_deinit(if1);
++	rtw_sdio_if1_deinit(if1);
+@@ -375,2 +377 @@
+-	if (status != _SUCCESS)
+-		sdio_dvobj_deinit(func);
++	sdio_dvobj_deinit(func);
+@@ -378 +379 @@
+-	return status == _SUCCESS ? 0 : -ENODEV;
++	return -ENODEV;

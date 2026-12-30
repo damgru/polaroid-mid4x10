@@ -1134,6 +1134,34 @@ three busy states preserved the original bytes. All seven cases failed
 on the resume-only module. This checks neither physical register writes
 nor Android MAC randomization. The station profile still lacks IWifi.
 
+### RTL8723BS SDIO probe rollback
+
+Apply the third patch after the resume and station address changes
+in the same private Linux 7.3.9 tree, before building the SD profile.
+
+```sh
+patch="$PWD/polaroid/kernel/mid4x10-wifi-probe.patch"
+git -C "$MMU_SRC" apply --check --unidiff-zero "$patch"
+git -C "$MMU_SRC" apply --unidiff-zero "$patch"
+# After rebuilding, with WIFI_ARM_MODULE and WIFI_ARM_ETH as above
+PYTHONPATH=polaroid python3 -B -m unittest -v test_wifi_probe test_wifi_address test_wifi_resume
+```
+
+The driver previously ignored rtw_wdev_alloc errors and could register
+a netdev without a wireless device. A failed register_netdev also freed
+the adapter before the caller finished using it. The probe now owns
+cleanup. It stops on missing 2.4 GHz band data, releases the band on
+registration failure and unregisters a registered wiphy exactly once.
+
+The Unicorn test enters rtw_drv_init in the compiled ARM module and
+simulates kernel allocation, registration, hardware and IRQ callbacks.
+It checks the order and addresses of releases, the return code and the
+SDIO driver data pointer. The previous module failed six cases covering
+PHY allocation, band allocation, PHY registration, wireless device
+allocation, naming and netdev registration. The IRQ failure and success
+controls passed on both versions. These checks do not exercise physical
+SDIO enumeration or Android network discovery.
+
 ### Realtek H5 reset errors
 
 For the patched radio or network SD build, use a private Linux 7.3.9

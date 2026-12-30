@@ -2243,10 +2243,10 @@ for the simulated register and pixel checks.
 **First-stage radio drivers on the SD image.** Add `--dw-radio "$RADIO_PRIVATE"`
 to the combined DW card command above. Use the
 [private firmware and module layout](android/README.md#rtl8723bs-first-stage-modules-and-firmware)
-and build r8723bs for the same kernel with both the
-[resume](kernel/README.md#rtl8723bs-sdio-resume-errors) and
-[station address](kernel/README.md#rtl8723bs-station-address-before-first-open)
-patches. The packer strips debug information from in-memory module
+and build r8723bs for the same kernel with the
+[resume](kernel/README.md#rtl8723bs-sdio-resume-errors),
+[station address](kernel/README.md#rtl8723bs-station-address-before-first-open) and
+[probe rollback](kernel/README.md#rtl8723bs-sdio-probe-rollback) patches. The packer strips debug information from in-memory module
 copies with llvm-objcopy. It checks module metadata, not patch provenance.
 Keep this diagnostic image private. It sets `printk.devkmsg=on` because
 the default burst limit hid the later module and boot UUID messages.
@@ -2256,7 +2256,7 @@ wrong capacity and wrong data UUID stopped boot before mounting.
 With the matching card, init loaded all six drivers and dependencies
 in order before confirming the boot partition and reaching second stage.
 We compared 13 ramdisk files with the prepared inputs and reran the ARM
-resume and address tests on r8723bs.ko extracted from the card.
+probe, resume and address tests on r8723bs.ko extracted from the card.
 The loader handoff keeps radio SDIO and UART disabled. Unlike the
 synthetic radio test, this run loads no test module and proves neither
 firmware requests nor a working wireless link.

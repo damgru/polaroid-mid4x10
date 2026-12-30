@@ -1,0 +1,19 @@
+{
+  "tadu": 2,
+  "id": "t-dc2862e6-b325-44ac-b02d-79048782d4e1",
+  "title": "Handle RTL8723BS cfg80211 and netdev registration failures in SDIO probe",
+  "state": "done",
+  "category": "kernel",
+  "type": "bug",
+  "priority": "high",
+  "created": "2026-12-30",
+  "started": "2026-12-30",
+  "assignees": [
+    "agent:codex"
+  ],
+  "closed": "2026-12-30",
+  "result": "Handle RTL8723BS cfg80211 and netdev registration failures in SDIO probe",
+  "evidence": [
+    "ARMv7 probe failed six of eight scenarios before patch. All seven injected errors and successful registration passed after rebuilding Linux 7.3.9 module. Guarded SD QEMU reached Android 17 second stage. Verified 13 ramdisk files and passed five ARM tests on extracted module. No physical SDIO test."
+  ]
+}
