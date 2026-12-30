@@ -321,6 +321,13 @@ def fallback_home_ms(log):
     return int(elapsed)
 
 
+def check_screen_hold(log):
+    """The VM-only screen lock must bracket the wake probe exactly once."""
+    events = re.findall(rb"^MID4X10-(screen-hold|awake|wake-result=\d+|screen-released)\r*$", log, re.M)
+    require(events == [b"screen-hold", b"awake", b"wake-result=0", b"screen-released"],
+            "incomplete discharge screen hold")
+
+
 def check_preload_setting(log, *, stock):
     """Match the server's acknowledgement, never the serial command echo."""
     starts = list(re.finditer(rb"^I/boot_progress_pms_ready\( *(\d+)\): \d+\r*$", log, re.M))
@@ -626,6 +633,8 @@ def boot(tmp, build, work, card, path, r2, base, blob, *, radio=False, trace_rng
         if lvds:
             check_lvds_renderer(normal)
             check_preload_setting(normal, stock=stock_preload)
+        if pmic_state == "discharge":
+            check_screen_hold(normal)
         enabled = verify_boot_completed(normal, secure)
         if early_home:
             from tee_image import verify_early_home

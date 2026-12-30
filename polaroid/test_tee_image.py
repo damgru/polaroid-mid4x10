@@ -236,7 +236,7 @@ class ProductTest(unittest.TestCase):
             verify_client(secure, log)
 
     def test_wake_waits_for_screen_and_refuses_credentials(self):
-        from ram.secure_guest import EARLY_WAKE, WAKE, WAKE_REPORT, lvds_wake_command
+        from ram.secure_guest import EARLY_WAKE, RELEASE_SCREEN, WAKE, lvds_wake_command
 
         mock = b"""
 getprop() { echo 1; }
@@ -267,7 +267,9 @@ cmd() { test "$*" = "window dismiss-keyguard" && echo request; }
             command = lvds_wake_command(early=early, discharging=True)
             self.assertEqual(command.count(b"mStayOn=false"), 1)
             self.assertNotIn(b"mStayOn=true", command)
-            probe = command.split(WAKE_REPORT, 1)[0]
+            self.assertEqual(command.count(RELEASE_SCREEN), 1)
+            self.assertLess(command.index(b"ready=$?"), command.index(RELEASE_SCREEN))
+            probe = command.split(b"; ready=$?", 1)[0]
             for power, kind, expected in (("false", "NONE", True), ("true", "NONE", False),
                                           ("false", "PIN", False)):
                 run = subprocess.run(["sh"], input=mock + probe,

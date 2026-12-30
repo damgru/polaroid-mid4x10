@@ -195,12 +195,22 @@ EARLY_HOME = (EARLY_WAKE + WAKE_REPORT + DRAW_WAIT
               + DW_WINDOW_SAMPLE.replace(b"MID4X10-window-", b"MID4X10-early-window-"))
 
 
+# Only in disposable LVDS guests. On battery, the lock screen can time
+# out before SystemUI completes the very first OFF -> LOCKSCREEN transition.
+HOLD_SCREEN = (b"cmd power set-wakelock acquire SCREEN_BRIGHT_WAKE_LOCK "
+               b"&& echo MID4X10-screen-hold\n")
+RELEASE_SCREEN = (b"cmd power set-wakelock release SCREEN_BRIGHT_WAKE_LOCK "
+                  b"&& echo MID4X10-screen-released; ")
+
+
 def lvds_wake_command(*, early, discharging):
     """Match PowerManager's effective stay-on state for this guest."""
     command = EARLY_HOME if early else DW_DESKTOP
     if discharging:
         # The global setting only takes effect when a charger is connected.
-        return command.replace(b"mStayOn=true", b"mStayOn=false")
+        command = command.replace(b"mStayOn=true", b"mStayOn=false")
+        # Save the wake result before releasing, including on a failed probe.
+        return command.replace(START_INFO, RELEASE_SCREEN + START_INFO)
     return command
 
 
@@ -465,6 +475,8 @@ def boot(tmp, bios, kernel, ram, bootargs, *, card=None, timeout=45, rng=False, 
                     vm.stdin.write(b"echo MID4X10-battery-start; dumpsys -t 45 battery && "
                                    b"echo MID4X10-battery-end || echo MID4X10-battery-error\n")
                     if lvds_home:
+                        if discharging:
+                            vm.stdin.write(HOLD_SCREEN)
                         vm.stdin.write(BRIGHTNESS_SWEEP)
                     vm.stdin.flush()
                     checking_battery = True

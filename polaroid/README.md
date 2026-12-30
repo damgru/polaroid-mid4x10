@@ -5395,7 +5395,20 @@ checks when `--dw-pmic-state` is absent.
 
 The wake probe checks PowerManager's effective `mStayOn` value. On battery
 it expects false even with `stay_on_while_plugged_in=7`. The same screen,
-credential and Launcher3 checks still apply.
+credential and Launcher3 checks still apply. In the first unplugged
+capture the screen timed out during the OFF to LOCKSCREEN transition.
+Even a successful start of Settings left the lock screen in front.
+
+In disposable discharge guests the console now holds a
+`SCREEN_BRIGHT_WAKE_LOCK` for the display test. It releases it after
+the focus probe, including when that probe reports failure. The check
+requires exactly one hold, wake, successful focus result and release
+in order. The capture replay used the console commands after enabling
+the percentage display instead of running the brightness sweep. It
+finished OFF to LOCKSCREEN, verified a credential-free test profile,
+reached Launcher3 and returned the wake lock count to zero before
+the first window dump. This test deliberately prevents a display
+timeout. It measures neither idle power nor physical suspend.
 
 Two quad ARMv7, 1 GiB LVDS guests booted from private SD snapshots with
 the board modules. The capture runs used custom console commands in

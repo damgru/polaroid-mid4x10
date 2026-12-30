@@ -1118,6 +1118,18 @@ cmd() { echo "$i $*"; }
                     event.replace(b"$ ", b"$ echo "), b"extra " + event, event.replace(b"]", b"] extra")):
             self.assertIsNone(early_home_server(ready + bad))
 
+    def test_discharge_screen_hold(self):
+        from monitor_slot import check_screen_hold
+        hold = b"MID4X10-screen-hold\r\n"
+        release = b"MID4X10-screen-released\r\n"
+        wake = b"MID4X10-awake\r\nMID4X10-wake-result=0\r\n"
+        check_screen_hold(secure_guest.HOLD_SCREEN + hold + wake + release)
+        for bad in (wake + release, hold + wake, hold + hold + wake + release,
+                    hold + release + wake, hold + wake.replace(b"=0", b"=1") + release,
+                    b"echo " + hold + wake + release):
+            with self.assertRaisesRegex(ValueError, "screen hold"):
+                check_screen_hold(bad)
+
     def test_dw_desktop_commands(self):
         from io import BytesIO
         from unittest.mock import Mock
@@ -1130,9 +1142,10 @@ cmd() { echo "$i $*"; }
                     b"from=OFF, to=LOCKSCREEN, value=1.0, transitionState=FINISHED, ownerName=test)\n")
         with self.assertRaisesRegex(ValueError, "requires --dw-desktop"):
             early(Path("unused"), dw_early_home=True)
-        for first, last, stock, sample in ((complete, sweep, False, False), (sweep, complete, False, False),
-                                           (complete, sweep, True, False), (sweep + unlocked, complete, False, True),
-                                           (unlocked + sweep, complete, True, True)):
+        cases = ((complete, sweep, False, False), (sweep, complete, False, False),
+                 (complete, sweep, True, False), (sweep + unlocked, complete, False, True),
+                 (unlocked + sweep, complete, True, True))
+        for first, last, stock, sample, discharge in [(*case, d) for case in cases for d in (False, True)]:
             with tempfile.TemporaryDirectory() as tmp:
                 root = Path(tmp)
                 console = root / "normal.log"
@@ -1159,7 +1172,12 @@ cmd() { echo "$i $*"; }
                                       relocated_tree=root, split_monitor=True, rng=True, lvds=True,
                                       health=True, desktop=True, brightness=True, stop=b"done",
                                       stock_preload=stock, early_home=sample, usb=sample,
-                                      wakeup_stats=sample, skip_idle=True)
+                                      wakeup_stats=sample, skip_idle=True, discharging=discharge)
+                self.assertEqual(sent[3].count(secure_guest.HOLD_SCREEN), int(discharge))
+                self.assertEqual(sent[5].count(secure_guest.RELEASE_SCREEN), int(discharge))
+                if discharge:
+                    self.assertLess(sent[3].index(secure_guest.HOLD_SCREEN), sent[3].index(b"set-brightness"))
+                wake = secure_guest.lvds_wake_command(early=sample, discharging=discharge)
                 self.assertEqual(sent[1], b"")
                 self.assertIn(b"am_proc_bound:I", sent[2])
                 self.assertIn(b"MidRenderDelete:I", sent[2])
@@ -1185,12 +1203,12 @@ cmd() { echo "$i $*"; }
                 if sample:
                     self.assertNotIn(b"dumpsys -t 45 usb", sent[3])
                     self.assertEqual(sent[4].count(b"dumpsys -t 45 usb"), 1)
-                    self.assertLess(sent[4].index(b"dumpsys -t 45 usb"), sent[4].index(secure_guest.EARLY_HOME))
-                    self.assertEqual(sent[4].count(secure_guest.EARLY_HOME), 1)
+                    self.assertLess(sent[4].index(b"dumpsys -t 45 usb"), sent[4].index(wake))
+                    self.assertEqual(sent[4].count(wake), 1)
                     self.assertEqual(sent[5], sent[4] + secure_guest.DW_WINDOW_SAMPLE)
                     self.assertEqual(sent[5].count(b"cmd window dismiss-keyguard"), 1)
                 else:
-                    self.assertEqual(sent[5].count(secure_guest.DW_DESKTOP), 1)
+                    self.assertEqual(sent[5].count(wake), 1)
                 self.assertEqual(stream.getvalue(), sent[5])
                 self.assertNotIn(b"bluetooth_manager", sent[5])
 

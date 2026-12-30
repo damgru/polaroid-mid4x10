@@ -1,0 +1,19 @@
+{
+  "tadu": 2,
+  "id": "t-72b0a8fa-a4f3-41a5-b286-470c5b130d89",
+  "title": "Wake LVDS discharge guest after an interrupted OFF to LOCKSCREEN transition",
+  "state": "done",
+  "category": "general",
+  "type": "task",
+  "priority": "high",
+  "created": "2026-12-30",
+  "started": "2026-12-30",
+  "assignees": [
+    "agent:codex"
+  ],
+  "closed": "2026-12-30",
+  "result": "Wake LVDS discharge guest after an interrupted OFF to LOCKSCREEN transition",
+  "evidence": [
+    "Reproduced canceled OFF to LOCKSCREEN and screen timeout at 56%. In the repeated ARMv7 guest the bright wake lock held through the first transition, focus succeeded, reference count returned to zero and verify_early_home accepted Launcher3. The 332-test suite completed with 78 optional skips."
+  ]
+}
