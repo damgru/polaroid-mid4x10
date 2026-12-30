@@ -137,3 +137,12 @@ Wybierz filtr Images i poczekaj na miniaturę MID4X10.png. Na ekranie
 Zapisz `downloads.png`, a potem wykonaj etap `remove`. Zrzuty przedstawiają
 ten sam wzór z dwóch prób w tej samej maszynie. Plik powstał lokalnie.
 Próba nie obejmuje pobierania danych z internetu.
+
+W drugiej próbie przed włączeniem filtra zapisz widok całego katalogu
+jako `downloads-stale.png`, jeśli Pliki nadal pokazują usunięte foldery
+testowe. Porównaj ich nazwy z listą katalogów na dysku i zapytaniem do
+MediaStore. Po poprawce powtórz test bez ręcznego skanowania i zastąp
+widok błędu aktualnym wynikiem wraz z podpisem. Po etapie `remove`
+zapisz `download-deleted.png` z napisem „Reopened and deleted”.
+Sprawdź w logu zmianę procesu oraz znaczniki `MID4X10-download-deleted`
+i `MID4X10-download-ok`. Widoczny obraz pozostaje w pamięci aplikacji.

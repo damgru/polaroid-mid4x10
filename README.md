@@ -38,6 +38,10 @@ Zrzuty z różnych prób na ARMv7 z 1 GB RAM. Kliknij obraz, żeby zobaczyć pe�
 | --- | --- |
 | [![Aplikacja odczytała widok gór nad wodą i potwierdziła zgodność 57 600 pikseli](polaroid/gallery/download-probe.png)](polaroid/gallery/download-probe.png) | [![Miniatura MID4X10.png w systemowym widoku Downloads po wybraniu Images](polaroid/gallery/downloads.png)](polaroid/gallery/downloads.png) |
 
+| Błąd w Pobranych · usunięte foldery nadal na liście | Ponowny odczyt i usunięcie PNG po restarcie aplikacji |
+| --- | --- |
+| [![Pobrane pokazują cztery nieistniejące już foldery testowe i miniaturę istniejącego PNG](polaroid/gallery/downloads-stale.png)](polaroid/gallery/downloads-stale.png) | [![Aplikacja potwierdza ponowny odczyt, porównanie 57 600 pikseli i usunięcie pliku](polaroid/gallery/download-deleted.png)](polaroid/gallery/download-deleted.png) |
+
 | Otwieranie aplikacji testowej | WebView · nieudana próba odtwarzania |
 | --- | --- |
 | [![Ekran startowy aplikacji MidWebProbe z ikoną Androida](polaroid/gallery/webview-start.png)](polaroid/gallery/webview-start.png) | [![Przycisk odtwarzania pozostał na ekranie mimo dekodowania filmu](polaroid/gallery/video-poster.png)](polaroid/gallery/video-poster.png) |
@@ -50,7 +54,7 @@ Ustawienia otworzyliśmy poleceniami Androida. Odczyty 97% i 56% pochodzą z odd
 
 Android zainstalował naszą [aplikację testową](polaroid/README.md#armv7-split-apk-on-android-17-in-qemu) z dwóch plików APK. Pierwszy zawiera kod Javy, a drugi bibliotekę ARMv7. Zielony napis pojawia się po wywołaniu funkcji z tej biblioteki.
 
-Obraz gór powstał w aplikacji testowej. Android pokazał jego miniaturę w Pobranych. Po ponownym uruchomieniu aplikacja odczytała obraz i usunęła go. [Opis testu pamięci](polaroid/README.md#android-storage-accounting-and-scoped-downloads) zawiera też pomiary zajętego miejsca.
+Obraz gór powstał w aplikacji testowej. Android pokazał jego miniaturę w Pobranych. Po odświeżeniu indeksu zniknęły cztery wpisy po usuniętych folderach, a PNG pozostał. Po restarcie aplikacja odczytała plik, sprawdziła wszystkie piksele i usunęła go. Na ekranie „Reopened and deleted” widać jeszcze obraz z pamięci aplikacji. [Opis testu pamięci](polaroid/README.md#android-storage-accounting-and-scoped-downloads) zawiera też pomiary zajętego miejsca.
 
 W nieudanej próbie WebView zdekodował pierwszą klatkę, ale w oknie pozostał przycisk odtwarzania. W drugim teście odtwarzacz wyświetlił lokalny film VP9 z dźwiękiem Opus. Kolorowe pola pozwalają sprawdzić, czy obraz zmienia się w trakcie odtwarzania. Chrome i YouTube czekają na osobne próby.
 

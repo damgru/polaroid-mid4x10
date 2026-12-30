@@ -19,6 +19,7 @@
     "Added 1024x600 WIN0 frames of Settings at 97% charging and the lock screen at 56% on battery. Checked both against BatteryService, rendered six pairs and verified all twelve PNGs. The discharge guest reported successful Settings start behind keyguard.",
     "Published a matched Settings comparison at 97% Charging and 56% Not charging after verified Launcher3 focus. Added the Settings splash at 56% next to the lock screen. Fourteen native frames in seven pairs, all checked manually and by tests.",
     "Refreshed Launcher3 and added the split APK JNI result and its App info on the four-core Android 17 OP-TEE VM. Verified 16 native frames with unique pixels, 8 Markdown rows and links. Keep app-specific and physical captures pending real runs.",
-    "Added the app reading its own PNG and the image-filtered Downloads view from two runs in the same Android 17 VM. All 18 WIN0 PNGs and README links checked."
+    "Added the app reading its own PNG and the image-filtered Downloads view from two runs in the same Android 17 VM. All 18 WIN0 PNGs and README links checked.",
+    "Verified the second Downloads run against distinct app processes and MediaStore queries. Published the stale directory view and successful PNG removal, 20 unique 1024x600 frames across ten pairs. Refresh the unfiltered view after automatic index cleanup works."
   ]
 }
