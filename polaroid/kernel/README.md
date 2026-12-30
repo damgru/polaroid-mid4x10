@@ -1162,6 +1162,40 @@ allocation, naming and netdev registration. The IRQ failure and success
 controls passed on both versions. These checks do not exercise physical
 SDIO enumeration or Android network discovery.
 
+### RTL8723BS cfg80211 scans
+
+Apply after the three Wi-Fi patches above in a private Linux 7.3.9 tree.
+
+```sh
+patch="$PWD/polaroid/kernel/mid4x10-wifi-scan.patch"
+git -C "$MMU_SRC" apply --check --unidiff-zero "$patch"
+git -C "$MMU_SRC" apply --unidiff-zero "$patch"
+# After rebuilding, with WIFI_ARM_MODULE and WIFI_ARM_ETH as above
+PYTHONPATH=polaroid python3 -B -m unittest -v test_wifi_scan test_wifi_probe test_wifi_address test_wifi_resume
+```
+
+The previous scan handler published the request before waking the radio.
+Some refusals reported cached results as a fresh scan. Other errors
+left the rejected request in the driver. The new handler returns an
+error on refusal and publishes a request only after queue acceptance.
+The MLME lock covers submission and publication. Submission takes the
+scanned network queue lock, so it must run outside scan_req_lock.
+BSS reporting takes the queue lock before reading the request under
+scan_req_lock.
+
+The ARM test runs the compiled scan, channel lookup and completion
+handlers with simulated power, allocation and survey submission. It
+checks eight refusal paths, four invalid lists, a directed SSID,
+lists with one, two, four, five and
+fourteen channels, and a mixed list with an aborted completion.
+The command retains passive flags and excludes disabled or unsupported
+channels. The existing six repeats for one channel and three repeats
+for two to four channels are preserved. Larger lists previously
+selected the default plan. Every accepted case also attempts a second
+request and repeats completion to check ownership. This covers the
+command boundary only. It does not measure RF behavior or discover
+a real access point.
+
 ### Realtek H5 reset errors
 
 For the patched radio or network SD build, use a private Linux 7.3.9

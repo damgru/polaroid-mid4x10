@@ -1,0 +1,19 @@
+{
+  "tadu": 2,
+  "id": "t-2098d2a3-576f-49ab-9e2c-4c90131a928b",
+  "title": "Submit RTL8723BS cfg80211 scans only when accepted and preserve requested channels",
+  "state": "done",
+  "category": "kernel",
+  "type": "bug",
+  "priority": "high",
+  "created": "2026-12-30",
+  "started": "2026-12-30",
+  "assignees": [
+    "agent:codex"
+  ],
+  "closed": "2026-12-30",
+  "result": "Submit RTL8723BS cfg80211 scans only when accepted and preserve requested channels",
+  "evidence": [
+    "All 19 ARMv7 scan scenarios passed on the SD ramdisk module, including overlapping requests, repeated completion, directed SSID and passive channel flags. Previous module failed the same scenarios. Four patches reproduced the compiled source. QEMU reached Android 17 second stage and preserved all sectors. No RF test."
+  ]
+}

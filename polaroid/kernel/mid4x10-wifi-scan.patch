@@ -1,0 +1,183 @@
+--- a/drivers/staging/rtl8723bs/os_dep/ioctl_cfg80211.c
++++ b/drivers/staging/rtl8723bs/os_dep/ioctl_cfg80211.c
+@@ -235 +235 @@
+-	/* spin_lock_bh(&pwdev_priv->scan_req_lock); */
++	spin_lock_bh(&adapter_wdev_data(padapter)->scan_req_lock);
+@@ -261 +261 @@
+-	/* spin_unlock_bh(&pwdev_priv->scan_req_lock); */
++	spin_unlock_bh(&adapter_wdev_data(padapter)->scan_req_lock);
+@@ -1163,2 +1163,2 @@
+-static int cfg80211_rtw_scan(struct wiphy *wiphy
+-	, struct cfg80211_scan_request *request)
++static int cfg80211_rtw_scan(struct wiphy *wiphy,
++			     struct cfg80211_scan_request *request)
+@@ -1167,7 +1167 @@
+-	int i;
+-	u8 _status = false;
+-	int ret = 0;
+-	struct ndis_802_11_ssid *ssid = NULL;
+-	struct rtw_ieee80211_channel ch[RTW_CHANNEL_SCAN_AMOUNT];
+-	u8 survey_times = 3;
+-	u8 survey_times_for_one_ch = 6;
++	struct rtw_ieee80211_channel ch[RTW_CHANNEL_SCAN_AMOUNT] = {};
+@@ -1175,4 +1169 @@
+-	int j = 0;
+-	bool need_indicate_scan_done = false;
+-
+-	struct adapter *padapter;
++	struct ndis_802_11_ssid *ssid;
+@@ -1180,0 +1172,2 @@
++	struct adapter *padapter;
++	int i, count = 0, repeats, ret = -EBUSY;
+@@ -1182,4 +1175,2 @@
+-	if (!ndev) {
+-		ret = -EINVAL;
+-		goto exit;
+-	}
++	if (!ndev || !request->n_channels || request->n_channels > ARRAY_SIZE(ch))
++		return -EINVAL;
+@@ -1190 +1180,0 @@
+-/* endif */
+@@ -1192,11 +1182,3 @@
+-	spin_lock_bh(&pwdev_priv->scan_req_lock);
+-	pwdev_priv->scan_request = request;
+-	spin_unlock_bh(&pwdev_priv->scan_req_lock);
+-
+-	if (check_fwstate(pmlmepriv, WIFI_AP_STATE)) {
+-		if (check_fwstate(pmlmepriv, WIFI_UNDER_WPS | _FW_UNDER_SURVEY |
+-					     _FW_UNDER_LINKING)) {
+-			need_indicate_scan_done = true;
+-			goto check_need_indicate_scan_done;
+-		}
+-	}
++	if (check_fwstate(pmlmepriv, WIFI_AP_STATE) &&
++	    check_fwstate(pmlmepriv, WIFI_UNDER_WPS))
++		return -EBUSY;
+@@ -1206,2 +1188,2 @@
+-		need_indicate_scan_done = true;
+-		goto check_need_indicate_scan_done;
++		ret = -EIO;
++		goto out;
+@@ -1210,10 +1192,2 @@
+-	if (request->ie && request->ie_len > 0)
+-		rtw_cfg80211_set_probe_req_wpsp2pie(padapter, (u8 *)request->ie, request->ie_len);
+-
+-	if (check_fwstate(pmlmepriv, _FW_UNDER_SURVEY)) {
+-		need_indicate_scan_done = true;
+-		goto check_need_indicate_scan_done;
+-	} else if (check_fwstate(pmlmepriv, _FW_UNDER_LINKING)) {
+-		ret = -EBUSY;
+-		goto check_need_indicate_scan_done;
+-	}
++	if (check_fwstate(pmlmepriv, _FW_UNDER_SURVEY | _FW_UNDER_LINKING))
++		goto out;
+@@ -1227,4 +1201,2 @@
+-		if (passtime > 12000) {
+-			need_indicate_scan_done = true;
+-			goto check_need_indicate_scan_done;
+-		}
++		if (passtime > 12000)
++			goto out;
+@@ -1233,3 +1205,22 @@
+-	if (rtw_is_scan_deny(padapter)) {
+-		need_indicate_scan_done = true;
+-		goto check_need_indicate_scan_done;
++	if (rtw_is_scan_deny(padapter))
++		goto out;
++
++	/* Keep the short survey dwell policy without widening larger scans. */
++	repeats = request->n_channels == 1 ? 6 : request->n_channels <= 4 ? 3 : 1;
++	for (i = 0; i < request->n_channels; i++) {
++		struct ieee80211_channel *channel = request->channels[i];
++		int j;
++
++		if (channel->flags & IEEE80211_CHAN_DISABLED ||
++		    rtw_ch_set_search_ch(padapter->mlmeextpriv.channel_set,
++					 channel->hw_value) < 0)
++			continue;
++
++		for (j = 0; j < repeats; j++) {
++			ch[count].hw_value = channel->hw_value;
++			ch[count++].flags = channel->flags;
++		}
++	}
++	if (!count) {
++		ret = -EINVAL;
++		goto out;
+@@ -1241 +1232 @@
+-		goto check_need_indicate_scan_done;
++		goto out;
+@@ -1243,0 +1235,3 @@
++	if (request->ie && request->ie_len > 0)
++		rtw_cfg80211_set_probe_req_wpsp2pie(padapter, (u8 *)request->ie, request->ie_len);
++
+@@ -1250,7 +1244 @@
+-	/* parsing channels, n_channels */
+-	memset(ch, 0, sizeof(struct rtw_ieee80211_channel) * RTW_CHANNEL_SCAN_AMOUNT);
+-	for (i = 0; i < request->n_channels && i < RTW_CHANNEL_SCAN_AMOUNT; i++) {
+-		ch[i].hw_value = request->channels[i]->hw_value;
+-		ch[i].flags = request->channels[i]->flags;
+-	}
+-
++	/* Serialize submission with survey completion and timeout. */
+@@ -1258,11 +1246,4 @@
+-	if (request->n_channels == 1) {
+-		for (i = 1; i < survey_times_for_one_ch; i++)
+-			memcpy(&ch[i], &ch[0], sizeof(struct rtw_ieee80211_channel));
+-		_status = rtw_sitesurvey_cmd(padapter, ssid, RTW_SSID_SCAN_AMOUNT, ch, survey_times_for_one_ch);
+-	} else if (request->n_channels <= 4) {
+-		for (j = request->n_channels - 1; j >= 0; j--)
+-			for (i = 0; i < survey_times; i++)
+-				memcpy(&ch[j * survey_times + i], &ch[j], sizeof(struct rtw_ieee80211_channel));
+-		_status = rtw_sitesurvey_cmd(padapter, ssid, RTW_SSID_SCAN_AMOUNT, ch, survey_times * request->n_channels);
+-	} else {
+-		_status = rtw_sitesurvey_cmd(padapter, ssid, RTW_SSID_SCAN_AMOUNT, NULL, 0);
++	spin_lock_bh(&pwdev_priv->scan_req_lock);
++	if (pwdev_priv->scan_request) {
++		spin_unlock_bh(&pwdev_priv->scan_req_lock);
++		goto unlock;
+@@ -1270 +1251 @@
+-	spin_unlock_bh(&pmlmepriv->lock);
++	spin_unlock_bh(&pwdev_priv->scan_req_lock);
+@@ -1272,2 +1253,2 @@
+-	if (!_status)
+-		ret = -1;
++	if (check_fwstate(pmlmepriv, _FW_UNDER_SURVEY | _FW_UNDER_LINKING))
++		goto unlock;
+@@ -1275,5 +1256,4 @@
+-check_need_indicate_scan_done:
+-	kfree(ssid);
+-	if (need_indicate_scan_done) {
+-		rtw_cfg80211_surveydone_event_callback(padapter);
+-		rtw_cfg80211_indicate_scan_done(padapter, false);
++	/* Submission takes scanned_queue.lock, above scan_req_lock in BSS reporting. */
++	if (!rtw_sitesurvey_cmd(padapter, ssid, RTW_SSID_SCAN_AMOUNT, ch, count)) {
++		ret = -EIO;
++		goto unlock;
+@@ -1281 +1261,8 @@
+-
++	spin_lock_bh(&pwdev_priv->scan_req_lock);
++	pwdev_priv->scan_request = request;
++	spin_unlock_bh(&pwdev_priv->scan_req_lock);
++	ret = 0;
++unlock:
++	spin_unlock_bh(&pmlmepriv->lock);
++	kfree(ssid);
++out:
+@@ -1283,2 +1269,0 @@
+-
+-exit:
+--- a/drivers/staging/rtl8723bs/core/rtw_mlme_ext.c
++++ b/drivers/staging/rtl8723bs/core/rtw_mlme_ext.c
+@@ -175 +175 @@
+-	for (i = 0; ch_set[i].channel_num != 0; i++) {
++	for (i = 0; i < MAX_CHANNEL_NUM && ch_set[i].channel_num; i++)
+@@ -177,2 +177 @@
+-			break;
+-	}
++			return i;
+@@ -180,3 +179 @@
+-	if (i >= ch_set[i].channel_num)
+-		return -1;
+-	return i;
++	return -1;
