@@ -139,6 +139,7 @@ def audit_variant(fs, variant, *, codec2_aidl=False, adb_auth=False):
     runtime = "/system/lib/libandroid_runtime.so"
     if not vm and fs.read("stat", runtime):
         library = fs.contents(runtime, limit=32 * 2**20)
+        require(b"MID4X10-quota-dir" not in library, "VM project ID probe in tablet image")
         for probe in ("ApkAssets", "AssetManager"):
             require((probe + "Time").encode() not in library, f"VM {probe} timing probe in tablet image")
     expected = {f"/system/vendor/apex/{name}.apex" for name in VM_HAL} if vm else set()

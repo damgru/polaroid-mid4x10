@@ -5634,6 +5634,40 @@ filesystem integrity, stale staging files or final free space. Plan additional
 space for filesystem metadata, ART compilation, updates, apps and user data.
 The small init test disk does not establish that the full product fits.
 
+### MediaProvider directory ownership in a disposable VM
+
+For the Android 17 ARMv7 userdebug guest only, use a separate checkout
+and apply the diagnostic patch before building the system. Keep the
+library, raw system and serial log outside this repository.
+
+~~~sh
+git -C "$AOSP/frameworks/base" apply --check "$PWD/polaroid/android/mid4x10-vm-media-projects.patch" &&
+    git -C "$AOSP/frameworks/base" apply "$PWD/polaroid/android/mid4x10-vm-media-projects.patch"
+# In the configured VM build shell
+m libandroid_runtime systemimage
+~~~
+
+Include `StorageManager:W` and `am_proc_start:I` in the boot logcat
+filter. Select the PID and UID from the user 0 process start event for
+`com.android.providers.media.module`. Match both against the
+`MID4X10-quota-dir` lines. Treat a restart as a separate sample.
+
+| Directory number | Path in the provider process |
+| --- | --- |
+| 0 | /storage/emulated/0 |
+| 1 | /storage/emulated/0/Android |
+| 2 | /storage/emulated/0/Android/media |
+| 3 | /storage/emulated/0/Download |
+
+The probe reads ownership with fstat on the same descriptor as
+FS_IOC_FSGETXATTR. It reports the effective UID, inode owner, current
+and requested project IDs and the project inheritance flag. Only the
+four fixed directories produce probe messages. These are measurements
+before FS_IOC_FSSETXATTR. Check the subsequent ioctl errors separately.
+Use the [StorageStats test](../README.md#android-storage-accounting-and-scoped-downloads)
+for the space charged to files. Rebuild without this patch for the
+tablet. The tablet variant audit rejects the diagnostic marker.
+
 ### Shared storage and quota probe
 
 Rebuild the SD kernel with the shared Android block configuration. Add
