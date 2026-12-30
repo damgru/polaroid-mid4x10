@@ -1,0 +1,19 @@
+{
+  "tadu": 2,
+  "id": "t-6cc1dcd7-0de6-4a79-b981-0a9acb9e65a5",
+  "title": "Install a split APK with ARMv7 code through PackageInstaller on Android 17 in QEMU",
+  "state": "done",
+  "category": "general",
+  "type": "task",
+  "priority": "high",
+  "created": "2026-12-30",
+  "started": "2026-12-30",
+  "assignees": [
+    "agent:codex"
+  ],
+  "closed": "2026-12-30",
+  "result": "Install a split APK with ARMv7 code through PackageInstaller on Android 17 in QEMU",
+  "evidence": [
+    "Fresh QEMU userdebug API 37 snapshot committed two streamed APKs, matched installed bytes and ran ARMv7 JNI. Same PID and focus after 90 guest seconds and after returning from Settings. Full serial check and private ext4 integration passed. No Chrome or YouTube claim."
+  ]
+}

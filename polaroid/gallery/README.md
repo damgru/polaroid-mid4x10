@@ -105,3 +105,23 @@ Jeśli blokada wygaszania była włączana ręcznie, zwolnij ją poleceniem
 `cmd power set-wakelock release SCREEN_BRIGHT_WAKE_LOCK`.
 Porównaj każdy zrzut z raportem BatteryService. Nie wymuszaj odczytów
 przez `cmd battery set`. Poziom zależy od napięcia na wirtualnej magistrali.
+
+## Instalacja aplikacji z dwóch APK
+
+Wykonaj [próbę instalacji ARMv7](../README.md#armv7-split-apk-on-android-17-in-qemu)
+w jednorazowej maszynie. Do zrzutu pulpitu z pokazanym procentem baterii
+włącz w jej konsoli `settings put system status_bar_show_battery_percent 1`.
+Przed instalacją poczekaj na zegar, ikony i wyszukiwarkę Launcher3.
+
+Zapisz `split-apk.png` po wyświetleniu nazwy pakietu ABI i zielonego
+wyniku JNI. Zaczekaj na `MID4X10-split-pass` i sprawdź log narzędziem
+`check_split_probe.py`. Dopiero wtedy otwórz szczegóły aplikacji w QEMU.
+
+```sh
+cmd activity start -W --user 0 -a android.settings.APPLICATION_DETAILS_SETTINGS -d package:org.mid4x10.splitprobe
+```
+
+Przed zapisaniem `split-info.png` sprawdź nazwę aplikacji i widoczność
+opcji na ekranie. Android może zgłosić `Status: ok` przed wyświetleniem
+treści. Test dotyczy naszej aplikacji. Zrzuty Chrome i YouTube wymagają
+uruchomienia każdego z tych programów osobno.

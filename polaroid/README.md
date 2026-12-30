@@ -242,6 +242,56 @@ The local AOSP WebView control reported minimum SDK 29 and two ARM32
 libraries. Both application checks rejected it by package name.
 The Chrome and YouTube cases use synthetic metadata pending actual APKs.
 
+### ARMv7 split APK on Android 17 in QEMU
+
+Use a fresh disposable QEMU snapshot with a private MID4X10 API 37
+userdebug system and empty app data. Keep the system copy, logs and
+APKs outside the checkout. Never put this test copy on a tablet.
+The OP-TEE VM uses the tablet product. The image check identifies that
+product and SDK, so it cannot distinguish the physical target from QEMU.
+
+With the matching AOSP build, clang, lld and e2fsprogs, create a new copy
+of the system partition. The two APKs share a temporary signing key.
+Only the base contains DEX. Only the ABI split contains libmidabi.so.
+The three staged files under /system/etc are inert until explicitly used.
+
+```sh
+PRODUCT="$OUT/target/product/mid4x10"
+python3 -B polaroid/prepare_vm_copy.py --vm-split-probe "$AOSP" "$PRODUCT" \
+  "$PRIVATE/source.raw" "$PRIVATE/split.raw"
+DW_SPLIT_SOURCE="$PRIVATE/source.raw" DW_WIDGET_AOSP="$AOSP" DW_VM_OUT="$OUT" \
+  python3 -B -m unittest discover -s polaroid -p test_split_probe.py
+```
+
+Use split.raw as the system partition in the private SD image. Boot with
+snapshot writes, wait for user 0 to finish BOOT_COMPLETED and for Launcher3
+to take focus. In the **QEMU serial shell** (UID 2000, SELinux enforcing),
+run once and allow 90 guest seconds after launch for the foreground check.
+
+```sh
+echo MID4X10-split-start
+sh /system/etc/install_split.bin && echo MID4X10-split-pass || echo MID4X10-split-fail
+```
+
+On the host, run `python3 -B polaroid/check_split_probe.py "$PRIVATE/normal.log"`.
+The script checks two streams in one PackageInstaller session, compares both
+installed files byte for byte, and checks the activity, its PID-specific JNI
+result and the same foreground process after the delay. Discard the snapshot
+after [capturing the screen](gallery/README.md). This exercises the installer
+and native code path for our own package. Chrome and YouTube still need
+their own APKs and online tests.
+
+In the four-core 1 GB OP-TEE run, Android streamed 12,689 and 8,610
+bytes, committed the session and started the activity. The 32-bit JNI
+check and the 90-second PID and focus checks passed. User 0 completed
+boot and Launcher3 had focus before installation. Both desktop samples
+came after BOOT_COMPLETED, so this run missed the early observation.
+After opening App info, sending BACK and waiting 15 guest seconds, the
+same process had focus. The captured lower 568 rows matched the probe
+screen before Settings. Android reclaimed cached processes and HWUI
+reported buffer timeouts during the switch. Smooth switching on 1 GB
+still needs testing.
+
 ## RAM-only ARM probe
 
 See [the RK3126 kernel build and private packaging rehearsal](kernel/README.md)

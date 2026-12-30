@@ -116,7 +116,7 @@ def build(aosp, product, out, *, video=False, video_debug=False, video_repeat=Fa
     build_fixture(aosp, product, out, SOURCE, APK, "Tiles.java", host_tests, assets)
 
 
-def build_fixture(aosp, product, out, source, apk, helper, tests, assets):
+def build_fixture(aosp, product, out, source, apk, helper, tests, assets, *, split_builder=None):
     if out.is_symlink():
         raise ValueError("Output must be a new directory")
     aosp, product, out = aosp.resolve(), product.resolve(), out.resolve()
@@ -172,7 +172,9 @@ def build_fixture(aosp, product, out, source, apk, helper, tests, assets):
             archive.write(work / "classes.dex", "classes.dex")
             for name, data in assets.items():
                 archive.writestr("assets/" + name, data)
-        run(host / "bin/zipalign", "4", "base.apk", "aligned.apk")
+        packages = {"base.apk": apk}
+        if split_builder:
+            packages.update(split_builder(run, work, host, product))
         # A fresh VM gets a fresh signer. The key stays in the temporary directory.
         signing = dict(os.environ, PROBE_PASS=secrets.token_hex(24))
         run(jdk / "keytool", "-genkeypair", "-noprompt", "-storetype", "PKCS12",
@@ -180,11 +182,15 @@ def build_fixture(aosp, product, out, source, apk, helper, tests, assets):
             "-keyalg", "RSA", "-keysize", "2048", "-validity", "365", "-dname", "CN=VMProbe",
             env=signing)
         signer = [*java, "-jar", sdk / "linux/lib/apksigner.jar"]
-        run(*signer, "sign", "--ks", "fixture.p12", "--ks-pass", "env:PROBE_PASS",
-            "--v4-signing-enabled", "false", "--out", apk, "aligned.apk", env=signing)
-        run(*signer, "verify", "--verbose", apk)
-        run(host / "bin/zipalign", "-c", "4", apk)
-        (work / apk).rename(out / apk)
+        for raw, target in packages.items():
+            aligned = "aligned-" + raw
+            run(host / "bin/zipalign", "4", raw, aligned)
+            run(*signer, "sign", "--ks", "fixture.p12", "--ks-pass", "env:PROBE_PASS",
+                "--v4-signing-enabled", "false", "--out", target, aligned, env=signing)
+            run(*signer, "verify", "--verbose", target)
+            run(host / "bin/zipalign", "-c", "4", target)
+        for target in packages.values():
+            (work / target).rename(out / target)
 
 
 if __name__ == "__main__":
