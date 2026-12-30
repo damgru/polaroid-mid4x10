@@ -1135,6 +1135,33 @@ composer writes to the range and scale, and access to a second
 backlight's brightness. It does not exercise kernel permissions or
 measure light output.
 
+### DRM platform identification from SurfaceFlinger
+
+In two four-core guests the audit log showed eight denied reads each
+for a sysfs file named uevent. We matched its inode to the running
+kernel's sysfs tree in each guest using the matching ARMv7 kernel
+symbols and structure offsets. Both paths resolved to
+`/sys/devices/platform/display-subsystem/uevent`. The inode number is
+boot-specific. Do not use it as an identifier in policy.
+
+In AOSP external/libdrm/xf86drm.c, drmParseOFBusInfo reads OF_FULLNAME
+or MODALIAS through the DRM node's device symlink. If both reads fail,
+drmProcessPlatformDevice discards that device. The parent also supplies
+OF_COMPATIBLE_* for device information. The audit identifies the process
+and path but does not establish a particular call stack. Earlier guests
+could still power on LVDS.
+
+An isolated experiment added a vendor type for this single sysfs file
+and granted SurfaceFlinger getattr, open and read. Both compiled board
+and VM policies allowed the read and rejected writes. Only the vendor
+policy changed in the test image. At runtime the eight denials disappeared
+but drm_hwcomposer reported `DRM/KMS master access required` and created
+a null display. SurfaceFlinger reported power mode 2 on that logical
+display without attaching LVDS-1. We stopped that guest before the
+desktop test. The vendor change stays out of the target. Trace ownership
+of card0 after DRM platform discovery before retrying. Require the LVDS
+pipeline and actual changing WIN0 buffers before claiming screen output.
+
 ### Align the Android boot level with PWM0
 
 The Polaroid framework overlay sets config_screenBrightnessSettingDefault

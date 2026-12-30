@@ -82,6 +82,8 @@ Wirtualna microSD, trwałe dane po restarcie, SQLite, FUSE, limity dysku i zRAM.
 
 #### Grafika i pulpit
 
+**Identyfikacja wyświetlacza w QEMU.** W dwóch próbach system dołączył panel LVDS mimo ośmiu odmów odczytu pliku `display-subsystem/uevent` w każdej z nich. W osobnej próbie po udostępnieniu tego pliku usłudze SurfaceFlinger odmowy zniknęły, ale kompozytor nie uzyskał kontroli nad kartą graficzną. Android zgłosił włączenie ekranu bez podłączonego panelu. Pozostawiliśmy dotychczasowe uprawnienia.
+
 Po powtórzeniu trzech prób z poprawionym kompozytorem i wirtualnym węzłem renderowania Android zakończył rozsyłanie `BOOT_COMPLETED` dla użytkownika 0. We wszystkich trzech próbach potwierdziliśmy aktywne okno Launcher3 przed zakończeniem rozsyłania i po nim, trzy zmiany jasności i start WebView. Android zgłosił włączenie ekranu po 395–403 s w QEMU. To pomiar na jednym emulowanym rdzeniu.
 
 W QEMU na ARM sprawdziliśmy wymianę obrazu między dwoma osobnymi urządzeniami VKMS. Proces bez dostępu do kontrolera ekranu zapisał obraz przez Mapper5, a drugi proces potwierdził zgodność wszystkich 614 400 pikseli oraz bufora 1×1. Test przeszedł też z metadanymi Androida w DMA heap i memfd. W kolejnych trzech próbach w QEMU sterownik Rockchip przydzielił bufor, a klient VKMS zapisał obraz. Odczyt wszystkich pikseli przeszedł bez metadanych i z obiema wersjami metadanych. Na tablecie trzeba jeszcze sprawdzić import przez sterownik Lima i wyświetlanie obrazu na panelu.
