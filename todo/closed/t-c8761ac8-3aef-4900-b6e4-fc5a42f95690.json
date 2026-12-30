@@ -1,0 +1,19 @@
+{
+  "tadu": 2,
+  "id": "t-c8761ac8-3aef-4900-b6e4-fc5a42f95690",
+  "title": "Build the six RTL8723BS fixes in a reproducible Android SD kernel profile",
+  "state": "done",
+  "category": "kernel",
+  "type": "task",
+  "priority": "high",
+  "created": "2026-12-30",
+  "started": "2026-12-30",
+  "assignees": [
+    "agent:codex"
+  ],
+  "closed": "2026-12-30",
+  "result": "Build the six RTL8723BS fixes in a reproducible Android SD kernel profile",
+  "evidence": [
+    "Fresh Android SD VDPU TEE RNG BTF build with all six fixes passed RK3126 checks. Original source intact, config and SD DTB unchanged. QEMU reached second stage. Card zImage and complete ramdisk matched, 13 ARM tests passed. A comparison with only stale Wi-Fi module rejected. 176 regression passes, 71 skipped and 40 gallery/media passes. Hardware untested."
+  ]
+}

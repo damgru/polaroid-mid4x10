@@ -1,0 +1,69 @@
+#!/usr/bin/env python3
+"""Replay the RTL8723BS tests against an exact-capacity private DW radio image."""
+import argparse
+import os
+from pathlib import Path
+import struct
+import subprocess
+import sys
+import tempfile
+
+from board_sd import board_modules
+from check_stock import BLOCK, BOOT, PAGE, align, read_local, require
+from qemu_early import verify_slot
+from ram.system_disk import first_stage
+from sd_guard import guard_layout
+
+
+def check_payload(slot, kernel, payload, uid):
+    require(len(slot) == BOOT and slot.startswith(b"ANDROID!"), "invalid SD boot slot")
+    kernel_size, _, size = struct.unpack_from("<III", slot, 8)
+    start = PAGE + align(kernel_size)
+    require(struct.unpack_from("<I", slot, 36)[0] == PAGE and start + size <= BOOT,
+            "invalid SD boot component layout")
+    verify_slot(kernel, payload, uid, slot[PAGE:PAGE + kernel_size], slot[start:start + size])
+
+
+def check_card(card, build, product, radio):
+    layout = guard_layout(card)
+    uid = layout["sd_uuids"][0]
+    start, count = layout["sd_extents"][:2]
+    sectors, remainder = divmod(card.stat().st_size, BLOCK)
+    require(count * BLOCK == BOOT and not remainder, "unexpected SD boot size or card alignment")
+    with card.open("rb") as stream:
+        stream.seek(start * BLOCK)
+        slot = stream.read(BOOT)
+    modules = board_modules(build, None, radio)
+    init = read_local(product / "ramdisk/init", 8 << 20)
+    payload = first_stage(init, sd=True, metadata=True, extra=modules,
+                          sd_guard_uuid=uid, sd_sectors=sectors, **layout)
+    kernel = read_local(build / "arch/arm/boot/zImage", BOOT)
+    check_payload(slot, kernel, payload, uid)
+    # The complete compressed archive matched byte for byte. Test the stripped
+    # input used to reproduce it, leaving the original build and card untouched.
+    return next(data for path, _, data in modules if path == "lib/modules/r8723bs.ko")
+
+
+def main():
+    parser = argparse.ArgumentParser(description=__doc__)
+    for name in ("card", "build", "product", "radio"):
+        parser.add_argument(name, type=Path)
+    args = parser.parse_args()
+    module = check_card(args.card, args.build, args.product, args.radio)
+    eth = args.build.resolve() / "net/ethernet/eth.o"
+    require(eth.is_file(), "need the full kernel output including net/ethernet/eth.o")
+    print("PASS matching zImage and complete guarded radio ramdisk", flush=True)
+    with tempfile.TemporaryDirectory() as tmp:
+        wifi = Path(tmp) / "r8723bs.ko"
+        wifi.write_bytes(module)
+        env = dict(os.environ, WIFI_ARM_MODULE=str(wifi.resolve()), WIFI_ARM_ETH=str(eth))
+        subprocess.run([sys.executable, "-B", "-m", "unittest", "-v", "test_wifi_resume",
+                        "test_wifi_address", "test_wifi_probe", "test_wifi_scan", "test_wifi_join",
+                        "test_wifi_assoc"], cwd=Path(__file__).resolve().parent, env=env, check=True)
+
+
+if __name__ == "__main__":
+    try:
+        main()
+    except (ValueError, OSError, subprocess.CalledProcessError) as error:
+        sys.exit(str(error))

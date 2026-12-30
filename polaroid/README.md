@@ -2243,13 +2243,9 @@ for the simulated register and pixel checks.
 **First-stage radio drivers on the SD image.** Add `--dw-radio "$RADIO_PRIVATE"`
 to the combined DW card command above. Use the
 [private firmware and module layout](android/README.md#rtl8723bs-first-stage-modules-and-firmware)
-and build r8723bs for the same kernel with the
-[resume](kernel/README.md#rtl8723bs-sdio-resume-errors),
-[station address](kernel/README.md#rtl8723bs-station-address-before-first-open),
-[probe rollback](kernel/README.md#rtl8723bs-sdio-probe-rollback),
-[scan](kernel/README.md#rtl8723bs-cfg80211-scans),
-[station join](kernel/README.md#rtl8723bs-station-join-and-retry) and
-[association notification](kernel/README.md#rtl8723bs-association-notifications) patches.
+and the [integrated Wi-Fi kernel build](kernel/README.md#integrated-android-sd-wi-fi-build).
+Pass its output directly to board_sd.py. Keep the same output for
+check_wifi_sd.py after packing to verify the driver in the card image.
 The packer strips debug information from in-memory module
 copies with llvm-objcopy. It checks module metadata, not patch provenance.
 Keep this diagnostic image private. It sets `printk.devkmsg=on` because

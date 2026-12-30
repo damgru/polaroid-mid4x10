@@ -1067,6 +1067,56 @@ The Linux 7.3.9 H5 Realtek open path waits 100 ms low and 500 ms high.
 The need for the separate RTS pulse on the board is still unverified.
 The replay models delays and GPIO calls, not measured voltage or timing.
 
+### Integrated Android SD Wi-Fi build
+
+Use a private Linux 7.3.9 export prepared for the selected board profile.
+For example, use the VDPU source with the Android display and ARMv7
+fixes, before any manual Wi-Fi patches. Choose a new output path
+outside the repository and source tree. Leave the sibling path
+`$RNG_SD_OUT.wifi-linux` free for the build's private source copy.
+
+```sh
+JOBS=4 polaroid/kernel/build-sd.sh --wifi --android-vdpu-tee-rng-btf \
+    "$VDPU_SRC" "$RNG_SD_OUT"
+polaroid/kernel/check-rk312x.sh android "$RNG_SD_OUT"
+```
+
+The optional `--wifi` prefix works with non-VM Android SD profiles.
+It checks the six original driver files against
+`mid4x10-wifi-source.sha256`, copies the export and applies the resume,
+address, probe, scan, join and association patches in order. Keep
+the copy for subsequent Kbuild operations. A Git checkout, changed
+driver inputs or an existing output are rejected. The build uses
+the in-tree module and does not change SDIO power or pin settings.
+Without the prefix, build-sd.sh continues to use the supplied tree
+directly. The individual patch commands below remain useful for
+isolating changes. Do not combine them with the prefix.
+
+For the private exact-capacity DW radio diagnostic, use this output
+directly as the kernel directory in board_sd.py. After packing, run
+the following with LLVM, Unicorn and the original build tools installed.
+
+```sh
+python3 -B polaroid/check_wifi_sd.py "$PRIVATE/lvds-test.raw" \
+    "$RNG_SD_OUT" "$PRODUCT" "$RADIO_PRIVATE"
+```
+
+This checks the zImage and complete first-stage ramdisk in the GPT boot
+partition. It regenerates the SD guard from the image geometry and
+partition UUIDs, including the exact sector count. The check requires
+the same init, private firmware and toolchain used for packing. It
+runs the ARM tests on the matching debug-stripped module with the
+Ethernet object from that build. Use a radio-only peripheral payload
+without the disposable touch fixture. This checks neither the remaining
+partitions nor the physical radio.
+
+The integrated VDPU/TEE/RNG build retained the previous .config and
+board DTB byte for byte. Its 8,777,816-byte zImage left 1,510,736 bytes
+of decompression margin before the assumed ramdisk. The BTF resolver
+reported the same unresolved BPF symbols as the baseline. In QEMU the
+card reached second-stage init. The readback passed 13 ARM tests and
+rejected a comparison build differing only in r8723bs.ko.
+
 ### RTL8723BS SDIO resume errors
 
 Apply the Wi-Fi patch to a private Linux 7.3.9 source export before
