@@ -137,6 +137,20 @@ class SdHealthTest(unittest.TestCase):
             with self.assertRaises(ValueError):
                 verify_sd_health(bad)
 
+    def test_lookup_inside_redrawn_log_filter(self):
+        lookup, sample = LOG.splitlines(keepends=True)[2:4]
+        msg = b"[   52.000012] healthd: batteryModelNamePath not found\n"
+        prefix = b"drmhw" + msg * 2 + b"c" + msg * 2 + b":D"
+        redraw = b" libEGL:D \rrief SurfaceFlinger:D HWComposer:D drmhwc:D libEGL:D   <\x08\x08\n"
+        mixed = LOG.replace(lookup + sample, prefix + lookup + sample + redraw)
+        verify_sd_health(mixed.replace(b"\n", b"\r\n"))
+        for bad in (mixed.replace(redraw, b""), mixed.replace(b"drmhwc:D", b"drmhwc:I"),
+                    mixed.replace(prefix, b"echo :D"), mixed.replace(b"pid=123", b"pid=999"),
+                    mixed.replace(b"drmhw[", b"drmhwX["), mixed.replace(b"<\x08\x08", b"<"),
+                    mixed.replace(b"uid=1000", b"uid=1200", 1)):
+            with self.assertRaises(ValueError):
+                verify_sd_health(bad)
+
     def test_wrong_identity_or_lifecycle(self):
         for key in (b"mid4x10_power_test.ko", b"pid 123", b"pid=123", b"pid=456", b"uid=1000",
                     b"system_server", b"IHealth/default", b"boot_progress_ams_ready", b"456):"):

@@ -8,7 +8,7 @@ from check_stock import read_local, require
 from check_webview_probe import STAMP
 
 
-def mixer_report(phase, pid):
+def mixer_report(phase, pid, *, gaps=False):
     """Count complete 100 ms blocks on one 44.1 kHz stereo output thread."""
     prefix = STAMP + rb"1041 +" + pid + rb" +([1-9]\d*) I AudioFlinger *: MidTone "
     rows = list(re.finditer(prefix + rb"(begin|progress|standby) frames=(\d+) low=(\d+) high=(\d+) "
@@ -16,6 +16,7 @@ def mixer_report(phase, pid):
     require(len(rows) >= 2 and phase.count(b"MidTone ") == len(rows), "missing or invalid mixer trace")
     require(rows[0][2] == b"begin" and rows[-1][2] == b"standby", "incomplete mixer interval")
     previous = [0] * 4
+    checkpoints = []
     for index, row in enumerate(rows):
         frames, *counts = map(int, row.groups()[2:])
         require(row[1] == rows[0][1] and sum(counts) == frames // 4410 and
@@ -25,9 +26,18 @@ def mixer_report(phase, pid):
                     "missing or repeated mixer interval")
         else:
             require(frames > 0 and frames // 44100 == index - 1, "inconsistent mixer end")
+        checkpoints.append((counts[0] + counts[1], counts[2]))
         previous = counts
     result = dict(frames=frames, low=counts[0], high=counts[1], silence=counts[2],
                   other=counts[3], partial_frames=frames % 4410)
+    if gaps:
+        require(counts[0] and counts[1], "expected both test tones")
+        # A report covers up to ten blocks with unknown ordering. Count only
+        # zeros definitely bracketed by tones in strictly separate reports.
+        total = checkpoints[-1][0]
+        interior = [silent for tones, silent in checkpoints if 0 < tones < total]
+        require(len(interior) >= 2, "insufficient checkpoints between tones")
+        result["minimum_interior_silence_ms"] = 100 * (interior[-1] - interior[0])
     # Older PCM16-only meters did not report sink metadata.
     if b"MidSink " in phase:
         sink = re.search(prefix.removesuffix(b"MidTone ") +
@@ -73,7 +83,7 @@ def hal_report(phase, pid, output, *, diagnose=False):
     return report
 
 
-def measure(log, *, mixer=False, hal=False, timeout=False):
+def measure(log, *, mixer=False, hal=False, timeout=False, gaps=False):
     def one(pattern, data):
         matches = list(re.finditer(pattern + rb"\r?$", data, re.M))
         require(len(matches) == 1, "missing or ambiguous WebView audio evidence")
@@ -119,9 +129,9 @@ def measure(log, *, mixer=False, hal=False, timeout=False):
     if timeout:
         result["failure"] = "timeout before final window"
         hal = True
-    if mixer or hal:
+    if mixer or hal or gaps:
         from check_framework_boot import service_pid
-        result["mixer"] = mixer_report(phase, service_pid(log, b"audioserver"))
+        result["mixer"] = mixer_report(phase, service_pid(log, b"audioserver"), gaps=gaps)
         if hal:
             result["hal"] = hal_report(phase, service_pid(log, b"vendor.audio-hal-aidl"), result["mixer"],
                                        diagnose=timeout)
@@ -133,10 +143,13 @@ if __name__ == "__main__":
     parser.add_argument("console", type=Path)
     parser.add_argument("--mixer", action="store_true", help="also require one complete MidTone output interval")
     parser.add_argument("--hal", action="store_true", help="include mixer and reported HAL skips through PCM close")
+    parser.add_argument("--gaps", action="store_true",
+                        help="fail on confirmed silent blocks between tone reports, excluding the tail")
     parser.add_argument("--diagnose-timeout", action="store_true",
                         help="report losses after ENDED without a final window and exit with failure")
     args = parser.parse_args()
-    print(json.dumps(measure(read_local(args.console, 16 << 20), mixer=args.mixer, hal=args.hal,
-                             timeout=args.diagnose_timeout)))
-    if args.diagnose_timeout:
+    report = measure(read_local(args.console, 16 << 20), mixer=args.mixer, hal=args.hal,
+                     timeout=args.diagnose_timeout, gaps=args.gaps)
+    print(json.dumps(report))
+    if args.diagnose_timeout or (args.gaps and report["mixer"]["minimum_interior_silence_ms"]):
         raise SystemExit(1)

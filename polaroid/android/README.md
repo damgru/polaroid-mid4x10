@@ -7674,6 +7674,34 @@ range, decoder, callback and window checks. Other profiles still inject
 video.js after navigation. Rebuild with --video-window-opus. Compare
 the WebM bytes and look for INLINE_PLAYER in the new guest.
 
+The first inline run passed the standalone Opus window test in 455.9
+guest seconds from START. This includes provider setup and both visual
+checks for a four-second clip. The WebM bytes were unchanged. Both
+original HOME samples, the active media callback, HTTP 206 delivery,
+the decoder check and both window samples passed. The full boot replay
+still failed the 50% brightness sweep. PWM duty 924 appeared too late.
+The Health lookup had been split from the priority of a logcat filter.
+The reader now recognizes the split only with the surrounding tag
+fragments and matching terminal redraw. HAL identity, the simulated
+battery sample and the framework report passed on the same console.
+
+Run `python3 -B polaroid/check_web_audio.py --hal --gaps "$LOGS/normal.log"`
+to check for silence between tones. This requires both tones and enough
+mixer checkpoints. It excludes the first and last tone intervals, where
+the order of blocks is unknown. A positive lower bound exits with status
+1. Zero is inconclusive for short gaps. Older reports without --gaps
+retain their original fields.
+
+The inline run delivered 717,782 client frames and 794,624 mixer frames.
+The meter counted 19 low, 19 high, 137 silent and five other blocks,
+plus 824 residual frames. No skips or short writes were logged through
+PCM close. Four 100 ms blocks in the second mixer second were silent,
+with tones in earlier and later reports. The previous timeout run had
+three such blocks. These are aggregate minima, not necessarily contiguous.
+Decoding the same APK asset on the host at 44.1 kHz stereo produced
+176,400 frames without an all-zero 100 ms block. Trace the client and
+mixer timing before attributing silence to decoding or underruns.
+
 #### First complete VP9 window run in the four-core VM
 
 The first sRGB run passed on four virtual ARMv7 cores with 1 GiB RAM,

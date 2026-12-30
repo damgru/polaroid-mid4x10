@@ -35,6 +35,15 @@ def verify_sd_health(log: bytes) -> None:
     # never on a plain command echo or before a shell success marker.
     log = re.sub(rb"(?<=\x08)(?=" + timestamp + rb"servicemanager: Caller\()", b"\n", log)
 
+    # printk can also land between the tag and priority of a logcat filter.
+    # Require the matching tag fragments, then a terminal redraw repeating
+    # the complete filter pair. Keep every byte and only add a line break.
+    record = timestamp + rb"[^\r\n]*\n"
+    split = (rb"^(drmhw" + record + rb"(?:" + record + rb"){0,32}c" + record +
+             rb"(?:" + record + rb"){0,8}:D)(?=" + timestamp + rb"servicemanager: Caller\([^\r\n]*\n"
+             rb"(?:" + record + rb"){0,8} libEGL:D \r[^\r\n]* drmhwc:D libEGL:D +<\x08)")
+    log = re.sub(split, rb"\1\n", log, flags=re.M)
+
     def one(pattern, label):
         matches = list(re.finditer(pattern + rb"\n", log, re.M))
         require(len(matches) == 1, "expected exactly one " + label)

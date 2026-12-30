@@ -4,6 +4,29 @@ from check_web_audio import measure
 
 
 class WebAudioTest(unittest.TestCase):
+    def test_bracketed_silence_excludes_edges_and_tail(self):
+        from check_web_audio import mixer_report
+
+        def sample(*rows):
+            trace = b""
+            for i, (low, high, silence) in enumerate(rows):
+                kind = "begin" if not i else "standby" if i == len(rows) - 1 else "progress"
+                frames = i * 44100 if kind != "standby" else (i - 1) * 44100 + 4410
+                trace += (f"12-21 07:51:03.123456 1041 35 71 I AudioFlinger: MidTone {kind} "
+                          f"frames={frames} low={low} high={high} silence={silence} other=0\n").encode()
+            return mixer_report(trace, b"35", gaps=True)["minimum_interior_silence_ms"]
+
+        # Two zeros in the first interval and five in the last tone interval
+        # cannot safely be classified. The final eleven are entirely tail.
+        self.assertEqual(sample((0, 0, 0), (8, 0, 2), (14, 0, 6), (14, 5, 11),
+                                (14, 5, 21), (14, 5, 22)), 400)
+        self.assertEqual(sample((0, 0, 0), (8, 0, 2), (18, 0, 2), (18, 5, 7), (18, 5, 8)), 0)
+        self.assertEqual(sample((0, 0, 0), (10, 0, 0), (10, 0, 10), (10, 1, 10)), 1000)
+        with self.assertRaisesRegex(ValueError, "both test tones"):
+            sample((0, 0, 0), (10, 0, 0), (10, 0, 1))
+        with self.assertRaisesRegex(ValueError, "insufficient"):
+            sample((0, 0, 0), (5, 5, 0), (5, 5, 1))
+
     def test_resume_only(self):
         stamp = b"12-21 07:51:03.123456 10047 124 "
         main = stamp + b"124 I "
