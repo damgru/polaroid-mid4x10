@@ -2262,6 +2262,16 @@ The loader handoff keeps radio SDIO and UART disabled. Unlike the
 synthetic radio test, this run loads no test module and proves neither
 firmware requests nor a working wireless link.
 
+**Board Silead payload.** With the combined `--radio-touch` build in
+`kernel/README.md`, skip manual patching below. Extract the private
+firmware once. Add `--dw-silead "$touch_dir/midb147pce51.fw"` to the
+`--dw-card --dw-radio "$RADIO_PRIVATE"` LVDS diagnostic. This checks the
+disabled I2C node at Linux entry and requires one first-stage Silead
+module load before SD UUID discovery. It does not bind the physical
+controller. Its ID, power sequence and coordinate mapping need hardware
+verification. Use a separate output with `--dw-touch` in place of
+`--dw-silead` to exercise the driver on a virtual bus.
+
 **Disposable Silead integration test.** Before building the Android SD
 kernel above, apply the three driver patches to a fresh private Linux
 7.3.9 tree with the LVDS fixes. Keep the firmware outside the repository.

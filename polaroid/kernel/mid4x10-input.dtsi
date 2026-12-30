@@ -77,6 +77,10 @@
 		reg = <0x40>;
 		interrupt-parent = <&gpio0>;
 		interrupts = <RK_PA2 IRQ_TYPE_LEVEL_HIGH>;
+#ifdef MID4X10_SILEAD
+		firmware-name = "midb147pce51.fw";
+		polaroid,resume-power-word;
+#endif
 		silead,max-fingers = <5>;
 		touchscreen-size-x = <801>;
 		touchscreen-size-y = <481>;

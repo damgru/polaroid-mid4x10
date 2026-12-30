@@ -396,6 +396,51 @@ class BoardSdTest(unittest.TestCase):
             with self.assertRaisesRegex(ValueError, "inside no-map"):
                 qemu_early.snapshot(*args, trust_nomap=True)
 
+    def test_board_silead_requires_card_and_no_fixture(self):
+        fw = Path("unused")
+        with self.assertRaisesRegex(ValueError, "Silead requires --dw-card"):
+            board_sd.assemble(Namespace(store_uboot=None, dw_silead=fw), None)
+        with self.assertRaisesRegex(ValueError, "choose board Silead"):
+            board_sd.board_modules(fw, fw, None, silead=fw)
+        for kwargs in ({}, {"touch": fw, "touch_stock_cycle": True}, {"touch": fw, "touch_once": True}):
+            with self.assertRaisesRegex(ValueError, "without simulated input"):
+                board_sd.input_modules(fw, touch_driver_only=True, **kwargs)
+
+    @unittest.skipUnless(os.getenv("RADIO_KERNEL") and os.getenv("SILEAD_BOARD_FW")
+                         and os.getenv("RADIO_PRIVATE"), "requires combined Silead build")
+    def test_board_silead_payload_and_tree(self):
+        build, folder, fw = (Path(os.environ[key]) for key in ("RADIO_KERNEL", "RADIO_PRIVATE", "SILEAD_BOARD_FW"))
+        files = {path: data for path, _, data in board_sd.board_modules(build, None, folder, silead=fw)}
+        vm = {path: data for path, _, data in board_sd.board_modules(build, fw, folder)}
+        self.assertIn("lib/modules/mid4x10_touch_test.ko", vm)
+        self.assertFalse(any("test" in path for path in files))
+        self.assertEqual(sum(path.endswith(".ko") for path in files), 7)
+        self.assertEqual(files["lib/modules/modules.options"], b"")
+        self.assertEqual(files["lib/modules/modules.load"].splitlines()[-1], b"silead.ko")
+        self.assertTrue(files["lib/firmware/silead/midb147pce51.fw"] == fw.read_bytes())
+        for path in files:
+            if path.endswith((".fw", ".ko")):
+                self.assertTrue(files[path] == vm[path], path)
+                self.assertFalse(b".debug_info" in files[path])
+        original = build / "rk3126-midb147pce51-sd.dtb"
+        board_sd.check_silead_tree(original)
+        with tempfile.TemporaryDirectory() as tmp:
+            bad = Path(tmp) / "changed.fw"
+            changed = bytearray(fw.read_bytes())
+            changed[-1] ^= 1
+            bad.write_bytes(changed)
+            with self.assertRaisesRegex(ValueError, "unknown firmware"):
+                board_sd.board_modules(build, None, folder, silead=bad)
+            tree = Path(tmp) / "board.dtb"
+            node = "/i2c@2005a000/touchscreen@40"
+            for opt, prop, *args in (("-ts", "status", "okay"), ("-ts", "compatible", "silead,gsl3670"),
+                                     ("-ti", "interrupts", "2", "1"), ("-ti", "touchscreen-size-x", "800"),
+                                     ("-ts", "firmware-name", "other.fw"), ("-d", "polaroid,resume-power-word")):
+                shutil.copyfile(original, tree)
+                subprocess.run(["fdtput", opt, tree, node, prop, *args], check=True)
+                with self.assertRaisesRegex(ValueError, "Silead"):
+                    board_sd.check_silead_tree(tree)
+
     def test_radio_requires_dw_card(self):
         with self.assertRaisesRegex(ValueError, "DW radio requires --dw-card"):
             board_sd.assemble(Namespace(store_uboot=None, dw_radio=Path("unused")), None)

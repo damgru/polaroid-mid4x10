@@ -52,7 +52,9 @@ def radio_firmware(directory):
 def input_modules(build, *, stream=False, touch=None, radio=None, check_radio=False, audio_loopback=False,
                   wifi_hwsim=False, bluetooth_vhci=False, virtio_rng=False, touch_once=False, sensor_pose=None,
                   usb_dummy=False, touch_resume=False, builtin_rng=False, touch_fault=False,
-                  touch_stock_cycle=False):
+                  touch_stock_cycle=False, touch_driver_only=False):
+    if touch_driver_only and (not touch or touch_once or touch_resume or touch_fault or touch_stock_cycle):
+        raise ValueError("Board touch needs firmware without simulated input")
     if sensor_pose is not None and (not stream or type(sensor_pose) is not int or not 1 <= sensor_pose <= 6):
         raise ValueError("Expected virtual sensor stream and pose 1..6")
     if touch_stock_cycle and (not touch or touch_once or touch_resume or touch_fault):
@@ -118,11 +120,12 @@ def input_modules(build, *, stream=False, touch=None, radio=None, check_radio=Fa
         entries.extend([("lib/firmware/silead", 0o40755, b""),
                         ("lib/firmware/silead/" + extract_touch.NAME, 0o100400, table)])
         add("drivers/input/touchscreen/silead.ko")
-        trigger = "qmp_once=1" if touch_once else "replay=1"
-        if touch_stock_cycle:
-            trigger = "stock_resume=1 resume_test=1 resume_fault=1"
-        add("touch-test/mid4x10_touch_test.ko", trigger + (" resume_test=1" if touch_resume else "")
-            + (" resume_fault=1" if touch_fault else ""))
+        if not touch_driver_only:
+            trigger = "qmp_once=1" if touch_once else "replay=1"
+            if touch_stock_cycle:
+                trigger = "stock_resume=1 resume_test=1 resume_fault=1"
+            add("touch-test/mid4x10_touch_test.ko", trigger + (" resume_test=1" if touch_resume else "")
+                + (" resume_fault=1" if touch_fault else ""))
     return entries + [
         ("lib/modules/modules.dep", 0o100644, "".join(dependencies).encode()),
         ("lib/modules/modules.load", 0o100644, "".join(m + "\n" for m in modules).encode()),

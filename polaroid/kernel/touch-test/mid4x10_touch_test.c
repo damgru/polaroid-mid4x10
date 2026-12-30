@@ -175,6 +175,7 @@ static const struct property_entry props[] = {
 };
 
 static const struct property_entry stock_props[] = {
+	PROPERTY_ENTRY_U32("silead,max-fingers", 5),
 	PROPERTY_ENTRY_STRING("firmware-name", "midb147pce51.fw"),
 	PROPERTY_ENTRY_U32("touchscreen-size-x", 801),
 	PROPERTY_ENTRY_U32("touchscreen-size-y", 481),

@@ -241,11 +241,35 @@ def inspect_vm_data(tmp, *, data_mib=1536, samples=None, wake=False, repeat=Fals
                     print("PASS Launcher3 swipe to All Apps and Back on the same task")
 
 
-def board_modules(build, touch, radio):
-    entries = input_modules(build, touch=touch, touch_stock_cycle=bool(touch), radio=radio)
-    if radio:
+def check_silead_tree(tree):
+    from extract_touch import NAME
+    node = "/i2c@2005a000/touchscreen@40"
+    props = subprocess.check_output(["fdtget", "-p", tree, node], text=True).split()
+    require(not {"compatible", "power-gpios", "reset-gpios", "touchscreen-inverted-x",
+                 "touchscreen-inverted-y", "touchscreen-swapped-x-y"}.intersection(props),
+            "unexpected Silead binding, GPIO or axis transform")
+    for key, value in (("status", "disabled"), ("firmware-name", NAME)):
+        require(subprocess.check_output(["fdtget", "-ts", tree, node, key], text=True).strip() == value,
+                "unexpected Silead " + key)
+    expected = {"reg": (0x40,), "interrupt-parent": cells(tree, "/pinctrl/gpio@2007c000", "phandle"),
+                "interrupts": (2, 4), "silead,max-fingers": (5,), "touchscreen-size-x": (801,),
+                "touchscreen-size-y": (481,), "polaroid,resume-power-word": ()}
+    for key, value in expected.items():
+        require(key in props and cells(tree, node, key) == value, "unexpected Silead " + key)
+
+
+def board_modules(build, touch, radio, *, silead=None):
+    require(not (touch and silead), "choose board Silead or simulated touch")
+    entries = input_modules(build, touch=touch or silead, touch_stock_cycle=bool(touch),
+                            touch_driver_only=bool(silead), radio=radio)
+    if radio or silead:
         from monitor_slot import compact_radio_modules
-        return compact_radio_modules(build, entries)
+        entries = compact_radio_modules(build, entries)
+        if silead:
+            driver = next(data for path, _, data in entries if path == "lib/modules/silead.ko")
+            require(b"polaroid,resume-power-word\0" in driver and b"silead,max-fingers\0" in driver,
+                    "missing board Silead driver properties")
+        return entries
     return entries
 
 
@@ -280,6 +304,9 @@ def assemble(args, tmp):
     require(not radio or dw_card, "DW radio requires --dw-card")
     touch = getattr(args, "dw_touch", None)
     require(not touch or lvds, "DW touch requires --lvds")
+    silead = getattr(args, "dw_silead", None)
+    require(not silead or dw_card, "board Silead requires --dw-card")
+    require(not (touch and silead), "choose board Silead or simulated touch")
     vm_graphics = getattr(args, "dw_vm_graphics", False)
     vm_animation = getattr(args, "dw_vm_animation", False)
     vm_server = getattr(args, "dw_vm_system_server", False)
@@ -339,9 +366,9 @@ def assemble(args, tmp):
                                  compact=data_mib == 4096,
                                  # Module loading exceeds the default devkmsg burst before UUID discovery.
                                  sd_guard=True, single_bank=args.single_bank, lvds=lvds,
-                                 vm_kmsg=vm_keys or bool(radio),
+                                 vm_kmsg=vm_keys or bool(radio or silead),
                                  vm_render=vm_render, vm_touch=bool(touch), sd_sectors=exact)
-    modules = board_modules(args.build, touch, radio)
+    modules = board_modules(args.build, touch, radio, silead=silead)
     card, zimage, blob, _ = pack_card(options, tmp, args.system, modules,
                                         selector_record=args.selector_record)
     uid = str(UUID(partition_table(card)[0]["uuid"]))
@@ -413,6 +440,9 @@ def assemble(args, tmp):
     handoff = tmp / "handoff.dtb"
     handoff.write_bytes(result)
     line = check_tree(handoff, uid, single_bank=args.single_bank)
+    if silead:
+        check_silead_tree(handoff)
+        print("PASS Silead firmware name, axes and disabled I2C device at Linux entry")
     if radio:
         check_radio_power(args.stock_dtb, handoff)
         print("PASS radio power, SDIO and UART disabled at Linux entry")
@@ -466,6 +496,7 @@ def assemble(args, tmp):
                     pid1=mode is True, boot_cpu_only=True, guard_case=case, entry=entry if active else None,
                     fdt_reservation=(r2, len(result) - 128), board_cmdline=line,
                     check_panic_stop=check_panic_stop, dw_touch=active and bool(touch), dw_radio=active and bool(radio),
+                    dw_silead=active and bool(silead),
                     empty_slot=bool(mode and empty_slot), dw_mode=dw_mode if active else None,
                     lvds=active and lvds, dw_dma=active and dw_dma, vm_render=active and vm_render,
                     audio_trace=audio_trace, dw_gib=dw_gib,
@@ -576,6 +607,8 @@ if __name__ == "__main__":
                         help="continue DW card boot beyond second-stage exec and fail on service crashes")
     parser.add_argument("--dw-radio", type=Path, metavar="RADIO_PRIVATE",
                         help="pack private radio firmware and verify driver loads with SDIO and UART disabled")
+    parser.add_argument("--dw-silead", type=Path, metavar="FIRMWARE",
+                        help="include the board Silead module and private firmware without an I2C test peer")
     parser.add_argument("--dw-touch", type=Path, metavar="FIRMWARE",
                         help="exercise Silead resume in a disposable LVDS VM, never export the image")
     parser.add_argument("--lvds", action="store_true",

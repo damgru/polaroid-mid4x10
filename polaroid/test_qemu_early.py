@@ -448,6 +448,13 @@ class GicTest(unittest.TestCase):
         radio = b"".join(loads)
         valid = full.replace(card[4], radio + card[4])
         check_dw_card(valid, radio=True)
+        driver = b"init: Loaded kernel module /lib/modules/silead.ko\n"
+        combined = valid.replace(card[4], driver + card[4])
+        check_dw_card(combined, radio=True, silead=True)
+        for bad in (valid, valid + driver, combined.replace(driver, driver * 2),
+                    combined.replace(b"silead.ko", b"silead.ko.old"), combined + b"mid4x10_touch_test.ko"):
+            with self.assertRaisesRegex(ValueError, "Silead"):
+                check_dw_card(bad, radio=True, silead=True)
         for bad in (full, radio + full, full + radio, valid.replace(loads[5], loads[5] * 2),
                     valid.replace(b"r8723bs.ko", b"r8723bs.ko.old"),
                     valid.replace(loads[4] + loads[5], loads[5] + loads[4])):

@@ -63,7 +63,7 @@ class WifiSdTest(unittest.TestCase):
             drm.mkdir(parents=True)
             (drm / "rockchip_lvds.c").write_text("polaroid,midb147pce51")
             (drm / "rockchip_drm_vop.c").write_text("VOP_REG_SET(vop, output, axi_mmu_en, !!priv->domain)")
-            for prefix in ("--wifi", "--radio"):
+            for prefix in ("--wifi", "--radio", "--radio-touch"):
                 for profile, reason in (("--network", "non-VM Android"), ("--android", "sha256sum")):
                     with self.subTest(prefix=prefix, profile=profile):
                         result = subprocess.run([script, prefix, profile, src, out],

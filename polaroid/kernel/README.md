@@ -1074,8 +1074,8 @@ For the Android board kernel, use the `--radio` prefix in place of
 six Wi-Fi patches. Use a fresh VDPU source export with the other board
 fixes already present and neither radio driver patched. Choose a new
 private output and leave `$RNG_SD_OUT.radio-linux` free for its source
-copy. Both prefixes check the Wi-Fi inputs. Only `--radio` checks the
-original hci_h5.c against mid4x10-h5-source.sha256 and applies the H5
+copy. All three prefixes check the Wi-Fi inputs. Both radio variants check the
+original hci_h5.c against mid4x10-h5-source.sha256 and apply the H5
 patches. The original source tree and previous profiles remain usable.
 
 ```sh
@@ -1093,6 +1093,32 @@ Wi-Fi-only kernel passed all 13 Wi-Fi tests but failed 50 Bluetooth
 subtests with this option. Without it, the checker retains its Wi-Fi-only
 behavior. Keep the synthetic H5 controller out of the card. Neither
 profile enables the physical radio pins.
+
+### Combined radio and Silead SD build
+
+Use a fresh output and source export as above, also leaving the stock
+Linux Silead driver unmodified. The `--radio-touch` prefix checks its
+source against `mid4x10-silead-source.sha256`, then applies the resume,
+frame and power-word patches in `$RNG_SD_OUT.radio-touch-linux`.
+The DT gains the local firmware name and resume quirk. The controller
+stays disabled with no compatible string or power GPIO.
+
+```sh
+JOBS=4 polaroid/kernel/build-sd.sh --radio-touch --android-vdpu-tee-rng-btf \
+    "$VDPU_SRC" "$RNG_SD_OUT"
+polaroid/kernel/check-rk312x.sh android "$RNG_SD_OUT"
+touch_dir=$(mktemp -d "$PRIVATE/touch.XXXXXX")
+python3 -B polaroid/extract_touch.py "$STOCK_DTB" "$BOOT" "$RECOVERY" "$touch_dir"
+# Append --dw-silead "$touch_dir/midb147pce51.fw" to the exact-capacity
+# board_sd.py --dw-radio diagnostic before verifying its private output.
+python3 -B polaroid/check_wifi_sd.py --h5 --silead "$touch_dir/midb147pce51.fw" \
+    "$PRIVATE/lvds-test.raw" "$RNG_SD_OUT" "$PRODUCT" "$RADIO_PRIVATE"
+```
+
+The check rebuilds the complete ramdisk including Silead before running
+the Wi-Fi and Bluetooth tests. Use the separate disposable I2C test in
+the parent README to exercise Silead callbacks. Keep both firmware and
+card images private.
 
 The combined build passed all 18 ARM tests on the reproduced ramdisk.
 The guarded DW image used 11,321,344 of 12,582,912 boot bytes and

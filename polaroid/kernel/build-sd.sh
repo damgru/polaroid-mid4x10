@@ -3,7 +3,7 @@
 set -euo pipefail
 radio_profile=
 case ${1:-} in
-    --wifi|--radio) radio_profile=${1#--}; shift ;;
+    --wifi|--radio|--radio-touch) radio_profile=${1#--}; shift ;;
 esac
 android=false
 vm=false
@@ -40,7 +40,7 @@ if $audio; then codec=true; fi
 if $codec; then iommu=true; fi
 if $iommu; then graphics=true; fi
 if [[ $# != 2 ]]; then
-    echo "Usage: $0 [--wifi|--radio] [--graphics|--graphics-iommu|--video|--audio|--network|--input|--camera|--usb|--android|--android-vm|--android-btf|--android-vdpu-btf|--android-vdpu-tee-btf|--android-vdpu-tee-rng-btf|--android-vm-btf] LINUX_SOURCE NEW_SD_OUTPUT_DIR" >&2
+    echo "Usage: $0 [--wifi|--radio|--radio-touch] [--graphics|--graphics-iommu|--video|--audio|--network|--input|--camera|--usb|--android|--android-vm|--android-btf|--android-vdpu-btf|--android-vdpu-tee-btf|--android-vdpu-tee-rng-btf|--android-vm-btf] LINUX_SOURCE NEW_SD_OUTPUT_DIR" >&2
     exit 2
 fi
 src=$(realpath "$1")
@@ -84,8 +84,11 @@ if [[ -n "$radio_profile" ]]; then
     [[ ! -e "$out" && ! -L "$out" ]] || { echo "SD output already exists" >&2; exit 1; }
     [[ ! -e "$src/.git" ]] || { echo "Use a clean Linux export without .git" >&2; exit 1; }
     (cd "$src" && sha256sum --check "$here/mid4x10-wifi-source.sha256")
-    if [[ $radio_profile == radio ]]; then
+    if [[ $radio_profile != wifi ]]; then
         (cd "$src" && sha256sum --check "$here/mid4x10-h5-source.sha256")
+    fi
+    if [[ $radio_profile == radio-touch ]]; then
+        (cd "$src" && sha256sum --check "$here/mid4x10-silead-source.sha256")
     fi
     copy="$out.$radio_profile-linux"
     mkdir "$copy"
@@ -94,9 +97,14 @@ if [[ -n "$radio_profile" ]]; then
     for patch in resume address probe scan join assoc; do
         git -C "$src" apply --unidiff-zero "$here/mid4x10-wifi-$patch.patch"
     done
-    if [[ $radio_profile == radio ]]; then
+    if [[ $radio_profile != wifi ]]; then
         for patch in power uart; do
             git -C "$src" apply --unidiff-zero "$here/mid4x10-h5-$patch.patch"
+        done
+    fi
+    if [[ $radio_profile == radio-touch ]]; then
+        for patch in resume frames power-word; do
+            git -C "$src" apply --unidiff-zero "$here/mid4x10-silead-$patch.patch"
         done
     fi
 fi
@@ -110,6 +118,7 @@ if $android && ! $vm; then
 fi
 targets=(zImage)
 cpp=()
+if [[ $radio_profile == radio-touch ]]; then cpp+=(-DMID4X10_SILEAD); fi
 if $graphics; then
     cat "$here"/{display,lima}.config >> "$out/sd.config"
     echo CONFIG_STRICT_MODULE_RWX=y >> "$out/sd.config"

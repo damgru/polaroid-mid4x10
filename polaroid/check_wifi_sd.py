@@ -24,7 +24,7 @@ def check_payload(slot, kernel, payload, uid):
     verify_slot(kernel, payload, uid, slot[PAGE:PAGE + kernel_size], slot[start:start + size])
 
 
-def checked_modules(card, build, product, radio):
+def checked_modules(card, build, product, radio, *, silead=None):
     layout = guard_layout(card)
     uid = layout["sd_uuids"][0]
     start, count = layout["sd_extents"][:2]
@@ -33,7 +33,7 @@ def checked_modules(card, build, product, radio):
     with card.open("rb") as stream:
         stream.seek(start * BLOCK)
         slot = stream.read(BOOT)
-    modules = board_modules(build, None, radio)
+    modules = board_modules(build, None, radio, silead=silead)
     init = read_local(product / "ramdisk/init", 8 << 20)
     payload = first_stage(init, sd=True, metadata=True, extra=modules,
                           sd_guard_uuid=uid, sd_sectors=sectors, **layout)
@@ -50,11 +50,13 @@ def check_card(card, build, product, radio):
 
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("--silead", type=Path, metavar="FIRMWARE",
+                        help="reproduce the board-only Silead module and firmware as well")
     parser.add_argument("--h5", action="store_true", help="also require Bluetooth H5 power and UART fixes")
     for name in ("card", "build", "product", "radio"):
         parser.add_argument(name, type=Path)
     args = parser.parse_args()
-    modules = checked_modules(args.card, args.build, args.product, args.radio)
+    modules = checked_modules(args.card, args.build, args.product, args.radio, silead=args.silead)
     eth = args.build.resolve() / "net/ethernet/eth.o"
     require(eth.is_file(), "need the full kernel output including net/ethernet/eth.o")
     print("PASS matching zImage and complete guarded radio ramdisk", flush=True)

@@ -1,0 +1,19 @@
+{
+  "tadu": 2,
+  "id": "t-8dee4f2d-0ec3-4ca6-bce6-e8dc9b7bebc9",
+  "title": "Pack Silead with both patched radio drivers and replay guarded Android touch recovery",
+  "state": "done",
+  "category": "kernel",
+  "type": "task",
+  "priority": "high",
+  "created": "2026-12-30",
+  "started": "2026-12-30",
+  "assignees": [
+    "agent:codex"
+  ],
+  "closed": "2026-12-30",
+  "result": "Pack Silead with both patched radio drivers and replay guarded Android touch recovery",
+  "evidence": [
+    "Combined radio-touch Linux ARM build passed Android config checks. Both 31116288-sector LVDS DMA boots reached second-stage init and rejected wrong capacity and data UUID. Board loaded Silead without fixture. Disposable virtual I2C recovered IRQ and verified four-byte power writes. Reproduced guarded ramdisk, 18 ARM radio tests passed, omission of Silead rejected. 203 regression tests passed, 74 skipped. Gallery and audio 40 passed. Physical I2C and radios still disabled."
+  ]
+}
