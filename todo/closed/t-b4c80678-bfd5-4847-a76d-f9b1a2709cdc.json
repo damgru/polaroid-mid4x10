@@ -2,7 +2,7 @@
   "tadu": 2,
   "id": "t-b4c80678-bfd5-4847-a76d-f9b1a2709cdc",
   "title": "Investigate stale Download folders shown in DocumentsUI after FUSE rmdir in the Android 17 guest",
-  "state": "in_progress",
+  "state": "done",
   "category": "general",
   "type": "task",
   "priority": "normal",
@@ -15,5 +15,10 @@
     "After four disposable directory probes the shell listed only the new PNG but DocumentsUI displayed all four removed directory entries. Compare provider query and rescan before making changes.",
     "MediaStore query confirmed stale rows after FUSE rmdir. A targeted scan_file on the missing path removed the stale entry. Quota test now uses that cleanup and checks for absence. Automatic provider invalidation outside the probe still needs diagnosis.",
     "pf_rmdir lacked a database callback. Built the Java + native ARMv7 fix as a complete APEX from 773ea53, verified APK contents and regenerated ART for the VM. Nine SQLite guards and eight host probe scenarios passed. QEMU mounted the APEX and started system_server. Require two removal cycles and sibling control without any scan call before claiming runtime success."
+  ],
+  "closed": "2026-12-30",
+  "result": "Investigate stale Download folders shown in DocumentsUI after FUSE rmdir in the Android 17 guest",
+  "evidence": [
+    "Fresh ARMv7 QEMU guest with patched APEX passed boot, early and final desktop and media process checks. Two rmdir cycles preserved nonempty rows and sibling 19, then removed 21 and 23 on the first query. Sibling cleanup passed. No scan. Unfiltered DocumentsUI, ls and MediaStore showed only MID4X10.png, then no items after verified cross-process deletion."
   ]
 }

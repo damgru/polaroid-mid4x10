@@ -128,21 +128,23 @@ uruchomienia każdego z tych programów osobno.
 
 ## Zapis i odczyt PNG w Pobranych
 
-Użyj [testu MediaStore](../README.md#android-storage-accounting-and-scoped-downloads)
-w jednorazowym Androidzie 17. Po etapie `publish` zapisz `download-probe.png`,
-gdy pod odczytanym obrazem gór widać wynik porównania 57 600 pikseli.
-Otwórz systemowe Pliki akcją `android.intent.action.VIEW_DOWNLOADS`.
-Wybierz filtr Images i poczekaj na miniaturę MID4X10.png. Na ekranie
-1024×600 użytym w próbie filtr wybraliśmy poleceniem `input tap 75 142`.
-Zapisz `downloads.png`, a potem wykonaj etap `remove`. Zrzuty przedstawiają
-ten sam wzór z dwóch prób w tej samej maszynie. Plik powstał lokalnie.
-Próba nie obejmuje pobierania danych z internetu.
+W jednorazowym Androidzie 17 uruchom [test usuwania folderów](../README.md#downloads-directory-removal-in-the-android-17-vm).
+Po obu rundach i wyniku `MID4X10-rmdir-pass` uruchom [test MediaStore](../README.md#android-storage-accounting-and-scoped-downloads).
+Po etapie `publish` zapisz `download-probe.png`, gdy pod odczytanym
+obrazem gór widać wynik porównania 57 600 pikseli. Otwórz Pliki akcją
+`android.intent.action.VIEW_DOWNLOADS` i zaczekaj na miniaturę.
+Porównaj widok bez filtra z listą plików i wynikami zapytania do
+MediaStore bez wywoływania skanowania. Zapisz `downloads-clean.png`.
+`downloads-stale.png` dokumentuje ten sam widok przed poprawką w osobnej
+maszynie. Widać na nim cztery wpisy po usuniętych katalogach testowych.
 
-W drugiej próbie przed włączeniem filtra zapisz widok całego katalogu
-jako `downloads-stale.png`, jeśli Pliki nadal pokazują usunięte foldery
-testowe. Porównaj ich nazwy z listą katalogów na dysku i zapytaniem do
-MediaStore. Po poprawce powtórz test bez ręcznego skanowania i zastąp
-widok błędu aktualnym wynikiem wraz z podpisem. Po etapie `remove`
-zapisz `download-deleted.png` z napisem „Reopened and deleted”.
-Sprawdź w logu zmianę procesu oraz znaczniki `MID4X10-download-deleted`
-i `MID4X10-download-ok`. Widoczny obraz pozostaje w pamięci aplikacji.
+Zrzut `downloads.png` z filtrem Images pochodzi z wcześniejszej próby.
+Żeby go powtórzyć, na ekranie 1024×600 wybierz filtr poleceniem
+`input tap 75 142`. Wyłącz filtr przed dalszym porównaniem.
+
+Po etapie `remove` zapisz `download-deleted.png` z napisem „Reopened
+and deleted”. Widoczny obraz pozostaje w pamięci aplikacji. Sprawdź
+log narzędziem `check_download_probe.py`. Ponownie otwórz Pobrane
+i zaczekaj na „No items” przed zapisaniem `downloads-empty.png`.
+Sama biała lista może oznaczać, że trwa wczytywanie. Plik powstał
+lokalnie. Próba nie obejmuje pobierania danych z internetu.

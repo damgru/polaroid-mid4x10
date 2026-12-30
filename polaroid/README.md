@@ -5902,6 +5902,20 @@ directory, checks a sibling's contents and row ID and requires its own
 cleanup to succeed. It polls up to five times at two-second intervals
 without requesting a rescan. Discard the snapshot on any failure.
 
+The rebuilt MediaProvider APEX passed this test on a fresh four-core
+ARMv7 OP-TEE QEMU snapshot. Both failed removals left the same file
+contents and directory ID. Both successful removals returned an empty
+query at the first poll. Recreating the directory produced a new ID.
+The sibling retained its original ID and contents through both rounds,
+then disappeared after its own successful removal. No scan was requested.
+
+The Downloads app then published its own PNG. The shell listing, a
+MediaStore query for the test names and unfiltered DocumentsUI all showed
+only that image. A second process read all 57,600 pixels and removed it.
+The final listing and query were empty. These checks cover a primary
+emulated volume, shell directory operations and a separate app-owned file.
+They do not cover a physical card or concurrent directory replacement.
+
 #### SD desktop boot observations
 
 In the single-core comparison with MediaProvider compiled for speed,

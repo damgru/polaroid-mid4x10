@@ -20,6 +20,7 @@
     "Published a matched Settings comparison at 97% Charging and 56% Not charging after verified Launcher3 focus. Added the Settings splash at 56% next to the lock screen. Fourteen native frames in seven pairs, all checked manually and by tests.",
     "Refreshed Launcher3 and added the split APK JNI result and its App info on the four-core Android 17 OP-TEE VM. Verified 16 native frames with unique pixels, 8 Markdown rows and links. Keep app-specific and physical captures pending real runs.",
     "Added the app reading its own PNG and the image-filtered Downloads view from two runs in the same Android 17 VM. All 18 WIN0 PNGs and README links checked.",
-    "Verified the second Downloads run against distinct app processes and MediaStore queries. Published the stale directory view and successful PNG removal, 20 unique 1024x600 frames across ten pairs. Refresh the unfiltered view after automatic index cleanup works."
+    "Verified the second Downloads run against distinct app processes and MediaStore queries. Published the stale directory view and successful PNG removal, 20 unique 1024x600 frames across ten pairs. Refresh the unfiltered view after automatic index cleanup works.",
+    "Added the corrected unfiltered view beside the pre-fix failure and captured No items after removal. Refreshed Launcher3 and both app frames. Verified 22 native captures, 11 linked pairs, 42 tests and unchanged Denver."
   ]
 }
