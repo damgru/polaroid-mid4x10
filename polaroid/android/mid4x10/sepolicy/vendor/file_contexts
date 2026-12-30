@@ -27,3 +27,4 @@
 /dev/dri/card0    u:object_r:graphics_device:s0
 /dev/dri/card1    u:object_r:graphics_device:s0
 /dev/dri/renderD128    u:object_r:gpu_device:s0
+/sys/devices/platform/10214000\.mmc/mmc_host/mmc0/mmc0:[0-9a-f]{4}/block/mmcblk0/queue/discard_max_bytes u:object_r:vendor_mid4x10_sd_discard:s0

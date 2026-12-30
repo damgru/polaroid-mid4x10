@@ -1,0 +1,3 @@
+# AOSP init caps the maximum request size on the root disk at boot.
+type vendor_mid4x10_sd_discard, fs_type, sysfs_type;
+allow init vendor_mid4x10_sd_discard:file { open write };

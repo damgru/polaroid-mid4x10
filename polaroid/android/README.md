@@ -6714,7 +6714,8 @@ a new four-digit relative address on each reset. A fixed genfs path can
 work for one boot and fail on the next. The file contexts used by ueventd
 match this address and the exact attribute names. Use both VM policy
 directories with the userdebug VM product. The hardware product excludes
-them. The real removable slot uses a different controller and MMC alias.
+them. The removable slot uses a different controller. Its Linux host number
+depends on the enabled controllers.
 
 * Vendor policy allows init to open and write the root queue's
   discard_max_bytes. The platform boot action requests 134217728.
@@ -6746,6 +6747,44 @@ directory and run the following from the fork root.
 ```sh
 python3 -B -m unittest discover -s polaroid -p test_vm_storage.py
 ```
+
+### RK3126 removable SD statistics and queue limit
+
+The isolated kernel removes eMMC and disables SDIO. Its boot disk is
+mmcblk0 on 10214000.mmc. The stock kernel gives this slot another host
+number. Keep the controller, host, four hex digits of card address and
+whole-disk path together. Do not copy these rules to an eMMC path.
+
+Install both storage.te and file_contexts from each of sepolicy/system_ext
+and sepolicy/vendor with the board sources. Rebuild the system image and
+policy together. The system extension lets storaged read the disk stat
+file. Vendor policy lets init open and write only the discard_max_bytes
+queue attribute for this rule. The AOSP boot action requests 134217728
+bytes to bound long discard requests. This does not issue a discard.
+The medium can impose a smaller limit.
+
+In the 4 GiB OP-TEE DW-MMC guest, both accesses originally failed under
+enforcing SELinux. With the statistics change alone, the read was granted
+while the queue write was still denied. With both changes, the init
+command succeeded and storaged gained read access again at a different
+card address. Temporary auditallow rules in private split-policy images
+confirmed the complete sysfs paths. Keep those diagnostics out of builds.
+Both trials ended at the storage check. They did not measure throughput,
+test a physical card or boot to the launcher.
+
+For the host checks use the platform and vendor file contexts from the
+reference policy directory, matchpathcon and the compiled board policy
+without the temporary audit rules. Run from the repository root.
+
+```sh
+PATH="$OUT/host/linux-x86/bin:$PATH" GRAPHICS_POLICY="$POLICY_DIR" \
+  DW_SD_POLICY="$PRODUCT/system/vendor/etc/selinux/precompiled_sepolicy" \
+  python3 -B -m unittest discover -s polaroid -p test_vm_storage.py -v
+```
+
+For a split build point DW_SD_POLICY at the linked secilc output.
+The tests also check neighboring attributes, partition names, SDIO,
+eMMC and denied writes using sepolicy-analyze.
 
 ### APEX bootstrap on the SD kernel
 

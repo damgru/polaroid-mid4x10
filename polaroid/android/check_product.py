@@ -224,6 +224,7 @@ def main():
         rtl_vq0.pair(rtl)
     for src in (board / "sepolicy/system_ext/mediacodeclist_generator.te",
                 board / "sepolicy/system_ext/property_contexts",
+                board / "sepolicy/system_ext/storage.te", board / "sepolicy/system_ext/file_contexts",
                 *board.glob("sepolicy/vm/*"), *board.glob("sepolicy/vm_system_ext/*"),
                 *board.glob("overlay/**/*.xml"), *board.glob("sensors/*"), board / "sepolicy/vendor/sensors.te",
                 board / "sepolicy/vendor/genfs_contexts", *board.glob("*.mk"), board / "mid4x10-storage.rc",
@@ -231,7 +232,7 @@ def main():
                 board / "fstab.mid4x10.zram", board / "mid4x10-zram.rc",
                 board / "mid4x10-prng.rc",
                 board / "ueventd.rc", board / "sepolicy/vendor/bluetooth.te", board / "sepolicy/vendor/firmware.te",
-                board / "sepolicy/vendor/graphics.te",
+                board / "sepolicy/vendor/graphics.te", board / "sepolicy/vendor/storage.te",
                 board / "sepolicy/vendor/audio.te", board / "sepolicy/vendor/power.te",
                 board / "sepolicy/vendor/service_contexts",
                 board / "mid4x10-wifi.rc", board / "wpa_supplicant.conf", board / "mid4x10-usb.rc",

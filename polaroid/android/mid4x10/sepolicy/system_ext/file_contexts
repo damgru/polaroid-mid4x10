@@ -1,0 +1,2 @@
+# The removable DW-MMC card gets a new relative address on reset.
+/sys/devices/platform/10214000\.mmc/mmc_host/mmc0/mmc0:[0-9a-f]{4}/block/mmcblk0/stat u:object_r:mid4x10_sd_disk_stat:s0

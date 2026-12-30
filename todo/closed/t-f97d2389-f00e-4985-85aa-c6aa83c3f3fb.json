@@ -1,0 +1,19 @@
+{
+  "tadu": 2,
+  "id": "t-f97d2389-f00e-4985-85aa-c6aa83c3f3fb",
+  "title": "Apply Android init discard_max_bytes cap on the RK3126 removable SD queue only",
+  "state": "done",
+  "category": "general",
+  "type": "task",
+  "priority": "high",
+  "created": "2026-12-30",
+  "started": "2026-12-30",
+  "assignees": [
+    "agent:codex"
+  ],
+  "closed": "2026-12-30",
+  "result": "Apply Android init discard_max_bytes cap on the RK3126 removable SD queue only",
+  "evidence": [
+    "First DW-MMC control still denied the init write. Second boot logged the full root queue path and successful 134217728-byte cap request. Other controllers and adjacent attributes excluded by matchpathcon. No discard or physical media test."
+  ]
+}
