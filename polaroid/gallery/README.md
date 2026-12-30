@@ -83,9 +83,18 @@ cmd power set-wakelock acquire SCREEN_BRIGHT_WAKE_LOCK
 input keyevent WAKEUP
 ```
 
-Po przejściu do pulpitu otwórz widok baterii.
+W powtórce z opcją `--dw-pmic-state discharge` skrypt testowy sam
+podtrzymuje wyświetlacz do chwili sprawdzenia pulpitu. W tym wariancie
+pomiń ręczne włączanie blokady i sprawdź komunikat
+`MID4X10-screen-released` przed otwarciem Ustawień.
+
+Po przejściu do pulpitu otwórz widok baterii. Zapisz `settings-start.png`
+podczas wyświetlania ikony koła zębatego przy 56% baterii.
 Poczekaj na załadowanie opisu pod paskiem. Dla `battery-charge.png`
 sprawdź napis „Charging”, 97% i zieloną ikonę z błyskawicą.
+Dla `battery-discharge.png` sprawdź „Not charging”, 56% w Ustawieniach
+i ikonę bez błyskawicy. Sam wynik `Status: ok` nie potwierdza, że
+okno jest widoczne nad ekranem blokady.
 
 ```sh
 cmd activity start -W --user 0 -a android.intent.action.POWER_USAGE_SUMMARY
