@@ -125,3 +125,15 @@ Przed zapisaniem `split-info.png` sprawdź nazwę aplikacji i widoczność
 opcji na ekranie. Android może zgłosić `Status: ok` przed wyświetleniem
 treści. Test dotyczy naszej aplikacji. Zrzuty Chrome i YouTube wymagają
 uruchomienia każdego z tych programów osobno.
+
+## Zapis i odczyt PNG w Pobranych
+
+Użyj [testu MediaStore](../README.md#android-storage-accounting-and-scoped-downloads)
+w jednorazowym Androidzie 17. Po etapie `publish` zapisz `download-probe.png`,
+gdy pod odczytanym obrazem gór widać wynik porównania 57 600 pikseli.
+Otwórz systemowe Pliki akcją `android.intent.action.VIEW_DOWNLOADS`.
+Wybierz filtr Images i poczekaj na miniaturę MID4X10.png. Na ekranie
+1024×600 użytym w próbie filtr wybraliśmy poleceniem `input tap 75 142`.
+Zapisz `downloads.png`, a potem wykonaj etap `remove`. Zrzuty przedstawiają
+ten sam wzór z dwóch prób w tej samej maszynie. Plik powstał lokalnie.
+Próba nie obejmuje pobierania danych z internetu.

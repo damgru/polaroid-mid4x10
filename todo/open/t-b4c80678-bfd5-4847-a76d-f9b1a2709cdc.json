@@ -1,0 +1,18 @@
+{
+  "tadu": 2,
+  "id": "t-b4c80678-bfd5-4847-a76d-f9b1a2709cdc",
+  "title": "Investigate stale Download folders shown in DocumentsUI after FUSE rmdir in the Android 17 guest",
+  "state": "in_progress",
+  "category": "general",
+  "type": "task",
+  "priority": "normal",
+  "created": "2026-12-30",
+  "started": "2026-12-30",
+  "assignees": [
+    "agent:codex"
+  ],
+  "notes": [
+    "After four disposable directory probes the shell listed only the new PNG but DocumentsUI displayed all four removed directory entries. Compare provider query and rescan before making changes.",
+    "MediaStore query confirmed stale rows after FUSE rmdir. A targeted scan_file on the missing path removed the stale entry. Quota test now uses that cleanup and checks for absence. Automatic provider invalidation outside the probe still needs diagnosis."
+  ]
+}

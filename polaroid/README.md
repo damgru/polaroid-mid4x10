@@ -5765,6 +5765,101 @@ guest snapshot reported inconsistent quota metadata. The copy is not
 a restore image. This evidence does not establish charged byte counts,
 persistence across restart or resolution of the directory EPERM.
 
+#### Android storage accounting and scoped Downloads
+
+Use a fresh disposable MID4X10 API 37 userdebug SD guest. Keep the system
+partition, APK, framework JAR, logs and captured frames outside the checkout.
+Do not install this diagnostic image on hardware. The OP-TEE VM uses the
+tablet product. Use the matching Android 17 OUT directory containing the
+combined framework-minus-apex framework.jar and host D8. The two optional
+flags can be used independently.
+
+~~~sh
+PRODUCT="$OUT/target/product/mid4x10"
+python3 -B polaroid/prepare_vm_copy.py --vm-media-quota "$AOSP" "$OUT" \
+    --vm-download-probe "$AOSP" "$PRODUCT" "$PRIVATE/source.raw" "$PRIVATE/storage.raw"
+~~~
+
+Boot with storage.raw as the system partition in a temporary SD snapshot
+with a new ext4 data partition prepared with quotas. Wait for user 0 to
+finish BOOT_COMPLETED and for emulated storage to mount. In the **QEMU
+serial shell** run these commands individually, waiting for each to finish.
+If the early console lacks BOOTCLASSPATH or DEX2OATBOOTCLASSPATH, use a
+new console after init loads the classpath. In this VM, exiting the early
+console restarted it with both variables and stopped its background
+logcat. Finish desktop observations before restarting the console.
+Stop on any failure. Do not mix multiple attempts into one evidence log.
+
+~~~sh
+sh /system/etc/media_quota.bin && echo MID4X10-media-pass || echo MID4X10-media-fail
+sh /system/etc/download_probe.bin publish && echo MID4X10-download-ok || echo MID4X10-download-error
+sh /system/etc/download_probe.bin remove && echo MID4X10-download-ok || echo MID4X10-download-error
+~~~
+
+The first probe queries StorageStatsService as com.android.shell. It checks
+quota availability and the framework quota flag. It creates a private test
+subdirectory under Download. The txt, mp3, mp4 and jpg files contain zeros,
+with logical sizes of 64, 128, 256 and 512 KiB. These are extension tests
+only. Compare Android totals with the actual allocated 512-byte block
+counts, including the directory itself. After removing the media files,
+only the text file and directory should remain above baseline. Remove
+each in turn and check the totals again.
+A concurrent writer can invalidate this test. Framework totals alone do
+not identify an inode, prove a specific quotactl call or diagnose EPERM.
+
+The second probe uses a fresh signed test app with no requested permissions.
+Only callers with DUMP can start its activity. It publishes MID4X10.png
+through MediaStore.Downloads, validates the owner, display name, path and
+pending flag, then decodes and checks all 320×180 pixels. Leave the app
+open for a screenshot before the remove step. To see the published
+file in DocumentsUI, issue
+`cmd activity start -W --user 0 -a android.intent.action.VIEW_DOWNLOADS`
+and wait for the file list. The script stops the app
+and starts a new process. It must reopen the saved URI and repeat the
+checks before deleting its own row. The shell checks the actual file
+before and after removal. Discard the snapshot when finished.
+
+On the host, verify the private serial log from the same boot.
+
+~~~sh
+python3 -B polaroid/check_media_quota.py "$PRIVATE/normal.log"
+python3 -B polaroid/check_download_probe.py "$PRIVATE/normal.log"
+~~~
+
+
+On the four-core OP-TEE VM, the initial console lacked both classpath
+variables and the first app_process aborted. Another trial assumed
+logical lengths matched allocated bytes. A third missed the 8 KiB charge
+for the test directory even after waiting before writing. The final
+probe measures before creating the directory and after removing it.
+StorageStats reported 106,496 bytes initially, 1,114,112 with all files,
+184,320 with text only, 114,688 with the empty directory and 106,496
+after cleanup. The media counters were 135,168, 266,240 and 528,384
+bytes and returned to zero. Each file used one extra 4 KiB block.
+
+In this same boot the shell saw UID 1023 on /storage/emulated/0, Android
+and Android/media. The provider reported EPERM setting project IDs on
+all three directories. Download belonged to the provider UID. This
+distinction is consistent with the kernel ownership check. No change
+was made to owners, capabilities or SELinux. The provider's own view
+of these directories and its project IDs still need confirmation.
+
+
+Two Downloads runs in the same VM passed the pixel comparison in both
+the publishing process and a different process after force-stop. The
+first install command with an explicit trailing dash failed parsing.
+Passing the APK on stdin with -S and no dash succeeded. DocumentsUI
+displayed a thumbnail after the Images filter was selected. This checks
+a local PNG, without network access or persistence across a reboot.
+
+After FUSE rmdir, four deleted test directories still appeared in
+DocumentsUI and MediaStore. A volume scan removed the stale rows while
+preserving the new PNG. A separate single-directory trial reproduced
+the stale entry and removed it by calling scan_file on just that missing
+path. The quota script uses this targeted cleanup and checks for an
+empty query result. This addresses test cleanup only. Automatic removal
+by the provider remains to be investigated.
+
 #### SD desktop boot observations
 
 In the single-core comparison with MediaProvider compiled for speed,

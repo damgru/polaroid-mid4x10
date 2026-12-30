@@ -1,0 +1,19 @@
+{
+  "tadu": 2,
+  "id": "t-b2d5c233-2e65-43a3-b9fb-32b5129a8c75",
+  "title": "Verify scoped MediaStore Downloads write, reopen and removal by an unprivileged Android 17 app on SD",
+  "state": "done",
+  "category": "general",
+  "type": "task",
+  "priority": "high",
+  "created": "2026-12-30",
+  "started": "2026-12-30",
+  "assignees": [
+    "agent:codex"
+  ],
+  "closed": "2026-12-30",
+  "result": "Verify scoped MediaStore Downloads write, reopen and removal by an unprivileged Android 17 app on SD",
+  "evidence": [
+    "Two user 0 package installs with zero requested permissions in the ARMv7 OP-TEE guest. Each published a 320x180 PNG, checked owner, path and pixels, reopened in a second process after force-stop, repeated pixel checks, deleted the row and verified file absence. DocumentsUI displayed its thumbnail."
+  ]
+}

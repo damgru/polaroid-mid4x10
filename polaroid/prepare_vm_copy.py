@@ -300,9 +300,7 @@ def add_vm_logcat(work, tmp, *, wake=False, repeat=False, gesture=False, animato
             and fs.contents(path) == updated, "VM init readback failed")
 
 
-def add_split_probe(work, tmp, roots):
-    """Stage inert fixtures for explicit installation in a disposable QEMU snapshot."""
-    from android import build_split_probe
+def probe_guest(work):
     from audit_image import Ext4
 
     # The OP-TEE guest uses the tablet product, without software_guest's HALs.
@@ -311,6 +309,26 @@ def add_split_probe(work, tmp, roots):
     vendor = fs.contents("/system/vendor/build.prop").splitlines()
     require(b"ro.build.type=userdebug" in props and b"ro.build.version.sdk=37" in props
             and b"ro.product.vendor.device=mid4x10" in vendor, "expected MID4X10 API 37 userdebug")
+    return fs
+
+
+def write_probe(work, tmp, fs, files):
+    commands = "".join(f"write {src} {path}\nsif {path} mode 0100644\n"
+                       f"ea_set {path} security.selinux u:object_r:system_file:s0\n"
+                       for src, path in files.items())
+    result = subprocess.run(["debugfs", "-w", "-f", "-", work.resolve()], cwd=tmp,
+                            input=commands, capture_output=True, text=True, check=True)
+    require(not result.stderr.splitlines()[1:], "debugfs failed to stage VM probe")
+    for src, path in files.items():
+        require(re.search(rb"regular\s+Mode:\s+0644\b", fs.read("stat", path))
+                and fs.label(path).rstrip(b"\0") == b"u:object_r:system_file:s0"
+                and fs.contents(path) == (tmp / src).read_bytes(), "VM probe readback failed")
+
+
+def add_split_probe(work, tmp, roots):
+    """Stage inert fixtures for explicit installation in a disposable QEMU snapshot."""
+    from android import build_split_probe
+    fs = probe_guest(work)
     files = {"split/MidSplitBase.apk": "/system/etc/MidSplitBase.bin",
              "split/MidSplitArm.apk": "/system/etc/MidSplitArm.bin",
              "install_split.sh": "/system/etc/install_split.bin"}
@@ -318,16 +336,35 @@ def add_split_probe(work, tmp, roots):
         require(not fs.read("stat", path), "existing split fixture")
     build_split_probe.build(*roots, tmp / "split")
     (tmp / "install_split.sh").write_bytes((build_split_probe.SOURCE.parent / "install_split.sh").read_bytes())
-    commands = "".join(f"write {src} {path}\nsif {path} mode 0100644\n"
-                       f"ea_set {path} security.selinux u:object_r:system_file:s0\n"
-                       for src, path in files.items())
-    result = subprocess.run(["debugfs", "-w", "-f", "-", work.resolve()], cwd=tmp,
-                            input=commands, capture_output=True, text=True, check=True)
-    require(not result.stderr.splitlines()[1:], "debugfs failed to stage split fixture")
-    for src, path in files.items():
-        require(re.search(rb"regular\s+Mode:\s+0644\b", fs.read("stat", path))
-                and fs.label(path).rstrip(b"\0") == b"u:object_r:system_file:s0"
-                and fs.contents(path) == (tmp / src).read_bytes(), "split fixture readback failed")
+    write_probe(work, tmp, fs, files)
+
+
+def add_media_quota(work, tmp, roots):
+    """Stage an inert framework query and its shell driver on a disposable image."""
+    fs = probe_guest(work)
+    files = {"quota/media-quota.jar": "/system/etc/media-quota.jar",
+             "media_quota.sh": "/system/etc/media_quota.bin"}
+    for path in files.values():
+        require(not fs.read("stat", path), "existing media quota probe")
+    ram = Path(__file__).resolve().parent / "ram"
+    subprocess.run(["bash", ram / "build-media-quota.sh", *roots, tmp / "quota"], check=True)
+    (tmp / "media_quota.sh").write_bytes((ram / "media_quota.sh").read_bytes())
+    write_probe(work, tmp, fs, files)
+
+
+def add_download_probe(work, tmp, roots):
+    """Stage an unprivileged MediaStore app for explicit shell installation."""
+    from android import build_download_probe
+
+    fs = probe_guest(work)
+    files = {"download/MidDownload.apk": "/system/etc/MidDownload.bin",
+             "download_probe.sh": "/system/etc/download_probe.bin"}
+    for path in files.values():
+        require(not fs.read("stat", path), "existing Downloads probe")
+    build_download_probe.build(*roots, tmp / "download")
+    ram = Path(__file__).resolve().parent / "ram"
+    (tmp / "download_probe.sh").write_bytes((ram / "download_probe.sh").read_bytes())
+    write_probe(work, tmp, fs, files)
 
 
 def add_indicator(work, tmp):
@@ -473,7 +510,7 @@ def prepare(source, output, *, lvds_egl=None, low_rate=False, preopt_out=None, w
             vm_timed_render_other=False, vm_skip_pulse=False, vm_launcher_speed=None, vm_sf_other=False,
             vm_layout_launcher=None, vm_shadow_layout_launcher=None, vm_systemui=None,
             vm_web_preopt=None, vm_wakeup_labels=False, vm_split_memfd=None, vm_single_queue=False,
-            vm_split_probe=None):
+            vm_split_probe=None, vm_media_quota=None, vm_download_probe=None):
     require(not ((vm_wakeup_labels or vm_split_memfd is not None) and vm_codec_memfd),
             "incompatible split and precompiled policies")
     variants = (vm_launcher_speed, vm_layout_launcher, vm_shadow_layout_launcher)
@@ -547,6 +584,10 @@ def prepare(source, output, *, lvds_egl=None, low_rate=False, preopt_out=None, w
             add_preopt(work, tmp, preopt_out)
         if vm_split_probe is not None:
             add_split_probe(work, tmp, vm_split_probe)
+        if vm_media_quota is not None:
+            add_media_quota(work, tmp, vm_media_quota)
+        if vm_download_probe is not None:
+            add_download_probe(work, tmp, vm_download_probe)
         subprocess.run(["e2fsck", "-fn", work], check=True, capture_output=True)
         # Same filesystem, atomic publication. Never overwrite another writer.
         os.link(work, output)
@@ -568,6 +609,10 @@ if __name__ == "__main__":
                         help="record boot logs under /data/misc/logd in a disposable userdebug software VM")
     parser.add_argument("--vm-wake", action="store_true",
                         help="include VM logcat and a one-shot shell wake test on a fresh disposable guest")
+    parser.add_argument("--vm-download-probe", nargs=2, type=Path, metavar=("AOSP", "PRODUCT"),
+                        help="stage the scoped Downloads APK in a disposable QEMU image")
+    parser.add_argument("--vm-media-quota", nargs=2, type=Path, metavar=("AOSP", "OUT"),
+                        help="stage the user 0 StorageStats query in a disposable QEMU image")
     parser.add_argument("--vm-split-probe", nargs=2, type=Path, metavar=("AOSP", "PRODUCT"),
                         help="stage a split APK test for manual launch in a QEMU snapshot only")
     parser.add_argument("--vm-install-codec", nargs=2, type=Path, metavar=("AOSP", "PRODUCT"),
@@ -615,7 +660,8 @@ if __name__ == "__main__":
             vm_launcher_speed=args.vm_launcher_speed, vm_sf_other=args.vm_sf_other,
             vm_systemui=args.vm_systemui, vm_web_preopt=args.vm_web_preopt,
             vm_layout_launcher=args.vm_layout_launcher, vm_shadow_layout_launcher=args.vm_shadow_layout_launcher,
-            vm_split_probe=args.vm_split_probe,
+            vm_download_probe=args.vm_download_probe,
+            vm_split_probe=args.vm_split_probe, vm_media_quota=args.vm_media_quota,
             vm_animator_scale=args.vm_animator_scale, vm_install_codec=args.vm_install_codec,
             vm_codec_memfd=args.vm_codec_memfd, vm_codec_surface=args.vm_codec_surface,
             vm_wakeup_labels=args.vm_wakeup_labels, vm_split_memfd=args.vm_split_memfd)
