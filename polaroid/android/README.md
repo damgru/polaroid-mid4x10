@@ -7760,6 +7760,37 @@ That downstream event cannot explain earlier all-zero mixer output.
 Measure client-side PCM before release to distinguish supplied silence
 from changes inside the mixer. The port check alone cannot do this.
 
+#### Checking PCM supplied through the client track
+
+Apply this optional measurement after the tone and feed patches in the
+private VM build. Rebuild both Tracks.cpp and Threads.cpp together.
+Leave the APK, the strategy policy and the audio HAL unchanged.
+
+```sh
+cp "$PORT/polaroid/android/MidInput.h" "$AOSP/frameworks/av/services/audioflinger/"
+git -C "$AOSP/frameworks/av" apply --check "$PORT/polaroid/android/mid4x10-vm-input.patch"
+git -C "$AOSP/frameworks/av" apply "$PORT/polaroid/android/mid4x10-vm-input.patch"
+m audioserver systemimage
+PYTHONPATH=polaroid python3 -B -m unittest test_mixer_input test_web_input test_web_feed
+python3 -B polaroid/check_web_input.py "$LOGS/normal.log"
+```
+
+Track::releaseBuffer examines consumed client PCM just before returning
+the shared buffer. Each mixer thread keeps its own counters and resets
+them at standby. No samples are retained. The input window covers the
+first 288,000 consumed frames at 48 kHz, including any leading zeros.
+A frame is silent only if every channel is zero. Both signs of floating
+point zero count. The low bit of the 60-bit mask describes the first
+4,800 frames. The longest exact zero run between nonzero frames excludes
+leading and trailing silence, even across buffer boundaries.
+
+The reader checks the input port, worker, format, bounds and order.
+It rejects an interior run of at least 100 ms as well as the feed test
+failures. The client and output clocks advance independently. A matching
+second number alone cannot locate a specific client buffer on the output
+timeline. A gap here establishes that zeros reached AudioFlinger through
+the track. It cannot identify which upstream component supplied them.
+
 #### First complete VP9 window run in the four-core VM
 
 The first sRGB run passed on four virtual ARMv7 cores with 1 GiB RAM,

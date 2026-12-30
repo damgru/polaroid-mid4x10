@@ -1,0 +1,39 @@
+--- a/services/audioflinger/Tracks.cpp
++++ b/services/audioflinger/Tracks.cpp
+@@ -22,4 +22,5 @@
+ #include "MmapTracks.h"
+ #include "PlaybackTracks.h"
++#include "MidInput.h"
+ #include "RecordTracks.h"
+
+@@ -1302,4 +1303,9 @@
+ void Track::releaseBuffer(AudioBufferProvider::Buffer* buffer)
+ {
++    const unsigned width = mFormat == AUDIO_FORMAT_PCM_16_BIT ? 2 :
++            mFormat == AUDIO_FORMAT_PCM_FLOAT ? 4 : 0;
++    midInput.accept(mPortId, mSampleRate, mChannelCount,
++                    mFrameSize == width * mChannelCount ? width : 0,
++                    buffer->raw, buffer->frameCount);
+     interceptBuffer(*buffer);
+     TrackBase::releaseBuffer(buffer);
+--- a/services/audioflinger/Threads.cpp
++++ b/services/audioflinger/Threads.cpp
+@@ -25,4 +25,5 @@
+ #include "MidToneMeter.h"
+ #include "MidFeed.h"
++#include "MidInput.h"
+
+ #include "Client.h"
+@@ -3699,4 +3700,12 @@
+         }
+         if (rejected) ALOGW("MidTone rejected=%u", rejected);
++        if (midInput.frames && frames >= 44100 * MidFeed::seconds) {
++            ALOGI("MidInput port=%d rate=48000 channels=%u bytes=%u frames=%u first=%u last=%u "
++                  "longest=%u blocks=%015llx",
++                  midInput.port, midInput.channels, midInput.bytes, midInput.frames,
++                  midInput.first, midInput.last, midInput.longest,
++                  static_cast<unsigned long long>(midInput.blocks));
++        }
++        midInput = MidInput{};
+         *this = MidOutput{};
+     }
