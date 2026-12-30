@@ -3,7 +3,7 @@ import os
 from pathlib import Path
 import unittest
 
-from check_sd_health import verify_sd_health, verify_wakeup_stats
+from check_sd_health import DISCHARGE_SAMPLE, SAMPLE, verify_pmic_snapshots, verify_sd_health, verify_wakeup_stats
 
 
 LOG = b"""[    2.135000] init: Loaded kernel module /lib/modules/mid4x10_power_test.ko
@@ -41,6 +41,58 @@ MID4X10-battery-end
 
 
 class SdHealthTest(unittest.TestCase):
+    def test_pmic_snapshots(self):
+        def snapshot(data):
+            return b"\0" + data.ljust(1024, b"\0")
+
+        start, caller, value = (row.split(b"] ", 1)[1] for row in LOG.splitlines(keepends=True)[1:4])
+        self.assertEqual(value, SAMPLE + b"\n")
+        def record(ident, text):
+            return ident.to_bytes(4, "little") + text + b"\0" * (-len(text) % 4)
+
+        launch = record(5, start)
+        lookup = record(7, caller)
+        reading = record(9, value)
+        good = snapshot(launch + lookup + reading)
+        unplugged = snapshot(launch + lookup + record(9, DISCHARGE_SAMPLE + b"\n"))
+        verify_pmic_snapshots(unplugged, 1024, discharge=True)
+        with self.assertRaises(ValueError):
+            verify_pmic_snapshots(good, 1024, discharge=True)
+        with self.assertRaises(ValueError):
+            verify_pmic_snapshots(unplugged, 1024)
+        verify_pmic_snapshots(snapshot(launch) + good + good, 1024)
+        verify_pmic_snapshots(good + snapshot(reading), 1024)
+        # Ring wrapped after the launch. The 30-bit ID can wrap independently.
+        verify_pmic_snapshots(snapshot(lookup + reading + launch), 1024)
+        verify_pmic_snapshots(snapshot(record((1 << 30) - 1, start) + lookup + reading), 1024)
+        for bad in (good[:-1], b"x" + good[1:], snapshot(launch + lookup) + snapshot(reading),
+                    snapshot(launch + launch + lookup + reading), snapshot(b"x" + launch + lookup + reading),
+                    snapshot(record(1 << 30, start) + lookup + reading), good + snapshot(record(6, start)),
+                    snapshot(launch + lookup + record(6, value)), snapshot(launch + lookup + record(7, value)),
+                    snapshot(launch + lookup + record(400, value)),
+                    good.replace(b"uid=1000", b"uid=1001"), good.replace(b"pid=123", b"pid=321"),
+                    good.replace(b"v=4127", b"v=4128"), good.replace(b"chg=au", b"chg=a "),
+                    good + snapshot(reading.replace(b"434000", b"434001")),
+                    good + snapshot(launch.replace(b"123", b"124")),
+                    good + snapshot(b"init: Service 'vendor.health-default' (pid 123) exited"),
+                    good + snapshot(b"init: Sending SIGKILL to service 'vendor.health-default'"),
+                    good + snapshot(b"healthd: No battery devices found"),
+                    good + snapshot(b"MID4X10 PMIC write 96=0e"),
+                    good + snapshot(b"mid4x10_power_test.ko")):
+            with self.assertRaises(ValueError):
+                verify_pmic_snapshots(bad, 1024)
+
+    @unittest.skipUnless(os.getenv("DW_PMIC_HEALTH_LOG"), "requires private kernel ring snapshots")
+    def test_pmic_guest(self):
+        verify_pmic_snapshots(Path(os.environ["DW_PMIC_HEALTH_LOG"]).read_bytes(), 1 << 17)
+
+    @unittest.skipUnless(os.getenv("DW_PMIC_DISCHARGE_LOG"), "requires unplugged kernel ring snapshots")
+    def test_pmic_discharge_guest(self):
+        log = Path(os.environ["DW_PMIC_DISCHARGE_LOG"]).read_bytes()
+        verify_pmic_snapshots(log, 1 << 17, discharge=True)
+        with self.assertRaises(ValueError):
+            verify_pmic_snapshots(log, 1 << 17)
+
     @unittest.skipUnless(os.getenv("SD_WAKEUP_LOG"), "requires SD guest wakeup log")
     def test_sd_wakeup_log(self):
         log = Path(os.environ["SD_WAKEUP_LOG"]).read_bytes()

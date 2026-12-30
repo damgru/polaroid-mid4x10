@@ -1,5 +1,6 @@
 """Correlate the simulated AXP192, Health HAL and BatteryService in one QEMU serial log."""
 import re
+import struct
 
 from check_stock import require
 
@@ -7,6 +8,7 @@ from check_stock import require
 # power.h does not expose a temperature or health sensor. BatteryMonitor
 # reports zero and UNKNOWN respectively, not a physical temperature reading.
 SAMPLE = b"healthd: battery l=97 v=4127 t=0.0 h=1 st=2 c=434000 chg=au"
+DISCHARGE_SAMPLE = b"healthd: battery l=56 v=3850 t=0.0 h=1 st=3 c=-251000 chg="
 FIELDS = (
     (b"AC powered", b"true"),
     (b"USB powered", b"true"),
@@ -21,6 +23,53 @@ FIELDS = (
     (b"temperature", b"0"),
     (b"technology", b"Li-ion"),
 )
+
+
+def verify_pmic_snapshots(log, size, *, discharge=False):
+    """Match the AXP192 Health HAL within one Android kernel ring snapshot."""
+    expected = DISCHARGE_SAMPLE if discharge else SAMPLE
+    require(size > 0 and log and len(log) % (size + 1) == 0, "incomplete Health sample")
+    service = rb"init: \.\.\. started service 'vendor\.health-default' has pid ([1-9]\d*)\n"
+    caller = (rb"servicemanager: Caller\(pid=([1-9]\d*),uid=1000,sid=u:r:hal_health_default:s0\) "
+              rb"Found android\.hardware\.health\.IHealth/default in device VINTF manifest\.\n")
+    starts = set(re.findall(service, log))
+    require(len(starts) == 1 and set(re.findall(caller, log)) == starts, "missing or inconsistent Health PID")
+    require(not re.search(rb"init: (?:Service |Sending SIG\w+ to service )'vendor\.health-default'", log),
+            "Health service stopped")
+    require(b"healthd: No battery devices found" not in log and b"MID4X10 PMIC write" not in log
+            and b"MID4X10 PMIC invalid transfer" not in log and b"mid4x10_power_test.ko" not in log,
+            "unexpected PMIC activity or battery source")
+    # ARM Linux 7.3.9 prefixes each aligned printk text block with a
+    # 30-bit descriptor ID. Text and ID wrap independently. Use one
+    # snapshot, and never infer chronology from physical buffer offsets.
+    mask = (1 << 30) - 1
+
+    def record_id(match):
+        pos = match.start()
+        require(pos >= 4 and pos % 4 == 0, "unaligned Health record")
+        ident, = struct.unpack_from("<I", sample, pos - 4)
+        require(ident <= mask, "invalid Health descriptor")
+        return ident
+
+    complete = False
+    launches = set()
+    for offset in range(0, len(log), size + 1):
+        require(log[offset] == 0, "missing Health sample delimiter")
+        sample = log[offset + 1:offset + 1 + size]
+        readings = list(re.finditer(rb"healthd: battery [^\n\0]*\n", sample))
+        require(all(m[0] == expected + b"\n" for m in readings), "unexpected AXP192 Health reading")
+        launch = list(re.finditer(service, sample))
+        require(len(launch) <= 1, "duplicate Health start")
+        if launch:
+            first = record_id(launch[0])
+            launches.add(first)
+            require(len(launches) == 1, "repeated Health service launch")
+            lookups = [(record_id(m) - first) & mask for m in re.finditer(caller, sample)]
+            for reading in readings:
+                distance = (record_id(reading) - first) & mask
+                if any(0 < lookup < distance < size // 4 for lookup in lookups):
+                    complete = True
+    require(complete, "missing ordered Health start, lookup and reading in one sample")
 
 
 def verify_sd_health(log: bytes) -> None:

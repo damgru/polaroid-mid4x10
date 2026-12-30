@@ -5,6 +5,8 @@
 #include <linux/of.h>
 
 static bool snapshot, fail_state;
+static bool discharge;
+module_param(discharge, bool, 0400);
 static bool adc = true;
 module_param(adc, bool, 0600);
 
@@ -84,6 +86,17 @@ static int __init test_init(void)
 		return -ENODEV;
 	snapshot = of_property_read_bool(adapter.dev.of_node, "test-snapshot");
 	fail_state = of_property_read_bool(adapter.dev.of_node, "test-fail-state");
+	if (discharge) {
+		/* No external input, cell present, 3500 * 1.1 mV, 502 * -0.5 mA. */
+		regs[0x00] = 0;
+		regs[0x01] = 0x20;
+		regs[0x78] = 0xda;
+		regs[0x79] = 12;
+		regs[0x7a] = 0;
+		regs[0x7b] = 0;
+		regs[0x7c] = 15;
+		regs[0x7d] = 22;
+	}
 	/* Start with WLAN released and BT held low. Keep input bits set. */
 	regs[0x96] = 0x0d;
 	if (of_property_read_bool(adapter.dev.of_node, "test-open-drain"))

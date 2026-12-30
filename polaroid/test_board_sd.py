@@ -399,6 +399,8 @@ class BoardSdTest(unittest.TestCase):
     def test_power_needs_guarded_radio_and_separate_test_bus(self):
         with self.assertRaisesRegex(ValueError, "power requires --dw-radio"):
             board_sd.assemble(Namespace(store_uboot=None, dw_power=True), None)
+        with self.assertRaisesRegex(ValueError, "Discharge simulation requires"):
+            board_sd.board_modules(Path("unused"), None, None, power=True, discharge=True)
         with self.assertRaisesRegex(ValueError, "PMIC test requires"):
             board_sd.assemble(Namespace(store_uboot=None, dw_pmic_test=Path("unused")), None)
         with self.assertRaisesRegex(ValueError, "disposable"):
@@ -435,6 +437,12 @@ class BoardSdTest(unittest.TestCase):
         files = {path: data for path, _, data in board}
         simulated = {path: data for path, _, data in vm}
         self.assertFalse(any("test" in path for path in files))
+        unplugged = board_sd.board_modules(build, fw, folder, power=True, pmic_test=bus, discharge=True)
+        options = "lib/modules/modules.options"
+        self.assertNotIn(b"discharge=", simulated[options])
+        self.assertEqual([path for path, _, data in unplugged if simulated[path] != data], [options])
+        self.assertIn(b"options mid4x10_bus_test discharge=1", next(data for path, _, data in unplugged
+                                                                    if path == options).splitlines())
         self.assertTrue(simulated["lib/modules/mid4x10_bus_test.ko"] == bus.read_bytes())
         for name in ("mid4x10_gpio.ko", "mid4x10_power.ko"):
             key = "lib/modules/" + name
@@ -572,6 +580,10 @@ class BoardSdTest(unittest.TestCase):
                 self.assertEqual(assemble.call_args.args[0].system.name, "system.raw")
                 assemble.return_value.chmod.assert_not_called()
             self.assertFalse(output.exists())
+
+    def test_vm_health_requires_virtual_pmic(self):
+        with self.assertRaisesRegex(ValueError, "VM Health needs"):
+            board_sd.assemble(Namespace(store_uboot=None, dw_vm_health="charge"), None)
 
     def test_vm_keystore_needs_disposable_guest(self):
         with self.assertRaisesRegex(ValueError, "VM keystore needs disposable"):

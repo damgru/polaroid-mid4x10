@@ -1,0 +1,19 @@
+{
+  "tadu": 2,
+  "id": "t-54ef605a-e79a-4dbd-8973-99d10a868c63",
+  "title": "Verify Android Health HAL samples from real board power monitor over simulated AXP192 in combined SD boot",
+  "state": "done",
+  "category": "general",
+  "type": "task",
+  "priority": "high",
+  "created": "2026-12-30",
+  "started": "2026-12-30",
+  "assignees": [
+    "agent:codex"
+  ],
+  "closed": "2026-12-30",
+  "result": "Verify Android Health HAL samples from real board power monitor over simulated AXP192 in combined SD boot",
+  "evidence": [
+    "Two disposable Android 17 ARMv7 LVDS SD boots with board AXP192 driver, virtual I2C, Silead and radio reached Health after earlyBootEnded. Charge 97 percent 4127 mV +434000 uA AC and USB online. Discharge 56 percent 3850 mV -251000 uA offline. Both passed PID, VINTF, ordered printk and exact healthd checks. Handled a ring wrap in captured guest. Repeat suite 226 passed 77 skipped. Separate intermittent snapshot report failure tracked. Gallery and audio 40 passed. Physical battery and transitions unverified."
+  ]
+}

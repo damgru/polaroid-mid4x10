@@ -274,10 +274,11 @@ def check_power_tree(tree, simulated):
     require(("mid4x10-test-bus" in nodes) == simulated, "unexpected PMIC bus")
 
 
-def board_modules(build, touch, radio, *, silead=None, power=False, pmic_test=None):
+def board_modules(build, touch, radio, *, silead=None, power=False, pmic_test=None, discharge=False):
     require(not (touch and silead), "choose board Silead or simulated touch")
     entries = input_modules(build, touch=touch or silead, touch_stock_cycle=bool(touch),
-                            touch_driver_only=bool(silead), radio=radio, power=power, pmic_test=pmic_test)
+                            touch_driver_only=bool(silead), radio=radio, power=power, pmic_test=pmic_test,
+                            discharge=discharge)
     if radio or silead or power:
         from monitor_slot import compact_radio_modules
         entries = compact_radio_modules(build, entries)
@@ -335,6 +336,9 @@ def assemble(args, tmp):
     require(not silead or dw_card, "board Silead requires --dw-card")
     require(not (touch and silead), "choose board Silead or simulated touch")
     vm_graphics = getattr(args, "dw_vm_graphics", False)
+    vm_health = getattr(args, "dw_vm_health", False)
+    require(not vm_health or (pmic_test and vm_keys and services and not vm_graphics),
+            "VM Health needs --dw-pmic-test, --dw-services and --dw-vm-keystore without --dw-vm-graphics")
     vm_animation = getattr(args, "dw_vm_animation", False)
     vm_server = getattr(args, "dw_vm_system_server", False)
     vm_property = getattr(args, "dw_vm_boot_property", False)
@@ -395,7 +399,8 @@ def assemble(args, tmp):
                                  sd_guard=True, single_bank=args.single_bank, lvds=lvds,
                                  vm_kmsg=vm_keys or bool(radio or silead),
                                  vm_render=vm_render, vm_touch=bool(touch), vm_pmic=bool(pmic_test), sd_sectors=exact)
-    modules = board_modules(args.build, touch, radio, silead=silead, power=power, pmic_test=pmic_test)
+    modules = board_modules(args.build, touch, radio, silead=silead, power=power,
+                            pmic_test=pmic_test, discharge=vm_health == "discharge")
     card, zimage, blob, _ = pack_card(options, tmp, args.system, modules,
                                         selector_record=args.selector_record)
     uid = str(UUID(partition_table(card)[0]["uuid"]))
@@ -497,6 +502,8 @@ def assemble(args, tmp):
         dw_mode = "services" if services else "mounts"
         if getattr(args, "dw_jitter", None):
             dw_mode = "vm-keystore" if vm_keys else "jitter"
+        if vm_health:
+            dw_mode = "vm-health-" + vm_health
         if vm_graphics:
             dw_mode = "vm-animation" if vm_animation else "vm-graphics"
         if vm_server:
@@ -631,6 +638,8 @@ if __name__ == "__main__":
                         help="extend --dw-vm-graphics to 105 samples and require SurfaceFlinger to start bootanim")
     parser.add_argument("--dw-vm-graphics", action="store_true",
                         help="follow --dw-vm-keystore through graphics HAL lookups and Zygote on LVDS")
+    parser.add_argument("--dw-vm-health", choices=("charge", "discharge"),
+                        help="check the Health HAL battery sample in the disposable AXP192 guest")
     parser.add_argument("--dw-vm-keystore", action="store_true",
                         help="require the disposable AOSP software HALs and a successful earlyBootEnded with --dw-jitter")
     parser.add_argument("--dw-services", action="store_true",

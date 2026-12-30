@@ -2297,6 +2297,40 @@ first-stage init and boot partition discovery. The separate IRQ test in
 `ram/pmic_smoke.py` expects MFD interrupt mask and status writes.
 The combined test stops before Health or BatteryService reads the supplies.
 
+**Follow the monitor into Android Health.** Use the same disposable
+PMIC test command with the userdebug ARMv7 VM system image containing
+software KeyMint and Gatekeeper. Add these arguments for the charging
+case, then rerun with `discharge` instead of `charge`. Keep the rebuilt
+bus module and board monitor identical in both runs. Leave
+`--dw-vm-graphics` off.
+
+```sh
+--dw-services --dw-jitter "$AOSP" "$lab/jent" --dw-vm-keystore --dw-vm-health charge
+```
+
+The two boots use separate starting conditions. The second sets
+`discharge=1` on the virtual bus module only. The real board monitor
+reads the emulated registers through the Linux AXP192 MFD. The VM test
+checks 24 overlapping kernel snapshots at five-second intervals after
+second-stage init. The shorter 12-sample keystore trial ended before
+Health started. Look for one service PID, its IHealth VINTF query and
+the matching healthd reading together in one snapshot. On ARM Linux
+7.3.9 the record IDs occupy the low 30 bits of the word before each
+text block. Order by ID distance because the ring can wrap between
+the launch and the query. Repeated snapshots of one reading do not
+establish periodic updates.
+
+| Virtual AXP192 input | Expected level | Voltage | Current | AC and USB |
+| --- | ---: | ---: | ---: | --- |
+| Charging | 97% | 4127 mV | +434 mA | Both online |
+| Discharging | 56% | 3850 mV | −251 mA | Both offline |
+
+Replay private 128 KiB kernel ring captures (each sample prefixed with
+one zero byte) with `DW_PMIC_HEALTH_LOG` and `DW_PMIC_DISCHARGE_LOG` set
+when running `test_sd_health.py`. Do not publish the captures.
+This checks Health HAL startup and sensor reporting only. BatteryService,
+live plug transitions and charging hardware need separate evidence.
+
 **Disposable Silead integration test.** Before building the Android SD
 kernel above, apply the three driver patches to a fresh private Linux
 7.3.9 tree with the LVDS fixes. Keep the firmware outside the repository.

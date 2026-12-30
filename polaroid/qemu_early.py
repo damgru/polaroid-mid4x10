@@ -605,7 +605,8 @@ def check_vm_boot_property(log, size):
 
 
 VM_WAKE_SAMPLES = 480
-VM_SAMPLES = {"vm-keystore": 12, "vm-graphics": 36, "vm-animation": 105,
+VM_SAMPLES = {"vm-keystore": 12, "vm-health-charge": 24, "vm-health-discharge": 24,
+              "vm-graphics": 36, "vm-animation": 105,
               "vm-system-server": 300, "vm-boot-property": 360}
 
 
@@ -759,7 +760,14 @@ def second_stage(sock, syms, read, stop, base, size, vkms=False, vkms_seconds=No
         from check_vm_keystore import check_vm_snapshots
         check_vm_snapshots(log, size)
         print("PASS VM-only AOSP software KeyMint, Gatekeeper, keystore2 and earlyBootEnded")
-    if dw_services in VM_SAMPLES and dw_services != "vm-keystore":
+    if dw_services in ("vm-health-charge", "vm-health-discharge"):
+        from check_sd_health import verify_pmic_snapshots
+        discharge = dw_services == "vm-health-discharge"
+        verify_pmic_snapshots(log, size, discharge=discharge)
+        print("PASS AXP192 via Android Health HAL:",
+              "56%, 3850 mV, -251000 uA, AC and USB offline" if discharge else
+              "97%, 4127 mV, +434000 uA, AC and USB online")
+    elif dw_services in VM_SAMPLES and dw_services != "vm-keystore":
         animation = dw_services in ("vm-animation", "vm-system-server", "vm-boot-property")
         check_graphics_services(log, animation=animation)
         if animation:
