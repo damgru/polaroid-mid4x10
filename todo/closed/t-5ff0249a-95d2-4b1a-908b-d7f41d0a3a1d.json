@@ -1,0 +1,22 @@
+{
+  "tadu": 2,
+  "id": "t-5ff0249a-95d2-4b1a-908b-d7f41d0a3a1d",
+  "title": "Reject unsupported RTL8723BS MAC changes and synchronize netdev address before open",
+  "state": "done",
+  "category": "general",
+  "type": "task",
+  "priority": "normal",
+  "created": "2026-12-30",
+  "started": "2026-12-30",
+  "assignees": [
+    "agent:codex"
+  ],
+  "notes": [
+    "Linux 7.3.9 rtw_net_set_mac_address silently accepts changes while bup and only copies EEPROM state otherwise. Verify effective address before enabling changes. The station product lacks vendor IWifi."
+  ],
+  "closed": "2026-12-30",
+  "result": "Reject unsupported RTL8723BS MAC changes and synchronize netdev address before open",
+  "evidence": [
+    "ARMv7 module and matching Ethernet object passed one valid pre-open assignment and six rejection cases. The HAL initialization issued all six expected REG_MACID writes to the simulated bus. The original setter failed all seven cases. Android randomization and physical writes unverified."
+  ]
+}

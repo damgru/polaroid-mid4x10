@@ -1,0 +1,20 @@
+--- a/drivers/staging/rtl8723bs/os_dep/os_intfs.c
++++ b/drivers/staging/rtl8723bs/os_dep/os_intfs.c
+@@ -274,0 +275 @@
++	int ret;
+@@ -276,6 +277,3 @@
+-	if (!padapter->bup) {
+-		/* addr->sa_data[4], addr->sa_data[5]); */
+-		memcpy(padapter->eeprompriv.mac_addr, addr->sa_data, ETH_ALEN);
+-		/* eth_hw_addr_set(pnetdev, addr->sa_data); */
+-		/* padapter->bset_hwaddr = true; */
+-	}
++	/* The HAL programs REG_MACID only during initialization. */
++	if (padapter->bup || adapter_to_pwrctl(padapter)->bInSuspend)
++		return -EBUSY;
+@@ -282,0 +281,5 @@
++	ret = eth_mac_addr(pnetdev, addr);
++	if (ret)
++		return ret;
++
++	memcpy(padapter->eeprompriv.mac_addr, addr->sa_data, ETH_ALEN);

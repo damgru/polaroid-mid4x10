@@ -135,6 +135,8 @@ Pakiet audio ARMv7 z obsługą wbudowanego mikrofonu przeszedł weryfikację pod
 
 #### Wi-Fi i Bluetooth
 
+**Adres Wi-Fi.** W teście ARM sterownik przed pierwszym otwarciem interfejsu przekazał ten sam adres MAC do Linuksa i do sześciu symulowanych rejestrów radia. W sześciu próbach odmowy zachował poprzedni adres. Losowanie adresu przez Androida nadal wymaga integracji.
+
 **Wybudzanie Wi-Fi.** Moduł RTL8723BS z Linuksa 7.3.9 zgłaszał sukces mimo błędów uruchomienia magistrali, przerwania i interfejsu. Po poprawce w każdej z ośmiu prób sterownik zgłosił błąd i odmówił otwarcia wyłączonego interfejsu. Po usunięciu przyczyny kolejny cykl uśpienia i wybudzenia przeszedł. Test wykonywał kod ARM z symulowanym kontrolerem i wątkami. Ponowne połączenie z siecią na tablecie wymaga osobnego testu.
 
 W czterordzeniowym QEMU podczas kończenia rozruchu kod Bluetooth przekroczył limit 10 sekund. Proces `system_server` zakończył się przed uruchomieniem testu HTTP w WebView. Kontrola logów rozpoznaje ten błąd. Przy ponownym rozruchu tego samego obrazu błąd nie wystąpił. Przyczyna opóźnienia pozostaje otwarta.

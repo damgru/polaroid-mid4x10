@@ -8,27 +8,36 @@ import tempfile
 import unittest
 
 
+def link_driver(eth=None):
+    obj = Path(os.environ["WIFI_ARM_MODULE"])
+    with tempfile.TemporaryDirectory() as tmp:
+        elf = Path(tmp) / "wifi"
+        if eth:
+            combined = Path(tmp) / "combined.o"
+            subprocess.run(["ld.lld", "-r", obj, eth, "-o", combined], check=True)
+            obj = combined
+        undefined = subprocess.check_output(["llvm-nm", "-u", obj], text=True)
+        traps = [line.split()[-1] for line in undefined.splitlines()]
+        base = 0x100000
+        subprocess.run(["ld.lld", "-Ttext=0x100000", "-e", "rtw_resume_common",
+                        *(f"--defsym={name}={0x800000 + 128 * i:#x}" for i, name in enumerate(traps)),
+                        obj, "-o", elf], check=True)
+        symbols = subprocess.check_output(["llvm-nm", elf], text=True)
+        sym = {name: int(addr, 16) for addr, _, name in
+               (line.split() for line in symbols.splitlines() if len(line.split()) == 3)}
+        code = subprocess.check_output(["llvm-objcopy", "-O", "binary", elf, "-"])
+    return base, code, sym, traps
+
+
 @unittest.skipUnless(os.getenv("WIFI_ARM_MODULE"), "requires private ARM r8723bs.ko and Unicorn")
 class WifiResumeTest(unittest.TestCase):
     @classmethod
     def setUpClass(cls):
-        obj = Path(os.environ["WIFI_ARM_MODULE"])
-        with tempfile.TemporaryDirectory() as tmp:
-            elf = Path(tmp) / "wifi"
-            undefined = subprocess.check_output(["llvm-nm", "-u", obj], text=True)
-            traps = [line.split()[-1] for line in undefined.splitlines()]
-            cls.base = 0x100000
-            subprocess.run(["ld.lld", "-Ttext=0x100000", "-e", "rtw_resume_common",
-                            *(f"--defsym={name}={0x800000 + 128 * i:#x}" for i, name in enumerate(traps)),
-                            obj, "-o", elf], check=True)
-            symbols = subprocess.check_output(["llvm-nm", elf], text=True)
-            cls.sym = {name: int(addr, 16) for addr, _, name in
-                       (line.split() for line in symbols.splitlines() if len(line.split()) == 3)}
-            cls.code = subprocess.check_output(["llvm-objcopy", "-O", "binary", elf, "-"])
-            traps += ["rtw_reset_drv_sw", "rtw_cancel_all_timer", "rtw_stop_cmd_thread",
-                      "rtw_sdio_disable_interrupt", "rtw_hal_init", "rtw_hal_deinit",
-                      "rtw_cfg80211_init_wiphy", "hal_btcoex_SuspendNotify"]
-            cls.stubs = {cls.sym[name]: name for name in traps}
+        cls.base, cls.code, cls.sym, traps = link_driver()
+        traps += ["rtw_reset_drv_sw", "rtw_cancel_all_timer", "rtw_stop_cmd_thread",
+                  "rtw_sdio_disable_interrupt", "rtw_hal_init", "rtw_hal_deinit",
+                  "rtw_cfg80211_init_wiphy", "hal_btcoex_SuspendNotify"]
+        cls.stubs = {cls.sym[name]: name for name in traps}
 
     def replay(self, fault=None, suspended=True):
         from unicorn import Uc, UC_ARCH_ARM, UC_MODE_ARM, UC_HOOK_CODE

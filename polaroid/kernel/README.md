@@ -1103,6 +1103,37 @@ cycle also passed. The test does not exercise real worker concurrency,
 power sequencing, firmware execution or reconnection to an access point.
 Keep SDIO disabled until the electrical checks above pass.
 
+### RTL8723BS station address before first open
+
+Apply the address patch after the resume patch above, before starting
+the kernel build. Both changes ship in the same r8723bs.ko. Only the
+test uses the matching Ethernet object from the kernel build.
+
+```sh
+patch="$PWD/polaroid/kernel/mid4x10-wifi-address.patch"
+git -C "$MMU_SRC" apply --check --unidiff-zero "$patch"
+git -C "$MMU_SRC" apply --unidiff-zero "$patch"
+# After building the Android SD profile
+export WIFI_ARM_MODULE="$ANDROID_SD_BUILD/drivers/staging/rtl8723bs/r8723bs.ko"
+export WIFI_ARM_ETH="$ANDROID_SD_BUILD/net/ethernet/eth.o"
+PYTHONPATH=polaroid python3 -B -m unittest -v test_wifi_address test_wifi_resume
+```
+
+The previous setter updated only the in-memory EEPROM copy before
+open and returned success without applying changes after bring-up.
+The new setter calls eth_mac_addr and updates the driver's copy only
+on success. A running, initialized or suspended interface returns
+EBUSY. In particular, closing the netdev alone can leave bup set.
+The patch does not write nonvolatile memory.
+
+The ARM test links eth.o to the unstripped module. It observes the
+dev_addr_mod call and the six byte writes requested by hal_init_macaddr
+at REG_MACID through REG_MACID+5. A synthetic unicast address matched
+at both boundaries. Zero, multicast and broadcast addresses and the
+three busy states preserved the original bytes. All seven cases failed
+on the resume-only module. This checks neither physical register writes
+nor Android MAC randomization. The station profile still lacks IWifi.
+
 ### Realtek H5 reset errors
 
 For the patched radio or network SD build, use a private Linux 7.3.9
