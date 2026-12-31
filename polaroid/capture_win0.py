@@ -58,6 +58,11 @@ def capture(registers, read):
     data = sample()
     require(len(data) == HEIGHT * PAGE and data == sample() and
             (pages, swap) == layout(registers, read), "frame changed during capture")
+    return encode_frame(data, swap)
+
+
+def encode_frame(data, swap):
+    require(len(data) == WIDTH * HEIGHT * 4, "unexpected frame length")
     rgb = bytearray(WIDTH * HEIGHT * 3)
     for channel, offset in enumerate((0, 1, 2) if swap else (2, 1, 0)):
         rgb[channel::3] = data[offset::4]

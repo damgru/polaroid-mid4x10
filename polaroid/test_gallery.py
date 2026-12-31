@@ -1,4 +1,4 @@
-"""Check published WIN0 captures. Review visible content manually before staging."""
+"""Check published ARM captures. Review visible content manually before staging."""
 from hashlib import sha256
 from pathlib import Path
 import re
@@ -33,7 +33,7 @@ class GalleryTest(unittest.TestCase):
                 self.assertFalse(path.is_symlink())
                 with path.open("rb") as stream:
                     self.assertEqual(stream.read(8), b"\x89PNG\r\n\x1a\n")
-                    # capture_win0 emits one RGB data chunk and no metadata.
+                    # The shared encoder emits one RGB data chunk and no metadata.
                     for tag in (b"IHDR", b"IDAT", b"IEND"):
                         size, kind = struct.unpack(">I4s", stream.read(8))
                         self.assertEqual(kind, tag)

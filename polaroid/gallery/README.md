@@ -1,7 +1,9 @@
 # Zrzuty z Androida 17 na ARMv7
 
-Wszystkie obrazy pochodzą z kontrolera wyświetlacza RK3126 w QEMU.
-Maszyna ma cztery wirtualne rdzenie, 1 GB RAM i panel LVDS 1024×600.
+Zrzuty pochodzą z QEMU na czterech wirtualnych rdzeniach ARMv7 z 1 GB RAM.
+Pliki `network.png` i `wifi.png` pokazują wirtualny ekran VKMS. Pozostałe
+zrzuty pochodzą z kontrolera RK3126 z panelem LVDS. Oba warianty mają
+rozdzielczość 1024×600.
 PNG zawierają pełny obraz bez ramek i retuszu. Czas na pasku stanu
 pochodzi z zegara maszyny wirtualnej.
 
@@ -13,6 +15,8 @@ tych samych ekranów. Dodaj nowy ekran po jego rzeczywistym uruchomieniu.
 Rozdziel zrzuty z QEMU i z tabletu. W podpisach podaj aplikację oraz
 zakres próby. Pojedyncza klatka nie dowodzi płynności, działania dźwięku
 ani zakończenia całego testu.
+
+### RK3126 i WIN0
 
 Do przechwytywania użyj czystej maszyny testowej bez kont i prywatnych
 danych. W osobnym katalogu z prawami 0700 utwórz lokalne gniazdo QMP,
@@ -148,3 +152,39 @@ log narzędziem `check_download_probe.py`. Ponownie otwórz Pobrane
 i zaczekaj na „No items” przed zapisaniem `downloads-empty.png`.
 Sama biała lista może oznaczać, że trwa wczytywanie. Plik powstał
 lokalnie. Próba nie obejmuje pobierania danych z internetu.
+
+## Ustawienia sieci na VKMS
+
+Uruchom [izolowaną próbę WPA2](../ram/wifi_guest/peer.md#wpa2-personal) na świeżej
+kopii systemu z `--hwsim-long-probe` i poprawką IDLETIMER. Po potwierdzeniu
+odpowiedzi IPv6 w usłudze testowej odblokuj ekran poleceniem
+`wm dismiss-keyguard`. W systemie gościa otwórz kolejno obie aktywności,
+czekając na pełne wyświetlenie każdej z nich.
+
+```sh
+cmd activity start -W --user 0 -a android.settings.WIRELESS_SETTINGS -p com.android.settings
+cmd activity start -W --user 0 -a android.settings.WIFI_SETTINGS -p com.android.settings
+```
+
+Na hoście użyj własnego procesu QEMU z jednorazową pamięcią memfd.
+Podaj dokładny plik guest.raw z argumentu dysku sys i System.map z tej
+samej kompilacji. Narzędzie otwiera pamięć tylko do odczytu. Nie zapisuje
+jej kopii. Używaj go wyłącznie w maszynie bez kont i prywatnych danych.
+
+```sh
+PYTHONPATH=polaroid python3 -B -m unittest test_capture_vkms test_gallery
+python3 -B polaroid/capture_vkms.py "$PID" "$DISK" "$BUILD/System.map" "$PRIVATE/frame.png"
+```
+
+Układ struktur odpowiada kompilacji 7.3.9 dla ARM bez LPAE. Po zmianie
+jądra sprawdź przesunięcia pól DRM i VKMS przez `offsetof` w tej samej
+konfiguracji. Narzędzie sprawdza tablice stron, format ABGR8888 lub
+XBGR8888 i dwa odczyty klatki. Obejrzyj pełny obraz przed publikacją.
+Na wolnym emulatorze nawet dwa identyczne odczyty mogą pokazać połowę
+przejścia między ekranami. W razie potrzeby powtórz odczyt.
+
+Podczas próby host odebrał potwierdzenie wymiany HTTP z drugiej stacji.
+Android następnie zgłosił utratę ramek beacon i rozłączenie z kodem 4.
+Na obu zrzutach widać stan po rozłączeniu. `midlab` to wyłącznie nazwa
+sieci laboratoryjnej. Znak zapytania przy baterii pochodzi z maszyny bez
+symulacji układu zasilania.

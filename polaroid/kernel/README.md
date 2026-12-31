@@ -2625,8 +2625,13 @@ is a separate per-UID accounting mechanism.
 
 ### Socket storage for Android 17
 
-Use a separate Linux 7.3.9 source export with the counter patch applied
-above. Apply this additional patch before the full Android build.
+Use a separate Linux 7.3.9 source export. Apply both ARM JIT patches in
+order, `mid4x10-bpf-add.patch` followed by the
+[wakelock patch](#wakelock-accounting-on-armv7). Check the sources even
+when reusing a known VM .config. With neither patch the IDLETIMER test
+passed but Android rebooted at offload.o. The later SIGTERM to prng_seeder
+was part of shutdown. With both patches bpfloader exited with status 0.
+Apply the following patches before the full Android build.
 
 ```sh
 git -C "$MMU_SRC" apply --check "$PWD/polaroid/kernel/mid4x10-slub.patch" &&

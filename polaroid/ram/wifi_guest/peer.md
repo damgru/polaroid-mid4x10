@@ -211,3 +211,16 @@ Subsequent builds log fixed MEDIA stages for accept, expected source,
 completed headers, selected response, write failure and partial bodies.
 The APK records numeric WebView network and HTTP errors for the movie
 only. No request headers or URLs are copied into these diagnostics.
+
+In the fourth attempt the station lost beacons and disconnected with
+local reason 4 after DHCP but before the echo succeeded. The launch guard
+did not start WebView. No media request was expected in this run.
+
+In a separate [Settings run](../../gallery/README.md#ustawienia-sieci-na-vkms)
+with the ARM IDLETIMER patch and the same 3,000 ms diagnostic probe wait,
+netd successfully added the wlan0 timer. Android exchanged the small
+IPv6 HTTP response with the other station. The link still failed about
+181 s later with local reason 4. netd removed the timer successfully.
+The full link check fails after the disconnect. A successful response
+does not establish sustained connectivity. The separate 2 MiB global
+bandwidth alert returned error 121. This run did not launch WebView.

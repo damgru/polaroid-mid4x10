@@ -1,0 +1,19 @@
+{
+  "tadu": 2,
+  "id": "t-deb6b51e-f13c-4109-80a6-d77089af3936",
+  "title": "Capture Wi-Fi settings on Android 17 VKMS after protected association for gallery",
+  "state": "done",
+  "category": "general",
+  "type": "task",
+  "priority": "high",
+  "created": "2026-12-31",
+  "started": "2026-12-31",
+  "assignees": [
+    "agent:codex"
+  ],
+  "closed": "2026-12-31",
+  "result": "Capture Wi-Fi settings on Android 17 VKMS after protected association for gallery",
+  "evidence": [
+    "Reviewed native VKMS frames from Network and Internet Settings after WPA2 DHCP and peer HTTP. Disconnected after 181 s. Saved network only. 104 tests passed."
+  ]
+}
