@@ -1,0 +1,19 @@
+{
+  "tadu": 2,
+  "id": "t-5fa70302-7fad-4e8d-a79c-ce0dca5c30c9",
+  "title": "Support Android netd bandwidthSetGlobalAlert with xt_quota2 on ARM",
+  "state": "done",
+  "category": "general",
+  "type": "task",
+  "priority": "high",
+  "created": "2026-12-31",
+  "started": "2026-12-31",
+  "assignees": [
+    "agent:codex"
+  ],
+  "closed": "2026-12-31",
+  "result": "Support Android netd bandwidthSetGlobalAlert with xt_quota2 on ARM",
+  "evidence": [
+    "Three ARM kernels tested. Original failed with errno 93, native quota2 produced rejected 184-byte datagram, port passed both thresholds through Android libsysutils. Full Android 17 netd installed and refreshed 2 MiB global alert. 114 tests passed."
+  ]
+}

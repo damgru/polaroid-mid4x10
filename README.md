@@ -170,7 +170,9 @@ Pakiet audio ARMv7 z obsługą wbudowanego mikrofonu przeszedł weryfikację pod
 
 #### Wi-Fi i Bluetooth
 
-**Aktywność sieci.** W Androidzie 17 usługa `netd` nie mogła ustawić licznika bezczynności dla Wi-Fi. Po [poprawce jądra](polaroid/kernel/README.md#android-network-activity-events) test na ARM w QEMU potwierdził zgłaszanie bezczynności i wznowienia ruchu IPv4 oraz IPv6. Test korzystał z interfejsu lokalnego. W pełnym Androidzie 17 w QEMU `netd` dodał i usunął licznik dla `wlan0` bez błędu. Odbiór poszczególnych zdarzeń przez framework wymaga potwierdzenia. Ustawienie globalnego alertu transferu nadal kończy się błędem.
+**Aktywność sieci.** W Androidzie 17 usługa `netd` nie mogła ustawić licznika bezczynności dla Wi-Fi. Po [poprawce jądra](polaroid/kernel/README.md#android-network-activity-events) test na ARM w QEMU potwierdził zgłaszanie bezczynności i wznowienia ruchu IPv4 oraz IPv6. Test korzystał z interfejsu lokalnego. W pełnym Androidzie 17 w QEMU `netd` dodał i usunął licznik dla `wlan0` bez błędu. Odbiór poszczególnych zdarzeń przez framework wymaga potwierdzenia.
+
+**Alert transferu.** Po [dostosowaniu quota2 do ARMv7](polaroid/kernel/README.md#android-global-transfer-alert) Android 17 w QEMU ustawił i ponownie skonfigurował alert 2 MiB. W oddzielnym teście biblioteka Androida odczytała zdarzenia po osiągnięciu limitu IPv4 i przekroczeniu limitu IPv6. Potwierdzenie odbioru alertu przez usługi systemowe podczas rzeczywistego transferu nadal wymaga testu.
 
 **Wspólny obraz Wi-Fi i Bluetooth.** Opcja `--radio` w `build-sd.sh` łączy osiem poprawek Wi-Fi z dwiema poprawkami Bluetooth H5. W poprzednim teście sześć modułów sterujących radiem w obrazie SD było identycznych z tymi użytymi w QEMU. W symulacji sterownik przesłał 22 071 bajtów w 88 fragmentach dla ROM 0 i 24 087 bajtów w 96 fragmentach dla ROM 1. Symulator potwierdza odbiór danych bez wykonywania firmware’u. Wersja ROM tabletu i parowanie z urządzeniami pozostają do sprawdzenia.
 

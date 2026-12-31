@@ -2694,6 +2694,53 @@ expected on that build for an invalid label, an alarm and a conflicting
 plain rule. The test checks both IP families, UID 2000, rearming and
 last-rule cleanup. It does not run netd or measure radio stability.
 
+### Android global transfer alert
+
+The AOSP 17 netd BandwidthController uses revision 3 of quota2. Linux
+xt_quota alone cannot install its IPv4 and IPv6 rules. For this Android
+product only, run the following before building the kernel in a **fresh
+private export**. Use the same IDLETIMER, BPF and SLUB patches as above.
+The optional installer checks the two Android Common Kernel inputs and
+the Linux 7.3.9 Makefile before writing. Keep the downloaded sources
+outside this repository.
+
+```bash
+set -eo pipefail
+ACK=$(mktemp -d)
+rev=e7bfa0cef142bfc8d0d7da32134301e3d6f80098
+for file in net/netfilter/xt_quota2.c include/linux/netfilter/xt_quota2.h; do
+    curl -fsSL "https://android.googlesource.com/kernel/common/+/$rev/$file?format=TEXT" |
+        base64 -d > "$ACK/${file##*/}"
+done
+python3 -B polaroid/kernel/prepare-quota2.py "$MMU_SRC" "$ACK"
+```
+
+With network.config the new match builds into the kernel alongside the
+original quota match. The installer adapts only the QLOG message layout.
+The iptables ABI remains unchanged. This export targets Android 17
+libsysutils, which expects a 192-byte payload even on ARM32. Do not mix it
+with a listener expecting native ARM32 QLOG. Use an unmodified export for
+older consumers. No change to the AOSP binaries is needed.
+
+After building, use the test VM kernel and the matching Android 17 product.
+
+```sh
+python3 -B polaroid/ram/idletimer.py --quota2 "$AOSP" "$OUT_DIR/target/product/mid4x10" \
+    "$ANDROID_VM_BUILD/arch/arm/boot/zImage"
+```
+
+On Cortex-A7 without quota2 the guest could not open NETLINK_NFLOG.
+With the original Android match the product library rejected a 184-byte
+datagram. With the adaptation the same library decoded both 208-byte
+datagrams as globalAlert on lo. IPv4 and IPv6 shared a 2 MiB counter.
+The guest checked exact and exceeded thresholds, no repeat while exhausted,
+rearming through procfs and final rule removal. This test runs without
+netd or external networking. In a separate full Android 17 VM boot
+netd logged two successful bandwidthSetGlobalAlert(2097152) calls,
+covering initial setup and a procfs update. The previous kernel returned
+121 and then 2. Successful calls alone do not prove framework delivery
+when the limit is reached.
+
 ### Network probe coverage
 
 The ARMv7 probe mounts bpffs, exercises Android map access, checks JIT

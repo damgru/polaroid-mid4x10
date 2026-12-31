@@ -4054,8 +4054,10 @@ counter patch and [SLUB configuration](../kernel/README.md#socket-storage-for-an
 permissions, pinned maps, netd, DNS, NetworkStack and data usage enforcement
 have not yet run together. Check the loader exit status, kernel BPF sysctls,
 actual cgroup attachments and netd logs on the assembled system. Mainline
-xt_quota is distinct from Android's xt_quota2. Check BandwidthController
-before relying on usage limits. Do not treat the QEMU test as an Internet test.
+xt_quota is distinct from Android's xt_quota2. The optional
+[quota2 integration](../kernel/README.md#android-global-transfer-alert)
+allows BandwidthController to install and refresh the 2 MiB alert in
+the ARM VM. Check framework delivery before relying on usage limits. Do not treat the QEMU test as an Internet test.
 
 The product uses the AOSP vendor wpa_supplicant binary and its AIDL v5
 manifest. A single on-demand init service creates no saved networks.
