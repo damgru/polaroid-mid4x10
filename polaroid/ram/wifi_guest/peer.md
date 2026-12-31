@@ -171,3 +171,24 @@ four seconds apart on that exact refusal before any HTTP request was
 sent. Each attempt rechecks isolation and the echo result. Permission
 errors, timeouts and response errors do not trigger retries. The peer
 checker still rejects disconnections before transfer.
+
+On the second Android boot the DHCP, echo, initial IPv6 transfer and
+permission grant all succeeded without a retry. The application started.
+About 10.85 s later the station reported beacon loss and disconnected
+locally with reason 4. Android then excluded the lab SSID from automatic
+selection because it has no Internet access. The WebView provider
+initialized, but the JavaScript query ran in an error document.
+The peer never logged a complete movie write. The general boot checker
+also reported a denied SELinux lookup for content_capture by isolated_app.
+No evidence ties that lookup to the radio failure.
+
+The peer APK now intercepts the exact main document GET and supplies the
+packaged player explicitly. Only the movie GET goes to the second guest.
+The PLAYER_PAGE and PEER_REQUEST messages distinguish those requests.
+For a separate diagnostic run, add `--hwsim-long-probe` alongside
+`--wifi-hwsim` in image_boot.py. It requests and checks a mac80211
+probe wait of 3,000 ms on the Android VM, compared to the kernel default
+of 500 ms. This option cannot select the physical radio. It leaves the
+peer unchanged. Record the setting with results and repeat at the default
+before inferring stability. A change of outcome with both the new APK
+and this option cannot establish the cause of the earlier failure.

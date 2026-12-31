@@ -53,7 +53,9 @@ def input_modules(build, *, stream=False, touch=None, radio=None, check_radio=Fa
                   wifi_hwsim=False, bluetooth_vhci=False, virtio_rng=False, touch_once=False, sensor_pose=None,
                   usb_dummy=False, touch_resume=False, builtin_rng=False, touch_fault=False,
                   touch_stock_cycle=False, touch_driver_only=False, power=False, pmic_test=None,
-                  discharge=False, power_cycle=False):
+                  discharge=False, power_cycle=False, hwsim_long_probe=False):
+    if hwsim_long_probe and not wifi_hwsim:
+        raise ValueError("The diagnostic probe interval requires hwsim")
     if power_cycle and (discharge or not pmic_test):
         raise ValueError("Power cycle requires a virtual PMIC starting on external power")
     if discharge and not pmic_test:
@@ -103,7 +105,8 @@ def input_modules(build, *, stream=False, touch=None, radio=None, check_radio=Fa
     if wifi_hwsim:
         add("lib/crypto/libarc4.ko", load=False)
         add("crypto/ccm.ko")
-        add("net/mac80211/mac80211.ko", deps=("libarc4.ko",), load=False)
+        add("net/mac80211/mac80211.ko", "probe_wait_ms=3000" if hwsim_long_probe else "",
+            deps=("libarc4.ko",), load=False)
         add("drivers/net/wireless/virtual/mac80211_hwsim.ko", "radios=2", deps=("mac80211.ko",))
     if bluetooth_vhci:
         add("drivers/bluetooth/hci_vhci.ko")

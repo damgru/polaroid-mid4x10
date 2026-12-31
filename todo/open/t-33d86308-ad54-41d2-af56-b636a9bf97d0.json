@@ -12,6 +12,6 @@
     "agent:codex"
   ],
   "notes": [
-    "Android media run lost beacons, reconnected, passed DHCP and echo but got TCP refusal before launch. Added bounded pre-request retry and started a fresh test."
+    "Android granted permission and launched after DHCP, echo and HTTP. Beacon loss 10.85 s after app start and error document. Retesting with explicit player interception and a VM-only 3000 ms probe diagnostic."
   ]
 }

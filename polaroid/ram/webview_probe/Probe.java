@@ -29,6 +29,7 @@ import android.webkit.WebResourceResponse;
 import android.webkit.WebSettings;
 import android.webkit.WebView;
 import android.webkit.WebViewClient;
+import java.io.ByteArrayInputStream;
 import java.io.IOException;
 import java.io.InputStream;
 import java.nio.charset.StandardCharsets;
@@ -60,6 +61,7 @@ public final class Probe extends Activity {
     private boolean opus, mediaActive, peer;
     private ConnectivityManager bound;
     private volatile boolean peerRequested;
+    private volatile byte[] playerPage;
     private AudioManager audio;
     private HandlerThread playbackThread;
     private boolean playbackRegistered;
@@ -219,8 +221,14 @@ public final class Probe extends Activity {
             web.setWebViewClient(new WebViewClient() {
                 @Override public WebResourceResponse shouldInterceptRequest(WebView view, WebResourceRequest request) {
                     if (!peer) return null;
+                    if ("GET".equals(request.getMethod()) && request.isForMainFrame()
+                            && PEER.equals(request.getUrl().toString()) && playerPage != null) {
+                        Log.i(DIAG, "PLAYER_PAGE");
+                        return new WebResourceResponse("text/html", "UTF-8", new ByteArrayInputStream(playerPage));
+                    }
                     if ("GET".equals(request.getMethod()) && !request.isForMainFrame()
                             && (PEER + "fixture.webm").equals(request.getUrl().toString())) {
+                        Log.i(DIAG, "PEER_REQUEST");
                         peerRequested = true;
                         return null;
                     }
@@ -290,8 +298,12 @@ public final class Probe extends Activity {
                     page = page.replace("<!doctype html>", "<!doctype html><meta http-equiv='Content-Security-Policy'"
                             + " content=\"default-src 'none'; script-src 'unsafe-inline'; style-src 'unsafe-inline';"
                             + " media-src 'self'\">");
+                    // Serve the packaged document explicitly. Only the movie crosses wlan0.
+                    playerPage = page.getBytes(StandardCharsets.UTF_8);
+                    web.loadUrl(PEER);
+                } else {
+                    web.loadDataWithBaseURL(origin, page, "text/html", "UTF-8", origin);
                 }
-                web.loadDataWithBaseURL(origin, page, "text/html", "UTF-8", origin);
                 return;
             }
             web.loadData(Base64.encodeToString(page.getBytes(StandardCharsets.UTF_8),
@@ -378,7 +390,12 @@ public final class Probe extends Activity {
         if (done) return;
         try {
             String query = videoDebug ? "[window.midVideo(),window.midTrace()]" : "window.midVideo()";
+            if (peer) query = "typeof window.midVideo==='function' ? " + query + " : null";
             web.evaluateJavascript(query, result -> {
+                if (peer && "null".equals(result)) {
+                    end("FAIL player document");
+                    return;
+                }
                 if (done) return;
                 if (videoDebug) {
                     // Only numeric state fields. Never log page content, errors or URLs.

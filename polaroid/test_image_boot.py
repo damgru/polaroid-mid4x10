@@ -190,6 +190,12 @@ class ImageBootTest(unittest.TestCase):
                 self.assertIn(b"options mac80211_hwsim radios=2", files["lib/modules/modules.options"])
                 self.assertIn(b"mac80211_hwsim.ko: mac80211.ko", files["lib/modules/modules.dep"])
 
+                self.assertNotIn(b"probe_wait_ms", files["lib/modules/modules.options"])
+            with self.assertRaises(ValueError):
+                input_modules(build, hwsim_long_probe=True)
+            slow = {path: data for path, _, data in input_modules(build, wifi_hwsim=True, hwsim_long_probe=True)}
+            self.assertIn(b"options mac80211 probe_wait_ms=3000", slow["lib/modules/modules.options"].splitlines())
+
     def test_hwsim_first_stage_order(self):
         ccm, arc, mac, sim = [b"Loaded kernel module /lib/modules/" + name + b".ko\n"
                               for name in (b"ccm", b"libarc4", b"mac80211", b"mac80211_hwsim")]
@@ -197,6 +203,11 @@ class ImageBootTest(unittest.TestCase):
         switch = b"init: Switching root"
         log = ccm + arc + mac + request + sim + switch
         check_hwsim(log)
+        option = b"Loading module /lib/modules/mac80211.ko with args 'probe_wait_ms=3000'\n"
+        check_hwsim(log.replace(mac, option + mac), long_probe=True)
+        for wrong in (log, option + log, log + option, log.replace(mac, option * 2 + mac)):
+            with self.assertRaises(ValueError):
+                check_hwsim(wrong, long_probe=True)
         for bad in (log.replace(ccm, b""), log.replace(b"=2", b"=1"), log.replace(arc + mac, mac + arc),
                     log.replace(sim + switch, switch + sim)):
             with self.assertRaises(ValueError):
