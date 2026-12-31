@@ -24,6 +24,7 @@ import android.util.Log;
 import android.view.PixelCopy;
 import android.view.ViewGroup;
 import android.webkit.RenderProcessGoneDetail;
+import android.webkit.WebResourceError;
 import android.webkit.WebResourceRequest;
 import android.webkit.WebResourceResponse;
 import android.webkit.WebSettings;
@@ -233,6 +234,19 @@ public final class Probe extends Activity {
                         return null;
                     }
                     return new WebResourceResponse("text/plain", "UTF-8", 403, "Forbidden", null, null);
+                }
+
+                @Override public void onReceivedError(WebView view, WebResourceRequest request,
+                                                      WebResourceError error) {
+                    if (peer && (PEER + "fixture.webm").equals(request.getUrl().toString()))
+                        Log.i(DIAG, "PEER_NETWORK_ERROR " + error.getErrorCode());
+                    super.onReceivedError(view, request, error);
+                }
+
+                @Override public void onReceivedHttpError(WebView view, WebResourceRequest request,
+                                                          WebResourceResponse error) {
+                    if (peer && (PEER + "fixture.webm").equals(request.getUrl().toString()))
+                        Log.i(DIAG, "PEER_HTTP_ERROR " + error.getStatusCode());
                 }
 
                 @Override public boolean onRenderProcessGone(WebView view, RenderProcessGoneDetail detail) {

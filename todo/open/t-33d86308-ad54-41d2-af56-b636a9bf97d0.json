@@ -12,6 +12,6 @@
     "agent:codex"
   ],
   "notes": [
-    "Android granted permission and launched after DHCP, echo and HTTP. Beacon loss 10.85 s after app start and error document. Retesting with explicit player interception and a VM-only 3000 ms probe diagnostic."
+    "Android with hwsim 3000 ms loaded the packaged player and intercepted the movie GET but timed out without metadata. Disconnect followed 14.76 s later. New diagnostics passed diskless ARM transfer and APK build. Next run both diagnostic endpoints in full Android and locate first missing MEDIA stage. Preserve default-timer control."
   ]
 }

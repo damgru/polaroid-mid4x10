@@ -192,3 +192,22 @@ of 500 ms. This option cannot select the physical radio. It leaves the
 peer unchanged. Record the setting with results and repeat at the default
 before inferring stability. A change of outcome with both the new APK
 and this option cannot establish the cause of the earlier failure.
+
+In the third boot the kernel confirmed the 3,000 ms option. DHCP, echo,
+the IPv6 request and the local network grant succeeded. Android loaded
+the packaged page. WebView intercepted the movie GET 149.29 s after
+activity startup. The player reached the 600 s timeout without metadata.
+The server logged its IPv4 listener but no complete WebM response.
+The interceptor alone cannot show whether TCP reached the server.
+
+Before the timeout Android had recorded 187 matching PSK polls over
+620.802291 seconds from the IPv6 reply with a maximum gap of 13.135888
+seconds. About 14.76 s after the timeout the station disconnected with
+local reason 4. The full log failed both the link and playback checks.
+The separate SELinux content_capture denial recurred. The existing
+gallery frames still show local playback only.
+
+Subsequent builds log fixed MEDIA stages for accept, expected source,
+completed headers, selected response, write failure and partial bodies.
+The APK records numeric WebView network and HTTP errors for the movie
+only. No request headers or URLs are copied into these diagnostics.

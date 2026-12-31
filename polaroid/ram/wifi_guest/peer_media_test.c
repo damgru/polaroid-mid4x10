@@ -2,6 +2,8 @@
 #include <assert.h>
 
 #define PEER_MEDIA_TEST
+static const char *event;
+#define EVENT(name) (event = (name))
 static const unsigned char clip[] = {0x1a, 0x45, 0xdf, 0xa3, 0, 0x0d, 0x0a, 0xff};
 #include "peer_media.c"
 
@@ -16,7 +18,15 @@ static void expect(const char *request, size_t size, int status, size_t first, s
     assert(!socketpair(AF_UNIX, SOCK_STREAM, 0, pair));
     assert(send_all(pair[0], request, size));
     assert(!shutdown(pair[0], SHUT_WR));
+    event = NULL;
     assert(transfer(pair[1]) == (count == sizeof(clip)));
+    if (status) {
+        const char *expected = status == 416 ? "range-rejected" : count < sizeof(clip) ?
+            "partial-body" : status == 206 ? "reply-206" : "reply-200";
+        assert(event && !strcmp(event, expected));
+    } else {
+        assert(!event || !strcmp(event, "headers"));
+    }
     assert(!shutdown(pair[1], SHUT_WR));
     char response[512] = {0};
     ssize_t n = recv(pair[0], response, sizeof(response) - 1, MSG_WAITALL);

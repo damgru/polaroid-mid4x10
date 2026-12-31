@@ -15,6 +15,7 @@
 
 #ifndef PEER_MEDIA_TEST
 #include <peer_clip.h>
+#define EVENT(name) puts("MEDIA " name)
 #endif
 
 static int decimal(const char **cursor, size_t *number)
@@ -92,6 +93,7 @@ static int respond(int fd, char *request)
     char head[320], part[96] = "";
     if (range) {
         if (!interval(range, &first, &last)) {
+            EVENT("range-rejected");
             int n = snprintf(head, sizeof(head), "HTTP/1.1 416 Range Not Satisfiable\r\n"
                              "Content-Range: bytes */%zu\r\nContent-Length: 0\r\n"
                              "Connection: close\r\n\r\n", sizeof(clip));
@@ -104,8 +106,15 @@ static int respond(int fd, char *request)
     int n = snprintf(head, sizeof(head), "HTTP/1.1 %s\r\n%sContent-Type: video/webm\r\n"
                      "Accept-Ranges: bytes\r\nCache-Control: no-store\r\nConnection: close\r\n"
                      "Content-Length: %zu\r\n\r\n", range ? "206 Partial Content" : "200 OK", part, count);
-    return n > 0 && (size_t)n < sizeof(head) && send_all(fd, head, n) &&
-           send_all(fd, clip + first, count) && count == sizeof(clip);
+    if (range) EVENT("reply-206");
+    else EVENT("reply-200");
+    if (n <= 0 || (size_t)n >= sizeof(head) || !send_all(fd, head, n) ||
+        !send_all(fd, clip + first, count)) {
+        EVENT("write-failed");
+        return 0;
+    }
+    if (count != sizeof(clip)) EVENT("partial-body");
+    return count == sizeof(clip);
 }
 
 static time_t seconds(void)
@@ -128,7 +137,10 @@ static int transfer(int fd)
         if (n <= 0 || memchr(data + used, 0, n)) return 0;
         used += n;
         data[used] = 0;
-        if (strstr(data, "\r\n\r\n")) return respond(fd, data);
+        if (strstr(data, "\r\n\r\n")) {
+            EVENT("headers");
+            return respond(fd, data);
+        }
     }
     return 0;
 }
@@ -160,11 +172,15 @@ static int listener(int fd)
         socklen_t len = sizeof(from);
         int conn = accept(fd, (void *)&from, &len);
         if (conn < 0) break;
+        EVENT("accepted");
         if (len == sizeof(from) && from.sin_family == AF_INET &&
-            from.sin_addr.s_addr == htonl(0xc0000202) && transfer(conn) && !complete) {
-            puts("PEER134 media complete");
-            complete = 1;
-            start = seconds();
+            from.sin_addr.s_addr == htonl(0xc0000202)) {
+            EVENT("source-ok");
+            if (transfer(conn) && !complete) {
+                puts("PEER134 media complete");
+                complete = 1;
+                start = seconds();
+            }
         }
         close(conn);
     }
