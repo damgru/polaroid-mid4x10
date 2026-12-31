@@ -1,0 +1,120 @@
+--- a/net/netfilter/xt_IDLETIMER.c
++++ b/net/netfilter/xt_IDLETIMER.c
+@@ -31,0 +32 @@
++#include <net/inet_sock.h>
+@@ -43,0 +45,6 @@
++	bool notify;
++	bool idle;
++	spinlock_t state_lock;
++	u64 idle_ns;
++	u64 active_ns;
++	kuid_t active_uid;
+@@ -93,0 +101,20 @@
++/* netd uses revision 1 with a numeric network label and a normal timer.
++ * Send changes from process context, never under the packet path lock.
++ */
++static void idletimer_event(struct idletimer_tg *timer, bool idle, u64 when, kuid_t uid)
++{
++	char label[MAX_IDLETIMER_LABEL_SIZE + sizeof("INTERFACE=")];
++	char stamp[sizeof("TIME_NS=") + 20];
++	char owner[sizeof("UID=") + 10];
++	char *env[] = { label, idle ? "STATE=idle" : "STATE=active",
++			stamp, NULL, NULL };
++
++	snprintf(label, sizeof(label), "INTERFACE=%s", timer->attr.attr.name);
++	snprintf(stamp, sizeof(stamp), "TIME_NS=%llu", when);
++	if (!idle && uid_valid(uid)) {
++		snprintf(owner, sizeof(owner), "UID=%u", from_kuid(&init_user_ns, uid));
++		env[3] = owner;
++	}
++	kobject_uevent_env(idletimer_tg_kobj, KOBJ_CHANGE, env);
++}
++
+@@ -99 +126,26 @@
+-	sysfs_notify(idletimer_tg_kobj, NULL, timer->attr.attr.name);
++	u64 idle, active;
++	kuid_t uid;
++
++	if (!timer->notify) {
++		sysfs_notify(idletimer_tg_kobj, NULL, timer->attr.attr.name);
++		return;
++	}
++
++	/* A packet can arrive before the idle work runs. Preserve both
++	 * edges in time order, coalescing repeated cycles to the latest pair.
++	 */
++	spin_lock_bh(&timer->state_lock);
++	idle = timer->idle_ns;
++	active = timer->active_ns;
++	uid = timer->active_uid;
++	timer->idle_ns = timer->active_ns = 0;
++	spin_unlock_bh(&timer->state_lock);
++
++	if (active && active < idle)
++		idletimer_event(timer, false, active, uid);
++	if (idle) {
++		sysfs_notify(idletimer_tg_kobj, NULL, timer->attr.attr.name);
++		idletimer_event(timer, true, idle, INVALID_UID);
++	}
++	if (active && active >= idle)
++		idletimer_event(timer, false, active, uid);
+@@ -105,0 +158,11 @@
++	if (timer->notify) {
++		spin_lock_bh(&timer->state_lock);
++		/* A packet may already have rearmed this timer. */
++		if (!timer_pending(t) && !timer->idle) {
++			timer->idle = true;
++			timer->idle_ns = ktime_get_boottime_ns();
++			schedule_work(&timer->work);
++		}
++		spin_unlock_bh(&timer->state_lock);
++		return;
++	}
+@@ -200 +263 @@
+-	info->timer = kmalloc_obj(*info->timer);
++	info->timer = kzalloc_obj(*info->timer);
+@@ -229,0 +293,2 @@
++	info->timer->notify = info->send_nl_msg;
++	spin_lock_init(&info->timer->state_lock);
+@@ -277 +342,15 @@
+-	if (info->timer->timer_type & XT_IDLETIMER_ALARM) {
++	if (info->timer->notify) {
++		struct idletimer_tg *timer = info->timer;
++
++		spin_lock_bh(&timer->state_lock);
++		mod_timer(&timer->timer, secs_to_jiffies(info->timeout) + jiffies);
++		if (timer->idle) {
++			struct sock *sk = skb_to_full_sk(skb);
++
++			timer->idle = false;
++			timer->active_ns = ktime_get_boottime_ns();
++			timer->active_uid = sk && sk_fullsock(sk) ? sk_uid(sk) : INVALID_UID;
++			schedule_work(&timer->work);
++		}
++		spin_unlock_bh(&timer->state_lock);
++	} else if (info->timer->timer_type & XT_IDLETIMER_ALARM) {
+@@ -322 +401 @@
+-		if (info->timer->timer_type & XT_IDLETIMER_ALARM) {
++		if (info->timer->notify || (info->timer->timer_type & XT_IDLETIMER_ALARM)) {
+@@ -351 +430 @@
+-	if (info->send_nl_msg)
++	if (info->send_nl_msg && (info->send_nl_msg != 1 || info->timer_type))
+@@ -360,0 +440,8 @@
++	if (info->send_nl_msg) {
++		int label;
++
++		if (strspn(info->label, "0123456789") != strlen(info->label) ||
++		    kstrtoint(info->label, 10, &label))
++			return -EINVAL;
++	}
++
+@@ -365 +452,2 @@
+-		if (info->timer->timer_type != info->timer_type) {
++		if (info->timer->timer_type != info->timer_type ||
++		    info->timer->notify != info->send_nl_msg) {
+@@ -371,0 +460,5 @@
++		/* Replacing a table does not count as traffic on a netd label. */
++		if (info->send_nl_msg) {
++			mutex_unlock(&list_mutex);
++			return 0;
++		}

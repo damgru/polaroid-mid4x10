@@ -1,0 +1,19 @@
+{
+  "tadu": 2,
+  "id": "t-cfa92b35-3463-470f-b1e6-8beb17016ecb",
+  "title": "Restore Wi-Fi activity notifications for Android netd IDLETIMER send_nl_msg on ARM",
+  "state": "done",
+  "category": "general",
+  "type": "task",
+  "priority": "high",
+  "created": "2026-12-31",
+  "started": "2026-12-31",
+  "assignees": [
+    "agent:codex"
+  ],
+  "closed": "2026-12-31",
+  "result": "Restore Wi-Fi activity notifications for Android netd IDLETIMER send_nl_msg on ARM",
+  "evidence": [
+    "ARMv7 QEMU and Android 17 iptables. Stock kernel rejected send_nl_msg. Patched Linux 7.3.9 passed IPv4, IPv6, UID, conflicts and teardown on loopback. Full netd integration pending."
+  ]
+}

@@ -2631,6 +2631,12 @@ above. Apply this additional patch before the full Android build.
 ```sh
 git -C "$MMU_SRC" apply --check "$PWD/polaroid/kernel/mid4x10-slub.patch" &&
     git -C "$MMU_SRC" apply "$PWD/polaroid/kernel/mid4x10-slub.patch"
+# For Android netd activity events, use the exact Linux 7.3.9 input.
+idle="$PWD/polaroid/kernel/mid4x10-idletimer.patch"
+test "$(sha256sum < "$MMU_SRC/net/netfilter/xt_IDLETIMER.c" | cut -d' ' -f1)" = \
+    61b6b1d5bcafadbcaccb08dd054d808b221a26c1514aa22786ac55f4fb953fb9 &&
+    git -C "$MMU_SRC" apply --check --unidiff-zero "$idle" &&
+    git -C "$MMU_SRC" apply --unidiff-zero "$idle" || exit 1
 polaroid/kernel/build-sd.sh --android "$MMU_SRC" "$ANDROID_SD_BUILD"
 ```
 
@@ -2656,6 +2662,32 @@ to identify cleartext traffic and log penalties. Without them, the
 IPv4 and IPv6 restore commands failed and netd exited with status 1.
 With them, the first netd completed initialization in a fresh ARMv7
 guest. See the [Android tests](../android/README.md) for limitations.
+
+### Android network activity events
+
+Android 17 netd requested a 15-second timer for wlan0 with label 100.
+The original 7.3.9 kernel rejected revision 1 with `--send_nl_msg` at
+iptables-restore COMMIT. The optional patch above supports numeric labels
+and normal timers. IPv4 and IPv6 rules share state. Idle and active
+uevents carry boot time in nanoseconds and, on activation with a full
+socket, its UID. Reinstalling rules does not count as traffic. Pending
+cycles can coalesce. Alarm mode with notifications remains unsupported.
+Keep the original export for comparison. No userspace change is required.
+
+From the project root, run as a regular user with qemu-system-arm on PATH,
+an Android 17 ARM product and the VM kernel with network.config built in.
+
+```sh
+python3 -B polaroid/ram/idletimer.py "$AOSP" "$OUT_DIR/target/product/mid4x10" \
+    "$ANDROID_VM_BUILD/arch/arm/boot/zImage"
+```
+
+The diskless Cortex-A7 test uses the product iptables binary on loopback
+with two-second timers. Both builds passed the plain control. Only the
+patched build reached `IDLETIMER PASS`. Three restore failures are
+expected on that build for an invalid label, an alarm and a conflicting
+plain rule. The test checks both IP families, UID 2000, rearming and
+last-rule cleanup. It does not run netd or measure radio stability.
 
 ### Network probe coverage
 

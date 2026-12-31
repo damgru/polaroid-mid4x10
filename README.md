@@ -164,6 +164,8 @@ Pakiet audio ARMv7 z obsługą wbudowanego mikrofonu przeszedł weryfikację pod
 
 #### Wi-Fi i Bluetooth
 
+**Aktywność sieci.** W Androidzie 17 usługa `netd` nie mogła ustawić licznika bezczynności dla Wi-Fi. Po [poprawce jądra](polaroid/kernel/README.md#android-network-activity-events) test na ARM w QEMU potwierdził zgłaszanie bezczynności i wznowienia ruchu IPv4 oraz IPv6. Test korzystał z interfejsu lokalnego. Pozostaje sprawdzić odbiór zdarzeń przez `netd` na `wlan0`.
+
 **Wspólny obraz Wi-Fi i Bluetooth.** Opcja `--radio` w `build-sd.sh` łączy osiem poprawek Wi-Fi z dwiema poprawkami Bluetooth H5. W poprzednim teście sześć modułów sterujących radiem w obrazie SD było identycznych z tymi użytymi w QEMU. W symulacji sterownik przesłał 22 071 bajtów w 88 fragmentach dla ROM 0 i 24 087 bajtów w 96 fragmentach dla ROM 1. Symulator potwierdza odbiór danych bez wykonywania firmware’u. Wersja ROM tabletu i parowanie z urządzeniami pozostają do sprawdzenia.
 
 **Kompilacja sterownika.** Opcja `--wifi` w `build-sd.sh` nakłada osiem poprawek na prywatną kopię źródeł i buduje RTL8723BS razem z jądrem. Narzędzie `check_wifi_sd.py` porównuje jądro i cały ramdysk rozruchowy z gotowym obrazem karty przed testami ARMv7. W symulacji ARMv7 sprawdziliśmy 18 przypadków powiadomień o połączeniu i roamingu, 12 scenariuszy wyboru sieci i ponawiania połączenia, 19 scenariuszy skanowania, 7 błędów rejestracji i 8 błędów wybudzania.
