@@ -12,6 +12,6 @@
     "agent:codex"
   ],
   "notes": [
-    "Independent ARM station served WebM over WPA2 and the diskless client matched all bytes. Built a peer-only WebView APK without media. Android run pending."
+    "Android media run lost beacons, reconnected, passed DHCP and echo but got TCP refusal before launch. Added bounded pre-request retry and started a fresh test."
   ]
 }

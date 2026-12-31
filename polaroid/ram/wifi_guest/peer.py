@@ -78,18 +78,8 @@ def launch_after_http(script):
     hook = b"                    (http6) >http6.events\n"
     if script.count(hook) != 1:
         raise ValueError("Missing or repeated post-DHCP HTTP check")
-    return script.replace(hook, b"""                    if (http6) >http6.events && isolated && [ "$(getenforce)" = Enforcing ]; then
-                        sleep 6
-                        if timeout 45 cmd package grant --user 0 org.mid4x10.webprobe android.permission.ACCESS_LOCAL_NETWORK >/dev/null 2>&1; then
-                            log -p i -t MidVmMedia permission-granted
-                        else
-                            log -p i -t MidVmMedia permission-unavailable
-                        fi
-                        log -p i -t VMcheck 'starting web video probe after BOOT_COMPLETED'
-                        timeout 60 cmd activity start --user 0 -n org.mid4x10.webprobe/.Probe -a org.mid4x10.webprobe.VIDEO >/dev/null 2>&1 ||
-                            log -p e -t MidVmMedia launch-failed
-                    fi
-""")
+    launch = (HERE / "media-launch.sh").read_bytes()
+    return script.replace(hook, launch)
 
 
 def android_pair(*, media=False):

@@ -1,7 +1,10 @@
 """Regression tests for the two-station ARM hwsim fixture."""
 import hashlib
 import os
+from pathlib import Path
 import re
+import subprocess
+import tempfile
 import unittest
 
 from check_wifi_guest import media_peer
@@ -37,12 +40,45 @@ class PeerTest(unittest.TestCase):
 
     def test_media_launch_requires_verified_peer(self):
         _, _, script = android_pair(media=True)
-        self.assertIn(b"if (http6) >http6.events && isolated", script)
-        self.assertLess(script.index(b"if (http6)"), script.index(b"cmd package grant"))
+        self.assertIn(b"if wait_for_peer && isolated", script)
+        self.assertLess(script.index(b"while ! (http6)"), script.index(b"cmd package grant"))
         self.assertLess(script.index(b"cmd package grant"), script.index(b"cmd activity start"))
         self.assertEqual(script.count(b"org.mid4x10.webprobe.VIDEO"), 1)
         with self.assertRaises(ValueError):
             launch_after_http(script)
+
+    def test_refused_connection_only(self):
+        harness = r"""
+http6() {
+    echo attempt >>calls
+    echo peer-forward-present
+    if [ "$(wc -l <calls)" -le "$FAILURES" ]; then
+        echo "peer-error-tcp-connect-errno-$ERROR"
+        echo client-exit-13
+        return 1
+    fi
+    echo peer-http-verified
+}
+isolated() { return 0; }
+getenforce() { echo Enforcing; }
+sleep() { :; }
+log() { :; }
+timeout() { echo "$3" >>actions; }
+"""
+        with tempfile.TemporaryDirectory() as work:
+            for failures, error, attempts, launched in (
+                    (0, 111, 1, True), (1, 111, 2, True), (3, 111, 4, True),
+                    (4, 111, 4, False), (1, 110, 1, False), (1, 13, 1, False)):
+                with self.subTest(failures=failures, error=error):
+                    calls = Path(work) / "calls"
+                    actions = Path(work) / "actions"
+                    calls.write_text("")
+                    actions.write_text("")
+                    subprocess.run(["sh", "-c", harness + (HERE / "media-launch.sh").read_text()],
+                                   cwd=work, check=True, timeout=5,
+                                   env=dict(os.environ, FAILURES=str(failures), ERROR=str(error)))
+                    self.assertEqual(len(calls.read_text().splitlines()), attempts)
+                    self.assertEqual(actions.read_text().splitlines(), ["package", "activity"] if launched else [])
 
     def test_only_rsn_ccmp(self):
         key = os.urandom(32)

@@ -158,3 +158,16 @@ diskless rehearsal. The checker requires a protected transfer, a complete
 server write, the Android activity after IPv6 HTTP, both window patterns,
 an active media callback and Opus decode. Local HTTP playback markers
 are rejected. This does not test Internet access, Chrome or YouTube.
+
+The first Android media run lost beacons, disconnected locally with
+reason 4 and associated again. DHCP and echo passed after reconnection.
+The independent peer also disconnected during negotiation and later
+reported its listener. Android recorded ECONNREFUSED on the IPv6
+connect, so WebView never launched. The clocks do not establish the
+exact order of the listener and connect across guests.
+
+Only the generated media script now allows up to three further attempts
+four seconds apart on that exact refusal before any HTTP request was
+sent. Each attempt rechecks isolation and the echo result. Permission
+errors, timeouts and response errors do not trigger retries. The peer
+checker still rejects disconnections before transfer.
