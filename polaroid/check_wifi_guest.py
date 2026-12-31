@@ -202,18 +202,18 @@ def http_peer(log, folder, proof):
             and marker(proof.parent, proof.name, b"peer-listening\npeer-replied"))
 
 
-def link_window(log, *, wpa2=False):
-    """Five minutes of Android station polls after HTTP in the single-AP lab."""
+def link_samples(log, *, wpa2=False):
+    """Return count, elapsed time and longest gap, or None for inconsistent evidence."""
     servers = re.findall(STAMP + rb"(?:root|0) +\d+ +\d+ I Zygote +: System server process "
                          rb"([1-9]\d*) has been created\b", log, re.M)
     replies = list(re.finditer(STAMP + rb"(?:shell|2000) +\d+ +\d+ I MidVmHTTP *: wlan0-verified\r?$",
                                log, re.M))
     if len(servers) != 1 or len(replies) != 1:
-        return False
+        return None
     tail = log[replies[0].end():]
     if re.search(STAMP + rb"(?:wifi|1010) +\d+ +\d+ \w wpa_supplicant *: wlan0: CTRL-EVENT-"
                  rb"(?:CONNECTED|DISCONNECTED)\b", tail, re.M):
-        return False
+        return None
 
     def stamp(row):
         # Logcat has no year. Reject ambiguous New Year transitions.
@@ -223,6 +223,8 @@ def link_window(log, *, wpa2=False):
     poll = STAMP + rb"1000 +" + servers[0] + rb" +\d+ D WifiScoreCard *: BSSID update SIGNAL_POLL ([^\r\n]*)"
     security = b"2" if wpa2 else b"0"  # WifiInfo.SECURITY_TYPE_PSK or OPEN
     identity = None
+    count = 0
+    longest = timedelta(0)
     try:
         start = previous = stamp(replies[0])
         for row in re.finditer(poll, tail, re.M):
@@ -232,11 +234,25 @@ def link_window(log, *, wpa2=False):
             current = stamp(row)
             if (not state or identity not in (None, state[1])
                     or not previous < current <= previous + timedelta(seconds=15)):
-                return False
+                return None
+            longest = max(longest, current - previous)
+            count += 1
             identity, previous = state[1], current
     except ValueError:
+        return None
+    return count, previous - start, longest
+
+
+def link_window(log, *, wpa2=False, report=False):
+    """Five minutes of Android station polls after HTTP in the single-AP lab."""
+    samples = link_samples(log, wpa2=wpa2)
+    if samples is None:
         return False
-    return previous - start >= timedelta(minutes=5)
+    count, elapsed, longest = samples
+    if report:
+        print(f"Station polls: {count}, elapsed {elapsed.total_seconds():.6f}s, "
+              f"max gap {longest.total_seconds():.6f}s")
+    return elapsed >= timedelta(minutes=5)
 
 
 def ipclient_status(folder, checks):
@@ -384,7 +400,7 @@ if __name__ == "__main__":
     if args.ipclient:
         print("IpClient:", ipclient_status(args.join_dir, checks))
     if args.link_window:
-        checks["link_window"] = link_window(log, wpa2=args.wpa2)
+        checks["link_window"] = link_window(log, wpa2=args.wpa2, report=True)
     print("Confirmed:", ", ".join(key for key in checks if checks[key]) or "-")
     print("Missing or failed:", ", ".join(key for key in checks if not checks[key]) or "-")
     raise SystemExit(0 if all(checks.values()) else 2)

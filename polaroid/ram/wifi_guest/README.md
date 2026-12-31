@@ -303,8 +303,9 @@ lacked the Android HTTP markers. A later snapshot passed the full
 For the optional test in test_wifi_guest.py, export WIFI_WPA2_CONSOLE,
 WIFI_WPA2_FOLDER, WIFI_WPA2_PEER and WIFI_WPA2_LOGS using the same
 layout as the open capture. The two sets are independent. The protected
-test also requires rejection by the default open checker. It does not
-enable the separate five-minute link check.
+test also requires rejection by the default open checker. Set `WIFI_WPA2_WINDOW=1`
+to require the five-minute link check too. Leave it unset for older
+HTTP captures.
 
 Neither protected VM loaded the virtual Bluetooth transport. The
 Bluetooth test controller exited with status 1. These runs cannot
@@ -318,7 +319,6 @@ restored it and confirmed the live observations. The recovered logs
 passed all protected HTTP checks. Adding `--link-window` failed only
 that extra check. There were 86 matching signal polls over 267.439
 seconds after HTTP, at most 5.343 seconds apart, with no disconnect.
-Allow a longer runtime for a repeat without tracing.
 
 The driver logged six positive ACK notifications following post-scan
 probes with the original 500 ms timer. One arrived 644.124 ms after
@@ -326,3 +326,22 @@ arming. The simulated driver's TX status for the corresponding awake
 frame appeared 647.170 ms after submission, in a batch with four other
 frames. The notification itself has no frame ID. Neither timing proves
 which frame triggered it or why the earlier untraced run disconnected.
+
+### Five minutes on WPA2 without driver tracing
+
+The third Android 17 boot used the original uninstrumented radio modules,
+the same private system image and peer, fresh guest data and a 5,400 s
+host timeout. We stopped it after about 46 minutes. Initial DHCP, the
+IPv4 echo and the eight-byte IPv6 HTTP exchange passed after the boot
+broadcast. The independent ARM peer then exited. The AP stayed up.
+The recovered log passed `--wpa2 --no-iwifi --after-boot` with
+`--http-peer` and `--link-window` together.
+
+The checker now reports station poll count, elapsed seconds since HTTP
+and maximum interval (including time to first poll) for coherent traces.
+It still requires at least 300 seconds with gaps of at most 15 seconds.
+The final log had 109 PSK polls over 335.426337 s, maximum gap 3.303128 s.
+The earlier 267.438526 s trace still failed only the duration check.
+These polls establish continued association to the simulated AP.
+They do not measure sustained throughput or explain the first disconnect.
+This run also omitted virtual Bluetooth and used VKMS for display.

@@ -7,7 +7,7 @@ import sys
 import tempfile
 import unittest
 
-from check_wifi_guest import after_boot, assess, ipclient_status, link_window, no_iwifi_branch
+from check_wifi_guest import after_boot, assess, ipclient_status, link_samples, link_window, no_iwifi_branch
 from test_wifi import CONSOLE, LOG, STAMP
 
 
@@ -177,6 +177,10 @@ class GuestTests(unittest.TestCase):
                     b'Supplicant state: COMPLETED, Wi-Fi standard: 11n\n')
         rows = b"".join(poll(s) for s in range(15, 301, 15))
         self.assertTrue(link_window(reply + rows))
+        self.assertEqual(link_samples(reply + rows), (20, timedelta(minutes=5), timedelta(seconds=15)))
+        self.assertEqual(link_samples(reply + poll(3) + poll(5)),
+                         (2, timedelta(seconds=5), timedelta(seconds=3)))
+        self.assertIsNone(link_samples(reply + poll(16)))
         protected = rows.replace(b"Security type: 0", b"Security type: 2")
         self.assertTrue(link_window(reply + protected, wpa2=True))
         self.assertFalse(link_window(reply + protected))
@@ -378,8 +382,14 @@ class GuestTests(unittest.TestCase):
                    "--wpa2", "--after-boot", folder / "mid4x10-vm-check",
                    "--http-peer", os.environ["WIFI_WPA2_PEER"], "--no-iwifi",
                    os.environ["WIFI_WPA2_CONSOLE"], folder / "mid4x10-vm-join", *traces]
+        window = os.getenv("WIFI_WPA2_WINDOW") == "1"
+        if window:
+            command.insert(3, "--link-window")
         result = subprocess.run(command, capture_output=True)
         self.assertEqual(result.returncode, 0)
+        if window:
+            self.assertIn(b"Station polls:", result.stdout)
+            self.assertIn(b"link_window", result.stdout)
         self.assertIn(b"wpa2_ccmp", result.stdout)
         self.assertIn(b"peer_http", result.stdout)
         command.remove("--wpa2")
