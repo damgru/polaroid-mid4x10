@@ -8,6 +8,11 @@ import android.graphics.Rect;
 import android.media.AudioAttributes;
 import android.media.AudioManager;
 import android.media.AudioPlaybackConfiguration;
+import android.net.ConnectivityManager;
+import android.net.LinkAddress;
+import android.net.LinkProperties;
+import android.net.Network;
+import android.net.NetworkCapabilities;
 import android.os.Build;
 import android.os.Bundle;
 import android.os.Handler;
@@ -19,6 +24,8 @@ import android.util.Log;
 import android.view.PixelCopy;
 import android.view.ViewGroup;
 import android.webkit.RenderProcessGoneDetail;
+import android.webkit.WebResourceRequest;
+import android.webkit.WebResourceResponse;
 import android.webkit.WebSettings;
 import android.webkit.WebView;
 import android.webkit.WebViewClient;
@@ -26,7 +33,7 @@ import java.io.IOException;
 import java.io.InputStream;
 import java.nio.charset.StandardCharsets;
 
-/** Offline WebView test for an isolated ARM Android 17 guest. Never accepts external content. */
+/** WebView test for an isolated ARM Android 17 guest. Never accepts caller-supplied URLs. */
 public final class Probe extends Activity {
     private String tag = "MidWebProbe";
     private boolean video, videoDebug, repeat, videoWindow;
@@ -49,7 +56,10 @@ public final class Probe extends Activity {
             + "getComputedStyle(t[i]).backgroundColor==='rgb('+s+')'&&t[i].offsetHeight>0)})()";
     private final Handler main = new Handler(Looper.getMainLooper());
     private WebView web;
-    private boolean opus, mediaActive;
+    private static final String PEER = "http://192.0.2.3:18081/";
+    private boolean opus, mediaActive, peer;
+    private ConnectivityManager bound;
+    private volatile boolean peerRequested;
     private AudioManager audio;
     private HandlerThread playbackThread;
     private boolean playbackRegistered;
@@ -122,12 +132,35 @@ public final class Probe extends Activity {
         softwareVideo = videoWindow && enabled("software.marker");
         viewport = videoWindow && enabled("viewport.marker");
         opus = viewport && enabled("http.marker") && enabled("opus.marker");
+        peer = opus && enabled("peer.marker");
         repeat = videoDebug && enabled("repeat.marker");
         int profiles = (softwareVideo ? 1 : 0) + (windowControl ? 1 : 0)
                 + (playFirst ? 1 : 0) + (frameFirst ? 1 : 0) + (viewport ? 1 : 0);
         if (videoWindow && (repeat || profiles > 1)) end("FAIL profile");
-        else if (viewport && enabled("http.marker")) startServer();
+        else if (!peer && viewport && enabled("http.marker")) startServer();
         else openPage();
+    }
+
+    // Take one snapshot after the VM join script has confirmed DHCP and echo.
+    // The test WLAN has no Internet upstream and may not be the default route.
+    @SuppressWarnings("deprecation")
+    private boolean bindPeer() {
+        ConnectivityManager manager = getSystemService(ConnectivityManager.class);
+        for (Network network : manager.getAllNetworks()) {
+            NetworkCapabilities caps = manager.getNetworkCapabilities(network);
+            LinkProperties props = manager.getLinkProperties(network);
+            if (caps == null || !caps.hasTransport(NetworkCapabilities.TRANSPORT_WIFI)
+                    || props == null || !"wlan0".equals(props.getInterfaceName())
+                    || props.getHttpProxy() != null) continue;
+            for (LinkAddress local : props.getLinkAddresses()) {
+                if (local.getPrefixLength() == 24 && "192.0.2.2".equals(local.getAddress().getHostAddress())
+                        && manager.bindProcessToNetwork(network)) {
+                    bound = manager;
+                    return true;
+                }
+            }
+        }
+        return false;
     }
 
     private void startServer() {
@@ -154,6 +187,11 @@ public final class Probe extends Activity {
         if (done) return;
         main.postDelayed(timeout, 600000);
         try {
+            if (peer && !bindPeer()) {
+                end("FAIL Wi-Fi binding");
+                return;
+            }
+            String origin = peer ? PEER : server == null ? null : server.origin();
             web = !canvasDiagnostic && !softwareVideo ? new WebView(this) : new WebView(this) {
                 @Override protected void onDraw(Canvas canvas) {
                     super.onDraw(canvas);
@@ -172,13 +210,23 @@ public final class Probe extends Activity {
             }
             Log.i(tag, "PROVIDER com.android.webview");
             WebSettings settings = web.getSettings();
-            settings.setBlockNetworkLoads(server == null);
-            if (server != null) settings.setCacheMode(WebSettings.LOAD_NO_CACHE);
+            settings.setBlockNetworkLoads(origin == null);
+            if (origin != null) settings.setCacheMode(WebSettings.LOAD_NO_CACHE);
             settings.setAllowFileAccess(false);
             settings.setAllowContentAccess(false);
             settings.setJavaScriptEnabled(true);
             if (video) settings.setMediaPlaybackRequiresUserGesture(false);
             web.setWebViewClient(new WebViewClient() {
+                @Override public WebResourceResponse shouldInterceptRequest(WebView view, WebResourceRequest request) {
+                    if (!peer) return null;
+                    if ("GET".equals(request.getMethod()) && !request.isForMainFrame()
+                            && (PEER + "fixture.webm").equals(request.getUrl().toString())) {
+                        peerRequested = true;
+                        return null;
+                    }
+                    return new WebResourceResponse("text/plain", "UTF-8", 403, "Forbidden", null, null);
+                }
+
                 @Override public boolean onRenderProcessGone(WebView view, RenderProcessGoneDetail detail) {
                     if (view == web) end("FAIL renderer");
                     return true;
@@ -187,7 +235,7 @@ public final class Probe extends Activity {
                 @Override public void onPageFinished(WebView view, String url) {
                     if (done || view != web || loaded) return;
                     if (videoDebug) Log.i(DIAG, url.startsWith("data:") ? "PAGE" : "OTHER_PAGE");
-                    if (server == null ? !url.startsWith("data:") : !server.origin().equals(url)) return;
+                    if (origin == null ? !url.startsWith("data:") : !origin.equals(url)) return;
                     loaded = true;
                     if (video) {
                         if (opus) pollVideo();
@@ -237,8 +285,13 @@ public final class Probe extends Activity {
             }
             if (repeat) page = "<!doctype html><body id='playback" + run + "'></body>";
             if (videoDebug) Log.i(DIAG, "LOAD");
-            if (server != null) {
-                web.loadDataWithBaseURL(server.origin(), page, "text/html", "UTF-8", server.origin());
+            if (origin != null) {
+                if (peer) {
+                    page = page.replace("<!doctype html>", "<!doctype html><meta http-equiv='Content-Security-Policy'"
+                            + " content=\"default-src 'none'; script-src 'unsafe-inline'; style-src 'unsafe-inline';"
+                            + " media-src 'self'\">");
+                }
+                web.loadDataWithBaseURL(origin, page, "text/html", "UTF-8", origin);
                 return;
             }
             web.loadData(Base64.encodeToString(page.getBytes(StandardCharsets.UTF_8),
@@ -518,12 +571,13 @@ public final class Probe extends Activity {
         }
         if (reported == STAGES.length) {
             Log.i(tag, "WINDOW_LAST");
-            if (server != null) {
-                if (!server.delivered()) {
+            if (peer || server != null) {
+                if (peer ? !peerRequested : !server.delivered()) {
                     end("FAIL HTTP range");
                     return;
                 }
-                Log.i(DIAG, "HTTP_206_COMPLETE");
+                // Only the independent server can attest to the response length and status.
+                Log.i(DIAG, peer ? "HTTP_PEER_PLAYED" : "HTTP_206_COMPLETE");
                 if (opus) {
                     Log.i(DIAG, "OPUS_DECODED");
                     if (!mediaActive) {
@@ -615,6 +669,7 @@ public final class Probe extends Activity {
         }
         main.removeCallbacksAndMessages(null);
         closePage();
+        if (bound != null) bound.bindProcessToNetwork(null);
         super.onDestroy();
     }
 }

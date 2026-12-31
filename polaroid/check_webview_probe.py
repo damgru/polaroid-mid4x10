@@ -25,8 +25,9 @@ REPEAT_EXPECTED = [
 ]
 
 
-def video_passed(log, *, repeat=False, window=False, software=False, frame=False, http=False, opus=False):
+def video_passed(log, *, repeat=False, window=False, software=False, frame=False, http=False, opus=False, peer=False):
     """Require one boot, one explicit VIDEO Activity launch and one main thread."""
+    opus = opus or peer
     http = http or opus
     window = window or software or frame or http
     if repeat and window:
@@ -82,7 +83,7 @@ def video_passed(log, *, repeat=False, window=False, software=False, frame=False
         if not window or software or layers or frame or callbacks or len(responses) != 1 or not commits:
             return False
         response = responses[0]
-        if (response.groups() != (uid, pid, pid, b"I", b"206_COMPLETE")
+        if (response.groups() != (uid, pid, pid, b"I", b"PEER_PLAYED" if peer else b"206_COMPLETE")
                 or not markers[-2].end() < response.start() < markers[-1].start()):
             return False
     sounds = list(re.finditer(STAMP + rb"(\S+) +(\d+) +(\d+) (\w) MidVideoDiag *: OPUS_([^\r\n]*)",

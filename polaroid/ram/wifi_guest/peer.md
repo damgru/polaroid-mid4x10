@@ -120,3 +120,41 @@ vary with FFmpeg. This measures transport only. Android playback and
 Internet access are separate tests. The new option requires both helpers
 from this build and cannot be combined with Android staging. Without
 `--webm` the helpers still use the original eight-byte HTTP/1.0 exchange.
+
+## WebView over the protected lab network
+
+Build both endpoints together in new private directories. Run the APK
+builder from the project root using the same product as the test VM.
+
+~~~sh
+python3 -B "$D/wifi_guest/peer.py" "$AOSP" "$PRODUCT" "$KERNEL_OUT" \
+    "$W/wpa/src/wpa_supplicant/wpa_supplicant" "$W/player" \
+    --wpa2 --android-pair --webview-peer
+python3 -B polaroid/android/build_webview_probe.py "$AOSP" "$PRODUCT" \
+    "$W/player-apk" --video-window-peer
+~~~
+
+First the diskless pair tests IPv6 HTTP, then a separate IPv4 request for
+the entire WebM with an open-ended range. The diskless client compares
+every byte. The server binds to wlan0 at 192.0.2.3 port 18081 and accepts
+only the lab client at 192.0.2.2. Its single resource supports full GETs
+and one range per GET. It allows up to 32 connections and waits up to
+1,200 seconds for playback startup, then 60 seconds for retries.
+
+For Android use the two generated replacements described above and
+replace /system/app/MidWebProbe/MidWebProbe.apk on a disposable image
+with the new APK. Preserve labels and modes. Use fresh data. Start the
+matching peer.gz on the private medium when the Android AP starts.
+The join script requests local network permission and launches VIDEO
+only after successful DHCP, echo and IPv6 HTTP. The new APK contains
+the player script without any movie. It binds to the lab Wi-Fi network
+and requests /fixture.webm. Older APKs and plain Android staging files
+remain usable for their original tests and cannot verify this mode.
+
+For the combined check add `--webview-peer "$W/player-boot/peer.log"`
+to check_wifi_guest.py with `--wpa2`, `--after-boot` and `--http-peer`.
+Use the independent server transcript from this Android boot, never the
+diskless rehearsal. The checker requires a protected transfer, a complete
+server write, the Android activity after IPv6 HTTP, both window patterns,
+an active media callback and Opus decode. Local HTTP playback markers
+are rejected. This does not test Internet access, Chrome or YouTube.

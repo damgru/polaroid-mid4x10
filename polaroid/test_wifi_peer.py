@@ -4,7 +4,8 @@ import os
 import re
 import unittest
 
-from ram.wifi_guest.peer import HERE, android_pair, check_wpa2, protected_config, webm_ranges
+from check_wifi_guest import media_peer
+from ram.wifi_guest.peer import HERE, android_pair, check_wpa2, launch_after_http, protected_config, webm_ranges
 
 
 class PeerTest(unittest.TestCase):
@@ -34,6 +35,15 @@ class PeerTest(unittest.TestCase):
         original = (HERE / "mid4x10-vm-join.sh").read_bytes()
         self.assertEqual(join.replace(b"wpa2 " + passwords[0], b"open"), original)
 
+    def test_media_launch_requires_verified_peer(self):
+        _, _, script = android_pair(media=True)
+        self.assertIn(b"if (http6) >http6.events && isolated", script)
+        self.assertLess(script.index(b"if (http6)"), script.index(b"cmd package grant"))
+        self.assertLess(script.index(b"cmd package grant"), script.index(b"cmd activity start"))
+        self.assertEqual(script.count(b"org.mid4x10.webprobe.VIDEO"), 1)
+        with self.assertRaises(ValueError):
+            launch_after_http(script)
+
     def test_only_rsn_ccmp(self):
         key = os.urandom(32)
         for name in ("ap.conf", "sta.conf"):
@@ -58,6 +68,17 @@ wlan0: WPA: Sending EAPOL-Key 4/4
 wlan0: WPA: Key negotiation completed with 02:00:00:00:01:00 [PTK=CCMP GTK=CCMP]
 wlan0: CTRL-EVENT-CONNECTED - Connection to 02:00:00:00:01:00 completed [id=0 id_str=]
 peer-http-verified""".splitlines()
+        markers = [b"PEER134 listening", b"PEER134 exact request and reply",
+                   b"PEER134 media listening", b"PEER134 media complete", b"PEER134 PASS 0"]
+        def valid(rows):
+            return media_peer(b"\r\n".join(lines[:-1] + rows))
+        self.assertTrue(valid(markers))
+        for i in range(len(markers)):
+            self.assertFalse(valid(markers[:i] + markers[i+1:]))
+            self.assertFalse(valid(markers[:i] + markers[i:]*2))
+        self.assertFalse(valid(markers[:3] + [b"wlan0: CTRL-EVENT-DISCONNECTED"] + markers[3:]))
+        self.assertFalse(valid(markers[::-1]))
+        self.assertFalse(valid(markers + [b"Kernel panic"]))
         end = lines[-1]
         check_wpa2(lines, end)
         check_wpa2(lines[:3] + lines[1:], end)

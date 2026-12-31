@@ -248,6 +248,12 @@ class WindowVideoTest(unittest.TestCase):
         http = local.replace(WINDOW_ROWS[-1], proof + WINDOW_ROWS[-1])
         valid = http.replace(last, active + last).replace(proof, proof + decoded)
         self.assertTrue(passed(valid, video_window_opus=True))
+        remote = valid.replace(b"HTTP_206_COMPLETE", b"HTTP_PEER_PLAYED")
+        self.assertTrue(video_passed(remote, peer=True))
+        self.assertFalse(video_passed(valid, peer=True))
+        self.assertFalse(passed(remote, video_window_opus=True))
+        for marker in (active, decoded, last):
+            self.assertFalse(video_passed(remote.replace(marker, b""), peer=True))
         self.assertTrue(passed(valid, video_window_http=True))
         for bad in (http, valid + active, valid.replace(proof, b""), valid.replace(decoded, b""),
                     valid.replace(active, b""), valid.replace(active, active.replace(b"182", b"192")),
@@ -261,6 +267,16 @@ class WindowVideoTest(unittest.TestCase):
             fixture.assert_called_once_with(srgb=True, opus=True)
             self.assertEqual(package.call_args.args[-1], {name + ".marker": b"1" for name in
                                                          ("window", "video", "viewport", "http", "opus")})
+
+    def test_peer_apk_excludes_local_movie(self):
+        with patch("android.build_webview_probe.video_fixture") as fixture, patch(
+                "android.build_webview_probe.build_fixture") as package:
+            build(None, None, None, video_window_peer=True)
+            fixture.assert_not_called()
+            assets = package.call_args.args[-1]
+            self.assertTrue(assets["video.js"])
+            self.assertEqual(set(assets), {"video.js", "peer.marker", "opus.marker", "video.marker",
+                                           "window.marker", "viewport.marker", "http.marker"})
 
     def test_http_requires_delivery_and_both_commits(self):
         trace, callback, first, last = frame_window_trace()

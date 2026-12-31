@@ -120,6 +120,48 @@ static void serve(void)
     close(fd);
 }
 
+#ifdef MID_MEDIA
+#include <peer_clip.h>
+int serve_media(void);
+
+// Only the diskless test station runs this client. Android uses WebView.
+static void fetch_media(void)
+{
+    static const char request[] = "GET /fixture.webm HTTP/1.1\r\nHost: 192.0.2.3:18081\r\n"
+                                  "Range: bytes=0-\r\nConnection: close\r\n\r\n";
+    int fd = socket(AF_INET, SOCK_STREAM | SOCK_CLOEXEC, 0);
+    check(fd >= 0);
+    struct timeval limit = {.tv_sec = 10};
+    check(!setsockopt(fd, SOL_SOCKET, SO_RCVTIMEO, &limit, sizeof(limit)));
+    check(!setsockopt(fd, SOL_SOCKET, SO_SNDTIMEO, &limit, sizeof(limit)));
+    check(!setsockopt(fd, SOL_SOCKET, SO_BINDTODEVICE, "wlan0", sizeof("wlan0")));
+    struct ifreq r = {.ifr_name = "wlan0"};
+    struct sockaddr_in local = {.sin_family = AF_INET};
+    check(inet_pton(AF_INET, "192.0.2.2", &local.sin_addr) == 1);
+    memcpy(&r.ifr_addr, &local, sizeof(local));
+    check(!ioctl(fd, SIOCSIFADDR, &r));
+    struct sockaddr_in remote = {.sin_family = AF_INET, .sin_port = htons(18081)};
+    check(inet_pton(AF_INET, "192.0.2.3", &remote.sin_addr) == 1);
+    sleep(6);
+    check(!connect(fd, (void *)&remote, sizeof(remote)));
+    check(send(fd, request, sizeof(request) - 1, MSG_NOSIGNAL) == sizeof(request) - 1);
+    static char reply[sizeof(clip) + 1024];
+    size_t used = 0;
+    for (;;) {
+        check(used < sizeof(reply));
+        ssize_t n = recv(fd, reply + used, sizeof(reply) - used, 0);
+        check(n >= 0);
+        if (!n) break;
+        used += n;
+    }
+    close(fd);
+    char *end = strstr(reply, "\r\n\r\n");
+    check(end && !strncmp(reply, "HTTP/1.1 206 ", 13) &&
+          (size_t)(end + 4 - reply) + sizeof(clip) == used && !memcmp(end + 4, clip, sizeof(clip)));
+    puts("PEER134 media received");
+}
+#endif
+
 int main(void)
 {
     setbuf(stdout, NULL);
@@ -139,6 +181,9 @@ int main(void)
         create_radio();
         start("wlan0", "/sta.conf", -1);
         serve();
+#ifdef MID_MEDIA
+        check(!serve_media());
+#endif
     } else {
         int events[2];
         check(!pipe2(events, O_CLOEXEC));
@@ -167,6 +212,9 @@ int main(void)
         }
         int status;
         check(waitpid(child, &status, 0) == child && WIFEXITED(status) && !WEXITSTATUS(status));
+#ifdef MID_MEDIA
+        fetch_media();
+#endif
     }
     puts("PEER134 PASS 0");
     return 0;

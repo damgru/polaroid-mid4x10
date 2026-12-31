@@ -1,0 +1,17 @@
+{
+  "tadu": 2,
+  "id": "t-33d86308-ad54-41d2-af56-b636a9bf97d0",
+  "title": "Stream VP9 and Opus to Android WebView from the independent ARM WPA2 station",
+  "state": "in_progress",
+  "category": "general",
+  "type": "task",
+  "priority": "high",
+  "created": "2026-12-31",
+  "started": "2026-12-31",
+  "assignees": [
+    "agent:codex"
+  ],
+  "notes": [
+    "Independent ARM station served WebM over WPA2 and the diskless client matched all bytes. Built a peer-only WebView APK without media. Android run pending."
+  ]
+}

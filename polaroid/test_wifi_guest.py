@@ -7,7 +7,7 @@ import sys
 import tempfile
 import unittest
 
-from check_wifi_guest import after_boot, assess, ipclient_status, link_samples, link_window, no_iwifi_branch
+from check_wifi_guest import after_boot, assess, ipclient_status, link_samples, link_window, media_launch, no_iwifi_branch
 from test_wifi import CONSOLE, LOG, STAMP
 
 
@@ -166,6 +166,17 @@ class GuestTests(unittest.TestCase):
             self.assertFalse(valid(GOOD + suffix))
         self.assertFalse(valid(GOOD.replace(STATE, pair + STATE)))
         self.assertFalse(valid(GOOD + pair + LINK + RESULT))
+
+    def test_media_after_http_only(self):
+        shell = STAMP + b"shell 3016 3016 I "
+        verified = shell + b"MidVmHTTP: wlan0-verified\n"
+        permission = shell + b"MidVmMedia: permission-granted\n"
+        start = shell + b"VMcheck : starting web video probe after BOOT_COMPLETED\n"
+        self.assertEqual(media_launch(verified + permission + start), len(verified + permission))
+        for bad in (start, start + verified + permission, permission + verified + start,
+                    verified + permission + start * 2, verified + start,
+                    verified + permission + start.replace(b"shell", b"1000")):
+            self.assertIsNone(media_launch(bad))
 
     def test_link_window(self):
         reply = GOOD + STAMP + b"shell 3016 3016 I MidVmHTTP: wlan0-verified\n"

@@ -70,7 +70,8 @@ def video_fixture(*, srgb=False, opus=False):
 def build(aosp, product, out, *, video=False, video_debug=False, video_repeat=False, video_window=False,
           video_window_control=False, video_window_software=False, video_window_play=False,
           video_window_frame=False, video_window_viewport=False, video_window_srgb=False,
-          video_window_http=False, video_window_opus=False):
+          video_window_http=False, video_window_opus=False, video_window_peer=False):
+    video_window_opus = video_window_opus or video_window_peer
     video_window_http = video_window_http or video_window_opus
     video_window_srgb = video_window_srgb or video_window_http
     video_window_viewport = video_window_viewport or video_window_srgb
@@ -91,7 +92,10 @@ def build(aosp, product, out, *, video=False, video_debug=False, video_repeat=Fa
     video_debug = video_debug or video_repeat or video_window
     assets = {}
     if video_window_opus:
-        assets = video_fixture(srgb=True, opus=True)
+        if video_window_peer:
+            assets = {"video.js": (SOURCE / "video.js").read_bytes(), "peer.marker": b"1"}
+        else:
+            assets = video_fixture(srgb=True, opus=True)
         assets["opus.marker"] = b"1"
     elif video or video_debug:
         assets = video_fixture(srgb=True) if video_window_srgb else video_fixture()
@@ -158,14 +162,21 @@ def build_fixture(aosp, product, out, source, apk, helper, tests, assets, *, spl
         if http:
             ns = "{http://schemas.android.com/apk/res/android}"
             doc = ET.parse(manifest)
-            doc.find("application").set(ns + "networkSecurityConfig", "@xml/loopback")
-            doc.getroot().insert(1, ET.Element("uses-permission", {ns + "name": "android.permission.INTERNET"}))
+            config = "loopback"
+            permissions = ["INTERNET"]
+            if "peer.marker" in assets:
+                config = "peer"
+                permissions.extend(["ACCESS_LOCAL_NETWORK", "ACCESS_NETWORK_STATE"])
+            doc.find("application").set(ns + "networkSecurityConfig", "@xml/" + config)
+            for name in permissions:
+                doc.getroot().insert(1, ET.Element("uses-permission", {ns + "name": "android.permission." + name}))
             manifest = work / "AndroidManifest.xml"
             doc.write(manifest)
             (work / "xml").mkdir()
-            (work / "xml/loopback.xml").write_bytes((source / "loopback.xml").read_bytes())
-            run(host / "bin/aapt2", "compile", "xml/loopback.xml", "-o", ".")
-            resources.append("xml_loopback.xml.flat")
+            resource = f"xml/{config}.xml"
+            (work / resource).write_bytes((source / (config + ".xml")).read_bytes())
+            run(host / "bin/aapt2", "compile", resource, "-o", ".")
+            resources.append(f"xml_{config}.xml.flat")
         run(host / "bin/aapt2", "link", "-I", product / "system/framework/framework-res.apk",
             "--manifest", manifest, "-o", "base.apk", *resources)
         with zipfile.ZipFile(work / "base.apk", "a") as archive:
@@ -207,6 +218,8 @@ if __name__ == "__main__":
                        help="hold the first VP9 frame on requestVideoFrameCallback")
     modes.add_argument("--video-window-viewport", action="store_true",
                        help="sample video at device width with a magenta page background")
+    modes.add_argument("--video-window-peer", action="store_true",
+                       help="play VP9 and Opus only from the isolated Wi-Fi ARM peer, without a local clip")
     modes.add_argument("--video-window-opus", action="store_true",
                        help="play unmuted VP9 and Opus over loopback HTTP and check active media playback")
     modes.add_argument("--video-window-http", action="store_true",
@@ -236,6 +249,6 @@ if __name__ == "__main__":
                   video_window_software=args.video_window_software, video_window_play=args.video_window_play,
                   video_window_frame=args.video_window_frame, video_window_viewport=args.video_window_viewport,
                   video_window_srgb=args.video_window_srgb, video_window_http=args.video_window_http,
-                  video_window_opus=args.video_window_opus)
+                  video_window_opus=args.video_window_opus, video_window_peer=args.video_window_peer)
     except (ValueError, OSError, subprocess.CalledProcessError) as error:
         parser.error(str(error))

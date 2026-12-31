@@ -16,7 +16,7 @@ NAME = "mid4x10-vm-"
 
 def host_tests():
     with tempfile.TemporaryDirectory() as temp:
-        for name in ("lease_test", "peer_client_test"):
+        for name in ("lease_test", "peer_client_test", "peer_media_test"):
             binary = Path(temp) / name
             subprocess.run(["cc", "-D_GNU_SOURCE", "-std=c11", "-Wall", "-Wextra", "-Werror",
                             SOURCE / (name + ".c"), "-o", binary], check=True)

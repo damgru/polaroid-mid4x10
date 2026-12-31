@@ -202,6 +202,34 @@ def http_peer(log, folder, proof):
             and marker(proof.parent, proof.name, b"peer-listening\npeer-replied"))
 
 
+def media_peer(transcript):
+    """Match the independent ARM station's handshake and WebM transfer."""
+    from ram.wifi_guest.peer import check_wpa2
+    lines = transcript.splitlines()
+    expected = [b"PEER134 listening", b"PEER134 exact request and reply",
+                b"PEER134 media listening", b"PEER134 media complete", b"PEER134 PASS 0"]
+    if ([line for line in lines if line.startswith(b"PEER134")] != expected
+            or b"Kernel panic" in transcript):
+        return False
+    try:
+        check_wpa2(lines, expected[-2])
+    except ValueError:
+        return False
+    return True
+
+
+def media_launch(log):
+    """Reject early or repeated launches. Retain the old quiet-boot check on the prefix."""
+    shell = STAMP + rb"(?:shell|2000) +[1-9]\d* +[1-9]\d* I "
+    phases = list(re.finditer(shell + rb"(MidVmHTTP *: wlan0-verified|MidVmMedia *: permission-(?:granted|unavailable)|"
+                              rb"VMcheck *: starting web video probe after BOOT_COMPLETED)\r?$", log, re.M))
+    if [m[1].split(b":")[0].strip() for m in phases] != [b"MidVmHTTP", b"MidVmMedia", b"VMcheck"]:
+        return None
+    if b"MidVmMedia: launch-failed" in log:
+        return None
+    return phases[-1].start()
+
+
 def link_samples(log, *, wpa2=False):
     """Return count, elapsed time and longest gap, or None for inconsistent evidence."""
     servers = re.findall(STAMP + rb"(?:root|0) +\d+ +\d+ I Zygote +: System server process "
@@ -378,7 +406,11 @@ if __name__ == "__main__":
                         help="Require five minutes of completed station polls after --http-peer")
     parser.add_argument("--no-iwifi", action="store_true",
                         help="Also require WifiNative's explicit STA fallback when vendor IWifi is unsupported")
+    parser.add_argument("--webview-peer", type=Path, metavar="PEER_LOG",
+                        help="Also require WebM delivery by this WPA2 peer and WebView window and Opus evidence")
     args = parser.parse_args()
+    if args.webview_peer and not (args.wpa2 and args.after_boot and args.http_peer):
+        parser.error("--webview-peer requires --wpa2 --after-boot and --http-peer")
     if args.link_window and not args.http_peer:
         parser.error("--link-window requires --http-peer")
     if args.after_boot and args.reconfirm:
@@ -389,7 +421,13 @@ if __name__ == "__main__":
         log = b"\n".join(traces)
         checks = assess(console, log, args.join_dir, reconfirm=args.reconfirm, wpa2=args.wpa2,
                         echo=args.echo or args.after_boot is not None or args.http_peer is not None)
-        if args.after_boot:
+        if args.webview_peer:
+            from check_webview_probe import video_passed
+            launch = media_launch(log)
+            checks["after_boot"] = launch is not None and after_boot(console, log[:launch], args.after_boot)
+            checks["peer_media"] = media_peer(read_local(args.webview_peer, 8 << 20))
+            checks["webview_peer"] = video_passed(log, peer=True)
+        elif args.after_boot:
             checks["after_boot"] = after_boot(console, log, args.after_boot)
         if args.http_peer:
             checks["peer_http"] = http_peer(log, args.join_dir, args.http_peer)
