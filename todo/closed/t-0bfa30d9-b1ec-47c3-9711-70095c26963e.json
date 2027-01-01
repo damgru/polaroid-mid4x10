@@ -1,0 +1,20 @@
+{
+  "tadu": 2,
+  "id": "t-0bfa30d9-b1ec-47c3-9711-70095c26963e",
+  "title": "Verify continuous Camera2 repeating preview and stopRepeating in Android 17 on ARM",
+  "state": "done",
+  "category": "general",
+  "type": "task",
+  "priority": "high",
+  "kind": "task",
+  "created": "2027-01-01",
+  "started": "2027-01-01",
+  "assignees": [
+    "agent:codex"
+  ],
+  "closed": "2027-01-01",
+  "result": "Verify continuous Camera2 repeating preview and stopRepeating in Android 17 on ARM",
+  "evidence": [
+    "Full Android 17 ARMv7 QEMU desktop reported 34 matched VGA frames, both DMA slots, STOP and SEQUENCE last=33. Final image arrived after sequence completion. Client 2348 disconnected from service 402 after PASS. Live observer and independent Camera.verify replay passed."
+  ]
+}

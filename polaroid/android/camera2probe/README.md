@@ -175,3 +175,11 @@ The app calls stopRepeating once, checks the final frame number in
 onCaptureSequenceCompleted and drains outstanding images. Require
 `PASS front 640x480 YUV_420_888 repeating=N` with 8 to 64 frames and
 a clean disconnect. This bounded test does not measure sustained FPS.
+
+One Android 17 ARMv7 desktop boot delivered 34 YUV images from both
+slots and 34 results with matching timestamps. After STOP the app
+received SEQUENCE last=33 before the final ImageReader callback.
+It waited for that image, reported PASS and disconnected cleanly.
+The live observer and a separate log replay both passed. The screen
+capture ended on the splash screen, so this run verifies frame delivery
+and shutdown only.
