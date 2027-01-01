@@ -22,7 +22,17 @@
 +            return true;
          }
 
-@@ -536,6 +546,7 @@
+@@ -522,5 +532,8 @@
+                     public void onNullBinding(ComponentName name) {
+-                        Slog.wtf(TAG, "Service: [" + name + "] is null. User [" + mUserId + "]");
++                        // No service accepted the session. Wake the waiting caller and
++                        // leave mount retry scheduling to StorageManagerService.
++                        Slog.w(TAG, "Service: [" + name + "] is null. User [" + mUserId + "]");
++                        closeIfCurrent(this);
+                     }
+
+                     private void handleConnection(IBinder service) {
+@@ -536,6 +549,7 @@
                          // will be called for any required mounts.
                          // Notify StorageManagerService so it can restart all necessary sessions
 -                        close();

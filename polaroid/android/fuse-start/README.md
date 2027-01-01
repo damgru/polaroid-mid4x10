@@ -163,11 +163,22 @@ not unbind twice.
 
 The comparison and removal share the connection lock. Unbind and session
 reset still run outside it. The patch changes no AIDL or client contracts.
-The combined patches compiled in the product's services.core.unboosted
+The earlier combined patches compiled in the product's services.core.unboosted
 shard and passed the Jar Jar step. Rebuild the dependent service artifacts
 as above to test or revert. These host tests force the interleaving and
 do not establish its frequency or an improvement to ARM startup. The
 earlier bind-only guest cannot validate this separate fix.
+
+The additional null-binding case covers a service returning no binder
+from onBind. The stock and bind-only variants logged a fatal warning and
+retained the same incomplete future. With disconnect.patch the current
+binding is released, pending work is cancelled and a retry can connect.
+A delayed null callback from the old binding cannot cancel that retry.
+No session was accepted, so the existing failed-mount handler in
+StorageManagerService remains responsible for scheduling a reset. The
+full StorageUserConnection class with both patches compiled against
+the Android 17 service build classpath. This is a simulated failure,
+not an observed cause of the timed-out ARM guest mount.
 
 ### MediaProvider restart between Downloads operations
 

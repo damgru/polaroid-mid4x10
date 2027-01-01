@@ -14,7 +14,9 @@ public class DisconnectTest {
     static class Slog {
         static void i(String tag, String message) {}
         static void w(String tag, String message, Exception e) { throw new AssertionError(e); }
-        static void wtf(String tag, String message) { throw new AssertionError(message); }
+        static int fatal;
+        static void wtf(String tag, String message) { fatal++; }
+        static void w(String tag, String message) {}
     }
     static class ComponentName {}
     static class IBinderSession {}
@@ -128,10 +130,38 @@ public class DisconnectTest {
         assert resets == 2 && mContext.unbound == 2;
     }
 
+    void nullBinding(boolean guarded) throws Exception {
+        var pending = active.connectIfNeeded();
+        var op = new CompletableFuture<Void>();
+        active.mOutstandingOps.add(op);
+        ServiceDispatcher old = mContext.current;
+        old.doConnected(name, null, null, false);
+        assert resets == 0;
+        if (!guarded) {
+            assert Slog.fatal == 1 && mContext.unbound == 0;
+            assert !pending.isDone() && !op.isDone() && pending == active.connectIfNeeded();
+            active.close();
+            return;
+        }
+        assert Slog.fatal == 0 && mContext.unbound == 1;
+        assert pending.isCancelled() && op.isCancelled();
+        var retry = active.connectIfNeeded();
+        old.mConnection.onNullBinding(name);
+        assert retry != pending && !retry.isDone() && retry == active.connectIfNeeded();
+        assert resets == 0 && mContext.unbound == 1;
+        mContext.current.doConnected(name, new IBinder(), null, false);
+        assert retry.join() != null;
+        active.close();
+        assert mContext.unbound == 2;
+    }
+
     public static void main(String[] args) throws Exception {
         boolean guarded = args[0].startsWith("guarded");
         if (guarded) new DisconnectTest().deathBeforeConnect();
         new DisconnectTest().exercise(guarded);
+        assert Slog.fatal == 0;
+        new DisconnectTest().nullBinding(guarded);
+        System.out.println(args[0] + " null binding released waiter: " + guarded);
         System.out.println(args[0] + " replacement cancelled by old disconnect: " + !guarded);
     }
 }

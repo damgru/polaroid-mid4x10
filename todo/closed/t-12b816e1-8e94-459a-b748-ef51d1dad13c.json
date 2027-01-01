@@ -1,0 +1,20 @@
+{
+  "tadu": 2,
+  "id": "t-12b816e1-8e94-459a-b748-ef51d1dad13c",
+  "title": "Recover a null Android external storage binding without stalling mount retries",
+  "state": "done",
+  "category": "general",
+  "type": "task",
+  "priority": "high",
+  "kind": "task",
+  "created": "2027-01-01",
+  "started": "2027-01-01",
+  "assignees": [
+    "agent:codex"
+  ],
+  "closed": "2027-01-01",
+  "result": "Recover a null Android external storage binding without stalling mount retries",
+  "evidence": [
+    "JDK 21 dispatcher regression reproduced retained future on stock and bind-only. Both guarded variants unbound once, woke waiters and accepted a retry despite stale null callback. Full StorageUserConnection with both patches compiled on the Android 17 product classpath."
+  ]
+}
