@@ -1,0 +1,18 @@
+{
+  "tadu": 2,
+  "id": "t-8e6def6f-1569-4871-bfc6-5860feb23a0b",
+  "title": "Release the reserved FUSE session when binding fails before startSession dispatch",
+  "state": "in_progress",
+  "category": "general",
+  "type": "task",
+  "priority": "high",
+  "kind": "task",
+  "created": "2027-01-01",
+  "started": "2027-01-01",
+  "assignees": [
+    "agent:codex"
+  ],
+  "notes": [
+    "Four JDK variants confirmed immediate retry only with rollback. Rebuilt ARM services.jar with bind, disconnect and reservation. DEX contains Map.get/remove in startSession. Image verification passed for 58 files and 25 dependent services. ARM guest running for real timeout and picker checks."
+  ]
+}

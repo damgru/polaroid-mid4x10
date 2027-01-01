@@ -136,6 +136,39 @@ and modes matched. The rewritten SELinux labels matched and e2fsck passed.
 The control and trial passed the service checker. Boot and session
 recovery are separate tests.
 
+### Retry after a bind timeout
+
+StorageUserConnection reserves a session ID before waiting for a service.
+A timeout before dispatch leaves that ID in the map until separate cleanup.
+In the JDK 21 harness a second call for the same ID failed the duplicate
+check on stock Android 17 and with bind.patch alone.
+
+Apply reservation.patch **after bind.patch** in frameworks/base. It also
+works with disconnect.patch. The context deliberately requires inline
+dispatch. Applying the rollback to stock deferred dispatch would let a
+late callback start a session whose reservation has already been released.
+
+~~~sh
+git -C "$PRIVATE_AOSP/frameworks/base" apply \
+    "$PWD/polaroid/android/fuse-start/reservation.patch"
+~~~
+
+Rebuild services.jar and its preoptimized dependents together. To revert,
+remove reservation.patch before bind.patch. Binder interfaces, mount
+deadlines, reset scheduling and the MediaProvider APK stay unchanged.
+
+The rollback removes only the identical reservation under the session lock.
+Once the Binder call has been attempted, even an exception or a reply
+timeout leaves the entry for normal teardown. On a failed mount callback
+vold unwinds emulated FUSE through the scope guard in EmulatedVolume.cpp
+and calls doUnmount for public volumes in PublicVolume.cpp.
+
+Run check_bind.py as above. With rollback, both with and without the
+disconnect guard, the immediate retry succeeded. The tests also preserve
+a replacement with the same ID, an unrelated public volume and entries
+after a failed Binder call or a late reply. This checks retry eligibility.
+The existing system reset still determines when a real retry occurs.
+
 ### Replacement connection during a binding death
 
 Android 17's LoadedApk.ServiceDispatcher.doConnected can call

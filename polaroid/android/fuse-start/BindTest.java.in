@@ -1,5 +1,7 @@
 import java.io.IOException;
 import java.util.ArrayList;
+import java.util.HashMap;
+import java.util.Objects;
 import java.util.concurrent.*;
 import java.util.function.Consumer;
 
@@ -12,7 +14,22 @@ public class BindTest {
     static class ExternalStorageServiceException extends Exception {
         ExternalStorageServiceException(String message, Exception e) { super(message, e); }
     }
-    static class Session { String sessionId = "emulated;0", upperPath = "upper", lowerPath = "lower"; }
+    static class Session {
+        final String sessionId, upperPath, lowerPath;
+        Session(String id, String upper, String lower) {
+            sessionId = id;
+            upperPath = upper;
+            lowerPath = lower;
+        }
+    }
+    static class Preconditions {
+        static void checkArgument(boolean condition) {
+            if (!condition) throw new IllegalArgumentException();
+        }
+    }
+    private final BindTest mActiveConnection = this;
+    private final Object mSessionsLock = new Object();
+    private final HashMap<String, Session> mSessions = new HashMap<>();
     static class ParcelFileDescriptor {
         int closes;
         void close() throws IOException { closes++; }
@@ -46,7 +63,7 @@ public class BindTest {
     private void attempt(Class<?> expected) throws Exception {
         ParcelFileDescriptor fd = new ParcelFileDescriptor();
         try {
-            startSession(new Session(), fd);
+            startSession("emulated;0", fd, "upper", "lower");
             assert expected == null;
         } catch (ExternalStorageServiceException e) {
             assert expected != null && expected.isInstance(e.getCause()) : e;
@@ -90,6 +107,7 @@ public class BindTest {
             }
         };
         attempt(TimeoutException.class);
+        mSessions.clear();
         assert calls == 1;
 
         mRemoteFuture = new CompletableFuture<>() {
@@ -100,6 +118,7 @@ public class BindTest {
             }
         };
         attempt(CancellationException.class);
+        mSessions.clear();
         assert calls == 1;
         attempt(null);
         assert calls == 2;
@@ -107,27 +126,62 @@ public class BindTest {
 
     public static void main(String[] args) throws Exception {
         boolean stock = args[0].equals("stock");
+        boolean rollback = args[0].equals("rollback") || args[0].equals("combined");
         BindTest test = new BindTest();
         test.attempt(TimeoutException.class);
         assert !test.mRemoteFuture.isDone();
         test.mRemoteFuture.complete(test.service);
         assert test.stale == (stock ? 1 : 0);
+        assert test.mSessions.isEmpty() == rollback;
+        if (!rollback) {
+            try {
+                test.startSession("emulated;0", new ParcelFileDescriptor(), "upper", "lower");
+                throw new AssertionError("reserved ID unexpectedly reusable");
+            } catch (IllegalArgumentException duplicate) {
+                test.mSessions.clear(); // Simulate cleanup by the existing reset path.
+            }
+        }
         test.attempt(null);
+        assert test.mSessions.size() == 1;
         assert test.calls == test.stale + 1;
 
         BindTest interrupted = new BindTest();
         Thread.currentThread().interrupt();
         interrupted.attempt(InterruptedException.class);
+        assert interrupted.mSessions.isEmpty() == rollback;
         interrupted.mRemoteFuture.complete(interrupted.service);
         assert interrupted.stale == (stock ? 1 : 0);
 
         BindTest cancelled = new BindTest();
+        Session other = new Session("public:1,1", "public", "raw");
+        cancelled.mSessions.put(other.sessionId, other);
         cancelled.mRemoteFuture.cancel(false);
         cancelled.attempt(stock ? ExecutionException.class : CancellationException.class);
+
+        assert cancelled.mSessions.get(other.sessionId) == other;
+        assert cancelled.mSessions.containsKey("emulated;0") != rollback;
+
+        // A new mount may reserve the same ID before the old wait unwinds.
+        BindTest racing = new BindTest();
+        Session replacement = new Session("emulated;0", "upper", "lower");
+        racing.mRemoteFuture = new CompletableFuture<>() {
+            @Override
+            public IExternalStorageService get(long timeout, TimeUnit unit) throws TimeoutException {
+                synchronized (racing.mSessionsLock) {
+                    assert racing.mSessions.put(replacement.sessionId, replacement) != null;
+                }
+                throw new TimeoutException();
+            }
+        };
+        if (!stock) {
+            racing.attempt(TimeoutException.class);
+            assert racing.mSessions.get(replacement.sessionId) == replacement;
+        }
 
         BindTest failed = new BindTest();
         failed.mRemoteFuture.complete((id, flags, fd, upper, lower, cb) -> { throw new RemoteException(); });
         failed.attempt(ExecutionException.class);
+        assert failed.mSessions.size() == 1;
 
         BindTest absent = new BindTest();
         absent.waitForAsyncVoid((s, cb) -> { throw new AssertionError(); }, false, 1);
@@ -139,8 +193,9 @@ public class BindTest {
         lateReply.attempt(TimeoutException.class);
         reply.join().reply().accept(null);
         assert lateReply.mOutstandingOps.isEmpty();
+        assert lateReply.mSessions.size() == 1;
         if (!stock) new BindTest().budget();
         java.lang.System.out.println(args[0] + " closed descriptor calls after timeout and interruption: "
-                + (test.stale + interrupted.stale) + ", retry passed");
+                + (test.stale + interrupted.stale) + ", immediate ID reuse: " + rollback);
     }
 }

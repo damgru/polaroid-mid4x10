@@ -1,0 +1,46 @@
+--- a/services/core/java/com/android/server/storage/StorageUserConnection.java
++++ b/services/core/java/com/android/server/storage/StorageUserConnection.java
+@@ -410,27 +410,40 @@
+                 }
+                 return opFuture.get(deadline - System.nanoTime(), TimeUnit.NANOSECONDS);
+             } finally {
+                 synchronized (mLock) {
+                     outstandingOps.remove(opFuture);
+                 }
+             }
+         }
+
+         public void startSession(Session session, ParcelFileDescriptor fd)
+                 throws ExternalStorageServiceException {
++            // bind.patch dispatches inline. Once Binder is called, a lost reply
++            // cannot prove that the remote session did not start.
++            final boolean[] dispatched = {false};
+             try {
+-                waitForAsyncVoid((service, callback) -> service.startSession(session.sessionId,
+-                        FLAG_SESSION_TYPE_FUSE | FLAG_SESSION_ATTRIBUTE_INDEXABLE,
+-                                fd, session.upperPath, session.lowerPath, callback));
++                waitForAsyncVoid((service, callback) -> {
++                    dispatched[0] = true;
++                    service.startSession(session.sessionId,
++                            FLAG_SESSION_TYPE_FUSE | FLAG_SESSION_ATTRIBUTE_INDEXABLE,
++                            fd, session.upperPath, session.lowerPath, callback);
++                });
+             } catch (Exception e) {
++                if (!dispatched[0]) {
++                    synchronized (mSessionsLock) {
++                        if (mSessions.get(session.sessionId) == session) {
++                            mSessions.remove(session.sessionId);
++                        }
++                    }
++                }
+                 throw new ExternalStorageServiceException("Failed to start session: " + session, e);
+             } finally {
+                 try {
+                     fd.close();
+                 } catch (IOException e) {
+                     // Ignore
+                 }
+             }
+         }
+
+         public void endSession(Session session) throws ExternalStorageServiceException {
