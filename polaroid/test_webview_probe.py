@@ -253,6 +253,9 @@ class WindowVideoTest(unittest.TestCase):
         self.assertTrue(video_passed(remote, peer=True))
         wait = diag + b"PEER_WAIT_PLAYING\n"
         ready = VIDEO_MAIN + b"VP9_READY\n"
+        for failure in (b"binding", b"lost", b"link changed"):
+            failed = remote.replace(ready, VIDEO_MAIN + b"FAIL Wi-Fi " + failure + b"\n" + ready)
+            self.assertFalse(video_passed(failed, peer=True))
         playing = remote.replace(ready, wait + ready)
         self.assertTrue(video_passed(playing, peer=True, peer_play_first=True))
         for bad in (remote, remote + wait, wait + remote, playing + wait,
@@ -280,6 +283,124 @@ class WindowVideoTest(unittest.TestCase):
             fixture.assert_called_once_with(srgb=True, opus=True)
             self.assertEqual(package.call_args.args[-1], {name + ".marker": b"1" for name in
                                                          ("window", "video", "viewport", "http", "opus")})
+
+    @unittest.skipUnless(shutil.which("javac") and shutil.which("java"), "requires JDK")
+    def test_peer_network_lifecycle(self):
+        src = (Path(__file__).parent / "ram/webview_probe/Probe.java").read_text()
+        body = src[src.index("    private ConnectivityManager peerManager;"):
+                   src.index("    // Independent transport diagnostic.")]
+        harness = """
+import java.util.List;
+
+class LinkTest {
+    record Network(int id) {}
+    record LinkAddress(int getPrefixLength, String getHostAddress) {
+        LinkAddress getAddress() { return this; }
+    }
+    record LinkProperties(String getInterfaceName, String getHttpProxy,
+                          List<LinkAddress> getLinkAddresses) {}
+    static class NetworkCapabilities { static final int TRANSPORT_WIFI = 1; }
+    static class NetworkRequest {
+        static class Builder {
+            boolean wifi;
+            Builder addTransportType(int t) { wifi = t == 1; return this; }
+            NetworkRequest build() { assert wifi; return new NetworkRequest(); }
+        }
+    }
+    static class ConnectivityManager {
+        static class NetworkCallback {
+            public void onLinkPropertiesChanged(Network n, LinkProperties p) {}
+            public void onLost(Network n) {}
+        }
+        NetworkCallback observer;
+        boolean reject, deny;
+        int binds, releases;
+        void registerNetworkCallback(NetworkRequest r, NetworkCallback c, Handler h) {
+            if (deny) throw new SecurityException();
+            assert observer == null;
+            observer = c;
+        }
+        void unregisterNetworkCallback(NetworkCallback c) {
+            assert observer == c;
+            observer = null;
+        }
+        boolean bindProcessToNetwork(Network n) {
+            if (n == null) { releases++; return true; }
+            binds++;
+            return !reject;
+        }
+    }
+    static class Handler {
+        Runnable pending;
+        void postDelayed(Runnable r, int delay) { assert delay == 60000; pending = r; }
+        void removeCallbacks(Runnable r) { assert pending == r; pending = null; }
+    }
+    static class Thread {
+        Runnable r;
+        Thread(Runnable action, String name) { r = action; }
+        void start() { r.run(); }
+    }
+    final Handler main = new Handler();
+    final ConnectivityManager manager = new ConnectivityManager();
+    ConnectivityManager getSystemService(Class<?> type) { return manager; }
+    int probes, pages;
+    boolean done;
+    String result;
+    void probeRange(Network n) { assert boundPeer.equals(n); probes++; }
+    void openPage() { pages++; }
+    void end(String reason) { assert !done; done = true; result = reason; }
+""" + body + """
+    public static void main(String[] args) {
+        Network a = new Network(100), b = new Network(101);
+        var address = List.of(new LinkAddress(24, "192.0.2.2"));
+        var ready = new LinkProperties("wlan0", null, address);
+        var pending = new LinkProperties("wlan0", null, List.of());
+        for (boolean loss : new boolean[]{true, false}) {
+            var t = new LinkTest();
+            t.waitForPeer();
+            var cb = t.manager.observer;
+            for (var p : List.of(pending, new LinkProperties("wlan1", null, address),
+                    new LinkProperties("wlan0", "proxy", address),
+                    new LinkProperties("wlan0", null, List.of(new LinkAddress(16, "192.0.2.2"))),
+                    new LinkProperties("wlan0", null, List.of(new LinkAddress(24, "192.0.2.3")))))
+                cb.onLinkPropertiesChanged(a, p);
+            assert t.manager.binds == 0 && t.pages == 0;
+            t.manager.reject = true;
+            cb.onLinkPropertiesChanged(a, ready);
+            cb.onLost(a);
+            assert !t.done && t.main.pending != null && t.probes == 0;
+            t.manager.reject = false;
+            cb.onLinkPropertiesChanged(b, ready);
+            cb.onLinkPropertiesChanged(b, ready);
+            cb.onLinkPropertiesChanged(a, ready);
+            cb.onLost(a);
+            assert !t.done && t.manager.binds == 2 && t.probes == 1 && t.pages == 1;
+            assert t.main.pending == null;
+            if (loss) cb.onLost(new Network(101));
+            else cb.onLinkPropertiesChanged(b, pending);
+            assert t.result.equals(loss ? "FAIL Wi-Fi lost" : "FAIL Wi-Fi link changed");
+            t.releasePeer();
+            t.releasePeer();
+            cb.onLinkPropertiesChanged(b, ready);
+            assert t.pages == 1 && t.manager.observer == null && t.manager.releases == 1;
+        }
+        LinkTest t = new LinkTest();
+        t.waitForPeer();
+        t.main.pending.run();
+        t.manager.observer.onLinkPropertiesChanged(a, ready);
+        t.releasePeer();
+        assert t.result.equals("FAIL Wi-Fi binding") && t.pages == 0 && t.manager.releases == 0;
+        t = new LinkTest();
+        t.manager.deny = true;
+        t.waitForPeer();
+        assert t.result.equals("FAIL Wi-Fi binding") && t.main.pending == null;
+    }
+}
+"""
+        with tempfile.TemporaryDirectory() as work:
+            (Path(work) / "LinkTest.java").write_text(harness)
+            subprocess.run(["javac", "LinkTest.java"], cwd=work, check=True)
+            subprocess.run(["java", "-ea", "LinkTest"], cwd=work, check=True, timeout=10)
 
     @unittest.skipUnless(shutil.which("javac") and shutil.which("java"), "requires JDK")
     def test_peer_range_diagnostic(self):

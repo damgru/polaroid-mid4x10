@@ -151,6 +151,14 @@ the player script without any movie. It binds to the lab Wi-Fi network
 and requests /fixture.webm. Older APKs and plain Android staging files
 remain usable for their original tests and cannot verify this mode.
 
+The current peer APK waits up to 60 seconds for Android to report
+192.0.2.2/24 on wlan0 without an HTTP proxy. A successful process bind
+starts the range check and player once. A timeout reports `FAIL Wi-Fi binding`.
+After binding, losing that network reports `FAIL Wi-Fi lost` and invalid
+link properties report `FAIL Wi-Fi link changed`. The player never retries
+on a different network. Host tests exercise delayed address assignment
+and loss. The playback results below predate this callback change.
+
 For the combined check add `--webview-peer "$W/player-boot/peer.log"`
 to check_wifi_guest.py with `--wpa2`, `--after-boot` and `--http-peer`.
 Use the independent server transcript from this Android boot, never the

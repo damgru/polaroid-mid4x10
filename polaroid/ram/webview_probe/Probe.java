@@ -13,6 +13,7 @@ import android.net.LinkAddress;
 import android.net.LinkProperties;
 import android.net.Network;
 import android.net.NetworkCapabilities;
+import android.net.NetworkRequest;
 import android.os.Build;
 import android.os.Bundle;
 import android.os.Handler;
@@ -63,7 +64,6 @@ public final class Probe extends Activity {
     private WebView web;
     private static final String PEER = "http://192.0.2.3:18081/";
     private boolean opus, mediaActive, peer;
-    private ConnectivityManager bound;
     private volatile boolean peerRequested;
     private volatile byte[] playerPage;
     private AudioManager audio;
@@ -143,31 +143,73 @@ public final class Probe extends Activity {
         int profiles = (softwareVideo ? 1 : 0) + (windowControl ? 1 : 0)
                 + (playFirst ? 1 : 0) + (frameFirst ? 1 : 0) + (viewport ? 1 : 0);
         if (videoWindow && (repeat || profiles > 1)) end("FAIL profile");
-        else if (!peer && viewport && enabled("http.marker")) startServer();
+        else if (peer) waitForPeer();
+        else if (viewport && enabled("http.marker")) startServer();
         else openPage();
     }
 
-    // Take one snapshot after the VM join script has confirmed DHCP and echo.
-    // The test WLAN has no Internet upstream and may not be the default route.
-    @SuppressWarnings("deprecation")
-    private boolean bindPeer() {
-        ConnectivityManager manager = getSystemService(ConnectivityManager.class);
-        for (Network network : manager.getAllNetworks()) {
-            NetworkCapabilities caps = manager.getNetworkCapabilities(network);
-            LinkProperties props = manager.getLinkProperties(network);
-            if (caps == null || !caps.hasTransport(NetworkCapabilities.TRANSPORT_WIFI)
-                    || props == null || !"wlan0".equals(props.getInterfaceName())
-                    || props.getHttpProxy() != null) continue;
-            for (LinkAddress local : props.getLinkAddresses()) {
-                if (local.getPrefixLength() == 24 && "192.0.2.2".equals(local.getAddress().getHostAddress())
-                        && manager.bindProcessToNetwork(network)) {
-                    bound = manager;
-                    new Thread(() -> probeRange(network), "PeerRange").start();
-                    return true;
-                }
-            }
+    // This VM WLAN has no Internet upstream. Follow its link properties
+    // on the main looper instead of racing a one-shot network snapshot.
+    private ConnectivityManager peerManager;
+    private Network boundPeer;
+    private final Runnable bindTimeout = () -> end("FAIL Wi-Fi binding");
+
+    private static boolean peerLink(LinkProperties props) {
+        if (!"wlan0".equals(props.getInterfaceName()) || props.getHttpProxy() != null) return false;
+        for (LinkAddress local : props.getLinkAddresses()) {
+            if (local.getPrefixLength() == 24
+                    && "192.0.2.2".equals(local.getAddress().getHostAddress())) return true;
         }
         return false;
+    }
+
+    private final ConnectivityManager.NetworkCallback peerCallback =
+            new ConnectivityManager.NetworkCallback() {
+        @Override public void onLinkPropertiesChanged(Network network, LinkProperties props) {
+            if (done || peerManager == null) return;
+            if (boundPeer != null) {
+                if (boundPeer.equals(network) && !peerLink(props)) end("FAIL Wi-Fi link changed");
+                return;
+            }
+            if (!peerLink(props)) return;
+            try {
+                if (!peerManager.bindProcessToNetwork(network)) return;
+                boundPeer = network;
+                main.removeCallbacks(bindTimeout);
+                new Thread(() -> probeRange(network), "PeerRange").start();
+                openPage();
+            } catch (RuntimeException error) {
+                end("FAIL Wi-Fi binding");
+            }
+        }
+
+        @Override public void onLost(Network network) {
+            if (!done && network.equals(boundPeer)) end("FAIL Wi-Fi lost");
+        }
+    };
+
+    private void waitForPeer() {
+        try {
+            ConnectivityManager manager = getSystemService(ConnectivityManager.class);
+            NetworkRequest wifi = new NetworkRequest.Builder()
+                    .addTransportType(NetworkCapabilities.TRANSPORT_WIFI).build();
+            manager.registerNetworkCallback(wifi, peerCallback, main);
+            peerManager = manager;
+            main.postDelayed(bindTimeout, 60000);
+        } catch (RuntimeException error) {
+            end("FAIL Wi-Fi binding");
+        }
+    }
+
+    private void releasePeer() {
+        if (peerManager == null) return;
+        try {
+            peerManager.unregisterNetworkCallback(peerCallback);
+        } finally {
+            if (boundPeer != null) peerManager.bindProcessToNetwork(null);
+            peerManager = null;
+            boundPeer = null;
+        }
     }
 
     // Independent transport diagnostic. Never supply these bytes to WebView
@@ -234,10 +276,6 @@ public final class Probe extends Activity {
         if (done) return;
         main.postDelayed(timeout, 600000);
         try {
-            if (peer && !bindPeer()) {
-                end("FAIL Wi-Fi binding");
-                return;
-            }
             String origin = peer ? PEER : server == null ? null : server.origin();
             web = !canvasDiagnostic && !softwareVideo ? new WebView(this) : new WebView(this) {
                 @Override protected void onDraw(Canvas canvas) {
@@ -745,7 +783,7 @@ public final class Probe extends Activity {
         }
         main.removeCallbacksAndMessages(null);
         closePage();
-        if (bound != null) bound.bindProcessToNetwork(null);
+        releasePeer();
         super.onDestroy();
     }
 }
