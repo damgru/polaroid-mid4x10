@@ -1,0 +1,12 @@
+--- a/core/java/android/app/ActivityThread.java
++++ b/core/java/android/app/ActivityThread.java
+@@ -8274,5 +8274,8 @@
+                 }
+             }
+-            sendMessage(H.SET_CONTENT_CAPTURE_OPTIONS_CALLBACK, data.appInfo.packageName);
++            // ContentCaptureManagerService is published with allowIsolated=false.
++            if (!Process.isIsolated()) {
++                sendMessage(H.SET_CONTENT_CAPTURE_OPTIONS_CALLBACK, data.appInfo.packageName);
++            }
+
+             mInitialApplication = app;

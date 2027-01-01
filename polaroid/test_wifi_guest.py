@@ -7,7 +7,7 @@ import sys
 import tempfile
 import unittest
 
-from check_wifi_guest import (after_boot, assess, ipclient_status, link_samples, link_window,
+from check_wifi_guest import (after_boot, assess, ipclient_status, isolated_renderer, link_samples, link_window,
                               media_launch, netd_alerts, no_iwifi_branch, peer_audio_services, peer_memfd, peer_range)
 from test_wifi import CONSOLE, LOG, STAMP
 
@@ -206,6 +206,24 @@ class GuestTests(unittest.TestCase):
                     verified + permission + start * 2, verified + start,
                     verified + permission + start.replace(b"shell", b"1000")):
             self.assertIsNone(media_launch(bad))
+
+    def test_isolated_renderer(self):
+        service = b"org.chromium.content.app.SandboxedProcessService1:0"
+        child = b"com.android.webview:sandboxed_process1:" + service
+        start = (AMS + b"am_proc_start: [0,2470,99000," + child
+                 + b",bound-service,{org.mid4x10.webprobe/" + service + b"}]\n")
+        bound = AMS + b"am_proc_bound: [0,2470," + child + b"]\n"
+        main = STAMP + b"99000 2470 2470 I "
+        created = main + b"cr_ChildProcessService: Creating new ChildProcessService pid=2470\n"
+        good = start + bound + created
+        denial = b"avc:  denied  { find } for pid=2470 uid=99000 name=content_capture "
+        self.assertTrue(isolated_renderer(b"", good))
+        self.assertFalse(isolated_renderer(denial, good))
+        for bad in (good + denial, b"", start + created + bound, start + created, good * 2,
+                    good.replace(b"webprobe", b"unrelated"), good.replace(b"99000", b"10047"),
+                    good.replace(b"pid=2470", b"pid=2471"), good.replace(b"2470", b"2471", 1),
+                    good + main + b"service_manager_slow: [107,content_capture]\n"):
+            self.assertFalse(isolated_renderer(b"", bad))
 
     def test_peer_audio_services(self):
         names = (b"audioserver", b"vendor.audio-hal-aidl", b"vendor.audio-effect-hal-aidl")

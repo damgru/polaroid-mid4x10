@@ -1,0 +1,18 @@
+{
+  "tadu": 2,
+  "id": "t-ccc11a96-65cb-4538-a4cf-979a1cd7b2a3",
+  "title": "Skip the unavailable content capture callback in the isolated ARM WebView renderer",
+  "state": "in_progress",
+  "category": "general",
+  "type": "task",
+  "priority": "high",
+  "created": "2027-01-01",
+  "started": "2027-01-01",
+  "assignees": [
+    "agent:codex"
+  ],
+  "notes": [
+    "Enforcing Android 17 reports isolated_app content_capture find on each network video boot. Check ActivityThread scheduling and preserve ordinary application callbacks and all policy boundaries.",
+    "The ActivityThread callback is unconditional despite the service being published with allowIsolated=false. The new guard compiles with Android 17 javac. Bytecode branches around message 164 for isolated UIDs. Both original WPA2 runs fail the new renderer check."
+  ]
+}

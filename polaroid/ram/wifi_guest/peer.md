@@ -305,3 +305,31 @@ abort. Both frame counts are client submissions in bursts of 17,848 frames.
 They cannot establish mixer output, gap-free playback or speaker operation.
 The full image boot audit failed in both cases on the isolated renderer's
 content_capture lookup. Neither run tested Chrome, YouTube or internet access.
+
+### Isolated renderer on Android 17
+
+In both network playback runs the system bound an isolated child of the
+WebView provider for MidWebProbe. That child tried to find content_capture
+before Chromium created its child service. Android 17 r1 publishes this
+Binder service using the two-argument SystemService.publishBinderService
+overload, which sets allowIsolated to false. The isolated_app policy also
+prohibits finding this service.
+
+In a disposable AOSP tree apply the following change before rebuilding the
+product. Use a matching framework JAR and ART boot images together. Preserve
+the original build and start with fresh guest data.
+
+```sh
+patch_file="$PWD/polaroid/android/mid4x10-isolated-content-capture.patch"
+git -C "$AOSP/frameworks/base" apply --check "$patch_file" &&
+    git -C "$AOSP/frameworks/base" apply "$patch_file"
+```
+
+The change skips scheduling the options callback in isolated processes.
+It preserves the initial content capture options, normal app callbacks
+and SELinux policy. Add `--isolated-renderer` to the combined media check
+for the bundled provider. It matches the bound service and Chromium child
+PID and rejects a logged content capture denial or slow lookup in that
+child. Keep the complete console and uid logcat from the same boot.
+Older providers may log child creation differently. The default checks
+remain available without this option.

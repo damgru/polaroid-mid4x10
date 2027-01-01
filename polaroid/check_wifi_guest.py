@@ -254,6 +254,30 @@ def media_launch(log):
     return phases[-1].start()
 
 
+def isolated_renderer(console, log):
+    """Require the probe's isolated child to start without a content capture denial."""
+    if any(re.search(rb"avc: +denied [^\r\n]*content_capture", data) for data in (console, log)):
+        return False
+    system = STAMP + rb"1000 +([1-9]\d*) +[1-9]\d* I "
+    service = rb"org\.chromium\.content\.app\.SandboxedProcessService\d+:\d+"
+    child = rb"com\.android\.webview:sandboxed_process\d+:"
+    starts = list(re.finditer(system + rb"am_proc_start *: \[0,([1-9]\d*),(99\d{3}),("
+                              + child + rb"(" + service + rb")),bound-service,"
+                              rb"\{org\.mid4x10\.webprobe/\5\}\]\r?$", log, re.M))
+    if len(starts) != 1 or log.count(b"Creating new ChildProcessService pid=") != 1:
+        return False
+    start = starts[0]
+    server, pid, uid, name, _ = start.groups()
+    bound = re.search(STAMP + rb"1000 +" + server + rb" +\d+ I am_proc_bound *: \[0,"
+                      + pid + b"," + re.escape(name) + rb"\]\r?$", log, re.M)
+    main = STAMP + uid + rb" +" + pid + rb" +" + pid + rb" I "
+    created = re.search(main + rb"cr_ChildProcessService: Creating new ChildProcessService pid="
+                        + pid + rb"\r?$", log, re.M)
+    lookup = re.search(main + rb"service_manager_slow *: \[\d+,content_capture\]", log, re.M)
+    return bool(bound and created and not lookup and server != pid
+                and start.end() < bound.start() < created.start())
+
+
 def peer_audio_services(console, log):
     """A restarted service may recover in time to satisfy the player."""
     from check_framework_boot import service_pid
@@ -486,6 +510,8 @@ if __name__ == "__main__":
                         help="Require successful 2 MiB global alert setup, refresh and wlan0 idle timer setup")
     parser.add_argument("--no-iwifi", action="store_true",
                         help="Also require WifiNative's explicit STA fallback when vendor IWifi is unsupported")
+    parser.add_argument("--isolated-renderer", action="store_true",
+                        help="Check isolated WebView child startup and content capture denials")
     parser.add_argument("--peer-memfd", action="store_true",
                         help="Require memfd_class, no audio write denials and uninterrupted audio services")
     parser.add_argument("--peer-range", action="store_true",
@@ -493,6 +519,8 @@ if __name__ == "__main__":
     parser.add_argument("--webview-peer", type=Path, metavar="PEER_LOG",
                         help="Also require WebM delivery by this WPA2 peer and WebView window and Opus evidence")
     args = parser.parse_args()
+    if args.isolated_renderer and not args.webview_peer:
+        parser.error("--isolated-renderer requires --webview-peer")
     if args.peer_memfd and not args.webview_peer:
         parser.error("--peer-memfd requires --webview-peer")
     if args.peer_range and not args.webview_peer:
@@ -515,6 +543,8 @@ if __name__ == "__main__":
             checks["after_boot"] = launch is not None and after_boot(console, log[:launch], args.after_boot)
             transcript = read_local(args.webview_peer, 8 << 20)
             checks["peer_media"] = media_peer(transcript)
+            if args.isolated_renderer:
+                checks["isolated_renderer"] = isolated_renderer(console, log)
             if args.peer_memfd:
                 checks["peer_memfd"] = peer_memfd(console, log)
                 checks["peer_audio_services"] = peer_audio_services(console, log)
