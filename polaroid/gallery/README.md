@@ -17,7 +17,7 @@ Odczyt całego ekranu LVDS zakończył się wcześniej, na etapie konfiguracji.
 
 ## Powrót obrazu po błędzie podglądu
 
-W jednym rozruchu QEMU po serii YUV i zdjęciu JPEG trzecia sesja
+W powtórce z pulą ośmiu buforów w QEMU po serii YUV i zdjęciu JPEG trzecia sesja
 zakończyła się błędem `preview backlog` (`camera2-backlog.png`).
 Po ponownym otwarciu aparatu w czwartej sesji aplikacja odebrała
 460 800 bajtów YUV oraz 35 905 bajtów JPEG z tym samym znacznikiem
