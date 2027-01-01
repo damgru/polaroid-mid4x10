@@ -3858,6 +3858,43 @@ successful conversion and valid measurements. These counters omit
 Binder dispatch, reply serialization and logging itself. A missing row
 cannot establish that a failed call was quick.
 
+#### Android 17 playback session routing and slow track creation
+
+In one quad-core ARM WebView run Binder reported a 10,609 ms createTrack
+transaction with a 144-byte reply. The AudioFlinger watchdog had already
+started collecting traces. The worker logged track initialization about
+one second after entry and the playback hardening decision about four
+seconds after entry. Its later idle stack does not locate the stall.
+
+Two independent patches apply at the root of frameworks/av. Rebuild
+audioserver for ARM after each change and use a separate guest per variant.
+
+* `mid4x10-audio-session.patch` skips routing queries for external tracks
+  from other sessions. It queries the requested strategy once, on the
+  first eligible track, and still checks every matching external track
+  up to the first conflict. The caller UID, effect chain lookup and
+  mismatch error are unchanged. No strategy survives the current call.
+* `mid4x10-audio-create-track.patch` adds a diagnostic for successful
+  calls lasting at least 100 ms through response conversion. Filter
+  logcat for `AudioFlinger: MidCreateTrack` from the audioserver PID.
+  Start is monotonic microseconds. Each pair is elapsed microseconds
+  and Binder worker CPU microseconds. Policy covers output selection,
+  afWait the main mutex, create the full playback thread createTrack_l
+  call, latency the subsequent latency query, threadWait the secondary
+  output lock and tail the work after releasing the main mutex.
+  These intervals omit some setup and locked work. Total excludes
+  Binder reply serialization. A missing row cannot exclude a hung,
+  failed or interrupted call. The watchdog and app permissions stay intact.
+
+Run `AOSP=/path/to/aosp python3 -B -m unittest discover -s polaroid -p test_audio_session.py`
+against unmodified Android 17 sources. The host test compiles both
+session checks and compares 334,084 cases with fixed policy responses,
+including null, internal, unrelated and conflicting tracks. It also checks
+the number of queries. Both ARM variants linked separately. The local
+control rebuild differed from the archived product binary, so any timing
+comparison needs a fresh matching control. Neither patch has yet been
+shown to prevent the watchdog restart.
+
 #### Timing audio port queries in the VM
 
 Two more single-core USB runs with the vector patch and pulse disabled

@@ -1,0 +1,88 @@
+--- a/services/audioflinger/AudioFlinger.cpp
++++ b/services/audioflinger/AudioFlinger.cpp
+@@ -1050,4 +1050,12 @@
+ {
+     ATRACE_CALL();
++    // Diagnostic build only. Store timestamps on the stack, log outside both locks.
++    struct Point { long long wall; long long cpu; };
++    const auto sample = []() -> Point {
++        return {systemTime(SYSTEM_TIME_MONOTONIC) / 1000, systemTime(SYSTEM_TIME_THREAD) / 1000};
++    };
++    const Point entry = sample();
++    Point policy{}, routed{}, waiting{}, locked{}, allocating{}, allocated{};
++    Point latency{}, measured{}, threadWait{}, threadLocked{}, released{};
+     // Local version of VALUE_OR_RETURN, specific to this method's calling conventions.
+     CreateTrackInput input = VALUE_OR_RETURN_STATUS(CreateTrackInput::fromAidl(_input));
+@@ -1090,8 +1098,10 @@
+         selectedDeviceIds.push_back(input.selectedDeviceId);
+     }
++    policy = sample();
+     lStatus = AudioSystem::getOutputForAttr(&localAttr, &output.outputId, sessionId, &streamType,
+                                             adjAttributionSource, &input.config, input.flags,
+                                             &selectedDeviceIds, &portId, &secondaryOutputs,
+                                             &isSpatialized, &isBitPerfect);
++    routed = sample();
+     output.selectedDeviceIds = selectedDeviceIds;
+
+@@ -1123,5 +1133,7 @@
+
+     {
++        waiting = sample();
+         audio_utils::lock_guard _l(mutex());
++        locked = sample();
+         IAfPlaybackThread* thread = checkPlaybackThread_l(output.outputId);
+         if (thread == NULL) {
+@@ -1158,4 +1170,5 @@
+         output.streamType = streamType;
+
++        allocating = sample();
+         track = thread->createTrack_l(client, streamType, localAttr, &output.sampleRate,
+                                       input.config.format, input.config.channel_mask,
+@@ -1166,4 +1179,5 @@
+                                       &lStatus, portId, input.audioTrackCallback, isSpatialized,
+                                       isBitPerfect, &output.afTrackFlags, input.codecProvenance);
++        allocated = sample();
+         LOG_ALWAYS_FATAL_IF((lStatus == NO_ERROR) && (track == 0));
+         // we don't abort yet if lStatus != NO_ERROR; there is still work to be done regardless
+@@ -1174,10 +1188,14 @@
+                                                                  thread->hapticChannelMask());
+         output.afFormat = thread->format();
++        latency = sample();
+         output.afLatencyMs = thread->latency();
++        measured = sample();
+         output.portId = portId;
+
+         if (lStatus == NO_ERROR) {
+             // no risk of deadlock because AudioFlinger::mutex() is held
++            threadWait = sample();
+             audio_utils::lock_guard _dl(thread->mutex());
++            threadLocked = sample();
+             // Connect secondary outputs. Failure on a secondary output must not imped the primary
+             // Any secondary output setup failure will lead to a desync between the AP and AF until
+@@ -1223,4 +1241,6 @@
+     }
+
++    released = sample();
++
+     if (lStatus != NO_ERROR) {
+         // remove local strong reference to Client before deleting the Track so that the
+@@ -1244,4 +1264,19 @@
+     output.audioTrack = IAfTrack::createIAudioTrackAdapter(track);
+     _output = VALUE_OR_FATAL(output.toAidl());
++    {
++        const auto report = [&](Point finish) {
++            if (finish.wall - entry.wall < 100000) return;
++            ALOGI("MidCreateTrack start=%lld total=%lld/%lld policy=%lld/%lld afWait=%lld/%lld "
++                  "create=%lld/%lld latency=%lld/%lld threadWait=%lld/%lld tail=%lld/%lld",
++                  entry.wall, finish.wall - entry.wall, finish.cpu - entry.cpu,
++                  routed.wall - policy.wall, routed.cpu - policy.cpu,
++                  locked.wall - waiting.wall, locked.cpu - waiting.cpu,
++                  allocated.wall - allocating.wall, allocated.cpu - allocating.cpu,
++                  measured.wall - latency.wall, measured.cpu - latency.cpu,
++                  threadLocked.wall - threadWait.wall, threadLocked.cpu - threadWait.cpu,
++                  finish.wall - released.wall, finish.cpu - released.cpu);
++        };
++        report(sample());
++    }
+
+ Exit:

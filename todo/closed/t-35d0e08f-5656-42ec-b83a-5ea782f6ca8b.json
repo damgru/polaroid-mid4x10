@@ -1,0 +1,20 @@
+{
+  "tadu": 2,
+  "id": "t-35d0e08f-5656-42ec-b83a-5ea782f6ca8b",
+  "title": "Avoid unrelated AudioPolicy routing lookups under playback lock in createTrack",
+  "state": "done",
+  "category": "general",
+  "type": "task",
+  "priority": "high",
+  "kind": "task",
+  "created": "2027-01-01",
+  "started": "2027-01-01",
+  "assignees": [
+    "agent:codex"
+  ],
+  "closed": "2027-01-01",
+  "result": "Avoid unrelated AudioPolicy routing lookups under playback lock in createTrack",
+  "evidence": [
+    "Applied to Android 17 Threads.cpp and linked ARMv7 audioserver. Host comparison of original and patched code preserved decisions in 334084 configurations and verified only current-session policy lookups. No guest speedup claimed."
+  ]
+}

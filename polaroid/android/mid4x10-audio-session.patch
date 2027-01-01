@@ -1,0 +1,26 @@
+--- a/services/audioflinger/Threads.cpp
++++ b/services/audioflinger/Threads.cpp
+@@ -2881,13 +2881,18 @@
+         // conflicts will happen when tracks are moved from one output to another by audio policy
+         // manager
+         uid_t uid =  static_cast<uid_t>(attributionSource.uid);
+-        product_strategy_t strategy = getStrategyForStream(streamType, uid);
++        // A strategy mismatch matters only within the same session. Avoid
++        // asking audio policy about unrelated tracks while holding mutex().
++        std::optional<product_strategy_t> strategy;
+         for (const auto& t : mPlaybackTracksView) {
+-            if (t != 0 && t->isExternalTrack()) {
+-                product_strategy_t actual = getStrategyForStream(t->streamType(), uid);
+-                if (sessionId == t->sessionId() && strategy != actual) {
++            if (t != 0 && t->isExternalTrack() && sessionId == t->sessionId()) {
++                if (!strategy.has_value()) {
++                    strategy = getStrategyForStream(streamType, uid);
++                }
++                const auto actual = getStrategyForStream(t->streamType(), uid);
++                if (*strategy != actual) {
+                     ALOGE("createTrack_l() mismatched strategy; expected %u but found %u",
+-                            strategy, actual);
++                            *strategy, actual);
+                     lStatus = BAD_VALUE;
+                     goto Exit;
+                 }
