@@ -125,6 +125,13 @@ The YUV burst and JPEG passed image and disconnect checks. The repeating
 request hit a Camera3 output dequeue timeout (-110) after four results.
 Only three images reached the app log. This run failed the full suite.
 
+A later ARM boot with earlier ImageReader release passed all three
+queries and sessions. Three clients shared one CameraService, with
+two YUV images, one decoded JPEG and 18 repeating images. Each client
+disconnected. Live verification and log replay agreed. This single
+pass predates queue retention across HAL sessions and cannot establish
+that the earlier intermittent failures are gone.
+
 ## Closing the camera
 
 In all three modes the app reports its frame result before calling close.

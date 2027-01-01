@@ -26,6 +26,7 @@ private:
         {MAP_FAILED, MAP_FAILED}, {MAP_FAILED, MAP_FAILED}, {MAP_FAILED, MAP_FAILED}
     };
     int owner = -1;
+    bool healthy = true;
 
     static v4l2_buffer buffer(v4l2_plane* planes) {
         v4l2_buffer b{};
@@ -37,6 +38,7 @@ private:
     }
 
     bool fail(int fd, const char* stage, int code = 0) {
+        healthy = false;
         ALOGE("V4L2 capture failed at %s (code=%d)", stage, code);
         stop(fd);
         return false;
@@ -47,6 +49,8 @@ public:
     MidCameraCapture(const MidCameraCapture&) = delete;
     MidCameraCapture& operator=(const MidCameraCapture&) = delete;
     ~MidCameraCapture() { stop(owner); }
+
+    bool reusable() const { return healthy && owner < 0; }
 
     bool start(int fd) {
         if (fd < 0) return false;
@@ -117,7 +121,9 @@ public:
         auto mode = type;
         // STREAMOFF returns queued buffers to the allocated pool. A later
         // start() maps and queues all three again before STREAMON.
-        while (ioctl(fd, VIDIOC_STREAMOFF, &mode) < 0 && errno == EINTR) {}
+        int status;
+        do { status = ioctl(fd, VIDIOC_STREAMOFF, &mode); } while (status < 0 && errno == EINTR);
+        if (status < 0) healthy = false;
         for (auto& pair : maps) {
             for (unsigned j = 0; j < 2; ++j) {
                 if (pair[j] != MAP_FAILED) munmap(pair[j], sizes[j]);

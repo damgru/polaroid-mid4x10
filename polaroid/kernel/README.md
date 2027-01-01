@@ -3540,7 +3540,7 @@ and reads both request templates. Unknown rear ID, manual exposure
 template and torch requests must fail. Require
 `GC0329 AIDL V4 remote provider and device verified`.
 
-Opening a session sets two-plane NV12M at 640×480 on the virtual
+Opening a fresh capture file sets two-plane NV12M at 640×480 on the virtual
 V4L2 node. A second open must report `CAMERA_IN_USE`. The client
 maps independent 16 KiB request and result FMQs over Binder and
 checks their data and counters locally. It verifies both templates,
@@ -3558,7 +3558,22 @@ the IRQ handler replace a completed frame before userspace dequeues
 it. This adds 460800 bytes of image payload to the capture pool.
 The Android stream still advertises two output buffers. Reconfiguration
 reuses the same capture pool.
-Closing the file releases it. The remote probe repeats configuration
+
+An Android ARM run failed a 75-page allocation on the third session
+even with the dedicated CIF drop buffer. The virtual fixed-format
+provider now retains one stopped queue between clients. Three NV12M
+images carry 1382400 bytes before page rounding. The queue stays
+allocated while idle. The capture worker stops, mappings are removed
+and Android output handles, callbacks and FMQs are released on close.
+Capture errors or failed STREAMOFF invalidate reuse. The queue is
+released when the last owner closes the file. This policy is limited
+to the synthetic input. Revisit privacy and runtime power management
+before adapting it to physical cameras.
+
+The ARM Binder test checks that a second file gets EBUSY when trying
+to release the queue between clients. Require
+`GC0329 V4L2 queue held across Binder session reopen verified`.
+The remote probe repeats configuration
 after reopening and checks rejection of wrong dimensions, rotation,
 duplicate stream IDs, two previews, two JPEGs, protected buffers,
 malformed BLOB and input streams.

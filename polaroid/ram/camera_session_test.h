@@ -5,6 +5,7 @@
 #include <fmq/AidlMessageQueue.h>
 
 #include <hardware/gralloc.h>
+#include <linux/videodev2.h>
 #include <chrono>
 #include <condition_variable>
 #include <cstdlib>
@@ -771,6 +772,15 @@ static bool check_sessions(const std::shared_ptr<ICameraDevice>& device) {
     REQUIRE(rejected(first->flush(), Status::INTERNAL_ERROR));
     REQUIRE(rejected(first->configureStreams(config, &streams), Status::INTERNAL_ERROR));
     REQUIRE(rejected(first->configureStreamsV2(config, &reply), Status::INTERNAL_ERROR));
+    {
+        // A separate file must see an allocated queue still owned by the HAL.
+        android::base::unique_fd observer(open("/dev/video0", O_RDWR | O_NONBLOCK | O_CLOEXEC));
+        REQUIRE(observer.ok());
+        v4l2_requestbuffers release{};
+        release.memory = V4L2_MEMORY_MMAP;
+        release.type = V4L2_BUF_TYPE_VIDEO_CAPTURE_MPLANE;
+        REQUIRE(ioctl(observer.get(), VIDIOC_REQBUFS, &release) < 0 && errno == EBUSY);
+    }
     REQUIRE(device->open(callback, &second).isOk() && second && second->isRemote());
     REQUIRE(rejected(first->flush(), Status::INTERNAL_ERROR));
     config.streamConfigCounter = 0;
@@ -782,5 +792,6 @@ static bool check_sessions(const std::shared_ptr<ICameraDevice>& device) {
     if (capture && std::getenv("MID_CAMERA_JPEG"))
         REQUIRE(check_stills(*second, *callback, config));
     REQUIRE(second->flush().isOk() && second->close().isOk());
+    dprintf(1, "GC0329 V4L2 queue held across Binder session reopen verified\n");
     return true;
 }

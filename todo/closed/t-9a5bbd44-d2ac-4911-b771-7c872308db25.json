@@ -2,7 +2,7 @@
   "tadu": 2,
   "id": "t-9a5bbd44-d2ac-4911-b771-7c872308db25",
   "title": "Run the Camera2 YUV JPEG and repeating preview probes in one Android 17 boot",
-  "state": "in_progress",
+  "state": "done",
   "category": "general",
   "type": "task",
   "priority": "high",
@@ -11,5 +11,10 @@
   "started": "2027-01-01",
   "assignees": [
     "agent:codex"
+  ],
+  "closed": "2027-01-01",
+  "result": "Run the Camera2 YUV JPEG and repeating preview probes in one Android 17 boot",
+  "evidence": [
+    "Full Android 17 ARM QEMU boot, live and replay verified: three clients, one service, support queries, burst of two, JPEG and 18 repeating frames, clean disconnects."
   ]
 }

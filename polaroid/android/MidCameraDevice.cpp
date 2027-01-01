@@ -178,10 +178,19 @@ bool reservePreview(int fd) {
     return valid;
 }
 
+// This provider owns a fixed virtual VGA input. Keep only the stopped
+// V4L2 queue between sessions. Android buffers and callbacks stay private.
+struct IdleQueue {
+    std::mutex mutex;
+    android::base::unique_fd fd;
+};
+
 class Session final : public BnCameraDeviceSession {
     std::mutex mutex;
     android::base::unique_fd capture;
     MidCameraCapture source;
+    const std::shared_ptr<IdleQueue> idle;
+    bool reserved;
     std::map<int32_t, size_t> capacities;  // Zero for a preview stream.
     using Key = std::pair<int32_t, int64_t>;
     std::map<Key, std::shared_ptr<MidCameraOutput>> outputs;
@@ -334,8 +343,9 @@ class Session final : public BnCameraDeviceSession {
     }
 
 public:
-    Session(android::base::unique_fd fd, std::shared_ptr<ICameraDeviceCallback> cb)
-        : capture(std::move(fd)), callback(std::move(cb)) {
+    Session(android::base::unique_fd fd, std::shared_ptr<ICameraDeviceCallback> cb,
+            std::shared_ptr<IdleQueue> queue, bool reused)
+        : capture(std::move(fd)), idle(std::move(queue)), reserved(reused), callback(std::move(cb)) {
         if (capture.ok() && requests && results && cancel.ok())
             worker = std::thread(&Session::run, this);
     }
@@ -360,6 +370,10 @@ public:
         lastSettings.metadata.clear();
         capacities.clear();
         source.stop(capture.get());
+        if (reserved && source.reusable()) {
+            std::lock_guard queueLock(idle->mutex);
+            idle->fd = std::move(capture);
+        }
         capture.reset();
         cancel.reset();
         requests.reset();
@@ -433,7 +447,10 @@ public:
                   config.streams.size(), config.sessionParams.metadata.size());
             return error(Status::ILLEGAL_ARGUMENT);
         }
-        if (capacities.empty() && !reservePreview(capture.get())) return error(Status::INTERNAL_ERROR);
+        if (!reserved) {
+            if (!reservePreview(capture.get())) return error(Status::INTERNAL_ERROR);
+            reserved = true;
+        }
         source.stop(capture.get());
         std::map<int32_t, size_t> next;
         for (const auto& stream : config.streams) {
@@ -579,6 +596,7 @@ public:
 class MidCameraDevice final : public device::BnCameraDevice {
     std::mutex mutex;
     std::weak_ptr<Session> current;
+    const std::shared_ptr<IdleQueue> idle = std::make_shared<IdleQueue>();
     const std::string path;
 public:
     explicit MidCameraDevice(const char* node) : path(node) {}
@@ -631,20 +649,28 @@ public:
         std::lock_guard lock(mutex);
         if (auto existing = current.lock(); existing && existing->active())
             return error(Status::CAMERA_IN_USE);
-        android::base::unique_fd fd(::open(path.c_str(), O_RDWR | O_NONBLOCK | O_CLOEXEC));
-        if (!fd.ok()) return error(Status::CAMERA_DISCONNECTED);
-        v4l2_format fmt{};
-        fmt.type = V4L2_BUF_TYPE_VIDEO_CAPTURE_MPLANE;
-        auto& pix = fmt.fmt.pix_mp;
-        pix.width = 640;
-        pix.height = 480;
-        pix.pixelformat = V4L2_PIX_FMT_NV12M;
-        pix.field = V4L2_FIELD_NONE;
-        if (ioctl(fd.get(), VIDIOC_S_FMT, &fmt) || pix.width != 640 || pix.height != 480 ||
-            pix.pixelformat != V4L2_PIX_FMT_NV12M || pix.num_planes != 2 ||
-            pix.plane_fmt[0].bytesperline != 640 || pix.plane_fmt[1].bytesperline != 640)
-            return error(Status::INTERNAL_ERROR);
-        auto session = ndk::SharedRefBase::make<Session>(std::move(fd), callback);
+        android::base::unique_fd fd;
+        {
+            std::lock_guard queueLock(idle->mutex);
+            fd = std::move(idle->fd);
+        }
+        const bool reused = fd.ok();
+        if (!reused) {
+            fd.reset(::open(path.c_str(), O_RDWR | O_NONBLOCK | O_CLOEXEC));
+            if (!fd.ok()) return error(Status::CAMERA_DISCONNECTED);
+            v4l2_format fmt{};
+            fmt.type = V4L2_BUF_TYPE_VIDEO_CAPTURE_MPLANE;
+            auto& pix = fmt.fmt.pix_mp;
+            pix.width = 640;
+            pix.height = 480;
+            pix.pixelformat = V4L2_PIX_FMT_NV12M;
+            pix.field = V4L2_FIELD_NONE;
+            if (ioctl(fd.get(), VIDIOC_S_FMT, &fmt) || pix.width != 640 || pix.height != 480 ||
+                pix.pixelformat != V4L2_PIX_FMT_NV12M || pix.num_planes != 2 ||
+                pix.plane_fmt[0].bytesperline != 640 || pix.plane_fmt[1].bytesperline != 640)
+                return error(Status::INTERNAL_ERROR);
+        }
+        auto session = ndk::SharedRefBase::make<Session>(std::move(fd), callback, idle, reused);
         if (!session->active()) return error(Status::INTERNAL_ERROR);
         current = session;
         *out = session;

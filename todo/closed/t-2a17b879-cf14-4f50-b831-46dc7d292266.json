@@ -2,7 +2,7 @@
   "tadu": 2,
   "id": "t-2a17b879-cf14-4f50-b831-46dc7d292266",
   "title": "Release Camera2 ImageReader buffers before pixel validation to reduce repeating dequeue timeouts",
-  "state": "in_progress",
+  "state": "done",
   "category": "general",
   "type": "task",
   "priority": "high",
@@ -11,5 +11,10 @@
   "started": "2027-01-01",
   "assignees": [
     "agent:codex"
+  ],
+  "closed": "2027-01-01",
+  "result": "Release Camera2 ImageReader buffers before pixel validation to reduce repeating dequeue timeouts",
+  "evidence": [
+    "ARM guest with early ImageReader release passed the three-mode suite including 18 matching repeating frames. A single pass cannot exclude recurrence."
   ]
 }
