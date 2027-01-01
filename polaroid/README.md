@@ -1783,8 +1783,27 @@ through all 1020 polls exited the routine before CMD2.
 | 0xc0ff0000 | Exited before CMD2 despite overlap with requested voltage window |
 
 If a physical card stalls here, compare the actual ACMD41 reply with
-these values. The test stops before returning a CID. It cannot verify
-the card, physical bus, block reads or BootROM selection.
+these values. This negotiation test stops before returning a CID.
+
+To exercise the full storage callback, use a private regular file from
+the 31,116,288-sector guarded Android build with an SD boot marker.
+
+~~~sh
+SD_SELECTOR="$PRIVATE/uboot-verified.private" SD_HOST_IMAGE="$PRIVATE/lvds-test.raw" \
+    python3 -B -m unittest discover -s polaroid -p test_sd_host_setup.py
+~~~
+
+With synthetic CID, RCA, CSD v2 and SCR replies, the original code
+selected normal SD boot in both one-bit and four-bit trials. Only the
+wide trial issued ACMD6 and set CTYPE to 1. Both left PWREN clear.
+The driver read four sectors at LBA 64, then its firmware-relative
+entry read PARM, the system header, the final sector and the entire
+12 MiB boot slot in 192 transfers of 128 sectors. All buffers matched
+the file. The raw read routine rejected a zero count, the first sector
+past the end and a two-sector request starting on the last sector
+without issuing a command. The simulator supplies data at the command
+boundary. This checks addressing and selection logic, leaving actual
+card responses, DMA, electrical behavior and BootROM selection untested.
 
 Linux 7.3.9 sets bit 0 at MMC_POWER_UP in drivers/mmc/host/dw_mmc.c.
 The Linux test tree omits the power pin from its SD pin group. Check

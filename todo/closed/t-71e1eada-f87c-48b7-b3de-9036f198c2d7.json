@@ -1,0 +1,19 @@
+{
+  "tadu": 2,
+  "id": "t-71e1eada-f87c-48b7-b3de-9036f198c2d7",
+  "title": "Verify RK3126 stock SDHC identification and capacity before U-Boot reads the rescue card",
+  "state": "done",
+  "category": "general",
+  "type": "task",
+  "priority": "high",
+  "created": "2027-01-01",
+  "started": "2027-01-01",
+  "assignees": [
+    "agent:codex"
+  ],
+  "closed": "2027-01-01",
+  "result": "Verify RK3126 stock SDHC identification and capacity before U-Boot reads the rescue card",
+  "evidence": [
+    "Private 31116288-sector Android 17 file. ARM callback selected normal SD in both SCR width trials. 192 x 128 blocks matched the 12 MiB slot. Last sector read succeeded and all three invalid requests returned 4 without commands. Transfers simulated. Batch of 176 cases had 131 passes and 45 skips."
+  ]
+}
