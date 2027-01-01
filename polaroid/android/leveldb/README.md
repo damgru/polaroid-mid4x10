@@ -361,8 +361,15 @@ For a disposable Android build apply initial-manifest.patch in
 external/leveldb and rebuild com.android.mediaprovider and systemimage.
 Rebuild from clean sources to revert. The ARMv7 API 37 library retained
 the same 2450 defined dynamic symbol names and types. No change to JNI
-or on-disk format is required. Guest timing and physical storage behavior
-remain unverified. Keep the original library on the device.
+or on-disk format is required. Keep the original library on the device.
+
+In a four-core ARMv7 guest the notification timed out before Java reported
+success. The Photo Picker granted another app read-only access to the PNG.
+The reader verified 57,600 pixels and the publisher deleted the file.
+The raw open batch reported 12,010,467 us. The interval from daemon lookup
+to the duration log was 12,503 ms, longer than the 12,398 ms reported for
+all of setup. The trace checker correctly withheld the batch from the
+comparison. This trial does not establish a speedup or physical durability.
 
 ## Timing file synchronization during open
 
@@ -401,3 +408,18 @@ Host checks with both libraries covered cached reuse, per-thread isolation,
 a delayed Sync returning an I/O error, writes after open, lock contention
 and reopen. The ARMv7 API 37 JNI library compiled and linked. These
 checks do not measure synchronization times on the tablet.
+
+
+An instrumented ARMv7 guest with 1 GiB RAM and the stock LevelDB library
+reported 15,759,370 us for the parallel batch. Notification timed out at
++127.512 s from the first request. Java confirmed recovery at +133.479 s.
+
+| Store | Open (us) | Thread CPU (us) | Inside Sync (us) |
+| --- | ---: | ---: | ---: |
+| internal | 15,190,206 | 92,682 | 9,894,311 |
+| external_primary | 13,713,483 | 79,658 | 9,338,612 |
+| ownership | 15,268,356 | 57,187 | 13,555,017 |
+
+The ownership thread alone spent longer inside Sync than the entire
+10 s notification budget. The three intervals overlap. These measurements
+do not justify dropping a durability barrier on the tablet.
