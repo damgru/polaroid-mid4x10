@@ -3105,6 +3105,32 @@ missing controller. Physical Hantro DMA and decoding remain untested.
 Keep the lab tree out of boot images pending independent recovery and
 validation of the board IOMMU.
 
+### Two consecutive H.264 requests
+
+Both commands default to the original single IDR when the last flag is
+omitted. Use a fresh private destination and a matching kernel and module
+build for the simulated run.
+
+```sh
+python3 -B polaroid/android/build_hantro_probe.py "$AOSP" "$PRODUCT" "$NEW_PAIR_LAB" --pair
+python3 -B polaroid/ram/bionic_smoke.py "$AOSP" "$BUILD/arch/arm/boot/zImage" --first-stage --product "$PRODUCT" --video "$BUILD" --video-pair
+```
+
+The pair uses one media request, MMAP input and DMA-BUF capture. Only
+the first request starts streaming. After reinitialization the second
+submission replaces the slice data and controls, changes idr_pic_id from
+0 to 1 and advances the timestamp by 40 ms. The final buffer is read
+after closing the decoder. QEMU VISL completed both submissions with
+distinct timestamps and synthetic output. Both board binaries rejected
+a VM without the board decoder.
+
+FFmpeg decoded the two IDRs together. All 460,800 visible bytes differ
+between frames. The board comparison rejects a stale Y, U or V sample
+and ignores motion vector padding. A host ioctl test also rejects stale
+timestamps, capture and output errors, short payloads and timeouts on
+the second submission. Physical Hantro decoding and inter-frame
+prediction remain unverified.
+
 ### Framework AVC decoder on Android 17
 
 In two ARM VM starts, mediaswcodec found the AIDL

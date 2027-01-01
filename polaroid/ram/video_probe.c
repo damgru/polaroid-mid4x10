@@ -49,7 +49,7 @@ static int configure(int fd, unsigned type, unsigned format, unsigned memory, un
     return 1;
 }
 
-static int controls(int fd, int request)
+static int controls(int fd, int request, unsigned index)
 {
     // Match h264_frame.py, including the two IDR marking bits and implicit POC.
     struct v4l2_ctrl_h264_sps sps = {
@@ -60,7 +60,7 @@ static int controls(int fd, int request)
     };
     struct v4l2_ctrl_h264_pps pps = {.flags = V4L2_H264_PPS_FLAG_DEBLOCKING_FILTER_CONTROL_PRESENT};
     struct v4l2_ctrl_h264_decode_params decode = {
-        .nal_ref_idc = 3, .dec_ref_pic_marking_bit_size = 2, .flags = V4L2_H264_DECODE_PARAM_FLAG_IDR_PIC
+        .idr_pic_id = index, .nal_ref_idc = 3, .dec_ref_pic_marking_bit_size = 2, .flags = V4L2_H264_DECODE_PARAM_FLAG_IDR_PIC
     };
     struct v4l2_ctrl_h264_scaling_matrix matrix;
     memset(&matrix, 16, sizeof(matrix));
@@ -75,6 +75,34 @@ static int controls(int fd, int request)
         .count = sizeof(items) / sizeof(items[0]), .controls = items
     };
     CHECK(ioctl(fd, VIDIOC_S_EXT_CTRLS, &ctrls) == 0);
+    return 1;
+}
+
+static int decode_frame(int fd, int request, int dma, unsigned dst_size,
+                        struct v4l2_buffer *src, unsigned index)
+{
+    unsigned output = V4L2_BUF_TYPE_VIDEO_OUTPUT_MPLANE, capture = V4L2_BUF_TYPE_VIDEO_CAPTURE_MPLANE;
+    CHECK(controls(fd, request, index));
+    int timestamp = 123456 + index * 40000;
+    src->flags = V4L2_BUF_FLAG_REQUEST_FD;
+    src->request_fd = request;
+    src->timestamp.tv_sec = 0;
+    src->timestamp.tv_usec = timestamp;
+    CHECK(ioctl(fd, VIDIOC_QBUF, src) == 0);
+    struct v4l2_plane dst_plane = {.length = HANTRO_CAPTURE, .m.fd = dma};
+    struct v4l2_buffer dst = {.type = capture, .memory = V4L2_MEMORY_DMABUF,
+                              .length = 1, .m.planes = &dst_plane};
+    CHECK(ioctl(fd, VIDIOC_QBUF, &dst) == 0);
+    if (!index)
+        CHECK(ioctl(fd, VIDIOC_STREAMON, &capture) == 0 && ioctl(fd, VIDIOC_STREAMON, &output) == 0);
+    CHECK(ioctl(request, MEDIA_REQUEST_IOC_QUEUE) == 0);
+    struct pollfd wait = {.fd = request, .events = POLLPRI};
+    CHECK(poll(&wait, 1, 5000) == 1 && (wait.revents & POLLPRI));
+    CHECK(ioctl(fd, VIDIOC_DQBUF, &dst) == 0 && !(dst.flags & V4L2_BUF_FLAG_ERROR));
+    CHECK(ioctl(fd, VIDIOC_DQBUF, src) == 0 && !(src->flags & V4L2_BUF_FLAG_ERROR));
+    CHECK(dst_plane.bytesused == dst_size && dst_plane.data_offset == 0);
+    CHECK(dst.timestamp.tv_sec == 0 && dst.timestamp.tv_usec == timestamp);
+    CHECK(ioctl(request, MEDIA_REQUEST_IOC_REINIT) == 0);
     return 1;
 }
 
@@ -121,75 +149,79 @@ int video_ready(void)
     CHECK(ioctl(fd, VIDIOC_S_CTRL, &mode) == 0 && ioctl(fd, VIDIOC_S_CTRL, &start) == 0);
     int request;
     CHECK(ioctl(media, MEDIA_IOC_REQUEST_ALLOC, &request) == 0);
-    CHECK(controls(fd, request));
     struct v4l2_plane src_plane = {0};
     struct v4l2_buffer src = {.type = output, .memory = V4L2_MEMORY_MMAP,
                               .length = 1, .m.planes = &src_plane};
     CHECK(ioctl(fd, VIDIOC_QUERYBUF, &src) == 0 && src_plane.length >= src_size);
     void *in = mmap64(NULL, src_plane.length, PROT_READ | PROT_WRITE, MAP_SHARED, fd, src_plane.m.mem_offset);
     CHECK(in != MAP_FAILED);
-#ifdef HANTRO_LAB
-    CHECK(IDR_LEN > 0 && IDR_LEN <= src_size);
-    memcpy(in, idr, IDR_LEN);
-    src_plane.bytesused = IDR_LEN;
-#else
-    int stream = open("/idr.bin", O_RDONLY);
-    struct stat st;
-    CHECK(stream >= 0 && fstat(stream, &st) == 0 && st.st_size > 0 && st.st_size <= src_size);
-    CHECK(read(stream, in, st.st_size) == st.st_size);
-    close(stream);
-    src_plane.bytesused = st.st_size;
-#endif
-    src.flags = V4L2_BUF_FLAG_REQUEST_FD;
-    src.request_fd = request;
-    src.timestamp.tv_usec = 123456;
-    CHECK(ioctl(fd, VIDIOC_QBUF, &src) == 0);
     // Exercise the full board allocation in QEMU even though VISL only
     // returns the visible payload. The extra bytes are never image data.
     struct dma_heap_allocation_data alloc = {.len = HANTRO_CAPTURE, .fd_flags = O_RDWR | O_CLOEXEC};
     CHECK(ioctl(heap, DMA_HEAP_IOCTL_ALLOC, &alloc) == 0);
     close(heap);
-    struct v4l2_plane dst_plane = {.length = HANTRO_CAPTURE, .m.fd = alloc.fd};
-    struct v4l2_buffer dst = {.type = capture, .memory = V4L2_MEMORY_DMABUF,
-                              .length = 1, .m.planes = &dst_plane};
-    CHECK(ioctl(fd, VIDIOC_QBUF, &dst) == 0);
-    CHECK(ioctl(fd, VIDIOC_STREAMON, &capture) == 0 && ioctl(fd, VIDIOC_STREAMON, &output) == 0);
-    CHECK(ioctl(request, MEDIA_REQUEST_IOC_QUEUE) == 0);
-    struct pollfd wait = {.fd = request, .events = POLLPRI};
-    CHECK(poll(&wait, 1, 5000) == 1 && (wait.revents & POLLPRI));
-    CHECK(ioctl(fd, VIDIOC_DQBUF, &dst) == 0 && !(dst.flags & V4L2_BUF_FLAG_ERROR));
-    CHECK(ioctl(fd, VIDIOC_DQBUF, &src) == 0 && !(src.flags & V4L2_BUF_FLAG_ERROR));
-    CHECK(dst_plane.bytesused == dst_size && dst_plane.data_offset == 0);
-    CHECK(dst.timestamp.tv_sec == 0 && dst.timestamp.tv_usec == 123456);
-    CHECK(ioctl(request, MEDIA_REQUEST_IOC_REINIT) == 0);
-    CHECK(ioctl(fd, VIDIOC_STREAMOFF, &output) == 0 && ioctl(fd, VIDIOC_STREAMOFF, &capture) == 0);
-    munmap(in, src_plane.length);
-    close(request);
-    close(fd);
-    close(media);
-
-    const unsigned char *data = mmap(NULL, HANTRO_CAPTURE, PROT_READ, MAP_SHARED, alloc.fd, 0);
-    CHECK(data != MAP_FAILED);
-    struct dma_buf_sync sync = {.flags = DMA_BUF_SYNC_START | DMA_BUF_SYNC_READ};
-    CHECK(ioctl(alloc.fd, DMA_BUF_IOCTL_SYNC, &sync) == 0);
-    int valid = decoded_idr(data, HANTRO_CAPTURE);
-#ifndef HANTRO_LAB
-    // VISL must not satisfy the board's pixel oracle.
-    unsigned y = 0, uv = 0;
-    for (unsigned i = 0; i < WIDTH * HEIGHT; ++i)
-        y += data[i] != 0;
-    for (unsigned i = WIDTH * HEIGHT; i < dst_size; ++i)
-        uv += data[i] != 0;
-    valid = !valid && y && uv;
+#if defined(IDR_NEXT_LEN) || defined(VIDEO_PAIR)
+    const unsigned frames = 2;
+#else
+    const unsigned frames = 1;
 #endif
-    sync.flags = DMA_BUF_SYNC_END | DMA_BUF_SYNC_READ;
-    CHECK(ioctl(alloc.fd, DMA_BUF_IOCTL_SYNC, &sync) == 0);
-    munmap((void *)data, HANTRO_CAPTURE);
-    close(alloc.fd);
-    CHECK(valid);
+    for (unsigned index = 0; index < frames; ++index) {
 #ifdef HANTRO_LAB
+        unsigned bytes = IDR_LEN;
+#ifdef IDR_NEXT_LEN
+        if (index)
+            bytes = IDR_NEXT_LEN;
+#endif
+        CHECK(bytes > 0 && bytes <= src_size);
+        memcpy(in, idr + index * IDR_LEN, bytes);
+        src_plane.bytesused = bytes;
+#else
+        int stream = open(index ? "/idr-next.bin" : "/idr.bin", O_RDONLY);
+        struct stat st;
+        CHECK(stream >= 0 && fstat(stream, &st) == 0 && st.st_size > 0 && st.st_size <= src_size);
+        CHECK(read(stream, in, st.st_size) == st.st_size);
+        close(stream);
+        src_plane.bytesused = st.st_size;
+#endif
+        src_plane.data_offset = 0;
+        CHECK(decode_frame(fd, request, alloc.fd, dst_size, &src, index));
+        // The last capture must remain readable after closing the decoder.
+        if (index + 1 == frames) {
+            CHECK(ioctl(fd, VIDIOC_STREAMOFF, &output) == 0 && ioctl(fd, VIDIOC_STREAMOFF, &capture) == 0);
+            munmap(in, src_plane.length);
+            close(request);
+            close(fd);
+            close(media);
+        }
+        const unsigned char *data = mmap(NULL, HANTRO_CAPTURE, PROT_READ, MAP_SHARED, alloc.fd, 0);
+        CHECK(data != MAP_FAILED);
+        struct dma_buf_sync sync = {.flags = DMA_BUF_SYNC_START | DMA_BUF_SYNC_READ};
+        CHECK(ioctl(alloc.fd, DMA_BUF_IOCTL_SYNC, &sync) == 0);
+        int valid = decoded_frame(data, HANTRO_CAPTURE, index);
+#ifndef HANTRO_LAB
+        // VISL must not satisfy the board's pixel oracle.
+        unsigned y = 0, uv = 0;
+        for (unsigned i = 0; i < WIDTH * HEIGHT; ++i)
+            y += data[i] != 0;
+        for (unsigned i = WIDTH * HEIGHT; i < dst_size; ++i)
+            uv += data[i] != 0;
+        valid = !valid && y && uv;
+#endif
+        sync.flags = DMA_BUF_SYNC_END | DMA_BUF_SYNC_READ;
+        CHECK(ioctl(alloc.fd, DMA_BUF_IOCTL_SYNC, &sync) == 0);
+        munmap((void *)data, HANTRO_CAPTURE);
+        CHECK(valid);
+    }
+    close(alloc.fd);
+#ifdef HANTRO_LAB
+#ifdef IDR_NEXT_LEN
+    dprintf(1, "RK3126 Hantro H264 pair: two NV12 frames verified in one DMA-BUF\n");
+#endif
     dprintf(1, "RK3126 Hantro H264 IDR: 460800 NV12 bytes verified\n");
 #else
+#ifdef VIDEO_PAIR
+    dprintf(1, "VISL reused one request and DMA-BUF for two timestamps\n");
+#endif
     dprintf(1, "VISL H264 request and NV12 DMA-BUF capture verified\n");
 #endif
     return 1;

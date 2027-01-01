@@ -119,19 +119,22 @@ class HantroProbeTest(unittest.TestCase):
         from android.build_hantro_probe import build
         from test_stock_avc import boot
 
-        with tempfile.TemporaryDirectory() as tmp:
-            binary = build(Path(os.environ["AVC_AOSP"]), Path(os.environ["AVC_PRODUCT"]),
-                           Path(tmp) / "probe")
-            blob = binary.read_bytes()
-            self.assertEqual(blob.count(h264_frame.idr()), 1)
-            for forbidden in (b"/visl.ko", b"/idr.bin", b"finit_module"):
-                self.assertNotIn(forbidden, blob)
-            log = boot(binary)
-        self.assertIn(b"V4L2 failure line", log)
-        self.assertIn(b": *media >= 0", log)
-        self.assertIn(b"Android child failed", log)
-        self.assertNotIn(b"Android child exited cleanly", log)
-        self.assertNotIn(b"NV12 bytes verified", log)
+        for pair in (False, True):
+            with self.subTest(pair=pair), tempfile.TemporaryDirectory() as tmp:
+                binary = build(Path(os.environ["AVC_AOSP"]), Path(os.environ["AVC_PRODUCT"]),
+                               Path(tmp) / "probe", pair=pair)
+                blob = binary.read_bytes()
+                self.assertEqual(blob.count(h264_frame.idr()), 1)
+                self.assertEqual(blob.count(h264_frame.idr(1)), int(pair))
+                self.assertEqual(b"two NV12 frames verified" in blob, pair)
+                for forbidden in (b"/visl.ko", b"/idr.bin", b"finit_module"):
+                    self.assertNotIn(forbidden, blob)
+                log = boot(binary)
+            self.assertIn(b"V4L2 failure line", log)
+            self.assertIn(b": *media >= 0", log)
+            self.assertIn(b"Android child failed", log)
+            self.assertNotIn(b"Android child exited cleanly", log)
+            self.assertNotIn(b"NV12 bytes verified", log)
 
 
 if __name__ == "__main__":

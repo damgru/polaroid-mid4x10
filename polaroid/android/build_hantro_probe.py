@@ -10,14 +10,18 @@ sys.path.insert(0, str(ROOT))
 from ram.h264_frame import idr
 
 
-def build(aosp, product, dest):
+def build(aosp, product, dest, *, pair=False):
     dest = dest.resolve()
     if any(dest.is_relative_to(path.resolve()) for path in (aosp, product, ROOT.parent)):
         raise ValueError("Use a new private destination outside the checkout and Android trees")
     dest.mkdir(mode=0o700)
-    stream = idr()
-    (dest / "idr.bin").write_bytes(stream)
-    (dest / "idr.h").write_text(f"#define IDR_LEN {len(stream)}u\nextern const unsigned char idr[IDR_LEN];\n")
+    first = idr()
+    second = idr(1) if pair else b""
+    (dest / "idr.bin").write_bytes(first + second)
+    definitions = f"#define IDR_LEN {len(first)}u\n"
+    if pair:
+        definitions += f"#define IDR_NEXT_LEN {len(second)}u\n"
+    (dest / "idr.h").write_text(definitions + "extern const unsigned char idr[];\n")
     (dest / "idr.S").write_text('.section .rodata\n.balign 16\n.global idr\n.hidden idr\n'
                                 'idr:\n.incbin "idr.bin"\n.section .note.GNU-stack,"",%progbits\n')
     clang = aosp / "prebuilts/clang/host/linux-x86/clang-r584948b/bin/clang"
@@ -38,5 +42,7 @@ if __name__ == "__main__":
     parser = argparse.ArgumentParser(description=__doc__)
     for name in ("aosp", "product", "dest"):
         parser.add_argument(name, type=Path)
+    parser.add_argument("--pair", action="store_true",
+                        help="decode two distinct IDRs using the same request and DMA-BUF")
     args = parser.parse_args()
-    print(build(args.aosp, args.product, args.dest))
+    print(build(args.aosp, args.product, args.dest, pair=args.pair))

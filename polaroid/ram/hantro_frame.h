@@ -12,7 +12,7 @@ enum {
     HANTRO_CAPTURE = VISIBLE + 64 * (WIDTH / 16) * (HEIGHT / 16) + 32
 };
 
-static int board_decoder(const struct media_device_info *media, const struct v4l2_capability *cap)
+static inline int board_decoder(const struct media_device_info *media, const struct v4l2_capability *cap)
 {
     const char bus[] = "platform:10106000.video-codec";
     return !strncmp(media->driver, "hantro-vpu", sizeof(media->driver)) &&
@@ -22,7 +22,12 @@ static int board_decoder(const struct media_device_info *media, const struct v4l
            !strncmp((const char *)cap->card, "polaroid,midb147pce51-vdpu-dec", sizeof(cap->card));
 }
 
-static int decoded_idr(const uint8_t *data, unsigned size)
+static inline int decoded_frame(const uint8_t *data, unsigned size, unsigned index)
 {
-    return size == HANTRO_CAPTURE && valid_tiles(data, VISIBLE, 0);
+    return size == HANTRO_CAPTURE && frame_tiles(data, VISIBLE, 0, index);
+}
+
+static inline int decoded_idr(const uint8_t *data, unsigned size)
+{
+    return decoded_frame(data, size, 0);
 }

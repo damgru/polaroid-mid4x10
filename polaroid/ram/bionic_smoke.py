@@ -125,6 +125,7 @@ def main():
     parser.add_argument("--audio-xrun", action="store_true",
                         help="with --audio, force underruns on QEMU loopback instead of loading the board codec")
     parser.add_argument("--audio", type=Path, help="SD audio build with codec and ALSA loopback modules")
+    parser.add_argument("--video-pair", action="store_true", help="reuse the VISL request for a second IDR")
     parser.add_argument("--video", type=Path, help="SD kernel build with Hantro and VISL test modules")
     parser.add_argument("--avc", type=Path, help="decode a generated frame with the AOSP libavc probe")
     args = parser.parse_args()
@@ -149,6 +150,8 @@ def main():
         parser.error("--audio-xrun requires --audio")
     if args.audio and (not args.product or not args.first_stage or args.radio):
         parser.error("--audio requires --product and --first-stage without radio probes")
+    if args.video_pair and not args.video:
+        parser.error("--video-pair requires --video")
     if args.video and (not args.product or not args.first_stage or args.radio):
         parser.error("--video requires --product and --first-stage without radio probes")
     if args.gralloc_first and not args.gralloc:
@@ -341,6 +344,8 @@ def main():
                         tiny / "src/pcm.c", tiny / "src/pcm_hw.c", tiny / "src/pcm_plugin.c",
                         tiny / "src/snd_card_plugin.c"])
     if args.video:
+        if args.video_pair:
+            sources.append("-DVIDEO_PAIR")
         sources.extend(["-DVIDEO_TEST", Path(__file__).with_name("video_probe.c")])
     if args.mesa:
         sources.extend(["-DMESA_TEST", Path(__file__).with_name("mesa_probe.c")])
@@ -503,6 +508,8 @@ def main():
         if args.video:
             import h264_frame
             extra.append(("idr.bin", 0o100400, h264_frame.idr()))
+            if args.video_pair:
+                extra.append(("idr-next.bin", 0o100400, h264_frame.idr(1)))
             for path in ("lib/fonts/font.ko", "drivers/media/common/v4l2-tpg/v4l2-tpg.ko",
                          "drivers/media/test-drivers/visl/visl.ko"):
                 module = args.video / path
@@ -618,6 +625,8 @@ def main():
             markers.append(b"tinyalsa stereo loopback verified at 44100 and 48000 Hz")
         if args.video:
             markers.append(b"VISL H264 request and NV12 DMA-BUF capture verified")
+            if args.video_pair:
+                markers.append(b"VISL reused one request and DMA-BUF for two timestamps")
         if args.radio:
             markers.append(b"RTL modules loaded, nl80211 and HCI ready")
         if args.radio_gpio:

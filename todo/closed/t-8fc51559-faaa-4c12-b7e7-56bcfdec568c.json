@@ -1,0 +1,20 @@
+{
+  "tadu": 2,
+  "id": "t-8fc51559-faaa-4c12-b7e7-56bcfdec568c",
+  "title": "Reuse Hantro request and capture buffer for consecutive IDR frames",
+  "state": "done",
+  "category": "general",
+  "type": "task",
+  "priority": "high",
+  "kind": "task",
+  "created": "2027-01-01",
+  "started": "2027-01-01",
+  "assignees": [
+    "agent:codex"
+  ],
+  "closed": "2027-01-01",
+  "result": "Reuse Hantro request and capture buffer for consecutive IDR frames",
+  "evidence": [
+    "12 tests passed including DTBs, stock and Android 17 ARM builds, FFmpeg pair, mock queue and rejection of absent controller. QEMU VISL completed both single and paired submissions using one DMA-BUF, distinct timestamps and post-close readback. Physical Hantro not tested."
+  ]
+}

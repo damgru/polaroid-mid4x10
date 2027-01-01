@@ -1,4 +1,4 @@
-"""Generate one self-contained Baseline IDR for the RK3126 request probe."""
+"""Generate Baseline IDR slices for the RK3126 request probe."""
 WIDTH, HEIGHT = 640, 480
 
 
@@ -27,19 +27,23 @@ def headers():
     return nal(0x67, bytes([66, 0, 30]) + packed(sps)) + nal(0x68, packed(pps))
 
 
-def idr():
+def idr(index=0):
+    # Alternate idr_pic_id and change every sample to expose stale DMA-BUF data.
+    if index not in (0, 1):
+        raise ValueError("expected IDR index 0 or 1")
+    chroma = bytes([80 + index * 32]) * 64 + bytes([160 + index * 32]) * 64
     # Keep each NAL smaller than one raw frame. Each row group is a
     # separate slice of the same IDR with no filtering across tile edges.
     slices = []
     for first in range(0, HEIGHT // 16, 10):
-        bits = ue(first * (WIDTH // 16)) + ue(2) + ue(0) + "0000" + ue(0) + "00" + ue(0) + ue(1)
+        bits = ue(first * (WIDTH // 16)) + ue(2) + ue(0) + "0000" + ue(index) + "00" + ue(0) + ue(1)
         body = bytearray()
         for row in range(first, first + 10):
             for col in range(WIDTH // 16):
                 body.extend(packed(bits + ue(25)))
                 bits = ""
-                body.extend(bytes([16 + (row * 7 + col * 3) % 200]) * 256)
-                body.extend(bytes([80]) * 64 + bytes([160]) * 64)
+                body.extend(bytes([16 + (row * 7 + col * 3 + index * 100) % 200]) * 256)
+                body.extend(chroma)
         body.append(128)
         slices.append(nal(0x65, body))
     return b"".join(slices)
