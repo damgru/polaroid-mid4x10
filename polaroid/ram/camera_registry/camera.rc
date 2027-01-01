@@ -1,0 +1,6 @@
+# QEMU-only guest. No camera device nodes are granted by this fragment.
+service vendor.camera-mid4x10 /vendor/bin/hw/android.hardware.camera.provider-V4-service
+    class hal
+    user cameraserver
+    group camera
+    interface aidl android.hardware.camera.provider.ICameraProvider/internal/0

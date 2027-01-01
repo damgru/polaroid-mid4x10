@@ -1,0 +1,19 @@
+{
+  "tadu": 2,
+  "id": "t-533168ac-88c7-48ea-be3c-337bc36d9bba",
+  "title": "Build a standalone Android camera provider executable with VINTF service registration",
+  "state": "done",
+  "category": "general",
+  "type": "task",
+  "priority": "high",
+  "created": "2027-01-01",
+  "started": "2027-01-01",
+  "assignees": [
+    "agent:codex"
+  ],
+  "closed": "2027-01-01",
+  "result": "Build a standalone Android camera provider executable with VINTF service registration",
+  "evidence": [
+    "Android init launched standalone camera provider under hal_camera_default. Remote client verified V4 hash and absent camera on SD ARM 512 MiB and 1 GiB with reboot. Combined USB and STK8312 run passed. Empty VINTF fragment failed discovery with exit 40. Host suites 47 and 32 passed."
+  ]
+}

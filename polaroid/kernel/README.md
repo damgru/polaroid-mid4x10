@@ -3568,6 +3568,38 @@ a VINTF instance, register with the system service manager or enable
 application access through Camera2. Keep the provider out of device
 images while capture is incomplete.
 
+#### Camera provider in the platform registry
+
+The same build produces a standalone ARM provider, client and two
+guest fragments in `$PROVIDER_OUT`. The two executables link the
+generated AIDL objects without the private registry or test callbacks.
+Use the [SD guest prerequisites](../android/README.md) with an SD
+kernel supporting ext4 quotas and QFMT_V2. From the fork root run
+
+~~~sh
+python3 -B polaroid/sd_boot.py "$CAMERA_BUILD" "$PROD" "$AOSP" "$POLICY_DIR" \
+    "$PRIVATE/MIDB147PCE51.dtb" "$PRIVATE/boot.img" "$PRIVATE/recovery.fixed" \
+    --stock-layout "$PRIVATE/param2.bin" --servicemanager "$PROD" \
+    --camera-hal "$PROVIDER_OUT" --full-ram --reboot
+~~~
+
+This test uses temporary virtual SD storage. Android init starts
+`vendor.camera-mid4x10` as UID 1047 in the hal_camera_default domain.
+The platform servicemanager finds the device VINTF declaration for
+`android.hardware.camera.provider.ICameraProvider/internal/0`. A UID
+2000 diagnostic client checks remote Binder identity, version 4 and
+interface hash. This guest has no CIF device. The client must see an
+empty list and an error when requesting the absent front camera.
+
+Removing the camera declaration from a disposable manifest caused
+registration to fail and the client to exit with status 40.
+The 1 GiB four-core guest passed both boots, including data readback.
+A separate 512 MiB run combined camera discovery with
+`--usb --sensor-hal "$SENSOR_OUT" --sensor-stream` on a kernel with
+FunctionFS support and the sensor client policy. The direct frame
+tests above still use a separate guest. Neither test runs the full
+Camera2 framework. Keep the guest fragments out of the tablet image.
+
 #### Camera preview through VKMS writeback
 
 Rebuild the gralloc probe and add `--camera-preview` to the combined

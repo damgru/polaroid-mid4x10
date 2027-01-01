@@ -314,13 +314,14 @@ def boot(args, tmp):
     require(not args.apex_mounts or args.art, "--apex-mounts needs --art")
     require(not args.quota or args.fuse, "--quota needs --fuse")
     require(not args.sensor_stream or args.sensor_hal, "--sensor-stream needs --sensor-hal")
+    require(not args.camera_hal or args.servicemanager, "--camera-hal needs --servicemanager")
     require(not args.vendor_reload or args.radio_firmware, "--vendor-reload needs --radio-firmware")
     modules = system_disk.input_modules(args.build, stream=args.sensor_stream, touch=args.touch,
                                         radio=args.radio_firmware, check_radio=bool(args.radio_firmware))
     system = system_disk.make_disk(tmp, args.product, args.policy, args.aosp, sd=True, zram=True,
                                    usb=args.usb, sqlite=args.sqlite, art=args.art, apex_mounts=args.apex_mounts,
                                    fuse=args.fuse, quota=args.quota, accounting=args.accounting,
-                                   services=args.servicemanager, sensors=args.sensor_hal,
+                                   services=args.servicemanager, sensors=args.sensor_hal, camera=args.camera_hal,
                                    stream=args.sensor_stream, touch=bool(args.touch),
                                    reload_modules=modules if args.vendor_reload else None)
     data_size = args.data_mib * sd_card.MIB
@@ -400,6 +401,9 @@ def verify_boot(args, log):
     if args.servicemanager:
         system_disk.verify_manager(log)
         print("Android servicemanager registered and answered remote NDK Binder pings")
+    if args.camera_hal:
+        system_disk.verify_camera_hal(log)
+        print("Remote Camera Provider AIDL V4 discovery passed through the platform registry")
     if args.sensor_hal:
         system_disk.verify_sensor_hal(log, args.sensor_stream)
         if args.sensor_stream:
@@ -420,6 +424,7 @@ if __name__ == "__main__":
     parser.add_argument("--radio-firmware", type=Path, help="directory with private rtlwifi and rtl_bt inputs")
     parser.add_argument("--touch", type=Path, help="QEMU only: private Silead firmware for simulated gestures")
     parser.add_argument("--sensor-stream", action="store_true", help="load QEMU input module and check FMQ")
+    parser.add_argument("--camera-hal", type=Path, metavar="DIR", help="standalone camera provider and discovery client")
     parser.add_argument("--sensor-hal", type=Path, help="directory produced by build_sensor_probe.py")
     parser.add_argument("--servicemanager", type=Path, help="product tree with platform servicemanager")
     parser.add_argument("--accounting", action="store_true", help="check unwinding and process stats with --art")

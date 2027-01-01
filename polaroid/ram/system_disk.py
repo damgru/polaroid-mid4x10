@@ -549,22 +549,14 @@ def verify_manager(log):
 
 
 SENSOR_SERVICE = "android.hardware.sensors-service.mid4x10"
+CAMERA_SERVICE = "android.hardware.camera.provider-V4-service"
 
 
-def enable_sensor_hal(root, product, sensors, stream):
-    board = sd_card.BOARD / "sensors"
+def install_discovery_manifest(root, product):
     system = root / "system"
     vendor = root / "vendor"
     for directory in ("bin/hw", "etc/init", "etc/vintf/manifest"):
         (vendor / directory).mkdir(parents=True, exist_ok=True)
-    if stream:
-        # Earlier discovery clients ignored argv and would silently pass.
-        if b"--stream\0" not in (sensors / "mid4x10-sensor-discovery").read_bytes():
-            raise ValueError("Rebuild the sensor client with streaming support")
-        rules = (sd_card.BOARD / "ueventd.rc").read_text()
-        (vendor / "etc/ueventd.rc").write_text(rules.replace(
-            "/devices/platform/2005a000.i2c/i2c-2/2-003d/", "/devices/i2c-0/0-003d/"))
-        (vendor / "etc/ueventd.rc").chmod(0o644)
     (system / "etc/vintf").mkdir()
     # Use the same board root and policy level as Soong. A bootstrap tree
     # without host tools can still exercise libvintf on the source XML.
@@ -577,17 +569,38 @@ def enable_sensor_hal(root, product, sensors, stream):
     else:
         manifest.write_bytes((sd_card.BOARD / "manifest.xml").read_bytes())
     (system / "etc/vintf/manifest.xml").write_text('<manifest version="1.0" type="framework" />')
-    for src, dst in (("sensors.xml", "etc/vintf/manifest/sensors.xml"), ("sensors.rc", "etc/init/sensors.rc")):
-        (vendor / dst).write_bytes((board / src).read_bytes())
     for directory in (vendor / "bin", vendor / "bin/hw", vendor / "etc/init", vendor / "etc/vintf",
                       vendor / "etc/vintf/manifest", system / "etc/vintf"):
         directory.chmod(0o755)
         for file in directory.iterdir():
             if file.is_file():
                 file.chmod(0o644)
-    for name, dest in ((SENSOR_SERVICE, vendor / "bin/hw"), ("mid4x10-sensor-discovery", system / "bin")):
-        (dest / name).write_bytes((sensors / name).read_bytes())
-        (dest / name).chmod(0o755)
+
+
+def install_discovery_hal(root, binaries, config, name, server, client):
+    system = root / "system"
+    vendor = root / "vendor"
+    for filename, directory in ((name + ".xml", "etc/vintf/manifest"), (name + ".rc", "etc/init")):
+        (vendor / directory / filename).write_bytes((config / filename).read_bytes())
+        (vendor / directory / filename).chmod(0o644)
+    for filename, dest in ((server, vendor / "bin/hw"), (client, system / "bin")):
+        (dest / filename).write_bytes((binaries / filename).read_bytes())
+        (dest / filename).chmod(0o755)
+
+
+def enable_sensor_hal(root, product, sensors, stream):
+    system = root / "system"
+    vendor = root / "vendor"
+    install_discovery_hal(root, sensors, sd_card.BOARD / "sensors", "sensors",
+                          SENSOR_SERVICE, "mid4x10-sensor-discovery")
+    if stream:
+        # Earlier discovery clients ignored argv and would silently pass.
+        if b"--stream\0" not in (sensors / "mid4x10-sensor-discovery").read_bytes():
+            raise ValueError("Rebuild the sensor client with streaming support")
+        rules = (sd_card.BOARD / "ueventd.rc").read_text()
+        (vendor / "etc/ueventd.rc").write_text(rules.replace(
+            "/devices/platform/2005a000.i2c/i2c-2/2-003d/", "/devices/i2c-0/0-003d/"))
+        (vendor / "etc/ueventd.rc").chmod(0o644)
     for name in ("android.hardware.common-V2-ndk", "android.hardware.common.fmq-V1-ndk",
                  "android.hardware.sensors-V3-ndk", "libfmq"):
         lib = name + ".so"
@@ -619,6 +632,49 @@ def verify_sensor_hal(log, stream=False):
             raise ValueError("Missing virtual input module or successful FMQ client exit")
     if not client or not 0 <= start < declared < client.start() < log.find(b"Received sys.powerctl='reboot'"):
         raise ValueError("Missing remote Android Sensors V3 accelerometer discovery")
+
+
+def enable_camera_hal(root, product, camera):
+    if __package__:
+        from .mesa_files import system_libraries
+    else:
+        from mesa_files import system_libraries
+    client = "mid4x10-camera-discovery"
+    install_discovery_hal(root, camera, camera, "camera", CAMERA_SERVICE, client)
+    # The linker supplies ld-android.so. Leave the existing manager and
+    # bootstrap libraries in place when resolving both executable closures.
+    system = root / "system"
+    seen = {lib.name for lib in (system / "lib").glob("*.so")} | {"ld-android.so"}
+    pending = []
+    for name in (CAMERA_SERVICE, client):
+        dynamic = subprocess.check_output(["readelf", "-dW", camera / name], text=True,
+                                          env=dict(os.environ, LC_ALL="C"))
+        for lib in re.findall(r"NEEDED.*?\[(.*?)\]", dynamic):
+            if not re.fullmatch(r"[a-zA-Z0-9._@+-]+\.so", lib):
+                raise ValueError(f"Unexpected camera dependency {lib!r}")
+            pending.append(lib)
+    for path, _, data in system_libraries(product, pending, seen):
+        (root / path).write_bytes(data)
+        (root / path).chmod(0o644)
+    rc = system / "etc/init/hw/init.rc"
+    rc.write_text(rc.read_text() + """
+on early-boot
+    start vendor.camera-mid4x10
+    exec - shell shell -- /system/bin/mid4x10-camera-discovery
+""")
+
+
+def verify_camera_hal(log):
+    start = log.find(b"starting service 'vendor.camera-mid4x10'")
+    instance = b"android.hardware.camera.provider.ICameraProvider/internal/0 in device VINTF manifest"
+    declared = log.find(b"uid=1047,sid=u:r:hal_camera_default:s0) Found " + instance)
+    client = re.search(rb"Service 'exec [0-9]+ \(/system/bin/mid4x10-camera-discovery\)' "
+                       rb"\(pid ([0-9]+)\) exited with status 0 ", log)
+    if not client or not 0 <= start < declared < client.start() < log.find(b"Received sys.powerctl='reboot'"):
+        raise ValueError("Missing camera provider declaration or remote discovery client success")
+    lookup = b"Caller(pid=" + client[1] + b",uid=2000,sid=u:r:dumpstate:s0) Found " + instance
+    if lookup not in log[start:client.start()]:
+        raise ValueError("Missing declared camera instance lookup by the shell discovery client")
 
 
 def vendor_reload(root, modules, touch):
@@ -661,7 +717,9 @@ def verify_reload(log, touch):
 def make_disk(tmp, product, policy, aosp, *, zram=False, sd=False, usb=False, services=None, sensors=None,
               stream=False, touch=False, reload_modules=None, fuse=False, quota=False, art=None, apex_mounts=False,
               sqlite=None, accounting=False, tee_client=None, keystore=False, entropy=False, agreement_probe=False,
-              module_hash=False, vold=False, protector=False, wifi_mac=False):
+              module_hash=False, vold=False, protector=False, wifi_mac=False, camera=None):
+    if camera and (not services or not sd or tee_client):
+        raise ValueError("The camera test requires a separate SD and servicemanager guest")
     root = tmp / "root"
     root.mkdir()
     populate(root, product, policy, aosp, zram=zram, sd=sd)
@@ -669,7 +727,7 @@ def make_disk(tmp, product, policy, aosp, *, zram=False, sd=False, usb=False, se
         if not sd or not zram:
             raise ValueError("FUSE test requires the SD data and zram runtime")
         enable_fuse(root, aosp, quota)
-    if usb or sensors:
+    if usb or sensors or camera:
         # The platform init mounts configfs before the board actions.
         (root / "config").mkdir()
         (root / "config").chmod(0o755)
@@ -696,10 +754,14 @@ def make_disk(tmp, product, policy, aosp, *, zram=False, sd=False, usb=False, se
                 from tee_registry import install_apex
                 install_apex(root, services, aosp, compile_probe, vold=vold)
                 (root / "system/etc/fstab.mid4x10").write_bytes(sd_card.PRODUCT_FSTAB)
-    if sensors:
+    if sensors or camera:
         if not services or not sd:
             raise ValueError("The Sensors test requires SD and servicemanager")
+        install_discovery_manifest(root, product)
+    if sensors:
         enable_sensor_hal(root, product, sensors, stream)
+    if camera:
+        enable_camera_hal(root, product, camera)
     if touch:
         if not sd or not zram:
             raise ValueError("Touch test requires the SD late-fs trigger and zram runtime")
@@ -745,7 +807,7 @@ on late-fs
         if touch and path == "/system/bin/mid4x10-touch-test":
             label = "u:object_r:shell_exec:s0"
         if services and path in ("/system/bin/mid4x10-manager-test", "/system/bin/mid4x10-keystore-test",
-                                 "/system/bin/mid4x10-sensor-discovery"):
+                                 "/system/bin/mid4x10-sensor-discovery", "/system/bin/mid4x10-camera-discovery"):
             # Use an existing diagnostic domain with service_manager find.
             label = "u:object_r:dumpstate_exec:s0"
         if stream and path == "/system/bin/mid4x10-sensor-discovery":
@@ -758,6 +820,8 @@ on late-fs
             label = "u:object_r:keystore_exec:s0"
         if tee_client and path == "/vendor/bin/hw/android.hardware.security.keymint-service":
             expected = "u:object_r:hal_keymint_default_exec:s0"
+        if camera and vendor_path == "/vendor/bin/hw/" + CAMERA_SERVICE:
+            expected = "u:object_r:hal_camera_default_exec:s0"
         if sensors and vendor_path == "/vendor/bin/hw/" + SENSOR_SERVICE:
             expected = "u:object_r:hal_sensors_default_exec:s0"
         if reload_modules and vendor_path.startswith("/vendor/firmware/") and (root / path[1:]).is_file():

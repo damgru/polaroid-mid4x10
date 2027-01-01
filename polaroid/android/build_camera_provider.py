@@ -46,14 +46,27 @@ def build(aosp, mesa, product, out):
             subprocess.run([*cmd, "-c", source, "-o", dest], check=True)
             return dest
 
-        sources = [*generated, registry / "FakeServiceManager.cpp", here / "MidCameraMetadata.c",
-                   here / "MidCameraDevice.cpp", here / "MidCameraProvider.cpp",
-                   here.parent / "ram/camera_provider_probe.cpp"]
+        guest = here.parent / "ram/camera_registry"
+        provider = [here / "MidCameraMetadata.c", here / "MidCameraDevice.cpp", here / "MidCameraProvider.cpp"]
+        probe = [registry / "FakeServiceManager.cpp", here.parent / "ram/camera_provider_probe.cpp"]
+        sources = [*generated, *provider, *probe, guest / "service.cpp", guest / "discovery.cpp"]
         with ThreadPoolExecutor(max_workers=4) as pool:
-            objects = list(pool.map(compile_source, enumerate(sources)))
-        subprocess.run([*flags, "-shared", "-Wl,-soname," + name, *objects, *libs,
-                        "-o", Path(work) / name], check=True)
-        (Path(work) / name).replace(out / name)
+            objects = dict(zip(sources, pool.map(compile_source, enumerate(sources)), strict=True))
+
+        def link(output, options, inputs):
+            subprocess.run([*flags, *options, *(objects[path] for path in (*generated, *inputs)),
+                            "-Wl,--as-needed", *libs, "-o", Path(work) / output], check=True)
+
+        service = "android.hardware.camera.provider-V4-service"
+        client = "mid4x10-camera-discovery"
+        link(name, ["-shared", "-Wl,-soname," + name], [*provider, *probe])
+        link(service, ["-pie"], [*provider, guest / "service.cpp"])
+        link(client, ["-pie"], [guest / "discovery.cpp"])
+        for output in (name, service, client):
+            (Path(work) / output).replace(out / output)
+        for fragment in ("camera.xml", "camera.rc"):
+            (out / fragment).write_bytes((guest / fragment).read_bytes())
+
 
 
 if __name__ == "__main__":

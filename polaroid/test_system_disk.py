@@ -83,6 +83,22 @@ class ManagerTest(unittest.TestCase):
             with self.assertRaises(ValueError):
                 system_disk.verify_manager(bad)
 
+    def test_camera_discovery_requires_both_domains_and_matching_client(self):
+        instance = b"android.hardware.camera.provider.ICameraProvider/internal/0 in device VINTF manifest."
+        start = b"init: starting service 'vendor.camera-mid4x10'...\n"
+        provider = b"Caller(pid=41,uid=1047,sid=u:r:hal_camera_default:s0) Found " + instance + b"\n"
+        client = b"Caller(pid=42,uid=2000,sid=u:r:dumpstate:s0) Found " + instance + b"\n"
+        end = (b"Service 'exec 3 (/system/bin/mid4x10-camera-discovery)' (pid 42) exited with status 0 waiting\n"
+               b"Received sys.powerctl='reboot'")
+        for middle in (provider + client, client + provider):
+            system_disk.verify_camera_hal(start + middle + end)
+        log = start + provider + client + end
+        for before, after in ((b"hal_camera_default", b"dumpstate"), (b"internal/0", b"internal/1"),
+                              (b"pid=42", b"pid=43"), (b"status 0", b"status 41"),
+                              (start, b""), (provider, b""), (client, b"")):
+            with self.subTest(before=before), self.assertRaises(ValueError):
+                system_disk.verify_camera_hal(log.replace(before, after))
+
     def test_require_sensor_domain_and_successful_aidl_client(self):
         log = (b"starting service 'vendor.sensors-mid4x10'\n"
                b"Caller(pid=64,uid=1000,sid=u:r:hal_sensors_default:s0) Found "
