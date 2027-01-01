@@ -46,6 +46,15 @@ the early serial shell lacked the boot class path. The acceptance
 commands use native tools and did not trigger that abort. A successful
 snapshot cannot override earlier session failures.
 
+When the tablet boots independently of the card and Android manages it as
+removable storage, add <code>--public-sd</code> to the acceptance command.
+It requires a public MMC volume for user 0, mounted and visible for writes,
+linked to the SD disk on the RK3126 controller at 10214000. The shell
+filters out labels and partition GUIDs. This check does not write a file,
+mount or format media. The current SD boot layout reserves that card for
+Android partitions. Do not expose the boot card to vold as removable storage.
+Leave this option off for boot-card tests. The default checks are unchanged.
+
 The audio check expects the HAL's card 0 and PCM device 0. Camera IDs and
 orientation come from the provider's static API1 description. Neither
 check opens a stream. The voltage range filters implausible readings,

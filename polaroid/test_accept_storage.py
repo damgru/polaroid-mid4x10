@@ -35,3 +35,41 @@ class StorageTest(unittest.TestCase):
             self.assertTrue(result["storage_primary_mounted"])
             self.assertEqual(sum(result.values()), 2)
         self.assertFalse(any(check({}.get).values()))
+
+
+class PublicSdTest(unittest.TestCase):
+    DISK = """  DiskInfo{disk:179,8}:
+    flags=ADOPTABLE|SD size=15931539456 label=private-label
+    sysPath=/sys//devices/platform/10214000.mmc/mmc_host/mmc0/mmc0:1234/block/mmcblk1
+"""
+    VOLUME = """  VolumeInfo{public:179,9}:
+    type=PUBLIC diskId=disk:179,8 partGuid=private-guid mountFlags=VISIBLE_FOR_WRITE mountUserId=0 state=MOUNTED
+    fsType=vfat fsUuid=private-id fsLabel=private-label
+"""
+
+    def check_rows(self, dump):
+        import subprocess
+        from accept_storage import SD_ROWS, public_sd
+
+        output = subprocess.check_output(["sh", "-c", SD_ROWS], input=dump, text=True)
+        self.assertNotIn("private", output)
+        return public_sd(output)
+
+    def test_removable_controller(self):
+        dump = self.DISK + self.VOLUME
+        self.assertTrue(self.check_rows(dump))
+        self.assertTrue(self.check_rows(dump.replace("/sys//", "/sys/").replace("private-guid", "")))
+        self.assertTrue(self.check_rows(dump.replace("mmc0", "mmc2")))
+
+    def test_mismatch_and_unavailable(self):
+        dump = self.DISK + self.VOLUME
+        for old, new in (("10214000", "1021c000"), ("10214000", "10218000"),
+                         ("179,", "7,"), ("mmc0:", "mmc2:"), ("|SD", "|USB"),
+                         ("diskId=disk:179,8", "diskId=disk:179,0"), ("PUBLIC", "PRIVATE"),
+                         ("MOUNTED", "MOUNTED_READ_ONLY"), ("mountUserId=0", "mountUserId=10"),
+                         ("VISIBLE_FOR_WRITE", "VISIBLE_FOR_READ")):
+            with self.subTest(new=new):
+                self.assertFalse(self.check_rows(dump.replace(old, new)))
+        for bad in (self.DISK, self.VOLUME, dump + self.DISK, dump + self.VOLUME,
+                    dump + self.VOLUME.replace("179,9", "179,10")):
+            self.assertFalse(self.check_rows(bad))

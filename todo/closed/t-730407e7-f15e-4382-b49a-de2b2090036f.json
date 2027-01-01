@@ -1,0 +1,20 @@
+{
+  "tadu": 2,
+  "id": "t-730407e7-f15e-4382-b49a-de2b2090036f",
+  "title": "Verify public microSD mounted on the RK3126 slot via opt-in read-only Android acceptance",
+  "state": "done",
+  "category": "general",
+  "type": "task",
+  "priority": "high",
+  "kind": "task",
+  "created": "2027-01-01",
+  "started": "2027-01-01",
+  "assignees": [
+    "agent:codex"
+  ],
+  "closed": "2027-01-01",
+  "result": "Verify public microSD mounted on the RK3126 slot via opt-in read-only Android acceptance",
+  "evidence": [
+    "Optional --public-sd read-only acceptance implemented. Passed 34 host acceptance tests and 12 Android host Toybox cases, excluding eMMC, SDIO, loop, other user and read-only mounts. Physical card requires boot from a different medium and remains untested."
+  ]
+}

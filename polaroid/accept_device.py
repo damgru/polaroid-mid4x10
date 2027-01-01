@@ -37,7 +37,7 @@ def usb_transport(listing):
     return ids[0] if len(ids) == 1 else None
 
 
-def inspect(run):
+def inspect(run, *, public_sd=False):
     result = {}
     for key, command, expected in (
         ("board_model", "getprop ro.product.model", "MIDB147PCE51.112"),
@@ -55,12 +55,16 @@ def inspect(run):
     for module in (accept_display, accept_radio, accept_apps, accept_audio, accept_camera,
                    accept_power, accept_sensor, accept_storage, accept_keys):
         result.update(module.check(run))
+    if public_sd:
+        result["storage_public_sd_mounted"] = accept_storage.public_sd(run(accept_storage.SD_MOUNT))
     return result
 
 
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--adb", default="adb", help="path to the host adb executable")
+    parser.add_argument("--public-sd", action="store_true",
+                        help="also require a mounted public card on the RK3126 microSD controller")
     args = parser.parse_args()
     transport = usb_transport(adb_output(args.adb, "devices", "-l"))
     if not transport:
@@ -70,7 +74,7 @@ def main():
     def run(command):
         return adb_output(args.adb, "-t", transport, "shell", command)
 
-    results = inspect(run)
+    results = inspect(run, public_sd=args.public_sd)
     for name, passed in results.items():
         print("PASS" if passed else "UNCONFIRMED", name)
     if not results.get("board_boot_completed"):

@@ -60,3 +60,18 @@ class DeviceTest(unittest.TestCase):
             self.assertFalse(any(subset))
         self.assertFalse(results["board_selinux"])
         self.assertFalse(results["board_adb_auth"])
+
+    def test_public_card_requires_explicit_request_and_target(self):
+        from accept_storage import SD_MOUNT
+        calls = []
+
+        def run(command):
+            calls.append(command)
+            return PROPS.get(command)
+
+        key = "storage_public_sd_mounted"
+        self.assertNotIn(key, inspect(run))
+        self.assertNotIn(SD_MOUNT, calls)
+        self.assertFalse(inspect(run, public_sd=True)[key])
+        self.assertEqual(calls.count(SD_MOUNT), 1)
+        self.assertNotIn(key, inspect(lambda _: None, public_sd=True))
