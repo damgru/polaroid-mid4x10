@@ -1195,6 +1195,7 @@ cmd() { echo "$i $*"; }
                 self.assertIn(b"ApkAssetsTime:W", sent[2])
                 self.assertEqual(sent[2].count(b"AudioPolicyInterfaceImpl:I"), 1)
                 self.assertEqual(sent[2].count(b"MidBt:I"), 1)
+                self.assertEqual(sent[2].count(b"MidRotation:I"), 1)
                 self.assertIn(b"AssetManagerTime:W", sent[2])
                 preload = b"cmd activity set-app-zygote-preload-timeout 90000"
                 self.assertNotIn(preload, sent[2])

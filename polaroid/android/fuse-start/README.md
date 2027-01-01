@@ -316,3 +316,28 @@ onCreate entirely would leave that first request late. Scheduling, bind
 and retry times differed, so this pair cannot quantify the speedup from
 delayed compilation. Investigate the 9,116 ms between process start
 and process binding on the second boot.
+
+After the retry, user 0 completed boot. The system picker granted read
+access to all 57,600 pixels. The Downloads test reopened the published
+file in a second process and deleted it. Verify the completed console
+with `python3 -B polaroid/check_download_probe.py --picker normal.log`.
+
+### Rotation during overlapping service starts
+
+Apply `rotation-times.patch` in frameworks/base for a diagnostic build.
+Rebuild services.jar and refresh the preoptimized services that depend
+on it. The desktop console includes MidRotation. For a wait or hold of
+at least 100 ms it logs the acquisition uptime, lock wait and hold,
+thread CPU time inside the lock and elapsed times for rotation, sending
+configuration and layout, all in milliseconds. Phase totals exclude
+other work in the critical section. Formatting follows lock release.
+
+On the deferred boot above, the process start thread next launched
+PrintSpooler. It spent 6,913 ms waiting in onProcessMapped for the
+window manager lock during rotation. The sample ended at +9,692 ms,
+487 ms before MediaProvider bound. Run
+`python3 -B polaroid/storage_trace.py normal.log` to see
+`process-spooler-rotation-wait` when the launch thread and subsequent
+provider binding match. This interval overlaps the provider startup.
+It cannot be counted as additional startup time or attributed directly
+to MediaProvider. This diagnostic leaves print jobs and timeouts intact.

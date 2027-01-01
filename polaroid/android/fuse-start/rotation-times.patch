@@ -1,0 +1,64 @@
+--- a/services/core/java/com/android/server/wm/WindowManagerService.java
++++ b/services/core/java/com/android/server/wm/WindowManagerService.java
+@@ -5120,15 +5120,25 @@
+         final long origId = Binder.clearCallingIdentity();
+
++        final long requested = SystemClock.uptimeMillis();
++        long[] sample = null;
+         try {
+             synchronized (mGlobalLock) {
++                final long acquired = SystemClock.uptimeMillis();
++                final long cpuStart = SystemClock.currentThreadTimeMillis();
+                 boolean layoutNeeded = false;
+                 final int displayCount = mRoot.mChildren.size();
++                int changed = 0;
++                long rotationMs = 0;
++                long configMs = 0;
+                 for (int i = 0; i < displayCount; ++i) {
+                     final DisplayContent displayContent = mRoot.mChildren.get(i);
+                     Trace.traceBegin(TRACE_TAG_WINDOW_MANAGER, "updateRotation: display");
++                    final long rotationStart = SystemClock.uptimeMillis();
+                     final boolean rotationChanged = displayContent.updateRotationUnchecked();
+                     Trace.traceEnd(TRACE_TAG_WINDOW_MANAGER);
+
++                    rotationMs += SystemClock.uptimeMillis() - rotationStart;
+                     if (rotationChanged) {
++                        changed++;
+                         mAtmService.getTaskChangeNotificationController()
+                                 .notifyOnActivityRotation(displayContent.mDisplayId);
+@@ -5149,9 +5159,12 @@
+                         }
+                         if (rotationChanged || alwaysSendConfiguration) {
++                            final long configStart = SystemClock.uptimeMillis();
+                             displayContent.sendNewConfiguration();
++                            configMs += SystemClock.uptimeMillis() - configStart;
+                         }
+                     }
+                 }
+
++                final long beforeLayout = SystemClock.uptimeMillis();
+                 if (layoutNeeded) {
+                     Trace.traceBegin(TRACE_TAG_WINDOW_MANAGER,
+@@ -5160,8 +5173,22 @@
+                     Trace.traceEnd(TRACE_TAG_WINDOW_MANAGER);
+                 }
++                final long end = SystemClock.uptimeMillis();
++                final long cpuMs = SystemClock.currentThreadTimeMillis() - cpuStart;
++                if (end - acquired >= 100 || acquired - requested >= 100) {
++                    sample = new long[] {acquired, end, cpuMs, rotationMs, configMs,
++                            end - beforeLayout, displayCount, changed};
++                }
+             }
+         } finally {
+             Binder.restoreCallingIdentity(origId);
+             Trace.traceEnd(TRACE_TAG_WINDOW_MANAGER);
++        }
++        // Keep formatting and log I/O out of the rotation critical section.
++        if (sample != null) {
++            Slog.i("MidRotation", "begin=" + sample[0] + " wait=" + (sample[0] - requested)
++                    + " held=" + (sample[1] - sample[0]) + " cpu=" + sample[2]
++                    + " rotation=" + sample[3] + " config=" + sample[4] + " layout=" + sample[5]
++                    + " displays=" + sample[6] + " changed=" + sample[7]
++                    + " always=" + alwaysSendConfiguration + " force=" + forceRelayout);
+         }
+     }

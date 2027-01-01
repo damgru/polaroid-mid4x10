@@ -1,0 +1,18 @@
+{
+  "tadu": 2,
+  "id": "t-9ef111ba-4abf-4709-8f1e-7627a3f4c6cf",
+  "title": "Measure rotation lock contention during MediaProvider and overlapping print spooler launches",
+  "state": "in_progress",
+  "category": "general",
+  "type": "task",
+  "priority": "high",
+  "kind": "task",
+  "created": "2027-01-01",
+  "started": "2027-01-01",
+  "assignees": [
+    "agent:codex"
+  ],
+  "notes": [
+    "Observed 6913 ms overlapping spooler wait. Added correlation and separate WindowManager phase instrumentation. Rebuilt 58 files and checked 25 dependent services. ARMv7 measurement boot underway."
+  ]
+}

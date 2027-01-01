@@ -13,6 +13,11 @@ from storage_trace import snapshot, summary, timeline
 REQUEST = b"  119.998   123   456 I StorageSessionController: Creating and starting session with id: emulated;0\r\n"
 BIND = b"  120.005   123   456 I StorageUserConnection: Binding to the ExternalStorageService for user 0\r\n"
 FAIL = b"  140.099   123   456 E StorageManagerService: Failed to mount volume VolumeInfo{emulated;0}:\r\n"
+ROTATION_SAMPLE = (b"135.990  123  777 I dvm_lock_sample: [system_server,1,ActivityManager:procStart,15587,"
+                   b"ActivityTaskManagerService.java,7223,void com.android.server.wm.ActivityTaskManagerService"
+                   b"$LocalService.onProcessMapped(int, com.android.server.wm.WindowProcessController),"
+                   b"WindowManagerService.java,5162,void com.android.server.wm.WindowManagerService."
+                   b"updateRotationUnchecked(boolean, boolean),100]\n")
 
 
 class StorageTraceTest(unittest.TestCase):
@@ -274,11 +279,7 @@ class StorageTraceTest(unittest.TestCase):
 
     def test_rotation_wait_matches_only_the_pending_launch_thread(self):
         start = b"120.000  123  777 I am_proc_start: [0,80,10093,com.android.providers.media.module,bound-service,{}]\n"
-        lock = (b"135.990  123  777 I dvm_lock_sample: [system_server,1,ActivityManager:procStart,15587,"
-                b"ActivityTaskManagerService.java,7223,void com.android.server.wm.ActivityTaskManagerService"
-                b"$LocalService.onProcessMapped(int, com.android.server.wm.WindowProcessController),"
-                b"WindowManagerService.java,5162,void com.android.server.wm.WindowManagerService."
-                b"updateRotationUnchecked(boolean, boolean),100]\n")
+        lock = ROTATION_SAMPLE
         expected = (15992, "process-rotation-wait 15587 ms")
         self.assertEqual(timeline(REQUEST + start + lock)[-1], expected)
         for bad in (lock.replace(b"123", b"124"), lock.replace(b"777", b"778"),
@@ -287,6 +288,34 @@ class StorageTraceTest(unittest.TestCase):
                     b"122.000  123  678 I am_proc_bound: [0,80,com.android.providers.media.module]\n" + lock):
             self.assertNotIn(expected, timeline(REQUEST + start + bad))
             self.assertFalse(any("rotation" in name for _, name in timeline(REQUEST + start + bad)))
+
+    def test_spooler_rotation_wait_requires_matching_provider_binding(self):
+        start = b"120.000 123 777 I am_proc_start: [0,80,10093,com.android.providers.media.module,bound-service,{}]\n"
+        spool = b"120.200 123 777 I am_proc_start: [0,81,10036,com.android.printspooler,bound-service,{}]\n"
+        bound = b"137.000 123 666 I am_proc_bound: [0,80,com.android.providers.media.module]\n"
+        other = spool.replace(b"printspooler", b"other")
+        lock = ROTATION_SAMPLE
+        prefix = REQUEST + start
+        after = BIND.replace(b"120.005", b"136.000")
+        trace = prefix + spool + lock + after + bound
+        self.assertEqual(timeline(trace), [(0, "request"), (2, "process-start"),
+                                           (15992, "process-spooler-rotation-wait 15587 ms"),
+                                           (16002, "bind"), (17002, "process-bound")])
+        self.assertEqual(summary(trace), summary(prefix + after + bound))
+        for bad in (spool + lock, spool + bound + lock, other + spool + lock + bound,
+                    spool + other + lock + bound, spool + lock + other + bound,
+                    spool.replace(b"[0,", b"[10,") + lock + bound,
+                    spool.replace(b"bound-service", b"activity") + lock + bound,
+                    spool.replace(b"777", b"778") + lock + bound,
+                    spool.replace(b"123", b"124") + lock + bound,
+                    spool + lock.replace(b"777", b"778") + bound,
+                    spool + lock.replace(b"123", b"124") + bound,
+                    spool + lock.replace(b"15587", b"15800") + bound,
+                    spool + lock.replace(b"updateRotationUnchecked", b"other") + bound,
+                    spool + lock + bound.replace(b"123", b"124"),
+                    spool + lock + bound.replace(b",80,", b",82,")):
+            with self.subTest(records=bad):
+                self.assertFalse(any("spooler" in name for _, name in timeline(prefix + bad)))
 
     def test_refuse_unusable_timestamps(self):
         for log in (b"", BIND, REQUEST + FAIL + BIND, REQUEST.replace(b";0", b";10")):

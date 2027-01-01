@@ -6,6 +6,7 @@ import re
 
 
 LINE = re.compile(rb" *([0-9]+)\.([0-9]{3}) +([0-9]+) +([0-9]+) [VDIEW] ([\w-]+) *: (.*)")
+SPOOLER_START = re.compile(rb"\[0,\d+,\d+,com\.android\.printspooler,bound-service,.*\]")
 ROTATION_WAIT = re.compile(
     rb"\[system_server,1,ActivityManager:procStart,([0-9]+),ActivityTaskManagerService\.java,\d+,"
     rb"void com\.android\.server\.wm\.ActivityTaskManagerService\$LocalService\.onProcessMapped"
@@ -85,6 +86,7 @@ def add_startup_times(events, startups):
 def timeline(console):
     events = []
     pending = {}
+    media_launch = spooler_start = spooler_wait = None
     startups = []
     provider = None
     recovery = None
@@ -182,6 +184,16 @@ def timeline(console):
         # The next process launch on the same thread invalidates the association.
         if tag == b"am_proc_start":
             pending.pop(thread, None)
+            if media_launch and media_launch[0] == thread:
+                if spooler_start is None and SPOOLER_START.fullmatch(message) and now >= media_launch[2]:
+                    spooler_start = now
+                else:
+                    media_launch = spooler_start = spooler_wait = None
+        elif tag == b"dvm_lock_sample" and spooler_start is not None and thread == media_launch[0]:
+            wait = ROTATION_WAIT.fullmatch(message)
+            if wait and spooler_wait is None and 0 < int(wait[1]) <= now - spooler_start:
+                # Reserve the log position until we can confirm the provider binding.
+                spooler_wait = len(events), now, int(wait[1])
         elif tag == b"dvm_lock_sample" and thread in pending:
             wait = ROTATION_WAIT.fullmatch(message)
             if not wait:
@@ -212,9 +224,16 @@ def timeline(console):
                 elif name == "process-start":
                     provider = recovery = None
                     pending[thread] = now
+                    media_launch = thread, message.split(b",")[1], now
+                    spooler_start = spooler_wait = None
                 elif name == "process-bound":
                     recovery = None
                     provider = message.split(b",")[1]
+                    if spooler_wait and (pid, provider) == (media_launch[0][0], media_launch[1]):
+                        pos, end, duration = spooler_wait
+                        if end <= now:
+                            events.insert(pos, (end, f"process-spooler-rotation-wait {duration} ms"))
+                    media_launch = spooler_start = spooler_wait = None
                     startups.append([])
                     pending.clear()
                 events.append((now, name))

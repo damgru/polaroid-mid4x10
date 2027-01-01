@@ -2,7 +2,7 @@
   "tadu": 2,
   "id": "t-454673e9-8bcc-4aa2-a4d4-fc4944ed2428",
   "title": "Defer MediaProvider legacy projection pattern compilation until pre-Q queries",
-  "state": "in_progress",
+  "state": "done",
   "category": "general",
   "type": "task",
   "priority": "high",
@@ -15,5 +15,10 @@
   "notes": [
     "AOSP JDK checks compare 11 patterns before and after plus 8 concurrent callers. Module compiled and APK and APEX v3 signatures verified. DEX inspection located pattern creation in the nested initializer only. Private DW guest launched, wall-time comparison still open.",
     "Guest second run measured 3574282 us across eight onCreate phases. First timeout at +20489 ms preceded attachment at +21530 ms. FUSE started on retry at +30932 ms, recovery ready +42065 ms. Check picker after boot and diagnose process binding."
+  ],
+  "closed": "2027-01-01",
+  "result": "Defer MediaProvider legacy projection pattern compilation until pre-Q queries",
+  "evidence": [
+    "ARMv7 deferred boot reached user 0 after primary recovery at +42065 ms. check_download_probe --picker passed 57600 pixels and cross-process Downloads reopen/delete. First mount timed out before attach."
   ]
 }
