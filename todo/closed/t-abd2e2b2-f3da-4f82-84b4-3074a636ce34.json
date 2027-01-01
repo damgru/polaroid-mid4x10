@@ -1,0 +1,20 @@
+{
+  "tadu": 2,
+  "id": "t-abd2e2b2-f3da-4f82-84b4-3074a636ce34",
+  "title": "Replay the combined ARM Photo Picker grant and Downloads lifecycle without weakening standalone checks",
+  "state": "done",
+  "category": "general",
+  "type": "task",
+  "priority": "high",
+  "kind": "task",
+  "created": "2027-01-01",
+  "started": "2027-01-01",
+  "assignees": [
+    "agent:codex"
+  ],
+  "closed": "2027-01-01",
+  "result": "Replay the combined ARM Photo Picker grant and Downloads lifecycle without weakening standalone checks",
+  "evidence": [
+    "Combined real ARMv7 log passed publication, system picker focus, selection, read-only 57600-pixel confirmation and deletion in a fresh publisher process. Standalone replay still rejects the combined log. 38 tests passed, 4 skipped."
+  ]
+}

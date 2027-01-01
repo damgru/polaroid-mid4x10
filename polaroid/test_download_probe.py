@@ -40,6 +40,31 @@ class DownloadProbeTest(unittest.TestCase):
             with self.subTest(log=bad), self.assertRaises(ValueError):
                 verify(bad)
 
+    def test_combined_picker_session(self):
+        middle = """Success
+Status: ok
+Activity: com.android.providers.media.module/com.android.providers.media.photopicker.PhotoPickerActivity
+MID-picker-launch
+  mCurrentFocus=Window{abc u0 com.android.providers.media.module/com.android.providers.media.photopicker.PhotoPickerActivity}
+MID-picker-ready
+MID-picker-tapped
+Read-only picker grant  ·  57,600 pixels verified
+MID4X10-picker-verified
+""".encode()
+        before, after, _ = LOG.split(b"MID4X10-download-ok\n")
+        log = b"MID-grant-start\n" + before + middle + after + b"MID-picker-end\n"
+        verify(log.replace(b"\n", b"\r\n"), picker=True)
+        with self.assertRaises(ValueError):
+            verify(log)
+        for line in log.splitlines(keepends=True):
+            with self.subTest(line=line), self.assertRaises(ValueError):
+                verify(log.replace(line, b"", 1), picker=True)
+        for bad in (LOG, log * 2, log.replace(b"1731", b"1882"), log.replace(b"u0 ", b"u1 "),
+                    log.replace(b"57,600", b"57,599"), log.replace(b"Read-only", b"Writable"),
+                    log.replace(b"MID-picker-ready", b"MID-picker-tapped"), log + b"MID-grant-error\n"):
+            with self.assertRaises(ValueError):
+                verify(bad, picker=True)
+
     @unittest.skipUnless(all(os.getenv(key) for key in ("DW_SPLIT_SOURCE", "DW_WIDGET_AOSP", "DW_VM_OUT")),
                          "needs MID4X10 system, AOSP tree and product output")
     def test_no_requested_permissions(self):

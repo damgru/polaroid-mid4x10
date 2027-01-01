@@ -6487,3 +6487,17 @@ The [reader](gallery/photo-grant.png) reported read-only access and
 `MID4X10-picker-verified`. This was a generated PNG, independent of the
 camera capture tests. The publisher then removed its file and the guest
 reported `MID4X10-download-deleted`.
+
+For the automated combined run, use
+`python3 -B polaroid/check_download_probe.py --picker "$PRIVATE/normal.log"`.
+The harness prints `MID-grant-start` before publishing, `MID-picker-launch`
+after starting the reader, and the focused PhotoPickerActivity window
+before `MID-picker-ready`. It prints `MID-picker-tapped` after input and
+`MID-picker-end` after removal. Keep the two guest scripts' own output.
+The combined check requires the read-only result between the tap and
+removal, and distinct publisher process IDs. The standalone Downloads
+test still requires both of its own success markers.
+
+A further ARMv7 run with the public recovery error patch passed the
+combined replay after the first mount timed out. This checks primary
+emulated storage only. It does not exercise a removable card.

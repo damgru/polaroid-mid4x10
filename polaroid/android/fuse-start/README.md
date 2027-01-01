@@ -90,3 +90,9 @@ framework deadlines and AIDL interface stay unchanged. This works
 independently of the MediaProvider patch above. Rebuild without bind.patch
 to revert. Android runtime validation is still required, including a slow
 first mount and a successful retry. No startup improvement is assumed.
+
+The complete patched StorageUserConnection class also compiled against
+this product's Android 17 framework and services.core.unboosted combined
+JARs. The bundled D8 emitted a warning about minimum API 37. A separate
+run targeting minimum API 36 produced an 18,020-byte DEX without that
+warning. This is a class-level build check, not an installed services.jar.
