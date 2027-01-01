@@ -1,0 +1,14 @@
+--- a/drm/DrmAtomicStateManager.cpp
++++ b/drm/DrmAtomicStateManager.cpp
+@@ -66,6 +66,11 @@
+ int DrmAtomicStateManager::WaitForPresent() {
+   SharedFd present_fence;
+   {
+     std::lock_guard lock(mutex_);
+     present_fence = last_present_fence_;
++    // A nonblocking commit without an output fence has no waiter.
++    // Keep both frames until a blocking replacement succeeds.
++    if (!present_fence && frames_staged_ != frames_tracked_) {
++      return EIO;
++    }
+   }

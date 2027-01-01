@@ -63,9 +63,13 @@ class FenceTest(unittest.TestCase):
             copy.parent.mkdir()
             copy.write_bytes(source.read_bytes())
             copy.with_suffix(".h").write_bytes(source.with_suffix(".h").read_bytes())
-            for patched in (False, True):
-                if patched:
+            for revision in range(3):
+                patched = revision != 0
+                if revision == 1:
                     subprocess.run(["git", "apply", helpers / "mid4x10-vm-fence.patch"], cwd=work, check=True)
+                if revision == 2:
+                    subprocess.run(["git", "apply", helpers / "mid4x10-vm-missing-fence.patch"],
+                                   cwd=work, check=True)
                 text = copy.read_text()
                 wait = text.index("void DrmAtomicStateManager::WaitLastFrame()")
                 clean = text.index("void DrmAtomicStateManager::CleanFailedCommit()", wait)
@@ -82,11 +86,12 @@ class FenceTest(unittest.TestCase):
                                 "-I", work, helpers / "test_drm_fence.cpp", "-o", work / "fence"], check=True)
                 cases = ["foreground", "helper"]
                 if patched:
-                    cases += ["race", "stop", "late", "invalid"]
+                    cases += ["race", "stop", "late", "invalid", "missing"]
                 for case in cases:
-                    with self.subTest(patched=patched, case=case):
+                    with self.subTest(revision=revision, case=case):
                         result = subprocess.run([work / "fence", case], timeout=5)
-                        self.assertEqual(result.returncode, 0 if patched else 10)
+                        expected = 11 if revision == 1 and case == "missing" else (0 if patched else 10)
+                        self.assertEqual(result.returncode, expected)
 
 
 class TlbDesktopTest(unittest.TestCase):

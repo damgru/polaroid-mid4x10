@@ -110,6 +110,20 @@ int main(int argc, char** argv) {
     assert(argc == 2);
     const std::string mode(argv[1]);
     DrmAtomicStateManager manager;
+    if (mode == "missing") {
+        manager.last_present_fence_.reset();
+        manager.fail = true;
+        assert(!manager.submit());
+        if (manager.cleanups != 0) return 11;
+        assert(manager.frames_tracked_ == 0 && manager.frame_objects_.size() == 2);
+        manager.fail = false;
+        assert(manager.submit() && manager.submits == 2);
+        assert(manager.frames_tracked_ == 1 && !manager.last_present_fence_);
+        assert(manager.frame_objects_.size() == 1 && manager.frame_objects_.front() == 3);
+        manager.fail = true;
+        assert(!manager.submit() && manager.cleanups == 1);
+        return 0;
+    }
     if (mode == "invalid") {
         wait_error = EINVAL;
         manager.fail = true;

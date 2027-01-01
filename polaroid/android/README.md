@@ -1891,6 +1891,30 @@ git -C "$AOSP/external/drm_hwcomposer" apply "$PORT/polaroid/android/mid4x10-vm-
 m android.hardware.composer.hwc3-service.drm
 ```
 
+For a second, independent fault injection, apply
+`mid4x10-vm-missing-fence.patch` after `mid4x10-vm-fence.patch` in the
+disposable composer checkout. A nonblocking KMS commit can be modeled
+as successful with no output fence. The prior manager then has a staged
+frame but no waiter. Submitting another nonblocking frame would leave
+the retirement counters out of step. The new check under the manager
+mutex routes this case through the existing blocking replacement. The
+ordinary no-fence case after successful retirement still proceeds normally.
+
+The host test injected this state into the previous candidate. A failed
+replacement incorrectly entered failed-commit cleanup. With the new
+patch both frames survived the failure, a successful retry replaced
+them and the next submission used the normal path. An invalid timestamp
+reported by SurfaceFlinger alone cannot establish that KMS returned no
+fence. The injection does not prove that the fault happened on a device.
+
+Two private builds of the revised ARMv7 service matched byte for byte.
+Relinking the earlier objects with the current output tree did not
+reproduce the old stripped binary. The existing pinned substitution below
+remains for the first candidate only. The new build was tested separately
+by replacing just the composer in a disposable copy of the input-filter
+guest and verifying content, ownership, permissions and SELinux label
+before boot. No production service has been replaced.
+
 For comparison with the previous VP9 render tests, use the isolated
 LVDS render kernel and its matching gralloc built with `--render`.
 Pass `--dw-require-render` to check the uncompressed kernel and client

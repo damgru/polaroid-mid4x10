@@ -1,0 +1,18 @@
+{
+  "tadu": 2,
+  "id": "t-cb86b171-1598-453d-85f2-2506ecd86aad",
+  "title": "Recover missing output fence on successful nonblocking DRM commit",
+  "state": "in_progress",
+  "category": "general",
+  "type": "task",
+  "priority": "high",
+  "kind": "task",
+  "created": "2027-01-01",
+  "started": "2027-01-01",
+  "assignees": [
+    "agent:codex"
+  ],
+  "notes": [
+    "Host injection reproduced previous cleanup on missing fence and failed replacement. Patched retry and subsequent ordinary path passed. Two ARM builds matched, earlier stripped service could not be reproduced so its existing pin is unchanged. Single-service VM trial launched."
+  ]
+}
