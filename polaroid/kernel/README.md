@@ -1679,6 +1679,15 @@ passed IDLETIMER and QUOTA2 on loopback. The link still reports the
 same 13 resolve_btfids warnings as the baseline. This run did not boot
 the complete updated card or exercise a physical UART.
 
+A subsequent fresh card build used the same kernel with the single-core
+RK RAM monitor, stored U-Boot, LVDS, Silead, radio and AXP192 options,
+`--dw-dma --dw-sectors 31116288 --dw-data-mib 4096`. The two negative
+controls stopped before mounts for a capacity or data UUID mismatch.
+The normal QEMU run loaded the radio modules, used PL330 DMA to mount
+metadata and system and reached Android second-stage init. The backing
+image remained unchanged. This fresh card also passed the 27 checks
+above plus both `--netd` probes. Physical SDIO and UART remained disabled.
+
 #### H5 power replay
 
 The test needs Unicorn and LLVM tools. Its ARM32 structure offsets are

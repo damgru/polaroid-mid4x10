@@ -14,6 +14,7 @@
   ],
   "notes": [
     "Optional Android 17 receiver checks manager before starting service. Eight stock and eight patched JDK scenarios passed, full receiver compiled against product classes. Pending ARM tests including installed, running and concurrent DSU before adoption.",
-    "Full private Soong APK built. V3 signer unchanged. Only classes.dex changed among ZIP entries. DEX confirmed both queries. Rebuilt ARM ODEX and VDEX, rejected six mixed combinations and verified full ext4. ARM trial started."
+    "Full private Soong APK built. V3 signer unchanged. Only classes.dex changed among ZIP entries. DEX confirmed both queries. Rebuilt ARM ODEX and VDEX, rejected six mixed combinations and verified full ext4. ARM trial started.",
+    "Idle ARM boot completed, receiver remained resolvable, manager reported no installed DSU, no service process and empty dumpsys service list. Two independent control guests started both processes. Installed, running and concurrent DSU paths remain open."
   ]
 }

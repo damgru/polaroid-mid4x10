@@ -2,7 +2,7 @@
   "tadu": 2,
   "id": "t-f34ff1c8-d0a9-4951-a329-819313235b20",
   "title": "Exercise vold public virtual SD volume in disposable DW VM under Android 17",
-  "state": "in_progress",
+  "state": "done",
   "category": "general",
   "type": "task",
   "priority": "high",
@@ -18,5 +18,10 @@
     "First ARM run completed boot, then app_process aborted before disk creation because the serial shell predated derive_classpath. Added optional post-SurfaceFlinger classpath refresh before live logging and a fail-closed guest check. 93 host tests passed, 42 fixture skips. Fresh VM queued.",
     "ARM guest with refreshed classpath failed between guest and disk creation. Added bounded per-command status markers and reject failed final inventory even after matching output. 64 tests passed, 21 skipped. New VM running with initial stderr markers. Later fd preservation across remount tested on host only.",
     "Previous guest terminated with status 143 before the probe. Process exit and released card verified. Restarted a fresh guest with the current script including status reporting after remount."
+  ],
+  "closed": "2027-01-01",
+  "result": "Exercise vold public virtual SD volume in disposable DW VM under Android 17",
+  "evidence": [
+    "Enforcing ARMv7 API 37 guest finished user boot and virtual loop partition, write, remount, comparison, deletion and detach. Strict --recovery replay passed both mounts. Two pre-partition scan warnings and two recovery flag xattr warnings. Physical SD untested."
   ]
 }

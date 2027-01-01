@@ -1,0 +1,20 @@
+{
+  "tadu": 2,
+  "id": "t-58952eed-6962-4b7c-a051-c26fa99d6c0e",
+  "title": "Boot H5 readback kernel through simulated DW DMA SD path",
+  "state": "done",
+  "category": "general",
+  "type": "task",
+  "priority": "high",
+  "kind": "task",
+  "created": "2027-01-01",
+  "started": "2027-01-01",
+  "assignees": [
+    "agent:codex"
+  ],
+  "closed": "2027-01-01",
+  "result": "Boot H5 readback kernel through simulated DW DMA SD path",
+  "evidence": [
+    "Fresh 31116288-sector private image passed simulated MiniLoader and U-Boot handoff, two negative controls, PL330 DW DMA, radio Silead and power module loads, second-stage init and unchanged image. Same card passed IDLETIMER QUOTA2 and 27 linked driver checks."
+  ]
+}

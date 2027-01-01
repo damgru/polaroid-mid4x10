@@ -6128,6 +6128,16 @@ The volume must match across mounts. Primary storage events cannot satisfy
 this check. A missing record leaves database setup unconfirmed even when
 the shell read back the file. Neither test injects a database failure.
 
+In a subsequent enforcing Android 17 ARMv7 guest, both checks passed.
+The guest created a blank 512 MiB loop disk, verified its identity,
+partitioned it and mounted the public volume. It wrote a 15-byte marker,
+synced, unmounted, remounted the same volume, compared the bytes, deleted
+the file and confirmed both inventories were empty after detach.
+MediaProvider opened the public recovery database and Java confirmed
+setup on both mounts. There were two sgdisk scan warnings before
+partitioning and two warnings reading user.publicvolumerecoveryflag.
+This does not show restoration after corruption or physical hotplug.
+
 #### Android storage accounting and scoped Downloads
 
 Use a fresh disposable MID4X10 API 37 userdebug SD guest. Keep the system

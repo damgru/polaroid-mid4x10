@@ -39,4 +39,12 @@ signer. Only classes.dex changed among ZIP entries. DEX inspection
 confirmed both state queries before startServiceAsUser. The private
 image changed only the APK and its ARM ODEX and VDEX. Both original
 and replacement sets passed ART checks and all six single-file swaps
-were rejected. e2fsck passed. Runtime behavior remains to be verified.
+were rejected. e2fsck passed. On an idle ARMv7 boot the receiver
+process started, the manager reported isInstalled() false and user 0
+finished BOOT_COMPLETED. The normal receiver query still resolved the
+component. No separate :dynsystem process appeared in the trace and
+dumpsys listed no running DSU service at the final check. Two other
+guest boots with the original receiver each started both processes.
+The builds differed in storage experiments, so this comparison does
+not measure speed or memory saved. Installed, running and concurrent
+installation paths still need Android runtime tests.
