@@ -3886,6 +3886,21 @@ audioserver for ARM after each change and use a separate guest per variant.
   Binder reply serialization. A missing row cannot exclude a hung,
   failed or interrupted call. The watchdog and app permissions stay intact.
 
+For one audioserver lifetime, supply its PID and UID-format logcat
+rotations in time order. For example, with two rotations use
+
+```sh
+python3 -B polaroid/check_audio_create_track.py --pid "$AUDIO_PID" \
+  "$LOG/logcat.002" "$LOG/logcat.001" "$LOG/logcat"
+```
+
+The report separates completed slow calls from watchdog events.
+A Binder worker can serve several calls, so matching the thread ID
+alone does not identify which call timed out. The original failing
+recording yielded one timeout and no instrumented calls. The paired
+WPA2 guests use the timing patch in both builds, the session patch
+only in the second, and extended hwsim timers in both to isolate audio.
+
 Run `AOSP=/path/to/aosp python3 -B -m unittest discover -s polaroid -p test_audio_session.py`
 against unmodified Android 17 sources. The host test compiles both
 session checks and compares 334,084 cases with fixed policy responses,

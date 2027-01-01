@@ -13,6 +13,7 @@
   ],
   "notes": [
     "TimeCheck reported createTrack after a 6 s plus 4 s budget. Binder had already returned to joinThreadPool when sampled. Measure track allocation and scheduling before changing product settings.",
-    "Binder logged a 10609 ms transaction with 144-byte reply after timeout collection began. ARM diagnostic linked with MidCreateTrack markers. Compare to a matched rebuilt control under WebView load. Archived product differs from local rebuild."
+    "Binder logged a 10609 ms transaction with 144-byte reply after timeout collection began. ARM diagnostic linked with MidCreateTrack markers. Compare to a matched rebuilt control under WebView load. Archived product differs from local rebuild.",
+    "Both fresh ARM builds include the diagnostic. Images differ only in audioserver payload and filesystem metadata. Checked ext4, file readback, owner, mode and SELinux. Paired VM runs queued. Log parser replay found one watchdog event in the original failure."
   ]
 }
