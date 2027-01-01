@@ -3496,7 +3496,8 @@ Android uses Camera3FakeStream when the last output disappears. The
 isolated Binder test now checks the 320×240 composer placeholder after
 a real output, rejects it on a fresh session or with a CPU consumer,
 and configures VGA again. The placeholder cannot accept capture requests.
-The full desktop still needs a repeat check of session shutdown.
+A [full desktop JPEG run](../android/camera2probe/#single-jpeg-test)
+with the fix confirmed a clean disconnect in the ordered logcat replay.
 
 Android 17's SessionConfigurationUtils asks about an output before it
 assigns an ID or computes the JPEG buffer size. The Binder test sends

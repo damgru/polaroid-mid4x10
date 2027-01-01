@@ -87,7 +87,7 @@ cold starts between modes.
 
 ## Closing the camera
 
-For both modes the app reports its frame result before calling close.
+In all three modes the app reports its frame result before calling close.
 The DW harness keeps reading logcat until CameraService disconnects
 camera 1 for the app PID. It checks that the same service process
 accepted this client's Camera2 connection between OPEN and CONFIGURE.
@@ -114,8 +114,13 @@ nor the preview demonstrates simultaneous streams or API1 support.
 
 The full Android 17 ARMv7 guest returned a 35905-byte JPEG at quality
 90. ImageDecoder confirmed 640×480 and the ImageReader timestamp
-matched the capture result. This run ended at the frame PASS marker.
-It did not check session closure or presentation on the display.
+matched the capture result. A second boot with the Camera3FakeStream
+fix produced the same byte count and [displayed the decoded image](../../gallery/camera2-jpeg.png).
+The diagnostic run used two live readers. Replaying logcat on the
+console duplicated the app events, so the aggregate log failed the
+single-frame check. The original live frame passed separately. The
+ordered replay from one reader passed the session check with the same
+app PID, one service connection and a clean disconnect after PASS.
 
 ## Repeating preview
 

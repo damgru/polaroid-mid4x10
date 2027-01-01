@@ -1,0 +1,20 @@
+{
+  "tadu": 2,
+  "id": "t-bcd2ffe7-26c6-4c08-a095-8f969c0a6301",
+  "title": "Handle Camera3FakeStream when Android 17 unconfigures the Camera2 session after capture",
+  "state": "done",
+  "category": "general",
+  "type": "task",
+  "priority": "high",
+  "kind": "task",
+  "created": "2027-01-01",
+  "started": "2027-01-01",
+  "assignees": [
+    "agent:codex"
+  ],
+  "closed": "2027-01-01",
+  "result": "Handle Camera3FakeStream when Android 17 unconfigures the Camera2 session after capture",
+  "evidence": [
+    "ARMv7 Android 17 desktop JPEG live frame 35905 bytes and display confirmed. Diagnostic aggregate had duplicate logcat events. Single-reader replay passed Camera.verify with same PID 2404, service 406 and clean disconnect. Prior Binder test verifies teardown placeholder."
+  ]
+}
