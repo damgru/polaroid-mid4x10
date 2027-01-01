@@ -61,6 +61,36 @@ class WifiSdTest(unittest.TestCase):
                     main()
                     run.assert_called_once()
 
+    def test_network_checks_follow_readback_and_stop_on_failure(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            build = Path(tmp)
+            eth = build / "net/ethernet/eth.o"
+            eth.parent.mkdir(parents=True)
+            eth.touch()
+            argv = ["check_wifi_sd", "--netd", "aosp", "image", tmp, "product", "private"]
+            modules = {"lib/modules/r8723bs.ko": b"wifi"}
+            with patch("sys.argv", argv), patch("check_wifi_sd.checked_modules", return_value=modules) as match, \
+                    patch("check_wifi_sd.subprocess.run") as run, patch("builtins.print"):
+                main()
+                self.assertEqual(len(run.call_args_list), 4)
+                self.assertTrue(all(call.kwargs["check"] for call in run.call_args_list))
+                linked, idle, quota, drivers = [call.args[0] for call in run.call_args_list]
+                self.assertEqual(linked[1:], ["android-network", build])
+                self.assertEqual(idle[2].name, "idletimer.py")
+                self.assertEqual(idle[3:], [Path("aosp"), Path("product"), build / "arch/arm/boot/zImage"])
+                self.assertEqual(quota, idle[:3] + ["--quota2"] + idle[3:])
+                self.assertIn("test_wifi_resume", drivers)
+                run.reset_mock()
+                match.side_effect = ValueError("inconsistent image")
+                with self.assertRaises(ValueError):
+                    main()
+                run.assert_not_called()
+                match.side_effect = None
+                run.side_effect = [None, subprocess.CalledProcessError(1, idle)]
+                with self.assertRaises(subprocess.CalledProcessError):
+                    main()
+                self.assertEqual(run.call_count, 2)
+
     def test_build_rejects_incompatible_inputs_before_copy(self):
         script = Path(__file__).resolve().parent / "kernel/build-sd.sh"
         with tempfile.TemporaryDirectory() as tmp:
@@ -70,6 +100,14 @@ class WifiSdTest(unittest.TestCase):
             drm.mkdir(parents=True)
             (drm / "rockchip_lvds.c").write_text("polaroid,midb147pce51")
             (drm / "rockchip_drm_vop.c").write_text("VOP_REG_SET(vop, output, axi_mmu_en, !!priv->domain)")
+            for args, reason in ((["--netd", tmp], "radio profile"),
+                                 (["--radio-touch", "--netd", tmp], "ACK quota2")):
+                result = subprocess.run([script, *args, "--android", src, out],
+                                        text=True, capture_output=True)
+                self.assertEqual(result.returncode, 2)
+                self.assertIn(reason, result.stderr)
+                self.assertFalse(out.exists())
+                self.assertFalse(Path(f"{out}.radio-touch-linux").exists())
             for prefix in ("--wifi", "--radio", "--radio-touch"):
                 for profile, reason in (("--network", "non-VM Android"), ("--android", "sha256sum")):
                     with self.subTest(prefix=prefix, profile=profile):

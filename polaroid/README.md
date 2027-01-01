@@ -2269,6 +2269,8 @@ off. The opt-in variant below changes only a private copy after the
 SD routing and memory checks. Keep this diagnostic file off hardware.
 
 ```sh
+# Stage the image on the destination filesystem for the final hard link.
+export TMPDIR="$PRIVATE"
 python3 -B polaroid/board_sd.py --lvds --dw-card --alias-qemu "$IRQ_QEMU" \
     --single-bank --selector-record --store-uboot "$RKBIN_INPUTS" \
     --sd-idblock "$RKDEV_SRC" "$MINI_LOADER" \

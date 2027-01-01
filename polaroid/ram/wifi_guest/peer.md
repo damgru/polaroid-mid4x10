@@ -159,6 +159,21 @@ server write, the Android activity after IPv6 HTTP, both window patterns,
 an active media callback and Opus decode. Local HTTP playback markers
 are rejected. This does not test Internet access, Chrome or YouTube.
 
+To replay a protected play-first run in the batch suite, set
+WIFI_WPA2_FOLDER to the recovered directory, WIFI_WPA2_CONSOLE to
+the console file, WIFI_WPA2_LOGS to the colon-separated logcat files
+(oldest first), WIFI_WPA2_PEER to the HTTP proof and WIFI_WPA2_MEDIA
+to the raw peer log from that same run. Run from the repository root.
+
+```sh
+PYTHONPATH=polaroid python3 -B -m unittest test_wifi_guest.GuestTests.test_protected_android_http
+```
+
+This variant also requires netd alerts, byte ranges, an isolated
+renderer and uninterrupted audio services. Leave WIFI_WPA2_MEDIA
+unset for the original quiet HTTP fixture. The quiet check rejects
+a run that started WebView.
+
 The first Android media run lost beacons, disconnected locally with
 reason 4 and associated again. DHCP and echo passed after reconnection.
 The independent peer also disconnected during negotiation and later

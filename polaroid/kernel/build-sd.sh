@@ -5,6 +5,14 @@ radio_profile=
 case ${1:-} in
     --wifi|--radio|--radio-touch) radio_profile=${1#--}; shift ;;
 esac
+netd_ack=
+if [[ ${1:-} == --netd ]]; then
+    [[ -n $radio_profile && -n ${2:-} ]] || { echo "--netd requires a radio profile and ACK directory" >&2; exit 2; }
+    [[ -s "$2/xt_quota2.c" && -s "$2/xt_quota2.h" ]] ||
+        { echo "--netd needs the pinned ACK quota2 source and header" >&2; exit 2; }
+    netd_ack=$(realpath -- "$2")
+    shift 2
+fi
 android=false
 vm=false
 btf=false
@@ -40,7 +48,7 @@ if $audio; then codec=true; fi
 if $codec; then iommu=true; fi
 if $iommu; then graphics=true; fi
 if [[ $# != 2 ]]; then
-    echo "Usage: $0 [--wifi|--radio|--radio-touch] [--graphics|--graphics-iommu|--video|--audio|--network|--input|--camera|--usb|--android|--android-vm|--android-btf|--android-vdpu-btf|--android-vdpu-tee-btf|--android-vdpu-tee-rng-btf|--android-vm-btf] LINUX_SOURCE NEW_SD_OUTPUT_DIR" >&2
+    echo "Usage: $0 [--wifi|--radio|--radio-touch] [--netd ACK_DIR] [--graphics|--graphics-iommu|--video|--audio|--network|--input|--camera|--usb|--android|--android-vm|--android-btf|--android-vdpu-btf|--android-vdpu-tee-btf|--android-vdpu-tee-rng-btf|--android-vm-btf] LINUX_SOURCE NEW_SD_OUTPUT_DIR" >&2
     exit 2
 fi
 src=$(realpath "$1")
@@ -94,6 +102,12 @@ if [[ -n "$radio_profile" ]]; then
     mkdir "$copy"
     cp -a --reflink=auto "$src/." "$copy/"
     src="$copy"
+    if [[ -n $netd_ack ]]; then
+        # Apply both Android 17 netfilter changes only in the private export.
+        (cd "$src" && echo '61b6b1d5bcafadbcaccb08dd054d808b221a26c1514aa22786ac55f4fb953fb9  net/netfilter/xt_IDLETIMER.c' | sha256sum --check)
+        git -C "$src" apply --unidiff-zero "$here/mid4x10-idletimer.patch"
+        python3 -B "$here/prepare-quota2.py" "$src" "$netd_ack"
+    fi
     for patch in resume address probe scan join assoc disconnect rejoin; do
         git -C "$src" apply --unidiff-zero "$here/mid4x10-wifi-$patch.patch"
     done
@@ -213,6 +227,7 @@ if $btf; then
     python3 -B "$here/../check_boot_memory.py" "$out" --bounds-only
 fi
 if ! $vm; then "$here/check-rk312x.sh" linked "$out"; fi
+if [[ -n $netd_ack ]]; then "$here/check-rk312x.sh" android-network "$out"; fi
 name=rk3126-midb147pce51-sd
 clang -E -nostdinc "${cpp[@]}" -I "$src/include" -I "$src/arch/arm/boot/dts/rockchip" \
     -undef -D__DTS__ -x assembler-with-cpp "$here/$name.dts" |

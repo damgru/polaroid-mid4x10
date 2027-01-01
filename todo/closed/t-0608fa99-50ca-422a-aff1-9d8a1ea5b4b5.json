@@ -1,0 +1,19 @@
+{
+  "tadu": 2,
+  "id": "t-0608fa99-50ca-422a-aff1-9d8a1ea5b4b5",
+  "title": "Integrate Android 17 netd idle timer and quota2 in the RK3126 radio and touch SD image",
+  "state": "done",
+  "category": "general",
+  "type": "task",
+  "priority": "high",
+  "created": "2027-01-01",
+  "started": "2027-01-01",
+  "assignees": [
+    "agent:codex"
+  ],
+  "closed": "2027-01-01",
+  "result": "Integrate Android 17 netd idle timer and quota2 in the RK3126 radio and touch SD image",
+  "evidence": [
+    "Linux 7.3.9 clean radio-touch netd build matched the first config and DTB with 13 known BTF warnings. QEMU SD reached second stage and preserved 31116288 sectors. Matched readback passed Android idle and globalAlert probes plus 24 radio tests. Prior SD image failed the QLOG gate. Batch passed 198 with 45 skipped including a successful WPA2 media replay among the passes. Physical radio untested."
+  ]
+}

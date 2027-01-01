@@ -502,6 +502,11 @@ class GuestTests(unittest.TestCase):
                    "--wpa2", "--after-boot", folder / "mid4x10-vm-check",
                    "--http-peer", os.environ["WIFI_WPA2_PEER"], "--no-iwifi",
                    os.environ["WIFI_WPA2_CONSOLE"], folder / "mid4x10-vm-join", *traces]
+        media = os.getenv("WIFI_WPA2_MEDIA")
+        if media:
+            quiet = command.copy()
+            command[3:3] = ["--webview-peer", media, "--netd-alerts", "--peer-range",
+                            "--peer-memfd", "--isolated-renderer", "--peer-play-first"]
         window = os.getenv("WIFI_WPA2_WINDOW") == "1"
         if window:
             command.insert(3, "--link-window")
@@ -510,8 +515,17 @@ class GuestTests(unittest.TestCase):
         if window:
             self.assertIn(b"Station polls:", result.stdout)
             self.assertIn(b"link_window", result.stdout)
+        if media:
+            for check in (b"netd_alerts", b"peer_range", b"webview_peer", b"peer_audio_services"):
+                self.assertIn(check, result.stdout)
+            # Quiet HTTP evidence must reject a run with a WebView launch.
+            result_quiet = subprocess.run(quiet, capture_output=True)
+            self.assertEqual(result_quiet.returncode, 2)
+            self.assertIn(b"after_boot", result_quiet.stdout.splitlines()[-1])
         self.assertIn(b"wpa2_ccmp", result.stdout)
         self.assertIn(b"peer_http", result.stdout)
+        if media:
+            command = quiet  # WebView mode requires --wpa2 at argument parsing.
         command.remove("--wpa2")
         result = subprocess.run(command, capture_output=True)
         self.assertEqual(result.returncode, 2)

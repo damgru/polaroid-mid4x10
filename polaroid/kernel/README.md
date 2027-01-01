@@ -1103,17 +1103,40 @@ frame and power-word patches in `$RNG_SD_OUT.radio-touch-linux`.
 The DT gains the local firmware name and resume quirk. The controller
 stays disabled with no compatible string or power GPIO.
 
+For Android 17 prepare the two pinned ACK files as described under
+[Android global transfer alert](#android-global-transfer-alert). Stop
+after downloading them. Keep the ARM JIT and SLUB changes in VDPU_SRC,
+but leave IDLETIMER and quota2 untouched. The optional `--netd "$ACK"`
+after a radio prefix applies both changes inside the build's own source
+copy. It targets the Android 17 QLOG layout. To reproduce earlier images
+omit both netd options below and use the original `android` check.
+
 ```sh
-JOBS=4 polaroid/kernel/build-sd.sh --radio-touch --android-vdpu-tee-rng-btf \
+JOBS=4 polaroid/kernel/build-sd.sh --radio-touch --netd "$ACK" --android-vdpu-tee-rng-btf \
     "$VDPU_SRC" "$RNG_SD_OUT"
-polaroid/kernel/check-rk312x.sh android "$RNG_SD_OUT"
+polaroid/kernel/check-rk312x.sh android-network "$RNG_SD_OUT"
 touch_dir=$(mktemp -d "$PRIVATE/touch.XXXXXX")
 python3 -B polaroid/extract_touch.py "$STOCK_DTB" "$BOOT" "$RECOVERY" "$touch_dir"
 # Append --dw-silead "$touch_dir/midb147pce51.fw" to the exact-capacity
 # board_sd.py --dw-radio diagnostic before verifying its private output.
-python3 -B polaroid/check_wifi_sd.py --rejoin --h5 --silead "$touch_dir/midb147pce51.fw" \
+python3 -B polaroid/check_wifi_sd.py --netd "$AOSP" --rejoin --h5 --silead "$touch_dir/midb147pce51.fw" \
     "$PRIVATE/lvds-test.raw" "$RNG_SD_OUT" "$PRODUCT" "$RADIO_PRIVATE"
 ```
+
+The network check requires the linked ARM JIT, idle event handler,
+quota2 match and QLOG parameter. After matching the boot slot byte for
+byte, the readback command boots this zImage twice with disposable
+initramfs images and Android userspace tools. One guest tests idle
+events and the other tests the global alert. Both run without a NIC.
+When the SD diagnostic also uses `--dw-power`, add `--power` on readback.
+
+On Linux 7.3.9 the combined power, radio, touch and PL330 diagnostic
+reached Android second-stage init in QEMU. The snapshot left all
+31,116,288 sectors unchanged. Readback matched the kernel and ramdisk,
+then passed both loopback probes and 24 radio tests. The older image
+also matched its inputs, but failed the new QLOG check. Separate boots
+of that kernel rejected idle notifications and lacked NETLINK_NFLOG.
+These checks do not exercise physical radio links or the BootROM.
 
 The check rebuilds the complete ramdisk including Silead before running
 the Wi-Fi and Bluetooth tests. Use the separate disposable I2C test in

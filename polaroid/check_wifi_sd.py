@@ -50,6 +50,8 @@ def check_card(card, build, product, radio):
 
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("--netd", type=Path, metavar="AOSP",
+                        help="also boot the matching SD kernel to test Android idle and quota events")
     parser.add_argument("--power", action="store_true", help="include board AXP192 monitor")
     parser.add_argument("--silead", type=Path, metavar="FIRMWARE",
                         help="reproduce the board-only Silead module and firmware as well")
@@ -65,6 +67,12 @@ def main():
     eth = args.build.resolve() / "net/ethernet/eth.o"
     require(eth.is_file(), "need the full kernel output including net/ethernet/eth.o")
     print("PASS matching zImage and complete guarded radio ramdisk", flush=True)
+    if args.netd:
+        here = Path(__file__).resolve().parent
+        subprocess.run([here / "kernel/check-rk312x.sh", "android-network", args.build], check=True)
+        for flags in ([], ["--quota2"]):
+            subprocess.run([sys.executable, "-B", here / "ram/idletimer.py", *flags,
+                            args.netd, args.product, args.build / "arch/arm/boot/zImage"], check=True)
     with tempfile.TemporaryDirectory() as tmp:
         wifi = Path(tmp) / "r8723bs.ko"
         wifi.write_bytes(modules["lib/modules/r8723bs.ko"])

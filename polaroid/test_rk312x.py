@@ -80,6 +80,26 @@ class Rk312xTest(unittest.TestCase):
             self.verify("linked")
             self.verify("android", symbol)
 
+    def test_android_network_requires_backports_and_logging(self):
+        options = ("BPF_JIT_ALWAYS_ON", "ARM_V7_SLUB_CMPXCHG64", "HAVE_ALIGNED_STRUCT_PAGE",
+                   "NETFILTER_XT_TARGET_IDLETIMER", "NETFILTER_XT_MATCH_QUOTA")
+        functions = SYMBOLS + ("jit_add32", "jit_add64", "jit_fetch_add64", "jit_xchg64",
+                               "jit_cmpxchg64", "idletimer_event", "quota_mt2")
+        config = self.options + "".join(f"CONFIG_{value}=y\n" for value in options)
+        rows = "".join(f"c0000000 t {name}\n" for name in functions) + "c1000000 d qlog_nl_event\n"
+        self.symbols.write_text(rows)
+        for option in options:
+            self.config.write_text(config.replace(f"CONFIG_{option}=y", f"CONFIG_{option}=m"))
+            self.verify("android-network", option)
+        self.config.write_text(config)
+        self.verify("android-network")
+        for symbol in ("idletimer_event", "quota_mt2", "qlog_nl_event"):
+            self.symbols.write_text(rows.replace(symbol, symbol + "_unrelated"))
+            self.verify("android")
+            self.verify("android-network", symbol)
+        self.symbols.write_text(rows.replace(" d qlog", " t qlog"))
+        self.verify("android-network", "qlog_nl_event")
+
     def test_reject_incomplete_or_unrelated_symbols(self):
         self.verify("linked", "System.map")
         rows = [f"c0000000 {kind} {symbol}\n" for symbol, kind in zip(SYMBOLS, "ttTT")]
