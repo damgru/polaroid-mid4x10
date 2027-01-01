@@ -3,6 +3,7 @@ set -eu
 case "$*" in
     "") set -- ;;
     jpeg) set -- --ez jpeg true ;;
+    repeat) set -- --ez repeat true ;;
     *) exit 2 ;;
 esac
 pkg=org.mid4x10.camera2probe

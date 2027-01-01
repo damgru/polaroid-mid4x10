@@ -27,7 +27,8 @@ import java.util.Collections;
 public final class Probe extends Activity {
     private static final String TAG = "MidCamera2Probe";
     private Frames frames;
-    private boolean jpeg;
+    private boolean jpeg, repeat, stopped;
+    private int sequenceId;
     private final Handler main = new Handler(Looper.getMainLooper());
     private final HandlerThread worker = new HandlerThread(TAG);
     private Handler pixels;
@@ -80,7 +81,9 @@ public final class Probe extends Activity {
         if (started) return;
         started = true;
         jpeg = getIntent().getBooleanExtra("jpeg", false);
-        frames = new Frames(jpeg);
+        repeat = getIntent().getBooleanExtra("repeat", false);
+        if (repeat && jpeg) { fail("conflicting modes"); return; }
+        frames = new Frames(jpeg, repeat);
         report("START front 640x480 " + (jpeg ? "JPEG" : "YUV_420_888"));
         main.postDelayed(timeout, 120000);
         if (checkSelfPermission(android.Manifest.permission.CAMERA) != PackageManager.PERMISSION_GRANTED) {
@@ -131,7 +134,8 @@ public final class Probe extends Activity {
         @Override public void onConfigured(CameraCaptureSession active) {
             if (done) { active.close(); return; }
             session = active;
-            report(jpeg ? "STILL quality=" + Frames.QUALITY : "BURST 2");
+            report(repeat ? "REPEAT minimum=" + Frames.MINIMUM :
+                    jpeg ? "STILL quality=" + Frames.QUALITY : "BURST 2");
             try {
                 CaptureRequest.Builder b = camera.createCaptureRequest(
                         jpeg ? CameraDevice.TEMPLATE_STILL_CAPTURE : CameraDevice.TEMPLATE_PREVIEW);
@@ -139,6 +143,8 @@ public final class Probe extends Activity {
                 if (jpeg) {
                     b.set(CaptureRequest.JPEG_QUALITY, Frames.QUALITY);
                     session.captureSingleRequest(b.build(), getMainExecutor(), captures);
+                } else if (repeat) {
+                    sequenceId = session.setSingleRepeatingRequest(b.build(), getMainExecutor(), captures);
                 } else {
                     session.captureBurstRequests(Arrays.asList(b.build(), b.build()), getMainExecutor(), captures);
                 }
@@ -162,8 +168,19 @@ public final class Probe extends Activity {
             pixels.post(() -> {
                 try {
                     frames.result(number, time);
-                    if (frames.complete()) main.post(Probe.this::pass);
+                    progress();
                 } catch (RuntimeException e) { main.post(() -> fail("result " + e)); }
+            });
+        }
+        @Override public void onCaptureSequenceCompleted(CameraCaptureSession s, int id, long last) {
+            if (done || !repeat) return;
+            if (s != session || id != sequenceId || !stopped) { fail("unexpected sequence"); return; }
+            Log.i(TAG, "SEQUENCE last=" + last);
+            pixels.post(() -> {
+                try {
+                    frames.sequence(last);
+                    progress();
+                } catch (RuntimeException e) { main.post(() -> fail("sequence " + e)); }
             });
         }
         @Override public void onCaptureFailed(CameraCaptureSession s, CaptureRequest r, CaptureFailure f) {
@@ -203,16 +220,33 @@ public final class Probe extends Activity {
             } else {
                 int[] rgb = frames.image(time, copy(p[0], true), copy(p[1], false), copy(p[2], false));
                 bitmap = Bitmap.createBitmap(rgb, Frames.WIDTH, Frames.HEIGHT, Bitmap.Config.ARGB_8888);
-                Log.i(TAG, "IMAGE bytes=460800 timestamp=" + time);
+                Log.i(TAG, "IMAGE bytes=460800 timestamp=" + time +
+                        (repeat ? " slot=" + frames.slot() : ""));
             }
             main.post(() -> { if (!done) preview.setImageBitmap(bitmap); });
-            if (frames.complete()) main.post(this::pass);
+            progress();
         } catch (IOException | RuntimeException e) { main.post(() -> fail("image " + e)); }
     }
 
-    private void pass() {
+    private void progress() {
+        if (frames.requestStop()) main.post(() -> {
+            if (done) return;
+            stopped = true;
+            Log.i(TAG, "STOP");
+            try {
+                session.stopRepeating();
+            } catch (CameraAccessException | RuntimeException e) { fail("stop " + e); }
+        });
+        if (frames.complete()) {
+            int count = frames.count();
+            main.post(() -> pass(count));
+        }
+    }
+
+    private void pass(int count) {
         if (done) return;
-        report(jpeg ? "PASS front 640x480 JPEG frames=1 quality=" + Frames.QUALITY
+        report(repeat ? "PASS front 640x480 YUV_420_888 repeating=" + count
+                : jpeg ? "PASS front 640x480 JPEG frames=1 quality=" + Frames.QUALITY
                 : "PASS front 640x480 YUV_420_888 frames=2");
         stop();
     }

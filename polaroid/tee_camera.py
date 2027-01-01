@@ -1,4 +1,4 @@
-"""Camera2 burst after the disposable DW guest has reached the launcher."""
+"""Camera2 capture after the disposable DW guest has reached the launcher."""
 import re
 
 from check_stock import require
@@ -18,7 +18,8 @@ CAMERA_ERROR = re.compile(
 SHELL_ERROR = re.compile(rb"^MID4X10-camera2-error\r*$", re.M)
 
 
-def check_frames(log, *, jpeg=False):
+def check_frames(log, *, jpeg=False, repeat=False):
+    require(not (jpeg and repeat), "conflicting Camera2 modes")
     pids = PID.findall(log)
     require(len(pids) == 1, "expected one Camera2 client")
     lines = MESSAGE.findall(log)
@@ -35,23 +36,43 @@ def check_frames(log, *, jpeg=False):
                 "invalid Camera2 JPEG")
         return
     require(events[:5] == [b"START front 640x480 YUV_420_888", b"DEVICES count=1", b"OPEN front",
-                           b"CONFIGURE 640x480", b"BURST 2"] and len(events) == 10 and events[-1] == PASS,
+                           b"CONFIGURE 640x480", b"REPEAT minimum=8" if repeat else b"BURST 2"],
             "incomplete Camera2 preview")
-    results, images = [], []
+    results, images, slots = [], [], set()
+    stopped = ended = False
     for msg in events[5:-1]:
         result = re.fullmatch(rb"RESULT frame=(\d+) timestamp=([1-9]\d*)", msg)
         if result:
+            require(not ended, "result after Camera2 sequence completion")
             results.append(tuple(map(int, result.groups())))
+        elif repeat and msg == b"STOP":
+            require(not stopped and len(slots) == 2 and min(len(results), len(images)) >= 8,
+                    "invalid Camera2 stop")
+            stopped = True
+        elif repeat and msg.startswith(b"SEQUENCE "):
+            require(stopped and not ended and msg == b"SEQUENCE last=%d" % results[-1][0],
+                    "invalid Camera2 sequence completion")
+            ended = True
         else:
-            image = re.fullmatch(rb"IMAGE bytes=460800 timestamp=([1-9]\d*)", msg)
+            pattern = rb"IMAGE bytes=460800 timestamp=([1-9]\d*)" + (rb" slot=([01])" if repeat else b"")
+            image = re.fullmatch(pattern, msg)
             require(image, "invalid Camera2 image")
             images.append(int(image[1]))
-    require(len(results) == 2 and results[0][0] < results[1][0] and
-            [time for _, time in results] == images and images[0] < images[1], "Camera2 timestamp mismatch")
+            if repeat:
+                slots.add(image[2])
+    if repeat:
+        require(ended and 8 <= len(images) <= 64 and
+                events[-1] == b"PASS front 640x480 YUV_420_888 repeating=%d" % len(images),
+                "incomplete Camera2 repeating preview")
+    else:
+        require(len(images) == 2 and events[-1] == PASS, "incomplete Camera2 burst")
+    require([time for _, time in results] == images and
+            all(a[0] < b[0] and a[1] < b[1] for a, b in zip(results, results[1:])),
+            "Camera2 timestamp mismatch")
 
 
-def check_session(log, *, jpeg=False):
-    check_frames(log, jpeg=jpeg)
+def check_session(log, *, jpeg=False, repeat=False):
+    check_frames(log, jpeg=jpeg, repeat=repeat)
     events = list(MESSAGE.finditer(log))
     require(not SHELL_ERROR.search(log) and not CAMERA_ERROR.search(log, events[0].start()),
             "Camera2 service or shell error")
@@ -65,9 +86,11 @@ def check_session(log, *, jpeg=False):
 
 
 class Camera:
-    def __init__(self, *, jpeg=False):
+    def __init__(self, *, jpeg=False, repeat=False):
         self.offset = None
+        require(not (jpeg and repeat), "conflicting Camera2 modes")
         self.jpeg = jpeg
+        self.repeat = repeat
 
     def observe(self, log, stream):
         if self.offset is None:
@@ -76,7 +99,7 @@ class Camera:
             from tee_image import verify_desktop
             verify_desktop(log)
             self.offset = len(log)
-            mode = b" jpeg" if self.jpeg else b""
+            mode = b" jpeg" if self.jpeg else b" repeat" if self.repeat else b""
             stream.write(b"sh /system/etc/camera2_probe.bin" + mode + b" && "
                          b"logcat -v brief -s MidCamera2Probe:I CameraService:I MidCameraHAL:E "
                          b"CameraDeviceClient:E Camera3-Device:E Camera3-OutputStream:E AndroidRuntime:E "
@@ -102,4 +125,4 @@ class Camera:
             require(marker in log[:self.offset], "missing camera boot evidence " + marker.decode())
         require(not re.search(rb"avc: +denied.*scontext=u:r:(?:hal_camera_default|cameraserver):", log),
                 "camera SELinux denial")
-        check_session(log[self.offset:], jpeg=self.jpeg)
+        check_session(log[self.offset:], jpeg=self.jpeg, repeat=self.repeat)

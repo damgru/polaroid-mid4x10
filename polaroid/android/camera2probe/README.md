@@ -85,7 +85,7 @@ Rebuild the provider with the [vendor JPEG archive](../../kernel/README.md#camer
 the APK and the camera allocator. Add `--dw-camera-jpeg` alongside
 `--dw-camera2 PROVIDER APK` for a fresh run. The equivalent console
 command on a separate prepared VM is `sh /system/etc/camera2_probe.bin jpeg`.
-The two modes share the APK and the default remains a YUV burst.
+All modes share the APK and the default remains a YUV burst.
 
 The app requests a single 640×480 JPEG at quality 90. Require one
 RESULT with that quality, one JPEG message with matching sensor time,
@@ -94,3 +94,21 @@ line must say `PASS front 640x480 JPEG frames=1 quality=90`. The app
 checks both JPEG boundaries, MIME and decoded dimensions in memory.
 The image source remains a virtual pattern. Neither this single output
 nor the preview demonstrates simultaneous streams or API1 support.
+
+## Repeating preview
+
+Add `--dw-camera-repeat` to the DW command with `--dw-camera2 PROVIDER APK`
+or run `sh /system/etc/camera2_probe.bin repeat` on a fresh prepared VM.
+This mode uses one repeating YUV request. It cannot be combined with
+`--dw-camera-jpeg`. Rebuild the APK and restage the guest shell script
+together. Older scripts reject the extra argument, and a burst from
+an older APK cannot satisfy the repeating test.
+
+The app checks all three planes of each 640×480 image, using the first
+luma sample to identify the simulated DMA slot. Frames lost at the
+sensor can cause consecutive images from the same slot. Require both
+slots and at least eight matching image and result pairs before STOP.
+The app calls stopRepeating once, checks the final frame number in
+onCaptureSequenceCompleted and drains outstanding images. Require
+`PASS front 640x480 YUV_420_888 repeating=N` with 8 to 64 frames and
+a clean disconnect. This bounded test does not measure sustained FPS.

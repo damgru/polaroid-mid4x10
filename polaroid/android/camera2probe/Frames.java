@@ -6,12 +6,20 @@ import java.nio.ByteBuffer;
 final class Frames {
     static final int WIDTH = 640, HEIGHT = 480;
     static final byte QUALITY = 90;
+    static final int MINIMUM = 8, LIMIT = 64;
     private final long[] images, results;
+    private final boolean repeat;
+    private boolean stopping, ended;
+    private int slots, lastSlot;
 
     Frames() { this(false); }
 
-    Frames(boolean jpeg) {
-        images = new long[jpeg ? 1 : 2];
+    Frames(boolean jpeg) { this(jpeg, false); }
+
+    Frames(boolean jpeg, boolean repeat) {
+        if (jpeg && repeat) throw new IllegalArgumentException("Conflicting modes");
+        this.repeat = repeat;
+        images = new long[repeat ? LIMIT : jpeg ? 1 : 2];
         results = new long[images.length];
     }
 
@@ -47,13 +55,33 @@ final class Frames {
     }
 
     void result(long number, long time) {
-        if (number <= lastFrame) throw new IllegalArgumentException("Out of order capture");
+        if (ended || number <= lastFrame) throw new IllegalArgumentException("Out of order capture");
         check(resultCount, time, results, images);
         lastFrame = number;
         ++resultCount;
     }
 
-    boolean complete() { return imageCount == images.length && resultCount == results.length; }
+    int slot() { return lastSlot; }
+    int count() { return imageCount; }
+
+    boolean requestStop() {
+        if (!repeat || stopping || Math.min(imageCount, resultCount) < MINIMUM || slots != 3) return false;
+        stopping = true;
+        return true;
+    }
+
+    // Camera2 dispatches completion after the final result. The ImageReader
+    // callbacks are independent and may still have buffers to deliver.
+    void sequence(long number) {
+        if (!stopping || ended || number != lastFrame || imageCount > resultCount)
+            throw new IllegalArgumentException("Unexpected end of capture sequence");
+        ended = true;
+    }
+
+    boolean complete() {
+        if (repeat) return ended && imageCount == resultCount;
+        return imageCount == images.length && resultCount == results.length;
+    }
 
     byte[] jpeg(long time, ByteBuffer input) {
         // The virtual HAL reserves eight bytes of JPEG_MAX_SIZE for the BLOB footer.
@@ -74,10 +102,14 @@ final class Frames {
     }
 
     int[] image(long time, byte[] y, byte[] u, byte[] v) {
-        if (images.length != 2 || y.length != WIDTH * HEIGHT || u.length != y.length / 4 || v.length != u.length)
+        if (images.length == 1 || y.length != WIDTH * HEIGHT || u.length != y.length / 4 || v.length != u.length)
             throw new IllegalArgumentException("Wrong plane size");
-        int slot = imageCount;
-        check(slot, time, images, results);
+        // The first luma sample identifies the virtual DMA slot. A dropped
+        // source frame can leave consecutive captures on the same slot.
+        int slot = repeat ? (y[0] & 255) : imageCount;
+        if (slot > 1 || (ended && imageCount >= resultCount))
+            throw new IllegalArgumentException("Unexpected slot or extra image");
+        check(imageCount, time, images, results);
         int[] rgb = new int[y.length];
         for (int r = 0; r < HEIGHT; ++r) {
             for (int x = 0; x < WIDTH; ++x) {
@@ -91,6 +123,8 @@ final class Frames {
                         clamp(c - 100 * d - 208 * e) << 8 | clamp(c + 516 * d);
             }
         }
+        lastSlot = slot;
+        slots |= 1 << slot;
         ++imageCount;
         return rgb;
     }

@@ -53,7 +53,49 @@ public final class FramesTest {
         rejects(() -> image(new Frames(true), 0, 10, -1));
     }
 
+    private static void repeating() {
+        rejects(() -> new Frames(true, true));
+        Frames stream = new Frames(false, true);
+        rejects(() -> stream.sequence(-1));
+        rejects(() -> image(stream, 2, 1, -1));
+        rejects(() -> image(stream, 1, 1, 2));
+        for (int i = 0; i < 8; ++i) {
+            int slot = i < 3 ? 1 : 0;
+            image(stream, slot, 100 + i, -1);
+            assert stream.slot() == slot && !stream.requestStop();
+            stream.result(i, 100 + i);
+            assert !stream.complete();
+        }
+        assert stream.requestStop() && !stream.requestStop();
+        stream.result(8, 108);
+        rejects(() -> stream.sequence(7));
+        stream.sequence(8);
+        assert !stream.complete();
+        rejects(() -> stream.sequence(8));
+        rejects(() -> stream.result(9, 109));
+        rejects(() -> image(stream, 0, 109, -1));
+        image(stream, 0, 108, -1);
+        assert stream.complete() && stream.count() == 9;
+        rejects(() -> image(stream, 1, 109, -1));
+
+        Frames delayed = new Frames(false, true);
+        for (int i = 0; i < 8; ++i) {
+            delayed.result(i, 100 + i);
+            image(delayed, 0, 100 + i, -1);
+        }
+        assert !delayed.requestStop();
+        delayed.result(8, 108);
+        image(delayed, 1, 108, -1);
+        assert delayed.requestStop() && !delayed.complete();
+        delayed.sequence(8);
+        assert delayed.complete();
+        Frames limit = new Frames(false, true);
+        for (int i = 0; i < 64; ++i) limit.result(i, 100 + i);
+        rejects(() -> limit.result(64, 164));
+    }
+
     public static void main(String[] args) {
+        repeating();
         jpeg();
         Frames f = new Frames();
         f.result(0, 100);

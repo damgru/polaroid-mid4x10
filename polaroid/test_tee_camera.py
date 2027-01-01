@@ -104,6 +104,46 @@ class CameraTest(unittest.TestCase):
             with self.assertRaises(ValueError):
                 check_session(bad)
 
+    @patch("tee_image.verify_desktop")
+    def test_repeating_session_drains_images_after_last_result(self, desktop):
+        camera = Camera(repeat=True)
+        stream = BytesIO()
+        start = b"MID4X10-window-end\r\n"
+        self.assertFalse(camera.observe(start, stream))
+        self.assertIn(b"camera2_probe.bin repeat &&", stream.getvalue())
+        prefix = report().split(b"BURST 2")[0] + b"REPEAT minimum=8\r\n"
+
+        def line(msg):
+            return b"I/MidCamera2Probe(  442): " + msg + b"\r\n"
+
+        log = connected(prefix)
+        for i in range(9):
+            log += line(b"RESULT frame=%d timestamp=%d" % (i, i + 100))
+            if i == 8:
+                log += line(b"SEQUENCE last=8")
+            log += line(b"IMAGE bytes=460800 timestamp=%d slot=%d" % (i + 100, i % 2))
+            if i == 7:
+                log += line(b"STOP")
+        log += line(b"PASS front 640x480 YUV_420_888 repeating=9")
+        self.assertFalse(camera.observe(start + log, stream))
+        self.assertTrue(camera.observe(start + log + CLOSE, stream))
+        check_session(log + CLOSE, repeat=True)
+        with self.assertRaisesRegex(ValueError, "invalid Camera2 stop"):
+            check_session(log.replace(b"slot=0", b"slot=1", 4) + CLOSE, repeat=True)
+        for before, after in ((b"last=8", b"last=7"), (b"slot=1", b"slot=0"),
+                              (b"repeating=9", b"repeating=8"), (b"108 slot", b"107 slot"),
+                              (b"frame=8", b"frame=7"), (line(b"STOP"), b""),
+                              (line(b"SEQUENCE last=8"), b""), (line(b"STOP"), line(b"STOP") * 2)):
+            with self.subTest(before=before), self.assertRaises(ValueError):
+                check_session(log.replace(before, after) + CLOSE, repeat=True)
+        with self.assertRaises(ValueError):
+            check_session(log + CLOSE)
+        with self.assertRaises(ValueError):
+            check_session(connected(report()) + CLOSE, repeat=True)
+        for args in ({}, dict(dw_camera2=(Path("provider"), Path("app")), dw_camera_jpeg=True)):
+            with self.assertRaisesRegex(ValueError, "repeating preview"):
+                early(Path("unused"), dw_camera_repeat=True, **args)
+
     def test_require_dedicated_desktop(self):
         for args in ({}, dict(dw_early_home=True, dw_desktop=Path("test"), dw_lvds=True, dw_web_video=True)):
             with self.assertRaisesRegex(ValueError, "Camera2"):

@@ -552,7 +552,8 @@ def boot(tmp, build, work, card, path, r2, base, blob, *, radio=False, trace_rng
          framework=False, health=False, low_rate=False, usb=False, desktop=False, single_queue=False, dual=False,
          storage_trace=False, wakeup_stats=False, quad=False, loader_regs=None, shared=None,
          trust_nomap=False, dw_card=False, lvds=False, brightness=False, stock_preload=False, early_home=False,
-         web_video=False, web_window=False, pmic_state=None, camera2=False, camera_jpeg=False):
+         web_video=False, web_window=False, pmic_state=None, camera2=False, camera_jpeg=False, camera_repeat=False):
+    require(not camera_repeat or (camera2 and not camera_jpeg), "repeating preview requires YUV Camera2")
     require(not camera_jpeg or camera2, "JPEG requires Camera2")
     require(not camera2 or (early_home and desktop and lvds and not web_video), "invalid Camera2 desktop")
     require(not web_window or web_video, "window sampling requires video")
@@ -565,7 +566,7 @@ def boot(tmp, build, work, card, path, r2, base, blob, *, radio=False, trace_rng
     video = None
     if camera2:
         from tee_camera import Camera
-        video = Camera(jpeg=camera_jpeg)
+        video = Camera(jpeg=camera_jpeg, repeat=camera_repeat)
     if web_video:
         from tee_webvideo import Video
         require(early_home and desktop and lvds, "web video needs the early DW desktop")
@@ -594,7 +595,8 @@ def boot(tmp, build, work, card, path, r2, base, blob, *, radio=False, trace_rng
                     "missing TLB or Rockchip render marker at desktop boot")
     if camera2:
         video.verify(normal)
-        print("PASS Camera2 front JPEG decoded by ImageReader" if camera_jpeg else
+        print("PASS Camera2 repeating preview and sequence completion" if camera_repeat else
+              "PASS Camera2 front JPEG decoded by ImageReader" if camera_jpeg else
               "PASS Camera2 front preview through the framework and ImageReader")
     elif video:
         video.verify(normal)
