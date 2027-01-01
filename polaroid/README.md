@@ -5666,6 +5666,27 @@ request. A missing milestone produces an empty list. Timeout counts
 are a subset of failures. A recovery duration can accompany a failure.
 A partial live log cannot establish that the boot finished without errors.
 
+One pair of quad ARM boots with the same Camera2 fixture passed
+the 98-package comparison. MidWebProbe was the only APK compiled
+during each batch. Elapsed times below are from the first user 0
+storage request, except the duration of recovery setup.
+
+| Event | verify | speed |
+| --- | ---: | ---: |
+| First connection | 155.476 s | 86.131 s |
+| First FUSE thread | 160.987 s | 86.932 s |
+| Mount timeouts | 3 | 2 |
+| Volume notification timeout | 172.997 s | 112.873 s |
+| Recovery setup duration | 12.728 s | 13.113 s |
+| Primary recovery ready | 175.434 s | 115.786 s |
+
+With speed, the second mount timed out 80 ms after the first FUSE
+thread started. A third request started another thread at 98.513 s.
+Both profiles exceeded the notification deadline before recovery
+was ready. These overlapping runs varied in host contention and
+retry intervals. Keep speed experimental. Recheck storage access
+and the recovery path independently of ART selection.
+
 For timing diagnostics add `--qemu-storage-trace` to the SD desktop
 command. It requests a second filtered logcat stream on the disposable
 serial console. To inspect a private capture while the guest is running,
