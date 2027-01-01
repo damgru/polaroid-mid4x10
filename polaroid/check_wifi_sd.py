@@ -59,6 +59,7 @@ def main():
                         help="include disconnect checks and retry station selection after queue refusal")
     parser.add_argument("--disconnect", action="store_true",
                         help="require allocation-free direct disconnect and queued command cleanup")
+    parser.add_argument("--h5-readback", action="store_true", help="include H5 and serdev baud fallback tests")
     parser.add_argument("--h5", action="store_true", help="also require Bluetooth H5 power and UART fixes")
     for name in ("card", "build", "product", "radio"):
         parser.add_argument(name, type=Path)
@@ -83,7 +84,13 @@ def main():
             tests.append("test_wifi_disconnect")
         if args.rejoin:
             tests.append("test_wifi_rejoin")
-        if args.h5:
+        env.pop("H5_TTY_OBJECT", None)
+        if args.h5_readback:
+            tty = args.build.resolve() / "drivers/tty/serdev/serdev-ttyport.o"
+            require(tty.is_file(), "need serdev-ttyport.o from the same kernel build")
+            env["H5_TTY_OBJECT"] = str(tty)
+            tests.append("test_serdev_baud")
+        if args.h5 or args.h5_readback:
             uart = Path(tmp) / "hci_uart.ko"
             uart.write_bytes(modules["lib/modules/hci_uart.ko"])
             env.update(H5_ARM_OBJECT=str(uart.resolve()), H5_UART_CHECK="1")

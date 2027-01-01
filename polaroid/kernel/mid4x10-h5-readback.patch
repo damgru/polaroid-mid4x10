@@ -1,0 +1,26 @@
+--- a/drivers/bluetooth/hci_h5.c
++++ b/drivers/bluetooth/hci_h5.c
+@@ -979 +979,2 @@
+-	if (!serdev_device_set_baudrate(h5->hu->serdev, controller_baudrate)) {
++	if (serdev_device_set_baudrate(h5->hu->serdev, controller_baudrate) !=
++	    controller_baudrate) {
+@@ -1027 +1028 @@
+-	if (!serdev_device_set_baudrate(h5->hu->serdev, 115200))
++	if (serdev_device_set_baudrate(h5->hu->serdev, 115200) != 115200)
+--- a/drivers/tty/serdev/serdev-ttyport.c
++++ b/drivers/tty/serdev/serdev-ttyport.c
+@@ -163 +163,5 @@
+-	struct ktermios ktermios = tty->termios;
++	struct ktermios ktermios;
++
++	down_read(&tty->termios_rwsem);
++	ktermios = tty->termios;
++	up_read(&tty->termios_rwsem);
+@@ -170 +174,6 @@
+-	return ktermios.c_ospeed;
++	/* The UART can fall back to the old rate in tty->termios. */
++	down_read(&tty->termios_rwsem);
++	speed = tty->termios.c_ospeed;
++	up_read(&tty->termios_rwsem);
++
++	return speed;

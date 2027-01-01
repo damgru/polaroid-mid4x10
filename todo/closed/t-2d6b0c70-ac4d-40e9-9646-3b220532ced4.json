@@ -1,0 +1,20 @@
+{
+  "tadu": 2,
+  "id": "t-2d6b0c70-ac4d-40e9-9646-3b220532ced4",
+  "title": "Reject silent UART speed fallback before Realtek H5 SYNC and VQ0 firmware download",
+  "state": "done",
+  "category": "general",
+  "type": "task",
+  "priority": "high",
+  "kind": "task",
+  "created": "2027-01-01",
+  "started": "2027-01-01",
+  "assignees": [
+    "agent:codex"
+  ],
+  "closed": "2027-01-01",
+  "result": "Reject silent UART speed fallback before Realtek H5 SYNC and VQ0 firmware download",
+  "evidence": [
+    "Reproduced 10 failures with previous ARM objects. Rebuilt Linux 7.3.9 hci_uart.ko and serdev-ttyport.o via Kbuild. 11 focused tests passed including five H5 fallback cases and five tty cases. Radio batch 18 passed, 8 skipped. Reapplied three patches to pinned inputs, compared with compiled sources. Optional SD profile only, no physical UART claims."
+  ]
+}

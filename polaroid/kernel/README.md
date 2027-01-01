@@ -1639,6 +1639,31 @@ failed and successful switches. A nonzero return cannot prove the
 physical UART clock rate. QEMU verified the transfer and HCI reset
 with simulated ROM 0 (88 fragments) and ROM 1 (96 fragments).
 
+#### H5 baud readback
+
+For an experimental SD build, insert `--h5-readback` immediately after
+`--radio` or `--radio-touch`, before any `--netd` option. Use
+`check_wifi_sd.py --h5-readback` in place of `--h5` with that same build
+directory. This includes the existing H5 checks and also runs the ARM
+code in `drivers/tty/serdev/serdev-ttyport.o`. The latter is a build
+artifact, tested separately from the module extracted from the card.
+
+Deploy the kernel and H5 module together. The old serdev backend returns
+the requested speed even when the UART driver restores its previous
+setting. The new backend reads the nominal output speed back under the
+termios lock. An old H5 module still accepts any nonzero result. Both
+mixed combinations retain the ordinary success path but neither reliably
+detects silent fallback. The backend change affects all serdev TTY clients
+in this opt-in kernel. The default profiles are unchanged.
+
+ARM replay of the rebuilt module rejected 9600 instead of 115200 before
+SYNC and 115200 instead of 1500000 before firmware transfer for both VQ0
+codes. The backend replay simulates the TTY driver and checks two matching
+rates, two fallbacks and zero. These tests cannot measure UART timing or
+exclude later changes to the port. Full card and board tests are pending.
+
+#### H5 power replay
+
 The test needs Unicorn and LLVM tools. Its ARM32 structure offsets are
 specific to the tested SD kernel configuration. It runs the compiled H5
 open and close code with simulated serdev, GPIO, timer and PM calls.

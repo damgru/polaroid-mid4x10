@@ -5,6 +5,13 @@ radio_profile=
 case ${1:-} in
     --wifi|--radio|--radio-touch) radio_profile=${1#--}; shift ;;
 esac
+h5_readback=false
+if [[ ${1:-} == --h5-readback ]]; then
+    [[ $radio_profile == radio || $radio_profile == radio-touch ]] ||
+        { echo "--h5-readback requires --radio or --radio-touch" >&2; exit 2; }
+    h5_readback=true
+    shift
+fi
 netd_ack=
 if [[ ${1:-} == --netd ]]; then
     [[ -n $radio_profile && -n ${2:-} ]] || { echo "--netd requires a radio profile and ACK directory" >&2; exit 2; }
@@ -48,7 +55,7 @@ if $audio; then codec=true; fi
 if $codec; then iommu=true; fi
 if $iommu; then graphics=true; fi
 if [[ $# != 2 ]]; then
-    echo "Usage: $0 [--wifi|--radio|--radio-touch] [--netd ACK_DIR] [--graphics|--graphics-iommu|--video|--audio|--network|--input|--camera|--usb|--android|--android-vm|--android-btf|--android-vdpu-btf|--android-vdpu-tee-btf|--android-vdpu-tee-rng-btf|--android-vm-btf] LINUX_SOURCE NEW_SD_OUTPUT_DIR" >&2
+    echo "Usage: $0 [--wifi|--radio|--radio-touch] [--h5-readback] [--netd ACK_DIR] [--graphics|--graphics-iommu|--video|--audio|--network|--input|--camera|--usb|--android|--android-vm|--android-btf|--android-vdpu-btf|--android-vdpu-tee-btf|--android-vdpu-tee-rng-btf|--android-vm-btf] LINUX_SOURCE NEW_SD_OUTPUT_DIR" >&2
     exit 2
 fi
 src=$(realpath "$1")
@@ -94,6 +101,9 @@ if [[ -n "$radio_profile" ]]; then
     (cd "$src" && sha256sum --check "$here/mid4x10-wifi-source.sha256")
     if [[ $radio_profile != wifi ]]; then
         (cd "$src" && sha256sum --check "$here/mid4x10-h5-source.sha256")
+        if $h5_readback; then
+            (cd "$src" && sha256sum --check "$here/mid4x10-serdev-source.sha256")
+        fi
     fi
     if [[ $radio_profile == radio-touch ]]; then
         (cd "$src" && sha256sum --check "$here/mid4x10-silead-source.sha256")
@@ -112,7 +122,9 @@ if [[ -n "$radio_profile" ]]; then
         git -C "$src" apply --unidiff-zero "$here/mid4x10-wifi-$patch.patch"
     done
     if [[ $radio_profile != wifi ]]; then
-        for patch in power uart; do
+        h5_patches=(power uart)
+        if $h5_readback; then h5_patches+=(readback); fi
+        for patch in "${h5_patches[@]}"; do
             git -C "$src" apply --unidiff-zero "$here/mid4x10-h5-$patch.patch"
         done
     fi

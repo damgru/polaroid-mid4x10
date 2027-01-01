@@ -36,10 +36,13 @@ class WifiSdTest(unittest.TestCase):
             eth = Path(tmp) / "net/ethernet/eth.o"
             eth.parent.mkdir(parents=True)
             eth.touch()
-            for h5, disconnect, rejoin in product((False, True), repeat=3):
+            tty = Path(tmp) / "drivers/tty/serdev/serdev-ttyport.o"
+            tty.parent.mkdir(parents=True)
+            tty.touch()
+            for h5, disconnect, rejoin in product((False, True, "readback"), (False, True), (False, True)):
                 argv = ["check_wifi_sd", "image", tmp, "product", "private"]
                 if h5:
-                    argv.append("--h5")
+                    argv.append("--h5-readback" if h5 == "readback" else "--h5")
                 if disconnect:
                     argv.append("--disconnect")
                 if rejoin:
@@ -48,7 +51,9 @@ class WifiSdTest(unittest.TestCase):
                 def inspect(command, *, cwd, env, check):
                     self.assertTrue(check)
                     self.assertEqual(Path(env["WIFI_ARM_MODULE"]).read_bytes(), b"wifi")
-                    self.assertEqual("test_h5_power" in command, h5)
+                    self.assertEqual("test_h5_power" in command, bool(h5))
+                    self.assertEqual("test_serdev_baud" in command, h5 == "readback")
+                    self.assertEqual(env.get("H5_TTY_OBJECT"), str(tty) if h5 == "readback" else None)
                     self.assertEqual(command.count("test_wifi_disconnect"), int(disconnect or rejoin))
                     self.assertEqual("test_wifi_rejoin" in command, rejoin)
                     if h5:

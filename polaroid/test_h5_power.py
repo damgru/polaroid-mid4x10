@@ -89,7 +89,7 @@ class H5PowerTest(unittest.TestCase):
             elif name == "msleep":
                 sleeps.append(a)
             elif name == "serdev_device_set_baudrate":
-                result = 0 if uart_error == "baud" else b
+                result = {"baud": 0, "fallback": 9600}.get(uart_error, b)
             elif name == "serdev_device_set_parity":
                 result = -22 if uart_error == "parity" else 0
             else:
@@ -205,7 +205,16 @@ class H5PowerTest(unittest.TestCase):
                 with self.subTest(code=code, accepted=accepted):
                     self.setup_uart(code, accepted)
 
-    def setup_uart(self, code, accepted):
+    @unittest.skipUnless(os.getenv("H5_TTY_OBJECT"), "requires negotiated UART speed check")
+    def test_silent_fallback(self):
+        for wake, runtime_pm in ((0, False), (2, False), (2, True)):
+            with self.subTest(wake=wake, pm=runtime_pm):
+                self.replay(0, False, wake, runtime_pm, uart_error="fallback")
+        for code in (0x04928002, 0x01128002):
+            with self.subTest(code=code):
+                self.setup_uart(code, False, fallback=115200)
+
+    def setup_uart(self, code, accepted, fallback=0):
         from unicorn import Uc, UC_ARCH_ARM, UC_MODE_ARM, UC_HOOK_CODE
         from unicorn.arm_const import (UC_ARM_REG_R0, UC_ARM_REG_R1, UC_ARM_REG_R2, UC_ARM_REG_R3,
                                        UC_ARM_REG_LR, UC_ARM_REG_PC, UC_ARM_REG_SP)
@@ -247,7 +256,7 @@ class H5PowerTest(unittest.TestCase):
                 result = skb
             elif name == "serdev_device_set_baudrate":
                 self.assertEqual((a, b), (serdev, 1500000))
-                result = b if accepted else 0
+                result = b if accepted else fallback
             elif name == "serdev_device_set_flow_control":
                 self.assertEqual((a, b), (serdev, 1))
             elif name == "btrtl_free":
