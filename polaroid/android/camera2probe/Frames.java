@@ -38,12 +38,22 @@ final class Frames {
             throw new IllegalArgumentException("Invalid plane layout");
         ByteBuffer data = input.duplicate();
         byte[] samples = new byte[w * h];
+        if (pixel == 1 && row == w) {
+            data.get(samples);
+            return samples;
+        }
+        // Copy only the accessible span, including on the unpadded final row.
+        byte[] interleaved = pixel == 2 ? new byte[(int)span] : null;
         int start = data.position();
         for (int y = 0; y < h; ++y) {
             int offset = start + y * row;
             if (pixel == 1) {
                 data.position(offset);
                 data.get(samples, y * w, w);
+            } else if (pixel == 2) {
+                data.position(offset);
+                data.get(interleaved);
+                for (int x = 0; x < w; ++x) samples[y * w + x] = interleaved[2 * x];
             } else {
                 for (int x = 0; x < w; ++x) samples[y * w + x] = data.get(offset + x * pixel);
             }

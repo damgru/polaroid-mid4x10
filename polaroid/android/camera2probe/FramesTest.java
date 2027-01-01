@@ -131,7 +131,25 @@ public final class FramesTest {
         rejects(() -> limit.result(64, 164));
     }
 
+    private static void layouts() {
+        for (int step : new int[]{1, 2, 3}) {
+            int row = 320 * step;
+            int end = 5 + 239 * row + 319 * step + 1;
+            ByteBuffer plane = ByteBuffer.allocateDirect(end + 1).position(5).limit(end);
+            byte[] expected = new byte[320 * 240];
+            for (int i = 0; i < expected.length; ++i) {
+                expected[i] = (byte)(i + 17);
+                plane.put(5 + i * step, expected[i]);
+            }
+            assert java.util.Arrays.equals(expected, Frames.plane(plane, row, step, false));
+            assert plane.position() == 5 && plane.limit() == end;
+            plane.limit(end - 1);
+            rejects(() -> Frames.plane(plane, row, step, false));
+        }
+    }
+
     public static void main(String[] args) {
+        layouts();
         paired();
         repeating();
         Frames cached = new Frames(false, true);
