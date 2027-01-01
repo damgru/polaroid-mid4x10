@@ -80,9 +80,17 @@ def embedded_config(kernel):
     return config
 
 
-def check_probe_kernel(kernel, *, sd_wait=False, panel=False):
+def check_probe_kernel(kernel, *, sd_wait=False, panel=False, snapshot=False):
     """Check the actual ARM payload before packaging, independent of the build directory."""
     config = embedded_config(kernel)
+    if snapshot:
+        require(sd_wait and not panel, "snapshot requires an isolated SD wait probe")
+        for key in (b"CONFIG_MODULES", b"CONFIG_I2C", b"CONFIG_I2C_RK3X", b"CONFIG_SYSFS"):
+            require([line for line in config if line.startswith(key + b"=")] == [key + b"=y"],
+                    f"snapshot needs built-in {key.decode()}")
+        require(not any(line.startswith((b"CONFIG_MFD_AXP20X", b"CONFIG_I2C_CHARDEV="))
+                        and line.endswith((b"=m", b"=y")) for line in config),
+                "unexpected PMIC driver or userspace I2C")
     if panel:
         require(sd_wait, "panel requires SD wait")
         for key in (b"CONFIG_ROCKCHIP_IOMMU", b"CONFIG_DRM_FBDEV_EMULATION", b"CONFIG_FB_DEVICE",
@@ -146,17 +154,65 @@ def wait_tree(tree, *, panel_build=None):
         return path.read_bytes()
 
 
-def check_wait_log(log):
+def snapshot_payload(directory, profile):
+    """Use a trusted private kernel build. Never accept a supplied initramfs."""
+    require(profile in ("radio", "camera"), "invalid snapshot profile")
+    module = read_local(directory / "axp192/mid4x10_snapshot.ko", 1 << 20)
+    fields = module.split(b"\0")
+    require(module.startswith(b"\x7fELF\x01\x01\x01") and module[16:20] == b"\x01\x00\x28\x00"
+            and b"name=mid4x10_snapshot" in fields and b"parmtype=camera:bool" in fields
+            and b"alias=of:N*T*Cpolaroid,mid4x10-axp192-snapshot" in fields,
+            "unexpected ARM snapshot module")
+    return build(sd_wait=True, snapshot=module, camera_snapshot=profile == "camera")
+
+
+def probe_tree(directory, *, panel=False, snapshot=None, sd_wait=True):
+    require(not (panel and snapshot), "panel and snapshot are separate profiles")
+    suffix = "snapshot" if snapshot else "wait" if panel else "probe"
+    path = directory / f"rk3126-midb147pce51-{suffix}.dtb"
+    for node, key, expected in [
+        ("/", "compatible", "polaroid,midb147pce51 rockchip,rk3126"),
+        ("/usb@10180000", "dr_mode", "peripheral"),
+        *((f"/mmc@{addr}", "status", "disabled")
+          for addr in ("10214000", "10218000", "1021c000")),
+    ]:
+        result = subprocess.check_output(["fdtget", "-t", "s", path, node, key])
+        require(result.strip() == expected.encode(), f"unexpected probe {node} {key}")
+    tree = read_local(path, BOOT)
+    if not sd_wait:
+        require(not snapshot and not panel, "diagnostics require SD wait")
+        return tree
+    tree = wait_tree(tree, panel_build=directory if panel else None)
+    if snapshot:
+        from check_snapshot import check_snapshot
+        with tempfile.TemporaryDirectory() as tmp:
+            final = Path(tmp) / "snapshot.dtb"
+            final.write_bytes(tree)
+            check_snapshot(final)
+    return tree
+
+
+def check_wait_log(log, *, snapshot=False):
     lines = log.replace(b"\r", b"").splitlines()
     markers = (b"MIDB147PCE51: PID1 ready", b"MIDB147PCE51: binderfs protocol 8 x3 ready",
                b"MIDB147PCE51: diskless SD wait entered")
+    if snapshot:
+        # QEMU virt has no physical I2C0. Reject fabricated samples.
+        loaded = b"MIDB147PCE51: snapshot module loaded"
+        missing = b"MIDB147PCE51: AXP192 unavailable"
+        require([line for line in lines if line.startswith(b"MIDB147PCE51: AXP192")] == [missing]
+                and markers[1] in lines and markers[2] in lines
+                and lines.count(loaded) == 1
+                and lines.index(markers[1]) < lines.index(loaded) < lines.index(missing) < lines.index(markers[2]),
+                "missing or unexpected snapshot result")
     require([line for line in lines if line in markers] == list(markers), "missing SD wait sequence")
     for marker in (b"Kernel panic", b"Restarting system", b"requesting reboot", b"probe failed"):
         require(marker not in log, "SD wait probe failed or restarted")
 
 
-def smoke_wait(kernel, payload, *, panel=False):
-    require(payload == build(sd_wait=True, panel=panel), "unexpected SD wait archive")
+def smoke_wait(kernel, payload, *, panel=False, snapshot=None, directory=None):
+    expected = snapshot_payload(directory, snapshot) if snapshot else build(sd_wait=True, panel=panel)
+    require(payload == expected, "unexpected SD wait archive")
     with tempfile.TemporaryDirectory() as tmp:
         archive = Path(tmp) / "wait.gz"
         archive.write_bytes(payload)
@@ -167,7 +223,7 @@ def smoke_wait(kernel, payload, *, panel=False):
                             "-kernel", kernel, "-initrd", archive, "-append", "console=ttyAMA0 rdinit=/init"],
                            timeout=30, stdin=subprocess.DEVNULL, capture_output=True)
         except subprocess.TimeoutExpired as exc:
-            check_wait_log(exc.stdout or b"")
+            check_wait_log(exc.stdout or b"", snapshot=bool(snapshot))
             print("Diskless PID1 and Binder ready, QEMU still running at 30 seconds")
             return
         raise ValueError("SD wait VM exited early")
@@ -183,23 +239,14 @@ def make_probe(args):
     kernel = read_local(args.build / "arch/arm/boot/zImage", BOOT)
     sd_wait = getattr(args, "sd_wait", False)
     panel = getattr(args, "panel", False)
-    check_probe_kernel(kernel, sd_wait=sd_wait, panel=panel)
-    path = args.build / ("rk3126-midb147pce51-wait.dtb" if panel else "rk3126-midb147pce51-probe.dtb")
-    tree = read_local(path, BOOT)
-    for node, key, expected in [
-        ("/", "compatible", "polaroid,midb147pce51 rockchip,rk3126"),
-        ("/usb@10180000", "dr_mode", "peripheral"),
-        *((f"/mmc@{addr}", "status", "disabled")
-          for addr in ("10214000", "10218000", "1021c000")),
-    ]:
-        result = subprocess.check_output(["fdtget", "-t", "s", path, node, key])
-        require(result.strip() == expected.encode(), f"unexpected probe {node} {key}")
-    if sd_wait:
-        tree = wait_tree(tree, panel_build=args.build if panel else None)
+    snapshot = getattr(args, "snapshot", None)
+    check_probe_kernel(kernel, sd_wait=sd_wait, panel=panel, snapshot=bool(snapshot))
+    tree = probe_tree(args.build, panel=panel, snapshot=snapshot, sd_wait=sd_wait)
     entries = RESOURCE["read_entries"](boot[1])
     second = RESOURCE["write_image"](boot[1], [("rk-kernel.dtb", tree), entries[1]])
     check_resource(second, tree)
-    image = pack(kernel, build(sd_wait=sd_wait, panel=panel), second, BOOT)
+    payload = snapshot_payload(args.build, snapshot) if snapshot else build(sd_wait=sd_wait, panel=panel)
+    image = pack(kernel, payload, second, BOOT)
     embedded, _ = reproduce(image, BOOT, tree)
     start = PAGE + align(len(embedded))
     size, = struct.unpack_from("<I", image, 16)
@@ -207,7 +254,7 @@ def make_probe(args):
         zimage = Path(tmp) / "zImage"
         zimage.write_bytes(embedded)
         if sd_wait:
-            smoke_wait(zimage, image[start:start + size], panel=panel)
+            smoke_wait(zimage, image[start:start + size], panel=panel, snapshot=snapshot, directory=args.build)
         else:
             smoke(zimage, True, image[start:start + size], memory=512)
     return image
@@ -218,6 +265,7 @@ if __name__ == "__main__":
     for name in ("dtb", "boot", "recovery", "build", "output"):
         parser.add_argument(name, type=Path)
     parser.add_argument("--sd-wait", action="store_true", help="repeat USB status without automatic reboot")
+    parser.add_argument("--snapshot", choices=("radio", "camera"), help="isolated AXP192 reading with --sd-wait")
     parser.add_argument("--panel", action="store_true", help="enable the diskless LVDS status pattern with --sd-wait")
     args = parser.parse_args()
     try:

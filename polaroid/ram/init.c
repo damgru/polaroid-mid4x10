@@ -245,8 +245,10 @@ void _start(void)
     const char *ok = "MIDB147PCE51: AXP192 unavailable\n";
     if (ready && devices && binder &&
         syscall5(21, (word)"sysfs", (word)"/sys", (word)"sysfs", 15, 0) == 0) {
-        if (load_module("/mid4x10_snapshot.ko", SNAPSHOT_ARGS))
+        if (load_module("/mid4x10_snapshot.ko", SNAPSHOT_ARGS)) {
+            say("MIDB147PCE51: snapshot module loaded\n");
             ok = snapshot_report();
+        }
         syscall5(52, (word)"/sys", 0, 0, 0, 0);
     }
     say(ok);

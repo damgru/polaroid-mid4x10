@@ -1,0 +1,20 @@
+{
+  "tadu": 2,
+  "id": "t-c22f2621-102e-4ab0-9959-948b7da720c2",
+  "title": "Build and verify a storage-free RK3126 USB wait image for AXP192 camera and radio readings",
+  "state": "done",
+  "category": "general",
+  "type": "task",
+  "priority": "high",
+  "kind": "task",
+  "created": "2027-01-01",
+  "started": "2027-01-01",
+  "assignees": [
+    "agent:codex"
+  ],
+  "closed": "2027-01-01",
+  "result": "Build and verify a storage-free RK3126 USB wait image for AXP192 camera and radio readings",
+  "evidence": [
+    "Built diskless ARM 7.3.9 with only the AXP192 diagnostic module. Radio and camera passed 30 s virt, normal and PMIC fallback simulated SD handoffs plus full 31116288-sector reference checks and USB replug suites. 52 regression tests passed including legacy USB and LVDS. No physical hardware."
+  ]
+}

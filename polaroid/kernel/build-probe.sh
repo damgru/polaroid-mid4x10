@@ -3,15 +3,20 @@
 set -euo pipefail
 stock=false
 sd_wait=false
+snapshot=false
 if [[ ${1:-} == --stock-compat ]]; then
     stock=true
+    shift
+elif [[ ${1:-} == --sd-snapshot ]]; then
+    sd_wait=true
+    snapshot=true
     shift
 elif [[ ${1:-} == --sd-wait ]]; then
     sd_wait=true
     shift
 fi
 if [[ $# != 2 ]]; then
-    echo "Usage: $0 [--stock-compat|--sd-wait] LINUX_SOURCE OUTPUT_DIR" >&2
+    echo "Usage: $0 [--stock-compat|--sd-wait|--sd-snapshot] LINUX_SOURCE OUTPUT_DIR" >&2
     exit 2
 fi
 src=$(realpath "$1")
@@ -26,6 +31,9 @@ build=(make -s -C "$src" O="$out" ARCH=arm LLVM=1)
 cat "$here/probe.config" "$here/rk312x.config" > "$out/combined.config"
 if $sd_wait; then
     sed -i 's/^CONFIG_PANIC_TIMEOUT=.*/CONFIG_PANIC_TIMEOUT=0/' "$out/combined.config"
+fi
+if $snapshot; then
+    printf '%s\n' CONFIG_MODULES=y CONFIG_I2C=y CONFIG_I2C_RK3X=y >> "$out/combined.config"
 fi
 "${build[@]}" KCONFIG_ALLCONFIG="$out/combined.config" allnoconfig
 "$here/check-rk312x.sh" config "$out"
@@ -52,13 +60,30 @@ if grep -Eq '^CONFIG_(BLOCK|MMC|SMP)=[ym]' "$out/.config"; then
     exit 1
 fi
 name=rk3126-midb147pce51-probe
+targets=(zImage)
+if $snapshot; then
+    name=rk3126-midb147pce51-snapshot
+    targets+=(modules)
+    for option in MODULES I2C I2C_RK3X; do
+        grep -Fxq "CONFIG_$option=y" "$out/.config"
+    done
+    if grep -Eq '^CONFIG_(MFD_AXP20X.*|I2C_CHARDEV|USB_DUMMY_HCD)=[ym]' "$out/.config"; then
+        echo 'Unexpected PMIC driver, I2C userspace access or virtual USB host' >&2
+        exit 1
+    fi
+fi
 clang -E -nostdinc -I "$src/include" -I "$src/arch/arm/boot/dts/rockchip" \
     -undef -D__DTS__ -x assembler-with-cpp "$here/$name.dts" |
     dtc -I dts -O dtb -o "$out/$name.dtb" -
 for controller in 10214000 10218000 1021c000; do
     [[ $(fdtget "$out/$name.dtb" "/mmc@$controller" status) == disabled ]]
 done
-"${build[@]}" -j"${JOBS:-4}" zImage
+"${build[@]}" -j"${JOBS:-4}" "${targets[@]}"
+if $snapshot; then
+    python3 -B "$here/../check_snapshot.py" "$out/$name.dtb"
+    "${build[@]}" M="$here/axp192" MO="$out/axp192" MID4X10_SNAPSHOT_ONLY=1 modules
+    test -s "$out/axp192/mid4x10_snapshot.ko"
+fi
 "$here/check-rk312x.sh" linked "$out"
 python3 -B "$here/../ram/smoke.py" --require-binder "$out/arch/arm/boot/zImage"
 python3 -B "$here/../ram/smoke.py" --require-binder --thumb "$out/arch/arm/boot/zImage"

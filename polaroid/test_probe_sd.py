@@ -26,6 +26,18 @@ class WaitCardTest(unittest.TestCase):
         with self.assertRaisesRegex(ValueError, "unexpected PMIC probe path"):
             fallback(selector, stock)
 
+    @unittest.skipUnless(all(os.getenv(k) for k in ("SD_SNAPSHOT_BUILD", "STOCK_PARM",
+                                                   "SD_RADIO_IMAGE", "SD_CAMERA_IMAGE")),
+                         "needs diskless snapshot kernel and both packed diagnostics")
+    def test_snapshot_profiles(self):
+        for profile, other in (("radio", "camera"), ("camera", "radio")):
+            inputs = tuple(Path(os.environ[k]) for k in
+                           ("SD_SNAPSHOT_BUILD", f"SD_{profile.upper()}_IMAGE", "STOCK_PARM"))
+            with self.subTest(profile=profile):
+                probe_sd.validated_probe(*inputs, snapshot=profile)
+                with self.assertRaisesRegex(ValueError, "expected standalone"):
+                    probe_sd.validated_probe(*inputs, snapshot=other)
+
     def test_panic_override(self):
         line = "console=ttyGS0 rdinit=/init mem=512M storagemedia=sd"
         probe_sd.check_wait_args(line)
@@ -60,7 +72,7 @@ class WaitCardTest(unittest.TestCase):
                     inputs = ("build", "image", "parm")
                     self.assertEqual(verify(path, None, probe=inputs, panel=True),
                                      (boot + BOOT) // probe_sd.BLOCK)
-                    validate.assert_called_once_with(*inputs, panel=True)
+                    validate.assert_called_once_with(*inputs, panel=True, snapshot=None)
                     loader.assert_called_once_with(bytes(4 * probe_sd.SLOT))
                     verify(path, None, probe=inputs, zero_gaps=True)
                     gap = offsets[-1] + len(record)

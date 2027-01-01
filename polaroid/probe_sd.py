@@ -17,7 +17,7 @@ from recover_boot_regions import SLOT, STARTS
 from check_stock import BLOCK, BOOT, PAGE, align, inspect, read_local, require
 from fit_sd_image import check_sectors
 from loader_cmdline import android_record, command
-from pack_probe import ROOT, check_probe_kernel, reproduce, wait_tree
+from pack_probe import ROOT, check_probe_kernel, reproduce, probe_tree, snapshot_payload
 from qemu_early import check_sd_medium, regions
 from qemu_handoff import IMAGE, request, run as decompress
 from ram.build import build
@@ -28,13 +28,14 @@ from stock_relocation import exercise
 from stock_slot_reads import BOOT_LBA
 
 
-def unpack(image, tree, *, panel=False):
+def unpack(image, tree, *, panel=False, snapshot=None, directory=None):
     kernel, _ = reproduce(image, BOOT, tree)
-    check_probe_kernel(kernel, sd_wait=True, panel=panel)
+    check_probe_kernel(kernel, sd_wait=True, panel=panel, snapshot=bool(snapshot))
     size = inspect(image, BOOT, tree)[2]
     start = PAGE + align(len(kernel))
     ramdisk = image[start:start + size]
-    require(ramdisk == build(sd_wait=True, panel=panel), "expected standalone no-reboot probe")
+    expected = snapshot_payload(directory, snapshot) if snapshot else build(sd_wait=True, panel=panel)
+    require(ramdisk == expected, "expected standalone no-reboot probe")
     return kernel, ramdisk
 
 
@@ -60,7 +61,7 @@ def check_handoff(path, base, size):
         require(cells(path, "/chosen", "linux,initrd-" + field) == (value,), "wrong probe ramdisk")
 
 
-def observe(sock, syms, *, panel=False, clocks=()):
+def observe(sock, syms, *, panel=False, clocks=(), snapshot=None):
     """Trace PID 1 in an isolated board VM, without substituting a virt DTB."""
     def read(addr, n):
         value = bytes.fromhex(request(sock, f"m{addr:x},{n:x}").decode())
@@ -132,6 +133,14 @@ def observe(sock, syms, *, panel=False, clocks=()):
         else:
             require(key == "sys_clock_nanosleep", "probe failed before wait")
             report = output.removesuffix(panel_marker) if panel else output
+            if snapshot:
+                # The board emulator has no physical AXP192. A loaded module
+                # with no sample is distinct from a failed module insertion.
+                lines = (b"MIDB147PCE51: snapshot module loaded\n"
+                         b"MIDB147PCE51: AXP192 unavailable\n")
+                require(report.endswith(lines + b"MIDB147PCE51: diskless SD wait entered\n"),
+                        "unexpected diskless AXP192 diagnostic")
+                report = report.replace(lines, b"", 1)
             require(re.fullmatch(rb"MIDB147PCE51: ARM init entered\n7\.3\.9[^\n]*\n"
                                  rb"MemTotal:\s+[1-9]\d* kB\nMIDB147PCE51: PID1 ready\n"
                                  rb"MIDB147PCE51: binderfs protocol 8 x3 ready\n"
@@ -154,11 +163,10 @@ def observe(sock, syms, *, panel=False, clocks=()):
     raise ValueError("missing repeated probe waits")
 
 
-def validated_probe(build_dir, probe, parm, *, panel=False):
-    name = "rk3126-midb147pce51-wait.dtb" if panel else "rk3126-midb147pce51-probe.dtb"
-    tree = wait_tree(read_local(build_dir / name, BOOT), panel_build=build_dir if panel else None)
+def validated_probe(build_dir, probe, parm, *, panel=False, snapshot=None):
+    tree = probe_tree(build_dir, panel=panel, snapshot=snapshot)
     image = read_local(probe, BOOT)
-    kernel, ramdisk = unpack(image, tree, panel=panel)
+    kernel, ramdisk = unpack(image, tree, panel=panel, snapshot=snapshot, directory=build_dir)
     require(kernel == read_local(build_dir / "arch/arm/boot/zImage", BOOT), "probe kernel mismatch")
     return tree, image, kernel, ramdisk, android_record(read_local(parm, 4096))
 
@@ -182,8 +190,9 @@ def check_slots(disk, image, record):
 def assemble(args, tmp):
     check_sectors(args.sectors)
     panel = getattr(args, "panel", False)
+    snapshot = getattr(args, "snapshot", None)
     tree, image, kernel, ramdisk, record = validated_probe(
-        args.build, args.probe, args.parm, panel=panel)
+        args.build, args.probe, args.parm, panel=panel, snapshot=snapshot)
     clocks = ()
     if getattr(args, "pmic_fallback", False):
         from stock_pmic import fallback
@@ -228,6 +237,9 @@ def assemble(args, tmp):
     handoff = tmp / "handoff.dtb"
     handoff.write_bytes(blob)
     check_handoff(handoff, base, len(ramdisk))
+    if snapshot:
+        from check_snapshot import check_snapshot
+        check_snapshot(handoff)
     if panel:
         from sd_panel import check_panel
         check_panel(handoff)
@@ -237,7 +249,7 @@ def assemble(args, tmp):
     decompress(jumps[0][4], kernel, r2, raw, blob, external_ramdisk=(base, ramdisk),
                memory_mib=1536, loader_regs=jumps[0], alias_qemu=args.alias_qemu,
                gic_alias=True, diskless_board=True, cntfrq=24000000,
-               after_image=lambda sock: observe(sock, syms, panel=panel, clocks=clocks))
+               after_image=lambda sock: observe(sock, syms, panel=panel, clocks=clocks, snapshot=snapshot))
     return card
 
 
@@ -252,6 +264,7 @@ def save(args):
 
 if __name__ == "__main__":
     parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("--snapshot", choices=("radio", "camera"), help="require the isolated AXP192 wait archive")
     parser.add_argument("--panel", action="store_true", help="verify the LVDS diagnostic framebuffer")
     parser.add_argument("--pmic-fallback", action="store_true",
                         help="simulate U-Boot PMIC selection and apply its APLL writes to QEMU")

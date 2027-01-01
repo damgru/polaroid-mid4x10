@@ -946,10 +946,39 @@ receiver cannot accept the new report in radio mode, and the new
 camera receiver rejects radio reports. Without the new option, old
 and new modules still provide the original REG95H/REG96H format.
 
-These are separate lab artifacts. The normal SD packer intentionally
-does not accept them. Verify the pull-up supply and cold boot conditions
-before considering hardware use. Input-high readings on the running
-factory kernel establish neither voltage nor cold boot power sequencing.
+### Diskless SD rehearsal for the AXP192 samples
+
+The radio development kernel above includes storage support and cannot
+be packed as a diskless probe. Build the dedicated kernel once in a
+fresh directory. Use the private inputs and board emulator from the SD
+wait rehearsal. Keep all outputs outside the repository.
+
+~~~sh
+polaroid/kernel/build-probe.sh --sd-snapshot "$LINUX_SOURCE" "$lab/snapshot"
+for mode in radio camera; do
+  python3 -B polaroid/pack_probe.py --sd-wait --snapshot "$mode" "$STOCK_DTB" \
+    "$STOCK_BOOT" "$STOCK_RECOVERY" "$lab/snapshot" "$lab/$mode.img" || exit 1
+  python3 -B polaroid/probe_sd.py --snapshot "$mode" --sectors 31116288 \
+    --alias-qemu "$BOARD_QEMU" "$lab/snapshot" "$lab/$mode.img" "$STOCK_PARM" \
+    "$SD_SELECTOR" "$RKBIN_INPUTS" "$RKDEV_SRC" "$MINI_LOADER" "$lab/$mode.raw" || exit 1
+  python3 -B polaroid/check_sd_readback.py --reference-only --zero-gaps \
+    --snapshot "$mode" --probe "$lab/snapshot" "$lab/$mode.img" "$STOCK_PARM" \
+    "$lab/$mode.raw" || exit 1
+done
+SD_SNAPSHOT_BUILD="$lab/snapshot" SD_RADIO_IMAGE="$lab/radio.img" \
+  SD_CAMERA_IMAGE="$lab/camera.img" STOCK_PARM="$STOCK_PARM" PYTHONPATH=polaroid \
+  python3 -B -m unittest test_probe_sd.WaitCardTest.test_snapshot_profiles
+~~~
+
+Both modes exclude the panel, block layer, MMC, regular AXP192 driver
+and userspace I2C access. Use a trusted build directory. Validation
+rebuilds the selected archive with its local module and checks the DT
+again after loader changes. A swapped profile fails validation.
+The emulator must load the module and report an unavailable sample
+before entering the wait loop. Only the separate USB loopback test
+below supplies simulated register values. Neither test establishes
+BootROM selection, physical recovery or the pull-up supply at cold
+boot. Verify those before attempting a hardware diagnostic.
 
 To run the same snapshot PID 1 with a virtual AXP192 and both ends of
 the USB connection in a single ARM guest, reuse the patched Linux export

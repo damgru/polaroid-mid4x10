@@ -58,7 +58,8 @@ def identity(name, count, root=Path("/sys/class/block")):
     return os.makedev(int(major), int(minor)), sequence
 
 
-def verify(path, name, *, probe=None, panel=False, zero_gaps=False):
+def verify(path, name, *, probe=None, panel=False, zero_gaps=False, snapshot=None):
+    require(not snapshot or (probe and not panel), "snapshot requires an isolated probe")
     require(probe is not None or (name is not None and not panel), "missing probe inputs")
     require(not zero_gaps or probe is not None, "gap checks require probe inputs")
     require(path.is_file() and not path.is_symlink(), "expected a regular image")
@@ -73,7 +74,7 @@ def verify(path, name, *, probe=None, panel=False, zero_gaps=False):
         sd_idblock.verify(image.read(sd_idblock.SIZE))
         if probe is not None:
             from probe_sd import validated_probe, check_slots
-            _, payload, _, _, record = validated_probe(*probe, panel=panel)
+            _, payload, _, _, record = validated_probe(*probe, panel=panel, snapshot=snapshot)
             check_slots(image, payload, record)
             if zero_gaps:
                 from probe_sd import BOOT, BOOT_LBA, SLOT, STARTS, parameter_slots
@@ -108,6 +109,7 @@ if __name__ == "__main__":
                         help="validate the diskless SD wait kernel, PID 1 and boot slots before reader access")
     parser.add_argument("--zero-gaps", action="store_true",
                         help="also check every unused byte in the diskless probe reference")
+    parser.add_argument("--snapshot", choices=("radio", "camera"), help="require an AXP192 diagnostic with --probe")
     parser.add_argument("--panel", action="store_true", help="expect the LVDS probe with --probe")
     parser.add_argument("--reference-only", action="store_true", help="check --probe without a device")
     parser.add_argument("reader", nargs="?", help="whole disk name from /sys/class/block")
@@ -117,7 +119,8 @@ if __name__ == "__main__":
     if (args.reference_only or args.panel or args.zero_gaps) and not args.probe:
         parser.error("--reference-only, --zero-gaps and --panel require --probe")
     try:
-        count = verify(args.image, args.reader, probe=args.probe, panel=args.panel, zero_gaps=args.zero_gaps)
+        count = verify(args.image, args.reader, probe=args.probe, panel=args.panel, zero_gaps=args.zero_gaps,
+                       snapshot=args.snapshot)
     except (OSError, ValueError, ImportError, subprocess.CalledProcessError) as error:
         parser.exit(1, f"Readback failed: {error}\n")
     if args.reference_only and args.zero_gaps:

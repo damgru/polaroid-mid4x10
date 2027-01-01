@@ -36,6 +36,11 @@ class ProbeConfigTest(unittest.TestCase):
     CONFIG = (b"CONFIG_KERNEL_GZIP=y\nCONFIG_IKCONFIG=y\n# CONFIG_BLOCK is not set\n"
               b"# CONFIG_MMC is not set\n# CONFIG_SMP is not set\n")
 
+    WAIT_KEYS = (b"CONFIG_DEVTMPFS", b"CONFIG_USB_DWC2", b"CONFIG_USB_DWC2_PERIPHERAL",
+                 b"CONFIG_USB_G_SERIAL", b"CONFIG_USB_U_SERIAL", b"CONFIG_ANDROID_BINDER_IPC",
+                 b"CONFIG_ANDROID_BINDERFS", b"CONFIG_COMMON_CLK_ROCKCHIP", b"CONFIG_CLK_RK312X",
+                 b"CONFIG_RESET_CONTROLLER")
+
     @staticmethod
     def image(data):
         kernel = bytearray(96)
@@ -71,22 +76,41 @@ class ProbeConfigTest(unittest.TestCase):
                     check_panic_policy(kernel, alias_vm=True)
 
     def test_sd_wait_needs_usb_and_binder(self):
-        keys = (b"CONFIG_DEVTMPFS", b"CONFIG_USB_DWC2", b"CONFIG_USB_DWC2_PERIPHERAL",
-                b"CONFIG_USB_G_SERIAL", b"CONFIG_USB_U_SERIAL", b"CONFIG_ANDROID_BINDER_IPC",
-                b"CONFIG_ANDROID_BINDERFS", b"CONFIG_COMMON_CLK_ROCKCHIP", b"CONFIG_CLK_RK312X",
-                b"CONFIG_RESET_CONTROLLER")
         timeout = b"CONFIG_PANIC_TIMEOUT=0\n"
-        config = self.CONFIG + timeout + b"".join(k + b"=y\n" for k in keys)
+        config = self.CONFIG + timeout + b"".join(k + b"=y\n" for k in self.WAIT_KEYS)
         for setting in (b"", b"CONFIG_PANIC_TIMEOUT=10\n", b"CONFIG_PANIC_TIMEOUT=-1\n", timeout * 2):
             image = self.image(self.embedded(config.replace(timeout, setting)))
             check_probe_kernel(image)
             with self.subTest(setting=setting), self.assertRaisesRegex(ValueError, "PANIC_TIMEOUT"):
                 check_probe_kernel(image, sd_wait=True)
         check_probe_kernel(self.image(self.embedded(config)), sd_wait=True)
-        for key in keys:
+        for key in self.WAIT_KEYS:
             bad = config.replace(key + b"=y", key + b"=m")
             with self.subTest(key=key), self.assertRaisesRegex(ValueError, key.decode()):
                 check_probe_kernel(self.image(self.embedded(bad)), sd_wait=True)
+
+    def test_snapshot_needs_isolated_sd_wait(self):
+        required = (b"CONFIG_MODULES", b"CONFIG_I2C", b"CONFIG_I2C_RK3X", b"CONFIG_SYSFS")
+        config = (self.CONFIG + b"CONFIG_PANIC_TIMEOUT=0\n" +
+                  b"".join(k + b"=y\n" for k in self.WAIT_KEYS + required))
+
+        def verify(data, **options):
+            check_probe_kernel(self.image(self.embedded(data)), snapshot=True, **options)
+
+        verify(config, sd_wait=True)
+        with self.assertRaises(ValueError):
+            verify(config)
+        with self.assertRaises(ValueError):
+            verify(config, sd_wait=True, panel=True)
+        for key in required:
+            for replacement in (b"", key + b"=m\n"):
+                with self.subTest(key=key, replacement=replacement), self.assertRaises(ValueError):
+                    verify(config.replace(key + b"=y\n", replacement), sd_wait=True)
+        for key in (b"CONFIG_MFD_AXP20X", b"CONFIG_MFD_AXP20X_I2C", b"CONFIG_MFD_AXP20X_RSB",
+                    b"CONFIG_I2C_CHARDEV", b"CONFIG_MMC", b"CONFIG_USB_DUMMY_HCD"):
+            for value in (b"y", b"m"):
+                with self.subTest(key=key, value=value), self.assertRaises(ValueError):
+                    verify(config + key + b"=" + value + b"\n", sd_wait=True)
 
     def test_exclude_virtual_usb_host(self):
         for value in (b"m", b"y"):
@@ -98,6 +122,14 @@ class ProbeConfigTest(unittest.TestCase):
         good = (b"MIDB147PCE51: PID1 ready\r\nMIDB147PCE51: binderfs protocol 8 x3 ready\r\n"
                 b"MIDB147PCE51: diskless SD wait entered\r\n")
         check_wait_log(good)
+        loaded = b"MIDB147PCE51: snapshot module loaded\r\n"
+        missing = b"MIDB147PCE51: AXP192 unavailable\r\n"
+        start = good.index(b"MIDB147PCE51: diskless")
+        check_wait_log(good[:start] + loaded + missing + good[start:], snapshot=True)
+        for report in (b"", loaded, missing, missing + loaded, loaded * 2 + missing,
+                       loaded + missing * 2, loaded + missing + b"MIDB147PCE51: AXP192 00 00\n"):
+            with self.assertRaises(ValueError):
+                check_wait_log(good[:start] + report + good[start:], snapshot=True)
         for bad in (good * 2, good.replace(b"8 x3", b"7 x3"), good + b"requesting reboot",
                     good + b"Kernel panic", good + b"probe failed", good + b"Restarting system"):
             with self.assertRaises(ValueError):
