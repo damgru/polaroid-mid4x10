@@ -160,6 +160,50 @@ class PrivateCopyTest(unittest.TestCase):
                 with self.assertRaisesRegex(ValueError, "cannot read"):
                     pre.read_ext4(source, path + ext)
 
+    def test_media_speed_rejects_full_preopt(self):
+        out = self.source.parent
+        with patch("prepare_vm_copy.raw_system") as raw:
+            with self.assertRaises(ValueError):
+                prepare(self.source, self.output, preopt_out=out, vm_media_speed=out)
+            raw.assert_not_called()
+        self.assertFalse(self.output.exists())
+
+    @unittest.skipUnless(os.getenv("DW_MEDIA_BASE") and os.getenv("DW_MEDIA_OUT"),
+                         "needs a private preoptimized ARM guest and matching AOSP output")
+    def test_media_speed_copy(self):
+        from android import build_apex_preopt as pre
+        source = Path(os.environ["DW_MEDIA_BASE"])
+        out = Path(os.environ["DW_MEDIA_OUT"])
+        apk, = (path for path in pre.targets() if path.endswith("/MediaProvider.apk"))
+        stem = "/system/framework/oat/arm/" + pre.stem(apk)
+        odex, vdex = stem + ".odex", stem + ".vdex"
+        apex = "/system/apex/com.android.mediaprovider.apex"
+
+        def digest():
+            with source.open("rb") as stream:
+                return hashlib.file_digest(stream, "sha256").digest()
+
+        def label(image, path):
+            return subprocess.check_output(["debugfs", "-R", f"ea_get -f /dev/stdout {path} security.selinux",
+                                            image], stderr=subprocess.PIPE)
+
+        before = digest()
+        prepare(source, self.output, vm_media_speed=out)
+        self.assertEqual(digest(), before)
+        self.assertFalse(shared(self.output))
+        for path in (odex, vdex, apex):
+            with self.subTest(path=path):
+                original = label(source, path)
+                self.assertTrue(original)
+                self.assertEqual(label(self.output, path), original)
+        for path in (vdex, apex):
+            with self.subTest(path=path):
+                self.assertTrue(pre.read_ext4(source, path) == pre.read_ext4(self.output, path))
+        old = pre.read_ext4(source, odex)
+        speed = pre.read_ext4(self.output, odex)
+        self.assertTrue(old != speed)
+        pre.verify_art(old, speed, pre.read_ext4(self.output, vdex), apk, pre.tag(old, "classpath"), "speed")
+
     def test_widgets_need_software_guest(self):
         with self.assertRaisesRegex(ValueError, "gatekeeper.nonsecure"):
             prepare(self.source, self.output, widgets=self.source.parent)

@@ -5616,6 +5616,31 @@ Extend the BatteryService command above with either or both flags.
   callback and rejects observed ANRs or storage session failures. This
   does not verify reads or writes to shared storage.
 
+For a prepared DW guest with a local MediaProvider APEX, use the
+following alternative to the full preopt build. The input must already
+have the matching verify ODEX and VDEX. Use a fresh private destination.
+
+~~~sh
+python3 -B polaroid/prepare_vm_copy.py "$DW_MEDIA_BASE" "$PRIVATE/media-speed.raw" \
+    --vm-media-speed "$DW_MEDIA_OUT"
+DW_MEDIA_BASE="$DW_MEDIA_BASE" DW_MEDIA_OUT="$DW_MEDIA_OUT" PYTHONPATH=polaroid \
+    python3 -B -m unittest test_prepare_vm_copy.PrivateCopyTest.test_media_speed_copy
+~~~
+
+`DW_MEDIA_OUT` is the matching Soong OUT directory. This option takes
+the APK from the guest APEX and checks the boot images, reference
+ODEX and class loader dependencies against OUT. It changes only the
+MediaProvider ODEX, requires identical VDEX bytes, preserves the SELinux
+label and checks the final ext4 image. It cannot be combined with
+`--preopt-out`. Reverting means selecting the original VM image.
+The experiment does not change framework timeouts or the board build.
+
+On a pair of disposable 4 GiB cards with the same camera fixture, the
+ARM ODEX was 82468 bytes with verify and 15776024 with speed. The
+difference is storage cost. Check ART selection, first service connection,
+mount retries, volume notification and recovery database setup separately
+before attributing any change in boot time to compilation.
+
 For timing diagnostics add `--qemu-storage-trace` to the SD desktop
 command. It requests a second filtered logcat stream on the disposable
 serial console. To inspect a private capture while the guest is running,

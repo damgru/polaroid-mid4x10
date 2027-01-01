@@ -565,6 +565,58 @@ def stage_launcher(work, tmp, product, *, layout, shadow=False):
             "Wi-Fi ODEX changed during launcher staging")
 
 
+def speed_media(work, tmp, out):
+    """Compile the installed VM MediaProvider, preserving its APEX and VDEX."""
+    from android import build_apex_preopt as pre
+    from audit_image import Ext4
+
+    out = out.resolve(strict=True)
+    system = out / "target/product/mid4x10/system"
+    jobs = pre.targets()
+    path, = (name for name in jobs if name.endswith("/MediaProvider.apk"))
+    libs = jobs[path]
+    for dep in (pre.REF, *("framework/arm/" + v for v in pre.BOOT), *(pre.jar_path(v) for v in libs)):
+        require(pre.read_ext4(work, "/system/" + dep) == (system / dep).read_bytes(),
+                "different MediaProvider dependency: " + dep)
+    ref = (system / pre.REF).read_bytes()
+    apex = "/system/apex/com.android.mediaprovider.apex"
+    container = pre.read_ext4(work, apex)
+    apk = pre.apks(container, [path])[path]
+    host = pre.context([system / pre.jar_path(v) for v in libs])
+    stored = pre.context([f"{v}*{pre.checksum((system / pre.jar_path(v)).read_bytes())}" for v in libs])
+    name = pre.stem(path)
+    base = "/system/framework/oat/arm/" + name
+    target = base + ".odex"
+    vdex = pre.read_ext4(work, base + ".vdex")
+    pre.verify(ref, pre.read_ext4(work, target), vdex, path, stored)
+    fs = Ext4(work)
+    label = fs.label(target)
+    mode = rb"Type: regular\s+Mode:\s+0644\b"
+    require(label in (b"u:object_r:system_file:s0", b"u:object_r:system_file:s0\0")
+            and re.search(mode, fs.read("stat", target)), "unexpected MediaProvider ODEX metadata")
+    odex = tmp / (name + ".odex")
+    with pre.memory_file(apk) as (source, fds):
+        cmd = [*pre.flags(out, system, ref, compiler="speed"),
+               "--dex-file=" + source, "--dex-location=" + path,
+               "--oat-file=" + str(odex), "--class-loader-context=" + host,
+               "--stored-class-loader-context=" + pre.context(libs)]
+        subprocess.run(cmd, pass_fds=fds, cwd=tmp, capture_output=True, check=True,
+                       env={**os.environ, "TMPDIR": str(tmp), "ANDROID_DATA": str(tmp)}, timeout=300)
+    compiled = odex.read_bytes()
+    require(odex.with_suffix(".vdex").read_bytes() == vdex, "MediaProvider VDEX changed")
+    pre.verify(ref, compiled, vdex, path, stored, media_speed=True)
+    (tmp / "media-label").write_bytes(label)
+    commands = (f"rm {target}\nwrite {odex.name} {target}\nsif {target} mode 0100644\n"
+                f"ea_set -f media-label {target} security.selinux\n")
+    result = subprocess.run(["debugfs", "-w", "-f", "-", work.resolve()], cwd=tmp,
+                            input=commands, capture_output=True, text=True, check=True)
+    require(not result.stderr.splitlines()[1:] and fs.label(target) == label
+            and re.search(mode, fs.read("stat", target))
+            and pre.read_ext4(work, target) == compiled
+            and pre.read_ext4(work, base + ".vdex") == vdex
+            and pre.read_ext4(work, apex) == container, "MediaProvider staging failed")
+
+
 def add_preopt(work, tmp, out):
     """Build against this exact image and attach the verified ARM artifacts."""
     from android import build_apex_preopt as pre
@@ -600,7 +652,9 @@ def prepare(source, output, *, lvds_egl=None, low_rate=False, preopt_out=None, w
             vm_layout_launcher=None, vm_shadow_layout_launcher=None, vm_systemui=None,
             vm_web_preopt=None, vm_wakeup_labels=False, vm_split_memfd=None, vm_single_queue=False,
             vm_split_probe=None, vm_media_quota=None, vm_download_probe=None, vm_precompiled_memfd=None,
-            vm_avatar_preopt=None, vm_picker_probe=None, vm_camera_probe=None, vm_camera_gralloc=None):
+            vm_avatar_preopt=None, vm_picker_probe=None, vm_camera_probe=None, vm_camera_gralloc=None,
+            vm_media_speed=None):
+    require(vm_media_speed is None or preopt_out is None, "choose --vm-media-speed or --preopt-out")
     require(vm_camera_gralloc is None or vm_camera_probe is not None,
             "--vm-camera-gralloc requires --vm-camera-probe")
     require(not (vm_codec_memfd and vm_precompiled_memfd is not None),
@@ -678,6 +732,8 @@ def prepare(source, output, *, lvds_egl=None, low_rate=False, preopt_out=None, w
             prepare_policy(work, tmp, vm_install_codec[1] if vm_codec_memfd else vm_precompiled_memfd)
         if low_rate:
             add_indicator(work, tmp)
+        if vm_media_speed is not None:
+            speed_media(work, tmp, vm_media_speed)
         if preopt_out is not None:
             add_preopt(work, tmp, preopt_out)
         if vm_split_probe is not None:
@@ -703,6 +759,8 @@ if __name__ == "__main__":
                         help="replace only VKMS EGL in a private nonsecure VM with Rockchip EGL")
     parser.add_argument("--low-rate", action="store_true",
                         help="add the silent 192x32 boot indicator to a software HAL VM without /system/media")
+    parser.add_argument("--vm-media-speed", type=Path, metavar="OUT",
+                        help="compile only the existing VM MediaProvider for Cortex-A7")
     parser.add_argument("--preopt-out", type=Path, metavar="OUT",
                         help="preverify 21 APEX apps using the matching Android build output")
     parser.add_argument("--widgets", type=Path, metavar="AOSP",
@@ -765,7 +823,7 @@ if __name__ == "__main__":
                         help="limit ordinary broadcasts in an existing low RAM no-pulse userdebug VM")
     args = parser.parse_args()
     prepare(args.source, args.output, lvds_egl=args.lvds_egl, low_rate=args.low_rate,
-            preopt_out=args.preopt_out, widgets=args.widgets, vm_logcat=args.vm_logcat, vm_wake=args.vm_wake,
+            preopt_out=args.preopt_out, vm_media_speed=args.vm_media_speed, widgets=args.widgets, vm_logcat=args.vm_logcat, vm_wake=args.vm_wake,
             vm_render_other=args.vm_render_other, vm_timed_render_other=args.vm_timed_render_other,
             vm_repeat=args.vm_repeat, vm_gesture=args.vm_gesture, vm_skip_pulse=args.vm_skip_pulse,
             vm_single_queue=args.vm_single_queue,
