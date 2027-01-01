@@ -112,6 +112,11 @@ checks both JPEG boundaries, MIME and decoded dimensions in memory.
 The image source remains a virtual pattern. Neither this single output
 nor the preview demonstrates simultaneous streams or API1 support.
 
+The full Android 17 ARMv7 guest returned a 35905-byte JPEG at quality
+90. ImageDecoder confirmed 640×480 and the ImageReader timestamp
+matched the capture result. This run ended at the frame PASS marker.
+It did not check session closure or presentation on the display.
+
 ## Repeating preview
 
 Add `--dw-camera-repeat` to the DW command with `--dw-camera2 PROVIDER APK`
