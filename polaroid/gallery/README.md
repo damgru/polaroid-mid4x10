@@ -210,5 +210,10 @@ uruchomiono `am start -W -a android.provider.action.PICK_IMAGES -t 'image/*'`.
 Android zwrócił `Status: ok` i zgłosił aktywne okno PhotoPickerActivity.
 Czas uruchomienia zgłoszony przez Androida wyniósł 42,261 s. Obraz na
 panelu zmienił się później. Ostatnie cztery klatki były identyczne.
-Lista jest pusta. [Próba przekazania zdjęcia drugiej aplikacji](../README.md#cross-app-android-17-photo-picker-check)
-odbywa się w osobnym uruchomieniu.
+Lista jest pusta.
+
+Kadr `picker-reader.png` pochodzi z [próby z dwiema aplikacjami](../README.md#cross-app-android-17-photo-picker-check)
+w innym uruchomieniu. Pierwsza zapisała i ponownie odczytała obraz.
+Druga wyświetliła „Waiting for photo selection” przed pojawieniem się
+systemowego selektora na panelu. Po wyborze pliku zaktualizuj galerię,
+gdy czytnik potwierdzi uprawnienia i porówna wszystkie piksele.

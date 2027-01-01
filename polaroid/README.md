@@ -6282,4 +6282,8 @@ The shell checks the installed APK, process and focused window. Only
 picker, a successful activity launch or a thumbnail alone is insufficient.
 
 The host verified both signatures, distinct package identities, target
-API 37, staging and ext4 integrity. Selection in the guest is pending.
+API 37, staging and ext4 integrity. In a userdebug ARMv7 guest the publisher
+verified all 57,600 pixels. The second APK installed and launched the
+system picker. Android confirmed focus on PhotoPickerActivity. The Recent
+section showed an unfilled thumbnail before the VM process ended. No
+selection or grant was confirmed in that run.

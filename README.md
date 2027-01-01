@@ -56,9 +56,11 @@ W tej próbie Android połączył się z testową siecią WPA2, dostał adres pr
 | --- | --- |
 | [![Aplikacja potwierdza ponowny odczyt, porównanie 57 600 pikseli i usunięcie pliku](polaroid/gallery/download-deleted.png)](polaroid/gallery/download-deleted.png) | [![Systemowe Pliki pokazują pusty katalog Downloads z komunikatem No items](polaroid/gallery/downloads-empty.png)](polaroid/gallery/downloads-empty.png) |
 
-| Systemowy wybór zdjęć · ekran przed wyborem pliku |
-| --- |
-| [![Android 17 pokazuje zakładki Photos i Albums oraz informację o dostępie tylko do wybranych zdjęć](polaroid/gallery/photo-picker.png)](polaroid/gallery/photo-picker.png) |
+| Druga aplikacja czeka na zdjęcie | Systemowy wybór zdjęć · ekran przed wyborem pliku |
+| --- | --- |
+| [![Komunikat Waiting for photo selection w aplikacji odczytującej](polaroid/gallery/picker-reader.png)](polaroid/gallery/picker-reader.png) | [![Android 17 pokazuje zakładki Photos i Albums oraz informację o dostępie tylko do wybranych zdjęć](polaroid/gallery/photo-picker.png)](polaroid/gallery/photo-picker.png) |
+
+W [próbie z dwiema aplikacjami](polaroid/README.md#cross-app-android-17-photo-picker-check) pierwsza potwierdziła zgodność 57 600 pikseli po zapisie. Druga otworzyła systemowy wybór zdjęć. Weryfikacja dostępu do pliku przez drugą aplikację pozostaje otwarta. Prawy kadr pochodzi z wcześniejszej próby.
 
 | Otwieranie aplikacji testowej | WebView · nieudana próba odtwarzania |
 | --- | --- |

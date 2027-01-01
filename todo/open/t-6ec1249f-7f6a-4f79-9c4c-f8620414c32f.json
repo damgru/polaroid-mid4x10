@@ -13,6 +13,7 @@
   ],
   "notes": [
     "Both APK signatures verified with distinct signers and package IDs. No requested permissions. Guest ext4 readback, e2fsck and card comparison passed. Added negative staging tests. Cold guest launched for publication and selection.",
-    "First QEMU cold launch via PICK_IMAGES reported 42261 ms and focused PhotoPickerActivity. Last four WIN0 captures identical with empty grid. Published the reviewed capture. Grant and cross-app decode require the separate fixture run."
+    "First QEMU cold launch via PICK_IMAGES reported 42261 ms and focused PhotoPickerActivity. Last four WIN0 captures identical with empty grid. Published the reviewed capture. Grant and cross-app decode require the separate fixture run.",
+    "Two signed guest apps installed. Publisher reopened and verified 57600 pixels. Reader launched PhotoPickerActivity and system focus confirmed. Recent showed an empty thumbnail before VM exited with signal 15. No grant proof. Next isolated boot gates a tap on picker focus and checks the reader marker."
   ]
 }
