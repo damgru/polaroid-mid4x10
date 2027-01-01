@@ -90,6 +90,7 @@ def main():
     parser.add_argument("--apex", action="store_true", help="QEMU only: verify runtime APEX and EROFS")
     parser.add_argument("--usb-disconnect", action="store_true", help="use test-only DWC2 pull-up simulation")
     parser.add_argument("--usb", type=Path, help="QEMU only: USB build with dummy_hcd")
+    parser.add_argument("--camera-metadata", action="store_true", help="drive the JPEG probe with native Android request packets")
     parser.add_argument("--camera-jpeg", action="store_true", help="encode and decode captured VGA frames with Android libjpeg")
     parser.add_argument("--camera-gralloc", action="store_true", help="copy captured frames into Android gralloc buffers")
     parser.add_argument("--camera-client", action="store_true", help="test CIF from ARM Bionic with --camera")
@@ -198,6 +199,8 @@ def main():
         parser.error("--usb-disconnect requires --usb")
     if args.usb and (not args.product or not args.first_stage or args.input or args.radio):
         parser.error("--usb requires --product and --first-stage without input or radio probes")
+    if args.camera_metadata:
+        args.camera_jpeg = True
     if args.camera_jpeg:
         if not (args.camera and args.product):
             parser.error("--camera-jpeg requires --camera and --product")
@@ -206,6 +209,11 @@ def main():
         sources.extend(["-DCAMERA_JPEG", "-I", args.aosp / "external/libjpeg-turbo",
                         here / "camera_jpeg_probe.c", here.parent / "android/MidCameraJpeg.c",
                         args.product / "system/lib/libjpeg.so"])
+    if args.camera_metadata:
+        sources.extend(["-DCAMERA_METADATA_TEST", "-I", args.aosp / "system/media/camera/include",
+                        "-I", args.aosp / "system/core/libcutils/include",
+                        here / "camera_metadata_probe.c", here.parent / "android/MidCameraMetadata.c",
+                        args.product / "system/lib/libcamera_metadata.so"])
     if args.camera_gralloc:
         if not (args.camera and args.gralloc):
             parser.error("--camera-gralloc requires --camera and --gralloc")
@@ -470,7 +478,10 @@ def main():
         if args.camera_jpeg:
             from mesa_files import system_libraries
             present = {Path(path).name for path, _, _ in extra if path.endswith(".so")}
-            extra.extend(system_libraries(args.product, ["libjpeg.so"], present))
+            libraries = ["libjpeg.so"]
+            if args.camera_metadata:
+                libraries.append("libcamera_metadata.so")
+            extra.extend(system_libraries(args.product, libraries, present))
         if args.input:
             if args.power:
                 for name in ("mid4x10_power.ko", "mid4x10_power_test.ko"):
@@ -587,6 +598,8 @@ def main():
                                     b"CIF DMA-BUF reader verified four frames"])
                 if args.camera_jpeg:
                     markers.append(b"CIF JPEG four VGA blobs decoded")
+                    if args.camera_metadata:
+                        markers.append(b"CIF Android request and result metadata verified")
                     if args.camera_gralloc:
                         markers.append(b"CIF JPEG gralloc BLOB reimport verified")
                         for line in log.splitlines():

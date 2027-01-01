@@ -144,7 +144,13 @@ static int capture(int fd, unsigned fourcc)
             CHECK(matches(maps[i][j], size[j], j, i));
         }
         CHECK(share(fd, maps, size, i));
-#ifdef CAMERA_JPEG
+#ifdef CAMERA_METADATA_TEST
+        extern int camera_metadata_capture(const uint8_t *, const uint8_t *, int, int64_t, int);
+        CHECK((b.flags & V4L2_BUF_FLAG_TIMESTAMP_MASK) == V4L2_BUF_FLAG_TIMESTAMP_MONOTONIC);
+        int64_t ns = (int64_t)b.timestamp.tv_sec * 1000000000 + b.timestamp.tv_usec * 1000;
+        CHECK(camera_metadata_capture(maps[i][0], maps[i][1], fourcc == V4L2_PIX_FMT_NV16M,
+                                      ns, i ? 92 : 95));
+#elif defined(CAMERA_JPEG)
         extern int camera_jpeg_probe(const uint8_t *, const uint8_t *, int);
         CHECK(camera_jpeg_probe(maps[i][0], maps[i][1], fourcc == V4L2_PIX_FMT_NV16M));
 #endif
@@ -188,8 +194,15 @@ int camera_client(void)
     CHECK(fd >= 0 && !ioctl(fd, VIDIOC_QUERYCAP, &cap));
     CHECK(!memcmp(cap.driver, "virtual-cif", sizeof("virtual-cif")));
     CHECK((cap.device_caps & required) == required);
+#ifdef CAMERA_METADATA_TEST
+    extern int camera_metadata_probe(void);
+    CHECK(camera_metadata_probe());
+#endif
     CHECK(capture(fd, V4L2_PIX_FMT_NV12M));
     CHECK(capture(fd, V4L2_PIX_FMT_NV16M));
+#ifdef CAMERA_METADATA_TEST
+    dprintf(1, "CIF Android request and result metadata verified\n");
+#endif
 #ifdef CAMERA_GRALLOC
     dprintf(1, "CIF flexible gralloc import verified\n");
 #endif

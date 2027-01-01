@@ -125,6 +125,9 @@ int gralloc_camera_frame(const uint8_t *y, const uint8_t *uv, unsigned slot, int
     CHECK(mesa && u_gralloc_get_type(mesa) == U_GRALLOC_TYPE_CROS);
     int ret = check_yuv((const gralloc_module_t *)module, allocator, mesa, 640, 480,
                         HAL_PIXEL_FORMAT_YCbCr_420_888, GRALLOC_USAGE_HW_CAMERA_WRITE, &frame);
+    if (!ret)
+        ret = check_yuv((const gralloc_module_t *)module, allocator, mesa, 640, 480,
+                        HAL_PIXEL_FORMAT_IMPLEMENTATION_DEFINED, GRALLOC_USAGE_HW_CAMERA_WRITE, &frame);
     u_gralloc_destroy(&mesa);
     CHECK(gralloc_close(allocator) == 0);
     return ret;

@@ -1,0 +1,19 @@
+{
+  "tadu": 2,
+  "id": "t-0443d35c-a64e-4e0d-a6b4-325a6f5c9ac6",
+  "title": "Build and validate native Android camera characteristics and preview/still request metadata for GC0329",
+  "state": "done",
+  "category": "general",
+  "type": "task",
+  "priority": "high",
+  "created": "2027-01-01",
+  "started": "2027-01-01",
+  "assignees": [
+    "agent:codex"
+  ],
+  "closed": "2027-01-01",
+  "result": "Build and validate native Android camera characteristics and preview/still request metadata for GC0329",
+  "evidence": [
+    "Two ARMv7 QEMU guests verified native metadata with Android 17 libcamera_metadata. Four JPEG requests per run at quality 95 and 92 with V4L2 timestamps, result sizes and negative packet tests. Combined guest tested both preview buffer formats. 27 host tests passed. No provider registration or physical timing claim."
+  ]
+}

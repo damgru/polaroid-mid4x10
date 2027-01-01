@@ -3412,6 +3412,32 @@ With a host C compiler and libjpeg development headers, run
 `PYTHONPATH=polaroid python3 -B -m unittest test_camera_jpeg` to check
 padded strides, exact fits, short allocations and quality limits.
 
+#### Native Android camera metadata
+
+Replace `--camera-jpeg` with `--camera-metadata` in the isolated ARM test.
+For the combined test rebuild the gralloc probe, then add
+`--camera-metadata` to the `--camera-gralloc` command above. Look for
+`CIF Android request and result metadata verified`. Both variants link
+the product's ARM libcamera_metadata. The probe packs and reads back
+the front-facing, orientation-zero GC0329 profile and preview and still
+templates. It rejects truncated packets, missing or duplicate quality,
+invalid intent and out-of-range quality. Still requests select 95 or 92
+for each pair of frames. Each result carries the JPEG payload length
+checked against the CameraBlob footer, requested quality and the
+monotonic V4L2 timestamp converted to nanoseconds. The driver timestamps
+buffer completion, so this is not yet a measured exposure start.
+
+The simulation advertises 640×480 YUV, implementation-defined preview
+and BLOB to the probe only. Its minimum frame duration uses the reference
+driver's 15 fps preview target. The two-frame JPEG stall is a test
+assumption. Measure both on the board before registration. In the
+combined test both preview formats resolve to NV12 and the client checks
+every active byte after import. The isolated test uses minigbm directly.
+The separate desktop VKMS import validation still excludes two-plane
+NV12. The system image contains cameraserver but has no board camera
+provider registered. These packets are a subset for bring-up and make
+no Camera2 hardware level or backward compatibility claim.
+
 The RK3126 fallback allocation now uses the sum of the two plane sizes.
 NV12M requests 460800 bytes instead of 614400. NV16M still requests
 614400 bytes. These are allocation requests before allocator rounding.
