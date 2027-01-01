@@ -1,0 +1,13 @@
+{
+  "tadu": 2,
+  "id": "t-0928ac7e-e452-49ff-b087-11c8aec4dbd4",
+  "title": "Diagnose AudioFlinger createTrack timeout in Android 17 ARM WebView playback",
+  "state": "pending",
+  "category": "general",
+  "type": "bug",
+  "priority": "high",
+  "created": "2027-01-01",
+  "notes": [
+    "TimeCheck reported createTrack after a 6 s plus 4 s budget. Binder had already returned to joinThreadPool when sampled. Measure track allocation and scheduling before changing product settings."
+  ]
+}

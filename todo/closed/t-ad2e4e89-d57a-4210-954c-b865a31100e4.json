@@ -2,7 +2,7 @@
   "tadu": 2,
   "id": "t-ad2e4e89-d57a-4210-954c-b865a31100e4",
   "title": "Detect Wi-Fi VM BOOT_COMPLETED without polling the system log every 25 seconds",
-  "state": "in_progress",
+  "state": "done",
   "category": "general",
   "type": "task",
   "priority": "high",
@@ -15,5 +15,10 @@
     "AOSP UserController.java:1145 uses Slogf.i through Slog.i and LOG_ID_SYSTEM. Logcat matches the message before formatting and exits after one match. sh -n, four shell harness tests and replay of the wpa952 user 0 event passed. Pending fresh QEMU boot with the new gate.",
     "Also poll for focus and Wi-Fi readiness immediately in the private media test while retaining the delayed attempts on misses.",
     "New join and gate scripts staged and read back on disposable ext4, e2fsck passed. Fresh hwsim trial queued. Host tests passed for broadcast fallback, immediate status and delayed retries."
+  ],
+  "closed": "2027-01-01",
+  "result": "Detect Wi-Fi VM BOOT_COMPLETED without polling the system log every 25 seconds",
+  "evidence": [
+    "Fresh QEMU UID trace observed user 0 broadcast in 1.825 seconds and connect request 11.614 seconds after Launcher focus including the 8 second scan. Prior boot SystemUI ANR tracked separately. Broadcast fallback and peer polling regression tests passed."
   ]
 }

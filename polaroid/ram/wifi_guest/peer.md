@@ -424,3 +424,32 @@ uses the network ID for its idle timer label. The checker now correlates
 the 15-second timer with a preceding successful networkAddInterface call
 from the same netd process. Filtered historical traces without interface
 assignments still require label 100. Both global alert calls remain required.
+
+### Cache and startup experiments
+
+| Extended hwsim trial | LMKD kills from provider to VP9 readiness | Reported anonymous RSS (KiB) | Audio result |
+| --- | ---: | ---: | --- |
+| Default process budget | 1 | 22,412 | Uninterrupted |
+| Eight cached processes | 2 | 47,152 | AudioFlinger createTrack timeout, audioserver restarted |
+
+The second guest confirmed the limit through ActivityManager before
+connecting. The player reached the last frame and reported Opus activity
+after recovery. The combined check correctly failed audio continuity.
+One pair under variable host load cannot establish causation. Keep the
+product defaults and retain the original watchdog.
+
+A separate boot with the streaming log reader recorded the end of the
+user 0 broadcast at 11:18:09.407 guest time and the shell observation
+at 11:18:11.232. The connect request followed launcher focus by 11.614 s,
+including the eight-second scan. These are detection intervals only.
+SystemUI had already restarted after a content provider ANR during boot.
+Check that independently with the same console and UID logs.
+
+```sh
+python3 polaroid/check_framework_boot.py --systemui "$CONSOLE" "$OLDEST_LOG" "$NEXT_LOG" "$LATEST_LOG"
+```
+
+That guest subsequently passed the combined peer check with
+`--peer-play-first` and reused all 96 installed app artifacts. The
+independent SystemUI check rejected the second process start. Playback
+after recovery does not establish a stable desktop boot.

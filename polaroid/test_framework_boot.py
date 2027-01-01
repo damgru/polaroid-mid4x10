@@ -59,6 +59,7 @@ class FrameworkBootTest(unittest.TestCase):
         for bad in (start + log, log.replace(fork, b""), log.replace(reply, b""), log.replace(done, b""),
                     start + fork + done + reply, log.replace(b"1063 1063", b"1063 1064", 1),
                     log.replace(b"10064", b"10065", 1), log.replace(b"680 731", b"681 731"),
+                    log + b"I am_anr  : [0,1063,com.android.systemui,1,ContentProvider not responding]",
                     log + b"I am_anr: [0,1063,com.android.systemui,1,timeout]",
                     log + b"I am_crash: [1063,0,com.android.systemui,1,error]",
                     log + b"I am_proc_died: [0,1063,com.android.systemui,1]"):

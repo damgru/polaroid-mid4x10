@@ -95,7 +95,7 @@ def check_systemui(log, prefix, server):
         match = re.compile(main + event + rb"\r?$", re.MULTILINE).search(log, offset)
         require(match, "missing or misordered SystemUI milestone: " + event.decode())
         offset = match.end()
-    require(not re.search(rb"(?:am_(?:anr|crash|proc_died): \[[^\n]*,|ANR in )" + name + rb"(?=[,\]\s]|$)",
+    require(not re.search(rb"(?:am_(?:anr|crash|proc_died) *: \[[^\n]*,|ANR in )" + name + rb"(?=[,\]\s]|$)",
                           log), "SystemUI crash, ANR or process death")
 
 

@@ -1,0 +1,18 @@
+{
+  "tadu": 2,
+  "id": "t-69caef19-8504-4a30-a038-6c73342ff55b",
+  "title": "Diagnose SystemUI content provider ANR during quad ARM Android 17 boot before Wi-Fi",
+  "state": "in_progress",
+  "category": "general",
+  "type": "bug",
+  "priority": "high",
+  "created": "2027-01-01",
+  "started": "2027-01-01",
+  "assignees": [
+    "agent:codex"
+  ],
+  "notes": [
+    "A cold peer test logged ActivityManager ANR in com.android.systemui, ContentProvider not responding, before the end of the user 0 broadcast. Identify the provider and measure an isolated repeat.",
+    "Confirmed SystemUI died and restarted before BOOT_COMPLETED. Framework audit rejected the second start. Regression now also rejects the padded am_anr tag emitted by Android even without the later error report. Provider identity unresolved."
+  ]
+}
