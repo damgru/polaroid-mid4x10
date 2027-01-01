@@ -161,13 +161,26 @@ class StorageTraceTest(unittest.TestCase):
         ready = b"122.102 80 82 I DatabaseBackupAndRecovery: Successfully set up backup and recovery for volume: external_primary\n"
         log = bound + REQUEST + found + stores + elapsed + ready
         self.assertEqual(timeline(log)[-1], (2104, "recovery-after-fuse 1100 ms"))
+        marker = (b"121.900 80 82 I FuseDaemon: Leveldb connection timing us batch=900321 "
+                  b"internal=825000 external=900000 ownership=300100\n")
+        measured = log.replace(stores, marker + stores)
+        self.assertEqual(timeline(measured)[-4:], [
+            (2104, "leveldb-open-batch 900321 us"), (2104, "leveldb-open-internal 825000 us"),
+            (2104, "leveldb-open-external_primary 900000 us"), (2104, "leveldb-open-ownership 300100 us")])
+        for bad in (marker * 2, marker.replace(b"80 82", b"80 83"), marker.replace(b"80 82", b"81 82"),
+                    marker.replace(b"900321", b"901000"), marker.replace(b"900000", b"900322"),
+                    marker.replace(b"300100", b"-1"), marker.replace(b"300100", b"card")):
+            self.assertEqual(timeline(measured.replace(marker, bad)), timeline(log))
+        self.assertEqual(timeline(log.replace(stores, stores + marker)), timeline(log))
         for old, new in ((found, b""), (found, found.replace(b"external_primary", b"private")),
                          (stores, stores.replace(b"80 82", b"80 83", 1)),
                          (stores, stores + stores), (b"ownership", b"internal"),
                          (elapsed, elapsed + elapsed), (b":2100", b":100"),
                          (ready, ready.replace(b"80 82", b"80 84")), (ready, b""),
                          (ready, ready.replace(b"Successfully set up", b"Failure in setting up"))):
-            self.assertFalse(any(name.startswith("recovery-after-fuse") for _, name in timeline(log.replace(old, new))))
+            for data in (log, measured):
+                self.assertFalse(any(name.startswith(("recovery-after-fuse", "leveldb-open-"))
+                                     for _, name in timeline(data.replace(old, new))))
 
     def test_serial_filter_keeps_storage_and_recovery_markers(self):
         self.assertLess(len(secure_guest.STORAGE_LOG), 1024)

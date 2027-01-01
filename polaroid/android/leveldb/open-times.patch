@@ -1,0 +1,41 @@
+--- a/jni/FuseDaemon.cpp
++++ b/jni/FuseDaemon.cpp
+@@ -35,4 +35,5 @@
+ #include <inttypes.h>
+ #include <limits.h>
++#include <chrono>
+ #include <pthread.h>
+ #include <stdbool.h>
+@@ -2828,5 +2829,8 @@
+         options.create_if_missing = true;
+         leveldb::DB* raw = nullptr;
++        const auto begin = std::chrono::steady_clock::now();
+         const auto status = leveldb::DB::Open(options, path, &raw);
++        job.openUs = std::chrono::duration_cast<std::chrono::microseconds>(
++                std::chrono::steady_clock::now() - begin).count();
+         job.db.reset(raw);
+         if (!status.ok()) {
+@@ -2847,4 +2851,5 @@
+     const std::string name;
+     std::unique_ptr<leveldb::DB> db;
++    int64_t openUs = -1;
+     pthread_t thread{};
+     bool started = false;
+@@ -2868,4 +2873,5 @@
+
+     std::lock_guard<std::recursive_mutex> guard(fuse->level_db_mutex);
++    const auto batchStart = std::chrono::steady_clock::now();
+     LevelDbOpen jobs[] = {LevelDbOpen(VOLUME_INTERNAL), LevelDbOpen(VOLUME_EXTERNAL_PRIMARY),
+                           LevelDbOpen(OWNERSHIP_RELATION)};
+@@ -2890,4 +2896,11 @@
+         if (pending[i]->started) CHECK(pthread_join(pending[i]->thread, nullptr) == 0);
+     }
++    if (count != 0) {
++        const auto batchUs = std::chrono::duration_cast<std::chrono::microseconds>(
++                std::chrono::steady_clock::now() - batchStart).count();
++        LOG(INFO) << "Leveldb connection timing us batch=" << batchUs
++                  << " internal=" << jobs[0].openUs << " external=" << jobs[1].openUs
++                  << " ownership=" << jobs[2].openUs;
++    }
+     for (size_t i = 0; i < count; ++i) {
+         pending[i]->Publish(fuse->level_db_connection_map);

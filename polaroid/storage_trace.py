@@ -30,6 +30,10 @@ LEVELDB = {
     (b"FuseDaemon", b"Leveldb connection established for :" + db): "leveldb-" + db.decode()
     for db in (b"internal", b"external_primary", b"ownership")
 }
+OPEN_TIMES = re.compile(
+    rb"Leveldb connection timing us batch=(\d{1,12}) internal=(\d{1,12}) "
+    rb"external=(\d{1,12}) ownership=(\d{1,12})"
+)
 FUSE_FOUND = b"Received db backup Fuse Daemon for: external_primary"
 RECOVERY = {
     b"Successfully set up backup and recovery for volume: external_primary": "recovery-primary-ready",
@@ -74,6 +78,7 @@ def timeline(console):
             elapsed = re.fullmatch(rb"Backup and recovery setup time taken in milliseconds:(\d{1,12})", message)
             if message == FUSE_FOUND:
                 recovery = (thread, now, [], None)
+                timings = []
                 events.append((now, "recovery-primary-fuse-found"))
             elif elapsed:
                 events.append((now, f"recovery-duration {int(elapsed[1])} ms"))
@@ -90,7 +95,21 @@ def timeline(console):
                     owner, found, _, done = recovery
                     if owner == thread and done is not None:
                         events.append((now, f"recovery-after-fuse {done - found} ms"))
+                        if len(timings) == 1 and timings[0]:
+                            for key, us in zip(("batch", "internal", "external_primary", "ownership"), timings[0]):
+                                events.append((now, f"leveldb-open-{key} {us} us"))
                 recovery = None
+            continue
+        if recovery and pid == provider and tag == b"FuseDaemon" and message.startswith(b"Leveldb connection timing"):
+            owner, found, opens, done = recovery
+            match = OPEN_TIMES.fullmatch(message)
+            values = tuple(map(int, match.groups())) if match else ()
+            # The log clock truncates to milliseconds. Reject cached slots,
+            # duplicates and measurements outside the observed lookup window.
+            if (owner != thread or opens or done is not None or not values
+                    or max(values[1:]) > values[0] or values[0] >= (now - found + 1) * 1000):
+                values = ()
+            timings.append(values)
             continue
         phase = PROVIDER_PHASES.get((tag, message))
         if pid == provider and (tag, message) in WORK_PHASES:

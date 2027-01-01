@@ -166,3 +166,32 @@ success at +128.487 s. The interval after lookup accounted for 24,618 ms
 of the total. Optimizing lookup alone would still leave this run above
 the 10 s notification budget. The three publication times follow the join
 and cannot identify which worker took longest.
+
+### Per-store timing in the private ARM build
+
+Apply `open-times.patch` last in the disposable MediaProvider checkout
+after `parallel-open.patch` and any failure reporting patches. Rebuild
+the APEX and system image as above. Omit the timing patch for normal
+builds. It changes no file formats, JNI signatures or timeout values.
+
+The caller emits one `Leveldb connection timing us` record after joining
+the workers and before publishing handles. The batch clock starts after
+acquiring the mutex. It includes thread launch and join overhead. Each
+store clock surrounds only `DB::Open`. Overlapping times must not be
+added together. A cached store has value -1. A fully cached setup or a
+public volume emits no timing record. The added record contains only
+fixed field names and durations.
+
+Run the live storage trace command above. Look for `leveldb-open-batch`,
+`leveldb-open-internal`, `leveldb-open-external_primary` and
+`leveldb-open-ownership` in microseconds at the Java success event.
+The parser requires one timing record on the lookup thread before all
+three fresh publications. It rejects impossible intervals, cached slots
+and duplicate records. The existing summary JSON is unchanged.
+
+Host checks cover the timing record across 16 fault combinations, retries
+and cached handles. The real LevelDB test also writes distinct values to
+the three primary stores and reads them after closing and reopening them.
+The API 37 ARMv7 library linked, both APK and APEX passed v3 verification,
+and the staged ext4 image passed readback and e2fsck. Guest timing and
+physical device performance remain unverified.

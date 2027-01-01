@@ -41,6 +41,8 @@ def exercise(aosp, with_jni, public, library=None):
             if public == "fixed":
                 subprocess.run(["git", "apply", "--whitespace=error", here / "public-failure.patch"],
                                cwd=work, check=True)
+        subprocess.run(["git", "apply", "--whitespace=error", here / "open-times.patch"],
+                       cwd=work, check=True)
         if with_jni:
             jni = (unit.parent / bridge).read_text()
             start = jni.index("void com_android_providers_media_FuseDaemon_setup_volume_db_backup(")

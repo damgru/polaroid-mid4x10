@@ -2,6 +2,9 @@
 #include <atomic>
 #include <barrier>
 #include <cassert>
+#include <chrono>
+#include <cstdio>
+#include <sstream>
 #include <cerrno>
 #include <iostream>
 #include <map>
@@ -101,8 +104,18 @@ struct FuseDaemon {
 #endif
 };
 
-struct Log {
-    template <class T> Log& operator<<(const T&) { return *this; }
+#ifndef REAL_LEVELDB
+std::string timing;
+#endif
+struct Log : std::ostringstream {
+    ~Log() {
+#ifndef REAL_LEVELDB
+        if (str().starts_with("Leveldb connection timing")) {
+            assert(std::this_thread::get_id() == caller && timing.empty());
+            timing = str();
+        }
+#endif
+    }
 };
 #define LOG(level) Log{}
 #define CHECK(condition) assert(condition)
@@ -114,6 +127,26 @@ struct Log {
 
 #ifdef REAL_LEVELDB
 int main() {
+    // Check parallel creates and cached reuse, then reopen each real store.
+    for (bool reopen : {false, true}) {
+        State state;
+        FuseDaemon consumer{&state};
+        assert(consumer.SetupLevelDbInstances());
+        const auto initial = state.level_db_connection_map;
+        assert(initial.size() == 3 && consumer.SetupLevelDbInstances());
+        assert(initial == state.level_db_connection_map);
+        for (auto name : {VOLUME_INTERNAL, VOLUME_EXTERNAL_PRIMARY, OWNERSHIP_RELATION}) {
+            auto* store = initial.at(name);
+            if (!reopen) {
+                leveldb::WriteOptions write;
+                write.sync = true;
+                assert(store->Put(write, "key", name).ok());
+            }
+            std::string value;
+            assert(store->Get({}, "key", &value).ok() && value == name);
+        }
+    }
+    std::cout << "PASS three primary stores, cached handles and persistent independent data\n";
     // A competing daemon holds the lock for one card only.
     {
         State state;
@@ -205,6 +238,22 @@ void exercise(int mask, const std::string& error, JNIEnv* env) {
     gate = mask == 0 ? &rendezvous : nullptr;
     setup(daemon, env, !error.empty());
     gate = nullptr;
+    auto checkTiming = [](const std::string& retry) {
+        long long batch, internal, external, ownership;
+        int end = 0;
+        assert(sscanf(timing.c_str(), "Leveldb connection timing us batch=%lld internal=%lld external=%lld ownership=%lld%n",
+                      &batch, &internal, &external, &ownership, &end) == 4);
+        assert(static_cast<size_t>(end) == timing.size() && batch >= 0);
+        auto check = [&](const char* name, long long us) {
+            if (retry.empty() || retry == name) assert(us >= 0 && us <= batch);
+            else assert(us == -1);
+        };
+        check(VOLUME_INTERNAL, internal);
+        check(VOLUME_EXTERNAL_PRIMARY, external);
+        check(OWNERSHIP_RELATION, ownership);
+        timing.clear();
+    };
+    checkTiming("");
     auto& dbs = state.level_db_connection_map;
     assert(launches == 2 && joins == 2 - !!(mask & 1) - !!(mask & 2));
     assert(calls == 3 && alive == (error.empty() ? 3 : 2));
@@ -214,6 +263,8 @@ void exercise(int mask, const std::string& error, JNIEnv* env) {
     fail.clear();
     setup(daemon, env, false);
     setup(daemon, env, false);
+    if (!error.empty()) checkTiming(error);
+    assert(timing.empty());
     assert(calls == (error.empty() ? 3 : 4) && launches == 2);
     for (auto& [name, db] : previous) assert(dbs.at(name) == db);
     for (auto name : {VOLUME_INTERNAL, VOLUME_EXTERNAL_PRIMARY, OWNERSHIP_RELATION}) {
@@ -262,6 +313,7 @@ int main() {
     assert(calls == 3 && alive == 2 && dbs.at("card") == cached);
     assert(dbs.at("second")->name == "second" && !launches);
 #endif
+    assert(timing.empty());
     std::cout << "PASS 16 launch/open combinations, retry, cached handles and public volume\n";
 }
 #endif
