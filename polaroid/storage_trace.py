@@ -46,13 +46,14 @@ RECOVERY = {
     b"Successfully set up backup and recovery for volume: external_primary": "recovery-primary-ready",
     b"Failure in setting up backup and recovery for volume: external_primary": "recovery-primary-failed",
 }
+REQUEST_PATTERN = rb"Creating and starting session with id: emulated;0(?:\[ *[0-9]+\.[0-9]{6}\] .+)?"
 EVENTS = (
     (b"am_proc_start", rb"\[0,\d+,\d+,com\.android\.providers\.media\.module,.*\]", "process-start"),
     (b"am_proc_bound", rb"\[0,\d+,com\.android\.providers\.media\.module\]", "process-bound"),
     # PL011 can append a kernel line before the request's newline. This
     # marker only establishes the origin. Do not repair success events.
     (b"StorageSessionController",
-     rb"Creating and starting session with id: emulated;0(?:\[ *[0-9]+\.[0-9]{6}\] .+)?", "request"),
+     REQUEST_PATTERN, "request"),
     (b"StorageUserConnection", rb"Binding to the ExternalStorageService for user 0", "bind"),
     (b"StorageUserConnection", rb"Bound to the ExternalStorageService for user 0", "bound"),
     (b"StorageUserConnection", rb"Service: \[.*ExternalStorageServiceImpl\}\] connected\. User \[0\]", "connected"),
@@ -287,6 +288,44 @@ def summary(console):
     }
 
 
+def transition_summary(console):
+    """Match the independent, possibly delayed logcat stream by monotonic time."""
+    events = timeline(console)
+    end = next((ms for ms, name in events if ms >= 0 and name == "recovery-primary-ready"), None)
+    if end is None:
+        raise ValueError("no completed primary recovery")
+    settings = [line.partition(b"=")[2] for line in console.splitlines()
+                if line.startswith(b"MID-sync-live=")]
+    if settings not in ([b""], [b"false"], [b"true"]):
+        raise ValueError("missing, ambiguous or unknown transition property")
+    requests = []
+    failures = {"group_timeout": set(), "commit_timeout": set()}
+    for line in console.splitlines():
+        match = LINE.fullmatch(line)
+        if not match:
+            continue
+        seconds, millis, pid, _, tag, message = match.groups()
+        now = int(seconds) * 1000 + int(millis)
+        if tag == b"StorageSessionController" and re.fullmatch(REQUEST_PATTERN, message):
+            requests.append((now, pid))
+        if tag != b"BLASTSyncEngine":
+            continue
+        if re.fullmatch(rb"Sync group \d+ timeout", message):
+            failures["group_timeout"].add((now, pid, message))
+        elif re.fullmatch(rb"WM sent Transaction \(#\d+, [^,]+, tx=\d+\) to organizer, but never "
+                          rb"received commit callback\. Application ANR likely to follow\.", message):
+            failures["commit_timeout"].add((now, pid, message))
+    start, server = requests[0]
+    if any(pid != server for _, pid in requests):
+        raise ValueError("multiple storage service processes")
+    return {"shell_transit_blast": settings[0].decode() or "unset",
+            "recovery_ms": end,
+            "observed_since_request_ms": {
+                key: sorted(t - start for t, pid, _ in records
+                            if pid == server and start <= t <= start + end)
+                for key, records in failures.items()}}
+
+
 def report(console):
     for elapsed, event in timeline(console):
         print(f"SD storage {elapsed:+d} ms {event}")
@@ -296,12 +335,18 @@ if __name__ == "__main__":
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("console", type=Path)
     parser.add_argument("--snapshot", action="store_true", help="read the latest delimited storage replay")
-    parser.add_argument("--summary", action="store_true", help="emit observed times and error counts as JSON")
+    mode = parser.add_mutually_exclusive_group()
+    mode.add_argument("--transitions", action="store_true", help="show window sync failures through primary recovery")
+    mode.add_argument("--summary", action="store_true", help="emit observed times and error counts as JSON")
     args = parser.parse_args()
     data = args.console.read_bytes()
+    if args.snapshot and args.transitions:
+        parser.error("transition records require the live console")
     if args.snapshot:
         data = snapshot(data)
-    if args.summary:
+    if args.transitions:
+        print(json.dumps(transition_summary(data), indent=2))
+    elif args.summary:
         print(json.dumps(summary(data), indent=2))
     else:
         report(data)

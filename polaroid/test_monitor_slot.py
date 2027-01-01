@@ -1185,7 +1185,7 @@ cmd() { echo "$i $*"; }
                     secure_guest.boot(root, None, None, None, "", shared=shared, loader_regs=(),
                                       relocated_tree=root, split_monitor=True, rng=True, lvds=True,
                                       health=True, desktop=True, brightness=True, stop=None if picker else b"done",
-                                      picker=picker, stock_preload=stock, early_home=sample, usb=sample,
+                                      picker=picker, storage_trace=picker, stock_preload=stock, early_home=sample, usb=sample,
                                       wakeup_stats=sample, skip_idle=True, discharging=discharge)
                 self.assertEqual(sent[3].count(secure_guest.HOLD_SCREEN), int(discharge))
                 self.assertEqual(sent[5].count(secure_guest.RELEASE_SCREEN), int(discharge))
@@ -1200,6 +1200,7 @@ cmd() { echo "$i $*"; }
                 self.assertEqual(sent[2].count(b"AudioPolicyInterfaceImpl:I"), 1)
                 self.assertEqual(sent[2].count(b"MidBt:I"), 1)
                 self.assertEqual(sent[2].count(b"MidRotation:I"), 1)
+                self.assertEqual(sent[2].count(secure_guest.TRANSITION_LOG), int(picker))
                 self.assertIn(b"AssetManagerTime:W", sent[2])
                 preload = b"cmd activity set-app-zygote-preload-timeout 90000"
                 self.assertNotIn(preload, sent[2])

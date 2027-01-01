@@ -7,7 +7,7 @@ from pathlib import Path
 
 from qemu_early import early
 from ram import secure_guest
-from storage_trace import snapshot, summary, timeline
+from storage_trace import snapshot, summary, timeline, transition_summary
 
 
 REQUEST = b"  119.998   123   456 I StorageSessionController: Creating and starting session with id: emulated;0\r\n"
@@ -21,6 +21,36 @@ ROTATION_SAMPLE = (b"135.990  123  777 I dvm_lock_sample: [system_server,1,Activ
 
 
 class StorageTraceTest(unittest.TestCase):
+    def test_independent_transition_stream(self):
+        marker = b"MID-sync-live=true\r\n"
+        bound = b"119.000 123 666 I am_proc_bound: [0,80,com.android.providers.media.module]\n"
+        ready = (b"121.000 80 82 I DatabaseBackupAndRecovery: "
+                 b"Successfully set up backup and recovery for volume: external_primary\n")
+        group = b"120.000 123 333 W BLASTSyncEngine: Sync group 4 timeout\n"
+        commit = (b"120.007 123 333 E BLASTSyncEngine: WM sent Transaction (#4, Transition-CHANGE, "
+                  b"tx=1123) to organizer, but never received commit callback. Application ANR likely to follow.\n")
+        log = bound + REQUEST + ready
+        replay = (commit + group + group + group.replace(b"123", b"888") +
+                  group.replace(b"120.", b"119.") + commit.replace(b"120.", b"121.") +
+                  group.replace(b"timeout", b"timeout extra") + commit.replace(b"never", b"already"))
+        self.assertEqual(transition_summary(log + marker + replay), {
+            "shell_transit_blast": "true", "recovery_ms": 1002,
+            "observed_since_request_ms": {"group_timeout": [2], "commit_timeout": [9]}})
+        self.assertEqual(summary(log), summary(log + marker + replay))
+        self.assertEqual(transition_summary(log + b"MID-sync-live=\n")["shell_transit_blast"], "unset")
+        for bad in (log, log + b"echo " + marker, log + marker * 2, log + b"MID-sync-live=unknown\n",
+                    REQUEST + marker, log + marker + REQUEST.replace(b"119.998", b"122.000").replace(b"123", b"234")):
+            with self.assertRaises(ValueError):
+                transition_summary(bad)
+
+    def test_transition_command(self):
+        command = secure_guest.TRANSITION_LOG
+        self.assertLess(len(command), 1024)
+        self.assertEqual(command.count(b"\n"), 1)
+        self.assertIn(b"-v monotonic BLASTSyncEngine:W '*:S' &", command)
+        self.assertIn(b"getprop persist.wm.debug.shell_transit_blast", command)
+        subprocess.run(["sh", "-n"], input=command, check=True)
+
     def test_timing(self):
         console = (REQUEST + REQUEST.replace(b";0", b";10") + BIND +
                    b"E/StorageManagerService(  123): Failed to mount volume VolumeInfo{emulated;0}:\r\n" +

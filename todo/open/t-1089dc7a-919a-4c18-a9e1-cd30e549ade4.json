@@ -13,6 +13,7 @@
     "agent:codex"
   ],
   "notes": [
-    "Opt-in VM copy passed host checks and readback across 2714 entries. Matched ARM control and trial running. Check sync timeouts, focus, FUSE and picker before considering a product change."
+    "Opt-in VM copy passed host checks and readback across 2714 entries. Matched ARM control and trial running. Check sync timeouts, focus, FUSE and picker before considering a product change.",
+    "Readback true in trial and unset in control. Control through recovery had one group timeout and two missing commit callbacks in retained logs. Added separate filtered stream and --transitions, 86 host checks passed with 43 optional skips."
   ]
 }

@@ -504,3 +504,24 @@ focus and the picker round trip. A shorter lock hold alone is insufficient.
 Use the original system with fresh data to revert. Existing persistent
 settings on a reused data partition can override the default. The tablet
 product is unchanged.
+
+For new shared LVDS runs with storage tracing, the guest also streams
+BLASTSyncEngine warnings and errors and reads the transition property.
+Run `python3 -B polaroid/storage_trace.py --transitions "$PRIVATE/normal.log"`
+on the live console log. The regular report and `--summary` are unchanged.
+The shorter storage snapshot does not contain the independent stream.
+
+The report covers the first emulated mount request through the first
+successful primary recovery. Times are offsets from the request on the
+guest monotonic clock. The report filters by the requesting system server
+and deduplicates replayed records. Group timeouts and missing transaction
+commit callbacks are different events and can refer to the same group.
+An empty list cannot prove that no warnings were lost. The property is
+a readback, not a direct observation of each transition's sync method.
+
+In the dedicated observer control the property was unset. A replay of
+the retained log buffers showed a group timeout at +41,179 ms and two
+missing commit callbacks at +26,309 and +49,141 ms before recovery at
++76,897 ms. The name BLASTSyncEngine also appears with the default sync
+method. The first missing callback belonged to a group that had timed
+out before the mount request.

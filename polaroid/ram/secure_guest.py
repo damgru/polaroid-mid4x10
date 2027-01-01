@@ -38,6 +38,13 @@ STORAGE_LOG = (_STORAGE_LOG
                .replace(b"|Backup and recovery", b"|Received db backup Fuse Daemon for: external_primary|Backup and recovery")
                .replace(b"DatabaseBackupAndRecovery:I", b"DatabaseBackupAndRecovery:D"))
 
+# Keep transition errors on a separate line. The storage command already
+# occupies almost all of the serial shell's 1024-byte input buffer.
+TRANSITION_LOG = (
+    b"logcat -b system -b main -v threadtime -v monotonic BLASTSyncEngine:W '*:S' & "
+    b'sync_mode=$(getprop persist.wm.debug.shell_transit_blast) && echo "MID-sync-live=$sync_mode"\n'
+)
+
 # One-shot replay for an idle guest shell. Keep exception causes, discard
 # stack frames before PL011 and distinguish the replay from live logcat.
 STORAGE_SNAPSHOT = (
@@ -490,7 +497,7 @@ def boot(tmp, bios, kernel, ram, bootargs, *, card=None, timeout=45, rng=False, 
                     if brightness:
                         vm.stdin.write(LVDS_DESKTOP_LOG if lvds_home else BRIGHTNESS)
                         if storage_trace:
-                            vm.stdin.write(STORAGE_LOG)
+                            vm.stdin.write(STORAGE_LOG + TRANSITION_LOG)
                     vm.stdin.flush()
                     requested = True
                 if framework and not requested and b"started service 'surfaceflinger' has pid " in current:

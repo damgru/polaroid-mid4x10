@@ -6574,3 +6574,10 @@ test still requires both of its own success markers.
 A further ARMv7 run with the public recovery error patch passed the
 combined replay after the first mount timed out. This checks primary
 emulated storage only. It does not exercise a removable card.
+
+The automated single-tap flow passed on a quad ARMv7 guest after two
+mount timeouts and one notification timeout. Primary recovery completed
+152,092 ms after the first request. The reader verified all 57,600 pixels
+with read-only access and the publisher reopened and deleted the file in
+a new process. The host validated the full transcript before reporting
+success. This run does not establish first-attempt mount reliability.
