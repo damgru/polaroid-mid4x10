@@ -1,0 +1,20 @@
+{
+  "tadu": 2,
+  "id": "t-3b2c874a-5918-491f-9200-6cd49ddb52e8",
+  "title": "Decode predicted 32-picture H264 sequence into Android ARMv7 gralloc with AOSP libavc",
+  "state": "done",
+  "category": "general",
+  "type": "task",
+  "priority": "high",
+  "kind": "task",
+  "created": "2027-01-01",
+  "started": "2027-01-01",
+  "assignees": [
+    "agent:codex"
+  ],
+  "closed": "2027-01-01",
+  "result": "Decode predicted 32-picture H264 sequence into Android ARMv7 gralloc with AOSP libavc",
+  "evidence": [
+    "ARMv7 API 37 libavc decoded 32 timestamps and NV12 frames via minigbm in a combined VISL guest. Separate isolated clean and altered boots passed including rejection of one altered final luma sample. Legacy single-frame library passed and lacked the new optional symbol as expected. 15 related frame, DTB and ARM tests passed."
+  ]
+}

@@ -130,6 +130,7 @@ def main():
     video_mode.add_argument("--video-predict", action="store_true", help="submit a referenced P picture to VISL")
     video_mode.add_argument("--video-pair", action="store_true", help="reuse the VISL request for a second IDR")
     parser.add_argument("--video", type=Path, help="SD kernel build with Hantro and VISL test modules")
+    parser.add_argument("--avc-chain", action="store_true", help="decode 32 pictures through AOSP libavc")
     parser.add_argument("--avc", type=Path, help="decode a generated frame with the AOSP libavc probe")
     args = parser.parse_args()
     if (args.vq0 is None) != (args.rom is None) or (args.vq0 and not args.bluetooth):
@@ -147,6 +148,8 @@ def main():
         parser.error("--counter-test and --wakelock-test require --network")
     if args.network and not (args.product and args.first_stage):
         parser.error("--network requires --product and --first-stage")
+    if args.avc_chain and not args.avc:
+        parser.error("--avc-chain requires --avc")
     if args.avc and not args.gralloc:
         parser.error("--avc requires --gralloc")
     if args.audio_xrun and not args.audio:
@@ -341,7 +344,7 @@ def main():
                         '-DLADDER="' + ladder(args.input / "rk3126-midb147pce51-sd.dtb", window=args.adc_window) + '"'])
     if args.avc:
         avc = args.avc / "libmid4x10_avc_probe.so"
-        sources.extend(["-DAVC_TEST", avc])
+        sources.extend(["-DAVC_CHAIN" if args.avc_chain else "-DAVC_TEST", avc])
     if args.audio:
         if args.audio_xrun:
             sources.append("-DAUDIO_XRUN")
@@ -509,6 +512,9 @@ def main():
             dependencies(avc)
             extra.append(("vendor/lib/" + avc.name, 0o100755, avc.read_bytes()))
             extra.append(("baseline.h264", 0o100400, h264_frame.headers() + h264_frame.idr()))
+            if args.avc_chain:
+                for index in range(1, 32):
+                    extra.append((f"predicted-{index}.h264", 0o100400, h264_frame.predicted(index)))
         if args.audio:
             modules = ["sound/core/snd-timer.ko", "sound/drivers/snd-aloop.ko"]
             if not args.audio_xrun:
@@ -634,6 +640,8 @@ def main():
             markers.append(b"Mesa EGL client and GLES1/GLES2 exports ready")
         if args.avc:
             markers.append(b"AOSP libavc decoded 640x480 H264 to gralloc NV12")
+            if args.avc_chain:
+                markers.append(b"AOSP libavc verified 32 H264 pictures and timestamps in gralloc NV12")
         if args.audio_xrun:
             rows = re.findall(rb"ALSA underrun ring=(\d+) repeats=(\d+)", log)
             if rows != [(b"4096", b"0"), (b"16384", b"0")]:

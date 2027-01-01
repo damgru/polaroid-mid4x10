@@ -118,7 +118,11 @@ void _start(void)
     if (!camera_provider_ready())
         _exit(17);
 #endif
-#ifdef AVC_TEST
+#ifdef AVC_CHAIN
+    extern int avc_chain_ready(void);
+    if (!avc_chain_ready())
+        _exit(7);
+#elif defined(AVC_TEST)
     extern int avc_ready(void);
     if (!avc_ready())
         _exit(7);

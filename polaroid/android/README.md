@@ -2888,6 +2888,32 @@ available while implementing a stateless Codec2 path. These tests do
 not establish MediaCodec service operation, real-time performance,
 multi-frame playback, hardware acceleration or YouTube compatibility.
 
+### ARMv7 software decode into NV12 across 32 pictures
+
+Rebuild the AVC probe as above. Append `--avc-chain --video-chain` to
+the H.264 command to run the software and VISL paths in the same boot.
+Use the matching atomic gralloc and allocator build. The older allocator
+without atomic presentation lacks the `atomic_present` symbol. The
+original single-picture command works with either AVC probe. Only the
+new probe exports `avc_chain_ready` required for `--avc-chain`.
+
+One libavc instance decoded an IDR and 31 dependent pictures into one
+reused 640×480 gralloc allocation in the 512 MiB ARMv7 VM. Each decode
+consumed the complete input, produced a frame and returned the expected
+timestamp. After releasing the write lock the client reacquired a read
+lock and checked all 460,800 NV12 bytes, allowing separate Y and UV
+addresses. The 40 ms timestamp spacing is synthetic. No playback rate
+or physical display output was measured.
+
+The following test boots twice. The second stream changes one luma sample
+in the last I_PCM block. The pixel comparison caught it after decoding.
+
+```sh
+AVC_AOSP="$AOSP" AVC_PRODUCT="$PROD" AVC_BUILD="$VIDEO_BUILD" \
+AVC_MESA="$MESA_PACKAGE" AVC_ALLOC="$ALLOC_OUT" AVC_PROBE="$AVC_OUT" \
+PYTHONPATH=polaroid python3 -B -m unittest test_avc_chain
+```
+
 ### Early DropBox reports in the disposable VM
 
 Before publication of the Android DropBox diagnostic service, a missing
