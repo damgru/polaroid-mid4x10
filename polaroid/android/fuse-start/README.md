@@ -135,3 +135,36 @@ images and one VDEX. All other regular file contents, owner IDs, groups
 and modes matched. The rewritten SELinux labels matched and e2fsck passed.
 The control and trial passed the service checker. Boot and session
 recovery are separate tests.
+
+### Replacement connection during a binding death
+
+Android 17's LoadedApk.ServiceDispatcher.doConnected can call
+onServiceDisconnected for the previous binder and then onBindingDied
+for the same binding. StorageUserConnection closes the active connection
+and requests a session reset on both callbacks. A new bind between them
+can lose its future and pending operations to the second callback.
+
+Run the regression against an unmodified AOSP tree. Apply the optional
+patch only in the private build tree, alone or after bind.patch.
+
+~~~sh
+python3 -B polaroid/android/fuse-start/check_disconnect.py "$AOSP"
+git -C "$PRIVATE_AOSP/frameworks/base" apply \
+    "$PWD/polaroid/android/fuse-start/disconnect.patch"
+~~~
+
+The JDK 21 harness extracts doConnected, close and connectIfNeeded from
+AOSP. A simulated reset creates a replacement before the second callback.
+Stock and bind-only variants cancelled it. Both variants with the identity
+check preserved the replacement, delivered its binder and kept its pending
+operation alive until explicit close. A death before the first connection
+still cancelled the correct waiter and invoked reset. Repeated close did
+not unbind twice.
+
+The comparison and removal share the connection lock. Unbind and session
+reset still run outside it. The patch changes no AIDL or client contracts.
+The combined patches compiled in the product's services.core.unboosted
+shard and passed the Jar Jar step. Rebuild the dependent service artifacts
+as above to test or revert. These host tests force the interleaving and
+do not establish its frequency or an improvement to ARM startup. The
+earlier bind-only guest cannot validate this separate fix.

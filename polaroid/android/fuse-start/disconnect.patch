@@ -1,0 +1,34 @@
+--- a/services/core/java/com/android/server/storage/StorageUserConnection.java
++++ b/services/core/java/com/android/server/storage/StorageUserConnection.java
+@@ -307,6 +307,15 @@
+         @Override
+         public void close() {
++            closeIfCurrent(null);
++        }
++
++        private boolean closeIfCurrent(@Nullable ServiceConnection expected) {
+             ServiceConnection oldConnection = null;
+             synchronized (mLock) {
++                // A dead binding may deliver both disconnect and death. Only
++                // the callback for the current binding owns its pending work.
++                if (expected != null && expected != mServiceConnection) {
++                    return false;
++                }
+                 Slog.i(TAG, "Closing connection for user " + mUserId);
+                 oldConnection = mServiceConnection;
+@@ -333,4 +342,5 @@
+                 }
+             }
++            return true;
+         }
+
+@@ -536,6 +546,7 @@
+                         // will be called for any required mounts.
+                         // Notify StorageManagerService so it can restart all necessary sessions
+-                        close();
+-                        resetUserSessions();
++                        if (closeIfCurrent(this)) {
++                            resetUserSessions();
++                        }
+                     }
+                 };

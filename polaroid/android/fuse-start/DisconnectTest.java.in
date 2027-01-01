@@ -1,0 +1,137 @@
+import java.util.ArrayList;
+import java.util.HashMap;
+import java.util.concurrent.CompletableFuture;
+
+// Android interfaces needed by the extracted dispatcher and connection methods.
+public class DisconnectTest {
+    @interface Nullable {}
+    @interface MainThread {}
+    @interface GuardedBy { String value(); }
+    static class RemoteException extends Exception {}
+    static class ExternalStorageServiceException extends Exception {
+        ExternalStorageServiceException(String message) { super(message); }
+    }
+    static class Slog {
+        static void i(String tag, String message) {}
+        static void w(String tag, String message, Exception e) { throw new AssertionError(e); }
+        static void wtf(String tag, String message) { throw new AssertionError(message); }
+    }
+    static class ComponentName {}
+    static class IBinderSession {}
+    static class IBinder {
+        void linkToDeath(DeathMonitor monitor, int flags) throws RemoteException {}
+        void unlinkToDeath(DeathMonitor monitor, int flags) {}
+    }
+    record DeathMonitor(ComponentName name, IBinder service) {}
+    static class IExternalStorageService {
+        static class Stub {
+            static IExternalStorageService asInterface(IBinder binder) { return new IExternalStorageService(); }
+        }
+    }
+    interface ServiceConnection {
+        void onServiceConnected(ComponentName name, IBinder binder);
+        default void onServiceConnected(ComponentName name, IBinder binder, IBinderSession session) {
+            onServiceConnected(name, binder);
+        }
+        void onServiceDisconnected(ComponentName name);
+        void onBindingDied(ComponentName name);
+        void onNullBinding(ComponentName name);
+    }
+    static class ServiceDispatcher {
+        static class ConnectionInfo {
+            IBinder binder;
+            DeathMonitor deathMonitor;
+        }
+        final HashMap<ComponentName, ConnectionInfo> mActiveConnections = new HashMap<>();
+        boolean mForgotten;
+        final ServiceConnection mConnection;
+        ServiceDispatcher(ServiceConnection connection) { mConnection = connection; }
+@DISPATCH@
+    }
+    static class Intent { Intent setComponent(ComponentName name) { return this; } }
+    static class UserHandle { static int of(int id) { return id; } }
+    final class Context {
+        static final int BIND_AUTO_CREATE = 1, BIND_IMPORTANT = 2;
+        ServiceDispatcher current;
+        int unbound;
+        boolean bindServiceAsUser(Intent intent, ServiceConnection conn, int flags, Object handler, int id) {
+            assert current == null;
+            current = new ServiceDispatcher(conn);
+            return true;
+        }
+        void unbindService(ServiceConnection conn) {
+            assert !Thread.holdsLock(active.mLock) && current.mConnection == conn;
+            current.mForgotten = true;
+            current = null;
+            unbound++;
+        }
+    }
+    final String TAG = "test";
+    final int mUserId = 0;
+    final Context mContext = new Context();
+    final ComponentName name = new ComponentName();
+    final DisconnectTest mHandlerThread = this, mSessionController = this;
+    Object getThreadHandler() { return this; }
+    ComponentName getExternalStorageServiceComponentName() { return name; }
+@ACTIVE@
+    final ActiveConnection active = new ActiveConnection();
+    int resets;
+    final CompletableFuture<Void> replacementOp = new CompletableFuture<>();
+    CompletableFuture<IExternalStorageService> replacement;
+
+    void resetUserSessions() {
+        assert !Thread.holdsLock(active.mLock);
+        if (++resets == 1) {
+            // Deterministically insert a new bind between the two callbacks.
+            try {
+                replacement = active.connectIfNeeded();
+                active.mOutstandingOps.add(replacementOp);
+            } catch (ExternalStorageServiceException e) {
+                throw new AssertionError(e);
+            }
+        }
+    }
+
+    void exercise(boolean guarded) throws Exception {
+        var first = active.connectIfNeeded();
+        ServiceDispatcher old = mContext.current;
+        old.doConnected(name, new IBinder(), null, false);
+        assert first.join() != null;
+        var pending = new CompletableFuture<Void>();
+        active.mOutstandingOps.add(pending);
+        old.doConnected(name, null, null, true);
+        assert pending.isCancelled();
+        assert replacement.isCancelled() == !guarded;
+        assert replacementOp.isCancelled() == !guarded;
+        assert resets == (guarded ? 1 : 2) && mContext.unbound == resets;
+        if (!guarded) return;
+        old.mConnection.onServiceDisconnected(name);
+        assert active.connectIfNeeded() == replacement && !replacement.isDone();
+        mContext.current.doConnected(name, new IBinder(), null, false);
+        assert replacement.join() != null && !replacementOp.isDone();
+        active.close();
+        assert replacementOp.isCancelled() && mContext.unbound == 2 && resets == 1;
+        active.close();
+        assert mContext.unbound == 2;
+    }
+
+    void deathBeforeConnect() throws Exception {
+        var pending = active.connectIfNeeded();
+        ServiceDispatcher old = mContext.current;
+        old.doConnected(name, null, null, true);
+        assert pending.isCancelled() && resets == 1 && mContext.unbound == 1;
+        old.mConnection.onBindingDied(name);
+        assert active.connectIfNeeded() == replacement && !replacement.isDone();
+        assert !replacementOp.isDone() && resets == 1;
+        mContext.current.doConnected(name, null, null, true);
+        assert replacement.isCancelled() && replacementOp.isCancelled();
+        assert resets == 2 && mContext.unbound == 2;
+    }
+
+    public static void main(String[] args) throws Exception {
+        boolean guarded = args[0].startsWith("guarded");
+        if (guarded) new DisconnectTest().deathBeforeConnect();
+        new DisconnectTest().exercise(guarded);
+        System.out.println(args[0] + " replacement cancelled by old disconnect: " + !guarded);
+    }
+}

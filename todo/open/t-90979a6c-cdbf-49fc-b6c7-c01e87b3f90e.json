@@ -1,0 +1,18 @@
+{
+  "tadu": 2,
+  "id": "t-90979a6c-cdbf-49fc-b6c7-c01e87b3f90e",
+  "title": "Prevent duplicate storage disconnect callbacks cancelling a replacement FUSE connection",
+  "state": "in_progress",
+  "category": "general",
+  "type": "task",
+  "priority": "high",
+  "kind": "task",
+  "created": "2027-01-01",
+  "started": "2027-01-01",
+  "assignees": [
+    "agent:codex"
+  ],
+  "notes": [
+    "Android 17 LoadedApk.doConnected and ActiveConnection methods reproduced replacement cancellation with stock and bind-only code. Guarded variants passed paired callbacks, binding death before connection, stale delivery and explicit close. Combined Soong shard 39 and Jar Jar passed. Still need ARM runtime validation with a replacement service."
+  ]
+}
