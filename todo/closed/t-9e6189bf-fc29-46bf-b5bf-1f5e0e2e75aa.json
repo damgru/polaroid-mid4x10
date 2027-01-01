@@ -1,0 +1,20 @@
+{
+  "tadu": 2,
+  "id": "t-9e6189bf-fc29-46bf-b5bf-1f5e0e2e75aa",
+  "title": "Support Android Camera2 session queries with unassigned output ID and buffer size",
+  "state": "done",
+  "category": "general",
+  "type": "task",
+  "priority": "high",
+  "kind": "task",
+  "created": "2027-01-01",
+  "started": "2027-01-01",
+  "assignees": [
+    "agent:codex"
+  ],
+  "closed": "2027-01-01",
+  "result": "Support Android Camera2 session queries with unassigned output ID and buffer size",
+  "evidence": [
+    "ARMv7 Binder test exercised both query methods with the Android 17 SessionConfigurationUtils output representation for JPEG and YUV. Both configure methods rejected unassigned IDs. Rejected protected usage, ID -2 and nonzero sizes with ID -1. Combined test also decoded two JPEGs and verified preview."
+  ]
+}

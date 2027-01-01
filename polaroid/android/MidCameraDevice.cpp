@@ -87,7 +87,9 @@ using aidl::android::hardware::graphics::common::PixelFormat;
 using aidl::android::hardware::graphics::common::Dataspace;
 constexpr unsigned kBuffers = MidCameraCapture::count;
 
-bool supportsStream(const StreamConfiguration& config, bool teardown = false) {
+enum class StreamCheck { Query, Configure, Teardown };
+
+bool supportsStream(const StreamConfiguration& config, StreamCheck check) {
     // Camera3 serializes even an empty session parameter set.
     const auto& params = config.sessionParams.metadata;
     if (!params.empty()) {
@@ -101,13 +103,16 @@ bool supportsStream(const StreamConfiguration& config, bool teardown = false) {
         config.multiResolutionInputImage ||
         config.streams.size() != 1) return false;
     const auto& s = config.streams.front();
-    if (s.streamType != StreamType::OUTPUT || s.id < 0 ||
+    // Android 17 SessionConfigurationUtils queries outputs before assigning
+    // IDs and before calculating the JPEG allocation. Never configure these.
+    const bool unassigned = check == StreamCheck::Query && s.id == -1 && s.bufferSize == 0;
+    if (s.streamType != StreamType::OUTPUT || (s.id < 0 && !unassigned) ||
         s.rotation != StreamRotation::ROTATION_0 || s.groupId != -1 ||
         !s.physicalCameraId.empty() || s.colorSpace != -1 ||
         (static_cast<int64_t>(s.usage) & static_cast<int64_t>(BufferUsage::PROTECTED))) return false;
     // Camera3FakeStream substitutes for the last removed output. It is
     // never a capturable resolution or a public stream combination.
-    if (teardown) {
+    if (check == StreamCheck::Teardown) {
         return s.width == 320 && s.height == 240 && !s.bufferSize &&
                s.format == PixelFormat::IMPLEMENTATION_DEFINED && s.dataSpace == Dataspace::UNKNOWN &&
                static_cast<int64_t>(s.usage) == GRALLOC_USAGE_HW_COMPOSER &&
@@ -118,7 +123,7 @@ bool supportsStream(const StreamConfiguration& config, bool teardown = false) {
     if (s.width != 640 || s.height != 480) return false;
     const bool jpeg = s.format == PixelFormat::BLOB;
     if (jpeg) {
-        if (s.dataSpace != Dataspace::JFIF || s.bufferSize != MID_CAMERA_JPEG_CAPACITY)
+        if (s.dataSpace != Dataspace::JFIF || (!unassigned && s.bufferSize != MID_CAMERA_JPEG_CAPACITY))
             return false;
     } else if (s.bufferSize || (s.format != PixelFormat::IMPLEMENTATION_DEFINED &&
                                 s.format != PixelFormat::YCBCR_420_888)) {
@@ -382,7 +387,7 @@ public:
         changed.wait(lock, [&] { return !publishing; });
         if (!pending.empty()) return error(Status::ILLEGAL_ARGUMENT);
         if (!capture.ok()) return error(Status::INTERNAL_ERROR);
-        if (streamId_ >= 0 && supportsStream(config, true)) {
+        if (streamId_ >= 0 && supportsStream(config, StreamCheck::Teardown)) {
             source.stop(capture.get());
             outputs.clear();
             lastSettings.metadata.clear();
@@ -396,7 +401,7 @@ public:
             out->push_back(idle);
             return ScopedAStatus::ok();
         }
-        if (!supportsStream(config)) {
+        if (!supportsStream(config, StreamCheck::Configure)) {
             ALOGE("Unsupported camera configuration (%zu streams, %zu session bytes)",
                   config.streams.size(), config.sessionParams.metadata.size());
             return error(Status::ILLEGAL_ARGUMENT);
@@ -549,7 +554,7 @@ public:
 
     ScopedAStatus isStreamCombinationSupported(const device::StreamConfiguration& config, bool* out) override {
         if (!out) return error(Status::ILLEGAL_ARGUMENT);
-        *out = supportsStream(config);
+        *out = supportsStream(config, StreamCheck::Query);
         return ScopedAStatus::ok();
     }
 

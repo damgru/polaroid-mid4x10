@@ -620,6 +620,23 @@ static bool check_sessions(const std::shared_ptr<ICameraDevice>& device) {
     blob.dataSpace = aidl::android::hardware::graphics::common::Dataspace::JFIF;
     blob.bufferSize = MID_CAMERA_JPEG_CAPACITY;
     jpeg.streamConfigCounter = ++config.streamConfigCounter;
+    for (auto query : {reader, jpeg}) {
+        auto& candidate = query.streams.front();
+        candidate.id = -1;
+        candidate.bufferSize = 0;
+        REQUIRE(supports(query, true));
+        REQUIRE(rejected(first->configureStreams(query, &streams), Status::ILLEGAL_ARGUMENT));
+        ConfigureStreamsRet invalid;
+        REQUIRE(rejected(first->configureStreamsV2(query, &invalid), Status::ILLEGAL_ARGUMENT));
+        candidate.id = -2;
+        REQUIRE(supports(query, false));
+        candidate.id = -1;
+        candidate.bufferSize = MID_CAMERA_JPEG_CAPACITY;
+        REQUIRE(supports(query, false));
+        candidate.bufferSize = 0;
+        candidate.usage = BufferUsage::PROTECTED;
+        REQUIRE(supports(query, false));
+    }
     REQUIRE(supports(jpeg, true));
     REQUIRE(first->configureStreams(jpeg, &streams).isOk() && streams.size() == 1);
     REQUIRE(streams[0].overrideFormat == PixelFormat::BLOB &&

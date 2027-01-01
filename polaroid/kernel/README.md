@@ -3498,6 +3498,13 @@ a real output, rejects it on a fresh session or with a CPU consumer,
 and configures VGA again. The placeholder cannot accept capture requests.
 The full desktop still needs a repeat check of session shutdown.
 
+Android 17's SessionConfigurationUtils asks about an output before it
+assigns an ID or computes the JPEG buffer size. The Binder test sends
+ID −1 and size zero for both VGA YUV and JPEG through both stream
+combination queries. The same descriptors must fail configureStreams
+and configureStreamsV2. The HAL still rejects protected outputs,
+other negative IDs and an unassigned ID paired with a nonzero size.
+
 The test also configures a single VGA JFIF output with a 512 KiB capacity,
 then rejects an undersized buffer and an unknown dataspace. Require
 `GC0329 AIDL VGA preview buffers verified`. For actual preview requests in the ARM guest,
