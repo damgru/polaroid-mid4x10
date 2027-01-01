@@ -168,3 +168,40 @@ shard and passed the Jar Jar step. Rebuild the dependent service artifacts
 as above to test or revert. These host tests force the interleaving and
 do not establish its frequency or an improvement to ARM startup. The
 earlier bind-only guest cannot validate this separate fix.
+
+### MediaProvider restart between Downloads operations
+
+For a disposable DW QEMU snapshot only, build a private image with the
+Downloads probe and both optional framework patches. The restart test
+deliberately crashes the guest's MediaProvider process. Use fresh data,
+no attached external media and no real device. Keep the console private.
+
+~~~sh
+python3 -B polaroid/prepare_vm_copy.py "$PRIVATE/system.raw" "$PRIVATE/restart.raw" --vm-provider-restart
+python3 -B polaroid/check_service_preopt.py "$PRIVATE/restart.raw"
+~~~
+
+The input must already contain MidDownload.bin and the matching
+download_probe.bin from the Downloads test. Alternatively stage them
+in the same command with `--vm-download-probe "$AOSP" "$PRODUCT"`.
+The added script is inert. Boot the disposable copy with
+`androidboot.mid4x10_lab=provider-restart` and live storage tracing
+enabled before boot completion. After user 0 finishes boot, run
+`sh /system/etc/provider_restart.bin` without arguments in the guest
+shell. Discard the snapshot afterwards. Replay on the host with
+`python3 -B polaroid/check_provider_restart.py "$PRIVATE/normal.log"`.
+
+A pass requires publishing the PNG, observing the original provider
+die and a different process bind, start the emulated storage session
+and start its FUSE thread. Both lifecycle events must come from the
+same system process. A second app process must verify 57,600 pixels and
+delete the PNG with the replacement provider still running. The reported
+interval ends at the FUSE thread log, before readback. Missing records or
+multiple attempts leave this single-restart test unconfirmed. This does
+not force the precise callback race covered by the JDK regression.
+
+The combined API 37 build produced a 24,984,439-byte services.jar with
+the same R8 API warning as the bind-only build. DEX inspection found the
+identity guard in the disconnect path and both timed waits in waitForAsync.
+The staged 2 GiB ext4 image passed e2fsck, all 25 service context checks
+and guest script readback. This is preparation for a runtime test.

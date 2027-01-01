@@ -501,6 +501,18 @@ def add_download_probe(work, tmp, roots):
     write_probe(work, tmp, fs, files)
 
 
+def add_provider_restart(work, tmp):
+    fs = probe_guest(work)
+    ram = Path(__file__).resolve().parent / "ram"
+    path = "/system/etc/provider_restart.bin"
+    require(not fs.read("stat", path), "existing provider restart probe")
+    require(b"Type: regular" in fs.read("stat", "/system/etc/MidDownload.bin")
+            and fs.contents("/system/etc/download_probe.bin") == (ram / "download_probe.sh").read_bytes(),
+            "requires matching Downloads probe")
+    (tmp / "provider_restart.sh").write_bytes((ram / "provider_restart.sh").read_bytes())
+    write_probe(work, tmp, fs, {"provider_restart.sh": path})
+
+
 def add_picker_probe(work, tmp, roots):
     """Stage an independent reader for a PNG published by the Downloads probe."""
     from android import build_picker_probe
@@ -743,7 +755,7 @@ def prepare(source, output, *, lvds_egl=None, low_rate=False, preopt_out=None, w
             vm_split_probe=None, vm_media_quota=None, vm_download_probe=None, vm_precompiled_memfd=None,
             vm_avatar_preopt=None, vm_picker_probe=None, vm_camera_probe=None, vm_camera_gralloc=None,
             vm_media_speed=None, vm_public_probe=False, vm_skip_16k_receiver=False, vm_settings_speed=None,
-            vm_skip_dsu_notification=False):
+            vm_skip_dsu_notification=False, vm_provider_restart=False):
     require(vm_media_speed is None or preopt_out is None, "choose --vm-media-speed or --preopt-out")
     require(vm_camera_gralloc is None or vm_camera_probe is not None,
             "--vm-camera-gralloc requires --vm-camera-probe")
@@ -839,6 +851,8 @@ def prepare(source, output, *, lvds_egl=None, low_rate=False, preopt_out=None, w
             add_camera_probe(work, tmp, vm_camera_probe, vm_camera_gralloc)
         if vm_download_probe is not None:
             add_download_probe(work, tmp, vm_download_probe)
+        if vm_provider_restart:
+            add_provider_restart(work, tmp)
         if vm_picker_probe is not None:
             add_picker_probe(work, tmp, vm_picker_probe)
         subprocess.run(["e2fsck", "-fn", work], check=True, capture_output=True)
@@ -858,6 +872,8 @@ if __name__ == "__main__":
                         help="skip DSU notification startup only in a fresh single-system DW snapshot")
     parser.add_argument("--vm-skip-16k-receiver", action="store_true",
                         help="skip Settings 16 KiB notification receiver in a disposable ARMv7 VM")
+    parser.add_argument("--vm-provider-restart", action="store_true",
+                        help="stage inert MediaProvider restart test for a disposable Downloads guest")
     parser.add_argument("--vm-public-probe", action="store_true",
                         help="stage inert virtual SD test for disposable QEMU snapshots")
     parser.add_argument("--vm-settings-speed", type=Path, metavar="OUT",
@@ -935,6 +951,7 @@ if __name__ == "__main__":
             vm_avatar_preopt=args.vm_avatar_preopt,
             vm_systemui=args.vm_systemui, vm_web_preopt=args.vm_web_preopt,
             vm_layout_launcher=args.vm_layout_launcher, vm_shadow_layout_launcher=args.vm_shadow_layout_launcher,
+            vm_provider_restart=args.vm_provider_restart,
             vm_skip_dsu_notification=args.vm_skip_dsu_notification,
             vm_skip_16k_receiver=args.vm_skip_16k_receiver, vm_public_probe=args.vm_public_probe,
             vm_camera_probe=args.vm_camera_probe, vm_camera_gralloc=args.vm_camera_gralloc,

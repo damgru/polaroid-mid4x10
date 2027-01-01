@@ -13,6 +13,7 @@
     "agent:codex"
   ],
   "notes": [
-    "Android 17 LoadedApk.doConnected and ActiveConnection methods reproduced replacement cancellation with stock and bind-only code. Guarded variants passed paired callbacks, binding death before connection, stale delivery and explicit close. Combined Soong shard 39 and Jar Jar passed. Still need ARM runtime validation with a replacement service."
+    "Android 17 LoadedApk.doConnected and ActiveConnection methods reproduced replacement cancellation with stock and bind-only code. Guarded variants passed paired callbacks, binding death before connection, stale delivery and explicit close. Combined Soong shard 39 and Jar Jar passed. Still need ARM runtime validation with a replacement service.",
+    "Combined API 37 services.jar DEX includes the disconnect identity check. Matched ARM service artifacts staged. Real framework recovery trial queued, separate from deterministic JDK callback ordering."
   ]
 }

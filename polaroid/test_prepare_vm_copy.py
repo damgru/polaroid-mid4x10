@@ -150,6 +150,26 @@ class PrivateCopyTest(unittest.TestCase):
                     prepare(self.source, self.output, vm_skip_16k_receiver=True)
                 self.assertFalse(self.output.exists())
 
+    def test_restart_requires_matching_downloads_copy(self):
+        from audit_image import Ext4
+        self.add_guest_props()
+        root = self.source.parent
+        target = "/system/etc/provider_restart.bin"
+        with self.assertRaisesRegex(ValueError, "requires matching Downloads"):
+            prepare(self.source, self.output, vm_provider_restart=True)
+        self.assertFalse(self.output.exists())
+        ram = Path(__file__).resolve().parent / "ram"
+        subprocess.run(["debugfs", "-w", "-f", "-", self.source], cwd=ram,
+                       input=b"write download_probe.sh /system/etc/download_probe.bin\n"
+                             b"write download_probe.sh /system/etc/MidDownload.bin\n",
+                       check=True, capture_output=True)
+        prepare(self.source, self.output, vm_provider_restart=True)
+        self.assertFalse(Ext4(self.source).read("stat", target))
+        self.assertEqual(Ext4(self.output).contents(target), (ram / "provider_restart.sh").read_bytes())
+        with self.assertRaisesRegex(ValueError, "existing provider restart"):
+            prepare(self.output, root / "again.raw", vm_provider_restart=True)
+        self.assertFalse((root / "again.raw").exists())
+
     def test_public_probe_only_in_explicit_private_copy(self):
         from audit_image import Ext4
         stage = "/system/etc/public_probe.bin"

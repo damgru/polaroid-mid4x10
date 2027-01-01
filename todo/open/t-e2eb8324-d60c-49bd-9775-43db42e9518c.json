@@ -1,0 +1,18 @@
+{
+  "tadu": 2,
+  "id": "t-e2eb8324-d60c-49bd-9775-43db42e9518c",
+  "title": "Verify Downloads readback after MediaProvider process death and FUSE recovery in disposable ARM guest",
+  "state": "in_progress",
+  "category": "general",
+  "type": "task",
+  "priority": "high",
+  "kind": "task",
+  "created": "2027-01-01",
+  "started": "2027-01-01",
+  "assignees": [
+    "agent:codex"
+  ],
+  "notes": [
+    "Prepared opt-in snapshot with a lab boot flag, app readback and strict process lifecycle replay. Combined services.jar has both patched methods in DEX, 58 staged artifacts and 25 verified dependent contexts. 69 tests passed, 21 skipped. Three paired real-image tests passed. Verified 2714 existing file contents and one added script. ARM run queued behind timing guest."
+  ]
+}
