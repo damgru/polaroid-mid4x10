@@ -300,6 +300,14 @@ def bound_receivers(log):
     return bound
 
 
+def check_sd_io(log, scanned=0):
+    """QEMU logs failed host I/O even when the emulated card reports success."""
+    for marker in (b"sd_blk_read: read error", b"sd_blk_write: write error"):
+        if log.find(marker, max(0, scanned - len(marker) + 1)) >= 0:
+            raise ValueError("QEMU SD host I/O error, discard snapshot")
+    return len(log)
+
+
 def boot(tmp, bios, kernel, ram, bootargs, *, card=None, timeout=45, rng=False, stop=None,
          framework=False, dual=False, desktop=False, touch=None, split_monitor=False, relocated_tree=None,
          trace_rng=False, trace_dropbox=False, audio_wake=False, health=False, low_rate=False, usb=False,
@@ -388,6 +396,7 @@ def boot(tmp, bios, kernel, ram, bootargs, *, card=None, timeout=45, rng=False, 
             preload_requested = False
             checking_usb = False
             previous = None
+            scanned = 0
 
             # Extra time is specific to the single-core DW desktop. Sample
             # once a minute so a busy serial console cannot dominate the host.
@@ -412,6 +421,8 @@ def boot(tmp, bios, kernel, ram, bootargs, *, card=None, timeout=45, rng=False, 
                 if loop_watch is not None:
                     loop_watch.observe(vm.pid)
                 current = console.read_bytes()
+                if card is not None:
+                    scanned = check_sd_io(current, scanned)
                 # Only opt in with a log-only stop predicate. Timed input
                 # probes must still run even if the guest console is silent.
                 if skip_idle and touch is None:
@@ -558,6 +569,8 @@ def boot(tmp, bios, kernel, ram, bootargs, *, card=None, timeout=45, rng=False, 
                     vm.kill()
                 vm.wait()
         log = console.read_bytes()
+        if card is not None:
+            check_sd_io(log)
     if split_monitor:
         rockchip_boot.verify_handoff(log, split=True, ram_base=rockchip_boot.memory_base(bios),
                                      logo=relocated_tree is not None, trust_nomap=trust_nomap)

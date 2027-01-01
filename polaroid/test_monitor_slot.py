@@ -740,6 +740,16 @@ cmd() { echo "$i $*"; }
         with self.assertRaises(TimeoutError):
             run([0, 4500], [b"booting"])
 
+    def test_host_sd_failure_overrides_guest_success(self):
+        for op in (b"read", b"write"):
+            error = b"console sd_blk_" + op + b": " + op + b" error on host side"
+            for cut in range(1, error.index(b" on host")):
+                scanned = secure_guest.check_sd_io(error[:cut])
+                with self.assertRaisesRegex(ValueError, "SD host I/O"):
+                    secure_guest.check_sd_io(error, scanned)
+            with self.assertRaisesRegex(ValueError, "SD host I/O"):
+                verify_slot_boot(error + b"\nMID4X10-window-end\n", b"", dw_card=True)
+
     def test_fatal_console_tail(self):
         from unittest.mock import Mock
         from tee_image import check_system_crash

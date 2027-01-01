@@ -676,6 +676,7 @@ def boot(tmp, build, work, card, path, r2, base, blob, *, radio=False, trace_rng
 
 
 def verify_slot_boot(normal, secure, *, h5_client=False, usb=False, dw_card=False, wakeup_stats=False):
+    secure_guest.check_sd_io(normal)
     verify(normal, secure)
     # Extended uid/threadtime logcat includes Chromium C++ warnings from
     # the post-desktop app. Keep kernel and interleaved warnings fatal.

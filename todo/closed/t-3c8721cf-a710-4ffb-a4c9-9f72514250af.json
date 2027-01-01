@@ -1,0 +1,20 @@
+{
+  "tadu": 2,
+  "id": "t-3c8721cf-a710-4ffb-a4c9-9f72514250af",
+  "title": "Reject host SD write errors before accepting QEMU Android probes",
+  "state": "done",
+  "category": "general",
+  "type": "task",
+  "priority": "high",
+  "kind": "task",
+  "created": "2027-01-01",
+  "started": "2027-01-01",
+  "assignees": [
+    "agent:codex"
+  ],
+  "closed": "2027-01-01",
+  "result": "Reject host SD write errors before accepting QEMU Android probes",
+  "evidence": [
+    "Live and final console checks plus saved slot replay. Replayed 3 affected and 3 clean running logs. 118 host tests passed, 65 fixture skips including optional full images."
+  ]
+}
