@@ -7,7 +7,7 @@ import sys
 import tempfile
 import unittest
 
-from check_wifi_guest import after_boot, assess, ipclient_status, link_samples, link_window, media_launch, no_iwifi_branch
+from check_wifi_guest import after_boot, assess, ipclient_status, link_samples, link_window, media_launch, netd_alerts, no_iwifi_branch, peer_range
 from test_wifi import CONSOLE, LOG, STAMP
 
 
@@ -167,6 +167,34 @@ class GuestTests(unittest.TestCase):
         self.assertFalse(valid(GOOD.replace(STATE, pair + STATE)))
         self.assertFalse(valid(GOOD + pair + LINK + RESULT))
 
+    def test_netd_alerts(self):
+        root = STAMP + b"root 363 393 "
+        alert = root + b"I netd    : bandwidthSetGlobalAlert(2097152) <169.54ms>\n"
+        refresh = alert.replace(b".942098", b".942099")
+        timer = root + b"I netd    : idletimerAddInterface(wlan0, 15, 100) <218.45ms>\n"
+        good = alert + refresh + timer
+        self.assertTrue(netd_alerts(good))
+        self.assertTrue(netd_alerts(good.replace(b"root", b"0")))
+        for bad in (alert + timer, alert * 2 + timer, alert + refresh,
+                    alert + refresh + timer.replace(b"363", b"364"),
+                    good.replace(b"wlan0", b"wlan1"), good.replace(b"15, 100", b"15, 101"),
+                    good.replace(b"2097152", b"1024"), good.replace(b"root", b"shell"),
+                    good + alert.replace(b" <", b" -> ServiceSpecificException(121) <"),
+                    good + timer.replace(b" <", b" -> ServiceSpecificException(2) <"),
+                    good + root + b"E IptablesRestoreController: Warning: Extension quota2 is not supported\n",
+                    good + root + b"W Netd    : Unable to open qlog quota socket\n"):
+            self.assertFalse(netd_alerts(bad))
+
+        console, trace = self.root / "console", self.root / "logcat"
+        console.write_bytes(BOOT)
+        script = Path(__file__).with_name("check_wifi_guest.py")
+        for extra, code in ((good, 0), (b"", 2)):
+            trace.write_bytes(GOOD + extra)
+            result = subprocess.run([sys.executable, "-B", script, "--netd-alerts", console,
+                                     self.root, trace], capture_output=True)
+            self.assertEqual(result.returncode, code)
+            self.assertIn(b"netd_alerts", result.stdout)
+
     def test_media_after_http_only(self):
         shell = STAMP + b"shell 3016 3016 I "
         verified = shell + b"MidVmHTTP: wlan0-verified\n"
@@ -177,6 +205,24 @@ class GuestTests(unittest.TestCase):
                     verified + permission + start * 2, verified + start,
                     verified + permission + start.replace(b"shell", b"1000")):
             self.assertIsNone(media_launch(bad))
+
+    def test_peer_range_is_independent_of_playback(self):
+        shell = STAMP + b"shell 3016 3016 I "
+        worker = STAMP + b"10047 2709 2781 I MidVideoDiag: PEER_RANGE_"
+        log = (shell + b"MidVmMedia: home-focused\n" + shell + b"MidWifiGate: connect-request\n"
+               + shell + b"MidVmHTTP: wlan0-verified\n" + shell + b"MidVmMedia: permission-granted\n"
+               + shell + b"VMcheck : starting web video probe after BOOT_COMPLETED\n"
+               + AMS + b"am_proc_start: [0,2709,10047,org.mid4x10.webprobe,top-activity]\n"
+               + worker + b"START\n" + worker + b"EBML\n")
+        peer = (b"PEER134 listening\nPEER134 exact request and reply\nPEER134 media listening\n"
+                b"MEDIA accepted\nMEDIA source-ok\nMEDIA headers\nMEDIA reply-206\nMEDIA partial-body\n")
+        self.assertTrue(peer_range(log, peer))
+        for bad in (log * 2, log.replace(b"EBML", b"ERROR"), log.replace(b"home-focused", b"home-unconfirmed"),
+                    log.replace(b"2781", b"2709"), log.replace(b"2781", b"2782", 1),
+                    log.replace(b"10047", b"10001", 1), log.replace(b"connect-request", b"other")):
+            self.assertFalse(peer_range(bad, peer))
+        for bad in (b"", peer.replace(b"206", b"200"), peer.replace(b"partial-body", b"write-failed")):
+            self.assertFalse(peer_range(log, bad))
 
     def test_link_window(self):
         reply = GOOD + STAMP + b"shell 3016 3016 I MidVmHTTP: wlan0-verified\n"

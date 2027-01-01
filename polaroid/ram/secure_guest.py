@@ -126,16 +126,7 @@ REPEAT_LOCK = (
     b'to=LOCKSCREEN, value=1[.]0, transitionState=FINISHED," '
 )
 
-_WAKE_TEMPLATE = (
-    b'[ "$(getprop sys.boot_completed)" = 1 ] && '
-    b'settings put global stay_on_while_plugged_in 7 && '
-    b'input keyevent WAKEUP && '
-    b'(for i in 1 2 3 4 5 6 7 8; do sleep 10; '
-    b'dumpsys -t 25 power | grep -qx "  mStayOn=true" || continue; '
-    b'dumpsys -t 35 window displays | grep -qx "    mAwake=true mScreenOnEarly=true mScreenOnFully=true" || continue; '
-    + BOOT_LOCK +
-    b'&& exit 0; done; exit 1) && '
-    b'echo MID4X10-awake && '
+DISMISS_NONE = (
     # A partial dump can already contain the expected two lines. Preserve
     # dumpsys status through grep and report only a fixed diagnostic tag.
     b'kind=$({ dumpsys -t %d lock_settings 2>&1; echo "rc=$?"; } | '
@@ -147,6 +138,19 @@ _WAKE_TEMPLATE = (
     b'{ echo MID4X10-lock-check=mismatch; exit 1; };; '
     b'*) echo MID4X10-lock-check=failed; exit 1;; esac; echo MID4X10-lock-check=ready) && '
     b'cmd window dismiss-keyguard && echo MID4X10-requested && '
+)
+
+_WAKE_TEMPLATE = (
+    b'[ "$(getprop sys.boot_completed)" = 1 ] && '
+    b'settings put global stay_on_while_plugged_in 7 && '
+    b'input keyevent WAKEUP && '
+    b'(for i in 1 2 3 4 5 6 7 8; do sleep 10; '
+    b'dumpsys -t 25 power | grep -qx "  mStayOn=true" || continue; '
+    b'dumpsys -t 35 window displays | grep -qx "    mAwake=true mScreenOnEarly=true mScreenOnFully=true" || continue; '
+    + BOOT_LOCK +
+    b'&& exit 0; done; exit 1) && '
+    b'echo MID4X10-awake && '
+    + DISMISS_NONE
 )
 
 

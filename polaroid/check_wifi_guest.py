@@ -202,6 +202,30 @@ def http_peer(log, folder, proof):
             and marker(proof.parent, proof.name, b"peer-listening\npeer-replied"))
 
 
+def netd_alerts(log):
+    """Check netd setup and refresh only. This does not prove event delivery."""
+    root = STAMP + rb"(?:root|0) +([1-9]\d*) +[1-9]\d* +"
+    if re.search(root + rb"[WEF] [^\r\n]*(?:quota2|xt_quota|qlog quota socket)", log, re.M):
+        return False
+    alert = b"bandwidthSetGlobalAlert(2097152)"
+    timer = b"idletimerAddInterface(wlan0, 15, 100)"
+    calls = (root + rb"(\w) netd *: (bandwidthSetGlobalAlert\([^\r\n)]*\)|"
+             rb"idletimerAddInterface\(wlan0,[^\r\n)]*\))([^\r\n]*)")
+    pids, alerts = set(), set()
+    added = False
+    for row in re.finditer(calls, log, re.M):
+        pid, level, call, result = row.groups()
+        if level != b"I" or not re.fullmatch(rb" <\d+(?:\.\d+)?ms>", result):
+            return False
+        pids.add(pid)
+        if call == alert:
+            # Rotated log fragments may overlap. Count each call only once.
+            alerts.add(row[0])
+        elif call == timer:
+            added = True
+    return len(pids) == 1 and len(alerts) >= 2 and added
+
+
 def media_peer(transcript):
     """Match the independent ARM station's handshake and WebM transfer."""
     from ram.wifi_guest.peer import check_wpa2
@@ -228,6 +252,34 @@ def media_launch(log):
     if b"MidVmMedia: launch-failed" in log:
         return None
     return phases[-1].start()
+
+
+def peer_range(log, transcript):
+    """Correlate the independent four-byte read. It never proves playback."""
+    launch = media_launch(log)
+    if launch is None:
+        return False
+    shell = STAMP + rb"(?:shell|2000) +\d+ +\d+ I "
+    home = list(re.finditer(shell + rb"MidVmMedia *: home-focused\r?$", log, re.M))
+    request = list(re.finditer(shell + rb"MidWifiGate *: connect-request\r?$", log, re.M))
+    if (len(home) != 1 or len(request) != 1 or not home[0].start() < request[0].start() < launch
+            or b"home-unconfirmed" in log):
+        return False
+    starts = list(re.finditer(STAMP + rb"1000 +\d+ +\d+ I am_proc_start *: "
+                              rb"\[0,([1-9]\d*),(1\d{4}),org\.mid4x10\.webprobe,", log, re.M))
+    events = list(re.finditer(STAMP + rb"(\S+) +(\d+) +([1-9]\d*) I MidVideoDiag *: "
+                              rb"PEER_RANGE_(\w+)\r?$", log, re.M))
+    if len(starts) != 1 or [e[4] for e in events] != [b"START", b"EBML"]:
+        return False
+    pid, uid = starts[0].groups()
+    if (not launch < starts[0].start() < events[0].start()
+            or events[0][3] == pid or events[0][3] != events[1][3]
+            or any((e[1], e[2]) != (uid, pid) for e in events)):
+        return False
+    stages = [line for line in transcript.splitlines() if line.startswith((b"PEER134", b"MEDIA "))]
+    return stages[:8] == [b"PEER134 listening", b"PEER134 exact request and reply",
+                          b"PEER134 media listening", b"MEDIA accepted", b"MEDIA source-ok",
+                          b"MEDIA headers", b"MEDIA reply-206", b"MEDIA partial-body"]
 
 
 def link_samples(log, *, wpa2=False):
@@ -404,11 +456,17 @@ if __name__ == "__main__":
                         help="Also require a ping and verified HTTP response from a second ARM guest")
     parser.add_argument("--link-window", action="store_true",
                         help="Require five minutes of completed station polls after --http-peer")
+    parser.add_argument("--netd-alerts", action="store_true",
+                        help="Require successful 2 MiB global alert setup, refresh and wlan0 idle timer setup")
     parser.add_argument("--no-iwifi", action="store_true",
                         help="Also require WifiNative's explicit STA fallback when vendor IWifi is unsupported")
+    parser.add_argument("--peer-range", action="store_true",
+                        help="Also require home focus and the independent EBML range check")
     parser.add_argument("--webview-peer", type=Path, metavar="PEER_LOG",
                         help="Also require WebM delivery by this WPA2 peer and WebView window and Opus evidence")
     args = parser.parse_args()
+    if args.peer_range and not args.webview_peer:
+        parser.error("--peer-range requires --webview-peer")
     if args.webview_peer and not (args.wpa2 and args.after_boot and args.http_peer):
         parser.error("--webview-peer requires --wpa2 --after-boot and --http-peer")
     if args.link_window and not args.http_peer:
@@ -425,12 +483,17 @@ if __name__ == "__main__":
             from check_webview_probe import video_passed
             launch = media_launch(log)
             checks["after_boot"] = launch is not None and after_boot(console, log[:launch], args.after_boot)
-            checks["peer_media"] = media_peer(read_local(args.webview_peer, 8 << 20))
+            transcript = read_local(args.webview_peer, 8 << 20)
+            checks["peer_media"] = media_peer(transcript)
+            if args.peer_range:
+                checks["peer_range"] = peer_range(log, transcript)
             checks["webview_peer"] = video_passed(log, peer=True)
         elif args.after_boot:
             checks["after_boot"] = after_boot(console, log, args.after_boot)
         if args.http_peer:
             checks["peer_http"] = http_peer(log, args.join_dir, args.http_peer)
+        if args.netd_alerts:
+            checks["netd_alerts"] = netd_alerts(log)
         if args.no_iwifi:
             checks["no_iwifi_branch"] = no_iwifi_branch(console, log)
     except (ValueError, OSError):

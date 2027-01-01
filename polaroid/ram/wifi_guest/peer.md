@@ -224,3 +224,35 @@ IPv6 HTTP response with the other station. The link still failed about
 The full link check fails after the disconnect. A successful response
 does not establish sustained connectivity. The separate 2 MiB global
 bandwidth alert returned error 121. This run did not launch WebView.
+
+### Isolating screen state, transport and playback
+
+With the quota module present, netd installed and refreshed the 2 MiB
+alert and added the wlan0 idle timer. The WebView activity was stopped
+behind [Keyguard](../../gallery/lock-wifi.png). The packaged page loaded,
+but the movie request came **44.51 seconds after** the local reason 4
+disconnect. Chromium reported socket error 64. No full response was seen.
+
+Rebuild both the peer-mode APK and the VM join script. On the isolated
+Enforcing guest the script checks that user 0 is the only user and has
+credential type NONE. It requests dismissal once and requires Launcher3
+focus before connecting. A missing or ambiguous lock dump ends the test.
+This step applies only to the protected VM media test.
+
+Compare two fresh boots with the same system image and independent peers.
+Use `--wifi-hwsim` alone for the control. For the diagnostic boot add
+`--hwsim-slow-guest` to image_boot.py. It checks that mac80211 loaded
+with `beacon_loss_count=50 probe_wait_ms=15000`. It cannot be combined
+with `--hwsim-long-probe`. The physical radio settings are unchanged.
+
+Add these options to the existing check_wifi_guest.py media command.
+
+* `--netd-alerts` checks for the idle timer and two distinct successful
+  2 MiB alert calls from one netd process. Delivery of a quota event
+  requires a separate test.
+* `--peer-range` requires `--webview-peer PEER_LOG`. An app worker
+  requests bytes 0 through 3 on the selected Wi-Fi network without a
+  proxy, redirects or cache. Match its EBML signature check to the
+  server's initial partial 206 response. WebView still downloads the
+  movie independently. A successful header check cannot satisfy the
+  full response, video or Opus checks.

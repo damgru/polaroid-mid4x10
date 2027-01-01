@@ -1,7 +1,7 @@
 # Zrzuty z Androida 17 na ARMv7
 
 Zrzuty pochodzą z QEMU na czterech wirtualnych rdzeniach ARMv7 z 1 GB RAM.
-Pliki `network.png` i `wifi.png` pokazują wirtualny ekran VKMS. Pozostałe
+Pliki `network.png`, `wifi.png` i `lock-wifi.png` pokazują wirtualny ekran VKMS. Pozostałe
 zrzuty pochodzą z kontrolera RK3126 z panelem LVDS. Oba warianty mają
 rozdzielczość 1024×600.
 PNG zawierają pełny obraz bez ramek i retuszu. Czas na pasku stanu
@@ -188,3 +188,5 @@ Android następnie zgłosił utratę ramek beacon i rozłączenie z kodem 4.
 Na obu zrzutach widać stan po rozłączeniu. `midlab` to wyłącznie nazwa
 sieci laboratoryjnej. Znak zapytania przy baterii pochodzi z maszyny bez
 symulacji układu zasilania.
+
+Kadr `lock-wifi.png` pokazuje [próbę wideo](../ram/wifi_guest/peer.md#isolating-screen-state-transport-and-playback) przed rozłączeniem. Sieć midlab z założenia nie ma wyjścia do internetu. Powiadomienie nie oznacza utraty połączenia z lokalnym serwerem.

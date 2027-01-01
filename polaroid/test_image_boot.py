@@ -1,5 +1,6 @@
 """Protect external boot input geometry, console privacy and milestone checks."""
 from contextlib import nullcontext
+from io import StringIO
 from pathlib import Path
 import struct
 import subprocess
@@ -10,7 +11,7 @@ from unittest.mock import Mock, patch
 from check_metadata_boot import verify_pair
 from ram.smoke import run_guest
 from ram.system_disk import input_modules
-from image_boot import STAGES, check_sensor_source, check_usb_dummy, check_rng, check_vhci, check_hwsim, check_loopback, check_handoff, check_metadata, private_log, raw_system, save_data
+from image_boot import main, STAGES, check_sensor_source, check_usb_dummy, check_rng, check_vhci, check_hwsim, check_loopback, check_handoff, check_metadata, private_log, raw_system, save_data
 
 
 class ImageBootTest(unittest.TestCase):
@@ -196,6 +197,16 @@ class ImageBootTest(unittest.TestCase):
             slow = {path: data for path, _, data in input_modules(build, wifi_hwsim=True, hwsim_long_probe=True)}
             self.assertIn(b"options mac80211 probe_wait_ms=3000", slow["lib/modules/modules.options"].splitlines())
 
+    def test_hwsim_slow_guest_cli_guards(self):
+        for flags, error in ((["--hwsim-slow-guest"], "requires --wifi-hwsim"),
+                             (["--wifi-hwsim", "--hwsim-long-probe", "--hwsim-slow-guest"],
+                              "not allowed with argument")):
+            with self.subTest(flags=flags), patch("sys.argv", ["image_boot"] + ["unused"] * 7 + flags):
+                with patch("sys.stderr", new_callable=StringIO) as stderr, self.assertRaises(SystemExit) as failure:
+                    main()
+                self.assertEqual(failure.exception.code, 2)
+                self.assertIn(error, stderr.getvalue())
+
     def test_hwsim_first_stage_order(self):
         ccm, arc, mac, sim = [b"Loaded kernel module /lib/modules/" + name + b".ko\n"
                               for name in (b"ccm", b"libarc4", b"mac80211", b"mac80211_hwsim")]
@@ -205,6 +216,12 @@ class ImageBootTest(unittest.TestCase):
         check_hwsim(log)
         option = b"Loading module /lib/modules/mac80211.ko with args 'probe_wait_ms=3000'\n"
         check_hwsim(log.replace(mac, option + mac), long_probe=True)
+        slow = option.replace(b"probe_wait_ms=3000", b"beacon_loss_count=50 probe_wait_ms=15000")
+        check_hwsim(log.replace(mac, slow + mac), slow_guest=True)
+        for wrong in (log, log.replace(mac, option + mac), log.replace(mac, slow + option + mac),
+                      log.replace(mac, slow.replace(b"=50", b"=7") + mac), slow + log):
+            with self.assertRaises(ValueError):
+                check_hwsim(wrong, slow_guest=True)
         for wrong in (log, option + log, log + option, log.replace(mac, option * 2 + mac)):
             with self.assertRaises(ValueError):
                 check_hwsim(wrong, long_probe=True)

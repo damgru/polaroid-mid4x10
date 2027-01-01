@@ -8,7 +8,7 @@ import tempfile
 import unittest
 
 from check_wifi_guest import media_peer
-from ram.wifi_guest.peer import HERE, android_pair, check_wpa2, launch_after_http, protected_config, webm_ranges
+from ram.wifi_guest.peer import HERE, android_pair, check_wpa2, launch_after_http, media_home, protected_config, webm_ranges
 
 
 class PeerTest(unittest.TestCase):
@@ -41,11 +41,49 @@ class PeerTest(unittest.TestCase):
     def test_media_launch_requires_verified_peer(self):
         _, _, script = android_pair(media=True)
         self.assertIn(b"if wait_for_peer && isolated", script)
+        self.assertEqual(script.count(media_home()), 1)
+        self.assertLess(script.index(b"gate.ready"), script.index(media_home()))
+        self.assertLess(script.index(media_home()), script.index(b"cmd wifi connect-network"))
+        self.assertNotIn(media_home(), android_pair()[2])
         self.assertLess(script.index(b"while ! (http6)"), script.index(b"cmd package grant"))
         self.assertLess(script.index(b"cmd package grant"), script.index(b"cmd activity start"))
         self.assertEqual(script.count(b"org.mid4x10.webprobe.VIDEO"), 1)
         with self.assertRaises(ValueError):
             launch_after_http(script)
+
+    def test_media_home_only_on_unprotected_guest(self):
+        harness = r"""
+isolated() { [ "$MODE" != device ]; }
+getenforce() { if [ "$MODE" = permissive ]; then echo Permissive; else echo Enforcing; fi; }
+sleep() { :; }
+log() { echo "$5"; }
+cmd() { [ "$*" = "window dismiss-keyguard" ] && echo requested >>actions; }
+dumpsys() {
+    if [ "$3" = lock_settings ]; then
+        printf '  User 0\n    CredentialType: %s\n' "$KIND"
+        [ "$MODE" != extra ] || echo '  User 10'
+        [ "$MODE" != timeout ]
+    elif [ "$MODE" != locked ]; then
+        echo '  mCurrentFocus=Window{abc u0 com.android.launcher3/.Launcher}'
+    fi
+}
+"""
+        with tempfile.TemporaryDirectory() as work:
+            for mode, kind, requested, status in (
+                    ("ok", "NONE", True, 0), ("device", "NONE", False, 19),
+                    ("permissive", "NONE", False, 19),
+                    ("extra", "NONE", False, 20), ("timeout", "NONE", False, 20),
+                    ("ok", "PIN", False, 20), ("locked", "NONE", True, 20)):
+                with self.subTest(mode=mode, kind=kind):
+                    path = Path(work) / "actions"
+                    path.write_text("")
+                    result = subprocess.run(["sh", "-c", harness + media_home().decode(),
+                                             "join", "--after-boot", "--http-peer"],
+                                            env=dict(os.environ, KIND=kind, MODE=mode), cwd=work,
+                                            capture_output=True, timeout=5)
+                    self.assertEqual(result.returncode, status)
+                    self.assertEqual(b"home-focused" in result.stdout, status == 0)
+                    self.assertEqual(path.read_text().splitlines(), ["requested"] if requested else [])
 
     def test_refused_connection_only(self):
         harness = r"""

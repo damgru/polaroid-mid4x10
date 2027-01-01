@@ -79,7 +79,21 @@ def launch_after_http(script):
     if script.count(hook) != 1:
         raise ValueError("Missing or repeated post-DHCP HTTP check")
     launch = (HERE / "media-launch.sh").read_bytes()
-    return script.replace(hook, launch)
+    before = b"    limit=12\n"
+    if script.count(before) != 1:
+        raise ValueError("Missing or repeated after-boot guard")
+    return script.replace(before, media_home() + before).replace(hook, launch)
+
+
+def media_home():
+    # Keep the wake-up and permission checks outside the radio transfer.
+    from secure_guest import DISMISS_NONE, focus_probe
+    return (b'    [ "$2" = --http-peer ] && isolated && [ "$(getenforce)" = Enforcing ] || exit 19\n'
+            b'    (' + DISMISS_NONE % 45 + focus_probe(8) + b') >/dev/null 2>&1 || {\n'
+            b'        log -p e -t MidVmMedia home-unconfirmed\n'
+            b'        exit 20\n'
+            b'    }\n'
+            b'    log -p i -t MidVmMedia home-focused || exit 21\n')
 
 
 def android_pair(*, media=False):

@@ -33,6 +33,9 @@ import android.webkit.WebViewClient;
 import java.io.ByteArrayInputStream;
 import java.io.IOException;
 import java.io.InputStream;
+import java.net.HttpURLConnection;
+import java.net.Proxy;
+import java.net.URL;
 import java.nio.charset.StandardCharsets;
 
 /** WebView test for an isolated ARM Android 17 guest. Never accepts caller-supplied URLs. */
@@ -159,11 +162,52 @@ public final class Probe extends Activity {
                 if (local.getPrefixLength() == 24 && "192.0.2.2".equals(local.getAddress().getHostAddress())
                         && manager.bindProcessToNetwork(network)) {
                     bound = manager;
+                    new Thread(() -> probeRange(network), "PeerRange").start();
                     return true;
                 }
             }
         }
         return false;
+    }
+
+    // Independent transport diagnostic. Never supply these bytes to WebView
+    // or count the request as a movie transfer or playback confirmation.
+    private static void probeRange(Network network) {
+        HttpURLConnection conn = null;
+        Log.i(DIAG, "PEER_RANGE_START");
+        try {
+            conn = (HttpURLConnection) network.openConnection(new URL(PEER + "fixture.webm"), Proxy.NO_PROXY);
+            conn.setInstanceFollowRedirects(false);
+            conn.setUseCaches(false);
+            conn.setConnectTimeout(15000);
+            conn.setReadTimeout(15000);
+            conn.setRequestProperty("Accept-Encoding", "identity");
+            conn.setRequestProperty("Range", "bytes=0-3");
+            if (conn.getResponseCode() != 206) {
+                Log.i(DIAG, "PEER_RANGE_STATUS");
+                return;
+            }
+            String range = conn.getHeaderField("Content-Range");
+            if (range == null || !range.matches("bytes 0-3/[1-9][0-9]{3,4}")
+                    || Integer.parseInt(range.substring(10)) < 8192
+                    || Integer.parseInt(range.substring(10)) > 65536
+                    || !"4".equals(conn.getHeaderField("Content-Length"))
+                    || !"video/webm".equals(conn.getContentType())
+                    || conn.getHeaderField("Transfer-Encoding") != null
+                    || conn.getHeaderField("Content-Encoding") != null) {
+                Log.i(DIAG, "PEER_RANGE_HEADERS");
+                return;
+            }
+            try (InputStream input = conn.getInputStream()) {
+                boolean ebml = input.read() == 0x1a && input.read() == 0x45
+                        && input.read() == 0xdf && input.read() == 0xa3 && input.read() == -1;
+                Log.i(DIAG, ebml ? "PEER_RANGE_EBML" : "PEER_RANGE_BODY");
+            }
+        } catch (IOException | RuntimeException error) {
+            Log.i(DIAG, "PEER_RANGE_ERROR");
+        } finally {
+            if (conn != null) conn.disconnect();
+        }
     }
 
     private void startServer() {

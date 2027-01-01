@@ -18,6 +18,24 @@ class SystemDiskTest(unittest.TestCase):
         self.assertFalse(any(name.startswith("system/") for name in parts))
         self.assertNotIn("sepolicy", parts)
 
+    def test_hwsim_slow_guest_only(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            for args in ({}, {"wifi_hwsim": True, "radio": root},
+                         {"wifi_hwsim": True, "hwsim_long_probe": True}):
+                with self.assertRaises(ValueError):
+                    system_disk.input_modules(root, hwsim_slow_guest=True, **args)
+            for path in ("lib/crypto/libarc4.ko", "crypto/ccm.ko", "net/mac80211/mac80211.ko",
+                         "drivers/net/wireless/virtual/mac80211_hwsim.ko"):
+                module = root / path
+                module.parent.mkdir(parents=True)
+                module.write_bytes(b"fixture")
+            entries = system_disk.input_modules(root, wifi_hwsim=True, hwsim_slow_guest=True)
+            opts = next(data for path, _, data in entries if path == "lib/modules/modules.options")
+            self.assertEqual(opts.splitlines(), [
+                b"options mac80211 beacon_loss_count=50 probe_wait_ms=15000",
+                b"options mac80211_hwsim radios=2"])
+
     def test_no_devices_or_symlinks(self):
         with tempfile.TemporaryDirectory() as tmp:
             target = Path(tmp) / "raw"

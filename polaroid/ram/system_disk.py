@@ -49,12 +49,22 @@ def radio_firmware(directory):
             ("lib/firmware/rtl_bt/rtl8723bs_config.bin", 0o100400, config)]
 
 
+def hwsim_options(long_probe=False, slow_guest=False):
+    if long_probe and slow_guest:
+        raise ValueError("Choose only one hwsim timing profile")
+    if slow_guest:
+        # At 300 TU per beacon, tolerate 15.36 s before probing the guest AP.
+        return "beacon_loss_count=50 probe_wait_ms=15000"
+    return "probe_wait_ms=3000" if long_probe else ""
+
+
 def input_modules(build, *, stream=False, touch=None, radio=None, check_radio=False, audio_loopback=False,
                   wifi_hwsim=False, bluetooth_vhci=False, virtio_rng=False, touch_once=False, sensor_pose=None,
                   usb_dummy=False, touch_resume=False, builtin_rng=False, touch_fault=False,
                   touch_stock_cycle=False, touch_driver_only=False, power=False, pmic_test=None,
-                  discharge=False, power_cycle=False, hwsim_long_probe=False):
-    if hwsim_long_probe and not wifi_hwsim:
+                  discharge=False, power_cycle=False, hwsim_long_probe=False, hwsim_slow_guest=False):
+    timing = hwsim_options(hwsim_long_probe, hwsim_slow_guest)
+    if timing and not wifi_hwsim:
         raise ValueError("The diagnostic probe interval requires hwsim")
     if power_cycle and (discharge or not pmic_test):
         raise ValueError("Power cycle requires a virtual PMIC starting on external power")
@@ -105,7 +115,7 @@ def input_modules(build, *, stream=False, touch=None, radio=None, check_radio=Fa
     if wifi_hwsim:
         add("lib/crypto/libarc4.ko", load=False)
         add("crypto/ccm.ko")
-        add("net/mac80211/mac80211.ko", "probe_wait_ms=3000" if hwsim_long_probe else "",
+        add("net/mac80211/mac80211.ko", timing,
             deps=("libarc4.ko",), load=False)
         add("drivers/net/wireless/virtual/mac80211_hwsim.ko", "radios=2", deps=("mac80211.ko",))
     if bluetooth_vhci:

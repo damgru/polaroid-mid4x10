@@ -11,7 +11,7 @@ from check_space import expanded_size
 from check_stock import read_local, require
 from ram.sd_card import MIB, copy_sparse
 from ram.smoke import run_guest
-from ram.system_disk import input_modules
+from ram.system_disk import hwsim_options, input_modules
 from sd_boot import pack_card, stock_layout, verify_full_ram, virtual_tree
 
 
@@ -125,14 +125,16 @@ def check_sensor_source(log, modules, pose=5):
             "missing or misordered first-stage virtual input module")
 
 
-def check_hwsim(log, *, long_probe=False):
+def check_hwsim(log, *, long_probe=False, slow_guest=False):
     switch = log.find(b"init: Switching root")
     names = (b"ccm", b"libarc4", b"mac80211", b"mac80211_hwsim")
     offsets = [log.find(b"Loaded kernel module /lib/modules/" + name + b".ko") for name in names]
     request = log.find(b"Loading module /lib/modules/mac80211_hwsim.ko with args 'radios=2'")
-    if long_probe:
-        option = b"Loading module /lib/modules/mac80211.ko with args 'probe_wait_ms=3000'"
-        require(log.count(option) == 1 and offsets[1] < log.find(option) < offsets[2],
+    timing = hwsim_options(long_probe, slow_guest)
+    if timing:
+        prefix = b"Loading module /lib/modules/mac80211.ko with args '"
+        option = prefix + timing.encode() + b"'"
+        require(log.count(prefix) == 1 and offsets[1] < log.find(option) < offsets[2],
                 "missing diagnostic probe interval before mac80211 load")
     require(0 <= offsets[0] < request < offsets[3] < switch and 0 <= offsets[1] < offsets[2] < request,
             "missing or misordered simulated Wi-Fi modules before switch_root")
@@ -186,7 +188,10 @@ def main():
                         help="load the QEMU input test module at accelerometer pose 5 by default")
     parser.add_argument("--sensor-pose", type=int, choices=range(1, 7),
                         help="select one fixed orientation for --sensor-source")
-    parser.add_argument("--hwsim-long-probe", action="store_true",
+    timing = parser.add_mutually_exclusive_group()
+    timing.add_argument("--hwsim-slow-guest", action="store_true",
+                        help="diagnostic only: allow 50 beacon intervals and 15000 ms for hwsim probes")
+    timing.add_argument("--hwsim-long-probe", action="store_true",
                         help="diagnostic only: allow 3000 ms for mac80211 probes on the slow hwsim VM")
     parser.add_argument("--wifi-hwsim", action="store_true", help="load two virtual radios on the VM kernel")
     parser.add_argument("--audio-loopback", action="store_true",
@@ -199,6 +204,8 @@ def main():
     parser.add_argument("--timeout", type=int, default=180, help="maximum guest runtime in seconds")
     parser.set_defaults(data_mib=4096, full_ram=True)
     args = parser.parse_args()
+    if args.hwsim_slow_guest and not args.wifi_hwsim:
+        parser.error("--hwsim-slow-guest requires --wifi-hwsim")
     if args.hwsim_long_probe and not args.wifi_hwsim:
         parser.error("--hwsim-long-probe requires --wifi-hwsim")
     if args.sensor_pose is not None and not args.sensor_source:
@@ -212,7 +219,7 @@ def main():
         modules = input_modules(args.build, stream=args.sensor_source, sensor_pose=args.sensor_pose,
                                 audio_loopback=args.audio_loopback,
                                 touch=args.touch_source, touch_once=bool(args.touch_source),
-                                hwsim_long_probe=args.hwsim_long_probe,
+                                hwsim_long_probe=args.hwsim_long_probe, hwsim_slow_guest=args.hwsim_slow_guest,
                                 wifi_hwsim=args.wifi_hwsim, bluetooth_vhci=args.bluetooth_vhci,
                                 virtio_rng=args.virtio_rng, usb_dummy=args.usb_dummy)
         card, kernel, payload, cmdline = pack_card(args, tmp, raw, modules)
@@ -248,7 +255,7 @@ def main():
         if args.sensor_source:
             check_sensor_source(log, modules, args.sensor_pose or 5)
         if args.wifi_hwsim:
-            check_hwsim(log, long_probe=args.hwsim_long_probe)
+            check_hwsim(log, long_probe=args.hwsim_long_probe, slow_guest=args.hwsim_slow_guest)
         if args.audio_loopback:
             check_loopback(log)
         if args.bootconfig:

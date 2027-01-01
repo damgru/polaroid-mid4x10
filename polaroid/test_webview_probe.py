@@ -1,5 +1,6 @@
 """Synthetic uid/threadtime evidence and output-directory guards for the WebView probe."""
 from pathlib import Path
+import shutil
 import subprocess
 import sys
 import tempfile
@@ -250,6 +251,9 @@ class WindowVideoTest(unittest.TestCase):
         self.assertTrue(passed(valid, video_window_opus=True))
         remote = valid.replace(b"HTTP_206_COMPLETE", b"HTTP_PEER_PLAYED")
         self.assertTrue(video_passed(remote, peer=True))
+        partial = diag.replace(b"182 182", b"182 193") + b"PEER_RANGE_EBML\n"
+        self.assertTrue(video_passed(partial + remote, peer=True))
+        self.assertFalse(video_passed(partial + remote.replace(b"HTTP_PEER_PLAYED", b"PEER_REQUEST"), peer=True))
         self.assertFalse(video_passed(valid, peer=True))
         self.assertFalse(passed(remote, video_window_opus=True))
         for marker in (active, decoded, last):
@@ -267,6 +271,81 @@ class WindowVideoTest(unittest.TestCase):
             fixture.assert_called_once_with(srgb=True, opus=True)
             self.assertEqual(package.call_args.args[-1], {name + ".marker": b"1" for name in
                                                          ("window", "video", "viewport", "http", "opus")})
+
+    @unittest.skipUnless(shutil.which("javac") and shutil.which("java"), "requires JDK")
+    def test_peer_range_diagnostic(self):
+        src = (Path(__file__).parent / "ram/webview_probe/Probe.java").read_text()
+        body = src[src.index("    private static void probeRange"):src.index("    private void startServer")]
+        harness = """
+import java.net.*;
+import java.io.*;
+
+class RangeTest {
+    static final String DIAG = "MidVideoDiag", PEER = "http://192.0.2.3:18081/";
+    static String tags;
+    static class Log {
+        static void i(String tag, String message) { tags += " " + message; }
+    }
+    static class Network extends HttpURLConnection {
+        String range = "bytes 0-3/8192", length = "4";
+        byte[] body = {26, 69, -33, -93};
+        boolean closed;
+        Network() { super(null); }
+        public void connect() {}
+        public void disconnect() { closed = true; }
+        public boolean usingProxy() { return false; }
+        HttpURLConnection openConnection(URL u, Proxy proxy) {
+            if (proxy != Proxy.NO_PROXY || !u.toString().equals(PEER + "fixture.webm"))
+                throw new AssertionError();
+            return this;
+        }
+        public int getResponseCode() {
+            if (getUseCaches() || getInstanceFollowRedirects() || getConnectTimeout() <= 0
+                    || getReadTimeout() <= 0 || !"bytes=0-3".equals(getRequestProperty("Range"))
+                    || !"identity".equals(getRequestProperty("Accept-Encoding")))
+                throw new AssertionError();
+            return responseCode;
+        }
+        public String getHeaderField(String key) {
+            if ("Content-Length".equals(key)) return length;
+            if ("Content-Range".equals(key)) return range;
+            return null;
+        }
+        public String getContentType() { return "video/webm"; }
+        public InputStream getInputStream() throws IOException {
+            if (body == null) throw new IOException();
+            return new ByteArrayInputStream(body);
+        }
+        void check(int status, String expected) {
+            responseCode = status;
+            closed = false;
+            tags = "";
+            probeRange(this);
+            if (!closed || !tags.equals(" PEER_RANGE_START PEER_RANGE_" + expected))
+                throw new AssertionError(tags);
+        }
+    }
+    public static void main(String[] args) {
+        Network n = new Network();
+        n.check(206, "EBML");
+        n.check(200, "STATUS");
+        n.check(302, "STATUS");
+        n.range = "bytes 1-4/8192"; n.check(206, "HEADERS");
+        n.range = "bytes 0-3/8191"; n.check(206, "HEADERS");
+        n.range = "bytes 0-3/65537"; n.check(206, "HEADERS");
+        n.range = "bytes 0-3/65536"; n.check(206, "EBML");
+        n.length = "5"; n.check(206, "HEADERS");
+        n.length = "4";
+        n.body = new byte[]{26, 69, -33, -93, 0}; n.check(206, "BODY");
+        n.body = new byte[]{26, 69, -33}; n.check(206, "BODY");
+        n.body = new byte[]{26, 69, -33, 0}; n.check(206, "BODY");
+        n.body = null; n.check(206, "ERROR");
+    }
+""" + body + "}"
+        with tempfile.TemporaryDirectory() as work:
+            (Path(work) / "RangeTest.java").write_text(harness)
+            subprocess.run(["javac", "RangeTest.java"], cwd=work, check=True)
+            subprocess.run(["java", "RangeTest"], cwd=work, check=True, timeout=10)
 
     def test_peer_apk_excludes_local_movie(self):
         with patch("android.build_webview_probe.video_fixture") as fixture, patch(
