@@ -24,6 +24,8 @@ class SessionCallback final : public BnCameraDeviceCallback {
     int64_t buffer = 0, timestamp = 0, previous = 0;
     bool complete = false, failed = false, errorNotified = false;
     int cancellations = 0;
+    int jpegQuality = 0;
+    size_t jpegBytes = 0;
     bool expectFence = false;
     std::vector<ndk::ScopedFileDescriptor> released;
 
@@ -63,10 +65,18 @@ class SessionCallback final : public BnCameraDeviceCallback {
         auto m = reinterpret_cast<const camera_metadata_t*>(packet.data());
         size_t bytes = packet.size();
         camera_metadata_ro_entry_t e;
-        return bytes >= calculate_camera_metadata_size(0, 0) &&
-               !validate_camera_metadata_structure(m, &bytes) && get_camera_metadata_size(m) == bytes &&
-               !find_camera_metadata_ro_entry(m, ANDROID_SENSOR_TIMESTAMP, &e) &&
-               e.type == TYPE_INT64 && e.count == 1 && e.data.i64[0] == timestamp;
+        if (bytes < calculate_camera_metadata_size(0, 0) ||
+            validate_camera_metadata_structure(m, &bytes) || get_camera_metadata_size(m) != bytes ||
+            find_camera_metadata_ro_entry(m, ANDROID_SENSOR_TIMESTAMP, &e) ||
+            e.type != TYPE_INT64 || e.count != 1 || e.data.i64[0] != timestamp) return false;
+        if (!jpegQuality) return true;
+        if (find_camera_metadata_ro_entry(m, ANDROID_JPEG_QUALITY, &e) ||
+            e.type != TYPE_BYTE || e.count != 1 || e.data.u8[0] != jpegQuality ||
+            find_camera_metadata_ro_entry(m, ANDROID_JPEG_SIZE, &e) ||
+            e.type != TYPE_INT32 || e.count != 1 || e.data.i32[0] < 4 ||
+            e.data.i32[0] > MID_CAMERA_JPEG_CAPACITY - 8) return false;
+        jpegBytes = e.data.i32[0];
+        return true;
     }
 
     ScopedAStatus notify(const std::vector<NotifyMsg>& messages) override {
@@ -115,8 +125,10 @@ class SessionCallback final : public BnCameraDeviceCallback {
 public:
     void expect(int32_t number, int32_t streamId, int64_t bufferId,
                 const std::shared_ptr<PreviewQueue>& results, int cancelCount = 0,
-                bool returnFence = false) {
+                bool returnFence = false, int quality = 0) {
         std::lock_guard lock(mutex);
+        jpegQuality = quality;
+        jpegBytes = 0;
         expectFence = returnFence;
         released.clear();
         cancellations = cancelCount;
@@ -139,10 +151,12 @@ public:
             return timestamp || complete || failed || errorNotified;
         });
     }
-    bool waitForResult() {
+    bool waitForResult(size_t* size = nullptr) {
         std::unique_lock lock(mutex);
-        return changed.wait_for(lock, std::chrono::seconds(5), [&] { return complete || failed; }) &&
-               !failed;
+        if (!changed.wait_for(lock, std::chrono::seconds(5), [&] { return complete || failed; }) ||
+            failed) return false;
+        if (size) *size = jpegBytes;
+        return true;
     }
 };
 
@@ -417,6 +431,80 @@ static bool check_capture(ICameraDeviceSession& session, SessionCallback& callba
     return true;
 }
 
+static bool check_stills(ICameraDeviceSession& session, SessionCallback& callback,
+                         StreamConfiguration config) {
+    auto& blob = config.streams.front();
+    blob.format = aidl::android::hardware::graphics::common::PixelFormat::BLOB;
+    blob.dataSpace = aidl::android::hardware::graphics::common::Dataspace::JFIF;
+    blob.usage = aidl::android::hardware::graphics::common::BufferUsage::CPU_READ_OFTEN;
+    blob.bufferSize = MID_CAMERA_JPEG_CAPACITY;
+    ++config.streamConfigCounter;
+    std::vector<HalStream> streams;
+    REQUIRE(session.configureStreams(config, &streams).isOk() && streams.size() == 1);
+    aidl::android::hardware::common::fmq::MQDescriptor<int8_t,
+            aidl::android::hardware::common::fmq::SynchronizedReadWrite> desc;
+    REQUIRE(session.getCaptureResultMetadataQueue(&desc).isOk());
+    auto results = std::make_shared<PreviewQueue>(desc, false);
+    REQUIRE(results->isValid());
+    const hw_module_t* module = nullptr;
+    REQUIRE(!hw_get_module(GRALLOC_HARDWARE_MODULE_ID, &module) && module);
+    auto hal = reinterpret_cast<const gralloc_module_t*>(module);
+    struct Buffer {
+        alloc_device_t* allocator = nullptr;
+        buffer_handle_t handle = nullptr;
+        ~Buffer() {
+            if (handle) allocator->free(allocator, handle);
+            if (allocator) gralloc_close(allocator);
+        }
+    } buffer;
+    REQUIRE(!gralloc_open(module, &buffer.allocator) && buffer.allocator && hal->lock);
+    constexpr int usage = GRALLOC_USAGE_HW_CAMERA_WRITE | GRALLOC_USAGE_SW_WRITE_OFTEN |
+                          GRALLOC_USAGE_SW_READ_OFTEN;
+    int stride = 0;
+    REQUIRE(!buffer.allocator->alloc(buffer.allocator, MID_CAMERA_JPEG_CAPACITY, 1, HAL_PIXEL_FORMAT_BLOB,
+                                     usage, &buffer.handle, &stride));
+    auto h = buffer.handle;
+    REQUIRE(h && h->numFds >= 1 && h->numInts > 0);
+    for (int i = 0; i < 2; ++i) {
+        const int quality = i ? 70 : 90;
+        std::vector<CaptureRequest> batch(1);
+        auto& req = batch.front();
+        req.frameNumber = i + 1;
+        req.inputBuffer.streamId = -1;
+        REQUIRE(session.constructDefaultRequestSettings(RequestTemplate::STILL_CAPTURE, &req.settings).isOk());
+        auto m = reinterpret_cast<camera_metadata_t*>(req.settings.metadata.data());
+        camera_metadata_entry_t entry;
+        REQUIRE(!find_camera_metadata_entry(m, ANDROID_JPEG_QUALITY, &entry) &&
+                entry.type == TYPE_BYTE && entry.count == 1);
+        entry.data.u8[0] = quality;
+        auto& dst = req.outputBuffers.emplace_back();
+        dst.streamId = blob.id;
+        dst.bufferId = 101;
+        if (!i) {
+            for (int j = 0; j < h->numFds; ++j) {
+                int fd = dup(h->data[j]);
+                REQUIRE(fd >= 0);
+                dst.buffer.fds.emplace_back(fd);
+            }
+            const int* ints = h->data + h->numFds;
+            dst.buffer.ints.assign(ints, ints + h->numInts);
+        }
+        callback.expect(req.frameNumber, blob.id, dst.bufferId, results, 0, false, quality);
+        arm_frame();
+        int32_t count = 0;
+        REQUIRE(session.processCaptureRequest(batch, {}, &count).isOk() && count == 1);
+        size_t bytes = 0;
+        REQUIRE(callback.waitForResult(&bytes) && !results->availableToRead());
+        void* ptr = nullptr;
+        REQUIRE(!hal->lock(hal, h, GRALLOC_USAGE_SW_READ_OFTEN, 0, 0, MID_CAMERA_JPEG_CAPACITY, 1, &ptr));
+        bool valid = check_binder_jpeg(static_cast<const uint8_t*>(ptr), MID_CAMERA_JPEG_CAPACITY, bytes, quality);
+        REQUIRE(!hal->unlock(hal, h) && valid);
+        dprintf(1, "GC0329 JPEG quality=%d bytes=%zu\n", quality, bytes);
+    }
+    dprintf(1, "GC0329 Binder JPEG cached BLOB and two qualities verified\n");
+    return true;
+}
+
 static bool check_sessions(const std::shared_ptr<ICameraDevice>& device) {
     using camera::common::Status;
     using aidl::android::hardware::common::fmq::SynchronizedReadWrite;
@@ -588,6 +676,8 @@ static bool check_sessions(const std::shared_ptr<ICameraDevice>& device) {
     output.format = PixelFormat::YCBCR_420_888;
     ++config.streamConfigCounter;
     REQUIRE(second->configureStreamsV2(config, &reply).isOk() && negotiated(reply.halStreams));
+    if (capture && std::getenv("MID_CAMERA_JPEG"))
+        REQUIRE(check_stills(*second, *callback, config));
     REQUIRE(second->flush().isOk() && second->close().isOk());
     return true;
 }

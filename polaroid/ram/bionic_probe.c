@@ -107,6 +107,9 @@ void _start(void)
 #ifdef CAMERA_GRALLOC
     extern int setenv(const char *, const char *, int);
     if (setenv("MID_CAMERA_CAPTURE", "1", 1)) _exit(17);
+#ifdef CAMERA_JPEG
+    if (setenv("MID_CAMERA_JPEG", "1", 1)) _exit(17);
+#endif
 #ifdef CAMERA_FENCES
     if (setenv("MID_CAMERA_FENCES", "1", 1)) _exit(17);
 #endif

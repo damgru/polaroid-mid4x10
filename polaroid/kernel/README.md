@@ -3552,8 +3552,22 @@ The client verifies both images, submits two more requests in separate
 transactions, tests duplicate buffer rejection and closes with both
 outstanding. The new single-stream JPEG path copies NV12 before returning
 the CIF slot, encodes at the requested quality into a locked BLOB and
-returns JPEG size, quality and sensor timestamp. Stream negotiation alone
-does not verify a decoded photo. Run the separate Camera2 JPEG test below.
+returns JPEG size, quality and sensor timestamp.
+
+Add `--camera-jpeg` or `--camera-metadata` to the combined provider
+and gralloc command to capture stills after reopening the session.
+The second request reuses the buffer ID without sending the handle
+again. The ARM Binder client checks each FMQ timestamp against the shutter,
+compares the payload size with the CameraBlob footer and decodes all
+480 rows of a 640×480 4:2:0 JPEG. It also checks the luma and chroma
+quantization tables against the requested quality. Require
+`GC0329 Binder JPEG cached BLOB and two qualities verified`.
+The two virtual frames produced 35905 bytes at quality 90 and 20523
+bytes at quality 70 in one run. Sizes can vary with source content.
+The host test `PYTHONPATH=polaroid python3 -B -m unittest test_camera_jpeg`
+rejects damaged headers, wrong capacity, footer or quality, and 4:2:2
+input in this mode. This run uses the remote test client. Run the
+separate Camera2 JPEG test below to exercise the application framework.
 
 For fence coverage, rebuild the live graph module with
 `CONFIG_SYNC_FILE=y` and add `--camera-fences` to the combined

@@ -66,7 +66,47 @@ int main(void)
 """
 
 
+BINDER = r"""
+#include "camera_binder_jpeg.h"
+#include <cassert>
+static uint8_t y[640 * 480], uv[640 * 480], blob[MID_CAMERA_JPEG_CAPACITY];
+
+int main() {
+    for (unsigned i = 0; i < sizeof(y); ++i) y[i] = i % 255;
+    memset(uv, 128, sizeof(uv));
+    for (int quality = 70; quality <= 90; quality += 20) {
+        size_t n = mid_camera_jpeg(y, sizeof(y), 640, uv, sizeof(uv), 640, 0, quality, blob, sizeof(blob));
+        assert(n > 100);
+        assert(check_binder_jpeg(blob, sizeof(blob), n, quality));
+        assert(!check_binder_jpeg(blob, sizeof(blob), n, 160 - quality));
+        assert(!check_binder_jpeg(blob, sizeof(blob), n + 1, quality));
+        assert(!check_binder_jpeg(blob, sizeof(blob) - 1, n, quality));
+        blob[sizeof(blob) - 8] ^= 1;
+        assert(!check_binder_jpeg(blob, sizeof(blob), n, quality));
+        blob[sizeof(blob) - 8] ^= 1;
+        // Invalid marker inside an otherwise valid envelope must not abort the client.
+        blob[2] = 0xff;
+        blob[3] = 0xd8;
+        assert(!check_binder_jpeg(blob, sizeof(blob), n, quality));
+    }
+    size_t n = mid_camera_jpeg(y, sizeof(y), 640, uv, sizeof(uv), 640, 1, 90, blob, sizeof(blob));
+    assert(n && !check_binder_jpeg(blob, sizeof(blob), n, 90));
+}
+"""
+
+
 class CameraJpeg(unittest.TestCase):
+    def test_binder_decoder(self):
+        root = Path(__file__).resolve().parent
+        with tempfile.TemporaryDirectory() as work:
+            subprocess.run(["cc", "-std=c11", "-c", root / "android/MidCameraJpeg.c", "-o", "encoder.o"],
+                           cwd=work, check=True)
+            subprocess.run([
+                "c++", "-std=c++20", "-Wall", "-Wextra", "-Werror", "-I", root / "ram",
+                "encoder.o", "-x", "c++", "-", "-ljpeg", "-o", "check",
+            ], input=BINDER, text=True, cwd=work, check=True)
+            subprocess.run(["./check"], cwd=work, check=True)
+
     def test_buffers(self):
         root = Path(__file__).resolve().parent
         with tempfile.TemporaryDirectory() as work:

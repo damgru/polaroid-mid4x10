@@ -62,6 +62,7 @@ public:
     }
 };
 
+#include "camera_binder_jpeg.h"
 #include "camera_session_test.h"
 
 static bool check() {
@@ -117,7 +118,7 @@ static bool check() {
     if (getenv("MID_CAMERA_CAPTURE")) {
         // Only the QEMU client drives the synthetic frame interrupts.
         // The unprivileged HAL waits for V4L2 readiness like a physical sensor.
-        constexpr int interrupts = kPreviewFrames + 2;
+        const int interrupts = kPreviewFrames + 2 + (getenv("MID_CAMERA_JPEG") ? 2 : 0);
         int delivered = 0;
         std::atomic<bool> done{false};
         std::thread sensor([&] {

@@ -7,6 +7,8 @@
 extern "C" {
 #endif
 
+enum { MID_CAMERA_JPEG_CAPACITY = 512 * 1024 };
+
 // Full-range GC0329 VGA, NV12M or NV16M. The caller owns disjoint source
 // planes and a writable Android CameraBlob allocation. Returns payload bytes
 // excluding the footer, or zero on failure. No partial result may be used.

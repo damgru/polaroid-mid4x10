@@ -256,6 +256,8 @@ def main():
                                  b"GC0329 AIDL result FMQ and inline fallback verified",
                                  b"GC0329 AIDL asynchronous batch and flush verified",
                                  b"GC0329 AIDL close with two outstanding requests verified")
+        if args.camera_gralloc and args.camera_jpeg:
+            provider_markers += (b"GC0329 Binder JPEG cached BLOB and two qualities verified",)
         if args.camera_fences:
             provider_markers += (b"GC0329 AIDL fence wait and cancellation verified",)
         # The provider and remote test client are compiled into one external library.
@@ -661,7 +663,7 @@ def main():
                     if args.camera_gralloc:
                         markers.append(b"CIF JPEG gralloc BLOB reimport verified")
                         for line in log.splitlines():
-                            if line.startswith(b"CIF JPEG allocation "):
+                            if line.startswith((b"CIF JPEG allocation ", b"GC0329 JPEG quality=")):
                                 print(line.decode())
                 if args.camera_gralloc:
                     markers.append(b"CIF flexible gralloc import verified")
