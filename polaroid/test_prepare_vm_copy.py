@@ -584,6 +584,43 @@ class PrivateCopyTest(unittest.TestCase):
         clip = "/system/media/bootanimation.zip"
         self.assertEqual(before.contents(clip), after.contents(clip))
 
+    def test_blast_rejects_property_overrides(self):
+        from check_audio_boot import low_rate_clip
+        from prepare_vm_copy import blast_transitions, BLAST_KEY
+
+        props = (b"ro.product.system.device=mid4x10\nro.build.type=userdebug\n"
+                 b"ro.hw_timeout_multiplier=50\nservice.sf.prime_shader_cache=0\n"
+                 b"debug.sf.nobootanimation=1\n")
+        with patch("audit_image.Ext4") as ext, patch("prepare_vm_copy.append_property") as append:
+            fs = ext.return_value
+            fs.read.side_effect = lambda _, path: path == "/system/vendor/etc/build.prop"
+            for vendor in (BLAST_KEY + b"=true", b" " + BLAST_KEY + b" ?=false"):
+                fs.contents.side_effect = [props, low_rate_clip(), vendor]
+                with self.assertRaisesRegex(ValueError, "existing transition sync"):
+                    blast_transitions(self.source, self.source.parent)
+            append.assert_not_called()
+            fs.contents.side_effect = [props, low_rate_clip(), b"# " + BLAST_KEY + b"=true"]
+            blast_transitions(self.source, self.source.parent)
+            append.assert_called_once_with(self.source, self.source.parent, fs, "/system/build.prop",
+                                           props, BLAST_KEY + b"=true")
+
+    @unittest.skipUnless(os.getenv("DW_BLAST_IMAGE"), "requires a private no-pulse VM")
+    def test_blast_copy(self):
+        from audit_image import Ext4
+
+        source = Path(os.environ["DW_BLAST_IMAGE"])
+        path = "/system/build.prop"
+        old = Ext4(source).contents(path)
+        prepare(source, self.output, vm_blast=True)
+        self.assertEqual(Ext4(source).contents(path), old)
+        self.assertEqual(Ext4(self.output).contents(path),
+                         old + b"\npersist.wm.debug.shell_transit_blast=true\n")
+        self.assertEqual(Ext4(source).label(path), Ext4(self.output).label(path))
+        duplicate = self.output.with_name("duplicate.raw")
+        with self.assertRaisesRegex(ValueError, "existing transition sync"):
+            prepare(self.output, duplicate, vm_blast=True)
+        self.assertFalse(duplicate.exists())
+
     def test_single_queue_requires_low_ram_and_no_override(self):
         from check_audio_boot import low_rate_clip
         from prepare_vm_copy import ordinary_broadcast_queue, BROADCAST_KEY, SINGLE_QUEUE

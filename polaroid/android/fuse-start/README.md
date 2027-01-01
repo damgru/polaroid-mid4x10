@@ -465,3 +465,42 @@ preceded FUSE at +133,123 ms. A notification timed out at +144,247 ms,
 then primary recovery completed at +152,092 ms. The synchronous bind
 itself can delay the start of the framework's timed wait. These logs
 do not identify the lock owner during process creation.
+
+### Transition capture during user unlock
+
+In the dedicated observer run the configuration call started at uptime
+651,759 ms. All three samples at +1,501, +8,008 and +20,001 ms showed
+the same path. PhoneWindowManager.updateSettings forced configuration,
+DisplayArea.onConfigurationChanged collected a visible change and
+Transition.ScreenshotFreezer.freeze was inside
+ScreenCaptureInternal.nativeCaptureLayers. The call took 23,438 ms
+with no rotation change. The window lock was held for 23,439 ms with
+132 ms of caller CPU time. The samples locate the synchronous call but
+do not distinguish graphics queueing from rendering or fence waits.
+
+The first mount request at 654,692 ms overlapped the capture. Binding
+returned at +21,069 ms relative to this request. The provider process
+bound at +22,299 ms. The first mount timed out at +41,469 ms and the
+retry reached FUSE at +63,347 ms and primary recovery at +76,897 ms.
+The overlap does not prove that the capture accounts for every delay.
+
+For a separate trial use the same no-pulse userdebug system, a fresh
+data partition for each boot and the same observer. Do not combine this
+comparison with the input filter. From the repository root run
+
+~~~sh
+python3 -B polaroid/prepare_vm_copy.py --vm-blast "$CONTROL_SYSTEM" "$TRIAL_SYSTEM"
+DW_BLAST_IMAGE="$CONTROL_SYSTEM" PYTHONPATH=polaroid python3 -B -m unittest \
+  test_prepare_vm_copy.PrivateCopyTest.test_blast_copy \
+  test_prepare_vm_copy.PrivateCopyTest.test_blast_rejects_property_overrides
+~~~
+
+The opt-in copy sets `persist.wm.debug.shell_transit_blast=true` before
+TransitionController initializes. With METHOD_BLAST, collectVisibleChange
+uses already synchronized windows and returns before invoking the freezer.
+This changes synchronization for other transitions too. Verify the property
+in the guest, check for sync timeouts and compare first mount, desktop
+focus and the picker round trip. A shorter lock hold alone is insufficient.
+Use the original system with fresh data to revert. Existing persistent
+settings on a reused data partition can override the default. The tablet
+product is unchanged.

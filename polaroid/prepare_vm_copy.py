@@ -155,7 +155,7 @@ def ordinary_render_thread(work, tmp, *, timed=False):
     append_property(work, tmp, fs, path, data, RE_SCHED + b"=true")
 
 
-def pulse_properties(work, *, skipped=False, check_fifo=False, check_queue=False):
+def pulse_properties(work, *, skipped=False, check_fifo=False, check_queue=False, check_blast=False):
     """Check the VM clip and all property files before staging or replay."""
     from audit_image import Ext4, PROP_ROOTS
     from check_audio_boot import low_rate_clip
@@ -184,6 +184,8 @@ def pulse_properties(work, *, skipped=False, check_fifo=False, check_queue=False
                                 "existing broadcast queue setting")
                         if key == b"ro.config.low_ram":
                             low_ram.append(line)
+                    if check_blast and sep:
+                        require(key != BLAST_KEY, "existing transition sync setting")
                     if check_fifo and sep:
                         require(not key.startswith(b"debug.sf.disable_sched_fifo_"),
                                 "existing graphics scheduling setting")
@@ -198,6 +200,15 @@ def pulse_properties(work, *, skipped=False, check_fifo=False, check_queue=False
     else:
         require(not overrides, "existing boot animation setting")
     return fs, path, data
+
+
+BLAST_KEY = b"persist.wm.debug.shell_transit_blast"
+
+
+def blast_transitions(work, tmp):
+    """Use Android's synchronized window buffers in a fresh no-pulse VM."""
+    fs, path, data = pulse_properties(work, skipped=True, check_blast=True)
+    append_property(work, tmp, fs, path, data, BLAST_KEY + b"=true")
 
 
 BROADCAST_KEY = b"activity_manager_native_boot.bcast_max_running_process_queues"
@@ -758,7 +769,7 @@ def prepare(source, output, *, lvds_egl=None, low_rate=False, preopt_out=None, w
             vm_split_probe=None, vm_media_quota=None, vm_download_probe=None, vm_precompiled_memfd=None,
             vm_avatar_preopt=None, vm_picker_probe=None, vm_camera_probe=None, vm_camera_gralloc=None,
             vm_media_speed=None, vm_public_probe=False, vm_skip_16k_receiver=False, vm_settings_speed=None,
-            vm_skip_dsu_notification=False, vm_provider_restart=False):
+            vm_skip_dsu_notification=False, vm_provider_restart=False, vm_blast=False):
     require(vm_media_speed is None or preopt_out is None, "choose --vm-media-speed or --preopt-out")
     require(vm_camera_gralloc is None or vm_camera_probe is not None,
             "--vm-camera-gralloc requires --vm-camera-probe")
@@ -818,6 +829,8 @@ def prepare(source, output, *, lvds_egl=None, low_rate=False, preopt_out=None, w
         if vm_web_preopt is not None:
             import preopt_webprobe
             preopt_webprobe.stage(work, tmp, vm_web_preopt)
+        if vm_blast:
+            blast_transitions(work, tmp)
         if vm_single_queue:
             ordinary_broadcast_queue(work, tmp)
         if vm_skip_pulse:
@@ -946,6 +959,8 @@ if __name__ == "__main__":
                         help="preverify the installed MidWebProbe APK for a private ARM VM")
     parser.add_argument("--vm-skip-pulse", action="store_true",
                         help="suppress boot animation in a userdebug VM copy with an existing pulse clip")
+    parser.add_argument("--vm-blast", action="store_true",
+                        help="use BLAST transition sync in a fresh no-pulse userdebug VM")
     parser.add_argument("--vm-single-queue", action="store_true",
                         help="limit ordinary broadcasts in an existing low RAM no-pulse userdebug VM")
     args = parser.parse_args()
@@ -954,7 +969,7 @@ if __name__ == "__main__":
             preopt_out=args.preopt_out, vm_media_speed=args.vm_media_speed, widgets=args.widgets, vm_logcat=args.vm_logcat, vm_wake=args.vm_wake,
             vm_render_other=args.vm_render_other, vm_timed_render_other=args.vm_timed_render_other,
             vm_repeat=args.vm_repeat, vm_gesture=args.vm_gesture, vm_skip_pulse=args.vm_skip_pulse,
-            vm_single_queue=args.vm_single_queue,
+            vm_single_queue=args.vm_single_queue, vm_blast=args.vm_blast,
             vm_launcher_speed=args.vm_launcher_speed, vm_sf_other=args.vm_sf_other,
             vm_avatar_preopt=args.vm_avatar_preopt,
             vm_systemui=args.vm_systemui, vm_web_preopt=args.vm_web_preopt,

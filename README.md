@@ -346,6 +346,8 @@ Wcześniej kolejka ośmiu kopii obrazu zapełniała się podczas sprawdzania kla
 
 #### USB i microSD
 
+W jednej próbie Androida 17 w QEMU [przechwytywanie obrazu do animacji przejścia](polaroid/android/fuse-start/README.md#transition-capture-during-user-unlock) trwało jeszcze po 20 s od rozpoczęcia aktualizacji konfiguracji ekranu. W tym czasie Android rozpoczął montowanie pamięci. Pierwsza próba montowania przekroczyła limit czasu, a przy drugiej FUSE wystartował 63,347 s od pierwszego żądania. Sprawdzamy wpływ synchronizacji okien BLAST na rozruch i wybór zdjęć.
+
 **Start ADB.** W Androidzie 17 bez wirtualnego kontrolera USB konfiguracja ADB powtarzała się 50 razy w pierwszej minucie od otwarcia FunctionFS. Po poprawce w tym samym czasie wystąpiła jedna próba. Z wirtualnym kontrolerem host rozpoznał urządzenie w trybie High Speed po jednej konfiguracji. Autoryzacja komputera i przesyłanie plików na tablecie pozostają do sprawdzenia.
 
 **Ponowienie po błędzie bazy karty.** Przy włączonej obsłudze stałych adresów plików Android mógł zapamiętać, że baza odzyskiwania karty jest gotowa, mimo błędu otwarcia. [Poprawka MediaProvider](polaroid/android/leveldb/README.md#public-volume-open-failures) przekazuje błąd do Javy. Na komputerze po zwolnieniu blokady LevelDB druga próba otwarcia powiodła się, a po zamknięciu i ponownym otwarciu obu baz odczytaliśmy z nich różne zapisane wartości. Biblioteka ARMv7 wymaga jeszcze próby w Androidzie.

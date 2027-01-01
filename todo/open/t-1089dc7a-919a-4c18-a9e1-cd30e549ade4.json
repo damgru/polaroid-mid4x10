@@ -1,0 +1,18 @@
+{
+  "tadu": 2,
+  "id": "t-1089dc7a-919a-4c18-a9e1-cd30e549ade4",
+  "title": "Test BLAST transition synchronization during user unlock to avoid blocking native layer capture",
+  "state": "in_progress",
+  "category": "general",
+  "type": "task",
+  "priority": "high",
+  "kind": "task",
+  "created": "2027-01-01",
+  "started": "2027-01-01",
+  "assignees": [
+    "agent:codex"
+  ],
+  "notes": [
+    "Opt-in VM copy passed host checks and readback across 2714 entries. Matched ARM control and trial running. Check sync timeouts, focus, FUSE and picker before considering a product change."
+  ]
+}
