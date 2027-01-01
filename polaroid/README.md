@@ -5992,6 +5992,33 @@ resolves and the user finishes boot. Compare actual launch counts against
 the original before drawing performance conclusions. No product default
 changes. Discard the VM copy to revert.
 
+#### Dynamic System notification on a single-system DW snapshot
+
+Four ARMv7 boots each started two processes for the Dynamic System Updates
+(DSU) notification. The AOSP BootCompletedReceiver starts a separate
+DynamicSystemInstallationService process with ACTION_NOTIFY_IF_IN_USE.
+In one run lmkd later reported 23,752 and 23,628 KiB of anonymous RSS
+when killing these cached processes. These are separate observations,
+not a measurement of peak memory saved.
+
+For a fresh, fixed-partition DW QEMU snapshot without a GSI, compare
+against an otherwise identical boot using this optional copy.
+
+~~~sh
+python3 -B polaroid/prepare_vm_copy.py "$PRIVATE/source.raw" "$PRIVATE/single.raw" --vm-skip-dsu-notification
+~~~
+
+The copy disables only com.android.dynsystem/.BootCompletedReceiver.
+The APK and service remain installed. The host checks static properties
+but cannot check boot arguments or persistent state. Never use this
+override with an installed or running GSI, reused data, or on a device.
+After user 0 finishes boot, check ro.gsid.image_running, gsid.image_installed
+and ro.boot.dynamic_partitions are all absent or false. Query BOOT_COMPLETED
+receivers for com.android.dynsystem with and without MATCH_DISABLED_COMPONENTS
+(512). Expect the receiver only with the flag and neither dynsystem process
+in am_proc_start. Compare boot completion and lmkd events before considering
+a performance change. Discard the private copy after the test.
+
 #### Ahead-of-time compilation of Settings for ARMv7
 
 Settings can start several times during a low-memory boot. To measure the

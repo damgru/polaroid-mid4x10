@@ -332,9 +332,30 @@ def skip_16k_receiver(work, tmp):
                        (b"ro.vendor.product.cpu.abilist", b"armeabi-v7a,armeabi")):
         require([line for line in vendor if line.startswith(key + b"=")] == [key + b"=" + value],
                 "expected ARMv7 vendor with 16 KiB developer option disabled")
-    source = Path(__file__).resolve().parent / "ram" / "skip-16k-receiver.xml"
+    receiver_override(work, tmp, fs, "skip-16k-receiver.xml", "Settings")
+
+
+def skip_dsu_notification(work, tmp):
+    """Only for the fixed-partition DW snapshot with fresh data and no GSI."""
+    fs = probe_guest(work)
+    vendor = fs.contents("/system/vendor/build.prop").splitlines()
+    require([line for line in vendor if line.startswith(b"ro.vendor.product.cpu.abilist=")]
+            == [b"ro.vendor.product.cpu.abilist=armeabi-v7a,armeabi"], "expected ARMv7 vendor")
+    for path in ("/system/build.prop", "/system/vendor/build.prop",
+                 "/system/product/build.prop", "/system/system_ext/build.prop"):
+        if fs.read("stat", path):
+            require(not re.search(rb"(?m)^\s*(?:ro\.boot\.dynamic_partitions|ro\.gsid\.image_running|"
+                                  rb"gsid\.image_installed|ro\.virtual_ab\.enabled)\s*=(?!false$|0$)",
+                                  fs.contents(path)), "unexpected dynamic system configuration")
+    apk = "/system/priv-app/DynamicSystemInstallationService/DynamicSystemInstallationService.apk"
+    require(b"Type: regular" in fs.read("stat", apk), "missing Dynamic System APK")
+    receiver_override(work, tmp, fs, "skip-dsu-notification.xml", "Dynamic System")
+
+
+def receiver_override(work, tmp, fs, name, package):
+    source = Path(__file__).resolve().parent / "ram" / name
     target = "/system/etc/sysconfig/" + source.name
-    require(not fs.read("stat", target), "existing Settings receiver override")
+    require(not fs.read("stat", target), f"existing {package} receiver override")
     (tmp / source.name).write_bytes(source.read_bytes())
     write_probe(work, tmp, fs, {source.name: target})
 
@@ -703,7 +724,8 @@ def prepare(source, output, *, lvds_egl=None, low_rate=False, preopt_out=None, w
             vm_web_preopt=None, vm_wakeup_labels=False, vm_split_memfd=None, vm_single_queue=False,
             vm_split_probe=None, vm_media_quota=None, vm_download_probe=None, vm_precompiled_memfd=None,
             vm_avatar_preopt=None, vm_picker_probe=None, vm_camera_probe=None, vm_camera_gralloc=None,
-            vm_media_speed=None, vm_public_probe=False, vm_skip_16k_receiver=False, vm_settings_speed=None):
+            vm_media_speed=None, vm_public_probe=False, vm_skip_16k_receiver=False, vm_settings_speed=None,
+            vm_skip_dsu_notification=False):
     require(vm_media_speed is None or preopt_out is None, "choose --vm-media-speed or --preopt-out")
     require(vm_camera_gralloc is None or vm_camera_probe is not None,
             "--vm-camera-gralloc requires --vm-camera-probe")
@@ -788,6 +810,8 @@ def prepare(source, output, *, lvds_egl=None, low_rate=False, preopt_out=None, w
             speed_media(work, tmp, vm_media_speed)
         if preopt_out is not None:
             add_preopt(work, tmp, preopt_out)
+        if vm_skip_dsu_notification:
+            skip_dsu_notification(work, tmp)
         if vm_skip_16k_receiver:
             skip_16k_receiver(work, tmp)
         if vm_public_probe:
@@ -815,6 +839,8 @@ if __name__ == "__main__":
                         help="replace only VKMS EGL in a private nonsecure VM with Rockchip EGL")
     parser.add_argument("--low-rate", action="store_true",
                         help="add the silent 192x32 boot indicator to a software HAL VM without /system/media")
+    parser.add_argument("--vm-skip-dsu-notification", action="store_true",
+                        help="skip DSU notification startup only in a fresh single-system DW snapshot")
     parser.add_argument("--vm-skip-16k-receiver", action="store_true",
                         help="skip Settings 16 KiB notification receiver in a disposable ARMv7 VM")
     parser.add_argument("--vm-public-probe", action="store_true",
@@ -894,6 +920,7 @@ if __name__ == "__main__":
             vm_avatar_preopt=args.vm_avatar_preopt,
             vm_systemui=args.vm_systemui, vm_web_preopt=args.vm_web_preopt,
             vm_layout_launcher=args.vm_layout_launcher, vm_shadow_layout_launcher=args.vm_shadow_layout_launcher,
+            vm_skip_dsu_notification=args.vm_skip_dsu_notification,
             vm_skip_16k_receiver=args.vm_skip_16k_receiver, vm_public_probe=args.vm_public_probe,
             vm_camera_probe=args.vm_camera_probe, vm_camera_gralloc=args.vm_camera_gralloc,
             vm_download_probe=args.vm_download_probe, vm_picker_probe=args.vm_picker_probe,

@@ -1,0 +1,18 @@
+{
+  "tadu": 2,
+  "id": "t-1d64692c-fdf7-4fb5-a6b8-e94762f6b306",
+  "title": "Avoid two Dynamic System notification processes on fixed-partition DW snapshots",
+  "state": "in_progress",
+  "category": "general",
+  "type": "task",
+  "priority": "high",
+  "kind": "task",
+  "created": "2027-01-01",
+  "started": "2027-01-01",
+  "assignees": [
+    "agent:codex"
+  ],
+  "notes": [
+    "Four DW boots each started both DSU processes. Verified the new override and the unchanged 151868-byte APK on a private 2 GiB ext4 guest. 130 host tests passed, 65 skipped. A single-system guest is queued to check runtime properties, disabled receiver resolution and process starts. No product defaults changed."
+  ]
+}

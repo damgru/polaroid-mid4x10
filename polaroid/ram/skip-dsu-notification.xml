@@ -1,0 +1,7 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Single-system DW snapshot only. Do not use for DSU installations. -->
+<config>
+    <component-override package="com.android.dynsystem">
+        <component class=".BootCompletedReceiver" enabled="false" />
+    </component-override>
+</config>

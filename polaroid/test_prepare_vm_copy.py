@@ -83,6 +83,43 @@ class PrivateCopyTest(unittest.TestCase):
                              b"write props /system/build.prop\nwrite vendor /system/vendor/build.prop\n",
                        check=True, capture_output=True)
 
+    def test_skip_only_dsu_notification_on_private_copy(self):
+        import xml.etree.ElementTree as ET
+        from audit_image import Ext4
+
+        self.add_guest_props("ro.vendor.product.cpu.abilist=armeabi-v7a,armeabi\n")
+        with self.assertRaisesRegex(ValueError, "missing Dynamic System APK"):
+            prepare(self.source, self.output, vm_skip_dsu_notification=True)
+        self.assertFalse(self.output.exists())
+        root = "/system/priv-app/DynamicSystemInstallationService"
+        apk = root + "/DynamicSystemInstallationService.apk"
+        subprocess.run(["debugfs", "-w", "-f", "-", self.source], cwd=self.source.parent,
+                       input=f"mkdir /system/priv-app\nmkdir {root}\nwrite props {apk}\n",
+                       check=True, capture_output=True, text=True)
+        prepare(self.source, self.output, vm_skip_dsu_notification=True)
+        stage = "/system/etc/sysconfig/skip-dsu-notification.xml"
+        self.assertFalse(Ext4(self.source).read("stat", stage))
+        self.assertEqual(Ext4(self.output).contents(apk), Ext4(self.source).contents(apk))
+        config = ET.fromstring(Ext4(self.output).contents(stage))
+        package, = config
+        component, = package
+        self.assertEqual((config.tag, package.tag, component.tag), ("config", "component-override", "component"))
+        self.assertEqual(package.attrib, {"package": "com.android.dynsystem"})
+        self.assertEqual(component.attrib, {"class": ".BootCompletedReceiver", "enabled": "false"})
+        with self.assertRaisesRegex(ValueError, "existing Dynamic System"):
+            prepare(self.output, self.source.parent / "duplicate.raw", vm_skip_dsu_notification=True)
+
+    def test_dsu_rejects_dynamic_properties_before_staging(self):
+        for prop in (b"ro.boot.dynamic_partitions=true", b"ro.gsid.image_running=1",
+                     b"gsid.image_installed=true", b"ro.virtual_ab.enabled=1"):
+            with self.subTest(prop=prop), patch("prepare_vm_copy.probe_guest") as guest:
+                fs = guest.return_value
+                fs.contents.side_effect = lambda name: (b"ro.vendor.product.cpu.abilist=armeabi-v7a,armeabi"
+                                                        if "vendor" in name else prop)
+                with self.assertRaisesRegex(ValueError, "dynamic system configuration"):
+                    prepare(self.source, self.output, vm_skip_dsu_notification=True)
+                self.assertFalse(self.output.exists())
+
     def test_skip_only_settings_16k_receiver(self):
         import xml.etree.ElementTree as ET
         from audit_image import Ext4
