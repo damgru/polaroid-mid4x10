@@ -3469,11 +3469,22 @@ reopens the device while retaining the stale session. The old session
 must still reject flush. Require
 `GC0329 AIDL V4 exclusive camera session verified`.
 
+Both `configureStreams` and `configureStreamsV2` negotiate a single
+640×480 output. YCbCr 420 888 and implementation-defined requests
+resolve to flexible YUV with CPU write access. The first valid
+configuration reserves two V4L2 MMAP buffers and queries both plane
+capacities on each. Reconfiguration reuses the same capture pool.
+Closing the file releases it. The remote probe repeats configuration
+after reopening and checks rejection of wrong dimensions, rotation,
+multiple outputs, protected buffers, BLOB and input streams. Require
+`GC0329 AIDL VGA preview buffers verified`. Capture requests over
+Binder are still unsupported.
+
 The test also runs alongside `--camera-metadata`. That path checks
 frames separately, without sending capture requests over Binder. It does not publish
 a VINTF instance, register with the system service manager or enable
 application access through Camera2. Keep the provider out of device
-images while stream configuration and capture are incomplete.
+images while capture is incomplete.
 
 #### Camera preview through VKMS writeback
 

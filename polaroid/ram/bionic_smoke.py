@@ -238,6 +238,18 @@ def main():
             parser.error("--camera-provider requires --camera --product --first-stage in a dedicated guest")
         args.camera_client = True
         probe = args.camera_provider / "libmid4x10_camera_provider.so"
+        provider_markers = (
+            b"GC0329 AIDL V4 remote provider and device verified",
+            b"GC0329 AIDL V4 exclusive camera session verified",
+            b"GC0329 AIDL VGA preview buffers verified",
+        )
+        # The provider and remote test client are compiled into one external library.
+        if not probe.is_file():
+            parser.error("build the camera provider with build_camera_provider.py first")
+        binary = probe.read_bytes()
+        if any(marker not in binary for marker in provider_markers):
+            parser.error("outdated camera probe, rerun build_camera_provider.py before QEMU")
+        del binary
         sources.extend(["-DCAMERA_PROVIDER_TEST", probe])
     if args.camera_client:
         args.camera_queue = True
@@ -622,8 +634,7 @@ def main():
                 if args.camera_queue:
                     markers.append(b"GC0329 CIF vb2 queue verified")
                 if args.camera_provider:
-                    markers.append(b"GC0329 AIDL V4 remote provider and device verified")
-                    markers.append(b"GC0329 AIDL V4 exclusive camera session verified")
+                    markers.extend(provider_markers)
                 if args.camera_client:
                     markers.extend([b"Bionic V4L2 NV12M and NV16M bytes verified",
                                     b"CIF DMA-BUF reader verified four frames"])

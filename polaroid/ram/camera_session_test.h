@@ -68,11 +68,71 @@ static bool check_sessions(const std::shared_ptr<ICameraDevice>& device) {
     }
     std::vector<HalStream> streams;
     REQUIRE(rejected(first->configureStreams({}, &streams), Status::ILLEGAL_ARGUMENT) && streams.empty());
+    using aidl::android::hardware::graphics::common::BufferUsage;
+    using aidl::android::hardware::graphics::common::PixelFormat;
+    using Profile = camera::metadata::RequestAvailableDynamicRangeProfilesMap;
+    StreamConfiguration config;
+    config.operationMode = StreamConfigurationMode::NORMAL_MODE;
+    auto& output = config.streams.emplace_back();
+    output.id = 7;
+    output.streamType = StreamType::OUTPUT;
+    output.width = 640;
+    output.height = 480;
+    output.format = PixelFormat::YCBCR_420_888;
+    output.groupId = -1;
+    output.colorSpace = -1;
+    output.dynamicRangeProfile = Profile::ANDROID_REQUEST_AVAILABLE_DYNAMIC_RANGE_PROFILES_MAP_STANDARD;
+
+    auto supports = [&](const StreamConfiguration& candidate, bool expected) {
+        bool basic = !expected, settings = !expected;
+        return device->isStreamCombinationSupported(candidate, &basic).isOk() && basic == expected &&
+               device->isStreamCombinationWithSettingsSupported(candidate, &settings).isOk() &&
+               settings == expected;
+    };
+    auto negotiated = [&](const std::vector<HalStream>& reply) {
+        return reply.size() == 1 && reply[0].id == output.id && reply[0].maxBuffers == 2 &&
+               reply[0].overrideFormat == PixelFormat::YCBCR_420_888 &&
+               reply[0].producerUsage == BufferUsage::CPU_WRITE_OFTEN;
+    };
+    REQUIRE(supports(config, true));
+    REQUIRE(first->configureStreams(config, &streams).isOk() && negotiated(streams));
+    for (int i = 0; i < 7; ++i) {
+        auto bad = config;
+        switch (i) {
+            case 0: bad.streams[0].width = 638; break;
+            case 1: bad.streams[0].height = 478; break;
+            case 2: bad.streams[0].rotation = StreamRotation::ROTATION_90; break;
+            case 3: bad.streams.push_back(output); bad.streams.back().id++; break;
+            case 4: bad.streams[0].usage = BufferUsage::PROTECTED; break;
+            case 5: bad.streams[0].format = PixelFormat::BLOB; break;
+            case 6: bad.streams[0].streamType = StreamType::INPUT; break;
+        }
+        REQUIRE(supports(bad, false));
+        bad.streamConfigCounter = ++config.streamConfigCounter;
+        REQUIRE(rejected(first->configureStreams(bad, &streams), Status::ILLEGAL_ARGUMENT));
+        ConfigureStreamsRet invalid;
+        bad.streamConfigCounter = ++config.streamConfigCounter;
+        REQUIRE(rejected(first->configureStreamsV2(bad, &invalid), Status::ILLEGAL_ARGUMENT));
+    }
+    output.id = 23;
+    output.format = PixelFormat::IMPLEMENTATION_DEFINED;
+    ++config.streamConfigCounter;
+    REQUIRE(supports(config, true));
+    ConfigureStreamsRet reply;
+    REQUIRE(first->configureStreamsV2(config, &reply).isOk() && negotiated(reply.halStreams));
     REQUIRE(first->flush().isOk());
     REQUIRE(first->close().isOk());
     REQUIRE(rejected(first->flush(), Status::INTERNAL_ERROR));
+    REQUIRE(rejected(first->configureStreams(config, &streams), Status::INTERNAL_ERROR));
+    REQUIRE(rejected(first->configureStreamsV2(config, &reply), Status::INTERNAL_ERROR));
     REQUIRE(device->open(callback, &second).isOk() && second && second->isRemote());
     REQUIRE(rejected(first->flush(), Status::INTERNAL_ERROR));
+    config.streamConfigCounter = 0;
+    REQUIRE(second->configureStreams(config, &streams).isOk() && negotiated(streams));
+    output.id = 31;
+    output.format = PixelFormat::YCBCR_420_888;
+    ++config.streamConfigCounter;
+    REQUIRE(second->configureStreamsV2(config, &reply).isOk() && negotiated(reply.halStreams));
     REQUIRE(second->flush().isOk() && second->close().isOk());
     return true;
 }

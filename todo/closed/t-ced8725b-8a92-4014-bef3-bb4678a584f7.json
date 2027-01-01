@@ -1,0 +1,19 @@
+{
+  "tadu": 2,
+  "id": "t-ced8725b-8a92-4014-bef3-bb4678a584f7",
+  "title": "Configure Android camera AIDL preview streams and reserve V4L2 buffers",
+  "state": "done",
+  "category": "general",
+  "type": "task",
+  "priority": "high",
+  "created": "2027-01-01",
+  "started": "2027-01-01",
+  "assignees": [
+    "agent:codex"
+  ],
+  "closed": "2027-01-01",
+  "result": "Configure Android camera AIDL preview streams and reserve V4L2 buffers",
+  "evidence": [
+    "Two ARM QEMU kernels passed AIDL configureStreams and V2 with two MMAP plane checks per buffer, reconfiguration, seven unsupported cases and reopen. Combined guest decoded four JPEGs and verified metadata. 47 host tests and stale probe rejection passed."
+  ]
+}

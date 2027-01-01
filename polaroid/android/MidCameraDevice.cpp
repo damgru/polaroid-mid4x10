@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: Apache-2.0
-// GC0329 session lifecycle. Stream configuration is not yet available.
+// GC0329 session lifecycle and VGA preview buffer negotiation.
 #include "MidCameraMetadata.h"
 
 #include <aidl/android/hardware/camera/common/Status.h>
@@ -71,9 +71,60 @@ ScopedAStatus settings(RequestTemplate type, CameraMetadata* out) {
     return packet(mid_camera_request(type == RequestTemplate::STILL_CAPTURE), out);
 }
 
+using aidl::android::hardware::graphics::common::BufferUsage;
+using aidl::android::hardware::graphics::common::PixelFormat;
+constexpr unsigned kBuffers = 2;
+
+bool supportsPreview(const StreamConfiguration& config) {
+    if (config.operationMode != StreamConfigurationMode::NORMAL_MODE ||
+        config.multiResolutionInputImage || !config.sessionParams.metadata.empty() ||
+        config.streams.size() != 1) return false;
+    const auto& s = config.streams.front();
+    if (s.streamType != StreamType::OUTPUT || s.id < 0 || s.width != 640 || s.height != 480 ||
+        s.rotation != StreamRotation::ROTATION_0 || s.bufferSize || s.groupId != -1 ||
+        !s.physicalCameraId.empty() || s.colorSpace != -1 ||
+        (static_cast<int64_t>(s.usage) & static_cast<int64_t>(BufferUsage::PROTECTED))) return false;
+    if (s.format != PixelFormat::IMPLEMENTATION_DEFINED && s.format != PixelFormat::YCBCR_420_888)
+        return false;
+    for (auto mode : s.sensorPixelModesUsed)
+        if (static_cast<int32_t>(mode) != ANDROID_SENSOR_PIXEL_MODE_DEFAULT) return false;
+    const auto use = static_cast<int64_t>(s.useCase);
+    return static_cast<int64_t>(s.dynamicRangeProfile) ==
+                   ANDROID_REQUEST_AVAILABLE_DYNAMIC_RANGE_PROFILES_MAP_STANDARD &&
+           (use == ANDROID_SCALER_AVAILABLE_STREAM_USE_CASES_DEFAULT ||
+            use == ANDROID_SCALER_AVAILABLE_STREAM_USE_CASES_PREVIEW);
+}
+
+// The two CIF planes back the same VGA mode for both Android formats.
+bool reservePreview(int fd) {
+    v4l2_requestbuffers req{};
+    req.type = V4L2_BUF_TYPE_VIDEO_CAPTURE_MPLANE;
+    req.memory = V4L2_MEMORY_MMAP;
+    req.count = kBuffers;
+    if (ioctl(fd, VIDIOC_REQBUFS, &req)) return false;
+    bool valid = req.count >= kBuffers;
+    for (unsigned i = 0; valid && i < kBuffers; ++i) {
+        v4l2_plane planes[2]{};
+        v4l2_buffer b{};
+        b.type = req.type;
+        b.memory = req.memory;
+        b.index = i;
+        b.length = 2;
+        b.m.planes = planes;
+        valid = !ioctl(fd, VIDIOC_QUERYBUF, &b) && b.length == 2 &&
+                planes[0].length >= 640 * 480 && planes[1].length >= 640 * 240;
+    }
+    if (!valid) {
+        req.count = 0;
+        ioctl(fd, VIDIOC_REQBUFS, &req);
+    }
+    return valid;
+}
+
 class Session final : public BnCameraDeviceSession {
     std::mutex mutex;
     android::base::unique_fd capture;
+    int32_t previewId = -1;
     std::shared_ptr<ICameraDeviceCallback> callback;
     std::unique_ptr<Queue> requests = makeQueue(), results = makeQueue();
 
@@ -93,6 +144,7 @@ public:
 
     ScopedAStatus close() override {
         std::lock_guard lock(mutex);
+        previewId = -1;
         capture.reset();
         requests.reset();
         results.reset();
@@ -101,7 +153,7 @@ public:
     }
 
     ScopedAStatus flush() override {
-        // Until configureStreams succeeds there can be no pending buffers.
+        // Until capture requests are supported there can be no pending buffers.
         return active() ? ScopedAStatus::ok() : error(Status::INTERNAL_ERROR);
     }
 
@@ -130,11 +182,26 @@ public:
         return ScopedAStatus::ok();
     }
 
-    ScopedAStatus configureStreams(const StreamConfiguration&, std::vector<HalStream>*) override {
-        return reject();
+    ScopedAStatus configureStreams(const StreamConfiguration& config,
+                                   std::vector<HalStream>* out) override {
+        std::lock_guard lock(mutex);
+        out->clear();
+        if (!capture.ok()) return error(Status::INTERNAL_ERROR);
+        if (!supportsPreview(config)) return error(Status::ILLEGAL_ARGUMENT);
+        if (previewId < 0 && !reservePreview(capture.get())) return error(Status::INTERNAL_ERROR);
+        const auto& stream = config.streams.front();
+        HalStream hal{};
+        hal.id = previewId = stream.id;
+        hal.overrideFormat = PixelFormat::YCBCR_420_888;
+        hal.overrideDataSpace = stream.dataSpace;
+        hal.producerUsage = BufferUsage::CPU_WRITE_OFTEN;
+        hal.maxBuffers = kBuffers;
+        out->push_back(hal);
+        return ScopedAStatus::ok();
     }
-    ScopedAStatus configureStreamsV2(const StreamConfiguration&, ConfigureStreamsRet*) override {
-        return reject();
+    ScopedAStatus configureStreamsV2(const StreamConfiguration& config,
+                                     ConfigureStreamsRet* out) override {
+        return configureStreams(config, &out->halStreams);
     }
     ScopedAStatus processCaptureRequest(const std::vector<CaptureRequest>&,
                                        const std::vector<BufferCache>&, int32_t* processed) override {
@@ -183,9 +250,9 @@ public:
         return settings(type, out);
     }
 
-    ScopedAStatus isStreamCombinationSupported(const device::StreamConfiguration&, bool* out) override {
+    ScopedAStatus isStreamCombinationSupported(const device::StreamConfiguration& config, bool* out) override {
         if (!out) return error(Status::ILLEGAL_ARGUMENT);
-        *out = false;
+        *out = supportsPreview(config);
         return ScopedAStatus::ok();
     }
 

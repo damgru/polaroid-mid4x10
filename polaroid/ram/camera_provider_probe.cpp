@@ -88,6 +88,7 @@ static bool check() {
     REQUIRE(device->isStreamCombinationSupported({}, &supported).isOk() && !supported);
     REQUIRE(check_sessions(device));
     dprintf(1, "GC0329 AIDL V4 exclusive camera session verified\n");
+    dprintf(1, "GC0329 AIDL VGA preview buffers verified\n");
     dprintf(1, "GC0329 AIDL V4 remote provider and device verified\n");
     return true;
 }
