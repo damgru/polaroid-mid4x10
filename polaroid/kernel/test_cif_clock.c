@@ -41,6 +41,7 @@ static void writel(u32 value, void *reg)
     readl(reg) = (readl(reg) & ~mask) | (value & mask);
 }
 
+#define pr_err(...) ((void)0)
 #include "clock.inc"
 
 static void *address(int offset)
@@ -79,6 +80,35 @@ int main(void)
     assert(!strcmp(cif_mux.parent_names[0], cif_pll.name));
     assert(cif_div.id == SCLK_CIF_OUT && cif_mux.id == SCLK_CIF_OUT_SRC);
     assert(out.reg == address(0xb8) && div.reg == out.reg && last == 0x00800080U);
+#if TEST_PIXEL
+    struct clk_gate gate = {
+        .reg = address(pixel_gate.gate_offset), .bit_idx = pixel_gate.gate_shift,
+        .flags = pixel_gate.gate_flags
+    };
+    struct rockchip_inv_clock phase = {
+        .reg = address(pixel_inv.muxdiv_offset), .shift = pixel_inv.div_shift,
+        .flags = pixel_inv.div_flags
+    };
+    assert(pixel_inv.id == 371 && !strcmp(pixel_inv.parent_names[0], pixel_gate.name));
+    assert(gate.reg == address(0xdc) && phase.reg == address(0xbc));
+    // Preserve all neighbouring divider, mux and gate bits, including VIO.
+    for (u32 bits = 0; bits <= 0xffff; bits++) {
+        readl(gate.reg) = readl(phase.reg) = bits;
+        assert(!clk_gate_enable(&gate.hw) && clk_gate_is_enabled(&gate.hw));
+        assert(last == 0x00080000 && readl(gate.reg) == (bits & ~BIT(3)));
+        assert(!rockchip_inv_set_phase(&phase.hw, 180));
+        assert(last == 0x00800080 && readl(phase.reg) == (bits | BIT(7)));
+        assert(rockchip_inv_get_phase(&phase.hw) == 180);
+        assert(rockchip_inv_set_phase(&phase.hw, 90) == -EINVAL);
+        assert(readl(phase.reg) == (bits | BIT(7)));
+        assert(!rockchip_inv_set_phase(&phase.hw, 0));
+        assert(last == 0x00800000 && readl(phase.reg) == (bits & ~BIT(7)));
+        assert(!rockchip_inv_get_phase(&phase.hw));
+        clk_gate_disable(&gate.hw);
+        assert(!clk_gate_is_enabled(&gate.hw));
+        assert(last == 0x00080008 && readl(gate.reg) == (bits | BIT(3)));
+    }
+#endif
     for (unsigned int parent = 0; parent < 4; parent++) {
         for (unsigned int source = 0; source < 2; source++) {
             for (unsigned int divisor = 1; divisor <= 32; divisor++) {

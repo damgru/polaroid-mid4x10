@@ -37,8 +37,13 @@
 		compatible = "rockchip,rk3126-cif";
 		reg = <0x1010a000 0x2000>;
 		interrupts = <GIC_SPI 8 IRQ_TYPE_LEVEL_HIGH>;
+#ifdef PCLK_CIF
+		clocks = <&cru ACLK_CIF>, <&cru HCLK_CIF>, <&cru PCLK_CIF>;
+		clock-names = "aclk", "hclk", "pclk";
+#else
 		clocks = <&cru ACLK_CIF>, <&cru HCLK_CIF>;
 		clock-names = "aclk", "hclk";
+#endif
 		resets = <&cru SRST_CIF0>;
 		status = "disabled";
 

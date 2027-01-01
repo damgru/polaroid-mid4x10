@@ -1,0 +1,12 @@
+--- a/include/dt-bindings/clock/rk3128-cru.h
++++ b/include/dt-bindings/clock/rk3128-cru.h
+@@ -119 +119,2 @@
+ #define PCLK_MIPIPHY		370
++#define PCLK_CIF		371
+--- a/drivers/clk/rockchip/clk-rk3128.c
++++ b/drivers/clk/rockchip/clk-rk3128.c
+@@ -349,0 +350,4 @@
++	GATE(0, "pclkin_cif", "ext_cif", CLK_IGNORE_UNUSED,
++			RK2928_CLKGATE_CON(3), 3, GFLAGS),
++	INVERTER(PCLK_CIF, "pclk_cif", "pclkin_cif",
++			RK2928_CLKSEL_CON(30), 7, ROCKCHIP_INVERTER_HIWORD_MASK),

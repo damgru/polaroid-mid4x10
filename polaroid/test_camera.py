@@ -14,6 +14,11 @@ class CameraTest(unittest.TestCase):
     def test_graph(self):
         old, new = (Path(os.environ[key]) for key in ("STOCK_DTB", "CAMERA_DTB"))
         host = "/video-capture@1010a000"
+        names = subprocess.check_output(["fdtget", new, host, "clock-names"]).split()
+        self.assertIn(names, ([b"aclk", b"hclk"], [b"aclk", b"hclk", b"pclk"]))
+        clocks = cells(new, host, "clocks")
+        self.assertEqual(clocks[::2], (clocks[0],) * len(names))
+        self.assertEqual(clocks[1::2], (198, 470, 371)[:len(names)])
         for key in ("reg", "interrupts"):
             self.assertEqual(cells(old, "/cif@1010a000", key), cells(new, host, key))
         for node in (host, "/i2c@20072000/camera@31", "/i2c@20072000/camera@3c"):
@@ -60,6 +65,12 @@ class CameraTest(unittest.TestCase):
         self.assertEqual(cells(old, sel + "0078", "reg"), (0x78, 4))
         self.assertEqual(cells(old, shared, "rockchip,bits"), (14, 2))
         self.assertEqual(cells(old, sel + "007c/clk_uart1_div", "clocks"), cells(old, shared, "phandle"))
+        gate = "/clocks/clock_regs/clk_gate_cons/gate-clk@00dc"
+        self.assertEqual(cells(old, gate, "reg"), (0xdc, 4))
+        self.assertEqual(cells(old, gate, "clocks")[3:4],
+                         cells(old, "/clocks/fixed_rate_cons/pclkin_cif", "phandle"))
+        self.assertEqual(cells(old, "/clocks/fixed_factor_cons/pclkin_cif_inv", "clocks"),
+                         cells(old, gate, "phandle") + (3,))
         pixel = sel + "00bc/clk_cif0_in_mux"
         self.assertEqual(cells(old, pixel, "rockchip,bits"), (7, 1))
         self.assertEqual(cells(old, pixel, "clocks"),
@@ -73,6 +84,8 @@ class CameraTest(unittest.TestCase):
         rockchip = (clocks / "rockchip/clk.h").read_text()
         provider = (kernel / "include/linux/clk-provider.h").read_text()
         mux = (clocks / "clk-mux.c").read_text()
+        gate = (clocks / "clk-gate.c").read_text()
+        inv = (clocks / "rockchip/clk-inverter.c").read_text()
         div = (clocks / "clk-divider.c").read_text()
         files = Path(__file__).resolve().parent / "kernel"
         driver = Path("drivers/clk/rockchip/clk-rk3128.c")
@@ -89,6 +102,12 @@ class CameraTest(unittest.TestCase):
             target = root / driver
             target.parent.mkdir(parents=True)
             target.write_bytes((kernel / driver).read_bytes())
+            binding = Path("include/dt-bindings/clock/rk3128-cru.h")
+            (root / binding).parent.mkdir(parents=True)
+            (root / binding).write_bytes((kernel / binding).read_bytes())
+            pixel = ["git", "apply", "--unidiff-zero", files / "mid4x10-cif-pixel.patch"]
+            if subprocess.run([*pixel, "--reverse", "--check"], cwd=root, capture_output=True).returncode == 0:
+                subprocess.run([*pixel, "--reverse"], cwd=root, check=True)
             apply = ["git", "apply", "--unidiff-zero", files / "mid4x10-cif-clock.patch"]
             # Accept a clean export or a copy already carrying this exact change.
             if subprocess.run([*apply, "--reverse", "--check"], cwd=root, capture_output=True).returncode == 0:
@@ -96,8 +115,9 @@ class CameraTest(unittest.TestCase):
             for patched in (False, True):
                 if patched:
                     subprocess.run(apply, cwd=root, check=True)
+                    subprocess.run(pixel, cwd=root, check=True)
                 source = target.read_text()
-                parts = [(kernel / "include/dt-bindings/clock/rk3128-cru.h").read_text()]
+                parts = [(root / binding).read_text()]
                 for name in ("clk_div_table", "clk_mux", "clk_divider"):
                     parts.append(section(provider, "struct " + name + " {", "\n};"))
                 parts.extend(line for line in provider.splitlines()
@@ -130,9 +150,26 @@ class CameraTest(unittest.TestCase):
                              "static bool _is_valid_table_div", "static bool _is_valid_div",
                              "int divider_get_val", "static int clk_divider_set_rate"):
                     parts.append(section(div, name + "(", "\n}"))
+                if patched:
+                    parts.extend([macro(provider, "CLK_IGNORE_UNUSED"),
+                                  section(provider, "struct clk_gate {", "\n};"),
+                                  macro(provider, "to_clk_gate("),
+                                  section(rockchip, "#define HIWORD_UPDATE(", "\n\n"),
+                                  macro(rockchip, "ROCKCHIP_INVERTER_HIWORD_MASK"),
+                                  section(inv, "struct rockchip_inv_clock {", "\n};"),
+                                  macro(inv, "to_inv_clock("), macro(inv, "INVERTER_MASK")])
+                    for name, var, start in (("GATE", "pixel_gate", 'GATE(0, "pclkin_cif",'),
+                                              ("INVERTER", "pixel_inv", "INVERTER(PCLK_CIF,")):
+                        parts.append(section(rockchip, "#define " + name + "(", "\n\t}"))
+                        branch = section(source, start, "),\n").strip().removesuffix(",")
+                        parts.append(f"static struct rockchip_clk_branch {var} = {branch};")
+                    parts.append(section(gate, "static inline u32 clk_gate_readl", "EXPORT_SYMBOL_GPL(clk_gate_is_enabled);")
+                                 .replace("EXPORT_SYMBOL_GPL(clk_gate_is_enabled);", ""))
+                    parts.append(section(inv, "static int rockchip_inv_get_phase", "static const struct clk_ops")
+                                 .split("static const struct clk_ops")[0])
                 (root / "clock.inc").write_text("\n".join(parts))
                 subprocess.run(["cc", "-std=gnu11", "-O1", "-Wall", "-Werror", "-I", root,
-                                files / "test_cif_clock.c", "-o", root / "clock"], check=True)
+                                f"-DTEST_PIXEL={int(patched)}", files / "test_cif_clock.c", "-o", root / "clock"], check=True)
                 result = subprocess.run([root / "clock"], cwd=root, capture_output=True)
                 self.assertEqual(result.returncode, 0 if patched else 2, result.stderr)
                 self.assertEqual(result.stdout, b"PASS CIF and UART12 isolated\n" if patched
@@ -141,6 +178,10 @@ class CameraTest(unittest.TestCase):
     @unittest.skipUnless(os.getenv("LEGACY_CIF") and os.getenv("CAMERA_KERNEL"), "requires CIF sources")
     def test_parallel_registers(self):
         legacy = Path(os.environ["LEGACY_CIF"]).read_text(encoding="latin-1")
+        chip = legacy.split('strstr(rockchip_name,"3126")', 1)[1].split("} else", 1)[0]
+        self.assertIn("CRU_PCLK_REG30 = 0xbc;", chip)
+        self.assertIn("ENANABLE_INVERT_PCLK_CIF0 = ((0x1<<23)|(0x1<<7));", chip)
+        self.assertIn("DISABLE_INVERT_PCLK_CIF0  = ((0x1<<23)|(0x0<<7));", chip)
         source = Path(os.environ["CAMERA_KERNEL"]) / "drivers/media/platform/rockchip/rkcif"
         modern = (source / "rkcif-capture-dvp.c").read_text()
         table = modern.split("rkcif_px30_vip_dvp_match_data = {")[1].split("};")[0]

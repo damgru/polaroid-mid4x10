@@ -10,5 +10,9 @@
   "started": "2026-12-19",
   "assignees": [
     "agent:codex"
+  ],
+  "notes": [
+    "Compare RK3126 pixel input phase and gate to stock DT and ping-pong driver. Test register isolation and a private ARM build with the hardware nodes disabled.",
+    "Added optional PCLK_CIF 371 and verified the RK3126 phase bit against DT and ping-pong source. Tested real Linux inverter and gate functions over 65536 initial words. ARM clock object compiled. Verify actual sensor clock, AXP powerdown and pinmux on hardware before enabling either sensor."
   ]
 }

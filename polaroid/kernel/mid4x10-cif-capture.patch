@@ -1,0 +1,143 @@
+diff --git a/drivers/media/platform/rockchip/rkcif/rkcif-capture-dvp.c b/drivers/media/platform/rockchip/rkcif/rkcif-capture-dvp.c
+--- a/drivers/media/platform/rockchip/rkcif/rkcif-capture-dvp.c
++++ b/drivers/media/platform/rockchip/rkcif/rkcif-capture-dvp.c
+@@ -334,0 +335,54 @@ const struct rkcif_dvp_match_data rkcif_px30_vip_dvp_match_data = {
++/* Only the progressive eight-bit parallel path used by the GC0329.
++ * Use separate planes so the starvation buffer also has a UV address.
++ */
++static const struct rkcif_input_fmt rk3126_dvp_in_fmts[] = {
++	{
++		.mbus_code = MEDIA_BUS_FMT_YUYV8_2X8,
++		.dvp_fmt_val = RKCIF_FORMAT_YUV_INPUT_422 |
++			       RKCIF_FORMAT_YUV_INPUT_ORDER_YUYV,
++		.fmt_type = RKCIF_FMT_TYPE_YUV,
++		.field = V4L2_FIELD_NONE,
++	},
++};
++
++static const struct rkcif_output_fmt rk3126_dvp_out_fmts[] = {
++	{
++		.fourcc = V4L2_PIX_FMT_NV12M,
++		.dvp_fmt_val = RKCIF_FORMAT_YUV_OUTPUT_420 |
++			       RKCIF_FORMAT_UV_STORAGE_ORDER_UVUV,
++		.cplanes = 2,
++	},
++	{
++		.fourcc = V4L2_PIX_FMT_NV16M,
++		.dvp_fmt_val = RKCIF_FORMAT_YUV_OUTPUT_422 |
++			       RKCIF_FORMAT_UV_STORAGE_ORDER_UVUV,
++		.cplanes = 2,
++	},
++};
++
++const struct rkcif_dvp_match_data rkcif_rk3126_cif_dvp_match_data = {
++	.in_fmts = rk3126_dvp_in_fmts,
++	.in_fmts_num = ARRAY_SIZE(rk3126_dvp_in_fmts),
++	.out_fmts = rk3126_dvp_out_fmts,
++	.out_fmts_num = ARRAY_SIZE(rk3126_dvp_out_fmts),
++	.has_scaler = true,
++	.regs = {
++		[RKCIF_DVP_CTRL] = 0x00,
++		[RKCIF_DVP_INTEN] = 0x04,
++		[RKCIF_DVP_INTSTAT] = 0x08,
++		[RKCIF_DVP_FOR] = 0x0c,
++		[RKCIF_DVP_LINE_NUM_ADDR] = 0x10,
++		[RKCIF_DVP_FRM0_ADDR_Y] = 0x14,
++		[RKCIF_DVP_FRM0_ADDR_UV] = 0x18,
++		[RKCIF_DVP_FRM1_ADDR_Y] = 0x1c,
++		[RKCIF_DVP_FRM1_ADDR_UV] = 0x20,
++		[RKCIF_DVP_VIR_LINE_WIDTH] = 0x24,
++		[RKCIF_DVP_SET_SIZE] = 0x28,
++		[RKCIF_DVP_CROP] = 0x44,
++		[RKCIF_DVP_SCL_CTRL] = 0x48,
++		[RKCIF_DVP_FRAME_STATUS] = 0x60,
++		[RKCIF_DVP_LAST_LINE] = 0x68,
++		[RKCIF_DVP_LAST_PIX] = 0x6c,
++	},
++};
++
+@@ -681,0 +736,14 @@ static int rkcif_dvp_start_streaming(struct rkcif_stream *stream)
++	if (rkcif->match_data->dvp == &rkcif_rk3126_cif_dvp_match_data) {
++		if (interface->vep.bus_type != V4L2_MBUS_PARALLEL ||
++		    parallel->bus_width != 8 || parallel->data_shift ||
++		    !(parallel->flags & V4L2_MBUS_PCLK_SAMPLE_RISING) ||
++		    (parallel->flags & (V4L2_MBUS_PCLK_SAMPLE_FALLING |
++					V4L2_MBUS_PCLK_SAMPLE_DUALEDGE)) ||
++		    stream->pix.num_planes != 2 || stream->pix.width % 2 ||
++		    stream->pix.height % 2)
++			goto out;
++		if (parallel->flags & V4L2_MBUS_VSYNC_ACTIVE_HIGH)
++			val |= RKCIF_FORMAT_VSY_HIGH_ACTIVE;
++		if (parallel->flags & V4L2_MBUS_HSYNC_ACTIVE_LOW)
++			val |= RKCIF_FORMAT_HSY_LOW_ACTIVE;
++	}
+@@ -697 +765,4 @@ static int rkcif_dvp_start_streaming(struct rkcif_stream *stream)
+-	rkcif_dvp_write(rkcif, RKCIF_DVP_FRAME_STATUS, RKCIF_FRAME_STAT_CLS);
++	val = rkcif->match_data->dvp == &rkcif_rk3126_cif_dvp_match_data ?
++		      RKCIF_INTSTAT_F0_READY | RKCIF_INTSTAT_F1_READY :
++		      RKCIF_FRAME_STAT_CLS;
++	rkcif_dvp_write(rkcif, RKCIF_DVP_FRAME_STATUS, val);
+@@ -765,0 +837,5 @@ irqreturn_t rkcif_dvp_isr(int irq, void *ctx)
++	/* A shared interrupt can arrive after stream stop with stale status. */
++	if (rkcif->match_data->dvp == &rkcif_rk3126_cif_dvp_match_data &&
++	    !(intstat & rkcif_dvp_read(rkcif, RKCIF_DVP_INTEN)))
++		return IRQ_NONE;
++
+@@ -769,0 +846,8 @@ irqreturn_t rkcif_dvp_isr(int irq, void *ctx)
++	/* RK3126 signals end of input independently of DMA completion. */
++	if (rkcif->match_data->dvp == &rkcif_rk3126_cif_dvp_match_data &&
++	    (intstat & RKCIF_INTSTAT_PST_INF_FRAME_END)) {
++		rkcif_dvp_write(rkcif, RKCIF_DVP_INTSTAT,
++				RKCIF_INTSTAT_PST_INF_FRAME_END_CLR);
++		ret = IRQ_HANDLED;
++	}
++
+@@ -783,0 +868,20 @@ irqreturn_t rkcif_dvp_isr(int irq, void *ctx)
++		if (rkcif->match_data->dvp == &rkcif_rk3126_cif_dvp_match_data) {
++			u32 ready = cif_frmst & (RKCIF_INTSTAT_F0_READY |
++						RKCIF_INTSTAT_F1_READY);
++
++			/* Never deliver an ambiguous or incomplete frame. */
++			if ((ready != RKCIF_INTSTAT_F0_READY &&
++			     ready != RKCIF_INTSTAT_F1_READY) ||
++			    lastline != stream->pix.height ||
++			    (intstat & RKCIF_INTSTAT_ERR)) {
++				rkcif_dvp_write(rkcif, RKCIF_DVP_INTSTAT,
++						intstat & RKCIF_INTSTAT_ERR);
++				rkcif_dvp_write(rkcif, RKCIF_DVP_FRAME_STATUS,
++						RKCIF_INTSTAT_F0_READY |
++						RKCIF_INTSTAT_F1_READY);
++				rkcif_dvp_reset_stream(rkcif);
++				return IRQ_HANDLED;
++			}
++			stream->frame_phase = ready == RKCIF_INTSTAT_F1_READY;
++		}
++
+diff --git a/drivers/media/platform/rockchip/rkcif/rkcif-capture-dvp.h b/drivers/media/platform/rockchip/rkcif/rkcif-capture-dvp.h
+--- a/drivers/media/platform/rockchip/rkcif/rkcif-capture-dvp.h
++++ b/drivers/media/platform/rockchip/rkcif/rkcif-capture-dvp.h
+@@ -16,0 +17 @@ extern const struct rkcif_dvp_match_data rkcif_px30_vip_dvp_match_data;
++extern const struct rkcif_dvp_match_data rkcif_rk3126_cif_dvp_match_data;
+diff --git a/drivers/media/platform/rockchip/rkcif/rkcif-dev.c b/drivers/media/platform/rockchip/rkcif/rkcif-dev.c
+--- a/drivers/media/platform/rockchip/rkcif/rkcif-dev.c
++++ b/drivers/media/platform/rockchip/rkcif/rkcif-dev.c
+@@ -41,0 +42,6 @@ static const struct rkcif_match_data px30_vip_match_data = {
++static const struct rkcif_match_data rk3126_cif_match_data = {
++	.clks = px30_vip_clks,
++	.clks_num = ARRAY_SIZE(px30_vip_clks),
++	.dvp = &rkcif_rk3126_cif_dvp_match_data,
++};
++
+@@ -74,0 +81,4 @@ static const struct of_device_id rkcif_plat_of_match[] = {
++	{
++		.compatible = "rockchip,rk3126-cif",
++		.data = &rk3126_cif_match_data,
++	},
+@@ -294,0 +305,7 @@ static int rkcif_runtime_resume(struct device *dev)
++	/* RK3126 only accepts rising-edge capture. Clear any bootloader inversion. */
++	if (rkcif->match_data == &rk3126_cif_match_data) {
++		ret = clk_set_phase(rkcif->clks[2].clk, 0);
++		if (ret)
++			return ret;
++	}
++

@@ -1,0 +1,18 @@
+{
+  "tadu": 2,
+  "id": "t-b52a3df7-c307-4ef0-8cb6-2ee8322e495e",
+  "title": "Port RK3126 CIF parallel capture register setup and IRQ handling to Linux rkcif",
+  "state": "in_progress",
+  "category": "general",
+  "type": "task",
+  "priority": "high",
+  "created": "2027-01-01",
+  "started": "2027-01-01",
+  "assignees": [
+    "agent:codex"
+  ],
+  "notes": [
+    "Optional RK3126-only Linux 7.3.9 DVP patch with separate NV12M and NV16M planes. Host MMIO replay passed on pristine and private build exports including 16 legacy offsets, format polarity, crop, IRQ, invalid frame rejection, ping-pong and starvation. Verify real power, pins, IRQ, frame ownership, timings and DMA before enabling. No physical capture.",
+    "ARM EABI5 module compiled including the RK3126 OF alias, phase-zero resume before clock enable and masking of stale status on shared IRQ after stream stop. Host replay passed with phase failure and PX30 controls. DMA and optical output untested."
+  ]
+}

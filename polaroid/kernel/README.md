@@ -3260,16 +3260,57 @@ parents and 32 divider settings preserved independent fields. This
 exercises register writes. The sensor driver still requires an existing
 24 MHz input. No clock is switched on the tablet by this test.
 
-Both sensors and CIF remain disabled. The front endpoint uses the
-reference rising pixel clock and active-high syncs. All 15 DVP register
-offsets in the Linux PX30 table match the older RK312x ping-pong source.
-Linux does not match the experimental rk3126-cif compatible yet. Verify
-the pixel clock input mux (stock CRU 0xbc bit 7), pin routing, VIO power,
-reset and interrupt behavior before enabling DMA. The AXP powerdown
-selectors 1 and 2 have no GPIO provider here. The radio GPIO provider
-only covers 3 and 4. Require verified rails and mutual exclusion on the
-shared bus before adding a rear link. No physical capture or Android 17
-camera provider has been tested.
+#### RK3126 pixel input and parallel capture
+
+The optional patches below supplement the output clock fix. Use a fresh
+private Linux 7.3.9 display export with the VOP MMU patch. Keep the existing
+camera probe tree separate. Apply the three patches once to the fresh
+source before running the camera build and probe commands above.
+
+~~~sh
+for feature in clock pixel capture; do
+    git -C "$CAMERA_KERNEL" apply --unidiff-zero --whitespace=error \
+        "$PWD/polaroid/kernel/mid4x10-cif-$feature.patch" || exit 1
+done
+polaroid/kernel/build-sd.sh --camera "$CAMERA_KERNEL" "$CAMERA_BUILD"
+CAMERA_DTB="$CAMERA_BUILD/rk3126-midb147pce51-sd.dtb" \
+    STOCK_DTB="$PRIVATE/MIDB147PCE51.dtb" CAMERA_KERNEL="$CAMERA_KERNEL" \
+    LEGACY_CIF="$PRIVATE/rk30_camera_pingpong.c" PYTHONPATH=polaroid \
+    python3 -B -m unittest test_camera test_cif_capture
+~~~
+
+The private PCLK_CIF binding adds clock 371 without changing existing
+numbers. Only the matching header adds the third clock to the disabled
+CIF node. Keep the patched clock driver, CIF module and DTB together.
+An older header still produces the original two-clock node. Neither tree
+enables devices. The external parent `ext_cif` represents the sensor pin.
+The rate is unknown. A register model cannot establish the input frequency.
+
+The stock DT describes the pixel gate at 0xdc bit 3. Its direct mux input
+references the external clock and its inverted input references the gate.
+The experimental Linux chain models a gated input followed by the inverter,
+as in RK3188, with the RK3126 phase bit at 0xbc bit 7. Check both the gate
+and the actual sampling edge on the board. The host harness exercises the
+Linux gate and inverter functions for all 65,536 initial low words, including
+rejection of a 90 degree request. The RK3126 resume path requests phase
+zero before enabling clocks and propagates an error if that fails.
+
+The RK3126 match has its own 16-register table. PX30 shares 15 offsets
+but omits CROP. The new path writes crop coordinates at 0x44, accepts the
+front sensor's 8-bit YUYV rising-edge path and uses NV12M or NV16M so
+both planes have DMA addresses even in the starvation buffer. Input-end
+interrupts are acknowledged separately. A short frame, ambiguous ready
+flags or a DMA error must not deliver a frame. A stale shared IRQ after
+stop must not restart capture. The tests run extracted driver functions
+against simulated registers and buffers. The clock object and capture
+module compiled for ARM, and the module advertises rockchip,rk3126-cif.
+
+Both sensors and CIF remain disabled. Before enabling DMA, verify external
+clock routing, pins, VIO power, reset, interrupts and actual buffer writes.
+The AXP powerdown selectors 1 and 2 have no GPIO provider here. The radio
+GPIO provider only covers 3 and 4. Require verified rails and mutual
+exclusion on the shared bus before adding a rear link. No physical capture
+or Android 17 camera provider has been tested.
 
 ### USB peripheral and FunctionFS
 
