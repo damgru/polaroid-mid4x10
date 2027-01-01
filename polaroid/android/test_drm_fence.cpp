@@ -26,6 +26,11 @@ static const auto main_thread = std::this_thread::get_id();
 static std::promise<void> entered;
 static std::promise<bool> release;
 static bool signalled;
+static bool signal_on_retry;
+static int helper_waits;
+static bool block_retry;
+static std::promise<void> retry_started;
+static std::promise<void> retry_done;
 static int wait_error = ETIME;
 static std::function<void()> late_signal;
 
@@ -53,6 +58,17 @@ static int sync_wait(int fd, int timeout) {
     if (std::this_thread::get_id() == main_thread) {
         if (signalled) return 0;
     } else {
+        if (++helper_waits > 1) {
+            assert(helper_waits == 2);
+            if (block_retry) {
+                retry_started.set_value();
+                retry_done.get_future().wait();
+                return 0;
+            }
+            if (signal_on_retry) return 0;
+            errno = EINVAL;  // Permanent failure must not spin.
+            return -1;
+        }
         waited = true;
         entered.set_value();
         if (release.get_future().get()) return 0;
@@ -110,6 +126,9 @@ int main(int argc, char** argv) {
     assert(argc == 2);
     const std::string mode(argv[1]);
     DrmAtomicStateManager manager;
+    signal_on_retry = mode == "static";
+    block_retry = mode == "retry-stop" || mode == "retry-race";
+    if (mode == "broken") wait_error = EINVAL;
     if (mode == "missing") {
         manager.last_present_fence_.reset();
         manager.fail = true;
@@ -141,11 +160,33 @@ int main(int argc, char** argv) {
     } else {
         std::thread helper(&DrmAtomicStateManager::ThreadFn, &manager);
         entered.get_future().wait();
+        if (block_retry) {
+            release.set_value(false);
+            retry_started.get_future().wait();
+            assert(manager.pending());
+            if (mode == "retry-stop") {
+                manager.StopThread();
+                retry_done.set_value();
+                helper.join();
+                assert(manager.pending());
+            } else {
+                signalled = true;
+                manager.WaitLastFrame();
+                retry_done.set_value();
+                manager.cv_.idle.get_future().wait();
+                manager.StopThread();
+                helper.join();
+                assert(manager.frames_tracked_ == 1 && !manager.last_present_fence_);
+                assert(manager.frame_objects_.size() == 1 && manager.frame_objects_.front() == 2);
+            }
+            assert(helper_waits == 2);
+            return 0;
+        }
         if (mode == "stop") {
             manager.StopThread();
             release.set_value(false);
             helper.join();
-            assert(manager.pending());
+            assert(manager.pending() && helper_waits == 1);
             return 0;
         }
         if (mode == "late") {
@@ -166,12 +207,20 @@ int main(int argc, char** argv) {
             manager.WaitLastFrame();
             release.set_value(true);
         } else {
-            assert(mode == "helper");
+            assert(mode == "helper" || mode == "static" || mode == "broken");
             release.set_value(false);
         }
         manager.cv_.idle.get_future().wait();
         manager.StopThread();
         helper.join();
+        if (mode == "static") {
+            if (manager.pending()) return 12;
+            assert(helper_waits == 2 && manager.submits == 0);
+            assert(manager.frames_tracked_ == 1 && !manager.last_present_fence_);
+            assert(manager.frame_objects_.size() == 1 && manager.frame_objects_.front() == 2);
+            return 0;
+        }
+        if (mode == "broken") assert(helper_waits == 1 && manager.pending());
         if (mode == "helper" && !manager.pending()) return 10;
     }
     signalled = true;

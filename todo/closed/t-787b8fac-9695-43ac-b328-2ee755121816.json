@@ -1,0 +1,20 @@
+{
+  "tadu": 2,
+  "id": "t-787b8fac-9695-43ac-b328-2ee755121816",
+  "title": "Retire late DRM frames after helper timeout without a new submission",
+  "state": "done",
+  "category": "general",
+  "type": "bug",
+  "priority": "high",
+  "kind": "task",
+  "created": "2027-01-01",
+  "started": "2027-01-01",
+  "assignees": [
+    "agent:codex"
+  ],
+  "closed": "2027-01-01",
+  "result": "Retire late DRM frames after helper timeout without a new submission",
+  "evidence": [
+    "Host injection reproduced retained frame with static screen. ETIME retry now retires on a late signal without another submission, handles shutdown, a foreground race and permanent error. ARMv7 service linked. Optional VM patch only."
+  ]
+}

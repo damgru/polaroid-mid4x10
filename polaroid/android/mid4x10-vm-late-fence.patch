@@ -1,0 +1,32 @@
+--- a/drm/DrmAtomicStateManager.cpp
++++ b/drm/DrmAtomicStateManager.cpp
+@@ -640,11 +640,24 @@
+       ATRACE_NAME("AsyncWaitForBuffersSwap");
+       constexpr int kTimeoutMs = 500;
+-      auto err = sync_wait(*present_fence, kTimeoutMs);
++      int err = sync_wait(*present_fence, kTimeoutMs);
+       if (err != 0) {
++        int error = errno;
+         ALOGE("sync_wait(fd=%i) returned: %i (errno: %i)", *present_fence, err,
+-              errno);
+-        // Wait for the next submission or shutdown. Only a successful
+-        // waiter may release the previous frame.
+-        continue;
++              error);
++        // A static screen may never submit another frame. Recheck ownership
++        // between bounded waits, without holding the mutex across sync_wait.
++        while (error == ETIME) {
++          {
++            const std::lock_guard lk(mutex_);
++            if (exit_thread_ || last_present_fence_ != present_fence)
++              break;
++          }
++          err = sync_wait(*present_fence, kTimeoutMs);
++          if (err == 0)
++            break;
++          error = errno;
++        }
++        if (err != 0)
++          continue;
+       }
+     }

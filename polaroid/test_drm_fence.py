@@ -63,12 +63,15 @@ class FenceTest(unittest.TestCase):
             copy.parent.mkdir()
             copy.write_bytes(source.read_bytes())
             copy.with_suffix(".h").write_bytes(source.with_suffix(".h").read_bytes())
-            for revision in range(3):
+            for revision in range(4):
                 patched = revision != 0
                 if revision == 1:
                     subprocess.run(["git", "apply", helpers / "mid4x10-vm-fence.patch"], cwd=work, check=True)
                 if revision == 2:
                     subprocess.run(["git", "apply", helpers / "mid4x10-vm-missing-fence.patch"],
+                                   cwd=work, check=True)
+                if revision == 3:
+                    subprocess.run(["git", "apply", helpers / "mid4x10-vm-late-fence.patch"],
                                    cwd=work, check=True)
                 text = copy.read_text()
                 wait = text.index("void DrmAtomicStateManager::WaitLastFrame()")
@@ -87,10 +90,16 @@ class FenceTest(unittest.TestCase):
                 cases = ["foreground", "helper"]
                 if patched:
                     cases += ["race", "stop", "late", "invalid", "missing"]
+                if revision >= 2:
+                    cases += ["static", "broken"]
+                if revision == 3:
+                    cases += ["retry-stop", "retry-race"]
                 for case in cases:
                     with self.subTest(revision=revision, case=case):
                         result = subprocess.run([work / "fence", case], timeout=5)
                         expected = 11 if revision == 1 and case == "missing" else (0 if patched else 10)
+                        if revision == 2 and case == "static":
+                            expected = 12  # The worker slept until another submission.
                         self.assertEqual(result.returncode, expected)
 
 

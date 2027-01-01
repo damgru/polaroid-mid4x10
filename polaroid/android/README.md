@@ -1915,6 +1915,22 @@ by replacing just the composer in a disposable copy of the input-filter
 guest and verifying content, ownership, permissions and SELinux label
 before boot. No production service has been replaced.
 
+A third optional patch, `mid4x10-vm-late-fence.patch`, follows both
+patches above. When a static screen stops submitting frames, the
+previous helper could go to sleep after one 500 ms timeout and keep
+both buffers even after a later signal. The helper now retries ETIME
+in 500 ms intervals, checking shutdown and fence identity between
+waits. It logs the first error only. A persistent timeout keeps both
+buffers and wakes the worker twice per second. A permanent wait error
+still leaves replacement to the foreground.
+
+On the host, a simulated signal during the second wait retired the
+old buffer without another submission. The previous helper retained
+it. Separate tests stop the worker and retire the frame concurrently
+with its second wait. The ARMv7 service linked, but neither an actual
+late signal nor a frame-rate improvement has been established on
+the tablet. The pinned VM service remains unchanged.
+
 For comparison with the previous VP9 render tests, use the isolated
 LVDS render kernel and its matching gralloc built with `--render`.
 Pass `--dw-require-render` to check the uncompressed kernel and client
