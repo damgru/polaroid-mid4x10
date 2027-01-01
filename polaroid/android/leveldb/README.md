@@ -65,3 +65,28 @@ synthetic database failures. All 16 combinations passed, including checking
 the exception type and a successful retry. The ARMv7 build passed APK
 and APEX v3 verification and the staged filesystem check. The host test
 does not exercise Android's Java service or real flash failures.
+
+## Detach during a recovery store open
+
+An SD boot with the FUSE startup experiment spent 44.583 seconds setting
+up recovery. A slow open also exposed a race in a separate host test.
+Android 17 serializes setup calls, but detach can run concurrently. In
+the original code a detach before insertion finds no cached volume. The
+old open can then mark the detached volume ready and suppress the next
+setup. The host test forces this order on both primary and public volumes.
+
+~~~sh
+python3 -B polaroid/android/leveldb/check_detach.py "$AOSP"
+git -C "$PRIVATE_AOSP/packages/providers/MediaProvider" apply \
+    "$PWD/polaroid/android/leveldb/detach.patch"
+# From the disposable configured build
+m com.android.mediaprovider systemimage
+~~~
+
+The patch uses a short lock to invalidate an outstanding setup by name
+and to publish its result. Detach never waits for native I/O. It preserves
+other volumes and keeps failed opens eligible for retry. The native method,
+on-disk formats and service API stay unchanged. This Java change can be
+used independently of the JNI changes above. Rebuild without the patch
+to revert. The JDK 21 test runs the original and modified Java methods
+against a controlled daemon. Physical removal and remount remain untested.

@@ -12,6 +12,7 @@
     "agent:codex"
   ],
   "notes": [
-    "After binding, 50 FUSE start polls exhausted, second mount failed and third mounted successfully. New monotonic start deadline and identity-aware exit tested with JDK21 and rebuilt into the ARMv7 module. Verified APK/APEX v3 and staged ext4, cold QEMU run started. Remount still to test."
+    "After binding, 50 FUSE start polls exhausted, second mount failed and third mounted successfully. New monotonic start deadline and identity-aware exit tested with JDK21 and rebuilt into the ARMv7 module. Verified APK/APEX v3 and staged ext4, cold QEMU run started. Remount still to test.",
+    "ARMv7 with longer FUSE poll reached BOOT_COMPLETED. First bind callback at +137143 ms. Framework mount deadline elapsed 1791 ms after daemon thread launch on second attempt. Third retry reached notify, timed out, recovery setup 44583 ms. No explicit daemon start exception. Isolate bind startup and recovery separately."
   ]
 }

@@ -1,0 +1,83 @@
+diff --git a/src/com/android/providers/media/DatabaseBackupAndRecovery.java b/src/com/android/providers/media/DatabaseBackupAndRecovery.java
+--- a/src/com/android/providers/media/DatabaseBackupAndRecovery.java
++++ b/src/com/android/providers/media/DatabaseBackupAndRecovery.java
+@@ -227,4 +227,9 @@ public class DatabaseBackupAndRecovery {
+     private Set<String> mSetupCompleteVolumes = ConcurrentHashMap.newKeySet();
+
++    // setupVolumeDbBackupAndRecovery serializes opens. Detach must never
++    // wait for native I/O, but may invalidate the one outstanding open.
++    private final Object mSetupLock = new Object();
++    private String mOpeningVolume;
++
+     // Flag only used to enable/disable feature for testing
+     private boolean mIsStableUriEnabledForInternal = false;
+@@ -326,7 +331,9 @@ public class DatabaseBackupAndRecovery {
+         }
+
+-        if (mSetupCompleteVolumes.contains(volumeName)) {
+-            // Return if setup is already done
+-            return;
++        synchronized (mSetupLock) {
++            if (mSetupCompleteVolumes.contains(volumeName)) {
++                return;
++            }
++            mOpeningVolume = volumeName;
+         }
+
+@@ -351,8 +358,4 @@ public class DatabaseBackupAndRecovery {
+                         MediaProviderStatsLog.BACKUP_SETUP_STATUS_REPORTED__STATUS__ATTEMPTED, vol);
+                 fuseDaemonExternalPrimary.setupVolumeDbBackup();
+-                mSetupCompleteVolumes.add(volumeName);
+-                MediaProviderStatsLog.write(
+-                        MediaProviderStatsLog.BACKUP_SETUP_STATUS_REPORTED,
+-                        MediaProviderStatsLog.BACKUP_SETUP_STATUS_REPORTED__STATUS__SUCCESS, vol);
+             } else if (isStableUrisEnabled(volumeName)) {
+                 // Setup public volume
+@@ -363,11 +366,16 @@ public class DatabaseBackupAndRecovery {
+                         MediaProviderStatsLog.BACKUP_SETUP_STATUS_REPORTED__STATUS__ATTEMPTED, vol);
+                 fuseDaemonPublicVolume.setupPublicVolumeDbBackup(volumeName);
+-                mSetupCompleteVolumes.add(volumeName);
+-                MediaProviderStatsLog.write(
+-                        MediaProviderStatsLog.BACKUP_SETUP_STATUS_REPORTED,
+-                        MediaProviderStatsLog.BACKUP_SETUP_STATUS_REPORTED__STATUS__SUCCESS, vol);
+             } else {
+                 return;
+             }
++            synchronized (mSetupLock) {
++                if (!volumeName.equals(mOpeningVolume)) {
++                    return;
++                }
++                mSetupCompleteVolumes.add(volumeName);
++            }
++            MediaProviderStatsLog.write(
++                    MediaProviderStatsLog.BACKUP_SETUP_STATUS_REPORTED,
++                    MediaProviderStatsLog.BACKUP_SETUP_STATUS_REPORTED__STATUS__SUCCESS, vol);
+         } catch (Exception e) {
+             MediaProviderStatsLog.write(
+@@ -377,4 +385,7 @@ public class DatabaseBackupAndRecovery {
+             return;
+         } finally {
++            synchronized (mSetupLock) {
++                mOpeningVolume = null;
++            }
+             Log.i(TAG, "Backup and recovery setup time taken in milliseconds:" + (
+                     SystemClock.elapsedRealtime() - startTime));
+@@ -1731,9 +1742,13 @@ public class DatabaseBackupAndRecovery {
+      */
+     public void onDetachVolume(String volumeName) {
+-        if (mSetupCompleteVolumes.contains(volumeName)) {
+-            mSetupCompleteVolumes.remove(volumeName);
+-            Log.v(TAG,
+-                    "Removed leveldb connections from in memory setup cache for volume:"
+-                            + volumeName);
++        synchronized (mSetupLock) {
++            if (volumeName.equals(mOpeningVolume)) {
++                mOpeningVolume = null;
++            }
++            if (!mSetupCompleteVolumes.remove(volumeName)) {
++                return;
++            }
+         }
++        Log.v(TAG, "Removed leveldb connections from in memory setup cache for volume:"
++                + volumeName);
+     }

@@ -36,3 +36,17 @@ clock, native readiness flag and session map. Rebuild without the patch
 to restore the stock wait and callback. Compare cold boots using the
 same guest profile, including failed starts, unmount and remount.
 A successful retry alone cannot prove a reduction in startup failures.
+
+## Cold boot with the longer startup wait
+
+An ARMv7 QEMU run with 1 GiB and four cores reached BOOT_COMPLETED. Times
+below are relative to the first user 0 session request. Android logged
+mount timeouts at 99.922 s and 141.252 s. The second request received
+the connection callback at 137.143 s. The FUSE thread started at
+139.461 s, leaving just 1.791 s before the framework timeout. The trace
+contains no explicit daemon start exception. The third request reached
+volume notification, which timed out at 173.810 s. Recovery setup took
+44.583 s and reported primary readiness at 208.405 s. Earlier bind
+delays and the notification timeout persist. This single boot does
+not establish a performance improvement or justify changing framework
+deadlines.

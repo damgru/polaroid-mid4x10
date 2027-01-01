@@ -1,0 +1,26 @@
+{
+  "tadu": 2,
+  "id": "t-84bae7fa-3c68-4c3f-89a6-99c6e258949e",
+  "title": "Prevent MediaProvider publishing a stale recovery store after concurrent volume detach",
+  "state": "done",
+  "category": "general",
+  "type": "task",
+  "priority": "high",
+  "kind": "task",
+  "created": "2027-01-01",
+  "started": "2027-01-01",
+  "assignees": [
+    "agent:codex"
+  ],
+  "related": [
+    "t-3e9140c0-44c1-4f2e-bc79-b6690b607d89"
+  ],
+  "done_when": [
+    "Reproduce race from Android 17 methods and check detached, unrelated, failed and retry paths with the fix."
+  ],
+  "closed": "2027-01-01",
+  "result": "Prevent MediaProvider publishing a stale recovery store after concurrent volume detach",
+  "evidence": [
+    "JDK 21 latch test reproduces stale cache for both primary and public volumes in stock Android 17. Patch passes same-volume, unrelated detach, IOException and retry. Rebuilt ARMv7 MediaProvider APK and APEX passed v3 verification, checked DEX field and ext4 image. Physical detach untested."
+  ]
+}
