@@ -1221,7 +1221,9 @@ cmd() { echo "$i $*"; }
                     self.assertEqual(sent[4].count(b"dumpsys -t 45 usb"), 1)
                     self.assertLess(sent[4].index(b"dumpsys -t 45 usb"), sent[4].index(wake))
                     self.assertEqual(sent[4].count(wake), 1)
-                    self.assertEqual(sent[5], sent[4] + secure_guest.DW_WINDOW_SAMPLE
+                    self.assertEqual(sent[5], sent[4]
+                                     + (secure_guest.TRANSITION_REPLAY if picker else b"")
+                                     + secure_guest.DW_WINDOW_SAMPLE
                                      + (PICKER_SESSION if picker else b""))
                     self.assertEqual(sent[5].count(b"cmd window dismiss-keyguard"), 1)
                 else:

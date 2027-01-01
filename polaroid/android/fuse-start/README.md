@@ -525,3 +525,37 @@ missing commit callbacks at +26,309 and +49,141 ms before recovery at
 +76,897 ms. The name BLASTSyncEngine also appears with the default sync
 method. The first missing callback belonged to a group that had timed
 out before the mount request.
+
+### First BLAST comparison on quad ARMv7
+
+The times below are in milliseconds. Each column represents one fresh
+guest. Only the BLAST column changes the transition property. The input
+filter uses the default transition setting. Configuration duration is
+for the forced update near unlock. Other times are relative to the first
+mount request. The last two rows count observed events up to recovery.
+
+| Observation | Control | Input filter | BLAST |
+| --- | ---: | ---: | ---: |
+| Configuration duration | 23,438 | 25,839 | 1,220 |
+| MediaProvider process bound | 22,299 | 28,180 | 5,017 |
+| Provider attached | 42,959 | 40,137 | 38,818 |
+| FUSE thread started | 63,347 | 57,191 | 65,905 |
+| Primary recovery ready | 76,897 | 78,701 | 82,733 |
+| Mount timeouts | 1 | 1 | 2 |
+| Notification timeouts | 0 | 1 | 1 |
+| Group timeouts | 1 | 2 | 2 |
+| Commit timeouts | 2 | 2 | 2 |
+
+The input filter guest again sampled nativeCaptureLayers at all three
+deadlines. In the BLAST run both property reads returned true and the
+update ended before the first sample. The 33,801 ms from process binding
+to provider attachment exceeded the first mount budget on its own.
+This pair does not demonstrate faster storage readiness. Retain the
+product defaults pending further trials.
+
+In the BLAST guest an early live logcat reader was killed before unlock.
+Replaying the retained buffers recovered both group timeouts (+4,114 and
++28,453 ms) and both missing callbacks (+9,810 and +36,108 ms). Shared
+early-home storage runs now replay the filtered log before the final
+window sample. The report rejects a silent window without a completed
+replay. A replay can still miss records lost from the Android ring buffer.

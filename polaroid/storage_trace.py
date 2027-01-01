@@ -318,6 +318,10 @@ def transition_summary(console):
     start, server = requests[0]
     if any(pid != server for _, pid in requests):
         raise ValueError("multiple storage service processes")
+    replayed = b"MID-sync-replay" in console.splitlines()
+    if not replayed and not any(pid == server and start <= t <= start + end
+                                for records in failures.values() for t, pid, _ in records):
+        raise ValueError("silent transition stream without completed replay")
     return {"shell_transit_blast": settings[0].decode() or "unset",
             "recovery_ms": end,
             "observed_since_request_ms": {

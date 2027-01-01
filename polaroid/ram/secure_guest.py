@@ -45,6 +45,13 @@ TRANSITION_LOG = (
     b'sync_mode=$(getprop persist.wm.debug.shell_transit_blast) && echo "MID-sync-live=$sync_mode"\n'
 )
 
+# A live logcat reader can be killed before unlock. Replay retained
+# warnings once before the picker, even when the live reader was silent.
+TRANSITION_REPLAY = (
+    b"logcat -d -b system -b main -v threadtime -v monotonic BLASTSyncEngine:W '*:S' "
+    b"&& echo MID-sync-replay\n"
+)
+
 # One-shot replay for an idle guest shell. Keep exception causes, discard
 # stack frames before PL011 and distinguish the replay from live logcat.
 STORAGE_SNAPSHOT = (
@@ -587,6 +594,8 @@ def boot(tmp, bios, kernel, ram, bootargs, *, card=None, timeout=45, rng=False, 
                     if early_home:
                         if not sampled_early:
                             raise ValueError("boot finished before early home observation")
+                        if storage_trace:
+                            vm.stdin.write(TRANSITION_REPLAY)
                         vm.stdin.write(DW_WINDOW_SAMPLE)
                         if picker:
                             vm.stdin.write(PICKER_SESSION)

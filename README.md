@@ -346,7 +346,7 @@ Wcześniej kolejka ośmiu kopii obrazu zapełniała się podczas sprawdzania kla
 
 #### USB i microSD
 
-W jednej próbie Androida 17 w QEMU [przechwytywanie obrazu do animacji przejścia](polaroid/android/fuse-start/README.md#transition-capture-during-user-unlock) trwało jeszcze po 20 s od rozpoczęcia aktualizacji konfiguracji ekranu. W tym czasie Android rozpoczął montowanie pamięci. Pierwsza próba montowania przekroczyła limit czasu, a przy drugiej FUSE wystartował 63,347 s od pierwszego żądania. Sprawdzamy wpływ synchronizacji okien BLAST na rozruch i wybór zdjęć.
+W jednej próbie Androida 17 w QEMU [przechwytywanie obrazu do animacji przejścia](polaroid/android/fuse-start/README.md#transition-capture-during-user-unlock) trwało jeszcze po 20 s od rozpoczęcia aktualizacji konfiguracji ekranu. W tym czasie Android rozpoczął montowanie pamięci. Pierwsza próba montowania przekroczyła limit czasu, a przy drugiej FUSE wystartował 63,347 s od pierwszego żądania. W [próbie z synchronizacją okien BLAST](polaroid/android/fuse-start/README.md#first-blast-comparison-on-quad-armv7) aktualizacja konfiguracji skróciła się z 23,438 do 1,220 s. Montowanie dwukrotnie przekroczyło limit czasu, a FUSE wystartował po 65,905 s. BLAST pozostaje opcją testową.
 
 **Start ADB.** W Androidzie 17 bez wirtualnego kontrolera USB konfiguracja ADB powtarzała się 50 razy w pierwszej minucie od otwarcia FunctionFS. Po poprawce w tym samym czasie wystąpiła jedna próba. Z wirtualnym kontrolerem host rozpoznał urządzenie w trybie High Speed po jednej konfiguracji. Autoryzacja komputera i przesyłanie plików na tablecie pozostają do sprawdzenia.
 

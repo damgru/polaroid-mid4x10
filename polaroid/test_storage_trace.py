@@ -37,7 +37,11 @@ class StorageTraceTest(unittest.TestCase):
             "shell_transit_blast": "true", "recovery_ms": 1002,
             "observed_since_request_ms": {"group_timeout": [2], "commit_timeout": [9]}})
         self.assertEqual(summary(log), summary(log + marker + replay))
-        self.assertEqual(transition_summary(log + b"MID-sync-live=\n")["shell_transit_blast"], "unset")
+        self.assertEqual(transition_summary(log + b"MID-sync-live=\nMID-sync-replay\n")["shell_transit_blast"], "unset")
+        with self.assertRaisesRegex(ValueError, "silent transition"):
+            transition_summary(log + marker + b"echo MID-sync-replay\n")
+        self.assertEqual(transition_summary(log + marker + replay + b"MID-sync-replay\n" + replay),
+                         transition_summary(log + marker + replay))
         for bad in (log, log + b"echo " + marker, log + marker * 2, log + b"MID-sync-live=unknown\n",
                     REQUEST + marker, log + marker + REQUEST.replace(b"119.998", b"122.000").replace(b"123", b"234")):
             with self.assertRaises(ValueError):
