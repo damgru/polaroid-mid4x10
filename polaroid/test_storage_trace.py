@@ -84,6 +84,18 @@ class StorageTraceTest(unittest.TestCase):
                           cause.replace(b"TimeoutException", b"TimeoutExceptionExtra")):
                 self.assertEqual(timeline(REQUEST + header + other), expected[:-1])
 
+    def test_kernel_console_interleaves_after_request(self):
+        suffix = b"[  121.576891] init: service 'apexd' requested start\r\n"
+        joined = REQUEST.rstrip() + suffix
+        self.assertEqual(timeline(joined + BIND), [(0, "request"), (7, "bind")])
+        self.assertEqual(timeline(REQUEST + joined.replace(b"119.998", b"132.001")),
+                         [(0, "request"), (12003, "request")])
+        for bad in (joined.replace(b";0", b";10"), joined.replace(b";0", b";"),
+                    joined.replace(b"576891]", b"57689]"), REQUEST.rstrip() + b"extra" + suffix,
+                    joined.replace(b";0", b";01"), REQUEST.rstrip() + b"[  121.576891] \n"):
+            with self.assertRaises(ValueError):
+                timeline(bad + BIND)
+
     def test_kernel_console_interleaves_after_complete_error(self):
         suffix = b"[  142.123456] apexd: Found a package\r\n"
         joined = FAIL.rstrip() + suffix

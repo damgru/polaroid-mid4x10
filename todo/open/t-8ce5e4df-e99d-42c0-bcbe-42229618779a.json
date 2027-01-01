@@ -1,0 +1,18 @@
+{
+  "tadu": 2,
+  "id": "t-8ce5e4df-e99d-42c0-bcbe-42229618779a",
+  "title": "Identify the blocking call inside sendNewConfiguration during user unlock",
+  "state": "in_progress",
+  "category": "general",
+  "type": "task",
+  "priority": "high",
+  "kind": "task",
+  "created": "2027-01-01",
+  "started": "2027-01-01",
+  "assignees": [
+    "agent:codex"
+  ],
+  "notes": [
+    "Host callback harness passed and services DEX contains the probe. All 58 staged files and 25 dependent services verified. ARMv7 instrumented guest started."
+  ]
+}

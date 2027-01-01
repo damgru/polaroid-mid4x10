@@ -5853,8 +5853,12 @@ connected at +78939 ms. FUSE started at +79499 ms and notification failed
 at +94617 ms. No matching rotation lock sample was recorded. Faster
 process binding alone did not eliminate the failures. The console appended
 an apexd kernel line directly after the first complete failure message.
-The parser accepts a trailing kernel timestamp after a complete storage
-error only. It still rejects truncated records and ambiguous successes.
+The parser accepts an appended kernel record after a complete storage
+error or a complete user 0 session request. A later quad boot appended
+an init message about apexd directly after the first request. Recovering
+its original logcat timestamp preserved the 6 ms interval to binding
+and a 23,092 ms ART rotation lock wait on the process launch thread.
+The parser still rejects truncated requests and ambiguous successes.
 
 The trace also accepts five optional provider initialization markers.
 They must come from the main thread of the user 0 MediaProvider PID

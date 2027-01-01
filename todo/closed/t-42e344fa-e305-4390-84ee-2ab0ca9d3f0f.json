@@ -1,0 +1,20 @@
+{
+  "tadu": 2,
+  "id": "t-42e344fa-e305-4390-84ee-2ab0ca9d3f0f",
+  "title": "Recover a full emulated storage request followed by a PL011 kernel message",
+  "state": "done",
+  "category": "general",
+  "type": "task",
+  "priority": "high",
+  "kind": "task",
+  "created": "2027-01-01",
+  "started": "2027-01-01",
+  "assignees": [
+    "agent:codex"
+  ],
+  "closed": "2027-01-01",
+  "result": "Recover a full emulated storage request followed by a PL011 kernel message",
+  "evidence": [
+    "22 storage trace tests passed. Original ARM PL011 trace now shows the request at 590.098 s, bind +6 ms, first timeout +21067 ms and process-bound +24497 ms. Truncated and wrong-user controls rejected."
+  ]
+}

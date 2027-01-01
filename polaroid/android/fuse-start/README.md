@@ -374,3 +374,41 @@ window manager lock during rotation. The sample ended at +9,692 ms,
 provider binding match. This interval overlaps the provider startup.
 It cannot be counted as additional startup time or attributed directly
 to MediaProvider. This diagnostic leaves print jobs and timeouts intact.
+
+In one instrumented quad ARMv7 boot the first request was at 523.394 s
+on the guest monotonic clock. The lock was acquired at uptime 533.591 s
+after a wait of 868 ms and held for 60,581 ms. The thread used 592 ms
+of CPU. One display was present, no rotation changed, configuration was
+forced and relayout was not. Rotation and layout each measured 0 ms at
+this resolution. The call to sendNewConfiguration took 60,548 ms.
+The layout measurement covers only the outer forced placement. The
+configuration call may itself perform placement via continueWindowLayout
+or while clearing mWaitingForConfig.
+MediaProvider bound at 594.673 s, 501 ms after the end of the hold.
+There was no matching ART lock sample for the launch thread in this run.
+The overlap alone cannot establish how long that thread waited.
+
+The first two mounts timed out at +20,969 and +94,214 ms. The third
+request at +104,584 ms reached FUSE at +106,394 ms and primary recovery
+at +113,643 ms. The guest also restarted apexd at 522.158 s and received
+the user 0 snapshot cleanup call at 547.625 s. RollbackManagerServiceImpl
+posts expired snapshot cleanup to a worker after awaiting required backup
+and restore operations. In the previous deferred-projection run cleanup
+arrived before the mount without an apexd restart, yet that mount also
+timed out. Neither run justifies skipping cleanup or changing its order.
+
+### Sampling slow configuration calls in a disposable guest
+
+Apply config-sample.patch after rotation-times.patch, rebuild services.jar
+and refresh its preoptimized dependents. For the host check use a clean
+tree and run `python3 -B polaroid/android/fuse-start/check_config_sample.py "$AOSP"`.
+The harness extracts the actual wrapper and sample class. It checks fast
+return, exception propagation, cancellation, stale callbacks and that a
+separate worker reports the calling thread's stack.
+
+The diagnostic schedules three callbacks on BackgroundThread at 1.5, 8
+and 20 seconds. MidRotation records configBegin in uptime milliseconds,
+the actual elapsed time at sampling and up to 24 class and method names
+with line numbers. Callbacks that observe completion discard the sample.
+A busy worker may miss the entire call. Thread inspection can perturb
+timing. Keep both patches out of release builds and keep raw logs private.

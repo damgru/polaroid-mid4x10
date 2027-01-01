@@ -2,7 +2,7 @@
   "tadu": 2,
   "id": "t-9ef111ba-4abf-4709-8f1e-7627a3f4c6cf",
   "title": "Measure rotation lock contention during MediaProvider and overlapping print spooler launches",
-  "state": "in_progress",
+  "state": "done",
   "category": "general",
   "type": "task",
   "priority": "high",
@@ -14,5 +14,10 @@
   ],
   "notes": [
     "Observed 6913 ms overlapping spooler wait. Added correlation and separate WindowManager phase instrumentation. Rebuilt 58 files and checked 25 dependent services. ARMv7 measurement boot underway."
+  ],
+  "closed": "2027-01-01",
+  "result": "Measure rotation lock contention during MediaProvider and overlapping print spooler launches",
+  "evidence": [
+    "ARMv7 measured 60581 ms lock hold, 592 ms CPU, 60548 ms in sendNewConfiguration, no orientation change. MediaProvider bound 501 ms later. No matching launch thread ART sample this run. Tracking nested blocking call separately."
   ]
 }

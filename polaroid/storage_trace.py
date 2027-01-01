@@ -49,7 +49,10 @@ RECOVERY = {
 EVENTS = (
     (b"am_proc_start", rb"\[0,\d+,\d+,com\.android\.providers\.media\.module,.*\]", "process-start"),
     (b"am_proc_bound", rb"\[0,\d+,com\.android\.providers\.media\.module\]", "process-bound"),
-    (b"StorageSessionController", rb"Creating and starting session with id: emulated;0", "request"),
+    # PL011 can append a kernel line before the request's newline. This
+    # marker only establishes the origin. Do not repair success events.
+    (b"StorageSessionController",
+     rb"Creating and starting session with id: emulated;0(?:\[ *[0-9]+\.[0-9]{6}\] .+)?", "request"),
     (b"StorageUserConnection", rb"Binding to the ExternalStorageService for user 0", "bind"),
     (b"StorageUserConnection", rb"Bound to the ExternalStorageService for user 0", "bound"),
     (b"StorageUserConnection", rb"Service: \[.*ExternalStorageServiceImpl\}\] connected\. User \[0\]", "connected"),
