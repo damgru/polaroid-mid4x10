@@ -14,6 +14,8 @@
   "notes": [
     "DW ARMv7 control and deferred picker guests both exceeded the notification deadline before any of the three LevelDB stores finished opening. Setup took 16.735 and 25.367 seconds respectively. Preserve all recovery databases, limits and locking. Validate successful setup, failure and retry.",
     "Optional primary-volume native opening patch passed 16 host fault combinations with real pthreads and DB doubles. Separate private test using AOSP LevelDB with temporary paths validated writes and reads across ten cycles. Compare ARM setup duration, peak memory and notification before adopting. No physical tests.",
-    "Cortex-A7 JNI rebuilt with rmdir and picker patches. Verified both v3 signatures and ext4 guest with matching dex artifacts. First ARM cold run started. Compare against paired serial runs before adoption."
+    "Cortex-A7 JNI rebuilt with rmdir and picker patches. Verified both v3 signatures and ext4 guest with matching dex artifacts. First ARM cold run started. Compare against paired serial runs before adoption.",
+    "Audit found false Java success after a missing native recovery database. Test explicit IOException propagation and retries alongside parallel setup.",
+    "Both serial runs completed BOOT_COMPLETED with Launcher3 focused. Follow-on JNI patch passed 16 combinations under checked JDK 21 including IOException and retry. ARMv7 APK and APEX v3 plus staged ext4 verified. Separate parallel-only VM measurement pending."
   ]
 }

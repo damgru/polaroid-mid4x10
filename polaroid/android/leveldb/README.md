@@ -38,3 +38,30 @@ The Cortex-A7 ARMv7 build of libfuse_jni.so also included the directory
 ownership fix and deferred picker initialization. APK and APEX v3 signatures
 verified. The private ext4 guest passed e2fsck after replacing the APEX
 and matching ODEX and VDEX files. These checks cover packaging only.
+
+## Report partial setup to Java
+
+Without error propagation, the Java caller can record success after a
+failed native open. Apply this optional second patch **after** parallel-open
+and rebuild the whole JNI library in the same APEX. Only the internal C++
+method changes its return type. The registered JNI method keeps its
+`(J)V` descriptor and the existing Java wrapper already declares IOException.
+
+```sh
+# Linux host with a JDK (tested with JDK 21), clean AOSP sources
+python3 -B polaroid/android/leveldb/check.py "$AOSP" --jni
+# Disposable copy with parallel-open already applied
+git -C "$PRIVATE_AOSP/packages/providers/MediaProvider" apply \
+    "$PWD/polaroid/android/leveldb/report-failure.patch"
+```
+
+The existing Java catch records failure without adding the volume to the
+completed set. The next setup call reuses good handles and retries missing
+ones. No automatic retry loop is added. The primary setup call remains a
+no-op on other volumes. The public volume setup path is unchanged.
+
+The host JVM runs the patched JNI function with checked JNI calls and
+synthetic database failures. All 16 combinations passed, including checking
+the exception type and a successful retry. The ARMv7 build passed APK
+and APEX v3 verification and the staged filesystem check. The host test
+does not exercise Android's Java service or real flash failures.

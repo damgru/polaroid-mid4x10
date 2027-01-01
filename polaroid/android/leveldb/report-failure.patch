@@ -1,0 +1,58 @@
+diff --git a/jni/FuseDaemon.cpp b/jni/FuseDaemon.cpp
+index 54504ba..99c228c 100644
+--- a/jni/FuseDaemon.cpp
++++ b/jni/FuseDaemon.cpp
+@@ -2862,9 +2862,9 @@ void FuseDaemon::SetupLevelDbConnection(const std::string& instance_name) {
+     job.Publish(fuse->level_db_connection_map);
+ }
+
+-void FuseDaemon::SetupLevelDbInstances() {
++bool FuseDaemon::SetupLevelDbInstances() {
+     if (!android::base::StartsWith(fuse->root->GetIoPath(), PRIMARY_VOLUME_PREFIX)) {
+-        return;
++        return true;
+     }
+
+     std::lock_guard<std::recursive_mutex> guard(fuse->level_db_mutex);
+@@ -2893,6 +2893,10 @@ void FuseDaemon::SetupLevelDbInstances() {
+     for (size_t i = 0; i < count; ++i) {
+         pending[i]->Publish(fuse->level_db_connection_map);
+     }
++    for (const auto& job : jobs) {
++        if (!fuse->level_db_connection_map.count(job.name)) return false;
++    }
++    return true;
+ }
+
+ void FuseDaemon::SetupPublicVolumeLevelDbInstance(const std::string& volume_name) {
+diff --git a/jni/FuseDaemon.h b/jni/FuseDaemon.h
+index 344c18e..ee6305f 100644
+--- a/jni/FuseDaemon.h
++++ b/jni/FuseDaemon.h
+@@ -83,7 +83,7 @@ class FuseDaemon final {
+     /**
+      * Setup leveldb instances based on the volume.
+      */
+-    void SetupLevelDbInstances();
++    bool SetupLevelDbInstances();
+
+     /**
+      * Setup leveldb instances for public volume.
+diff --git a/jni/com_android_providers_media_FuseDaemon.cpp b/jni/com_android_providers_media_FuseDaemon.cpp
+index db92157..c731d04 100644
+--- a/jni/com_android_providers_media_FuseDaemon.cpp
++++ b/jni/com_android_providers_media_FuseDaemon.cpp
+@@ -216,7 +216,12 @@ void com_android_providers_media_FuseDaemon_initialize_device_id(JNIEnv* env, jo
+ void com_android_providers_media_FuseDaemon_setup_volume_db_backup(JNIEnv* env, jobject self,
+                                                                    jlong java_daemon) {
+     fuse::FuseDaemon* const daemon = reinterpret_cast<fuse::FuseDaemon*>(java_daemon);
+-    daemon->SetupLevelDbInstances();
++    if (!daemon->SetupLevelDbInstances()) {
++        jclass exception = env->FindClass("java/io/IOException");
++        if (exception != nullptr) {
++            env->ThrowNew(exception, "Incomplete primary volume recovery database setup");
++        }
++    }
+ }
+
+ void com_android_providers_media_FuseDaemon_setup_public_volume_db_backup(JNIEnv* env, jobject self,

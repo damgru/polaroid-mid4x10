@@ -80,7 +80,11 @@ struct FuseDaemon {
     bool CheckLevelDbConnection(const std::string& name) {
         return fuse->level_db_connection_map.contains(name);
     }
+#ifdef TEST_JNI
+    bool SetupLevelDbInstances();
+#else
     void SetupLevelDbInstances();
+#endif
     void SetupLevelDbConnection(const std::string&);
     void SetupPublicVolumeLevelDbInstance(const std::string&);
 };
@@ -94,7 +98,33 @@ struct Log {
 #define pthread_join join
 #include "open.inc"
 
-void exercise(int mask, const std::string& error) {
+#ifdef TEST_JNI
+#include <jni.h>
+namespace fuse { using ::FuseDaemon; }
+#pragma GCC diagnostic push
+#pragma GCC diagnostic ignored "-Wunused-parameter"
+#include "bridge.inc"
+#pragma GCC diagnostic pop
+
+void setup(FuseDaemon& daemon, JNIEnv* env, bool failure) {
+    com_android_providers_media_FuseDaemon_setup_volume_db_backup(
+            env, nullptr, reinterpret_cast<jlong>(&daemon));
+    assert(env->ExceptionCheck() == failure);
+    if (failure) {
+        auto exception = env->ExceptionOccurred();
+        env->ExceptionClear();
+        auto type = env->FindClass("java/io/IOException");
+        assert(type && env->IsInstanceOf(exception, type));
+        env->DeleteLocalRef(type);
+        env->DeleteLocalRef(exception);
+    }
+}
+#else
+using JNIEnv = void;
+void setup(FuseDaemon& daemon, JNIEnv*, bool) { daemon.SetupLevelDbInstances(); }
+#endif
+
+void exercise(int mask, const std::string& error, JNIEnv* env) {
     assert(alive == 0);
     calls = launches = joins = 0;
     launchFailures = mask;
@@ -105,7 +135,7 @@ void exercise(int mask, const std::string& error) {
     // Require all three opens to overlap when both launches succeed.
     std::barrier rendezvous(3);
     gate = mask == 0 ? &rendezvous : nullptr;
-    daemon.SetupLevelDbInstances();
+    setup(daemon, env, !error.empty());
     gate = nullptr;
     auto& dbs = state.level_db_connection_map;
     assert(launches == 2 && joins == 2 - !!(mask & 1) - !!(mask & 2));
@@ -114,8 +144,8 @@ void exercise(int mask, const std::string& error) {
     if (!error.empty()) assert(!dbs.contains(error));
     auto previous = dbs;
     fail.clear();
-    daemon.SetupLevelDbInstances();
-    daemon.SetupLevelDbInstances();
+    setup(daemon, env, false);
+    setup(daemon, env, false);
     assert(calls == (error.empty() ? 3 : 4) && launches == 2);
     for (auto& [name, db] : previous) assert(dbs.at(name) == db);
     for (auto name : {VOLUME_INTERNAL, VOLUME_EXTERNAL_PRIMARY, OWNERSHIP_RELATION}) {
@@ -123,10 +153,15 @@ void exercise(int mask, const std::string& error) {
     }
 }
 
+#ifdef TEST_JNI
+extern "C" JNIEXPORT void JNICALL Java_Recovery_run(JNIEnv* env, jclass) {
+#else
 int main() {
+    JNIEnv* env = nullptr;
+#endif
     for (int mask = 0; mask < 4; ++mask) {
         for (auto name : {"", VOLUME_INTERNAL, VOLUME_EXTERNAL_PRIMARY, OWNERSHIP_RELATION}) {
-            exercise(mask, name);
+            exercise(mask, name, env);
         }
     }
     assert(alive == 0);
@@ -135,7 +170,7 @@ int main() {
     state.path = "/storage/card";
     calls = launches = 0;
     FuseDaemon daemon{active};
-    daemon.SetupLevelDbInstances();
+    setup(daemon, env, false);
     assert(!calls && !launches);
     daemon.SetupPublicVolumeLevelDbInstance("card");
     daemon.SetupPublicVolumeLevelDbInstance("card");

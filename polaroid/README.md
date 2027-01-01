@@ -5672,6 +5672,8 @@ alone hides the longer delay. Both missed the first mount before the
 provider attached. The trial had a long gap before picker configuration
 and both missed the notification deadline during database setup.
 The runs shared a host and do not establish a performance benefit.
+Both guests finished processing BOOT_COMPLETED for user 0 and returned
+Launcher3 as the focused window after wake.
 
 A separate guarded 31,116,288-sector image used the tablet system
 without VM preopt, the updated Silead module and the netd kernel.
