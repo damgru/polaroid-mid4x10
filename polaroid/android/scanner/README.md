@@ -54,3 +54,13 @@ directory triggered the injected discovery failure. The updated host
 test passed with directory visits before and after the failure and
 100 concurrent eight-way scans. The updated scanner compiled against
 the Android 17 module jars. The effect on guest timing remains unknown.
+
+With directory deferral and the [startup timer](../fuse-start/#timing-mediaprovider-startup)
+in a four-core ARMv7 guest, provider attachment began at +26.171 s and
+scanner construction took 659,046 us. The first mount timed out and FUSE
+started on retry at +42.710 s. After user 0 completed boot, the publishing
+app wrote a PNG, the system picker granted another app read-only access
+and the owner reopened and deleted it in a fresh process. The picker
+verified all 57,600 pixels. The two boots differ in scheduling and
+instrumentation. The log does not attribute the timing difference to DRM,
+and the PNG does not exercise a protected media file.

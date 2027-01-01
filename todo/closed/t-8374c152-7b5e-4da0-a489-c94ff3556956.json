@@ -2,7 +2,7 @@
   "tadu": 2,
   "id": "t-8374c152-7b5e-4da0-a489-c94ff3556956",
   "title": "Defer MediaProvider DRM initialization until the first file scan",
-  "state": "in_progress",
+  "state": "done",
   "category": "general",
   "type": "task",
   "priority": "high",
@@ -17,5 +17,10 @@
   ],
   "done_when": [
     "Verify delayed scanner startup, concurrent first use, correct DRM handling and recovery after initialization failure."
+  ],
+  "closed": "2027-01-01",
+  "result": "Defer MediaProvider DRM initialization until the first file scan",
+  "evidence": [
+    "JDK scanner harness passed MIME dispatch, injected failure, retry and 100 eight-way races. ARMv7 guest with directory deferral completed user 0, read-only picker verified 57600 pixels and Downloads owner reopened and deleted PNG. No physical DRM or latency claim."
   ]
 }
