@@ -1,0 +1,19 @@
+{
+  "tadu": 2,
+  "id": "t-3e9140c0-44c1-4f2e-bc79-b6690b607d89",
+  "title": "Reduce MediaProvider LevelDB backup setup time during external volume notification",
+  "state": "in_progress",
+  "category": "general",
+  "type": "task",
+  "priority": "high",
+  "created": "2027-01-01",
+  "started": "2027-01-01",
+  "assignees": [
+    "agent:level969"
+  ],
+  "notes": [
+    "DW ARMv7 control and deferred picker guests both exceeded the notification deadline before any of the three LevelDB stores finished opening. Setup took 16.735 and 25.367 seconds respectively. Preserve all recovery databases, limits and locking. Validate successful setup, failure and retry.",
+    "Optional primary-volume native opening patch passed 16 host fault combinations with real pthreads and DB doubles. Separate private test using AOSP LevelDB with temporary paths validated writes and reads across ten cycles. Compare ARM setup duration, peak memory and notification before adopting. No physical tests.",
+    "Cortex-A7 JNI rebuilt with rmdir and picker patches. Verified both v3 signatures and ext4 guest with matching dex artifacts. First ARM cold run started. Compare against paired serial runs before adoption."
+  ]
+}

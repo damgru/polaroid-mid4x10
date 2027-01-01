@@ -1,0 +1,126 @@
+--- a/jni/FuseDaemon.cpp
++++ b/jni/FuseDaemon.cpp
+@@ -33,8 +33,9 @@
+ #include <fuse_log.h>
+ #include <fuse_lowlevel.h>
+ #include <inttypes.h>
+ #include <limits.h>
++#include <pthread.h>
+ #include <stdbool.h>
+ #include <stdio.h>
+ #include <stdlib.h>
+ #include <string.h>
+@@ -2813,45 +2814,84 @@
+
+     fuse->dev.store(stat.st_dev, std::memory_order_release);
+ }
+
++namespace {
++// Workers never touch the daemon, JNI, or the shared connection map.
++struct LevelDbOpen {
++    explicit LevelDbOpen(const std::string& instance) : name(instance) {}
++
++    static void* Run(void* arg) {
++        auto& job = *static_cast<LevelDbOpen*>(arg);
++        const std::string path =
++                "/data/media/" + MY_USER_ID_STRING + "/.transforms/recovery/leveldb-" + job.name;
++        leveldb::Options options;
++        options.create_if_missing = true;
++        leveldb::DB* raw = nullptr;
++        const auto status = leveldb::DB::Open(options, path, &raw);
++        job.db.reset(raw);
++        if (!status.ok()) {
++            job.db.reset();
++            LOG(ERROR) << "Leveldb connection failed for :" << job.name
++                       << " with error:" << status.ToString();
++        }
++        return nullptr;
++    }
++
++    void Publish(std::map<std::string, leveldb::DB*>& connections) {
++        if (db && connections.emplace(name, db.get()).second) {
++            db.release();
++            LOG(INFO) << "Leveldb connection established for :" << name;
++        }
++    }
++
++    const std::string name;
++    std::unique_ptr<leveldb::DB> db;
++    pthread_t thread{};
++    bool started = false;
++};
++}  // namespace
++
+ void FuseDaemon::SetupLevelDbConnection(const std::string& instance_name) {
+     if (CheckLevelDbConnection(instance_name)) {
+         LOG(DEBUG) << "Leveldb connection already exists for :" << instance_name;
+         return;
+     }
+-
+-    std::string leveldbPath =
+-            "/data/media/" + MY_USER_ID_STRING + "/.transforms/recovery/leveldb-" + instance_name;
+-    leveldb::Options options;
+-    options.create_if_missing = true;
+-
+-    std::unique_ptr<leveldb::DB> leveldb_db_ptr;
+-    leveldb::DB* raw_ptr = nullptr;
+-    leveldb::Status status = leveldb::DB::Open(options, leveldbPath, &raw_ptr);
+-    leveldb_db_ptr.reset(raw_ptr);
+-
+-    if (status.ok()) {
+-        fuse->level_db_connection_map.insert(
+-                std::make_pair(instance_name, leveldb_db_ptr.release()));
+-        LOG(INFO) << "Leveldb connection established for :" << instance_name;
+-    } else {
+-        LOG(ERROR) << "Leveldb connection failed for :" << instance_name
+-                   << " with error:" << status.ToString();
+-    }
++    LevelDbOpen job(instance_name);
++    LevelDbOpen::Run(&job);
++    job.Publish(fuse->level_db_connection_map);
+ }
+
+ void FuseDaemon::SetupLevelDbInstances() {
+-    if (android::base::StartsWith(fuse->root->GetIoPath(), PRIMARY_VOLUME_PREFIX)) {
+-        // Setup leveldb instance for both external primary and internal volume.
+-        fuse->level_db_mutex.lock();
+-        // Create level db instance for internal volume
+-        SetupLevelDbConnection(mediaprovider::fuse::VOLUME_INTERNAL);
+-        // Create level db instance for external primary volume
+-        SetupLevelDbConnection(VOLUME_EXTERNAL_PRIMARY);
+-        // Create level db instance to store owner id to owner package name and vice versa relation
+-        SetupLevelDbConnection(OWNERSHIP_RELATION);
+-        fuse->level_db_mutex.unlock();
++    if (!android::base::StartsWith(fuse->root->GetIoPath(), PRIMARY_VOLUME_PREFIX)) {
++        return;
++    }
++
++    std::lock_guard<std::recursive_mutex> guard(fuse->level_db_mutex);
++    LevelDbOpen jobs[] = {LevelDbOpen(VOLUME_INTERNAL), LevelDbOpen(VOLUME_EXTERNAL_PRIMARY),
++                          LevelDbOpen(OWNERSHIP_RELATION)};
++    LevelDbOpen* pending[3];
++    size_t count = 0;
++    for (auto& job : jobs) {
++        if (!fuse->level_db_connection_map.count(job.name)) {
++            pending[count++] = &job;
++        }
++    }
++    // Reserve one open for the caller. A failed launch falls back to the
++    // caller too, without retrying pthread_create or skipping a database.
++    for (size_t i = 1; i < count; ++i) {
++        auto* job = pending[i];
++        job->started = pthread_create(&job->thread, nullptr, LevelDbOpen::Run, job) == 0;
++    }
++    for (size_t i = 0; i < count; ++i) {
++        if (!pending[i]->started) LevelDbOpen::Run(pending[i]);
++    }
++    for (size_t i = 1; i < count; ++i) {
++        // Each successful creation owns exactly one joinable worker.
++        if (pending[i]->started) CHECK(pthread_join(pending[i]->thread, nullptr) == 0);
++    }
++    for (size_t i = 0; i < count; ++i) {
++        pending[i]->Publish(fuse->level_db_connection_map);
+     }
+ }
+
+ void FuseDaemon::SetupPublicVolumeLevelDbInstance(const std::string& volume_name) {

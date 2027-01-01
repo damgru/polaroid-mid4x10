@@ -5733,6 +5733,8 @@ confirmed worker initialization. Both guests missed the first mount
 deadline before provider attachment. Keep this opt-in pending checks
 of picker queries, periodic work and volume scans after a cold start.
 
+For the subsequent volume notification, see the [parallel recovery store experiment](leveldb/README.md).
+
 ### MediaProvider directory ownership in a disposable VM
 
 For the Android 17 ARMv7 userdebug guest only, use a separate checkout
