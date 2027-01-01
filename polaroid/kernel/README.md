@@ -1200,7 +1200,7 @@ The replay models delays and GPIO calls, not measured voltage or timing.
 
 For the Android board kernel, use the `--radio` prefix in place of
 `--wifi` to include the Realtek H5 power and UART fixes alongside the
-eleven Wi-Fi patches. Use a fresh VDPU source export with the other board
+twelve Wi-Fi patches. Use a fresh VDPU source export with the other board
 fixes already present and neither radio driver patched. Choose a new
 private output and leave `$RNG_SD_OUT.radio-linux` free for its source
 copy. All three prefixes check the Wi-Fi inputs. Both radio variants check the
@@ -1212,7 +1212,7 @@ JOBS=4 polaroid/kernel/build-sd.sh --radio --android-vdpu-tee-rng-btf \
     "$VDPU_SRC" "$RNG_SD_OUT"
 polaroid/kernel/check-rk312x.sh android "$RNG_SD_OUT"
 # After the exact-capacity board_sd.py --dw-radio diagnostic
-python3 -B polaroid/check_wifi_sd.py --wifi-reserve --h5 "$PRIVATE/lvds-test.raw" \
+python3 -B polaroid/check_wifi_sd.py --wifi-drain --h5 "$PRIVATE/lvds-test.raw" \
     "$RNG_SD_OUT" "$PRODUCT" "$RADIO_PRIVATE"
 ```
 
@@ -1248,7 +1248,7 @@ touch_dir=$(mktemp -d "$PRIVATE/touch.XXXXXX")
 python3 -B polaroid/extract_touch.py "$STOCK_DTB" "$BOOT" "$RECOVERY" "$touch_dir"
 # Append --dw-silead "$touch_dir/midb147pce51.fw" to the exact-capacity
 # board_sd.py --dw-radio diagnostic before verifying its private output.
-python3 -B polaroid/check_wifi_sd.py --netd "$AOSP" --wifi-reserve --h5 --silead "$touch_dir/midb147pce51.fw" \
+python3 -B polaroid/check_wifi_sd.py --netd "$AOSP" --wifi-drain --h5 --silead "$touch_dir/midb147pce51.fw" \
     "$PRIVATE/lvds-test.raw" "$RNG_SD_OUT" "$PRODUCT" "$RADIO_PRIVATE"
 ```
 
@@ -1311,7 +1311,7 @@ directly as the kernel directory in board_sd.py. After packing, run
 the following with LLVM, Unicorn and the original build tools installed.
 
 ```sh
-python3 -B polaroid/check_wifi_sd.py --wifi-reserve "$PRIVATE/lvds-test.raw" \
+python3 -B polaroid/check_wifi_sd.py --wifi-drain "$PRIVATE/lvds-test.raw" \
     "$RNG_SD_OUT" "$PRODUCT" "$RADIO_PRIVATE"
 ```
 
@@ -1643,7 +1643,7 @@ or Bluetooth coexistence.
 
 ### RTL8723BS mode reservation before disconnect
 
-Use `--wifi-reserve` on new images. It includes `--wifi-opmode` and
+Use `--wifi-reserve` on eleventh-patch images. It includes `--wifi-opmode` and
 requires the reservation helper in the ARM module. Older builds still
 accept their previous checks without the new requirement.
 
@@ -1665,6 +1665,30 @@ is lost. Recovery in this narrow interval remains unverified on hardware.
 The simulated SD boot reached Android second stage with all 31,116,288
 sectors unchanged. All 35 tests passed with `--wifi-reserve --h5-ack
 --h5-linked --power --silead`. This does not verify physical SDIO.
+
+### RTL8723BS command queue shutdown
+
+Use `--wifi-drain` for current images. It includes `--wifi-reserve`.
+The previous flags remain available for earlier modules. The twelfth
+patch closes admission under the queue lock before waking a stopping
+worker and again before its final drain, including signal exits. The
+worker reopens admission at startup. The running indicator stays set
+during cleanup. Commands accepted before shutdown can still be discarded.
+
+The SDIO and workqueue callers transfer ownership of a C2H event to
+rtw_c2h_wk_cmd even on failure. That helper now releases the event on
+allocation or enqueue failure. The separate receive packet path retains
+its caller-side release after rejection.
+
+The ARM harness pauses the worker after its final empty dequeue while
+cmdthd_running is still true and runs a producer on a second stack.
+The previous module accepted the event with nobody left to process it.
+The new module rejects it and frees the event and both command buffers.
+All six shutdown and ownership tests failed before the change and passed
+afterwards. The guarded SD boot reached Android second stage with all
+31,116,288 sectors unchanged. All 41 readback tests passed with
+`--wifi-drain --h5-ack --h5-linked --power --silead`. This checks
+simulated interleavings. Physical suspend and reconnect are still pending.
 
 ### Realtek H5 reset errors
 

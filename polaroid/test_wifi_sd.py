@@ -41,8 +41,8 @@ class WifiSdTest(unittest.TestCase):
             tty.parent.mkdir(parents=True)
             tty.touch()
             flags = (False, True)
-            for h5, ack, disconnect, rejoin, mode, opmode, reserve in product(
-                    (False, True, "readback", "linked"), flags, flags, flags, flags, flags, flags):
+            for h5, ack, disconnect, rejoin, mode, opmode, reserve, drain in product(
+                    (False, True, "readback", "linked"), flags, flags, flags, flags, flags, flags, flags):
                 argv = ["check_wifi_sd", "image", tmp, "product", "private"]
                 if h5:
                     argv.append("--h5" if h5 is True else f"--h5-{h5}")
@@ -60,8 +60,13 @@ class WifiSdTest(unittest.TestCase):
                 if reserve:
                     argv.append("--wifi-reserve")
 
+                if drain:
+                    argv.append("--wifi-drain")
+                requires_reserve = reserve or drain
+
                 def inspect(command, *, cwd, env, check):
-                    self.assertEqual(env.get("WIFI_REQUIRE_RESERVE"), "1" if reserve else None)
+                    self.assertEqual(command.count("test_wifi_drain"), int(drain))
+                    self.assertEqual(env.get("WIFI_REQUIRE_RESERVE"), "1" if requires_reserve else None)
                     self.assertTrue(check)
                     self.assertEqual(Path(env["WIFI_ARM_MODULE"]).read_bytes(), b"wifi")
                     self.assertEqual("test_h5_power" in command, bool(h5 or ack))
@@ -71,16 +76,16 @@ class WifiSdTest(unittest.TestCase):
                     self.assertEqual("test_serdev_baud" in command, h5 in ("readback", "linked"))
                     self.assertEqual(env.get("H5_TTY_OBJECT"), str(tty) if h5 in ("readback", "linked") else None)
                     self.assertEqual(env.get("H5_LINKED_BUILD"), str(Path(tmp).resolve()) if h5 == "linked" else None)
-                    self.assertEqual(command.count("test_wifi_disconnect"), int(disconnect or rejoin or mode or opmode or reserve))
-                    self.assertEqual(command.count("test_wifi_rejoin"), int(rejoin or mode or opmode or reserve))
-                    self.assertEqual(command.count("test_wifi_mode"), int(mode or opmode or reserve))
-                    self.assertEqual(command.count("test_wifi_opmode"), int(opmode or reserve))
+                    self.assertEqual(command.count("test_wifi_disconnect"), int(disconnect or rejoin or mode or opmode or requires_reserve))
+                    self.assertEqual(command.count("test_wifi_rejoin"), int(rejoin or mode or opmode or requires_reserve))
+                    self.assertEqual(command.count("test_wifi_mode"), int(mode or opmode or requires_reserve))
+                    self.assertEqual(command.count("test_wifi_opmode"), int(opmode or requires_reserve))
                     if h5 or ack:
                         self.assertEqual(env["H5_UART_CHECK"], "1")
                         self.assertEqual(Path(env["H5_ARM_OBJECT"]).read_bytes(), b"uart")
 
                 with self.subTest(h5=h5, ack=ack, disconnect=disconnect, rejoin=rejoin, mode=mode,
-                                  opmode=opmode, reserve=reserve), patch("sys.argv", argv), patch(
+                                  opmode=opmode, reserve=reserve, drain=drain), patch("sys.argv", argv), patch(
                         "check_wifi_sd.checked_modules", return_value=modules), patch(
                         "check_wifi_sd.subprocess.run", side_effect=inspect) as run, patch("builtins.print"):
                     main()

@@ -1,0 +1,20 @@
+{
+  "tadu": 2,
+  "id": "t-f6a833f3-f20a-4948-a9af-2bf2672ab1b6",
+  "title": "Close RTL8723BS command queue before draining it on worker shutdown",
+  "state": "done",
+  "category": "general",
+  "type": "task",
+  "priority": "high",
+  "kind": "task",
+  "created": "2027-01-01",
+  "started": "2027-01-01",
+  "assignees": [
+    "agent:codex"
+  ],
+  "closed": "2027-01-01",
+  "result": "Close RTL8723BS command queue before draining it on worker shutdown",
+  "evidence": [
+    "ARMv7 replay interrupted the worker after the last dequeue and inserted a producer. All six regression tests failed on the old module and passed on the updated module. SD image reached second stage, 31116288 sectors unchanged, 41 readback tests and four CLI tests passed."
+  ]
+}
