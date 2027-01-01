@@ -1688,6 +1688,43 @@ metadata and system and reached Android second-stage init. The backing
 image remained unchanged. This fresh card also passed the 27 checks
 above plus both `--netd` probes. Physical SDIO and UART remained disabled.
 
+#### Bluetooth firmware fragment replies
+
+The experimental `--h5-ack` switch checks the two-byte reply to Realtek
+command 0xfc20. Use it after `--radio` or `--radio-touch` and optional
+`--h5-readback`, before `--netd`. Pass `--h5-ack` to check_wifi_sd.py as
+well. It adds the H5 replay and tests the btrtl module used for the
+byte-matched ramdisk. Combine with `--h5-linked` for UART readback.
+
+The baseline Linux 7.3.9 helper checks the length but then drops the
+reply. The optional module requires zero status and the expected fragment
+number. It accepts a final reply with or without the end bit. A premature
+end bit, wrong number, nonzero status or bad length stops the transfer
+with EIO before the next fragment or version request. HCI core may
+already handle some command errors before they reach this helper.
+
+The ARM harness uses synthetic bytes matching the lengths of both VQ0
+payloads. For each it tests both forms of the final reply and injects
+faults at the first, middle and last commands. The baseline module failed
+16 of 26 cases. The new one passed all 26 and nine additional cases for
+index wraparound and empty terminal fragments. Tests count command buffer
+and response releases. They cannot establish what an actual controller
+returns. Confirm the reply convention on hardware before adopting it.
+
+This option changes the shared Realtek download helper for **all** chips
+using it in that build. It introduces no external symbols, new firmware
+format or H5 interface. The old module continues to work with the old
+checker options. The new check deliberately rejects a module that ignores
+invalid replies. To revert, rebuild the image without `--h5-ack`.
+The physical SDIO and UART nodes remain disabled in the SD test profile.
+
+The private 31,116,288-sector image with this module reached second-stage
+Android init through DW DMA. Capacity and data UUID mismatches stopped
+before block mounts. The snapshot left every backing sector unchanged.
+All 30 checks passed with `--h5-ack --rejoin --h5-linked --power --silead`
+and the private touch firmware. This includes the new fragment cases on
+the stripped module corresponding to the verified boot slot.
+
 #### H5 power replay
 
 The test needs Unicorn and LLVM tools. Its ARM32 structure offsets are

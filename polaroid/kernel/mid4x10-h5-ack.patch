@@ -1,0 +1,15 @@
+--- a/drivers/bluetooth/btrtl.c
++++ b/drivers/bluetooth/btrtl.c
+@@ -836,0 +837 @@
++		const struct rtl_download_response *ack;
+@@ -866,0 +868,10 @@
++		/* Allow the final reply to omit the end marker. */
++		ack = (const struct rtl_download_response *)skb->data;
++		if (ack->status || (ack->index != dl_cmd->index &&
++				    ack->index != (dl_cmd->index & 0x7f))) {
++			rtl_dev_err(hdev, "unexpected firmware fragment reply");
++			kfree_skb(skb);
++			ret = -EIO;
++			goto out;
++		}
++

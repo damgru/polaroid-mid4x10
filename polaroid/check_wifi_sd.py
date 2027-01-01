@@ -59,6 +59,7 @@ def main():
                         help="include disconnect checks and retry station selection after queue refusal")
     parser.add_argument("--disconnect", action="store_true",
                         help="require allocation-free direct disconnect and queued command cleanup")
+    parser.add_argument("--h5-ack", action="store_true", help="include H5 and verify Bluetooth fragment replies")
     parser.add_argument("--h5-linked", action="store_true", help="include readback and replay the linked UART code")
     parser.add_argument("--h5-readback", action="store_true", help="include H5 and serdev baud fallback tests")
     parser.add_argument("--h5", action="store_true", help="also require Bluetooth H5 power and UART fixes")
@@ -96,7 +97,12 @@ def main():
             require(tty.is_file(), "need serdev-ttyport.o from the same kernel build")
             env["H5_TTY_OBJECT"] = str(tty)
             tests.append("test_serdev_baud")
-        if args.h5 or args.h5_readback:
+        if args.h5_ack:
+            rtl = Path(tmp) / "btrtl.ko"
+            rtl.write_bytes(modules["lib/modules/btrtl.ko"])
+            env["BTRTL_ARM_OBJECT"] = str(rtl.resolve())
+            tests.append("test_btrtl_ack")
+        if args.h5 or args.h5_readback or args.h5_ack:
             uart = Path(tmp) / "hci_uart.ko"
             uart.write_bytes(modules["lib/modules/hci_uart.ko"])
             env.update(H5_ARM_OBJECT=str(uart.resolve()), H5_UART_CHECK="1")

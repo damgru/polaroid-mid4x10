@@ -1,0 +1,20 @@
+{
+  "tadu": 2,
+  "id": "t-a56f866a-7190-4796-b1b6-7b6d370429e5",
+  "title": "Check controller confirmation of RTL8723BS Bluetooth firmware download on ARMv7",
+  "state": "done",
+  "category": "general",
+  "type": "task",
+  "priority": "high",
+  "kind": "task",
+  "created": "2027-01-01",
+  "started": "2027-01-01",
+  "assignees": [
+    "agent:codex"
+  ],
+  "closed": "2027-01-01",
+  "result": "Check controller confirmation of RTL8723BS Bluetooth firmware download on ARMv7",
+  "evidence": [
+    "Opt-in --h5-ack only. Baseline ARM btrtl.ko failed 16 of 26 VQ0 cases. Updated module passed all 26 and 9 boundary cases with unchanged defined global symbols. Rebuilt Linux 7.3.9 modules and private DW image. Both SD guards passed, second-stage Android init reached. All 31116288 sectors unchanged, 30 tests passed against matching ramdisk, no skips. Physical reply format, pairing and audio pending under existing hardware work."
+  ]
+}
