@@ -167,6 +167,17 @@ class StorageTraceTest(unittest.TestCase):
         self.assertEqual(timeline(measured)[-4:], [
             (2104, "leveldb-open-batch 900321 us"), (2104, "leveldb-open-internal 825000 us"),
             (2104, "leveldb-open-external_primary 900000 us"), (2104, "leveldb-open-ownership 300100 us")])
+        cpu = b"121.901 80 82 I FuseDaemon: Leveldb connection cpu us internal=11 external=0 ownership=29\n"
+        profiled = measured.replace(stores, cpu + stores)
+        self.assertEqual(timeline(profiled), timeline(measured) + [
+            (2104, "leveldb-cpu-internal 11 us"), (2104, "leveldb-cpu-external_primary 0 us"),
+            (2104, "leveldb-cpu-ownership 29 us")])
+        self.assertEqual(summary(profiled), summary(measured))
+        for bad in (cpu * 2, cpu.replace(b"80 82", b"80 83"), cpu.replace(b"80 82", b"81 82"),
+                    cpu.replace(b"=11", b"=-1"), cpu.replace(b"=29", b"=300101"), cpu[:-5] + b"\n"):
+            self.assertEqual(timeline(profiled.replace(cpu, bad)), timeline(measured))
+        for bad in (measured.replace(marker, cpu + marker), measured.replace(stores, stores + cpu)):
+            self.assertEqual(timeline(bad), timeline(measured))
         for bad in (marker * 2, marker.replace(b"80 82", b"80 83"), marker.replace(b"80 82", b"81 82"),
                     marker.replace(b"900321", b"901000"), marker.replace(b"900000", b"900322"),
                     marker.replace(b"300100", b"-1"), marker.replace(b"300100", b"card")):
@@ -178,8 +189,8 @@ class StorageTraceTest(unittest.TestCase):
                          (elapsed, elapsed + elapsed), (b":2100", b":100"),
                          (ready, ready.replace(b"80 82", b"80 84")), (ready, b""),
                          (ready, ready.replace(b"Successfully set up", b"Failure in setting up"))):
-            for data in (log, measured):
-                self.assertFalse(any(name.startswith(("recovery-after-fuse", "leveldb-open-"))
+            for data in (log, measured, profiled):
+                self.assertFalse(any(name.startswith(("recovery-after-fuse", "leveldb-open-", "leveldb-cpu-"))
                                      for _, name in timeline(data.replace(old, new))))
 
     def test_serial_filter_keeps_storage_and_recovery_markers(self):
@@ -195,6 +206,7 @@ class StorageTraceTest(unittest.TestCase):
                         "Bound to the ExternalStorageService for user 0",
                         "Starting thread for emulated;0 ...", "Starting session for id: emulated;0",
                         "Failed to notify volume state changed to the Storage Service",
+                        "Leveldb connection cpu us internal=11 external=0 ownership=29",
                         "Leveldb connection established for :internal", "attachVolume() called for internal"):
             self.assertRegex(message, pattern)
         for record in (REQUEST, BIND, FAIL):

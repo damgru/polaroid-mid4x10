@@ -13,6 +13,7 @@
     "agent:codex"
   ],
   "notes": [
-    "Optional Android 17 MediaProvider LevelDB patch reuses only the manifest created by this locked open, including new public stores. Host strace 6 to 5 fdatasync before write. Stock and modified opens, process exit after synced data, header-only exit, append refusal, sync failure and retry passed. Cortex-A7 shared library linked with additive symbol only, APK and APEX v3 and staged ext4 verified. Timed ARM guest running. Runtime impact pending."
+    "Optional Android 17 MediaProvider LevelDB patch reuses only the manifest created by this locked open, including new public stores. Host strace 6 to 5 fdatasync before write. Stock and modified opens, process exit after synced data, header-only exit, append refusal, sync failure and retry passed. Cortex-A7 shared library linked with additive symbol only, APK and APEX v3 and staged ext4 verified. Timed ARM guest running. Runtime impact pending.",
+    "Started a fresh control alongside the experiment. Compared initial cards and extracted MediaProvider APK entries, only leveldb.so differs. Same session script, loader and non-system regions. Separate CPU build differs from experiment only in libfuse_jni.so within APK. Host contention varies between runs."
   ]
 }

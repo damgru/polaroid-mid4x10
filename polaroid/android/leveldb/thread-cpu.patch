@@ -1,0 +1,43 @@
+--- a/jni/FuseDaemon.cpp
++++ b/jni/FuseDaemon.cpp
+@@ -36,4 +36,5 @@
+ #include <limits.h>
+ #include <chrono>
++#include <time.h>
+ #include <pthread.h>
+ #include <stdbool.h>
+@@ -2823,4 +2824,10 @@
+     explicit LevelDbOpen(const std::string& instance) : name(instance) {}
+
++    static int64_t ThreadCpuNs() {
++        timespec ts{};
++        if (clock_gettime(CLOCK_THREAD_CPUTIME_ID, &ts) != 0) return -1;
++        return static_cast<int64_t>(ts.tv_sec) * 1000000000 + ts.tv_nsec;
++    }
++
+     static void* Run(void* arg) {
+         auto& job = *static_cast<LevelDbOpen*>(arg);
+@@ -2831,5 +2838,8 @@
+         leveldb::DB* raw = nullptr;
+         const auto begin = std::chrono::steady_clock::now();
++        const int64_t cpuStart = ThreadCpuNs();
+         const auto status = leveldb::DB::Open(options, path, &raw);
++        const int64_t cpuEnd = ThreadCpuNs();
++        if (cpuStart >= 0 && cpuEnd >= cpuStart) job.cpuUs = (cpuEnd - cpuStart) / 1000;
+         job.openUs = std::chrono::duration_cast<std::chrono::microseconds>(
+                 std::chrono::steady_clock::now() - begin).count();
+@@ -2853,4 +2863,5 @@
+     std::unique_ptr<leveldb::DB> db;
+     int64_t openUs = -1;
++    int64_t cpuUs = -1;
+     pthread_t thread{};
+     bool started = false;
+@@ -2903,4 +2914,8 @@
+                   << " internal=" << jobs[0].openUs << " external=" << jobs[1].openUs
+                   << " ownership=" << jobs[2].openUs;
++        if (count == 3 && jobs[0].cpuUs >= 0 && jobs[1].cpuUs >= 0 && jobs[2].cpuUs >= 0) {
++            LOG(INFO) << "Leveldb connection cpu us internal=" << jobs[0].cpuUs
++                      << " external=" << jobs[1].cpuUs << " ownership=" << jobs[2].cpuUs;
++        }
+     }
+     for (size_t i = 0; i < count; ++i) {

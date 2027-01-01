@@ -13,6 +13,7 @@
 #include <pthread.h>
 #include <string>
 #include <thread>
+#include <time.h>
 
 constexpr char PRIMARY_VOLUME_PREFIX[] = "/storage/emulated";
 constexpr char VOLUME_INTERNAL[] = "internal";
@@ -106,10 +107,30 @@ struct FuseDaemon {
 
 #ifndef REAL_LEVELDB
 std::string timing;
+#ifdef TEST_CPU
+std::string cpuTiming;
+int clockFault;
+int testClock(clockid_t id, timespec* ts) {
+    assert(id == CLOCK_THREAD_CPUTIME_ID);
+    static thread_local bool second = false;
+    second = !second;
+    if (clockFault == (second ? 1 : 2)) return -1;
+    ts->tv_sec = second ? 10 : 11;
+    ts->tv_nsec = second ? 999999000 : 17000;
+    return 0;
+}
+#define clock_gettime testClock
+#endif
 #endif
 struct Log : std::ostringstream {
     ~Log() {
 #ifndef REAL_LEVELDB
+#ifdef TEST_CPU
+        if (str().starts_with("Leveldb connection cpu")) {
+            assert(std::this_thread::get_id() == caller && !timing.empty() && cpuTiming.empty());
+            cpuTiming = str();
+        }
+#endif
         if (str().starts_with("Leveldb connection timing")) {
             assert(std::this_thread::get_id() == caller && timing.empty());
             timing = str();
@@ -124,6 +145,7 @@ struct Log : std::ostringstream {
 #define pthread_join join
 #endif
 #include "open.inc"
+#undef clock_gettime
 
 #ifdef REAL_LEVELDB
 int main() {
@@ -251,6 +273,14 @@ void exercise(int mask, const std::string& error, JNIEnv* env) {
         check(VOLUME_INTERNAL, internal);
         check(VOLUME_EXTERNAL_PRIMARY, external);
         check(OWNERSHIP_RELATION, ownership);
+#ifdef TEST_CPU
+        if (retry.empty() && !clockFault) {
+            assert(cpuTiming == "Leveldb connection cpu us internal=18 external=18 ownership=18");
+        } else {
+            assert(cpuTiming.empty());
+        }
+        cpuTiming.clear();
+#endif
         timing.clear();
     };
     checkTiming("");
@@ -283,6 +313,14 @@ int main() {
             exercise(mask, name, env);
         }
     }
+#ifdef TEST_CPU
+    for (int fault : {1, 2}) {
+        clockFault = fault;
+        exercise(0, "", env);
+    }
+    clockFault = 0;
+    std::cout << "PASS CPU clocks, second boundary and unavailable start/end readings\n";
+#endif
     assert(alive == 0);
     State state;
     active = &state;

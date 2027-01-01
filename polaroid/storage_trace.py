@@ -30,6 +30,9 @@ LEVELDB = {
     (b"FuseDaemon", b"Leveldb connection established for :" + db): "leveldb-" + db.decode()
     for db in (b"internal", b"external_primary", b"ownership")
 }
+CPU_TIMES = re.compile(
+    rb"Leveldb connection cpu us internal=(\d{1,12}) external=(\d{1,12}) ownership=(\d{1,12})"
+)
 OPEN_TIMES = re.compile(
     rb"Leveldb connection timing us batch=(\d{1,12}) internal=(\d{1,12}) "
     rb"external=(\d{1,12}) ownership=(\d{1,12})"
@@ -79,6 +82,7 @@ def timeline(console):
             if message == FUSE_FOUND:
                 recovery = (thread, now, [], None)
                 timings = []
+                cpu_times = []
                 events.append((now, "recovery-primary-fuse-found"))
             elif elapsed:
                 events.append((now, f"recovery-duration {int(elapsed[1])} ms"))
@@ -98,7 +102,19 @@ def timeline(console):
                         if len(timings) == 1 and timings[0]:
                             for key, us in zip(("batch", "internal", "external_primary", "ownership"), timings[0]):
                                 events.append((now, f"leveldb-open-{key} {us} us"))
+                            if len(cpu_times) == 1 and cpu_times[0]:
+                                for key, us in zip(("internal", "external_primary", "ownership"), cpu_times[0]):
+                                    events.append((now, f"leveldb-cpu-{key} {us} us"))
                 recovery = None
+            continue
+        if recovery and pid == provider and tag == b"FuseDaemon" and message.startswith(b"Leveldb connection cpu"):
+            owner, _, opens, done = recovery
+            match = CPU_TIMES.fullmatch(message)
+            values = tuple(map(int, match.groups())) if match else ()
+            if (owner != thread or opens or done is not None or len(timings) != 1 or not timings[0]
+                    or any(cpu > wall for cpu, wall in zip(values, timings[0][1:]))):
+                values = ()
+            cpu_times.append(values)
             continue
         if recovery and pid == provider and tag == b"FuseDaemon" and message.startswith(b"Leveldb connection timing"):
             owner, found, opens, done = recovery

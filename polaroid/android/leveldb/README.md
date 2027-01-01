@@ -255,3 +255,39 @@ artifacts. The timed JNI and replacement leveldb.so were verified inside
 the APK, the APK and APEX passed v3 verification and both host and AOSP
 e2fsck accepted the guest image. A reduction in Android notification time
 has not yet been established.
+
+### CPU time spent opening primary stores
+
+Apply `thread-cpu.patch` in the disposable MediaProvider checkout after
+`open-times.patch`. It works with either LevelDB build above. Rebuild the
+MediaProvider APEX and its matching ART artifacts as for elapsed timing.
+To run host tests against an unmodified AOSP tree and replay an ARM log:
+
+~~~sh
+python3 -B polaroid/android/leveldb/check.py "$AOSP" --thread-cpu --public-jni \
+    --leveldb "$PRIVATE/fresh/libleveldb.a"
+python3 -B polaroid/storage_trace.py "$PRIVATE/normal.log"
+~~~
+
+The optional patch reads CLOCK_THREAD_CPUTIME_ID on the executing thread
+immediately before and after each DB::Open, including caller fallback when
+thread creation fails. After joining the workers the caller logs one
+additional record for a batch of three opens. A failed clock read suppresses
+that record without changing database handling. The existing elapsed record
+and summary JSON stay unchanged. Older parsers ignore the additional line.
+The new parser accepts older logs without reporting CPU times.
+
+Look for `leveldb-cpu-internal`, `leveldb-cpu-external_primary` and
+`leveldb-cpu-ownership` in microseconds after confirmed primary recovery.
+Compare each to its corresponding elapsed time. The difference includes
+time off CPU and cannot by itself identify storage latency. The guest
+clock measures guest threads, not host emulator CPU or background workers.
+A duplicate, mismatched thread, partial record or CPU time greater than
+the corresponding elapsed time suppresses the three CPU results.
+
+Host tests covered clock failure at either endpoint, crossing a second,
+cached stores, launch failures and retry. Four existing ARM logs retained
+all 217 timeline events and identical summaries. Across the three new
+ARM guest images, the control and manifest experiment APK entries differed
+only in leveldb.so. Adding CPU timing to the experiment changed only
+libfuse_jni.so. Both APK and APEX signatures verified in each image.
