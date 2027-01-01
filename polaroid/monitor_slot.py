@@ -552,7 +552,8 @@ def boot(tmp, build, work, card, path, r2, base, blob, *, radio=False, trace_rng
          framework=False, health=False, low_rate=False, usb=False, desktop=False, single_queue=False, dual=False,
          storage_trace=False, wakeup_stats=False, quad=False, loader_regs=None, shared=None,
          trust_nomap=False, dw_card=False, lvds=False, brightness=False, stock_preload=False, early_home=False,
-         web_video=False, web_window=False, pmic_state=None):
+         web_video=False, web_window=False, pmic_state=None, camera2=False):
+    require(not camera2 or (early_home and desktop and lvds and not web_video), "invalid Camera2 desktop")
     require(not web_window or web_video, "window sampling requires video")
     require((r2, base) == (0x65600000, 0x65bf0000), "unexpected RK monitor handoff")
     check_render = lvds and desktop and check_tlb_desktop(build)
@@ -561,6 +562,9 @@ def boot(tmp, build, work, card, path, r2, base, blob, *, radio=False, trace_rng
     args = subprocess.check_output(["fdtget", "-ts", path, "/chosen", "bootargs"], text=True).strip()
     timeout = 2700 if desktop or brightness else 1800 if health else 720 if framework else 360
     video = None
+    if camera2:
+        from tee_camera import Camera
+        video = Camera()
     if web_video:
         from tee_webvideo import Video
         require(early_home and desktop and lvds, "web video needs the early DW desktop")
@@ -587,7 +591,10 @@ def boot(tmp, build, work, card, path, r2, base, blob, *, radio=False, trace_rng
         if check_render:
             require(TLB_MARKER in normal and RENDER_MARKER in normal,
                     "missing TLB or Rockchip render marker at desktop boot")
-    if video:
+    if camera2:
+        video.verify(normal)
+        print("PASS Camera2 front preview through the framework and ImageReader")
+    elif video:
         video.verify(normal)
         if web_window:
             print("PASS first and last VP9 window samples through PixelCopy")

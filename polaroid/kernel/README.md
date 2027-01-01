@@ -3639,6 +3639,33 @@ with status 62. These tests bypass Camera2 and the platform allocator.
 Keep the guest fragments and virtual device permissions out of the
 tablet image. No physical sensor or display is exercised here.
 
+#### Camera2 on the ARM desktop
+
+The virtual SD guest loaded both CIF modules before switching root.
+The normal Android 17 cameraserver connected to the remote provider
+and enumerated device@1.4/internal/1. The camera dump listed one
+device and zero API1 cameras. The prototype reports no validated
+hardware capabilities. The framework reported missing capability
+information while deriving JPEG/R and Ultra HDR tags. Do not infer
+still capture or backward compatibility from enumeration.
+
+The [Camera2 app and desktop setup](../android/camera2probe/) exercise
+the next boundary. Run the independent Rockchip mapper check using
+the same virtual render kernel and the new allocator.
+
+~~~sh
+python3 -B polaroid/rockchip_mapper.py --aosp "$AOSP" --product "$PROD" \
+    --build "$CAMERA_BUILD" --panel-tree "$WAIT_PANEL_BUILD/rk3126-midb147pce51-wait.dtb" \
+    --qemu "$IRQ_QEMU" --driver "$DRIVER/libminigbm_gralloc.so" \
+    --mapper "$MAPPER/mapper.minigbm.so" --render-node --camera
+~~~
+
+On the simulated Rockchip display, Mapper5 imported and checked
+640×480 and 638×480 NV12 with no metadata FD, a DMA heap FD and a
+memfd. Each run also verified RGB readback on card0. The allocator
+requires the standard dumb backend. Native Rockchip NV12 uses a
+different layout and remains outside this VM profile.
+
 #### Camera preview through VKMS writeback
 
 Rebuild the gralloc probe and add `--camera-preview` to the combined

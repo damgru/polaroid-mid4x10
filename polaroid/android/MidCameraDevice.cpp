@@ -1,5 +1,6 @@
 // SPDX-License-Identifier: Apache-2.0
 // GC0329 session lifecycle and VGA preview buffer negotiation.
+#define LOG_TAG "MidCameraHAL"
 #include "MidCameraMetadata.h"
 #include "MidCameraOutput.h"
 
@@ -86,8 +87,17 @@ using aidl::android::hardware::graphics::common::PixelFormat;
 constexpr unsigned kBuffers = MidCameraCapture::count;
 
 bool supportsPreview(const StreamConfiguration& config) {
+    // Camera3 serializes even an empty session parameter set.
+    const auto& params = config.sessionParams.metadata;
+    if (!params.empty()) {
+        const size_t bytes = params.size();
+        const auto* packet = reinterpret_cast<const camera_metadata_t*>(params.data());
+        if (bytes < calculate_camera_metadata_size(0, 0) ||
+            validate_camera_metadata_structure(packet, &bytes) || get_camera_metadata_size(packet) != bytes ||
+            get_camera_metadata_entry_count(packet)) return false;
+    }
     if (config.operationMode != StreamConfigurationMode::NORMAL_MODE ||
-        config.multiResolutionInputImage || !config.sessionParams.metadata.empty() ||
+        config.multiResolutionInputImage ||
         config.streams.size() != 1) return false;
     const auto& s = config.streams.front();
     if (s.streamType != StreamType::OUTPUT || s.id < 0 || s.width != 640 || s.height != 480 ||
@@ -347,7 +357,11 @@ public:
         changed.wait(lock, [&] { return !publishing; });
         if (!pending.empty()) return error(Status::ILLEGAL_ARGUMENT);
         if (!capture.ok()) return error(Status::INTERNAL_ERROR);
-        if (!supportsPreview(config)) return error(Status::ILLEGAL_ARGUMENT);
+        if (!supportsPreview(config)) {
+            ALOGE("Unsupported preview configuration (%zu streams, %zu session bytes)",
+                  config.streams.size(), config.sessionParams.metadata.size());
+            return error(Status::ILLEGAL_ARGUMENT);
+        }
         if (previewId < 0 && !reservePreview(capture.get())) return error(Status::INTERNAL_ERROR);
         source.stop(capture.get());
         const auto& stream = config.streams.front();
@@ -358,6 +372,11 @@ public:
         hal.overrideFormat = PixelFormat::YCBCR_420_888;
         hal.overrideDataSpace = stream.dataSpace;
         hal.producerUsage = BufferUsage::CPU_WRITE_OFTEN;
+        // ImageReader requests CPU access. Preserve the linear NV12 layout
+        // used by the guest mapper for camera output shared with textures.
+        if ((static_cast<int64_t>(stream.usage) & GRALLOC_USAGE_SW_READ_MASK) == GRALLOC_USAGE_SW_READ_OFTEN)
+            hal.producerUsage = static_cast<BufferUsage>(GRALLOC_USAGE_SW_WRITE_OFTEN |
+                                                        GRALLOC_USAGE_HW_TEXTURE | GRALLOC_USAGE_HW_CAMERA_WRITE);
         hal.maxBuffers = depth;  // Android output buffers, independent of the CIF queue.
         out->push_back(hal);
         return ScopedAStatus::ok();
@@ -421,11 +440,16 @@ private:
         const auto& bytes = supplied.empty() ? lastSettings.metadata : supplied;
         int still, quality;
         if (!mid_camera_settings(reinterpret_cast<const camera_metadata_t*>(bytes.data()),
-                                 bytes.size(), &still, &quality) || still)
+                                 bytes.size(), &still, &quality) || still) {
+            ALOGE("Rejected preview settings (%zu bytes)", bytes.size());
             return error(Status::ILLEGAL_ARGUMENT);
+        }
         if (fresh) {
             auto imported = std::make_shared<MidCameraOutput>();
-            if (!imported->importBuffer(dst.buffer)) return error(Status::ILLEGAL_ARGUMENT);
+            if (!imported->importBuffer(dst.buffer)) {
+                ALOGE("Could not import preview buffer (%zu descriptors)", dst.buffer.fds.size());
+                return error(Status::ILLEGAL_ARGUMENT);
+            }
             output = outputs.emplace(dst.bufferId, std::move(imported)).first;
         }
         if (!supplied.empty()) lastSettings.metadata = supplied;

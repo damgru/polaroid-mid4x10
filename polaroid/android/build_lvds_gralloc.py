@@ -11,9 +11,11 @@ DIGEST = "98e9054d5f98c3d107c25be6ac240c0b4bb858717860657641479595d3ec3103"
 LIB = "libminigbm_gralloc.so"
 
 
-def build(aosp, dest, *, render=False, mapper=False, lima=False, vkms_pair=False, rockchip_vkms=False, vkms=False):
-    if sum((render, mapper, lima, vkms_pair, rockchip_vkms, vkms)) > 1:
+def build(aosp, dest, *, render=False, mapper=False, lima=False, vkms_pair=False, rockchip_vkms=False, vkms=False,
+          render_camera=False):
+    if sum((render, mapper, lima, vkms_pair, rockchip_vkms, vkms, render_camera)) > 1:
         raise ValueError("choose a single library")
+    render = render or render_camera
     split = lima or vkms_pair or rockchip_vkms
     if mapper:
         source = "external/minigbm/cros_gralloc/mapper_stablec/Mapper.cpp"
@@ -36,8 +38,8 @@ def build(aosp, dest, *, render=False, mapper=False, lima=False, vkms_pair=False
     commands = subprocess.check_output(["prebuilts/build-tools/linux-x86/bin/ninja", "-f",
                                         "out-mid4x10/combined-polaroid_mid4x10.ninja",
                                         "-t", "commands", target], cwd=aosp, text=True)
-    if split and "-DDRV_ROCKCHIP" in commands:
-        raise ValueError("the split driver requires the standard Rockchip dumb backend")
+    if (split or render_camera) and "-DDRV_ROCKCHIP" in commands:
+        raise ValueError("this VM requires the standard Rockchip dumb backend")
     compile_cmd, = [shlex.split(line) for line in commands.splitlines() if line.endswith(" " + source)]
     link_cmd = shlex.split(commands.splitlines()[-1])
     if compile_cmd[0] == "PWD=/proc/self/cwd":
@@ -62,6 +64,10 @@ def build(aosp, dest, *, render=False, mapper=False, lima=False, vkms_pair=False
                      .replace(b'"vkms"', b'"rockchip"').replace(b"VKMS", b"Rockchip"))
         subprocess.run(["git", "apply", "--unidiff-zero", "-p2", "-"], cwd=dest, input=patch, check=True)
         compile_cmd.extend(["-iquote", str(base_dir / "vkms")])
+        if render_camera:
+            compile_cmd.append("-DMID4X10_VM_CAMERA_DUMB")
+            marker = b"QEMU Rockchip render client: guarded PRIME imports"
+            src.write_bytes(src.read_bytes().replace(marker, marker + b" with camera NV12"))
         if split:
             data = src.read_bytes()
             create = b"drv = drv_create(fd, NULL);"
@@ -96,6 +102,8 @@ def build(aosp, dest, *, render=False, mapper=False, lima=False, vkms_pair=False
                          (b"VKMS split test", vkms_pair), (b"Rockchip to VKMS test", rockchip_vkms)):
         if (tag + b": guarded PRIME imports" in binary) != enabled:
             raise ValueError("unexpected render client selection")
+    if (b"guarded PRIME imports with camera NV12" in binary) != render_camera:
+        raise ValueError("unexpected camera layout")
     device = b"VKMS" if vkms else b"Rockchip"
     if b"Failed to release " + device + b" master" not in binary:
         raise ValueError("missing DRM master handling")
@@ -111,7 +119,8 @@ if __name__ == "__main__":
     mode.add_argument("--vkms-pair", action="store_true", help="test both node roles on VKMS only")
     mode.add_argument("--rockchip-vkms", action="store_true", help="VM-only Rockchip export to VKMS")
     mode.add_argument("--mapper", action="store_true", help="rebuild Mapper5 with the reserved region fix")
+    mode.add_argument("--render-camera", action="store_true", help="VM-only Rockchip dumb NV12 imports")
     mode.add_argument("--render", action="store_true", help="VM-only Rockchip render node imports")
     args = parser.parse_args()
-    build(args.aosp.resolve(), args.output.resolve(), render=args.render, mapper=args.mapper,
+    build(args.aosp.resolve(), args.output.resolve(), render=args.render, mapper=args.mapper, render_camera=args.render_camera,
           lima=args.lima, vkms_pair=args.vkms_pair, rockchip_vkms=args.rockchip_vkms, vkms=args.vkms)

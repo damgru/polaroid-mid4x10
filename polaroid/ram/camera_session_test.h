@@ -494,6 +494,25 @@ static bool check_sessions(const std::shared_ptr<ICameraDevice>& device) {
     };
     REQUIRE(supports(config, true));
     REQUIRE(first->configureStreams(config, &streams).isOk() && negotiated(streams));
+    // Camera3 can send a serialized empty parameter set, with the read
+    // usage requested by ImageReader instead of a texture consumer.
+    auto reader = config;
+    auto& params = reader.sessionParams.metadata;
+    auto* empty = allocate_camera_metadata(0, 0);
+    REQUIRE(empty);
+    params.resize(get_camera_metadata_size(empty));
+    memcpy(params.data(), empty, params.size());
+    free_camera_metadata(empty);
+    reader.streams[0].usage = BufferUsage::CPU_READ_OFTEN;
+    reader.streamConfigCounter = ++config.streamConfigCounter;
+    REQUIRE(supports(reader, true));
+    REQUIRE(first->configureStreams(reader, &streams).isOk() && streams.size() == 1);
+    REQUIRE(static_cast<int64_t>(streams[0].producerUsage) ==
+            (GRALLOC_USAGE_SW_WRITE_OFTEN | GRALLOC_USAGE_HW_TEXTURE | GRALLOC_USAGE_HW_CAMERA_WRITE));
+    params.pop_back();
+    REQUIRE(!params.empty() && supports(reader, false));
+    REQUIRE(first->constructDefaultRequestSettings(RequestTemplate::PREVIEW, &reader.sessionParams).isOk());
+    REQUIRE(supports(reader, false));
     for (int i = 0; i < 7; ++i) {
         auto bad = config;
         switch (i) {

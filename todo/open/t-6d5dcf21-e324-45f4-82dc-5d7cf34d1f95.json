@@ -2,10 +2,14 @@
   "tadu": 2,
   "id": "t-6d5dcf21-e324-45f4-82dc-5d7cf34d1f95",
   "title": "Verify Camera2 preview through the Android 17 framework camera service and platform allocator in QEMU",
-  "state": "pending",
+  "state": "in_progress",
   "category": "general",
   "type": "task",
   "priority": "high",
   "kind": "task",
-  "created": "2027-01-01"
+  "created": "2027-01-01",
+  "started": "2027-01-01",
+  "assignees": [
+    "agent:codex"
+  ]
 }

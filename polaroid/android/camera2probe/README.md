@@ -1,0 +1,60 @@
+# Camera2 preview probe for the disposable ARM guest
+
+Build against the Android 17 product output from the fork root. Use a
+fresh directory outside both source trees and the AOSP build.
+
+~~~sh
+python3 -B polaroid/android/camera2probe/build.py "$AOSP" "$PROD" "$PROBE_OUT"
+~~~
+
+The builder runs the host-side pixel and timestamp tests, builds an API
+37 APK, signs it with a temporary key and checks the signature and ZIP
+alignment. Each build has a different signer.
+
+Use only a fresh private QEMU image with the simulated GC0329 in automatic
+streaming mode, the platform camera service and the Android app framework.
+Build the HAL and the [virtual camera graph](../../kernel/README.md#camera-provider-in-the-platform-registry)
+for this kernel. Use the QEMU Rockchip render node kernel patch. Build
+the dedicated allocator and the matching Mapper5 in private directories.
+
+~~~sh
+python3 -B polaroid/android/build_lvds_gralloc.py "$AOSP" "$DRIVER" --render-camera
+python3 -B polaroid/android/build_lvds_gralloc.py "$AOSP" "$MAPPER" --mapper
+~~~
+
+For the full DW desktop test, extend the existing four-core LVDS
+`qemu_early.py` invocation with the options below. Use a single test
+per fresh boot. The launcher check runs before application installation.
+
+~~~sh
+--qemu-monitor-usb --dw-early-home --dw-require-render \
+--dw-lvds-gralloc "$DRIVER/libminigbm_gralloc.so" \
+--dw-lvds-mapper "$MAPPER/mapper.minigbm.so" \
+--dw-camera2 "$PROVIDER_OUT" "$PROBE_OUT/MidCamera2Probe.apk"
+~~~
+
+The USB fixture selects the split VM policy. The harness enables
+memfd_class, loads the virtual sensor and receiver with automatic
+frame interrupts and stages the camera HAL in the disposable vendor
+tree. The signed test app stays inert in /system/etc until the guest
+shell installs it for user 0 and grants CAMERA. No host ADB is needed.
+For an already prepared private VM with the same modules, mapper and
+policy, stage the files separately with
+
+~~~sh
+python3 -B polaroid/prepare_vm_copy.py "$BASE_RAW" "$NEW_RAW" \
+    --vm-camera-probe "$PROVIDER_OUT" "$PROBE_OUT/MidCamera2Probe.apk"
+~~~
+
+After the guest reaches Launcher3, run
+`sh /system/etc/camera2_probe.bin` in the guest console.
+
+Launching the Activity requires DUMP. The app needs only CAMERA and uses
+the public Camera2 API. Its two-request preview burst targets a 640×480
+YUV_420_888 ImageReader. The `MidCamera2Probe` log must show two RESULT
+and two IMAGE entries with matching increasing timestamps, followed by
+`PASS front 640x480 YUV_420_888 frames=2` and no FAIL. The activity
+checks every active Y, Cb and Cr byte against the two virtual slots.
+It closes the camera and keeps the last image on screen for inspection.
+The PASS marker alone does not verify the display. The app neither
+stores images nor transmits them. Never install this fixture on the tablet.

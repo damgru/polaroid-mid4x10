@@ -21,6 +21,30 @@ class PrivateCopyTest(unittest.TestCase):
             file.truncate(16 << 20)
         subprocess.run(["mkfs.ext4", "-q", "-b", "4096", self.source], check=True)
 
+    def test_camera_probe_rejects_existing_video_rules(self):
+        with patch("prepare_vm_copy.probe_guest") as guest:
+            guest.return_value.contents.return_value = b"/dev/video0 0660 system camera\n"
+            with self.assertRaisesRegex(ValueError, "existing video device"):
+                prepare(self.source, self.output, vm_camera_probe=(self.source, self.source))
+            self.assertFalse(self.output.exists())
+
+    @unittest.skipUnless(os.environ.get("DW_CAMERA_IMAGE"), "requires private ARM guest and camera artifacts")
+    def test_camera_probe_image(self):
+        from audit_image import Ext4
+        from ram.system_disk import CAMERA_SERVICE
+
+        base = Path(os.environ["DW_CAMERA_IMAGE"])
+        provider = Path(os.environ["DW_CAMERA_PROVIDER"])
+        apk = Path(os.environ["DW_CAMERA_APK"])
+        prepare(base, self.output, vm_camera_probe=(provider, apk))
+        fs = Ext4(self.output)
+        path = "/system/vendor/bin/hw/" + CAMERA_SERVICE
+        self.assertFalse(Ext4(base).read("stat", path))
+        self.assertEqual(fs.label(path).rstrip(b"\0"), b"u:object_r:hal_camera_default_exec:s0")
+        self.assertEqual(fs.contents(path), (provider / CAMERA_SERVICE).read_bytes())
+        self.assertEqual(fs.contents("/system/etc/MidCamera2Probe.bin"), apk.read_bytes())
+        self.assertIn(b"/dev/video0 0660 cameraserver camera", fs.contents("/system/vendor/etc/ueventd.rc"))
+
     def test_picker_is_opt_in_and_requires_publisher(self):
         roots = (self.source.parent, self.source.parent)
         with patch("prepare_vm_copy.probe_guest") as guest, \

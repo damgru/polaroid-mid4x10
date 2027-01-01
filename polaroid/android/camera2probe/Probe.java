@@ -1,0 +1,183 @@
+package org.mid4x10.camera2probe;
+
+import android.app.Activity;
+import android.content.pm.PackageManager;
+import android.graphics.Bitmap;
+import android.graphics.ImageFormat;
+import android.hardware.camera2.*;
+import android.hardware.camera2.params.OutputConfiguration;
+import android.hardware.camera2.params.SessionConfiguration;
+import android.media.Image;
+import android.media.ImageReader;
+import android.os.Bundle;
+import android.os.Handler;
+import android.os.HandlerThread;
+import android.os.Looper;
+import android.util.Log;
+import android.view.Gravity;
+import android.widget.ImageView;
+import android.widget.LinearLayout;
+import android.widget.TextView;
+import java.util.Arrays;
+import java.util.Collections;
+
+public final class Probe extends Activity {
+    private static final String TAG = "MidCamera2Probe";
+    private final Frames frames = new Frames();
+    private final Handler main = new Handler(Looper.getMainLooper());
+    private final HandlerThread worker = new HandlerThread(TAG);
+    private Handler pixels;
+    private CameraDevice camera;
+    private CameraCaptureSession session;
+    private ImageReader reader;
+    private ImageView preview;
+    private TextView status;
+    private boolean done, started;
+    private final Runnable timeout = () -> fail("timeout");
+
+    private void report(String text) {
+        Log.i(TAG, text);
+        status.setText("Camera2   •   QEMU   •   " + text);
+    }
+
+    private void fail(String reason) {
+        if (done) return;
+        report("FAIL " + reason);
+        stop();
+    }
+
+    private void stop() {
+        done = true;
+        main.removeCallbacks(timeout);
+        if (session != null) session.close();
+        if (camera != null) camera.close();
+        // Keep the planes valid until the last in-flight copy has finished.
+        if (reader != null) pixels.post(reader::close);
+        worker.quitSafely();
+    }
+
+    @Override public void onCreate(Bundle state) {
+        super.onCreate(state);
+        LinearLayout root = new LinearLayout(this);
+        root.setOrientation(LinearLayout.VERTICAL);
+        status = new TextView(this);
+        status.setGravity(Gravity.CENTER);
+        status.setPadding(0, 12, 0, 12);
+        preview = new ImageView(this);
+        root.addView(status);
+        root.addView(preview, new LinearLayout.LayoutParams(-1, 0, 1));
+        setContentView(root);
+        worker.start();
+        pixels = new Handler(worker.getLooper());
+    }
+
+    @Override public void onResume() {
+        super.onResume();
+        if (started) return;
+        started = true;
+        report("START front 640x480 YUV_420_888");
+        main.postDelayed(timeout, 120000);
+        if (checkSelfPermission(android.Manifest.permission.CAMERA) != PackageManager.PERMISSION_GRANTED) {
+            fail("permission");
+            return;
+        }
+        try {
+            CameraManager manager = getSystemService(CameraManager.class);
+            String[] ids = manager.getCameraIdList();
+            Log.i(TAG, "DEVICES count=" + ids.length);
+            for (String id : ids) {
+                CameraCharacteristics info = manager.getCameraCharacteristics(id);
+                if (Integer.valueOf(CameraCharacteristics.LENS_FACING_FRONT)
+                        .equals(info.get(CameraCharacteristics.LENS_FACING))) {
+                    report("OPEN front");
+                    manager.openCamera(id, getMainExecutor(), device);
+                    return;
+                }
+            }
+            fail("no front camera");
+        } catch (CameraAccessException | RuntimeException e) { fail("open " + e); }
+    }
+
+    @Override public void onPause() {
+        if (!done) fail("paused");
+        super.onPause();
+    }
+
+    private final CameraDevice.StateCallback device = new CameraDevice.StateCallback() {
+        @Override public void onOpened(CameraDevice opened) {
+            if (done) { opened.close(); return; }
+            camera = opened;
+            report("CONFIGURE 640x480");
+            try {
+                reader = ImageReader.newInstance(Frames.WIDTH, Frames.HEIGHT, ImageFormat.YUV_420_888, 2);
+                reader.setOnImageAvailableListener(Probe.this::read, pixels);
+                camera.createCaptureSession(new SessionConfiguration(SessionConfiguration.SESSION_REGULAR,
+                        Collections.singletonList(new OutputConfiguration(reader.getSurface())),
+                        getMainExecutor(), configured));
+            } catch (CameraAccessException | RuntimeException e) { fail("configure " + e); }
+        }
+        @Override public void onDisconnected(CameraDevice d) { d.close(); fail("disconnected"); }
+        @Override public void onError(CameraDevice d, int error) { d.close(); fail("device " + error); }
+    };
+
+    private final CameraCaptureSession.StateCallback configured = new CameraCaptureSession.StateCallback() {
+        @Override public void onConfigured(CameraCaptureSession active) {
+            if (done) { active.close(); return; }
+            session = active;
+            report("BURST 2");
+            try {
+                CaptureRequest.Builder b = camera.createCaptureRequest(CameraDevice.TEMPLATE_PREVIEW);
+                b.addTarget(reader.getSurface());
+                session.captureBurstRequests(Arrays.asList(b.build(), b.build()), getMainExecutor(), captures);
+            } catch (CameraAccessException | RuntimeException e) { fail("capture " + e); }
+        }
+        @Override public void onConfigureFailed(CameraCaptureSession s) { fail("session"); }
+    };
+
+    private final CameraCaptureSession.CaptureCallback captures = new CameraCaptureSession.CaptureCallback() {
+        @Override public void onCaptureCompleted(CameraCaptureSession s, CaptureRequest r, TotalCaptureResult result) {
+            if (done) return;
+            Long time = result.get(CaptureResult.SENSOR_TIMESTAMP);
+            if (time == null) { fail("missing timestamp"); return; }
+            long number = result.getFrameNumber();
+            Log.i(TAG, "RESULT frame=" + number + " timestamp=" + time);
+            pixels.post(() -> {
+                try {
+                    frames.result(number, time);
+                    if (frames.complete()) main.post(Probe.this::pass);
+                } catch (RuntimeException e) { main.post(() -> fail("result " + e)); }
+            });
+        }
+        @Override public void onCaptureFailed(CameraCaptureSession s, CaptureRequest r, CaptureFailure f) {
+            fail("request " + f.getReason());
+        }
+        @Override public void onCaptureSequenceAborted(CameraCaptureSession s, int id) { fail("aborted"); }
+    };
+
+    private static byte[] copy(Image.Plane plane, boolean luma) {
+        return Frames.plane(plane.getBuffer(), plane.getRowStride(), plane.getPixelStride(), luma);
+    }
+
+    // Serialize frame validation and metadata correlation away from the UI thread.
+    private void read(ImageReader source) {
+        try (Image image = source.acquireNextImage()) {
+            if (image == null) return;
+            if (image.getWidth() != Frames.WIDTH || image.getHeight() != Frames.HEIGHT ||
+                    image.getFormat() != ImageFormat.YUV_420_888 || image.getPlanes().length != 3)
+                throw new IllegalArgumentException("Unexpected image format");
+            Image.Plane[] p = image.getPlanes();
+            long time = image.getTimestamp();
+            int[] rgb = frames.image(time, copy(p[0], true), copy(p[1], false), copy(p[2], false));
+            Bitmap bitmap = Bitmap.createBitmap(rgb, Frames.WIDTH, Frames.HEIGHT, Bitmap.Config.ARGB_8888);
+            Log.i(TAG, "IMAGE bytes=460800 timestamp=" + time);
+            main.post(() -> { if (!done) preview.setImageBitmap(bitmap); });
+            if (frames.complete()) main.post(this::pass);
+        } catch (RuntimeException e) { main.post(() -> fail("image " + e)); }
+    }
+
+    private void pass() {
+        if (done) return;
+        report("PASS front 640x480 YUV_420_888 frames=2");
+        stop();
+    }
+}

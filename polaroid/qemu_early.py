@@ -342,7 +342,7 @@ def virt_rng_tree(path):
 
 
 def guest_modules(build, vkms=None, rng=None, *, radio=None, h5=None, health=None, usb=False, builtin_rng=False,
-                  pmic_state=None):
+                  pmic_state=None, camera=False):
     require(pmic_state is None or health is not None, "PMIC state requires a bus module")
     require(h5 is None or radio is not None, "H5 requires the radio fixture")
     entries = vkms_entries(build, vkms) if vkms is not None else []
@@ -357,6 +357,11 @@ def guest_modules(build, vkms=None, rng=None, *, radio=None, h5=None, health=Non
             entries.extend([("lib", 0o40755, b""), ("lib/modules", 0o40755, b""),
                             ("lib/modules/modules.options", 0o100644, b"")])
         entries.extend(health_modules(build, health, pmic_state=pmic_state))
+    if camera:
+        from monitor_slot import compact_radio_modules
+        from ram.system_disk import input_modules
+        modules = input_modules(build, camera_cif=True, camera_clock=True)
+        entries.extend(compact_radio_modules(build, modules))
     if radio is not None:
         from monitor_slot import radio_modules
         entries.extend(radio_modules(build, radio, h5=h5))
@@ -1359,7 +1364,14 @@ def early(build, *, memory=False, full_stock=None, irq=False, timer=False, pid1=
           dw_jitter=None, dw_lvds=False, dw_lvds_mesa=None, dw_lvds_gralloc=None,
           dw_backlight=False, dw_brightness=False, dw_vm_runtime=False, dw_desktop=None, dw_lvds_mapper=None,
           dw_stock_preload=False, dw_early_home=False, dw_web_video=False, dw_fence_composer=None,
-          dw_web_window=False, dw_require_render=False, dw_pmic_state=None):
+          dw_web_window=False, dw_require_render=False, dw_pmic_state=None, dw_camera2=None):
+    require(not dw_camera2 or (dw_early_home and dw_desktop and dw_lvds and not dw_web_video),
+            "Camera2 requires a dedicated early DW desktop with LVDS")
+    if dw_camera2:
+        require(qemu_monitor_usb and dw_require_render and dw_lvds_gralloc and dw_lvds_mapper,
+                "Camera2 needs dummy USB split policy, render node, gralloc and Mapper5")
+        require(b"guarded PRIME imports with camera NV12" in read_local(dw_lvds_gralloc, 8 << 20),
+                "build the DW camera allocator with --render-camera")
     require(dw_pmic_state is None or (dw_pmic_state in ("charge", "discharge") and dw_desktop and dw_lvds),
             "PMIC state requires --dw-desktop with a bus module and --dw-lvds")
     require(not dw_require_render or (dw_desktop and dw_lvds_gralloc),
@@ -1534,7 +1546,7 @@ def early(build, *, memory=False, full_stock=None, irq=False, timer=False, pid1=
         display = qemu_monitor_graphics[0] if qemu_monitor_graphics else qemu_vkms
         modules = guest_modules(build, display, qemu_rng, radio=qemu_radio, h5=qemu_h5,
                                 health=qemu_monitor_health or dw_desktop, usb=qemu_monitor_usb, pmic_state=dw_pmic_state,
-                                builtin_rng=builtin_rng)
+                                builtin_rng=builtin_rng, camera=bool(dw_camera2))
         if dw_crypto_v1:
             modules = merge_modules(crypto_modules(build, dw_crypto_v1, dw_monitor_qemu) + modules)
         payload = first_stage(init, sd=True, metadata=True, extra=modules)
@@ -1558,6 +1570,11 @@ def early(build, *, memory=False, full_stock=None, irq=False, timer=False, pid1=
                                 tablet_system.resolve(), "reseed"], cwd=tmp, check=True)
                 tablet_system = Path(tmp) / "jitter/system.raw"
                 subprocess.run(["e2fsck", "-fn", tablet_system], check=True)
+            if dw_camera2:
+                from prepare_vm_copy import prepare
+                staged = Path(tmp) / "camera.raw"
+                prepare(tablet_system, staged, vm_camera_probe=dw_camera2, vm_split_memfd=product)
+                tablet_system = staged
         if tablet:
             from ram.sd_card import make_card
             require(not tablet_system.is_symlink() and tablet_system.is_file() and
@@ -1779,7 +1796,7 @@ def early(build, *, memory=False, full_stock=None, irq=False, timer=False, pid1=
                                            loader_regs=jumps[0] if jumps else None, shared=shared, trust_nomap=single_bank,
                                            dw_card=bool(dw_monitor_qemu), lvds=dw_lvds,
                                            brightness=dw_brightness, stock_preload=dw_stock_preload, early_home=dw_early_home,
-                                           web_video=dw_web_video, web_window=dw_web_window,
+                                           web_video=dw_web_video, web_window=dw_web_window, camera2=bool(dw_camera2),
                                            pmic_state=dw_pmic_state,
                                            radio=bool(qemu_radio), trace_rng=qemu_rng is not None and not dw_withhold_rng,
                                            h5_client=qemu_h5_client is not None,
@@ -1917,6 +1934,8 @@ if __name__ == "__main__":
                         help="leave the app-zygote preload timeout untouched in the DW desktop guest")
     parser.add_argument("--dw-pmic-state", choices=("charge", "discharge"),
                         help="use --dw-desktop mid4x10_bus_test.ko with the sibling board monitor")
+    parser.add_argument("--dw-camera2", nargs=2, type=Path, metavar=("PROVIDER", "APK"),
+                        help="run a Camera2 burst after --dw-early-home with simulated CIF")
     parser.add_argument("--dw-desktop", type=Path, metavar="POWER_TEST_KO",
                         help="check simulated Health and Launcher3 in the DW brightness guest")
     parser.add_argument("--dw-vm-runtime", action="store_true",
@@ -2027,7 +2046,7 @@ if __name__ == "__main__":
               dw_vm_runtime=args.dw_vm_runtime, dw_desktop=args.dw_desktop, dw_lvds_mapper=args.dw_lvds_mapper,
               dw_fence_composer=args.dw_fence_composer, dw_pmic_state=args.dw_pmic_state,
               dw_stock_preload=args.dw_stock_preload, dw_early_home=args.dw_early_home, dw_web_video=args.dw_web_video,
-              dw_web_window=args.dw_web_window, dw_require_render=args.dw_require_render,
+              dw_camera2=args.dw_camera2, dw_web_window=args.dw_web_window, dw_require_render=args.dw_require_render,
               dw_brightness=args.dw_brightness, dw_backlight=args.dw_backlight, dw_lvds=args.dw_lvds,
               dw_lvds_mesa=args.dw_lvds_mesa, dw_lvds_gralloc=args.dw_lvds_gralloc,
               check_generic_uprobes=args.check_generic_uprobes, check_all_uprobes=args.check_all_uprobes,

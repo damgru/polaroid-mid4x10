@@ -26,6 +26,8 @@ camera_metadata_t *mid_camera_characteristics(void)
     ADD(SENSOR_ORIENTATION, int32_t, 0);
     ADD(SENSOR_INFO_PIXEL_ARRAY_SIZE, int32_t, WIDTH, HEIGHT);
     ADD(SENSOR_INFO_ACTIVE_ARRAY_SIZE, int32_t, 0, 0, WIDTH, HEIGHT);
+    // ZoomRatioMapper requires both rectangles even at fixed 1x zoom.
+    ADD(SENSOR_INFO_PRE_CORRECTION_ACTIVE_ARRAY_SIZE, int32_t, 0, 0, WIDTH, HEIGHT);
     ADD(SENSOR_INFO_TIMESTAMP_SOURCE, uint8_t, ANDROID_SENSOR_INFO_TIMESTAMP_SOURCE_UNKNOWN);
     ADD(FLASH_INFO_AVAILABLE, uint8_t, ANDROID_FLASH_INFO_AVAILABLE_FALSE);
     ADD(LENS_INFO_MINIMUM_FOCUS_DISTANCE, float, 0.0f);
@@ -45,6 +47,11 @@ camera_metadata_t *mid_camera_characteristics(void)
         PRIVATE, WIDTH, HEIGHT, 0, YUV, WIDTH, HEIGHT, 0, BLOB, WIDTH, HEIGHT, 2 * frame);
     ADD(JPEG_MAX_SIZE, int32_t, CAPACITY);
     ADD(JPEG_AVAILABLE_THUMBNAIL_SIZES, int32_t, 0, 0);
+    // Camera2 expects a non-null array. An empty list avoids claiming
+    // BACKWARD_COMPATIBLE or an untested device capability in the VM.
+    const uint8_t unused = 0;
+    if (add_camera_metadata_entry(m, ANDROID_REQUEST_AVAILABLE_CAPABILITIES, &unused, 0))
+        goto fail;
     ADD(REQUEST_MAX_NUM_OUTPUT_STREAMS, int32_t, 0, 1, 1);
     ADD(REQUEST_MAX_NUM_INPUT_STREAMS, int32_t, 0);
     ADD(REQUEST_PARTIAL_RESULT_COUNT, int32_t, 1);
@@ -83,22 +90,52 @@ fail:
     return NULL;
 }
 
-// Accept the two templates above, including a caller-specified JPEG quality.
-// This is deliberately scoped to the prototype, not a generic Camera2 parser.
+// CameraDeviceClient adds REQUEST_ID. The framework template also adds
+// autoframing and zoom defaults. Accept only settings this fixture can
+// honor, with each tag present at most once.
 int mid_camera_settings(const camera_metadata_t *m, size_t bytes, int *still, int *quality)
 {
     if (!m || !still || !quality || bytes < calculate_camera_metadata_size(0, 0) ||
-        validate_camera_metadata_structure(m, &bytes) || get_camera_metadata_size(m) != bytes ||
-        get_camera_metadata_entry_count(m) != 2) return 0;
-    camera_metadata_ro_entry_t intent, q;
-    if (find_camera_metadata_ro_entry(m, ANDROID_CONTROL_CAPTURE_INTENT, &intent) ||
-        find_camera_metadata_ro_entry(m, ANDROID_JPEG_QUALITY, &q) ||
-        intent.type != TYPE_BYTE || q.type != TYPE_BYTE || intent.count != 1 || q.count != 1 ||
-        (intent.data.u8[0] != ANDROID_CONTROL_CAPTURE_INTENT_PREVIEW &&
-         intent.data.u8[0] != ANDROID_CONTROL_CAPTURE_INTENT_STILL_CAPTURE) ||
-        !q.data.u8[0] || q.data.u8[0] > 100) return 0;
-    *still = intent.data.u8[0] == ANDROID_CONTROL_CAPTURE_INTENT_STILL_CAPTURE;
-    *quality = q.data.u8[0];
+        validate_camera_metadata_structure(m, &bytes) || get_camera_metadata_size(m) != bytes)
+        return 0;
+    size_t count = get_camera_metadata_entry_count(m);
+    if (count < 2 || count > 5) return 0;
+    int intent = -1, q = -1, have_id = 0, have_autoframing = 0, have_zoom = 0;
+    for (size_t i = 0; i < count; ++i) {
+        camera_metadata_ro_entry_t e;
+        if (get_camera_metadata_ro_entry(m, i, &e) || e.count != 1) return 0;
+        switch (e.tag) {
+        case ANDROID_CONTROL_CAPTURE_INTENT:
+            if (intent != -1 || e.type != TYPE_BYTE) return 0;
+            intent = e.data.u8[0];
+            if (intent != ANDROID_CONTROL_CAPTURE_INTENT_PREVIEW &&
+                intent != ANDROID_CONTROL_CAPTURE_INTENT_STILL_CAPTURE) return 0;
+            break;
+        case ANDROID_JPEG_QUALITY:
+            if (q != -1 || e.type != TYPE_BYTE) return 0;
+            q = e.data.u8[0];
+            if (q < 1 || q > 100) return 0;
+            break;
+        case ANDROID_REQUEST_ID:
+            if (have_id || e.type != TYPE_INT32) return 0;
+            have_id = 1;
+            break;
+        case ANDROID_CONTROL_AUTOFRAMING:
+            if (have_autoframing || e.type != TYPE_BYTE ||
+                e.data.u8[0] != ANDROID_CONTROL_AUTOFRAMING_OFF) return 0;
+            have_autoframing = 1;
+            break;
+        case ANDROID_CONTROL_ZOOM_RATIO:
+            if (have_zoom || e.type != TYPE_FLOAT || e.data.f[0] != 1.0f) return 0;
+            have_zoom = 1;
+            break;
+        default:
+            return 0;
+        }
+    }
+    if (intent == -1 || q == -1) return 0;
+    *still = intent == ANDROID_CONTROL_CAPTURE_INTENT_STILL_CAPTURE;
+    *quality = q;
     return 1;
 }
 

@@ -63,7 +63,7 @@ def input_modules(build, *, stream=False, touch=None, radio=None, check_radio=Fa
                   usb_dummy=False, touch_resume=False, builtin_rng=False, touch_fault=False,
                   touch_stock_cycle=False, touch_driver_only=False, power=False, pmic_test=None,
                   discharge=False, power_cycle=False, hwsim_long_probe=False, hwsim_slow_guest=False,
-                  camera_cif=False, camera_capture=None):
+                  camera_cif=False, camera_capture=None, camera_clock=False):
     timing = hwsim_options(hwsim_long_probe, hwsim_slow_guest)
     if timing and not wifi_hwsim:
         raise ValueError("The diagnostic probe interval requires hwsim")
@@ -89,7 +89,7 @@ def input_modules(build, *, stream=False, touch=None, radio=None, check_radio=Fa
         raise ValueError("Radio readback requires firmware")
     if (wifi_hwsim or bluetooth_vhci) and radio:
         raise ValueError("Simulated and board radio modules are mutually exclusive")
-    if camera_capture and not camera_cif:
+    if (camera_capture or camera_clock) and not camera_cif:
         raise ValueError("Camera capture needs virtual CIF")
     if not any((camera_cif, stream, touch, power, radio, audio_loopback, wifi_hwsim, bluetooth_vhci, virtio_rng, usb_dummy)):
         return []
@@ -109,7 +109,7 @@ def input_modules(build, *, stream=False, touch=None, radio=None, check_radio=Fa
         if camera_capture:
             add(camera_capture.resolve() / "vkms.ko")
         add("camera/mid4x10_gc0329.ko")
-        add("camera/mid4x10_camera_test.ko", "live=1 autostream=1" if camera_capture else "live=1")
+        add("camera/mid4x10_camera_test.ko", "live=1 autostream=1" if camera_capture or camera_clock else "live=1")
     if virtio_rng:
         if not builtin_rng:
             add("virt-rng/rng-core.ko", load=False)

@@ -354,6 +354,55 @@ def add_media_quota(work, tmp, roots):
     write_probe(work, tmp, fs, files)
 
 
+def add_camera_probe(work, tmp, roots):
+    """Add the guest provider and stage a regular APK for later shell installation."""
+    from ram.system_disk import CAMERA_SERVICE
+
+    provider, apk = roots
+    fs = probe_guest(work)
+    vendor = "/system/vendor/"
+    ram = Path(__file__).resolve().parent / "ram"
+    rules = "etc/ueventd.rc"
+    previous = fs.contents(vendor + rules)
+    require(b"/dev/video" not in previous, "existing video device rule")
+    service = read_local(provider / CAMERA_SERVICE, 4 << 20)
+    require(service.startswith(b"\x7fELF\x01\x01") and service[18:20] == b"\x28\x00"
+            and b"/dev/video0\0" in service,
+            "expected virtual ARM camera provider")
+    files = {
+        "bin/hw/" + CAMERA_SERVICE: (service, "hal_camera_default_exec", "0755"),
+        "etc/init/camera.rc": ((ram / "camera_registry/camera.rc").read_bytes(), "vendor_configs_file", "0644"),
+        "etc/vintf/manifest/camera.xml": ((ram / "camera_registry/camera.xml").read_bytes(),
+                                         "vendor_configs_file", "0644"),
+        rules: (previous + b"\n/dev/video0 0660 cameraserver camera\n", "vendor_configs_file", "0644"),
+    }
+    commands = []
+    for i, (name, (data, context, mode)) in enumerate(files.items()):
+        path = vendor + name
+        if name == rules:
+            commands.append(f"rm {path}")
+        else:
+            require(not fs.read("stat", path), "existing camera provider file")
+        (tmp / f"camera{i}").write_bytes(data)
+        (tmp / f"context{i}").write_bytes(f"u:object_r:{context}:s0\0".encode())
+        commands.extend([f"write camera{i} {path}", f"sif {path} mode 010{mode}",
+                         f"ea_set -f context{i} {path} security.selinux"])
+    result = subprocess.run(["debugfs", "-w", "-f", "-", work.resolve()], cwd=tmp,
+                            input="\n".join(commands) + "\n", capture_output=True, text=True, check=True)
+    require(not result.stderr.splitlines()[1:], "failed to stage camera provider")
+    for name, (data, context, mode) in files.items():
+        path = vendor + name
+        require(re.search(rb"regular\s+Mode:\s+" + mode.encode() + rb"\b", fs.read("stat", path))
+                and fs.label(path) == f"u:object_r:{context}:s0\0".encode()
+                and fs.contents(path, limit=4 << 20) == data, f"camera provider readback failed for {path}")
+    for path in ("/system/etc/MidCamera2Probe.bin", "/system/etc/camera2_probe.bin"):
+        require(not fs.read("stat", path), "existing camera probe")
+    (tmp / "probe.apk").write_bytes(read_local(apk, 1 << 20))
+    (tmp / "probe.sh").write_bytes((ram / "camera2_probe.sh").read_bytes())
+    write_probe(work, tmp, fs, {"probe.apk": "/system/etc/MidCamera2Probe.bin",
+                                "probe.sh": "/system/etc/camera2_probe.bin"})
+
+
 def add_download_probe(work, tmp, roots):
     """Stage an unprivileged MediaStore app for explicit shell installation."""
     from android import build_download_probe
@@ -530,7 +579,7 @@ def prepare(source, output, *, lvds_egl=None, low_rate=False, preopt_out=None, w
             vm_layout_launcher=None, vm_shadow_layout_launcher=None, vm_systemui=None,
             vm_web_preopt=None, vm_wakeup_labels=False, vm_split_memfd=None, vm_single_queue=False,
             vm_split_probe=None, vm_media_quota=None, vm_download_probe=None, vm_precompiled_memfd=None,
-            vm_avatar_preopt=None, vm_picker_probe=None):
+            vm_avatar_preopt=None, vm_picker_probe=None, vm_camera_probe=None):
     require(not (vm_codec_memfd and vm_precompiled_memfd is not None),
             "choose one precompiled memfd policy source")
     require(not ((vm_wakeup_labels or vm_split_memfd is not None)
@@ -612,6 +661,8 @@ def prepare(source, output, *, lvds_egl=None, low_rate=False, preopt_out=None, w
             add_split_probe(work, tmp, vm_split_probe)
         if vm_media_quota is not None:
             add_media_quota(work, tmp, vm_media_quota)
+        if vm_camera_probe is not None:
+            add_camera_probe(work, tmp, vm_camera_probe)
         if vm_download_probe is not None:
             add_download_probe(work, tmp, vm_download_probe)
         if vm_picker_probe is not None:
@@ -637,6 +688,8 @@ if __name__ == "__main__":
                         help="record boot logs under /data/misc/logd in a disposable userdebug software VM")
     parser.add_argument("--vm-wake", action="store_true",
                         help="include VM logcat and a one-shot shell wake test on a fresh disposable guest")
+    parser.add_argument("--vm-camera-probe", nargs=2, type=Path, metavar=("PROVIDER", "APK"),
+                        help="stage the virtual CIF HAL and Camera2 app for a disposable ARM VM")
     parser.add_argument("--vm-download-probe", nargs=2, type=Path, metavar=("AOSP", "PRODUCT"),
                         help="stage the scoped Downloads APK in a disposable QEMU image")
     parser.add_argument("--vm-picker-probe", nargs=2, type=Path, metavar=("AOSP", "PRODUCT"),
@@ -695,6 +748,7 @@ if __name__ == "__main__":
             vm_avatar_preopt=args.vm_avatar_preopt,
             vm_systemui=args.vm_systemui, vm_web_preopt=args.vm_web_preopt,
             vm_layout_launcher=args.vm_layout_launcher, vm_shadow_layout_launcher=args.vm_shadow_layout_launcher,
+            vm_camera_probe=args.vm_camera_probe,
             vm_download_probe=args.vm_download_probe, vm_picker_probe=args.vm_picker_probe,
             vm_split_probe=args.vm_split_probe, vm_media_quota=args.vm_media_quota,
             vm_animator_scale=args.vm_animator_scale, vm_install_codec=args.vm_install_codec,

@@ -62,6 +62,48 @@ out:
     return ok;
 }
 
+static int check_framework_request(void)
+{
+    int ok = 0, still = -1, quality = -1;
+    camera_metadata_t *src = mid_camera_request(0), *m = allocate_camera_metadata(5, 8);
+    camera_metadata_entry_t e;
+    const int32_t ids[] = {0, 1};
+    const uint8_t framing = ANDROID_CONTROL_AUTOFRAMING_OFF;
+    const float zoom = 1.0f;
+    CHECK(src && m && !append_camera_metadata(m, src));
+    size_t bytes = get_camera_metadata_size(m);
+    CHECK(!add_camera_metadata_entry(m, ANDROID_REQUEST_ID, ids, 1));
+    CHECK(mid_camera_settings(m, bytes, &still, &quality));
+    CHECK(!add_camera_metadata_entry(m, ANDROID_CONTROL_AUTOFRAMING, &framing, 1));
+    CHECK(mid_camera_settings(m, bytes, &still, &quality));
+    CHECK(!add_camera_metadata_entry(m, ANDROID_CONTROL_ZOOM_RATIO, &zoom, 1));
+    CHECK(!sort_camera_metadata(m));
+    CHECK(mid_camera_settings(m, bytes, &still, &quality));
+    CHECK(!still && quality == 95);
+    CHECK(!find_camera_metadata_entry(m, ANDROID_CONTROL_AUTOFRAMING, &e));
+    e.data.u8[0] = ANDROID_CONTROL_AUTOFRAMING_AUTO;
+    CHECK(!mid_camera_settings(m, bytes, &still, &quality));
+    e.data.u8[0] = framing;
+    CHECK(!find_camera_metadata_entry(m, ANDROID_CONTROL_ZOOM_RATIO, &e));
+    e.data.f[0] = 2.0f;
+    CHECK(!mid_camera_settings(m, bytes, &still, &quality));
+    CHECK(!delete_camera_metadata_entry(m, e.index));
+    CHECK(!add_camera_metadata_entry(m, ANDROID_REQUEST_ID, ids, 1));
+    CHECK(!mid_camera_settings(m, bytes, &still, &quality));
+    CHECK(!delete_camera_metadata_entry(m, get_camera_metadata_entry_count(m) - 1));
+    CHECK(!add_camera_metadata_entry(m, ANDROID_SENSOR_ORIENTATION, ids, 1));
+    CHECK(!mid_camera_settings(m, bytes, &still, &quality));
+    CHECK(!delete_camera_metadata_entry(m, get_camera_metadata_entry_count(m) - 1));
+    CHECK(!find_camera_metadata_entry(m, ANDROID_REQUEST_ID, &e));
+    CHECK(!update_camera_metadata_entry(m, e.index, ids, 2, NULL));
+    CHECK(!mid_camera_settings(m, bytes, &still, &quality));
+    ok = 1;
+out:
+    free_camera_metadata(m);
+    free_camera_metadata(src);
+    return ok;
+}
+
 int camera_metadata_probe(void)
 {
     int ok = 0, yuv = 0, blob = 0, preview = 0;
@@ -72,6 +114,11 @@ int camera_metadata_probe(void)
     CHECK(e.type == TYPE_BYTE && e.count == 1 && e.data.u8[0] == ANDROID_LENS_FACING_FRONT);
     CHECK(!find_camera_metadata_ro_entry(packet, ANDROID_SENSOR_ORIENTATION, &e));
     CHECK(e.type == TYPE_INT32 && e.count == 1 && e.data.i32[0] == 0);
+    CHECK(!find_camera_metadata_ro_entry(packet, ANDROID_REQUEST_AVAILABLE_CAPABILITIES, &e));
+    CHECK(e.type == TYPE_BYTE && e.count == 0);
+    CHECK(!find_camera_metadata_ro_entry(packet, ANDROID_SENSOR_INFO_PRE_CORRECTION_ACTIVE_ARRAY_SIZE, &e));
+    CHECK(e.type == TYPE_INT32 && e.count == 4 && !e.data.i32[0] && !e.data.i32[1] &&
+          e.data.i32[2] == 640 && e.data.i32[3] == 480);
     CHECK(!find_camera_metadata_ro_entry(packet, ANDROID_JPEG_MAX_SIZE, &e));
     CHECK(e.type == TYPE_INT32 && e.count == 1 && e.data.i32[0] == 512 * 1024);
     CHECK(!find_camera_metadata_ro_entry(packet, ANDROID_SCALER_AVAILABLE_STREAM_CONFIGURATIONS, &e));
@@ -99,7 +146,7 @@ int camera_metadata_probe(void)
     CHECK(!mid_camera_result(1, 0, 512));
     CHECK(!mid_camera_result(1, 95, 0));
     CHECK(!mid_camera_result(1, 95, 512 * 1024 - 7));
-    CHECK(check_request(0) && check_request(1));
+    CHECK(check_request(0) && check_request(1) && check_framework_request());
     ok = 1;
 out:
     free(packet);

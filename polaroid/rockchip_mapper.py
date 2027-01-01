@@ -20,6 +20,10 @@ def prepare_tree(args, tree, size):
     virt_sched_clock(tree)
     virt_psci_tree(tree, single=True)
     cmd = monitor_slot.prepare(tree, "console=ttyGS0 rdinit=/init maxcpus=4 clk_ignore_unused pd_ignore_unused")
+    if getattr(args, "render_node", False):
+        compatible = subprocess.check_output(["fdtget", "-ts", tree, "/", "compatible"], text=True).split()
+        require("polaroid,midb147pce51" in compatible, "expected the test panel tree")
+        subprocess.run(["fdtput", "-ts", tree, "/", "compatible", *compatible, "linux,dummy-virt"], check=True)
     # QEMU virt handles the final reset via HVC. No secure monitor or SD.
     subprocess.run(["fdtput", "-r", tree, "/firmware/optee"], check=True)
     for node, key, value in (("/psci", "compatible", "arm,psci-0.2"), ("/psci", "method", "hvc"),
@@ -48,8 +52,14 @@ def boot(args, tmp, ram):
                           stderr=subprocess.STDOUT, timeout=60, check=True).stdout
 
 
-def verify(log, mode, *, camera=False):
+def verify(log, mode, *, camera=False, render_node=False):
     check_drm(log)
+    if render_node:
+        require(b"QEMU Rockchip render node enabled" in log and b"Initialized vkms" not in log and
+                b"reboot: Restarting system" in log and b"WARNING:" not in log,
+                "expected the isolated Rockchip render guest")
+        mapper_render.verify(log, False, mode, require_reserved=True, camera=camera)
+        return
     peer = b"VKMS separate devices card0 renderD128 verified"
     markers = (b"Initialized rockchip 1.0.0 for display-subsystem on minor 0",
                b"Initialized vkms 1.0.0 for vkms on minor 1", peer, b"VKMS mapper PASS",
@@ -65,12 +75,16 @@ def verify(log, mode, *, camera=False):
 
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
-    for name in ("aosp", "product", "build", "panel-tree", "qemu", "driver", "mapper", "vkms"):
+    for name in ("aosp", "product", "build", "panel-tree", "qemu", "driver", "mapper"):
         parser.add_argument("--" + name, type=Path, required=True)
+    target = parser.add_mutually_exclusive_group(required=True)
+    target.add_argument("--vkms", type=Path)
+    target.add_argument("--render-node", action="store_true", help="use the virtual Rockchip render node")
     parser.add_argument("--camera", action="store_true", help="also verify NV12 imports at 640x480 and 638x480")
     args = parser.parse_args()
-    require(b"Rockchip to VKMS test: guarded PRIME imports" in args.driver.read_bytes(),
-            "use the VM-only --rockchip-vkms driver")
+    marker = (b"QEMU Rockchip render client: guarded PRIME imports with camera NV12" if args.render_node
+              else b"Rockchip to VKMS test: guarded PRIME imports")
+    require(marker in args.driver.read_bytes(), "unexpected VM allocator variant")
     system = args.product.resolve() / "system"
     with tempfile.TemporaryDirectory() as work:
         tmp = Path(work)
@@ -81,9 +95,10 @@ def main():
         for mode in (None, "heap", "memfd"):
             ram = mapper_render.payload(system, tmp / "probe", library, False, mode, args.mapper,
                                         vkms=args.vkms, camera=args.camera)
-            verify(boot(args, tmp, ram), mode, camera=args.camera)
+            verify(boot(args, tmp, ram), mode, camera=args.camera, render_node=args.render_node)
             frames = " NV12 640x480 and 638x480," if args.camera else ""
-            print("PASS Rockchip to VKMS, 1024x600 and 1x1," + frames, mode or "legacy", flush=True)
+            target_name = "Rockchip renderD128" if args.render_node else "Rockchip to VKMS"
+            print(f"PASS {target_name}, 1024x600 and 1x1," + frames, mode or "legacy", flush=True)
 
 
 if __name__ == "__main__":
