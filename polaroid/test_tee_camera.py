@@ -45,6 +45,32 @@ class CameraTest(unittest.TestCase):
         with self.assertRaises(ValueError):
             camera.verify(start + report())
 
+    @patch("tee_image.verify_desktop")
+    def test_jpeg_requires_one_matching_result_and_decoded_photo(self, desktop):
+        camera = Camera(jpeg=True)
+        stream = BytesIO()
+        start = b"MID4X10-window-end\r\n"
+        self.assertFalse(camera.observe(start, stream))
+        self.assertIn(b"camera2_probe.bin jpeg &&", stream.getvalue())
+        prefix = [b"START front 640x480 JPEG", b"DEVICES count=1", b"OPEN front",
+                  b"CONFIGURE 640x480", b"STILL quality=90"]
+        frame = b"RESULT frame=0 timestamp=91 quality=90"
+        image = b"JPEG bytes=13025 timestamp=91 decoded=640x480"
+        for pair in ([frame, image], [image, frame]):
+            messages = prefix + pair + [b"PASS front 640x480 JPEG frames=1 quality=90"]
+            log = b"MID4X10-camera2-pid=442\r\n" + b"".join(
+                b"I/MidCamera2Probe(  442): " + msg + b"\r\n" for msg in messages)
+            self.assertTrue(camera.observe(start + log, stream))
+            check_frames(log, jpeg=True)
+            with self.assertRaises(ValueError):
+                check_frames(log)
+            for before, after in ((b"13025", b"524281"), (b"13025", b"3"), (b"91 decoded", b"92 decoded"),
+                                  (b"640x480", b"639x480"), (b"90", b"91"), (frame, image)):
+                with self.subTest(before=before), self.assertRaises(ValueError):
+                    check_frames(log.replace(before, after), jpeg=True)
+        with self.assertRaisesRegex(ValueError, "JPEG requires"):
+            early(Path("unused"), dw_camera_jpeg=True)
+
     def test_require_dedicated_desktop(self):
         for args in ({}, dict(dw_early_home=True, dw_desktop=Path("test"), dw_lvds=True, dw_web_video=True)):
             with self.assertRaisesRegex(ValueError, "Camera2"):

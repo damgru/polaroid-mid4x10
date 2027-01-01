@@ -11,10 +11,14 @@ from probe_toolchain import toolchain
 def build(aosp, mesa, product, out):
     here = Path(__file__).resolve().parent
     obj, flags = toolchain(aosp, mesa, product, out)
+    # The vendor linker namespace cannot resolve the system libjpeg.so.
+    jpeg = obj / "external/libjpeg-turbo/libjpeg/android_vendor_arm_armv7-a-neon_cortex-a7_static/libjpeg.a"
+    if not jpeg.is_file():
+        raise ValueError(f"Build the Soong vendor archive first: {jpeg}")
     registry = aosp / "frameworks/native/libs/fakeservicemanager"
     headers = [mesa / "deps/include/libdrm", registry / "include", aosp / "system/media/camera/include"]
     headers.extend(aosp / path for path in (
-        "hardware/libhardware/include_all", "external/minigbm", "system/core/libsync/include",
+        "external/libjpeg-turbo", "hardware/libhardware/include_all", "external/minigbm", "system/core/libsync/include",
         "frameworks/native/libs/arect/include", "frameworks/native/libs/nativebase/include",
         "frameworks/native/libs/nativewindow/include"))
     generated = []
@@ -47,7 +51,8 @@ def build(aosp, mesa, product, out):
             return dest
 
         guest = here.parent / "ram/camera_registry"
-        provider = [here / "MidCameraMetadata.c", here / "MidCameraDevice.cpp", here / "MidCameraProvider.cpp"]
+        provider = [here / "MidCameraMetadata.c", here / "MidCameraJpeg.c",
+                    here / "MidCameraDevice.cpp", here / "MidCameraProvider.cpp"]
         probe = [registry / "FakeServiceManager.cpp", here.parent / "ram/camera_provider_probe.cpp"]
         sources = [*generated, *provider, *probe, guest / "service.cpp", guest / "discovery.cpp"]
         with ThreadPoolExecutor(max_workers=4) as pool:
@@ -55,7 +60,7 @@ def build(aosp, mesa, product, out):
 
         def link(output, options, inputs):
             subprocess.run([*flags, *options, *(objects[path] for path in (*generated, *inputs)),
-                            "-Wl,--as-needed", *libs, "-o", Path(work) / output], check=True)
+                            "-Wl,--as-needed", "-Wl,--exclude-libs,libjpeg.a", jpeg, *libs, "-o", Path(work) / output], check=True)
 
         service = "android.hardware.camera.provider-V4-service"
         client = "mid4x10-camera-discovery"

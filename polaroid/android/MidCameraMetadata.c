@@ -2,7 +2,7 @@
 #include "MidCameraMetadata.h"
 
 // Android HAL pixel formats BLOB, IMPLEMENTATION_DEFINED and YCbCr_420_888.
-enum { BLOB = 33, PRIVATE = 34, YUV = 35, WIDTH = 640, HEIGHT = 480, CAPACITY = 512 * 1024 };
+enum { BLOB = 33, PRIVATE = 34, YUV = 35, WIDTH = 640, HEIGHT = 480, CAPACITY = MID_CAMERA_JPEG_CAPACITY };
 
 #define ADD(tag, type, ...) do { \
     const type values[] = {__VA_ARGS__}; \

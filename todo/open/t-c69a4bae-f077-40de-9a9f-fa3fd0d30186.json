@@ -1,0 +1,15 @@
+{
+  "tadu": 2,
+  "id": "t-c69a4bae-f077-40de-9a9f-fa3fd0d30186",
+  "title": "Capture a single JPEG through the Android 17 Camera2 HAL and verify decoding in ImageReader on ARM QEMU",
+  "state": "in_progress",
+  "category": "general",
+  "type": "task",
+  "priority": "high",
+  "kind": "task",
+  "created": "2027-01-01",
+  "started": "2027-01-01",
+  "assignees": [
+    "agent:codex"
+  ]
+}

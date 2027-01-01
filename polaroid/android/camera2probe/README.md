@@ -67,3 +67,19 @@ checks every active Y, Cb and Cr byte against the two virtual slots.
 It closes the camera and keeps the last image on screen for inspection.
 The PASS marker alone does not verify the display. The app neither
 stores images nor transmits them. Never install this fixture on the tablet.
+
+## Single JPEG test
+
+Rebuild the provider with the [vendor JPEG archive](../../kernel/README.md#camera-provider-discovery-over-binder),
+the APK and the camera allocator. Add `--dw-camera-jpeg` alongside
+`--dw-camera2 PROVIDER APK` for a fresh run. The equivalent console
+command on a separate prepared VM is `sh /system/etc/camera2_probe.bin jpeg`.
+The two modes share the APK and the default remains a YUV burst.
+
+The app requests a single 640×480 JPEG at quality 90. Require one
+RESULT with that quality, one JPEG message with matching sensor time,
+a payload up to 524280 bytes and a decoded 640×480 bitmap. The final
+line must say `PASS front 640x480 JPEG frames=1 quality=90`. The app
+checks both JPEG boundaries, MIME and decoded dimensions in memory.
+The image source remains a virtual pattern. Neither this single output
+nor the preview demonstrates simultaneous streams or API1 support.

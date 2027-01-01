@@ -68,7 +68,7 @@ class PrivateCopyTest(unittest.TestCase):
         path = "/system/vendor/bin/hw/" + CAMERA_SERVICE
         self.assertFalse(Ext4(base).read("stat", path))
         self.assertEqual(fs.label(path).rstrip(b"\0"), b"u:object_r:hal_camera_default_exec:s0")
-        self.assertEqual(fs.contents(path), (provider / CAMERA_SERVICE).read_bytes())
+        self.assertEqual(fs.contents(path, limit=4 << 20), (provider / CAMERA_SERVICE).read_bytes())
         self.assertEqual(fs.contents("/system/etc/MidCamera2Probe.bin"), apk.read_bytes())
         self.assertIn(b"service check media.camera", fs.contents("/system/etc/camera2_probe.bin"))
         self.assertIn(b"export vendor.minigbm.debug 0", fs.contents("/system/etc/init/mid4x10-vm-minigbm.rc"))

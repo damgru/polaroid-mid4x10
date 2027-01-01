@@ -73,6 +73,23 @@ static int export_for_test(int fd, unsigned long op, dma_buf_export_sync_file *s
     last_fence = snapshot->fd = dup(fd);
     return last_fence < 0 ? -1 : 0;
 }
+#ifdef MID4X10_VM_CAMERA_DUMB
+// Record the minigbm allocation path without opening a DRM device.
+constexpr uint64_t BO_QUIRK_DUMB32BPP=1;
+struct bo { uint64_t quirks=0; };
+static int drv_dumb_bo_create(bo *, uint32_t, uint32_t, uint32_t, uint64_t) {
+    return 0;
+}
+static int drv_dumb_bo_create_ex(bo *buffer, uint32_t w, uint32_t h, uint32_t format,
+                                 uint64_t flags, uint64_t quirks) {
+    assert(w==524288 && h==1 && format==DRM_FORMAT_R8);
+    assert(flags==(BO_USE_CAMERA_WRITE | BO_USE_SW_READ_OFTEN | BO_USE_SW_WRITE_OFTEN));
+    buffer->quirks=quirks;
+    return 0;
+}
+struct backend { decltype(&drv_dumb_bo_create) bo_create; };
+struct driver { const struct backend *backend; };
+#endif
 #define ioctl export_for_test
 #include "vm_import.h"
 #undef ioctl
@@ -200,6 +217,10 @@ static void nv12_test() {
                              BO_USE_SW_WRITE_OFTEN | BO_USE_TEXTURE;
     constexpr uint32_t y=640*480, bytes=640*768, meta=sizeof(cros_gralloc_buffer_metadata);
     constexpr uint64_t extra=(256ULL<<20)-bytes-meta;
+#if defined(MID4X10_ROCKCHIP_GRALLOC) && !defined(MID4X10_VM_CAMERA_DUMB) && !defined(MID4X10_TEST_ROCKCHIP_VKMS)
+    assert(!vm_alloc_ok(640,480,DRM_FORMAT_NV12,0,usage,flags));
+    return;
+#endif
     assert(vm_alloc_ok(640,480,DRM_FORMAT_NV12,0,usage,flags));
     assert(vm_alloc_ok(640,480,DRM_FORMAT_NV12,extra,usage,flags));
     assert(!vm_alloc_ok(640,480,DRM_FORMAT_NV12,extra+1,usage,flags));
@@ -261,7 +282,77 @@ static void nv12_test() {
     fake_dma=alias1=foreign=-1;
     puts("NV12 camera imports passed for flexible YUV and implementation-defined formats.");
 }
+static void jpeg_test() {
+    constexpr uint32_t bytes=512*1024, meta=sizeof(cros_gralloc_buffer_metadata);
+    constexpr uint64_t usage=0x20033;
+    constexpr uint64_t flags=BO_USE_CAMERA_WRITE | BO_USE_SW_WRITE_OFTEN | BO_USE_SW_READ_OFTEN;
+    constexpr int blob=HAL_PIXEL_FORMAT_BLOB;
+    Handle h;
+    h.format=DRM_FORMAT_R8; h.droid_format=blob; h.usage=usage; h.use_flags=flags;
+    h.width=h.pixel_stride=h.strides[0]=h.sizes[0]=bytes; h.height=1;
+    h.fds[0]=fake_dma=memfd_create("jpeg",MFD_CLOEXEC);
+    assert(fake_dma>=0);
+    assert(vm_alloc_ok(bytes,1,DRM_FORMAT_R8,0,usage,flags,blob));
+    h.total_size=64*bytes;
+    assert(!ftruncate(fake_dma,h.total_size));
+#ifdef MID4X10_VM_CAMERA_DUMB
+    assert(!vm_valid(&h));  // old 64-row padding
+    h.total_size=bytes;
+    assert(!ftruncate(fake_dma,bytes) && vm_valid(&h));
+    constexpr uint64_t extra=(256ULL<<20)-bytes-meta;
+    assert(vm_alloc_ok(bytes,1,DRM_FORMAT_R8,extra,usage,flags,blob));
+    assert(!vm_alloc_ok(bytes,1,DRM_FORMAT_R8,extra+1,usage,flags,blob));
+    assert(!vm_alloc_ok(bytes,1,DRM_FORMAT_R8,UINT64_MAX,usage,flags,blob));
+    assert(!vm_alloc_ok(bytes,1,DRM_FORMAT_R8,0,usage,flags,0x38));  // Android R_8
+    assert(!vm_alloc_ok(bytes,2,DRM_FORMAT_R8,0,usage,flags,blob));
+
+    const backend original{drv_dumb_bo_create};
+    driver drv{&original};
+    vm_camera_backend(&drv);
+    const auto create=drv.backend->bo_create;
+    bo buffer;
+    assert(!create(&buffer,bytes,1,DRM_FORMAT_R8,flags) && buffer.quirks==BO_QUIRK_DUMB32BPP);
+    assert(create(&buffer,bytes,2,DRM_FORMAT_R8,flags)==-EINVAL);
+    assert(create(&buffer,bytes,1,DRM_FORMAT_R8,flags|BO_USE_TEXTURE)==-EINVAL);
+    buffer.quirks=0;
+    assert(!create(&buffer,640,480,DRM_FORMAT_NV12,flags|BO_USE_TEXTURE) && !buffer.quirks);
+    assert(!create(&buffer,bytes,1,DRM_FORMAT_R8,BO_USE_SW_READ_OFTEN) && !buffer.quirks);
+    for (uint32_t w : {bytes-1,bytes+1,UINT32_MAX}) {
+        assert(!vm_alloc_ok(w,1,DRM_FORMAT_R8,0,usage,flags,blob));
+        assert(create(&buffer,w,1,DRM_FORMAT_R8,flags)==-EINVAL);
+    }
+    h.fds[1]=memfd_create("meta",MFD_CLOEXEC);
+    h.numFds=2; h.reserved_region_size=meta; h.total_size+=meta;
+    assert(h.fds[1]>=0 && !ftruncate(h.fds[1],meta) && vm_valid(&h));
+#define BAD(change) do { Handle a=h; a.change; assert(!vm_valid(&a)); } while (0)
+    BAD(width--); BAD(height++); BAD(pixel_stride++); BAD(offsets[0]++);
+    BAD(strides[0]++); BAD(sizes[0]--); BAD(total_size++); BAD(fds[1]=fake_dma);
+    for (uint64_t bit : {GRALLOC_USAGE_HW_CAMERA_WRITE, GRALLOC_USAGE_SW_READ_OFTEN,
+                         GRALLOC_USAGE_SW_WRITE_OFTEN, GRALLOC_USAGE_HW_TEXTURE,
+                         GRALLOC_USAGE_HW_COMPOSER, GRALLOC_USAGE_PROTECTED}) {
+        BAD(usage^=bit);
+        assert(!vm_alloc_ok(bytes,1,DRM_FORMAT_R8,0,usage^bit,flags,blob));
+    }
+    for (uint64_t bit : {BO_USE_CAMERA_WRITE, BO_USE_SW_READ_OFTEN, BO_USE_SW_WRITE_OFTEN,
+                         BO_USE_TEXTURE, BO_USE_SCANOUT, BO_USE_PROTECTED}) {
+        BAD(use_flags^=bit);
+        assert(!vm_alloc_ok(bytes,1,DRM_FORMAT_R8,0,usage,flags^bit,blob));
+    }
+#undef BAD
+    assert(!ftruncate(fake_dma,bytes-1) && !vm_valid(&h));
+    assert(!ftruncate(fake_dma,bytes+1) && !vm_valid(&h));
+    close(h.fds[1]);
+    puts("Camera JPEG: 512 KiB allocation, DMA-BUF bounds, metadata and usage checks passed.");
+#else
+    assert(vm_valid(&h));
+    assert(!vm_alloc_ok(bytes,1,DRM_FORMAT_R8,(256ULL<<20)-64*bytes-meta+1,usage,flags,blob));
+    puts("Legacy R8 allocation retained 64-row padding.");
+#endif
+    close(fake_dma);
+    fake_dma=-1;
+}
 int main() {
+    jpeg_test();
     nv12_test();
     constexpr uint64_t cpu = BO_USE_SW_READ_OFTEN | BO_USE_SW_WRITE_OFTEN;
     yv12_test(0x33, cpu);

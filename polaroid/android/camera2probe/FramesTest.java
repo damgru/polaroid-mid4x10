@@ -27,7 +27,34 @@ public final class FramesTest {
         return frames.image(time, data[0], data[1], data[2]);
     }
 
+    private static void jpeg() {
+        // Only framing is checked here. The app also requires ImageDecoder to succeed.
+        ByteBuffer packet = ByteBuffer.wrap(new byte[]{0, -1, -40, 4, -1, -39}, 1, 5);
+        Frames first = new Frames(true);
+        assert first.jpeg(11, packet).length == 5 && packet.position() == 1;
+        assert !first.complete();
+        rejects(() -> first.result(0, 10));
+        first.result(0, 11);
+        assert first.complete();
+        rejects(() -> first.jpeg(12, packet));
+        rejects(() -> first.result(1, 12));
+        Frames second = new Frames(true);
+        second.result(3, 10);
+        rejects(() -> second.jpeg(9, packet));
+        rejects(() -> second.jpeg(10, ByteBuffer.allocate(3)));
+        rejects(() -> second.jpeg(10, ByteBuffer.wrap(new byte[]{-1, -40, 4, -1, 0})));
+        rejects(() -> second.jpeg(10, ByteBuffer.wrap(new byte[]{-1, 0, 4, -1, -39})));
+        ByteBuffer oversized = ByteBuffer.allocate(512 * 1024 - 7);
+        oversized.putShort(0, (short)0xffd8).putShort(oversized.limit() - 2, (short)0xffd9);
+        rejects(() -> second.jpeg(10, oversized));
+        second.jpeg(10, packet);
+        assert second.complete();
+        rejects(() -> new Frames().jpeg(10, packet));
+        rejects(() -> image(new Frames(true), 0, 10, -1));
+    }
+
     public static void main(String[] args) {
+        jpeg();
         Frames f = new Frames();
         f.result(0, 100);
         int[] rgb = image(f, 0, 100, -1);

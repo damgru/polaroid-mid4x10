@@ -1364,13 +1364,17 @@ def early(build, *, memory=False, full_stock=None, irq=False, timer=False, pid1=
           dw_jitter=None, dw_lvds=False, dw_lvds_mesa=None, dw_lvds_gralloc=None,
           dw_backlight=False, dw_brightness=False, dw_vm_runtime=False, dw_desktop=None, dw_lvds_mapper=None,
           dw_stock_preload=False, dw_early_home=False, dw_web_video=False, dw_fence_composer=None,
-          dw_web_window=False, dw_require_render=False, dw_pmic_state=None, dw_camera2=None):
+          dw_web_window=False, dw_require_render=False, dw_pmic_state=None, dw_camera2=None, dw_camera_jpeg=False):
+    require(not dw_camera_jpeg or dw_camera2, "JPEG requires --dw-camera2")
     require(not dw_camera2 or (dw_early_home and dw_desktop and dw_lvds and not dw_web_video),
             "Camera2 requires a dedicated early DW desktop with LVDS")
     if dw_camera2:
         require(qemu_monitor_usb and dw_require_render and dw_lvds_gralloc and dw_lvds_mapper,
                 "Camera2 needs dummy USB split policy, render node, gralloc and Mapper5")
-        require(b"guarded PRIME imports with camera NV12" in read_local(dw_lvds_gralloc, 8 << 20),
+        marker = b"guarded PRIME imports with camera NV12"
+        if dw_camera_jpeg:
+            marker += b" and 512 KiB JPEG"
+        require(marker in read_local(dw_lvds_gralloc, 8 << 20),
                 "build the DW camera allocator with --render-camera")
     require(dw_pmic_state is None or (dw_pmic_state in ("charge", "discharge") and dw_desktop and dw_lvds),
             "PMIC state requires --dw-desktop with a bus module and --dw-lvds")
@@ -1797,6 +1801,7 @@ def early(build, *, memory=False, full_stock=None, irq=False, timer=False, pid1=
                                            dw_card=bool(dw_monitor_qemu), lvds=dw_lvds,
                                            brightness=dw_brightness, stock_preload=dw_stock_preload, early_home=dw_early_home,
                                            web_video=dw_web_video, web_window=dw_web_window, camera2=bool(dw_camera2),
+                                           camera_jpeg=dw_camera_jpeg,
                                            pmic_state=dw_pmic_state,
                                            radio=bool(qemu_radio), trace_rng=qemu_rng is not None and not dw_withhold_rng,
                                            h5_client=qemu_h5_client is not None,
@@ -1934,6 +1939,8 @@ if __name__ == "__main__":
                         help="leave the app-zygote preload timeout untouched in the DW desktop guest")
     parser.add_argument("--dw-pmic-state", choices=("charge", "discharge"),
                         help="use --dw-desktop mid4x10_bus_test.ko with the sibling board monitor")
+    parser.add_argument("--dw-camera-jpeg", action="store_true",
+                        help="use a still JPEG instead of the --dw-camera2 preview burst")
     parser.add_argument("--dw-camera2", nargs=2, type=Path, metavar=("PROVIDER", "APK"),
                         help="run a Camera2 burst after --dw-early-home with simulated CIF")
     parser.add_argument("--dw-desktop", type=Path, metavar="POWER_TEST_KO",
@@ -2046,7 +2053,8 @@ if __name__ == "__main__":
               dw_vm_runtime=args.dw_vm_runtime, dw_desktop=args.dw_desktop, dw_lvds_mapper=args.dw_lvds_mapper,
               dw_fence_composer=args.dw_fence_composer, dw_pmic_state=args.dw_pmic_state,
               dw_stock_preload=args.dw_stock_preload, dw_early_home=args.dw_early_home, dw_web_video=args.dw_web_video,
-              dw_camera2=args.dw_camera2, dw_web_window=args.dw_web_window, dw_require_render=args.dw_require_render,
+              dw_camera2=args.dw_camera2, dw_camera_jpeg=args.dw_camera_jpeg,
+              dw_web_window=args.dw_web_window, dw_require_render=args.dw_require_render,
               dw_brightness=args.dw_brightness, dw_backlight=args.dw_backlight, dw_lvds=args.dw_lvds,
               dw_lvds_mesa=args.dw_lvds_mesa, dw_lvds_gralloc=args.dw_lvds_gralloc,
               check_generic_uprobes=args.check_generic_uprobes, check_all_uprobes=args.check_all_uprobes,

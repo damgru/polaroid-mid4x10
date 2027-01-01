@@ -6,6 +6,8 @@
 extern "C" {
 #endif
 
+enum { MID_CAMERA_JPEG_CAPACITY = 512 * 1024 };
+
 // Prototype GC0329 profile. The caller frees returned Android packets with
 // free_camera_metadata(). No physical stream or HAL capability is registered.
 camera_metadata_t *mid_camera_characteristics(void);

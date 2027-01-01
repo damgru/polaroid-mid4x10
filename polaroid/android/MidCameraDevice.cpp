@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: Apache-2.0
-// GC0329 session lifecycle and VGA preview buffer negotiation.
+// GC0329 session lifecycle and VGA preview or JPEG buffer negotiation.
 #define LOG_TAG "MidCameraHAL"
 #include "MidCameraMetadata.h"
 #include "MidCameraOutput.h"
@@ -84,9 +84,10 @@ ScopedAStatus settings(RequestTemplate type, CameraMetadata* out) {
 
 using aidl::android::hardware::graphics::common::BufferUsage;
 using aidl::android::hardware::graphics::common::PixelFormat;
+using aidl::android::hardware::graphics::common::Dataspace;
 constexpr unsigned kBuffers = MidCameraCapture::count;
 
-bool supportsPreview(const StreamConfiguration& config) {
+bool supportsStream(const StreamConfiguration& config) {
     // Camera3 serializes even an empty session parameter set.
     const auto& params = config.sessionParams.metadata;
     if (!params.empty()) {
@@ -101,18 +102,25 @@ bool supportsPreview(const StreamConfiguration& config) {
         config.streams.size() != 1) return false;
     const auto& s = config.streams.front();
     if (s.streamType != StreamType::OUTPUT || s.id < 0 || s.width != 640 || s.height != 480 ||
-        s.rotation != StreamRotation::ROTATION_0 || s.bufferSize || s.groupId != -1 ||
+        s.rotation != StreamRotation::ROTATION_0 || s.groupId != -1 ||
         !s.physicalCameraId.empty() || s.colorSpace != -1 ||
         (static_cast<int64_t>(s.usage) & static_cast<int64_t>(BufferUsage::PROTECTED))) return false;
-    if (s.format != PixelFormat::IMPLEMENTATION_DEFINED && s.format != PixelFormat::YCBCR_420_888)
+    const bool jpeg = s.format == PixelFormat::BLOB;
+    if (jpeg) {
+        if (s.dataSpace != Dataspace::JFIF || s.bufferSize != MID_CAMERA_JPEG_CAPACITY)
+            return false;
+    } else if (s.bufferSize || (s.format != PixelFormat::IMPLEMENTATION_DEFINED &&
+                                s.format != PixelFormat::YCBCR_420_888)) {
         return false;
+    }
     for (auto mode : s.sensorPixelModesUsed)
         if (static_cast<int32_t>(mode) != ANDROID_SENSOR_PIXEL_MODE_DEFAULT) return false;
     const auto use = static_cast<int64_t>(s.useCase);
     return static_cast<int64_t>(s.dynamicRangeProfile) ==
                    ANDROID_REQUEST_AVAILABLE_DYNAMIC_RANGE_PROFILES_MAP_STANDARD &&
            (use == ANDROID_SCALER_AVAILABLE_STREAM_USE_CASES_DEFAULT ||
-            use == ANDROID_SCALER_AVAILABLE_STREAM_USE_CASES_PREVIEW);
+            use == (jpeg ? ANDROID_SCALER_AVAILABLE_STREAM_USE_CASES_STILL_CAPTURE
+                         : ANDROID_SCALER_AVAILABLE_STREAM_USE_CASES_PREVIEW));
 }
 
 // The two CIF planes back the same VGA mode for both Android formats.
@@ -145,7 +153,8 @@ class Session final : public BnCameraDeviceSession {
     std::mutex mutex;
     android::base::unique_fd capture;
     MidCameraCapture source;
-    int32_t previewId = -1;
+    int32_t streamId_ = -1;
+    size_t jpegCapacity = 0;
     std::map<int64_t, std::shared_ptr<MidCameraOutput>> outputs;
     CameraMetadata lastSettings;
     std::shared_ptr<ICameraDeviceCallback> callback;
@@ -164,6 +173,8 @@ class Session final : public BnCameraDeviceSession {
         int64_t id;
         std::shared_ptr<MidCameraOutput> output;
         android::base::unique_fd fence;
+        int quality;
+        size_t jpegSize = 0;
     };
 
     // The Binder transaction can end before the producer finishes writing.
@@ -204,7 +215,10 @@ class Session final : public BnCameraDeviceSession {
         returned.streamId = job.stream;
         returned.bufferId = job.id;
         std::vector<NotifyMsg> events;
-        if (timestamp > 0) {
+        if (timestamp > 0 && job.quality) {
+            if (!packet(mid_camera_result(timestamp, job.quality, job.jpegSize), &result.result).isOk())
+                timestamp = 0;
+        } else if (timestamp > 0) {
             auto metadata = allocate_camera_metadata(1, 8);
             if (!metadata || add_camera_metadata_entry(metadata, ANDROID_SENSOR_TIMESTAMP, &timestamp, 1)) {
                 if (metadata) free_camera_metadata(metadata);
@@ -251,7 +265,7 @@ class Session final : public BnCameraDeviceSession {
             lock.unlock();
             int64_t timestamp = 0;
             if (!skip && waitForProducer(job) &&
-                !job.output->write(source, capture.get(), &timestamp, cancel.get()))
+                !job.output->write(source, capture.get(), &timestamp, cancel.get(), job.quality, &job.jpegSize))
                 timestamp = 0;
             lock.lock();
             pending.pop_front();
@@ -300,7 +314,7 @@ public:
         lock.lock();
         outputs.clear();
         lastSettings.metadata.clear();
-        previewId = -1;
+        streamId_ = -1;
         source.stop(capture.get());
         capture.reset();
         cancel.reset();
@@ -357,24 +371,28 @@ public:
         changed.wait(lock, [&] { return !publishing; });
         if (!pending.empty()) return error(Status::ILLEGAL_ARGUMENT);
         if (!capture.ok()) return error(Status::INTERNAL_ERROR);
-        if (!supportsPreview(config)) {
-            ALOGE("Unsupported preview configuration (%zu streams, %zu session bytes)",
+        if (!supportsStream(config)) {
+            ALOGE("Unsupported camera configuration (%zu streams, %zu session bytes)",
                   config.streams.size(), config.sessionParams.metadata.size());
             return error(Status::ILLEGAL_ARGUMENT);
         }
-        if (previewId < 0 && !reservePreview(capture.get())) return error(Status::INTERNAL_ERROR);
+        if (streamId_ < 0 && !reservePreview(capture.get())) return error(Status::INTERNAL_ERROR);
         source.stop(capture.get());
         const auto& stream = config.streams.front();
-        if (previewId != stream.id) outputs.clear();
+        if (streamId_ != stream.id || jpegCapacity != static_cast<size_t>(stream.bufferSize))
+            outputs.clear();
+        jpegCapacity = stream.bufferSize;
         lastSettings.metadata.clear();
         HalStream hal{};
-        hal.id = previewId = stream.id;
-        hal.overrideFormat = PixelFormat::YCBCR_420_888;
+        hal.id = streamId_ = stream.id;
+        hal.overrideFormat = jpegCapacity ? PixelFormat::BLOB : PixelFormat::YCBCR_420_888;
         hal.overrideDataSpace = stream.dataSpace;
         hal.producerUsage = BufferUsage::CPU_WRITE_OFTEN;
         // ImageReader requests CPU access. Preserve the linear NV12 layout
         // used by the guest mapper for camera output shared with textures.
-        if ((static_cast<int64_t>(stream.usage) & GRALLOC_USAGE_SW_READ_MASK) == GRALLOC_USAGE_SW_READ_OFTEN)
+        if (jpegCapacity)
+            hal.producerUsage = static_cast<BufferUsage>(GRALLOC_USAGE_SW_WRITE_OFTEN | GRALLOC_USAGE_HW_CAMERA_WRITE);
+        else if ((static_cast<int64_t>(stream.usage) & GRALLOC_USAGE_SW_READ_MASK) == GRALLOC_USAGE_SW_READ_OFTEN)
             hal.producerUsage = static_cast<BufferUsage>(GRALLOC_USAGE_SW_WRITE_OFTEN |
                                                         GRALLOC_USAGE_HW_TEXTURE | GRALLOC_USAGE_HW_CAMERA_WRITE);
         hal.maxBuffers = depth;  // Android output buffers, independent of the CIF queue.
@@ -393,8 +411,8 @@ public:
         if (!capture.ok() || closing) return error(Status::INTERNAL_ERROR);
         // AIDL requires eviction even when the accompanying request fails.
         for (const auto& entry : removed)
-            if (entry.streamId == previewId) outputs.erase(entry.bufferId);
-        if (previewId < 0 || batch.empty() || batch.size() > depth - pending.size())
+            if (entry.streamId == streamId_) outputs.erase(entry.bufferId);
+        if (streamId_ < 0 || batch.empty() || batch.size() > depth - pending.size())
             return error(Status::ILLEGAL_ARGUMENT);
         for (const auto& req : batch) {
             auto status = enqueue(req);
@@ -409,7 +427,7 @@ private:
         if (req.inputBuffer.streamId != -1 || req.outputBuffers.size() != 1 ||
             !req.physicalCameraSettings.empty()) return error(Status::ILLEGAL_ARGUMENT);
         const auto& dst = req.outputBuffers.front();
-        if (dst.streamId != previewId || dst.bufferId <= 0 || dst.status != BufferStatus::OK ||
+        if (dst.streamId != streamId_ || dst.bufferId <= 0 || dst.status != BufferStatus::OK ||
             dst.acquireFence.fds.size() > 1 || !dst.acquireFence.ints.empty() ||
             !dst.releaseFence.fds.empty() || !dst.releaseFence.ints.empty())
             return error(Status::ILLEGAL_ARGUMENT);
@@ -440,20 +458,21 @@ private:
         const auto& bytes = supplied.empty() ? lastSettings.metadata : supplied;
         int still, quality;
         if (!mid_camera_settings(reinterpret_cast<const camera_metadata_t*>(bytes.data()),
-                                 bytes.size(), &still, &quality) || still) {
-            ALOGE("Rejected preview settings (%zu bytes)", bytes.size());
+                                 bytes.size(), &still, &quality) || still != (jpegCapacity != 0)) {
+            ALOGE("Rejected camera settings (%zu bytes)", bytes.size());
             return error(Status::ILLEGAL_ARGUMENT);
         }
         if (fresh) {
             auto imported = std::make_shared<MidCameraOutput>();
-            if (!imported->importBuffer(dst.buffer)) {
-                ALOGE("Could not import preview buffer (%zu descriptors)", dst.buffer.fds.size());
+            if (!imported->importBuffer(dst.buffer, jpegCapacity)) {
+                ALOGE("Could not import camera buffer (%zu descriptors)", dst.buffer.fds.size());
                 return error(Status::ILLEGAL_ARGUMENT);
             }
             output = outputs.emplace(dst.bufferId, std::move(imported)).first;
         }
         if (!supplied.empty()) lastSettings.metadata = supplied;
-        pending.push_back({req.frameNumber, previewId, dst.bufferId, output->second, std::move(fence)});
+        pending.push_back({req.frameNumber, streamId_, dst.bufferId, output->second,
+                           std::move(fence), still ? quality : 0});
         changed.notify_one();
         return ScopedAStatus::ok();
     }
@@ -505,7 +524,7 @@ public:
 
     ScopedAStatus isStreamCombinationSupported(const device::StreamConfiguration& config, bool* out) override {
         if (!out) return error(Status::ILLEGAL_ARGUMENT);
-        *out = supportsPreview(config);
+        *out = supportsStream(config);
         return ScopedAStatus::ok();
     }
 

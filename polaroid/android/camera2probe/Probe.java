@@ -4,6 +4,7 @@ import android.app.Activity;
 import android.content.pm.PackageManager;
 import android.graphics.Bitmap;
 import android.graphics.ImageFormat;
+import android.graphics.ImageDecoder;
 import android.hardware.camera2.*;
 import android.hardware.camera2.params.OutputConfiguration;
 import android.hardware.camera2.params.SessionConfiguration;
@@ -18,12 +19,15 @@ import android.view.Gravity;
 import android.widget.ImageView;
 import android.widget.LinearLayout;
 import android.widget.TextView;
+import java.io.IOException;
+import java.nio.ByteBuffer;
 import java.util.Arrays;
 import java.util.Collections;
 
 public final class Probe extends Activity {
     private static final String TAG = "MidCamera2Probe";
-    private final Frames frames = new Frames();
+    private Frames frames;
+    private boolean jpeg;
     private final Handler main = new Handler(Looper.getMainLooper());
     private final HandlerThread worker = new HandlerThread(TAG);
     private Handler pixels;
@@ -75,7 +79,9 @@ public final class Probe extends Activity {
         super.onResume();
         if (started) return;
         started = true;
-        report("START front 640x480 YUV_420_888");
+        jpeg = getIntent().getBooleanExtra("jpeg", false);
+        frames = new Frames(jpeg);
+        report("START front 640x480 " + (jpeg ? "JPEG" : "YUV_420_888"));
         main.postDelayed(timeout, 120000);
         if (checkSelfPermission(android.Manifest.permission.CAMERA) != PackageManager.PERMISSION_GRANTED) {
             fail("permission");
@@ -109,7 +115,8 @@ public final class Probe extends Activity {
             camera = opened;
             report("CONFIGURE 640x480");
             try {
-                reader = ImageReader.newInstance(Frames.WIDTH, Frames.HEIGHT, ImageFormat.YUV_420_888, 2);
+                reader = ImageReader.newInstance(Frames.WIDTH, Frames.HEIGHT,
+                        jpeg ? ImageFormat.JPEG : ImageFormat.YUV_420_888, jpeg ? 1 : 2);
                 reader.setOnImageAvailableListener(Probe.this::read, pixels);
                 camera.createCaptureSession(new SessionConfiguration(SessionConfiguration.SESSION_REGULAR,
                         Collections.singletonList(new OutputConfiguration(reader.getSurface())),
@@ -124,11 +131,17 @@ public final class Probe extends Activity {
         @Override public void onConfigured(CameraCaptureSession active) {
             if (done) { active.close(); return; }
             session = active;
-            report("BURST 2");
+            report(jpeg ? "STILL quality=" + Frames.QUALITY : "BURST 2");
             try {
-                CaptureRequest.Builder b = camera.createCaptureRequest(CameraDevice.TEMPLATE_PREVIEW);
+                CaptureRequest.Builder b = camera.createCaptureRequest(
+                        jpeg ? CameraDevice.TEMPLATE_STILL_CAPTURE : CameraDevice.TEMPLATE_PREVIEW);
                 b.addTarget(reader.getSurface());
-                session.captureBurstRequests(Arrays.asList(b.build(), b.build()), getMainExecutor(), captures);
+                if (jpeg) {
+                    b.set(CaptureRequest.JPEG_QUALITY, Frames.QUALITY);
+                    session.captureSingleRequest(b.build(), getMainExecutor(), captures);
+                } else {
+                    session.captureBurstRequests(Arrays.asList(b.build(), b.build()), getMainExecutor(), captures);
+                }
             } catch (CameraAccessException | RuntimeException e) { fail("capture " + e); }
         }
         @Override public void onConfigureFailed(CameraCaptureSession s) { fail("session"); }
@@ -140,7 +153,12 @@ public final class Probe extends Activity {
             Long time = result.get(CaptureResult.SENSOR_TIMESTAMP);
             if (time == null) { fail("missing timestamp"); return; }
             long number = result.getFrameNumber();
-            Log.i(TAG, "RESULT frame=" + number + " timestamp=" + time);
+            if (jpeg && !Byte.valueOf(Frames.QUALITY).equals(result.get(CaptureResult.JPEG_QUALITY))) {
+                fail("JPEG quality");
+                return;
+            }
+            Log.i(TAG, "RESULT frame=" + number + " timestamp=" + time +
+                    (jpeg ? " quality=" + Frames.QUALITY : ""));
             pixels.post(() -> {
                 try {
                     frames.result(number, time);
@@ -163,21 +181,39 @@ public final class Probe extends Activity {
         try (Image image = source.acquireNextImage()) {
             if (image == null) return;
             if (image.getWidth() != Frames.WIDTH || image.getHeight() != Frames.HEIGHT ||
-                    image.getFormat() != ImageFormat.YUV_420_888 || image.getPlanes().length != 3)
+                    image.getFormat() != (jpeg ? ImageFormat.JPEG : ImageFormat.YUV_420_888) ||
+                    image.getPlanes().length != (jpeg ? 1 : 3))
                 throw new IllegalArgumentException("Unexpected image format");
             Image.Plane[] p = image.getPlanes();
             long time = image.getTimestamp();
-            int[] rgb = frames.image(time, copy(p[0], true), copy(p[1], false), copy(p[2], false));
-            Bitmap bitmap = Bitmap.createBitmap(rgb, Frames.WIDTH, Frames.HEIGHT, Bitmap.Config.ARGB_8888);
-            Log.i(TAG, "IMAGE bytes=460800 timestamp=" + time);
+            Bitmap bitmap;
+            if (jpeg) {
+                byte[] data = frames.jpeg(time, p[0].getBuffer());
+                bitmap = ImageDecoder.decodeBitmap(ImageDecoder.createSource(ByteBuffer.wrap(data)),
+                        (decoder, info, src) -> {
+                            if (!"image/jpeg".equals(info.getMimeType()) ||
+                                    info.getSize().getWidth() != Frames.WIDTH ||
+                                    info.getSize().getHeight() != Frames.HEIGHT)
+                                throw new IllegalArgumentException("Invalid JPEG header");
+                            decoder.setAllocator(ImageDecoder.ALLOCATOR_SOFTWARE);
+                        });
+                if (bitmap.getWidth() != Frames.WIDTH || bitmap.getHeight() != Frames.HEIGHT)
+                    throw new IllegalArgumentException("Wrong decoded size");
+                Log.i(TAG, "JPEG bytes=" + data.length + " timestamp=" + time + " decoded=640x480");
+            } else {
+                int[] rgb = frames.image(time, copy(p[0], true), copy(p[1], false), copy(p[2], false));
+                bitmap = Bitmap.createBitmap(rgb, Frames.WIDTH, Frames.HEIGHT, Bitmap.Config.ARGB_8888);
+                Log.i(TAG, "IMAGE bytes=460800 timestamp=" + time);
+            }
             main.post(() -> { if (!done) preview.setImageBitmap(bitmap); });
             if (frames.complete()) main.post(this::pass);
-        } catch (RuntimeException e) { main.post(() -> fail("image " + e)); }
+        } catch (IOException | RuntimeException e) { main.post(() -> fail("image " + e)); }
     }
 
     private void pass() {
         if (done) return;
-        report("PASS front 640x480 YUV_420_888 frames=2");
+        report(jpeg ? "PASS front 640x480 JPEG frames=1 quality=" + Frames.QUALITY
+                : "PASS front 640x480 YUV_420_888 frames=2");
         stop();
     }
 }

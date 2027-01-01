@@ -509,6 +509,23 @@ static bool check_sessions(const std::shared_ptr<ICameraDevice>& device) {
     REQUIRE(first->configureStreams(reader, &streams).isOk() && streams.size() == 1);
     REQUIRE(static_cast<int64_t>(streams[0].producerUsage) ==
             (GRALLOC_USAGE_SW_WRITE_OFTEN | GRALLOC_USAGE_HW_TEXTURE | GRALLOC_USAGE_HW_CAMERA_WRITE));
+    auto jpeg = reader;
+    auto& blob = jpeg.streams.front();
+    blob.format = PixelFormat::BLOB;
+    blob.dataSpace = aidl::android::hardware::graphics::common::Dataspace::JFIF;
+    blob.bufferSize = MID_CAMERA_JPEG_CAPACITY;
+    jpeg.streamConfigCounter = ++config.streamConfigCounter;
+    REQUIRE(supports(jpeg, true));
+    REQUIRE(first->configureStreams(jpeg, &streams).isOk() && streams.size() == 1);
+    REQUIRE(streams[0].overrideFormat == PixelFormat::BLOB &&
+            streams[0].overrideDataSpace == blob.dataSpace &&
+            static_cast<int64_t>(streams[0].producerUsage) ==
+                (GRALLOC_USAGE_SW_WRITE_OFTEN | GRALLOC_USAGE_HW_CAMERA_WRITE));
+    --blob.bufferSize;
+    REQUIRE(supports(jpeg, false));
+    ++blob.bufferSize;
+    blob.dataSpace = aidl::android::hardware::graphics::common::Dataspace::UNKNOWN;
+    REQUIRE(supports(jpeg, false));
     params.pop_back();
     REQUIRE(!params.empty() && supports(reader, false));
     REQUIRE(first->constructDefaultRequestSettings(RequestTemplate::PREVIEW, &reader.sessionParams).isOk());

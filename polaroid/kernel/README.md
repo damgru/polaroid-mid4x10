@@ -3442,8 +3442,17 @@ no Camera2 hardware level or backward compatibility claim.
 Build against a completed Android 17 product with Soong's generated
 camera provider and device V4 NDK sources, common V1 and metadata V3.
 Use a private output directory and the CIF graph kernel from above.
+Build the static ARM vendor libjpeg archive once in the same Android 17
+Soong output tree. The full VM vendor namespace could not load the
+system libjpeg.so even though the isolated guest could. The service
+links the archive privately, with no change to the namespace policy.
 
 ~~~sh
+(
+    cd "$AOSP" || exit 1
+    prebuilts/build-tools/linux-x86/bin/ninja -j4 -f out-mid4x10/combined-polaroid_mid4x10.ninja \
+        out-mid4x10/soong/.intermediates/external/libjpeg-turbo/libjpeg/android_vendor_arm_armv7-a-neon_cortex-a7_static/libjpeg.a
+)
 python3 -B polaroid/android/build_camera_provider.py "$AOSP" "$MESA_OUT" "$PROD" "$PROVIDER_OUT"
 python3 -B polaroid/ram/bionic_smoke.py "$AOSP" \
     "$CAMERA_BUILD/arch/arm/boot/zImage" --first-stage --product "$PROD" \
@@ -3480,7 +3489,9 @@ The Android stream still advertises two output buffers. Reconfiguration
 reuses the same capture pool.
 Closing the file releases it. The remote probe repeats configuration
 after reopening and checks rejection of wrong dimensions, rotation,
-multiple outputs, protected buffers, BLOB and input streams. Require
+multiple outputs, protected buffers, malformed BLOB and input streams.
+It also configures a single VGA JFIF output with a 512 KiB capacity,
+then rejects an undersized buffer and an unknown dataspace. Require
 `GC0329 AIDL VGA preview buffers verified`. For actual preview requests in the ARM guest,
 add the following options to the provider command above using the
 same private gralloc build as the conversion test.
@@ -3531,7 +3542,10 @@ one second, report two request errors and return both buffers without
 metadata. The next pair is accepted before either interrupt is fired.
 The client verifies both images, submits two more requests in separate
 transactions, tests duplicate buffer rejection and closes with both
-outstanding. JPEG capture through Binder remains open.
+outstanding. The new single-stream JPEG path copies NV12 before returning
+the CIF slot, encodes at the requested quality into a locked BLOB and
+returns JPEG size, quality and sensor timestamp. Stream negotiation alone
+does not verify a decoded photo. Run the separate Camera2 JPEG test below.
 
 For fence coverage, rebuild the live graph module with
 `CONFIG_SYNC_FILE=y` and add `--camera-fences` to the combined

@@ -49,6 +49,40 @@ static unsigned vm_pixel_size(uint32_t format)
     }
 }
 
+#ifdef MID4X10_VM_CAMERA_DUMB
+constexpr uint32_t vm_jpeg_bytes = 512 * 1024;
+constexpr uint64_t vm_jpeg_flags = BO_USE_CAMERA_WRITE | BO_USE_SW_WRITE_OFTEN | BO_USE_SW_READ_OFTEN;
+constexpr uint64_t vm_jpeg_usage = GRALLOC_USAGE_HW_CAMERA_WRITE | GRALLOC_USAGE_SW_WRITE_OFTEN |
+                                   GRALLOC_USAGE_SW_READ_OFTEN;
+
+static bool vm_camera_r8(uint32_t format, uint64_t usage, uint64_t flags)
+{
+    return format == DRM_FORMAT_R8 &&
+           ((usage & GRALLOC_USAGE_HW_CAMERA_WRITE) || (flags & BO_USE_CAMERA_WRITE));
+}
+
+// The default dumb backend rounds one R8 row up to 64 rows (32 MiB).
+// Ask for one 32-bit row with the same byte pitch, keeping R8 metadata.
+static int vm_camera_create(struct bo *bo, uint32_t w, uint32_t h, uint32_t format, uint64_t flags)
+{
+    if (format != DRM_FORMAT_R8 || !(flags & BO_USE_CAMERA_WRITE))
+        return drv_dumb_bo_create(bo, w, h, format, flags);
+    if (flags != vm_jpeg_flags || w != vm_jpeg_bytes || h != 1)
+        return -EINVAL;
+    return drv_dumb_bo_create_ex(bo, w, h, format, flags, BO_QUIRK_DUMB32BPP);
+}
+
+static void vm_camera_backend(struct driver *drv)
+{
+    static const struct backend primary = [drv]() {
+        struct backend ops = *drv->backend;
+        ops.bo_create = vm_camera_create;
+        return ops;
+    }();
+    drv->backend = &primary;
+}
+#endif
+
 // VKMS only. For a Surface, minigbm resolves HW_COMPOSER to TEXTURE
 // without SCANOUT for Android YV12. Both layouts use the same linear BO.
 static bool vm_yv12_usage(uint64_t usage, uint64_t flags)
@@ -152,6 +186,18 @@ static bool vm_valid(cros_gralloc_handle_t h)
         (h->reserved_region_size < sizeof(cros_gralloc_buffer_metadata) ||
          !vm_fd_size(h->fds[1], h->reserved_region_size, true)))
         return false;
+#ifdef MID4X10_VM_CAMERA_DUMB
+    if (vm_camera_r8(h->format, h->usage, h->use_flags)) {
+        if (h->droid_format != HAL_PIXEL_FORMAT_BLOB || h->width != vm_jpeg_bytes ||
+            h->usage != vm_jpeg_usage || h->use_flags != vm_jpeg_flags ||
+            visible != vm_jpeg_bytes || h->total_size - h->reserved_region_size != vm_jpeg_bytes)
+            return false;
+        struct stat data = {}, meta = {};
+        if (h->reserved_region_size && (fstat(h->fds[0], &data) || fstat(h->fds[1], &meta) ||
+            (data.st_dev == meta.st_dev && data.st_ino == meta.st_ino)))
+            return false;
+    }
+#endif
     return vm_fd_size(h->fds[0], h->total_size - h->reserved_region_size, false);
 }
 
@@ -177,9 +223,17 @@ static bool vm_rect(const rectangle *r, uint32_t width, uint32_t height)
 // VKMS uses 64-pixel tiles, 32-bit sizes and dumb buffers. Cap the padded size
 // before invoking the kernel or sizing the reserved metadata allocation.
 static bool vm_alloc_ok(uint32_t w, uint32_t h, uint32_t format, uint64_t extra,
-                        uint64_t usage = 0, uint64_t flags = 0)
+                        uint64_t usage = 0, uint64_t flags = 0, int droid_format = 0)
 {
     constexpr uint64_t limit = 256ULL << 20;
+#ifdef MID4X10_VM_CAMERA_DUMB
+    if (vm_camera_r8(format, usage, flags))
+        return droid_format == HAL_PIXEL_FORMAT_BLOB && w == vm_jpeg_bytes && h == 1 &&
+               usage == vm_jpeg_usage && flags == vm_jpeg_flags &&
+               extra <= limit - sizeof(cros_gralloc_buffer_metadata) - vm_jpeg_bytes;
+#else
+    (void)droid_format;
+#endif
     if (format == DRM_FORMAT_YVU420_ANDROID || format == DRM_FORMAT_NV12) {
         const uint64_t bytes = vm_yuv_bytes(w, h, usage, flags, format == DRM_FORMAT_NV12);
         return bytes && extra <= limit - sizeof(cros_gralloc_buffer_metadata) &&

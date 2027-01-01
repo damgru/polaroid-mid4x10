@@ -67,7 +67,14 @@ def build(aosp, dest, *, render=False, mapper=False, lima=False, vkms_pair=False
         if render_camera:
             compile_cmd.append("-DMID4X10_VM_CAMERA_DUMB")
             marker = b"QEMU Rockchip render client: guarded PRIME imports"
-            src.write_bytes(src.read_bytes().replace(marker, marker + b" with camera NV12"))
+            data = src.read_bytes()
+            backend = b'if (drv && !strcmp(drv_get_name(drv), "rockchip")) {'
+            usage = b"descriptor->droid_usage, resolved_use_flags))"
+            if data.count(backend) != 1 or data.count(usage) != 2 or data.count(marker) != 1:
+                raise ValueError("unexpected camera allocator layout")
+            src.write_bytes(data.replace(marker, marker + b" with camera NV12 and 512 KiB JPEG")
+                            .replace(backend, backend + b"\n        vm_camera_backend(drv);")
+                            .replace(usage, b"descriptor->droid_usage, resolved_use_flags, descriptor->droid_format))"))
         if split:
             data = src.read_bytes()
             create = b"drv = drv_create(fd, NULL);"
@@ -102,7 +109,7 @@ def build(aosp, dest, *, render=False, mapper=False, lima=False, vkms_pair=False
                          (b"VKMS split test", vkms_pair), (b"Rockchip to VKMS test", rockchip_vkms)):
         if (tag + b": guarded PRIME imports" in binary) != enabled:
             raise ValueError("unexpected render client selection")
-    if (b"guarded PRIME imports with camera NV12" in binary) != render_camera:
+    if (b"guarded PRIME imports with camera NV12 and 512 KiB JPEG" in binary) != render_camera:
         raise ValueError("unexpected camera layout")
     device = b"VKMS" if vkms else b"Rockchip"
     if b"Failed to release " + device + b" master" not in binary:
@@ -119,7 +126,7 @@ if __name__ == "__main__":
     mode.add_argument("--vkms-pair", action="store_true", help="test both node roles on VKMS only")
     mode.add_argument("--rockchip-vkms", action="store_true", help="VM-only Rockchip export to VKMS")
     mode.add_argument("--mapper", action="store_true", help="rebuild Mapper5 with the reserved region fix")
-    mode.add_argument("--render-camera", action="store_true", help="VM-only Rockchip dumb NV12 imports")
+    mode.add_argument("--render-camera", action="store_true", help="VM-only Rockchip dumb NV12 and 512 KiB JPEG buffers")
     mode.add_argument("--render", action="store_true", help="VM-only Rockchip render node imports")
     args = parser.parse_args()
     build(args.aosp.resolve(), args.output.resolve(), render=args.render, mapper=args.mapper, render_camera=args.render_camera,

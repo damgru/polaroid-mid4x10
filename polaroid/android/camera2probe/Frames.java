@@ -5,7 +5,16 @@ import java.nio.ByteBuffer;
 // Host-testable decoder for the two synthetic slots in kernel/camera/graph.h.
 final class Frames {
     static final int WIDTH = 640, HEIGHT = 480;
-    private final long[] images = new long[2], results = new long[2];
+    static final byte QUALITY = 90;
+    private final long[] images, results;
+
+    Frames() { this(false); }
+
+    Frames(boolean jpeg) {
+        images = new long[jpeg ? 1 : 2];
+        results = new long[images.length];
+    }
+
     private int imageCount, resultCount;
     private long lastFrame = -1;
 
@@ -31,7 +40,7 @@ final class Frames {
     }
 
     private void check(int slot, long time, long[] own, long[] other) {
-        if (slot >= 2 || time <= 0 || (slot > 0 && own[slot - 1] >= time)
+        if (slot >= own.length || time <= 0 || (slot > 0 && own[slot - 1] >= time)
                 || (other[slot] != 0 && other[slot] != time))
             throw new IllegalArgumentException("Unexpected timestamp or extra frame");
         own[slot] = time;
@@ -44,14 +53,28 @@ final class Frames {
         ++resultCount;
     }
 
-    boolean complete() { return imageCount == 2 && resultCount == 2; }
+    boolean complete() { return imageCount == images.length && resultCount == results.length; }
+
+    byte[] jpeg(long time, ByteBuffer input) {
+        // The virtual HAL reserves eight bytes of JPEG_MAX_SIZE for the BLOB footer.
+        if (images.length != 1 || input.remaining() < 4 || input.remaining() > 512 * 1024 - 8)
+            throw new IllegalArgumentException("Invalid JPEG size");
+        byte[] data = new byte[input.remaining()];
+        input.duplicate().get(data);
+        if (data[0] != (byte)0xff || data[1] != (byte)0xd8 ||
+                data[data.length - 2] != (byte)0xff || data[data.length - 1] != (byte)0xd9)
+            throw new IllegalArgumentException("Missing JPEG boundary");
+        check(imageCount, time, images, results);
+        ++imageCount;
+        return data;
+    }
 
     private static int clamp(int value) {
         return Math.max(0, Math.min(255, (value + 128) >> 8));
     }
 
     int[] image(long time, byte[] y, byte[] u, byte[] v) {
-        if (y.length != WIDTH * HEIGHT || u.length != y.length / 4 || v.length != u.length)
+        if (images.length != 2 || y.length != WIDTH * HEIGHT || u.length != y.length / 4 || v.length != u.length)
             throw new IllegalArgumentException("Wrong plane size");
         int slot = imageCount;
         check(slot, time, images, results);
