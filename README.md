@@ -56,6 +56,10 @@ W tej próbie Android połączył się z testową siecią WPA2, dostał adres pr
 | --- | --- |
 | [![Aplikacja potwierdza ponowny odczyt, porównanie 57 600 pikseli i usunięcie pliku](polaroid/gallery/download-deleted.png)](polaroid/gallery/download-deleted.png) | [![Systemowe Pliki pokazują pusty katalog Downloads z komunikatem No items](polaroid/gallery/downloads-empty.png)](polaroid/gallery/downloads-empty.png) |
 
+| Systemowy wybór zdjęć · ekran przed wyborem pliku |
+| --- |
+| [![Android 17 pokazuje zakładki Photos i Albums oraz informację o dostępie tylko do wybranych zdjęć](polaroid/gallery/photo-picker.png)](polaroid/gallery/photo-picker.png) |
+
 | Otwieranie aplikacji testowej | WebView · nieudana próba odtwarzania |
 | --- | --- |
 | [![Ekran startowy aplikacji MidWebProbe z ikoną Androida](polaroid/gallery/webview-start.png)](polaroid/gallery/webview-start.png) | [![Przycisk odtwarzania pozostał na ekranie mimo dekodowania filmu](polaroid/gallery/video-poster.png)](polaroid/gallery/video-poster.png) |

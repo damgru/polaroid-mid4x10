@@ -12,6 +12,7 @@
     "agent:codex"
   ],
   "notes": [
-    "Both APK signatures verified with distinct signers and package IDs. No requested permissions. Guest ext4 readback, e2fsck and card comparison passed. Added negative staging tests. Cold guest launched for publication and selection."
+    "Both APK signatures verified with distinct signers and package IDs. No requested permissions. Guest ext4 readback, e2fsck and card comparison passed. Added negative staging tests. Cold guest launched for publication and selection.",
+    "First QEMU cold launch via PICK_IMAGES reported 42261 ms and focused PhotoPickerActivity. Last four WIN0 captures identical with empty grid. Published the reviewed capture. Grant and cross-app decode require the separate fixture run."
   ]
 }

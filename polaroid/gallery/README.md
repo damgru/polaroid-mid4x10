@@ -201,3 +201,14 @@ Serwer potwierdził wysłanie całości. Oba odczyty okna potwierdziły
 zmianę położenia czerwonego pola. AAudio uruchomił strumień, a AudioTrack zgłosił 767 464 ramek po
 wznowieniu. Pomiar dotyczy aplikacji w QEMU. Brakuje pomiaru na wyjściu
 głośnika. [Wynik testu i sposób powtórzenia](../ram/wifi_guest/peer.md#network-video-and-audio-memory).
+
+### Systemowy wybór zdjęć
+
+Kadr `photo-picker.png` pochodzi z WIN0 po zakończeniu rozruchu Androida 17
+z równoległym otwieraniem baz MediaProvider. W prywatnej konsoli QEMU
+uruchomiono `am start -W -a android.provider.action.PICK_IMAGES -t 'image/*'`.
+Android zwrócił `Status: ok` i zgłosił aktywne okno PhotoPickerActivity.
+Czas uruchomienia zgłoszony przez Androida wyniósł 42,261 s. Obraz na
+panelu zmienił się później. Ostatnie cztery klatki były identyczne.
+Lista jest pusta. [Próba przekazania zdjęcia drugiej aplikacji](../README.md#cross-app-android-17-photo-picker-check)
+odbywa się w osobnym uruchomieniu.
