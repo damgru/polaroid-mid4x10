@@ -90,7 +90,7 @@ def main():
     parser.add_argument("--apex", action="store_true", help="QEMU only: verify runtime APEX and EROFS")
     parser.add_argument("--usb-disconnect", action="store_true", help="use test-only DWC2 pull-up simulation")
     parser.add_argument("--usb", type=Path, help="QEMU only: USB build with dummy_hcd")
-    parser.add_argument("--camera-provider", type=Path, help="test AIDL V4 discovery on the virtual CIF node")
+    parser.add_argument("--camera-provider", type=Path, help="test AIDL V4 discovery and sessions on the virtual CIF node")
     parser.add_argument("--camera-preview", action="store_true", help="verify four captured frames with VKMS writeback")
     parser.add_argument("--camera-preview-png", type=Path, help="save the last VKMS camera writeback outside the tree")
     parser.add_argument("--camera-metadata", action="store_true", help="drive the JPEG probe with native Android request packets")
@@ -623,6 +623,7 @@ def main():
                     markers.append(b"GC0329 CIF vb2 queue verified")
                 if args.camera_provider:
                     markers.append(b"GC0329 AIDL V4 remote provider and device verified")
+                    markers.append(b"GC0329 AIDL V4 exclusive camera session verified")
                 if args.camera_client:
                     markers.extend([b"Bionic V4L2 NV12M and NV16M bytes verified",
                                     b"CIF DMA-BUF reader verified four frames"])

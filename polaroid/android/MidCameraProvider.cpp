@@ -11,7 +11,7 @@
 
 namespace camera = aidl::android::hardware::camera;
 using ndk::ScopedAStatus;
-std::shared_ptr<camera::device::ICameraDevice> mid_camera_device();
+std::shared_ptr<camera::device::ICameraDevice> mid_camera_device(const char* path);
 
 namespace {
 using namespace camera::provider;
@@ -48,7 +48,7 @@ class Provider final : public BnCameraProvider {
     std::mutex mutex;
     std::shared_ptr<ICameraProviderCallback> callback;
 public:
-    explicit Provider(const char* path) : front(hasCapture(path) ? mid_camera_device() : nullptr) {}
+    explicit Provider(const char* path) : front(hasCapture(path) ? mid_camera_device(path) : nullptr) {}
 
     ScopedAStatus setCallback(const std::shared_ptr<ICameraProviderCallback>& cb) override {
         if (!cb) return invalid();

@@ -3460,7 +3460,17 @@ and reads both request templates. Unknown rear ID, manual exposure
 template and torch requests must fail. Require
 `GC0329 AIDL V4 remote provider and device verified`.
 
-The test also runs alongside `--camera-metadata`. It does not publish
+Opening a session sets two-plane NV12M at 640×480 on the virtual
+V4L2 node. A second open must report `CAMERA_IN_USE`. The client
+maps independent 16 KiB request and result FMQs over Binder and
+checks their data and counters locally. It verifies both templates,
+rejects an empty configuration, flushes an idle session, closes and
+reopens the device while retaining the stale session. The old session
+must still reject flush. Require
+`GC0329 AIDL V4 exclusive camera session verified`.
+
+The test also runs alongside `--camera-metadata`. That path checks
+frames separately, without sending capture requests over Binder. It does not publish
 a VINTF instance, register with the system service manager or enable
 application access through Camera2. Keep the provider out of device
 images while stream configuration and capture are incomplete.

@@ -34,6 +34,8 @@ static bool rejected(const ScopedAStatus& result, camera::common::Status status)
            result.getServiceSpecificError() == static_cast<int32_t>(status);
 }
 
+#include "camera_session_test.h"
+
 static bool check() {
     using camera::common::Status;
     auto provider = remoteHal<ICameraProvider>();
@@ -84,6 +86,8 @@ static bool check() {
     REQUIRE(rejected(device->setTorchMode(true), Status::OPERATION_NOT_SUPPORTED));
     bool supported = true;
     REQUIRE(device->isStreamCombinationSupported({}, &supported).isOk() && !supported);
+    REQUIRE(check_sessions(device));
+    dprintf(1, "GC0329 AIDL V4 exclusive camera session verified\n");
     dprintf(1, "GC0329 AIDL V4 remote provider and device verified\n");
     return true;
 }

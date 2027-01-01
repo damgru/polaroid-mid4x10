@@ -1,10 +1,18 @@
 // SPDX-License-Identifier: Apache-2.0
-// GC0329 discovery and request templates only. No stream session is exposed.
+// GC0329 session lifecycle. Stream configuration is not yet available.
 #include "MidCameraMetadata.h"
 
 #include <aidl/android/hardware/camera/common/Status.h>
 #include <aidl/android/hardware/camera/device/BnCameraDevice.h>
+#include <aidl/android/hardware/camera/device/BnCameraDeviceSession.h>
+#include <android-base/unique_fd.h>
+#include <fmq/AidlMessageQueue.h>
+#include <fcntl.h>
+#include <linux/videodev2.h>
 #include <memory>
+#include <mutex>
+#include <sys/ioctl.h>
+#include <sys/mman.h>
 
 namespace {
 namespace device = aidl::android::hardware::camera::device;
@@ -33,8 +41,125 @@ ScopedAStatus packet(camera_metadata_t* source, device::CameraMetadata* out) {
     return ScopedAStatus::ok();
 }
 
-class MidCameraDevice final : public device::BnCameraDevice {
+using namespace device;
+using aidl::android::hardware::common::fmq::SynchronizedReadWrite;
+using Descriptor = aidl::android::hardware::common::fmq::MQDescriptor<int8_t, SynchronizedReadWrite>;
+using Queue = android::AidlMessageQueue<int8_t, SynchronizedReadWrite>;
+
+// The diskless guest has no property service for ashmem selection. Match
+// libfmq's read pointer, write pointer and byte ring with sealed memfds.
+std::unique_ptr<Queue> makeQueue() {
+    constexpr int bytes = 16 * 1024;
+    Descriptor desc;
+    desc.quantum = 1;
+    desc.flags = android::hardware::kSynchronizedReadWrite;
+    desc.grantors = {{0, 0, 8}, {0, 8, 8}, {0, 16, bytes}};
+    desc.handle.fds.emplace_back(memfd_create("camera-fmq", MFD_CLOEXEC | MFD_ALLOW_SEALING));
+    int fd = desc.handle.fds[0].get();
+    if (fd < 0 || ftruncate(fd, 16 + bytes) ||
+        fcntl(fd, F_ADD_SEALS, F_SEAL_GROW | F_SEAL_SHRINK)) return nullptr;
+    auto q = std::make_unique<Queue>(desc);
+    if (!q->isValid()) return nullptr;
+    return q;
+}
+
+ScopedAStatus settings(RequestTemplate type, CameraMetadata* out) {
+    if (type != RequestTemplate::PREVIEW && type != RequestTemplate::STILL_CAPTURE) {
+        if (out) out->metadata.clear();
+        return error(Status::ILLEGAL_ARGUMENT);
+    }
+    return packet(mid_camera_request(type == RequestTemplate::STILL_CAPTURE), out);
+}
+
+class Session final : public BnCameraDeviceSession {
+    std::mutex mutex;
+    android::base::unique_fd capture;
+    std::shared_ptr<ICameraDeviceCallback> callback;
+    std::unique_ptr<Queue> requests = makeQueue(), results = makeQueue();
+
+    ScopedAStatus reject() {
+        std::lock_guard lock(mutex);
+        return error(capture.ok() ? Status::ILLEGAL_ARGUMENT : Status::INTERNAL_ERROR);
+    }
+
 public:
+    Session(android::base::unique_fd fd, std::shared_ptr<ICameraDeviceCallback> cb)
+        : capture(std::move(fd)), callback(std::move(cb)) {}
+
+    bool active() {
+        std::lock_guard lock(mutex);
+        return capture.ok() && requests && results;
+    }
+
+    ScopedAStatus close() override {
+        std::lock_guard lock(mutex);
+        capture.reset();
+        requests.reset();
+        results.reset();
+        callback.reset();
+        return ScopedAStatus::ok();
+    }
+
+    ScopedAStatus flush() override {
+        // Until configureStreams succeeds there can be no pending buffers.
+        return active() ? ScopedAStatus::ok() : error(Status::INTERNAL_ERROR);
+    }
+
+    ScopedAStatus constructDefaultRequestSettings(RequestTemplate type, CameraMetadata* out) override {
+        return active() ? settings(type, out) : error(Status::INTERNAL_ERROR);
+    }
+
+    ScopedAStatus getCaptureRequestMetadataQueue(Descriptor* out) override {
+        std::lock_guard lock(mutex);
+        if (!requests) return error(Status::INTERNAL_ERROR);
+        *out = requests->dupeDesc();
+        return ScopedAStatus::ok();
+    }
+
+    ScopedAStatus getCaptureResultMetadataQueue(Descriptor* out) override {
+        std::lock_guard lock(mutex);
+        if (!results) return error(Status::INTERNAL_ERROR);
+        *out = results->dupeDesc();
+        return ScopedAStatus::ok();
+    }
+
+    ScopedAStatus isReconfigurationRequired(const CameraMetadata& oldParams,
+                                            const CameraMetadata& newParams, bool* out) override {
+        if (!active()) return error(Status::INTERNAL_ERROR);
+        *out = oldParams.metadata != newParams.metadata;
+        return ScopedAStatus::ok();
+    }
+
+    ScopedAStatus configureStreams(const StreamConfiguration&, std::vector<HalStream>*) override {
+        return reject();
+    }
+    ScopedAStatus configureStreamsV2(const StreamConfiguration&, ConfigureStreamsRet*) override {
+        return reject();
+    }
+    ScopedAStatus processCaptureRequest(const std::vector<CaptureRequest>&,
+                                       const std::vector<BufferCache>&, int32_t* processed) override {
+        *processed = 0;
+        return reject();
+    }
+    ScopedAStatus signalStreamFlush(const std::vector<int32_t>&, int32_t) override {
+        return flush();
+    }
+    ScopedAStatus repeatingRequestEnd(int32_t, const std::vector<int32_t>&) override {
+        return flush();
+    }
+    ScopedAStatus switchToOffline(const std::vector<int32_t>&, CameraOfflineSessionInfo*,
+                                 std::shared_ptr<ICameraOfflineSession>*) override {
+        return reject();
+    }
+};
+
+class MidCameraDevice final : public device::BnCameraDevice {
+    std::mutex mutex;
+    std::weak_ptr<Session> current;
+    const std::string path;
+public:
+    explicit MidCameraDevice(const char* node) : path(node) {}
+
     ScopedAStatus getCameraCharacteristics(device::CameraMetadata* out) override {
         return packet(mid_camera_characteristics(), out);
     }
@@ -55,11 +180,7 @@ public:
 
     ScopedAStatus constructDefaultRequestSettings(device::RequestTemplate type,
                                                   device::CameraMetadata* out) override {
-        if (type != device::RequestTemplate::PREVIEW && type != device::RequestTemplate::STILL_CAPTURE) {
-            if (out) out->metadata.clear();
-            return error(Status::ILLEGAL_ARGUMENT);
-        }
-        return packet(mid_camera_request(type == device::RequestTemplate::STILL_CAPTURE), out);
+        return settings(type, out);
     }
 
     ScopedAStatus isStreamCombinationSupported(const device::StreamConfiguration&, bool* out) override {
@@ -83,9 +204,27 @@ public:
                        std::shared_ptr<device::ICameraDeviceSession>* out) override {
         if (!out) return error(Status::ILLEGAL_ARGUMENT);
         out->reset();
-        // open() has no OPERATION_NOT_SUPPORTED status. Session creation fails
-        // until the capture pipeline can supply a real ICameraDeviceSession.
-        return error(callback ? Status::INTERNAL_ERROR : Status::ILLEGAL_ARGUMENT);
+        if (!callback) return error(Status::ILLEGAL_ARGUMENT);
+        std::lock_guard lock(mutex);
+        if (auto existing = current.lock(); existing && existing->active())
+            return error(Status::CAMERA_IN_USE);
+        android::base::unique_fd fd(::open(path.c_str(), O_RDWR | O_NONBLOCK | O_CLOEXEC));
+        if (!fd.ok()) return error(Status::CAMERA_DISCONNECTED);
+        v4l2_format fmt{};
+        fmt.type = V4L2_BUF_TYPE_VIDEO_CAPTURE_MPLANE;
+        auto& pix = fmt.fmt.pix_mp;
+        pix.width = 640;
+        pix.height = 480;
+        pix.pixelformat = V4L2_PIX_FMT_NV12M;
+        pix.field = V4L2_FIELD_NONE;
+        if (ioctl(fd.get(), VIDIOC_S_FMT, &fmt) || pix.width != 640 || pix.height != 480 ||
+            pix.pixelformat != V4L2_PIX_FMT_NV12M || pix.num_planes != 2)
+            return error(Status::INTERNAL_ERROR);
+        auto session = ndk::SharedRefBase::make<Session>(std::move(fd), callback);
+        if (!session->active()) return error(Status::INTERNAL_ERROR);
+        current = session;
+        *out = session;
+        return ScopedAStatus::ok();
     }
 
     ScopedAStatus openInjectionSession(const std::shared_ptr<device::ICameraDeviceCallback>& callback,
@@ -113,6 +252,6 @@ public:
 };
 }  // namespace
 
-std::shared_ptr<aidl::android::hardware::camera::device::ICameraDevice> mid_camera_device() {
-    return ndk::SharedRefBase::make<MidCameraDevice>();
+std::shared_ptr<aidl::android::hardware::camera::device::ICameraDevice> mid_camera_device(const char* path) {
+    return ndk::SharedRefBase::make<MidCameraDevice>(path);
 }

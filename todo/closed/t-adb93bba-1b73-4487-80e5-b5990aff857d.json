@@ -1,0 +1,19 @@
+{
+  "tadu": 2,
+  "id": "t-adb93bba-1b73-4487-80e5-b5990aff857d",
+  "title": "Open an exclusive camera session over Android AIDL with V4L2 fd and reopen after close",
+  "state": "done",
+  "category": "general",
+  "type": "task",
+  "priority": "high",
+  "created": "2027-01-01",
+  "started": "2027-01-01",
+  "assignees": [
+    "agent:codex"
+  ],
+  "closed": "2027-01-01",
+  "result": "Open an exclusive camera session over Android AIDL with V4L2 fd and reopen after close",
+  "evidence": [
+    "Two ARM QEMU kernels passed remote AIDL V4 exclusive open, FMQ isolation, close and reopen, one alongside JPEG and metadata. 47 host tests passed."
+  ]
+}

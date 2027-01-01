@@ -29,7 +29,7 @@ def build(aosp, mesa, product, out):
     libs = [product / "system/lib" / (name + ".so") for name in (
         "android.hardware.common-V2-ndk", "android.hardware.common.fmq-V1-ndk",
         "android.hardware.graphics.common-V7-ndk", "libcamera_metadata",
-        "libbase", "libbinder_ndk", "libbinder", "libcutils", "liblog", "libutils")]
+        "libfmq", "libbase", "libbinder_ndk", "libbinder", "libcutils", "liblog", "libutils")]
     name = "libmid4x10_camera_provider.so"
     with tempfile.TemporaryDirectory(dir=out) as work:
         def compile_source(item):
