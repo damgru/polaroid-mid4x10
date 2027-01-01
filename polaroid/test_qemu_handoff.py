@@ -86,6 +86,33 @@ class DebuggerTest(unittest.TestCase):
                 check.assert_called_once()
                 self.assertEqual(str(caught.exception.__cause__), "DropBox crash" if disk_failed else "None")
 
+    def test_snapshot_hardlink_across_tmpdir_filesystems(self):
+        root = Path("/dev/shm")
+        if not root.is_dir() or not os.access(root, os.W_OK) or root.stat().st_dev == Path("/tmp").stat().st_dev:
+            self.skipTest("requires distinct writable /dev/shm and /tmp filesystems")
+        jump = (0, 3066, 0x65600000, 0x6594eb34, 0x62000000)
+        with tempfile.TemporaryDirectory(dir=root) as folder, patch.object(tempfile, "tempdir", "/tmp"):
+            card = Path(folder) / "card"
+            for dw in (False, True):
+                with card.open("wb") as stream:
+                    stream.truncate((4 << 30) if dw else (256 << 20))
+                options = (dict(loader_regs=jump, external_ramdisk=(0x65bf0000, b""),
+                                dw_card=card, alias_qemu=Path(__file__), gic_alias=True)
+                           if dw else dict(synthetic_sd=card))
+
+                def inspect(args, *, cwd, **kwargs):
+                    self.assertTrue((Path(cwd) / "sd.raw").samefile(card))
+                    self.assertEqual(Path(cwd).parent, card.parent)
+                    self.assertTrue(any("snapshot=on,file=sd.raw" in arg for arg in args))
+                    self.assertTrue(args[args.index("-gdb") + 1].startswith("unix:/tmp/"))
+                    raise InterruptedError
+
+                with self.subTest(dw=dw), patch("qemu_handoff.subprocess.Popen", side_effect=inspect):
+                    with self.assertRaises(InterruptedError):
+                        run(jump[-1], b"probe", jump[2], b"", b"", **options)
+                    self.assertEqual(list(Path(folder).iterdir()), [card])
+                    self.assertEqual(card.stat().st_nlink, 1)
+
     def test_dw_card_uses_a_private_snapshot(self):
         jump = (0, 3066, 0x65600000, 0x6594eb34, 0x62000000)
         with tempfile.TemporaryDirectory() as tmp, patch("qemu_handoff.subprocess.Popen",

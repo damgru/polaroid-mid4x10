@@ -111,9 +111,14 @@ def run(entry, payload, expected_r2, image, tree, *, external_ramdisk=None, afte
     cpu = "cortex-a7" if cntfrq is None else f"cortex-a7,cntfrq={cntfrq}"
     require(cpus in (1, 2), "unsupported QEMU CPU count")
     require(memory_mib in (1024, 1536), "unsupported QEMU RAM size")
-    # Preserve TMPDIR for the SD hard link, but keep the private socket
-    # below the Unix address limit even in a deeply nested build tree.
-    with (tempfile.TemporaryDirectory() as tmp, tempfile.TemporaryDirectory(dir="/tmp") as debug,
+    # The SD backing file must be hard-linked, even when TMPDIR is tmpfs.
+    # Keep the debugger socket short independently of the build directory.
+    card = dw_card if dw_card is not None else synthetic_sd
+    parent = None
+    if card is not None and not card.is_symlink() and card.is_file():
+        if card.stat().st_dev != Path(tempfile.gettempdir()).stat().st_dev:
+            parent = card.absolute().parent
+    with (tempfile.TemporaryDirectory(dir=parent) as tmp, tempfile.TemporaryDirectory(dir="/tmp") as debug,
           socket.socket(socket.AF_UNIX) as sock):
         address = str(Path(debug) / "stop")
         (Path(tmp) / "probe").write_bytes(payload)

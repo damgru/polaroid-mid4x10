@@ -3982,8 +3982,11 @@ to both success and failure. This tests sector reads from the file,
 not a real controller's capacity response.
 
 For QEMU add `--dw-gib 8` to the stored-ID-block `--dw-card` command.
-Set `TMPDIR="$PRIVATE"` and export it before launching so the temporary
-SD hard link and backing file share a filesystem. Use the current
+The QEMU handoff uses a private temporary directory next to the SD
+image if TMPDIR is on a different filesystem. Allow writes in the image
+directory or export TMPDIR on the same filesystem as the image. This
+keeps the hard link without copying the card. The debugger socket stays
+under /tmp. Use the current
 timer1-capable emulator. The builder now grows the image before
 MiniLoader starts. It reopens that file read-only for the boot block,
 metadata, four U-Boot copies, PARM, misc, kernel, ramdisk and device

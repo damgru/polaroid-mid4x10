@@ -1,0 +1,20 @@
+{
+  "tadu": 2,
+  "id": "t-becca2b7-d38a-43f7-a6cc-dac2ce2ae1d9",
+  "title": "Use same filesystem for QEMU hardlink of DW SD image when TMPDIR is tmpfs",
+  "state": "done",
+  "category": "general",
+  "type": "task",
+  "priority": "high",
+  "kind": "task",
+  "created": "2027-01-01",
+  "started": "2027-01-01",
+  "assignees": [
+    "agent:codex"
+  ],
+  "closed": "2027-01-01",
+  "result": "Use same filesystem for QEMU hardlink of DW SD image when TMPDIR is tmpfs",
+  "evidence": [
+    "Reproduced EXDEV in DW wrong-capacity simulation when TMPDIR used tmpfs. With the new directory selection the guest completed that guard. Regression exercises real hard links for DW and synthetic SD across /tmp and /dev/shm, removes scratch paths after interrupted launch, retains snapshot mode. Handoff and SD batch 75 passed, 27 skips."
+  ]
+}
