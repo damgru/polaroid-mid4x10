@@ -256,3 +256,18 @@ startup work. These are elapsed intervals including scheduling delays.
 They do not measure background work to completion. A missing, duplicate
 or inconsistent sample leaves the original timeline and JSON summary
 available without a breakdown.
+
+The first four-core ARMv7 sample with 1 GiB and deferred scanner DRM
+reported the following intervals in microseconds.
+
+| Services | Scanner | Databases | Picker | Helpers | Volumes | AppOps | Finish |
+| ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: |
+| 313248 | 659046 | 411013 | 3097706 | 296814 | 38337 | 933370 | 812839 |
+
+The provider attached 26.171 s after the initial request. The mount
+timed out at +30.576 s, before onCreate returned. The first connection
+arrived at +35.623 s. A retry at +42.610 s started FUSE at +42.710 s
+and Java confirmed primary recovery at +52.622 s. The picker interval
+includes URI resolution setup and accounts for 47% of onCreate. Even
+eliminating that whole interval would not explain the delay before
+attachment. Separate process startup from picker work in comparisons.

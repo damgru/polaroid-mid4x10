@@ -3348,8 +3348,14 @@ crop and three YUV planes. The reader checks every visible sample using
 the plane position, row stride and pixel stride.
 
 Both APKs passed v3 verification and asset readback. Host tests exercised
-six plane layouts and FFmpeg output. A full guest result through the
-MediaCodec service is still pending.
+six plane layouts and FFmpeg output. In a separate four-core ARMv7
+guest with 1 GiB RAM and the emulated DW SD controller, user 0 completed
+boot. The shell installed the APK and launched CHAIN. The log passed
+`check_codec_probe.py --chain` for c2.android.avc.decoder, all 32 Images
+(14,745,600 visible samples), timestamps from 1,000,000 to 2,240,000 us
+and EOS. Codec2 created input pool 17 with allocator 16, so this run
+does not satisfy the optional `--basic-input` check for pool 0.
+The test did not display these Images or use the RK3126 VPU.
 
 #### AVC output to a Surface
 

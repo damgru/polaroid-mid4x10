@@ -2,7 +2,7 @@
   "tadu": 2,
   "id": "t-b0585b16-f37e-4472-99a7-b9075f7dec1a",
   "title": "Decode 32 predicted H.264 frames through Android MediaCodec and verify Image planes",
-  "state": "in_progress",
+  "state": "done",
   "category": "general",
   "type": "task",
   "priority": "high",
@@ -14,5 +14,10 @@
   ],
   "notes": [
     "Both APK variants v3 verified and all 6 or 40 assets compared. JDK tests cover six plane layouts. 97 checks passed, 54 skipped for external fixtures. Fresh DW snapshot booted kernel with chain APK staged, waiting for user 0 and MediaCodec results."
+  ],
+  "closed": "2027-01-01",
+  "result": "Decode 32 predicted H.264 frames through Android MediaCodec and verify Image planes",
+  "evidence": [
+    "User 0 finished boot in 1 GiB ARMv7 DW guest. Shell install and CHAIN launch succeeded. check_codec_probe --chain passed all 32 YUV images, PTS and EOS for c2.android.avc.decoder. Input pool 17, not basic pool 0."
   ]
 }
