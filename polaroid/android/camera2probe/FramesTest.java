@@ -11,6 +11,10 @@ public final class FramesTest {
     }
 
     static int[] image(Frames frames, int slot, long time, int corrupt) {
+        return image(frames, slot, time, corrupt, false);
+    }
+
+    static int[] image(Frames frames, int slot, long time, int corrupt, boolean reuse) {
         ByteBuffer y = ByteBuffer.allocateDirect(672 * 479 + 640);
         ByteBuffer uv = ByteBuffer.allocateDirect(672 * 239 + 640);
         for (int row = 0; row < 480; ++row)
@@ -24,7 +28,7 @@ public final class FramesTest {
                 Frames.plane(uv.position(1), 672, 2, false)};
         assert uv.position() == 1;
         if (corrupt >= 0) data[corrupt][data[corrupt].length - 1] ^= 1;
-        return frames.image(time, data[0], data[1], data[2]);
+        return frames.image(time, data[0], data[1], data[2], reuse);
     }
 
     private static void jpeg() {
@@ -130,6 +134,17 @@ public final class FramesTest {
     public static void main(String[] args) {
         paired();
         repeating();
+        Frames cached = new Frames(false, true);
+        int[] first = image(cached, 1, 100, -1, true);
+        assert first != null && image(cached, 1, 101, -1, true) == null;
+        int[] second = image(cached, 0, 102, -1, true);
+        assert second != null && !java.util.Arrays.equals(first, second);
+        assert image(cached, 0, 103, -1, true) == null;
+        assert cached.count() == 4;
+        for (int plane = 0; plane < 3; ++plane) {
+            int channel = plane;
+            rejects(() -> image(cached, 0, 104 + channel, channel, true));
+        }
         jpeg();
         Frames f = new Frames();
         f.result(0, 100);

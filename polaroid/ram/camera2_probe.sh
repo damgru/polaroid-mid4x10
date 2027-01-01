@@ -8,6 +8,7 @@ case "$*" in
     suite) suite=1; set -- ;;
     paired) set -- --ez paired true ;;
     jpeg) set -- --ez jpeg true ;;
+    window) set -- --ez window true --ez repeat true ;;
     repeat) set -- --ez repeat true ;;
     *) exit 2 ;;
 esac

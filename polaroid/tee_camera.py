@@ -17,7 +17,8 @@ CAMERA_ERROR = re.compile(
 SHELL_ERROR = re.compile(rb"^MID4X10-camera2-error\r*$", re.M)
 
 
-def check_frames(log, *, jpeg=False, repeat=False, query=False, paired=False):
+def check_frames(log, *, jpeg=False, repeat=False, query=False, paired=False, window=False):
+    require(not window or repeat, "Camera2 window requires repeating preview")
     require(sum((jpeg, repeat, paired)) <= 1, "conflicting Camera2 modes")
     pids = PID.findall(log)
     require(len(pids) == 1, "expected one Camera2 client")
@@ -44,12 +45,15 @@ def check_frames(log, *, jpeg=False, repeat=False, query=False, paired=False):
                            config, b"REPEAT minimum=8" if repeat else b"BURST 2"],
             "incomplete Camera2 preview")
     results, images, slots = [], [], set()
+    pending_windows = []
     stopped = ended = False
     for msg in events[5:-1]:
         result = re.fullmatch(rb"RESULT frame=(\d+) timestamp=([1-9]\d*)", msg)
         if result:
             require(not ended, "result after Camera2 sequence completion")
             results.append(tuple(map(int, result.groups())))
+        elif window and msg.startswith(b"WINDOW "):
+            require(pending_windows and msg == pending_windows.pop(0), "unexpected Camera2 window sample")
         elif repeat and msg == b"STOP":
             require(not stopped and len(slots) == 2 and min(len(results), len(images)) >= 8,
                     "invalid Camera2 stop")
@@ -64,8 +68,13 @@ def check_frames(log, *, jpeg=False, repeat=False, query=False, paired=False):
             require(image, "invalid Camera2 image")
             images.append(int(image[1]))
             if repeat:
+                # PixelCopy callbacks may trail sequence completion. Expect
+                # only the first image from each DMA slot, in capture order.
+                if window and image[2] not in slots:
+                    pending_windows.append(b"WINDOW pixels=307200 timestamp=%s slot=%s" % image.groups())
                 slots.add(image[2])
     if repeat:
+        require(not pending_windows, "missing Camera2 window sample")
         require(ended and 8 <= len(images) <= 64 and
                 events[-1] == b"PASS front 640x480 YUV_420_888 repeating=%d" % len(images),
                 "incomplete Camera2 repeating preview")
@@ -76,8 +85,8 @@ def check_frames(log, *, jpeg=False, repeat=False, query=False, paired=False):
             "Camera2 timestamp mismatch")
 
 
-def check_session(log, *, jpeg=False, repeat=False, query=False, paired=False):
-    check_frames(log, jpeg=jpeg, repeat=repeat, query=query, paired=paired)
+def check_session(log, *, jpeg=False, repeat=False, query=False, paired=False, window=False):
+    check_frames(log, jpeg=jpeg, repeat=repeat, query=query, paired=paired, window=window)
     events = list(MESSAGE.finditer(log))
     require(not SHELL_ERROR.search(log) and not CAMERA_ERROR.search(log, events[0].start()),
             "Camera2 service or shell error")
@@ -110,9 +119,11 @@ def check_suite(log, *, query=False):
 
 
 class Camera:
-    def __init__(self, *, jpeg=False, repeat=False, suite=False, query=False, paired=False):
+    def __init__(self, *, jpeg=False, repeat=False, suite=False, query=False, paired=False, window=False):
         self.offset = None
         require(not query or suite, "Camera2 query requires suite")
+        require(not window or repeat, "Camera2 window requires repeating preview")
+        self.window = window
         self.query = query
         self.suite = suite
         require(sum((jpeg, repeat, suite, paired)) <= 1, "conflicting Camera2 modes")
@@ -132,7 +143,8 @@ class Camera:
                 stream.write(b"sh /system/etc/camera2_probe.bin " + mode + b" || echo MID4X10-camera2-error\n")
                 stream.flush()
                 return False
-            mode = b" paired" if self.paired else b" jpeg" if self.jpeg else b" repeat" if self.repeat else b""
+            mode = (b" window" if self.window else b" repeat" if self.repeat else
+                    b" paired" if self.paired else b" jpeg" if self.jpeg else b"")
             stream.write(b"sh /system/etc/camera2_probe.bin" + mode + b" && "
                          b"logcat -v brief -s MidCamera2Probe:I CameraService:I MidCameraHAL:E "
                          b"CameraDeviceClient:E Camera3-Device:E Camera3-OutputStream:E AndroidRuntime:E "
@@ -163,4 +175,5 @@ class Camera:
         if self.suite:
             check_suite(log[self.offset:], query=self.query)
         else:
-            check_session(log[self.offset:], jpeg=self.jpeg, repeat=self.repeat, paired=self.paired)
+            check_session(log[self.offset:], jpeg=self.jpeg, repeat=self.repeat, paired=self.paired,
+                          window=self.window)

@@ -94,6 +94,12 @@ class CameraSuiteShellTest(unittest.TestCase):
         self.assertEqual(len(calls), 1)
         self.assertTrue(calls[0].startswith("package list "))
 
+    def test_window_requests_repeating_preview(self):
+        result, calls = self.run_suite(mode="window")
+        self.assertEqual(result.returncode, 0, result.stderr)
+        self.assertEqual(result.stdout.strip(), "MID4X10-camera2-pid=443")
+        self.assertTrue(calls[-1].endswith("/.Probe --ez window true --ez repeat true"))
+
     def test_paired_launch_uses_a_single_intent(self):
         result, calls = self.run_suite(mode="paired")
         self.assertEqual(result.returncode, 0, result.stderr)

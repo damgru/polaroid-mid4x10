@@ -3,6 +3,8 @@ package org.mid4x10.camera2probe;
 import android.app.Activity;
 import android.content.pm.PackageManager;
 import android.graphics.Bitmap;
+import android.graphics.Rect;
+import android.view.PixelCopy;
 import android.graphics.ImageFormat;
 import android.graphics.ImageDecoder;
 import android.hardware.camera2.*;
@@ -23,12 +25,21 @@ import java.io.IOException;
 import java.nio.ByteBuffer;
 import java.util.Arrays;
 import java.util.ArrayList;
+import java.util.concurrent.atomic.AtomicReference;
 
 public final class Probe extends Activity {
     private static final String TAG = "MidCamera2Probe";
     private Frames frames;
     private boolean jpeg, repeat, paired, stopped;
     private int sequenceId;
+    private boolean window;
+    // The test sensor has two deterministic patterns. Verify every plane
+    // but allocate at most one immutable VGA bitmap per pattern.
+    private final Bitmap[] patterns = new Bitmap[2];
+    private final AtomicReference<Bitmap> latest = new AtomicReference<>();
+    private final ArrayList<Runnable> samples = new ArrayList<>(2);
+    private int confirmed, completedCount;
+    private Bitmap copied;
     private final Handler main = new Handler(Looper.getMainLooper());
     private final HandlerThread worker = new HandlerThread(TAG);
     private Handler pixels;
@@ -38,6 +49,10 @@ public final class Probe extends Activity {
     private ImageView preview;
     private TextView status;
     private boolean done, started;
+    private final Runnable display = () -> {
+        Bitmap bitmap = latest.getAndSet(null);
+        if (!done && bitmap != null) preview.setImageBitmap(bitmap);
+    };
     private final Runnable timeout = () -> fail("timeout");
 
     private void report(String text) {
@@ -85,10 +100,13 @@ public final class Probe extends Activity {
         repeat = getIntent().getBooleanExtra("repeat", false);
         paired = getIntent().getBooleanExtra("paired", false);
         if ((repeat && jpeg) || (paired && (jpeg || repeat))) { fail("conflicting modes"); return; }
+        window = getIntent().getBooleanExtra("window", false);
+        if (window && !repeat) { fail("window requires repeat"); return; }
+        if (window) preview.setScaleType(ImageView.ScaleType.CENTER);
         jpeg |= paired;
         frames = new Frames(jpeg, repeat, paired);
         report("START front 640x480 " + (paired ? "YUV_420_888+JPEG" : jpeg ? "JPEG" : "YUV_420_888"));
-        main.postDelayed(timeout, 120000);
+        main.postDelayed(timeout, window ? 240000 : 120000);
         if (checkSelfPermission(android.Manifest.permission.CAMERA) != PackageManager.PERMISSION_GRANTED) {
             fail("permission");
             return;
@@ -235,14 +253,60 @@ public final class Probe extends Activity {
                     throw new IllegalArgumentException("Wrong decoded size");
                 Log.i(TAG, "JPEG bytes=" + data.length + " timestamp=" + time + " decoded=640x480");
             } else {
-                int[] rgb = frames.image(time, copy(p[0], true), copy(p[1], false), copy(p[2], false));
-                bitmap = paired ? null : Bitmap.createBitmap(rgb, Frames.WIDTH, Frames.HEIGHT, Bitmap.Config.ARGB_8888);
+                int[] rgb = frames.image(time, copy(p[0], true), copy(p[1], false), copy(p[2], false), repeat);
+                bitmap = rgb == null ? null : Bitmap.createBitmap(rgb, Frames.WIDTH, Frames.HEIGHT, Bitmap.Config.ARGB_8888);
                 Log.i(TAG, "IMAGE bytes=460800 timestamp=" + time +
                         (repeat || paired ? " slot=" + frames.slot() : ""));
             }
-            if (bitmap != null) main.post(() -> { if (!done) preview.setImageBitmap(bitmap); });
+            if (repeat) {
+                int slot = frames.slot();
+                if (bitmap != null) patterns[slot] = bitmap;
+                if (window) {
+                    if (bitmap != null) main.post(() -> queueSample(bitmap, time, slot));
+                } else if (latest.getAndSet(patterns[slot]) == null) {
+                    main.post(display);
+                }
+            } else if (bitmap != null) main.post(() -> { if (!done) preview.setImageBitmap(bitmap); });
             progress();
         } catch (IOException | RuntimeException e) { main.post(() -> fail("image " + e)); }
+    }
+
+    // Sample one pattern at a time. PixelCopy reads the submitted window,
+    // which can lag behind both the ImageReader and the main thread.
+    private void queueSample(Bitmap expected, long time, int slot) {
+        if (done) return;
+        samples.add(() -> {
+            expected.setDensity(Bitmap.DENSITY_NONE);
+            preview.setImageBitmap(expected);
+            status.setText("Camera2   •   QEMU   •   YUV 640×480   •   slot " + slot);
+            preview.postOnAnimation(() -> preview.postOnAnimation(() -> sample(expected, time, slot, 0)));
+        });
+        if (confirmed == samples.size() - 1) samples.get(confirmed).run();
+    }
+
+    private void sample(Bitmap expected, long time, int slot, int attempt) {
+        if (done) return;
+        int w = Frames.WIDTH, h = Frames.HEIGHT;
+        if (preview.getWidth() < w || preview.getHeight() < h) { fail("preview clipped"); return; }
+        int[] origin = new int[2];
+        preview.getLocationInWindow(origin);
+        int x = origin[0] + Math.round((preview.getWidth() - w) / 2f);
+        int y = origin[1] + Math.round((preview.getHeight() - h) / 2f);
+        if (copied == null) copied = Bitmap.createBitmap(w, h, Bitmap.Config.ARGB_8888);
+        try {
+            PixelCopy.request(getWindow(), new Rect(x, y, x + w, y + h), copied, result -> {
+                if (done) return;
+                if (result != PixelCopy.SUCCESS || !expected.sameAs(copied)) {
+                    if (attempt >= 15) { fail("window mismatch result=" + result); return; }
+                    main.postDelayed(() -> sample(expected, time, slot, attempt + 1), 500);
+                    return;
+                }
+                Log.i(TAG, "WINDOW pixels=" + (w * h) + " timestamp=" + time + " slot=" + slot);
+                ++confirmed;
+                if (confirmed < samples.size()) samples.get(confirmed).run();
+                else if (completedCount > 0) pass(completedCount);
+            }, main);
+        } catch (RuntimeException e) { fail("window " + e); }
     }
 
     private void progress() {
@@ -262,6 +326,7 @@ public final class Probe extends Activity {
 
     private void pass(int count) {
         if (done) return;
+        if (window && confirmed != 2) { completedCount = count; return; }
         report(repeat ? "PASS front 640x480 YUV_420_888 repeating=" + count
                 : paired ? "PASS front 640x480 YUV_420_888+JPEG frames=1 quality=" + Frames.QUALITY
                 : jpeg ? "PASS front 640x480 JPEG frames=1 quality=" + Frames.QUALITY

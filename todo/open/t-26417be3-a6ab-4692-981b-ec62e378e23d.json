@@ -1,0 +1,15 @@
+{
+  "tadu": 2,
+  "id": "t-26417be3-a6ab-4692-981b-ec62e378e23d",
+  "title": "Verify rendered Camera2 preview with PixelCopy and bound queued display bitmaps on ARM",
+  "state": "in_progress",
+  "category": "general",
+  "type": "task",
+  "priority": "high",
+  "kind": "task",
+  "created": "2027-01-01",
+  "started": "2027-01-01",
+  "assignees": [
+    "agent:codex"
+  ]
+}

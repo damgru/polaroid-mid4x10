@@ -183,3 +183,25 @@ It waited for that image, reported PASS and disconnected cleanly.
 The live observer and a separate log replay both passed. The screen
 capture ended on the splash screen, so this run verifies frame delivery
 and shutdown only.
+
+### Check two rendered preview patterns
+
+Use `--dw-camera-repeat --dw-camera-window` with `--dw-camera2 PROVIDER APK`
+or run `sh /system/etc/camera2_probe.bin window` on a fresh prepared guest.
+Restage the shell and APK together. An earlier shell rejects the argument
+and an earlier APK cannot provide the two required WINDOW messages.
+
+The virtual sensor produces two deterministic patterns. In repeat mode
+the app verifies all YUV samples before reusing a pattern. This bounds
+the cached ARGB content to two VGA bitmaps (2400 KiB total), independent
+of the number of frames. The ordinary mode presents the latest available
+frame when the UI catches up. Do not reuse this pattern cache for real
+sensor data.
+
+The window test centers the preview without scaling. It keeps the first
+image from each distinct slot on screen until PixelCopy reads back all
+307200 matching pixels from the activity window. The host checks both
+timestamps and slot IDs against the first corresponding ImageReader
+events in order, then requires sequence completion, PASS and disconnect.
+This measures correctness of the two rendered samples, not display rate
+or physical panel output.

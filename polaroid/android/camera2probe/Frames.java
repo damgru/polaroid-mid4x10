@@ -107,6 +107,10 @@ final class Frames {
     }
 
     int[] image(long time, byte[] y, byte[] u, byte[] v) {
+        return image(time, y, u, v, false);
+    }
+
+    int[] image(long time, byte[] y, byte[] u, byte[] v, boolean reusePatterns) {
         if ((!paired && images.length == 1) || y.length != WIDTH * HEIGHT || u.length != y.length / 4 || v.length != u.length)
             throw new IllegalArgumentException("Wrong plane size");
         // The first luma sample identifies the virtual DMA slot. A dropped
@@ -122,14 +126,15 @@ final class Frames {
             check(imageCount, time, images, results);
         }
         // The paired still displays only the decoded JPEG.
-        int[] rgb = paired ? null : new int[y.length];
+        boolean cached = repeat && reusePatterns && (slots & (1 << slot)) != 0;
+        int[] rgb = paired || cached ? null : new int[y.length];
         for (int r = 0; r < HEIGHT; ++r) {
             for (int x = 0; x < WIDTH; ++x) {
                 int i = r * WIDTH + x, j = (r / 2) * (WIDTH / 2) + x / 2;
                 if (y[i] != (byte)(r + x + slot) || u[j] != (byte)(64 + r / 2 + slot)
                         || v[j] != (byte)(193 + (x & ~1) + slot))
                     throw new IllegalArgumentException("Unexpected YUV sample at " + x + "," + r);
-                if (paired) continue;
+                if (rgb == null) continue;
                 // Display the received samples, using limited-range BT.601 for preview.
                 int c = 298 * ((y[i] & 255) - 16), d = (u[j] & 255) - 128, e = (v[j] & 255) - 128;
                 rgb[i] = 0xff000000 | clamp(c + 409 * e) << 16 |

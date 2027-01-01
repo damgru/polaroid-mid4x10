@@ -173,6 +173,44 @@ class CameraTest(unittest.TestCase):
                 early(Path("unused"), dw_camera_repeat=True, **args)
 
     @patch("tee_image.verify_desktop")
+    def test_window_samples_follow_first_image_of_each_slot(self, desktop):
+        with self.assertRaisesRegex(ValueError, "requires repeating"):
+            Camera(window=True)
+        with self.assertRaisesRegex(ValueError, "requires repeating"):
+            check_frames(report(), window=True)
+        stream = BytesIO()
+        with self.assertRaisesRegex(ValueError, "requires --dw-camera-repeat"):
+            early(Path("unused"), dw_camera_window=True)
+        camera = Camera(repeat=True, window=True)
+        self.assertFalse(camera.observe(b"MID4X10-window-end\r\n", stream))
+        self.assertIn(b"camera2_probe.bin window &&", stream.getvalue())
+
+        def line(msg):
+            return b"I/MidCamera2Probe(  442): " + msg + b"\r\n"
+
+        prefix = connected(report().split(b"BURST 2")[0]) + b"REPEAT minimum=8\r\n"
+        frames = [line(b"IMAGE bytes=460800 timestamp=%d slot=%d" % (100 + i, slot)) +
+                  line(b"RESULT frame=%d timestamp=%d" % (i, 100 + i))
+                  for i, slot in enumerate((1, 1, 0, 0, 1, 0, 1, 0))]
+        first = line(b"WINDOW pixels=307200 timestamp=100 slot=1")
+        second = line(b"WINDOW pixels=307200 timestamp=102 slot=0")
+        stop = line(b"STOP") + line(b"SEQUENCE last=7")
+        end = line(b"PASS front 640x480 YUV_420_888 repeating=8") + CLOSE
+        body = b"".join(frames) + stop
+        for valid in (frames[0] + first + b"".join(frames[1:]) + stop + second, body + first + second):
+            check_session(prefix + valid + end, repeat=True, window=True)
+            with self.assertRaises(ValueError):
+                check_session(prefix + valid + end, repeat=True)
+        for invalid in (body, body + first, body + first * 2 + second, body + second + first,
+                        first + body + second, frames[0] + first + second + b"".join(frames[1:]) + stop,
+                        body + first.replace(b"100", b"101") + second,
+                        body + first + second.replace(b"102", b"103"),
+                        body + first + second.replace(b"slot=0", b"slot=1"),
+                        body + first.replace(b"307200", b"307199") + second):
+            with self.assertRaises(ValueError):
+                check_session(prefix + invalid + end, repeat=True, window=True)
+
+    @patch("tee_image.verify_desktop")
     def test_three_modes_share_one_service(self, desktop):
         def mode(name, pid, messages):
             log = b"MID4X10-camera2-pid=442\r\n" + b"".join(
