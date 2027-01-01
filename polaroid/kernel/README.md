@@ -1099,7 +1099,7 @@ profile enables the physical radio pins.
 Use a fresh output and source export as above, also leaving the stock
 Linux Silead driver unmodified. The `--radio-touch` prefix checks its
 source against `mid4x10-silead-source.sha256`, then applies the resume,
-frame and power-word patches in `$RNG_SD_OUT.radio-touch-linux`.
+frame, power-word and read-word patches in `$RNG_SD_OUT.radio-touch-linux`.
 The DT gains the local firmware name and resume quirk. The controller
 stays disabled with no compatible string or power GPIO.
 
@@ -1696,6 +1696,34 @@ at 0xbc and a successful recovery. Omitting `stock_resume` still tests
 failure at 0xe0. In all three patched runs two F12 triggers produced
 one gesture with five synchronization events and three contact starts
 and releases. These runs do not establish the physical reset sequence.
+
+For the combined resume test, apply the read-word patch after power-word,
+before rebuilding the driver and test module. The radio-touch SD build
+already applies these patches.
+
+```sh
+git -C "$LINUX" apply --unidiff-zero "$PWD/polaroid/kernel/mid4x10-silead-read-word.patch"
+```
+
+On QEMU virt use `qmp_once=1 resume_test=1 stock_resume=1 resume_fault=1 status_fault=1`.
+ID (0xfc) and status (0xb0) require four bytes. A failed resume read
+gets one more read after the normal command delay. Only a complete
+non-ready status triggers firmware reload. If the second read fails,
+the driver returns the error with the IRQ masked until a later resume.
+An I2C error on the older driver triggered a firmware write rejected
+by the adapter. The patched driver passed seven extra cycles without
+any new firmware writes. These cover a transient bus error, repeated
+0 to 3 byte responses, a persistent bus error and a successful recovery.
+The adapter counted twelve power writes including the earlier reset
+test. The gesture produced three contact starts, three releases and
+five sync events.
+
+With status_fault omitted, each updated module worked with its older
+counterpart. The new fault test requires both. Three separate QEMU
+probe injections rejected a short ID and a short status with EIO and
+preserved EREMOTEIO on an ID read failure. Short replies came from a
+simulated native SMBus callback. These tests do not establish which
+faults occur on the physical RK3126 adapter.
 
 The IRQ test lets the stock driver size its buffer (24 bytes), then
 simulates the work queue and reads of register 0x80. The ARM worker

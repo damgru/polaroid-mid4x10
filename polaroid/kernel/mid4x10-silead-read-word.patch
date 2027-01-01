@@ -1,0 +1,55 @@
+--- a/drivers/input/touchscreen/silead.c
++++ b/drivers/input/touchscreen/silead.c
+@@ -487 +487 @@
+-static u32 silead_ts_get_status(struct i2c_client *client)
++static int silead_ts_read_word(struct i2c_client *client, u8 reg, u32 *value)
+@@ -489,2 +489,2 @@
+-	int error;
+-	__le32 status;
++	__le32 raw;
++	int ret;
+@@ -492,6 +492,5 @@
+-	error = i2c_smbus_read_i2c_block_data(client, SILEAD_REG_STATUS,
+-					      sizeof(status), (u8 *)&status);
+-	if (error < 0) {
+-		dev_err(&client->dev, "Status read error %d\n", error);
+-		return error;
+-	}
++	ret = i2c_smbus_read_i2c_block_data(client, reg, sizeof(raw), (u8 *)&raw);
++	if (ret < 0)
++		return ret;
++	if (ret != sizeof(raw))
++		return -EIO;
+@@ -499 +498,2 @@
+-	return le32_to_cpu(status);
++	*value = le32_to_cpu(raw);
++	return 0;
+@@ -505 +504,0 @@
+-	__le32 chip_id;
+@@ -508,3 +507,2 @@
+-	error = i2c_smbus_read_i2c_block_data(client, SILEAD_REG_ID,
+-					      sizeof(chip_id), (u8 *)&chip_id);
+-	if (error < 0)
++	error = silead_ts_read_word(client, SILEAD_REG_ID, &data->chip_id);
++	if (error)
+@@ -513 +510,0 @@
+-	data->chip_id = le32_to_cpu(chip_id);
+@@ -584 +581,3 @@
+-	status = silead_ts_get_status(client);
++	error = silead_ts_read_word(client, SILEAD_REG_STATUS, &status);
++	if (error)
++		return dev_err_probe(&client->dev, error, "Status read failed\n");
+@@ -773 +772,2 @@
+-	int error, status;
++	int error;
++	u32 status;
+@@ -792 +792,8 @@
+-	status = silead_ts_get_status(client);
++	/* A failed bus read is not evidence that the controller lost firmware. */
++	error = silead_ts_read_word(client, SILEAD_REG_STATUS, &status);
++	if (error) {
++		usleep_range(SILEAD_CMD_SLEEP_MIN, SILEAD_CMD_SLEEP_MAX);
++		error = silead_ts_read_word(client, SILEAD_REG_STATUS, &status);
++		if (error)
++			return error;
++	}

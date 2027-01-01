@@ -23,6 +23,10 @@ module_param(resume_test, bool, 0400);
 static bool resume_fault;
 module_param(resume_fault, bool, 0400);
 static bool fail_reset;
+static bool status_fault;
+module_param(status_fault, bool, 0400);
+static unsigned int faulty_reads, fw_attempts;
+static int status_result;
 static bool stock_resume;
 module_param(stock_resume, bool, 0400);
 static unsigned int power_writes;
@@ -110,6 +114,7 @@ static int transfer(struct i2c_adapter *bus, struct i2c_msg *msg, int count)
 			return -EIO;
 		}
 		if (msg[0].len == 5) {
+			fw_attempts++;
 			if (!valid_record(reg, get_unaligned_le32(msg[0].buf + 1)))
 				return -EINVAL;
 			records++;
@@ -156,7 +161,27 @@ static u32 functionality(struct i2c_adapter *bus)
 	return I2C_FUNC_I2C | I2C_FUNC_SMBUS_EMUL;
 }
 
+/* Only native SMBus can report a short byte count to the client.
+ * Fall back to the existing I2C emulation for all ordinary operations.
+ */
+static int status_xfer(struct i2c_adapter *bus, u16 addr, unsigned short flags,
+		       char rw, u8 reg, int size, union i2c_smbus_data *data)
+{
+	if (!faulty_reads || reg != 0xb0 || rw != I2C_SMBUS_READ ||
+	    size != I2C_SMBUS_I2C_BLOCK_DATA)
+		return -EOPNOTSUPP;
+	if (addr != 0x40 || data->block[0] != 4)
+		return -EINVAL;
+	faulty_reads--;
+	if (status_result < 0)
+		return status_result;
+	data->block[0] = status_result;
+	memset(&data->block[1], 0x5a, status_result);
+	return 0;
+}
+
 static const struct i2c_algorithm algorithm = {
+	.smbus_xfer = status_xfer,
 	.xfer = transfer,
 	.functionality = functionality,
 };
@@ -381,6 +406,46 @@ static struct virtio_driver gate = {
 };
 #endif
 
+#ifdef CONFIG_PM_SLEEP
+/* One transient error, then four incomplete words and a transport error,
+ * each followed by a retry. The final clean resume must restore touch.
+ */
+static int __init check_status_faults(struct device *dev, struct irq_data *data)
+{
+	static const int results[] = { -EREMOTEIO, 0, 1, 2, 3, -EREMOTEIO, 4 };
+	unsigned int writes = fw_attempts;
+	unsigned int ready = ready_reads;
+	unsigned int i;
+
+	for (i = 0; i < ARRAY_SIZE(results); i++) {
+		int expected = 0;
+		int ret;
+
+		ret = pm_generic_suspend(dev);
+		if (ret || !irqd_irq_disabled(data))
+			return -EIO;
+		status_result = results[i];
+		if (!i) {
+			faulty_reads = 1;
+		} else if (status_result != 4) {
+			faulty_reads = 2;
+			expected = status_result < 0 ? status_result : -EIO;
+		}
+		ret = pm_generic_resume(dev);
+		if (!expected)
+			ready++;
+		if (ret != expected || faulty_reads || fw_attempts != writes ||
+		    ready_reads != ready || irqd_irq_disabled(data) != !!expected) {
+			pr_err("mid4x10: status fault case %u returned %d, expected %d\n",
+			       i, ret, expected);
+			return -EINVAL;
+		}
+	}
+	pr_info("mid4x10: short status and bus errors handled without firmware writes, IRQ restored\n");
+	return 0;
+}
+#endif
+
 /* Exercise the real driver's callbacks before making the IRQ trigger
  * available. No system sleep, regulator changes or physical I2C bus.
  */
@@ -428,6 +493,8 @@ static int __init check_resume(struct device *dev)
 		}
 		pr_info("mid4x10: next resume restored IRQ after reset error\n");
 	}
+	if (status_fault)
+		return check_status_faults(dev, data);
 	return 0;
 #else
 	return -EOPNOTSUPP;
@@ -452,7 +519,7 @@ static int __init touch_test_init(void)
 	}
 	if (raw_axes && (qmp_once || replay))
 		return -EINVAL;
-	if ((qmp_once && replay) || (resume_fault && !resume_test))
+	if ((qmp_once && replay) || ((resume_fault || status_fault) && !resume_test))
 		return -EINVAL;
 	if (qmp_once && (!IS_REACHABLE(CONFIG_VIRTIO) || IS_ENABLED(CONFIG_VIRTIO_INPUT)))
 		return -EOPNOTSUPP;
@@ -476,7 +543,7 @@ static int __init touch_test_init(void)
 		}
 		if (stock_resume) {
 			/* Retained, lost, reload retry, optional fault and recovery. */
-			if (power_writes != (resume_fault ? 5 : 3)) {
+			if (power_writes != (resume_fault ? 5 : 3) + (status_fault ? 7 : 0)) {
 				ret = -EINVAL;
 				goto drop_adapter;
 			}

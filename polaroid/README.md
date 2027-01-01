@@ -2419,11 +2419,11 @@ Do not publish the captures. These tests cover Health HAL reporting.
 BatteryService, the status bar and charging hardware need separate checks.
 
 **Disposable Silead integration test.** Before building the Android SD
-kernel above, apply the three driver patches to a fresh private Linux
+kernel above, apply the four driver patches to a fresh private Linux
 7.3.9 tree with the LVDS fixes. Keep the firmware outside the repository.
 
 ```sh
-for change in resume frames power-word; do
+for change in resume frames power-word read-word; do
     git -C "$LINUX" apply --unidiff-zero \
         "$PWD/polaroid/kernel/mid4x10-silead-$change.patch" || exit 1
 done

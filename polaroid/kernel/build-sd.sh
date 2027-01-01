@@ -117,7 +117,7 @@ if [[ -n "$radio_profile" ]]; then
         done
     fi
     if [[ $radio_profile == radio-touch ]]; then
-        for patch in resume frames power-word; do
+        for patch in resume frames power-word read-word; do
             git -C "$src" apply --unidiff-zero "$here/mid4x10-silead-$patch.patch"
         done
     fi

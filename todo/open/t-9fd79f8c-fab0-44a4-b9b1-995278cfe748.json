@@ -13,6 +13,7 @@
   ],
   "notes": [
     "Dual ARM Android 17 OP-TEE desktop with injected Silead reset failure, IRQ recovery and duplex audio APEX accepted all eight MotionEvents after two focus samples. Audio continuity passed through desktop. External QMP queries during pauses, RCU stall at 976.5 s. Replay and negative checks passed in 27 tests. Physical variant, supply and IRQ verification remain open.",
-    "Compared stock ARM resume with Linux 7.3.9. QEMU rejected short power write before optional patch. Three ARM runs passed including fault at 0xbc, retry and legacy 0xe0 error. Physical reset and calibration remain unverified."
+    "Compared stock ARM resume with Linux 7.3.9. QEMU rejected short power write before optional patch. Three ARM runs passed including fault at 0xbc, retry and legacy 0xe0 error. Physical reset and calibration remain unverified.",
+    "Linux 7.3.9 Silead on QEMU ARMv7 reloaded firmware on an injected status bus error. After read-word fix a transient error, repeated lengths 0 to 3, persistent EREMOTEIO and recovery passed with no firmware writes. Recovered IRQ and three gesture contacts, both mixed module versions worked without status_fault. Separate short ID and short status probes returned EIO and an ID NACK preserved EREMOTEIO. Physical variant and wiring still unverified."
   ]
 }
