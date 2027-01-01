@@ -1,5 +1,6 @@
 // Exercise the patched AOSP HAL with a local management socket, no radio.
 #include <cassert>
+#include <cerrno>
 #include <cstdint>
 #include <cstring>
 #include <initializer_list>
@@ -14,6 +15,31 @@ using aidl::android::hardware::bluetooth::impl::NetBluetoothMgmt;
 static int channel[2];
 static int assigned;
 static int client;
+
+// Faults are injected on the HAL thread only, never on the peer.
+static thread_local int write_count;
+static thread_local int fail_write;
+static thread_local bool interrupt_read;
+
+extern "C" ssize_t __real_write(int, const void*, size_t);
+extern "C" ssize_t __real_read(int, void*, size_t);
+
+extern "C" ssize_t __wrap_write(int fd, const void* data, size_t size) {
+    if (++write_count == fail_write) {
+        errno = fail_write == 1 ? EINTR : EIO;
+        return -1;
+    }
+    return __real_write(fd, data, size);
+}
+
+extern "C" ssize_t __wrap_read(int fd, void* data, size_t size) {
+    if (interrupt_read) {
+        interrupt_read = false;
+        errno = EINTR;
+        return -1;
+    }
+    return __real_read(fd, data, size);
+}
 
 extern "C" int __wrap_open(const char* path, int, ...) {
     assert(!strcmp(path, "/dev/rfkill"));
@@ -50,7 +76,10 @@ static void reply(std::initializer_list<uint8_t> bytes) {
     assert(write(channel[1], bytes.begin(), bytes.size()) == ssize_t(bytes.size()));
 }
 
-static void scenario(int expected, void (*peer)()) {
+static void scenario(int expected, void (*peer)(), int fault = 0) {
+    write_count = 0;
+    fail_write = fault;
+    interrupt_read = fault == 1;
     assert(socketpair(AF_UNIX, SOCK_SEQPACKET, 0, channel) == 0);
     assigned = client = -1;
     std::thread controller(peer);
@@ -88,5 +117,39 @@ int main() {
     scenario(-1, [] {
         expect_query();
         assert(shutdown(channel[1], SHUT_WR) == 0);
+    });
+    scenario(-1, [] {
+        expect_query();
+        // If the refresh fails, the last poll result (zero) is not hci0.
+        reply({1,0,255,255,5,0,3,0,0,0,0});
+    }, 2);
+    scenario(1, [] {
+        expect_query();
+        reply({4,0,1,0,0,0});
+    }, 1);  // Both send and receive interrupted once.
+    scenario(1, [] {
+        expect_query();
+        // A completion for another command cannot select a controller.
+        reply({1,0,255,255,7,0,1,0,0,1,0,2,0});
+        reply({4,0,1,0,0,0});
+    });
+    scenario(-1, [] {
+        expect_query();
+        // Controller rejected Read Index List.
+        reply({1,0,255,255,3,0,3,0,1});
+        reply({4,0,1,0,0,0});
+    });
+    scenario(-1, [] {
+        expect_query();
+        // An incomplete list is not a successful controller selection.
+        reply({1,0,255,255,7,0,3,0,0,2,0,1,0});
+        reply({4,0,1,0,0,0});
+    });
+    scenario(2, [] {
+        expect_query();
+        // Ignore an unrelated event and a nonempty Index Added.
+        reply({12,0,1,0,0,5});
+        reply({4,0,1,0,1,0,0});
+        reply({1,0,255,255,7,0,3,0,0,1,0,2,0});
     });
 }

@@ -1,0 +1,20 @@
+{
+  "tadu": 2,
+  "id": "t-70c3ba14-7def-4de8-baa2-f1560a1ed65f",
+  "title": "Prevent false Bluetooth HCI index zero after a failed management retry",
+  "state": "done",
+  "category": "general",
+  "type": "task",
+  "priority": "high",
+  "kind": "task",
+  "created": "2027-01-01",
+  "started": "2027-01-01",
+  "assignees": [
+    "agent:codex"
+  ],
+  "closed": "2027-01-01",
+  "result": "Prevent false Bluetooth HCI index zero after a failed management retry",
+  "evidence": [
+    "Previous wait patch reproduced false hci0 selection after failed refresh. Ten local management socket cases passed, ARM Android 37 vendor service relinked, delayed virtual VQ0 ROM 0 and 1 matched 88 and 96 fragments with two HCI resets and ACL echoes each."
+  ]
+}

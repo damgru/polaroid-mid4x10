@@ -4505,6 +4505,23 @@ It checks quiet waiting after an empty response, delayed attachment, timeout
 recovery, controller selection and EOF. The original source failed the quiet
 wait check. This test does not exercise UART, radio power or pairing.
 
+The updated wait patch also handles an interrupted read or write and
+returns failure when a timeout refresh cannot be sent. The prior version
+could return the last poll result (zero) as a controller index. The test
+reproduced this with a request for index 1. It also checks that unrelated
+command completions cannot select an adapter, that a rejected or incomplete
+index list fails and that an Index Added event has no payload. All ten
+local scenarios passed. Replace the earlier patch in a clean tree and
+rebuild the vendor service. No AIDL or kernel changes are required.
+
+The Android 37 ARMv7 vendor executable linked successfully. Separate
+Bionic guests compiled the same management source and tested delayed
+virtual VQ0 controllers. ROM 0 took 2,074 ms with 30 ms of thread CPU
+and ROM 1 took 2,048 ms with 31 ms of thread CPU. The expected 88 and
+96 fragments matched. Both guests passed two HCI resets and ACL echoes.
+These probes do not exercise the full Binder service or establish the
+cause of the intermittent framework timeout during boot phase 1000.
+
 The full Android 17 single-core DW guest used a fresh data overlay each
 time. All three passed both desktop checks. Only the vendor service changed
 for the third run. The controller was absent in all three. No adapter

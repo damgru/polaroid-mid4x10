@@ -10,5 +10,5 @@ printf '%s\n' '#define ALOGI(...) ((void)0)' '#define ALOGE(...) ((void)0)' > "$
 cp "$source_dir/net_bluetooth_mgmt.cpp" "$source_dir/net_bluetooth_mgmt.h" "$work/"
 patch -s -d "$work" -p4 --fuzz=0 < "$here/../mid4x10-bluetooth-wait.patch"
 c++ -std=c++20 -pthread -I"$work" "$work/net_bluetooth_mgmt.cpp" "$here/wait_test.cpp" \
-    -Wl,--wrap=open,--wrap=socket,--wrap=bind -o "$work/test"
+    -Wl,--wrap=open,--wrap=socket,--wrap=bind,--wrap=write,--wrap=read -o "$work/test"
 timeout 5 "$work/test"
