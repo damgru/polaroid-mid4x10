@@ -73,7 +73,7 @@ def protected_config(content, psk):
                            b" group=CCMP\n psk=" + psk.hex().encode() + b"\n")
 
 
-def launch_after_http(script):
+def launch_after_http(script, *, cache_limit=False):
     # Only alter the private disposable script. Keep HTTP evidence independent.
     hook = b"                    (http6) >http6.events\n"
     if script.count(hook) != 1:
@@ -82,22 +82,25 @@ def launch_after_http(script):
     before = b"    limit=12\n"
     if script.count(before) != 1:
         raise ValueError("Missing or repeated after-boot guard")
-    return script.replace(before, media_home() + before).replace(hook, launch)
+    cache = (HERE / "media-cache.sh").read_bytes() if cache_limit else b""
+    return script.replace(before, media_home() + cache + before).replace(hook, launch)
 
 
 def media_home():
     # Keep the wake-up and permission checks outside the radio transfer.
     from secure_guest import DISMISS_NONE, focus_probe
     return (b'    [ "$2" = --http-peer ] && isolated && [ "$(getenforce)" = Enforcing ] || exit 19\n'
-            b'    (' + DISMISS_NONE % 45 + focus_probe(8) + b') >/dev/null 2>&1 || {\n'
+            b'    (' + DISMISS_NONE % 45 + focus_probe(8, immediate=True) + b') >/dev/null 2>&1 || {\n'
             b'        log -p e -t MidVmMedia home-unconfirmed\n'
             b'        exit 20\n'
             b'    }\n'
             b'    log -p i -t MidVmMedia home-focused || exit 21\n')
 
 
-def android_pair(*, media=False):
+def android_pair(*, media=False, cache_limit=False):
     """Generate only the two private replacements for the guarded after-boot fixture."""
+    if cache_limit and not media:
+        raise ValueError("Cache limit requires the disposable WebView test")
     password = secrets.token_hex(16).encode("ascii")
     psk = hashlib.pbkdf2_hmac("sha1", password, b"midlab", 4096, 32)
     ap = (HERE.parent / "wifi/ap.conf").read_bytes()
@@ -108,7 +111,7 @@ def android_pair(*, media=False):
         raise ValueError("Unexpected Android hwsim template")
     ap = ap.replace(b" mode=2\n", b" mode=2\n beacon_int=300\n")
     join = script.replace(request, b"cmd wifi connect-network midlab wpa2 " + password + b" -r none")
-    return psk, protected_config(ap, psk), launch_after_http(join) if media else join
+    return psk, protected_config(ap, psk), launch_after_http(join, cache_limit=cache_limit) if media else join
 
 
 def webm_ranges(data):
@@ -149,7 +152,7 @@ def webm_header(*, media=False):
     return len(data)
 
 
-def guests(aosp, system, kernel, wpa, *, wpa2=False, android=False, webm=False, media=False):
+def guests(aosp, system, kernel, wpa, *, wpa2=False, android=False, webm=False, media=False, cache_limit=False):
     clang = aosp / "prebuilts/clang/host/linux-x86/clang-r584948"
     libc = aosp / "bionic/libc"
     crt = libc / "arch-common/bionic"
@@ -171,7 +174,7 @@ def guests(aosp, system, kernel, wpa, *, wpa2=False, android=False, webm=False, 
         raise ValueError("The Android pair requires WPA2")
     if wpa2:
         if android:
-            psk, ap, join = android_pair(media=media)
+            psk, ap, join = android_pair(media=media, cache_limit=cache_limit)
         else:
             psk = os.urandom(32)
         files.append(("ccm.ko", 0o100400, (kernel / "crypto/ccm.ko").read_bytes()))
@@ -305,7 +308,11 @@ def main():
     parser.add_argument("--webm", action="store_true", help="verify two WPA2 HTTP ranges of synthetic VP9/Opus")
     parser.add_argument("--webview-peer", action="store_true",
                         help="stage the Android WebView launch and serve WebM from the peer")
+    parser.add_argument("--cache-limit", action="store_true",
+                        help="test eight cached processes before the disposable guest connects")
     args = parser.parse_args()
+    if args.cache_limit and not args.webview_peer:
+        parser.error("--cache-limit requires --webview-peer")
     if args.webview_peer and not args.android_pair:
         parser.error("--webview-peer requires --android-pair")
     if args.webm and (not args.wpa2 or args.android_pair):
@@ -323,7 +330,8 @@ def main():
     if args.webm or args.webview_peer:
         size = webm_header(media=args.webview_peer)
     pair = guests(aosp, product / "system", kernel, wpa, wpa2=args.wpa2,
-                  android=args.android_pair, webm=args.webm, media=args.webview_peer)
+                  android=args.android_pair, webm=args.webm, media=args.webview_peer,
+                  cache_limit=args.cache_limit)
     smoke(kernel, wpa2=args.wpa2, webm=args.webm, media=args.webview_peer)
     if args.webm:
         print(f"Verified both WebM ranges ({size} bytes).")

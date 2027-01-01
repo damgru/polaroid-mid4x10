@@ -1,0 +1,17 @@
+{
+  "tadu": 2,
+  "id": "t-f81bce46-d868-4a24-815c-6fe2da24f65b",
+  "title": "Measure cached process limits during ARM WebView renderer launch and audio initialization",
+  "state": "in_progress",
+  "category": "general",
+  "type": "task",
+  "priority": "high",
+  "created": "2027-01-01",
+  "started": "2027-01-01",
+  "assignees": [
+    "agent:codex"
+  ],
+  "notes": [
+    "Two baseline runs validated. LMKD reported 9 versus 1 kill between provider and VP9 readiness. A separate disposable hwsim boot now tests a limit of eight with ActivityManager readback. Expanded host suite passed 266, skipped 53."
+  ]
+}

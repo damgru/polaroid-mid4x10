@@ -263,6 +263,13 @@ class GuestTests(unittest.TestCase):
         peer = (b"PEER134 listening\nPEER134 exact request and reply\nPEER134 media listening\n"
                 b"MEDIA accepted\nMEDIA source-ok\nMEDIA headers\nMEDIA reply-206\nMEDIA partial-body\n")
         self.assertTrue(peer_range(log, peer))
+        marker = shell + b"MidVmMedia: cache-limit-8\n"
+        limited = log.replace(shell + b"MidWifiGate", marker + shell + b"MidWifiGate")
+        self.assertTrue(peer_range(limited, peer, cache_limit=True))
+        for bad in (log, marker + log, log + marker, limited + marker,
+                    limited.replace(b"limit-8", b"limit-80"),
+                    limited.replace(marker, marker.replace(b"shell", b"10047"))):
+            self.assertFalse(peer_range(bad, peer, cache_limit=True))
         for bad in (log * 2, log.replace(b"EBML", b"ERROR"), log.replace(b"home-focused", b"home-unconfirmed"),
                     log.replace(b"2781", b"2709"), log.replace(b"2781", b"2782", 1),
                     log.replace(b"10047", b"10001", 1), log.replace(b"connect-request", b"other")):

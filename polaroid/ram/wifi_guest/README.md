@@ -134,7 +134,10 @@ as /system/etc/init/mid4x10-vm-check.rc and after-boot.sh as
 Retain the vendor hwsim marker. Disable the other enable trigger and
 audio and page tests. Append `--after-boot` to the join service command
 in mid4x10-vm-join.rc. This enables the event snapshot and allows
-12 status polls. The default join still uses six.
+12 delayed status polls. The default join still uses six. The gate follows
+the system log for the exact user 0 broadcast. If the reader drops, it
+falls back to periodic snapshots within the same 875 s wait budget.
+Both CPU idle samples are still required.
 
 Copy both /data/local/tmp/mid4x10-vm-check and mid4x10-vm-join from
 the same guest. Supply all logcat segments in order.
@@ -179,9 +182,10 @@ after association the supplicant logged a local disconnect with reason
 strict retained-lease check correctly rejected this trace.
 
 Only the optional HTTP mode now polls every two seconds after the
-connection request. The initial wait, number of polls, normal Wi-Fi
-tests and all success conditions are unchanged. Earlier polling does
-not fix the underlying disconnection.
+connection request. With both `--after-boot` and `--http-peer` the guest
+also queries status once immediately. The media variant checks Launcher3
+focus immediately before falling back to its eight delayed retries.
+The scan delay and acceptance checks remain unchanged.
 
 In the next two-guest run the Android framework completed DHCP after
 the user 0 broadcast. The ping from wlan0 to the test AP succeeded.

@@ -25,16 +25,27 @@ note() {
     printf '%s %s\n' "$elapsed" "$1" >>gate.events
 }
 note service-start || exit 18
-n=0
-while [ "$n" -lt 35 ]; do
-    n=$((n + 1))
-    sleep 25 || exit 19
-    if timeout -k 3 12 logcat -b system -d -v threadtime -s UserController:I '*:S' 2>/dev/null |
-        grep -Eq ' I UserController *: Finished processing BOOT_COMPLETED for u0$'; then
-        break
-    fi
-    [ "$n" -lt 35 ] || { note broadcast-unconfirmed; exit 20; }
-done
+# Slogf writes to the system buffer. Read its backlog and follow new
+# records with one reader. A package-specific broadcast does not count.
+boot_finished() {
+    timeout -k 3 875 logcat -b system -v threadtime -m 1 \
+        -e '^Finished processing BOOT_COMPLETED for u0$' -s UserController:I '*:S' 2>/dev/null |
+        grep -Eq ' I UserController *: Finished processing BOOT_COMPLETED for u0$'
+}
+# A dropped reader or an older logcat can still use the dump path. Share
+# the original 35 x 25 s wait budget, including time spent following logd.
+read -r started rest < /proc/uptime || exit 19
+deadline=$((${started%%.*} + 875))
+if ! boot_finished; then
+    while ! timeout -k 3 12 logcat -b system -d -v threadtime -s UserController:I '*:S' 2>/dev/null |
+        grep -Eq ' I UserController *: Finished processing BOOT_COMPLETED for u0$'; do
+        read -r now rest < /proc/uptime || exit 19
+        remaining=$((deadline - ${now%%.*}))
+        [ "$remaining" -gt 0 ] || { note broadcast-unconfirmed; exit 20; }
+        [ "$remaining" -le 25 ] || remaining=25
+        sleep "$remaining" || exit 19
+    done
+fi
 note broadcast-observed || exit 21
 log -p i -t MidWifiGate u0-broadcast-finished || exit 21
 # Aggregate CPU counters. Treat I/O wait and steal as busy.

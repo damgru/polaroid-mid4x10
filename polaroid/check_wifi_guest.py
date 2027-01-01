@@ -304,7 +304,7 @@ def peer_memfd(console, log):
     return True
 
 
-def peer_range(log, transcript):
+def peer_range(log, transcript, *, cache_limit=False):
     """Correlate the independent four-byte read. It never proves playback."""
     launch = media_launch(log)
     if launch is None:
@@ -315,6 +315,11 @@ def peer_range(log, transcript):
     if (len(home) != 1 or len(request) != 1 or not home[0].start() < request[0].start() < launch
             or b"home-unconfirmed" in log):
         return False
+    if cache_limit:
+        limits = list(re.finditer(shell + rb"MidVmMedia *: cache-limit-(\d+)\r?$", log, re.M))
+        if (len(limits) != 1 or limits[0][1] != b"8"
+                or not home[0].end() < limits[0].start() < request[0].start()):
+            return False
     starts = list(re.finditer(STAMP + rb"1000 +\d+ +\d+ I am_proc_start *: "
                               rb"\[0,([1-9]\d*),(1\d{4}),org\.mid4x10\.webprobe,", log, re.M))
     events = list(re.finditer(STAMP + rb"(\S+) +(\d+) +([1-9]\d*) I MidVideoDiag *: "
@@ -516,6 +521,8 @@ if __name__ == "__main__":
                         help="Require memfd_class, no audio write denials and uninterrupted audio services")
     parser.add_argument("--peer-play-first", action="store_true",
                         help="Require the peer player that waits for playing before sampling")
+    parser.add_argument("--cache-limit", action="store_true",
+                        help="Require effective cache limit before the peer network request")
     parser.add_argument("--peer-range", action="store_true",
                         help="Also require home focus and the independent EBML range check")
     parser.add_argument("--webview-peer", type=Path, metavar="PEER_LOG",
@@ -527,6 +534,8 @@ if __name__ == "__main__":
         parser.error("--peer-memfd requires --webview-peer")
     if args.peer_play_first and not args.webview_peer:
         parser.error("--peer-play-first requires --webview-peer")
+    if args.cache_limit and not args.peer_range:
+        parser.error("--cache-limit requires --peer-range")
     if args.peer_range and not args.webview_peer:
         parser.error("--peer-range requires --webview-peer")
     if args.webview_peer and not (args.wpa2 and args.after_boot and args.http_peer):
@@ -553,7 +562,7 @@ if __name__ == "__main__":
                 checks["peer_memfd"] = peer_memfd(console, log)
                 checks["peer_audio_services"] = peer_audio_services(console, log)
             if args.peer_range:
-                checks["peer_range"] = peer_range(log, transcript)
+                checks["peer_range"] = peer_range(log, transcript, cache_limit=args.cache_limit)
             checks["webview_peer"] = video_passed(log, peer=True, peer_play_first=args.peer_play_first)
         elif args.after_boot:
             checks["after_boot"] = after_boot(console, log, args.after_boot)

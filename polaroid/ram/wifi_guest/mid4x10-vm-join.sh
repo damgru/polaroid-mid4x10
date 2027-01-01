@@ -65,13 +65,15 @@ elif [ "$1" = --ipclient ]; then
     trap diagnose EXIT
 fi
 i=0
+# Add one immediate status check for the guarded peer trial.
+if [ "$1" = --after-boot ] && [ "$2" = --http-peer ]; then i=-1; fi
 while [ "$i" -lt "$limit" ]; do
     i=$((i + 1))
     # A status poll can complete just before the framework installs the lease.
-    # Check again promptly for the peer trial. Keep the original poll count.
+    # Keep every delayed retry after the first observation.
     if [ "$1" = --after-boot ] && [ "$2" = --http-peer ] && [ -f request ]; then
         sleep 2
-    else
+    elif [ "$i" -gt 0 ]; then
         sleep 15
     fi
     associated=0

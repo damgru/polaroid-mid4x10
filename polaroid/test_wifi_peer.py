@@ -55,7 +55,7 @@ class PeerTest(unittest.TestCase):
         harness = r"""
 isolated() { [ "$MODE" != device ]; }
 getenforce() { if [ "$MODE" = permissive ]; then echo Permissive; else echo Enforcing; fi; }
-sleep() { :; }
+sleep() { echo "$1" >>delays; }
 log() { echo "$5"; }
 cmd() { [ "$*" = "window dismiss-keyguard" ] && echo requested >>actions; }
 dumpsys() {
@@ -77,13 +77,74 @@ dumpsys() {
                 with self.subTest(mode=mode, kind=kind):
                     path = Path(work) / "actions"
                     path.write_text("")
+                    delays = Path(work) / "delays"
+                    delays.write_text("")
                     result = subprocess.run(["sh", "-c", harness + media_home().decode(),
                                              "join", "--after-boot", "--http-peer"],
                                             env=dict(os.environ, KIND=kind, MODE=mode), cwd=work,
                                             capture_output=True, timeout=5)
                     self.assertEqual(result.returncode, status)
                     self.assertEqual(b"home-focused" in result.stdout, status == 0)
+                    if mode == "locked":
+                        self.assertEqual(delays.read_text().splitlines()[-8:], ["15"] * 8)
+                    elif status == 0:
+                        self.assertNotIn("15", delays.read_text().splitlines())
                     self.assertEqual(path.read_text().splitlines(), ["requested"] if requested else [])
+
+    def test_cache_limit_is_opt_in(self):
+        with self.assertRaises(ValueError):
+            android_pair(cache_limit=True)
+        cache = (HERE / "media-cache.sh").read_bytes()
+        self.assertNotIn(b"device_config", android_pair(media=True)[2])
+        script = android_pair(media=True, cache_limit=True)[2]
+        self.assertEqual(script.count(cache), 1)
+        self.assertLess(script.index(b"home-focused"), script.index(cache))
+        self.assertLess(script.index(cache), script.index(b"cmd wifi connect-network"))
+
+    def test_cache_limit_checks_applied_setting_in_disposable_guest(self):
+        harness = r"""
+isolated() { [ "$MODE" != device ]; }
+getenforce() { if [ "$MODE" = permissive ]; then echo Permissive; else echo Enforcing; fi; }
+timeout() {
+    case "$*" in
+        '30 cmd device_config get activity_manager max_cached_processes')
+            if [ "$MODE" = existing ]; then echo 10; else echo null; fi
+            [ "$MODE" != failed ] ;;
+        '30 cmd device_config put activity_manager max_cached_processes 8')
+            echo put >>actions
+            [ "$MODE" != denied ] ;;
+        *) exit 99 ;;
+    esac
+}
+sleep() { :; }
+dumpsys() {
+    [ "$*" = '-t 25 activity settings' ] || exit 99
+    echo poll >>actions
+    if [ "$MODE" = stale ] || [ "$attempt" = 1 ]; then
+        echo '  CUR_MAX_CACHED_PROCESSES=80'
+    else
+        echo '  CUR_MAX_CACHED_PROCESSES=8'
+    fi
+    [ "$MODE" != partial ]
+}
+log() { echo "$5"; }
+"""
+        with tempfile.TemporaryDirectory() as work:
+            for mode, status, polls in (("device", 22, 0), ("permissive", 22, 0),
+                                        ("existing", 23, 0), ("failed", 23, 0),
+                                        ("denied", 24, 0), ("partial", 25, 1),
+                                        ("stale", 26, 4), ("ok", 0, 2)):
+                with self.subTest(mode=mode):
+                    path = Path(work) / "actions"
+                    path.write_text("")
+                    result = subprocess.run(["sh", "-c", harness + (HERE / "media-cache.sh").read_text(),
+                                             "join", "--after-boot", "--http-peer"],
+                                            env=dict(os.environ, MODE=mode), cwd=work,
+                                            capture_output=True, timeout=5)
+                    self.assertEqual(result.returncode, status)
+                    self.assertEqual(result.stdout, b"cache-limit-8\n" if not status else b"")
+                    self.assertEqual(path.read_text().splitlines(),
+                                     (["put"] if polls or status == 24 else []) + ["poll"] * polls)
 
     def test_refused_connection_only(self):
         harness = r"""

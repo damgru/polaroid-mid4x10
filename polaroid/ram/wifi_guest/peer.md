@@ -373,3 +373,29 @@ The checker requires the mode marker on the launching main thread between
 provider selection and VP9 readiness. Only the two actual window samples,
 time progression, completed response and Opus checks establish playback.
 Existing traces can still be checked without this extra mode flag.
+
+### Measuring memory pressure during playback
+
+Use the original console and UID log rotations from one guest, oldest first.
+Supply only nonempty files. Run the combined checks separately to catch
+service restarts even when playback succeeds.
+
+```sh
+python3 polaroid/check_web_pressure.py "$CONSOLE" "$OLDEST_LOG" "$NEXT_LOG" "$LATEST_LOG"
+```
+
+The report counts LMKD kills and sums the victims' reported anonymous
+RSS in KiB. It does not measure reclaimed memory. In a run with an audio
+server restart, LMKD killed nine processes (211,552 KiB) between WebView
+provider selection and VP9 readiness. In the later uninterrupted run with
+the isolated renderer fix it killed one (23,740 KiB) in that interval.
+Both used the default process budget. Timing and framework differences
+prevent attributing the restart to memory pressure alone.
+
+For a separate trial, add `--cache-limit` to the `peer.py` command with
+`--webview-peer`, and to `check_wifi_guest.py` with `--peer-range`.
+Only the disposable Android guest changes. It requires the device_config
+key to be unset, requests a limit of eight cached processes after launcher
+focus and checks ActivityManager's effective limit before connecting.
+Discard guest data after the run. Keep the product defaults, audio
+watchdog and HTTP fixture unchanged for both arms of the comparison.

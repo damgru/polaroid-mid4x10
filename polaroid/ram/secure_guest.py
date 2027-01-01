@@ -154,9 +154,11 @@ _WAKE_TEMPLATE = (
 )
 
 
-def focus_probe(attempts):
+def focus_probe(attempts, *, immediate=False):
+    first = 0 if immediate else 1
+    delay = b'[ "$i" = 0 ] || sleep 15; ' if immediate else b'sleep 15; '
     return (
-        b'(for i in ' + b' '.join(str(i).encode() for i in range(1, attempts + 1)) + b'; do sleep 15; '
+        b'(for i in ' + b' '.join(str(i).encode() for i in range(first, attempts + 1)) + b'; do ' + delay +
         b'dumpsys -t 35 window displays | grep -F "  mCurrentFocus=Window{" | '
         b'grep -qF " u0 com.android.launcher3/" && exit 0; done; exit 1)'
     )

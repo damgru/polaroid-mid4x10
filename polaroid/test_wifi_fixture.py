@@ -150,7 +150,7 @@ timeout() {
                                        ("--after-boot", "--http-peer"))):
             run(0, *flags)
             delays = (folder / "sleeps").read_text().splitlines()
-            self.assertEqual(delays, ["15", "8", "2" if index == 2 else "15"])
+            self.assertEqual(delays, ["8", "2"] if index == 2 else ["15", "8", "15"])
             http = folder / "http6.events"
             if index == 2:
                 self.assertEqual(http.read_text(), "peer-forward-present\npeer-http-verified\n")
