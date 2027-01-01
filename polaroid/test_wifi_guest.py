@@ -176,6 +176,16 @@ class GuestTests(unittest.TestCase):
         good = alert + refresh + timer
         self.assertTrue(netd_alerts(good))
         self.assertTrue(netd_alerts(good.replace(b"root", b"0")))
+        assign = root + b"I netd    : networkAddInterface(101, wlan0) <495.60ms>\n"
+        dynamic = alert + refresh + assign + timer.replace(b"100)", b"101)")
+        self.assertTrue(netd_alerts(dynamic))
+        for bad in (assign + good, good + assign, dynamic.replace(assign, b""),
+                    dynamic.replace(assign, assign.replace(b"363", b"364")),
+                    dynamic.replace(assign, assign.replace(b"root", b"shell")),
+                    dynamic.replace(assign, assign.replace(b"wlan0", b"wlan1")),
+                    dynamic.replace(assign, assign.replace(b" <", b" -> failure <")),
+                    dynamic.replace(b"101", b"99999"), dynamic.replace(b"15, 101", b"10, 101")):
+            self.assertFalse(netd_alerts(bad))
         for bad in (alert + timer, alert * 2 + timer, alert + refresh,
                     alert + refresh + timer.replace(b"363", b"364"),
                     good.replace(b"wlan0", b"wlan1"), good.replace(b"15, 100", b"15, 101"),

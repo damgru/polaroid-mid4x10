@@ -408,3 +408,19 @@ guest with all 96 artifacts current passed initial HTTP, then reported
 beacon loss and an unsuccessful local permission request. The app failed
 to bind to Wi-Fi before requesting the movie. Both runs spanned a large
 host clock gap. Keep them out of elapsed-time comparisons.
+
+### Network ID and playback result
+
+The new peer player passed both window checks, Opus activity, isolated
+renderer and audio continuity with extended radio timing and all 96 app
+artifacts current. This guest submitted 767,464 frames after resuming.
+The default timing guest reached the four-byte EBML check, then lost the
+link with local reason 4 before the full request. That failure leaves
+default-timing first-frame behavior unverified.
+
+In the successful run netd destroyed network 100 before assigning wlan0
+to 101. With multi-network activity tracking enabled, ConnectivityService
+uses the network ID for its idle timer label. The checker now correlates
+the 15-second timer with a preceding successful networkAddInterface call
+from the same netd process. Filtered historical traces without interface
+assignments still require label 100. Both global alert calls remain required.

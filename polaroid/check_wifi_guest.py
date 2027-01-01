@@ -208,8 +208,13 @@ def netd_alerts(log):
     if re.search(root + rb"[WEF] [^\r\n]*(?:quota2|xt_quota|qlog quota socket)", log, re.M):
         return False
     alert = b"bandwidthSetGlobalAlert(2097152)"
-    timer = b"idletimerAddInterface(wlan0, 15, 100)"
+    # ConnectivityService.getIdleTimerLabel uses netId on this product.
+    # Older, filtered traces only recorded the first network's timer (100).
+    assignment = re.compile(rb"networkAddInterface\(([1-9]\d{2,4}), wlan0\)")
+    has_assignment = re.search(rb"netd *: networkAddInterface\([^\r\n)]*, wlan0\)", log)
+    network = None if has_assignment else b"100"
     calls = (root + rb"(\w) netd *: (bandwidthSetGlobalAlert\([^\r\n)]*\)|"
+             rb"networkAddInterface\([^\r\n)]*, wlan0\)|"
              rb"idletimerAddInterface\(wlan0,[^\r\n)]*\))([^\r\n]*)")
     pids, alerts = set(), set()
     added = False
@@ -221,8 +226,14 @@ def netd_alerts(log):
         if call == alert:
             # Rotated log fragments may overlap. Count each call only once.
             alerts.add(row[0])
-        elif call == timer:
+        elif match := assignment.fullmatch(call):
+            if int(match[1]) > 65535 or network not in (None, match[1]):
+                return False
+            network = match[1]
+        elif network and call == b"idletimerAddInterface(wlan0, 15, " + network + b")":
             added = True
+        else:
+            return False
     return len(pids) == 1 and len(alerts) >= 2 and added
 
 

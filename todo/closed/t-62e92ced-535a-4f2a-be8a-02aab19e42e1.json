@@ -1,0 +1,19 @@
+{
+  "tadu": 2,
+  "id": "t-62e92ced-535a-4f2a-be8a-02aab19e42e1",
+  "title": "Correlate the Android WLAN idle timer with the actual netd interface assignment",
+  "state": "done",
+  "category": "general",
+  "type": "bug",
+  "priority": "high",
+  "created": "2027-01-01",
+  "started": "2027-01-01",
+  "assignees": [
+    "agent:codex"
+  ],
+  "closed": "2027-01-01",
+  "result": "Correlate the Android WLAN idle timer with the actual netd interface assignment",
+  "evidence": [
+    "On Android 17 netd destroyed 100, attached wlan0 to 101 and added a 15 second timer for 101. Correlated replay passed. Tests reject a mismatched label, missing assignment for 101, failed assignment and mixed processes."
+  ]
+}

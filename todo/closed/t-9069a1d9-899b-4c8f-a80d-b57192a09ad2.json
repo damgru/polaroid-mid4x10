@@ -2,7 +2,7 @@
   "tadu": 2,
   "id": "t-9069a1d9-899b-4c8f-a80d-b57192a09ad2",
   "title": "Verify unmuted VP9 Opus HTTP playback in Android WebView",
-  "state": "in_progress",
+  "state": "done",
   "category": "general",
   "type": "task",
   "priority": "high",
@@ -21,5 +21,10 @@
     "A fresh default hwsim boot with the new framework delivered the full movie. The first ready frame had kick=0 and the WebView window still displayed the play icon through 60 mismatches before the station disconnected. Compare waiting for playing in the peer-only inline page.",
     "Peer-only player now waits for playing. APK built and staged, desktop image with 152 matching ODEX verified, parallel default and extended hwsim trials started. Host batch passed 220 and skipped 27, including checks against mixed marker threads and prior player versions in the passing set.",
     "Refreshed the gallery from one isolated-renderer run passing the combined WPA2 check and submitting 767464 frames. A concurrent run passed initial HTTP but failed Wi-Fi binding after beacon loss. Both have a host time gap. Exclude from timing comparisons."
+  ],
+  "closed": "2027-01-01",
+  "result": "Verify unmuted VP9 Opus HTTP playback in Android WebView",
+  "evidence": [
+    "Fresh extended hwsim boot passed isolated renderer, peer-play-first, WPA2, netd, both PixelCopy windows, Opus activity, continuous audio services and 767464 submitted frames. All 96 installed app artifacts reused. Default radio lost the link after the EBML range. No physical speaker or tablet result."
   ]
 }
