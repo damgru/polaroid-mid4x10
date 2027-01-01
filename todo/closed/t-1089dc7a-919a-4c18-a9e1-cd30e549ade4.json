@@ -2,7 +2,7 @@
   "tadu": 2,
   "id": "t-1089dc7a-919a-4c18-a9e1-cd30e549ade4",
   "title": "Test BLAST transition synchronization during user unlock to avoid blocking native layer capture",
-  "state": "in_progress",
+  "state": "done",
   "category": "general",
   "type": "task",
   "priority": "high",
@@ -16,5 +16,10 @@
     "Opt-in VM copy passed host checks and readback across 2714 entries. Matched ARM control and trial running. Check sync timeouts, focus, FUSE and picker before considering a product change.",
     "Readback true in trial and unset in control. Control through recovery had one group timeout and two missing commit callbacks in retained logs. Added separate filtered stream and --transitions, 86 host checks passed with 43 optional skips.",
     "First BLAST guest read true twice. Configuration 1220 ms but two mount timeouts, recovery 82733 ms. Killed logcat reader hid two group and two commit timeouts until replay. Added replay and reject silent reports. Desktop and picker checks pending."
+  ],
+  "closed": "2027-01-01",
+  "result": "Test BLAST transition synchronization during user unlock to avoid blocking native layer capture",
+  "evidence": [
+    "Both ARMv7 control and BLAST boots reached Quickstep and passed the system picker, 57600-pixel read-only grant, cross-process Downloads reopen and deletion. Config 23438 vs 1220 ms, FUSE 63347 vs 65905 ms, one vs two mount timeouts. Keep BLAST opt-in."
   ]
 }
