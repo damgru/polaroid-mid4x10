@@ -1,0 +1,20 @@
+{
+  "tadu": 2,
+  "id": "t-ce2736b6-6f62-4b28-a4bb-193738fae174",
+  "title": "Implement isolated AXP192 camera powerdown outputs and mutual exclusion for both sensors",
+  "state": "done",
+  "category": "general",
+  "type": "task",
+  "priority": "high",
+  "kind": "task",
+  "created": "2027-01-01",
+  "started": "2027-01-01",
+  "assignees": [
+    "agent:codex"
+  ],
+  "closed": "2027-01-01",
+  "result": "Implement isolated AXP192 camera powerdown outputs and mutual exclusion for both sensors",
+  "evidence": [
+    "ARM modules built, stock and SD DT selector comparison passed, simulated AXP192 camera GPIO tests passed alongside paired Binder, sink restart, JPEG and VKMS checks. Hardware disabled."
+  ]
+}

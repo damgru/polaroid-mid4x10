@@ -1,7 +1,7 @@
 {
   "tadu": 2,
-  "id": "t-59476230-542e-4a23-8aca-8d7afd3af27f",
-  "title": "Verify CameraDevice.isSessionConfigurationSupported through Camera2 in the Android 17 ARM app",
+  "id": "t-2a17b879-cf14-4f50-b831-46dc7d292266",
+  "title": "Release Camera2 ImageReader buffers before pixel validation to reduce repeating dequeue timeouts",
   "state": "in_progress",
   "category": "general",
   "type": "task",

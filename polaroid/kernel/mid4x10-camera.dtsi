@@ -7,6 +7,9 @@
 		reg = <0x31>;
 		clocks = <&cru SCLK_CIF_OUT>;
 		orientation = <0>;
+#ifdef MID4X10_NETWORK
+		powerdown-gpios = <&camera_gpio 0 GPIO_ACTIVE_HIGH>;
+#endif
 		rotation = <0>;
 		status = "disabled";
 
@@ -27,12 +30,25 @@
 		reg = <0x3c>;
 		clocks = <&cru SCLK_CIF_OUT>;
 		orientation = <1>;
+#ifdef MID4X10_NETWORK
+		powerdown-gpios = <&camera_gpio 1 GPIO_ACTIVE_HIGH>;
+#endif
 		rotation = <0>;
 		status = "disabled";
 	};
 };
 
 / {
+#ifdef MID4X10_NETWORK
+	camera_gpio: camera-gpio {
+		compatible = "polaroid,mid4x10-camera-gpio";
+		pmic = <&axp192>;
+		gpio-controller;
+		#gpio-cells = <2>;
+		status = "disabled";
+	};
+
+#endif
 	video-capture@1010a000 {
 		compatible = "rockchip,rk3126-cif";
 		reg = <0x1010a000 0x2000>;

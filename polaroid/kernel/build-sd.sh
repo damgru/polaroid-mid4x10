@@ -269,7 +269,7 @@ if $audio; then
     done
 fi
 if $network; then
-    "${build[@]}" M="$here/axp192" MO="$out/axp192" modules
+    "${build[@]}" M="$here/axp192" MO="$out/axp192" MID4X10_CAMERA_GPIO="$camera" modules
     test -s "$out/axp192/mid4x10_gpio.ko"
     grep -qx CONFIG_CFG80211_REQUIRE_SIGNED_REGDB=y "$out/.config"
     grep -qx CONFIG_CFG80211_USE_KERNEL_REGDB_KEYS=y "$out/.config"
@@ -299,7 +299,8 @@ if $inputs; then
 fi
 if $camera; then
     test -s "$out/drivers/media/platform/rockchip/rkcif/rockchip-cif.ko"
-    for node in video-capture@1010a000 i2c@20072000/camera@31 i2c@20072000/camera@3c; do
+    test -s "$out/axp192/mid4x10_camera_gpio.ko"
+    for node in camera-gpio video-capture@1010a000 i2c@20072000/camera@31 i2c@20072000/camera@3c; do
         [[ $(fdtget "$tree" "/$node" status) == disabled ]]
     done
 fi

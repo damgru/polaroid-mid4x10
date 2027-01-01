@@ -92,6 +92,7 @@ def main():
     parser.add_argument("--usb", type=Path, help="QEMU only: USB build with dummy_hcd")
     parser.add_argument("--camera-fences", action="store_true", help="exercise sync_file fences on AIDL camera buffers")
     parser.add_argument("--camera-provider", type=Path, help="test AIDL V4 discovery and sessions on the virtual CIF node")
+    parser.add_argument("--camera-gpio", action="store_true", help="test simulated AXP192 camera powerdown lines")
     parser.add_argument("--camera-preview", action="store_true", help="verify four captured frames with VKMS writeback")
     parser.add_argument("--camera-preview-png", type=Path, help="save the last VKMS camera writeback outside the tree")
     parser.add_argument("--camera-metadata", action="store_true", help="drive the JPEG probe with native Android request packets")
@@ -280,6 +281,10 @@ def main():
         sources.extend(["-DCAMERA_CLIENT", Path(__file__).with_name("camera_client.c")])
     if args.camera_queue:
         args.camera_graph = True
+    if args.camera_gpio:
+        if not args.camera:
+            parser.error("--camera-gpio requires --camera")
+        sources.append("-DCAMERA_GPIO_TEST")
     if args.camera_graph and not args.camera:
         parser.error("--camera-graph requires --camera")
     if args.camera:
@@ -551,6 +556,9 @@ def main():
             if args.power:
                 for name in ("mid4x10_power.ko", "mid4x10_power_test.ko"):
                     extra.append((name, 0o100400, (args.input / "axp192" / name).read_bytes()))
+            if args.camera_gpio:
+                for name in ("mid4x10_camera_gpio.ko", "mid4x10_camera_gpio_test.ko"):
+                    extra.append((name, 0o100400, (args.input / "axp192" / name).read_bytes()))
             if args.camera:
                 for name in ("mid4x10_gc0329.ko", "mid4x10_camera_test.ko"):
                     extra.append((name, 0o100400, (args.input / "camera" / name).read_bytes()))
@@ -654,6 +662,8 @@ def main():
             markers.extend([b"Sensor AIDL V3 FMQ verified at 20 ms", b"Sensor AIDL V3 FMQ verified at 40 ms"])
         if args.input:
             if args.camera:
+                if args.camera_gpio:
+                    markers.append(b"simulated AXP192 camera GPIO tests passed")
                 if args.camera_graph:
                     markers.append(b"GC0329 CIF graph verified")
                 if args.camera_queue:

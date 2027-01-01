@@ -11,6 +11,20 @@ from check_radio import cells
 
 class CameraTest(unittest.TestCase):
     @unittest.skipUnless(os.getenv("CAMERA_DTB") and os.getenv("STOCK_DTB"), "requires both trees")
+    def test_powerdown(self):
+        old, new = (Path(os.environ[key]) for key in ("STOCK_DTB", "CAMERA_DTB"))
+        gpio = "/camera-gpio"
+        self.assertEqual(subprocess.check_output(["fdtget", new, gpio, "status"]), b"disabled\n")
+        self.assertEqual(cells(new, gpio, "pmic"), cells(new, "/i2c@20072000/pmic@34", "phandle"))
+        self.assertEqual(cells(new, gpio, "#gpio-cells"), (2,))
+        for model, addr in (("gc0329", "31"), ("gc2145", "3c")):
+            vendor = "/rk3126_cif_sensor/" + model
+            selector, = cells(old, vendor, "rockchip,axp_powerdown")
+            high, = cells(old, vendor, "pwdn_active")
+            self.assertEqual(cells(new, "/i2c@20072000/camera@" + addr, "powerdown-gpios"),
+                             cells(new, gpio, "phandle") + (selector - 1, 1 - high))
+
+    @unittest.skipUnless(os.getenv("CAMERA_DTB") and os.getenv("STOCK_DTB"), "requires both trees")
     def test_graph(self):
         old, new = (Path(os.environ[key]) for key in ("STOCK_DTB", "CAMERA_DTB"))
         host = "/video-capture@1010a000"

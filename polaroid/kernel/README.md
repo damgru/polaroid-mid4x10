@@ -3780,17 +3780,31 @@ Only the final writeback is exported as lossless RGB over the VM serial
 port. This is a CPU preview of synthetic input without SurfaceFlinger,
 a camera app or physical LCD. It does not measure sustainable frame rate.
 
-The RK3126 fallback allocation now uses the sum of the two plane sizes.
-NV12M requests 460800 bytes instead of 614400. NV16M still requests
-614400 bytes. These are allocation requests before allocator rounding.
-Check the actual chroma row count and stride before enabling capture.
+The RK3126 fallback uses 460800 bytes for NV12M and 614400 for
+NV16M. Both share a 614400-byte DMA allocation retained across stream
+restarts. Check the actual chroma row count and stride before enabling capture.
 
-Both sensors and CIF remain disabled. Before enabling DMA, verify external
-clock routing, pins, VIO power, reset, interrupts and actual buffer writes.
-The AXP powerdown selectors 1 and 2 have no GPIO provider here. The radio
-GPIO provider only covers 3 and 4. Require verified rails and mutual
-exclusion on the shared bus before adding a rear link. The Android 17 provider tests use virtual sensors. Neither physical
-sensor has delivered a frame under the new kernel.
+#### Camera powerdown lines
+
+The stock tree selects active-high AXP lines 1 and 2 for front and rear.
+The camera profile builds a separate two-output module. Its disabled
+DT node maps offsets 0 and 1 to those candidate lines. Radio GPIOs 3
+and 4 stay separate. See [AXP192 registers 92H–94H](https://datasheet4u.com/pdf/966243/AXP192.pdf#page=45).
+The driver requires both pins already in open-drain output mode and
+both latches released at probe. It never switches pin functions. It
+checks the peer before pulling a line low and reads back the result.
+A latch value cannot establish voltage or the presence of a pull-up.
+
+Build the external axp192 modules with `MID4X10_CAMERA_GPIO=1 MID4X10_TEST=1`
+in the QEMU kernel build. Place them in the input directory under
+`axp192/` and add `--camera-gpio` to the Bionic `--input DIR --camera`
+test. The ARM VM verified mutual exclusion, unrelated register bits,
+mode changes and bus errors with a simulated regmap.
+
+Both sensors, the powerdown controller and CIF remain disabled. Verify
+the routing and pull-ups, power rails, clock, pinctrl, reset and interrupts
+before enabling capture. Verify isolation on the shared bus before adding
+a rear link. Neither physical sensor has delivered a frame under the new kernel.
 
 ### USB peripheral and FunctionFS
 

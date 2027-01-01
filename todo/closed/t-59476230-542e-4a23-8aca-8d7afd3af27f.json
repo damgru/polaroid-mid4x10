@@ -1,0 +1,20 @@
+{
+  "tadu": 2,
+  "id": "t-59476230-542e-4a23-8aca-8d7afd3af27f",
+  "title": "Verify CameraDevice.isSessionConfigurationSupported through Camera2 in the Android 17 ARM app",
+  "state": "done",
+  "category": "general",
+  "type": "task",
+  "priority": "high",
+  "kind": "task",
+  "created": "2027-01-01",
+  "started": "2027-01-01",
+  "assignees": [
+    "agent:codex"
+  ],
+  "closed": "2027-01-01",
+  "result": "Verify CameraDevice.isSessionConfigurationSupported through Camera2 in the Android 17 ARM app",
+  "evidence": [
+    "Android 17 ARM QEMU returned supported=true for burst, JPEG and repeat. First two sessions passed check_session(query=True). Repeat capture failed dequeue -110, tracked separately."
+  ]
+}

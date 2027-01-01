@@ -105,6 +105,11 @@ The earlier shell rejects the new argument and an older APK omits the
 required support result. Existing single modes and the ordinary suite
 do not issue this query.
 
+On ARM QEMU, Android 17 returned true for all three queries in one boot.
+The YUV burst and JPEG passed image and disconnect checks. The repeating
+request hit a Camera3 output dequeue timeout (-110) after four results.
+Only three images reached the app log. This run failed the full suite.
+
 ## Closing the camera
 
 In all three modes the app reports its frame result before calling close.
