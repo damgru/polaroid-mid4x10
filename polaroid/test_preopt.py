@@ -1,7 +1,7 @@
 """Portable fixtures. No private log files required."""
 import os
 import unittest
-from check_preopt import audit, compare_web, TARGETS, NO_CODE, PREFIX, encoded
+from check_preopt import audit, compare_media, compare_web, TARGETS, NO_CODE, PREFIX, encoded
 
 
 def fixture(candidate, touch=False):
@@ -60,6 +60,24 @@ class AuditTests(unittest.TestCase):
         self.assertEqual(len(rows), 97)
         self.assertEqual(stats["apk_from_system"], 21)
         self.assertEqual(stats["apk_performed"], 0)
+
+    def test_dw_media_selection_ends_at_same_server_ams_ready(self):
+        rows, _ = web_fixture("verify")
+        before = ["I/" + line.split(" I ", 1)[1].replace(": ", "(  697): ", 1) for line in rows]
+        ready = "I/boot_progress_ams_ready(  697): 123456\r\n"
+        before.append(ready)
+        after = [r.replace("filter 'verify'", "filter 'speed'") if "@MediaProvider.apk@" in r else r
+                 for r in before]
+        install = "I/artd(  729): Running dex2oat: dex2oat32 --compilation-reason=install"
+        report = compare_media(before, after + [install])
+        self.assertEqual(report["packages"], 98)
+        self.assertIsNone(report["speed"]["batch_to_last_result_s"])
+        for bad in (before, after[:-1], after + [ready], after + before,
+                    after[:-1] + [ready.replace("697", "700")],
+                    after[:-1] + [install, ready], after[:-2] + [ready, after[-2]],
+                    [r.replace("sample.app1]", "another.app1]") for r in after]):
+            with self.assertRaises(ValueError):
+                compare_media(before, bad)
 
     def test_only_media_provider_uses_speed(self):
         rows = [line.replace("filter 'verify'", "filter 'speed'") if "@MediaProvider.apk@" in line else line

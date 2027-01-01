@@ -255,6 +255,35 @@ def compare_web(before, after):
     return {"result": "PASS", "packages": len(control), "before": old, "after": new}
 
 
+def boot_batch(lines):
+    """Exclude later test APK installs while rejecting mixed boots."""
+    server = None
+    ready = False
+    for line in lines:
+        row = BRIEF.fullmatch(line.rstrip("\r\n"))
+        if row and ((row["tag"] == "PackageManager" and row["body"].startswith("Starting boot dexopt"))
+                    or (row["tag"] == "ArtService" and row["body"].startswith("Dexopting ")
+                        and "reason=first-boot" in row["body"])):
+            check(not ready, "second first-boot batch")
+            if row["tag"] == "PackageManager":
+                server = row["pid"]
+        marker = re.fullmatch(r"I/boot_progress_ams_ready *\( *(\d+)\): [1-9]\d*", line.rstrip("\r\n"))
+        if marker:
+            check(not ready and marker[1] == server, "unexpected AMS ready marker")
+            ready = True
+        if not ready:
+            yield line
+    check(ready, "missing AMS ready marker")
+
+
+def compare_media(before, after):
+    """Check ART selection only. Storage failures are reported separately."""
+    control, old = audit(boot_batch(before), True, brief=True, web_launcher="verify")
+    trial, new = audit(boot_batch(after), True, brief=True, web_launcher="verify", media_speed=True)
+    check(control == trial, "package lists differ")
+    return {"art_selection": "PASS", "packages": len(control), "verify": old, "speed": new}
+
+
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     source = parser.add_mutually_exclusive_group(required=True)
@@ -262,17 +291,25 @@ def main():
                         help="require all 96 installed ARM app artifacts in one first-boot uid log, oldest first")
     source.add_argument("--before", nargs="+", type=Path, help="oldest first")
     parser.add_argument("--after", nargs="+", type=Path, help="oldest first")
-    parser.add_argument("--web-preopt", action="store_true",
+    comparison = parser.add_mutually_exclusive_group()
+    comparison.add_argument("--media-speed", action="store_true",
+                            help="compare ART selection in DW verify and speed first-boot consoles")
+    comparison.add_argument("--web-preopt", action="store_true",
                         help="compare two brief console logs with verify Launcher3 and only the second probe prebuilt")
     args = parser.parse_args()
-    if args.web_reuse and (args.after or args.web_preopt):
+    if args.web_reuse and (args.after or args.web_preopt or args.media_speed):
         parser.error("--web-reuse takes one boot only")
+    if args.media_speed and not args.after:
+        parser.error("--media-speed requires --after")
     if args.web_preopt and not args.after:
         parser.error("--web-preopt requires --after")
     try:
         if args.web_reuse:
             _, report = audit(stream(args.web_reuse), True, web_launcher="verify", web_reuse=True)
             print(json.dumps({"result": "PASS", **report}, indent=2))
+            return 0
+        if args.media_speed:
+            print(json.dumps(compare_media(stream(args.before), stream(args.after)), indent=2))
             return 0
         if args.web_preopt:
             print(json.dumps(compare_web(stream(args.before), stream(args.after)), indent=2))

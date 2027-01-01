@@ -13,6 +13,7 @@
     "agent:codex"
   ],
   "notes": [
-    "A prepared VM accepted a speed ODEX built from the installed MediaProvider APK. Pair readback 82468 and 15776024 bytes. Source digest and APEX, VDEX and label checks passed. Compare cold boot logs for ART selection and FUSE timeouts before considering board use."
+    "A prepared VM accepted a speed ODEX built from the installed MediaProvider APK. Pair readback 82468 and 15776024 bytes. Source digest and APEX, VDEX and label checks passed. Compare cold boot logs for ART selection and FUSE timeouts before considering board use.",
+    "DW verify and speed boots passed full 98-package ART comparison with matching package paths, 22 checked prebuilt artifacts and only MidWebProbe compiled. Compare the subsequent user 0 storage timing separately."
   ]
 }

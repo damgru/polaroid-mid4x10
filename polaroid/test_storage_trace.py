@@ -7,7 +7,7 @@ from pathlib import Path
 
 from qemu_early import early
 from ram import secure_guest
-from storage_trace import snapshot, timeline
+from storage_trace import snapshot, summary, timeline
 
 
 REQUEST = b"  119.998   123   456 I StorageSessionController: Creating and starting session with id: emulated;0\r\n"
@@ -26,6 +26,21 @@ class StorageTraceTest(unittest.TestCase):
         self.assertEqual(timeline(console), [(0, "request"), (7, "bind"), (20101, "mount-failed"),
                                              (25130, "request"), (25202, "connected"),
                                              (25502, "start"), (25602, "fuse")])
+
+    def test_summary_keeps_retries_and_does_not_infer_fuse_readiness(self):
+        retry = REQUEST.replace(b"119.998", b"145.128")
+        cause = b"140.099 123 456 E StorageManagerService: Caused by: java.util.concurrent.TimeoutException\n"
+        data = summary(REQUEST + BIND + FAIL + cause + retry)
+        times = data["since_first_request_ms"]
+        self.assertEqual(times["request"], [0, 25130])
+        self.assertEqual(times["bind"], [7])
+        self.assertEqual(times["fuse"], [])
+        self.assertEqual(data["observed_counts"]["mount-timeout"], 1)
+        self.assertEqual(data["observed_counts"]["mount-failed"], 1)
+        self.assertEqual(data["observed_counts"]["notify-timeout"], 0)
+        self.assertEqual(data["recovery_durations_ms"], [])
+        with self.assertRaises(ValueError):
+            summary(retry + BIND)
 
     def test_fuse_failure_belongs_to_the_same_mount_record(self):
         cause = (b"140.099 123 456 E StorageManagerService: Caused by: android.os.ParcelableException: "
@@ -124,6 +139,10 @@ class StorageTraceTest(unittest.TestCase):
         ready = prefix + b"Successfully set up backup and recovery for volume: external_primary\n"
         failed = prefix + b"Failure in setting up backup and recovery for volume: external_primary\n"
         log = bound + REQUEST
+        report = summary(log + failed + elapsed)
+        self.assertEqual(report["recovery_durations_ms"], [21345])
+        self.assertEqual(report["since_first_request_ms"]["recovery-primary-ready"], [])
+        self.assertEqual(report["since_first_request_ms"]["recovery-primary-failed"], [1002])
         self.assertEqual(timeline(log + failed + elapsed)[-2:],
                          [(1002, "recovery-primary-failed"), (1002, "recovery-duration 21345 ms")])
         self.assertEqual(timeline(log + elapsed + ready)[-2:],

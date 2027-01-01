@@ -5641,6 +5641,31 @@ difference is storage cost. Check ART selection, first service connection,
 mount retries, volume notification and recovery database setup separately
 before attributing any change in boot time to compilation.
 
+<a id="media-boot-comparison"></a>
+
+For two DW boots with verify Launcher3 and a first-boot compile of
+MidWebProbe, check both 98-package batches before comparing timing.
+
+~~~sh
+python3 -B polaroid/check_preopt.py --media-speed --before "$VERIFY_LOG" --after "$SPEED_LOG"
+for log in "$VERIFY_LOG" "$SPEED_LOG"; do
+    python3 -B polaroid/storage_trace.py --summary "$log"
+done
+~~~
+
+The ART comparison ends at the same system server's AMS ready event
+so a later Camera2 APK install stays outside the boot batch. It requires
+the same package paths, a current MediaProvider ODEX with the requested
+filter in each log and no recompilation of that package. ART can report
+`actualCompilerFilter=verify` for the skipped job in both boots. Check
+the ODEX filter in `GetBestInfo`. This does not prove execution of native
+instructions or successful storage access.
+
+The storage summary lists all observed times relative to the first
+request. A missing milestone produces an empty list. Timeout counts
+are a subset of failures. A recovery duration can accompany a failure.
+A partial live log cannot establish that the boot finished without errors.
+
 For timing diagnostics add `--qemu-storage-trace` to the SD desktop
 command. It requests a second filtered logcat stream on the disposable
 serial console. To inspect a private capture while the guest is running,

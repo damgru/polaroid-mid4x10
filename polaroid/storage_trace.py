@@ -1,5 +1,6 @@
 """Report only relative times and event names from an SD guest storage trace."""
 import argparse
+import json
 from pathlib import Path
 import re
 
@@ -152,6 +153,22 @@ def snapshot(console):
     return result
 
 
+def summary(console):
+    """Report observed milestones only, including retries and incomplete boots."""
+    events = timeline(console)
+    milestones = ("request", "bind", "bound", "connected", "start", "fuse", "notify",
+                  "recovery-primary-ready", "recovery-primary-failed")
+    failures = ("mount-failed", "mount-timeout", "fuse-start-failed", "notify-failed",
+                "notify-timeout", "process-died")
+    return {
+        "since_first_request_ms": {name: [ms for ms, event in events if event == name]
+                                   for name in milestones},
+        "observed_counts": {name: sum(event == name for _, event in events) for name in failures},
+        "recovery_durations_ms": [int(event.split()[1]) for _, event in events
+                                  if event.startswith("recovery-duration ")],
+    }
+
+
 def report(console):
     for elapsed, event in timeline(console):
         print(f"SD storage {elapsed:+d} ms {event}")
@@ -161,6 +178,12 @@ if __name__ == "__main__":
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("console", type=Path)
     parser.add_argument("--snapshot", action="store_true", help="read the latest delimited storage replay")
+    parser.add_argument("--summary", action="store_true", help="emit observed times and error counts as JSON")
     args = parser.parse_args()
     data = args.console.read_bytes()
-    report(snapshot(data) if args.snapshot else data)
+    if args.snapshot:
+        data = snapshot(data)
+    if args.summary:
+        print(json.dumps(summary(data), indent=2))
+    else:
+        report(data)
