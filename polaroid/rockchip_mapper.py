@@ -48,7 +48,7 @@ def boot(args, tmp, ram):
                           stderr=subprocess.STDOUT, timeout=60, check=True).stdout
 
 
-def verify(log, mode):
+def verify(log, mode, *, camera=False):
     check_drm(log)
     peer = b"VKMS separate devices card0 renderD128 verified"
     markers = (b"Initialized rockchip 1.0.0 for display-subsystem on minor 0",
@@ -60,13 +60,14 @@ def verify(log, mode):
         offset = log.index(marker) + len(marker)
     require(not any(x in log for x in (b"Reboot failed", b"WARNING:", b"QEMU Rockchip render node enabled")),
             "unexpected kernel warning, reset failure or synthetic Rockchip render node")
-    mapper_render.verify(log, False, mode, require_reserved=True, rockchip=True)
+    mapper_render.verify(log, False, mode, require_reserved=True, rockchip=True, camera=camera)
 
 
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     for name in ("aosp", "product", "build", "panel-tree", "qemu", "driver", "mapper", "vkms"):
         parser.add_argument("--" + name, type=Path, required=True)
+    parser.add_argument("--camera", action="store_true", help="also verify NV12 imports at 640x480 and 638x480")
     args = parser.parse_args()
     require(b"Rockchip to VKMS test: guarded PRIME imports" in args.driver.read_bytes(),
             "use the VM-only --rockchip-vkms driver")
@@ -78,9 +79,11 @@ def main():
         mapper_render.compile_probe(args.aosp.resolve(), system, tmp / "probe")
         mapper_render.compile_metadata(args.aosp.resolve(), system, library)
         for mode in (None, "heap", "memfd"):
-            ram = mapper_render.payload(system, tmp / "probe", library, False, mode, args.mapper, vkms=args.vkms)
-            verify(boot(args, tmp, ram), mode)
-            print("PASS Rockchip to VKMS, 1024x600 and 1x1,", mode or "legacy", flush=True)
+            ram = mapper_render.payload(system, tmp / "probe", library, False, mode, args.mapper,
+                                        vkms=args.vkms, camera=args.camera)
+            verify(boot(args, tmp, ram), mode, camera=args.camera)
+            frames = " NV12 640x480 and 638x480," if args.camera else ""
+            print("PASS Rockchip to VKMS, 1024x600 and 1x1," + frames, mode or "legacy", flush=True)
 
 
 if __name__ == "__main__":

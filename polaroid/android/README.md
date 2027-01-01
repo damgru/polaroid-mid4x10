@@ -1108,6 +1108,17 @@ and both metadata backings, including the reserved region. This checks
 the kernel exporter and CPU mapping across different DRM drivers.
 Lima import, GPU execution and physical scanout remain untested here.
 
+Add `--camera` to the rockchip_mapper.py command for the NV12 check.
+With the two device identities checked and the result printed after
+opening the allocator, nine ARM boots passed across three repetitions
+of legacy, DMA heap and memfd modes. The previous early serial marker
+could interleave with kernel initialization messages. The test still
+checks device ordering and all pixels. Each run transferred 640×480
+flexible YUV and padded 638×480 implementation-defined frames.
+This particular minigbm build uses the generic dumb allocator on
+Rockchip and a VKMS render client. The native Rockchip allocator has
+different NV12 padding and remains outside this test.
+
 ### PWM backlight policy
 
 The class directory lets drm_hwcomposer enumerate devices. The actual
@@ -2226,8 +2237,8 @@ often, CPU write often, texture and camera write usage. The resolved
 flags must match. Flexible YUV and implementation-defined requests
 share the same layout. Both plane descriptors must refer to the same
 DMA-BUF, with UV immediately following Y. A third descriptor, when
-present, must refer to separate metadata. This layout is disabled for
-the Rockchip builds of the driver.
+present, must refer to separate metadata. The [Rockchip-to-VKMS test](#diskless-rockchip-export-to-a-vkms-render-client)
+also uses this layout. Other Rockchip builds keep it disabled.
 
 To run against pristine minigbm sources and existing Soong outputs,
 build private libraries outside both source trees. The kernel needs the

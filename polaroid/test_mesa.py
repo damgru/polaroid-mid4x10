@@ -239,6 +239,18 @@ MIDB147PCE51: Android child exited cleanly
 reboot: Restarting system
 """
         verify(log, None)
+        full = b"VKMS camera NV12 640x480 renderD128 pixels verified\n"
+        padded = b"VKMS camera NV12 638x480 renderD128 pixels verified\n"
+        end = b"VKMS mapper PASS"
+        camera = log.replace(end, full + padded + end)
+        verify(camera, None, camera=True)
+        for bad in (log, camera.replace(full, b""), camera.replace(padded, full),
+                    camera.replace(full + padded, padded + full), camera.replace(b"638x480", b"636x480"),
+                    camera.replace(padded, padded.replace(b"renderD128", b"renderD129"))):
+            with self.subTest(camera=bad), self.assertRaises(ValueError):
+                verify(bad, None, camera=True)
+        with self.assertRaises(ValueError):
+            verify(camera, None)
         lines = log.splitlines()
         for bad in (b"\n".join(lines[:4] + [lines[5], lines[4]] + lines[6:]),
                     log.replace(b"minor 1", b"minor 0"), log.replace(b"renderD128", b"renderD129"),

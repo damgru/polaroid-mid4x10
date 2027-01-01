@@ -64,8 +64,9 @@ static bool vm_yv12_usage(uint64_t usage, uint64_t flags)
 // producer and texture consumer usage exercised by the VGA camera client.
 static bool vm_nv12_usage(uint64_t usage, uint64_t flags)
 {
-#ifdef MID4X10_ROCKCHIP_GRALLOC
-    // Rockchip uses a different allocator. Its plane layout needs a separate test.
+#if defined(MID4X10_ROCKCHIP_GRALLOC) && !defined(MID4X10_TEST_ROCKCHIP_VKMS)
+    // Only the Rockchip-to-VKMS test verifies camera imports with the
+    // standard dumb backend. Native Rockchip NV12 uses a different layout.
     (void)usage;
     (void)flags;
     return false;

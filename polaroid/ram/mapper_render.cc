@@ -279,14 +279,14 @@ extern "C" void _start() {
     }
     // The control predates allocator role detection. Only expose the render
     // node after its producer has opened card0. Client sees both in all runs.
-    if (access("/vkms.ko", F_OK) == 0) {
+    bool rockchip = access("/vkms.ko", F_OK) == 0;
+    if (rockchip) {
         struct stat card{}, peer{};
         CHECK(!stat("/sys/class/drm/card0/device", &card));
         int fd = open("/vkms.ko", O_RDONLY);
         CHECK(fd >= 0 && !syscall(__NR_finit_module, fd, "", 0) && !close(fd));
         CHECK(!stat("/sys/class/drm/renderD128/device", &peer));
         CHECK(card.st_dev == peer.st_dev && card.st_ino != peer.st_ino);
-        dprintf(1, "VKMS separate devices card0 renderD128 verified\n");
     }
     bool split = access("/split", F_OK) == 0;
     if (split) second_device();
@@ -311,7 +311,9 @@ extern "C" void _start() {
     CHECK(hal && !gralloc_open(&hal->common, &alloc) && alloc);
     CHECK(holds(0) && !holds(128) && !holds(129));
     if (control) CHECK(mknod("/dev/dri/renderD128", S_IFCHR | 0666, makedev(226, 128)) == 0);
-    if (split) dprintf(1, "VKMS separate devices card0 renderD129 verified\n");
+    // Let deferred VKMS registration printk finish before the first
+    // userspace marker on the shared serial console.
+    if (rockchip || split) dprintf(1, "VKMS separate devices card0 renderD%u verified\n", render);
     CHECK(write(s[0], "R", 1) == 1);
     for (int n = 0; n < 2; ++n) {
         Packet p{};

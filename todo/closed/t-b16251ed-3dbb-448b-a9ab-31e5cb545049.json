@@ -1,0 +1,19 @@
+{
+  "tadu": 2,
+  "id": "t-b16251ed-3dbb-448b-a9ab-31e5cb545049",
+  "title": "Verify camera NV12 transfer from simulated Rockchip exporter to VKMS",
+  "state": "done",
+  "category": "general",
+  "type": "task",
+  "priority": "high",
+  "created": "2027-01-01",
+  "started": "2027-01-01",
+  "assignees": [
+    "agent:codex"
+  ],
+  "closed": "2027-01-01",
+  "result": "Verify camera NV12 transfer from simulated Rockchip exporter to VKMS",
+  "evidence": [
+    "Nine ARM Rockchip to VKMS boots with two verified NV12 frames each across legacy, heap and memfd. Three controls without camera and three split VKMS guests passed. Serial marker moved after allocator open to avoid deferred printk without relaxing verification. Native Rockchip allocation and hardware remain untested."
+  ]
+}
