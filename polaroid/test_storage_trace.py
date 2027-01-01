@@ -152,12 +152,30 @@ class StorageTraceTest(unittest.TestCase):
                     failed.replace(b"external_primary", b"external_primary_other")):
             self.assertEqual(timeline(log + bad), timeline(log))
 
+    def test_measure_after_lookup_only_on_complete_primary_setup(self):
+        bound = b"119.000 123 666 I am_proc_bound: [0,80,com.android.providers.media.module]\n"
+        found = b"121.000 80 82 D DatabaseBackupAndRecovery: Received db backup Fuse Daemon for: external_primary\n"
+        prefix = b"122.000 80 82 I FuseDaemon: Leveldb connection established for :"
+        stores = b"".join(prefix + db + b"\n" for db in (b"internal", b"external_primary", b"ownership"))
+        elapsed = b"122.100 80 82 I DatabaseBackupAndRecovery: Backup and recovery setup time taken in milliseconds:2100\n"
+        ready = b"122.102 80 82 I DatabaseBackupAndRecovery: Successfully set up backup and recovery for volume: external_primary\n"
+        log = bound + REQUEST + found + stores + elapsed + ready
+        self.assertEqual(timeline(log)[-1], (2104, "recovery-after-fuse 1100 ms"))
+        for old, new in ((found, b""), (found, found.replace(b"external_primary", b"private")),
+                         (stores, stores.replace(b"80 82", b"80 83", 1)),
+                         (stores, stores + stores), (b"ownership", b"internal"),
+                         (elapsed, elapsed + elapsed), (b":2100", b":100"),
+                         (ready, ready.replace(b"80 82", b"80 84")), (ready, b""),
+                         (ready, ready.replace(b"Successfully set up", b"Failure in setting up"))):
+            self.assertFalse(any(name.startswith("recovery-after-fuse") for _, name in timeline(log.replace(old, new))))
+
     def test_serial_filter_keeps_storage_and_recovery_markers(self):
         self.assertLess(len(secure_guest.STORAGE_LOG), 1024)
         args = shlex.split(secure_guest.STORAGE_LOG.decode())
-        self.assertIn("DatabaseBackupAndRecovery:I", args)
+        self.assertIn("DatabaseBackupAndRecovery:D", args)
         pattern = re.compile(args[args.index("-e") + 1].replace("[[]", r"\["))
         for message in ("[0,33,org.mid4x10.camera2probe]",
+                        "Received db backup Fuse Daemon for: external_primary",
                         "Backup and recovery setup time taken in milliseconds:21345",
                         "Successfully set up backup and recovery for volume: external_primary",
                         "Failure in setting up backup and recovery for volume: external_primary",

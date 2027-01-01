@@ -30,6 +30,7 @@ LEVELDB = {
     (b"FuseDaemon", b"Leveldb connection established for :" + db): "leveldb-" + db.decode()
     for db in (b"internal", b"external_primary", b"ownership")
 }
+FUSE_FOUND = b"Received db backup Fuse Daemon for: external_primary"
 RECOVERY = {
     b"Successfully set up backup and recovery for volume: external_primary": "recovery-primary-ready",
     b"Failure in setting up backup and recovery for volume: external_primary": "recovery-primary-failed",
@@ -53,6 +54,7 @@ def timeline(console):
     events = []
     pending = {}
     provider = None
+    recovery = None
     failure = None
     for line in console.splitlines():
         record = LINE.fullmatch(line)
@@ -64,16 +66,31 @@ def timeline(console):
         if tag == b"am_proc_died" and provider and re.fullmatch(
                 rb"\[0," + provider + rb",com\.android\.providers\.media\.module,-?\d+,-?\d+\]", message):
             events.append((now, "process-died"))
-            provider = None
+            provider = recovery = None
             continue
         if pid == provider and tag == b"DatabaseBackupAndRecovery":
             # The finally block also runs on failures and public volumes.
             # Its elapsed time alone says nothing about readiness or volume.
             elapsed = re.fullmatch(rb"Backup and recovery setup time taken in milliseconds:(\d{1,12})", message)
-            if elapsed:
+            if message == FUSE_FOUND:
+                recovery = (thread, now, [], None)
+                events.append((now, "recovery-primary-fuse-found"))
+            elif elapsed:
                 events.append((now, f"recovery-duration {int(elapsed[1])} ms"))
+                if recovery:
+                    owner, found, opens, done = recovery
+                    if (owner == thread and done is None and opens == list(LEVELDB.values())
+                            and now - found <= int(elapsed[1])):
+                        recovery = (owner, found, opens, now)
+                    else:
+                        recovery = None
             elif message in RECOVERY:
                 events.append((now, RECOVERY[message]))
+                if recovery and RECOVERY[message] == "recovery-primary-ready":
+                    owner, found, _, done = recovery
+                    if owner == thread and done is not None:
+                        events.append((now, f"recovery-after-fuse {done - found} ms"))
+                recovery = None
             continue
         phase = PROVIDER_PHASES.get((tag, message))
         if pid == provider and (tag, message) in WORK_PHASES:
@@ -82,6 +99,12 @@ def timeline(console):
             continue
         if pid == provider and (tag, message) in LEVELDB:
             events.append((now, LEVELDB[tag, message]))
+            if recovery:
+                owner, _, opens, done = recovery
+                if owner != thread or done is not None:
+                    recovery = None
+                else:
+                    opens.append(LEVELDB[tag, message])
             continue
         if phase and pid == tid == provider:
             events.append((now, phase))
@@ -117,9 +140,10 @@ def timeline(console):
                 if name in ("mount-failed", "notify-failed"):
                     failure = now, thread, name.split("-")[0]
                 elif name == "process-start":
-                    provider = None
+                    provider = recovery = None
                     pending[thread] = now
                 elif name == "process-bound":
+                    recovery = None
                     provider = message.split(b",")[1]
                     pending.clear()
                 events.append((now, name))

@@ -139,3 +139,20 @@ the build byte for byte. The private ext4 copy passed the APEX, ODEX,
 VDEX and label readbacks and e2fsck. The Photo Picker boot exercises
 primary storage. A separate public volume is required to exercise the
 new error path in Android. Physical card tests remain open.
+
+## Timing the wait for primary storage
+
+Two four-core DW boots with the public failure patch reported primary
+setup times of 24,041 and 20,733 ms. In both, notification timed out
+before Java reported success. These totals include waiting for mounted
+storage and looking up the FUSE daemon. They cannot isolate DB::Open.
+
+With the updated live storage trace, run
+`python3 -B polaroid/storage_trace.py "$PRIVATE/normal.log"`.
+The marker `recovery-primary-fuse-found` follows successful daemon lookup.
+The `recovery-after-fuse` interval ends at the setup duration log and
+includes JNI, mutex waits, database work, publication and reporting.
+Require three fresh publications in order on the bound provider thread
+and a subsequent primary success. A missing debug line, reused handle
+or incomplete trace can omit the interval. Older logs and the shorter
+one-shot replay still report total duration when present.

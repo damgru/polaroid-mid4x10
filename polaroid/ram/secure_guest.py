@@ -31,9 +31,11 @@ _STORAGE_LOG = (
     b"ExternalStorageServiceImpl:I FuseDaemonThread:I "
     b"StorageManagerService:I am_proc_start:I am_proc_bound:I am_proc_died:I dvm_lock_sample:I '*:S' &\n")
 
-# Camera launches need timestamps only in the live stream. Including the
-# extra package in the one-shot replay exceeds the 1024-byte shell line.
-STORAGE_LOG = _STORAGE_LOG.replace(b"|com[.]android", b"|org[.]mid4x10[.]camera2probe|com[.]android")
+# Keep the longer live filters out of the one-shot shell line (1024 bytes).
+STORAGE_LOG = (_STORAGE_LOG
+               .replace(b"|com[.]android", b"|org[.]mid4x10[.]camera2probe|com[.]android")
+               .replace(b"|Backup and recovery", b"|Received db backup Fuse Daemon for: external_primary|Backup and recovery")
+               .replace(b"DatabaseBackupAndRecovery:I", b"DatabaseBackupAndRecovery:D"))
 
 # One-shot replay for an idle guest shell. Keep exception causes, discard
 # stack frames before PL011 and distinguish the replay from live logcat.
