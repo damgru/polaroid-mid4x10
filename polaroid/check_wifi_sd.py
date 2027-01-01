@@ -59,11 +59,14 @@ def main():
                         help="include disconnect checks and retry station selection after queue refusal")
     parser.add_argument("--disconnect", action="store_true",
                         help="require allocation-free direct disconnect and queued command cleanup")
+    parser.add_argument("--h5-linked", action="store_true", help="include readback and replay the linked UART code")
     parser.add_argument("--h5-readback", action="store_true", help="include H5 and serdev baud fallback tests")
     parser.add_argument("--h5", action="store_true", help="also require Bluetooth H5 power and UART fixes")
     for name in ("card", "build", "product", "radio"):
         parser.add_argument(name, type=Path)
     args = parser.parse_args()
+    if args.h5_linked:
+        args.h5_readback = True
     modules = checked_modules(args.card, args.build, args.product, args.radio, silead=args.silead, power=args.power)
     eth = args.build.resolve() / "net/ethernet/eth.o"
     require(eth.is_file(), "need the full kernel output including net/ethernet/eth.o")
@@ -85,6 +88,9 @@ def main():
         if args.rejoin:
             tests.append("test_wifi_rejoin")
         env.pop("H5_TTY_OBJECT", None)
+        env.pop("H5_LINKED_BUILD", None)
+        if args.h5_linked:
+            env["H5_LINKED_BUILD"] = str(args.build.resolve())
         if args.h5_readback:
             tty = args.build.resolve() / "drivers/tty/serdev/serdev-ttyport.o"
             require(tty.is_file(), "need serdev-ttyport.o from the same kernel build")

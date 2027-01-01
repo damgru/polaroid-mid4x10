@@ -1660,7 +1660,24 @@ ARM replay of the rebuilt module rejected 9600 instead of 115200 before
 SYNC and 115200 instead of 1500000 before firmware transfer for both VQ0
 codes. The backend replay simulates the TTY driver and checks two matching
 rates, two fallbacks and zero. These tests cannot measure UART timing or
-exclude later changes to the port. Full card and board tests are pending.
+exclude later changes to the port.
+
+For a full Linux 7.3.9 build use `check_wifi_sd.py --h5-linked` instead
+of `--h5-readback`. It includes the object tests, verifies that the ARM
+Image is the decompressed zImage checked against the SD slot, and runs
+the five cases again at the linked function address from System.map.
+Keep Image, System.map and compressed/vmlinux from the same build.
+An older kernel paired with the corrected object passed the object
+test but failed all five linked cases.
+
+In a private copy of the 31,116,288-sector image we repacked just the
+boot slot with the rebuilt kernel and first stage, retaining the existing
+resource and partition layout. The slot used 11,354,112 of 12,582,912
+bytes. All 27 checks with `--rejoin --h5-linked --power --silead` and
+the private touch firmware passed. Separate QEMU boots of this zImage
+passed IDLETIMER and QUOTA2 on loopback. The link still reports the
+same 13 resolve_btfids warnings as the baseline. This run did not boot
+the complete updated card or exercise a physical UART.
 
 #### H5 power replay
 

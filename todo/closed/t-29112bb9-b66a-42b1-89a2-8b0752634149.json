@@ -1,0 +1,20 @@
+{
+  "tadu": 2,
+  "id": "t-29112bb9-b66a-42b1-89a2-8b0752634149",
+  "title": "Verify rebuilt SD kernel and card with H5 readback",
+  "state": "done",
+  "category": "general",
+  "type": "task",
+  "priority": "high",
+  "kind": "task",
+  "created": "2027-01-01",
+  "started": "2027-01-01",
+  "assignees": [
+    "agent:codex"
+  ],
+  "closed": "2027-01-01",
+  "result": "Verify rebuilt SD kernel and card with H5 readback",
+  "evidence": [
+    "Rebuilt ARM zImage and modules with BTF. Verified boot slot in private card copy, 27 driver checks and 10 SD/memory tests passed. Old linked kernel with new serdev object failed five linked cases as expected. QEMU IDLETIMER and QUOTA2 passed separately. Complete card boot and physical hardware untested."
+  ]
+}
