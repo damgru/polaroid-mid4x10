@@ -2,6 +2,7 @@
 // Included only in the dummy-virt camera test. No physical MMIO or sensor DMA.
 #include <linux/dma-mapping.h>
 #include <linux/platform_device.h>
+#include <linux/workqueue.h>
 #include <media/videobuf2-dma-contig.h>
 #include <media/v4l2-ioctl.h>
 #include "graph.inc"
@@ -375,41 +376,51 @@ static int exercise_queue(struct rkcif_device *cif)
 /* QEMU-only user ABI test. No physical input or untrusted DMA addresses. */
 static bool live;
 module_param(live, bool, 0);
+static bool autostream;
+module_param(autostream, bool, 0);
 static struct rkcif_device *virtual_cif;
 
-static int inject_frame(const char *value, const struct kernel_param *param)
+/* The queue, video node and vb2 release path all use vlock. Never retain
+ * a buffer or its mapping across ticks, STREAMOFF or the next STREAMON.
+ */
+static int emit_frame(struct rkcif_stream *s, unsigned int slot)
 {
-	struct rkcif_device *cif = READ_ONCE(virtual_cif);
-	struct rkcif_stream *s;
+	struct rkcif_device *cif = s->rkcif;
 	struct rkcif_buffer *buffer;
 	struct vb2_buffer *vb;
-	unsigned int slot, rows;
+	unsigned int rows;
 	u8 *luma, *chroma;
-	int ret = -EINVAL;
 
-	if (!cif || kstrtouint(value, 10, &slot) || slot > 1)
+	lockdep_assert_held(&s->vlock);
+	if (!vb2_is_streaming(&s->buf_queue) || !vb2_start_streaming_called(&s->buf_queue) ||
+	    s->stopping || pwdn || writes != 193 || slot > 1 ||
+	    s->pix.width != 640 || s->pix.height != 480)
 		return -EINVAL;
-	s = &cif->interfaces[RKCIF_DVP].streams[RKCIF_ID0];
-	mutex_lock(&s->vlock);
-	if (!vb2_is_streaming(&s->buf_queue) || pwdn || writes != 193)
-		goto out;
 	buffer = s->buffers[slot];
-	if (!buffer || buffer->is_dummy)
-		goto out;
+	if (!buffer)
+		return -EINVAL;
+	if (buffer->is_dummy) {
+		/* A dropped frame still rotates the hardware slot. The ISR
+		 * can then replace the sink with a newly queued buffer.
+		 */
+		if (!autostream || !s->dummy.vaddr)
+			return -EINVAL;
+		goto irq;
+	}
 	vb = &buffer->vb.vb2_buf;
 	rows = s->pix.pixelformat == V4L2_PIX_FMT_NV12M ? 240 : 480;
 	if (vb->memory != VB2_MEMORY_MMAP || vb->state != VB2_BUF_STATE_ACTIVE ||
 	    vb->num_planes != 2 || vb2_plane_size(vb, 0) < 640 * 480 ||
 	    vb2_plane_size(vb, 1) < 640 * rows)
-		goto out;
+		return -EINVAL;
 	for (int i = 0; i < 2; i++)
 		if (readl(cif->base_addr + 0x14 + 8 * slot + 4 * i) !=
 		    vb2_dma_contig_plane_dma_addr(vb, i))
-			goto out;
+			return -EINVAL;
 	luma = vb2_plane_vaddr(vb, 0);
 	chroma = vb2_plane_vaddr(vb, 1);
 	if (!luma || !chroma)
-		goto out;
+		return -EINVAL;
 	for (unsigned int y = 0; y < 480; y++)
 		for (unsigned int x = 0; x < 640; x++)
 			*luma++ = x + y + slot;
@@ -419,8 +430,39 @@ static int inject_frame(const char *value, const struct kernel_param *param)
 			*chroma++ = 192 + x + 1 + slot;
 		}
 	}
-	ret = frame_end(cif, BIT(slot), 480) == IRQ_HANDLED ? 0 : -EIO;
-out:
+irq:
+	return frame_end(cif, BIT(slot), 480) == IRQ_HANDLED ? 0 : -EIO;
+}
+
+static void camera_tick(struct work_struct *work);
+static DECLARE_DELAYED_WORK(camera_clock, camera_tick);
+
+static void camera_tick(struct work_struct *work)
+{
+	struct rkcif_device *cif = READ_ONCE(virtual_cif);
+	struct rkcif_stream *s = &cif->interfaces[RKCIF_DVP].streams[RKCIF_ID0];
+
+	/* Only the permanent live fixture starts this clock. Ping-pong
+	 * switches frame_phase on each IRQ and STREAMON resets it to zero.
+	 */
+	schedule_delayed_work(&camera_clock, DIV_ROUND_CLOSEST(HZ, 15));
+	mutex_lock(&s->vlock);
+	emit_frame(s, s->frame_phase);
+	mutex_unlock(&s->vlock);
+}
+
+static int inject_frame(const char *value, const struct kernel_param *param)
+{
+	struct rkcif_device *cif = READ_ONCE(virtual_cif);
+	struct rkcif_stream *s;
+	unsigned int slot;
+	int ret;
+
+	if (!cif || autostream || kstrtouint(value, 10, &slot) || slot > 1)
+		return -EINVAL;
+	s = &cif->interfaces[RKCIF_DVP].streams[RKCIF_ID0];
+	mutex_lock(&s->vlock);
+	ret = emit_frame(s, slot);
 	mutex_unlock(&s->vlock);
 	return ret;
 }
@@ -502,6 +544,8 @@ static int exercise_graph(struct i2c_client *client)
 			dev_set_drvdata(dev, cif);
 			pm_runtime_enable(dev);
 			WRITE_ONCE(virtual_cif, cif);
+			if (autostream)
+				schedule_delayed_work(&camera_clock, DIV_ROUND_CLOSEST(HZ, 15));
 			return 0;
 		}
 		v4l2_async_nf_unregister(&cif->notifier);

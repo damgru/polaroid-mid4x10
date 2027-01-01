@@ -57,7 +57,7 @@ def allocator_sources(aosp, obj, dest, headers):
             Path(__file__).resolve().parents[1] / "ram/allocator_probe.cpp"]
 
 
-def gralloc(aosp, mesa, product, dest, includes, mapper5, allocator, yv12=False):
+def gralloc(aosp, mesa, product, dest, includes, mapper5, allocator, yv12=False, camera_render=False):
     clang = aosp / "prebuilts/clang/host/linux-x86/clang-r584948"
     obj = product.parents[2] / "soong/.intermediates"
     source = aosp / "external/minigbm/cros_gralloc"
@@ -79,15 +79,28 @@ def gralloc(aosp, mesa, product, dest, includes, mapper5, allocator, yv12=False)
     variant = "android_arm_armv7-a-neon_cortex-a7_shared"
     dma = obj / "system/memory/libdmabufheap/libdmabufheap" / variant / "libdmabufheap.so"
     name = "gralloc.minigbm.so"
+    driver = source / "cros_gralloc_driver.cc"
+    if camera_render:
+        base = Path(__file__).resolve().parent
+        patched = dest / driver.name
+        patched.write_bytes(driver.read_bytes())
+        for patch in ("mid4x10-vkms-gralloc.patch", "mid4x10-vkms-render.patch"):
+            subprocess.run(["git", "apply", "--unidiff-zero", "-p2", base / patch], cwd=dest, check=True)
+        driver = patched
+        flags.extend(["-iquote", base / "vkms"])
     subprocess.run([clang / "bin/clang++", "-std=c++20", "-nostdinc++",
                     "-isystem", clang / "android_libc++/platform/arm/include/c++/v1",
                     "-isystem", clang / "include/c++/v1", *flags, "-shared",
                     "-Wl,--no-undefined", "-Wl,-soname," + name,
-                    source / "cros_gralloc_driver.cc", source / "cros_gralloc_helpers.cc",
+                    driver, source / "cros_gralloc_helpers.cc",
                     source / "cros_gralloc_buffer.cc", source / "gralloc0/gralloc0.cc",
                     dest / "libmid4x10_minigbm_probe.so", dma, aidl / common / variant / (common + ".so"),
                     product / "system/lib/libbinder_ndk.so", "-lcutils", "-llog", "-lsync",
                     "-lnativewindow", "-o", dest / name], check=True)
+
+    if camera_render:
+        driver.unlink()
+        return
 
     if mapper5:
         graphics = obj / "hardware/interfaces/graphics"
@@ -137,7 +150,7 @@ def gralloc(aosp, mesa, product, dest, includes, mapper5, allocator, yv12=False)
                     "-lm", "-lz", "-o", dest / name], check=True)
 
 
-def build(aosp, mesa, out, product=None, mapper5=False, allocator=False, yv12=False):
+def build(aosp, mesa, out, product=None, mapper5=False, allocator=False, yv12=False, camera_render=False):
     source = aosp / "external/minigbm"
     clang = aosp / "prebuilts/clang/host/linux-x86/clang-r584948/bin/clang"
     libc = aosp / "bionic/libc"
@@ -162,7 +175,7 @@ def build(aosp, mesa, out, product=None, mapper5=False, allocator=False, yv12=Fa
                         "-Wl,-soname," + name, "-iquote", source, *sources, mesa / "deps/lib/libdrm.a",
                         "-lcutils", "-llog", "-lsync", "-lm", "-o", Path(tmp) / name], check=True)
         if product:
-            gralloc(aosp, mesa, product.resolve(), Path(tmp), includes, mapper5, allocator, yv12)
+            gralloc(aosp, mesa, product.resolve(), Path(tmp), includes, mapper5, allocator, yv12, camera_render)
         Path(tmp).rename(out)
 
 
@@ -174,10 +187,14 @@ if __name__ == "__main__":
     parser.add_argument("--mapper5", action="store_true")
     parser.add_argument("--allocator", action="store_true", help="include the Binder allocator and Mapper 5")
     parser.add_argument("--yv12", action="store_true", help="exercise the two AVC output buffer layouts")
+    parser.add_argument("--camera-render", action="store_true", help="build only the VKMS camera import client")
     args = parser.parse_args()
+    if args.camera_render and (not args.gralloc_product or args.mapper5 or args.allocator):
+        parser.error("--camera-render requires --gralloc-product without mapper or allocator")
     if args.yv12 and not args.allocator:
         parser.error("--yv12 requires --allocator")
     args.mapper5 |= args.allocator
     if args.mapper5 and not args.gralloc_product:
         parser.error("--mapper5 and --allocator require --gralloc-product")
-    build(args.aosp.resolve(), args.mesa.resolve(), args.out.resolve(), args.gralloc_product, args.mapper5, args.allocator, args.yv12)
+    build(args.aosp.resolve(), args.mesa.resolve(), args.out.resolve(), args.gralloc_product, args.mapper5, args.allocator,
+          args.yv12, args.camera_render)

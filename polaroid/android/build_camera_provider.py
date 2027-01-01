@@ -12,7 +12,7 @@ def build(aosp, mesa, product, out):
     here = Path(__file__).resolve().parent
     obj, flags = toolchain(aosp, mesa, product, out)
     registry = aosp / "frameworks/native/libs/fakeservicemanager"
-    headers = [registry / "include", aosp / "system/media/camera/include"]
+    headers = [mesa / "deps/include/libdrm", registry / "include", aosp / "system/media/camera/include"]
     headers.extend(aosp / path for path in (
         "hardware/libhardware/include_all", "external/minigbm", "system/core/libsync/include",
         "frameworks/native/libs/arect/include", "frameworks/native/libs/nativebase/include",

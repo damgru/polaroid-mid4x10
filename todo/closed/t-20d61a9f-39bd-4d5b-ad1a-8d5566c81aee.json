@@ -1,0 +1,19 @@
+{
+  "tadu": 2,
+  "id": "t-20d61a9f-39bd-4d5b-ad1a-8d5566c81aee",
+  "title": "Expose virtual CIF camera to Android servicemanager provider in the enforcing SD guest",
+  "state": "done",
+  "category": "general",
+  "type": "task",
+  "priority": "high",
+  "created": "2027-01-01",
+  "started": "2027-01-01",
+  "assignees": [
+    "agent:codex"
+  ],
+  "closed": "2027-01-01",
+  "result": "Expose virtual CIF camera to Android servicemanager provider in the enforcing SD guest",
+  "evidence": [
+    "ARMv7 SD init enforcing, virtual GC0329 V4 session, two verified VGA frames through the platform registry and FMQ at 512 MiB and on both 1 GiB boots. Second frame byte mutation rejected with exit 62. Empty registry control timed out once during servicemanager startup, then passed twice and with USB and sensors. 33 SD and 47 camera-related host tests passed."
+  ]
+}

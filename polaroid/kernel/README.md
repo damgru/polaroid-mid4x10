@@ -3572,7 +3572,7 @@ images while capture is incomplete.
 
 The same build produces a standalone ARM provider, client and two
 guest fragments in `$PROVIDER_OUT`. The two executables link the
-generated AIDL objects without the private registry or test callbacks.
+generated AIDL objects without the private registry.
 Use the [SD guest prerequisites](../android/README.md) with an SD
 kernel supporting ext4 quotas and QFMT_V2. From the fork root run
 
@@ -3596,9 +3596,48 @@ registration to fail and the client to exit with status 40.
 The 1 GiB four-core guest passed both boots, including data readback.
 A separate 512 MiB run combined camera discovery with
 `--usb --sensor-hal "$SENSOR_OUT" --sensor-stream` on a kernel with
-FunctionFS support and the sensor client policy. The direct frame
-tests above still use a separate guest. Neither test runs the full
-Camera2 framework. Keep the guest fragments out of the tablet image.
+FunctionFS support and the sensor client policy. To exercise the front camera,
+rebuild the modules with `build-camera.sh --cif-graph` as above. Enable
+`policycap memfd_class` in the disposable ARM policy, as in
+[the VM policy patch](../android/mid4x10-vm-memfd.patch). When building
+from the SD test CIL, pass a second CIL file containing just
+`(policycap memfd_class)` to secilc if the capability is absent. Leave
+neverallow checks enabled. Without this capability the HAL could
+discover the device but SELinux denied writes to the FMQ memfds.
+
+Append `--camera-cif` to the SD command for the session test. The
+client now runs as UID 1047 in the cameraserver domain. This is a
+native test client, not the framework camera service. It checks V4
+identity across provider, device and session, rejects the missing
+rear camera, validates front-facing metadata and configures a VGA
+preview stream through configureStreamsV2 before closing.
+
+For actual buffer transfers in the guest, enable CONFIG_DMABUF_HEAPS_SYSTEM
+and CONFIG_DRM_VKMS=m. Build the private VKMS render module and mapper
+in fresh directories outside the checkouts.
+
+~~~sh
+polaroid/kernel/build-qemu-vkms.sh "$CAMERA_BUILD" "$VKMS_OUT"
+python3 -B polaroid/android/build_minigbm_probe.py "$AOSP" "$MESA_OUT" "$RENDER_OUT" \
+    --gralloc-product "$PROD" --camera-render
+~~~
+
+Append `--camera-capture "$RENDER_OUT" "$VKMS_OUT"` to the SD command.
+This includes the CIF test. The virtual receiver generates alternating
+frames using delayed work at a nominal 15 Hz. Manual frame injection
+remains the default for other guests. The client allocates one system
+DMA-BUF and describes it using the test mapper’s two-plane NV12 layout.
+Both processes import it through renderD128 without access to card0.
+The second request reuses the buffer ID and preview settings. Each
+result requires a matching shutter timestamp in the FMQ and all 460800
+active bytes in the expected pattern. The session must flush and close.
+
+The 512 MiB guest passed. Both boots at 1 GiB with four virtual CPUs
+passed with SELinux enforcing. Changing only the final luma byte of
+the second synthetic frame in a private module made the client exit
+with status 62. These tests bypass Camera2 and the platform allocator.
+Keep the guest fragments and virtual device permissions out of the
+tablet image. No physical sensor or display is exercised here.
 
 #### Camera preview through VKMS writeback
 

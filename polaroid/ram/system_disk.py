@@ -62,7 +62,8 @@ def input_modules(build, *, stream=False, touch=None, radio=None, check_radio=Fa
                   wifi_hwsim=False, bluetooth_vhci=False, virtio_rng=False, touch_once=False, sensor_pose=None,
                   usb_dummy=False, touch_resume=False, builtin_rng=False, touch_fault=False,
                   touch_stock_cycle=False, touch_driver_only=False, power=False, pmic_test=None,
-                  discharge=False, power_cycle=False, hwsim_long_probe=False, hwsim_slow_guest=False):
+                  discharge=False, power_cycle=False, hwsim_long_probe=False, hwsim_slow_guest=False,
+                  camera_cif=False, camera_capture=None):
     timing = hwsim_options(hwsim_long_probe, hwsim_slow_guest)
     if timing and not wifi_hwsim:
         raise ValueError("The diagnostic probe interval requires hwsim")
@@ -88,7 +89,9 @@ def input_modules(build, *, stream=False, touch=None, radio=None, check_radio=Fa
         raise ValueError("Radio readback requires firmware")
     if (wifi_hwsim or bluetooth_vhci) and radio:
         raise ValueError("Simulated and board radio modules are mutually exclusive")
-    if not any((stream, touch, power, radio, audio_loopback, wifi_hwsim, bluetooth_vhci, virtio_rng, usb_dummy)):
+    if camera_capture and not camera_cif:
+        raise ValueError("Camera capture needs virtual CIF")
+    if not any((camera_cif, stream, touch, power, radio, audio_loopback, wifi_hwsim, bluetooth_vhci, virtio_rng, usb_dummy)):
         return []
     entries = [("lib", 0o40755, b""), ("lib/modules", 0o40755, b"")]
     modules, options, dependencies = [], [], []
@@ -102,6 +105,11 @@ def input_modules(build, *, stream=False, touch=None, radio=None, check_radio=Fa
         if args:
             options.append(f"options {source.stem} {args}\n")
 
+    if camera_cif:
+        if camera_capture:
+            add(camera_capture.resolve() / "vkms.ko")
+        add("camera/mid4x10_gc0329.ko")
+        add("camera/mid4x10_camera_test.ko", "live=1 autostream=1" if camera_capture else "live=1")
     if virtio_rng:
         if not builtin_rng:
             add("virt-rng/rng-core.ko", load=False)
@@ -634,7 +642,13 @@ def verify_sensor_hal(log, stream=False):
         raise ValueError("Missing remote Android Sensors V3 accelerometer discovery")
 
 
-def enable_camera_hal(root, product, camera):
+def camera_mode(cif, capture):
+    if capture and not cif:
+        raise ValueError("Camera capture needs virtual CIF")
+    return " --capture" if capture else " --cif" if cif else ""
+
+
+def enable_camera_hal(root, product, camera, cif=False, capture=None):
     if __package__:
         from .mesa_files import system_libraries
     else:
@@ -646,8 +660,33 @@ def enable_camera_hal(root, product, camera):
     system = root / "system"
     seen = {lib.name for lib in (system / "lib").glob("*.so")} | {"ld-android.so"}
     pending = []
-    for name in (CAMERA_SERVICE, client):
-        dynamic = subprocess.check_output(["readelf", "-dW", camera / name], text=True,
+    mode = camera_mode(cif, capture)
+    identity = "shell shell"
+    binaries = [camera / CAMERA_SERVICE, camera / client]
+    if cif:
+        if mode.strip().encode() + b"\0" not in binaries[1].read_bytes():
+            raise ValueError("Camera client lacks requested CIF mode")
+        identity = "cameraserver cameraserver camera"
+        rules = root / "vendor/etc/ueventd.rc"
+        with rules.open("a") as out:
+            out.write("\n/dev/video0 0660 cameraserver camera\n")
+            if capture:
+                out.write("/dev/dri/renderD128 0660 cameraserver graphics\n")
+        rules.chmod(0o644)
+    if capture:
+        if b"QEMU VKMS render client" not in (capture / "gralloc.minigbm.so").read_bytes():
+            raise ValueError("Camera capture needs gralloc built with --camera-render")
+        hw = system / "lib/hw"
+        hw.mkdir(exist_ok=True)
+        hw.chmod(0o755)
+        probe = "libmid4x10_minigbm_probe.so"
+        for name, dest in (("gralloc.minigbm.so", hw / "gralloc.default.so"), (probe, system / "lib" / probe)):
+            binaries.append(capture / name)
+            dest.write_bytes(binaries[-1].read_bytes())
+            dest.chmod(0o644)
+        seen.add(probe)
+    for binary in binaries:
+        dynamic = subprocess.check_output(["readelf", "-dW", binary], text=True,
                                           env=dict(os.environ, LC_ALL="C"))
         for lib in re.findall(r"NEEDED.*?\[(.*?)\]", dynamic):
             if not re.fullmatch(r"[a-zA-Z0-9._@+-]+\.so", lib):
@@ -657,24 +696,33 @@ def enable_camera_hal(root, product, camera):
         (root / path).write_bytes(data)
         (root / path).chmod(0o644)
     rc = system / "etc/init/hw/init.rc"
-    rc.write_text(rc.read_text() + """
+    rc.write_text(rc.read_text() + f"""
 on early-boot
     start vendor.camera-mid4x10
-    exec - shell shell -- /system/bin/mid4x10-camera-discovery
+    exec - {identity} -- /system/bin/mid4x10-camera-discovery{mode}
 """)
 
 
-def verify_camera_hal(log):
+def verify_camera_hal(log, *, cif=False, capture=False):
+    mode = camera_mode(cif, capture).encode()
     start = log.find(b"starting service 'vendor.camera-mid4x10'")
+    if cif:
+        graph = log.find(b"GC0329 CIF graph verified")
+        queue = log.find(b"GC0329 CIF vb2 queue verified")
+        if not 0 <= graph < queue < start or b"policy capability memfd_class=1" not in log[:start]:
+            raise ValueError("Missing virtual CIF graph, queue or SELinux memfd_class")
+        if re.search(rb"avc: +denied.*scontext=u:r:(?:hal_camera_default|cameraserver):", log):
+            raise ValueError("Camera SELinux denial")
     instance = b"android.hardware.camera.provider.ICameraProvider/internal/0 in device VINTF manifest"
     declared = log.find(b"uid=1047,sid=u:r:hal_camera_default:s0) Found " + instance)
-    client = re.search(rb"Service 'exec [0-9]+ \(/system/bin/mid4x10-camera-discovery\)' "
+    client = re.search(rb"Service 'exec [0-9]+ \(/system/bin/mid4x10-camera-discovery" + mode + rb"\)' "
                        rb"\(pid ([0-9]+)\) exited with status 0 ", log)
     if not client or not 0 <= start < declared < client.start() < log.find(b"Received sys.powerctl='reboot'"):
         raise ValueError("Missing camera provider declaration or remote discovery client success")
-    lookup = b"Caller(pid=" + client[1] + b",uid=2000,sid=u:r:dumpstate:s0) Found " + instance
+    identity = b"1047,sid=u:r:cameraserver" if cif else b"2000,sid=u:r:dumpstate"
+    lookup = b"Caller(pid=" + client[1] + b",uid=" + identity + b":s0) Found " + instance
     if lookup not in log[start:client.start()]:
-        raise ValueError("Missing declared camera instance lookup by the shell discovery client")
+        raise ValueError("Missing declared camera instance lookup by the discovery client")
 
 
 def vendor_reload(root, modules, touch):
@@ -717,7 +765,10 @@ def verify_reload(log, touch):
 def make_disk(tmp, product, policy, aosp, *, zram=False, sd=False, usb=False, services=None, sensors=None,
               stream=False, touch=False, reload_modules=None, fuse=False, quota=False, art=None, apex_mounts=False,
               sqlite=None, accounting=False, tee_client=None, keystore=False, entropy=False, agreement_probe=False,
-              module_hash=False, vold=False, protector=False, wifi_mac=False, camera=None):
+              module_hash=False, vold=False, protector=False, wifi_mac=False, camera=None,
+              camera_cif=False, camera_capture=None):
+    if (camera_cif or camera_capture) and not camera:
+        raise ValueError("Virtual CIF needs camera HAL")
     if camera and (not services or not sd or tee_client):
         raise ValueError("The camera test requires a separate SD and servicemanager guest")
     root = tmp / "root"
@@ -761,7 +812,7 @@ def make_disk(tmp, product, policy, aosp, *, zram=False, sd=False, usb=False, se
     if sensors:
         enable_sensor_hal(root, product, sensors, stream)
     if camera:
-        enable_camera_hal(root, product, camera)
+        enable_camera_hal(root, product, camera, camera_cif, camera_capture)
     if touch:
         if not sd or not zram:
             raise ValueError("Touch test requires the SD late-fs trigger and zram runtime")
@@ -810,6 +861,8 @@ on late-fs
                                  "/system/bin/mid4x10-sensor-discovery", "/system/bin/mid4x10-camera-discovery"):
             # Use an existing diagnostic domain with service_manager find.
             label = "u:object_r:dumpstate_exec:s0"
+        if camera_cif and path == "/system/bin/mid4x10-camera-discovery":
+            label = "u:object_r:cameraserver_exec:s0"
         if stream and path == "/system/bin/mid4x10-sensor-discovery":
             label = "u:object_r:mid4x10_sensor_client_exec:s0"
         vendor_path = path.removeprefix("/system")

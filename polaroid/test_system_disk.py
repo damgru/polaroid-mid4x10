@@ -99,6 +99,35 @@ class ManagerTest(unittest.TestCase):
             with self.subTest(before=before), self.assertRaises(ValueError):
                 system_disk.verify_camera_hal(log.replace(before, after))
 
+        graph = (b"GC0329 CIF graph verified\nGC0329 CIF vb2 queue verified\n"
+                 b"SELinux:  policy capability memfd_class=1\n")
+        cif = graph + log.replace(b"2000,sid=u:r:dumpstate", b"1047,sid=u:r:cameraserver").replace(
+            b"discovery)", b"discovery --cif)")
+        frames = cif.replace(b"--cif", b"--capture")
+        system_disk.verify_camera_hal(cif, cif=True)
+        system_disk.verify_camera_hal(frames, cif=True, capture=True)
+        for bad in (log, cif, frames[len(graph):], frames.replace(b"class=1", b"class=0"),
+                    frames.replace(b"cameraserver", b"dumpstate"), frames.replace(b"status 0", b"status 59"),
+                    frames + b"\navc:  denied { write } scontext=u:r:hal_camera_default:s0"):
+            with self.assertRaises(ValueError):
+                system_disk.verify_camera_hal(bad, cif=True, capture=True)
+
+    def test_cif_clock_only_for_frame_capture(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            (root / "camera").mkdir()
+            for name in ("camera/mid4x10_gc0329.ko", "camera/mid4x10_camera_test.ko", "vkms.ko"):
+                (root / name).write_bytes(b"fixture")
+            with self.assertRaises(ValueError):
+                system_disk.input_modules(root, camera_capture=root)
+            for render in (None, root):
+                entries = system_disk.input_modules(root, camera_cif=True, camera_capture=render)
+                data = {path: buf for path, _, buf in entries}
+                self.assertEqual(data["lib/modules/modules.load"], (b"vkms.ko\n" if render else b"") +
+                                 b"mid4x10_gc0329.ko\nmid4x10_camera_test.ko\n")
+                self.assertEqual(data["lib/modules/modules.options"], b"options mid4x10_camera_test live=1" +
+                                 (b" autostream=1\n" if render else b"\n"))
+
     def test_require_sensor_domain_and_successful_aidl_client(self):
         log = (b"starting service 'vendor.sensors-mid4x10'\n"
                b"Caller(pid=64,uid=1000,sid=u:r:hal_sensors_default:s0) Found "
