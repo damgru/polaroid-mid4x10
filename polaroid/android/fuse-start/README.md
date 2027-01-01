@@ -300,3 +300,19 @@ and pattern definitions, counts compilations and races eight first-use
 queries. It compares all pattern strings, flags and order to stock, then
 checks that local additions stay local. These counts do not measure ART
 startup latency.
+
+Both four-core ARMv7 boots used the same SD base and diagnostic marks.
+Only classes.dex changed inside the module APK. The second DEX retained
+the nested initializer for the patterns. Times are milliseconds after
+the initial mount request, except for the onCreate duration.
+
+| Variant | Process bound | Attached | First timeout | onCreate duration | FUSE thread | Primary recovery ready |
+| --- | ---: | ---: | ---: | ---: | ---: | ---: |
+| Eager | 12176 | 26171 | 30576 | 6562.373 | 42710 | 52622 |
+| Deferred | 10179 | 21530 | 20489 | 3574.282 | 30932 | 42065 |
+
+On the second boot the timeout preceded attachment by 1,041 ms. Even eliminating
+onCreate entirely would leave that first request late. Scheduling, bind
+and retry times differed, so this pair cannot quantify the speedup from
+delayed compilation. Investigate the 9,116 ms between process start
+and process binding on the second boot.

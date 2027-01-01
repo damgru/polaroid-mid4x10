@@ -13,6 +13,7 @@
     "agent:codex"
   ],
   "notes": [
-    "AOSP JDK checks compare 11 patterns before and after plus 8 concurrent callers. Module compiled and APK and APEX v3 signatures verified. DEX inspection located pattern creation in the nested initializer only. Private DW guest launched, wall-time comparison still open."
+    "AOSP JDK checks compare 11 patterns before and after plus 8 concurrent callers. Module compiled and APK and APEX v3 signatures verified. DEX inspection located pattern creation in the nested initializer only. Private DW guest launched, wall-time comparison still open.",
+    "Guest second run measured 3574282 us across eight onCreate phases. First timeout at +20489 ms preceded attachment at +21530 ms. FUSE started on retry at +30932 ms, recovery ready +42065 ms. Check picker after boot and diagnose process binding."
   ]
 }
