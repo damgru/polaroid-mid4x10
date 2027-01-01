@@ -362,3 +362,14 @@ artifacts and one stale AvatarPicker even though ART skipped compilation.
 After repair all 96 were current. Of 98 packages, one had no code and only
 MidWebProbe ran dex2oat. The 23.1 seconds measured here cover that ART
 batch through its last result, excluding the rest of startup.
+
+### Sampling the first displayed network frame
+
+Rebuild the probe with `--video-window-peer` and add `--peer-play-first`
+to the combined check to distinguish it from previous APKs. The peer page
+starts at reduced speed and waits for the playing event before pausing
+for the first sample. The local HTTP control retains its loadeddata path.
+The checker requires the mode marker on the launching main thread between
+provider selection and VP9 readiness. Only the two actual window samples,
+time progression, completed response and Opus checks establish playback.
+Existing traces can still be checked without this extra mode flag.

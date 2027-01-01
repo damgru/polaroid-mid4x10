@@ -25,7 +25,8 @@ REPEAT_EXPECTED = [
 ]
 
 
-def video_passed(log, *, repeat=False, window=False, software=False, frame=False, http=False, opus=False, peer=False):
+def video_passed(log, *, repeat=False, window=False, software=False, frame=False, http=False, opus=False, peer=False,
+                 peer_play_first=False):
     """Require one boot, one explicit VIDEO Activity launch and one main thread."""
     opus = opus or peer
     http = http or opus
@@ -69,6 +70,12 @@ def video_passed(log, *, repeat=False, window=False, software=False, frame=False
         return False
     if any(m.groups()[:5] != (uid, pid, pid, b"I", b"MidWebVideo") for m in markers):
         return False
+    if peer_play_first:
+        waits = list(re.finditer(STAMP + rb"(\S+) +(\d+) +(\d+) (\w) MidVideoDiag *: PEER_WAIT_PLAYING\r?$",
+                                 log, re.M))
+        if (not peer or len(waits) != 1 or waits[0].groups() != (uid, pid, pid, b"I")
+                or not markers[1].end() < waits[0].start() < markers[2].start()):
+            return False
     # Older APKs lack frame callbacks. If present, both must come from
     # the video Activity between the corresponding decode and window read.
     commits = list(re.finditer(STAMP + rb"(\S+) +(\d+) +(\d+) (\w) MidWebPixels *: committed=([^\r\n]*)",

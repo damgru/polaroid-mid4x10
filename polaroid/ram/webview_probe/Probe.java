@@ -343,7 +343,8 @@ public final class Probe extends Activity {
                     // Start the packaged player while parsing the page. Only the WebM
                     // travels over HTTP. Still wait for the exact origin before polling.
                     try (InputStream js = getAssets().open("video.js")) {
-                        page = Loopback.opusPage(page, new String(js.readAllBytes(), StandardCharsets.UTF_8));
+                        page = Loopback.opusPage(page, new String(js.readAllBytes(), StandardCharsets.UTF_8), peer);
+                        if (peer) Log.i(DIAG, "PEER_WAIT_PLAYING");
                     }
                     Log.i(DIAG, "INLINE_PLAYER");
                 }

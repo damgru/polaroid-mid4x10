@@ -28,6 +28,10 @@ final class Loopback implements AutoCloseable {
     }
 
     static String opusPage(String page, String program) {
+        return opusPage(page, program, false);
+    }
+
+    static String opusPage(String page, String program, boolean peer) {
         // Only the in-package source is allowed here. Never interpolate a URL or media bytes.
         if (!page.endsWith("<body></body>") || program.isEmpty()
                 || program.toLowerCase(java.util.Locale.ROOT).contains("</script")
@@ -35,7 +39,9 @@ final class Loopback implements AutoCloseable {
             throw new IllegalArgumentException("Invalid player asset");
         }
         return page.substring(0, page.length() - "</body>".length()) + "<script>" + program
-                + "(null,true,true,false,false,false,true)</script></body>";
+                // A network response can reach loadeddata with only the poster visible.
+                // Keep the loopback control unchanged. For the peer wait for playing.
+                + "(null,true,true,false," + peer + ",false,true)</script></body>";
     }
 
     String origin() { return "http://" + authority + "/"; }

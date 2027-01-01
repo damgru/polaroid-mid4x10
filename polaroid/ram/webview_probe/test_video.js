@@ -267,3 +267,9 @@ for (const mode of ['ok', 'missingCount', 'empty', 'muted', 'zeroVolume', 'brief
     assert.equal(run(mode, true, true, false, {}, false, false, true, true),
                  mode === 'ok' ? 5 : 'audio', mode);
 }
+
+// The peer page must not report the first sample on loadeddata alone.
+for (const [mode, verdict] of Object.entries({
+    ok: 5, noPlaying: 0, blocked: 'play', missingCount: 'audio', muted: 'audio',
+    kickLate: 'metadata', kickNoPause: 'metadata', stale: 'last',
+})) assert.equal(run(mode, true, true, false, {}, true, false, true, true), verdict, mode);

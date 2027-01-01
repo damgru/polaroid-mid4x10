@@ -24,6 +24,8 @@ public class LoopbackTest {
         String page = "<!doctype html><body></body>";
         assert Loopback.opusPage(page, "play").equals("<!doctype html><body><script>"
                 + "play(null,true,true,false,false,false,true)</script></body>");
+        assert Loopback.opusPage(page, "play", true).equals("<!doctype html><body><script>"
+                + "play(null,true,true,false,true,false,true)</script></body>");
         if (args.length == 1) {
             String program = new String(java.nio.file.Files.readAllBytes(java.nio.file.Paths.get(args[0])),
                                         StandardCharsets.UTF_8);

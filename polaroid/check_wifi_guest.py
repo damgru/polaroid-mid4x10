@@ -514,6 +514,8 @@ if __name__ == "__main__":
                         help="Check isolated WebView child startup and content capture denials")
     parser.add_argument("--peer-memfd", action="store_true",
                         help="Require memfd_class, no audio write denials and uninterrupted audio services")
+    parser.add_argument("--peer-play-first", action="store_true",
+                        help="Require the peer player that waits for playing before sampling")
     parser.add_argument("--peer-range", action="store_true",
                         help="Also require home focus and the independent EBML range check")
     parser.add_argument("--webview-peer", type=Path, metavar="PEER_LOG",
@@ -523,6 +525,8 @@ if __name__ == "__main__":
         parser.error("--isolated-renderer requires --webview-peer")
     if args.peer_memfd and not args.webview_peer:
         parser.error("--peer-memfd requires --webview-peer")
+    if args.peer_play_first and not args.webview_peer:
+        parser.error("--peer-play-first requires --webview-peer")
     if args.peer_range and not args.webview_peer:
         parser.error("--peer-range requires --webview-peer")
     if args.webview_peer and not (args.wpa2 and args.after_boot and args.http_peer):
@@ -550,7 +554,7 @@ if __name__ == "__main__":
                 checks["peer_audio_services"] = peer_audio_services(console, log)
             if args.peer_range:
                 checks["peer_range"] = peer_range(log, transcript)
-            checks["webview_peer"] = video_passed(log, peer=True)
+            checks["webview_peer"] = video_passed(log, peer=True, peer_play_first=args.peer_play_first)
         elif args.after_boot:
             checks["after_boot"] = after_boot(console, log, args.after_boot)
         if args.http_peer:

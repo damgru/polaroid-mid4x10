@@ -251,6 +251,15 @@ class WindowVideoTest(unittest.TestCase):
         self.assertTrue(passed(valid, video_window_opus=True))
         remote = valid.replace(b"HTTP_206_COMPLETE", b"HTTP_PEER_PLAYED")
         self.assertTrue(video_passed(remote, peer=True))
+        wait = diag + b"PEER_WAIT_PLAYING\n"
+        ready = VIDEO_MAIN + b"VP9_READY\n"
+        playing = remote.replace(ready, wait + ready)
+        self.assertTrue(video_passed(playing, peer=True, peer_play_first=True))
+        for bad in (remote, remote + wait, wait + remote, playing + wait,
+                    playing.replace(wait, wait.replace(b"182 182", b"182 193")),
+                    playing.replace(wait, wait.replace(b"10075", b"10076"))):
+            self.assertFalse(video_passed(bad, peer=True, peer_play_first=True))
+        self.assertFalse(video_passed(valid.replace(ready, wait + ready), peer_play_first=True))
         partial = diag.replace(b"182 182", b"182 193") + b"PEER_RANGE_EBML\n"
         self.assertTrue(video_passed(partial + remote, peer=True))
         self.assertFalse(video_passed(partial + remote.replace(b"HTTP_PEER_PLAYED", b"PEER_REQUEST"), peer=True))
