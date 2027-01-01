@@ -3264,11 +3264,11 @@ exercises register writes. The sensor driver still requires an existing
 
 The optional patches below supplement the output clock fix. Use a fresh
 private Linux 7.3.9 display export with the VOP MMU patch. Keep the existing
-camera probe tree separate. Apply the three patches once to the fresh
-source before running the camera build and probe commands above.
+camera probe tree separate. Use a separate empty build directory for the graph test.
+Apply all four patches once to the fresh source.
 
 ~~~sh
-for feature in clock pixel capture; do
+for feature in clock pixel capture vga; do
     git -C "$CAMERA_KERNEL" apply --unidiff-zero --whitespace=error \
         "$PWD/polaroid/kernel/mid4x10-cif-$feature.patch" || exit 1
 done
@@ -3277,6 +3277,10 @@ CAMERA_DTB="$CAMERA_BUILD/rk3126-midb147pce51-sd.dtb" \
     STOCK_DTB="$PRIVATE/MIDB147PCE51.dtb" CAMERA_KERNEL="$CAMERA_KERNEL" \
     LEGACY_CIF="$PRIVATE/rk30_camera_pingpong.c" PYTHONPATH=polaroid \
     python3 -B -m unittest test_camera test_cif_capture
+polaroid/kernel/build-camera.sh --cif-graph "$PRIVATE/gc0329.c" "$CAMERA_BUILD"
+python3 -B polaroid/ram/bionic_smoke.py "$AOSP" \
+    "$CAMERA_BUILD/arch/arm/boot/zImage" --first-stage --product "$PROD" \
+    --input "$CAMERA_BUILD" --camera --camera-graph
 ~~~
 
 The private PCLK_CIF binding adds clock 371 without changing existing
@@ -3304,6 +3308,21 @@ flags or a DMA error must not deliver a frame. A stale shared IRQ after
 stop must not restart capture. The tests run extracted driver functions
 against simulated registers and buffers. The clock object and capture
 module compiled for ARM, and the module advertises rockchip,rk3126-cif.
+
+The VGA patch limits the experimental RK3126 path to the single front
+sensor mode. Unmodified rkcif starts with 3840×2160 YUYV on a 16-bit bus
+and a 64×64 capture node. Both bridge pads now start at 640×480 YUYV
+on an 8-bit bus. The video node defaults to NV12M. Replacing the active
+route restores the full crop. A second stream is rejected.
+
+The optional graph test copies the driver into the private module build,
+applying missing capture and VGA patches there. It uses software endpoints,
+the Linux async notifier and the actual sensor, bridge and video callbacks.
+The ARM guest checks both media links, NV12M plane sizes (307200 and
+153600 bytes), NV16M format negotiation, crop and routing, pipeline
+validation and sensor start and stop. Require `GC0329 CIF graph verified`.
+The guest uses RAM for registers and bypasses the DMA queue, physical
+clocks and IRQ delivery. The original sensor-only command remains available.
 
 Both sensors and CIF remain disabled. Before enabling DMA, verify external
 clock routing, pins, VIO power, reset, interrupts and actual buffer writes.

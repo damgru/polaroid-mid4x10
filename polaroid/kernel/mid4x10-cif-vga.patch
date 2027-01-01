@@ -1,0 +1,81 @@
+diff --git a/drivers/media/platform/rockchip/rkcif/rkcif-interface.c b/drivers/media/platform/rockchip/rkcif/rkcif-interface.c
+--- a/drivers/media/platform/rockchip/rkcif/rkcif-interface.c
++++ b/drivers/media/platform/rockchip/rkcif/rkcif-interface.c
+@@ -14,0 +15 @@
++#include "rkcif-capture-dvp.h"
+@@ -26,0 +28,7 @@ static const struct media_entity_operations rkcif_interface_media_ops = {
++/* MIDB147PCE51 has one fixed GC0329 mode and no active scaler. */
++static bool rk3126_vga(struct v4l2_subdev *sd)
++{
++	return to_rkcif_interface(sd)->rkcif->match_data->dvp ==
++		&rkcif_rk3126_cif_dvp_match_data;
++}
++
+@@ -41,0 +50,8 @@ static int rkcif_interface_set_fmt(struct v4l2_subdev *sd,
++	if (rk3126_vga(sd))
++		format->format = (struct v4l2_mbus_framefmt) {
++			.width = 640, .height = 480,
++			.code = MEDIA_BUS_FMT_YUYV8_2X8,
++			.field = V4L2_FIELD_NONE,
++			.colorspace = V4L2_COLORSPACE_JPEG,
++		};
++
+@@ -139,0 +156,2 @@ static int rkcif_interface_set_sel(struct v4l2_subdev *sd,
++	if (rk3126_vga(sd))
++		sel->r = (struct v4l2_rect) { .width = 640, .height = 480 };
+@@ -166,0 +185,15 @@ static int rkcif_interface_set_routing(struct v4l2_subdev *sd,
++	if (rk3126_vga(sd)) {
++		struct v4l2_subdev_format fmt = {
++			.which = which, .pad = RKCIF_IF_PAD_SINK,
++		};
++
++		if (routing->num_routes != 1 || routing->routes[0].sink_stream ||
++		    routing->routes[0].source_stream ||
++		    !(routing->routes[0].flags & V4L2_SUBDEV_ROUTE_FL_ACTIVE))
++			return -EINVAL;
++		ret = v4l2_subdev_set_routing(sd, state, routing);
++		if (ret)
++			return ret;
++		return rkcif_interface_set_fmt(sd, state, &fmt);
++	}
++
+@@ -292,0 +326,4 @@ static int rkcif_interface_init_state(struct v4l2_subdev *sd,
++	if (rk3126_vga(sd))
++		return rkcif_interface_set_routing(sd, state,
++						    V4L2_SUBDEV_FORMAT_ACTIVE, &routing);
++
+diff --git a/drivers/media/platform/rockchip/rkcif/rkcif-stream.c b/drivers/media/platform/rockchip/rkcif/rkcif-stream.c
+--- a/drivers/media/platform/rockchip/rkcif/rkcif-stream.c
++++ b/drivers/media/platform/rockchip/rkcif/rkcif-stream.c
+@@ -18,0 +19 @@
++#include "rkcif-capture-dvp.h"
+@@ -336,0 +338,5 @@ static const struct vb2_ops rkcif_stream_vb2_ops = {
++static bool rk3126_vga(struct rkcif_stream *stream)
++{
++	return stream->rkcif->match_data->dvp == &rkcif_rk3126_cif_dvp_match_data;
++}
++
+@@ -346,0 +353,8 @@ static int rkcif_stream_fill_format(struct rkcif_stream *stream,
++	if (rk3126_vga(stream)) {
++		width = 640;
++		height = 480;
++		pix->colorspace = V4L2_COLORSPACE_JPEG;
++		pix->ycbcr_enc = V4L2_YCBCR_ENC_DEFAULT;
++		pix->quantization = V4L2_QUANTIZATION_DEFAULT;
++		pix->xfer_func = V4L2_XFER_FUNC_DEFAULT;
++	}
+@@ -417,0 +432,7 @@ static int rkcif_stream_enum_framesizes(struct file *file, void *fh,
++	if (rk3126_vga(stream)) {
++		fsize->type = V4L2_FRMSIZE_TYPE_DISCRETE;
++		fsize->discrete.width = 640;
++		fsize->discrete.height = 480;
++		return 0;
++	}
++
+@@ -562 +583,5 @@ int rkcif_stream_register(struct rkcif_device *rkcif,
+-	rkcif_stream_fill_format(stream, &stream->pix);
++	if (rk3126_vga(stream))
++		stream->pix.pixelformat = V4L2_PIX_FMT_NV12M;
++	ret = rkcif_stream_fill_format(stream, &stream->pix);
++	if (ret)
++		return ret;

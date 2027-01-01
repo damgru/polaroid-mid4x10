@@ -119,12 +119,18 @@ static int exercise(struct i2c_client *client)
 	return 0;
 }
 
+#ifdef MID4X10_CIF_LINK
+#include "graph.h"
+#endif
+
 static int __init test_camera(void)
 {
-	static const struct software_node node = { .name = "virtual-gc0329" };
+#ifndef MID4X10_CIF_LINK
+	static const struct software_node nodes[] = { { .name = "virtual-gc0329" } };
+#endif
 	const struct i2c_board_info info = {
 		I2C_BOARD_INFO("mid4x10-gc0329", 0x31),
-		.swnode = &node,
+		.swnode = &nodes[0],
 	};
 	struct i2c_client *client;
 	struct clk_lookup *ref;
@@ -152,13 +158,26 @@ static int __init test_camera(void)
 		ret = -ENOMEM;
 		goto del_clk;
 	}
+#ifdef MID4X10_CIF_LINK
+	ret = software_node_register_node_group(group);
+	if (ret)
+		goto drop_ref;
+#endif
 	client = i2c_new_client_device(&adapter, &info);
 	if (IS_ERR(client)) {
 		ret = PTR_ERR(client);
 	} else {
 		ret = exercise(client);
+#ifdef MID4X10_CIF_LINK
+		if (!ret)
+			ret = exercise_graph(client);
+#endif
 		i2c_unregister_device(client);
 	}
+#ifdef MID4X10_CIF_LINK
+	software_node_unregister_node_group(group);
+drop_ref:
+#endif
 	clkdev_drop(ref);
 del_clk:
 	clk_hw_unregister_fixed_rate(clock_hw);
