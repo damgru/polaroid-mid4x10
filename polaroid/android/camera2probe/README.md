@@ -166,8 +166,24 @@ including its writable scratch space. The worker separately retains two
 reference copies (921,600 bytes). These counts exclude bitmaps, camera
 buffers and object overhead. A host test queued all 64 frames before
 validation, rejected changed Y, U and V tails and refused a 65th frame.
-It does not measure ARM throughput. Rebuild the APK to test this change.
+It does not measure ARM throughput. Rebuild the APK to include this change.
 The guest arguments and log format are unchanged.
+
+The first successful ARMv7 replay with the updated APK and retained V4L2
+buffers passed all five configuration queries, captures and disconnects
+in one boot. Five separate app processes used one CameraService process.
+
+| Session | Verified result at 640×480 |
+| --- | --- |
+| Burst | Two YUV frames |
+| JPEG | 35,905 bytes decoded at the requested size |
+| Repeat | 52 YUV frames matched to capture results |
+| Paired | One YUV and one JPEG with a common timestamp |
+| Window | 12 YUV frames and two PixelCopy checks of 307,200 pixels each |
+
+The LVDS capture still showed REPEAT when the window test started.
+These are app-side counts from a synthetic source, independent of panel
+refresh rate. This run yielded no matching snapshot lock samples.
 
 ### Query support before capture
 

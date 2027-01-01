@@ -2,7 +2,7 @@
   "tadu": 2,
   "id": "t-c4fbd72a-fd62-403a-982c-0b305907b420",
   "title": "Drain repeating Camera2 images independently of pixel checks after window dequeue timeout",
-  "state": "in_progress",
+  "state": "done",
   "category": "general",
   "type": "task",
   "priority": "high",
@@ -15,5 +15,10 @@
   "notes": [
     "ARM suite with independent draining passed burst JPEG and paired but hit preview backlog in both repeating modes. Frozen synthetic planes now pass a 64-frame delayed worker and corruption test. Recheck all five sessions in ARM.",
     "A second ARM run showed 8 queued IMAGE records after repeat disconnected. Moved publication onto the main looper with a terminal guard. The regression test rejects a prior process in the paired session. APK built and signed. Await ARM rerun."
+  ],
+  "closed": "2027-01-01",
+  "result": "Drain repeating Camera2 images independently of pixel checks after window dequeue timeout",
+  "evidence": [
+    "ARMv7 API 37 Camera(all_modes=True) and independent replay passed five distinct clients, one service, 2 burst frames, JPEG, 52 repeat, paired YUV/JPEG, 12 window and both PixelCopy patterns. LVDS frame reviewed. 27 host tests passed."
   ]
 }

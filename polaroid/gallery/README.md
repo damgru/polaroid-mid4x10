@@ -15,6 +15,14 @@ wyświetleniem pierwszej klatki. W tym uruchomieniu aplikacja sprawdziła
 12 obrazów YUV. PixelCopy potwierdził dwa wzory w oknie aplikacji.
 Odczyt całego ekranu LVDS zakończył się wcześniej, na etapie konfiguracji.
 
+## Pięć sesji w jednym rozruchu
+
+`camera2-repeat.png` pochodzi z pierwszego pełnego przejścia pięciu sesji.
+Panel nadal pokazywał ekran REPEAT, gdy test rozpoczynał ostatnią sesję.
+Liczba 8 na pasku to minimum wymagane przez test. Aplikacja sprawdziła
+52 klatki w trybie REPEAT. Odbiór kolejnych 12 i porównanie pikseli
+w ostatniej sesji potwierdził log aplikacji. Zrzut pokazuje jeden wzór.
+
 ## Powrót obrazu po błędzie podglądu
 
 W powtórce z pulą ośmiu buforów w QEMU po serii YUV i zdjęciu JPEG trzecia sesja

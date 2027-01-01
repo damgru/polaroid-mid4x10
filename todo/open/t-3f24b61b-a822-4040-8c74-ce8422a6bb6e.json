@@ -13,6 +13,7 @@
     "agent:codex"
   ],
   "notes": [
-    "Confirmed 36704 and 44666 ms onProcessMapped waits on AbsAppSnapshotController in a five-mode ARM suite. Built a probe requesting theme previews in Recents and queued a paired ARM comparison. Match the launch PID and system server thread before attributing sampled waits."
+    "Confirmed 36704 and 44666 ms onProcessMapped waits on AbsAppSnapshotController in a five-mode ARM suite. Built a probe requesting theme previews in Recents and queued a paired ARM comparison. Match the launch PID and system server thread before attributing sampled waits.",
+    "First passing five-client ARM run yielded no matching lock samples. Comparing otherwise identical APKs with Recents true and false, also collecting am_proc_bound to measure launch to bind independent of sampled waits."
   ]
 }
