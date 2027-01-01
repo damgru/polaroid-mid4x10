@@ -2,7 +2,7 @@
   "tadu": 2,
   "id": "t-e047dc79-3231-45d4-ade2-27c88c0d8cbf",
   "title": "Verify WebView WPA2 video with default mac80211 timing and reduced observation I/O",
-  "state": "in_progress",
+  "state": "done",
   "category": "general",
   "type": "task",
   "priority": "high",
@@ -15,5 +15,10 @@
   "notes": [
     "First-stage log confirmed empty mac80211 arguments in new control. Previous successful extended run passes full original checker and fails only default_mac80211 when requested. 58 tests passed, two optional skipped. Playback still pending. Monitor starts sampling only after AP startup at 150 second intervals.",
     "Reject duplicate loads from alternate paths, insmod, malformed acknowledgements and retry count overrides. 29 tests passed and 2 skipped. The current ARM control passes the module check and the previous extended run fails it."
+  ],
+  "closed": "2027-01-01",
+  "result": "Verify WebView WPA2 video with default mac80211 timing and reduced observation I/O",
+  "evidence": [
+    "Default module load verified in final console. A DHCP lease and exact HTTP reply preceded beacon loss at +18.496 s and local disconnect at +24.394 s. App started +40.266 s, FAIL Wi-Fi binding +100.404 s. Full checker rejected the dropped connection. No video transfer."
   ]
 }

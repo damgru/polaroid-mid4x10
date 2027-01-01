@@ -274,6 +274,26 @@ Use `--wifi-hwsim` alone for the control. For the diagnostic boot add
 with `beacon_loss_count=50 probe_wait_ms=15000`. It cannot be combined
 with `--hwsim-long-probe`. The physical radio settings are unchanged.
 
+In the reduced-observation ARMv7 control, Android loaded mac80211
+with an empty argument list. The first disk sample followed AP startup
+by 150 seconds. Times below are relative to the Android supplicant's
+connection event in UID logcat.
+
+| Event | Seconds |
+| --- | ---: |
+| DHCP lease confirmed | 4.347 |
+| HTTP response verified on wlan0 | 10.842 |
+| Beacon loss | 18.496 |
+| Local disconnect, reason 4 | 24.394 |
+| Video activity start | 40.266 |
+| Wi-Fi binding failed | 100.404 |
+
+The peer confirmed the initial request and reply and opened the media
+listener. The app could not bind to Wi-Fi and did not start a video
+transfer. The end-to-end check correctly rejects the lost link. This
+trial cannot isolate the cause of the missed beacons. Keep simulated
+timing overrides separate from RTL8723BS settings.
+
 Add these options to the existing check_wifi_guest.py media command.
 
 * For the control only, `--default-mac80211` requires one initial kernel
