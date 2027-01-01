@@ -18,9 +18,12 @@ class WifiModeTest(unittest.TestCase):
         cls.base, cls.code, cls.sym, traps = link_driver()
         traps += ["netdev_open", "_rtw_pwr_wakeup", "rtw_free_assoc_resources",
                   "rtw_indicate_disconnect", "start_ap_mode", "rtw_setopmode_cmd"]
+        cls.reserved = "rtw_prepare_opmode" in cls.sym
+        if cls.reserved:
+            traps += ["rtw_set_to_roam", "rtw_scan_abort", "LeaveAllPowerSaveMode"]
         cls.stubs = {cls.sym[name]: name for name in traps}
 
-    def replay(self, old, target, fault):
+    def replay(self, old, target, fault, *, leave=False):
         from unicorn import Uc, UC_ARCH_ARM, UC_MODE_ARM, UC_HOOK_CODE
         from unicorn.arm_const import UC_ARM_REG_R0 as R0, UC_ARM_REG_R1 as R1, UC_ARM_REG_R2 as R2
         from unicorn.arm_const import UC_ARM_REG_SP as SP, UC_ARM_REG_LR as LR, UC_ARM_REG_PC as PC
@@ -31,6 +34,9 @@ class WifiModeTest(unittest.TestCase):
         cpu.mem_map(0x800000, 0x10000)
         cpu.mem_map(0x10000, 0x90000)
         adapter, net, wdev, dvobj, param, obj, stack, done = range(0x10000, 0x90000, 0x10000)
+
+        mode_param, mode_obj = 0x81000, 0x82000
+        buffers = (mode_param, mode_obj, param, obj) if self.reserved else (param, obj)
 
         def put(addr, value):
             cpu.mem_write(addr, struct.pack("<I", value))
@@ -71,7 +77,10 @@ class WifiModeTest(unittest.TestCase):
             elif name == "__kmalloc_cache_noprof":
                 allocations.append(c)
                 if len(allocations) != fault:
-                    result = (param, obj)[len(allocations) - 1]
+                    result = buffers[len(allocations) - 1]
+            elif name in ("rtw_set_to_roam", "rtw_scan_abort", "LeaveAllPowerSaveMode"):
+                self.assertTrue(leave)
+                self.assertEqual(a, adapter)
             elif name == "kfree":
                 freed.append(a)
             elif name in ("_raw_spin_lock_irqsave", "_raw_spin_lock_bh"):
@@ -82,6 +91,8 @@ class WifiModeTest(unittest.TestCase):
             elif name == "complete":
                 self.assertEqual(a, priv)
                 events.append("queued")
+                if fault == "late":
+                    put(priv + 72, 0)
             elif name == "rtw_setopmode_cmd":
                 self.assertFalse(locks)
                 self.assertEqual((a, b, c), (adapter, target, 1))
@@ -111,7 +122,7 @@ class WifiModeTest(unittest.TestCase):
 
         cpu.hook_add(UC_HOOK_CODE, hook)
         put(priv + 72, int(fault != "stopped"))
-        change = "cfg80211_rtw_change_iface"
+        change = "cfg80211_rtw_leave_ibss" if leave else "cfg80211_rtw_change_iface"
         if target == MONITOR:
             self.assertEqual(call(change, 0, net, target), -errno.EOPNOTSUPP & 0xffffffff)
             self.assertEqual(calls, ["netdev_open", "_rtw_pwr_wakeup"])
@@ -119,9 +130,22 @@ class WifiModeTest(unittest.TestCase):
             self.assertEqual(get(adapter + 28), STATE[old] | 1)
             self.assertEqual(get(action), 0x12340056)
             return
+        if fault == "late":
+            self.assertEqual(call(change, 0, net, target), -errno.EIO & 0xffffffff)
+            self.assertEqual(allocations, [4, 36, 4, 36])
+            self.assertEqual(freed, [mode_param, mode_obj])
+            self.assertEqual(events.count("queued"), 1)
+            self.assertEqual(call("rtw_dequeue_cmd", priv), obj)
+            self.assertEqual(call("rtw_dequeue_cmd", priv), 0)
+            self.assertEqual(get(wdev + 4), old)
+            self.assertEqual(get(adapter + 0xf4), target)
+            self.assertEqual(get(adapter + 28), STATE[target])
+            return
         self.assertEqual(call(change, 0, net, target), -errno.EPERM & 0xffffffff)
-        self.assertEqual(allocations, [4] if fault == 1 else [4, 36])
-        self.assertEqual(freed, {1: [], 2: [param], "stopped": [param, obj]}[fault])
+        count = 2 if fault == "stopped" else fault
+        self.assertEqual(allocations, [4, 36, 4, 36][:count])
+        expected_free = count if fault == "stopped" else count - 1
+        self.assertCountEqual(freed, buffers[:expected_free])
         self.assertEqual(events, [])
         self.assertEqual(call("rtw_dequeue_cmd", priv), 0)
         self.assertEqual((get(wdev + 4), get(adapter + 0xf4)), (old, old))
@@ -137,14 +161,19 @@ class WifiModeTest(unittest.TestCase):
         expected = ["queued", "rtw_free_assoc_resources", "rtw_indicate_disconnect"]
         if target == AP:
             expected.append("start_ap_mode")
-        self.assertEqual(events, expected + ["rtw_setopmode_cmd"])
+        self.assertEqual(events, expected + ["queued" if self.reserved else "rtw_setopmode_cmd"])
         self.assertEqual((get(wdev + 4), get(adapter + 0xf4)), (target, target))
         self.assertEqual(get(adapter + 28), STATE[target])
-        self.assertEqual(get(action), 0xffff00ff)
+        self.assertEqual(get(action), 0x12340056 if leave else 0xffff00ff)
         self.assertFalse(freed)
         self.assertEqual(call("rtw_dequeue_cmd", priv), obj)
         self.assertEqual(cpu.mem_read(obj, 16), struct.pack("<IHHII", adapter, 15, 0, param, 4))
         self.assertEqual(get(param), 0)
+        if self.reserved:
+            self.assertEqual(call("rtw_dequeue_cmd", priv), mode_obj)
+            self.assertEqual(cpu.mem_read(mode_obj, 16),
+                             struct.pack("<IHHII", adapter, 17, 0, mode_param, 4))
+            self.assertEqual(get(mode_param), target)
         self.assertEqual(call("rtw_dequeue_cmd", priv), 0)
 
     def test_unsupported_mode(self):
@@ -155,3 +184,14 @@ class WifiModeTest(unittest.TestCase):
             for fault in (1, 2, "stopped"):
                 with self.subTest(old=old, target=target, fault=fault):
                     self.replay(old, target, fault)
+
+    def test_reserved_mode_and_disconnect(self):
+        if not self.reserved:
+            if os.getenv("WIFI_REQUIRE_RESERVE"):
+                self.fail("mode reservation missing from SD module")
+            self.skipTest("older module without mode reservation")
+        for old, target, leave in ((STATION, AP, False), (STATION, ADHOC, False),
+                                   (ADHOC, STATION, False), (ADHOC, STATION, True)):
+            for fault in ((1, 2, 3, 4, "stopped", "late") if leave else (3, 4, "late")):
+                with self.subTest(old=old, target=target, fault=fault, leave=leave):
+                    self.replay(old, target, fault, leave=leave)

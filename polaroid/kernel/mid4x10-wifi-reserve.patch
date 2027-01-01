@@ -1,0 +1,114 @@
+diff --git a/drivers/staging/rtl8723bs/core/rtw_cmd.c b/drivers/staging/rtl8723bs/core/rtw_cmd.c
+index 6ae36ac..72e16a6 100644
+--- a/drivers/staging/rtl8723bs/core/rtw_cmd.c
++++ b/drivers/staging/rtl8723bs/core/rtw_cmd.c
+@@ -822 +822 @@ u8 rtw_disassoc_cmd(struct adapter *padapter, u32 deauth_timeout_ms, bool enqueu
+-u8 rtw_setopmode_cmd(struct adapter  *padapter, enum nl80211_iftype networktype, bool enqueue)
++struct cmd_obj *rtw_prepare_opmode(struct adapter *padapter, enum nl80211_iftype networktype)
+@@ -827,7 +826,0 @@ u8 rtw_setopmode_cmd(struct adapter  *padapter, enum nl80211_iftype networktype,
+-	if (!enqueue) {
+-		struct setopmode_parm direct = { .mode = (u8)networktype };
+-
+-		return setopmode_hdl(padapter, (u8 *)&direct) == H2C_SUCCESS ?
+-			_SUCCESS : _FAIL;
+-	}
+-
+@@ -836 +829 @@ u8 rtw_setopmode_cmd(struct adapter  *padapter, enum nl80211_iftype networktype,
+-		return _FAIL;
++		return NULL;
+@@ -842 +835 @@ u8 rtw_setopmode_cmd(struct adapter  *padapter, enum nl80211_iftype networktype,
+-		return _FAIL;
++		return NULL;
+@@ -846 +839,18 @@ u8 rtw_setopmode_cmd(struct adapter  *padapter, enum nl80211_iftype networktype,
+-	return rtw_enqueue_cmd(&padapter->cmdpriv, ph2c);
++	if (rtw_cmd_filter(&padapter->cmdpriv, ph2c) == _FAIL) {
++		rtw_free_cmd_obj(ph2c);
++		return NULL;
++	}
++
++	return ph2c;
++}
++
++u8 rtw_setopmode_cmd(struct adapter  *padapter, enum nl80211_iftype networktype, bool enqueue)
++{
++	if (!enqueue) {
++		struct setopmode_parm direct = { .mode = (u8)networktype };
++
++		return setopmode_hdl(padapter, (u8 *)&direct) == H2C_SUCCESS ?
++			_SUCCESS : _FAIL;
++	}
++
++	return rtw_enqueue_cmd(&padapter->cmdpriv, rtw_prepare_opmode(padapter, networktype));
+diff --git a/drivers/staging/rtl8723bs/include/rtw_cmd.h b/drivers/staging/rtl8723bs/include/rtw_cmd.h
+index 2e791da..5bbd312 100644
+--- a/drivers/staging/rtl8723bs/include/rtw_cmd.h
++++ b/drivers/staging/rtl8723bs/include/rtw_cmd.h
+@@ -584,0 +585 @@ u8 rtw_disassoc_cmd(struct adapter *padapter, u32 deauth_timeout_ms, bool enqueu
++struct cmd_obj *rtw_prepare_opmode(struct adapter *padapter, enum nl80211_iftype networktype);
+diff --git a/drivers/staging/rtl8723bs/os_dep/ioctl_cfg80211.c b/drivers/staging/rtl8723bs/os_dep/ioctl_cfg80211.c
+index 0f70399..5e66d94 100644
+--- a/drivers/staging/rtl8723bs/os_dep/ioctl_cfg80211.c
++++ b/drivers/staging/rtl8723bs/os_dep/ioctl_cfg80211.c
+@@ -1043,0 +1044,27 @@ exit:
++static int rtw_change_opmode(struct adapter *padapter, enum nl80211_iftype type)
++{
++	struct wireless_dev *wdev = padapter->rtw_wdev;
++	enum nl80211_iftype old_type = wdev->iftype;
++	struct cmd_obj *cmd;
++
++	/* Reserve both allocations before a disconnect can tear down the link. */
++	cmd = rtw_prepare_opmode(padapter, type);
++	if (!cmd)
++		return -EPERM;
++
++	wdev->iftype = type;
++	if (!rtw_set_802_11_infrastructure_mode(padapter, type)) {
++		wdev->iftype = old_type;
++		rtw_free_cmd_obj(cmd);
++		return -EPERM;
++	}
++
++	/* A worker stop after teardown cannot restore the old association. */
++	if (rtw_enqueue_cmd(&padapter->cmdpriv, cmd) != _SUCCESS) {
++		wdev->iftype = old_type;
++		return -EIO;
++	}
++
++	return 0;
++}
++
+@@ -1081,9 +1108,2 @@ static int cfg80211_rtw_change_iface(struct wiphy *wiphy,
+-	rtw_wdev->iftype = type;
+-
+-	if (!rtw_set_802_11_infrastructure_mode(padapter, type)) {
+-		rtw_wdev->iftype = old_type;
+-		ret = -EPERM;
+-		goto exit;
+-	}
+-
+-	if (old_type != type) {
++	ret = rtw_change_opmode(padapter, type);
++	if (!ret && old_type != type) {
+@@ -1094,2 +1113,0 @@ static int cfg80211_rtw_change_iface(struct wiphy *wiphy,
+-	rtw_setopmode_cmd(padapter, type, true);
+-
+@@ -1604,5 +1621,0 @@ static int cfg80211_rtw_leave_ibss(struct wiphy *wiphy, struct net_device *ndev)
+-	struct wireless_dev *rtw_wdev = padapter->rtw_wdev;
+-	enum nl80211_iftype old_type;
+-	int ret = 0;
+-
+-	old_type = rtw_wdev->iftype;
+@@ -1616,8 +1629 @@ static int cfg80211_rtw_leave_ibss(struct wiphy *wiphy, struct net_device *ndev)
+-		rtw_wdev->iftype = NL80211_IFTYPE_STATION;
+-
+-		if (!rtw_set_802_11_infrastructure_mode(padapter, NL80211_IFTYPE_STATION)) {
+-			rtw_wdev->iftype = old_type;
+-			ret = -EPERM;
+-			goto leave_ibss;
+-		}
+-		rtw_setopmode_cmd(padapter, NL80211_IFTYPE_STATION, true);
++		return rtw_change_opmode(padapter, NL80211_IFTYPE_STATION);
+@@ -1626,2 +1632 @@ static int cfg80211_rtw_leave_ibss(struct wiphy *wiphy, struct net_device *ndev)
+-leave_ibss:
+-	return ret;
++	return 0;

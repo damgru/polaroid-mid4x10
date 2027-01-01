@@ -1,0 +1,20 @@
+{
+  "tadu": 2,
+  "id": "t-19cdd306-d0a9-4d0c-83f6-8f3400ec2c27",
+  "title": "Reserve RTL8723BS mode commands before tearing down the station or leaving IBSS",
+  "state": "done",
+  "category": "general",
+  "type": "task",
+  "priority": "high",
+  "kind": "task",
+  "created": "2027-01-01",
+  "started": "2027-01-01",
+  "assignees": [
+    "agent:codex"
+  ],
+  "closed": "2027-01-01",
+  "result": "Reserve RTL8723BS mode commands before tearing down the station or leaving IBSS",
+  "evidence": [
+    "Three false successes on the prior ARM module. Patched module passed 20 refusal/retry and four late queue stop cases. Private SD second stage, 31116288 sectors unchanged, 35 readback tests and four CLI tests passed. A late stop reports EIO but cannot restore the link."
+  ]
+}

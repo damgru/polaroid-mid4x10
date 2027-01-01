@@ -55,6 +55,8 @@ def main():
     parser.add_argument("--power", action="store_true", help="include board AXP192 monitor")
     parser.add_argument("--silead", type=Path, metavar="FIRMWARE",
                         help="reproduce the board-only Silead module and firmware as well")
+    parser.add_argument("--wifi-reserve", action="store_true",
+                        help="include --wifi-opmode and require reservation before disconnect")
     parser.add_argument("--wifi-opmode", action="store_true",
                         help="include --wifi-mode and check setopmode command failures")
     parser.add_argument("--wifi-mode", action="store_true",
@@ -88,14 +90,18 @@ def main():
         env = dict(os.environ, WIFI_ARM_MODULE=str(wifi.resolve()), WIFI_ARM_ETH=str(eth))
         tests = ["test_wifi_resume", "test_wifi_address", "test_wifi_probe", "test_wifi_scan",
                  "test_wifi_join", "test_wifi_assoc"]
-        mode = args.wifi_mode or args.wifi_opmode
+        env.pop("WIFI_REQUIRE_RESERVE", None)
+        if args.wifi_reserve:
+            env["WIFI_REQUIRE_RESERVE"] = "1"
+        opmode = args.wifi_opmode or args.wifi_reserve
+        mode = args.wifi_mode or opmode
         if args.disconnect or args.rejoin or mode:
             tests.append("test_wifi_disconnect")
         if args.rejoin or mode:
             tests.append("test_wifi_rejoin")
         if mode:
             tests.append("test_wifi_mode")
-        if args.wifi_opmode:
+        if opmode:
             tests.append("test_wifi_opmode")
         env.pop("H5_TTY_OBJECT", None)
         env.pop("H5_LINKED_BUILD", None)

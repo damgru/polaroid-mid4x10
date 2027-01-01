@@ -128,7 +128,7 @@ if [[ -n "$radio_profile" ]]; then
         git -C "$src" apply --unidiff-zero "$here/mid4x10-idletimer.patch"
         python3 -B "$here/prepare-quota2.py" "$src" "$netd_ack"
     fi
-    for patch in resume address probe scan join assoc disconnect rejoin mode opmode; do
+    for patch in resume address probe scan join assoc disconnect rejoin mode opmode reserve; do
         git -C "$src" apply --unidiff-zero "$here/mid4x10-wifi-$patch.patch"
     done
     if [[ $radio_profile != wifi ]]; then
