@@ -6,7 +6,6 @@ from check_stock import require
 PID = re.compile(rb"^MID4X10-camera2-pid=([1-9][0-9]*)\r*$", re.M)
 MESSAGE = re.compile(rb"^I/MidCamera2Probe *\( *(\d+)\): ([^\r\n]+)\r*$", re.M)
 PASS = b"PASS front 640x480 YUV_420_888 frames=2"
-JPEG_PASS = b"PASS front 640x480 JPEG frames=1 quality=90"
 CONNECTED = re.compile(
     rb'^I/CameraService *\( *(\d+)\): CameraService::connect call '
     rb'\(PID (\d+) "org\.mid4x10\.camera2probe", camera ID 1\) and Camera API version 2\r*$', re.M)
@@ -18,23 +17,28 @@ CAMERA_ERROR = re.compile(
 SHELL_ERROR = re.compile(rb"^MID4X10-camera2-error\r*$", re.M)
 
 
-def check_frames(log, *, jpeg=False, repeat=False, query=False):
-    require(not (jpeg and repeat), "conflicting Camera2 modes")
+def check_frames(log, *, jpeg=False, repeat=False, query=False, paired=False):
+    require(sum((jpeg, repeat, paired)) <= 1, "conflicting Camera2 modes")
     pids = PID.findall(log)
     require(len(pids) == 1, "expected one Camera2 client")
     lines = MESSAGE.findall(log)
     require(lines and all(pid == pids[0] for pid, _ in lines), "unexpected Camera2 process")
     events = [msg for _, msg in lines]
-    config = b"CONFIGURE 640x480 supported=true" if query else b"CONFIGURE 640x480"
-    if jpeg:
-        require(events[:5] == [b"START front 640x480 JPEG", b"DEVICES count=1", b"OPEN front",
+    config = b"CONFIGURE 640x480 supported=true" if query or paired else b"CONFIGURE 640x480"
+    if jpeg or paired:
+        fmt = b"YUV_420_888+JPEG" if paired else b"JPEG"
+        passed = b"PASS front 640x480 " + fmt + b" frames=1 quality=90"
+        require(events[:5] == [b"START front 640x480 " + fmt, b"DEVICES count=1", b"OPEN front",
                                config, b"STILL quality=90"] and
-                len(events) == 8 and events[-1] == JPEG_PASS, "incomplete Camera2 JPEG")
-        image, result = sorted(events[5:7])
+                len(events) == 8 + int(paired) and events[-1] == passed, "incomplete Camera2 JPEG")
+        *preview, image, result = sorted(events[5:-1])
         frame = re.fullmatch(rb"RESULT frame=\d+ timestamp=([1-9]\d*) quality=90", result)
         photo = re.fullmatch(rb"JPEG bytes=([1-9]\d*) timestamp=([1-9]\d*) decoded=640x480", image)
         require(frame and photo and frame[1] == photo[2] and 4 <= int(photo[1]) <= 524288 - 8,
                 "invalid Camera2 JPEG")
+        if paired:
+            yuv = re.fullmatch(rb"IMAGE bytes=460800 timestamp=([1-9]\d*) slot=[01]", preview[0])
+            require(yuv and yuv[1] == frame[1], "invalid paired Camera2 preview")
         return
     require(events[:5] == [b"START front 640x480 YUV_420_888", b"DEVICES count=1", b"OPEN front",
                            config, b"REPEAT minimum=8" if repeat else b"BURST 2"],
@@ -72,8 +76,8 @@ def check_frames(log, *, jpeg=False, repeat=False, query=False):
             "Camera2 timestamp mismatch")
 
 
-def check_session(log, *, jpeg=False, repeat=False, query=False):
-    check_frames(log, jpeg=jpeg, repeat=repeat, query=query)
+def check_session(log, *, jpeg=False, repeat=False, query=False, paired=False):
+    check_frames(log, jpeg=jpeg, repeat=repeat, query=query, paired=paired)
     events = list(MESSAGE.finditer(log))
     require(not SHELL_ERROR.search(log) and not CAMERA_ERROR.search(log, events[0].start()),
             "Camera2 service or shell error")
@@ -106,12 +110,13 @@ def check_suite(log, *, query=False):
 
 
 class Camera:
-    def __init__(self, *, jpeg=False, repeat=False, suite=False, query=False):
+    def __init__(self, *, jpeg=False, repeat=False, suite=False, query=False, paired=False):
         self.offset = None
         require(not query or suite, "Camera2 query requires suite")
         self.query = query
         self.suite = suite
-        require(sum((jpeg, repeat, suite)) <= 1, "conflicting Camera2 modes")
+        require(sum((jpeg, repeat, suite, paired)) <= 1, "conflicting Camera2 modes")
+        self.paired = paired
         self.jpeg = jpeg
         self.repeat = repeat
 
@@ -127,7 +132,7 @@ class Camera:
                 stream.write(b"sh /system/etc/camera2_probe.bin " + mode + b" || echo MID4X10-camera2-error\n")
                 stream.flush()
                 return False
-            mode = b" jpeg" if self.jpeg else b" repeat" if self.repeat else b""
+            mode = b" paired" if self.paired else b" jpeg" if self.jpeg else b" repeat" if self.repeat else b""
             stream.write(b"sh /system/etc/camera2_probe.bin" + mode + b" && "
                          b"logcat -v brief -s MidCamera2Probe:I CameraService:I MidCameraHAL:E "
                          b"CameraDeviceClient:E Camera3-Device:E Camera3-OutputStream:E AndroidRuntime:E "
@@ -158,4 +163,4 @@ class Camera:
         if self.suite:
             check_suite(log[self.offset:], query=self.query)
         else:
-            check_session(log[self.offset:], jpeg=self.jpeg, repeat=self.repeat)
+            check_session(log[self.offset:], jpeg=self.jpeg, repeat=self.repeat, paired=self.paired)

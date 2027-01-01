@@ -8,7 +8,8 @@ final class Frames {
     static final byte QUALITY = 90;
     static final int MINIMUM = 8, LIMIT = 64;
     private final long[] images, results;
-    private final boolean repeat;
+    private final boolean repeat, paired;
+    private long previewTime;
     private boolean stopping, ended;
     private int slots, lastSlot;
 
@@ -16,9 +17,12 @@ final class Frames {
 
     Frames(boolean jpeg) { this(jpeg, false); }
 
-    Frames(boolean jpeg, boolean repeat) {
-        if (jpeg && repeat) throw new IllegalArgumentException("Conflicting modes");
+    Frames(boolean jpeg, boolean repeat) { this(jpeg, repeat, false); }
+
+    Frames(boolean jpeg, boolean repeat, boolean paired) {
+        if ((jpeg && repeat) || (paired && !jpeg)) throw new IllegalArgumentException("Conflicting modes");
         this.repeat = repeat;
+        this.paired = paired;
         images = new long[repeat ? LIMIT : jpeg ? 1 : 2];
         results = new long[images.length];
     }
@@ -49,6 +53,7 @@ final class Frames {
 
     private void check(int slot, long time, long[] own, long[] other) {
         if (slot >= own.length || time <= 0 || (slot > 0 && own[slot - 1] >= time)
+                || (previewTime != 0 && previewTime != time)
                 || (other[slot] != 0 && other[slot] != time))
             throw new IllegalArgumentException("Unexpected timestamp or extra frame");
         own[slot] = time;
@@ -80,7 +85,7 @@ final class Frames {
 
     boolean complete() {
         if (repeat) return ended && imageCount == resultCount;
-        return imageCount == images.length && resultCount == results.length;
+        return imageCount == images.length && resultCount == results.length && (!paired || previewTime != 0);
     }
 
     byte[] jpeg(long time, ByteBuffer input) {
@@ -102,21 +107,29 @@ final class Frames {
     }
 
     int[] image(long time, byte[] y, byte[] u, byte[] v) {
-        if (images.length == 1 || y.length != WIDTH * HEIGHT || u.length != y.length / 4 || v.length != u.length)
+        if ((!paired && images.length == 1) || y.length != WIDTH * HEIGHT || u.length != y.length / 4 || v.length != u.length)
             throw new IllegalArgumentException("Wrong plane size");
         // The first luma sample identifies the virtual DMA slot. A dropped
         // source frame can leave consecutive captures on the same slot.
-        int slot = repeat ? (y[0] & 255) : imageCount;
+        int slot = repeat || paired ? (y[0] & 255) : imageCount;
         if (slot > 1 || (ended && imageCount >= resultCount))
             throw new IllegalArgumentException("Unexpected slot or extra image");
-        check(imageCount, time, images, results);
-        int[] rgb = new int[y.length];
+        if (paired) {
+            if (previewTime != 0 || time <= 0 || (images[0] != 0 && images[0] != time)
+                    || (results[0] != 0 && results[0] != time))
+                throw new IllegalArgumentException("Unexpected paired preview");
+        } else {
+            check(imageCount, time, images, results);
+        }
+        // The paired still displays only the decoded JPEG.
+        int[] rgb = paired ? null : new int[y.length];
         for (int r = 0; r < HEIGHT; ++r) {
             for (int x = 0; x < WIDTH; ++x) {
                 int i = r * WIDTH + x, j = (r / 2) * (WIDTH / 2) + x / 2;
                 if (y[i] != (byte)(r + x + slot) || u[j] != (byte)(64 + r / 2 + slot)
                         || v[j] != (byte)(193 + (x & ~1) + slot))
                     throw new IllegalArgumentException("Unexpected YUV sample at " + x + "," + r);
+                if (paired) continue;
                 // Display the received samples, using limited-range BT.601 for preview.
                 int c = 298 * ((y[i] & 255) - 16), d = (u[j] & 255) - 128, e = (v[j] & 255) - 128;
                 rgb[i] = 0xff000000 | clamp(c + 409 * e) << 16 |
@@ -125,7 +138,8 @@ final class Frames {
         }
         lastSlot = slot;
         slots |= 1 << slot;
-        ++imageCount;
+        if (paired) previewTime = time;
+        else ++imageCount;
         return rgb;
     }
 }

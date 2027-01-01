@@ -53,6 +53,39 @@ public final class FramesTest {
         rejects(() -> image(new Frames(true), 0, 10, -1));
     }
 
+    private static void paired() {
+        rejects(() -> new Frames(false, false, true));
+        rejects(() -> new Frames(true, true, true));
+        ByteBuffer packet = ByteBuffer.wrap(new byte[]{-1, -40, 4, -1, -39});
+        for (String order : new String[]{"YJR", "YRJ", "JYR", "JRY", "RYJ", "RJY"}) {
+            Frames pair = new Frames(true, false, true);
+            for (char event : order.toCharArray()) {
+                assert !pair.complete();
+                switch (event) {
+                    case 'Y': image(pair, 1, 100, -1); break;
+                    case 'J': pair.jpeg(100, packet); break;
+                    case 'R': pair.result(3, 100); break;
+                }
+            }
+            assert pair.complete() && pair.count() == 1 && pair.slot() == 1 && !pair.requestStop();
+            rejects(() -> image(pair, 1, 100, -1));
+            rejects(() -> pair.jpeg(100, packet));
+            rejects(() -> pair.result(4, 100));
+        }
+        Frames first = new Frames(true, false, true);
+        rejects(() -> image(first, 0, 100, 2));
+        image(first, 0, 100, -1);
+        rejects(() -> first.jpeg(99, packet));
+        rejects(() -> first.result(3, 101));
+        Frames last = new Frames(true, false, true);
+        last.jpeg(100, packet);
+        rejects(() -> image(last, 0, 101, -1));
+        last.result(3, 100);
+        assert !last.complete();
+        image(last, 0, 100, -1);
+        assert last.complete();
+    }
+
     private static void repeating() {
         rejects(() -> new Frames(true, true));
         Frames stream = new Frames(false, true);
@@ -95,6 +128,7 @@ public final class FramesTest {
     }
 
     public static void main(String[] args) {
+        paired();
         repeating();
         jpeg();
         Frames f = new Frames();

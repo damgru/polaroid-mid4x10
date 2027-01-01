@@ -27,6 +27,7 @@ cmd() {
         'package grant'|'activity force-stop') ;;
         'activity start')
             case "$*" in
+                *' --ez paired true') echo 444 > pid ;;
                 *' --ez jpeg true') echo 442 > pid ;;
                 *' --ez repeat true') echo 443 > pid ;;
                 *'/.Probe'|*'/.Probe --ez query true') echo 441 > pid ;;
@@ -92,6 +93,12 @@ class CameraSuiteShellTest(unittest.TestCase):
         self.assertEqual(result.returncode, 7)
         self.assertEqual(len(calls), 1)
         self.assertTrue(calls[0].startswith("package list "))
+
+    def test_paired_launch_uses_a_single_intent(self):
+        result, calls = self.run_suite(mode="paired")
+        self.assertEqual(result.returncode, 0, result.stderr)
+        self.assertEqual(result.stdout.strip(), "MID4X10-camera2-pid=444")
+        self.assertTrue(calls[-1].endswith("/.Probe --ez paired true"))
 
     def test_query_is_requested_for_each_launch(self):
         result, calls = self.run_suite(mode="suite-query")

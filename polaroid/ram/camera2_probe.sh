@@ -6,6 +6,7 @@ case "$*" in
     "") set -- ;;
     suite-query) suite=1; query=1; set -- ;;
     suite) suite=1; set -- ;;
+    paired) set -- --ez paired true ;;
     jpeg) set -- --ez jpeg true ;;
     repeat) set -- --ez repeat true ;;
     *) exit 2 ;;

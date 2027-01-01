@@ -137,6 +137,27 @@ single-frame check. The original live frame passed separately. The
 ordered replay from one reader passed the session check with the same
 app PID, one service connection and a clean disconnect after PASS.
 
+## Paired YUV and JPEG
+
+Use `--dw-camera-paired` with `--dw-camera2 PROVIDER APK` on a fresh
+guest. Omit the suite and other mode flags. Rebuild the provider,
+script and APK together and use the JPEG-capable gralloc. The equivalent
+command in a prepared guest is `sh /system/etc/camera2_probe.bin paired`.
+The original single-output commands remain available. An older shell
+rejects this mode. A burst from an older APK cannot pass the paired
+checks. A single-output provider cannot satisfy the support query.
+
+The app queries support for two ImageReader surfaces, creates one
+session and submits one still request targeting both surfaces. Require
+a positive query, all synthetic YUV samples, a decoded VGA JPEG at
+quality 90 and the same positive sensor timestamp on both images and
+the capture result. Those three callbacks can arrive in any order.
+Only the JPEG is displayed. The host also checks service disconnect.
+This test uses a single exposure. Continuous preview during a still
+capture requires a separate run. For byte comparisons on the same
+source frame use the [Binder test](../../kernel/README.md#camera-provider-discovery-over-binder)
+with `--camera-paired`.
+
 ## Repeating preview
 
 Add `--dw-camera-repeat` to the DW command with `--dw-camera2 PROVIDER APK`

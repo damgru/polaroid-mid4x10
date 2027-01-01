@@ -1,5 +1,6 @@
 """Camera2 evidence checks independent of Android wall clock speed."""
 from io import BytesIO
+from itertools import permutations
 from pathlib import Path
 import unittest
 from unittest.mock import patch
@@ -88,6 +89,33 @@ class CameraTest(unittest.TestCase):
                     check_frames(log.replace(before, after), jpeg=True)
         with self.assertRaisesRegex(ValueError, "JPEG requires"):
             early(Path("unused"), dw_camera_jpeg=True)
+
+    @patch("tee_image.verify_desktop")
+    def test_paired_outputs_require_one_sensor_time_and_support(self, desktop):
+        camera = Camera(paired=True)
+        stream = BytesIO()
+        start = b"MID4X10-window-end\r\n"
+        self.assertFalse(camera.observe(start, stream))
+        self.assertIn(b"camera2_probe.bin paired &&", stream.getvalue())
+        prefix = [b"START front 640x480 YUV_420_888+JPEG", b"DEVICES count=1", b"OPEN front",
+                  b"CONFIGURE 640x480 supported=true", b"STILL quality=90"]
+        events = [b"RESULT frame=0 timestamp=91 quality=90", b"JPEG bytes=13025 timestamp=91 decoded=640x480",
+                  b"IMAGE bytes=460800 timestamp=91 slot=0"]
+        for order in permutations(events):
+            messages = prefix + list(order) + [b"PASS front 640x480 YUV_420_888+JPEG frames=1 quality=90"]
+            log = connected(b"MID4X10-camera2-pid=442\r\n" + b"".join(
+                b"I/MidCamera2Probe(  442): " + msg + b"\r\n" for msg in messages)) + CLOSE
+            check_session(log, paired=True)
+            for before, after in ((b"91 decoded", b"90 decoded"), (b"91 slot", b"92 slot"),
+                                  (b"slot=0", b"slot=2"), (b" supported=true", b""),
+                                  (events[1], events[2]), (b"460800", b"460799")):
+                with self.assertRaises(ValueError):
+                    check_session(log.replace(before, after), paired=True)
+        for kwargs in (dict(jpeg=True), dict(suite=True), dict(repeat=True)):
+            with self.assertRaises(ValueError):
+                Camera(paired=True, **kwargs)
+        with self.assertRaisesRegex(ValueError, "paired capture requires"):
+            early(Path("unused"), dw_camera_paired=True)
 
     def test_reject_bad_camera_shutdown_after_success(self):
         log = connected(report())

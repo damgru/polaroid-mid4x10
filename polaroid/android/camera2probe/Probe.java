@@ -22,19 +22,19 @@ import android.widget.TextView;
 import java.io.IOException;
 import java.nio.ByteBuffer;
 import java.util.Arrays;
-import java.util.Collections;
+import java.util.ArrayList;
 
 public final class Probe extends Activity {
     private static final String TAG = "MidCamera2Probe";
     private Frames frames;
-    private boolean jpeg, repeat, stopped;
+    private boolean jpeg, repeat, paired, stopped;
     private int sequenceId;
     private final Handler main = new Handler(Looper.getMainLooper());
     private final HandlerThread worker = new HandlerThread(TAG);
     private Handler pixels;
     private CameraDevice camera;
     private CameraCaptureSession session;
-    private ImageReader reader;
+    private ImageReader reader, yuv;
     private ImageView preview;
     private TextView status;
     private boolean done, started;
@@ -58,6 +58,7 @@ public final class Probe extends Activity {
         if (camera != null) camera.close();
         // Keep the planes valid until the last in-flight copy has finished.
         if (reader != null) pixels.post(reader::close);
+        if (yuv != null) pixels.post(yuv::close);
         worker.quitSafely();
     }
 
@@ -82,9 +83,11 @@ public final class Probe extends Activity {
         started = true;
         jpeg = getIntent().getBooleanExtra("jpeg", false);
         repeat = getIntent().getBooleanExtra("repeat", false);
-        if (repeat && jpeg) { fail("conflicting modes"); return; }
-        frames = new Frames(jpeg, repeat);
-        report("START front 640x480 " + (jpeg ? "JPEG" : "YUV_420_888"));
+        paired = getIntent().getBooleanExtra("paired", false);
+        if ((repeat && jpeg) || (paired && (jpeg || repeat))) { fail("conflicting modes"); return; }
+        jpeg |= paired;
+        frames = new Frames(jpeg, repeat, paired);
+        report("START front 640x480 " + (paired ? "YUV_420_888+JPEG" : jpeg ? "JPEG" : "YUV_420_888"));
         main.postDelayed(timeout, 120000);
         if (checkSelfPermission(android.Manifest.permission.CAMERA) != PackageManager.PERMISSION_GRANTED) {
             fail("permission");
@@ -120,10 +123,16 @@ public final class Probe extends Activity {
                 reader = ImageReader.newInstance(Frames.WIDTH, Frames.HEIGHT,
                         jpeg ? ImageFormat.JPEG : ImageFormat.YUV_420_888, jpeg ? 1 : 2);
                 reader.setOnImageAvailableListener(Probe.this::read, pixels);
+                ArrayList<OutputConfiguration> outputs = new ArrayList<>();
+                outputs.add(new OutputConfiguration(reader.getSurface()));
+                if (paired) {
+                    yuv = ImageReader.newInstance(Frames.WIDTH, Frames.HEIGHT, ImageFormat.YUV_420_888, 1);
+                    yuv.setOnImageAvailableListener(Probe.this::read, pixels);
+                    outputs.add(new OutputConfiguration(yuv.getSurface()));
+                }
                 SessionConfiguration config = new SessionConfiguration(SessionConfiguration.SESSION_REGULAR,
-                        Collections.singletonList(new OutputConfiguration(reader.getSurface())),
-                        getMainExecutor(), configured);
-                boolean query = getIntent().getBooleanExtra("query", false);
+                        outputs, getMainExecutor(), configured);
+                boolean query = paired || getIntent().getBooleanExtra("query", false);
                 if (query && !camera.isSessionConfigurationSupported(config)) {
                     fail("unsupported session");
                     return;
@@ -146,6 +155,7 @@ public final class Probe extends Activity {
                 CaptureRequest.Builder b = camera.createCaptureRequest(
                         jpeg ? CameraDevice.TEMPLATE_STILL_CAPTURE : CameraDevice.TEMPLATE_PREVIEW);
                 b.addTarget(reader.getSurface());
+                if (paired) b.addTarget(yuv.getSurface());
                 if (jpeg) {
                     b.set(CaptureRequest.JPEG_QUALITY, Frames.QUALITY);
                     session.captureSingleRequest(b.build(), getMainExecutor(), captures);
@@ -203,14 +213,15 @@ public final class Probe extends Activity {
     private void read(ImageReader source) {
         try (Image image = source.acquireNextImage()) {
             if (image == null) return;
+            boolean blob = jpeg && source == reader;
             if (image.getWidth() != Frames.WIDTH || image.getHeight() != Frames.HEIGHT ||
-                    image.getFormat() != (jpeg ? ImageFormat.JPEG : ImageFormat.YUV_420_888) ||
-                    image.getPlanes().length != (jpeg ? 1 : 3))
+                    image.getFormat() != (blob ? ImageFormat.JPEG : ImageFormat.YUV_420_888) ||
+                    image.getPlanes().length != (blob ? 1 : 3))
                 throw new IllegalArgumentException("Unexpected image format");
             Image.Plane[] p = image.getPlanes();
             long time = image.getTimestamp();
             Bitmap bitmap;
-            if (jpeg) {
+            if (blob) {
                 byte[] data = frames.jpeg(time, p[0].getBuffer());
                 bitmap = ImageDecoder.decodeBitmap(ImageDecoder.createSource(ByteBuffer.wrap(data)),
                         (decoder, info, src) -> {
@@ -225,11 +236,11 @@ public final class Probe extends Activity {
                 Log.i(TAG, "JPEG bytes=" + data.length + " timestamp=" + time + " decoded=640x480");
             } else {
                 int[] rgb = frames.image(time, copy(p[0], true), copy(p[1], false), copy(p[2], false));
-                bitmap = Bitmap.createBitmap(rgb, Frames.WIDTH, Frames.HEIGHT, Bitmap.Config.ARGB_8888);
+                bitmap = paired ? null : Bitmap.createBitmap(rgb, Frames.WIDTH, Frames.HEIGHT, Bitmap.Config.ARGB_8888);
                 Log.i(TAG, "IMAGE bytes=460800 timestamp=" + time +
-                        (repeat ? " slot=" + frames.slot() : ""));
+                        (repeat || paired ? " slot=" + frames.slot() : ""));
             }
-            main.post(() -> { if (!done) preview.setImageBitmap(bitmap); });
+            if (bitmap != null) main.post(() -> { if (!done) preview.setImageBitmap(bitmap); });
             progress();
         } catch (IOException | RuntimeException e) { main.post(() -> fail("image " + e)); }
     }
@@ -252,6 +263,7 @@ public final class Probe extends Activity {
     private void pass(int count) {
         if (done) return;
         report(repeat ? "PASS front 640x480 YUV_420_888 repeating=" + count
+                : paired ? "PASS front 640x480 YUV_420_888+JPEG frames=1 quality=" + Frames.QUALITY
                 : jpeg ? "PASS front 640x480 JPEG frames=1 quality=" + Frames.QUALITY
                 : "PASS front 640x480 YUV_420_888 frames=2");
         stop();
