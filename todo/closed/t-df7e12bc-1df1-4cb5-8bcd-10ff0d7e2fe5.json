@@ -2,7 +2,7 @@
   "tadu": 2,
   "id": "t-df7e12bc-1df1-4cb5-8bcd-10ff0d7e2fe5",
   "title": "Separate CPU time from elapsed LevelDB open durations on ARMv7",
-  "state": "in_progress",
+  "state": "done",
   "category": "general",
   "type": "task",
   "priority": "high",
@@ -14,5 +14,10 @@
   ],
   "notes": [
     "Thread CPU patch and optional parser passed JDK, native, fault and real LevelDB host checks. 139 tests passed, 70 fixture skips. Four previous ARM logs retained 217 events and matching summaries. Rebuilt timed APK and APEX v3, verified JNI in ext4 image and started CPU profile guest. Pending live measurements."
+  ],
+  "closed": "2027-01-01",
+  "result": "Separate CPU time from elapsed LevelDB open durations on ARMv7",
+  "evidence": [
+    "ARMv7 live CPU sample in FuseDaemon: 502165, 129526 and 189204 us of guest thread CPU versus 12055864, 11813726 and 10891398 us elapsed. Aggregate open 13560410 us. Notification timed out. CPU accounting alone cannot separate I/O and scheduling."
   ]
 }

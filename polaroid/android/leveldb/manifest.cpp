@@ -27,12 +27,12 @@ struct File final : WritableFile {
     Status Flush() override { return file->Flush(); }
     Status Sync() override {
         ++syncs;
-        if (mode == "snapshot") {
-            // Capture the bytes offered to the OS before the second Sync.
-            assert(syncs == 2 && file->Flush().ok());
+        if (mode == "snapshot" || mode == "before") {
+            // Capture the bytes offered to the OS before the selected Sync.
+            assert(syncs == (mode == "before" ? 1 : 2) && file->Flush().ok());
             std::_Exit(78);
         }
-        if (mode == "fail") return Status::IOError("injected manifest sync failure");
+        if (mode == "fail" || mode == "sync-error") return Status::IOError("injected manifest sync failure");
         return file->Sync();
     }
 };
@@ -43,14 +43,19 @@ struct Trace final : EnvWrapper {
     explicit Trace(const std::string& action) : EnvWrapper(Env::Default()), mode(action) {}
 
     Status RenameFile(const std::string& from, const std::string& to) override {
-        if (to.ends_with("/CURRENT")) ++current;
+        if (to.ends_with("/CURRENT")) {
+            ++current;
+            if (mode == "rename-error") return Status::IOError("injected CURRENT rename failure");
+        }
         return target()->RenameFile(from, to);
     }
     Status NewWritableFile(const std::string& path, WritableFile** out) override {
         auto status = target()->NewWritableFile(path, out);
         if (status.ok() && path.find("/MANIFEST-") != std::string::npos) {
             ++manifests;
-            *out = new File(*out, syncs, manifests == 2 && mode == "snapshot" ? mode : "new");
+            const bool interrupt = (manifests == 2 && mode == "snapshot") ||
+                                   (manifests == 1 && (mode == "before" || mode == "sync-error"));
+            *out = new File(*out, syncs, interrupt ? mode : "new");
         }
         return status;
     }
@@ -84,6 +89,11 @@ int main(int argc, char** argv) {
         assert(status.IsIOError() && !db && trace.syncs == 2 && trace.appends == 1);
         return 0;
     }
+    if (mode == "sync-error" || mode == "rename-error") {
+        assert(status.IsIOError() && !db && trace.syncs == 1 && trace.manifests == 1);
+        assert(trace.current == (mode == "rename-error" ? 1 : 0));
+        return 0;
+    }
     if (mode == "corrupt") {
         assert(status.IsCorruption() && !db && trace.current == 0);
         return 0;
@@ -97,7 +107,14 @@ int main(int argc, char** argv) {
             return 0;
         }
         assert(db->Get({}, "key", &value).IsNotFound());
+    } else if (mode == "initial") {
+        assert(trace.manifests == 1 && trace.current == 1 && trace.syncs == 1 && trace.appends == 0);
     } else {
+        if (mode == "replay") {
+            std::string value;
+            assert(db->Get({}, "key", &value).ok() && value == argv[2]);
+            return 0;
+        }
         const int expected = mode == "fresh" ? 1 : 2;
         assert(trace.manifests == expected && trace.current == expected && trace.syncs == 2);
         assert(trace.appends == (mode == "stock" ? 0 : 1));

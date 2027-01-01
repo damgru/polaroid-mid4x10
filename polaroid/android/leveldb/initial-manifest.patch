@@ -1,0 +1,37 @@
+--- a/db/db_impl.cc
++++ b/db/db_impl.cc
+@@ -306,6 +306,19 @@
+     if (options_.create_if_missing) {
+       Log(options_.info_log, "Creating DB %s since it was missing.",
+           dbname_.c_str());
++      // Under LOCK, only skip the temporary empty descriptor when there
++      // is no prior database state to recover. Unknown names, unreadable
++      // directories and log reuse all take the normal recovery path.
++      std::vector<std::string> entries;
++      if (!options_.reuse_logs && env_->GetChildren(dbname_, &entries).ok() &&
++          std::all_of(entries.begin(), entries.end(), [](const std::string& n) {
++            return n == "." || n == ".." || n == "LOCK" || n == "LOG" ||
++                   n == "LOG.old";
++          })) {
++        versions_->ReserveInitialManifest();
++        *save_manifest = true;
++        return Status::OK();  // DB::Open creates the WAL, then LogAndApply.
++      }
+       s = NewDB();
+       if (!s.ok()) {
+         return s;
+--- a/db/version_set.h
++++ b/db/version_set.h
+@@ -190,5 +190,12 @@
+   // Return the current manifest file number
+   uint64_t ManifestFileNumber() const { return manifest_file_number_; }
+
++  // Only for a pristine directory under the DB lock. Reserve number 2,
++  // matching Recover after the stock empty MANIFEST-000001.
++  void ReserveInitialManifest() {
++    assert(manifest_file_number_ == 0 && next_file_number_ == 2);
++    manifest_file_number_ = NewFileNumber();
++  }
++
+   // Allocate and return a new file number
+   uint64_t NewFileNumber() { return next_file_number_++; }

@@ -306,3 +306,60 @@ all 217 timeline events and identical summaries. Across the three new
 ARM guest images, the control and manifest experiment APK entries differed
 only in leveldb.so. Adding CPU timing to the experiment changed only
 libfuse_jni.so. Both APK and APEX signatures verified in each image.
+
+One ARMv7 run with the experimental append and CPU probes timed out on
+its first mount and later on volume notification. The three opens took
+13.560410 s together. The concurrent stock control took 15.413647 s after
+a mount retry and also exceeded the notification deadline. The separate
+append guest without CPU probes took 19.085483 s. Host load varied.
+
+| Store | Elapsed seconds | Guest thread CPU seconds |
+| --- | ---: | ---: |
+| internal | 12.055864 | 0.502165 |
+| external_primary | 11.813726 | 0.129526 |
+| ownership | 10.891398 | 0.189204 |
+
+Each thread spent less than 5% of its elapsed time executing. Scheduling,
+lock waits and storage waits still need to be distinguished.
+
+## Single initial manifest
+
+This separate QEMU candidate starts from unmodified AOSP LevelDB. Never
+combine it with fresh-manifest.patch. Under the existing database lock it
+checks for an absent CURRENT, create_if_missing, disabled log reuse and a
+directory containing only the lock, info logs and dot entries. A failed
+listing or any other entry keeps stock recovery, including WAL replay.
+For a pristine store it reserves file number 2. DB::Open creates WAL 3
+and LogAndApply writes the snapshot and log number before syncing the
+manifest and installing CURRENT. No active descriptor is appended to
+during creation. An interrupted creation may have no CURRENT. Retry with
+create_if_missing as MediaProvider does. No user Put has returned yet.
+
+Use an empty private directory with the stock host library built above.
+
+~~~sh
+cp -R "$AOSP/external/leveldb" "$PRIVATE/initial-src"
+(cd "$PRIVATE/initial-src" && git apply --whitespace=error -) < polaroid/android/leveldb/initial-manifest.patch
+cmake -S "$PRIVATE/initial-src" -B "$PRIVATE/initial" -DLEVELDB_BUILD_TESTS=OFF -DLEVELDB_BUILD_BENCHMARKS=OFF
+cmake --build "$PRIVATE/initial" --target leveldb -j4
+python3 -B polaroid/android/leveldb/check_initial.py "$AOSP" \
+    "$PRIVATE/stock/libleveldb.a" "$PRIVATE/initial/libleveldb.a"
+python3 -B polaroid/android/leveldb/check.py "$AOSP" --public-jni --thread-cpu \
+    --leveldb "$PRIVATE/initial/libleveldb.a"
+~~~
+
+The Linux host trace counted three fdatasync calls before the first Put
+versus six for stock. The initial MANIFEST-000002 and CURRENT matched
+byte for byte. Both writers recovered after all 16 prefix lengths of the
+second record and a flipped final bit before publication. The other
+reader verified each subsequent synced write. Injected manifest sync and
+CURRENT rename errors failed the open without publishing a pointer.
+The test also recovered a previously acknowledged WAL entry after loss
+of CURRENT. These are host fault models, not power cuts on physical media.
+
+For a disposable Android build apply initial-manifest.patch in
+external/leveldb and rebuild com.android.mediaprovider and systemimage.
+Rebuild from clean sources to revert. The ARMv7 API 37 library retained
+the same 2450 defined dynamic symbol names and types. No change to JNI
+or on-disk format is required. Guest timing and physical storage behavior
+remain unverified. Keep the original library on the device.

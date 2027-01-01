@@ -1,0 +1,18 @@
+{
+  "tadu": 2,
+  "id": "t-d9c27e27-d6ee-4848-9ffa-3dbd7810dbe8",
+  "title": "Create initial LevelDB manifest once before publishing CURRENT in pristine stores",
+  "state": "in_progress",
+  "category": "general",
+  "type": "task",
+  "priority": "high",
+  "kind": "task",
+  "created": "2027-01-01",
+  "started": "2027-01-01",
+  "assignees": [
+    "agent:codex"
+  ],
+  "notes": [
+    "Standalone candidate from clean AOSP. Host strace 6 to 3 fdatasync before Put. Byte-identical CURRENT and descriptor, 16 prefixes and damaged record, sync and rename failure, WAL replay, two-way readers, public JNI and legacy host checks passed. ARMv7 API 37 .so built and defined symbol set matched. Pending disposable APEX and guest timing."
+  ]
+}
