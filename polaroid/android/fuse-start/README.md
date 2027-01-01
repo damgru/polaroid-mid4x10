@@ -50,3 +50,43 @@ volume notification, which timed out at 173.810 s. Recovery setup took
 delays and the notification timeout persist. This single boot does
 not establish a performance improvement or justify changing framework
 deadlines.
+
+## Expired Android framework binds
+
+In a four-core DW run the first mount timed out 21.790 seconds after
+the request. The first service connection in the trace came at 90.098
+seconds, after two more requests. This trace motivates the test below.
+It does not show whether a stale call reached Binder.
+
+In Android 17 StorageUserConnection, timing out on the dependent
+thenCompose future leaves the callback registered on the shared service
+future. startSession closes its file descriptor in finally. If the
+connection completes later, the callback can try to send the closed
+descriptor. Interruption has the same problem.
+
+Run the JDK 21 regression against a clean Android 17 source tree.
+
+~~~sh
+python3 -B polaroid/android/fuse-start/check_bind.py "$AOSP"
+git -C "$PRIVATE_AOSP/frameworks/base" apply \
+    "$PWD/polaroid/android/fuse-start/bind.patch"
+# In the disposable tree's configured shell
+m services systemimage
+~~~
+
+The harness extracts the actual wait and startSession methods. It shortens
+the test timeout to one second and substitutes a recording service and
+descriptor for Binder. Stock code issued two calls on closed descriptors
+after timeout and interruption. The patched code issued zero and the same
+connection could still serve a retry. Tests also cover a cancelled bind,
+a service exception, an absent optional connection, a late reply, a
+replaced connection and a shared timeout budget across clock wraparound.
+
+The optional framework patch waits for the connection on the original
+caller, sends the one-way Binder call outside the lock and waits for
+the reply with the remaining budget. A timeout does not cancel the shared
+connection. Already dispatched remote work cannot be recalled. The
+framework deadlines and AIDL interface stay unchanged. This works
+independently of the MediaProvider patch above. Rebuild without bind.patch
+to revert. Android runtime validation is still required, including a slow
+first mount and a successful retry. No startup improvement is assumed.

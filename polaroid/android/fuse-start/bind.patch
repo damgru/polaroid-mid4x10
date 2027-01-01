@@ -1,0 +1,46 @@
+--- a/services/core/java/com/android/server/storage/StorageUserConnection.java
++++ b/services/core/java/com/android/server/storage/StorageUserConnection.java
+@@ -57,6 +57,8 @@
+ import java.util.Map;
+ import java.util.Objects;
+ import java.util.Set;
++import java.util.concurrent.CancellationException;
+ import java.util.concurrent.CompletableFuture;
+ import java.util.concurrent.TimeUnit;
++import java.util.concurrent.TimeoutException;
+ import java.util.function.Consumer;
+@@ -388,15 +390,25 @@
+                 synchronized (mLock) {
+                     outstandingOps.add(opFuture);
+                 }
+-                return serviceFuture.thenCompose(service -> {
+-                    try {
+-                        asyncCall.run(service, callback);
+-                    } catch (RemoteException e) {
+-                        opFuture.completeExceptionally(e);
+-                    }
+-
+-                    return opFuture;
+-                }).get(timeoutSeconds, TimeUnit.SECONDS);
++                // A dependent action can outlive get(timeout) and try to send a
++                // session fd after startSession has closed it. Keep dispatch on
++                // the waiting thread and share one budget across bind and reply.
++                final long deadline = System.nanoTime() + TimeUnit.SECONDS.toNanos(timeoutSeconds);
++                IExternalStorageService service = serviceFuture.get(timeoutSeconds, TimeUnit.SECONDS);
++                synchronized (mLock) {
++                    if (serviceFuture != mRemoteFuture || opFuture.isCancelled()) {
++                        throw new CancellationException();
++                    }
++                }
++                if (deadline - System.nanoTime() <= 0) {
++                    throw new TimeoutException();
++                }
++                try {
++                    asyncCall.run(service, callback);
++                } catch (RemoteException e) {
++                    opFuture.completeExceptionally(e);
++                }
++                return opFuture.get(deadline - System.nanoTime(), TimeUnit.NANOSECONDS);
+             } finally {
+                 synchronized (mLock) {
+                     outstandingOps.remove(opFuture);

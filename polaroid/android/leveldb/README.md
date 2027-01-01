@@ -156,3 +156,13 @@ Require three fresh publications in order on the bound provider thread
 and a subsequent primary success. A missing debug line, reused handle
 or incomplete trace can omit the interval. Older logs and the shorter
 one-shot replay still report total duration when present.
+
+A live four-core ARMv7 trace with 1 GiB RAM recorded a successful daemon
+lookup at +103.863 s and a notification timeout at +110.643 s relative
+to the first mount request. The same provider thread published internal,
+external_primary and ownership at +128.434, +128.472 and +128.475 s.
+The duration log at +128.481 s reported 25,632 ms total and Java confirmed
+success at +128.487 s. The interval after lookup accounted for 24,618 ms
+of the total. Optimizing lookup alone would still leave this run above
+the 10 s notification budget. The three publication times follow the join
+and cannot identify which worker took longest.

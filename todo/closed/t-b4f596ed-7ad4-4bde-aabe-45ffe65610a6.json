@@ -2,7 +2,7 @@
   "tadu": 2,
   "id": "t-b4f596ed-7ad4-4bde-aabe-45ffe65610a6",
   "title": "Separate FUSE lookup from native primary recovery setup timing on the same MediaProvider thread",
-  "state": "in_progress",
+  "state": "done",
   "category": "general",
   "type": "task",
   "priority": "high",
@@ -14,5 +14,10 @@
   ],
   "notes": [
     "Live filter captures the existing daemon lookup marker. 79 tests passed, 42 fixture skips. All 125 earlier ARM timeline events retained across three boot logs. Awaiting live ARM measurement."
+  ],
+  "closed": "2027-01-01",
+  "result": "Separate FUSE lookup from native primary recovery setup timing on the same MediaProvider thread",
+  "evidence": [
+    "Live DW ARMv7 trace matched the same bound provider thread at daemon lookup +103863 ms, three ordered publications, duration +128481 ms and primary success +128487 ms. After lookup 24618 of 25632 ms remained, exceeding notification budget. Recorded in leveldb README."
   ]
 }

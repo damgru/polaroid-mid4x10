@@ -1,0 +1,146 @@
+import java.io.IOException;
+import java.util.ArrayList;
+import java.util.concurrent.*;
+import java.util.function.Consumer;
+
+public class BindTest {
+    static final int DEFAULT_REMOTE_TIMEOUT_SECONDS = 1;
+    static final int FLAG_SESSION_TYPE_FUSE = 1, FLAG_SESSION_ATTRIBUTE_INDEXABLE = 2;
+    static final String TAG = "test";
+    static class Slog { static void w(String tag, String message) {} }
+    static class RemoteException extends Exception {}
+    static class ExternalStorageServiceException extends Exception {
+        ExternalStorageServiceException(String message, Exception e) { super(message, e); }
+    }
+    static class Session { String sessionId = "emulated;0", upperPath = "upper", lowerPath = "lower"; }
+    static class ParcelFileDescriptor {
+        int closes;
+        void close() throws IOException { closes++; }
+    }
+    record RemoteCallback(Consumer<Void> reply) {}
+    interface IExternalStorageService {
+        void startSession(String id, int flags, ParcelFileDescriptor fd, String upper,
+                          String lower, RemoteCallback callback) throws RemoteException;
+    }
+    interface AsyncStorageServiceCall {
+        void run(IExternalStorageService service, RemoteCallback callback) throws RemoteException;
+    }
+
+    private final Object mLock = new Object();
+    private final ArrayList<CompletableFuture<Void>> mOutstandingOps = new ArrayList<>();
+    private CompletableFuture<IExternalStorageService> mRemoteFuture = new CompletableFuture<>();
+    private CompletableFuture<IExternalStorageService> connectIfNeeded() { return mRemoteFuture; }
+    private void setResult(Void result, CompletableFuture<Void> op) { op.complete(null); }
+
+@METHODS@
+
+    private int calls, stale;
+    private final IExternalStorageService service = (id, flags, fd, upper, lower, callback) -> {
+        assert !Thread.holdsLock(mLock);
+        assert flags == 3 && id.equals("emulated;0");
+        calls++;
+        if (fd.closes != 0) stale++;
+        callback.reply().accept(null);
+    };
+
+    private void attempt(Class<?> expected) throws Exception {
+        ParcelFileDescriptor fd = new ParcelFileDescriptor();
+        try {
+            startSession(new Session(), fd);
+            assert expected == null;
+        } catch (ExternalStorageServiceException e) {
+            assert expected != null && expected.isInstance(e.getCause()) : e;
+        }
+        assert fd.closes == 1 && mOutstandingOps.isEmpty();
+    }
+
+    // Control only the framework clock. CompletableFuture retains its real JDK clock.
+    static class System {
+        static long now = Long.MAX_VALUE - 100;
+        static long nanoTime() { return now; }
+    }
+
+    private void budget() throws Exception {
+        mRemoteFuture = new CompletableFuture<>() {
+            @Override
+            public IExternalStorageService get(long timeout, TimeUnit unit) {
+                System.now += 750_000_000L;
+                return service;
+            }
+        };
+        CompletableFuture<Void> op = new CompletableFuture<>() {
+            @Override
+            public Void get(long timeout, TimeUnit unit) {
+                assert unit.toNanos(timeout) == 150_000_000L;
+                return null;
+            }
+        };
+        waitForAsync((s, cb) -> {
+            assert s == service && !Thread.holdsLock(mLock);
+            System.now += 100_000_000L;
+            calls++;
+        }, null, op, mOutstandingOps, true, 1);
+        assert calls == 1 && mOutstandingOps.isEmpty();
+
+        mRemoteFuture = new CompletableFuture<>() {
+            @Override
+            public IExternalStorageService get(long timeout, TimeUnit unit) {
+                System.now += unit.toNanos(timeout);
+                return service;
+            }
+        };
+        attempt(TimeoutException.class);
+        assert calls == 1;
+
+        mRemoteFuture = new CompletableFuture<>() {
+            @Override
+            public IExternalStorageService get(long timeout, TimeUnit unit) {
+                mRemoteFuture = CompletableFuture.completedFuture(service);
+                return service;
+            }
+        };
+        attempt(CancellationException.class);
+        assert calls == 1;
+        attempt(null);
+        assert calls == 2;
+    }
+
+    public static void main(String[] args) throws Exception {
+        boolean stock = args[0].equals("stock");
+        BindTest test = new BindTest();
+        test.attempt(TimeoutException.class);
+        assert !test.mRemoteFuture.isDone();
+        test.mRemoteFuture.complete(test.service);
+        assert test.stale == (stock ? 1 : 0);
+        test.attempt(null);
+        assert test.calls == test.stale + 1;
+
+        BindTest interrupted = new BindTest();
+        Thread.currentThread().interrupt();
+        interrupted.attempt(InterruptedException.class);
+        interrupted.mRemoteFuture.complete(interrupted.service);
+        assert interrupted.stale == (stock ? 1 : 0);
+
+        BindTest cancelled = new BindTest();
+        cancelled.mRemoteFuture.cancel(false);
+        cancelled.attempt(stock ? ExecutionException.class : CancellationException.class);
+
+        BindTest failed = new BindTest();
+        failed.mRemoteFuture.complete((id, flags, fd, upper, lower, cb) -> { throw new RemoteException(); });
+        failed.attempt(ExecutionException.class);
+
+        BindTest absent = new BindTest();
+        absent.waitForAsyncVoid((s, cb) -> { throw new AssertionError(); }, false, 1);
+        assert absent.mOutstandingOps.isEmpty();
+
+        BindTest lateReply = new BindTest();
+        CompletableFuture<RemoteCallback> reply = new CompletableFuture<>();
+        lateReply.mRemoteFuture.complete((id, flags, fd, upper, lower, cb) -> reply.complete(cb));
+        lateReply.attempt(TimeoutException.class);
+        reply.join().reply().accept(null);
+        assert lateReply.mOutstandingOps.isEmpty();
+        if (!stock) new BindTest().budget();
+        java.lang.System.out.println(args[0] + " closed descriptor calls after timeout and interruption: "
+                + (test.stale + interrupted.stale) + ", retry passed");
+    }
+}
