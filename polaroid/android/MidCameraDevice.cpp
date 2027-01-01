@@ -87,7 +87,7 @@ using aidl::android::hardware::graphics::common::PixelFormat;
 using aidl::android::hardware::graphics::common::Dataspace;
 constexpr unsigned kBuffers = MidCameraCapture::count;
 
-bool supportsStream(const StreamConfiguration& config) {
+bool supportsStream(const StreamConfiguration& config, bool teardown = false) {
     // Camera3 serializes even an empty session parameter set.
     const auto& params = config.sessionParams.metadata;
     if (!params.empty()) {
@@ -101,10 +101,21 @@ bool supportsStream(const StreamConfiguration& config) {
         config.multiResolutionInputImage ||
         config.streams.size() != 1) return false;
     const auto& s = config.streams.front();
-    if (s.streamType != StreamType::OUTPUT || s.id < 0 || s.width != 640 || s.height != 480 ||
+    if (s.streamType != StreamType::OUTPUT || s.id < 0 ||
         s.rotation != StreamRotation::ROTATION_0 || s.groupId != -1 ||
         !s.physicalCameraId.empty() || s.colorSpace != -1 ||
         (static_cast<int64_t>(s.usage) & static_cast<int64_t>(BufferUsage::PROTECTED))) return false;
+    // Camera3FakeStream substitutes for the last removed output. It is
+    // never a capturable resolution or a public stream combination.
+    if (teardown) {
+        return s.width == 320 && s.height == 240 && !s.bufferSize &&
+               s.format == PixelFormat::IMPLEMENTATION_DEFINED && s.dataSpace == Dataspace::UNKNOWN &&
+               static_cast<int64_t>(s.usage) == GRALLOC_USAGE_HW_COMPOSER &&
+               static_cast<int64_t>(s.useCase) == ANDROID_SCALER_AVAILABLE_STREAM_USE_CASES_DEFAULT &&
+               static_cast<int64_t>(s.dynamicRangeProfile) ==
+                   ANDROID_REQUEST_AVAILABLE_DYNAMIC_RANGE_PROFILES_MAP_STANDARD;
+    }
+    if (s.width != 640 || s.height != 480) return false;
     const bool jpeg = s.format == PixelFormat::BLOB;
     if (jpeg) {
         if (s.dataSpace != Dataspace::JFIF || s.bufferSize != MID_CAMERA_JPEG_CAPACITY)
@@ -371,6 +382,20 @@ public:
         changed.wait(lock, [&] { return !publishing; });
         if (!pending.empty()) return error(Status::ILLEGAL_ARGUMENT);
         if (!capture.ok()) return error(Status::INTERNAL_ERROR);
+        if (streamId_ >= 0 && supportsStream(config, true)) {
+            source.stop(capture.get());
+            outputs.clear();
+            lastSettings.metadata.clear();
+            streamId_ = -1;
+            jpegCapacity = 0;
+            HalStream idle{};
+            idle.id = config.streams.front().id;
+            idle.overrideFormat = PixelFormat::IMPLEMENTATION_DEFINED;
+            idle.overrideDataSpace = Dataspace::UNKNOWN;
+            idle.maxBuffers = 1;
+            out->push_back(idle);
+            return ScopedAStatus::ok();
+        }
         if (!supportsStream(config)) {
             ALOGE("Unsupported camera configuration (%zu streams, %zu session bytes)",
                   config.streams.size(), config.sessionParams.metadata.size());

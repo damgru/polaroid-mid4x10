@@ -3490,7 +3490,15 @@ reuses the same capture pool.
 Closing the file releases it. The remote probe repeats configuration
 after reopening and checks rejection of wrong dimensions, rotation,
 multiple outputs, protected buffers, malformed BLOB and input streams.
-It also configures a single VGA JFIF output with a 512 KiB capacity,
+On the full Android 17 ARM desktop the app received both preview
+images before Camera3 reported an unsupported configuration at close.
+Android uses Camera3FakeStream when the last output disappears. The
+isolated Binder test now checks the 320×240 composer placeholder after
+a real output, rejects it on a fresh session or with a CPU consumer,
+and configures VGA again. The placeholder cannot accept capture requests.
+The full desktop still needs a repeat check of session shutdown.
+
+The test also configures a single VGA JFIF output with a 512 KiB capacity,
 then rejects an undersized buffer and an unknown dataspace. Require
 `GC0329 AIDL VGA preview buffers verified`. For actual preview requests in the ARM guest,
 add the following options to the provider command above using the

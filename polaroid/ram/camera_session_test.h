@@ -492,8 +492,25 @@ static bool check_sessions(const std::shared_ptr<ICameraDevice>& device) {
                reply[0].overrideFormat == PixelFormat::YCBCR_420_888 &&
                reply[0].producerUsage == BufferUsage::CPU_WRITE_OFTEN;
     };
+    auto idle = config;
+    auto& fake = idle.streams.front();
+    fake.id = 42;
+    fake.width = 320;
+    fake.height = 240;
+    fake.format = PixelFormat::IMPLEMENTATION_DEFINED;
+    fake.usage = static_cast<BufferUsage>(GRALLOC_USAGE_HW_COMPOSER);
+    REQUIRE(supports(idle, false));
+    REQUIRE(rejected(first->configureStreams(idle, &streams), Status::ILLEGAL_ARGUMENT));
     REQUIRE(supports(config, true));
     REQUIRE(first->configureStreams(config, &streams).isOk() && negotiated(streams));
+    fake.usage = BufferUsage::CPU_READ_OFTEN;
+    REQUIRE(rejected(first->configureStreams(idle, &streams), Status::ILLEGAL_ARGUMENT));
+    fake.usage = static_cast<BufferUsage>(GRALLOC_USAGE_HW_COMPOSER);
+    idle.streamConfigCounter = ++config.streamConfigCounter;
+    REQUIRE(first->configureStreams(idle, &streams).isOk() && streams.size() == 1);
+    REQUIRE(streams[0].id == fake.id && streams[0].overrideFormat == fake.format &&
+            streams[0].maxBuffers == 1);
+    REQUIRE(rejected(first->configureStreams(idle, &streams), Status::ILLEGAL_ARGUMENT));
     // Camera3 can send a serialized empty parameter set, with the read
     // usage requested by ImageReader instead of a texture consumer.
     auto reader = config;
