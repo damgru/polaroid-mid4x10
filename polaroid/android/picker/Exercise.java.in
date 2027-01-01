@@ -1,0 +1,110 @@
+import static java.util.Objects.requireNonNull;
+import static java.util.concurrent.TimeUnit.SECONDS;
+
+import java.util.ArrayList;
+import java.util.concurrent.*;
+import java.util.concurrent.atomic.AtomicInteger;
+
+class Exercise {
+    @interface NonNull {}
+    @interface Nullable {}
+    @interface VisibleForTesting {}
+    static class Context {}
+    static class PickerSyncController {}
+    static class PickerDbFacade {
+        String getLocalProvider() { return "local"; }
+    }
+    static class ConfigStore {
+        void addOnChangeListener(Executor executor, Runnable listener) {}
+    }
+    static class ForegroundThread {
+        static Executor getExecutor() { return Runnable::run; }
+    }
+    static class BackgroundThreadPool {
+        static Executor executor;
+        static Executor getExecutor() { return executor; }
+    }
+    static class Log {
+        static void i(String tag, String text) {}
+    }
+    static final String TAG = "test";
+    static Object getWorkManagerConfiguration() { return new Object(); }
+
+    static class WorkManager {
+        static volatile WorkManager instance;
+        static final AtomicInteger starts = new AtomicInteger();
+        static boolean isInitialized() { return instance != null; }
+        static void initialize(Context context, Object configuration) {
+            assert starts.incrementAndGet() == 1;
+            Thread.yield();
+            instance = new WorkManager();
+        }
+        static WorkManager getInstance(Context context) { return requireNonNull(instance); }
+    }
+
+@GATE@
+
+    static class PickerSyncManager {
+        static final AtomicInteger creates = new AtomicInteger();
+        static final AtomicInteger schedules = new AtomicInteger();
+        PickerSyncManager(WorkManager manager, Context context) {
+            requireNonNull(manager);
+            creates.incrementAndGet();
+        }
+        void schedulePeriodicSync(ConfigStore config) { schedules.incrementAndGet(); }
+    }
+
+    static class PickerDataLayer {
+        void validateCurrentCloudProviderOnAllowlistChange() {}
+@PICKER@
+    }
+
+    static final Context context = new Context();
+    static final PickerDbFacade db = new PickerDbFacade();
+    static final PickerSyncController controller = new PickerSyncController();
+    static final ConfigStore config = new ConfigStore();
+
+    static PickerDataLayer create() {
+        return PickerDataLayer.create(context, db, controller, config);
+    }
+
+    public static void main(String[] args) throws Exception {
+        var injected = new PickerSyncManager(new WorkManager(), context);
+        var testLayer = new PickerDataLayer(context, db, controller, config, injected);
+        assert testLayer.getSyncManager() == injected && WorkManager.starts.get() == 0;
+        var queued = new ArrayBlockingQueue<Runnable>(1);
+        BackgroundThreadPool.executor = queued::add;
+        try (var pool = Executors.newFixedThreadPool(8)) {
+            for (int i = 0; i < 100; ++i) {
+                WorkManager.instance = null;
+                WorkManager.starts.set(0);
+                PickerSyncManager.creates.set(0);
+                PickerSyncManager.schedules.set(0);
+                PickerDataLayer layer = create();
+                assert WorkManager.starts.get() == 0 && PickerSyncManager.creates.get() == 0;
+                Runnable task = queued.remove();
+                // A request before the pool runs must not wait on that pool.
+                if (i == 0) pool.submit(layer::getSyncManager).get(3, SECONDS);
+                var gate = new CyclicBarrier(8);
+                var callers = new ArrayList<Future<PickerSyncManager>>();
+                for (int j = 0; j < 8; ++j) {
+                    int slot = j;
+                    callers.add(pool.submit(() -> {
+                        gate.await(3, SECONDS);
+                        if (slot == 0) task.run();
+                        if (slot == 1) getWorkManager(context); // concurrent volume scan
+                        return layer.getSyncManager();
+                    }));
+                }
+                for (var caller : callers) assert caller.get(3, SECONDS) == layer.getSyncManager();
+                assert WorkManager.starts.get() == 1;
+                assert PickerSyncManager.creates.get() == 1;
+                assert PickerSyncManager.schedules.get() == 1;
+            }
+        }
+        BackgroundThreadPool.executor = task -> { throw new RejectedExecutionException(); };
+        create();
+        assert PickerSyncManager.schedules.get() == 2 && WorkManager.starts.get() == 1;
+        System.out.println("PASS deferred picker, injected manager, early request, 100 races, rejection");
+    }
+}

@@ -1,0 +1,140 @@
+diff --git a/src/com/android/providers/media/MediaProvider.java b/src/com/android/providers/media/MediaProvider.java
+index 119d8e7..97eeb2c 100644
+--- a/src/com/android/providers/media/MediaProvider.java
++++ b/src/com/android/providers/media/MediaProvider.java
+@@ -8760,7 +8760,7 @@ public class MediaProvider extends ContentProvider {
+                         + Binder.getCallingUid());
+
+         try {
+-            WorkManager workManager =  WorkManager.getInstance(getContext());
++            WorkManager workManager = WorkManagerInitializer.getWorkManager(getContext());
+             // cancel all existing works so that it does interfere with our test
+             workManager.cancelAllWork();
+
+diff --git a/src/com/android/providers/media/WorkManagerInitializer.java b/src/com/android/providers/media/WorkManagerInitializer.java
+index 148dd2d..3270521 100644
+--- a/src/com/android/providers/media/WorkManagerInitializer.java
++++ b/src/com/android/providers/media/WorkManagerInitializer.java
+@@ -52,7 +52,7 @@ public class WorkManagerInitializer {
+      * @return a {@link WorkManager} object that can be used to run work requests.
+      */
+     @NonNull
+-    public static WorkManager getWorkManager(Context mContext) {
++    public static synchronized WorkManager getWorkManager(Context mContext) {
+         if (!WorkManager.isInitialized()) {
+             Log.i(TAG, "Work manager not initialised. Attempting to initialise.");
+             WorkManager.initialize(mContext, getWorkManagerConfiguration());
+diff --git a/src/com/android/providers/media/photopicker/PickerDataLayer.java b/src/com/android/providers/media/photopicker/PickerDataLayer.java
+index 3a94b5d..33727e5 100644
+--- a/src/com/android/providers/media/photopicker/PickerDataLayer.java
++++ b/src/com/android/providers/media/photopicker/PickerDataLayer.java
+@@ -46,6 +46,7 @@ import android.util.Log;
+
+ import androidx.annotation.NonNull;
+ import androidx.annotation.Nullable;
++import androidx.work.WorkManager;
+
+ import com.android.internal.annotations.VisibleForTesting;
+ import com.android.internal.logging.InstanceId;
+@@ -57,6 +58,7 @@ import com.android.providers.media.photopicker.metrics.NonUiEventLogger;
+ import com.android.providers.media.photopicker.sync.PickerSyncManager;
+ import com.android.providers.media.photopicker.sync.SyncCompletionWaiter;
+ import com.android.providers.media.photopicker.sync.SyncTrackerRegistry;
++import com.android.providers.media.util.BackgroundThreadPool;
+ import com.android.providers.media.util.ForegroundThread;
+
+ import java.util.ArrayList;
+@@ -65,6 +67,7 @@ import java.util.HashMap;
+ import java.util.List;
+ import java.util.Map;
+ import java.util.Objects;
++import java.util.concurrent.RejectedExecutionException;
+
+ /**
+  * Fetches data for the picker UI from the db and cloud/local providers
+@@ -95,8 +98,9 @@ public class PickerDataLayer {
+     private final PickerDbFacade mDbFacade;
+     @NonNull
+     private final PickerSyncController mSyncController;
+-    @NonNull
+-    private final PickerSyncManager mSyncManager;
++    private final Object mSyncManagerLock = new Object();
++    @Nullable
++    private volatile PickerSyncManager mSyncManager;
+     @NonNull
+     private final String mLocalProvider;
+     @NonNull
+@@ -105,7 +109,7 @@ public class PickerDataLayer {
+     @VisibleForTesting
+     public PickerDataLayer(@NonNull Context context, @NonNull PickerDbFacade dbFacade,
+             @NonNull PickerSyncController syncController, @NonNull ConfigStore configStore,
+-            @NonNull PickerSyncManager syncManager) {
++            @Nullable PickerSyncManager syncManager) {
+         mContext = requireNonNull(context);
+         mDbFacade = requireNonNull(dbFacade);
+         mSyncController = requireNonNull(syncController);
+@@ -124,9 +128,34 @@ public class PickerDataLayer {
+      */
+     public static PickerDataLayer create(@NonNull Context context, @NonNull PickerDbFacade dbFacade,
+             @NonNull PickerSyncController syncController, @NonNull ConfigStore configStore) {
+-        PickerSyncManager syncManager = new PickerSyncManager(getWorkManager(context), context);
+-        syncManager.schedulePeriodicSync(configStore);
+-        return new PickerDataLayer(context, dbFacade, syncController, configStore, syncManager);
++        PickerDataLayer layer = new PickerDataLayer(context, dbFacade, syncController,
++                configStore, null);
++        // WorkManager startup can delay ExternalStorageService binding. Keep this
++        // off both the provider main thread and the FUSE callback handler.
++        Runnable schedule = () -> layer.getSyncManager().schedulePeriodicSync(configStore);
++        try {
++            BackgroundThreadPool.getExecutor().execute(schedule);
++        } catch (RejectedExecutionException e) {
++            // Preserve periodic sync even if the bounded pool is already full.
++            schedule.run();
++        }
++        return layer;
++    }
++
++    private PickerSyncManager getSyncManager() {
++        PickerSyncManager manager = mSyncManager;
++        if (manager != null) {
++            return manager;
++        }
++        // An early picker request can win the race with the background task.
++        // Never wait on the executor or enter WorkManager holding the picker lock.
++        WorkManager workManager = getWorkManager(mContext);
++        synchronized (mSyncManagerLock) {
++            if (mSyncManager == null) {
++                mSyncManager = new PickerSyncManager(workManager, mContext);
++            }
++            return mSyncManager;
++        }
+     }
+
+     /**
+@@ -436,7 +465,7 @@ public class PickerDataLayer {
+                     + " Should sync with local provider only: "
+                     + syncRequestExtras.shouldSyncLocalOnlyData());
+
+-            mSyncManager.syncMediaImmediately(syncRequestExtras, mConfigStore);
++            getSyncManager().syncMediaImmediately(syncRequestExtras, mConfigStore);
+         } else {
+             // Sync album media data
+             Log.i(TAG, String.format("Init data request for album content of: %s"
+@@ -448,7 +477,7 @@ public class PickerDataLayer {
+
+             // We don't need to sync in case of merged albums
+             if (!syncRequestExtras.shouldSyncMergedAlbum()) {
+-                mSyncManager.syncAlbumMediaForProviderImmediately(
++                getSyncManager().syncAlbumMediaForProviderImmediately(
+                         syncRequestExtras.getAlbumId(),
+                         syncRequestExtras.getAlbumAuthority(),
+                         isLocal(syncRequestExtras.getAlbumAuthority()));
+@@ -487,7 +516,7 @@ public class PickerDataLayer {
+             @Nullable Bundle extras) {
+         try {
+             requireNonNull(authority);
+-            mSyncManager.syncMediaProactively(localOnly);
++            getSyncManager().syncMediaProactively(localOnly);
+
+             final String mediaCollectionId =
+                     (extras == null)

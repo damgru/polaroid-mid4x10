@@ -5689,6 +5689,50 @@ traversal with simulated ownership and quota ioctls.
 DW_WIDGET_AOSP="$AOSP" PYTHONPATH=polaroid python3 -B -m unittest test_storage_projects
 ~~~
 
+### Optional picker startup experiment for Android 17
+
+In an ARMv7 WPA2 guest two attempts to mount emulated storage timed out
+before ExternalStorageService connected. On the MediaProvider main thread
+19.7 seconds elapsed between WorkManager initialization and the scheduler
+log. PickerDataLayer.create constructs WorkManager on this path even
+though the first periodic sync is delayed. Later, opening the three
+LevelDB stores took 23.2 seconds across a separate volume notification
+timeout. The patch addresses only startup of the picker.
+
+Use the unpatched Android 17 checkout for the host test. The optional
+--out argument needs a matching Soong build with MediaProvider. It adds
+a compile check for the three changed classes. All writes go to a
+temporary copy.
+
+~~~sh
+python3 -B polaroid/android/picker/check_picker.py "$AOSP" --out "$AOSP/out-mid4x10"
+# In a separate disposable Android source tree
+git -C "$PRIVATE_AOSP/packages/providers/MediaProvider" apply \
+    "$PWD/polaroid/android/picker/defer-work.patch"
+# In that tree's configured product build shell
+m com.android.mediaprovider systemimage
+~~~
+
+The bounded background pool schedules picker initialization. On rejection
+the caller retains the original synchronous behavior. An early request can
+initialize the manager without waiting for the queued task. The initializer
+serializes WorkManager creation across callers. The picker lock protects
+publication of the sync manager and is never held while initializing
+WorkManager or scheduling work. All changes ship inside MediaProvider.
+The storage service contract, timeouts, backup policy and database format
+stay unchanged. Revert by rebuilding the image without this patch.
+
+A host JVM exercised the patched methods with test doubles, including
+100 eight-thread races, an early caller, an injected manager and queue
+rejection. The full classes compiled against the product jars. A private
+ARMv7 build with the directory ownership patch also produced a signed
+APK and APEX. Both passed v3 signature verification. The system copy
+passed e2fsck after replacing the APEX and its matching ODEX and VDEX.
+A guest comparison is still required. Compare mount retries, connection and
+notification timing, then verify picker queries, periodic work and
+volume scans after a cold start. Keep both runs on the same core count
+and storage configuration.
+
 ### MediaProvider directory ownership in a disposable VM
 
 For the Android 17 ARMv7 userdebug guest only, use a separate checkout
