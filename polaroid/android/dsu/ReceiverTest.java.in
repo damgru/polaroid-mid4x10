@@ -1,0 +1,55 @@
+class ReceiverTest {
+    static final String TAG = "test";
+    static class Log { static void w(String tag, String message) {} }
+    static class UserHandle { static final int SYSTEM = 0; }
+    static class DynamicSystemClient { static final String ACTION_NOTIFY_IF_IN_USE = "notify"; }
+    static class DynamicSystemInstallationService {}
+    static class Intent {
+        static final String ACTION_BOOT_COMPLETED = "boot";
+        String action;
+        Intent(String action) { this.action = action; }
+        Intent(Context context, Class<?> cls) { assert cls == DynamicSystemInstallationService.class; }
+        String getAction() { return action; }
+        void setAction(String value) { action = value; }
+    }
+    record DynamicSystemManager(int state) {
+        boolean isInUse() {
+            if (state == 4) throw new SecurityException();
+            return state == 1 || state == 3;
+        }
+        boolean isInstalled() {
+            if (state == 5) throw new RuntimeException();
+            return state == 2 || state == 3;
+        }
+    }
+    static class Context {
+        static final String DYNAMIC_SYSTEM_SERVICE = "dsu";
+        int state, starts, queries;
+        Object getSystemService(String key) {
+            assert key.equals(DYNAMIC_SYSTEM_SERVICE);
+            queries++;
+            if (state == 6) throw new IllegalStateException();
+            return state == 7 ? null : new DynamicSystemManager(state);
+        }
+        void startServiceAsUser(Intent intent, int user) {
+            assert "notify".equals(intent.action) && user == UserHandle.SYSTEM;
+            starts++;
+        }
+    }
+@RECEIVER@
+    public static void main(String[] args) {
+        boolean patched = args[0].equals("patched");
+        for (int state = 0; state < 8; state++) {
+            Context c = new Context();
+            c.state = state;
+            ReceiverTest receiver = new ReceiverTest();
+            receiver.onReceive(c, new Intent((String) null));
+            receiver.onReceive(c, new Intent("other"));
+            assert c.queries == 0 && c.starts == 0;
+            receiver.onReceive(c, new Intent("boot"));
+            assert c.starts == (patched && state == 0 ? 0 : 1);
+            assert c.queries == (patched ? 1 : 0);
+        }
+        System.out.println(args[0] + " passed 8 DSU scenarios");
+    }
+}

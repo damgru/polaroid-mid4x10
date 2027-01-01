@@ -13,6 +13,7 @@
     "agent:codex"
   ],
   "notes": [
-    "Four DW boots each started both DSU processes. Verified the new override and the unchanged 151868-byte APK on a private 2 GiB ext4 guest. 130 host tests passed, 65 skipped. A single-system guest is queued to check runtime properties, disabled receiver resolution and process starts. No product defaults changed."
+    "Four DW boots each started both DSU processes. Verified the new override and the unchanged 151868-byte APK on a private 2 GiB ext4 guest. 130 host tests passed, 65 skipped. A single-system guest is queued to check runtime properties, disabled receiver resolution and process starts. No product defaults changed.",
+    "ARM user boot completed with no DSU starts. Normal receiver query empty, flag 512 showed BootCompletedReceiver, Settings homepage resolved. SELinux denied two gsid_prop reads so false defaults are inconclusive. Keep override restricted to fresh synthetic single-system tests."
   ]
 }

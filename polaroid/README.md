@@ -6028,6 +6028,14 @@ receivers for com.android.dynsystem with and without MATCH_DISABLED_COMPONENTS
 in am_proc_start. Compare boot completion and lmkd events before considering
 a performance change. Discard the private copy after the test.
 
+In the fixed-partition trial Android finished BOOT_COMPLETED for user 0.
+The normal query found no receiver. The query with flag 512 returned
+BootCompletedReceiver. Neither DSU process appeared in the process start
+log. SettingsHomepageActivity still resolved. SELinux denied two shell
+reads of gsid_prop, so the two false defaults do not prove the actual GSI
+state. No memory savings or timing gain are inferred. A [separate receiver
+experiment](android/dsu/) keeps the notification path available.
+
 #### Ahead-of-time compilation of Settings for ARMv7
 
 Settings can start several times during a low-memory boot. To measure the
@@ -6047,6 +6055,27 @@ Only the private copy gets a speed ODEX. Compare the live storage trace
 for each Settings process start and bind by PID, along with boot time
 and ODEX size. Compilation alone does not establish a speedup. Remove
 the trial image after the guest exits and retain the original for reuse.
+
+Replay the two live logcat streams with
+`python3 -B polaroid/settings_launch.py "$PRIVATE/normal.log"`.
+For the stricter check run the commands below in the guest after the
+boot callback, then add `--art-dump` to the replay. Older traces without
+timestamped Settings bind events cannot measure these intervals.
+
+~~~sh
+echo MID-art-start
+cmd package art dump com.android.settings && echo MID-art-ok || echo MID-art-error
+echo MID-art-end
+~~~
+
+The trial ODEX grew from 262,752 to 51,191,100 bytes. Both artd and the
+post-boot ARM dump identified the prebuilt speed artifact. The skipped
+dexopt request with filter verify did not replace it. The first three
+process start-to-bind intervals were 1,865 ms for FallbackHome, 1,620 ms
+for SettingsInitialize and 1,646 ms for Enable16KBootReceiver. FallbackHome
+launch took 95,271 ms. Nine earlier verify boots ranged from 39,626 to
+102,346 ms with different workloads. The speed trial completed user boot
+but did not establish a speedup. Keep verify as the default.
 
 #### Public volume on a disposable Android 17 guest
 

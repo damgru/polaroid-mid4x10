@@ -2,7 +2,7 @@
   "tadu": 2,
   "id": "t-a9481e5d-8581-4769-978a-363017850c89",
   "title": "Compile Settings ARMv7 code ahead of boot for repeated low RAM process launches",
-  "state": "in_progress",
+  "state": "done",
   "category": "general",
   "type": "task",
   "priority": "high",
@@ -15,5 +15,10 @@
   "notes": [
     "Added opt-in VM copy and live launch trace. 128 host tests passed, 65 skipped. Current product output rejected on boot reference mismatch. Matching staged output passed input checks but single-threaded debug dex2oat exceeded 300 s. Retry Settings with a 30 minute limit. Verify the resulting image and measure launch times before considering defaults.",
     "The extended dex2oat run completed. The real 2 GiB ext4 ARM image passed e2fsck and the Settings copy test with unchanged APK, VDEX, boot reference, dependencies and label. ODEX grew from 262752 to 51191100 bytes. Guest queued for ART status check."
+  ],
+  "closed": "2027-01-01",
+  "result": "Compile Settings ARMv7 code ahead of boot for repeated low RAM process launches",
+  "evidence": [
+    "ARM user boot completed. artd and post-boot cmd package art dump confirmed prebuilt speed. FallbackHome 95271 ms, three binds at 1865, 1620 and 1646 ms. ODEX cost 50928348 extra bytes with no demonstrated speedup. Keep verify. Snapshot retired."
   ]
 }

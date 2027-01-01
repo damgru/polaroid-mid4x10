@@ -1,0 +1,18 @@
+{
+  "tadu": 2,
+  "id": "t-cc7881b7-7564-4cfa-9bc2-f3f14bd45313",
+  "title": "Skip idle DSU notification service using DynamicSystemManager while keeping installed and active images visible",
+  "state": "in_progress",
+  "category": "general",
+  "type": "task",
+  "priority": "high",
+  "kind": "task",
+  "created": "2027-01-01",
+  "started": "2027-01-01",
+  "assignees": [
+    "agent:codex"
+  ],
+  "notes": [
+    "Optional Android 17 receiver checks manager before starting service. Eight stock and eight patched JDK scenarios passed, full receiver compiled against product classes. Pending ARM tests including installed, running and concurrent DSU before adoption."
+  ]
+}

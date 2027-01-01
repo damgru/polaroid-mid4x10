@@ -1,0 +1,26 @@
+--- a/src/com/android/dynsystem/BootCompletedReceiver.java
++++ b/src/com/android/dynsystem/BootCompletedReceiver.java
+@@ -22,4 +22,6 @@
+ import android.os.UserHandle;
+ import android.os.image.DynamicSystemClient;
++import android.os.image.DynamicSystemManager;
++import android.util.Log;
+
+
+@@ -41,4 +43,16 @@
+         }
+
++        // Avoid starting a second process just to stop it on an idle boot.
++        // On uncertainty let the service perform its normal status check.
++        try {
++            DynamicSystemManager manager = (DynamicSystemManager)
++                    context.getSystemService(Context.DYNAMIC_SYSTEM_SERVICE);
++            if (manager != null && !manager.isInUse() && !manager.isInstalled()) {
++                return;
++            }
++        } catch (RuntimeException e) {
++            Log.w(TAG, "Cannot check dynamic system state, deferring to service");
++        }
++
+         Intent startServiceIntent = new Intent(
+                 context, DynamicSystemInstallationService.class);
