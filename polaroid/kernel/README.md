@@ -3280,7 +3280,7 @@ CAMERA_DTB="$CAMERA_BUILD/rk3126-midb147pce51-sd.dtb" \
 polaroid/kernel/build-camera.sh --cif-graph "$PRIVATE/gc0329.c" "$CAMERA_BUILD"
 python3 -B polaroid/ram/bionic_smoke.py "$AOSP" \
     "$CAMERA_BUILD/arch/arm/boot/zImage" --first-stage --product "$PROD" \
-    --input "$CAMERA_BUILD" --camera --camera-queue
+    --input "$CAMERA_BUILD" --camera --camera-client
 ~~~
 
 The private PCLK_CIF binding adds clock 371 without changing existing
@@ -3335,6 +3335,23 @@ frames. A single-buffer restart resets the sequence and STREAMOFF returns
 the in-flight buffer. These tests invoke the interrupt handler directly
 against registers in RAM. They do not generate pixels, perform sensor DMA,
 deliver a physical interrupt or verify hardware clock timing.
+
+With `--camera-client` the graph module additionally keeps a simulated
+platform device alive until the disposable ARM guest shuts down. Its
+write-only frame parameter is available only in the graph test module.
+The test refuses to load outside dummy-virt. The parameter accepts only
+slots 0 and 1 while streaming into active MMAP buffers. The kernel checks
+the programmed addresses against videobuf2 and fills a deterministic
+two-plane pattern before invoking the interrupt handler.
+
+An Android 17 Bionic process opens the virtual V4L2 node, requests buffers,
+maps both planes, polls, dequeues and checks two 640×480 frames in each
+format. For every frame a child closes the video descriptor, drops all
+inherited mappings and verifies the exported DMA-BUF planes under CPU
+read synchronization. The producer waits before requeueing. Both readers
+checked all 2150400 payload bytes each. This exercises the ARM32 kernel
+ABI and buffer sharing. It does not involve a camera app or a real sensor.
+Use `--camera-queue` instead for the earlier kernel-only test.
 
 The RK3126 fallback allocation now uses the sum of the two plane sizes.
 NV12M requests 460800 bytes instead of 614400. NV16M still requests

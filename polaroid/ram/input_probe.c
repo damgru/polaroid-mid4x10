@@ -240,6 +240,13 @@ static int power(void)
 }
 #endif
 
+#ifdef CAMERA_CLIENT
+int camera_client(void);
+#define CIF_OPTIONS "live=1"
+#else
+#define CIF_OPTIONS ""
+#endif
+
 int input_ready(void)
 {
     int fd = open("/mid4x10_input_test.ko", O_RDONLY);
@@ -252,9 +259,13 @@ int input_ready(void)
     const char *modules[] = {"/mid4x10_gc0329.ko", "/mid4x10_camera_test.ko"};
     for (unsigned i = 0; i < 2; i++) {
         fd = open(modules[i], O_RDONLY);
-        CHECK(fd >= 0 && !syscall(__NR_finit_module, fd, "", 0));
+        CHECK(fd >= 0 && !syscall(__NR_finit_module, fd, i ? CIF_OPTIONS : "", 0));
         close(fd);
     }
+#ifdef CAMERA_CLIENT
+    CHECK(camera_client());
+    dprintf(1, "Bionic V4L2 NV12M and NV16M bytes verified\n");
+#endif
 #endif
     CHECK(buttons());
 #ifdef POWER_KEY_TEST

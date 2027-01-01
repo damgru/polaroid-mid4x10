@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: GPL-2.0-only
 // Included only in the dummy-virt camera test. No physical MMIO or sensor DMA.
 #include <linux/dma-mapping.h>
+#include <linux/platform_device.h>
 #include <media/videobuf2-dma-contig.h>
 #include <media/v4l2-ioctl.h>
 #include "graph.inc"
@@ -274,14 +275,93 @@ static int exercise_queue(struct rkcif_device *cif)
 	return ret;
 }
 
+/* QEMU-only user ABI test. No physical input or untrusted DMA addresses. */
+static bool live;
+module_param(live, bool, 0);
+static struct rkcif_device *virtual_cif;
+
+static int inject_frame(const char *value, const struct kernel_param *param)
+{
+	struct rkcif_device *cif = READ_ONCE(virtual_cif);
+	struct rkcif_stream *s;
+	struct rkcif_buffer *buffer;
+	struct vb2_buffer *vb;
+	unsigned int slot, rows;
+	u8 *luma, *chroma;
+	int ret = -EINVAL;
+
+	if (!cif || kstrtouint(value, 10, &slot) || slot > 1)
+		return -EINVAL;
+	s = &cif->interfaces[RKCIF_DVP].streams[RKCIF_ID0];
+	mutex_lock(&s->vlock);
+	if (!vb2_is_streaming(&s->buf_queue) || pwdn || writes != 193)
+		goto out;
+	buffer = s->buffers[slot];
+	if (!buffer || buffer->is_dummy)
+		goto out;
+	vb = &buffer->vb.vb2_buf;
+	rows = s->pix.pixelformat == V4L2_PIX_FMT_NV12M ? 240 : 480;
+	if (vb->memory != VB2_MEMORY_MMAP || vb->state != VB2_BUF_STATE_ACTIVE ||
+	    vb->num_planes != 2 || vb2_plane_size(vb, 0) < 640 * 480 ||
+	    vb2_plane_size(vb, 1) < 640 * rows)
+		goto out;
+	for (int i = 0; i < 2; i++)
+		if (readl(cif->base_addr + 0x14 + 8 * slot + 4 * i) !=
+		    vb2_dma_contig_plane_dma_addr(vb, i))
+			goto out;
+	luma = vb2_plane_vaddr(vb, 0);
+	chroma = vb2_plane_vaddr(vb, 1);
+	if (!luma || !chroma)
+		goto out;
+	for (unsigned int y = 0; y < 480; y++)
+		for (unsigned int x = 0; x < 640; x++)
+			*luma++ = x + y + slot;
+	for (unsigned int y = 0; y < rows; y++) {
+		for (unsigned int x = 0; x < 640; x += 2) {
+			*chroma++ = 64 + y + slot;
+			*chroma++ = 192 + x + 1 + slot;
+		}
+	}
+	ret = frame_end(cif, BIT(slot), 480) == IRQ_HANDLED ? 0 : -EIO;
+out:
+	mutex_unlock(&s->vlock);
+	return ret;
+}
+
+static const struct kernel_param_ops frame_ops = { .set = inject_frame };
+module_param_cb(frame, &frame_ops, NULL, 0200);
+
+static int virtual_probe(struct platform_device *pdev)
+{
+	return 0;
+}
+
+/* QUERYCAP obtains its name from the parent driver. */
+static struct platform_driver virtual_driver = {
+	.driver = { .name = "virtual-cif", .suppress_bind_attrs = true },
+	.probe = virtual_probe,
+};
+
 static int exercise_graph(struct i2c_client *client)
 {
-	struct device *dev = root_device_register("virtual-cif");
+	struct platform_device *pdev;
+	struct device *dev;
 	struct rkcif_device *cif;
 	int ret;
 
-	if (IS_ERR(dev))
-		return PTR_ERR(dev);
+	ret = platform_driver_register(&virtual_driver);
+	if (ret)
+		return ret;
+	pdev = platform_device_register_simple("virtual-cif", -1, NULL, 0);
+	if (IS_ERR(pdev)) {
+		ret = PTR_ERR(pdev);
+		goto del_driver;
+	}
+	dev = &pdev->dev;
+	if (dev->driver != &virtual_driver.driver) {
+		ret = -ENODEV;
+		goto unregister_root;
+	}
 	ret = device_add_software_node(dev, &nodes[3]);
 	if (ret)
 		goto unregister_root;
@@ -295,7 +375,6 @@ static int exercise_graph(struct i2c_client *client)
 	cif->dev = dev;
 	cif->match_data = &rk3126_cif_match_data;
 	cif->media_dev.dev = dev;
-	/* A root device has no driver to supply the default names. */
 	strscpy(cif->media_dev.driver_name, "virtual-cif");
 	strscpy(cif->media_dev.model, "RK3126 CIF test");
 	strscpy(cif->v4l2_dev.name, "virtual-cif");
@@ -317,6 +396,13 @@ static int exercise_graph(struct i2c_client *client)
 		ret = check_graph(cif, i2c_get_clientdata(client));
 		if (!ret)
 			ret = exercise_queue(cif);
+		if (!ret && live) {
+			/* Keep this fixture until the disposable guest powers off. */
+			dev_set_drvdata(dev, cif);
+			pm_runtime_enable(dev);
+			WRITE_ONCE(virtual_cif, cif);
+			return 0;
+		}
 		v4l2_async_nf_unregister(&cif->notifier);
 	}
 	rkcif_dvp_unregister(cif);
@@ -330,6 +416,8 @@ cleanup_media:
 remove_node:
 	device_remove_software_node(dev);
 unregister_root:
-	root_device_unregister(dev);
+	platform_device_unregister(pdev);
+del_driver:
+	platform_driver_unregister(&virtual_driver);
 	return ret;
 }

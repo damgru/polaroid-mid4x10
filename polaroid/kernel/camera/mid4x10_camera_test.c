@@ -19,6 +19,8 @@ static const u8 expected[][2] = {
 
 static int set_pin(struct gpio_chip *gc, unsigned int offset, int value)
 {
+	if (!value && pwdn)
+		writes = 0;
 	pwdn = value;
 	return 0;
 }
@@ -134,7 +136,7 @@ static int __init test_camera(void)
 	};
 	struct i2c_client *client;
 	struct clk_lookup *ref;
-	char name[32];
+	static char name[32];
 	int ret;
 
 	if (!of_machine_is_compatible("linux,dummy-virt"))
@@ -171,6 +173,8 @@ static int __init test_camera(void)
 #ifdef MID4X10_CIF_LINK
 		if (!ret)
 			ret = exercise_graph(client);
+		if (!ret && live)
+			return 0;
 #endif
 		i2c_unregister_device(client);
 	}
