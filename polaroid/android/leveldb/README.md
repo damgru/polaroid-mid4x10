@@ -371,6 +371,22 @@ to the duration log was 12,503 ms, longer than the 12,398 ms reported for
 all of setup. The trace checker correctly withheld the batch from the
 comparison. This trial does not establish a speedup or physical durability.
 
+The repeat started from a byte-identical copy of the initial-manifest
+guest disk with fresh snapshot writes. The same trace checker accepted
+the complete interval. The control used stock LevelDB and the same JNI
+batch timer. Only leveldb.so differed inside the MediaProvider APK.
+
+| ARMv7 guest | Batch (us) | Java setup (ms) | First mount request to primary ready (ms) |
+| --- | ---: | ---: | ---: |
+| Stock library | 15,413,647 | 15,983 | 152,972 |
+| Single initial manifest, repeat | 7,786,209 | 8,819 | 150,359 |
+
+Both traces had two mount timeouts. Only the control recorded a
+notification timeout in this comparison. The shorter batch was not a
+proportional improvement in time to readiness. Scheduling and host
+load varied between runs. Keep this experiment off physical storage
+pending durability tests.
+
 ## Timing file synchronization during open
 
 Apply sync-times.patch in the disposable MediaProvider checkout after
