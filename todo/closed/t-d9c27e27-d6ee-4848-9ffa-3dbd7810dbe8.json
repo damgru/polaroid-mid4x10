@@ -2,7 +2,7 @@
   "tadu": 2,
   "id": "t-d9c27e27-d6ee-4848-9ffa-3dbd7810dbe8",
   "title": "Create initial LevelDB manifest once before publishing CURRENT in pristine stores",
-  "state": "in_progress",
+  "state": "done",
   "category": "general",
   "type": "task",
   "priority": "high",
@@ -17,5 +17,10 @@
     "Compared with stock control, only lib/armeabi-v7a/leveldb.so changed inside MediaProvider.apk. Both signatures v3 verified and both ext4 checks passed. Same loader, ramdisk and sectors outside system. First launch failed on missing emulator path. Corrected isolated launcher, verified bootrk handoff and Linux init. Timing pending.",
     "First private ARMv7 guest verified a read-only picker grant and 57600 pixels plus deletion after a notification timeout. Excluded timing because the 12503 ms observed interval exceeded the reported 12398 ms total. Repeated from a byte-identical snapshot with the same timing guard.",
     "Repeat accepted a 7786209 us batch and 8819 ms setup versus stock 15413647 us and 15983 ms. Two earlier mount timeouts on both. Initial request to readiness 150359 ms versus stock 152972 ms. Repeat picker verification in progress."
+  ],
+  "closed": "2027-01-01",
+  "result": "Create initial LevelDB manifest once before publishing CURRENT in pristine stores",
+  "evidence": [
+    "Fresh ARM repeat measured 7786209 us vs 15413647 us, two mount timeouts remain. Picker passed 57600 pixels and scratch disk retired. Physical durability untested."
   ]
 }

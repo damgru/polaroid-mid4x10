@@ -386,6 +386,8 @@ notification timeout in this comparison. The shorter batch was not a
 proportional improvement in time to readiness. Scheduling and host
 load varied between runs. Keep this experiment off physical storage
 pending durability tests.
+The repeat also passed the system picker test. A second process read all
+57,600 pixels through a read-only grant before the test removed the PNG.
 
 ## Timing file synchronization during open
 
