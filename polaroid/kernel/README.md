@@ -1200,7 +1200,7 @@ The replay models delays and GPIO calls, not measured voltage or timing.
 
 For the Android board kernel, use the `--radio` prefix in place of
 `--wifi` to include the Realtek H5 power and UART fixes alongside the
-eight Wi-Fi patches. Use a fresh VDPU source export with the other board
+nine Wi-Fi patches. Use a fresh VDPU source export with the other board
 fixes already present and neither radio driver patched. Choose a new
 private output and leave `$RNG_SD_OUT.radio-linux` free for its source
 copy. All three prefixes check the Wi-Fi inputs. Both radio variants check the
@@ -1212,7 +1212,7 @@ JOBS=4 polaroid/kernel/build-sd.sh --radio --android-vdpu-tee-rng-btf \
     "$VDPU_SRC" "$RNG_SD_OUT"
 polaroid/kernel/check-rk312x.sh android "$RNG_SD_OUT"
 # After the exact-capacity board_sd.py --dw-radio diagnostic
-python3 -B polaroid/check_wifi_sd.py --rejoin --h5 "$PRIVATE/lvds-test.raw" \
+python3 -B polaroid/check_wifi_sd.py --wifi-mode --h5 "$PRIVATE/lvds-test.raw" \
     "$RNG_SD_OUT" "$PRODUCT" "$RADIO_PRIVATE"
 ```
 
@@ -1248,7 +1248,7 @@ touch_dir=$(mktemp -d "$PRIVATE/touch.XXXXXX")
 python3 -B polaroid/extract_touch.py "$STOCK_DTB" "$BOOT" "$RECOVERY" "$touch_dir"
 # Append --dw-silead "$touch_dir/midb147pce51.fw" to the exact-capacity
 # board_sd.py --dw-radio diagnostic before verifying its private output.
-python3 -B polaroid/check_wifi_sd.py --netd "$AOSP" --rejoin --h5 --silead "$touch_dir/midb147pce51.fw" \
+python3 -B polaroid/check_wifi_sd.py --netd "$AOSP" --wifi-mode --h5 --silead "$touch_dir/midb147pce51.fw" \
     "$PRIVATE/lvds-test.raw" "$RNG_SD_OUT" "$PRODUCT" "$RADIO_PRIVATE"
 ```
 
@@ -1298,7 +1298,7 @@ polaroid/kernel/check-rk312x.sh android "$RNG_SD_OUT"
 The optional `--wifi` prefix works with non-VM Android SD profiles.
 It checks the seven original driver files against
 `mid4x10-wifi-source.sha256`, copies the export and applies the resume,
-address, probe, scan, join, association, disconnect and rejoin patches
+address, probe, scan, join, association, disconnect, rejoin and mode patches
 in order. Keep the copy for subsequent Kbuild operations. A Git checkout, changed
 driver inputs or an existing output are rejected. The build uses
 the in-tree module and does not change SDIO power or pin settings.
@@ -1311,7 +1311,7 @@ directly as the kernel directory in board_sd.py. After packing, run
 the following with LLVM, Unicorn and the original build tools installed.
 
 ```sh
-python3 -B polaroid/check_wifi_sd.py --rejoin "$PRIVATE/lvds-test.raw" \
+python3 -B polaroid/check_wifi_sd.py --wifi-mode "$PRIVATE/lvds-test.raw" \
     "$RNG_SD_OUT" "$PRODUCT" "$RADIO_PRIVATE"
 ```
 
@@ -1599,6 +1599,23 @@ All six refusal cases failed on the previous module. Rebuilding the
 module against the same combined radio and touch kernel and packing a
 fresh image passed all 24 tests. The QEMU guest reached Android
 second-stage init and the snapshot left all 31,116,288 sectors unchanged.
+
+### RTL8723BS interface changes
+
+Use `--wifi-mode` to include the `--rejoin` checks and replay
+`cfg80211_rtw_change_iface` in the ARMv7 module. For station to AP,
+station to ad hoc and ad hoc to station, the test fails each allocation
+and stops the command queue separately. Each refusal preserves the old
+mode, link, association resources and public action tracking. Retrying
+on the same adapter queues one disconnect before teardown. An unsupported
+monitor request also leaves action tracking intact. All ten cases failed
+before the ninth patch and passed afterwards.
+
+The guarded SD simulation reached Android second stage with all 31,116,288
+sectors unchanged. All 32 readback tests passed with `--wifi-mode --h5-ack
+--h5-linked --power --silead`. This does not cover physical radio operation,
+switching away from an already stopped AP or a later mode command failure
+after disconnect submission. Older check options remain available.
 
 ### Realtek H5 reset errors
 

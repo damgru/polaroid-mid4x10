@@ -1,0 +1,20 @@
+{
+  "tadu": 2,
+  "id": "t-897f8149-ef75-4521-ad47-6ec6d4ccaa50",
+  "title": "Reject RTL8723BS station interface mode changes when disconnect submission fails",
+  "state": "done",
+  "category": "general",
+  "type": "task",
+  "priority": "high",
+  "kind": "task",
+  "created": "2027-01-01",
+  "started": "2027-01-01",
+  "assignees": [
+    "agent:codex"
+  ],
+  "closed": "2027-01-01",
+  "result": "Reject RTL8723BS station interface mode changes when disconnect submission fails",
+  "evidence": [
+    "ARMv7 replay failed all ten cases on prior r8723bs and passed on patched module. Four CLI tests passed. Guarded simulated SD reached Android second stage with all 31116288 sectors unchanged, 32 readback tests passed. Physical radio untested."
+  ]
+}

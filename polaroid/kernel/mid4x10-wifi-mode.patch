@@ -1,0 +1,29 @@
+--- a/drivers/staging/rtl8723bs/core/rtw_ioctl_set.c
++++ b/drivers/staging/rtl8723bs/core/rtw_ioctl_set.c
+@@ -305,2 +305,10 @@
+-		if (check_fwstate(pmlmepriv, _FW_LINKED) || (*pold_state == NL80211_IFTYPE_ADHOC))
+-			rtw_disassoc_cmd(padapter, 0, true);
++		if (check_fwstate(pmlmepriv, _FW_LINKED) ||
++		    *pold_state == NL80211_IFTYPE_ADHOC) {
++			/* AP teardown has already run and cannot be rolled back. */
++			if (rtw_disassoc_cmd(padapter, 0, true) != _SUCCESS &&
++			    (*pold_state == NL80211_IFTYPE_STATION ||
++			     *pold_state == NL80211_IFTYPE_ADHOC)) {
++				spin_unlock_bh(&pmlmepriv->lock);
++				return false;
++			}
++		}
+--- a/drivers/staging/rtl8723bs/os_dep/ioctl_cfg80211.c
++++ b/drivers/staging/rtl8723bs/os_dep/ioctl_cfg80211.c
+@@ -1074,5 +1073,0 @@
+-	if (old_type != type) {
+-		pmlmeext->action_public_rxseq = 0xffff;
+-		pmlmeext->action_public_dialog_token = 0xff;
+-	}
+-
+@@ -1093,0 +1089,5 @@
++	if (old_type != type) {
++		pmlmeext->action_public_rxseq = 0xffff;
++		pmlmeext->action_public_dialog_token = 0xff;
++	}
++

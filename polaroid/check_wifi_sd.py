@@ -55,6 +55,8 @@ def main():
     parser.add_argument("--power", action="store_true", help="include board AXP192 monitor")
     parser.add_argument("--silead", type=Path, metavar="FIRMWARE",
                         help="reproduce the board-only Silead module and firmware as well")
+    parser.add_argument("--wifi-mode", action="store_true",
+                        help="include rejoin and interface mode rollback on refused disconnect")
     parser.add_argument("--rejoin", action="store_true",
                         help="include disconnect checks and retry station selection after queue refusal")
     parser.add_argument("--disconnect", action="store_true",
@@ -84,10 +86,12 @@ def main():
         env = dict(os.environ, WIFI_ARM_MODULE=str(wifi.resolve()), WIFI_ARM_ETH=str(eth))
         tests = ["test_wifi_resume", "test_wifi_address", "test_wifi_probe", "test_wifi_scan",
                  "test_wifi_join", "test_wifi_assoc"]
-        if args.disconnect or args.rejoin:
+        if args.disconnect or args.rejoin or args.wifi_mode:
             tests.append("test_wifi_disconnect")
-        if args.rejoin:
+        if args.rejoin or args.wifi_mode:
             tests.append("test_wifi_rejoin")
+        if args.wifi_mode:
+            tests.append("test_wifi_mode")
         env.pop("H5_TTY_OBJECT", None)
         env.pop("H5_LINKED_BUILD", None)
         if args.h5_linked:
