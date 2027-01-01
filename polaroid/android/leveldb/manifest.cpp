@@ -27,6 +27,11 @@ struct File final : WritableFile {
     Status Flush() override { return file->Flush(); }
     Status Sync() override {
         ++syncs;
+        if (mode == "snapshot") {
+            // Capture the bytes offered to the OS before the second Sync.
+            assert(syncs == 2 && file->Flush().ok());
+            std::_Exit(78);
+        }
         if (mode == "fail") return Status::IOError("injected manifest sync failure");
         return file->Sync();
     }
@@ -45,7 +50,7 @@ struct Trace final : EnvWrapper {
         auto status = target()->NewWritableFile(path, out);
         if (status.ok() && path.find("/MANIFEST-") != std::string::npos) {
             ++manifests;
-            *out = new File(*out, syncs, "new");
+            *out = new File(*out, syncs, manifests == 2 && mode == "snapshot" ? mode : "new");
         }
         return status;
     }
@@ -68,7 +73,7 @@ int main(int argc, char** argv) {
     Trace trace(mode);
     Options options;
     options.env = &trace;
-    options.create_if_missing = mode != "read" && mode != "retry";
+    options.create_if_missing = mode != "read" && mode != "retry" && mode != "corrupt";
     options.paranoid_checks = true;
     DB* raw = nullptr;
     auto status = DB::Open(options, argv[2], &raw);
@@ -77,6 +82,10 @@ int main(int argc, char** argv) {
               << " append=" << trace.appends << " manifestSync=" << trace.syncs << std::endl;
     if (mode == "fail") {
         assert(status.IsIOError() && !db && trace.syncs == 2 && trace.appends == 1);
+        return 0;
+    }
+    if (mode == "corrupt") {
+        assert(status.IsCorruption() && !db && trace.current == 0);
         return 0;
     }
     assert(status.ok() && db);

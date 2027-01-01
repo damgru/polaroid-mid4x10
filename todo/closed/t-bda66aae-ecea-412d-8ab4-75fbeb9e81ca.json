@@ -2,7 +2,7 @@
   "tadu": 2,
   "id": "t-bda66aae-ecea-412d-8ab4-75fbeb9e81ca",
   "title": "Reuse only freshly created LevelDB manifests for primary media recovery",
-  "state": "in_progress",
+  "state": "done",
   "category": "general",
   "type": "task",
   "priority": "high",
@@ -15,5 +15,10 @@
   "notes": [
     "Optional Android 17 MediaProvider LevelDB patch reuses only the manifest created by this locked open, including new public stores. Host strace 6 to 5 fdatasync before write. Stock and modified opens, process exit after synced data, header-only exit, append refusal, sync failure and retry passed. Cortex-A7 shared library linked with additive symbol only, APK and APEX v3 and staged ext4 verified. Timed ARM guest running. Runtime impact pending.",
     "Started a fresh control alongside the experiment. Compared initial cards and extracted MediaProvider APK entries, only leveldb.so differs. Same session script, loader and non-system regions. Separate CPU build differs from experiment only in libfuse_jni.so within APK. Host contention varies between runs."
+  ],
+  "closed": "2027-01-01",
+  "result": "Reuse only freshly created LevelDB manifests for primary media recovery",
+  "evidence": [
+    "Rejected for device use. Both readers opened all 16 final-record prefixes from both writers. Corrupting the complete record before the second Sync left stock recoverable and the experimental store unreadable. Experimental ARM batch took 19085483 us and missed notification deadline. Control encountered mount timeout, no speedup established. Keep stock replacement. Host check_manifest.py passed, storage and download tests 20 passed 1 skipped."
   ]
 }

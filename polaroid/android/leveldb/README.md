@@ -246,7 +246,22 @@ after flushing only the seven-byte record header. Stock code reopened
 the interrupted empty stores. Both builds read the acknowledged value
 after immediate process exit. This does not simulate eMMC power loss.
 
-For Android apply fresh-manifest.patch in external/leveldb in the private
+**Rejected for device use.** The harness also stops before the second
+manifest Sync, after Flush, and modifies only disposable copies. For each
+writer both readers reopened all 16 prefixes of the final 15-byte record,
+including the empty and complete cases. Flipping one bit in the last byte
+without truncating the file gave a different result. With the stock writer
+CURRENT still referenced the intact first manifest. With the experimental
+writer CURRENT referenced the damaged file and both readers reported
+corruption. No user write had been acknowledged at that point. This tests
+a specific corruption model, not the frequency of power failures on eMMC.
+
+The experimental ARM guest spent 19.085483 s opening the three stores and
+missed the volume notification deadline. The concurrent control timed out
+at mount before reaching the same stage on its first attempt. These runs
+do not establish a speedup. Keep stock manifest replacement for the port.
+
+To reproduce in QEMU apply fresh-manifest.patch in external/leveldb in the private
 tree and rebuild com.android.mediaprovider and systemimage. Rebuild without
 the patch to revert. The ARMv7 shared object retained all exported symbols
 and added an internal VersionSet::Recover overload. There is no new JNI
