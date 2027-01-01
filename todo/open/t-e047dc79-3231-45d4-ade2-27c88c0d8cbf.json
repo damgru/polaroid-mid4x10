@@ -1,0 +1,18 @@
+{
+  "tadu": 2,
+  "id": "t-e047dc79-3231-45d4-ade2-27c88c0d8cbf",
+  "title": "Verify WebView WPA2 video with default mac80211 timing and reduced observation I/O",
+  "state": "in_progress",
+  "category": "general",
+  "type": "task",
+  "priority": "high",
+  "kind": "task",
+  "created": "2027-01-01",
+  "started": "2027-01-01",
+  "assignees": [
+    "agent:codex"
+  ],
+  "notes": [
+    "First-stage log confirmed empty mac80211 arguments in new control. Previous successful extended run passes full original checker and fails only default_mac80211 when requested. 58 tests passed, two optional skipped. Playback still pending. Monitor starts sampling only after AP startup at 150 second intervals."
+  ]
+}

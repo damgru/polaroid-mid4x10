@@ -276,6 +276,14 @@ with `--hwsim-long-probe`. The physical radio settings are unchanged.
 
 Add these options to the existing check_wifi_guest.py media command.
 
+* For the control only, `--default-mac80211` requires one initial kernel
+  command line and a timestamped first-stage load of mac80211 with an
+  explicitly empty argument list. It rejects the probe and beacon
+  overrides on the kernel command line, ambiguous loads and missing
+  evidence. The test kernel source defaults to seven lost beacon
+  intervals and 500 ms for probing. This check covers the module load,
+  not subsequent writes to writable parameters or the peer's beacon
+  interval. Leave the option out for historical or diagnostic runs.
 * `--netd-alerts` checks for the idle timer and two distinct successful
   2 MiB alert calls from one netd process. Delivery of a quota event
   requires a separate test.

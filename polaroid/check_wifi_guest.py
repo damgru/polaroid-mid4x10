@@ -26,6 +26,27 @@ PACKET = (b"Received packet: 02:00:00:00:00:00 ACK: your new IP /192.0.2.2, netm
 ADDRESS = rb"192\.0\.2\.2/24 on ifindex [1-9]\d* flags 0x[0-9A-Fa-f]+ scope 0"
 
 
+def default_mac80211(console):
+    """Require an explicit empty option list, not just missing diagnostic lines."""
+    from image_boot import check_hwsim
+
+    try:
+        check_hwsim(console)
+    except ValueError:
+        return False
+    command = b"Kernel command line:"
+    load = b"Loading module /lib/modules/mac80211.ko"
+    loaded = b"Loaded kernel module /lib/modules/mac80211.ko"
+    if any(console.count(token) != 1 for token in (command, load, loaded)):
+        return False
+    if re.search(rb"mac80211[.](?:beacon[-_]loss[-_]count|probe[-_]wait[-_]ms)=", console):
+        return False
+    empty = rb"^\[ *\d+\.\d{6}\] init: Loading module /lib/modules/mac80211\.ko with args ''\r?$"
+    return (re.search(empty, console, re.M) is not None
+            and console.index(command) < console.index(b"Loaded kernel module /lib/modules/libarc4.ko")
+            < console.index(load) < console.index(loaded))
+
+
 def fixture(console):
     names = (b"wpa_supplicant", b"mid4x10-vm-ap", b"mid4x10-vm-lease", b"mid4x10-vm-join")
     offsets, pids = [], []
@@ -508,6 +529,8 @@ if __name__ == "__main__":
     parser.add_argument("console", type=Path)
     parser.add_argument("join_dir", type=Path)
     parser.add_argument("logcat", nargs="+", type=Path)
+    parser.add_argument("--default-mac80211", action="store_true",
+                        help="Require a first-stage mac80211 load without timing overrides")
     parser.add_argument("--wpa2", action="store_true",
                         help="Require a WPA_PSK profile, RSN handshake and CCMP on the lab AP")
     parser.add_argument("--reconfirm", action="store_true",
@@ -561,6 +584,8 @@ if __name__ == "__main__":
         log = b"\n".join(traces)
         checks = assess(console, log, args.join_dir, reconfirm=args.reconfirm, wpa2=args.wpa2,
                         echo=args.echo or args.after_boot is not None or args.http_peer is not None)
+        if args.default_mac80211:
+            checks["default_mac80211"] = default_mac80211(console)
         if args.webview_peer:
             from check_webview_probe import video_passed
             launch = media_launch(log)

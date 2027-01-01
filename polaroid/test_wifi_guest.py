@@ -7,7 +7,7 @@ import sys
 import tempfile
 import unittest
 
-from check_wifi_guest import (after_boot, assess, ipclient_status, isolated_renderer, link_samples, link_window,
+from check_wifi_guest import (after_boot, assess, default_mac80211, ipclient_status, isolated_renderer, link_samples, link_window,
                               media_launch, netd_alerts, no_iwifi_branch, peer_audio_services, peer_memfd, peer_range)
 from test_wifi import CONSOLE, LOG, STAMP
 
@@ -167,6 +167,33 @@ class GuestTests(unittest.TestCase):
             self.assertFalse(valid(GOOD + suffix))
         self.assertFalse(valid(GOOD.replace(STATE, pair + STATE)))
         self.assertFalse(valid(GOOD + pair + LINK + RESULT))
+
+    def test_default_mac80211(self):
+        load = b"[    1.579634] init: Loading module /lib/modules/mac80211.ko with args ''\r\n"
+        radio = b"init: Loaded kernel module /lib/modules/mac80211_hwsim.ko\n"
+        stages = (b"init: Loaded kernel module /lib/modules/ccm.ko\n"
+                  b"init: Loaded kernel module /lib/modules/libarc4.ko\n" + load +
+                  b"init: Loaded kernel module /lib/modules/mac80211.ko\n"
+                  b"init: Loading module /lib/modules/mac80211_hwsim.ko with args 'radios=2'\n"
+                  + radio + b"init: Switching root to '/system'\n")
+        good = BOOT.replace(radio, stages)
+        self.assertTrue(default_mac80211(good))
+        changed = good.replace(b"args ''", b"args 'probe_wait_ms=3000'")
+        for bad in (BOOT, changed, good + load, good.replace(load, b""),
+                    good.replace(load, b"echo " + load), good.replace(load, b"") + load,
+                    good.replace(b"args ''", b"args ''extra"),
+                    good.replace(b"console=", b"mac80211.beacon-loss-count=50 console="),
+                    good.replace(b"console=", b"mac80211.probe_wait_ms=15000 console=")):
+            self.assertFalse(default_mac80211(bad))
+        console, trace = self.root / "console", self.root / "logcat"
+        trace.write_bytes(GOOD)
+        script = Path(__file__).with_name("check_wifi_guest.py")
+        for data, code in ((good, 0), (changed, 2)):
+            console.write_bytes(data)
+            result = subprocess.run([sys.executable, "-B", script, "--default-mac80211",
+                                     console, self.root, trace], capture_output=True)
+            self.assertEqual(result.returncode, code, result.stderr)
+            self.assertIn(b"default_mac80211", result.stdout)
 
     def test_netd_alerts(self):
         root = STAMP + b"root 363 393 "
