@@ -52,6 +52,7 @@ def timeline(console):
     events = []
     pending = {}
     provider = None
+    failed_mount = None
     for line in console.splitlines():
         record = LINE.fullmatch(line)
         if not record:
@@ -98,9 +99,19 @@ def timeline(console):
         # Only recover a complete failure marker, never a partial success.
         if tag == b"StorageManagerService":
             message = re.split(rb"\[ *[0-9]+\.[0-9]{6}\] ", message, maxsplit=1)[0]
+            # logcat repeats the timestamp on every line of a single error.
+            # Ignore the outer ExecutionException and unrelated volumes.
+            if message.startswith(b"Failed to mount volume"):
+                failed_mount = None
+            if (failed_mount == (now, thread) and message ==
+                    b"Caused by: android.os.ParcelableException: java.lang.IllegalStateException: Failed to start FUSE"):
+                events.append((now, "fuse-start-failed"))
+                failed_mount = None
         for source, pattern, name in EVENTS:
             if source == tag and re.fullmatch(pattern, message):
-                if name == "process-start":
+                if name == "mount-failed":
+                    failed_mount = now, thread
+                elif name == "process-start":
                     provider = None
                     pending[thread] = now
                 elif name == "process-bound":

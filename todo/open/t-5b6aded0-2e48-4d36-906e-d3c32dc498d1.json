@@ -1,0 +1,17 @@
+{
+  "tadu": 2,
+  "id": "t-5b6aded0-2e48-4d36-906e-d3c32dc498d1",
+  "title": "Diagnose and prevent transient FUSE start failure after Android 17 service connection",
+  "state": "in_progress",
+  "category": "general",
+  "type": "task",
+  "priority": "high",
+  "created": "2027-01-01",
+  "started": "2027-01-01",
+  "assignees": [
+    "agent:codex"
+  ],
+  "notes": [
+    "After binding, 50 FUSE start polls exhausted, second mount failed and third mounted successfully. New monotonic start deadline and identity-aware exit tested with JDK21 and rebuilt into the ARMv7 module. Verified APK/APEX v3 and staged ext4, cold QEMU run started. Remount still to test."
+  ]
+}

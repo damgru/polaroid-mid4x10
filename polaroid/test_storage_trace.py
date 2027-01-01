@@ -26,6 +26,18 @@ class StorageTraceTest(unittest.TestCase):
                                              (25130, "request"), (25202, "connected"),
                                              (25502, "start"), (25602, "fuse")])
 
+    def test_fuse_failure_belongs_to_the_same_mount_record(self):
+        cause = (b"140.099 123 456 E StorageManagerService: Caused by: android.os.ParcelableException: "
+                 b"java.lang.IllegalStateException: Failed to start FUSE\n")
+        expected = timeline(REQUEST + FAIL)
+        self.assertEqual(timeline(REQUEST + FAIL + cause + cause),
+                         expected + [(20101, "fuse-start-failed")])
+        for other in (cause.replace(b"123", b"124"), cause.replace(b"456", b"455"),
+                      cause.replace(b".099", b".100"), cause.replace(b"FUSE", b"FUSE error"),
+                      FAIL.replace(b";0", b";10") + cause):
+            self.assertEqual(timeline(REQUEST + FAIL + other), expected)
+        self.assertEqual(timeline(REQUEST + cause), [(0, "request")])
+
     def test_kernel_console_interleaves_after_complete_error(self):
         suffix = b"[  142.123456] apexd: Found a package\r\n"
         joined = FAIL.rstrip() + suffix

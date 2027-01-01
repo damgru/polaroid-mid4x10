@@ -5689,6 +5689,36 @@ The read-only QEMU check reached Android second stage. The two
 loopback probes, 24 radio replays and both simulated SD bus widths
 passed. This image did not run the desktop comparison.
 
+#### Parallel database opens on ARMv7
+
+A third cold boot used deferred picker initialization and concurrent
+database opens, before the JNI failure reporting and scanner changes.
+All times below are from one ordered logcat dump, relative to the first
+storage request. Host load varied between experiments.
+
+| Event | Seconds |
+| --- | ---: |
+| First mount failed | 20.472 |
+| Second request | 41.280 |
+| Service connected | 47.635 |
+| FUSE thread started | 47.907 |
+| Second mount failed during FUSE start | 54.520 |
+| Third request | 71.611 |
+| FUSE thread started on third request | 72.991 |
+| Last volume notification before failure | 76.939 |
+| Notification failed | 86.978 |
+| Three database handles published | 96.301–96.302 |
+| Java reported primary setup success | 96.303 |
+
+The 19,356 ms Java measurement covers the entire recovery setup.
+The publish timestamps do not measure each open separately. Neither
+timeout was eliminated. The trace matches the FUSE exception to the
+same mount failure by timestamp, process and thread. The [FUSE start
+experiment](android/fuse-start/README.md) changes the wait inside
+MediaProvider only. The new ARMv7 APK and APEX passed v3 verification,
+the ext4 image passed e2fsck and the copied system partition matched.
+A subsequent cold run is needed to evaluate the effect.
+
 #### Earlier dual-core storage measurements
 
 In the instrumented dual SD desktop run, a second read of the same

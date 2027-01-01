@@ -17,6 +17,7 @@
     "Cortex-A7 JNI rebuilt with rmdir and picker patches. Verified both v3 signatures and ext4 guest with matching dex artifacts. First ARM cold run started. Compare against paired serial runs before adoption.",
     "Audit found false Java success after a missing native recovery database. Test explicit IOException propagation and retries alongside parallel setup.",
     "Both serial runs completed BOOT_COMPLETED with Launcher3 focused. Follow-on JNI patch passed 16 combinations under checked JDK 21 including IOException and retry. ARMv7 APK and APEX v3 plus staged ext4 verified. Separate parallel-only VM measurement pending.",
-    "Measure setup duration and result on the bound provider thread. Retain the synchronous join before scanning to avoid missed backup updates."
+    "Measure setup duration and result on the bound provider thread. Retain the synchronous join before scanning to avoid missed backup updates.",
+    "First parallel-only cold guest had three handle publications at +96.301 to +96.302 seconds. Java reported primary setup in 19356 ms, after notification timeout at +86.978 seconds. Keep experimental and investigate before adopting."
   ]
 }

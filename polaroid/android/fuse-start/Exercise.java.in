@@ -1,0 +1,77 @@
+import java.util.HashMap;
+
+class Exercise {
+    @interface NonNull {}
+    static class SystemClock {
+        static long now;
+        static long elapsedRealtime() { return now; }
+    }
+    static class Thread {
+        static boolean interrupted;
+        static Thread currentThread() { return new Thread(); }
+        void interrupt() { interrupted = true; }
+        static void sleep(long ms) throws InterruptedException {
+            assert ms > 0 && ms <= 100;
+            if (interrupted) {
+                interrupted = false;
+                throw new InterruptedException();
+            }
+            SystemClock.now += ms;
+        }
+    }
+    static class FuseDaemon {
+        final Object mLock = new Object();
+        long mPtr = 1, ready = Long.MAX_VALUE;
+        boolean alive = true;
+        boolean isAlive() { return alive; }
+        boolean native_is_started(long ptr) {
+            assert ptr != 0 && java.lang.Thread.holdsLock(mLock);
+            return SystemClock.now >= ready;
+        }
+        @WAIT@
+    }
+    final Object sLock = new Object();
+    final HashMap<String, FuseDaemon> sFuseDaemons = new HashMap<>();
+    @REMOVE@
+
+    static void run(FuseDaemon daemon, boolean success, long elapsed) {
+        SystemClock.now = 0;
+        try {
+            daemon.waitForStart();
+            assert success;
+        } catch (IllegalStateException failure) {
+            assert !success;
+        }
+        assert SystemClock.now == elapsed;
+    }
+
+    public static void main(String[] args) {
+        assert FuseDaemon.POLL_INTERVAL_MS * FuseDaemon.POLL_COUNT == 5000;
+        FuseDaemon d = new FuseDaemon();
+        for (long ready : new long[]{0, 100, 5000, 6500, 10000}) {
+            d.ready = ready;
+            run(d, true, ready);
+        }
+        d.ready = 10001;
+        run(d, false, 10000);
+        d.mPtr = 0;
+        d.ready = 0;
+        run(d, false, 10000);
+        d.alive = false;
+        run(d, false, 0);
+        d.alive = true;
+        Thread.interrupted = true;
+        run(d, false, 0);
+        assert Thread.interrupted;
+        Exercise service = new Exercise();
+        FuseDaemon replacement = new FuseDaemon();
+        String id = "emulated;0";
+        service.onDaemonExit(id, d);
+        service.sFuseDaemons.put(id, replacement);
+        service.onDaemonExit(id, d);
+        assert service.sFuseDaemons.get(id) == replacement;
+        service.onDaemonExit(id, replacement);
+        assert service.sFuseDaemons.isEmpty();
+        System.out.println("PASS delayed FUSE, deadline, missing pointer, dead thread, interrupt, stale exit");
+    }
+}

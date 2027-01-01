@@ -1,0 +1,77 @@
+diff --git a/src/com/android/providers/media/fuse/ExternalStorageServiceImpl.java b/src/com/android/providers/media/fuse/ExternalStorageServiceImpl.java
+index a102182..2039803 100644
+--- a/src/com/android/providers/media/fuse/ExternalStorageServiceImpl.java
++++ b/src/com/android/providers/media/fuse/ExternalStorageServiceImpl.java
+@@ -162,6 +162,15 @@ public final class ExternalStorageServiceImpl extends ExternalStorageService {
+         getMediaProvider().onAnrDelayStarted(packageName, uid, tid, reason);
+     }
+
++    // A timed-out daemon may exit after a retry has reused its session ID.
++    void onDaemonExit(@NonNull String sessionId, @NonNull FuseDaemon daemon) {
++        synchronized (sLock) {
++            if (sFuseDaemons.get(sessionId) == daemon) {
++                sFuseDaemons.remove(sessionId);
++            }
++        }
++    }
++
+     public FuseDaemon onExitSession(@NonNull String sessionId) {
+         Objects.requireNonNull(sessionId);
+
+diff --git a/src/com/android/providers/media/fuse/FuseDaemon.java b/src/com/android/providers/media/fuse/FuseDaemon.java
+index 60496cb..f1458b7 100644
+--- a/src/com/android/providers/media/fuse/FuseDaemon.java
++++ b/src/com/android/providers/media/fuse/FuseDaemon.java
+@@ -19,6 +19,7 @@ package com.android.providers.media.fuse;
+ import static com.android.providers.media.flags.Flags.enableParallelFuseDirOps;
+
+ import android.os.ParcelFileDescriptor;
++import android.os.SystemClock;
+ import android.util.Log;
+
+ import androidx.annotation.NonNull;
+@@ -92,7 +93,7 @@ public final class FuseDaemon extends Thread {
+             native_delete(mPtr);
+             mPtr = 0;
+         }
+-        mService.onExitSession(getName());
++        mService.onDaemonExit(getName(), this);
+         Log.i(TAG, "Exited thread for " + getName());
+     }
+
+@@ -118,23 +119,29 @@ public final class FuseDaemon extends Thread {
+         }
+     }
+
++    // Keep shutdown on its original budget. StorageUserConnection allows
++    // 20 seconds for the entire start request, including the service bind.
++    private static final long START_TIMEOUT_MS = 10000;
++
+     private void waitForStart() {
+-        int count = POLL_COUNT;
+-        while (count-- > 0) {
++        final long deadline = SystemClock.elapsedRealtime() + START_TIMEOUT_MS;
++        while (true) {
+             synchronized (mLock) {
+                 if (mPtr != 0 && native_is_started(mPtr)) {
+                     return;
+                 }
+             }
++            final long remaining = deadline - SystemClock.elapsedRealtime();
++            if (remaining <= 0 || !isAlive()) {
++                throw new IllegalStateException("Failed to start FUSE");
++            }
+             try {
+-                Log.v(TAG, "Waiting " + POLL_INTERVAL_MS + "ms for FUSE start. Count " + count);
+-                Thread.sleep(POLL_INTERVAL_MS);
++                Thread.sleep(Math.min(POLL_INTERVAL_MS, remaining));
+             } catch (InterruptedException e) {
+                 Thread.currentThread().interrupt();
+-                Log.e(TAG, "Interrupted while starting FUSE", e);
++                throw new IllegalStateException("Interrupted while starting FUSE", e);
+             }
+         }
+-        throw new IllegalStateException("Failed to start FUSE");
+     }
+
+     /** Waits for any running FUSE sessions to return. */
