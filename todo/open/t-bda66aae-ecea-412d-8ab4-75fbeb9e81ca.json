@@ -1,0 +1,18 @@
+{
+  "tadu": 2,
+  "id": "t-bda66aae-ecea-412d-8ab4-75fbeb9e81ca",
+  "title": "Reuse only freshly created LevelDB manifests for primary media recovery",
+  "state": "in_progress",
+  "category": "general",
+  "type": "task",
+  "priority": "high",
+  "kind": "task",
+  "created": "2027-01-01",
+  "started": "2027-01-01",
+  "assignees": [
+    "agent:codex"
+  ],
+  "notes": [
+    "Optional Android 17 MediaProvider LevelDB patch reuses only the manifest created by this locked open, including new public stores. Host strace 6 to 5 fdatasync before write. Stock and modified opens, process exit after synced data, header-only exit, append refusal, sync failure and retry passed. Cortex-A7 shared library linked with additive symbol only, APK and APEX v3 and staged ext4 verified. Timed ARM guest running. Runtime impact pending."
+  ]
+}

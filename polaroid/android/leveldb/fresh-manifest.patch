@@ -1,0 +1,63 @@
+--- a/db/db_impl.cc
++++ b/db/db_impl.cc
+@@ -303,4 +303,5 @@
+   }
+
++  bool created = false;
+   if (!env_->FileExists(CurrentFileName(dbname_))) {
+     if (options_.create_if_missing) {
+@@ -311,4 +312,5 @@
+         return s;
+       }
++      created = true;
+     } else {
+       return Status::InvalidArgument(
+@@ -322,5 +324,5 @@
+   }
+
+-  s = versions_->Recover(save_manifest);
++  s = versions_->Recover(save_manifest, created);
+   if (!s.ok()) {
+     return s;
+--- a/db/version_set.h
++++ b/db/version_set.h
+@@ -184,4 +184,5 @@
+   // Recover the last saved descriptor from persistent storage.
+   Status Recover(bool* save_manifest);
++  Status Recover(bool* save_manifest, bool created);
+
+   // Return the current version.
+--- a/db/version_set.cc
++++ b/db/version_set.cc
+@@ -861,4 +861,8 @@
+
+ Status VersionSet::Recover(bool* save_manifest) {
++  return Recover(save_manifest, false);
++}
++
++Status VersionSet::Recover(bool* save_manifest, bool created) {
+   struct LogReporter : public log::Reader::Reporter {
+     Status* status;
+@@ -979,7 +983,11 @@
+
+     // See if we can reuse the existing MANIFEST file.
+-    if (ReuseManifest(dscname, current)) {
+-      // No need to save new manifest
+-    } else {
++    // Only the creator holds the lock continuously from NewDB through
++    // this append. Still persist the new log number via LogAndApply and
++    // Sync. If append is unavailable, install a new manifest as usual.
++    if (created && !options_->reuse_logs) {
++      ReuseManifest(dscname, current);
++      *save_manifest = true;
++    } else if (!options_->reuse_logs || !ReuseManifest(dscname, current)) {
+       *save_manifest = true;
+     }
+@@ -995,7 +1003,4 @@
+ bool VersionSet::ReuseManifest(const std::string& dscname,
+                                const std::string& dscbase) {
+-  if (!options_->reuse_logs) {
+-    return false;
+-  }
+   FileType manifest_type;
+   uint64_t manifest_number;

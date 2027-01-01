@@ -202,3 +202,56 @@ ownership. The workers overlap. Each individual open exceeded the
 10 s notification budget. Reducing thread launch or join overhead alone
 would not bring this run within budget. These are elapsed times under
 emulation, not disk latency measurements on the tablet.
+
+### First manifest reuse
+
+This optional Android 17 experiment changes the LevelDB library packaged
+in MediaProvider. Both JNI clients can use it, so it affects newly created
+public stores as well as the three primary stores. It is independent of
+the parallel-open and timing patches. Use a disposable checkout and fresh
+guest data. Do not apply it to the tablet or to the only copy of a store.
+
+With default options the stock library creates MANIFEST-000001, installs
+CURRENT, then writes a second manifest and replaces CURRENT before the
+first open returns. If this call successfully created the initial manifest
+under the database lock, the patch tries to append the first log number to
+that manifest. LogAndApply and its directory and manifest syncs still run.
+An append-open refusal falls back to the original second manifest.
+An append sync error fails the open. Existing databases follow their
+original recovery path. The patch does not enable reuse_logs or append
+to existing write-ahead logs on the default path.
+
+Run from the port root with a clean AOSP tree and an empty private work
+directory. This uses the AOSP LevelDB sources, CMake and a C++20 compiler.
+
+~~~sh
+cp -R "$AOSP/external/leveldb" "$PRIVATE/fresh-src"
+(cd "$PRIVATE/fresh-src" && git apply --whitespace=error -) < polaroid/android/leveldb/fresh-manifest.patch
+for variant in stock fresh; do
+    src="$AOSP/external/leveldb"
+    if [ "$variant" = fresh ]; then src="$PRIVATE/fresh-src"; fi
+    cmake -S "$src" -B "$PRIVATE/$variant" -DLEVELDB_BUILD_TESTS=OFF -DLEVELDB_BUILD_BENCHMARKS=OFF
+    cmake --build "$PRIVATE/$variant" --target leveldb -j4
+done
+python3 -B polaroid/android/leveldb/check_manifest.py "$AOSP" \
+    "$PRIVATE/stock/libleveldb.a" "$PRIVATE/fresh/libleveldb.a"
+python3 -B polaroid/android/leveldb/check.py "$AOSP" --public-jni --leveldb "$PRIVATE/fresh/libleveldb.a"
+~~~
+
+The Linux host trace counted six fdatasync calls before the first write
+with stock code and five with the patch. Both performed two directory
+syncs and two manifest syncs. CURRENT needed one temporary file instead
+of two. The harness also exercises append refusal, failed sync and exit
+after flushing only the seven-byte record header. Stock code reopened
+the interrupted empty stores. Both builds read the acknowledged value
+after immediate process exit. This does not simulate eMMC power loss.
+
+For Android apply fresh-manifest.patch in external/leveldb in the private
+tree and rebuild com.android.mediaprovider and systemimage. Rebuild without
+the patch to revert. The ARMv7 shared object retained all exported symbols
+and added an internal VersionSet::Recover overload. There is no new JNI
+requirement or data format. Deploy the rebuilt APEX with matching ART
+artifacts. The timed JNI and replacement leveldb.so were verified inside
+the APK, the APK and APEX passed v3 verification and both host and AOSP
+e2fsck accepted the guest image. A reduction in Android notification time
+has not yet been established.
