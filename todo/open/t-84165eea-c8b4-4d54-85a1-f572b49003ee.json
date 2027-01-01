@@ -13,6 +13,7 @@
     "agent:codex"
   ],
   "notes": [
-    "Extracted Android 17 wait and startSession methods reproduced two closed descriptor dispatches after interrupted and timed out binds on JDK 21. Optional frameworks/base patch reduced this to zero with a working retry. Deadline wrap, remaining budget, cancellation, connection replacement, late reply and remote error checks passed. Still needs services build and ARM replay."
+    "Extracted Android 17 wait and startSession methods reproduced two closed descriptor dispatches after interrupted and timed out binds on JDK 21. Optional frameworks/base patch reduced this to zero with a working retry. Deadline wrap, remaining budget, cancellation, connection replacement, late reply and remote error checks passed. Still needs services build and ARM replay.",
+    "Rebuilt and inspected services.jar with the original Soong commands. R8 warned about minimum API 37. DEX waitForAsync has three nanoTime and two get calls, no thenCompose. Staged services.jar plus 57 ARM artifacts on a private snapshot with matching Bluetooth and ART, 33 changed contents across 2714 regular files. Service consistency and mixed-version rejection tests passed. ARM boot queued for session retry and cross-process Downloads."
   ]
 }

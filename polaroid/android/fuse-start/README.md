@@ -96,3 +96,42 @@ this product's Android 17 framework and services.core.unboosted combined
 JARs. The bundled D8 emitted a warning about minimum API 37. A separate
 run targeting minimum API 36 produced an 18,020-byte DEX without that
 warning. This is a class-level build check, not an installed services.jar.
+
+### Services and dependent ARM artifacts
+
+Rebuild services.jar and the system_server class loader dependents
+together. Keep the guest's boot image and APEX inputs, including its
+Bluetooth JAR. A system_server change can leave valid-looking ODEX files
+that still refer to the previous services.jar. For this CP2A ARMv7 guest
+run the checks below on the original and modified private images.
+
+~~~sh
+python3 -B polaroid/check_service_preopt.py "$PRIVATE/control.raw"
+python3 -B polaroid/check_service_preopt.py "$PRIVATE/trial.raw"
+(cd polaroid && DW_SERVICES_BASE="$PRIVATE/control.raw" DW_SERVICES_TRIAL="$PRIVATE/trial.raw" \
+    python3 -B -m unittest test_service_preopt)
+~~~
+
+The checker reads the installed JARs from ext4 and 22 APEX containers.
+It matches DEX location records, ordered ZIP CRCs in VDEX, boot image
+references, compiler filters and ART image links. All 25 service contexts
+must reference the multidex checksum of the installed services.jar. The
+paired test additionally requires a changed checksum. This is a build
+consistency check for the specified profile. It does not identify which
+source patch was applied or confirm a successful boot.
+
+For the bind trial, the matching Soong javac shard, Jar Jar, priority
+boosting, merge, R8 and alignment steps produced a 24,984,251-byte
+services.jar. R8 warned that this compiler supports minimum API levels
+through 36. The product still targets Android 17. SDK dexdump showed
+one thenCompose and one get in the control waitForAsync method. In the
+trial it showed three nanoTime and two get calls, with no thenCompose.
+
+The private build used the guest boot images and the DEX inputs from its
+22 service APEX containers, including the updated Bluetooth service.
+After staging 58 files in a fresh 2 GiB ext4 copy, 33 of 2,714 regular
+files changed content. These were services.jar, 26 ODEX files, five ART
+images and one VDEX. All other regular file contents, owner IDs, groups
+and modes matched. The rewritten SELinux labels matched and e2fsck passed.
+The control and trial passed the service checker. Boot and session
+recovery are separate tests.

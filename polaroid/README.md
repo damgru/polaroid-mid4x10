@@ -5992,6 +5992,15 @@ resolves and the user finishes boot. Compare actual launch counts against
 the original before drawing performance conclusions. No product default
 changes. Discard the VM copy to revert.
 
+In the ARMv7 trial nine Settings receivers remained enabled. The query
+with flag 512 returned those same nine plus Enable16KBootReceiver.
+SettingsHomepageActivity resolved and user 0 completed boot. SELinux
+denied the shell read of the developer property. The false value was
+checked in the vendor build properties before staging, not by getprop.
+There were still three Settings process starts. In place of the 16 KiB
+receiver, the third launch handled the battery usage BootBroadcastReceiver.
+Keep the override out of the product. It did not eliminate a process start.
+
 #### Dynamic System notification on a single-system DW snapshot
 
 Four ARMv7 boots each started two processes for the Dynamic System Updates

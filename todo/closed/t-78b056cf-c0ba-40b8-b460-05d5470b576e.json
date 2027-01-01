@@ -2,7 +2,7 @@
   "tadu": 2,
   "id": "t-78b056cf-c0ba-40b8-b460-05d5470b576e",
   "title": "Avoid loading Settings for unavailable 16K boot notification on ARMv7",
-  "state": "in_progress",
+  "state": "done",
   "category": "general",
   "type": "task",
   "priority": "high",
@@ -14,5 +14,10 @@
   ],
   "notes": [
     "Confirmed a separate Settings process for Enable16KBootReceiver with developer option disabled. VM-only guarded sysconfig override passed ext4 and XML readback, duplicate, ABI and property guards. ARM boot started with package queries and picker regression."
+  ],
+  "closed": "2027-01-01",
+  "result": "Avoid loading Settings for unavailable 16K boot notification on ARMv7",
+  "evidence": [
+    "ARM user 0 boot completed with nine enabled receivers. Flag 512 added only Enable16KBootReceiver and SettingsHomepageActivity resolved. Shell property read denied by policy, false verified from build properties. Battery usage receiver triggered the third Settings process instead, matching three control starts. No product override."
   ]
 }

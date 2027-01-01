@@ -1,0 +1,20 @@
+{
+  "tadu": 2,
+  "id": "t-84f5337a-e82a-4c2d-a5b3-75591d5aa2d4",
+  "title": "Verify ARM services.jar multidex preopt and 25 dependent APEX service class loader references",
+  "state": "done",
+  "category": "general",
+  "type": "task",
+  "priority": "high",
+  "kind": "task",
+  "created": "2027-01-01",
+  "started": "2027-01-01",
+  "assignees": [
+    "agent:codex"
+  ],
+  "closed": "2027-01-01",
+  "result": "Verify ARM services.jar multidex preopt and 25 dependent APEX service class loader references",
+  "evidence": [
+    "Both 2 GiB ext4 ARM images passed services.jar and all 25 service checks. Swapping the AdServices ODEX between the two checksums in either direction was rejected. 103 tests passed, 29 skipped."
+  ]
+}
