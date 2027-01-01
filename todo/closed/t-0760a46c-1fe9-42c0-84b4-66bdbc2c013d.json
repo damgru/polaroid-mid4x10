@@ -1,0 +1,20 @@
+{
+  "tadu": 2,
+  "id": "t-0760a46c-1fe9-42c0-84b4-66bdbc2c013d",
+  "title": "Restore RTL8723BS operating mode without allocating memory during HAL initialization",
+  "state": "done",
+  "category": "general",
+  "type": "task",
+  "priority": "high",
+  "kind": "task",
+  "created": "2027-01-01",
+  "started": "2027-01-01",
+  "assignees": [
+    "agent:codex"
+  ],
+  "closed": "2027-01-01",
+  "result": "Restore RTL8723BS operating mode without allocating memory during HAL initialization",
+  "evidence": [
+    "All seven original inputs hash matched and ten patches replayed. Three low-memory HAL cases failed before, all five HAL and twelve queued cases passed after. QEMU DW SD reached second stage, 31116288 sectors unchanged, 34 radio readback tests and four CLI tests passed. Physical radio untested."
+  ]
+}
