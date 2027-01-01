@@ -98,6 +98,22 @@ class RamAbiTest(unittest.TestCase):
             for marker in (b"/sys/bus/i2c", b"AXP192", b"/dev/mmc", b"requesting reboot"):
                 self.assertNotIn(marker, mux["init"])
 
+    def test_irq_uses_only_irq_capable_grf_module(self):
+        old = b"name=mid4x10_iomux\0"
+        module = old + b"parmtype=irq_pins:bool\0"
+        for args in (dict(snapshot=old), dict(snapshot=module, iomux_snapshot=True),
+                     dict(snapshot=module, camera_snapshot=True), dict(snapshot=module[20:])):
+            with self.assertRaises(ValueError):
+                build(sd_wait=True, irq_snapshot=True, **args)
+        for thumb in (True, False):
+            for irq in (True, False):
+                data = dict(files(build(thumb=thumb, sd_wait=True, snapshot=module,
+                                        iomux_snapshot=not irq, irq_snapshot=irq)))
+                self.assertEqual(b"irq_pins=1\0" in data["init"], irq)
+                self.assertIn(b"/sys/module/mid4x10_iomux/parameters/snapshot", data["init"])
+                for marker in (b"/sys/bus/i2c", b"AXP192", b"/dev/mmc", b"requesting reboot"):
+                    self.assertNotIn(marker, data["init"])
+
     def test_wait_panel_opt_in(self):
         with self.assertRaisesRegex(ValueError, "requires SD wait"):
             build(panel=True)

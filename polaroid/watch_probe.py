@@ -18,6 +18,7 @@ SAMPLE = re.compile(SNAPSHOT + rb"REG95=[0-9a-f]{2} REG96=[0-9a-f]{2}")
 CAMERA_SAMPLE = re.compile(SNAPSHOT + rb"REG92=[0-9a-f]{2} REG93=[0-9a-f]{2} REG94=[0-9a-f]{2}")
 IOMUX = b"MIDB147PCE51: IOMUX "
 # Only the SDIO pin fields in mask 0x0f3f and the low byte of BT are reported.
+IRQ_SAMPLE = re.compile(IOMUX + rb"PMIC=[0-3],[01] RTC=[0-3],[01]")
 IOMUX_SAMPLE = re.compile(IOMUX + rb"CMD=[0-3] SPK=[0-3] SD=0[0-9a-f][0-3][0-9a-f] BT=00[0-9a-f]{2}")
 SNAPSHOT_PREFIXES = (SNAPSHOT, IOMUX)
 FAIL = b"MIDB147PCE51: probe failed"
@@ -63,8 +64,8 @@ def open_console(port):
     return None
 
 
-def watch(port, timeout, *, sd_wait=False, snapshot=False, camera_snapshot=False, iomux_snapshot=False):
-    if sum((sd_wait, snapshot, camera_snapshot, iomux_snapshot)) > 1:
+def watch(port, timeout, *, sd_wait=False, snapshot=False, camera_snapshot=False, iomux_snapshot=False, irq_snapshot=False):
+    if sum((sd_wait, snapshot, camera_snapshot, iomux_snapshot, irq_snapshot)) > 1:
         raise ValueError("choose a single probe profile")
     expected = SD_OK if sd_wait else OK
     pattern = None
@@ -72,6 +73,8 @@ def watch(port, timeout, *, sd_wait=False, snapshot=False, camera_snapshot=False
         pattern = SAMPLE
     elif camera_snapshot:
         pattern = CAMERA_SAMPLE
+    elif irq_snapshot:
+        pattern = IRQ_SAMPLE
     elif iomux_snapshot:
         pattern = IOMUX_SAMPLE
     required = 2 if sd_wait or pattern else 1
@@ -147,7 +150,7 @@ def watch(port, timeout, *, sd_wait=False, snapshot=False, camera_snapshot=False
             elif seen and current == STOCK:
                 if report is True:
                     if pattern:
-                        source = "IOMUX" if iomux_snapshot else "AXP192"
+                        source = "IOMUX" if iomux_snapshot or irq_snapshot else "AXP192"
                         print(f"Verified two identical {source} reports and stock USB return.")
                     else:
                         print("Probe reported PID1 and Binder success. Verify Android boot separately.")
@@ -170,6 +173,8 @@ if __name__ == "__main__":
     mode.add_argument("--snapshot", action="store_true", help="require two identical AXP192 samples")
     mode.add_argument("--camera-snapshot", action="store_true",
                       help="require two identical AXP192 camera GPIO samples")
+    mode.add_argument("--irq-snapshot", action="store_true",
+                      help="require two identical PMIC and RTC IRQ pin reports")
     mode.add_argument("--iomux-snapshot", action="store_true",
                       help="require two identical SDIO and Bluetooth pin mux samples")
     mode.add_argument("--sd-wait", action="store_true",
@@ -179,4 +184,4 @@ if __name__ == "__main__":
         parser.error("invalid USB port or timeout")
     raise SystemExit(watch(USB / args.port, args.timeout, sd_wait=args.sd_wait,
                            snapshot=args.snapshot, camera_snapshot=args.camera_snapshot,
-                           iomux_snapshot=args.iomux_snapshot))
+                           iomux_snapshot=args.iomux_snapshot, irq_snapshot=args.irq_snapshot))

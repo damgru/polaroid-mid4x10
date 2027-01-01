@@ -53,6 +53,21 @@ class WaitCardTest(unittest.TestCase):
                 with self.subTest(actual=other), self.assertRaises(ValueError):
                     probe_sd.validated_probe(root, Path(other_image), parm, snapshot="iomux")
 
+    @unittest.skipUnless(all(os.getenv(k) for k in ("SD_SNAPSHOT_BUILD", "STOCK_PARM", "SD_IRQ_IMAGE")),
+                         "needs diskless IRQ image")
+    def test_irq_profile_isolated(self):
+        root = Path(os.environ["SD_SNAPSHOT_BUILD"])
+        parm = Path(os.environ["STOCK_PARM"])
+        image = Path(os.environ["SD_IRQ_IMAGE"])
+        probe_sd.validated_probe(root, image, parm, snapshot="irq")
+        for other in ("radio", "camera", "iomux"):
+            with self.subTest(expected=other), self.assertRaises(ValueError):
+                probe_sd.validated_probe(root, image, parm, snapshot=other)
+            other_image = os.getenv(f"SD_{other.upper()}_IMAGE")
+            if other_image:
+                with self.subTest(actual=other), self.assertRaises(ValueError):
+                    probe_sd.validated_probe(root, Path(other_image), parm, snapshot="irq")
+
     def test_panic_override(self):
         line = "console=ttyGS0 rdinit=/init mem=512M storagemedia=sd"
         probe_sd.check_wait_args(line)

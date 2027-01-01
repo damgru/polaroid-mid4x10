@@ -1,0 +1,20 @@
+{
+  "tadu": 2,
+  "id": "t-a65dcf44-6470-4a39-be3b-5de2da0c2a69",
+  "title": "Sample RTC and PMIC interrupt pin mux and internal bias during a read-only SD diagnostic",
+  "state": "done",
+  "category": "general",
+  "type": "task",
+  "priority": "high",
+  "kind": "task",
+  "created": "2027-01-01",
+  "started": "2027-01-01",
+  "assignees": [
+    "agent:codex"
+  ],
+  "closed": "2027-01-01",
+  "result": "Sample RTC and PMIC interrupt pin mux and internal bias during a read-only SD diagnostic",
+  "evidence": [
+    "ARM QEMU booted the IRQ archive with I2C and MMC disabled. Normal and fallback mux and bias reports matched. Both sparse files passed checks across 31116288 sectors. Legacy IOMUX guest and previous image accepted with their matching builds. 67 tests passed and 2 skipped. Hardware IRQ routing remains open in the Health task."
+  ]
+}

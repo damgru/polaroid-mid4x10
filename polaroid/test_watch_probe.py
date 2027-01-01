@@ -130,12 +130,26 @@ class WatchTest(unittest.TestCase):
             with self.assertRaises(ValueError):
                 w.watch(None, 1, iomux_snapshot=True, **{other: True})
 
+    def test_irq_mux_and_bias(self):
+        frame = w.IOMUX + b"PMIC=0,0 RTC=3,1\r\n"
+        self.assertEqual(self.run_trace([w.PROBE, w.PROBE, w.STOCK],
+                                        [frame[:9], frame[9:] + frame], irq_snapshot=True), 0)
+        self.assertIn("Verified two identical IOMUX reports", self.output)
+        for old, new in ((b"0,0", b"4,0"), (b"0,0", b"0,2"), (b"3,1", b"4,1"),
+                         (b"3,1", b"3,2"), (b"RTC=", b"RTC= "), (b"0,0", b"00,0")):
+            bad = frame.replace(old, new)
+            self.assertEqual(self.run_trace([w.PROBE, w.STOCK], [bad * 2], irq_snapshot=True), 1)
+        for other in ("snapshot", "camera_snapshot", "sd_wait", "iomux_snapshot"):
+            with self.assertRaises(ValueError):
+                w.watch(None, 1, irq_snapshot=True, **{other: True})
+
     def test_mixed_profiles_invalidate_one_connection(self):
         frames = (w.OK, w.SD_OK, w.SNAPSHOT + b"REG95=85 REG96=0d",
                   w.SNAPSHOT + b"REG92=f8 REG93=a0 REG94=77",
-                  w.IOMUX + b"CMD=1 SPK=2 SD=0a12 BT=00bd")
+                  w.IOMUX + b"CMD=1 SPK=2 SD=0a12 BT=00bd", w.IOMUX + b"PMIC=1,0 RTC=0,1")
         for index, frame in enumerate(frames):
-            mode = dict(sd_wait=index == 1, snapshot=index == 2, camera_snapshot=index == 3, iomux_snapshot=index == 4)
+            mode = dict(sd_wait=index == 1, snapshot=index == 2, camera_snapshot=index == 3,
+                        iomux_snapshot=index == 4, irq_snapshot=index == 5)
             good = (frame + b"\n") * 2
             for other in frames:
                 if other == frame:

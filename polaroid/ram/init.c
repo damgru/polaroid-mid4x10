@@ -34,7 +34,9 @@ static int load_module(const char *file, const char *args)
     return ret == 0;
 }
 
-#ifdef CAMERA_SNAPSHOT
+#ifdef IRQ_SNAPSHOT
+#define SNAPSHOT_ARGS "irq_pins=1"
+#elif defined(CAMERA_SNAPSHOT)
 #define SNAPSHOT_ARGS "camera=1"
 #else
 #define SNAPSHOT_ARGS ""

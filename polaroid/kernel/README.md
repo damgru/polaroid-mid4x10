@@ -952,7 +952,7 @@ For a passive check with Linux I2C controllers disabled, build with
 `--sd-snapshot` as below and use `mode=iomux` in the same three
 commands (pack, rehearse and check the sparse file). Rebuild QEMU
 with the current `polaroid/qemu-10.2.1-gic.patch` first. The diskless
-board VM now models four additional masked registers. The DW card
+board VM models four masked registers for each pin profile. The DW card
 emulator keeps its own SD pin model.
 
 This profile uses the original probe tree with all I2C and MMC
@@ -980,6 +980,41 @@ virt smoke test requires an unavailable report. Use
 test profile mismatches. Neither a mux sample nor an AXP192 latch
 establishes pad voltage, initial BootROM state or external wiring.
 Keep SDIO and UART1 disabled until those checks are complete.
+
+### Diskless RTC and PMIC interrupt pin check
+
+For the interrupt lines, use `mode=irq` in the three commands below
+with a new `--sd-snapshot` build and the current board QEMU patch.
+The archive passes `irq_pins=1` to the GRF module. All I2C and MMC
+controllers stay disabled. The module reads four GRF words once
+without requesting either pin, registering interrupts, clearing alarm
+flags or changing bias. The two numbers for each input are the mux
+value and the pull-disable bit.
+
+| Input | GPIO | Mux register and bits | Bias register and bit |
+| --- | --- | --- | --- |
+| AXP192 | GPIO2_B1 | 0xcc, 3–2 | 0x128, 9 |
+| HYM8563 | GPIO3_B3 | 0xdc, 7–6 | 0x130, 11 |
+
+These fields follow the RK3128 layout in Linux 7.3.9
+`drivers/pinctrl/pinctrl-rockchip.c`. Mux zero selects GPIO.
+A clear bias bit selects the pin default. A set bit disables the
+internal pull. Neither reports the external pull direction or voltage.
+
+The ARM rehearsal returned `PMIC=0,0 RTC=0,1` normally and
+`PMIC=1,1 RTC=2,0` with `--pmic-fallback`. Both are deliberately
+seeded values. Both sparse reference files passed the region and
+empty gap checks across 31,116,288 sectors. This cannot verify
+physical interrupt routing, wake events or the state before Linux.
+
+Use `watch_probe.py PORT --irq-snapshot` with a matching image for a
+future authorized hardware check. The receiver requires two identical
+reports on one connection and a return to stock USB. A nonzero mux is
+a finding to investigate before enabling a driver. The new host still
+verifies the previous `iomux` image against its original build. Old
+modules cannot supply IRQ data and old receivers reject the new mode.
+To exercise profile isolation, set `SD_IRQ_IMAGE` and `SD_IOMUX_IMAGE`
+alongside the variables below and run `test_probe_sd.WaitCardTest.test_irq_profile_isolated`.
 
 ### Diskless SD rehearsal for the AXP192 samples
 

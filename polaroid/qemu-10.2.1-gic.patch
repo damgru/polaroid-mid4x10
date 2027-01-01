@@ -800,7 +800,7 @@
 +                !g_getenv("MID4X10_EMPTY_SLOT")) {
 +                /* Diskless GRF fixture. Keep each masked register at
 +                 * offset zero to avoid the CRU's PLL exceptions. */
-+                static const unsigned offsets[] = { 0xa8, 0xb4, 0xb8, 0xbc };
++                static const unsigned offsets[] = { 0xa8, 0xb4, 0xb8, 0xbc, 0xcc, 0xdc, 0x128, 0x130 };
 +                for (unsigned idx = 0; idx < ARRAY_SIZE(offsets); ++idx) {
 +                    MemoryRegion *reg = g_new0(MemoryRegion, 1);
 +                    memory_region_init_io(reg, OBJECT(vms), &mid4x10_cru_ops,

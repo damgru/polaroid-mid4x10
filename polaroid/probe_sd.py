@@ -81,7 +81,7 @@ def observe(sock, syms, *, panel=False, clocks=(), snapshot=None):
             require(read(CRU + offset, 4) == struct.pack("<I", expected),
                     f"unexpected fallback CRU value at {offset:#x}")
         print("PASS simulated U-Boot PMIC fallback and APLL 600 MHz register readback")
-    if snapshot == "iomux":
+    if snapshot in ("iomux", "irq"):
         # Synthetic mux inputs for this VM only, before Linux enables the MMU.
         # Include unrelated bits so exporting an entire bank cannot pass.
         if clocks:
@@ -90,7 +90,16 @@ def observe(sock, syms, *, panel=False, clocks=(), snapshot=None):
         else:
             mux = (0xffbf, 0xcfff, 0xfaea, 0xffaa)
             mux_report = b"MIDB147PCE51: IOMUX CMD=2 SPK=0 SD=0a2a BT=00aa\n"
-        for offset, value in zip((0xa8, 0xb4, 0xb8, 0xbc), mux):
+        offsets = (0xa8, 0xb4, 0xb8, 0xbc)
+        if snapshot == "irq":
+            offsets = (0xcc, 0xdc, 0x128, 0x130)
+            if clocks:
+                mux = (0xfff7, 0xffbf, 0xffff, 0xf7ff)
+                mux_report = b"MIDB147PCE51: IOMUX PMIC=1,1 RTC=2,0\n"
+            else:
+                mux = (0xfff3, 0xff3f, 0xfdff, 0xffff)
+                mux_report = b"MIDB147PCE51: IOMUX PMIC=0,0 RTC=0,1\n"
+        for offset, value in zip(offsets, mux, strict=True):
             addr = 0x20008000 + offset
             command = f"M{addr:x},4:" + struct.pack("<I", 0xffff0000 | value).hex()
             require(request(sock, command) == b"OK", "cannot seed simulated GRF")
@@ -148,7 +157,7 @@ def observe(sock, syms, *, panel=False, clocks=(), snapshot=None):
             require(key == "sys_clock_nanosleep", "probe failed before wait")
             report = output.removesuffix(panel_marker) if panel else output
             if snapshot:
-                sample = mux_report if snapshot == "iomux" else b"MIDB147PCE51: AXP192 unavailable\n"
+                sample = mux_report if snapshot in ("iomux", "irq") else b"MIDB147PCE51: AXP192 unavailable\n"
                 lines = b"MIDB147PCE51: snapshot module loaded\n" + sample
                 require(report.endswith(lines + b"MIDB147PCE51: diskless SD wait entered\n"),
                         "unexpected diskless snapshot diagnostic")
@@ -167,7 +176,7 @@ def observe(sock, syms, *, panel=False, clocks=(), snapshot=None):
                 return
             require(sleeps < 6, "panel readback unavailable")
             if sleeps == 3 and not panel:
-                if snapshot == "iomux":
+                if snapshot in ("iomux", "irq"):
                     print("PASS simulated masked GRF readout", mux_report.decode().strip())
                 print("PASS 512 MiB with trust excluded, PID 1, Binder x3 and three wait calls")
                 return
@@ -253,7 +262,7 @@ def assemble(args, tmp):
     check_handoff(handoff, base, len(ramdisk))
     if snapshot:
         from check_snapshot import check_snapshot
-        check_snapshot(handoff, iomux=snapshot == "iomux")
+        check_snapshot(handoff, iomux=snapshot in ("iomux", "irq"))
     if panel:
         from sd_panel import check_panel
         check_panel(handoff)
@@ -278,7 +287,7 @@ def save(args):
 
 if __name__ == "__main__":
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("--snapshot", choices=("radio", "camera", "iomux"), help="require the isolated GRF or AXP192 wait archive")
+    parser.add_argument("--snapshot", choices=("radio", "camera", "iomux", "irq"), help="require the isolated GRF or AXP192 wait archive")
     parser.add_argument("--panel", action="store_true", help="verify the LVDS diagnostic framebuffer")
     parser.add_argument("--pmic-fallback", action="store_true",
                         help="simulate U-Boot PMIC selection and apply its APLL writes to QEMU")
