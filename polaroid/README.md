@@ -5962,6 +5962,28 @@ guest snapshot reported inconsistent quota metadata. The copy is not
 a restore image. This evidence does not establish charged byte counts,
 persistence across restart or resolution of the directory EPERM.
 
+#### Public volume on a disposable Android 17 guest
+
+Use only a fresh DW QEMU snapshot with no device passthrough. Never flash
+this copy. The test resets Android storage and partitions a new 512 MiB
+loop image created by vold. Leave room in both guest /data and the host
+snapshot directory. Check the per-user quota when running guests in parallel.
+
+~~~sh
+python3 -B polaroid/prepare_vm_copy.py --vm-public-probe "$PRIVATE/source.raw" "$PRIVATE/public.raw"
+~~~
+
+Use public.raw as the system partition. Append `loop.max_part=7 androidboot.mid4x10_lab=public-loop`
+to the disposable guest command line only. Wait for user 0 to finish boot.
+Run `sh /system/etc/public_probe.bin` without arguments in the QEMU serial
+shell. The script requires enforcing userdebug, an initially empty disk
+list and one new adoptable loop disk with the expected size, label and
+sysfs path. A pass requires successful exit and both `MID4X10-public-readback`
+and `MID4X10-public-detached`. It checks bytes across an unmount and remount,
+then checks that the disk and public volume disappear. Discard the whole
+snapshot on any error. Keep logs private. This does not exercise the physical
+slot or prove that MediaProvider enabled its optional recovery database.
+
 #### Android storage accounting and scoped Downloads
 
 Use a fresh disposable MID4X10 API 37 userdebug SD guest. Keep the system

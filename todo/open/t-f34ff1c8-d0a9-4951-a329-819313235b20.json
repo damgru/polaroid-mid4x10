@@ -1,0 +1,18 @@
+{
+  "tadu": 2,
+  "id": "t-f34ff1c8-d0a9-4951-a329-819313235b20",
+  "title": "Exercise vold public virtual SD volume in disposable DW VM under Android 17",
+  "state": "in_progress",
+  "category": "general",
+  "type": "task",
+  "priority": "high",
+  "kind": "task",
+  "created": "2027-01-01",
+  "started": "2027-01-01",
+  "assignees": [
+    "agent:codex"
+  ],
+  "notes": [
+    "Staged guarded public loop test on API 37 userdebug copy. Real ext4 readback, duplicate rejection and simulated remount checks passed. Await disposable DW VM results, including removal and storage logs."
+  ]
+}

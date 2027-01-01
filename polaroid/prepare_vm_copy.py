@@ -325,6 +325,15 @@ def write_probe(work, tmp, fs, files):
                 and fs.contents(path) == (tmp / src).read_bytes(), "VM probe readback failed")
 
 
+def add_public_probe(work, tmp):
+    fs = probe_guest(work)
+    path = "/system/etc/public_probe.bin"
+    require(not fs.read("stat", path), "existing virtual SD probe")
+    source = Path(__file__).resolve().parent / "ram" / "public_probe.sh"
+    (tmp / source.name).write_bytes(source.read_bytes())
+    write_probe(work, tmp, fs, {source.name: path})
+
+
 def add_split_probe(work, tmp, roots):
     """Stage inert fixtures for explicit installation in a disposable QEMU snapshot."""
     from android import build_split_probe
@@ -653,7 +662,7 @@ def prepare(source, output, *, lvds_egl=None, low_rate=False, preopt_out=None, w
             vm_web_preopt=None, vm_wakeup_labels=False, vm_split_memfd=None, vm_single_queue=False,
             vm_split_probe=None, vm_media_quota=None, vm_download_probe=None, vm_precompiled_memfd=None,
             vm_avatar_preopt=None, vm_picker_probe=None, vm_camera_probe=None, vm_camera_gralloc=None,
-            vm_media_speed=None):
+            vm_media_speed=None, vm_public_probe=False):
     require(vm_media_speed is None or preopt_out is None, "choose --vm-media-speed or --preopt-out")
     require(vm_camera_gralloc is None or vm_camera_probe is not None,
             "--vm-camera-gralloc requires --vm-camera-probe")
@@ -736,6 +745,8 @@ def prepare(source, output, *, lvds_egl=None, low_rate=False, preopt_out=None, w
             speed_media(work, tmp, vm_media_speed)
         if preopt_out is not None:
             add_preopt(work, tmp, preopt_out)
+        if vm_public_probe:
+            add_public_probe(work, tmp)
         if vm_split_probe is not None:
             add_split_probe(work, tmp, vm_split_probe)
         if vm_media_quota is not None:
@@ -759,6 +770,8 @@ if __name__ == "__main__":
                         help="replace only VKMS EGL in a private nonsecure VM with Rockchip EGL")
     parser.add_argument("--low-rate", action="store_true",
                         help="add the silent 192x32 boot indicator to a software HAL VM without /system/media")
+    parser.add_argument("--vm-public-probe", action="store_true",
+                        help="stage inert virtual SD test for disposable QEMU snapshots")
     parser.add_argument("--vm-media-speed", type=Path, metavar="OUT",
                         help="compile only the existing VM MediaProvider for Cortex-A7")
     parser.add_argument("--preopt-out", type=Path, metavar="OUT",
@@ -831,6 +844,7 @@ if __name__ == "__main__":
             vm_avatar_preopt=args.vm_avatar_preopt,
             vm_systemui=args.vm_systemui, vm_web_preopt=args.vm_web_preopt,
             vm_layout_launcher=args.vm_layout_launcher, vm_shadow_layout_launcher=args.vm_shadow_layout_launcher,
+            vm_public_probe=args.vm_public_probe,
             vm_camera_probe=args.vm_camera_probe, vm_camera_gralloc=args.vm_camera_gralloc,
             vm_download_probe=args.vm_download_probe, vm_picker_probe=args.vm_picker_probe,
             vm_split_probe=args.vm_split_probe, vm_media_quota=args.vm_media_quota,

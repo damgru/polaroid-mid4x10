@@ -74,6 +74,27 @@ class PrivateCopyTest(unittest.TestCase):
         self.assertIn(b"export vendor.minigbm.debug 0", fs.contents("/system/etc/init/mid4x10-vm-minigbm.rc"))
         self.assertIn(b"/dev/video0 0660 cameraserver camera", fs.contents("/system/vendor/etc/ueventd.rc"))
 
+    def test_public_probe_only_in_explicit_private_copy(self):
+        from audit_image import Ext4
+        stage = "/system/etc/public_probe.bin"
+        root = self.source.parent
+        (root / "props").write_text("ro.build.type=userdebug\nro.build.version.sdk=37\n")
+        (root / "vendor").write_text("ro.product.vendor.device=mid4x10\n")
+        subprocess.run(["debugfs", "-w", "-f", "-", self.source], cwd=root,
+                       input=b"mkdir /system\nmkdir /system/vendor\nmkdir /system/etc\n"
+                             b"write props /system/build.prop\nwrite vendor /system/vendor/build.prop\n",
+                       check=True, capture_output=True)
+        prepare(self.source, self.output)
+        self.assertFalse(Ext4(self.output).read("stat", stage))
+        probe = root / "probe.raw"
+        prepare(self.output, probe, vm_public_probe=True)
+        self.assertFalse(Ext4(self.output).read("stat", stage))
+        self.assertEqual(Ext4(probe).contents(stage),
+                         (Path(__file__).parent / "ram/public_probe.sh").read_bytes())
+        with self.assertRaisesRegex(ValueError, "existing virtual SD probe"):
+            prepare(probe, root / "again.raw", vm_public_probe=True)
+        self.assertFalse((root / "again.raw").exists())
+
     def test_picker_is_opt_in_and_requires_publisher(self):
         roots = (self.source.parent, self.source.parent)
         with patch("prepare_vm_copy.probe_guest") as guest, \
