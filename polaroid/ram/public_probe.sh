@@ -9,6 +9,10 @@ set -eu
 [ "$(id -u)" = 2000 ]
 [ "$(getenforce)" = Enforcing ]
 [ "$(am get-current-user)" = 0 ]
+[ -n "${BOOTCLASSPATH:-}" ] && [ -n "${DEX2OATBOOTCLASSPATH:-}" ] || {
+    echo MID4X10-public-missing-classpath
+    exit 1
+}
 echo MID4X10-public-guest
 disks=$(timeout 45 sm list-disks)
 volumes=$(timeout 45 sm list-volumes public)

@@ -314,12 +314,43 @@ def check_sd_io(log, scanned=0):
     return len(log)
 
 
+class ClasspathConsole:
+    """Refresh only the disposable serial shell before starting live logcat."""
+    CHECK = (b'if [ -n "$BOOTCLASSPATH" ] && [ -n "$DEX2OATBOOTCLASSPATH" ]; then '
+             b'echo MID4X10-classpath-ready; else echo MID4X10-classpath-missing; exit; fi\n')
+
+    def __init__(self):
+        self.offset = None
+        self.retried = False
+
+    def ready(self, log, stream):
+        if self.offset is not None:
+            tail = log[self.offset:]
+            if re.search(rb"^MID4X10-classpath-ready\r*\n", tail, re.M):
+                return True
+            missing = re.search(rb"^MID4X10-classpath-missing\r*\n", tail, re.M)
+            if not missing:
+                return False
+            if self.retried:
+                raise ValueError("VM console still missing Android classpaths after restart")
+            if not re.search(rb"init: \.\.\. started service 'console' has pid [1-9]\d*\r*\n",
+                             tail[missing.end():]):
+                return False
+            self.retried = True
+        self.offset = len(log)
+        stream.write(self.CHECK)
+        stream.flush()
+        return False
+
+
 def boot(tmp, bios, kernel, ram, bootargs, *, card=None, timeout=45, rng=False, stop=None,
          framework=False, dual=False, desktop=False, touch=None, split_monitor=False, relocated_tree=None,
          trace_rng=False, trace_dropbox=False, audio_wake=False, health=False, low_rate=False, usb=False,
          single_queue=False, storage_trace=False, wakeup_stats=False, quad=False, loop_watch=None,
          loader_regs=None, shared=None, trust_nomap=False, dw_qemu=None, lvds=False, brightness=False, stock_preload=False,
-         early_home=False, skip_idle=False, receiver_grace=False, video=None, discharging=False):
+         early_home=False, skip_idle=False, receiver_grace=False, video=None, discharging=False, classpath_console=False):
+    if classpath_console and not (lvds and shared is not None and storage_trace):
+        raise ValueError("classpath refresh needs a shared LVDS storage guest")
     if trust_nomap and (not split_monitor or relocated_tree is None):
         raise ValueError("trust no-map requires a relocated monitor tree")
     if loader_regs is not None and relocated_tree is None:
@@ -403,6 +434,7 @@ def boot(tmp, bios, kernel, ram, bootargs, *, card=None, timeout=45, rng=False, 
             checking_usb = False
             previous = None
             scanned = 0
+            shell = ClasspathConsole() if classpath_console else None
 
             # Extra time is specific to the single-core DW desktop. Sample
             # once a minute so a busy serial console cannot dominate the host.
@@ -437,6 +469,9 @@ def boot(tmp, bios, kernel, ram, bootargs, *, card=None, timeout=45, rng=False, 
                         continue
                     previous = current
                 if lvds and shared is not None and not requested and b"started service 'surfaceflinger' has pid " in current:
+                    if shell and not shell.ready(current, vm.stdin):
+                        wait_for_poll()
+                        continue
                     vm.stdin.write(
                         b"logcat -b main -b system -b crash -v brief SurfaceFlinger:D HWComposer:D "
                         b"drmhwc:D libEGL:D RenderEngine:D Gralloc4:D minigbm:D libc:F DEBUG:F '*:S' & "

@@ -6004,7 +6004,14 @@ python3 -B polaroid/prepare_vm_copy.py --vm-public-probe "$PRIVATE/source.raw" "
 ~~~
 
 Use public.raw as the system partition. Append `loop.max_part=7 androidboot.mid4x10_lab=public-loop`
-to the disposable guest command line only. Wait for user 0 to finish boot.
+to the disposable guest command line only. With the shared LVDS monitor set
+`storage_trace=True, classpath_console=True` in `secure_guest.boot`. In one
+cold run init started the console at 39 s and derived the classpath at 61 s.
+The first sm command aborted before creating a disk. The optional helper now
+checks both classpaths once SurfaceFlinger starts, before starting logcat.
+If needed, it exits that early VM shell, waits for init to start a new one
+and checks again. It never prints either classpath. For a manual run use a
+fresh QEMU shell with both classpaths. Wait for user 0 to finish boot.
 Run `sh /system/etc/public_probe.bin` without arguments in the QEMU serial
 shell. The script requires enforcing userdebug, an initially empty disk
 list and one new adoptable loop disk with the expected size, label and

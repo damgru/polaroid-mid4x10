@@ -6,6 +6,8 @@ import unittest
 
 PROBE = (Path(__file__).parent / "ram/public_probe.sh").read_text()
 MOCK = r"""
+BOOTCLASSPATH=test
+DEX2OATBOOTCLASSPATH=test
 id() { echo 2000; }
 am() { echo 0; }
 getenforce() { echo Enforcing; }
@@ -78,7 +80,7 @@ class PublicVolumeTest(unittest.TestCase):
     def test_no_reset_outside_fresh_guest(self):
         for old, new in (("echo public-loop", "echo other"), ("echo userdebug", "echo user"),
                          ("echo 2000", "echo 0"), ("echo Enforcing", "echo Permissive"),
-                         ("echo false", "echo true"), ("else :;", "else echo disk:179,0;"),
+                         ("echo false", "echo true"), ("DEX2OATBOOTCLASSPATH=test", "DEX2OATBOOTCLASSPATH="), ("else :;", "else echo disk:179,0;"),
                          ("else :;", "else return 1;")):
             with self.subTest(new=new):
                 result, calls = self.simulate(old, new)

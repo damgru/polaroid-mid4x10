@@ -216,3 +216,38 @@ class StorageTraceTest(unittest.TestCase):
     def test_require_desktop(self):
         with self.assertRaisesRegex(ValueError, "storage trace requires"):
             early(Path("unused"), qemu_storage_trace=True)
+
+
+class ClasspathConsoleTest(unittest.TestCase):
+    def test_check_runs_in_shell_without_echoing_classpaths(self):
+        for boot, dex in (("x", "y"), ("", "y"), ("x", ""), ("", "")):
+            output = subprocess.check_output(["sh", "-c", secure_guest.ClasspathConsole.CHECK],
+                                             env={"BOOTCLASSPATH": boot, "DEX2OATBOOTCLASSPATH": dex})
+            self.assertEqual(output, b"MID4X10-classpath-ready\n" if boot and dex else
+                             b"MID4X10-classpath-missing\n")
+
+    def test_wait_for_new_console_before_retry(self):
+        from io import BytesIO
+        stream = BytesIO()
+        state = secure_guest.ClasspathConsole()
+        started = b"[ 39.19] init: ... started service 'console' has pid 238\r\n"
+        ready = b"MID4X10-classpath-ready\r\n"
+        missing = b"MID4X10-classpath-missing\r\n"
+        log = started + ready
+        self.assertFalse(state.ready(log, stream))
+        log += b"console:/ $ " + state.CHECK + missing
+        for extra in (b"", started.replace(b"console", b"zygote"), started[:-1]):
+            self.assertFalse(state.ready(log + extra, stream))
+            self.assertEqual(stream.getvalue(), state.CHECK)
+        log += started.replace(b"238", b"410")
+        self.assertFalse(state.ready(log, stream))
+        self.assertEqual(stream.getvalue(), state.CHECK * 2)
+        self.assertFalse(state.ready(log + state.CHECK, stream))
+        with self.assertRaisesRegex(ValueError, "still missing"):
+            state.ready(log + missing, stream)
+        self.assertTrue(state.ready(log + ready, stream))
+        self.assertEqual(stream.getvalue(), state.CHECK * 2)
+
+    def test_refresh_requires_shared_guest(self):
+        with self.assertRaisesRegex(ValueError, "classpath refresh"):
+            secure_guest.boot(Path("unused"), None, None, None, None, classpath_console=True)
