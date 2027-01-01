@@ -144,6 +144,10 @@ static int capture(int fd, unsigned fourcc)
             CHECK(matches(maps[i][j], size[j], j, i));
         }
         CHECK(share(fd, maps, size, i));
+#ifdef CAMERA_GRALLOC
+        extern int gralloc_camera_frame(const uint8_t *, const uint8_t *, unsigned, int);
+        CHECK(!gralloc_camera_frame(maps[i][0], maps[i][1], i, fourcc == V4L2_PIX_FMT_NV16M));
+#endif
         CHECK(!ioctl(fd, VIDIOC_QBUF, &b));
     }
     ok = 1;
@@ -182,6 +186,10 @@ int camera_client(void)
     CHECK((cap.device_caps & required) == required);
     CHECK(capture(fd, V4L2_PIX_FMT_NV12M));
     CHECK(capture(fd, V4L2_PIX_FMT_NV16M));
+#ifdef CAMERA_GRALLOC
+    dprintf(1, "CIF flexible gralloc import verified\n");
+#endif
+    dprintf(1, "Bionic V4L2 NV12M and NV16M bytes verified\n");
     dprintf(1, "CIF DMA-BUF reader verified four frames\n");
     ok = 1;
 out:

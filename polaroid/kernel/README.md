@@ -3353,6 +3353,32 @@ checked all 2150400 payload bytes each. This exercises the ARM32 kernel
 ABI and buffer sharing. It does not involve a camera app or a real sensor.
 Use `--camera-queue` instead for the earlier kernel-only test.
 
+To include the Android camera buffer conversion, rebuild the gralloc
+probe from this revision in a new private directory. Use the same Mesa
+build and package as in [the graphics test](../android/README.md#mesa-and-android-buffer-imports).
+
+~~~sh
+python3 -B polaroid/android/build_minigbm_probe.py "$AOSP" "$MESA_OUT" "$GRALLOC_OUT" \
+    --gralloc-product "$PROD"
+python3 -B polaroid/ram/bionic_smoke.py "$AOSP" \
+    "$CAMERA_BUILD/arch/arm/boot/zImage" --first-stage --product "$PROD" \
+    --input "$CAMERA_BUILD" --camera --camera-gralloc \
+    --display "$CAMERA_BUILD" --dma-heap --mesa "$MESA_PACKAGE" \
+    --minigbm "$GRALLOC_OUT" --gralloc
+PYTHONPATH=polaroid python3 -B -m unittest test_camera_yuv
+~~~
+
+The combined test requires `CIF flexible gralloc import verified`. For
+each dequeued frame it copies luma and converts chroma into a locked
+YCbCr_420_888 allocation with camera write usage. NV12M already has
+the correct sampling. NV16M uses a rounded vertical average of adjacent
+chroma rows. The consumer imports a cloned handle after freeing the
+producer handle. It checks Mesa's plane metadata and every active byte
+of the resulting NV12 buffer. This is a CPU copy. The separate VKMS
+page flip checks display operation with an RGBA pattern. No camera
+preview is displayed. The host test also covers padded NV21 and I420
+views and rejects overlapping chroma rows.
+
 The RK3126 fallback allocation now uses the sum of the two plane sizes.
 NV12M requests 460800 bytes instead of 614400. NV16M still requests
 614400 bytes. These are allocation requests before allocator rounding.

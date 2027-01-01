@@ -278,7 +278,9 @@ W QEMU zweryfikowano wszystkie 614 400 pikseli. W teście sterownika symulowany 
 
 Fabryczny system wykrywa przedni aparat. Odczyt identyfikatora tylnego nie powiódł się. W symulacji wybór zegara aparatu zmieniał też zegar portu Bluetooth. Po poprawce ustawienia pozostały niezależne we wszystkich 256 kombinacjach. Oba aparaty są wyłączone w nowym jądrze do weryfikacji zasilania i sygnałów.
 
-W QEMU na ARM sterownik odrzucił niepełną klatkę i wznowił przekazywanie buforów po wyczerpaniu kolejki. Dla NV12M prosi teraz o 450 KiB na bufor zapasowy zamiast 600 KiB. Program ARM32 z biblioteką Bionic Androida 17 odebrał przez V4L2 cztery klatki testowe. Drugi proces odczytał je przez DMA-BUF. Każdy porównał ze wzorcem 2 150 400 bajtów. Wzorzec wygenerowało jądro w emulatorze. Odbiór obrazu z matrycy pozostaje do sprawdzenia.
+W QEMU na ARM sterownik odrzucił niepełną klatkę i wznowił przekazywanie buforów po wyczerpaniu kolejki. Dla NV12M prosi teraz o 450 KiB na bufor zapasowy zamiast 600 KiB. Program ARM32 z biblioteką Bionic Androida 17 odebrał przez V4L2 cztery klatki testowe. Drugi proces odczytał je przez DMA-BUF. Każdy porównał ze wzorcem 2 150 400 bajtów. Wzorzec wygenerowało jądro w emulatorze.
+
+Program przekonwertował też obydwa formaty na bufory graficzne Androida `YCbCr_420_888`. Po ponownym imporcie sprawdził zawartość obu płaszczyzn obrazu. Do sprawdzenia pozostają odbiór obrazu z matrycy i podgląd w aplikacji aparatu.
 
 #### USB i microSD
 

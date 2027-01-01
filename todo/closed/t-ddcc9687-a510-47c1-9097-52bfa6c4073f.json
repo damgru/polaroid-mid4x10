@@ -1,0 +1,26 @@
+{
+  "tadu": 2,
+  "id": "t-ddcc9687-a510-47c1-9097-52bfa6c4073f",
+  "title": "Convert RK3126 NV12M and NV16M capture into Android 17 flexible gralloc camera buffers",
+  "state": "done",
+  "category": "general",
+  "type": "task",
+  "priority": "high",
+  "kind": "task",
+  "created": "2027-01-01",
+  "started": "2027-01-01",
+  "assignees": [
+    "agent:codex"
+  ],
+  "related": [
+    "t-b52a3df7-c307-4ef0-8cb6-2ee8322e495e"
+  ],
+  "done_when": [
+    "Check camera queue payload in a separately imported gralloc buffer under ARM Bionic and test stride and chroma order."
+  ],
+  "closed": "2027-01-01",
+  "result": "Convert RK3126 NV12M and NV16M capture into Android 17 flexible gralloc camera buffers",
+  "evidence": [
+    "Two ARMv7 kernel builds verified four V4L2 frames in YCbCr_420_888 via CrOS gralloc and Mesa. Padded NV12, NV21 and I420 host cases plus invalid input checks passed under ASan and UBSan. No physical sensor or camera HAL claimed."
+  ]
+}

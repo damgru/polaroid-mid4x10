@@ -10,6 +10,7 @@
 #include <string.h>
 #include <unistd.h>
 #include "util/u_gralloc/u_gralloc.h"
+#include "../android/MidCameraYuv.h"
 
 #define CHECK(test) do { if (!(test)) { \
     dprintf(1, "gralloc failure: %s\n", #test); return -1; \
@@ -24,8 +25,25 @@ extern int check_mapper(buffer_handle_t, int, int, int, uint32_t, int, const int
 #define VERIFY_MAPPER() ((void)0)
 #endif
 
+struct camera_frame {
+    const uint8_t *y, *uv;
+    unsigned slot;
+    int is_422;
+};
+
+static uint8_t expected_byte(const struct camera_frame *frame, int plane, int row, int col)
+{
+    if (!frame) return plane ? ((col & 1) ? 0xb9 : 0x37) : (row & 255);
+    if (!plane) return row + col + frame->slot;
+    if (col & 1) return 192 + col + frame->slot;
+    if (!frame->is_422) return 64 + row + frame->slot;
+    uint8_t top = 64 + 2 * row + frame->slot;
+    return (top + (uint8_t)(top + 1) + 1) / 2;
+}
+
 static int check_yuv(const gralloc_module_t *hal, alloc_device_t *allocator,
-                     struct u_gralloc *mesa, int width, int height, int format, int use)
+                     struct u_gralloc *mesa, int width, int height, int format, int use,
+                     const struct camera_frame *frame)
 {
     buffer_handle_t handle = NULL;
     int stride = 0;
@@ -40,12 +58,18 @@ static int check_yuv(const gralloc_module_t *hal, alloc_device_t *allocator,
     CHECK(view.y && view.cb && view.cr && view.chroma_step == 2);
     CHECK(view.ystride >= width && view.cstride >= width);
     CHECK((uint8_t *)view.cr == (uint8_t *)view.cb + 1);
-    for (int row = 0; row < height; ++row)
-        memset((uint8_t *)view.y + row * view.ystride, row & 255, width);
-    for (int row = 0; row < height / 2; ++row) {
-        for (int col = 0; col < width; col += 2) {
-            ((uint8_t *)view.cb)[row * view.cstride + col] = 0x37;
-            ((uint8_t *)view.cr)[row * view.cstride + col] = 0xb9;
+    if (frame) {
+        CHECK(mid_camera_yuv(frame->y, width * height, width,
+                             frame->uv, width * height / (frame->is_422 ? 1 : 2), width,
+                             width, height, frame->is_422, &view));
+    } else {
+        for (int row = 0; row < height; ++row)
+            memset((uint8_t *)view.y + row * view.ystride, row & 255, width);
+        for (int row = 0; row < height / 2; ++row) {
+            for (int col = 0; col < width; col += 2) {
+                ((uint8_t *)view.cb)[row * view.cstride + col] = 0x37;
+                ((uint8_t *)view.cr)[row * view.cstride + col] = 0xb9;
+            }
         }
     }
     CHECK(hal->unlock(hal, handle) == 0);
@@ -78,7 +102,7 @@ static int check_yuv(const gralloc_module_t *hal, alloc_device_t *allocator,
         for (size_t row = 0; row < rows; ++row) {
             const uint8_t *line = base + info.offsets[plane] + row * info.strides[plane];
             for (int col = 0; col < width; ++col)
-                CHECK(line[col] == (plane ? ((col & 1) ? 0xb9 : 0x37) : (row & 255)));
+                CHECK(line[col] == expected_byte(frame, plane, row, col));
         }
         sync.flags = DMA_BUF_SYNC_END | DMA_BUF_SYNC_READ;
         CHECK(ioctl(fd, DMA_BUF_IOCTL_SYNC, &sync) == 0);
@@ -88,6 +112,22 @@ static int check_yuv(const gralloc_module_t *hal, alloc_device_t *allocator,
     VERIFY_MAPPER();
     CHECK(native_handle_close(consumer) == 0 && native_handle_delete(consumer) == 0);
     return 0;
+}
+
+int gralloc_camera_frame(const uint8_t *y, const uint8_t *uv, unsigned slot, int is_422)
+{
+    const hw_module_t *module = NULL;
+    alloc_device_t *allocator = NULL;
+    struct camera_frame frame = {y, uv, slot, is_422};
+    CHECK(hw_get_module(GRALLOC_HARDWARE_MODULE_ID, &module) == 0 && module);
+    CHECK(gralloc_open(module, &allocator) == 0 && allocator);
+    struct u_gralloc *mesa = u_gralloc_create(U_GRALLOC_TYPE_AUTO);
+    CHECK(mesa && u_gralloc_get_type(mesa) == U_GRALLOC_TYPE_CROS);
+    int ret = check_yuv((const gralloc_module_t *)module, allocator, mesa, 640, 480,
+                        HAL_PIXEL_FORMAT_YCbCr_420_888, GRALLOC_USAGE_HW_CAMERA_WRITE, &frame);
+    u_gralloc_destroy(&mesa);
+    CHECK(gralloc_close(allocator) == 0);
+    return ret;
 }
 
 int gralloc_export(int width, int height)
@@ -110,9 +150,9 @@ int gralloc_export(int width, int height)
     struct u_gralloc *mesa = u_gralloc_create(U_GRALLOC_TYPE_AUTO);
     CHECK(mesa && u_gralloc_get_type(mesa) == U_GRALLOC_TYPE_CROS);
 
-    CHECK(check_yuv(hal, allocator, mesa, 854, 480, HAL_PIXEL_FORMAT_YCbCr_420_888, 0) == 0);
+    CHECK(check_yuv(hal, allocator, mesa, 854, 480, HAL_PIXEL_FORMAT_YCbCr_420_888, 0, NULL) == 0);
     CHECK(check_yuv(hal, allocator, mesa, 640, 480, HAL_PIXEL_FORMAT_IMPLEMENTATION_DEFINED,
-                    GRALLOC_USAGE_HW_CAMERA_WRITE) == 0);
+                    GRALLOC_USAGE_HW_CAMERA_WRITE, NULL) == 0);
     dprintf(1, "Mesa CrOS NV12 video and camera planes verified\n");
 
 #ifdef ALLOCATOR_TEST

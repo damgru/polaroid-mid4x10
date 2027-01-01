@@ -241,7 +241,6 @@ static int power(void)
 #endif
 
 #ifdef CAMERA_CLIENT
-int camera_client(void);
 #define CIF_OPTIONS "live=1"
 #else
 #define CIF_OPTIONS ""
@@ -262,10 +261,6 @@ int input_ready(void)
         CHECK(fd >= 0 && !syscall(__NR_finit_module, fd, i ? CIF_OPTIONS : "", 0));
         close(fd);
     }
-#ifdef CAMERA_CLIENT
-    CHECK(camera_client());
-    dprintf(1, "Bionic V4L2 NV12M and NV16M bytes verified\n");
-#endif
 #endif
     CHECK(buttons());
 #ifdef POWER_KEY_TEST
