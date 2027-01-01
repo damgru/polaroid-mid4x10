@@ -1,0 +1,15 @@
+{
+  "tadu": 2,
+  "id": "t-59476230-542e-4a23-8aca-8d7afd3af27f",
+  "title": "Verify CameraDevice.isSessionConfigurationSupported through Camera2 in the Android 17 ARM app",
+  "state": "in_progress",
+  "category": "general",
+  "type": "task",
+  "priority": "high",
+  "kind": "task",
+  "created": "2027-01-01",
+  "started": "2027-01-01",
+  "assignees": [
+    "agent:codex"
+  ]
+}

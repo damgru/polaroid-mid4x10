@@ -16,7 +16,8 @@ apk=/system/etc/MidCamera2Probe.bin
 [ "$(getprop sys.boot_completed)" = 1 ]
 [ "$(am get-current-user)" = 0 ]
 [ "$(service check media.camera)" = "Service media.camera: found" ]
-[ -z "$(cmd package list packages --user 0 "$pkg")" ]
+existing=$(cmd package list packages --user 0 "$pkg")
+[ -z "$existing" ]
 cmd package install -R --user 0 -S "$(stat -c %s "$apk")" <"$apk"
 installed=$(cmd package path --user 0 "$pkg")
 case "$installed" in package:/data/app/*/base.apk) ;; *) exit 1 ;; esac
