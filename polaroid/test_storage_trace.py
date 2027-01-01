@@ -174,7 +174,7 @@ class StorageTraceTest(unittest.TestCase):
         args = shlex.split(secure_guest.STORAGE_LOG.decode())
         self.assertIn("DatabaseBackupAndRecovery:D", args)
         pattern = re.compile(args[args.index("-e") + 1].replace("[[]", r"\["))
-        for message in ("[0,33,org.mid4x10.camera2probe]",
+        for message in ("[0,33,org.mid4x10.camera2probe]", "[0,45,com.android.settings]",
                         "Received db backup Fuse Daemon for: external_primary",
                         "Backup and recovery setup time taken in milliseconds:21345",
                         "Successfully set up backup and recovery for volume: external_primary",

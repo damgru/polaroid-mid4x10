@@ -1,0 +1,18 @@
+{
+  "tadu": 2,
+  "id": "t-a9481e5d-8581-4769-978a-363017850c89",
+  "title": "Compile Settings ARMv7 code ahead of boot for repeated low RAM process launches",
+  "state": "in_progress",
+  "category": "general",
+  "type": "task",
+  "priority": "high",
+  "kind": "task",
+  "created": "2027-01-01",
+  "started": "2027-01-01",
+  "assignees": [
+    "agent:codex"
+  ],
+  "notes": [
+    "Added opt-in VM copy and live launch trace. 128 host tests passed, 65 skipped. Current product output rejected on boot reference mismatch. Matching staged output passed input checks but single-threaded debug dex2oat exceeded 300 s. Retry Settings with a 30 minute limit. Verify the resulting image and measure launch times before considering defaults."
+  ]
+}

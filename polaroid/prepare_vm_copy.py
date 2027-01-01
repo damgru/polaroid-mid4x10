@@ -591,32 +591,59 @@ def stage_launcher(work, tmp, product, *, layout, shadow=False):
 def speed_media(work, tmp, out):
     """Compile the installed VM MediaProvider, preserving its APEX and VDEX."""
     from android import build_apex_preopt as pre
+
+    jobs = pre.targets()
+    path, = (name for name in jobs if name.endswith("/MediaProvider.apk"))
+    apex = "/system/apex/com.android.mediaprovider.apex"
+    base = "/system/framework/oat/arm/" + pre.stem(path)
+    speed_app(work, tmp, out, path, jobs[path], base, apex=apex)
+
+
+def speed_settings(work, tmp, out):
+    """Compile the installed Settings APK for the ARMv7 userdebug guest."""
+    from android import build_apex_preopt as pre
+
+    probe_guest(work)
+    root = "/system/system_ext/priv-app/Settings/"
+    speed_app(work, tmp, out, root + "Settings.apk", (pre.HTTP, *("/system" + lib for lib in pre.WINDOW)),
+              root + "oat/arm/Settings")
+
+
+def speed_app(work, tmp, out, path, libs, base, *, apex=None):
+    """Only replace the ODEX. Require a byte-identical verifier artifact."""
+    from android import build_apex_preopt as pre
     from audit_image import Ext4
 
     out = out.resolve(strict=True)
     system = out / "target/product/mid4x10/system"
-    jobs = pre.targets()
-    path, = (name for name in jobs if name.endswith("/MediaProvider.apk"))
-    libs = jobs[path]
+    app = Path(path).stem
     for dep in (pre.REF, *("framework/arm/" + v for v in pre.BOOT), *(pre.jar_path(v) for v in libs)):
         require(pre.read_ext4(work, "/system/" + dep) == (system / dep).read_bytes(),
-                "different MediaProvider dependency: " + dep)
+                f"different {app} dependency: " + dep)
     ref = (system / pre.REF).read_bytes()
-    apex = "/system/apex/com.android.mediaprovider.apex"
-    container = pre.read_ext4(work, apex)
-    apk = pre.apks(container, [path])[path]
+    container = pre.read_ext4(work, apex or path)
+    if apex:
+        apk = pre.apks(container, [path])[path]
+    else:
+        # A staged boot image can have a rebuilt guest ODEX and a stale
+        # host ODEX. Validate the installed one against the boot reference
+        # and class-loader context below. Only APK and VDEX are reused.
+        for location in (path, base + ".vdex"):
+            expected = (system / location.removeprefix("/system/")).read_bytes()
+            actual = container if location == path else pre.read_ext4(work, location)
+            require(actual == expected, "different Settings input: " + location)
+        apk = container
     host = pre.context([system / pre.jar_path(v) for v in libs])
     stored = pre.context([f"{v}*{pre.checksum((system / pre.jar_path(v)).read_bytes())}" for v in libs])
-    name = pre.stem(path)
-    base = "/system/framework/oat/arm/" + name
+    name = Path(base).name
     target = base + ".odex"
     vdex = pre.read_ext4(work, base + ".vdex")
-    pre.verify(ref, pre.read_ext4(work, target), vdex, path, stored)
+    pre.verify_art(ref, pre.read_ext4(work, target), vdex, path, stored, "verify")
     fs = Ext4(work)
     label = fs.label(target)
     mode = rb"Type: regular\s+Mode:\s+0644\b"
     require(label in (b"u:object_r:system_file:s0", b"u:object_r:system_file:s0\0")
-            and re.search(mode, fs.read("stat", target)), "unexpected MediaProvider ODEX metadata")
+            and re.search(mode, fs.read("stat", target)), f"unexpected {app} ODEX metadata")
     odex = tmp / (name + ".odex")
     with pre.memory_file(apk) as (source, fds):
         cmd = [*pre.flags(out, system, ref, compiler="speed"),
@@ -624,20 +651,20 @@ def speed_media(work, tmp, out):
                "--oat-file=" + str(odex), "--class-loader-context=" + host,
                "--stored-class-loader-context=" + pre.context(libs)]
         subprocess.run(cmd, pass_fds=fds, cwd=tmp, capture_output=True, check=True,
-                       env={**os.environ, "TMPDIR": str(tmp), "ANDROID_DATA": str(tmp)}, timeout=300)
+                       env={**os.environ, "TMPDIR": str(tmp), "ANDROID_DATA": str(tmp)}, timeout=300 if apex else 1800)
     compiled = odex.read_bytes()
-    require(odex.with_suffix(".vdex").read_bytes() == vdex, "MediaProvider VDEX changed")
-    pre.verify(ref, compiled, vdex, path, stored, media_speed=True)
-    (tmp / "media-label").write_bytes(label)
+    require(odex.with_suffix(".vdex").read_bytes() == vdex, f"{app} VDEX changed")
+    pre.verify_art(ref, compiled, vdex, path, stored, "speed")
+    (tmp / "speed-label").write_bytes(label)
     commands = (f"rm {target}\nwrite {odex.name} {target}\nsif {target} mode 0100644\n"
-                f"ea_set -f media-label {target} security.selinux\n")
+                f"ea_set -f speed-label {target} security.selinux\n")
     result = subprocess.run(["debugfs", "-w", "-f", "-", work.resolve()], cwd=tmp,
                             input=commands, capture_output=True, text=True, check=True)
     require(not result.stderr.splitlines()[1:] and fs.label(target) == label
             and re.search(mode, fs.read("stat", target))
             and pre.read_ext4(work, target) == compiled
             and pre.read_ext4(work, base + ".vdex") == vdex
-            and pre.read_ext4(work, apex) == container, "MediaProvider staging failed")
+            and pre.read_ext4(work, apex or path) == container, f"{app} staging failed")
 
 
 def add_preopt(work, tmp, out):
@@ -676,7 +703,7 @@ def prepare(source, output, *, lvds_egl=None, low_rate=False, preopt_out=None, w
             vm_web_preopt=None, vm_wakeup_labels=False, vm_split_memfd=None, vm_single_queue=False,
             vm_split_probe=None, vm_media_quota=None, vm_download_probe=None, vm_precompiled_memfd=None,
             vm_avatar_preopt=None, vm_picker_probe=None, vm_camera_probe=None, vm_camera_gralloc=None,
-            vm_media_speed=None, vm_public_probe=False, vm_skip_16k_receiver=False):
+            vm_media_speed=None, vm_public_probe=False, vm_skip_16k_receiver=False, vm_settings_speed=None):
     require(vm_media_speed is None or preopt_out is None, "choose --vm-media-speed or --preopt-out")
     require(vm_camera_gralloc is None or vm_camera_probe is not None,
             "--vm-camera-gralloc requires --vm-camera-probe")
@@ -755,6 +782,8 @@ def prepare(source, output, *, lvds_egl=None, low_rate=False, preopt_out=None, w
             prepare_policy(work, tmp, vm_install_codec[1] if vm_codec_memfd else vm_precompiled_memfd)
         if low_rate:
             add_indicator(work, tmp)
+        if vm_settings_speed is not None:
+            speed_settings(work, tmp, vm_settings_speed)
         if vm_media_speed is not None:
             speed_media(work, tmp, vm_media_speed)
         if preopt_out is not None:
@@ -790,6 +819,8 @@ if __name__ == "__main__":
                         help="skip Settings 16 KiB notification receiver in a disposable ARMv7 VM")
     parser.add_argument("--vm-public-probe", action="store_true",
                         help="stage inert virtual SD test for disposable QEMU snapshots")
+    parser.add_argument("--vm-settings-speed", type=Path, metavar="OUT",
+                        help="compile Settings ahead of time on an exact ARMv7 VM copy")
     parser.add_argument("--vm-media-speed", type=Path, metavar="OUT",
                         help="compile only the existing VM MediaProvider for Cortex-A7")
     parser.add_argument("--preopt-out", type=Path, metavar="OUT",
@@ -854,6 +885,7 @@ if __name__ == "__main__":
                         help="limit ordinary broadcasts in an existing low RAM no-pulse userdebug VM")
     args = parser.parse_args()
     prepare(args.source, args.output, lvds_egl=args.lvds_egl, low_rate=args.low_rate,
+            vm_settings_speed=args.vm_settings_speed,
             preopt_out=args.preopt_out, vm_media_speed=args.vm_media_speed, widgets=args.widgets, vm_logcat=args.vm_logcat, vm_wake=args.vm_wake,
             vm_render_other=args.vm_render_other, vm_timed_render_other=args.vm_timed_render_other,
             vm_repeat=args.vm_repeat, vm_gesture=args.vm_gesture, vm_skip_pulse=args.vm_skip_pulse,

@@ -5992,6 +5992,26 @@ resolves and the user finishes boot. Compare actual launch counts against
 the original before drawing performance conclusions. No product default
 changes. Discard the VM copy to revert.
 
+#### Ahead-of-time compilation of Settings for ARMv7
+
+Settings can start several times during a low-memory boot. To measure the
+cost of those launches separately, use the same userdebug image and the
+matching AOSP output tree. Keep the receiver configuration identical.
+
+~~~sh
+export DW_SETTINGS_BASE="$PRIVATE/source.raw" DW_SETTINGS_TRIAL="$PRIVATE/settings.raw"
+python3 -B polaroid/prepare_vm_copy.py "$DW_SETTINGS_BASE" "$DW_SETTINGS_TRIAL" --vm-settings-speed "$OUT"
+(cd polaroid && python3 -B -m unittest test_prepare_vm_copy.PrivateCopyTest.test_settings_speed_copy)
+~~~
+
+The compiler uses the installed APK and checks the guest ODEX against
+the boot class path and HTTP and Window libraries. A stale host Settings
+ODEX is ignored. The APK and VDEX must match the build and stay unchanged.
+Only the private copy gets a speed ODEX. Compare the live storage trace
+for each Settings process start and bind by PID, along with boot time
+and ODEX size. Compilation alone does not establish a speedup. Remove
+the trial image after the guest exits and retain the original for reuse.
+
 #### Public volume on a disposable Android 17 guest
 
 Use only a fresh DW QEMU snapshot with no device passthrough. Never flash

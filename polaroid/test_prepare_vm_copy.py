@@ -215,6 +215,51 @@ class PrivateCopyTest(unittest.TestCase):
                 with self.assertRaisesRegex(ValueError, "cannot read"):
                     pre.read_ext4(source, path + ext)
 
+    def test_settings_speed_rejects_mismatched_guest(self):
+        from android import build_apex_preopt as pre
+
+        out = self.source.parent
+        system = out / "target/product/mid4x10/system"
+        apk = "system_ext/priv-app/Settings/Settings.apk"
+        vdex = "system_ext/priv-app/Settings/oat/arm/Settings.vdex"
+        for name in (pre.REF, *("framework/arm/" + v for v in pre.BOOT),
+                     pre.jar_path(pre.HTTP), *(pre.jar_path("/system" + v) for v in pre.WINDOW),
+                     apk, vdex):
+            path = system / name
+            path.parent.mkdir(parents=True, exist_ok=True)
+            path.write_bytes(b"matched")
+        for changed in (pre.REF, apk, vdex):
+            with self.subTest(changed=changed), patch("prepare_vm_copy.probe_guest") as guest, \
+                    patch.object(pre, "read_ext4") as read, patch.object(pre, "flags") as flags:
+                read.side_effect = lambda _, name: b"bad" if name == "/system/" + changed else b"matched"
+                with self.assertRaisesRegex(ValueError, "different Settings"):
+                    prepare(self.source, self.output, vm_settings_speed=out)
+                guest.assert_called_once()
+                flags.assert_not_called()
+                self.assertFalse(self.output.exists())
+
+    @unittest.skipUnless(os.getenv("DW_SETTINGS_BASE") and os.getenv("DW_SETTINGS_TRIAL"),
+                         "needs a private ARM guest and its Settings speed copy")
+    def test_settings_speed_copy(self):
+        from android import build_apex_preopt as pre
+        from audit_image import Ext4
+
+        source = Path(os.environ["DW_SETTINGS_BASE"])
+        trial = Path(os.environ["DW_SETTINGS_TRIAL"])
+        root = "/system/system_ext/priv-app/Settings/"
+        apk = root + "Settings.apk"
+        base = root + "oat/arm/Settings"
+        libs = (pre.HTTP, *("/system" + v for v in pre.WINDOW))
+        stored = pre.context([f"{lib}*{pre.checksum(pre.read_ext4(source, lib))}" for lib in libs])
+        ref = pre.read_ext4(source, "/system/" + pre.REF)
+        for path in (apk, base + ".vdex", "/system/" + pre.REF, *libs):
+            self.assertTrue(pre.read_ext4(source, path) == pre.read_ext4(trial, path), path)
+        odex = base + ".odex"
+        self.assertEqual(Ext4(source).label(odex), Ext4(trial).label(odex))
+        for image, compiler in ((source, "verify"), (trial, "speed")):
+            pre.verify_art(ref, pre.read_ext4(image, odex), pre.read_ext4(image, base + ".vdex"),
+                           apk, stored, compiler)
+
     def test_media_speed_rejects_full_preopt(self):
         out = self.source.parent
         with patch("prepare_vm_copy.raw_system") as raw:
