@@ -15,6 +15,8 @@
     "Optional RK3126-only Linux 7.3.9 DVP patch with separate NV12M and NV16M planes. Host MMIO replay passed on pristine and private build exports including 16 legacy offsets, format polarity, crop, IRQ, invalid frame rejection, ping-pong and starvation. Verify real power, pins, IRQ, frame ownership, timings and DMA before enabling. No physical capture.",
     "ARM EABI5 module compiled including the RK3126 OF alias, phase-zero resume before clock enable and masking of stale status on shared IRQ after stream stop. Host replay passed with phase failure and PX30 controls. DMA and optical output untested.",
     "Stock rkcif starts the bridge at 3840x2160 1X16 and video node at 64x64. Align RK3126 defaults with the GC0329 and check real V4L2 async linking in a private ARM guest.",
-    "Linux 7.3.9 ARM dummy-virt linked GC0329 to RK3126 via async media endpoints. Confirmed VGA defaults, crop after routing, NV12M and NV16M sizes, simulated register arm and stop on two kernel builds. Standalone sensor regression passed too. Physical rails, DMA and interrupts remain unverified."
+    "Linux 7.3.9 ARM dummy-virt linked GC0329 to RK3126 via async media endpoints. Confirmed VGA defaults, crop after routing, NV12M and NV16M sizes, simulated register arm and stop on two kernel builds. Standalone sensor regression passed too. Physical rails, DMA and interrupts remain unverified.",
+    "Exercise real videobuf2 contiguous allocations, DMA plane registers, frame completion, starvation and stop on dummy-virt before any physical DMA.",
+    "Two ARM kernels ran the full vb2 queue for NV12M and NV16M. Verified I2C failure rollback, address slots, short and ambiguous frame rejection, starvation and one-buffer restart. Reduced NV12M fallback request by 153600 bytes. Production module compiled. Verify actual chroma stride, clocks, GPIO and DMA on hardware before enabling capture."
   ]
 }

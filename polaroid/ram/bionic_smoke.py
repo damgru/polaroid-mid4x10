@@ -90,6 +90,7 @@ def main():
     parser.add_argument("--apex", action="store_true", help="QEMU only: verify runtime APEX and EROFS")
     parser.add_argument("--usb-disconnect", action="store_true", help="use test-only DWC2 pull-up simulation")
     parser.add_argument("--usb", type=Path, help="QEMU only: USB build with dummy_hcd")
+    parser.add_argument("--camera-queue", action="store_true", help="require CIF videobuf2 tests with --camera")
     parser.add_argument("--camera-graph", action="store_true", help="require RK3126 CIF link with --camera")
     parser.add_argument("--camera", action="store_true", help="test GC0329 V4L2 with --input")
     parser.add_argument("--power", action="store_true", help="test simulated AXP192 supplies with --input")
@@ -194,6 +195,8 @@ def main():
         parser.error("--usb-disconnect requires --usb")
     if args.usb and (not args.product or not args.first_stage or args.input or args.radio):
         parser.error("--usb requires --product and --first-stage without input or radio probes")
+    if args.camera_queue:
+        args.camera_graph = True
     if args.camera_graph and not args.camera:
         parser.error("--camera-graph requires --camera")
     if args.camera:
@@ -554,6 +557,8 @@ def main():
             if args.camera:
                 if args.camera_graph:
                     markers.append(b"GC0329 CIF graph verified")
+                if args.camera_queue:
+                    markers.append(b"GC0329 CIF vb2 queue verified")
                 markers.append(b"GC0329 VGA YUYV verified: ID, read/write faults, two restarts")
             if args.health_loop:
                 alarms = re.findall(rb"HealthLoop alarm ([0-9]+) seconds", log)

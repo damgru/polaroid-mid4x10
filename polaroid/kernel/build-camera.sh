@@ -22,7 +22,7 @@ if $graph; then
     driver=drivers/media/platform/rockchip/rkcif
     mkdir -p "$dir/$driver"
     cp "$out/source/$driver/"*.[ch] "$dir/$driver/"
-    for feature in capture vga; do
+    for feature in capture vga queue; do
         patch="$here/mid4x10-cif-$feature.patch"
         if ! git -C "$dir" apply --reverse --check --unidiff-zero "$patch" 2>/dev/null; then
             git -C "$dir" apply --unidiff-zero --whitespace=error "$patch"

@@ -3265,10 +3265,10 @@ exercises register writes. The sensor driver still requires an existing
 The optional patches below supplement the output clock fix. Use a fresh
 private Linux 7.3.9 display export with the VOP MMU patch. Keep the existing
 camera probe tree separate. Use a separate empty build directory for the graph test.
-Apply all four patches once to the fresh source.
+Apply all five patches once to the fresh source.
 
 ~~~sh
-for feature in clock pixel capture vga; do
+for feature in clock pixel capture vga queue; do
     git -C "$CAMERA_KERNEL" apply --unidiff-zero --whitespace=error \
         "$PWD/polaroid/kernel/mid4x10-cif-$feature.patch" || exit 1
 done
@@ -3280,7 +3280,7 @@ CAMERA_DTB="$CAMERA_BUILD/rk3126-midb147pce51-sd.dtb" \
 polaroid/kernel/build-camera.sh --cif-graph "$PRIVATE/gc0329.c" "$CAMERA_BUILD"
 python3 -B polaroid/ram/bionic_smoke.py "$AOSP" \
     "$CAMERA_BUILD/arch/arm/boot/zImage" --first-stage --product "$PROD" \
-    --input "$CAMERA_BUILD" --camera --camera-graph
+    --input "$CAMERA_BUILD" --camera --camera-queue
 ~~~
 
 The private PCLK_CIF binding adds clock 371 without changing existing
@@ -3316,13 +3316,30 @@ on an 8-bit bus. The video node defaults to NV12M. Replacing the active
 route restores the full crop. A second stream is rejected.
 
 The optional graph test copies the driver into the private module build,
-applying missing capture and VGA patches there. It uses software endpoints,
+applying missing capture, VGA and queue patches there. It uses software endpoints,
 the Linux async notifier and the actual sensor, bridge and video callbacks.
 The ARM guest checks both media links, NV12M plane sizes (307200 and
 153600 bytes), NV16M format negotiation, crop and routing, pipeline
 validation and sensor start and stop. Require `GC0329 CIF graph verified`.
-The guest uses RAM for registers and bypasses the DMA queue, physical
-clocks and IRQ delivery. The original sensor-only command remains available.
+The new `--camera-queue` option requires both the graph marker and
+`GC0329 CIF vb2 queue verified`. For older graph modules use
+`--camera-graph` with `--camera`. The sensor-only command is unchanged.
+
+The ARM guest uses the Linux videobuf2 MMAP queue with contiguous DMA
+allocations. For NV12M and NV16M it checks that both programmed slots
+point to the selected planes. A failed I2C write during STREAMON leaves
+three buffers queued for a retry. Input end alone, a short frame and
+ambiguous ready bits deliver no buffer. Three completions drain the
+queue. A requeued buffer returns with sequence 3 after two discarded
+frames. A single-buffer restart resets the sequence and STREAMOFF returns
+the in-flight buffer. These tests invoke the interrupt handler directly
+against registers in RAM. They do not generate pixels, perform sensor DMA,
+deliver a physical interrupt or verify hardware clock timing.
+
+The RK3126 fallback allocation now uses the sum of the two plane sizes.
+NV12M requests 460800 bytes instead of 614400. NV16M still requests
+614400 bytes. These are allocation requests before allocator rounding.
+Check the actual chroma row count and stride before enabling capture.
 
 Both sensors and CIF remain disabled. Before enabling DMA, verify external
 clock routing, pins, VIO power, reset, interrupts and actual buffer writes.

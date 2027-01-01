@@ -1,5 +1,7 @@
 // SPDX-License-Identifier: GPL-2.0-only
-// Included only in the dummy-virt camera test. No physical MMIO or DMA.
+// Included only in the dummy-virt camera test. No physical MMIO or sensor DMA.
+#include <linux/dma-mapping.h>
+#include <media/videobuf2-dma-contig.h>
 #include <media/v4l2-ioctl.h>
 #include "graph.inc"
 
@@ -142,6 +144,136 @@ static int check_graph(struct rkcif_device *cif, struct v4l2_subdev *sensor)
 	return 0;
 }
 
+/* Inject status only. The driver owns the programmed addresses and queue. */
+static irqreturn_t frame_end(struct rkcif_device *cif, u32 ready, u32 lines)
+{
+	writel(ready, cif->base_addr + 0x60);
+	writel(lines, cif->base_addr + 0x68);
+	writel(640, cif->base_addr + 0x6c);
+	writel(BIT(0), cif->base_addr + 0x08);
+	return rkcif_dvp_isr(0, cif->dev);
+}
+
+static int check_queue(struct rkcif_stream *s, u32 format, u32 uv_bytes)
+{
+	struct rkcif_device *cif = s->rkcif;
+	struct vb2_queue *q = &s->buf_queue;
+	struct v4l2_requestbuffers req = {
+		.count = 3, .type = q->type, .memory = V4L2_MEMORY_MMAP,
+	};
+	struct v4l2_plane planes[2] = {};
+	struct v4l2_buffer b = {
+		.type = q->type, .memory = req.memory, .length = 2, .m.planes = planes,
+	};
+
+	struct v4l2_format fmt = {
+		.type = q->type, .fmt.pix_mp.pixelformat = format,
+	};
+	const struct v4l2_ioctl_ops *ops = s->vdev.ioctl_ops;
+	struct inode *inode = devm_kzalloc(cif->dev, sizeof(*inode), GFP_KERNEL);
+	struct file file = { .f_inode = inode };
+
+	CHECK(inode);
+	inode->i_rdev = MKDEV(VIDEO_MAJOR, s->vdev.minor);
+	CHECK(!ops->vidioc_s_fmt_vid_cap_mplane(&file, NULL, &fmt));
+	CHECK(s->pix.pixelformat == format);
+	CHECK(!vb2_reqbufs(q, &req) && req.count >= 3);
+	CHECK(ops->vidioc_s_fmt_vid_cap_mplane(&file, NULL, &fmt) == -EBUSY);
+	for (int i = 0; i < 3; i++) {
+		b.index = i;
+		CHECK(!vb2_qbuf(q, &cif->media_dev, &b));
+	}
+	/* A failed sensor start must release DMA and leave all buffers
+	 * available to retry STREAMON without another QBUF.
+	 */
+	writes = 0;
+	fail_at = 80;
+	CHECK(vb2_streamon(q, q->type) == -EREMOTEIO);
+	CHECK(writes == 80 && pwdn && !clk_hw_is_prepared(clock_hw));
+	CHECK(!s->dummy.vaddr && !vb2_is_streaming(q) && !readl(cif->base_addr + 4));
+	for (int i = 0; i < 3; i++)
+		CHECK(vb2_get_buffer(q, i)->state == VB2_BUF_STATE_QUEUED);
+	writes = 0;
+	fail_at = -1;
+	CHECK(!vb2_streamon(q, q->type));
+	CHECK(!pwdn && writes == 193 && s->dummy.vaddr);
+	CHECK(s->dummy.size == 307200 + uv_bytes);
+	for (int i = 0; i < 2; i++) {
+		struct vb2_buffer *vb = vb2_get_buffer(q, i);
+
+		CHECK(vb && vb->state == VB2_BUF_STATE_ACTIVE);
+		for (int j = 0; j < 2; j++)
+			CHECK(readl(cif->base_addr + 0x14 + 8 * i + 4 * j) ==
+			      vb2_dma_contig_plane_dma_addr(vb, j));
+	}
+	writel(BIT(9), cif->base_addr + 0x08);
+	CHECK(rkcif_dvp_isr(0, cif->dev) == IRQ_HANDLED);
+	CHECK(vb2_dqbuf(q, &b, true) == -EAGAIN);
+	CHECK(frame_end(cif, 1, 479) == IRQ_HANDLED);
+	CHECK(frame_end(cif, 3, 480) == IRQ_HANDLED);
+	CHECK(vb2_dqbuf(q, &b, true) == -EAGAIN);
+	for (int i = 0; i < 3; i++) {
+		CHECK(frame_end(cif, BIT(i % 2), 480) == IRQ_HANDLED);
+		CHECK(!vb2_dqbuf(q, &b, true));
+		CHECK(b.index == i && b.sequence == i && !(b.flags & V4L2_BUF_FLAG_ERROR));
+		CHECK(planes[0].bytesused == 307200 && planes[1].bytesused == uv_bytes);
+	}
+	CHECK(s->buffers[0]->is_dummy && s->buffers[1]->is_dummy);
+	CHECK(readl(cif->base_addr + 0x18) == readl(cif->base_addr + 0x14) + 307200);
+	CHECK(!vb2_qbuf(q, &cif->media_dev, &b));
+	CHECK(frame_end(cif, 2, 480) == IRQ_HANDLED);
+	CHECK(frame_end(cif, 1, 480) == IRQ_HANDLED);
+	CHECK(vb2_dqbuf(q, &b, true) == -EAGAIN);
+	CHECK(frame_end(cif, 2, 480) == IRQ_HANDLED);
+	CHECK(!vb2_dqbuf(q, &b, true) && b.index == 2 && b.sequence == 3);
+	CHECK(!vb2_streamoff(q, q->type));
+	CHECK(!s->dummy.vaddr && pwdn && !clk_hw_is_prepared(clock_hw));
+	CHECK(frame_end(cif, 1, 480) == IRQ_NONE);
+	/* Restart with a single buffer. The spare slot must be a sink. */
+	writes = 0;
+	b.index = 1;
+	CHECK(!vb2_qbuf(q, &cif->media_dev, &b));
+	CHECK(!vb2_streamon(q, q->type));
+	CHECK(!s->buffers[0]->is_dummy && s->buffers[1]->is_dummy);
+	CHECK(frame_end(cif, 1, 480) == IRQ_HANDLED);
+	CHECK(!vb2_dqbuf(q, &b, true) && b.index == 1 && b.sequence == 0);
+	CHECK(!vb2_qbuf(q, &cif->media_dev, &b));
+	CHECK(frame_end(cif, 2, 480) == IRQ_HANDLED);
+	CHECK(!s->buffers[1]->is_dummy);
+	CHECK(!vb2_streamoff(q, q->type));
+	CHECK(vb2_get_buffer(q, 1)->state == VB2_BUF_STATE_DEQUEUED);
+	CHECK(!s->dummy.vaddr && pwdn && !clk_hw_is_prepared(clock_hw));
+	CHECK(!(readl(cif->base_addr) & BIT(0)) && !readl(cif->base_addr + 4));
+	req.count = 0;
+	CHECK(!vb2_reqbufs(q, &req));
+	return 0;
+}
+
+static int exercise_queue(struct rkcif_device *cif)
+{
+	struct rkcif_stream *s = &cif->interfaces[RKCIF_DVP].streams[RKCIF_ID0];
+	struct device *dev = cif->dev;
+	void *old = dev_get_drvdata(dev);
+	int ret;
+
+	ret = dma_coerce_mask_and_coherent(dev, DMA_BIT_MASK(32));
+	if (ret)
+		return ret;
+	dev_set_drvdata(dev, cif);
+	pm_runtime_enable(dev);
+	mutex_lock(&s->vlock);
+	ret = check_queue(s, V4L2_PIX_FMT_NV12M, 153600);
+	if (!ret)
+		ret = check_queue(s, V4L2_PIX_FMT_NV16M, 307200);
+	vb2_queue_release(&s->buf_queue);
+	mutex_unlock(&s->vlock);
+	pm_runtime_disable(dev);
+	dev_set_drvdata(dev, old);
+	if (!ret)
+		pr_info("GC0329 CIF vb2 queue verified\n");
+	return ret;
+}
+
 static int exercise_graph(struct i2c_client *client)
 {
 	struct device *dev = root_device_register("virtual-cif");
@@ -183,6 +315,8 @@ static int exercise_graph(struct i2c_client *client)
 	ret = v4l2_async_nf_register(&cif->notifier);
 	if (!ret) {
 		ret = check_graph(cif, i2c_get_clientdata(client));
+		if (!ret)
+			ret = exercise_queue(cif);
 		v4l2_async_nf_unregister(&cif->notifier);
 	}
 	rkcif_dvp_unregister(cif);

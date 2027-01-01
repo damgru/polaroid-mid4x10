@@ -1,0 +1,18 @@
+diff --git a/drivers/media/platform/rockchip/rkcif/rkcif-stream.c b/drivers/media/platform/rockchip/rkcif/rkcif-stream.c
+--- a/drivers/media/platform/rockchip/rkcif/rkcif-stream.c
++++ b/drivers/media/platform/rockchip/rkcif/rkcif-stream.c
+@@ -110 +110,8 @@ static int rkcif_stream_init_buffers(struct rkcif_stream *stream)
+-	stream->dummy.size = pix->num_planes * pix->plane_fmt[0].sizeimage;
++	/* Both RK3126 formats use a full Y plane followed by packed UV.
++	 * NV12M needs only half as many chroma rows as NV16M.
++	 */
++	if (stream->rkcif->match_data->dvp == &rkcif_rk3126_cif_dvp_match_data)
++		stream->dummy.size = pix->plane_fmt[0].sizeimage +
++				     pix->plane_fmt[1].sizeimage;
++	else
++		stream->dummy.size = pix->num_planes * pix->plane_fmt[0].sizeimage;
+@@ -589 +596,3 @@ int rkcif_stream_register(struct rkcif_device *rkcif,
+-	rkcif_stream_init_vb2_queue(&stream->buf_queue, stream);
++	ret = rkcif_stream_init_vb2_queue(&stream->buf_queue, stream);
++	if (ret)
++		return ret;
