@@ -1,0 +1,51 @@
+import java.util.*;
+import java.util.concurrent.*;
+import java.util.concurrent.atomic.AtomicInteger;
+import java.util.function.Consumer;
+import java.util.regex.Pattern;
+
+class ProjectionTest {
+    static class Build { static class VERSION_CODES { static final int Q = 29; } }
+    static class Builder {
+        List<Pattern> list;
+        void setProjectionAllowlist(List<Pattern> value) { list = value; }
+    }
+
+    @IMPLEMENTATIONS@
+
+    public static void main(String[] args) throws Exception {
+        for (int sdk : new int[]{29, 37}) {
+            assert Stock.query(sdk) == null && Lazy.query(sdk) == null;
+        }
+        assert Stock.count.get() == 11 && Lazy.count.get() == 0;
+        var expected = Stock.query(28);
+        assert expected.size() == 11 && expected == Stock.query(27);
+        var start = new CyclicBarrier(8);
+        var calls = new ArrayList<Future<List<Pattern>>>();
+        try (var pool = Executors.newFixedThreadPool(8)) {
+            for (int i = 0; i < 8; i++) {
+                calls.add(pool.submit(() -> {
+                    start.await(5, TimeUnit.SECONDS);
+                    List<Pattern> local = Lazy.query(28);
+                    assert local.size() == expected.size();
+                    for (int j = 0; j < expected.size(); j++) {
+                        Pattern p = local.get(j);
+                        assert p.pattern().equals(expected.get(j).pattern());
+                        assert p.flags() == expected.get(j).flags();
+                    }
+                    local.add(Pattern.compile("local"));
+                    return local;
+                }));
+            }
+        }
+        var fresh = Lazy.query(27);
+        assert fresh.size() == 11 && Lazy.count.get() == 11;
+        for (var call : calls) {
+            var local = call.get();
+            assert local.size() == 12 && local != fresh;
+            for (int j = 0; j < fresh.size(); j++) assert fresh.get(j) == local.get(j);
+        }
+        assert Lazy.query(29) == null;
+        System.out.println("PASS 11 eager -> 0 modern, 11 shared patterns across 8 legacy queries");
+    }
+}

@@ -271,3 +271,21 @@ and Java confirmed primary recovery at +52.622 s. The picker interval
 includes URI resolution setup and accounts for 47% of onCreate. Even
 eliminating that whole interval would not explain the delay before
 attachment. Separate process startup from picker work in comparisons.
+
+### Legacy projection patterns during provider class loading
+
+In packages/providers/MediaProvider apply `legacy-projection.patch` to
+the module and its matching source test together. Rebuild MediaProvider
+and refresh preopt. The optional change is independent of the framework
+patches and has no wire or database format changes. Apps targeting SDK
+29 or later still receive no legacy projection list. A caller targeting
+28 or earlier triggers compilation on first use. Each query gets its own
+mutable list because the provider can append generated column patterns.
+Only the original 11 compiled Pattern objects are shared.
+
+Run `python3 -B polaroid/android/fuse-start/check_projection.py "$AOSP"`
+against a clean source tree. The JDK harness extracts the SDK branch
+and pattern definitions, counts compilations and races eight first-use
+queries. It compares all pattern strings, flags and order to stock, then
+checks that local additions stay local. These counts do not measure ART
+startup latency.

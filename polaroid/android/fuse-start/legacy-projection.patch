@@ -1,0 +1,94 @@
+--- a/src/com/android/providers/media/MediaProvider.java
++++ b/src/com/android/providers/media/MediaProvider.java
+@@ -6917,5 +6917,5 @@
+         // allowlist of technically invalid columns
+         if (getCallingPackageTargetSdkVersion() < Build.VERSION_CODES.Q) {
+-            qb.setProjectionAllowlist(sAllowlist);
++            qb.setProjectionAllowlist(newLegacyProjectionAllowlist());
+         }
+
+@@ -13281,20 +13281,26 @@
+      * {@link SQLiteQueryBuilder#setProjectionAllowlist(Collection)}.
+      */
+-    static final ArrayList<Pattern> sAllowlist = new ArrayList<>();
+-
+-    private static void addAllowlistPattern(String pattern) {
+-        sAllowlist.add(Pattern.compile(" *" + pattern + " *"));
+-    }
+-
+-    static {
++    private static final class LegacyProjection {
++        static final List<Pattern> PATTERNS = createPatterns();
++    }
++
++    // Some builders append query-specific projections. Share compiled patterns only.
++    @VisibleForTesting
++    static ArrayList<Pattern> newLegacyProjectionAllowlist() {
++        return new ArrayList<>(LegacyProjection.PATTERNS);
++    }
++
++    private static List<Pattern> createPatterns() {
++        final ArrayList<Pattern> patterns = new ArrayList<>();
++        final Consumer<String> add = pattern -> patterns.add(Pattern.compile(" *" + pattern + " *"));
+         final String maybeAs = "( (as )?[_a-z0-9]+)?";
+-        addAllowlistPattern("(?i)[_a-z0-9]+" + maybeAs);
+-        addAllowlistPattern("audio\\._id AS _id");
+-        addAllowlistPattern(
++        add.accept("(?i)[_a-z0-9]+" + maybeAs);
++        add.accept("audio\\._id AS _id");
++        add.accept(
+                 "(?i)(min|max|sum|avg|total|count|cast)\\(([_a-z0-9]+"
+                         + maybeAs
+                         + "|\\*)\\)"
+                         + maybeAs);
+-        addAllowlistPattern(
++        add.accept(
+                 "case when case when \\(date_added >= \\d+ and date_added < \\d+\\) then date_added"
+                     + " \\* \\d+ when \\(date_added >= \\d+ and date_added < \\d+\\) then"
+@@ -13312,29 +13318,30 @@
+                     + " date_modified when \\(date_modified >= \\d+ and date_modified < \\d+\\)"
+                     + " then date_modified / \\d+ else \\d+ end end as corrected_added_modified");
+-        addAllowlistPattern(
++        add.accept(
+                 "MAX\\(case when \\(datetaken >= \\d+ and datetaken < \\d+\\) then datetaken \\*"
+                     + " \\d+ when \\(datetaken >= \\d+ and datetaken < \\d+\\) then datetaken when"
+                     + " \\(datetaken >= \\d+ and datetaken < \\d+\\) then datetaken / \\d+ else"
+                     + " \\d+ end\\)");
+-        addAllowlistPattern(
++        add.accept(
+                 "MAX\\(case when \\(date_added >= \\d+ and date_added < \\d+\\) then date_added \\*"
+                     + " \\d+ when \\(date_added >= \\d+ and date_added < \\d+\\) then date_added"
+                     + " when \\(date_added >= \\d+ and date_added < \\d+\\) then date_added / \\d+"
+                     + " else \\d+ end\\)");
+-        addAllowlistPattern(
++        add.accept(
+                 "MAX\\(case when \\(date_modified >= \\d+ and date_modified < \\d+\\) then"
+                     + " date_modified \\* \\d+ when \\(date_modified >= \\d+ and date_modified <"
+                     + " \\d+\\) then date_modified when \\(date_modified >= \\d+ and date_modified"
+                     + " < \\d+\\) then date_modified / \\d+ else \\d+ end\\)");
+-        addAllowlistPattern("\"content://media/[a-z]+/audio/media\"");
+-        addAllowlistPattern(
++        add.accept("\"content://media/[a-z]+/audio/media\"");
++        add.accept(
+                 "substr\\(_data, length\\(_data\\)-length\\(_display_name\\), 1\\) as"
+                     + " filename_prevchar");
+-        addAllowlistPattern("\\*" + maybeAs);
+-        addAllowlistPattern(
++        add.accept("\\*" + maybeAs);
++        add.accept(
+                 "case when \\(datetaken >= \\d+ and datetaken < \\d+\\) then datetaken \\* \\d+"
+                     + " when \\(datetaken >= \\d+ and datetaken < \\d+\\) then datetaken when"
+                     + " \\(datetaken >= \\d+ and datetaken < \\d+\\) then datetaken / \\d+ else"
+                     + " \\d+ end");
++        return Collections.unmodifiableList(patterns);
+     }
+
+--- a/tests/src/com/android/providers/media/MediaProviderTest.java
++++ b/tests/src/com/android/providers/media/MediaProviderTest.java
+@@ -2149,5 +2149,5 @@
+
+     private static boolean isGreylistMatch(String raw) {
+-        for (Pattern p : MediaProvider.sAllowlist) {
++        for (Pattern p : MediaProvider.newLegacyProjectionAllowlist()) {
+             if (p.matcher(raw).matches()) {
+                 return true;
