@@ -65,11 +65,11 @@ public:
         return true;
     }
 
-    bool write(MidCameraCapture& source, int video, int64_t* timestamp) {
+    bool write(MidCameraCapture& source, int video, int64_t* timestamp, int cancelFd) {
         android_ycbcr view{};
         if (!hal || !timestamp || hal->lock_ycbcr(hal, &h, GRALLOC_USAGE_SW_WRITE_OFTEN,
                                                   0, 0, 640, 480, &view)) return false;
-        bool ok = source.start(video) && source.next(video, &view, timestamp);
+        bool ok = source.start(video) && source.next(video, &view, timestamp, cancelFd);
         return !hal->unlock(hal, &h) && ok;
     }
 };

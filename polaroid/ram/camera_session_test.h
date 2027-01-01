@@ -22,15 +22,22 @@ class SessionCallback final : public BnCameraDeviceCallback {
     std::condition_variable changed;
     int32_t frame = -1, stream = -1;
     int64_t buffer = 0, timestamp = 0, previous = 0;
-    bool complete = false, failed = false;
+    bool complete = false, failed = false, errorNotified = false;
+    int cancellations = 0;
 
     bool validResult(const CaptureResult& r) const {
-        if (r.frameNumber != frame || r.partialResult != 1 || r.fmqResultSize < 0 ||
-            r.outputBuffers.size() != 1 || !metadataQueue) return false;
+        if (r.frameNumber != frame || r.outputBuffers.size() != 1 || !metadataQueue) return false;
         const auto& out = r.outputBuffers.front();
-        if (out.bufferId != buffer || out.streamId != stream || out.status != BufferStatus::OK ||
+        if (out.bufferId != buffer || out.streamId != stream ||
             !out.acquireFence.fds.empty() || !out.releaseFence.fds.empty()) return false;
         if (!out.buffer.fds.empty() || !out.buffer.ints.empty()) return false;
+        if (cancellations) {
+            return errorNotified && out.status == BufferStatus::ERROR && r.partialResult == 0 &&
+                   r.fmqResultSize == 0 && r.result.metadata.empty() &&
+                   r.physicalCameraMetadata.empty() && metadataQueue->availableToRead() == 0;
+        }
+        if (!timestamp || out.status != BufferStatus::OK || r.partialResult != 1 ||
+            r.fmqResultSize < 0) return false;
         CameraMetadata queued;
         if (r.fmqResultSize) {
             if (frame == kFullQueueFrame || !r.result.metadata.empty() ||
@@ -53,7 +60,14 @@ class SessionCallback final : public BnCameraDeviceCallback {
 
     ScopedAStatus notify(const std::vector<NotifyMsg>& messages) override {
         std::lock_guard lock(mutex);
-        if (messages.size() != 1 || messages.front().getTag() != NotifyMsg::Tag::shutter || timestamp) {
+        if (complete || messages.size() != 1 || timestamp || errorNotified) {
+            failed = true;
+        } else if (cancellations && messages.front().getTag() == NotifyMsg::Tag::error) {
+            const auto& error = messages.front().get<NotifyMsg::Tag::error>();
+            errorNotified = error.frameNumber == frame && error.errorStreamId == -1 &&
+                            error.errorCode == ErrorCode::ERROR_REQUEST;
+            if (!errorNotified) failed = true;
+        } else if (cancellations || messages.front().getTag() != NotifyMsg::Tag::shutter) {
             failed = true;
         } else {
             const auto& shutter = messages.front().get<NotifyMsg::Tag::shutter>();
@@ -65,8 +79,15 @@ class SessionCallback final : public BnCameraDeviceCallback {
     }
     ScopedAStatus processCaptureResult(const std::vector<CaptureResult>& results) override {
         std::lock_guard lock(mutex);
-        if (complete || !timestamp || results.size() != 1 || !validResult(results.front())) failed = true;
-        complete = true;
+        if (complete || results.size() != 1 || !validResult(results.front())) {
+            failed = true;
+        } else if (cancellations && --cancellations) {
+            ++frame;
+            ++buffer;
+            errorNotified = false;
+        } else {
+            complete = true;
+        }
         changed.notify_one();
         return ScopedAStatus::ok();
     }
@@ -82,14 +103,16 @@ class SessionCallback final : public BnCameraDeviceCallback {
     }
 public:
     void expect(int32_t number, int32_t streamId, int64_t bufferId,
-                const std::shared_ptr<PreviewQueue>& results) {
+                const std::shared_ptr<PreviewQueue>& results, int cancelCount = 0) {
         std::lock_guard lock(mutex);
+        cancellations = cancelCount;
+        errorNotified = false;
         metadataQueue = results;
         frame = number;
         stream = streamId;
         buffer = bufferId;
         complete = false;
-        previous = timestamp;
+        if (timestamp) previous = timestamp;
         timestamp = 0;
     }
     bool waitForResult() {
@@ -143,6 +166,13 @@ static bool check_capture(ICameraDeviceSession& session, SessionCallback& callba
                                           usage, &handle, &stride));
         REQUIRE(handle && stride >= 640 && handle->numFds >= 2 && handle->numInts > 0);
     }
+    auto checkBuffer = [&](buffer_handle_t handle, int slot) {
+        android_ycbcr view{};
+        REQUIRE(!hal->lock_ycbcr(hal, handle, GRALLOC_USAGE_SW_READ_OFTEN, 0, 0, 640, 480, &view));
+        bool valid = check_preview_pixels(view, slot);
+        REQUIRE(!hal->unlock(hal, handle) && valid);
+        return true;
+    };
     for (int frame = 0; frame < kPreviewFrames; ++frame) {
         // Swap destinations after every pair so stale pixels fail validation.
         const int slot = frame % 2;
@@ -233,14 +263,68 @@ static bool check_capture(ICameraDeviceSession& session, SessionCallback& callba
             REQUIRE(results->read(original.data(), original.size()) && original == filler);
         }
         REQUIRE(results->availableToRead() == 0);
-        android_ycbcr view{};
-        REQUIRE(!hal->lock_ycbcr(hal, handle, GRALLOC_USAGE_SW_READ_OFTEN, 0, 0, 640, 480, &view));
-        bool valid = check_preview_pixels(view, slot);
-        REQUIRE(!hal->unlock(hal, handle) && valid);
+        REQUIRE(checkBuffer(handle, slot));
     }
     dprintf(1, "GC0329 Binder preview inline and FMQ pixels verified\n");
     dprintf(1, "GC0329 AIDL result FMQ and inline fallback verified\n");
     dprintf(1, "GC0329 AIDL twelve cached preview frames verified\n");
+
+    // Submit two cached outputs without triggering any sensor interrupts.
+    std::vector<CaptureRequest> pair(2);
+    for (int i = 0; i < 2; ++i) {
+        pair[i].frameNumber = kPreviewFrames + 1 + i;
+        pair[i].inputBuffer.streamId = -1;
+        auto& dst = pair[i].outputBuffers.emplace_back();
+        dst.streamId = stream;
+        dst.bufferId = 101 + i;
+    }
+    callback.expect(pair[0].frameNumber, stream, 101, results, 2);
+    int32_t processed = 0;
+    REQUIRE(session.processCaptureRequest(pair, {}, &processed).isOk() && processed == 2);
+    auto start = std::chrono::steady_clock::now();
+    REQUIRE(session.flush().isOk());
+    auto elapsed = std::chrono::steady_clock::now() - start;
+    dprintf(1, "GC0329 AIDL flush elapsed %lld us\n",
+            (long long)std::chrono::duration_cast<std::chrono::microseconds>(elapsed).count());
+    REQUIRE(elapsed < std::chrono::seconds(1));
+    REQUIRE(callback.waitForResult() && !queue.availableToRead() && !results->availableToRead());
+
+    // A successful submission must return before either frame is available.
+    for (auto& req : pair) req.frameNumber += 2;
+    callback.expect(pair[0].frameNumber, stream, 101, results);
+    processed = 0;
+    REQUIRE(session.processCaptureRequest(pair, {}, &processed).isOk() && processed == 2);
+    for (int i = 0; i < 2; ++i) {
+        if (i) callback.expect(pair[i].frameNumber, stream, 102, results);
+        arm_frame();
+        REQUIRE(callback.waitForResult() && !queue.availableToRead() && !results->availableToRead());
+        REQUIRE(checkBuffer(buffers.handles[i], i));
+    }
+    dprintf(1, "GC0329 AIDL asynchronous batch and flush verified\n");
+
+    // Separate Binder transactions may be in flight together. Keep the
+    // sensor idle so neither can finish before the explicit close.
+    REQUIRE(session.flush().isOk());
+    callback.expect(kPreviewFrames + 5, stream, 101, results, 2);
+    for (int i = 0; i < 2; ++i) {
+        std::vector<CaptureRequest> single(1);
+        auto& request = single.front();
+        request.frameNumber = kPreviewFrames + 5 + i;
+        request.inputBuffer.streamId = -1;
+        auto& out = request.outputBuffers.emplace_back();
+        out.streamId = stream;
+        out.bufferId = 101 + i;
+        processed = 0;
+        REQUIRE(session.processCaptureRequest(single, {}, &processed).isOk() && processed == 1);
+        if (!i) {
+            ++request.frameNumber;
+            REQUIRE(rejected(session.processCaptureRequest(single, {}, &processed),
+                             camera::common::Status::ILLEGAL_ARGUMENT));
+        }
+    }
+    REQUIRE(session.close().isOk());
+    REQUIRE(callback.waitForResult() && !results->availableToRead());
+    dprintf(1, "GC0329 AIDL close with two outstanding requests verified\n");
     return true;
 }
 
@@ -345,8 +429,11 @@ static bool check_sessions(const std::shared_ptr<ICameraDevice>& device) {
     REQUIRE(supports(config, true));
     ConfigureStreamsRet reply;
     REQUIRE(first->configureStreamsV2(config, &reply).isOk() && negotiated(reply.halStreams));
-    if (capture) REQUIRE(check_capture(*first, *callback, config, request, resultQueue));
-    REQUIRE(first->flush().isOk());
+    if (capture) {
+        REQUIRE(check_capture(*first, *callback, config, request, resultQueue));
+    } else {
+        REQUIRE(first->flush().isOk());
+    }
     REQUIRE(first->close().isOk());
     REQUIRE(rejected(first->flush(), Status::INTERNAL_ERROR));
     REQUIRE(rejected(first->configureStreams(config, &streams), Status::INTERNAL_ERROR));

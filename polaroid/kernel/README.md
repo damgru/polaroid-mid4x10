@@ -3265,10 +3265,10 @@ exercises register writes. The sensor driver still requires an existing
 The optional patches below supplement the output clock fix. Use a fresh
 private Linux 7.3.9 display export with the VOP MMU patch. Keep the existing
 camera probe tree separate. Use a separate empty build directory for the graph test.
-Apply all five patches once to the fresh source.
+Apply all six patches once to the fresh source.
 
 ~~~sh
-for feature in clock pixel capture vga queue; do
+for feature in clock pixel capture vga queue stop; do
     git -C "$CAMERA_KERNEL" apply --unidiff-zero --whitespace=error \
         "$PWD/polaroid/kernel/mid4x10-cif-$feature.patch" || exit 1
 done
@@ -3511,18 +3511,37 @@ three transitions and checks strictly increasing shutter timestamps.
 Settings travel inline, then via FMQ, then by reuse. The client fills
 the result FMQ before frame five to force an inline result, checks
 that all queued bytes survived and drains it. All other frames must
-deliver metadata via FMQ. Require these four guest markers.
+deliver metadata via FMQ. Require these guest markers.
 
 ~~~text
 GC0329 Binder preview inline and FMQ pixels verified
 GC0329 AIDL preview pixels and shutter verified
 GC0329 AIDL twelve cached preview frames verified
 GC0329 AIDL result FMQ and inline fallback verified
+GC0329 AIDL asynchronous batch and flush verified
+GC0329 AIDL close with two outstanding requests verified
 ~~~
 
-The prototype handles a single unfenced minigbm NV12 output per
-synchronous request. Asynchronous batches, fences and JPEG capture
-through Binder remain open.
+The provider accepts up to two outstanding requests with one unfenced
+minigbm NV12 output each. A worker owns the capture queue and returns
+results in submission order. A session eventfd interrupts the V4L2
+poll on flush or close. After the twelve individual frames the client
+submits a pair without firing any interrupts. Flush must finish within
+one second, report two request errors and return both buffers without
+metadata. The next pair is accepted before either interrupt is fired.
+The client verifies both images, submits two more requests in separate
+transactions, tests duplicate buffer rejection and closes with both
+outstanding. Fences and JPEG capture through Binder remain open.
+
+Rebuild the graph module with `mid4x10-cif-stop.patch`. The old
+STREAMOFF path waited a full second for a final frame interrupt after
+sensor shutdown. Both QEMU kernels failed the Android flush deadline.
+For RK3126 DVP only, allow 75 ms (one nominal 15 fps frame plus margin)
+before invoking the existing stop callback. Other receivers retain
+1000 ms. Four ARM runs measured 95.980, 94.222, 93.558 and 100.565 ms
+for flush. One run exceeded the 100 ms target. All met the 1000 ms limit.
+These are guest times. Verify final IRQ timing, DMA quiescence and
+restart on hardware before enabling capture on the board.
 
 The test also runs alongside `--camera-metadata`. That path checks
 frames separately, without sending capture requests over Binder. It does not publish

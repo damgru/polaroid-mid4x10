@@ -1,6 +1,8 @@
 // SPDX-License-Identifier: Apache-2.0
 #pragma once
 
+#include <chrono>
+#include <errno.h>
 #include <linux/videodev2.h>
 #include <poll.h>
 #include <sys/ioctl.h>
@@ -66,10 +68,22 @@ public:
         return true;
     }
 
-    bool next(int fd, const android_ycbcr* out, int64_t* timestamp) {
+    bool next(int fd, const android_ycbcr* out, int64_t* timestamp, int cancelFd) {
         if (owner < 0 || fd != owner || !out || !timestamp) return false;
-        pollfd p{fd, POLLIN, 0};
-        if (poll(&p, 1, 2000) != 1 || !(p.revents & POLLIN)) return fail(fd);
+        using namespace std::chrono;
+        pollfd events[] = {{fd, POLLIN, 0}, {cancelFd, POLLIN, 0}};
+        const auto deadline = steady_clock::now() + seconds(2);
+        for (;;) {
+            auto left = ceil<milliseconds>(deadline - steady_clock::now()).count();
+            if (left <= 0) return fail(fd);
+            int ready = poll(events, 2, static_cast<int>(left));
+            if (ready < 0 && errno == EINTR) continue;
+            // Cancellation wins even if a frame arrived. Only the session
+            // drains the eventfd once the worker has stopped streaming.
+            if (ready <= 0 || events[1].revents || !(events[0].revents & POLLIN))
+                return fail(fd);
+            break;
+        }
         v4l2_plane planes[2]{};
         auto b = buffer(planes);
         if (ioctl(fd, VIDIOC_DQBUF, &b) || b.index >= count || b.length != 2 ||
@@ -92,7 +106,9 @@ public:
     void stop(int fd) {
         if (owner < 0 || fd != owner) return;
         auto mode = type;
-        ioctl(fd, VIDIOC_STREAMOFF, &mode);
+        // STREAMOFF returns queued buffers to the allocated pool. A later
+        // start() maps and queues all three again before STREAMON.
+        while (ioctl(fd, VIDIOC_STREAMOFF, &mode) < 0 && errno == EINTR) {}
         for (auto& pair : maps) {
             for (unsigned j = 0; j < 2; ++j) {
                 if (pair[j] != MAP_FAILED) munmap(pair[j], sizes[j]);

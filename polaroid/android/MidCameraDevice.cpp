@@ -11,6 +11,11 @@
 #include <fcntl.h>
 #include <linux/videodev2.h>
 #include <map>
+#include <condition_variable>
+#include <deque>
+#include <thread>
+#include <sys/eventfd.h>
+#include <log/log.h>
 #include <memory>
 #include <mutex>
 #include <sys/ioctl.h>
@@ -128,7 +133,7 @@ class Session final : public BnCameraDeviceSession {
     android::base::unique_fd capture;
     MidCameraCapture source;
     int32_t previewId = -1;
-    std::map<int64_t, MidCameraOutput> outputs;
+    std::map<int64_t, std::shared_ptr<MidCameraOutput>> outputs;
     CameraMetadata lastSettings;
     std::shared_ptr<ICameraDeviceCallback> callback;
     std::unique_ptr<Queue> requests = makeQueue(), results = makeQueue();
@@ -138,22 +143,129 @@ class Session final : public BnCameraDeviceSession {
         return error(capture.ok() ? Status::ILLEGAL_ARGUMENT : Status::INTERNAL_ERROR);
     }
 
+    // Keep an imported buffer alive even when a later Binder call evicts
+    // its cache entry. Only the worker touches V4L2 while jobs are pending.
+    struct Job {
+        int32_t frame;
+        int32_t stream;
+        int64_t id;
+        std::shared_ptr<MidCameraOutput> output;
+    };
+    static constexpr size_t depth = 2;
+    std::deque<Job> pending;
+    std::condition_variable changed;
+    std::mutex lifecycle;
+    bool flushing = false, closing = false, publishing = false;
+    android::base::unique_fd cancel{eventfd(0, EFD_NONBLOCK | EFD_CLOEXEC)};
+    std::thread worker;
+
+    void deliver(const Job& job, int64_t timestamp) {
+        std::vector<CaptureResult> batch(1);
+        auto& result = batch.front();
+        result.frameNumber = job.frame;
+        result.inputBuffer.streamId = -1;
+        auto& returned = result.outputBuffers.emplace_back();
+        returned.streamId = job.stream;
+        returned.bufferId = job.id;
+        std::vector<NotifyMsg> events;
+        if (timestamp > 0) {
+            auto metadata = allocate_camera_metadata(1, 8);
+            if (!metadata || add_camera_metadata_entry(metadata, ANDROID_SENSOR_TIMESTAMP, &timestamp, 1)) {
+                if (metadata) free_camera_metadata(metadata);
+                timestamp = 0;
+            } else if (!packet(metadata, &result.result).isOk()) {
+                timestamp = 0;
+            }
+        }
+        if (timestamp <= 0) {
+            ErrorMsg failure{};
+            failure.frameNumber = job.frame;
+            failure.errorStreamId = -1;
+            failure.errorCode = ErrorCode::ERROR_REQUEST;
+            events.push_back(NotifyMsg::make<NotifyMsg::error>(std::move(failure)));
+            returned.status = BufferStatus::ERROR;
+        } else {
+            result.partialResult = 1;
+            returned.status = BufferStatus::OK;
+            ShutterMsg shutter{};
+            shutter.frameNumber = job.frame;
+            shutter.timestamp = timestamp;
+            shutter.readoutTimestamp = timestamp;
+            events.push_back(NotifyMsg::make<NotifyMsg::shutter>(std::move(shutter)));
+        }
+        if (!callback->notify(events).isOk()) return;
+        auto& payload = result.result.metadata;
+        if (!payload.empty() && results->availableToWrite() >= payload.size() &&
+            results->write(reinterpret_cast<const int8_t*>(payload.data()), payload.size())) {
+            result.fmqResultSize = payload.size();
+            payload.clear();
+        }
+        auto status = callback->processCaptureResult(batch);
+        if (!status.isOk()) ALOGE("Camera result callback failed for frame %d", job.frame);
+    }
+
+    void run() {
+        std::unique_lock lock(mutex);
+        for (;;) {
+            changed.wait(lock, [&] { return closing || !pending.empty(); });
+            if (pending.empty()) return;
+            Job job = pending.front();
+            const bool skip = flushing || closing;
+            lock.unlock();
+            int64_t timestamp = 0;
+            if (!skip && !job.output->write(source, capture.get(), &timestamp, cancel.get()))
+                timestamp = 0;
+            lock.lock();
+            pending.pop_front();
+            publishing = true;
+            lock.unlock();
+            // The recipient may reuse its buffer as soon as it sees the result.
+            deliver(job, timestamp);
+            job.output.reset();
+            lock.lock();
+            publishing = false;
+            changed.notify_all();
+        }
+    }
+
+    void interrupt() {
+        if (cancel.ok()) {
+            uint64_t one = 1;
+            if (TEMP_FAILURE_RETRY(::write(cancel.get(), &one, sizeof(one))) < 0 && errno != EAGAIN)
+                ALOGE("Could not interrupt camera capture");
+        }
+        changed.notify_all();
+    }
+
 public:
     Session(android::base::unique_fd fd, std::shared_ptr<ICameraDeviceCallback> cb)
-        : capture(std::move(fd)), callback(std::move(cb)) {}
+        : capture(std::move(fd)), callback(std::move(cb)) {
+        if (capture.ok() && requests && results && cancel.ok())
+            worker = std::thread(&Session::run, this);
+    }
+
+    ~Session() override { close(); }
 
     bool active() {
         std::lock_guard lock(mutex);
-        return capture.ok() && requests && results;
+        return capture.ok() && requests && results && cancel.ok();
     }
 
     ScopedAStatus close() override {
-        std::lock_guard lock(mutex);
+        std::lock_guard lifecycleLock(lifecycle);
+        std::unique_lock lock(mutex);
+        if (!capture.ok()) return ScopedAStatus::ok();
+        closing = true;
+        interrupt();
+        lock.unlock();
+        if (worker.joinable()) worker.join();
+        lock.lock();
         outputs.clear();
         lastSettings.metadata.clear();
         previewId = -1;
         source.stop(capture.get());
         capture.reset();
+        cancel.reset();
         requests.reset();
         results.reset();
         callback.reset();
@@ -161,8 +273,17 @@ public:
     }
 
     ScopedAStatus flush() override {
-        // Synchronous capture holds the session lock until callbacks are queued.
-        return active() ? ScopedAStatus::ok() : error(Status::INTERNAL_ERROR);
+        std::lock_guard lifecycleLock(lifecycle);
+        std::unique_lock lock(mutex);
+        if (!capture.ok()) return error(Status::INTERNAL_ERROR);
+        flushing = true;
+        interrupt();
+        changed.wait(lock, [&] { return pending.empty() && !publishing; });
+        source.stop(capture.get());
+        uint64_t count;
+        auto n = TEMP_FAILURE_RETRY(::read(cancel.get(), &count, sizeof(count)));
+        flushing = false;
+        return n == sizeof(count) ? ScopedAStatus::ok() : error(Status::INTERNAL_ERROR);
     }
 
     ScopedAStatus constructDefaultRequestSettings(RequestTemplate type, CameraMetadata* out) override {
@@ -192,8 +313,11 @@ public:
 
     ScopedAStatus configureStreams(const StreamConfiguration& config,
                                    std::vector<HalStream>* out) override {
-        std::lock_guard lock(mutex);
+        std::lock_guard lifecycleLock(lifecycle);
+        std::unique_lock lock(mutex);
         out->clear();
+        changed.wait(lock, [&] { return !publishing; });
+        if (!pending.empty()) return error(Status::ILLEGAL_ARGUMENT);
         if (!capture.ok()) return error(Status::INTERNAL_ERROR);
         if (!supportsPreview(config)) return error(Status::ILLEGAL_ARGUMENT);
         if (previewId < 0 && !reservePreview(capture.get())) return error(Status::INTERNAL_ERROR);
@@ -206,7 +330,7 @@ public:
         hal.overrideFormat = PixelFormat::YCBCR_420_888;
         hal.overrideDataSpace = stream.dataSpace;
         hal.producerUsage = BufferUsage::CPU_WRITE_OFTEN;
-        hal.maxBuffers = 2;  // Android output buffers, independent of the CIF queue.
+        hal.maxBuffers = depth;  // Android output buffers, independent of the CIF queue.
         out->push_back(hal);
         return ScopedAStatus::ok();
     }
@@ -214,18 +338,27 @@ public:
                                      ConfigureStreamsRet* out) override {
         return configureStreams(config, &out->halStreams);
     }
-    // Synchronous prototype for one fence-free gralloc buffer.
+
     ScopedAStatus processCaptureRequest(const std::vector<CaptureRequest>& batch,
                                        const std::vector<BufferCache>& removed, int32_t* processed) override {
         *processed = 0;
         std::lock_guard lock(mutex);
-        if (!capture.ok()) return error(Status::INTERNAL_ERROR);
+        if (!capture.ok() || closing) return error(Status::INTERNAL_ERROR);
         // AIDL requires eviction even when the accompanying request fails.
         for (const auto& entry : removed)
             if (entry.streamId == previewId) outputs.erase(entry.bufferId);
-        if (previewId < 0 || batch.size() != 1)
+        if (previewId < 0 || batch.empty() || batch.size() > depth - pending.size())
             return error(Status::ILLEGAL_ARGUMENT);
-        const auto& req = batch.front();
+        for (const auto& req : batch) {
+            auto status = enqueue(req);
+            if (!status.isOk()) return status;
+            ++*processed;
+        }
+        return ScopedAStatus::ok();
+    }
+
+private:
+    ScopedAStatus enqueue(const CaptureRequest& req) {
         if (req.inputBuffer.streamId != -1 || req.outputBuffers.size() != 1 ||
             !req.physicalCameraSettings.empty()) return error(Status::ILLEGAL_ARGUMENT);
         const auto& dst = req.outputBuffers.front();
@@ -233,6 +366,9 @@ public:
             !dst.acquireFence.fds.empty() || !dst.acquireFence.ints.empty() ||
             !dst.releaseFence.fds.empty() || !dst.releaseFence.ints.empty())
             return error(Status::ILLEGAL_ARGUMENT);
+        for (const auto& job : pending)
+            if (job.id == dst.bufferId || job.frame == req.frameNumber)
+                return error(Status::ILLEGAL_ARGUMENT);
         const bool fresh = !dst.buffer.fds.empty() || !dst.buffer.ints.empty();
         auto output = outputs.find(dst.bufferId);
         if (fresh != (output == outputs.end())) return error(Status::ILLEGAL_ARGUMENT);
@@ -251,58 +387,24 @@ public:
                                  bytes.size(), &still, &quality) || still)
             return error(Status::ILLEGAL_ARGUMENT);
         if (fresh) {
-            output = outputs.try_emplace(dst.bufferId).first;
-            if (!output->second.importBuffer(dst.buffer)) {
-                outputs.erase(output);
-                return error(Status::ILLEGAL_ARGUMENT);
-            }
+            auto imported = std::make_shared<MidCameraOutput>();
+            if (!imported->importBuffer(dst.buffer)) return error(Status::ILLEGAL_ARGUMENT);
+            output = outputs.emplace(dst.bufferId, std::move(imported)).first;
         }
-        int64_t timestamp = 0;
-        if (!output->second.write(source, capture.get(), &timestamp)) {
-            if (fresh) outputs.erase(output);
-            return error(Status::INTERNAL_ERROR);
-        }
-
-        std::vector<CaptureResult> resultsBatch(1);
-        auto& result = resultsBatch.front();
-        auto metadata = allocate_camera_metadata(1, 8);
-        if (!metadata || add_camera_metadata_entry(metadata, ANDROID_SENSOR_TIMESTAMP, &timestamp, 1)) {
-            if (metadata) free_camera_metadata(metadata);
-            return error(Status::INTERNAL_ERROR);
-        }
-        auto status = packet(metadata, &result.result);
-        if (!status.isOk()) return status;
-        result.frameNumber = req.frameNumber;
-        result.partialResult = 1;
-        result.inputBuffer.streamId = -1;
-        auto& returned = result.outputBuffers.emplace_back();
-        returned.streamId = previewId;
-        returned.bufferId = dst.bufferId;
-        returned.status = BufferStatus::OK;
-        ShutterMsg shutter{};
-        shutter.frameNumber = req.frameNumber;
-        shutter.timestamp = timestamp;
-        shutter.readoutTimestamp = timestamp;
-        std::vector<NotifyMsg> events;
-        events.push_back(NotifyMsg::make<NotifyMsg::shutter>(std::move(shutter)));
-        if (!callback->notify(events).isOk()) return error(Status::INTERNAL_ERROR);
-        // Keep the inline packet intact if the consumer has not drained the FMQ.
-        auto& payload = result.result.metadata;
-        if (results->availableToWrite() >= payload.size() &&
-            results->write(reinterpret_cast<const int8_t*>(payload.data()), payload.size())) {
-            result.fmqResultSize = payload.size();
-            payload.clear();
-        }
-        if (!callback->processCaptureResult(resultsBatch).isOk()) return error(Status::INTERNAL_ERROR);
         if (!supplied.empty()) lastSettings.metadata = supplied;
-        *processed = 1;
+        pending.push_back({req.frameNumber, previewId, dst.bufferId, output->second});
+        changed.notify_one();
         return ScopedAStatus::ok();
     }
+
+public:
+    // These are hints, not cancellation. The worker already returns each
+    // framework-owned output in order and holds no spare HAL buffers.
     ScopedAStatus signalStreamFlush(const std::vector<int32_t>&, int32_t) override {
-        return flush();
+        return active() ? ScopedAStatus::ok() : error(Status::INTERNAL_ERROR);
     }
     ScopedAStatus repeatingRequestEnd(int32_t, const std::vector<int32_t>&) override {
-        return flush();
+        return active() ? ScopedAStatus::ok() : error(Status::INTERNAL_ERROR);
     }
     ScopedAStatus switchToOffline(const std::vector<int32_t>&, CameraOfflineSessionInfo*,
                                  std::shared_ptr<ICameraOfflineSession>*) override {

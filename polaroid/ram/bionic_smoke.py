@@ -248,7 +248,9 @@ def main():
             provider_markers += (b"GC0329 Binder preview inline and FMQ pixels verified",
                                  b"GC0329 AIDL preview pixels and shutter verified",
                                  b"GC0329 AIDL twelve cached preview frames verified",
-                                 b"GC0329 AIDL result FMQ and inline fallback verified")
+                                 b"GC0329 AIDL result FMQ and inline fallback verified",
+                                 b"GC0329 AIDL asynchronous batch and flush verified",
+                                 b"GC0329 AIDL close with two outstanding requests verified")
         # The provider and remote test client are compiled into one external library.
         if not probe.is_file():
             parser.error("build the camera provider with build_camera_provider.py first")
@@ -692,6 +694,10 @@ def main():
                 raise SystemExit(f"Kernel fault: {log[-1500:]!r}")
         if args.camera_preview:
             markers.append(b"CIF four VKMS preview writebacks verified")
+        if args.camera_provider and args.camera_gralloc:
+            elapsed = re.search(rb"GC0329 AIDL flush elapsed ([0-9]+) us", log)
+            if elapsed:
+                print(elapsed.group().decode())
         for marker in markers:
             if marker not in log:
                 raise SystemExit(f"Missing {marker!r}: {log[-1200:]!r}")

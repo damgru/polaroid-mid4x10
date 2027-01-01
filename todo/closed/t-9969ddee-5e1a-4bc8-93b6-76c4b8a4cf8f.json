@@ -1,0 +1,19 @@
+{
+  "tadu": 2,
+  "id": "t-9969ddee-5e1a-4bc8-93b6-76c4b8a4cf8f",
+  "title": "Bound RK3126 CIF streamoff wait after sensor shutdown for Android flush",
+  "state": "done",
+  "category": "general",
+  "type": "task",
+  "priority": "high",
+  "created": "2027-01-01",
+  "started": "2027-01-01",
+  "assignees": [
+    "agent:codex"
+  ],
+  "closed": "2027-01-01",
+  "result": "Bound RK3126 CIF streamoff wait after sensor shutdown for Android flush",
+  "evidence": [
+    "Both guest kernels failed the 1 s flush limit before the RK3126-only patch. Four runs after rebuild measured 93.558 to 100.565 ms. Other receivers retain their timeout. Physical validation still required."
+  ]
+}

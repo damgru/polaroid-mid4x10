@@ -95,10 +95,11 @@ static bool check() {
     if (getenv("MID_CAMERA_CAPTURE")) {
         // Only the QEMU client drives the synthetic frame interrupts.
         // The unprivileged HAL waits for V4L2 readiness like a physical sensor.
+        constexpr int interrupts = kPreviewFrames + 2;
         int delivered = 0;
         std::atomic<bool> done{false};
         std::thread sensor([&] {
-            while (!done && delivered < kPreviewFrames) {
+            while (!done && delivered < interrupts) {
                 usleep(2000);
                 if (delivered >= armed) continue;
                 int fd = open("/sys/module/mid4x10_camera_test/parameters/frame", O_WRONLY);
@@ -111,7 +112,7 @@ static bool check() {
         bool ok = check_sessions(device);
         done = true;
         sensor.join();
-        REQUIRE(ok && delivered == kPreviewFrames);
+        REQUIRE(ok && delivered == interrupts);
         dprintf(1, "GC0329 AIDL preview pixels and shutter verified\n");
     } else {
         REQUIRE(check_sessions(device));

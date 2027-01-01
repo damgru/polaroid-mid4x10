@@ -1,0 +1,15 @@
+diff --git a/drivers/media/platform/rockchip/rkcif/rkcif-stream.c b/drivers/media/platform/rockchip/rkcif/rkcif-stream.c
+--- a/drivers/media/platform/rockchip/rkcif/rkcif-stream.c
++++ b/drivers/media/platform/rockchip/rkcif/rkcif-stream.c
+@@ -324,2 +324,9 @@ static void rkcif_stream_stop_streaming(struct vb2_queue *queue)
+-	ret = wait_event_timeout(stream->wq_stopped, !stream->stopping,
+-				 msecs_to_jiffies(1000));
++	/*
++	 * The RK3126 parallel sensor may already be powered down. Allow
++	 * one 15 fps frame plus margin for a final IRQ, then use the
++	 * existing stop callback before releasing any DMA buffers.
++	 */
++	ret = wait_event_timeout(stream->wq_stopped, !stream->stopping,
++				 msecs_to_jiffies(rkcif->match_data->dvp ==
++						  &rkcif_rk3126_cif_dvp_match_data ?
++						  75 : 1000));
