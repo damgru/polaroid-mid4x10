@@ -132,6 +132,45 @@ class StorageTraceTest(unittest.TestCase):
         self.assertIn(b"FuseDaemon:I", secure_guest.STORAGE_LOG)
         self.assertTrue(secure_guest.STORAGE_LOG.endswith(b" &\n"))
 
+    def test_provider_startup_reports_differences_in_log_order(self):
+        bound = b"119.000 123 666 I am_proc_bound: [0,80,com.android.providers.media.module]\n"
+        attach = b"119.500 80 80 V MediaProvider: Attached media from com.android.providers.media.module\n"
+        marker = (b"119.501 80 80 I MediaProvider: Provider startup us services=100 scanner=200 "
+                  b"databases=200 picker=400 helpers=500 volumes=620 appops=700 finish=1999\n")
+        measurements = [(-497, f"provider-{key} {us} us") for key, us in (
+            ("services", 100), ("scanner", 100), ("databases", 0), ("picker", 200),
+            ("helpers", 100), ("volumes", 120), ("appops", 80), ("finish", 1299))]
+        base = bound + attach
+        expected = timeline(base + REQUEST)
+        log = base + marker + REQUEST
+        self.assertEqual(timeline(log), expected[:-1] + measurements + expected[-1:])
+        self.assertEqual(summary(log), summary(base + REQUEST))
+        worker = marker.replace(b"80 80", b"80 81")
+        malformed = marker.replace(b"finish", b"extra")
+        for bad in (worker, marker.replace(b"80 80", b"81 81"), marker.replace(b"MediaProvider", b"Other"),
+                    marker.replace(b"1999", b"2000"), marker.replace(b"1999", b"1000000000000"),
+                    marker.replace(b"620", b"701"), marker.replace(b"100", b"-1"),
+                    marker.replace(b"scanner=200 databases=200", b"databases=200 scanner=200"),
+                    malformed, marker[:-1] + b" extra\n", marker * 2, malformed + marker, marker + worker):
+            self.assertEqual(timeline(base + bad + REQUEST), expected)
+        for before, after in ((bound, b""), (bound, attach), (base, attach), (base + attach, b"")):
+            self.assertEqual(timeline(before + marker + after + REQUEST), timeline(before + after + REQUEST))
+
+    def test_provider_startup_resets_across_restart(self):
+        bound = b"120.000 123 666 I am_proc_bound: [0,80,com.android.providers.media.module]\n"
+        attach = b"120.000 80 80 V MediaProvider: Attached media from com.android.providers.media.module\n"
+        marker = (b"120.000 80 80 I MediaProvider: Provider startup us services=100 scanner=200 "
+                  b"databases=300 picker=400 helpers=500 volumes=600 appops=700 finish=800\n")
+        died = b"120.000 123 666 I am_proc_died: [0,80,com.android.providers.media.module,905,19]\n"
+        launch = b"120.000 123 666 I am_proc_start: [0,80,10093,com.android.providers.media.module,activity,{}]\n"
+        base = REQUEST + bound + attach
+        for reset in (died, launch, bound, died + bound):
+            self.assertEqual(timeline(base + reset + marker), timeline(base + reset))
+        first = timeline(base + marker)
+        self.assertEqual(first[-1], (2, "provider-finish 100 us"))
+        self.assertEqual(timeline(base + marker + died + bound + attach + marker),
+                         first + [(2, "process-died")] + first[1:])
+
     def test_recovery_duration_is_not_a_success_marker(self):
         bound = b"119.000 123 666 I am_proc_bound: [0,80,com.android.providers.media.module]\n"
         prefix = b"121.000 80 82 I DatabaseBackupAndRecovery: "
@@ -217,6 +256,8 @@ class StorageTraceTest(unittest.TestCase):
         self.assertIn("DatabaseBackupAndRecovery:D", args)
         pattern = re.compile(args[args.index("-e") + 1].replace("[[]", r"\["))
         for message in ("[0,33,org.mid4x10.camera2probe]", "[0,45,com.android.settings]",
+                        "Provider startup us services=100 scanner=200 databases=300 picker=400 "
+                        "helpers=500 volumes=600 appops=700 finish=800",
                         "Received db backup Fuse Daemon for: external_primary",
                         "Backup and recovery setup time taken in milliseconds:21345",
                         "Successfully set up backup and recovery for volume: external_primary",

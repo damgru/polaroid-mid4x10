@@ -20,6 +20,9 @@ PROVIDER_PHASES = {
      b"PickerSyncController construction."): "picker-local",
     (b"MediaProvider", b"attachVolume() called for internal with state:null"): "internal-attach",
 }
+STARTUP_PHASES = ("services", "scanner", "databases", "picker", "helpers", "volumes", "appops", "finish")
+STARTUP_TIMES = re.compile(b"Provider startup us" + b"".join(
+    b" " + key.encode() + rb"=(\d{1,12})" for key in STARTUP_PHASES))
 # Only these phases may run off the bound provider's main thread.
 WORK_PHASES = {
     (b"WorkManagerInitializer", b"Work manager not initialised. Attempting to initialise."): "work-init",
@@ -57,9 +60,32 @@ EVENTS = (
 )
 
 
+def add_startup_times(events, startups):
+    # Wait until each binding is complete so a later duplicate invalidates
+    # the whole sample. Insert backwards to retain the original log order.
+    for records in reversed(startups):
+        if len(records) != 2:
+            continue
+        (attached, _, first), (now, pos, message) = records
+        if first is not None or not message:
+            continue
+        match = STARTUP_TIMES.fullmatch(message)
+        if not match or events[pos - 1][0] > now or (pos < len(events) and now > events[pos][0]):
+            continue
+        cumulative = (0, *map(int, match.groups()))
+        # Logcat timestamps have millisecond resolution.
+        if cumulative[-1] >= (now - attached + 1) * 1000:
+            continue
+        durations = [end - start for start, end in zip(cumulative, cumulative[1:])]
+        if min(durations) >= 0:
+            events[pos:pos] = [(now, f"provider-{key} {us} us")
+                               for key, us in zip(STARTUP_PHASES, durations)]
+
+
 def timeline(console):
     events = []
     pending = {}
+    startups = []
     provider = None
     recovery = None
     failure = None
@@ -74,6 +100,9 @@ def timeline(console):
                 rb"\[0," + provider + rb",com\.android\.providers\.media\.module,-?\d+,-?\d+\]", message):
             events.append((now, "process-died"))
             provider = recovery = None
+            continue
+        if pid == provider and tag == b"MediaProvider" and message.startswith(b"Provider startup"):
+            startups[-1].append((now, len(events), message if tid == pid else b""))
             continue
         if pid == provider and tag == b"DatabaseBackupAndRecovery":
             # The finally block also runs on failures and public volumes.
@@ -146,6 +175,8 @@ def timeline(console):
                     opens.append(LEVELDB[tag, message])
             continue
         if phase and pid == tid == provider:
+            if phase == "provider-attach":
+                startups[-1].append((now, len(events), None))
             events.append((now, phase))
             continue
         # The next process launch on the same thread invalidates the association.
@@ -184,6 +215,7 @@ def timeline(console):
                 elif name == "process-bound":
                     recovery = None
                     provider = message.split(b",")[1]
+                    startups.append([])
                     pending.clear()
                 events.append((now, name))
                 break
@@ -192,6 +224,7 @@ def timeline(console):
                if name not in PROVIDER_PHASES.values() and not name.startswith(("process-", "work-", "leveldb-", "recovery-")))
     if not requests or next(storage) != "request":
         raise ValueError("missing initial emulated storage request")
+    add_startup_times(events, startups)
     start = requests[0]
     if any(b[0] < a[0] for a, b in zip(events, events[1:])):
         raise ValueError("out-of-order storage timestamps")

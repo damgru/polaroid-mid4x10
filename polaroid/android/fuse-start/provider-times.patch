@@ -1,0 +1,49 @@
+--- a/src/com/android/providers/media/MediaProvider.java
++++ b/src/com/android/providers/media/MediaProvider.java
+@@ -1628,5 +1628,7 @@
+         mDatabaseBackupAndRecovery = createDatabaseBackupAndRecovery();
+
++        final long servicesUs = (SystemClock.elapsedRealtimeNanos() - onCreateStartTime) / 1000;
+         mMediaScanner = new ModernMediaScanner(context, mConfigStore);
++        final long scannerUs = (SystemClock.elapsedRealtimeNanos() - onCreateStartTime) / 1000;
+         mProjectionHelper = new ProjectionHelper(Column.class, ExportedSince.class);
+         mInternalDatabase = new DatabaseHelper(context, INTERNAL_DATABASE_NAME, false, false,
+@@ -1641,4 +1643,5 @@
+         mFilesOwnershipUtils = new FilesOwnershipUtils(mExternalDatabase);
+
++        final long databasesUs = (SystemClock.elapsedRealtimeNanos() - onCreateStartTime) / 1000;
+         PickerSyncLockManager pickerSyncLockManager = new PickerSyncLockManager();
+         mPickerDbFacade = new PickerDbFacade(context, pickerSyncLockManager);
+@@ -1647,4 +1650,5 @@
+         mPickerDataLayer = PickerDataLayer.create(context, mPickerDbFacade, mPickerSyncController,
+                 mConfigStore);
++        final long pickerUs = (SystemClock.elapsedRealtimeNanos() - onCreateStartTime) / 1000;
+         mPhotoPickerTranscodeHelper = new PhotoPickerTranscodeHelper();
+         mPickerUriResolver = new PickerUriResolver(context, mPickerDbFacade, mProjectionHelper,
+@@ -1660,4 +1664,5 @@
+         }
+
++        final long helpersUs = (SystemClock.elapsedRealtimeNanos() - onCreateStartTime) / 1000;
+         final IntentFilter packageFilter = new IntentFilter();
+         packageFilter.setPriority(10);
+@@ -1698,4 +1703,5 @@
+         }
+
++        final long volumesUs = (SystemClock.elapsedRealtimeNanos() - onCreateStartTime) / 1000;
+         // Watch for performance-sensitive activity
+         appOpsManager.startWatchingActive(new String[] {
+@@ -1742,4 +1748,5 @@
+         }
+
++        final long appopsUs = (SystemClock.elapsedRealtimeNanos() - onCreateStartTime) / 1000;
+         ProviderInfo provider = mPackageManager.resolveContentProvider(
+                 getDownloadsProviderAuthority(), PackageManager.MATCH_DIRECT_BOOT_AWARE
+@@ -1767,4 +1774,8 @@
+         Metrics.logMediaProviderOp(Metrics.ON_CREATE, Metrics.UNSPECIFIED_URI, null, -1,
+                 onCreateExecutionTime);
++        Log.i(TAG, "Provider startup us services=" + servicesUs + " scanner=" + scannerUs
++                + " databases=" + databasesUs + " picker=" + pickerUs + " helpers=" + helpersUs
++                + " volumes=" + volumesUs + " appops=" + appopsUs
++                + " finish=" + (onCreateExecutionTime / 1000));
+         return true;
+     }

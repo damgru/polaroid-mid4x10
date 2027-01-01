@@ -33,6 +33,7 @@ _STORAGE_LOG = (
 
 # Keep the longer live filters out of the one-shot shell line (1024 bytes).
 STORAGE_LOG = (_STORAGE_LOG
+               .replace(b"|Attached media", b"|Provider startup us |Attached media")
                .replace(b"|com[.]android", b"|org[.]mid4x10[.]camera2probe|com[.]android[.]settings|com[.]android")
                .replace(b"|Backup and recovery", b"|Received db backup Fuse Daemon for: external_primary|Backup and recovery")
                .replace(b"DatabaseBackupAndRecovery:I", b"DatabaseBackupAndRecovery:D"))

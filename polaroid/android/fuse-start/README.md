@@ -239,3 +239,20 @@ The successful retry shows storage became usable on this boot. The log
 cannot establish whether a closed descriptor was ever sent to Binder.
 The JDK regression covers that distinction. This boot did not include
 disconnect.patch or the deliberate provider restart.
+
+### Timing MediaProvider startup
+
+Apply `provider-times.patch` at the root of packages/providers/MediaProvider
+for a diagnostic build. Rebuild the module and refresh the matching ARM
+preopt files. Use the live storage log from the same boot with
+`python3 -B polaroid/storage_trace.py "$PRIVATE/normal.log"`.
+
+One main-thread log entry at the end of onCreate reports cumulative
+microseconds. The timeline displays differences between consecutive marks
+under `provider-*` at the time the line was logged. In order these cover
+initial services, scanner construction, database setup, picker and URI
+resolver, helper setup, volume attachment, AppOps registration and remaining
+startup work. These are elapsed intervals including scheduling delays.
+They do not measure background work to completion. A missing, duplicate
+or inconsistent sample leaves the original timeline and JSON summary
+available without a breakdown.

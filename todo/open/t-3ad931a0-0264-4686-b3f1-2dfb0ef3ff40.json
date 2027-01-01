@@ -1,0 +1,18 @@
+{
+  "tadu": 2,
+  "id": "t-3ad931a0-0264-4686-b3f1-2dfb0ef3ff40",
+  "title": "Measure Android MediaProvider startup stages before the first storage connection",
+  "state": "in_progress",
+  "category": "general",
+  "type": "task",
+  "priority": "high",
+  "kind": "task",
+  "created": "2027-01-01",
+  "started": "2027-01-01",
+  "assignees": [
+    "agent:codex"
+  ],
+  "notes": [
+    "Verified diagnostic patch against AOSP. ARM private APK and APEX v3 signatures passed, only classes.dex changed in APK, e2fsck and SD readback passed. Guest launched with deferred directory DRM. Host tests 198 with 69 skipped."
+  ]
+}
