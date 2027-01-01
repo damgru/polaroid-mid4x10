@@ -6,9 +6,16 @@ from check_stock import require
 PID = re.compile(rb"^MID4X10-camera2-pid=([1-9][0-9]*)\r*$", re.M)
 MESSAGE = re.compile(rb"^I/MidCamera2Probe *\( *(\d+)\): ([^\r\n]+)\r*$", re.M)
 PASS = b"PASS front 640x480 YUV_420_888 frames=2"
-
-
 JPEG_PASS = b"PASS front 640x480 JPEG frames=1 quality=90"
+CONNECTED = re.compile(
+    rb'^I/CameraService *\( *(\d+)\): CameraService::connect call '
+    rb'\(PID (\d+) "org\.mid4x10\.camera2probe", camera ID 1\) and Camera API version 2\r*$', re.M)
+DISCONNECTED = re.compile(
+    rb"^I/CameraService *\( *(\d+)\): disconnect: Disconnected client for camera 1 for PID (\d+)\r*\n", re.M)
+CAMERA_ERROR = re.compile(
+    rb"^[EF]/(?:MidCameraHAL|Camera3-Device|Camera3-OutputStream|CameraDeviceClient|CameraService|AndroidRuntime)"
+    rb" *\( *\d+\): ", re.M)
+SHELL_ERROR = re.compile(rb"^MID4X10-camera2-error\r*$", re.M)
 
 
 def check_frames(log, *, jpeg=False):
@@ -43,11 +50,24 @@ def check_frames(log, *, jpeg=False):
             [time for _, time in results] == images and images[0] < images[1], "Camera2 timestamp mismatch")
 
 
+def check_session(log, *, jpeg=False):
+    check_frames(log, jpeg=jpeg)
+    events = list(MESSAGE.finditer(log))
+    require(not SHELL_ERROR.search(log) and not CAMERA_ERROR.search(log, events[0].start()),
+            "Camera2 service or shell error")
+    pid = PID.search(log)[1]
+    opened = list(CONNECTED.finditer(log))
+    closed = list(DISCONNECTED.finditer(log))
+    require(len(opened) == len(closed) == 1 and opened[0][2] == pid and
+            opened[0].groups() == closed[0].groups(), "expected one matching Camera2 connection and disconnect")
+    require(events[2].end() < opened[0].start() < events[3].start() and events[-1].end() < closed[0].start(),
+            "unexpected Camera2 connection order")
+
+
 class Camera:
     def __init__(self, *, jpeg=False):
         self.offset = None
         self.jpeg = jpeg
-        self.success = JPEG_PASS if jpeg else PASS
 
     def observe(self, log, stream):
         if self.offset is None:
@@ -58,13 +78,19 @@ class Camera:
             self.offset = len(log)
             mode = b" jpeg" if self.jpeg else b""
             stream.write(b"sh /system/etc/camera2_probe.bin" + mode + b" && "
-                         b"logcat -v brief -s MidCamera2Probe:I || echo MID4X10-camera2-error\n")
+                         b"logcat -v brief -s MidCamera2Probe:I CameraService:I MidCameraHAL:E "
+                         b"CameraDeviceClient:E Camera3-Device:E Camera3-OutputStream:E AndroidRuntime:E "
+                         b"|| echo MID4X10-camera2-error\n")
             stream.flush()
             return False
         tail = log[self.offset:]
-        return bool(any(msg == self.success or msg.startswith(b"FAIL ") for _, msg in MESSAGE.findall(tail))
-                    or re.search(rb"^MID4X10-camera2-error\r*$", tail, re.M)
-                    or b"Kernel panic" in tail or b"FATAL EXCEPTION" in tail)
+        # The activity logs PASS before closing its session. Camera3 can
+        # still fail while removing the final output, so wait for disconnect.
+        if (SHELL_ERROR.search(tail) or b"Kernel panic" in tail or b"FATAL EXCEPTION" in tail or
+                any(msg.startswith(b"FAIL ") for _, msg in MESSAGE.findall(tail))):
+            return True
+        pid = PID.search(tail)
+        return bool(pid and any(client == pid[1] for _, client in DISCONNECTED.findall(tail)))
 
     def verify(self, log):
         from tee_image import check_system_crash
@@ -76,4 +102,4 @@ class Camera:
             require(marker in log[:self.offset], "missing camera boot evidence " + marker.decode())
         require(not re.search(rb"avc: +denied.*scontext=u:r:(?:hal_camera_default|cameraserver):", log),
                 "camera SELinux denial")
-        check_frames(log[self.offset:], jpeg=self.jpeg)
+        check_session(log[self.offset:], jpeg=self.jpeg)

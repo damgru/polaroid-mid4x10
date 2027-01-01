@@ -68,6 +68,17 @@ It closes the camera and keeps the last image on screen for inspection.
 The PASS marker alone does not verify the display. The app neither
 stores images nor transmits them. Never install this fixture on the tablet.
 
+## Closing the camera
+
+For both modes the app reports its frame result before calling close.
+The DW harness keeps reading logcat until CameraService disconnects
+camera 1 for the app PID. It checks that the same service process
+accepted this client's Camera2 connection between OPEN and CONFIGURE.
+It rejects camera errors during capture or shutdown, including a rejected
+Camera3FakeStream after the last image. Use a single logcat reader for
+these tags to preserve order. A screenshot showing PASS confirms the
+app's frame check only.
+
 ## Single JPEG test
 
 Rebuild the provider with the [vendor JPEG archive](../../kernel/README.md#camera-provider-discovery-over-binder),

@@ -5,7 +5,16 @@ import unittest
 from unittest.mock import patch
 
 from qemu_early import early
-from tee_camera import Camera, check_frames
+from tee_camera import Camera, check_frames, check_session
+
+OPEN = (b'I/CameraService(  400): CameraService::connect call (PID 442 "org.mid4x10.camera2probe", '
+        b'camera ID 1) and Camera API version 2\r\n')
+CLOSE = b"I/CameraService(  400): disconnect: Disconnected client for camera 1 for PID 442\r\n"
+
+
+def connected(log):
+    return log.replace(b"OPEN front\r\n", b"OPEN front\r\n" + OPEN)
+
 
 
 def report():
@@ -41,7 +50,14 @@ class CameraTest(unittest.TestCase):
         self.assertFalse(camera.observe(start, stream))
         desktop.assert_called_once_with(start)
         self.assertEqual(stream.getvalue().count(b"camera2_probe.bin"), 1)
-        self.assertTrue(camera.observe(start + report(), stream))
+        log = connected(report())
+        self.assertFalse(camera.observe(start + log, stream))
+        # A partial PID at the edge of a serial read can still grow.
+        self.assertFalse(camera.observe(start + log + CLOSE.rstrip(), stream))
+        self.assertFalse(camera.observe(start + log + CLOSE.replace(b"442", b"443"), stream))
+        self.assertTrue(camera.observe(start + log + CLOSE, stream))
+        self.assertIn(b"CameraService:I", stream.getvalue())
+        check_session(log + CLOSE)
         with self.assertRaises(ValueError):
             camera.verify(start + report())
 
@@ -60,7 +76,9 @@ class CameraTest(unittest.TestCase):
             messages = prefix + pair + [b"PASS front 640x480 JPEG frames=1 quality=90"]
             log = b"MID4X10-camera2-pid=442\r\n" + b"".join(
                 b"I/MidCamera2Probe(  442): " + msg + b"\r\n" for msg in messages)
-            self.assertTrue(camera.observe(start + log, stream))
+            self.assertFalse(camera.observe(start + log, stream))
+            self.assertTrue(camera.observe(start + connected(log) + CLOSE, stream))
+            check_session(connected(log) + CLOSE, jpeg=True)
             check_frames(log, jpeg=True)
             with self.assertRaises(ValueError):
                 check_frames(log)
@@ -70,6 +88,21 @@ class CameraTest(unittest.TestCase):
                     check_frames(log.replace(before, after), jpeg=True)
         with self.assertRaisesRegex(ValueError, "JPEG requires"):
             early(Path("unused"), dw_camera_jpeg=True)
+
+    def test_reject_bad_camera_shutdown_after_success(self):
+        log = connected(report())
+        for error in (b"E/MidCameraHAL(  356): Unsupported camera configuration",
+                      b"E/Camera3-Device(  400): Camera 1: configureStreamsLocked: not supported",
+                      b"E/CameraDeviceClient(  400): endConfigureLocked: Unsupported outputs",
+                      b"MID4X10-camera2-error"):
+            with self.subTest(error=error), self.assertRaisesRegex(ValueError, "service or shell"):
+                check_session(log + error + b"\r\n" + CLOSE)
+        for bad in (log, report() + CLOSE, CLOSE + log, log + CLOSE * 2,
+                    log + CLOSE.replace(b"400", b"401"), log + CLOSE.replace(b"442", b"443"),
+                    log.replace(b"camera ID 1", b"camera ID 0") + CLOSE,
+                    log.replace(b"camera2probe", b"other") + CLOSE):
+            with self.assertRaises(ValueError):
+                check_session(bad)
 
     def test_require_dedicated_desktop(self):
         for args in ({}, dict(dw_early_home=True, dw_desktop=Path("test"), dw_lvds=True, dw_web_video=True)):
