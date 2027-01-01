@@ -13,6 +13,7 @@
     "agent:codex"
   ],
   "notes": [
-    "Reproduced silent JNI failure, confirmed IOException after patch, retried and preserved independent data after real LevelDB lock contention. Android 37 Cortex-A7 shared library linked with matching wrapper. Rebuild APEX and test on a disposable Android public volume before physical validation."
+    "Reproduced silent JNI failure, confirmed IOException after patch, retried and preserved independent data after real LevelDB lock contention. Android 37 Cortex-A7 shared library linked with matching wrapper. Rebuild APEX and test on a disposable Android public volume before physical validation.",
+    "Rebuilt MediaProvider using the detach-safe Java sources. APK and APEX v3 signatures verified, ARM library bytes matched, ext4 and labels checked. Started a clean DW Photo Picker regression. It only covers primary storage. Next add a disposable public volume in a separate guest."
   ]
 }

@@ -133,4 +133,9 @@ verified rejection, released the lock and retried. Both stores retained
 distinct values under the same key across close and reopen. Only the
 test copy redirects the recovery root to a temporary directory.
 The Android 37 Cortex-A7 shared library linked with the matching
-MediaProvider wrapper. Guest execution and physical card tests remain open.
+MediaProvider wrapper. Both the APK and the 26,943,488-byte APEX
+passed v3 signature verification. The extracted ARMv7 library matched
+the build byte for byte. The private ext4 copy passed the APEX, ODEX,
+VDEX and label readbacks and e2fsck. The Photo Picker boot exercises
+primary storage. A separate public volume is required to exercise the
+new error path in Android. Physical card tests remain open.
