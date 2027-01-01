@@ -123,28 +123,25 @@ scripts remain usable but omit that interval. A failed open before
 configuration ends collection even if CameraService logged a connect
 attempt without a disconnect.
 
-For repeating capture the updated APK copies the planes on a separate
-ImageReader thread. It closes each image before handing the arrays to
-the validation thread, which also handles capture metadata. At most
-eight copied frames can await or undergo validation (3.52 MiB of YUV
-data). The first valid frame from each virtual DMA slot supplies a
-private copy of the three expected planes (900 KiB for both slots).
-Later frames must match all three arrays byte for byte. This shortcut
-only applies to the two deterministic patterns in the synthetic source.
-The updated reader allocates VGA arrays on demand and returns them
-to a pool only after validation. If copying fails or the validation
-thread rejects a post at shutdown, the reader returns the slot itself.
-A host test held eight distinct slots, rejected a ninth and reused
-slots 128 times. The JDK 21 thread allocation counter on the host
-measured 462384 bytes per frame with new arrays and 1504 with a warm
-pool for 128 VGA copies (Y stride 640, UV stride 640, pixel stride 2).
-That measures allocation during copying only. It does not measure
-Android heap residency, frame rate or output latency.
+Separating ImageReader from pixel validation allowed burst, JPEG and
+paired capture to finish in a later ARM run. Both repeating modes hit
+`preview backlog` when eight VGA copies were still in use.
 
-An overflow fails the probe. It never substitutes the latest
-frame for a missed one. Single captures still use the original worker.
-Rebuild the APK to test this change. The guest arguments and log format
-are unchanged.
+The new APK closes each image before comparing it on the reader
+thread. For this synthetic source only, it freezes the first copy from
+each DMA slot. Every later copy has to match all three planes of its
+slot byte for byte before the worker gets the frozen reference and
+the **new** image timestamp. The worker independently checks the first
+copy against the sensor formula and matches every timestamp against
+Camera2 metadata. Single captures still run on the original worker.
+
+At most three sets of VGA planes (1,382,400 bytes) belong to the reader,
+including its writable scratch space. The worker separately retains two
+reference copies (921,600 bytes). These counts exclude bitmaps, camera
+buffers and object overhead. A host test queued all 64 frames before
+validation, rejected changed Y, U and V tails and refused a 65th frame.
+It does not measure ARM throughput. Rebuild the APK to test this change.
+The guest arguments and log format are unchanged.
 
 ### Query support before capture
 

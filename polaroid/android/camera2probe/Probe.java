@@ -44,8 +44,7 @@ public final class Probe extends Activity {
     private final HandlerThread worker = new HandlerThread(TAG);
     private Handler pixels, input;
     private HandlerThread drain;
-    // At most eight copied VGA frames (3.52 MiB) await validation.
-    private final Frames.PlanePool buffers = new Frames.PlanePool();
+    private final Frames.PreviewCopies buffers = new Frames.PreviewCopies();
     private CameraDevice camera;
     private CameraCaptureSession session;
     private ImageReader reader, yuv;
@@ -251,7 +250,7 @@ public final class Probe extends Activity {
                 if (blob) {
                     data = frames.jpeg(time, p[0].getBuffer());
                 } else {
-                    planes = buffers.take();
+                    planes = buffers.writable();
                     for (int i = 0; i < 3; ++i)
                         Frames.copyPlane(p[i].getBuffer(), p[i].getRowStride(), p[i].getPixelStride(),
                                          i == 0, planes[i]);
@@ -260,18 +259,13 @@ public final class Probe extends Activity {
             if (blob) {
                 validate(true, time, data, null, null);
             } else if (repeat) {
-                byte[][] slot = planes;
-                if (pixels.post(() -> {
-                    try { validate(false, time, slot[0], slot[1], slot[2]); }
-                    finally { buffers.release(slot); }
-                })) planes = null; // Only the validation thread owns this slot now.
+                byte[][] slot = buffers.snapshot();
+                pixels.post(() -> validate(false, time, slot[0], slot[1], slot[2]));
             } else {
                 validate(false, time, planes[0], planes[1], planes[2]);
             }
         } catch (RuntimeException e) {
             main.post(() -> fail("image " + e));
-        } finally {
-            if (planes != null) buffers.release(planes);
         }
     }
 

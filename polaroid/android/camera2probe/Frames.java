@@ -2,7 +2,6 @@ package org.mid4x10.camera2probe;
 
 import java.nio.ByteBuffer;
 import java.util.Arrays;
-import java.util.concurrent.ArrayBlockingQueue;
 
 // Host-testable decoder for the two synthetic slots in kernel/camera/graph.h.
 final class Frames {
@@ -33,23 +32,34 @@ final class Frames {
     private int imageCount, resultCount;
     private long lastFrame = -1;
 
-    // One drain thread takes a buffer, one validation thread returns it.
-    // Allocate on demand and cap copied VGA planes at 8 * 460800 bytes.
-    static final class PlanePool {
-        private static final int CAPACITY = 8;
-        private final ArrayBlockingQueue<byte[][]> free = new ArrayBlockingQueue<>(CAPACITY);
-        private int allocated;
+    // Owned by the ImageReader thread. Only frozen copies cross threads.
+    static final class PreviewCopies {
+        private final byte[][][] frozen = new byte[2][][];
+        private byte[][] scratch;
+        private int count;
 
-        byte[][] take() {
-            byte[][] planes = free.poll();
-            if (planes != null) return planes;
-            if (allocated == CAPACITY) throw new IllegalStateException("preview backlog");
-            ++allocated;
-            return new byte[][]{new byte[WIDTH * HEIGHT], new byte[WIDTH * HEIGHT / 4],
-                                new byte[WIDTH * HEIGHT / 4]};
+        byte[][] writable() {
+            if (scratch == null)
+                scratch = new byte[][]{new byte[WIDTH * HEIGHT], new byte[WIDTH * HEIGHT / 4],
+                                       new byte[WIDTH * HEIGHT / 4]};
+            return scratch;
         }
 
-        void release(byte[][] planes) { free.add(planes); }
+        byte[][] snapshot() {
+            if (count >= LIMIT) throw new IllegalArgumentException("Too many preview images");
+            int slot = scratch[0][0] & 255;
+            if (slot > 1) throw new IllegalArgumentException("Unexpected preview slot");
+            // Compare after close. The worker must still validate the first
+            // copy against the sensor formula before accepting this pattern.
+            if (frozen[slot] == null) {
+                frozen[slot] = scratch;
+                scratch = null;
+            } else if (!Arrays.deepEquals(frozen[slot], scratch)) {
+                throw new IllegalArgumentException("Changed preview planes");
+            }
+            ++count;
+            return frozen[slot];
+        }
     }
 
     // ImageReader may expose planar or interleaved chroma and omit final row padding.

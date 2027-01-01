@@ -11,5 +11,8 @@
   "started": "2027-01-01",
   "assignees": [
     "agent:codex"
+  ],
+  "notes": [
+    "ARM suite with independent draining passed burst JPEG and paired but hit preview backlog in both repeating modes. Frozen synthetic planes now pass a 64-frame delayed worker and corruption test. Recheck all five sessions in ARM."
   ]
 }

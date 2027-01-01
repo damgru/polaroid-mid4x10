@@ -202,27 +202,37 @@ public final class FramesTest {
     }
 
     private static void reuseSlots() {
-        Frames.PlanePool buffers = new Frames.PlanePool();
-        byte[][][] pending = new byte[8][][];
+        Frames.PreviewCopies copies = new Frames.PreviewCopies();
+        byte[][][] pending = new byte[Frames.LIMIT][][];
+        byte[][][] reference = {planes(0), planes(1)};
+        // Simulate an entire sequence arriving before the worker runs.
         for (int i = 0; i < pending.length; ++i) {
-            byte[][] planes = buffers.take();
-            assert planes.length == 3 && planes[0].length == 307200;
-            assert planes[1].length == 76800 && planes[2].length == 76800;
-            assert planes[1] != planes[2];
-            for (int j = 0; j < i; ++j)
-                for (int c = 0; c < 3; ++c) assert pending[j][c] != planes[c];
-            pending[i] = planes;
+            byte[][] input = copies.writable();
+            int slot = i % 2;
+            for (int c = 0; c < 3; ++c)
+                System.arraycopy(reference[slot][c], 0, input[c], 0, input[c].length);
+            pending[i] = copies.snapshot();
+            assert pending[i] == pending[slot] && copies.writable() != pending[i];
+            if (i == 2) {
+                for (byte[] channel : input) {
+                    channel[channel.length - 1] ^= 1;
+                    rejects(copies::snapshot);
+                    channel[channel.length - 1] ^= 1;
+                }
+                input[0][0] = -1;
+                rejects(copies::snapshot);
+            }
         }
-        try {
-            buffers.take();
-            throw new AssertionError("Unbounded preview queue");
-        } catch (IllegalStateException expected) {}
-        for (int i = 0; i < 128; ++i) {
-            byte[][] returned = pending[i % pending.length];
-            buffers.release(returned);
-            byte[][] next = buffers.take();
-            assert next == returned;
+        rejects(copies::snapshot);
+        Frames stream = new Frames(false, true);
+        for (int i = 0; i < pending.length; ++i) {
+            byte[][] data = pending[i];
+            stream.result(i, i + 1);
+            stream.image(i + 1, data[0], data[1], data[2], true);
+            assert stream.requestStop() == (i + 1 == Frames.MINIMUM);
         }
+        stream.sequence(Frames.LIMIT - 1);
+        assert stream.complete();
     }
 
     public static void main(String[] args) {
