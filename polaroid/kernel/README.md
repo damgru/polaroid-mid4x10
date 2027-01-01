@@ -3588,7 +3588,11 @@ of two further requests uses one sensor interrupt, a single shutter
 timestamp and two output buffers. JPEG encoding and NV12 copy share
 the same input frame. Cached handles are keyed by stream and buffer ID.
 Both streams use buffer number 101. The second request reverses their
-order and omits both handles.
+order and omits both handles. Before each valid paired request the
+client sends an unknown second buffer ID and then a duplicate stream.
+Both return ILLEGAL_ARGUMENT. The first valid retry re-sends the new
+preview handle, checking that the rejected requests left no partial
+import. The second retry checks that the cached handles still work.
 
 In QEMU the client checked both NV12 patterns and re-encoded each to
 match the returned JPEG byte for byte at qualities 90 and 70. The

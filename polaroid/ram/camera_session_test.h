@@ -523,7 +523,24 @@ static bool check_stills(ICameraDeviceSession& session, SessionCallback& callbac
             yuv.streamId = preview.id;
             yuv.bufferId = 101;
             if (i == 2) REQUIRE(attach(yuv, buffer.yuv));
-            else std::swap(req.outputBuffers[0], req.outputBuffers[1]);
+            std::swap(req.outputBuffers[0], req.outputBuffers[1]);
+            auto& second = req.outputBuffers[1];
+            auto invalid = [&] {
+                // AIDL sends no return count on a service exception.
+                int32_t processed = 0;
+                return rejected(session.processCaptureRequest(batch, {}, &processed),
+                                camera::common::Status::ILLEGAL_ARGUMENT);
+            };
+            // The first import must roll back if the next target is
+            // invalid. Retrying with a handle would otherwise collide
+            // with a stale entry from the rejected request.
+            second.bufferId = 999;
+            REQUIRE(invalid());
+            second.streamId = preview.id;
+            second.bufferId = 101;
+            REQUIRE(invalid());
+            second.streamId = jpegId;
+            if (i == 2) std::swap(req.outputBuffers[0], req.outputBuffers[1]);
         }
         callback.expect(req.frameNumber, req.outputBuffers[0].streamId, 101, results, 0, false, quality,
                         paired ? req.outputBuffers[1].streamId : -1);
