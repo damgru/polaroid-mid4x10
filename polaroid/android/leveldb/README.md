@@ -90,3 +90,47 @@ on-disk formats and service API stay unchanged. This Java change can be
 used independently of the JNI changes above. Rebuild without the patch
 to revert. The JDK 21 test runs the original and modified Java methods
 against a controlled daemon. Physical removal and remount remain untested.
+
+## Public volume open failures
+
+When stable URIs are enabled for removable storage, the public volume
+has a separate recovery database. An open failure left no entry in the
+native map, but the old JNI call returned normally. The Java caller
+could then cache the volume as ready. Apply `public-failure.patch` to
+the disposable MediaProvider checkout after the two native patches
+above. Rebuild the entire JNI library with its matching headers.
+
+~~~sh
+git -C "$PRIVATE_AOSP/packages/providers/MediaProvider" apply \
+    "$PWD/polaroid/android/leveldb/public-failure.patch"
+# In the disposable configured AOSP build
+m com.android.mediaprovider systemimage
+~~~
+
+The C++ method checks the map under the same lock as the open. The
+private JNI descriptor stays `(JLjava/lang/String;)V`. An absent handle
+raises the IOException already handled by DatabaseBackupAndRecovery.
+The next setup call can retry. There is no polling, new database format
+or change to the primary mount deadline. Revert by rebuilding the same
+APEX without this patch.
+
+Run these checks against unmodified AOSP sources on a Linux host with
+JDK 21, CMake and a C++20 compiler. Use a fresh private build directory.
+
+~~~sh
+cmake -S "$AOSP/external/leveldb" -B "$PRIVATE/leveldb" \
+    -DLEVELDB_BUILD_TESTS=OFF -DLEVELDB_BUILD_BENCHMARKS=OFF
+cmake --build "$PRIVATE/leveldb" --target leveldb -j2
+python3 -B polaroid/android/leveldb/check.py "$AOSP" --public-jni \
+    --leveldb "$PRIVATE/leveldb/libleveldb.a"
+python3 -B polaroid/android/leveldb/check_detach.py "$AOSP"
+~~~
+
+The checked JVM test reproduced a silent public open failure and then
+verified IOException and retry with the patch. A separate real LevelDB
+test held the second store open with another handle in the same process,
+verified rejection, released the lock and retried. Both stores retained
+distinct values under the same key across close and reopen. Only the
+test copy redirects the recovery root to a temporary directory.
+The Android 37 Cortex-A7 shared library linked with the matching
+MediaProvider wrapper. Guest execution and physical card tests remain open.

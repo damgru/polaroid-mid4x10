@@ -1,0 +1,38 @@
+--- a/jni/FuseDaemon.cpp
++++ b/jni/FuseDaemon.cpp
+@@ -2855,10 +2855,8 @@
+ }
+
+-void FuseDaemon::SetupPublicVolumeLevelDbInstance(const std::string& volume_name) {
+-    // Setup leveldb instance for both external primary and internal volume.
+-    fuse->level_db_mutex.lock();
+-    // Create level db instance for public volume
++bool FuseDaemon::SetupPublicVolumeLevelDbInstance(const std::string& volume_name) {
++    std::lock_guard<std::recursive_mutex> guard(fuse->level_db_mutex);
+     SetupLevelDbConnection(volume_name);
+-    fuse->level_db_mutex.unlock();
++    return fuse->level_db_connection_map.count(volume_name) != 0;
+ }
+
+--- a/jni/FuseDaemon.h
++++ b/jni/FuseDaemon.h
+@@ -89,5 +89,5 @@
+      * Setup leveldb instances for public volume.
+      */
+-    void SetupPublicVolumeLevelDbInstance(const std::string& volume_name);
++    bool SetupPublicVolumeLevelDbInstance(const std::string& volume_name);
+
+     /**
+--- a/jni/com_android_providers_media_FuseDaemon.cpp
++++ b/jni/com_android_providers_media_FuseDaemon.cpp
+@@ -229,4 +229,9 @@
+         return;
+     }
+-    daemon->SetupPublicVolumeLevelDbInstance(utf_chars_volumeName.c_str());
++    if (!daemon->SetupPublicVolumeLevelDbInstance(utf_chars_volumeName.c_str())) {
++        jclass exception = env->FindClass("java/io/IOException");
++        if (exception != nullptr) {
++            env->ThrowNew(exception, "Public volume recovery database setup failed");
++        }
++    }
+ }

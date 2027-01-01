@@ -16,15 +16,18 @@ constexpr char VOLUME_INTERNAL[] = "internal";
 constexpr char VOLUME_EXTERNAL_PRIMARY[] = "external_primary";
 constexpr char OWNERSHIP_RELATION[] = "ownership";
 const std::string MY_USER_ID_STRING = "0";
+namespace android::base {
+bool StartsWith(const std::string& path, const char* prefix) { return path.starts_with(prefix); }
+}
+
+#ifdef REAL_LEVELDB
+#include <leveldb/db.h>
+#else
 const auto caller = std::this_thread::get_id();
 int launchFailures, launches, joins;
 std::atomic<int> alive, calls;
 std::string fail;
 std::barrier<>* gate;
-
-namespace android::base {
-bool StartsWith(const std::string& path, const char* prefix) { return path.starts_with(prefix); }
-}
 
 namespace leveldb {
 struct Options { bool create_if_missing = false; };
@@ -41,6 +44,8 @@ struct DB {
 };
 }
 
+#endif
+
 struct State {
     State* root = this;
     std::string path = "/storage/emulated/0";
@@ -51,6 +56,7 @@ struct State {
         for (auto& [name, db] : level_db_connection_map) delete db;
     }
 };
+#ifndef REAL_LEVELDB
 State* active;
 leveldb::Status leveldb::DB::Open(const Options& options, const std::string& path, DB** db) {
     const std::string prefix = "/data/media/0/.transforms/recovery/leveldb-";
@@ -75,18 +81,24 @@ int join(pthread_t t, void** result) {
     return pthread_join(t, result);
 }
 
+#endif
+
 struct FuseDaemon {
     State* fuse;
     bool CheckLevelDbConnection(const std::string& name) {
         return fuse->level_db_connection_map.contains(name);
     }
-#ifdef TEST_JNI
+#if defined(TEST_JNI) || defined(REAL_LEVELDB)
     bool SetupLevelDbInstances();
 #else
     void SetupLevelDbInstances();
 #endif
     void SetupLevelDbConnection(const std::string&);
+#ifdef FIXED_PUBLIC
+    bool SetupPublicVolumeLevelDbInstance(const std::string&);
+#else
     void SetupPublicVolumeLevelDbInstance(const std::string&);
+#endif
 };
 
 struct Log {
@@ -94,21 +106,60 @@ struct Log {
 };
 #define LOG(level) Log{}
 #define CHECK(condition) assert(condition)
+#ifndef REAL_LEVELDB
 #define pthread_create create
 #define pthread_join join
+#endif
 #include "open.inc"
 
+#ifdef REAL_LEVELDB
+int main() {
+    // A competing daemon holds the lock for one card only.
+    {
+        State state;
+        FuseDaemon consumer{&state};
+        assert(consumer.SetupPublicVolumeLevelDbInstance("first"));
+        auto& handles = state.level_db_connection_map;
+        auto* first = handles.at("first");
+        leveldb::WriteOptions write;
+        write.sync = true;
+        assert(first->Put(write, "key", "first").ok());
+        {
+            State owner;
+            FuseDaemon other{&owner};
+            assert(other.SetupPublicVolumeLevelDbInstance("second"));
+            assert(!consumer.SetupPublicVolumeLevelDbInstance("second"));
+            assert(handles.size() == 1 && handles.at("first") == first);
+        }
+        assert(consumer.SetupPublicVolumeLevelDbInstance("second"));
+        auto* second = handles.at("second");
+        assert(consumer.SetupPublicVolumeLevelDbInstance("second"));
+        assert(handles.at("second") == second && handles.at("first") == first);
+        assert(second->Put(write, "key", "second").ok());
+    }
+    State reopened;
+    FuseDaemon daemon{&reopened};
+    for (auto name : {"first", "second"}) {
+        assert(daemon.SetupPublicVolumeLevelDbInstance(name));
+        std::string value;
+        assert(reopened.level_db_connection_map.at(name)->Get({}, "key", &value).ok());
+        assert(value == name);
+    }
+    std::cout << "PASS LevelDB lock contention, retry and independent data after reopen\n";
+}
+#else
 #ifdef TEST_JNI
 #include <jni.h>
+#ifdef TEST_PUBLIC
+#include <nativehelper/scoped_utf_chars.h>
+#endif
 namespace fuse { using ::FuseDaemon; }
 #pragma GCC diagnostic push
 #pragma GCC diagnostic ignored "-Wunused-parameter"
 #include "bridge.inc"
 #pragma GCC diagnostic pop
 
-void setup(FuseDaemon& daemon, JNIEnv* env, bool failure) {
-    com_android_providers_media_FuseDaemon_setup_volume_db_backup(
-            env, nullptr, reinterpret_cast<jlong>(&daemon));
+void checkException(JNIEnv* env, bool failure) {
     assert(env->ExceptionCheck() == failure);
     if (failure) {
         auto exception = env->ExceptionOccurred();
@@ -119,6 +170,23 @@ void setup(FuseDaemon& daemon, JNIEnv* env, bool failure) {
         env->DeleteLocalRef(exception);
     }
 }
+
+void setup(FuseDaemon& daemon, JNIEnv* env, bool failure) {
+    com_android_providers_media_FuseDaemon_setup_volume_db_backup(
+            env, nullptr, reinterpret_cast<jlong>(&daemon));
+    checkException(env, failure);
+}
+
+#ifdef TEST_PUBLIC
+void setupCard(FuseDaemon& daemon, JNIEnv* env, const char* name, bool failure) {
+    auto volume = env->NewStringUTF(name);
+    assert(volume != nullptr);
+    com_android_providers_media_FuseDaemon_setup_public_volume_db_backup(
+            env, nullptr, reinterpret_cast<jlong>(&daemon), volume);
+    checkException(env, failure);
+    env->DeleteLocalRef(volume);
+}
+#endif
 #else
 using JNIEnv = void;
 void setup(FuseDaemon& daemon, JNIEnv*, bool) { daemon.SetupLevelDbInstances(); }
@@ -175,5 +243,25 @@ int main() {
     daemon.SetupPublicVolumeLevelDbInstance("card");
     daemon.SetupPublicVolumeLevelDbInstance("card");
     assert(calls == 1 && !launches && state.level_db_connection_map.at("card")->name == "card");
+#ifdef TEST_PUBLIC
+    auto& dbs = state.level_db_connection_map;
+    auto* cached = dbs.at("card");
+    fail = "second";
+#ifdef FIXED_PUBLIC
+    setupCard(daemon, env, "second", true);
+    std::cout << "PASS public open failure propagated as IOException\n";
+#else
+    setupCard(daemon, env, "second", false);
+    std::cout << "Reproduced missing public store with no exception\n";
+#endif
+    assert(calls == 2 && alive == 1 && !dbs.contains("second"));
+    fail.clear();
+    setupCard(daemon, env, "second", false);
+    setupCard(daemon, env, "second", false);
+    setupCard(daemon, env, "card", false);
+    assert(calls == 3 && alive == 2 && dbs.at("card") == cached);
+    assert(dbs.at("second")->name == "second" && !launches);
+#endif
     std::cout << "PASS 16 launch/open combinations, retry, cached handles and public volume\n";
 }
+#endif

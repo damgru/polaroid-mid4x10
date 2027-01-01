@@ -1,0 +1,18 @@
+{
+  "tadu": 2,
+  "id": "t-1fee67ed-43ac-4016-b8e0-7dac06cd5d8a",
+  "title": "Propagate public microSD recovery database setup failures to MediaProvider for retry",
+  "state": "in_progress",
+  "category": "general",
+  "type": "task",
+  "priority": "high",
+  "kind": "task",
+  "created": "2027-01-01",
+  "started": "2027-01-01",
+  "assignees": [
+    "agent:codex"
+  ],
+  "notes": [
+    "Reproduced silent JNI failure, confirmed IOException after patch, retried and preserved independent data after real LevelDB lock contention. Android 37 Cortex-A7 shared library linked with matching wrapper. Rebuild APEX and test on a disposable Android public volume before physical validation."
+  ]
+}

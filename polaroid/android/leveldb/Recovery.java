@@ -4,6 +4,6 @@ final class Recovery {
     public static void main(String[] args) {
         System.load(args[0]);
         run();
-        System.out.println("PASS missing stores raised IOException only on failed setup");
+        System.out.println("PASS primary store failures raised IOException and retry succeeded");
     }
 }
