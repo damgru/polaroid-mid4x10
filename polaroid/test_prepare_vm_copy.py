@@ -222,6 +222,24 @@ class PrivateCopyTest(unittest.TestCase):
         with self.assertRaises(ValueError):
             prepare(self.source, self.source)
 
+    def test_unshare_checker_error_is_terminal(self):
+        checker = self.source.parent / "e2fsck"
+        checker.write_text("#!/bin/sh\nexit 4\n")
+        checker.chmod(0o700)
+        with patch("prepare_vm_copy.shutil.which", return_value=str(checker)), \
+                patch("prepare_vm_copy.shared", return_value=True):
+            with self.assertRaisesRegex(ValueError, "failed to unshare"):
+                prepare(self.source, self.output)
+        self.assertFalse(self.output.exists())
+
+    @unittest.skipUnless(os.access("/usr/sbin/e2fsck", os.X_OK), "requires system checker")
+    def test_retry_after_noop_unshare(self):
+        checker = self.source.parent / "e2fsck"
+        checker.write_text("#!/bin/sh\nexit 0\n")
+        checker.chmod(0o700)
+        with patch("prepare_vm_copy.shutil.which", return_value=str(checker)):
+            self.test_shared_feature_removed_only_on_copy()
+
     def test_failed_unshare_not_published(self):
         with patch("prepare_vm_copy.shared", return_value=True):
             with self.assertRaises(ValueError):

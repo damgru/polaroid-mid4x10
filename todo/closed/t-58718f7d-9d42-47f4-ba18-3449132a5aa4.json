@@ -1,0 +1,20 @@
+{
+  "tadu": 2,
+  "id": "t-58718f7d-9d42-47f4-ba18-3449132a5aa4",
+  "title": "Diagnose AOSP e2fsck retaining shared_blocks on VM copies with Android host tools first in PATH",
+  "state": "done",
+  "category": "general",
+  "type": "task",
+  "priority": "high",
+  "kind": "task",
+  "created": "2027-01-01",
+  "started": "2027-01-01",
+  "assignees": [
+    "agent:codex"
+  ],
+  "closed": "2027-01-01",
+  "result": "Diagnose AOSP e2fsck retaining shared_blocks on VM copies with Android host tools first in PATH",
+  "evidence": [
+    "Reproduced status 0 with shared_blocks remaining on a new 16 MiB ext4 with AOSP 1.47.2. System 1.47.2 cleared it. Retry only after accepted status with flag still set, preserve source and reject checker errors. 66 tests passed and 21 skipped with each PATH. Both checkers accepted the staged API 37 system image."
+  ]
+}

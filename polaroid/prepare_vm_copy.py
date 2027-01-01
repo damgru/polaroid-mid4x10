@@ -4,6 +4,7 @@ import argparse
 import hashlib
 import os
 import re
+import shutil
 from pathlib import Path
 import subprocess
 import tempfile
@@ -18,6 +19,23 @@ def shared(image):
     lines = [line for line in header.splitlines() if line.startswith(b"Filesystem features:")]
     require(len(lines) == 1, "cannot determine ext4 features")
     return b"shared_blocks" in lines[0].split()
+
+
+def unshare_copy(work):
+    # AOSP e2fsck can return 0 with shared_blocks still set when there
+    # were no duplicate blocks. Never clear the feature bit by hand.
+    tool = shutil.which("e2fsck")
+    require(tool is not None, "missing e2fsck")
+    host = Path("/usr/sbin/e2fsck")
+    for checker in (tool, host):
+        result = subprocess.run([checker, "-fy", "-E", "unshare_blocks", work],
+                                stdout=subprocess.DEVNULL, stderr=subprocess.PIPE)
+        require(result.returncode in (0, 1), "failed to unshare ext4 blocks")
+        if not shared(work):
+            return
+        if not os.access(host, os.X_OK) or host.samefile(tool):
+            break
+    raise ValueError("shared ext4 blocks remain")
 
 
 EGL = "/system/vendor/lib/egl/libEGL_mid4x10.so"
@@ -758,10 +776,7 @@ def prepare(source, output, *, lvds_egl=None, low_rate=False, preopt_out=None, w
         subprocess.run(["cp", "--reflink=auto", "--sparse=always", "--", raw, work], check=True)
         work.chmod(0o600)
         if shared(work):
-            result = subprocess.run(["e2fsck", "-fy", "-E", "unshare_blocks", work],
-                                    stdout=subprocess.DEVNULL, stderr=subprocess.PIPE)
-            require(result.returncode in (0, 1), "failed to unshare ext4 blocks")
-        require(not shared(work), "shared ext4 blocks remain")
+            unshare_copy(work)
         require(work.stat().st_size == raw.stat().st_size, "unexpected size change")
         if lvds_egl is not None:
             replace_vm_egl(work, tmp, lvds_egl)
