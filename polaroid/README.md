@@ -6287,3 +6287,12 @@ verified all 57,600 pixels. The second APK installed and launched the
 system picker. Android confirmed focus on PhotoPickerActivity. The Recent
 section showed an unfilled thumbnail before the VM process ended. No
 selection or grant was confirmed in that run.
+
+A subsequent ARMv7 boot with 1 GiB RAM and enforcing SELinux showed the
+[thumbnail](gallery/photo-picker-grid.png) under Recent. After checking
+focus, the guest tapped the tile at (63, 278) on the 1024×600 display.
+The [reader](gallery/photo-grant.png) reported read-only access and
+57,600 matching pixels. The shell confirmed the process, window and
+`MID4X10-picker-verified`. This was a generated PNG, independent of the
+camera capture tests. The publisher then removed its file and the guest
+reported `MID4X10-download-deleted`.

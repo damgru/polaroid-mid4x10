@@ -215,5 +215,11 @@ Lista jest pusta.
 Kadr `picker-reader.png` pochodzi z [próby z dwiema aplikacjami](../README.md#cross-app-android-17-photo-picker-check)
 w innym uruchomieniu. Pierwsza zapisała i ponownie odczytała obraz.
 Druga wyświetliła „Waiting for photo selection” przed pojawieniem się
-systemowego selektora na panelu. Po wyborze pliku zaktualizuj galerię,
-gdy czytnik potwierdzi uprawnienia i porówna wszystkie piksele.
+systemowego selektora na panelu.
+
+Kadry `photo-picker-grid.png` i `photo-grant.png` pochodzą z jednego
+kolejnego uruchomienia Androida 17 ARMv7 w QEMU. Panel WIN0 pokazał
+miniaturę w sekcji Recent. Po dotknięciu miniatury druga aplikacja
+wyświetliła obraz testowy i potwierdziła odczyt 57 600 pikseli bez prawa
+zapisu. Skrypt potwierdził wynik w aktywnym procesie czytnika.
+Obraz wygenerowała pierwsza aplikacja. Test nie korzystał z aparatu.
