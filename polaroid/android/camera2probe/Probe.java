@@ -116,14 +116,20 @@ public final class Probe extends Activity {
         @Override public void onOpened(CameraDevice opened) {
             if (done) { opened.close(); return; }
             camera = opened;
-            report("CONFIGURE 640x480");
             try {
                 reader = ImageReader.newInstance(Frames.WIDTH, Frames.HEIGHT,
                         jpeg ? ImageFormat.JPEG : ImageFormat.YUV_420_888, jpeg ? 1 : 2);
                 reader.setOnImageAvailableListener(Probe.this::read, pixels);
-                camera.createCaptureSession(new SessionConfiguration(SessionConfiguration.SESSION_REGULAR,
+                SessionConfiguration config = new SessionConfiguration(SessionConfiguration.SESSION_REGULAR,
                         Collections.singletonList(new OutputConfiguration(reader.getSurface())),
-                        getMainExecutor(), configured));
+                        getMainExecutor(), configured);
+                boolean query = getIntent().getBooleanExtra("query", false);
+                if (query && !camera.isSessionConfigurationSupported(config)) {
+                    fail("unsupported session");
+                    return;
+                }
+                report(query ? "CONFIGURE 640x480 supported=true" : "CONFIGURE 640x480");
+                camera.createCaptureSession(config);
             } catch (CameraAccessException | RuntimeException e) { fail("configure " + e); }
         }
         @Override public void onDisconnected(CameraDevice d) { d.close(); fail("disconnected"); }

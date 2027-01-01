@@ -85,6 +85,21 @@ marker. A failure in a standalone mode can still be isolated with the
 commands below. This run tests reuse within a boot. It does not test
 cold starts between modes.
 
+### Query support before capture
+
+Add `--dw-camera-query` to `--dw-camera-suite` to test the public
+`CameraDevice.isSessionConfigurationSupported` API on the exact
+ImageReader surface passed to each capture session. On a prepared
+guest use `sh /system/etc/camera2_probe.bin suite-query`. The app must
+report `CONFIGURE 640x480 supported=true` before each request. A false
+answer or exception fails the run. The host still checks all images
+and disconnects. A successful Binder-only test cannot replace this test.
+
+Rebuild the APK and restage the shell script together for this option.
+The earlier shell rejects the new argument and an older APK omits the
+required support result. Existing single modes and the ordinary suite
+do not issue this query.
+
 ## Closing the camera
 
 In all three modes the app reports its frame result before calling close.

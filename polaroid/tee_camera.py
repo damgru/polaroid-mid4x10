@@ -18,16 +18,17 @@ CAMERA_ERROR = re.compile(
 SHELL_ERROR = re.compile(rb"^MID4X10-camera2-error\r*$", re.M)
 
 
-def check_frames(log, *, jpeg=False, repeat=False):
+def check_frames(log, *, jpeg=False, repeat=False, query=False):
     require(not (jpeg and repeat), "conflicting Camera2 modes")
     pids = PID.findall(log)
     require(len(pids) == 1, "expected one Camera2 client")
     lines = MESSAGE.findall(log)
     require(lines and all(pid == pids[0] for pid, _ in lines), "unexpected Camera2 process")
     events = [msg for _, msg in lines]
+    config = b"CONFIGURE 640x480 supported=true" if query else b"CONFIGURE 640x480"
     if jpeg:
         require(events[:5] == [b"START front 640x480 JPEG", b"DEVICES count=1", b"OPEN front",
-                               b"CONFIGURE 640x480", b"STILL quality=90"] and
+                               config, b"STILL quality=90"] and
                 len(events) == 8 and events[-1] == JPEG_PASS, "incomplete Camera2 JPEG")
         image, result = sorted(events[5:7])
         frame = re.fullmatch(rb"RESULT frame=\d+ timestamp=([1-9]\d*) quality=90", result)
@@ -36,7 +37,7 @@ def check_frames(log, *, jpeg=False, repeat=False):
                 "invalid Camera2 JPEG")
         return
     require(events[:5] == [b"START front 640x480 YUV_420_888", b"DEVICES count=1", b"OPEN front",
-                           b"CONFIGURE 640x480", b"REPEAT minimum=8" if repeat else b"BURST 2"],
+                           config, b"REPEAT minimum=8" if repeat else b"BURST 2"],
             "incomplete Camera2 preview")
     results, images, slots = [], [], set()
     stopped = ended = False
@@ -71,8 +72,8 @@ def check_frames(log, *, jpeg=False, repeat=False):
             "Camera2 timestamp mismatch")
 
 
-def check_session(log, *, jpeg=False, repeat=False):
-    check_frames(log, jpeg=jpeg, repeat=repeat)
+def check_session(log, *, jpeg=False, repeat=False, query=False):
+    check_frames(log, jpeg=jpeg, repeat=repeat, query=query)
     events = list(MESSAGE.finditer(log))
     require(not SHELL_ERROR.search(log) and not CAMERA_ERROR.search(log, events[0].start()),
             "Camera2 service or shell error")
@@ -89,7 +90,7 @@ MODE = re.compile(rb"^MID4X10-camera2-mode=([^\r\n]+)\r*\n", re.M)
 SUITE_END = re.compile(rb"^MID4X10-camera2-suite-end\r*\n", re.M)
 
 
-def check_suite(log):
+def check_suite(log, *, query=False):
     starts = list(MODE.finditer(log))
     ends = list(SUITE_END.finditer(log))
     require([m[1] for m in starts] == [b"burst", b"jpeg", b"repeat"] and
@@ -99,14 +100,16 @@ def check_suite(log):
     services = set()
     for start, end in zip(starts, starts[1:] + ends):
         part = log[start.end():end.start()]
-        check_session(part, jpeg=start[1] == b"jpeg", repeat=start[1] == b"repeat")
+        check_session(part, jpeg=start[1] == b"jpeg", repeat=start[1] == b"repeat", query=query)
         services.add(CONNECTED.search(part)[1])
     require(len(services) == 1, "CameraService restarted between launches")
 
 
 class Camera:
-    def __init__(self, *, jpeg=False, repeat=False, suite=False):
+    def __init__(self, *, jpeg=False, repeat=False, suite=False, query=False):
         self.offset = None
+        require(not query or suite, "Camera2 query requires suite")
+        self.query = query
         self.suite = suite
         require(sum((jpeg, repeat, suite)) <= 1, "conflicting Camera2 modes")
         self.jpeg = jpeg
@@ -120,7 +123,8 @@ class Camera:
             verify_desktop(log)
             self.offset = len(log)
             if self.suite:
-                stream.write(b"sh /system/etc/camera2_probe.bin suite || echo MID4X10-camera2-error\n")
+                mode = b"suite-query" if self.query else b"suite"
+                stream.write(b"sh /system/etc/camera2_probe.bin " + mode + b" || echo MID4X10-camera2-error\n")
                 stream.flush()
                 return False
             mode = b" jpeg" if self.jpeg else b" repeat" if self.repeat else b""
@@ -152,6 +156,6 @@ class Camera:
         require(not re.search(rb"avc: +denied.*scontext=u:r:(?:hal_camera_default|cameraserver):", log),
                 "camera SELinux denial")
         if self.suite:
-            check_suite(log[self.offset:])
+            check_suite(log[self.offset:], query=self.query)
         else:
             check_session(log[self.offset:], jpeg=self.jpeg, repeat=self.repeat)

@@ -29,7 +29,7 @@ cmd() {
             case "$*" in
                 *' --ez jpeg true') echo 442 > pid ;;
                 *' --ez repeat true') echo 443 > pid ;;
-                *'/.Probe') echo 441 > pid ;;
+                *'/.Probe'|*'/.Probe --ez query true') echo 441 > pid ;;
                 *) return 2 ;;
             esac ;;
         *) return 2 ;;
@@ -56,7 +56,7 @@ timeout() {
 
 
 class CameraSuiteShellTest(unittest.TestCase):
-    def run_suite(self, fail_pid="", ambiguous="no", list_status="0"):
+    def run_suite(self, fail_pid="", ambiguous="no", list_status="0", mode="suite"):
         with tempfile.TemporaryDirectory() as tmp:
             root = Path(tmp)
             (root / "data/app/test").mkdir(parents=True)
@@ -65,7 +65,7 @@ class CameraSuiteShellTest(unittest.TestCase):
             # Redirect only the two absolute Android paths into the temporary tree.
             script = PROBE.read_text().replace("/system/etc/", "").replace("/data/app/", "data/app/")
             result = subprocess.run(
-                ["bash", "-c", ANDROID + script, "camera2_probe.sh", "suite"],
+                ["bash", "-c", ANDROID + script, "camera2_probe.sh", mode],
                 cwd=root, env={"PATH": "/usr/bin:/bin", "fail_pid": fail_pid, "ambiguous": ambiguous,
                                "list_status": list_status},
                 capture_output=True, text=True, timeout=5)
@@ -92,6 +92,13 @@ class CameraSuiteShellTest(unittest.TestCase):
         self.assertEqual(result.returncode, 7)
         self.assertEqual(len(calls), 1)
         self.assertTrue(calls[0].startswith("package list "))
+
+    def test_query_is_requested_for_each_launch(self):
+        result, calls = self.run_suite(mode="suite-query")
+        self.assertEqual(result.returncode, 0, result.stderr)
+        starts = [call.split("/.Probe")[1] for call in calls if call.startswith("activity start")]
+        self.assertEqual(starts, [" --ez query true", " --ez query true --ez jpeg true",
+                                  " --ez query true --ez repeat true"])
 
     def test_multiple_processes_abort_before_reading_logcat(self):
         result, calls = self.run_suite(ambiguous="yes")

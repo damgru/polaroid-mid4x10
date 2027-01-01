@@ -166,6 +166,19 @@ class CameraTest(unittest.TestCase):
         end = b"MID4X10-camera2-suite-end\r\n"
         suite = first + second + third + end
         check_suite(suite)
+        queried = suite.replace(b"CONFIGURE 640x480", b"CONFIGURE 640x480 supported=true")
+        check_suite(queried, query=True)
+        for incomplete in (suite, queried.replace(b" supported=true", b"", 1),
+                           queried.replace(b"supported=true", b"supported=false")):
+            with self.assertRaises(ValueError):
+                check_suite(incomplete, query=True)
+        with self.assertRaisesRegex(ValueError, "requires"):
+            early(Path("unused"), dw_camera_query=True)
+        with self.assertRaisesRegex(ValueError, "requires"):
+            Camera(query=True)
+        commands = BytesIO()
+        self.assertFalse(Camera(suite=True, query=True).observe(b"MID4X10-window-end\r\n", commands))
+        self.assertIn(b"camera2_probe.bin suite-query ", commands.getvalue())
         for bad in (first + third + end, suite.replace(b"480):", b"450):"), suite.replace(b"450", b"442"),
                     first + second.replace(b"400", b"401") + third + end, suite + end,
                     first + second + third, third + first + second + end, suite + b"MID4X10-camera2-error\n"):

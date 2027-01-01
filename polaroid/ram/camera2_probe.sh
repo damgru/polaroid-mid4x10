@@ -1,8 +1,10 @@
 # Only in the disposable ARM userdebug VM, launched by the console shell.
 set -eu
 suite=0
+query=0
 case "$*" in
     "") set -- ;;
+    suite-query) suite=1; query=1; set -- ;;
     suite) suite=1; set -- ;;
     jpeg) set -- --ez jpeg true ;;
     repeat) set -- --ez repeat true ;;
@@ -24,6 +26,7 @@ case "$installed" in package:/data/app/*/base.apk) ;; *) exit 1 ;; esac
 cmp "$apk" "${installed#package:}"
 cmd package grant --user 0 "$pkg" android.permission.CAMERA
 launch() {
+    if [ "$query" = 1 ]; then set -- --ez query true "$@"; fi
     cmd activity start -W --user 0 -n "$pkg/.Probe" "$@"
     pid=$(pidof "$pkg")
     case "$pid" in ""|*[!0-9]*) exit 1 ;; esac
