@@ -1,0 +1,15 @@
+{
+  "tadu": 2,
+  "id": "t-c4fbd72a-fd62-403a-982c-0b305907b420",
+  "title": "Drain repeating Camera2 images independently of pixel checks after window dequeue timeout",
+  "state": "in_progress",
+  "category": "general",
+  "type": "task",
+  "priority": "high",
+  "kind": "task",
+  "created": "2027-01-01",
+  "started": "2027-01-01",
+  "assignees": [
+    "agent:codex"
+  ]
+}

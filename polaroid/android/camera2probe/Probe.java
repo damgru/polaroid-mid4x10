@@ -25,6 +25,7 @@ import java.io.IOException;
 import java.nio.ByteBuffer;
 import java.util.Arrays;
 import java.util.ArrayList;
+import java.util.concurrent.Semaphore;
 import java.util.concurrent.atomic.AtomicReference;
 
 public final class Probe extends Activity {
@@ -42,7 +43,10 @@ public final class Probe extends Activity {
     private Bitmap copied;
     private final Handler main = new Handler(Looper.getMainLooper());
     private final HandlerThread worker = new HandlerThread(TAG);
-    private Handler pixels;
+    private Handler pixels, input;
+    private HandlerThread drain;
+    // At most eight copied VGA frames (3.52 MiB) await validation.
+    private final Semaphore pending = new Semaphore(8);
     private CameraDevice camera;
     private CameraCaptureSession session;
     private ImageReader reader, yuv;
@@ -72,8 +76,9 @@ public final class Probe extends Activity {
         if (session != null) session.close();
         if (camera != null) camera.close();
         // Keep the planes valid until the last in-flight copy has finished.
-        if (reader != null) pixels.post(reader::close);
+        if (reader != null) input.post(reader::close);
         if (yuv != null) pixels.post(yuv::close);
+        if (drain != null) drain.quitSafely();
         worker.quitSafely();
     }
 
@@ -138,9 +143,15 @@ public final class Probe extends Activity {
             if (done) { opened.close(); return; }
             camera = opened;
             try {
+                input = pixels;
+                if (repeat) {
+                    drain = new HandlerThread("CameraDrain");
+                    drain.start();
+                    input = new Handler(drain.getLooper());
+                }
                 reader = ImageReader.newInstance(Frames.WIDTH, Frames.HEIGHT,
                         jpeg ? ImageFormat.JPEG : ImageFormat.YUV_420_888, jpeg ? 1 : 2);
-                reader.setOnImageAvailableListener(Probe.this::read, pixels);
+                reader.setOnImageAvailableListener(Probe.this::read, input);
                 ArrayList<OutputConfiguration> outputs = new ArrayList<>();
                 outputs.add(new OutputConfiguration(reader.getSurface()));
                 if (paired) {
@@ -250,6 +261,23 @@ public final class Probe extends Activity {
                     v = copy(p[2], false);
                 }
             }
+            if (repeat) {
+                // Keep draining ImageReader while the other thread checks
+                // the previous frame. Never skip an image to catch up.
+                if (!pending.tryAcquire()) throw new IllegalStateException("preview backlog");
+                byte[] cb = u, cr = v;
+                if (!pixels.post(() -> {
+                    try { validate(false, time, data, cb, cr); }
+                    finally { pending.release(); }
+                })) pending.release();
+            } else {
+                validate(blob, time, data, u, v);
+            }
+        } catch (RuntimeException e) { main.post(() -> fail("image " + e)); }
+    }
+
+    private void validate(boolean blob, long time, byte[] data, byte[] u, byte[] v) {
+        try {
             Bitmap bitmap;
             if (blob) {
                 bitmap = ImageDecoder.decodeBitmap(ImageDecoder.createSource(ByteBuffer.wrap(data)),

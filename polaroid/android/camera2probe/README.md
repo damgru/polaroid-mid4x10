@@ -105,6 +105,22 @@ burst and JPEG passed, then repeat failed at configure. The kernel
 reported a 75-page CMA failure for a 307200-byte luma plane. This is
 a separate allocation from the reserved 614400-byte drop buffer.
 
+In the first five-session run without queue retention, four clients
+passed on the same CameraService. The app verified two YUV frames, a
+decoded JPEG, 21 repeating frames and a paired YUV/JPEG exposure.
+During the window test Camera3 timed out waiting for an output buffer
+(error -110). The app reported a failed request and the suite failed.
+The gallery shows the successful repeating preview from this run.
+
+For repeating capture the updated APK copies the planes on a separate
+ImageReader thread. It closes each image before handing the arrays to
+the validation thread, which also handles capture metadata. At most
+eight copied frames can await or undergo validation (3.52 MiB of YUV
+data). An overflow fails the probe. It never substitutes the latest
+frame for a missed one. Single captures still use the original worker.
+Rebuild the APK to test this change. The guest arguments and log format
+are unchanged.
+
 ### Query support before capture
 
 Add `--dw-camera-query` to `--dw-camera-suite` to test the public
