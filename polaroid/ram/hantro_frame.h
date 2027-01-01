@@ -36,3 +36,8 @@ static inline int decoded_predicted(const uint8_t *data, unsigned size)
 {
     return size == HANTRO_CAPTURE && check_tiles(data, VISIBLE, 0, 0, 1);
 }
+
+static inline int decoded_chain(const uint8_t *data, unsigned size, unsigned index)
+{
+    return size == HANTRO_CAPTURE && chain_tiles(data, VISIBLE, 0, 0, index);
+}

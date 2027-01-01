@@ -49,12 +49,16 @@ def idr(index=0):
     return b"".join(slices)
 
 
-def predicted():
-    # One reference P slice, frame_num 1, implicit POC 2. Use the default
-    # list and sliding window, zero QP delta and no deblocking.
-    bits = ue(0) * 3 + "0001" + "000" + ue(0) + ue(1)
-    # P_Skip copies the reference except for the final I_PCM macroblock.
+def predicted(index=1):
+    if not 1 <= index <= 31:
+        raise ValueError("expected P picture index 1..31")
+    # The four-bit frame_num wraps at 16. POC type 2 retains the full
+    # order via FrameNumOffset. Use one sliding reference, no deblocking.
+    bits = ue(0) * 3 + f"{index % 16:04b}" + "000" + ue(0) + ue(1)
+    # Walk left along the last row. P_Skip after I_PCM inherits every
+    # previously changed tile. No trailing skip run in the first P slice.
     blocks = (WIDTH // 16) * (HEIGHT // 16)
-    header = packed(bits + ue(blocks - 1) + ue(30))
+    header = packed(bits + ue(blocks - index) + ue(30))
     pcm = bytes([222]) * 256 + bytes([44]) * 64 + bytes([208]) * 64
-    return nal(0x41, header + pcm + b"\x80")
+    trailing = ue(index - 1) if index > 1 else ""
+    return nal(0x41, header + pcm + packed(trailing + "1"))

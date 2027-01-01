@@ -1,4 +1,4 @@
-"""Replay the two actual Hantro request submissions without a media device."""
+"""Replay Hantro request submissions without a media device."""
 from pathlib import Path
 import os
 import shutil
@@ -20,7 +20,15 @@ HOST = r"""
 #define poll fake_poll
 
 enum { VIDEO = 7, REQUEST = 8, DMA = 9 };
-enum { OK, STALE, CAPTURE_ERROR, OUTPUT_ERROR, SHORT_FRAME, TIMEOUT, WRONG_SLOT };
+enum { OK, STALE, CAPTURE_ERROR, OUTPUT_ERROR, SHORT_FRAME, TIMEOUT, WRONG_SLOT,
+       WRAP_SLOT, STALE_SECOND };
+#ifdef VIDEO_CHAIN
+enum { PICTURES = 32, LAST_FAULT = STALE_SECOND };
+#elif defined(VIDEO_PREDICT)
+enum { PICTURES = 2, LAST_FAULT = WRONG_SLOT };
+#else
+enum { PICTURES = 2, LAST_FAULT = TIMEOUT };
+#endif
 #ifdef VIDEO_PREDICT
 enum { PREDICT = 1 };
 #else
@@ -34,12 +42,17 @@ static void check_picture(const struct v4l2_ctrl_h264_decode_params *p)
     struct v4l2_h264_dpb_entry expected[V4L2_H264_NUM_DPB_ENTRIES] = {0};
     if (PREDICT && frame) {
         assert(p->flags == V4L2_H264_DECODE_PARAM_FLAG_PFRAME);
-        assert(p->nal_ref_idc == 2 && p->frame_num == 1 && !p->idr_pic_id);
-        assert(p->top_field_order_cnt == 2 && p->bottom_field_order_cnt == 2);
+        assert(p->nal_ref_idc == 2 && p->frame_num == frame % 16 && !p->idr_pic_id);
+        int order = 2 * (int)frame;
+        assert(p->top_field_order_cnt == order && p->bottom_field_order_cnt == order);
         assert(p->dec_ref_pic_marking_bit_size == 1);
         expected[0].flags = V4L2_H264_DPB_ENTRY_FLAG_VALID | V4L2_H264_DPB_ENTRY_FLAG_ACTIVE;
         expected[0].fields = V4L2_H264_FRAME_REF;
-        expected[0].reference_ts = 123456000;
+        expected[0].frame_num = (frame - 1) % 16;
+        // The short-term reference has PicNum -1 at the four-bit wrap.
+        expected[0].pic_num = frame == 16 ? UINT32_MAX : expected[0].frame_num;
+        expected[0].top_field_order_cnt = expected[0].bottom_field_order_cnt = order - 2;
+        expected[0].reference_ts = (123456 + (frame - 1) * 40000) * 1000ULL;
         if (fault == OK)
             assert(fwrite(p->dpb, 1, sizeof(p->dpb), stdout) == sizeof(p->dpb));
     } else {
@@ -84,7 +97,8 @@ static int fake_ioctl(int fd, unsigned long op, ...)
         int input = b->type == V4L2_BUF_TYPE_VIDEO_OUTPUT_MPLANE;
         assert(input || b->type == V4L2_BUF_TYPE_VIDEO_CAPTURE_MPLANE);
         int bit = input ? 1 : 2;
-        unsigned slot = PREDICT && !input ? frame : 0;
+        unsigned slot = PREDICT && !input ? frame % 2 : 0;
+        unsigned us = 123456 + frame * 40000;
         if (op == VIDIOC_QBUF) {
             assert(!submitted && !(queued & bit));
             assert(b->index == slot);
@@ -92,11 +106,12 @@ static int fake_ioctl(int fd, unsigned long op, ...)
             if (input) {
                 assert(b->memory == V4L2_MEMORY_MMAP && b->request_fd == REQUEST);
                 assert(b->flags == V4L2_BUF_FLAG_REQUEST_FD);
-                if (PREDICT && fault == OK && !frame) {
+                // Each exported timestamp precedes the next picture's DPB.
+                if (PREDICT && fault == OK && frame + 1 < PICTURES) {
                     uint64_t ns = b->timestamp.tv_sec * 1000000000ULL + b->timestamp.tv_usec * 1000ULL;
                     assert(fwrite(&ns, sizeof(ns), 1, stdout) == 1);
                 }
-                assert(b->timestamp.tv_sec == 0 && b->timestamp.tv_usec == 123456 + frame * 40000);
+                assert(b->timestamp.tv_sec == us / 1000000 && b->timestamp.tv_usec == us % 1000000);
             } else {
                 assert(b->memory == V4L2_MEMORY_DMABUF && !b->flags);
                 assert(b->m.planes->m.fd == DMA + (int)slot);
@@ -110,8 +125,11 @@ static int fake_ioctl(int fd, unsigned long op, ...)
             if (frame && fault == (input ? OUTPUT_ERROR : CAPTURE_ERROR))
                 b->flags |= V4L2_BUF_FLAG_ERROR;
             if (!input) {
-                b->index = fault == WRONG_SLOT ? 0 : slot;
-                b->timestamp.tv_usec = 123456 + (fault == STALE ? 0 : frame * 40000);
+                b->index = slot;
+                if ((fault == WRONG_SLOT && frame == 1) || (fault == WRAP_SLOT && frame == 16))
+                    b->index ^= 1;
+                b->timestamp.tv_sec = fault == STALE_SECOND ? 0 : us / 1000000;
+                b->timestamp.tv_usec = fault == STALE ? 123456 : us % 1000000;
                 b->m.planes->bytesused = HANTRO_CAPTURE - (frame && fault == SHORT_FRAME);
             }
         }
@@ -138,17 +156,29 @@ static int fake_ioctl(int fd, unsigned long op, ...)
 MAIN = r"""
 int main(void)
 {
-    for (fault = OK; fault <= (PREDICT ? WRONG_SLOT : TIMEOUT); ++fault) {
+    for (fault = OK; fault <= LAST_FAULT; ++fault) {
         struct v4l2_plane plane = {.length = 500000, .bytesused = 463228};
         struct v4l2_buffer src = {.type = V4L2_BUF_TYPE_VIDEO_OUTPUT_MPLANE,
             .memory = V4L2_MEMORY_MMAP, .length = 1, .m.planes = &plane};
         streaming = frame = 0;
         configured = queued = submitted = ready = returned = 0;
-        assert(decode_frame(VIDEO, REQUEST, DMA, HANTRO_CAPTURE, &src, 0));
-        assert(frame == 1);
-        int ok = decode_frame(VIDEO, REQUEST, DMA + PREDICT, HANTRO_CAPTURE, &src, 1);
-        assert(ok == (fault == OK));
-        assert(ok ? frame == 2 : submitted);
+        // Frame 16 wraps frame_num. Frame 22 is the first after one second.
+        unsigned stop = fault == OK ? PICTURES : 1;
+        if (fault == WRAP_SLOT)
+            stop = 16;
+        if (fault == STALE_SECOND)
+            stop = 22;
+        for (unsigned index = 0; index < PICTURES; ++index) {
+            assert(frame == index);
+            int dma = DMA + (PREDICT ? index % 2 : 0);
+            int ok = decode_frame(VIDEO, REQUEST, dma, HANTRO_CAPTURE, &src, index);
+            assert(ok == (index < stop));
+            if (!ok) {
+                assert(submitted);
+                break;
+            }
+        }
+        assert(frame == stop);
     }
     return 0;
 }
@@ -162,6 +192,10 @@ class HantroQueueTest(unittest.TestCase):
 
     def test_reference_picture(self):
         self.replay("-DVIDEO_PREDICT")
+
+    def test_reference_chain(self):
+        controls = self.replay("-DVIDEO_PREDICT", "-DVIDEO_CHAIN")
+        self.assertEqual(len(controls), 31 * (8 + 16 * 32))
 
     def replay(self, *flags):
         ram = Path(__file__).resolve().parent / "ram"
@@ -259,4 +293,27 @@ class HantroQueueTest(unittest.TestCase):
                 self.assertEqual(result, ref_dma if case == "match" else dst_dma)
                 self.assertEqual(sym["vb2_find_buffer"] in visited, case != "inactive")
                 self.assertEqual(sym["v4l2_m2m_next_buf"] in visited, case != "match")
+                self.assertIn(sym["vb2_dc_cookie"], visited)
+
+        # Replay each actual output timestamp and its dependent P picture.
+        # The previous capture remains available while the other slot is queued.
+        records = self.replay("-DVIDEO_PREDICT", "-DVIDEO_CHAIN")
+        stride = 8 + len(dpb)
+        self.assertEqual(len(records), 31 * stride)
+        put(0x17000, 3)
+        buffers = (ref, dst)
+        for index in range(1, 32):
+            with self.subTest(picture=index):
+                visited.clear()
+                offset = (index - 1) * stride
+                previous = (index - 1) % 2
+                put(ctx + 0xa10, 2 * index)
+                put(queue + 0xdc, buffers[index % 2] + 712)
+                cpu.mem_write(src + 24, records[offset:offset + 8])
+                call("v4l2_m2m_buf_copy_metadata", src, buffers[previous])
+                cpu.mem_write(ctx + 0x738, records[offset + 8:offset + stride])
+                result = call("hantro_h264_get_ref_buf", ctx, 0)
+                self.assertEqual(result, (ref_dma, dst_dma)[previous])
+                self.assertIn(sym["vb2_find_buffer"], visited)
+                self.assertNotIn(sym["v4l2_m2m_next_buf"], visited)
                 self.assertIn(sym["vb2_dc_cookie"], visited)

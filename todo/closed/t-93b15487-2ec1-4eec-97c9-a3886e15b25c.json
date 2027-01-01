@@ -1,0 +1,20 @@
+{
+  "tadu": 2,
+  "id": "t-93b15487-2ec1-4eec-97c9-a3886e15b25c",
+  "title": "Rotate two Hantro capture slots through 32 H264 pictures and frame number wrap",
+  "state": "done",
+  "category": "general",
+  "type": "task",
+  "priority": "high",
+  "kind": "task",
+  "created": "2027-01-01",
+  "started": "2027-01-01",
+  "assignees": [
+    "agent:codex"
+  ],
+  "closed": "2027-01-01",
+  "result": "Rotate two Hantro capture slots through 32 H264 pictures and frame number wrap",
+  "evidence": [
+    "19 tests passed including 31 ARM reference lookups and FFmpeg pixel verification across 32 frames. Four VISL modes passed, all four board builds rejected absent hardware. Physical DMA untested."
+  ]
+}

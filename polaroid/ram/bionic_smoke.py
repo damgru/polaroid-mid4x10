@@ -126,6 +126,7 @@ def main():
                         help="with --audio, force underruns on QEMU loopback instead of loading the board codec")
     parser.add_argument("--audio", type=Path, help="SD audio build with codec and ALSA loopback modules")
     video_mode = parser.add_mutually_exclusive_group()
+    video_mode.add_argument("--video-chain", action="store_true", help="rotate two VISL slots over 32 pictures")
     video_mode.add_argument("--video-predict", action="store_true", help="submit a referenced P picture to VISL")
     video_mode.add_argument("--video-pair", action="store_true", help="reuse the VISL request for a second IDR")
     parser.add_argument("--video", type=Path, help="SD kernel build with Hantro and VISL test modules")
@@ -152,6 +153,8 @@ def main():
         parser.error("--audio-xrun requires --audio")
     if args.audio and (not args.product or not args.first_stage or args.radio):
         parser.error("--audio requires --product and --first-stage without radio probes")
+    if args.video_chain and not args.video:
+        parser.error("--video-chain requires --video")
     if args.video_predict and not args.video:
         parser.error("--video-predict requires --video")
     if args.video_pair and not args.video:
@@ -350,7 +353,9 @@ def main():
     if args.video:
         if args.video_pair:
             sources.append("-DVIDEO_PAIR")
-        if args.video_predict:
+        if args.video_chain:
+            sources.append("-DVIDEO_CHAIN")
+        if args.video_predict or args.video_chain:
             sources.append("-DVIDEO_PREDICT")
         sources.extend(["-DVIDEO_TEST", Path(__file__).with_name("video_probe.c")])
     if args.mesa:
@@ -513,7 +518,12 @@ def main():
                 extra.append((module.name, 0o100400, module.read_bytes()))
         if args.video:
             import h264_frame
-            extra.append(("idr.bin", 0o100400, h264_frame.idr()))
+            if args.video_chain:
+                for index in range(32):
+                    picture = h264_frame.predicted(index) if index else h264_frame.idr()
+                    extra.append((f"frame-{index}.bin", 0o100400, picture))
+            else:
+                extra.append(("idr.bin", 0o100400, h264_frame.idr()))
             if args.video_pair:
                 extra.append(("idr-next.bin", 0o100400, h264_frame.idr(1)))
             if args.video_predict:
@@ -635,6 +645,8 @@ def main():
             markers.append(b"VISL H264 request and NV12 DMA-BUF capture verified")
             if args.video_pair:
                 markers.append(b"VISL reused one request and DMA-BUF for two timestamps")
+            if args.video_chain:
+                markers.append(b"VISL completed 32 H264 requests in two capture slots")
             if args.video_predict:
                 markers.append(b"VISL accepted H264 reference and distinct capture slots")
         if args.radio:

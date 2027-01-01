@@ -121,17 +121,22 @@ class HantroProbeTest(unittest.TestCase):
 
         with self.assertRaises(ValueError):
             build(Path("."), Path("."), Path("."), pair=True, predict=True)
-        for pair, predict in ((False, False), (True, False), (False, True)):
-            with self.subTest(pair=pair, predict=predict), tempfile.TemporaryDirectory() as tmp:
+        for mode in ("single", "pair", "predict", "chain"):
+            pair, predict, chain = mode == "pair", mode == "predict", mode == "chain"
+            with self.subTest(mode=mode), tempfile.TemporaryDirectory() as tmp:
                 binary = build(Path(os.environ["AVC_AOSP"]), Path(os.environ["AVC_PRODUCT"]),
-                               Path(tmp) / "probe", pair=pair, predict=predict)
+                               Path(tmp) / "probe", pair=pair, predict=predict, chain=chain)
                 blob = binary.read_bytes()
                 self.assertEqual(blob.count(h264_frame.idr()), 1)
                 self.assertEqual(blob.count(h264_frame.idr(1)), int(pair))
                 self.assertEqual(b"two NV12 frames verified" in blob, pair)
-                self.assertEqual(blob.count(h264_frame.predicted()), int(predict))
+                self.assertEqual(blob.count(h264_frame.predicted()), int(predict or chain))
                 self.assertEqual(b"referenced P picture verified" in blob, predict)
-                for forbidden in (b"/visl.ko", b"/idr.bin", b"finit_module"):
+                self.assertEqual(b"32 NV12 pictures verified" in blob, chain)
+                if chain:
+                    sequence = h264_frame.idr() + b"".join(h264_frame.predicted(i) for i in range(1, 32))
+                    self.assertEqual(blob.count(sequence), 1)
+                for forbidden in (b"/visl.ko", b"/frame-", b"/idr.bin", b"finit_module"):
                     self.assertNotIn(forbidden, blob)
                 log = boot(binary)
             self.assertIn(b"V4L2 failure line", log)

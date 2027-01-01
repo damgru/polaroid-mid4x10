@@ -3176,6 +3176,27 @@ or inactive entry selected the current destination instead. This fallback
 explains why successful submission alone cannot validate prediction.
 The test does not execute the hardware or set up an IOMMU mapping.
 
+### H.264 capture rotation
+
+The optional chain starts with one IDR and follows it with 31 dependent
+P pictures. Each replaces one more macroblock, moving left along the last
+row. The client alternates two capture slots, retaining only the previous
+picture. A single request is reused. The four-bit frame number wraps at
+picture index 16 and the timestamp crosses one second at index 22.
+The original single, pair and prediction modes remain available.
+
+```sh
+python3 -B polaroid/android/build_hantro_probe.py "$AOSP" "$PRODUCT" "$NEW_CHAIN_LAB" --chain
+python3 -B polaroid/ram/bionic_smoke.py "$AOSP" "$BUILD/arch/arm/boot/zImage" --first-stage --product "$PRODUCT" --video "$BUILD" --video-chain
+```
+
+All four modes completed in VISL. For the chain, the linked ARM kernel
+lookup above selected the preceding slot 31 times without using the
+destination fallback. The host queue test rejects a wrong slot at wrap
+and an incorrect seconds field. FFmpeg and the C comparator verified
+all 32 NV12 pictures and rejected stale samples. The board client rejects
+a VM without Hantro. These checks do not demonstrate hardware throughput.
+
 ### Framework AVC decoder on Android 17
 
 In two ARM VM starts, mediaswcodec found the AIDL
