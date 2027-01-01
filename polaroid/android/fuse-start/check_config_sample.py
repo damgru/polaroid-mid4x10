@@ -1,4 +1,4 @@
-"""Compile the VM-only WindowManager sample against a fake delayed callback queue."""
+"""Compile the VM-only WindowManager sample and check a dedicated watchdog thread."""
 import argparse
 from pathlib import Path
 import shutil
@@ -20,12 +20,12 @@ def check(aosp, work):
     end = text.index("    private void updateRotationUnchecked", start)
     begin = text.index("final ConfigSample probe =", end)
     finish = text.index("configMs +=", begin)
-    wrapper = text[begin:finish].replace("com.android.internal.os.BackgroundThread.getHandler()", "queue")
+    wrapper = text[begin:finish]
     template = (here / "ConfigTest.java.in").read_text()
     (work / "ConfigTest.java").write_text(
         template.replace("@PROBE@", text[start:end]).replace("@WRAPPER@", wrapper))
     subprocess.run([jdk / "javac", "ConfigTest.java"], cwd=work, check=True, timeout=30)
-    subprocess.run([jdk / "java", "-ea", "ConfigTest"], cwd=work, check=True, timeout=15)
+    subprocess.run([jdk / "java", "-ea", "ConfigTest"], cwd=work, check=True, timeout=35)
 
 
 if __name__ == "__main__":

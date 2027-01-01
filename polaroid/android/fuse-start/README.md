@@ -411,13 +411,24 @@ timed out. Neither run justifies skipping cleanup or changing its order.
 Apply config-sample.patch after rotation-times.patch, rebuild services.jar
 and refresh its preoptimized dependents. For the host check use a clean
 tree and run `python3 -B polaroid/android/fuse-start/check_config_sample.py "$AOSP"`.
-The harness extracts the actual wrapper and sample class. It checks fast
-return, exception propagation, cancellation, stale callbacks and that a
-separate worker reports the calling thread's stack.
+The harness extracts the real wrapper and sample class. It checks fast
+return, exception propagation, worker termination and three samples of a
+blocked caller on a real JDK thread. Allow about 20 seconds for this test.
 
-The diagnostic schedules three callbacks on BackgroundThread at 1.5, 8
-and 20 seconds. MidRotation records configBegin in uptime milliseconds,
+An earlier implementation scheduled callbacks on BackgroundThread.
+A quad ARMv7 run recorded a 19,310 ms configuration call with no
+corresponding stack sample. The first mount timed out at +20,451 ms and
+the provider bound at +20,950 ms. The second mount also timed out even
+though the FUSE thread had started. A third request reached primary
+recovery at +78,830 ms. No stack evidence identifies the cause of the
+long configuration call in that run.
+
+The current diagnostic starts a dedicated thread per measured configuration
+call. It waits until 1.5, 8 and 20 seconds from entry, or until the caller
+signals completion in a finally block. The caller never joins the observer
+under the window lock. MidRotation records configBegin in uptime milliseconds,
 the actual elapsed time at sampling and up to 24 class and method names
-with line numbers. Callbacks that observe completion discard the sample.
-A busy worker may miss the entire call. Thread inspection can perturb
-timing. Keep both patches out of release builds and keep raw logs private.
+with line numbers. An observation that detects completion during stack
+collection is discarded. Thread startup, scheduling and stack inspection
+can perturb timing. Keep both patches out of release builds and keep raw
+logs private.

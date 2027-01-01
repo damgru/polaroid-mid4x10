@@ -1,87 +1,77 @@
-import java.util.ArrayList;
-import java.util.List;
+import java.util.concurrent.CountDownLatch;
+import java.util.concurrent.TimeUnit;
+import java.util.concurrent.atomic.AtomicReference;
 
 public class ConfigTest {
     static class SystemClock {
-        static long now;
-        static long uptimeMillis() { return now; }
+        static long uptimeMillis() { return System.nanoTime() / 1_000_000; }
     }
 
     static class Slog {
-        static final List<String> messages = new ArrayList<>();
+        static final CountDownLatch samples = new CountDownLatch(3);
+        static final AtomicReference<Thread> worker = new AtomicReference<>();
+        static final long[] deadlines = {1500, 8000, 20000};
+        static long begin;
+
         static void i(String tag, String message) {
             assert tag.equals("MidRotation");
-            messages.add(message);
-        }
-    }
-
-    static class Handler {
-        final List<Long> delays = new ArrayList<>();
-        Runnable pending;
-        void postDelayed(Runnable task, long delay) {
-            assert pending == null || pending == task;
-            pending = task;
-            delays.add(delay);
-        }
-        void removeCallbacks(Runnable task) {
-            assert pending == task;
-            pending = null;
+            assert Thread.currentThread().getName().equals("MidConfigSample");
+            worker.compareAndSet(null, Thread.currentThread());
+            assert worker.get() == Thread.currentThread();
+            String prefix = "configBegin=" + begin + " elapsed=";
+            assert message.startsWith(prefix);
+            long elapsed = Long.parseLong(message.substring(prefix.length(),
+                    message.indexOf(' ', prefix.length())));
+            assert elapsed >= deadlines[3 - (int) samples.getCount()];
+            assert message.contains("ConfigTest.update#");
+            assert !message.contains("ConfigTest$ConfigSample.run#");
+            samples.countDown();
         }
     }
 
 @PROBE@
 
-    final Handler queue = new Handler();
-    final long configStart = 400;
-    Runnable stale;
-
     interface Display { void sendNewConfiguration(); }
 
     void update(Display displayContent) {
+        final long configStart = SystemClock.uptimeMillis();
+        Slog.begin = configStart;
         @WRAPPER@
     }
 
-    void examine() {
-        update(() -> stale = queue.pending);
-        assert queue.pending == null;
-        stale.run();
-        assert Slog.messages.isEmpty();
+    static void awaitExit() throws InterruptedException {
+        for (Thread thread : Thread.getAllStackTraces().keySet()) {
+            if (thread.getName().equals("MidConfigSample")) {
+                thread.join(2000);
+                assert !thread.isAlive();
+            }
+        }
+    }
 
-        queue.delays.clear();
+    void examine() throws InterruptedException {
+        update(() -> {});
+        awaitExit();
         try {
-            update(() -> {
-                assert queue.delays.equals(List.of(1500L, 8000L, 20000L));
-                stale.run();
-                assert Slog.messages.isEmpty();
-                stale = queue.pending;
-                for (long delay : queue.delays) {
-                    SystemClock.now = configStart + delay;
-                    Thread worker = new Thread(queue.pending);
-                    worker.start();
-                    try {
-                        worker.join(2000);
-                    } catch (InterruptedException e) {
-                        throw new AssertionError(e);
-                    }
-                    assert !worker.isAlive();
-                    String sample = Slog.messages.get(Slog.messages.size() - 1);
-                    assert sample.startsWith("configBegin=400 elapsed=" + delay + " ");
-                    assert sample.contains("ConfigTest.update#");
-                    assert !sample.contains("ConfigTest$ConfigSample.run#");
-                }
-                throw new IllegalStateException("display failure");
-            });
+            update(() -> { throw new IllegalStateException("display failure"); });
             throw new AssertionError("failure swallowed");
         } catch (IllegalStateException expected) {
             assert expected.getMessage().equals("display failure");
         }
-        assert queue.pending == null;
-        stale.run();
-        assert Slog.messages.size() == 3;
+        awaitExit();
+        assert Slog.samples.getCount() == 3;
+        update(() -> {
+            try {
+                assert Slog.samples.await(28, TimeUnit.SECONDS);
+            } catch (InterruptedException e) {
+                throw new AssertionError(e);
+            }
+        });
+        awaitExit();
+        assert !Slog.worker.get().isAlive();
     }
 
-    public static void main(String[] args) {
+    public static void main(String[] args) throws Exception {
         new ConfigTest().examine();
-        System.out.println("PASS owner samples, fast return, stale callback and exception cleanup");
+        System.out.println("PASS three owner samples, fast return, exception cleanup and worker exit");
     }
 }

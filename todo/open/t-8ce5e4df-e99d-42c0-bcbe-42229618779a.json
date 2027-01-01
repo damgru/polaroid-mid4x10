@@ -13,6 +13,7 @@
     "agent:codex"
   ],
   "notes": [
-    "Host callback harness passed and services DEX contains the probe. All 58 staged files and 25 dependent services verified. ARMv7 instrumented guest started."
+    "Host callback harness passed and services DEX contains the probe. All 58 staged files and 25 dependent services verified. ARMv7 instrumented guest started.",
+    "Shared BackgroundThread missed a 19310 ms configuration call. Switched diagnostic to a dedicated worker with cancellation in finally. JDK real-time three-sample test passed. Verified DEX, 58 staged files and 25 dependencies, booted the new probe in QEMU for observation."
   ]
 }

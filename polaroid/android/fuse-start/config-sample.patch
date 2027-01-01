@@ -1,12 +1,13 @@
 --- a/services/core/java/com/android/server/wm/WindowManagerService.java
 +++ b/services/core/java/com/android/server/wm/WindowManagerService.java
-@@ -5112,2 +5112,29 @@
+@@ -5112,2 +5112,42 @@
 
 +    // Diagnostic build only. Do not query the owner while holding another WM lock.
 +    private static final class ConfigSample implements Runnable {
 +        private final Thread mOwner = Thread.currentThread();
 +        private final long mBegin;
-+        private volatile boolean mDone;
++        private final java.util.concurrent.CountDownLatch mDone =
++                new java.util.concurrent.CountDownLatch(1);
 +
 +        ConfigSample(long begin) {
 +            mBegin = begin;
@@ -14,10 +15,22 @@
 +
 +        @Override
 +        public void run() {
-+            if (mDone) return;
++            try {
++                for (long offset : new long[] {1500, 8000, 20000}) {
++                    final long wait = mBegin + offset - SystemClock.uptimeMillis();
++                    if (mDone.await(wait, java.util.concurrent.TimeUnit.MILLISECONDS)) return;
++                    sample();
++                }
++            } catch (InterruptedException interrupted) {
++                Thread.currentThread().interrupt();
++            }
++        }
++
++        private void sample() {
++            if (mDone.getCount() == 0) return;
 +            final long elapsed = SystemClock.uptimeMillis() - mBegin;
 +            final StackTraceElement[] frames = mOwner.getStackTrace();
-+            if (mDone) return;
++            if (mDone.getCount() == 0) return;
 +
 +            final StringBuilder trace = new StringBuilder();
 +            for (int i = 0; i < Math.min(24, frames.length); ++i) {
@@ -30,18 +43,14 @@
 +    }
 +
      private void updateRotationUnchecked(boolean alwaysSendConfiguration, boolean forceRelayout) {
-@@ -5161,3 +5188,13 @@
+@@ -5161,3 +5201,9 @@
                              final long configStart = SystemClock.uptimeMillis();
 -                            displayContent.sendNewConfiguration();
 +                            final ConfigSample probe = new ConfigSample(configStart);
-+                            final Handler sampler = com.android.internal.os.BackgroundThread.getHandler();
-+                            sampler.postDelayed(probe, 1500);
-+                            sampler.postDelayed(probe, 8000);
-+                            sampler.postDelayed(probe, 20000);
++                            new Thread(probe, "MidConfigSample").start();
 +                            try {
 +                                displayContent.sendNewConfiguration();
 +                            } finally {
-+                                probe.mDone = true;
-+                                sampler.removeCallbacks(probe);
++                                probe.mDone.countDown();
 +                            }
                              configMs += SystemClock.uptimeMillis() - configStart;
