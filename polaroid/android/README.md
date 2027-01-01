@@ -3445,7 +3445,13 @@ paths. The primary input policy permits one active stream. Only the MID4X10 mixe
 receive no writes. The worker applies the route after PCM open. The
 stream lock serializes changes with the Binder thread. The code checks
 the direction-specific idle state, changes paths through that state and verifies readback.
-Standby, disconnect and shutdown release the route. A failed live switch
+Standby, disconnect and shutdown read the mixer before releasing a route.
+If the active label changed, the HAL drops its handle without writing OFF.
+It remembers the acquired label across a failed live switch. An unreadable
+control during release still gets an OFF attempt because the MID driver
+can require this to recover from a power-down fault. Readback cannot
+distinguish two users of the same label or prevent a concurrent mixer
+write between the check and release. A failed live switch
 must be selected again. An ordinary pause and resume keeps the route.
 
 After a codec reset, a repeated start or selection of the same active

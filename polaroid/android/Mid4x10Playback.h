@@ -81,7 +81,15 @@ class Mid4x10Playback {
     }
 
     bool release() {
-        if (mControl && !write(mOffLabel)) return false;
+        if (mControl) {
+            // A different active label belongs to another route. An unreadable
+            // control can indicate a codec fault requiring an explicit OFF.
+            const char* current = readLabel();
+            if ((!current || std::strcmp(current, mActiveLabel) == 0 ||
+                 std::strcmp(current, mOffLabel) == 0) && !write(mOffLabel)) {
+                return false;
+            }
+        }
         mControl = nullptr;
         mMixer.reset();
         return true;
@@ -109,7 +117,8 @@ class Mid4x10Playback {
             mControl = nullptr;  // Never take over another user's active route.
             return false;
         }
-        if (!write(activeLabel(next))) {
+        mActiveLabel = activeLabel(next);
+        if (!write(mActiveLabel)) {
             release();
             return false;
         }
@@ -121,6 +130,7 @@ class Mid4x10Playback {
     std::unique_ptr<struct mixer, decltype(&mixer_close)> mMixer{nullptr, mixer_close};
     struct mixer_ctl* mControl = nullptr;
     const char* mOffLabel = nullptr;
+    const char* mActiveLabel = nullptr;
 };
 
 }  // namespace aidl::android::hardware::audio::core::primary

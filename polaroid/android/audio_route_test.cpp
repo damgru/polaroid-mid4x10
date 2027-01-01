@@ -189,5 +189,45 @@ int main() {
         assert(mic.start() && captureIndex == 1);
         assert(output.stop() && mic.stop());
     }
+    writes.clear();
+    {
+        Route mic, output;
+        assert(mic.select(Path::MainMic) && mic.start());
+        assert(output.select(Path::Speaker) && output.start());
+        captureIndex = 2;  // A new client selected Hands Free Mic.
+        playbackIndex = 4;
+        assert(mic.stop() && captureIndex == 2);
+        // Switching to the new owner's path must not first switch it off.
+        assert(!output.select(Path::Headphones) && playbackIndex == 4);
+    }
+    assert(captureIndex == 2 && playbackIndex == 4 && !opened);
+    assert((writes == std::vector<std::string>{"Main Mic", "SPK"}));
+    captureIndex = playbackIndex = 0;
+    writes.clear();
+    {
+        Route mic;
+        assert(mic.select(Path::MainMic) && mic.start());
+        captureIndex = 3;  // Destruction must preserve BT Sco Mic too.
+    }
+    assert(captureIndex == 3 && writes.size() == 1 && !opened);
+    captureIndex = 0;
+    {
+        Route mic;
+        assert(mic.select(Path::MainMic) && mic.start());
+        failCaptureOff = true;
+        assert(!mic.select(Path::Off));
+        failCaptureOff = false;
+        captureIndex = -1;  // A codec fault requires an explicit power-down retry.
+        assert(mic.stop() && captureIndex == 0 && writes.back() == "MIC OFF");
+    }
+    {
+        Route output;
+        assert(output.select(Path::Speaker) && output.start());
+        failPlaybackOff = true;
+        assert(!output.select(Path::Headphones));
+        failPlaybackOff = false;
+        // The requested path is now Failed, but the speaker is still ours.
+        assert(output.stop() && playbackIndex == 0 && writes.back() == "OFF");
+    }
     assert(!opened);
 }

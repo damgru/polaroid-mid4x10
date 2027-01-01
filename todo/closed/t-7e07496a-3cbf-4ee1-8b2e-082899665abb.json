@@ -1,0 +1,20 @@
+{
+  "tadu": 2,
+  "id": "t-7e07496a-3cbf-4ee1-8b2e-082899665abb",
+  "title": "Preserve reassigned MID capture and playback routes on stream release",
+  "state": "done",
+  "category": "general",
+  "type": "task",
+  "priority": "high",
+  "kind": "task",
+  "created": "2027-01-01",
+  "started": "2027-01-01",
+  "assignees": [
+    "agent:codex"
+  ],
+  "closed": "2027-01-01",
+  "result": "Preserve reassigned MID capture and playback routes on stream release",
+  "evidence": [
+    "Reproduced stop clearing Hands Free Mic. After fix, direct stop, destruction, live switch and failed OFF retry pass. Host audio suite 33 tests, 7 skipped. Rebuilt ARM StreamPrimary, ModulePrimary and AIDL binary against ten product mixer imports. No hardware claim."
+  ]
+}
