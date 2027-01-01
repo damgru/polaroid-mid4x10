@@ -90,6 +90,21 @@ A failure in a standalone mode can still be isolated with the
 commands below. This run tests reuse within a boot. It does not test
 cold starts between modes.
 
+### Five sessions per boot
+
+Use `--dw-camera-all` with `--dw-camera2 PROVIDER APK` and the JPEG
+allocator. On a prepared VM use `sh /system/etc/camera2_probe.bin suite-all`.
+Restage the shell and current APK. Older scripts reject this new argument.
+The original suite still runs three sessions. The extended suite queries
+support for every session and runs burst, JPEG, repeat, paired capture
+and finally repeat with two PixelCopy comparisons. It requires five
+distinct clients, one camera service and five clean disconnects.
+
+On the first three-session ARM run with the persistent CIF drop buffer,
+burst and JPEG passed, then repeat failed at configure. The kernel
+reported a 75-page CMA failure for a 307200-byte luma plane. This is
+a separate allocation from the reserved 614400-byte drop buffer.
+
 ### Query support before capture
 
 Add `--dw-camera-query` to `--dw-camera-suite` to test the public

@@ -27,6 +27,7 @@ cmd() {
         'package grant'|'activity force-stop') ;;
         'activity start')
             case "$*" in
+                *' --ez query true --ez window true --ez repeat true') echo 445 > pid ;;
                 *' --ez paired true') echo 444 > pid ;;
                 *' --ez jpeg true') echo 442 > pid ;;
                 *' --ez repeat true') echo 443 > pid ;;
@@ -112,6 +113,32 @@ class CameraSuiteShellTest(unittest.TestCase):
         starts = [call.split("/.Probe")[1] for call in calls if call.startswith("activity start")]
         self.assertEqual(starts, [" --ez query true", " --ez query true --ez jpeg true",
                                   " --ez query true --ez repeat true"])
+
+    def test_all_modes_in_one_install(self):
+        result, calls = self.run_suite(mode="suite-all")
+        self.assertEqual(result.returncode, 0, result.stderr)
+        self.assertEqual(sum(call.startswith("package install ") for call in calls), 1)
+        self.assertEqual([call.split()[1] for call in calls if call.startswith("activity ")],
+                         ["start"] + ["force-stop", "start"] * 4)
+        starts = [call.split("/.Probe")[1] for call in calls if call.startswith("activity start")]
+        self.assertEqual(starts, [" --ez query true" + flags for flags in
+                                  ("", " --ez jpeg true", " --ez repeat true", " --ez paired true",
+                                   " --ez window true --ez repeat true")])
+        expected = []
+        for pid, mode in enumerate(("burst", "jpeg", "repeat", "paired", "window"), 441):
+            expected.extend([
+                f"MID4X10-camera2-mode={mode}",
+                f"MID4X10-camera2-pid={pid}",
+                f"I/MidCamera2Probe(  {pid}): START current",
+                f"I/CameraService(  400): disconnect: Disconnected client for camera 1 for PID {pid}",
+            ])
+        self.assertEqual(result.stdout.splitlines(), expected + ["MID4X10-camera2-suite-end"])
+
+    def test_all_requires_final_disconnect(self):
+        result, _ = self.run_suite(mode="suite-all", fail_pid="445")
+        self.assertEqual(result.returncode, 124, result.stderr)
+        self.assertIn("MID4X10-camera2-pid=445", result.stdout)
+        self.assertNotIn("MID4X10-camera2-suite-end", result.stdout)
 
     def test_multiple_processes_abort_before_reading_logcat(self):
         result, calls = self.run_suite(ambiguous="yes")

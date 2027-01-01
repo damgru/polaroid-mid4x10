@@ -103,10 +103,12 @@ MODE = re.compile(rb"^MID4X10-camera2-mode=([^\r\n]+)\r*\n", re.M)
 SUITE_END = re.compile(rb"^MID4X10-camera2-suite-end\r*\n", re.M)
 
 
-def check_suite(log, *, query=False):
+def check_suite(log, *, query=False, all_modes=False):
     starts = list(MODE.finditer(log))
     ends = list(SUITE_END.finditer(log))
     modes = [b"burst", b"jpeg", b"repeat"]
+    if all_modes:
+        modes.extend([b"paired", b"window"])
     require([m[1] for m in starts] == modes[:len(starts)] and len(ends) <= 1,
             "unexpected Camera2 suite order")
     services = set()
@@ -123,21 +125,24 @@ def check_suite(log, *, query=False):
                     if re.fullmatch(rb"FAIL request [0-9]{1,3}", msg):
                         raise ValueError(msg.decode("ascii"))
                     raise ValueError("app reported failure")
-            check_session(part, jpeg=mode == "jpeg", repeat=mode == "repeat", query=query)
+            check_session(part, jpeg=mode == "jpeg", repeat=mode in ("repeat", "window"),
+                          query=query or all_modes, paired=mode == "paired", window=mode == "window")
             services.add(CONNECTED.search(part)[1])
         except ValueError as error:
             failures.append(f"{mode} ({error})")
     require(not failures, "Camera2 failures in " + ", ".join(failures))
-    require(len(starts) == 3 and ends and starts[-1].end() < ends[0].start() and not SHELL_ERROR.search(log),
+    require(len(starts) == len(modes) and ends and starts[-1].end() < ends[0].start() and not SHELL_ERROR.search(log),
             "incomplete Camera2 suite")
     clients = PID.findall(log)
-    require(len(set(clients)) == 3 and len(clients) == 3, "expected three Camera2 clients")
+    require(len(set(clients)) == len(clients) == len(modes), "expected distinct Camera2 clients")
     require(len(services) == 1, "CameraService restarted between launches")
 
 
 class Camera:
-    def __init__(self, *, jpeg=False, repeat=False, suite=False, query=False, paired=False, window=False):
+    def __init__(self, *, jpeg=False, repeat=False, suite=False, query=False, paired=False, window=False, all_modes=False):
         self.offset = None
+        self.all_modes = all_modes
+        suite = suite or all_modes
         require(not query or suite, "Camera2 query requires suite")
         require(not window or repeat, "Camera2 window requires repeating preview")
         self.window = window
@@ -156,7 +161,7 @@ class Camera:
             verify_desktop(log)
             self.offset = len(log)
             if self.suite:
-                mode = b"suite-query" if self.query else b"suite"
+                mode = b"suite-all" if self.all_modes else b"suite-query" if self.query else b"suite"
                 stream.write(b"sh /system/etc/camera2_probe.bin " + mode + b" || echo MID4X10-camera2-error\n")
                 stream.flush()
                 return False
@@ -196,7 +201,7 @@ class Camera:
         require(not re.search(rb"avc: +denied.*scontext=u:r:(?:hal_camera_default|cameraserver):", log),
                 "camera SELinux denial")
         if self.suite:
-            check_suite(log[self.offset:], query=self.query)
+            check_suite(log[self.offset:], query=self.query, all_modes=self.all_modes)
         else:
             check_session(log[self.offset:], jpeg=self.jpeg, repeat=self.repeat, paired=self.paired,
                           window=self.window)

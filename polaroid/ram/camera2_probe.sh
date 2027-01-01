@@ -4,8 +4,9 @@ suite=0
 query=0
 case "$*" in
     "") set -- ;;
-    suite-query) suite=1; query=1; set -- ;;
-    suite) suite=1; set -- ;;
+    suite-all) suite=1; query=1; set -- burst jpeg repeat paired window ;;
+    suite-query) suite=1; query=1; set -- burst jpeg repeat ;;
+    suite) suite=1; set -- burst jpeg repeat ;;
     paired) set -- --ez paired true ;;
     jpeg) set -- --ez jpeg true ;;
     window) set -- --ez window true --ez repeat true ;;
@@ -42,11 +43,13 @@ fi
 # Keep one installation and one camera service, but give each mode a
 # fresh process. Filter replayed logcat history to the current launch.
 set -o pipefail
-for mode in burst jpeg repeat; do
+for mode do
     echo "MID4X10-camera2-mode=$mode"
+    if [ "$mode" != burst ]; then cmd activity force-stop --user 0 "$pkg"; fi
     case "$mode" in
         burst) launch ;;
-        *) cmd activity force-stop --user 0 "$pkg"; launch --ez "$mode" true ;;
+        window) launch --ez window true --ez repeat true ;;
+        *) launch --ez "$mode" true ;;
     esac
     timeout 240 logcat -v brief --print -m 1 -e "Disconnected client for camera 1 for PID ${pid}([^0-9]|$)" \
         -s MidCamera2Probe:I CameraService:I MidCameraHAL:E CameraDeviceClient:E \

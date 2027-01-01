@@ -1,0 +1,15 @@
+{
+  "tadu": 2,
+  "id": "t-4a1b67cc-676c-49d9-8e48-49344177e023",
+  "title": "Reuse three CIF capture buffers between virtual camera sessions after 75-page CMA failure",
+  "state": "in_progress",
+  "category": "general",
+  "type": "task",
+  "priority": "high",
+  "kind": "task",
+  "created": "2027-01-01",
+  "started": "2027-01-01",
+  "assignees": [
+    "agent:codex"
+  ]
+}

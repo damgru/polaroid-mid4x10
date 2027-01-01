@@ -553,7 +553,8 @@ def boot(tmp, build, work, card, path, r2, base, blob, *, radio=False, trace_rng
          storage_trace=False, wakeup_stats=False, quad=False, loader_regs=None, shared=None,
          trust_nomap=False, dw_card=False, lvds=False, brightness=False, stock_preload=False, early_home=False,
          web_video=False, web_window=False, pmic_state=None, camera2=False, camera_jpeg=False, camera_repeat=False,
-         camera_suite=False, camera_query=False, camera_paired=False, camera_window=False):
+         camera_suite=False, camera_query=False, camera_paired=False, camera_window=False, camera_all=False):
+    camera_suite = camera_suite or camera_all
     require(not camera_window or camera_repeat, "Camera2 window requires repeating preview")
     require(not camera_paired or (camera2 and not (camera_suite or camera_repeat or camera_jpeg)),
             "invalid paired Camera2 mode")
@@ -573,7 +574,7 @@ def boot(tmp, build, work, card, path, r2, base, blob, *, radio=False, trace_rng
     if camera2:
         from tee_camera import Camera
         video = Camera(jpeg=camera_jpeg, repeat=camera_repeat, suite=camera_suite,
-                       query=camera_query, paired=camera_paired, window=camera_window)
+                       query=camera_query, paired=camera_paired, window=camera_window, all_modes=camera_all)
     if web_video:
         from tee_webvideo import Video
         require(early_home and desktop and lvds, "web video needs the early DW desktop")
@@ -602,7 +603,8 @@ def boot(tmp, build, work, card, path, r2, base, blob, *, radio=False, trace_rng
                     "missing TLB or Rockchip render marker at desktop boot")
     if camera2:
         video.verify(normal)
-        print("PASS Camera2 repeating preview and two rendered window patterns" if camera_window else
+        print("PASS five Camera2 sessions including paired output and window samples" if camera_all else
+              "PASS Camera2 repeating preview and two rendered window patterns" if camera_window else
               "PASS Camera2 paired YUV and JPEG from one capture" if camera_paired else
               "PASS Camera2 burst, JPEG and repeating preview in one boot" if camera_suite else
               "PASS Camera2 repeating preview and sequence completion" if camera_repeat else

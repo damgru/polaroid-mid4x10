@@ -1366,7 +1366,8 @@ def early(build, *, memory=False, full_stock=None, irq=False, timer=False, pid1=
           dw_stock_preload=False, dw_early_home=False, dw_web_video=False, dw_fence_composer=None,
           dw_web_window=False, dw_require_render=False, dw_pmic_state=None, dw_camera2=None, dw_camera_jpeg=False,
           dw_camera_repeat=False, dw_camera_suite=False, dw_camera_query=False, dw_camera_paired=False,
-          dw_camera_window=False):
+          dw_camera_window=False, dw_camera_all=False):
+    dw_camera_suite = dw_camera_suite or dw_camera_all
     require(not dw_camera_window or dw_camera_repeat, "Camera2 window requires --dw-camera-repeat")
     require(not dw_camera_paired or (dw_camera2 and not (dw_camera_suite or dw_camera_repeat or dw_camera_jpeg)),
             "paired capture requires --dw-camera2 without other modes")
@@ -1813,7 +1814,7 @@ def early(build, *, memory=False, full_stock=None, irq=False, timer=False, pid1=
                                            web_video=dw_web_video, web_window=dw_web_window, camera2=bool(dw_camera2),
                                            camera_jpeg=dw_camera_jpeg, camera_repeat=dw_camera_repeat,
                                            camera_suite=dw_camera_suite, camera_query=dw_camera_query,
-                                           camera_paired=dw_camera_paired, camera_window=dw_camera_window,
+                                           camera_paired=dw_camera_paired, camera_window=dw_camera_window, camera_all=dw_camera_all,
                                            pmic_state=dw_pmic_state,
                                            radio=bool(qemu_radio), trace_rng=qemu_rng is not None and not dw_withhold_rng,
                                            h5_client=qemu_h5_client is not None,
@@ -1955,6 +1956,8 @@ if __name__ == "__main__":
                         help="require YUV and JPEG from one Camera2 capture with a support query")
     parser.add_argument("--dw-camera-query", action="store_true",
                         help="require CameraDevice session support queries in all three suite modes")
+    parser.add_argument("--dw-camera-all", action="store_true",
+                        help="query and run burst, JPEG, repeat, paired and window checks in one boot")
     parser.add_argument("--dw-camera-suite", action="store_true",
                         help="run burst, JPEG and repeating Camera2 checks in one boot")
     parser.add_argument("--dw-camera-window", action="store_true",
@@ -2078,7 +2081,7 @@ if __name__ == "__main__":
               dw_camera2=args.dw_camera2, dw_camera_jpeg=args.dw_camera_jpeg,
               dw_camera_repeat=args.dw_camera_repeat, dw_camera_suite=args.dw_camera_suite,
               dw_camera_query=args.dw_camera_query, dw_camera_paired=args.dw_camera_paired,
-              dw_camera_window=args.dw_camera_window,
+              dw_camera_window=args.dw_camera_window, dw_camera_all=args.dw_camera_all,
               dw_web_window=args.dw_web_window, dw_require_render=args.dw_require_render,
               dw_brightness=args.dw_brightness, dw_backlight=args.dw_backlight, dw_lvds=args.dw_lvds,
               dw_lvds_mesa=args.dw_lvds_mesa, dw_lvds_gralloc=args.dw_lvds_gralloc,

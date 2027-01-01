@@ -234,6 +234,30 @@ class CameraTest(unittest.TestCase):
         check_suite(suite)
         queried = suite.replace(b"CONFIGURE 640x480", b"CONFIGURE 640x480 supported=true")
         check_suite(queried, query=True)
+        paired = mode(b"paired", b"501", [b"START front 640x480 YUV_420_888+JPEG", *common,
+                      b"STILL quality=90", b"RESULT frame=0 timestamp=91 quality=90",
+                      b"IMAGE bytes=460800 timestamp=91 slot=0", b"JPEG bytes=13025 timestamp=91 decoded=640x480",
+                      b"PASS front 640x480 YUV_420_888+JPEG frames=1 quality=90"])
+        window = mode(b"window", b"502", repeated + [b"STOP", b"SEQUENCE last=7",
+                      b"WINDOW pixels=307200 timestamp=1 slot=0", b"WINDOW pixels=307200 timestamp=2 slot=1",
+                      b"PASS front 640x480 YUV_420_888 repeating=8"])
+        batch = (first + second + third + paired + window + end).replace(
+            b"CONFIGURE 640x480", b"CONFIGURE 640x480 supported=true")
+        check_suite(batch, all_modes=True)
+        for bad in (queried, batch.replace(b"502", b"501"), batch.replace(b"307200", b"307199"),
+                    batch.replace(b"supported=true", b"supported=false", 1),
+                    batch.replace(b"timestamp=91 slot=0", b"timestamp=92 slot=0")):
+            with self.assertRaises(ValueError):
+                check_suite(bad, all_modes=True)
+        with self.assertRaises(ValueError):
+            check_suite(batch, query=True)
+        with self.assertRaises(ValueError):
+            Camera(all_modes=True, jpeg=True)
+        with self.assertRaises(ValueError):
+            early(Path("unused"), dw_camera_all=True)
+        stream = BytesIO()
+        self.assertFalse(Camera(all_modes=True).observe(b"MID4X10-window-end\r\n", stream))
+        self.assertIn(b"camera2_probe.bin suite-all ", stream.getvalue())
         for incomplete in (suite, queried.replace(b" supported=true", b"", 1),
                            queried.replace(b"supported=true", b"supported=false")):
             with self.assertRaises(ValueError):
