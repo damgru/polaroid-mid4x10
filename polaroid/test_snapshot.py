@@ -30,6 +30,23 @@ class SnapshotTest(unittest.TestCase):
             self.assertEqual((pin >> 8, pin & 15), (10, 1))
             self.assertEqual(pins[start:start + 3], (0, (pin >> 4) & 15, 1))
 
+    @unittest.skipUnless(os.getenv("SD_SNAPSHOT_BUILD"), "requires diskless probe tree")
+    def test_isolated_mux(self):
+        src = Path(os.environ["SD_SNAPSHOT_BUILD"]) / "rk3126-midb147pce51-probe.dtb"
+        check_snapshot(src, iomux=True)
+        with self.assertRaises(ValueError):
+            check_snapshot(self.tree, iomux=True)
+        with tempfile.TemporaryDirectory() as tmp:
+            tree = Path(tmp) / "mux.dtb"
+            for args in (["s", BUS, "status", "okay"],
+                         ["s", "/serial@20064000", "status", "okay"],
+                         ["s", "/mmc@10218000", "status", "okay"],
+                         ["x", "/syscon@20008000", "reg", "20000000", "1000"]):
+                tree.write_bytes(src.read_bytes())
+                subprocess.run(["fdtput", "-t", args[0], tree, *args[1:]], check=True)
+                with self.subTest(args=args), self.assertRaises(ValueError):
+                    check_snapshot(tree, iomux=True)
+
     def test_reject_unsafe_changes(self):
         with tempfile.TemporaryDirectory() as tmp:
             tree = Path(tmp) / "changed.dtb"

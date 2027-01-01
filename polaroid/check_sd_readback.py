@@ -109,7 +109,7 @@ if __name__ == "__main__":
                         help="validate the diskless SD wait kernel, PID 1 and boot slots before reader access")
     parser.add_argument("--zero-gaps", action="store_true",
                         help="also check every unused byte in the diskless probe reference")
-    parser.add_argument("--snapshot", choices=("radio", "camera"), help="require an AXP192 diagnostic with --probe")
+    parser.add_argument("--snapshot", choices=("radio", "camera", "iomux"), help="require a GRF or AXP192 diagnostic with --probe")
     parser.add_argument("--panel", action="store_true", help="expect the LVDS probe with --probe")
     parser.add_argument("--reference-only", action="store_true", help="check --probe without a device")
     parser.add_argument("reader", nargs="?", help="whole disk name from /sys/class/block")

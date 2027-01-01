@@ -130,6 +130,16 @@ class ProbeConfigTest(unittest.TestCase):
                        loaded + missing * 2, loaded + missing + b"MIDB147PCE51: AXP192 00 00\n"):
             with self.assertRaises(ValueError):
                 check_wait_log(good[:start] + report + good[start:], snapshot=True)
+        iomux = b"MIDB147PCE51: IOMUX unavailable\r\n"
+        iomux_log = good[:start] + loaded + iomux + good[start:]
+        check_wait_log(iomux_log, snapshot="iomux")
+        for profile in ("radio", "camera"):
+            with self.subTest(profile=profile), self.assertRaises(ValueError):
+                check_wait_log(iomux_log, snapshot=profile)
+        for report in (loaded, iomux, iomux + loaded, loaded * 2 + iomux, loaded + iomux * 2,
+                       loaded + missing, loaded + iomux + missing, loaded + b"MIDB147PCE51: IOMUX 00\n"):
+            with self.subTest(report=report), self.assertRaises(ValueError):
+                check_wait_log(good[:start] + report + good[start:], snapshot="iomux")
         for bad in (good * 2, good.replace(b"8 x3", b"7 x3"), good + b"requesting reboot",
                     good + b"Kernel panic", good + b"probe failed", good + b"Restarting system"):
             with self.assertRaises(ValueError):

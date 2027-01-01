@@ -11,7 +11,7 @@ PMIC = BUS + "/pmic@34"
 GROUP = "/pinctrl/i2c0/i2c0-xfer"
 
 
-def check_snapshot(tree):
+def check_snapshot(tree, *, iomux=False):
     def get(*args):
         return subprocess.check_output(["fdtget", *args], text=True).split()
 
@@ -22,6 +22,13 @@ def check_snapshot(tree):
     for addr in ("mmc@10214000", "mmc@10218000", "mmc@1021c000", "serial@20064000",
                  "i2c@20056000", "i2c@2005a000", "i2c@2005e000"):
         require(string("/" + addr, "status") == ["disabled"], f"unexpected active {addr}")
+    if iomux:
+        grf = "/syscon@20008000"
+        require(string(BUS, "status") == ["disabled"] and not get("-l", tree, BUS),
+                "IOMUX must not probe I2C0")
+        require(string(grf, "compatible") == ["rockchip,rk3128-grf", "syscon", "simple-mfd"]
+                and cells(tree, grf, "reg") == (0x20008000, 0x1000), "unexpected GRF")
+        return
     require(get("-l", tree, BUS) == ["pmic@34"] and not get("-l", tree, PMIC)
             and set(get("-p", tree, PMIC)) == {"compatible", "reg"}
             and string(PMIC, "compatible") == ["polaroid,mid4x10-axp192-snapshot"]

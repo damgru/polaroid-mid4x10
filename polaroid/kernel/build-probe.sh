@@ -64,7 +64,7 @@ targets=(zImage)
 if $snapshot; then
     name=rk3126-midb147pce51-snapshot
     targets+=(modules)
-    for option in MODULES I2C I2C_RK3X; do
+    for option in MODULES I2C I2C_RK3X MFD_SYSCON; do
         grep -Fxq "CONFIG_$option=y" "$out/.config"
     done
     if grep -Eq '^CONFIG_(MFD_AXP20X.*|I2C_CHARDEV|USB_DUMMY_HCD)=[ym]' "$out/.config"; then
@@ -83,6 +83,12 @@ if $snapshot; then
     python3 -B "$here/../check_snapshot.py" "$out/$name.dtb"
     "${build[@]}" M="$here/axp192" MO="$out/axp192" MID4X10_SNAPSHOT_ONLY=1 modules
     test -s "$out/axp192/mid4x10_snapshot.ko"
+    "${build[@]}" M="$here/iomux" MO="$out/iomux" modules
+    test -s "$out/iomux/mid4x10_iomux.ko"
+    # The mux-only profile uses the original probe tree with I2C0 off.
+    clang -E -nostdinc -I "$src/include" -I "$src/arch/arm/boot/dts/rockchip" \
+        -undef -D__DTS__ -x assembler-with-cpp "$here/rk3126-midb147pce51-probe.dts" |
+        dtc -I dts -O dtb -o "$out/rk3126-midb147pce51-probe.dtb" -
 fi
 "$here/check-rk312x.sh" linked "$out"
 python3 -B "$here/../ram/smoke.py" --require-binder "$out/arch/arm/boot/zImage"

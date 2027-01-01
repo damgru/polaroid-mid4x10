@@ -40,11 +40,19 @@ static int load_module(const char *file, const char *args)
 #define SNAPSHOT_ARGS ""
 #endif
 
+#ifdef IOMUX_SNAPSHOT
+#define SAMPLE_PATH "/sys/module/mid4x10_iomux/parameters/snapshot"
+#define MISSING_SAMPLE "MIDB147PCE51: IOMUX unavailable\n"
+#else
+#define SAMPLE_PATH "/sys/bus/i2c/devices/0-0034/snapshot"
+#define MISSING_SAMPLE "MIDB147PCE51: AXP192 unavailable\n"
+#endif
+
 // Read the driver's cached sample. Never poll the physical bus from PID 1.
 static const char *snapshot_report(void)
 {
     static char line[64];
-    long fd = syscall5(5, (word)"/sys/bus/i2c/devices/0-0034/snapshot", 0, 0, 0, 0);
+    long fd = syscall5(5, (word)SAMPLE_PATH, 0, 0, 0, 0);
     if (fd >= 0) {
         long n = syscall5(3, fd, (word)line, sizeof(line) - 1, 0, 0);
         syscall5(6, fd, 0, 0, 0, 0);
@@ -53,7 +61,7 @@ static const char *snapshot_report(void)
             return line;
         }
     }
-    return "MIDB147PCE51: AXP192 unavailable\n";
+    return MISSING_SAMPLE;
 }
 #endif
 
@@ -242,7 +250,7 @@ void _start(void)
 #ifdef SD_WAIT
     // A restart with the same removable medium can select this probe again.
 #ifdef SD_WAIT_SNAPSHOT
-    const char *ok = "MIDB147PCE51: AXP192 unavailable\n";
+    const char *ok = MISSING_SAMPLE;
     if (ready && devices && binder &&
         syscall5(21, (word)"sysfs", (word)"/sys", (word)"sysfs", 15, 0) == 0) {
         if (load_module("/mid4x10_snapshot.ko", SNAPSHOT_ARGS)) {

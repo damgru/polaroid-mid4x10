@@ -946,6 +946,41 @@ receiver cannot accept the new report in radio mode, and the new
 camera receiver rejects radio reports. Without the new option, old
 and new modules still provide the original REG95H/REG96H format.
 
+### Diskless SDIO and UART1 pin check
+
+For a passive check with Linux I2C controllers disabled, build with
+`--sd-snapshot` as below and use `mode=iomux` in the same three
+commands (pack, rehearse and check the sparse file). Rebuild QEMU
+with the current `polaroid/qemu-10.2.1-gic.patch` first. The diskless
+board VM now models four additional masked registers. The DW card
+emulator keeps its own SD pin model.
+
+This profile uses the original probe tree with all I2C and MMC
+controllers and UART1 disabled. Only `mid4x10_iomux.ko` is packed.
+The module reads four GRF words once via syscon after the kernel
+has started. It never requests pins. PID 1 repeats the cached fields.
+A matching host uses `watch_probe.py PORT --iomux-snapshot` for two
+identical reports on one connection. Older receivers cannot validate
+this new report. The existing camera and radio reports are unchanged.
+
+| Field | GRF offset | Selected bits | Meaning |
+| --- | --- | --- | --- |
+| CMD | 0xa8 | 7:6 | GPIO0_A3, SDIO command |
+| SPK | 0xb4 | 13:12 | GPIO0_D6, speaker control or conflicting PWREN |
+| SD | 0xb8 | 0x0f3f | GPIO1_A0 clock and A1/A2/A4/A5 data |
+| BT | 0xbc | 0x00ff | GPIO1_B0 through B3, UART1 flow control and data |
+
+In the diskless ARM VM the normal test seeds unrelated bits high and
+expects `CMD=2 SPK=0 SD=0a2a BT=00aa`. With `--pmic-fallback` the
+test deliberately seeds a different pattern and expects
+`CMD=1 SPK=2 SD=0515 BT=0055`. Both reports passed. These inputs
+are artificial and independent of the PMIC outcome. The generic
+virt smoke test requires an unavailable report. Use
+`SD_IOMUX_IMAGE="$lab/iomux.img"` alongside the variables below to
+test profile mismatches. Neither a mux sample nor an AXP192 latch
+establishes pad voltage, initial BootROM state or external wiring.
+Keep SDIO and UART1 disabled until those checks are complete.
+
 ### Diskless SD rehearsal for the AXP192 samples
 
 The radio development kernel above includes storage support and cannot

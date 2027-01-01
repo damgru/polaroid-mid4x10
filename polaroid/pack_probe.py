@@ -156,11 +156,17 @@ def wait_tree(tree, *, panel_build=None):
 
 def snapshot_payload(directory, profile):
     """Use a trusted private kernel build. Never accept a supplied initramfs."""
-    require(profile in ("radio", "camera"), "invalid snapshot profile")
-    module = read_local(directory / "axp192/mid4x10_snapshot.ko", 1 << 20)
+    require(profile in ("radio", "camera", "iomux"), "invalid snapshot profile")
+    iomux = profile == "iomux"
+    path = "iomux/mid4x10_iomux.ko" if iomux else "axp192/mid4x10_snapshot.ko"
+    module = read_local(directory / path, 1 << 20)
     fields = module.split(b"\0")
-    require(module.startswith(b"\x7fELF\x01\x01\x01") and module[16:20] == b"\x01\x00\x28\x00"
-            and b"name=mid4x10_snapshot" in fields and b"parmtype=camera:bool" in fields
+    require(module.startswith(b"\x7fELF\x01\x01\x01") and module[16:20] == b"\x01\x00\x28\x00",
+            "unexpected ARM snapshot module")
+    if iomux:
+        require(b"name=mid4x10_iomux" in fields, "unexpected IOMUX module")
+        return build(sd_wait=True, snapshot=module, iomux_snapshot=True)
+    require(b"name=mid4x10_snapshot" in fields and b"parmtype=camera:bool" in fields
             and b"alias=of:N*T*Cpolaroid,mid4x10-axp192-snapshot" in fields,
             "unexpected ARM snapshot module")
     return build(sd_wait=True, snapshot=module, camera_snapshot=profile == "camera")
@@ -168,7 +174,7 @@ def snapshot_payload(directory, profile):
 
 def probe_tree(directory, *, panel=False, snapshot=None, sd_wait=True):
     require(not (panel and snapshot), "panel and snapshot are separate profiles")
-    suffix = "snapshot" if snapshot else "wait" if panel else "probe"
+    suffix = "snapshot" if snapshot and snapshot != "iomux" else "wait" if panel else "probe"
     path = directory / f"rk3126-midb147pce51-{suffix}.dtb"
     for node, key, expected in [
         ("/", "compatible", "polaroid,midb147pce51 rockchip,rk3126"),
@@ -188,7 +194,7 @@ def probe_tree(directory, *, panel=False, snapshot=None, sd_wait=True):
         with tempfile.TemporaryDirectory() as tmp:
             final = Path(tmp) / "snapshot.dtb"
             final.write_bytes(tree)
-            check_snapshot(final)
+            check_snapshot(final, iomux=snapshot == "iomux")
     return tree
 
 
@@ -199,8 +205,9 @@ def check_wait_log(log, *, snapshot=False):
     if snapshot:
         # QEMU virt has no physical I2C0. Reject fabricated samples.
         loaded = b"MIDB147PCE51: snapshot module loaded"
-        missing = b"MIDB147PCE51: AXP192 unavailable"
-        require([line for line in lines if line.startswith(b"MIDB147PCE51: AXP192")] == [missing]
+        missing = (b"MIDB147PCE51: IOMUX unavailable" if snapshot == "iomux"
+                   else b"MIDB147PCE51: AXP192 unavailable")
+        require([line for line in lines if line.startswith((b"MIDB147PCE51: AXP192", b"MIDB147PCE51: IOMUX"))] == [missing]
                 and markers[1] in lines and markers[2] in lines
                 and lines.count(loaded) == 1
                 and lines.index(markers[1]) < lines.index(loaded) < lines.index(missing) < lines.index(markers[2]),
@@ -223,7 +230,7 @@ def smoke_wait(kernel, payload, *, panel=False, snapshot=None, directory=None):
                             "-kernel", kernel, "-initrd", archive, "-append", "console=ttyAMA0 rdinit=/init"],
                            timeout=30, stdin=subprocess.DEVNULL, capture_output=True)
         except subprocess.TimeoutExpired as exc:
-            check_wait_log(exc.stdout or b"", snapshot=bool(snapshot))
+            check_wait_log(exc.stdout or b"", snapshot=snapshot)
             print("Diskless PID1 and Binder ready, QEMU still running at 30 seconds")
             return
         raise ValueError("SD wait VM exited early")
@@ -265,7 +272,7 @@ if __name__ == "__main__":
     for name in ("dtb", "boot", "recovery", "build", "output"):
         parser.add_argument(name, type=Path)
     parser.add_argument("--sd-wait", action="store_true", help="repeat USB status without automatic reboot")
-    parser.add_argument("--snapshot", choices=("radio", "camera"), help="isolated AXP192 reading with --sd-wait")
+    parser.add_argument("--snapshot", choices=("radio", "camera", "iomux"), help="isolated GRF or AXP192 reading with --sd-wait")
     parser.add_argument("--panel", action="store_true", help="enable the diskless LVDS status pattern with --sd-wait")
     args = parser.parse_args()
     try:

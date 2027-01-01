@@ -11,14 +11,14 @@ import watch_probe as w
 
 
 class WatchTest(unittest.TestCase):
-    def run_trace(self, events, data, *, sd_wait=False, snapshot=False, camera_snapshot=False):
+    def run_trace(self, events, data, **mode):
         with patch.object(w, "identity", side_effect=events), \
              patch.object(w, "open_console", return_value=(42, [])), \
              patch.object(w.os, "read", side_effect=data), \
              patch.object(w, "close_console") as close, \
              patch.object(w.time, "sleep"), \
              contextlib.redirect_stdout(io.StringIO()) as output:
-            result = w.watch(None, 1, sd_wait=sd_wait, snapshot=snapshot, camera_snapshot=camera_snapshot)
+            result = w.watch(None, 1, **mode)
         self.output = output.getvalue()
         close.assert_called_with((42, []))
         return result
@@ -104,11 +104,38 @@ class WatchTest(unittest.TestCase):
             with self.assertRaises(ValueError):
                 w.watch(None, 1, camera_snapshot=True, **{other: True})
 
+    def test_iomux_snapshot(self):
+        frame = w.IOMUX + b"CMD=3 SPK=3 SD=0f3f BT=00ff\r\n"
+        zero = w.IOMUX + b"CMD=0 SPK=0 SD=0000 BT=0000\n"
+        for valid in (frame, zero):
+            self.assertEqual(self.run_trace([w.PROBE, w.PROBE, w.STOCK],
+                                            [valid[:21], valid[21:] + valid], iomux_snapshot=True), 0)
+            self.assertEqual(self.output.count(valid.strip().decode("ascii")), 1)
+            self.assertIn("Verified two identical IOMUX reports", self.output)
+        self.assertEqual(self.run_trace([w.PROBE, None, w.PROBE, w.STOCK],
+                                        [frame, frame], iomux_snapshot=True), 1)
+        for data in ([frame], [frame + frame[:-1]], [frame * 2, zero],
+                     [frame * 2, w.IOMUX + b"unavailable\n"], [frame * 2, w.FAIL], [frame * 2, OSError()]):
+            with self.subTest(data=data):
+                events = [w.PROBE] * len(data) + [w.STOCK]
+                self.assertEqual(self.run_trace(events, data, iomux_snapshot=True), 1)
+        for old, new in ((b"CMD=3", b"CMD=4"), (b"SPK=3", b"SPK=4"),
+                         (b"0f3f", b"0040"), (b"0f3f", b"0080"), (b"0f3f", b"0fff"),
+                         (b"0f3f", b"1000"), (b"0f3f", b"0F3F"), (b"0f3f", b"f3f"),
+                         (b"00ff", b"0100"), (b"00ff", b"00FF"), (b"00ff", b"ff")):
+            with self.subTest(old=old, new=new):
+                bad = frame.replace(old, new)
+                self.assertEqual(self.run_trace([w.PROBE, w.STOCK], [bad * 2], iomux_snapshot=True), 1)
+        for other in ("snapshot", "camera_snapshot", "sd_wait"):
+            with self.assertRaises(ValueError):
+                w.watch(None, 1, iomux_snapshot=True, **{other: True})
+
     def test_mixed_profiles_invalidate_one_connection(self):
         frames = (w.OK, w.SD_OK, w.SNAPSHOT + b"REG95=85 REG96=0d",
-                  w.SNAPSHOT + b"REG92=f8 REG93=a0 REG94=77")
+                  w.SNAPSHOT + b"REG92=f8 REG93=a0 REG94=77",
+                  w.IOMUX + b"CMD=1 SPK=2 SD=0a12 BT=00bd")
         for index, frame in enumerate(frames):
-            mode = dict(sd_wait=index == 1, snapshot=index == 2, camera_snapshot=index == 3)
+            mode = dict(sd_wait=index == 1, snapshot=index == 2, camera_snapshot=index == 3, iomux_snapshot=index == 4)
             good = (frame + b"\n") * 2
             for other in frames:
                 if other == frame:

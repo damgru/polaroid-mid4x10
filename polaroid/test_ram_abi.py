@@ -84,6 +84,20 @@ class RamAbiTest(unittest.TestCase):
             for marker in (b"requesting reboot", b"/dev/mmc", b"mid4x10_bus_test", b"mid4x10_power"):
                 self.assertNotIn(marker, camera["init"])
 
+    def test_mux_uses_only_cached_grf_report(self):
+        module = b"name=mid4x10_iomux\0"
+        for args in (dict(snapshot=module), dict(iomux_snapshot=True),
+                     dict(iomux_snapshot=True, snapshot=b"name=mid4x10_snapshot\0"),
+                     dict(iomux_snapshot=True, snapshot=module, camera_snapshot=True)):
+            with self.assertRaisesRegex(ValueError, "IOMUX"):
+                build(sd_wait=True, **args)
+        for thumb in (True, False):
+            mux = dict(files(build(thumb=thumb, sd_wait=True, snapshot=module, iomux_snapshot=True)))
+            self.assertEqual(mux["mid4x10_snapshot.ko"], module)
+            self.assertIn(b"/sys/module/mid4x10_iomux/parameters/snapshot", mux["init"])
+            for marker in (b"/sys/bus/i2c", b"AXP192", b"/dev/mmc", b"requesting reboot"):
+                self.assertNotIn(marker, mux["init"])
+
     def test_wait_panel_opt_in(self):
         with self.assertRaisesRegex(ValueError, "requires SD wait"):
             build(panel=True)

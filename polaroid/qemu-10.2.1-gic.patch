@@ -712,7 +712,7 @@
 +
  static void create_gic(VirtMachineState *vms, MemoryRegion *mem)
  {
-@@ -892,4 +1594,155 @@
+@@ -892,4 +1594,167 @@
      } else {
          sysbus_mmio_map(gicbusdev, 1, vms->memmap[VIRT_GIC_CPU].base);
 +        if (g_getenv("MID4X10_GIC_ALIAS")) {
@@ -796,6 +796,18 @@
 +                memory_region_add_subregion_overlap(mem, 0x20050000, pwm, 1);
 +                mid4x10_panel_window(mem, "mid4x10-phy", 0x20038000, 0x4000);
 +            }
++            if (g_getenv("MID4X10_LVDS") && !g_getenv("MID4X10_CARD") &&
++                !g_getenv("MID4X10_EMPTY_SLOT")) {
++                /* Diskless GRF fixture. Keep each masked register at
++                 * offset zero to avoid the CRU's PLL exceptions. */
++                static const unsigned offsets[] = { 0xa8, 0xb4, 0xb8, 0xbc };
++                for (unsigned idx = 0; idx < ARRAY_SIZE(offsets); ++idx) {
++                    MemoryRegion *reg = g_new0(MemoryRegion, 1);
++                    memory_region_init_io(reg, OBJECT(vms), &mid4x10_cru_ops,
++                                          g_new0(uint32_t, 1), "mid4x10-iomux", 4);
++                    memory_region_add_subregion_overlap(mem, 0x20008000 + offsets[idx], reg, 1);
++                }
++            }
 +            if (g_getenv("MID4X10_EMPTY_SLOT") || g_getenv("MID4X10_CARD")) {
 +                MidSD *sd = g_new0(MidSD, 1);
 +                MemoryRegion *bank = g_new0(MemoryRegion, 1);
@@ -868,7 +880,7 @@
 +        }
          if (vms->virt) {
              sysbus_mmio_map(gicbusdev, 2, vms->memmap[VIRT_GIC_HYP].base);
-@@ -1071,7 +1924,7 @@
+@@ -1071,7 +1936,7 @@
                               uint32_t phandle)
  {
 -    gpio_key_dev = sysbus_create_simple("gpio-key", -1,
@@ -879,7 +891,7 @@
 +    gpio_key_dev = sysbus_create_simple("gpio-key", -1, power);
 
      qemu_fdt_add_subnode(fdt, "/gpio-keys");
-@@ -2456,4 +3309,20 @@
+@@ -2456,4 +3321,20 @@
 
      create_gic(vms, sysmem);
 +    if (g_getenv("MID4X10_MINI_SRAM")) {
