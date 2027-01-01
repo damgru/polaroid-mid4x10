@@ -178,11 +178,21 @@ class GuestTests(unittest.TestCase):
                   + radio + b"init: Switching root to '/system'\n")
         good = BOOT.replace(radio, stages)
         self.assertTrue(default_mac80211(good))
+        loaded = b"init: Loaded kernel module /lib/modules/mac80211.ko\n"
+        self.assertTrue(default_mac80211(good.replace(loaded, b"[    1.736726] " + loaded.rstrip() + b"\r\n")))
+        alternate = load.replace(b"/lib/", b"/vendor/lib/").replace(b"args ''", b"args 'probe_wait_ms=3000'")
+        other = loaded.replace(b"/lib/", b"/vendor/lib/")
         changed = good.replace(b"args ''", b"args 'probe_wait_ms=3000'")
         for bad in (BOOT, changed, good + load, good.replace(load, b""),
                     good.replace(load, b"echo " + load), good.replace(load, b"") + load,
+                    good.replace(load, alternate + other + load), good + alternate, good + other,
+                    good + b"insmod /lib/modules/mac80211.ko probe_wait_ms=3000\n",
+                    good.replace(loaded, b"echo " + loaded),
+                    good.replace(loaded, loaded.rstrip() + b".failed\n"),
                     good.replace(b"args ''", b"args ''extra"),
                     good.replace(b"console=", b"mac80211.beacon-loss-count=50 console="),
+                    good.replace(b"console=", b"mac80211.max_probe_tries=12 console="),
+                    good.replace(b"console=", b"mac80211.max-nullfunc-tries=10 console="),
                     good.replace(b"console=", b"mac80211.probe_wait_ms=15000 console=")):
             self.assertFalse(default_mac80211(bad))
         console, trace = self.root / "console", self.root / "logcat"

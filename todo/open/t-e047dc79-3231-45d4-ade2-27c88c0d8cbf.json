@@ -13,6 +13,7 @@
     "agent:codex"
   ],
   "notes": [
-    "First-stage log confirmed empty mac80211 arguments in new control. Previous successful extended run passes full original checker and fails only default_mac80211 when requested. 58 tests passed, two optional skipped. Playback still pending. Monitor starts sampling only after AP startup at 150 second intervals."
+    "First-stage log confirmed empty mac80211 arguments in new control. Previous successful extended run passes full original checker and fails only default_mac80211 when requested. 58 tests passed, two optional skipped. Playback still pending. Monitor starts sampling only after AP startup at 150 second intervals.",
+    "Reject duplicate loads from alternate paths, insmod, malformed acknowledgements and retry count overrides. 29 tests passed and 2 skipped. The current ARM control passes the module check and the previous extended run fails it."
   ]
 }

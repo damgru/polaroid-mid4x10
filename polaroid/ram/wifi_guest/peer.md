@@ -278,7 +278,7 @@ Add these options to the existing check_wifi_guest.py media command.
 
 * For the control only, `--default-mac80211` requires one initial kernel
   command line and a timestamped first-stage load of mac80211 with an
-  explicitly empty argument list. It rejects the probe and beacon
+  explicitly empty argument list. It rejects probe timing, retry count and beacon
   overrides on the kernel command line, ambiguous loads and missing
   evidence. The test kernel source defaults to seven lost beacon
   intervals and 500 ms for probing. This check covers the module load,

@@ -35,16 +35,21 @@ def default_mac80211(console):
     except ValueError:
         return False
     command = b"Kernel command line:"
-    load = b"Loading module /lib/modules/mac80211.ko"
-    loaded = b"Loaded kernel module /lib/modules/mac80211.ko"
-    if any(console.count(token) != 1 for token in (command, load, loaded)):
+    # Count attempts and acknowledgements across module paths before
+    # requiring our exact first-stage pair. Ignore mac80211_hwsim.
+    event = rb"(?:Loading module|Loaded kernel module|insmod)\s+(?:\S*/)?mac80211\.ko\b"
+    if console.count(command) != 1 or sum(1 for _ in re.finditer(event, console)) != 2:
         return False
-    if re.search(rb"mac80211[.](?:beacon[-_]loss[-_]count|probe[-_]wait[-_]ms)=", console):
+    if re.search(rb"mac80211[.](?:beacon[-_]loss[-_]count|probe[-_]wait[-_]ms|max[-_](?:probe|nullfunc)[-_]tries)=",
+                 console):
         return False
-    empty = rb"^\[ *\d+\.\d{6}\] init: Loading module /lib/modules/mac80211\.ko with args ''\r?$"
-    return (re.search(empty, console, re.M) is not None
+    load = re.search(rb"^\[ *\d+\.\d{6}\] init: Loading module /lib/modules/mac80211\.ko with args ''\r?$",
+                     console, re.M)
+    loaded = re.search(rb"^(?:\[ *\d+\.\d{6}\] )?init: Loaded kernel module /lib/modules/mac80211\.ko\r?$",
+                       console, re.M)
+    return (load is not None and loaded is not None
             and console.index(command) < console.index(b"Loaded kernel module /lib/modules/libarc4.ko")
-            < console.index(load) < console.index(loaded))
+            < load.start() < loaded.start())
 
 
 def fixture(console):
