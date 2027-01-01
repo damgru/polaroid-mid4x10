@@ -18,9 +18,33 @@ HOST = r"""
 #define poll fake_poll
 
 enum { VIDEO = 7, REQUEST = 8, DMA = 9 };
-enum { OK, STALE, CAPTURE_ERROR, OUTPUT_ERROR, SHORT_FRAME, TIMEOUT };
+enum { OK, STALE, CAPTURE_ERROR, OUTPUT_ERROR, SHORT_FRAME, TIMEOUT, WRONG_SLOT };
+#ifdef VIDEO_PREDICT
+enum { PREDICT = 1 };
+#else
+enum { PREDICT = 0 };
+#endif
 static unsigned frame, fault, streaming;
 static int configured, queued, submitted, ready, returned;
+
+static void check_picture(const struct v4l2_ctrl_h264_decode_params *p)
+{
+    struct v4l2_h264_dpb_entry expected[V4L2_H264_NUM_DPB_ENTRIES] = {0};
+    if (PREDICT && frame) {
+        assert(p->flags == V4L2_H264_DECODE_PARAM_FLAG_PFRAME);
+        assert(p->nal_ref_idc == 2 && p->frame_num == 1 && !p->idr_pic_id);
+        assert(p->top_field_order_cnt == 2 && p->bottom_field_order_cnt == 2);
+        assert(p->dec_ref_pic_marking_bit_size == 1);
+        expected[0].flags = V4L2_H264_DPB_ENTRY_FLAG_VALID | V4L2_H264_DPB_ENTRY_FLAG_ACTIVE;
+        expected[0].fields = V4L2_H264_FRAME_REF;
+        expected[0].reference_ts = 123456000;
+    } else {
+        assert(p->flags == V4L2_H264_DECODE_PARAM_FLAG_IDR_PIC);
+        assert(p->nal_ref_idc == 3 && !p->frame_num && p->idr_pic_id == frame);
+        assert(p->dec_ref_pic_marking_bit_size == 2);
+    }
+    assert(!memcmp(p->dpb, expected, sizeof(expected)));
+}
 
 static int fake_poll(struct pollfd *fds, nfds_t n, int timeout)
 {
@@ -46,18 +70,20 @@ static int fake_ioctl(int fd, unsigned long op, ...)
             if (item->id != V4L2_CID_STATELESS_H264_DECODE_PARAMS)
                 continue;
             const struct v4l2_ctrl_h264_decode_params *p = item->ptr;
-            assert(item->size == sizeof(*p) && p->idr_pic_id == frame);
-            assert(p->flags & V4L2_H264_DECODE_PARAM_FLAG_IDR_PIC);
+            assert(item->size == sizeof(*p));
+            check_picture(p);
             ++configured;
         }
     } else if (op == VIDIOC_QBUF || op == VIDIOC_DQBUF) {
         struct v4l2_buffer *b = va_arg(args, struct v4l2_buffer *);
-        assert(fd == VIDEO && b->length == 1 && b->index == 0);
+        assert(fd == VIDEO && b->length == 1);
         int input = b->type == V4L2_BUF_TYPE_VIDEO_OUTPUT_MPLANE;
         assert(input || b->type == V4L2_BUF_TYPE_VIDEO_CAPTURE_MPLANE);
         int bit = input ? 1 : 2;
+        unsigned slot = PREDICT && !input ? frame : 0;
         if (op == VIDIOC_QBUF) {
             assert(!submitted && !(queued & bit));
+            assert(b->index == slot);
             queued |= bit;
             if (input) {
                 assert(b->memory == V4L2_MEMORY_MMAP && b->request_fd == REQUEST);
@@ -65,7 +91,8 @@ static int fake_ioctl(int fd, unsigned long op, ...)
                 assert(b->timestamp.tv_sec == 0 && b->timestamp.tv_usec == 123456 + frame * 40000);
             } else {
                 assert(b->memory == V4L2_MEMORY_DMABUF && !b->flags);
-                assert(b->m.planes->m.fd == DMA && b->m.planes->length == HANTRO_CAPTURE);
+                assert(b->m.planes->m.fd == DMA + (int)slot);
+                assert(b->m.planes->length == HANTRO_CAPTURE);
             }
         } else {
             assert(ready && !(returned & bit));
@@ -75,6 +102,7 @@ static int fake_ioctl(int fd, unsigned long op, ...)
             if (frame && fault == (input ? OUTPUT_ERROR : CAPTURE_ERROR))
                 b->flags |= V4L2_BUF_FLAG_ERROR;
             if (!input) {
+                b->index = fault == WRONG_SLOT ? 0 : slot;
                 b->timestamp.tv_usec = 123456 + (fault == STALE ? 0 : frame * 40000);
                 b->m.planes->bytesused = HANTRO_CAPTURE - (frame && fault == SHORT_FRAME);
             }
@@ -102,7 +130,7 @@ static int fake_ioctl(int fd, unsigned long op, ...)
 MAIN = r"""
 int main(void)
 {
-    for (fault = OK; fault <= TIMEOUT; ++fault) {
+    for (fault = OK; fault <= (PREDICT ? WRONG_SLOT : TIMEOUT); ++fault) {
         struct v4l2_plane plane = {.length = 500000, .bytesused = 463228};
         struct v4l2_buffer src = {.type = V4L2_BUF_TYPE_VIDEO_OUTPUT_MPLANE,
             .memory = V4L2_MEMORY_MMAP, .length = 1, .m.planes = &plane};
@@ -110,7 +138,7 @@ int main(void)
         configured = queued = submitted = ready = returned = 0;
         assert(decode_frame(VIDEO, REQUEST, DMA, HANTRO_CAPTURE, &src, 0));
         assert(frame == 1);
-        int ok = decode_frame(VIDEO, REQUEST, DMA, HANTRO_CAPTURE, &src, 1);
+        int ok = decode_frame(VIDEO, REQUEST, DMA + PREDICT, HANTRO_CAPTURE, &src, 1);
         assert(ok == (fault == OK));
         assert(ok ? frame == 2 : submitted);
     }
@@ -122,6 +150,12 @@ int main(void)
 @unittest.skipUnless(shutil.which("cc"), "requires a C compiler")
 class HantroQueueTest(unittest.TestCase):
     def test_request_reuse(self):
+        self.replay()
+
+    def test_reference_picture(self):
+        self.replay("-DVIDEO_PREDICT")
+
+    def replay(self, *flags):
         ram = Path(__file__).resolve().parent / "ram"
         source = (ram / "video_probe.c").read_text()
         functions = []
@@ -130,7 +164,7 @@ class HantroQueueTest(unittest.TestCase):
             functions.append(source[start:source.index("\n}", start) + 2])
         with tempfile.TemporaryDirectory() as tmp:
             binary = Path(tmp) / "queue"
-            subprocess.run(["cc", "-std=gnu11", "-Wall", "-Wextra", "-Werror",
+            subprocess.run(["cc", *flags, "-std=gnu11", "-Wall", "-Wextra", "-Werror",
                             "-I", ram, "-x", "c", "-", "-o", binary],
                            input="\n".join([HOST, *functions, MAIN]), text=True, check=True)
             subprocess.run([binary], cwd=tmp, check=True, timeout=5)

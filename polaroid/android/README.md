@@ -3131,6 +3131,31 @@ timestamps, capture and output errors, short payloads and timeouts on
 the second submission. Physical Hantro decoding and inter-frame
 prediction remain unverified.
 
+### H.264 reference picture
+
+For a dependent picture use the following alternatives to the two-IDR
+options. Both retain the default one-frame mode when no flag is given.
+
+```sh
+python3 -B polaroid/android/build_hantro_probe.py "$AOSP" "$PRODUCT" "$NEW_P_LAB" --predict
+python3 -B polaroid/ram/bionic_smoke.py "$AOSP" "$BUILD/arch/arm/boot/zImage" --first-stage --product "$PRODUCT" --video "$BUILD" --video-predict
+```
+
+The client holds the first DMA-BUF in capture slot 0. The next request
+references its timestamp in nanoseconds and writes slot 1 using a second
+DMA-BUF. A returned slot mismatch fails the run. The 396-byte P picture
+copies 1,199 macroblocks via P_Skip and replaces the last with I_PCM.
+The board probe compares all visible NV12 samples after closing the
+decoder. It must report `RK3126 Hantro H264 referenced P picture verified`.
+
+The ARMv7 VISL run accepted both requests and returned the expected slots
+and timestamps. VISL produces synthetic pixels. FFmpeg independently
+decoded the same P slice against two different IDRs. In each case exactly
+384 visible bytes changed from the reference. Host regressions cover
+reference substitution, stale pixels and an incorrect capture slot.
+The board binary rejected the VM without a physical controller.
+Hardware reference lookup and Android Codec2 integration remain untested.
+
 ### Framework AVC decoder on Android 17
 
 In two ARM VM starts, mediaswcodec found the AIDL

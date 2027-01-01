@@ -1,0 +1,20 @@
+{
+  "tadu": 2,
+  "id": "t-3d32facd-daed-4816-b2aa-6106175a8a9a",
+  "title": "Decode an H.264 P picture using the prior Hantro capture as a timestamped reference",
+  "state": "done",
+  "category": "general",
+  "type": "task",
+  "priority": "high",
+  "kind": "task",
+  "created": "2027-01-01",
+  "started": "2027-01-01",
+  "assignees": [
+    "agent:codex"
+  ],
+  "closed": "2027-01-01",
+  "result": "Decode an H.264 P picture using the prior Hantro capture as a timestamped reference",
+  "evidence": [
+    "15 tests passed including ARM API 37 negative boots, two FFmpeg references for one 396-byte P slice and mocked wrong-slot rejection. QEMU VISL completed single, two-IDR and predicted modes. Actual board reference lookup and hardware pixels remain untested."
+  ]
+}

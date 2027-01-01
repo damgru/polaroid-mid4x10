@@ -7,19 +7,23 @@ import sys
 
 ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT))
-from ram.h264_frame import idr
+from ram.h264_frame import idr, predicted
 
 
-def build(aosp, product, dest, *, pair=False):
+def build(aosp, product, dest, *, pair=False, predict=False):
+    if pair and predict:
+        raise ValueError("choose either two IDRs or IDR followed by P")
     dest = dest.resolve()
     if any(dest.is_relative_to(path.resolve()) for path in (aosp, product, ROOT.parent)):
         raise ValueError("Use a new private destination outside the checkout and Android trees")
     dest.mkdir(mode=0o700)
     first = idr()
-    second = idr(1) if pair else b""
+    second = predicted() if predict else idr(1) if pair else b""
     (dest / "idr.bin").write_bytes(first + second)
     definitions = f"#define IDR_LEN {len(first)}u\n"
-    if pair:
+    if predict:
+        definitions += "#define VIDEO_PREDICT 1\n"
+    if second:
         definitions += f"#define IDR_NEXT_LEN {len(second)}u\n"
     (dest / "idr.h").write_text(definitions + "extern const unsigned char idr[];\n")
     (dest / "idr.S").write_text('.section .rodata\n.balign 16\n.global idr\n.hidden idr\n'
@@ -42,7 +46,9 @@ if __name__ == "__main__":
     parser = argparse.ArgumentParser(description=__doc__)
     for name in ("aosp", "product", "dest"):
         parser.add_argument(name, type=Path)
-    parser.add_argument("--pair", action="store_true",
+    mode = parser.add_mutually_exclusive_group()
+    mode.add_argument("--predict", action="store_true", help="retain the IDR for a P picture")
+    mode.add_argument("--pair", action="store_true",
                         help="decode two distinct IDRs using the same request and DMA-BUF")
     args = parser.parse_args()
-    print(build(args.aosp, args.product, args.dest, pair=args.pair))
+    print(build(args.aosp, args.product, args.dest, pair=args.pair, predict=args.predict))

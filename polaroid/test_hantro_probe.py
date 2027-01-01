@@ -119,14 +119,18 @@ class HantroProbeTest(unittest.TestCase):
         from android.build_hantro_probe import build
         from test_stock_avc import boot
 
-        for pair in (False, True):
-            with self.subTest(pair=pair), tempfile.TemporaryDirectory() as tmp:
+        with self.assertRaises(ValueError):
+            build(Path("."), Path("."), Path("."), pair=True, predict=True)
+        for pair, predict in ((False, False), (True, False), (False, True)):
+            with self.subTest(pair=pair, predict=predict), tempfile.TemporaryDirectory() as tmp:
                 binary = build(Path(os.environ["AVC_AOSP"]), Path(os.environ["AVC_PRODUCT"]),
-                               Path(tmp) / "probe", pair=pair)
+                               Path(tmp) / "probe", pair=pair, predict=predict)
                 blob = binary.read_bytes()
                 self.assertEqual(blob.count(h264_frame.idr()), 1)
                 self.assertEqual(blob.count(h264_frame.idr(1)), int(pair))
                 self.assertEqual(b"two NV12 frames verified" in blob, pair)
+                self.assertEqual(blob.count(h264_frame.predicted()), int(predict))
+                self.assertEqual(b"referenced P picture verified" in blob, predict)
                 for forbidden in (b"/visl.ko", b"/idr.bin", b"finit_module"):
                     self.assertNotIn(forbidden, blob)
                 log = boot(binary)

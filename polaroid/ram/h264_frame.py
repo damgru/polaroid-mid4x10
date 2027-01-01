@@ -1,4 +1,4 @@
-"""Generate Baseline IDR slices for the RK3126 request probe."""
+"""Generate Baseline IDR and P slices for the RK3126 request probe."""
 WIDTH, HEIGHT = 640, 480
 
 
@@ -47,3 +47,14 @@ def idr(index=0):
         body.append(128)
         slices.append(nal(0x65, body))
     return b"".join(slices)
+
+
+def predicted():
+    # One reference P slice, frame_num 1, implicit POC 2. Use the default
+    # list and sliding window, zero QP delta and no deblocking.
+    bits = ue(0) * 3 + "0001" + "000" + ue(0) + ue(1)
+    # P_Skip copies the reference except for the final I_PCM macroblock.
+    blocks = (WIDTH // 16) * (HEIGHT // 16)
+    header = packed(bits + ue(blocks - 1) + ue(30))
+    pcm = bytes([222]) * 256 + bytes([44]) * 64 + bytes([208]) * 64
+    return nal(0x41, header + pcm + b"\x80")

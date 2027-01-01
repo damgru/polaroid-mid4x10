@@ -125,7 +125,9 @@ def main():
     parser.add_argument("--audio-xrun", action="store_true",
                         help="with --audio, force underruns on QEMU loopback instead of loading the board codec")
     parser.add_argument("--audio", type=Path, help="SD audio build with codec and ALSA loopback modules")
-    parser.add_argument("--video-pair", action="store_true", help="reuse the VISL request for a second IDR")
+    video_mode = parser.add_mutually_exclusive_group()
+    video_mode.add_argument("--video-predict", action="store_true", help="submit a referenced P picture to VISL")
+    video_mode.add_argument("--video-pair", action="store_true", help="reuse the VISL request for a second IDR")
     parser.add_argument("--video", type=Path, help="SD kernel build with Hantro and VISL test modules")
     parser.add_argument("--avc", type=Path, help="decode a generated frame with the AOSP libavc probe")
     args = parser.parse_args()
@@ -150,6 +152,8 @@ def main():
         parser.error("--audio-xrun requires --audio")
     if args.audio and (not args.product or not args.first_stage or args.radio):
         parser.error("--audio requires --product and --first-stage without radio probes")
+    if args.video_predict and not args.video:
+        parser.error("--video-predict requires --video")
     if args.video_pair and not args.video:
         parser.error("--video-pair requires --video")
     if args.video and (not args.product or not args.first_stage or args.radio):
@@ -346,6 +350,8 @@ def main():
     if args.video:
         if args.video_pair:
             sources.append("-DVIDEO_PAIR")
+        if args.video_predict:
+            sources.append("-DVIDEO_PREDICT")
         sources.extend(["-DVIDEO_TEST", Path(__file__).with_name("video_probe.c")])
     if args.mesa:
         sources.extend(["-DMESA_TEST", Path(__file__).with_name("mesa_probe.c")])
@@ -510,6 +516,8 @@ def main():
             extra.append(("idr.bin", 0o100400, h264_frame.idr()))
             if args.video_pair:
                 extra.append(("idr-next.bin", 0o100400, h264_frame.idr(1)))
+            if args.video_predict:
+                extra.append(("idr-next.bin", 0o100400, h264_frame.predicted()))
             for path in ("lib/fonts/font.ko", "drivers/media/common/v4l2-tpg/v4l2-tpg.ko",
                          "drivers/media/test-drivers/visl/visl.ko"):
                 module = args.video / path
@@ -627,6 +635,8 @@ def main():
             markers.append(b"VISL H264 request and NV12 DMA-BUF capture verified")
             if args.video_pair:
                 markers.append(b"VISL reused one request and DMA-BUF for two timestamps")
+            if args.video_predict:
+                markers.append(b"VISL accepted H264 reference and distinct capture slots")
         if args.radio:
             markers.append(b"RTL modules loaded, nl80211 and HCI ready")
         if args.radio_gpio:
