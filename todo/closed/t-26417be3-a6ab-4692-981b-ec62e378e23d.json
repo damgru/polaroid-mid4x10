@@ -1,0 +1,20 @@
+{
+  "tadu": 2,
+  "id": "t-26417be3-a6ab-4692-981b-ec62e378e23d",
+  "title": "Verify rendered Camera2 preview with PixelCopy and bound queued display bitmaps on ARM",
+  "state": "done",
+  "category": "general",
+  "type": "task",
+  "priority": "high",
+  "kind": "task",
+  "created": "2027-01-01",
+  "started": "2027-01-01",
+  "assignees": [
+    "agent:codex"
+  ],
+  "closed": "2027-01-01",
+  "result": "Verify rendered Camera2 preview with PixelCopy and bound queued display bitmaps on ARM",
+  "evidence": [
+    "Android 17 ARM QEMU window mode and replay passed 12 YUV/result pairs, two exact PixelCopy comparisons of 307200 pixels, final sequence 11 and clean disconnect. LVDS screenshot shows configuration only."
+  ]
+}

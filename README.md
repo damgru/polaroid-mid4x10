@@ -66,11 +66,11 @@ W tej próbie Android połączył się z testową siecią WPA2, dostał adres pr
 
 W [próbie z dwiema aplikacjami](polaroid/README.md#cross-app-android-17-photo-picker-check) na Androidzie 17 w QEMU pierwsza zapisała obraz w Pobranych. Po wybraniu miniatury druga dostała dostęp do pliku tylko do odczytu i potwierdziła zgodność wszystkich 57 600 pikseli. Żadna z nich nie prosiła o dostęp do całej pamięci. Górna para pokazuje wcześniejsze próby.
 
-| Android 17 · seria YUV | Android 17 · zdjęcie JPEG | Sterownik · VKMS |
-| --- | --- | --- |
-| [![Druga klatka serii Camera2](polaroid/gallery/camera2.png)](polaroid/gallery/camera2.png) | [![Camera2 po zdekodowaniu zdjęcia 640×480 przy jakości 90](polaroid/gallery/camera2-jpeg.png)](polaroid/gallery/camera2-jpeg.png) | [![Wzór 640×480 na środku wirtualnego ekranu 1024×600](polaroid/gallery/camera-preview.png)](polaroid/gallery/camera-preview.png) |
+| Camera2 · konfiguracja | Camera2 · seria YUV | Camera2 · JPEG | Sterownik · VKMS |
+| --- | --- | --- | --- |
+| [![Konfiguracja podglądu Camera2 640×480 w QEMU](polaroid/gallery/camera2-configure.png)](polaroid/gallery/camera2-configure.png) | [![Druga klatka serii Camera2](polaroid/gallery/camera2.png)](polaroid/gallery/camera2.png) | [![Camera2 po zdekodowaniu zdjęcia 640×480 przy jakości 90](polaroid/gallery/camera2-jpeg.png)](polaroid/gallery/camera2-jpeg.png) | [![Wzór 640×480 na środku wirtualnego ekranu 1024×600](polaroid/gallery/camera-preview.png)](polaroid/gallery/camera-preview.png) |
 
-W dwóch uruchomieniach Androida 17 na ARM w QEMU [aplikacja Camera2](polaroid/android/camera2probe/) wyświetliła drugą klatkę serii YUV i zdjęcie po dekodowaniu JPEG. Po prawej [wcześniejszy test sterownika](polaroid/kernel/README.md#camera-preview-through-vkms-writeback) bez aplikacji. We wszystkich próbach źródłem obrazu był wzór testowy z symulowanego kontrolera kamery. Fizyczne matryce pozostają do sprawdzenia.
+Pierwszy zrzut pokazuje konfigurację ciągłego podglądu. W tej próbie aplikacja odebrała 12 klatek. [PixelCopy](polaroid/android/camera2probe/#check-two-rendered-preview-patterns) potwierdził po 307 200 pikseli dwóch wzorów w oknie aplikacji. W dwóch innych uruchomieniach Androida 17 na ARM w QEMU [aplikacja Camera2](polaroid/android/camera2probe/) wyświetliła drugą klatkę serii YUV i zdjęcie po dekodowaniu JPEG. Po prawej [wcześniejszy test sterownika](polaroid/kernel/README.md#camera-preview-through-vkms-writeback) bez aplikacji. We wszystkich próbach źródłem obrazu był wzór testowy z symulowanego kontrolera kamery. Fizyczne matryce pozostają do sprawdzenia.
 
 | Otwieranie aplikacji testowej | WebView · nieudana próba odtwarzania |
 | --- | --- |

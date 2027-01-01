@@ -220,3 +220,10 @@ timestamps and slot IDs against the first corresponding ImageReader
 events in order, then requires sequence completion, PASS and disconnect.
 This measures correctness of the two rendered samples, not display rate
 or physical panel output.
+
+Android 17 on ARMv7 passed this separate window test with 12 matching
+image/result pairs. The last sequence number was 11. Both 307200-pixel
+comparisons passed in order, followed by PASS and a clean disconnect.
+The live check and log replay agreed. The last full LVDS screenshot
+still showed CONFIGURE. Only the app window was verified for both
+patterns. This boot predates the early ImageReader release change.

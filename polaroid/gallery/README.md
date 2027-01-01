@@ -8,6 +8,13 @@ rozdzielczość 1024×600.
 PNG zawierają pełny obraz bez ramek i retuszu. Czas na pasku stanu
 pochodzi z zegara maszyny wirtualnej.
 
+## Konfiguracja Camera2 w Androidzie
+
+`camera2-configure.png` przedstawia konfigurację sesji podglądu przed
+wyświetleniem pierwszej klatki. W tym uruchomieniu aplikacja sprawdziła
+12 obrazów YUV. PixelCopy potwierdził dwa wzory w oknie aplikacji.
+Odczyt całego ekranu LVDS zakończył się wcześniej, na etapie konfiguracji.
+
 ## Podgląd aparatu na VKMS
 
 `camera-preview.png` pochodzi z [osobnej próby ARMv7](../kernel/README.md#camera-preview-through-vkms-writeback)
