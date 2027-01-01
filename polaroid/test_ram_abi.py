@@ -69,6 +69,21 @@ class RamAbiTest(unittest.TestCase):
         for marker in (b"requesting reboot", b"/dev/mmc", watch_probe.SD_OK, b"mid4x10_bus_test"):
             self.assertNotIn(marker, contents["init"])
 
+    def test_camera_snapshot_requires_matching_module(self):
+        for module in (None, b"old radio module"):
+            with self.assertRaisesRegex(ValueError, "camera-capable"):
+                build(sd_wait=True, snapshot=module, camera_snapshot=True)
+        module = b"parmtype=camera:bool\0"
+        for thumb in (True, False):
+            radio = dict(files(build(thumb=thumb, sd_wait=True, snapshot=module)))
+            camera = dict(files(build(thumb=thumb, sd_wait=True, snapshot=module, camera_snapshot=True)))
+            self.assertEqual(set(camera), set(radio))
+            self.assertEqual(camera["mid4x10_snapshot.ko"], module)
+            self.assertIn(b"camera=1\0", camera["init"])
+            self.assertNotIn(b"camera=1", radio["init"])
+            for marker in (b"requesting reboot", b"/dev/mmc", b"mid4x10_bus_test", b"mid4x10_power"):
+                self.assertNotIn(marker, camera["init"])
+
     def test_wait_panel_opt_in(self):
         with self.assertRaisesRegex(ValueError, "requires SD wait"):
             build(panel=True)

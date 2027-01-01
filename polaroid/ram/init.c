@@ -24,17 +24,23 @@ static int first_line(const char *file)
 }
 
 #if defined(PMIC_BUS_TEST) || defined(SD_WAIT_SNAPSHOT)
-static int load_module(const char *file)
+static int load_module(const char *file, const char *args)
 {
     long fd = syscall5(5, (word)file, 0, 0, 0, 0);
     if (fd < 0)
         return 0;
-    long ret = syscall5(379, fd, (word)"", 0, 0, 0);
+    long ret = syscall5(379, fd, (word)args, 0, 0, 0);
     syscall5(6, fd, 0, 0, 0, 0);
     return ret == 0;
 }
 
-// Read the driver's cached pair. Never poll the physical bus from PID 1.
+#ifdef CAMERA_SNAPSHOT
+#define SNAPSHOT_ARGS "camera=1"
+#else
+#define SNAPSHOT_ARGS ""
+#endif
+
+// Read the driver's cached sample. Never poll the physical bus from PID 1.
 static const char *snapshot_report(void)
 {
     static char line[64];
@@ -119,19 +125,19 @@ void _start(void)
     if (syscall5(20, 0, 0, 0, 0, 0) != 1)
         syscall5(1, 1, 0, 0, 0, 0);
     if (syscall5(21, (word)"sysfs", (word)"/sys", (word)"sysfs", 14, 0) != 0 ||
-        !load_module("/mid4x10_bus_test.ko"))
+        !load_module("/mid4x10_bus_test.ko", ""))
         goto wait;
-    if (load_module("/mid4x10_snapshot.ko")) {
+    if (load_module("/mid4x10_snapshot.ko", SNAPSHOT_ARGS)) {
         say(snapshot_report());
         say(snapshot_report());
         say("MID4X10 snapshot poweroff\n");
         syscall5(88, 0xfee1dead, 672274793, 0x4321fedc, 0, 0);
         goto wait;
     }
-    if (load_module("/mid4x10_power.ko") &&
-        load_module("/mid4x10_gpio.ko") &&
+    if (load_module("/mid4x10_power.ko", "") &&
+        load_module("/mid4x10_gpio.ko", "") &&
 #ifdef PMIC_CAMERA_TEST
-        load_module("/mid4x10_camera_gpio.ko") &&
+        load_module("/mid4x10_camera_gpio.ko", "") &&
 #endif
         first_line(voltage) && first_line("/sys/class/power_supply/battery/current_now")) {
         long control = syscall5(5, (word)"/sys/module/mid4x10_bus_test/parameters/adc", 1, 0, 0, 0);
@@ -239,7 +245,7 @@ void _start(void)
     const char *ok = "MIDB147PCE51: AXP192 unavailable\n";
     if (ready && devices && binder &&
         syscall5(21, (word)"sysfs", (word)"/sys", (word)"sysfs", 15, 0) == 0) {
-        if (load_module("/mid4x10_snapshot.ko"))
+        if (load_module("/mid4x10_snapshot.ko", SNAPSHOT_ARGS))
             ok = snapshot_report();
         syscall5(52, (word)"/sys", 0, 0, 0, 0);
     }

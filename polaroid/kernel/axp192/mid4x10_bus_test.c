@@ -68,7 +68,7 @@ static int test_xfer(struct i2c_adapter *bus, struct i2c_msg *msg, int count)
 			cycle_input(reg);
 		if (snapshot) {
 			pr_notice("MID4X10 snapshot read %02x len %u\n", reg, msg[1].len);
-			if (fail_state && reg == 0x96)
+			if (fail_state && (reg == 0x96 || reg == 0x94))
 				return -EREMOTEIO;
 		}
 		if (!snapshot && reg == 0x78)

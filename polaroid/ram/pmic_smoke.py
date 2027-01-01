@@ -46,6 +46,10 @@ def tree(tmp, irq, ready, *, snapshot=False, fail_state=False, camera=None):
     put(pmic, "reg", "x", "34")
     if ready:
         put(bus, "test-open-drain", "u")
+    if camera is not None:
+        put(bus, "test-camera", "u")
+        if camera == "input":
+            put(bus, "test-camera-input", "u")
     if snapshot:
         put(bus, "test-snapshot", "u")
         if fail_state:
@@ -72,9 +76,6 @@ def tree(tmp, irq, ready, *, snapshot=False, fail_state=False, camera=None):
         put(node, "gpios", "u", str(offset), "0")
         put(node, "output-" + level, "u")
     if camera is not None:
-        put(bus, "test-camera", "u")
-        if camera == "input":
-            put(bus, "test-camera-input", "u")
         controller = "/camera-gpio"
         node = controller + "/hog"
         subprocess.run(["fdtput", "-cp", dtb, node], check=True)
@@ -118,15 +119,18 @@ def verify(log, irq, ready, *, camera=None):
         raise ValueError("unexpected radio mode check or GPIO sequence")
 
 
-def verify_snapshot_bus(log, ready, fail_state):
+def verify_snapshot_bus(log, ready, fail_state, *, camera=False):
     if any(key in log for key in (b"WARNING:", b"BUG:", b"Kernel panic", b"invalid transfer",
                                   b"AXP20x variant", b"AXP20X driver loaded", b"MID4X10 PMIC write")):
         raise ValueError("unexpected kernel error, MFD probe or register write")
     reads = re.findall(rb"MID4X10 snapshot read (.*)$", log, re.M)
-    if reads != [b"95 len 1", b"96 len 1"]:
+    registers = [b"92", b"93", b"94"] if camera else [b"95", b"96"]
+    if reads != [reg + b" len 1" for reg in registers]:
         raise ValueError("unexpected snapshot reads")
     mode = b"85" if ready else b"00"
-    expected = [] if fail_state else [b"REG95=" + mode + b" REG96=0d"]
+    sample = (b"REG92=f8 REG93=" + (b"a0" if ready else b"a1") + b" REG94=77"
+              if camera else b"REG95=" + mode + b" REG96=0d")
+    expected = [] if fail_state else [sample]
     if (re.findall(rb"AXP192 snapshot (.*)$", log, re.M) != expected
             or log.count(b"AXP192 state read failed") != int(fail_state)):
         raise ValueError("unexpected snapshot result")

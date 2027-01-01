@@ -923,6 +923,29 @@ profile only. It prints two matching reports as one sample, rejects
 conflicting values or an unavailable reading and waits for stock USB
 to return. Existing probes and their receiver modes are unchanged.
 
+The optional camera profile uses the same isolated DT and a new archive.
+
+~~~sh
+python3 -B polaroid/ram/build.py "$RADIO/camera-snapshot.cpio.gz" \
+    --snapshot-module "$RADIO/axp192/mid4x10_snapshot.ko" --camera-snapshot
+~~~
+
+Use `watch_probe.py PORT --camera-snapshot` only with this profile.
+The module parameter `camera=1` selects three sequential byte reads
+of REG92H, REG93H and REG94H before any MFD setup. A read failure
+suppresses the entire sample. USB reconnects replay the cached values.
+For the [camera driver](#camera-powerdown-lines) to accept the initial
+state, the low three bits of each mode must be zero and both latch
+bits (REG94H mask 0x06) must be set. The monitor reports raw bytes
+even for unsuitable modes. Repeated reports verify transport only.
+They cannot confirm the wiring, pull-ups or stability of the rails.
+
+Update the receiver and rebuild the module and archive for camera mode.
+The builder rejects a radio-only module for this option. An older
+receiver cannot accept the new report in radio mode, and the new
+camera receiver rejects radio reports. Without the new option, old
+and new modules still provide the original REG95H/REG96H format.
+
 These are separate lab artifacts. The normal SD packer intentionally
 does not accept them. Verify the pull-up supply and cold boot conditions
 before considering hardware use. Input-high readings on the running
@@ -943,7 +966,14 @@ make -s -C "$loop/linux" O="$combined" ARCH=arm LLVM=1 \
     M="$PWD/polaroid/kernel/axp192" MO="$combined/axp192" MID4X10_TEST=1 modules
 SD_ACM_SNAPSHOT_BUILD="$combined" PYTHONPATH=polaroid \
     python3 -B -m unittest -v test_probe_acm.ACMTest.test_snapshot_replug
+SD_ACM_CAMERA_BUILD="$combined" PYTHONPATH=polaroid \
+    python3 -B -m unittest -v test_probe_acm.ACMTest.test_camera_snapshot_replug
 ~~~
+
+Both ARM suites passed three USB disconnect/reconnect runs each.
+Camera cases covered open-drain outputs, GPIO2 in input mode and a
+failed REG94H read. Each boot made exactly three single-byte reads
+and zero register writes. The radio cases retained their two reads.
 
 The virtual adapter is loaded by the test wrapper before it executes
 the diagnostic init. The test checks the two single-byte reads, rejects

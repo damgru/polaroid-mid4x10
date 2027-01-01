@@ -47,9 +47,10 @@ def check(log, *, soft_connect=False, expected=SD_OK):
             raise ValueError("missing repeated SD wait report on a connection")
 
 
-def snapshot_frame(log, ready, fail):
-    sample = verify_snapshot_bus(log.replace(b"\r\n", b"\n"), ready, fail)
-    if log.index(b"MID4X10 snapshot read 96 len 1") > log.find(b"ACM RX " + SNAPSHOT):
+def snapshot_frame(log, ready, fail, *, camera=False):
+    sample = verify_snapshot_bus(log.replace(b"\r\n", b"\n"), ready, fail, camera=camera)
+    last_read = b"MID4X10 snapshot read 94 len 1" if camera else b"MID4X10 snapshot read 96 len 1"
+    if log.index(last_read) > log.find(b"ACM RX " + SNAPSHOT):
         raise ValueError("USB report before snapshot completed")
     return SNAPSHOT + sample
 
@@ -65,6 +66,17 @@ class ACMTest(unittest.TestCase):
             with self.assertRaises(ValueError):
                 snapshot_frame(log, True, False)
 
+    def test_camera_snapshot_before_usb(self):
+        sample = b"REG92=f8 REG93=a0 REG94=77"
+        mode = b"MID4X10 snapshot read 92 len 1\r\nMID4X10 snapshot read 93 len 1\r\n"
+        latch = b"MID4X10 snapshot read 94 len 1\r\nAXP192 snapshot " + sample + b"\r\n"
+        frame = b"ACM RX " + SNAPSHOT + sample + b"\r\n"
+        good = mode + latch + frame
+        self.assertEqual(snapshot_frame(good, True, False, camera=True), SNAPSHOT + sample)
+        for log in (mode + frame + latch, latch + mode + frame, good + mode,
+                    good.replace(b"94 len 1", b"96 len 1"), good + b"MID4X10 PMIC write 94=75\n"):
+            with self.assertRaises(ValueError):
+                snapshot_frame(log, True, False, camera=True)
 
     def test_require_host_side_frames(self):
         prefix = b"new high-speed USB device number 2 using dummy_hcd\nACM receiver ready\n"
@@ -115,7 +127,15 @@ class ACMTest(unittest.TestCase):
                 self.run_guest(out / "arch/arm/boot/zImage", soft_connect=True,
                                bus=(out / "axp192", ready, fail))
 
-    def run_guest(self, kernel, *, soft_connect=False, missing=False, bus=None):
+    @unittest.skipUnless(os.getenv("SD_ACM_CAMERA_BUILD"), "needs combined ARM camera snapshot and ACM kernel")
+    def test_camera_snapshot_replug(self):
+        out = Path(os.environ["SD_ACM_CAMERA_BUILD"])
+        for ready, fail in ((True, False), (False, False), (True, True)):
+            with self.subTest(open_drain=ready, fail_state=fail):
+                self.run_guest(out / "arch/arm/boot/zImage", soft_connect=True, camera=True,
+                               bus=(out / "axp192", ready, fail))
+
+    def run_guest(self, kernel, *, soft_connect=False, missing=False, bus=None, camera=False):
         with self.assertRaisesRegex(ValueError, "virtual USB host"):
             check_probe_kernel(kernel.read_bytes(), sd_wait=True)
         with tempfile.TemporaryDirectory() as tmp:
@@ -127,7 +147,8 @@ class ACMTest(unittest.TestCase):
             if bus:
                 modules, ready, fail = bus
                 flags.append("-DACM_PMIC_BUS")
-                dt_args = ["-dtb", tree(Path(tmp), False, ready, snapshot=True, fail_state=fail)]
+                mode = ("front" if ready else "input") if camera else None
+                dt_args = ["-dtb", tree(Path(tmp), False, ready, snapshot=True, fail_state=fail, camera=mode)]
                 snapshot = (modules / "mid4x10_snapshot.ko").read_bytes()
                 extra.append(("mid4x10_snapshot.ko", 0o100400, snapshot))
                 extra.append(("mid4x10_bus_test.ko", 0o100400, (modules / "mid4x10_bus_test.ko").read_bytes()))
@@ -135,7 +156,7 @@ class ACMTest(unittest.TestCase):
                             "-fno-stack-protector", "-fno-pie", "-nostdlib", "-static", "-fuse-ld=lld",
                             "-Wall", "-Wextra", "-Werror", Path(__file__).parent / "ram/acm_receiver.c",
                             "-o", binary], check=True)
-            init = dict(files(build(sd_wait=True, snapshot=snapshot)))["init"]
+            init = dict(files(build(sd_wait=True, snapshot=snapshot, camera_snapshot=camera)))["init"]
             payload = Path(tmp) / "test.gz"
             payload.write_bytes(archive(init, [*extra, ("receiver", 0o100755, binary.read_bytes())]))
             with self.assertRaises(subprocess.TimeoutExpired) as result:
@@ -148,7 +169,7 @@ class ACMTest(unittest.TestCase):
             try:
                 expected = SNAPSHOT + b"unavailable" if missing else SD_OK
                 if bus:
-                    expected = snapshot_frame(log, ready, fail)
+                    expected = snapshot_frame(log, ready, fail, camera=camera)
                 check(log, soft_connect=soft_connect, expected=expected)
             except ValueError as exc:
                 self.fail(f"{exc}: {log[-1200:]!r}")

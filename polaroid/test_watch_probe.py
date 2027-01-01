@@ -11,14 +11,14 @@ import watch_probe as w
 
 
 class WatchTest(unittest.TestCase):
-    def run_trace(self, events, data, *, sd_wait=False, snapshot=False):
+    def run_trace(self, events, data, *, sd_wait=False, snapshot=False, camera_snapshot=False):
         with patch.object(w, "identity", side_effect=events), \
              patch.object(w, "open_console", return_value=(42, [])), \
              patch.object(w.os, "read", side_effect=data), \
              patch.object(w, "close_console") as close, \
              patch.object(w.time, "sleep"), \
              contextlib.redirect_stdout(io.StringIO()) as output:
-            result = w.watch(None, 1, sd_wait=sd_wait, snapshot=snapshot)
+            result = w.watch(None, 1, sd_wait=sd_wait, snapshot=snapshot, camera_snapshot=camera_snapshot)
         self.output = output.getvalue()
         close.assert_called_with((42, []))
         return result
@@ -85,10 +85,30 @@ class WatchTest(unittest.TestCase):
             self.assertEqual(self.run_trace([w.PROBE, w.STOCK], [data], snapshot=True), 1)
         self.assertEqual(self.run_trace([w.PROBE, w.STOCK], [frame * 2], sd_wait=True), 1)
 
+    def test_camera_snapshot(self):
+        frame = w.SNAPSHOT + b"REG92=f8 REG93=a0 REG94=77\r\n"
+        for valid in (frame, frame.replace(b"f8", b"00").replace(b"77", b"ff")):
+            self.assertEqual(self.run_trace([w.PROBE, w.PROBE, w.STOCK],
+                                            [valid[:-1], valid[-1:] + valid], camera_snapshot=True), 0)
+            self.assertEqual(self.output.count(valid.strip().decode("ascii")), 1)
+        self.assertEqual(self.run_trace([w.PROBE, None, w.PROBE, w.STOCK],
+                                        [frame, frame], camera_snapshot=True), 1)
+        for data in ([frame], [frame + frame[:-1]], [frame * 2, frame.replace(b"77", b"76")],
+                     [frame.replace(b"f8", b"F8") * 2], [frame.replace(b"a0", b"0") * 2],
+                     [frame.replace(b"77", b"777") * 2], [frame * 2, w.SNAPSHOT + b"unavailable\n"],
+                     [frame * 2, w.FAIL], [frame * 2, OSError()]):
+            with self.subTest(data=data):
+                events = [w.PROBE] * len(data) + [w.STOCK]
+                self.assertEqual(self.run_trace(events, data, camera_snapshot=True), 1)
+        for other in ("snapshot", "sd_wait"):
+            with self.assertRaises(ValueError):
+                w.watch(None, 1, camera_snapshot=True, **{other: True})
+
     def test_mixed_profiles_invalidate_one_connection(self):
-        frames = (w.OK, w.SD_OK, w.SNAPSHOT + b"REG95=85 REG96=0d")
+        frames = (w.OK, w.SD_OK, w.SNAPSHOT + b"REG95=85 REG96=0d",
+                  w.SNAPSHOT + b"REG92=f8 REG93=a0 REG94=77")
         for index, frame in enumerate(frames):
-            mode = dict(sd_wait=index == 1, snapshot=index == 2)
+            mode = dict(sd_wait=index == 1, snapshot=index == 2, camera_snapshot=index == 3)
             good = (frame + b"\n") * 2
             for other in frames:
                 if other == frame:

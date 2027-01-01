@@ -30,7 +30,9 @@ def archive(init, extra=()):
 
 
 def build(thumb=False, extra=(), first_stage=False, *, stock_disk=False, recovery_diagnostic=False,
-          recovery_sd=False, sd_wait=False, panel=False, snapshot=None):
+          recovery_sd=False, sd_wait=False, panel=False, snapshot=None, camera_snapshot=False):
+    if camera_snapshot and (not snapshot or b"parmtype=camera:bool\0" not in snapshot):
+        raise ValueError("camera snapshot requires a camera-capable snapshot module")
     if snapshot is not None and (not sd_wait or panel or not snapshot):
         raise ValueError("the PMIC snapshot requires its own SD wait archive and module")
     if panel and not sd_wait:
@@ -46,6 +48,7 @@ def build(thumb=False, extra=(), first_stage=False, *, stock_disk=False, recover
         subprocess.run(["clang", "--target=armv7a-linux-gnueabi",
                         *(["-mthumb", "-fomit-frame-pointer"] if thumb else ["-marm"]),
                         *(["-DSD_WAIT_SNAPSHOT"] if snapshot is not None else []),
+                        *(["-DCAMERA_SNAPSHOT"] if camera_snapshot else []),
                         *(["-DSD_WAIT_PANEL"] if panel else []),
                         *(["-DSD_WAIT"] if sd_wait else []),
                         *(["-DRECOVERY_DIAGNOSTIC"] if recovery_diagnostic else []),
@@ -70,9 +73,14 @@ if __name__ == "__main__":
     parser.add_argument("output", type=Path)
     parser.add_argument("--thumb", action="store_true", help="use Thumb-2 for PID 1")
     parser.add_argument("--snapshot-module", type=Path, help="build standalone AXP192 USB wait archive")
+    parser.add_argument("--camera-snapshot", action="store_true", help="read AXP192 camera pins with --snapshot-module")
     args = parser.parse_args()
     module = args.snapshot_module.read_bytes() if args.snapshot_module else None
-    payload = build(thumb=args.thumb, sd_wait=module is not None, snapshot=module)
+    try:
+        payload = build(thumb=args.thumb, sd_wait=module is not None, snapshot=module,
+                        camera_snapshot=args.camera_snapshot)
+    except ValueError as exc:
+        parser.error(str(exc))
     with args.output.open("xb") as out:
         out.write(payload)
     print(f"ARMv7 initramfs: {len(payload)} bytes")

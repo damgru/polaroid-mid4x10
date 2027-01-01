@@ -1,0 +1,20 @@
+{
+  "tadu": 2,
+  "id": "t-5cdf3557-290f-4d1e-89dd-60186204bf20",
+  "title": "Read AXP192 camera modes and powerdown latch through an optional write-free board diagnostic",
+  "state": "done",
+  "category": "general",
+  "type": "task",
+  "priority": "high",
+  "kind": "task",
+  "created": "2027-01-01",
+  "started": "2027-01-01",
+  "assignees": [
+    "agent:codex"
+  ],
+  "closed": "2027-01-01",
+  "result": "Read AXP192 camera modes and powerdown latch through an optional write-free board diagnostic",
+  "evidence": [
+    "ARMv7 camera archive built. Three camera and three legacy radio QEMU ACM disconnect/reconnect runs passed, including unavailable state, no register writes or repeated reads. Ten PMIC regression boots passed. No tablet measurement."
+  ]
+}

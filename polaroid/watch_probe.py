@@ -15,6 +15,7 @@ OK = b"MIDB147PCE51: PID1 and Binder 8 x3 OK"
 SD_OK = OK + b" SD WAIT"
 SNAPSHOT = b"MIDB147PCE51: AXP192 "
 SAMPLE = re.compile(SNAPSHOT + rb"REG95=[0-9a-f]{2} REG96=[0-9a-f]{2}")
+CAMERA_SAMPLE = re.compile(SNAPSHOT + rb"REG92=[0-9a-f]{2} REG93=[0-9a-f]{2} REG94=[0-9a-f]{2}")
 FAIL = b"MIDB147PCE51: probe failed"
 
 
@@ -58,11 +59,12 @@ def open_console(port):
     return None
 
 
-def watch(port, timeout, *, sd_wait=False, snapshot=False):
-    if snapshot and sd_wait:
+def watch(port, timeout, *, sd_wait=False, snapshot=False, camera_snapshot=False):
+    if sum((sd_wait, snapshot, camera_snapshot)) > 1:
         raise ValueError("choose a single probe profile")
     expected = SD_OK if sd_wait else OK
-    required = 2 if sd_wait or snapshot else 1
+    pattern = CAMERA_SAMPLE if camera_snapshot else SAMPLE if snapshot else None
+    required = 2 if sd_wait or pattern else 1
     previous = None
     seen = False
     report = None
@@ -106,14 +108,14 @@ def watch(port, timeout, *, sd_wait=False, snapshot=False):
                     pending = lines.pop()
                     lines = [line.removesuffix(b"\r") for line in lines]
                     # Each PID 1 build emits exactly one profile for its lifetime.
-                    if any((line in (OK, SD_OK) and (snapshot or line != expected))
-                           or (line.startswith(SNAPSHOT) and not snapshot) for line in lines):
+                    if any((line in (OK, SD_OK) and (pattern or line != expected))
+                           or (line.startswith(SNAPSHOT) and not pattern) for line in lines):
                         report = False
-                    if snapshot:
+                    if pattern:
                         for line in lines:
                             if not line.startswith(SNAPSHOT):
                                 continue
-                            if not SAMPLE.fullmatch(line) or sample not in (None, line):
+                            if not pattern.fullmatch(line) or sample not in (None, line):
                                 report = False
                                 break
                             sample = line
@@ -134,7 +136,7 @@ def watch(port, timeout, *, sd_wait=False, snapshot=False):
                         pending = b"!" + pending[-len(FAIL):]
             elif seen and current == STOCK:
                 if report is True:
-                    if snapshot:
+                    if pattern:
                         print("Verified two identical AXP192 reports and stock USB return.")
                     else:
                         print("Probe reported PID1 and Binder success. Verify Android boot separately.")
@@ -155,9 +157,12 @@ if __name__ == "__main__":
     parser.add_argument("--timeout", type=int, default=180)
     mode = parser.add_mutually_exclusive_group()
     mode.add_argument("--snapshot", action="store_true", help="require two identical AXP192 samples")
+    mode.add_argument("--camera-snapshot", action="store_true",
+                      help="require two identical AXP192 camera GPIO samples")
     mode.add_argument("--sd-wait", action="store_true",
                         help="require two SD WAIT reports on one connection before stock USB returns")
     args = parser.parse_args()
     if not re.fullmatch(r"[0-9]+-[0-9]+(?:\.[0-9]+)*", args.port) or args.timeout < 1:
         parser.error("invalid USB port or timeout")
-    raise SystemExit(watch(USB / args.port, args.timeout, sd_wait=args.sd_wait, snapshot=args.snapshot))
+    raise SystemExit(watch(USB / args.port, args.timeout, sd_wait=args.sd_wait,
+                           snapshot=args.snapshot, camera_snapshot=args.camera_snapshot))
