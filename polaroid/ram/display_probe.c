@@ -1,5 +1,6 @@
 // QEMU-only KMS exerciser linked against the Android product's Bionic.
 #include <drm/drm.h>
+#include "camera_preview.h"
 #include <fcntl.h>
 #include <poll.h>
 #include <stdint.h>
@@ -258,7 +259,11 @@ int display_ready(void)
                               const struct drm_mode_modeinfo *);
     CHECK(atomic_present(fd, crtc, connector, first, second, &panel));
 #endif
+#ifdef CAMERA_PREVIEW
+    CHECK(camera_display_start(fd, crtc));
+#else
     close(fd);
+#endif
 #ifdef DMA_HEAP_TEST
     static const char dma[] = "MIDB147PCE51: CMA DMA heap PRIME scanout complete\n";
     CHECK(write(1, dma, sizeof(dma) - 1) == sizeof(dma) - 1);

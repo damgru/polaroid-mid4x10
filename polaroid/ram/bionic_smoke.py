@@ -90,6 +90,8 @@ def main():
     parser.add_argument("--apex", action="store_true", help="QEMU only: verify runtime APEX and EROFS")
     parser.add_argument("--usb-disconnect", action="store_true", help="use test-only DWC2 pull-up simulation")
     parser.add_argument("--usb", type=Path, help="QEMU only: USB build with dummy_hcd")
+    parser.add_argument("--camera-preview", action="store_true", help="verify four captured frames with VKMS writeback")
+    parser.add_argument("--camera-preview-png", type=Path, help="save the last VKMS camera writeback outside the tree")
     parser.add_argument("--camera-metadata", action="store_true", help="drive the JPEG probe with native Android request packets")
     parser.add_argument("--camera-jpeg", action="store_true", help="encode and decode captured VGA frames with Android libjpeg")
     parser.add_argument("--camera-gralloc", action="store_true", help="copy captured frames into Android gralloc buffers")
@@ -153,6 +155,16 @@ def main():
         parser.error("--native-window requires --render")
     if args.render and not args.gralloc:
         parser.error("--render requires --gralloc")
+    if args.camera_preview_png:
+        args.camera_preview = True
+        target = args.camera_preview_png
+        if (target.exists() or target.is_symlink() or not target.parent.is_dir() or
+                target.resolve().is_relative_to(Path(__file__).resolve().parents[2])):
+            parser.error("--camera-preview-png requires a new file outside the repository")
+    if args.camera_preview:
+        if not (args.camera_gralloc and args.product):
+            parser.error("--camera-preview requires --camera-gralloc and --product")
+        args.atomic = True
     if args.atomic and not args.gralloc:
         parser.error("--atomic requires --gralloc")
     if args.yv12 and not args.allocator:
@@ -308,6 +320,12 @@ def main():
             sources.extend(["-I", args.aosp / directory])
         sources.extend(["-DNATIVE_WINDOW_TEST", Path(__file__).with_name("window_probe.c"),
                         args.product / "system/lib/libhardware.so"])
+    if args.camera_preview:
+        sources.extend(["-DCAMERA_PREVIEW", Path(__file__).with_name("camera_preview.c"),
+                        "-I", args.aosp / "external/libyuv/include", "-I", args.aosp / "external/zlib",
+                        args.product / "system/lib/libyuv.so"])
+        if args.camera_preview_png:
+            sources.extend(["-DCAMERA_PREVIEW_PNG", args.product / "system/lib/libz.so"])
     if args.atomic:
         sources.append("-DATOMIC_TEST")
     if args.gralloc:
@@ -475,10 +493,12 @@ def main():
             from mesa_files import dependencies, system_libraries
             extra.append(("system/lib/" + probe.name, 0o100755, probe.read_bytes()))
             extra.extend(system_libraries(args.product, dependencies(probe), {"libc.so", "libdl.so"}))
-        if args.camera_jpeg:
+        if args.camera_jpeg or args.camera_preview:
             from mesa_files import system_libraries
             present = {Path(path).name for path, _, _ in extra if path.endswith(".so")}
-            libraries = ["libjpeg.so"]
+            libraries = ["libjpeg.so"] if args.camera_jpeg else []
+            if args.camera_preview:
+                libraries.extend(["libyuv.so", "libz.so"])
             if args.camera_metadata:
                 libraries.append("libcamera_metadata.so")
             extra.extend(system_libraries(args.product, libraries, present))
@@ -641,10 +661,17 @@ def main():
                 args.audio, args.network, args.bluetooth, args.vkms_prime)):
             if b"WARNING: CPU:" in log or b"BUG:" in log:
                 raise SystemExit(f"Kernel fault: {log[-1500:]!r}")
+        if args.camera_preview:
+            markers.append(b"CIF four VKMS preview writebacks verified")
         for marker in markers:
             if marker not in log:
                 raise SystemExit(f"Missing {marker!r}: {log[-1200:]!r}")
             print(marker.decode())
+        if args.camera_preview_png:
+            from camera_preview_png import preview_png
+            data = preview_png(log)
+            with args.camera_preview_png.open("xb") as stream:
+                stream.write(data)
 
 
 if __name__ == "__main__":

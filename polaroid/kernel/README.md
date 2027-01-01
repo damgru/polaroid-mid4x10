@@ -3375,8 +3375,7 @@ the correct sampling. NV16M uses a rounded vertical average of adjacent
 chroma rows. The consumer imports a cloned handle after freeing the
 producer handle. It checks Mesa's plane metadata and every active byte
 of the resulting NV12 buffer. This is a CPU copy. The separate VKMS
-page flip checks display operation with an RGBA pattern. No camera
-preview is displayed. The host test also covers padded NV21 and I420
+page flip checks display operation with an RGBA pattern. The optional camera preview below uses a separate atomic commit. The host test also covers padded NV21 and I420
 views and rejects overlapping chroma rows.
 
 For still images, replace `--camera-client` with `--camera-jpeg` or add
@@ -3437,6 +3436,27 @@ A [separate Mapper5 test](../android/README.md#camera-nv12-on-the-vkms-render-no
 verified two-plane NV12 between processes using the VM graphics driver. The system image contains cameraserver but has no board camera
 provider registered. These packets are a subset for bring-up and make
 no Camera2 hardware level or backward compatibility claim.
+
+#### Camera preview through VKMS writeback
+
+Rebuild the gralloc probe and add `--camera-preview` to the combined
+`--camera-gralloc` command above. This enables the atomic modeset test
+and needs VKMS writeback in the disposable ARM guest. To capture the
+fourth frame, add `--camera-preview-png "$PRIVATE/preview.png"` with
+a new filename outside the checkout. The capture option enables preview.
+It also works with `--camera-metadata`. Require
+`CIF four VKMS preview writebacks verified`.
+
+After each V4L2 dequeue, the consumer locks the reimported Android
+implementation-defined buffer for reading. libyuv converts its NV12
+planes with full-range BT.601 into alternating XRGB buffers. The client
+centers the 640×480 pixels in the panel mode without scaling, waits for
+both display and writeback fences and checks the active framebuffer ID.
+The separate output buffer must match all 614400 RGB pixels, including
+the margins. At least a quarter of the VGA area must change each time.
+Only the final writeback is exported as lossless RGB over the VM serial
+port. This is a CPU preview of synthetic input without SurfaceFlinger,
+a camera app or physical LCD. It does not measure sustainable frame rate.
 
 The RK3126 fallback allocation now uses the sum of the two plane sizes.
 NV12M requests 460800 bytes instead of 614400. NV16M still requests

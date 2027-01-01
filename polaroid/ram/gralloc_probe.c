@@ -11,6 +11,7 @@
 #include <unistd.h>
 #include "util/u_gralloc/u_gralloc.h"
 #include "../android/MidCameraYuv.h"
+#include "camera_preview.h"
 
 #define CHECK(test) do { if (!(test)) { \
     dprintf(1, "gralloc failure: %s\n", #test); return -1; \
@@ -29,6 +30,7 @@ struct camera_frame {
     const uint8_t *y, *uv;
     unsigned slot;
     int is_422;
+    preview_fn preview;
 };
 
 static uint8_t expected_byte(const struct camera_frame *frame, int plane, int row, int col)
@@ -108,6 +110,16 @@ static int check_yuv(const gralloc_module_t *hal, alloc_device_t *allocator,
         CHECK(ioctl(fd, DMA_BUF_IOCTL_SYNC, &sync) == 0);
         CHECK(munmap((void *)base, size) == 0);
     }
+    if (frame && frame->preview && format == HAL_PIXEL_FORMAT_IMPLEMENTATION_DEFINED) {
+        struct android_ycbcr input_view = {0};
+        CHECK(!hal->lock_ycbcr(hal, consumer, GRALLOC_USAGE_SW_READ_OFTEN,
+                               0, 0, width, height, &input_view));
+        CHECK(input_view.chroma_step == 2 && input_view.cb && input_view.y &&
+              input_view.cr == (uint8_t *)input_view.cb + 1);
+        int shown = frame->preview(input_view.y, input_view.ystride,
+                                   input_view.cb, input_view.cstride);
+        CHECK(!hal->unlock(hal, consumer) && shown);
+    }
     CHECK(hal->unregisterBuffer(hal, consumer) == 0);
     VERIFY_MAPPER();
     CHECK(native_handle_close(consumer) == 0 && native_handle_delete(consumer) == 0);
@@ -116,9 +128,15 @@ static int check_yuv(const gralloc_module_t *hal, alloc_device_t *allocator,
 
 int gralloc_camera_frame(const uint8_t *y, const uint8_t *uv, unsigned slot, int is_422)
 {
+    return gralloc_camera_preview(y, uv, slot, is_422, NULL);
+}
+
+int gralloc_camera_preview(const uint8_t *y, const uint8_t *uv, unsigned slot,
+                           int is_422, preview_fn preview)
+{
     const hw_module_t *module = NULL;
     alloc_device_t *allocator = NULL;
-    struct camera_frame frame = {y, uv, slot, is_422};
+    struct camera_frame frame = {y, uv, slot, is_422, preview};
     CHECK(hw_get_module(GRALLOC_HARDWARE_MODULE_ID, &module) == 0 && module);
     CHECK(gralloc_open(module, &allocator) == 0 && allocator);
     struct u_gralloc *mesa = u_gralloc_create(U_GRALLOC_TYPE_AUTO);

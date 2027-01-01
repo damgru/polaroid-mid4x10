@@ -126,3 +126,39 @@ int atomic_present(int fd, uint32_t crtc, uint32_t connector, uint32_t first, ui
     dprintf(1, "DRM atomic test, modeset and fenced page flip verified\n");
     return 1;
 }
+
+// Capture the pixels composed by VKMS, not a copy of the input mapping.
+// The caller keeps all framebuffer storage alive until both fences signal.
+int atomic_camera(int fd, uint32_t crtc, uint32_t frame, uint32_t capture)
+{
+    CHECK(!drmSetClientCap(fd, DRM_CLIENT_CAP_WRITEBACK_CONNECTORS, 1));
+    drmModeResPtr res = drmModeGetResources(fd);
+    CHECK(res);
+    uint32_t wb = 0;
+    for (int i = 0; i < res->count_connectors; ++i) {
+        drmModeConnectorPtr c = drmModeGetConnector(fd, res->connectors[i]);
+        CHECK(c);
+        if (c->connector_type == DRM_MODE_CONNECTOR_WRITEBACK)
+            wb = c->connector_id;
+        drmModeFreeConnector(c);
+    }
+    drmModeFreeResources(res);
+    uint32_t plane = primary(fd);
+    CHECK(wb && plane);
+    int scanned = -1, written = -1;
+    drmModeAtomicReqPtr req = drmModeAtomicAlloc();
+    CHECK(req);
+    SET(plane, PLANE, "FB_ID", frame);
+    SET(crtc, CRTC, "OUT_FENCE_PTR", (uintptr_t)&scanned);
+    SET(wb, CONNECTOR, "CRTC_ID", crtc);
+    SET(wb, CONNECTOR, "WRITEBACK_FB_ID", capture);
+    SET(wb, CONNECTOR, "WRITEBACK_OUT_FENCE_PTR", (uintptr_t)&written);
+    CHECK(!drmModeAtomicCommit(fd, req, DRM_MODE_ATOMIC_ALLOW_MODESET, NULL));
+    drmModeAtomicFree(req);
+    CHECK(presented(scanned) && presented(written));
+    close(scanned);
+    close(written);
+    uint64_t active;
+    CHECK(property(fd, plane, DRM_MODE_OBJECT_PLANE, "FB_ID", &active) && active == frame);
+    return 1;
+}

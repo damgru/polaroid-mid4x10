@@ -1,12 +1,22 @@
 # Zrzuty z Androida 17 na ARMv7
 
-Zrzuty pochodzą z QEMU na czterech wirtualnych rdzeniach ARMv7 z 1 GB RAM.
+Zrzuty interfejsu pochodzą z QEMU na czterech wirtualnych rdzeniach ARMv7 z 1 GB RAM.
 Pliki `network.png`, `wifi.png`, `lock-wifi.png` i `peer-*.png` pokazują
 wirtualny ekran VKMS. Pozostałe
-zrzuty pochodzą z kontrolera RK3126 z panelem LVDS. Oba warianty mają
+zrzuty interfejsu pochodzą z kontrolera RK3126 z panelem LVDS. Oba warianty mają
 rozdzielczość 1024×600.
 PNG zawierają pełny obraz bez ramek i retuszu. Czas na pasku stanu
 pochodzi z zegara maszyny wirtualnej.
+
+## Podgląd aparatu na VKMS
+
+`camera-preview.png` pochodzi z [osobnej próby ARMv7](../kernel/README.md#camera-preview-through-vkms-writeback)
+z jednym rdzeniem i 512 MiB RAM. Program korzysta z bibliotek Androida 17
+i sterownika V4L2. Pokazuje cztery klatki z symulowanego wejścia CIF.
+Po potwierdzeniu wyświetlenia ostatniej klatki odczytuje z VKMS cały
+ekran 1024×600. W galerii jest wynik tego odczytu bez kadrowania.
+Wzór 640×480 służy do sprawdzania kolejności kanałów i położenia pikseli.
+Próba nie uruchamia Camera2 ani pulpitu.
 
 ## Jak odświeżać galerię
 

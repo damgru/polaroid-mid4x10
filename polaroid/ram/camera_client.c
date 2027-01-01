@@ -1,5 +1,6 @@
 // QEMU only. Read the simulated RK3126 frames through the ARM32 V4L2 ABI.
 #include <errno.h>
+#include "camera_preview.h"
 #include <fcntl.h>
 #include <linux/dma-buf.h>
 #include <linux/videodev2.h>
@@ -154,7 +155,10 @@ static int capture(int fd, unsigned fourcc)
         extern int camera_jpeg_probe(const uint8_t *, const uint8_t *, int);
         CHECK(camera_jpeg_probe(maps[i][0], maps[i][1], fourcc == V4L2_PIX_FMT_NV16M));
 #endif
-#ifdef CAMERA_GRALLOC
+#ifdef CAMERA_PREVIEW
+        CHECK(!gralloc_camera_preview(maps[i][0], maps[i][1], i,
+                                      fourcc == V4L2_PIX_FMT_NV16M, camera_show));
+#elif defined(CAMERA_GRALLOC)
         extern int gralloc_camera_frame(const uint8_t *, const uint8_t *, unsigned, int);
         CHECK(!gralloc_camera_frame(maps[i][0], maps[i][1], i, fourcc == V4L2_PIX_FMT_NV16M));
 #endif
@@ -200,6 +204,9 @@ int camera_client(void)
 #endif
     CHECK(capture(fd, V4L2_PIX_FMT_NV12M));
     CHECK(capture(fd, V4L2_PIX_FMT_NV16M));
+#ifdef CAMERA_PREVIEW
+    CHECK(camera_display_stop());
+#endif
 #ifdef CAMERA_METADATA_TEST
     dprintf(1, "CIF Android request and result metadata verified\n");
 #endif

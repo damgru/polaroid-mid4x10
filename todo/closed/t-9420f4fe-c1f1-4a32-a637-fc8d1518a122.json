@@ -1,0 +1,19 @@
+{
+  "tadu": 2,
+  "id": "t-9420f4fe-c1f1-4a32-a637-fc8d1518a122",
+  "title": "Display captured VGA camera frames with Android DRM page flips and validate scanout",
+  "state": "done",
+  "category": "general",
+  "type": "task",
+  "priority": "high",
+  "created": "2027-01-01",
+  "started": "2027-01-01",
+  "assignees": [
+    "agent:codex"
+  ],
+  "closed": "2027-01-01",
+  "result": "Display captured VGA camera frames with Android DRM page flips and validate scanout",
+  "evidence": [
+    "Three ARM QEMU runs passed four alternating 1024x600 VKMS writebacks apiece using V4L2 NV12M and NV16M, gralloc, libyuv and fences. Captures with and without JPEG metadata matched byte for byte. Independent BT.601 comparison within one level for all RGB channels. Original no-preview test and 47 host tests passed. No real sensor or Camera2 claim."
+  ]
+}
