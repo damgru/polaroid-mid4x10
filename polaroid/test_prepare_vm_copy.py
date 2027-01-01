@@ -74,16 +74,50 @@ class PrivateCopyTest(unittest.TestCase):
         self.assertIn(b"export vendor.minigbm.debug 0", fs.contents("/system/etc/init/mid4x10-vm-minigbm.rc"))
         self.assertIn(b"/dev/video0 0660 cameraserver camera", fs.contents("/system/vendor/etc/ueventd.rc"))
 
+    def add_guest_props(self, vendor=""):
+        root = self.source.parent
+        (root / "props").write_text("ro.build.type=userdebug\nro.build.version.sdk=37\n")
+        (root / "vendor").write_text("ro.product.vendor.device=mid4x10\n" + vendor)
+        subprocess.run(["debugfs", "-w", "-f", "-", self.source], cwd=root,
+                       input=b"mkdir /system\nmkdir /system/vendor\nmkdir /system/etc\nmkdir /system/etc/sysconfig\n"
+                             b"write props /system/build.prop\nwrite vendor /system/vendor/build.prop\n",
+                       check=True, capture_output=True)
+
+    def test_skip_only_settings_16k_receiver(self):
+        import xml.etree.ElementTree as ET
+        from audit_image import Ext4
+        stage = "/system/etc/sysconfig/skip-16k-receiver.xml"
+        self.add_guest_props("ro.product.build.16k_page.enabled=false\n"
+                             "ro.vendor.product.cpu.abilist=armeabi-v7a,armeabi\n")
+        prepare(self.source, self.output, vm_skip_16k_receiver=True)
+        self.assertFalse(Ext4(self.source).read("stat", stage))
+        config = ET.fromstring(Ext4(self.output).contents(stage))
+        self.assertEqual(config.tag, "config")
+        package, = config
+        self.assertEqual(package.tag, "component-override")
+        self.assertEqual(package.attrib, {"package": "com.android.settings"})
+        component, = package
+        self.assertEqual(component.tag, "component")
+        self.assertEqual(component.attrib, {"class": ".development.Enable16KBootReceiver", "enabled": "false"})
+        with self.assertRaisesRegex(ValueError, "existing Settings"):
+            prepare(self.output, self.source.parent / "duplicate.raw", vm_skip_16k_receiver=True)
+
+    def test_16k_receiver_guard(self):
+        prop = b"ro.product.build.16k_page.enabled=false\n"
+        abi = b"ro.vendor.product.cpu.abilist=armeabi-v7a,armeabi\n"
+        for vendor in (abi, prop, prop + abi + prop, prop.replace(b"false", b"true") + abi,
+                       prop + abi.replace(b"armeabi-v7a", b"arm64-v8a")):
+            with patch("prepare_vm_copy.probe_guest") as guest:
+                guest.return_value.contents.return_value = vendor
+                with self.assertRaisesRegex(ValueError, "16 KiB"):
+                    prepare(self.source, self.output, vm_skip_16k_receiver=True)
+                self.assertFalse(self.output.exists())
+
     def test_public_probe_only_in_explicit_private_copy(self):
         from audit_image import Ext4
         stage = "/system/etc/public_probe.bin"
         root = self.source.parent
-        (root / "props").write_text("ro.build.type=userdebug\nro.build.version.sdk=37\n")
-        (root / "vendor").write_text("ro.product.vendor.device=mid4x10\n")
-        subprocess.run(["debugfs", "-w", "-f", "-", self.source], cwd=root,
-                       input=b"mkdir /system\nmkdir /system/vendor\nmkdir /system/etc\n"
-                             b"write props /system/build.prop\nwrite vendor /system/vendor/build.prop\n",
-                       check=True, capture_output=True)
+        self.add_guest_props()
         prepare(self.source, self.output)
         self.assertFalse(Ext4(self.output).read("stat", stage))
         probe = root / "probe.raw"

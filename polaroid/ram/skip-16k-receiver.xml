@@ -1,0 +1,7 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Disposable ARMv7 VM only, with the 16 KiB developer option disabled. -->
+<config>
+    <component-override package="com.android.settings">
+        <component class=".development.Enable16KBootReceiver" enabled="false" />
+    </component-override>
+</config>

@@ -5971,6 +5971,27 @@ guest snapshot reported inconsistent quota metadata. The copy is not
 a restore image. This evidence does not establish charged byte counts,
 persistence across restart or resolution of the directory EPERM.
 
+#### Settings boot notification on ARMv7
+
+In a DW boot, Settings was started for SettingsInitialize and then started
+again for Enable16KBootReceiver. In this build the receiver returns early
+because the 16 KiB developer option is false. To test skipping just that
+receiver on a private MID4X10 userdebug guest, use a fresh destination.
+
+~~~sh
+python3 -B polaroid/prepare_vm_copy.py --vm-skip-16k-receiver "$PRIVATE/source.raw" "$PRIVATE/trial.raw"
+~~~
+
+The copy requires the ARMv7 ABI list and an explicit false vendor property.
+An Android sysconfig override applies to this component for both boot and
+locale broadcasts. It leaves the Settings APK and all other receivers intact.
+Use fresh data. Compare the user 0 BOOT_COMPLETED receiver list for
+com.android.settings with and without query flag 512 (MATCH_DISABLED_COMPONENTS).
+Confirm that the component only appears with that flag, Settings still
+resolves and the user finishes boot. Compare actual launch counts against
+the original before drawing performance conclusions. No product default
+changes. Discard the VM copy to revert.
+
 #### Public volume on a disposable Android 17 guest
 
 Use only a fresh DW QEMU snapshot with no device passthrough. Never flash

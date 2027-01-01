@@ -1,0 +1,18 @@
+{
+  "tadu": 2,
+  "id": "t-78b056cf-c0ba-40b8-b460-05d5470b576e",
+  "title": "Avoid loading Settings for unavailable 16K boot notification on ARMv7",
+  "state": "in_progress",
+  "category": "general",
+  "type": "task",
+  "priority": "high",
+  "kind": "task",
+  "created": "2027-01-01",
+  "started": "2027-01-01",
+  "assignees": [
+    "agent:codex"
+  ],
+  "notes": [
+    "Confirmed a separate Settings process for Enable16KBootReceiver with developer option disabled. VM-only guarded sysconfig override passed ext4 and XML readback, duplicate, ABI and property guards. ARM boot started with package queries and picker regression."
+  ]
+}
