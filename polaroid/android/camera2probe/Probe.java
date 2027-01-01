@@ -82,6 +82,9 @@ public final class Probe extends Activity {
 
     @Override public void onCreate(Bundle state) {
         super.onCreate(state);
+        // Avoid retaining a camera frame in Recents between suite clients.
+        // Leave the actual preview window available to PixelCopy.
+        setRecentsScreenshotEnabled(false);
         LinearLayout root = new LinearLayout(this);
         root.setOrientation(LinearLayout.VERTICAL);
         status = new TextView(this);

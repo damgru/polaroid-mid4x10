@@ -90,6 +90,25 @@ A failure in a standalone mode can still be isolated with the
 commands below. This run tests reuse within a boot. It does not test
 cold starts between modes.
 
+### Launch delays between clients
+
+In one five-mode ARM run, the process start thread waited 36,704 ms
+before JPEG and 44,666 ms before repeat in `onProcessMapped`. The lock
+owner was in the WindowManager snapshot callback. These are sampled
+lock waits during new process launches, outside the capture itself.
+
+The probe now calls `setRecentsScreenshotEnabled(false)` for its own
+activity. Android can use the app theme in Recents while PixelCopy
+still reads the preview window. Rebuild only the probe APK. Earlier
+APKs retain the standard Recents behavior. No system setting changes.
+Measure the effect before assuming faster launches.
+
+For a suite console with the timestamped storage log stream enabled,
+run `python3 -B polaroid/camera_launch.py "$PRIVATE_LOG"`. It matches
+the user 0 probe launch to the suite PID and the system server thread
+that logged the wait. Missing samples cannot establish zero delay.
+The diagnostic does not change the capture checks.
+
 ### Five sessions per boot
 
 Use `--dw-camera-all` with `--dw-camera2 PROVIDER APK` and the JPEG
