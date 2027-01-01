@@ -3522,7 +3522,7 @@ GC0329 AIDL asynchronous batch and flush verified
 GC0329 AIDL close with two outstanding requests verified
 ~~~
 
-The provider accepts up to two outstanding requests with one unfenced
+The provider accepts up to two outstanding requests with one
 minigbm NV12 output each. A worker owns the capture queue and returns
 results in submission order. A session eventfd interrupts the V4L2
 poll on flush or close. After the twelve individual frames the client
@@ -3531,7 +3531,26 @@ one second, report two request errors and return both buffers without
 metadata. The next pair is accepted before either interrupt is fired.
 The client verifies both images, submits two more requests in separate
 transactions, tests duplicate buffer rejection and closes with both
-outstanding. Fences and JPEG capture through Binder remain open.
+outstanding. JPEG capture through Binder remains open.
+
+For fence coverage, rebuild the live graph module with
+`CONFIG_SYNC_FILE=y` and add `--camera-fences` to the combined
+`--camera-gralloc --camera-provider "$PROVIDER_OUT"` test. Without
+this option the client continues to send buffers without fences.
+The QEMU-only control device creates independent kernel DMA fences
+and exports sync files to the client. The HAL validates and duplicates
+the incoming descriptor before returning from Binder. Its worker
+waits up to two seconds before locking the buffer. Flush or close
+can interrupt the wait. A completed CPU write needs no release fence.
+
+Require `GC0329 AIDL fence wait and cancellation verified`. The client
+rejects premature callbacks while the producer holds a buffer and
+checks a second, already signaled fence. On cancellation it closes
+its original descriptors, then independently signals both returned
+release fences to verify their identity. A failed producer must
+propagate its error fence without valid image metadata. A non-sync
+file, multiple descriptors and extra integers must be rejected.
+This exercises Linux synchronization in QEMU, without a physical GPU.
 
 Rebuild the graph module with `mid4x10-cif-stop.patch`. The old
 STREAMOFF path waited a full second for a final frame interrupt after

@@ -90,6 +90,7 @@ def main():
     parser.add_argument("--apex", action="store_true", help="QEMU only: verify runtime APEX and EROFS")
     parser.add_argument("--usb-disconnect", action="store_true", help="use test-only DWC2 pull-up simulation")
     parser.add_argument("--usb", type=Path, help="QEMU only: USB build with dummy_hcd")
+    parser.add_argument("--camera-fences", action="store_true", help="exercise sync_file fences on AIDL camera buffers")
     parser.add_argument("--camera-provider", type=Path, help="test AIDL V4 discovery and sessions on the virtual CIF node")
     parser.add_argument("--camera-preview", action="store_true", help="verify four captured frames with VKMS writeback")
     parser.add_argument("--camera-preview-png", type=Path, help="save the last VKMS camera writeback outside the tree")
@@ -232,6 +233,10 @@ def main():
             parser.error("--camera-gralloc requires --camera and --gralloc")
         args.camera_client = True
         sources.append("-DCAMERA_GRALLOC")
+    if args.camera_fences:
+        if not (args.camera_provider and args.camera_gralloc):
+            parser.error("--camera-fences requires --camera-provider and --camera-gralloc")
+        sources.append("-DCAMERA_FENCES")
     if args.camera_provider:
         if not (args.camera and args.product and args.first_stage) or any((
                 args.sensors, args.health, args.mesa and not args.camera_gralloc,
@@ -251,6 +256,8 @@ def main():
                                  b"GC0329 AIDL result FMQ and inline fallback verified",
                                  b"GC0329 AIDL asynchronous batch and flush verified",
                                  b"GC0329 AIDL close with two outstanding requests verified")
+        if args.camera_fences:
+            provider_markers += (b"GC0329 AIDL fence wait and cancellation verified",)
         # The provider and remote test client are compiled into one external library.
         if not probe.is_file():
             parser.error("build the camera provider with build_camera_provider.py first")

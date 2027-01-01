@@ -6,6 +6,103 @@
 #include <media/v4l2-ioctl.h>
 #include "graph.inc"
 
+#ifdef CONFIG_SYNC_FILE
+#include <linux/dma-fence.h>
+#include <linux/file.h>
+#include <linux/miscdevice.h>
+#include <linux/sync_file.h>
+
+/* Each control file owns one fence. Exported sync files take independent
+ * references and can outlive the controller, including across Binder.
+ */
+static const char *camera_fence_name(struct dma_fence *fence)
+{
+	return "mid_camera_fence";
+}
+
+static const struct dma_fence_ops camera_fence_ops = {
+	.get_driver_name = camera_fence_name,
+	.get_timeline_name = camera_fence_name,
+};
+
+static int camera_fence_open(struct inode *inode, struct file *file)
+{
+	struct dma_fence *fence = kzalloc(sizeof(*fence), GFP_KERNEL);
+
+	if (!fence)
+		return -ENOMEM;
+	dma_fence_init(fence, &camera_fence_ops, NULL, dma_fence_context_alloc(1), 1);
+	file->private_data = fence;
+	return 0;
+}
+
+static int camera_fence_finish(struct dma_fence *fence, int error)
+{
+	unsigned long flags;
+	int ret = -EALREADY;
+
+	dma_fence_lock_irqsave(fence, flags);
+	if (!dma_fence_is_signaled_locked(fence)) {
+		if (error)
+			dma_fence_set_error(fence, error);
+		dma_fence_signal_locked(fence);
+		ret = 0;
+	}
+	dma_fence_unlock_irqrestore(fence, flags);
+	return ret;
+}
+
+static long camera_fence_ioctl(struct file *file, unsigned int cmd, unsigned long arg)
+{
+	struct dma_fence *fence = file->private_data;
+	struct sync_file *sync;
+	int fd;
+
+	switch (cmd) {
+	case _IO('M', 1):
+		fd = get_unused_fd_flags(O_CLOEXEC);
+		if (fd < 0)
+			return fd;
+		sync = sync_file_create(fence);
+		if (!sync) {
+			put_unused_fd(fd);
+			return -ENOMEM;
+		}
+		fd_install(fd, sync->file);
+		return fd;
+	case _IO('M', 2):
+		return camera_fence_finish(fence, 0);
+	case _IO('M', 3):
+		return camera_fence_finish(fence, -EIO);
+	default:
+		return -ENOTTY;
+	}
+}
+
+static int camera_fence_release(struct inode *inode, struct file *file)
+{
+	struct dma_fence *fence = file->private_data;
+
+	camera_fence_finish(fence, -ECANCELED);
+	dma_fence_put(fence);
+	return 0;
+}
+
+static const struct file_operations camera_fence_fops = {
+	.owner = THIS_MODULE,
+	.open = camera_fence_open,
+	.release = camera_fence_release,
+	.unlocked_ioctl = camera_fence_ioctl,
+};
+
+static struct miscdevice camera_fence_device = {
+	.minor = MISC_DYNAMIC_MINOR,
+	.name = "mid_camera_fence",
+	.mode = 0600,
+	.fops = &camera_fence_fops,
+};
+#endif
+
 static const struct software_node nodes[6];
 static const struct property_entry sensor_ep[] = {
 	PROPERTY_ENTRY_REF("remote-endpoint", &nodes[5]),
@@ -396,6 +493,10 @@ static int exercise_graph(struct i2c_client *client)
 		ret = check_graph(cif, i2c_get_clientdata(client));
 		if (!ret)
 			ret = exercise_queue(cif);
+#ifdef CONFIG_SYNC_FILE
+		if (!ret && live)
+			ret = misc_register(&camera_fence_device);
+#endif
 		if (!ret && live) {
 			/* Keep this fixture until the disposable guest powers off. */
 			dev_set_drvdata(dev, cif);

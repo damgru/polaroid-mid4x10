@@ -4,6 +4,10 @@
 #include <aidl/android/hardware/camera/provider/BnCameraProviderCallback.h>
 #include <aidl/android/hardware/camera/provider/ICameraProvider.h>
 #include <cstdio>
+#include <android-base/unique_fd.h>
+#include <linux/sync_file.h>
+#include <sys/ioctl.h>
+#include <sys/sysmacros.h>
 #include <fcntl.h>
 #include <thread>
 #include <atomic>
@@ -39,6 +43,24 @@ static bool rejected(const ScopedAStatus& result, camera::common::Status status)
 
 static std::atomic<int> armed{0};
 static void arm_frame() { ++armed; }
+
+// QEMU fixture backed by a real kernel dma_fence and sync_file.
+class TestFence {
+    android::base::unique_fd control;
+public:
+    TestFence() {
+        if (getenv("MID_CAMERA_FENCES"))
+            control.reset(open("/dev/mid_camera_fence", O_RDWR | O_CLOEXEC));
+    }
+    int exportFd() const { return ioctl(control.get(), _IO('M', 1), 0); }
+    bool signal(bool success) const {
+        return !ioctl(control.get(), success ? _IO('M', 2) : _IO('M', 3), 0);
+    }
+    static int status(int fd) {
+        sync_file_info info{};
+        return ioctl(fd, SYNC_IOC_FILE_INFO, &info) ? -EBADF : info.status;
+    }
+};
 
 #include "camera_session_test.h"
 
@@ -125,6 +147,14 @@ static bool check() {
 
 extern "C" int camera_provider_ready() {
     REQUIRE(!chown("/dev/video0", 1000, 1000) && !chmod("/dev/video0", 0600));
+    if (getenv("MID_CAMERA_FENCES")) {
+        android::base::unique_fd dev(open("/sys/class/misc/mid_camera_fence/dev", O_RDONLY));
+        char text[48]{};
+        unsigned majorId, minorId;
+        REQUIRE(dev.ok() && read(dev.get(), text, sizeof(text) - 1) > 0);
+        REQUIRE(sscanf(text, "%u:%u", &majorId, &minorId) == 2 && majorId == 10);
+        REQUIRE(!mknod("/dev/mid_camera_fence", S_IFCHR | 0600, makedev(majorId, minorId)));
+    }
     return serve([] {
         auto absent = mid_camera_provider("/dev/absent-camera");
         std::vector<std::string> ids;

@@ -1,0 +1,19 @@
+{
+  "tadu": 2,
+  "id": "t-0dd9d13e-f8c6-49d2-9cb5-a8b771fc1cc1",
+  "title": "Honor Android camera acquire fences and return unwaited release fences on cancellation",
+  "state": "done",
+  "category": "general",
+  "type": "task",
+  "priority": "high",
+  "created": "2027-01-01",
+  "started": "2027-01-01",
+  "assignees": [
+    "agent:codex"
+  ],
+  "closed": "2027-01-01",
+  "result": "Honor Android camera acquire fences and return unwaited release fences on cancellation",
+  "evidence": [
+    "Two ARMv7 QEMU kernels passed real sync_file success, delayed signal, error, independent release fences after flush and malformed descriptor rejection. Plain gralloc and standalone sessions still pass. 47 host tests passed."
+  ]
+}

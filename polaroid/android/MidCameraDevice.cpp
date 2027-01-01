@@ -10,6 +10,9 @@
 #include <fmq/AidlMessageQueue.h>
 #include <fcntl.h>
 #include <linux/videodev2.h>
+#include <linux/sync_file.h>
+#include <poll.h>
+#include <chrono>
 #include <map>
 #include <condition_variable>
 #include <deque>
@@ -150,7 +153,30 @@ class Session final : public BnCameraDeviceSession {
         int32_t stream;
         int64_t id;
         std::shared_ptr<MidCameraOutput> output;
+        android::base::unique_fd fence;
     };
+
+    // The Binder transaction can end before the producer finishes writing.
+    // Keep ownership until a successful wait or transfer back to the client.
+    bool waitForProducer(Job& job) {
+        if (!job.fence.ok()) return true;
+        using namespace std::chrono;
+        const auto deadline = steady_clock::now() + seconds(2);
+        pollfd fds[] = {{job.fence.get(), POLLIN, 0}, {cancel.get(), POLLIN, 0}};
+        for (;;) {
+            auto left = ceil<milliseconds>(deadline - steady_clock::now()).count();
+            if (left <= 0) return false;
+            int ready = poll(fds, 2, static_cast<int>(left));
+            if (ready < 0 && errno == EINTR) continue;
+            if (ready <= 0 || fds[1].revents || !(fds[0].revents & POLLIN)) return false;
+            // A signaled sync_file can also report a producer failure.
+            sync_file_info info{};
+            if (ioctl(job.fence.get(), SYNC_IOC_FILE_INFO, &info) || info.status <= 0)
+                return false;
+            job.fence.reset();
+            return true;
+        }
+    }
     static constexpr size_t depth = 2;
     std::deque<Job> pending;
     std::condition_variable changed;
@@ -159,7 +185,7 @@ class Session final : public BnCameraDeviceSession {
     android::base::unique_fd cancel{eventfd(0, EFD_NONBLOCK | EFD_CLOEXEC)};
     std::thread worker;
 
-    void deliver(const Job& job, int64_t timestamp) {
+    void deliver(Job& job, int64_t timestamp) {
         std::vector<CaptureResult> batch(1);
         auto& result = batch.front();
         result.frameNumber = job.frame;
@@ -184,6 +210,7 @@ class Session final : public BnCameraDeviceSession {
             failure.errorCode = ErrorCode::ERROR_REQUEST;
             events.push_back(NotifyMsg::make<NotifyMsg::error>(std::move(failure)));
             returned.status = BufferStatus::ERROR;
+            if (job.fence.ok()) returned.releaseFence.fds.emplace_back(job.fence.release());
         } else {
             result.partialResult = 1;
             returned.status = BufferStatus::OK;
@@ -209,11 +236,12 @@ class Session final : public BnCameraDeviceSession {
         for (;;) {
             changed.wait(lock, [&] { return closing || !pending.empty(); });
             if (pending.empty()) return;
-            Job job = pending.front();
+            Job job = std::move(pending.front());
             const bool skip = flushing || closing;
             lock.unlock();
             int64_t timestamp = 0;
-            if (!skip && !job.output->write(source, capture.get(), &timestamp, cancel.get()))
+            if (!skip && waitForProducer(job) &&
+                !job.output->write(source, capture.get(), &timestamp, cancel.get()))
                 timestamp = 0;
             lock.lock();
             pending.pop_front();
@@ -363,7 +391,7 @@ private:
             !req.physicalCameraSettings.empty()) return error(Status::ILLEGAL_ARGUMENT);
         const auto& dst = req.outputBuffers.front();
         if (dst.streamId != previewId || dst.bufferId <= 0 || dst.status != BufferStatus::OK ||
-            !dst.acquireFence.fds.empty() || !dst.acquireFence.ints.empty() ||
+            dst.acquireFence.fds.size() > 1 || !dst.acquireFence.ints.empty() ||
             !dst.releaseFence.fds.empty() || !dst.releaseFence.ints.empty())
             return error(Status::ILLEGAL_ARGUMENT);
         for (const auto& job : pending)
@@ -372,6 +400,15 @@ private:
         const bool fresh = !dst.buffer.fds.empty() || !dst.buffer.ints.empty();
         auto output = outputs.find(dst.bufferId);
         if (fresh != (output == outputs.end())) return error(Status::ILLEGAL_ARGUMENT);
+        android::base::unique_fd fence;
+        if (!dst.acquireFence.fds.empty()) {
+            int fd = dst.acquireFence.fds.front().get();
+            sync_file_info info{};
+            if (fd < 0 || ioctl(fd, SYNC_IOC_FILE_INFO, &info))
+                return error(Status::ILLEGAL_ARGUMENT);
+            fence.reset(fcntl(fd, F_DUPFD_CLOEXEC, 0));
+            if (!fence.ok()) return error(Status::INTERNAL_ERROR);
+        }
         CameraMetadata queued;
         if (req.fmqSettingsSize) {
             if (req.fmqSettingsSize < 0 || req.fmqSettingsSize > requests->availableToRead() ||
@@ -392,7 +429,7 @@ private:
             output = outputs.emplace(dst.bufferId, std::move(imported)).first;
         }
         if (!supplied.empty()) lastSettings.metadata = supplied;
-        pending.push_back({req.frameNumber, previewId, dst.bufferId, output->second});
+        pending.push_back({req.frameNumber, previewId, dst.bufferId, output->second, std::move(fence)});
         changed.notify_one();
         return ScopedAStatus::ok();
     }

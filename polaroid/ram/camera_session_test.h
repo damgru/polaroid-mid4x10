@@ -24,12 +24,23 @@ class SessionCallback final : public BnCameraDeviceCallback {
     int64_t buffer = 0, timestamp = 0, previous = 0;
     bool complete = false, failed = false, errorNotified = false;
     int cancellations = 0;
+    bool expectFence = false;
+    std::vector<ndk::ScopedFileDescriptor> released;
 
-    bool validResult(const CaptureResult& r) const {
+    bool validResult(const CaptureResult& r) {
         if (r.frameNumber != frame || r.outputBuffers.size() != 1 || !metadataQueue) return false;
         const auto& out = r.outputBuffers.front();
-        if (out.bufferId != buffer || out.streamId != stream ||
-            !out.acquireFence.fds.empty() || !out.releaseFence.fds.empty()) return false;
+        if (out.bufferId != buffer || out.streamId != stream || !out.acquireFence.fds.empty() ||
+            !out.acquireFence.ints.empty() || !out.releaseFence.ints.empty()) return false;
+        if (expectFence) {
+            if (out.releaseFence.fds.size() != 1) return false;
+            // Keep a client-owned copy beyond the oneway callback's lifetime.
+            int fd = dup(out.releaseFence.fds.front().get());
+            if (fd < 0) return false;
+            released.emplace_back(fd);
+        } else if (!out.releaseFence.fds.empty()) {
+            return false;
+        }
         if (!out.buffer.fds.empty() || !out.buffer.ints.empty()) return false;
         if (cancellations) {
             return errorNotified && out.status == BufferStatus::ERROR && r.partialResult == 0 &&
@@ -103,8 +114,11 @@ class SessionCallback final : public BnCameraDeviceCallback {
     }
 public:
     void expect(int32_t number, int32_t streamId, int64_t bufferId,
-                const std::shared_ptr<PreviewQueue>& results, int cancelCount = 0) {
+                const std::shared_ptr<PreviewQueue>& results, int cancelCount = 0,
+                bool returnFence = false) {
         std::lock_guard lock(mutex);
+        expectFence = returnFence;
+        released.clear();
         cancellations = cancelCount;
         errorNotified = false;
         metadataQueue = results;
@@ -114,6 +128,16 @@ public:
         complete = false;
         if (timestamp) previous = timestamp;
         timestamp = 0;
+    }
+    bool releaseStatus(size_t index, int status) {
+        std::lock_guard lock(mutex);
+        return index < released.size() && TestFence::status(released[index].get()) == status;
+    }
+    bool noCallbackWhilePending() {
+        std::unique_lock lock(mutex);
+        return !changed.wait_for(lock, std::chrono::milliseconds(50), [&] {
+            return timestamp || complete || failed || errorNotified;
+        });
     }
     bool waitForResult() {
         std::unique_lock lock(mutex);
@@ -278,8 +302,33 @@ static bool check_capture(ICameraDeviceSession& session, SessionCallback& callba
         dst.streamId = stream;
         dst.bufferId = 101 + i;
     }
-    callback.expect(pair[0].frameNumber, stream, 101, results, 2);
+    const bool fences = std::getenv("MID_CAMERA_FENCES") != nullptr;
+    std::unique_ptr<TestFence[]> pending;
     int32_t processed = 0;
+    if (fences) {
+        pending = std::make_unique<TestFence[]>(2);
+        auto& acquire = pair[0].outputBuffers[0].acquireFence;
+        auto invalid = [&] {
+            return rejected(session.processCaptureRequest(pair, {}, &processed),
+                            camera::common::Status::ILLEGAL_ARGUMENT);
+        };
+        acquire.fds.emplace_back(open("/sys/class/misc/mid_camera_fence/dev", O_RDONLY | O_CLOEXEC));
+        REQUIRE(acquire.fds.front().get() >= 0 && invalid());
+        acquire.fds.clear();
+        for (int i = 0; i < 2; ++i) {
+            auto& fd = acquire.fds.emplace_back(pending[i].exportFd());
+            REQUIRE(fd.get() >= 0 && TestFence::status(fd.get()) == 0);
+        }
+        REQUIRE(invalid());
+        acquire.fds.pop_back();
+        acquire.ints.push_back(1);
+        REQUIRE(invalid());
+        acquire.ints.clear();
+        auto& second = pair[1].outputBuffers[0].acquireFence;
+        second.fds.emplace_back(pending[1].exportFd());
+        REQUIRE(second.fds.front().get() >= 0 && TestFence::status(second.fds.front().get()) == 0);
+    }
+    callback.expect(pair[0].frameNumber, stream, 101, results, 2, fences);
     REQUIRE(session.processCaptureRequest(pair, {}, &processed).isOk() && processed == 2);
     auto start = std::chrono::steady_clock::now();
     REQUIRE(session.flush().isOk());
@@ -289,6 +338,21 @@ static bool check_capture(ICameraDeviceSession& session, SessionCallback& callba
     REQUIRE(elapsed < std::chrono::seconds(1));
     REQUIRE(callback.waitForResult() && !queue.availableToRead() && !results->availableToRead());
 
+    if (fences) {
+        for (auto& req : pair) req.outputBuffers[0].acquireFence.fds.clear();
+        REQUIRE(callback.releaseStatus(0, 0) && callback.releaseStatus(1, 0));
+        REQUIRE(pending[0].signal(true));
+        REQUIRE(callback.releaseStatus(0, 1) && callback.releaseStatus(1, 0));
+        REQUIRE(pending[1].signal(true) && callback.releaseStatus(1, 1));
+
+        pending = std::make_unique<TestFence[]>(2);
+        for (int i = 0; i < 2; ++i) {
+            auto& fd = pair[i].outputBuffers[0].acquireFence.fds.emplace_back(pending[i].exportFd());
+            REQUIRE(fd.get() >= 0 && TestFence::status(fd.get()) == 0);
+        }
+        REQUIRE(pending[1].signal(true));
+    }
+
     // A successful submission must return before either frame is available.
     for (auto& req : pair) req.frameNumber += 2;
     callback.expect(pair[0].frameNumber, stream, 101, results);
@@ -297,19 +361,44 @@ static bool check_capture(ICameraDeviceSession& session, SessionCallback& callba
     for (int i = 0; i < 2; ++i) {
         if (i) callback.expect(pair[i].frameNumber, stream, 102, results);
         arm_frame();
+        if (fences && i == 0) {
+            REQUIRE(callback.noCallbackWhilePending());
+            REQUIRE(pending[0].signal(true));
+        }
         REQUIRE(callback.waitForResult() && !queue.availableToRead() && !results->availableToRead());
         REQUIRE(checkBuffer(buffers.handles[i], i));
     }
     dprintf(1, "GC0329 AIDL asynchronous batch and flush verified\n");
 
+    int nextFrame = kPreviewFrames + 5;
+    if (fences) {
+        // A failed producer must return its error fence without touching the sensor.
+        TestFence broken;
+        pair.resize(1);
+        auto& req = pair.front();
+        req.frameNumber = nextFrame++;
+        auto& fds = req.outputBuffers.front().acquireFence.fds;
+        fds.clear();
+        fds.emplace_back(broken.exportFd());
+        REQUIRE(fds.front().get() >= 0 && broken.signal(false));
+        REQUIRE(TestFence::status(fds.front().get()) == -EIO);
+        callback.expect(req.frameNumber, stream, 101, results, 1, true);
+        processed = 0;
+        REQUIRE(session.processCaptureRequest(pair, {}, &processed).isOk() && processed == 1);
+        fds.clear();
+        REQUIRE(callback.waitForResult() && callback.releaseStatus(0, -EIO));
+        REQUIRE(!queue.availableToRead() && !results->availableToRead());
+        dprintf(1, "GC0329 AIDL fence wait and cancellation verified\n");
+    }
+
     // Separate Binder transactions may be in flight together. Keep the
     // sensor idle so neither can finish before the explicit close.
     REQUIRE(session.flush().isOk());
-    callback.expect(kPreviewFrames + 5, stream, 101, results, 2);
+    callback.expect(nextFrame, stream, 101, results, 2);
     for (int i = 0; i < 2; ++i) {
         std::vector<CaptureRequest> single(1);
         auto& request = single.front();
-        request.frameNumber = kPreviewFrames + 5 + i;
+        request.frameNumber = nextFrame + i;
         request.inputBuffer.streamId = -1;
         auto& out = request.outputBuffers.emplace_back();
         out.streamId = stream;
