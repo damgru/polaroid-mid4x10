@@ -4,7 +4,7 @@ from pathlib import Path
 import re
 
 
-LINE = re.compile(rb" *([0-9]+)\.([0-9]{3}) +([0-9]+) +([0-9]+) [VDIEW] (\w+) *: (.*)")
+LINE = re.compile(rb" *([0-9]+)\.([0-9]{3}) +([0-9]+) +([0-9]+) [VDIEW] ([\w-]+) *: (.*)")
 ROTATION_WAIT = re.compile(
     rb"\[system_server,1,ActivityManager:procStart,([0-9]+),ActivityTaskManagerService\.java,\d+,"
     rb"void com\.android\.server\.wm\.ActivityTaskManagerService\$LocalService\.onProcessMapped"
@@ -17,9 +17,17 @@ PROVIDER_PHASES = {
     (b"MediaProvider", b"Attached media from com.android.providers.media.module"): "provider-attach",
     (b"PickerSyncController", b"Cloud-Media-in-Photo-Picker feature is disabled during "
      b"PickerSyncController construction."): "picker-local",
+    (b"MediaProvider", b"attachVolume() called for internal with state:null"): "internal-attach",
+}
+# Only these phases may run off the bound provider's main thread.
+WORK_PHASES = {
     (b"WorkManagerInitializer", b"Work manager not initialised. Attempting to initialise."): "work-init",
     (b"WorkManagerInitializer", b"Using custom thread executor for WorkManager."): "work-executor",
-    (b"MediaProvider", b"attachVolume() called for internal with state:null"): "internal-attach",
+    (b"WM-Schedulers", b"Created SystemJobScheduler and enabled SystemJobService"): "work-scheduler",
+}
+LEVELDB = {
+    (b"FuseDaemon", b"Leveldb connection established for :" + db): "leveldb-" + db.decode()
+    for db in (b"internal", b"external_primary", b"ownership")
 }
 EVENTS = (
     (b"am_proc_start", rb"\[0,\d+,\d+,com\.android\.providers\.media\.module,.*\]", "process-start"),
@@ -47,7 +55,19 @@ def timeline(console):
         seconds, millis, pid, tid, tag, message = record.groups()
         now = int(seconds) * 1000 + int(millis)
         thread = pid, tid
+        if tag == b"am_proc_died" and provider and re.fullmatch(
+                rb"\[0," + provider + rb",com\.android\.providers\.media\.module,-?\d+,-?\d+\]", message):
+            events.append((now, "process-died"))
+            provider = None
+            continue
         phase = PROVIDER_PHASES.get((tag, message))
+        if pid == provider and (tag, message) in WORK_PHASES:
+            phase = WORK_PHASES[tag, message]
+            events.append((now, phase if pid == tid else phase + "-worker"))
+            continue
+        if pid == provider and (tag, message) in LEVELDB:
+            events.append((now, LEVELDB[tag, message]))
+            continue
         if phase and pid == tid == provider:
             events.append((now, phase))
             continue
@@ -77,7 +97,7 @@ def timeline(console):
                 break
     requests = [time for time, name in events if name == "request"]
     storage = (name for _, name in events
-               if name not in PROVIDER_PHASES.values() and not name.startswith("process-"))
+               if name not in PROVIDER_PHASES.values() and not name.startswith(("process-", "work-", "leveldb-")))
     if not requests or next(storage) != "request":
         raise ValueError("missing initial emulated storage request")
     start = requests[0]

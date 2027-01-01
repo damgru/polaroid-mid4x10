@@ -5728,10 +5728,10 @@ rejection. The full classes compiled against the product jars. A private
 ARMv7 build with the directory ownership patch also produced a signed
 APK and APEX. Both passed v3 signature verification. The system copy
 passed e2fsck after replacing the APEX and its matching ODEX and VDEX.
-A guest comparison is still required. Compare mount retries, connection and
-notification timing, then verify picker queries, periodic work and
-volume scans after a cold start. Keep both runs on the same core count
-and storage configuration.
+The [paired guest trial](../README.md#mediaprovider-on-the-four-core-lvds-guest)
+confirmed worker initialization. Both guests missed the first mount
+deadline before provider attachment. Keep this opt-in pending checks
+of picker queries, periodic work and volume scans after a cold start.
 
 ### MediaProvider directory ownership in a disposable VM
 

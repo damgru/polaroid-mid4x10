@@ -5623,6 +5623,15 @@ use `python3 -B polaroid/storage_trace.py /private/normal.log`. The output
 contains only event names and elapsed milliseconds since the first
 recorded user 0 session request. Keep the raw console outside Git.
 
+For the shared LVDS desktop harness use `storage_trace=True` with
+`secure_guest.boot` and the existing desktop, brightness and Health options.
+The trace distinguishes `work-init` on MediaProvider's main thread from
+`work-init-worker` on another thread in the same bound process. Compare
+the scheduler marker with `connected` to see which completed first.
+The three `leveldb-*` markers track publication of database connections. They
+do not confirm backup completion. A recorded process death drops that
+process association. The trace reports only known database names.
+
 A successful bind request does not establish a connection. Compare
 `bound` with `connected`, then compare the latter with the provider's
 `start` and the FUSE thread's `fuse`. The last marker precedes native
@@ -5631,6 +5640,47 @@ request time. StorageUserConnection uses a 20-second startSession wait
 and a 10-second notification wait. Time spent before entering the wait
 and after it expires may appear in these intervals. Missing or reordered
 events cannot establish a cause. The normal storage checks still apply.
+
+#### MediaProvider on the four-core LVDS guest
+
+Two parallel cold boots used the same virtual OP-TEE, DW, 1 GiB RAM,
+four ARMv7 CPUs and 4 GiB SD layout. Of 2,711 regular files under
+/system only the MediaProvider APEX and its ODEX and VDEX differed.
+Both included the directory ownership fix. The trial added the
+[picker patch](android/README.md#optional-picker-startup-experiment-for-android-17).
+ART reported the verify filter and skipped recompilation. Times in
+seconds below are relative to each first storage request. The live
+console interleaved two logcat streams. A single filtered dump from
+each guest supplied the ordered event series.
+
+| Event | Control | Deferred picker |
+| --- | ---: | ---: |
+| First mount failure | 20.274 | 21.037 |
+| Provider attached | 57.127 | 24.002 |
+| Picker selected local mode | 60.962 | 89.881 |
+| WorkManager initialization | 61.886 main | 91.216 worker |
+| Job scheduler created | 64.238 main | 96.901 worker |
+| Service connected | 70.382 | 98.927 |
+| FUSE thread started | 70.512 | 104.586 |
+| Volume notification failed | 83.351 | 122.031 |
+| First LevelDB open completed | 86.708 | 122.604 |
+| Ownership database opened | 90.089 | 137.800 |
+
+The control failed twice at mount and the trial once. The second
+request started at 38.646 and 91.329 seconds respectively. The count
+alone hides the longer delay. Both missed the first mount before the
+provider attached. The trial had a long gap before picker configuration
+and both missed the notification deadline during database setup.
+The runs shared a host and do not establish a performance benefit.
+
+A separate guarded 31,116,288-sector image used the tablet system
+without VM preopt, the updated Silead module and the netd kernel.
+Only the APEX changed among 2,656 regular files under /system.
+The read-only QEMU check reached Android second stage. The two
+loopback probes, 24 radio replays and both simulated SD bus widths
+passed. This image did not run the desktop comparison.
+
+#### Earlier dual-core storage measurements
 
 In the instrumented dual SD desktop run, a second read of the same
 guest event buffer supplied process timestamps. The trace now includes

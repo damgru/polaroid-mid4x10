@@ -13,6 +13,24 @@ BOOTARGS = "console=ttyAMA0,115200n8 rdinit=/init loglevel=8 panic=1 clk_ignore_
 
 # QEMU userdebug serial shell only. Binder registration can precede
 # a usable display and package permission checks by several minutes.
+# Separate filtered stream for the two disposable desktop consoles.
+STORAGE_LOG = (
+    b"logcat -b events -b system -b main -v threadtime -v monotonic "
+    b"-e '^([[]([0-9]+,[0-9]+,([0-9]+,|com[.]android[.]providers[.]media[.]module)|"
+    b"system_server,1,ActivityManager:procStart,)|"
+    b"Attached media from |Cloud-Media-in-Photo-Picker feature is disabled during |"
+    b"Created SystemJobScheduler|Leveldb connection established for |"
+    b"Work manager not initialised|Using custom thread executor for WorkManager|"
+    b"attachVolume[(][)] called for internal|"
+    b"Creating and starting session|Notifying volume state changed|"
+    b"Binding to the ExternalStorageService|Bound to the ExternalStorageService|"
+    b"Service: |Starting session for id: |Starting thread for emulated;0|"
+    b"Failed to mount volume|Failed to notify volume state changed)' "
+    b"WM-Schedulers:D FuseDaemon:I MediaProvider:V PickerSyncController:D WorkManagerInitializer:I "
+    b"StorageUserConnection:I StorageSessionController:I "
+    b"ExternalStorageServiceImpl:I FuseDaemonThread:I "
+    b"StorageManagerService:I am_proc_start:I am_proc_bound:I am_proc_died:I dvm_lock_sample:I '*:S' &\n")
+
 BRIGHTNESS_LOG = (
     b"logcat -b events -b main -b system -b crash -v brief "
     b"SystemServer:I AndroidRuntime:E Watchdog:W DisplayPowerController:D "
@@ -289,7 +307,7 @@ def boot(tmp, bios, kernel, ram, bootargs, *, card=None, timeout=45, rng=False, 
         raise ValueError("four CPUs require a matching SD monitor and relocated tree")
     if wakeup_stats and not health:
         raise ValueError("wakeup statistics need the SD Health guest")
-    if storage_trace and not (framework and desktop and health):
+    if storage_trace and not ((framework or lvds) and desktop and health):
         raise ValueError("storage trace needs the SD desktop console")
     if single_queue and not (health and desktop):
         raise ValueError("broadcast queue check needs the SD desktop")
@@ -405,6 +423,8 @@ def boot(tmp, bios, kernel, ram, bootargs, *, card=None, timeout=45, rng=False, 
                         b"echo MID4X10-panel-end\n")
                     if brightness:
                         vm.stdin.write(LVDS_DESKTOP_LOG if lvds_home else BRIGHTNESS)
+                        if storage_trace:
+                            vm.stdin.write(STORAGE_LOG)
                     vm.stdin.flush()
                     requested = True
                 if framework and not requested and b"started service 'surfaceflinger' has pid " in current:
@@ -431,22 +451,7 @@ def boot(tmp, bios, kernel, ram, bootargs, *, card=None, timeout=45, rng=False, 
                                     b"TimeCheck:E AudioFlinger:E PowerManagerService:I KeyguardTransitionRepository:I DEBUG:F ")
                     vm.stdin.write(command + (b"'*:S' &\n" if desktop or health else b"'*:S'\n"))
                     if storage_trace:
-                        # Keep the existing brief event stream intact. The SD VM
-                        # has no guest files or host shares for diagnostic output.
-                        vm.stdin.write(b"logcat -b events -b system -b main -v threadtime -v monotonic "
-                                       b"-e '^([[]([0-9]+,[0-9]+,([0-9]+,|com[.]android[.]providers[.]media[.]module)|"
-                                       b"system_server,1,ActivityManager:procStart,)|"
-                                       b"Attached media from |Cloud-Media-in-Photo-Picker feature is disabled during |"
-                                       b"Work manager not initialised|Using custom thread executor for WorkManager|"
-                                       b"attachVolume[(][)] called for internal|"
-                                       b"Creating and starting session|Notifying volume state changed|"
-                                       b"Binding to the ExternalStorageService|Bound to the ExternalStorageService|"
-                                       b"Service: |Starting session for id: |Starting thread for emulated;0|"
-                                       b"Failed to mount volume|Failed to notify volume state changed)' "
-                                       b"MediaProvider:V PickerSyncController:D WorkManagerInitializer:I "
-                                       b"StorageUserConnection:I StorageSessionController:I "
-                                       b"ExternalStorageServiceImpl:I FuseDaemonThread:I "
-                                       b"StorageManagerService:I am_proc_start:I am_proc_bound:I dvm_lock_sample:I '*:S' &\n")
+                        vm.stdin.write(STORAGE_LOG)
                     if touch:
                         vm.stdin.write(touch.trace)
                     if audio_wake:

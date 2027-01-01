@@ -55,6 +55,28 @@ class StorageTraceTest(unittest.TestCase):
         for bad in (work.replace(b"80  80", b"80  81"), work.replace(b".\n", b"\n"), restart + work):
             self.assertNotIn((1002, "work-executor"), timeline(bound + REQUEST + bad))
 
+    def test_deferred_work_and_leveldb(self):
+        bound = b"117.000  123 666 I am_proc_bound: [0,80,com.android.providers.media.module]\n"
+        init = b"118.000  80 81 I WorkManagerInitializer: Work manager not initialised. Attempting to initialise.\n"
+        scheduler = b"121.000 80 81 D WM-Schedulers: Created SystemJobScheduler and enabled SystemJobService\n"
+        db = b"122.000 80 82 I FuseDaemon: Leveldb connection established for :ownership\n"
+        trace = bound + init + REQUEST + scheduler + db
+        self.assertEqual(timeline(trace), [(-2998, "process-bound"), (-1998, "work-init-worker"),
+                                          (0, "request"), (1002, "work-scheduler-worker"),
+                                          (2002, "leveldb-ownership")])
+        self.assertIn((1002, "work-scheduler"), timeline(trace.replace(b"80 81", b"80 80")))
+        self.assertEqual(timeline(trace.replace(b",80,", b",79,")), timeline(bound + REQUEST))
+        self.assertEqual(timeline(bound + REQUEST + db.replace(b"ownership", b"unrelated")),
+                         timeline(bound + REQUEST))
+        died = b"120.000 123 666 I am_proc_died: [0,80,com.android.providers.media.module,905,19]\n"
+        self.assertEqual(timeline(bound + REQUEST + died + scheduler + db),
+                         timeline(bound + REQUEST) + [(2, "process-died")])
+        self.assertEqual(timeline(bound + REQUEST + died.replace(b",80,", b",90,") + db),
+                         timeline(bound + REQUEST + db))
+        self.assertIn(b"WM-Schedulers:D", secure_guest.STORAGE_LOG)
+        self.assertIn(b"FuseDaemon:I", secure_guest.STORAGE_LOG)
+        self.assertTrue(secure_guest.STORAGE_LOG.endswith(b" &\n"))
+
     def test_rotation_wait_matches_only_the_pending_launch_thread(self):
         start = b"120.000  123  777 I am_proc_start: [0,80,10093,com.android.providers.media.module,bound-service,{}]\n"
         lock = (b"135.990  123  777 I dvm_lock_sample: [system_server,1,ActivityManager:procStart,15587,"
