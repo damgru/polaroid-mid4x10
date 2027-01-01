@@ -107,7 +107,11 @@ For a suite console with the timestamped storage log stream enabled,
 run `python3 -B polaroid/camera_launch.py "$PRIVATE_LOG"`. It matches
 the user 0 probe launch to the suite PID and the system server thread
 that logged the wait. Missing samples cannot establish zero delay.
-The diagnostic does not change the capture checks.
+Add <code>--bind</code> to report the interval from am_proc_start to
+am_proc_bound. Only a matching system server, user 0 package and confirmed
+client PID qualify. Binding may run on another server thread. This interval
+excludes subsequent app initialization and camera opening. Older logs can
+lack timestamped bindings. The diagnostic does not change the capture checks.
 
 ### Five sessions per boot
 

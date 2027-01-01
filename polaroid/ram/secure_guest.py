@@ -14,7 +14,7 @@ BOOTARGS = "console=ttyAMA0,115200n8 rdinit=/init loglevel=8 panic=1 clk_ignore_
 # QEMU userdebug serial shell only. Binder registration can precede
 # a usable display and package permission checks by several minutes.
 # Separate filtered stream for the two disposable desktop consoles.
-STORAGE_LOG = (
+_STORAGE_LOG = (
     b"logcat -b events -b system -b main -v threadtime -v monotonic "
     b"-e '^([[]([0-9]+,[0-9]+,([0-9]+,|com[.]android[.]providers[.]media[.]module)|"
     b"system_server,1,ActivityManager:procStart,)|"
@@ -31,10 +31,14 @@ STORAGE_LOG = (
     b"ExternalStorageServiceImpl:I FuseDaemonThread:I "
     b"StorageManagerService:I am_proc_start:I am_proc_bound:I am_proc_died:I dvm_lock_sample:I '*:S' &\n")
 
+# Camera launches need timestamps only in the live stream. Including the
+# extra package in the one-shot replay exceeds the 1024-byte shell line.
+STORAGE_LOG = _STORAGE_LOG.replace(b"|com[.]android", b"|org[.]mid4x10[.]camera2probe|com[.]android")
+
 # One-shot replay for an idle guest shell. Keep exception causes, discard
 # stack frames before PL011 and distinguish the replay from live logcat.
 STORAGE_SNAPSHOT = (
-    b"echo MID-time-start; " + STORAGE_LOG.removesuffix(b" &\n").replace(b"logcat ", b"logcat -d ") +
+    b"echo MID-time-start; " + _STORAGE_LOG.removesuffix(b" &\n").replace(b"logcat ", b"logcat -d ") +
     b" | sed -E '/StorageManagerService: (Failed to |Caused by: )/!{ /StorageManagerService: /d; };s/^/MT /' && "
     b"echo MID-time-end\n")
 

@@ -157,7 +157,8 @@ class StorageTraceTest(unittest.TestCase):
         args = shlex.split(secure_guest.STORAGE_LOG.decode())
         self.assertIn("DatabaseBackupAndRecovery:I", args)
         pattern = re.compile(args[args.index("-e") + 1].replace("[[]", r"\["))
-        for message in ("Backup and recovery setup time taken in milliseconds:21345",
+        for message in ("[0,33,org.mid4x10.camera2probe]",
+                        "Backup and recovery setup time taken in milliseconds:21345",
                         "Successfully set up backup and recovery for volume: external_primary",
                         "Failure in setting up backup and recovery for volume: external_primary",
                         "Bound to the ExternalStorageService for user 0",

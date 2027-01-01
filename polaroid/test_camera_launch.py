@@ -1,7 +1,7 @@
 """Private serial logs are not needed to check launch correlation."""
 import unittest
 
-from camera_launch import snapshot_waits
+from camera_launch import bind_intervals, snapshot_waits
 
 
 MODE = b"MID4X10-camera2-mode=repeat\r\n"
@@ -28,3 +28,15 @@ class LaunchTest(unittest.TestCase):
         for bad in (SAMPLE + START, START + MODE + SAMPLE,
                     START + START.replace(b"camera2probe", b"another") + SAMPLE):
             self.assertEqual(list(snapshot_waits(MODE + bad + PID)), [])
+
+    def test_bind_matches_app_and_server_across_threads(self):
+        bound = b"11.003 11 66 I am_proc_bound: [0,33,org.mid4x10.camera2probe]\r\n"
+        log = MODE + START + SAMPLE + bound + PID
+        self.assertEqual(list(bind_intervals(log)), [("repeat", 1003)])
+        self.assertEqual(list(bind_intervals(log.replace(b"11.003", b"10.000"))), [("repeat", 0)])
+        for bad in (bound.replace(b"[0,", b"[1,"), bound.replace(b",33,", b",32,"),
+                    bound.replace(b"11 66", b"22 66"), bound.replace(b"11.003", b"9.999"),
+                    bound.replace(b"probe]", b"probe.extra]"), bound + bound, START + bound,
+                    MODE + bound, bound + b"MID4X10-camera2-suite-end\r\n", b""):
+            self.assertEqual(list(bind_intervals(log.replace(bound, bad))), [])
+        self.assertEqual(list(bind_intervals(log.replace(PID, b"MID4X10-camera2-pid=34\n"))), [])
