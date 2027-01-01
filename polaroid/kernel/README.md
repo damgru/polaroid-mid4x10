@@ -1200,7 +1200,7 @@ The replay models delays and GPIO calls, not measured voltage or timing.
 
 For the Android board kernel, use the `--radio` prefix in place of
 `--wifi` to include the Realtek H5 power and UART fixes alongside the
-twelve Wi-Fi patches. Use a fresh VDPU source export with the other board
+thirteen Wi-Fi patches. Use a fresh VDPU source export with the other board
 fixes already present and neither radio driver patched. Choose a new
 private output and leave `$RNG_SD_OUT.radio-linux` free for its source
 copy. All three prefixes check the Wi-Fi inputs. Both radio variants check the
@@ -1212,7 +1212,7 @@ JOBS=4 polaroid/kernel/build-sd.sh --radio --android-vdpu-tee-rng-btf \
     "$VDPU_SRC" "$RNG_SD_OUT"
 polaroid/kernel/check-rk312x.sh android "$RNG_SD_OUT"
 # After the exact-capacity board_sd.py --dw-radio diagnostic
-python3 -B polaroid/check_wifi_sd.py --wifi-drain --h5 "$PRIVATE/lvds-test.raw" \
+python3 -B polaroid/check_wifi_sd.py --wifi-worker --h5 "$PRIVATE/lvds-test.raw" \
     "$RNG_SD_OUT" "$PRODUCT" "$RADIO_PRIVATE"
 ```
 
@@ -1248,7 +1248,7 @@ touch_dir=$(mktemp -d "$PRIVATE/touch.XXXXXX")
 python3 -B polaroid/extract_touch.py "$STOCK_DTB" "$BOOT" "$RECOVERY" "$touch_dir"
 # Append --dw-silead "$touch_dir/midb147pce51.fw" to the exact-capacity
 # board_sd.py --dw-radio diagnostic before verifying its private output.
-python3 -B polaroid/check_wifi_sd.py --netd "$AOSP" --wifi-drain --h5 --silead "$touch_dir/midb147pce51.fw" \
+python3 -B polaroid/check_wifi_sd.py --netd "$AOSP" --wifi-worker --h5 --silead "$touch_dir/midb147pce51.fw" \
     "$PRIVATE/lvds-test.raw" "$RNG_SD_OUT" "$PRODUCT" "$RADIO_PRIVATE"
 ```
 
@@ -1311,7 +1311,7 @@ directly as the kernel directory in board_sd.py. After packing, run
 the following with LLVM, Unicorn and the original build tools installed.
 
 ```sh
-python3 -B polaroid/check_wifi_sd.py --wifi-drain "$PRIVATE/lvds-test.raw" \
+python3 -B polaroid/check_wifi_sd.py --wifi-worker "$PRIVATE/lvds-test.raw" \
     "$RNG_SD_OUT" "$PRODUCT" "$RADIO_PRIVATE"
 ```
 
@@ -1668,7 +1668,7 @@ sectors unchanged. All 35 tests passed with `--wifi-reserve --h5-ack
 
 ### RTL8723BS command queue shutdown
 
-Use `--wifi-drain` for current images. It includes `--wifi-reserve`.
+Use `--wifi-drain` for images with the twelfth Wi-Fi patch. It includes `--wifi-reserve`.
 The previous flags remain available for earlier modules. The twelfth
 patch closes admission under the queue lock before waking a stopping
 worker and again before its final drain, including signal exits. The
@@ -1689,6 +1689,22 @@ afterwards. The guarded SD boot reached Android second stage with all
 31,116,288 sectors unchanged. All 41 readback tests passed with
 `--wifi-drain --h5-ack --h5-linked --power --silead`. This checks
 simulated interleavings. Physical suspend and reconnect are still pending.
+
+### RTL8723BS command worker restart
+
+Use `--wifi-worker` for current images. It includes `--wifi-drain`.
+Startup and shutdown share a completion. After an unsolicited exit,
+a leftover signal could acknowledge the next start before its worker ran.
+The driver now records a stop request under the queue lock and only
+acknowledges a requested stop after clearing the running flag. Resume
+rolls back if the worker has exited or started draining at startup.
+
+ARM replay reproduced four failures on the preceding module, covering
+spontaneous exit, a concurrent stop and both resume failures. Both retry
+paths succeeded on the same simulated adapter. All 44 checks passed with
+`--wifi-worker --h5-ack --h5-linked --power --silead`. QEMU reached
+second-stage init without changing any of the 31,116,288 SD sectors.
+Physical power transitions still need testing.
 
 ### Realtek H5 reset errors
 

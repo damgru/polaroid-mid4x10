@@ -107,6 +107,10 @@ class WifiResumeTest(unittest.TestCase):
                 value = int(fault != name)
             elif name == "mutex_lock_interruptible" and fault == name:
                 value = -errno.EINTR
+            elif name == "wait_for_completion" and cpu.reg_read(R0) == adapter + 0x1378:
+                # Model the worker state when its startup acknowledgement is consumed.
+                put(adapter + 0x13b0, int(fault != "worker-exited"))
+                cpu.mem_write(adapter + 0x13b5, bytes([fault == "worker-draining"]))
             elif name == "kthread_create_on_node":
                 n = calls.count(name)
                 value = -errno.ENOMEM if fault == n else 0x75000 + n * 256
@@ -148,6 +152,10 @@ class WifiResumeTest(unittest.TestCase):
             self.assertEqual(cpu.mem_read(adapter + 0x12f0, 4), bytes(4))
             self.assertNotIn("hal_btcoex_SuspendNotify", calls)
             self.assertNotIn("netif_carrier_on", calls)
+            if fault in ("worker-exited", "worker-draining"):
+                self.assertEqual(calls.count("wake_up_process"), 2)
+                self.assertEqual(calls.count("rtw_stop_cmd_thread"), 1)
+                self.assertIn("rtw_hal_deinit", calls)
             if isinstance(fault, int):
                 self.assertEqual(calls.count("wake_up_process"), fault - 1)
                 self.assertEqual(calls.count("rtw_stop_cmd_thread"), int(fault == 3))
@@ -178,5 +186,11 @@ class WifiResumeTest(unittest.TestCase):
     def test_failure_then_retry(self):
         for fault in ("sdio_enable_func", "sdio_set_block_size", "sdio_claim_irq",
                       "mutex_lock_interruptible", "rtw_hal_init", 1, 2, 3):
+            with self.subTest(fault=fault):
+                self.replay(fault)
+
+    @unittest.skipUnless(os.getenv("WIFI_REQUIRE_WORKER"), "requires worker lifecycle patch")
+    def test_worker_lost_during_resume(self):
+        for fault in ("worker-exited", "worker-draining"):
             with self.subTest(fault=fault):
                 self.replay(fault)

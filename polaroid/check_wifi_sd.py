@@ -55,6 +55,8 @@ def main():
     parser.add_argument("--power", action="store_true", help="include board AXP192 monitor")
     parser.add_argument("--silead", type=Path, metavar="FIRMWARE",
                         help="reproduce the board-only Silead module and firmware as well")
+    parser.add_argument("--wifi-worker", action="store_true",
+                        help="include --wifi-drain and check command worker restart after exit")
     parser.add_argument("--wifi-drain", action="store_true",
                         help="include --wifi-reserve and replay shutdown of the command queue")
     parser.add_argument("--wifi-reserve", action="store_true",
@@ -93,9 +95,13 @@ def main():
         tests = ["test_wifi_resume", "test_wifi_address", "test_wifi_probe", "test_wifi_scan",
                  "test_wifi_join", "test_wifi_assoc"]
         env.pop("WIFI_REQUIRE_RESERVE", None)
-        if args.wifi_drain or args.wifi_reserve:
+        env.pop("WIFI_REQUIRE_WORKER", None)
+        if args.wifi_worker:
+            env["WIFI_REQUIRE_WORKER"] = "1"
+        drain = args.wifi_drain or args.wifi_worker
+        if drain or args.wifi_reserve:
             env["WIFI_REQUIRE_RESERVE"] = "1"
-        opmode = args.wifi_opmode or args.wifi_reserve or args.wifi_drain
+        opmode = args.wifi_opmode or args.wifi_reserve or drain
         mode = args.wifi_mode or opmode
         if args.disconnect or args.rejoin or mode:
             tests.append("test_wifi_disconnect")
@@ -105,7 +111,7 @@ def main():
             tests.append("test_wifi_mode")
         if opmode:
             tests.append("test_wifi_opmode")
-        if args.wifi_drain:
+        if drain:
             tests.append("test_wifi_drain")
         env.pop("H5_TTY_OBJECT", None)
         env.pop("H5_LINKED_BUILD", None)

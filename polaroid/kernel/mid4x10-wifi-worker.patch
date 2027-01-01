@@ -1,0 +1,52 @@
+diff --git a/drivers/staging/rtl8723bs/core/rtw_cmd.c b/drivers/staging/rtl8723bs/core/rtw_cmd.c
+index 8e1e971..62f06ea 100644
+--- a/drivers/staging/rtl8723bs/core/rtw_cmd.c
++++ b/drivers/staging/rtl8723bs/core/rtw_cmd.c
+@@ -340,7 +340,10 @@ void rtw_stop_cmd_thread(struct adapter *adapter)
+-	if (adapter->cmdThread &&
+-	    atomic_read(&adapter->cmdpriv.cmdthd_running) &&
+-		READ_ONCE(adapter->cmdpriv.stop_req) == 0) {
+-		rtw_close_cmd_queue(&adapter->cmdpriv);
+-		WRITE_ONCE(adapter->cmdpriv.stop_req, 1);
+-		complete(&adapter->cmdpriv.cmd_queue_comp);
+-		wait_for_completion(&adapter->cmdpriv.terminate_cmdthread_comp);
++	struct cmd_priv *priv = &adapter->cmdpriv;
++	unsigned long flags;
++
++	if (!adapter->cmdThread)
++		return;
++
++	spin_lock_irqsave(&priv->cmd_queue.lock, flags);
++	if (!atomic_read(&priv->cmdthd_running) || priv->stop_req) {
++		spin_unlock_irqrestore(&priv->cmd_queue.lock, flags);
++		return;
+@@ -347,0 +351,6 @@ void rtw_stop_cmd_thread(struct adapter *adapter)
++	WRITE_ONCE(priv->draining, true);
++	WRITE_ONCE(priv->stop_req, 1);
++	spin_unlock_irqrestore(&priv->cmd_queue.lock, flags);
++
++	complete(&priv->cmd_queue_comp);
++	wait_for_completion(&priv->terminate_cmdthread_comp);
+@@ -359,0 +369 @@ int rtw_cmd_thread(void *context)
++	bool notify_stop;
+@@ -494 +504,5 @@ post_process:
+-	complete(&pcmdpriv->terminate_cmdthread_comp);
++	/* Startup shares this completion. A spontaneous exit has no waiter
++	 * and must not acknowledge the next worker's startup.
++	 */
++	spin_lock_irqsave(&pcmdpriv->cmd_queue.lock, flags);
++	notify_stop = pcmdpriv->stop_req;
+@@ -495,0 +510,3 @@ post_process:
++	spin_unlock_irqrestore(&pcmdpriv->cmd_queue.lock, flags);
++	if (notify_stop)
++		complete(&pcmdpriv->terminate_cmdthread_comp);
+diff --git a/drivers/staging/rtl8723bs/os_dep/os_intfs.c b/drivers/staging/rtl8723bs/os_dep/os_intfs.c
+index 1c13e88..468e873 100644
+--- a/drivers/staging/rtl8723bs/os_dep/os_intfs.c
++++ b/drivers/staging/rtl8723bs/os_dep/os_intfs.c
+@@ -478,0 +479,5 @@ u32 rtw_start_drv_threads(struct adapter *padapter)
++	if (!atomic_read(&padapter->cmdpriv.cmdthd_running) ||
++	    READ_ONCE(padapter->cmdpriv.draining)) {
++		rtw_stop_cmd_thread(padapter);
++		goto stop_xmit;
++	}

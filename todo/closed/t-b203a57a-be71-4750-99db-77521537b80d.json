@@ -1,0 +1,20 @@
+{
+  "tadu": 2,
+  "id": "t-b203a57a-be71-4750-99db-77521537b80d",
+  "title": "Prevent stale RTL8723BS worker exit completion from acknowledging a new resume",
+  "state": "done",
+  "category": "general",
+  "type": "task",
+  "priority": "high",
+  "kind": "task",
+  "created": "2027-01-01",
+  "started": "2027-01-01",
+  "assignees": [
+    "agent:codex"
+  ],
+  "closed": "2027-01-01",
+  "result": "Prevent stale RTL8723BS worker exit completion from acknowledging a new resume",
+  "evidence": [
+    "Four ARM replay failures reproduced on drain module. All 44 SD readback checks and four CLI tests passed on worker revision. Guarded QEMU second stage left all sectors unchanged. Removed private image."
+  ]
+}

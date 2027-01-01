@@ -41,6 +41,7 @@ class WifiDrainTest(unittest.TestCase):
         self.pause_drain = False
         self.close_on_lock = False
         self.freed, self.wakes, self.states = [], [], []
+        self.running_at_wake = []
         cpu.hook_add(UC_HOOK_CODE, self.hook)
 
     def put(self, addr, value):
@@ -72,6 +73,7 @@ class WifiDrainTest(unittest.TestCase):
         elif name == "complete":
             self.assertIsNone(self.lock)
             self.wakes.append(a)
+            self.running_at_wake.append(cpu.mem_read(self.running, 1)[0])
             self.states.append(cpu.mem_read(self.draining, 1)[0])
         elif name == "wait_for_completion_interruptible":
             result = 0xffffffff  # signal during the worker's first sleep
@@ -79,6 +81,7 @@ class WifiDrainTest(unittest.TestCase):
             self.assertIsNone(self.lock)
             self.assertEqual(a, self.priv + 16)
         elif name == "rtw_unregister_cmd_alive":
+            self.assertEqual(cpu.mem_read(self.draining, 1), b"\1")
             if self.pause_drain:
                 cpu.reg_write(self.pc, cpu.reg_read(self.lr))
                 cpu.emu_stop()
@@ -111,7 +114,8 @@ class WifiDrainTest(unittest.TestCase):
         self.assertFalse(self.freed)
         for _ in range(2):
             self.assertEqual(self.call("rtw_cmd_thread", self.adapter), 0)
-            self.assertEqual(self.states[-2:], [0, 1])
+            self.assertEqual(self.states[0], 0)
+            self.assertEqual(self.cpu.mem_read(self.running, 4), bytes(4))
             self.assertCountEqual(self.freed, [self.payload, self.param, self.obj])
             self.assertEqual(self.call("rtw_dequeue_cmd", self.priv), 0)
 
@@ -132,7 +136,7 @@ class WifiDrainTest(unittest.TestCase):
         self.cpu.context_restore(worker)
         self.cpu.emu_start(self.cpu.reg_read(self.pc), 0x90000, count=5000)
         self.assertEqual(self.cpu.reg_read(self.pc), 0x90000)
-        self.assertEqual(self.states, [0, 1])
+        self.assertEqual(self.cpu.mem_read(self.running, 4), bytes(4))
         self.assertEqual(self.call("rtw_dequeue_cmd", self.priv), 0)
 
     def test_sdio_event_rejection(self):
@@ -155,3 +159,29 @@ class WifiDrainTest(unittest.TestCase):
             self.assertEqual(self.call("rtw_c2h_wk_cmd", self.adapter, self.payload), 0)
             self.assertCountEqual(self.freed, [self.payload] + [self.obj] * (fault - 1))
             self.assertFalse(self.wakes)
+
+    @unittest.skipUnless(os.getenv("WIFI_REQUIRE_WORKER"), "requires worker lifecycle patch")
+    def test_no_stale_exit_ack_after_signal(self):
+        for n in (1, 2):
+            self.assertEqual(self.call("rtw_cmd_thread", self.adapter), 0)
+            self.call("rtw_stop_cmd_thread", self.adapter)
+            self.assertEqual(self.wakes, [self.priv + 16] * n)
+            self.assertEqual(self.running_at_wake, [1] * n)
+
+    @unittest.skipUnless(os.getenv("WIFI_REQUIRE_WORKER"), "requires worker lifecycle patch")
+    def test_stop_during_signal_drain_acknowledged_once(self):
+        self.pause_drain = True
+        self.cpu.reg_write(self.args[0], self.adapter)
+        self.cpu.reg_write(self.sp, 0x70000)
+        self.cpu.reg_write(self.lr, 0x90000)
+        self.cpu.emu_start(self.sym["rtw_cmd_thread"], 0x90000, count=5000)
+        self.assertNotEqual(self.cpu.reg_read(self.pc), 0x90000)
+        worker = self.cpu.context_save()
+        self.call("rtw_stop_cmd_thread", self.adapter)
+        self.assertEqual(self.wakes, [self.priv + 16, self.priv])
+        self.cpu.context_restore(worker)
+        self.cpu.emu_start(self.cpu.reg_read(self.pc), 0x90000, count=5000)
+        self.assertEqual(self.cpu.reg_read(self.pc), 0x90000)
+        self.assertEqual(self.wakes, [self.priv + 16, self.priv, self.priv + 16])
+        self.assertEqual(self.running_at_wake, [1, 1, 0])
+        self.assertEqual(self.states, [0, 1, 1])
