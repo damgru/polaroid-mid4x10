@@ -4,11 +4,51 @@
 #include <aidl/android/hardware/camera/device/ICameraDeviceSession.h>
 #include <fmq/AidlMessageQueue.h>
 
+#include <hardware/gralloc.h>
+#include <chrono>
+#include <condition_variable>
+#include <cstdlib>
+#include <mutex>
+
 class SessionCallback final : public BnCameraDeviceCallback {
-    ScopedAStatus notify(const std::vector<NotifyMsg>&) override {
+    std::mutex mutex;
+    std::condition_variable changed;
+    int32_t frame = -1, stream = -1;
+    int64_t buffer = 0, timestamp = 0;
+    bool complete = false, failed = false;
+
+    bool validResult(const CaptureResult& r) const {
+        if (r.frameNumber != frame || r.partialResult != 1 || r.fmqResultSize ||
+            r.outputBuffers.size() != 1 || r.result.metadata.empty()) return false;
+        const auto& out = r.outputBuffers.front();
+        if (out.bufferId != buffer || out.streamId != stream || out.status != BufferStatus::OK ||
+            !out.acquireFence.fds.empty() || !out.releaseFence.fds.empty()) return false;
+        auto m = reinterpret_cast<const camera_metadata_t*>(r.result.metadata.data());
+        size_t bytes = r.result.metadata.size();
+        camera_metadata_ro_entry_t e;
+        return bytes >= calculate_camera_metadata_size(0, 0) &&
+               !validate_camera_metadata_structure(m, &bytes) && get_camera_metadata_size(m) == bytes &&
+               !find_camera_metadata_ro_entry(m, ANDROID_SENSOR_TIMESTAMP, &e) &&
+               e.type == TYPE_INT64 && e.count == 1 && e.data.i64[0] == timestamp;
+    }
+
+    ScopedAStatus notify(const std::vector<NotifyMsg>& messages) override {
+        std::lock_guard lock(mutex);
+        if (messages.size() != 1 || messages.front().getTag() != NotifyMsg::Tag::shutter || timestamp) {
+            failed = true;
+        } else {
+            const auto& shutter = messages.front().get<NotifyMsg::Tag::shutter>();
+            timestamp = shutter.timestamp;
+            if (shutter.frameNumber != frame || timestamp <= 0) failed = true;
+        }
+        changed.notify_one();
         return ScopedAStatus::ok();
     }
-    ScopedAStatus processCaptureResult(const std::vector<CaptureResult>&) override {
+    ScopedAStatus processCaptureResult(const std::vector<CaptureResult>& results) override {
+        std::lock_guard lock(mutex);
+        if (complete || !timestamp || results.size() != 1 || !validResult(results.front())) failed = true;
+        complete = true;
+        changed.notify_one();
         return ScopedAStatus::ok();
     }
     ScopedAStatus requestStreamBuffers(const std::vector<BufferRequest>&,
@@ -21,13 +61,120 @@ class SessionCallback final : public BnCameraDeviceCallback {
     ScopedAStatus returnStreamBuffers(const std::vector<StreamBuffer>&) override {
         return ScopedAStatus::ok();
     }
+public:
+    void expect(int32_t number, int32_t streamId, int64_t bufferId) {
+        std::lock_guard lock(mutex);
+        frame = number;
+        stream = streamId;
+        buffer = bufferId;
+        complete = false;
+        timestamp = 0;
+    }
+    bool waitForResult() {
+        std::unique_lock lock(mutex);
+        return changed.wait_for(lock, std::chrono::seconds(5), [&] { return complete || failed; }) &&
+               !failed;
+    }
 };
+
+static bool check_preview_pixels(const android_ycbcr& view, int slot) {
+    auto y = static_cast<const uint8_t*>(view.y);
+    auto cb = static_cast<const uint8_t*>(view.cb);
+    auto cr = static_cast<const uint8_t*>(view.cr);
+    REQUIRE(y && cb && cr == cb + 1 && view.chroma_step == 2);
+    REQUIRE(view.ystride >= 640 && view.cstride >= 640);
+    for (int row = 0; row < 480; ++row) {
+        for (int x = 0; x < 640; ++x)
+            REQUIRE(y[row * view.ystride + x] == uint8_t(row + x + slot));
+    }
+    for (int row = 0; row < 240; ++row) {
+        for (int x = 0; x < 640; x += 2) {
+            REQUIRE(cb[row * view.cstride + x] == uint8_t(64 + row + slot));
+            REQUIRE(cr[row * view.cstride + x] == uint8_t(192 + x + 1 + slot));
+        }
+    }
+    return true;
+}
+
+static bool check_capture(ICameraDeviceSession& session, SessionCallback& callback, int32_t stream,
+                          android::AidlMessageQueue<int8_t,
+                              aidl::android::hardware::common::fmq::SynchronizedReadWrite>& queue) {
+    const hw_module_t* module = nullptr;
+    REQUIRE(!hw_get_module(GRALLOC_HARDWARE_MODULE_ID, &module) && module);
+    auto hal = reinterpret_cast<const gralloc_module_t*>(module);
+    struct Buffers {
+        alloc_device_t* allocator = nullptr;
+        buffer_handle_t handles[2]{};
+        ~Buffers() {
+            if (!allocator) return;
+            for (auto h : handles) if (h) allocator->free(allocator, h);
+            gralloc_close(allocator);
+        }
+    } buffers;
+    REQUIRE(!gralloc_open(module, &buffers.allocator) && buffers.allocator && hal->lock_ycbcr);
+    constexpr int usage = GRALLOC_USAGE_HW_TEXTURE | GRALLOC_USAGE_HW_CAMERA_WRITE |
+                          GRALLOC_USAGE_SW_WRITE_OFTEN | GRALLOC_USAGE_SW_READ_OFTEN;
+    for (int slot = 0; slot < 2; ++slot) {
+        auto& handle = buffers.handles[slot];
+        int stride = 0;
+        REQUIRE(!buffers.allocator->alloc(buffers.allocator, 640, 480, HAL_PIXEL_FORMAT_YCbCr_420_888,
+                                          usage, &handle, &stride));
+        REQUIRE(handle && stride >= 640 && handle->numFds >= 2 && handle->numInts > 0);
+        std::vector<CaptureRequest> batch(1);
+        auto& req = batch.front();
+        req.frameNumber = 1 + slot;
+        req.inputBuffer.streamId = -1;
+        REQUIRE(session.constructDefaultRequestSettings(RequestTemplate::PREVIEW, &req.settings).isOk());
+        auto& settings = req.settings.metadata;
+        REQUIRE(!settings.empty());
+        if (slot) {
+            REQUIRE(queue.write(reinterpret_cast<const int8_t*>(settings.data()), settings.size()));
+            req.fmqSettingsSize = settings.size();
+            settings.clear();
+        }
+        auto& out = req.outputBuffers.emplace_back();
+        out.streamId = stream;
+        out.bufferId = 101 + slot;
+        for (int i = 0; i < handle->numFds; ++i) {
+            int fd = dup(handle->data[i]);
+            REQUIRE(fd >= 0);
+            out.buffer.fds.emplace_back(fd);
+        }
+        const int* ints = handle->data + handle->numFds;
+        out.buffer.ints.assign(ints, ints + handle->numInts);
+        int32_t processed = 0;
+        if (!slot) {
+            ++out.streamId;
+            REQUIRE(rejected(session.processCaptureRequest(batch, {}, &processed),
+                             camera::common::Status::ILLEGAL_ARGUMENT));
+            out.streamId = stream;
+            req.fmqSettingsSize = settings.size();
+            auto saved = std::move(settings);
+            settings.clear();
+            REQUIRE(rejected(session.processCaptureRequest(batch, {}, &processed),
+                             camera::common::Status::ILLEGAL_ARGUMENT));
+            req.fmqSettingsSize = 0;
+            settings = std::move(saved);
+        }
+        callback.expect(req.frameNumber, stream, out.bufferId);
+        REQUIRE(session.processCaptureRequest(batch, {}, &processed).isOk() && processed == 1);
+        REQUIRE(callback.waitForResult() && queue.availableToRead() == 0);
+        android_ycbcr view{};
+        REQUIRE(!hal->lock_ycbcr(hal, handle, GRALLOC_USAGE_SW_READ_OFTEN, 0, 0, 640, 480, &view));
+        bool valid = check_preview_pixels(view, slot);
+        REQUIRE(!hal->unlock(hal, handle) && valid);
+    }
+    dprintf(1, "GC0329 Binder preview inline and FMQ pixels verified\n");
+    return true;
+}
 
 static bool check_sessions(const std::shared_ptr<ICameraDevice>& device) {
     using camera::common::Status;
     using aidl::android::hardware::common::fmq::SynchronizedReadWrite;
     using Descriptor = aidl::android::hardware::common::fmq::MQDescriptor<int8_t, SynchronizedReadWrite>;
     using Queue = android::AidlMessageQueue<int8_t, SynchronizedReadWrite>;
+    bool capture = std::getenv("MID_CAMERA_CAPTURE") != nullptr;
+    if (capture) ProcessState::self()->startThreadPool();
     auto callback = ndk::SharedRefBase::make<SessionCallback>();
     std::shared_ptr<ICameraDeviceSession> first, second;
     REQUIRE(device->open(callback, &first).isOk() && first && first->isRemote());
@@ -120,6 +267,7 @@ static bool check_sessions(const std::shared_ptr<ICameraDevice>& device) {
     REQUIRE(supports(config, true));
     ConfigureStreamsRet reply;
     REQUIRE(first->configureStreamsV2(config, &reply).isOk() && negotiated(reply.halStreams));
+    if (capture) REQUIRE(check_capture(*first, *callback, output.id, request));
     REQUIRE(first->flush().isOk());
     REQUIRE(first->close().isOk());
     REQUIRE(rejected(first->flush(), Status::INTERNAL_ERROR));

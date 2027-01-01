@@ -76,6 +76,16 @@ void _start(void)
     if (!vkms_prime_ready())
         _exit(15);
 #endif
+#if defined(CAMERA_PROVIDER_TEST) && defined(CAMERA_GRALLOC)
+    // Keep the display probe's minigbm singleton and DRM file out of
+    // both Binder processes. They must import GEM handles independently.
+    extern int fork(void);
+    extern int waitpid(int, int *, int);
+    extern int chown(const char *, unsigned, unsigned);
+    int display_pid = fork();
+    if (display_pid < 0) _exit(17);
+    if (!display_pid) {
+#endif
 #ifdef DISPLAY_TEST
     extern int display_ready(void);
     if (!display_ready())
@@ -86,7 +96,18 @@ void _start(void)
     if (!camera_client())
         _exit(16);
 #endif
+#if defined(CAMERA_PROVIDER_TEST) && defined(CAMERA_GRALLOC)
+        _exit(0);
+    }
+    int status;
+    if (waitpid(display_pid, &status, 0) != display_pid || status ||
+        chown("/dev/dri/card0", 1000, 1000)) _exit(17);
+#endif
 #ifdef CAMERA_PROVIDER_TEST
+#ifdef CAMERA_GRALLOC
+    extern int setenv(const char *, const char *, int);
+    if (setenv("MID_CAMERA_CAPTURE", "1", 1)) _exit(17);
+#endif
     extern int camera_provider_ready(void);
     if (!camera_provider_ready())
         _exit(17);

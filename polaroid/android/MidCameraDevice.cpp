@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: Apache-2.0
 // GC0329 session lifecycle and VGA preview buffer negotiation.
 #include "MidCameraMetadata.h"
+#include "MidCameraOutput.h"
 
 #include <aidl/android/hardware/camera/common/Status.h>
 #include <aidl/android/hardware/camera/device/BnCameraDevice.h>
@@ -124,6 +125,7 @@ bool reservePreview(int fd) {
 class Session final : public BnCameraDeviceSession {
     std::mutex mutex;
     android::base::unique_fd capture;
+    MidCameraCapture source;
     int32_t previewId = -1;
     std::shared_ptr<ICameraDeviceCallback> callback;
     std::unique_ptr<Queue> requests = makeQueue(), results = makeQueue();
@@ -145,6 +147,7 @@ public:
     ScopedAStatus close() override {
         std::lock_guard lock(mutex);
         previewId = -1;
+        source.stop(capture.get());
         capture.reset();
         requests.reset();
         results.reset();
@@ -153,7 +156,7 @@ public:
     }
 
     ScopedAStatus flush() override {
-        // Until capture requests are supported there can be no pending buffers.
+        // Synchronous capture holds the session lock until callbacks are queued.
         return active() ? ScopedAStatus::ok() : error(Status::INTERNAL_ERROR);
     }
 
@@ -189,6 +192,7 @@ public:
         if (!capture.ok()) return error(Status::INTERNAL_ERROR);
         if (!supportsPreview(config)) return error(Status::ILLEGAL_ARGUMENT);
         if (previewId < 0 && !reservePreview(capture.get())) return error(Status::INTERNAL_ERROR);
+        source.stop(capture.get());
         const auto& stream = config.streams.front();
         HalStream hal{};
         hal.id = previewId = stream.id;
@@ -203,10 +207,65 @@ public:
                                      ConfigureStreamsRet* out) override {
         return configureStreams(config, &out->halStreams);
     }
-    ScopedAStatus processCaptureRequest(const std::vector<CaptureRequest>&,
-                                       const std::vector<BufferCache>&, int32_t* processed) override {
+    // Synchronous prototype for one fresh, fence-free gralloc buffer.
+    ScopedAStatus processCaptureRequest(const std::vector<CaptureRequest>& batch,
+                                       const std::vector<BufferCache>& removed, int32_t* processed) override {
         *processed = 0;
-        return reject();
+        std::lock_guard lock(mutex);
+        if (!capture.ok()) return error(Status::INTERNAL_ERROR);
+        if (previewId < 0 || batch.size() != 1 || !removed.empty())
+            return error(Status::ILLEGAL_ARGUMENT);
+        const auto& req = batch.front();
+        if (req.inputBuffer.streamId != -1 || req.outputBuffers.size() != 1 ||
+            !req.physicalCameraSettings.empty()) return error(Status::ILLEGAL_ARGUMENT);
+        const auto& dst = req.outputBuffers.front();
+        if (dst.streamId != previewId || dst.bufferId <= 0 || dst.status != BufferStatus::OK ||
+            !dst.acquireFence.fds.empty() || !dst.acquireFence.ints.empty() ||
+            !dst.releaseFence.fds.empty() || !dst.releaseFence.ints.empty() ||
+            dst.buffer.fds.empty()) return error(Status::ILLEGAL_ARGUMENT);
+        CameraMetadata queued;
+        if (req.fmqSettingsSize) {
+            if (req.fmqSettingsSize < 0 || req.fmqSettingsSize > requests->availableToRead() ||
+                !req.settings.metadata.empty()) return error(Status::ILLEGAL_ARGUMENT);
+            queued.metadata.resize(req.fmqSettingsSize);
+            if (!requests->read(reinterpret_cast<int8_t*>(queued.metadata.data()), queued.metadata.size()))
+                return error(Status::ILLEGAL_ARGUMENT);
+        }
+        const auto& bytes = req.fmqSettingsSize ? queued.metadata : req.settings.metadata;
+        int still, quality;
+        if (!mid_camera_settings(reinterpret_cast<const camera_metadata_t*>(bytes.data()),
+                                 bytes.size(), &still, &quality) || still)
+            return error(Status::ILLEGAL_ARGUMENT);
+        int64_t timestamp = 0;
+        if (!mid_camera_output(source, capture.get(), dst.buffer, &timestamp))
+            return error(Status::INTERNAL_ERROR);
+
+        std::vector<CaptureResult> resultsBatch(1);
+        auto& result = resultsBatch.front();
+        auto metadata = allocate_camera_metadata(1, 8);
+        if (!metadata || add_camera_metadata_entry(metadata, ANDROID_SENSOR_TIMESTAMP, &timestamp, 1)) {
+            if (metadata) free_camera_metadata(metadata);
+            return error(Status::INTERNAL_ERROR);
+        }
+        auto status = packet(metadata, &result.result);
+        if (!status.isOk()) return status;
+        result.frameNumber = req.frameNumber;
+        result.partialResult = 1;
+        result.inputBuffer.streamId = -1;
+        auto& returned = result.outputBuffers.emplace_back();
+        returned.streamId = previewId;
+        returned.bufferId = dst.bufferId;
+        returned.status = BufferStatus::OK;
+        ShutterMsg shutter{};
+        shutter.frameNumber = req.frameNumber;
+        shutter.timestamp = timestamp;
+        shutter.readoutTimestamp = timestamp;
+        std::vector<NotifyMsg> events;
+        events.push_back(NotifyMsg::make<NotifyMsg::shutter>(std::move(shutter)));
+        if (!callback->notify(events).isOk() || !callback->processCaptureResult(resultsBatch).isOk())
+            return error(Status::INTERNAL_ERROR);
+        *processed = 1;
+        return ScopedAStatus::ok();
     }
     ScopedAStatus signalStreamFlush(const std::vector<int32_t>&, int32_t) override {
         return flush();
@@ -285,7 +344,8 @@ public:
         pix.pixelformat = V4L2_PIX_FMT_NV12M;
         pix.field = V4L2_FIELD_NONE;
         if (ioctl(fd.get(), VIDIOC_S_FMT, &fmt) || pix.width != 640 || pix.height != 480 ||
-            pix.pixelformat != V4L2_PIX_FMT_NV12M || pix.num_planes != 2)
+            pix.pixelformat != V4L2_PIX_FMT_NV12M || pix.num_planes != 2 ||
+            pix.plane_fmt[0].bytesperline != 640 || pix.plane_fmt[1].bytesperline != 640)
             return error(Status::INTERNAL_ERROR);
         auto session = ndk::SharedRefBase::make<Session>(std::move(fd), callback);
         if (!session->active()) return error(Status::INTERNAL_ERROR);

@@ -4,6 +4,8 @@
 #include <aidl/android/hardware/camera/provider/BnCameraProviderCallback.h>
 #include <aidl/android/hardware/camera/provider/ICameraProvider.h>
 #include <cstdio>
+#include <fcntl.h>
+#include <thread>
 
 #define REQUIRE(test) do { if (!(test)) { \
     dprintf(1, "Camera Binder failure %d: %s\n", __LINE__, #test); return false; \
@@ -86,7 +88,27 @@ static bool check() {
     REQUIRE(rejected(device->setTorchMode(true), Status::OPERATION_NOT_SUPPORTED));
     bool supported = true;
     REQUIRE(device->isStreamCombinationSupported({}, &supported).isOk() && !supported);
-    REQUIRE(check_sessions(device));
+    if (getenv("MID_CAMERA_CAPTURE")) {
+        // Only the QEMU client drives the two synthetic frame interrupts.
+        // The unprivileged HAL waits for V4L2 readiness like a physical sensor.
+        int delivered = 0;
+        std::thread sensor([&] {
+            for (int attempt = 0; delivered < 2 && attempt < 400; ++attempt) {
+                usleep(10000);
+                int fd = open("/sys/module/mid4x10_camera_test/parameters/frame", O_WRONLY);
+                if (fd < 0) return;
+                char slot = '0' + delivered;
+                if (write(fd, &slot, 1) == 1) ++delivered;
+                close(fd);
+            }
+        });
+        bool ok = check_sessions(device);
+        sensor.join();
+        REQUIRE(ok && delivered == 2);
+        dprintf(1, "GC0329 AIDL preview pixels and shutter verified\n");
+    } else {
+        REQUIRE(check_sessions(device));
+    }
     dprintf(1, "GC0329 AIDL V4 exclusive camera session verified\n");
     dprintf(1, "GC0329 AIDL VGA preview buffers verified\n");
     dprintf(1, "GC0329 AIDL V4 remote provider and device verified\n");

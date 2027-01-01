@@ -234,7 +234,8 @@ def main():
         sources.append("-DCAMERA_GRALLOC")
     if args.camera_provider:
         if not (args.camera and args.product and args.first_stage) or any((
-                args.sensors, args.health, args.mesa, args.audio, args.network, args.radio)):
+                args.sensors, args.health, args.mesa and not args.camera_gralloc,
+                args.audio, args.network, args.radio)):
             parser.error("--camera-provider requires --camera --product --first-stage in a dedicated guest")
         args.camera_client = True
         probe = args.camera_provider / "libmid4x10_camera_provider.so"
@@ -243,6 +244,9 @@ def main():
             b"GC0329 AIDL V4 exclusive camera session verified",
             b"GC0329 AIDL VGA preview buffers verified",
         )
+        if args.camera_gralloc:
+            provider_markers += (b"GC0329 Binder preview inline and FMQ pixels verified",
+                                 b"GC0329 AIDL preview pixels and shutter verified")
         # The provider and remote test client are compiled into one external library.
         if not probe.is_file():
             parser.error("build the camera provider with build_camera_provider.py first")
@@ -512,7 +516,8 @@ def main():
         if args.sensors or args.health or args.camera_provider:
             from mesa_files import dependencies, system_libraries
             extra.append(("system/lib/" + probe.name, 0o100755, probe.read_bytes()))
-            extra.extend(system_libraries(args.product, dependencies(probe), {"libc.so", "libdl.so"}))
+            present = {Path(path).name for path, _, _ in extra if path.endswith(".so")}
+            extra.extend(system_libraries(args.product, dependencies(probe), present))
         if args.camera_jpeg or args.camera_preview:
             from mesa_files import system_libraries
             present = {Path(path).name for path, _, _ in extra if path.endswith(".so")}

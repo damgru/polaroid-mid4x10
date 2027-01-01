@@ -3477,8 +3477,32 @@ capacities on each. Reconfiguration reuses the same capture pool.
 Closing the file releases it. The remote probe repeats configuration
 after reopening and checks rejection of wrong dimensions, rotation,
 multiple outputs, protected buffers, BLOB and input streams. Require
-`GC0329 AIDL VGA preview buffers verified`. Capture requests over
-Binder are still unsupported.
+`GC0329 AIDL VGA preview buffers verified`. For actual preview requests in the ARM guest,
+add the following options to the provider command above using the
+same private gralloc build as the conversion test.
+
+~~~sh
+    --camera-gralloc --display "$CAMERA_BUILD" --dma-heap \
+    --mesa "$MESA_PACKAGE" --minigbm "$GRALLOC_OUT" --gralloc
+~~~
+
+The display and direct V4L2 checks run in a separate process first.
+Forking after minigbm initialized its DRM file caused the client's
+read lock to fail after the provider released the imported handle.
+The two Binder peers now open DRM independently. The privileged
+test client injects two simulated interrupts. The UID 1000 provider
+polls V4L2, dequeues each frame and copies its planes into a client
+allocation imported from the Binder request. It requeues the source
+and returns a shutter notification and inline sensor timestamp with
+the output buffer ID. The client checks every visible Y, Cb and Cr
+sample in both allocations and matches the timestamps. It tests a
+wrong stream and an empty request FMQ before the valid requests.
+
+Require `GC0329 Binder preview inline and FMQ pixels verified` and
+`GC0329 AIDL preview pixels and shutter verified`. Only one fresh,
+unfenced minigbm NV12 output per synchronous request is tested.
+Settings travel inline then via FMQ. Buffer caching, asynchronous
+submission, result FMQ transfers and JPEG requests remain open.
 
 The test also runs alongside `--camera-metadata`. That path checks
 frames separately, without sending capture requests over Binder. It does not publish

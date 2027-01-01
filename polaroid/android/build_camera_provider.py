@@ -13,6 +13,10 @@ def build(aosp, mesa, product, out):
     obj, flags = toolchain(aosp, mesa, product, out)
     registry = aosp / "frameworks/native/libs/fakeservicemanager"
     headers = [registry / "include", aosp / "system/media/camera/include"]
+    headers.extend(aosp / path for path in (
+        "hardware/libhardware/include_all", "external/minigbm", "system/core/libsync/include",
+        "frameworks/native/libs/arect/include", "frameworks/native/libs/nativebase/include",
+        "frameworks/native/libs/nativewindow/include"))
     generated = []
     for path, version in (("camera/provider", 4), ("camera/device", 4), ("camera/common", 1),
                           ("camera/metadata", 3), ("graphics/common", 7), ("common", 2),
@@ -29,7 +33,7 @@ def build(aosp, mesa, product, out):
     libs = [product / "system/lib" / (name + ".so") for name in (
         "android.hardware.common-V2-ndk", "android.hardware.common.fmq-V1-ndk",
         "android.hardware.graphics.common-V7-ndk", "libcamera_metadata",
-        "libfmq", "libbase", "libbinder_ndk", "libbinder", "libcutils", "liblog", "libutils")]
+        "libhardware", "libfmq", "libbase", "libbinder_ndk", "libbinder", "libcutils", "liblog", "libutils")]
     name = "libmid4x10_camera_provider.so"
     with tempfile.TemporaryDirectory(dir=out) as work:
         def compile_source(item):

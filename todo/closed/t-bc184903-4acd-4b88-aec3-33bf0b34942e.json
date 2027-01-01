@@ -1,0 +1,19 @@
+{
+  "tadu": 2,
+  "id": "t-bc184903-4acd-4b88-aec3-33bf0b34942e",
+  "title": "Capture V4L2 frames in Android camera session and return buffers via Binder callback",
+  "state": "done",
+  "category": "general",
+  "type": "task",
+  "priority": "high",
+  "created": "2027-01-01",
+  "started": "2027-01-01",
+  "assignees": [
+    "agent:codex"
+  ],
+  "closed": "2027-01-01",
+  "result": "Capture V4L2 frames in Android camera session and return buffers via Binder callback",
+  "evidence": [
+    "Two ARMv7 QEMU kernels passed two remote preview requests, every Y/Cb/Cr sample, inline and FMQ settings, shutter and sensor timestamps, bad stream and short queue rejection. Combined run also passed independent VKMS and JPEG probes. Standalone provider and 47 host tests passed."
+  ]
+}
