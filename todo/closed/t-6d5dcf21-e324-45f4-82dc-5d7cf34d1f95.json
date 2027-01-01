@@ -1,0 +1,20 @@
+{
+  "tadu": 2,
+  "id": "t-6d5dcf21-e324-45f4-82dc-5d7cf34d1f95",
+  "title": "Verify Camera2 preview through the Android 17 framework camera service and platform allocator in QEMU",
+  "state": "done",
+  "category": "general",
+  "type": "task",
+  "priority": "high",
+  "kind": "task",
+  "created": "2027-01-01",
+  "started": "2027-01-01",
+  "assignees": [
+    "agent:codex"
+  ],
+  "closed": "2027-01-01",
+  "result": "Verify Camera2 preview through the Android 17 framework camera service and platform allocator in QEMU",
+  "evidence": [
+    "ARMv7 Android 17 QEMU, enforcing. Guest shell launched Camera2 after Launcher3 with service check media.camera. Two 460800-byte YUV frames matched all pixels and both result timestamps. WIN0 shows PASS in polaroid/gallery/camera2.png. Legacy VM also logged denied optional minigbm debug property lookup. Full automated rerun separate."
+  ]
+}
