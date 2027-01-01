@@ -3437,6 +3437,34 @@ verified two-plane NV12 between processes using the VM graphics driver. The syst
 provider registered. These packets are a subset for bring-up and make
 no Camera2 hardware level or backward compatibility claim.
 
+#### Camera provider discovery over Binder
+
+Build against a completed Android 17 product with Soong's generated
+camera provider and device V4 NDK sources, common V1 and metadata V3.
+Use a private output directory and the CIF graph kernel from above.
+
+~~~sh
+python3 -B polaroid/android/build_camera_provider.py "$AOSP" "$MESA_OUT" "$PROD" "$PROVIDER_OUT"
+python3 -B polaroid/ram/bionic_smoke.py "$AOSP" \
+    "$CAMERA_BUILD/arch/arm/boot/zImage" --first-stage --product "$PROD" \
+    --input "$CAMERA_BUILD" --camera --camera-provider "$PROVIDER_OUT"
+~~~
+
+The guest first exercises V4L2 and releases the capture queue. An
+isolated UID 1000 process checks the virtual CIF driver's identity,
+streaming capability and NV12M VGA format before exposing
+`device@1.4/internal/1`. A missing node yields an empty list. The
+client uses kernel Binder with a private registry, verifies remote
+provider and device version and hash, checks front camera properties
+and reads both request templates. Unknown rear ID, manual exposure
+template and torch requests must fail. Require
+`GC0329 AIDL V4 remote provider and device verified`.
+
+The test also runs alongside `--camera-metadata`. It does not publish
+a VINTF instance, register with the system service manager or enable
+application access through Camera2. Keep the provider out of device
+images while stream configuration and capture are incomplete.
+
 #### Camera preview through VKMS writeback
 
 Rebuild the gralloc probe and add `--camera-preview` to the combined

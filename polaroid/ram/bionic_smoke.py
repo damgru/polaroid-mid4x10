@@ -90,6 +90,7 @@ def main():
     parser.add_argument("--apex", action="store_true", help="QEMU only: verify runtime APEX and EROFS")
     parser.add_argument("--usb-disconnect", action="store_true", help="use test-only DWC2 pull-up simulation")
     parser.add_argument("--usb", type=Path, help="QEMU only: USB build with dummy_hcd")
+    parser.add_argument("--camera-provider", type=Path, help="test AIDL V4 discovery on the virtual CIF node")
     parser.add_argument("--camera-preview", action="store_true", help="verify four captured frames with VKMS writeback")
     parser.add_argument("--camera-preview-png", type=Path, help="save the last VKMS camera writeback outside the tree")
     parser.add_argument("--camera-metadata", action="store_true", help="drive the JPEG probe with native Android request packets")
@@ -231,6 +232,13 @@ def main():
             parser.error("--camera-gralloc requires --camera and --gralloc")
         args.camera_client = True
         sources.append("-DCAMERA_GRALLOC")
+    if args.camera_provider:
+        if not (args.camera and args.product and args.first_stage) or any((
+                args.sensors, args.health, args.mesa, args.audio, args.network, args.radio)):
+            parser.error("--camera-provider requires --camera --product --first-stage in a dedicated guest")
+        args.camera_client = True
+        probe = args.camera_provider / "libmid4x10_camera_provider.so"
+        sources.extend(["-DCAMERA_PROVIDER_TEST", probe])
     if args.camera_client:
         args.camera_queue = True
         sources.extend(["-DCAMERA_CLIENT", Path(__file__).with_name("camera_client.c")])
@@ -489,7 +497,7 @@ def main():
                 extra.append((module.name, 0o100400, module.read_bytes()))
         if args.health_loop:
             extra.append(("filter.bin", 0o100400, (args.health / "filter.bin").read_bytes()))
-        if args.sensors or args.health:
+        if args.sensors or args.health or args.camera_provider:
             from mesa_files import dependencies, system_libraries
             extra.append(("system/lib/" + probe.name, 0o100755, probe.read_bytes()))
             extra.extend(system_libraries(args.product, dependencies(probe), {"libc.so", "libdl.so"}))
@@ -613,6 +621,8 @@ def main():
                     markers.append(b"GC0329 CIF graph verified")
                 if args.camera_queue:
                     markers.append(b"GC0329 CIF vb2 queue verified")
+                if args.camera_provider:
+                    markers.append(b"GC0329 AIDL V4 remote provider and device verified")
                 if args.camera_client:
                     markers.extend([b"Bionic V4L2 NV12M and NV16M bytes verified",
                                     b"CIF DMA-BUF reader verified four frames"])

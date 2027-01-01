@@ -1,0 +1,59 @@
+"""Build the isolated AIDL camera provider and its ARM Binder client."""
+import argparse
+from concurrent.futures import ThreadPoolExecutor
+from pathlib import Path
+import subprocess
+import tempfile
+
+from probe_toolchain import toolchain
+
+
+def build(aosp, mesa, product, out):
+    here = Path(__file__).resolve().parent
+    obj, flags = toolchain(aosp, mesa, product, out)
+    registry = aosp / "frameworks/native/libs/fakeservicemanager"
+    headers = [registry / "include", aosp / "system/media/camera/include"]
+    generated = []
+    for path, version in (("camera/provider", 4), ("camera/device", 4), ("camera/common", 1),
+                          ("camera/metadata", 3), ("graphics/common", 7), ("common", 2),
+                          ("common/fmq", 1)):
+        module = "android.hardware." + path.replace("/", ".") + f"-V{version}-ndk-source"
+        gen = obj / "hardware/interfaces" / path / "aidl" / module / "gen"
+        if not (gen / "include").is_dir():
+            raise ValueError(f"Missing Soong headers for {module}")
+        headers.append(gen / "include")
+        if path in ("camera/provider", "camera/device", "camera/common"):
+            generated.extend(sorted((gen / "android").rglob("*.cpp")))
+    flags.extend(flag for path in headers for flag in ("-isystem", path))
+    flags.append("-DBINDER_STABILITY_SUPPORT")
+    libs = [product / "system/lib" / (name + ".so") for name in (
+        "android.hardware.common-V2-ndk", "android.hardware.common.fmq-V1-ndk",
+        "android.hardware.graphics.common-V7-ndk", "libcamera_metadata",
+        "libbase", "libbinder_ndk", "libbinder", "libcutils", "liblog", "libutils")]
+    name = "libmid4x10_camera_provider.so"
+    with tempfile.TemporaryDirectory(dir=out) as work:
+        def compile_source(item):
+            i, source = item
+            dest = Path(work) / f"{i}.o"
+            cmd = [f for f in flags if f not in ("-fuse-ld=lld", "-Wl,--no-undefined")]
+            if source.suffix == ".c":
+                cmd[0] = cmd[0].with_name("clang")
+                cmd = [f for f in cmd if f not in ("-std=c++20", "-fno-rtti", "-nostdinc++")]
+            subprocess.run([*cmd, "-c", source, "-o", dest], check=True)
+            return dest
+
+        sources = [*generated, registry / "FakeServiceManager.cpp", here / "MidCameraMetadata.c",
+                   here / "MidCameraDevice.cpp", here / "MidCameraProvider.cpp",
+                   here.parent / "ram/camera_provider_probe.cpp"]
+        with ThreadPoolExecutor(max_workers=4) as pool:
+            objects = list(pool.map(compile_source, enumerate(sources)))
+        subprocess.run([*flags, "-shared", "-Wl,-soname," + name, *objects, *libs,
+                        "-o", Path(work) / name], check=True)
+        (Path(work) / name).replace(out / name)
+
+
+if __name__ == "__main__":
+    parser = argparse.ArgumentParser(description=__doc__)
+    for key in ("aosp", "mesa", "product", "out"):
+        parser.add_argument(key, type=Path)
+    build(**vars(parser.parse_args()))

@@ -1,0 +1,19 @@
+{
+  "tadu": 2,
+  "id": "t-908b5fe8-9f05-45ab-aabb-7a997979e25b",
+  "title": "Implement Android camera provider AIDL and enumerate GC0329 via Binder on ARMv7",
+  "state": "done",
+  "category": "general",
+  "type": "task",
+  "priority": "high",
+  "created": "2027-01-01",
+  "started": "2027-01-01",
+  "assignees": [
+    "agent:codex"
+  ],
+  "closed": "2027-01-01",
+  "result": "Implement Android camera provider AIDL and enumerate GC0329 via Binder on ARMv7",
+  "evidence": [
+    "Two 512 MiB ARMv7 boots passed virtual CIF V4L2, Binder protocol 8, provider and device AIDL V4 remote identity, hashes, characteristics, template and rejection checks. Private registry only. Combined run also passed JPEG and native metadata."
+  ]
+}

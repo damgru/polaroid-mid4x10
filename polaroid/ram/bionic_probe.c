@@ -86,6 +86,11 @@ void _start(void)
     if (!camera_client())
         _exit(16);
 #endif
+#ifdef CAMERA_PROVIDER_TEST
+    extern int camera_provider_ready(void);
+    if (!camera_provider_ready())
+        _exit(17);
+#endif
 #ifdef AVC_TEST
     extern int avc_ready(void);
     if (!avc_ready())
