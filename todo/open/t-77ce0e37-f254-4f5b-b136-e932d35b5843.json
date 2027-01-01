@@ -1,0 +1,18 @@
+{
+  "tadu": 2,
+  "id": "t-77ce0e37-f254-4f5b-b136-e932d35b5843",
+  "title": "Measure LevelDB Sync elapsed time for primary MediaProvider opens on ARMv7",
+  "state": "in_progress",
+  "category": "general",
+  "type": "task",
+  "priority": "high",
+  "kind": "task",
+  "created": "2027-01-01",
+  "started": "2027-01-01",
+  "assignees": [
+    "agent:codex"
+  ],
+  "notes": [
+    "Standalone sync timing diagnostic built for ARMv7 API 37. Both host LevelDB variants passed Sync error, isolation, cache and persistence checks. 59 tests passed 19 skipped. Earlier ARM logs preserved. Compared to stock control only libfuse_jni.so changed inside APK. APK and APEX v3 signatures and both ext4 checks passed. Guest queued for comparison."
+  ]
+}

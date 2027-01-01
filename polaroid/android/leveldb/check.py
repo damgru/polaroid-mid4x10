@@ -14,15 +14,20 @@ def main():
     parser.add_argument("--public-jni", action="store_true", help="compare public volume errors before and after the fix")
     parser.add_argument("--leveldb", type=Path, help="also test real public store locks using a host libleveldb.a")
     parser.add_argument("--thread-cpu", action="store_true", help="include optional per-worker CPU clocks")
+    parser.add_argument("--sync-times", action="store_true", help="time Sync calls with the real LevelDB library")
     args = parser.parse_args()
+    if args.sync_times and not args.leveldb:
+        parser.error("--sync-times requires --leveldb")
+    args.thread_cpu |= args.sync_times
     args.aosp = args.aosp.resolve()
     for public in (("original", "fixed") if args.public_jni else (None,)):
         exercise(args.aosp, args.jni or args.public_jni, public, thread_cpu=args.thread_cpu)
     if args.leveldb:
-        exercise(args.aosp, False, "fixed", args.leveldb.resolve(), thread_cpu=args.thread_cpu)
+        exercise(args.aosp, False, "fixed", args.leveldb.resolve(), thread_cpu=args.thread_cpu,
+                 sync_times=args.sync_times)
 
 
-def exercise(aosp, with_jni, public, library=None, *, thread_cpu=False):
+def exercise(aosp, with_jni, public, library=None, *, thread_cpu=False, sync_times=False):
     here = Path(__file__).resolve().parent
     with tempfile.TemporaryDirectory() as tmp:
         work = Path(tmp)
@@ -64,6 +69,10 @@ def exercise(aosp, with_jni, public, library=None, *, thread_cpu=False):
             subprocess.run(["git", "apply", "--whitespace=error", here / "thread-cpu.patch"],
                            cwd=work, check=True)
             flags.append("-DTEST_CPU")
+        if sync_times:
+            subprocess.run(["git", "apply", "--whitespace=error", here / "sync-times.patch"],
+                           cwd=work, check=True)
+            flags.extend(["-DTEST_SYNC", "-fno-rtti"])
         text = unit.read_text()
         start = text.index("namespace {\n// Workers never touch the daemon")
         stop = text.index("std::string deriveVolumeName(", start)

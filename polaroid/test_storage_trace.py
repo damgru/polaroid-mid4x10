@@ -173,6 +173,23 @@ class StorageTraceTest(unittest.TestCase):
             (2104, "leveldb-cpu-internal 11 us"), (2104, "leveldb-cpu-external_primary 0 us"),
             (2104, "leveldb-cpu-ownership 29 us")])
         self.assertEqual(summary(profiled), summary(measured))
+        sync = b"121.902 80 82 I FuseDaemon: Leveldb connection sync us internal=11 external=22 ownership=33\n"
+        synced = measured.replace(stores, sync + stores)
+        both = profiled.replace(stores, sync + stores)
+        expected = [(2104, "leveldb-sync-internal 11 us"), (2104, "leveldb-sync-external_primary 22 us"),
+                    (2104, "leveldb-sync-ownership 33 us")]
+        for base, data in ((measured, synced), (profiled, both)):
+            self.assertEqual(timeline(data), timeline(base) + expected)
+            self.assertEqual(summary(data), summary(base))
+            for bad in (sync * 2, sync.replace(b"80 82", b"80 83"), sync.replace(b"80 82", b"81 82"),
+                        sync.replace(b"=11", b"=-1"), sync.replace(b"=33", b"=300101"), sync[:-5] + b"\n"):
+                self.assertEqual(timeline(data.replace(sync, bad)), timeline(base))
+            for bad in (base.replace(marker, sync + marker), base.replace(stores, stores + sync)):
+                self.assertEqual(timeline(bad), timeline(base))
+        self.assertEqual(timeline(both.replace(cpu, cpu * 2)), timeline(synced))
+        self.assertEqual(timeline(both.replace(sync, sync.replace(b"=11", b"=825000")))[-3],
+                         (2104, "leveldb-sync-internal 825000 us"))
+        self.assertEqual(timeline(synced.replace(marker, b"")), timeline(log))
         for bad in (cpu * 2, cpu.replace(b"80 82", b"80 83"), cpu.replace(b"80 82", b"81 82"),
                     cpu.replace(b"=11", b"=-1"), cpu.replace(b"=29", b"=300101"), cpu[:-5] + b"\n"):
             self.assertEqual(timeline(profiled.replace(cpu, bad)), timeline(measured))
@@ -189,8 +206,9 @@ class StorageTraceTest(unittest.TestCase):
                          (elapsed, elapsed + elapsed), (b":2100", b":100"),
                          (ready, ready.replace(b"80 82", b"80 84")), (ready, b""),
                          (ready, ready.replace(b"Successfully set up", b"Failure in setting up"))):
-            for data in (log, measured, profiled):
-                self.assertFalse(any(name.startswith(("recovery-after-fuse", "leveldb-open-", "leveldb-cpu-"))
+            for data in (log, measured, profiled, synced, both):
+                self.assertFalse(any(name.startswith(("recovery-after-fuse", "leveldb-open-", "leveldb-cpu-",
+                                                     "leveldb-sync-"))
                                      for _, name in timeline(data.replace(old, new))))
 
     def test_serial_filter_keeps_storage_and_recovery_markers(self):
@@ -207,6 +225,7 @@ class StorageTraceTest(unittest.TestCase):
                         "Starting thread for emulated;0 ...", "Starting session for id: emulated;0",
                         "Failed to notify volume state changed to the Storage Service",
                         "Leveldb connection cpu us internal=11 external=0 ownership=29",
+                        "Leveldb connection sync us internal=11 external=22 ownership=33",
                         "Leveldb connection established for :internal", "attachVolume() called for internal"):
             self.assertRegex(message, pattern)
         for record in (REQUEST, BIND, FAIL):

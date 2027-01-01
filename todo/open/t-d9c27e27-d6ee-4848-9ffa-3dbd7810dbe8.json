@@ -13,6 +13,7 @@
     "agent:codex"
   ],
   "notes": [
-    "Standalone candidate from clean AOSP. Host strace 6 to 3 fdatasync before Put. Byte-identical CURRENT and descriptor, 16 prefixes and damaged record, sync and rename failure, WAL replay, two-way readers, public JNI and legacy host checks passed. ARMv7 API 37 .so built and defined symbol set matched. Pending disposable APEX and guest timing."
+    "Standalone candidate from clean AOSP. Host strace 6 to 3 fdatasync before Put. Byte-identical CURRENT and descriptor, 16 prefixes and damaged record, sync and rename failure, WAL replay, two-way readers, public JNI and legacy host checks passed. ARMv7 API 37 .so built and defined symbol set matched. Pending disposable APEX and guest timing.",
+    "Compared with stock control, only lib/armeabi-v7a/leveldb.so changed inside MediaProvider.apk. Both signatures v3 verified and both ext4 checks passed. Same loader, ramdisk and sectors outside system. First launch failed on missing emulator path. Corrected isolated launcher, verified bootrk handoff and Linux init. Timing pending."
   ]
 }

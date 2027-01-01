@@ -363,3 +363,41 @@ Rebuild from clean sources to revert. The ARMv7 API 37 library retained
 the same 2450 defined dynamic symbol names and types. No change to JNI
 or on-disk format is required. Guest timing and physical storage behavior
 remain unverified. Keep the original library on the device.
+
+## Timing file synchronization during open
+
+Apply sync-times.patch in the disposable MediaProvider checkout after
+thread-cpu.patch. This optional diagnostic works with the stock or
+single-initial-manifest library. Use a matching host library to exercise
+the wrapper. The fake DB tests still use the CPU probe alone.
+
+~~~sh
+python3 -B polaroid/android/leveldb/check.py "$AOSP" --public-jni --sync-times \
+    --leveldb "$PRIVATE/stock/libleveldb.a"
+python3 -B polaroid/android/leveldb/check.py "$AOSP" --public-jni --sync-times \
+    --leveldb "$PRIVATE/initial/libleveldb.a"
+git -C "$PRIVATE_AOSP/packages/providers/MediaProvider" apply \
+    "$PWD/polaroid/android/leveldb/sync-times.patch"
+# In the disposable tree's configured shell
+m com.android.mediaprovider systemimage
+~~~
+
+An EnvWrapper delegates to the default LevelDB environment. The wrapper
+times WritableFile::Sync on the opening thread, including directory
+syncs and buffered writes inside that method. Open files outlive their
+opening jobs. The measurement pointer is thread-local and restored
+before a handle is published. Later writes still call the original Sync.
+Only a complete three-store open reports durations, without paths or
+file contents. Cached handles and individual retries produce no sample.
+
+storage_trace.py reports leveldb-sync-internal, leveldb-sync-external_primary
+and leveldb-sync-ownership in microseconds. The sample must belong to the
+same opening batch and fit its per-store elapsed times. Sync may use CPU
+or wait for scheduling, so do not sum Sync and CPU time or treat Sync as
+a physical disk latency. Missing samples leave previous log formats usable.
+Rebuild without sync-times.patch to remove the instrumentation.
+
+Host checks with both libraries covered cached reuse, per-thread isolation,
+a delayed Sync returning an I/O error, writes after open, lock contention
+and reopen. The ARMv7 API 37 JNI library compiled and linked. These
+checks do not measure synchronization times on the tablet.

@@ -1,0 +1,81 @@
+--- a/jni/FuseDaemon.cpp
++++ b/jni/FuseDaemon.cpp
+@@ -68,4 +68,5 @@
+ #include "MediaProviderWrapper.h"
+ #include "leveldb/db.h"
++#include "leveldb/env.h"
+ #include "libfuse_jni/FuseUtils.h"
+ #include "libfuse_jni/ReaddirHelper.h"
+@@ -2821,4 +2822,42 @@
+ namespace {
+ // Workers never touch the daemon, JNI, or the shared connection map.
++// Observe only synchronous calls made on the opening thread. The DB may
++// retain files after Run returns, so neither the file nor the environment
++// holds a pointer to a job.
++thread_local std::chrono::steady_clock::duration* currentSync = nullptr;
++
++class OpenSyncFile final : public leveldb::WritableFile {
++  public:
++    explicit OpenSyncFile(leveldb::WritableFile* file) : file_(file) {}
++    leveldb::Status Append(const leveldb::Slice& data) override { return file_->Append(data); }
++    leveldb::Status Close() override { return file_->Close(); }
++    leveldb::Status Flush() override { return file_->Flush(); }
++    leveldb::Status Sync() override {
++        if (!currentSync) return file_->Sync();
++        const auto start = std::chrono::steady_clock::now();
++        auto status = file_->Sync();
++        *currentSync += std::chrono::steady_clock::now() - start;
++        return status;
++    }
++
++  private:
++    std::unique_ptr<leveldb::WritableFile> file_;
++};
++
++class OpenSyncEnv final : public leveldb::EnvWrapper {
++  public:
++    OpenSyncEnv() : EnvWrapper(leveldb::Env::Default()) {}
++    leveldb::Status NewWritableFile(const std::string& path, leveldb::WritableFile** out) override {
++        auto status = target()->NewWritableFile(path, out);
++        if (status.ok() && currentSync) *out = new OpenSyncFile(*out);
++        return status;
++    }
++    leveldb::Status NewAppendableFile(const std::string& path, leveldb::WritableFile** out) override {
++        auto status = target()->NewAppendableFile(path, out);
++        if (status.ok() && currentSync) *out = new OpenSyncFile(*out);
++        return status;
++    }
++};
++
+ struct LevelDbOpen {
+     explicit LevelDbOpen(const std::string& instance) : name(instance) {}
+@@ -2838,7 +2877,14 @@
+         leveldb::DB* raw = nullptr;
+         const auto begin = std::chrono::steady_clock::now();
++        static OpenSyncEnv env;
++        options.env = &env;
++        std::chrono::steady_clock::duration synced{};
++        auto* previous = currentSync;
++        currentSync = &synced;
+         const int64_t cpuStart = ThreadCpuNs();
+         const auto status = leveldb::DB::Open(options, path, &raw);
+         const int64_t cpuEnd = ThreadCpuNs();
++        currentSync = previous;
++        job.syncUs = std::chrono::duration_cast<std::chrono::microseconds>(synced).count();
+         if (cpuStart >= 0 && cpuEnd >= cpuStart) job.cpuUs = (cpuEnd - cpuStart) / 1000;
+         job.openUs = std::chrono::duration_cast<std::chrono::microseconds>(
+@@ -2864,4 +2910,5 @@
+     int64_t openUs = -1;
+     int64_t cpuUs = -1;
++    int64_t syncUs = -1;
+     pthread_t thread{};
+     bool started = false;
+@@ -2917,4 +2964,8 @@
+             LOG(INFO) << "Leveldb connection cpu us internal=" << jobs[0].cpuUs
+                       << " external=" << jobs[1].cpuUs << " ownership=" << jobs[2].cpuUs;
++        }
++        if (count == 3 && jobs[0].db && jobs[1].db && jobs[2].db) {
++            LOG(INFO) << "Leveldb connection sync us internal=" << jobs[0].syncUs
++                      << " external=" << jobs[1].syncUs << " ownership=" << jobs[2].syncUs;
+         }
+     }

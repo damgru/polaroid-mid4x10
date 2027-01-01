@@ -26,6 +26,10 @@ bool StartsWith(const std::string& path, const char* prefix) { return path.start
 
 #ifdef REAL_LEVELDB
 #include <leveldb/db.h>
+#ifdef TEST_SYNC
+#include <leveldb/env.h>
+int syncReports;
+#endif
 #else
 const auto caller = std::this_thread::get_id();
 int launchFailures, launches, joins;
@@ -124,6 +128,17 @@ int testClock(clockid_t id, timespec* ts) {
 #endif
 struct Log : std::ostringstream {
     ~Log() {
+#ifdef TEST_SYNC
+        if (str().starts_with("Leveldb connection sync")) {
+            long long a, b, c;
+            int end = 0;
+            assert(sscanf(str().c_str(),
+                          "Leveldb connection sync us internal=%lld external=%lld ownership=%lld%n",
+                          &a, &b, &c, &end) == 3);
+            assert(static_cast<size_t>(end) == str().size() && a > 0 && b > 0 && c > 0);
+            ++syncReports;
+        }
+#endif
 #ifndef REAL_LEVELDB
 #ifdef TEST_CPU
         if (str().starts_with("Leveldb connection cpu")) {
@@ -149,6 +164,27 @@ struct Log : std::ostringstream {
 
 #ifdef REAL_LEVELDB
 int main() {
+#ifdef TEST_SYNC
+    struct Failure final : leveldb::WritableFile {
+        leveldb::Status Append(const leveldb::Slice&) override { return leveldb::Status::OK(); }
+        leveldb::Status Flush() override { return leveldb::Status::OK(); }
+        leveldb::Status Close() override { return leveldb::Status::OK(); }
+        leveldb::Status Sync() override {
+            std::this_thread::sleep_for(std::chrono::milliseconds(2));
+            return leveldb::Status::IOError("injected");
+        }
+    };
+    OpenSyncFile file(new Failure);
+    std::chrono::steady_clock::duration measured{};
+    currentSync = &measured;
+    std::thread other([&] { assert(!currentSync && file.Sync().IsIOError()); });
+    other.join();
+    assert(measured.count() == 0 && file.Sync().IsIOError());
+    assert(measured >= std::chrono::milliseconds(2));
+    currentSync = nullptr;
+    auto saved = measured;
+    assert(file.Sync().IsIOError() && saved == measured);
+#endif
     // Check parallel creates and cached reuse, then reopen each real store.
     for (bool reopen : {false, true}) {
         State state;
@@ -157,6 +193,9 @@ int main() {
         const auto initial = state.level_db_connection_map;
         assert(initial.size() == 3 && consumer.SetupLevelDbInstances());
         assert(initial == state.level_db_connection_map);
+#ifdef TEST_SYNC
+        assert(!currentSync && syncReports == (reopen ? 2 : 1));
+#endif
         for (auto name : {VOLUME_INTERNAL, VOLUME_EXTERNAL_PRIMARY, OWNERSHIP_RELATION}) {
             auto* store = initial.at(name);
             if (!reopen) {
@@ -200,6 +239,10 @@ int main() {
         assert(reopened.level_db_connection_map.at(name)->Get({}, "key", &value).ok());
         assert(value == name);
     }
+#ifdef TEST_SYNC
+    assert(!currentSync && syncReports == 2);
+    std::cout << "PASS Sync timing, thread isolation, error propagation and cached reuse\n";
+#endif
     std::cout << "PASS LevelDB lock contention, retry and independent data after reopen\n";
 }
 #else
