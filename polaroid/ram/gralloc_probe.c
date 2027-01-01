@@ -149,7 +149,7 @@ int gralloc_camera_blob(int capacity, size_t (*encode)(uint8_t *, size_t, void *
                            usage, &handle, &stride) == 0 && handle);
     struct stat st;
     CHECK(handle->numFds >= 1 && fstat(handle->data[0], &st) == 0);
-    CHECK(st.st_size >= capacity);
+    CHECK(st.st_size == capacity);
     dprintf(1, "CIF JPEG allocation %lld bytes\n", (long long)st.st_size);
     CHECK(hal->lock(hal, handle, GRALLOC_USAGE_SW_WRITE_OFTEN,
                     0, 0, capacity, 1, &ptr) == 0 && ptr);

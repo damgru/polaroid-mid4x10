@@ -18,6 +18,24 @@ def core_sources(source):
     return [source / name for name in files]
 
 
+def probe_sources(source, temp):
+    """Keep single-row CPU camera payloads out of llvmpipe tile padding."""
+    files = core_sources(source)
+    helper = source / "drv_helpers.c"
+    text = helper.read_text()
+    old = "aligned_height = ALIGN(aligned_height, MESA_LLVMPIPE_TILE_SIZE);"
+    if text.count(old) != 1:
+        raise ValueError("Unexpected minigbm dumb buffer alignment")
+    replacement = """const uint64_t camera = BO_USE_CAMERA_WRITE | BO_USE_SW_READ_OFTEN |
+                                BO_USE_SW_WRITE_OFTEN;
+        if (format != DRM_FORMAT_R8 || height != 1 || use_flags != camera)
+            """ + old
+    copy = temp / helper.name
+    copy.write_text(text.replace(old, replacement))
+    files[files.index(helper)] = copy
+    return files
+
+
 def allocator_sources(aosp, obj, dest, headers):
     interfaces = aosp / "hardware/interfaces"
     frozen = interfaces / "graphics/allocator/aidl/aidl_api/android.hardware.graphics.allocator/3"
@@ -134,12 +152,14 @@ def build(aosp, mesa, out, product=None, mapper5=False, allocator=False, yv12=Fa
         raise ValueError("Choose a new test directory outside the checkouts")
     if out.exists():
         raise FileExistsError(out)
-    with tempfile.TemporaryDirectory(dir=out.parent) as tmp:
+    with (tempfile.TemporaryDirectory(dir=out.parent) as tmp,
+          tempfile.TemporaryDirectory(dir=out.parent) as src):
+        sources = probe_sources(source, Path(src))
         subprocess.run([clang, "--target=armv7a-linux-androideabi37", "-mcpu=cortex-a7",
                         "-mthumb", "--sysroot=" + str(mesa / "sysroot"), "-nostdlibinc", *includes,
                         "-D_FILE_OFFSET_BITS=64", "-D_GNU_SOURCE=1", "-DANDROID_API_LEVEL=37",
                         "-Oz", "-fPIC", "-shared", "-fuse-ld=lld", "-Wl,--no-undefined",
-                        "-Wl,-soname," + name, *core_sources(source), mesa / "deps/lib/libdrm.a",
+                        "-Wl,-soname," + name, "-iquote", source, *sources, mesa / "deps/lib/libdrm.a",
                         "-lcutils", "-llog", "-lsync", "-lm", "-o", Path(tmp) / name], check=True)
         if product:
             gralloc(aosp, mesa, product.resolve(), Path(tmp), includes, mapper5, allocator, yv12)

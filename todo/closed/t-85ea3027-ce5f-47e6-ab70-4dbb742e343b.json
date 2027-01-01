@@ -1,0 +1,19 @@
+{
+  "tadu": 2,
+  "id": "t-85ea3027-ce5f-47e6-ab70-4dbb742e343b",
+  "title": "Avoid 64-row tile padding for CPU-only camera R8 BLOB on VKMS",
+  "state": "done",
+  "category": "general",
+  "type": "task",
+  "priority": "high",
+  "created": "2027-01-01",
+  "started": "2027-01-01",
+  "assignees": [
+    "agent:codex"
+  ],
+  "closed": "2027-01-01",
+  "result": "Avoid 64-row tile padding for CPU-only camera R8 BLOB on VKMS",
+  "evidence": [
+    "VKMS fstat before 33554432, after 524288 on all eight allocations across two ARM runs. JPEG and flexible YUV reimport passed. Host checks preserve tile padding for other uses. Batch 31 passed, one private historical ANR replay skipped."
+  ]
+}

@@ -3398,6 +3398,16 @@ the payload and footer from the read lock on that clone. Look for
 `CIF JPEG gralloc BLOB reimport verified` and the allocation sizes
 reported by fstat. Producer and consumer run in the same process.
 
+The original VKMS allocation rounded one 512 KiB row up to 64 rows
+(32 MiB). The isolated minigbm builder now patches a temporary copy
+of drv_helpers.c only for R8, height one and exactly camera write,
+CPU read often and CPU write often. Width alignment stays unchanged.
+The test requires exactly 524288 bytes from the first DMA-BUF fd.
+Two ARM runs met that bound for all eight allocations. This measures
+buffer size, not process RSS or tablet memory. Run
+`PYTHONPATH=polaroid python3 -B -m unittest test_camera_blob` for the
+negative cases, including additional usage flags and multi-row R8.
+
 With a host C compiler and libjpeg development headers, run
 `PYTHONPATH=polaroid python3 -B -m unittest test_camera_jpeg` to check
 padded strides, exact fits, short allocations and quality limits.
