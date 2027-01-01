@@ -20,6 +20,7 @@
     "First paired tail sums verified in VM at 9039 us elapsed and 3231 us CPU. Separate SF scheduling run had registerClient then listAudioPorts timeouts on one Binder thread. Matching ELF and llvm-addr2line map PCs to waiting and copied clock reads, not proof of clock latency. Control still failed 60 window samples.",
     "Two quad boots reached focused Launcher3 twice then audioserver aborted after WebView provider startup. Paired calls took 7898195 and 5152266 us, only 269927 and 221403 us thread CPU. Counters show 12 and 11 major faults. Measure runnable delay by phase before changing policy.",
     "Optional VM wait patch adds seven schedstat deltas alongside existing measurements. Built ARMv7 binary with identical dependencies. Only audioserver changed on disposable system copy, unchanged context and permissions. Four tests passed and older paired logs still parse. Started quad VM without changing watchdog or policy.",
-    "Unpinned four-core guest service 4410340 us, CPU 212130 us, runnable delay 42317501 ns and 13 major faults. TimeCheck 5009.98 ms includes work outside the service sampling interval. VP9 timed out after FRAME_FIRST."
+    "Unpinned four-core guest service 4410340 us, CPU 212130 us, runnable delay 42317501 ns and 13 major faults. TimeCheck 5009.98 ms includes work outside the service sampling interval. VP9 timed out after FRAME_FIRST.",
+    "Concurrent ARM WPA2 playback on the same image produced one clean service trace and one audioserver abort. The latter logged listAudioPorts taking 14711 ms. WebView still passed after recovery. The combined --peer-memfd check now rejects this restart."
   ]
 }

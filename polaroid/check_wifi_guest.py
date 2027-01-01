@@ -254,6 +254,19 @@ def media_launch(log):
     return phases[-1].start()
 
 
+def peer_audio_services(console, log):
+    """A restarted service may recover in time to satisfy the player."""
+    from check_framework_boot import service_pid
+    services = (b"audioserver", b"vendor.audio-hal-aidl", b"vendor.audio-effect-hal-aidl")
+    try:
+        pids = {service_pid(console, name) for name in services}
+    except ValueError:
+        return False
+    return len(pids) == len(services) and all(
+        b"TimeCheck timeout for IAudio" not in data and b"audioserver_binder_timeout:" not in data
+        for data in (console, log))
+
+
 def peer_memfd(console, log):
     """Check policy selection and audio denials independently of media activity."""
     from tee_webvideo import check_audio_memory
@@ -474,7 +487,7 @@ if __name__ == "__main__":
     parser.add_argument("--no-iwifi", action="store_true",
                         help="Also require WifiNative's explicit STA fallback when vendor IWifi is unsupported")
     parser.add_argument("--peer-memfd", action="store_true",
-                        help="Require memfd_class and reject app write denials to audio shared memory")
+                        help="Require memfd_class, no audio write denials and uninterrupted audio services")
     parser.add_argument("--peer-range", action="store_true",
                         help="Also require home focus and the independent EBML range check")
     parser.add_argument("--webview-peer", type=Path, metavar="PEER_LOG",
@@ -504,6 +517,7 @@ if __name__ == "__main__":
             checks["peer_media"] = media_peer(transcript)
             if args.peer_memfd:
                 checks["peer_memfd"] = peer_memfd(console, log)
+                checks["peer_audio_services"] = peer_audio_services(console, log)
             if args.peer_range:
                 checks["peer_range"] = peer_range(log, transcript)
             checks["webview_peer"] = video_passed(log, peer=True)

@@ -198,5 +198,6 @@ Klatki `peer-home.png`, `peer-first.png` i `peer-last.png` pochodzą z jednego
 rozruchu z opcją `--hwsim-slow-guest`. Po uzyskaniu fokusu Launcher3
 aplikacja pobrała nagłówek, a WebView zażądał filmu z drugiej stacji.
 Serwer potwierdził wysłanie całości. Oba odczyty okna potwierdziły
-zmianę położenia czerwonego pola. W tej próbie AAudio nie otworzył
-strumienia. [Wynik testu i sposób powtórzenia](../ram/wifi_guest/peer.md#network-video-and-audio-memory).
+zmianę położenia czerwonego pola. AAudio uruchomił strumień, a AudioTrack zgłosił 749 616 ramek po
+wznowieniu. Pomiar dotyczy aplikacji w QEMU. Brakuje pomiaru na wyjściu
+głośnika. [Wynik testu i sposób powtórzenia](../ram/wifi_guest/peer.md#network-video-and-audio-memory).

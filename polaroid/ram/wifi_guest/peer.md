@@ -204,8 +204,7 @@ Before the timeout Android had recorded 187 matching PSK polls over
 620.802291 seconds from the IPv6 reply with a maximum gap of 13.135888
 seconds. About 14.76 s after the timeout the station disconnected with
 local reason 4. The full log failed both the link and playback checks.
-The separate SELinux content_capture denial recurred. The existing
-gallery frames still show local playback only.
+The separate SELinux content_capture denial recurred. At this point only local playback had been captured.
 
 Subsequent builds log fixed MEDIA stages for accept, expected source,
 completed headers, selected response, write failure and partial bodies.
@@ -288,3 +287,21 @@ and checks the single changed capability bit. Use `--peer-memfd` with
 `--webview-peer`, `--peer-range` and `--netd-alerts` for the replay.
 It checks the boot capability and audio write denials independently
 of the activity verdict. Preserve the separate full boot audit.
+
+Two further boots used identical precompiled userdebug images with
+memfd_class=1 and the slow guest timing. Both peers completed a full
+206 transfer after the four-byte probe. Both players reported VP9 window
+changes, elapsed time, ENDED, active media and decoded Opus. The combined
+check with `--peer-memfd` also requires one uninterrupted instance of each
+audio service and rejects audio Binder timeouts.
+
+| Trial | AudioTrack frames after resume | Combined Wi-Fi and media check |
+| --- | ---: | --- |
+| [Gallery](../../gallery/README.md#webview-przez-wpa2-na-vkms) | 749,616 | Passed, including audio continuity |
+| Concurrent repeat | 731,768 | Failed audio continuity. The player recovered after audioserver restarted. |
+
+The repeat logged a 14,711 ms listAudioPorts transaction and a TimeCheck
+abort. Both frame counts are client submissions in bursts of 17,848 frames.
+They cannot establish mixer output, gap-free playback or speaker operation.
+The full image boot audit failed in both cases on the isolated renderer's
+content_capture lookup. Neither run tested Chrome, YouTube or internet access.

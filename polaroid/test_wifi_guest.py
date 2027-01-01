@@ -8,7 +8,7 @@ import tempfile
 import unittest
 
 from check_wifi_guest import (after_boot, assess, ipclient_status, link_samples, link_window,
-                              media_launch, netd_alerts, no_iwifi_branch, peer_memfd, peer_range)
+                              media_launch, netd_alerts, no_iwifi_branch, peer_audio_services, peer_memfd, peer_range)
 from test_wifi import CONSOLE, LOG, STAMP
 
 
@@ -206,6 +206,22 @@ class GuestTests(unittest.TestCase):
                     verified + permission + start * 2, verified + start,
                     verified + permission + start.replace(b"shell", b"1000")):
             self.assertIsNone(media_launch(bad))
+
+    def test_peer_audio_services(self):
+        names = (b"audioserver", b"vendor.audio-hal-aidl", b"vendor.audio-effect-hal-aidl")
+        rows = [b"init: ... started service '%s' has pid %d\n" % (name, pid)
+                for pid, name in enumerate(names, 380)]
+        console = b"".join(rows)
+        self.assertTrue(peer_audio_services(console, b""))
+        for name, row in zip(names, rows):
+            self.assertFalse(peer_audio_services(console + row, b""))
+            self.assertFalse(peer_audio_services(console.replace(row, b""), b""))
+            self.assertFalse(peer_audio_services(console + b"init: Service '%s' (pid 380) received SIGABRT" % name, b""))
+        self.assertFalse(peer_audio_services(console.replace(b"382", b"381"), b""))
+        for error in (b"TimeCheck timeout for IAudioPolicyService::listAudioPorts",
+                      b"audioserver_binder_timeout: IAudioPolicyService::listAudioPorts"):
+            self.assertFalse(peer_audio_services(console, error))
+            self.assertFalse(peer_audio_services(console + error, b""))
 
     def test_peer_memfd(self):
         cap = b"[ 10.1] SELinux:  policy capability memfd_class=1\r\n"
