@@ -1,0 +1,112 @@
+import static java.util.Objects.requireNonNull;
+import java.io.File;
+import java.util.*;
+import java.util.concurrent.*;
+import java.util.concurrent.atomic.AtomicInteger;
+
+class Exercise {
+    @interface NonNull {}
+    static class ArraySet<T> extends HashSet<T> {}
+    record Context(boolean failOnce) {}
+    record ConfigStore() {
+        Optional<String> getDefaultOemMetadataServicePackage() { return Optional.of("oem"); }
+    }
+    record Attrs(boolean isDirectory) {}
+    record Result(boolean protectedFile, String type) {}
+    static class MimeUtils {
+        static String resolveMimeType(File file) {
+            return file.getName().endsWith(".drm") ? "test/protected" : "image/png";
+        }
+    }
+
+    static class Binder {
+        static final ThreadLocal<Long> identity = ThreadLocal.withInitial(() -> 17L);
+        static long clearCallingIdentity() {
+            long token = identity.get();
+            identity.set(0L);
+            return token;
+        }
+        static void restoreCallingIdentity(long token) { identity.set(token); }
+    }
+
+    static final AtomicInteger created = new AtomicInteger();
+    static final AtomicInteger closed = new AtomicInteger();
+    static final AtomicInteger resolved = new AtomicInteger();
+    record DrmSupportInfo(String type) {
+        Iterator<String> getMimeTypeIterator() { return List.of(type).iterator(); }
+    }
+    static class DrmManagerClient {
+        final boolean fail;
+        DrmManagerClient(Context context) {
+            assert Binder.identity.get() == 0L;
+            fail = created.incrementAndGet() == 1 && context.failOnce();
+        }
+        List<DrmSupportInfo> getAvailableDrmSupportInfo() {
+            assert Binder.identity.get() == 0L;
+            if (fail) throw new IllegalStateException("discovery failed");
+            return List.of(new DrmSupportInfo("test/other"), new DrmSupportInfo("test/protected"));
+        }
+        void close() { closed.incrementAndGet(); }
+        String getOriginalMimeType(String path) {
+            assert Binder.identity.get() == 17L;
+            assert path.endsWith(".drm") && !fail;
+            resolved.incrementAndGet();
+            return path.equals("unknown.drm") ? null : "video/mp4";
+        }
+    }
+
+    static class ModernMediaScanner {
+        Optional<String> mDefaultOemMetadataServicePackage;
+@FIELDS@
+@INIT@
+        Result visit(File realFile, Attrs attrs) {
+@VISIT@
+            return new Result(isDrm, actualMimeType);
+        }
+    }
+
+    public static void main(String[] args) throws Exception {
+        ModernMediaScanner retry = new ModernMediaScanner(new Context(true), new ConfigStore());
+        assert created.get() == 0 && retry.mDefaultOemMetadataServicePackage.get().equals("oem");
+        try {
+            retry.visit(new File("one.drm"), new Attrs(false));
+            throw new AssertionError("ignored discovery failure");
+        } catch (IllegalStateException expected) {
+            assert expected.getMessage().equals("discovery failed");
+            assert closed.get() == 1 && Binder.identity.get() == 17L;
+        }
+        assert retry.visit(new File("unknown.drm"), new Attrs(false)).equals(new Result(true, null));
+        assert retry.visit(new File("folder"), new Attrs(true)).equals(new Result(false, null));
+        assert created.get() == 2 && resolved.get() == 1;
+
+        ExecutorService pool = Executors.newFixedThreadPool(8);
+        try {
+            for (int i = 1; i <= 100; ++i) {
+                ModernMediaScanner scanner =
+                        new ModernMediaScanner(new Context(false), new ConfigStore());
+                assert created.get() == i + 1;
+                CyclicBarrier start = new CyclicBarrier(8);
+                List<Future<Result>> results = new ArrayList<>();
+                for (int j = 0; j < 8; ++j) {
+                    File file = new File(j % 2 == 0 ? "clip.drm" : "photo.png");
+                    results.add(pool.submit(() -> {
+                        start.await();
+                        Result result = scanner.visit(file, new Attrs(false));
+                        assert Binder.identity.get() == 17L;
+                        return result;
+                    }));
+                }
+                for (int j = 0; j < 8; ++j) {
+                    Result expected = j % 2 == 0 ? new Result(true, "video/mp4")
+                            : new Result(false, "image/png");
+                    assert results.get(j).get().equals(expected);
+                }
+                assert created.get() == i + 2 && resolved.get() == 1 + 4 * i;
+            }
+        } finally {
+            pool.shutdownNow();
+        }
+        assert closed.get() == 1;
+        System.out.println("PASS delayed DRM, failed discovery and retry, 100 concurrent 8-way scans");
+    }
+}

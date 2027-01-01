@@ -29,6 +29,10 @@ LEVELDB = {
     (b"FuseDaemon", b"Leveldb connection established for :" + db): "leveldb-" + db.decode()
     for db in (b"internal", b"external_primary", b"ownership")
 }
+RECOVERY = {
+    b"Successfully set up backup and recovery for volume: external_primary": "recovery-primary-ready",
+    b"Failure in setting up backup and recovery for volume: external_primary": "recovery-primary-failed",
+}
 EVENTS = (
     (b"am_proc_start", rb"\[0,\d+,\d+,com\.android\.providers\.media\.module,.*\]", "process-start"),
     (b"am_proc_bound", rb"\[0,\d+,com\.android\.providers\.media\.module\]", "process-bound"),
@@ -59,6 +63,15 @@ def timeline(console):
                 rb"\[0," + provider + rb",com\.android\.providers\.media\.module,-?\d+,-?\d+\]", message):
             events.append((now, "process-died"))
             provider = None
+            continue
+        if pid == provider and tag == b"DatabaseBackupAndRecovery":
+            # The finally block also runs on failures and public volumes.
+            # Its elapsed time alone says nothing about readiness or volume.
+            elapsed = re.fullmatch(rb"Backup and recovery setup time taken in milliseconds:(\d{1,12})", message)
+            if elapsed:
+                events.append((now, f"recovery-duration {int(elapsed[1])} ms"))
+            elif message in RECOVERY:
+                events.append((now, RECOVERY[message]))
             continue
         phase = PROVIDER_PHASES.get((tag, message))
         if pid == provider and (tag, message) in WORK_PHASES:
@@ -97,7 +110,7 @@ def timeline(console):
                 break
     requests = [time for time, name in events if name == "request"]
     storage = (name for _, name in events
-               if name not in PROVIDER_PHASES.values() and not name.startswith(("process-", "work-", "leveldb-")))
+               if name not in PROVIDER_PHASES.values() and not name.startswith(("process-", "work-", "leveldb-", "recovery-")))
     if not requests or next(storage) != "request":
         raise ValueError("missing initial emulated storage request")
     start = requests[0]

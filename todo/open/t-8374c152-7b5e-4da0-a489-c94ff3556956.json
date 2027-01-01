@@ -1,0 +1,21 @@
+{
+  "tadu": 2,
+  "id": "t-8374c152-7b5e-4da0-a489-c94ff3556956",
+  "title": "Defer MediaProvider DRM initialization until the first file scan",
+  "state": "in_progress",
+  "category": "general",
+  "type": "task",
+  "priority": "high",
+  "created": "2027-01-01",
+  "started": "2027-01-01",
+  "assignees": [
+    "agent:provider972"
+  ],
+  "notes": [
+    "Full patched ModernMediaScanner compiled against Android 17 build jars. Host JDK 21 check passed failure, retry, identity restoration and 100 concurrent 8-way scans. Cold ARM guest comparison needed before adopting for boot.",
+    "Combined ARMv7 jar contains ModernMediaScanner$DrmSupport. APK and APEX v3 verified and verified dex artifacts staged. Guest ext4 and virtual card comparison passed, boot started. Timings and first scan still pending."
+  ],
+  "done_when": [
+    "Verify delayed scanner startup, concurrent first use, correct DRM handling and recovery after initialization failure."
+  ]
+}

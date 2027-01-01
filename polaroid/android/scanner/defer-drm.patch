@@ -1,0 +1,100 @@
+--- a/src/com/android/providers/media/scan/ModernMediaScanner.java
++++ b/src/com/android/providers/media/scan/ModernMediaScanner.java
+@@ -88,6 +88,7 @@
+ import android.os.Bundle;
+ import android.os.CancellationSignal;
+ import android.os.Environment;
++import android.os.Binder;
+ import android.os.IBinder;
+ import android.os.OperationCanceledException;
+ import android.os.ParcelFileDescriptor;
+@@ -225,7 +226,8 @@
+
+     @NonNull
+     private final Context mContext;
+-    private final DrmManagerClient mDrmClient;
++    private final Object mDrmLock = new Object();
++    private volatile DrmSupport mDrmSupport;
+     private OemMetadataServiceWrapper mOemMetadataServiceWrapper;
+     @GuardedBy("mPendingCleanDirectories")
+     private final Set<String> mPendingCleanDirectories = new ArraySet<>();
+@@ -257,12 +259,6 @@
+     private final Map<String, DirectoryLock> mDirectoryLocks = new ArrayMap<>();
+
+     /**
+-     * Set of MIME types that should be considered to be DRM, meaning we need to
+-     * consult {@link DrmManagerClient} to obtain the actual MIME type.
+-     */
+-    private final Set<String> mDrmMimeTypes = new ArraySet<>();
+-
+-    /**
+      * Set of Media types that should be considered for fetching OEM metadata.
+      */
+     private volatile Set<Integer> mOemSupportedMediaTypes;
+@@ -279,16 +275,44 @@
+
+     public ModernMediaScanner(@NonNull Context context, @NonNull ConfigStore configStore) {
+         mContext = requireNonNull(context);
+-        mDrmClient = new DrmManagerClient(context);
+         mDefaultOemMetadataServicePackage = configStore.getDefaultOemMetadataServicePackage();
+-
+-        // Dynamically collect the set of MIME types that should be considered
+-        // to be DRM, as this can vary between devices
+-        for (DrmSupportInfo info : mDrmClient.getAvailableDrmSupportInfo()) {
+-            Iterator<String> mimeTypes = info.getMimeTypeIterator();
+-            while (mimeTypes.hasNext()) {
+-                mDrmMimeTypes.add(mimeTypes.next());
+-            }
++    }
++
++    private static final class DrmSupport {
++        final DrmManagerClient client;
++        final Set<String> mimeTypes = new ArraySet<>();
++
++        DrmSupport(Context context) {
++            client = new DrmManagerClient(context);
++            try {
++                for (DrmSupportInfo info : client.getAvailableDrmSupportInfo()) {
++                    Iterator<String> types = info.getMimeTypeIterator();
++                    while (types.hasNext()) {
++                        mimeTypes.add(types.next());
++                    }
++                }
++            } catch (RuntimeException | Error failure) {
++                client.close();
++                throw failure;
++            }
++        }
++    }
++
++    // Avoid starting DRM handler threads during provider attachment. Publish
++    // both fields together, only after the device's type list is complete.
++    private DrmSupport getDrmSupport() {
++        DrmSupport support = mDrmSupport;
++        if (support != null) return support;
++        synchronized (mDrmLock) {
++            if (mDrmSupport == null) {
++                final long token = Binder.clearCallingIdentity();
++                try {
++                    mDrmSupport = new DrmSupport(mContext);
++                } finally {
++                    Binder.restoreCallingIdentity(token);
++                }
++            }
++            return mDrmSupport;
+         }
+     }
+
+@@ -953,9 +977,10 @@
+
+             // Resolve the MIME type of DRM files before scanning them; if we
+             // have trouble then we'll continue scanning as a generic file
+-            final boolean isDrm = mDrmMimeTypes.contains(actualMimeType);
++            final DrmSupport drm = getDrmSupport();
++            final boolean isDrm = drm.mimeTypes.contains(actualMimeType);
+             if (isDrm) {
+-                actualMimeType = mDrmClient.getOriginalMimeType(realFile.getPath());
++                actualMimeType = drm.client.getOriginalMimeType(realFile.getPath());
+             }
+
+             int actualMediaType = mediaTypeFromMimeType(

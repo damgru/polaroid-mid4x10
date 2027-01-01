@@ -1,4 +1,6 @@
 """Storage diagnostics must exclude brief logcat duplicates and other users."""
+import re
+import shlex
 import unittest
 from pathlib import Path
 
@@ -76,6 +78,38 @@ class StorageTraceTest(unittest.TestCase):
         self.assertIn(b"WM-Schedulers:D", secure_guest.STORAGE_LOG)
         self.assertIn(b"FuseDaemon:I", secure_guest.STORAGE_LOG)
         self.assertTrue(secure_guest.STORAGE_LOG.endswith(b" &\n"))
+
+    def test_recovery_duration_is_not_a_success_marker(self):
+        bound = b"119.000 123 666 I am_proc_bound: [0,80,com.android.providers.media.module]\n"
+        prefix = b"121.000 80 82 I DatabaseBackupAndRecovery: "
+        elapsed = prefix + b"Backup and recovery setup time taken in milliseconds:21345\n"
+        ready = prefix + b"Successfully set up backup and recovery for volume: external_primary\n"
+        failed = prefix + b"Failure in setting up backup and recovery for volume: external_primary\n"
+        log = bound + REQUEST
+        self.assertEqual(timeline(log + failed + elapsed)[-2:],
+                         [(1002, "recovery-primary-failed"), (1002, "recovery-duration 21345 ms")])
+        self.assertEqual(timeline(log + elapsed + ready)[-2:],
+                         [(1002, "recovery-duration 21345 ms"), (1002, "recovery-primary-ready")])
+        for bad in (ready.replace(b"external_primary", b"card"), ready.replace(b"80 82", b"90 82"),
+                    elapsed.replace(b"21345", b"-1"), ready.rstrip() + b"[ 1.000000] init",
+                    failed.replace(b"external_primary", b"external_primary_other")):
+            self.assertEqual(timeline(log + bad), timeline(log))
+
+    def test_serial_filter_keeps_storage_and_recovery_markers(self):
+        self.assertLess(len(secure_guest.STORAGE_LOG), 1024)
+        args = shlex.split(secure_guest.STORAGE_LOG.decode())
+        self.assertIn("DatabaseBackupAndRecovery:I", args)
+        pattern = re.compile(args[args.index("-e") + 1].replace("[[]", r"\["))
+        for message in ("Backup and recovery setup time taken in milliseconds:21345",
+                        "Successfully set up backup and recovery for volume: external_primary",
+                        "Failure in setting up backup and recovery for volume: external_primary",
+                        "Bound to the ExternalStorageService for user 0",
+                        "Starting thread for emulated;0 ...", "Starting session for id: emulated;0",
+                        "Failed to notify volume state changed to the Storage Service",
+                        "Leveldb connection established for :internal", "attachVolume() called for internal"):
+            self.assertRegex(message, pattern)
+        for record in (REQUEST, BIND, FAIL):
+            self.assertRegex(record.decode().split(": ", 1)[1], pattern)
 
     def test_rotation_wait_matches_only_the_pending_launch_thread(self):
         start = b"120.000  123  777 I am_proc_start: [0,80,10093,com.android.providers.media.module,bound-service,{}]\n"

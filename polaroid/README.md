@@ -5632,6 +5632,13 @@ The three `leveldb-*` markers track publication of database connections. They
 do not confirm backup completion. A recorded process death drops that
 process association. The trace reports only known database names.
 
+The trace separates the Java setup duration from the outcome. The duration
+comes from a finally block shared with public volumes and failures. Only
+explicit external_primary messages in the bound provider produce
+`recovery-primary-ready` or `recovery-primary-failed`. Readiness with
+the original JNI bridge can hide a missing store. See the [failure
+reporting patch](android/leveldb/README.md#report-partial-setup-to-java).
+
 A successful bind request does not establish a connection. Compare
 `bound` with `connected`, then compare the latter with the provider's
 `start` and the FUSE thread's `fuse`. The last marker precedes native
