@@ -130,6 +130,48 @@ int gralloc_camera_frame(const uint8_t *y, const uint8_t *uv, unsigned slot, int
     return ret;
 }
 
+// Write through the producer mapping, then return only the bytes read from
+// the reimported handle. The codec lives in the client, not the HAL probe.
+int gralloc_camera_blob(int capacity, size_t (*encode)(uint8_t *, size_t, void *),
+                        void *frame, uint8_t *readback)
+{
+    const hw_module_t *module = NULL;
+    alloc_device_t *allocator = NULL;
+    buffer_handle_t handle = NULL;
+    int stride = 0;
+    void *ptr = NULL;
+    CHECK(hw_get_module(GRALLOC_HARDWARE_MODULE_ID, &module) == 0 && module);
+    CHECK(gralloc_open(module, &allocator) == 0 && allocator);
+    const gralloc_module_t *hal = (const gralloc_module_t *)module;
+    int usage = GRALLOC_USAGE_HW_CAMERA_WRITE | GRALLOC_USAGE_SW_WRITE_OFTEN |
+                GRALLOC_USAGE_SW_READ_OFTEN;
+    CHECK(allocator->alloc(allocator, capacity, 1, HAL_PIXEL_FORMAT_BLOB,
+                           usage, &handle, &stride) == 0 && handle);
+    struct stat st;
+    CHECK(handle->numFds >= 1 && fstat(handle->data[0], &st) == 0);
+    CHECK(st.st_size >= capacity);
+    dprintf(1, "CIF JPEG allocation %lld bytes\n", (long long)st.st_size);
+    CHECK(hal->lock(hal, handle, GRALLOC_USAGE_SW_WRITE_OFTEN,
+                    0, 0, capacity, 1, &ptr) == 0 && ptr);
+    size_t size = encode(ptr, capacity, frame);
+    CHECK(hal->unlock(hal, handle) == 0);
+    CHECK(size && size <= capacity - 8);
+    native_handle_t *consumer = native_handle_clone(handle);
+    CHECK(consumer && consumer->data[0] != handle->data[0]);
+    CHECK(allocator->free(allocator, handle) == 0);
+    CHECK(hal->registerBuffer(hal, consumer) == 0);
+    ptr = NULL;
+    CHECK(hal->lock(hal, consumer, GRALLOC_USAGE_SW_READ_OFTEN,
+                    0, 0, capacity, 1, &ptr) == 0 && ptr);
+    memcpy(readback, ptr, size);
+    memcpy(readback + capacity - 8, (uint8_t *)ptr + capacity - 8, 8);
+    CHECK(hal->unlock(hal, consumer) == 0);
+    CHECK(hal->unregisterBuffer(hal, consumer) == 0);
+    CHECK(native_handle_close(consumer) == 0 && native_handle_delete(consumer) == 0);
+    CHECK(gralloc_close(allocator) == 0);
+    return (int)size;
+}
+
 int gralloc_export(int width, int height)
 {
     const int usage = GRALLOC_USAGE_HW_RENDER | GRALLOC_USAGE_HW_COMPOSER |

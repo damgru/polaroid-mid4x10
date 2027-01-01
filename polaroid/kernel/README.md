@@ -3390,6 +3390,14 @@ sampling and requires a mean absolute error below four levels on each
 of Y, Cb and Cr. This exercises the codec before integration with a
 camera provider. It does not test EXIF, physical sensors or Camera2.
 
+With both camera flags, rebuild the gralloc probe first. The encoder
+writes directly to a locked single-row HAL_PIXEL_FORMAT_BLOB allocation
+with camera write usage. The test clones the native handle and frees
+the producer before registering the clone. The decoder uses a copy of
+the payload and footer from the read lock on that clone. Look for
+`CIF JPEG gralloc BLOB reimport verified` and the allocation sizes
+reported by fstat. Producer and consumer run in the same process.
+
 With a host C compiler and libjpeg development headers, run
 `PYTHONPATH=polaroid python3 -B -m unittest test_camera_jpeg` to check
 padded strides, exact fits, short allocations and quality limits.

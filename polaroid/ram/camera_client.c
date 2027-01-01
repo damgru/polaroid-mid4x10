@@ -195,6 +195,9 @@ int camera_client(void)
 #endif
 #ifdef CAMERA_JPEG
     dprintf(1, "CIF JPEG four VGA blobs decoded\n");
+#ifdef CAMERA_GRALLOC
+    dprintf(1, "CIF JPEG gralloc BLOB reimport verified\n");
+#endif
 #endif
     dprintf(1, "Bionic V4L2 NV12M and NV16M bytes verified\n");
     dprintf(1, "CIF DMA-BUF reader verified four frames\n");

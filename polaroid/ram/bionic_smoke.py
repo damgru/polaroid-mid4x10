@@ -587,6 +587,11 @@ def main():
                                     b"CIF DMA-BUF reader verified four frames"])
                 if args.camera_jpeg:
                     markers.append(b"CIF JPEG four VGA blobs decoded")
+                    if args.camera_gralloc:
+                        markers.append(b"CIF JPEG gralloc BLOB reimport verified")
+                        for line in log.splitlines():
+                            if line.startswith(b"CIF JPEG allocation "):
+                                print(line.decode())
                 if args.camera_gralloc:
                     markers.append(b"CIF flexible gralloc import verified")
                 markers.append(b"GC0329 VGA YUYV verified: ID, read/write faults, two restarts")

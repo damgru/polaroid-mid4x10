@@ -72,6 +72,23 @@ out:
     return 0;
 }
 
+#ifdef CAMERA_GRALLOC
+struct source_frame {
+    const uint8_t *y, *uv;
+    int is_422;
+};
+
+extern int gralloc_camera_blob(int, size_t (*)(uint8_t *, size_t, void *), void *, uint8_t *);
+
+static size_t encode_frame(uint8_t *dst, size_t capacity, void *opaque)
+{
+    const struct source_frame *src = opaque;
+    return mid_camera_jpeg(src->y, WIDTH * HEIGHT, WIDTH,
+                           src->uv, WIDTH * HEIGHT / (src->is_422 ? 1 : 2), WIDTH,
+                           src->is_422, 95, dst, capacity);
+}
+#endif
+
 int camera_jpeg_probe(const uint8_t *y, const uint8_t *uv, int is_422)
 {
     const size_t y_size = WIDTH * HEIGHT, uv_size = is_422 ? y_size : y_size / 2;
@@ -86,7 +103,14 @@ int camera_jpeg_probe(const uint8_t *y, const uint8_t *uv, int is_422)
     for (unsigned i = 0; i < 16; ++i)
         CHECK(guard[i] == 0xa5 && guard[80 + i] == 0xa5);
 
+#ifdef CAMERA_GRALLOC
+    struct source_frame frame = {y, uv, is_422};
+    int bytes = gralloc_camera_blob(CAPACITY, encode_frame, &frame, blob);
+    CHECK(bytes > 0);
+    size_t size = bytes;
+#else
     size_t size = mid_camera_jpeg(y, y_size, WIDTH, uv, uv_size, WIDTH, is_422, 95, blob, CAPACITY);
+#endif
     CHECK(size >= 4 && size <= CAPACITY - sizeof(footer));
     memcpy(footer, blob + CAPACITY - sizeof(footer), sizeof(footer));
     CHECK(footer[0] == 0xff && footer[1] == size);

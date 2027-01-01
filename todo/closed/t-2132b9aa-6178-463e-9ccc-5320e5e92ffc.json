@@ -1,0 +1,19 @@
+{
+  "tadu": 2,
+  "id": "t-2132b9aa-6178-463e-9ccc-5320e5e92ffc",
+  "title": "Import JPEG BLOB allocations through Android gralloc on ARM",
+  "state": "done",
+  "category": "general",
+  "type": "task",
+  "priority": "high",
+  "created": "2027-01-01",
+  "started": "2027-01-01",
+  "assignees": [
+    "agent:codex"
+  ],
+  "closed": "2027-01-01",
+  "result": "Import JPEG BLOB allocations through Android gralloc on ARM",
+  "evidence": [
+    "Two ARM guests verified four JPEG reimports each, including after producer free. fstat reported 33554432 bytes per 512 KiB allocation with VKMS. Test runs in one process."
+  ]
+}
