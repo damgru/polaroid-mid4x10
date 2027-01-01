@@ -246,7 +246,9 @@ def main():
         )
         if args.camera_gralloc:
             provider_markers += (b"GC0329 Binder preview inline and FMQ pixels verified",
-                                 b"GC0329 AIDL preview pixels and shutter verified")
+                                 b"GC0329 AIDL preview pixels and shutter verified",
+                                 b"GC0329 AIDL twelve cached preview frames verified",
+                                 b"GC0329 AIDL result FMQ and inline fallback verified")
         # The provider and remote test client are compiled into one external library.
         if not probe.is_file():
             parser.error("build the camera provider with build_camera_provider.py first")

@@ -10,21 +10,40 @@
 #include <cstdlib>
 #include <mutex>
 
+constexpr int kPreviewFrames = 12;
+
+using PreviewQueue = android::AidlMessageQueue<int8_t,
+        aidl::android::hardware::common::fmq::SynchronizedReadWrite>;
+constexpr int kFullQueueFrame = 5;
+
 class SessionCallback final : public BnCameraDeviceCallback {
     std::mutex mutex;
+    std::shared_ptr<PreviewQueue> metadataQueue;
     std::condition_variable changed;
     int32_t frame = -1, stream = -1;
-    int64_t buffer = 0, timestamp = 0;
+    int64_t buffer = 0, timestamp = 0, previous = 0;
     bool complete = false, failed = false;
 
     bool validResult(const CaptureResult& r) const {
-        if (r.frameNumber != frame || r.partialResult != 1 || r.fmqResultSize ||
-            r.outputBuffers.size() != 1 || r.result.metadata.empty()) return false;
+        if (r.frameNumber != frame || r.partialResult != 1 || r.fmqResultSize < 0 ||
+            r.outputBuffers.size() != 1 || !metadataQueue) return false;
         const auto& out = r.outputBuffers.front();
         if (out.bufferId != buffer || out.streamId != stream || out.status != BufferStatus::OK ||
             !out.acquireFence.fds.empty() || !out.releaseFence.fds.empty()) return false;
-        auto m = reinterpret_cast<const camera_metadata_t*>(r.result.metadata.data());
-        size_t bytes = r.result.metadata.size();
+        if (!out.buffer.fds.empty() || !out.buffer.ints.empty()) return false;
+        CameraMetadata queued;
+        if (r.fmqResultSize) {
+            if (frame == kFullQueueFrame || !r.result.metadata.empty() ||
+                r.fmqResultSize != static_cast<int64_t>(metadataQueue->availableToRead())) return false;
+            queued.metadata.resize(r.fmqResultSize);
+            if (!metadataQueue->read(reinterpret_cast<int8_t*>(queued.metadata.data()),
+                                     queued.metadata.size())) return false;
+        } else if (frame != kFullQueueFrame) {
+            return false;
+        }
+        const auto& packet = r.fmqResultSize ? queued.metadata : r.result.metadata;
+        auto m = reinterpret_cast<const camera_metadata_t*>(packet.data());
+        size_t bytes = packet.size();
         camera_metadata_ro_entry_t e;
         return bytes >= calculate_camera_metadata_size(0, 0) &&
                !validate_camera_metadata_structure(m, &bytes) && get_camera_metadata_size(m) == bytes &&
@@ -39,7 +58,7 @@ class SessionCallback final : public BnCameraDeviceCallback {
         } else {
             const auto& shutter = messages.front().get<NotifyMsg::Tag::shutter>();
             timestamp = shutter.timestamp;
-            if (shutter.frameNumber != frame || timestamp <= 0) failed = true;
+            if (shutter.frameNumber != frame || timestamp <= previous) failed = true;
         }
         changed.notify_one();
         return ScopedAStatus::ok();
@@ -62,12 +81,15 @@ class SessionCallback final : public BnCameraDeviceCallback {
         return ScopedAStatus::ok();
     }
 public:
-    void expect(int32_t number, int32_t streamId, int64_t bufferId) {
+    void expect(int32_t number, int32_t streamId, int64_t bufferId,
+                const std::shared_ptr<PreviewQueue>& results) {
         std::lock_guard lock(mutex);
+        metadataQueue = results;
         frame = number;
         stream = streamId;
         buffer = bufferId;
         complete = false;
+        previous = timestamp;
         timestamp = 0;
     }
     bool waitForResult() {
@@ -96,9 +118,10 @@ static bool check_preview_pixels(const android_ycbcr& view, int slot) {
     return true;
 }
 
-static bool check_capture(ICameraDeviceSession& session, SessionCallback& callback, int32_t stream,
-                          android::AidlMessageQueue<int8_t,
-                              aidl::android::hardware::common::fmq::SynchronizedReadWrite>& queue) {
+static bool check_capture(ICameraDeviceSession& session, SessionCallback& callback,
+                          StreamConfiguration& config, PreviewQueue& queue,
+                          const std::shared_ptr<PreviewQueue>& results) {
+    auto& stream = config.streams.front().id;
     const hw_module_t* module = nullptr;
     REQUIRE(!hw_get_module(GRALLOC_HARDWARE_MODULE_ID, &module) && module);
     auto hal = reinterpret_cast<const gralloc_module_t*>(module);
@@ -114,57 +137,110 @@ static bool check_capture(ICameraDeviceSession& session, SessionCallback& callba
     REQUIRE(!gralloc_open(module, &buffers.allocator) && buffers.allocator && hal->lock_ycbcr);
     constexpr int usage = GRALLOC_USAGE_HW_TEXTURE | GRALLOC_USAGE_HW_CAMERA_WRITE |
                           GRALLOC_USAGE_SW_WRITE_OFTEN | GRALLOC_USAGE_SW_READ_OFTEN;
-    for (int slot = 0; slot < 2; ++slot) {
-        auto& handle = buffers.handles[slot];
+    for (auto& handle : buffers.handles) {
         int stride = 0;
         REQUIRE(!buffers.allocator->alloc(buffers.allocator, 640, 480, HAL_PIXEL_FORMAT_YCbCr_420_888,
                                           usage, &handle, &stride));
         REQUIRE(handle && stride >= 640 && handle->numFds >= 2 && handle->numInts > 0);
+    }
+    for (int frame = 0; frame < kPreviewFrames; ++frame) {
+        // Swap destinations after every pair so stale pixels fail validation.
+        const int slot = frame % 2;
+        const int index = slot ^ ((frame / 2) % 2);
+        auto handle = buffers.handles[index];
         std::vector<CaptureRequest> batch(1);
         auto& req = batch.front();
-        req.frameNumber = 1 + slot;
+        req.frameNumber = 1 + frame;
         req.inputBuffer.streamId = -1;
-        REQUIRE(session.constructDefaultRequestSettings(RequestTemplate::PREVIEW, &req.settings).isOk());
         auto& settings = req.settings.metadata;
-        REQUIRE(!settings.empty());
-        if (slot) {
-            REQUIRE(queue.write(reinterpret_cast<const int8_t*>(settings.data()), settings.size()));
-            req.fmqSettingsSize = settings.size();
-            settings.clear();
+        if (frame < 2) {
+            REQUIRE(session.constructDefaultRequestSettings(RequestTemplate::PREVIEW, &req.settings).isOk());
+            REQUIRE(!settings.empty());
+            if (frame == 1) {
+                REQUIRE(queue.write(reinterpret_cast<const int8_t*>(settings.data()), settings.size()));
+                req.fmqSettingsSize = settings.size();
+                settings.clear();
+            }
         }
         auto& out = req.outputBuffers.emplace_back();
         out.streamId = stream;
-        out.bufferId = 101 + slot;
-        for (int i = 0; i < handle->numFds; ++i) {
-            int fd = dup(handle->data[i]);
-            REQUIRE(fd >= 0);
-            out.buffer.fds.emplace_back(fd);
+        out.bufferId = 101 + index;
+        auto invalid = [&](const std::vector<BufferCache>& removed = {}) {
+            int32_t count = 0;
+            return rejected(session.processCaptureRequest(batch, removed, &count),
+                            camera::common::Status::ILLEGAL_ARGUMENT);
+        };
+        if (frame == 2) {
+            out.bufferId = 999;
+            REQUIRE(invalid());
+            out.bufferId = 101 + index;
         }
-        const int* ints = handle->data + handle->numFds;
-        out.buffer.ints.assign(ints, ints + handle->numInts);
-        int32_t processed = 0;
-        if (!slot) {
+        if (frame == 6) {
+            // Eviction must take effect even if the request itself is invalid.
+            BufferCache evict;
+            evict.streamId = stream;
+            evict.bufferId = out.bufferId;
             ++out.streamId;
-            REQUIRE(rejected(session.processCaptureRequest(batch, {}, &processed),
-                             camera::common::Status::ILLEGAL_ARGUMENT));
+            REQUIRE(invalid({evict}));
             out.streamId = stream;
-            req.fmqSettingsSize = settings.size();
+            REQUIRE(invalid());
+        }
+        if (frame == 8 || frame == 10) {
+            // A retained stream keeps its handles, but settings must be resent.
+            if (frame == 10) out.streamId = ++stream;
+            ++config.streamConfigCounter;
+            std::vector<HalStream> streams;
+            REQUIRE(session.configureStreams(config, &streams).isOk());
+            REQUIRE(streams.size() == 1 && streams.front().id == stream);
+            REQUIRE(invalid());
+            REQUIRE(session.constructDefaultRequestSettings(RequestTemplate::PREVIEW, &req.settings).isOk());
+            if (frame == 10) REQUIRE(invalid());
+        }
+        if (frame < 2 || frame == 6 || frame >= 10) {
+            for (int i = 0; i < handle->numFds; ++i) {
+                int fd = dup(handle->data[i]);
+                REQUIRE(fd >= 0);
+                out.buffer.fds.emplace_back(fd);
+            }
+            const int* ints = handle->data + handle->numFds;
+            out.buffer.ints.assign(ints, ints + handle->numInts);
+        }
+        if (!frame) {
+            ++out.streamId;
+            REQUIRE(invalid());
+            out.streamId = stream;
             auto saved = std::move(settings);
             settings.clear();
-            REQUIRE(rejected(session.processCaptureRequest(batch, {}, &processed),
-                             camera::common::Status::ILLEGAL_ARGUMENT));
+            REQUIRE(invalid());
+            req.fmqSettingsSize = saved.size();
+            REQUIRE(invalid());
             req.fmqSettingsSize = 0;
             settings = std::move(saved);
         }
-        callback.expect(req.frameNumber, stream, out.bufferId);
+        int32_t processed = 0;
+        std::vector<int8_t> filler;
+        if (req.frameNumber == kFullQueueFrame) {
+            // No pending writes. Force the inline fallback without losing queued data.
+            filler.assign(results->getQuantumCount(), 37);
+            REQUIRE(results->write(filler.data(), filler.size()));
+        }
+        callback.expect(req.frameNumber, stream, out.bufferId, results);
+        arm_frame();
         REQUIRE(session.processCaptureRequest(batch, {}, &processed).isOk() && processed == 1);
         REQUIRE(callback.waitForResult() && queue.availableToRead() == 0);
+        if (!filler.empty()) {
+            std::vector<int8_t> original(filler.size());
+            REQUIRE(results->read(original.data(), original.size()) && original == filler);
+        }
+        REQUIRE(results->availableToRead() == 0);
         android_ycbcr view{};
         REQUIRE(!hal->lock_ycbcr(hal, handle, GRALLOC_USAGE_SW_READ_OFTEN, 0, 0, 640, 480, &view));
         bool valid = check_preview_pixels(view, slot);
         REQUIRE(!hal->unlock(hal, handle) && valid);
     }
     dprintf(1, "GC0329 Binder preview inline and FMQ pixels verified\n");
+    dprintf(1, "GC0329 AIDL result FMQ and inline fallback verified\n");
+    dprintf(1, "GC0329 AIDL twelve cached preview frames verified\n");
     return true;
 }
 
@@ -190,7 +266,9 @@ static bool check_sessions(const std::shared_ptr<ICameraDevice>& device) {
     for (auto desc : {&requests, &results}) {
         REQUIRE(desc->quantum == 1 && desc->flags == android::hardware::kSynchronizedReadWrite);
     }
-    Queue request(requests, false), result(results, false);
+    Queue request(requests, false);
+    auto resultQueue = std::make_shared<Queue>(results, false);
+    auto& result = *resultQueue;
     for (auto queue : {&request, &result}) {
         REQUIRE(queue->isValid() && queue->getQuantumCount() == 16384);
         REQUIRE(queue->availableToRead() == 0 && queue->availableToWrite() == 16384);
@@ -267,7 +345,7 @@ static bool check_sessions(const std::shared_ptr<ICameraDevice>& device) {
     REQUIRE(supports(config, true));
     ConfigureStreamsRet reply;
     REQUIRE(first->configureStreamsV2(config, &reply).isOk() && negotiated(reply.halStreams));
-    if (capture) REQUIRE(check_capture(*first, *callback, output.id, request));
+    if (capture) REQUIRE(check_capture(*first, *callback, config, request, resultQueue));
     REQUIRE(first->flush().isOk());
     REQUIRE(first->close().isOk());
     REQUIRE(rejected(first->flush(), Status::INTERNAL_ERROR));

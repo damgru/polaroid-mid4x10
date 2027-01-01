@@ -1,0 +1,19 @@
+{
+  "tadu": 2,
+  "id": "t-1e28bd00-3e4a-451d-ae4f-fde4c2011f8e",
+  "title": "Deliver camera result metadata via FMQ with inline fallback",
+  "state": "done",
+  "category": "general",
+  "type": "task",
+  "priority": "high",
+  "created": "2027-01-01",
+  "started": "2027-01-01",
+  "assignees": [
+    "agent:codex"
+  ],
+  "closed": "2027-01-01",
+  "result": "Deliver camera result metadata via FMQ with inline fallback",
+  "evidence": [
+    "Both ARM guest runs verified FMQ timestamps on eleven frames and inline fallback on frame five without disturbing 16384 queued bytes. Full run also passed JPEG and VKMS checks."
+  ]
+}

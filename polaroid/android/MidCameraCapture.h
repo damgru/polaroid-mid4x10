@@ -8,14 +8,20 @@
 #include <system/graphics.h>
 #include "MidCameraYuv.h"
 
-// The session owns the fd and reserves two MMAP buffers before start().
+// The session owns the fd and reserves three MMAP buffers before start().
 // Serialize access and stop before closing the fd or changing its format.
 class MidCameraCapture {
     static constexpr unsigned width = 640, height = 480;
     static constexpr unsigned sizes[] = {width * height, width * height / 2};
-    static constexpr unsigned count = 2;
+public:
+    // Two active CIF slots plus the replacement the IRQ handler needs
+    // before userspace can dequeue and return the just-completed frame.
+    static constexpr unsigned count = 3;
+private:
     static constexpr v4l2_buf_type type = V4L2_BUF_TYPE_VIDEO_CAPTURE_MPLANE;
-    void* maps[count][2] = {{MAP_FAILED, MAP_FAILED}, {MAP_FAILED, MAP_FAILED}};
+    void* maps[count][2] = {
+        {MAP_FAILED, MAP_FAILED}, {MAP_FAILED, MAP_FAILED}, {MAP_FAILED, MAP_FAILED}
+    };
     int owner = -1;
 
     static v4l2_buffer buffer(v4l2_plane* planes) {

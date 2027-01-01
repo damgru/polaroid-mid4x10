@@ -6,6 +6,7 @@
 #include <cstdio>
 #include <fcntl.h>
 #include <thread>
+#include <atomic>
 
 #define REQUIRE(test) do { if (!(test)) { \
     dprintf(1, "Camera Binder failure %d: %s\n", __LINE__, #test); return false; \
@@ -35,6 +36,9 @@ static bool rejected(const ScopedAStatus& result, camera::common::Status status)
     return result.getExceptionCode() == EX_SERVICE_SPECIFIC &&
            result.getServiceSpecificError() == static_cast<int32_t>(status);
 }
+
+static std::atomic<int> armed{0};
+static void arm_frame() { ++armed; }
 
 #include "camera_session_test.h"
 
@@ -89,22 +93,25 @@ static bool check() {
     bool supported = true;
     REQUIRE(device->isStreamCombinationSupported({}, &supported).isOk() && !supported);
     if (getenv("MID_CAMERA_CAPTURE")) {
-        // Only the QEMU client drives the two synthetic frame interrupts.
+        // Only the QEMU client drives the synthetic frame interrupts.
         // The unprivileged HAL waits for V4L2 readiness like a physical sensor.
         int delivered = 0;
+        std::atomic<bool> done{false};
         std::thread sensor([&] {
-            for (int attempt = 0; delivered < 2 && attempt < 400; ++attempt) {
-                usleep(10000);
+            while (!done && delivered < kPreviewFrames) {
+                usleep(2000);
+                if (delivered >= armed) continue;
                 int fd = open("/sys/module/mid4x10_camera_test/parameters/frame", O_WRONLY);
                 if (fd < 0) return;
-                char slot = '0' + delivered;
+                char slot = '0' + (delivered % 2);
                 if (write(fd, &slot, 1) == 1) ++delivered;
                 close(fd);
             }
         });
         bool ok = check_sessions(device);
+        done = true;
         sensor.join();
-        REQUIRE(ok && delivered == 2);
+        REQUIRE(ok && delivered == kPreviewFrames);
         dprintf(1, "GC0329 AIDL preview pixels and shutter verified\n");
     } else {
         REQUIRE(check_sessions(device));

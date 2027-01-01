@@ -10,6 +10,7 @@
 #include <fmq/AidlMessageQueue.h>
 #include <fcntl.h>
 #include <linux/videodev2.h>
+#include <map>
 #include <memory>
 #include <mutex>
 #include <sys/ioctl.h>
@@ -74,7 +75,7 @@ ScopedAStatus settings(RequestTemplate type, CameraMetadata* out) {
 
 using aidl::android::hardware::graphics::common::BufferUsage;
 using aidl::android::hardware::graphics::common::PixelFormat;
-constexpr unsigned kBuffers = 2;
+constexpr unsigned kBuffers = MidCameraCapture::count;
 
 bool supportsPreview(const StreamConfiguration& config) {
     if (config.operationMode != StreamConfigurationMode::NORMAL_MODE ||
@@ -127,6 +128,8 @@ class Session final : public BnCameraDeviceSession {
     android::base::unique_fd capture;
     MidCameraCapture source;
     int32_t previewId = -1;
+    std::map<int64_t, MidCameraOutput> outputs;
+    CameraMetadata lastSettings;
     std::shared_ptr<ICameraDeviceCallback> callback;
     std::unique_ptr<Queue> requests = makeQueue(), results = makeQueue();
 
@@ -146,6 +149,8 @@ public:
 
     ScopedAStatus close() override {
         std::lock_guard lock(mutex);
+        outputs.clear();
+        lastSettings.metadata.clear();
         previewId = -1;
         source.stop(capture.get());
         capture.reset();
@@ -194,12 +199,14 @@ public:
         if (previewId < 0 && !reservePreview(capture.get())) return error(Status::INTERNAL_ERROR);
         source.stop(capture.get());
         const auto& stream = config.streams.front();
+        if (previewId != stream.id) outputs.clear();
+        lastSettings.metadata.clear();
         HalStream hal{};
         hal.id = previewId = stream.id;
         hal.overrideFormat = PixelFormat::YCBCR_420_888;
         hal.overrideDataSpace = stream.dataSpace;
         hal.producerUsage = BufferUsage::CPU_WRITE_OFTEN;
-        hal.maxBuffers = kBuffers;
+        hal.maxBuffers = 2;  // Android output buffers, independent of the CIF queue.
         out->push_back(hal);
         return ScopedAStatus::ok();
     }
@@ -207,13 +214,16 @@ public:
                                      ConfigureStreamsRet* out) override {
         return configureStreams(config, &out->halStreams);
     }
-    // Synchronous prototype for one fresh, fence-free gralloc buffer.
+    // Synchronous prototype for one fence-free gralloc buffer.
     ScopedAStatus processCaptureRequest(const std::vector<CaptureRequest>& batch,
                                        const std::vector<BufferCache>& removed, int32_t* processed) override {
         *processed = 0;
         std::lock_guard lock(mutex);
         if (!capture.ok()) return error(Status::INTERNAL_ERROR);
-        if (previewId < 0 || batch.size() != 1 || !removed.empty())
+        // AIDL requires eviction even when the accompanying request fails.
+        for (const auto& entry : removed)
+            if (entry.streamId == previewId) outputs.erase(entry.bufferId);
+        if (previewId < 0 || batch.size() != 1)
             return error(Status::ILLEGAL_ARGUMENT);
         const auto& req = batch.front();
         if (req.inputBuffer.streamId != -1 || req.outputBuffers.size() != 1 ||
@@ -221,8 +231,11 @@ public:
         const auto& dst = req.outputBuffers.front();
         if (dst.streamId != previewId || dst.bufferId <= 0 || dst.status != BufferStatus::OK ||
             !dst.acquireFence.fds.empty() || !dst.acquireFence.ints.empty() ||
-            !dst.releaseFence.fds.empty() || !dst.releaseFence.ints.empty() ||
-            dst.buffer.fds.empty()) return error(Status::ILLEGAL_ARGUMENT);
+            !dst.releaseFence.fds.empty() || !dst.releaseFence.ints.empty())
+            return error(Status::ILLEGAL_ARGUMENT);
+        const bool fresh = !dst.buffer.fds.empty() || !dst.buffer.ints.empty();
+        auto output = outputs.find(dst.bufferId);
+        if (fresh != (output == outputs.end())) return error(Status::ILLEGAL_ARGUMENT);
         CameraMetadata queued;
         if (req.fmqSettingsSize) {
             if (req.fmqSettingsSize < 0 || req.fmqSettingsSize > requests->availableToRead() ||
@@ -231,14 +244,24 @@ public:
             if (!requests->read(reinterpret_cast<int8_t*>(queued.metadata.data()), queued.metadata.size()))
                 return error(Status::ILLEGAL_ARGUMENT);
         }
-        const auto& bytes = req.fmqSettingsSize ? queued.metadata : req.settings.metadata;
+        const auto& supplied = req.fmqSettingsSize ? queued.metadata : req.settings.metadata;
+        const auto& bytes = supplied.empty() ? lastSettings.metadata : supplied;
         int still, quality;
         if (!mid_camera_settings(reinterpret_cast<const camera_metadata_t*>(bytes.data()),
                                  bytes.size(), &still, &quality) || still)
             return error(Status::ILLEGAL_ARGUMENT);
+        if (fresh) {
+            output = outputs.try_emplace(dst.bufferId).first;
+            if (!output->second.importBuffer(dst.buffer)) {
+                outputs.erase(output);
+                return error(Status::ILLEGAL_ARGUMENT);
+            }
+        }
         int64_t timestamp = 0;
-        if (!mid_camera_output(source, capture.get(), dst.buffer, &timestamp))
+        if (!output->second.write(source, capture.get(), &timestamp)) {
+            if (fresh) outputs.erase(output);
             return error(Status::INTERNAL_ERROR);
+        }
 
         std::vector<CaptureResult> resultsBatch(1);
         auto& result = resultsBatch.front();
@@ -262,8 +285,16 @@ public:
         shutter.readoutTimestamp = timestamp;
         std::vector<NotifyMsg> events;
         events.push_back(NotifyMsg::make<NotifyMsg::shutter>(std::move(shutter)));
-        if (!callback->notify(events).isOk() || !callback->processCaptureResult(resultsBatch).isOk())
-            return error(Status::INTERNAL_ERROR);
+        if (!callback->notify(events).isOk()) return error(Status::INTERNAL_ERROR);
+        // Keep the inline packet intact if the consumer has not drained the FMQ.
+        auto& payload = result.result.metadata;
+        if (results->availableToWrite() >= payload.size() &&
+            results->write(reinterpret_cast<const int8_t*>(payload.data()), payload.size())) {
+            result.fmqResultSize = payload.size();
+            payload.clear();
+        }
+        if (!callback->processCaptureResult(resultsBatch).isOk()) return error(Status::INTERNAL_ERROR);
+        if (!supplied.empty()) lastSettings.metadata = supplied;
         *processed = 1;
         return ScopedAStatus::ok();
     }

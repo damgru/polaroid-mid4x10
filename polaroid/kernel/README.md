@@ -3472,8 +3472,12 @@ must still reject flush. Require
 Both `configureStreams` and `configureStreamsV2` negotiate a single
 640×480 output. YCbCr 420 888 and implementation-defined requests
 resolve to flexible YUV with CPU write access. The first valid
-configuration reserves two V4L2 MMAP buffers and queries both plane
-capacities on each. Reconfiguration reuses the same capture pool.
+configuration reserves three V4L2 MMAP buffers and queries both plane
+capacities on each. Two slots are active while the third buffer lets
+the IRQ handler replace a completed frame before userspace dequeues
+it. This adds 460800 bytes of image payload to the capture pool.
+The Android stream still advertises two output buffers. Reconfiguration
+reuses the same capture pool.
 Closing the file releases it. The remote probe repeats configuration
 after reopening and checks rejection of wrong dimensions, rotation,
 multiple outputs, protected buffers, BLOB and input streams. Require
@@ -3490,19 +3494,35 @@ The display and direct V4L2 checks run in a separate process first.
 Forking after minigbm initialized its DRM file caused the client's
 read lock to fail after the provider released the imported handle.
 The two Binder peers now open DRM independently. The privileged
-test client injects two simulated interrupts. The UID 1000 provider
-polls V4L2, dequeues each frame and copies its planes into a client
-allocation imported from the Binder request. It requeues the source
-and returns a shutter notification and inline sensor timestamp with
-the output buffer ID. The client checks every visible Y, Cb and Cr
-sample in both allocations and matches the timestamps. It tests a
-wrong stream and an empty request FMQ before the valid requests.
+test client injects one simulated interrupt per accepted request.
+The UID 1000 provider polls V4L2 and copies each dequeued frame into
+a locked client allocation. It returns the source to the driver and
+reports the shutter time, output buffer ID and sensor timestamp.
 
-Require `GC0329 Binder preview inline and FMQ pixels verified` and
-`GC0329 AIDL preview pixels and shutter verified`. Only one fresh,
-unfenced minigbm NV12 output per synchronous request is tested.
-Settings travel inline then via FMQ. Buffer caching, asynchronous
-submission, result FMQ transfers and JPEG requests remain open.
+The client checks all Y, Cb and Cr samples across twelve frames. It
+swaps the two destinations after every pair to expose stale reads.
+The HAL retains its own file descriptors and gralloc registration for
+each buffer ID. A request can reuse a known ID without resending the
+handle. Eviction takes effect even on a failed request. Reconfiguring
+the same stream preserves handles, replacing the stream drops them,
+and both operations require fresh settings. The test exercises all
+three transitions and checks strictly increasing shutter timestamps.
+
+Settings travel inline, then via FMQ, then by reuse. The client fills
+the result FMQ before frame five to force an inline result, checks
+that all queued bytes survived and drains it. All other frames must
+deliver metadata via FMQ. Require these four guest markers.
+
+~~~text
+GC0329 Binder preview inline and FMQ pixels verified
+GC0329 AIDL preview pixels and shutter verified
+GC0329 AIDL twelve cached preview frames verified
+GC0329 AIDL result FMQ and inline fallback verified
+~~~
+
+The prototype handles a single unfenced minigbm NV12 output per
+synchronous request. Asynchronous batches, fences and JPEG capture
+through Binder remain open.
 
 The test also runs alongside `--camera-metadata`. That path checks
 frames separately, without sending capture requests over Binder. It does not publish
