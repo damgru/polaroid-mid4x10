@@ -234,12 +234,14 @@ Kadr `lock-wifi.png` pokazuje [próbę wideo](../ram/wifi_guest/peer.md#isolatin
 ### WebView przez WPA2 na VKMS
 
 Klatki `peer-home.png`, `peer-first.png` i `peer-last.png` pochodzą z jednego
-rozruchu z poprawką izolowanego procesu WebView i opcją `--hwsim-slow-guest`. Po uzyskaniu fokusu Launcher3
-aplikacja pobrała nagłówek, a WebView zażądał filmu z drugiej stacji.
-Serwer potwierdził wysłanie całości. Oba odczyty okna potwierdziły
-zmianę położenia czerwonego pola. AAudio uruchomił strumień, a AudioTrack zgłosił 767 464 ramek po
-wznowieniu. Pomiar dotyczy aplikacji w QEMU. Brakuje pomiaru na wyjściu
-głośnika. [Wynik testu i sposób powtórzenia](../ram/wifi_guest/peer.md#network-video-and-audio-memory).
+rozruchu Androida z opcją `--hwsim-slow-guest`. Odtwarzacz czekał na potwierdzenie adresu interfejsu Wi-Fi.
+Po wyświetleniu pulpitu aplikacja sprawdziła nagłówek WebM, a WebView
+pobrał film z drugiej maszyny ARM przez WPA2. Czerwone pole przesunęło
+się z lewego górnego rogu do prawego dolnego. Odczyty okna aplikacji
+i zapis serwera potwierdziły wynik niezależnie od zrzutów VKMS.
+Android zgłosił aktywne odtwarzanie i dekodowanie Opus. Próba nie mierzy
+sygnału na głośniku ani płynności filmu na tablecie.
+[Opis próby](../ram/wifi_guest/peer.md#network-video-and-audio-memory).
 
 ### Systemowy wybór zdjęć
 

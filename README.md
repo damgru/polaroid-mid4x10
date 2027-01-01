@@ -94,7 +94,7 @@ Pozostałe zrzuty pokazują wcześniejsze próby konfiguracji, serii YUV i zdję
 | --- | --- |
 | [![WebView po pobraniu filmu z drugiej maszyny ARM, czerwone pole u góry po lewej](polaroid/gallery/peer-first.png)](polaroid/gallery/peer-first.png) | [![Koniec filmu z sieci w WebView, czerwone pole na dole po prawej](polaroid/gallery/peer-last.png)](polaroid/gallery/peer-last.png) |
 
-Te dwa zrzuty i pulpit Launcher3 powyżej pochodzą z jednej próby po poprawce izolowanego procesu WebView. Druga maszyna ARM wysłała cały plik WebM, WebView wyświetlił oba wzory, a Android potwierdził dekodowanie Opus i aktywne odtwarzanie. Usługi audio działały bez restartu. Sieć testowa WPA2 była odizolowana od internetu.
+Obie klatki i pulpit Launcher3 pochodzą z jednego rozruchu Androida 17. Odtwarzacz czekał na potwierdzenie adresu interfejsu Wi-Fi przez Androida przed wysłaniem pierwszego żądania. Druga maszyna ARM wysłała cały plik WebM, WebView wyświetlił oba wzory, a Android potwierdził dekodowanie Opus i aktywne odtwarzanie. Usługi audio działały bez restartu. Sieć testowa WPA2 była odizolowana od internetu.
 
 Ustawienia otworzyliśmy poleceniami Androida. Odczyty 97% i 56% pochodzą z oddzielnych uruchomień z symulowanym układem AXP192. Powiadomienie o debugowaniu dotyczy wirtualnego USB, które działa niezależnie od symulacji ładowania. Widoczne opcje Wi-Fi i Bluetooth nie potwierdzają działania modułów radiowych.
 

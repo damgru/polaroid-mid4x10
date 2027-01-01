@@ -157,7 +157,14 @@ starts the range check and player once. A timeout reports `FAIL Wi-Fi binding`.
 After binding, losing that network reports `FAIL Wi-Fi lost` and invalid
 link properties report `FAIL Wi-Fi link changed`. The player never retries
 on a different network. Host tests exercise delayed address assignment
-and loss. The playback results below predate this callback change.
+and loss. In a fresh two-guest WPA2 run with `--hwsim-slow-guest` the callback build completed
+the header check and full WebM transfer. The isolated renderer presented
+both window patterns. Android reported active playback, time advancement
+and Opus decode without an audio service restart. The checker accepted
+the recovered logs and independent peer transcript and rejected the same
+run as quiet HTTP or unprotected Wi-Fi. The gallery shows this run.
+Network loss was injected only in host tests. The earlier measurements
+below predate this callback change.
 
 For the combined check add `--webview-peer "$W/player-boot/peer.log"`
 to check_wifi_guest.py with `--wpa2`, `--after-boot` and `--http-peer`.

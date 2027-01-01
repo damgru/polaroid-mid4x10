@@ -2,7 +2,7 @@
   "tadu": 2,
   "id": "t-12a00253-b5d2-455c-959f-19cf11cac8ab",
   "title": "Wait for valid Wi-Fi link properties and detect loss during WebView peer playback",
-  "state": "in_progress",
+  "state": "done",
   "category": "general",
   "type": "task",
   "priority": "high",
@@ -14,5 +14,10 @@
   ],
   "notes": [
     "Built API 37 peer and plain APKs. Checked permissions and peer assets. Host suite 67 passed, two skipped. Pending protected two-guest playback with callback-based APK. Default radio beacon loss is a separate issue."
+  ],
+  "closed": "2027-01-01",
+  "result": "Wait for valid Wi-Fi link properties and detect loss during WebView peer playback",
+  "evidence": [
+    "Fresh protected ARM guests with slow hwsim timing passed callback WebView range, peer transfer, window pair, isolated renderer and Opus checks. Independent recovered log replay passed and quiet and unprotected modes rejected evidence. Updated three real VKMS captures. 16 gallery, peer and video tests passed. Link loss covered on host only."
   ]
 }
