@@ -68,6 +68,12 @@ class Exercise {
     public static void main(String[] args) throws Exception {
         ModernMediaScanner retry = new ModernMediaScanner(new Context(true), new ConfigStore());
         assert created.get() == 0 && retry.mDefaultOemMetadataServicePackage.get().equals("oem");
+        // Directory names can look like protected files. Traversal must not
+        // start a client or consume the first real file's discovery failure.
+        for (String folder : List.of("folder", "folder.drm", "nested/folder.png")) {
+            assert retry.visit(new File(folder), new Attrs(true)).equals(new Result(false, null));
+            assert created.get() == 0 && Binder.identity.get() == 17L;
+        }
         try {
             retry.visit(new File("one.drm"), new Attrs(false));
             throw new AssertionError("ignored discovery failure");
@@ -75,6 +81,8 @@ class Exercise {
             assert expected.getMessage().equals("discovery failed");
             assert closed.get() == 1 && Binder.identity.get() == 17L;
         }
+        assert retry.visit(new File("after-failure.drm"), new Attrs(true)).equals(new Result(false, null));
+        assert created.get() == 1 && closed.get() == 1;
         assert retry.visit(new File("unknown.drm"), new Attrs(false)).equals(new Result(true, null));
         assert retry.visit(new File("folder"), new Attrs(true)).equals(new Result(false, null));
         assert created.get() == 2 && resolved.get() == 1;

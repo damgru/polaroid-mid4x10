@@ -1,0 +1,20 @@
+{
+  "tadu": 2,
+  "id": "t-31610c40-c9d4-45ec-9b42-ec73a86eb823",
+  "title": "Avoid DRM client initialization on directory-only MediaProvider scans",
+  "state": "done",
+  "category": "general",
+  "type": "task",
+  "priority": "high",
+  "kind": "task",
+  "created": "2027-01-01",
+  "started": "2027-01-01",
+  "assignees": [
+    "agent:codex"
+  ],
+  "closed": "2027-01-01",
+  "result": "Avoid DRM client initialization on directory-only MediaProvider scans",
+  "evidence": [
+    "JDK 21 regression failed before patch and passed after, including directory names resembling protected files, discovery failure, retry and 100 eight-way races. Complete Android 17 ModernMediaScanner compiled against module jars. No hardware DRM or timing claim."
+  ]
+}

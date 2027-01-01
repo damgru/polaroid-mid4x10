@@ -90,8 +90,8 @@
              // Resolve the MIME type of DRM files before scanning them; if we
              // have trouble then we'll continue scanning as a generic file
 -            final boolean isDrm = mDrmMimeTypes.contains(actualMimeType);
-+            final DrmSupport drm = getDrmSupport();
-+            final boolean isDrm = drm.mimeTypes.contains(actualMimeType);
++            final DrmSupport drm = attrs.isDirectory() ? null : getDrmSupport();
++            final boolean isDrm = drm != null && drm.mimeTypes.contains(actualMimeType);
              if (isDrm) {
 -                actualMimeType = mDrmClient.getOriginalMimeType(realFile.getPath());
 +                actualMimeType = drm.client.getOriginalMimeType(realFile.getPath());

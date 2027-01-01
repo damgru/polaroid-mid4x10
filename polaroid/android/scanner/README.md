@@ -3,7 +3,10 @@
 MediaProvider constructs ModernMediaScanner before ExternalStorageService
 can start a volume session. The scanner normally starts two DRM handler
 threads and queries device MIME types at construction. This optional patch
-delays both operations until the first visit to a file or directory.
+delays both operations until the first non-directory file visit.
+Directories have no MIME type and skip discovery even when their names
+look like protected files. Directory traversal after a failed discovery
+also leaves the retry for the next file.
 It can coexist with the picker and recovery database experiments.
 
 Run the host check from the repository root against an unmodified AOSP
@@ -35,8 +38,19 @@ adopting the patch. A scan can still precede service binding. Deferral
 moves the first lookup cost and changes when discovery errors surface.
 Rebuild without the patch to restore eager discovery.
 
-The combined ARMv7 experiment includes the directory ownership, picker,
+The earlier ARMv7 experiment, before excluding directories, includes the directory ownership, picker,
 parallel recovery and error reporting changes. The scanner class and
 its nested DrmSupport compiled into the module jar. Both APK and APEX
 passed v3 signature verification. The staged system with matching ODEX
 and VDEX passed the ext4 check and byte comparison in the virtual card.
+
+On that earlier run two mounts timed out before provider attachment.
+From the first request, attachment began at +90.440 s, the local picker
+logged at +94.375 s and the FUSE thread started at +103.924 s on the
+third request. This trace did not record the first DRM query.
+
+The directory regression failed before the change because the first
+directory triggered the injected discovery failure. The updated host
+test passed with directory visits before and after the failure and
+100 concurrent eight-way scans. The updated scanner compiled against
+the Android 17 module jars. The effect on guest timing remains unknown.
