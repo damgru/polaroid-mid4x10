@@ -18,7 +18,10 @@ constexpr uint64_t BO_USE_SW_READ_OFTEN=1<<9, BO_USE_SW_WRITE_OFTEN=1<<11;
 constexpr uint64_t GRALLOC_USAGE_SW_READ_OFTEN=3, GRALLOC_USAGE_SW_WRITE_OFTEN=0x30;
 constexpr uint64_t GRALLOC_USAGE_HW_TEXTURE=0x100, GRALLOC_USAGE_HW_COMPOSER=0x800;
 constexpr uint64_t BO_USE_TEXTURE=1<<5, BO_USE_SCANOUT=1;
-constexpr uint32_t DRM_FORMAT_FLEX_IMPLEMENTATION_DEFINED=0x100;
+constexpr uint64_t GRALLOC_USAGE_HW_CAMERA_WRITE=0x20000, BO_USE_CAMERA_WRITE=1<<6;
+constexpr int HAL_PIXEL_FORMAT_IMPLEMENTATION_DEFINED=34, HAL_PIXEL_FORMAT_YCbCr_420_888=35;
+constexpr uint32_t DRM_FORMAT_FLEX_IMPLEMENTATION_DEFINED=fourcc_code('9','9','9','8');
+constexpr uint32_t DRM_FORMAT_FLEX_YCbCr_420_888=fourcc_code('9','9','9','9');
 static uint32_t cros_gralloc_convert_format(int n) {
     switch (n) {
         case 1:return DRM_FORMAT_ABGR8888;
@@ -28,7 +31,8 @@ static uint32_t cros_gralloc_convert_format(int n) {
         case 5:return DRM_FORMAT_ARGB8888;
         case HAL_PIXEL_FORMAT_YV12:return DRM_FORMAT_YVU420_ANDROID;
         case 33:return DRM_FORMAT_R8;
-        case 34:return DRM_FORMAT_FLEX_IMPLEMENTATION_DEFINED;
+        case HAL_PIXEL_FORMAT_IMPLEMENTATION_DEFINED:return DRM_FORMAT_FLEX_IMPLEMENTATION_DEFINED;
+        case HAL_PIXEL_FORMAT_YCbCr_420_888:return DRM_FORMAT_FLEX_YCbCr_420_888;
         default:return 0;
     }
 }
@@ -132,8 +136,8 @@ static void sync_test(cros_gralloc_buffer &b) {
 static void yv12_test(uint64_t usage, uint64_t flags) {
     constexpr uint32_t format=DRM_FORMAT_YVU420_ANDROID;
     assert(vm_alloc_ok(384,240,format,0,usage,flags));
-    assert(vm_yv12_bytes(384,240,usage,flags)==384*384);
-    assert(vm_yv12_bytes(386,242,usage,flags)==448*384);
+    assert(vm_yuv_bytes(384,240,usage,flags,false)==384*384);
+    assert(vm_yuv_bytes(386,242,usage,flags,false)==448*384);
     assert(!vm_alloc_ok(384,241,format,0,usage,flags));
     assert(!vm_alloc_ok(383,240,format,0,usage,flags));
     assert(!vm_alloc_ok(384,240,format,0,0x133,flags));
@@ -189,7 +193,76 @@ static void yv12_test(uint64_t usage, uint64_t flags) {
     printf("YV12 usage=0x%llx: Y/V/U aliases, optional metadata and malformed imports passed.\n",
            (unsigned long long)usage);
 }
+static void nv12_test() {
+    constexpr uint64_t usage=GRALLOC_USAGE_HW_CAMERA_WRITE | GRALLOC_USAGE_SW_READ_OFTEN |
+                             GRALLOC_USAGE_SW_WRITE_OFTEN | GRALLOC_USAGE_HW_TEXTURE;
+    constexpr uint64_t flags=BO_USE_CAMERA_WRITE | BO_USE_SW_READ_OFTEN |
+                             BO_USE_SW_WRITE_OFTEN | BO_USE_TEXTURE;
+    constexpr uint32_t y=640*480, bytes=640*768, meta=sizeof(cros_gralloc_buffer_metadata);
+    constexpr uint64_t extra=(256ULL<<20)-bytes-meta;
+    assert(vm_alloc_ok(640,480,DRM_FORMAT_NV12,0,usage,flags));
+    assert(vm_alloc_ok(640,480,DRM_FORMAT_NV12,extra,usage,flags));
+    assert(!vm_alloc_ok(640,480,DRM_FORMAT_NV12,extra+1,usage,flags));
+    assert(!vm_alloc_ok(640,480,DRM_FORMAT_NV12,UINT64_MAX,usage,flags));
+    assert(!vm_alloc_ok(639,480,DRM_FORMAT_NV12,0,usage,flags));
+    assert(!vm_alloc_ok(640,481,DRM_FORMAT_NV12,0,usage,flags));
+    assert(!vm_alloc_ok(0,480,DRM_FORMAT_NV12,0,usage,flags));
+    assert(!vm_alloc_ok(640,UINT32_MAX-1,DRM_FORMAT_NV12,0,usage,flags));
+    assert(!vm_alloc_ok(16384,16384,DRM_FORMAT_NV12,0,usage,flags));
+    assert(!vm_alloc_ok(640,480,DRM_FORMAT_NV21,0,usage,flags));
+
+    Handle h;
+    h.format=DRM_FORMAT_NV12; h.droid_format=HAL_PIXEL_FORMAT_YCbCr_420_888;
+    h.usage=usage; h.use_flags=flags;
+    h.width=h.pixel_stride=h.strides[0]=h.strides[1]=640; h.height=480;
+    h.offsets[1]=h.sizes[0]=y; h.sizes[1]=y/2; h.total_size=bytes;
+    h.numFds=h.num_planes=2;
+    h.fds[0]=fake_dma=memfd_create("nv12",MFD_CLOEXEC);
+    foreign=memfd_create("foreign",MFD_CLOEXEC);
+    assert(fake_dma>=0 && foreign>=0);
+    assert(!ftruncate(fake_dma,bytes) && !ftruncate(foreign,bytes));
+    h.fds[1]=alias1=dup(fake_dma);
+    assert(alias1>=0 && vm_valid(&h) && vm_fd_size(foreign,bytes,false));
+    h.fds[2]=memfd_create("meta",MFD_CLOEXEC);
+    assert(h.fds[2]>=0 && !ftruncate(h.fds[2],meta));
+    h.numFds=3; h.reserved_region_size=meta; h.total_size+=meta;
+    for (int format : {HAL_PIXEL_FORMAT_YCbCr_420_888, HAL_PIXEL_FORMAT_IMPLEMENTATION_DEFINED}) {
+        h.droid_format=format;
+        assert(vm_valid(&h));
+#define BAD(change) do { Handle a=h; a.change; assert(!vm_valid(&a)); } while (0)
+        BAD(numFds=2); BAD(numFds=4); BAD(num_planes=1); BAD(num_planes=3);
+        BAD(droid_format=HAL_PIXEL_FORMAT_YV12); BAD(droid_format=HAL_PIXEL_FORMAT_BLOB);
+        BAD(format=DRM_FORMAT_NV21); BAD(format_modifier=1); BAD(tiling=1);
+        BAD(width=639); BAD(height=479); BAD(pixel_stride++); BAD(id=0);
+        BAD(strides[0]--); BAD(strides[1]++); BAD(offsets[0]=1); BAD(offsets[1]--);
+        BAD(sizes[0]++); BAD(sizes[1]--); BAD(sizes[1]=UINT32_MAX);
+        BAD(total_size--); BAD(total_size++); BAD(reserved_region_size=UINT64_MAX);
+        BAD(fds[0]=-1); BAD(fds[1]=-1); BAD(fds[0]=foreign); BAD(fds[1]=foreign);
+        BAD(fds[2]=-1); BAD(fds[2]=alias1);
+        for (uint64_t bit : {GRALLOC_USAGE_HW_CAMERA_WRITE, GRALLOC_USAGE_SW_READ_OFTEN,
+                             GRALLOC_USAGE_SW_WRITE_OFTEN, GRALLOC_USAGE_HW_TEXTURE,
+                             GRALLOC_USAGE_HW_COMPOSER, GRALLOC_USAGE_PROTECTED}) {
+            BAD(usage^=bit);
+            assert(!vm_alloc_ok(640,480,DRM_FORMAT_NV12,0,usage^bit,flags));
+        }
+        for (uint64_t bit : {BO_USE_CAMERA_WRITE, BO_USE_SW_READ_OFTEN, BO_USE_SW_WRITE_OFTEN,
+                             BO_USE_TEXTURE, BO_USE_SCANOUT, BO_USE_PROTECTED}) {
+            BAD(use_flags^=bit);
+            assert(!vm_alloc_ok(640,480,DRM_FORMAT_NV12,0,usage,flags^bit));
+        }
+#undef BAD
+    }
+    assert(!ftruncate(h.fds[2],meta-1) && !vm_valid(&h));
+    close(h.fds[2]); h.fds[2]=-1;
+    h.numFds=2; h.reserved_region_size=0; h.total_size=bytes;
+    assert(vm_valid(&h));
+    assert(!ftruncate(fake_dma,y+y/2) && !vm_valid(&h));
+    close(alias1); close(fake_dma); close(foreign);
+    fake_dma=alias1=foreign=-1;
+    puts("NV12 camera imports passed for flexible YUV and implementation-defined formats.");
+}
 int main() {
+    nv12_test();
     constexpr uint64_t cpu = BO_USE_SW_READ_OFTEN | BO_USE_SW_WRITE_OFTEN;
     yv12_test(0x33, cpu);
     yv12_test(0x933, cpu | BO_USE_TEXTURE);

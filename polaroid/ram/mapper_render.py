@@ -78,7 +78,7 @@ def compile_metadata(aosp, system, library):
     ], check=True)
 
 
-def payload(system, executable, library, control, mode=None, mapper=None, *, split=False, vkms=None):
+def payload(system, executable, library, control, mode=None, mapper=None, *, split=False, vkms=None, camera=False):
     vendor = system / "vendor/lib"
     roots = (system / "lib/bootstrap", vendor, system / "lib", system / "system_ext/lib")
     files = {"libminigbm_gralloc.so": library}
@@ -107,6 +107,8 @@ def payload(system, executable, library, control, mode=None, mapper=None, *, spl
         ("system/bin/linker", 0o100755, (system / "bin/bootstrap/linker").read_bytes()),
         ("system/bin/probe", 0o100755, executable.read_bytes()),
     ])
+    if camera:
+        entries.append(("camera", 0o100444, b""))
     if vkms:
         if split or control:
             raise ValueError("the Rockchip exporter requires a dedicated VKMS peer")
@@ -124,7 +126,7 @@ def payload(system, executable, library, control, mode=None, mapper=None, *, spl
     return build(thumb=True, extra=entries, first_stage=True)
 
 
-def verify(log, control, mode=None, require_reserved=False, *, split=False, rockchip=False):
+def verify(log, control, mode=None, require_reserved=False, *, split=False, rockchip=False, camera=False):
     reserved = True
     if rockchip and (split or control):
         raise ValueError("the Rockchip exporter requires a dedicated VKMS peer")
@@ -152,6 +154,9 @@ def verify(log, control, mode=None, require_reserved=False, *, split=False, rock
             ])
             if mode:
                 expected.insert(-1, b"META producer verified SRGB " + size)
+        if camera:
+            expected.extend(b"VKMS camera NV12 " + size + b" " + render + b" pixels verified"
+                            for size in (b"640x480", b"638x480"))
         expected.append(b"VKMS mapper PASS")
     expected.append(b"MIDB147PCE51: Android child exited cleanly")
     observed = [line for line in log.splitlines()
@@ -167,6 +172,7 @@ def main():
     parser.add_argument("--product", type=Path, required=True, help="OUT/target/product/mid4x10")
     parser.add_argument("--kernel", type=Path, required=True, help="ARM zImage with built-in VKMS render node")
     parser.add_argument("--driver", type=Path, action="append", required=True)
+    parser.add_argument("--camera", action="store_true", help="transfer two NV12 camera frames after RGBA")
     parser.add_argument("--split", action="store_true",
                         help="force PRIME imports on a separate VKMS device via configfs")
     parser.add_argument("--negative-driver", type=Path)
@@ -197,14 +203,19 @@ def main():
             if not control and (args.metadata or args.require_reserved):
                 compile_metadata(args.aosp.resolve(), system, library)
                 for mode in ("heap", "memfd"):
-                    image = payload(system, executable, library, control, mode, args.mapper, split=args.split)
+                    image = payload(system, executable, library, control, mode, args.mapper,
+                                    split=args.split, camera=args.camera)
                     log = run_guest(args.kernel, image, 512, cpus=1, timeout=args.timeout)
-                    ok = verify(log, control, mode, args.require_reserved, split=args.split)
+                    ok = verify(log, control, mode, args.require_reserved, split=args.split,
+                                camera=args.camera)
                     print(f"Case {index} {mode} standard metadata passed.",
                           "Reserved region verified." if ok else "WARNING getReservedRegion failed.")
-            image = payload(system, executable, library, control, mapper=args.mapper, split=args.split)
+            image = payload(system, executable, library, control, mapper=args.mapper, split=args.split,
+                            camera=args.camera and not control)
             log = run_guest(args.kernel, image, 512, cpus=1, timeout=args.timeout)
-            verify(log, control, split=args.split)
+            verify(log, control, split=args.split, camera=args.camera and not control)
+            if args.camera and not control:
+                print("NV12 camera import passed for 640x480 and padded 638x480.")
             print(f"Case {index} passed:", "expected MAP_DUMB lock rejection" if control else
                   f"Mapper5 renderD{129 if args.split else 128} + card0 readback, 1024x600 and 1x1")
 

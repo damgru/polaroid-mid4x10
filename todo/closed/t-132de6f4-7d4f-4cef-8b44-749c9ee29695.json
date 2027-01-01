@@ -1,0 +1,22 @@
+{
+  "tadu": 2,
+  "id": "t-132de6f4-7d4f-4cef-8b44-749c9ee29695",
+  "title": "Support NV12 camera imports in guarded VKMS gralloc VM driver",
+  "state": "done",
+  "category": "general",
+  "type": "task",
+  "priority": "high",
+  "created": "2027-01-01",
+  "started": "2027-01-01",
+  "assignees": [
+    "agent:codex"
+  ],
+  "notes": [
+    "vm_import.h currently accepts one plane or YV12, and requires XBGR8888 for implementation-defined. Add checked two-plane camera NV12 import and allocation before moving the isolated camera path into the desktop guest."
+  ],
+  "closed": "2027-01-01",
+  "result": "Support NV12 camera imports in guarded VKMS gralloc VM driver",
+  "evidence": [
+    "Baseline guarded VKMS failed the first NV12 allocation after RGBA passed. Six ARM guests verified Mapper5 cross-process NV12 after producer release on renderD128 and renderD129, with heap, memfd and no metadata. 42 regression tests plus ASan/UBSan host checks passed. Rockchip keeps camera NV12 disabled pending its own layout test."
+  ]
+}

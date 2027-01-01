@@ -2216,8 +2216,48 @@ The VM requires the corresponding resolved buffer flags. The latter
 case retains texture access without scanout. The mapper
 checks the three plane descriptors against a single DMA-BUF, exact
 strides, Y/V/U offsets, sizes and the optional separate metadata region.
-Use the regular hardware driver for the tablet. Camera buffers and
-protected content remain outside this experiment.
+Use the regular hardware driver for the tablet. Protected content
+remains outside this experiment.
+
+#### Camera NV12 on the VKMS render node
+
+The guarded VKMS path also accepts camera NV12 with exactly CPU read
+often, CPU write often, texture and camera write usage. The resolved
+flags must match. Flexible YUV and implementation-defined requests
+share the same layout. Both plane descriptors must refer to the same
+DMA-BUF, with UV immediately following Y. A third descriptor, when
+present, must refer to separate metadata. This layout is disabled for
+the Rockchip builds of the driver.
+
+To run against pristine minigbm sources and existing Soong outputs,
+build private libraries outside both source trees. The kernel needs the
+VM DRIVER_RENDER patch, built-in VKMS, configfs and the system DMA heap.
+
+~~~sh
+python3 -B polaroid/android/build_lvds_gralloc.py "$AOSP" "$PRIVATE/vkms" --vkms
+python3 -B polaroid/android/build_lvds_gralloc.py "$AOSP" "$PRIVATE/mapper" --mapper
+check_camera_import() {
+    python3 -B polaroid/ram/mapper_render.py --aosp "$AOSP" --product "$PRODUCT_OUT" \
+        --kernel "$VM_BUILD/arch/arm/boot/zImage" --camera --require-reserved \
+        --driver "$PRIVATE/vkms/libminigbm_gralloc.so" \
+        --mapper "$PRIVATE/mapper/mapper.minigbm.so" "$@"
+}
+check_camera_import
+check_camera_import --split
+~~~
+
+Before the change the RGBA tests passed but the first NV12 allocation
+failed. In six diskless ARM runs the allocator filled two synthetic
+frames through lock_ycbcr, transferred the descriptors over a socket
+and released its handles before import. A separate UID without card0
+access checked every active Y, Cb and Cr byte through Mapper5. The
+640×480 flexible and 638×480 implementation-defined frames both had
+640-byte rows. The narrower width only tests padding. Both renderD128
+and a separate VKMS device on renderD129 passed with DMA heap, memfd
+and no metadata descriptor. This tests CPU access without SurfaceFlinger,
+a camera provider or physical hardware.
+
+#### YV12 and integrated VM builds
 
 In the isolated ARM test the render client had no access to card0.
 YV12 transfers for both usages at 384×240 and 386×242 passed with three descriptors

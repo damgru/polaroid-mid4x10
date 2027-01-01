@@ -3433,8 +3433,8 @@ driver's 15 fps preview target. The two-frame JPEG stall is a test
 assumption. Measure both on the board before registration. In the
 combined test both preview formats resolve to NV12 and the client checks
 every active byte after import. The isolated test uses minigbm directly.
-The separate desktop VKMS import validation still excludes two-plane
-NV12. The system image contains cameraserver but has no board camera
+A [separate Mapper5 test](../android/README.md#camera-nv12-on-the-vkms-render-node)
+verified two-plane NV12 between processes using the VM graphics driver. The system image contains cameraserver but has no board camera
 provider registered. These packets are a subset for bring-up and make
 no Camera2 hardware level or backward compatibility claim.
 

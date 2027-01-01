@@ -60,59 +60,83 @@ static bool vm_yv12_usage(uint64_t usage, uint64_t flags)
            (usage == surface && flags == (sw | BO_USE_TEXTURE));
 }
 
-// Match drv_dumb_bo_create_ex: 64-byte rows and 64-line allocation tiles.
-// YV12 has no padding between planes. Only the end of the BO is padded.
-static uint64_t vm_yv12_bytes(uint32_t w, uint32_t h, uint64_t usage, uint64_t flags)
+// Two views of one camera allocation. Restrict NV12 to the exact CPU
+// producer and texture consumer usage exercised by the VGA camera client.
+static bool vm_nv12_usage(uint64_t usage, uint64_t flags)
+{
+#ifdef MID4X10_ROCKCHIP_GRALLOC
+    // Rockchip uses a different allocator. Its plane layout needs a separate test.
+    (void)usage;
+    (void)flags;
+    return false;
+#else
+    return usage == (GRALLOC_USAGE_HW_CAMERA_WRITE | GRALLOC_USAGE_HW_TEXTURE |
+                     GRALLOC_USAGE_SW_READ_OFTEN | GRALLOC_USAGE_SW_WRITE_OFTEN) &&
+           flags == (BO_USE_CAMERA_WRITE | BO_USE_TEXTURE |
+                     BO_USE_SW_READ_OFTEN | BO_USE_SW_WRITE_OFTEN);
+#endif
+}
+
+// Match drv_dumb_bo_create_ex. Both 4:2:0 layouts have contiguous planes
+// and 64-byte rows. Only the end of the allocation has 64-line padding.
+static uint64_t vm_yuv_bytes(uint32_t w, uint32_t h, uint64_t usage, uint64_t flags, bool nv12)
 {
     if (!w || !h || (w | h) & 1 || w > (1U << 28) || h > (1U << 28) ||
-        !vm_yv12_usage(usage, flags))
+        !(nv12 ? vm_nv12_usage(usage, flags) : vm_yv12_usage(usage, flags)))
         return 0;
     return ((uint64_t(w) + 63) & ~63ULL) * ((uint64_t(h) * 3 / 2 + 63) & ~63ULL);
 }
 
-static bool vm_yv12_valid(cros_gralloc_handle_t h)
+static bool vm_yuv_valid(cros_gralloc_handle_t h, unsigned planes)
 {
-    const uint64_t bytes = vm_yv12_bytes(h->width, h->height, h->usage, h->use_flags);
+    const bool nv12 = planes == 2;
+    const uint64_t bytes = vm_yuv_bytes(h->width, h->height, h->usage, h->use_flags, nv12);
     if (!bytes || h->total_size > (256ULL << 20) || bytes > h->total_size ||
         h->total_size - bytes != h->reserved_region_size)
         return false;
     const uint64_t pitch = (uint64_t(h->width) + 63) & ~63ULL;
     const uint64_t y = pitch * h->height;
     if (h->pixel_stride != pitch || h->strides[0] != pitch || h->sizes[0] != y ||
-        h->offsets[1] != y || h->offsets[2] != y + y / 4)
+        h->offsets[1] != y || (!nv12 && h->offsets[2] != y + y / 4))
         return false;
     struct stat first = {}, other = {};
     if (fstat(h->fds[0], &first) || !vm_fd_size(h->fds[0], bytes, false))
         return false;
-    for (unsigned i = 1; i < 3; ++i) {
-        if (h->strides[i] != pitch / 2 || h->sizes[i] != y / 4 ||
+    for (unsigned i = 1; i < planes; ++i) {
+        if (h->strides[i] != (nv12 ? pitch : pitch / 2) || h->sizes[i] != (nv12 ? y / 2 : y / 4) ||
             !vm_fd_size(h->fds[i], bytes, false) || fstat(h->fds[i], &other) ||
             first.st_dev != other.st_dev || first.st_ino != other.st_ino)
             return false;
     }
     return !h->reserved_region_size ||
            (h->reserved_region_size >= sizeof(cros_gralloc_buffer_metadata) &&
-            vm_fd_size(h->fds[3], h->reserved_region_size, true) &&
-            !fstat(h->fds[3], &other) &&
+            vm_fd_size(h->fds[planes], h->reserved_region_size, true) &&
+            !fstat(h->fds[planes], &other) &&
             (first.st_dev != other.st_dev || first.st_ino != other.st_ino));
 }
 
 static bool vm_valid(cros_gralloc_handle_t h)
 {
     if (!h) return false;
-    const int planes = h->format == DRM_FORMAT_YVU420_ANDROID ? 3 : 1;
+    const int planes = h->format == DRM_FORMAT_YVU420_ANDROID ? 3 :
+                       h->format == DRM_FORMAT_NV12 ? 2 : 1;
     if (h->num_planes != unsigned(planes) || h->numFds != planes + (h->reserved_region_size != 0) ||
         h->format_modifier != DRM_FORMAT_MOD_LINEAR || h->tiling || h->offsets[0] ||
         (h->use_flags & BO_USE_PROTECTED) || (h->usage & GRALLOC_USAGE_PROTECTED) ||
         !h->width || !h->height || !h->id || !h->strides[0])
         return false;
     const uint32_t expected = cros_gralloc_convert_format(h->droid_format);
+    if (planes == 2) {
+        if (expected != DRM_FORMAT_FLEX_IMPLEMENTATION_DEFINED &&
+            expected != DRM_FORMAT_FLEX_YCbCr_420_888) return false;
+        return vm_yuv_valid(h, planes);
+    }
     if (expected == DRM_FORMAT_FLEX_IMPLEMENTATION_DEFINED) {
         if (h->format != DRM_FORMAT_XBGR8888) return false;
     } else if (expected != h->format) {
         return false;
     }
-    if (planes == 3) return vm_yv12_valid(h);
+    if (planes == 3) return vm_yuv_valid(h, planes);
     if (h->droid_format == HAL_PIXEL_FORMAT_BLOB && h->height != 1)
         return false;
     const unsigned bpp = vm_pixel_size(h->format);
@@ -155,8 +179,8 @@ static bool vm_alloc_ok(uint32_t w, uint32_t h, uint32_t format, uint64_t extra,
                         uint64_t usage = 0, uint64_t flags = 0)
 {
     constexpr uint64_t limit = 256ULL << 20;
-    if (format == DRM_FORMAT_YVU420_ANDROID) {
-        const uint64_t bytes = vm_yv12_bytes(w, h, usage, flags);
+    if (format == DRM_FORMAT_YVU420_ANDROID || format == DRM_FORMAT_NV12) {
+        const uint64_t bytes = vm_yuv_bytes(w, h, usage, flags, format == DRM_FORMAT_NV12);
         return bytes && extra <= limit - sizeof(cros_gralloc_buffer_metadata) &&
                bytes <= limit - sizeof(cros_gralloc_buffer_metadata) - extra;
     }

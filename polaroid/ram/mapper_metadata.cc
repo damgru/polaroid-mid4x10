@@ -23,29 +23,35 @@ using Space = aidl::android::hardware::graphics::common::Dataspace;
     } while (0)
 static constexpr char name[] = "VKMS-probe-RGBA";
 
-extern "C" int make_handle(int w, int h, int usage, buffer_handle_t* out, int* stride) {
+extern "C" int make_buffer(int w, int h, int usage, int format, buffer_handle_t* out, int* stride) {
+    const bool camera = format != HAL_PIXEL_FORMAT_RGBA_8888;
+    const unsigned planes = camera ? 2 : 1;
     auto driver = cros_gralloc_driver::get_instance();
     MUST(driver);
     cros_gralloc_buffer_descriptor d{};
     d.width = w;
     d.height = h;
-    d.droid_format = HAL_PIXEL_FORMAT_RGBA_8888;
+    d.droid_format = format;
     d.droid_usage = usage;
     d.drm_format = cros_gralloc_convert_format(d.droid_format);
     d.use_flags = cros_gralloc_convert_usage(d.droid_usage);
     d.enable_metadata_fd = true;
     d.client_metadata_size = w > 1 ? 0 : 64;
-    d.name = name;
+    d.name = camera ? "VKMS-probe-NV12" : name;
     MUST(driver->is_supported(&d));
     native_handle_t* raw = nullptr;
-    MUST(driver->allocate(&d, &raw) == 0 && raw && raw->numFds == 2);
+    MUST(driver->allocate(&d, &raw) == 0 && raw && raw->numFds == int(planes + 1));
     auto hnd = cros_gralloc_convert_handle(raw);
-    MUST(hnd && hnd->num_planes == 1);
+    MUST(hnd && hnd->num_planes == planes);
     MUST(hnd->reserved_region_size ==
          sizeof(cros_gralloc_buffer_metadata) + d.client_metadata_size);
     *out = raw;
     *stride = hnd->pixel_stride;
     return 0;
+}
+
+extern "C" int make_handle(int w, int h, int usage, buffer_handle_t* out, int* stride) {
+    return make_buffer(w, h, usage, HAL_PIXEL_FORMAT_RGBA_8888, out, stride);
 }
 
 template <Type T>

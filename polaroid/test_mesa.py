@@ -200,6 +200,15 @@ VKMS mapper PASS
 MIDB147PCE51: Android child exited cleanly
 """
         self.assertTrue(verify(log, False, split=True))
+        frames = (b"VKMS camera NV12 640x480 renderD129 pixels verified\n"
+                  b"VKMS camera NV12 638x480 renderD129 pixels verified\n")
+        camera = log.replace(b"VKMS mapper PASS", frames + b"VKMS mapper PASS")
+        self.assertTrue(verify(camera, False, split=True, camera=True))
+        for bad in (log, camera.replace(b"638x480", b"640x480"),
+                    camera.replace(b"640x480 renderD129", b"640x480 renderD128"),
+                    camera.replace(frames, frames * 2)):
+            with self.subTest(log=bad), self.assertRaises(ValueError):
+                verify(bad, False, split=True, camera=True)
         single = log.split(b"\n", 1)[1].replace(b"renderD129", b"renderD128")
         self.assertTrue(verify(single, False))
         for bad in (single, log.split(b"\n", 1)[1], log.replace(b"129 1x1", b"128 1x1"),

@@ -57,9 +57,10 @@ struct Packet {
 };
 
 static void transfer(int sock, Packet& p, bool sending, int count) {
+    CHECK(count > 0 && count <= 3);
     size_t bytes = count * sizeof(int);
     iovec iov{&p, sizeof(p)};
-    alignas(cmsghdr) char aux[CMSG_SPACE(2 * sizeof(int))] = {};
+    alignas(cmsghdr) char aux[CMSG_SPACE(3 * sizeof(int))] = {};
     msghdr m{};
     m.msg_iov = &iov;
     m.msg_iovlen = 1;
@@ -112,7 +113,79 @@ static void second_device() {
     CHECK(!stat("/sys/class/drm/card0/device", &display));
     CHECK(!stat("/sys/class/drm/renderD129/device", &render));
     CHECK(display.st_dev == render.st_dev && display.st_ino != render.st_ino);
-    dprintf(1, "VKMS separate devices card0 renderD129 verified\n");
+
+}
+
+// Check both camera formats with independent mappings on either side of
+// the socket. Only the producer can use card0. Use a padded second width.
+static void camera_frames(int sock, const AIMapperV5* api, gralloc_module_t* hal,
+                          alloc_device_t* alloc, unsigned render) {
+    const int count = access("/metadata", F_OK) == 0 ? 3 : 2;
+    for (int n = 0; n < 2; ++n) {
+        const int width = n ? 638 : 640, height = 480;
+        Packet p{};
+        if (!api) {
+            p.w = width;
+            p.h = height;
+            buffer_handle_t h = nullptr;
+            int format = n ? HAL_PIXEL_FORMAT_IMPLEMENTATION_DEFINED : HAL_PIXEL_FORMAT_YCbCr_420_888;
+            int usage = kCpu | GRALLOC_USAGE_HW_TEXTURE | GRALLOC_USAGE_HW_CAMERA_WRITE;
+            if (count == 3) {
+                using Make = int (*)(int, int, int, int, buffer_handle_t*, int*);
+                auto make = reinterpret_cast<Make>(dlsym(load("metadata.so"), "make_buffer"));
+                CHECK(make && !make(width, height, usage, format, &h, &p.stride));
+            } else {
+                CHECK(!alloc->alloc(alloc, width, height, format, usage, &h, &p.stride));
+            }
+            CHECK(h && h->numFds == count && h->numInts > 0 && h->numInts < 200 && p.stride == 640);
+            android_ycbcr view{};
+            CHECK(!hal->lock_ycbcr(hal, h, GRALLOC_USAGE_SW_WRITE_OFTEN, 0, 0, width, height, &view));
+            CHECK(view.y && view.cb && view.ystride == 640 && view.cstride == 640 &&
+                  view.chroma_step == 2 && view.cr == static_cast<uint8_t*>(view.cb) + 1);
+            for (int y = 0; y < height; ++y)
+                for (int x = 0; x < width; ++x)
+                    static_cast<uint8_t*>(view.y)[y * view.ystride + x] = x + y + n;
+            for (int y = 0; y < height / 2; ++y)
+                for (int x = 0; x < width; x += 2) {
+                    static_cast<uint8_t*>(view.cb)[y * view.cstride + x] = 64 + y;
+                    static_cast<uint8_t*>(view.cr)[y * view.cstride + x] = 192 + x;
+                }
+            CHECK(!hal->unlock(hal, h));
+            p.bytes = sizeof(native_handle_t) + sizeof(int) * (h->numInts + count);
+            memcpy(p.raw, h, p.bytes);
+            transfer(sock, p, true, count);
+            CHECK(!alloc->free(alloc, h));
+            CHECK(write(sock, "F", 1) == 1);
+            char ack;
+            CHECK(read(sock, &ack, 1) == 1 && ack == 'Y');
+            continue;
+        }
+        transfer(sock, p, false, count);
+        char ack;
+        CHECK(read(sock, &ack, 1) == 1 && ack == 'F');
+        CHECK(p.w == width && p.h == height && p.stride == 640);
+        auto h = reinterpret_cast<native_handle_t*>(p.raw);
+        buffer_handle_t imported = nullptr;
+        CHECK(!api->importBuffer(h, &imported) && imported && imported != h);
+        for (int i = 0; i < count; ++i) CHECK(!close(h->data[i]));
+        CHECK(!holds(0) && holds(render));
+        void* addr = nullptr;
+        CHECK(!api->lock(imported, kRead, {0, 0, width, height}, -1, &addr) && addr);
+        auto bytes = static_cast<const uint8_t*>(addr);
+        for (int y = 0; y < height; ++y)
+            for (int x = 0; x < width; ++x)
+                CHECK(bytes[y * p.stride + x] == uint8_t(x + y + n));
+        bytes += p.stride * height;
+        for (int y = 0; y < height / 2; ++y)
+            for (int x = 0; x < width; x += 2) {
+                CHECK(bytes[y * p.stride + x] == uint8_t(64 + y));
+                CHECK(bytes[y * p.stride + x + 1] == uint8_t(192 + x));
+            }
+        int fence = -1;
+        CHECK(!api->unlock(imported, &fence) && fence == -1 && !api->freeBuffer(imported));
+        dprintf(1, "VKMS camera NV12 %dx%d renderD%u pixels verified\n", width, height, render);
+        CHECK(write(sock, "Y", 1) == 1);
+    }
 }
 
 static void client(int sock, bool control, int count, unsigned render) {
@@ -186,6 +259,7 @@ static void client(int sock, bool control, int count, unsigned render) {
                 render, p.w, p.h);
         CHECK(write(sock, region ? "Y" : "R", 1) == 1);
     }
+    if (!access("/camera", F_OK)) camera_frames(sock, &api, nullptr, nullptr, render);
     _exit(0);
 }
 
@@ -237,6 +311,7 @@ extern "C" void _start() {
     CHECK(hal && !gralloc_open(&hal->common, &alloc) && alloc);
     CHECK(holds(0) && !holds(128) && !holds(129));
     if (control) CHECK(mknod("/dev/dri/renderD128", S_IFCHR | 0666, makedev(226, 128)) == 0);
+    if (split) dprintf(1, "VKMS separate devices card0 renderD129 verified\n");
     CHECK(write(s[0], "R", 1) == 1);
     for (int n = 0; n < 2; ++n) {
         Packet p{};
@@ -277,6 +352,7 @@ extern "C" void _start() {
         CHECK(!hal->unlock(hal, h) && !alloc->free(alloc, h));
         dprintf(1, "VKMS card0 readback confirmed %dx%d pixels=%d\n", p.w, p.h, p.w * p.h);
     }
+    if (!access("/camera", F_OK)) camera_frames(s[0], nullptr, hal, alloc, render);
     int status;
     CHECK(waitpid(pid, &status, 0) == pid && status == 0);
     dprintf(1, "VKMS %s PASS\n", control ? "control" : "mapper");
