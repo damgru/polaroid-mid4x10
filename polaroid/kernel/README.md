@@ -3816,6 +3816,22 @@ in the QEMU kernel build. Place them in the input directory under
 test. The ARM VM verified mutual exclusion, unrelated register bits,
 mode changes and bus errors with a simulated regmap.
 
+For a separate test of the actual Linux MFD and board platform drivers,
+use the same test modules and a QEMU virt kernel with AXP192 support.
+
+~~~sh
+python3 -B polaroid/ram/pmic_smoke.py "$CAMERA_BUILD/arch/arm/boot/zImage" \
+    "$CAMERA_BUILD/axp192" --camera
+~~~
+
+All ten diskless ARM boots passed. The optional three boots run with
+the simulated I2C bus, PMIC interrupt, radio GPIOs and battery monitor.
+Starting at REG94H = 0x77, a GPIO hog selected the front line (0x75)
+or rear line (0x73) in separate boots. A third boot configured GPIO2
+as input. The provider rejected the pair without writing REG94H.
+In every case the radio writes to REG96H, ADC loss and shutdown matched
+the original sequence. The seven default boots require no camera module.
+
 Both sensors, the powerdown controller and CIF remain disabled. Verify
 the routing and pull-ups, power rails, clock, pinctrl, reset and interrupts
 before enabling capture. Verify isolation on the shared bus before adding

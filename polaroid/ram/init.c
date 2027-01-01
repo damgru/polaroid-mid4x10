@@ -130,6 +130,9 @@ void _start(void)
     }
     if (load_module("/mid4x10_power.ko") &&
         load_module("/mid4x10_gpio.ko") &&
+#ifdef PMIC_CAMERA_TEST
+        load_module("/mid4x10_camera_gpio.ko") &&
+#endif
         first_line(voltage) && first_line("/sys/class/power_supply/battery/current_now")) {
         long control = syscall5(5, (word)"/sys/module/mid4x10_bus_test/parameters/adc", 1, 0, 0, 0);
         if (control >= 0 && syscall5(4, control, (word)"0", 1, 0, 0) == 1) {

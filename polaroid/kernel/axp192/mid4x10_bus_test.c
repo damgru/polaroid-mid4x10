@@ -132,6 +132,12 @@ static int __init test_init(void)
 	regs[0x96] = 0x0d;
 	if (of_property_read_bool(adapter.dev.of_node, "test-open-drain"))
 		regs[0x95] = 0x85;
+	if (of_property_read_bool(adapter.dev.of_node, "test-camera")) {
+		regs[0x92] = 0xf8;
+		regs[0x93] = of_property_read_bool(adapter.dev.of_node, "test-camera-input") ?
+			     0xa1 : 0xa0;
+		regs[0x94] = 0x77;
+	}
 	ret = i2c_add_adapter(&adapter);
 	if (ret)
 		of_node_put(adapter.dev.of_node);

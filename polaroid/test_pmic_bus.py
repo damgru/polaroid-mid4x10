@@ -71,6 +71,23 @@ reboot: Power down
             with self.assertRaises(ValueError):
                 verify(bad, False, False)
 
+    def test_camera_latches(self):
+        for camera, value in (("front", b"75"), ("rear", b"73")):
+            write = b"MID4X10 PMIC write 94=" + value
+            log = POLL.replace(b"4127200", write + b"\n4127200")
+            verify(log, False, False, camera=camera)
+            for bad in (POLL, log.replace(write, write + b"\n" + write),
+                        log.replace(write, b"MID4X10 PMIC write 94=71"),
+                        log.replace(write, b"MID4X10 PMIC write 96=75")):
+                with self.assertRaises(ValueError):
+                    verify(bad, False, False, camera=camera)
+            with self.assertRaises(ValueError):
+                verify(log, False, False, camera="input")
+        blocked = POLL.replace(b"4127200", b"AXP192 camera lines unavailable\n4127200")
+        verify(blocked, False, False, camera="input")
+        with self.assertRaises(ValueError):
+            verify(POLL, False, False, camera="input")
+
     def test_radio_latch(self):
         ready = POLL.replace(b"mode 00\nAXP192 radio outputs unavailable",
                              b"mode 85\nMID4X10 PMIC mode 85\nMID4X10 PMIC write 96=0c\n"

@@ -1,0 +1,20 @@
+{
+  "tadu": 2,
+  "id": "t-45dadcc7-cecc-4683-a68f-acaf81dffc16",
+  "title": "Verify front and rear camera outputs beside radio and battery via the Linux AXP192 MFD on ARM",
+  "state": "done",
+  "category": "general",
+  "type": "task",
+  "priority": "high",
+  "kind": "task",
+  "created": "2027-01-01",
+  "started": "2027-01-01",
+  "assignees": [
+    "agent:codex"
+  ],
+  "closed": "2027-01-01",
+  "result": "Verify front and rear camera outputs beside radio and battery via the Linux AXP192 MFD on ARM",
+  "evidence": [
+    "All ten ARM QEMU PMIC boots passed, including distinct GPIO1 and GPIO2 writes via the Linux AXP192 MFD, rejection of input mode, preserved radio sequence, ADC fault and shutdown. Host negative cases passed."
+  ]
+}
