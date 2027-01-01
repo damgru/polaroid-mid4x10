@@ -125,6 +125,7 @@ def check_suite(log, *, query=False, all_modes=False):
                     if re.fullmatch(rb"FAIL request [0-9]{1,3}", msg):
                         raise ValueError(msg.decode("ascii"))
                     raise ValueError("app reported failure")
+            require(not CAMERA_ERROR.search(part), "camera error during suite")
             check_session(part, jpeg=mode == "jpeg", repeat=mode in ("repeat", "window"),
                           query=query or all_modes, paired=mode == "paired", window=mode == "window")
             services.add(CONNECTED.search(part)[1])
@@ -183,8 +184,8 @@ class Camera:
             # The guest waits for disconnect before launching the next case.
             # Keep collecting after a failed capture, but do not wait for
             # a disconnect that cannot happen if the app failed before open.
-            opened = {pid for _, pid in CONNECTED.findall(tail)}
-            return bool(failed - opened or SUITE_END.search(tail))
+            configured = {pid for pid, msg in MESSAGE.findall(tail) if msg.startswith(b"CONFIGURE ")}
+            return bool(failed - configured or SUITE_END.search(tail))
         if failed:
             return True
         pid = PID.search(tail)

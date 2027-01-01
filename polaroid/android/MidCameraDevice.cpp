@@ -182,6 +182,9 @@ bool reservePreview(int fd) {
 // V4L2 queue between sessions. Android buffers and callbacks stay private.
 struct IdleQueue {
     std::mutex mutex;
+    // The last Binder reference can disappear before ~Session finishes
+    // draining the worker. Keep ownership until close returns or drops the fd.
+    bool inUse = false;
     android::base::unique_fd fd;
 };
 
@@ -370,15 +373,16 @@ public:
         lastSettings.metadata.clear();
         capacities.clear();
         source.stop(capture.get());
-        if (reserved && source.reusable()) {
-            std::lock_guard queueLock(idle->mutex);
-            idle->fd = std::move(capture);
-        }
-        capture.reset();
         cancel.reset();
         requests.reset();
         results.reset();
         callback.reset();
+        std::lock_guard queueLock(idle->mutex);
+        if (reserved && source.reusable())
+            idle->fd = std::move(capture);
+        else
+            capture.reset();
+        idle->inUse = false;
         return ScopedAStatus::ok();
     }
 
@@ -594,8 +598,6 @@ public:
 };
 
 class MidCameraDevice final : public device::BnCameraDevice {
-    std::mutex mutex;
-    std::weak_ptr<Session> current;
     const std::shared_ptr<IdleQueue> idle = std::make_shared<IdleQueue>();
     const std::string path;
 public:
@@ -646,14 +648,9 @@ public:
         if (!out) return error(Status::ILLEGAL_ARGUMENT);
         out->reset();
         if (!callback) return error(Status::ILLEGAL_ARGUMENT);
-        std::lock_guard lock(mutex);
-        if (auto existing = current.lock(); existing && existing->active())
-            return error(Status::CAMERA_IN_USE);
-        android::base::unique_fd fd;
-        {
-            std::lock_guard queueLock(idle->mutex);
-            fd = std::move(idle->fd);
-        }
+        std::unique_lock queueLock(idle->mutex);
+        if (idle->inUse) return error(Status::CAMERA_IN_USE);
+        auto fd = std::move(idle->fd);
         const bool reused = fd.ok();
         if (!reused) {
             fd.reset(::open(path.c_str(), O_RDWR | O_NONBLOCK | O_CLOEXEC));
@@ -671,8 +668,10 @@ public:
                 return error(Status::INTERNAL_ERROR);
         }
         auto session = ndk::SharedRefBase::make<Session>(std::move(fd), callback, idle, reused);
+        // An inactive session still owns the fd and runs close() on failure.
+        idle->inUse = true;
+        queueLock.unlock();
         if (!session->active()) return error(Status::INTERNAL_ERROR);
-        current = session;
         *out = session;
         return ScopedAStatus::ok();
     }

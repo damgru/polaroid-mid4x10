@@ -273,8 +273,10 @@ def main():
             parser.error("build the camera provider with build_camera_provider.py first")
         binary = probe.read_bytes()
         held = b"GC0329 V4L2 queue held across Binder session reopen verified"
-        if held in binary:
-            provider_markers += (held,)
+        dropped = b"GC0329 Binder session release without close verified x8"
+        for marker in (held, dropped):
+            if marker in binary:
+                provider_markers += (marker,)
         if any(marker not in binary for marker in provider_markers):
             parser.error("outdated camera probe, rerun build_camera_provider.py before QEMU")
         del binary

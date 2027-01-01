@@ -50,6 +50,7 @@ timeout() {
     [[ $close =~ $2 && ! ${close}0 =~ $2 ]] || return 2
     echo "I/MidCamera2Probe( ${current}0): START stale"
     cat history
+    if [[ $current == 442 && $gap == yes ]]; then echo "E/MidCameraHAL(  401): late failure"; fi
     echo "I/MidCamera2Probe(  $current): START current" | tee -a history
     if [[ $current == "$fail_pid" ]]; then return 124; fi
     echo "I/CameraService(  400): disconnect: $close" | tee -a history
@@ -58,7 +59,7 @@ timeout() {
 
 
 class CameraSuiteShellTest(unittest.TestCase):
-    def run_suite(self, fail_pid="", ambiguous="no", list_status="0", mode="suite"):
+    def run_suite(self, fail_pid="", ambiguous="no", list_status="0", mode="suite", gap="no"):
         with tempfile.TemporaryDirectory() as tmp:
             root = Path(tmp)
             (root / "data/app/test").mkdir(parents=True)
@@ -69,7 +70,7 @@ class CameraSuiteShellTest(unittest.TestCase):
             result = subprocess.run(
                 ["bash", "-c", ANDROID + script, "camera2_probe.sh", mode],
                 cwd=root, env={"PATH": "/usr/bin:/bin", "fail_pid": fail_pid, "ambiguous": ambiguous,
-                               "list_status": list_status},
+                               "list_status": list_status, "gap": gap},
                 capture_output=True, text=True, timeout=5)
             return result, (root / "commands").read_text().splitlines()
 
@@ -133,6 +134,12 @@ class CameraSuiteShellTest(unittest.TestCase):
                 f"I/CameraService(  400): disconnect: Disconnected client for camera 1 for PID {pid}",
             ])
         self.assertEqual(result.stdout.splitlines(), expected + ["MID4X10-camera2-suite-end"])
+
+    def test_preserve_errors_between_clients(self):
+        result, _ = self.run_suite(gap="yes")
+        self.assertEqual(result.returncode, 0, result.stderr)
+        self.assertEqual(result.stdout.count("late failure"), 1)
+        self.assertIn("late failure\nI/MidCamera2Probe(  442): START", result.stdout)
 
     def test_all_requires_final_disconnect(self):
         result, _ = self.run_suite(mode="suite-all", fail_pid="445")

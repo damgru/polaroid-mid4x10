@@ -232,6 +232,9 @@ class CameraTest(unittest.TestCase):
         end = b"MID4X10-camera2-suite-end\r\n"
         suite = first + second + third + end
         check_suite(suite)
+        gap = b"E/MidCameraHAL( 401): delayed shutdown failure\r\n"
+        with self.assertRaisesRegex(ValueError, "camera error"):
+            check_suite(first + second.replace(b"I/MidCamera2Probe", gap + b"I/MidCamera2Probe", 1) + third + end)
         queried = suite.replace(b"CONFIGURE 640x480", b"CONFIGURE 640x480 supported=true")
         check_suite(queried, query=True)
         paired = mode(b"paired", b"501", [b"START front 640x480 YUV_420_888+JPEG", *common,
@@ -288,6 +291,9 @@ class CameraTest(unittest.TestCase):
             check_suite(first + failed + third.replace(b"PASS front", b"FAIL front") + end)
         before_open = first + second.split(b"OPEN front")[0] + b"FAIL private-data\r\n"
         self.assertTrue(camera.observe(start + before_open, stream))
+        rejected = second.split(b"CONFIGURE ")[0] + b"FAIL open rejected\r\n"
+        self.assertIn(b"connect call", rejected)
+        self.assertTrue(camera.observe(start + first + rejected, stream))
         with self.assertRaisesRegex(ValueError, "jpeg .*app reported failure") as result:
             check_suite(before_open)
         self.assertNotIn("private-data", str(result.exception))

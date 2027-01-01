@@ -111,6 +111,17 @@ decoded JPEG, 21 repeating frames and a paired YUV/JPEG exposure.
 During the window test Camera3 timed out waiting for an output buffer
 (error -110). The app reported a failed request and the suite failed.
 The gallery shows the successful repeating preview from this run.
+With queue retention alone the third session hit the same output
+timeout. Reserving CIF buffers does not guarantee timely return of
+Android output buffers.
+
+Use the current guest script and host together for checks between
+sessions. After the first client the script replays logcat from the
+previous disconnect so a late HAL error is visible before the next
+START. If that boundary is lost the next client cannot pass. Older
+scripts remain usable but omit that interval. A failed open before
+configuration ends collection even if CameraService logged a connect
+attempt without a disconnect.
 
 For repeating capture the updated APK copies the planes on a separate
 ImageReader thread. It closes each image before handing the arrays to

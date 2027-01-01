@@ -3602,6 +3602,16 @@ before adapting it to physical cameras.
 The ARM Binder test checks that a second file gets EBUSY when trying
 to release the queue between clients. Require
 `GC0329 V4L2 queue held across Binder session reopen verified`.
+The provider keeps the session marked busy until the previous worker
+has stopped and returned or closed its file. A weak Binder reference
+can already have expired when this cleanup starts. In an ARM guest
+the client dropped its last session handle eight times without calling
+close. Each time it reopened the camera, accepting only CAMERA_IN_USE
+while release was pending. The new probe requires
+`GC0329 Binder session release without close verified x8`.
+The previous probe still runs its original checks. These trials exercise
+asynchronous cleanup but cannot force every possible thread schedule.
+
 The remote probe repeats configuration
 after reopening and checks rejection of wrong dimensions, rotation,
 duplicate stream IDs, two previews, two JPEGs, protected buffers,

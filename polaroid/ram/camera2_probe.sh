@@ -43,6 +43,7 @@ fi
 # Keep one installation and one camera service, but give each mode a
 # fresh process. Filter replayed logcat history to the current launch.
 set -o pipefail
+previous=
 for mode do
     echo "MID4X10-camera2-mode=$mode"
     if [ "$mode" != burst ]; then cmd activity force-stop --user 0 "$pkg"; fi
@@ -51,9 +52,18 @@ for mode do
         window) launch --ez window true --ez repeat true ;;
         *) launch --ez "$mode" true ;;
     esac
+    if [ -z "$previous" ]; then
+        filter="/^I\/MidCamera2Probe *[(] *${pid}[)]: START /,\$p"
+    else
+        # Include teardown errors between the last disconnect and START.
+        # Missing history must fail validation rather than hide a gap.
+        boundary="^I\/CameraService *[(] *[0-9][0-9]*[)]: disconnect: Disconnected client for camera 1 for PID ${previous}$"
+        filter="/$boundary/,\$ { /$boundary/!p; }"
+    fi
     timeout 240 logcat -v brief --print -m 1 -e "Disconnected client for camera 1 for PID ${pid}([^0-9]|$)" \
         -s MidCamera2Probe:I CameraService:I MidCameraHAL:E CameraDeviceClient:E \
         Camera3-Device:E Camera3-OutputStream:E AndroidRuntime:E |
-        sed -n "/^I\/MidCamera2Probe *[(] *${pid}[)]: START /,\$p"
+        sed -n "$filter"
+    previous=$pid
 done
 echo MID4X10-camera2-suite-end

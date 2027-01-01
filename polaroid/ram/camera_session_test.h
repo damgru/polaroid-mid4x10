@@ -793,5 +793,22 @@ static bool check_sessions(const std::shared_ptr<ICameraDevice>& device) {
         REQUIRE(check_stills(*second, *callback, config));
     REQUIRE(second->flush().isOk() && second->close().isOk());
     dprintf(1, "GC0329 V4L2 queue held across Binder session reopen verified\n");
+    // Drop the last remote handle without close(). Binder may deliver
+    // the release asynchronously. Only CAMERA_IN_USE is transient.
+    REQUIRE(device->open(callback, &first).isOk() && first && first->isRemote());
+    for (int round = 0; round < 8; ++round) {
+        config.streamConfigCounter = 0;
+        REQUIRE(first->configureStreams(config, &streams).isOk() && negotiated(streams));
+        first.reset();
+        for (int attempt = 0; attempt < 200; ++attempt) {
+            auto status = device->open(callback, &first);
+            if (status.isOk()) break;
+            REQUIRE(rejected(status, Status::CAMERA_IN_USE) && !first);
+            usleep(2000);
+        }
+        REQUIRE(first && first->isRemote());
+    }
+    REQUIRE(first->close().isOk());
+    dprintf(1, "GC0329 Binder session release without close verified x8\n");
     return true;
 }
