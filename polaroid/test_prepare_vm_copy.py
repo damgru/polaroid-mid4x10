@@ -21,6 +21,27 @@ class PrivateCopyTest(unittest.TestCase):
             file.truncate(16 << 20)
         subprocess.run(["mkfs.ext4", "-q", "-b", "4096", self.source], check=True)
 
+    def test_camera_allocator_requires_probe_and_guarded_base(self):
+        with self.assertRaisesRegex(ValueError, "requires --vm-camera-probe"):
+            prepare(self.source, self.output, vm_camera_gralloc=self.source)
+        with patch("prepare_vm_copy.probe_guest") as guest:
+            guest.return_value.contents.side_effect = [b"", b"backend_vkms"]
+            with self.assertRaisesRegex(ValueError, "guarded QEMU"):
+                prepare(self.source, self.output, vm_camera_probe=(self.source, self.source),
+                        vm_camera_gralloc=self.source)
+        self.assertFalse(self.output.exists())
+
+    def test_camera_allocator_rejects_driver_without_nv12(self):
+        driver = self.source.parent / "libminigbm_gralloc.so"
+        driver.write_bytes(b"QEMU Rockchip render client: guarded PRIME imports")
+        with patch("prepare_vm_copy.probe_guest") as guest, \
+                patch("ram.mesa_files.dependencies", return_value=["libdrm.so"]):
+            guest.return_value.contents.side_effect = [b"", driver.read_bytes()]
+            with self.assertRaisesRegex(ValueError, "render-camera"):
+                prepare(self.source, self.output, vm_camera_probe=(self.source, self.source),
+                        vm_camera_gralloc=driver)
+        self.assertFalse(self.output.exists())
+
     def test_camera_probe_rejects_existing_video_rules(self):
         with patch("prepare_vm_copy.probe_guest") as guest:
             guest.return_value.contents.return_value = b"/dev/video0 0660 system camera\n"
@@ -36,13 +57,21 @@ class PrivateCopyTest(unittest.TestCase):
         base = Path(os.environ["DW_CAMERA_IMAGE"])
         provider = Path(os.environ["DW_CAMERA_PROVIDER"])
         apk = Path(os.environ["DW_CAMERA_APK"])
-        prepare(base, self.output, vm_camera_probe=(provider, apk))
+        driver = os.environ.get("DW_CAMERA_GRALLOC")
+        prepare(base, self.output, vm_camera_probe=(provider, apk),
+                vm_camera_gralloc=Path(driver) if driver else None)
+        if driver:
+            lib = "/system/vendor/lib/libminigbm_gralloc.so"
+            self.assertEqual(Ext4(self.output).contents(lib), Path(driver).read_bytes())
+            self.assertEqual(Ext4(self.output).label(lib).rstrip(b"\0"), b"u:object_r:same_process_hal_file:s0")
         fs = Ext4(self.output)
         path = "/system/vendor/bin/hw/" + CAMERA_SERVICE
         self.assertFalse(Ext4(base).read("stat", path))
         self.assertEqual(fs.label(path).rstrip(b"\0"), b"u:object_r:hal_camera_default_exec:s0")
         self.assertEqual(fs.contents(path), (provider / CAMERA_SERVICE).read_bytes())
         self.assertEqual(fs.contents("/system/etc/MidCamera2Probe.bin"), apk.read_bytes())
+        self.assertIn(b"service check media.camera", fs.contents("/system/etc/camera2_probe.bin"))
+        self.assertIn(b"export vendor.minigbm.debug 0", fs.contents("/system/etc/init/mid4x10-vm-minigbm.rc"))
         self.assertIn(b"/dev/video0 0660 cameraserver camera", fs.contents("/system/vendor/etc/ueventd.rc"))
 
     def test_picker_is_opt_in_and_requires_publisher(self):

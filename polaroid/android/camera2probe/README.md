@@ -43,8 +43,17 @@ policy, stage the files separately with
 
 ~~~sh
 python3 -B polaroid/prepare_vm_copy.py "$BASE_RAW" "$NEW_RAW" \
-    --vm-camera-probe "$PROVIDER_OUT" "$PROBE_OUT/MidCamera2Probe.apk"
+    --vm-camera-probe "$PROVIDER_OUT" "$PROBE_OUT/MidCamera2Probe.apk" \
+    --vm-camera-gralloc "$DRIVER/libminigbm_gralloc.so"
 ~~~
+
+The last option upgrades an older guarded Rockchip VM allocator on
+the copy. Omit it if the image already contains the camera variant.
+The original allocator can open the camera but failed to dequeue both
+preview buffers. Older copies also receive the VM early-init export
+for minigbm to avoid a vendor property lookup from cameraserver.
+The guest shell checks the public media.camera service. It cannot
+reliably read the private vendor service state under enforcing SELinux.
 
 After the guest reaches Launcher3, run
 `sh /system/etc/camera2_probe.bin` in the guest console.

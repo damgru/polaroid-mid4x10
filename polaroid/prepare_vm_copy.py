@@ -354,7 +354,7 @@ def add_media_quota(work, tmp, roots):
     write_probe(work, tmp, fs, files)
 
 
-def add_camera_probe(work, tmp, roots):
+def add_camera_probe(work, tmp, roots, allocator=None):
     """Add the guest provider and stage a regular APK for later shell installation."""
     from ram.system_disk import CAMERA_SERVICE
 
@@ -365,6 +365,17 @@ def add_camera_probe(work, tmp, roots):
     rules = "etc/ueventd.rc"
     previous = fs.contents(vendor + rules)
     require(b"/dev/video" not in previous, "existing video device rule")
+    gralloc = "lib/libminigbm_gralloc.so"
+    if allocator is not None:
+        from ram.mesa_files import dependencies
+
+        marker = b"QEMU Rockchip render client: guarded PRIME imports"
+        require(marker in fs.contents(vendor + gralloc, limit=4 << 20),
+                "expected guarded QEMU Rockchip allocator in base image")
+        require(allocator.name == Path(gralloc).name and "libdrm.so" in dependencies(allocator),
+                "expected ARM minigbm with DRM")
+        driver = read_local(allocator, 4 << 20)
+        require(marker + b" with camera NV12" in driver, "expected --render-camera allocator")
     service = read_local(provider / CAMERA_SERVICE, 4 << 20)
     require(service.startswith(b"\x7fELF\x01\x01") and service[18:20] == b"\x28\x00"
             and b"/dev/video0\0" in service,
@@ -376,10 +387,12 @@ def add_camera_probe(work, tmp, roots):
                                          "vendor_configs_file", "0644"),
         rules: (previous + b"\n/dev/video0 0660 cameraserver camera\n", "vendor_configs_file", "0644"),
     }
+    if allocator is not None:
+        files[gralloc] = (driver, "same_process_hal_file", "0644")
     commands = []
     for i, (name, (data, context, mode)) in enumerate(files.items()):
         path = vendor + name
-        if name == rules:
+        if name in (rules, gralloc):
             commands.append(f"rm {path}")
         else:
             require(not fs.read("stat", path), "existing camera provider file")
@@ -399,8 +412,16 @@ def add_camera_probe(work, tmp, roots):
         require(not fs.read("stat", path), "existing camera probe")
     (tmp / "probe.apk").write_bytes(read_local(apk, 1 << 20))
     (tmp / "probe.sh").write_bytes((ram / "camera2_probe.sh").read_bytes())
-    write_probe(work, tmp, fs, {"probe.apk": "/system/etc/MidCamera2Probe.bin",
-                                "probe.sh": "/system/etc/camera2_probe.bin"})
+    probes = {"probe.apk": "/system/etc/MidCamera2Probe.bin",
+              "probe.sh": "/system/etc/camera2_probe.bin"}
+    # Older VM images lack the early-init export. Without it, loading
+    # minigbm in cameraserver can trigger a denied vendor property read.
+    rc = ram.parent / "android/mid4x10/mid4x10-vm-minigbm.rc"
+    config = "/system/etc/init/" + rc.name
+    if not fs.read("stat", config):
+        (tmp / rc.name).write_bytes(rc.read_bytes())
+        probes[rc.name] = config
+    write_probe(work, tmp, fs, probes)
 
 
 def add_download_probe(work, tmp, roots):
@@ -579,7 +600,9 @@ def prepare(source, output, *, lvds_egl=None, low_rate=False, preopt_out=None, w
             vm_layout_launcher=None, vm_shadow_layout_launcher=None, vm_systemui=None,
             vm_web_preopt=None, vm_wakeup_labels=False, vm_split_memfd=None, vm_single_queue=False,
             vm_split_probe=None, vm_media_quota=None, vm_download_probe=None, vm_precompiled_memfd=None,
-            vm_avatar_preopt=None, vm_picker_probe=None, vm_camera_probe=None):
+            vm_avatar_preopt=None, vm_picker_probe=None, vm_camera_probe=None, vm_camera_gralloc=None):
+    require(vm_camera_gralloc is None or vm_camera_probe is not None,
+            "--vm-camera-gralloc requires --vm-camera-probe")
     require(not (vm_codec_memfd and vm_precompiled_memfd is not None),
             "choose one precompiled memfd policy source")
     require(not ((vm_wakeup_labels or vm_split_memfd is not None)
@@ -662,7 +685,7 @@ def prepare(source, output, *, lvds_egl=None, low_rate=False, preopt_out=None, w
         if vm_media_quota is not None:
             add_media_quota(work, tmp, vm_media_quota)
         if vm_camera_probe is not None:
-            add_camera_probe(work, tmp, vm_camera_probe)
+            add_camera_probe(work, tmp, vm_camera_probe, vm_camera_gralloc)
         if vm_download_probe is not None:
             add_download_probe(work, tmp, vm_download_probe)
         if vm_picker_probe is not None:
@@ -688,6 +711,8 @@ if __name__ == "__main__":
                         help="record boot logs under /data/misc/logd in a disposable userdebug software VM")
     parser.add_argument("--vm-wake", action="store_true",
                         help="include VM logcat and a one-shot shell wake test on a fresh disposable guest")
+    parser.add_argument("--vm-camera-gralloc", type=Path,
+                        help="replace guarded QEMU gralloc with its --render-camera build")
     parser.add_argument("--vm-camera-probe", nargs=2, type=Path, metavar=("PROVIDER", "APK"),
                         help="stage the virtual CIF HAL and Camera2 app for a disposable ARM VM")
     parser.add_argument("--vm-download-probe", nargs=2, type=Path, metavar=("AOSP", "PRODUCT"),
@@ -748,7 +773,7 @@ if __name__ == "__main__":
             vm_avatar_preopt=args.vm_avatar_preopt,
             vm_systemui=args.vm_systemui, vm_web_preopt=args.vm_web_preopt,
             vm_layout_launcher=args.vm_layout_launcher, vm_shadow_layout_launcher=args.vm_shadow_layout_launcher,
-            vm_camera_probe=args.vm_camera_probe,
+            vm_camera_probe=args.vm_camera_probe, vm_camera_gralloc=args.vm_camera_gralloc,
             vm_download_probe=args.vm_download_probe, vm_picker_probe=args.vm_picker_probe,
             vm_split_probe=args.vm_split_probe, vm_media_quota=args.vm_media_quota,
             vm_animator_scale=args.vm_animator_scale, vm_install_codec=args.vm_install_codec,

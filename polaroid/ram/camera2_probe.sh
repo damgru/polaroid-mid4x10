@@ -7,7 +7,7 @@ apk=/system/etc/MidCamera2Probe.bin
 [ "$(getprop ro.build.version.sdk)" = 37 ]
 [ "$(getprop sys.boot_completed)" = 1 ]
 [ "$(am get-current-user)" = 0 ]
-[ "$(getprop init.svc.vendor.camera-mid4x10)" = running ]
+[ "$(service check media.camera)" = "Service media.camera: found" ]
 [ -z "$(cmd package list packages --user 0 "$pkg")" ]
 cmd package install -R --user 0 -S "$(stat -c %s "$apk")" <"$apk"
 installed=$(cmd package path --user 0 "$pkg")

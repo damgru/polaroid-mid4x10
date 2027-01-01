@@ -3696,8 +3696,8 @@ Both sensors and CIF remain disabled. Before enabling DMA, verify external
 clock routing, pins, VIO power, reset, interrupts and actual buffer writes.
 The AXP powerdown selectors 1 and 2 have no GPIO provider here. The radio
 GPIO provider only covers 3 and 4. Require verified rails and mutual
-exclusion on the shared bus before adding a rear link. No physical capture
-or Android 17 camera provider has been tested.
+exclusion on the shared bus before adding a rear link. The Android 17 provider tests use virtual sensors. Neither physical
+sensor has delivered a frame under the new kernel.
 
 ### USB peripheral and FunctionFS
 
