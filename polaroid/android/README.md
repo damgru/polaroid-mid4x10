@@ -3156,6 +3156,26 @@ reference substitution, stale pixels and an incorrect capture slot.
 The board binary rejected the VM without a physical controller.
 Hardware reference lookup and Android Codec2 integration remain untested.
 
+#### ARM driver reference lookup
+
+With the matching unstripped Linux 7.3.9 lab build, run from the port root.
+
+```sh
+HANTRO_ARM_BUILD="$BUILD" PYTHONPATH=polaroid uv run --no-project --with unicorn python -B -m unittest test_hantro_queue
+```
+
+The test takes the first timestamp and second decoded picture buffer
+table from the C request harness. It executes the linked ARM metadata
+copy, Hantro lookup, videobuf2 search and DMA cookie access in Unicorn.
+Queue objects and DMA addresses are synthetic. Structure offsets depend
+on the lab configuration. Only the ready-list IRQ locks are stubbed.
+
+The exact timestamp selected the reference address. A one-nanosecond
+mismatch, different high word, missing timestamp flag, removed buffer
+or inactive entry selected the current destination instead. This fallback
+explains why successful submission alone cannot validate prediction.
+The test does not execute the hardware or set up an IOMMU mapping.
+
 ### Framework AVC decoder on Android 17
 
 In two ARM VM starts, mediaswcodec found the AIDL

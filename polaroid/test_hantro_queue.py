@@ -1,5 +1,6 @@
 """Replay the two actual Hantro request submissions without a media device."""
 from pathlib import Path
+import os
 import shutil
 import subprocess
 import tempfile
@@ -9,6 +10,7 @@ import unittest
 HOST = r"""
 #include <assert.h>
 #include <poll.h>
+#include <stdio.h>
 #include <stdarg.h>
 #include <time.h>
 #include "hantro_frame.h"
@@ -38,6 +40,8 @@ static void check_picture(const struct v4l2_ctrl_h264_decode_params *p)
         expected[0].flags = V4L2_H264_DPB_ENTRY_FLAG_VALID | V4L2_H264_DPB_ENTRY_FLAG_ACTIVE;
         expected[0].fields = V4L2_H264_FRAME_REF;
         expected[0].reference_ts = 123456000;
+        if (fault == OK)
+            assert(fwrite(p->dpb, 1, sizeof(p->dpb), stdout) == sizeof(p->dpb));
     } else {
         assert(p->flags == V4L2_H264_DECODE_PARAM_FLAG_IDR_PIC);
         assert(p->nal_ref_idc == 3 && !p->frame_num && p->idr_pic_id == frame);
@@ -88,6 +92,10 @@ static int fake_ioctl(int fd, unsigned long op, ...)
             if (input) {
                 assert(b->memory == V4L2_MEMORY_MMAP && b->request_fd == REQUEST);
                 assert(b->flags == V4L2_BUF_FLAG_REQUEST_FD);
+                if (PREDICT && fault == OK && !frame) {
+                    uint64_t ns = b->timestamp.tv_sec * 1000000000ULL + b->timestamp.tv_usec * 1000ULL;
+                    assert(fwrite(&ns, sizeof(ns), 1, stdout) == 1);
+                }
                 assert(b->timestamp.tv_sec == 0 && b->timestamp.tv_usec == 123456 + frame * 40000);
             } else {
                 assert(b->memory == V4L2_MEMORY_DMABUF && !b->flags);
@@ -167,4 +175,88 @@ class HantroQueueTest(unittest.TestCase):
             subprocess.run(["cc", *flags, "-std=gnu11", "-Wall", "-Wextra", "-Werror",
                             "-I", ram, "-x", "c", "-", "-o", binary],
                            input="\n".join([HOST, *functions, MAIN]), text=True, check=True)
-            subprocess.run([binary], cwd=tmp, check=True, timeout=5)
+            return subprocess.check_output([binary], cwd=tmp, timeout=5)
+
+    @unittest.skipUnless(os.getenv("HANTRO_ARM_BUILD"), "requires ARM Linux 7.3.9 lab build")
+    def test_driver_reference_lookup(self):
+        """Pass the client's short-term DPB to the linked ARM kernel, without DMA."""
+        from check_appended import symbols
+        from unicorn import Uc, UC_ARCH_ARM, UC_MODE_ARM, UC_HOOK_CODE
+        from unicorn.arm_const import (UC_ARM_REG_R0 as R0, UC_ARM_REG_R1 as R1,
+                                       UC_ARM_REG_SP as SP, UC_ARM_REG_LR as LR,
+                                       UC_ARM_REG_PC as PC)
+
+        build = Path(os.environ["HANTRO_ARM_BUILD"])
+        sym = symbols(build / "vmlinux")
+        image = (build / "arch/arm/boot/Image").read_bytes()
+        base = sym["_text"]
+        self.assertEqual(len(image), sym["_edata"] - base)
+        controls = self.replay("-DVIDEO_PREDICT")
+        timestamp = int.from_bytes(controls[:8], "little")
+        dpb = controls[8:]
+        self.assertEqual(len(dpb), 16 * 32)
+        cpu = Uc(UC_ARCH_ARM, UC_MODE_ARM)
+        cpu.mem_map(base, (len(image) + 4095) & ~4095)
+        cpu.mem_write(base, image)
+        cpu.mem_map(0x10000, 0x10000)
+
+        def put(address, value, size=4):
+            cpu.mem_write(address, value.to_bytes(size, "little"))
+
+        # ARMv7 offsets for the lab configuration. The only substituted
+        # functions are the IRQ spin locks protecting the ready list.
+        ctx, m2m, src, ref, dst = 0x10000, 0x12000, 0x13000, 0x14000, 0x15000
+        queue = m2m + 20
+        put(ctx + 0x4c, m2m)
+        put(ctx + 0x120, 0x18000)  # NV12 without postprocessing
+        put(ctx + 0xa10, 2)  # current picture order count
+        put(queue + 0x20, sym["vb2_dma_contig_memops"])
+        put(queue + 0x7c, 0x16000)
+        put(queue + 0x80, 0x17000)
+        put(queue + 0x84, 2)
+        put(queue + 0xdc, dst + 712)  # only slot 1 is queued for capture
+        ref_dma, dst_dma = 0x22000000, 0x23000000
+        for index, (buf, dma) in enumerate(((ref, ref_dma), (dst, dst_dma))):
+            put(0x16000 + index * 4, buf)
+            put(buf, queue)
+            put(buf + 4, index)
+            put(buf + 0x10, 1)
+            put(buf + 0x4c, buf + 0x400)
+            put(buf + 0x410, dma)
+
+        visited = set()
+
+        def trace(cpu, address, size, data):
+            visited.add(address)
+            if address in (sym["_raw_spin_lock_irqsave"], sym["_raw_spin_unlock_irqrestore"]):
+                cpu.reg_write(R0, 0)
+                cpu.reg_write(PC, cpu.reg_read(LR))
+
+        cpu.hook_add(UC_HOOK_CODE, trace)
+
+        def call(name, arg0, arg1):
+            cpu.reg_write(SP, 0x1fff0)
+            cpu.reg_write(LR, 0x1f000)
+            cpu.reg_write(R0, arg0)
+            cpu.reg_write(R1, arg1)
+            cpu.emu_start(sym[name], 0x1f000, count=1000)
+            self.assertEqual(cpu.reg_read(PC), 0x1f000)
+            return cpu.reg_read(R0)
+
+        for case in ("match", "nanosecond", "high-word", "uncopied", "removed", "inactive"):
+            with self.subTest(case=case):
+                visited.clear()
+                cpu.mem_write(ctx + 0x738, dpb)
+                if case == "inactive":
+                    put(ctx + 0x738 + 28, 1)
+                put(0x17000, 2 if case == "removed" else 3)
+                delta = {"nanosecond": 1, "high-word": 1 << 32}.get(case, 0)
+                put(src + 24, timestamp + delta, 8)
+                call("v4l2_m2m_buf_copy_metadata", src, ref)
+                if case == "uncopied":
+                    put(ref + 0x48, 0, 1)
+                result = call("hantro_h264_get_ref_buf", ctx, 0)
+                self.assertEqual(result, ref_dma if case == "match" else dst_dma)
+                self.assertEqual(sym["vb2_find_buffer"] in visited, case != "inactive")
+                self.assertEqual(sym["v4l2_m2m_next_buf"] in visited, case != "match")
+                self.assertIn(sym["vb2_dc_cookie"], visited)

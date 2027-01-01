@@ -1,0 +1,20 @@
+{
+  "tadu": 2,
+  "id": "t-e41acd85-7ec5-4854-a5a5-7bdf6b89f40b",
+  "title": "Replay real ARM Hantro reference lookup using timestamped V4L2 buffers",
+  "state": "done",
+  "category": "general",
+  "type": "task",
+  "priority": "high",
+  "kind": "task",
+  "created": "2027-01-01",
+  "started": "2027-01-01",
+  "assignees": [
+    "agent:codex"
+  ],
+  "closed": "2027-01-01",
+  "result": "Replay real ARM Hantro reference lookup using timestamped V4L2 buffers",
+  "evidence": [
+    "Seven tests passed with the ARMv7 Linux 7.3.9 lab Image and matching vmlinux. Exact C timestamp and DPB selected the synthetic reference, five negative cases took the linked destination fallback. IRQ locks stubbed. No physical DMA."
+  ]
+}
