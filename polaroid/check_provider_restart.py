@@ -21,7 +21,12 @@ def verify(log):
             and end < lines.index(b"MID4X10-download-remove"), "expected provider replacement between operations")
     sequence = []
     servers = set()
-    for line in lines[start + 1:end]:
+    # The guest checks pidof once more just before the second success marker.
+    finish = lines.index(b"MID4X10-download-ok", end + 1)
+    for index in range(start + 1, finish):
+        line = lines[index]
+        if index == end:
+            require(len(sequence) == 4, "replacement not ready before readback")
         record = LINE.fullmatch(line)
         if not record:
             continue

@@ -2,7 +2,7 @@
   "tadu": 2,
   "id": "t-90979a6c-cdbf-49fc-b6c7-c01e87b3f90e",
   "title": "Prevent duplicate storage disconnect callbacks cancelling a replacement FUSE connection",
-  "state": "in_progress",
+  "state": "done",
   "category": "general",
   "type": "task",
   "priority": "high",
@@ -15,5 +15,10 @@
   "notes": [
     "Android 17 LoadedApk.doConnected and ActiveConnection methods reproduced replacement cancellation with stock and bind-only code. Guarded variants passed paired callbacks, binding death before connection, stale delivery and explicit close. Combined Soong shard 39 and Jar Jar passed. Still need ARM runtime validation with a replacement service.",
     "Combined API 37 services.jar DEX includes the disconnect identity check. Matched ARM service artifacts staged. Real framework recovery trial queued, separate from deterministic JDK callback ordering."
+  ],
+  "closed": "2027-01-01",
+  "result": "Prevent duplicate storage disconnect callbacks cancelling a replacement FUSE connection",
+  "evidence": [
+    "Combined Android 17 ARMv7 guest finished boot, crashed MediaProvider after publish, replacement FUSE thread in 7266 ms, second app verified 57600 pixels and deleted PNG. Three late death injections rejected, real log passed. JDK covers exact callback ordering separately. Cold mount and notification still timed out."
   ]
 }

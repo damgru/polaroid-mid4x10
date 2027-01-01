@@ -79,6 +79,16 @@ class ProviderRestartTest(unittest.TestCase):
             self.assertNotEqual(result.returncode, 0)
             self.assertEqual(result.stdout.count(b"MID4X10-download-ok"), 1)
 
+    def test_replacement_must_survive_readback(self):
+        log = LOG.replace(REMOVE, EVENTS + REMOVE)
+        died = b"103.000 42 43 I am_proc_died: [0,400,com.android.providers.media.module,0,1]\n"
+        for marker in (REMOVE, b"deleted pixels=57600", b"MID4X10-download-deleted"):
+            with self.subTest(marker=marker), self.assertRaises(ValueError):
+                verify(log.replace(marker, died + marker))
+        self.assertEqual(verify(log + died), 2222)
+        other = died.replace(b"com.android.providers.media.module", b"com.android.settings")
+        self.assertEqual(verify(log.replace(REMOVE, other + REMOVE)), 2222)
+
     def test_replay(self):
         log = LOG.replace(REMOVE, EVENTS + REMOVE)
         self.assertEqual(verify(log.replace(b"\n", b"\r\n")), 2222)

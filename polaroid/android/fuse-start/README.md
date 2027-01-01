@@ -204,7 +204,22 @@ The combined API 37 build produced a 24,984,439-byte services.jar with
 the same R8 API warning as the bind-only build. DEX inspection found the
 identity guard in the disconnect path and both timed waits in waitForAsync.
 The staged 2 GiB ext4 image passed e2fsck, all 25 service context checks
-and guest script readback. This is preparation for a runtime test.
+and guest script readback.
+
+The combined build completed the Android 17 user 0 boot broadcast on
+four emulated ARMv7 cores with 1 GiB RAM. The first mount and a volume
+notification timed out during startup. After the Downloads app published
+its PNG, the guest deliberately crashed MediaProvider. Relative to the
+death event, the replacement bound at 1.030 s, started the storage session
+at 7.167 s and logged its FUSE thread at 7.266 s. Java reported the primary
+recovery stores ready at 12.196 s. A second app process verified all
+57,600 pixels and deleted the file. The replacement PID was still present.
+
+The checker now watches the lifecycle stream through the second success
+marker. Three injected deaths during readback which previously escaped
+the check are rejected. A death after that marker is outside this test.
+This one recovery does not prove a specific Binder callback ordering or
+establish a worst-case recovery time.
 
 ### ARM bind-only retry and Downloads
 

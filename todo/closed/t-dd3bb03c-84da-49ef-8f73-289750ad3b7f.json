@@ -2,7 +2,7 @@
   "tadu": 2,
   "id": "t-dd3bb03c-84da-49ef-8f73-289750ad3b7f",
   "title": "Time individual primary LevelDB opens after FUSE lookup on ARMv7",
-  "state": "in_progress",
+  "state": "done",
   "category": "general",
   "type": "task",
   "priority": "high",
@@ -14,5 +14,10 @@
   ],
   "notes": [
     "Timed three individual primary opens and batch, real host stores persisted across reopen, fault cases and JNI passed. ARM API 37 library built and verified inside APK and APEX v3. Both host and AOSP e2fsck accepted staged image. 64 host tests passed and 21 skipped with default PATH. Pending private ARM trace once a VM slot is free."
+  ],
+  "closed": "2027-01-01",
+  "result": "Time individual primary LevelDB opens after FUSE lookup on ARMv7",
+  "evidence": [
+    "ARMv7 measured 12851283 us batch and 11744036, 10117137, 12077732 us individual opens. Every open exceeded notification budget. Java confirmed primary recovery after timeout."
   ]
 }

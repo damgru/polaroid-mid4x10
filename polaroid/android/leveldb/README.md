@@ -193,5 +193,12 @@ Host checks cover the timing record across 16 fault combinations, retries
 and cached handles. The real LevelDB test also writes distinct values to
 the three primary stores and reads them after closing and reopening them.
 The API 37 ARMv7 library linked, both APK and APEX passed v3 verification,
-and the staged ext4 image passed readback and e2fsck. Guest timing and
-physical device performance remain unverified.
+and the staged ext4 image passed readback and e2fsck. In one 1 GiB ARMv7 guest the first two mounts
+timed out. The last notification timed out at +107.530 s relative to
+the initial request. Java confirmed recovery at +113.206 s after a
+15.613 s setup. The parallel batch alone took 12.851 s, including
+11.744 s for internal, 10.117 s for external primary and 12.078 s for
+ownership. The workers overlap. Each individual open exceeded the
+10 s notification budget. Reducing thread launch or join overhead alone
+would not bring this run within budget. These are elapsed times under
+emulation, not disk latency measurements on the tablet.
