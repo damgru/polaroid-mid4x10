@@ -25,7 +25,6 @@ import java.io.IOException;
 import java.nio.ByteBuffer;
 import java.util.Arrays;
 import java.util.ArrayList;
-import java.util.concurrent.Semaphore;
 import java.util.concurrent.atomic.AtomicReference;
 
 public final class Probe extends Activity {
@@ -46,7 +45,7 @@ public final class Probe extends Activity {
     private Handler pixels, input;
     private HandlerThread drain;
     // At most eight copied VGA frames (3.52 MiB) await validation.
-    private final Semaphore pending = new Semaphore(8);
+    private final Frames.PlanePool buffers = new Frames.PlanePool();
     private CameraDevice camera;
     private CameraCaptureSession session;
     private ImageReader reader, yuv;
@@ -234,17 +233,13 @@ public final class Probe extends Activity {
         @Override public void onCaptureSequenceAborted(CameraCaptureSession s, int id) { fail("aborted"); }
     };
 
-    private static byte[] copy(Image.Plane plane, boolean luma) {
-        return Frames.plane(plane.getBuffer(), plane.getRowStride(), plane.getPixelStride(), luma);
-    }
-
-    // Serialize frame validation and metadata correlation away from the UI thread.
     private void read(ImageReader source) {
+        byte[][] planes = null;
         try {
             boolean blob = jpeg && source == reader;
             long time;
-            byte[] data, u = null, v = null;
-            // Return the camera buffer before pixel checks, conversion and decoding.
+            byte[] data = null;
+            // Do not hand a slot to validation until the Image has closed.
             try (Image image = source.acquireNextImage()) {
                 if (image == null) return;
                 Image.Plane[] p = image.getPlanes();
@@ -256,24 +251,28 @@ public final class Probe extends Activity {
                 if (blob) {
                     data = frames.jpeg(time, p[0].getBuffer());
                 } else {
-                    data = copy(p[0], true);
-                    u = copy(p[1], false);
-                    v = copy(p[2], false);
+                    planes = buffers.take();
+                    for (int i = 0; i < 3; ++i)
+                        Frames.copyPlane(p[i].getBuffer(), p[i].getRowStride(), p[i].getPixelStride(),
+                                         i == 0, planes[i]);
                 }
             }
-            if (repeat) {
-                // Keep draining ImageReader while the other thread checks
-                // the previous frame. Never skip an image to catch up.
-                if (!pending.tryAcquire()) throw new IllegalStateException("preview backlog");
-                byte[] cb = u, cr = v;
-                if (!pixels.post(() -> {
-                    try { validate(false, time, data, cb, cr); }
-                    finally { pending.release(); }
-                })) pending.release();
+            if (blob) {
+                validate(true, time, data, null, null);
+            } else if (repeat) {
+                byte[][] slot = planes;
+                if (pixels.post(() -> {
+                    try { validate(false, time, slot[0], slot[1], slot[2]); }
+                    finally { buffers.release(slot); }
+                })) planes = null; // Only the validation thread owns this slot now.
             } else {
-                validate(blob, time, data, u, v);
+                validate(false, time, planes[0], planes[1], planes[2]);
             }
-        } catch (RuntimeException e) { main.post(() -> fail("image " + e)); }
+        } catch (RuntimeException e) {
+            main.post(() -> fail("image " + e));
+        } finally {
+            if (planes != null) buffers.release(planes);
+        }
     }
 
     private void validate(boolean blob, long time, byte[] data, byte[] u, byte[] v) {

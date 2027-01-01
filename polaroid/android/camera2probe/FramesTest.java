@@ -170,7 +170,65 @@ public final class FramesTest {
         }
     }
 
+    private static void reusePlanes(boolean luma) {
+        int width = luma ? 640 : 320, height = luma ? 480 : 240;
+        byte[] destination = new byte[width * height];
+        byte[] expected = new byte[destination.length];
+        for (int step : new int[]{1, 2, 3}) {
+            int span = (width - 1) * step + 1;
+            for (int row : new int[]{width * step, width * step + 17}) {
+                int start = 7, end = start + (height - 1) * row + span;
+                // The final row ends at its last sample, without trailing padding.
+                ByteBuffer source = ByteBuffer.allocateDirect(end + 9).position(start).limit(end);
+                for (int pass = 0; pass < 2; ++pass) {
+                    for (int i = 0; i < expected.length; ++i) {
+                        expected[i] = (byte)(i + 31 * pass + step);
+                        source.put(start + (i / width) * row + (i % width) * step, expected[i]);
+                    }
+                    Frames.copyPlane(source, row, step, luma, destination);
+                    assert java.util.Arrays.equals(destination, expected);
+                    assert source.position() == start && source.limit() == end;
+                }
+                rejects(() -> Frames.copyPlane(source, row, step, luma, new byte[destination.length - 1]));
+                rejects(() -> Frames.copyPlane(source, row, step, luma, new byte[destination.length + 1]));
+                rejects(() -> Frames.copyPlane(source, span - 1, step, luma, destination));
+                rejects(() -> Frames.copyPlane(source, row, 0, luma, destination));
+                rejects(() -> Frames.copyPlane(source, Integer.MAX_VALUE, step, luma, destination));
+                source.limit(end - 1);
+                rejects(() -> Frames.copyPlane(source, row, step, luma, destination));
+                assert source.position() == start && source.limit() == end - 1;
+            }
+        }
+    }
+
+    private static void reuseSlots() {
+        Frames.PlanePool buffers = new Frames.PlanePool();
+        byte[][][] pending = new byte[8][][];
+        for (int i = 0; i < pending.length; ++i) {
+            byte[][] planes = buffers.take();
+            assert planes.length == 3 && planes[0].length == 307200;
+            assert planes[1].length == 76800 && planes[2].length == 76800;
+            assert planes[1] != planes[2];
+            for (int j = 0; j < i; ++j)
+                for (int c = 0; c < 3; ++c) assert pending[j][c] != planes[c];
+            pending[i] = planes;
+        }
+        try {
+            buffers.take();
+            throw new AssertionError("Unbounded preview queue");
+        } catch (IllegalStateException expected) {}
+        for (int i = 0; i < 128; ++i) {
+            byte[][] returned = pending[i % pending.length];
+            buffers.release(returned);
+            byte[][] next = buffers.take();
+            assert next == returned;
+        }
+    }
+
     public static void main(String[] args) {
+        reuseSlots();
+        reusePlanes(true);
+        reusePlanes(false);
         layouts();
         privatePatterns();
         paired();

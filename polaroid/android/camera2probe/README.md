@@ -131,6 +131,16 @@ data). The first valid frame from each virtual DMA slot supplies a
 private copy of the three expected planes (900 KiB for both slots).
 Later frames must match all three arrays byte for byte. This shortcut
 only applies to the two deterministic patterns in the synthetic source.
+The updated reader allocates VGA arrays on demand and returns them
+to a pool only after validation. If copying fails or the validation
+thread rejects a post at shutdown, the reader returns the slot itself.
+A host test held eight distinct slots, rejected a ninth and reused
+slots 128 times. The JDK 21 thread allocation counter on the host
+measured 462384 bytes per frame with new arrays and 1504 with a warm
+pool for 128 VGA copies (Y stride 640, UV stride 640, pixel stride 2).
+That measures allocation during copying only. It does not measure
+Android heap residency, frame rate or output latency.
+
 An overflow fails the probe. It never substitutes the latest
 frame for a missed one. Single captures still use the original worker.
 Rebuild the APK to test this change. The guest arguments and log format

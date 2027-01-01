@@ -2,6 +2,7 @@ package org.mid4x10.camera2probe;
 
 import java.nio.ByteBuffer;
 import java.util.Arrays;
+import java.util.concurrent.ArrayBlockingQueue;
 
 // Host-testable decoder for the two synthetic slots in kernel/camera/graph.h.
 final class Frames {
@@ -32,17 +33,41 @@ final class Frames {
     private int imageCount, resultCount;
     private long lastFrame = -1;
 
+    // One drain thread takes a buffer, one validation thread returns it.
+    // Allocate on demand and cap copied VGA planes at 8 * 460800 bytes.
+    static final class PlanePool {
+        private static final int CAPACITY = 8;
+        private final ArrayBlockingQueue<byte[][]> free = new ArrayBlockingQueue<>(CAPACITY);
+        private int allocated;
+
+        byte[][] take() {
+            byte[][] planes = free.poll();
+            if (planes != null) return planes;
+            if (allocated == CAPACITY) throw new IllegalStateException("preview backlog");
+            ++allocated;
+            return new byte[][]{new byte[WIDTH * HEIGHT], new byte[WIDTH * HEIGHT / 4],
+                                new byte[WIDTH * HEIGHT / 4]};
+        }
+
+        void release(byte[][] planes) { free.add(planes); }
+    }
+
     // ImageReader may expose planar or interleaved chroma and omit final row padding.
     static byte[] plane(ByteBuffer input, int row, int pixel, boolean luma) {
+        byte[] samples = new byte[luma ? WIDTH * HEIGHT : WIDTH * HEIGHT / 4];
+        copyPlane(input, row, pixel, luma, samples);
+        return samples;
+    }
+
+    static void copyPlane(ByteBuffer input, int row, int pixel, boolean luma, byte[] samples) {
         int w = luma ? WIDTH : WIDTH / 2, h = luma ? HEIGHT : HEIGHT / 2;
         long span = (w - 1L) * pixel + 1;
-        if (pixel < 1 || row < span || (h - 1L) * row + span > input.remaining())
+        if (samples.length != w * h || pixel < 1 || row < span || (h - 1L) * row + span > input.remaining())
             throw new IllegalArgumentException("Invalid plane layout");
         ByteBuffer data = input.duplicate();
-        byte[] samples = new byte[w * h];
         if (pixel == 1 && row == w) {
             data.get(samples);
-            return samples;
+            return;
         }
         // Copy only the accessible span, including on the unpadded final row.
         byte[] interleaved = pixel == 2 ? new byte[(int)span] : null;
@@ -60,7 +85,6 @@ final class Frames {
                 for (int x = 0; x < w; ++x) samples[y * w + x] = data.get(offset + x * pixel);
             }
         }
-        return samples;
     }
 
     private void check(int slot, long time, long[] own, long[] other) {
