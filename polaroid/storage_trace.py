@@ -52,7 +52,7 @@ def timeline(console):
     events = []
     pending = {}
     provider = None
-    failed_mount = None
+    failure = None
     for line in console.splitlines():
         record = LINE.fullmatch(line)
         if not record:
@@ -101,16 +101,20 @@ def timeline(console):
             message = re.split(rb"\[ *[0-9]+\.[0-9]{6}\] ", message, maxsplit=1)[0]
             # logcat repeats the timestamp on every line of a single error.
             # Ignore the outer ExecutionException and unrelated volumes.
-            if message.startswith(b"Failed to mount volume"):
-                failed_mount = None
-            if (failed_mount == (now, thread) and message ==
-                    b"Caused by: android.os.ParcelableException: java.lang.IllegalStateException: Failed to start FUSE"):
-                events.append((now, "fuse-start-failed"))
-                failed_mount = None
+            if message.startswith((b"Failed to mount volume", b"Failed to notify volume")):
+                failure = None
+            if failure and failure[:2] == (now, thread):
+                if message == b"Caused by: java.util.concurrent.TimeoutException":
+                    events.append((now, failure[2] + "-timeout"))
+                    failure = None
+                elif (failure[2] == "mount" and message ==
+                      b"Caused by: android.os.ParcelableException: java.lang.IllegalStateException: Failed to start FUSE"):
+                    events.append((now, "fuse-start-failed"))
+                    failure = None
         for source, pattern, name in EVENTS:
             if source == tag and re.fullmatch(pattern, message):
-                if name == "mount-failed":
-                    failed_mount = now, thread
+                if name in ("mount-failed", "notify-failed"):
+                    failure = now, thread, name.split("-")[0]
                 elif name == "process-start":
                     provider = None
                     pending[thread] = now
@@ -130,6 +134,24 @@ def timeline(console):
     return [(time - start, event) for time, event in events]
 
 
+def snapshot(console):
+    """Extract the last complete replay without mixing live logcat records."""
+    current = None
+    result = None
+    for line in console.splitlines():
+        if line == b"MID-time-start":
+            current = []
+        elif current is not None:
+            if line == b"MID-time-end":
+                result = b"\n".join(current)
+                current = None
+            elif line.startswith(b"MT "):
+                current.append(line[3:])
+    if current is not None or not result:
+        raise ValueError("missing or incomplete storage snapshot")
+    return result
+
+
 def report(console):
     for elapsed, event in timeline(console):
         print(f"SD storage {elapsed:+d} ms {event}")
@@ -138,4 +160,7 @@ def report(console):
 if __name__ == "__main__":
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("console", type=Path)
-    report(parser.parse_args().console.read_bytes())
+    parser.add_argument("--snapshot", action="store_true", help="read the latest delimited storage replay")
+    args = parser.parse_args()
+    data = args.console.read_bytes()
+    report(snapshot(data) if args.snapshot else data)

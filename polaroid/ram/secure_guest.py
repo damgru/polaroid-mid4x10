@@ -31,6 +31,13 @@ STORAGE_LOG = (
     b"ExternalStorageServiceImpl:I FuseDaemonThread:I "
     b"StorageManagerService:I am_proc_start:I am_proc_bound:I am_proc_died:I dvm_lock_sample:I '*:S' &\n")
 
+# One-shot replay for an idle guest shell. Keep exception causes, discard
+# stack frames before PL011 and distinguish the replay from live logcat.
+STORAGE_SNAPSHOT = (
+    b"echo MID-time-start; " + STORAGE_LOG.removesuffix(b" &\n").replace(b"logcat ", b"logcat -d ") +
+    b" | sed -E '/StorageManagerService: (Failed to |Caused by: )/!{ /StorageManagerService: /d; };s/^/MT /' && "
+    b"echo MID-time-end\n")
+
 BRIGHTNESS_LOG = (
     b"logcat -b events -b main -b system -b crash -v brief "
     b"SystemServer:I AndroidRuntime:E Watchdog:W DisplayPowerController:D "

@@ -1,12 +1,13 @@
 """Storage diagnostics must exclude brief logcat duplicates and other users."""
 import re
 import shlex
+import subprocess
 import unittest
 from pathlib import Path
 
 from qemu_early import early
 from ram import secure_guest
-from storage_trace import timeline
+from storage_trace import snapshot, timeline
 
 
 REQUEST = b"  119.998   123   456 I StorageSessionController: Creating and starting session with id: emulated;0\r\n"
@@ -37,6 +38,31 @@ class StorageTraceTest(unittest.TestCase):
                       FAIL.replace(b";0", b";10") + cause):
             self.assertEqual(timeline(REQUEST + FAIL + other), expected)
         self.assertEqual(timeline(REQUEST + cause), [(0, "request")])
+
+    def test_storage_timeout_and_compact_replay(self):
+        cause = b"140.099 123 456 E StorageManagerService: Caused by: java.util.concurrent.TimeoutException\n"
+        stack = b"140.099 123 456 E StorageManagerService: \tat java.util.concurrent.CompletableFuture.get\n"
+        notify = FAIL.split(b": ", 1)[0] + b": Failed to notify volume state changed to the Storage Service\n"
+        script = secure_guest.STORAGE_SNAPSHOT
+        self.assertLess(len(script), 1024)
+        self.assertIn(b"logcat -d ", script)
+        for header, event in ((FAIL, "mount"), (notify, "notify")):
+            raw = REQUEST + header + stack + cause + cause
+            expected = [(0, "request"), (20101, event + "-failed"), (20101, event + "-timeout")]
+            self.assertEqual(timeline(raw), expected)
+            output = subprocess.check_output(["sh", "-c", b"logcat() { cat; }; " + script], input=raw)
+            self.assertNotIn(b"CompletableFuture", output)
+            lines = output.splitlines()
+            self.assertEqual((lines[0], lines[-1]), (b"MID-time-start", b"MID-time-end"))
+            self.assertEqual(timeline(snapshot(output)), expected)
+            self.assertEqual(timeline(snapshot(output + output.replace(b"MT ", REQUEST + b"MT "))), expected)
+            for bad in (raw, output + b"MID-time-start\n", output.replace(b"MID-time-end", b"")):
+                with self.assertRaises(ValueError):
+                    snapshot(bad)
+            for other in (cause.replace(b"123", b"888"), cause.replace(b"456", b"987"),
+                          cause.replace(b".099", b".100"), FAIL.replace(b";0", b";9") + cause,
+                          cause.replace(b"TimeoutException", b"TimeoutExceptionExtra")):
+                self.assertEqual(timeline(REQUEST + header + other), expected[:-1])
 
     def test_kernel_console_interleaves_after_complete_error(self):
         suffix = b"[  142.123456] apexd: Found a package\r\n"

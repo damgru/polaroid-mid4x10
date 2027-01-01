@@ -5623,6 +5623,22 @@ use `python3 -B polaroid/storage_trace.py /private/normal.log`. The output
 contains only event names and elapsed milliseconds since the first
 recorded user 0 session request. Keep the raw console outside Git.
 
+For a one-shot replay send `secure_guest.STORAGE_SNAPSHOT` once to an
+idle disposable guest shell. Wait for the return of the prompt before
+sending other commands. Use `python3 -B polaroid/storage_trace.py --snapshot
+/private/normal.log` to read the last delimited block separately from
+live messages. A missing end marker rejects that block. As with the live
+trace, logcat rotation or lost console bytes can still omit events.
+The filter removes Java stack frames before transmission. Replaying three
+saved traces with Android 17 ARM Toybox reduced 58,838 bytes to 30,315
+including markers and preserved all 111 parsed events.
+
+A matching timeout cause adds `mount-timeout` or `notify-timeout` to
+the existing failure event. The cause must match the PID, thread and
+millisecond. A daemon start exception is reported separately as
+`fuse-start-failed`. Notification failures lack a volume ID in the
+summary line. Check the surrounding session before attributing one.
+
 For the shared LVDS desktop harness use `storage_trace=True` with
 `secure_guest.boot` and the existing desktop, brightness and Health options.
 The trace distinguishes `work-init` on MediaProvider's main thread from
