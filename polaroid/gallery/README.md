@@ -195,9 +195,9 @@ Kadr `lock-wifi.png` pokazuje [próbę wideo](../ram/wifi_guest/peer.md#isolatin
 ### WebView przez WPA2 na VKMS
 
 Klatki `peer-home.png`, `peer-first.png` i `peer-last.png` pochodzą z jednego
-rozruchu z opcją `--hwsim-slow-guest`. Po uzyskaniu fokusu Launcher3
+rozruchu z poprawką izolowanego procesu WebView i opcją `--hwsim-slow-guest`. Po uzyskaniu fokusu Launcher3
 aplikacja pobrała nagłówek, a WebView zażądał filmu z drugiej stacji.
 Serwer potwierdził wysłanie całości. Oba odczyty okna potwierdziły
-zmianę położenia czerwonego pola. AAudio uruchomił strumień, a AudioTrack zgłosił 749 616 ramek po
+zmianę położenia czerwonego pola. AAudio uruchomił strumień, a AudioTrack zgłosił 767 464 ramek po
 wznowieniu. Pomiar dotyczy aplikacji w QEMU. Brakuje pomiaru na wyjściu
 głośnika. [Wynik testu i sposób powtórzenia](../ram/wifi_guest/peer.md#network-video-and-audio-memory).

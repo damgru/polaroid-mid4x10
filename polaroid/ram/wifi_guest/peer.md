@@ -297,7 +297,7 @@ audio service and rejects audio Binder timeouts.
 
 | Trial | AudioTrack frames after resume | Combined Wi-Fi and media check |
 | --- | ---: | --- |
-| [Gallery](../../gallery/README.md#webview-przez-wpa2-na-vkms) | 749,616 | Passed, including audio continuity |
+| Earlier uninterrupted run | 749,616 | Passed, including audio continuity |
 | Concurrent repeat | 731,768 | Failed audio continuity. The player recovered after audioserver restarted. |
 
 The repeat logged a 14,711 ms listAudioPorts transaction and a TimeCheck
@@ -399,3 +399,12 @@ key to be unset, requests a limit of eight cached processes after launcher
 focus and checks ActivityManager's effective limit before connecting.
 Discard guest data after the run. Keep the product defaults, audio
 watchdog and HTTP fixture unchanged for both arms of the comparison.
+
+The [gallery](../../gallery/README.md#webview-przez-wpa2-na-vkms)
+shows a later extended-timeout run with the isolated renderer fix and
+95 current app artifacts. The combined check passed, including service
+continuity. AudioTrack reported 767,464 submitted frames. A concurrent
+guest with all 96 artifacts current passed initial HTTP, then reported
+beacon loss and an unsuccessful local permission request. The app failed
+to bind to Wi-Fi before requesting the movie. Both runs spanned a large
+host clock gap. Keep them out of elapsed-time comparisons.

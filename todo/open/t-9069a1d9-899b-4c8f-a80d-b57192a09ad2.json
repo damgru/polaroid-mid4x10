@@ -19,6 +19,7 @@
     "With loopback both windows and OPUS_DECODED appeared but media callback missing. First measured tone output still has 44 HAL skips. Rebuilt ARMv7 transfer service in a separate VM.",
     "Android AudioManager removes pending messages before posting the latest configuration. New Opus APK uses a separate HandlerThread, forwards positive media evidence to main and retains the original checks. JVM ordering test and 27 reader tests passed. WebM byte comparison passed.",
     "A fresh default hwsim boot with the new framework delivered the full movie. The first ready frame had kick=0 and the WebView window still displayed the play icon through 60 mismatches before the station disconnected. Compare waiting for playing in the peer-only inline page.",
-    "Peer-only player now waits for playing. APK built and staged, desktop image with 152 matching ODEX verified, parallel default and extended hwsim trials started. Host batch passed 220 and skipped 27, including checks against mixed marker threads and prior player versions in the passing set."
+    "Peer-only player now waits for playing. APK built and staged, desktop image with 152 matching ODEX verified, parallel default and extended hwsim trials started. Host batch passed 220 and skipped 27, including checks against mixed marker threads and prior player versions in the passing set.",
+    "Refreshed the gallery from one isolated-renderer run passing the combined WPA2 check and submitting 767464 frames. A concurrent run passed initial HTTP but failed Wi-Fi binding after beacon loss. Both have a host time gap. Exclude from timing comparisons."
   ]
 }
