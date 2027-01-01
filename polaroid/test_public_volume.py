@@ -106,3 +106,38 @@ class PublicVolumeTest(unittest.TestCase):
                 self.assertNotIn("MID4X10-public-readback", result.stdout)
         result, _ = self.simulate("ABEF-0123", "$(if [ -f again ]; then echo DEAD-BEEF; else echo ABEF-0123; fi)")
         self.assertNotEqual(result.returncode, 0)
+
+    def test_replay_needs_every_phase_and_clean_host(self):
+        from check_public_volume import verify
+        result, _ = self.simulate()
+        log = result.stdout.encode().replace(b"\n", b"\r\n")
+        verify(log)
+        for marker in log.splitlines(keepends=True):
+            with self.assertRaises(ValueError):
+                verify(log.replace(marker, b""))
+        for extra in (log, b"sd_blk_write: write error on host side", b"MID-public-failed\n"):
+            with self.assertRaises(ValueError):
+                verify(log + extra)
+        with self.assertRaises(ValueError):
+            verify(log, recovery=True)
+
+    def test_recovery_replay_is_specific_to_two_public_opens(self):
+        from check_public_volume import verify
+        result, _ = self.simulate()
+        events = (b"  9.090 12 13 V MediaProvider: attachVolume() called for abcd-1234 with state:mounted\n"
+                  b"  9.100 12 13 I FuseDaemon: Leveldb connection established for :abcd-1234\n"
+                  b"  9.110 12 13 I DatabaseBackupAndRecovery: Successfully set up backup and recovery for volume: abcd-1234\n")
+        again = events.replace(b" 9.", b" 21.").replace(b"12 13", b"12 25")
+        log = result.stdout.encode().replace(b"MID4X10-public-mounted", events + b"MID4X10-public-mounted")
+        log = log.replace(b"MID4X10-public-readback", again + b"MID4X10-public-readback")
+        verify(log, recovery=True)
+        for bad in (b"", again * 2, again.replace(b"abcd-1234", b"external_primary"),
+                    again.replace(b"abcd-1234", b"dcba-4321"), again.replace(b"12 25", b"14 25", 1),
+                    again.replace(b"12 25", b"12 26", 1), again.replace(b"21.110", b"21.099"),
+                    again.replace(b"established", b"failed"),
+                    again + b" 21.120 12 25 E FuseDaemon: Leveldb connection failed for :abcd-1234\n"):
+            modified = log.replace(again, bad)
+            verify(modified)
+            with self.assertRaises(ValueError) as fail:
+                verify(modified, recovery=True)
+            self.assertNotIn("abcd", str(fail.exception))

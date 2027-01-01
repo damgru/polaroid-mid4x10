@@ -5984,6 +5984,20 @@ then checks that the disk and public volume disappear. Discard the whole
 snapshot on any error. Keep logs private. This does not exercise the physical
 slot or prove that MediaProvider enabled its optional recovery database.
 
+Replay the private serial console on the host. The second command also
+requires the timestamped storage trace from the same boot.
+
+~~~sh
+python3 -B polaroid/check_public_volume.py "$PRIVATE/normal.log"
+python3 -B polaroid/check_public_volume.py --recovery "$PRIVATE/normal.log"
+~~~
+
+The stricter replay requires a mounted public volume attach, native LevelDB
+open and Java success in order on one provider thread for each mount.
+The volume must match across mounts. Primary storage events cannot satisfy
+this check. A missing record leaves database setup unconfirmed even when
+the shell read back the file. Neither test injects a database failure.
+
 #### Android storage accounting and scoped Downloads
 
 Use a fresh disposable MID4X10 API 37 userdebug SD guest. Keep the system

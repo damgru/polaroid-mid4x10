@@ -13,6 +13,7 @@
     "agent:codex"
   ],
   "notes": [
-    "Staged guarded public loop test on API 37 userdebug copy. Real ext4 readback, duplicate rejection and simulated remount checks passed. Await disposable DW VM results, including removal and storage logs."
+    "Staged guarded public loop test on API 37 userdebug copy. Real ext4 readback, duplicate rejection and simulated remount checks passed. Await disposable DW VM results, including removal and storage logs.",
+    "Added separate strict replay for public MediaProvider attach, native LevelDB open and Java success on both mounts. Negative tests reject primary-only events, mixed identifiers, foreign threads and incomplete sessions."
   ]
 }
