@@ -1,0 +1,17 @@
+{
+  "tadu": 2,
+  "id": "t-6ec1249f-7f6a-4f79-9c4c-f8620414c32f",
+  "title": "Verify system photo picker grant and pixel fidelity in a second Android 17 app",
+  "state": "in_progress",
+  "category": "general",
+  "type": "task",
+  "priority": "high",
+  "created": "2027-01-01",
+  "started": "2027-01-01",
+  "assignees": [
+    "agent:codex"
+  ],
+  "notes": [
+    "Both APK signatures verified with distinct signers and package IDs. No requested permissions. Guest ext4 readback, e2fsck and card comparison passed. Added negative staging tests. Cold guest launched for publication and selection."
+  ]
+}

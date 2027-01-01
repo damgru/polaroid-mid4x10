@@ -369,6 +369,23 @@ def add_download_probe(work, tmp, roots):
     write_probe(work, tmp, fs, files)
 
 
+def add_picker_probe(work, tmp, roots):
+    """Stage an independent reader for a PNG published by the Downloads probe."""
+    from android import build_picker_probe
+
+    fs = probe_guest(work)
+    for name in ("MidDownload", "download_probe"):
+        require(fs.read("stat", f"/system/etc/{name}.bin"), "expected Downloads probe")
+    files = {"picker/MidPicker.apk": "/system/etc/MidPicker.bin",
+             "picker_probe.sh": "/system/etc/picker_probe.bin"}
+    for path in files.values():
+        require(not fs.read("stat", path), "existing picker probe")
+    build_picker_probe.build(*roots, tmp / "picker")
+    ram = Path(__file__).resolve().parent / "ram"
+    (tmp / "picker_probe.sh").write_bytes((ram / "picker_probe.sh").read_bytes())
+    write_probe(work, tmp, fs, files)
+
+
 def add_indicator(work, tmp):
     from check_audio_boot import low_rate_clip
 
@@ -513,7 +530,7 @@ def prepare(source, output, *, lvds_egl=None, low_rate=False, preopt_out=None, w
             vm_layout_launcher=None, vm_shadow_layout_launcher=None, vm_systemui=None,
             vm_web_preopt=None, vm_wakeup_labels=False, vm_split_memfd=None, vm_single_queue=False,
             vm_split_probe=None, vm_media_quota=None, vm_download_probe=None, vm_precompiled_memfd=None,
-            vm_avatar_preopt=None):
+            vm_avatar_preopt=None, vm_picker_probe=None):
     require(not (vm_codec_memfd and vm_precompiled_memfd is not None),
             "choose one precompiled memfd policy source")
     require(not ((vm_wakeup_labels or vm_split_memfd is not None)
@@ -597,6 +614,8 @@ def prepare(source, output, *, lvds_egl=None, low_rate=False, preopt_out=None, w
             add_media_quota(work, tmp, vm_media_quota)
         if vm_download_probe is not None:
             add_download_probe(work, tmp, vm_download_probe)
+        if vm_picker_probe is not None:
+            add_picker_probe(work, tmp, vm_picker_probe)
         subprocess.run(["e2fsck", "-fn", work], check=True, capture_output=True)
         # Same filesystem, atomic publication. Never overwrite another writer.
         os.link(work, output)
@@ -620,6 +639,8 @@ if __name__ == "__main__":
                         help="include VM logcat and a one-shot shell wake test on a fresh disposable guest")
     parser.add_argument("--vm-download-probe", nargs=2, type=Path, metavar=("AOSP", "PRODUCT"),
                         help="stage the scoped Downloads APK in a disposable QEMU image")
+    parser.add_argument("--vm-picker-probe", nargs=2, type=Path, metavar=("AOSP", "PRODUCT"),
+                        help="stage the independent photo reader alongside the Downloads probe")
     parser.add_argument("--vm-media-quota", nargs=2, type=Path, metavar=("AOSP", "OUT"),
                         help="stage StorageStats and Downloads directory tests in a disposable QEMU image")
     parser.add_argument("--vm-split-probe", nargs=2, type=Path, metavar=("AOSP", "PRODUCT"),
@@ -674,7 +695,7 @@ if __name__ == "__main__":
             vm_avatar_preopt=args.vm_avatar_preopt,
             vm_systemui=args.vm_systemui, vm_web_preopt=args.vm_web_preopt,
             vm_layout_launcher=args.vm_layout_launcher, vm_shadow_layout_launcher=args.vm_shadow_layout_launcher,
-            vm_download_probe=args.vm_download_probe,
+            vm_download_probe=args.vm_download_probe, vm_picker_probe=args.vm_picker_probe,
             vm_split_probe=args.vm_split_probe, vm_media_quota=args.vm_media_quota,
             vm_animator_scale=args.vm_animator_scale, vm_install_codec=args.vm_install_codec,
             vm_codec_memfd=args.vm_codec_memfd, vm_codec_surface=args.vm_codec_surface,

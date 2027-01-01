@@ -21,6 +21,39 @@ class PrivateCopyTest(unittest.TestCase):
             file.truncate(16 << 20)
         subprocess.run(["mkfs.ext4", "-q", "-b", "4096", self.source], check=True)
 
+    def test_picker_is_opt_in_and_requires_publisher(self):
+        roots = (self.source.parent, self.source.parent)
+        with patch("prepare_vm_copy.probe_guest") as guest, \
+                patch("android.build_picker_probe.build") as build:
+            guest.return_value.read.return_value = b""
+            with self.assertRaisesRegex(ValueError, "expected Downloads probe"):
+                prepare(self.source, self.output, vm_picker_probe=roots)
+            self.assertFalse(self.output.exists())
+            guest.return_value.read.return_value = b"existing"
+            with self.assertRaisesRegex(ValueError, "existing picker probe"):
+                prepare(self.source, self.output, vm_picker_probe=roots)
+            self.assertFalse(self.output.exists())
+            build.assert_not_called()
+
+    def test_stage_picker_after_downloads(self):
+        roots = (self.source.parent, self.source.parent)
+        with patch("prepare_vm_copy.add_download_probe") as publish, \
+                patch("prepare_vm_copy.probe_guest") as guest, \
+                patch("android.build_picker_probe.build") as build, \
+                patch("prepare_vm_copy.write_probe") as write:
+            def lookup(command, path):
+                publish.assert_called_once()
+                self.assertEqual(command, "stat")
+                return b"installed" if "download" in path.lower() else b""
+            guest.return_value.read.side_effect = lookup
+            prepare(self.source, self.output, vm_download_probe=roots, vm_picker_probe=roots)
+            build.assert_called_once()
+            write.assert_called_once()
+            self.assertEqual(write.call_args.args[-1], {
+                "picker/MidPicker.apk": "/system/etc/MidPicker.bin",
+                "picker_probe.sh": "/system/etc/picker_probe.bin",
+            })
+
     def test_shared_feature_removed_only_on_copy(self):
         subprocess.run(["debugfs", "-w", "-R", "feature shared_blocks", self.source],
                        capture_output=True, check=True)

@@ -6203,3 +6203,37 @@ image occupied 11,337,728 of 12,582,912 bytes. The earlier timeout opening
 host. It does not qualify a hardware source on RK3126 or prove that any
 particular userspace consumer received the bytes. Keep these test modules
 out of physical images.
+
+### Cross-app Android 17 photo picker check
+
+Use only a fresh, disposable API 37 userdebug QEMU snapshot. Stage the two
+apps in a private copy. If the source already has the Downloads fixture,
+omit only the first option.
+
+~~~sh
+python3 -B polaroid/prepare_vm_copy.py --vm-download-probe "$AOSP" "$PRODUCT" \
+    --vm-picker-probe "$AOSP" "$PRODUCT" "$PRIVATE/source.raw" "$PRIVATE/picker.raw"
+~~~
+
+After BOOT_COMPLETED and storage mount, run individually in the guest
+serial shell. Stop on failure. Select the sunset image in the Android
+picker after the second command and wait for the pixel count in the reader.
+
+~~~sh
+sh /system/etc/download_probe.bin publish
+sh /system/etc/picker_probe.bin start
+sh /system/etc/picker_probe.bin verify
+sh /system/etc/download_probe.bin remove
+~~~
+
+Both apps compile the same pixel pattern under the same Java namespace.
+Their application IDs and temporary signers differ. Neither manifest asks
+for storage access. The reader requests one PNG, checks a read grant and
+absence of a write grant on the returned Android picker URI, then decodes
+the stream and compares all 57,600 pixels. It never logs the URI.
+The shell checks the installed APK, process and focused window. Only
+`MID4X10-picker-verified` after selection establishes success. A visible
+picker, a successful activity launch or a thumbnail alone is insufficient.
+
+The host verified both signatures, distinct package identities, target
+API 37, staging and ext4 integrity. Selection in the guest is pending.
