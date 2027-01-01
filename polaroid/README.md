@@ -6077,6 +6077,14 @@ then checks that the disk and public volume disappear. Discard the whole
 snapshot on any error. Keep logs private. This does not exercise the physical
 slot or prove that MediaProvider enabled its optional recovery database.
 
+The ARM guest with refreshed classpaths reached the guest marker but exited
+before confirming disk creation. The original trace cannot distinguish an
+ART startup timeout from an inventory check failure. Each `sm` invocation
+now has a 180 second budget (240 for partitioning) and emits `MID-sm-start`
+and either `MID-sm-ok` or `MID-sm-failed` with the operation and failure
+status only. A failed disk query stops partitioning even if it printed a
+matching ID first. These limits apply only to the VM probe.
+
 Replay the private serial console on the host. The second command also
 requires the timestamped storage trace from the same boot.
 

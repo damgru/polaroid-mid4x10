@@ -98,6 +98,27 @@ class PublicVolumeTest(unittest.TestCase):
                 self.assertNotEqual(result.returncode, 0)
                 self.assertNotIn("partition ", calls)
 
+    def test_timeout_after_valid_output_cannot_authorize_partition(self):
+        for command in ("list-disks adoptable", "list-disks"):
+            with self.subTest(command=command):
+                result, calls = self.simulate(
+                    "list-disks*)",
+                    f'"{command}") if [ -f created ]; then echo disk:7,48; return 124; fi ;; list-disks*)')
+                self.assertNotEqual(result.returncode, 0)
+                self.assertIn("MID-sm-failed list-disks 124", result.stderr)
+                self.assertNotIn("disk:7", result.stderr)
+                self.assertNotIn("partition ", calls)
+                self.assertIn("set-virtual-disk false", calls)
+
+    def test_late_mount_timeout_reports_operation_without_volume_id(self):
+        result, calls = self.simulate("touch again", "return 124")
+        self.assertNotEqual(result.returncode, 0)
+        self.assertIn("MID-sm-failed mount 124", result.stderr)
+        self.assertNotIn("public:7", result.stderr)
+        self.assertNotIn("ABEF", result.stderr)
+        self.assertIn("set-virtual-disk false", calls)
+        self.assertNotIn("MID4X10-public-readback", result.stdout)
+
     def test_disallow_swapped_or_damaged_card(self):
         for mutation in ("printf 'bad' > ABEF-0123/MID4X10.*", "echo unmounted > state",
                          "rm ABEF-0123/MID4X10.*"):

@@ -14,18 +14,35 @@ set -eu
     exit 1
 }
 echo MID4X10-public-guest
-disks=$(timeout 45 sm list-disks)
-volumes=$(timeout 45 sm list-volumes public)
-[ -z "$disks$volumes" ]
+# sm starts a new ART process on every call. Keep diagnostics off stdout
+# because the caller validates captured disk and volume lists byte for byte.
+exec 3>&2
+run_sm() {
+    limit=$1
+    shift
+    echo "MID-sm-start $1" >&3
+    timeout "$limit" sm "$@" || {
+        status=$?
+        echo "MID-sm-failed $1 $status" >&3
+        return "$status"
+    }
+    echo "MID-sm-ok $1" >&3
+}
+disks=$(run_sm 180 list-disks)
+volumes=$(run_sm 180 list-volumes public)
+[ -z "$disks$volumes" ] || {
+    echo MID-sm-existing-media
+    exit 1
+}
 case "$(getprop persist.sys.virtual_disk)" in
     ''|false|0) ;;
     *) exit 1 ;;
 esac
-trap 'timeout 60 sm set-virtual-disk false' EXIT
-timeout 60 sm set-virtual-disk true
+trap 'run_sm 180 set-virtual-disk false' EXIT
+run_sm 180 set-virtual-disk true
 echo MID4X10-public-created
 for i in $(seq 1 25); do
-    disk=$(timeout 45 sm list-disks)
+    disk=$(run_sm 180 list-disks)
     [ -z "$disk" ] || break
     sleep 3
 done
@@ -45,15 +62,17 @@ for retry in $(seq 1 5); do
     sleep 2
 done
 [ "$actual" = "$expected" ]
-[ "$(timeout 45 sm list-disks adoptable)" = "$disk" ]
-[ "$(timeout 45 sm list-disks)" = "$disk" ]
+adoptable=$(run_sm 180 list-disks adoptable)
+[ "$adoptable" = "$disk" ]
+current=$(run_sm 180 list-disks)
+[ "$current" = "$disk" ]
 echo MID4X10-public-verified
-timeout 240 sm partition "$disk" public
+run_sm 240 partition "$disk" public
 echo MID4X10-public-partitioned
 vol=public:7,$((minor + 1))
 wait_state() {
     for attempt in $(seq 1 35); do
-        entry=$(timeout 45 sm list-volumes public) || return 1
+        entry=$(run_sm 180 list-volumes public) || return 1
         case "$entry" in
             "$vol $1 "*) return 0 ;;
         esac
@@ -71,22 +90,22 @@ file=$(mktemp "/storage/$uuid/MID4X10.XXXXXX")
 printf 'mid4x10-public\n' > "$file"
 sync
 echo MID4X10-public-written
-timeout 120 sm unmount "$vol"
+run_sm 180 unmount "$vol"
 wait_state unmounted
 [ "$entry" = "$vol unmounted $uuid" ] || [ "$entry" = "$vol unmounted null" ]
 echo MID4X10-public-unmounted
-timeout 120 sm mount "$vol"
+run_sm 180 mount "$vol"
 wait_state mounted
 [ "$entry" = "$vol mounted $uuid" ]
 printf 'mid4x10-public\n' | cmp -s - "$file"
 rm "$file"
 [ ! -e "$file" ]
 echo MID4X10-public-readback
-timeout 60 sm set-virtual-disk false
+run_sm 180 set-virtual-disk false
 trap - EXIT
 for retry in $(seq 1 25); do
-    disks=$(timeout 45 sm list-disks)
-    volumes=$(timeout 45 sm list-volumes public)
+    disks=$(run_sm 180 list-disks)
+    volumes=$(run_sm 180 list-volumes public)
     if [ -z "$disks$volumes" ]; then
         echo MID4X10-public-detached
         exit 0
