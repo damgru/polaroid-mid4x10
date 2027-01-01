@@ -228,7 +228,7 @@ static int check_graph(struct rkcif_device *cif, struct v4l2_subdev *sensor)
 	if (!ret) {
 		ret = v4l2_subdev_enable_streams(&dvp->sd, RKCIF_IF_PAD_SRC, 1);
 		if (!ret) {
-			armed = !pwdn && writes == 193 && v4l2_subdev_is_streaming(sensor) &&
+			armed = !front_idle() && writes == 193 && v4l2_subdev_is_streaming(sensor) &&
 				(readl(cif->base_addr) & BIT(0)) && readl(cif->base_addr + 4) &&
 				readl(cif->base_addr + 0x24) == 640 &&
 				readl(cif->base_addr + 0x28) == ((480 << 16) | 640);
@@ -237,7 +237,7 @@ static int check_graph(struct rkcif_device *cif, struct v4l2_subdev *sensor)
 		s->stop_streaming(s);
 	}
 	video_device_pipeline_stop(&s->vdev);
-	CHECK(!ret && armed && pwdn && !clk_hw_is_prepared(clock_hw));
+	CHECK(!ret && armed && front_idle() && !clk_hw_is_prepared(clock_hw));
 	CHECK(!(readl(cif->base_addr) & BIT(0)) && !readl(cif->base_addr + 4));
 	pr_info("GC0329 CIF graph verified\n");
 	return 0;
@@ -288,14 +288,14 @@ static int check_queue(struct rkcif_stream *s, u32 format, u32 uv_bytes)
 	writes = 0;
 	fail_at = 80;
 	CHECK(vb2_streamon(q, q->type) == -EREMOTEIO);
-	CHECK(writes == 80 && pwdn && !clk_hw_is_prepared(clock_hw));
+	CHECK(writes == 80 && front_idle() && !clk_hw_is_prepared(clock_hw));
 	CHECK(!s->dummy.vaddr && !vb2_is_streaming(q) && !readl(cif->base_addr + 4));
 	for (int i = 0; i < 3; i++)
 		CHECK(vb2_get_buffer(q, i)->state == VB2_BUF_STATE_QUEUED);
 	writes = 0;
 	fail_at = -1;
 	CHECK(!vb2_streamon(q, q->type));
-	CHECK(!pwdn && writes == 193 && s->dummy.vaddr);
+	CHECK(!front_idle() && writes == 193 && s->dummy.vaddr);
 	CHECK(s->dummy.size == 307200 + uv_bytes);
 	CHECK(s->dummy.vaddr == s->dummy.reserved);
 	for (int i = 0; i < 2; i++) {
@@ -327,7 +327,7 @@ static int check_queue(struct rkcif_stream *s, u32 format, u32 uv_bytes)
 	CHECK(frame_end(cif, 2, 480) == IRQ_HANDLED);
 	CHECK(!vb2_dqbuf(q, &b, true) && b.index == 2 && b.sequence == 3);
 	CHECK(!vb2_streamoff(q, q->type));
-	CHECK(!s->dummy.vaddr && pwdn && !clk_hw_is_prepared(clock_hw));
+	CHECK(!s->dummy.vaddr && front_idle() && !clk_hw_is_prepared(clock_hw));
 	CHECK(frame_end(cif, 1, 480) == IRQ_NONE);
 	/* Restart with a single buffer. The spare slot must be a sink. */
 	writes = 0;
@@ -342,7 +342,7 @@ static int check_queue(struct rkcif_stream *s, u32 format, u32 uv_bytes)
 	CHECK(!s->buffers[1]->is_dummy);
 	CHECK(!vb2_streamoff(q, q->type));
 	CHECK(vb2_get_buffer(q, 1)->state == VB2_BUF_STATE_DEQUEUED);
-	CHECK(!s->dummy.vaddr && pwdn && !clk_hw_is_prepared(clock_hw));
+	CHECK(!s->dummy.vaddr && front_idle() && !clk_hw_is_prepared(clock_hw));
 	CHECK(!(readl(cif->base_addr) & BIT(0)) && !readl(cif->base_addr + 4));
 	req.count = 0;
 	CHECK(!vb2_reqbufs(q, &req));
@@ -399,7 +399,7 @@ static int emit_frame(struct rkcif_stream *s, unsigned int slot)
 
 	lockdep_assert_held(&s->vlock);
 	if (!vb2_is_streaming(&s->buf_queue) || !vb2_start_streaming_called(&s->buf_queue) ||
-	    s->stopping || pwdn || writes != 193 || slot > 1 ||
+	    s->stopping || front_idle() || writes != 193 || slot > 1 ||
 	    s->pix.width != 640 || s->pix.height != 480)
 		return -EINVAL;
 	buffer = s->buffers[slot];

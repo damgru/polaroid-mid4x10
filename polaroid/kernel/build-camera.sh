@@ -12,7 +12,7 @@ test -s "$out/drivers/media/platform/rockchip/rkcif/rockchip-cif.ko"
 [[ $(sha256sum < "$src" | cut -d' ' -f1) == 2775cce3ca6d103fa2cee3f06e154c7fb9452c8c24913a5d240b1d1f990654fd ]]
 dir="$out/camera"
 mkdir "$dir"
-cp "$here"/camera/*.c "$dir/"
+cp "$here"/camera/*.c "$here"/axp192/{camera-gpio,camera-pmic-test}.h "$dir/"
 # Preserve order, repeats and the active branch of Rockchip's tuning table.
 sed -n '/^static struct rk_sensor_reg sensor_init_data/,/SensorEnd/p' "$src" |
     cpp -P - | grep -E '^[[:space:]]*\{0x[[:xdigit:]]{2}, *0x[[:xdigit:]]{2}\},$' > "$dir/vga.inc"

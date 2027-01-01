@@ -1,0 +1,20 @@
+{
+  "tadu": 2,
+  "id": "t-ecdbf956-a10d-4235-8369-df9af32f7b15",
+  "title": "Recover GC0329 after failed powerdown and exercise the sensor through AXP192 in ARM QEMU",
+  "state": "done",
+  "category": "general",
+  "type": "task",
+  "priority": "high",
+  "kind": "task",
+  "created": "2027-01-01",
+  "started": "2027-01-01",
+  "assignees": [
+    "agent:codex"
+  ],
+  "closed": "2027-01-01",
+  "result": "Recover GC0329 after failed powerdown and exercise the sensor through AXP192 in ARM QEMU",
+  "evidence": [
+    "Old sensor module failed the injected persistent PWDN write error on reopen. New ARM standalone and CIF graph runs verified rear exclusion, error propagation, restart and paired Binder capture with simulated AXP192. Hardware disabled."
+  ]
+}

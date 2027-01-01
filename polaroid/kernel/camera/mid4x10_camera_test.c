@@ -10,29 +10,22 @@
 #include <linux/property.h>
 #include <media/v4l2-subdev.h>
 
-static int pwdn = 1, chip = 0xc0, fail_at = -1;
+#include "camera-pmic-test.h"
+
+static int chip = 0xc0, fail_at = -1;
 static unsigned int writes;
 static struct clk_hw *clock_hw;
 static const u8 expected[][2] = {
 #include "vga.inc"
 };
 
-static int set_pin(struct gpio_chip *gc, unsigned int offset, int value)
-{
-	if (!value && pwdn)
-		writes = 0;
-	pwdn = value;
-	return 0;
-}
+static struct fake_camera_pmic pmic = { .state = 0xff, .front_writes = &writes };
+static struct camera_gpio pins;
 
-static struct gpio_chip pins = {
-	.label = "virtual-camera",
-	.owner = THIS_MODULE,
-	.base = -1,
-	.ngpio = 1,
-	.direction_output = set_pin,
-	.set = set_pin,
-};
+static bool front_idle(void)
+{
+	return pmic.state & BIT(1);
+}
 
 static struct gpiod_lookup_table lookup = {
 	.table = {
@@ -44,7 +37,8 @@ static struct gpiod_lookup_table lookup = {
 static int transfer(struct i2c_adapter *bus, u16 addr, unsigned short flags,
 		    char rw, u8 reg, int size, union i2c_smbus_data *data)
 {
-	if (addr != 0x31 || size != I2C_SMBUS_BYTE_DATA || pwdn ||
+	if (addr != 0x31 || size != I2C_SMBUS_BYTE_DATA || front_idle() ||
+	    !(pmic.state & BIT(2)) ||
 	    !clk_hw_is_prepared(clock_hw))
 		return -ENXIO;
 	if (rw == I2C_SMBUS_READ) {
@@ -97,7 +91,7 @@ static int exercise(struct i2c_client *client)
 	static const int ids[] = { 0x42, -1, 0xc0, 0xc0, 0xc0 };
 	static const int results[] = { -ENODEV, -EIO, -EREMOTEIO, 0, 0 };
 
-	CHECK(client->dev.driver && sd && writes == 1 && pwdn);
+	CHECK(client->dev.driver && sd && writes == 1 && front_idle());
 	CHECK(!v4l2_subdev_call_state_active(sd, pad, set_fmt, &fmt));
 	CHECK(fmt.format.width == 640 && fmt.format.height == 480 &&
 	      fmt.format.code == MEDIA_BUS_FMT_YUYV8_2X8);
@@ -110,13 +104,31 @@ static int exercise(struct i2c_client *client)
 		ret = v4l2_subdev_enable_streams(sd, 0, 1);
 		CHECK(ret == results[i]);
 		if (!ret) {
-			CHECK(!pwdn && writes == 193 && v4l2_subdev_is_streaming(sd));
+			CHECK(!front_idle() && writes == 193 && v4l2_subdev_is_streaming(sd));
 			CHECK(!v4l2_subdev_disable_streams(sd, 0, 1));
 		} else {
 			CHECK(writes == (i == 2 ? 80 : 1));
 		}
-		CHECK(pwdn && !clk_hw_is_prepared(clock_hw) && !v4l2_subdev_is_streaming(sd));
+		CHECK(front_idle() && !clk_hw_is_prepared(clock_hw) && !v4l2_subdev_is_streaming(sd));
 	}
+	/* A busy rear line must block front sensor traffic. */
+	pmic.state &= ~BIT(2);
+	writes = 0;
+	CHECK(v4l2_subdev_enable_streams(sd, 0, 1) == -EBUSY);
+	CHECK(!writes && front_idle() && !clk_hw_is_prepared(clock_hw));
+	pmic.state |= BIT(2);
+	CHECK(!v4l2_subdev_enable_streams(sd, 0, 1));
+	pmic.fail_write = true;
+	CHECK(!v4l2_subdev_disable_streams(sd, 0, 1));
+	CHECK(!front_idle() && !clk_hw_is_prepared(clock_hw));
+	CHECK(v4l2_subdev_enable_streams(sd, 0, 1) == -EIO);
+	CHECK(!front_idle() && !clk_hw_is_prepared(clock_hw) && writes == 193);
+	pmic.fail_write = false;
+	CHECK(!v4l2_subdev_enable_streams(sd, 0, 1));
+	CHECK(!front_idle() && writes == 193);
+	CHECK(!v4l2_subdev_disable_streams(sd, 0, 1));
+	CHECK(pmic.state == 0xff && !clk_hw_is_prepared(clock_hw));
+	pr_info("GC0329 AXP192 peer exclusion and powerdown recovery verified\n");
 	pr_info("GC0329 VGA YUYV verified: ID, read/write faults, two restarts\n");
 	return 0;
 }
@@ -136,6 +148,7 @@ static int __init test_camera(void)
 	};
 	struct i2c_client *client;
 	struct clk_lookup *ref;
+	struct regmap *map;
 	static char name[32];
 	int ret;
 
@@ -145,9 +158,18 @@ static int __init test_camera(void)
 	if (ret)
 		return ret;
 	snprintf(name, sizeof(name), "%d-0031", adapter.nr);
-	ret = gpiochip_add_data(&pins, NULL);
-	if (ret)
+	map = regmap_init(&adapter.dev, NULL, &pmic, &fake_config);
+	if (IS_ERR(map)) {
+		ret = PTR_ERR(map);
 		goto del_bus;
+	}
+	ret = camera_gpio_setup(&pins, &adapter.dev, map);
+	if (ret)
+		goto del_map;
+	pins.chip.label = "virtual-camera";
+	ret = gpiochip_add_data(&pins.chip, &pins);
+	if (ret)
+		goto del_map;
 	lookup.dev_id = name;
 	gpiod_add_lookup_table(&lookup);
 	clock_hw = clk_hw_register_fixed_rate(NULL, "virtual-mclk", NULL, 0, 24000000);
@@ -187,7 +209,9 @@ del_clk:
 	clk_hw_unregister_fixed_rate(clock_hw);
 del_gpio:
 	gpiod_remove_lookup_table(&lookup);
-	gpiochip_remove(&pins);
+	gpiochip_remove(&pins.chip);
+del_map:
+	regmap_exit(map);
 del_bus:
 	i2c_del_adapter(&adapter);
 	return ret;

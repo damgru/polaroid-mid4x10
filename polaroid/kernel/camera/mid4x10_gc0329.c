@@ -14,6 +14,7 @@ struct gc0329 {
 	struct media_pad pad;
 	struct clk *mclk;
 	struct gpio_desc *pwdn;
+	bool retry_pwdn;
 };
 
 static const u8 vga[][2] = {
@@ -24,6 +25,7 @@ static int power_off(struct gc0329 *cam)
 {
 	int ret = gpiod_set_value_cansleep(cam->pwdn, 1);
 
+	cam->retry_pwdn = ret != 0;
 	clk_disable_unprepare(cam->mclk);
 	return ret;
 }
@@ -33,6 +35,16 @@ static int power_on(struct gc0329 *cam)
 	struct i2c_client *client = v4l2_get_subdevdata(&cam->sd);
 	int ret;
 
+	/* A failed stop may have left the sensor active on the shared bus.
+	 * Restore the idle latch before supplying MCLK again.
+	 */
+	if (cam->retry_pwdn) {
+		ret = gpiod_set_value_cansleep(cam->pwdn, 1);
+		if (ret)
+			return ret;
+		cam->retry_pwdn = false;
+		msleep(20);
+	}
 	ret = clk_prepare_enable(cam->mclk);
 	if (ret)
 		return ret;

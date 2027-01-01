@@ -687,6 +687,9 @@ def main():
                                 print(line.decode())
                 if args.camera_gralloc:
                     markers.append(b"CIF flexible gralloc import verified")
+                recovery = b"GC0329 AXP192 peer exclusion and powerdown recovery verified"
+                if recovery in (args.input / "camera/mid4x10_camera_test.ko").read_bytes():
+                    markers.append(recovery)
                 markers.append(b"GC0329 VGA YUYV verified: ID, read/write faults, two restarts")
             if args.health_loop:
                 alarms = re.findall(rb"HealthLoop alarm ([0-9]+) seconds", log)

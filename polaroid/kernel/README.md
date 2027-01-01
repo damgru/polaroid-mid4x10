@@ -3232,13 +3232,28 @@ The build checks the sensor source SHA-256 before preprocessing the active
 192-write VGA table. The sensor requires an active-high powerdown line
 and a 24 MHz clock. Each stream start rechecks the ID before programming
 the sensor. The QEMU-only test module creates an I2C adapter, a clock
-and a GPIO. It checks V4L2 format negotiation to 640x480 YUYV, a wrong
+and the camera GPIO provider backed by a simulated AXP192 regmap.
+It checks V4L2 format negotiation to 640x480 YUYV, a wrong
 ID, an ID read failure, a mid-table failure and two stream start/stop
 cycles. All passed with the ARM Android 17 bootstrap runtime at 512 MiB.
 The same kernel passed the stock-layout virtual SD boot test with a
 9453568-byte legacy image in a 12582912-byte slot. The sensor modules
 were loaded separately in the QEMU probe. The expected writes use the same reference table. This tests
 transport and cleanup, not optical output or tuning quality.
+
+**Recovery after a failed stop.** A lost powerdown write can leave the
+front sensor selected even after its clock stops. The driver now retries
+the idle level before enabling MCLK again. A persistent error fails the
+new request. After a successful retry the driver waits 20 ms before
+restarting. This delay is provisional pending electrical measurements.
+The test refuses front sensor access while the rear latch is active.
+It then injects a failed stop, keeps the fault through one reopen and
+checks the entire register sequence after clearing the fault. The older
+sensor module failed the reopen check. Both the standalone and CIF
+graph ARM runs passed with the updated sensor, including paired YUV
+and JPEG capture in the graph run. Look for
+`GC0329 AXP192 peer exclusion and powerdown recovery verified` when
+using newly built test modules. Older modules lack this check.
 
 **Clock conflict.** The stock DT selects CIF output at CRU 0xb8 bit 7
 (CLKSEL_CON29) with a divider in bits 6:2. In Linux 7.3.9 the CIF output
