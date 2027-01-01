@@ -2,7 +2,7 @@
   "tadu": 2,
   "id": "t-84165eea-c8b4-4d54-85a1-f572b49003ee",
   "title": "Prevent late FUSE session dispatch with a closed descriptor after Android storage bind timeout",
-  "state": "in_progress",
+  "state": "done",
   "category": "general",
   "type": "task",
   "priority": "high",
@@ -15,5 +15,10 @@
   "notes": [
     "Extracted Android 17 wait and startSession methods reproduced two closed descriptor dispatches after interrupted and timed out binds on JDK 21. Optional frameworks/base patch reduced this to zero with a working retry. Deadline wrap, remaining budget, cancellation, connection replacement, late reply and remote error checks passed. Still needs services build and ARM replay.",
     "Rebuilt and inspected services.jar with the original Soong commands. R8 warned about minimum API 37. DEX waitForAsync has three nanoTime and two get calls, no thenCompose. Staged services.jar plus 57 ARM artifacts on a private snapshot with matching Bluetooth and ART, 33 changed contents across 2714 regular files. Service consistency and mixed-version rejection tests passed. ARM boot queued for session retry and cross-process Downloads."
+  ],
+  "closed": "2027-01-01",
+  "result": "Prevent late FUSE session dispatch with a closed descriptor after Android storage bind timeout",
+  "evidence": [
+    "JDK regression eliminated two stale dispatches, production services.jar and 25 ARM dependent contexts checked. ARM guest recovered from one mount timeout with one session start. Finished user boot, checked 57600 pixels in two app processes, deleted PNG. Notification timeout remains separate."
   ]
 }

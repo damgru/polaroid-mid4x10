@@ -141,6 +141,14 @@ all 614,400 output pixels across both slots with scalar BT.601 and reject
 corruption at 24 positions across the planes. The table predates this
 change. Real camera images must never use this periodic conversion.
 
+After this change the four-core ARMv7 guest passed all five sessions
+in one boot. Live verification and replay agreed. The clients bound in
+461, 669, 546, 650 and 1115 ms respectively. The third session delivered
+45 verified YUV frames. The fourth delivered a matched YUV and JPEG pair.
+The final session verified 33 frames and both 307200-pixel window samples.
+All five clients disconnected. The [LVDS capture](../../gallery/camera2-repeat.png)
+shows REPEAT. Counts vary between runs and do not measure display rate.
+
 ### Five sessions per boot
 
 Use `--dw-camera-all` with `--dw-camera2 PROVIDER APK` and the JPEG

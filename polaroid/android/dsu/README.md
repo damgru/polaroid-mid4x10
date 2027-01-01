@@ -18,7 +18,7 @@ disposable copy of the app sources for testing.
 
 ~~~sh
 python3 -B polaroid/android/dsu/check.py "$AOSP" --out "$OUT"
-git -C "$PRIVATE_AOSP/frameworks/base/packages/DynamicSystemInstallationService" apply \
+git -C "$PRIVATE_AOSP/frameworks/base" apply --directory=packages/DynamicSystemInstallationService \
     "$PWD/polaroid/android/dsu/idle.patch"
 # In the configured private AOSP shell
 m DynamicSystemInstallationService systemimage
@@ -29,5 +29,14 @@ states each, including lookup and Binder failures. The full modified
 receiver compiled against the product JARs. The receiver process itself
 still starts. The extra manager calls run on its main thread. The state
 can change after the check, so verify idle, installed, running and
-concurrent installation cases before considering adoption. ARM execution
-of this branch remains untested. Rebuild without the patch to revert.
+concurrent installation cases before considering adoption. Rebuild without the patch to revert.
+
+The API 37 product build ran the matching Soong javac, Jar Jar, merge,
+R8, alignment and signing commands in a private overlay. R8 warned it
+supports minimum API levels through 36. The product still targets 37.
+Both APKs were 151868 bytes and passed v3 verification with the same
+signer. Only classes.dex changed among ZIP entries. DEX inspection
+confirmed both state queries before startServiceAsUser. The private
+image changed only the APK and its ARM ODEX and VDEX. Both original
+and replacement sets passed ART checks and all six single-file swaps
+were rejected. e2fsck passed. Runtime behavior remains to be verified.

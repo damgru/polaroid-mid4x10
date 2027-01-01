@@ -2,7 +2,7 @@
   "tadu": 2,
   "id": "t-6a0b2eca-6589-41e8-b695-1650c4d96571",
   "title": "Reduce Camera2 synthetic preview validation cost after ARMv7 exhausted the 64-frame queue",
-  "state": "in_progress",
+  "state": "done",
   "category": "general",
   "type": "task",
   "priority": "high",
@@ -14,5 +14,10 @@
   ],
   "notes": [
     "Enabled-Recents control exceeded 64 images. Kept the bound and every YUV check, converted only the first 256 periodic columns per row. Host compared 614400 output colors and rejected 24 corruptions. API 37 v3 APK staged on checked ext4 VM. ARM replay queued."
+  ],
+  "closed": "2027-01-01",
+  "result": "Reduce Camera2 synthetic preview validation cost after ARMv7 exhausted the 64-frame queue",
+  "evidence": [
+    "API 37 ARMv7 QEMU passed five sessions live and replay. Repeat 45, paired YUV and JPEG, window 33 with both 307200-pixel checks and five disconnects. Gallery updated from inspected full LVDS frame. 31 tests passed, one fixture skipped."
   ]
 }

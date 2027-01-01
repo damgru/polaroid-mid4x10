@@ -17,11 +17,12 @@ Odczyt całego ekranu LVDS zakończył się wcześniej, na etapie konfiguracji.
 
 ## Pięć sesji w jednym rozruchu
 
-`camera2-repeat.png` pochodzi z pierwszego pełnego przejścia pięciu sesji.
-Panel nadal pokazywał ekran REPEAT, gdy test rozpoczynał ostatnią sesję.
-Liczba 8 na pasku to minimum wymagane przez test. Aplikacja sprawdziła
-52 klatki w trybie REPEAT. Odbiór kolejnych 12 i porównanie pikseli
-w ostatniej sesji potwierdził log aplikacji. Zrzut pokazuje jeden wzór.
+`camera2-repeat.png` pokazuje podgląd po optymalizacji przeliczania wzoru
+testowego na RGB. Liczba 8 na pasku to minimum wymagane przez test.
+Aplikacja sprawdziła 45 klatek w trybie REPEAT. W ostatniej sesji
+odebrała 33 klatki i porównała dwa wzory w oknie za pomocą PixelCopy.
+Odczyt ekranu LVDS pokazał podgląd REPEAT, a następnie ekran startowy
+kolejnego procesu. Liczby klatek pochodzą z logu aplikacji.
 
 ## Powrót obrazu po błędzie podglądu
 

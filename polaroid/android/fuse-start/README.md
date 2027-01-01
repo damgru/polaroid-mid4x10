@@ -205,3 +205,22 @@ the same R8 API warning as the bind-only build. DEX inspection found the
 identity guard in the disconnect path and both timed waits in waitForAsync.
 The staged 2 GiB ext4 image passed e2fsck, all 25 service context checks
 and guest script readback. This is preparation for a runtime test.
+
+### ARM bind-only retry and Downloads
+
+The private four-core Android 17 ARMv7 guest with bind.patch and 1 GiB RAM
+finished the user 0 boot callback. The first mount timed out at +21.177 s.
+A second request at +50.599 s was followed by service connection at
++77.378 s, one session start at +78.014 s and the FUSE thread at +79.209 s.
+The volume notification still timed out at +99.407 s. Java confirmed
+primary recovery at +107.731 s with 17,693 ms total setup time. These
+times use the first mount request as origin.
+
+The Downloads probe then published a PNG and a second app process read
+and deleted it. Both verified 57,600 pixels. Replay with
+`python3 -B polaroid/storage_trace.py "$PRIVATE/normal.log"` and
+`python3 -B polaroid/check_download_probe.py "$PRIVATE/normal.log"`.
+The successful retry shows storage became usable on this boot. The log
+cannot establish whether a closed descriptor was ever sent to Binder.
+The JDK regression covers that distinction. This boot did not include
+disconnect.patch or the deliberate provider restart.

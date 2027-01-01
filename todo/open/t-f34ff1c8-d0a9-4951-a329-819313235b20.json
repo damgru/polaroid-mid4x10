@@ -16,6 +16,7 @@
     "Staged guarded public loop test on API 37 userdebug copy. Real ext4 readback, duplicate rejection and simulated remount checks passed. Await disposable DW VM results, including removal and storage logs.",
     "Added separate strict replay for public MediaProvider attach, native LevelDB open and Java success on both mounts. Negative tests reject primary-only events, mixed identifiers, foreign threads and incomplete sessions.",
     "First ARM run completed boot, then app_process aborted before disk creation because the serial shell predated derive_classpath. Added optional post-SurfaceFlinger classpath refresh before live logging and a fail-closed guest check. 93 host tests passed, 42 fixture skips. Fresh VM queued.",
-    "ARM guest with refreshed classpath failed between guest and disk creation. Added bounded per-command status markers and reject failed final inventory even after matching output. 64 tests passed, 21 skipped. New VM running with initial stderr markers. Later fd preservation across remount tested on host only."
+    "ARM guest with refreshed classpath failed between guest and disk creation. Added bounded per-command status markers and reject failed final inventory even after matching output. 64 tests passed, 21 skipped. New VM running with initial stderr markers. Later fd preservation across remount tested on host only.",
+    "Previous guest terminated with status 143 before the probe. Process exit and released card verified. Restarted a fresh guest with the current script including status reporting after remount."
   ]
 }
