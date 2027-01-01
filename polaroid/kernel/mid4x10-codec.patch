@@ -7,13 +7,14 @@
 -#include <linux/rockchip/grf.h>
 @@ -31 +29,0 @@
 -#include <asm/dma.h>
-@@ -111,0 +110 @@
+@@ -111,0 +110,2 @@
 +	bool capture_fault;
-@@ -117 +115,0 @@
++	bool playback_fault;
+@@ -117 +116,0 @@
 -	struct delayed_work init_delayed_work;
-@@ -138 +135,0 @@
+@@ -138 +136,0 @@
 -static struct workqueue_struct *rk312x_codec_workq;
-@@ -276,2 +273,5 @@
+@@ -276,2 +274,5 @@
 -	DBG("%s\n", __func__);
 -	regmap_write(rk312x_priv->regmap, RK312x_RESET, 0x00);
 +	int ret;
@@ -21,17 +22,149 @@
 +	ret = regmap_write(rk312x_priv->regmap, RK312x_RESET, 0x00);
 +	if (ret)
 +		return ret;
-@@ -279 +279 @@
+@@ -279 +280 @@
 -	regmap_write(rk312x_priv->regmap, RK312x_RESET, 0x43);
 +	ret = regmap_write(rk312x_priv->regmap, RK312x_RESET, 0x43);
-@@ -281,2 +281 @@
+@@ -281,2 +282 @@
 -
 -	return 0;
 +	return ret;
-@@ -606 +605 @@
+@@ -606 +606 @@
 -	if (!rk312x_priv) {
 +	if (!rk312x_priv || !rk312x_priv->component) {
-@@ -707,10 +706,5 @@
+@@ -621,10 +621,5 @@
+-	if (!rk312x_priv) {
+-		DBG("%s : rk312x_priv is NULL\n", __func__);
+-		return -EINVAL;
+-	}
+-
+-	DBG("%s : playback_path = %ld\n",
+-	    __func__, ucontrol->value.integer.value[0]);
+-
+-	ucontrol->value.integer.value[0] = rk312x_priv->playback_path;
+-
++	if (!rk312x_priv || !rk312x_priv->component)
++		return -ENODEV;
++	if (rk312x_priv->playback_fault)
++		return -EIO;
++	ucontrol->value.enumerated.item[0] = rk312x_priv->playback_path;
+@@ -633,0 +629,6 @@
++static bool rk312x_playback_local(unsigned int path)
++{
++	/* The MID profile has no local receiver or Bluetooth output. */
++	return path != OFF && path != RCV && path != BT;
++}
++
+@@ -637,10 +638,13 @@
+-	long int pre_path;
+-
+-	if (!rk312x_priv) {
+-		DBG("%s : rk312x_priv is NULL\n", __func__);
+-		return -EINVAL;
+-	}
+-
+-	if (rk312x_priv->playback_path ==
+-	    ucontrol->value.integer.value[0]) {
+-		DBG("%s : playback_path is not changed!\n", __func__);
++	struct rk312x_codec_priv *codec = rk312x_priv;
++	unsigned int next = ucontrol->value.enumerated.item[0];
++	unsigned int volume;
++	bool active;
++	int ret = 0;
++
++	if (!codec || !codec->component)
++		return -ENODEV;
++	if (next > RING_SPK_HP)
++		return -EINVAL;
++	if (codec->playback_fault && next != OFF)
++		return -EIO;
++	if (!codec->playback_fault && next == codec->playback_path)
+@@ -648 +651,0 @@
+-	}
+@@ -650,33 +653,9 @@
+-	pre_path = rk312x_priv->playback_path;
+-	rk312x_priv->playback_path = ucontrol->value.integer.value[0];
+-
+-	DBG("%s : set playback_path = %ld\n", __func__,
+-	    rk312x_priv->playback_path);
+-
+-	switch (rk312x_priv->playback_path) {
+-	case OFF:
+-		if (pre_path != OFF)
+-			rk312x_codec_power_down(RK312x_CODEC_PLAYBACK);
+-		break;
+-	case RCV:
+-		break;
+-	case SPK_PATH:
+-	case RING_SPK:
+-		if (pre_path == OFF) {
+-			rk312x_codec_power_up(RK312x_CODEC_PLAYBACK);
+-			snd_soc_component_write(rk312x_priv->component,
+-						0xb4, rk312x_priv->spk_volume);
+-			snd_soc_component_write(rk312x_priv->component,
+-						0xb8, rk312x_priv->spk_volume);
+-		}
+-		break;
+-	case HP_PATH:
+-	case HP_NO_MIC:
+-	case RING_HP:
+-	case RING_HP_NO_MIC:
+-		if (pre_path == OFF) {
+-			rk312x_codec_power_up(RK312x_CODEC_PLAYBACK);
+-			snd_soc_component_write(rk312x_priv->component,
+-						0xb4, rk312x_priv->hp_volume);
+-			snd_soc_component_write(rk312x_priv->component,
+-						0xb8, rk312x_priv->hp_volume);
++	active = rk312x_playback_local(codec->playback_path);
++	if (!rk312x_playback_local(next)) {
++		if (active || codec->playback_fault) {
++			ret = rk312x_codec_power_down(RK312x_CODEC_PLAYBACK);
++			codec->playback_fault = ret < 0;
++			if (ret < 0) {
++				codec->playback_path = OFF;
++				return ret;
++			}
+@@ -684,11 +663,19 @@
+-		break;
+-	case BT:
+-		break;
+-	case SPK_HP:
+-	case RING_SPK_HP:
+-		if (pre_path == OFF) {
+-			rk312x_codec_power_up(RK312x_CODEC_PLAYBACK);
+-			snd_soc_component_write(rk312x_priv->component,
+-						0xb4, rk312x_priv->spk_volume);
+-			snd_soc_component_write(rk312x_priv->component,
+-						0xb8, rk312x_priv->spk_volume);
++	} else {
++		/* A direct speaker/headphone switch also needs both gain writes. */
++		volume = next == HP_PATH || next == HP_NO_MIC ||
++			 next == RING_HP || next == RING_HP_NO_MIC ?
++			 codec->hp_volume : codec->spk_volume;
++		if (!active)
++			ret = rk312x_codec_power_up(RK312x_CODEC_PLAYBACK);
++		if (ret >= 0)
++			ret = snd_soc_component_write(codec->component, RK312x_HPOUTL_GAIN,
++						      volume);
++		if (ret >= 0)
++			ret = snd_soc_component_write(codec->component, RK312x_HPOUTR_GAIN,
++						      volume);
++		if (ret < 0) {
++			/* A partial stereo update invalidates an active route too. */
++			codec->playback_fault = rk312x_codec_power_down(RK312x_CODEC_PLAYBACK) < 0;
++			if (active)
++				codec->playback_path = OFF;
++			return ret;
+@@ -696,3 +682,0 @@
+-		break;
+-	default:
+-		return -EINVAL;
+@@ -700,2 +684,2 @@
+-
+-	return 0;
++	codec->playback_path = next;
++	return 1;
+@@ -707,10 +691,5 @@
 -	if (!rk312x_priv) {
 -		DBG("%s : rk312x_priv is NULL\n", __func__);
 -		return -EINVAL;
@@ -47,7 +180,7 @@
 +	if (rk312x_priv->capture_fault)
 +		return -EIO;
 +	ucontrol->value.enumerated.item[0] = rk312x_priv->capture_path;
-@@ -723,12 +717,3 @@
+@@ -723,12 +702,3 @@
 -	long int pre_path;
 -
 -	if (!rk312x_priv) {
@@ -63,7 +196,7 @@
 +	struct rk312x_codec_priv *codec = rk312x_priv;
 +	unsigned int next = ucontrol->value.enumerated.item[0];
 +	int ret;
-@@ -736,2 +721,8 @@
+@@ -736,2 +706,8 @@
 -	DBG("%s : set capture_path = %ld\n", __func__,
 -	    rk312x_priv->capture_path);
 +	if (!codec || !codec->component)
@@ -74,7 +207,7 @@
 +		return -EIO;
 +	if (!codec->capture_fault && next == codec->capture_path)
 +		return 0;
-@@ -739,12 +730,8 @@
+@@ -739,12 +715,8 @@
 -	switch (rk312x_priv->capture_path) {
 -	case MIC_OFF:
 -		if (pre_path != MIC_OFF)
@@ -95,7 +228,7 @@
 +			codec->capture_fault = ret < 0;
 +			if (ret < 0)
 +				return ret;
-@@ -752,8 +739,11 @@
+@@ -752,8 +724,11 @@
 -		break;
 -	case Hands_Free_Mic:
 -		if (pre_path == MIC_OFF) {
@@ -115,31 +248,37 @@
 +		if (ret < 0) {
 +			codec->capture_fault = rk312x_codec_power_down(RK312x_CODEC_CAPTURE) < 0;
 +			return ret;
-@@ -761,6 +750,0 @@
+@@ -761,6 +735,0 @@
 -		break;
 -	case BT_Sco_Mic:
 -		break;
 -
 -	default:
 -		return -EINVAL;
-@@ -768,2 +752,2 @@
+@@ -768,2 +737,2 @@
 -
 -	return 0;
 +	codec->capture_path = next;
 +	return 1;
-@@ -1234 +1218 @@
+@@ -1234 +1203 @@
 -		if (snd_soc_component_get_bias_level(component) == SND_SOC_BIAS_OFF) {
 +		if (snd_soc_dapm_get_bias_level(snd_soc_component_to_dapm(component)) == SND_SOC_BIAS_OFF) {
-@@ -1315 +1299 @@
+@@ -1315 +1284 @@
 -	case SND_SOC_DAIFMT_CBS_CFS:
 +	case SND_SOC_DAIFMT_CBC_CFC:
-@@ -1318 +1302 @@
+@@ -1318 +1287 @@
 -	case SND_SOC_DAIFMT_CBM_CFM:
 +	case SND_SOC_DAIFMT_CBP_CFP:
-@@ -1650 +1634 @@
+@@ -1650 +1619 @@
 -	int i;
 +	int i, ret;
-@@ -1672,6 +1656,6 @@
+@@ -1665 +1634 @@
+-			snd_soc_component_write(component,
++			ret = snd_soc_component_write(component,
+@@ -1667,0 +1637,2 @@
++			if (ret < 0)
++				return ret;
+@@ -1672,6 +1643,6 @@
 -			for (i = 0;
 -			     i < RK312x_CODEC_CAPTURE_POWER_UP_LIST_LEN;
 -			     i++) {
@@ -152,12 +291,12 @@
 +						capture_power_up_list[i].value);
 +				if (ret < 0)
 +					return ret;
-@@ -1700 +1684 @@
+@@ -1700 +1671 @@
 -	int i;
 +	int i, ret, first_error = 0;
-@@ -1714,0 +1699 @@
+@@ -1714,0 +1686 @@
 +		/* Attempt every shutdown write even if an earlier one failed. */
-@@ -1716,3 +1701,5 @@
+@@ -1716,3 +1688,5 @@
 -			snd_soc_component_write(component,
 -						capture_power_down_list[i].reg,
 -						capture_power_down_list[i].value);
@@ -166,12 +305,21 @@
 +					capture_power_down_list[i].value);
 +			if (ret < 0 && !first_error)
 +				first_error = ret;
-@@ -1719,0 +1707 @@
+@@ -1719,0 +1694 @@
 +		return first_error;
-@@ -1860 +1848 @@
+@@ -1724 +1699 @@
+-			snd_soc_component_write(component,
++			ret = snd_soc_component_write(component,
+@@ -1726,0 +1702,2 @@
++			if (ret < 0 && !first_error)
++				first_error = ret;
+@@ -1728 +1705 @@
+-
++		return first_error;
+@@ -1860 +1837 @@
 -					queue_delayed_work(rk312x_codec_workq,
 +					queue_delayed_work(system_freezable_wq,
-@@ -1943,0 +1932,14 @@
+@@ -1943,0 +1921,14 @@
 +static bool rk312x_mid_profile(const struct rk312x_codec_priv *codec)
 +{
 +	return codec->rk312x_for_mid == 1 && !codec->is_rk3128 &&
@@ -186,9 +334,9 @@
 +	rk312x_codec_work_capture_type = RK312x_CODEC_WORK_NULL;
 +}
 +
-@@ -1946 +1947,0 @@
+@@ -1946 +1936,0 @@
 -	unsigned int val=0;
-@@ -1948,8 +1949,2 @@
+@@ -1948,8 +1938,2 @@
 -	if (rk312x_priv->codec_hp_det) {
 -        /* disable hp det interrupt */
 -		regmap_read(rk312x_priv->grf, GRF_ACODEC_CON, &val);
@@ -199,16 +347,16 @@
 -	}
 +	/* MID suspend already resets the codec and restores SELECT_CURRENT. */
 +	rk312x_quiesce();
-@@ -1957,5 +1951,0 @@
+@@ -1957,5 +1940,0 @@
 -		cancel_delayed_work_sync(&capture_delayed_work);
 -
 -		if (rk312x_codec_work_capture_type != RK312x_CODEC_WORK_NULL)
 -			rk312x_codec_work_capture_type = RK312x_CODEC_WORK_NULL;
 -
-@@ -1967 +1957 @@
+@@ -1967 +1946 @@
 -		snd_soc_component_force_bias_level(component, SND_SOC_BIAS_OFF);
 +		snd_soc_dapm_force_bias_level(snd_soc_component_to_dapm(component), SND_SOC_BIAS_OFF);
-@@ -1972,63 +1961,0 @@
+@@ -1972,63 +1950,0 @@
 -static ssize_t gpio_show(struct kobject *kobj, struct kobj_attribute *attr,
 -			 char *buf)
 -{
@@ -272,10 +420,10 @@
 -	__ATTR(spk-ctl,  S_IRUGO | S_IWUSR,  gpio_show, gpio_store),
 -};
 -
-@@ -2051 +1978 @@
+@@ -2051 +1967 @@
 -		snd_soc_component_force_bias_level(component, SND_SOC_BIAS_STANDBY);
 +		snd_soc_dapm_force_bias_level(snd_soc_component_to_dapm(component), SND_SOC_BIAS_STANDBY);
-@@ -2056,16 +1982,0 @@
+@@ -2056,16 +1971,0 @@
 -static irqreturn_t codec_hp_det_isr(int irq, void *data)
 -{
 -	unsigned int val = 0;
@@ -292,12 +440,12 @@
 -	schedule_delayed_work(&rk312x_priv->hpdet_work, msecs_to_jiffies(20));
 -	return IRQ_HANDLED;
 -}
-@@ -2092 +2003 @@
+@@ -2092 +1992 @@
 -static void rk312x_delay_workq(struct work_struct *work)
 +static int rk312x_mid_init(struct snd_soc_component *component)
-@@ -2094 +2004,0 @@
+@@ -2094 +1993,0 @@
 -
-@@ -2096,41 +2005,0 @@
+@@ -2096,41 +1994,0 @@
 -	unsigned int val;
 -	struct rk312x_codec_priv *rk312x_codec;
 -	struct snd_soc_component *component;
@@ -339,7 +487,7 @@
 -		schedule_delayed_work(&rk312x_priv->hpdet_work, msecs_to_jiffies(100));
 -	}
 -
-@@ -2137,0 +2007,7 @@
+@@ -2137,0 +1996,7 @@
 +	ret = rk312x_reset(component);
 +	if (ret)
 +		return ret;
@@ -347,11 +495,11 @@
 +	if (ret)
 +		return ret;
 +	return snd_soc_component_write(component, RK312x_SELECT_CURRENT, 0x3e);
-@@ -2138,0 +2015 @@
+@@ -2138,0 +2004 @@
 +
-@@ -2145 +2021,0 @@
+@@ -2145 +2010,0 @@
 -	int i = 0;
-@@ -2147,3 +2023,4 @@
+@@ -2147,3 +2012,4 @@
 -	rk312x_codec->component = component;
 -	snd_soc_component_force_bias_level(component, SND_SOC_BIAS_OFF);
 -	clk_prepare_enable(rk312x_codec->pclk);
@@ -359,7 +507,7 @@
 +		return -EINVAL;
 +
 +	snd_soc_dapm_force_bias_level(snd_soc_component_to_dapm(component), SND_SOC_BIAS_OFF);
-@@ -2154,8 +2030,0 @@
+@@ -2154,8 +2019,0 @@
 -	rk312x_codec_workq = create_freezable_workqueue("rk312x-codec");
 -
 -	if (rk312x_codec_workq == NULL) {
@@ -368,7 +516,7 @@
 -		goto err__;
 -	}
 -
-@@ -2171,3 +2040,16 @@
+@@ -2171,3 +2029,17 @@
 -	snd_soc_add_component_controls(component, rk312x_snd_path_controls,
 -				       ARRAY_SIZE(rk312x_snd_path_controls));
 -	INIT_DELAYED_WORK(&rk312x_priv->init_delayed_work, rk312x_delay_workq);
@@ -388,7 +536,8 @@
 +	rk312x_codec->capture_path = MIC_OFF;
 +	rk312x_codec->capture_fault = false;
 +	rk312x_codec->playback_path = OFF;
-@@ -2177,14 +2059 @@
++	rk312x_codec->playback_fault = false;
+@@ -2177,14 +2049 @@
 -	schedule_delayed_work(&rk312x_priv->init_delayed_work, msecs_to_jiffies(3000));
 -	if (rk312x_codec->gpio_debug) {
 -		gpio_kobj = kobject_create_and_add("codec-spk-ctl", NULL);
@@ -404,50 +553,50 @@
 -		}
 -	}
 +	rk312x_codec->component = component;
-@@ -2193,0 +2063 @@
+@@ -2193,0 +2053 @@
 +	rk312x_codec->component = NULL;
-@@ -2207,0 +2078 @@
+@@ -2207,0 +2068 @@
 +	rk312x_quiesce();
-@@ -2216,6 +2086,0 @@
+@@ -2216,6 +2076,0 @@
 -	if (rk312x_priv->rk312x_for_mid) {
 -		cancel_delayed_work_sync(&capture_delayed_work);
 -
 -		if (rk312x_codec_work_capture_type != RK312x_CODEC_WORK_NULL)
 -			rk312x_codec_work_capture_type = RK312x_CODEC_WORK_NULL;
 -	}
-@@ -2225,0 +2091 @@
+@@ -2225,0 +2081 @@
 +	rk312x_priv->component = NULL;
-@@ -2249,0 +2116,5 @@
+@@ -2249,0 +2106,5 @@
 +static void rk312x_clear_priv(void *unused)
 +{
 +	rk312x_priv = NULL;
 +}
 +
-@@ -2256,0 +2128,4 @@
+@@ -2256,0 +2118,4 @@
 +	if (!of_machine_is_compatible("polaroid,midb147pce51") ||
 +	    !of_device_is_available(rk312x_np) || rk312x_priv)
 +		return -ENODEV;
 +
-@@ -2263,0 +2139,3 @@
+@@ -2263,0 +2129,3 @@
 +	ret = devm_add_action_or_reset(&pdev->dev, rk312x_clear_priv, NULL);
 +	if (ret)
 +		return ret;
-@@ -2281 +2159,3 @@
+@@ -2281 +2149,3 @@
 -	if (!IS_ERR_OR_NULL(rk312x->hp_ctl_gpio)) {
 +	if (IS_ERR(rk312x->hp_ctl_gpio))
 +		return PTR_ERR(rk312x->hp_ctl_gpio);
 +	if (rk312x->hp_ctl_gpio) {
-@@ -2288 +2168,3 @@
+@@ -2288 +2158,3 @@
 -	if (!IS_ERR_OR_NULL(rk312x->spk_ctl_gpio)) {
 +	if (IS_ERR(rk312x->spk_ctl_gpio))
 +		return PTR_ERR(rk312x->spk_ctl_gpio);
 +	if (rk312x->spk_ctl_gpio) {
-@@ -2356,0 +2239,4 @@
+@@ -2356,0 +2229,4 @@
 +	/* Only the MID profile without RK3128 IRQ or debug sysfs is supported. */
 +	if (!rk312x_mid_profile(rk312x))
 +		return -EINVAL;
 +
-@@ -2380,15 +2266,9 @@
+@@ -2380,15 +2256,9 @@
 -	rk312x->pclk = devm_clk_get(&pdev->dev, "g_pclk_acodec");
 -	if (IS_ERR(rk312x->pclk)) {
 -		dev_err(&pdev->dev, "Unable to get acodec pclk\n");
@@ -472,10 +621,10 @@
 +	ret = clk_set_rate(rk312x->mclk, 11289600);
 +	if (ret)
 +		return ret;
-@@ -2395,0 +2276,2 @@
+@@ -2395,0 +2266,2 @@
 +	/* Keep the settling interval outside the ASoC card registration lock. */
 +	msleep(3000);
-@@ -2398,12 +2279,0 @@
+@@ -2398,12 +2269,0 @@
 -
 -err__:
 -	platform_set_drvdata(pdev, NULL);
@@ -488,9 +637,9 @@
 -	DBG("%s\n", __func__);
 -	rk312x_priv = NULL;
 -	return 0;
-@@ -2414 +2283,0 @@
+@@ -2414 +2273,0 @@
 -	unsigned int val = 0;
-@@ -2421,9 +2290 @@
+@@ -2421,9 +2280 @@
 -	if (rk312x_priv->codec_hp_det) {
 -		/* disable hp det interrupt */
 -		regmap_read(rk312x_priv->grf, GRF_ACODEC_CON, &val);
@@ -501,7 +650,7 @@
 -	}
 -
 +	rk312x_quiesce();
-@@ -2438,8 +2298,0 @@
+@@ -2438,8 +2288,0 @@
 -	if (rk312x_priv->rk312x_for_mid) {
 -		cancel_delayed_work_sync(&capture_delayed_work);
 -		if (rk312x_codec_work_capture_type !=
@@ -510,8 +659,8 @@
 -					RK312x_CODEC_WORK_NULL;
 -	}
 -
-@@ -2454 +2307 @@
+@@ -2454 +2297 @@
 -	{ .compatible = "rockchip,rk3128-codec" },
 +	{ .compatible = "rockchip,rk3126-codec" },
-@@ -2466 +2318,0 @@
+@@ -2466 +2308,0 @@
 -	.remove = rk312x_platform_remove,

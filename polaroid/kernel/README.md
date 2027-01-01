@@ -2348,6 +2348,19 @@ of live streams on resume still require hardware tests. Both probe stages
 reject debug GPIO, RK3128, hardware jack detection and non-MID profiles.
 The test cannot validate real interrupt timing or analog signals.
 
+The MID Playback Path control now applies both channel gains on direct
+speaker/headphone switches. Analog power-up or gain failures trigger the
+complete shutdown sequence. A failed shutdown blocks reads and activation
+until a successful OFF retry. Existing control names and enumeration values
+are unchanged. Rebuild the external module against its matching kernel.
+Older HAL builds receive real ALSA errors with this module. With the old
+module, even a new client can still see false success.
+
+The host playback test injects errors at 22 startup and 13 shutdown writes,
+13 combined failures and four gain changes. The ARM module also loaded in
+the separate QEMU audio guest with stereo loopback at 44.1 and 48 kHz.
+The loopback device bypasses the analog circuit.
+
 The MID capture control now commits its enum after the register sequence.
 The original put callback changed the enum before attempting power-up.
 A failed ADC or gain write could therefore appear successful to the HAL.

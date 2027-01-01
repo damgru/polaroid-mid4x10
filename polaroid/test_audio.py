@@ -71,18 +71,24 @@ class CodecTest(unittest.TestCase):
         self.driver = Path(os.environ["AUDIO_BUILD"]) / "mid4x10-codec"
 
     def test_capture_register_failures(self):
+        self.check_register_failures("capture", "voice_call")
+
+    def test_playback_register_failures(self):
+        self.check_register_failures("playback", "capture")
+
+    def check_register_failures(self, route, following):
         source = read_local(self.driver / "rk312x_codec.c", 512 * 1024).decode()
         constants = [line for line in source.splitlines() if line.startswith("#define")
                      and line.split()[1] in {"OUT_VOLUME", "CAP_VOL", "WITH_CAP", "RK312x_CODEC_ALL",
                                              "RK312x_CODEC_PLAYBACK", "RK312x_CODEC_CAPTURE", "RK312x_CODEC_INCALL"}]
         power = source[source.index("static struct rk312x_reg_val_typ playback_power_up_list"):
                        source.index("static void  rk312x_codec_capture_work")]
-        controls = source[source.index("static int rk312x_capture_path_get("):
-                          source.index("static int rk312x_voice_call_path_get(")]
-        harness = Path(__file__).parent / "kernel/codec_capture_test.c"
+        controls = source[source.index(f"static int rk312x_{route}_path_get("):
+                          source.index(f"static int rk312x_{following}_path_get(")]
+        harness = Path(__file__).parent / f"kernel/codec_{route}_test.c"
         with tempfile.TemporaryDirectory() as tmp:
-            (Path(tmp) / "capture.inc").write_text("\n".join([*constants, power, controls]))
-            exe = Path(tmp) / "capture-test"
+            (Path(tmp) / f"{route}.inc").write_text("\n".join([*constants, power, controls]))
+            exe = Path(tmp) / f"{route}-test"
             subprocess.run(["cc", "-std=c11", "-Werror", "-I", tmp, "-I", self.driver,
                             harness, "-o", exe], check=True)
             subprocess.run([exe], check=True)

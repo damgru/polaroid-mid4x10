@@ -12,7 +12,7 @@ static struct rk312x_codec_priv {
 	int playback_active, capture_active, rk312x_for_mid, is_rk3128, codec_hp_det, gpio_debug;
 	int spk_ctl_gpio, hp_ctl_gpio, mute_delayed_work, hpdet_work;
 	int playback_path, capture_path;
-	bool capture_fault;
+	bool capture_fault, playback_fault;
 } mid = { .rk312x_for_mid = 1 }, *rk312x_priv = &mid;
 static int capture_delayed_work, rk312x_codec_work_capture_type;
 static int controls_result, reset_value, writes;
@@ -43,7 +43,8 @@ static int init_writes, fail_at;
 static void queue_pending_work(void)
 {
 	assert(mid.component && init_writes == 4);
-	assert(!mid.capture_fault && mid.capture_path == MIC_OFF && mid.playback_path == OFF);
+	assert(!mid.capture_fault && mid.capture_path == MIC_OFF);
+	assert(!mid.playback_fault && mid.playback_path == OFF);
 	mid.mute_delayed_work = mid.hpdet_work = capture_delayed_work = 1;
 	rk312x_codec_work_capture_type = 1;
 }
@@ -101,7 +102,7 @@ int main(void)
 	}
 	fail_at = 0;
 	mid.playback_path = mid.capture_path = 1;
-	mid.capture_fault = true;
+	mid.capture_fault = mid.playback_fault = true;
 	init_writes = 0;
 	assert(!rk312x_probe(&component));
 	queue_pending_work();
