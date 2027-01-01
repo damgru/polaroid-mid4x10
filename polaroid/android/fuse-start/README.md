@@ -432,3 +432,36 @@ with line numbers. An observation that detects completion during stack
 collection is discarded. Thread startup, scheduling and stack inspection
 can perturb timing. Keep both patches out of release builds and keep raw
 logs private.
+
+### Input device checks during display configuration
+
+In a disposable frameworks/base tree apply `input-config.patch` independently
+of either timing patch and rebuild services.jar and its preoptimized dependents.
+To compare both source loops against a clean tree run
+
+~~~sh
+python3 -B polaroid/android/fuse-start/check_input_config.py "$AOSP"
+~~~
+
+Android 17's DisplayContent asks InputReader whether a device may dispatch
+to the display. Each native call takes the reader lock. The patch checks
+the source masks and keyboard type first. It still checks routing for
+every device that can change the touch, navigation or keyboard result.
+Power keys alone cannot change it. This leaves input delivery, rotation
+requests and the physical lid check intact.
+
+The JDK harness compared 9,437,184 ordered cases including partial
+source masks, virtual and external devices, denied dispatch, permanent
+DPAD and non-touch displays. Configuration and both presence masks
+matched. The simulated power keys and touch pair needed one dispatch
+query instead of two. This does not establish a boot time improvement.
+
+In a separate unmodified-input quad ARMv7 control, the first bind took
+68,059 ms from the binding log to the bound log. ActivityManager reported
+67,721 ms at the end of process record creation during this interval.
+The nearby forced configuration took only 183 ms. The provider bound
+at +72,799 ms relative to the first mount request. Two mount timeouts
+preceded FUSE at +133,123 ms. A notification timed out at +144,247 ms,
+then primary recovery completed at +152,092 ms. The synchronous bind
+itself can delay the start of the framework's timed wait. These logs
+do not identify the lock owner during process creation.

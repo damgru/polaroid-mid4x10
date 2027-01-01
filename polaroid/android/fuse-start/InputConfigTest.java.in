@@ -1,0 +1,108 @@
+public class InputConfigTest {
+    record InputDevice(int getId, int getSources, int getKeyboardType, boolean isVirtual,
+                       boolean isExternal, boolean dispatch) {
+        static final int SOURCE_TOUCHSCREEN = 0x1002, SOURCE_DPAD = 0x201, SOURCE_TRACKBALL = 0x10004;
+        static final int KEYBOARD_TYPE_ALPHABETIC = 2;
+    }
+
+    static class Configuration {
+        static final int TOUCHSCREEN_NOTOUCH = 1, TOUCHSCREEN_FINGER = 3;
+        static final int KEYBOARD_NOKEYS = 1, KEYBOARD_QWERTY = 2;
+        static final int NAVIGATION_NONAV = 1, NAVIGATION_DPAD = 2, NAVIGATION_TRACKBALL = 3;
+        int touchscreen, keyboard, navigation;
+    }
+
+    static class WindowManagerPolicy {
+        static final int PRESENCE_INTERNAL = 1, PRESENCE_EXTERNAL = 2;
+    }
+
+    final InputConfigTest mWmService = this, mInputManager = this;
+    final int mDisplayId = 7;
+    boolean mIsTouchDevice, mHasPermanentDpad;
+    InputDevice[] pair = new InputDevice[2];
+    int calls;
+
+    InputDevice[] getInputDevices() { return pair; }
+
+    boolean canDispatchToDisplay(int id, int display) {
+        assert display == mDisplayId;
+        calls++;
+        return pair[id].dispatch();
+    }
+
+    record Result(int touch, int keys, int nav, int keyboardPresence, int navigationPresence) {}
+
+    Result before() {
+        Configuration config = new Configuration();
+        @BEFORE@
+        return new Result(config.touchscreen, config.keyboard, config.navigation,
+                          keyboardPresence, navigationPresence);
+    }
+
+    Result after() {
+        Configuration config = new Configuration();
+        @AFTER@
+        return new Result(config.touchscreen, config.keyboard, config.navigation,
+                          keyboardPresence, navigationPresence);
+    }
+
+    static InputDevice[] variants(int id) {
+        // Vary the class and device bits independently, including incomplete masks.
+        int[] bits = {1, 2, 4, 0x200, 0x1000, 0x10000};
+        InputDevice[] values = new InputDevice[64 * 3 * 8];
+        int n = 0;
+        for (int mask = 0; mask < 64; mask++) {
+            int sources = 0;
+            for (int i = 0; i < bits.length; i++) {
+                if ((mask & (1 << i)) != 0) sources |= bits[i];
+            }
+            for (int keys = 0; keys < 3; keys++) {
+                for (int flags = 0; flags < 8; flags++) {
+                    values[n++] = new InputDevice(id, sources, keys,
+                            (flags & 1) != 0, (flags & 2) != 0, (flags & 4) != 0);
+                }
+            }
+        }
+        return values;
+    }
+
+    int check() {
+        calls = 0;
+        Result expected = before();
+        int baseline = calls;
+        calls = 0;
+        Result actual = after();
+        assert expected.equals(actual) : pair[0] + " " + pair[1] + " " + expected + " " + actual;
+        assert calls <= baseline;
+        return baseline - calls;
+    }
+
+    void run() {
+        InputDevice[] left = variants(0), right = variants(1);
+        for (int mode = 0; mode < 4; mode++) {
+            mIsTouchDevice = (mode & 1) != 0;
+            mHasPermanentDpad = (mode & 2) != 0;
+            for (InputDevice a : left) {
+                pair[0] = a;
+                for (InputDevice b : right) {
+                    pair[1] = b;
+                    check();
+                }
+            }
+        }
+        pair[0] = new InputDevice(0, 0x101, 1, false, false, true); // GPIO keys
+        pair[1] = new InputDevice(1, 0x1002, 0, false, false, true);
+        assert check() == 1 && calls == 1;
+        pair[0] = new InputDevice(0, 0x101, 2, false, true, false);
+        assert check() == 0 && calls == 2;
+        pair[0] = new InputDevice(0, 0x201, 0, false, false, true);
+        pair[1] = new InputDevice(1, 0x10004, 0, false, true, true);
+        assert check() == 0 && calls == 2;
+        System.out.println("PASS " + (4 * left.length * right.length)
+                + " ordered combinations, GPIO and touchscreen dispatch checks reduced from 2 to 1");
+    }
+
+    public static void main(String[] args) {
+        new InputConfigTest().run();
+    }
+}

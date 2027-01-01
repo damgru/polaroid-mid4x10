@@ -1,0 +1,57 @@
+--- a/services/core/java/com/android/server/wm/DisplayContent.java
++++ b/services/core/java/com/android/server/wm/DisplayContent.java
+@@ -2933,33 +2933,41 @@
+                 continue;
+             }
+
++            // Avoid taking the native InputReader lock for devices such as
++            // power keys that cannot contribute to this configuration.
++            final int sources = device.getSources();
++            final boolean touch = mWmService.mIsTouchDevice
++                    && (sources & InputDevice.SOURCE_TOUCHSCREEN) == InputDevice.SOURCE_TOUCHSCREEN;
++            final boolean trackball =
++                    (sources & InputDevice.SOURCE_TRACKBALL) == InputDevice.SOURCE_TRACKBALL;
++            final boolean dpad = (sources & InputDevice.SOURCE_DPAD) == InputDevice.SOURCE_DPAD;
++            final boolean alphabetic =
++                    device.getKeyboardType() == InputDevice.KEYBOARD_TYPE_ALPHABETIC;
++            if (!touch && !trackball && !dpad && !alphabetic) {
++                continue;
++            }
++
+             // Check if input device can dispatch events to current display.
+             if (!mWmService.mInputManager.canDispatchToDisplay(device.getId(), mDisplayId)) {
+                 continue;
+             }
+
+-            final int sources = device.getSources();
+             final int presenceFlag = device.isExternal()
+                     ? WindowManagerPolicy.PRESENCE_EXTERNAL : WindowManagerPolicy.PRESENCE_INTERNAL;
+
+-            if (mWmService.mIsTouchDevice) {
+-                if ((sources & InputDevice.SOURCE_TOUCHSCREEN) == InputDevice.SOURCE_TOUCHSCREEN) {
+-                    config.touchscreen = Configuration.TOUCHSCREEN_FINGER;
+-                }
+-            } else {
+-                config.touchscreen = Configuration.TOUCHSCREEN_NOTOUCH;
+-            }
+-
+-            if ((sources & InputDevice.SOURCE_TRACKBALL) == InputDevice.SOURCE_TRACKBALL) {
++            if (touch) {
++                config.touchscreen = Configuration.TOUCHSCREEN_FINGER;
++            }
++
++            if (trackball) {
+                 config.navigation = Configuration.NAVIGATION_TRACKBALL;
+                 navigationPresence |= presenceFlag;
+-            } else if ((sources & InputDevice.SOURCE_DPAD) == InputDevice.SOURCE_DPAD
+-                    && config.navigation == Configuration.NAVIGATION_NONAV) {
++            } else if (dpad && config.navigation == Configuration.NAVIGATION_NONAV) {
+                 config.navigation = Configuration.NAVIGATION_DPAD;
+                 navigationPresence |= presenceFlag;
+             }
+
+-            if (device.getKeyboardType() == InputDevice.KEYBOARD_TYPE_ALPHABETIC) {
++            if (alphabetic) {
+                 config.keyboard = Configuration.KEYBOARD_QWERTY;
+                 keyboardPresence |= presenceFlag;
+             }

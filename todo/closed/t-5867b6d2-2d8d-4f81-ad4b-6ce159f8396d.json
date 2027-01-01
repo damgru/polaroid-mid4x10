@@ -1,0 +1,20 @@
+{
+  "tadu": 2,
+  "id": "t-5867b6d2-2d8d-4f81-ad4b-6ce159f8396d",
+  "title": "Avoid InputReader lock for irrelevant devices in screen configuration",
+  "state": "done",
+  "category": "general",
+  "type": "task",
+  "priority": "high",
+  "kind": "task",
+  "created": "2027-01-01",
+  "started": "2027-01-01",
+  "assignees": [
+    "agent:codex"
+  ],
+  "closed": "2027-01-01",
+  "result": "Avoid InputReader lock for irrelevant devices in screen configuration",
+  "evidence": [
+    "JDK replay of original and patched DisplayContent matched for 9437184 cases. GPIO + touchscreen dropped from two dispatch queries to one. Recompiled services.jar with D8 API level warning. Verified 58 staged files and 25 dependent services. Guest boot started, no latency claim."
+  ]
+}
