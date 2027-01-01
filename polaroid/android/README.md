@@ -3322,6 +3322,35 @@ The Android Image API exposes logical Y, Cb, Cr planes in both cases.
 Tests reject swapped chroma, a wrong luma stride and corruption of the
 last visible Cb sample. These checks validate the reader only.
 
+#### MediaCodec Image output for 32 pictures
+
+Build the optional APK with the same IDR and 31 dependent pictures as
+the ARMv7 libavc test. The additional 34 assets include separate SPS and
+PPS buffers. The default action and SURFACE continue to use the original
+four-picture stream. An older APK lacks the CHAIN action and cannot pass
+the new checker.
+
+```sh
+python3 -B polaroid/android/build_codec_probe.py "$AOSP" "$PROD" "$NEW_CODEC_OUT" --chain
+# Inside the disposable Android guest after installing the APK
+cmd activity start --user 0 -n org.mid4x10.codecprobe/.Probe -a org.mid4x10.codecprobe.CHAIN
+# Host, with uid and threadtime logs including events and main
+python3 -B polaroid/check_codec_probe.py --chain "$OLDER_LOG" "$NEWER_LOG"
+```
+
+For the automated installation workflow add `--vm-codec-chain` to
+`prepare_vm_copy.py --vm-wake --vm-install-codec AOSP PRODUCT` and
+`--dw-vm-codec-chain` to the corresponding `board_sd.py` run with
+`--dw-vm-wake --dw-vm-install-codec`. Do not combine with Surface mode.
+The installed APK, launch action, process identity, ordered 40 ms
+timestamps and EOS must agree. Each output Image must expose a 640×480
+crop and three YUV planes. The reader checks every visible sample using
+the plane position, row stride and pixel stride.
+
+Both APKs passed v3 verification and asset readback. Host tests exercised
+six plane layouts and FFmpeg output. A full guest result through the
+MediaCodec service is still pending.
+
 #### AVC output to a Surface
 
 In a separate fresh guest with the updated APK, wait for the user 0

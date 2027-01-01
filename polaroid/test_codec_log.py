@@ -18,6 +18,12 @@ ROWS = [WORK + msg + b"\n" for msg in (
     b"DECODER c2.android.avc.decoder", b"FRAME index=0 ptsUs=1000000", b"FRAME index=1 ptsUs=1100000",
     b"FRAME index=2 ptsUs=1200000", b"FRAME index=3 ptsUs=1300000", b"PASS AVC_YUV420_EOS")]
 GOOD = START + MAIN + b"".join(ROWS)
+CHAIN_WORK = WORK.replace(b"MidCodecProbe", b"MidChainProbe")
+CHAIN_FRAMES = [CHAIN_WORK + f"FRAME index={i} ptsUs={pts}\n".encode()
+                for i, pts in enumerate(range(1_000_000, 2_280_000, 40_000))]
+CHAIN_LOG = (START + MAIN.replace(b"MidCodecProbe", b"MidChainProbe")
+             + CHAIN_WORK + b"DECODER c2.android.avc.decoder\n"
+             + b"".join(CHAIN_FRAMES) + CHAIN_WORK + b"PASS AVC_CHAIN_YUV420_EOS\n")
 
 
 class CodecLogTest(unittest.TestCase):
@@ -29,6 +35,14 @@ class CodecLogTest(unittest.TestCase):
         self.assertEqual(installed_path(report), folder + "/base.apk")
         surface = report.replace(b"cmp=", b"act=org.mid4x10.codecprobe.SURFACE cmp=")
         self.assertEqual(installed_path(surface, surface=True), folder + "/base.apk")
+        chain = report.replace(b"cmp=", b"act=org.mid4x10.codecprobe.CHAIN cmp=")
+        self.assertEqual(installed_path(chain, chain=True), folder + "/base.apk")
+        for bad in (report, surface, chain.replace(b"cmp=", b"act=org.mid4x10.codecprobe.SURFACE cmp=")):
+            with self.assertRaises(ValueError):
+                installed_path(bad, chain=True)
+        for kwargs in ({}, {"surface": True}, {"chain": True, "surface": True}):
+            with self.assertRaises(ValueError):
+                installed_path(chain, **kwargs)
         with self.assertRaises(ValueError):
             installed_path(surface)
         with self.assertRaises(ValueError):
@@ -67,6 +81,18 @@ class CodecLogTest(unittest.TestCase):
                 with self.assertRaises(ValueError):
                     check_install(surface_data, b"fixture", log, surface=True)
 
+            status.write_bytes(chain)
+            chain_data = root / "chain.raw"
+            subprocess.run(["mkfs.ext4", "-q", "-d", image, chain_data, "16M"], check=True, capture_output=True)
+            check_install(chain_data, b"fixture", boot + CHAIN_LOG, chain=True)
+            for log in (CHAIN_LOG, boot + GOOD, boot + CHAIN_LOG.replace(b"PASS", b"FAIL")):
+                with self.assertRaises(ValueError):
+                    check_install(chain_data, b"fixture", log, chain=True)
+            with self.assertRaises(ValueError):
+                check_install(chain_data, b"fixture", boot + GOOD)
+            with self.assertRaises(ValueError):
+                check_install(data, b"fixture", boot + CHAIN_LOG, chain=True)
+
     def test_android_shell_install_stdin(self):
         # Android 17 parses an explicit trailing "-" as an unknown option.
         from prepare_vm_copy import codec_script
@@ -88,6 +114,7 @@ cmd() {
         "package install --user 0 -S 7") cmp - fixture || return 1; echo Success ;;
         "package path --user 0 org.mid4x10.codecprobe") echo package:fixture ;;
         "activity start --user 0 -n org.mid4x10.codecprobe/.Probe") echo started ;;
+        "activity start --user 0 -n org.mid4x10.codecprobe/.Probe -a org.mid4x10.codecprobe.CHAIN") echo chain ;;
         "activity start --user 0 -n org.mid4x10.codecprobe/.Probe -a org.mid4x10.codecprobe.SURFACE") echo surface ;;
         *) return 1 ;;
     esac
@@ -96,6 +123,14 @@ cmd() {
             subprocess.run(["sh"], input=shim + body, text=True, cwd=root, check=True)
             self.assertEqual((root / "install-codec.txt").read_text().splitlines(),
                              ["installing", "Success", "package:fixture", "launching", "started", "dispatched"])
+
+            with self.assertRaises(ValueError):
+                codec_script(surface=True, chain=True)
+            body = codec_script(chain=True).decode().replace("/data/local/tmp/", "./").replace(
+                "/system/etc/mid4x10-codec.bin", "./fixture")
+            subprocess.run(["sh"], input=shim + body, text=True, cwd=root, check=True)
+            self.assertEqual((root / "install-codec.txt").read_text().splitlines(),
+                             ["installing", "Success", "package:fixture", "launching", "chain", "dispatched"])
 
             body = codec_script(surface=True).decode().replace("/data/local/tmp/", "./").replace(
                 "/system/etc/mid4x10-codec.bin", "./fixture")
@@ -156,11 +191,41 @@ cmd() {
                     log.replace(b"1100000", b"1100001"), log.replace(b"PASS", b"FAIL")):
             self.assertFalse(passed(bad, surface=True))
 
+    def test_chain_order_timestamps_and_identity(self):
+        self.assertTrue(passed(CHAIN_LOG, chain=True))
+        self.assertFalse(passed(CHAIN_LOG))
+        self.assertFalse(passed(GOOD, chain=True))
+        self.assertFalse(passed(CHAIN_LOG, surface=True, chain=True))
+        self.assertFalse(passed(CHAIN_LOG, basic_input=True, chain=True))
+        before, after = CHAIN_FRAMES[15:17]
+        for bad in (CHAIN_LOG.replace(CHAIN_FRAMES[-1], b""), CHAIN_LOG.replace(after, after * 2),
+                    CHAIN_LOG.replace(before + after, after + before), CHAIN_LOG.replace(b"2240000", b"2240001"),
+                    CHAIN_LOG.replace(after, after.replace(b"195", b"197")),
+                    CHAIN_LOG.replace(b"avc.decoder", b"hevc.decoder"),
+                    CHAIN_LOG.replace(b"MidChainProbe", b"MidSurfaceProbe", 1),
+                    CHAIN_LOG.replace(b"AVC_CHAIN_YUV420_EOS", b"AVC_YUV420_EOS"),
+                    CHAIN_LOG.replace(b"PASS", b"FAIL"), CHAIN_LOG + MAIN):
+            self.assertFalse(passed(bad, chain=True))
+
+    def test_chain_cli(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            log = Path(tmp) / "logcat"
+            log.write_bytes(CHAIN_LOG)
+            cmd = [sys.executable, "-B", Path(__file__).with_name("check_codec_probe.py"), "--chain", log]
+            self.assertEqual(subprocess.check_output(cmd), b"PASS AVC_CHAIN_YUV420_EOS\n")
+            result = subprocess.run([*cmd, "--surface"], capture_output=True)
+            self.assertEqual(result.returncode, 2)
+            self.assertIn(b"--surface", result.stderr)
+            log.write_bytes(GOOD)
+            self.assertEqual(subprocess.run(cmd, capture_output=True).returncode, 2)
+
     def test_basic_input(self):
         pool = (STAMP + b"10075   182   199 D CCodecBufferChannel: [c2.android.avc.decoder#213] "
                 b"Using basic input block pool with poolID 0 => got 0 - OK (0)\n")
         log = GOOD.replace(MAIN, MAIN + pool)
         self.assertTrue(passed(log, basic_input=True))
+        chain = CHAIN_LOG.replace(CHAIN_WORK, pool + CHAIN_WORK, 1)
+        self.assertTrue(passed(chain, chain=True, basic_input=True))
         for bad in (b"", pool * 2, pool.replace(b"got 0", b"got 1"),
                     pool.replace(b"182", b"183"), pool.replace(b"10075", b"10076"),
                     pool.replace(b"avc", b"hevc"), pool.replace(b"OK (0)", b"BAD (1)"),

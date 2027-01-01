@@ -249,18 +249,21 @@ def append_property(work, tmp, fs, path, data, setting):
             "VM build.prop readback failed")
 
 
-def codec_script(*, surface=False):
+def codec_script(*, surface=False, chain=False):
+    require(not (surface and chain), "choose one codec output mode")
     script = (Path(__file__).parent / "ram/install_codec.sh").read_bytes()
-    if surface:
+    if surface or chain:
         launch = b'cmd activity start --user 0 -n "$pkg/.Probe"'
         require(script.count(launch) == 1, "unexpected codec launch command")
+        if chain:
+            return script.replace(launch, launch + b' -a "$pkg.CHAIN"')
         script = script.replace(launch, b"log -t VMcheck 'starting surface probe on AIDL' || exit 1\n"
                                 + launch + b' -a "$pkg.SURFACE"')
     return script
 
 
 def add_vm_logcat(work, tmp, *, wake=False, repeat=False, gesture=False, animator_scale=None,
-                  codec=None, codec_surface=False):
+                  codec=None, codec_surface=False, codec_chain=False):
     """Capture boot evidence inside a disposable userdebug guest's data overlay."""
     require(codec is None or (wake and not repeat), "codec installation requires a single --vm-wake")
     fs = software_guest(work)
@@ -289,8 +292,8 @@ def add_vm_logcat(work, tmp, *, wake=False, repeat=False, gesture=False, animato
                 append_property(work, tmp, fs, vendor, fs.contents(vendor), setting)
             require(codec2_properties(fs) == [CODEC2_AIDL], "conflicting Codec2 selection")
             require(not fs.read("stat", CODEC_PATH), "existing codec fixture")
-            probe.build(*codec, tmp / "apk")
-            script += codec_script(surface=codec_surface)
+            probe.build(*codec, tmp / "apk", chain=codec_chain)
+            script += codec_script(surface=codec_surface, chain=codec_chain)
         (tmp / "wake.sh").write_bytes(script)
     (tmp / "init.rc").write_bytes(updated)
     (tmp / "init-label").write_bytes(label)
@@ -748,7 +751,7 @@ def add_preopt(work, tmp, out):
 
 def prepare(source, output, *, lvds_egl=None, low_rate=False, preopt_out=None, widgets=None,
             vm_logcat=False, vm_wake=False, vm_render_other=False, vm_repeat=False, vm_gesture=False,
-            vm_animator_scale=None, vm_install_codec=None, vm_codec_memfd=False, vm_codec_surface=False,
+            vm_animator_scale=None, vm_install_codec=None, vm_codec_memfd=False, vm_codec_surface=False, vm_codec_chain=False,
             vm_timed_render_other=False, vm_skip_pulse=False, vm_launcher_speed=None, vm_sf_other=False,
             vm_layout_launcher=None, vm_shadow_layout_launcher=None, vm_systemui=None,
             vm_web_preopt=None, vm_wakeup_labels=False, vm_split_memfd=None, vm_single_queue=False,
@@ -770,6 +773,8 @@ def prepare(source, output, *, lvds_egl=None, low_rate=False, preopt_out=None, w
             "SurfaceFlinger comparison requires an existing no-pulse VM with default RenderEngine")
     require(not (low_rate and vm_skip_pulse), "skip pulse requires an existing animation")
     require(not (vm_render_other and vm_timed_render_other), "choose one RenderEngine profile")
+    require(not (vm_codec_surface and vm_codec_chain), "choose one codec output mode")
+    require(not vm_codec_chain or vm_install_codec is not None, "Chain needs --vm-install-codec")
     require(not vm_codec_surface or vm_install_codec is not None, "Surface needs --vm-install-codec")
     require(not vm_codec_memfd or vm_install_codec is not None, "memfd test requires --vm-install-codec")
     require(vm_install_codec is None or (vm_wake and not vm_repeat),
@@ -819,7 +824,8 @@ def prepare(source, output, *, lvds_egl=None, low_rate=False, preopt_out=None, w
             skip_pulse(work, tmp)
         if vm_logcat or vm_wake:
             add_vm_logcat(work, tmp, wake=vm_wake, repeat=vm_repeat, gesture=vm_gesture,
-                          animator_scale=vm_animator_scale, codec=vm_install_codec, codec_surface=vm_codec_surface)
+                          animator_scale=vm_animator_scale, codec=vm_install_codec,
+                          codec_surface=vm_codec_surface, codec_chain=vm_codec_chain)
         if vm_wakeup_labels:
             from vm_codec_policy import prepare_wakeup
             prepare_wakeup(work, tmp)
@@ -902,6 +908,8 @@ if __name__ == "__main__":
                         help="stage a split APK test for manual launch in a QEMU snapshot only")
     parser.add_argument("--vm-install-codec", nargs=2, type=Path, metavar=("AOSP", "PRODUCT"),
                         help="build a signed AVC test app and install it after the first --vm-wake")
+    parser.add_argument("--vm-codec-chain", action="store_true",
+                        help="include and launch the 32-picture MediaCodec probe")
     parser.add_argument("--vm-codec-surface", action="store_true",
                         help="use SurfaceView and PixelCopy in the installed AVC probe")
     parser.add_argument("--vm-wakeup-labels", action="store_true",
@@ -959,6 +967,7 @@ if __name__ == "__main__":
             vm_split_probe=args.vm_split_probe, vm_media_quota=args.vm_media_quota,
             vm_animator_scale=args.vm_animator_scale, vm_install_codec=args.vm_install_codec,
             vm_codec_memfd=args.vm_codec_memfd, vm_codec_surface=args.vm_codec_surface,
+            vm_codec_chain=args.vm_codec_chain,
             vm_precompiled_memfd=args.vm_precompiled_memfd,
             vm_wakeup_labels=args.vm_wakeup_labels, vm_split_memfd=args.vm_split_memfd)
     print("Private ext4 VM copy ready. Verify file contents again after edits.")

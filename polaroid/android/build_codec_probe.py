@@ -1,9 +1,10 @@
 #!/usr/bin/env python3
-"""Build a QEMU-only AVC probe with four locally generated Baseline frames."""
+"""Build a QEMU-only AVC probe with local four- and optional 32-picture Baseline streams."""
 import argparse
 from pathlib import Path
 import re
 import subprocess
+import sys
 import tempfile
 
 if __package__:
@@ -58,13 +59,29 @@ def host_tests(jdk):
         subprocess.run([jdk / "java", "-ea", "-cp", temp, "org.mid4x10.codecprobe.FramesTest"], check=True)
 
 
-def build(aosp, product, out):
-    build_fixture(aosp, product, out, SOURCE, APK, "Frames.java", host_tests, fixture())
+def chain_assets():
+    if not __package__:
+        sys.path.insert(0, str(SOURCE.parents[1]))
+    from ram import h264_frame
+    sps, pps = h264_frame.headers().split(b"\x00\x00\x00\x01\x68")
+    assets = {"chain-sps": sps, "chain-pps": b"\x00\x00\x00\x01\x68" + pps,
+              "chain-frame0": h264_frame.idr()}
+    for i in range(1, 32):
+        assets[f"chain-frame{i}"] = h264_frame.predicted(i)
+    return assets
+
+
+def build(aosp, product, out, *, chain=False):
+    assets = fixture()
+    if chain:
+        assets.update(chain_assets())
+    build_fixture(aosp, product, out, SOURCE, APK, "Frames.java", host_tests, assets)
 
 
 if __name__ == "__main__":
     parser = argparse.ArgumentParser(description=__doc__)
     for key in ("aosp", "product", "out"):
         parser.add_argument(key, type=Path)
+    parser.add_argument("--chain", action="store_true", help="include the 640x480 IDR and 31 P pictures")
     args = parser.parse_args()
-    build(args.aosp, args.product, args.out)
+    build(args.aosp, args.product, args.out, chain=args.chain)

@@ -77,7 +77,61 @@ public class FramesTest {
         }
     }
 
+    private static void chain(int plane, int stride, int step, int offset) {
+        int tile = plane == 0 ? 16 : 8;
+        int width = 40 * tile;
+        int height = 30 * tile;
+        int span = (width - 1) * step + 1;
+        int end = offset + (height - 1) * stride + span;
+        ByteBuffer storage = ByteBuffer.allocateDirect(end + 16);
+        // Padding, unused interleaved samples and the prefix are not pixels.
+        for (int i = 0; i < storage.capacity(); i++) storage.put(i, (byte) 0xf3);
+        ByteBuffer data = storage.asReadOnlyBuffer();
+        data.position(offset);
+        data.limit(end);
+        int replacement = new int[] {222, 44, 208}[plane];
+        for (int frame = 0; frame < 32; frame++) {
+            int left = frame == 0 ? 0 : width - frame * tile;
+            int right = frame == 0 ? width : left + tile;
+            for (int y = frame == 0 ? 0 : height - tile; y < height; y++) {
+                for (int x = left; x < right; x++) {
+                    int base = plane == 0 ? 16 + (7 * (y / 16) + 3 * (x / 16)) % 200 : 80 * plane;
+                    storage.put(offset + y * stride + x * step, (byte) (frame == 0 ? base : replacement));
+                }
+            }
+            Frames.checkChain(frame, plane, data, stride, step);
+            if (data.position() != offset || data.limit() != end) throw new AssertionError("cursor");
+            int stale = frame == 0 ? 1 : frame - 1;
+            reject(() -> Frames.checkChain(stale, plane, data, stride, step));
+        }
+        for (int pos : new int[] {offset, offset + 35 * stride + 7 * step, end - 1}) {
+            byte old = storage.get(pos);
+            storage.put(pos, (byte) (old ^ 1));
+            reject(() -> Frames.checkChain(31, plane, data, stride, step));
+            storage.put(pos, old);
+        }
+        if (plane != 0) reject(() -> Frames.checkChain(31, 3 - plane, data, stride, step));
+        reject(() -> Frames.checkChain(-1, plane, data, stride, step));
+        reject(() -> Frames.checkChain(32, plane, data, stride, step));
+        reject(() -> Frames.checkChain(31, -1, data, stride, step));
+        reject(() -> Frames.checkChain(31, 3, data, stride, step));
+        reject(() -> Frames.checkChain(31, plane, null, stride, step));
+        reject(() -> Frames.checkChain(31, plane, data, span - 1, step));
+        reject(() -> Frames.checkChain(31, plane, data, stride, 0));
+        reject(() -> Frames.checkChain(31, plane, data, stride, Integer.MAX_VALUE));
+        reject(() -> Frames.checkChain(31, plane, data, Integer.MAX_VALUE, step));
+        data.limit(end - 1);
+        reject(() -> Frames.checkChain(31, plane, data, stride, step));
+    }
+
     public static void main(String[] args) {
+        chain(0, 672, 1, 5);
+        chain(1, 320, 1, 0);
+        chain(2, 336, 1, 3);
+        chain(1, 672, 2, 4);
+        chain(2, 672, 2, 5);
+        chain(2, 1280, 4, 1);
+        System.out.println("PASS chain frames 0..31, padded YUV and interleaved chroma");
         surface();
         planar(384, 92160, 73728); // YV12 with right padding
         planar(320, 61440, 76800); // packed I420 copy

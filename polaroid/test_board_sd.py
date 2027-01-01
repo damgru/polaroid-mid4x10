@@ -323,6 +323,12 @@ class BoardSdTest(unittest.TestCase):
         with self.assertRaisesRegex(ValueError, "repeated audioserver"):
             qemu_early.check_vm_audio(samples.replace(b"init: Service 'audioserver'", b""))
 
+    def test_chain_requires_install_audit(self):
+        for surface, error in ((False, "Chain needs --dw-vm-install-codec"), (True, "choose one codec")):
+            with self.assertRaisesRegex(ValueError, error):
+                board_sd.assemble(Namespace(store_uboot=None, dw_vm_codec_surface=surface,
+                                            dw_vm_codec_chain=True), None)
+
     def test_surface_requires_install_audit(self):
         with self.assertRaisesRegex(ValueError, "Surface needs --dw-vm-install-codec"):
             board_sd.assemble(Namespace(store_uboot=None, dw_vm_codec_surface=True), None)

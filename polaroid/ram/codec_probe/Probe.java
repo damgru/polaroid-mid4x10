@@ -31,11 +31,14 @@ public final class Probe extends Activity {
     private Surface surface;
     private volatile boolean lost;
     private static final String NAME = "c2.android.avc.decoder";
+    private boolean chain;
     private String phase = "runtime";
 
     @Override public void onCreate(Bundle state) {
         super.onCreate(state);
         boolean render = "org.mid4x10.codecprobe.SURFACE".equals(getIntent().getAction());
+        chain = "org.mid4x10.codecprobe.CHAIN".equals(getIntent().getAction());
+        if (chain) tag = "MidChainProbe";
         if (render) tag = "MidSurfaceProbe";
         Log.i(tag, "START");
         if (render) {
@@ -67,7 +70,8 @@ public final class Probe extends Activity {
                         throw new IllegalStateException();
                 }
                 decode();
-                Log.i(tag, render ? "PASS AVC_SURFACE_PIXELCOPY_EOS" : "PASS AVC_YUV420_EOS");
+                Log.i(tag, chain ? "PASS AVC_CHAIN_YUV420_EOS" :
+                        render ? "PASS AVC_SURFACE_PIXELCOPY_EOS" : "PASS AVC_YUV420_EOS");
             } catch (IOException | InterruptedException | RuntimeException | LinkageError error) {
                 Log.e(tag, "FAIL " + phase + " " + error.getClass().getSimpleName());
             } finally {
@@ -122,9 +126,12 @@ public final class Probe extends Activity {
 
     private void decode() throws IOException, InterruptedException {
         phase = "configure";
-        MediaFormat format = MediaFormat.createVideoFormat("video/avc", 320, 192);
-        format.setByteBuffer("csd-0", asset("sps"));
-        format.setByteBuffer("csd-1", asset("pps"));
+        int count = chain ? 32 : 4;
+        String prefix = chain ? "chain-" : "";
+        MediaFormat format = MediaFormat.createVideoFormat("video/avc", chain ? 640 : 320, chain ? 480 : 192);
+        if (chain) format.setInteger(MediaFormat.KEY_MAX_INPUT_SIZE, 524288);
+        format.setByteBuffer("csd-0", asset(prefix + "sps"));
+        format.setByteBuffer("csd-1", asset(prefix + "pps"));
         if (surface == null) {
             format.setInteger(MediaFormat.KEY_COLOR_FORMAT,
                     MediaCodecInfo.CodecCapabilities.COLOR_FormatYUV420Flexible);
@@ -146,14 +153,14 @@ public final class Probe extends Activity {
             int sent = 0, received = 0;
             while (SystemClock.elapsedRealtime() < deadline) {
                 phase = "input";
-                if (sent <= 4) {
+                if (sent <= count) {
                     int in = codec.dequeueInputBuffer(50000);
                     if (in >= 0) {
                         ByteBuffer data = codec.getInputBuffer(in);
                         data.clear();
-                        if (sent < 4) data.put(asset("frame" + sent));
-                        codec.queueInputBuffer(in, 0, data.position(), Frames.pts(sent),
-                                sent == 4 ? MediaCodec.BUFFER_FLAG_END_OF_STREAM : 0);
+                        if (sent < count) data.put(asset(prefix + "frame" + sent));
+                        codec.queueInputBuffer(in, 0, data.position(), pts(sent),
+                                sent == count ? MediaCodec.BUFFER_FLAG_END_OF_STREAM : 0);
                         sent++;
                     }
                 }
@@ -164,7 +171,8 @@ public final class Probe extends Activity {
                 try {
                     if (info.size > 0) {
                         phase = "timestamp";
-                        Frames.timestamp(received, info.presentationTimeUs);
+                        if (received >= count || info.presentationTimeUs != pts(received))
+                            throw new IllegalStateException();
                         if (!render) checkImage(codec, out, received);
                     }
                 } finally {
@@ -177,7 +185,7 @@ public final class Probe extends Activity {
                 }
                 if ((info.flags & MediaCodec.BUFFER_FLAG_END_OF_STREAM) != 0) {
                     phase = "eos";
-                    if (sent != 5 || received != 4) throw new IllegalStateException();
+                    if (sent != count + 1 || received != count) throw new IllegalStateException();
                     codec.stop();
                     return;
                 }
@@ -189,17 +197,23 @@ public final class Probe extends Activity {
         }
     }
 
+    private long pts(int i) {
+        return chain ? 1000000L + i * 40000L : Frames.pts(i);
+    }
+
     private void checkImage(MediaCodec codec, int out, int received) {
         phase = "image";
         try (Image image = codec.getOutputImage(out)) {
             if (image == null || image.getFormat() != ImageFormat.YUV_420_888
-                    || !new Rect(0, 0, 320, 192).equals(image.getCropRect()))
+                    || !new Rect(0, 0, chain ? 640 : 320, chain ? 480 : 192).equals(image.getCropRect()))
                 throw new IllegalStateException();
             Image.Plane[] planes = image.getPlanes();
             if (planes.length != 3) throw new IllegalStateException();
             for (int p = 0; p < planes.length; p++) {
                 phase = "pixels" + p;
-                Frames.check(received, p, planes[p].getBuffer(),
+                if (chain) Frames.checkChain(received, p, planes[p].getBuffer(),
+                        planes[p].getRowStride(), planes[p].getPixelStride());
+                else Frames.check(received, p, planes[p].getBuffer(),
                         planes[p].getRowStride(), planes[p].getPixelStride());
             }
         }

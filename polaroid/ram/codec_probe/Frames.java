@@ -1,6 +1,7 @@
 package org.mid4x10.codecprobe;
 
 import java.nio.ByteBuffer;
+import java.util.Arrays;
 
 final class Frames {
     static long pts(int i) {
@@ -24,6 +25,57 @@ final class Frames {
                 if ((data.get(row + x * pixelStride) & 255) != expected)
                     throw new IllegalStateException("Pixel");
             }
+        }
+    }
+
+    // h264_frame.py emits one IDR followed by 31 P pictures. Each replaces
+    // one more macroblock on the bottom row, starting at the right edge.
+    static void checkChain(int frame, int plane, ByteBuffer data, int rowStride, int pixelStride) {
+        if (frame < 0 || frame > 31 || plane < 0 || plane > 2 || data == null)
+            throw new IllegalStateException("Chain frame or plane");
+        int tile = plane == 0 ? 16 : 8;
+        int width = 40 * tile;
+        int height = 30 * tile;
+        long span = (width - 1L) * pixelStride + 1;
+        if (pixelStride < 1 || (plane == 0 && pixelStride != 1) || rowStride < span
+                || (height - 1L) * rowStride + span > data.remaining())
+            throw new IllegalStateException("Chain plane layout");
+
+        // One bulk read per packed row avoids per-pixel direct buffer calls
+        // on ARM. The last row need not include any trailing padding.
+        ByteBuffer view = data.duplicate();
+        byte[] expected = new byte[width];
+        byte[] actual = new byte[width];
+        byte[] interleaved = pixelStride == 2 ? new byte[(int) span] : null;
+        for (int y = 0; y < height; y++) {
+            if (y % tile == 0) {
+                if (plane == 0) {
+                    for (int x = 0; x < width; x += tile) {
+                        int luma = 16 + (y / tile * 7 + x / tile * 3) % 200;
+                        Arrays.fill(expected, x, x + tile, (byte) luma);
+                    }
+                } else {
+                    Arrays.fill(expected, (byte) (plane == 1 ? 80 : 160));
+                }
+                if (y == height - tile) {
+                    int pcm = plane == 0 ? 222 : plane == 1 ? 44 : 208;
+                    Arrays.fill(expected, width - frame * tile, width, (byte) pcm);
+                }
+            }
+            int row = data.position() + y * rowStride;
+            if (pixelStride == 1) {
+                view.position(row);
+                view.get(actual);
+            } else if (pixelStride == 2) {
+                view.position(row);
+                view.get(interleaved);
+                for (int x = 0; x < width; x++) actual[x] = interleaved[2 * x];
+            } else {
+                for (int x = 0; x < width; x++)
+                    actual[x] = view.get(row + x * pixelStride);
+            }
+            if (!Arrays.equals(expected, actual))
+                throw new IllegalStateException("Chain pixels frame " + frame + " plane " + plane + " row " + y);
         }
     }
 
