@@ -512,7 +512,8 @@ def prepare(source, output, *, lvds_egl=None, low_rate=False, preopt_out=None, w
             vm_timed_render_other=False, vm_skip_pulse=False, vm_launcher_speed=None, vm_sf_other=False,
             vm_layout_launcher=None, vm_shadow_layout_launcher=None, vm_systemui=None,
             vm_web_preopt=None, vm_wakeup_labels=False, vm_split_memfd=None, vm_single_queue=False,
-            vm_split_probe=None, vm_media_quota=None, vm_download_probe=None, vm_precompiled_memfd=None):
+            vm_split_probe=None, vm_media_quota=None, vm_download_probe=None, vm_precompiled_memfd=None,
+            vm_avatar_preopt=None):
     require(not (vm_codec_memfd and vm_precompiled_memfd is not None),
             "choose one precompiled memfd policy source")
     require(not ((vm_wakeup_labels or vm_split_memfd is not None)
@@ -564,6 +565,9 @@ def prepare(source, output, *, lvds_egl=None, low_rate=False, preopt_out=None, w
         if vm_systemui is not None:
             from stage_systemui import stage
             stage(work, tmp, *vm_systemui)
+        if vm_avatar_preopt is not None:
+            import preopt_avatar
+            preopt_avatar.stage(work, tmp, vm_avatar_preopt)
         if vm_web_preopt is not None:
             import preopt_webprobe
             preopt_webprobe.stage(work, tmp, vm_web_preopt)
@@ -652,6 +656,8 @@ if __name__ == "__main__":
                         help="use the verified layout XML build with software fallback for missing icon shadows")
     parser.add_argument("--vm-systemui", type=Path, nargs=3, metavar=("PRODUCT", "APK", "APKSIGNER_JAR"),
                         help="replace SystemUI and regenerate its ARM pair on the priority VM")
+    parser.add_argument("--vm-avatar-preopt", type=Path, metavar="PRODUCT",
+                        help="correct AvatarPicker ARM loader order on a matching software VM")
     parser.add_argument("--vm-web-preopt", type=Path, metavar="PRODUCT",
                         help="preverify the installed MidWebProbe APK for a private ARM VM")
     parser.add_argument("--vm-skip-pulse", action="store_true",
@@ -665,6 +671,7 @@ if __name__ == "__main__":
             vm_repeat=args.vm_repeat, vm_gesture=args.vm_gesture, vm_skip_pulse=args.vm_skip_pulse,
             vm_single_queue=args.vm_single_queue,
             vm_launcher_speed=args.vm_launcher_speed, vm_sf_other=args.vm_sf_other,
+            vm_avatar_preopt=args.vm_avatar_preopt,
             vm_systemui=args.vm_systemui, vm_web_preopt=args.vm_web_preopt,
             vm_layout_launcher=args.vm_layout_launcher, vm_shadow_layout_launcher=args.vm_shadow_layout_launcher,
             vm_download_probe=args.vm_download_probe,

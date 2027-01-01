@@ -37,7 +37,7 @@ PATHS = set(TARGETS.values())
 PREFIX = "/system/framework/oat/arm/"
 LINE = re.compile(
     r"^(?P<ts>\d\d-\d\d \d\d:\d\d:\d\d\.\d{3,6})\s+"
-    r"(?:\S+\s+)?(?P<pid>\d+)\s+\d+\s+[ID]\s+"
+    r"(?:(?P<uid>\S+)\s+)?(?P<pid>\d+)\s+\d+\s+[ID]\s+"
     r"(?P<tag>PackageManager|ArtService|artd)\s*:\s+(?P<body>.*)$"
 )
 RESULT = re.compile(
@@ -75,8 +75,11 @@ LAUNCHER = "/system/system_ext/priv-app/Launcher3QuickStep"
 HOME_APK = LAUNCHER + "/Launcher3QuickStep.apk"
 
 
-def audit(lines, candidate, *, brief=False, touch=False, media_speed=False, web_launcher=None, web_preopt=False):
+def audit(lines, candidate, *, brief=False, touch=False, media_speed=False, web_launcher=None,
+          web_preopt=False, web_reuse=False):
     """Brief serial traces supply order only. Never infer an elapsed time from them."""
+    check(not web_reuse or (web_launcher == "verify" and not brief and not web_preopt),
+          "full reuse requires a first-boot WebView uid log with verify Launcher3")
     check(not web_preopt or web_launcher is not None, "web preopt requires a WebView launcher profile")
     if web_launcher is not None:
         check(candidate and not touch and web_launcher in ("verify", "speed"), "invalid WebView launcher profile")
@@ -86,6 +89,7 @@ def audit(lines, candidate, *, brief=False, touch=False, media_speed=False, web_
     results = {}
     art_pid = None
     proof_time = {}
+    other = {}
     seen = set()
     started = set()
     names = {path: name for name, path in TARGETS.items()}
@@ -110,6 +114,9 @@ def audit(lines, candidate, *, brief=False, touch=False, media_speed=False, web_
             continue
         position = i if brief else m["ts"]
         tag, body, pid = m.group("tag", "body", "pid")
+        if web_reuse and (body.startswith(("Starting boot dexopt", "Dexopting ", "Dexopt result:",
+                                          "GetBestInfo:", "Running dex2oat:"))):
+            check(m["uid"] == ("artd" if tag == "artd" else "1000"), "unexpected dexopt uid")
         # On the shared UART, a kernel or init message can follow a complete
         # result before logcat writes its newline. Never join split records.
         if brief and tag == "ArtService":
@@ -130,6 +137,20 @@ def audit(lines, candidate, *, brief=False, touch=False, media_speed=False, web_
                   reason + "unexpected or repeated ART batch")
             batch = position
         elif tag == "artd" and body.startswith("GetBestInfo: "):
+            if web_reuse and body.startswith("GetBestInfo: odex next to the dex file (/system/") \
+                    and not body.startswith("GetBestInfo: odex next to the dex file (" + PREFIX + "apex@") \
+                    and LAUNCHER + "/" not in body:
+                # SKIPPED also occurs for stale boot images and incorrect loader contexts.
+                row = re.fullmatch(r"GetBestInfo: odex next to the dex file "
+                                   r"\((/system/[\w./-]+)/oat/arm/([\w.-]+)\.odex\)"
+                                   r" is kOatUpToDate with filter '(?:verify|speed)' executable 'false'", body)
+                check(row and batch and position >= batch, reason + "stale or invalid system app artifact")
+                path = row[1] + "/" + row[2] + ".apk"
+                art_pid = art_pid or pid
+                check(art_pid == pid and path not in other and path not in results and path != probe,
+                      reason + "mixed, late or duplicate system app lookup")
+                other[path] = position
+                continue
             if web_preopt and WEB_ROOT + "/" in body:
                 target = WEB_APK
             elif probe and probe in body:
@@ -180,6 +201,8 @@ def audit(lines, candidate, *, brief=False, touch=False, media_speed=False, web_
             check(batch and server == pid and row, reason + "invalid ART result or boot scope")
             pkg, path, status, ms, cpu, size, before, flags = row.groups()
             check(path not in results and pkg not in results.values(), reason + "duplicate result")
+            if web_reuse and path in other:
+                check(other[path] <= position, reason + "late system app lookup")
             if path in expected_paths:
                 check(pkg == names[path] and not flags and path in seen and proof_time[path] <= position,
                       reason + "missing matching ART evidence for " + names[path])
@@ -202,7 +225,10 @@ def audit(lines, candidate, *, brief=False, touch=False, media_speed=False, web_
     check(seen == expected_paths and expected_paths <= results.keys() and NO_CODE in results
           and len(results) == batch_size, "incomplete batch: %d/%d results, %d/%d ART paths" %
           (len(results), batch_size, len(seen), len(expected_paths)))
-    from_system = len(prebuilt)
+    if web_reuse:
+        check(other.keys() == results.keys() - expected_paths - {NO_CODE} and len(other) == 74,
+              "missing or unrelated system app artifact")
+    from_system = len(prebuilt) + len(other)
     if brief:
         return results, {"apk_performed": len(started), "apk_from_system": from_system,
                          "dex2oat_wall_sum_ms": wall, "batch_to_last_result_s": None}
@@ -231,14 +257,23 @@ def compare_web(before, after):
 
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("--before", nargs="+", required=True, type=Path, help="oldest first")
+    source = parser.add_mutually_exclusive_group(required=True)
+    source.add_argument("--web-reuse", nargs="+", type=Path,
+                        help="require all 96 installed ARM app artifacts in one first-boot uid log, oldest first")
+    source.add_argument("--before", nargs="+", type=Path, help="oldest first")
     parser.add_argument("--after", nargs="+", type=Path, help="oldest first")
     parser.add_argument("--web-preopt", action="store_true",
                         help="compare two brief console logs with verify Launcher3 and only the second probe prebuilt")
     args = parser.parse_args()
+    if args.web_reuse and (args.after or args.web_preopt):
+        parser.error("--web-reuse takes one boot only")
     if args.web_preopt and not args.after:
         parser.error("--web-preopt requires --after")
     try:
+        if args.web_reuse:
+            _, report = audit(stream(args.web_reuse), True, web_launcher="verify", web_reuse=True)
+            print(json.dumps({"result": "PASS", **report}, indent=2))
+            return 0
         if args.web_preopt:
             print(json.dumps(compare_web(stream(args.before), stream(args.after)), indent=2))
             return 0

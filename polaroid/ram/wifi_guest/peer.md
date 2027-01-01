@@ -333,3 +333,32 @@ PID and rejects a logged content capture denial or slow lookup in that
 child. Keep the complete console and uid logcat from the same boot.
 Older providers may log child creation differently. The default checks
 remain available without this option.
+
+Two fresh ARM boots passed both the isolated renderer and full boot checks
+after this change. With the longer hwsim timeout, playback and the audio
+service continuity check passed together (731,180 frames submitted by the
+client). At default timing the peer sent the full file but the window
+still showed the play button. All 60 window samples missed the expected
+color. The disconnect followed the failure by 21 seconds.
+
+### Reusing ARM code after a framework rebuild
+
+Regenerate the preopt files against the new boot image, including custom
+Launcher3 and SystemUI builds, the actual Wi-Fi service JAR and APEX
+packages. A matching boot checksum alone cannot verify the class loader.
+On this software VM the merged AvatarPicker manifest requires
+android.test.base before the two optional window libraries. For this
+specific stale loader order, create a new private copy with the matching
+product tree and host dex2oat available, then audit fresh first-boot UID
+logs in chronological order.
+
+```sh
+python3 polaroid/prepare_vm_copy.py "$source_raw" "$fixed_raw" --vm-avatar-preopt "$product"
+python3 polaroid/check_preopt.py --web-reuse "$logs/logcat.002" "$logs/logcat.001" "$logs/logcat"
+```
+
+Include only rotations from that boot. The check rejected 95 valid app
+artifacts and one stale AvatarPicker even though ART skipped compilation.
+After repair all 96 were current. Of 98 packages, one had no code and only
+MidWebProbe ran dex2oat. The 23.1 seconds measured here cover that ART
+batch through its last result, excluding the rest of startup.

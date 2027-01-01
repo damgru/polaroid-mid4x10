@@ -1,0 +1,22 @@
+{
+  "tadu": 2,
+  "id": "t-ba4de087-149c-4a8e-bee7-9b7f12d986f3",
+  "title": "Rebuild stale ARM app preopt files after the Android 17 isolated renderer change",
+  "state": "done",
+  "category": "general",
+  "type": "task",
+  "priority": "high",
+  "created": "2027-01-01",
+  "started": "2027-01-01",
+  "assignees": [
+    "agent:codex"
+  ],
+  "notes": [
+    "Both boots using the new framework and ART images logged 96 stale app image checksum reports while the original had none in the equivalent early trace. Match the VM APKs before replacing artifacts."
+  ],
+  "closed": "2027-01-01",
+  "result": "Rebuild stale ARM app preopt files after the Android 17 isolated renderer change",
+  "evidence": [
+    "After regenerating matching pairs and correcting AvatarPicker, 152 ODEX headers matched, verify_desktop passed and first boot reported 96 kOatUpToDate app artifacts out of 96. Prior boot with stale AvatarPicker rejected at 95."
+  ]
+}

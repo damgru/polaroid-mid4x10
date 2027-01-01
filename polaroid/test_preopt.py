@@ -201,6 +201,40 @@ class AuditTests(unittest.TestCase):
             with self.assertRaises(ValueError):
                 audit(rows, True, brief=True)
 
+    def test_avatar_library_order(self):
+        from preopt_avatar import contexts
+        old, new = contexts({"/system/framework/android.test.base.jar": 10,
+                             "/system_ext/framework/androidx.window.extensions.jar": 20,
+                             "/system_ext/framework/androidx.window.sidecar.jar": 30})
+        self.assertTrue(old.endswith("#PCL[/system/framework/android.test.base.jar*10]}"))
+        self.assertEqual(new, "PCL[]{PCL[/system/framework/android.test.base.jar*10]#"
+                         "PCL[/system_ext/framework/androidx.window.extensions.jar*20]#"
+                         "PCL[/system_ext/framework/androidx.window.sidecar.jar*30]}")
+
+    def test_full_web_reuse_requires_actual_selection(self):
+        rows, _ = web_fixture("verify")
+        for n in range(1, 75):
+            i = next(i for i, row in enumerate(rows) if f"sample.app{n}]" in row)
+            rows.insert(i, rows[i].split("ArtService")[0] +
+                        f"artd    : GetBestInfo: odex next to the dex file (/system/app/Sample{n}/oat/arm/"
+                        f"Sample{n}.odex) is kOatUpToDate with filter 'verify' executable 'false'")
+        rows = [r.replace(" 1000 ", " artd ") if " I artd " in r else r for r in rows]
+
+        def verify(data):
+            return audit(data, True, web_launcher="verify", web_reuse=True)[1]
+
+        self.assertEqual(verify(rows)["apk_from_system"], 96)
+        i = next(i for i, row in enumerate(rows) if "Sample3.odex" in row)
+        for replacement in ([], [rows[i]] * 2, [rows[i].replace("697", "777")],
+                            [rows[i].replace(" artd ", " shell ", 1)],
+                            [rows[i].replace("Sample3.odex", "Other.odex")],
+                            [rows[i].replace("kOatUpToDate", "kOatBootImageOutOfDate")],
+                            [rows[i].replace("kOatUpToDate", "kOatContextOutOfDate")]):
+            with self.assertRaises(ValueError):
+                verify(rows[:i] + replacement + rows[i + 1:])
+        with self.assertRaises(ValueError):
+            verify(rows[:i] + [rows[i + 1], rows[i]] + rows[i + 2:])
+
     def test_pair(self):
         old, a = audit(fixture(False), False)
         new, b = audit(fixture(True), True)
