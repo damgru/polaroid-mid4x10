@@ -161,6 +161,16 @@ class StorageTraceTest(unittest.TestCase):
         for bad in (work.replace(b"80  80", b"80  81"), work.replace(b".\n", b"\n"), restart + work):
             self.assertNotIn((1002, "work-executor"), timeline(bound + REQUEST + bad))
 
+    def test_media_cold_markers_require_bound_main_thread_and_exact_message(self):
+        bound = b"119.000 123 666 I am_proc_bound: [0,80,com.android.providers.media.module]\n"
+        cold = b"".join(b"119.100 80 80 I MediaProvider: Media cold " + stage + b"\n"
+                        for stage in (b"app", b"jni", b"class", b"instance", b"ready"))
+        baseline = timeline(bound + REQUEST)
+        self.assertEqual(timeline(cold + bound + REQUEST), baseline)
+        for bad in (cold.replace(b"80 80", b"81 81"), cold.replace(b"80 80", b"80 81"),
+                    cold.replace(b"MediaProvider:", b"Other:"), cold.replace(b"\n", b" extra\n")):
+            self.assertEqual(timeline(bound + bad + REQUEST), baseline)
+
     def test_deferred_work_and_leveldb(self):
         bound = b"117.000  123 666 I am_proc_bound: [0,80,com.android.providers.media.module]\n"
         init = b"118.000  80 81 I WorkManagerInitializer: Work manager not initialised. Attempting to initialise.\n"
@@ -196,6 +206,17 @@ class StorageTraceTest(unittest.TestCase):
         log = base + marker + REQUEST
         self.assertEqual(timeline(log), expected[:-1] + measurements + expected[-1:])
         self.assertEqual(summary(log), summary(base + REQUEST))
+        cold = (b"119.100 80 80 I MediaProvider: Media cold app\n"
+                b"119.200 80 80 I MediaProvider: Media cold jni\n"
+                b"119.200 80 80 I MediaProvider: Media cold class\n"
+                b"119.400 80 80 I MediaProvider: Media cold instance\n")
+        ready = b"119.501 80 80 I MediaProvider: Media cold ready\n"
+        instrumented = bound + cold + attach + marker + ready + REQUEST
+        self.assertEqual(timeline(instrumented), [
+            (-998, "process-bound"), (-898, "media-app"), (-798, "media-jni-loaded"),
+            (-798, "media-class"), (-598, "media-instance"), (-498, "provider-attach"),
+            *measurements, (-497, "media-app-ready"), (0, "request")])
+        self.assertEqual(summary(instrumented), summary(log))
         worker = marker.replace(b"80 80", b"80 81")
         malformed = marker.replace(b"finish", b"extra")
         for bad in (worker, marker.replace(b"80 80", b"81 81"), marker.replace(b"MediaProvider", b"Other"),
@@ -305,8 +326,11 @@ class StorageTraceTest(unittest.TestCase):
         self.assertLess(len(secure_guest.STORAGE_LOG), 1024)
         args = shlex.split(secure_guest.STORAGE_LOG.decode())
         self.assertIn("DatabaseBackupAndRecovery:D", args)
+        self.assertIn("MediaProvider:V", args)
         pattern = re.compile(args[args.index("-e") + 1].replace("[[]", r"\["))
         for message in ("[0,33,org.mid4x10.camera2probe]", "[0,45,com.android.settings]",
+                        "Media cold app", "Media cold jni", "Media cold class",
+                        "Media cold instance", "Media cold ready",
                         "Provider startup us services=100 scanner=200 databases=300 picker=400 "
                         "helpers=500 volumes=600 appops=700 finish=800",
                         "Received db backup Fuse Daemon for: external_primary",

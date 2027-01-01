@@ -325,6 +325,26 @@ includes URI resolution setup and accounts for 47% of onCreate. Even
 eliminating that whole interval would not explain the delay before
 attachment. Separate process startup from picker work in comparisons.
 
+### Cold start before provider attachment
+
+Apply `media-cold.patch` in the same module after the startup timing
+patch. Rebuild the APEX and ARM preopt pair together. The existing
+storage trace command accepts both older logs and the extended format.
+Only exact messages from the bound media process on its main thread
+produce these additional timestamps.
+
+* `media-app` and `media-jni-loaded` bracket the load of fuse_jni. A
+  missing second mark alone cannot establish that the library failed.
+* `media-class` marks the first static block in MediaProvider.
+  `media-instance` runs after class initialization and superclass
+  construction, before the remaining instance initializers.
+* `media-app-ready` marks the end of the main application's onCreate.
+  It does not establish that the FUSE volume is mounted.
+
+Compare these marks with `process-bound` and `provider-attach` in one
+boot. Intervals include time off CPU and logging overhead. The markers
+carry no paths or media metadata and leave the readiness checks unchanged.
+
 ### Legacy projection patterns during provider class loading
 
 In packages/providers/MediaProvider apply `legacy-projection.patch` to

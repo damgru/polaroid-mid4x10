@@ -16,6 +16,11 @@ ROTATION_WAIT = re.compile(
 # These messages also occur in other processes. Require the exact user 0
 # process bound by ActivityManager and its main thread.
 PROVIDER_PHASES = {
+    (b"MediaProvider", b"Media cold app"): "media-app",
+    (b"MediaProvider", b"Media cold jni"): "media-jni-loaded",
+    (b"MediaProvider", b"Media cold class"): "media-class",
+    (b"MediaProvider", b"Media cold instance"): "media-instance",
+    (b"MediaProvider", b"Media cold ready"): "media-app-ready",
     (b"MediaProvider", b"Attached media from com.android.providers.media.module"): "provider-attach",
     (b"PickerSyncController", b"Cloud-Media-in-Photo-Picker feature is disabled during "
      b"PickerSyncController construction."): "picker-local",

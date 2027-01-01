@@ -1,0 +1,18 @@
+{
+  "tadu": 2,
+  "id": "t-0f7e584d-7b53-4872-a3ee-7fff9c24da75",
+  "title": "Measure MediaApplication FUSE JNI load and provider attachment before onCreate",
+  "state": "in_progress",
+  "category": "general",
+  "type": "task",
+  "priority": "high",
+  "kind": "task",
+  "created": "2027-01-01",
+  "started": "2027-01-01",
+  "assignees": [
+    "agent:codex"
+  ],
+  "notes": [
+    "ARM build verified with five markers, v3 signatures, only classes.dex changed in APK, identical libfuse_jni, regenerated ARM preopt, ext4 and region compare passed. Await cold boot timeline."
+  ]
+}
