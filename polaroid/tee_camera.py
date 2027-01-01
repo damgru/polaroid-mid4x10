@@ -85,10 +85,30 @@ def check_session(log, *, jpeg=False, repeat=False):
             "unexpected Camera2 connection order")
 
 
+MODE = re.compile(rb"^MID4X10-camera2-mode=([^\r\n]+)\r*\n", re.M)
+SUITE_END = re.compile(rb"^MID4X10-camera2-suite-end\r*\n", re.M)
+
+
+def check_suite(log):
+    starts = list(MODE.finditer(log))
+    ends = list(SUITE_END.finditer(log))
+    require([m[1] for m in starts] == [b"burst", b"jpeg", b"repeat"] and
+            len(ends) == 1 and starts[-1].end() < ends[0].start() and not SHELL_ERROR.search(log),
+            "incomplete Camera2 suite")
+    require(len(set(PID.findall(log))) == 3 and len(PID.findall(log)) == 3, "expected three Camera2 clients")
+    services = set()
+    for start, end in zip(starts, starts[1:] + ends):
+        part = log[start.end():end.start()]
+        check_session(part, jpeg=start[1] == b"jpeg", repeat=start[1] == b"repeat")
+        services.add(CONNECTED.search(part)[1])
+    require(len(services) == 1, "CameraService restarted between launches")
+
+
 class Camera:
-    def __init__(self, *, jpeg=False, repeat=False):
+    def __init__(self, *, jpeg=False, repeat=False, suite=False):
         self.offset = None
-        require(not (jpeg and repeat), "conflicting Camera2 modes")
+        self.suite = suite
+        require(sum((jpeg, repeat, suite)) <= 1, "conflicting Camera2 modes")
         self.jpeg = jpeg
         self.repeat = repeat
 
@@ -99,6 +119,10 @@ class Camera:
             from tee_image import verify_desktop
             verify_desktop(log)
             self.offset = len(log)
+            if self.suite:
+                stream.write(b"sh /system/etc/camera2_probe.bin suite || echo MID4X10-camera2-error\n")
+                stream.flush()
+                return False
             mode = b" jpeg" if self.jpeg else b" repeat" if self.repeat else b""
             stream.write(b"sh /system/etc/camera2_probe.bin" + mode + b" && "
                          b"logcat -v brief -s MidCamera2Probe:I CameraService:I MidCameraHAL:E "
@@ -112,6 +136,8 @@ class Camera:
         if (SHELL_ERROR.search(tail) or b"Kernel panic" in tail or b"FATAL EXCEPTION" in tail or
                 any(msg.startswith(b"FAIL ") for _, msg in MESSAGE.findall(tail))):
             return True
+        if self.suite:
+            return bool(SUITE_END.search(tail))
         pid = PID.search(tail)
         return bool(pid and any(client == pid[1] for _, client in DISCONNECTED.findall(tail)))
 
@@ -125,4 +151,7 @@ class Camera:
             require(marker in log[:self.offset], "missing camera boot evidence " + marker.decode())
         require(not re.search(rb"avc: +denied.*scontext=u:r:(?:hal_camera_default|cameraserver):", log),
                 "camera SELinux denial")
-        check_session(log[self.offset:], jpeg=self.jpeg, repeat=self.repeat)
+        if self.suite:
+            check_suite(log[self.offset:])
+        else:
+            check_session(log[self.offset:], jpeg=self.jpeg, repeat=self.repeat)

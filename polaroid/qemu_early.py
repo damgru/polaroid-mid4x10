@@ -1365,7 +1365,9 @@ def early(build, *, memory=False, full_stock=None, irq=False, timer=False, pid1=
           dw_backlight=False, dw_brightness=False, dw_vm_runtime=False, dw_desktop=None, dw_lvds_mapper=None,
           dw_stock_preload=False, dw_early_home=False, dw_web_video=False, dw_fence_composer=None,
           dw_web_window=False, dw_require_render=False, dw_pmic_state=None, dw_camera2=None, dw_camera_jpeg=False,
-          dw_camera_repeat=False):
+          dw_camera_repeat=False, dw_camera_suite=False):
+    require(not dw_camera_suite or (dw_camera2 and not dw_camera_repeat and not dw_camera_jpeg),
+            "Camera2 suite requires --dw-camera2 without individual modes")
     require(not dw_camera_repeat or (dw_camera2 and not dw_camera_jpeg),
             "repeating preview requires --dw-camera2 without JPEG")
     require(not dw_camera_jpeg or dw_camera2, "JPEG requires --dw-camera2")
@@ -1375,7 +1377,7 @@ def early(build, *, memory=False, full_stock=None, irq=False, timer=False, pid1=
         require(qemu_monitor_usb and dw_require_render and dw_lvds_gralloc and dw_lvds_mapper,
                 "Camera2 needs dummy USB split policy, render node, gralloc and Mapper5")
         marker = b"guarded PRIME imports with camera NV12"
-        if dw_camera_jpeg:
+        if dw_camera_jpeg or dw_camera_suite:
             marker += b" and 512 KiB JPEG"
         require(marker in read_local(dw_lvds_gralloc, 8 << 20),
                 "build the DW camera allocator with --render-camera")
@@ -1805,6 +1807,7 @@ def early(build, *, memory=False, full_stock=None, irq=False, timer=False, pid1=
                                            brightness=dw_brightness, stock_preload=dw_stock_preload, early_home=dw_early_home,
                                            web_video=dw_web_video, web_window=dw_web_window, camera2=bool(dw_camera2),
                                            camera_jpeg=dw_camera_jpeg, camera_repeat=dw_camera_repeat,
+                                           camera_suite=dw_camera_suite,
                                            pmic_state=dw_pmic_state,
                                            radio=bool(qemu_radio), trace_rng=qemu_rng is not None and not dw_withhold_rng,
                                            h5_client=qemu_h5_client is not None,
@@ -1942,6 +1945,8 @@ if __name__ == "__main__":
                         help="leave the app-zygote preload timeout untouched in the DW desktop guest")
     parser.add_argument("--dw-pmic-state", choices=("charge", "discharge"),
                         help="use --dw-desktop mid4x10_bus_test.ko with the sibling board monitor")
+    parser.add_argument("--dw-camera-suite", action="store_true",
+                        help="run burst, JPEG and repeating Camera2 checks in one boot")
     parser.add_argument("--dw-camera-repeat", action="store_true",
                         help="run a repeating Camera2 request and wait for its final frame")
     parser.add_argument("--dw-camera-jpeg", action="store_true",
@@ -2059,7 +2064,7 @@ if __name__ == "__main__":
               dw_fence_composer=args.dw_fence_composer, dw_pmic_state=args.dw_pmic_state,
               dw_stock_preload=args.dw_stock_preload, dw_early_home=args.dw_early_home, dw_web_video=args.dw_web_video,
               dw_camera2=args.dw_camera2, dw_camera_jpeg=args.dw_camera_jpeg,
-              dw_camera_repeat=args.dw_camera_repeat,
+              dw_camera_repeat=args.dw_camera_repeat, dw_camera_suite=args.dw_camera_suite,
               dw_web_window=args.dw_web_window, dw_require_render=args.dw_require_render,
               dw_brightness=args.dw_brightness, dw_backlight=args.dw_backlight, dw_lvds=args.dw_lvds,
               dw_lvds_mesa=args.dw_lvds_mesa, dw_lvds_gralloc=args.dw_lvds_gralloc,

@@ -5,7 +5,7 @@ import unittest
 from unittest.mock import patch
 
 from qemu_early import early
-from tee_camera import Camera, check_frames, check_session
+from tee_camera import Camera, check_frames, check_session, check_suite
 
 OPEN = (b'I/CameraService(  400): CameraService::connect call (PID 442 "org.mid4x10.camera2probe", '
         b'camera ID 1) and Camera API version 2\r\n')
@@ -143,6 +143,45 @@ class CameraTest(unittest.TestCase):
         for args in ({}, dict(dw_camera2=(Path("provider"), Path("app")), dw_camera_jpeg=True)):
             with self.assertRaisesRegex(ValueError, "repeating preview"):
                 early(Path("unused"), dw_camera_repeat=True, **args)
+
+    @patch("tee_image.verify_desktop")
+    def test_three_modes_share_one_service(self, desktop):
+        def mode(name, pid, messages):
+            log = b"MID4X10-camera2-pid=442\r\n" + b"".join(
+                b"I/MidCamera2Probe(  442): " + msg + b"\r\n" for msg in messages)
+            return (b"MID4X10-camera2-mode=" + name + b"\r\n" +
+                    (connected(log) + CLOSE).replace(b"442", pid))
+
+        common = [b"DEVICES count=1", b"OPEN front", b"CONFIGURE 640x480"]
+        first = b"MID4X10-camera2-mode=burst\r\n" + connected(report()) + CLOSE
+        second = mode(b"jpeg", b"450", [b"START front 640x480 JPEG", *common, b"STILL quality=90",
+                      b"RESULT frame=0 timestamp=91 quality=90", b"JPEG bytes=13025 timestamp=91 decoded=640x480",
+                      b"PASS front 640x480 JPEG frames=1 quality=90"])
+        repeated = [b"START front 640x480 YUV_420_888", *common, b"REPEAT minimum=8"]
+        for i in range(8):
+            repeated.extend([b"RESULT frame=%d timestamp=%d" % (i, i + 1),
+                             b"IMAGE bytes=460800 timestamp=%d slot=%d" % (i + 1, i % 2)])
+        third = mode(b"repeat", b"480", repeated + [b"STOP", b"SEQUENCE last=7",
+                     b"PASS front 640x480 YUV_420_888 repeating=8"])
+        end = b"MID4X10-camera2-suite-end\r\n"
+        suite = first + second + third + end
+        check_suite(suite)
+        for bad in (first + third + end, suite.replace(b"480):", b"450):"), suite.replace(b"450", b"442"),
+                    first + second.replace(b"400", b"401") + third + end, suite + end,
+                    first + second + third, third + first + second + end, suite + b"MID4X10-camera2-error\n"):
+            with self.assertRaises(ValueError):
+                check_suite(bad)
+        camera = Camera(suite=True)
+        stream = BytesIO()
+        start = b"MID4X10-window-end\r\n"
+        for partial in (b"", first, first + second, first + second + third):
+            self.assertFalse(camera.observe(start + partial, stream))
+        self.assertTrue(camera.observe(start + suite, stream))
+        self.assertEqual(stream.getvalue().count(b"camera2_probe.bin suite"), 1)
+        with self.assertRaises(ValueError):
+            Camera(suite=True, jpeg=True)
+        with self.assertRaisesRegex(ValueError, "Camera2 suite"):
+            early(Path("unused"), dw_camera_suite=True, dw_camera_repeat=True)
 
     def test_require_dedicated_desktop(self):
         for args in ({}, dict(dw_early_home=True, dw_desktop=Path("test"), dw_lvds=True, dw_web_video=True)):

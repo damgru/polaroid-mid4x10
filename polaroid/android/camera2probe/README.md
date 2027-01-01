@@ -23,7 +23,7 @@ python3 -B polaroid/android/build_lvds_gralloc.py "$AOSP" "$MAPPER" --mapper
 ~~~
 
 For the full DW desktop test, extend the existing four-core LVDS
-`qemu_early.py` invocation with the options below. Use a single test
+`qemu_early.py` invocation with the options below. Choose one mode or the combined run
 per fresh boot. The launcher check runs before application installation.
 
 ~~~sh
@@ -67,6 +67,23 @@ checks every active Y, Cb and Cr byte against the two virtual slots.
 It closes the camera and keeps the last image on screen for inspection.
 The PASS marker alone does not verify the display. The app neither
 stores images nor transmits them. Never install this fixture on the tablet.
+
+## Combined run
+
+Add `--dw-camera-suite` to `--dw-camera2 PROVIDER APK` on a fresh
+guest with the JPEG-capable allocator. Omit the individual mode flags.
+The equivalent command after reaching Launcher3 on a prepared guest is
+`sh /system/etc/camera2_probe.bin suite`. Use the latest script and APK.
+
+The shell installs the probe once and runs the YUV burst, JPEG, then
+repeating preview. Each run waits up to 240 seconds for CameraService
+to disconnect that client. The shell force-stops only the test app
+between launches. It filters replayed logcat entries using each new
+client PID. The host checks three different client PIDs and one unchanged
+CameraService PID, checks every session and requires the final suite
+marker. A failure in a standalone mode can still be isolated with the
+commands below. This run tests reuse within a boot. It does not test
+cold starts between modes.
 
 ## Closing the camera
 
