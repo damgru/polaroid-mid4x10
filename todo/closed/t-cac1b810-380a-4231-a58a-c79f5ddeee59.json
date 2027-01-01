@@ -1,0 +1,20 @@
+{
+  "tadu": 2,
+  "id": "t-cac1b810-380a-4231-a58a-c79f5ddeee59",
+  "title": "Reserve RK3126 CIF drop buffer before CMA fragmentation during Camera2 reopen",
+  "state": "done",
+  "category": "general",
+  "type": "task",
+  "priority": "high",
+  "kind": "task",
+  "created": "2027-01-01",
+  "started": "2027-01-01",
+  "assignees": [
+    "agent:codex"
+  ],
+  "closed": "2027-01-01",
+  "result": "Reserve RK3126 CIF drop buffer before CMA fragmentation during Camera2 reopen",
+  "evidence": [
+    "ARM QEMU vb2 and Binder tests passed with a device-managed 600 KiB DMA sink. Full Android 17 boot also reported the persistent sink marker at 3.902 s across both VGA formats. Combined Camera2 desktop rerun tracked separately."
+  ]
+}

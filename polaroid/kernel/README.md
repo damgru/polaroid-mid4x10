@@ -3265,10 +3265,10 @@ exercises register writes. The sensor driver still requires an existing
 The optional patches below supplement the output clock fix. Use a fresh
 private Linux 7.3.9 display export with the VOP MMU patch. Keep the existing
 camera probe tree separate. Use a separate empty build directory for the graph test.
-Apply all six patches once to the fresh source.
+Apply all seven patches once to the fresh source.
 
 ~~~sh
-for feature in clock pixel capture vga queue stop; do
+for feature in clock pixel capture vga queue stop sink; do
     git -C "$CAMERA_KERNEL" apply --unidiff-zero --whitespace=error \
         "$PWD/polaroid/kernel/mid4x10-cif-$feature.patch" || exit 1
 done
@@ -3316,7 +3316,7 @@ on an 8-bit bus. The video node defaults to NV12M. Replacing the active
 route restores the full crop. A second stream is rejected.
 
 The optional graph test copies the driver into the private module build,
-applying missing capture, VGA and queue patches there. It uses software endpoints,
+applying missing capture, VGA, queue, stop and sink patches there. It uses software endpoints,
 the Linux async notifier and the actual sensor, bridge and video callbacks.
 The ARM guest checks both media links, NV12M plane sizes (307200 and
 153600 bytes), NV16M format negotiation, crop and routing, pipeline
@@ -3335,6 +3335,32 @@ frames. A single-buffer restart resets the sequence and STREAMOFF returns
 the in-flight buffer. These tests invoke the interrupt handler directly
 against registers in RAM. They do not generate pixels, perform sensor DMA,
 deliver a physical interrupt or verify hardware clock timing.
+
+#### RK3126 drop buffer lifetime
+
+The first combined Camera2 desktop run received two YUV frames. After
+reopening for JPEG the kernel reported a failed 113-page CMA allocation
+and the application received a failed request. The size matches the
+460800-byte NV12M drop buffer rounded to pages. The CMA bitmap showed
+5741 of 6144 pages free. The earlier HAL did not log the failing ioctl,
+so the allocation is a likely explanation, still subject to a full
+desktop rerun.
+
+Apply `mid4x10-cif-sink.patch` after the queue and stop patches. Rebuild
+the whole camera module, including the graph fixture. The private
+rkcif structure changed. Do not mix objects built against different
+headers. On the fixed VGA RK3126 path, registration now reserves one
+600 KiB DMA allocation large enough for both NV12M and NV16M. It stays
+allocated while the device is bound, including idle periods. STREAMOFF
+clears the active pointer and device teardown releases the allocation.
+Other controllers keep their original per-stream allocation lifetime.
+The three capture buffers still need separate allocations.
+
+The ARM queue test and the full guest's module initialization both
+reported `GC0329 CIF VGA sink retained across formats and restarts`.
+The combined ARM Binder test also passed two paired requests after
+reopen. The new provider logs the V4L2 operation, producer fence or
+JPEG output failure under MidCameraHAL without recording image data.
 
 With `--camera-client` the graph module additionally keeps a simulated
 platform device alive until the disposable ARM guest shuts down. Its

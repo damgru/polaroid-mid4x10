@@ -658,6 +658,9 @@ def main():
                     markers.append(b"GC0329 CIF graph verified")
                 if args.camera_queue:
                     markers.append(b"GC0329 CIF vb2 queue verified")
+                    sink = b"GC0329 CIF VGA sink retained across formats and restarts"
+                    if sink in (args.input / "camera/mid4x10_camera_test.ko").read_bytes():
+                        markers.append(sink)
                 if args.camera_provider:
                     markers.extend(provider_markers)
                 if args.camera_client:

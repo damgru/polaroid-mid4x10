@@ -5,6 +5,7 @@
 #include <errno.h>
 #include <linux/videodev2.h>
 #include <poll.h>
+#include <log/log.h>
 #include <sys/ioctl.h>
 #include <sys/mman.h>
 #include <system/graphics.h>
@@ -35,7 +36,8 @@ private:
         return b;
     }
 
-    bool fail(int fd) {
+    bool fail(int fd, const char* stage, int code = 0) {
+        ALOGE("V4L2 capture failed at %s (code=%d)", stage, code);
         stop(fd);
         return false;
     }
@@ -54,17 +56,18 @@ public:
             v4l2_plane planes[2]{};
             auto b = buffer(planes);
             b.index = i;
-            if (ioctl(fd, VIDIOC_QUERYBUF, &b) || b.length != 2) return fail(fd);
+            if (ioctl(fd, VIDIOC_QUERYBUF, &b)) return fail(fd, "QUERYBUF", errno);
+            if (b.length != 2) return fail(fd, "plane count");
             for (unsigned j = 0; j < 2; ++j) {
-                if (planes[j].length < sizes[j]) return fail(fd);
+                if (planes[j].length < sizes[j]) return fail(fd, "plane size");
                 maps[i][j] = mmap64(nullptr, sizes[j], PROT_READ | PROT_WRITE,
                                     MAP_SHARED, fd, planes[j].m.mem_offset);
-                if (maps[i][j] == MAP_FAILED) return fail(fd);
+                if (maps[i][j] == MAP_FAILED) return fail(fd, "mmap", errno);
             }
-            if (ioctl(fd, VIDIOC_QBUF, &b)) return fail(fd);
+            if (ioctl(fd, VIDIOC_QBUF, &b)) return fail(fd, "initial QBUF", errno);
         }
         auto mode = type;
-        if (ioctl(fd, VIDIOC_STREAMON, &mode)) return fail(fd);
+        if (ioctl(fd, VIDIOC_STREAMON, &mode)) return fail(fd, "STREAMON", errno);
         return true;
     }
 
@@ -75,30 +78,36 @@ public:
         const auto deadline = steady_clock::now() + seconds(2);
         for (;;) {
             auto left = ceil<milliseconds>(deadline - steady_clock::now()).count();
-            if (left <= 0) return fail(fd);
+            if (left <= 0) return fail(fd, "frame deadline");
             int ready = poll(events, 2, static_cast<int>(left));
             if (ready < 0 && errno == EINTR) continue;
             // Cancellation wins even if a frame arrived. Only the session
             // drains the eventfd once the worker has stopped streaming.
-            if (ready <= 0 || events[1].revents || !(events[0].revents & POLLIN))
-                return fail(fd);
+            if (ready < 0) return fail(fd, "poll", errno);
+            if (!ready) return fail(fd, "frame timeout");
+            if (events[1].revents) {
+                stop(fd);
+                return false;
+            }
+            if (!(events[0].revents & POLLIN)) return fail(fd, "poll events", events[0].revents);
             break;
         }
         v4l2_plane planes[2]{};
         auto b = buffer(planes);
-        if (ioctl(fd, VIDIOC_DQBUF, &b) || b.index >= count || b.length != 2 ||
+        if (ioctl(fd, VIDIOC_DQBUF, &b)) return fail(fd, "DQBUF", errno);
+        if (b.index >= count || b.length != 2 ||
             (b.flags & V4L2_BUF_FLAG_ERROR) ||
             (b.flags & V4L2_BUF_FLAG_TIMESTAMP_MASK) != V4L2_BUF_FLAG_TIMESTAMP_MONOTONIC)
-            return fail(fd);
+            return fail(fd, "buffer flags or layout");
         for (unsigned j = 0; j < 2; ++j)
-            if (planes[j].data_offset || planes[j].bytesused != sizes[j]) return fail(fd);
+            if (planes[j].data_offset || planes[j].bytesused != sizes[j]) return fail(fd, "plane payload");
         const int64_t ns = static_cast<int64_t>(b.timestamp.tv_sec) * 1000000000 +
                            b.timestamp.tv_usec * 1000;
         auto y = static_cast<const uint8_t*>(maps[b.index][0]);
         auto uv = static_cast<const uint8_t*>(maps[b.index][1]);
         if (ns <= 0 || !mid_camera_yuv(y, sizes[0], width, uv, sizes[1], width,
-                                       width, height, 0, out) ||
-            ioctl(fd, VIDIOC_QBUF, &b)) return fail(fd);
+                                       width, height, 0, out)) return fail(fd, "timestamp or YUV");
+        if (ioctl(fd, VIDIOC_QBUF, &b)) return fail(fd, "requeue", errno);
         *timestamp = ns;
         return true;
     }

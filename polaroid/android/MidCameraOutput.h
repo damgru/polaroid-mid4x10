@@ -123,10 +123,18 @@ class MidCameraOutput {
             if (module->unlock(module, handle) || !copied) return false;
         }
         void* blob = nullptr;
-        if (hal->lock(hal, &h, GRALLOC_USAGE_SW_WRITE_OFTEN, 0, 0, h.width, 1, &blob)) return false;
+        int status = hal->lock(hal, &h, GRALLOC_USAGE_SW_WRITE_OFTEN, 0, 0, h.width, 1, &blob);
+        if (status) {
+            ALOGE("JPEG lock failed (code=%d)", status);
+            return false;
+        }
         size_t written = mid_camera_jpeg(frame.get(), yBytes, 640, uv, uvBytes, 640, 0,
                                          quality, static_cast<uint8_t*>(blob), h.width);
-        if (hal->unlock(hal, &h) || !written) return false;
+        status = hal->unlock(hal, &h);
+        if (status || !written) {
+            ALOGE("JPEG write failed (encoded=%d unlock=%d)", written != 0, status);
+            return false;
+        }
         *timestamp = when;
         *jpegSize = written;
         return true;

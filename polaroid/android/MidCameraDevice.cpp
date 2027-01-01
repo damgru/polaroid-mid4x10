@@ -309,6 +309,9 @@ class Session final : public BnCameraDeviceSession {
                     source, capture.get(), &timestamp, cancel.get(), job.quality, &job.jpegSize, preview))
                 timestamp = 0;
             lock.lock();
+            if (!timestamp && !skip && !flushing && !closing)
+                ALOGE("Frame %d failed at %s (outputs=%zu jpeg=%d)", job.frame,
+                      ready ? "capture or output" : "producer fence", job.count, job.quality != 0);
             pending.pop_front();
             publishing = true;
             lock.unlock();

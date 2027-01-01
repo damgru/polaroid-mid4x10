@@ -1,0 +1,69 @@
+--- a/drivers/media/platform/rockchip/rkcif/rkcif-common.h
++++ b/drivers/media/platform/rockchip/rkcif/rkcif-common.h
+@@ -94,0 +95 @@
++	void *reserved;
+--- a/drivers/media/platform/rockchip/rkcif/rkcif-stream.c
++++ b/drivers/media/platform/rockchip/rkcif/rkcif-stream.c
+@@ -105,0 +106,15 @@
++/* The RK3126 input is fixed at VGA. Keep the larger NV16M sink
++ * available across STREAMOFF, format changes and video node reopen.
++ */
++#define RK3126_SINK_SIZE (640 * 480 * 2)
++
++static void rkcif_stream_release_dummy(struct rkcif_stream *stream)
++{
++	struct rkcif_dummy_buffer *dummy = &stream->dummy;
++
++	if (dummy->vaddr && !dummy->reserved)
++		dma_free_attrs(stream->rkcif->dev, dummy->size, dummy->vaddr,
++			       dummy->buffer.buff_addr[0], DMA_ATTR_NO_KERNEL_MAPPING);
++	dummy->vaddr = NULL;
++}
++
+@@ -118,4 +133,13 @@
+-	stream->dummy.vaddr =
+-		dma_alloc_attrs(stream->rkcif->dev, stream->dummy.size,
+-				&stream->dummy.buffer.buff_addr[0], GFP_KERNEL,
+-				DMA_ATTR_NO_KERNEL_MAPPING);
++	if (stream->dummy.reserved) {
++		if (pix->num_planes != 2 || pix->width != 640 || pix->height != 480 ||
++		    pix->plane_fmt[0].bytesperline != 640 ||
++		    pix->plane_fmt[0].sizeimage != 640 * 480 ||
++		    pix->plane_fmt[1].sizeimage > 640 * 480)
++			return -EINVAL;
++		stream->dummy.vaddr = stream->dummy.reserved;
++	} else {
++		stream->dummy.vaddr =
++			dma_alloc_attrs(stream->rkcif->dev, stream->dummy.size,
++					&stream->dummy.buffer.buff_addr[0], GFP_KERNEL,
++					DMA_ATTR_NO_KERNEL_MAPPING);
++	}
+@@ -148,5 +172 @@
+-	dma_free_attrs(stream->rkcif->dev, stream->dummy.size,
+-		       stream->dummy.vaddr,
+-		       stream->dummy.buffer.buff_addr[0],
+-		       DMA_ATTR_NO_KERNEL_MAPPING);
+-	stream->dummy.vaddr = NULL;
++	rkcif_stream_release_dummy(stream);
+@@ -174,7 +194 @@
+-	if (stream->dummy.vaddr) {
+-		dma_free_attrs(stream->rkcif->dev, stream->dummy.size,
+-			       stream->dummy.vaddr,
+-			       stream->dummy.buffer.buff_addr[0],
+-			       DMA_ATTR_NO_KERNEL_MAPPING);
+-		stream->dummy.vaddr = NULL;
+-	}
++	rkcif_stream_release_dummy(stream);
+@@ -606,0 +621,12 @@
++	/* CMA can become fragmented by the time an app reopens the camera.
++	 * Allocate once while binding the device. Devres owns the DMA cookie.
++	 */
++	if (rk3126_vga(stream)) {
++		stream->dummy.reserved =
++			dmam_alloc_attrs(rkcif->dev, RK3126_SINK_SIZE,
++					 &stream->dummy.buffer.buff_addr[0],
++					 GFP_KERNEL, DMA_ATTR_NO_KERNEL_MAPPING);
++		if (!stream->dummy.reserved)
++			return -ENOMEM;
++	}
++

@@ -297,6 +297,7 @@ static int check_queue(struct rkcif_stream *s, u32 format, u32 uv_bytes)
 	CHECK(!vb2_streamon(q, q->type));
 	CHECK(!pwdn && writes == 193 && s->dummy.vaddr);
 	CHECK(s->dummy.size == 307200 + uv_bytes);
+	CHECK(s->dummy.vaddr == s->dummy.reserved);
 	for (int i = 0; i < 2; i++) {
 		struct vb2_buffer *vb = vb2_get_buffer(q, i);
 
@@ -355,9 +356,9 @@ static int exercise_queue(struct rkcif_device *cif)
 	void *old = dev_get_drvdata(dev);
 	int ret;
 
-	ret = dma_coerce_mask_and_coherent(dev, DMA_BIT_MASK(32));
-	if (ret)
-		return ret;
+	dma_addr_t sink = s->dummy.buffer.buff_addr[0];
+
+	CHECK(s->dummy.reserved && !s->dummy.vaddr);
 	dev_set_drvdata(dev, cif);
 	pm_runtime_enable(dev);
 	mutex_lock(&s->vlock);
@@ -368,6 +369,11 @@ static int exercise_queue(struct rkcif_device *cif)
 	mutex_unlock(&s->vlock);
 	pm_runtime_disable(dev);
 	dev_set_drvdata(dev, old);
+	if (!ret) {
+		CHECK(s->dummy.reserved && !s->dummy.vaddr);
+		CHECK(s->dummy.buffer.buff_addr[0] == sink);
+		pr_info("GC0329 CIF VGA sink retained across formats and restarts\n");
+	}
 	if (!ret)
 		pr_info("GC0329 CIF vb2 queue verified\n");
 	return ret;
@@ -527,6 +533,9 @@ static int exercise_graph(struct i2c_client *client)
 		goto unregister_v4l2;
 	v4l2_async_nf_init(&cif->notifier, &cif->v4l2_dev);
 	cif->notifier.ops = &rkcif_notifier_ops;
+	ret = dma_coerce_mask_and_coherent(dev, DMA_BIT_MASK(32));
+	if (ret)
+		goto cleanup_notifier;
 	ret = rkcif_dvp_register(cif);
 	if (ret)
 		goto cleanup_notifier;
