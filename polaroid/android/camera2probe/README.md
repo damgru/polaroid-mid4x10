@@ -81,7 +81,12 @@ to disconnect that client. The shell force-stops only the test app
 between launches. It filters replayed logcat entries using each new
 client PID. The host checks three different client PIDs and one unchanged
 CameraService PID, checks every session and requires the final suite
-marker. A failure in a standalone mode can still be isolated with the
+marker. If capture fails after the connection, the observer waits for
+the disconnect and collects subsequent modes in the same boot. A
+failed mode still fails the suite. A shell error, crash or failure
+before connecting stops observation early. The report lists each
+failing mode and omits arbitrary app exception text.
+A failure in a standalone mode can still be isolated with the
 commands below. This run tests reuse within a boot. It does not test
 cold starts between modes.
 

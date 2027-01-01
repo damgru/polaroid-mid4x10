@@ -255,6 +255,18 @@ class CameraTest(unittest.TestCase):
         start = b"MID4X10-window-end\r\n"
         for partial in (b"", first, first + second, first + second + third):
             self.assertFalse(camera.observe(start + partial, stream))
+        failed = second.replace(b"PASS front 640x480 JPEG frames=1 quality=90", b"FAIL request 0")
+        self.assertFalse(camera.observe(start + first + failed, stream))
+        self.assertTrue(camera.observe(start + first + failed + third + end, stream))
+        with self.assertRaisesRegex(ValueError, "jpeg .*FAIL request 0"):
+            check_suite(first + failed + third + end)
+        with self.assertRaisesRegex(ValueError, "jpeg .*repeat"):
+            check_suite(first + failed + third.replace(b"PASS front", b"FAIL front") + end)
+        before_open = first + second.split(b"OPEN front")[0] + b"FAIL private-data\r\n"
+        self.assertTrue(camera.observe(start + before_open, stream))
+        with self.assertRaisesRegex(ValueError, "jpeg .*app reported failure") as result:
+            check_suite(before_open)
+        self.assertNotIn("private-data", str(result.exception))
         self.assertTrue(camera.observe(start + suite, stream))
         self.assertEqual(stream.getvalue().count(b"camera2_probe.bin suite"), 1)
         with self.assertRaises(ValueError):

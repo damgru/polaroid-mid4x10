@@ -106,15 +106,32 @@ SUITE_END = re.compile(rb"^MID4X10-camera2-suite-end\r*\n", re.M)
 def check_suite(log, *, query=False):
     starts = list(MODE.finditer(log))
     ends = list(SUITE_END.finditer(log))
-    require([m[1] for m in starts] == [b"burst", b"jpeg", b"repeat"] and
-            len(ends) == 1 and starts[-1].end() < ends[0].start() and not SHELL_ERROR.search(log),
-            "incomplete Camera2 suite")
-    require(len(set(PID.findall(log))) == 3 and len(PID.findall(log)) == 3, "expected three Camera2 clients")
+    modes = [b"burst", b"jpeg", b"repeat"]
+    require([m[1] for m in starts] == modes[:len(starts)] and len(ends) <= 1,
+            "unexpected Camera2 suite order")
     services = set()
-    for start, end in zip(starts, starts[1:] + ends):
-        part = log[start.end():end.start()]
-        check_session(part, jpeg=start[1] == b"jpeg", repeat=start[1] == b"repeat", query=query)
-        services.add(CONNECTED.search(part)[1])
+    failures = []
+    boundaries = [m.start() for m in starts[1:]]
+    boundaries.append(ends[0].start() if ends else len(log))
+    for start, end in zip(starts, boundaries):
+        part = log[start.end():end]
+        mode = start[1].decode("ascii")
+        try:
+            # Report a fixed diagnostic instead of echoing arbitrary guest exception text.
+            for _, msg in MESSAGE.findall(part):
+                if msg.startswith(b"FAIL "):
+                    if re.fullmatch(rb"FAIL request [0-9]{1,3}", msg):
+                        raise ValueError(msg.decode("ascii"))
+                    raise ValueError("app reported failure")
+            check_session(part, jpeg=mode == "jpeg", repeat=mode == "repeat", query=query)
+            services.add(CONNECTED.search(part)[1])
+        except ValueError as error:
+            failures.append(f"{mode} ({error})")
+    require(not failures, "Camera2 failures in " + ", ".join(failures))
+    require(len(starts) == 3 and ends and starts[-1].end() < ends[0].start() and not SHELL_ERROR.search(log),
+            "incomplete Camera2 suite")
+    clients = PID.findall(log)
+    require(len(set(clients)) == 3 and len(clients) == 3, "expected three Camera2 clients")
     require(len(services) == 1, "CameraService restarted between launches")
 
 
@@ -154,11 +171,17 @@ class Camera:
         tail = log[self.offset:]
         # The activity logs PASS before closing its session. Camera3 can
         # still fail while removing the final output, so wait for disconnect.
-        if (SHELL_ERROR.search(tail) or b"Kernel panic" in tail or b"FATAL EXCEPTION" in tail or
-                any(msg.startswith(b"FAIL ") for _, msg in MESSAGE.findall(tail))):
+        if SHELL_ERROR.search(tail) or b"Kernel panic" in tail or b"FATAL EXCEPTION" in tail:
             return True
+        failed = {pid for pid, msg in MESSAGE.findall(tail) if msg.startswith(b"FAIL ")}
         if self.suite:
-            return bool(SUITE_END.search(tail))
+            # The guest waits for disconnect before launching the next case.
+            # Keep collecting after a failed capture, but do not wait for
+            # a disconnect that cannot happen if the app failed before open.
+            opened = {pid for _, pid in CONNECTED.findall(tail)}
+            return bool(failed - opened or SUITE_END.search(tail))
+        if failed:
+            return True
         pid = PID.search(tail)
         return bool(pid and any(client == pid[1] for _, client in DISCONNECTED.findall(tail)))
 
