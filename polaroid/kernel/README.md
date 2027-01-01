@@ -3489,7 +3489,8 @@ The Android stream still advertises two output buffers. Reconfiguration
 reuses the same capture pool.
 Closing the file releases it. The remote probe repeats configuration
 after reopening and checks rejection of wrong dimensions, rotation,
-multiple outputs, protected buffers, malformed BLOB and input streams.
+duplicate stream IDs, two previews, two JPEGs, protected buffers,
+malformed BLOB and input streams.
 On the full Android 17 ARM desktop the app received both preview
 images before Camera3 reported an unsupported configuration at close.
 Android uses Camera3FakeStream when the last output disappears. The
@@ -3558,7 +3559,7 @@ one second, report two request errors and return both buffers without
 metadata. The next pair is accepted before either interrupt is fired.
 The client verifies both images, submits two more requests in separate
 transactions, tests duplicate buffer rejection and closes with both
-outstanding. The new single-stream JPEG path copies NV12 before returning
+outstanding. The JPEG path copies NV12 before returning
 the CIF slot, encodes at the requested quality into a locked BLOB and
 returns JPEG size, quality and sensor timestamp.
 
@@ -3576,6 +3577,24 @@ The host test `PYTHONPATH=polaroid python3 -B -m unittest test_camera_jpeg`
 rejects damaged headers, wrong capacity, footer or quality, and 4:2:2
 input in this mode. This run uses the remote test client. Run the
 separate Camera2 JPEG test below to exercise the application framework.
+
+With a rebuilt provider, add `--camera-paired` to the combined provider
+and gralloc command to require
+`GC0329 Binder paired YUV and JPEG pixels and cache verified`.
+The flag enables the JPEG checks and requires a probe with the paired
+test. Earlier clients can still request just one output. After the two
+JPEGs, the ARM client retains that stream and adds a VGA preview. Each
+of two further requests uses one sensor interrupt, a single shutter
+timestamp and two output buffers. JPEG encoding and NV12 copy share
+the same input frame. Cached handles are keyed by stream and buffer ID.
+Both streams use buffer number 101. The second request reverses their
+order and omits both handles.
+
+In QEMU the client checked both NV12 patterns and re-encoded each to
+match the returned JPEG byte for byte at qualities 90 and 70. The
+corresponding sizes were 35905 and 20523 bytes. This is a Binder test
+with a simulated source. A client on the physical board still needs
+working sensor power and capture.
 
 For fence coverage, rebuild the live graph module with
 `CONFIG_SYNC_FILE=y` and add `--camera-fences` to the combined

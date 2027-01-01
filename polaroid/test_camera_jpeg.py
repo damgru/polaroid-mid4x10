@@ -78,6 +78,10 @@ int main() {
         size_t n = mid_camera_jpeg(y, sizeof(y), 640, uv, sizeof(uv), 640, 0, quality, blob, sizeof(blob));
         assert(n > 100);
         assert(check_binder_jpeg(blob, sizeof(blob), n, quality));
+        assert(matches_binder_preview(blob, n, quality, y, 640, uv, 640));
+        y[0] ^= 255;
+        assert(!matches_binder_preview(blob, n, quality, y, 640, uv, 640));
+        y[0] ^= 255;
         assert(!check_binder_jpeg(blob, sizeof(blob), n, 160 - quality));
         assert(!check_binder_jpeg(blob, sizeof(blob), n + 1, quality));
         assert(!check_binder_jpeg(blob, sizeof(blob) - 1, n, quality));

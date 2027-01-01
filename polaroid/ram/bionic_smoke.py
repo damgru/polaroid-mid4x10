@@ -95,6 +95,7 @@ def main():
     parser.add_argument("--camera-preview", action="store_true", help="verify four captured frames with VKMS writeback")
     parser.add_argument("--camera-preview-png", type=Path, help="save the last VKMS camera writeback outside the tree")
     parser.add_argument("--camera-metadata", action="store_true", help="drive the JPEG probe with native Android request packets")
+    parser.add_argument("--camera-paired", action="store_true", help="require paired JPEG and NV12 Binder outputs")
     parser.add_argument("--camera-jpeg", action="store_true", help="encode and decode captured VGA frames with Android libjpeg")
     parser.add_argument("--camera-gralloc", action="store_true", help="copy captured frames into Android gralloc buffers")
     parser.add_argument("--camera-client", action="store_true", help="test CIF from ARM Bionic with --camera")
@@ -215,6 +216,10 @@ def main():
         parser.error("--usb requires --product and --first-stage without input or radio probes")
     if args.camera_metadata:
         args.camera_jpeg = True
+    if args.camera_paired:
+        if not (args.camera_provider and args.camera_gralloc):
+            parser.error("--camera-paired requires --camera-provider and --camera-gralloc")
+        args.camera_jpeg = True
     if args.camera_jpeg:
         if not (args.camera and args.product):
             parser.error("--camera-jpeg requires --camera and --product")
@@ -258,6 +263,8 @@ def main():
                                  b"GC0329 AIDL close with two outstanding requests verified")
         if args.camera_gralloc and args.camera_jpeg:
             provider_markers += (b"GC0329 Binder JPEG cached BLOB and two qualities verified",)
+        if args.camera_paired:
+            provider_markers += (b"GC0329 Binder paired YUV and JPEG pixels and cache verified",)
         if args.camera_fences:
             provider_markers += (b"GC0329 AIDL fence wait and cancellation verified",)
         # The provider and remote test client are compiled into one external library.

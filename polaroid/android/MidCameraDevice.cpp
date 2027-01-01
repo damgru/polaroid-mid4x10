@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: Apache-2.0
-// GC0329 session lifecycle and VGA preview or JPEG buffer negotiation.
+// GC0329 session lifecycle and VGA preview and JPEG buffer negotiation.
 #define LOG_TAG "MidCameraHAL"
 #include "MidCameraMetadata.h"
 #include "MidCameraOutput.h"
@@ -89,6 +89,8 @@ constexpr unsigned kBuffers = MidCameraCapture::count;
 
 enum class StreamCheck { Query, Configure, Teardown };
 
+bool supportsOutput(const Stream& s, StreamCheck check);
+
 bool supportsStream(const StreamConfiguration& config, StreamCheck check) {
     // Camera3 serializes even an empty session parameter set.
     const auto& params = config.sessionParams.metadata;
@@ -101,8 +103,19 @@ bool supportsStream(const StreamConfiguration& config, StreamCheck check) {
     }
     if (config.operationMode != StreamConfigurationMode::NORMAL_MODE ||
         config.multiResolutionInputImage ||
-        config.streams.size() != 1) return false;
-    const auto& s = config.streams.front();
+        config.streams.empty() || config.streams.size() > 2) return false;
+    const auto& first = config.streams.front();
+    if (!supportsOutput(first, check)) return false;
+    if (config.streams.size() == 1) return true;
+    const auto& second = config.streams.back();
+    // Exactly one non-stalling output and one JPEG. The framework may
+    // use -1 for both IDs until it actually configures the streams.
+    return check != StreamCheck::Teardown && supportsOutput(second, check) &&
+           (first.format == PixelFormat::BLOB) != (second.format == PixelFormat::BLOB) &&
+           (first.id != second.id || first.id == -1);
+}
+
+bool supportsOutput(const Stream& s, StreamCheck check) {
     // Android 17 SessionConfigurationUtils queries outputs before assigning
     // IDs and before calculating the JPEG allocation. Never configure these.
     const bool unassigned = check == StreamCheck::Query && s.id == -1 && s.bufferSize == 0;
@@ -169,9 +182,9 @@ class Session final : public BnCameraDeviceSession {
     std::mutex mutex;
     android::base::unique_fd capture;
     MidCameraCapture source;
-    int32_t streamId_ = -1;
-    size_t jpegCapacity = 0;
-    std::map<int64_t, std::shared_ptr<MidCameraOutput>> outputs;
+    std::map<int32_t, size_t> capacities;  // Zero for a preview stream.
+    using Key = std::pair<int32_t, int64_t>;
+    std::map<Key, std::shared_ptr<MidCameraOutput>> outputs;
     CameraMetadata lastSettings;
     std::shared_ptr<ICameraDeviceCallback> callback;
     std::unique_ptr<Queue> requests = makeQueue(), results = makeQueue();
@@ -183,23 +196,29 @@ class Session final : public BnCameraDeviceSession {
 
     // Keep an imported buffer alive even when a later Binder call evicts
     // its cache entry. Only the worker touches V4L2 while jobs are pending.
-    struct Job {
-        int32_t frame;
-        int32_t stream;
-        int64_t id;
+    struct Target {
+        Key key;
         std::shared_ptr<MidCameraOutput> output;
         android::base::unique_fd fence;
-        int quality;
+    };
+    struct Job {
+        int32_t frame;
+        size_t count;
+        // Fixed storage keeps keys in the pending queue visible to enqueue()
+        // when the worker moves ownership of the handles out of that queue.
+        Target targets[2];
+        size_t primary = 0;  // JPEG when present, otherwise the sole preview.
+        int quality = 0;
         size_t jpegSize = 0;
     };
 
     // The Binder transaction can end before the producer finishes writing.
     // Keep ownership until a successful wait or transfer back to the client.
-    bool waitForProducer(Job& job) {
-        if (!job.fence.ok()) return true;
+    bool waitForProducer(Target& target) {
+        if (!target.fence.ok()) return true;
         using namespace std::chrono;
         const auto deadline = steady_clock::now() + seconds(2);
-        pollfd fds[] = {{job.fence.get(), POLLIN, 0}, {cancel.get(), POLLIN, 0}};
+        pollfd fds[] = {{target.fence.get(), POLLIN, 0}, {cancel.get(), POLLIN, 0}};
         for (;;) {
             auto left = ceil<milliseconds>(deadline - steady_clock::now()).count();
             if (left <= 0) return false;
@@ -208,9 +227,9 @@ class Session final : public BnCameraDeviceSession {
             if (ready <= 0 || fds[1].revents || !(fds[0].revents & POLLIN)) return false;
             // A signaled sync_file can also report a producer failure.
             sync_file_info info{};
-            if (ioctl(job.fence.get(), SYNC_IOC_FILE_INFO, &info) || info.status <= 0)
+            if (ioctl(target.fence.get(), SYNC_IOC_FILE_INFO, &info) || info.status <= 0)
                 return false;
-            job.fence.reset();
+            target.fence.reset();
             return true;
         }
     }
@@ -227,9 +246,6 @@ class Session final : public BnCameraDeviceSession {
         auto& result = batch.front();
         result.frameNumber = job.frame;
         result.inputBuffer.streamId = -1;
-        auto& returned = result.outputBuffers.emplace_back();
-        returned.streamId = job.stream;
-        returned.bufferId = job.id;
         std::vector<NotifyMsg> events;
         if (timestamp > 0 && job.quality) {
             if (!packet(mid_camera_result(timestamp, job.quality, job.jpegSize), &result.result).isOk())
@@ -249,16 +265,21 @@ class Session final : public BnCameraDeviceSession {
             failure.errorStreamId = -1;
             failure.errorCode = ErrorCode::ERROR_REQUEST;
             events.push_back(NotifyMsg::make<NotifyMsg::error>(std::move(failure)));
-            returned.status = BufferStatus::ERROR;
-            if (job.fence.ok()) returned.releaseFence.fds.emplace_back(job.fence.release());
         } else {
             result.partialResult = 1;
-            returned.status = BufferStatus::OK;
             ShutterMsg shutter{};
             shutter.frameNumber = job.frame;
             shutter.timestamp = timestamp;
             shutter.readoutTimestamp = timestamp;
             events.push_back(NotifyMsg::make<NotifyMsg::shutter>(std::move(shutter)));
+        }
+        for (size_t i = 0; i < job.count; ++i) {
+            auto& target = job.targets[i];
+            auto& returned = result.outputBuffers.emplace_back();
+            returned.streamId = target.key.first;
+            returned.bufferId = target.key.second;
+            returned.status = timestamp > 0 ? BufferStatus::OK : BufferStatus::ERROR;
+            if (target.fence.ok()) returned.releaseFence.fds.emplace_back(target.fence.release());
         }
         if (!callback->notify(events).isOk()) return;
         auto& payload = result.result.metadata;
@@ -280,8 +301,12 @@ class Session final : public BnCameraDeviceSession {
             const bool skip = flushing || closing;
             lock.unlock();
             int64_t timestamp = 0;
-            if (!skip && waitForProducer(job) &&
-                !job.output->write(source, capture.get(), &timestamp, cancel.get(), job.quality, &job.jpegSize))
+            bool ready = !skip;
+            for (size_t i = 0; ready && i < job.count; ++i)
+                ready = waitForProducer(job.targets[i]);
+            auto* preview = job.count == 2 ? job.targets[1 - job.primary].output.get() : nullptr;
+            if (ready && !job.targets[job.primary].output->write(
+                    source, capture.get(), &timestamp, cancel.get(), job.quality, &job.jpegSize, preview))
                 timestamp = 0;
             lock.lock();
             pending.pop_front();
@@ -289,7 +314,7 @@ class Session final : public BnCameraDeviceSession {
             lock.unlock();
             // The recipient may reuse its buffer as soon as it sees the result.
             deliver(job, timestamp);
-            job.output.reset();
+            for (auto& target : job.targets) target.output.reset();
             lock.lock();
             publishing = false;
             changed.notify_all();
@@ -330,7 +355,7 @@ public:
         lock.lock();
         outputs.clear();
         lastSettings.metadata.clear();
-        streamId_ = -1;
+        capacities.clear();
         source.stop(capture.get());
         capture.reset();
         cancel.reset();
@@ -387,12 +412,11 @@ public:
         changed.wait(lock, [&] { return !publishing; });
         if (!pending.empty()) return error(Status::ILLEGAL_ARGUMENT);
         if (!capture.ok()) return error(Status::INTERNAL_ERROR);
-        if (streamId_ >= 0 && supportsStream(config, StreamCheck::Teardown)) {
+        if (!capacities.empty() && supportsStream(config, StreamCheck::Teardown)) {
             source.stop(capture.get());
             outputs.clear();
             lastSettings.metadata.clear();
-            streamId_ = -1;
-            jpegCapacity = 0;
+            capacities.clear();
             HalStream idle{};
             idle.id = config.streams.front().id;
             idle.overrideFormat = PixelFormat::IMPLEMENTATION_DEFINED;
@@ -406,27 +430,36 @@ public:
                   config.streams.size(), config.sessionParams.metadata.size());
             return error(Status::ILLEGAL_ARGUMENT);
         }
-        if (streamId_ < 0 && !reservePreview(capture.get())) return error(Status::INTERNAL_ERROR);
+        if (capacities.empty() && !reservePreview(capture.get())) return error(Status::INTERNAL_ERROR);
         source.stop(capture.get());
-        const auto& stream = config.streams.front();
-        if (streamId_ != stream.id || jpegCapacity != static_cast<size_t>(stream.bufferSize))
-            outputs.clear();
-        jpegCapacity = stream.bufferSize;
+        std::map<int32_t, size_t> next;
+        for (const auto& stream : config.streams) {
+            const size_t jpegCapacity = stream.bufferSize;
+            next.emplace(stream.id, jpegCapacity);
+            HalStream hal{};
+            hal.id = stream.id;
+            hal.overrideFormat = jpegCapacity ? PixelFormat::BLOB : PixelFormat::YCBCR_420_888;
+            hal.overrideDataSpace = stream.dataSpace;
+            hal.producerUsage = BufferUsage::CPU_WRITE_OFTEN;
+            // ImageReader requests CPU access. Preserve the linear NV12 layout
+            // used by the guest mapper for camera output shared with textures.
+            if (jpegCapacity)
+                hal.producerUsage = static_cast<BufferUsage>(GRALLOC_USAGE_SW_WRITE_OFTEN | GRALLOC_USAGE_HW_CAMERA_WRITE);
+            else if ((static_cast<int64_t>(stream.usage) & GRALLOC_USAGE_SW_READ_MASK) == GRALLOC_USAGE_SW_READ_OFTEN)
+                hal.producerUsage = static_cast<BufferUsage>(GRALLOC_USAGE_SW_WRITE_OFTEN |
+                                                            GRALLOC_USAGE_HW_TEXTURE | GRALLOC_USAGE_HW_CAMERA_WRITE);
+            hal.maxBuffers = depth;  // Android output buffers, independent of the CIF queue.
+            out->push_back(hal);
+        }
+        for (auto it = outputs.begin(); it != outputs.end();) {
+            const auto id = it->first.first;
+            if (!next.count(id) || next.at(id) != capacities.at(id))
+                it = outputs.erase(it);
+            else
+                ++it;
+        }
+        capacities.swap(next);
         lastSettings.metadata.clear();
-        HalStream hal{};
-        hal.id = streamId_ = stream.id;
-        hal.overrideFormat = jpegCapacity ? PixelFormat::BLOB : PixelFormat::YCBCR_420_888;
-        hal.overrideDataSpace = stream.dataSpace;
-        hal.producerUsage = BufferUsage::CPU_WRITE_OFTEN;
-        // ImageReader requests CPU access. Preserve the linear NV12 layout
-        // used by the guest mapper for camera output shared with textures.
-        if (jpegCapacity)
-            hal.producerUsage = static_cast<BufferUsage>(GRALLOC_USAGE_SW_WRITE_OFTEN | GRALLOC_USAGE_HW_CAMERA_WRITE);
-        else if ((static_cast<int64_t>(stream.usage) & GRALLOC_USAGE_SW_READ_MASK) == GRALLOC_USAGE_SW_READ_OFTEN)
-            hal.producerUsage = static_cast<BufferUsage>(GRALLOC_USAGE_SW_WRITE_OFTEN |
-                                                        GRALLOC_USAGE_HW_TEXTURE | GRALLOC_USAGE_HW_CAMERA_WRITE);
-        hal.maxBuffers = depth;  // Android output buffers, independent of the CIF queue.
-        out->push_back(hal);
         return ScopedAStatus::ok();
     }
     ScopedAStatus configureStreamsV2(const StreamConfiguration& config,
@@ -441,8 +474,8 @@ public:
         if (!capture.ok() || closing) return error(Status::INTERNAL_ERROR);
         // AIDL requires eviction even when the accompanying request fails.
         for (const auto& entry : removed)
-            if (entry.streamId == streamId_) outputs.erase(entry.bufferId);
-        if (streamId_ < 0 || batch.empty() || batch.size() > depth - pending.size())
+            outputs.erase({entry.streamId, entry.bufferId});
+        if (capacities.empty() || batch.empty() || batch.size() > depth - pending.size())
             return error(Status::ILLEGAL_ARGUMENT);
         for (const auto& req : batch) {
             auto status = enqueue(req);
@@ -454,27 +487,50 @@ public:
 
 private:
     ScopedAStatus enqueue(const CaptureRequest& req) {
-        if (req.inputBuffer.streamId != -1 || req.outputBuffers.size() != 1 ||
-            !req.physicalCameraSettings.empty()) return error(Status::ILLEGAL_ARGUMENT);
-        const auto& dst = req.outputBuffers.front();
-        if (dst.streamId != streamId_ || dst.bufferId <= 0 || dst.status != BufferStatus::OK ||
-            dst.acquireFence.fds.size() > 1 || !dst.acquireFence.ints.empty() ||
-            !dst.releaseFence.fds.empty() || !dst.releaseFence.ints.empty())
+        if (req.inputBuffer.streamId != -1 || req.outputBuffers.empty() ||
+            req.outputBuffers.size() > capacities.size() || !req.physicalCameraSettings.empty())
             return error(Status::ILLEGAL_ARGUMENT);
-        for (const auto& job : pending)
-            if (job.id == dst.bufferId || job.frame == req.frameNumber)
+        Job job{};
+        job.frame = req.frameNumber;
+        job.count = req.outputBuffers.size();
+        bool jpeg = false;
+        for (size_t i = 0; i < job.count; ++i) {
+            const auto& dst = req.outputBuffers[i];
+            auto& target = job.targets[i];
+            target.key = {dst.streamId, dst.bufferId};
+            auto stream = capacities.find(dst.streamId);
+            if (stream == capacities.end() || (i && job.targets[0].key.first == dst.streamId) ||
+                dst.bufferId <= 0 || dst.status != BufferStatus::OK ||
+                dst.acquireFence.fds.size() > 1 || !dst.acquireFence.ints.empty() ||
+                !dst.releaseFence.fds.empty() || !dst.releaseFence.ints.empty())
                 return error(Status::ILLEGAL_ARGUMENT);
-        const bool fresh = !dst.buffer.fds.empty() || !dst.buffer.ints.empty();
-        auto output = outputs.find(dst.bufferId);
-        if (fresh != (output == outputs.end())) return error(Status::ILLEGAL_ARGUMENT);
-        android::base::unique_fd fence;
-        if (!dst.acquireFence.fds.empty()) {
-            int fd = dst.acquireFence.fds.front().get();
-            sync_file_info info{};
-            if (fd < 0 || ioctl(fd, SYNC_IOC_FILE_INFO, &info))
-                return error(Status::ILLEGAL_ARGUMENT);
-            fence.reset(fcntl(fd, F_DUPFD_CLOEXEC, 0));
-            if (!fence.ok()) return error(Status::INTERNAL_ERROR);
+            for (const auto& other : pending) {
+                if (other.frame == job.frame) return error(Status::ILLEGAL_ARGUMENT);
+                for (size_t n = 0; n < other.count; ++n)
+                    if (other.targets[n].key == target.key) return error(Status::ILLEGAL_ARGUMENT);
+            }
+            if (stream->second) {
+                jpeg = true;
+                job.primary = i;
+            }
+            if (!dst.acquireFence.fds.empty()) {
+                int fd = dst.acquireFence.fds.front().get();
+                sync_file_info info{};
+                if (fd < 0 || ioctl(fd, SYNC_IOC_FILE_INFO, &info))
+                    return error(Status::ILLEGAL_ARGUMENT);
+                target.fence.reset(fcntl(fd, F_DUPFD_CLOEXEC, 0));
+                if (!target.fence.ok()) return error(Status::INTERNAL_ERROR);
+            }
+            const bool fresh = !dst.buffer.fds.empty() || !dst.buffer.ints.empty();
+            auto output = outputs.find(target.key);
+            if (fresh != (output == outputs.end())) return error(Status::ILLEGAL_ARGUMENT);
+            if (fresh) {
+                target.output = std::make_shared<MidCameraOutput>();
+                if (!target.output->importBuffer(dst.buffer, stream->second))
+                    return error(Status::ILLEGAL_ARGUMENT);
+            } else {
+                target.output = output->second;
+            }
         }
         CameraMetadata queued;
         if (req.fmqSettingsSize) {
@@ -488,21 +544,16 @@ private:
         const auto& bytes = supplied.empty() ? lastSettings.metadata : supplied;
         int still, quality;
         if (!mid_camera_settings(reinterpret_cast<const camera_metadata_t*>(bytes.data()),
-                                 bytes.size(), &still, &quality) || still != (jpegCapacity != 0)) {
+                                 bytes.size(), &still, &quality) || still != jpeg) {
             ALOGE("Rejected camera settings (%zu bytes)", bytes.size());
             return error(Status::ILLEGAL_ARGUMENT);
         }
-        if (fresh) {
-            auto imported = std::make_shared<MidCameraOutput>();
-            if (!imported->importBuffer(dst.buffer, jpegCapacity)) {
-                ALOGE("Could not import camera buffer (%zu descriptors)", dst.buffer.fds.size());
-                return error(Status::ILLEGAL_ARGUMENT);
-            }
-            output = outputs.emplace(dst.bufferId, std::move(imported)).first;
-        }
+        // Commit imports only after validating both targets and the request.
+        for (size_t i = 0; i < job.count; ++i)
+            outputs.emplace(job.targets[i].key, job.targets[i].output);
         if (!supplied.empty()) lastSettings.metadata = supplied;
-        pending.push_back({req.frameNumber, streamId_, dst.bufferId, output->second,
-                           std::move(fence), still ? quality : 0});
+        job.quality = still ? quality : 0;
+        pending.push_back(std::move(job));
         changed.notify_one();
         return ScopedAStatus::ok();
     }

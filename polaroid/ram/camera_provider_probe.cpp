@@ -118,7 +118,7 @@ static bool check() {
     if (getenv("MID_CAMERA_CAPTURE")) {
         // Only the QEMU client drives the synthetic frame interrupts.
         // The unprivileged HAL waits for V4L2 readiness like a physical sensor.
-        const int interrupts = kPreviewFrames + 2 + (getenv("MID_CAMERA_JPEG") ? 2 : 0);
+        const int interrupts = kPreviewFrames + 2 + (getenv("MID_CAMERA_JPEG") ? 4 : 0);
         int delivered = 0;
         std::atomic<bool> done{false};
         std::thread sensor([&] {

@@ -1,0 +1,15 @@
+{
+  "tadu": 2,
+  "id": "t-5d67262d-eefa-4e93-a059-184b25155ae6",
+  "title": "Support simultaneous Camera2 VGA preview and JPEG from one capture on ARM",
+  "state": "in_progress",
+  "category": "general",
+  "type": "task",
+  "priority": "high",
+  "kind": "task",
+  "created": "2027-01-01",
+  "started": "2027-01-01",
+  "assignees": [
+    "agent:codex"
+  ]
+}

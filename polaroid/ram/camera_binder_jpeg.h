@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: Apache-2.0
 #pragma once
 
+#include <memory>
 #include <setjmp.h>
 #include <stdint.h>
 #include <stdio.h>
@@ -71,4 +72,15 @@ static bool check_binder_jpeg(const uint8_t* blob, size_t capacity, size_t paylo
     jpeg_destroy_decompress(&decoder);
     jpeg_destroy_compress(&reference);
     return ok;
+}
+
+// The probe and HAL use the same deterministic libjpeg encoder. Re-encode
+// the independently checked NV12 pixels to catch a stale or mismatched
+// sensor slot even when its JPEG dimensions and quantization are correct.
+static inline bool matches_binder_preview(const uint8_t* blob, size_t payload, int quality,
+                                          const uint8_t* y, size_t ys, const uint8_t* uv, size_t cs) {
+    auto reference = std::make_unique<uint8_t[]>(MID_CAMERA_JPEG_CAPACITY);
+    size_t bytes = mid_camera_jpeg(y, ys * 479 + 640, ys, uv, cs * 239 + 640, cs, 0, quality,
+                                   reference.get(), MID_CAMERA_JPEG_CAPACITY);
+    return bytes && bytes == payload && !memcmp(blob, reference.get(), bytes);
 }

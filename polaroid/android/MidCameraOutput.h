@@ -86,8 +86,15 @@ class MidCameraOutput {
     }
 
     bool writeBlob(MidCameraCapture& source, int video, int64_t* timestamp, int cancelFd,
-                   int quality, size_t* jpegSize) {
+                   int quality, size_t* jpegSize, MidCameraOutput* preview) {
         if (!jpegSize || quality < 1 || quality > 100) return false;
+        if (preview) {
+            // Reject aliases even when Binder delivered distinct descriptors.
+            struct stat jpeg{}, nv12{};
+            if (!preview->hal || preview->h.droid_format != HAL_PIXEL_FORMAT_YCbCr_420_888 ||
+                fstat(h.fds[0], &jpeg) || fstat(preview->h.fds[0], &nv12) ||
+                (jpeg.st_dev == nv12.st_dev && jpeg.st_ino == nv12.st_ino)) return false;
+        }
         constexpr size_t yBytes = 640 * 480, uvBytes = yBytes / 2;
         // Dequeue and requeue before encoding, without holding the output lock.
         std::unique_ptr<uint8_t[]> frame(new (std::nothrow) uint8_t[yBytes + uvBytes]);
@@ -101,6 +108,20 @@ class MidCameraOutput {
         view.chroma_step = 2;
         int64_t when = 0;
         if (!source.start(video) || !source.next(video, &view, &when, cancelFd)) return false;
+        // Reuse the JPEG input for the paired output. Never read a write-only
+        // gralloc mapping or hold one output lock while taking the other.
+        if (preview) {
+            android_ycbcr dst{};
+            auto module = preview->hal;
+            auto handle = &preview->h;
+            if (module->lock_ycbcr(module, handle, GRALLOC_USAGE_SW_WRITE_OFTEN,
+                                   0, 0, 640, 480, &dst)) return false;
+            bool copied = dst.chroma_step == 2 && dst.cb &&
+                          dst.cr == static_cast<uint8_t*>(dst.cb) + 1 &&
+                          dst.ystride == handle->strides[0] && dst.cstride == handle->strides[1] &&
+                          mid_camera_yuv(frame.get(), yBytes, 640, uv, uvBytes, 640, 640, 480, 0, &dst);
+            if (module->unlock(module, handle) || !copied) return false;
+        }
         void* blob = nullptr;
         if (hal->lock(hal, &h, GRALLOC_USAGE_SW_WRITE_OFTEN, 0, 0, h.width, 1, &blob)) return false;
         size_t written = mid_camera_jpeg(frame.get(), yBytes, 640, uv, uvBytes, 640, 0,
@@ -155,11 +176,12 @@ public:
     }
 
     bool write(MidCameraCapture& source, int video, int64_t* timestamp, int cancelFd,
-               int quality = 0, size_t* jpegSize = nullptr) {
+               int quality = 0, size_t* jpegSize = nullptr, MidCameraOutput* preview = nullptr) {
         if (jpegSize) *jpegSize = 0;
         if (!hal || !timestamp) return false;
         if (h.droid_format == HAL_PIXEL_FORMAT_BLOB)
-            return writeBlob(source, video, timestamp, cancelFd, quality, jpegSize);
+            return writeBlob(source, video, timestamp, cancelFd, quality, jpegSize, preview);
+        if (preview) return false;
         android_ycbcr view{};
         if (hal->lock_ycbcr(hal, &h, GRALLOC_USAGE_SW_WRITE_OFTEN, 0, 0, 640, 480, &view))
             return false;

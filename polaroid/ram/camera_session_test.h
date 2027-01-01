@@ -29,10 +29,10 @@ class SessionCallback final : public BnCameraDeviceCallback {
     bool expectFence = false;
     std::vector<ndk::ScopedFileDescriptor> released;
 
-    bool validResult(const CaptureResult& r) {
-        if (r.frameNumber != frame || r.outputBuffers.size() != 1 || !metadataQueue) return false;
-        const auto& out = r.outputBuffers.front();
-        if (out.bufferId != buffer || out.streamId != stream || !out.acquireFence.fds.empty() ||
+    int32_t secondStream = -1;
+
+    bool validBuffer(const StreamBuffer& out, int32_t expectedStream) {
+        if (out.bufferId != buffer || out.streamId != expectedStream || !out.acquireFence.fds.empty() ||
             !out.acquireFence.ints.empty() || !out.releaseFence.ints.empty()) return false;
         if (expectFence) {
             if (out.releaseFence.fds.size() != 1) return false;
@@ -44,13 +44,20 @@ class SessionCallback final : public BnCameraDeviceCallback {
             return false;
         }
         if (!out.buffer.fds.empty() || !out.buffer.ints.empty()) return false;
+        return out.status == (cancellations ? BufferStatus::ERROR : BufferStatus::OK);
+    }
+
+    bool validResult(const CaptureResult& r) {
+        const size_t count = secondStream < 0 ? 1 : 2;
+        if (r.frameNumber != frame || r.outputBuffers.size() != count || !metadataQueue ||
+            !validBuffer(r.outputBuffers[0], stream) ||
+            (count == 2 && !validBuffer(r.outputBuffers[1], secondStream))) return false;
         if (cancellations) {
-            return errorNotified && out.status == BufferStatus::ERROR && r.partialResult == 0 &&
+            return errorNotified && r.partialResult == 0 &&
                    r.fmqResultSize == 0 && r.result.metadata.empty() &&
                    r.physicalCameraMetadata.empty() && metadataQueue->availableToRead() == 0;
         }
-        if (!timestamp || out.status != BufferStatus::OK || r.partialResult != 1 ||
-            r.fmqResultSize < 0) return false;
+        if (!timestamp || r.partialResult != 1 || r.fmqResultSize < 0) return false;
         CameraMetadata queued;
         if (r.fmqResultSize) {
             if (frame == kFullQueueFrame || !r.result.metadata.empty() ||
@@ -125,7 +132,7 @@ class SessionCallback final : public BnCameraDeviceCallback {
 public:
     void expect(int32_t number, int32_t streamId, int64_t bufferId,
                 const std::shared_ptr<PreviewQueue>& results, int cancelCount = 0,
-                bool returnFence = false, int quality = 0) {
+                bool returnFence = false, int quality = 0, int32_t secondStreamId = -1) {
         std::lock_guard lock(mutex);
         jpegQuality = quality;
         jpegBytes = 0;
@@ -136,6 +143,7 @@ public:
         metadataQueue = results;
         frame = number;
         stream = streamId;
+        secondStream = secondStreamId;
         buffer = bufferId;
         complete = false;
         if (timestamp) previous = timestamp;
@@ -433,6 +441,9 @@ static bool check_capture(ICameraDeviceSession& session, SessionCallback& callba
 
 static bool check_stills(ICameraDeviceSession& session, SessionCallback& callback,
                          StreamConfiguration config) {
+    auto preview = config.streams.front();
+    preview.usage = aidl::android::hardware::graphics::common::BufferUsage::CPU_READ_OFTEN;
+    ++preview.id;
     auto& blob = config.streams.front();
     blob.format = aidl::android::hardware::graphics::common::PixelFormat::BLOB;
     blob.dataSpace = aidl::android::hardware::graphics::common::Dataspace::JFIF;
@@ -451,8 +462,9 @@ static bool check_stills(ICameraDeviceSession& session, SessionCallback& callbac
     auto hal = reinterpret_cast<const gralloc_module_t*>(module);
     struct Buffer {
         alloc_device_t* allocator = nullptr;
-        buffer_handle_t handle = nullptr;
+        buffer_handle_t handle = nullptr, yuv = nullptr;
         ~Buffer() {
+            if (yuv) allocator->free(allocator, yuv);
             if (handle) allocator->free(allocator, handle);
             if (allocator) gralloc_close(allocator);
         }
@@ -465,8 +477,30 @@ static bool check_stills(ICameraDeviceSession& session, SessionCallback& callbac
                                      usage, &buffer.handle, &stride));
     auto h = buffer.handle;
     REQUIRE(h && h->numFds >= 1 && h->numInts > 0);
-    for (int i = 0; i < 2; ++i) {
-        const int quality = i ? 70 : 90;
+    const int32_t jpegId = blob.id;
+    auto attach = [](StreamBuffer& dst, buffer_handle_t handle) {
+        for (int j = 0; j < handle->numFds; ++j) {
+            int fd = dup(handle->data[j]);
+            REQUIRE(fd >= 0);
+            dst.buffer.fds.emplace_back(fd);
+        }
+        const int* ints = handle->data + handle->numFds;
+        dst.buffer.ints.assign(ints, ints + handle->numInts);
+        return true;
+    };
+    for (int i = 0; i < 4; ++i) {
+        const bool paired = i >= 2;
+        const int quality = i % 2 ? 70 : 90;
+        if (i == 2) {
+            dprintf(1, "GC0329 Binder JPEG cached BLOB and two qualities verified\n");
+            config.streams.push_back(preview);
+            ++config.streamConfigCounter;
+            REQUIRE(session.configureStreams(config, &streams).isOk() && streams.size() == 2);
+            REQUIRE(streams[0].id == jpegId && streams[1].id == preview.id && hal->lock_ycbcr);
+            REQUIRE(!buffer.allocator->alloc(buffer.allocator, 640, 480, HAL_PIXEL_FORMAT_YCbCr_420_888,
+                                             usage | GRALLOC_USAGE_HW_TEXTURE, &buffer.yuv, &stride));
+            REQUIRE(buffer.yuv && stride >= 640 && buffer.yuv->numFds >= 2 && buffer.yuv->numInts > 0);
+        }
         std::vector<CaptureRequest> batch(1);
         auto& req = batch.front();
         req.frameNumber = i + 1;
@@ -477,19 +511,22 @@ static bool check_stills(ICameraDeviceSession& session, SessionCallback& callbac
         REQUIRE(!find_camera_metadata_entry(m, ANDROID_JPEG_QUALITY, &entry) &&
                 entry.type == TYPE_BYTE && entry.count == 1);
         entry.data.u8[0] = quality;
+        // A retained JPEG stream keeps its handle across reconfiguration.
+        // Reuse the same buffer number in the second stream, then reverse
+        // request order with both handles omitted to exercise the cache.
         auto& dst = req.outputBuffers.emplace_back();
-        dst.streamId = blob.id;
+        dst.streamId = jpegId;
         dst.bufferId = 101;
-        if (!i) {
-            for (int j = 0; j < h->numFds; ++j) {
-                int fd = dup(h->data[j]);
-                REQUIRE(fd >= 0);
-                dst.buffer.fds.emplace_back(fd);
-            }
-            const int* ints = h->data + h->numFds;
-            dst.buffer.ints.assign(ints, ints + h->numInts);
+        if (!i) REQUIRE(attach(dst, h));
+        if (paired) {
+            auto& yuv = req.outputBuffers.emplace_back();
+            yuv.streamId = preview.id;
+            yuv.bufferId = 101;
+            if (i == 2) REQUIRE(attach(yuv, buffer.yuv));
+            else std::swap(req.outputBuffers[0], req.outputBuffers[1]);
         }
-        callback.expect(req.frameNumber, blob.id, dst.bufferId, results, 0, false, quality);
+        callback.expect(req.frameNumber, req.outputBuffers[0].streamId, 101, results, 0, false, quality,
+                        paired ? req.outputBuffers[1].streamId : -1);
         arm_frame();
         int32_t count = 0;
         REQUIRE(session.processCaptureRequest(batch, {}, &count).isOk() && count == 1);
@@ -498,10 +535,19 @@ static bool check_stills(ICameraDeviceSession& session, SessionCallback& callbac
         void* ptr = nullptr;
         REQUIRE(!hal->lock(hal, h, GRALLOC_USAGE_SW_READ_OFTEN, 0, 0, MID_CAMERA_JPEG_CAPACITY, 1, &ptr));
         bool valid = check_binder_jpeg(static_cast<const uint8_t*>(ptr), MID_CAMERA_JPEG_CAPACITY, bytes, quality);
+        if (paired) {
+            android_ycbcr view{};
+            bool locked = !hal->lock_ycbcr(hal, buffer.yuv, GRALLOC_USAGE_SW_READ_OFTEN, 0, 0, 640, 480, &view);
+            valid = valid && locked && check_preview_pixels(view, i % 2) &&
+                    matches_binder_preview(static_cast<const uint8_t*>(ptr), bytes, quality,
+                                           static_cast<const uint8_t*>(view.y), view.ystride,
+                                           static_cast<const uint8_t*>(view.cb), view.cstride);
+            if (locked && hal->unlock(hal, buffer.yuv)) valid = false;
+        }
         REQUIRE(!hal->unlock(hal, h) && valid);
         dprintf(1, "GC0329 JPEG quality=%d bytes=%zu\n", quality, bytes);
     }
-    dprintf(1, "GC0329 Binder JPEG cached BLOB and two qualities verified\n");
+    dprintf(1, "GC0329 Binder paired YUV and JPEG pixels and cache verified\n");
     return true;
 }
 
@@ -643,6 +689,29 @@ static bool check_sessions(const std::shared_ptr<ICameraDevice>& device) {
             streams[0].overrideDataSpace == blob.dataSpace &&
             static_cast<int64_t>(streams[0].producerUsage) ==
                 (GRALLOC_USAGE_SW_WRITE_OFTEN | GRALLOC_USAGE_HW_CAMERA_WRITE));
+    auto paired = reader;
+    paired.streams.push_back(blob);
+    REQUIRE(supports(paired, false));  // duplicate assigned stream ID
+    REQUIRE(rejected(first->configureStreams(paired, &streams), Status::ILLEGAL_ARGUMENT));
+    ++paired.streams[1].id;
+    REQUIRE(supports(paired, true));
+    paired.streamConfigCounter = ++config.streamConfigCounter;
+    REQUIRE(first->configureStreams(paired, &streams).isOk() && streams.size() == 2);
+    for (size_t i = 0; i < 2; ++i) {
+        REQUIRE(streams[i].id == paired.streams[i].id && streams[i].maxBuffers == 2 &&
+                streams[i].overrideFormat == paired.streams[i].format &&
+                streams[i].overrideDataSpace == paired.streams[i].dataSpace);
+    }
+    auto queryPair = paired;
+    for (auto& s : queryPair.streams) {
+        s.id = -1;
+        s.bufferSize = 0;
+    }
+    REQUIRE(supports(queryPair, true));
+    REQUIRE(rejected(first->configureStreams(queryPair, &streams), Status::ILLEGAL_ARGUMENT));
+    paired.streams[0] = blob;
+    REQUIRE(supports(paired, false));  // two JPEG outputs
+    REQUIRE(rejected(first->configureStreams(paired, &streams), Status::ILLEGAL_ARGUMENT));
     --blob.bufferSize;
     REQUIRE(supports(jpeg, false));
     ++blob.bufferSize;
