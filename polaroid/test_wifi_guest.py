@@ -7,7 +7,8 @@ import sys
 import tempfile
 import unittest
 
-from check_wifi_guest import after_boot, assess, ipclient_status, link_samples, link_window, media_launch, netd_alerts, no_iwifi_branch, peer_range
+from check_wifi_guest import (after_boot, assess, ipclient_status, link_samples, link_window,
+                              media_launch, netd_alerts, no_iwifi_branch, peer_memfd, peer_range)
 from test_wifi import CONSOLE, LOG, STAMP
 
 
@@ -205,6 +206,17 @@ class GuestTests(unittest.TestCase):
                     verified + permission + start * 2, verified + start,
                     verified + permission + start.replace(b"shell", b"1000")):
             self.assertIsNone(media_launch(bad))
+
+    def test_peer_memfd(self):
+        cap = b"[ 10.1] SELinux:  policy capability memfd_class=1\r\n"
+        self.assertTrue(peer_memfd(cap, b""))
+        for bad in (b"", cap * 2, cap.replace(b"=1", b"=0"), cap + cap.replace(b"=1", b"=0")):
+            self.assertFalse(peer_memfd(bad, b""))
+        for context in (b"object_r:audioserver_tmpfs:s0 tclass=file", b"r:audioserver:s0 tclass=memfd_file"):
+            denial = (b"avc:  denied  { write } for scontext=u:r:untrusted_app:s0:c47,c256 "
+                      b"tcontext=u:" + context + b" permissive=0\n")
+            self.assertFalse(peer_memfd(cap + denial, b""))
+            self.assertFalse(peer_memfd(cap, denial))
 
     def test_peer_range_is_independent_of_playback(self):
         shell = STAMP + b"shell 3016 3016 I "

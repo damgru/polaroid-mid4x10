@@ -254,6 +254,19 @@ def media_launch(log):
     return phases[-1].start()
 
 
+def peer_memfd(console, log):
+    """Check policy selection and audio denials independently of media activity."""
+    from tee_webvideo import check_audio_memory
+    if re.findall(rb"SELinux: +policy capability memfd_class=(\d+)\r?$", console, re.M) != [b"1"]:
+        return False
+    try:
+        check_audio_memory(console)
+        check_audio_memory(log)
+    except ValueError:
+        return False
+    return True
+
+
 def peer_range(log, transcript):
     """Correlate the independent four-byte read. It never proves playback."""
     launch = media_launch(log)
@@ -460,11 +473,15 @@ if __name__ == "__main__":
                         help="Require successful 2 MiB global alert setup, refresh and wlan0 idle timer setup")
     parser.add_argument("--no-iwifi", action="store_true",
                         help="Also require WifiNative's explicit STA fallback when vendor IWifi is unsupported")
+    parser.add_argument("--peer-memfd", action="store_true",
+                        help="Require memfd_class and reject app write denials to audio shared memory")
     parser.add_argument("--peer-range", action="store_true",
                         help="Also require home focus and the independent EBML range check")
     parser.add_argument("--webview-peer", type=Path, metavar="PEER_LOG",
                         help="Also require WebM delivery by this WPA2 peer and WebView window and Opus evidence")
     args = parser.parse_args()
+    if args.peer_memfd and not args.webview_peer:
+        parser.error("--peer-memfd requires --webview-peer")
     if args.peer_range and not args.webview_peer:
         parser.error("--peer-range requires --webview-peer")
     if args.webview_peer and not (args.wpa2 and args.after_boot and args.http_peer):
@@ -485,6 +502,8 @@ if __name__ == "__main__":
             checks["after_boot"] = launch is not None and after_boot(console, log[:launch], args.after_boot)
             transcript = read_local(args.webview_peer, 8 << 20)
             checks["peer_media"] = media_peer(transcript)
+            if args.peer_memfd:
+                checks["peer_memfd"] = peer_memfd(console, log)
             if args.peer_range:
                 checks["peer_range"] = peer_range(log, transcript)
             checks["webview_peer"] = video_passed(log, peer=True)

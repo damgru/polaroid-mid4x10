@@ -512,8 +512,11 @@ def prepare(source, output, *, lvds_egl=None, low_rate=False, preopt_out=None, w
             vm_timed_render_other=False, vm_skip_pulse=False, vm_launcher_speed=None, vm_sf_other=False,
             vm_layout_launcher=None, vm_shadow_layout_launcher=None, vm_systemui=None,
             vm_web_preopt=None, vm_wakeup_labels=False, vm_split_memfd=None, vm_single_queue=False,
-            vm_split_probe=None, vm_media_quota=None, vm_download_probe=None):
-    require(not ((vm_wakeup_labels or vm_split_memfd is not None) and vm_codec_memfd),
+            vm_split_probe=None, vm_media_quota=None, vm_download_probe=None, vm_precompiled_memfd=None):
+    require(not (vm_codec_memfd and vm_precompiled_memfd is not None),
+            "choose one precompiled memfd policy source")
+    require(not ((vm_wakeup_labels or vm_split_memfd is not None)
+                 and (vm_codec_memfd or vm_precompiled_memfd is not None)),
             "incompatible split and precompiled policies")
     variants = (vm_launcher_speed, vm_layout_launcher, vm_shadow_layout_launcher)
     require(sum(v is not None for v in variants) <= 1, "choose one launcher experiment")
@@ -577,9 +580,9 @@ def prepare(source, output, *, lvds_egl=None, low_rate=False, preopt_out=None, w
         if vm_split_memfd is not None:
             from vm_codec_policy import prepare_policy
             prepare_policy(work, tmp, vm_split_memfd, split=True)
-        if vm_codec_memfd:
+        if vm_codec_memfd or vm_precompiled_memfd is not None:
             from vm_codec_policy import prepare_policy
-            prepare_policy(work, tmp, vm_install_codec[1])
+            prepare_policy(work, tmp, vm_install_codec[1] if vm_codec_memfd else vm_precompiled_memfd)
         if low_rate:
             add_indicator(work, tmp)
         if preopt_out is not None:
@@ -625,6 +628,8 @@ if __name__ == "__main__":
                         help="add power supply and key wakeup labels to an older split-policy USB desktop")
     parser.add_argument("--vm-split-memfd", type=Path, metavar="PRODUCT",
                         help="enable memfd_class on the split-policy dummy USB desktop VM")
+    parser.add_argument("--vm-precompiled-memfd", type=Path, metavar="PRODUCT",
+                        help="enable memfd_class on a precompiled userdebug software VM without installing a codec probe")
     parser.add_argument("--vm-codec-memfd", action="store_true",
                         help="rebuild the 202604 userdebug VM policy with memfd_class for --vm-install-codec")
     parser.add_argument("--vm-animator-scale", choices=("0.0", "1.0"),
@@ -666,5 +671,6 @@ if __name__ == "__main__":
             vm_split_probe=args.vm_split_probe, vm_media_quota=args.vm_media_quota,
             vm_animator_scale=args.vm_animator_scale, vm_install_codec=args.vm_install_codec,
             vm_codec_memfd=args.vm_codec_memfd, vm_codec_surface=args.vm_codec_surface,
+            vm_precompiled_memfd=args.vm_precompiled_memfd,
             vm_wakeup_labels=args.vm_wakeup_labels, vm_split_memfd=args.vm_split_memfd)
     print("Private ext4 VM copy ready. Verify file contents again after edits.")

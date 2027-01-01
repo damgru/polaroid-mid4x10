@@ -28,6 +28,7 @@
     "Launcher3 single-core guest had 18 completed deletions, longest queue interval 37.827 s. Built a VM-only deferred Cleaner path, confirmed rejection by tablet audit, verified draw ordering for 64 contexts on AOSP WorkQueue and started a new VM trial.",
     "The first single-core retirement trial focused Launcher3 and completed four queued deletions before ApkAssets.finalize timed out at nativeDestroy. No matching ApkAssets timing rows. Verified finalizer attribution on the saved guest and provider ANR attribution on the separate dual guest. Next isolate one guest with ApkAssets timing.",
     "Added schedstat bounds around native APK deletion. The patched ARMv7 runtime retained dynamic exports and passed image readback. Old console replay and malformed scheduler tests passed. Started one isolated VM with the same HWUI handoff and instrumented APK cleanup.",
-    "Two-core priority trial stopped after a ten-second Launcher3 WindowContext.finalize timeout, sampled in Class.getSimpleNameNative from ContextImpl.destroy. A single stack does not prove time in this method."
+    "Two-core priority trial stopped after a ten-second Launcher3 WindowContext.finalize timeout, sampled in Class.getSimpleNameNative from ContextImpl.destroy. A single stack does not prove time in this method.",
+    "A four-core VKMS Wi-Fi guest also lost com.android.settings before the user boot broadcast. FinalizerWatchdogDaemon reported a ten-second VirtualRefBasePtr.finalize timeout sampled at nDecStrong. Distinguish time spent waiting for CPU from native cleanup before attributing the delay."
   ]
 }

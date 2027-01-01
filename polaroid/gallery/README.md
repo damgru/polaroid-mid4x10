@@ -1,7 +1,8 @@
 # Zrzuty z Androida 17 na ARMv7
 
 Zrzuty pochodzą z QEMU na czterech wirtualnych rdzeniach ARMv7 z 1 GB RAM.
-Pliki `network.png`, `wifi.png` i `lock-wifi.png` pokazują wirtualny ekran VKMS. Pozostałe
+Pliki `network.png`, `wifi.png`, `lock-wifi.png` i `peer-*.png` pokazują
+wirtualny ekran VKMS. Pozostałe
 zrzuty pochodzą z kontrolera RK3126 z panelem LVDS. Oba warianty mają
 rozdzielczość 1024×600.
 PNG zawierają pełny obraz bez ramek i retuszu. Czas na pasku stanu
@@ -190,3 +191,12 @@ sieci laboratoryjnej. Znak zapytania przy baterii pochodzi z maszyny bez
 symulacji układu zasilania.
 
 Kadr `lock-wifi.png` pokazuje [próbę wideo](../ram/wifi_guest/peer.md#isolating-screen-state-transport-and-playback) przed rozłączeniem. Sieć midlab z założenia nie ma wyjścia do internetu. Powiadomienie nie oznacza utraty połączenia z lokalnym serwerem.
+
+### WebView przez WPA2 na VKMS
+
+Klatki `peer-home.png`, `peer-first.png` i `peer-last.png` pochodzą z jednego
+rozruchu z opcją `--hwsim-slow-guest`. Po uzyskaniu fokusu Launcher3
+aplikacja pobrała nagłówek, a WebView zażądał filmu z drugiej stacji.
+Serwer potwierdził wysłanie całości. Oba odczyty okna potwierdziły
+zmianę położenia czerwonego pola. W tej próbie AAudio nie otworzył
+strumienia. [Wynik testu i sposób powtórzenia](../ram/wifi_guest/peer.md#network-video-and-audio-memory).

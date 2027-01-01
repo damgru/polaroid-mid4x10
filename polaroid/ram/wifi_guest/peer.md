@@ -256,3 +256,35 @@ Add these options to the existing check_wifi_guest.py media command.
   server's initial partial 206 response. WebView still downloads the
   movie independently. A successful header check cannot satisfy the
   full response, video or Opus checks.
+
+### Network video and audio memory
+
+Two fresh boots used the same system image, separate peers and isolated
+networks. Both reached Launcher3, completed the IPv6 exchange and passed
+the timer and quota checks. On default timing the station lost beacons
+during the four-byte read. It disconnected locally with reason 4 about
+58 s before WebView requested the film. The full link check failed.
+
+With `--hwsim-slow-guest` the guest verified the four EBML bytes. The
+server then completed a separate 206 response for the full WebM.
+WebView advanced playback time, reached ENDED and matched the first
+and last window samples. The test still failed with media inactive.
+With memfd_class=0 the enforcing guest denied an app write to the
+audioserver_tmpfs control region. Binder returned EPERM and AAudio
+failed to open the stream with error -896. OPUS_DECODED alone cannot
+prove audio output. There was also an isolated_app content_capture
+lookup denial. The full boot audit remains strict about both denials.
+
+For an isolated **precompiled** software userdebug VM, reuse the existing
+[policy experiment](../../android/README.md) on a fresh copy. Keep the
+same peer APK, join script and kernel. Run from the repository root.
+
+```sh
+python3 -B polaroid/prepare_vm_copy.py "$SYSTEM" "$NEW_SYSTEM" --vm-precompiled-memfd "$PRODUCT"
+```
+
+This reproduces the original policy, rebuilds with neverallow checks,
+and checks the single changed capability bit. Use `--peer-memfd` with
+`--webview-peer`, `--peer-range` and `--netd-alerts` for the replay.
+It checks the boot capability and audio write denials independently
+of the activity verdict. Preserve the separate full boot audit.

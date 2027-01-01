@@ -14,6 +14,28 @@ class PolicyTest(unittest.TestCase):
         with self.assertRaisesRegex(ValueError, "requires --vm-install-codec"):
             prepare(None, None, vm_codec_memfd=True)
 
+    def test_precompiled_policy_without_codec_install(self):
+        product = Path("product")
+        for extra in (dict(vm_split_memfd=product), dict(vm_wakeup_labels=True), dict(vm_codec_memfd=True)):
+            with self.assertRaisesRegex(ValueError, "precompiled"):
+                prepare(None, None, vm_precompiled_memfd=product, **extra)
+        with tempfile.TemporaryDirectory() as folder:
+            source, output = Path(folder) / "base", Path(folder) / "copy"
+            source.write_bytes(b"fixture")
+            with patch("prepare_vm_copy.raw_system", return_value=source), \
+                    patch("prepare_vm_copy.shared", return_value=False), \
+                    patch.object(policy, "prepare_policy") as build:
+                def stop(work, tmp, tools):
+                    self.assertEqual(work.read_bytes(), source.read_bytes())
+                    self.assertFalse(work.samefile(source))
+                    self.assertEqual(tools, product)
+                    raise ValueError("stop before publication")
+                build.side_effect = stop
+                with self.assertRaisesRegex(ValueError, "stop before publication"):
+                    prepare(source, output, vm_precompiled_memfd=product)
+                build.assert_called_once()
+                self.assertFalse(output.exists())
+
     def test_split_wakeup_upgrade(self):
         path = policy.VENDOR + "vendor_sepolicy.cil"
         dummy = b'(genfscon sysfs "/devices/platform/dummy_udc.0/udc/dummy_udc.0/state" (u object_r sysfs_udc ((s0) (s0))))'

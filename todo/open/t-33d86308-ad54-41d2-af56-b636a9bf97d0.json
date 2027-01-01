@@ -12,6 +12,7 @@
     "agent:codex"
   ],
   "notes": [
-    "Android with hwsim 3000 ms loaded the packaged player and intercepted the movie GET but timed out without metadata. Disconnect followed 14.76 s later. New diagnostics passed diskless ARM transfer and APK build. Next run both diagnostic endpoints in full Android and locate first missing MEDIA stage. Preserve default-timer control."
+    "Android with hwsim 3000 ms loaded the packaged player and intercepted the movie GET but timed out without metadata. Disconnect followed 14.76 s later. New diagnostics passed diskless ARM transfer and APK build. Next run both diagnostic endpoints in full Android and locate first missing MEDIA stage. Preserve default-timer control.",
+    "Two fresh ARM guests reached Launcher3 and IPv6 HTTP. Default timing lost beacons during the header read. Slow guest timing delivered the entire WebM and passed both VP9 window samples. AAudio failed with -896 after an enforcing audio shared memory denial. Repeating with the precompiled userdebug memfd_class experiment."
   ]
 }
