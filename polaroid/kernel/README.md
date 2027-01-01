@@ -3379,6 +3379,21 @@ page flip checks display operation with an RGBA pattern. No camera
 preview is displayed. The host test also covers padded NV21 and I420
 views and rejects overlapping chroma rows.
 
+For still images, replace `--camera-client` with `--camera-jpeg` or add
+`--camera-jpeg` to the combined gralloc command. Both runs require
+`CIF JPEG four VGA blobs decoded`. The client feeds full-range simulated
+VGA planes directly to Android 17 libjpeg at quality 95, retaining 4:2:0
+for NV12M and 4:2:2 for NV16M. It splits eight rows of interleaved chroma
+at a time. The 512 KiB allocation ends with the AIDL CameraBlob JPEG ID
+(0xff) and payload length as two 32-bit integers. The decoder checks
+sampling and requires a mean absolute error below four levels on each
+of Y, Cb and Cr. This exercises the codec before integration with a
+camera provider. It does not test EXIF, physical sensors or Camera2.
+
+With a host C compiler and libjpeg development headers, run
+`PYTHONPATH=polaroid python3 -B -m unittest test_camera_jpeg` to check
+padded strides, exact fits, short allocations and quality limits.
+
 The RK3126 fallback allocation now uses the sum of the two plane sizes.
 NV12M requests 460800 bytes instead of 614400. NV16M still requests
 614400 bytes. These are allocation requests before allocator rounding.

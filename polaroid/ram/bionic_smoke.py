@@ -90,6 +90,7 @@ def main():
     parser.add_argument("--apex", action="store_true", help="QEMU only: verify runtime APEX and EROFS")
     parser.add_argument("--usb-disconnect", action="store_true", help="use test-only DWC2 pull-up simulation")
     parser.add_argument("--usb", type=Path, help="QEMU only: USB build with dummy_hcd")
+    parser.add_argument("--camera-jpeg", action="store_true", help="encode and decode captured VGA frames with Android libjpeg")
     parser.add_argument("--camera-gralloc", action="store_true", help="copy captured frames into Android gralloc buffers")
     parser.add_argument("--camera-client", action="store_true", help="test CIF from ARM Bionic with --camera")
     parser.add_argument("--camera-queue", action="store_true", help="require CIF videobuf2 tests with --camera")
@@ -197,6 +198,14 @@ def main():
         parser.error("--usb-disconnect requires --usb")
     if args.usb and (not args.product or not args.first_stage or args.input or args.radio):
         parser.error("--usb requires --product and --first-stage without input or radio probes")
+    if args.camera_jpeg:
+        if not (args.camera and args.product):
+            parser.error("--camera-jpeg requires --camera and --product")
+        args.camera_client = True
+        here = Path(__file__).resolve().parent
+        sources.extend(["-DCAMERA_JPEG", "-I", args.aosp / "external/libjpeg-turbo",
+                        here / "camera_jpeg_probe.c", here.parent / "android/MidCameraJpeg.c",
+                        args.product / "system/lib/libjpeg.so"])
     if args.camera_gralloc:
         if not (args.camera and args.gralloc):
             parser.error("--camera-gralloc requires --camera and --gralloc")
@@ -458,6 +467,10 @@ def main():
             from mesa_files import dependencies, system_libraries
             extra.append(("system/lib/" + probe.name, 0o100755, probe.read_bytes()))
             extra.extend(system_libraries(args.product, dependencies(probe), {"libc.so", "libdl.so"}))
+        if args.camera_jpeg:
+            from mesa_files import system_libraries
+            present = {Path(path).name for path, _, _ in extra if path.endswith(".so")}
+            extra.extend(system_libraries(args.product, ["libjpeg.so"], present))
         if args.input:
             if args.power:
                 for name in ("mid4x10_power.ko", "mid4x10_power_test.ko"):
@@ -572,6 +585,8 @@ def main():
                 if args.camera_client:
                     markers.extend([b"Bionic V4L2 NV12M and NV16M bytes verified",
                                     b"CIF DMA-BUF reader verified four frames"])
+                if args.camera_jpeg:
+                    markers.append(b"CIF JPEG four VGA blobs decoded")
                 if args.camera_gralloc:
                     markers.append(b"CIF flexible gralloc import verified")
                 markers.append(b"GC0329 VGA YUYV verified: ID, read/write faults, two restarts")

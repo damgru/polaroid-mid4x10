@@ -1,0 +1,26 @@
+{
+  "tadu": 2,
+  "id": "t-b185f946-4dfe-456f-bfa0-27e6539497ed",
+  "title": "Encode RK3126 frames as bounded camera JPEG blobs and decode them with Android 17 ARM libjpeg",
+  "state": "done",
+  "category": "general",
+  "type": "task",
+  "priority": "high",
+  "kind": "task",
+  "created": "2027-01-01",
+  "started": "2027-01-01",
+  "assignees": [
+    "agent:codex"
+  ],
+  "related": [
+    "t-b52a3df7-c307-4ef0-8cb6-2ee8322e495e"
+  ],
+  "done_when": [
+    "Check both NV12M and NV16M, validate size footer, decode pixels and reject undersized output."
+  ],
+  "closed": "2027-01-01",
+  "result": "Encode RK3126 frames as bounded camera JPEG blobs and decode them with Android 17 ARM libjpeg",
+  "evidence": [
+    "Two ARM QEMU runs passed with Android 17 libjpeg including gralloc. Four VGA frames per guest decoded with sampling, component error bounds and AIDL footer checks. 24 host tests and ASan/UBSan passed. Simulated input only."
+  ]
+}
