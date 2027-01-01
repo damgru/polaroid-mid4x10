@@ -229,18 +229,29 @@ public final class Probe extends Activity {
 
     // Serialize frame validation and metadata correlation away from the UI thread.
     private void read(ImageReader source) {
-        try (Image image = source.acquireNextImage()) {
-            if (image == null) return;
+        try {
             boolean blob = jpeg && source == reader;
-            if (image.getWidth() != Frames.WIDTH || image.getHeight() != Frames.HEIGHT ||
-                    image.getFormat() != (blob ? ImageFormat.JPEG : ImageFormat.YUV_420_888) ||
-                    image.getPlanes().length != (blob ? 1 : 3))
-                throw new IllegalArgumentException("Unexpected image format");
-            Image.Plane[] p = image.getPlanes();
-            long time = image.getTimestamp();
+            long time;
+            byte[] data, u = null, v = null;
+            // Return the camera buffer before pixel checks, conversion and decoding.
+            try (Image image = source.acquireNextImage()) {
+                if (image == null) return;
+                Image.Plane[] p = image.getPlanes();
+                if (image.getWidth() != Frames.WIDTH || image.getHeight() != Frames.HEIGHT ||
+                        image.getFormat() != (blob ? ImageFormat.JPEG : ImageFormat.YUV_420_888) ||
+                        p.length != (blob ? 1 : 3))
+                    throw new IllegalArgumentException("Unexpected image format");
+                time = image.getTimestamp();
+                if (blob) {
+                    data = frames.jpeg(time, p[0].getBuffer());
+                } else {
+                    data = copy(p[0], true);
+                    u = copy(p[1], false);
+                    v = copy(p[2], false);
+                }
+            }
             Bitmap bitmap;
             if (blob) {
-                byte[] data = frames.jpeg(time, p[0].getBuffer());
                 bitmap = ImageDecoder.decodeBitmap(ImageDecoder.createSource(ByteBuffer.wrap(data)),
                         (decoder, info, src) -> {
                             if (!"image/jpeg".equals(info.getMimeType()) ||
@@ -253,7 +264,7 @@ public final class Probe extends Activity {
                     throw new IllegalArgumentException("Wrong decoded size");
                 Log.i(TAG, "JPEG bytes=" + data.length + " timestamp=" + time + " decoded=640x480");
             } else {
-                int[] rgb = frames.image(time, copy(p[0], true), copy(p[1], false), copy(p[2], false), repeat);
+                int[] rgb = frames.image(time, data, u, v, repeat);
                 bitmap = rgb == null ? null : Bitmap.createBitmap(rgb, Frames.WIDTH, Frames.HEIGHT, Bitmap.Config.ARGB_8888);
                 Log.i(TAG, "IMAGE bytes=460800 timestamp=" + time +
                         (repeat || paired ? " slot=" + frames.slot() : ""));

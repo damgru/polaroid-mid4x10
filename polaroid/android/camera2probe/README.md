@@ -163,6 +163,11 @@ a positive query, all synthetic YUV samples, a decoded VGA JPEG at
 quality 90 and the same positive sensor timestamp on both images and
 the capture result. Those three callbacks can arrive in any order.
 Only the JPEG is displayed. The host also checks service disconnect.
+
+The Android 17 ARM run passed with 460800 YUV bytes and a 35905-byte
+JPEG decoded at 640×480. Both images matched the same result timestamp
+and CameraService disconnected the client after PASS.
+
 This test uses a single exposure. Continuous preview during a still
 capture requires a separate run. For byte comparisons on the same
 source frame use the [Binder test](../../kernel/README.md#camera-provider-discovery-over-binder)
