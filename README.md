@@ -72,6 +72,12 @@ W [próbie z dwiema aplikacjami](polaroid/README.md#cross-app-android-17-photo-p
 
 Pierwszy zrzut pokazuje konfigurację ciągłego podglądu. W tej próbie aplikacja odebrała 12 klatek. [PixelCopy](polaroid/android/camera2probe/#check-two-rendered-preview-patterns) potwierdził po 307 200 pikseli dwóch wzorów w oknie aplikacji. Drugi zrzut pokazuje podgląd z nowszej serii 21 klatek. W dwóch innych uruchomieniach Androida 17 na ARM w QEMU [aplikacja Camera2](polaroid/android/camera2probe/) wyświetliła drugą klatkę serii YUV i zdjęcie po dekodowaniu JPEG. Po prawej [wcześniejszy test sterownika](polaroid/kernel/README.md#camera-preview-through-vkms-writeback) bez aplikacji. We wszystkich próbach źródłem obrazu był wzór testowy z symulowanego kontrolera kamery. Fizyczne matryce pozostają do sprawdzenia.
 
+| Camera2 · przepełnienie kolejki podglądu | Camera2 · powrót obrazu po ponownym otwarciu |
+| --- | --- |
+| [![Komunikat FAIL i preview backlog po odbiorze serii](polaroid/gallery/camera2-backlog.png)](polaroid/gallery/camera2-backlog.png) | [![Wzór testowy po ponownym otwarciu kamery w tym samym rozruchu Androida](polaroid/gallery/camera2-reopen.png)](polaroid/gallery/camera2-reopen.png) |
+
+W tej próbie po błędzie podglądu aplikacja ponownie otworzyła aparat i wyświetliła zdjęcie. [Test całej serii](polaroid/gallery/README.md#powrót-obrazu-po-błędzie-podglądu) wykrył spóźnione wyniki poprzedniego procesu i odrzucił tę sesję.
+
 | Otwieranie aplikacji testowej | WebView · nieudana próba odtwarzania |
 | --- | --- |
 | [![Ekran startowy aplikacji MidWebProbe z ikoną Androida](polaroid/gallery/webview-start.png)](polaroid/gallery/webview-start.png) | [![Przycisk odtwarzania pozostał na ekranie mimo dekodowania filmu](polaroid/gallery/video-poster.png)](polaroid/gallery/video-poster.png) |

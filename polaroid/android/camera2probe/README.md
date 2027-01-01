@@ -146,6 +146,13 @@ Separating ImageReader from pixel validation allowed burst, JPEG and
 paired capture to finish in a later ARM run. Both repeating modes hit
 `preview backlog` when eight VGA copies were still in use.
 
+A later run replayed eight IMAGE records from the failed repeat
+client after disconnect. The paired client matched both timestamps,
+but the verifier rejected the mixed process IDs. The APK now publishes
+IMAGE and JPEG records on the main looper before its own queued progress
+callbacks. Pending publications are discarded after termination.
+The host still rejects a foreign process even before the next START.
+
 The new APK closes each image before comparing it on the reader
 thread. For this synthetic source only, it freezes the first copy from
 each DMA slot. Every later copy has to match all three planes of its

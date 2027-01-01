@@ -50,7 +50,8 @@ public final class Probe extends Activity {
     private ImageReader reader, yuv;
     private ImageView preview;
     private TextView status;
-    private boolean done, started;
+    private volatile boolean done;
+    private boolean started;
     private final Runnable display = () -> {
         Bitmap bitmap = latest.getAndSet(null);
         if (!done && bitmap != null) preview.setImageBitmap(bitmap);
@@ -272,7 +273,16 @@ public final class Probe extends Activity {
         }
     }
 
+    // Publish on the same looper as FAIL and disconnect. A worker may
+    // finish converting a frame after the next suite client has started.
+    private void publishImage(String text) {
+        main.post(() -> {
+            if (!done) Log.i(TAG, text);
+        });
+    }
+
     private void validate(boolean blob, long time, byte[] data, byte[] u, byte[] v) {
+        if (done) return;
         try {
             Bitmap bitmap;
             if (blob) {
@@ -286,11 +296,11 @@ public final class Probe extends Activity {
                         });
                 if (bitmap.getWidth() != Frames.WIDTH || bitmap.getHeight() != Frames.HEIGHT)
                     throw new IllegalArgumentException("Wrong decoded size");
-                Log.i(TAG, "JPEG bytes=" + data.length + " timestamp=" + time + " decoded=640x480");
+                publishImage("JPEG bytes=" + data.length + " timestamp=" + time + " decoded=640x480");
             } else {
                 int[] rgb = frames.image(time, data, u, v, repeat);
                 bitmap = rgb == null ? null : Bitmap.createBitmap(rgb, Frames.WIDTH, Frames.HEIGHT, Bitmap.Config.ARGB_8888);
-                Log.i(TAG, "IMAGE bytes=460800 timestamp=" + time +
+                publishImage("IMAGE bytes=460800 timestamp=" + time +
                         (repeat || paired ? " slot=" + frames.slot() : ""));
             }
             if (repeat) {

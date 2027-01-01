@@ -247,6 +247,10 @@ class CameraTest(unittest.TestCase):
         batch = (first + second + third + paired + window + end).replace(
             b"CONFIGURE 640x480", b"CONFIGURE 640x480 supported=true")
         check_suite(batch, all_modes=True)
+        late = b"I/MidCamera2Probe( 480): IMAGE bytes=460800 timestamp=9 slot=0\r\n"
+        marker = b"MID4X10-camera2-mode=paired\r\n"
+        with self.assertRaisesRegex(ValueError, "paired .*unexpected Camera2 process"):
+            check_suite(batch.replace(marker, marker + late), all_modes=True)
         for bad in (queried, batch.replace(b"502", b"501"), batch.replace(b"307200", b"307199"),
                     batch.replace(b"supported=true", b"supported=false", 1),
                     batch.replace(b"timestamp=91 slot=0", b"timestamp=92 slot=0")):

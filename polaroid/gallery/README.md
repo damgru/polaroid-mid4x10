@@ -15,6 +15,19 @@ wyświetleniem pierwszej klatki. W tym uruchomieniu aplikacja sprawdziła
 12 obrazów YUV. PixelCopy potwierdził dwa wzory w oknie aplikacji.
 Odczyt całego ekranu LVDS zakończył się wcześniej, na etapie konfiguracji.
 
+## Powrót obrazu po błędzie podglądu
+
+W jednym rozruchu QEMU po serii YUV i zdjęciu JPEG trzecia sesja
+zakończyła się błędem `preview backlog` (`camera2-backlog.png`).
+Po ponownym otwarciu aparatu w czwartej sesji aplikacja odebrała
+460 800 bajtów YUV oraz 35 905 bajtów JPEG z tym samym znacznikiem
+czasu. Panel pokazał obraz z etykietą `STILL quality=90`
+(`camera2-reopen.png`). Ekran odświeżał się z opóźnieniem względem
+logów. W zapisie czwartej sesji znalazło się też osiem spóźnionych
+wyników poprzedniego procesu. Weryfikator odrzucił tę sesję. Piąta
+ponownie przepełniła kolejkę. Oba zrzuty pochodzą z wersji sprzed
+zmiany sposobu przechowywania powtarzalnych klatek.
+
 ## Podgląd aparatu na VKMS
 
 `camera-preview.png` pochodzi z [osobnej próby ARMv7](../kernel/README.md#camera-preview-through-vkms-writeback)
