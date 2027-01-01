@@ -1,0 +1,20 @@
+{
+  "tadu": 2,
+  "id": "t-2acfcbc8-6a46-4771-9494-ec8a23ce4ebd",
+  "title": "Batch five Camera2 sessions including paired output and window verification in a single Android boot",
+  "state": "done",
+  "category": "general",
+  "type": "task",
+  "priority": "high",
+  "kind": "task",
+  "created": "2027-01-01",
+  "started": "2027-01-01",
+  "assignees": [
+    "agent:codex"
+  ],
+  "closed": "2027-01-01",
+  "result": "Batch five Camera2 sessions including paired output and window verification in a single Android boot",
+  "evidence": [
+    "Two full ARM boots reached all five sessions in order. The harness rejected window in the first run and both repeat and window in the second, while paired capture still ran after the repeat failure. Replay confirmed both failures. The separate image drain task tracks stabilization."
+  ]
+}

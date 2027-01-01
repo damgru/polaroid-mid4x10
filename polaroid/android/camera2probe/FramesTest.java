@@ -15,6 +15,12 @@ public final class FramesTest {
     }
 
     static int[] image(Frames frames, int slot, long time, int corrupt, boolean reuse) {
+        byte[][] data = planes(slot);
+        if (corrupt >= 0) data[corrupt][data[corrupt].length - 1] ^= 1;
+        return frames.image(time, data[0], data[1], data[2], reuse);
+    }
+
+    private static byte[][] planes(int slot) {
         ByteBuffer y = ByteBuffer.allocateDirect(672 * 479 + 640);
         ByteBuffer uv = ByteBuffer.allocateDirect(672 * 239 + 640);
         for (int row = 0; row < 480; ++row)
@@ -27,8 +33,24 @@ public final class FramesTest {
         byte[][] data = {Frames.plane(y, 672, 1, true), Frames.plane(uv, 672, 2, false),
                 Frames.plane(uv.position(1), 672, 2, false)};
         assert uv.position() == 1;
-        if (corrupt >= 0) data[corrupt][data[corrupt].length - 1] ^= 1;
-        return frames.image(time, data[0], data[1], data[2], reuse);
+        return data;
+    }
+
+    private static void privatePatterns() {
+        Frames stream = new Frames(false, true);
+        for (int slot = 0; slot < 2; ++slot) {
+            long time = 10 + slot * 2;
+            byte[][] data = planes(slot);
+            assert stream.image(time, data[0], data[1], data[2], true) != null;
+            for (byte[] plane : data) {
+                int middle = plane.length / 2;
+                plane[middle] ^= 1;
+                rejects(() -> stream.image(time + 1, data[0], data[1], data[2], true));
+                plane[middle] ^= 1;
+            }
+            assert image(stream, slot, time + 1, -1, true) == null;
+        }
+        assert stream.count() == 4;
     }
 
     private static void jpeg() {
@@ -150,6 +172,7 @@ public final class FramesTest {
 
     public static void main(String[] args) {
         layouts();
+        privatePatterns();
         paired();
         repeating();
         Frames cached = new Frames(false, true);

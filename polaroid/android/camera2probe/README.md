@@ -111,8 +111,8 @@ decoded JPEG, 21 repeating frames and a paired YUV/JPEG exposure.
 During the window test Camera3 timed out waiting for an output buffer
 (error -110). The app reported a failed request and the suite failed.
 The gallery shows the successful repeating preview from this run.
-With queue retention alone the third session hit the same output
-timeout. Reserving CIF buffers does not guarantee timely return of
+With queue retention alone the third and fifth sessions hit the same
+output timeout. Paired capture still passed between them. Reserving CIF buffers does not guarantee timely return of
 Android output buffers.
 
 Use the current guest script and host together for checks between
@@ -127,7 +127,11 @@ For repeating capture the updated APK copies the planes on a separate
 ImageReader thread. It closes each image before handing the arrays to
 the validation thread, which also handles capture metadata. At most
 eight copied frames can await or undergo validation (3.52 MiB of YUV
-data). An overflow fails the probe. It never substitutes the latest
+data). The first valid frame from each virtual DMA slot supplies a
+private copy of the three expected planes (900 KiB for both slots).
+Later frames must match all three arrays byte for byte. This shortcut
+only applies to the two deterministic patterns in the synthetic source.
+An overflow fails the probe. It never substitutes the latest
 frame for a missed one. Single captures still use the original worker.
 Rebuild the APK to test this change. The guest arguments and log format
 are unchanged.

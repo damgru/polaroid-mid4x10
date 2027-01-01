@@ -1,6 +1,7 @@
 package org.mid4x10.camera2probe;
 
 import java.nio.ByteBuffer;
+import java.util.Arrays;
 
 // Host-testable decoder for the two synthetic slots in kernel/camera/graph.h.
 final class Frames {
@@ -12,6 +13,7 @@ final class Frames {
     private long previewTime;
     private boolean stopping, ended;
     private int slots, lastSlot;
+    private final byte[][][] patterns = new byte[2][][];
 
     Frames() { this(false); }
 
@@ -135,9 +137,27 @@ final class Frames {
         } else {
             check(imageCount, time, images, results);
         }
-        // The paired still displays only the decoded JPEG.
-        boolean cached = repeat && reusePatterns && (slots & (1 << slot)) != 0;
-        int[] rgb = paired || cached ? null : new int[y.length];
+        boolean reuse = repeat && reusePatterns;
+        byte[][] expected = reuse ? patterns[slot] : null;
+        int[] rgb = null;
+        if (expected != null) {
+            if (!Arrays.equals(y, expected[0]) || !Arrays.equals(u, expected[1]) || !Arrays.equals(v, expected[2]))
+                throw new IllegalArgumentException("Unexpected YUV samples for slot " + slot);
+        } else {
+            // The paired still displays only the decoded JPEG.
+            if (!paired && !(reuse && (slots & (1 << slot)) != 0)) rgb = new int[y.length];
+            validate(slot, y, u, v, rgb);
+            // The caller can reuse all three input arrays after this call.
+            if (reuse) patterns[slot] = new byte[][]{y.clone(), u.clone(), v.clone()};
+        }
+        lastSlot = slot;
+        slots |= 1 << slot;
+        if (paired) previewTime = time;
+        else ++imageCount;
+        return rgb;
+    }
+
+    private static void validate(int slot, byte[] y, byte[] u, byte[] v, int[] rgb) {
         for (int r = 0; r < HEIGHT; ++r) {
             for (int x = 0; x < WIDTH; ++x) {
                 int i = r * WIDTH + x, j = (r / 2) * (WIDTH / 2) + x / 2;
@@ -151,10 +171,5 @@ final class Frames {
                         clamp(c - 100 * d - 208 * e) << 8 | clamp(c + 516 * d);
             }
         }
-        lastSlot = slot;
-        slots |= 1 << slot;
-        if (paired) previewTime = time;
-        else ++imageCount;
-        return rgb;
     }
 }
