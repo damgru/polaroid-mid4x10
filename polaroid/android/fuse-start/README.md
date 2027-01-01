@@ -169,6 +169,15 @@ a replacement with the same ID, an unrelated public volume and entries
 after a failed Binder call or a late reply. This checks retry eligibility.
 The existing system reset still determines when a real retry occurs.
 
+In an ARMv7 guest with bind, disconnect and reservation applied together,
+the first two mount requests timed out at +21,067 and +51,735 ms. ART
+recorded a 23,092 ms wait for the WindowManager lock on the provider
+launch thread. The third request at +62,099 ms reached FUSE at +62,644 ms
+and primary recovery at +73,268 ms. User 0 completed boot. The system
+picker passed the read-only 57,600 pixel check and the publisher reopened
+and deleted its file in a new process. The guest used the normal reset
+schedule. The JDK harness separately tests immediate ID reuse.
+
 ### Replacement connection during a binding death
 
 Android 17's LoadedApk.ServiceDispatcher.doConnected can call

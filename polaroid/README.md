@@ -6551,6 +6551,16 @@ The [reader](gallery/photo-grant.png) reported read-only access and
 camera capture tests. The publisher then removed its file and the guest
 reported `MID4X10-download-deleted`.
 
+For a disposable 1024×600 guest containing only this test image, pass
+`picker=True` to `ram.secure_guest.boot` with the shared LVDS desktop and
+`early_home=True`. The picker owns the stop condition. Omit other touch
+or video probes. The command runs after the final desktop observation,
+waits 85 seconds for the grid and requires exact user 0 picker focus
+before one tap. It retries only the reader check up to twelve times at
+five-second intervals, with a 55-second limit per attempt and a 540-second
+limit for the session. Removal requires successful reader verification.
+Failure ends the observation without a second tap. Discard the snapshot.
+
 For the automated combined run, use
 `python3 -B polaroid/check_download_probe.py --picker "$PRIVATE/normal.log"`.
 The harness prints `MID-grant-start` before publishing, `MID-picker-launch`

@@ -1,0 +1,18 @@
+{
+  "tadu": 2,
+  "id": "t-f6289d12-6440-4032-a58b-d79055066e9d",
+  "title": "Replace fixed waits after QEMU picker taps with bounded reader focus checks",
+  "state": "in_progress",
+  "category": "general",
+  "type": "task",
+  "priority": "high",
+  "kind": "task",
+  "created": "2027-01-01",
+  "started": "2027-01-01",
+  "assignees": [
+    "agent:codex"
+  ],
+  "notes": [
+    "Shell checks passed for successful retry, verifier exhaustion, wrong focus, failed publish, launch, tap and removal. Monitor tests cover one dispatch after boot. Combined ARM guest running."
+  ]
+}

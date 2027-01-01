@@ -1155,7 +1155,10 @@ cmd() { echo "$i $*"; }
         cases = ((complete, sweep, False, False), (sweep, complete, False, False),
                  (complete, sweep, True, False), (sweep + unlocked, complete, False, True),
                  (unlocked + sweep, complete, True, True))
-        for first, last, stock, sample, discharge in [(*case, d) for case in cases for d in (False, True)]:
+        from ram.picker_session import PICKER_SESSION
+        runs = [(*case, d, False) for case in cases for d in (False, True)]
+        runs.append((*cases[-1], False, True))
+        for first, last, stock, sample, discharge, picker in runs:
             with tempfile.TemporaryDirectory() as tmp:
                 root = Path(tmp)
                 console = root / "normal.log"
@@ -1166,7 +1169,8 @@ cmd() { echo "$i $*"; }
                     first += b"MID4X10-battery-end\r\n"
                 records = [b"", b"started service 'surfaceflinger' has pid 315\n",
                            b"I/boot_progress_pms_ready(  624): 259000\n"
-                           b"I/boot_progress_ams_ready(  624): 327076\n", first, last, b"done\n"]
+                           b"I/boot_progress_ams_ready(  624): 327076\n", first, last,
+                           b"MID-picker-end\r\n" if picker else b"done\n"]
                 sent = []
                 def poll():
                     if records:
@@ -1180,8 +1184,8 @@ cmd() { echo "$i $*"; }
                         patch("ram.secure_guest.time.sleep"):
                     secure_guest.boot(root, None, None, None, "", shared=shared, loader_regs=(),
                                       relocated_tree=root, split_monitor=True, rng=True, lvds=True,
-                                      health=True, desktop=True, brightness=True, stop=b"done",
-                                      stock_preload=stock, early_home=sample, usb=sample,
+                                      health=True, desktop=True, brightness=True, stop=None if picker else b"done",
+                                      picker=picker, stock_preload=stock, early_home=sample, usb=sample,
                                       wakeup_stats=sample, skip_idle=True, discharging=discharge)
                 self.assertEqual(sent[3].count(secure_guest.HOLD_SCREEN), int(discharge))
                 self.assertEqual(sent[5].count(secure_guest.RELEASE_SCREEN), int(discharge))
@@ -1216,7 +1220,8 @@ cmd() { echo "$i $*"; }
                     self.assertEqual(sent[4].count(b"dumpsys -t 45 usb"), 1)
                     self.assertLess(sent[4].index(b"dumpsys -t 45 usb"), sent[4].index(wake))
                     self.assertEqual(sent[4].count(wake), 1)
-                    self.assertEqual(sent[5], sent[4] + secure_guest.DW_WINDOW_SAMPLE)
+                    self.assertEqual(sent[5], sent[4] + secure_guest.DW_WINDOW_SAMPLE
+                                     + (PICKER_SESSION if picker else b""))
                     self.assertEqual(sent[5].count(b"cmd window dismiss-keyguard"), 1)
                 else:
                     self.assertEqual(sent[5].count(wake), 1)

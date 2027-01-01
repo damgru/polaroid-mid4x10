@@ -349,7 +349,13 @@ def boot(tmp, bios, kernel, ram, bootargs, *, card=None, timeout=45, rng=False, 
          trace_rng=False, trace_dropbox=False, audio_wake=False, health=False, low_rate=False, usb=False,
          single_queue=False, storage_trace=False, wakeup_stats=False, quad=False, loop_watch=None,
          loader_regs=None, shared=None, trust_nomap=False, dw_qemu=None, lvds=False, brightness=False, stock_preload=False,
-         early_home=False, skip_idle=False, receiver_grace=False, video=None, discharging=False, classpath_console=False):
+         early_home=False, skip_idle=False, receiver_grace=False, video=None, discharging=False, classpath_console=False,
+         picker=False):
+    if picker:
+        if not early_home or video or touch or stop is not None:
+            raise ValueError("picker needs an exclusive early home guest")
+        from .picker_session import PICKER_SESSION, picker_finished
+        stop = picker_finished
     if classpath_console and not (lvds and shared is not None and storage_trace):
         raise ValueError("classpath refresh needs a shared LVDS storage guest")
     if trust_nomap and (not split_monitor or relocated_tree is None):
@@ -575,6 +581,8 @@ def boot(tmp, bios, kernel, ram, bootargs, *, card=None, timeout=45, rng=False, 
                         if not sampled_early:
                             raise ValueError("boot finished before early home observation")
                         vm.stdin.write(DW_WINDOW_SAMPLE)
+                        if picker:
+                            vm.stdin.write(PICKER_SESSION)
                     elif lvds_home:
                         vm.stdin.write(lvds_wake_command(early=False, discharging=discharging))
                     else:
