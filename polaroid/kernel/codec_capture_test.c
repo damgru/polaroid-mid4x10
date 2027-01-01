@@ -10,7 +10,6 @@
 #define DBG(...)
 #define usleep_range(...) assert(0)
 #define snd_soc_component_update_bits(...) assert(0)
-#define rk312x_reset(...) assert(0)
 
 struct snd_soc_component { int dummy; } component;
 struct snd_kcontrol;
@@ -19,7 +18,7 @@ struct snd_ctl_elem_value {
 };
 static struct rk312x_codec_priv {
 	struct snd_soc_component *component;
-	int rk312x_for_mid, capture_volume;
+	int pm_error, rk312x_for_mid, capture_volume;
 	long capture_path;
 	bool capture_fault;
 } mid = { .component = &component, .rk312x_for_mid = 1, .capture_volume = 17 },

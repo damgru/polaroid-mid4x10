@@ -160,5 +160,34 @@ int main() {
         assert(mic.stop() && captureIndex == 0 && playbackIndex == 2);
         assert(playbackRoute.stop() && playbackIndex == 0);
     }
+    writes.clear();
+    {
+        Route output, mic;
+        assert(output.select(Path::Headphones) && output.start());
+        assert(mic.select(Path::MainMic) && mic.start());
+        // A successful MID suspend resets both hardware paths independently
+        // of the stream state. Re-arm only on an explicit route request.
+        playbackIndex = captureIndex = 0;
+        assert(output.start() && playbackIndex == 4 && captureIndex == 0);
+        assert(mic.select(Path::MainMic) && captureIndex == 1);
+        assert(output.start() && mic.start());
+        assert((writes == std::vector<std::string>{"HP_NO_MIC", "Main Mic", "HP_NO_MIC", "Main Mic"}));
+        playbackIndex = 2;  // A different client acquired the output.
+        assert(!output.start());
+        assert(output.stop() && playbackIndex == 2);
+        assert(!output.start() && playbackIndex == 2);
+        playbackIndex = 0;
+        assert(output.start() && playbackIndex == 4);
+        playbackIndex = 0;
+        stale = true;
+        assert(!output.start() && playbackIndex == 0 && opened == 1);
+        stale = false;
+        assert(output.start() && playbackIndex == 4);
+        captureIndex = -1;
+        assert(!mic.start());
+        captureIndex = 0;
+        assert(mic.start() && captureIndex == 1);
+        assert(output.stop() && mic.stop());
+    }
     assert(!opened);
 }

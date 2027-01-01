@@ -10,7 +10,6 @@
 #define DBG(...)
 #define usleep_range(lo, hi) assert((lo) == 1000 && (hi) == 1100)
 #define snd_soc_component_update_bits(...) assert(0)
-#define rk312x_reset(...) assert(0)
 
 struct snd_soc_component { int dummy; } component;
 struct snd_kcontrol;
@@ -19,7 +18,7 @@ struct snd_ctl_elem_value {
 };
 static struct rk312x_codec_priv {
 	struct snd_soc_component *component;
-	int rk312x_for_mid;
+	int pm_error, rk312x_for_mid;
 	unsigned int spk_volume, hp_volume;
 	long playback_path;
 	bool playback_fault;

@@ -3250,6 +3250,14 @@ the direction-specific idle state, changes paths through that state and verifies
 Standby, disconnect and shutdown release the route. A failed live switch
 must be selected again. An ordinary pause and resume keeps the route.
 
+After a codec reset, a repeated start or selection of the same active
+path reads the mixer again. Only an idle path can be reactivated. A
+foreign route or unreadable value fails without an OFF write. A failed
+reactivation triggers cleanup. This requires a stream request after wake.
+Deploy the codec fix first. With the older HAL a stop and fresh start
+may be needed. With an older driver the HAL cannot detect a stale
+active label after reset. Neither change alters the mixer labels or AIDL.
+
 The host test substitutes mixer calls, including a failed OFF, stale
 readback, missing and malformed controls, and an already active route.
 The host test also covers independent capture and playback, a busy microphone,

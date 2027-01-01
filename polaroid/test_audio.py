@@ -76,18 +76,22 @@ class CodecTest(unittest.TestCase):
     def test_playback_register_failures(self):
         self.check_register_failures("playback", "capture")
 
-    def check_register_failures(self, route, following):
-        source = read_local(self.driver / "rk312x_codec.c", 512 * 1024).decode()
+    @staticmethod
+    def power_callbacks(source):
         constants = [line for line in source.splitlines() if line.startswith("#define")
-                     and line.split()[1] in {"OUT_VOLUME", "CAP_VOL", "WITH_CAP", "RK312x_CODEC_ALL",
+                     and line.split()[1] in {"OUT_VOLUME", "CAP_VOL", "WITH_CAP", "RK312x_CODEC_WORK_POWER_UP",
                                              "RK312x_CODEC_PLAYBACK", "RK312x_CODEC_CAPTURE", "RK312x_CODEC_INCALL"}]
         power = source[source.index("static struct rk312x_reg_val_typ playback_power_up_list"):
                        source.index("static void  rk312x_codec_capture_work")]
+        return [*constants, power]
+
+    def check_register_failures(self, route, following):
+        source = read_local(self.driver / "rk312x_codec.c", 512 * 1024).decode()
         controls = source[source.index(f"static int rk312x_{route}_path_get("):
                           source.index(f"static int rk312x_{following}_path_get(")]
         harness = Path(__file__).parent / f"kernel/codec_{route}_test.c"
         with tempfile.TemporaryDirectory() as tmp:
-            (Path(tmp) / f"{route}.inc").write_text("\n".join([*constants, power, controls]))
+            (Path(tmp) / f"{route}.inc").write_text("\n".join([*self.power_callbacks(source), controls]))
             exe = Path(tmp) / f"{route}-test"
             subprocess.run(["cc", "-std=c11", "-Werror", "-I", tmp, "-I", self.driver,
                             harness, "-o", exe], check=True)
@@ -98,15 +102,19 @@ class CodecTest(unittest.TestCase):
         self.assertNotIn("create_freezable_workqueue(", source)
         self.assertNotIn("init_delayed_work", source)
         self.assertIn("msleep(3000);\n\treturn devm_snd_soc_register_component(", source)
-        callbacks = []
-        for name in ("mid_profile", "quiesce", "reset", "mid_init", "probe", "suspend", "remove", "platform_shutdown"):
+        callbacks = self.power_callbacks(source)
+        callbacks.append(source[source.index("static int rk312x_playback_path_get("):
+                                source.index("static const struct snd_kcontrol_new rk312x_snd_path_controls")])
+        for name in ("mid_profile", "quiesce", "reset", "mid_init", "probe", "startup",
+                     "suspend", "resume", "remove", "platform_shutdown"):
             start = source.index(" rk312x_" + name + "(")
             callbacks.append(source[source.rindex("\nstatic ", 0, start):source.index("\n}", start) + 2])
         harness = Path(__file__).parent / "kernel/codec_lifecycle_test.c"
         with tempfile.TemporaryDirectory() as tmp:
             (Path(tmp) / "callbacks.inc").write_text("\n".join(callbacks))
             exe = Path(tmp) / "codec-test"
-            subprocess.run(["cc", "-std=c11", "-Werror", "-I", tmp, harness, "-o", exe], check=True)
+            subprocess.run(["cc", "-std=c11", "-Werror", "-I", tmp, "-I", self.driver,
+                            harness, "-o", exe], check=True)
             subprocess.run([exe], check=True)
 
     @unittest.skipUnless(os.getenv("STOCK_MIXER"), "requires local stock mixer_paths.xml")

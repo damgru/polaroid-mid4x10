@@ -25,6 +25,7 @@
     "A 480-sample ARM control passed both wakes with 4630 scheduler observations. Five updates matched one audioserver PID and their issuing threads across midnight. First off showed 246.6 ms queue delay over a 1020 ms window. No timeout reproduced. Matched kernel and nine replay checks passed.",
     "In the 4 GiB user APK trial the initial IAudioPolicyService setStreamVolumeIndex timed out at 5146 ms with 3000 plus 2000 ms TimeCheck. SIGABRT and a second audioserver preceded user boot completion. Volume timeout preceded the install attempt. No causal link to the APK.",
     "Single-core render-pair WebView run hit IAudioPolicyService::listAudioPorts TimeCheck after 5015.9 ms. Stack in DeviceDescriptorBase::toAudioPortInternal, no pending HAL call identified. Audioserver SIGABRT and audio HAL restart preceded first VP9 Canvas frame. Earlier two-core Canvas replay passed audio continuity.",
-    "Playback now checks power and stereo gains, including direct route switches. All 52 injected write failures and ARM module load with stereo loopback passed. Hardware remains unbound. Investigate stale route state after suspend reset."
+    "Playback now checks power and stereo gains, including direct route switches. All 52 injected write failures and ARM module load with stereo loopback passed. Hardware remains unbound. Investigate stale route state after suspend reset.",
+    "MID suspend and explicit reactivation after reset passed 33 single and two combined mocked faults, ARM module load, 44.1/48 kHz stereo loopback and ARMv7 AIDL relink with all ten mixer imports. Physical audio and wake tests still pending."
   ]
 }

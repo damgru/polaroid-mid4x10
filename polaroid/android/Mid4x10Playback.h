@@ -18,7 +18,7 @@ class Mid4x10Playback {
             mRequested = next;
             return true;
         }
-        if (next == mRequested) return true;
+        if (next == mRequested) return resumeRoute();
         mRequested = apply(next) ? next : Path::Failed;
         return mRequested != Path::Failed;
     }
@@ -28,7 +28,8 @@ class Mid4x10Playback {
             stop();
             return false;
         }
-        if (!mRunning) mRunning = apply(mRequested);
+        if (mRunning) return resumeRoute();
+        mRunning = apply(mRequested);
         return mRunning;
     }
 
@@ -40,12 +41,38 @@ class Mid4x10Playback {
     ~Mid4x10Playback() { stop(); }
 
   private:
-    bool matches(const char* label) const {
-        const int index = mixer_ctl_get_value(mControl, 0);
-        if (index < 0 || static_cast<unsigned>(index) >= mixer_ctl_get_num_enums(mControl)) {
+    static const char* activeLabel(Path path) {
+        return path == Path::MainMic ? "Main Mic" : (path == Path::Speaker ? "SPK" : "HP_NO_MIC");
+    }
+
+    bool resumeRoute() {
+        if (!mControl) return true;  // Off or a non-MID card.
+        const char* label = activeLabel(mRequested);
+        const char* current = readLabel();
+        if (current && std::strcmp(current, label) == 0) return true;
+        // A codec reset can clear a running stream's path. Never overwrite
+        // a different route or a control whose value cannot be read.
+        if (current && std::strcmp(current, mOffLabel) == 0) {
+            if (write(label)) return true;
+            stop();
             return false;
         }
-        const char* name = mixer_ctl_get_enum_string(mControl, index);
+        mControl = nullptr;
+        mMixer.reset();
+        mRunning = false;
+        return false;
+    }
+
+    const char* readLabel() const {
+        const int index = mixer_ctl_get_value(mControl, 0);
+        if (index < 0 || static_cast<unsigned>(index) >= mixer_ctl_get_num_enums(mControl)) {
+            return nullptr;
+        }
+        return mixer_ctl_get_enum_string(mControl, index);
+    }
+
+    bool matches(const char* label) const {
+        const char* name = readLabel();
         return name && std::strcmp(name, label) == 0;
     }
 
@@ -82,8 +109,7 @@ class Mid4x10Playback {
             mControl = nullptr;  // Never take over another user's active route.
             return false;
         }
-        const char* label = capture ? "Main Mic" : (next == Path::Speaker ? "SPK" : "HP_NO_MIC");
-        if (!write(label)) {
+        if (!write(activeLabel(next))) {
             release();
             return false;
         }

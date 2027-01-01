@@ -2389,6 +2389,14 @@ a mechanical jack from a vendor-specific detection path. Compare actual
 output, speaker muting and the selected microphone with and without a plug
 before enabling automatic routing.
 
+MID suspend attempts playback shutdown, capture shutdown when needed
+and reset, even after an earlier error. It clears cached paths. The
+first failure stays visible to PCM startup and mixer operations until
+a successful suspend/reset or reprobe. Resume leaves both paths off.
+Register tests cover 33 single faults and two combined failures.
+The rebuilt ARM module loaded in QEMU and stereo loopback passed at
+44.1 and 48 kHz. Physical suspend and amplifier behavior remain untested.
+
 Keep both I²S blocks, sound card and codec disabled. The SD packer checks
 all four. The QEMU module load checks symbol resolution only. Before
 hardware use, check GRF 0x140 bit 10, sample clocks at both rates, driver
