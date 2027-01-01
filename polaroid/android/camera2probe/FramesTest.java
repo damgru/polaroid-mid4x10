@@ -235,7 +235,36 @@ public final class FramesTest {
         assert stream.complete();
     }
 
+    private static int channel(int x) {
+        return Math.max(0, Math.min(255, (x + 128) >> 8));
+    }
+
+    private static void periodicPreview() {
+        for (int slot = 0; slot < 2; ++slot) {
+            byte[][] data = planes(slot);
+            int[] rgb = new Frames(false, true).image(1, data[0], data[1], data[2], true);
+            for (int i = 0; i < rgb.length; ++i) {
+                int j = (i / 640 / 2) * 320 + i % 640 / 2;
+                int c = 298 * ((data[0][i] & 255) - 16);
+                int d = (data[1][j] & 255) - 128, e = (data[2][j] & 255) - 128;
+                int expected = 0xff000000 | channel(c + 409 * e) << 16 |
+                        channel(c - 100 * d - 208 * e) << 8 | channel(c + 516 * d);
+                assert rgb[i] == expected : i;
+            }
+            for (int plane = 0; plane < 3; ++plane) {
+                int step = plane == 0 ? 256 : 128;
+                byte[] bytes = data[plane];
+                for (int index : new int[]{step - 1, step, step * 2, bytes.length - 1}) {
+                    bytes[index] ^= 1;
+                    rejects(() -> new Frames(false, true).image(1, data[0], data[1], data[2], true));
+                    bytes[index] ^= 1;
+                }
+            }
+        }
+    }
+
     public static void main(String[] args) {
+        periodicPreview();
         reuseSlots();
         reusePlanes(true);
         reusePlanes(false);

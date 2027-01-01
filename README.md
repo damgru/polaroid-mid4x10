@@ -72,6 +72,8 @@ W [próbie z dwiema aplikacjami](polaroid/README.md#cross-app-android-17-photo-p
 
 **Pięć sesji Camera2 w jednym rozruchu Androida 17.** Drugi zrzut pokazuje podgląd z udanej próby na ARM w QEMU. Aplikacja sprawdziła 52 klatki w trzeciej sesji. W piątej odebrała kolejnych 12 i przez [PixelCopy](polaroid/android/camera2probe/#check-two-rendered-preview-patterns) porównała po 307 200 pikseli dwóch wzorów w oknie. Liczby klatek dotyczą odbioru przez aplikację. Panel odświeżał się wolniej.
 
+W [porównaniu dwóch rozruchów](polaroid/android/camera2probe/#launch-delays-between-clients) aplikacja z wyłączonymi zrzutami na ekranie ostatnich aplikacji zaliczyła wszystkie pięć sesji. Od startu procesu do połączenia z systemem upłynęło 0,76–1,26 s. Przy włączonych zrzutach trwało to 4,13–86,04 s, a jedna sesja podglądu przekroczyła limit 64 klatek. To pomiary w QEMU, bez czasu potrzebnego na otwarcie aparatu.
+
 Pozostałe zrzuty pokazują wcześniejsze próby konfiguracji, serii YUV i zdjęcia JPEG oraz [test sterownika](polaroid/kernel/README.md#camera-preview-through-vkms-writeback) bez aplikacji. Źródłem obrazu był wzór testowy z symulowanego kontrolera kamery. Fizyczne matryce pozostają do sprawdzenia.
 
 | Camera2 · przepełnienie kolejki podglądu | Camera2 · powrót obrazu po ponownym otwarciu |

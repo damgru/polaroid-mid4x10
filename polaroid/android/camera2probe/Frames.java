@@ -192,18 +192,33 @@ final class Frames {
     }
 
     private static void validate(int slot, byte[] y, byte[] u, byte[] v, int[] rgb) {
+        // Synthetic GC0329 only. Y wraps every 256 columns, U is constant
+        // across the row and V wraps every 128 chroma samples. Compare the
+        // entire row before copying converted pixels from its first period.
+        final int period = 256, half = WIDTH / 2;
+        byte[] ramp = new byte[WIDTH + period - 1];
+        byte[] blue = new byte[half], red = new byte[half];
+        for (int x = 0; x < ramp.length; ++x) ramp[x] = (byte)x;
+        for (int x = 0; x < half; ++x) red[x] = (byte)(193 + 2 * x + slot);
         for (int r = 0; r < HEIGHT; ++r) {
-            for (int x = 0; x < WIDTH; ++x) {
-                int i = r * WIDTH + x, j = (r / 2) * (WIDTH / 2) + x / 2;
-                if (y[i] != (byte)(r + x + slot) || u[j] != (byte)(64 + r / 2 + slot)
-                        || v[j] != (byte)(193 + (x & ~1) + slot))
-                    throw new IllegalArgumentException("Unexpected YUV sample at " + x + "," + r);
-                if (rgb == null) continue;
-                // Display the received samples, using limited-range BT.601 for preview.
+            int row = r * WIDTH, chroma = (r / 2) * half, offset = (r + slot) & 255;
+            if (!Arrays.equals(y, row, row + WIDTH, ramp, offset, offset + WIDTH))
+                throw new IllegalArgumentException("Unexpected Y row " + r);
+            if ((r & 1) == 0) {
+                Arrays.fill(blue, (byte)(64 + r / 2 + slot));
+                if (!Arrays.equals(u, chroma, chroma + half, blue, 0, half)
+                        || !Arrays.equals(v, chroma, chroma + half, red, 0, half))
+                    throw new IllegalArgumentException("Unexpected UV row " + r / 2);
+            }
+            if (rgb == null) continue;
+            for (int x = 0; x < period; ++x) {
+                int i = row + x, j = chroma + x / 2;
                 int c = 298 * ((y[i] & 255) - 16), d = (u[j] & 255) - 128, e = (v[j] & 255) - 128;
                 rgb[i] = 0xff000000 | clamp(c + 409 * e) << 16 |
                         clamp(c - 100 * d - 208 * e) << 8 | clamp(c + 516 * d);
             }
+            for (int x = period; x < WIDTH; x += period)
+                System.arraycopy(rgb, row, rgb, row + x, Math.min(period, WIDTH - x));
         }
     }
 }

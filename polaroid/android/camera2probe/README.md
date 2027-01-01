@@ -113,6 +113,34 @@ client PID qualify. Binding may run on another server thread. This interval
 excludes subsequent app initialization and camera opening. Older logs can
 lack timestamped bindings. The diagnostic does not change the capture checks.
 
+Two parallel four-core ARMv7 boots with 1 GiB RAM used probe sources
+differing only in the Recents screenshot flag. The intervals below
+measure process start to binding in milliseconds.
+
+| Mode | Screenshots enabled | Disabled | Sampled snapshot wait with screenshots |
+| --- | ---: | ---: | ---: |
+| Burst | 4134 | 1107 | none observed |
+| JPEG | 40266 | 1016 | 40254 |
+| Repeat | 43042 | 1103 | none observed |
+| Paired | 44318 | 1255 | 44289 |
+| Window | 86035 | 759 | 85987 |
+
+With screenshots disabled all five sessions passed, including 23 repeat
+frames and 57 window frames. No matching snapshot waits were sampled.
+With screenshots enabled the repeat client exceeded its 64-image limit.
+The next two clients still passed, including both PixelCopy patterns
+across 18 window frames. These are single runs sharing a host. They
+support keeping screenshots disabled in this probe only.
+
+The subsequent synthetic preview change checks each Y row against a
+wrapping byte ramp and each U and V row against the two sensor formulas.
+After comparing every sample it converts 256 columns per row to RGB and
+copies the repeating section, including the final 128 columns. The limit,
+STOP conditions and timestamp checks are unchanged. Host tests compare
+all 614,400 output pixels across both slots with scalar BT.601 and reject
+corruption at 24 positions across the planes. The table predates this
+change. Real camera images must never use this periodic conversion.
+
 ### Five sessions per boot
 
 Use `--dw-camera-all` with `--dw-camera2 PROVIDER APK` and the JPEG

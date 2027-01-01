@@ -2,7 +2,7 @@
   "tadu": 2,
   "id": "t-3f24b61b-a822-4040-8c74-ce8422a6bb6e",
   "title": "Reduce WindowManager snapshot lock waits during repeated Camera2 launches in the disposable ARM guest",
-  "state": "in_progress",
+  "state": "done",
   "category": "general",
   "type": "task",
   "priority": "high",
@@ -15,5 +15,10 @@
   "notes": [
     "Confirmed 36704 and 44666 ms onProcessMapped waits on AbsAppSnapshotController in a five-mode ARM suite. Built a probe requesting theme previews in Recents and queued a paired ARM comparison. Match the launch PID and system server thread before attributing sampled waits.",
     "First passing five-client ARM run yielded no matching lock samples. Comparing otherwise identical APKs with Recents true and false, also collecting am_proc_bound to measure launch to bind independent of sampled waits."
+  ],
+  "closed": "2027-01-01",
+  "result": "Reduce WindowManager snapshot lock waits during repeated Camera2 launches in the disposable ARM guest",
+  "evidence": [
+    "Paired ARMv7 logs confirmed five PID-matched launch-to-bind intervals per variant. Enabled had three sampled snapshot waits of 40254, 44289 and 85987 ms and one repeat failure. Disabled had no matching sample, 759 to 1255 ms binds and a full five-session replay pass. Source diff was the Recents flag only."
   ]
 }
